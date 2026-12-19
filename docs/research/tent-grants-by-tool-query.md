@@ -4,10 +4,12 @@
 date: 2026-12-18
 commit: 39b04d1b9
 by: tent-grants-by-tool-query, darn writer on claude-fable-5-2
-status: open
+status: acted-on
 outcome: >-
-  open; the shipped agent policy took tenter v0.13.0's private `/tmp` and home, a nested start's own temp directory
-  under the session's `/tmp`, and a read-only grant on `~/.nuget/packages`.
+  acted-on; lym moved to tenter v0.16.0 and took its lym-agent fixture whole, `session_bytes` 1048576 included,
+  with the per-hub `${agent_cache}`, the tent blocks of the language rows, the toolchain exec grants,
+  the resolved `PATH`, the npmrc probe, the `/etc` `except` list, the removed git config grants,
+  `required: true` and the private places' sizes.
 ```
 
 The shipped agent policy, `internal/tenting/agentpolicy/grants.yaml`, names by hand each path a tented session reaches.

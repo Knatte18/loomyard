@@ -121,7 +121,12 @@ network:
   21 of the 27 starts cut this way ended with status 0.
   The other 6 began during the test runs that [a trial](research/trial-step3-rer-1b9c97-decisions.md) records
   as failing on a refused loopback bind.
-  A restore that must download a package is expected to fail under such a budget, which was not measured.
+  A restore that must download a package is expected to fail under the old budget of 16384, which was not measured.
+  The shipped policy now sets `session_bytes` to 1048576, tenter v0.16.0's figure,
+  which leaves room for the 16 parallel NuGet tunnels it measured.
+- A download a budget refuses shows as tenter's budget event, which the prime's dobby sends to the orch.
+  The operator raises the budget in the hub's `_tenter/` copy from a host shell and approves it again on each machine.
+  No language has a trusted route for a credentialed feed, so a hub whose restore needs one keeps `shuttle.tenting` off.
 - A tented Claude Code session sent about 2 KB to untrusted hosts on those two days,
   and at most about 4.2 KB in the same proxy events file from 2026-12-13 on.
 - The budgets bound a rate, not a total: at 16 MiB a day, a 25 MB compressed tree takes two days.

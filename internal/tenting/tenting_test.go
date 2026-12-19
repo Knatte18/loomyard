@@ -12,10 +12,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shell"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
 func TestPolicyFingerprint(t *testing.T) {
@@ -178,6 +182,20 @@ func TestConfinement_Line(t *testing.T) {
 			[]string{"FEED_TOKEN=secret"},
 			`'/opt/bin/lym' tenter run -- 'env' '-u' 'HOME_DIR' 'LYM_TENTED=1' 'QUIET=1' FEED_TOKEN="$FEED_TOKEN" 'sh' -c 'claude'`,
 		},
+		{
+			"DropsAnEntryATentSettingSets",
+			tenting.Confinement{Tenter: "/opt/bin/lym", Env: map[string]string{"GOCACHE": "/c"}, TentNames: []string{"GOCACHE"}},
+			"go test ./x",
+			[]string{"GOCACHE=/host", "A=1"},
+			`'/opt/bin/lym' tenter run -- 'env' 'GOCACHE=/c' A="$A" 'sh' -c 'go test ./x'`,
+		},
+		{
+			"WritesALiteralPathInPlaceOfTheShells",
+			tenting.Confinement{Tenter: "/opt/bin/lym", PathPrefix: "/shim/x", OuterPath: "/usr/bin"},
+			"go test ./x",
+			nil,
+			`'/opt/bin/lym' tenter run -- 'env' 'PATH=/shim/x:/usr/bin' 'sh' -c 'go test ./x'`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -339,7 +357,9 @@ func TestForAgent(t *testing.T) {
 	}
 	records := t.TempDir()
 	recordsGitDir := filepath.Join(linkToCommonDir(t, records), "worktrees", "linked")
-	const accountPlaceholders = "placeholders:\n  account_dir: {kind: dir}\n  login_file: {kind: file}\n"
+	// cachePlaceholder opens a policy's placeholders with the agent cache; a row adds its own beneath it.
+	const cachePlaceholder = "placeholders:\n  agent_cache: {kind: dir}\n"
+	const accountPlaceholders = cachePlaceholder + "  account_dir: {kind: dir}\n  login_file: {kind: file}\n"
 	tentAccount := tenting.Account{ConfigDir: "/home/u/.local/state/lym/claude-tent/2", LoginFile: "/home/u/.claude-account2/.credentials.json"}
 	// boltWith returns a hub directory and the Bolt checkout in it.
 	// The checkout's config directory holds grants, or none when grants is empty.
@@ -375,66 +395,142 @@ func TestForAgent(t *testing.T) {
 		// accountErr is the error the account's resolution answers.
 		accountErr error
 		// wantValues maps each placeholder to its value.
-		// "hub", "bolt", "worktree", "records", "temp" and the paths under each stand for the start's paths;
-		// any other value is the path itself.
+		// "hub", "bolt", "worktree", "records", "temp" and the paths under each stand for the start's paths.
+		// "agent_cache" stands for the hub's agent cache under the home.
+		// Any other value is the path itself.
+		// A row that fills the agent cache creates it under the home, and no other row creates anything there.
 		wantValues map[string]string
+		// gate names the language row the hub's gate config names; empty writes no gate config.
+		gate string
+		// wantEnv are the variables the start sets besides its shell level.
+		// A value opening with "agent_cache/" or "home/" lies under the hub's agent cache or the home.
+		wantEnv map[string]string
+		// wantHomeDirs are the directories under the home besides the hub's agent cache and those above it.
+		// "agent_cache/" opens one in the cache.
+		wantHomeDirs []string
+		// linked is the link beneath the hub's agent cache that setup makes, empty for the cache itself.
+		linked string
 		// wantGitCheck is the GitCheck the start's Confinement carries.
 		wantGitCheck bool
-		// wantHomeDirs holds each directory, by slash path under the home, the start creates there;
-		// no other path under the home exists after it.
-		wantHomeDirs []string
-		wantErr      bool
+		// secondHub starts a second hub under the same home, which fills its own agent cache.
+		secondHub bool
+		// setup prepares the home before the start.
+		setup   func(t *testing.T, hub, home string)
+		wantErr bool
+		// wantErrText holds the texts the error names.
+		// "agent_cache" stands for the hub's agent cache, and "grants" for the grants file.
+		wantErrText []string
+		// wantOperator wants an error matching ErrNeedsOperator, for a row with wantErrText.
+		wantOperator bool
 	}{
 		{name: "OutsideAHubLeavesTenterItsOwnConfig", outsideHub: true},
 		{name: "NoGrantsFileSetsNoPlaceholder"},
-		{name: "NoPlaceholdersSetsNone", grants: "grants: {}\n"},
+		{
+			name: "NoOtherPlaceholderSetsNoOtherValue", grants: cachePlaceholder + "grants: {}\n",
+			wantValues: map[string]string{"agent_cache": "agent_cache"},
+		},
 		{
 			name:       "SetsTheDeclaredPlaceholdersAlone",
-			grants:     "placeholders:\n  worktree: {kind: dir}\n  git_common_dir: {kind: dir}\n  notes: {kind: file}\ngrants: {}\n",
-			wantValues: map[string]string{"worktree": "worktree", "git_common_dir": "worktree/.git"},
+			grants:     cachePlaceholder + "  worktree: {kind: dir}\n  git_common_dir: {kind: dir}\n  notes: {kind: file}\ngrants: {}\n",
+			wantValues: map[string]string{"agent_cache": "agent_cache", "worktree": "worktree", "git_common_dir": "worktree/.git"},
 		},
-		{name: "SetsTheBolt", grants: "placeholders:\n  bolt: {kind: dir}\n", wantValues: map[string]string{"bolt": "bolt"}},
-		{name: "SetsTheHubThatHoldsTheBolt", grants: "placeholders:\n  hub_dir: {kind: dir}\n", wantValues: map[string]string{"hub_dir": "hub"}},
+		{name: "SetsTheBolt", grants: cachePlaceholder + "  bolt: {kind: dir}\n", wantValues: map[string]string{"agent_cache": "agent_cache", "bolt": "bolt"}},
+		{name: "SetsTheHubThatHoldsTheBolt", grants: cachePlaceholder + "  hub_dir: {kind: dir}\n", wantValues: map[string]string{"agent_cache": "agent_cache", "hub_dir": "hub"}},
 		{
-			name: "SetsTheBoltsGitCommonDir", grants: "placeholders:\n  bolt_git_common_dir: {kind: dir}\n", boltLinked: true,
-			wantValues: map[string]string{"bolt_git_common_dir": "bolt/common"},
+			name: "SetsTheBoltsGitCommonDir", grants: cachePlaceholder + "  bolt_git_common_dir: {kind: dir}\n", boltLinked: true,
+			wantValues: map[string]string{"agent_cache": "agent_cache", "bolt_git_common_dir": "bolt/common"},
 		},
 		{
 			name:       "SetsTheGitDirsOfTheWorktreeAndItsRecords",
-			grants:     "placeholders:\n  git_dir: {kind: dir}\n  records: {kind: dir}\n  records_git_dir: {kind: dir}\n",
-			wantValues: map[string]string{"git_dir": "worktree/.git", "records": "records", "records_git_dir": "records/gitdir"},
+			grants:     cachePlaceholder + "  git_dir: {kind: dir}\n  records: {kind: dir}\n  records_git_dir: {kind: dir}\n",
+			wantValues: map[string]string{"agent_cache": "agent_cache", "git_dir": "worktree/.git", "records": "records", "records_git_dir": "records/gitdir"},
 		},
 		{
 			name:       "SetsTheDirOfTheBinaryThatRunsTenter",
-			grants:     "placeholders:\n  lym_bin_dir: {kind: dir}\n  tenter_bin_dir: {kind: dir}\n",
-			wantValues: map[string]string{"lym_bin_dir": "/opt/bin", "tenter_bin_dir": "/opt/bin"},
+			grants:     cachePlaceholder + "  lym_bin_dir: {kind: dir}\n  tenter_bin_dir: {kind: dir}\n",
+			wantValues: map[string]string{"agent_cache": "agent_cache", "lym_bin_dir": "/opt/bin", "tenter_bin_dir": "/opt/bin"},
 		},
 		{
 			name:       "CreatesTheDirsUnderTheTempRoot",
-			grants:     "placeholders:\n  lym_temp: {kind: dir}\n  creel_dir: {kind: dir}\n",
-			wantValues: map[string]string{"lym_temp": "temp", "creel_dir": "temp/creel"},
+			grants:     cachePlaceholder + "  lym_temp: {kind: dir}\n  creel_dir: {kind: dir}\n",
+			wantValues: map[string]string{"agent_cache": "agent_cache", "lym_temp": "temp", "creel_dir": "temp/creel"},
 		},
 		{
 			name: "SetsTheAccountsConfigDirAndLoginFile", grants: accountPlaceholders, account: tentAccount,
-			wantValues: map[string]string{"account_dir": tentAccount.ConfigDir, "login_file": tentAccount.LoginFile},
+			wantValues: map[string]string{"agent_cache": "agent_cache", "account_dir": tentAccount.ConfigDir, "login_file": tentAccount.LoginFile},
 		},
 		{
-			name: "AnUndeclaredAccountIsNeverResolved", grants: "placeholders:\n  worktree: {kind: dir}\n", accountErr: errors.New("account 5 is not registered"),
-			wantValues: map[string]string{"worktree": "worktree"},
+			name: "AnUndeclaredAccountIsNeverResolved", grants: cachePlaceholder + "  worktree: {kind: dir}\n", accountErr: errors.New("account 5 is not registered"),
+			wantValues: map[string]string{"agent_cache": "agent_cache", "worktree": "worktree"},
 		},
 		{name: "ADeclaredAccountWithNoAccountToNameFails", grants: accountPlaceholders, wantErr: true},
 		{name: "ADeclaredAccountWithNoLoginFileFails", grants: accountPlaceholders, account: tenting.Account{ConfigDir: tentAccount.ConfigDir}, wantErr: true},
 		{name: "ADeclaredAccountThatDoesNotResolveFails", grants: accountPlaceholders, accountErr: errors.New("account 5 is not registered"), wantErr: true},
-		{name: "AnAccountDirWithoutTheLoginFileFailsAsAnOlderPolicy", grants: "placeholders:\n  account_dir: {kind: dir}\n", account: tentAccount, wantErr: true},
-		{name: "ADeclaredTmpdirFailsAsAnOlderPolicy", grants: "placeholders:\n  tmpdir: {kind: dir}\n", wantErr: true},
-		{name: "ADeclaredRecordsWorktreeThatIsMissingFails", grants: "placeholders:\n  records: {kind: dir}\n", noRecords: true, wantErr: true},
-		{name: "AnUnparsableGrantsFileFails", grants: "placeholders: [\n", wantErr: true},
-		{name: "AGitCheckSectionMarksTheStart", grants: "git_check:\n  trees: [src]\ngrants: {}\n", wantGitCheck: true},
-		{name: "ANullGitCheckSectionLeavesTheStartUnmarked", grants: "git_check:\ngrants: {}\n"},
+		{name: "AnAccountDirWithoutTheLoginFileFailsAsAnOlderPolicy", grants: cachePlaceholder + "  account_dir: {kind: dir}\n", account: tentAccount, wantErr: true},
 		{
-			name:         "CreatesTheGoCachesTheEnvNames",
-			grants:       "env:\n  set:\n    GOCACHE: ~/caches/build\n    GOMODCACHE: ~/caches/mod\n    GOPROXY: file://~/downloads,direct\n    OTHER: ~/other\n",
-			wantHomeDirs: []string{"caches", "caches/build", "caches/mod"},
+			name: "APolicyWithoutTheAgentCacheFailsAsAnOlderPolicy", grants: "placeholders:\n  worktree: {kind: dir}\n",
+			wantErr: true, wantErrText: []string{"grants", "lym tenter approve"}, wantOperator: true,
+		},
+		{name: "ADeclaredTmpdirFailsAsAnOlderPolicy", grants: cachePlaceholder + "  tmpdir: {kind: dir}\n", wantErr: true},
+		{name: "ADeclaredRecordsWorktreeThatIsMissingFails", grants: cachePlaceholder + "  records: {kind: dir}\n", noRecords: true, wantErr: true},
+		{name: "AnUnparsableGrantsFileFails", grants: "placeholders: [\n", wantErr: true},
+		{
+			name: "AGitCheckSectionMarksTheStart", grants: cachePlaceholder + "git_check:\n  trees: [src]\ngrants: {}\n",
+			wantValues: map[string]string{"agent_cache": "agent_cache"}, wantGitCheck: true,
+		},
+		{
+			name: "ANullGitCheckSectionLeavesTheStartUnmarked", grants: cachePlaceholder + "git_check:\ngrants: {}\n",
+			wantValues: map[string]string{"agent_cache": "agent_cache"},
+		},
+		{
+			name: "FillsAndCreatesTheHubsAgentCache", grants: cachePlaceholder, secondHub: true,
+			wantValues: map[string]string{"agent_cache": "agent_cache"},
+		},
+		{
+			name: "AnAgentCacheThatIsALinkIsRefused", grants: cachePlaceholder,
+			setup: func(t *testing.T, hub, home string) {
+				t.Helper()
+				cache := agentCacheUnder(t, hub, home)
+				if err := os.MkdirAll(filepath.Dir(cache), 0o755); err != nil {
+					t.Fatalf("create the cache root: %v", err)
+				}
+				if err := os.Symlink(t.TempDir(), cache); err != nil {
+					t.Fatalf("link the agent cache: %v", err)
+				}
+			},
+			wantErr: true, wantErrText: []string{"agent_cache", "host shell"}, wantOperator: true,
+		},
+		{
+			name: "SetsTheRowsTentSettingsBeneathTheAgentCache", grants: cachePlaceholder, gate: "dotnet",
+			wantValues:   map[string]string{"agent_cache": "agent_cache"},
+			wantEnv:      dotnetTentEnv,
+			wantHomeDirs: dotnetCacheDirs,
+		},
+		{
+			name: "SetsAHostPathSettingThatExists", grants: cachePlaceholder, gate: "dotnet",
+			setup: func(t *testing.T, _, home string) {
+				t.Helper()
+				if err := os.MkdirAll(filepath.Join(home, ".nuget", "packages"), 0o755); err != nil {
+					t.Fatalf("create the host's package folder: %v", err)
+				}
+			},
+			wantValues:   map[string]string{"agent_cache": "agent_cache"},
+			wantEnv:      withEntry(dotnetTentEnv, "NUGET_FALLBACK_PACKAGES", "home/.nuget/packages"),
+			wantHomeDirs: append(slices.Clone(dotnetCacheDirs), ".nuget", ".nuget/packages"),
+		},
+		{
+			name: "ATentSettingBeneathALinkIsRefused", grants: cachePlaceholder, gate: "go", linked: "go-build",
+			setup: func(t *testing.T, hub, home string) {
+				t.Helper()
+				cache := agentCacheUnder(t, hub, home)
+				if err := os.MkdirAll(cache, 0o755); err != nil {
+					t.Fatalf("create the agent cache: %v", err)
+				}
+				if err := os.Symlink(t.TempDir(), filepath.Join(cache, "go-build")); err != nil {
+					t.Fatalf("link the setting's directory: %v", err)
+				}
+			},
+			wantErr: true, wantErrText: []string{"agent_cache/go-build", "host shell"}, wantOperator: true,
 		},
 	}
 	for _, tt := range tests {
@@ -458,16 +554,19 @@ func TestForAgent(t *testing.T) {
 			if tt.account != (tenting.Account{}) || tt.accountErr != nil {
 				account = func() (tenting.Account, error) { return tt.account, tt.accountErr }
 			}
-			got, err := tenting.ForAgentUnder("/opt/bin/lym", bolt, worktree, recordsRoot, worktree, account, tempRoot, home)
-			if tt.wantErr {
-				if err == nil {
-					t.Errorf("ForAgent() = %+v; want an error", got)
+			if tt.setup != nil {
+				tt.setup(t, hub, home)
+			}
+			if tt.gate != "" {
+				if err := os.Mkdir(filepath.Join(bolt, lymdirs.LymDirName), 0o755); err != nil {
+					t.Fatalf("create the Bolt checkout's config directory: %v", err)
 				}
-				return
+				if _, err := configengine.Set(configengine.Dirs{Board: bolt}, gateslot.ConfigSpec(), configengine.LayerDefault, []yamlengine.KV{{Key: gateslot.ScoperKey, Value: tt.gate}}); err != nil {
+					t.Fatalf("write the gate config: %v", err)
+				}
 			}
-			if err != nil {
-				t.Fatalf("ForAgent() error = %v", err)
-			}
+			agentCache := agentCacheUnder(t, hub, home)
+			got, err := tenting.ForAgentUnder("/opt/bin/lym", bolt, worktree, recordsRoot, worktree, account, tempRoot, home)
 			wantConfigDir := ""
 			if bolt != "" {
 				wantConfigDir = filepath.Join(bolt, lymdirs.TenterConfigDirName)
@@ -476,6 +575,36 @@ func TestForAgent(t *testing.T) {
 				"hub": hub, "bolt": bolt, "bolt/common": boltCommon, "worktree": worktree, "worktree/.git": filepath.Join(worktree, ".git"),
 				"records": records, "records/gitdir": recordsGitDir,
 				"temp": tempRoot, "temp/creel": filepath.Join(tempRoot, "creel"),
+				"agent_cache": agentCache, "grants": filepath.Join(wantConfigDir, "grants.yaml"),
+				"agent_cache/go-build": filepath.Join(agentCache, "go-build"),
+			}
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("ForAgent() = %+v; want an error", got)
+				}
+				if len(tt.wantErrText) == 0 {
+					return
+				}
+				for _, want := range tt.wantErrText {
+					if path, found := stands[want]; found {
+						want = path
+					}
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("ForAgent() error = %q; want it to name %q", err, want)
+					}
+				}
+				if errors.Is(err, tenting.ErrNeedsOperator) != tt.wantOperator {
+					t.Errorf("errors.Is(%v, ErrNeedsOperator) = %v; want %v", err, !tt.wantOperator, tt.wantOperator)
+				}
+				if tt.setup != nil {
+					if entries, err := os.ReadDir(filepath.Join(agentCache, tt.linked)); err != nil || len(entries) != 0 {
+						t.Errorf("the link's target holds %v, %v; want nothing", entries, err)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ForAgent() error = %v", err)
 			}
 			var wantValues map[string]string
 			for name, stand := range tt.wantValues {
@@ -489,6 +618,25 @@ func TestForAgent(t *testing.T) {
 			}
 			if got.Tenter != "/opt/bin/lym" || got.ConfigDir != wantConfigDir || !maps.Equal(got.Values, wantValues) {
 				t.Errorf("ForAgent() = %+v; want tenter /opt/bin/lym, config dir %q and values %v", got, wantConfigDir, wantValues)
+			}
+			// under spells out a wanted path that lies under the agent cache or the home.
+			under := func(stand string) string {
+				if rest, found := strings.CutPrefix(stand, "agent_cache/"); found {
+					return filepath.Join(agentCache, rest)
+				}
+				if rest, found := strings.CutPrefix(stand, "home/"); found {
+					return filepath.Join(home, rest)
+				}
+				return stand
+			}
+			wantEnv := map[string]string{}
+			for name, stand := range tt.wantEnv {
+				wantEnv[name] = under(stand)
+			}
+			gotEnv := maps.Clone(got.Env)
+			delete(gotEnv, "SHLVL")
+			if wantNames := slices.Sorted(maps.Keys(wantEnv)); !maps.Equal(gotEnv, wantEnv) || !slices.Equal(got.TentNames, wantNames) {
+				t.Errorf("ForAgent() env = %v, tent names %q; want %v, named %q", gotEnv, got.TentNames, wantEnv, wantNames)
 			}
 			if got.GitCheck != tt.wantGitCheck {
 				t.Errorf("ForAgent() GitCheck = %v; want %v", got.GitCheck, tt.wantGitCheck)
@@ -510,11 +658,67 @@ func TestForAgent(t *testing.T) {
 				homeDirs = append(homeDirs, filepath.ToSlash(rel))
 				return err
 			})
-			if err != nil || !slices.Equal(homeDirs, tt.wantHomeDirs) {
-				t.Errorf("ForAgent() left under the home %q, walk error %v; want the directories %q", homeDirs, err, tt.wantHomeDirs)
+			var wantHomeDirs []string
+			if wantValues["agent_cache"] != "" {
+				cacheDir := ".cache/lym-agent/" + filepath.Base(agentCache)
+				wantHomeDirs = []string{".cache", ".cache/lym-agent", cacheDir}
+				for _, dir := range tt.wantHomeDirs {
+					wantHomeDirs = append(wantHomeDirs, strings.Replace(dir, "agent_cache", cacheDir, 1))
+				}
+			}
+			if err != nil || !slices.Equal(homeDirs, wantHomeDirs) {
+				t.Errorf("ForAgent() left under the home %q, walk error %v; want the directories %q", homeDirs, err, wantHomeDirs)
+			}
+			if !tt.secondHub {
+				return
+			}
+			otherHub, otherBolt := boltWith(t, tt.grants)
+			other, err := tenting.ForAgentUnder("/opt/bin/lym", otherBolt, worktree, recordsRoot, worktree, account, tempRoot, home)
+			want := agentCacheUnder(t, otherHub, home)
+			if err != nil || other.Values["agent_cache"] != want || want == agentCache {
+				t.Errorf("ForAgent() of a second hub = %v, %v; want its own agent cache %s, not %s", other.Values, err, want, agentCache)
+			}
+			if info, err := os.Stat(want); err != nil || !info.IsDir() {
+				t.Errorf("%s: stat error %v; want a directory created", want, err)
 			}
 		})
 	}
+}
+
+// dotnetTentEnv are the tent settings of the shipped dotnet row on a machine with no host package folder.
+var dotnetTentEnv = map[string]string{
+	"NUGET_PACKAGES":                            "agent_cache/nuget-packages",
+	"NUGET_HTTP_CACHE_PATH":                     "agent_cache/nuget-http",
+	"NUGET_PLUGINS_CACHE_PATH":                  "agent_cache/nuget-plugins",
+	"DOTNET_CLI_HOME":                           "agent_cache/dotnet-home",
+	"DOTNET_CLI_TELEMETRY_OPTOUT":               "1",
+	"DOTNET_NOLOGO":                             "1",
+	"DOTNET_SKIP_FIRST_TIME_EXPERIENCE":         "1",
+	"DOTNET_GENERATE_ASPNET_CERTIFICATE":        "false",
+	"DOTNET_ADD_GLOBAL_TOOLS_TO_PATH":           "false",
+	"DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE": "true",
+	"DOTNET_MULTILEVEL_LOOKUP":                  "0",
+	"MSBUILDDISABLENODEREUSE":                   "1",
+}
+
+// dotnetCacheDirs are the directories those settings place in the agent cache, in the order a walk meets them.
+var dotnetCacheDirs = []string{"agent_cache/dotnet-home", "agent_cache/nuget-http", "agent_cache/nuget-packages", "agent_cache/nuget-plugins"}
+
+// withEntry returns a copy of env that also sets name to value.
+func withEntry(env map[string]string, name, value string) map[string]string {
+	extended := maps.Clone(env)
+	extended[name] = value
+	return extended
+}
+
+// agentCacheUnder spells out the agent cache of the hub directory hub under the home directory home.
+func agentCacheUnder(t *testing.T, hub, home string) string {
+	t.Helper()
+	hash, err := standalonestate.Hash8(hub)
+	if err != nil {
+		t.Fatalf("Hash8(%s): %v", hub, err)
+	}
+	return filepath.Join(home, ".cache", "lym-agent", hash)
 }
 
 // TestForAgent_FillsTheGitShimDir is not parallel.
@@ -535,7 +739,7 @@ func TestForAgent_FillsTheGitShimDir(t *testing.T) {
 	if err := os.Mkdir(configDir, 0o755); err != nil {
 		t.Fatalf("create the config directory: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(configDir, "grants.yaml"), []byte("placeholders:\n  git_shim_dir: {kind: dir}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(configDir, "grants.yaml"), []byte("placeholders:\n  agent_cache: {kind: dir}\n  git_shim_dir: {kind: dir}\n"), 0o644); err != nil {
 		t.Fatalf("write the grants file: %v", err)
 	}
 	fill := func(t *testing.T, lymBinary string) string {

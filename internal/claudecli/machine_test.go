@@ -24,7 +24,8 @@ import (
 // It pins a refusal of a start asked for from inside a tent.
 // It pins a refusal in place of an unconfined start once the config fails to load.
 // On a kernel that cannot enforce tenter's grants it pins the unchanged launch with no warning instead.
-// It is not parallel: it puts a stand-in for tenter on PATH and sets the tent mark.
+// It is not parallel: it sets PATH to reach a stand-in for tenter, and it sets the tent mark.
+// It also sets HOME, under which a start creates the hub's agent cache.
 func TestOperatorLaunchInTenter(t *testing.T) {
 	tiergate.Require(t, 1)
 	stubDir := t.TempDir()
@@ -44,9 +45,10 @@ func TestOperatorLaunchInTenter(t *testing.T) {
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(configDir, "grants.yaml"), []byte("placeholders:\n  records: {kind: dir}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(configDir, "grants.yaml"), []byte("placeholders:\n  agent_cache: {kind: dir}\n  records: {kind: dir}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("HOME", t.TempDir())
 	var startWarnings bytes.Buffer
 	launch := shuttleengine.OperatorLaunch{Binary: "claude", TentEnv: map[string]string{"ENGINE_QUIET": "1"}}
 	confined, err := operatorLaunchInTenter(launch, h.Location, &startWarnings)

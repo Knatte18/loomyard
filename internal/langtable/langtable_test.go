@@ -180,20 +180,38 @@ func TestShipped_PlanFactsResolveEachPlanLanguage(t *testing.T) {
 	}
 }
 
-// TestShipped_SessionSettingsOfEachRow pins the variables each shipped row's agent sessions export.
+// TestShipped_SessionSettingsOfEachRow pins each shipped row's session variables and tent settings.
 func TestShipped_SessionSettingsOfEachRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
-		row  string
-		want map[string]string
+		row      string
+		want     map[string]string
+		wantTent map[string]string
 	}{
-		{"go", nil},
-		{"none", nil},
-		{"dotnet", nil},
-		{"python", nil},
-		{"typescript", map[string]string{"npm_config_yes": "false", "npm_config_cache": "~/.npm/agent-sessions"}},
-		{"rust", nil},
+		{"go", nil, map[string]string{
+			"GOCACHE": "{agent_cache}/go-build", "GOMODCACHE": "{agent_cache}/go-mod", "GOTOOLCHAIN": "local",
+		}},
+		{"none", nil, nil},
+		{"dotnet", nil, map[string]string{
+			"NUGET_PACKAGES":                            "{agent_cache}/nuget-packages",
+			"NUGET_HTTP_CACHE_PATH":                     "{agent_cache}/nuget-http",
+			"NUGET_PLUGINS_CACHE_PATH":                  "{agent_cache}/nuget-plugins",
+			"DOTNET_CLI_HOME":                           "{agent_cache}/dotnet-home",
+			"NUGET_FALLBACK_PACKAGES":                   "~/.nuget/packages",
+			"DOTNET_CLI_TELEMETRY_OPTOUT":               "1",
+			"DOTNET_NOLOGO":                             "1",
+			"DOTNET_SKIP_FIRST_TIME_EXPERIENCE":         "1",
+			"DOTNET_GENERATE_ASPNET_CERTIFICATE":        "false",
+			"DOTNET_ADD_GLOBAL_TOOLS_TO_PATH":           "false",
+			"DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE": "true",
+			"DOTNET_MULTILEVEL_LOOKUP":                  "0",
+			"MSBUILDDISABLENODEREUSE":                   "1",
+		}},
+		{"python", nil, map[string]string{"UV_CACHE_DIR": "{agent_cache}/uv"}},
+		{"typescript", map[string]string{"npm_config_yes": "false", "npm_config_cache": "~/.npm/agent-sessions"},
+			map[string]string{"npm_config_cache": "{agent_cache}/npm"}},
+		{"rust", nil, map[string]string{"CARGO_HOME": "{agent_cache}/cargo"}},
 	}
 	for _, tt := range tests {
 		row, ok := langtable.Shipped().Lookup(tt.row)
@@ -203,6 +221,9 @@ func TestShipped_SessionSettingsOfEachRow(t *testing.T) {
 		}
 		if diff := cmp.Diff(tt.want, row.Session.Settings, cmpopts.EquateEmpty()); diff != "" {
 			t.Errorf("Shipped().Lookup(%q).Session.Settings mismatch (-want +got):\n%s", tt.row, diff)
+		}
+		if diff := cmp.Diff(tt.wantTent, row.Tent.Settings); diff != "" {
+			t.Errorf("Shipped().Lookup(%q).Tent.Settings mismatch (-want +got):\n%s", tt.row, diff)
 		}
 	}
 }
@@ -463,6 +484,12 @@ func TestParse_RefusesAMalformedTable(t *testing.T) {
 		{"ASessionSettingWithNoName", "languages:\n" + validRow + "    session: {settings: [=false]}\n", `its session setting "=false"; want NAME=value`},
 		{"ASessionSettingWithNoValue", "languages:\n" + validRow + "    session: {settings: [npm_config_yes]}\n", `its session setting "npm_config_yes"`},
 		{"ASessionSettingNamedTwice", "languages:\n" + validRow + "    session: {settings: [A=1, A=2]}\n", "its session settings name A twice"},
+		{"ATentSettingWithAnUnknownPlaceholder", "languages:\n" + validRow + "    tent: {settings: [\"A={home}/x\"]}\n",
+			`its tent setting "A={home}/x" holds the placeholder {home}`},
+		{"ATentSettingWithTheCachePlaceholderInside", "languages:\n" + validRow + "    tent: {settings: [\"A=/x{agent_cache}\"]}\n",
+			`its tent setting "A=/x{agent_cache}"; want {agent_cache} only at the value's start`},
+		{"ATentSettingLeavingTheCache", "languages:\n" + validRow + "    tent: {settings: [\"A={agent_cache}/../x\"]}\n",
+			`its tent setting "A={agent_cache}/../x" holds a .. path component`},
 		{"TwoYAMLDocuments", "languages:\n" + validRow + "---\nlanguages:\n" + validRow, "more than one YAML document"},
 		{"AnUndeclaredPlanKind", "languages:\n" + validRow + "    plan: {kind: rust}\n", `its plan kind "rust"`},
 		{"AnUndeclaredFormatterKind", "languages:\n" + validRow + "    plan: {formatter: clang-format}\n", `its formatter kind "clang-format"`},

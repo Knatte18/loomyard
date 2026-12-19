@@ -11,6 +11,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
@@ -22,6 +23,7 @@ import (
 // They refuse one whose tent could read a token file an older lym left in lym's config directory too.
 // An old-place file's way forward is deploying the current lym, and any other path's is granting no path that covers it.
 // A credential directory the tent cannot read, with no old-place file, starts the session.
+// They refuse one whose tent could read a Node install's npm config, a refusal that waits for the operator.
 // The check runs the real probe outside tenter with this user's own reach, so file modes decide what is readable.
 func TestCheckStart_RefusesATentThatCanReadCredentials(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -38,6 +40,8 @@ func TestCheckStart_RefusesATentThatCanReadCredentials(t *testing.T) {
 	const oldPlaceName = "lym"
 	// credentialName is the credential directory under the state base the cases set, root/state.
 	credentialName := filepath.Join("state", "lym", lymdirs.CredentialDirName)
+	// nodeConfigName is a Node install's global npm config under the user's home, which the cases set to root.
+	nodeConfigName := filepath.Join(".local", "share", "fnm", "node-versions", "v22.24.0", "installation", "etc", "npmrc")
 	leaveOldPlaceTokens := func(t *testing.T, root string) {
 		t.Helper()
 		oldPlaceDir := filepath.Join(root, oldPlaceName)
@@ -68,6 +72,8 @@ func TestCheckStart_RefusesATentThatCanReadCredentials(t *testing.T) {
 		wantErrPaths []string
 		// wantErrText holds the other texts a refusal names; with no path either, the start goes on.
 		wantErrText []string
+		// wantRefusal is the mark the refusal carries; the zero value asserts none.
+		wantRefusal shedengine.RefusalKind
 	}{
 		{
 			// The credential directory cannot be locked, so the check's own migration leaves the old-place files.
@@ -96,6 +102,22 @@ func TestCheckStart_RefusesATentThatCanReadCredentials(t *testing.T) {
 			wantErrPaths: []string{credentialName},
 			wantErrText:  []string{"grant no path that covers it"},
 		},
+		{
+			name: "ANodeInstallsNpmConfigRefusesTheLaunch",
+			setup: func(t *testing.T, root string) {
+				makeCredentialDirUnreadable(t, root)
+				path := filepath.Join(root, nodeConfigName)
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatalf("create %s: %v", filepath.Dir(path), err)
+				}
+				if err := os.WriteFile(path, []byte("token"), 0o600); err != nil {
+					t.Fatalf("write %s: %v", path, err)
+				}
+			},
+			wantErrPaths: []string{nodeConfigName},
+			wantErrText:  []string{"remove the file from a host shell"},
+			wantRefusal:  shedengine.RefusalOperatorApproval,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -105,18 +127,20 @@ func TestCheckStart_RefusesATentThatCanReadCredentials(t *testing.T) {
 			t.Setenv("HOME", root)
 			t.Setenv("GH_CONFIG_DIR", filepath.Join(root, "gh-missing"))
 			tt.setup(t, root)
+			home := func() (string, error) { return root, nil }
 
 			var err error
 			var line string
 			reed := &fakeReed{AddStrandResult: reedengine.Strand{GUID: "strand-1"}}
 			if tt.revive {
 				paneDir := t.TempDir()
-				seams := quietTentSockets(t, tenterSeams{find: func() string { return tenter }, check: probeWithOwnReach})
+				seams := quietTentSockets(t, tenterSeams{find: func() string { return tenter }, check: probeWithOwnReach, home: home})
 				line, _, _, err = reviveLine(shell.Posix(), Config{Tenting: TentingSwitchOn}, paneDir, paneDir, paneDir, "claude --resume s1", nil, nil, nil, seams)
 			} else {
 				engine := &fakeEngine{PrepareLaunch: Launch{Cmd: "launch-cmd", ResumeCmd: "resume-cmd", SessionID: "s1"}}
 				fx := newFixture(t, reed, engine, withConfig(tentingCfg), withTenter(tenter))
 				fx.Runner.tenter.check = probeWithOwnReach
+				fx.Runner.tenter.home = home
 				readyStart(reed, engine)
 				_, err = fx.Runner.Start(Spec{Prompt: "x", Role: "writer", OutputFiles: []string{"out.md"}})
 			}
@@ -141,6 +165,9 @@ func TestCheckStart_RefusesATentThatCanReadCredentials(t *testing.T) {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("start error = %q; want it to name %q", err, want)
 				}
+			}
+			if tt.wantRefusal != "" && shedengine.RefusalOf(err) != tt.wantRefusal {
+				t.Errorf("RefusalOf(%v) = %q; want %q", err, shedengine.RefusalOf(err), tt.wantRefusal)
 			}
 			if line != "" {
 				t.Errorf("revival line = %q; want nothing replayed", line)

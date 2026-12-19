@@ -21,9 +21,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/langtable"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -272,9 +274,10 @@ func TestPrepare_SandboxMode(t *testing.T) {
 }
 
 // TestPrepare_ExpandsHomeInWritableRoots pins that a leading ~/ in codex.writable_roots expands to the user's home.
+// It also pins that a confined launch in a hub adds the hub's agent cache once it exists.
 // It sets the home environment variables, so it does not run in parallel.
 //
-//testtiming:keep pins the leading tilde expansion in the launch line, the only test that sets a tilde writable root
+//testtiming:keep pins the leading tilde expansion in the launch line, the only test that sets a tilde writable root, and the agent cache root
 func TestPrepare_ExpandsHomeInWritableRoots(t *testing.T) {
 	tiergate.Require(t, 0)
 
@@ -309,6 +312,42 @@ func TestPrepare_ExpandsHomeInWritableRoots(t *testing.T) {
 	})
 	if launch.Cmd != want {
 		t.Errorf("Prepare() launch line = %q; want %q", launch.Cmd, want)
+	}
+
+	hubDir := filepath.Join(repo.base, "hub")
+	engine.dirs.Board = filepath.Join(hubDir, lymdirs.BoltDirName)
+	hash, err := standalonestate.Hash8(hubDir)
+	if err != nil {
+		t.Fatalf("Hash8() error: %v", err)
+	}
+	agentCache := filepath.Join(userHome, ".cache", "lym-agent", hash)
+	openedRoots := append(repo.wantGitDirs(anchor), cache)
+	for _, wantRoots := range [][]string{openedRoots, append(openedRoots, agentCache)} {
+		opened, err := engine.OpenLaunch(t.TempDir(), shuttleengine.OpenSpec{Confined: true}, shuttleengine.Config{})
+		if err != nil {
+			t.Fatalf("OpenLaunch() error: %v", err)
+		}
+		wantOpened := codexCommand(shell.ForGOOS(), launchLine{bin: "codex", home: repo.lymHome, sandboxMode: sandboxWorkspaceWrite, writableRoots: wantRoots})
+		if opened.Cmd != wantOpened {
+			t.Errorf("OpenLaunch() launch line = %q; want %q", opened.Cmd, wantOpened)
+		}
+		mkdirAll(t, agentCache)
+	}
+
+	// A cache that cannot be resolved is left out, so the start's own check is the one that refuses it.
+	if err := os.Remove(agentCache); err != nil {
+		t.Fatalf("Remove(%s) error: %v", agentCache, err)
+	}
+	if err := os.Symlink(agentCache, agentCache); err != nil {
+		t.Fatalf("Symlink(%s) error: %v", agentCache, err)
+	}
+	opened, err := engine.OpenLaunch(t.TempDir(), shuttleengine.OpenSpec{Confined: true}, shuttleengine.Config{})
+	if err != nil {
+		t.Fatalf("OpenLaunch() over a self-link agent cache error: %v", err)
+	}
+	wantOpened := codexCommand(shell.ForGOOS(), launchLine{bin: "codex", home: repo.lymHome, sandboxMode: sandboxWorkspaceWrite, writableRoots: openedRoots})
+	if opened.Cmd != wantOpened {
+		t.Errorf("OpenLaunch() over a self-link agent cache launch line = %q; want %q", opened.Cmd, wantOpened)
 	}
 }
 
@@ -962,7 +1001,7 @@ func TestCheckAfterStartup(t *testing.T) {
 // TestLoadConfig_Template pins codex.yaml's template:
 // the codex binary on PATH, the homes under ~/, the efforts low to high;
 // the Claude plugin cache as the skill root and the auto sandbox mode.
-// The writable roots are the host's Go build cache and the build and module caches under ~/.cache/lym-agent.
+// The one writable root is the host's Go build cache.
 //
 //testtiming:keep pins the template's whole resolved key set, including the subagent and plugin hook defaults, which TestPrepare_InstallsGuardsFromItsInputs does not assert
 func TestLoadConfig_Template(t *testing.T) {
@@ -974,7 +1013,7 @@ func TestLoadConfig_Template(t *testing.T) {
 		t.Fatalf("LoadConfig() error: %v", err)
 	}
 	want := Config{
-		Home: "~/.lym/codex", OperatorHome: "~/.codex", Efforts: []string{"low", "medium", "high"}, SkillRoots: []string{"~/.claude/plugins/cache"}, SandboxMode: sandboxAuto, WritableRoots: []string{"~/.cache/go-build", "~/.cache/lym-agent/go-build", "~/.cache/lym-agent/go-mod"}, MaxSubagentThreads: 16, PluginHookTimeout: "10s",
+		Home: "~/.lym/codex", OperatorHome: "~/.codex", Efforts: []string{"low", "medium", "high"}, SkillRoots: []string{"~/.claude/plugins/cache"}, SandboxMode: sandboxAuto, WritableRoots: []string{"~/.cache/go-build"}, MaxSubagentThreads: 16, PluginHookTimeout: "10s",
 		BatchingNudge: BatchingNudgeConfig{Enabled: true, LookupChain: true, ReadSlice: true, EditChain: true, ContextTokens: 150000, LookupRun: 3, EditRun: 2, SliceLines: 2000, MaxNudges: 5},
 	}
 	if !reflect.DeepEqual(got, want) {

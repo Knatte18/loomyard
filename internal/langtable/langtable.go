@@ -304,6 +304,8 @@ type Row struct {
 	Plan Plan
 	// Session are the facts about the language's agent sessions.
 	Session Session
+	// Tent are the facts about the language's tented starts.
+	Tent Tent
 	// Farm is the farm block the language's farm runs use: the row's own, or that of the row it names.
 	// It is nil for a language no farm runs.
 	Farm *Farm
@@ -644,6 +646,8 @@ type rowFile struct {
 	Plan planFile `yaml:"plan"`
 	// Session is the row's session group, absent for a language whose sessions export no setting.
 	Session sessionFile `yaml:"session"`
+	// Tent is the row's tent block, absent for a language whose tented starts set no variable.
+	Tent tentFile `yaml:"tent"`
 	// Farm is the row's own farm block.
 	Farm *farmFile `yaml:"farm"`
 	// FarmFrom names the row whose farm block the row's runs use.
@@ -713,6 +717,7 @@ var interpreterPattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 // A block must name a program, a version pattern that compiles and a relative program path.
 // Its run settings must be of the form NAME=value, with no placeholder but {home}, {temp}, {root} and {toolchain}.
 // A row's session settings must be of the form NAME=value too, each name once.
+// So must its tent settings, with no placeholder but {agent_cache} at a value's start and no .. path component.
 // A row's preset must map module names to dotted keys and their values, each name once.
 // A row's machine block, which a row may leave out, must name each program's docs and a route or the fact it requires.
 // Its probe_env entries must be of the form NAME=value too.
@@ -818,6 +823,10 @@ func parseRow(spelled rowFile) (Row, error) {
 	if err != nil {
 		return Row{}, refusal("%w", err)
 	}
+	tent, err := parseTent(spelled.Tent)
+	if err != nil {
+		return Row{}, refusal("%w", err)
+	}
 	preset, err := parsePreset(spelled.Preset)
 	if err != nil {
 		return Row{}, refusal("%w", err)
@@ -836,6 +845,7 @@ func parseRow(spelled rowFile) (Row, error) {
 		},
 		Plan:    plan,
 		Session: session,
+		Tent:    tent,
 		Preset:  preset,
 		Machine: machine,
 	}

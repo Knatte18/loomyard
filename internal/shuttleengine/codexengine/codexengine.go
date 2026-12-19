@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // LymBinary resolves the absolute path of the lym binary that Prepare names in the python guard hook.
@@ -211,7 +212,7 @@ func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengin
 		})
 	}
 	items = append(items, passageItems(standing.Passages)...)
-	home, writableRoots, found, err := c.readyHome(codex)
+	home, writableRoots, found, err := c.readyHome(codex, spec.Confined)
 	if err != nil {
 		return shuttleengine.Launch{}, err
 	}
@@ -360,7 +361,7 @@ func (c *Codex) OpenLaunch(_ string, spec shuttleengine.OpenSpec, _ shuttleengin
 	if err := validateChoice(spec.ModelChoice, spec.PermissionMode, codex); err != nil {
 		return shuttleengine.Launch{}, err
 	}
-	home, writableRoots, _, err := c.readyHome(codex)
+	home, writableRoots, _, err := c.readyHome(codex, spec.Confined)
 	if err != nil {
 		return shuttleengine.Launch{}, err
 	}
@@ -389,11 +390,13 @@ func (c *Codex) OpenLaunch(_ string, spec shuttleengine.OpenSpec, _ shuttleengin
 // The roots are each symlink-resolved, in this order:
 // the records checkout the engine is told, or none outside a hub;
 // the checkout's git dir and the common git dir it links to;
-// then codex.writable_roots that exist.
+// then codex.writable_roots that exist;
+// then, for a confined launch in a hub, the hub's agent cache once it exists.
 // A records checkout that cannot be resolved is kept as told, with a warning logged.
 // The git dirs are listed because a linked worktree's git dirs lie under the main checkout, outside the workspace,
 // and a commit writes its index lock, objects and refs there.
-func (c *Codex) readyHome(codex Config) (home string, writableRoots []string, found checkout, err error) {
+// A confined launch in a hub with no home directory to be found is refused before anything is written.
+func (c *Codex) readyHome(codex Config, confined bool) (home string, writableRoots []string, found checkout, err error) {
 	homes, err := resolveHomes(codex)
 	if err != nil {
 		return "", nil, checkout{}, err
@@ -413,6 +416,17 @@ func (c *Codex) readyHome(codex Config) (home string, writableRoots []string, fo
 	if err != nil {
 		return "", nil, checkout{}, err
 	}
+	var agentCache string
+	if confined && c.dirs.Board != "" {
+		userHome, err := os.UserHomeDir()
+		if err != nil {
+			return "", nil, checkout{}, fmt.Errorf("codexengine: find the home directory the hub's agent cache lies under: %w; way forward: set HOME", err)
+		}
+		agentCache, err = tenting.AgentCacheDir(c.dirs.Board, userHome)
+		if err != nil {
+			return "", nil, checkout{}, fmt.Errorf("codexengine: %w", err)
+		}
+	}
 	if err := c.prepareHome(homes, found.trustRoots()); err != nil {
 		return "", nil, checkout{}, err
 	}
@@ -426,7 +440,15 @@ func (c *Codex) readyHome(codex Config) (home string, writableRoots []string, fo
 		writableRoots = []string{records}
 	}
 	writableRoots = append(writableRoots, found.gitDirs()...)
-	return homes.lym, append(writableRoots, configured...), found, nil
+	writableRoots = append(writableRoots, configured...)
+	if agentCache != "" {
+		// A cache that cannot be resolved is left out, not refused here:
+		// the start checks the same path, and its refusal halts the run for the operator.
+		if resolved, err := filepath.EvalSymlinks(agentCache); err == nil {
+			writableRoots = append(writableRoots, resolved)
+		}
+	}
+	return homes.lym, writableRoots, found, nil
 }
 
 // PromptCacheLifetime returns zero: Codex has no warm lifetime for its prompt cache, so a caller keeps nothing warm.

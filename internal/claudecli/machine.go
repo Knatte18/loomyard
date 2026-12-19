@@ -374,7 +374,7 @@ func operatorLaunchInTenter(launch shuttleengine.OperatorLaunch, location *lymcw
 	if err != nil {
 		return shuttleengine.OperatorLaunch{}, fmt.Errorf("%s is on but this process's run directory, whose life bounds the session's temp directory, cannot be created, so the session does not start: %w; way forward: fix what it names", switchName, err)
 	}
-	confinement, err := shuttleengine.AgentConfinement(tenterPath, cfg.BoltDir, location.WorktreePath(), cfg.RecordsDir, sessionOwner, placeholders)
+	confinement, err := shuttleengine.AgentConfinement(tenterPath, cfg.BoltDir, location.WorktreePath(), cfg.RecordsDir, sessionOwner, placeholders, nil)
 	if err != nil {
 		return shuttleengine.OperatorLaunch{}, fmt.Errorf("%s is on but the policy the session starts under cannot be resolved, so the session does not start: %w; way forward: fix what it names, or turn %s off", switchName, err, switchName)
 	}

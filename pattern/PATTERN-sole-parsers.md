@@ -34,7 +34,7 @@ Each on-disk format has one parser; consumers read only its model.
   through `ParseLocalEntry` and `ReadLocalOverview`, with `RenderLocal` the one render.
 - The language table file: `internal/langtable`, through `Parse`.
 - The placeholders a tenter grants file declares, and whether it holds a `git_check` section:
-  `internal/tenting`, through `ForAgent`;
+  `internal/tenting`, through `ForAgent` and `CreateAgentCache`;
   the keys where a hub's grants file differs from the shipped agent policy: `internal/tenting`, through `AgentPolicyLag`;
   every other check of the file is tenter's own.
 - A pane line that starts a program inside tenter, as a stored strand line holds it: `internal/tenting`, through `Unwrap`;

@@ -61,6 +61,7 @@
 // `git_shim_dir`, the directory holding the lym binary's `git` script;
 // `lym_temp`, lym's per-user temp root; `creel_dir`, creel's socket root under it;
 // `account_dir`, the confined config directory of the account the start runs on, which holds a stand-in login;
+// `agent_cache`, the hub's agent cache;
 // and `login_file`, that account's real login file, which the policy's trusted route reads and no grant reaches.
 // The policy's private `/tmp` and home give a session its temporary files.
 // Code started from inside a tent runs in a nested start, which tenter gives a directory of its own under that `/tmp`.
@@ -69,8 +70,15 @@
 // Each directory under the temp root is created when absent.
 // So are Bolt's `.lym/config/`, the gate's prebuilt binaries and the farm listener's directory.
 // A policy names those read-only, and tenter refuses a start without them.
+// The hub's agent cache, one directory per hub under `~/.cache/lym-agent/`, is created when absent too.
+// A policy that does not declare `agent_cache` refuses the start until the operator acts.
+// So does a link where that directory belongs.
+// Both refusals halt the run for the operator.
 // A check start of tenter from the same directory comes before each launch.
 // A start tenter refuses fails the launch with `lym tenter approve` as the operator's way forward, and no session starts.
+// A refusal for a missing layer names that layer and `shuttle.tenting` off as the way forward.
+// Where the policy requires every layer, those replace the approval;
+// where the layer was enforced at the approval, the approval stays beside them for a policy that does not require it.
 // A policy not approved, or approved on a layer missing now, is refused.
 // A policy changed by a pull therefore stops the next launch until the operator approves it.
 // The host runs a session's commits under the hub's host git policy.
@@ -99,6 +107,9 @@
 // The shipped agent policy lets a session write none of them, so a policy that does differs from it.
 // The error names that policy's copy over the start's grants file and `lym tenter approve` as the way forward,
 // and a report of the error where the approved policy already is the shipped one.
+// The check start also probes for reading the npm config files of each Node install fnm keeps under the user's home.
+// They are the install's `etc/npmrc` and `lib/node_modules/npm/npmrc`, and such a file can hold a registry token.
+// A readable one refuses the start, naming the file, for the operator to remove it or turn `shuttle.tenting` off.
 // A launch or revival in the prime is refused whatever the probes find, and however tenter's check start fails:
 // the prime's git dir is the code store's common dir, which the policy's grant on a checkout's git dir writes.
 // That error names the host shell or `shuttle.tenting` off as the way forward.
@@ -203,12 +214,15 @@
 // A strand or code run shuttle neither ran nor opened runs on the account a fresh launch takes now.
 // A start that needs the account and names none, or names one the machine does not register, refuses.
 // The program inside tenter gets the variables the engine gives every start there, and the account's own.
+// It gets the tent settings of the hub's language, which place build and package caches in the hub's agent cache.
 // It also gets a shell level, so no non-interactive bash it starts on a socket reads the user's ~/.bashrc.
 //
-// A session's program also gets the lym binary's git shim directory ahead of its pane's own PATH.
+// A session's program also gets the lym binary's git shim directory first on PATH.
 // `tenting.GitShimDirEnv` names that directory.
 // So the `git` that the program and those its shells start find is the shim.
-// Code lym runs gets a PATH with every shim directory removed, and no such variable.
+// The rest of a launch's PATH is lym's own, with every link resolved and missing entries dropped;
+// a revival keeps the pane's.
+// Code lym runs gets lym's PATH resolved the same way with every shim directory removed, and no such variable.
 //
 // The switch's third value, shim, starts a session outside tenter with that same shim directory first on its PATH.
 // The session gets the shim, worktree and code store variables a tented session gets, through `tenting.ShimLine`,
@@ -234,6 +248,7 @@
 // so a timeout or cancel that kills the caller's shell leaves that group running.
 // tenter passes on only the variables its policy keeps.
 // The variables lym sets for the code it runs are set again inside tenter.
+// The tent settings are set there too, and their values win over the caller's variables of the same name.
 // That holds for a card's line, a drift step, a rename check, a gate's tier command and a build step.
 // Any other variable the code needs, one a gate call inherited included, is one the policy keeps.
 //

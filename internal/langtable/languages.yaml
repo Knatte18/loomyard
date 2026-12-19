@@ -40,6 +40,12 @@ languages:
         dir_suffixes: []
       kind: go
       formatter: go-format
+    # These variables apply in tented starts alone, and their values win over session settings of the same name.
+    tent:
+      settings:
+        - GOCACHE={agent_cache}/go-build
+        - GOMODCACHE={agent_cache}/go-mod
+        - GOTOOLCHAIN=local
     farm:
       toolchain: go-env
       programs: [go]
@@ -112,6 +118,22 @@ languages:
       kind: csharp
       formatter: dotnet-whitespace
       import_remover: dotnet-style
+    # These variables apply in tented starts alone, and their values win over session settings of the same name.
+    tent:
+      settings:
+        - NUGET_PACKAGES={agent_cache}/nuget-packages
+        - NUGET_HTTP_CACHE_PATH={agent_cache}/nuget-http
+        - NUGET_PLUGINS_CACHE_PATH={agent_cache}/nuget-plugins
+        - DOTNET_CLI_HOME={agent_cache}/dotnet-home
+        - NUGET_FALLBACK_PACKAGES=~/.nuget/packages
+        - DOTNET_CLI_TELEMETRY_OPTOUT=1
+        - DOTNET_NOLOGO=1
+        - DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+        - DOTNET_GENERATE_ASPNET_CERTIFICATE=false
+        - DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false
+        - DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true
+        - DOTNET_MULTILEVEL_LOOKUP=0
+        - MSBUILDDISABLENODEREUSE=1
     farm:
       toolchain: dotnet-sdk
       programs: [dotnet]
@@ -177,6 +199,10 @@ languages:
         dir_suffixes: [tests]
       kind: python
       formatter: ruff-format
+    # These variables apply in tented starts alone, and their values win over session settings of the same name.
+    tent:
+      settings:
+        - UV_CACHE_DIR={agent_cache}/uv
     farm:
       toolchain: uv-python
       programs: [python3, uv]
@@ -272,6 +298,10 @@ languages:
       settings:
         - npm_config_yes=false
         - npm_config_cache=~/.npm/agent-sessions
+    # These variables apply in tented starts alone, and their values win over session settings of the same name.
+    tent:
+      settings:
+        - npm_config_cache={agent_cache}/npm
     farm:
       toolchain: node-dist
       programs: [node, npm]
@@ -351,6 +381,10 @@ languages:
       # A card names a Rust file by its path or by a glyph whose unit is that path; the none kind seeds that file.
       kind: none
       formatter: rustfmt
+    # These variables apply in tented starts alone, and their values win over session settings of the same name.
+    tent:
+      settings:
+        - CARGO_HOME={agent_cache}/cargo
     farm:
       toolchain: rustup
       programs: [rustc, cargo, cargo-nextest]

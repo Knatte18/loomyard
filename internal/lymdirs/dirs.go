@@ -7,7 +7,11 @@
 
 package lymdirs
 
-import "github.com/Knatte18/lymnet/netdirs"
+import (
+	"path/filepath"
+
+	"github.com/Knatte18/lymnet/netdirs"
+)
 
 // LymDirName is the durable, fabric-synced, git-tracked lym directory within a worktree.
 const LymDirName = "_lym"
@@ -33,6 +37,14 @@ const BoltDirName = "_bolt"
 // The tenter lym's own programs run a worktree's code inside reads it too.
 // The operator writes it from outside tenter; lym and its agents only read it.
 const TenterConfigDirName = "_tenter"
+
+// AgentCacheDirName is the directory under the user's `.cache` that holds the agent caches, one directory per hub.
+const AgentCacheDirName = "lym-agent"
+
+// AgentCacheRoot returns the directory under the user's home directory home that holds every hub's agent cache.
+func AgentCacheRoot(home string) string {
+	return filepath.Join(home, ".cache", AgentCacheDirName)
+}
 
 // CredentialDirName is the directory under the per-user lym state directory that holds lym's secrets.
 // These are GitHub's token cache, the Slack token file, the release private key and this machine's SSH key for each peer.

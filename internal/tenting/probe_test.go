@@ -277,6 +277,24 @@ func TestConfinement_CheckProbesReads(t *testing.T) {
 	if want := []string{openDir}; !slices.Equal(got.Writable, want) {
 		t.Errorf("Check().Writable = %q; want %q", got.Writable, want)
 	}
+
+	install := filepath.Join(base, ".local", "share", "fnm", "node-versions", "v22.24.0", "installation")
+	globalConfig := filepath.Join(install, "etc", "npmrc")
+	builtinConfig := filepath.Join(install, "lib", "node_modules", "npm", "npmrc")
+	for _, file := range []string{globalConfig, builtinConfig} {
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatalf("create %s: %v", filepath.Dir(file), err)
+		}
+		if err := os.WriteFile(file, []byte("kept"), 0o600); err != nil {
+			t.Fatalf("write %s: %v", file, err)
+		}
+	}
+	if want := []string{globalConfig, builtinConfig}; !slices.Equal(tenting.NodeConfigFiles(base), want) {
+		t.Errorf("NodeConfigFiles(%s) = %q; want %q", base, tenting.NodeConfigFiles(base), want)
+	}
+	if got := tenting.NodeConfigFiles(t.TempDir()); len(got) != 0 {
+		t.Errorf("NodeConfigFiles(a home with no install) = %q; want none", got)
+	}
 }
 
 // TestConfinement_CheckLineEndedByItsLimit pins the error of a check start its time limit kills.

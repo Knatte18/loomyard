@@ -13,7 +13,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -21,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/hostrunkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
 func TestLaunchInTenter(t *testing.T) {
@@ -71,10 +74,10 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 		return `'/opt/bin/lym' tenter run -- 'env' 'LYM_TENTED=1' ` + vars + `'sh' -c '` + line + `'`
 	}
 	wrappedCmd := func(worktree, codeStore string) string {
-		return wrappedLine("launch-cmd", tentVars(worktree, codeStore))
+		return wrappedLine("launch-cmd", launchVars(worktree, codeStore))
 	}
 	wrappedResumeCmd := func(worktree, codeStore string) string {
-		return wrappedLine("resume-cmd", tentVars(worktree, codeStore))
+		return wrappedLine("resume-cmd", launchVars(worktree, codeStore))
 	}
 	tentingCfg := fastConfig
 	tentingCfg.Tenting = TentingSwitchOn
@@ -101,7 +104,7 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 		}
 	}
 	for path, content := range map[string]string{
-		filepath.Join(configDir, "grants.yaml"):      "placeholders:\n  worktree: {kind: dir}\n  bolt: {kind: dir}\n  records: {kind: dir}\n  records_git_dir: {kind: dir}\ngrants: {}\n",
+		filepath.Join(configDir, "grants.yaml"):      cacheOnly + "  worktree: {kind: dir}\n  bolt: {kind: dir}\n  records: {kind: dir}\n  records_git_dir: {kind: dir}\ngrants: {}\n",
 		filepath.Join(bolt, ".git"):                  "gitdir: " + boltGitDir + "\n",
 		filepath.Join(boltGitDir, "commondir"):       "../..\n",
 		filepath.Join(store, "config.worktree"):      "",
@@ -121,7 +124,7 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 		t.Fatalf("create %s: %v", gitCheckConfigDir, err)
 	}
 	for path, content := range map[string]string{
-		filepath.Join(gitCheckConfigDir, "grants.yaml"): "git_check:\n  trees: [src]\ngrants: {}\n",
+		filepath.Join(gitCheckConfigDir, "grants.yaml"): cacheOnly + "git_check:\n  trees: [src]\ngrants: {}\n",
 		filepath.Join(gitCheckBolt, ".git"):             "gitdir: " + boltGitDir + "\n",
 	} {
 		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
@@ -134,7 +137,7 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 		hostrunkit.InstallHostGitPolicy(t, hubOfBolt(dir))
 	}
 	inHubWithNoHostGitPolicy := inHub
-	inHubWithNoHostGitPolicy.BoltDir = boltWithNoHostGitPolicy(t, "grants: {}\n")
+	inHubWithNoHostGitPolicy.BoltDir = boltWithNoHostGitPolicy(t, cacheOnly+"grants: {}\n")
 	shimInHubWithNoHostGitPolicy := inHubWithNoHostGitPolicy
 	shimInHubWithNoHostGitPolicy.Tenting = TentingSwitchShim
 	// hostGitRefusal holds the texts that refuse a start for the host git policy of the hub whose Bolt checkout is at dir.
@@ -144,17 +147,21 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 	}
 	gitCheckLine := func(line string) func(string, string) string {
 		return func(worktree, codeStore string) string {
-			return "TENTER_CONFIG_DIR='" + gitCheckConfigDir + "' " + wrappedLine(line, tentVars(worktree, codeStore))
+			return "TENTER_CONFIG_DIR='" + gitCheckConfigDir + "' " + withAgentCacheSet(wrappedLine(line, launchVars(worktree, codeStore)))
 		}
 	}
 	// hubLine is the pane line of a session in the hub, whose worktree is known once its fixture exists.
 	hubLine := func(line string) func(string, string) string {
 		return func(worktree, codeStore string) string {
-			return "TENTER_CONFIG_DIR='" + configDir + "' '/opt/bin/lym' tenter run --set 'bolt=" + bolt + "' --set 'records=" + records + "' --set 'records_git_dir=" + recordsGitDir + "' --set 'worktree=" + worktree + "' -- 'env' 'LYM_TENTED=1' " + tentVars(worktree, codeStore) + "'sh' -c '" + line + "'"
+			return "TENTER_CONFIG_DIR='" + configDir + "' '/opt/bin/lym' tenter run --set 'agent_cache=" + agentCacheToken + "' --set 'bolt=" + bolt + "' --set 'records=" + records + "' --set 'records_git_dir=" + recordsGitDir + "' --set 'worktree=" + worktree + "' -- 'env' 'LYM_TENTED=1' " + launchVars(worktree, codeStore) + "'sh' -c '" + line + "'"
 		}
 	}
 	userStateDir := filepath.Join(os.Getenv("XDG_STATE_HOME"), "lym")
 	refusal := errors.Join(tenting.ErrRefused, errors.New("tenter: config directory not approved"))
+	opaque := errors.New("opaque check failure")
+	// oldPolicyHub's approved copy predates the agent cache, so it declares no agent_cache.
+	oldPolicyHub := inHub
+	oldPolicyHub.BoltDir = boltWithPolicy(t, "placeholders:\n  worktree: {kind: dir}\ngrants: {}\n")
 	timedOut := fmt.Errorf("tenting: the check was killed at its limit of 2m0s: %w", tenting.ErrCheckTimedOut)
 
 	tests := []struct {
@@ -239,6 +246,9 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 			wantWarning:   "tenter lacks terminal",
 		},
 		{name: "ARefusedStartStartsNoSession", cfg: inHub, tenter: tenter, checkErr: refusal, wantErr: tenting.ErrRefused, wantErrText: []string{"tenter approve"}, wantRefusal: shedengine.RefusalOperatorApproval},
+		{name: "ARequiredLayerMissingStartsNoSession", cfg: inHub, tenter: tenter, checkErr: errors.Join(tenting.ErrRefused, opaque), wantErr: opaque, wantErrText: []string{"opaque check failure"}, wantRefusal: shedengine.RefusalOperatorApproval},
+		{name: "ALayerMissingSinceTheApprovalStartsNoSession", cfg: inHub, tenter: tenter, checkErr: errors.Join(tenting.ErrRefused, opaque), wantErr: opaque, wantErrText: []string{"opaque check failure"}, wantRefusal: shedengine.RefusalOperatorApproval},
+		{name: "AnOldPolicyCopyStartsNoSession", cfg: oldPolicyHub, tenter: tenter, wantErr: tenting.ErrNeedsOperator, wantErrText: []string{filepath.Join(oldPolicyHub.BoltDir, lymdirs.TenterConfigDirName, "grants.yaml"), "lym tenter approve"}, wantRefusal: shedengine.RefusalOperatorApproval},
 		{name: "AHubWithNoHostGitPolicyStartsNoSession", cfg: inHubWithNoHostGitPolicy, tenter: tenter, wantErrText: hostGitRefusal(inHubWithNoHostGitPolicy.BoltDir), wantRefusal: shedengine.RefusalOperatorApproval},
 		{name: "AHubWhoseHostGitPolicyIsNotApprovedStartsNoSession", cfg: inHub, tenter: tenter, hostGitErr: refusal, wantErr: tenting.ErrRefused, wantErrText: hostGitRefusal(bolt), wantRefusal: shedengine.RefusalOperatorApproval},
 		{name: "ATimedOutCheckStartsNoSessionAndNamesALessBusyMachine", cfg: tentingCfg, tenter: tenter, checkErr: timedOut, wantErr: tenting.ErrCheckTimedOut, wantErrText: []string{"limit of 2m0s", "way forward: start it again once the machine is less busy"}},
@@ -308,7 +318,8 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 				t.Fatalf("AddStrand calls = %d; want 1", len(reed.AddStrandCalls))
 			}
 			got := reed.AddStrandCalls[0]
-			wantCmd, wantResumeCmd := tt.wantCmd(fx.Worktree, codeStore), tt.wantResumeCmd(fx.Worktree, codeStore)
+			wantCmd := fillAgentCache(t, fx.Runner.tenter, tt.wantCmd(fx.Worktree, codeStore))
+			wantResumeCmd := fillAgentCache(t, fx.Runner.tenter, tt.wantResumeCmd(fx.Worktree, codeStore))
 			if got.Cmd != wantCmd || got.ResumeCmd != wantResumeCmd {
 				t.Errorf("AddStrand Cmd = %q and ResumeCmd = %q; want %q and %q", got.Cmd, got.ResumeCmd, wantCmd, wantResumeCmd)
 			}
@@ -357,8 +368,8 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 		}
 		got := reed.AddStrandCalls[0]
 		// This fixture's worktree has no git data, so the session is told no code store.
-		wantOpen := wrappedLine("launch-cmd", tentVars(fx.Worktree, ""))
-		wantResume := wrappedLine("resume-cmd", tentVars(fx.Worktree, ""))
+		wantOpen := wrappedLine("launch-cmd", launchVars(fx.Worktree, ""))
+		wantResume := wrappedLine("resume-cmd", launchVars(fx.Worktree, ""))
 		if !strings.HasPrefix(got.Cmd, wantOpen+"; ") || !strings.HasPrefix(got.ResumeCmd, wantResume+"; ") {
 			t.Errorf("AddStrand Cmd = %q and ResumeCmd = %q; want them to open with %q and %q and end the strand after", got.Cmd, got.ResumeCmd, wantOpen, wantResume)
 		}
@@ -445,6 +456,12 @@ func TestCodeRunConfinement(t *testing.T) {
 	t.Parallel()
 	const tenter = "/opt/bin/lym"
 	bolt := boltDeclaringRecords(t)
+	if err := os.Mkdir(filepath.Join(bolt, lymdirs.LymDirName), 0o755); err != nil {
+		t.Fatalf("create the Bolt checkout's config directory: %v", err)
+	}
+	if _, err := configengine.Set(configengine.Dirs{Board: bolt}, gateslot.ConfigSpec(), configengine.LayerDefault, []yamlengine.KV{{Key: gateslot.ScoperKey, Value: "go"}}); err != nil {
+		t.Fatalf("write the gate config: %v", err)
+	}
 	records := t.TempDir()
 	worktree := t.TempDir()
 	refusal := errors.Join(tenting.ErrRefused, errors.New("tenter: config directory not approved"))
@@ -499,7 +516,16 @@ func TestCodeRunConfinement(t *testing.T) {
 			if got.Values["records"] != records {
 				t.Errorf("codeRunConfinement() records = %q; want %q", got.Values["records"], records)
 			}
-			if want := map[string]string{tenting.WorktreeEnv: worktree, "PATH": "/usr/bin:/bin", "SHLVL": "1", tenting.GitShimDirEnv: ""}; !reflect.DeepEqual(got.Env, want) {
+			home, err := seams.userHome()
+			if err != nil {
+				t.Fatalf("userHome() error = %v", err)
+			}
+			cache := agentCacheOf(t, home)
+			want := map[string]string{
+				tenting.WorktreeEnv: worktree, "PATH": "/usr/bin", "SHLVL": "1", tenting.GitShimDirEnv: "",
+				"GOCACHE": filepath.Join(cache, "go-build"), "GOMODCACHE": filepath.Join(cache, "go-mod"), "GOTOOLCHAIN": "local",
+			}
+			if !reflect.DeepEqual(got.Env, want) {
 				t.Errorf("codeRunConfinement() env = %v; want %v", got.Env, want)
 			}
 		})
@@ -522,8 +548,8 @@ func TestRevivalLine(t *testing.T) {
 		t.Fatalf("create the prime's git dir: %v", err)
 	}
 	bolt := boltDeclaringRecords(t)
-	gitCheckBolt := boltWithPolicy(t, "git_check:\n  trees: [src]\ngrants: {}\n")
-	noHostGitBolt := boltWithNoHostGitPolicy(t, "grants: {}\n")
+	gitCheckBolt := boltWithPolicy(t, cacheOnly+"git_check:\n  trees: [src]\ngrants: {}\n")
+	noHostGitBolt := boltWithNoHostGitPolicy(t, cacheOnly+"grants: {}\n")
 	records := t.TempDir()
 	// rewrapped is a revived line under a fresh wrap.
 	rewrapped := func(line string) string {
@@ -606,7 +632,7 @@ func TestRevivalLine(t *testing.T) {
 			inHub:  true,
 			tenter: tenter,
 			line:   "claude --resume s1",
-			want:   "TENTER_CONFIG_DIR='" + filepath.Join(bolt, lymdirs.TenterConfigDirName) + "' '/opt/bin/lym' tenter run --set 'records=" + records + "' -- 'env' " + tentVars(paneDir, codeStore) + "'sh' -c 'claude --resume s1'",
+			want:   "TENTER_CONFIG_DIR='" + filepath.Join(bolt, lymdirs.TenterConfigDirName) + "' '/opt/bin/lym' tenter run --set 'agent_cache=" + agentCacheToken + "' --set 'records=" + records + "' -- 'env' " + tentVars(paneDir, codeStore) + "'sh' -c 'claude --resume s1'",
 		},
 		{
 			name:              "AGitCheckPolicyRequiresThePanesScopeWhateverTheStrandLaunchedUnder",
@@ -614,7 +640,7 @@ func TestRevivalLine(t *testing.T) {
 			gitCheck:          true,
 			tenter:            tenter,
 			line:              "claude --resume s1",
-			want:              "TENTER_CONFIG_DIR='" + filepath.Join(gitCheckBolt, lymdirs.TenterConfigDirName) + "' " + rewrapped("claude --resume s1"),
+			want:              "TENTER_CONFIG_DIR='" + filepath.Join(gitCheckBolt, lymdirs.TenterConfigDirName) + "' " + withAgentCacheSet(rewrapped("claude --resume s1")),
 			wantScopeRequired: true,
 		},
 		{name: "SwitchOffRunsTheLineWithoutItsWrap", tenter: tenter, line: wrapped, want: "claude --resume s1"},
@@ -704,8 +730,8 @@ func TestRevivalLine(t *testing.T) {
 			if err != nil {
 				t.Fatalf("reviveRecordingTented(%q) error = %v", tt.line, err)
 			}
-			if got != tt.want {
-				t.Errorf("reviveRecordingTented(%q) = %q; want %q", tt.line, got, tt.want)
+			if want := fillAgentCache(t, seams, tt.want); got != want {
+				t.Errorf("reviveRecordingTented(%q) = %q; want %q", tt.line, got, want)
 			}
 			if scopeRequired != tt.wantScopeRequired {
 				t.Errorf("reviveRecordingTented(%q) scope required = %v; want %v", tt.line, scopeRequired, tt.wantScopeRequired)
@@ -727,6 +753,7 @@ func TestRevivalLine(t *testing.T) {
 // The program gets the account's variables and the engine's own inside tenter.
 // Each tented start also names its worktree and that worktree's code store.
 // A session and a revival get the git shim directory first on PATH, and a code run gets a PATH without it.
+// A launch and a code run get the starting process's PATH with its links resolved, and a revival keeps the pane shell's.
 func TestTentAccount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -735,7 +762,7 @@ func TestTentAccount(t *testing.T) {
 	}
 	const (
 		tenter   = "/opt/bin/lym"
-		declares = "placeholders:\n  account_dir: {kind: dir}\n  login_file: {kind: file}\n"
+		declares = cacheOnly + "  account_dir: {kind: dir}\n  login_file: {kind: file}\n"
 		session  = "session"
 		revival  = "revival"
 		codeRun  = "code run"
@@ -767,6 +794,8 @@ func TestTentAccount(t *testing.T) {
 		// shimOnPath opens the starting process's PATH with a shim directory.
 		// A code run strips it, and a revival never reads that PATH.
 		shimOnPath bool
+		// linkedPath gives the starting process a PATH of a link to a directory, a missing directory and /usr/bin.
+		linkedPath bool
 		// inside starts from inside a tent.
 		inside bool
 		// wantSet is the account whose directory and login file fill account_dir and login_file; nil wants no --set.
@@ -787,12 +816,20 @@ func TestTentAccount(t *testing.T) {
 			wantSet:  &onDefault, wantEnv: `'env' '-u' 'ACCOUNT_HOME' 'LYM_TENTED=1' 'ENGINE_QUIET=1'`,
 		},
 		{
-			name: "ACodeRunStartedWithTheShimDirectoryOnPathGetsAPathWithoutIt", start: codeRun, grants: "grants: {}\n",
+			name: "ACodeRunStartedWithTheShimDirectoryOnPathGetsAPathWithoutIt", start: codeRun, grants: cacheOnly + "grants: {}\n",
 			shimOnPath: true, wantEnv: `'env' '-u' 'LYM_GIT_SHIM_DIR' 'ENGINE_QUIET=1'`,
 			accounts: &scriptedTentAccounts{next: onDefault},
 		},
 		{
-			name: "ARevivalTakesNothingFromTheStartingProcesssPath", start: revival, grants: "grants: {}\n",
+			name: "ASessionLaunchGetsItsPathWithEachLinkResolved", start: session, grants: cacheOnly + "grants: {}\n",
+			linkedPath: true, wantEnv: `'env' 'LYM_TENTED=1'`,
+		},
+		{
+			name: "ACodeRunGetsItsPathWithEachLinkResolved", start: codeRun, grants: cacheOnly + "grants: {}\n",
+			linkedPath: true, wantEnv: `'env' '-u' 'LYM_GIT_SHIM_DIR'`,
+		},
+		{
+			name: "ARevivalTakesNothingFromTheStartingProcesssPath", start: revival, grants: cacheOnly + "grants: {}\n",
 			shimOnPath: true, wantEnv: `'env' 'ENGINE_QUIET=1'`,
 			accounts: &scriptedTentAccounts{next: onDefault},
 		},
@@ -801,7 +838,7 @@ func TestTentAccount(t *testing.T) {
 			accounts: &scriptedTentAccounts{launched: map[string]TentAccount{"": numbered}},
 		},
 		{
-			name: "APolicyThatDeclaresNoAccountGetsNoSetAndResolvesNoAccount", start: session, grants: "grants: {}\n",
+			name: "APolicyThatDeclaresNoAccountGetsNoSetAndResolvesNoAccount", start: session, grants: cacheOnly + "grants: {}\n",
 			accounts: &scriptedTentAccounts{launchedErr: notRegistered},
 			wantEnv:  `'env' 'LYM_TENTED=1' 'ENGINE_QUIET=1'`,
 		},
@@ -945,7 +982,21 @@ func TestTentAccount(t *testing.T) {
 				if err != nil {
 					t.Fatalf("EnsureGitShimDir() error = %v", err)
 				}
-				seams.path = func() string { return shimDir + ":/usr/bin:/bin" }
+				seams.path = func() string { return shimDir + ":/usr/bin" }
+			}
+			linkedDir := ""
+			if tt.linkedPath {
+				target := t.TempDir()
+				link := filepath.Join(t.TempDir(), "link")
+				if err := os.Symlink(target, link); err != nil {
+					t.Fatalf("link %s to %s: %v", link, target, err)
+				}
+				missing := filepath.Join(t.TempDir(), "missing")
+				seams.path = func() string { return link + ":" + missing + ":/usr/bin" }
+				var err error
+				if linkedDir, err = filepath.EvalSymlinks(target); err != nil {
+					t.Fatalf("resolve %s: %v", target, err)
+				}
 			}
 
 			worktree := t.TempDir()
@@ -954,7 +1005,7 @@ func TestTentAccount(t *testing.T) {
 			var err error
 			switch tt.start {
 			case session:
-				got, worktree, codeStore, err = startTentSession(t, cfg, tenter, tt.accounts)
+				got, worktree, codeStore, err = startTentSession(t, cfg, tenter, tt.accounts, seams.home, seams.path)
 			case revival:
 				got, _, _, err = reviveLine(shell.Posix(), cfg, worktree, worktree, root, inner[revival], nil, reader, revivalTentAccount(reader, root, anchor, tt.strand), seams)
 			case codeRun:
@@ -979,24 +1030,36 @@ func TestTentAccount(t *testing.T) {
 			}
 			want := inner[tt.start]
 			if tt.wantEnv != "" {
-				set := ""
+				set := " --set 'agent_cache=" + agentCacheToken + "'"
 				if tt.wantSet != nil {
-					set = " --set 'account_dir=" + tt.wantSet.Dir + "' --set 'login_file=" + tt.wantSet.LoginFile + "'"
+					set = " --set 'account_dir=" + tt.wantSet.Dir + "'" + set + " --set 'login_file=" + tt.wantSet.LoginFile + "'"
 				}
 				vars := tentVars(worktree, codeStore)
-				if tt.start == codeRun {
+				switch tt.start {
+				case session:
+					vars = launchVars(worktree, codeStore)
+				case codeRun:
 					vars = codeRunVars(worktree, codeStore)
+				}
+				if linkedDir != "" {
+					vars = strings.Replace(vars, "/usr/bin'", linkedDir+":/usr/bin'", 1)
 				}
 				want = "TENTER_CONFIG_DIR='" + filepath.Join(bolt, lymdirs.TenterConfigDirName) + "' '/opt/bin/lym' tenter run" + set + " -- " + tt.wantEnv + " " + vars + "'sh' -c '" + inner[tt.start] + "'"
 			}
-			if got != want {
+			if want = fillAgentCache(t, seams, want); got != want {
 				t.Errorf("%s start line = %q; want %q", tt.start, got, want)
 			}
 		})
 	}
 }
 
-// tentVars returns the words a tented session gets for its worktree, shim directory, shell level and PATH.
+// launchVars returns the words a tented session's launch gets for its worktree, shim directory, shell level and PATH.
+// Each word is followed by a space, and codeStore is read as tentVars reads it.
+func launchVars(worktree, codeStore string) string {
+	return strings.Replace(tentVars(worktree, codeStore), "'PATH=/shim/x':\"$PATH\" ", "'PATH=/shim/x:/usr/bin' ", 1)
+}
+
+// tentVars returns the words a revived tented session gets for its worktree, shim directory, shell level and PATH.
 // Each word is followed by a space.
 // A worktree with git data names its code store in codeStore, and the words name it too; "" is a worktree with none.
 func tentVars(worktree, codeStore string) string {
@@ -1016,14 +1079,15 @@ func shimLine(worktree, codeStore, line string) string {
 // codeRunVars returns the words a tented code run gets for its worktree, code store, PATH and shell level.
 // Each word is followed by a space.
 func codeRunVars(worktree, codeStore string) string {
-	return "'LYM_CODE_STORE=" + codeStore + "' 'LYM_WORKTREE=" + worktree + "' 'PATH=/usr/bin:/bin' 'SHLVL=1' "
+	return "'LYM_CODE_STORE=" + codeStore + "' 'LYM_WORKTREE=" + worktree + "' 'PATH=/usr/bin' 'SHLVL=1' "
 }
 
 // startTentSession starts a session through a Runner under cfg, in a linked worktree.
 // It answers the pane line the session's strand runs, that worktree and its code store.
 // The session's engine reads accounts through accounts, and reads none while accounts is nil.
+// The runner takes the user's home from home, and its process's PATH from path, where nil keeps the fixture's.
 // It fails t unless the engine was told the launch runs inside tenter exactly when cfg turns tenting on.
-func startTentSession(t *testing.T, cfg Config, tenter string, accounts *scriptedTentAccounts) (string, string, string, error) {
+func startTentSession(t *testing.T, cfg Config, tenter string, accounts *scriptedTentAccounts, home func() (string, error), path func() string) (string, string, string, error) {
 	t.Helper()
 	runnerCfg := fastConfig
 	runnerCfg.Tenting, runnerCfg.BoltDir, runnerCfg.RecordsDir = cfg.Tenting, cfg.BoltDir, cfg.RecordsDir
@@ -1035,6 +1099,10 @@ func startTentSession(t *testing.T, cfg Config, tenter string, accounts *scripte
 	}
 	fx := newFixture(t, reed, engine, withConfig(runnerCfg), withTenter(tenter))
 	codeStore := linkedCheckout(t, fx.Worktree)
+	fx.Runner.tenter.home = home
+	if path != nil {
+		fx.Runner.tenter.path = path
+	}
 	fx.Runner.tenter.check = func(tenting.Confinement, string, []string, []string) (tenting.Check, error) {
 		return tenting.Check{}, nil
 	}
@@ -1088,10 +1156,46 @@ func (s scriptedTentAccounts) NextTentAccount() (TentAccount, error) {
 	return s.next, nil
 }
 
-// boltDeclaringRecords returns a Bolt checkout whose policy declares the records placeholder alone.
+// cacheOnly opens a policy's placeholders with the agent cache, which every policy that resolves declares;
+// a policy adds its own beneath it.
+const cacheOnly = "placeholders:\n  agent_cache: {kind: dir}\n"
+
+// agentCacheToken stands in an expected pane line for the agent cache, which is known once the start has made it.
+const agentCacheToken = "{agent_cache}"
+
+// withAgentCacheSet gives a tenter line with no placeholder values the agent cache's value.
+func withAgentCacheSet(line string) string {
+	return strings.Replace(line, " -- ", " --set 'agent_cache="+agentCacheToken+"' -- ", 1)
+}
+
+// fillAgentCache returns line with agentCacheToken replaced by the agent cache under seams' home.
+func fillAgentCache(t *testing.T, seams tenterSeams, line string) string {
+	t.Helper()
+	if !strings.Contains(line, agentCacheToken) {
+		return line
+	}
+	home, err := seams.userHome()
+	if err != nil {
+		t.Fatalf("userHome() error = %v", err)
+	}
+	return strings.ReplaceAll(line, agentCacheToken, agentCacheOf(t, home))
+}
+
+// agentCacheOf answers the one agent cache under the home directory home, failing t when there is not exactly one.
+func agentCacheOf(t *testing.T, home string) string {
+	t.Helper()
+	root := filepath.Join(home, ".cache", "lym-agent")
+	entries, err := os.ReadDir(root)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("ReadDir(%s) = %v, %v; want exactly one agent cache", root, entries, err)
+	}
+	return filepath.Join(root, entries[0].Name())
+}
+
+// boltDeclaringRecords returns a Bolt checkout whose policy declares the agent cache and records placeholders alone.
 func boltDeclaringRecords(t *testing.T) string {
 	t.Helper()
-	return boltWithPolicy(t, "placeholders:\n  records: {kind: dir}\n")
+	return boltWithPolicy(t, cacheOnly+"  records: {kind: dir}\n")
 }
 
 // boltWithPolicy returns the Bolt checkout of a hub of its own whose policy's grants file holds grants.

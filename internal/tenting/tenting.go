@@ -8,7 +8,10 @@
 // Another is the account's real login file, which the policy's trusted route reads and no grant reaches.
 // A start made inside a tent takes an empty file in that one's place.
 // It creates each directory under lym's temp root that a declared placeholder names.
-// It also creates the Go caches the policy's env points the agent at.
+// It also creates the hub's agent cache, one directory per hub under the user's home.
+// The policy lets a start write that cache.
+// It sets in the start the variables of the hub's language that place build and package caches there.
+// It refuses a policy that does not declare that cache, and a link in it, until the operator acts.
 // It writes the directory whose `git` script stands in for git in the agent's session.
 // It checks a start before it is made, so a refusal or a missing layer is known before the session starts.
 // It asks the kernel whether it offers the Landlock ABI tenter needs to enforce file grants at all.
@@ -189,9 +192,16 @@ type Confinement struct {
 	// Env holds the variables the program inside the confinement gets, by name, whatever tenter's policy passes on;
 	// an empty value removes its variable.
 	Env map[string]string
-	// PathPrefix is a directory the program inside a line's confinement gets ahead of the PATH of the line's shell.
+	// TentNames names the variables of Env that the hub's language sets in every tented start.
+	// A line's confinement keeps their values over a caller's entry of the same name.
+	TentNames []string
+	// PathPrefix is a directory the program inside a line's confinement gets first on PATH.
+	// It goes ahead of OuterPath, or ahead of the PATH of the line's shell when OuterPath is empty.
 	// Argv ignores it, since an argument list has no shell whose PATH it would go ahead of.
 	PathPrefix string
+	// OuterPath is a literal PATH that replaces the PATH of the line's shell after PathPrefix.
+	// A line reads it only beside a PathPrefix, and Argv ignores it.
+	OuterPath string
 	// GitCheck reports that the policy holds a `git_check` section.
 	// tenter then runs the program in a child cgroup of its own cgroup, which it freezes and kills,
 	// so the start needs a cgroup it may make children in.
@@ -304,13 +314,15 @@ func PolicyFingerprint(configDir string) (string, error) {
 // It is passed only for a placeholder the config directory declares: it fills what the policy names and grants nothing.
 // The Confinement's GitCheck tells whether the policy holds a `git_check` section.
 // Its Env is never nil and holds the shell level of the program, to which a caller adds its own variables.
+// Where the policy declares the agent cache, Env also holds the tent settings of the hub's language, named in TentNames.
 // The values are the worktree, the records worktree and the Bolt checkout, and the git directory of each.
 // They also hold the hub directory, the Bolt checkout's parent, which holds the prime and every task worktree.
 // They also hold the git common directories of the worktree and of Bolt, and the directory of the binary at tenterPath.
 // The rest are lym's per-user temp root and creel's socket root under it.
 // Each directory under the temp root is created when absent, so no grant names a missing path.
-// So is the directory each of GOCACHE and GOMODCACHE names in the policy's env.set.
-// An opening `~/` there stands for the user's home directory.
+// The agent cache placeholder takes the hub's own directory under the cache root in the user's home directory.
+// home answers that home directory, and a nil home takes the process's own.
+// The cache directory is created when absent, and so is each directory in it that a tent setting names.
 // The git shim placeholder takes the shim directory of the binary at tenterPath.
 // Outside a tent its `git` script is written first; inside one nothing is written,
 // and a directory that already exists is taken where there is one.
@@ -327,7 +339,10 @@ func PolicyFingerprint(configDir string) (string, error) {
 // the session's config directory holds only a stand-in login, which such a policy would hand the provider.
 // An empty boltDir, for a start outside a hub, leaves tenter to find its own config directory.
 // It fails when the grants file cannot be read or parsed, or when a declared git directory cannot be found.
-// It fails when a Go cache the policy names cannot be created.
+// A grants file that does not declare the agent cache placeholder is older than the shipped one, and is refused.
+// So is a link, or a file, where the hub's agent cache belongs.
+// Both errors match ErrNeedsOperator.
+// It fails when the agent cache cannot be created, or the hub's gate config, which names its language, does not load.
 // It fails when a records placeholder is declared and recordsRoot is empty.
 // It fails when an account placeholder is declared and the start names no account, or names one that does not resolve.
 // It fails when the policy declares the account's config directory without its login file, naming the shipped policy.
@@ -336,8 +351,11 @@ func PolicyFingerprint(configDir string) (string, error) {
 // It also fails when a declared directory under the temp root cannot be created or is not the user's private one.
 // It fails when the start takes an empty directory inside a tent and sessionOwner does not exist,
 // or its session directory is already taken by another owner whose path hashes to the same name.
-func ForAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner string, account func() (Account, error)) (Confinement, error) {
-	return forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner, account, processTempRoot, os.UserHomeDir)
+func ForAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner string, account func() (Account, error), home func() (string, error)) (Confinement, error) {
+	if home == nil {
+		home = os.UserHomeDir
+	}
+	return forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner, account, processTempRoot, home)
 }
 
 // processTempRoot answers the path of lym's per-user temp root, creating it when absent.
@@ -362,14 +380,15 @@ func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner strin
 		return Confinement{}, err
 	}
 	declared := sections.declared
+	if sections.found && !declared[PlaceholderAgentCache] {
+		return Confinement{}, fmt.Errorf("tenting: %w: the policy in %s is older than the shipped one, which declares the placeholder %s; way forward: once every machine that runs the hub has the deploy, %s; then approve it on each of those machines",
+			ErrNeedsOperator, confinement.GrantsFile(), PlaceholderAgentCache, confinement.OutdatedAgentPolicyWayForward())
+	}
 	if declared[removedPlaceholderTmpdir] {
 		return Confinement{}, fmt.Errorf("tenting: the policy in %s declares the placeholder %s, which no start fills; way forward: %s",
 			confinement.GrantsFile(), removedPlaceholderTmpdir, confinement.OutdatedAgentPolicyWayForward())
 	}
 	confinement.GitCheck = sections.gitCheck
-	if err := createGoCaches(sections.envSet, home); err != nil {
-		return Confinement{}, err
-	}
 	// An empty root is no path to grant, and its git data would be read from this process's working directory.
 	for _, name := range []string{PlaceholderRecords, PlaceholderRecordsGitDir} {
 		if recordsRoot == "" && declared[name] {
@@ -388,6 +407,19 @@ func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner strin
 		if declared[name] {
 			values[name] = path
 		}
+	}
+	if declared[PlaceholderAgentCache] {
+		dir, homeDir, err := createHubAgentCache(boltDir, home)
+		if err != nil {
+			return Confinement{}, err
+		}
+		values[PlaceholderAgentCache] = dir
+		env, names, err := tentSettings(boltDir, dir, homeDir)
+		if err != nil {
+			return Confinement{}, err
+		}
+		maps.Copy(confinement.Env, env)
+		confinement.TentNames = names
 	}
 	if declared[PlaceholderAccountDir] && !declared[PlaceholderLoginFile] {
 		return Confinement{}, fmt.Errorf("tenting: the policy in %s declares the placeholder %s and not %s, so it would hand the provider the stand-in login of the account's config directory; way forward: %s",

@@ -448,7 +448,7 @@ and leaves the rest of the report as it was.
   that walk took 0.14 to 0.17 s, far under the check's time limit;
   lym writes no policy, and the other proposed changes are not made.
 - [tent-grants-by-tool-query](tent-grants-by-tool-query.md) — whether every tented agent can run on one fixed read of the system directories, writes in the worktree and tenter's private `/tmp` and home alone, and a read-only grant on each tool's package cache at the path the tool names: per language the cache command, its time on Neve and whether the tool reads a read-only cache and writes elsewhere; the home files a tool still reads; the shipped grants the design removes and keeps; what the read on `/etc` opens; what breaks; and a verdict with the open questions.
-  Outcome: open; the shipped agent policy took tenter v0.13.0's private `/tmp` and home, a nested start's own temp directory under the session's `/tmp`, and a read-only grant on `~/.nuget/packages`.
+  Outcome: acted-on; lym moved to tenter v0.16.0 and took its lym-agent fixture whole, `session_bytes` 1048576 included, with the per-hub `${agent_cache}`, the tent blocks of the language rows, the toolchain exec grants, the resolved `PATH`, the npmrc probe, the `/etc` `except` list, the removed git config grants, `required: true` and the private places' sizes.
 
 ## quarry — code search
 

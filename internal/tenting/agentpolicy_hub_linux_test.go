@@ -33,6 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
 // TestAgentPolicy_ATaskSessionReadsTheHubAndWritesNoOtherWorktree is not parallel:
@@ -72,7 +73,6 @@ func TestAgentPolicy_ATaskSessionReadsTheHubAndWritesNoOtherWorktree(t *testing.
 	if err != nil {
 		t.Fatalf("Check() = %v", err)
 	}
-	skipUnenforced(t, got)
 	if !slices.Equal(got.Readable, paths) {
 		t.Errorf("Check().Readable = %q; want %q", got.Readable, paths)
 	}
@@ -96,11 +96,6 @@ func TestAgentPolicy_ATaskSessionWritesItsIndexAndNoRefOfEitherStore(t *testing.
 		t.Fatalf("LookPath(git) = %v", err)
 	}
 	confinement := confineTaskStart(t, h, task)
-	started, err := confinement.CheckLine(worktree, "true")
-	if err != nil {
-		t.Fatalf("CheckLine(true) = %v", err)
-	}
-	skipUnenforced(t, started)
 
 	for store, checkout := range map[string]string{"code store": worktree, "records store": records} {
 		_, err = confinement.CheckLine(worktree, git+" -C "+checkout+" update-ref refs/heads/"+branch+" HEAD")
@@ -125,22 +120,24 @@ func TestAgentPolicy_ATaskSessionWritesItsIndexAndNoRefOfEitherStore(t *testing.
 // it sets HOME, XDG_STATE_HOME, PATH and the tent mark, which are process-wide.
 // The code runs in a start nested in the session's own, as a test run the session asks for does.
 // Like a test run, it writes a program in the TMPDIR the nested start names and runs it.
+// It writes its build cache in the hub's agent cache, where the nested start points it again.
 func TestAgentPolicy_CodeATaskSessionStartsWritesTheWorktreeAndNotTheAccount(t *testing.T) {
 	tiergate.Require(t, 1)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	const task, built = "task", "built.txt"
 	hubforge.AddPair(t, h, task)
 	worktree, records := h.PairCodeWorktree(task), h.PairRecordsSibling(task)
+	if _, err := configengine.Set(configengine.Dirs{Board: h.BoardDir()}, gateslot.ConfigSpec(), configengine.LayerDefault, []yamlengine.KV{{Key: gateslot.ScoperKey, Value: "go"}}); err != nil {
+		t.Fatalf("name the hub's language row: %v", err)
+	}
 	session := confineTaskStart(t, h, task)
 	account := tenting.Account{
 		ConfigDir: session.Values[tenting.PlaceholderAccountDir], LoginFile: session.Values[tenting.PlaceholderLoginFile],
 	}
 	writeAccount := "echo probe >>" + filepath.Join(account.ConfigDir, "probe")
-	started, err := session.CheckLine(worktree, writeAccount)
-	if err != nil {
+	if _, err := session.CheckLine(worktree, writeAccount); err != nil {
 		t.Fatalf("CheckLine(%s) in the session = %v; want its account directory written", writeAccount, err)
 	}
-	skipUnenforced(t, started)
 	// The process that starts the code owns its start, not the session, so the two have different owners.
 	runDir := t.TempDir()
 	t.Setenv(tenting.InsideEnv, "1")
@@ -173,6 +170,14 @@ func TestAgentPolicy_CodeATaskSessionStartsWritesTheWorktreeAndNotTheAccount(t *
 	if _, err := os.Stat(filepath.Join(worktree, built)); err != nil {
 		t.Errorf("Stat(%s) = %v; want the file the code wrote", built, err)
 	}
+	probeCaches := `case "$TMPDIR" in /tmp/?*) ;; *) exit 1;; esac && echo probe >"$GOCACHE/probe"`
+	if _, err := session.CheckLine(worktree, nest(probeCaches)); err != nil {
+		t.Errorf("the code's write in its build cache, with its TMPDIR beneath /tmp = %v; want both", err)
+	}
+	cacheProbe := filepath.Join(agentCacheUnder(t, h.Path, os.Getenv("HOME")), "go-build", "probe")
+	if _, err := os.Stat(cacheProbe); err != nil {
+		t.Errorf("Stat(%s) = %v; want the file the code wrote in the hub's agent cache", cacheProbe, err)
+	}
 	_, err = session.CheckLine(worktree, nest(writeAccount))
 	if !errors.Is(err, tenting.ErrRefused) || !strings.Contains(err.Error(), "Permission denied") {
 		t.Errorf("the code's write in the session's account directory = %v; want permission denied", err)
@@ -199,12 +204,11 @@ func TestAgentPolicy_ATaskSessionRunsTheRmWrapperClaudeCodeWrites(t *testing.T) 
 			" && chmod 700 "+wrapper+" && "+wrapper+" "+victim)
 	}
 
-	started, err := removeWith(filepath.Join(accountDir, "rm-guard", "session"))
+	_, err := removeWith(filepath.Join(accountDir, "rm-guard", "session"))
 
 	if err != nil {
 		t.Fatalf("rm through the wrapper = %v; want it to run", err)
 	}
-	skipUnenforced(t, started)
 	if _, err := os.Stat(victim); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("Stat(%s) = %v; want the file removed", victim, err)
 	}
@@ -226,11 +230,6 @@ func TestAgentPolicy_ABashOnASocketReadsNoStartupFileOfTheUser(t *testing.T) {
 	worktree := h.PairCodeWorktree(task)
 	session := confineTaskStart(t, h, task)
 	writeTestFile(t, filepath.Join(os.Getenv("HOME"), ".bashrc"), "echo the startup file ran\n")
-	started, err := session.CheckLine(worktree, "true")
-	if err != nil {
-		t.Fatalf("CheckLine(true) = %v", err)
-	}
-	skipUnenforced(t, started)
 	pair, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
 	if err != nil {
 		t.Fatalf("Socketpair: %v", err)
@@ -258,16 +257,9 @@ func TestAgentPolicy_ABashOnASocketReadsNoStartupFileOfTheUser(t *testing.T) {
 	}
 }
 
-// skipUnenforced skips the test where check says tenter enforces no confinement of file access.
-func skipUnenforced(t *testing.T, check tenting.Check) {
-	t.Helper()
-	if strings.Contains(check.NotEnforced, "namespaces") || strings.Contains(check.NotEnforced, "landlock") {
-		t.Skipf("tenter does not enforce here: %s", check.NotEnforced)
-	}
-}
-
 // confineTaskStart installs tenter and approves the shipped agent policy in h's Bolt checkout, under a test home.
 // It answers the confinement of a start in the code worktree of the pair task.
+// It skips the test on a machine that lacks one of tenter's layers, where the policy lets no start go on.
 func confineTaskStart(t *testing.T, h *hubforge.Hub, task string) tenting.Confinement {
 	t.Helper()
 	worktree, records, bolt := h.PairCodeWorktree(task), h.PairRecordsSibling(task), h.BoardDir()
@@ -309,6 +301,12 @@ func confineTaskStart(t *testing.T, h *hubforge.Hub, task string) tenting.Confin
 	confinement, err := tenting.ForAgentUnder(tenterPath, bolt, worktree, records, worktree, func() (tenting.Account, error) { return account, nil }, t.TempDir(), home)
 	if err != nil {
 		t.Fatalf("ForAgent() = %v", err)
+	}
+	if _, err := confinement.CheckLine(worktree, "true"); err != nil {
+		if errors.Is(err, tenting.ErrRefused) && strings.Contains(err.Error(), "the grants file sets required: true, and a layer is missing") {
+			t.Skipf("tenter lacks a layer here: %v", err)
+		}
+		t.Fatalf("CheckLine(true) = %v", err)
 	}
 	return confinement
 }

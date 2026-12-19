@@ -33,6 +33,7 @@ which a tent granted that directory reads until the next start's check moves it 
 - Inside a tent, resolving it reads neither place and creates nothing.
 - Each start's check probes the credential directory, the token files still at the old place and gh's `hosts.yml` for reading, and any readable path refuses the start.
   A file a failed move leaves at the old place is probed at every start.
+- Each start's check also probes for reading the `etc/npmrc` and `lib/node_modules/npm/npmrc` of every Node install fnm keeps, which can hold a registry token, and a readable one refuses the start.
 
 Held by `TestCredentialDir_MovesOldPlaceTokens`, `TestCredentialDir_UnreadableOldPlace` and `TestCredentialDir_LinkedOldPlaceTokens`
 in `internal/githubclient/credentialdir_test.go`,

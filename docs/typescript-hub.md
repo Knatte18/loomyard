@@ -92,6 +92,8 @@ A session type checks its work by running a gate call, whose build installs the 
 Bound: the sessions' cache starts empty, so the first install on a machine downloads every package again.
 It also replaces a cache location an npmrc file sets.
 An `npm_config_cache` in `env.vars` moves it, and npx then runs whatever that cache holds under `_npx`.
+A tented session's cache lies beneath the hub's agent cache instead, which the `typescript` row's tent settings name,
+and an `npm_config_cache` in `env.vars` does not move it there.
 
 Bound: a package a session fetches with `npx --yes` stays in the sessions' cache,
 and a later bare npx of its name runs it.

@@ -20,6 +20,7 @@
 //
 // The workspace-write line adds writable roots: the records checkout and the checkout's git dirs.
 // It adds codex.writable_roots that exist, which a local override may not set.
+// For a confined launch in a hub it adds the hub's agent cache.
 // It also sets `sandbox_workspace_write.network_access`.
 // Codex's Linux sandbox refuses every socket connect without it, a Unix socket's included.
 // Codex has no setting that opens Unix sockets alone.

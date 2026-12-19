@@ -181,16 +181,30 @@ func withoutAccountVariables(resolve func() (TentAccount, error)) func() (TentAc
 
 // tentPath is how a program inside tenter gets its PATH.
 type tentPath struct {
-	// Path is the literal PATH of a program with no shim directory; empty removes the variable.
+	// Path is the literal PATH of a program with no shim directory, where empty removes the variable.
+	// Beside a shim directory it is the literal PATH after that directory, where empty stands for the pane shell's own.
 	Path string
-	// ShimDir is the git shim directory that goes ahead of the pane shell's own PATH, empty for a program that gets none.
+	// ShimDir is the git shim directory that goes first on PATH, empty for a program that gets none.
 	ShimDir string
 }
 
-// sessionPath names the git shim directory that a session started in the tenter at tenterPath gets first on PATH.
-// The rest of that PATH is the pane shell's own.
+// sessionPath returns the PATH of a session launched in the tenter at tenterPath:
+// the git shim directory, then this process's PATH without any shim directory and with every link resolved.
 // It fails when no shim directory can be named for the binary.
 func sessionPath(seams tenterSeams, tenterPath string) (tentPath, error) {
+	path, err := revivalPath(seams, tenterPath)
+	if err != nil {
+		return tentPath{}, err
+	}
+	path.Path = codeRunPath(seams).Path
+	return path, nil
+}
+
+// revivalPath returns the PATH of a session revived in the tenter at tenterPath:
+// the git shim directory, then the pane shell's own PATH.
+// A revival thereby takes nothing of the reviving process's PATH.
+// It fails when no shim directory can be named for the binary.
+func revivalPath(seams tenterSeams, tenterPath string) (tentPath, error) {
 	shimDirOf := seams.gitShimDir
 	if shimDirOf == nil {
 		shimDirOf = tenting.GitShimDir
@@ -202,7 +216,8 @@ func sessionPath(seams tenterSeams, tenterPath string) (tentPath, error) {
 	return tentPath{ShimDir: shimDir}, nil
 }
 
-// codeRunPath returns the PATH of code lym runs: this process's PATH without any git shim directory.
+// codeRunPath returns the PATH of code lym runs:
+// this process's PATH without any git shim directory, with every link resolved and missing entries dropped.
 func codeRunPath(seams tenterSeams) tentPath {
 	processPath := os.Getenv("PATH")
 	if seams.path != nil {
@@ -213,7 +228,7 @@ func codeRunPath(seams tenterSeams) tentPath {
 		// With no root, a shim directory is still known by its script.
 		root = ""
 	}
-	return tentPath{Path: tenting.StripGitShimDirs(processPath, root)}
+	return tentPath{Path: tenting.ResolvedPath(tenting.StripGitShimDirs(processPath, root))}
 }
 
 // tentConfinement returns AgentConfinement's answer under tenterPath for a start from worktreeRoot in cfg's hub.
@@ -225,7 +240,8 @@ func codeRunPath(seams tenterSeams) tentPath {
 // It also gets the worktree root and, when the worktree's git data resolves, the git common dir it belongs to.
 // Its PATH and shim variable are those of path.
 // Inside a tent the empty directory it takes for the account's lasts as long as sessionOwner.
-func tentConfinement(tenterPath string, cfg Config, worktreeRoot, sessionOwner string, reader TentAccountReader, resolve func() (TentAccount, error), path tentPath) (tenting.Confinement, error) {
+// home answers the user's home directory, which holds the hub's agent cache; nil takes the process's own.
+func tentConfinement(tenterPath string, cfg Config, worktreeRoot, sessionOwner string, reader TentAccountReader, resolve func() (TentAccount, error), path tentPath, home func() (string, error)) (tenting.Confinement, error) {
 	var account TentAccount
 	var placeholders func() (tenting.Account, error)
 	if resolve != nil {
@@ -235,7 +251,7 @@ func tentConfinement(tenterPath string, cfg Config, worktreeRoot, sessionOwner s
 			return tenting.Account{ConfigDir: account.Dir, LoginFile: account.LoginFile}, err
 		}
 	}
-	confinement, err := AgentConfinement(tenterPath, cfg.BoltDir, worktreeRoot, cfg.RecordsDir, sessionOwner, placeholders)
+	confinement, err := AgentConfinement(tenterPath, cfg.BoltDir, worktreeRoot, cfg.RecordsDir, sessionOwner, placeholders, home)
 	if err != nil {
 		return tenting.Confinement{}, err
 	}
@@ -247,6 +263,8 @@ func tentConfinement(tenterPath string, cfg Config, worktreeRoot, sessionOwner s
 	env[tenting.WorktreeEnv] = worktreeRoot
 	if path.ShimDir == "" {
 		env["PATH"] = path.Path
+	} else {
+		confinement.OuterPath = path.Path
 	}
 	confinement.PathPrefix = path.ShimDir
 	env[tenting.GitShimDirEnv] = path.ShimDir

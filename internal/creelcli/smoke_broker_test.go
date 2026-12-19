@@ -270,9 +270,10 @@ func (h *brokerHub) approveTenter(t *testing.T) {
 	if !ok {
 		t.Fatalf("tenter approve asked no confirmation; pane:\n%s", capture)
 	}
-	if strings.Contains(capture, "landlock: missing") {
+	// The policy sets required: true, so tenter refuses every start on a machine that lacks a layer.
+	if strings.Contains(capture, ": missing: ") {
 		h.typeLine(t, pane, "no")
-		t.Skip("this kernel lacks the Landlock ABI tenter needs, so a start would not be confined as the test asserts")
+		t.Skipf("this machine lacks a layer tenter needs, so no start under the policy goes on; pane:\n%s", capture)
 	}
 	h.typeLine(t, pane, "yes")
 	if code, ok := awaitFile(codePath, smokePaneWindow); !ok || strings.TrimSpace(code) != "0" {
@@ -300,8 +301,8 @@ func (h *brokerHub) fittedAgentPolicy(t *testing.T) string {
 	const writableTempRoot = "    path: \"${lym_temp}\"\n    access: [read, write]\n"
 	const readableTempRoot = "    path: \"${lym_temp}\"\n    access: [read]\n"
 	const readOnlySection = "\nread_only:\n"
-	const connectingPrivateTmp = "  tmp: {access: [read, write, exec, connect]}\n"
-	const privateTmp = "  tmp: {access: [read, write, exec]}\n"
+	const connectingPrivateTmp = "  tmp: {access: [read, write, exec, connect], size: 8GiB}\n"
+	const privateTmp = "  tmp: {access: [read, write, exec], size: 8GiB}\n"
 	policy := string(shipped)
 	if !strings.Contains(policy, writableTempRoot) || !strings.Contains(policy, readOnlySection) || !strings.Contains(policy, connectingPrivateTmp) {
 		t.Fatalf("lym's agent policy no longer holds the lym_temp grant, the read_only section or the private /tmp this test fits")

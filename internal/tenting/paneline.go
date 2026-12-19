@@ -5,6 +5,7 @@ package tenting
 
 import (
 	"maps"
+	"os"
 	"slices"
 	"strings"
 
@@ -24,9 +25,11 @@ func (c Confinement) Line(sh shell.Shell, line string) string {
 // The returned line holds each name alone, so a log of it shows no value:
 // the value is the one the outer shell holds, which the caller sets in that shell's environment.
 // A name the shell cannot expand is left out.
+// So is a name c's TentNames holds: the entries are set after c's Env, so one of them would replace c's value.
 // A Session start also sets InsideEnv inside the confinement.
 // c's Env is applied there with its values, each removal ahead of every assignment.
-// A non-empty PathPrefix sets PATH there to that directory followed by the outer shell's PATH.
+// A non-empty PathPrefix sets PATH there to that directory followed by another PATH.
+// That other PATH is OuterPath, or the outer shell's PATH when OuterPath is empty.
 // A non-empty ConfigDir is set for tenter alone.
 // The zero Confinement returns line unchanged.
 func (c Confinement) LineWithEnv(sh shell.Shell, line string, env []string) string {
@@ -55,12 +58,16 @@ func (c Confinement) LineWithEnv(sh shell.Shell, line string, env []string) stri
 				words = append(words, sh.Quote(name+"="+c.Env[name]))
 			}
 		}
-		if c.PathPrefix != "" {
+		switch {
+		case c.PathPrefix == "":
+		case c.OuterPath == "":
 			words = append(words, sh.Quote("PATH="+c.PathPrefix)+outerPathTail)
+		default:
+			words = append(words, sh.Quote("PATH="+c.PathPrefix+string(os.PathListSeparator)+c.OuterPath))
 		}
 		for _, entry := range env {
 			// The name is checked before it goes into the line unquoted.
-			if name, _, _ := strings.Cut(entry, "="); shellName.MatchString(name) {
+			if name, _, _ := strings.Cut(entry, "="); shellName.MatchString(name) && !slices.Contains(c.TentNames, name) {
 				words = append(words, name+`="$`+name+`"`)
 			}
 		}
