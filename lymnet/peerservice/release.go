@@ -30,6 +30,7 @@ func (d *Discovery) pushRelease(open *heldLink) error {
 	if machine.Lym == "" {
 		return nil
 	}
+	netlog.Debug("peerservice: weighing a push of this machine's release", "peer", open.peer)
 	signed, manifest, holds, err := farmlisten.HeldRelease(machine)
 	if err != nil {
 		netlog.Warn("peerservice: the held release is not read", "err", err)

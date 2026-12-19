@@ -156,7 +156,7 @@ func checkInstalled(t *testing.T, installed, build string) {
 		t.Errorf("installed build = %s; want %s", got, build)
 	}
 	previous := filepath.Join(filepath.Dir(installed), lymdirs.FarmPreviousServerName)
-	waitUntil(t, "the removal of the previous binary", func() bool { return !exists(previous) })
+	waitUntil(t, "the removal of the previous binary", filepath.Dir(previous), func() bool { return !exists(previous) })
 }
 
 // farmHolding returns a state check for a provisioned farm of build whose Hello names the release with serial.
@@ -251,7 +251,9 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	}
 	installs := func(machine lymrelease.Machine, build string) {
 		t.Helper()
-		waitUntil(t, "the install of lym build "+build[:12], func() bool { return buildIDOf(t, machine.Lym) == build })
+		waitUntil(t, "the install of lym build "+build[:12], filepath.Dir(machine.Lym), func() bool {
+			return buildIDOf(t, machine.Lym) == build
+		})
 	}
 	cached := func(machine lymrelease.Machine) string {
 		return filepath.Join(lymrelease.PluginCacheDir(machine.Home, ref), "content")
@@ -297,7 +299,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 
 	pinning := receives(signer, r0, "older")
 	joinHub(t, installed, "pinning", pinning)
-	waitUntil(t, "the pin of the signer's key", func() bool { return pins(signer) })
+	waitUntil(t, "the pin of the signer's key", farmDirs.PinDir(), func() bool { return pins(signer) })
 
 	signed0 := release(signer, 5, r0, commit)
 	restartFirst(signs(signer, r0, signed0))
@@ -339,7 +341,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	mustDo(t, os.WriteFile(cached(matching), []byte("other content"), 0o600))
 	joinHub(t, installed, "matching", matching)
 	// The release record is written after the plugin, and the lym needs no change.
-	waitUntil(t, "the install on the machine of the farm's build", func() bool {
+	waitUntil(t, "the install on the machine of the farm's build", matching.Dirs.ReleaseDir(), func() bool {
 		return storedSerial(t, matching.Dirs.ReleaseDir(), signer) == 10
 	})
 	checkPlugin(matching)
@@ -396,7 +398,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	secondListener, stopSecond := farmkit.StartOnAddressFrom(t, addressBelowEphemeralPorts, farmkit.ShortPaths(t),
 		holding(unreleased), func(opts *farmlisten.Options) { mustDo(t, farmlisten.MarkRepin(opts.Paths)) })
 	handPairing(t, installed, "second", secondListener.Addr)
-	waitUntil(t, "the pin of the second key", func() bool { return pins(second) })
+	waitUntil(t, "the pin of the second key", farmDirs.PinDir(), func() bool { return pins(second) })
 	if got := storedSerial(t, storedDir, second); got != 0 {
 		t.Errorf("stored release serial after the repin = %d; want the old key's release dropped", got)
 	}
@@ -473,7 +475,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	}
 	stopSecond = farmkit.RestartListener(t, secondListener)
 	keptDir := filepath.Join(deployDir, lymdirs.DeployKeptDirName)
-	waitUntil(t, "the keep of release 30", func() bool { return storedSerial(t, keptDir, second) == 30 })
+	waitUntil(t, "the keep of release 30", keptDir, func() bool { return storedSerial(t, keptDir, second) == 30 })
 
 	stuck := scriptRunner(t, "exec sleep 600")
 	stopSecond()
@@ -521,10 +523,10 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	holding(signs(second, lym60, release(second, 60, lym60, commit)))(&secondListener)
 	stopSecond = farmkit.RestartListener(t, secondListener)
 	freshKept := filepath.Join(freshDir, lymdirs.DeployKeptDirName)
-	waitUntil(t, "the keep of the farm's release 30", func() bool { return storedSerial(t, freshKept, second) == 30 })
+	waitUntil(t, "the keep of the farm's release 30", freshKept, func() bool { return storedSerial(t, freshKept, second) == 30 })
 	serveStarted()
 	farmkit.WaitState(t, secondListener.Paths, farmHolding(r60Build, 60))
-	waitUntil(t, "the keep of release 60", func() bool { return storedSerial(t, freshKept, second) == 60 })
+	waitUntil(t, "the keep of release 60", freshKept, func() bool { return storedSerial(t, freshKept, second) == 60 })
 	checkFarm(r60Build, second, 60)
 }
 
@@ -550,7 +552,7 @@ func TestUpdate(t *testing.T) {
 		request := commandRequest(active.Answer().Tree, heldSleep("active", marker)+` wait`)
 		request.TimeoutSeconds, request.GraceSeconds = 600, 600
 		runOn(active, request, noTree)
-		waitUntil(t, "the marker "+marker, func() bool { return exists(marker) })
+		waitUntil(t, "the marker "+marker, filepath.Dir(marker), func() bool { return exists(marker) })
 
 		dirtyMachine := releaseMachine(t, dirty, 2)
 		second := joinHub(t, installed, "two", dirtyMachine)

@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
@@ -95,19 +94,11 @@ func TestAProbedReleaseIsInstalled(t *testing.T) {
 		sendParts(t, conn, parts)
 
 		// The new lym is renamed in last, so the release is installed once it is.
-		deadline := time.Now().Add(time.Minute)
-		for ; ; time.Sleep(10 * time.Millisecond) {
+		waitUntil(t, "the install of the release's lym", filepath.Dir(receiving.machine.Lym), func() bool {
 			sum, err := lymrelease.FileSHA256(receiving.machine.Lym)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if sum == manifest.LymSHA256 {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatal("the release's lym was never installed")
-			}
-		}
+			mustDo(t, err)
+			return sum == manifest.LymSHA256
+		})
 	})
 
 	t.Run("AFailedProbeRefusesTheReleaseForThisAndLaterConnections", func(t *testing.T) {

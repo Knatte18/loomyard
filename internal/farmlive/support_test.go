@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fswatch"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/lymnet/farmlisten"
@@ -40,11 +41,53 @@ func mustDo(t *testing.T, err error) {
 	}
 }
 
-// waitUntil polls done until it holds, failing the test past the session deadline.
-func waitUntil(t *testing.T, what string, done func() bool) {
+// eventBackstop bounds how long a wait on file events goes without checking its condition,
+// so a change whose event the kernel dropped still ends the wait.
+const eventBackstop = time.Second
+
+// waitUntil checks done each time an entry of dir changes, until it holds, failing the test past the session deadline.
+// Until dir exists its parent is watched, and dir itself once it appears.
+// Where neither can be watched, it polls done.
+func waitUntil(t *testing.T, what, dir string, done func() bool) {
 	t.Helper()
-	if !pollkit.Until(sessionDeadline, 5*time.Millisecond, done) {
-		t.Fatalf("%s did not happen", what)
+	deadline := time.Now().Add(sessionDeadline)
+	var watcher *fswatch.Watcher
+	watched := ""
+	defer func() {
+		if watcher != nil {
+			watcher.Close()
+		}
+	}()
+	for {
+		target := dir
+		if !exists(dir) {
+			target = filepath.Dir(dir)
+		}
+		// The watch opens before the check, so a change between the two still wakes the wait.
+		if target != watched {
+			if watcher != nil {
+				watcher.Close()
+			}
+			opened, err := fswatch.Watch(target)
+			if err != nil {
+				watcher = nil
+				if !pollkit.Until(time.Until(deadline), 5*time.Millisecond, done) {
+					t.Fatalf("%s did not happen", what)
+				}
+				return
+			}
+			watcher, watched = opened, target
+		}
+		if done() {
+			return
+		}
+		if !time.Now().Before(deadline) {
+			t.Fatalf("%s did not happen", what)
+		}
+		select {
+		case <-watcher.Events():
+		case <-time.After(eventBackstop):
+		}
 	}
 }
 

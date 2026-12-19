@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/internal/tempdir"
+	"github.com/Knatte18/lymnet/internal/watch"
 	"github.com/Knatte18/lymnet/testkit/netkit"
 )
 
@@ -117,25 +118,119 @@ func start(t testing.TB, opts farmlisten.Options) (stop func(), failed error) {
 		}
 	})
 	t.Cleanup(stop)
-	deadline := time.Now().Add(time.Minute)
-	for ; ; time.Sleep(5 * time.Millisecond) {
-		// A listener may end before it writes any record, so its end is watched beside the record.
+	// A listener may end before it writes any record, so its end is watched beside the record.
+	record, found, held := awaitState(t, opts.Paths, done, func(s farmlisten.State) bool {
+		// A record an earlier listener left at the paths names its bind cause, so only this one's counts.
+		return s.Address == opts.Addr && s.BindCause == ""
+	})
+	if held {
+		return stop, nil
+	}
+	select {
+	case <-done:
+		failed = ended
+		return stop, failed
+	default:
+	}
+	t.Fatalf("the listener on %s never bound; last record = %+v, found %v", opts.Addr, record, found)
+	return stop, nil
+}
+
+// stateWaitBound bounds a wait on a state record; no passing wait comes near it.
+const stateWaitBound = time.Minute
+
+// stateBackstop bounds how long a wait on a state record goes without reading it,
+// so a replace whose file event the platform dropped still ends the wait.
+const stateBackstop = time.Second
+
+// stateWatch wakes a wait on the state record at path.
+// It watches the record's directory, or that directory's parent while the directory cannot be watched.
+type stateWatch struct {
+	path     string
+	watcher  *watch.Watcher
+	onRecord bool
+}
+
+// advance moves the watch as close to the record as the directories present allow.
+func (w *stateWatch) advance() {
+	if w.onRecord || w.watchRecord() || w.watcher != nil {
+		return
+	}
+	dir := filepath.Dir(w.path)
+	parent, err := watch.Watch(filepath.Dir(dir), filepath.Base(dir))
+	if err != nil {
+		return
+	}
+	w.watcher = parent
+	// The directory may have appeared before its parent's watch opened.
+	w.watchRecord()
+}
+
+// watchRecord replaces the watch held with one on the record's directory, and reports whether that one opened.
+func (w *stateWatch) watchRecord() bool {
+	watcher, err := watch.Watch(filepath.Dir(w.path), filepath.Base(w.path))
+	if err != nil {
+		return false
+	}
+	w.close()
+	w.watcher, w.onRecord = watcher, true
+	return true
+}
+
+// events returns the channel of the watch held, or nil when none is.
+func (w *stateWatch) events() <-chan watch.Event {
+	if w.watcher == nil {
+		return nil
+	}
+	return w.watcher.Events()
+}
+
+func (w *stateWatch) close() {
+	if w.watcher != nil {
+		w.watcher.Close()
+	}
+}
+
+// awaitState reads the state record at paths each time it is replaced, until holds reports true of a record found.
+// It returns that record and true, or the last read and false once ended closes or stateWaitBound passes first.
+// A nil ended never closes.
+// While the record's directory is missing, it wakes as that directory appears in its parent.
+// Where neither directory can be watched, it reads the record every five milliseconds instead.
+func awaitState(
+	t testing.TB, paths farmlisten.Paths, ended <-chan struct{}, holds func(farmlisten.State) bool,
+) (record farmlisten.State, found, held bool) {
+	t.Helper()
+	watched := &stateWatch{path: paths.State}
+	defer watched.close()
+	deadline := time.Now().Add(stateWaitBound)
+	for {
+		// The watch opens before the read, so a replace between the two still wakes the wait.
+		watched.advance()
 		select {
-		case <-done:
-			failed = ended
-			return stop, failed
+		case <-ended:
+			return record, found, false
 		default:
 		}
-		record, found, err := farmlisten.ReadState(opts.Paths)
+		var err error
+		record, found, err = farmlisten.ReadState(paths)
 		if err != nil {
 			t.Fatalf("ReadState() error = %v", err)
 		}
-		// A record an earlier listener left at the paths names its bind cause, so only this one's counts.
-		if found && record.Address == opts.Addr && record.BindCause == "" {
-			return stop, nil
+		if found && holds(record) {
+			return record, true, true
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the listener on %s never bound; last record = %+v, found %v", opts.Addr, record, found)
+			return record, found, false
+		}
+		replaced := watched.events()
+		if replaced == nil {
+			time.Sleep(5 * time.Millisecond)
+			continue
+		}
+		select {
+		case <-replaced:
+		case <-ended:
+		case <-time.After(stateBackstop):
 		}
 	}
 }
@@ -162,22 +257,15 @@ func RestartListener(t testing.TB, opts farmlisten.Options) (stop func()) {
 	}
 }
 
-// WaitState polls the state record until it satisfies holds, and returns it.
+// WaitState reads the state record each time the listener replaces it, until it satisfies holds, and returns it.
+// A wait past a minute fails the test.
 func WaitState(t testing.TB, paths farmlisten.Paths, holds func(farmlisten.State) bool) farmlisten.State {
 	t.Helper()
-	deadline := time.Now().Add(time.Minute)
-	for ; ; time.Sleep(5 * time.Millisecond) {
-		record, found, err := farmlisten.ReadState(paths)
-		if err != nil {
-			t.Fatalf("ReadState() error = %v", err)
-		}
-		if found && holds(record) {
-			return record
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("state never held what the test waits for; last = %+v, found %v", record, found)
-		}
+	record, found, held := awaitState(t, paths, nil, holds)
+	if !held {
+		t.Fatalf("state never held what the test waits for; last = %+v, found %v", record, found)
 	}
+	return record
 }
 
 // Pairing returns what a farm server installed in installDir reads to pair with a caller of token at candidates.

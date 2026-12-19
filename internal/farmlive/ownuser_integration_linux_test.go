@@ -138,7 +138,7 @@ func TestAReleaseOfTheServersMachineInstallsOnTheMachineItServes(t *testing.T) {
 	opts.BuildID = buildIDOf(t, serving.Lym)
 	startServer(t, ownUserOptions(opts, serving))
 
-	waitUntil(t, "the install of the release on the machine served", func() bool {
+	waitUntil(t, "the install of the release on the machine served", filepath.Dir(receiver.Lym), func() bool {
 		return buildIDOf(t, receiver.Lym) == deployedBuild
 	})
 	if got := storedSerial(t, receiver.Dirs.ReleaseDir(), signer); got != 10 {
