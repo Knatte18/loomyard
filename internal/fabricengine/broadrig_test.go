@@ -33,6 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
@@ -453,10 +454,22 @@ func findCleanupEntry(t *testing.T, entries []fabriclayout.CleanupBranchEntry, b
 	return nil
 }
 
-// headBranch returns the branch the checkout at dir is on.
+// headBranch returns the branch the checkout at dir is on, read in process.
 func headBranch(t testing.TB, dir string) string {
 	t.Helper()
-	return gitkit.CurrentBranch(t, dir)
+	branch, err := gitrepo.New(dir).CurrentBranch()
+	if err != nil {
+		t.Fatalf("read the branch of %s: %v", dir, err)
+	}
+	return branch
+}
+
+// repoAt returns a handle on the repository at dir, bare or a checkout, as gitArgsFor tells them apart.
+func repoAt(dir string) *gitrepo.Repo {
+	if len(gitArgsFor(dir, nil)) > 0 {
+		return gitrepo.NewBare(dir)
+	}
+	return gitrepo.New(dir)
 }
 
 // gitArgsFor returns args prefixed with the explicit git-dir option when dir is a bare repository.
@@ -473,17 +486,27 @@ func gitArgsFor(dir string, args []string) []string {
 }
 
 // refAt returns the commit ref names in the repository at repo, peeling a tag, or "" when ref names nothing.
+// The rig reads a ref after nearly every step, so it reads in process wherever the ref resolves.
 func refAt(t *testing.T, repo, ref string) string {
 	t.Helper()
-	out, err := gitexec.Run(gitArgsFor(repo, []string{"rev-parse", "--verify", "--quiet", ref + "^{commit}"}), repo)
-	var gitErr *gitexec.GitError
-	if errors.As(err, &gitErr) && gitErr.ExitCode == 1 {
-		return ""
+	handle := repoAt(repo)
+	// Only a plain ref name can be looked up as a ref: a revision such as a parent of one holds a character no ref name may.
+	if strings.HasPrefix(ref, "refs/") && !strings.ContainsAny(ref, "~^:") {
+		if _, err := handle.RefSHA(ref); errors.Is(err, gitrepo.ErrRefNotFound) {
+			return ""
+		}
 	}
-	if err != nil {
+	sha, err := handle.VerifyCommit(ref)
+	if err == nil {
+		return sha
+	}
+	// rev-parse --quiet exits 1 for a revision that names nothing, and otherwise for a repository it cannot read.
+	_, quietErr := gitexec.Run(gitArgsFor(repo, []string{"rev-parse", "--verify", "--quiet", ref + "^{commit}"}), repo)
+	var gitErr *gitexec.GitError
+	if !errors.As(quietErr, &gitErr) || gitErr.ExitCode != 1 {
 		t.Fatalf("read %s in %s: %v", ref, repo, err)
 	}
-	return strings.TrimSpace(out)
+	return ""
 }
 
 // requireStands fails the test unless path stands on disk when stands is true, and is gone when it is false.

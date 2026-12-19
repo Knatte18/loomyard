@@ -404,7 +404,6 @@ func newLinkedParityFixture(t *testing.T) *linkedParityFixture {
 // runLinkedWorktreeParityChecks runs the read-side parity checks against the linked worktree fixture.
 // The checks are shared by a direct run and a junction-reached run.
 // They cover CurrentSHA, CurrentBranch (on-branch), SHAExists, and ChangedFilesSince.
-// HasUnpushed is CLI-bound and carries no go-git parity case here for that reason.
 // dir is the path under test: the worktree's real path, or a junction pointing at it.
 func runLinkedWorktreeParityChecks(t *testing.T, dir string, fx *linkedParityFixture) {
 	t.Helper()

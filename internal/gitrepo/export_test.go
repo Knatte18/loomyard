@@ -1,6 +1,9 @@
-// export_test.go exposes the push round's file names to the package's external tests.
+// export_test.go exposes the push round's file names and the walk's bound to the package's external tests.
 
 package gitrepo
+
+// InProcessWalkLimit is the most commits a reachability walk in process visits.
+const InProcessWalkLimit = inProcessWalkLimit
 
 // PushRoundLockFileName is the round lock's file name in a repository's common git dir.
 const PushRoundLockFileName = pushRoundLockFileName

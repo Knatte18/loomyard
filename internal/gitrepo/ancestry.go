@@ -1,7 +1,8 @@
 // ancestry.go implements the reachability queries that rebase detection and the nearest-older anchor walk need.
-// The reads of which commits reach which run git, because object existence does not show reachability.
+// Object existence does not show reachability.
 // A commit's object can stay in the store after a rebase walks it off history.
-// MergeBase reads the object store through go-git.
+// IsAncestor walks a short history in process and asks git about a long one.
+// The reads that list or count commits run git, and MergeBase reads the object store through go-git.
 
 package gitrepo
 
@@ -33,10 +34,14 @@ func (r *Repo) requireCommit(sha string) error {
 	return nil
 }
 
-// IsAncestor reports whether sha is an ancestor of ref, using `git merge-base --is-ancestor`.
+// IsAncestor reports whether sha is an ancestor of ref, as `git merge-base --is-ancestor` answers it.
 // A commit that is not an ancestor gives false with a nil error; any other git failure is an error.
 // sha and ref are validated before reaching git, returning ErrInvalidSHA.
 // A ref that is the full hex name of sha itself answers true without running git when that commit exists.
+// It answers in process when sha is a full hex name and ref is a full hex name, HEAD or a full ref name.
+// The answer also needs sha to lie within a few hundred commits of ref.
+// It further needs a repository with no replace ref or grafts file.
+// git answers every other question.
 func (r *Repo) IsAncestor(sha, ref string) (bool, error) {
 	if !validSHA(sha) {
 		return false, ErrInvalidSHA
@@ -46,6 +51,9 @@ func (r *Repo) IsAncestor(sha, ref string) (bool, error) {
 	}
 	if sameFullSHA(sha, ref) && r.requireCommit(sha) == nil {
 		return true, nil
+	}
+	if reachable, answered := r.reachesInProcess(ref, sha); answered {
+		return reachable, nil
 	}
 
 	_, err := r.runChecked("merge-base", "--is-ancestor", sha, ref)

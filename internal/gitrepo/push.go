@@ -15,7 +15,12 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/config"
+	"github.com/go-git/go-git/v5/plumbing"
 
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -502,14 +507,57 @@ func (r *Repo) headAtUpstream() bool {
 	return err == nil && head == upstream
 }
 
+// headOutsideUpstreamInProcess answers, read in process, whether HEAD or its upstream holds a commit the other lacks.
+// With headAhead set it asks whether HEAD holds a commit the upstream lacks, and otherwise the reverse.
+// answered is false when the upstream does not resolve in process or the walk cannot answer as git would.
+// It is also false when no fetch refspec of the upstream's remote maps the upstream, which git then cannot resolve.
+func (r *Repo) headOutsideUpstreamInProcess(headAhead bool) (outside, answered bool) {
+	upstream, err := r.UpstreamSHA()
+	if err != nil || !r.upstreamMappedByRefspec() {
+		return false, false
+	}
+	tip, end := upstream, string(plumbing.HEAD)
+	if !headAhead {
+		tip, end = end, tip
+	}
+	reachable, answered := r.reachesInProcess(tip, end)
+	return !reachable, answered
+}
+
+// upstreamMappedByRefspec reports whether a fetch refspec of the upstream remote of HEAD's branch maps its merge ref.
+// It is false for a detached HEAD and for a config that does not read in process.
+func (r *Repo) upstreamMappedByRefspec() bool {
+	mapped, err := readGoGit(r, func(repo *git.Repository) (bool, error) {
+		head, err := repo.Reference(plumbing.HEAD, false)
+		if err != nil {
+			return false, err
+		}
+		cfg, err := repo.Config()
+		if err != nil {
+			return false, err
+		}
+		tracked, found := cfg.Branches[head.Target().Short()]
+		if !found {
+			return false, nil
+		}
+		remote, found := cfg.Remotes[tracked.Remote]
+		return found && slices.ContainsFunc(remote.Fetch, func(spec config.RefSpec) bool { return spec.Match(tracked.Merge) }), nil
+	})
+	return err == nil && mapped
+}
+
 // HasUnpushed reports whether HEAD is ahead of its upstream.
 // No upstream configured is treated as unpushed (true), so the first push still happens.
 // A HEAD and an upstream that resolve in process to one commit answer false with no git.
+// A HEAD within a few hundred commits of its upstream is answered in process where the read can answer as git would.
 // A spawn failure returns (false, err);
 // a non-zero git exit folds into (true, nil).
 func (r *Repo) HasUnpushed() (bool, error) {
 	if r.headAtUpstream() {
 		return false, nil
+	}
+	if unpushed, answered := r.headOutsideUpstreamInProcess(true); answered {
+		return unpushed, nil
 	}
 	stdout, err := r.runChecked("rev-list", "--count", "@{u}..HEAD")
 	if err == nil {
@@ -528,11 +576,15 @@ func (r *Repo) HasUnpushed() (bool, error) {
 // No upstream configured is treated as unpulled (true).
 // That is the conservative answer for a caller deciding whether a rejection is safe to retry.
 // A HEAD and an upstream that resolve in process to one commit answer false with no git.
+// An upstream within a few hundred commits of HEAD is answered in process where the read can answer as git would.
 // A spawn failure returns (false, err);
 // a non-zero git exit folds into (true, nil).
 func (r *Repo) HasUnpulled() (bool, error) {
 	if r.headAtUpstream() {
 		return false, nil
+	}
+	if unpulled, answered := r.headOutsideUpstreamInProcess(false); answered {
+		return unpulled, nil
 	}
 	stdout, err := r.runChecked("rev-list", "--count", "HEAD..@{u}")
 	if err == nil {

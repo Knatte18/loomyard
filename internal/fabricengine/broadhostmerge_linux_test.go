@@ -79,7 +79,11 @@ func TestHostMerge_StepsActOnTheOwnBranchOnly(t *testing.T) {
 	const conflicted = "app/[id].txt"
 	tip := func(t *testing.T, branch string) string {
 		t.Helper()
-		return syncGit(t, code, "rev-parse", "refs/heads/"+branch)
+		sha := refAt(t, code, "refs/heads/"+branch)
+		if sha == "" {
+			t.Fatalf("branch %s is absent in %s", branch, code)
+		}
+		return sha
 	}
 	mergeIn := func(t *testing.T) fabriclayout.MergeResult {
 		t.Helper()

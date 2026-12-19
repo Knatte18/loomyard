@@ -24,12 +24,16 @@
 // So does the read of a whole first-parent chain with each commit's author and committer identity:
 // go-git decodes every commit and diffs whole trees, which grows to tens of seconds on a long history.
 // So do the reads whose answer is git's own judgment or listing.
-// These are the porcelain status and the ref, reflog, config and remote listings.
-// The config listing reads in process.
-// It runs git for a wrapped handle, a pattern Go may read apart from git, or a config only git can answer.
-// They also include commit walks and counts and the ahead-and-behind count of a pair of commits.
-// The counts of unpushed and unpulled commits run git only when HEAD and the upstream do not resolve to one commit.
-// The tree and diff listings, line counts, the index, the ignore rules and the worktree list run git too.
+// These are the porcelain status, the remote listing, commit walks and counts,
+// and the ahead-and-behind count of a pair of commits.
+// The tree and diff listings, line counts, the ignore rules and the worktree list run git too.
+//
+// Some reads answer in process where they can answer exactly as git would, and run git everywhere else.
+// They are the config listing, the ref listings, branch checkouts, reflogs and commit probes.
+// The ancestry check and the unpushed and unpulled checks answer in process on a history of a few hundred commits.
+// The conflicted paths and the tracked-file listing are read from the index.
+// Each runs git for a wrapped handle and for a repository whose refs are in a backend other than files.
+// Each but the config listing also runs git where the environment redirects what git reads, as GIT_INDEX_FILE does.
 // So does the fast-import chain writer, which writes commits over existing trees and touches no working tree.
 // So does the reflog expiry, which drops the entries a ref's tip no longer reaches.
 // Each parses git's output once here, so a caller gets typed values and never reads git's text.

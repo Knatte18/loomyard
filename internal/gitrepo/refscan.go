@@ -1,7 +1,9 @@
-// refscan.go holds the ref, reflog and config reads that run git.
+// refscan.go holds the ref, reflog and config reads.
 // They are ForEachRef, RefTips, RefObject, BranchCheckouts, and the upstream and symbolic-ref reads.
 // They also cover the reflog, the config reads, the remote names and the commit-object probes.
-// The config listing reads in process and runs git only where that read cannot answer as git would.
+// ForEachRef, RefTips, RefObject, BranchCheckouts, Reflog, VerifyCommit and HasCommit answer in process.
+// So does the config listing.
+// Each runs git only where its read in process cannot answer as git would.
 
 package gitrepo
 
@@ -42,12 +44,19 @@ func (e RefEntry) Commit() (string, bool) {
 // ForEachRef lists the refs matching patterns, sorted by name, as `git for-each-ref` matches them:
 // a pattern names a ref or a prefix of whole path components, and may hold glob characters.
 // No pattern lists every ref.
-// It reads the refs through git, so it also reads a repository whose ref storage is not the files backend.
+// The refs are read in process.
+// git answers for a pattern with a glob character and for a ref whose object is missing.
+// It also answers for a wrapped handle and for a linked worktree with per-worktree refs.
+// It also answers for a repository whose ref storage is not the files backend.
+// So it does where the environment redirects what git reads, as GIT_INDEX_FILE does.
 func (r *Repo) ForEachRef(patterns ...string) ([]RefEntry, error) {
 	for _, pattern := range patterns {
 		if strings.HasPrefix(pattern, "-") {
 			return nil, ErrInvalidSHA
 		}
+	}
+	if entries, answered := r.forEachRefInProcess(patterns); answered {
+		return entries, nil
 	}
 	const format = "--format=%(refname)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)"
 	stdout, err := r.runChecked(append([]string{"for-each-ref", format}, patterns...)...)
@@ -75,11 +84,15 @@ type RefTip struct {
 // A pattern names a ref or a prefix of whole path components, and may hold glob characters;
 // no pattern lists every ref.
 // It opens no object, so it also lists a ref whose object is missing or corrupt.
+// The refs are read in process, and git answers where ForEachRef's does.
 func (r *Repo) RefTips(patterns ...string) ([]RefTip, error) {
 	for _, pattern := range patterns {
 		if strings.HasPrefix(pattern, "-") {
 			return nil, ErrInvalidSHA
 		}
+	}
+	if tips, answered := r.refTipsInProcess(patterns); answered {
+		return tips, nil
 	}
 	stdout, err := r.runChecked(append([]string{"for-each-ref", "--format=%(refname)%00%(objectname)"}, patterns...)...)
 	if err != nil {
@@ -121,7 +134,14 @@ type BranchCheckout struct {
 }
 
 // BranchCheckouts lists every local branch, sorted by name, with the worktree that has it checked out.
+// The branches and worktrees are read in process.
+// git answers for a bare repository, a wrapped handle and a branch several worktrees have checked out.
+// It also answers for a repository whose ref storage is not the files backend.
+// So it does where the environment redirects what git reads, as GIT_INDEX_FILE does.
 func (r *Repo) BranchCheckouts() ([]BranchCheckout, error) {
+	if branches, answered := r.branchCheckoutsInProcess(); answered {
+		return branches, nil
+	}
 	stdout, err := r.runChecked("for-each-ref", "--format=%(refname:lstrip=2)%00%(worktreepath)", "refs/heads")
 	if err != nil {
 		return nil, fmt.Errorf("gitrepo: list the branches of %s: %w", r.path, err)
@@ -199,9 +219,14 @@ type ReflogEntry struct {
 
 // Reflog returns the reflog of the full ref name ref, newest first.
 // A ref with no reflog is a *gitexec.GitError.
+// The reflog file is read in process when it holds only well-formed entries of commits the store holds.
+// git answers otherwise.
 func (r *Repo) Reflog(ref string) ([]ReflogEntry, error) {
 	if strings.HasPrefix(ref, "-") {
 		return nil, ErrInvalidSHA
+	}
+	if entries, answered := r.reflogInProcess(ref); answered {
+		return entries, nil
 	}
 	stdout, err := r.runChecked("reflog", "show", "--format=%H%x00%gs", ref, "--")
 	if err != nil {
@@ -303,9 +328,13 @@ func (r *Repo) RemoteNames() ([]string, error) {
 // HasCommit reports whether rev names a commit present in the object store.
 // An unknown revision, or one that names no commit, gives false with a nil error;
 // only a git that could not run is an error.
+// A revision that resolves in process to a commit answers true without git.
 func (r *Repo) HasCommit(rev string) (bool, error) {
 	if strings.HasPrefix(rev, "-") {
 		return false, ErrInvalidSHA
+	}
+	if _, answered := r.commitHashInProcess(rev); answered {
+		return true, nil
 	}
 	_, err := r.runChecked("cat-file", "-e", rev+"^{commit}")
 	var gitErr *gitexec.GitError
@@ -333,9 +362,13 @@ func (r *Repo) ReadCommitObject(sha string) error {
 
 // VerifyCommit resolves rev to the full hex name of the commit it names.
 // A revision that names no commit is a *gitexec.GitError.
+// A revision that resolves in process to a commit answers without git.
 func (r *Repo) VerifyCommit(rev string) (string, error) {
 	if strings.HasPrefix(rev, "-") {
 		return "", ErrInvalidSHA
+	}
+	if hash, answered := r.commitHashInProcess(rev); answered {
+		return hash.String(), nil
 	}
 	stdout, err := r.runChecked("rev-parse", "--verify", "--end-of-options", rev+"^{commit}")
 	if err != nil {

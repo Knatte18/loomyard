@@ -283,5 +283,9 @@ func commitFileAt(t *testing.T, dir, rel, content string, at time.Time) string {
 			t.Fatalf("git %s in %s: %v; %s", strings.Join(args, " "), dir, err, output)
 		}
 	}
-	return syncGit(t, dir, "rev-parse", "HEAD")
+	head := refAt(t, dir, "HEAD")
+	if head == "" {
+		t.Fatalf("HEAD names no commit in %s", dir)
+	}
+	return head
 }

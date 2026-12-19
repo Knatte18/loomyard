@@ -122,6 +122,20 @@ func resolveRevOrFatal(t *testing.T, dir, rev string) string {
 	return strings.TrimSpace(stdout)
 }
 
+// gitRows runs `git args...` in dir and returns each line of its output split on NUL.
+// A caller whose format puts %00 between fields gets one row of fields per line.
+func gitRows(t *testing.T, dir string, args ...string) [][]string {
+	t.Helper()
+
+	var rows [][]string
+	for _, line := range strings.Split(gitkit.Git(t, dir, args...), "\n") {
+		if line != "" {
+			rows = append(rows, strings.Split(line, "\x00"))
+		}
+	}
+	return rows
+}
+
 // requireBranchExists reports whether branch exists in repo, and fails the test if the check errors.
 func requireBranchExists(t *testing.T, repo *gitrepo.Repo, branch string) bool {
 	t.Helper()
@@ -348,6 +362,150 @@ func TestParity(t *testing.T) {
 				assertParitySHA(t, oracleSHA, implSHA)
 				if implOK != tt.wantOK {
 					t.Errorf("Upstream(%s) ok = %v; want %v", tt.branch, implOK, tt.wantOK)
+				}
+			}
+		}},
+		// The ref reads answer in process, and each answer must equal git's own.
+		// The fixture adds an annotated tag, a symbolic ref under refs/remotes, branches whose names share a prefix,
+		// and a linked worktree with a commit of its own, so it has reflogs in both kinds of git directory.
+		{"ref listings, branch checkouts, reflogs and commit probes agree with git", func(t *testing.T) {
+			gitkit.MustRun(t, dir, "git", "worktree", "prune")
+			gitkit.MustRun(t, dir, "git", "tag", "-a", "-m", "annotated", "parity-annotated")
+			gitkit.MustRun(t, dir, "git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+			gitkit.MustRun(t, dir, "git", "branch", "pair")
+			gitkit.MustRun(t, dir, "git", "branch", "pair-sibling")
+			linkedDir := filepath.Join(t.TempDir(), "checkout")
+			gitkit.MustRun(t, dir, "git", "worktree", "add", "-b", "parity-linked", linkedDir)
+			gitkit.CommitFile(t, linkedDir, "linked.txt", "linked", "linked commit")
+			head := resolveRevOrFatal(t, dir, "HEAD")
+
+			// Each worktree has a per-worktree ref of its own, and two worktrees hold one branch.
+			gitkit.MustRun(t, dir, "git", "update-ref", "refs/bisect/parity-main", "HEAD")
+			gitkit.MustRun(t, linkedDir, "git", "update-ref", "refs/worktree/parity-linked", "HEAD")
+			gitkit.MustRun(t, dir, "git", "worktree", "add", "--force", filepath.Join(t.TempDir(), "second"), "main")
+			var wantOwnTips []gitrepo.RefTip
+			for _, row := range gitRows(t, linkedDir, "for-each-ref", "--format=%(refname)%00%(objectname)") {
+				wantOwnTips = append(wantOwnTips, gitrepo.RefTip{Name: row[0], Object: row[1]})
+			}
+			if got, err := gitrepo.New(linkedDir).RefTips(); err != nil || !slices.Equal(got, wantOwnTips) {
+				t.Errorf("RefTips() in %s = (%+v, %v); want (%+v, nil)", linkedDir, got, err, wantOwnTips)
+			}
+
+			// Both worktrees hold a ref of one per-worktree name, each at its own commit.
+			gitkit.MustRun(t, dir, "git", "update-ref", "refs/bisect/parity-both", "HEAD")
+			gitkit.MustRun(t, linkedDir, "git", "update-ref", "refs/bisect/parity-both", "HEAD")
+			if got, err := gitrepo.New(linkedDir).VerifyCommit("refs/bisect/parity-both"); err != nil ||
+				got != resolveRevOrFatal(t, linkedDir, "HEAD") {
+				t.Errorf("VerifyCommit(refs/bisect/parity-both) in %s = (%q, %v); want its own HEAD", linkedDir, got, err)
+			}
+
+			patternSets := [][]string{
+				nil,
+				{"refs/"},
+				{"refs/heads"},
+				{"refs/heads/pair"},
+				{"refs/heads/pair/"},
+				{"refs/heads/pair", "refs/tags/parity-annotated"},
+				{"refs/heads/missing"},
+				{"refs/remotes/origin"},
+				{"refs/tags"},
+				{"refs/heads/pair*"},
+			}
+			for _, patterns := range patternSets {
+				var wantEntries []gitrepo.RefEntry
+				for _, row := range gitRows(t, dir, append([]string{"for-each-ref",
+					"--format=%(refname)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)"}, patterns...)...) {
+					wantEntries = append(wantEntries,
+						gitrepo.RefEntry{Name: row[0], Type: row[1], Object: row[2], PeeledType: row[3], PeeledObject: row[4]})
+				}
+				gotEntries, err := repo.ForEachRef(patterns...)
+				if err != nil || !slices.Equal(gotEntries, wantEntries) {
+					t.Errorf("ForEachRef(%q) = (%+v, %v); want (%+v, nil)", patterns, gotEntries, err, wantEntries)
+				}
+
+				var wantTips []gitrepo.RefTip
+				for _, row := range gitRows(t, dir,
+					append([]string{"for-each-ref", "--format=%(refname)%00%(objectname)"}, patterns...)...) {
+					wantTips = append(wantTips, gitrepo.RefTip{Name: row[0], Object: row[1]})
+				}
+				gotTips, err := repo.RefTips(patterns...)
+				if err != nil || !slices.Equal(gotTips, wantTips) {
+					t.Errorf("RefTips(%q) = (%+v, %v); want (%+v, nil)", patterns, gotTips, err, wantTips)
+				}
+			}
+
+			pair, err := repo.ForEachRef("refs/heads/pair")
+			if err != nil || len(pair) != 1 || pair[0].Name != "refs/heads/pair" {
+				t.Errorf("ForEachRef(refs/heads/pair) = (%+v, %v); want only refs/heads/pair, not refs/heads/pair-sibling", pair, err)
+			}
+			annotated, err := repo.ForEachRef("refs/tags/parity-annotated")
+			if err != nil || len(annotated) != 1 || annotated[0].Type != "tag" ||
+				annotated[0].PeeledType != "commit" || annotated[0].PeeledObject != head {
+				t.Errorf("ForEachRef(parity-annotated) = (%+v, %v); want a tag peeling to the commit %s", annotated, err, head)
+			}
+			if got, found, err := repo.RefObject("refs/remotes/origin/HEAD"); err != nil || !found ||
+				got != resolveRevOrFatal(t, dir, "refs/remotes/origin/main") {
+				t.Errorf("RefObject(refs/remotes/origin/HEAD) = (%q, %v, %v); want the object of origin/main", got, found, err)
+			}
+
+			for _, checkout := range []string{dir, linkedDir} {
+				var wantBranches []gitrepo.BranchCheckout
+				for _, row := range gitRows(t, checkout,
+					"for-each-ref", "--format=%(refname:lstrip=2)%00%(worktreepath)", "refs/heads") {
+					wantBranches = append(wantBranches, gitrepo.BranchCheckout{Name: row[0], WorktreePath: row[1]})
+				}
+				gotBranches, err := gitrepo.New(checkout).BranchCheckouts()
+				if err != nil || !slices.Equal(gotBranches, wantBranches) {
+					t.Errorf("BranchCheckouts() in %s = (%+v, %v); want (%+v, nil)", checkout, gotBranches, err, wantBranches)
+				}
+				if !slices.ContainsFunc(wantBranches, func(b gitrepo.BranchCheckout) bool {
+					return b.Name == "parity-linked" && b.WorktreePath != ""
+				}) {
+					t.Errorf("git lists no worktree for parity-linked in %s: %+v", checkout, wantBranches)
+				}
+			}
+
+			for _, tt := range []struct{ checkout, ref string }{
+				{dir, "refs/heads/main"},
+				{dir, "refs/heads/pair"},
+				{dir, "HEAD"},
+				{linkedDir, "HEAD"},
+				{linkedDir, "refs/heads/parity-linked"},
+			} {
+				var wantEntries []gitrepo.ReflogEntry
+				for _, row := range gitRows(t, tt.checkout, "reflog", "show", "--format=%H%x00%gs", tt.ref, "--") {
+					wantEntries = append(wantEntries, gitrepo.ReflogEntry{Value: row[0], Subject: row[1]})
+				}
+				gotEntries, err := gitrepo.New(tt.checkout).Reflog(tt.ref)
+				if err != nil || len(wantEntries) == 0 || !slices.Equal(gotEntries, wantEntries) {
+					t.Errorf("Reflog(%s) in %s = (%+v, %v); want (%+v, nil)", tt.ref, tt.checkout, gotEntries, err, wantEntries)
+				}
+			}
+
+			for _, rev := range []string{
+				"HEAD", "refs/heads/main", "refs/heads/pair", "refs/tags/parity-annotated",
+				"refs/tags/parity-annotated^{commit}", head, head[:12], "main", "refs/heads/missing",
+				strings.Repeat("d", 40), resolveRevOrFatal(t, dir, "HEAD^{tree}"), "refs/heads/../heads/main",
+			} {
+				stdout, _, code, err := runGit(t, dir, "rev-parse", "--verify", "--end-of-options", rev+"^{commit}")
+				if err != nil {
+					t.Fatalf("git rev-parse %s^{commit} error = %v", rev, err)
+				}
+				wantFound, wantSHA := code == 0, strings.TrimSpace(stdout)
+				if !wantFound {
+					wantSHA = ""
+				}
+				gotSHA, verifyErr := repo.VerifyCommit(rev)
+				if (verifyErr == nil) != wantFound || gotSHA != wantSHA {
+					t.Errorf("VerifyCommit(%s) = (%q, %v); want (%q, error = %v)", rev, gotSHA, verifyErr, wantSHA, !wantFound)
+				}
+
+				_, _, catCode, err := runGit(t, dir, "cat-file", "-e", rev+"^{commit}")
+				if err != nil {
+					t.Fatalf("git cat-file -e %s^{commit} error = %v", rev, err)
+				}
+				if has, err := repo.HasCommit(rev); err != nil || has != (catCode == 0) {
+					t.Errorf("HasCommit(%s) = (%v, %v); want (%v, nil)", rev, has, err, catCode == 0)
 				}
 			}
 		}},

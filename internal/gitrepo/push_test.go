@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -741,7 +742,8 @@ func TestPushCoalesced(t *testing.T) {
 // TestHasUnpulled drives HasUnpulled through a bare remote and a clone of it.
 // The clone's upstream equal to HEAD and an upstream that is an ancestor of HEAD (local ahead) answer false;
 // an upstream that another clone advanced answers false until this clone fetches it, then true;
-// a branch with no upstream answers true.
+// a branch with no upstream, or a remote with no fetch refspec to map it, answers true.
+// A history longer than a walk in process visits answers as a short one does.
 func TestHasUnpulled(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -765,6 +767,19 @@ func TestHasUnpulled(t *testing.T) {
 		}, true},
 		{"no upstream configured", func(t *testing.T, container, bareRemote, clonePath string) {
 			gitkit.MustRun(t, clonePath, "git", "branch", "--unset-upstream")
+		}, true},
+		{"upstream remote has no fetch refspec", func(t *testing.T, container, bareRemote, clonePath string) {
+			writeFile(t, clonePath, "local.txt", "local")
+			commitAll(t, clonePath, "local commit")
+			gitkit.MustRun(t, clonePath, "git", "config", "--unset", "remote.origin.fetch")
+		}, true},
+		{"HEAD further ahead of upstream than a walk in process visits", func(t *testing.T, container, bareRemote, clonePath string) {
+			commitLongHistory(t, clonePath)
+		}, false},
+		{"upstream advanced past a long local history", func(t *testing.T, container, bareRemote, clonePath string) {
+			commitLongHistory(t, clonePath)
+			pushFromOtherClone(t, container, bareRemote)
+			gitkit.MustRun(t, clonePath, "git", "fetch", "origin")
 		}, true},
 	}
 	for _, tt := range tests {
@@ -792,6 +807,28 @@ func TestHasUnpulled(t *testing.T) {
 			}
 		})
 	}
+}
+
+// commitLongHistory adds more commits to the checked-out branch of dir than a walk in process visits.
+func commitLongHistory(t *testing.T, dir string) {
+	t.Helper()
+
+	repo := gitrepo.New(dir)
+	tree, err := repo.HeadTree()
+	if err != nil {
+		t.Fatalf("HeadTree() error = %v", err)
+	}
+	// git's range walk trusts commit dates, so these must not predate the commits they stand on.
+	when := time.Unix(4_000_000_000, 0)
+	commit := gitrepo.ChainCommit{
+		Tree: tree, Message: "long history", Authored: when, Committed: when,
+		AuthorName: "Test", AuthorEmail: "test@test.com", CommitterName: "Test", CommitterEmail: "test@test.com",
+	}
+	shas, err := repo.ImportChain(requireCurrentSHA(t, repo), slices.Repeat([]gitrepo.ChainCommit{commit}, gitrepo.InProcessWalkLimit+1))
+	if err != nil {
+		t.Fatalf("ImportChain() error = %v", err)
+	}
+	gitkit.MustRun(t, dir, "git", "update-ref", "HEAD", shas[len(shas)-1])
 }
 
 // pushFromOtherClone clones bareRemote into a fresh directory under container, commits there and pushes.

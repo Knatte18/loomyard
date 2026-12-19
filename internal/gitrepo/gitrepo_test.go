@@ -27,11 +27,15 @@ func newRepo(t *testing.T) (dir string, repo *gitrepo.Repo) {
 	return dir, gitrepo.New(dir)
 }
 
-// writeFile creates or overwrites a file with the given content.
+// writeFile creates or overwrites a file with the given content, making its parent directories.
 func writeFile(t *testing.T, dir, name, content string) {
 	t.Helper()
 
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+	path := filepath.Join(dir, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("make the directory of %s: %v", name, err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatalf("write %s: %v", name, err)
 	}
 }

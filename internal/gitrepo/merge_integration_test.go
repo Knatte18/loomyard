@@ -210,6 +210,78 @@ func TestMergePrimitives(t *testing.T) {
 			if len(got) != 1 || got[0] != nonASCIIName {
 				t.Errorf("ConflictedFiles() = %q; want [%q] — the raw bytes, not git's C-quoted rendering", got, nonASCIIName)
 			}
+			if want := gitPaths(t, dir, "diff", "--name-only", "--diff-filter=U", "-z"); !slices.Equal(got, want) {
+				t.Errorf("ConflictedFiles() = %q; want git's own %q", got, want)
+			}
+		}},
+		// A path one side deleted and the other edited has only two of the three stages, and still counts as unmerged.
+		// The path is listed once, though the index holds an entry for each stage.
+		{"ConflictedFiles lists a modify/delete conflict once and Files falls back to git for it", func(t *testing.T) {
+			toBase(t)
+			branch := newBranchName()
+			gitkit.MustRun(t, dir, "git", "checkout", "-b", branch)
+			gitkit.MustRun(t, dir, "git", "rm", "-q", "shared.txt")
+			commitAll(t, dir, "delete shared.txt")
+			gitkit.MustRun(t, dir, "git", "checkout", "main")
+			commitOnMain(t, dir, "shared.txt", "main\n")
+
+			outcome, err := repo.MergeStart(branch, false)
+			if err != nil || outcome != gitrepo.MergeConflicted {
+				t.Fatalf("MergeStart(%s, false) = (%v, %v); want (MergeConflicted, nil)", branch, outcome, err)
+			}
+
+			got, err := repo.ConflictedFiles()
+			if err != nil {
+				t.Fatalf("ConflictedFiles() error = %v; want nil", err)
+			}
+			if want := []string{"shared.txt"}; !slices.Equal(got, want) {
+				t.Errorf("ConflictedFiles() = %q; want %q", got, want)
+			}
+			if want := gitPaths(t, dir, "diff", "--name-only", "--diff-filter=U", "-z"); !slices.Equal(got, want) {
+				t.Errorf("ConflictedFiles() = %q; want git's own %q", got, want)
+			}
+
+			files, err := repo.Files(gitrepo.FileQuery{Tracked: true})
+			if err != nil {
+				t.Fatalf("Files(tracked) error = %v; want nil", err)
+			}
+			if want := gitPaths(t, dir, "ls-files", "-z"); !slices.Equal(files, want) {
+				t.Errorf("Files(tracked) mid-conflict = %q; want git's own %q", files, want)
+			}
+		}},
+		// Files reads the index in process for plain pathspecs and hands anything else to git.
+		// A directory pathspec matches the directory's files and not a sibling sharing its name as a prefix.
+		{"Files answers as git does for plain and glob pathspecs", func(t *testing.T) {
+			toBase(t)
+			writeFile(t, dir, ".scratch/inner.txt", "x\n")
+			writeFile(t, dir, ".scratchpad/other.txt", "x\n")
+			gitkit.MustRun(t, dir, "git", "add", ".scratch", ".scratchpad")
+
+			tests := []struct {
+				name     string
+				pathspec []string
+				want     []string
+			}{
+				{"NoPathspec", nil, []string{".scratch/inner.txt", ".scratchpad/other.txt", "base.txt", "shared.txt", nonASCIIName}},
+				{"DirectoryNotItsPrefixSibling", []string{".scratch"}, []string{".scratch/inner.txt"}},
+				{"DirectoryWithTrailingSlash", []string{".scratchpad/"}, []string{".scratchpad/other.txt"}},
+				{"FileAndDirectory", []string{"base.txt", ".scratch"}, []string{".scratch/inner.txt", "base.txt"}},
+				{"NonASCIIFile", []string{nonASCIIName}, []string{nonASCIIName}},
+				{"GlobFallsBackToGit", []string{".scratch*"}, []string{".scratch/inner.txt", ".scratchpad/other.txt"}},
+			}
+			for _, tt := range tests {
+				got, err := repo.Files(gitrepo.FileQuery{Tracked: true, Pathspec: tt.pathspec})
+				if err != nil {
+					t.Fatalf("Files(%q) error = %v; want nil", tt.pathspec, err)
+				}
+				if !slices.Equal(got, tt.want) {
+					t.Errorf("%s: Files(%q) = %q; want %q", tt.name, tt.pathspec, got, tt.want)
+				}
+				wantGit := gitPaths(t, dir, append([]string{"ls-files", "-z", "--"}, tt.pathspec...)...)
+				if !slices.Equal(got, wantGit) {
+					t.Errorf("%s: Files(%q) = %q; want git's own %q", tt.name, tt.pathspec, got, wantGit)
+				}
+			}
 		}},
 		// A non-conflicting, non-fast-forward merge stages the change and leaves HEAD unmoved and the merge uncommitted;
 		// MergeConclude with a non-empty message commits with exactly that message.
@@ -652,6 +724,23 @@ func TestMergeTree_InsideATentLeavesTheStoreUnchanged(t *testing.T) {
 	if after := objectFiles(); !slices.Equal(after, before) {
 		t.Errorf("object files after a tented merge-tree = %v; want %v", after, before)
 	}
+}
+
+// gitPaths runs git with args in dir and returns the non-empty NUL-separated fields of its output.
+func gitPaths(t *testing.T, dir string, args ...string) []string {
+	t.Helper()
+
+	stdout, _, code, err := runGit(t, dir, args...)
+	if err != nil || code != 0 {
+		t.Fatalf("git %s = (code %d, %v)", strings.Join(args, " "), code, err)
+	}
+	paths := []string{}
+	for _, field := range strings.Split(stdout, "\x00") {
+		if field != "" {
+			paths = append(paths, field)
+		}
+	}
+	return paths
 }
 
 // resolveForTest resolves ref through the Repo under test and fails the test on error.

@@ -73,13 +73,15 @@ func TestHistoryRewrites(t *testing.T) {
 			t.Fatalf("reflog of main before the expiry = %q; want it to hold %s", before, second)
 		}
 
-		if err := repo.ExpireUnreachableReflog("refs/heads/main"); err != nil {
-			t.Fatalf("ExpireUnreachableReflog(refs/heads/main) error = %v; want nil", err)
+		if err := repo.ExpireUnreachableReflog("refs/heads/main", "HEAD"); err != nil {
+			t.Fatalf("ExpireUnreachableReflog(refs/heads/main, HEAD) error = %v; want nil", err)
 		}
 
-		after := gitkit.Git(t, dir, "reflog", "show", "--format=%H", "refs/heads/main")
-		if strings.Contains(after, second) || !strings.Contains(after, first) {
-			t.Errorf("reflog of main after the expiry = %q; want %s kept and %s dropped", after, first, second)
+		for _, ref := range []string{"refs/heads/main", "HEAD"} {
+			after := gitkit.Git(t, dir, "reflog", "show", "--format=%H", ref)
+			if strings.Contains(after, second) || !strings.Contains(after, first) {
+				t.Errorf("reflog of %s after the expiry = %q; want %s kept and %s dropped", ref, after, first, second)
+			}
 		}
 	})
 }

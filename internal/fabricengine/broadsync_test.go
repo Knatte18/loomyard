@@ -87,8 +87,8 @@ func syncWrite(t *testing.T, path, content string) {
 
 // syncIsAncestor reports whether ancestor is reachable from descendant in the repository at dir.
 func syncIsAncestor(dir, ancestor, descendant string) bool {
-	_, err := gitexec.Run([]string{"merge-base", "--is-ancestor", ancestor, descendant}, dir)
-	return err == nil
+	reachable, err := repoAt(dir).IsAncestor(ancestor, descendant)
+	return err == nil && reachable
 }
 
 // syncForceOrigin force-pushes branch of the bare repository bare back to resetTo, from a clone of its own.

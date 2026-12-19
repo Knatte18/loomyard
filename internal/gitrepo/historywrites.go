@@ -86,13 +86,15 @@ func importIdentity(name, email string, unixSeconds int64) string {
 	return name + " <" + email + "> " + strconv.FormatInt(unixSeconds, 10) + " +0000"
 }
 
-// ExpireUnreachableReflog drops the reflog entries of ref that its current tip no longer reaches.
+// ExpireUnreachableReflog drops, for each of refs, the reflog entries that the ref's current tip no longer reaches.
 // For HEAD it drops those no ref reaches.
+// One git run covers every ref, and a ref it cannot expire keeps none of the others from expiring.
 // It prunes no object, and it keeps every entry the tip reaches, the one naming the tip itself included.
 // A kept entry whose predecessor was dropped no longer names the predecessor's commit as its old value.
-func (r *Repo) ExpireUnreachableReflog(ref string) error {
-	if _, err := r.runChecked("reflog", "expire", "--expire=never", "--expire-unreachable=now", "--rewrite", ref); err != nil {
-		return fmt.Errorf("gitrepo: expire the unreachable reflog entries of %s in %s: %w", ref, r.path, err)
+func (r *Repo) ExpireUnreachableReflog(refs ...string) error {
+	args := append([]string{"reflog", "expire", "--expire=never", "--expire-unreachable=now", "--rewrite"}, refs...)
+	if _, err := r.runChecked(args...); err != nil {
+		return fmt.Errorf("gitrepo: expire the unreachable reflog entries of %s in %s: %w", strings.Join(refs, " "), r.path, err)
 	}
 	return nil
 }

@@ -13,6 +13,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing/filemode"
+	"github.com/go-git/go-git/v5/plumbing/format/index"
+
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 )
@@ -422,8 +426,104 @@ type FileQuery struct {
 	Pathspec []string
 }
 
+// mergedStage is the stage of an index entry that is not in conflict.
+// go-git's own index.Merged constant is 1, the stage of a conflict's common ancestor, so it cannot stand in.
+const mergedStage index.Stage = 0
+
+// indexEntriesInProcess returns the checkout's index entries in index order, read through go-git.
+// It is errAskGit when this handle reads through git.
+// It is errAskGit for a bare repository, which has no index.
+// It is errAskGit when go-git cannot decode the index, as for a split or sparse index.
+func (r *Repo) indexEntriesInProcess() ([]*index.Entry, error) {
+	if !r.readsInProcess() {
+		return nil, errAskGit
+	}
+	entries, err := readGoGit(r, func(repo *git.Repository) ([]*index.Entry, error) {
+		if _, err := repo.Worktree(); err != nil {
+			return nil, errAskGit
+		}
+		idx, err := repo.Storer.Index()
+		if err != nil {
+			return nil, errAskGit
+		}
+		return idx.Entries, nil
+	})
+	if err != nil {
+		return nil, errAskGit
+	}
+	return entries, nil
+}
+
+// isPlainPathspec reports whether spec names a path or a directory literally, so a prefix test matches as git does.
+// A glob character, a magic prefix, ".", an empty element and a "." or ".." element all need git's own pathspec rules.
+func isPlainPathspec(spec string) bool {
+	if spec == "" || spec == "." || strings.HasPrefix(spec, ":") || strings.HasPrefix(spec, "/") ||
+		strings.ContainsAny(spec, refGlobCharacters) {
+		return false
+	}
+	for _, element := range strings.Split(strings.TrimSuffix(spec, "/"), "/") {
+		if element == "" || element == "." || element == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// matchesPlainPathspec reports whether path equals spec or lies under it as a directory.
+// A spec ending in a slash matches only below it.
+func matchesPlainPathspec(path, spec string) bool {
+	if strings.HasSuffix(spec, "/") {
+		return strings.HasPrefix(path, spec)
+	}
+	return path == spec || strings.HasPrefix(path, spec+"/")
+}
+
+// trackedFilesInProcess lists the tracked files q selects from the index, read in process.
+// It is errAskGit unless q asks for the tracked listing alone with plain pathspecs.
+// It is errAskGit for an index with an unmerged entry, which git lists once per stage.
+// A submodule matched by a pathspec ending in a slash is errAskGit too.
+func (r *Repo) trackedFilesInProcess(q FileQuery) ([]string, error) {
+	if q.Untracked || q.Ignored || q.CollapseDirs {
+		return nil, errAskGit
+	}
+	for _, spec := range q.Pathspec {
+		if !isPlainPathspec(spec) {
+			return nil, errAskGit
+		}
+	}
+	entries, err := r.indexEntriesInProcess()
+	if err != nil {
+		return nil, err
+	}
+	paths := []string{}
+	for _, entry := range entries {
+		if entry.Stage != mergedStage {
+			return nil, errAskGit
+		}
+		matched := len(q.Pathspec) == 0
+		for _, spec := range q.Pathspec {
+			if entry.Mode == filemode.Submodule && spec == entry.Name+"/" {
+				return nil, errAskGit
+			}
+			if matchesPlainPathspec(entry.Name, spec) {
+				matched = true
+			}
+		}
+		if matched {
+			paths = append(paths, entry.Name)
+		}
+	}
+	return paths, nil
+}
+
 // Files lists the checkout-relative, slash-separated paths of the files q selects, in git's order.
+// The tracked listing reads the index in process when every pathspec is plain.
+// A plain pathspec has no glob character, magic prefix or "." element.
+// Git answers every other query, and a tracked listing the in-process read cannot answer as git would.
 func (r *Repo) Files(q FileQuery) ([]string, error) {
+	if paths, err := r.trackedFilesInProcess(q); err == nil {
+		return paths, nil
+	}
 	args := []string{"ls-files", "-z"}
 	if q.Tracked {
 		args = append(args, "--cached")

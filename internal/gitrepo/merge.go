@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
 
 	"github.com/Knatte18/loomyard/internal/gitexec"
@@ -156,7 +157,13 @@ func (r *Repo) MergeConclude(msg string) error {
 // Callers could then never match that form against a real path.
 // `-z` emits raw path bytes, NUL-separated, unconditionally.
 // It returns an empty, never nil, slice when there are none.
+// The paths are the index entries with a non-zero stage, each listed once, in index order, read in process.
+// Git answers when this handle reads through git or the index cannot be decoded in process.
+// It also answers when an unmerged entry is a submodule, since git's diff settings can hide a submodule conflict.
 func (r *Repo) ConflictedFiles() ([]string, error) {
+	if files, err := r.conflictedFilesInProcess(); err == nil {
+		return files, nil
+	}
 	stdout, err := r.runChecked("diff", "--name-only", "--diff-filter=U", "-z")
 	if err != nil {
 		return nil, fmt.Errorf("gitrepo: diff --name-only --diff-filter=U -z in %s: %w", r.path, err)
@@ -166,6 +173,28 @@ func (r *Repo) ConflictedFiles() ([]string, error) {
 	for _, entry := range strings.Split(stdout, "\x00") {
 		if entry != "" {
 			files = append(files, entry)
+		}
+	}
+	return files, nil
+}
+
+// conflictedFilesInProcess lists the paths with an unmerged index entry, each once, in index order.
+// It is errAskGit when the index cannot be read in process or an unmerged entry is a submodule.
+func (r *Repo) conflictedFilesInProcess() ([]string, error) {
+	entries, err := r.indexEntriesInProcess()
+	if err != nil {
+		return nil, err
+	}
+	files := []string{}
+	for _, entry := range entries {
+		if entry.Stage == mergedStage {
+			continue
+		}
+		if entry.Mode == filemode.Submodule {
+			return nil, errAskGit
+		}
+		if len(files) == 0 || files[len(files)-1] != entry.Name {
+			files = append(files, entry.Name)
 		}
 	}
 	return files, nil

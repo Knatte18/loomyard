@@ -546,21 +546,20 @@ func expireRealignedReflogs(repo *gitrepo.Repo, boltDir string) {
 	if namespace == (gitrepo.RefNamespace{}) {
 		refs = append(refs, originRefPrefix+"HEAD")
 	}
+	var expired []string
 	for _, ref := range refs {
 		_, held, err := repo.RefObject(ref)
 		if err != nil {
 			logger.Warn("fabricengine: reading a board ref failed; its reflog kept (non-fatal)", "dir", boltDir, "ref", ref, "error", err)
 			continue
 		}
-		if !held {
-			continue
-		}
-		if err := repo.ExpireUnreachableReflog(ref); err != nil {
-			logger.Warn("fabricengine: expiring a board reflog failed (non-fatal)", "dir", boltDir, "ref", ref, "error", err)
+		if held {
+			expired = append(expired, ref)
 		}
 	}
-	if err := repo.ExpireUnreachableReflog("HEAD"); err != nil {
-		logger.Warn("fabricengine: expiring the board checkout's HEAD reflog failed (non-fatal)", "dir", boltDir, "error", err)
+	expired = append(expired, "HEAD")
+	if err := repo.ExpireUnreachableReflog(expired...); err != nil {
+		logger.Warn("fabricengine: expiring the board's reflogs failed (non-fatal)", "dir", boltDir, "refs", expired, "error", err)
 	}
 }
 
