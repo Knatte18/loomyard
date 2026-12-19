@@ -60,7 +60,7 @@ func (c *loomCLI) driveCmd() *cobra.Command {
 		Use:         "drive",
 		Hidden:      true,
 		Short:       "drive this worktree's go-seeded run, settling its stops by rule (spawned by lym loom start)",
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
 		Long: `drive is the Go driver of a go-seeded run, spawned by lym loom start, by
 lym loom resume and by a hand-over from a driver of an older build. It steps the
 run through the --until-stop loop, settles each stop by a closed rule table, asks

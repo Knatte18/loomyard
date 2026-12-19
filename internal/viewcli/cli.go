@@ -93,7 +93,7 @@ func serveCommand() *cobra.Command {
 	serve := &cobra.Command{
 		Use:         "serve",
 		Short:       "run the machine's hub view server until it is idle",
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
 		Long: `Serve the hub view on a loopback port.
 "lym view open" starts it, so run it by hand only to watch it.
 At most one server runs per machine and user: a second serve is refused.

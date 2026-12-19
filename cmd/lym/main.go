@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 	"sync"
 	"testing"
 	"time"
@@ -229,6 +230,17 @@ func runCommand(cmd *cobra.Command) bool {
 	return cmd.Annotations[clihelp.RunProcessAnnotation] == clihelp.AnnotationEnabled
 }
 
+// waitingGCPercent is the collector's heap growth target in a process that mostly waits, half of Go's default.
+const waitingGCPercent = 50
+
+// boundWaitingHeap lowers the collector's heap growth target when the executing command is marked as a waiting process.
+// A target set in the GOGC environment variable stands.
+func boundWaitingHeap(cmd *cobra.Command) {
+	if os.Getenv("GOGC") == "" && cmd.Annotations[clihelp.WaitingProcessAnnotation] == clihelp.AnnotationEnabled {
+		debug.SetGCPercent(waitingGCPercent)
+	}
+}
+
 // newRoot builds the lym cobra root with all module subcommands, --json flag, and JSON help.
 func newRoot() *cobra.Command {
 	var verbosity int
@@ -265,6 +277,7 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 				logger.Arm()
 				installPauseGate(cmd)
 				installHostWaitLimit(cmd)
+				boundWaitingHeap(cmd)
 				// A push that the origin refuses reaches the prime orch as creel mail from FABRIC, whichever process pushed.
 				orchcli.InstallPushNotifier(cmd.Context())
 				// A reconcile that rewrites or flags a reinterpreted hub config value reaches the prime orch as creel mail from RECONCILE.

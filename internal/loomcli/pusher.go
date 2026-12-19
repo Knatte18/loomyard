@@ -40,7 +40,7 @@ func (c *loomCLI) pusherCmd() *cobra.Command {
 		Use:         "pusher",
 		Hidden:      true,
 		Short:       "bring one worktree's records, the board or the landing target to origin (started by every commit, tick and resume)",
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
 		Long: `pusher is the background process that brings one target's commits to origin in order.
 A commit of a run's records, a board write, a dobby tick and a resume start it, never an operator.
 It takes the target's pusher lock and exits at once when another pusher holds it,

@@ -15,6 +15,11 @@ const SkipStencilSeedAnnotation = "lym.skip-stencil-seed"
 // Only the value "true" marks a command.
 const RunProcessAnnotation = "lym.run-process"
 
+// WaitingProcessAnnotation is the cobra-annotation key a command sets to mark a process that mostly waits.
+// Such a process lets its heap grow less past what it keeps live, trading collector time for memory.
+// Only the value "true" marks a command.
+const WaitingProcessAnnotation = "lym.waiting-process"
+
 // AnnotationEnabled is the one value that reads as "on" for every annotation key in this package.
 const AnnotationEnabled = "true"
 

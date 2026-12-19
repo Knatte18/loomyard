@@ -269,7 +269,7 @@ func farmListenCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:         "listen",
 		Short:       "serve the hub's farm on the paired address until interrupted",
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
 		Long: `listen answers on the address ` + keyName(gateslot.FarmListenKey) + ` holds and holds one farm that proves it holds the hub's token.
 It refuses a second farm while that one is connected.
 A connection that fails the proof is closed and told nothing.

@@ -931,7 +931,7 @@ func daemonCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:         "daemon --hub-path <path>",
 		Short:       "run the message daemon of one hub",
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
 		Long: `daemon serves the hub at --hub-path until it is stopped or its binary is
 replaced, and is what the first creel verb starts. Run beside a live daemon of
 the same hub it says so and exits 0.`,

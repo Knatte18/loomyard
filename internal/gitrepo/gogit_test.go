@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/go-git/go-git/v5"
@@ -110,6 +111,7 @@ func TestGoGit_FailedOpen_NotCached(t *testing.T) {
 // The next two steps each build their own Repo and count the reindexes: one for a stale index, none for an absent sha.
 // The step after them reads through a fresh Repo after a repack deleted the pack the shared index was built over.
 // The step after that packs a commit while a read runs, so only the retry of that read can resolve it.
+// The next step leaves a store idle on a fake clock and checks that it dropped its cached objects.
 // The last step reads over a broken pack index, which must fail object reads and be rebuilt once the index is sound.
 // The top-level test calls t.Parallel; no step does.
 func TestGoGit_StandaloneRepo(t *testing.T) {
@@ -272,6 +274,37 @@ func TestGoGit_StandaloneRepo(t *testing.T) {
 			t.Errorf("reindexCount = %d; want 1", got)
 		}
 	}) {
+		return
+	}
+
+	// A waiting process must not keep the objects its last read decoded, so an idle store drops them.
+	// A waiter that polls a ref reads no object, so its polls must not hold the drop off.
+	synctest.Test(t, func(t *testing.T) {
+		dir, idleRepo := newStandaloneRepo(t)
+		head := gitkit.RevParse(t, dir, "HEAD")
+		if _, err := idleRepo.CommitParents(head); err != nil {
+			t.Fatalf("CommitParents(%s) error = %v; want nil", head, err)
+		}
+		store := objectStoreOf(t, idleRepo)
+		if _, cached := store.cache.Get(plumbing.NewHash(head)); !cached {
+			t.Fatalf("cache.Get(%s) after a read = not cached; want cached", head)
+		}
+
+		time.Sleep(objectCacheIdle / 2)
+		if _, err := idleRepo.HeadDetached(); err != nil {
+			t.Fatalf("HeadDetached() error = %v; want nil", err)
+		}
+		time.Sleep(objectCacheIdle / 2)
+		synctest.Wait()
+
+		if _, cached := store.cache.Get(plumbing.NewHash(head)); cached {
+			t.Errorf("cache.Get(%s) after an idle period = cached; want dropped", head)
+		}
+		if parents, err := idleRepo.CommitParents(head); err != nil || len(parents) != 0 {
+			t.Errorf("CommitParents(%s) after the drop = (%v, %v); want ([], nil)", head, parents, err)
+		}
+	})
+	if t.Failed() {
 		return
 	}
 

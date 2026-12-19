@@ -59,7 +59,7 @@ func (c *shuttleCLI) runCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:         "run",
 		Short:       "run one agent turn and block until it reaches a classified outcome",
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
 		Long: `run starts one shuttle agent, blocks until it reaches a classified
 outcome (done/died/timeout), and prints it as one JSON envelope.
 A run's output files ARE its return value: "done" means every

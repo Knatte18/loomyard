@@ -2,6 +2,8 @@
 // Every handle on a checkout of one common git directory reads objects through one object store the process shares,
 // so a pack index is decoded once per process and pack set, not once per handle.
 // readGoGit serializes the reads of a store and rebuilds its index when the pack set on disk changed.
+// A store keeps a bounded cache of decoded objects.
+// It drops the cache, returning the memory, once no read looked up an object for a while.
 // The handle's storer reads the repository config without go-git's branch validation,
 // and its listing of the loose refs leaves out the lock files git writes beside a ref it updates.
 
@@ -13,9 +15,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/go-git/go-billy/v5"
 	"github.com/go-git/go-billy/v5/osfs"
@@ -48,6 +52,14 @@ const refsDir = "refs"
 // lockFileSuffix ends the name of the lock file git writes beside a ref it updates.
 // No valid ref name ends with it.
 const lockFileSuffix = ".lock"
+
+// objectCacheSize bounds the content of the decoded objects an object store keeps between reads.
+// go-git's default keeps up to 96 MiB for the life of the process.
+const objectCacheSize = 16 * cache.MiByte
+
+// objectCacheIdle is how long an object store goes without an object lookup before it drops its cached objects.
+// It then returns the freed memory to the operating system.
+const objectCacheIdle = 30 * time.Second
 
 // goGit returns this Repo's cached go-git handle, opening it on first use.
 // A failed open is not cached, so a later call may still succeed.
@@ -211,6 +223,14 @@ type objectStore struct {
 	// root is the common git directory whose objects the store reads.
 	root    billy.Filesystem
 	objects *filesystem.ObjectStorage
+	// cache holds the decoded objects objects keeps between reads.
+	cache *cache.ObjectLRU
+	// idleRelease drops cache once objectCacheIdle passes with no read that looked up an object.
+	// Such a read sets or resets it, under mu.
+	// The pack index stays, since rebuilding it costs seconds of CPU on a large repository.
+	idleRelease *time.Timer
+	// lastArmed is when, under mu, idleRelease was last set or reset.
+	lastArmed time.Time
 	// packs is the fingerprint of the pack set the index was built from; indexed reports whether it was built yet.
 	packs   string
 	indexed bool
@@ -236,9 +256,36 @@ func sharedObjectStore(root billy.Filesystem) *objectStore {
 	if store, held := objectStores.byRoot[root.Root()]; held {
 		return store
 	}
-	store := &objectStore{root: root, objects: filesystem.NewObjectStorage(dotgit.New(root), cache.NewObjectLRUDefault())}
+	objectCache := cache.NewObjectLRU(objectCacheSize)
+	store := &objectStore{root: root, objects: filesystem.NewObjectStorage(dotgit.New(root), objectCache), cache: objectCache}
 	objectStores.byRoot[root.Root()] = store
 	return store
+}
+
+// armIdleRelease schedules the store's idle release objectCacheIdle from now, replacing one already scheduled.
+// The caller holds s.mu.
+func (s *objectStore) armIdleRelease() {
+	s.lastArmed = time.Now()
+	if s.idleRelease == nil {
+		s.idleRelease = time.AfterFunc(objectCacheIdle, s.releaseIdle)
+		return
+	}
+	s.idleRelease.Reset(objectCacheIdle)
+}
+
+// releaseIdle drops the store's cached objects and returns the memory the process no longer uses to the operating system.
+// A waiting process otherwise keeps the cache, and the collector's headroom over it, until it exits.
+func (s *objectStore) releaseIdle() {
+	s.mu.Lock()
+	// A timer that fired while a read looking up an object held the lock is stale.
+	// That read restarted the wait, and the timer fires again.
+	if time.Since(s.lastArmed) < objectCacheIdle {
+		s.mu.Unlock()
+		return
+	}
+	s.cache.Clear()
+	s.mu.Unlock()
+	debug.FreeOSMemory()
 }
 
 // syncPacks builds the store's index from the packs on disk when it holds none.
@@ -369,6 +416,8 @@ func decodeConfigWithoutBranchValidation(content []byte) (*config.Config, error)
 // A rebuild that fails before the retry reports its error for the same reason.
 // read runs whole on each attempt,
 // so it must resolve everything it needs from the handle it is given and must not call another Repo method.
+// A read that looks up an object restarts the wait before the store drops its cached objects.
+// A read of a ref or of the config fills no cache, so it leaves a scheduled release in place.
 func readGoGit[T any](r *Repo, read func(repo *git.Repository) (T, error)) (T, error) {
 	var zero T
 
@@ -380,6 +429,11 @@ func readGoGit[T any](r *Repo, read func(repo *git.Repository) (T, error)) (T, e
 
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	defer func() {
+		if store.lookedUp {
+			store.armIdleRelease()
+		}
+	}()
 	_, syncErr := store.syncPacks()
 	store.lookedUp = false
 	result, readErr := read(repo)

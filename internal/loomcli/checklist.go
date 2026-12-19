@@ -105,7 +105,7 @@ func (c *loomCLI) checklistCmd() *cobra.Command {
 		Use:         "checklist",
 		Short:       "draw this worktree's gate checklist in a pane (run by the loom-status strand)",
 		Hidden:      true,
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
 		Long: `checklist draws the run's frame, redrawing in place until it is signalled:
 one line per recipe row in recipe order with its box, the time spent in it and
 its visit count, each visited row's visit lines under it with no output path

@@ -28,7 +28,7 @@ func hookWaitCmd() *cobra.Command {
 		Use:         hookWaitVerb + " <engine>",
 		Short:       "hold the caller strand's idle waiter until the daemon wakes it with its mail (run by the hook)",
 		Hidden:      true,
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
 		Long: `hook-wait reads the engine's hook input from standard input and holds the
 caller strand's idle waiter open on the daemon, with no timeout of its own: the
 hook entry's timeout bounds it. When the daemon wakes the idle strand with its

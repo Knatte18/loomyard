@@ -832,7 +832,7 @@ func (c *reedCLI) watchdogCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:         "watchdog",
 		Short:       "run the blocking, single-instance, per-hub watchdog daemon",
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
 		Long: `watchdog is the detached, single-instance, per-hub daemon that hosts reed's
 session-name repair for every worktree session on the hub named by
 --hub-path. It is told its hub path, the tmux binary to use, and (optionally)

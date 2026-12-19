@@ -25,7 +25,7 @@ func (c *websterCLI) awaitBatchCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:         "await-batch <nn>",
 		Short:       "block until one batch's report file lands (or the wait window elapses)",
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
 		Long: `await-batch <nn> blocks for up to --wait watching for batch NN's report
 file to appear, returning {"batch": "NN-<slug>", "report": true} the moment
 it lands or {"report": false} when the window elapses first. It reads and
