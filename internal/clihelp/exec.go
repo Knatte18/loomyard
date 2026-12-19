@@ -202,27 +202,38 @@ func RunRoot(cmd *cobra.Command, out io.Writer) int {
 // Execute runs a module's command tree in process, as tests drive a module without the lym root.
 // It writes stdout and stderr both into out, so in-process tests capture all output from one buffer.
 // It sets args and delegates to RunRoot for the context, the silence flags, and the JSON error wrapping.
+// A nil args runs the command with no arguments, never with the host process's own.
 func Execute(cmd *cobra.Command, out io.Writer, args []string) int {
 	// Merge stdout and stderr into one writer so in-process tests capture cobra's error text with the handler output.
 	cmd.SetOut(out)
 	cmd.SetErr(out)
 
-	cmd.SetArgs(args)
+	cmd.SetArgs(inProcessArgs(args))
 
 	return RunRoot(cmd, out)
+}
+
+// inProcessArgs returns args, or an empty list for nil.
+// cobra reads a nil list as the process's own os.Args, which in a test binary hold the test flags.
+func inProcessArgs(args []string) []string {
+	if args == nil {
+		return []string{}
+	}
+	return args
 }
 
 // ExecuteIn runs cmd with cwd seeded into its execution context.
 // Command bodies that call lymcwd.CwdFrom(cmd.Context()) see cwd instead of the process working directory.
 // It sets cmd's output and arguments first, then delegates to RunRootCtx.
 // cwd must be an absolute, non-empty path: lymcwd.WithCwd panics on an empty or relative cwd.
+// A nil args runs the command with no arguments, never with the host process's own.
 func ExecuteIn(cmd *cobra.Command, cwd string, out io.Writer, args []string) int {
 	// Stdout and stderr share one writer.
 	// An in-process test then reads cobra's error text beside the handler output.
 	cmd.SetOut(out)
 	cmd.SetErr(out)
 
-	cmd.SetArgs(args)
+	cmd.SetArgs(inProcessArgs(args))
 
 	return RunRootCtx(lymcwd.WithCwd(context.Background(), cwd), cmd, out)
 }

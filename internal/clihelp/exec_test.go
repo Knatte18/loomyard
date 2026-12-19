@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -22,6 +23,36 @@ import (
 // nothing and returns the given exit code.
 func handlerReturning(code int) func(io.Writer, []string) int {
 	return func(_ io.Writer, _ []string) int { return code }
+}
+
+// TestExecute_NilArgsIgnoresProcessArgs verifies that Execute and ExecuteIn given nil args run the command with none.
+// It is not parallel, since it replaces os.Args.
+func TestExecute_NilArgsIgnoresProcessArgs(t *testing.T) {
+	tiergate.Require(t, 0)
+
+	processArgs := os.Args
+	t.Cleanup(func() { os.Args = processArgs })
+	os.Args = []string{processArgs[0], "--no-such-flag"}
+
+	tests := []struct {
+		name    string
+		execute func(*cobra.Command, io.Writer) int
+	}{
+		{"Execute", func(root *cobra.Command, out io.Writer) int { return Execute(root, out, nil) }},
+		{"ExecuteIn", func(root *cobra.Command, out io.Writer) int { return ExecuteIn(root, t.TempDir(), out, nil) }},
+	}
+	for _, tt := range tests {
+		var got []string
+		root := &cobra.Command{Use: "root", RunE: func(_ *cobra.Command, args []string) error {
+			got = args
+			return nil
+		}}
+
+		var buf bytes.Buffer
+		if code := tt.execute(root, &buf); code != 0 || len(got) != 0 {
+			t.Errorf("%s(nil) = %d with args %q and output %q; want 0 with no args", tt.name, code, got, buf.String())
+		}
+	}
 }
 
 // TestExecute_HandlerExitCode verifies that Execute returns the exit code of a WrapRun handler.
