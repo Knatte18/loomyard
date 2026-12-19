@@ -7,7 +7,9 @@ by: trial-step3-rer-c9a015-decisions, darn writer on claude-opus-5-5
 status: open
 outcome: >-
   open; cs is green: its tented run committed, ran every .NET test inside the tent and landed as a751c9b;
-  cs keeps tenting on, and the tented sessions still overran the session_bytes budget of 16384.
+  cs keeps tenting on, and the tented sessions still overran the session_bytes budget of 16384;
+  the prime's dobby now names to the orch each key of a hub's approved policy that lags the shipped one,
+  and no tented start prints a line for a missing worktree .claude (tent-policy-lag-claude-notice).
 ```
 
 A third rerun of step 3 of [the third sandbox trial](area-trial-sandboxes-round-3.md) on `cs`,

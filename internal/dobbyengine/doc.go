@@ -722,14 +722,14 @@
 //   - Sessions already running keep the policy approved at their start;
 //     the line names the operator's approval.
 //     Without it the next launch or restart stops, unless this machine already approved that content.
+//   - While the policy differs from the agent policy lym ships, a line names the policy's file and the keys that differ.
+//     The orch writes the policy and the operator approves it, so the orch gets the line, and the watch edits no policy.
+//     The orch gets it each time the lag line changes, so a binary that rewords the line names the keys again.
 //
 // The tenter budget alerts:
 //
 //   - Only the dobby wired with Deps.TenterBudget.EventsPath, the prime's, runs them, right after the tenter policy watch.
 //   - They read the events file the hub's tenter policy names under network.proxy.events.
-//   - A line names the budget, its limit, the amount, the host when the event has one, whether tenter enforced it
-//     and the event's time; the host is text the tented program chose, so it is cut to 253 bytes.
-//   - A destination gets one line for each session_bytes and daily_bytes event.
 //
 // The login keep:
 //

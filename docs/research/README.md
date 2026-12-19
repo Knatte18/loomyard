@@ -422,7 +422,9 @@ and leaves the rest of the report as it was.
   the tent now allows local TCP (`e9d520791`, `tent-local-tcp-blocks-vstest`), and a rerun is green on `cs` (`trial-step3-rer-c9a015-decisions`).
 - [trial-step3-rer-c9a015-decisions](trial-step3-rer-c9a015-decisions.md) — step 3 of the third trial rerun on `cs` with local TCP allowed in its tent: the run's steps, its tented test calls, the budget overruns and the load around each call.
   Outcome: open; `cs` is green, landed tented as `a751c9b`, and keeps tenting on;
-  tented sessions still overrun `session_bytes`.
+  tented sessions still overrun `session_bytes`;
+  the orch is told which keys of a hub's approved policy lag the shipped one,
+  and the missing worktree `.claude` prints no line (`tent-policy-lag-claude-notice`).
 - [tenting-dotnet-nuget-denied](tenting-dotnet-nuget-denied.md) — why `dotnet restore` and `dotnet build` fail inside a tent on `cs`: MSBuild's worker nodes cannot bind their pipe in `/tmp`, and behind that NuGet cannot read `~/.nuget/NuGet/NuGet.Config`, with the grants that cure both and why the `/tmp` one should not ship as it stands.
   Outcome: open; the shipped agent policy took tenter v0.13.0's private `/tmp` and home, in which NuGet keeps its own config, and a read-only grant on `~/.nuget/packages`.
 - [llm-code-run-unconfined](llm-code-run-unconfined.md) — every path by which lym, outside any tent, starts a process that runs code or config an LLM may have written in a worktree or in Bolt, with what closes each and one proposed change per path.

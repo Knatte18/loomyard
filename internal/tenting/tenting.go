@@ -19,6 +19,8 @@
 // No grant reaches that file.
 // It fingerprints a config directory's content, so a change to the policy can be told from the last one seen.
 // It reads the path of the events file the policy's proxy appends to.
+// It names the keys where a hub's approved policy differs from the agent policy the binary ships.
+// It drops the line tenter prints at every start for a read-only path the policy expects may be absent.
 // It decides nothing about when to confine: each caller reads its own switch and hands a Confinement on.
 //
 // Its agentpolicy directory holds lym's tenter policy for a task session.
@@ -670,8 +672,8 @@ func (c Confinement) GrantsFile() string {
 	return filepath.Join(c.ConfigDir, grantsFileName)
 }
 
-// agentPolicyFile is the shipped agent policy, relative to the root of lym's repository.
-const agentPolicyFile = "internal/tenting/agentpolicy/" + grantsFileName
+// AgentPolicyFile is the shipped agent policy, relative to the root of lym's repository.
+const AgentPolicyFile = "internal/tenting/agentpolicy/" + grantsFileName
 
 // OutdatedAgentPolicyWayForward returns the way forward of a start under c whose policy is older than the shipped one.
 // It installs the shipped agent policy over the start's grants file and approves it.
@@ -681,7 +683,7 @@ func (c Confinement) OutdatedAgentPolicyWayForward() string {
 	if c.ConfigDir != "" {
 		target = "the hub's " + lymdirs.TenterConfigDirName + "/" + grantsFileName + ", " + target
 	}
-	return "from a host shell, copy " + agentPolicyFile + " of the loomyard repository, at the commit the running lym was built from, " +
+	return "from a host shell, copy " + AgentPolicyFile + " of the loomyard repository, at the commit the running lym was built from, " +
 		"to " + target + ", then approve it with " + c.ApproveLine()
 }
 
