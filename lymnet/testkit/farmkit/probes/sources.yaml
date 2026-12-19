@@ -28,8 +28,7 @@ neve-osrelease:
   date: 2026-12-19
   version: Linux 7.3.0-1007-oem
 septim-osrelease:
-  command: No command ran; the file was rebuilt by hand from the kernel release in the version lines of the septim-mounts and septim-wsl.conf entries.
-  machine: Septim, in its WSL2 distribution Ubuntu 24.04.5 LTS
+  command: cat /proc/sys/kernel/osrelease
+  machine: Septim, in its WSL2 distribution Ubuntu 24.04.5 LTS, recorded as user henri
   date: 2026-12-19
   version: Linux 6.6.87.2-microsoft-standard-WSL2
-  note: Rebuilt, not recorded; the operator recorded this kernel version on Septim on 2026-11-29.
