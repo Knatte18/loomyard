@@ -50,6 +50,8 @@ type innerRunMemory struct {
 	Failures map[string]int `json:"failures"`
 	// Restep is the binary re-step's interval and last reading.
 	Restep memoryRestep `json:"restep"`
+	// ResumeRestep is the resume re-step's stop, attempts and interval.
+	ResumeRestep memoryResumeRestep `json:"resume_restep"`
 	// WatchedAnswer is how the watched marker was last answered.
 	WatchedAnswer int `json:"watched_answer"`
 
@@ -111,6 +113,16 @@ type memoryRestep struct {
 	Off bool `json:"off"`
 }
 
+// memoryResumeRestep is the record's form of the resume re-step's watch state.
+type memoryResumeRestep struct {
+	Stop     string        `json:"stop"`
+	Written  time.Time     `json:"written"`
+	Spawned  bool          `json:"spawned"`
+	Attempts int           `json:"attempts"`
+	Interval time.Duration `json:"interval"`
+	NextAt   time.Time     `json:"next_at"`
+}
+
 // loadMemory reads the memory record into the producer and into a fresh childWait, which becomes the Call's wait state.
 // A missing record reads as empty, and one that does not decode reads as empty with one Warn.
 // A read that fails for any other reason is returned.
@@ -142,6 +154,8 @@ func (p *innerRunProducer) applyMemory(memory innerRunMemory) {
 	p.ownedBy, p.ownedSubject, p.ownerNoticed, p.ownerDue, p.ownerCovered = memory.OwnedBy, memory.OwnedSubject, memory.OwnerNoticed, memory.OwnerDue, memory.OwnerCovered
 	p.failures.Restore(memory.Failures)
 	p.restep = restepWatch{stop: memory.Restep.Stop, build: memory.Restep.Build, interval: memory.Restep.Interval, nextAt: memory.Restep.NextAt, attempts: memory.Restep.Attempts, dirtyLogged: memory.Restep.DirtyLogged, off: memory.Restep.Off}
+	resume := memory.ResumeRestep
+	p.resume = resumeRestepWatch{stop: resume.Stop, written: resume.Written, spawned: resume.Spawned, attempts: resume.Attempts, interval: resume.Interval, nextAt: resume.NextAt}
 	p.watchedAnswer = watchedAnswer(memory.WatchedAnswer)
 	p.respawns, p.respawnStatusTime = memory.Respawns, memory.RespawnStatusTime
 
@@ -172,6 +186,7 @@ func (p *innerRunProducer) saveMemory() {
 		OwnerCovered:      p.ownerCovered,
 		Failures:          p.failures.Ticks(),
 		Restep:            memoryRestep{Stop: p.restep.stop, Build: p.restep.build, Interval: p.restep.interval, NextAt: p.restep.nextAt, Attempts: p.restep.attempts, DirtyLogged: p.restep.dirtyLogged, Off: p.restep.off},
+		ResumeRestep:      memoryResumeRestep{Stop: p.resume.stop, Written: p.resume.written, Spawned: p.resume.spawned, Attempts: p.resume.attempts, Interval: p.resume.interval, NextAt: p.resume.nextAt},
 		WatchedAnswer:     int(p.watchedAnswer),
 		Respawns:          p.respawns,
 		RespawnStatusTime: p.respawnStatusTime,

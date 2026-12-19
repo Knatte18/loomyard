@@ -434,7 +434,7 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 				return nil
 			},
 			func() error {
-				quiet, err := childHaltQuiet(prime, view.Run, records, parentLocks, pair, slug, now)
+				quiet, err := childHaltQuiet(prime, view.Run, records, judged.childModified, parentLocks, pair, slug, now)
 				if err != nil {
 					unreadableChildHalt.Fail(slug, "battencli: whether a halted run's child halt is quiet is unreadable, so it keeps its probe passes", "slug", slug, "error", err)
 					return nil
@@ -549,12 +549,12 @@ func childDriving(prime *lymcwd.Location, run runfsm.State, records runfsm.Recor
 // childHaltQuiet reports whether the blocked or failed child in pair of slug's run, in state run, has a quiet halt.
 // It has when the run is halted and the record batten's Run-Shed row keeps shows nothing for a pass to do at now.
 // No parent lock record in locks may name its run, and the run's batten-watched marker must be in step.
-// A quiet halt needs no batten pass until a status write or until its binary re-step is due.
-func childHaltQuiet(prime *lymcwd.Location, run runfsm.State, records runfsm.Records, locks *parentlock.Store, pair *lymcwd.Location, slug string, now time.Time) (bool, error) {
+// A quiet halt needs no batten pass until a status write or until its binary or resume re-step is due.
+func childHaltQuiet(prime *lymcwd.Location, run runfsm.State, records runfsm.Records, childModified time.Time, locks *parentlock.Store, pair *lymcwd.Location, slug string, now time.Time) (bool, error) {
 	if run != runfsm.Halted || !records.ChildFound {
 		return false, nil
 	}
-	quiet, err := battenshed.HaltQuiet(shedrun.ScratchDir(prime, slug), battenrecipe.NameRunShed, records.Child, now)
+	quiet, err := battenshed.HaltQuiet(shedrun.ScratchDir(prime, slug), battenrecipe.NameRunShed, records.Child, childModified, now)
 	if err != nil || !quiet {
 		return false, err
 	}

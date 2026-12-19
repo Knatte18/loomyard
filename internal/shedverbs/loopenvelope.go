@@ -105,7 +105,7 @@ func loopEnvelope(step map[string]any, loop loopObject) map[string]any {
 // so the run is stepped again only when it is meant to go on.
 // For ResumeStopCause it says the run's next driver re-steps the run.
 func interruptedError(runID, producer, cause string) (string, string) {
-	message := fmt.Sprintf("shedverbs: step %s interrupted (%s)", producer, cause)
+	message := fmt.Sprintf("shedverbs: step %s %s", producer, interruptedCauseText(cause))
 	switch cause {
 	case DeliberateStopCause:
 		return message, fmt.Sprintf("lym ended the loop on purpose, so re-run lym shed step %s --until-stop only when the run is meant to go on", runID)
@@ -114,6 +114,18 @@ func interruptedError(runID, producer, cause string) (string, string) {
 	}
 	wayForward := fmt.Sprintf("read loop.trace_copy and loop.stderr_path, apply the interrupted rule under loop.interrupt_policy, then re-run lym shed step %s --until-stop", runID)
 	return message, wayForward
+}
+
+// interruptedCauseText renders the clause of an interrupted stop's error that names its cause.
+func interruptedCauseText(cause string) string {
+	return "interrupted (" + cause + ")"
+}
+
+// ResumeStopFailure reports whether status is the failed stop of a loop lym ended for the run's next driver.
+// It reads the cause clause of the status's error, the one mark of that cause the status file keeps.
+// A driver that finds the run failed tells such a stop from every other failure by it, and re-steps it.
+func ResumeStopFailure(status shedengine.Status) bool {
+	return status.State == shedengine.StateFailed && strings.Contains(status.Error, " "+interruptedCauseText(ResumeStopCause))
 }
 
 // interruptedRecord writes the error-form full envelope of a step that ended without one, as <traceID>.json in the steps directory.

@@ -114,6 +114,7 @@ var nilLegal = map[string]bool{
 	"InnerRun.ParentHoldsTaskWork":        true,
 	"InnerRun.Restepped":                  true,
 	"InnerRun.HandBack":                   true,
+	"InnerRun.ResumeStop":                 true,
 	"Landing.VerifyCommand":               true,
 	"Landing.VerifyWaitMark":              true,
 	"Landing.FailingTests":                true,
@@ -761,6 +762,7 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 			ParentLock:         &battenshed.ChildParentLock{},
 			StopReport:         func() (string, time.Time, bool, error) { return "", time.Time{}, false, nil },
 			HandBack:           func(shedengine.Status) bool { return false },
+			ResumeStop:         func(shedengine.Status) bool { return false },
 		},
 		Teardown: battenshed.TeardownDeps{
 			Shutdown: func(context.Context) (string, error) { return "", nil },

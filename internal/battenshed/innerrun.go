@@ -153,6 +153,8 @@ type innerRunProducer struct {
 	restepOn bool
 	// restep is the binary re-step's interval and last reading, across Calls.
 	restep restepWatch
+	// resume is the resume re-step's stop, attempts and interval, across Calls.
+	resume resumeRestepWatch
 	// ownedBy is the machine the owner check last read as owning the run, or empty while it reads as owned here.
 	ownedBy string
 	// ownedSubject is what `lym adopt` takes to move a run read as owned elsewhere; empty when the verdict brought none.
@@ -237,6 +239,7 @@ func logAttempt(first bool, msg string, args ...any) {
 // A nil deps.ReviveStrands resolves to a revive that fails as not wired.
 // A nil deps.TacklerInFlight resolves to reporting no tackler.
 // A nil deps.ChildBuildChanged or deps.ChildDirtyPaths switches the binary re-step off.
+// A nil deps.ResumeStop switches the resume re-step off.
 // A nil deps.PauseRequested resolves to never paused.
 // A nil deps.Pause resolves to never covered by a pause record.
 // A nil deps.MarkWatched resolves to reporting not held.
@@ -393,7 +396,7 @@ func NewInnerRun(name, slug string, deps InnerRunDeps, pollInterval time.Duratio
 //   - done records the first-sight time in the done-seen marker;
 //     it returns Done once the driver strand is gone or `driverExitGrace` has elapsed since first sight;
 //     otherwise it reports the wait for the driver to finish its stop report;
-//   - blocked, paused or failed never spawns or resumes the child, except for the binary re-step;
+//   - blocked, paused or failed never spawns or resumes the child, except for the binary re-step and the resume re-step;
 //     the arm logs one Info line per halt episode and revives a dead driver strand once per episode;
 //     it reports the child's State, Error and CurrentProducer and the resume command;
 //     a resumed child is then read as running again;
@@ -900,11 +903,16 @@ func (p *innerRunProducer) runningStep(ctx context.Context, w *childWait) *waitE
 // haltedStep is the halted arm for a blocked, paused or failed child.
 // Each halt episode gets one Info log line and one revival attempt for a dead driver strand.
 // It reports the resume command the operator runs.
-// It never spawns or resumes the child, except for one re-step of a driverless go child on a new lym build.
+// It never spawns or resumes the child, bar two re-steps.
+// One re-steps a driverless go child on a new lym build.
+// The other, ahead of the revive, re-steps a failed child whose loop lym ended for the run's next driver.
 // The child is waited on until its state changes.
 func (p *innerRunProducer) haltedStep(ctx context.Context, w *childWait) *waitEnd {
 	if err := p.warnHaltEpisode(w.status); err != nil {
 		return hardEnd(err)
+	}
+	if spawned, end := p.resumeRestep(ctx, w); spawned || end != nil {
+		return end
 	}
 	if w.probeDue {
 		w.revival = p.reviveDeadDriver(ctx)
@@ -946,60 +954,6 @@ func (p *innerRunProducer) warnHaltEpisode(status shedengine.Status) error {
 		return fmt.Errorf("battenshed: %s: clear revived marker: %w", p.name, err)
 	}
 	return nil
-}
-
-// driverRevival reports what a revive of the child's driver strand found.
-type driverRevival struct {
-	// startFallback is true when the halted reason should also name `lym loom start`:
-	// the child has no driver strand in reed state, or a revive failed in this episode.
-	startFallback bool
-}
-
-// reviveDeadDriver brings back the dead driver strand of a halted or awaiting child, at most once per episode.
-// It does so by reviving the child's strands.
-// A retiring strand is left to `lym loom start`.
-// A live strand needs nothing.
-// A child with no driver strand has nothing to revive, which it never tells from a Go-driven child by the seed.
-// The attempt, or the finding of no strand, is recorded in the revived marker, which stands until the episode ends;
-// a marker recording an attempt says the episode was tried, since each pass builds a new producer.
-// It changes no run state and removes no park marker.
-// Every failure is warned about and never fails the row; a repeating strand is read once per episode.
-func (p *innerRunProducer) reviveDeadDriver(ctx context.Context) driverRevival {
-	strand, err := p.deps.DriverStrand(ctx)
-	if err != nil {
-		p.seamFailed(failDriverStrandRead, err)
-		return driverRevival{}
-	}
-	p.seamRecovered(failDriverStrandRead)
-	switch strand {
-	case ChildDriverNone:
-		if _, found := readReviveResult(p.scratchDir, p.name); !found {
-			p.writeRevivedMarker(reviveResultNone)
-		}
-		return driverRevival{startFallback: true}
-	case ChildDriverDead:
-	default:
-		return driverRevival{}
-	}
-
-	if result, found := readReviveResult(p.scratchDir, p.name); found && result != reviveResultNone {
-		// Already tried in this episode,
-		// and the strand is dead still.
-		return driverRevival{startFallback: true}
-	}
-
-	logger.Info("battenshed: reviving the halted child's dead driver strand", "producer", p.name, "slug", p.slug)
-	reviveErr := p.deps.ReviveStrands(ctx)
-	after, readErr := p.deps.DriverStrand(ctx)
-	revived := reviveErr == nil && readErr == nil && after == ChildDriverLive
-	result := reviveResultFailed
-	if revived {
-		result = reviveResultOK
-	} else {
-		logger.Warn("battenshed: the revive left the child's driver strand not live", "producer", p.name, "slug", p.slug, "revive_error", reviveErr, "read_error", readErr, "strand", after)
-	}
-	p.writeRevivedMarker(result)
-	return driverRevival{startFallback: !revived}
 }
 
 // awaitingStep is the awaiting arm for a child halted at a human hand-off.

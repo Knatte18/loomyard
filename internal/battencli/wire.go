@@ -1273,9 +1273,9 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				}
 				return sheddriver.RestepRecorded(records, status), nil
 			},
-			// HandBack marks a blocked landing halt, decision halt or tapestry, arras, darn or sampler escalate halt,
-			// so the binary re-step leaves it alone.
-			HandBack: restepSkips,
+			// HandBack marks a halt the binary re-step leaves alone, and ResumeStop a failure the halted arm re-steps.
+			HandBack:   restepSkips,
+			ResumeStop: shedverbs.ResumeStopFailure,
 			// PauseRequested reads batten's own status file, the one `lym batten pause` writes,
 			// so the in-call wait notices a pause within one check.
 			PauseRequested: pauseRequested(location, slug),

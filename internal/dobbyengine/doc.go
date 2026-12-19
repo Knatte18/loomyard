@@ -93,7 +93,7 @@
 //     Such a pass would only find the child at work, so the next pass waits for a status write or another trigger.
 //     Nor does it give one to a run whose child's halt is quiet (RunView.ChildHaltQuiet):
 //     the child is blocked or failed, a pass saw the halt, spent its revive and sent its notices,
-//     its binary re-step is off or not yet due, and the same lock record and marker readings hold.
+//     neither its binary re-step nor a resume re-step is due, and the same lock record and marker readings hold.
 //     Either run keeps the loop waking at the probe interval, so a probe tick once its re-step is due gives the pass.
 //   - Each pass runs inside the dobby's process and wakes the loop when it exits, as a watch event does.
 //     When the pass moved the run on, to another producer or a longer history, or refused to continue it,

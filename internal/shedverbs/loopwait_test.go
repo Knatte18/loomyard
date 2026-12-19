@@ -518,8 +518,8 @@ func TestUntilStop_DeadLoopStopsLoopExited(t *testing.T) {
 		if code != 1 || env["kind"] != KindInterrupted || env["error"] != wantError || loop["stop"] != string(LoopStopInterrupted) || loop["deliberate_stop"] != true {
 			t.Errorf("exit/kind/error/stop/deliberate_stop = %d/%v/%v/%v/%v; want the interrupted deliberate stop", code, env["kind"], env["error"], loop["stop"], loop["deliberate_stop"])
 		}
-		if st := w.readStatus(); st.State != shedengine.StateFailed || st.Error != wantError {
-			t.Errorf("status state/error = %s/%q; want failed with the stop's text, so no driver restarts the loop", st.State, st.Error)
+		if st := w.readStatus(); st.State != shedengine.StateFailed || st.Error != wantError || ResumeStopFailure(st) {
+			t.Errorf("status state/error = %s/%q, ResumeStopFailure = %v; want failed with the stop's text and no resume stop, so no driver restarts the loop", st.State, st.Error, ResumeStopFailure(st))
 		}
 		const wantSender = "by process 77 (lym batten cancel run-1)"
 		if !strings.HasPrefix(cause, "loop-ended-by-lym: loop dead-1 ended without an envelope") || !strings.Contains(cause, wantSender) {
@@ -546,8 +546,8 @@ func TestUntilStop_DeadLoopStopsLoopExited(t *testing.T) {
 		if _, deliberate := loop["deliberate_stop"]; loop["resume_stop"] != true || deliberate {
 			t.Errorf("loop resume_stop = %v, deliberate_stop present %v; want resume_stop true and no deliberate_stop", loop["resume_stop"], deliberate)
 		}
-		if st := w.readStatus(); st.State != shedengine.StateFailed || st.Error != wantError {
-			t.Errorf("status state/error = %s/%q; want failed with the stop's text", st.State, st.Error)
+		if st := w.readStatus(); st.State != shedengine.StateFailed || st.Error != wantError || !ResumeStopFailure(st) {
+			t.Errorf("status state/error = %s/%q, ResumeStopFailure = %v; want failed with the stop's text, read as a resume stop", st.State, st.Error, ResumeStopFailure(st))
 		}
 	})
 

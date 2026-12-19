@@ -65,7 +65,8 @@
 // While it covers the slug, the row spawns, resumes and revives nothing.
 // RespawnCapReached reads the respawn count for a reader outside the row.
 // HaltQuiet reads for such a reader whether a blocked or failed child's pass has work yet.
-// It has none once a pass saw the halt, spent its revive and sent its notices, until the halt's binary re-step is due.
+// It has none once a pass saw the halt, spent its revive and sent its notices.
+// It has work again once the halt's binary or resume re-step is due, or a failed resume stop is written again.
 //
 // The InnerRun row notifies through the injected Notify seam (notice.go).
 // A notice is one line, sent once per episode and informational: a delivery failure is only warned about.
@@ -80,7 +81,7 @@
 // Every wait is bounded, no delay loses a notice, and a batten restart never repeats a posted one.
 //
 // A child that halts (blocked, paused or failed) is a budget-exempt wait, not a failure of the Run-Shed row:
-// batten never spawns or resumes a halted child, bar the binary re-step below.
+// batten never spawns or resumes a halted child, bar the binary and resume re-steps below.
 // The reason names the child's state, error and producer and gives the resume command ("lym loom resume").
 // A halted or awaiting child whose driver strand is dead has its pair's strands revived once per halt,
 // and the operator's resume then wakes the driver.
@@ -88,6 +89,11 @@
 // A halted go child is also re-stepped once per halt and per lym build (innerrun_binaryrestep.go),
 // so a fix deployed after a Go driver handed back lands without a parent turn.
 // A landing halt marked by `InnerRunDeps.HandBack`, and an escalate halt the arbiter judges first, are not re-stepped.
+// A failed child whose loop lym ended for the run's next driver, as a beam stop does, is re-stepped once per stop.
+// A caller outside a Go driver that reported the dead loop first left no driver to re-step it (innerrun_resumestop.go).
+// `InnerRunDeps.ResumeStop` marks such a status.
+// The re-step waits while the child's run lock or driver lock is held.
+// It goes before the revive, since the bootstrap starts a fresh driver or resumes a parked one.
 //
 // Seed-Child writes the task worktree's local config layer from the board task's run settings.
 // The settings are laid key by key over the profile block of the recipe the row resolved (see `internal/runprofile`).

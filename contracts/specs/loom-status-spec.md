@@ -169,6 +169,8 @@ The loop's stop envelope carries `loop.resume_stop`, set to true, only when the 
 `lym loom status` carries no such key.
 It never appears with `deliberate_stop`, and a busy stop never carries it.
 The run is still written failed, and the Go driver re-steps it.
+The failed status's error carries the clause `interrupted (loop-ended-by-lym-for-resume)`.
+Batten's Run-Shed row reads that clause and re-steps a failed child left so, once per stop.
 
 ## The `waiting` key
 

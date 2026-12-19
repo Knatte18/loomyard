@@ -318,6 +318,9 @@ type InnerRunDeps struct {
 	// An escalate halt here is one from a tapestry, arras, darn or sampler run.
 	// The binary re-step leaves such a halt alone; a nil HandBack resolves to marking nothing in NewInnerRun.
 	HandBack func(status shedengine.Status) bool
+	// ResumeStop reports whether the child's failed status records a loop lym ended for the run's next driver to resume.
+	// The halted arm re-steps such a child once per stop; a nil ResumeStop switches that re-step off.
+	ResumeStop func(status shedengine.Status) bool
 }
 
 // ChildParentLock carries the seams InnerRun reads the parent lock of the child's run through.

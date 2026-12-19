@@ -71,8 +71,8 @@ type RunView struct {
 	// A step of an llm driver holds the run lock, so between two of its steps the child does not read as driving.
 	ChildDriving bool
 	// ChildHaltQuiet reports whether the child of a halted run has nothing for a pass to do yet:
-	// it is blocked or failed, a pass saw the halt, spent its revive and sent its notices,
-	// and the halt's binary re-step is off or not yet due.
+	// it is blocked or failed, and a pass saw the halt, spent its revive and sent its notices.
+	// Its binary re-step is off or not yet due, and it owes no resume re-step that is due.
 	// No parent lock record names its run, and the run's batten-watched marker is as a pass would leave it.
 	ChildHaltQuiet bool
 	// DependencyPending reports whether the board lists a pending dependency in the run entry's current depends_on.
