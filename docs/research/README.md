@@ -294,6 +294,8 @@ and leaves the rest of the report as it was.
   Outcome: open; section 5's third step is acted on, as every test binary's entry point now links no `lymdirs`; the coverage gap in its open points is closed (`farm-skipped-tests-run-local`); placement, the split call and Neve's parallelism are not.
 - [neve-gate-parallelism-bench](neve-gate-parallelism-bench.md) — whole-tree `tier2` on Neve at `-p=4`, 6 and 8: wall time, CPU, processes and load per setting, and a `-p=8` call that failed a load-bound test.
   Outcome: open; the broker smoke test's caller calls that end on the host's answer now run under the 30 s loaded cap, so the 3 s answer window that failed at `-p=8` is widened; raising Neve's fallback to `-p=8` is not decided.
+- [peer-machines-live-trial](peer-machines-live-trial.md) — the peer link on Neve and Septim under WSL2: start, approval both ways and one tier 1 run on Septim, which passed 47 of 47 once Septim's approval named the hub, and a call after a revoke, refused for a release deploy instead.
+  Outcome: open; the own-user probe's failure on native Linux, on a WSL-only interop check and a swap check whose way forward is WSL-only, is filed (`farm-probe-wsl-only-on-wsl`); the silent hub-less re-approve and the missing version verb are not acted on.
 
 ## glyph — what Webster forks read
 
