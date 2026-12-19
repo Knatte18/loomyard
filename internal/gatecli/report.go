@@ -1,12 +1,14 @@
 // report.go implements `lym gate report`, the totals of this machine's tier run records.
 // It totals them per slug, gate key and the machine the tiers ran on, and gives each gate call's test counts.
 // It also gives each Go test package's cost baseline beside its newest measured cost.
+// It lists each tier run's own figures and, per tier, the slowest tests of the newest whole-tree runs.
 // It also tallies the row gate fixers the runs of those slugs kept.
 // The tally reads the archive tags the records repository or its origin holds, fetching the commits only origin holds.
 
 package gatecli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -45,19 +47,17 @@ func reportCmd() *cobra.Command {
 		Short:       "total this machine's tier runs per slug, gate key and host",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `report reads this machine's tier run records, from the board's gate run directory inside a hub and the worktree's own outside every hub, and prints one row per slug, gate key and host, the machine the tiers ran on; a record that names no host counts as this machine's.
-A run that ended with no verdict counts apart, in no_verdict_runs, and adds nothing to the other totals.
-A row holds the tier runs, carried and partly carried tiers, summed slot wait and wall time, and the launch time with its share of the package time.
-partly_carried counts the tiers that ran only what no earlier pass covered, outside tier_runs; farm_first_runs the runs farm-first sent to a free farm slot unweighed.
-The build step's records count apart, in build_runs and build_seconds, and add nothing to tier_runs or wall_seconds.
-A record written after its call was cancelled counts only in abandoned_runs, abandoned_wait_seconds and abandoned_wall_seconds.
-A record from before --gate has no key and groups under its tier list and scope form, such as "tiers 0,1 all".
-After the rows, calls gives each gate call's slug, gate key, start, test counts and skipped_rerun_tests and _binaries by call_id, oldest first.
-droppable_exemptions lists each gate.package_budget_exempt package that a whole-tree finalize call measured within gate.package_budget_sec, with the newest such time.
-package_costs gives each Go test package's baseline per tier inside a hub (raised_by: its rise), stated rises and newest cost.
-Inside a hub, fixers lists one row per slug of the rows and run row, such as Darn-Write, whose gate fixers that slug's runs kept.
-fixer_findings lists undecodable fixer records files and fixer directories of no run row.
+A row holds the tier runs, carried and partly carried tiers, slot wait, wall time and launch time.
+Runs with no verdict, cancelled calls and build steps count apart from those totals.
+calls gives each gate call's test counts, oldest first.
+tier_runs gives each tier run's host, start, wall_seconds and cpu_seconds.
+cpu_seconds sums the record's package_costs, so it leaves out builds, vet and packages that print no cost line.
+slowest_tests gives per tier the slowest top-level tests of the newest whole-tree run that measured each package, one of scope all that reuses no earlier pass.
+droppable_exemptions lists each gate.package_budget_exempt package that a whole-tree finalize call measured within gate.package_budget_sec.
+package_costs gives each Go test package's baseline per tier inside a hub, its stated rises and its newest cost.
+Inside a hub, fixers tallies the gate fixers of each reported slug, and fixer_findings lists what that tally cannot read.
 --slug keeps one slug's records, and --since YYYY-MM-DD drops the records started, and the fixers spawned, before that day.
-The fixer tally reads the archive tags the records repository or its origin holds, fetching the commits only origin holds.
+The fixer tally fetches the commits only the records repository's origin holds.
 It takes no slot and changes no branch or tag.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -244,6 +244,9 @@ func recordLabel(record gateslot.RunRecord) string {
 // A tier run counts toward it where it counts toward a row's tier runs, carried or partly carried tiers.
 // A rerun that counts so replaces its first attempt in the call, while the row counts both.
 // A call also counts apart the tests and test binaries of its local runs of the tests a farm run skipped.
+// tier_runs lists, in record order, the figures of each run a row counts among its tier runs or partly carried tiers.
+// slowest_tests lists per tier the slowestTestsReported slowest tests of the newest whole-tree run of each package.
+// A whole-tree run is one of scope form all that is no guard step and reuses no earlier pass.
 // droppable_exemptions lists each package whose exemption a kept record noticed can go.
 // It is sorted by package, with each one's newest such measurement.
 // package_costs joins baselines with the newest cost each package's runs of a tier measured in a kept record.
@@ -254,6 +257,8 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 	calls := map[string]*callCounts{}
 	droppable := map[string]droppableExemption{}
 	latest := map[costKey]latestCost{}
+	newestTests := map[costKey]packageTestTimes{}
+	tierRuns := []tierRunFigures{}
 	rerun := map[callRun]bool{}
 	for _, record := range records {
 		if record.Rerun && !record.Abandoned && record.Outcome != gateslot.OutcomeNoVerdict && !record.Build {
@@ -309,6 +314,17 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 		}
 		group.waitSeconds += record.SlotWaitSeconds()
 		group.wallSeconds += record.WallSec
+		if !record.Carried {
+			tierRuns = append(tierRuns, tierRunFiguresOf(record, label, host))
+		}
+		if record.ScopeForm == scopeAll && !record.GuardStep && len(record.ReusedFrom) == 0 {
+			for _, pkg := range record.SlowestTests {
+				key := costKey{pkg: pkg.Package, tier: record.Tier}
+				if kept, seen := newestTests[key]; !seen || record.Start.After(kept.measured) {
+					newestTests[key] = packageTestTimes{tests: pkg.Tests, host: host, measured: record.Start}
+				}
+			}
+		}
 		for _, cost := range record.PackageCosts {
 			key := costKey{pkg: cost.Package, tier: record.Tier}
 			if kept, seen := latest[key]; !seen || record.Start.After(kept.Measured) {
@@ -394,8 +410,84 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 		})
 	}
 	return output.Ok(out, map[string]any{
-		"rows": rows, "calls": callRows, "droppable_exemptions": exemptions, "package_costs": packageCostRows(baselines, latest),
+		"rows": rows, "calls": callRows, "tier_runs": tierRuns, "slowest_tests": slowestTestRows(newestTests),
+		"droppable_exemptions": exemptions, "package_costs": packageCostRows(baselines, latest),
 		"fixers": fixers.tallies, "fixer_findings": fixers.findings,
+	})
+}
+
+// tierRunFigures is one row of a report's tier_runs: the figures of one tier run.
+type tierRunFigures struct {
+	Slug          string  `json:"slug"`
+	GateKey       string  `json:"gate_key"`
+	CallID        string  `json:"call_id,omitempty"`
+	Tier          int     `json:"tier"`
+	ScopeForm     string  `json:"scope_form"`
+	GuardStep     bool    `json:"guard_step,omitempty"`
+	PartlyCarried bool    `json:"partly_carried,omitempty"`
+	Host          string  `json:"host"`
+	Start         string  `json:"start"`
+	WallSeconds   float64 `json:"wall_seconds"`
+	// CPUSeconds sums the user and system time of the package costs the record holds; it is nil when it holds none.
+	CPUSeconds *float64 `json:"cpu_seconds,omitempty"`
+}
+
+// tierRunFiguresOf returns the figures of the tier run of record, which groups under label and ran on host.
+func tierRunFiguresOf(record gateslot.RunRecord, label, host string) tierRunFigures {
+	figures := tierRunFigures{
+		Slug: record.Slug, GateKey: label, CallID: record.CallID, Tier: record.Tier, ScopeForm: record.ScopeForm,
+		GuardStep: record.GuardStep, PartlyCarried: len(record.ReusedFrom) > 0, Host: host,
+		Start: record.Start.Format(time.RFC3339), WallSeconds: record.WallSec,
+	}
+	if len(record.PackageCosts) > 0 {
+		var cpu float64
+		for _, cost := range record.PackageCosts {
+			cpu += cost.CPUSeconds()
+		}
+		figures.CPUSeconds = &cpu
+	}
+	return figures
+}
+
+// slowestTestsReported caps the tests a report's slowest_tests lists per tier.
+const slowestTestsReported = 20
+
+// packageTestTimes is the slowest tests of one package in one tier that the newest whole-tree run measuring them kept.
+// It holds that run's host and start too.
+type packageTestTimes struct {
+	tests    []gateslot.TestTime
+	host     string
+	measured time.Time
+}
+
+// slowTestRow is one row of a report's slowest_tests.
+type slowTestRow struct {
+	Tier     int     `json:"tier"`
+	Package  string  `json:"package"`
+	Test     string  `json:"test"`
+	Seconds  float64 `json:"seconds"`
+	Host     string  `json:"host"`
+	Measured string  `json:"measured"`
+}
+
+// slowestTestRows returns the slowestTestsReported slowest tests of each tier newest holds.
+// The rows come by tier, then slowest first, then by package and test among equals.
+func slowestTestRows(newest map[costKey]packageTestTimes) []slowTestRow {
+	rows := []slowTestRow{}
+	for key, kept := range newest {
+		for _, test := range kept.tests {
+			rows = append(rows, slowTestRow{
+				Tier: key.tier, Package: key.pkg, Test: test.Test, Seconds: test.Seconds, Host: kept.host, Measured: kept.measured.Format(time.RFC3339),
+			})
+		}
+	}
+	slices.SortFunc(rows, func(a, b slowTestRow) int {
+		return cmp.Or(cmp.Compare(a.Tier, b.Tier), cmp.Compare(b.Seconds, a.Seconds), strings.Compare(a.Package, b.Package), strings.Compare(a.Test, b.Test))
+	})
+	listed := map[int]int{}
+	return slices.DeleteFunc(rows, func(row slowTestRow) bool {
+		listed[row.Tier]++
+		return listed[row.Tier] > slowestTestsReported
 	})
 }
 

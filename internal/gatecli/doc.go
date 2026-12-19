@@ -881,6 +881,9 @@
 // It reads this machine's run records through `gateslot.ReadRunRecords`.
 // The host is the machine a record names, or this machine's name for a record that names none,
 // so the timings of two machines never mix.
+// A record from before `--gate` has no key and groups under its tier list and scope form, such as `tiers 0,1 all`.
+// `--slug` keeps one slug's records, and `--since` drops the records started, and the fixers spawned, before its day.
+// `fixer_findings` lists the undecodable fixer records files and the fixer directories of no run row.
 // A row holds the tier runs, the carried tiers, the partly carried tiers, the summed wall time and slot wait,
 // and the launch time with its share.
 // A record with no verdict counts only in `no_verdict_runs`,
@@ -898,6 +901,13 @@
 // the tests and test binaries its local runs of the tests a farm run skipped started.
 // Its test counts include those tests.
 // `droppable_exemptions` lists each package whose exemption a kept record noticed can go, with its newest such time.
+// `tier_runs` lists, in record order, each run a row counts in `tier_runs` or `partly_carried`.
+// Each row gives the run's tier, scope form, host, start and wall seconds, so one tier's time reads per host.
+// Its `cpu_seconds` sums the CPU time of the record's `package_costs`;
+// it leaves out builds, `go vet` and packages that print no cost line, and a record with no package cost has none.
+// `slowest_tests` lists per tier the slowest top-level tests of the newest whole-tree run that measured each package.
+// Each test names that run's host and start.
+// A whole-tree run is a record of scope form `all` that is no guard step and reuses no earlier pass.
 // `package_costs` gives, per package and tier, its cost baseline inside a hub, its stated rises,
 // and its newest cost a kept record measured, with that run's host and start.
 // A baseline and a cost measured on Linux hold the kernel counts too, which no call is judged against.

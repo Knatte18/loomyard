@@ -199,6 +199,23 @@ func slowestTests(tests map[string]float64) []gateslot.TestTime {
 	return slowest[:min(len(slowest), slowestTestsListed)]
 }
 
+// wholeSlowestTests returns, sorted by package, the slowestTestsListed slowest top-level tests of each package of times.
+// A package counts only when a run of it passed outside the test cache and none failed.
+// args are the words the caller gave the tests.
+// It returns none when they filter the tests or change their cost, since no package then ran as a whole run does.
+func wholeSlowestTests(times map[string]packageTime, args []string) []gateslot.PackageTests {
+	if slices.ContainsFunc(args, isFilterFlag) || changesCost(args) {
+		return nil
+	}
+	var packages []gateslot.PackageTests
+	for _, pkg := range slices.Sorted(maps.Keys(times)) {
+		if measured := times[pkg]; measured.measured && !measured.failed && len(measured.tests) > 0 {
+			packages = append(packages, gateslot.PackageTests{Package: pkg, Tests: slowestTests(measured.tests)})
+		}
+	}
+	return packages
+}
+
 // noticeLine renders the stderr line of notice in the tier or guard run labelled run.
 func (p budgetPolicy) noticeLine(run string, notice gateslot.BudgetNotice) string {
 	source := "the default"

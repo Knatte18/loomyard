@@ -7,6 +7,7 @@ package gatecli
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -37,6 +38,10 @@ func TestGateTest_PackageBudget(t *testing.T) {
 	config := scopesConfigWith(t, "go", func(cfg map[string]any) {
 		cfg["package_budget_sec"] = 1
 		cfg["package_budget_exempt"] = []map[string]any{{"package": exempt, "budget_sec": 600}}
+		cfg["gates"] = map[string]any{
+			"probe":  map[string]any{"tiers": []int{5}, "scope": "all"},
+			"upkeep": map[string]any{"tiers": []int{0}, "scope": "marked"},
+		}
 	})
 	if err := os.WriteFile(f.configPath, config, 0o644); err != nil {
 		t.Fatal(err)
@@ -48,14 +53,15 @@ func TestGateTest_PackageBudget(t *testing.T) {
 		"slowuntouched/s.go":      "package slowuntouched\n",
 		"slowuntouched/s_test.go": slowTest("slowuntouched"),
 		"exempt/e.go":             "package exempt\n",
-		"exempt/e_test.go":        "package exempt\n\nimport \"testing\"\n\nfunc TestFast(t *testing.T) {}\n",
+		// The call's key holds TestHeld back, so the gate adds a -skip of its own, which keeps the run a whole one.
+		"exempt/e_test.go": "package exempt\n\nimport \"testing\"\n\nfunc TestFast(t *testing.T) {}\n\n//lym:only upkeep\nfunc TestHeld(t *testing.T) {}\n",
 	})
 	gitkit.Git(t, f.prime, "add", "slowtouched", "slowuntouched", "exempt")
 	gitkit.Git(t, f.prime, "commit", "-q", "-m", "add the budget packages")
 	gitkit.Git(t, f.pair, "merge", "--ff-only", "-q", "main")
 	f.edit(t, "slowtouched/s_test.go", slowTest("slowtouched")+"\n// touched by the change under test\n")
 
-	g := startGate(t, gateRun{cwd: f.pair, realGo: true, args: []string{"test", "--tier", "5", "./slowtouched", "./slowuntouched", "./exempt", "--", "-count=1"}})
+	g := startGate(t, gateRun{cwd: f.pair, realGo: true, args: []string{"test", "--gate", "probe", "./slowtouched", "./slowuntouched", "./exempt", "--", "-count=1"}})
 	g.exit = g.wait(t)
 	output := g.stdout.String() + g.stderr.String()
 
@@ -116,5 +122,23 @@ func TestGateTest_PackageBudget(t *testing.T) {
 		if launched[pkg] != 1 {
 			t.Errorf("launches of %s = %d in %+v; want 1, the first run's", pkg, launched[pkg], record.Launches)
 		}
+	}
+	// The record keeps each package's slowest tests from the first run, sorted by package.
+	slowest := map[string][]gateslot.TestTime{}
+	var order []string
+	for _, pkg := range record.SlowestTests {
+		slowest[pkg.Package] = pkg.Tests
+		order = append(order, pkg.Package)
+	}
+	if want := []string{exempt, touched, untouched}; !slices.Equal(order, want) {
+		t.Errorf("slowest tests packages = %v; want %v", order, want)
+	}
+	for _, pkg := range []string{touched, untouched} {
+		if tests := slowest[pkg]; len(tests) != 1 || tests[0].Test != "TestSlow" || tests[0].Seconds <= 1 {
+			t.Errorf("slowest tests of %s = %+v; want TestSlow alone, over 1 s", pkg, tests)
+		}
+	}
+	if tests := slowest[exempt]; len(tests) != 1 || tests[0].Test != "TestFast" {
+		t.Errorf("slowest tests of %s = %+v; want TestFast alone", exempt, tests)
 	}
 }

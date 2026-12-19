@@ -6,7 +6,9 @@ commit: 0ff86b5f2
 by: bench-tier-times-neve-septim, darn writer on claude-sonnet-5-5
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; finding 1 is acted on by gate-report-slowest-tests,
+  after which lym gate report lists each tier run's tier, host, wall and CPU seconds;
+  findings 2 to 4 are still open.
 ```
 
 How long each gate tier takes over the whole tree, on Neve alone and on Septim's farm,
