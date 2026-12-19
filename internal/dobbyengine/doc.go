@@ -47,7 +47,7 @@
 //     So does a hand-over waiting on a run's detached code worktree.
 //   - A tick's failure is logged once per episode and the loop goes on.
 //   - Between ticks the binary check re-execs onto a changed lym binary once no pass is in flight; no pass starts till then.
-//   - A pass that exits PassExitPanicked owes a re-exec once no pass is in flight; no pass starts till then.
+//   - A pass that exits PassExitPanicked owes a re-exec once no pass is in flight; no pass starts while one is tried.
 //   - Any existing path of Geometry.MoveRecords means an anchor change stands.
 //     While it stands, a tick spawns no pass, starts no task, runs no tidy or landing step and sends no notice.
 //     An owed full pass stays owed, and an empty list gates nothing.

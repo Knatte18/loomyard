@@ -789,27 +789,35 @@ func TestDrivePasses_ExitHandling(t *testing.T) {
 
 	t.Run("a failed panic re-exec releases the passes and is tried again a probe interval later", func(t *testing.T) {
 		t.Parallel()
-		h := newPassHarness(t, runningRun("task"))
+		h := newPassHarness(t, runningRun("task"), runningRun("other"))
 		reexecs := 0
 		h.d.deps.CheckBinary = func(func(), func(error)) {}
 		h.d.deps.Reexec = func(_ func(), failed func(error)) {
 			reexecs++
-			if reexecs == 1 {
-				failed(errors.New("text file busy"))
-			}
+			failed(errors.New("text file busy"))
 		}
-		h.fake.exits = []PassExit{{Code: PassExitPanicked, Error: "boom"}}
+		h.fake.hold = true
 		h.tick(true)
+		h.fake.open["task"] <- PassExit{Code: PassExitPanicked, Error: "boom"}
+		h.fake.open["other"] <- PassExit{}
+		h.fake.hold = false
 		h.tick(true)
 		h.d.reexecWhenIdle(context.Background())
 		h.d.reexecWhenIdle(context.Background())
 		if reexecs != 1 {
 			t.Fatalf("re-execs within the probe interval of the failed one = %d; want 1", reexecs)
 		}
+
+		// The loop sleeps at least a probe interval, so the retry is due at the next timer tick, which must still start passes.
 		h.clock.sleep(context.Background(), h.d.probe)
+		h.tick(true)
+		if got := len(h.fake.spawnsOf("other")); got != 2 {
+			t.Fatalf("passes of the other run on the probe tick after the failed re-exec = %d; want 2", got)
+		}
+		h.tick(true)
 		h.d.reexecWhenIdle(context.Background())
 		if reexecs != 2 || len(h.fake.notices) != 2 {
-			t.Errorf("re-execs, notices after the probe interval = %d, %q; want 2, and the halt's and one failure's", reexecs, h.fake.notices)
+			t.Errorf("re-execs, notices after that tick = %d, %q; want 2, and the halt's and one failure's", reexecs, h.fake.notices)
 		}
 	})
 

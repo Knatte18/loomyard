@@ -2,7 +2,8 @@
 // A pass that exits PassExitPanicked may leave file locks held that only the end of the process image frees.
 // The dobby then marks its run halted in RunState.PassPanic.
 // It re-execs through Deps.Reexec once no other pass is in flight; no pass starts till then.
-// A failed re-exec releases the passes and is tried again a probe interval later.
+// A failed re-exec releases the passes through the next probe tick.
+// It is tried again no sooner than a probe interval later.
 // The halt holds against every trigger, a parked run's resume included.
 // A later image records a baseline once the run's detached shed loop has ended,
 // and the halt lifts once batten's status file is written past it.
@@ -30,6 +31,23 @@ type PassPanic struct {
 	// It also stays nil while the run's detached shed loop runs, since each step of that loop writes the file.
 	// The first tick of a later image that finds no such loop records it.
 	Baseline *time.Time `json:"baseline,omitempty"`
+}
+
+// panicRecovery is what a dobby keeps of the passes that panicked: the re-exec and the marks they owe.
+// Its zero value is that of a process image in which no pass panicked.
+type panicRecovery struct {
+	// reexecOwed reports that a pass panicked in this process image, so the dobby owes a re-exec once no pass is in flight.
+	reexecOwed bool
+	// panicReexecRetryAt is when the owed re-exec is next tried after a failed attempt, zero before one failed.
+	panicReexecRetryAt time.Time
+	// panicReexecYield reports that a failed attempt owes the passes a probe tick, through which the re-exec holds none.
+	panicReexecYield bool
+	// owedPanicMarks holds, by slug, the mark of each panicked pass that the state record has not taken yet.
+	owedPanicMarks map[string]PassPanic
+	// panickedHere holds the slugs whose pass panicked in this process image, whose goroutines may still run.
+	panickedHere map[string]bool
+	// panicHalted holds the slugs a panicked pass halts, as the tick's pass step read them.
+	panicHalted map[string]bool
 }
 
 // panicHalt decides, for one listed run and its mark, whether the mark still halts the run, and the mark to keep.
@@ -92,7 +110,7 @@ func (d *daemon) settlePanicHalts(now time.Time, runs []RunView, current State) 
 }
 
 // owePanicReexec remembers that a pass of slug panicked in this process image.
-// It owes the re-exec that ends the image, and holds every pass until then.
+// It owes the re-exec that ends the image, and holds every pass until it is tried.
 // A nil Deps.Reexec owes none and holds nothing.
 func (d *daemon) owePanicReexec(slug string) {
 	if d.panickedHere == nil {
@@ -141,6 +159,16 @@ func (d *daemon) panicReexecDue(now time.Time) bool {
 	return d.reexecOwed && !now.Before(d.panicReexecRetryAt)
 }
 
+// panicHoldsPasses reports whether the owed re-exec of a panicked pass holds the passes of the tick at now.
+// A probe tick ends the yield a failed attempt left, once it has been read.
+func (d *daemon) panicHoldsPasses(now time.Time) bool {
+	holds := d.panicReexecDue(now) && !d.panicReexecYield
+	if d.probeDue {
+		d.panicReexecYield = false
+	}
+	return holds
+}
+
 // panickedPassHalted logs and notices the halt of slug, whose pass panicked with errText.
 func (d *daemon) panickedPassHalted(slug, errText string, at time.Time) {
 	d.logLine(at, "pass "+slug+" panicked: "+oneLine(errText)+"; the run halts")
@@ -151,7 +179,8 @@ func (d *daemon) panickedPassHalted(slug, errText string, at time.Time) {
 
 // reexecWhenIdle re-execs the dobby once nothing a re-exec would cut short is in flight:
 // a teardown, a build cache trim, a board squash, an archive tag expiry or a pass.
-// It re-execs at once when a panicked pass owes it; the goroutines of that pass count as no flight.
+// It re-execs at once when a panicked pass owes it and no failed attempt's retry wait stands.
+// The goroutines of that pass count as no flight.
 // Otherwise it re-execs only through the binary check onto a changed binary.
 // It first records any halt of a panicked pass still owed to the state record, and re-execs at nothing while one is owed.
 func (d *daemon) reexecWhenIdle(ctx context.Context) {
@@ -178,14 +207,16 @@ func (d *daemon) reexecWhenIdle(ctx context.Context) {
 
 // reexecForPanic re-execs the dobby onto its binary.
 // The end of the image a pass panicked in frees the locks that pass held.
-// A failed re-exec leaves it owed: the passes are released, and it is tried again a probe interval later.
+// A failed re-exec leaves it owed: the passes are released through the next probe tick,
+// and it is tried again no sooner than a probe interval later.
 // Only the first failure of the image is logged and noticed.
 func (d *daemon) reexecForPanic(ctx context.Context) {
 	d.deps.Reexec(
 		func() { d.logOwn(d.deps.Now(), "re-exec to free the locks of a panicked pass") },
 		func(err error) {
 			first := d.panicReexecRetryAt.IsZero()
-			d.panicReexecRetryAt = d.deps.Now().Add(d.probe)
+			// The loop waits at least a probe interval after this attempt, so a due time alone would hold every later tick.
+			d.panicReexecRetryAt, d.panicReexecYield = d.deps.Now().Add(d.probe), true
 			if !first {
 				return
 			}
