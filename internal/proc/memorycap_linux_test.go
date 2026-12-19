@@ -93,9 +93,10 @@ func TestRunMemoryCapped_AKillOfAChildLeavesTheCommandRunningAndEndsItsScope(t *
 	cmd.Env = hog.Env
 	var out bytes.Buffer
 	cmd.Stdout = &out
-	killed, err := proc.RunMemoryCapped(cmd, testMemoryCap)
-	if killed || err != nil {
-		t.Fatalf("capped run of a shell whose child keeps %d MB under %d = killed %v, %v; want no kill and no error", hogOverCap, testMemoryCap, killed, err)
+	start := func(cmd *exec.Cmd) (func() error, error) { return cmd.Wait, cmd.Start() }
+	killed, treeKilled, err := proc.RunMemoryCappedVia(cmd, testMemoryCap, start)
+	if killed || !treeKilled || err != nil {
+		t.Fatalf("capped run of a shell whose child keeps %d MB under %d = killed %v, tree killed %v, %v; want only a kill in the tree and no error", hogOverCap, testMemoryCap, killed, treeKilled, err)
 	}
 	printedPid, rest, found := strings.Cut(out.String(), "\n")
 	if !found || rest != "survived\n" {

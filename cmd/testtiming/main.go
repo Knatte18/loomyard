@@ -72,6 +72,12 @@
 // and the run exits 1 after writing the others.
 // One -redundancy run at a time measures on a machine:
 // a second waits on a machine-wide file lock before it takes a gate slot.
+// The measurement runs as this program started again, under a memory cap.
+// Where the host's user manager can cap a scope, the process tree runs under one cap with no swap,
+// so a runaway is killed inside it instead of pushing the machine into swap.
+// On a Linux host that cannot, a headless farm host included, each process's data segment is limited to the cap:
+// an allocation past it fails in that process, and the tree as a whole and its swap use stay unbounded.
+// On Windows the cap is the memory limit of a job object.
 // For each package it runs every top-level test alone through internal/testcover's runner.
 // Each such run is bounded in time and memory, and a test past either bound is listed as failed.
 // Each run keeps only the blocks it covered, so the parent's memory grows with covered blocks, not the module's blocks.
@@ -171,7 +177,7 @@ func main() {
 		case *resources:
 			err = runResources(tags, *pkg)
 		case *redundancy:
-			err = runRedundancy(tags, *pkg, *out)
+			err = runRedundancyCapped(tags, *pkg, *out)
 		default:
 			err = run(tags, *top)
 		}

@@ -33,8 +33,19 @@ var ErrNoUserBus = errors.New("no user bus is reachable")
 // In a scope cmd.ExtraFiles is replaced, so cmd sets none.
 // The error is cmd.Run's, or wraps ErrMemoryCap for a cap that could not be set, a scope that never ran cmd included.
 func RunMemoryCapped(cmd *exec.Cmd, limit int64) (killed bool, err error) {
-	killed, _, err = runMemoryCappedPlatform(cmd, limit, startDirect)
+	killed, _, err = RunMemoryCappedVia(cmd, limit, startDirect)
 	return killed, err
+}
+
+// RunMemoryCappedVia runs cmd capped at limit bytes as RunMemoryCapped does, starting it through start.
+// It waits through the wait start returns, on the goroutine that called start,
+// so a caller can tie the child to its own life or signal it once started.
+// killed reports that the kernel ended cmd itself with SIGKILL when no cancel of cmd sent one, as at the cap.
+// treeKilled reports that the kernel killed a process of cmd's tree at the scope's memory limit.
+// That process may be cmd itself or one it started.
+// It stays false where the cap fails an allocation instead of killing.
+func RunMemoryCappedVia(cmd *exec.Cmd, limit int64, start StartFunc) (killed, treeKilled bool, err error) {
+	return runMemoryCappedPlatform(cmd, limit, start)
 }
 
 // RunScopedVia runs cmd in a scope of its own at a low CPU weight.

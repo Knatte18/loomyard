@@ -1,7 +1,9 @@
 package main
 
 import (
+	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -53,6 +55,54 @@ func TestJudgePackage(t *testing.T) {
 	}
 	if !reflect.DeepEqual(gotContained, wantContained) {
 		t.Fatalf("judgePackage =\n%+v\nwant\n%+v", gotContained, wantContained)
+	}
+}
+
+func TestCappedRedundancyCommand(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	args := []string{"-redundancy", "-pkg", "./internal/loomcli"}
+	tests := []struct {
+		name    string
+		environ []string
+		// wantEnv is the command's environment, nil for a process that measures in place.
+		wantEnv []string
+	}{
+		{
+			name:    "AnUncappedRunStartsItselfAgainUnderTheCap",
+			environ: []string{"HOME=/home/u"},
+			wantEnv: []string{"HOME=/home/u", "LYM_TESTTIMING_REDUNDANCY_CAPPED=1"},
+		},
+		{
+			name:    "TheCappedRunMeasuresInPlace",
+			environ: []string{"HOME=/home/u", "LYM_TESTTIMING_REDUNDANCY_CAPPED=1"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cmd := cappedRedundancyCommand("/opt/testtiming", args, tt.environ)
+			if tt.wantEnv == nil {
+				if cmd != nil {
+					t.Fatalf("cappedRedundancyCommand() = %v; want nil", cmd.Args)
+				}
+				return
+			}
+			if cmd == nil {
+				t.Fatal("cappedRedundancyCommand() = nil; want a command")
+			}
+			wantArgs := []string{"/opt/testtiming", "-redundancy", "-pkg", "./internal/loomcli"}
+			if cmd.Path != "/opt/testtiming" || !slices.Equal(cmd.Args, wantArgs) {
+				t.Errorf("cappedRedundancyCommand() runs %s %q; want /opt/testtiming %q", cmd.Path, cmd.Args, wantArgs)
+			}
+			if !slices.Equal(cmd.Env, tt.wantEnv) {
+				t.Errorf("cappedRedundancyCommand().Env = %q; want %q", cmd.Env, tt.wantEnv)
+			}
+			if cmd.Stdout != os.Stdout || cmd.Stderr != os.Stderr || cmd.Stdin != os.Stdin {
+				t.Error("cappedRedundancyCommand() does not pass this process's standard streams through")
+			}
+		})
 	}
 }
 

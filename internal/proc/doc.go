@@ -46,6 +46,8 @@
 // They find none on Windows or a cgroup v1 host.
 //
 // RunMemoryCapped runs a command with the memory of its process tree capped.
+// RunMemoryCappedVia does so through a caller's own start and wait.
+// It also reports a kill of any process of the tree at the cap.
 // On Linux the command runs in a transient scope of the systemd user manager, started through `systemd-run`.
 // The scope's `MemoryMax` is the cap and it has no swap, so the kernel kills the command alone.
 // The scope checks its own `memory.max` before it runs the command, and a scope not held to the cap never runs it.

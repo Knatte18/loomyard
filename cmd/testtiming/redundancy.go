@@ -6,14 +6,19 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testcover"
 )
@@ -31,6 +36,15 @@ const (
 	redundancyTestMemory  = 2048 << 20
 	redundancyGrace       = 10 * time.Second
 )
+
+// redundancyRunMemory is the memory cap of the redundancy measurement, in bytes.
+// It holds the process tree as one where the host can, and each process alone on a Linux host that cannot cap a scope.
+// The tree holds the module's go builds and the one timing `go test` run, which need several GiB on their own.
+// Each test the measurement runs alone has a lower limit of its own, outside this cap where it is a scope.
+const redundancyRunMemory = 8 << 30
+
+// redundancyCappedEnv names the environment variable that marks a -redundancy process as the one under its memory cap.
+const redundancyCappedEnv = "LYM_TESTTIMING_REDUNDANCY_CAPPED"
 
 // verdict is the redundancy classification of one test, judged by the blocks of its own package's files.
 type verdict struct {
@@ -198,6 +212,94 @@ type moduleLayout struct {
 	path string            // module import path
 	dir  string            // module root
 	dirs map[string]string // import path -> directory, every package of the module
+}
+
+// runRedundancyCapped runs the redundancy measurement in a process capped at redundancyRunMemory.
+// The capped process is this program run again with the same arguments; it holds the lock and writes the report.
+// Where the host's user manager can cap a scope, the cap holds the whole process tree with no swap,
+// so a measurement that grows past it is killed inside it, before it drives the machine into swap.
+// A kill of any process of the tree at the cap is returned as an error.
+// On a Linux host that cannot, a headless one included, the cap limits each process's data segment alone.
+// On Windows it is the memory limit of a job object.
+// SIGINT, SIGTERM and SIGHUP sent to this process are forwarded to the capped one.
+// On Linux the capped one is also killed when this process dies.
+// A process already under the cap measures in place.
+func runRedundancyCapped(tags, pkgFlag, outPath string) error {
+	executable, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("locate this program to run it under its memory cap: %w", err)
+	}
+	cmd := cappedRedundancyCommand(executable, os.Args[1:], os.Environ())
+	if cmd == nil {
+		return runRedundancy(tags, pkgFlag, outPath)
+	}
+	logger.Info("testtiming: spawning the redundancy measurement under its memory cap", "binary", executable, "memory_limit", redundancyRunMemory)
+	untie := tieToThisProcess(cmd)
+	defer untie()
+	signals := make(chan os.Signal, 1)
+	for _, forwarded := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
+		// Catching an ignored signal, as nohup's SIGHUP, would give the capped process its default action.
+		if !signal.Ignored(forwarded) {
+			signal.Notify(signals, forwarded)
+		}
+	}
+	defer signal.Stop(signals)
+	killed, treeKilled, err := proc.RunMemoryCappedVia(cmd, redundancyRunMemory, startForwarding(signals))
+	logger.Info("testtiming: the capped redundancy measurement ended", "killed", killed, "tree_killed", treeKilled, "error", err)
+	if killed {
+		return fmt.Errorf("the redundancy measurement was killed, as at its memory cap of %d MiB, and wrote no report", redundancyRunMemory>>20)
+	}
+	if treeKilled {
+		return fmt.Errorf("a process of the redundancy measurement was killed at its memory cap of %d MiB; do not trust a report it wrote", redundancyRunMemory>>20)
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		return fmt.Errorf("the redundancy measurement under its memory cap ended with %s", exitErr.ProcessState)
+	}
+	if err != nil {
+		return fmt.Errorf("run the redundancy measurement under its memory cap: %w", err)
+	}
+	return nil
+}
+
+// startForwarding returns a start of a command that sends it every signal received on signals until its wait returns.
+func startForwarding(signals <-chan os.Signal) proc.StartFunc {
+	return func(cmd *exec.Cmd) (func() error, error) {
+		if err := cmd.Start(); err != nil {
+			return nil, err
+		}
+		ended := make(chan struct{})
+		go func() {
+			for {
+				select {
+				case received := <-signals:
+					// The send fails only for a process already gone, or on Windows, which delivers no such signal.
+					_ = cmd.Process.Signal(received)
+				case <-ended:
+					return
+				}
+			}
+		}()
+		return func() error {
+			defer close(ended)
+			return cmd.Wait()
+		}, nil
+	}
+}
+
+// cappedRedundancyCommand returns the command that runs this -redundancy invocation again under the memory cap.
+// executable is the program's path, args its arguments after the program name, and environ its environment.
+// The command carries the cap's mark in its environment, and this process's standard streams.
+// It returns nil when environ already carries the mark, since the process is then the capped run itself.
+func cappedRedundancyCommand(executable string, args, environ []string) *exec.Cmd {
+	mark := redundancyCappedEnv + "=1"
+	if slices.Contains(environ, mark) {
+		return nil
+	}
+	cmd := exec.Command(executable, args...)
+	cmd.Env = append(slices.Clone(environ), mark)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	return cmd
 }
 
 // runRedundancy writes the redundancy report for the packages matching pkgFlag.
@@ -399,6 +501,7 @@ func coversModule(layout moduleLayout, targets []string) bool {
 // runPackageTimings runs the packages matching the patterns once under `go test -json`.
 // It folds the stream with `parseLine`.
 // A failing test is recorded on its package and does not fail this call.
+// A `go test` ended by a signal does fail it, since its timings are partial.
 func runPackageTimings(tags string, patterns []string, env []string) (map[string]*pkgResult, error) {
 	args := []string{"test"}
 	if tags != "" {
@@ -412,7 +515,8 @@ func runPackageTimings(tags string, patterns []string, env []string) (map[string
 	cmd.Stdout = &stdout
 	cmd.Stderr = os.Stderr
 	var exitErr *exec.ExitError
-	if err := cmd.Run(); err != nil && !errors.As(err, &exitErr) {
+	// ExitCode is -1 for a process a signal ended.
+	if err := cmd.Run(); err != nil && (!errors.As(err, &exitErr) || exitErr.ExitCode() == -1) {
 		return nil, fmt.Errorf("go test: %w", err)
 	}
 	pkgs := map[string]*pkgResult{}
