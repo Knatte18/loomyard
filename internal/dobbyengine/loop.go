@@ -841,28 +841,6 @@ func (d *daemon) loop(ctx context.Context, events <-chan struct{}) error {
 	return nil
 }
 
-// reexecWhenIdle re-execs the dobby once nothing a re-exec would cut short is in flight:
-// a teardown, a build cache trim, a board squash, an archive tag expiry or a pass.
-// It re-execs at once when a panicked pass owes it; the goroutines of that pass count as no flight.
-// Otherwise it re-execs only through the binary check onto a changed binary.
-func (d *daemon) reexecWhenIdle(ctx context.Context) {
-	if d.teardown != nil || d.cacheTrim != nil || d.boltSquash != nil || d.archiveTagExpiry != nil || len(d.flights) != 0 {
-		return
-	}
-	if d.reexecOwed {
-		d.reexecForPanic(ctx)
-		return
-	}
-	d.deps.CheckBinary(
-		func() { d.logOwn(d.deps.Now(), "re-exec onto the changed lym binary") },
-		func(err error) {
-			d.reexecFailed = true
-			d.logOwn(d.deps.Now(), fmt.Sprintf("re-exec failed: %v; the dobby keeps running", err))
-			d.post(ctx, fmt.Sprintf("%s: the dobby could not re-exec onto the changed lym binary: %v; it keeps running on the old binary; way forward: fix the binary, then run lym beam stop and lym beam start", d.geom.WorktreeName, err))
-		},
-	)
-}
-
 // standingMove returns the path of the first anchor-move record of the geometry that exists, empty when none does.
 func (d *daemon) standingMove() string {
 	for _, path := range d.geom.MoveRecords {
