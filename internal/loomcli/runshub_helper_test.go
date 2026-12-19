@@ -1,84 +1,23 @@
-// runshub_helper_test.go builds the landing tests' parent fixture from hub templates that hold their runs' pairs.
-// A template is built once per test binary and per start state, so a test copies its pairs instead of adding them.
+// runshub_helper_test.go builds the landing tests' parent fixture.
+// The fixture is a copy of a hub template that holds the runs' pairs.
+// The template is built once per test binary, so a test copies its pairs instead of adding them.
 
 package loomcli
 
 import (
-	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
-	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 )
 
-// runsHubKey names the start state of a runs hub template:
-// its run slugs in the order their pairs are added, and whether each run's work is committed.
-type runsHubKey struct {
-	slugs  string
-	worked bool
-}
-
-// runsHubStartStates lists every start state newRunsFixture copies; add a new one here.
-var runsHubStartStates = []struct {
-	slugs  []string
-	worked bool
-}{
-	{[]string{"one", "two", "three", "four"}, true},
-}
-
-// runsHubRegistrations holds the one registration of each start state in runsHubStartStates.
-var runsHubRegistrations = func() map[runsHubKey]*hubforge.Registration {
-	registrations := map[runsHubKey]*hubforge.Registration{}
-	for _, state := range runsHubStartStates {
-		pairs, worked := state.slugs, state.worked
-		key := runsHubKey{slugs: strings.Join(pairs, ","), worked: worked}
-		registrations[key] = &hubforge.Registration{
-			Key:  fmt.Sprintf("loomcli-runs-%s-worked-%v", key.slugs, worked),
-			Base: hubforge.Shape{Anchor: "."},
-			Build: func(tb testing.TB, h *hubforge.Hub) {
-				gitkit.Git(tb, h.PrimeWorktree(), "push", "-q", "-u", "origin", "HEAD")
-				for _, slug := range pairs {
-					hubforge.AddPair(tb, h, slug)
-					if worked {
-						gitkit.CommitFile(tb, h.PairCodeWorktree(slug), slug+".txt", slug+"\n", "the work of "+slug)
-					}
-				}
-			},
-		}
-	}
-	return registrations
-}()
-
-// runsHubRegistration returns the registration of the hub whose prime branch is on origin, with a pair per slug.
-// With worked, each pair also holds its run's work commit, the one parentFixture.work makes.
-// It fails the test when the start state is not in runsHubStartStates.
-func runsHubRegistration(tb testing.TB, slugs []string, worked bool) *hubforge.Registration {
-	tb.Helper()
-	key := runsHubKey{slugs: strings.Join(slugs, ","), worked: worked}
-	registration, found := runsHubRegistrations[key]
-	if !found {
-		tb.Fatalf("no runs hub template for slugs %q, worked %v; add the start state to runsHubStartStates", key.slugs, worked)
-	}
-	return registration
-}
-
-// newRunsFixture returns a parent fixture holding a run per slug under the prime.
-// Each run has the pair and the pushed board entry parentFixture.addRun gives it.
-// With worked, each run's work is committed as parentFixture.work commits it.
-func newRunsFixture(t *testing.T, worked bool, slugs ...string) *parentFixture {
-	t.Helper()
-	return newRegisteredRunsFixture(t, runsHubRegistration(t, slugs, worked), slugs...)
-}
-
-// newRegisteredRunsFixture returns a parent fixture over a copy of registration.
-// The registration's build adds a pair per slug under the prime.
+// newRunsFixture returns a parent fixture holding a run per slug under the prime, over a copy of the queue hub template.
+// Each slug must be a run of queueRuns, whose work the template holds committed.
 // Each run gets the pushed board entry parentFixture.addRun gives it.
-func newRegisteredRunsFixture(t *testing.T, registration *hubforge.Registration, slugs ...string) *parentFixture {
+func newRunsFixture(t *testing.T, slugs ...string) *parentFixture {
 	t.Helper()
 	boardkit.InstallReplay(t)
-	h := copyHubTemplate(t, registration)
+	h := copyHubTemplate(t, queueHubRegistration)
 	f := &parentFixture{t: t, h: h, branch: gitkit.CurrentBranch(t, h.PrimeWorktree()), branches: map[string]string{}}
 	board := f.board()
 	for _, slug := range slugs {

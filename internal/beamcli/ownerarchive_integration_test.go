@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -34,52 +35,47 @@ func TestArchiveOwnerTips_CoversTheWorktreesOwnPairAndTheRunsUnderIt(t *testing.
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	tests := []struct {
-		name string
-		// worktree is the archived worktree; empty names the prime.
-		worktree string
-		// taggedSlugs are the pairs whose tips the archive tags.
-		taggedSlugs []string
-	}{
-		{name: "ThePrimeArchivesItsOwnPairNamedRootAndEachRunUnderIt", taggedSlugs: []string{"r", "root"}},
-		{name: "ABeamArchivesOnlyItsOwnPair", worktree: "b", taggedSlugs: []string{"b"}},
+	// The prime archives first, and its tags leave the code origin before the beam archives.
+	// A tag depends on the slug and tip alone, so a beam that also archived the prime's pairs would otherwise not show.
+	h := hubforge.CopyRegistered(t, &beamHub)
+	hubforge.AddPairWith(t, h, "r", fabricengine.AddOptions{SkipPush: true})
+	gitkit.Git(t, h.CodeBare, "update-ref", "refs/heads/reviewed", "HEAD")
+	hubforge.AddPairWith(t, h, "v", fabricengine.AddOptions{OriginBranch: "reviewed"})
+	prime := h.Location
+	seedBattenRun(t, prime, "r")
+	// The review pair under the prime holds a commit origin lacks, and no tag of it is pushed.
+	gitkit.CommitFile(t, h.PairCodeWorktree("v"), "note.txt", "a note\n", "a reviewer's commit origin never gets")
+	seedBattenRun(t, prime, "v")
+	tips := map[string]string{
+		"root": gitkit.CommitFile(t, h.PrimeWorktree(), "owner-archive.txt", "local", "local code commit"),
+		"b":    gitkit.Git(t, h.PairCodeWorktree("b"), "rev-parse", "HEAD"),
+		"r":    gitkit.Git(t, h.PairCodeWorktree("r"), "rev-parse", "HEAD"),
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+	tagsOf := func(slugs ...string) []string {
+		var tags []string
+		for _, slug := range slugs {
+			tags = append(tags, fabriclayout.OwnerArchiveTagName(slug, tips[slug]))
+		}
+		slices.Sort(tags)
+		return tags
+	}
 
-			h := hubforge.CopyRegistered(t, &beamRunHub)
-			prime := h.Location
-			seedBattenRun(t, prime, "r")
-			// The review pair under the prime holds a commit origin lacks, and no tag of it is pushed.
-			gitkit.CommitFile(t, h.PairCodeWorktree("v"), "note.txt", "a note\n", "a reviewer's commit origin never gets")
-			seedBattenRun(t, prime, "v")
-			tips := map[string]string{
-				"root": gitkit.CommitFile(t, h.PrimeWorktree(), "owner-archive.txt", "local", "local code commit"),
-				"b":    gitkit.Git(t, h.PairCodeWorktree("b"), "rev-parse", "HEAD"),
-				"r":    gitkit.Git(t, h.PairCodeWorktree("r"), "rev-parse", "HEAD"),
-			}
-			var want []string
-			for _, slug := range tt.taggedSlugs {
-				want = append(want, fabriclayout.OwnerArchiveTagName(slug, tips[slug]))
-			}
-			slices.Sort(want)
-			worktree := tt.worktree
-			if worktree == "" {
-				worktree = prime.WorktreeName
-			}
+	if err := archiveOwnerTips(prime, prime.WorktreeName); err != nil {
+		t.Fatalf("archiveOwnerTips(%s) = %v; want nil", prime.WorktreeName, err)
+	}
+	if got, want := archiveOwnerTagsOnCodeOrigin(t, h), tagsOf("r", "root"); !slices.Equal(got, want) {
+		t.Errorf("owner archive tags after the prime archives = %v; want its own pair named root and each run under it, %v", got, want)
+	}
 
-			if err := archiveOwnerTips(prime, worktree); err != nil {
-				t.Fatalf("archiveOwnerTips() = %v; want nil", err)
-			}
-
-			if got := archiveOwnerTagsOnCodeOrigin(t, h); !slices.Equal(got, want) {
-				t.Errorf("owner archive tags on the code origin = %v; want %v", got, want)
-			}
-			if got := gitkit.Git(t, h.RecordsBare, "tag", "--list", fabriclayout.OwnerArchiveTagPrefix+"v/*"); got != "" {
-				t.Errorf("owner archive tags of the review pair on the records origin = %q; want none", got)
-			}
-		})
+	gitkit.Git(t, h.CodeBare, append([]string{"tag", "-d"}, tagsOf("r", "root")...)...)
+	if err := archiveOwnerTips(prime, "b"); err != nil {
+		t.Fatalf("archiveOwnerTips(b) = %v; want nil", err)
+	}
+	if got, want := archiveOwnerTagsOnCodeOrigin(t, h), tagsOf("b"); !slices.Equal(got, want) {
+		t.Errorf("owner archive tags after a beam archives = %v; want its own pair alone, %v", got, want)
+	}
+	if got := gitkit.Git(t, h.RecordsBare, "tag", "--list", fabriclayout.OwnerArchiveTagPrefix+"v/*"); got != "" {
+		t.Errorf("owner archive tags of the review pair on the records origin = %q; want none", got)
 	}
 }
 

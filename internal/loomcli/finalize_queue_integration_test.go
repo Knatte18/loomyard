@@ -82,6 +82,7 @@ var queueRuns = slices.Concat(
 // A phase's merge-in then brings its run the landings of earlier phases,
 // so the phase whose leader keeps its task head runs first.
 // The board holds no entry: the test files the entries of its runs.
+// Every test that copies it shares the one build of its pairs per test binary.
 var queueHubRegistration = &hubforge.Registration{
 	Key:  "loomcli-queue-hub",
 	Base: hubforge.Shape{Anchor: "."},
@@ -109,7 +110,7 @@ type queueHub struct {
 // Only the runs named by slugs get a board entry.
 func newQueueHub(t *testing.T, slugs ...string) *queueHub {
 	t.Helper()
-	f := newRegisteredRunsFixture(t, queueHubRegistration, slugs...)
+	f := newRunsFixture(t, slugs...)
 	stencils := t.TempDir()
 	seedStencilCopies(t, stencils)
 	return &queueHub{

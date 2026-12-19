@@ -124,7 +124,7 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	f := newRunsFixture(t, true, "one", "two", "three", "four")
+	f := newRunsFixture(t, "one", "two", "three", "fourth")
 	target := runpusher.LandingTarget(f.h.Location)
 	tips, records := map[string]string{}, map[string]string{}
 	step := func(name string, body func(t *testing.T)) {
@@ -138,19 +138,19 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 	}
 
 	step("TheTaskHeadReadsTheBranchWhileDetached", func(t *testing.T) {
-		_, deps := f.finalize("four", true)
-		worktree := f.h.PairCodeWorktree("four")
+		_, deps := f.finalize("fourth", true)
+		worktree := f.h.PairCodeWorktree("fourth")
 		tip := gitkit.RevParse(t, worktree, "HEAD")
 		gitkit.Git(t, worktree, "checkout", "-q", "--detach", tip+"^1")
 
 		if got, err := deps.TaskHead(); err != nil || got != tip {
 			t.Errorf("TaskHead() = %q, %v; want the branch tip %s", got, err, tip)
 		}
-		gitkit.Git(t, worktree, "checkout", "-q", f.branches["four"])
+		gitkit.Git(t, worktree, "checkout", "-q", f.branches["fourth"])
 	})
 
 	step("ADetachedTaskWorktreeIsRestoredOrNamedInItsRefusal", func(t *testing.T) {
-		pair := f.atFinalize("four")
+		pair := f.atFinalize("fourth")
 		head := gitkit.RevParse(t, pair.WorktreePath(), "HEAD")
 		gitkit.Git(t, pair.WorktreePath(), "checkout", "-q", "--detach")
 		seedStencilCopies(t, fabriclayout.StencilsDir(pair.HubPath))
@@ -190,7 +190,7 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 
 		requireRefusal("with no marker", shedAt("Drift-Verify").Restore(), head, "lym loom resume")
 
-		if err := fabricengine.WriteDetachMarker(pair, f.branches["four"]); err != nil {
+		if err := fabricengine.WriteDetachMarker(pair, f.branches["fourth"]); err != nil {
 			t.Fatalf("WriteDetachMarker: %v", err)
 		}
 		if err := os.WriteFile(stray, []byte("stray\n"), 0o644); err != nil {
@@ -207,8 +207,8 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 		if err := shedAt("Drift-Verify").Restore(); err != nil {
 			t.Fatalf("Restore() of a clean marked worktree = %v; want nil", err)
 		}
-		if got := gitkit.CurrentBranch(t, pair.WorktreePath()); got != f.branches["four"] {
-			t.Errorf("branch = %q; want %q", got, f.branches["four"])
+		if got := gitkit.CurrentBranch(t, pair.WorktreePath()); got != f.branches["fourth"] {
+			t.Errorf("branch = %q; want %q", got, f.branches["fourth"])
 		}
 		if got := gitkit.RevParse(t, pair.WorktreePath(), "HEAD"); got != head {
 			t.Errorf("task branch = %s; want it unchanged at %s", got, head)
@@ -354,7 +354,7 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 	})
 
 	step("ARefusedPushOfTheParentReadsAsRefusedWithItsWayForward", func(t *testing.T) {
-		_, deps := f.finalize("four", true)
+		_, deps := f.finalize("fourth", true)
 		refusal := fabriclayout.FailedPush{Repo: fabriclayout.RepoCode, RepoPath: f.h.PrimeWorktree(), Branch: f.branch, Prime: true, Class: fabriclayout.PushFailureHeldBack, WayForward: "run the recorded step"}
 		if err := fabricengine.RecordPushFailure(f.h.Path, refusal, time.Now()); err != nil {
 			t.Fatalf("RecordPushFailure: %v", err)

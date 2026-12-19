@@ -1,6 +1,6 @@
 // parentpush_integration_test.go drives the parent step of the pusher over a hubforge hub with bare origins.
 // It goes through the pusher verb's seams: fabric's parent steps, the board's done write and the refused-push records.
-// One flow runs over a copy of the runs template, and its scenarios run one after another.
+// One flow runs over a copy of the queue hub template, and its scenarios run one after another.
 // A scenario that lands a run the template holds uses one of the template's own pairs.
 // The decisions the parent step makes over plain facts are pinned at the runpusher package's own tests.
 
@@ -257,10 +257,11 @@ func (f *parentFixture) requireRefusal(wants ...string) {
 	}
 }
 
-// newParentPushFlow returns the fixture of one parent push flow, a copy of the runs template, with its landing target.
+// newParentPushFlow returns the fixture of one parent push flow with its landing target.
+// The fixture is a copy of the queue hub template.
 func newParentPushFlow(t *testing.T) (*parentFixture, runpusher.Target) {
 	t.Helper()
-	f := newRunsFixture(t, true, "one", "two", "three", "four")
+	f := newRunsFixture(t, "one", "two", "three", "fourth")
 	return f, runpusher.LandingTarget(f.h.Location)
 }
 
@@ -359,7 +360,7 @@ func TestParentPush_HeldLandingsSettleWithTheirDoneWrites(t *testing.T) {
 	})
 
 	f.step(t, "ALandingOnOriginWithItsDoneWriteFailedIsNotPushedBehindOrigin", func(t *testing.T) {
-		run := "four"
+		run := "fourth"
 		f.land(run, target)
 		gitkit.Git(t, prime, "push", "-q")
 		f.makeBoardOriginRefusePushes()

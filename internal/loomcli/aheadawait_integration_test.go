@@ -48,16 +48,6 @@ import (
 // awaitDependency is the slug of the board entry the run depends on.
 const awaitDependency = "dependency"
 
-// pushedPairHubRegistration is the template of a hub holding the template pair, whose prime branch is on origin.
-// The pair hub's prime branch has no upstream, so the tests that read the parent's upstream copy this one.
-var pushedPairHubRegistration = &hubforge.Registration{
-	Key:  "loomcli-pushed-pair-hub",
-	Base: pairHubShape,
-	Build: func(tb testing.TB, h *hubforge.Hub) {
-		gitkit.Git(tb, h.PrimeWorktree(), "push", "-q", "-u", "origin", "HEAD")
-	},
-}
-
 // awaitHub is a hub whose prime branch is on origin, with the template pair as the run that depends on awaitDependency.
 // landings counts the commits landDependency made on the parent's upstream.
 // dependencyDone is set once landDependency marked the dependency done.
@@ -77,7 +67,9 @@ type awaitHub struct {
 // The dependency's run is past its plan's approval, and the run's entry carries it as its plan-ahead mark.
 func newAwaitHub(t *testing.T) *awaitHub {
 	t.Helper()
-	h := copyHubTemplate(t, pushedPairHubRegistration)
+	h := copyHubTemplate(t, pairHubRegistration)
+	// The pair hub's prime branch has no upstream, and the parent reads below need one.
+	gitkit.Git(t, h.PrimeWorktree(), "push", "-q", "-u", "origin", "HEAD")
 	location, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(hubforge.TemplatePairSlug))
 	if err != nil {
 		t.Fatalf("lymcwd.ResolveWorktree() error = %v", err)

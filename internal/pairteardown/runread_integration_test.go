@@ -92,9 +92,8 @@ func TestReadRunPulled(t *testing.T) {
 	})
 }
 
-// TestReadRun_ListingAndCache drives a RunListing and ReadRun over one hub, with a pair for each step.
-// The first step takes the template pair the hub starts with.
-// The step that removes the never-tracked directories runs last, since it takes the other pair's status with them.
+// TestReadRun_ListingAndCache drives a RunListing and ReadRun over the template pair of one hub.
+// The step that removes the never-tracked directories runs last, since it takes the pair's status with them.
 func TestReadRun_ListingAndCache(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -138,8 +137,7 @@ func TestReadRun_ListingAndCache(t *testing.T) {
 	})
 
 	t.Run("ReadRunReadsTheSameStateWithoutTheCache", func(t *testing.T) {
-		const slug = "cached"
-		hubforge.AddPair(t, h, slug)
+		const slug = hubforge.TemplatePairSlug
 		pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
 		if err != nil {
 			t.Fatalf("ResolveWorktree(pair): %v", err)

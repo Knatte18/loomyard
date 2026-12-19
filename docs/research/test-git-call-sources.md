@@ -41,6 +41,12 @@ outcome: >-
   a fall that also holds a sync test folded into the sync scenario and a dropped success row of the status push test;
   `boardengine-git-calls-rest` had a template copy write its folded board commit into its records bare in process,
   so a copy runs one git process, its amend, in place of the amend, the push and the push's children;
+  `loomcli-pair-beam-git-cut` made `internal/pairteardown` hand over from copies of one primed pair template
+  and `internal/beamcli` read its dobby runs in one flow,
+  a fall in integration-test git processes from 3,452 to 2,448 and from 2,598 to 1,855,
+  the `internal/beamcli` after figure from before its owner archive test gained one `git tag -d` call;
+  it also made the landing flows of `internal/loomcli`, outside this study, copy the queue hub template,
+  a fall from 5,447 to 5,058;
   the rest of `internal/fabriccli`'s code-under-test share stays open.
 ```
 

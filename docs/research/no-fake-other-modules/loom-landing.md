@@ -155,7 +155,7 @@ The rule and its terms are in [PATTERN-test-stand-ins](../../../pattern/PATTERN-
 | `prkit.API` | `land_test.go`, `describe_test.go`, `mergeparent_test.go` | Pull request client (`pullrequest`) | `real` | `pullrequest.Client` over the recorded GitHub stand-in |
 | Start bring-up and hub stop closures with `HubPause` and `EntryRef` literals | `start_test.go`, `hubstop_test.go` | Session bring-up, hub pause and reap (`reedengine`, `hibernateengine`, `tenderengine`) | `real` | The owners over a hub; tier2 |
 | `creelfake.Delivery`, `Clock` under creel's daemon | `dobbydeps_integration_test.go`, `dobbynoticestamp_integration_test.go` | Strands and panes (`reedengine`) | `real` | Delivery over reed and a `tmuxkit` server; tier2. The clock stays |
-| Raw status, seed, `check.json`, relay state, `board.json`, pause record and description text | `dobbypairanchor_test.go`, `status_integration_test.go`, `dobbydeps_integration_test.go`, `ownerarchive_integration_test.go`, `deps_integration_test.go` | `shedengine`, `shedrun`, `adoptcli`, `creelengine`, `boardengine`, `pauserecord`, `summaryparser` | `real` | Each owner's writer |
+| Raw status, seed, `check.json`, relay state, `board.json`, pause record and description text | `dobbyruns_test.go`, `status_integration_test.go`, `dobbydeps_integration_test.go`, `ownerarchive_integration_test.go`, `deps_integration_test.go` | `shedengine`, `shedrun`, `adoptcli`, `creelengine`, `boardengine`, `pauserecord`, `summaryparser` | `real` | Each owner's writer |
 | Hand-written `beam.yaml`, `landing.yaml`, `loom.yaml` layers | `deps_integration_test.go`, `dobbydeps_integration_test.go` | Config of `pawlengine`, `landingshed`, `loomengine` | `real` | Template plus `configengine` set |
 
 ## `adoptcli`

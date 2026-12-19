@@ -33,8 +33,8 @@ func TestHubLandDeps_PushBeamRefusesWhileTheBeamHoldsLandings(t *testing.T) {
 	t.Parallel()
 
 	boardkit.InstallReplay(t)
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	added := hubforge.AddPairWith(t, h, "b", fabricengine.AddOptions{Beam: true})
+	h := hubforge.CopyRegistered(t, &beamHub)
+	const beamBranch = "b"
 	prime, err := lymcwd.ResolveWorktree(h.PrimeWorktree())
 	if err != nil {
 		t.Fatalf("resolve the prime: %v", err)
@@ -44,12 +44,12 @@ func TestHubLandDeps_PushBeamRefusesWhileTheBeamHoldsLandings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PushBeam(b) = %v; want nil", err)
 	}
-	originTip := func() string { return gitkit.RevParse(t, h.CodeBare, "refs/heads/"+added.Branch) }
+	originTip := func() string { return gitkit.RevParse(t, h.CodeBare, "refs/heads/"+beamBranch) }
 	tip := gitkit.CommitFile(t, h.PairCodeWorktree("b"), "landed.txt", "landed\n", "a member's landing")
 	key := pushledger.RecordsKey(h.PairRecordsSibling("b"))
 	setEntry := func(keep bool) {
 		t.Helper()
-		entry := pushledger.Entry{Landings: []pushledger.Landing{{Run: "member", Tip: tip, ParentBranch: added.Branch, At: time.Unix(1, 0)}}}
+		entry := pushledger.Entry{Landings: []pushledger.Landing{{Run: "member", Tip: tip, ParentBranch: beamBranch, At: time.Unix(1, 0)}}}
 		err := pushledger.Update(h.Path, key, func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
 			return entry, keep, nil
 		})
