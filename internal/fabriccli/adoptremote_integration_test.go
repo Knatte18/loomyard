@@ -28,8 +28,7 @@ const originMarkerFile = "origin-marker.txt"
 
 // pushOriginOnlyWeftBranch pushes weftBranch to the hub's weft bare from a scratch clone and returns its tip.
 // The pushed commit carries originMarkerFile.
-// With archiveTag set, it also pushes an archive/<slug>/<tip> tag covering that tip.
-func pushOriginOnlyWeftBranch(t *testing.T, h *hubforge.Hub, slug, weftBranch string, archiveTag bool) string {
+func pushOriginOnlyWeftBranch(t *testing.T, h *hubforge.Hub, weftBranch string) string {
 	t.Helper()
 
 	clone := t.TempDir()
@@ -37,11 +36,6 @@ func pushOriginOnlyWeftBranch(t *testing.T, h *hubforge.Hub, slug, weftBranch st
 	gitkit.MustRun(t, clone, "git", "checkout", "--quiet", "-b", weftBranch)
 	tip := gitkit.CommitFile(t, clone, originMarkerFile, "from origin\n", "origin-only weft branch")
 	gitkit.MustRun(t, clone, "git", "push", "--quiet", "origin", weftBranch)
-	if archiveTag {
-		tag := "archive/" + slug + "/" + tip[:12]
-		gitkit.MustRun(t, clone, "git", "tag", tag, tip)
-		gitkit.MustRun(t, clone, "git", "push", "--quiet", "origin", "refs/tags/"+tag)
-	}
 	return tip
 }
 
@@ -136,11 +130,11 @@ func TestCommand_AdoptRemoteWeftScenario(t *testing.T) {
 
 	// checkoutPair is the pair every checkout step switches; its warp branches are cut from the prime's HEAD.
 	const checkoutPair = "co"
-	const adoptBranch, archivedBranch, unreachableBranch, noOriginBranch = "co-adopt-b", "co-archived-b", "co-unreachable-b", "co-noorigin-b"
+	const adoptBranch, unreachableBranch, noOriginBranch = "co-adopt-b", "co-unreachable-b", "co-noorigin-b"
 	if code, output := runFabric(t, h.PrimeWorktree(), "add", checkoutPair); code != 0 {
 		t.Fatalf("add %s exit = %d; output: %s", checkoutPair, code, output)
 	}
-	for _, branch := range []string{adoptBranch, archivedBranch, unreachableBranch, noOriginBranch} {
+	for _, branch := range []string{adoptBranch, unreachableBranch, noOriginBranch} {
 		gitkit.MustRun(t, h.PrimeWorktree(), "git", "branch", branch)
 	}
 
@@ -150,34 +144,25 @@ func TestCommand_AdoptRemoteWeftScenario(t *testing.T) {
 	}{
 		{"CheckoutAdoptsOriginOnlyWeftBranch", func(t *testing.T) {
 			// A weft branch present only on origin is adopted as a local branch tracking it.
-			// This holds with or without an archive tag covering its tip.
-			for _, tc := range []struct {
-				branch     string
-				archiveTag bool
-			}{
-				{adoptBranch, false},
-				{archivedBranch, true},
-			} {
-				weftBranch := fabriclayout.RecordsBranchName(tc.branch)
-				tip := pushOriginOnlyWeftBranch(t, h, checkoutPair, weftBranch, tc.archiveTag)
+			weftBranch := fabriclayout.RecordsBranchName(adoptBranch)
+			tip := pushOriginOnlyWeftBranch(t, h, weftBranch)
 
-				if code, output := runFabric(t, h.PairCodeWorktree(checkoutPair), "checkout", tc.branch); code != 0 {
-					t.Fatalf("checkout %s (archiveTag=%v) exit = %d; output: %s", tc.branch, tc.archiveTag, code, output)
-				}
+			if code, output := runFabric(t, h.PairCodeWorktree(checkoutPair), "checkout", adoptBranch); code != 0 {
+				t.Fatalf("checkout %s exit = %d; output: %s", adoptBranch, code, output)
+			}
 
-				weft := h.PairRecordsSibling(checkoutPair)
-				if got := gitkit.CurrentBranch(t, weft); got != weftBranch {
-					t.Errorf("weft branch = %q; want %q", got, weftBranch)
-				}
-				if got := gitkit.RevParse(t, weft, "HEAD"); got != tip {
-					t.Errorf("weft HEAD = %s; want origin's tip %s", got, tip)
-				}
-				if got := gitkit.Git(t, weft, "rev-parse", "--abbrev-ref", weftBranch+"@{upstream}"); got != "origin/"+weftBranch {
-					t.Errorf("upstream of %s = %q; want origin/%s", weftBranch, got, weftBranch)
-				}
-				if !strings.Contains(gitkit.Git(t, weft, "ls-files"), originMarkerFile) {
-					t.Errorf("weft worktree does not track %s; want the origin branch's content", originMarkerFile)
-				}
+			weft := h.PairRecordsSibling(checkoutPair)
+			if got := gitkit.CurrentBranch(t, weft); got != weftBranch {
+				t.Errorf("weft branch = %q; want %q", got, weftBranch)
+			}
+			if got := gitkit.RevParse(t, weft, "HEAD"); got != tip {
+				t.Errorf("weft HEAD = %s; want origin's tip %s", got, tip)
+			}
+			if got := gitkit.Git(t, weft, "rev-parse", "--abbrev-ref", weftBranch+"@{upstream}"); got != "origin/"+weftBranch {
+				t.Errorf("upstream of %s = %q; want origin/%s", weftBranch, got, weftBranch)
+			}
+			if !strings.Contains(gitkit.Git(t, weft, "ls-files"), originMarkerFile) {
+				t.Errorf("weft worktree does not track %s; want the origin branch's content", originMarkerFile)
 			}
 		}},
 		{"CheckoutRefusesUnreachableOrigin", func(t *testing.T) {
@@ -194,33 +179,25 @@ func TestCommand_AdoptRemoteWeftScenario(t *testing.T) {
 			if !strings.Contains(output, "origin") {
 				t.Errorf("output %q does not name origin", output)
 			}
-			requireOnBranches(t, h, checkoutPair, archivedBranch)
+			requireOnBranches(t, h, checkoutPair, adoptBranch)
 			if gitkit.BranchExists(t, weftRepo, fabriclayout.RecordsBranchName(unreachableBranch)) {
 				t.Errorf("local weft branch %q exists after the refused checkout; want none", fabriclayout.RecordsBranchName(unreachableBranch))
 			}
 		}},
 		{"ReconcileAdoptsOriginWeftForRawWarp", func(t *testing.T) {
 			// A raw warp worktree whose weft branch exists only on origin ends wired as weft_recreated.
-			// This holds with or without an archive tag covering the origin tip.
-			for _, tc := range []struct {
-				slug       string
-				archiveTag bool
-			}{
-				{"rc-adopt", false},
-				{"rc-archived", true},
-			} {
-				addRawWarpWorktree(t, h, tc.slug, false)
-				pushOriginOnlyWeftBranch(t, h, tc.slug, fabriclayout.RecordsBranchName(tc.slug), tc.archiveTag)
+			const slug = "rc-adopt"
+			addRawWarpWorktree(t, h, slug, false)
+			pushOriginOnlyWeftBranch(t, h, fabriclayout.RecordsBranchName(slug))
 
-				code, pair := reconcilePair(t, h, tc.slug)
-				if code != 0 {
-					t.Fatalf("reconcile (archiveTag=%v) exit = %d; pair: %v", tc.archiveTag, code, pair)
-				}
-				if got := pair["action"]; got != string(fabriclayout.ReconcileActionWeftRecreated) {
-					t.Errorf("action (archiveTag=%v) = %v; want %s", tc.archiveTag, got, fabriclayout.ReconcileActionWeftRecreated)
-				}
-				requireAdoptedFromOrigin(t, h, tc.slug)
+			code, pair := reconcilePair(t, h, slug)
+			if code != 0 {
+				t.Fatalf("reconcile exit = %d; pair: %v", code, pair)
 			}
+			if got := pair["action"]; got != string(fabriclayout.ReconcileActionWeftRecreated) {
+				t.Errorf("action = %v; want %s", got, fabriclayout.ReconcileActionWeftRecreated)
+			}
+			requireAdoptedFromOrigin(t, h, slug)
 		}},
 		{"ReconcileRefusesUnreachableOrigin", func(t *testing.T) {
 			// With origin unreachable and no local weft branch, reconcile reports the pair's error naming origin.
@@ -250,7 +227,7 @@ func TestCommand_AdoptRemoteWeftScenario(t *testing.T) {
 			const slug = "rc-rollback"
 			addRawWarpWorktree(t, h, slug, true)
 			weftBranch := fabriclayout.RecordsBranchName(slug)
-			tip := pushOriginOnlyWeftBranch(t, h, slug, weftBranch, false)
+			tip := pushOriginOnlyWeftBranch(t, h, weftBranch)
 
 			blocker := h.PairRecordsSibling(slug)
 			if err := os.WriteFile(blocker, []byte("a file where the worktree belongs"), 0o644); err != nil {
@@ -326,7 +303,7 @@ func TestCommand_AdoptRemoteWeftScenario(t *testing.T) {
 			// A weft repo with no origin remote skips the origin step and forks the branch.
 			// It forks even though origin holds a weft branch of that name.
 			weftBranch := fabriclayout.RecordsBranchName(noOriginBranch)
-			originTip := pushOriginOnlyWeftBranch(t, h, checkoutPair, weftBranch, false)
+			originTip := pushOriginOnlyWeftBranch(t, h, weftBranch)
 
 			weftRepo := h.PrimeRecords()
 			gitkit.MustRun(t, weftRepo, "git", "remote", "remove", "origin")

@@ -24,7 +24,11 @@ outcome: >-
   a fall in code git processes from 587 to 381 in `TestWorktreeCreate_ForksFromTheBeam`,
   from 553 to 242 in the rows' `SeedChild` group and from 480 to 245 in their `FourRowRun` group,
   with the package at 8,476 git processes against 9,300 on tree 9c7c8085e, a fall that also holds other changes since that tree;
-  the rest of `internal/battencli`'s code-under-test share and all of `internal/fabriccli`'s stay open.
+  `fabriccli-broad-flow-tests` cut `internal/fabriccli`'s code-under-test share
+  by folding its scenarios into flows, sharing hub copies
+  and dropping CLI re-tests of rules that core rows and the engine and teardown tests hold,
+  a tier1 fall from 4,997 git processes to 3,971;
+  the rest of `internal/battencli`'s and `internal/fabriccli`'s code-under-test share stays open.
 ```
 
 The package cost baselines show git processes as the bulk of the heaviest test packages' cost.

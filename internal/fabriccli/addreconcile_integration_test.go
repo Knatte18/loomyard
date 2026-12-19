@@ -76,6 +76,26 @@ func TestCommand_AddAndReconcileOverOneHub(t *testing.T) {
 		}
 	})
 
+	// A warp branch of the slug on origin whose tip the prime's HEAD lacks, with no records branch anywhere, refuses the add.
+	// The refusal comes before any mutation, so it is a bare error carrying neither "mutations" nor "partial".
+	t.Run("AddOverALeftoverWarpIsABarePreflightError", func(t *testing.T) {
+		const slug = "leftover-slug"
+		leftover := gitkit.Git(t, prime, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "leftover warp work")
+		gitkit.MustRun(t, prime, "git", "push", "--quiet", "origin", leftover+":refs/heads/"+slug)
+
+		code, output := runFabric(t, prime, "add", slug)
+		if code == 0 {
+			t.Fatalf("add %s over a leftover warp exit = 0; want a refusal\noutput: %s", slug, output)
+		}
+		env := envelope.RequireErr(t, output, slug)
+		if _, present := env.Raw["mutations"]; present {
+			t.Errorf("envelope carries \"mutations\"; a pre-flight failure must not\noutput: %s", output)
+		}
+		if env.Partial != nil {
+			t.Errorf("envelope carries \"partial\"; a pre-flight failure must not\noutput: %s", output)
+		}
+	})
+
 	// A reconcile from another anchor reseeds a missing hub-wide file from the prime's own base directory.
 	// The prime sits at "." and holds a non-template unit of the board module;
 	// a read at <prime>/sub finds nothing and would seed the template only.
