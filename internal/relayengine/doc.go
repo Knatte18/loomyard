@@ -47,6 +47,7 @@
 // Its launch is read-only, so its shell guard and edit denies refuse every write but the verdict.
 // The relay record keeps each answerer in flight, so a restarted relay settles it.
 // Tick reads each verdict.
+// A list the answerer gave where the verdict takes one string reads as that string, its items joined into one.
 // An answer goes to the asker as a reply signed as the question's holder.
 // The reply's instruction names the answer as the answerer's reading of the run's records.
 // The answer is quoted under it.

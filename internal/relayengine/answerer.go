@@ -195,6 +195,48 @@ type answererVerdict struct {
 	OperatorStep string `yaml:"operator_step"`
 }
 
+// verdictListSeparator joins the items of a list an answerer gave for a text key.
+const verdictListSeparator = "; "
+
+// UnmarshalYAML implements yaml.Unmarshaler.
+// A key whose value is a list reads as one string, its items joined by verdictListSeparator.
+// An answerer agent may list the lines a decision rests on where the verdict takes one string.
+func (v *answererVerdict) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind == yaml.MappingNode {
+		for i := 1; i < len(node.Content); i += 2 {
+			joinSequence(node.Content[i])
+		}
+	}
+	type plainVerdict answererVerdict
+	return node.Decode((*plainVerdict)(v))
+}
+
+// joinSequence turns node, when it is a list, into one string scalar of its items, each rendered as text.
+// An unquoted item holding a colon and a space parses as a mapping, so an item that is no scalar renders as its YAML.
+// An alias item reads as what it refers to.
+// Any other node, and a list with an item that does not render, is left as it is.
+func joinSequence(node *yaml.Node) {
+	if node.Kind != yaml.SequenceNode {
+		return
+	}
+	items := make([]string, 0, len(node.Content))
+	for _, item := range node.Content {
+		if item.Kind == yaml.AliasNode {
+			item = item.Alias
+		}
+		text := item.Value
+		if item.Kind != yaml.ScalarNode {
+			rendered, err := yaml.Marshal(item)
+			if err != nil {
+				return
+			}
+			text = string(rendered)
+		}
+		items = append(items, strings.TrimSpace(text))
+	}
+	*node = yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: strings.Join(items, verdictListSeparator), Line: node.Line, Column: node.Column}
+}
+
 // offerAnswerer starts an answerer on the question item, at every autonomy level.
 // orch is the orch the question goes to when the answerer hands it on.
 // It reports whether an answerer took the question, so the caller forwards nothing.

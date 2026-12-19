@@ -6,7 +6,6 @@ package stencils
 // A key is the set's text names, sorted and joined by repeatedSetSeparator.
 // An entry is only ever lowered or removed: a change that merges a job's copies takes its lines off.
 var repeatedLineList = map[string]int{
-	"autonomy-answerer + beam-template-piecer":                                  1,
 	"autonomy-kind-notice + orch-role":                                          1,
 	"autonomy-verdict-info + autonomy-verdict-operator + autonomy-verdict-orch": 1,
 	"autonomy-verdict-operator + autonomy-verdict-orch":                         1,

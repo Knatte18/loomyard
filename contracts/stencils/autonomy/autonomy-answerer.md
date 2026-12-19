@@ -75,7 +75,7 @@ Your launch refuses those commands and writes.
 
 ## The verdict
 
-Write `{{.verdict_path}}` last, as YAML with these keys, then end your turn:
+Write `{{.verdict_path}}` last, as YAML with these keys, each value one string and never a list, then end your turn:
 
 - `verdict`: `answer` when the run's records answer the question,
   `decide` when they settle a decision for lym to record, or `escalate` to hand it on to the orch.

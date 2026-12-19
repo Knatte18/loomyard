@@ -146,6 +146,7 @@ func TestRelay_AnswersAQuestionAtEveryLevel(t *testing.T) {
 	assertRemoved(t, filepath.Dir(spec.OutputFiles[0]), "the answerer's answer was relayed")
 
 	// An escalate hands the question on to the orch, its reason quoted under the question.
+	// A reason given as a list reads as one reason, its items joined.
 	// The held-turn notice batched while the answerer worked goes to the orch with it.
 	w.post("which schema?", true)
 	w.tick(module)
@@ -154,7 +155,7 @@ func TestRelay_AnswersAQuestionAtEveryLevel(t *testing.T) {
 	if mail := w.readAll(orchStrand); len(mail) != 0 {
 		t.Errorf("the orch holds %+v while the answerer works; want nothing", mail)
 	}
-	writeVerdict(t, shuttle, "verdict: escalate\nreason: the record leaves the schema open\n")
+	writeVerdict(t, shuttle, "verdict: escalate\nreason:\n  - the record leaves the schema open\n  - the plan: names none\n")
 	w.tick(module)
 	handedOn := w.readAll(orchStrand)
 	if held := forwardFileOf(t, lineOpening(t, handedOn, runPostPrefix), runPostPrefix); !strings.Contains(held, "waiting for the schema") {
@@ -164,7 +165,7 @@ func TestRelay_AnswersAQuestionAtEveryLevel(t *testing.T) {
 	if header, _, _ := strings.Cut(escalated, "\n"); header != "kind: question; verdict: orch" {
 		t.Errorf("escalated forward's first line = %q; want %q", header, "kind: question; verdict: orch")
 	}
-	for _, want := range []string{"which schema?", "the answerer escalated: the record leaves the schema open", "with the narrower reading"} {
+	for _, want := range []string{"which schema?", "the answerer escalated: the record leaves the schema open; the plan: names none", "with the narrower reading"} {
 		if !strings.Contains(escalated, want) {
 			t.Errorf("escalated forward lacks %q:\n%s", want, escalated)
 		}
