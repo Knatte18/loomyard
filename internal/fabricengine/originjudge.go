@@ -23,6 +23,7 @@ type reconcileReader struct {
 // Only a transport failure of the read of origin is a *fieldReadError, so that alone is retried.
 func (r *reconcileReader) reader() *snapshotReader {
 	reader := newSnapshotReader(r.l.HubPath, nil)
+	reader.network = r.opts.Context
 	r.reads = reader
 	reader.field(fabriccore.FieldReconcileTargets, func(snapshot *fabriccore.Snapshot) error {
 		return r.readTargets(reader, &snapshot.Reconcile)

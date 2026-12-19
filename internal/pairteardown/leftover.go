@@ -79,7 +79,7 @@ func RemoveOrphanPair(ctx context.Context, prime *lymcwd.Location, slug string) 
 		return Result{}, fmt.Errorf("pairteardown: locate the orphan pair %q: %w", slug, err)
 	}
 	archive := []fabricengine.OwnerArchivePair{{Slug: slug, Pair: pair, CommitUncommitted: true}}
-	if _, err := fabricengine.ArchiveOwnerTips(prime.HubPath, archive); err != nil {
+	if _, err := fabricengine.ArchiveOwnerTips(ctx, prime.HubPath, archive); err != nil {
 		return Result{}, fmt.Errorf("pairteardown: archive the tips of the orphan pair %q: %w", slug, err)
 	}
 	return td.Run(ctx, request)
@@ -95,7 +95,8 @@ func RemoveOrphanPair(ctx context.Context, prime *lymcwd.Location, slug string) 
 // A pair whose slug a board entry or a batten run directory names is another run's and is left standing.
 // A half-removed pair, one git lists as prunable or whose worktree does not resolve, is left with a warning.
 // The first failure returns with the slugs removed before it; a re-run removes the rest.
-func RemoveBenchPairs(ctx context.Context, prime *lymcwd.Location, taskSlug string) ([]string, error) {
+// ctx is the context of the teardowns, and the archive's calls to origin go through the network gate network carries.
+func RemoveBenchPairs(ctx, network context.Context, prime *lymcwd.Location, taskSlug string) ([]string, error) {
 	worktrees, err := fabricengine.List(prime.WorktreePath())
 	if err != nil {
 		return nil, fmt.Errorf("pairteardown: list the hub's pairs for the bench pairs of %q: %w", taskSlug, err)
@@ -136,7 +137,7 @@ func RemoveBenchPairs(ctx context.Context, prime *lymcwd.Location, taskSlug stri
 			return removed, fmt.Errorf("pairteardown: end the processes of the bench pair %q: %w", slug, err)
 		}
 		archive := []fabricengine.OwnerArchivePair{{Slug: slug, Pair: pair, CommitUncommitted: true}}
-		if _, err := fabricengine.ArchiveOwnerTips(prime.HubPath, archive); err != nil {
+		if _, err := fabricengine.ArchiveOwnerTips(network, prime.HubPath, archive); err != nil {
 			return removed, fmt.Errorf("pairteardown: archive the tips of the bench pair %q: %w", slug, err)
 		}
 		if _, err := td.Run(ctx, Request{Slug: slug, Force: true, LeaveClaim: true, Verdict: fabriclayout.EntryEnded}); err != nil {

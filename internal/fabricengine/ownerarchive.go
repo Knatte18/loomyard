@@ -5,6 +5,7 @@
 package fabricengine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -33,9 +34,11 @@ type OwnerArchivePair struct {
 // A review pair is left out, since nothing of it goes to origin.
 // It returns the tags it pushed.
 // Every pair is tried, and the error joins each pair's failure, each wrapping ErrArchiveFailed.
-func ArchiveOwnerTips(hubPath string, pairs []OwnerArchivePair) ([]string, error) {
+// Its calls to origin go through the network gate ctx carries, ahead of the process's installed gate.
+func ArchiveOwnerTips(ctx context.Context, hubPath string, pairs []OwnerArchivePair) ([]string, error) {
 	rec := NewMutations(hubPath)
 	reader := newSnapshotReader(hubPath, nil)
+	reader.network = ctx
 	var tags []string
 	var failures []error
 	for _, pair := range pairs {

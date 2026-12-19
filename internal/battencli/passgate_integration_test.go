@@ -178,6 +178,20 @@ func TestPassNetworkGate(t *testing.T) {
 			c.gateNetworkCalls(h.Location, slug)
 			return pairteardown.HandOver(h.Location, "ghost", fabriclayout.TakeoverEntry{Machine: "oslo"}, pairteardown.RunPush{Context: c.networkContext()})
 		}},
+		{"A_cancelled_passs_land_pull_stops_at_the_gate", func(c *battenCLI) error {
+			c.gateNetworkCalls(h.Location, slug)
+			_, err := landDeps(h.Location, slug, nil, c.networkContext).Pull(context.Background())
+			return err
+		}},
+		{"A_cancelled_passs_review_default_branch_fetch_stops_at_the_gate", func(c *battenCLI) error {
+			c.gateNetworkCalls(h.Location, slug)
+			return fabricengine.FetchDefaultBranch(c.networkContext(), h.Location)
+		}},
+		{"A_cancelled_passs_gone_pair_reconcile_stops_at_the_gate", func(c *battenCLI) error {
+			c.gateNetworkCalls(h.Location, slug)
+			_, err := hubReadoptSeams(h.Location, fabricengine.ReconcileOptions{}, c.networkContext).Reconcile("ghost")
+			return err
+		}},
 	}
 	for _, tt := range cancelledCalls {
 		t.Run(tt.name, func(t *testing.T) {

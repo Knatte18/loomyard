@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -22,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
+	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
@@ -275,6 +277,35 @@ func TestRemovalsOfAReviewPair(t *testing.T) {
 	}
 }
 
+// heldNetworkContext returns a context whose network gate reads a live pause of slug, and whether a call waited there.
+// The first wait lifts the pause, so the held call goes on.
+func heldNetworkContext(t *testing.T, slug string) (context.Context, *bool) {
+	t.Helper()
+	recordPath := filepath.Join(t.TempDir(), pauserecord.RecordFileName)
+	pausedAt := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	setLive := func(live ...pauserecord.Entry) {
+		if _, err := pauserecord.Update(recordPath, pausedAt, func(record *pauserecord.Record) error {
+			record.Live = live
+			return nil
+		}); err != nil {
+			t.Errorf("pauserecord.Update() = %v; want nil", err)
+		}
+	}
+	setLive(pauserecord.Entry{Scope: slug, PausedAt: pausedAt})
+	held := false
+	gate := pauserecord.Gate{
+		Geometry: pauserecord.Geometry{RecordPath: recordPath, Slug: slug},
+		PID:      os.Getpid(),
+		Notify:   func(string) {},
+		Sleep: func(context.Context, time.Duration) error {
+			held = true
+			setLive()
+			return nil
+		},
+	}
+	return pauserecord.WithGate(context.Background(), gate), &held
+}
+
 // TestRemoveBenchPairs drives RemoveBenchPairs over a hub, in a flow of two calls for one task.
 // The task has bench pairs and a pair whose slug only shares the task's prefix, which both calls leave standing.
 // The call that has an archive tag push refused runs last, since its hook stays on the code origin.
@@ -309,11 +340,15 @@ func TestRemoveBenchPairs(t *testing.T) {
 		}
 		holdRunLockFromLiveProcess(t, h, ended)
 		holdBoardEntry(t, h, kept)
+		network, held := heldNetworkContext(t, task)
 
-		removed, err := pairteardown.RemoveBenchPairs(context.Background(), h.Location, task)
+		removed, err := pairteardown.RemoveBenchPairs(context.Background(), network, h.Location, task)
 
 		if err != nil {
 			t.Fatalf("RemoveBenchPairs() error = %v; want nil", err)
+		}
+		if !*held {
+			t.Error("RemoveBenchPairs() waited at no gate; want the archive's pushes held by the pause its network context's gate reads")
 		}
 		requireRemoved(t, removed, []string{ended})
 		requirePairGone(t, h, ended)
@@ -340,7 +375,7 @@ func TestRemoveBenchPairs(t *testing.T) {
 		gitkit.CommitFile(t, h.PairCodeWorktree(refused), "second.txt", "second\n", "a commit origin lacks")
 		refuseCodePushesNaming(t, h, refused)
 
-		removed, err := pairteardown.RemoveBenchPairs(context.Background(), h.Location, task)
+		removed, err := pairteardown.RemoveBenchPairs(context.Background(), context.Background(), h.Location, task)
 
 		if err == nil || !strings.Contains(err.Error(), "archive the tips of the bench pair") {
 			t.Errorf("RemoveBenchPairs() error = %v; want one containing %q", err, "archive the tips of the bench pair")

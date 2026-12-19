@@ -61,7 +61,7 @@ func TestLandDeps_ChildLandedReadsTheTaskWorktreeStatus(t *testing.T) {
 				}
 			}
 
-			deps := landDeps(prime, "a-slug", func() (*lymcwd.Location, error) { return task, tt.locateErr })
+			deps := landDeps(prime, "a-slug", func() (*lymcwd.Location, error) { return task, tt.locateErr }, nil)
 			got, err := deps.ChildLanded()
 			if !errors.Is(err, tt.wantErr) || got != tt.want {
 				t.Errorf("ChildLanded() = %v, %v; want %v, %v", got, err, tt.want, tt.wantErr)

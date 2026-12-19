@@ -3,6 +3,7 @@
 package fabricengine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -178,12 +179,26 @@ func (f *Fabric) recordWarpAdvance(rec *Mutations, before string) {
 // A prime branch ahead of origin only by landings whose push is still owed reads as level.
 // A warp fetch that cannot reach origin returns an error that gitexec.IsTransportFailure reports.
 // A process lacking the run-records paths is refused before anything is read, whatever opts say.
+// Its remote calls, and the pause admission a replay takes, go through the gate opts.Context carries, else the process's.
+// A wait there that the carried gate's context ends fails that call with the context's error.
 func (f *Fabric) Pull(opts SyncOptions) (res fabriclayout.PullResult, err error) {
 	rec := NewMutations(filepath.Dir(f.warpPath))
 	defer func() { res.Mutations = rec.Snapshot() }()
 
-	_, res, err = f.runPull(rec, opts)
+	_, res, err = f.carrying(opts.Context).runPull(rec, opts)
 	return res, err
+}
+
+// carrying returns a Fabric whose code and records handles send their remote calls through the gate ctx carries.
+// A nil ctx returns f itself.
+func (f *Fabric) carrying(ctx context.Context) *Fabric {
+	if ctx == nil {
+		return f
+	}
+	carried := *f
+	carried.code = gitrepo.NewContext(ctx, f.warpPath)
+	carried.records = gitrepo.NewContext(ctx, f.weftPath)
+	return &carried
 }
 
 // runPull runs the pull flow and returns the snapshot it ended on beside the result.
@@ -191,6 +206,7 @@ func (f *Fabric) Pull(opts SyncOptions) (res fabriclayout.PullResult, err error)
 func (f *Fabric) runPull(rec *Mutations, opts SyncOptions) (fabriccore.Snapshot, fabriclayout.PullResult, error) {
 	read := &pullRead{f: f, facts: fabriccore.PullFacts{SkipGit: opts.SkipGit, WeftPath: f.weftPath}}
 	reader := read.reader()
+	reader.network = opts.Context
 	env := newRunEnv(nil, nil, rec, reader)
 	env.fabric, env.sync = f, opts
 	snapshot, err := runRule(fabriccore.PullRule, fabriccore.PullRule(fabriccore.Snapshot{}), reader, nil, env, nil)
@@ -638,13 +654,16 @@ func acquirePushAndWriteLocks(pushLockPath, writeLockPath string) (pushLock, wri
 }
 
 // lockWeftForReplay takes the absorbing push lock and the weft write lock, and returns the release of both.
-// It passes the process's pause gate before it takes a lock and stays admitted until the release.
-func (f *Fabric) lockWeftForReplay() (release func(), err error) {
+// It passes the pause gate ctx carries, else the process's, before it takes a lock and stays admitted until the release.
+func (f *Fabric) lockWeftForReplay(ctx context.Context) (release func(), err error) {
 	lockDir, err := f.ensureWeftLockDir()
 	if err != nil {
 		return nil, err
 	}
-	leaveGate := pauserecord.Admit(pushLockGateOp)
+	leaveGate, err := pauserecord.AdmitContext(ctx, pushLockGateOp)
+	if err != nil {
+		return nil, fmt.Errorf("fabricengine: replay the weft at %s: %w", f.weftPath, err)
+	}
 	pushLock, writeLock, err := acquirePushAndWriteLocks(filepath.Join(lockDir, weftPushLockFile), filepath.Join(lockDir, weftWriteLockFile))
 	if err != nil {
 		leaveGate()

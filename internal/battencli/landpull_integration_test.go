@@ -90,7 +90,7 @@ func TestLandDeps_PullWithAnOwedLandingPush(t *testing.T) {
 				gitkit.Git(t, prime, "remote", "set-url", "origin", "http://127.0.0.1:1/x")
 			}
 
-			_, err := landDeps(h.Location, "a-run", nil).Pull(context.Background())
+			_, err := landDeps(h.Location, "a-run", nil, context.Background).Pull(context.Background())
 
 			switch {
 			case tt.wantRefusal != "":

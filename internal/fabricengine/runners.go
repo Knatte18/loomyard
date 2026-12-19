@@ -415,7 +415,7 @@ func runRecordsReplay(env *runEnv, action fabriccore.Action) (fabriccore.Produce
 	if err != nil {
 		return fabriccore.Produced{}, err
 	}
-	release, err := f.lockWeftForReplay()
+	release, err := f.lockWeftForReplay(env.sync.callContext())
 	if err != nil {
 		return fabriccore.Produced{}, err
 	}

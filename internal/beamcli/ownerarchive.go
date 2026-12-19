@@ -4,6 +4,7 @@
 package beamcli
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/battencli"
@@ -50,7 +51,7 @@ func archiveOwnerTips(prime *lymcwd.Location, worktree string) error {
 		}
 		pairs = append(pairs, fabricengine.OwnerArchivePair{Slug: run.Slug, Pair: pair})
 	}
-	tags, err := fabricengine.ArchiveOwnerTips(prime.HubPath, pairs)
+	tags, err := fabricengine.ArchiveOwnerTips(context.Background(), prime.HubPath, pairs)
 	if len(tags) > 0 {
 		logger.Info("beamcli: archived this machine's unpushed tips for the worktree's new owner", "worktree", worktree, "tags", tags)
 	}

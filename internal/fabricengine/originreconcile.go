@@ -4,6 +4,7 @@
 package fabricengine
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -31,6 +32,8 @@ const defaultAttemptDeadline = 20 * time.Second
 // zero reads it as busy at once.
 // Sleep waits out one retry interval or push-lock poll; nil sleeps for real.
 // CallHook and VerdictHook are test hooks, nil in production.
+// Context carries the network gate the reconcile's remote calls and remote-refs lock admissions go through.
+// That gate comes ahead of the process's installed gate; nil carries none.
 type ReconcileOptions struct {
 	RetryBound      time.Duration
 	RetryInterval   time.Duration
@@ -39,6 +42,7 @@ type ReconcileOptions struct {
 	Sleep           func(time.Duration)
 	CallHook        func(args []string)
 	VerdictHook     func()
+	Context         context.Context
 }
 
 func (o ReconcileOptions) callHook(args []string) {

@@ -96,7 +96,8 @@ type SyncOptions struct {
 	// A rejection is still retried over the push backoff.
 	SingleAttempt bool
 	// Context carries the network gate a pull's or push's pause admission goes through, ahead of the installed gate.
-	// A wait there that the carried gate's context ends fails the verb with that context's error.
+	// The remote calls of a Fabric's pull go through it too.
+	// A wait there that the carried gate's context ends fails that call with the context's error.
 	// nil carries none.
 	Context context.Context
 	// ceiling is the newest commit a push of one side may send, empty for the branch's tip.

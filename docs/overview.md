@@ -2310,6 +2310,8 @@ User-facing modules each get one `lym <module>` namespace:
   The dobby that drives the run runs each pass inside its own process, one goroutine per pass.
   A pass carries a network gate of its own on its context, set before its start's owner check.
   Under that gate a pause holds the pass's board pulls and writes, its records push, catch-up and verdict fetches.
+  It also holds the Land row's pull, a review's default-branch fetch and the bench pairs' archive pushes at teardown.
+  It holds the origin reconcile of a run whose pair is gone too.
   It marks them in flight under its run's slug.
   The dobby's own loop carries none and stays ungated.
   `lym batten run <slug>` runs one pass by hand, in a process of its own, and exits.

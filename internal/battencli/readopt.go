@@ -67,7 +67,7 @@ func hubTaskBranch(location *lymcwd.Location, slug string) (string, fabricengine
 
 // hubReadoptSeams builds the re-adoption seams over the prime location of a hub.
 // opts bounds the run-scope reconcile's remote calls and its retries of an unreachable origin.
-// The failed-stop commit's push goes out under the context network returns at the call.
+// The run-scope reconcile and the failed-stop commit's push go out under the context network returns at the call.
 func hubReadoptSeams(location *lymcwd.Location, opts fabricengine.ReconcileOptions, network func() context.Context) readoptSeams {
 	return readoptSeams{
 		Gone: func(slug string) (bool, error) {
@@ -75,7 +75,9 @@ func hubReadoptSeams(location *lymcwd.Location, opts fabricengine.ReconcileOptio
 			return !present, err
 		},
 		Reconcile: func(slug string) (fabriclayout.OriginReport, error) {
-			return reconcileGoneRun(location, slug, opts)
+			gated := opts
+			gated.Context = network()
+			return reconcileGoneRun(location, slug, gated)
 		},
 		Prune: func() error { return fabricengine.PruneRegistrations(location) },
 		Add: func(slug string) error {

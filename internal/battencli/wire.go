@@ -1127,7 +1127,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				return createRefusal(err, slug, cfg.BranchPrefix+slug, pairStands)
 			}
 			if originBranch != "" {
-				if err := fabricengine.FetchDefaultBranch(location); err != nil {
+				if err := fabricengine.FetchDefaultBranch(c.networkContext(), location); err != nil {
 					logger.Warn("battencli: fetching origin's default branch failed, so the review's diff is taken against the last fetched one", "slug", slug, "error", err)
 				}
 			}
@@ -1190,7 +1190,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 			// The row calls it with no prime lock held, so their archive pushes and teardowns never hold that lock.
 			// A failed bench removal keeps the task pair, and the resumed row retries it.
 			Push: func(ctx context.Context) error {
-				benchPairs, err := pairteardown.RemoveBenchPairs(ctx, location, slug)
+				benchPairs, err := pairteardown.RemoveBenchPairs(ctx, c.networkContext(), location, slug)
 				if err != nil {
 					return fmt.Errorf("the bench pairs of %q were not all removed: %w", slug, err)
 				}
@@ -1201,7 +1201,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 			},
 			Level: teardownLevel,
 		},
-		Land: landDeps(location, slug, locateTask),
+		Land: landDeps(location, slug, locateTask, c.networkContext),
 		InnerRun: battenshed.InnerRunDeps{
 			ResumeParked: c.resumeParked,
 			// Notify posts the notice as creel mail to the nearest live orch above the run, and reports whether it was posted.

@@ -53,7 +53,8 @@ func pauseRequested(location *lymcwd.Location, slug string) func() (bool, error)
 }
 
 // landDeps returns the Land row's seams over the prime location and the task worktree locator.
-func landDeps(location *lymcwd.Location, slug string, locateTask func() (*lymcwd.Location, error)) battenshed.LandDeps {
+// The prime pull goes out under the context network returns at the call.
+func landDeps(location *lymcwd.Location, slug string, locateTask func() (*lymcwd.Location, error), network func() context.Context) battenshed.LandDeps {
 	landLockPath := LandLock(location)
 	return battenshed.LandDeps{
 		ChildLanded: func() (bool, error) {
@@ -109,7 +110,9 @@ func landDeps(location *lymcwd.Location, slug string, locateTask func() (*lymcwd
 			if err != nil {
 				return "", err
 			}
-			res, err := fab.Pull(fabricengine.EnvSyncOptions())
+			options := fabricengine.EnvSyncOptions()
+			options.Context = network()
+			res, err := fab.Pull(options)
 			logger.Info("battencli: land pull", "slug", slug, "mutations", res.Mutated())
 			recordsStop, pullErr := pullStopOutcome(err)
 			if shedtransient.Class(pullErr) == shedengine.TransientGitTransport {

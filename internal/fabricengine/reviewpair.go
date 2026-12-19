@@ -4,10 +4,12 @@
 package fabricengine
 
 import (
+	"context"
 	"errors"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -43,7 +45,12 @@ func CodeBranchOnOrigin(l *lymcwd.Location, branch string) (bool, error) {
 
 // OriginDefaultRef returns the remote-tracking ref of the code origin's default branch, as the last fetch left it.
 func OriginDefaultRef(l *lymcwd.Location) (string, error) {
-	branch, err := warpDefaultBranch(newSnapshotReader(l.HubPath, nil).repo(l.WorktreePath()), AddOptions{})
+	return originDefaultRef(newSnapshotReader(l.HubPath, nil).repo(l.WorktreePath()))
+}
+
+// originDefaultRef returns the remote-tracking ref of the default branch of the code origin repo fetches from.
+func originDefaultRef(repo *gitrepo.Repo) (string, error) {
+	branch, err := warpDefaultBranch(repo, AddOptions{})
 	if err != nil {
 		return "", err
 	}
@@ -55,12 +62,16 @@ func OriginDefaultRef(l *lymcwd.Location) (string, error) {
 
 // FetchDefaultBranch brings the remote-tracking ref of the code origin's default branch up to date.
 // A review diffs against that branch, and a stale ref would count the branch's own history as the author's change.
-func FetchDefaultBranch(l *lymcwd.Location) error {
-	ref, err := OriginDefaultRef(l)
+// Its calls to origin go through the network gate ctx carries, ahead of the process's installed gate.
+func FetchDefaultBranch(ctx context.Context, l *lymcwd.Location) error {
+	reader := newSnapshotReader(l.HubPath, nil)
+	reader.network = ctx
+	repo := reader.repo(l.WorktreePath())
+	ref, err := originDefaultRef(repo)
 	if err != nil {
 		return err
 	}
 	branch := strings.TrimPrefix(ref, originRefPrefix)
-	_, err = newSnapshotReader(l.HubPath, nil).repo(l.WorktreePath()).FetchWithArgs("--no-tags", originRemoteName, "+refs/heads/"+branch+":"+ref)
+	_, err = repo.FetchWithArgs("--no-tags", originRemoteName, "+refs/heads/"+branch+":"+ref)
 	return err
 }

@@ -6,6 +6,7 @@
 package fabricengine_test
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -177,7 +178,7 @@ func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ResolveWorktree(%s) error = %v", pair, err)
 		}
-		if err := fabricengine.FetchDefaultBranch(l); err != nil {
+		if err := fabricengine.FetchDefaultBranch(context.Background(), l); err != nil {
 			t.Errorf("FetchDefaultBranch() error = %v; want nil", err)
 		}
 		defaultRef, err := fabricengine.OriginDefaultRef(pairLocation)
