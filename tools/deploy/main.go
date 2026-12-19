@@ -5,6 +5,7 @@ package main
 import (
 	"debug/buildinfo"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -39,6 +40,7 @@ func run(dev bool) error {
 	var releaseDirs lymrelease.Dirs
 	var signing bool
 	var hubs []hubFarm
+	var source releaseSource
 	if !dev {
 		porcelain, err := gitOut(root, "status", "--porcelain")
 		if err != nil {
@@ -47,7 +49,8 @@ func run(dev bool) error {
 		if err := dirtyError(porcelain); err != nil {
 			return err
 		}
-		if err := pushedGate(root); err != nil {
+		commit, err := pushedGate(root)
+		if err != nil {
 			return err
 		}
 		if err := syncPlugins(root); err != nil {
@@ -63,6 +66,11 @@ func run(dev bool) error {
 			// The hubs are read before the install: a new lym drains every running listener,
 			// and a drained listener's record no longer holds its farm.
 			if hubs, err = readHubFarms(); err != nil {
+				return err
+			}
+			// The release is read before the build, and signed only while HEAD still names its commit after the release gate.
+			// A signed release then names a commit HEAD held both before the build and after the release gate.
+			if source, err = readReleaseSource(root, commit); err != nil {
 				return err
 			}
 		}
@@ -128,7 +136,17 @@ func run(dev bool) error {
 			"declare it from the prime with `lym config gate`; if a test failed, fix it and land the fix; "+
 			"then deploy again", gateslot.ReleaseGateKey, err, gateslot.ReleaseGateKeyName())
 	}
-	if err := writeRelease(root, releaseDirs, destDir, hubs); err != nil {
+	head, err := gitOut(root, "rev-parse", "HEAD")
+	if err != nil {
+		return fmt.Errorf("lym is installed and no release is written: git rev-parse HEAD: %w", err)
+	}
+	err = writeRelease(source, head, releaseDirs, destDir, hubs)
+	// A commit landed during the deploy, and failing would halt the caller over a release left to that commit's deploy.
+	if errors.Is(err, errCheckoutMoved) {
+		fmt.Printf("lym is installed and no release is written: %v\n", err)
+		return nil
+	}
+	if err != nil {
 		return fmt.Errorf("lym is installed and no release is written: %w", err)
 	}
 	startListeners(os.Stdout, hubs, func(dir string, argv []string) (string, error) {
@@ -226,22 +244,22 @@ const workBranch = "main"
 // it tells a copy of lym on PATH from a foreign program of the same name.
 const lymMainPackage = "github.com/Knatte18/loomyard/cmd/lym"
 
-// pushedGate fetches origin and refuses a HEAD that is not on origin's workBranch;
+// pushedGate fetches origin, refuses a HEAD that is not on origin's workBranch, and returns the HEAD it checked;
 // production only ever runs pushed work.
-func pushedGate(root string) error {
+func pushedGate(root string) (string, error) {
 	if _, err := gitOut(root, "fetch", "--quiet", "origin"); err != nil {
-		return fmt.Errorf("git fetch origin: %w", err)
+		return "", fmt.Errorf("git fetch origin: %w", err)
 	}
 	head, err := gitOut(root, "rev-parse", "HEAD")
 	if err != nil {
-		return fmt.Errorf("git rev-parse HEAD: %w", err)
+		return "", fmt.Errorf("git rev-parse HEAD: %w", err)
 	}
 	isAncestor := exec.Command("git", "merge-base", "--is-ancestor", head, "origin/"+workBranch)
 	isAncestor.Dir = root
 	if isAncestor.Run() != nil {
-		return fmt.Errorf("HEAD %s is not on origin/%s; push it to %s before deploying to production", head, workBranch, workBranch)
+		return "", fmt.Errorf("HEAD %s is not on origin/%s; push it to %s before deploying to production", head, workBranch, workBranch)
 	}
-	return nil
+	return head, nil
 }
 
 // resolveDest picks the install directory: .dev-bin for dev, the Go bin dir for production.

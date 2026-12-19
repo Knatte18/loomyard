@@ -15,6 +15,12 @@
 // On a machine holding a release key, a production deploy runs the hub's release gate key with the lym it installed.
 // When that call passes, it signs a release:
 // a manifest naming the commit, lym's digest and the `ly` plugin's tree hash, with the plugin's files.
+// The deploy reads that commit and those files before it builds lym,
+// and it signs only when HEAD still names the commit after that call passes.
+// When the build and that call pass but HEAD has moved, the deploy writes no release and succeeds.
+// The newer commit is then released by a deploy of its own.
+// A failed build or call fails the deploy, whether or not HEAD moved.
+// It refuses a lym whose stamp names another commit.
 // The key is the release's authority.
 // A linked machine that pinned its public half installs the release its farm listener is offered.
 // The deploy then brings the farm listener of each hub whose farm is on onto the new lym.

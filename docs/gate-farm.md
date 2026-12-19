@@ -329,6 +329,7 @@ so a dev build or a hand deploy shares nothing.
 A production deploy on a machine that holds the release key first runs the hub's `release` gate key,
 `lym gate test --wait --gate release`, with the `lym` it installed.
 It signs a release only when that call passes; when it fails, `lym` stays installed and no release is written.
+It also writes none, and succeeds, when the checkout's HEAD moved while it built and tested `lym`.
 That release, or one the machine's peer service installs, so reaches the farm user's server within a minute.
 A deploy on a machine without the key signs no release,
 so the `lym` it installs is shared only when it matches a release the machine already holds.

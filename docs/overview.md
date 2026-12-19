@@ -1421,6 +1421,8 @@ User-facing modules each get one `lym <module>` namespace:
   gate key, `lym gate test --wait --gate release`, with the `lym` it installed.
   Only when that call passes does it write a signed release and run `replace-listener` in each hub whose farm is on;
   when it fails, `lym` stays installed and no release is written.
+  When the checkout's HEAD moved while the deploy built and tested `lym`,
+  a passing call writes no release either, runs no `replace-listener`, and the deploy succeeds.
   A linked machine that trusts that key has its listener install the release its farm offers.
   Each peer link carries releases both ways, so a deploy reaches a machine through any peer that holds its release.
   The listener provisions the farm it holds for the hub's language, Go, .NET or Python as `gate.scoper` names it:
