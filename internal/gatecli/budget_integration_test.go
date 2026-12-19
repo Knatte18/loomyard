@@ -7,6 +7,7 @@ package gatecli
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -116,5 +117,23 @@ func TestGateTest_PackageBudget(t *testing.T) {
 		if launched[pkg] != 1 {
 			t.Errorf("launches of %s = %d in %+v; want 1, the first run's", pkg, launched[pkg], record.Launches)
 		}
+	}
+	// The record keeps each package's slowest tests from the first run, sorted by package.
+	slowest := map[string][]gateslot.TestTime{}
+	var order []string
+	for _, pkg := range record.SlowestTests {
+		slowest[pkg.Package] = pkg.Tests
+		order = append(order, pkg.Package)
+	}
+	if want := []string{exempt, touched, untouched}; !slices.Equal(order, want) {
+		t.Errorf("slowest tests packages = %v; want %v", order, want)
+	}
+	for _, pkg := range []string{touched, untouched} {
+		if tests := slowest[pkg]; len(tests) != 1 || tests[0].Test != "TestSlow" || tests[0].Seconds <= 1 {
+			t.Errorf("slowest tests of %s = %+v; want TestSlow alone, over 1 s", pkg, tests)
+		}
+	}
+	if tests := slowest[exempt]; len(tests) != 1 || tests[0].Test != "TestFast" {
+		t.Errorf("slowest tests of %s = %+v; want TestFast alone", exempt, tests)
 	}
 }

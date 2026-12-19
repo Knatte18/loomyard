@@ -445,6 +445,7 @@ type tierEnd struct {
 // counter has read their output, and logBuffer holds the run's log so far.
 // It prints and logs the lines of a timeout and of what the guards stopped,
 // and fails a passing run in which a package that holds a test of the tier ran none.
+// The record keeps the slowest tests of each package the run ran whole.
 func finishTierRun(run tierRun, request testRequest, counter counter, end tierEnd, logBuffer *bytes.Buffer) tierResult {
 	exit, stops := end.exit, end.stops
 	record := gateslot.RunRecord{Tier: run.number, ScopeForm: run.scopeForm, Slots: run.tier.Slots, GuardStep: run.guardStep, Start: end.started}
@@ -509,6 +510,8 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 	record.Outcome = gatecore.RunOutcome(exit)
 	record.Discovered, record.Passed, record.Failed, record.Skipped = counts.discovered, counts.passed, counts.failed, counts.skipped
 	record.Launches = counter.Launches()
+	times := counter.PackageTimes()
+	record.SlowestTests = wholeSlowestTests(times, run.args)
 	failures := counter.Failures()
 	record.Failures = testFailures(failures)
 	for _, kill := range stops.GuardKills {
@@ -521,7 +524,7 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 		record: record, log: logBuffer.Bytes(), trimpathNote: end.trimpathNote, prebuiltLost: lost,
 		processCapped: stops.ProcessCap != "", memoryStopped: len(stops.MemoryLines()) > 0,
 		slicePressure: stops.SlicePressureOnly() && record.Failed == 0 && !failedBeyondKills(failures),
-		failures:      failures, causes: causes, unparsed: counter.Unparsed(), packageTimes: counter.PackageTimes(),
+		failures:      failures, causes: causes, unparsed: counter.Unparsed(), packageTimes: times,
 		toolSkips: counter.ToolSkips(),
 	}
 }

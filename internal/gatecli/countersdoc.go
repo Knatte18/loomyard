@@ -24,6 +24,8 @@
 // else the worktree's `.lym` gate directory.
 // A write failure is logged and decides nothing.
 // The record carries each failed test with its first line as `failures`, and `launches` for a `go-json` run.
+// A `go-json` run also keeps `slowest_tests`: the slowest top-level tests of each package it ran whole and passed.
+// A run whose words after `--` filter the tests or change their cost keeps none.
 //
 // A `vstest` tier that sets `results: trx` gets its results from TRX files the gate asks for.
 // The gate owns the results-directory and logger words, so a call whose own words hold them is refused.

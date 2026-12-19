@@ -1,5 +1,6 @@
 // budgetrecord.go holds what a tier run record keeps of the package budget and the cost ratchet:
 // the time budget's findings and notices, the packages' measured costs and the rises past their cost baselines.
+// It also holds the shape of the slowest tests a record keeps per package.
 // It renders and finds the budget line, and renders the line of one package's finding.
 
 package gateslot
@@ -39,6 +40,12 @@ type BudgetFinding struct {
 type TestTime struct {
 	Test    string  `json:"test"`
 	Seconds float64 `json:"seconds"`
+}
+
+// PackageTests is one Go test package's slowest top-level tests in a tier run, slowest first.
+type PackageTests struct {
+	Package string     `json:"package"`
+	Tests   []TestTime `json:"tests"`
 }
 
 // The kinds of a BudgetNotice.

@@ -164,6 +164,10 @@ type RunRecord struct {
 	SkippedRerun *SkippedRerun `json:"skipped_rerun,omitempty"`
 	// PackageCosts lists, sorted by package, what each package whose test binary printed its cost line cost in the run.
 	PackageCosts []PackageCost `json:"package_costs,omitempty"`
+	// SlowestTests lists, sorted by package, the slowest top-level tests of each package the run ran whole and passed.
+	// It is empty for a run whose words after `--` filter the tests or change their cost.
+	// It is absent from a record written before the field existed.
+	SlowestTests []PackageTests `json:"slowest_tests,omitempty"`
 	// CostFindings lists the packages the run fails for rising past their cost baseline, sorted by package.
 	CostFindings []CostOverrun `json:"cost_findings,omitempty"`
 	// CostNotices lists the packages past their cost baseline that the change under test does not touch, sorted by package.
