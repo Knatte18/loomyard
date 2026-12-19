@@ -3,6 +3,7 @@
 // A Relay is built with New over its Deps and driven by its dobby through Hand and Tick.
 //
 // Hand takes one line the dobby would mail the orch.
+// A line handed with no sender is signed in its forward file by the relay's own program.
 // The relay mails the orch one `[relay]` line naming a forward file, tagged with the item's run and topic.
 // A chase line naming a question the relay already forwards adds no item.
 // A question goes out as a question, and the relay keeps it in the relay record.

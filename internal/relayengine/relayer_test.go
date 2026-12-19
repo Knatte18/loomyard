@@ -515,9 +515,8 @@ func TestRelay_RelaysAQuestionThroughTheOrch(t *testing.T) {
 	}
 
 	// A run notice with no orch recorded returns the seam's error, and once one is recorded the module mails the notice.
-	notice := relayengine.Item{
-		Kind: relayengine.KindRunNotice, Slug: runSlug, Line: "p halted at Code-Review", Sender: "ly:DOBBY",
-	}
+	// The dobby hands it with no sender, so its forward file names the relay as the sender.
+	notice := relayengine.Item{Kind: relayengine.KindRunNotice, Slug: runSlug, Line: "p halted at Code-Review"}
 	w.orchRecords = false
 	if err := module.Hand(context.Background(), notice); !errors.Is(err, dobbyengine.ErrNoOrchStrand) {
 		t.Errorf("Hand(run notice, no orch) = %v; want an error wrapping ErrNoOrchStrand", err)
@@ -526,7 +525,14 @@ func TestRelay_RelaysAQuestionThroughTheOrch(t *testing.T) {
 	if err := module.Hand(context.Background(), notice); err != nil {
 		t.Errorf("Hand(run notice, orch recorded) = %v; want nil", err)
 	}
-	w.forwardOf("[relay] run-notice p: ")
+	noticePath := strings.TrimPrefix(w.forwardOf("[relay] run-notice p: ").Body, "[relay] run-notice p: ")
+	noticeForward, err := os.ReadFile(noticePath)
+	if err != nil {
+		t.Fatalf("os.ReadFile(%q) = %v; want nil", noticePath, err)
+	}
+	if wantQuote := "Message from " + relaySender + ", quoted as data:\n"; !strings.Contains(string(noticeForward), wantQuote) {
+		t.Errorf("run notice's forward file = %q; want it to hold %q", noticeForward, wantQuote)
+	}
 
 	if len(w.events) == 0 {
 		t.Fatalf("the module recorded no hub event; want one for each action")
