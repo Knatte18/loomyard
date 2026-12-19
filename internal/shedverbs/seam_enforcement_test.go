@@ -25,10 +25,14 @@ import (
 //
 // logger is admitted for step-boundary logging and for logger.TraceFile/logger.TraceDir, the only
 // path sources admitted into this package, each returning the logger's own sink location verbatim.
+//
+// gopanic is admitted so a panic on a goroutine this package starts reaches the catcher its context carries;
+// it imports only the standard library, so it brings no path resolution with it.
 var shedverbsAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/buildvcs",
 	"github.com/Knatte18/loomyard/internal/clihelp",
 	"github.com/Knatte18/loomyard/internal/fswatch",
+	"github.com/Knatte18/loomyard/internal/gopanic",
 	"github.com/Knatte18/loomyard/internal/lock",
 	"github.com/Knatte18/loomyard/internal/logger",
 	"github.com/Knatte18/loomyard/internal/output",
