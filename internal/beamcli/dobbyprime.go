@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
@@ -80,6 +81,14 @@ func hubTenterPolicy(prime *lymcwd.Location) dobbyengine.TenterPolicyDeps {
 		},
 		ChangeLine: fmt.Sprintf("[tenter] the hub's %s policy in %s changed; sessions already running keep the policy approved at their start, and unless this content is already approved on this machine, %s refuses the next launch or restart; way forward: review and approve it with %s from your own terminal, outside tenter",
 			tenting.Program, confinement.ConfigDir, tenting.Program, confinement.ApproveLine()),
+		LagLine: func() (string, error) {
+			keys, err := tenting.AgentPolicyLag(confinement.ConfigDir)
+			if err != nil || len(keys) == 0 {
+				return "", err
+			}
+			return fmt.Sprintf("[tenter] the hub's %s policy %s differs from %s of the loomyard repository, at the commit the running lym was built from, at %s; a key the hub sets on purpose stays as it is; way forward: bring each other key in line with the shipped policy, then ask the operator to approve the file with %s from their own terminal, outside tenter",
+				tenting.Program, confinement.GrantsFile(), tenting.AgentPolicyFile, strings.Join(keys, ", "), confinement.ApproveLine()), nil
+		},
 	}
 }
 

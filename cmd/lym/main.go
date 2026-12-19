@@ -110,6 +110,7 @@ func main() {
 
 // runTenter runs tenter's command on args, which open with its name, and returns the exit status.
 // The command writes its lines to stderr.
+// It drops the line for a read-only path the policy expects may be absent, which it would print at every start.
 // It is mounted under a parent of lym's name,
 // so each process of this binary it starts for one of its roles reaches it again through main.
 // A failure the command has not printed itself is printed as one line.
@@ -117,7 +118,7 @@ func runTenter(args []string, stderr io.Writer) int {
 	parent := &cobra.Command{Use: tenting.HostCommand, SilenceErrors: true, SilenceUsage: true}
 	parent.AddCommand(tentercli.Command())
 	parent.SetArgs(args)
-	parent.SetErr(stderr)
+	parent.SetErr(tenting.WithoutSkippedReadOnlyLines(stderr))
 	err := parent.Execute()
 	var exit *tentercli.ExitError
 	// The command has printed the line of an *ExitError itself.

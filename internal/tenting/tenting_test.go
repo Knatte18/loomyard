@@ -683,6 +683,103 @@ func TestLayerNames(t *testing.T) {
 	}
 }
 
+func TestAgentPolicyLag(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	shipped, err := os.ReadFile(agentPolicyPath)
+	if err != nil {
+		t.Fatalf("read the shipped agent policy: %v", err)
+	}
+	// edited answers the shipped policy with each old text replaced by its new one, failing when one is absent.
+	edited := func(t *testing.T, replacements ...string) string {
+		t.Helper()
+		text := string(shipped)
+		for i := 0; i < len(replacements); i += 2 {
+			if !strings.Contains(text, replacements[i]) {
+				t.Fatalf("the shipped agent policy holds no %q", replacements[i])
+			}
+			text = strings.Replace(text, replacements[i], replacements[i+1], 1)
+		}
+		return text
+	}
+	const rmGuardGrant = "  claude-rm-guard:\n    kind: path\n    path: \"${account_dir}/rm-guard\"\n    access: [read, exec]\n"
+	tests := []struct {
+		name string
+		// grants is the hub's grants file, built from the shipped policy; noGrants leaves the config directory without one.
+		grants   func(t *testing.T) string
+		noGrants bool
+		want     []string
+		wantErr  bool
+	}{
+		{name: "TheShippedPolicyLagsNothing", grants: func(t *testing.T) string { return string(shipped) }},
+		{name: "CommentsDoNotCount", grants: func(t *testing.T) string { return "# the hub's copy\n" + string(shipped) }},
+		{name: "NoGrantsFileLagsNothing", noGrants: true},
+		{
+			name:   "AChangedValueNamesItsKey",
+			grants: func(t *testing.T) string { return edited(t, "\n  local_tcp: allow", "\n  local_tcp: deny") },
+			want:   []string{"network.local_tcp"},
+		},
+		{
+			name:   "AChangedListNamesItsKey",
+			grants: func(t *testing.T) string { return edited(t, "ports: [443]", "ports: [443, 80]") },
+			want:   []string{"network.proxy.untrusted.ports"},
+		},
+		{
+			name:   "AMissingAndAnAddedEntryNameTheirKeys",
+			grants: func(t *testing.T) string { return edited(t, rmGuardGrant, "") + "extra: {kind: path}\n" },
+			want:   []string{"extra", "grants.claude-rm-guard"},
+		},
+		{name: "AnUnparsableGrantsFileFails", grants: func(t *testing.T) string { return "grants: [\n" }, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			configDir := t.TempDir()
+			if !tt.noGrants {
+				if err := os.WriteFile(filepath.Join(configDir, tenting.GrantsFileName), []byte(tt.grants(t)), 0o644); err != nil {
+					t.Fatalf("write the grants file: %v", err)
+				}
+			}
+			got, err := tenting.AgentPolicyLag(configDir)
+			if (err != nil) != tt.wantErr || !slices.Equal(got, tt.want) {
+				t.Errorf("AgentPolicyLag() = %q, %v; want %q and an error: %v", got, err, tt.want, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestWithoutSkippedReadOnlyLines(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const skipped = "lym tenter: the read-only path worktree-claude names /h/my task/.claude, which matches no existing path; it is skipped, and nothing keeps it read-only\n"
+	const notEnforced = "lym tenter: not enforced: terminal (legacy_tiocsti is 1)\n"
+	const refused = "lym tenter: the read-only path hub-config names /h/_lym/config, which matches no existing path; set missing: skip on the entry to start without it\n"
+	tests := []struct {
+		name   string
+		writes []string
+		want   string
+	}{
+		{"DropsTheSkippedLine", []string{skipped}, ""},
+		{"KeepsTheOtherLinesOfAWrite", []string{notEnforced + skipped + refused}, notEnforced + refused},
+		{"KeepsEveryOtherWrite", []string{notEnforced, skipped, refused}, notEnforced + refused},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var out strings.Builder
+			filter := tenting.WithoutSkippedReadOnlyLines(&out)
+			for _, write := range tt.writes {
+				if n, err := filter.Write([]byte(write)); n != len(write) || err != nil {
+					t.Errorf("Write(%q) = %d, %v; want %d, nil", write, n, err, len(write))
+				}
+			}
+			if got := out.String(); got != tt.want {
+				t.Errorf("the writes passed on %q; want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestCheckOf(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
