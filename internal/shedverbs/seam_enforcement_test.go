@@ -25,10 +25,14 @@ import (
 //
 // logger is admitted for step-boundary logging and for logger.TraceFile/logger.TraceDir, the only
 // path sources admitted into this package, each returning the logger's own sink location verbatim.
+//
+// gopanic is admitted so a panic on a goroutine this package starts reaches the catcher its context carries;
+// it imports only the standard library, so it brings no path resolution with it.
 var shedverbsAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/buildvcs",
 	"github.com/Knatte18/loomyard/internal/clihelp",
 	"github.com/Knatte18/loomyard/internal/fswatch",
+	"github.com/Knatte18/loomyard/internal/gopanic",
 	"github.com/Knatte18/loomyard/internal/lock",
 	"github.com/Knatte18/loomyard/internal/logger",
 	"github.com/Knatte18/loomyard/internal/output",
@@ -87,6 +91,20 @@ func TestNoResolverNoModuleCLIInvariant_AllowlistOnly(t *testing.T) {
 	if len(moduleCLIFound) > 0 {
 		t.Errorf("no-<module>cli seam violated; a <module>cli-shaped import was found in: %v", moduleCLIFound)
 	}
+}
+
+// TestNoBareGoStatement refuses a go statement in this package's production files.
+// A pass run inside its host's process must hand a goroutine's panic to the catcher its context carries.
+// The exempt files run only in the loop's and the keeper's own processes.
+func TestNoBareGoStatement(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	ownProcess := "runs only in a process of its own, where a crash ends nothing else"
+	scankit.RequireNoGoStatements(t, "internal/shedverbs", []scankit.Entry{
+		{Key: "internal/shedverbs/loop.go", Why: ownProcess},
+		{Key: "internal/shedverbs/loopkeeper.go", Why: ownProcess},
+		{Key: "internal/shedverbs/loopwatchdog.go", Why: ownProcess},
+	}, "start the goroutine with gopanic.Go")
 }
 
 // TestNoResolverInvariant_NoOSGetwd verifies that no production file in this package references

@@ -121,6 +121,8 @@
 // "lym batten run <slug>" is one pass: it runs the run to its next halt or yield and exits.
 // The dobby that drives the run runs each pass inside its own process, on a goroutine, through `RunPassInProcess`.
 // Such a pass registers an in-process record, watches for a cancel of its run, and leaves the dobby alone at its end.
+// A panic of the pass ends that pass alone with the panicked exit code.
+// So does a panic of a goroutine its batten or shed code starts.
 // A pass started by hand runs in a process of its own and afterwards makes sure the parent worktree's dobby is live.
 // It brings up a dobby that is down, with its orch, through `orchcli.BeamUpWorktree`, as `lym beam start` does.
 // It never brings up the dobby alone.

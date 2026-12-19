@@ -114,6 +114,7 @@ func (d *daemon) closeParked(ctx context.Context, now time.Time, slug string) bo
 // A run resumed Deps.ParkResumeCap times with its park mark still committed is resumed no more.
 // One dead-driver notice then names the cap and the way forward.
 // A nil ResumePass resumes nothing, and so does a step while the catch-up from origin is owed or the passes are held.
+// A run a panicked pass halts is not resumed.
 func (d *daemon) resumeParkedRuns(ctx context.Context, now time.Time) error {
 	if d.catchUpOwed || d.passesHeld || d.deps.ResumePass == nil {
 		return nil
@@ -131,7 +132,7 @@ func (d *daemon) resumeParkedRuns(ctx context.Context, now time.Time) error {
 	for _, run := range d.runs {
 		_, inFlight := d.flights[run.Slug]
 		rs := current.Runs[run.Slug]
-		if !awaitingResume(run, inFlight) || run.CancelMarker || run.Verdict.Reason != runfsm.ReasonParked || rs.OwnedElsewhere {
+		if !awaitingResume(run, inFlight) || run.CancelMarker || run.Verdict.Reason != runfsm.ReasonParked || rs.OwnedElsewhere || d.panicHalted[run.Slug] {
 			continue
 		}
 		covered, err := d.deps.PauseCovers(run.Slug)

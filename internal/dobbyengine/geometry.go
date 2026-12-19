@@ -25,6 +25,11 @@ const (
 	// The pass acted on no run, and dobby counts it as no failing pass.
 	// Dobby answers a first pass that exits with it with a board sync and one more start of the task.
 	PassExitBoardPushDeferred = 83
+	// PassExitPanicked is the exit code of an in-process `lym batten run` pass that a panic ended.
+	// The panic may come on the pass's own goroutine or on one the pass started.
+	// The pass may leave file locks held that only the end of the dobby's process image frees.
+	// Dobby therefore halts the run and re-execs once no other pass is in flight.
+	PassExitPanicked = 84
 )
 
 const (

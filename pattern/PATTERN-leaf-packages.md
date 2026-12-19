@@ -87,6 +87,13 @@ Imports only the standard library and `internal/logger`.
 It owns `LymBinary`, the one lookup of the running lym binary that every command pinned into tmux or a process goes through,
 so every package that pins one can import it.
 
+## `internal/gopanic`
+
+Imports only the standard library.
+It starts goroutines whose panic goes to the catcher their context carries,
+or, for a group that carries no context, to the goroutine that waits for them,
+so every package whose goroutines a dobby's in-process pass starts can import it.
+
 ## `internal/pattern`
 
 Imports only the standard library, `lymdirs`, `stencilstore` and `stencil`.

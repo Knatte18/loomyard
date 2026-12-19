@@ -325,7 +325,7 @@ func TestLoopIntegration_ProcessExitsAreMarked(t *testing.T) {
 	t.Parallel()
 	// spawnAndReap runs script as a keeper the waiter's spawn starts and reaps.
 	spawnAndReap := func(t *testing.T, spec *Spec, script string, wantCode, wantStarts int) {
-		exited, err := spawnLoop(spec, "loop-x", []string{"-c", script})
+		exited, err := spawnLoop(context.Background(), spec, "loop-x", []string{"-c", script})
 		if err != nil {
 			t.Fatalf("spawnLoop = %v; want the process started", err)
 		}

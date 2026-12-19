@@ -7,11 +7,14 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"runtime/debug"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gopanic"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -25,8 +28,6 @@ const (
 	// The wait starts at the floor and doubles to the ceiling while no cancel begins.
 	cancelWatchFloor   = time.Second
 	cancelWatchCeiling = 30 * time.Second
-	// passPanicExit is the exit code of an in-process pass that panicked, the code a panicking Go program exits with.
-	passPanicExit = 2
 )
 
 // inProcessPass is what a pass run inside its caller's process keeps beside its receiver.
@@ -37,8 +38,37 @@ type inProcessPass struct {
 	stop context.CancelFunc
 	// network is the pass's context carrying the pass's own network gate; nil until the pass is wired in a hub.
 	network context.Context
+
+	// mu guards unregister and ended.
+	// A pass that panicked returns while a goroutine of it may still register its record.
+	mu sync.Mutex
 	// unregister removes the pass's in-process record; nil until the pass registers one.
 	unregister func()
+	// ended reports that the pass returned, so a record registered later is removed at once.
+	ended bool
+}
+
+// keepUnregister keeps the removal of the pass's in-process record for the pass's end.
+// A pass that already ended removes the record at once.
+func (p *inProcessPass) keepUnregister(unregister func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.ended {
+		unregister()
+		return
+	}
+	p.unregister = unregister
+}
+
+// end removes the pass's in-process record, when it registered one, and marks the pass ended.
+func (p *inProcessPass) end() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.ended = true
+	if p.unregister != nil {
+		p.unregister()
+		p.unregister = nil
+	}
 }
 
 // RunPassInProcess runs one pass of `lym batten run` inside this process, as the verb runs in primeAnchor.
@@ -52,29 +82,65 @@ type inProcessPass struct {
 // The pass carries a network gate of its own on its context, whatever gate this process installed.
 // A pause holds the network calls the pass makes on its own goroutine through it, under its run's pause entry.
 // A wait there ends when the pass's context ends.
-// A panic of the pass is recovered and logged with its stack; the pass then writes an error envelope and returns 2.
-func RunPassInProcess(ctx context.Context, primeAnchor string, args []string, out io.Writer) (code int) {
+// A panic of the pass is recovered and logged with its stack.
+// So is a panic of a goroutine its batten or shed code starts.
+// The pass then ends its context, writes an error envelope and returns dobbyengine.PassExitPanicked at once.
+// It waits for none of its other goroutines, which may hold file locks only the end of this process frees.
+// A goroutine that panics after the pass returned is logged only, and its exit code tells nothing of it.
+func RunPassInProcess(ctx context.Context, primeAnchor string, args []string, out io.Writer) int {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	c := newBattenCLI()
-	c.inProcess = &inProcessPass{ctx: ctx, stop: stop}
-	defer func() {
-		if c.inProcess.unregister != nil {
-			c.inProcess.unregister()
+	pass := &inProcessPass{stop: stop}
+	// Deferred here, so the record of a pass that panicked is removed without waiting for its body.
+	defer pass.end()
+	return runPassInProcess(ctx, args, out, func(ctx context.Context) int {
+		pass.ctx = ctx
+		c := newBattenCLI()
+		c.inProcess = pass
+		cmd := c.command()
+		cmd.SetOut(out)
+		cmd.SetErr(out)
+		cmd.SetArgs(args)
+		return clihelp.RunRootCtx(lymcwd.WithCwd(ctx, primeAnchor), cmd, out)
+	})
+}
+
+// runPassInProcess runs a pass's body on its own goroutine, under a context carrying the pass's panic catcher.
+// It returns the body's code.
+// A panic of the body, or of a goroutine started under its context, ends that context.
+// It then writes an error envelope to out and returns dobbyengine.PassExitPanicked without waiting for the body.
+// args name the pass in the log.
+func runPassInProcess(ctx context.Context, args []string, out io.Writer, run func(ctx context.Context) int) int {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	panicked := make(chan any, 1)
+	// Set ahead of the log line, so the pass's own exit cannot overtake a panic that precedes it while it is logged.
+	var panicking atomic.Bool
+	ctx = gopanic.WithCatcher(ctx, func(recovered any, stack []byte) {
+		panicking.Store(true)
+		// Logged ahead of the send, so the stack is written before the caller can end the process over the exit.
+		logger.Error("battencli: a pass run in process panicked", "args", args, "panic", fmt.Sprint(recovered), "stack", string(stack))
+		select {
+		case panicked <- recovered:
+		default:
 		}
-	}()
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			logger.Error("battencli: a pass run in process panicked", "args", args, "panic", fmt.Sprint(recovered), "stack", string(debug.Stack()))
-			output.Err(out, fmt.Sprintf("battencli: the pass panicked: %v; the trace log of the dobby's process holds its stack", recovered))
-			code = passPanicExit
+	})
+	exited := make(chan int, 1)
+	gopanic.Go(ctx, func() {
+		exited <- run(ctx)
+	})
+	var recovered any
+	select {
+	case code := <-exited:
+		if !panicking.Load() {
+			return code
 		}
-	}()
-	cmd := c.command()
-	cmd.SetOut(out)
-	cmd.SetErr(out)
-	cmd.SetArgs(args)
-	return clihelp.RunRootCtx(lymcwd.WithCwd(ctx, primeAnchor), cmd, out)
+		recovered = <-panicked
+	case recovered = <-panicked:
+	}
+	stop()
+	output.Err(out, fmt.Sprintf("battencli: the pass panicked: %v; the trace log of the dobby's process holds its stack", recovered))
+	return dobbyengine.PassExitPanicked
 }
 
 // gateNetworkCalls makes a pause hold the pass's network calls under slug's pause entry.
@@ -121,11 +187,11 @@ func (c *battenCLI) registerSeededRun(location *lymcwd.Location, runID, verb str
 		return
 	}
 	if c.inProcess != nil {
-		c.inProcess.unregister = func() {
+		c.inProcess.keepUnregister(func() {
 			if err := runproc.Remove(dir, runID, record); err != nil {
 				logger.Warn("battencli: could not remove the in-process batten record", "slug", runID, "error", err.Error())
 			}
-		}
+		})
 	}
 }
 
@@ -133,9 +199,10 @@ func (c *battenCLI) registerSeededRun(location *lymcwd.Location, runID, verb str
 // It watches until ctx ends or the function it returns is called.
 // It first reads the run's cancel lock after cancelWatchFloor.
 // It doubles the wait to cancelWatchCeiling while no cancel holds the lock.
+// A panic of the watch goes to the catcher ctx carries.
 func (c *battenCLI) stopOnCancel(ctx context.Context) (stopWatch func()) {
 	done := make(chan struct{})
-	go func() {
+	gopanic.Go(ctx, func() {
 		wait := cancelWatchFloor
 		for {
 			timer := time.NewTimer(wait)
@@ -153,7 +220,7 @@ func (c *battenCLI) stopOnCancel(ctx context.Context) (stopWatch func()) {
 			}
 			wait = min(wait*2, cancelWatchCeiling)
 		}
-	}()
+	})
 	return func() { close(done) }
 }
 

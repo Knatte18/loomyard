@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fswatch"
+	"github.com/Knatte18/loomyard/internal/gopanic"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/proc"
@@ -109,7 +110,7 @@ func runUntilStop(ctx context.Context, spec *Spec, argv []string, out io.Writer)
 			loopID := logger.NewTraceID()
 			spawn := loop.Spawn
 			if spawn == nil {
-				spawn = func(spawnArgv []string) (<-chan struct{}, error) { return spawnLoop(spec, loopID, spawnArgv) }
+				spawn = func(spawnArgv []string) (<-chan struct{}, error) { return spawnLoop(ctx, spec, loopID, spawnArgv) }
 			}
 			spawned, err := spawn(append(slices.Clone(argv), "--"+UntilStopFlag, "--"+LoopKeeperFlag+"="+loopID))
 			if err != nil {
@@ -142,7 +143,8 @@ func runUntilStop(ctx context.Context, spec *Spec, argv []string, out io.Writer)
 // The loop log gets a mark that the loop is starting before the keeper starts.
 // It gets a second mark naming the keeper's pid and exit status once the spawn reaps it.
 // The channel it returns is closed when the keeper exits, after that mark is written.
-func spawnLoop(spec *Spec, loopID string, argv []string) (<-chan struct{}, error) {
+// A panic of the goroutine that reaps the keeper goes to the catcher ctx carries.
+func spawnLoop(ctx context.Context, spec *Spec, loopID string, argv []string) (<-chan struct{}, error) {
 	loop := spec.Loop
 	if err := os.MkdirAll(filepath.Dir(loop.LogPath), 0o755); err != nil {
 		return nil, fmt.Errorf("shedverbs: create the loop log directory: %w", err)
@@ -174,7 +176,7 @@ func spawnLoop(spec *Spec, loopID string, argv []string) (<-chan struct{}, error
 	pid := cmd.Process.Pid
 	logger.Info("shed: loop keeper spawned", "pid", pid, "executable", loop.Executable, "log", loop.LogPath)
 	exited := make(chan struct{})
-	go func() {
+	gopanic.Go(ctx, func() {
 		waitErr := cmd.Wait()
 		logger.Info("shed: spawned loop keeper exited", "pid", pid, "error", errorText(waitErr))
 		status := "exit status 0"
@@ -183,7 +185,7 @@ func spawnLoop(spec *Spec, loopID string, argv []string) (<-chan struct{}, error
 		}
 		appendLoopLogMark(loop.LogPath, loopLogMark(loopID, fmt.Sprintf("keeper process %d exited: %s", pid, status)))
 		close(exited)
-	}()
+	})
 	return exited, nil
 }
 
@@ -380,7 +382,7 @@ func (s loopSnapshot) key(followedID string) string {
 // It returns the context's error when the wait is cancelled.
 func waitLoopEnvelope(ctx context.Context, spec *Spec, follow *loopFollow) (loopWaitResult, error) {
 	loop := spec.Loop
-	events, stopWatching := watchLoopFiles(loop)
+	events, stopWatching := watchLoopFiles(ctx, loop)
 	defer stopWatching()
 
 	delay := waitPollFloor
@@ -479,10 +481,13 @@ func pauseWait(ctx context.Context, loop LoopSpec, delay time.Duration, events, 
 
 // watchLoopFiles watches the steps directory for the loop's envelope and pid files.
 // It returns a nil channel and a no-op stop where no watch opens, and the waiter then polls on its timer alone.
-func watchLoopFiles(loop LoopSpec) (<-chan struct{}, func()) {
+// The production watch's forwarding goroutine hands a panic to the catcher ctx carries.
+func watchLoopFiles(ctx context.Context, loop LoopSpec) (<-chan struct{}, func()) {
 	watch := loop.Watch
 	if watch == nil {
-		watch = watchDirectory
+		watch = func(dir string, names ...string) (<-chan struct{}, func(), error) {
+			return watchDirectory(ctx, dir, names...)
+		}
 	}
 	events, stop, err := watch(filepath.Dir(loop.EnvelopePath), filepath.Base(loop.EnvelopePath), filepath.Base(loop.PIDPath))
 	if err != nil || stop == nil {
@@ -493,20 +498,21 @@ func watchLoopFiles(loop LoopSpec) (<-chan struct{}, func()) {
 }
 
 // watchDirectory is the production Watch: it forwards the events of an fswatch watcher as bare wake-ups.
-func watchDirectory(dir string, names ...string) (<-chan struct{}, func(), error) {
+// A panic of the forwarding goroutine goes to the catcher ctx carries.
+func watchDirectory(ctx context.Context, dir string, names ...string) (<-chan struct{}, func(), error) {
 	watcher, err := fswatch.Watch(dir, names...)
 	if err != nil {
 		return nil, nil, err
 	}
 	wake := make(chan struct{}, 1)
-	go func() {
+	gopanic.Go(ctx, func() {
 		for range watcher.Events() {
 			select {
 			case wake <- struct{}{}:
 			default:
 			}
 		}
-	}()
+	})
 	return wake, func() { _ = watcher.Close() }, nil
 }
 

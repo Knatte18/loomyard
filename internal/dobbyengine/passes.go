@@ -62,6 +62,9 @@ type RunView struct {
 	Verdict runfsm.Verdict
 	// DriverLockHeld reports whether the run's driver lock is held, which a pass in flight does.
 	DriverLockHeld bool
+	// LoopLockHeld reports whether the liveness lock of the run's detached shed loop is held.
+	// Such a loop outlives the pass that started it and writes batten's status file at each step.
+	LoopLockHeld bool
 	// ChildDriverLockHeld reports whether the driver lock of the run's child in its task worktree is held.
 	// It is read for a parked run only.
 	ChildDriverLockHeld bool
@@ -260,6 +263,7 @@ type passEnd struct {
 
 // drivePasses reads exited passes, owes full passes, and spawns the pass each listed run's trigger calls for.
 // It records the listing it read in the listing record.
+// A run a panicked pass halts is planned no pass, and leaves d.busy alone.
 // A run batten does not read running gets the full pass its lifted pause episode owes, as planLiftPass decides.
 // A listed run whose verdict hands it over while its pair is here owes the catch-up from origin.
 // Right after the listing, the bolt-hold entries of the runs the catch-up covers are synced with the hold.
@@ -291,14 +295,21 @@ func (d *daemon) drivePasses(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	d.panicHalted, err = d.settlePanicHalts(now, runs, current)
+	if err != nil {
+		return err
+	}
 
 	d.busy = false
 	for _, run := range runs {
 		rs := current.Runs[run.Slug]
 		trigger := d.triggerFor(run)
-		kind := planPass(run, rs, trigger)
-		if kind == passNone {
-			kind = planLiftPass(run, rs, trigger)
+		kind := passNone
+		if !d.panicHalted[run.Slug] {
+			kind = planPass(run, rs, trigger)
+			if kind == passNone {
+				kind = planLiftPass(run, rs, trigger)
+			}
 		}
 		if kind == passNone {
 			delete(d.heldExits, run.Slug)
@@ -314,6 +325,7 @@ func (d *daemon) drivePasses(ctx context.Context, now time.Time) error {
 		case kind != passNone:
 			d.busy = true
 			d.spawn(run, kind, now)
+		case d.panicHalted[run.Slug]:
 		case planPass(run, rs, probe) != passNone || planLiftPass(run, rs, probe) != passNone || drivable(run) && (run.ChildDriving || run.ChildHaltQuiet):
 			// A run whose child drives or whose child's halt is quiet gets no pass from a probe tick.
 			// Its notices and stall watch still run on one, and a later probe tick reads whether its halt turned due.
@@ -558,7 +570,8 @@ func (d *daemon) triggerFor(run RunView) passTrigger {
 
 // spawn starts a pass of the given kind for run.
 // A spawn that fails counts as a failed pass whose text is the spawn error.
-// While a replaced binary holds the passes it starts none, and the run keeps the lift and the pass exit it may owe.
+// While a re-exec holds the passes, a replaced binary's or the one a panicked pass owes, it starts none,
+// and the run keeps the lift and the pass exit it may owe.
 func (d *daemon) spawn(run RunView, kind passKind, now time.Time) {
 	if d.passesHeld {
 		if end, exited := d.exitsRead[run.Slug]; exited {
@@ -590,6 +603,7 @@ func (d *daemon) logLine(at time.Time, text string) {
 // collectExits reads the exit of every pass that has ended, without waiting for one that has not.
 // That includes an exit the loop's wait already received.
 // It adds the exits it read to d.exitsRead for the pass planning.
+// A panicked exit, a first pass's included, owes the re-exec and holds every pass from this tick on.
 func (d *daemon) collectExits(now time.Time) {
 	if d.exitsRead == nil {
 		d.exitsRead = map[string]passEnd{}
@@ -606,6 +620,9 @@ func (d *daemon) collectExits(now time.Time) {
 		}
 		delete(d.flights, slug)
 		d.exitsRead[slug] = passEnd{code: exit.Code, historyLen: f.historyLen, producer: f.producer}
+		if exit.Code == PassExitPanicked {
+			d.owePanicReexec(slug)
+		}
 		if f.first {
 			d.firstPassExited(slug, f, exit, now)
 			continue
@@ -632,8 +649,9 @@ func readExit(exit PassExit, ok bool) PassExit {
 // Each of them owes the catch-up from origin.
 // Any other exit counts a failure by its error text.
 // Once the count reaches failingPassNoticeAfter, one notice per error text goes to the nearest live orch.
+// A panicked exit counts no failure: it marks the run halted, and its notice goes out at once.
 func (d *daemon) passExited(slug string, full bool, code int, errText string, at time.Time) {
-	noticeDue, failingStarted, succeedsAgain := false, false, false
+	noticeDue, failingStarted, succeedsAgain, panicked := false, false, false, false
 	err := UpdateState(d.geom.StatePath, func(s *State) error {
 		rs := s.Runs[slug]
 		rs.LastPassExit = at
@@ -648,6 +666,9 @@ func (d *daemon) passExited(slug string, full bool, code int, errText string, at
 		case PassExitContinueRefused:
 			rs.FullPassOwed = true
 		case PassExitCovered, PassExitDriverLive, PassExitOwnedElsewhere, PassExitOriginWait, PassExitCatchUpRefused, PassExitBoardPushDeferred:
+		case PassExitPanicked:
+			rs.PassPanic = &PassPanic{At: at, Error: errText}
+			panicked = true
 		default:
 			if errText == rs.FailingPassError {
 				rs.FailingPassCount++
@@ -665,6 +686,10 @@ func (d *daemon) passExited(slug string, full bool, code int, errText string, at
 	})
 	if err != nil {
 		logger.Warn("dobbyengine: the pass exit could not be recorded", "slug", slug, "error", err)
+		if code == PassExitPanicked {
+			d.owePanicMark(slug, PassPanic{At: at, Error: errText})
+			d.panickedPassHalted(slug, errText, at)
+		}
 		return
 	}
 	if failingStarted {
@@ -675,6 +700,9 @@ func (d *daemon) passExited(slug string, full bool, code int, errText string, at
 	}
 	if noticeDue {
 		d.noticeFailingPass(slug, errText)
+	}
+	if panicked {
+		d.panickedPassHalted(slug, errText, at)
 	}
 	if code == PassExitOriginWait || code == PassExitCatchUpRefused || code == PassExitBoardPushDeferred {
 		d.oweCatchUp()

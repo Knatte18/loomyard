@@ -7,6 +7,7 @@
 // It guards a scan against running vacuously and checks a package's imports.
 // ImportGraph and TestFileImports read the module's own import edges, and Closure follows them.
 // RequireFixtureBuilderCap caps a package's test-file call sites into the repository fixture builders.
+// RequireNoGoStatements refuses go statements in a package's production files.
 // It imports the standard library only.
 package scankit
 

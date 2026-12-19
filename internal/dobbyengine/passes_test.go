@@ -805,6 +805,91 @@ func TestDrivePasses_ExitHandling(t *testing.T) {
 		}
 	})
 
+	t.Run("a panicked pass halts its run past a status write of its own image and holds every pass until the re-exec", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t, runningRun("task"), runningRun("other"))
+		reexecs := 0
+		h.d.deps.Reexec = func(func(), func(error)) { reexecs++ }
+		h.fake.hold = true
+		h.tick(true)
+		h.fake.open["task"] <- PassExit{Code: PassExitPanicked, Error: "boom"}
+		h.tick(true)
+		h.d.reexecWhenIdle(context.Background())
+		if reexecs != 0 {
+			t.Fatalf("re-execs with another pass in flight = %d; want 0", reexecs)
+		}
+		if rs := h.state(); rs.PassPanic == nil || rs.PassPanic.Error != "boom" || rs.FailingPassCount != 0 {
+			t.Errorf("state after the panicked exit = %+v; want a halt mark carrying the text and no failing pass", rs)
+		}
+		if len(h.fake.notices) != 1 || !strings.HasPrefix(h.fake.notices[0], "task: a batten pass panicked: boom; the dobby halts the run") {
+			t.Errorf("notices = %q; want one naming the run, the text and the halt", h.fake.notices)
+		}
+
+		// A write by a goroutine of the panicked pass, still running in this image, lifts nothing.
+		h.fake.runs[0].StatusModified = h.clock.now()
+		h.fake.open["other"] <- PassExit{}
+		h.fake.hold = false
+		h.tick(true)
+		h.d.reexecWhenIdle(context.Background())
+		if got := len(h.fake.spawned); got != 2 || reexecs != 1 {
+			t.Fatalf("passes, re-execs once the other pass exited = %d, %d; want no new pass and one re-exec", got, reexecs)
+		}
+
+		h.restartDobby()
+		h.fake.runs[0].LoopLockHeld = true
+		h.tick(true)
+		if got, others := len(h.fake.spawnsOf("task")), len(h.fake.spawnsOf("other")); got != 1 || others != 2 {
+			t.Fatalf("passes of the halted run, of the other run after the re-exec = %d, %d; want 1, 2", got, others)
+		}
+		// A step of the run's shed loop, which outlived the panicked image, lifts nothing, during the loop or after it.
+		h.fake.runs[0].StatusModified = h.clock.now()
+		h.tick(true)
+		h.fake.runs[0].LoopLockHeld = false
+		h.tick(true)
+		if got := len(h.fake.spawnsOf("task")); got != 1 {
+			t.Fatalf("passes of the halted run after its loop's status write = %d; want 1", got)
+		}
+		h.fake.runs[0].StatusModified = h.clock.now()
+		h.tick(false)
+		if got := len(h.fake.spawnsOf("task")); got != 2 || h.state().PassPanic != nil {
+			t.Errorf("passes of the run after a status write past the baseline = %d, mark = %+v; want 2 and the mark gone", got, h.state().PassPanic)
+		}
+	})
+
+	t.Run("a failed panic re-exec releases the passes and is tried again a probe interval later", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t, runningRun("task"), runningRun("other"))
+		reexecs := 0
+		h.d.deps.CheckBinary = func(func(), func(error)) {}
+		h.d.deps.Reexec = func(_ func(), failed func(error)) {
+			reexecs++
+			failed(errors.New("text file busy"))
+		}
+		h.fake.hold = true
+		h.tick(true)
+		h.fake.open["task"] <- PassExit{Code: PassExitPanicked, Error: "boom"}
+		h.fake.open["other"] <- PassExit{}
+		h.fake.hold = false
+		h.tick(true)
+		h.d.reexecWhenIdle(context.Background())
+		h.d.reexecWhenIdle(context.Background())
+		if reexecs != 1 {
+			t.Fatalf("re-execs within the probe interval of the failed one = %d; want 1", reexecs)
+		}
+
+		// The loop sleeps at least a probe interval, so the retry is due at the next timer tick, which must still start passes.
+		h.clock.sleep(context.Background(), h.d.probe)
+		h.tick(true)
+		if got := len(h.fake.spawnsOf("other")); got != 2 {
+			t.Fatalf("passes of the other run on the probe tick after the failed re-exec = %d; want 2", got)
+		}
+		h.tick(true)
+		h.d.reexecWhenIdle(context.Background())
+		if reexecs != 2 || len(h.fake.notices) != 2 {
+			t.Errorf("re-execs, notices after that tick = %d, %q; want 2, and the halt's and one failure's", reexecs, h.fake.notices)
+		}
+	})
+
 	t.Run("an origin-wait or owned-elsewhere exit owes the catch-up", func(t *testing.T) {
 		t.Parallel()
 		for _, code := range []int{PassExitOriginWait, PassExitCatchUpRefused, PassExitOwnedElsewhere} {

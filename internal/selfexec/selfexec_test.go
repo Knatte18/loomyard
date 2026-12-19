@@ -118,6 +118,47 @@ func TestWatcher_Check(t *testing.T) {
 		})
 	}
 
+	t.Run("Reexec execs an unchanged binary, hands a failed exec to failed, and execs nothing for an unresolved executable", func(t *testing.T) {
+		execFailure := errors.New("exec failed")
+		reexecs := []struct {
+			name       string
+			resolved   bool
+			execErr    error
+			wantExec   int
+			wantFailed error
+		}{
+			{"UnchangedBinary", true, nil, 1, nil},
+			{"FailedExec", true, execFailure, 1, execFailure},
+			{"UnresolvedExecutable", false, nil, 0, errNoExecutable},
+		}
+		for _, tt := range reexecs {
+			logcapture.CaptureVerbose(t)
+			var calls []execCall
+			w := &Watcher{}
+			if tt.resolved {
+				stat := func(string) (identity, error) { return identity{inode: 1}, nil }
+				w = newWatcher("/bin/self", stat, func(path string, argv, env []string) error {
+					calls = append(calls, execCall{path, argv, env})
+					return tt.execErr
+				})
+			}
+			var beforeCalls int
+			var failedErr error
+			w.Reexec(func() { beforeCalls++ }, func(err error) { failedErr = err })
+			if len(calls) != tt.wantExec || beforeCalls != tt.wantExec {
+				t.Errorf("%s: exec calls, beforeExec calls = %d, %d; want %d each", tt.name, len(calls), beforeCalls, tt.wantExec)
+			}
+			for _, call := range calls {
+				if call.path != "/bin/self" || !reflect.DeepEqual(call.argv, os.Args) {
+					t.Errorf("%s: exec call = %+v; want the recorded path and os.Args", tt.name, call)
+				}
+			}
+			if !errors.Is(failedErr, tt.wantFailed) || (failedErr == nil) != (tt.wantFailed == nil) {
+				t.Errorf("%s: failed error = %v; want %v", tt.name, failedErr, tt.wantFailed)
+			}
+		}
+	})
+
 	t.Run("execSelf under go test refuses before it can replace the test binary", func(t *testing.T) {
 		err := execSelf("/nonexistent/selfexec-test-binary", os.Args, os.Environ())
 		if !errors.Is(err, errUnderTest) {

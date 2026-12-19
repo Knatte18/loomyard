@@ -48,6 +48,7 @@
 //   - A tick's failure is logged once per episode and the loop goes on.
 //   - Between ticks the binary check re-execs onto a changed lym binary once no pass is in flight, holding new passes.
 //     A hold lasts a fixed bound at most, then passes start again; a further deploy or failed stat restarts the bound.
+//   - A pass that exits PassExitPanicked owes a re-exec once no pass is in flight; no pass starts while one is tried.
 //   - Any existing path of Geometry.MoveRecords means an anchor change stands.
 //     While it stands, a tick spawns no pass, starts no task, runs no tidy or landing step and sends no notice.
 //     An owed full pass stays owed, and an empty list gates nothing.
@@ -72,6 +73,7 @@
 //     A run never gets a pass while one of its passes is in flight, and a held driver lock reads as in flight.
 //     A halted or paused run gets no pass until the orch or the operator resumes it with a hand pass,
 //     bar the hand-back of a pause.
+//   - A run whose pass panicked is halted by RunState.PassPanic until batten's status file passes the mark's baseline.
 //   - While a pause covers a run, the stop the run makes is its hand-back for that pause:
 //     a stop other than the one it stood at when the dobby first saw the pause,
 //     or that one when batten's newest history entry is no older than the pause, to the second.
@@ -712,8 +714,7 @@
 // The tenter policy watch:
 //
 //   - Only the dobby wired with Deps.TenterPolicy.Fingerprint, the prime's, runs it, right after the archive tag expiry.
-//   - Sessions already running keep the policy approved at their start;
-//     the line names the operator's approval.
+//   - Sessions already running keep the policy approved at their start; the line names the operator's approval.
 //     Without it the next launch or restart stops, unless this machine already approved that content.
 //   - While the policy differs from the agent policy lym ships, a line names the policy's file and the keys that differ.
 //     The orch writes the policy and the operator approves it, so the orch gets the line, and the watch edits no policy.
@@ -771,8 +772,7 @@
 //     which replaces the beam's description, commits it and updates the pull request.
 //   - A spawn that fails, a record that fails, and an agent with no passing draft by its timeout
 //     leave the recorded description standing.
-//     Dobby posts one line to the nearest live orch naming why,
-//     and the next member landing rewrites the description again.
+//     Dobby posts one line to the nearest live orch naming why, and the next member landing rewrites the description again.
 //     A record that committed the description but not the pull request update posts the way forward `lym beam pr update`.
 //   - An error of the description step is logged once per episode and holds no other step of the tick.
 //   - The prime's dobby rewrites no description of its own, only those of the root-driven beams it drives.

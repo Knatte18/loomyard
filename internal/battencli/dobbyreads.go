@@ -409,6 +409,8 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 		view.PairKept, view.KeptSince = reading.PairKept, keptSince(reading, records.Batten)
 		view.OwnedElsewhere, view.BoltHeld = inputs.OwnedElsewhere, inputs.Held
 		reads := []func() error{
+			// The loop lock is read before the status time, so a free lock means that time holds the loop's last write.
+			func() (err error) { view.LoopLockHeld, err = lockHeld(shedrun.LoopLock(prime, slug)); return },
 			func() (err error) { view.StatusModified, err = modTimeOf(shedrun.StatusFile(prime, slug)); return },
 			func() error {
 				reading, err := readCancelMarker(prime, slug)
