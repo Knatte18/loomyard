@@ -177,7 +177,7 @@ func spawnLine(log, message string) string {
 }
 
 func TestTheCommandsModeRunsTheGatesOwnAttempt(t *testing.T) {
-	tiergate.Require(t, 1)
+	tiergate.Require(t, 5)
 	t.Parallel()
 	bin := lymbin.Build(t)
 

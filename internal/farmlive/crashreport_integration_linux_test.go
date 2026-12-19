@@ -20,10 +20,8 @@ import (
 // TestRunnerCopiesTheCrashReportOfACrashedDotnetRuntime runs a C# program that fails fast in a .NET run.
 // The runtime writes a crash report, and the run copies it into its output and names it in the result.
 // The run builds the program offline, with the SDK's own targeting pack.
-//
-//lym:only upkeep
 func TestRunnerCopiesTheCrashReportOfACrashedDotnetRuntime(t *testing.T) {
-	tiergate.Require(t, 2)
+	tiergate.Require(t, 5)
 	t.Parallel()
 	dotnet, err := exec.LookPath("dotnet")
 	if err != nil {

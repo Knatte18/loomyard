@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/loomyard/tools/internal/devbin"
 	"github.com/Knatte18/lymnet/lymrelease"
@@ -115,6 +116,17 @@ func run(dev bool) error {
 
 	if !signing {
 		return nil
+	}
+	// The release tests run on the installed lym before the release is signed, so a failure leaves no release to send.
+	releaseGate := exec.Command(filepath.Join(destDir, name), "gate", "test", "--wait", "--gate", gateslot.ReleaseGateKey)
+	releaseGate.Dir = root
+	releaseGate.Stdout, releaseGate.Stderr = os.Stdout, os.Stderr
+	fmt.Printf("Running the %s gate before signing the release\n", gateslot.ReleaseGateKey)
+	if err := releaseGate.Run(); err != nil {
+		return fmt.Errorf("lym is installed and no release is written: the %[1]s gate failed: %[2]w; "+
+			"way forward: if lym refused the call because the hub's gate.yaml declares no %[3]s, "+
+			"declare it from the prime with `lym config gate`; if a test failed, fix it and land the fix; "+
+			"then deploy again", gateslot.ReleaseGateKey, err, gateslot.ReleaseGateKeyName())
 	}
 	if err := writeRelease(root, releaseDirs, destDir, hubs); err != nil {
 		return fmt.Errorf("lym is installed and no release is written: %w", err)

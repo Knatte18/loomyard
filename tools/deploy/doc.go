@@ -12,7 +12,8 @@
 // so a process starting it while it deploys never finds the file open for writing.
 // No pointer on origin records the deployed commit, since machines take a new build at different times.
 //
-// On a machine that holds a release key, a production deploy also signs a release:
+// On a machine holding a release key, a production deploy runs the hub's release gate key with the lym it installed.
+// When that call passes, it signs a release:
 // a manifest naming the commit, lym's digest and the `ly` plugin's tree hash, with the plugin's files.
 // The key is the release's authority.
 // A linked machine that pinned its public half installs the release its farm listener is offered.

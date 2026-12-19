@@ -304,6 +304,7 @@ func printLines(w io.Writer, lines []string) {
 // A scope that runs the change's packages alone names their importers, which a vet run compiles:
 // a --card scope under the card key, a key of scope own, and a key a low-risk change narrows.
 // A guard or watch scan error refuses with its file, line and way forward.
+// Every computed, --base and --card scope then takes withWatchPathTiers's share of each watched tier.
 // ctx bounds the derivation, so a stalled `go list` is killed when it ends.
 func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, green *greenRun) (scope, error) {
 	request = withGateScope(cfg, request)
@@ -340,7 +341,11 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 	if len(request.cards) > 0 {
 		form = scopeCard
 	}
-	return scopeKindOf(cfg).derive(ctx, scopeCall{cfg: cfg, location: location, root: root, request: request, form: form, green: green})
+	sc, err := scopeKindOf(cfg).derive(ctx, scopeCall{cfg: cfg, location: location, root: root, request: request, form: form, green: green})
+	if err != nil {
+		return scope{}, err
+	}
+	return withWatchPathTiers(ctx, cfg, location, root, request, sc), nil
 }
 
 // goPackagesScope returns the computed, --base or --card scope over the Go packages a change reaches.
@@ -483,7 +488,7 @@ func mergedModules(modules []moduleTargets) []moduleTargets {
 func highRiskChange(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest) bool {
 	facts := gatecore.RiskFacts{Applies: true, Patterns: len(cfg.Risk.HighPaths) > 0, Gate: request.gate, KeyName: gateslot.RiskHighPathsKeyName()}
 	if facts.NeedsChange() {
-		paths, ok := taskChangePaths(ctx, location, root, request, facts.KeyName, "scope own")
+		paths, ok := taskChangePaths(ctx, location, root, request, facts.KeyName, "keeps scope own")
 		facts.ChangeRead = ok
 		facts.Ranked = ok && cfg.RiskOf(paths) == gateslot.RiskHigh
 	}
@@ -507,7 +512,7 @@ func lowRiskChange(ctx context.Context, cfg gateslot.Config, location *lymcwd.Lo
 		Patterns: len(cfg.Risk.LowPaths) > 0, Gate: request.gate, KeyName: gateslot.RiskLowPathsKeyName(),
 	}
 	if facts.NeedsChange() {
-		paths, ok := taskChangePaths(ctx, location, root, request, facts.KeyName, "scope diff")
+		paths, ok := taskChangePaths(ctx, location, root, request, facts.KeyName, "keeps scope diff")
 		facts.ChangeRead = ok
 		facts.Ranked = ok && cfg.RiskOf(paths) == gateslot.RiskLow
 	}
@@ -521,11 +526,11 @@ func lowRiskChange(ctx context.Context, cfg gateslot.Config, location *lymcwd.Lo
 // taskChangePaths returns the paths of the task's change, from the merge base with the parent branch to the working tree.
 // Untracked files are included.
 // It reports false for a worktree with no parent branch and for a diff that cannot be read, which is logged at Warn.
-// The warning names rankKey, the key the change is ranked under, and kept, the scope the gate key keeps.
-func taskChangePaths(ctx context.Context, location *lymcwd.Location, root string, request testRequest, rankKey, kept string) ([]string, bool) {
+// The warning names key, the config key the change is matched against, and outcome, what the gate key does without it.
+func taskChangePaths(ctx context.Context, location *lymcwd.Location, root string, request testRequest, key, outcome string) ([]string, bool) {
 	base, ok, err := parentMergeBase(location)
 	if err != nil {
-		logger.Warn("gate test: could not read the merge base with the parent branch to rank the change under "+rankKey+"; the key keeps "+kept, "gate", request.gate, "cause", err)
+		logger.Warn("gate test: could not read the merge base with the parent branch to match the change against "+key+"; the key "+outcome, "gate", request.gate, "cause", err)
 		return nil, false
 	}
 	if !ok {
@@ -533,7 +538,7 @@ func taskChangePaths(ctx context.Context, location *lymcwd.Location, root string
 	}
 	paths, err := impactset.ChangedPaths(ctx, root, base)
 	if err != nil {
-		logger.Warn("gate test: could not read the changed files to rank them under "+rankKey+"; the key keeps "+kept, "gate", request.gate, "base", base, "cause", err)
+		logger.Warn("gate test: could not read the changed files to match them against "+key+"; the key "+outcome, "gate", request.gate, "base", base, "cause", err)
 		return nil, false
 	}
 	return paths, true
@@ -840,7 +845,7 @@ func diffOnlyRisk(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 	if len(cfg.Risk.HighPaths) == 0 && len(cfg.Risk.LowPaths) == 0 {
 		return risk
 	}
-	paths, ok := taskChangePaths(ctx, location, root, request, gateslot.RiskKeyName(), "its diff_only tiers as they are")
+	paths, ok := taskChangePaths(ctx, location, root, request, gateslot.RiskKeyName(), "keeps its diff_only tiers as they are")
 	if ok {
 		level := cfg.RiskOf(paths)
 		risk.High = level == gateslot.RiskHigh

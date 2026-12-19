@@ -30,6 +30,9 @@ const tiersKey = "tiers"
 // TierDiffOnlyLeaf is the key of one tier's mapping that narrows the tier to its change under a gate key of scope all.
 const TierDiffOnlyLeaf = "diff_only"
 
+// TierWatchPathsLeaf is the key of one tier's mapping that lists the paths whose change runs the tier at a task gate.
+const TierWatchPathsLeaf = "watch_paths"
+
 // tierCommandLeaf is the key of one tier's mapping that holds the tier's command.
 const tierCommandLeaf = "command"
 
@@ -137,6 +140,11 @@ func FarmListenKeyName() string {
 // FarmSSHKeyName returns the full name of the gate.yaml key of the SSH destination of the hub's farm machine.
 func FarmSSHKeyName() string {
 	return keyName(FarmSSHKey)
+}
+
+// ReleaseGateKeyName returns the full name of the gate.yaml key the production deploy runs before it signs a release.
+func ReleaseGateKeyName() string {
+	return keyName(GatesKey + "." + ReleaseGateKey)
 }
 
 // RiskKeyName returns the full name of the gate.yaml mapping that holds the path risk ranking.

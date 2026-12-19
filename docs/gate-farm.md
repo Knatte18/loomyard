@@ -323,7 +323,9 @@ At each of its syncs, once a minute and at each change of the peer record, it co
 into `/var/lib/lymfarm-release`, which the peer setup script makes owned by the operator and readable by the farm user.
 It shares only a release that verifies against the key the machine trusts and whose `lym` is the installed one,
 so a dev build or a hand deploy shares nothing.
-A production deploy on a machine that holds the release key signs a release.
+A production deploy on a machine that holds the release key first runs the hub's `release` gate key,
+`lym gate test --wait --gate release`, with the `lym` it installed.
+It signs a release only when that call passes; when it fails, `lym` stays installed and no release is written.
 That release, or one the machine's peer service installs, so reaches the farm user's server within a minute.
 A deploy on a machine without the key signs no release,
 so the `lym` it installs is shared only when it matches a release the machine already holds.

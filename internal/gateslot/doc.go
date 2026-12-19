@@ -208,6 +208,8 @@
 // A Tier's `manual: true` keeps it out of a `lym gate test --upto` range.
 // A Tier's `gate.tiers.<tier>.diff_only: true` makes a gate key of scope all run it over the tests its change reaches.
 // A tier may not set it beside `gate.tiers.<tier>.carry: false`.
+// A Tier's `gate.tiers.<tier>.watch_paths` lists the paths whose change runs it at a key of scope card, diff or own.
+// ReleaseGateKey names the key the production deploy runs before it signs a release, which the template leaves out.
 // A Tier's `carry: false` keeps a green run from being carried over an unchanged tree.
 // A Tier's `gate.tiers.<tier>.counter` names a counter kind `internal/langtable` declares,
 // and its `gate.tiers.<tier>.results` the results format that kind reads, or none where the kind lets it be none.

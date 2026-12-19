@@ -5,6 +5,7 @@ package gateslot
 import (
 	"cmp"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"sort"
@@ -74,6 +75,23 @@ type Tier struct {
 	// DiffOnly makes a gate key of scope all run the tier over the tests its change reaches, never the whole tree.
 	// It fits a tier whose tests cost too much to run on every landing, such as one that reaches a network service.
 	DiffOnly bool
+	// WatchPaths are glob patterns, matched as gate.inert_paths patterns match, of the files whose change runs the tier.
+	// A gate key of scope card, diff or own runs the tier whole when the task's change touches such a file.
+	// Such a key runs none of it for any other change, unless the tier or the call keeps nothing carried.
+	// A key of scope all and a call without a gate key run it as any other tier.
+	// It fits a tier whose tests matter only when the code they test changes, such as a release's tests.
+	WatchPaths []string
+}
+
+// WatchedChange returns the first of paths, worktree-relative slash paths, that a pattern of WatchPaths matches.
+// It reports false when no pattern matches any of them.
+func (t Tier) WatchedChange(paths []string) (string, bool) {
+	for _, rel := range paths {
+		if matchesPattern(t.WatchPaths, rel) {
+			return rel, true
+		}
+	}
+	return "", false
 }
 
 // MemoryLimit returns the tier's memory cap in bytes, 0 for a tier with no cap of its own.
@@ -117,6 +135,7 @@ type tierFile struct {
 	MemoryMB       *int              `yaml:"memory_mb"`
 	Farm           *bool             `yaml:"farm"`
 	DiffOnly       bool              `yaml:"diff_only"`
+	WatchPaths     []string          `yaml:"watch_paths"`
 }
 
 // TestTimeoutPlaceholder is the tier command placeholder a run fills with the tier's TestTimeoutMin followed by `m`.
@@ -179,6 +198,11 @@ const FinalizeGateKey = "finalize"
 // AdoptGateKey is the name of the gate.yaml key of the hub's whole-tree check.
 // An adopt runs it before it holds the hub.
 const AdoptGateKey = "adopt"
+
+// ReleaseGateKey is the name of the gate.yaml key the production deploy runs before it signs a release.
+// A failed call refuses the release.
+// The template leaves the key out, so a hub that signs releases declares it.
+const ReleaseGateKey = "release"
 
 // Scope values a gate key may hold.
 const (
@@ -272,6 +296,7 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 		TestCache:   file.TestCache,
 		NoFarm:      file.Farm != nil && !*file.Farm,
 		DiffOnly:    file.DiffOnly,
+		WatchPaths:  file.WatchPaths,
 	}
 	if tier.Manual && number == 0 {
 		return Tier{}, refuse("manual", "true; want false, since tier0 is the tier a call with no tier flag runs")
@@ -324,6 +349,11 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 	}
 	if tier.DiffOnly && tier.NoCarry {
 		return Tier{}, refuse("diff_only", "true beside "+keyName("tiers."+key+".carry")+" false, which runs the tier whole; want one of the two dropped")
+	}
+	for _, pattern := range tier.WatchPaths {
+		if _, err := path.Match(pattern, ""); err != nil {
+			return Tier{}, refuse(TierWatchPathsLeaf, fmt.Sprintf("%q is malformed: %v; want path.Match patterns", pattern, err))
+		}
 	}
 	for _, covered := range tier.Covers {
 		if covered < 0 || covered >= number {

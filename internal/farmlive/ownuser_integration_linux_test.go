@@ -108,7 +108,7 @@ func awaitRestart(t *testing.T, ended <-chan error) {
 // TestAReleaseOfTheServersMachineInstallsOnTheMachineItServes deploys on the serving machine while its server runs.
 // The release then travels from the server to the sender, the way that no push of the sender's covers.
 func TestAReleaseOfTheServersMachineInstallsOnTheMachineItServes(t *testing.T) {
-	tiergate.Require(t, 1)
+	tiergate.Require(t, 5)
 	t.Parallel()
 	bin := lymbin.Build(t)
 	signer := netkit.Signer(1)
@@ -147,7 +147,7 @@ func TestAReleaseOfTheServersMachineInstallsOnTheMachineItServes(t *testing.T) {
 }
 
 func TestOwnUserFarmInstallsAReleaseAsItsMachineDoes(t *testing.T) {
-	tiergate.Require(t, 1)
+	tiergate.Require(t, 5)
 	t.Parallel()
 	bin := lymbin.Build(t)
 	build := buildIDOf(t, bin)

@@ -217,7 +217,7 @@ func heldSleep(name, marker string) string {
 // TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn drives one server through a release's whole route.
 // Its steps run in order, each on what the ones before it left.
 func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
-	tiergate.Require(t, 1)
+	tiergate.Require(t, 5)
 	t.Parallel()
 	r0 := lymbin.BuildWithLDFlags(t,
 		"-X github.com/Knatte18/loomyard/internal/buildinfo.Channel="+buildinfo.ChannelProduction)
@@ -531,7 +531,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 }
 
 func TestUpdate(t *testing.T) {
-	tiergate.Require(t, 1)
+	tiergate.Require(t, 5)
 	t.Parallel()
 	bin := lymbin.Build(t)
 	built := buildIDOf(t, bin)

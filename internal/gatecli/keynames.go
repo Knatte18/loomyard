@@ -27,6 +27,7 @@ const (
 	tierTimeoutMinLeaf = "timeout_min"
 	tierFilterLeaf     = "filter"
 	tierDiffOnlyLeaf   = gateslot.TierDiffOnlyLeaf
+	tierWatchPathsLeaf = gateslot.TierWatchPathsLeaf
 	tierResultsLeaf    = "results"
 	tierFarmLeaf       = "farm"
 )

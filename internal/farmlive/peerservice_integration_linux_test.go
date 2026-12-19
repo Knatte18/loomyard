@@ -202,7 +202,7 @@ func (m *peerMachine) stayLinked(t *testing.T) {
 }
 
 func TestAPeerServiceInstallsOnlyAVerifiedNewerProbedReleaseAndPushesTheOneItHolds(t *testing.T) {
-	tiergate.Require(t, 1)
+	tiergate.Require(t, 5)
 	t.Parallel()
 	bin := lymbin.BuildWithLDFlags(t, "-X github.com/Knatte18/loomyard/internal/buildinfo.Channel="+buildinfo.ChannelProduction)
 	commit := netkit.ProbedCommit(t, bin)

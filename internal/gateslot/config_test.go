@@ -554,6 +554,14 @@ inert_paths: ["*.md", "docs/*"]
 		},
 		{"test_cache on a vstest tier", baseKeys + `tiers: {tier0: {command: x, test_cache: true, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.test_cache": true, but the counter "vstest" keeps no test result cache; want counter go-json, or no test_cache` + fixIt},
 		{"diff_only beside carry false", baseKeys + `tiers: {tier0: {command: x, diff_only: true, carry: false, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.diff_only": true beside gate.tiers.tier0.carry false, which runs the tier whole; want one of the two dropped` + fixIt},
+		{
+			"watch_paths loads in order", baseKeys + `tiers: {tier0: {command: x, timeout_min: 5, counter: vstest}, tier5: {command: x, manual: true, watch_paths: ["lymnet/farm*/*", "*.sum"], timeout_min: 5, counter: vstest}}`,
+			hubWith(func(c *Config) {
+				c.Tiers["tier0"] = Tier{Command: "x", Parallel: 1, TimeoutMin: 5, Counter: "vstest", Slots: 1}
+				c.Tiers["tier5"] = Tier{Command: "x", Parallel: 1, TimeoutMin: 5, Counter: "vstest", Slots: 1, Manual: true, WatchPaths: []string{"lymnet/farm*/*", "*.sum"}}
+			}), "",
+		},
+		{"a malformed watch_paths pattern", baseKeys + `tiers: {tier0: {command: x, watch_paths: ["lymnet/["], timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.watch_paths": "lymnet/[" is malformed: syntax error in pattern; want path.Match patterns` + fixIt},
 		{"filter on a command with no {filter}", baseKeys + `tiers: {tier0: {command: x, filter: "A", timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.filter": set, but the command holds no {filter}; want {filter} in the command or no filter` + fixIt},
 		{
 			"test_timeout_min defaults or loads on a command with {test_timeout}", baseKeys + `tiers: {tier0: {command: "go test -timeout {test_timeout}", timeout_min: 30, counter: go-json}, tier1: {command: "go test -timeout {test_timeout}", test_timeout_min: 25, timeout_min: 30, counter: go-json}}`,
@@ -1001,20 +1009,22 @@ func TestConfig_Inert(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// A tier's watch_paths match as inert_paths do, so each row also holds the first path the patterns match as a tier's.
 	tests := []struct {
-		name      string
-		patterns  []string
-		paths     []string
-		wantInert []bool
-		wantAll   bool
+		name        string
+		patterns    []string
+		paths       []string
+		wantInert   []bool
+		wantAll     bool
+		wantWatched string
 	}{
-		{"a base-name pattern matches at any depth", []string{"*.md"}, []string{"docs/a.md", "a.md", "a.cs"}, []bool{true, true, false}, false},
-		{"a slash pattern matches the whole path", []string{"docs/*"}, []string{"docs/a.md", "src/docs/a.md"}, []bool{true, false}, false},
-		{"a malformed pattern matches nothing", []string{"[", "*.md"}, []string{"a.cs", "a.md"}, []bool{false, true}, false},
-		{"every path inert", []string{"*.md", "docs/*"}, []string{"a.md", "docs/b.png"}, []bool{true, true}, true},
-		{"one non-inert path among inert ones", []string{"*.md"}, []string{"a.md", "b.cs"}, []bool{true, false}, false},
-		{"an empty list is never all inert", nil, []string{"a.md"}, []bool{false}, false},
-		{"an empty path set is never all inert", []string{"*.md"}, nil, nil, false},
+		{"a base-name pattern matches at any depth", []string{"*.md"}, []string{"docs/a.md", "a.md", "a.cs"}, []bool{true, true, false}, false, "docs/a.md"},
+		{"a slash pattern matches the whole path", []string{"docs/*"}, []string{"src/docs/a.md", "docs/a.md"}, []bool{false, true}, false, "docs/a.md"},
+		{"a malformed pattern matches nothing", []string{"[", "*.md"}, []string{"a.cs", "a.md"}, []bool{false, true}, false, "a.md"},
+		{"every path inert", []string{"*.md", "docs/*"}, []string{"a.md", "docs/b.png"}, []bool{true, true}, true, "a.md"},
+		{"one non-inert path among inert ones", []string{"*.md"}, []string{"b.cs", "a.md"}, []bool{false, true}, false, "a.md"},
+		{"an empty list is never all inert", nil, []string{"a.md"}, []bool{false}, false, ""},
+		{"an empty path set is never all inert", []string{"*.md"}, nil, nil, false, ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1027,6 +1037,10 @@ func TestConfig_Inert(t *testing.T) {
 			}
 			if got := cfg.AllInert(tc.paths); got != tc.wantAll {
 				t.Errorf("AllInert(%q) = %v; want %v", tc.paths, got, tc.wantAll)
+			}
+			watched, ok := Tier{WatchPaths: tc.patterns}.WatchedChange(tc.paths)
+			if watched != tc.wantWatched || ok != (tc.wantWatched != "") {
+				t.Errorf("WatchedChange(%q) = %q, %v; want %q", tc.paths, watched, ok, tc.wantWatched)
 			}
 		})
 	}

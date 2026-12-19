@@ -87,6 +87,10 @@
 // On every key of scope `all`, one touching `gate.risk.high_paths` narrows none.
 // A change of inert files alone leaves every tier of the key that carries nothing to run, this one included.
 // It runs whole with no parent branch, when the share falls back, under `--no-carry` and when it takes no targets.
+// A key of scope `card`, `diff` or `own` runs a `gate.tiers.<tier>.watch_paths` tier only for a change it watches.
+// It runs the tier whole when the task's change touches a file a pattern matches, and runs no test of it otherwise.
+// A change that cannot be read runs it whole, and a key of scope `all` or explicit targets run it as any other tier.
+// Under `--no-carry` or a tier's `carry: false`, a key of scope `card`, `diff` or `own` runs it whole on any change.
 // A key of scope `marked` runs only the tests marked for it, as the Held tests section says.
 // Explicit `<targets>` beside `--gate` replace the key's scope, bar a key of scope `marked`, whose call they narrow.
 // Each run record carries the key as `gate_key`.

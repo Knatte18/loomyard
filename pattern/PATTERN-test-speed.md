@@ -3,9 +3,9 @@
 Tests stay fast: `tier0` is offline and spawns nothing, no test waits out a production duration,
 and tests run in parallel.
 
-## Five tiers
+## Six tiers
 
-The hub declares its tiers in `gate.yaml`, numbered `tier0` through `tier4`, and `lym gate test --tier <n>` runs one.
+The hub declares its tiers in `gate.yaml`, numbered `tier0` through `tier5`, and `lym gate test --tier <n>` runs one.
 
 | Tier | Needs | Costs |
 |---|---|---|
@@ -14,6 +14,7 @@ The hub declares its tiers in `gate.yaml`, numbered `tier0` through `tier4`, and
 | `tier2` | a real tmux server, no LLM | slower, runs in the keys that list it and by hand |
 | `tier3` | a real LLM session or a real desktop session | billed for an LLM, compiled by every gate and run by hand only |
 | `tier4` | the network and a real GitHub repository, no LLM | run by Finalize over the packages a landing's change reaches, as `gate.tiers.tier4.diff_only` sets |
+| `tier5` | what `tier1` needs, for the tests of a release: a built `lym` installed, updated, probed and served to a peer | run by the production deploy before it signs a release, by hand, and by a task key only for a change `gate.tiers.tier5.watch_paths` matches or under `--no-carry` |
 
 - A package builds one test binary that holds every tier's tests, and the tier is chosen at run time.
   `internal/testkit/tiergate` reads `LYM_TEST_TIER`, one tier (`1`) or a range up to a tier (`0-2`),
@@ -68,6 +69,7 @@ No site spells a tier list, a scope or a test command.
 | `pr-review` | PR-Review's gate over the agent's commits | `diff` |
 | `upkeep` | the board-tidy agent of the prime's dobby, on the main branch | `marked` |
 | `darn-guards` | Darn-Write's guard pass, each time its verify gate passes, and Weave's guard pass once its implementer is done; a failure goes to the row's cold gate fixer, never to the writer | `marked`, declared by the hub, since the template leaves the key out |
+| `release` | the production deploy, before it signs a release; a failed call refuses the release | `all`, declared by the hub, since the template leaves the key out |
 | By hand | the `tier3` tier | |
 
 ### No gate runs `tier3`
@@ -84,6 +86,21 @@ The hub sets `gate.tiers.tier4.manual` and `gate.tiers.tier4.diff_only`, and lis
 A `finalize` call then runs it over the impacted set of the diff from the merge base with the parent branch,
 so a landing that does not reach a `tier4` test's package runs none.
 A change on GitHub's side shows at the next landing that reaches the verb.
+
+### `tier5` runs at release
+
+`internal/farmlive`'s tests install, update and probe a built `lym` and serve it to a peer.
+They matter when a release goes out, and their package imports `internal/testkit/lymbin`, which puts it in nearly every impacted set.
+
+- The package's tests name `tier5`, and no other package's do.
+- The hub sets `gate.tiers.tier5.manual`, and lists `tier5` on the task keys of scope `card`, `diff` and `own` it wants to prove a farm change,
+  and on no key of scope `all` but `release`.
+- `gate.tiers.tier5.watch_paths` names the farm, release and peer code the tests reach, and the tests themselves.
+  A task key's call runs `tier5` whole when the change touches one of those paths, and runs no test of it otherwise.
+  A call under `--no-carry` runs it whole on any change.
+- The production deploy runs `lym gate test --wait --gate release` before it signs a release, and signs none when the call fails.
+- Bound: a change that breaks the farm through a path the patterns miss passes every task gate and Finalize,
+  and fails at the next release.
 
 ### Every gate run takes a slot
 
@@ -199,7 +216,10 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
   The tier guard does so through the `tiers` lint step.
 - A check that need not stop a task names `upkeep`:
   the dead-code guard of [PATTERN-test-only-code](PATTERN-test-only-code.md),
-  and every test that builds a real .NET project, whatever its package and whether or not it is watched.
+  and every test that builds a real .NET project, whatever its package and whether or not it is watched,
+  bar one in `tier5`.
+  Such a .NET test runs at a task key whose change touches a `gate.tiers.tier5.watch_paths` path, or under `--no-carry`.
+  That is accepted because a farm change must be proved before it lands.
   The dead-code guard names `darn-guards` beside it, so the guard pass runs it once per implementation,
   where a card gate would fail a card whose new function only a later card calls.
   The `upkeep` key's scope `marked` runs only the tests marked for it,
@@ -395,6 +415,8 @@ no rule asks to cover every path, case or edge.
 This section keeps only this repository's own parts.
 
 - A behavior is tested at the lowest tier its real modules run in.
+  The one exception is the release tests of [`tier5` runs at release](#tier5-runs-at-release),
+  which need what `tier1` needs and run in `tier5` because they matter at release, not on each change.
   An in-memory or temp-dir fixture of the module's own state, or a stand-in for something outside the repository,
   keeps it at `tier0`; such a behavior is never tested through a real hub.
   Another module is never faked to lower a tier:

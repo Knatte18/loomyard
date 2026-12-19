@@ -74,7 +74,7 @@ func probedReceiver(t *testing.T) receiver {
 }
 
 func TestAProbedReleaseIsInstalled(t *testing.T) {
-	tiergate.Require(t, 1)
+	tiergate.Require(t, 5)
 	t.Parallel()
 
 	t.Run("AVerifiedOfferIsFetchedAndInstalled", func(t *testing.T) {
