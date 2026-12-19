@@ -47,22 +47,17 @@ func reportCmd() *cobra.Command {
 		Short:       "total this machine's tier runs per slug, gate key and host",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `report reads this machine's tier run records, from the board's gate run directory inside a hub and the worktree's own outside every hub, and prints one row per slug, gate key and host, the machine the tiers ran on; a record that names no host counts as this machine's.
-A run that ended with no verdict counts apart, in no_verdict_runs, and adds nothing to the other totals.
-A row holds the tier runs, carried and partly carried tiers, summed slot wait and wall time, and the launch time with its share of the package time.
-partly_carried counts the tiers that ran only what no earlier pass covered, outside tier_runs; farm_first_runs the runs farm-first sent to a free farm slot unweighed.
-The build step's records count apart, in build_runs and build_seconds, and add nothing to tier_runs or wall_seconds.
-A record written after its call was cancelled counts only in abandoned_runs, abandoned_wait_seconds and abandoned_wall_seconds.
-A record from before --gate has no key and groups under its tier list and scope form, such as "tiers 0,1 all".
-After the rows, calls gives each gate call's slug, gate key, start, test counts and skipped_rerun_tests and _binaries by call_id, oldest first.
-tier_runs gives each tier run a row's tier_runs or partly_carried counts, in record order: its slug, gate key, call_id, tier, scope form, host, start and wall_seconds.
-Its cpu_seconds sums the CPU time of the record's package_costs, so it leaves out builds, vet and packages that print no cost line; a record with no package cost has none.
-slowest_tests gives per tier, slowest first, the slowest top-level tests of the newest run of scope all that measured each package, with that run's host and start.
-droppable_exemptions lists each gate.package_budget_exempt package that a whole-tree finalize call measured within gate.package_budget_sec, with the newest such time.
-package_costs gives each Go test package's baseline per tier inside a hub (raised_by: its rise), stated rises and newest cost.
-Inside a hub, fixers lists one row per slug of the rows and run row, such as Darn-Write, whose gate fixers that slug's runs kept.
-fixer_findings lists undecodable fixer records files and fixer directories of no run row.
+A row holds the tier runs, carried and partly carried tiers, slot wait, wall time and launch time.
+Runs with no verdict, cancelled calls and build steps count apart from those totals.
+calls gives each gate call's test counts, oldest first.
+tier_runs gives each tier run's host, start, wall_seconds and cpu_seconds.
+cpu_seconds sums the record's package_costs, so it leaves out builds, vet and packages that print no cost line.
+slowest_tests gives per tier the slowest top-level tests of the newest run of scope all that measured each package.
+droppable_exemptions lists each gate.package_budget_exempt package that a whole-tree finalize call measured within gate.package_budget_sec.
+package_costs gives each Go test package's baseline per tier inside a hub, its stated rises and its newest cost.
+Inside a hub, fixers tallies the gate fixers of each reported slug, and fixer_findings lists what that tally cannot read.
 --slug keeps one slug's records, and --since YYYY-MM-DD drops the records started, and the fixers spawned, before that day.
-The fixer tally reads the archive tags the records repository or its origin holds, fetching the commits only origin holds.
+The fixer tally fetches the commits only the records repository's origin holds.
 It takes no slot and changes no branch or tag.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {

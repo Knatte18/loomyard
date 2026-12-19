@@ -881,6 +881,9 @@
 // It reads this machine's run records through `gateslot.ReadRunRecords`.
 // The host is the machine a record names, or this machine's name for a record that names none,
 // so the timings of two machines never mix.
+// A record from before `--gate` has no key and groups under its tier list and scope form, such as `tiers 0,1 all`.
+// `--slug` keeps one slug's records, and `--since` drops the records started, and the fixers spawned, before its day.
+// `fixer_findings` lists the undecodable fixer records files and the fixer directories of no run row.
 // A row holds the tier runs, the carried tiers, the partly carried tiers, the summed wall time and slot wait,
 // and the launch time with its share.
 // A record with no verdict counts only in `no_verdict_runs`,
