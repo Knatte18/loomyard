@@ -163,9 +163,21 @@ func TestSmokeSelvage(t *testing.T) {
 			t.Fatalf("send-keys C-c to idle Selvage %s: %v", selvage, err)
 		}
 		// The shell answering a command typed after the Ctrl-C proves it survived;
-		// the quotes keep the typed text from containing the output it waits for.
-		sendKeysLine(t, tmuxPath, socket, selvage, `echo SURVI""VED`)
-		pollPaneContains(t, tmuxPath, socket, selvage, "SURVIVED", 10*time.Second)
+		// the empty subexpression keeps the typed text from containing the output it waits for.
+		// A key that reaches the shell while it still handles the Ctrl-C can be discarded,
+		// so the line is typed again until the shell answers it.
+		// No tail of the line opens a quote or a parenthesis that would swallow the next copy.
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			sendKeysLine(t, tmuxPath, socket, selvage, `echo SURVI$()VED`)
+			if paneEventuallyContains(t, tmuxPath, socket, selvage, "SURVIVED", 2*time.Second) {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("Selvage %s never answered a command typed after Ctrl-C within 10s; last capture:\n%s",
+					selvage, capturePane(t, tmuxPath, socket, selvage))
+			}
+		}
 		requireSelvageAlive(t, "after Ctrl-C at Selvage's idle prompt")
 
 		// Baseline: Selvage's own shell and whatever it has spawned before the foreground job starts.
@@ -176,19 +188,38 @@ func TestSmokeSelvage(t *testing.T) {
 		}
 		sendKeysLine(t, tmuxPath, socket, selvage, smokeReapLaunchCmd())
 
+		// The Ctrl-C waits until the job owns the pane's foreground under its own name.
+		// Sent while the shell's forked child has not yet run the job, it reaches a process that survives it,
+		// and the job then runs on.
+		// On Windows the job is a pwsh like Selvage's own shell, so the foreground name cannot tell them apart,
+		// and the wait is for a new descendant alone.
+		jobCommand := strings.Fields(smokeReapLaunchCmd())[0]
+		jobOwnsForeground := func() bool {
+			if runtime.GOOS == "windows" {
+				return true
+			}
+			out, err := execkit.Command(tmuxPath, "-L", socket, "display-message", "-p", "-t", selvage,
+				"#{pane_current_command}").Output()
+			if err != nil {
+				t.Fatalf("read Selvage %s's foreground command: %v", selvage, err)
+			}
+			return strings.TrimSpace(string(out)) == jobCommand
+		}
 		var jobPIDs []int
-		deadline := time.Now().Add(10 * time.Second)
+		deadline = time.Now().Add(10 * time.Second)
 		for {
-			for _, pid := range panePaneSubtree(t, tmuxPath, socket, session, selvage) {
-				if !before[pid] {
-					jobPIDs = append(jobPIDs, pid)
+			if jobOwnsForeground() {
+				for _, pid := range panePaneSubtree(t, tmuxPath, socket, session, selvage) {
+					if !before[pid] {
+						jobPIDs = append(jobPIDs, pid)
+					}
 				}
 			}
 			if len(jobPIDs) > 0 {
 				break
 			}
 			if time.Now().After(deadline) {
-				t.Fatalf("Selvage's foreground job never showed up as a new descendant within 10s")
+				t.Fatalf("Selvage's foreground job never showed up as a new descendant owning the foreground within 10s")
 			}
 			time.Sleep(100 * time.Millisecond)
 		}
