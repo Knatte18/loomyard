@@ -107,6 +107,7 @@ type LoopSpec struct {
 	// A loop that refuses before its first step never runs it.
 	// The loop's keeper also runs it once after it has started the loop process, whether or not that loop then refuses;
 	// only the loop's own run is skipped on a refusal.
+	// A loop that runs in its waiter's process never runs it, since that process is registered already as what it is.
 	OnStart func()
 	// OnExit runs once in runLoop after the stop is final, with the stop and the status file as it then reads, and before the envelope is written; nil is skipped.
 	// A loop that refuses before its first step, or that a terminating signal ends while it steps, never runs it.
@@ -117,8 +118,13 @@ type LoopSpec struct {
 	// Delivered is the path of the delivered record of a loop id, where a retired envelope of that loop lands.
 	Delivered func(loopID string) string
 	// Spawn starts the loop's keeper with the given command line after the executable.
-	// It returns a channel closed when the keeper exits; nil selects spawnLoop.
+	// It returns a channel closed when the keeper exits; nil selects spawnLoop, or the in-process loop under InProcess.
 	Spawn func(argv []string) (<-chan struct{}, error)
+	// InProcess runs a loop the waiter starts in the waiter's own process, with no keeper and no loop process.
+	// It suits a waiter that is itself a detached process of the run, which the run's ends signal as they would the loop.
+	// Such a loop and its waiter end together, so a loop the waiter finds already running is still adopted and waited on.
+	// It is not for Windows, where releasing the loop's named job ends the process that holds it.
+	InProcess bool
 	// Watch reports file events in dir for the named entries through the channel it returns, with the function that stops watching; nil selects fswatch.
 	// An error makes the waiter poll on its timer alone.
 	Watch func(dir string, names ...string) (<-chan struct{}, func(), error)
@@ -241,7 +247,9 @@ func (r childResult) ok() bool {
 	return r.full != nil && succeeded
 }
 
-// runLoop is the detached loop: it holds the loop lock and the named job for its life, records itself in the pid file, runs child steps until one stops the run, writes the loop's one envelope under loopID and prints it on out.
+// runLoop is the loop, run in a detached process of its own or in its waiter's.
+// It holds the loop lock and the named job for its life and records itself in the pid file.
+// It runs child steps until one stops the run, writes the loop's one envelope under loopID and prints it on out.
 // It returns the stop step's exit code.
 // argv is the child's command line after the executable, the loop's own without the flag that selects the loop.
 // A transient error gets one immediate re-step, unless LoopSpec.LeavesToDriver claims its class.

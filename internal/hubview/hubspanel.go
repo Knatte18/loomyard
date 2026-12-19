@@ -4,7 +4,6 @@ package hubview
 
 import (
 	"embed"
-	"html/template"
 	"io"
 	"slices"
 
@@ -30,7 +29,7 @@ var countedStates = []runfsm.State{
 //go:embed templates/hubs.html
 var hubsFiles embed.FS
 
-var hubsTemplate = template.Must(template.ParseFS(hubsFiles, "templates/hubs.html"))
+var hubsTemplate = parsedOnce(hubsFiles, "templates/hubs.html")
 
 // hubsPanel lists every live hub, whatever hub the page belongs to.
 type hubsPanel struct{}
@@ -86,7 +85,7 @@ func (hubsPanel) Render(w io.Writer, request PanelRequest) error {
 	for _, hub := range listed {
 		blocks = append(blocks, readHubBlock(hub))
 	}
-	markup, err := request.template("hubs.html", hubsTemplate)
+	markup, err := request.template("hubs.html", hubsTemplate())
 	if err != nil {
 		return err
 	}

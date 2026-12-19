@@ -7,7 +7,6 @@ import (
 	"cmp"
 	"embed"
 	"fmt"
-	"html/template"
 	"io"
 	"slices"
 	"strconv"
@@ -37,8 +36,7 @@ const rowsUnreadRefusal = "the recipe rows of %s do not read on this machine; " 
 var runRowsFiles embed.FS
 
 // runRowsTemplate executes runrows.html, which draws the strip of runs.html and the status line of inbox.html.
-var runRowsTemplate = template.Must(template.ParseFS(runRowsFiles,
-	"templates/runrows.html", "templates/runs.html", "templates/inbox.html"))
+var runRowsTemplate = parsedOnce(runRowsFiles, "templates/runrows.html", "templates/runs.html", "templates/inbox.html")
 
 // runRowsPanel shows the rows of the run the page's query selects.
 type runRowsPanel struct{}
@@ -122,7 +120,7 @@ func (runRowsPanel) Smallest() Size {
 // Render implements Panel.
 // A tile smaller than 8×4 draws no time axis, folds the earlier rows and folds the actions into a menu.
 func (runRowsPanel) Render(w io.Writer, request PanelRequest) error {
-	markup, err := request.template("runrows.html", runRowsTemplate)
+	markup, err := request.template("runrows.html", runRowsTemplate())
 	if err != nil {
 		return err
 	}

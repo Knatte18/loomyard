@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -76,6 +77,10 @@ once. It removes the park marker and the resume report on start.`,
 			}
 			ctx := cmd.Context()
 			registerRunProcess(c.location, c.location.WorktreeName, runproc.RoleDriver)
+			// The driver is a detached process of the run, so the loop it steps runs in it, with no keeper or loop process.
+			// Windows keeps the loop process.
+			// A teardown there ends a loop only through the loop's named job, and releasing that job ends the process holding it.
+			c.spec.Loop.InProcess = runtime.GOOS != "windows"
 			stale := []string{shedrun.ParkMarker(c.location, c.runID), shedrun.ResumeReport(c.location, c.runID)}
 			driveLock := sheddriver.DriveLock{
 				Path:        shedrun.DriverLock(c.location, c.runID),

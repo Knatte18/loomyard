@@ -7,7 +7,6 @@ import (
 	"cmp"
 	"embed"
 	"errors"
-	"html/template"
 	"io"
 	"path/filepath"
 	"slices"
@@ -46,7 +45,7 @@ const (
 //go:embed templates/gateruns.html
 var gateRunsFiles embed.FS
 
-var gateRunsTemplate = template.Must(template.ParseFS(gateRunsFiles, "templates/gateruns.html"))
+var gateRunsTemplate = parsedOnce(gateRunsFiles, "templates/gateruns.html")
 
 // farmQueue is the farm's queue as a hub's listener last mirrored it, with the farm machine the listener connects to.
 type farmQueue struct {
@@ -145,7 +144,7 @@ func (gateRunsPanel) Render(w io.Writer, request PanelRequest) error {
 			}
 		}
 	}
-	markup, err := request.template("gateruns.html", gateRunsTemplate)
+	markup, err := request.template("gateruns.html", gateRunsTemplate())
 	if err != nil {
 		return err
 	}

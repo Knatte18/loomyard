@@ -7,7 +7,6 @@ import (
 	"embed"
 	"errors"
 	"fmt"
-	"html/template"
 	"io"
 	"math"
 	"slices"
@@ -59,8 +58,8 @@ var costWindows = []int{7, 14, 30, 90}
 var costFiles embed.FS
 
 var (
-	costDailyTemplate = template.Must(template.ParseFS(costFiles, "templates/costdaily.html"))
-	costLiveTemplate  = template.Must(template.ParseFS(costFiles, "templates/costlive.html"))
+	costDailyTemplate = parsedOnce(costFiles, "templates/costdaily.html")
+	costLiveTemplate  = parsedOnce(costFiles, "templates/costlive.html")
 )
 
 // CostFacts is what the cost panels draw: the window's spend by UTC day and the sessions whose cost is unknown.
@@ -261,7 +260,7 @@ func (costDailyPanel) Render(w io.Writer, request PanelRequest) error {
 			page.UndatedLabel = countSessions(facts.Undated) + " with no day"
 		}
 	}
-	markup, err := request.template("costdaily.html", costDailyTemplate)
+	markup, err := request.template("costdaily.html", costDailyTemplate())
 	if err != nil {
 		return err
 	}
@@ -404,7 +403,7 @@ func (costLivePanel) Render(w io.Writer, request PanelRequest) error {
 		page.Count = countSessions(len(facts.Unknown)) + " of unknown cost"
 		page.Groups, page.Sessions = unknownGroups(request, facts.Unknown)
 	}
-	markup, err := request.template("costlive.html", costLiveTemplate)
+	markup, err := request.template("costlive.html", costLiveTemplate())
 	if err != nil {
 		return err
 	}

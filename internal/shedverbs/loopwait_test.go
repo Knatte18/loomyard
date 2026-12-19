@@ -412,14 +412,30 @@ func TestUntilStop_EnvelopeCurrency(t *testing.T) {
 		history      int
 		wantDeliver  bool
 		wantRetireTo string
+		// inProcess runs the fresh loop in the waiter's own process instead of through the fake spawn.
+		inProcess bool
+		// panics makes the in-process loop panic in its exit hook, before it writes its envelope.
+		panics bool
 	}{
 		{name: "a current envelope is delivered, then retired with its leftover pid file", status: shedengine.StateBlocked, producer: "B", history: 1, wantDeliver: true},
 		{name: "an envelope the run has moved past is retired and a fresh loop spawned", status: shedengine.StateBlocked, producer: "B", history: 2},
 		{name: "a halt envelope is stale once the file reads running again", status: shedengine.StateRunning, producer: "B", history: 1},
+		{name: "a fresh loop run in the waiter's own process spawns nothing and runs no start hook", status: shedengine.StateBlocked, producer: "B", history: 2, inProcess: true},
+		{name: "a panic of a loop run in the waiter's own process is reported as a gone loop, and the waiter lives", status: shedengine.StateBlocked, producer: "B", history: 2, inProcess: true, panics: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWaitWorld(t, halting(shedengine.StateDone, "", 3))
+			wantSpawned := 1
+			if tt.inProcess {
+				w.spec.Loop.Spawn = nil
+				w.spec.Loop.InProcess = true
+				w.spec.Loop.OnStart = func() { t.Error("the loop run in the waiter's process ran its start hook") }
+				wantSpawned = 0
+			}
+			if tt.panics {
+				w.spec.Loop.OnExit = func(LoopStop, shedengine.Status) { panic("boom") }
+			}
 			stale := envelopeAt(shedengine.Status{CurrentProducer: "B", State: shedengine.StateBlocked, History: historyOf(1)})
 			if err := writeLoopEnvelopeFile(w.spec.Loop.EnvelopePath, "old-1", stale); err != nil {
 				t.Fatalf("write the envelope: %v", err)
@@ -433,8 +449,20 @@ func TestUntilStop_EnvelopeCurrency(t *testing.T) {
 				if code != 0 || loopOf(t, env)["state"] != "blocked" || len(w.spawnedIDs()) != 0 {
 					t.Errorf("exit/loop/spawned = %d/%v/%v; want the stored envelope delivered with no spawn", code, env["loop"], w.spawnedIDs())
 				}
-			} else if code != 0 || loopOf(t, env)["state"] != "done" || len(w.spawnedIDs()) != 1 {
-				t.Errorf("exit/loop/spawned = %d/%v/%v; want a fresh loop's done envelope", code, env["loop"], w.spawnedIDs())
+			} else if tt.panics {
+				detail, _ := loopOf(t, env)["detail"].(string)
+				wantMark := fmt.Sprintf("process %d panicked in the waiter's process: boom", os.Getpid())
+				if code != 1 || env["kind"] != KindInterrupted || !strings.Contains(detail, wantMark) {
+					t.Errorf("exit/kind/detail = %d/%v/%q; want an interrupted stop carrying %q", code, env["kind"], detail, wantMark)
+				}
+			} else if code != 0 || loopOf(t, env)["state"] != "done" || len(w.spawnedIDs()) != wantSpawned {
+				t.Errorf("exit/loop/spawned = %d/%v/%v; want a fresh loop's done envelope from %d spawns", code, env["loop"], w.spawnedIDs(), wantSpawned)
+			}
+			if tt.inProcess {
+				log, err := os.ReadFile(w.spec.Loop.LogPath)
+				if err != nil || !strings.HasPrefix(string(log), loopLogMarkPrefix) || !strings.Contains(string(log), " "+loopStartingMark+"\n") {
+					t.Errorf("loop log = %q, %v; want it opening with the in-process loop's starting mark", log, err)
+				}
 			}
 			if retired, found := readLoopEnvelopeFile(w.spec.Loop.Delivered("old-1")); !found || !bytes.Equal(retired.Envelope, stale[:len(stale)-1]) {
 				t.Errorf("delivered record of old-1 = %q, found %v; want the stored envelope", retired.Envelope, found)
@@ -752,7 +780,7 @@ func TestUntilStop_DeadLoopStopsLoopExited(t *testing.T) {
 				name:         "StartingMarkWithNoExitMark_SaysWhyNotRecorded",
 				loopLog:      "lym shed: loop dead-1 starting\n",
 				wantProducer: "A",
-				wantCause:    "; step A was in flight; loop exit: not recorded, since no process marked the loop's exit, as after a kill of the loop and its keeper that no process can catch or a stop of the machine",
+				wantCause:    "; step A was in flight; loop exit: not recorded, since no process marked the loop's exit, as after a kill of the loop and any keeper of it that no process can catch or a stop of the machine",
 				wantFile:     func(w *waitWorld) string { return w.spec.Loop.LogPath },
 			},
 			{
@@ -773,7 +801,7 @@ func TestUntilStop_DeadLoopStopsLoopExited(t *testing.T) {
 				wantProducer:   "A",
 				wantCause: "; step A was in flight; loop exit: not recorded, since no process marked the loop's exit" +
 					", and the machine has not booted since the loop started" +
-					", so a kill of the loop and its keeper that no process can catch likely ended it, as by SIGKILL or the out-of-memory killer",
+					", so a kill of the loop and any keeper of it that no process can catch likely ended it, as by SIGKILL or the out-of-memory killer",
 				wantFile: func(w *waitWorld) string { return w.spec.Loop.LogPath },
 			},
 			{
@@ -781,7 +809,7 @@ func TestUntilStop_DeadLoopStopsLoopExited(t *testing.T) {
 				loopLog:        "lym shed: loop dead-1 starting\n",
 				recordedBootID: "boot-a",
 				wantProducer:   "A",
-				wantCause:      "; step A was in flight; loop exit: not recorded, since no process marked the loop's exit, as after a kill of the loop and its keeper that no process can catch or a stop of the machine",
+				wantCause:      "; step A was in flight; loop exit: not recorded, since no process marked the loop's exit, as after a kill of the loop and any keeper of it that no process can catch or a stop of the machine",
 				wantFile:       func(w *waitWorld) string { return w.spec.Loop.LogPath },
 			},
 			{
@@ -790,7 +818,7 @@ func TestUntilStop_DeadLoopStopsLoopExited(t *testing.T) {
 					"lym shed: loop dead-1 reconciled the steps whose process is gone: stopped shuttle runs: a:1:plan\n",
 				wantProducer: "A",
 				wantCause: "; step A was in flight; loop exit: not recorded, since no process marked the loop's exit" +
-					", as after a kill of the loop and its keeper that no process can catch or a stop of the machine" +
+					", as after a kill of the loop and any keeper of it that no process can catch or a stop of the machine" +
 					"; loop marks: lym shed: loop dead-1 reconciled the steps whose process is gone: stopped shuttle runs: a:1:plan",
 				wantFile: func(w *waitWorld) string { return w.spec.Loop.LogPath },
 			},

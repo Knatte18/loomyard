@@ -5,7 +5,6 @@ package hubview
 import (
 	"cmp"
 	"embed"
-	"html/template"
 	"io"
 	"slices"
 
@@ -17,7 +16,7 @@ const runHaltsPanelName = "run-halts"
 //go:embed templates/runhalts.html
 var runHaltsFiles embed.FS
 
-var runHaltsTemplate = template.Must(template.ParseFS(runHaltsFiles, "templates/runhalts.html"))
+var runHaltsTemplate = parsedOnce(runHaltsFiles, "templates/runhalts.html")
 
 // runHaltsPanel lists the halts of the run the page's query selects.
 type runHaltsPanel struct{}
@@ -41,7 +40,7 @@ func (runHaltsPanel) Smallest() Size {
 // Render implements Panel.
 // The panel has one rendering, whatever its tile.
 func (runHaltsPanel) Render(w io.Writer, request PanelRequest) error {
-	markup, err := request.template("runhalts.html", runHaltsTemplate)
+	markup, err := request.template("runhalts.html", runHaltsTemplate())
 	if err != nil {
 		return err
 	}

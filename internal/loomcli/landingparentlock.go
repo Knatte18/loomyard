@@ -95,9 +95,11 @@ func holdsParentLock(store *parentlock.Store, slug string) func() bool {
 }
 
 // loopLockOwner returns the seam that names the parent lock's owner for the run runID of the worktree l.
-// The process is the run's detached loop when its pid record names a live loop,
-// so the lock follows the loop across its step children;
-// otherwise it is the calling step process, so a step run outside a loop holds the lock only while it lives.
+// When the run's pid record names a live loop, the process is the one that record names.
+// That is the waiter's own process for a loop run in its waiter.
+// The lock so follows the loop across its step children.
+// With no live loop recorded it is the calling step process.
+// A step run outside a loop therefore holds the lock only while it lives.
 // The teardown's mark in the pid file names no loop.
 func loopLockOwner(l *lymcwd.Location, runID string) func() (parentlock.Owner, error) {
 	return func() (parentlock.Owner, error) {

@@ -4,7 +4,8 @@
 //
 // A page is a layout of tiles on a grid of 12 columns, and each tile shows a panel.
 // A panel is one template and one handler.
-// It states the smallest tile it fits and renders itself into a tile of a given size.
+// Each template, and the markdown renderer, is built at its first use, so a lym process that serves no page holds none.
+// A panel states the smallest tile it fits and renders itself into a tile of a given size.
 // Its filter and sort are read from the page's query.
 //
 // A Hub carries a reader of its runs, which the CLI layer builds, since a run's records are found from the hub's prime.

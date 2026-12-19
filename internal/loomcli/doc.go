@@ -310,6 +310,8 @@
 // `lym loom drive` is the hidden role verb that drives a go-seeded run, spawned by start, resume and a hand-over.
 // It mounts `internal/sheddriver` with loom's seams, whose loop, rule table, hand-back and tackler govern it.
 // It holds the run's driver lock for its whole life, so a settling driver reads as live and a second driver refuses.
+// Except on Windows, the step loop it starts runs in the driver's own process,
+// so a Go-driven run keeps no keeper or loop process beside its driver.
 // The driver's detached stdout and stderr go to the driver log, never to start's output.
 // A driver spawned by a session of another hub, as a run session of a sandbox's owning hub is, gets no strand name.
 // So the driver acts as no session of that other hub; a driver spawned from the run's own hub keeps its spawner's.

@@ -39,7 +39,7 @@ const (
 //go:embed templates/board.html
 var boardFiles embed.FS
 
-var boardTemplate = template.Must(template.ParseFS(boardFiles, "templates/board.html"))
+var boardTemplate = parsedOnce(boardFiles, "templates/board.html")
 
 // boardPanel shows the page hub's open projects and their entries.
 type boardPanel struct{}
@@ -229,7 +229,7 @@ func (boardPanel) Render(w io.Writer, request PanelRequest) error {
 			page.Hold = answer.refusal
 		}
 	}
-	markup, err := request.template("board.html", boardTemplate)
+	markup, err := request.template("board.html", boardTemplate())
 	if err != nil {
 		return err
 	}

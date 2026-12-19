@@ -38,7 +38,8 @@ func runLockIdentity(loc *lymcwd.Location, runID string) parentlock.Owner {
 }
 
 // selfLockOwner returns the seam naming the calling process as owner of the run runID of the worktree loc.
-// The owner is read at call time: the loop's hooks run in the loop process, so the owner they name is the loop.
+// The owner is read at call time: the loop's hooks run in the loop's process, so the owner they name is the loop.
+// That process is the waiter's own for a loop run in its waiter.
 func selfLockOwner(loc *lymcwd.Location, runID string) func() parentlock.Owner {
 	return func() parentlock.Owner {
 		owner := runLockIdentity(loc, runID)

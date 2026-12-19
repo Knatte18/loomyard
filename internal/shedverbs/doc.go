@@ -74,6 +74,11 @@
 // anything else spawns a loop and follows it.
 // The spawned keeper outlives the waiter and catches SIGINT, SIGTERM and SIGHUP,
 // so a signal that ends the run's processes ends the keeper only through the loop's end.
+// Under Spec.Loop.InProcess a waiter runs a loop it starts in its own process instead.
+// No keeper and no loop process then run.
+// That suits a waiter that is a detached process of the run itself, as a Go driver's own process is.
+// Such a loop marks its start in the loop log, never runs Spec.Loop.OnStart, and keeps the waiter's beat while it steps.
+// A loop it finds already running, as one an older build spawned, is still adopted and waited on.
 // DetachedLoopID reads the loop id from the hidden --loop-keeper and --loop-detached flags.
 // A waiter treats a loop it spawned as starting until its keeper exits,
 // so a free lock seen before the new loop took it never reads as a gone loop.
@@ -104,7 +109,7 @@
 // Every such end marks its reason in the loop log, with marks opening "lym shed: loop <loop id> ".
 // The loop appends a finished child's output to the loop log, each line opening "lym shed: step <trace id> output: ".
 //
-// Spec.Loop.OnStart runs once in the loop and once in its keeper.
+// Spec.Loop.OnStart runs once in the loop and once in its keeper, and never for a loop run in its waiter's process.
 // The arming module registers them there as run processes.
 // This package never imports the owner record.
 // Spec.Loop.OnWake runs on every wake of the child watch, and with a zero idle window it never kills the child.

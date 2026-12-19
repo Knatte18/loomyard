@@ -6,7 +6,6 @@ import (
 	"embed"
 	"errors"
 	"fmt"
-	"html/template"
 	"net/http"
 	"os"
 	"slices"
@@ -26,7 +25,7 @@ const accountWarnPercent = 80
 //go:embed templates/header.html
 var headerFiles embed.FS
 
-var headerTemplate = template.Must(template.ParseFS(headerFiles, "templates/header.html"))
+var headerTemplate = parsedOnce(headerFiles, "templates/header.html")
 
 // HeaderFacts is what a hub's header shows of the hub's prime.
 type HeaderFacts struct {
@@ -197,7 +196,7 @@ func (s *Server) serveHeader(w http.ResponseWriter, r *http.Request) {
 	if run, found := s.flight(hub.Shortname + "/" + actionTenting); found {
 		page.Tenting = statusOf(run, now, hub.Shortname, actionTenting)
 	}
-	markup, err := PanelRequest{dev: s.dev}.template("header.html", headerTemplate)
+	markup, err := PanelRequest{dev: s.dev}.template("header.html", headerTemplate())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -213,7 +212,7 @@ func (s *Server) serveAutonomy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer := func(status int, line autonomyStatus) {
-		writeFragment(w, status, headerTemplate, "autonomy-status", line)
+		writeFragment(w, status, headerTemplate(), "autonomy-status", line)
 	}
 	level := stopclass.Level(r.PostFormValue("level"))
 	if !slices.Contains(stopclass.Levels(), level) {

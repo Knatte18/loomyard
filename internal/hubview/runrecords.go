@@ -21,7 +21,7 @@ const runRecordsPanelName = "run-records"
 //go:embed templates/runrecords.html
 var runRecordsFiles embed.FS
 
-var runRecordsTemplate = template.Must(template.ParseFS(runRecordsFiles, "templates/runrecords.html"))
+var runRecordsTemplate = parsedOnce(runRecordsFiles, "templates/runrecords.html")
 
 // RunRecord is one tracked record of a run: one it wrote, or one a row of its recipe has yet to write.
 type RunRecord struct {
@@ -79,7 +79,7 @@ func (runRecordsPanel) Smallest() Size {
 // Render implements Panel.
 // A tile narrower than four columns shows one line per group, which opens its first written record.
 func (runRecordsPanel) Render(w io.Writer, request PanelRequest) error {
-	markup, err := request.template("runrecords.html", runRecordsTemplate)
+	markup, err := request.template("runrecords.html", runRecordsTemplate())
 	if err != nil {
 		return err
 	}

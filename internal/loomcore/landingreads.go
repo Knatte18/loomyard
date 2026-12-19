@@ -91,7 +91,7 @@ func RowEntryIndex(producers []string, row string) int {
 	return 0
 }
 
-// HoldsLockAsLoop reports whether the parent lock is taken as the run's detached loop rather than the calling process.
+// HoldsLockAsLoop reports whether the parent lock is taken as the run's loop process rather than the calling process.
 // It is the loop when its pid record read, names a loop other than the teardown's mark, and that loop is alive.
 // Taking the lock as the loop lets it follow the loop across the loop's step children.
 // loopAlive is asked only once the record names a loop.

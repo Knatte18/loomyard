@@ -6,7 +6,6 @@ import (
 	"cmp"
 	"embed"
 	"fmt"
-	"html/template"
 	"io"
 	"slices"
 	"time"
@@ -61,7 +60,7 @@ var inboxKinds = []inboxKindEntry{
 //go:embed templates/inbox.html
 var inboxFiles embed.FS
 
-var inboxTemplate = template.Must(template.ParseFS(inboxFiles, "templates/inbox.html"))
+var inboxTemplate = parsedOnce(inboxFiles, "templates/inbox.html")
 
 // InboxItem is one item of a hub's attention inbox.
 type InboxItem struct {
@@ -343,7 +342,7 @@ func (inboxPanel) Render(w io.Writer, request PanelRequest) error {
 	if err != nil {
 		cause = "the runs of this hub cannot be read: " + err.Error()
 	}
-	markup, parseErr := request.template("inbox.html", inboxTemplate)
+	markup, parseErr := request.template("inbox.html", inboxTemplate())
 	if parseErr != nil {
 		return parseErr
 	}

@@ -318,6 +318,9 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 			// Seeding must never block a command from running, regardless of its outcome.
 			seedStencils(cmd)
 			clihelp.UseReadableOutput(cmd, clihelp.WriterIsTerminal)
+			if !testing.Testing() {
+				writeStartHeapReportAndExit(cmd)
+			}
 			return nil
 		},
 	}

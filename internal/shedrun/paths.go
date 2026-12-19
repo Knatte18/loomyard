@@ -632,7 +632,7 @@ func LandLock(l *lymcwd.Location) string {
 }
 
 // LoopLock returns the path to the loop's liveness lock, loop.lock under StepsDir(l, runID).
-// The detached loop holds it for its whole life.
+// The loop holds it for its whole life.
 func LoopLock(l *lymcwd.Location, runID string) string {
 	return filepath.Join(StepsDir(l, runID), "loop.lock")
 }
@@ -643,7 +643,8 @@ func LoopPIDFile(l *lymcwd.Location, runID string) string {
 }
 
 // LoopLog returns the path to loop.log under StepsDir(l, runID).
-// The file holds the stdout and stderr of the detached loop and its keeper.
+// The file holds the marks written about a loop and its children's output,
+// and the stdout and stderr of a detached loop and its keeper.
 func LoopLog(l *lymcwd.Location, runID string) string {
 	return filepath.Join(StepsDir(l, runID), "loop.log")
 }

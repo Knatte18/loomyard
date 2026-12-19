@@ -8,7 +8,6 @@ package hubview
 import (
 	"embed"
 	"fmt"
-	"html/template"
 	"io"
 	"path/filepath"
 	"slices"
@@ -38,7 +37,7 @@ var throttleDurations = []time.Duration{time.Hour, 2 * time.Hour, 4 * time.Hour,
 //go:embed templates/farm.html templates/inbox.html
 var farmFiles embed.FS
 
-var farmTemplate = template.Must(template.ParseFS(farmFiles, "templates/farm.html", "templates/inbox.html"))
+var farmTemplate = parsedOnce(farmFiles, "templates/farm.html", "templates/inbox.html")
 
 // FarmFacts is what a hub's farm panel shows of the hub's settings and of this machine's farm machines.
 // The zero FarmFacts is that of a machine with no peer that no farm machine is paired with.
@@ -155,7 +154,7 @@ func (farmPanel) Render(w io.Writer, request PanelRequest) error {
 		PairUser:  lymdirs.FarmUserName,
 		ActionURL: hubURL(request.Hub.Shortname) + "/a",
 	}
-	markup, err := request.template("farm.html", farmTemplate)
+	markup, err := request.template("farm.html", farmTemplate())
 	if err != nil {
 		return err
 	}

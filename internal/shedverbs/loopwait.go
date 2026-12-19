@@ -1,5 +1,6 @@
-// loopwait.go implements the --until-stop invocation: the waiter that starts or follows the detached loop and prints its envelope, and the stop it reports for a loop that is gone.
-// The loop itself, which the waiter spawns, is runLoop in loop.go.
+// loopwait.go implements the --until-stop invocation: the waiter that starts or follows the loop and prints its envelope.
+// It also reports the stop for a loop that is gone.
+// The loop itself, which the waiter spawns or runs in its own process, is runLoop in loop.go.
 
 package shedverbs
 
@@ -13,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -103,8 +105,9 @@ type loopWaitResult struct {
 	record LoopPIDRecord
 }
 
-// runUntilStop is the --until-stop invocation: it prints the one envelope of the run's loop, starting the detached loop first when none runs.
-// argv is the command line a loop's child steps run, which the detached loop receives with the flags that select it.
+// runUntilStop is the --until-stop invocation: it prints the one envelope of the run's loop.
+// When no loop runs it starts one first, detached, or in its own process under LoopSpec.InProcess.
+// argv is the command line a loop's child steps run, which a detached loop receives with the flags that select it.
 // It first reads the loop lock, the pid file and the envelope file:
 // a free lock beside the teardown's mark, or beside a pid file and no envelope, reports a dead loop;
 // a held lock follows the loop the pid file names, or waits for a pid file;
@@ -146,6 +149,10 @@ func runUntilStop(ctx context.Context, spec *Spec, argv []string, out io.Writer)
 			continue
 		default:
 			loopID := logger.NewTraceID()
+			if loop.Spawn == nil && loop.InProcess {
+				follow = loopFollow{id: loopID, spawned: runLoopInProcess(ctx, spec, loopID, argv, &beatFailures)}
+				break
+			}
 			spawn := loop.Spawn
 			if spawn == nil {
 				spawn = func(spawnArgv []string) (<-chan struct{}, error) { return spawnLoop(ctx, spec, loopID, spawnArgv) }
@@ -227,6 +234,61 @@ func spawnLoop(ctx context.Context, spec *Spec, loopID string, argv []string) (<
 	return exited, nil
 }
 
+// runLoopInProcess runs loop loopID in the waiter's own process to its end.
+// It returns a closed channel, the exit of a spawn that has ended.
+// argv is the command line of the loop's child steps after the executable.
+// It marks the loop's start in the loop log, as a spawn does.
+// While the loop steps it rewrites the waiter's beat once per waitPollCeiling.
+// A failed write is logged through beatFailures.
+// The loop runs without LoopSpec.OnStart.
+// A panic outside the loop's stepping is recovered and marked in the loop log as the exit of the loop's process,
+// so the waiter reports the loop as one gone without an envelope.
+// A panic of a goroutine the loop starts through its context is marked the same way and raised again,
+// so it ends the process and a later waiter finds the mark.
+func runLoopInProcess(ctx context.Context, spec *Spec, loopID string, argv []string, beatFailures *logger.Episode) <-chan struct{} {
+	loop := spec.Loop
+	appendLoopLogMark(loop.LogPath, loopLogMark(loopID, loopStartingMark))
+	logger.Info("shed: the loop runs in the waiter's process", "loop_id", loopID, "pid", os.Getpid(), "log", loop.LogPath)
+	stopBeat := make(chan struct{})
+	beatStopped := make(chan struct{})
+	gopanic.Go(ctx, func() {
+		defer close(beatStopped)
+		for {
+			timer := time.NewTimer(waitPollCeiling)
+			select {
+			case <-stopBeat:
+				timer.Stop()
+				return
+			case <-timer.C:
+				writeBeat(loop.BeatPath, beatFailures)
+			}
+		}
+	})
+	inProcess := *spec
+	inProcess.Loop.OnStart = nil
+	markPanic := func(recovered any, stack []byte) {
+		logger.Error("shed: the loop panicked in the waiter's process", "loop_id", loopID, "panic", fmt.Sprint(recovered), "stack", string(stack))
+		appendLoopLogMark(loop.LogPath, loopLogMark(loopID, fmt.Sprintf("process %d panicked in the waiter's process: %v", os.Getpid(), recovered)))
+	}
+	loopCtx := gopanic.WithCatcher(ctx, func(recovered any, stack []byte) {
+		markPanic(recovered, stack)
+		panic(recovered)
+	})
+	func() {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				markPanic(recovered, debug.Stack())
+			}
+		}()
+		runLoop(loopCtx, &inProcess, loopID, argv, io.Discard)
+	}()
+	close(stopBeat)
+	<-beatStopped
+	ended := make(chan struct{})
+	close(ended)
+	return ended
+}
+
 // loopLogMarkPrefix opens every line lym writes into the loop log about a loop's process, as opposed to the output of the loop and its children.
 const loopLogMarkPrefix = "lym shed: loop "
 
@@ -246,7 +308,7 @@ func loopLogMark(loopID, text string) string {
 // It reads the loop log at loop.LogPath after that loop's last starting mark.
 // The first clause lists the marks lym wrote about the loop's processes.
 // Such marks include a terminating signal the loop received, the reason it ended without an envelope,
-// and the exit statuses of the loop and its keeper.
+// and the exit statuses of the loop and of any keeper it has.
 // A mark about the steps the loop reconciled at its start is no exit record, so it does not count as one.
 // With no exit mark it says the exit is not recorded and why:
 // the log holds no starting mark of the loop, or no process marked the exit.
@@ -288,7 +350,7 @@ func loopExitEvidence(loop LoopSpec, loopID, bootID string) string {
 }
 
 // unmarkedExitCause returns the clause naming what ended a loop whose exit no process marked.
-// No process can mark a stop of the machine, nor a kill of both the loop and its keeper by a signal no process catches.
+// No process can mark a stop of the machine, nor a kill of the loop and any keeper of it by a signal no process catches.
 // recordedBootID is the id of the boot the loop started in.
 // A machine whose boot id now differs from it has booted since, which names the stop.
 // One whose id equals it has not, which names the kill.
@@ -299,9 +361,9 @@ func unmarkedExitCause(loop LoopSpec, recordedBootID string) string {
 		if current != recordedBootID {
 			return ", and the machine has booted since the loop started, so a stop of the machine likely ended it"
 		}
-		return ", and the machine has not booted since the loop started, so a kill of the loop and its keeper that no process can catch likely ended it, as by SIGKILL or the out-of-memory killer"
+		return ", and the machine has not booted since the loop started, so a kill of the loop and any keeper of it that no process can catch likely ended it, as by SIGKILL or the out-of-memory killer"
 	}
-	return ", as after a kill of the loop and its keeper that no process can catch or a stop of the machine"
+	return ", as after a kill of the loop and any keeper of it that no process can catch or a stop of the machine"
 }
 
 // currentBootID returns the id of the machine's current boot through loop.BootID, or proc.BootID when that is nil.

@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/gopanic"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 )
@@ -196,7 +197,8 @@ func waitForChild(ctx context.Context, loop LoopSpec, child Child, started time.
 		found bool
 	}
 	outcome := make(chan idleOutcome, 1)
-	go func() {
+	// The watch runs the loop's hooks, so its panic goes to the catcher ctx carries.
+	gopanic.Go(ctx, func() {
 		kill, found := watchIdle(watchCtx, idleWatch{
 			TraceID:    traceID,
 			Started:    started,
@@ -210,7 +212,7 @@ func waitForChild(ctx context.Context, loop LoopSpec, child Child, started time.
 			Pause:      loop.Pause,
 		})
 		outcome <- idleOutcome{kill, found}
-	}()
+	})
 
 	select {
 	case err := <-waitDone:

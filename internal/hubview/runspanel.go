@@ -8,7 +8,6 @@ import (
 	"cmp"
 	"embed"
 	"fmt"
-	"html/template"
 	"io"
 	"net/url"
 	"slices"
@@ -80,7 +79,7 @@ var runsColumns = []runsColumn{
 //go:embed templates/runs.html
 var runsFiles embed.FS
 
-var runsTemplate = template.Must(template.ParseFS(runsFiles, "templates/runs.html"))
+var runsTemplate = parsedOnce(runsFiles, "templates/runs.html")
 
 // runsPanel lists the runs of the page's hub.
 type runsPanel struct{}
@@ -181,7 +180,7 @@ func (runsPanel) Render(w io.Writer, request PanelRequest) error {
 		}
 		lines = append(lines, line)
 	}
-	markup, err := request.template("runs.html", runsTemplate)
+	markup, err := request.template("runs.html", runsTemplate())
 	if err != nil {
 		return err
 	}

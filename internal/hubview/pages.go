@@ -7,12 +7,14 @@ import (
 	"embed"
 	"fmt"
 	"html/template"
+	"io/fs"
 	"maps"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -22,7 +24,13 @@ import (
 //go:embed templates/frame.html templates/auth.html templates/refusal.html templates/record.html
 var pageFiles embed.FS
 
-var pageTemplates = template.Must(template.ParseFS(pageFiles, "templates/*.html"))
+var pageTemplates = parsedOnce(pageFiles, "templates/*.html")
+
+// parsedOnce returns the parse of the patterns of files as a set the first call makes and every later call returns.
+// A process that renders no page so never parses a template, and holds none of them.
+func parsedOnce(files fs.FS, patterns ...string) func() *template.Template {
+	return sync.OnceValue(func() *template.Template { return template.Must(template.ParseFS(files, patterns...)) })
+}
 
 // The parameters of a panel's route that describe its tile; every other one is the page's own.
 const (
@@ -113,7 +121,7 @@ func filterURL(request PanelRequest, set map[string]string) string {
 // writePage answers status with the page that the template of the given name renders from data.
 // The template is the embedded one, or in dev mode the one of dev's directory.
 func writePage(w http.ResponseWriter, dev *devFiles, status int, name string, data any) {
-	templates, err := dev.parse(name, pageTemplates)
+	templates, err := dev.parse(name, pageTemplates())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

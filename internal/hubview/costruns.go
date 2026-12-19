@@ -7,7 +7,6 @@ import (
 	"cmp"
 	"embed"
 	"fmt"
-	"html/template"
 	"io"
 	"math"
 	"slices"
@@ -76,8 +75,8 @@ var landedColumns = []landedColumn{
 var costRunFiles embed.FS
 
 var (
-	costLandedTemplate = template.Must(template.ParseFS(costRunFiles, "templates/costlanded.html"))
-	costRunTemplate    = template.Must(template.ParseFS(costRunFiles, "templates/costrun.html"))
+	costLandedTemplate = parsedOnce(costRunFiles, "templates/costlanded.html")
+	costRunTemplate    = parsedOnce(costRunFiles, "templates/costrun.html")
 )
 
 // LandedCost is the cost of one landed run.
@@ -181,7 +180,7 @@ func (costLandedPanel) Render(w io.Writer, request PanelRequest) error {
 	} else {
 		fillLandedPage(&page, request, facts.Landed)
 	}
-	markup, err := request.template("costlanded.html", costLandedTemplate)
+	markup, err := request.template("costlanded.html", costLandedTemplate())
 	if err != nil {
 		return err
 	}
@@ -437,7 +436,7 @@ func (costRunPanel) Render(w io.Writer, request PanelRequest) error {
 			fillRunPage(&page, request, facts.Landed[at])
 		}
 	}
-	markup, err := request.template("costrun.html", costRunTemplate)
+	markup, err := request.template("costrun.html", costRunTemplate())
 	if err != nil {
 		return err
 	}

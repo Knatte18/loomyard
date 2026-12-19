@@ -249,7 +249,7 @@ func statusOf(run flight, now time.Time, shortname, key string) actionStatus {
 
 // writeStatus answers status with the status line, which the page swaps into the item's.
 func writeStatus(w http.ResponseWriter, status int, line actionStatus) {
-	writeFragment(w, status, inboxTemplate, "status", line)
+	writeFragment(w, status, inboxTemplate(), "status", line)
 }
 
 // writeFragment answers status with the markup that the template name of templates renders from data.
