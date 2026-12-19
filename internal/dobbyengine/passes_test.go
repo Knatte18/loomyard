@@ -310,6 +310,17 @@ func (h *passHarness) recordLog() *[]string {
 	return &lines
 }
 
+// recordOwnLog makes the harness's daemon record its own log lines without their timestamps, and returns the recording.
+// It takes either rotate value, since the daemon rotates its own lines only while it holds its lock.
+func (h *passHarness) recordOwnLog() *[]string {
+	var lines []string
+	h.d.deps.Log = func(_, line string, _ bool) {
+		_, text, _ := strings.Cut(line, " ")
+		lines = append(lines, text)
+	}
+	return &lines
+}
+
 //testtiming:keep pins the changes-only log lines of the pass loop, which the covering tests never assert
 func TestLog_ChangesOnly(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -718,6 +729,7 @@ func TestDrivePasses_ExitHandling(t *testing.T) {
 		h := newPassHarness(t, runningRun("task"))
 		h.tick(true)
 
+		logged := h.recordOwnLog()
 		replaced := true
 		h.d.deps.BinaryReplaced = func() bool { return replaced }
 		advanced := runningRun("task")
@@ -733,6 +745,63 @@ func TestDrivePasses_ExitHandling(t *testing.T) {
 		h.tick(false)
 		if got := h.fake.spawnsOf("task"); len(got) != 2 {
 			t.Errorf("passes on the first tick after the hold lifted = %+v; want the run's next pass", got)
+		}
+		want := []string{
+			"a replaced lym binary holds every pass until the re-exec, for 5m0s at most",
+			"the hold for the re-exec ended after 20s: the lym binary did not read replaced on this tick",
+		}
+		if !slices.Equal(*logged, want) {
+			t.Errorf("log lines of the hold = %q; want %q", *logged, want)
+		}
+	})
+
+	t.Run("a replaced binary's hold lasts five minutes at most, and one tick that does not read it replaced starts a fresh bound", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t, runningRun("task"))
+		h.tick(true)
+
+		logged := h.recordOwnLog()
+		replaced := true
+		h.d.deps.BinaryReplaced = func() bool { return replaced }
+		advanced := runningRun("task")
+		advanced.HistoryLen = 1
+		h.fake.runs = []RunView{advanced}
+		h.tick(false)
+		h.clock.sleep(context.Background(), 3*time.Minute+50*time.Second)
+		h.tick(false)
+		if got := h.fake.spawnsOf("task"); len(got) != 1 {
+			t.Fatalf("passes after the hold stood 4m0s = %+v; want only the first", got)
+		}
+
+		replaced = false
+		h.tick(false)
+		if got := h.fake.spawnsOf("task"); len(got) != 2 {
+			t.Fatalf("passes on the tick that did not read the binary replaced =%+v; want the run's next pass", got)
+		}
+
+		replaced = true
+		advanced.HistoryLen = 2
+		h.fake.runs = []RunView{advanced}
+		h.tick(false)
+		h.clock.sleep(context.Background(), 4*time.Minute)
+		h.tick(false)
+		if got := h.fake.spawnsOf("task"); len(got) != 2 {
+			t.Fatalf("passes after the fresh hold stood 4m10s = %+v; want none since it started", got)
+		}
+
+		h.clock.sleep(context.Background(), time.Minute)
+		h.tick(false)
+		if got := h.fake.spawnsOf("task"); len(got) != 3 {
+			t.Errorf("passes after the fresh hold stood 5m20s = %+v; want the run's next pass", got)
+		}
+		want := []string{
+			"a replaced lym binary holds every pass until the re-exec, for 5m0s at most",
+			"the hold for the re-exec ended after 4m10s: the lym binary did not read replaced on this tick",
+			"a replaced lym binary holds every pass until the re-exec, for 5m0s at most",
+			"passes start again: the hold for the re-exec stood 5m20s; the re-exec waits for a moment with no pass in flight",
+		}
+		if !slices.Equal(*logged, want) {
+			t.Errorf("log lines of the hold = %q; want %q", *logged, want)
 		}
 	})
 

@@ -94,7 +94,8 @@ type Deps struct {
 	// It calls beforeExec right before an exec and failed with the error of an exec that failed.
 	CheckBinary func(beforeExec func(), failed func(error))
 	// BinaryReplaced reports whether the lym binary on disk differs from the one the dobby runs, on two calls in a row.
-	// While it does, no pass starts, so the passes in flight end before the re-exec that waits for them; nil holds none.
+	// While it does, no pass starts for a bounded time, so the passes in flight end before the re-exec that waits for them.
+	// A nil BinaryReplaced holds none.
 	BinaryReplaced func() bool
 	// StartTicks returns the start time `proc.StartTime` reads, empty when unreadable; nil reads this process's pid.
 	StartTicks func() string
@@ -678,8 +679,10 @@ type daemon struct {
 	archiveTagExpiryFailures logger.Episode
 	// passesHeld reports that the tick starts no pass, since a replaced binary's re-exec waits for the passes in flight.
 	// reexecFailed reports that a re-exec failed, after which a replaced binary holds no pass in this process.
-	passesHeld   bool
-	reexecFailed bool
+	// reexecHeldSince is when a replaced binary's hold on the passes started, zero while the binary reads unchanged.
+	passesHeld      bool
+	reexecFailed    bool
+	reexecHeldSince time.Time
 	// heldExits holds, by slug, the exit of a pass whose run's next pass a hold refused, until that run is given a pass.
 	heldExits map[string]passEnd
 }
@@ -871,12 +874,12 @@ func (d *daemon) standingMove() string {
 // A sleep the watch sees owes the catch-up from origin, which runs first, before any scheduling.
 // While it stands owed the tick holds the scheduling and the landing step as under an anchor change.
 // The push summary runs whatever else is held, bar an anchor change, since an unreachable origin holds the catch-up.
-// A replaced binary holds every pass, a task's first and a parked run's resume included, until the re-exec.
+// A replaced binary holds every pass, a task's first and a parked run's resume included, until the re-exec or its bound.
 func (d *daemon) tick(ctx context.Context, now time.Time) error {
 	if d.deps.TickStarts != nil {
 		d.deps.TickStarts()
 	}
-	d.passesHeld = d.deps.BinaryReplaced != nil && !d.reexecFailed && d.deps.BinaryReplaced()
+	d.passesHeld = d.holdsPassesForReexec(now)
 	d.sleepWatch.Observe(now, d.deps.Awake())
 	seen := d.sleepWatch.Sleeps()
 	err := UpdateState(d.geom.StatePath, func(s *State) error {
