@@ -46,7 +46,8 @@
 //     A failed step logs once per episode and keeps the dobby up to retry.
 //     So does a hand-over waiting on a run's detached code worktree.
 //   - A tick's failure is logged once per episode and the loop goes on.
-//   - Between ticks the binary check re-execs onto a changed lym binary once no pass is in flight; no pass starts till then.
+//   - Between ticks the binary check re-execs onto a changed lym binary once no pass is in flight, holding new passes.
+//     A hold lasts a fixed bound at most, then passes start again; a further deploy or failed stat restarts the bound.
 //   - Any existing path of Geometry.MoveRecords means an anchor change stands.
 //     While it stands, a tick spawns no pass, starts no task, runs no tidy or landing step and sends no notice.
 //     An owed full pass stays owed, and an empty list gates nothing.
@@ -496,8 +497,7 @@
 //   - A remembered run whose landing changed no code path on its parent branch owes its landing line
 //     whatever `beam.land_notice` reads, since none of its work landed.
 //     The line names the run's committed change description in the run's records and the verb that restores it.
-//   - A landed line asks the orch for nothing:
-//     a member landing under a recorded pull request gets the description rewrite.
+//   - A landed line asks the orch for nothing: a member landing under a recorded pull request gets the description rewrite.
 //   - An owed line stays in the state record and is posted every tick until a post succeeds.
 //   - A landing line whose delivery reads batched is recorded as a batched landing event and not posted.
 //     Its memory is dropped only once that append succeeded; a failed one posts the line at once.
