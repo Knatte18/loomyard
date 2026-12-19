@@ -234,9 +234,8 @@
 //   - A passing reading with no closed episode asks for the landing through Deps.Land,
 //     the own beam's episode kept in State.Land and each driven beam's in State.DrivenLands.
 //     which writes the land request the beam's pawl run consumes.
-//     A refusal leaves the episode open and Land is asked again each tick.
+//     A refusal or a failed post leaves the episode open, so the next tick acts again.
 //     A reading that does not pass clears the episode.
-//     A failed post leaves the episode open.
 //   - A reading that awaits the operator's review of the beam's pull request asks for no landing.
 //     It posts one notice naming the pull request and `lym beam land <slug>`, and the episode stays open,
 //     so the landing is asked once a later reading passes.
@@ -608,8 +607,7 @@
 //   - The noticed holds are kept in State.Watches, so a re-exec sends no second line, and a failed post is retried.
 //     A new hold, by another process or with another start, is noticed again.
 //   - A line that went out is recorded as a run-notice event; it always wakes the orch and is never batched.
-//   - The stall chase runs earlier in the tick.
-//     So a hold whose gate stall's chase was sent gets no notice.
+//   - The stall chase runs earlier in the tick, so a hold whose gate stall's chase was sent gets no notice.
 //     One hold sends one line.
 //     While a pause holds that chase or its send fails, the notice goes.
 //   - The step only reads: it ends no process and frees no slot.
