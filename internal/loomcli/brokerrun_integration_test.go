@@ -52,8 +52,8 @@ func runBrokerRun(t *testing.T, worktree string, request strandbroker.RunRequest
 
 // TestBrokerRunCmd_RecordsEachKindsRefusalAndRelaunchesInAPairOfAnyRecipe asserts each broker-run request's result.
 // Each kind's refusal is recorded as a failed result.
-// The pair holds no loom run and its hub no host git policy,
-// until the relaunch row seeds a recipe `lym loom` does not serve.
+// The pair holds no loom run and its hub no host git policy.
+// The relaunch row then seeds a recipe `lym loom` does not serve.
 // That relaunch reaches the relaunch itself, which fails on the strand it does not know,
 // so it is not refused for the pair's recipe.
 // The last row leaves the pair's worktree on another branch.

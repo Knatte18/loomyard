@@ -1,5 +1,5 @@
 // pusherfamily_integration_test.go holds the pusher family's parallel broad test over one copy of the pair hub.
-// It covers the pusher verb at a held lock and the rescue seam's branches.
+// It covers the board target's push, the pusher verb at a held lock and the rescue seam's branches.
 
 package loomcli
 
@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -39,8 +41,9 @@ func holdPusherLock(t *testing.T, target runpusher.Target) {
 
 // TestPusher_SeamsOverAHubWithOnePair drives the pusher seams of loomcli over one copy of the pair hub.
 // The steps run in order over the one copy:
-// which branch the rescue seam pushes for each attempt, and the pusher verb's exit at a held lock.
-// The verb step runs last, since it commits to the pair's records.
+// the board target's level read and push, which branch the rescue seam pushes for each attempt,
+// and the pusher verb's exit at a held lock.
+// The verb step runs last, since it commits to the pair's records and holds the board's pusher lock.
 func TestPusher_SeamsOverAHubWithOnePair(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -51,6 +54,63 @@ func TestPusher_SeamsOverAHubWithOnePair(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveWorktree(%s) = %v; want nil", slug, err)
 	}
+
+	// The push commits an uncommitted board write, and an unreachable origin leaves it owed with no failed-push record.
+	// The step puts the board's origin back for the steps after it.
+	t.Run("BoardPushCommitsTheBoardWrite", func(t *testing.T) {
+		boardDir := fabriclayout.BoardDir(h.Location.HubPath)
+		board := gitrepo.New(boardDir)
+		deps := pusherDeps(h.Location, runpusher.BoardTarget(h.Location), prePushCheck{}, nil)
+
+		write := func(name string) {
+			t.Helper()
+			if err := os.WriteFile(filepath.Join(boardDir, name), []byte(name+"\n"), 0o644); err != nil {
+				t.Fatalf("write %s to the board: %v", name, err)
+			}
+		}
+		requireAhead := func(want bool, when string) {
+			t.Helper()
+			if ahead, err := deps.Ahead(); ahead != want || err != nil {
+				t.Fatalf("Ahead() %s = %v, %v; want %v, nil", when, ahead, err, want)
+			}
+		}
+
+		write("first.txt")
+		requireAhead(true, "with an uncommitted write")
+		if err := deps.Push(); err != nil {
+			t.Fatalf("Push() = %v; want nil", err)
+		}
+		requireAhead(false, "after the push")
+		head, err := board.CurrentSHA()
+		if err != nil {
+			t.Fatalf("CurrentSHA() = %v; want nil", err)
+		}
+		branch, err := board.CurrentBranch()
+		if err != nil {
+			t.Fatalf("CurrentBranch() = %v; want nil", err)
+		}
+		if got, err := gitrepo.NewBare(h.RecordsBare).ResolveSHA("refs/heads/" + branch); err != nil || got != head {
+			t.Errorf("origin's board = %q, %v; want the pushed commit %q", got, err, head)
+		}
+
+		// git refuses this URL with `connection refused`, which reads as a transport failure.
+		originURL := strings.TrimSpace(gitkit.Git(t, boardDir, "config", "--get", "remote.origin.url"))
+		t.Cleanup(func() { gitkit.Git(t, boardDir, "remote", "set-url", "origin", originURL) })
+		gitkit.AllowHTTPTransport(t, boardDir)
+		gitkit.Git(t, boardDir, "remote", "set-url", "origin", "http://127.0.0.1:1/x")
+		write("second.txt")
+		if err := deps.Push(); !fabricengine.IsPushOwed(err) {
+			t.Fatalf("Push() over an unreachable origin = %v; want an owed failure", err)
+		}
+		if uncommitted, err := fabricengine.NewBolt(boardDir).HasUncommitted(); err != nil || uncommitted {
+			t.Errorf("HasUncommitted() = %v, %v; want the write committed", uncommitted, err)
+		}
+		failed, err := fabricengine.ListFailedPushes(h.Location.HubPath)
+		if err != nil || slices.ContainsFunc(failed, func(record fabriclayout.FailedPush) bool { return record.Repo == fabriclayout.RepoBolt }) {
+			t.Errorf("failed-push records = %+v, %v; want none of the board", failed, err)
+		}
+		requireAhead(true, "with the commit owed")
+	})
 
 	t.Run("RescueKeepsOneBranchUntilTheTipIsRewritten", func(t *testing.T) {
 		code := pair.WorktreePath()

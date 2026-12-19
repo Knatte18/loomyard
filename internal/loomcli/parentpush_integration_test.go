@@ -1,7 +1,7 @@
 // parentpush_integration_test.go drives the parent step of the pusher over a hubforge hub with bare origins.
 // It goes through the pusher verb's seams: fabric's parent steps, the board's done write and the refused-push records.
-// Two flows run in parallel, each over its own copy of the runs template;
-// the held-landings flow runs its scenarios one after another.
+// One flow runs over a copy of the runs template, and its scenarios run one after another.
+// A scenario that lands a run the template holds uses one of the template's own pairs.
 // The decisions the parent step makes over plain facts are pinned at the runpusher package's own tests.
 
 package loomcli
@@ -267,6 +267,8 @@ func newParentPushFlow(t *testing.T) (*parentFixture, runpusher.Target) {
 // TestParentPush_HeldLandingsSettleWithTheirDoneWrites walks the prime's landings through their settle and done writes.
 // Landings are held while origin is unreachable, and they are pushed with their done writes once it answers.
 // A landing origin holds records nothing once its run is done or pruned.
+// A member of a beam lands on the beam pair's branch and is recorded on the beam's own ledger key alone.
+// It is pushed with the member's done write.
 // Once the board's origin refuses pushes, a landing whose done write fails is not pushed behind origin.
 // A done run's landing that origin lacks is recorded again.
 // Each scenario before the board's origin refuses pushes leaves the branch level with origin and no refusal standing.
@@ -308,9 +310,32 @@ func TestParentPush_HeldLandingsSettleWithTheirDoneWrites(t *testing.T) {
 		doneRun, doneTip = newer, tip
 	})
 
+	// The beam and its member are added here, while the board's origin still takes pushes.
+	f.step(t, "ABeamMembersLandingIsPushedThroughTheBeamsOwnTarget", func(t *testing.T) {
+		f.addRun("beam", "", true)
+		f.addRun("member", "beam", false)
+		beam := f.location("beam")
+		beamBranch := f.branches["beam"]
+		gitkit.Git(t, beam.WorktreePath(), "push", "-q", "-u", "origin", "HEAD")
+		beamTarget, err := runpusher.ParentTarget(f.h.Location, beam)
+		if err != nil {
+			t.Fatalf("ParentTarget: %v", err)
+		}
+
+		tip, _ := f.land("member", beamTarget)
+		entry := f.pairEntry("beam")
+		if len(entry.Landings) != 1 || entry.Slug != "beam" || entry.Worktree != beam.WorktreePath() || len(f.entry(pushledger.LandingKey).Landings) != 0 {
+			t.Fatalf("beam entry = %+v; want the landing on the beam's key alone", entry)
+		}
+		f.pass(beamTarget)
+		if got := f.originTip(beamBranch); got != tip || !f.done("member") {
+			t.Errorf("origin beam tip = %s, member done = %v; want %s and the done write", got, f.done("member"), tip)
+		}
+		f.requireRefusal()
+	})
+
 	f.step(t, "ALandingOnOriginWhoseEntryWasPrunedIsSettledAndARecordedLandingOfASettledRunRecordsNothing", func(t *testing.T) {
-		run := "pruned"
-		f.addRun(run, "", false)
+		run := "three"
 		tip, _ := f.land(run, target)
 		gitkit.Git(t, prime, "push", "-q")
 		f.prune(run)
@@ -334,8 +359,7 @@ func TestParentPush_HeldLandingsSettleWithTheirDoneWrites(t *testing.T) {
 	})
 
 	f.step(t, "ALandingOnOriginWithItsDoneWriteFailedIsNotPushedBehindOrigin", func(t *testing.T) {
-		run := "behind"
-		f.addRun(run, "", false)
+		run := "four"
 		f.land(run, target)
 		gitkit.Git(t, prime, "push", "-q")
 		f.makeBoardOriginRefusePushes()
@@ -375,33 +399,4 @@ func TestParentPush_HeldLandingsSettleWithTheirDoneWrites(t *testing.T) {
 			t.Errorf("landings = %+v; want the landing of the done run recorded, since origin lacks its tip", landings)
 		}
 	})
-}
-
-// TestParentPush_ABeamMembersLandingIsPushedThroughTheBeamsOwnTarget lands a member of a beam on the beam pair's branch.
-// The landing is recorded on the beam's own ledger key alone, and a pass pushes it with the member's done write.
-func TestParentPush_ABeamMembersLandingIsPushedThroughTheBeamsOwnTarget(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	f, _ := newParentPushFlow(t)
-	f.addRun("beam", "", true)
-	f.addRun("member", "beam", false)
-	beam := f.location("beam")
-	beamBranch := f.branches["beam"]
-	gitkit.Git(t, beam.WorktreePath(), "push", "-q", "-u", "origin", "HEAD")
-	beamTarget, err := runpusher.ParentTarget(f.h.Location, beam)
-	if err != nil {
-		t.Fatalf("ParentTarget: %v", err)
-	}
-
-	tip, _ := f.land("member", beamTarget)
-	entry := f.pairEntry("beam")
-	if len(entry.Landings) != 1 || entry.Slug != "beam" || entry.Worktree != beam.WorktreePath() || len(f.entry(pushledger.LandingKey).Landings) != 0 {
-		t.Fatalf("beam entry = %+v; want the landing on the beam's key alone", entry)
-	}
-	f.pass(beamTarget)
-	if got := f.originTip(beamBranch); got != tip || !f.done("member") {
-		t.Errorf("origin beam tip = %s, member done = %v; want %s and the done write", got, f.done("member"), tip)
-	}
-	f.requireRefusal()
 }

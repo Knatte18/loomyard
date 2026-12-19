@@ -247,7 +247,8 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 		}
 	})
 
-	step("AnUnreachableOriginIsATransientStopAndTheLandingLandsOnceOriginAnswers", func(t *testing.T) {
+	step("AnUnreachableOriginIsATransientStopAndAResumeOverAParentHoldingTheWorkLandsOnceOriginAnswers", func(t *testing.T) {
+		tips["two"] = f.merge("two", f.h.PrimeWorktree())
 		fz, _ := f.finalize("two", true)
 		before := f.primeHead()
 		repos := []string{f.h.PrimeWorktree(), f.h.PrimeRecords()}
@@ -270,31 +271,19 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 		for i, repo := range repos {
 			gitkit.Git(t, repo, "remote", "set-url", "origin", urls[i])
 		}
-		// With the parent ahead by the first landing's owed tip, the second lands on it.
+		// The parent holds the work of two on top of the first landing's owed tip, so the landing records its head.
 		if outcome, pointer, err := fz.Call(context.Background()); err != nil || outcome != shedengine.Done {
 			t.Fatalf("Call() with origin back = %q, %+v, %v; want Done", outcome, pointer, err)
 		}
-		tips["two"] = f.primeHead()
 		records["two"] = gitkit.RevParse(t, f.h.PairRecordsSibling("two"), "HEAD")
-		if landings := f.entry(pushledger.LandingKey).Landings; len(landings) != 2 || landings[1].Run != "two" || landings[1].Tip != tips["two"] {
-			t.Errorf("landings = %+v; want one and then two at %s", landings, tips["two"])
-		}
-	})
-
-	step("AResumeOverAParentHoldingTheWorkRecordsItsHead", func(t *testing.T) {
-		tips["three"] = f.merge("three", f.h.PrimeWorktree())
-
-		f.requireLands("three", true)
-
-		records["three"] = gitkit.RevParse(t, f.h.PairRecordsSibling("three"), "HEAD")
-		if landing := f.landingOf("three"); landing.Tip != tips["three"] || f.primeHead() != tips["three"] {
-			t.Errorf("landing = %+v, prime head = %s; want one at %s with nothing new merged", landing, f.primeHead(), tips["three"])
+		if landings := f.entry(pushledger.LandingKey).Landings; len(landings) != 2 || landings[1].Run != "two" || landings[1].Tip != tips["two"] || f.primeHead() != tips["two"] {
+			t.Errorf("landings = %+v, prime head = %s; want one and then two at %s with nothing new merged", landings, f.primeHead(), tips["two"])
 		}
 	})
 
 	step("ALandLocallyCallWaitsForThePairPushLockAndKeepsTheHeldRecords", func(t *testing.T) {
-		pair := f.location("three")
-		recordsDir := f.h.PairRecordsSibling("three")
+		pair := f.location("two")
+		recordsDir := f.h.PairRecordsSibling("two")
 		// A status that differs from the committed one gives the call a records commit to make.
 		status := shedengine.Status{State: shedengine.StatePaused, CurrentProducer: "Finalize"}
 		if err := state.WriteJSON(shedrun.StatusFile(pair, shedrun.SelfRunID), shedrun.StatusLock(pair, shedrun.SelfRunID), status); err != nil {
@@ -307,7 +296,7 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 			t.Fatalf("HoldPairPushLock: %v", err)
 		}
 		landed := make(chan error, 1)
-		go func() { landed <- landLocally(pair, "three")(tips["three"]) }()
+		go func() { landed <- landLocally(pair, "two")(tips["two"]) }()
 		// Nothing signals a blocked lock wait, so a short wait gives a call that ignores the lock time to commit.
 		select {
 		case err := <-landed:
@@ -323,26 +312,26 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 			t.Fatalf("landLocally() = %v; want nil", err)
 		}
 
-		if got := gitkit.Git(t, recordsDir, "log", "-1", "--format=%s"); got != "loom: status checkpoint for three" {
+		if got := gitkit.Git(t, recordsDir, "log", "-1", "--format=%s"); got != "loom: status checkpoint for two" {
 			t.Errorf("records head subject = %q; want the status checkpoint", got)
 		}
-		if landing := f.landingOf("three"); landing.Tip != tips["three"] || landing.RecordsCommit != records["three"] {
-			t.Errorf("landing = %+v; want the landing at %s still holding %s", landing, tips["three"], records["three"])
+		if landing := f.landingOf("two"); landing.Tip != tips["two"] || landing.RecordsCommit != records["two"] {
+			t.Errorf("landing = %+v; want the landing at %s still holding %s", landing, tips["two"], records["two"])
 		}
-		if got := f.pairEntry("three"); !got.PushNow || got.Slug != "three" || got.Worktree != pair.WorktreePath() {
+		if got := f.pairEntry("two"); !got.PushNow || got.Slug != "two" || got.Worktree != pair.WorktreePath() {
 			t.Errorf("pair entry = %+v; want it marked to push now, naming the pair", got)
 		}
 
-		if _, err := pairteardown.PushRun(f.h.Location, pair, "three", pairteardown.RunPush{LockWait: fabriclayout.StatusPushLockWait, InsidePair: true}); err != nil {
+		if _, err := pairteardown.PushRun(f.h.Location, pair, "two", pairteardown.RunPush{LockWait: fabriclayout.StatusPushLockWait, InsidePair: true}); err != nil {
 			t.Fatalf("PushRun() = %v; want nil", err)
 		}
-		recordsRef := "refs/heads/" + fabriclayout.RecordsBranchName(f.branches["three"])
-		if got, want := gitkit.RevParse(t, f.h.RecordsBare, recordsRef), gitkit.RevParse(t, recordsDir, records["three"]+"~1"); got != want {
+		recordsRef := "refs/heads/" + fabriclayout.RecordsBranchName(f.branches["two"])
+		if got, want := gitkit.RevParse(t, f.h.RecordsBare, recordsRef), gitkit.RevParse(t, recordsDir, records["two"]+"~1"); got != want {
 			t.Errorf("origin records tip = %s; want %s, short of the held records commit", got, want)
 		}
 
 		// The prime records no parent pair, so a landing recorded from it has nowhere to go.
-		if err := landLocally(f.h.Location, "none")(tips["three"]); err == nil || !strings.Contains(err.Error(), "way forward:") {
+		if err := landLocally(f.h.Location, "none")(tips["two"]); err == nil || !strings.Contains(err.Error(), "way forward:") {
 			t.Errorf("landLocally() from the prime = %v; want a refusal naming a way forward", err)
 		}
 	})
@@ -366,7 +355,7 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 
 	step("AChainOfOwnTipsReadsAsOwedUntilTheParentPushes", func(t *testing.T) {
 		pairTwo := f.location("two")
-		for _, slug := range []string{"one", "two", "three"} {
+		for _, slug := range []string{"one", "two"} {
 			landing := f.landingOf(slug)
 			if landing.Tip != tips[slug] || landing.RecordsCommit != records[slug] || landing.ParentBranch != f.branch {
 				t.Errorf("landing = %+v; want run %s at its own tip %s holding %s on %s", landing, slug, tips[slug], records[slug], f.branch)

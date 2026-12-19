@@ -6,8 +6,7 @@
 // It drives Dependency-Await's drift re-capture after the merge through the detached child.
 // The re-capture runs as far as Drift-Await counting it.
 // It also holds the await hub fixture and the goto cases of a parked run, which the parked-run tests drive.
-// Each test runs its steps in order over one hub,
-// and a step that needs a fresh merge record takes a hub copy of its own.
+// Each test runs its steps in order over one hub.
 // This package's own testmain_test.go arms the hermetic git test environment for the whole binary,
 // so this file adds no TestMain.
 
@@ -236,8 +235,8 @@ func (a *awaitHub) mergeRecordPath() string {
 // Once the dependency lands, a merge over an uncommitted file in the task worktree is refused, leaving the hub untouched.
 // The row then merges the parent's upstream tip, with the local parent branch behind origin.
 // The capture's branch point is then the merged tip, which Drift-Baseline's capture check admits.
-// The drift re-capture after the merge ends the flow, over a hub copy of its own.
-// It writes the merge record and the drift config the steps before it leave unset.
+// The drift re-capture after the merge ends the flow, over the same hub and a second upstream commit.
+// It writes the drift config and the merge record's aligned tip, which the steps before it leave unset.
 // The test is parallel and shares no process-global state; its steps run in order.
 func TestAwait_AheadAwaitMergesAndSettlesOverARealHub(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -329,16 +328,16 @@ func TestAwait_AheadAwaitMergesAndSettlesOverARealHub(t *testing.T) {
 		}
 	})
 
-	t.Run("DriftRecaptureAfterTheMerge", awaitRecaptureSteps)
+	t.Run("DriftRecaptureAfterTheMerge", a.recaptureAfterTheMerge)
 }
 
-// awaitRecaptureSteps drives the drift re-capture over the loom wiring, over an await hub copy of its own.
+// recaptureAfterTheMerge drives the drift re-capture over the loom wiring, on the hub of the merge steps before it.
 // It runs on the tree Dependency-Await's merge leaves, with the local parent branch behind origin.
+// A second upstream commit gives the merge a tip of its own to bring in.
 // The capture passes through the detached child.
 // Drift-Await then counts it, since its head is HEAD.
 // The merge runs over a merge record that holds an aligned tip, which the merge keeps beside its merged tip.
-func awaitRecaptureSteps(t *testing.T) {
-	a := newAwaitHub(t)
+func (a *awaitHub) recaptureAfterTheMerge(t *testing.T) {
 	step := a.steps(t)
 	driftFile := configengine.ConfigFile(a.h.BoardDir(), "drift")
 	if err := os.MkdirAll(filepath.Dir(driftFile), 0o755); err != nil {
@@ -373,7 +372,7 @@ func awaitRecaptureSteps(t *testing.T) {
 		if err := landingshed.WriteMergeRecord(a.mergeRecordPath(), landingshed.MergeRecord{AlignedTip: "earlier"}); err != nil {
 			t.Fatalf("WriteMergeRecord() error = %v", err)
 		}
-		landed := gitkit.CommitOnBare(t, a.h.CodeBare, a.parentBranch, "landed.txt", "landed\n", "the dependency landed")
+		landed := gitkit.CommitOnBare(t, a.h.CodeBare, a.parentBranch, "recaptured.txt", "recaptured\n", "the dependency landed again")
 		tip, reason, err := landingshed.MergeParent(context.Background(), a.landing(), loomshed.NameDependencyAwait)
 		if tip != landed || reason != "" || err != nil {
 			t.Fatalf("MergeParent() = %q, %q, %v; want the tip %s", tip, reason, err, landed)

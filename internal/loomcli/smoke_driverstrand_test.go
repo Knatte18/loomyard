@@ -104,8 +104,8 @@ sleep 3600
 // so a template drift fails here rather than silently keeping the 90-second window.
 //
 // The shipped template probes every tenth poll; this sets shuttle.liveness_every_n_polls: 1.
-// Shuttle's startup step probes once immediately, before a stub prints its ready marker,
-// and then sleeps a whole probe interval.
+// Shuttle's startup step probes once immediately, before a stub prints its ready marker.
+// It then sleeps a whole probe interval.
 // At the shipped cadence Start so waits ten polls however fast the provider is ready.
 func driverShuttleConfig(tb testing.TB) string {
 	tb.Helper()

@@ -1,6 +1,7 @@
 // notifystamp_integration_test.go proves what loomcli's seams stamp on the notices they post, over a real hub:
 // a verify-budget notice names the run, and a halt notice carries the run's autonomy.
 // Creel's daemon runs in process over the hub's own delivery, whose reed reads a recorded tmux.
+// It also drives the pusher verb's guard over the same hub, since that test too sets environment variables.
 
 package loomcli
 
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/creelengine"
+	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -23,11 +26,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/orchengine"
+	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/creelfake"
+	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxrec"
 )
@@ -129,6 +135,7 @@ func postedSubjects(t *testing.T, h *hubforge.Hub) []string {
 // The stamp is the autonomy the pair's beam.yaml holds when each line is built.
 // The budget step runs first because it reads no beam.yaml, which the autonomy step writes.
 // Each step compares only the subjects it posted itself.
+// A last step pauses the pair and checks the pusher verb's guard with the pair's origin unreachable.
 // It runs without t.Parallel: the strand environment variable is process-global.
 func TestNoticeSeams_StampTheNoticesTheyPost(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -194,6 +201,37 @@ func TestNoticeSeams_StampTheNoticesTheyPost(t *testing.T) {
 
 		if got := postedSubjects(t, h)[before:]; !slices.Equal(got, want) {
 			t.Errorf("posted subjects = %q; want %q", got, want)
+		}
+	})
+
+	// The pair is paused with its origin unreachable, so the check logs that it pushes unchecked and the guard passes.
+	t.Run("GuardPushesUncheckedOnAPausedPairWithOriginUnreachable", func(t *testing.T) {
+		prime, err := lymcwd.ResolveWorktree(h.PrimeWorktree())
+		if err != nil {
+			t.Fatalf("ResolveWorktree(prime) error = %v; want nil", err)
+		}
+		geometry, err := hubgeom.PauseGeometry(pair)
+		if err != nil {
+			t.Fatalf("PauseGeometry(pair) error = %v; want nil", err)
+		}
+		if _, err := pauserecord.Update(geometry.RecordPath, time.Now(), func(record *pauserecord.Record) error {
+			record.Live = append(record.Live, pauserecord.Entry{Scope: "paused", Caller: "EXTERNAL", PausedAt: time.Now()})
+			return nil
+		}); err != nil {
+			t.Fatalf("pause the pair: %v", err)
+		}
+		t.Setenv("FABRIC_SKIP_GIT", "")
+		t.Setenv("FABRIC_SKIP_PUSH", "")
+		gitkit.Git(t, pair.WorktreePath(), "remote", "set-url", "origin", "http://127.0.0.1:1/x.git")
+		logs := logcapture.Capture(t)
+		deps := pusherVerbDeps(prime, runpusher.Target{Location: pair, Slug: hubforge.TemplatePairSlug, Pair: true}, nil)
+
+		if err := deps.Guard(); err != nil {
+			t.Fatalf("Guard() = %v; want nil with origin unreachable", err)
+		}
+
+		if got := logs.String(); !strings.Contains(got, "pushing unchecked") {
+			t.Errorf("log = %q; want the check to have run and pushed unchecked", got)
 		}
 	})
 }
