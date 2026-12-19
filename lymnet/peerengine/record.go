@@ -1,4 +1,5 @@
-// record.go holds the peer record's types and the verbs that change it: approve, revoke, serving on or off and keep-off.
+// record.go holds the peer record's types and the verbs that change it.
+// They approve, revoke, set a slot cap, switch serving on or off and keep a row off.
 
 package peerengine
 
@@ -535,6 +536,37 @@ func Revoke(dirs Dirs, peer string, farmUser bool) (Record, PolicyWrite, error) 
 		return Record{}, PolicyNone, err
 	}
 	return result, written, nil
+}
+
+// SetSlots sets the slot cap of a peer this machine approved and rewrites the policy in the same step.
+// The peer's hubs, ports, key and mode stay as they are, and a cap below 1 is recorded as 1.
+// It returns the written record and the cap it replaced, both taken under the record's lock.
+// It refuses a peer the record does not approve.
+func SetSlots(dirs Dirs, peer string, slots int, farmUser bool) (Record, int, PolicyWrite, error) {
+	var written PolicyWrite
+	var result Record
+	var replaced int
+	err := records.UpdateJSON(dirs.RecordPath(), dirs.recordLockPath(), func(current Record, _ bool) (Record, error) {
+		index := slices.IndexFunc(current.Peers, func(candidate Peer) bool { return candidate.Name == peer })
+		if index < 0 {
+			return Record{}, fmt.Errorf("peer %s is not approved on this machine: approve it with `lym peer approve %s`, "+
+				"which sets its cap with `--slots`", peer, peer)
+		}
+		next := dropFreedParks(dirs, current)
+		next.Peers = slices.Clone(current.Peers)
+		replaced = next.Peers[index].Slots
+		next.Peers[index].Slots = max(slots, 1)
+		var err error
+		if written, err = writePolicy(dirs, next, farmUser); err != nil {
+			return Record{}, err
+		}
+		result = next
+		return next, nil
+	})
+	if err != nil {
+		return Record{}, 0, PolicyNone, err
+	}
+	return result, replaced, written, nil
 }
 
 // withRevokedPorts returns revoked with the peer's pinned ports added to its entry, making the entry when there is none.

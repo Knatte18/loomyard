@@ -240,6 +240,8 @@ func TestPeerVerbs(t *testing.T) {
 			{"approve in a tent", []string{"approve", "septim", "--hubs", peerHub}, true, ""},
 			{"approve with no hubs under a strand", []string{"approve", "septim"}, false, "weaver-1"},
 			{"approve with no hubs in a tent", []string{"approve", "septim"}, true, ""},
+			{"slots under a strand", []string{"slots", "septim", "4"}, false, "weaver-1"},
+			{"slots with --yes in a tent", []string{"slots", "septim", "4", "--yes"}, true, ""},
 			{"serve on under a strand", []string{"serve", "on"}, false, "weaver-1"},
 			{"serve on in a tent", []string{"serve", "on"}, true, ""},
 			{"keep-off under a strand", []string{"keep-off", "all"}, false, "weaver-1"},
@@ -641,6 +643,95 @@ func TestPeerVerbs(t *testing.T) {
 		}
 		if diff := cmp.Diff(before, neve.record(t)); diff != "" {
 			t.Errorf("record after the refusal mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("slots changes only an approved peer's cap after a yes or with --yes, and refuses what it may not change", func(t *testing.T) {
+		t.Parallel()
+		neve := newHarness(t, "neve", false)
+		neve.recordPendingFrom(t, newHarness(t, "septim", false), peerengine.ModeOwnUser, peerengine.OfferHub{Origin: peerHub, Packages: []string{"git"}})
+		if code, out := neve.run(t, "approve", "septim", "--slots", "2"); code != 0 {
+			t.Fatalf("approve exit = %d, output %q; want 0", code, out)
+		}
+		approved := neve.record(t)
+		keys, err := os.ReadFile(neve.dirs.AuthorizedKeys)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		neve.d.terminal = func() bool { return false }
+		code, out := neve.run(t, "approve", "septim", "--hubs", peerHub, "--slots", "6")
+		if code == 0 || !strings.Contains(out, "is approved already, so to change its slot cap alone run `lym peer slots septim 6`") {
+			t.Errorf("approve with no terminal exit = %d, output %q; want a refusal naming `lym peer slots septim 6`", code, out)
+		}
+		// Each of these asks for more than a cap change, or for none, so the refusal stays without the slots verb.
+		notCapOnly := []struct {
+			name string
+			args []string
+		}{
+			{"OtherHubs", []string{"approve", "septim", "--hubs", "git@example.com:org/other.git", "--slots", "6"}},
+			{"TheCapAlreadyHeld", []string{"approve", "septim", "--slots", "2"}},
+			{"AnUnapprovedPeer", []string{"approve", "twin", "--slots", "6"}},
+		}
+		for _, tt := range notCapOnly {
+			code, out := neve.run(t, tt.args...)
+			if code == 0 || strings.Contains(out, "lym peer slots") {
+				t.Errorf("%s: %v exit = %d, output %q; want a refusal that leaves out `lym peer slots`", tt.name, tt.args, code, out)
+			}
+		}
+		refusals := []struct {
+			name     string
+			args     []string
+			terminal bool
+			want     string
+		}{
+			{"NoTerminalAndNoYes", []string{"slots", "septim", "6"}, false, "pass --yes from a shell outside any lym session"},
+			{"ACountBelowOne", []string{"slots", "septim", "0", "--yes"}, false, `the slot count \"0\" is no whole number of 1 or more`},
+			{"AnUnapprovedPeer", []string{"slots", "twin", "3", "--yes"}, false, "approve it with `lym peer approve twin`"},
+			{"ANoAnswer", []string{"slots", "septim", "6"}, true, "the answer was not yes, so nothing changed"},
+		}
+		neve.answer = false
+		for _, tt := range refusals {
+			neve.d.terminal = func() bool { return tt.terminal }
+			code, out := neve.run(t, tt.args...)
+			if code == 0 || !strings.Contains(out, tt.want) {
+				t.Errorf("%s: %v exit = %d, output %q; want a refusal naming %q", tt.name, tt.args, code, out, tt.want)
+			}
+			if diff := cmp.Diff(approved, neve.record(t)); diff != "" {
+				t.Errorf("%s: record after the refusal mismatch (-want +got):\n%s", tt.name, diff)
+			}
+		}
+
+		neve.answer = true
+		code, out = neve.run(t, "slots", "septim", "6")
+		if code != 0 {
+			t.Fatalf("slots exit = %d, output %q; want 0", code, out)
+		}
+		question := neve.asked[len(neve.asked)-1]
+		for _, want := range []string{"Slots: from 2 to 6 runs at once.", "the approved peers' slots sum from 2 to 6, on 4 hardware threads."} {
+			if !strings.Contains(question, want) {
+				t.Errorf("the question %q; want it to hold %q", question, want)
+			}
+		}
+		want := approved
+		want.Peers = []peerengine.Peer{approved.Peers[0]}
+		want.Peers[0].Slots = 6
+		if diff := cmp.Diff(want, neve.record(t)); diff != "" {
+			t.Errorf("record after slots mismatch (-want +got):\n%s", diff)
+		}
+		// A cap of 6 passes the 4 threads: the pool is named in a note and still set.
+		if got := approvedPoolOf(t, out); got.PoolSlots != 6 || got.Threads != 4 || !strings.Contains(got.PoolNote, "sum to 6") {
+			t.Errorf("slots pool report = %+v; want a pool of 6 over 4 threads with a note", got)
+		}
+		if after, err := os.ReadFile(neve.dirs.AuthorizedKeys); err != nil || string(after) != string(keys) {
+			t.Errorf("authorized keys after slots = %q, %v; want them unchanged, %q", after, err, keys)
+		}
+
+		asked := len(neve.asked)
+		neve.d.terminal = func() bool { return false }
+		if code, out := neve.run(t, "slots", "septim", "3", "--yes"); code != 0 || len(neve.asked) != asked || neve.record(t).Peers[0].Slots != 3 {
+			t.Errorf("slots --yes with no terminal exit = %d, output %q, %d new questions; want 0, no question and 3 slots",
+				code, out, len(neve.asked)-asked)
 		}
 	})
 

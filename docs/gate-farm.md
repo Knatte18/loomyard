@@ -203,6 +203,9 @@ The capacity is the retired `gate.farm.slots` a machine file still sets, the cou
 With none it is the largest `gate.slots` of the machine's live hubs,
 or the count that suits its hardware threads, two per 16 and at least one, while it has no live hub.
 With no terminal the approval is refused, naming `--hubs` and `--slots` when the command line lacks them.
+That refusal also names `lym peer slots`, which changes the slot cap alone, see Parallel settings on the farm below.
+It does so for a peer approved already with no offer pending, when no `--offer` token is given,
+`--hubs` is left out or names its accepted hubs, and `--slots` is left out or differs from the cap held.
 For each such hub it pins one port on this machine's loopback, which no other peer gets.
 `lym peer serve off` stops new runs of every peer, and `lym peer revoke <machine>` ends one peer's approval;
 a run that was granted before either still finishes.
@@ -794,18 +797,24 @@ A run that falls back to the caller's machine, or is rerun there after the farm 
 keeps the caller's own settings.
 
 The farm's server offers the sum of the slots its machine approves its peers with, and every paired hub's runs share them.
-Each peer's runs take at most its own `--slots`, which the farm machine's operator sets:
+Each peer's runs take at most its own cap, which the farm machine's operator sets with `--slots` on its approval,
+and for a peer approved already with `lym peer slots`, which keeps its hubs and its link:
 
 ```
-lym peer approve <machine> --slots 4
+lym peer slots <machine> 4
 ```
+
+`lym peer slots` shows the old and the new cap, the pool before and after and the machine's hardware threads,
+and asks for one yes at a terminal.
+`--yes` answers that question, so the operator's own login with no terminal, such as an admin login to the farm machine, can run it.
+It refuses inside a tent and under a lym strand, `--yes` or not.
 
 The server reads the sum again at every lease and resizes its pool while it runs,
-so an approval that raises a cap takes effect with no restart, and its queue report names the current pool.
+so a change that raises a cap takes effect with no restart, and its queue report names the current pool.
 A pool that shrinks leaves the runs that hold slots alone, and grants nothing new until enough of them end.
-`lym peer approve` prints the sum as `pool_slots` beside the slot capacity an approval with no `--slots` takes, as `default_slots`;
-a sum above the machine's threads is named there and never refused.
-With `--slots`, a capacity that cannot be read refuses nothing, and `default_slots` is left out.
+`lym peer approve` and `lym peer slots` print the sum as `pool_slots`, and a sum above the machine's threads is named there and never refused.
+`lym peer approve` prints it beside the slot capacity an approval with no `--slots` takes, as `default_slots`;
+with `--slots`, a capacity that cannot be read refuses nothing, and `default_slots` is left out.
 No hub's config names a count.
 
 ## Throttling a farm machine for a while

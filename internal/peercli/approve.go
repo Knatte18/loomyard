@@ -70,6 +70,7 @@ type approvalSubject struct {
 // With no --slots it shows this machine's slot capacity and asks the operator to keep it or type another cap.
 // It refuses inside a tent, under a strand, with no terminal, for a slot count below 1 and for an approval of no hub.
 // The refusal with no terminal names --hubs and --slots when the command line lacks them.
+// It names the slots verb too when the approval changes no more than an approved peer's slot cap.
 // Its result names the farm server's pool, the sum of the approved peers' caps, beside that slot capacity when it reads.
 // A pool above the threads is named in a note and never refused.
 func runApprove(out io.Writer, d deps, request approveRequest) int {
@@ -92,7 +93,7 @@ func runApprove(out io.Writer, d deps, request approveRequest) int {
 			wayForward += ", naming " + strings.Join(missing, " and ") + " or answering its questions for them"
 		}
 		return outputErr(out, "approve", "the approval shows the pairing code and asks for the operator's yes at a terminal, "+
-			"and this process has none; "+wayForward)
+			"and this process has none; "+wayForward+slotsOnlyWayForward(d, request))
 	}
 	dirs, err := d.dirs()
 	if err != nil {
@@ -182,6 +183,56 @@ func runApprove(out io.Writer, d deps, request approveRequest) int {
 		result["release_note"] = noReleaseTravelsNote
 	}
 	return output.Ok(out, map[string]any{peerEnvelopeKey: result})
+}
+
+// slotsOnlyWayForward returns the way forward to the slots verb that the refusal with no terminal adds.
+// It returns "" when the approval may change more than the slot cap.
+// It names the verb for a peer the record approves that has no pending offer, and only with no --offer token.
+// --hubs must be left out or name the hubs accepted already, and --slots must be left out or differ from the cap held.
+// State that cannot be read adds nothing, since the refusal stands without it.
+func slotsOnlyWayForward(d deps, request approveRequest) string {
+	if request.token != "" {
+		return ""
+	}
+	dirs, err := d.dirs()
+	if err != nil {
+		return ""
+	}
+	record, err := peerengine.ReadRecord(dirs)
+	if err != nil {
+		return ""
+	}
+	index := slices.IndexFunc(record.Peers, func(held peerengine.Peer) bool { return held.Name == request.peer })
+	if index < 0 {
+		return ""
+	}
+	if pending, err := peerengine.PendingOffers(dirs, request.peer, time.Now()); err != nil || len(pending) > 0 {
+		return ""
+	}
+	approved := record.Peers[index]
+	if request.slotsGiven && request.slots == approved.Slots {
+		return ""
+	}
+	if request.hubsGiven {
+		var named, accepted []string
+		for _, origin := range request.hubs {
+			named = append(named, peerengine.StripOriginCredentials(strings.TrimSpace(origin)))
+		}
+		for _, hub := range approved.Hubs {
+			accepted = append(accepted, hub.Origin)
+		}
+		slices.Sort(named)
+		slices.Sort(accepted)
+		if !slices.Equal(slices.Compact(named), accepted) {
+			return ""
+		}
+	}
+	count := "<count>"
+	if request.slotsGiven {
+		count = strconv.Itoa(request.slots)
+	}
+	return "; peer " + request.peer + " is approved already, so to change its slot cap alone run `lym peer slots " + request.peer + " " +
+		count + "`, which takes --yes from a shell outside any lym session"
 }
 
 // subjectOf returns what the approval of request approves from, or the refusal with its way forward.

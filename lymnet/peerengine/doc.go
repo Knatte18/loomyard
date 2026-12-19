@@ -7,6 +7,7 @@
 // The caller hands that directory in.
 // Per peer it holds the peer's offer facts and the name of this machine's key for that peer.
 // It also holds the hubs this machine accepts from the peer, with a loopback port pinned for each, and the slot cap.
+// SetSlots changes an approved peer's slot cap alone.
 // It also holds the switch that stops this machine taking new work and the serving mode.
 // It also holds the language rows kept off this machine, whose gates never run here for its own hubs or its peers'.
 // SetKeptOff keeps a row off or lets it run again, and the policy carries the same rows.

@@ -310,14 +310,23 @@ func approvedResult(d deps, dirs peerengine.Dirs, record peerengine.Record, writ
 	if capacity > 0 {
 		result["default_slots"] = capacity
 	}
-	if pool > threads {
-		result["pool_note"] = fmt.Sprintf("the approved peers' slots sum to %d, above this machine's %d hardware threads; "+
-			"the farm server offers them all, and `lym peer approve <machine> --slots <n>` lowers a peer's cap", pool, threads)
+	if note := poolNote(pool, threads); note != "" {
+		result["pool_note"] = note
 	}
 	if note := farmUserNote(d, dirs, record, written, ""); note != "" {
 		result["note"] = note
 	}
 	return result
+}
+
+// poolNote returns the note on a pool of approved slots above this machine's hardware threads.
+// It returns "" for a pool within them.
+func poolNote(pool, threads int) string {
+	if pool <= threads {
+		return ""
+	}
+	return fmt.Sprintf("the approved peers' slots sum to %d, above this machine's %d hardware threads; "+
+		"the farm server offers them all, and `lym peer slots <machine> <n>` lowers a peer's cap", pool, threads)
 }
 
 // runRevoke removes peer and returns the exit code.

@@ -41,6 +41,8 @@ const (
 	ownUserFlag = "own-user"
 	// removeFlag is the keep-off verb's flag that lets the named row run on this machine again.
 	removeFlag = "remove"
+	// yesFlag is the slots verb's flag that answers its question yes.
+	yesFlag = "yes"
 )
 
 // hubFarm is the part of a hub's gate config that names the peers its runs may go to.
@@ -275,7 +277,11 @@ replaces: the retired gate.farm.slots a machine file still sets, else the
 largest gate.slots of its live hubs, else two per 16 hardware threads. It
 refuses with no terminal, naming --hubs and --slots when they are missing, while
 two pending offers name machine, and when the approval would leave the peer with
-no hub. The link is live only once the other machine approves this one too. This machine's farm server offers the sum of its
+no hub. With no terminal, for a peer approved already with no offer pending,
+it names lym peer slots, which changes the slot cap alone, when no --offer token
+is given, --hubs is left out or names the accepted hubs, and --slots is left out
+or differs from the cap held. The link is live only once the other machine
+approves this one too. This machine's farm server offers the sum of its
 peers' slots, which approve prints beside a readable slot capacity, naming a sum
 above the threads; the sum is never refused. For an offer of own-user mode it also
 writes the peer's relay key line into the operator's authorized_keys, and an
@@ -305,6 +311,35 @@ Example:
 		"every other offered hub is recorded as declined; without it the verb asks which hubs to admit")
 	approve.Flags().Int(slotsFlag, 0, "the most `slots` the peer's runs take at once; without it the verb shows this machine's slot capacity to keep or replace")
 	peer.AddCommand(approve)
+
+	slots := &cobra.Command{
+		Use:         "slots <machine> <count>",
+		Short:       "change the slot cap of a peer already approved, keeping its hubs and its link",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `slots sets the most slots machine's runs take at once on this machine, for a
+peer this machine approved already; its hubs, key and link stay as they are. It
+shows the old and the new cap, the farm server's pool before and after, and this
+machine's hardware threads, and asks for one yes at a terminal. --yes answers
+that question, so the operator's own login with no terminal can run it. It
+refuses inside a tent and in a process whose environment names a lym strand,
+--yes or not: run it from a shell outside any lym session. It refuses a count
+below 1 and a machine this machine does not approve.
+
+Example:
+  lym peer slots septim 4
+  lym peer slots septim 4 --yes`,
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if clihelp.ShouldAbort(cmd.Context()) {
+				return nil
+			}
+			yes, _ := cmd.Flags().GetBool(yesFlag)
+			clihelp.SetExit(cmd.Context(), runSlots(cmd.OutOrStdout(), d, args[0], args[1], yes))
+			return nil
+		},
+	}
+	slots.Flags().Bool(yesFlag, false, "answer the question yes; taken only from a shell outside any lym session")
+	peer.AddCommand(slots)
 
 	join := &cobra.Command{
 		Use:         "join <machine>",

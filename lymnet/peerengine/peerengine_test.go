@@ -847,7 +847,7 @@ func TestPolicyFileFollowsEveryChange(t *testing.T) {
 		return entry.Hubs[0].Port
 	}
 
-	t.Run("FarmUserMachineKeepsPolicyThroughApproveServeAndRevoke", func(t *testing.T) {
+	t.Run("FarmUserMachineKeepsPolicyThroughApproveSlotsServeAndRevoke", func(t *testing.T) {
 		t.Parallel()
 		dirs := machineDirs(t, trustedSeed, true)
 		// A lym and a destination are in place, which once made every verb write a setup script.
@@ -887,6 +887,12 @@ func TestPolicyFileFollowsEveryChange(t *testing.T) {
 		beta, accepted := policy.Accepts("beta")
 		if !accepted || len(beta.Hubs) != 1 || beta.Hubs[0].Port != 42102 {
 			t.Errorf("Accepts(beta) = %v, %v; want hub three pinned to 42102", beta, accepted)
+		}
+		if _, replaced, write, err := peerengine.SetSlots(dirs, "beta", 3, true); err != nil || write != peerengine.PolicyWritten || replaced != 1 {
+			t.Fatalf("SetSlots(beta, 3) = replaced %d, %v, %v; want replaced 1, PolicyWritten", replaced, write, err)
+		}
+		if beta, _ := readPolicy(t, dirs.PolicyFile).Accepts("beta"); beta.Slots != 3 || len(beta.Hubs) != 1 || beta.Hubs[0].Port != 42102 {
+			t.Errorf("Accepts(beta) after SetSlots = %+v; want 3 slots with hub three kept at 42102", beta)
 		}
 
 		if _, write, err := peerengine.SetServing(dirs, false, peerengine.ModeFarmUser, true); err != nil || write != peerengine.PolicyWritten {

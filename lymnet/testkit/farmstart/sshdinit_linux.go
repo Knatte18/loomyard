@@ -149,6 +149,9 @@ func runSSHDInit(args []string) error {
 	if err := bringLoopbackUp(); err != nil {
 		return fmt.Errorf("bring the loopback up: %w", err)
 	}
+	if err := keepEphemeralPortsAbovePeerPorts(); err != nil {
+		return fmt.Errorf("move the ephemeral ports above the peer ports: %w", err)
+	}
 	if err := startSSHDaemon(container.SSHD.Settings); err != nil {
 		return err
 	}
@@ -442,6 +445,15 @@ func copyInto(source, target string, mode fs.FileMode) error {
 		return err
 	}
 	return out.Close()
+}
+
+// keepEphemeralPortsAbovePeerPorts moves the local ports the process's network namespace picks for an outgoing connection
+// above the pinned peer ports.
+// A proxied connection to sshd otherwise may take a peer port as its own,
+// and a remote forward that sshd binds on that port then fails as already in use.
+func keepEphemeralPortsAbovePeerPorts() error {
+	portRange := fmt.Sprintf("%d 60999\n", netdirs.PeerPortLast+1)
+	return os.WriteFile("/proc/sys/net/ipv4/ip_local_port_range", []byte(portRange), 0o644)
 }
 
 // bringLoopbackUp sets the loopback interface of the process's network namespace up.

@@ -397,11 +397,12 @@ var adoptTakeHoldCommandPattern = commandRowPattern(func(scope shellScope) strin
 	return `lym[[:space:]]+adopt([[:space:]]+` + scope.argument() + `)*[[:space:]]+--take-hold` + wordEndPattern
 })
 
-// steerPeerGrantDeny refuses a Bash lym peer verb that changes which work this machine takes or hands out.
+// steerPeerGrantDeny refuses a Bash lym peer verb that grants a peer or changes a kept-off language row.
+// A grant is a peer approval or turning serving on.
 // It names the operator as the way forward and spells no flag.
 // It must contain no single/double quote or backslash (checked at init).
-const steerPeerGrantDeny = "a lym peer verb that changes which work this machine takes or hands out is refused here; " +
-	"only the operator approves a peer or keeps a language row off, from a shell outside any lym session, so ask the operator"
+const steerPeerGrantDeny = "a lym peer verb that approves a peer, turns serving on or changes which language rows are kept off " +
+	"is refused here; only the operator does so, from a shell outside any lym session, so ask the operator"
 
 // noticePeerGrantDeny announces the peer grant deny in the same wording as its steer.
 const noticePeerGrantDeny = steerPeerGrantDeny + "."

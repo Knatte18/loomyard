@@ -39,8 +39,10 @@ Rule: Approving a peer: only the operator's yes to `lym peer approve`, after the
 - An approval names the hubs it takes by origin, and a hub not named gets no grant.
   With no `--hubs` the operator picks them from a list; an approval that would leave a peer with no hub is refused.
 - The verb refuses a strand and a tent.
+- A change of an approved peer's slot cap alone goes through `lym peer slots`, which changes no key and no hub and so shows no code.
+  It takes the yes at a terminal, or `--yes` in its place, and refuses a strand and a tent, `--yes` or not.
 
-Held by `TestPeerVerbs`' approve rows, `TestBothMachinesDeriveTheSamePairingCode` in `lymnet/peerengine` and the strand and tent refusals the rows cover.
+Held by `TestPeerVerbs`' approve and slots rows, `TestBothMachinesDeriveTheSamePairingCode` in `lymnet/peerengine` and the strand and tent refusals the rows cover.
 
 ## Farm keys
 

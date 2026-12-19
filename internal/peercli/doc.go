@@ -1,5 +1,5 @@
 // Package peercli builds the `lym peer` group with its verbs.
-// They are `start`, `offer`, `approve`, `revoke`, `list`, `keep-off` and `serve on|off`.
+// They are `start`, `offer`, `approve`, `slots`, `revoke`, `list`, `keep-off` and `serve on|off`.
 // A peer is a machine approved on both sides; the verbs keep this machine's side of that approval in the peer record.
 // Every verb is a thin call into peerengine, which owns the record, the offer token and the policy file.
 //
@@ -69,6 +69,16 @@
 // and a `pool_note` when the sum passes the threads; such a sum is the operator's choice and never refused.
 // With `--slots`, a capacity that cannot be read refuses nothing, and `default_slots` is left out.
 //
+// `slots <machine> <count>` changes the slot cap of a peer already approved, and keeps its hubs, key and relay key line.
+// It shows the old and the new cap, the pool before and after and the machine's threads.
+// It asks for one yes at a terminal.
+// `--yes` answers that question, so the operator's own login with no terminal can run it.
+// It refuses a count below 1, and a machine the record does not approve with `approve` as the way forward.
+// Its result holds `previous_slots`, `slots`, `pool_slots`, `threads`, and a `pool_note` when the sum passes the threads.
+// With no terminal, `approve` names `slots` for a peer approved already that has no offer pending.
+// It does so when no `--offer` token is given, `--hubs` is left out or names the hubs accepted already,
+// and `--slots` is left out or differs from the cap held.
+//
 // `approve` and `revoke` also keep the operator's own `authorized_keys` matching the record:
 // an approved peer whose offer names own-user mode has one relay key line there, and no other peer has any.
 // A failure to write it is a refusal that says the record did change.
@@ -111,10 +121,11 @@
 //
 // # Granting verbs
 //
-// `approve` and `serve on` grant a peer access to this machine, and `keep-off` changes which work this machine hands out.
-// All three are the operator's to decide.
+// `approve`, `slots` and `serve on` grant a peer access to this machine.
+// `keep-off` changes which work this machine hands out.
+// All four are the operator's to decide.
 // They refuse inside a tent and in a process whose environment names a lym strand.
-// `keep-off` refuses in both forms, since `--remove` lets a row run here again.
+// `keep-off` refuses in both forms, since `--remove` lets a row run here again, and `slots` refuses with `--yes` too.
 // `offer`, `list`, `revoke` and `serve off` grant nothing and refuse neither.
 //
 // # Seams
