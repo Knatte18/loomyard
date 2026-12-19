@@ -45,7 +45,7 @@ func newTenterBudgetHarness(t *testing.T) *tenterBudgetHarness {
 func (h *tenterBudgetHarness) read(t *testing.T) error {
 	t.Helper()
 	d := &daemon{
-		geom: Geometry{HubRoot: "/hubs/lym-test", WorktreeName: "prime", StatePath: h.statePath},
+		geom: Geometry{HubName: "lym-test", WorktreeName: "prime", StatePath: h.statePath},
 		deps: Deps{
 			TenterBudget: TenterBudgetDeps{EventsPath: func() (string, error) { return h.eventsPath, nil }},
 			Notice: func(_ context.Context, line string) error {

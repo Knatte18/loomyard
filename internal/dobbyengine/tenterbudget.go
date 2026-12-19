@@ -12,7 +12,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
@@ -134,7 +133,7 @@ func (d *daemon) alertTenterBudgets(ctx context.Context, now time.Time) error {
 		return err
 	}
 	sendErrs := []error{reachErr}
-	source := budgetSource{hub: filepath.Base(d.geom.HubRoot), eventsPath: path}
+	source := budgetSource{hub: d.geom.HubName, eventsPath: path}
 	for _, dest := range destinations {
 		sendErrs = append(sendErrs, d.alertDestination(ctx, now, dest, source, data, start))
 	}

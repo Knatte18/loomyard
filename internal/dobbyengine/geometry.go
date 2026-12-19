@@ -49,6 +49,8 @@ const (
 type Geometry struct {
 	// HubRoot is the hub directory.
 	HubRoot string
+	// HubName is the name the hub goes by, without the suffix of its directory.
+	HubName string
 	// BoardDir is the hub's board directory.
 	BoardDir string
 	// PrimeAnchor is the prime worktree's anchor.
