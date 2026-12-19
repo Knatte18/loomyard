@@ -91,7 +91,7 @@ func RunPassInProcess(ctx context.Context, primeAnchor string, args []string, ou
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	pass := &inProcessPass{stop: stop}
-	// Deferred here, so the record of a pass that panicked is removed although its body never returns.
+	// Deferred here, so the record of a pass that panicked is removed without waiting for its body.
 	defer pass.end()
 	return runPassInProcess(ctx, args, out, func(ctx context.Context) int {
 		pass.ctx = ctx

@@ -7,12 +7,60 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/gopanic"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// heldPanic is a panic value whose formatting blocks until release closes, which holds the catcher that logs it.
+type heldPanic struct {
+	// formatting closes when the value is first formatted.
+	formatting chan struct{}
+	once       *sync.Once
+	release    <-chan struct{}
+}
+
+func (p heldPanic) String() string {
+	p.once.Do(func() { close(p.formatting) })
+	<-p.release
+	return "held boom"
+}
+
+func TestRunPassInProcess_AnExitDoesNotOvertakeAPanicStillBeingLogged(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		held := heldPanic{formatting: make(chan struct{}), once: new(sync.Once), release: release}
+		returned := make(chan int, 1)
+		go func() {
+			var out bytes.Buffer
+			returned <- runPassInProcess(context.Background(), nil, &out, func(ctx context.Context) int {
+				gopanic.Go(ctx, func() { panic(held) })
+				<-held.formatting
+				return 0
+			})
+		}()
+
+		synctest.Wait()
+		select {
+		case code := <-returned:
+			t.Errorf("runPassInProcess() = %d while the panic was being logged; want no return yet", code)
+			close(release)
+			return
+		default:
+		}
+		close(release)
+		if code := <-returned; code != dobbyengine.PassExitPanicked {
+			t.Errorf("runPassInProcess() = %d; want %d", code, dobbyengine.PassExitPanicked)
+		}
+	})
+}
 
 func TestRunPassInProcess_APanicEndsThePassAlone(t *testing.T) {
 	tiergate.Require(t, 0)
