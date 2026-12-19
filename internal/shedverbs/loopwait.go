@@ -485,7 +485,9 @@ func pauseWait(ctx context.Context, loop LoopSpec, delay time.Duration, events, 
 func watchLoopFiles(ctx context.Context, loop LoopSpec) (<-chan struct{}, func()) {
 	watch := loop.Watch
 	if watch == nil {
-		watch = func(dir string, names ...string) (<-chan struct{}, func(), error) { return watchDirectory(ctx, dir, names...) }
+		watch = func(dir string, names ...string) (<-chan struct{}, func(), error) {
+			return watchDirectory(ctx, dir, names...)
+		}
 	}
 	events, stop, err := watch(filepath.Dir(loop.EnvelopePath), filepath.Base(loop.EnvelopePath), filepath.Base(loop.PIDPath))
 	if err != nil || stop == nil {
