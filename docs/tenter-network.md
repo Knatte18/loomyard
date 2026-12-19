@@ -113,6 +113,17 @@ network:
 
 - Only bytes a tented program sends to an untrusted host count against a budget.
   A package download costs its request heads alone, so package registries need no entry.
+- tenter's proxy events of the `lym-agent` policy on 2026-12-18 and 2026-12-19 show tented .NET restores
+  opening up to 16 tunnels to `api.nuget.org` at once.
+  A tunnel the budget left open mostly sent about 1.9 KB, so 16 of them would send about 31 KB.
+  No start that opened many tunnels sent that much, because the `session_bytes` budget of 16384 cut each first:
+  a write past the budget closes its tunnel, and every later untrusted tunnel is refused.
+  21 of the 27 starts cut this way ended with status 0.
+  The other 6 began during the test runs that [a trial](research/trial-step3-rer-1b9c97-decisions.md) records
+  as failing on a refused loopback bind.
+  A restore that must download a package is expected to fail under such a budget, which was not measured.
+- A tented Claude Code session sent about 2 KB to untrusted hosts on those two days,
+  and at most about 4.2 KB in the same proxy events file from 2026-12-13 on.
 - The budgets bound a rate, not a total: at 16 MiB a day, a 25 MB compressed tree takes two days.
 - lym alerts the orchestrating session when a session's budget or the day's budget is spent,
   and when the first host budget of a kind is spent each day.
