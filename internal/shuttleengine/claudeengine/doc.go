@@ -584,9 +584,12 @@
 // The tmux and script row is installed in every run whose spec does not set `AllowRawTmux`, interactive runs included.
 // The refuse-raw row denies a Bash command starting with a prefix the hub lists in `gate.refuse_raw`,
 // so every test run in an agent session goes through `lym gate test`.
-// Prepare reads `gate.refuse_raw` over the engine's dirs through `gateslot.LoadRefuseRaw`.
-// It fills `shuttleengine.Config.RefuseRaw` on its copy of the config.
-// It renders `standingDeniesFor(cfg.RefuseRaw, cfg.StrayLymDirs, lymPath)`.
+// Prepare reads `gate.refuse_raw` and the row `gate.scoper` names over the engine's dirs.
+// It reads them through `gateslot.LoadLaunchGuards`.
+// It fills `shuttleengine.Config.RefuseRaw` and `shuttleengine.Config.Language` on its copy of the config.
+// It renders `standingDeniesFor` over that list, the stray root, the shipped language table and the language row.
+// A language row that lists source extensions adds the foreign-script row.
+// That row is installed and announced in every run that is not interactive.
 // The lym directory row is installed in every run whose config names a worktree root that is not its anchor.
 // An absent file leaves the list empty and renders no row.
 // A failure in a key the launch does not read is logged as a warning and the launch goes on.

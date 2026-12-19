@@ -20,12 +20,22 @@ The `files` group:
 - `tool_paths` are the directories the language's tools leave that no test reads, such as a venv or a cache.
 - `shell_guard_extensions` are the extensions of the files the shell guard refuses a shell write to.
   The guard refuses markdown, YAML, TOML and shell sources in every hub beside them.
+- `script_interpreters` are the commands that run a script of the language, such as `python3`.
+  Each is a lowercase letter followed by lowercase letters, digits and dashes.
+  The table's top-level `unrowed_script_interpreters` key names those of the languages no row holds.
+  In a hub whose `gate.scoper` names a row that lists source extensions,
+  the shell guard refuses a run session every interpreter of either list that the hub's row does not list,
+  so a session analyses with lym's verbs, with jq, grep or awk, or with a helper in the repository's own language.
+  A hub whose row lists no source extension keeps every interpreter.
 - `build_config` names the build configuration files a landing's merge fixer may not change.
   It names them by `base_names` and `extensions`.
   The fixer cap refuses `Makefile` and `gate.yaml` in every hub beside them.
 
 The shell guard and the fixer cap read these lists from every row, whatever the hub's language,
 so a row adds refusals there and never removes one.
+The shell guard also reads the hub's own row.
+The row's `source_extensions` decide whether the guard refuses any interpreter,
+and its `script_interpreters` are the ones a hub's sessions may call.
 
 The `gate` group:
 

@@ -63,6 +63,8 @@ import (
 
 // nilLegal holds the dotted paths NilSeams skips: seams whose nil is a documented default rather than a missing wiring.
 var nilLegal = map[string]bool{
+	// The hub's language row is table data the shell guard reads, not a seam; its nil fields mean a fact the row lacks.
+	"WebsterDeps.ShuttleCfg.Language":     true,
 	"Now":                                 true,
 	"VerifyMergeBase":                     true,
 	"ReviewBase":                          true,

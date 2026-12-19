@@ -14,6 +14,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shellguard"
@@ -111,6 +112,11 @@ type Config struct {
 	// RefuseRaw lists the command prefixes the shell guard refuses to run raw, from the hub's gate config.
 	// No config file sets it: an engine fills it on its own copy of the config, so it has no yaml key.
 	RefuseRaw []string `yaml:"-"`
+
+	// Language is the hub's language row from its gate config, which the shell guard's foreign-script row is built over.
+	// No config file sets it: an engine fills it on its own copy of the config, so it has no yaml key.
+	// A row with no source extension, the zero row included, adds no foreign-script row.
+	Language langtable.Row `yaml:"-"`
 
 	// StrayLymDirs names the worktree root when it is not the anchor.
 	// The shell guard then refuses a write into the lym directories there.

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -38,6 +39,13 @@ type guardInputs struct {
 	allowRawTmux bool
 	// strayLymDirs follows the `StrayLymDirs` field of the shuttle config; a root it names adds the lym directory row.
 	strayLymDirs shellguard.StrayLymDirs
+	// interactive follows the `Interactive` field of the launch spec; it leaves out the foreign-script row.
+	interactive bool
+	// language is the hub's language row from its gate config;
+	// a row that lists source extensions adds the foreign-script row.
+	language langtable.Row
+	// languages is the language table language is a row of, which the foreign-script row is built over.
+	languages langtable.Table
 }
 
 // pythonAllowedCheck returns the command the python row's hook runs on a matching call.
@@ -54,22 +62,24 @@ func pythonAllowedCheck(lymPath string) string {
 // switchInstalled maps each shellguard.Switch to whether a launch with the given inputs installs the rows hanging on it.
 // The python rows are installed in every launch, since their hook asks the hub on each matching call.
 var switchInstalled = map[shellguard.Switch]func(guardInputs) bool{
-	shellguard.SwitchNone:        func(guardInputs) bool { return true },
-	shellguard.SwitchDenyPython:  func(guardInputs) bool { return true },
-	shellguard.SwitchDenyPublish: func(in guardInputs) bool { return in.denyPublish },
-	shellguard.SwitchReadOnly:    func(in guardInputs) bool { return in.readOnly },
-	shellguard.SwitchDenyRawTmux: func(in guardInputs) bool { return !in.allowRawTmux },
+	shellguard.SwitchNone:               func(guardInputs) bool { return true },
+	shellguard.SwitchDenyPython:         func(guardInputs) bool { return true },
+	shellguard.SwitchDenyPublish:        func(in guardInputs) bool { return in.denyPublish },
+	shellguard.SwitchReadOnly:           func(in guardInputs) bool { return in.readOnly },
+	shellguard.SwitchDenyRawTmux:        func(in guardInputs) bool { return !in.allowRawTmux },
+	shellguard.SwitchDenyForeignScripts: func(in guardInputs) bool { return !in.interactive },
 }
 
 // switchAnnounced maps each shellguard.Switch to whether a launch with the given inputs announces its rows.
 // The announcement is the row's sentence in the developer instructions.
 // The python rows are announced as the shuttle config stands at launch.
 var switchAnnounced = map[shellguard.Switch]func(guardInputs) bool{
-	shellguard.SwitchNone:        func(guardInputs) bool { return true },
-	shellguard.SwitchDenyPython:  func(in guardInputs) bool { return in.denyPython },
-	shellguard.SwitchDenyPublish: func(in guardInputs) bool { return in.denyPublish },
-	shellguard.SwitchReadOnly:    func(in guardInputs) bool { return in.readOnly },
-	shellguard.SwitchDenyRawTmux: func(in guardInputs) bool { return !in.allowRawTmux },
+	shellguard.SwitchNone:               func(guardInputs) bool { return true },
+	shellguard.SwitchDenyPython:         func(in guardInputs) bool { return in.denyPython },
+	shellguard.SwitchDenyPublish:        func(in guardInputs) bool { return in.denyPublish },
+	shellguard.SwitchReadOnly:           func(in guardInputs) bool { return in.readOnly },
+	shellguard.SwitchDenyRawTmux:        func(in guardInputs) bool { return !in.allowRawTmux },
+	shellguard.SwitchDenyForeignScripts: func(in guardInputs) bool { return !in.interactive },
 }
 
 // switchLiveCheck maps a shellguard.Switch whose hook decides on each matching call to the command it asks.
@@ -84,7 +94,7 @@ var switchLiveCheck = map[shellguard.Switch]func(lymPath string) string{
 // Such a row would otherwise stay uninstalled or unannounced unseen.
 func installedGuards(refuseRaw []string, in guardInputs) []shellguard.Row {
 	var rows []shellguard.Row
-	for _, row := range shellguard.Rows(foregroundPhrase, refuseRaw, in.strayLymDirs) {
+	for _, row := range shellguard.Rows(foregroundPhrase, refuseRaw, in.strayLymDirs, in.languages, in.language) {
 		installed, known := switchInstalled[row.Switch]
 		_, announcedKnown := switchAnnounced[row.Switch]
 		if !known || !announcedKnown {

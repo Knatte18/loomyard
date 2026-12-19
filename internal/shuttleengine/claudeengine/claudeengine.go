@@ -209,12 +209,12 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 		return shuttleengine.Launch{}, err
 	}
 
-	// The refuse list lives in the hub's gate config; an absent file means the hub refuses nothing.
-	refuseRaw, err := gateslot.LoadRefuseRaw(c.dirs)
+	// The refuse list and the language row live in the hub's gate config; an absent file means the hub refuses nothing.
+	guards, err := gateslot.LoadLaunchGuards(c.dirs)
 	if err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("claudeengine: %w", err)
 	}
-	cfg.RefuseRaw = refuseRaw
+	cfg.RefuseRaw, cfg.Language = guards.RefuseRaw, guards.Language
 
 	// A spec whose model-spec names no effort takes the one agents.yaml gives its role and model.
 	spec.Effort = effortFor(cfg.Agents, spec.ConfigRole, spec.Effort, spec.Model)

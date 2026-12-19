@@ -1,5 +1,6 @@
 <!-- This is the one text of what a run's session is refused, and who acts in its place:
-     a change of the task's own board entry, a task filed or promoted, a hub-wide config write and a whole run of the tmux tier.
+     a change of the task's own board entry, a task filed or promoted, a hub-wide config write, a whole run of the tmux tier,
+     and a script in another language than the repository's or a read of lym's record files in place of its verb.
      The writers of a design, a plan or code include it with the bare {{template "loom-fragment-run-limits"}},
      and so do the rubrics that review them, the review-file format and the arbiter.
      Each says beside it only what its own reader does about a breach.
@@ -31,3 +32,9 @@ A step, decision, card or fix that crosses one is refused, and the one who acts 
   when the call names no package, on the farm too.
   Proof from that tier is a run of one named package or of one test;
   a run of the whole tier is the operator's to ask for, never the run's.
+- **A script in another language, or a read of lym's records.**
+  A run's session analyses with lym's own verbs, with jq, grep or awk, or with a helper in its repository's own language.
+  It never writes or runs an ad hoc script in another language, such as a Python script in a Go repository,
+  and on a hub whose language lists source file extensions, the shell guard refuses a run session the interpreters of every other language.
+  It never reads lym's record files, such as `.lym/gate/runs/*.json`, in place of the verb that reports them.
+  A figure no lym verb reports is named in the run's report, and the orch files it as a note.

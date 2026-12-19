@@ -13,6 +13,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shell"
@@ -178,17 +179,19 @@ func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengin
 	if err := validateSpec(spec, codex); err != nil {
 		return shuttleengine.Launch{}, err
 	}
-	// The refuse list lives in the hub's gate config; an absent file means the hub refuses nothing.
-	refuseRaw, err := gateslot.LoadRefuseRaw(c.dirs)
+	// The refuse list and the language row live in the hub's gate config; an absent file means the hub refuses nothing.
+	launchGuards, err := gateslot.LoadLaunchGuards(c.dirs)
 	if err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("codexengine: %w", err)
 	}
+	refuseRaw := launchGuards.RefuseRaw
 	// The python guard hook runs this binary by path, so a lym of another version on PATH never answers it.
 	lymPath, err := LymBinary()
 	if err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("codexengine: resolve the lym binary the python guard hook runs: %w", err)
 	}
-	guardIn := guardInputs{denyPython: cfg.DenyPython, denyPublish: spec.DenyPublish, readOnly: spec.ReadOnly, allowRawTmux: spec.AllowRawTmux, strayLymDirs: cfg.StrayLymDirs}
+	guardIn := guardInputs{denyPython: cfg.DenyPython, denyPublish: spec.DenyPublish, readOnly: spec.ReadOnly, allowRawTmux: spec.AllowRawTmux, strayLymDirs: cfg.StrayLymDirs,
+		interactive: spec.Interactive, language: launchGuards.Language, languages: langtable.Shipped()}
 	tools := toolHooks{
 		guards:       installedGuards(refuseRaw, guardIn),
 		lymPath:      lymPath,
@@ -303,6 +306,8 @@ func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengin
 		codex:           codex,
 		refuseRaw:       refuseRaw,
 		strayLymDirs:    cfg.StrayLymDirs,
+		language:        launchGuards.Language,
+		languages:       guardIn.languages,
 		lymPath:         lymPath,
 		setup:           setup,
 		standing:        standing,

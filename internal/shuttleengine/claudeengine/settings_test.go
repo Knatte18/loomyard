@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -531,8 +532,8 @@ func TestStandingDenies_RenderEveryShellGuardRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	rows := shellguard.Rows(bashForegroundPhrase, sampleRefuseRaw, shellguard.StrayLymDirs{})
-	denies := standingDeniesFor(sampleRefuseRaw, shellguard.StrayLymDirs{}, testLymPath)
+	rows := shellguard.Rows(bashForegroundPhrase, sampleRefuseRaw, shellguard.StrayLymDirs{}, langtable.Shipped(), langtable.Row{})
+	denies := standingDeniesFor(sampleRefuseRaw, shellguard.StrayLymDirs{}, langtable.Shipped(), langtable.Row{}, testLymPath)
 	claudeCount := len(claudeDenies())
 	if len(denies) != claudeCount+len(rows) {
 		t.Fatalf("standingDeniesFor has %d entries; want %d Claude entries plus %d shell guard rows", len(denies), claudeCount, len(rows))
@@ -563,7 +564,7 @@ func TestBuildSettings_NoForbiddenCharsInSteerText(t *testing.T) {
 	// Each steer constant rides inside a JSON string literal, so a literal `"` or `\` would corrupt the payload.
 	// The JSON sits inside a single-quoted echo argument under git-bash, so a literal `'` would corrupt the hook command.
 	// All three characters must stay absent.
-	for _, deny := range standingDeniesFor(sampleRefuseRaw, shellguard.StrayLymDirs{}, testLymPath) {
+	for _, deny := range standingDeniesFor(sampleRefuseRaw, shellguard.StrayLymDirs{}, langtable.Shipped(), langtable.Row{}, testLymPath) {
 		if strings.ContainsAny(deny.steer, steerTextForbiddenChars) {
 			t.Errorf("steer text contains a forbidden character (one of %q): %q", steerTextForbiddenChars, deny.steer)
 		}
@@ -1066,8 +1067,9 @@ func TestPrepare_WritesArtifactsAndReturnsConsistentLaunch(t *testing.T) {
 	// The refuse list comes from the gate config under the engine's dirs:
 	// a seeded list reaches settings.json and the notice, also when a gate key the launch does not read fails to load;
 	// an absent file adds no row, and an unparsable file refuses the spawn before any artifact.
+	// A seeded scoper go adds the foreign-script row to the autonomous spec.
 	var refuseRow shellguard.Row
-	for _, row := range shellguard.Rows(bashForegroundPhrase, []string{"go test"}, shellguard.StrayLymDirs{}) {
+	for _, row := range shellguard.Rows(bashForegroundPhrase, []string{"go test"}, shellguard.StrayLymDirs{}, langtable.Shipped(), langtable.Row{}) {
 		if row.Name == "refuse-raw" {
 			refuseRow = row
 		}
@@ -1079,8 +1081,8 @@ func TestPrepare_WritesArtifactsAndReturnsConsistentLaunch(t *testing.T) {
 		wantRefused bool
 		wantErr     bool
 	}{
-		{"SeededRefuseRawReachesSettingsAndNotice", "slots: 2\nrefuse_raw: [\"go test\"]\n", 13, true, false},
-		{"ScopelessGateKeyStillLaunchesWithRefuseRaw", "slots: 2\nrefuse_raw: [\"go test\"]\ngates:\n  harden-live-copies:\n    tiers: [1]\n", 13, true, false},
+		{"SeededRefuseRawReachesSettingsAndNotice", "slots: 2\nscoper: go\nrefuse_raw: [\"go test\"]\n", 14, true, false},
+		{"ScopelessGateKeyStillLaunchesWithRefuseRaw", "slots: 2\nscoper: go\nrefuse_raw: [\"go test\"]\ngates:\n  harden-live-copies:\n    tiers: [1]\n", 14, true, false},
 		{"AbsentGateConfigRendersNoRefuseRawRow", "", 12, false, false},
 		{"UnparsableGateConfigRefusesBeforeArtifacts", "slots: [\n", 0, false, true},
 		{"InvalidRefuseRawBesideAScopelessGateKeyRefusesBeforeArtifacts", "slots: 2\nrefuse_raw: [\"go  test\"]\ngates:\n  harden-live-copies:\n    tiers: [1]\n", 0, false, true}}
@@ -1159,7 +1161,7 @@ func TestBuildDenyNotice_MatchesInstalledDenies(t *testing.T) {
 						hooks, _ := entry["hooks"].([]any)
 						cmd, _ := hooks[0].(map[string]any)
 						command, _ := cmd["command"].(string)
-						for _, deny := range standingDeniesFor(cfg.RefuseRaw, cfg.StrayLymDirs, testLymPath) {
+						for _, deny := range standingDeniesFor(cfg.RefuseRaw, cfg.StrayLymDirs, langtable.Shipped(), cfg.Language, testLymPath) {
 							if deny.command == command && deny.notice != "" && (pythonDeny || deny.notice != shellRow(t, "python").Notice) {
 								wantSentences = append(wantSentences, deny.notice)
 							}
@@ -1190,6 +1192,31 @@ func TestBuildDenyNotice_SentenceContent(t *testing.T) {
 	cfg := shuttleengine.Config{}
 	claude := Config{DenyAskUserQuestion: true}
 	nonFork := buildDenyNotice(false, cfg, claude, false, false, false, false)
+
+	// An interactive run keeps every interpreter: the foreign-script deny is neither installed nor announced there.
+	goLanguage, _ := langtable.Shipped().Lookup("go")
+	var foreign shellguard.Row
+	for _, row := range shellguard.Rows(bashForegroundPhrase, nil, shellguard.StrayLymDirs{}, langtable.Shipped(), goLanguage) {
+		if row.Name == "foreign-script" {
+			foreign = row
+		}
+	}
+	for _, interactive := range []bool{false, true} {
+		hub := shuttleengine.Config{Language: goLanguage}
+		data, err := buildSettings("/c/run/events.jsonl", interactive, hub, claude, false, false, false, false, "", "", "", "", 0, testLymPath, sessionScope{})
+		if err != nil {
+			t.Fatalf("buildSettings() error: %v", err)
+		}
+		installed := false
+		for _, command := range matcherCommands(parseSettings(t, data), "Bash") {
+			installed = installed || strings.Contains(command, denyJSON(foreign.Steer))
+		}
+		announced := strings.Contains(buildDenyNotice(interactive, hub, claude, false, false, false, false), foreign.Notice)
+		if installed == interactive || announced == interactive {
+			t.Errorf("interactive=%v: foreign-script installed = %v, announced = %v; want both %v", interactive, installed, announced, !interactive)
+		}
+	}
+
 	for name, notice := range map[string]string{"autonomous": nonFork, "interactive": buildDenyNotice(true, cfg, claude, false, false, false, false), "fork": buildDenyNotice(false, cfg, claude, true, false, false, false)} {
 		for _, row := range []string{"computed-rm", "machine-sleep", "headless-claude", "tmux-script", "session-bus", "hub-tmux-server", "amend"} {
 			if !strings.Contains(notice, shellRow(t, row).Notice) {

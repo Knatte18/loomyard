@@ -19,6 +19,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -37,7 +38,7 @@ var operatorDeniedForms = [][]string{
 // The refuse-raw row is built from loomyard's own gate.refuse_raw value.
 func shellGuardForms() [][]string {
 	var forms [][]string
-	for _, row := range shellguard.Rows("", []string{"go test"}, shellguard.StrayLymDirs{}) {
+	for _, row := range shellguard.Rows("", []string{"go test"}, shellguard.StrayLymDirs{}, langtable.Shipped(), langtable.Row{}) {
 		forms = append(forms, row.Forms...)
 	}
 	return forms

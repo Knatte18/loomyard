@@ -183,8 +183,8 @@
 // LoadConfig reads the file strictly and refuses a retired key naming it.
 // It also refuses an invalid or inconsistent tier, build, gate key or bound naming the key and `lym config gate`.
 // An absent hub file is ErrConfigAbsent with the way forward `lym fabric reconcile`.
-// LoadRefuseRaw is the session launch's read: it needs `gate.refuse_raw` alone,
-// so a failure in any other key is logged as a warning and the list is read from the merged stack.
+// LoadLaunchGuards is the session launch's read: it needs `gate.refuse_raw` and the row `gate.scoper` names alone,
+// so a failure in any other key is logged as a warning and both are read from the merged stack.
 //
 // `gate.tiers` and `gate.build` are executable keys.
 // A tier or build command runs any shell command in a task worktree.

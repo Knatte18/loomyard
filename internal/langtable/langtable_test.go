@@ -444,6 +444,8 @@ func TestParse_RefusesAMalformedTable(t *testing.T) {
 		{"ASharedSourceExtension", "languages:\n" + validRow + strings.Replace(validRow, "name: extra", "name: other", 1), `rows "extra" and "other" both name the source extension .ex`},
 		{"AnUppercaseExtension", "languages:\n" + strings.Replace(validRow, "[.ex]\n    gate", "[.EX]\n    gate", 1), `extension ".EX"`},
 		{"AnExtensionWithNoDot", "languages:\n" + strings.Replace(validRow, "source_extensions: [.ex]", "source_extensions: [ex]", 1), `extension "ex"`},
+		{"AScriptInterpreterWithARegexCharacter", "languages:\n" + strings.Replace(validRow, "[.ex]\n    gate", "[.ex]\n      script_interpreters: [ex+]\n    gate", 1), `script interpreter "ex+"`},
+		{"AnUnrowedScriptInterpreterWithARegexCharacter", "unrowed_script_interpreters: [ex+]\nlanguages:\n" + validRow, `unrowed script interpreter "ex+"`},
 		{"AnExtensionWithARegexCharacter", "languages:\n" + strings.Replace(validRow, "source_extensions: [.ex]", "source_extensions: [.e+x]", 1), `extension ".e+x"`},
 		{"ARowWithNoName", "languages:\n" + strings.Replace(validRow, "name: extra", "name: \"\"", 1), "a row has no name"},
 		{"NoRow", "languages: []\n", "no row"},

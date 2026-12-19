@@ -77,6 +77,8 @@
 // Its steer and notice both give the reason: Python differs from machine to machine and is often slow.
 // They also give the way forward for work that needs Python itself:
 // the agent says so to the operator or its parent, who can turn the switch off for the hub.
+// The switch lifts the python row alone;
+// where the foreign-script row refuses Python, the steer has the session name the need in its report.
 // The headless claude row's steer and notice name a subagent through the Agent tool as the way to hand work off.
 // A subagent's work shows in the session's own pane, and a headless session's shows in none.
 //
@@ -106,6 +108,15 @@
 // The tmux and script row hangs on it, so an interactive session carries it too.
 // A tmux server or a script an agent starts outlives the command and every memory cap,
 // and the row's way forward is a tmux-tier test run through `lym gate test --tier`.
+//
+// The foreign-script row hangs on SwitchDenyForeignScripts.
+// It is added only when Rows is told a hub language row that lists source extensions;
+// a hub whose row lists none keeps every interpreter.
+// Rows is told the language table that row belongs to as well.
+// It refuses a run session a script interpreter of a language other than the repository's:
+// every one the table lists, a row's or an unrowed one, that the hub's row does not list.
+// Its way forward is lym's verbs, jq, grep or awk, or a helper in the repository's own language,
+// and a figure no lym verb reports goes into the run's report for the orch to file as a note.
 //
 // The peer grant row, a SwitchNone row, refuses lym peer approve and lym peer serve on.
 // Only the operator approves a peer, from a shell outside any lym session.

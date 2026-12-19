@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/heddleengine"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -122,6 +123,10 @@ type launchFacts struct {
 	refuseRaw []string
 	// strayLymDirs is the worktree root the shell guard rows are built over when it is not the anchor.
 	strayLymDirs shellguard.StrayLymDirs
+	// language is the hub's language row, which the shell guard's foreign-script row is built over.
+	language langtable.Row
+	// languages is the language table language is a row of.
+	languages langtable.Table
 	// lymPath is the lym binary the guard rows' live checks run.
 	lymPath  string
 	setup    shuttleengine.UserSetup
@@ -257,7 +262,7 @@ func guardCandidates(launched launchFacts) []manifestCandidate {
 		}
 	}
 	candidates := []manifestCandidate{guard(shuttleengine.QuestionDenyKey, questionDenyCommand())}
-	for _, row := range shellguard.Rows(foregroundPhrase, launched.refuseRaw, launched.strayLymDirs) {
+	for _, row := range shellguard.Rows(foregroundPhrase, launched.refuseRaw, launched.strayLymDirs, launched.languages, launched.language) {
 		candidates = append(candidates, guard(row.Name, guardCommand(row, launched.lymPath)))
 	}
 	return candidates

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -60,8 +61,38 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 	t.Parallel()
 
 	rows := map[string]Row{}
-	for _, row := range Rows("with a long timeout", []string{"go test", "dotnet test"}, sampleStray) {
+	for _, row := range Rows("with a long timeout", []string{"go test", "dotnet test"}, sampleStray, langtable.Shipped(), sampleLanguage) {
 		rows[row.Name] = row
+	}
+	pythonLanguage, _ := langtable.Shipped().Lookup("python")
+	for _, row := range Rows("with a long timeout", nil, StrayLymDirs{}, langtable.Shipped(), pythonLanguage) {
+		if row.Name == "foreign-script" {
+			rows["foreign-script-in-a-python-hub"] = row
+		}
+	}
+	// A parsed table whose ruby row claims an unrowed interpreter, which a second row lists too.
+	rubyRow := "languages:\n  - name: ruby\n    files: {source_extensions: [.rb], script_interpreters: [ruby]}\n" +
+		"    gate: {scope: whole, red_first: none, build_cache: none, extras: none}\n"
+	claiming, err := langtable.Parse([]byte("unrowed_script_interpreters: [perl, ruby]\n" + rubyRow +
+		"  - name: jruby\n    files: {script_interpreters: [ruby]}\n" +
+		"    gate: {scope: whole, red_first: none, build_cache: none, extras: none}\n"))
+	if err != nil {
+		t.Fatalf("Parse() error = %v; want nil", err)
+	}
+	alone, err := langtable.Parse([]byte(rubyRow))
+	if err != nil {
+		t.Fatalf("Parse() error = %v; want nil", err)
+	}
+	rubyLanguage, _ := claiming.Lookup("ruby")
+	for _, row := range Rows("with a long timeout", nil, StrayLymDirs{}, alone, rubyLanguage) {
+		if row.Name == "foreign-script" {
+			t.Errorf("Rows() over a table with no foreign interpreter renders a %q row; want none", row.Name)
+		}
+	}
+	for _, row := range Rows("with a long timeout", nil, StrayLymDirs{}, claiming, rubyLanguage) {
+		if row.Name == "foreign-script" {
+			rows["foreign-script-in-a-claiming-hub"] = row
+		}
 	}
 	if steer := rows["raw-go"].Steer; !strings.Contains(steer, "--tier") || strings.Contains(steer, "--tags") {
 		t.Errorf("raw-go steer = %q; want it to name --tier and not --tags", steer)
@@ -69,9 +100,12 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 	if steer := rows["lym-dir-outside-anchor"].Steer; !strings.Contains(steer, "/home/u/hub/task/src/app/_lym or /home/u/hub/task/src/app/.lym instead") {
 		t.Errorf("lym-dir-outside-anchor steer = %q; want it to name the lym directories under the anchor as the way forward", steer)
 	}
-	for _, row := range Rows("with a long timeout", nil, StrayLymDirs{}) {
-		if row.Name == "refuse-raw" || row.Name == "lym-dir-outside-anchor" {
-			t.Errorf("Rows() with an empty refuse list and no stray root renders a %q row; want none", row.Name)
+	noneLanguage, _ := langtable.Shipped().Lookup("none")
+	for _, language := range []langtable.Row{{}, noneLanguage} {
+		for _, row := range Rows("with a long timeout", nil, StrayLymDirs{}, langtable.Shipped(), language) {
+			if row.Name == "refuse-raw" || row.Name == "lym-dir-outside-anchor" || row.Name == "foreign-script" {
+				t.Errorf("Rows() with an empty refuse list, no stray root and the language row %q renders a %q row; want none", language.Name, row.Name)
+			}
 		}
 	}
 	tests := []struct {
@@ -158,6 +192,20 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 		{"python", "after_a_backtick", "echo `python3 x`", true},
 		{"python", "after_a_command_substitution", "echo $(python3 x)", true},
 		{"python", "after_a_subshell_paren", "(python3 x)", true},
+
+		{"foreign-script", "python_script_over_gate_run_records_in_a_go_hub", "python3 .scratch/analyze.py .lym/gate/runs", true},
+		{"foreign-script", "versioned_python", "python3.12 x.py", true},
+		{"foreign-script", "node_after_a_separator", "cd x && node a.js", true},
+		{"foreign-script", "perl_in_a_shell_script", "bash -c 'perl -ne 1 f'", true},
+		{"foreign-script", "path_prefixed_ruby", "/usr/bin/ruby x.rb", true},
+		{"foreign-script", "go_run_helper", "go run ./tools/x", false},
+		{"foreign-script", "interpreter_as_an_argument", "grep -rn python3 internal", false},
+		{"foreign-script", "interpreter_opening_a_longer_word", "nodemon x", false},
+		{"foreign-script-in-a-python-hub", "python_in_its_own_hub", "python3 x.py", false},
+		{"foreign-script-in-a-python-hub", "node_in_a_python_hub", "node a.js", true},
+		{"foreign-script-in-a-python-hub", "perl_in_every_hub", "perl -ne 1 f", true},
+		{"foreign-script-in-a-claiming-hub", "unrowed_interpreter_its_row_claims", "ruby x.rb", false},
+		{"foreign-script-in-a-claiming-hub", "unrowed_interpreter_no_row_claims", "perl -ne 1 f", true},
 
 		{"shell-edit", "sed_in_place", "sed -i 's/a/b/' internal/x/f.go", true},
 		{"shell-edit", "sed_in_place_with_a_suffix", "sed -i.bak s/a/b/ f", true},
@@ -657,6 +705,7 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 	}{
 		{"raw-go", "go test ./... and LYM_GATE_SLOT"},
 		{"python", "x; python3 x.py"},
+		{"foreign-script", "x; node a.js"},
 		{"computed-rm", "x; rm $d"},
 		{"machine-sleep", "x; systemctl hibernate"},
 		{"shell-edit", "x; sed -i s/a/b/ f > g.go"},

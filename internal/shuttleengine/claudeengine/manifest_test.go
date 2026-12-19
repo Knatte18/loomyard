@@ -12,6 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/heddleengine"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -64,7 +65,7 @@ func newManifestFixture(t *testing.T, claudeYAML string, markedLocal bool, local
 // shellRowNames returns the names of the shell guard rows hanging on sw, for a hub whose refuse list is empty.
 func shellRowNames(sw shellguard.Switch) []string {
 	var names []string
-	for _, row := range shellguard.Rows(bashForegroundPhrase, nil, shellguard.StrayLymDirs{}) {
+	for _, row := range shellguard.Rows(bashForegroundPhrase, nil, shellguard.StrayLymDirs{}, langtable.Shipped(), langtable.Row{}) {
 		if row.Switch == sw {
 			names = append(names, row.Name)
 		}

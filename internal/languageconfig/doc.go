@@ -38,6 +38,9 @@
 //     Run it from the worktree root, one rope rename per symbol pair.
 //
 // A Python-based rename tool needs shuttle.deny_python off, since the shell guard's python row refuses it otherwise.
+// The switch does not lift the shell guard's foreign-script row.
+// That row still refuses Python to a run session of a hub whose gate.scoper names certain rows.
+// Those rows list source extensions and are not python.
 //
 // Each language.rename_checks entry is a shell command that exits 0 only when a tool the rules name runs.
 // For the rule above it is `uv run --no-project --with rope python -c "import rope"`.

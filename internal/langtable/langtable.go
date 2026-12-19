@@ -370,6 +370,9 @@ type Files struct {
 	ToolPaths []string `yaml:"tool_paths"`
 	// ShellGuardExtensions are the extensions of the files the shell guard refuses a shell write to.
 	ShellGuardExtensions []string `yaml:"shell_guard_extensions"`
+	// ScriptInterpreters are the commands that run a script of the language, such as python3.
+	// The shell guard refuses them to a run session of a hub of any other language.
+	ScriptInterpreters []string `yaml:"script_interpreters"`
 	// BuildConfig are the build configuration files a landing's merge fixer may not change.
 	BuildConfig BuildConfig `yaml:"build_config"`
 }
@@ -493,6 +496,13 @@ func hasSuffixIn(name string, suffixes []string) bool {
 // Table is lym's language table, its rows in file order.
 type Table struct {
 	rows []Row
+	// unrowedScriptInterpreters are the script interpreters of the languages no row holds.
+	unrowedScriptInterpreters []string
+}
+
+// UnrowedScriptInterpreters returns the commands that run a script of a language no row holds, in file order.
+func (t Table) UnrowedScriptInterpreters() []string {
+	return slices.Clone(t.unrowedScriptInterpreters)
 }
 
 // AbsentPlanLanguage is the language a plan with no language names.
@@ -621,7 +631,8 @@ var Shipped = sync.OnceValue(func() Table {
 
 // tableFile is the table file as it is spelled.
 type tableFile struct {
-	Languages []rowFile `yaml:"languages"`
+	Languages                 []rowFile `yaml:"languages"`
+	UnrowedScriptInterpreters []string  `yaml:"unrowed_script_interpreters"`
 }
 
 // rowFile is one row as it is spelled, its kinds still names.
@@ -687,9 +698,16 @@ type planFile struct {
 // The shell guard joins the extensions into a regular expression, so no other character may appear.
 var extensionPattern = regexp.MustCompile(`^\.[a-z0-9]+$`)
 
+// interpreterPattern is the shape of every script interpreter a row names:
+// a lowercase letter, then lowercase letters, digits and dashes.
+// The shell guard names the interpreters in a regular expression and in its deny text, so no other character may appear.
+var interpreterPattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+
 // Parse reads a table file.
 // It refuses an unknown key, a row with no name, two rows of one name and a kind its concern does not declare.
 // It also refuses a source extension two rows share and an extension not of a dot and lowercase letters and digits.
+// It refuses a script interpreter not of a lowercase letter followed by lowercase letters, digits and dashes.
+// That holds for a row's interpreters and the unrowed ones alike.
 // It refuses a glyph alphabet name that equals another row's name or that two rows share.
 // It refuses a row with both a farm block and a farm reference, and a farm reference to a row that owns no block.
 // A block must name a program, a version pattern that compiles and a relative program path.
@@ -712,7 +730,12 @@ func Parse(data []byte) (Table, error) {
 	if len(file.Languages) == 0 {
 		return Table{}, errors.New("language table: no row; want one row per language under languages")
 	}
-	table := Table{rows: make([]Row, 0, len(file.Languages))}
+	for _, interpreter := range file.UnrowedScriptInterpreters {
+		if !interpreterPattern.MatchString(interpreter) {
+			return Table{}, fmt.Errorf("language table: unrowed script interpreter %q; want a lowercase letter followed by lowercase letters, digits and dashes", interpreter)
+		}
+	}
+	table := Table{rows: make([]Row, 0, len(file.Languages)), unrowedScriptInterpreters: file.UnrowedScriptInterpreters}
 	sourceOwners := map[string]string{}
 	for _, spelled := range file.Languages {
 		row, err := parseRow(spelled)
@@ -764,6 +787,11 @@ func parseRow(spelled rowFile) (Row, error) {
 	for _, extension := range extensions {
 		if !extensionPattern.MatchString(extension) {
 			return Row{}, refusal("extension %q; want a dot followed by lowercase letters and digits", extension)
+		}
+	}
+	for _, interpreter := range spelled.Files.ScriptInterpreters {
+		if !interpreterPattern.MatchString(interpreter) {
+			return Row{}, refusal("script interpreter %q; want a lowercase letter followed by lowercase letters, digits and dashes", interpreter)
 		}
 	}
 	scope, err := kindNamed("scope", ScopeKinds(), spelled.Gate.Scope)

@@ -13,6 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -28,7 +29,7 @@ func TestOrchIntegration_WireCLILaunchFollowsDenyPythonAtTheDefaultLayer(t *test
 
 	const engine = "claude"
 	var pythonNotices []string
-	for _, row := range shellguard.Rows("", nil, shellguard.StrayLymDirs{}) {
+	for _, row := range shellguard.Rows("", nil, shellguard.StrayLymDirs{}, langtable.Shipped(), langtable.Row{}) {
 		if row.Switch == shellguard.SwitchDenyPython {
 			pythonNotices = append(pythonNotices, row.NoticeFor(engine))
 		}

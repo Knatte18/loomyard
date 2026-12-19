@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/heddleengine"
 	"github.com/Knatte18/loomyard/internal/landingshed"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/modelspec"
@@ -58,11 +59,11 @@ var comparedChannels = []shuttleengine.ManifestChannel{
 // refuseRawRowNames returns the names of the shell guard rows a non-empty refuse list adds.
 func refuseRawRowNames() []string {
 	without := map[string]bool{}
-	for _, row := range shellguard.Rows("", nil, shellguard.StrayLymDirs{}) {
+	for _, row := range shellguard.Rows("", nil, shellguard.StrayLymDirs{}, langtable.Shipped(), langtable.Row{}) {
 		without[row.Name] = true
 	}
 	var names []string
-	for _, row := range shellguard.Rows("", []string{fixtureRefuseRaw}, shellguard.StrayLymDirs{}) {
+	for _, row := range shellguard.Rows("", []string{fixtureRefuseRaw}, shellguard.StrayLymDirs{}, langtable.Shipped(), langtable.Row{}) {
 		if !without[row.Name] {
 			names = append(names, row.Name)
 		}

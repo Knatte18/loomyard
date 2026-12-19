@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -29,13 +30,20 @@ func rowNames(rows []shellguard.Row) []string {
 // The python row is installed under every input.
 // The publish row and the read-only rows each follow their own switch.
 // The tmux-script row is installed unless the launch exempts itself.
+// The foreign-script row, added for a language row with source extensions, is left out of an interactive launch.
 //
 //testtiming:keep pins the literal installed row names per input, which TestPrepare_InstallsGuardsFromItsInputs derives from installedGuards itself
 func TestInstalledGuards_CoverEveryRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	every := rowNames(shellguard.Rows(foregroundPhrase, sampleRefuseRaw, shellguard.StrayLymDirs{}))
+	shipped := langtable.Shipped()
+	every := rowNames(shellguard.Rows(foregroundPhrase, sampleRefuseRaw, shellguard.StrayLymDirs{}, shipped, langtable.Row{}))
+	goLanguage, _ := shipped.Lookup("go")
+	everyGo := rowNames(shellguard.Rows(foregroundPhrase, sampleRefuseRaw, shellguard.StrayLymDirs{}, shipped, goLanguage))
+	autonomous := guardInputs{denyPython: true, denyPublish: true, readOnly: true, languages: shipped, language: goLanguage}
+	interactive := autonomous
+	interactive.interactive = true
 	// switchedRows are the rows a launch spec turns on: the publish row and the read-only rows.
 	switchedRows := []string{"publish", "read-only-lym", "read-only-git", "read-only-write"}
 	tests := []struct {
@@ -49,6 +57,8 @@ func TestInstalledGuards_CoverEveryRow(t *testing.T) {
 		{"ReadOnlyAlone", sampleRefuseRaw, guardInputs{readOnly: true}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "publish" })},
 		{"RawTmuxAllowed", sampleRefuseRaw, guardInputs{denyPython: true, denyPublish: true, readOnly: true, allowRawTmux: true}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "tmux-script" })},
 		{"NoRefuseList", nil, guardInputs{denyPython: true, denyPublish: true, readOnly: true}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "refuse-raw" })},
+		{"AutonomousInAGoHub", sampleRefuseRaw, autonomous, everyGo},
+		{"InteractiveInAGoHub", sampleRefuseRaw, interactive, slices.DeleteFunc(slices.Clone(everyGo), func(name string) bool { return name == "foreign-script" })},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

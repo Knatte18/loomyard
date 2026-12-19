@@ -5,6 +5,10 @@
 # A row's machine block names the programs a machine needs on PATH for a hub of the language, which `lym machine setup` checks:
 # each with its install page and an apt package, an install command with the directory under the home directory it installs to,
 # or, with neither, the hub fact the program must meet.
+# unrowed_script_interpreters are the commands that run a script of a language no row holds.
+# The shell guard refuses them to every run session of a hub whose row lists source extensions.
+# A row that lists one of them lifts it for that row's hubs.
+unrowed_script_interpreters: [perl, ruby, php]
 languages:
   - name: go
     files:
@@ -12,6 +16,8 @@ languages:
       fixture_dirs: [testdata]
       tool_paths: []
       shell_guard_extensions: [.go, .mod, .sum]
+      # A Go helper runs through go run, which is the toolchain and no script interpreter.
+      script_interpreters: []
       build_config:
         base_names: [go.mod, go.sum, go.work]
         extensions: []
@@ -62,6 +68,7 @@ languages:
       fixture_dirs: []
       tool_paths: []
       shell_guard_extensions: []
+      script_interpreters: []
       build_config:
         base_names: []
         extensions: []
@@ -83,6 +90,7 @@ languages:
       fixture_dirs: []
       tool_paths: []
       shell_guard_extensions: [.cs, .csproj, .sln, .props, .targets]
+      script_interpreters: []
       build_config:
         base_names: []
         extensions: [.csproj, .sln, .props, .targets]
@@ -146,6 +154,7 @@ languages:
       fixture_dirs: []
       tool_paths: [.venv, __pycache__, .pytest_cache]
       shell_guard_extensions: [.py]
+      script_interpreters: [python, python3]
       build_config:
         base_names: []
         extensions: []
@@ -231,6 +240,7 @@ languages:
       # vitest's reporters write under .vitest by default, and its cache lies under node_modules/.vite.
       tool_paths: [node_modules, coverage, .vitest]
       shell_guard_extensions: [.ts, .tsx, .mts, .cts]
+      script_interpreters: [node, nodejs]
       build_config:
         base_names: [package.json, package-lock.json, tsconfig.json]
         extensions: []
@@ -321,6 +331,7 @@ languages:
       # cargo's build directory, which no test reads.
       tool_paths: [target]
       shell_guard_extensions: [.rs]
+      script_interpreters: []
       build_config:
         base_names: [Cargo.toml, Cargo.lock, rust-toolchain.toml]
         extensions: []
