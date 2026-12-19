@@ -3,6 +3,7 @@
 package boardengine
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -489,7 +490,7 @@ func (b *Board) writePushed(message, what string, mutate func(store *Store) (cha
 		return err
 	}
 	rec := fabricengine.NewMutations(filepath.Dir(b.boardPath))
-	result, err := bolt.PullThenCommitWritten([]fabricengine.BoltWrite{{Message: message, Write: write}}, rec)
+	result, err := bolt.PullThenCommitWritten(context.Background(), []fabricengine.BoltWrite{{Message: message, Write: write}}, rec)
 	AppendReplayLosses(b.boardPath, b.eventActor(), rec.TakeReplayLosses())
 	if err != nil {
 		return err
@@ -602,7 +603,7 @@ func (b *Board) Rerender() error {
 // Sync backs up pending local changes to the remote (commit and push), looping until nothing is left.
 // It forces a synchronous backup.
 func (b *Board) Sync() error {
-	return Sync(b.boardPath, b.skipGit, b.skipPush)
+	return Sync(context.Background(), b.boardPath, b.skipGit, b.skipPush)
 }
 
 // HealthCheck verifies the board directory exists and holds a readable board.json.

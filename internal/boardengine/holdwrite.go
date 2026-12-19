@@ -8,6 +8,7 @@
 package boardengine
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -85,7 +86,7 @@ func WriteHold(boardDir string, hold Hold) (HoldWrite, error) {
 		return paths, nil
 	}
 	message := fmt.Sprintf("board: %s hold by %s", hold.Kind, hold.Machine)
-	if err := commitBoardWriteAndPush(boardDir, message, write, nil); err != nil {
+	if err := commitBoardWriteAndPush(context.Background(), boardDir, message, write, nil); err != nil {
 		return HoldWrite{}, err
 	}
 	return result, nil
@@ -184,7 +185,7 @@ func WriteAdopt(boardDir string, req AdoptRequest) (AdoptWrite, error) {
 		return saveAndRenderOwnerWrite(boardDir, store)
 	}
 	message := fmt.Sprintf("board: adopt by %s of %s", req.Machine, strings.Join(subjects, ", "))
-	if err := commitBoardWriteAndPush(boardDir, message, write, req.BeforePush); err != nil {
+	if err := commitBoardWriteAndPush(context.Background(), boardDir, message, write, req.BeforePush); err != nil {
 		return AdoptWrite{}, err
 	}
 	owners, err := ReadOwners(boardDir)
@@ -218,7 +219,7 @@ func FixHold(boardDir string, here machinename.Identity, fixTask string, tries m
 		return saveAndRenderOwnerWrite(boardDir, store)
 	}
 	message := fmt.Sprintf("board: adopt-fix hold by %s for %s", here.Name, fixTask)
-	if err := commitBoardWriteAndPush(boardDir, message, write, func() { runHoldSetterHook(boardDir) }); err != nil {
+	if err := commitBoardWriteAndPush(context.Background(), boardDir, message, write, func() { runHoldSetterHook(boardDir) }); err != nil {
 		return Hold{}, err
 	}
 	owners, err := ReadOwners(boardDir)
@@ -250,7 +251,7 @@ func ClearHold(boardDir string, here machinename.Identity) (bool, error) {
 		return saveAndRenderOwnerWrite(boardDir, store)
 	}
 	message := fmt.Sprintf("board: clear hold by %s", here.Name)
-	if err := commitBoardWriteAndPush(boardDir, message, write, func() { runHoldSetterHook(boardDir) }); err != nil {
+	if err := commitBoardWriteAndPush(context.Background(), boardDir, message, write, func() { runHoldSetterHook(boardDir) }); err != nil {
 		return false, err
 	}
 	if !cleared {

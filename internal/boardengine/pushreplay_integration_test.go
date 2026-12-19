@@ -5,6 +5,7 @@
 package boardengine_test
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -163,7 +164,7 @@ func TestPush_BoardReplay(t *testing.T) {
 			gitkit.CommitFile(t, board, boardengine.BoardFileRel(), titled("local"), "retitle a locally")
 			gitkit.CommitOnBare(t, h.RecordsBare, branch, boardengine.BoardFileRel(), titled("origin"), "retitle a on origin")
 
-			if err := boardengine.Sync(board, false, false); err != nil {
+			if err := boardengine.Sync(context.Background(), board, false, false); err != nil {
 				t.Fatalf("Sync() error = %v; want nil", err)
 			}
 

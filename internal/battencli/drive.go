@@ -408,7 +408,7 @@ func (c *battenCLI) driverDepsFor() (sheddriver.Deps, error) {
 		// Worktree-Create's board claim is the one board push a batten row makes, and a refused one is synced before its re-step.
 		BoardSync: func() error {
 			skip := boardengine.ApplySkipEnv(boardengine.Config{})
-			return boardengine.Sync(fabriclayout.BoardDir(location.HubPath), skip.SkipGit, skip.SkipPush)
+			return boardengine.Sync(c.networkContext(), fabriclayout.BoardDir(location.HubPath), skip.SkipGit, skip.SkipPush)
 		},
 	}, nil
 }
@@ -419,7 +419,7 @@ func (c *battenCLI) runRecordsDeps() commitStatusDeps {
 	if c.recordsDeps != nil {
 		return c.recordsDeps()
 	}
-	return battenCommitStatusDeps(c.location, c.slug)
+	return battenCommitStatusDeps(c.location, c.slug, c.networkContext())
 }
 
 // arbiterSeam builds batten's arbiter seam, whose deps load on its first `Judge` call.

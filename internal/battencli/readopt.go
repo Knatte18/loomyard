@@ -5,6 +5,7 @@
 package battencli
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -66,7 +67,8 @@ func hubTaskBranch(location *lymcwd.Location, slug string) (string, fabricengine
 
 // hubReadoptSeams builds the re-adoption seams over the prime location of a hub.
 // opts bounds the run-scope reconcile's remote calls and its retries of an unreachable origin.
-func hubReadoptSeams(location *lymcwd.Location, opts fabricengine.ReconcileOptions) readoptSeams {
+// The failed-stop commit's push goes out under the context network returns at the call.
+func hubReadoptSeams(location *lymcwd.Location, opts fabricengine.ReconcileOptions, network func() context.Context) readoptSeams {
 	return readoptSeams{
 		Gone: func(slug string) (bool, error) {
 			present, err := taskWorktreePresent(location, slug)
@@ -102,7 +104,7 @@ func hubReadoptSeams(location *lymcwd.Location, opts fabricengine.ReconcileOptio
 			return err
 		},
 		CommitFailed: func(slug, producer string) error {
-			deps := battenCommitStatusDeps(location, slug)
+			deps := battenCommitStatusDeps(location, slug, network())
 			if _, err := deps.Commit(statuscommit.Message(failedStopCommitPrefix, producer, string(shedengine.StateFailed))); err != nil {
 				return err
 			}

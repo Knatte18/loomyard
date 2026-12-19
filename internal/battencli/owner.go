@@ -4,6 +4,7 @@
 package battencli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -45,7 +46,8 @@ type ownerSeams struct {
 
 // hubOwnerSeams builds the owner seams over the Bolt of the hub location sits in.
 // A hub with no Bolt checkout has no owners, so it gets the zero seams.
-func hubOwnerSeams(location *lymcwd.Location) ownerSeams {
+// The pull and each owner write go out under the context network returns at the call.
+func hubOwnerSeams(location *lymcwd.Location, network func() context.Context) ownerSeams {
 	boltDir := fabriclayout.BoltDir(location.HubPath)
 	boardDir := fabriclayout.BoardDir(location.HubPath)
 	if _, err := os.Stat(boltDir); errors.Is(err, fs.ErrNotExist) {
@@ -55,7 +57,7 @@ func hubOwnerSeams(location *lymcwd.Location) ownerSeams {
 	return ownerSeams{
 		Machine:  machinename.Name,
 		Identity: machinename.ReadIdentity,
-		Pull:     func() error { return boardengine.PullBolt(boltDir) },
+		Pull:     func() error { return boardengine.PullBolt(network(), boltDir) },
 		Read:     func() (boardengine.Owners, error) { return boardengine.ReadOwners(boardDir) },
 		ParentOf: parentOf,
 		Set: func(req boardengine.OwnerRequest) (boardengine.OwnerWrite, error) {
@@ -67,6 +69,7 @@ func hubOwnerSeams(location *lymcwd.Location) ownerSeams {
 				return boardengine.OwnerWrite{}, err
 			}
 			req.Identity, req.Machine = identity, identity.Name
+			req.Context = network()
 			return boardengine.SetOwners(boardDir, req)
 		},
 	}

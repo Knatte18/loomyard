@@ -3,6 +3,7 @@
 package hardencli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -330,7 +331,7 @@ func commitSandboxConfig(primeCwd string) error {
 			return []string{configengine.ConfigFileRel("loom")}, nil
 		},
 	}
-	res, err := fabricengine.NewBolt(boardDir).PullThenCommitWritten([]fabricengine.BoltWrite{write}, fabricengine.NewMutations(filepath.Dir(boardDir)))
+	res, err := fabricengine.NewBolt(boardDir).PullThenCommitWritten(context.Background(), []fabricengine.BoltWrite{write}, fabricengine.NewMutations(filepath.Dir(boardDir)))
 	if err != nil {
 		return fmt.Errorf("commit the sandbox hub's loom.yaml: %w", err)
 	}

@@ -5,6 +5,7 @@ package hubreconcile
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -329,7 +330,7 @@ func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktree
 			return written, nil
 		},
 	}
-	res, err := bolt.PullThenCommitWritten([]fabricengine.BoltWrite{write}, fabricengine.NewMutations(filepath.Dir(boardDir)))
+	res, err := bolt.PullThenCommitWritten(context.Background(), []fabricengine.BoltWrite{write}, fabricengine.NewMutations(filepath.Dir(boardDir)))
 	if err != nil {
 		failure := boardErrorFor(boardDir, err)
 		if restoreErr := restoreConfig(primeBefore); restoreErr != nil {

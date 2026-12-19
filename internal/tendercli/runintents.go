@@ -5,6 +5,7 @@
 package tendercli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -169,7 +170,7 @@ func ownerElsewhere(prime *lymcwd.Location, slug string) (owner, subject string,
 	if _, err := os.Stat(boltDir); errors.Is(err, os.ErrNotExist) {
 		return "", "", nil
 	}
-	if err := boardengine.PullBolt(boltDir); err != nil && !errors.Is(err, boardengine.ErrOwnerOriginUnreachable) {
+	if err := boardengine.PullBolt(context.Background(), boltDir); err != nil && !errors.Is(err, boardengine.ErrOwnerOriginUnreachable) {
 		return "", "", fmt.Errorf("pause: read who owns %s: %w; way forward: bring the board level as it names, then run the verb again", slug, err)
 	}
 	here, err := machinename.ReadIdentity()
@@ -203,7 +204,7 @@ func pullBolt(hubPath string) error {
 	if _, err := os.Stat(boltDir); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	if err := boardengine.PullBolt(boltDir); err != nil && !errors.Is(err, boardengine.ErrOwnerOriginUnreachable) {
+	if err := boardengine.PullBolt(context.Background(), boltDir); err != nil && !errors.Is(err, boardengine.ErrOwnerOriginUnreachable) {
 		return fmt.Errorf("the board could not be pulled: %w", err)
 	}
 	return nil

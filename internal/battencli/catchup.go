@@ -246,7 +246,7 @@ func (c *battenCLI) ownerAndSubject() (owner, subject string, ok bool) {
 // The catch-up removes the hub's desktop launcher once this machine owns nothing there.
 // A hub with no shortname keeps none.
 // NoticeDetachOnce keeps one record per detach of a run, which every notice of that detach in the hub shares.
-// The Bolt pull, the fetches, the pushes and a hand-over go through the network gate ctx carries.
+// The Bolt pull, the registration, the fetches, the pushes and a hand-over go through the network gate ctx carries.
 // That gate goes ahead of the installed one.
 func HubCatchUp(ctx context.Context, prime *lymcwd.Location, runs func() ([]string, error)) dobbyengine.CatchUpDeps {
 	shortname, _ := fabricengine.ReadShortname(fabriclayout.BoltDir(prime.HubPath))
@@ -260,7 +260,7 @@ func HubCatchUp(ctx context.Context, prime *lymcwd.Location, runs func() ([]stri
 	return dobbyengine.CatchUpDeps{
 		Launcher: dobbyengine.Launcher{BoardDir: fabriclayout.BoardDir(prime.HubPath), Shortname: shortname},
 		PullBolt: func() error { return pullBoltForCatchUp(ctx, prime) },
-		Register: func() error { return registerThisMachine(prime) },
+		Register: func() error { return registerThisMachine(ctx, prime) },
 		Runs:     runs,
 		FetchRun: func(slug string) error { return fetchRunForCatchUp(ctx, prime, slug) },
 		ReadRun:  func(slug string) (dobbyengine.CatchUpRun, error) { return readRunForCatchUp(prime, slug) },
@@ -316,7 +316,8 @@ func pullBoltForCatchUp(ctx context.Context, prime *lymcwd.Location) error {
 
 // registerThisMachine registers this machine in the hub's registry.
 // It writes the machine's id into the machine file first when the file has none.
-func registerThisMachine(prime *lymcwd.Location) error {
+// The registration's pull and push go through the network gate ctx carries.
+func registerThisMachine(ctx context.Context, prime *lymcwd.Location) error {
 	stands, err := boltStands(prime)
 	if err != nil || !stands {
 		return err
@@ -325,7 +326,7 @@ func registerThisMachine(prime *lymcwd.Location) error {
 	if err != nil {
 		return err
 	}
-	if _, err := boardengine.RegisterMachine(fabriclayout.BoardDir(prime.HubPath), boardengine.Registration{Identity: identity}); err != nil {
+	if _, err := boardengine.RegisterMachine(fabriclayout.BoardDir(prime.HubPath), boardengine.Registration{Identity: identity, Context: ctx}); err != nil {
 		if errors.Is(err, boardengine.ErrOwnerOriginUnreachable) {
 			return fmt.Errorf("%w: %v", dobbyengine.ErrOriginUnreachable, err)
 		}

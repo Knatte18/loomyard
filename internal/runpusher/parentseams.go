@@ -208,7 +208,7 @@ func parentSeams(t Target) ParentDeps {
 	var refresh func() error
 	if isPrimeParent {
 		pushStep = fmt.Sprintf("`git push` in %s", parentPath)
-		refresh = func() error { return boardengine.PullBolt(boardDir) }
+		refresh = func() error { return boardengine.PullBolt(context.Background(), boardDir) }
 	}
 
 	return ParentDeps{

@@ -60,7 +60,7 @@ func hubDepsAs(prime *lymcwd.Location, machine func() (string, error)) (adoptDep
 		Machine:    machine,
 		Identity:   identity,
 		ReadOwners: func() (boardengine.Owners, error) { return boardengine.ReadOwners(boardDir) },
-		PullBolt:   func() error { return boardengine.PullBolt(boardDir) },
+		PullBolt:   func() error { return boardengine.PullBolt(context.Background(), boardDir) },
 		ParentOf: func(slug string) (string, error) {
 			return hubgeom.ParentOf(prime, slug)
 		},

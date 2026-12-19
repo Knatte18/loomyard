@@ -6,6 +6,7 @@
 package boardengine
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -22,6 +23,10 @@ type Registration struct {
 	Identity machinename.Identity
 	// Forget lists the former names `lym machine name --forget-former` drops from this machine's entry.
 	Forget []string
+	// Context carries the network gate the registration's pull and push go through, ahead of the process's;
+	// nil carries none.
+	// A wait there that the carried gate's context ends fails the registration with that context's error.
+	Context context.Context
 }
 
 // RegistrationError is the refusal of a registration or of a missing machine file directory.
@@ -152,7 +157,7 @@ func RegisterMachine(boardDir string, reg Registration) (bool, error) {
 		return append([]string{boardFile}, rendered...), nil
 	}
 	message := fmt.Sprintf("board: register machine %s", reg.Identity.Name)
-	if err := commitBoardWriteAndPush(boardDir, message, write, nil); err != nil {
+	if err := commitBoardWriteAndPush(networkContext(reg.Context), boardDir, message, write, nil); err != nil {
 		return false, err
 	}
 	return wrote, nil
@@ -161,11 +166,12 @@ func RegisterMachine(boardDir string, reg Registration) (bool, error) {
 // commitBoardWriteAndPush runs write as one pull-first Bolt commit with message and pushes it synchronously.
 // It is the owner write's commit path for a write that has no retry hook of its own.
 // beforePush runs once between the commit and the first push, and a nil one runs nothing.
+// The pull and the pushes go through the pause gate ctx carries, else the process's.
 // An unreachable origin returns ErrOwnerOriginUnreachable, wrapped with its detail;
 // a pull that cannot bring the board up to date and a push that stays deferred are refused with their way forward.
-func commitBoardWriteAndPush(boardDir, message string, write func() ([]string, error), beforePush func()) error {
+func commitBoardWriteAndPush(ctx context.Context, boardDir, message string, write func() ([]string, error), beforePush func()) error {
 	cfg := ApplySkipEnv(Config{Path: boardDir})
-	opts := fabricengine.SyncOptions{SkipGit: cfg.SkipGit, SkipPush: cfg.SkipPush}
+	opts := fabricengine.SyncOptions{SkipGit: cfg.SkipGit, SkipPush: cfg.SkipPush, Context: ctx}
 	bolt := fabricengine.NewBolt(boardDir)
 
 	if cfg.SkipGit || cfg.SkipPush {
@@ -173,7 +179,7 @@ func commitBoardWriteAndPush(boardDir, message string, write func() ([]string, e
 		return err
 	}
 	rec := fabricengine.NewMutations(filepath.Dir(boardDir))
-	result, err := bolt.PullThenCommitWritten([]fabricengine.BoltWrite{{Message: message, Write: write}}, rec)
+	result, err := bolt.PullThenCommitWritten(ctx, []fabricengine.BoltWrite{{Message: message, Write: write}}, rec)
 	AppendReplayLosses(boardDir, "", rec.TakeReplayLosses())
 	if err != nil {
 		return err

@@ -3,6 +3,7 @@
 package battencli
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -198,7 +199,7 @@ func TestBattenCommitStatusDeps_SetBoardStatusWritesTheRunsEntry(t *testing.T) {
 	location := &lymcwd.Location{HubPath: hub, WorktreeName: "code", AnchorRel: "."}
 
 	status := boardengine.RunStatus("running", "Worktree-Create")
-	if err := battenCommitStatusDeps(location, slug).SetBoardStatus(status); err != nil {
+	if err := battenCommitStatusDeps(location, slug, context.Background()).SetBoardStatus(status); err != nil {
 		t.Fatalf("SetBoardStatus(%q) = %v; want nil", status, err)
 	}
 

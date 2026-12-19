@@ -697,7 +697,7 @@ func runReconcile(ctx context.Context, out io.Writer, _ []string) int {
 	var hubWideResults []configsync.Result
 	var reconcileErr error
 	hubConfigBolt := fabricengine.NewBolt(boltDir)
-	healed, commitErr := hubConfigBolt.PullThenCommitWritten([]fabricengine.BoltWrite{{
+	healed, commitErr := hubConfigBolt.PullThenCommitWritten(context.Background(), []fabricengine.BoltWrite{{
 		Message: "fabric reconcile: hub-wide config",
 		Write: func() ([]string, error) {
 			results, written, err := writeHubWideConfig(boltDir, primeBaseDir)

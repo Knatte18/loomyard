@@ -290,7 +290,7 @@ func hubHoldCheckDeps(prime *lymcwd.Location, terminal io.Writer, noOrch bool) (
 		return holdCheckDeps{}, err
 	}
 	return holdCheckDeps{
-		PullBolt: func() error { return boardengine.PullBolt(boardDir) },
+		PullBolt: func() error { return boardengine.PullBolt(context.Background(), boardDir) },
 		Hold:     func(first string) (boardengine.Hold, bool, bool, error) { return readOwnHold(boardDir, first) },
 		Check: func(ctx context.Context, subject, rerun string) (CheckRecord, bool, error) {
 			deps, err := hubCheckDeps(prime, subject, terminal)

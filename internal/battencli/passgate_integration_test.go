@@ -141,12 +141,38 @@ func TestPassNetworkGate(t *testing.T) {
 		name string
 		call func(c *battenCLI) error
 	}{
-		{"A_cancelled_passs_wired_catch_up_stops_at_the_gate", func(c *battenCLI) error {
+		// The start's owner check pulls the board and claims the prime ahead of the wiring.
+		{"A_cancelled_passs_start_claim_stops_at_the_gate", func(c *battenCLI) error {
+			_, err := c.armAt(h.Location, slug, true, "run")
+			return err
+		}},
+		{"A_cancelled_passs_catch_up_stops_at_the_gate", func(c *battenCLI) error {
+			c.gateNetworkCalls(h.Location, slug)
 			if err := c.wire(h.Location, slug); err != nil {
 				return err
 			}
 			_, err := c.catchUp()
 			return err
+		}},
+		{"A_cancelled_passs_machine_registration_stops_at_the_gate", func(c *battenCLI) error {
+			c.gateNetworkCalls(h.Location, slug)
+			return HubCatchUp(c.networkContext(), h.Location, nil).Register()
+		}},
+		{"A_cancelled_passs_board_sync_stops_at_the_gate", func(c *battenCLI) error {
+			c.gateNetworkCalls(h.Location, slug)
+			if err := c.wire(h.Location, slug); err != nil {
+				return err
+			}
+			c.location, c.slug = h.Location, slug
+			deps, err := c.driverDepsFor()
+			if err != nil {
+				return err
+			}
+			return deps.BoardSync()
+		}},
+		{"A_cancelled_passs_records_push_stops_at_the_gate", func(c *battenCLI) error {
+			c.gateNetworkCalls(h.Location, slug)
+			return battenCommitStatusDeps(h.Location, slug, c.networkContext()).Push()
 		}},
 		{"A_cancelled_passs_hand_over_stops_at_the_gate", func(c *battenCLI) error {
 			c.gateNetworkCalls(h.Location, slug)

@@ -236,7 +236,7 @@ func hubCancelDeps(location *lymcwd.Location, slug string) (cancelDeps, error) {
 		Reconcile: func() (fabriclayout.OriginReport, error) {
 			return reconcileRun(location, slug, true, fabricengine.ReconcileOptions{})
 		},
-		PullBolt: func() error { return boardengine.PullBolt(boltDir) },
+		PullBolt: func() error { return boardengine.PullBolt(context.Background(), boltDir) },
 		Owner: func() (string, string, bool, error) {
 			identity, err := machinename.ReadIdentity()
 			if err != nil {
@@ -368,7 +368,7 @@ func hubCancelDeps(location *lymcwd.Location, slug string) (cancelDeps, error) {
 			return shedrun.WriteCancelIntent(location, slug, shedengine.CancelIntent{StartedAt: time.Now().Format(time.RFC3339), Machine: machine, Remove: remove})
 		},
 		CommitRecord: func() (bool, error) {
-			return commitCancelRecord(battenCommitStatusDeps(location, slug), slug)
+			return commitCancelRecord(battenCommitStatusDeps(location, slug, context.Background()), slug)
 		},
 		FinishCancel: func(remove bool) (bool, error) {
 			if err := os.MkdirAll(filepath.Dir(shedrun.StatusLock(location, slug)), 0o755); err != nil {

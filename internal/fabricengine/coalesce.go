@@ -4,6 +4,7 @@
 package fabricengine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -26,9 +27,13 @@ const pushLockGateOp = "push-lock"
 // It waits at most lockWait for the lock, and fabriclayout.LockWaitUnbounded waits until the lock is free.
 // A lock still held once the wait runs out returns an error wrapping ErrPushLockBusy, with step never run.
 // It returns on the first false or error from step and releases the lock.
-// It stays admitted through the process's pause gate until the release.
-func coalescePush(lockPath string, lockWait time.Duration, step func() (progressed bool, err error)) error {
-	leaveGate := pauserecord.Admit(pushLockGateOp)
+// It stays admitted through the pause gate ctx carries, else the process's, until the release.
+// A wait there that the carried gate's context ends returns that context's error, with no lock taken.
+func coalescePush(ctx context.Context, lockPath string, lockWait time.Duration, step func() (progressed bool, err error)) error {
+	leaveGate, err := pauserecord.AdmitContext(ctx, pushLockGateOp)
+	if err != nil {
+		return fmt.Errorf("fabricengine: take the push lock %s: %w", lockPath, err)
+	}
 	defer leaveGate()
 	l, acquired, err := acquirePushLock(lockWait)(lockPath)
 	if err != nil {

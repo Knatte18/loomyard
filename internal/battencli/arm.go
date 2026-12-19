@@ -257,13 +257,9 @@ func (c *battenCLI) armSeed(location *lymcwd.Location, runID, verb string) error
 }
 
 // refuseBattenOwnDriverLLM refuses driver when it is shedrun.DriverLLM and BootstrapVerb is empty.
-// Batten without a bootstrap verb cannot be driven by an LLM.
 // BootstrapVerb is read from this package, because importing `internal/shedcli` here would create an import cycle.
 func refuseBattenOwnDriverLLM(driver string) error {
-	if driver != shedrun.DriverLLM {
-		return nil
-	}
-	if BootstrapVerb != "" {
+	if driver != shedrun.DriverLLM || BootstrapVerb != "" {
 		return nil
 	}
 	return fmt.Errorf("battencli: batten has no bootstrap verb, so it cannot be driven by an LLM")
@@ -279,8 +275,7 @@ func (c *battenCLI) arm(cwd string, verb string, args []string) (shedverbs.Spec,
 		return shedverbs.Spec{}, err
 	}
 
-	// The reconcile must precede a config load and a run's seeding.
-	// It must also precede the Worktree-Create row's fork of the pair from the prime.
+	// The reconcile must precede a config load, a run's seeding and the Worktree-Create row's fork from the prime.
 	hubgeom.ReconcileBeforeLoad(location)
 
 	runID, explicit := resolveBattenRunID(args)
@@ -315,8 +310,12 @@ func (c *battenCLI) armAt(location *lymcwd.Location, runID string, explicit bool
 	c.location = location
 	c.slug = runID
 	c.caller = agentname.CallerLabel(os.Getenv(agentname.StrandNameEnv))
+	// An in-process pass's gate is set ahead of the start's board pull and owner claim, so a pause holds those calls.
+	if c.inProcess != nil {
+		c.gateNetworkCalls(location, runID)
+	}
 	if c.owner.Machine == nil {
-		c.owner = hubOwnerSeams(location)
+		c.owner = hubOwnerSeams(location, c.networkContext)
 	}
 	if c.guard.Marker == nil {
 		c.guard = hubStartGuard(location, runID)
@@ -325,7 +324,7 @@ func (c *battenCLI) armAt(location *lymcwd.Location, runID string, explicit bool
 		c.runVerdict = hubRunVerdict(c.networkContext, location, runID, c.actAside())
 	}
 	if verb == "run" && c.readopt.Add == nil {
-		c.readopt = hubReadoptSeams(location, c.reconcileOptions)
+		c.readopt = hubReadoptSeams(location, c.reconcileOptions, c.networkContext)
 	}
 	c.preDrive = c.preDriveCheck
 

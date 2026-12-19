@@ -13,6 +13,7 @@
 package boardengine
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -119,7 +120,7 @@ func TestSync_Scenario(t *testing.T) {
 func stepSyncSkipPushCommitsLocallyButDoesNotPush(t *testing.T, f *syncFixture) {
 	writeBoardFile(t, f.boardPath, "tasks.json", `{"tasks":[]}`)
 
-	if err := Sync(f.boardPath, false, true); err != nil {
+	if err := Sync(context.Background(), f.boardPath, false, true); err != nil {
 		t.Fatalf("Sync() (skipPush) error = %v; want nil", err)
 	}
 
@@ -153,7 +154,7 @@ func stepSyncDirtyBoardCommitsAndPushes(t *testing.T, f *syncFixture) {
 	}
 	writeBoardFile(t, f.boardPath, "tasks.json", `{"tasks":["dirty"]}`)
 
-	if err := Sync(f.boardPath, false, false); err != nil {
+	if err := Sync(context.Background(), f.boardPath, false, false); err != nil {
 		t.Fatalf("Sync() error = %v; want nil", err)
 	}
 
@@ -170,7 +171,7 @@ func stepSyncGitignoreIgnoresManifest(t *testing.T, f *syncFixture) {
 	gitignorePath := filepath.Join(f.boardPath, ".gitignore")
 	writeBoardFile(t, f.boardPath, ".gitignore", "other\n")
 
-	if err := Sync(f.boardPath, false, false); err != nil {
+	if err := Sync(context.Background(), f.boardPath, false, false); err != nil {
 		t.Fatalf("Sync() error = %v; want nil", err)
 	}
 
@@ -197,7 +198,7 @@ func stepSyncConcurrentCallSerializesOnBoardPushLock(t *testing.T, f *syncFixtur
 	done := make(chan error, 1)
 	go func() {
 		writeBoardFile(t, f.boardPath, "tasks.json", `{"tasks":["one"]}`)
-		done <- Sync(f.boardPath, false, false)
+		done <- Sync(context.Background(), f.boardPath, false, false)
 	}()
 
 	select {
@@ -274,7 +275,7 @@ func stepSyncBoardWriteCommitsEveryFileItMadeWithNoLockFile(t *testing.T, f *syn
 	if _, err := b.UpsertTask(map[string]any{"slug": "alpha", "title": "Alpha", "kind": "task", "labels": []any{"bug"}}); err != nil {
 		t.Fatalf("UpsertTask() error = %v", err)
 	}
-	if err := Sync(f.boardPath, false, false); err != nil {
+	if err := Sync(context.Background(), f.boardPath, false, false); err != nil {
 		t.Fatalf("Sync() after the write error = %v", err)
 	}
 

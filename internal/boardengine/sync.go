@@ -9,6 +9,7 @@
 package boardengine
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -33,8 +34,10 @@ const writeLockFile = fabriclayout.BoardWriteLockFile
 // skipPush commits locally but skips the push.
 // A push that leaves the board level with origin removes the board's entry from the hub's push ledger,
 // and a failure to remove it is logged, since the push already landed.
-func Sync(boardPath string, skipGit, skipPush bool) error {
-	if err := syncBoard(boardPath, skipGit, skipPush, fabriclayout.LockWaitUnbounded, fabricengine.SyncOptions{}); err != nil || skipGit || skipPush {
+// It passes the pause gate ctx carries, else the process's, before it waits for the push lock,
+// and a wait there that the carried gate's context ends returns that context's error.
+func Sync(ctx context.Context, boardPath string, skipGit, skipPush bool) error {
+	if err := syncBoard(boardPath, skipGit, skipPush, fabriclayout.LockWaitUnbounded, fabricengine.SyncOptions{Context: ctx}); err != nil || skipGit || skipPush {
 		return err
 	}
 	SettleOwedPush(boardPath)
@@ -92,7 +95,16 @@ func (b *Board) PusherSync() error {
 	return syncBoard(b.boardPath, b.skipGit, b.skipPush, lockWait, fabricengine.SyncOptions{OwedUnrecorded: true, SingleAttempt: true})
 }
 
+// networkContext returns ctx, or the background, which carries no network gate, when ctx is nil.
+func networkContext(ctx context.Context) context.Context {
+	if ctx == nil {
+		return context.Background()
+	}
+	return ctx
+}
+
 // syncBoard is Sync with the wait for the push lock and the board write lock, and the options of its push.
+// The push lock's pause admission goes through the network gate push.Context carries.
 func syncBoard(boardPath string, skipGit, skipPush bool, lockWait time.Duration, push fabricengine.SyncOptions) error {
 	if skipGit {
 		return nil
@@ -121,7 +133,7 @@ func syncBoard(boardPath string, skipGit, skipPush bool, lockWait time.Duration,
 		return committed || len(losses) > 0, nil
 	}
 
-	return bolt.Sync(lockWait, step)
+	return bolt.Sync(networkContext(push.Context), lockWait, step)
 }
 
 // commitDirty stages and commits the working tree when it has changes, holding the board's write lock.

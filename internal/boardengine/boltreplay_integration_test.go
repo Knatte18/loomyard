@@ -8,6 +8,7 @@
 package boardengine_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -399,7 +400,7 @@ func TestBoltReplayByEntry(t *testing.T) {
 					return []string{"notes.md"}, os.WriteFile(filepath.Join(f.board, "notes.md"), []byte("a\n"), 0o644)
 				}}
 
-				res, err := fabricengine.NewBolt(f.board).PullThenCommitWritten([]fabricengine.BoltWrite{write}, fabricengine.NewMutations(f.hub.Path))
+				res, err := fabricengine.NewBolt(f.board).PullThenCommitWritten(context.Background(), []fabricengine.BoltWrite{write}, fabricengine.NewMutations(f.hub.Path))
 
 				if err != nil || res.Skipped != "" || runs != 1 {
 					t.Fatalf("PullThenCommitWritten() = (%+v, %v) after %d write runs; want one write and no skip", res, err, runs)

@@ -945,7 +945,7 @@ func TestWire_CreateWorktreeClaimsTheBoardEntry(t *testing.T) {
 			if err := c.wire(location, slug); err != nil {
 				t.Fatalf("wire() error = %v; want nil", err)
 			}
-			c.owner = hubOwnerSeams(location)
+			c.owner = hubOwnerSeams(location, context.Background)
 			c.owner.Machine = func() (string, error) { return machine, nil }
 			if tt.beam != "" {
 				c.owner.Read = func() (boardengine.Owners, error) {

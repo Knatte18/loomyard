@@ -243,7 +243,7 @@ func TestBattenRun_RefusesWhatItMustThenCreatesSeedsRunsLandsAndTearsDownATask(t
 			t.Fatal("ReadStatus must not be called: the create row must fail before the poll row ever runs")
 			return shedengine.Status{}, false, nil
 		})
-		c.owner = hubOwnerSeams(h.Location)
+		c.owner = hubOwnerSeams(h.Location, context.Background)
 		recorder := &accountResolutionRecorder{}
 		recorder.wrap(c)
 

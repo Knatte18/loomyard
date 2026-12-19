@@ -4,6 +4,7 @@
 package pairteardown
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -87,7 +88,7 @@ func ReadRun(prime *lymcwd.Location, slug string) (runfsm.Records, runfsm.Inputs
 func ReadRunPulled(prime *lymcwd.Location, slug string) (runfsm.Records, runfsm.Inputs, error) {
 	boltDir := fabriclayout.BoltDir(prime.HubPath)
 	if _, err := os.Stat(boltDir); err == nil {
-		if err := boardengine.PullBolt(boltDir); err != nil && !errors.Is(err, boardengine.ErrOwnerOriginUnreachable) {
+		if err := boardengine.PullBolt(context.Background(), boltDir); err != nil && !errors.Is(err, boardengine.ErrOwnerOriginUnreachable) {
 			return runfsm.Records{}, runfsm.Inputs{}, fmt.Errorf(
 				"read the run of %s: the board could not be pulled: %w; way forward: bring the board level as it names, then run the verb again",
 				slug, err)

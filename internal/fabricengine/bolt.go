@@ -3,6 +3,7 @@
 package fabricengine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -176,10 +177,18 @@ func (b *Bolt) Push(opts SyncOptions) ([]ReplayLoss, error) {
 // and a pull it skips defers the push to the next one.
 // A failed push is recorded and returned as a *PushFailedError.
 // A push honoring SkipGit or SkipPush does nothing.
+// Before it pushes, it passes the pause gate opts.Context carries, else the process's.
+// It stays admitted until it returns.
+// A wait there that the carried gate's context ends returns that context's error, with nothing pushed.
 func (b *Bolt) PushRecorded(opts SyncOptions, rec *Mutations) error {
 	if opts.SkipGit || opts.SkipPush {
 		return nil
 	}
+	leaveGate, err := pauserecord.AdmitContext(opts.callContext(), pushLockGateOp)
+	if err != nil {
+		return fmt.Errorf("fabricengine: push the board at %s: %w", b.path, err)
+	}
+	defer leaveGate()
 	retry := func(reader *snapshotReader, path string) (bool, error) { return retryBoltPush(rec, reader, path) }
 	return pushClassified(rec, filepath.Dir(b.path), fabriclayout.RepoBolt, b.path, opts, retry)
 }
@@ -187,12 +196,14 @@ func (b *Bolt) PushRecorded(opts SyncOptions, rec *Mutations) error {
 // Sync drives step to completion under an absorbing push lock, looping while step reports progress.
 // It waits at most lockWait for the lock, and fabriclayout.LockWaitUnbounded waits until the lock is free.
 // A lock still held once the wait runs out returns an error wrapping ErrPushLockBusy, with step never run.
-func (b *Bolt) Sync(lockWait time.Duration, step func() (progressed bool, err error)) error {
+// Before it waits for the lock, it passes the pause gate ctx carries, else the process's.
+// A wait there that the carried gate's context ends returns that context's error, with step never run.
+func (b *Bolt) Sync(ctx context.Context, lockWait time.Duration, step func() (progressed bool, err error)) error {
 	lockPath, err := BoltLockPath(b.path, fabriclayout.BoardPushLockFile)
 	if err != nil {
 		return err
 	}
-	return coalescePush(lockPath, lockWait, step)
+	return coalescePush(ctx, lockPath, lockWait, step)
 }
 
 // HasUnpushed reports whether the Bolt's current branch is ahead of its upstream as last fetched.
@@ -243,7 +254,8 @@ type BoltWrite struct {
 // Before the pull moves the board, it commits each uncommitted file that a registered Bolt replayer claims.
 // A board write that ended before its commit then never keeps the board from being brought up to date.
 //
-// It passes the process's pause gate before it fetches and stays admitted until it returns.
+// It passes the pause gate ctx carries, else the process's, before it fetches and stays admitted until it returns.
+// A wait there that the carried gate's context ends returns that context's error, with nothing fetched or written.
 // It fetches holding no lock and never holds the board write lock while it waits on the push lock.
 // The board write lock is held across the replay and every write.
 // A write or commit error stops the sequence and is returned with the commits already landed kept in the result.
@@ -255,8 +267,11 @@ type BoltWrite struct {
 // The board write lock is then taken and held across every write, and each commit goes to the host as a board commit.
 // A write can then follow a commit that another writer landed after the pull.
 // It never pushes.
-func (b *Bolt) PullThenCommitWritten(writes []BoltWrite, rec *Mutations) (res fabriclayout.BoltWriteResult, err error) {
-	leaveGate := pauserecord.Admit(pushLockGateOp)
+func (b *Bolt) PullThenCommitWritten(ctx context.Context, writes []BoltWrite, rec *Mutations) (res fabriclayout.BoltWriteResult, err error) {
+	leaveGate, err := pauserecord.AdmitContext(ctx, pushLockGateOp)
+	if err != nil {
+		return fabriclayout.BoltWriteResult{}, fmt.Errorf("fabricengine: pull the board at %s: %w", b.path, err)
+	}
 	defer leaveGate()
 	defer func() { res.Mutations = rec.Snapshot() }()
 

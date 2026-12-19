@@ -4,6 +4,7 @@
 package loomcli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -132,8 +133,7 @@ func landingDeps(
 		// The Shed.CommitStatus seam already keeps that file current on the ordinary path.
 		// Both landing producers call this before they merge, which protects the file only when a product wires that seam as nil.
 		//
-		// The commit discards the (sha, committed) pair and returns the error alone.
-		// A second call over an already-committed, clean path is therefore a no-op, not a failure.
+		// Only the commit's error is returned, so a second call over an already-committed, clean path is a no-op.
 		// The pathspec is shedrun.StatusRel(l, shedrun.SelfRunID).
 		// It gains shedrun.KeptDirRel() when the kept directory holds a file.
 		// It is never a hand-built join naming the _lym literal, which the Lymdirs Single-Declarer Invariant forbids.
@@ -170,7 +170,7 @@ func landingDeps(
 		ParentOwner: parentOwner(l, seedSlug(l.WorktreeName)),
 		// OwnedElsewhere pulls the board first, so a takeover another machine recorded is seen before the landing acts.
 		OwnedElsewhere: func() (string, string, bool, error) {
-			if err := boardengine.PullBolt(fabriclayout.BoardDir(l.HubPath)); err != nil {
+			if err := boardengine.PullBolt(context.Background(), fabriclayout.BoardDir(l.HubPath)); err != nil {
 				return "", "", false, err
 			}
 			owner, subject, err := ownerOfSubject(l, seedSlug(l.WorktreeName))

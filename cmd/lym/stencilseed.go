@@ -141,7 +141,7 @@ func seedStencilsAt(hub, worktree string, mode stencilstore.Mode, running buildv
 	}
 
 	boltDir := fabriclayout.BoltDir(hub)
-	res, err := fabricengine.NewBolt(boltDir).PullThenCommitWritten(writes, fabricengine.NewMutations(hub))
+	res, err := fabricengine.NewBolt(boltDir).PullThenCommitWritten(context.Background(), writes, fabricengine.NewMutations(hub))
 	if err != nil {
 		logger.Warn("stencilseed: seeding the board failed", "error", err)
 		return

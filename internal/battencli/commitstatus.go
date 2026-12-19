@@ -28,6 +28,7 @@
 package battencli
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"slices"
@@ -157,8 +158,9 @@ func commitRunRecords(deps commitStatusDeps, slug string) error {
 // It then starts the prime's pusher and logs a failed start at warn.
 // Push runs from the prime, so it covers only the prime's records side,
 // and a hand-over it triggers removes the local pair.
+// Push goes out under network, so a pause holds it at the gate network carries.
 // SetBoardStatus writes the hub board's entry runID names, a batten run's id being its task's slug.
-func battenCommitStatusDeps(location *lymcwd.Location, runID string) commitStatusDeps {
+func battenCommitStatusDeps(location *lymcwd.Location, runID string, network context.Context) commitStatusDeps {
 	return commitStatusDeps{
 		MergeActive: func() (bool, error) {
 			return fabricengine.MergeStateActive(location)
@@ -183,7 +185,7 @@ func battenCommitStatusDeps(location *lymcwd.Location, runID string) commitStatu
 			return started
 		},
 		Push: func() error {
-			_, err := pairteardown.PushRun(location, location, runID, pairteardown.RunPush{LockWait: fabriclayout.StatusPushLockWait})
+			_, err := pairteardown.PushRun(location, location, runID, pairteardown.RunPush{LockWait: fabriclayout.StatusPushLockWait, Context: network})
 			return err
 		},
 		SetBoardStatus: func(status string) error {
@@ -272,7 +274,8 @@ func newCommitStatusSeam(deps commitStatusDeps, markerPath, markerLockPath strin
 
 // battenCommitStatusSeam builds the status-commit hook for a run, backed by the real fabric pair at location.
 // Its marker is the run's last-commit marker, locked through a sibling file with a ".lock" suffix.
+// The seam never pushes, so its deps carry no network gate.
 func battenCommitStatusSeam(location *lymcwd.Location, runID string) func(producer, st string) error {
 	markerPath := shedrun.LastCommitMarker(location, runID)
-	return newCommitStatusSeam(battenCommitStatusDeps(location, runID), markerPath, markerPath+".lock")
+	return newCommitStatusSeam(battenCommitStatusDeps(location, runID, context.Background()), markerPath, markerPath+".lock")
 }

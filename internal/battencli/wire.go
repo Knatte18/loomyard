@@ -949,8 +949,7 @@ func (c *battenCLI) commandDeps(location *lymcwd.Location, slug, executable stri
 	}
 }
 
-// wire builds and stores the shedrecipe.Env and shedbuild.ShedPaths the run and status verbs
-// need, over the resolved prime location and slug.
+// wire stores the shedrecipe.Env and shedbuild.ShedPaths the run and status verbs need over the prime location and slug.
 func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 	// Batten runs in the prime on behalf of one pair, so its network git and GitHub calls wait under that pair's pause entry.
 	c.gateNetworkCalls(location, slug)
@@ -959,8 +958,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 	primeLock := battenshed.PrimeLock{
 		Path: primeRunLockPath,
 		Acquire: func() (release func() error, ok bool, err error) {
-			// The prime lock's own directory is created first, since it is the lock being acquired.
-			// The per-slug scratch directory comes next: the producers holding this lock write their stuck-reason files there.
+			// Producers holding this lock write their stuck-reason files in the per-slug scratch directory, so it is made here.
 			// The two shedrun constructors state no relationship, so neither may be left to the other's MkdirAll.
 			if err := os.MkdirAll(filepath.Dir(primeRunLockPath), 0o755); err != nil {
 				return nil, false, err

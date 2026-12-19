@@ -4,6 +4,7 @@
 package battencli
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,7 +69,7 @@ func requireStatusState(t *testing.T, c *battenCLI, want shedengine.State) {
 // It returns the receiver with the report its resume reconcile judged last.
 func readoptReceiver(h *hubforge.Hub, slug string) (*battenCLI, *fabriclayout.OriginReport) {
 	c := &battenCLI{location: h.Location, slug: slug}
-	c.readopt = hubReadoptSeams(h.Location, fabricengine.ReconcileOptions{})
+	c.readopt = hubReadoptSeams(h.Location, fabricengine.ReconcileOptions{}, context.Background)
 	var second fabriclayout.OriginReport
 	c.reconcile = func(slug string) (fabriclayout.OriginReport, error) {
 		report, err := reconcileRun(h.Location, slug, false, fabricengine.ReconcileOptions{})
@@ -321,7 +322,7 @@ func TestBattenReadoptFlowWalksOnePairThroughEveryReadoption(t *testing.T) {
 	// The fabric config is seeded back to an empty prefix so that the removal after this step names the bare branch.
 	t.Run("APrefixSetOverALiveBareSlugPairKeepsItsBranch", func(t *testing.T) {
 		hubforge.SeedFabricConfig(t, h, "branch_prefix: hanf/\npathspec: \"\"\n")
-		seams := hubReadoptSeams(h.Location, fabricengine.ReconcileOptions{})
+		seams := hubReadoptSeams(h.Location, fabricengine.ReconcileOptions{}, context.Background)
 
 		if got, err := seams.TaskBranch(slug); err != nil || got != slug {
 			t.Errorf("TaskBranch(%q) = %q, %v; want the bare slug %q", slug, got, err, slug)
