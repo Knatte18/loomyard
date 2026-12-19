@@ -148,12 +148,12 @@ No test records Claude's pane screens as fixtures, and none records anything fro
 | Stand-in | Test files | Simulates (owner) | Verdict | What replaces it |
 |---|---|---|---|---|
 | `fakeTmux` and the pane listings typed into it | `faketmux_test.go` and its users | tmux | `external` | Stays as the single tmux stand-in; answers and failures recorded with a tmux version, plus a contract test |
-| Recording `tmux` shell scripts | `slacktoggle_test.go` (`recordingTmux`), `bindings_test.go` | tmux | `external` | Fold into `fakeTmux`: one stand-in per boundary |
+| Recording `tmux` shell scripts | `serverflow_integration_test.go` (`recordingTmux`), `bindings_test.go` | tmux | `external` | Fold into `fakeTmux`: one stand-in per boundary |
 | `countingProbe`, `exitCodeErr`, `/proc` stat and uptime text, stale server log text | `tmuxfloor_test.go`, `endsession_test.go`, `proctree_test.go`, `serverlog_test.go` | tmux and the OS | `external` | Recordings with their source |
 | `testScrub` | `enginefixture_helper_test.go` | `claudeengine`'s declared scrub | `real` | An external test package taking `shuttleengines.EnvScrub`, or any scrub that is plainly invented data |
 | `fakeNamer` | `namerepair_test.go` | `claudeengine` as `SessionNamer` | `real` | Claude over recorded transcripts, from an external test package |
 | `Geometry.Buttons` and `Geometry.SpawnOrder` closures | `buttonrow_test.go`, `lifecycle_test.go` | `hubgeom` and the modules behind it | `real` | `hubgeom` over a `hubforge` hub (tier1) |
-| Stub `lym` and `lym-recorder` scripts | `window_integration_test.go`, `windoworder_integration_test.go`, `ownwindow_integration_test.go`, `bindings_integration_test.go`, `buttonclick_integration_test.go` | The `lym` CLI | `real` | `lymbin` (tier2 already); a pure sleeper needs no `lym` name |
+| Stub `lym` and `lym-recorder` scripts | `clientflow_integration_test.go`, `realtmux_helper_test.go` | The `lym` CLI | `real` | `lymbin` (tier2 already); a pure sleeper needs no `lym` name |
 | `Geometry` literals, `reed.json` documents | `enginefixture_helper_test.go`, `contract_integration_test.go`, `retiredkeys_test.go`, `state_test.go` | The package's own types and file | `own` | Stays |
 
 ## `reedcli`
@@ -165,10 +165,10 @@ No test records Claude's pane screens as fixtures, and none records anything fro
 | `downLockProbe`, `pidAlive`, `watchdogOpenWatch` failures | `down_test.go`, `removename_test.go`, `watchdog_test.go` | The lock, `proc` and `fswatch` modules | `real` | A really held lock and a real process (tier1); an unopenable watch `goes` |
 | `readKills` closure and hand-built `StrandStatus` | `oomnotice_test.go` | `proc` cgroup reading and `reedengine` | `real` | Real status (tier2); a real OOM count cannot be provoked, so those cases `goes` to the owner |
 | `placeWindow` closure | `window_test.go` | The window-placing module | `real` | The real function over a window stand-in kept by its owner |
-| Rewritten or truncated `reed.json` | `smoke_warmpath_test.go`, `smoke_coldstart_test.go`, `smoke_staterecovery_test.go` | `reedengine` state | `goes` | Move to `reedengine`; restoring a file reed itself wrote byte for byte may stay |
-| Line-edited `reed.yaml`, planted board stencil | `smoke_warmpath_test.go`, `smoke_switchseed_test.go` | `reedengine` config, `stencilstore` | `real` | `configengine.Set` over reed's template; the stencil through `stencilstore` |
-| `openTerminal`, `watchdogExeStat` closures, fake server log, hand-written `.git` | `window_test.go`, `watchdog_test.go`, `smoke_debuglog_test.go`, `button_test.go`, `cli_test.go` | Terminal, OS, tmux, git | `external` | One stand-in each, recorded; `.git` from real git (tier1) |
-| `sleep 300` as the pane command of a strand named `claude` | `cli_integration_test.go`, `unlessname_integration_test.go` | The agent process | `external` | Stays; it answers nothing |
+| Rewritten or truncated `reed.json` | `cli_integration_test.go`, `recovery_integration_test.go` | `reedengine` state | `goes` | Move to `reedengine`; restoring a file reed itself wrote byte for byte may stay |
+| Line-edited `reed.yaml` | `cli_integration_test.go` | `reedengine` config | `real` | `configengine.Set` over reed's template |
+| `openTerminal`, `watchdogExeStat` closures, fake server log, hand-written `.git` | `window_test.go`, `watchdog_test.go`, `cli_integration_test.go`, `button_test.go`, `cli_test.go` | Terminal, OS, tmux, git | `external` | One stand-in each, recorded; `.git` from real git (tier1) |
+| `sleep 300` as the pane command of a strand named `claude` | `cli_integration_test.go` | The agent process | `external` | Stays; it answers nothing |
 | `spawnRemove`, `respawnWatchdog`, `endProcesses` seams, `downLockSleep` | `removedetach_test.go`, `watchdog_test.go`, `down_test.go` | The package's own functions and a sleeper | `own` | Stays |
 
 ## `tenderengine`

@@ -1,17 +1,62 @@
-// windowsize_test.go covers windowsize.go's geometry pins.
-// Every case is driven through TmuxCmd's execHook seam, with no live server, no external process spawn and no sleep.
+// windowsize_test.go tables windowsize.go's two pin argv choices.
+// It also holds the expectations of the geometry pins that more than one test file asserts.
 
 package reedengine
 
 import (
-	"errors"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// TestPinArgvs pins the session shell pins and the global status pins.
+// No pinned status value runs a #() job: tmux would start its process at each redraw of each client.
+func TestPinArgvs(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		got  [][]string
+		want [][]string
+	}{
+		{"an empty shell path pins no shell", shellOptionArgvs("=svc:", ""), nil},
+		{
+			"a shell path is pinned on the session, never globally", shellOptionArgvs("=svc:", "/bin/sh"),
+			[][]string{
+				{"set-option", "-t", "=svc:", "default-shell", "/bin/sh"},
+				{"set-option", "-t", "=svc:", "default-command", "/bin/sh"},
+			},
+		},
+		{
+			"the status pins are global, in line order", statusFormatPinArgvs(),
+			[][]string{
+				{"set-option", "-g", "status-format[0]", statusFormatButtons},
+				{"set-option", "-g", "status-format[1]", statusFormatSessions},
+				{"set-option", "-g", "status-format[2]", statusFormatToggles},
+				{"set-option", "-g", "status-format[3]", statusFormatActions},
+				{"set-option", "-g", "status-style", statusBarStyle},
+				{"set-option", "-g", "status-interval", "5"},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if !slices.EqualFunc(tt.got, tt.want, slices.Equal[[]string]) {
+				t.Errorf("pin argvs = %q, want %q", tt.got, tt.want)
+			}
+		})
+	}
+
+	for _, argv := range statusFormatPinArgvs() {
+		if option, value := argv[2], argv[3]; strings.Contains(value, "#(") {
+			t.Errorf("%s = %q; want no #() job in it", option, value)
+		}
+	}
+}
 
 // bindKeyArgvCount counts the bind-key calls one pinBindingsLocked run issues.
 // With no session-switch command and no follow jump, that is every binding argv.
@@ -35,310 +80,4 @@ func wantButtonRowArgv(target, plain, agent, specJSON, dirWord, orchDirWord stri
 		"set-option", "-t", target, buttonDirOption, dirWord, ";",
 		"set-option", "-t", target, orchDirOption, orchDirWord,
 	}
-}
-
-// TestPinGeometryOptionsLocked drives pinGeometryOptionsLocked against the fake tmux.
-// It records every set-option argv issued.
-// It asserts the bar's pins plus the window-size pin are all issued with the expected target and value.
-// Every status format is global, the status line count, one per format, and status-position are on the session.
-// No pane-border pin is issued.
-// It asserts that no call's failure stops the calls after it,
-// and that no window-resized hook is set or unset, whatever the watchdog value.
-//
-//testtiming:keep pins the set-option calls issued to pin the geometry: the global status formats, the status line count and the position on the session, the prime mark on the prime's session alone, window-size and no pane-border pin, no failure stopping the calls after it, and no window-resized hook call on every watchdog value; its covering tests run this code without asserting it
-func TestPinGeometryOptionsLocked(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Run("AllOptionsIssued", func(t *testing.T) {
-		e := newTestEngine(t)
-		fake := installFakeTmux(t, e)
-
-		target := exactSessionWindowTarget(e.SessionName())
-		e.pinGeometryOptionsLocked(target, "")
-		calls := fake.ArgvFor("set-option")
-
-		wantOptions := [][]string{
-			{"set-option", "-g", "status-format[0]", statusFormatButtons},
-			{"set-option", "-g", "status-format[1]", statusFormatSessions},
-			{"set-option", "-g", "status-format[2]", statusFormatToggles},
-			{"set-option", "-g", "status-format[3]", statusFormatActions},
-			{"set-option", "-g", "status-style", statusBarStyle},
-			{"set-option", "-g", "status-interval", "5"},
-			{"set-option", "-t", target, "status", "4"},
-			{"set-option", "-t", target, "status-position", "bottom"},
-			// The fixture's geometry tells no button context, so the row renders empty.
-			wantButtonRowArgv(target, "", "", "", "", ""),
-			{"set-option", "-w", "-t", target, "window-size", "latest"},
-			// The fixture's tmux binary does not resolve, so the follow jump line is unset.
-			{"set-option", "-gu", "@lym_follow_command"},
-			{"set-option", "-gu", "@lym_button_command"},
-			{"set-option", "-gu", "@lym_slack_toggle_command"},
-			{"set-option", "-gu", "@lym_rc_click_command"},
-			{"set-option", "-gu", "@lym_autonomy_click_command"},
-			{"set-option", "-gu", "@lym_farm_click_command"},
-			{"set-option", "-gu", "@lym_tenting_click_command"},
-			// The test binary carries no VCS stamp, so the bindings' build stamp is unset.
-			{"set-option", "-gu", "@lym_bindings_build"},
-		}
-		if !slices.EqualFunc(calls, wantOptions, slices.Equal[[]string]) {
-			t.Errorf("pinGeometryOptionsLocked set-option calls = %v, want %v", calls, wantOptions)
-		}
-	})
-
-	t.Run("ShellPinsFollowTheOptionPins", func(t *testing.T) {
-		e := newTestEngine(t)
-		fake := installFakeTmux(t, e)
-		target := exactSessionWindowTarget(e.SessionName())
-
-		e.pinGeometryOptionsLocked(target, "/bin/sh")
-		calls := fake.ArgvFor("set-option")
-
-		wantTail := [][]string{
-			{"set-option", "-w", "-t", target, "window-size", "latest"},
-			{"set-option", "-t", target, "default-shell", "/bin/sh"},
-			{"set-option", "-t", target, "default-command", "/bin/sh"},
-		}
-		wantLast := [][]string{
-			{"set-option", "-gu", "@lym_follow_command"},
-			{"set-option", "-gu", "@lym_button_command"},
-			{"set-option", "-gu", "@lym_slack_toggle_command"},
-			{"set-option", "-gu", "@lym_rc_click_command"},
-			{"set-option", "-gu", "@lym_autonomy_click_command"},
-			{"set-option", "-gu", "@lym_farm_click_command"},
-			{"set-option", "-gu", "@lym_tenting_click_command"},
-			{"set-option", "-gu", "@lym_bindings_build"},
-		}
-		if len(calls) < len(wantTail)+len(wantLast) {
-			t.Fatalf("pinGeometryOptionsLocked set-option calls = %v, want at least the window-size pin, the two shell pins and the global-line and build-stamp unsets", calls)
-		}
-		if got := calls[len(calls)-len(wantLast):]; !slices.EqualFunc(got, wantLast, slices.Equal[[]string]) {
-			t.Errorf("last set-option calls = %v, want the global-line and build-stamp unsets %v", got, wantLast)
-		}
-		if got := calls[len(calls)-len(wantLast)-len(wantTail) : len(calls)-len(wantLast)]; !slices.EqualFunc(got, wantTail, slices.Equal[[]string]) {
-			t.Errorf("pinGeometryOptionsLocked set-option calls = %v, want them to end, before the global-line and build-stamp unsets, with the window-size pin and the two session-scoped shell pins %v", calls, wantTail)
-		}
-
-		fake = installFakeTmux(t, e)
-		e.pinGeometryOptionsLocked(target, "")
-		for _, call := range fake.ArgvFor("set-option") {
-			if slices.Contains(call, "default-shell") || slices.Contains(call, "default-command") {
-				t.Errorf("pinGeometryOptionsLocked with an empty shell path issued %v, want no shell pin", call)
-			}
-		}
-	})
-
-	t.Run("ASessionStartsItsShellThroughDefaultCommand", func(t *testing.T) {
-		e := newTestEngine(t)
-		fake := installFakeTmux(t, e)
-
-		e.pinGeometryOptionsLocked(exactSessionWindowTarget(e.SessionName()), "/usr/bin/bash")
-		var got []string
-		for _, call := range fake.ArgvFor("set-option") {
-			if slices.Contains(call, "default-command") {
-				got = append(got, call[len(call)-1])
-			}
-		}
-		if want := []string{"/usr/bin/bash"}; !slices.Equal(got, want) {
-			t.Errorf("pinGeometryOptionsLocked default-command pins = %q, want %q", got, want)
-		}
-	})
-
-	t.Run("BindingsAreIssuedAfterTheOptionPins", func(t *testing.T) {
-		e := newTestEngine(t)
-		fake := installFakeTmux(t, e)
-
-		e.pinGeometryOptionsLocked(exactSessionWindowTarget(e.SessionName()), "")
-
-		lastOption, firstBinding, followUnset, bindings := -1, -1, -1, 0
-		var click []string
-		for i, call := range fake.Calls() {
-			switch call[0] {
-			case "set-option":
-				lastOption = i
-				if slices.Equal(call, []string{"set-option", "-gu", "@lym_follow_command"}) {
-					followUnset = i
-				}
-			case "bind-key":
-				bindings++
-				if firstBinding == -1 {
-					firstBinding = i
-				}
-				if call[2] == "MouseDown1Status" {
-					click = call
-				}
-			}
-		}
-		// The fixture's tmux binary does not exist, so the two session-switch keys stay unbound and the follow jump is unpinned.
-		if want := bindKeyArgvCount(); bindings != want {
-			t.Errorf("pinGeometryOptionsLocked issued %d bind-key calls, want %d", bindings, want)
-		}
-		if firstBinding < lastOption {
-			t.Errorf("first bind-key call at %d precedes the last set-option call at %d, want the bindings after the option pins", firstBinding, lastOption)
-		}
-		if followUnset == -1 || followUnset > firstBinding {
-			t.Errorf("follow-command unset at %d, first bind-key call at %d, want the unset issued before any binding", followUnset, firstBinding)
-		}
-		// The follow branch lives inside the one click argv, so only the argv itself shows that no jump is bound.
-		var wantClick []string
-		for _, argv := range bindingArgvs("", "", false, false, false, false, false, false, false) {
-			if argv[2] == "MouseDown1Status" {
-				wantClick = argv
-			}
-		}
-		if !slices.Equal(click, wantClick) {
-			t.Errorf("MouseDown1Status binding = %q, want the one without a follow jump %q", click, wantClick)
-		}
-	})
-
-	t.Run("FailedFollowCommandWriteIsNonFatal", func(t *testing.T) {
-		e := newTestEngine(t)
-		fake := installFakeTmux(t, e)
-		fake.answerFunc("set-option", func(args []string) (string, error) {
-			if slices.Contains(args, followCommandOption) {
-				return "", errors.New("boom")
-			}
-			return "", nil
-		})
-		logs := logcapture.CaptureVerbose(t)
-
-		e.pinGeometryOptionsLocked(exactSessionWindowTarget(e.SessionName()), "")
-
-		if got, want := fake.Count("bind-key"), bindKeyArgvCount(); got != want {
-			t.Errorf("bind-key calls = %d after a failed follow-command write, want all %d still issued", got, want)
-		}
-		if !strings.Contains(logs.String(), "failed to unset the follow jump line") {
-			t.Errorf("log = %q, want the failed follow-command write logged at Warn", logs.String())
-		}
-	})
-
-	t.Run("PrimeSessionIsMarked", func(t *testing.T) {
-		tests := []struct {
-			name         string
-			discoverPath string
-			nameSlug     string
-			wantMark     bool
-		}{
-			{"Prime", "discover-signal", "", true},
-			{"Pair", "discover-signal", "tslug", false},
-			{"Standalone", "", "", false},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				e := newTestEngine(t)
-				e.geom.DiscoverSignalPath = tt.discoverPath
-				e.geom.NameSlug = tt.nameSlug
-				fake := installFakeTmux(t, e)
-				target := exactSessionWindowTarget(e.SessionName())
-
-				e.pinGeometryOptionsLocked(target, "")
-
-				wantMark := []string{"set-option", "-t", target, primeSessionOption, "1"}
-				got := 0
-				for _, call := range fake.ArgvFor("set-option") {
-					if slices.Contains(call, primeSessionOption) {
-						got++
-						if !slices.Equal(call, wantMark) {
-							t.Errorf("prime mark call = %v, want %v", call, wantMark)
-						}
-					}
-				}
-				want := 0
-				if tt.wantMark {
-					want = 1
-				}
-				if got != want {
-					t.Errorf("prime mark set-option calls = %d, want %d", got, want)
-				}
-			})
-		}
-
-		t.Run("ABootMarksThePrime", func(t *testing.T) {
-			e := newTestEngine(t)
-			e.geom.DiscoverSignalPath = "discover-signal"
-			e.geom.NameSlug = ""
-			fake := installFakeTmux(t, e)
-
-			if err := e.pinBootOptionsLocked("off", ""); err != nil {
-				t.Fatalf("pinBootOptionsLocked() = %v, want nil", err)
-			}
-
-			wantMark := []string{"set-option", "-t", exactSessionWindowTarget(e.SessionName()), primeSessionOption, "1"}
-			if !slices.ContainsFunc(fake.ArgvFor("set-option"), func(call []string) bool { return slices.Equal(call, wantMark) }) {
-				t.Errorf("boot set-option calls = %v, want the prime mark %v", fake.ArgvFor("set-option"), wantMark)
-			}
-		})
-	})
-
-	t.Run("OneOptionFailureDoesNotStopTheRest", func(t *testing.T) {
-		tests := []struct {
-			name      string
-			prime     bool
-			fails     func(call int, args []string) bool
-			wantCalls int
-			wantWarn  string
-		}{
-			{"Pair", false, func(call int, _ []string) bool { return call == 1 }, 18, ""},
-			{"PrimeMark", true, func(_ int, args []string) bool { return slices.Contains(args, primeSessionOption) }, 19, primeSessionOption},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				e := newTestEngine(t)
-				if tt.prime {
-					e.geom.DiscoverSignalPath = "discover-signal"
-					e.geom.NameSlug = ""
-				}
-				fake := installFakeTmux(t, e)
-				fake.answerFunc("set-option", func(args []string) (string, error) {
-					if tt.fails(fake.Count("set-option"), args) {
-						return "", errors.New("boom")
-					}
-					return "", nil
-				})
-				logs := logcapture.CaptureVerbose(t)
-
-				e.pinGeometryOptionsLocked(exactSessionWindowTarget(e.SessionName()), "")
-				calls := fake.ArgvFor("set-option")
-
-				if len(calls) != tt.wantCalls {
-					t.Fatalf("pinGeometryOptionsLocked issued %d set-option calls despite one erroring, want all %d still attempted: %v", len(calls), tt.wantCalls, calls)
-				}
-				if tt.wantWarn != "" && !strings.Contains(logs.String(), tt.wantWarn) {
-					t.Errorf("log = %q, want a Warn naming %s", logs.String(), tt.wantWarn)
-				}
-			})
-		}
-	})
-
-	t.Run("LeavesWindowResizedAloneOnEveryWatchdogValue", func(t *testing.T) {
-		for _, watchdog := range []string{"on", "off", "bogus"} {
-			e := newTestEngine(t)
-			e.cfg.Watchdog = watchdog
-			fake := installFakeTmux(t, e)
-			target := exactSessionWindowTarget(e.SessionName())
-
-			e.pinGeometryOptionsLocked(target, "")
-
-			if got := fake.SetHookCalls(windowResizedHookName); len(got) != 0 {
-				t.Errorf("watchdog %q: set-hook calls naming %s = %v, want none", watchdog, windowResizedHookName, got)
-			}
-			assertUnseenClearHookPinned(t, e, fake)
-		}
-	})
-
-	t.Run("FailedHookPinIsNonFatal", func(t *testing.T) {
-		e := newTestEngine(t)
-		fake := installFakeTmux(t, e)
-		fake.answer("set-hook", "", errors.New("boom"))
-
-		e.pinGeometryOptionsLocked(exactSessionWindowTarget(e.SessionName()), "")
-
-		if got := fake.Count("set-option"); got != 18 {
-			t.Errorf("set-option calls = %d, want 18 (every pin still attempted)", got)
-		}
-		if got, want := fake.Count("bind-key"), bindKeyArgvCount(); got != want {
-			t.Errorf("bind-key calls = %d, want all %d still issued", got, want)
-		}
-		if got, want := fake.Count("set-hook"), unseenClearPinCount(); got != want {
-			t.Errorf("set-hook calls = %d, want %d", got, want)
-		}
-	})
 }

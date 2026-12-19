@@ -1,7 +1,6 @@
-//go:build !windows
-
 // buttonrow_test.go covers buttonrow.go's render of the status-bar button row into session options.
-// It is built where `sh` resolves only, and drives the render through the fake tmux with a stub button context.
+// It runs where `sh` resolves only, and drives the render through the fake tmux with a stub button context.
+// The unexported test function is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
@@ -16,7 +15,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // rowFragment returns the literal tmux format of one drawn button.
@@ -29,11 +27,10 @@ func rowFragment(index int, label string) string {
 // buttonRowSpecSlot is the index of the spec JSON within a button row invocation.
 const buttonRowSpecSlot = 16
 
-// TestPinButtonRowLocked pins the five options one render sets, for each shape of button context.
+// testPinButtonRowLocked pins the five options one render sets, for each shape of button context.
 // The orch directory is the session's anchor for a prime or a beam, with or without buttons, and empty for a task.
 // It reads Warns through logcapture, whose output is process-global, so it does not call t.Parallel.
-func TestPinButtonRowLocked(t *testing.T) {
-	tiergate.Require(t, 0)
+func testPinButtonRowLocked(t *testing.T) {
 	posix := shell.Posix()
 	shPath, err := exec.LookPath("sh")
 	if err != nil {

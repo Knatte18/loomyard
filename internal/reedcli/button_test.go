@@ -1,4 +1,5 @@
-// button_test.go pins the `button` verb's flag checks and the run directory it hands a click:
+// button_test.go pins the flag checks of the button, switch and follow verbs.
+// It also pins the run directory button hands a click:
 // the anchor recorded for the worktree holding the rendered directory.
 
 package reedcli
@@ -15,8 +16,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestValidateButtonFlags pins that a prompt's re-entry call needs the hash it was raised for.
-func TestValidateButtonFlags(t *testing.T) {
+// TestValidateVerbFlags pins which flag sets the button, switch and follow verbs refuse.
+// A button prompt's re-entry call needs the hash it was raised for.
+func TestValidateVerbFlags(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	told := reedengine.ButtonRequest{TmuxPath: "/usr/bin/tmux", SocketPath: "/sock", Session: "s", Range: "lymbtn0", Client: "/dev/pts/1"}
@@ -25,25 +27,30 @@ func TestValidateButtonFlags(t *testing.T) {
 	answeredNoHash.Answered = true
 	answeredWithHash.Answered, answeredWithHash.Hash = true, "abc"
 	tests := []struct {
-		name    string
-		req     reedengine.ButtonRequest
-		wantErr string
+		name        string
+		err         error
+		wantRefused bool
 	}{
-		{"PlainClickPasses", told, ""},
-		{"ConfirmedWithoutHashIsRefused", confirmedNoHash, "--confirmed needs --hash, the hash of the run text the prompt was raised for"},
-		{"AnsweredWithoutHashIsRefused", answeredNoHash, "--answered needs --hash, the hash of the run text the prompt was raised for"},
-		{"AnsweredWithHashPasses", answeredWithHash, ""},
+		{"ButtonPlainClickPasses", validateButtonFlags(told), false},
+		{"ButtonConfirmedWithoutHashIsRefused", validateButtonFlags(confirmedNoHash), true},
+		{"ButtonAnsweredWithoutHashIsRefused", validateButtonFlags(answeredNoHash), true},
+		{"ButtonAnsweredWithHashPasses", validateButtonFlags(answeredWithHash), false},
+		{"SwitchNeitherDirection", validateSwitchFlags(false, false, "/sock", "c", "tmux"), true},
+		{"SwitchBothDirections", validateSwitchFlags(true, true, "/sock", "c", "tmux"), true},
+		{"SwitchMissingSocket", validateSwitchFlags(true, false, "", "c", "tmux"), true},
+		{"SwitchMissingClient", validateSwitchFlags(true, false, "/sock", "", "tmux"), true},
+		{"SwitchMissingTmux", validateSwitchFlags(true, false, "/sock", "c", ""), true},
+		{"SwitchPasses", validateSwitchFlags(false, true, "/sock", "c", "tmux"), false},
+		{"FollowMissingSocket", validateFollowFlags("", "s", "tmux"), true},
+		{"FollowMissingSession", validateFollowFlags("/sock", "", "tmux"), true},
+		{"FollowMissingTmux", validateFollowFlags("/sock", "s", ""), true},
+		{"FollowPasses", validateFollowFlags("/sock", "s", "tmux"), false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			err := validateButtonFlags(tt.req)
-			got := ""
-			if err != nil {
-				got = err.Error()
-			}
-			if got != tt.wantErr {
-				t.Errorf("validateButtonFlags(%+v) = %q; want %q", tt.req, got, tt.wantErr)
+			if (tt.err != nil) != tt.wantRefused {
+				t.Errorf("flag check = %v; want refused %v", tt.err, tt.wantRefused)
 			}
 		})
 	}

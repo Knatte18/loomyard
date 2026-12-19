@@ -1,4 +1,5 @@
 // checkmark_test.go pins the tmux argument lists SetCheckMark issues on the engine's session.
+// The function here is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
@@ -6,14 +7,10 @@ import (
 	"reflect"
 	"testing"
 	"time"
-
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSetCheckMark pins the exact set-option calls of a mark with a start, a mark without one, and a clear.
-func TestSetCheckMark(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+// testSetCheckMark pins the exact set-option calls of a mark with a start, a mark without one, and a clear.
+func testSetCheckMark(t *testing.T) {
 
 	tests := []struct {
 		name  string

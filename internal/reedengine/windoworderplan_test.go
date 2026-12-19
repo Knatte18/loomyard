@@ -1,7 +1,8 @@
 // windoworderplan_test.go pins where a new own window opens.
 // It also pins which window the viewer lands on after an open or a replace.
 // It drives the engine against the scripted multiplexer fake and asserts the tmux calls the engine sends.
-// The placements a real tmux lands are pinned by windoworder_integration_test.go.
+// What a real tmux does with the shell window's rename and move is proven by windowflow_integration_test.go.
+// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
 
@@ -11,19 +12,16 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestOpenOwnWindowLocked pins the new-window placement, the viewer decision and the marks of an own-window open.
+// testOpenOwnWindowLocked pins the new-window placement, the viewer decision and the marks of an own-window open.
 // An agent window opens after its previous window, else before the shell window.
 // It takes the viewer for a Focus display or, unless KeepViewer is set, while follow reads on.
 // An agent window that does not take the viewer is marked unseen.
 // An overview window opens by its order key, is never selected and carries no unseen mark.
 // A window of a strand with a segment carries the segment's color, and a group is recorded on the window.
 // The unseen mark is never set on Windows, so the rows drop it there.
-func TestOpenOwnWindowLocked(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testOpenOwnWindowLocked(t *testing.T) {
 	own := render.Display{Anchor: render.AnchorOwnWindow}
 	overview := render.Display{Anchor: render.AnchorOverview}
 	const (
@@ -164,11 +162,9 @@ func TestOpenOwnWindowLocked(t *testing.T) {
 	}
 }
 
-// TestSelectStrandWindowLocked pins that the window holding a pane is selected.
+// testSelectStrandWindowLocked pins that the window holding a pane is selected.
 // An unlisted pane selects nothing.
-func TestSelectStrandWindowLocked(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testSelectStrandWindowLocked(t *testing.T) {
 	tests := []struct {
 		name       string
 		pane       string

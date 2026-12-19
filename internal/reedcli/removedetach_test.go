@@ -1,4 +1,4 @@
-// removedetach_test.go pins `reed remove --detach`'s retiring mark and the status verb's `retiring` key through a fake engine seam.
+// removedetach_test.go pins `reed remove`'s detached and foreground removal through a fake engine seam.
 // It spawns nothing and drives no tmux.
 
 package reedcli
@@ -14,43 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// fakeStrandOps records the calls the down, remove and status verbs make, in order.
-type fakeStrandOps struct {
-	calls     *[]string
-	removed   reedengine.Removed
-	removeErr error
-	status    reedengine.StatusResult
-	markErrs  map[bool]error
-	down      reedengine.DownResult
-	downErr   error
-	// downCalls counts the calls to Down the down verb makes.
-	downCalls int
-}
-
-func (f *fakeStrandOps) Down() (reedengine.DownResult, error) {
-	f.downCalls++
-	return f.down, f.downErr
-}
-
-func (f *fakeStrandOps) ResolveStrandGUID(name string) (string, error) {
-	*f.calls = append(*f.calls, "resolve "+name)
-	return "guid-" + name, nil
-}
-
-func (f *fakeStrandOps) MarkRetiring(guid string, retiring bool) error {
-	*f.calls = append(*f.calls, fmt.Sprintf("mark %s %v", guid, retiring))
-	return f.markErrs[retiring]
-}
-
-func (f *fakeStrandOps) RemoveStrand(guid string, recursive bool) (reedengine.Removed, error) {
-	*f.calls = append(*f.calls, "remove "+guid)
-	return f.removed, f.removeErr
-}
-
-func (f *fakeStrandOps) Status() (reedengine.StatusResult, error) {
-	return f.status, nil
-}
 
 func newFakeCLI(t *testing.T, f *fakeStrandOps) (*reedCLI, *[]string) {
 	t.Helper()
@@ -147,6 +110,10 @@ func TestRemove_ForegroundRemoval(t *testing.T) {
 		{name: "PositionalStillErrors", args: []string{"gone"}, removeErr: unknown, wantRemoved: -1},
 		{name: "EachRemovedStrandsLinksAreChecked", args: []string{"gone"}, removed: cascade, wantRemoved: 2, wantRepaired: []string{"gone", "child"}},
 	}
+	// --wait-pid is the detached child's own flag, so the help must not offer it.
+	if !(&reedCLI{}).removeCmd().Flags().Lookup("wait-pid").Hidden {
+		t.Error("--wait-pid must be hidden")
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			old := pidAlive
@@ -177,37 +144,5 @@ func TestRemove_ForegroundRemoval(t *testing.T) {
 				t.Fatalf("removed = %#v; want %d strands", env.Raw["removed"], tt.wantRemoved)
 			}
 		})
-	}
-}
-
-func TestStatus_ReportsRetiringPerStrand(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	c, _ := newFakeCLI(t, &fakeStrandOps{status: reedengine.StatusResult{
-		Session: "s",
-		Strands: []reedengine.StrandStatus{
-			{GUID: "a", Name: "a", Retiring: true},
-			{GUID: "b", Name: "b"},
-		},
-	}})
-	cmd := c.statusCmd()
-	var out bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetArgs(nil)
-
-	if err := cmd.Execute(); err != nil {
-		t.Fatalf("Execute: %v", err)
-	}
-	env := envelope.RequireOK(t, out.String())
-	strands, _ := env.Raw["strands"].([]any)
-	if len(strands) != 2 {
-		t.Fatalf("strands = %#v; want 2", env.Raw["strands"])
-	}
-	for i, want := range []bool{true, false} {
-		row, _ := strands[i].(map[string]any)
-		got, present := row["retiring"].(bool)
-		if !present || got != want {
-			t.Fatalf("strand %d retiring = %v (present %v); want %v", i, got, present, want)
-		}
 	}
 }

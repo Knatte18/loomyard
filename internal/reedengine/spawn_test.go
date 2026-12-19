@@ -1,10 +1,11 @@
 // spawn_test.go covers the fresh-worktree bootstrap of loadOrInitStateLocked.
 // It calls launchStrandLocked directly through the e.tmux.execHook fake and runs hermetically, with no live tmux.
-// The composed behavior against a real tmux is covered by spawn_integration_test.go.
+// The composed behavior against a real tmux is covered by strandflow_integration_test.go.
 // It pins two regression guards for the pane-binary prelude wiring:
 // launchStrandLocked's send-keys payload is the launch script's source statement,
 // and the script holds the composed prelude rather than the bare command.
 // The new-window argv it issues carries no trailing shell-command argument.
+// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
 
@@ -23,15 +24,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLoadOrInitStateLocked pins the load contract.
+// testLoadOrInitStateLocked pins the load contract.
 // An absent file initializes a fresh state from the engine's identity.
 // An existing file loads its strand data verbatim.
 // The Socket/Session identity diagnostic is re-stamped from the engine's told geometry on every load:
 // a renamed worktree carries its .lym state along, but its session name changes with the directory,
 // and a diagnostic recording an identity reed no longer drives is worse than none.
-func TestLoadOrInitStateLocked(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testLoadOrInitStateLocked(t *testing.T) {
 	tests := []struct {
 		name        string
 		persisted   *ReedState
@@ -79,13 +78,12 @@ func TestLoadOrInitStateLocked(t *testing.T) {
 	}
 }
 
-// TestLoadOrInitStateLocked_WarnsOnceForAClearThatStaysUnsaved pins how repeated loads of one unchanged file log a clear.
+// testLoadStateWarnsOnceForUnsavedClear pins how repeated loads of one unchanged file log a clear.
 // A binding clear is made in memory and never saved, so each load clears again:
 // the first logs at Warn and the repeats at Debug.
 // The live generation the stale stamp disagrees with is the scripted session's.
 // It captures the process-global logger at Debug, so it is not parallel.
-func TestLoadOrInitStateLocked_WarnsOnceForAClearThatStaysUnsaved(t *testing.T) {
-	tiergate.Require(t, 0)
+func testLoadStateWarnsOnceForUnsavedClear(t *testing.T) {
 	const loads = 3
 	tests := []struct {
 		name      string
@@ -267,7 +265,7 @@ func breakSaveState(t *testing.T, e *Engine) {
 	}
 }
 
-// TestLaunchStrandLocked_LaunchScript pins what each launch types and what the strand's launch script holds.
+// testLaunchStrandLaunchScript pins what each launch types and what the strand's launch script holds.
 // A launch sends the dialect's discard-line key when it has one.
 // It types the source statement for the script as one line, then sends Enter.
 // The statement and the Enter are separate send-keys calls.
@@ -277,11 +275,7 @@ func breakSaveState(t *testing.T, e *Engine) {
 // An unresolvable executable path leaves the command alone in it, and an empty command writes the prelude alone.
 // The variables the geometry's PaneEnv names are exported ahead of the strand's command.
 // They are written in the host's dialect, the one a launch types into.
-//
-//testtiming:keep pins what a launch types and writes: any discard-line key, the source statement then a separate Enter, and a launch script holding the prelude joined onto the command, regenerated on relaunch, the bare command when the executable is unresolvable and the prelude alone for an empty command; its covering tests run this code without asserting it
-func TestLaunchStrandLocked_LaunchScript(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testLaunchStrandLaunchScript(t *testing.T) {
 	const exe = "/opt/lym/bin/lym"
 	tests := []struct {
 		name       string
@@ -400,15 +394,12 @@ func TestLaunchStrandLocked_LaunchScript(t *testing.T) {
 	}
 }
 
-// TestLaunchStrandLocked_WriteFailureSendsTheFullLine pins the degrade path.
+// testLaunchStrandWriteFailureSendsFullLine pins the degrade path.
 // A regular file where the launch directory belongs makes the send-keys payload the full composed line.
 // The warning names the strand GUID.
 // A composed line holding a control character, from the command or the strand's record, types nothing instead.
 // It captures the process-global logger, so it does not run in parallel.
-//
-//testtiming:keep pins the degrade path: when the launch script cannot be written the send-keys payload is the full composed line and the warning names the strand guid, and a line holding a control character is refused untyped; its covering tests run this code without asserting it
-func TestLaunchStrandLocked_WriteFailureSendsTheFullLine(t *testing.T) {
-	tiergate.Require(t, 0)
+func testLaunchStrandWriteFailureSendsFullLine(t *testing.T) {
 	e := newTestEngine(t)
 	e.executablePath = func() (string, error) { return "/opt/lym/bin/lym", nil }
 	fake := launchFake(t, e, nil)
@@ -456,13 +447,11 @@ func TestLaunchStrandLocked_WriteFailureSendsTheFullLine(t *testing.T) {
 	}
 }
 
-// TestLaunchScriptDoesNotSurviveAFailedLaunch pins that no launch script outlives a launch that did not complete.
+// testLaunchScriptDoesNotSurviveFailedLaunch pins that no launch script outlives a launch that did not complete.
 // A launch whose literal send-keys fails deletes the script it already wrote.
 // A SaveState failure right after the launch deletes the never-persisted strand's script.
 // This holds for add and for replace alike.
-func TestLaunchScriptDoesNotSurviveAFailedLaunch(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testLaunchScriptDoesNotSurviveFailedLaunch(t *testing.T) {
 	spec := AddSpec{Role: "worker", NameOverride: "n", Cmd: "claude"}
 	tests := []struct {
 		name  string
@@ -521,7 +510,7 @@ func TestLaunchScriptDoesNotSurviveAFailedLaunch(t *testing.T) {
 	}
 }
 
-// TestLaunchStrandLocked_SplitWindowAndPaneTitleCalls pins the two pane-start guarantees of one launch.
+// testLaunchStrandSplitWindowAndTitleCalls pins the two pane-start guarantees of one launch.
 // The new-window argv ends with the -c flag and the told cwd, so the test fails on any trailing argument.
 // A trailing shell command makes tmux run the pane under /bin/sh -c.
 // That non-login shell skips ~/.profile and ~/.bash_profile, so the pane's inherited PATH changes.
@@ -532,10 +521,7 @@ func TestLaunchScriptDoesNotSurviveAFailedLaunch(t *testing.T) {
 // Its warning follows in @lym_warn, unset for none.
 // A failure of that option leaves the rest of the sequence unchanged.
 // It captures the process-global logger, so it does not run in parallel.
-//
-//testtiming:keep pins the new-window argv ending with -c and the told cwd with no trailing shell command, which would make tmux exec a non-login shell, and the two title commands running in order between the window creation and the send-keys; its covering tests run this code without asserting it
-func TestLaunchStrandLocked_SplitWindowAndPaneTitleCalls(t *testing.T) {
-	tiergate.Require(t, 0)
+func testLaunchStrandSplitWindowAndTitleCalls(t *testing.T) {
 	tests := []struct {
 		name      string
 		strand    Strand

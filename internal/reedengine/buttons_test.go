@@ -1,5 +1,6 @@
 // buttons_test.go pins the decoding and validation of button entries.
 // It also pins the placeholder filling of their run, confirm and ask text.
+// The unexported test function is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
@@ -27,11 +28,10 @@ func buttonsNode(t *testing.T, doc string) yaml.Node {
 	return holder.Buttons
 }
 
-// TestPlaceButtons pins which entries each place takes from a buttons node.
+// testPlaceButtons pins which entries each place takes from a buttons node.
 // It also pins which invalid shapes are skipped with a Warn.
 // It captures the process-global logger output, so it does not run in parallel.
-func TestPlaceButtons(t *testing.T) {
-	tiergate.Require(t, 0)
+func testPlaceButtons(t *testing.T) {
 	const source = "reed.yaml (test)"
 	templateButtons := buttonsNode(t, ConfigTemplate())
 

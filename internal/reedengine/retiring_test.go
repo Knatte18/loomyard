@@ -1,18 +1,16 @@
 // retiring_test.go pins that the unknown-guid refusals wrap the ErrUnknownStrand sentinel.
+// The function here is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
 import (
 	"errors"
 	"testing"
-
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestUnknownStrandRefusalsWrapErrUnknownStrand pins that every refusal naming an unknown guid wraps ErrUnknownStrand.
+// testUnknownStrandRefusals pins that every refusal naming an unknown guid wraps ErrUnknownStrand.
 // The wrap holds whether the state file holds other strands, is absent, or is handed to the locked remove.
-func TestUnknownStrandRefusalsWrapErrUnknownStrand(t *testing.T) {
-	tiergate.Require(t, 0)
+func testUnknownStrandRefusals(t *testing.T) {
 	tests := []struct {
 		name    string
 		saved   *ReedState

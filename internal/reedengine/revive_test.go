@@ -1,4 +1,5 @@
 // revive_test.go pins the revival trigger inside the boot and the Revive predicate against the fake tmux.
+// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
 
@@ -6,8 +7,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // reviveTestEngine builds an engine whose boot reaches the point where it would create its session:
@@ -39,11 +38,10 @@ func toldSpawnOrder() func() ([]ReviveEntry, error) {
 	return func() ([]ReviveEntry, error) { return nil, nil }
 }
 
-// TestEnsureServerAndSession_NoRevivalDueCreatesTheSession pins that the boot creates the session.
+// testBootWithNoRevivalDueCreatesSession pins that the boot creates the session.
 // It does so when no revival is due: a first boot, a nil spawn order and the skip each do.
 // The nonexistent multiplexer binary refuses that creation as "start tmux".
-func TestEnsureServerAndSession_NoRevivalDueCreatesTheSession(t *testing.T) {
-	tiergate.Require(t, 0)
+func testBootWithNoRevivalDueCreatesSession(t *testing.T) {
 	tests := []struct {
 		name     string
 		recorded bool
@@ -72,10 +70,9 @@ func TestEnsureServerAndSession_NoRevivalDueCreatesTheSession(t *testing.T) {
 	}
 }
 
-// TestRevive_CreatesNothingWithoutThePredicate pins that Revive reports false and spawns nothing.
+// testReviveCreatesNothingWithoutPredicate pins that Revive reports false and spawns nothing.
 // It covers a worktree that records no session and one whose recorded session is live.
-func TestRevive_CreatesNothingWithoutThePredicate(t *testing.T) {
-	tiergate.Require(t, 0)
+func testReviveCreatesNothingWithoutPredicate(t *testing.T) {
 	tests := []struct {
 		name      string
 		recorded  bool

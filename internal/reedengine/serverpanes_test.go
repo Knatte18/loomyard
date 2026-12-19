@@ -1,5 +1,6 @@
 // serverpanes_test.go pins the server-wide pane listing on an unparsable line, an empty server and a failed listing.
 // It also pins how a parsed listing judges strands: their window and the bindings a session incarnation keeps.
+// The unexported test function is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
@@ -42,9 +43,7 @@ func TestParseServerPanes_SkipsALineItCannotParse(t *testing.T) {
 	}
 }
 
-func TestListServerPanes_ReadsAnEmptyServerAsNoPane(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testListServerPanesEmptyServer(t *testing.T) {
 	tests := []struct {
 		name    string
 		err     error

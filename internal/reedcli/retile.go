@@ -26,14 +26,18 @@ const retileVerbName = "retile"
 // primeName is the prime worktree's name, and machineMode is the machine's own mode.
 func retileWindowMode(prime *lymcwd.Location, primeName, machineMode string) func(string) (string, error) {
 	return func(worktree string) (string, error) {
-		// An empty slug names the prime to the settings chain.
-		slug := worktree
-		if worktree == primeName {
-			slug = ""
-		}
-		mode, _, err := windowPlacementMode(prime, slug, machineMode)
+		mode, _, err := windowPlacementMode(prime, retileSlug(worktree, primeName), machineMode)
 		return mode, err
 	}
+}
+
+// retileSlug returns the slug that names the worktree called worktree to the settings chain.
+// The worktree called primeName is the prime's, which the empty slug names.
+func retileSlug(worktree, primeName string) string {
+	if worktree == primeName {
+		return ""
+	}
+	return worktree
 }
 
 // retileFlow returns the flow and the request that retile the hub holding location.

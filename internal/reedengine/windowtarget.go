@@ -41,16 +41,13 @@ func (p TmuxCmd) shellWindow(session string, st *ReedState) (string, bool, error
 	if st == nil {
 		return "", false, nil
 	}
-	if recorded := recordedPaneIDs(st); len(recorded) > 0 {
+	if len(recordedPaneIDs(st)) > 0 {
 		out, err := p.output("list-panes", "-s", "-t", exactSessionTarget(session), "-F", sessionPaneWindowFormat)
 		if err != nil {
 			return "", false, err
 		}
-		windowByPane := parseSessionPaneWindows(out)
-		for _, paneID := range recorded {
-			if windowID, ok := windowByPane[paneID]; ok {
-				return windowID, true, nil
-			}
+		if windowID, ok := shellWindowOf(st, parseSessionPaneWindows(out)); ok {
+			return windowID, true, nil
 		}
 	}
 	out, err := p.output("list-windows", "-t", exactSessionTarget(session), "-F", strandsMarkerFormat)

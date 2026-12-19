@@ -191,10 +191,12 @@ func TestReportPaneOOMKills(t *testing.T) {
 	if want := []string{namedLine, namedLine, countedLine}; !slices.Equal(posted, want) {
 		t.Errorf("posted %q; want %q", posted, want)
 	}
+
+	t.Run("TheWatchPostsANewKillOnceAndStopsWithItsContext", watchPostsANewKillOnce)
 }
 
-func TestWatchPaneOOMKills_PostsANewKillOnceAndStopsWithItsContext(t *testing.T) {
-	tiergate.Require(t, 0)
+// watchPostsANewKillOnce runs the watch over one pane with one kill until it has read on past its post.
+func watchPostsANewKillOnce(t *testing.T) {
 	t.Parallel()
 
 	kills := 1

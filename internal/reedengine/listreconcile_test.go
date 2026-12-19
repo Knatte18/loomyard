@@ -3,6 +3,7 @@
 // The cases are the ones a real tmux cannot be driven into:
 // an injected relisting, break-out or option failure, and a malformed break-out answer.
 // They run against the scripted multiplexer fake.
+// The function here is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
@@ -12,14 +13,11 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestListReconcilePanesLocked_MovesShellWindowStrands drives the listing that the reconcile call sites share:
+// testListReconcileMovesShellWindowStrands drives the listing that the reconcile call sites share:
 // list-panes answers the pre-move listing until a break-pane succeeds and the post-move listing after.
-func TestListReconcilePanesLocked_MovesShellWindowStrands(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testListReconcileMovesShellWindowStrands(t *testing.T) {
 	type breakAnswer struct {
 		out string
 		err error

@@ -1,5 +1,6 @@
 // launchscript_cleanup_test.go tests that every path that forgets a strand deletes its launch script.
 // It also tests that no path deletes the script of a strand that survives.
+// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
 
@@ -12,7 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // seedLaunchScripts writes a placeholder launch script for each guid and returns the paths in order.
@@ -60,14 +60,11 @@ func hiddenStrand(guid, parent string) Strand {
 	return Strand{GUID: guid, Name: guid, Parent: parent, Display: render.Display{Anchor: render.AnchorHidden}}
 }
 
-// TestLaunchScriptCleanup pins that every path forgetting a strand deletes exactly that strand's launch script.
+// testLaunchScriptCleanup pins that every path forgetting a strand deletes exactly that strand's launch script.
 // A recursive remove deletes the whole subtree's scripts.
 // Surviving strands keep their scripts.
 // A remove of a strand with no script succeeds without a launch-script warning.
-//
-//testtiming:keep pins every path forgetting a strand deleting exactly that strand's launch script, a recursive remove deleting the subtree's, a replace keeping the survivor's, and a remove without a script succeeding with no launch-script warning; its covering tests run this code without asserting it
-func TestLaunchScriptCleanup(t *testing.T) {
-	tiergate.Require(t, 0)
+func testLaunchScriptCleanup(t *testing.T) {
 	tests := []struct {
 		name        string
 		strands     []Strand
@@ -154,8 +151,7 @@ func TestLaunchScriptCleanup(t *testing.T) {
 	})
 }
 
-func TestDown_RemovesStateAndLaunchDir(t *testing.T) {
-	tiergate.Require(t, 0)
+func testDownRemovesStateAndLaunchDir(t *testing.T) {
 	e := newCleanupEngine(t, &ReedState{Strands: []Strand{hiddenStrand("a", "")}})
 	// A sibling session keeps Down off the server teardown path.
 	installFakeTmux(t, e).answer("list-sessions", "sibling-session\n", nil)

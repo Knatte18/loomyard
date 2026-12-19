@@ -1,6 +1,7 @@
 // window_test.go covers OpenWindow's outcomes and its command line against the scripted multiplexer fake.
 // It covers the failures, the reuse and replacement of a window of the same name, and the told directory.
-// What a real tmux does with the opened window is proven by window_integration_test.go.
+// What a real tmux does with the opened window is proven by windowflow_integration_test.go.
+// testOpenWindow is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
@@ -11,15 +12,12 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/shell"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestOpenWindow drives the outcomes of OpenWindow from scripted answers.
+// testOpenWindow drives the outcomes of OpenWindow from scripted answers.
 // A hidden window of the requested name with a live pane is returned and nothing starts.
 // A dead hidden one is killed by pane id and replaced, and a window without the hidden marker is left alone.
-func TestOpenWindow(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testOpenWindow(t *testing.T) {
 	const name = "batten:slug"
 	sh := shell.ForGOOS()
 	wantCommand := sh.Chain(paneBinPrelude(sh, "/opt/lym/bin/lym"), sh.Invoke("lym")+" "+sh.Quote("batten")+" "+sh.Quote("run")+" "+sh.Quote("my slug"))

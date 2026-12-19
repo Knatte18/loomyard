@@ -1,8 +1,7 @@
-//go:build !windows
-
 // tmuxfloor_test.go pins the tmux floor check.
 // It covers the runner's refusal, the per-path cache and the retry of a probe that could not run.
-// It also covers the allow-set-title answer and the refusal to spawn a server.
+// It also covers the allow-set-title answer, the refusal to spawn a server and the Windows admission without a probe.
+// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
 
@@ -14,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/toolfloor"
 )
 
@@ -37,10 +35,27 @@ func requireFloorError(t *testing.T, what string, err error) {
 	}
 }
 
-// TestTmuxFloor swaps the process-global version probe and its cache, so it and its rows are not parallel.
+// testCheckTmuxFloorNoProbeOnWindows swaps the process-global version probe, so it is not parallel.
+func testCheckTmuxFloorNoProbeOnWindows(t *testing.T) {
+	probes := 0
+	setTmuxVersionProbeForTest(t, func(string) (string, error) {
+		probes++
+		return "tmux 3.3a", nil
+	})
+	if err := CheckTmuxFloor("tmux"); err != nil {
+		t.Errorf("CheckTmuxFloor(tmux) = %v; want nil", err)
+	}
+	if err := NewTmuxCmd("tmux", "sock").checkFloor(); err != nil {
+		t.Errorf("checkFloor() = %v; want nil", err)
+	}
+	if probes != 0 {
+		t.Errorf("probes = %d; want 0", probes)
+	}
+}
+
+// testTmuxFloor swaps the process-global version probe and its cache, so it and its rows are not parallel.
 // Go starts the package's parallel tests only after its serial ones finish, so none of them sees an injected line.
-func TestTmuxFloor(t *testing.T) {
-	tiergate.Require(t, 0)
+func testTmuxFloor(t *testing.T) {
 	t.Run("RunnerRefusesBeforeRunningTmux", func(t *testing.T) {
 		var cmd TmuxCmd
 		fake := installFakeTmuxOn(t, &cmd)

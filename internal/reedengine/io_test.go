@@ -2,6 +2,7 @@
 // unknown guid, hidden anchor, empty PaneID, and the happy path.
 // SendText, SendKey and CapturePane all resolve their pane through it, so this table pins their shared lookup errors.
 // It never calls those three ops, since each makes a real tmux round trip once resolution succeeds.
+// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
 
@@ -55,11 +56,9 @@ func TestResolveLivePaneID(t *testing.T) {
 	}
 }
 
-// TestCapturePaneArgv pins each capture read's tmux argv.
+// testCapturePaneArgv pins each capture read's tmux argv.
 // It also pins that a capture comes back unchanged, and that a failed capture reaches the caller wrapped.
-func TestCapturePaneArgv(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testCapturePaneArgv(t *testing.T) {
 
 	const styledScreen = "\x1b[2mTry something\x1b[0m\n"
 	tests := []struct {
@@ -168,85 +167,6 @@ func TestPasteSubmitArgv(t *testing.T) {
 	}
 }
 
-// TestPasteSubmit pins that a write is one tmux invocation with no send-keys -l.
-// An unresolvable strand fails before any invocation.
-// A failed invocation deletes its named buffer.
-func TestPasteSubmit(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		guid string
-		// pasteErr is what the paste invocation fails with, nil for success.
-		pasteErr error
-		wantErr  string
-	}{
-		{name: "a live strand is pasted in one invocation", guid: "a"},
-		{name: "an unknown strand fails before any invocation", guid: "missing", wantErr: `unknown strand "missing"`},
-		{name: "a hidden strand fails before any invocation", guid: "hidden", wantErr: "is hidden"},
-		{name: "a failed paste deletes its buffer", guid: "a", pasteErr: errors.New("can't find pane: %7"), wantErr: "paste text: can't find pane: %7"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			e := newTestEngine(t)
-			fake := installIfAbsentTmux(t, e, "%7 0 0 100 20 4321\n")
-			st := &ReedState{Strands: []Strand{
-				{GUID: "a", PaneID: "%7", Display: render.Display{Anchor: render.AnchorOwnWindow}},
-				{GUID: "hidden", Display: render.Display{Anchor: render.AnchorHidden}},
-			}}
-			if err := SaveState(e.stateDir(), st); err != nil {
-				t.Fatalf("SaveState: %v", err)
-			}
-			if tt.pasteErr != nil {
-				fake.answer("load-buffer", "", tt.pasteErr)
-			}
-
-			err := e.PasteSubmit(tt.guid, "hello", true)
-			pastes := fake.ArgvFor("load-buffer")
-			deletes := fake.ArgvFor("delete-buffer")
-			if tt.pasteErr != nil {
-				if err == nil || err.Error() != tt.wantErr {
-					t.Fatalf("PasteSubmit error = %v; want %q", err, tt.wantErr)
-				}
-				if len(pastes) != 1 || len(deletes) != 1 || !reflect.DeepEqual(deletes[0], []string{"delete-buffer", "-b", pastes[0][2]}) {
-					t.Errorf("delete-buffer calls = %v after paste %v; want one deleting the paste's buffer", deletes, pastes)
-				}
-				return
-			}
-			if len(deletes) != 0 {
-				t.Errorf("delete-buffer calls = %v; want none, the paste deletes its own buffer", deletes)
-			}
-			if tt.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-					t.Fatalf("PasteSubmit error = %v; want it to contain %q", err, tt.wantErr)
-				}
-				if len(pastes) != 0 {
-					t.Errorf("load-buffer calls = %v; want none", pastes)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("PasteSubmit: %v", err)
-			}
-			if len(pastes) != 1 {
-				t.Fatalf("load-buffer invocations = %d; want 1", len(pastes))
-			}
-			if got := fake.StdinFor("load-buffer"); !reflect.DeepEqual(got, []string{"hello"}) {
-				t.Errorf("load-buffer stdin = %q; want the text alone", got)
-			}
-			if !strings.HasPrefix(pastes[0][2], "lym-inject-") {
-				t.Errorf("buffer name = %q; want the lym-inject- prefix", pastes[0][2])
-			}
-			if sends := fake.ArgvFor("send-keys"); len(sends) != 0 {
-				t.Errorf("separate send-keys calls = %v; want none, the Enter rides the paste invocation", sends)
-			}
-		})
-	}
-}
-
 // TestActiveClientOnPane pins which client lines count as an active operator.
 // It also pins the quiet-window floor of a hand-built Config.
 // The floor is tested here, not in config_test.go, which is an external test package and cannot reach operatorQuiet.
@@ -286,10 +206,8 @@ func TestActiveClientOnPane(t *testing.T) {
 	}
 }
 
-// TestSetWaitMark pins the exact tmux argument lists of a set and a clear, and the unknown-guid refusal.
-func TestSetWaitMark(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+// testSetWaitMark pins the exact tmux argument lists of a set and a clear, and the unknown-guid refusal.
+func testSetWaitMark(t *testing.T) {
 
 	start := time.Unix(1787000000, 0)
 

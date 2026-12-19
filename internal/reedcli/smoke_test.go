@@ -1,11 +1,7 @@
-// smoke_test.go is the shared smoke-test harness for the smoke test files in this package.
-// It holds the helpers: binary discovery, live-tmux process and pane probes, transcript watching, and fixture wiring.
-// Those files drive the live-tmux behaviors through clihelp.ExecuteIn against a real server.
-// Hermetic tests prove nothing on these paths:
-// tmux's real semantics show up only live: positional select-layout, silent split failures, corpse panes, and async kill-server.
-// claude's real transcript persistence does too.
-// Excluded from the default `go test ./internal/reedcli/...`; runs under `go test -tags tmux`, or `-tags llm` for the claude resume test.
-// The file carries `tmux || llm` because both tiers' files use its helpers.
+// smoke_test.go is the shared rig of this package's tests and holds no test function.
+// It holds hub starts, binary discovery, tmux process and pane probes, teardown helpers and the fake strand operations.
+// It offers two hub starts:
+// newRigHub copies a hub alone, and newRigHubAndServer also registers the hub's tmux server for cleanup.
 
 package reedcli
 
@@ -31,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
+	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
@@ -75,7 +72,7 @@ func tmuxBinaryPath(t *testing.T) string {
 // Callers must reach this only from a runtime.GOOS == "windows" branch.
 // The probes it backs read WMI process trees and PEB cwd via P/Invoke into ntdll.dll and kernel32.dll.
 // They are Windows-only by construction.
-// On Linux the same probes read /proc (see smoke_proctree_test.go) and need no pwsh.
+// On Linux the same probes read /proc and need no pwsh.
 // So on Linux this function is never called, rather than skipped.
 func pwshBinaryPath(t *testing.T) string {
 	t.Helper()
@@ -87,6 +84,21 @@ func pwshBinaryPath(t *testing.T) string {
 		t.Skipf("pwsh not found at %s (set LYM_REED_PWSH to override): %v", path, err)
 	}
 	return path
+}
+
+// newRigHub copies a fresh hub fixture and registers no tmux server.
+func newRigHub(t *testing.T) *hubforge.Hub {
+	t.Helper()
+	return hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+}
+
+// newRigHubAndServer copies a fresh hub fixture and registers the kill of its tmux server before any reed boot.
+// It skips the calling test when tmux is absent.
+func newRigHubAndServer(t *testing.T) *hubforge.Hub {
+	t.Helper()
+	h := newRigHub(t)
+	tmuxkit.KillOnCleanup(t, tmuxBinaryPath(t), reedengine.ServerName(h.Path))
+	return h
 }
 
 // statusStrand returns the tracked strand with the given guid from a `status` JSON envelope.
@@ -183,7 +195,7 @@ func socketAndSessionIn(t *testing.T, cwd string) (socket, session string) {
 	return socket, session
 }
 
-// smokeReapLaunchCmd returns the OS-appropriate long-running command line that TestSmokeTeardown's reap steps type.
+// smokeReapLaunchCmd returns the OS-appropriate long-running command line that the reap assertions rest on.
 // On Windows it is a long-lived pwsh host; on POSIX it is `sleep 300`.
 // reed types the command into the pane's shell, so #{pane_pid} is that shell (bash on POSIX), not the command.
 // The command must actually run, so the reap assertions have a real child of that shell to find and track;
@@ -205,7 +217,7 @@ func smokeMarkerLaunchCmd(marker string) string {
 	return fmt.Sprintf("bash -c 'echo %s; exec sleep 300'", marker)
 }
 
-// harnessShellBinaryPath returns the interactive shell that the TestSmokeAttach harness session runs in.
+// harnessShellBinaryPath returns the interactive shell that an attach harness session runs in.
 // It is pwsh on Windows, and on POSIX it is bash, taken from the LYM_REED_SHELL override or a PATH lookup.
 // The test is skipped if bash is absent.
 // It hosts the nested attach handover, so it must be a real interactive shell.
@@ -493,9 +505,6 @@ Get-Process | ForEach-Object {
 func deferHubRelease(t *testing.T, hub string) {
 	t.Helper()
 	t.Cleanup(func() {
-		prev, _ := os.Getwd()
-		_ = os.Chdir(os.TempDir())
-
 		released := func() bool {
 			probe := hub + ".relprobe"
 			if err := os.Rename(hub, probe); err != nil {
@@ -536,10 +545,6 @@ func deferHubRelease(t *testing.T, hub string) {
 					break // let RemoveAll surface the residual error
 				}
 			}
-		}
-
-		if prev != "" && !strings.HasPrefix(strings.ToLower(prev), strings.ToLower(hub)) {
-			_ = os.Chdir(prev)
 		}
 	})
 }
@@ -920,4 +925,251 @@ func waitSocketFreeOfTmux(t *testing.T, tmuxPath, socket string) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+}
+
+// selvagePaneID reads the persisted SelvagePaneID for worktree, and fails the test if it is empty.
+// The status output carries no Selvage field, so every caller reads the id straight from reed.json.
+func selvagePaneID(t *testing.T, worktree string) string {
+	t.Helper()
+	st, err := reedengine.LoadState(filepath.Join(worktree, ".lym"))
+	if err != nil || st == nil || st.SelvagePaneID == "" {
+		t.Fatalf("LoadState(%s) = (%+v, %v), want a persisted SelvagePaneID", worktree, st, err)
+	}
+	return st.SelvagePaneID
+}
+
+// envelopeError returns the "error" field of a one-line JSON output envelope.
+// It returns the message reed produced, not its JSON-escaped rendering, so an assertion compares the real text.
+func envelopeError(t *testing.T, envelope []byte) string {
+	t.Helper()
+	var result map[string]any
+	if err := json.Unmarshal(envelope, &result); err != nil {
+		t.Fatalf("parse output envelope %s: %v", envelope, err)
+	}
+	message, _ := result["error"].(string)
+	if message == "" {
+		t.Fatalf("output envelope %s carries no error message", envelope)
+	}
+	return message
+}
+
+// mustRunReed runs one reed verb in worktree and fails the calling test unless it exits zero.
+// It returns the verb's output.
+func mustRunReed(t *testing.T, worktree string, args ...string) []byte {
+	t.Helper()
+	var out bytes.Buffer
+	if code := clihelp.ExecuteIn(Command(), worktree, &out, args); code != 0 {
+		t.Fatalf("%v = %d; want 0, output: %s", args, code, out.String())
+	}
+	return out.Bytes()
+}
+
+// splitForeignPane splits a pane into session by hand, as an operator does, and returns its pane id.
+// reed tracks no such pane.
+func splitForeignPane(t *testing.T, tmuxPath, socket, session string) string {
+	t.Helper()
+	out, err := execkit.Command(tmuxPath, "-L", socket, "split-window", "-t", session, "-P", "-F", "#{pane_id}").Output()
+	if err != nil {
+		t.Fatalf("foreign split-window: %v", err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// pollProcessGone polls processGone until pid is gone, failing the test if timeout elapses first.
+// kill-pane terminates a pane's process asynchronously.
+// A caller that asserts the process is gone must poll rather than sample once right after the killing verb returns.
+func pollProcessGone(t *testing.T, pid int, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		if processGone(pid) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("pid %d still running %s after the pane that held it was reaped", pid, timeout)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// runReedCLINoFatal runs the built lym binary with args in dir and returns its combined stdout+stderr.
+// A failing exit status of the command does not fail the test.
+// The cold-attach scenario needs the exit status and the multiplexer's own error text.
+// The terminal-handover tail writes to the OS process's stdio, not to a writer the test controls;
+// an in-process capture cannot see that output.
+func runReedCLINoFatal(t *testing.T, exe, dir string, timeout time.Duration, args ...string) string {
+	t.Helper()
+	out, _, err := lymbin.Run(exe, dir, timeout, args...)
+	if err != nil {
+		t.Fatalf("lym %v: %v", args, err)
+	}
+	return out
+}
+
+// waitForCondition polls cond every 100ms until it reports true, and fails the test if timeout elapses first.
+func waitForCondition(t *testing.T, timeout time.Duration, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		if cond() {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("condition not met within %s", timeout)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// stopWatchedSession cancels ws and waits for every goroutine it started to return.
+// A goroutine still reading the session writes under the worktree,
+// so a test that returns without this wait can race its temp directory's removal.
+func stopWatchedSession(t *testing.T, ws watchedSession) {
+	t.Helper()
+	ws.cancel()
+	stopped := make(chan struct{})
+	go func() {
+		ws.running.Wait()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(30 * time.Second):
+		t.Error("the watched session's goroutines did not return within 30s of its cancel")
+	}
+}
+
+// fakeStrandOps records the calls the down and remove verbs make, in order.
+type fakeStrandOps struct {
+	calls     *[]string
+	removed   reedengine.Removed
+	removeErr error
+	markErrs  map[bool]error
+	down      reedengine.DownResult
+	downErr   error
+	// downCalls counts the calls to Down the down verb makes.
+	downCalls int
+}
+
+func (f *fakeStrandOps) Down() (reedengine.DownResult, error) {
+	f.downCalls++
+	return f.down, f.downErr
+}
+
+func (f *fakeStrandOps) ResolveStrandGUID(name string) (string, error) {
+	*f.calls = append(*f.calls, "resolve "+name)
+	return "guid-" + name, nil
+}
+
+func (f *fakeStrandOps) MarkRetiring(guid string, retiring bool) error {
+	*f.calls = append(*f.calls, fmt.Sprintf("mark %s %v", guid, retiring))
+	return f.markErrs[retiring]
+}
+
+func (f *fakeStrandOps) RemoveStrand(guid string, recursive bool) (reedengine.Removed, error) {
+	*f.calls = append(*f.calls, "remove "+guid)
+	return f.removed, f.removeErr
+}
+
+func (f *fakeStrandOps) Status() (reedengine.StatusResult, error) {
+	return reedengine.StatusResult{}, nil
+}
+
+// linuxDescendantClosure expands roots to roots-plus-their-transitive-descendants.
+// It builds a pid-to-ppid map from the process table the testmain probes report.
+// It then repeatedly absorbs any pid whose parent is already accepted.
+// It degrades to the bare roots if the process table cannot be read,
+// so a caller reaping a pane's process subtree can still kill the roots it knows about.
+func linuxDescendantClosure(roots []int) []int {
+	if len(roots) == 0 {
+		return nil
+	}
+	pidToPPID := make(map[int]int)
+	for _, pid := range testmain.Pids() {
+		if ppid, ok := testmain.ProcPPID(pid); ok {
+			pidToPPID[pid] = ppid
+		}
+	}
+	if len(pidToPPID) == 0 {
+		return roots
+	}
+	accepted := make(map[int]bool, len(roots))
+	for _, r := range roots {
+		accepted[r] = true
+	}
+	maxPasses := len(pidToPPID) + 1
+	for pass := 0; pass < maxPasses; pass++ {
+		changed := false
+		for pid, ppid := range pidToPPID {
+			if accepted[pid] {
+				continue
+			}
+			if accepted[ppid] {
+				accepted[pid] = true
+				changed = true
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	out := make([]int, 0, len(accepted))
+	for pid := range accepted {
+		out = append(out, pid)
+	}
+	return out
+}
+
+// linuxArgvHasBinary reports whether argv contains binary's base name as one of its elements.
+func linuxArgvHasBinary(argv []string, binary string) bool {
+	want := filepath.Base(binary)
+	for _, a := range argv {
+		if filepath.Base(a) == want {
+			return true
+		}
+	}
+	return false
+}
+
+// linuxArgvHasFlagValue reports whether argv contains flag immediately followed by an element equal to value.
+func linuxArgvHasFlagValue(argv []string, flag, value string) bool {
+	for i, a := range argv {
+		if a == flag && i+1 < len(argv) && argv[i+1] == value {
+			return true
+		}
+	}
+	return false
+}
+
+// linuxTmuxSocketPids returns the pids of every process whose argv names binary and a "-L socket" pair.
+func linuxTmuxSocketPids(binary, socket string) []int {
+	var out []int
+	for _, pid := range testmain.Pids() {
+		argv, ok := testmain.ProcArgv(pid)
+		if !ok {
+			continue
+		}
+		if linuxArgvHasBinary(argv, binary) && linuxArgvHasFlagValue(argv, "-L", socket) {
+			out = append(out, pid)
+		}
+	}
+	return out
+}
+
+// linuxHubHolders returns every process whose current working directory is inside dir.
+// Linux reports each cwd directly, so every holder it finds is a real leak.
+func linuxHubHolders(dir string) []hubHolder {
+	var holders []hubHolder
+	for _, pid := range testmain.Pids() {
+		cwd, ok := testmain.ProcCwd(pid)
+		if !ok {
+			continue
+		}
+		if cwd != dir && !strings.HasPrefix(cwd, dir+string(filepath.Separator)) {
+			continue
+		}
+		name, _ := testmain.ProcComm(pid)
+		holders = append(holders, hubHolder{pid: pid, name: name})
+	}
+	return holders
 }

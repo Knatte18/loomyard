@@ -1,6 +1,7 @@
 // panememory_test.go pins the pane memory cap's size.
 // It also pins that a pane the cap cannot reach still launches, logging the cause at the level its cause takes.
 // A pane whose strand requires the scope is refused instead.
+// The unexported test function is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
@@ -39,7 +40,7 @@ func TestPaneMemoryMax(t *testing.T) {
 	}
 }
 
-// TestLaunchStrandLocked_APaneThatCannotBeCapped pins the degraded launch and the level it logs at.
+// testLaunchStrandPaneThatCannotBeCapped pins the degraded launch and the level it logs at.
 // A strand whose mark requires the scope is refused instead:
 // its pane is killed once, nothing is typed into it, and the strand keeps no binding to it.
 // It captures the process-global logger and sets PATH and the user bus variables in some rows,
@@ -47,8 +48,7 @@ func TestPaneMemoryMax(t *testing.T) {
 // With PATH empty the cap's busctl lookup fails on Linux, and Windows has no cap at all;
 // either way the cap returns an error wrapping proc.ErrMemoryCap.
 // A Linux host with no user bus logs at Info, so no warning lands in a verb's JSON output.
-func TestLaunchStrandLocked_APaneThatCannotBeCapped(t *testing.T) {
-	tiergate.Require(t, 0)
+func testLaunchStrandPaneThatCannotBeCapped(t *testing.T) {
 	tests := []struct {
 		name      string
 		answer    string

@@ -91,11 +91,17 @@ func (c *reedCLI) tentedDirectory() ([]reedengine.DirectoryRow, error) {
 }
 
 // tentedRemoveRefusal refuses the remove flags the broker's end cannot serve, on a tented reedCLI; it is nil elsewhere.
-// The end takes one strand and cascades nothing, and a strand removing itself is no strand its caller started.
 func (c *reedCLI) tentedRemoveRefusal(recursive, detach bool) error {
 	if c.tentedReed == nil {
 		return nil
 	}
+	return tentedRemoveFlagRefusal(recursive, detach)
+}
+
+// tentedRemoveFlagRefusal refuses the remove flags that cannot be served inside a tent, and is nil for no flag.
+// The broker's end takes one strand and cascades nothing, and a strand removing itself is no strand its caller started.
+// The refusal wraps shuttleengine.ErrNoBrokerRequest, and recursive is refused ahead of detach.
+func tentedRemoveFlagRefusal(recursive, detach bool) error {
 	if recursive {
 		return shuttleengine.NoBrokerRequest("lym reed remove --recursive cascades through a subtree, " +
 			"which the broker's end does not; remove each strand you started with one `lym reed remove <guid>`")

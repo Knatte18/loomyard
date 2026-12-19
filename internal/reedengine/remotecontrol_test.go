@@ -2,6 +2,7 @@
 // It covers the clicking client's row read from malformed list-clients output and a named strand's mark read.
 // It also covers the refusal of an unknown strand.
 // Every case is driven through TmuxCmd's execHook seam, with no live server.
+// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
 
@@ -12,16 +13,12 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestClientAgentPaneVia pins the format asked of tmux.
+// testClientAgentPaneVia pins the format asked of tmux.
 // It also pins how the clicking client's row of four tab-separated fields becomes an AgentPane,
 // and the errors a CRLF-ended or malformed row gives.
-func TestClientAgentPaneVia(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
+func testClientAgentPaneVia(t *testing.T) {
 	wantArgv := []string{"list-clients", "-F", "#{client_name}\t#{pane_id}\t#{@lym_strand_name}\t#{@lym_rc}"}
 	tests := []struct {
 		name    string
@@ -61,11 +58,9 @@ func TestClientAgentPaneVia(t *testing.T) {
 	}
 }
 
-// TestStrandRemoteControlVia pins the server-wide pane listing a named strand's RC mark is read from.
+// testStrandRemoteControlVia pins the server-wide pane listing a named strand's RC mark is read from.
 // It pins the strand found with and without the mark, a strand no pane runs, a stopped server and a failed listing.
-func TestStrandRemoteControlVia(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testStrandRemoteControlVia(t *testing.T) {
 
 	wantArgv := []string{"list-panes", "-a", "-F", "#{@lym_strand_name}\t#{@lym_rc}"}
 	listing := "\t\nly:orch\t1\nly:slug:darn\t\r\n"
@@ -112,11 +107,8 @@ func TestStrandRemoteControlVia(t *testing.T) {
 	}
 }
 
-// TestMarkRemoteControlOn_AnUnknownGUIDIsAnErrorAndSetsNothing pins that an unknown guid sets no mark.
-func TestMarkRemoteControlOn_AnUnknownGUIDIsAnErrorAndSetsNothing(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
+// testMarkRemoteControlOnUnknownGUID pins that an unknown guid sets no mark.
+func testMarkRemoteControlOnUnknownGUID(t *testing.T) {
 	e := newTestEngine(t)
 	fake := installIfAbsentTmux(t, e, "%7 0 0 100 20 4321\n")
 	st := &ReedState{Strands: []Strand{{GUID: "a", PaneID: "%7", Display: render.Display{Anchor: render.AnchorOwnWindow}}}}

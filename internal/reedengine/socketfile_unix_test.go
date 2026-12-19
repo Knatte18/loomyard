@@ -1,6 +1,5 @@
-//go:build !windows
-
 // socketfile_unix_test.go holds the socket file tests; psmux on Windows keeps no socket file.
+// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
 
@@ -11,13 +10,9 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-//testtiming:keep pins the post-kill socket removal waiting out the grace period: a stale socket file is removed and one a live listener still answers on stays with no error; its covering tests run this code without asserting it
-func TestRemoveSocketFileOnceGone(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testRemoveSocketFileOnceGone(t *testing.T) {
 	tests := []struct {
 		name       string
 		setup      func(t *testing.T, dir, key string)
@@ -60,9 +55,7 @@ func TestRemoveSocketFileOnceGone(t *testing.T) {
 	}
 }
 
-func TestRemoveStaleSocket(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testRemoveStaleSocket(t *testing.T) {
 	tests := []struct {
 		name       string
 		setup      func(t *testing.T, dir, key string)

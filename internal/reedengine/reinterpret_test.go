@@ -1,6 +1,7 @@
 // reinterpret_test.go covers RenameBoardPolicySkill over a hub's base reed.yaml and its worktrees' own files.
+// The function here is a subtest of a verb-family test in verbfamilies_test.go.
 
-package reedengine_test
+package reedengine
 
 import (
 	"os"
@@ -8,16 +9,12 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/reedengine"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRenameBoardPolicySkill pins that the base file is renamed.
+// testRenameBoardPolicySkill pins that the base file is renamed.
 // It also pins that a worktree's own file naming the retired skill is flagged.
 // A worktree file already naming the new skill, or absent, is not flagged.
-func TestRenameBoardPolicySkill(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testRenameBoardPolicySkill(t *testing.T) {
 	tests := []struct {
 		name        string
 		base        string
@@ -47,7 +44,7 @@ func TestRenameBoardPolicySkill(t *testing.T) {
 			if tt.base != "" {
 				base = []byte(tt.base)
 			}
-			rewritten, _, flagged, err := reedengine.RenameBoardPolicySkill(base, []configengine.HubWorktree{{Name: "w", Anchor: anchor}})
+			rewritten, _, flagged, err := RenameBoardPolicySkill(base, []configengine.HubWorktree{{Name: "w", Anchor: anchor}})
 			if err != nil {
 				t.Fatalf("RenameBoardPolicySkill: %v", err)
 			}

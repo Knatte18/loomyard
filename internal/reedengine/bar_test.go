@@ -1,4 +1,5 @@
 // bar_test.go pins the status bar's format strings against shapes a live tmux of this host cannot catch.
+// The unexported test function is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
@@ -158,26 +159,12 @@ func TestStatusFormatToggles_TogglesFollowTheFollowButton(t *testing.T) {
 	}
 }
 
-// TestStatusFormats_RunNoJob pins that no line of the status bar runs a #() job.
-// tmux starts a job's process at each redraw of each client, so the bar draws only options the watchdog pushes.
-func TestStatusFormats_RunNoJob(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	for _, argv := range statusFormatPinArgvs() {
-		if option, value := argv[2], argv[3]; strings.Contains(value, "#(") {
-			t.Errorf("%s = %q; want no #() job in it", option, value)
-		}
-	}
-}
-
-// TestStatusFormats_SessionLoopsTakeOneFormat fails on a #{S:} loop with a second, current-item format.
+// testStatusFormatSessionLoops fails on a #{S:} loop with a second, current-item format.
 // tmux 3.4 does not accept such a loop.
 // Rendering on a newer tmux cannot catch one, so this untagged check scans the bar's format strings.
 // It also scans every Go string literal of the package outside bar.go,
 // so a session loop declared elsewhere cannot escape it.
-func TestStatusFormats_SessionLoopsTakeOneFormat(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testStatusFormatSessionLoops(t *testing.T) {
 	loops := 0
 	for name, format := range map[string]string{"statusFormatButtons": statusFormatButtons, "statusFormatSessions": statusFormatSessions, "statusFormatToggles": statusFormatToggles, "statusFormatActions": statusFormatActions} {
 		for from := 0; ; {

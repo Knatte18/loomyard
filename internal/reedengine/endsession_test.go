@@ -1,12 +1,11 @@
 // endsession_test.go drives endSessionByNameVia through the fake tmux seam.
+// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
 
 import (
 	"errors"
 	"testing"
-
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // exitCodeErr stands in for tmux's exit-1 "no such session" answer without spawning a process.
@@ -15,8 +14,7 @@ type exitCodeErr struct{ code int }
 func (e exitCodeErr) Error() string { return "exit status" }
 func (e exitCodeErr) ExitCode() int { return e.code }
 
-func TestEndSessionByName_HasSessionFailureIsAnError(t *testing.T) {
-	tiergate.Require(t, 0)
+func testEndSessionByNameHasSessionFailure(t *testing.T) {
 	var cmd TmuxCmd
 	fake := installFakeTmuxOn(t, &cmd)
 	fake.answer("has-session", "", errors.New("tmux unreachable"))
@@ -27,14 +25,12 @@ func TestEndSessionByName_HasSessionFailureIsAnError(t *testing.T) {
 	}
 }
 
-// TestEndSessionByName_EndsTheServerOnlyWhenNoSessionCanRemain pins the server teardown after a session ended by name.
+// testEndSessionByNameServerTeardown pins the server teardown after a session ended by name.
 // The server ends on an empty session listing, one no server answers, or one that fails with the socket free.
 // It stays up on a listing that names a session.
 // It also stays up on a failed listing while a process holds the socket or the socket scan fails.
 // Every tmux call from the session check through the teardown holds the hub-wide server lock.
-func TestEndSessionByName_EndsTheServerOnlyWhenNoSessionCanRemain(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testEndSessionByNameServerTeardown(t *testing.T) {
 	lostServer := errors.New("lost server")
 	tests := []struct {
 		name            string

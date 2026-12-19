@@ -1,7 +1,8 @@
 // bindings_test.go pins the output of `bindingArgvs`: the Alt keys and the status click.
 // Each is a root-table binding, and no other key is bound.
 // It also pins the bindings' build stamp and the rule saying when a stamp is stale.
-// bindingsplan_oplock_test.go drives the op lock's re-pin through the scripted tmux fake.
+// verbfamilies_test.go drives the op lock's re-pin through the scripted tmux fake.
+// The unexported test functions are subtests of the verb-family tests there.
 
 package reedengine
 
@@ -210,12 +211,10 @@ func clickBranchCommand(t *testing.T, click []string, rangeType string) string {
 	return click[at+1]
 }
 
-// TestPinGlobalLineLocked pins that a told line is set on the server globally and an empty one unsets the option.
+// testPinGlobalLineLocked pins that a told line is set on the server globally and an empty one unsets the option.
 // It also pins that a failed call is logged naming what the line is for and never returned.
 // It captures the process-global logger, so it does not run in parallel.
-func TestPinGlobalLineLocked(t *testing.T) {
-	tiergate.Require(t, 0)
-
+func testPinGlobalLineLocked(t *testing.T) {
 	const option, what = "@lym_test_line", "the test line"
 	tests := []struct {
 		name    string
@@ -251,19 +250,13 @@ func TestPinGlobalLineLocked(t *testing.T) {
 	}
 }
 
-// TestPinBindingsLocked_PinsTheToggleLinesOnlyWhenEverythingResolves pins the click options of the four toggles.
+// testPinBindingsLockedToggleLines pins the click options of the four toggles.
 // They are the Slack toggle's, the RC button's, the autonomy buttons', the farm field's and the tenting buttons'.
 // It also pins the click's toggle branches.
 // A resolved socket, tmux binary and executable pin each toggle's lines and bind its branch.
 // Any one failing to resolve unsets every toggle line and binds no toggle branch.
 // An executable that resolves to this test binary unsets them too and pins no button line.
-func TestPinBindingsLocked_PinsTheToggleLinesOnlyWhenEverythingResolves(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	if runtime.GOOS == "windows" {
-		t.Skip("the tmux binary stand-in resolves through the executable bit")
-	}
-
+func testPinBindingsLockedToggleLines(t *testing.T) {
 	const exe, socketPath = "/opt/lym/bin/lym", "/tmp/tmux-1000/sock"
 	tests := []struct {
 		name             string
@@ -350,13 +343,11 @@ func TestPinBindingsLocked_PinsTheToggleLinesOnlyWhenEverythingResolves(t *testi
 	}
 }
 
-// TestBindingsBuildStamp pins the bindings' build stamp.
+// testBindingsBuildStamp pins the bindings' build stamp.
 // It covers when a stamp is stale and what the pin writes.
 // It also covers the op lock leaving the bindings alone when the stamp is unreadable,
 // and its stale re-pin setting the status line count of sessions pinned to another count.
-func TestBindingsBuildStamp(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testBindingsBuildStamp(t *testing.T) {
 
 	commitTime := time.Date(2026, 10, 15, 12, 0, 0, 0, time.UTC)
 	running := buildvcs.Identity{Revision: "474fb6680aaaabbbbccccddddeeeeffff0000111", Time: commitTime}

@@ -1,6 +1,7 @@
 // follow_test.go pins the window a follow jump chooses from a session's panes.
 // It also pins FollowRun's writes and logs, and the told-geometry jump against answers a real tmux does not give:
 // the exact commands it issues and the errors its failing commands return, through TmuxCmd's execHook seam.
+// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
 
@@ -58,13 +59,12 @@ func TestFollowTargetWindow(t *testing.T) {
 	}
 }
 
-// TestFollowRun pins what FollowRun writes and selects, and what it logs when a step fails.
+// testFollowRun pins what FollowRun writes and selects, and what it logs when a step fails.
 // It turns follow on and selects the relevant window;
 // a failed option write is warned and the select still runs, and a failed window listing selects nothing.
 // A session that is gone is an error that writes and selects nothing.
 // It captures the process-global logger, so it does not run in parallel.
-func TestFollowRun(t *testing.T) {
-	tiergate.Require(t, 0)
+func testFollowRun(t *testing.T) {
 	tests := []struct {
 		name       string
 		noSession  bool
@@ -129,12 +129,10 @@ func TestFollowRun(t *testing.T) {
 	}
 }
 
-// TestFollowSessionVia pins the commands followSessionVia issues for an unparsable listing and for each failing command.
+// testFollowSessionVia pins the commands followSessionVia issues for an unparsable listing and for each failing command.
 // It also pins the error each failed command returns.
 // The listing lines are followTargetFormat lines: window id, window index, own flag, overview flag, pane dead flag.
-func TestFollowSessionVia(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testFollowSessionVia(t *testing.T) {
 	const session = "tc-session"
 	list := func(session string) []string {
 		return []string{"list-panes", "-s", "-t", "=" + session, "-F", followTargetFormat}

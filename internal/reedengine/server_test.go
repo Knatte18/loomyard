@@ -347,13 +347,12 @@ func TestValidateToldAnchorPath(t *testing.T) {
 	}
 }
 
-// TestValidateToldWorktreeRootLive is the table test for the worktree-root liveness validator.
+// testValidateToldWorktreeRootLive is the table test for the worktree-root liveness validator.
 // Each row stats a real filesystem entry rather than only checking shape.
 // The relative-value row points at server_test.go, which is always present in this package's source directory,
 // so the assertion holds whatever the test process's working directory is.
 // It proves the refusal fires on shape alone, not on the target's existence.
-func TestValidateToldWorktreeRootLive(t *testing.T) {
-	tiergate.Require(t, 0)
+func testValidateToldWorktreeRootLive(t *testing.T) {
 	dir := t.TempDir()
 	existingDir := filepath.Join(dir, "worktree")
 	if err := os.Mkdir(existingDir, 0o755); err != nil {
@@ -416,7 +415,7 @@ func TestValidateToldWorktreeRootLive(t *testing.T) {
 	})
 }
 
-// TestWithOpLock_RefusesAnUnusableAnchorPathBeforeCreatingState asserts the anchor refusal.
+// testWithOpLockRefusesUnusableAnchorPath asserts the anchor refusal.
 // The refusal lands at the same op boundary as the identity refusal: before the .lym directory is created.
 // Creating that directory would litter the caller's working directory with reed state.
 //
@@ -430,8 +429,7 @@ func TestValidateToldWorktreeRootLive(t *testing.T) {
 // Clearing the directory before asserting, and again on cleanup, makes the assertion mean "this
 // call created the file" — which is what it was always trying to measure — and keeps the test from
 // leaving the source tree dirtier than it found it.
-func TestWithOpLock_RefusesAnUnusableAnchorPathBeforeCreatingState(t *testing.T) {
-	tiergate.Require(t, 0)
+func testWithOpLockRefusesUnusableAnchorPath(t *testing.T) {
 	e := newTestEngine(t)
 	e.geom.AnchorPath = ""
 
@@ -464,7 +462,7 @@ func TestWithOpLock_RefusesAnUnusableAnchorPathBeforeCreatingState(t *testing.T)
 	}
 }
 
-// TestWithOpLock_ToldGeometry pins that withOpLock and withTryOpLock judge the told geometry at the op boundary.
+// testWithOpLockToldGeometry pins that withOpLock and withTryOpLock judge the told geometry at the op boundary.
 // The check runs before every tmux round trip and every directory creation,
 // so a bad identity creates no substrate reed cannot address.
 // The test engine's tmux and shell paths do not exist.
@@ -478,8 +476,7 @@ func TestWithOpLock_RefusesAnUnusableAnchorPathBeforeCreatingState(t *testing.T)
 // The not-a-directory message carries no rename remedy, since nothing was renamed.
 // The standalone and hub first-run shapes succeed and create the anchor's .lym directory.
 // The standalone row fails if a later change gates the predicate on AnchorPath.
-func TestWithOpLock_ToldGeometry(t *testing.T) {
-	tiergate.Require(t, 0)
+func testWithOpLockToldGeometry(t *testing.T) {
 	tests := []struct {
 		name         string
 		try          bool

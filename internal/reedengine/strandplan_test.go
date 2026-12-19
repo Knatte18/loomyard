@@ -1,5 +1,6 @@
 // strandplan_test.go pins at tier0 what the strand ops decide from the strand table over a scripted tmux.
 // It covers the hold ops' refusals and the add's attribution log line, which no live server is needed to show.
+// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
 
@@ -10,16 +11,13 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestHoldOps_RefuseWhatTheStrandTableCannotServe pins how the hold ops read the strand table.
+// testHoldOpsRefusals pins how the hold ops read the strand table.
 // A release clears the held mark and nothing else.
 // An end, a release or a relaunch naming a strand the table lacks wraps ErrUnknownStrand, so a removal in between wins.
 // A relaunch of a strand that is not held is refused and leaves its commands as they were.
-func TestHoldOps_RefuseWhatTheStrandTableCannotServe(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testHoldOpsRefusals(t *testing.T) {
 	spec := RelaunchSpec{Cmd: "sleep 601", ResumeCmd: "sleep 602", SessionID: "session-2"}
 	tests := []struct {
 		name        string
@@ -74,12 +72,11 @@ func TestHoldOps_RefuseWhatTheStrandTableCannotServe(t *testing.T) {
 	}
 }
 
-// TestLogColdAddAttribution_NamesTheSocketAndSessionOnlyWhenTheAddBooted pins the attribution line of an add.
+// testLogColdAddAttribution pins the attribution line of an add.
 // A cold add booted a session and logs the line with the engine's socket and session.
 // A warm add booted nothing and logs none.
 // It captures the process-global logger, so it does not run in parallel.
-func TestLogColdAddAttribution_NamesTheSocketAndSessionOnlyWhenTheAddBooted(t *testing.T) {
-	tiergate.Require(t, 0)
+func testLogColdAddAttribution(t *testing.T) {
 	const attributionLine = "reed: add self-healed a cold worktree's session"
 	tests := []struct {
 		name   string

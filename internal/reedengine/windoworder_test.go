@@ -1,19 +1,15 @@
-// windoworder_test.go pins the window order's placements and the shell window check.
-// The placements run over window listings in the format the session parser reads.
-// The shell window check runs through OpenWindow and AttachArgv against the scripted multiplexer fake.
-// The placements a real tmux lands are pinned by windoworder_integration_test.go.
+// windoworder_test.go pins the window order's placements, the shell window's repair and the strands' window choice.
+// They run over window listings in the format the session parser reads.
+// What a real tmux does with the shell window's rename and move is proven by windowflow_integration_test.go.
 
 package reedengine
 
 import (
-	"errors"
 	"maps"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
-	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -161,133 +157,104 @@ func TestWindowOrder(t *testing.T) {
 	})
 }
 
-// TestEnsureShellWindow drives the shell window check through its callers, OpenWindow and AttachArgv.
-// The check acts only on the window of the recorded console pane.
-// It acts only when that window is misnamed or sits before a visible window.
-// It also pins the failure episode: a failed repair warns once and sets the episode option,
-// and a repair that succeeds with the episode open logs the recovery and unsets the option.
-// It captures the process-global logger, so it does not run in parallel.
-func TestEnsureShellWindow(t *testing.T) {
+// TestPlanShellWindowFix pins how the shell window is repaired and what a repair's outcome does to the failure episode.
+func TestPlanShellWindowFix(t *testing.T) {
 	tiergate.Require(t, 0)
-	// The fake derives its session pane listing from list-panes, placing every pane in window @0.
-	const selvageInSession = "%1"
-	tests := []struct {
-		name string
-		// selvage is the recorded console pane id; empty records none.
-		selvage   string
-		windows   string
-		renameErr error
+	t.Parallel()
 
+	placements := []struct {
+		name       string
+		windows    []sessionWindow
 		wantRename bool
-		// wantMoveBehind is the window the console window is moved behind; empty expects no move.
-		wantMoveBehind string
-		wantWarn       int
-		wantInfo       int
-		wantSet        bool
-		wantUnset      bool
+		wantAfter  string
 	}{
-		{name: "no recorded console pane issues neither", windows: "@0 0 0 0 tmux\n@1 1 0 0 explore\n"},
-		{name: "a recorded console pane the session does not carry issues neither", selvage: "%9", windows: "@0 0 0 0 tmux\n@1 1 0 0 explore\n"},
-		{name: "a shell window absent from the window listing issues neither", selvage: selvageInSession, windows: "@7 0 0 0 tmux\n"},
-		{
-			name: "a correct shell after every visible window and before hidden ones issues neither", selvage: selvageInSession,
-			windows: "@1 0 0 0 explore\n@0 1 0 0 shell\n@5 2 1 0 batten:other\n",
-		},
-		{name: "a misnamed shell window is renamed and pinned", selvage: selvageInSession, windows: "@0 0 0 0 tmux\n", wantRename: true},
-		{
-			name: "a shell window before a visible window is moved behind it", selvage: selvageInSession,
-			windows: "@0 0 0 0 shell\n@1 1 0 0 explore\n@5 2 1 0 batten:other\n", wantMoveBehind: "@1",
-		},
-		{
-			name: "a misnamed shell window before a visible window is renamed and moved", selvage: selvageInSession,
-			windows: "@0 0 0 0 tmux\n@1 1 0 0 explore\n", wantRename: true, wantMoveBehind: "@1",
-		},
-		{
-			name: "a failed rename logs one Warn and sets the episode option", selvage: selvageInSession, windows: "@0 0 0 0 tmux\n",
-			renameErr: errors.New("boom"), wantRename: true, wantWarn: 1, wantSet: true,
-		},
-		{
-			name: "a failed rename with the episode option already set logs no Warn", selvage: selvageInSession, windows: "@0 0 0 1 tmux\n",
-			renameErr: errors.New("boom"), wantRename: true,
-		},
-		{
-			name: "a repair that succeeds with the episode open logs the recovery and unsets the option", selvage: selvageInSession,
-			windows: "@0 0 0 1 tmux\n", wantRename: true, wantInfo: 1, wantUnset: true,
-		},
+		{"a shell window named otherwise is renamed", []sessionWindow{{ID: "@0", Name: "tmux"}}, true, ""},
+		{"a shell window behind every non-hidden window is not moved", []sessionWindow{{ID: "@1", Name: "explore"}, {ID: "@0", Index: 1, Name: "shell"}}, false, ""},
+		{"a non-hidden window after it moves it behind that window", []sessionWindow{{ID: "@0", Name: "shell"}, {ID: "@1", Index: 1, Name: "explore"}}, false, "@1"},
+		{"a hidden window after it does not move it", []sessionWindow{{ID: "@0", Name: "shell"}, {ID: "@5", Index: 1, Hidden: true, Name: "batten:one"}}, false, ""},
+		{"a shell window the listing lacks plans nothing", []sessionWindow{{ID: "@7", Name: "tmux"}}, false, ""},
+		{"an empty listing plans nothing", nil, false, ""},
 	}
-	for _, tt := range tests {
-		for _, via := range []string{"OpenWindow", "AttachArgv"} {
-			t.Run(tt.name+"/"+via, func(t *testing.T) {
-				buf := logcapture.CaptureVerbose(t)
-				e := newTestEngine(t)
-				e.executablePath = func() (string, error) { return "/opt/lym/bin/lym", nil }
-				if err := SaveState(e.stateDir(), &ReedState{SelvagePaneID: tt.selvage}); err != nil {
-					t.Fatalf("SaveState: %v", err)
-				}
-				fake := installFakeTmux(t, e)
-				fake.answer("list-panes", goodAttachListPanes, nil)
-				fake.answer("list-windows", tt.windows, nil)
-				if tt.renameErr != nil {
-					fake.answer("rename-window", "", tt.renameErr)
-				}
-				fake.answer("-V", fakeVersionOutput, nil)
-				fake.answer("list-commands", fakeFullCommandsOutput(), nil)
-				fake.answer("display-message", "$0|4321|1700000000", nil)
-				fake.answerFormat(windowReadBackFormat, "@9 off\n", nil)
-				fake.answer("new-window", "@9\n", nil)
+	for _, tt := range placements {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rename, after := planShellWindowFix(tt.windows, "@0")
+			if rename != tt.wantRename || after != tt.wantAfter {
+				t.Errorf("planShellWindowFix() = %v, %q; want %v, %q", rename, after, tt.wantRename, tt.wantAfter)
+			}
+		})
+	}
 
-				if via == "OpenWindow" {
-					if _, err := e.OpenWindow("batten:one", []string{"300"}); err != nil {
-						t.Fatalf("OpenWindow: %v", err)
-					}
-					// OpenWindow's chained rename-window rides inside its one new-window call, so the verb count below is the check's alone.
-				} else {
-					e.AttachArgv(80, 24)
-				}
+	episodes := []struct {
+		name                         string
+		failed, episodeOpen, windows bool
+		want                         shellEpisode
+	}{
+		{"success", false, false, false, shellEpisode{}},
+		{"success on Windows", false, false, true, shellEpisode{}},
+		{"success with the episode open", false, true, false, shellEpisode{Close: true}},
+		{"success with the episode open on Windows", false, true, true, shellEpisode{Close: true}},
+		{"failure", true, false, false, shellEpisode{Open: true}},
+		{"failure on Windows", true, false, true, shellEpisode{Quiet: true}},
+		{"failure with the episode open", true, true, false, shellEpisode{Quiet: true}},
+		{"failure with the episode open on Windows", true, true, true, shellEpisode{Quiet: true}},
+	}
+	for _, tt := range episodes {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := planShellEpisode(tt.failed, tt.episodeOpen, tt.windows); got != tt.want {
+				t.Errorf("planShellEpisode(%v, %v, %v) = %+v; want %+v", tt.failed, tt.episodeOpen, tt.windows, got, tt.want)
+			}
+		})
+	}
+}
 
-				if got := fake.Count("rename-window") > 0; got != tt.wantRename {
-					t.Errorf("rename-window issued = %v, want %v: %v", got, tt.wantRename, fake.Sequence())
-				}
-				pins := 0
-				for _, argv := range fake.ArgvFor("set-option") {
-					if slices.Contains(argv, "automatic-rename") && slices.Contains(argv, "off") {
-						pins++
-					}
-				}
-				if (pins > 0) != (tt.wantRename && tt.renameErr == nil) {
-					t.Errorf("automatic-rename pins = %d, want one exactly when the rename succeeds", pins)
-				}
-				var wantMoves [][]string
-				if tt.wantMoveBehind != "" {
-					wantMoves = [][]string{{"move-window", "-a", "-s", "@0", "-t", tt.wantMoveBehind}}
-				}
-				if moves := fake.ArgvFor("move-window"); !slices.EqualFunc(moves, wantMoves, slices.Equal[[]string]) {
-					t.Errorf("move-window calls = %v, want %v", moves, wantMoves)
-				}
-				if got := countLogLines(buf.String(), "WARN", "could not repair the shell window"); got != tt.wantWarn {
-					t.Errorf("repair Warn lines = %d, want %d; log:\n%s", got, tt.wantWarn, buf.String())
-				}
-				if got := countLogLines(buf.String(), "INFO", "the shell window is in place again"); got != tt.wantInfo {
-					t.Errorf("recovery Info lines = %d, want %d; log:\n%s", got, tt.wantInfo, buf.String())
-				}
-				var set, unset bool
-				for _, argv := range fake.ArgvFor("set-option") {
-					if !strings.Contains(strings.Join(argv, " "), shellCheckFailedOption) {
-						continue
-					}
-					if at := slices.Index(argv, "-t"); at < 0 || at+1 >= len(argv) || argv[at+1] != exactSessionWindowTarget(e.SessionName()) {
-						t.Errorf("episode option argv = %v, want -t %s", argv, exactSessionWindowTarget(e.SessionName()))
-					}
-					if slices.Contains(argv, "-u") {
-						unset = true
-						continue
-					}
-					set = true
-				}
-				if set != tt.wantSet || unset != tt.wantUnset {
-					t.Errorf("episode option set = %v, unset = %v, want %v and %v", set, unset, tt.wantSet, tt.wantUnset)
-				}
-			})
-		}
+// TestStrandsWindowChoice pins both stages of the choice:
+// the window of the recorded Selvage pane, then the first window carrying the strands marker.
+func TestStrandsWindowChoice(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	windowByPane := map[string]string{"%1": "@1", "%2": "@2"}
+	recorded := []struct {
+		name   string
+		state  *ReedState
+		want   string
+		wantOK bool
+	}{
+		{"a listed Selvage pane gives its window", &ReedState{SelvagePaneID: "%2"}, "@2", true},
+		{"a recorded id the listing lacks finds nothing", &ReedState{SelvagePaneID: "%9"}, "", false},
+		{"a nil state finds nothing", nil, "", false},
+		{"a state with no Selvage pane finds nothing", &ReedState{}, "", false},
+	}
+	for _, tt := range recorded {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, ok := shellWindowOf(tt.state, windowByPane)
+			if got != tt.want || ok != tt.wantOK {
+				t.Errorf("shellWindowOf() = %q, %v; want %q, %v", got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+
+	marked := []struct {
+		name    string
+		listing string
+		want    string
+		wantOK  bool
+	}{
+		{"the first line marked 1 wins", "@0 0\n@1 1\n@2 1\n", "@1", true},
+		{"no marked line finds nothing", "@0 0\n@1 0\n", "", false},
+		{"a line of the wrong field count is skipped", "@0 1 extra\n1\n@2 1\n", "@2", true},
+		{"an empty listing finds nothing", "", "", false},
+	}
+	for _, tt := range marked {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, ok := markedStrandsWindow(tt.listing)
+			if got != tt.want || ok != tt.wantOK {
+				t.Errorf("markedStrandsWindow(%q) = %q, %v; want %q, %v", tt.listing, got, ok, tt.want, tt.wantOK)
+			}
+		})
 	}
 }

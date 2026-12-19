@@ -1,4 +1,5 @@
 // attach_test.go pins AttachArgv's argv shape, its pre-flight and its window selection.
+// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 //
 // The cases that drive AttachArgv do so entirely through TmuxCmd's execHook seam,
 // and the rest call pure functions.
@@ -20,10 +21,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestClientAttached_AFailedListingIsAnError drives ClientAttached through a fake tmux whose client listing fails.
-func TestClientAttached_AFailedListingIsAnError(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+// testClientAttachedFailedListing drives ClientAttached through a fake tmux whose client listing fails.
+func testClientAttachedFailedListing(t *testing.T) {
 	e, fake := newAttachTestEngine(t, nil)
 	fake.answer("list-clients", "", errors.New("tmux unreachable"))
 
@@ -142,14 +141,13 @@ func assertResizedHookUntouched(t *testing.T, fake *fakeTmux) {
 	}
 }
 
-// TestAttachArgv_EveryOtherDegradedPathYieldsBareArgv covers the pre-flight's remaining paths:
+// testAttachArgvDegradedPaths covers the pre-flight's remaining paths:
 // no client size, has-session failing, a pane listing that errors and a state with no strand owning a present pane.
 // Every one must yield exactly the bare argv, asserted element by element.
 // A path that gets past the session check still pins the geometry options,
 // so it also pins the unseen-clear hook and leaves the window-resized hook alone.
 // has-session failing returns before any pin.
-func TestAttachArgv_EveryOtherDegradedPathYieldsBareArgv(t *testing.T) {
-	tiergate.Require(t, 0)
+func testAttachArgvDegradedPaths(t *testing.T) {
 	tests := []struct {
 		name          string
 		strands       []Strand
@@ -183,15 +181,12 @@ func TestAttachArgv_EveryOtherDegradedPathYieldsBareArgv(t *testing.T) {
 	}
 }
 
-// TestAttachArgv_PreflightOnAKnownGoodSession pins the pre-flight of one known-good AttachArgv call.
+// testAttachArgvPreflight pins the pre-flight of one known-good AttachArgv call.
 // AttachArgv itself issues every geometry pin,
 // and the window-resized hook is left alone.
 // It sets window options and hooks, but it issues no pane-set mutation and leaves reed.json untouched.
 // A set-hook error does not change a single element of the returned argv.
-//
-//testtiming:keep pins one known-good AttachArgv call issuing every geometry pin itself, no window-resized hook call, no pane-set mutation, reed.json left untouched, and a failing set-hook leaving the argv unchanged; its covering tests run this code without asserting it
-func TestAttachArgv_PreflightOnAKnownGoodSession(t *testing.T) {
-	tiergate.Require(t, 0)
+func testAttachArgvPreflight(t *testing.T) {
 	e, fake := newAttachTestEngine(t, goodAttachStrands())
 	fake.mustNotCall("select-layout", "select-pane", "kill-pane", "split-window")
 	// Where the shell resolves, the pre-flight also pins the session's two shell options.
@@ -318,12 +313,11 @@ func relevantWindowFixture() (strands []Strand, windows, panes string) {
 	return strands, windows, panes
 }
 
-// TestAttachArgv_SelectsTheRelevantWindow pins how a failing client listing or follow read gates the selection.
+// testAttachArgvSelectsRelevantWindow pins how a failing client listing or follow read gates the selection.
 // AttachArgv appends the selection to the bare argv.
 // The selection is kept only if the follow state reads on, and dropped when its read fails.
 // Attach reads the follow state only when another client is attached or the listing fails, and it never writes it.
-func TestAttachArgv_SelectsTheRelevantWindow(t *testing.T) {
-	tiergate.Require(t, 0)
+func testAttachArgvSelectsRelevantWindow(t *testing.T) {
 	const cols, rows = 80, 24
 	tests := []struct {
 		name       string
@@ -403,11 +397,10 @@ func TestClientsAtAnotherSize(t *testing.T) {
 	}
 }
 
-// TestAttachArgv_MultiClientWarning checks that a failed client listing is logged and yields the bare argv.
+// testAttachArgvMultiClientWarning checks that a failed client listing is logged and yields the bare argv.
 // The failed listing counts as another client, so the follow state decides the selection; off drops it.
 // It captures the process-global logger, so it does not call t.Parallel.
-func TestAttachArgv_MultiClientWarning(t *testing.T) {
-	tiergate.Require(t, 0)
+func testAttachArgvMultiClientWarning(t *testing.T) {
 	const cols, rows = 80, 24
 
 	t.Run("ListClientsError_WarnsAndAppendsNoSelection", func(t *testing.T) {

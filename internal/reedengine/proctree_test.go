@@ -4,6 +4,7 @@
 // It covers matchSocketCmdlines' argv matcher, including both near-miss shapes.
 // The OS-suffixed seams that call them (proctree_linux.go, proctree_windows.go) are compile-checked only;
 // they never run on this host.
+// testProcessAge is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
@@ -41,9 +42,7 @@ func TestClockTicksFromAuxv(t *testing.T) {
 	}
 }
 
-func TestProcessAge(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testProcessAge(t *testing.T) {
 	// statWithStart builds a stat line whose field 22 is start, after a comm holding a space and a paren.
 	statWithStart := func(start string) string {
 		return "1234 (a) b) S " + strings.Repeat("0 ", 18) + start + " 0 0"

@@ -315,9 +315,9 @@ func findStrandPaneID(strands []Strand, guid string) string {
 	return ""
 }
 
-//testtiming:keep pins reconcileLocked mutating the real state record, clearing a gone strand's binding and keeping a present one's, with no tmux call; its covering tests run this code without asserting it
-func TestReconcileLocked_NoDeadPanes_ClearsGoneBindingsWithoutTouchingTmux(t *testing.T) {
-	tiergate.Require(t, 0)
+// testReconcileNoDeadPanes pins reconcileLocked clearing a gone strand's binding and keeping a present one's.
+// It does so with no tmux call.
+func testReconcileNoDeadPanes(t *testing.T) {
 	// cfg.Tmux points at a nonexistent binary (newTestEngine's fixture).
 	// If reconcileLocked ever shelled out here, this test would fail loudly, not silently pass against a stray real server.
 	e := newTestEngine(t)
@@ -343,12 +343,12 @@ func TestReconcileLocked_NoDeadPanes_ClearsGoneBindingsWithoutTouchingTmux(t *te
 	}
 }
 
-// TestReconcileLocked_LogsTheUntrackedPanesItReaps pins reconcileLocked's reap log line.
+// testReconcileLogsReapedPanes pins reconcileLocked's reap log line.
 // The line is one Info line naming the panes that were destroyed,
 // never the planned plan.deadPanesToKill or plan.untrackedPanesToKill.
 // It is written on both the success path and the partial-kill error path, and never when nothing was killed.
-func TestReconcileLocked_LogsTheUntrackedPanesItReaps(t *testing.T) {
-	tiergate.Require(t, 0)
+// It is a subtest of a verb-family test in verbfamilies_test.go.
+func testReconcileLogsReapedPanes(t *testing.T) {
 	t.Run("KillsUntrackedPanes_LogsTheirIDs", func(t *testing.T) {
 		e := newTestEngine(t)
 		installFakeTmux(t, e)

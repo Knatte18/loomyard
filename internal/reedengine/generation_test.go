@@ -1,10 +1,10 @@
 // generation_test.go covers the pane-generation stamp: parsing a display-message answer and the comparison predicates.
-// It also covers adoptPaneGenerationLocked's refusal of a recorded session that is listed but does not answer the probe.
-// That case runs through TmuxCmd's execHook seam, since a real tmux server answers every listed session's probe.
+// It also holds the script of the listing and probe answers a recorded session is classified by.
 
 package reedengine
 
 import (
+	"errors"
 	"sort"
 	"strings"
 	"testing"
@@ -125,6 +125,72 @@ func TestPaneGeneration_RecordedAndSameIncarnation(t *testing.T) {
 	}
 }
 
+// TestClassifyRecordedSession pins the three stages that classify a recorded session:
+// whether it needs a look, whether the listing holds it, and what its identity probe answered.
+func TestClassifyRecordedSession(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	recorded := PaneGeneration{SessionName: "svc", TmuxSessionID: "$0", ServerPID: "100", Created: "5"}
+
+	needed := []struct {
+		name     string
+		recorded string
+		want     bool
+	}{
+		{"an empty name needs no look", "", false},
+		{"the engine's own name needs no look", "worktree", false},
+		{"another name needs one", "svc", true},
+	}
+	for _, tt := range needed {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := recordedSessionToProbe(PaneGeneration{SessionName: tt.recorded}, "worktree"); got != tt.want {
+				t.Errorf("recordedSessionToProbe(%q) = %v; want %v", tt.recorded, got, tt.want)
+			}
+		})
+	}
+
+	listings := []struct {
+		name    string
+		listed  string
+		listErr error
+		want    bool
+	}{
+		{"an errored listing lists nothing", "svc\n", errors.New("no server"), false},
+		{"a listing holding the name", "other\nsvc\n", nil, true},
+		{"a sibling worktree the name prefixes is not it", "svc-2\n", nil, false},
+		{"an empty listing", "", nil, false},
+	}
+	for _, tt := range listings {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := recordedSessionListedOn(tt.listed, tt.listErr, recorded); got != tt.want {
+				t.Errorf("recordedSessionListedOn(%q, %v) = %v; want %v", tt.listed, tt.listErr, got, tt.want)
+			}
+		})
+	}
+
+	probes := []struct {
+		name     string
+		probed   PaneGeneration
+		probeErr error
+		want     recordedSessionVerdict
+	}{
+		{"a probe error leaves it unidentifiable", PaneGeneration{}, errors.New("boom"), recordedSessionUnidentifiable},
+		{"another incarnation is absent", PaneGeneration{SessionName: "svc", TmuxSessionID: "$1", ServerPID: "100", Created: "5"}, nil, recordedSessionAbsent},
+		{"the same incarnation is live", recorded, nil, recordedSessionLive},
+	}
+	for _, tt := range probes {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := classifyProbedSession(recorded, tt.probed, tt.probeErr); got != tt.want {
+				t.Errorf("classifyProbedSession(%+v, %v) = %v; want %v", tt.probed, tt.probeErr, got, tt.want)
+			}
+		})
+	}
+}
+
 // unprobeableSession is the answer that marks a session as listed but unable to answer the identity probe.
 // It models a transport failure: one tmux round trip fails on an otherwise healthy server.
 // An empty answer is a probe error, which is what a failed round trip produces.
@@ -152,35 +218,4 @@ func answerGenerations(f *fakeTmux, answersBySessionName map[string]string) {
 		}
 		return out, nil
 	})
-}
-
-// TestAdoptPaneGenerationLocked_RefusesAnUnprobeableRecordedSession pins a refusal.
-// A recorded session that is listed but does not answer the identity probe refuses rather than being assumed gone.
-// The recorded session is listed, so it exists; only its probe failed.
-// Reading that as gone would fail open, and one transient round trip could re-open a double launch.
-// The pre-boot and post-boot call sites run this same check.
-// A misread would leave a bare session on the shared per-hub server as a refusal's residue.
-func TestAdoptPaneGenerationLocked_RefusesAnUnprobeableRecordedSession(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newTestEngine(t)
-	answerGenerations(installFakeTmux(t, e), map[string]string{
-		"worktree": "$4|900|1787043918",
-		"svc-orig": unprobeableSession,
-	})
-	st := &ReedState{
-		SelvagePaneID:  "%1",
-		Strands:        []Strand{{GUID: "a", PaneID: "%2"}},
-		PaneGeneration: PaneGeneration{SessionName: "svc-orig", TmuxSessionID: "$0", ServerPID: "900", Created: "1787000000"},
-	}
-
-	err := e.adoptPaneGenerationLocked(st)
-
-	if err == nil {
-		t.Fatal("adoptPaneGenerationLocked() = nil; want an error naming the unidentifiable recorded session")
-	}
-	for _, want := range []string{"did not answer reed's identity probe", "kill-session"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("adoptPaneGenerationLocked() error = %v; want it to contain %q", err, want)
-		}
-	}
 }

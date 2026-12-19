@@ -7,7 +7,8 @@
 // Every case here either stays hidden or is a rejection that never reaches that launch.
 // removeStrandLocked never touches tmux.
 // The pane-targeting half of RemoveStrand and the transport ops are tmux-facing by definition.
-// strand_integration_test.go drives that half against a real server.
+// strandflow_integration_test.go drives that half against a real server.
+// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
 
@@ -25,7 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestAddStrandLocked pins the hidden-add path and the engine-boundary rejections of one fresh state.
+// testAddStrandLocked pins the hidden-add path and the engine-boundary rejections of one fresh state.
 // Hidden adds mint unique 32-hex guids and store the record without launching (no PaneID).
 // They keep Cmd verbatim though it is unrun.
 // AddSpec.SessionID is opaque caller metadata, stamped verbatim.
@@ -35,8 +36,7 @@ import (
 // The rejection happens before any pane is launched or record registered.
 // Without that guard, an in-process caller such as shuttle would persist the strand and launch its pane;
 // every later apply in render would then fail until the strand was removed.
-func TestAddStrandLocked(t *testing.T) {
-	tiergate.Require(t, 0)
+func testAddStrandLocked(t *testing.T) {
 	e := newTestEngine(t)
 	st := &ReedState{}
 	hidden := render.Display{Anchor: render.AnchorHidden}
@@ -230,15 +230,14 @@ func TestNeedsLaunchOnSurface(t *testing.T) {
 	}
 }
 
-// TestUpdateStrandLocked pins UpdateStrand's engine-boundary rules.
+// testUpdateStrandLocked pins UpdateStrand's engine-boundary rules.
 // A visible->hidden update, a mistyped anchor, and an unknown guid are rejected with the strand's display unchanged.
 // A move into or out of the own-window anchor, or between window groups, is rejected the same way.
 // A persisted display the pane does not match would poison every later apply.
 // A hidden->hidden update and a focus-only change of an own-window strand are accepted and launch nothing.
 // An overview strand's order change is rejected too, while a focus-only change of an overview strand is accepted.
 // A window-move refusal names the way forward, lym reed remove.
-func TestUpdateStrandLocked(t *testing.T) {
-	tiergate.Require(t, 0)
+func testUpdateStrandLocked(t *testing.T) {
 	visible := render.Display{Anchor: render.AnchorOwnWindow}
 	hidden := render.Display{Anchor: render.AnchorHidden}
 	own := render.Display{Anchor: render.AnchorOwnWindow, Window: "pair", WindowSize: 2}
@@ -298,12 +297,11 @@ func TestUpdateStrandLocked(t *testing.T) {
 	}
 }
 
-// TestRemoveStrandLocked pins the non-leaf guard and the cascade on one table:
+// testRemoveStrandLocked pins the non-leaf guard and the cascade on one table:
 // a non-leaf removed without recursive is refused with the table unchanged;
 // the recursive remove cascades to every descendant and lists each removed strand with its name.
 // Unrelated strands are left alone.
-func TestRemoveStrandLocked(t *testing.T) {
-	tiergate.Require(t, 0)
+func testRemoveStrandLocked(t *testing.T) {
 	e := newTestEngine(t)
 	st := &ReedState{Strands: []Strand{
 		{GUID: "root", Name: "root-name"},
@@ -565,11 +563,9 @@ func installIfAbsentTmux(t *testing.T, e *Engine, paneLines string) *fakeTmux {
 	return fake
 }
 
-// TestAddStrandUnless_NamedStrandSkips pins that a named strand skips the add whether it is live or hidden.
+// testAddStrandUnlessSkips pins that a named strand skips the add whether it is live or hidden.
 // A skip saves, launches and moves nothing.
-func TestAddStrandUnless_NamedStrandSkips(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testAddStrandUnlessSkips(t *testing.T) {
 
 	tests := []struct {
 		name   string
@@ -622,10 +618,9 @@ func TestAddStrandUnless_NamedStrandSkips(t *testing.T) {
 	}
 }
 
-//testtiming:keep pins the add going ahead when no strand carries the named name, with the new strand named from the told geometry and persisted after the existing ones; its covering tests run this code without asserting it
-func TestAddStrandUnless_NoNamedStrandAdds(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+// testAddStrandUnlessAdds pins the add going ahead when no strand carries the named name.
+// The new strand is named from the told geometry and persisted after the existing ones.
+func testAddStrandUnlessAdds(t *testing.T) {
 
 	tests := []struct {
 		name      string
@@ -671,10 +666,9 @@ func TestAddStrandUnless_NoNamedStrandAdds(t *testing.T) {
 	}
 }
 
-// TestAddStrand_FailedHolderListingIsTheAddsErrorAndTheHolderStays pins that a failed pane listing fails the add.
+// testAddStrandFailedHolderListing pins that a failed pane listing fails the add.
 // The listing is read to decide whether a name's holder is dead, and the holder stays in place.
-func TestAddStrand_FailedHolderListingIsTheAddsErrorAndTheHolderStays(t *testing.T) {
-	tiergate.Require(t, 0)
+func testAddStrandFailedHolderListing(t *testing.T) {
 	e := newTestEngine(t)
 	fake := installIfAbsentTmux(t, e, "%1 0 0 100 20 4321\n")
 	fake.answerWindowPanes("", errors.New("list-panes failed"))
@@ -700,8 +694,7 @@ func TestAddStrand_FailedHolderListingIsTheAddsErrorAndTheHolderStays(t *testing
 	}
 }
 
-func TestAddStrandUnless_UnformableNameRefusesBeforeTmux(t *testing.T) {
-	tiergate.Require(t, 0)
+func testAddStrandUnlessUnformableName(t *testing.T) {
 	e := newTestEngine(t)
 	fake := installIfAbsentTmux(t, e, "%1 0 0 100 20 4321\n")
 
@@ -713,12 +706,11 @@ func TestAddStrandUnless_UnformableNameRefusesBeforeTmux(t *testing.T) {
 	}
 }
 
-// TestAddStrand_IfAbsentWithoutName_FailsBeforeAnyTmuxContact pins that validateIfAbsent runs before any tmux contact.
+// testAddStrandIfAbsentWithoutName pins that validateIfAbsent runs before any tmux contact.
 // AddStrand's pre-flight is ensureSessionLocked.
 // A --if-absent call with no name override must fail with validateIfAbsent's own error.
 // It must not fail with the error of the nonexistent multiplexer binary.
-func TestAddStrand_IfAbsentWithoutName_FailsBeforeAnyTmuxContact(t *testing.T) {
-	tiergate.Require(t, 0)
+func testAddStrandIfAbsentWithoutName(t *testing.T) {
 	e := newTestEngine(t)
 
 	_, err := e.AddStrand(AddSpec{IfAbsent: true, Display: render.Display{Anchor: render.AnchorHidden}})
@@ -730,15 +722,14 @@ func TestAddStrand_IfAbsentWithoutName_FailsBeforeAnyTmuxContact(t *testing.T) {
 	}
 }
 
-// TestAddStrand_ColdEngine_NoLongerReturnsNoSessionMessage pins that AddStrand self-heals a cold engine.
+// testAddStrandColdEngine pins that AddStrand self-heals a cold engine.
 // A cold engine has no live session and has booted nothing.
 // The returned error is still non-nil.
 // The fixture's tmux and shell binaries do not exist on disk.
 // So ensureSessionLocked's sessionSubstrateLocked probe fails with that exec error before anything else runs.
 // Asserting the exact text of that error would pin an OS-specific string.
 // So the test asserts only that the error lacks the no-session phrase and the `lym reed up` remedy.
-func TestAddStrand_ColdEngine_NoLongerReturnsNoSessionMessage(t *testing.T) {
-	tiergate.Require(t, 0)
+func testAddStrandColdEngine(t *testing.T) {
 	e := newTestEngine(t)
 
 	_, err := e.AddStrand(AddSpec{NameOverride: "claude", Display: render.Display{Anchor: render.AnchorHidden}})
@@ -767,13 +758,10 @@ func hiddenSpec(role, nameOverride string) AddSpec {
 	return AddSpec{Role: role, NameOverride: nameOverride, Display: render.Display{Anchor: render.AnchorHidden}}
 }
 
-// TestStrandNameLocked_Names pins how an add forms its strand name.
+// testStrandNames pins how an add forms its strand name.
 // The role is numbered by how many strands already hold it, and a dormant strand still holds its role.
 // A legacy-shaped name holds nothing, an empty slug gives two segments, and an empty role defaults to "strand".
-//
-//testtiming:keep pins how an add forms its strand name: the role numbered by the strands holding it, a dormant strand still counting, a legacy name holding nothing, an empty slug giving two segments and an empty role defaulting to strand; its covering tests run this code without asserting it
-func TestStrandNameLocked_Names(t *testing.T) {
-	tiergate.Require(t, 0)
+func testStrandNames(t *testing.T) {
 	tests := []struct {
 		name      string
 		existing  []Strand
@@ -834,8 +822,7 @@ func TestStrandNameLocked_Names(t *testing.T) {
 	}
 }
 
-func TestStrandNameLocked_ExplicitNameHeldRefuses(t *testing.T) {
-	tiergate.Require(t, 0)
+func testStrandNameHeld(t *testing.T) {
 	e := newTestEngine(t)
 	st := &ReedState{}
 	held, err := e.addStrandLocked(st, hiddenSpec("", "driver"))
@@ -862,8 +849,7 @@ func TestStrandNameLocked_ExplicitNameHeldRefuses(t *testing.T) {
 	}
 }
 
-func TestStrandNameLocked_ForeignPrefixRefuses(t *testing.T) {
-	tiergate.Require(t, 0)
+func testStrandNameForeignPrefix(t *testing.T) {
 	e := newTestEngine(t)
 
 	for _, override := range []string{"other:tslug:driver", "tc:otherslug:driver"} {
@@ -873,10 +859,9 @@ func TestStrandNameLocked_ForeignPrefixRefuses(t *testing.T) {
 	}
 }
 
-// TestAddStrand_UnformableName_RefusesBeforeAnyTmuxCommand pins every up-front refusal of add and replace:
+// testAddStrandUnformableName pins every up-front refusal of add and replace:
 // the exact way-forward text or the named config key, and no tmux command issued.
-func TestAddStrand_UnformableName_RefusesBeforeAnyTmuxCommand(t *testing.T) {
-	tiergate.Require(t, 0)
+func testAddStrandUnformableName(t *testing.T) {
 	tests := []struct {
 		name      string
 		shortname string
@@ -1047,13 +1032,11 @@ func TestPaneIDsInSession(t *testing.T) {
 	}
 }
 
-// TestWriteOps_RefuseARetiredAnchor pins that each write op refuses a Go-built display naming a retired anchor.
+// testWriteOpsRefuseRetiredAnchor pins that each write op refuses a Go-built display naming a retired anchor.
 // The refusal comes before any pane or state changes.
 // ReplaceStrand removes the old strand and kills its pane before it adds,
 // so its refusal has to come at its head, which the replace rows pin.
-func TestWriteOps_RefuseARetiredAnchor(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testWriteOpsRefuseRetiredAnchor(t *testing.T) {
 
 	const persistedGUID = "persisted-guid"
 	ops := []struct {

@@ -4,6 +4,7 @@
 // server dead, server up after a CLI restart, and a single strand's pane died.
 // Any real-tmux round trip (ensureServerAndSessionLocked, and Up/Resume/Down/Status themselves) is
 // out of hermetic reach and is not exercised here.
+// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
 
@@ -33,7 +34,7 @@ func guids(strands []Strand) []string {
 	return out
 }
 
-// TestUp_BootValidation pins the eager boot validation of Up.
+// testUpBootValidation pins the eager boot validation of Up.
 // An over-long socket path and an unresolvable shell each fail with an error naming it before any tmux round trip.
 // So do a segment color outside the palette and an invalid reed.watchdog value.
 // So do an invalid reed.window_split and a negative reed.window_share_max.
@@ -44,8 +45,7 @@ func guids(strands []Strand) []string {
 // Each refusal is asserted at three boot entries: Up, Resume, and ensureServerAndSessionLocked.
 // Up and Resume refuse at their boot op lock, before any tmux round trip.
 // The other boot paths reach ensureServerAndSessionLocked without that lock.
-func TestUp_BootValidation(t *testing.T) {
-	tiergate.Require(t, 0)
+func testUpBootValidation(t *testing.T) {
 	tests := []struct {
 		name      string
 		configure func(cfg *Config)
@@ -197,12 +197,11 @@ func TestServerSpawnArgv(t *testing.T) {
 	}
 }
 
-// TestStatus_ReadsPlacementAsUnreadWhenTheServerWideLookupFails pins how Status reads a failed server-wide pane lookup.
+// testStatusPlacementUnread pins how Status reads a failed server-wide pane lookup.
 // A pane the session lacks names no placement and reads its placement as unread,
 // and the failure logs one Warn however often it repeats.
 // A pane the session lists keeps its own down cause.
-func TestStatus_ReadsPlacementAsUnreadWhenTheServerWideLookupFails(t *testing.T) {
-	tiergate.Require(t, 0)
+func testStatusPlacementUnread(t *testing.T) {
 	logs := logcapture.Capture(t)
 	e := newTestEngine(t)
 	fake := installFakeTmux(t, e)
@@ -250,10 +249,9 @@ func TestStatus_ReadsPlacementAsUnreadWhenTheServerWideLookupFails(t *testing.T)
 	}
 }
 
-// TestServerBootEnv_ExcludesTraceID pins that LYM_TRACE_ID is stripped before the tmux server inherits the boot env.
+// testServerBootEnvExcludesTraceID pins that LYM_TRACE_ID is stripped before the tmux server inherits the boot env.
 // The tmux server is a long-lived singleton.
-func TestServerBootEnv_ExcludesTraceID(t *testing.T) {
-	tiergate.Require(t, 0)
+func testServerBootEnvExcludesTraceID(t *testing.T) {
 	t.Setenv(logger.TraceIDEnv, "somevalue")
 
 	clean, _ := testScrub.Apply(os.Environ())
@@ -340,7 +338,7 @@ func TestNoSessionMessage_StrandCountVariants(t *testing.T) {
 	}
 }
 
-// TestPruneServerLogsLocked_ServerAndClientPrefixesPrunedIndependently pins the pruning of log prefixes:
+// testPruneServerLogsByPrefix pins the pruning of log prefixes:
 // the server-prefixed and client-prefixed files are each pruned on their own.
 // A debug-armed boot's -v/-vv flag makes tmux log the forked server to tmux-server-<pid>.log;
 // the client half of the same invocation also logs to tmux-client-<pid>.log.
@@ -348,8 +346,7 @@ func TestNoSessionMessage_StrandCountVariants(t *testing.T) {
 // the server-prefixed files stay capped.
 // The test seeds both shapes and an unrelated file the pruner must never touch;
 // it asserts that each prefix is pruned on its own.
-func TestPruneServerLogsLocked_ServerAndClientPrefixesPrunedIndependently(t *testing.T) {
-	tiergate.Require(t, 0)
+func testPruneServerLogsByPrefix(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now()
 
@@ -545,12 +542,11 @@ func TestPlanResumeLaunches_ThreeLifecycleStates(t *testing.T) {
 	}
 }
 
-// TestWithRevivalFirst_RevivesEarlierWorktreesThenRerunsTheStep pins the revival helper's sequence.
+// testWithRevivalFirst pins the revival helper's sequence.
 // Given a list of fake revive functions, the predecessors run in list order.
 // The booter's own entry and later entries are never called, and a failing predecessor is skipped.
 // The step runs again once, with the skip set.
-func TestWithRevivalFirst_RevivesEarlierWorktreesThenRerunsTheStep(t *testing.T) {
-	tiergate.Require(t, 0)
+func testWithRevivalFirst(t *testing.T) {
 	e := newTestEngine(t)
 	e.geom.WorktreeName = "booter"
 	var revived []string

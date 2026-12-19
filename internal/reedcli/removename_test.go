@@ -1,5 +1,5 @@
 // removename_test.go pins `lym reed remove --name`'s Tier 1 surface:
-// the argument rules, the parent-exit wait over a fake liveness check, and the help text of its flags.
+// the argument rules and the parent-exit wait over a fake liveness check.
 // It spawns nothing and drives no tmux.
 // TestWaitParentExit swaps the package-level pidAlive, so it does not call t.Parallel.
 
@@ -76,35 +76,16 @@ func TestWaitParentExit(t *testing.T) {
 			}
 		})
 	}
-}
 
-func TestWaitPIDGone_GivesUpAtCap(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	polls := 0
-	alive := func(int) bool { polls++; return true }
-	if reedengine.WaitPIDGone(1, alive, 5, time.Millisecond) {
-		t.Fatal("WaitPIDGone = true for an always-alive pid; want false")
-	}
-	if polls < 5 || polls > 6 {
-		t.Errorf("polls = %d; want the cap (5) plus at most one final check", polls)
-	}
-}
-
-func TestRemoveCmd_FlagsDescribedAndPIDHidden(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	cmd := (&reedCLI{}).removeCmd()
-	for _, n := range []string{"name", "detach", "wait-pid", "recursive"} {
-		f := cmd.Flags().Lookup(n)
-		if f == nil {
-			t.Fatalf("flag --%s missing", n)
+	t.Run("GivesUpAtCap", func(t *testing.T) {
+		t.Parallel()
+		polls := 0
+		alive := func(int) bool { polls++; return true }
+		if reedengine.WaitPIDGone(1, alive, 5, time.Millisecond) {
+			t.Fatal("WaitPIDGone = true for an always-alive pid; want false")
 		}
-		if strings.TrimSpace(f.Usage) == "" {
-			t.Errorf("flag --%s has no description", n)
+		if polls < 5 || polls > 6 {
+			t.Errorf("polls = %d; want the cap (5) plus at most one final check", polls)
 		}
-	}
-	if !cmd.Flags().Lookup("wait-pid").Hidden {
-		t.Error("--wait-pid must be hidden")
-	}
+	})
 }

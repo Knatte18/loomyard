@@ -1,6 +1,7 @@
 // ownwindowplan_test.go pins the own-window decisions that read the session's pane listing.
 // It pins which own windows end with a removal and how many members of a group hold a pane.
 // It also pins which panes read present to a liveness check and which window of a name an open window adopts.
+// The unexported test function is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
@@ -171,11 +172,9 @@ func TestPresentPanes(t *testing.T) {
 	}
 }
 
-// TestFindWindowLocked_AdoptsOnlyAHiddenWindowOfTheName pins which window of a name an open adopts.
+// testFindWindowAdoptsOnlyHidden pins which window of a name an open adopts.
 // An own window or a hand-made window of the same name is never the one it adopts, kills or replaces.
-func TestFindWindowLocked_AdoptsOnlyAHiddenWindowOfTheName(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testFindWindowAdoptsOnlyHidden(t *testing.T) {
 	tests := []struct {
 		name    string
 		listing string

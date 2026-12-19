@@ -2,7 +2,8 @@
 // No live tmux server runs.
 // It drives the answers a real tmux cannot be made to give: an unrelated failure and a listing with stray whitespace.
 // It also pins the exact kill-session call of the reap seam and the exec seam's EAGAIN retry.
-// The answers a real tmux gives to these calls are proven by overlay_integration_test.go.
+// The answers a real tmux gives to these calls are proven by windowflow_integration_test.go.
+// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
 
@@ -15,12 +16,9 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestListSessions(t *testing.T) {
-	tiergate.Require(t, 0)
+func testListSessions(t *testing.T) {
 	tests := []struct {
 		name    string
 		out     string
@@ -105,9 +103,7 @@ func TestListSessions(t *testing.T) {
 	}
 }
 
-//testtiming:keep pins the exact kill-session argv with the exact-match target and that it runs uncaptured; its covering tests run this code without asserting it
-func TestReapSessionKill(t *testing.T) {
-	tiergate.Require(t, 0)
+func testReapSessionKill(t *testing.T) {
 	cmd := TmuxCmd{tmuxPath: "tmux", socket: "test-socket"}
 	fake := installFakeTmuxOn(t, &cmd)
 
@@ -133,12 +129,10 @@ func TestReapSessionKill(t *testing.T) {
 	}
 }
 
-// TestTmuxExecRetriesEAGAIN pins the exec seam's retry.
+// testTmuxExecRetriesEAGAIN pins the exec seam's retry.
 // A tmux the host could not start for EAGAIN is tried again after a doubling wait, up to execAgainAttempts tries.
 // Any other failure, a tmux that ran and exited nonzero included, is returned at once.
-func TestTmuxExecRetriesEAGAIN(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testTmuxExecRetriesEAGAIN(t *testing.T) {
 	forkAgain := &os.PathError{Op: "fork/exec", Path: "/usr/bin/tmux", Err: syscall.EAGAIN}
 	exited := errors.New("exit status 1: can't find pane: %9")
 	tests := []struct {

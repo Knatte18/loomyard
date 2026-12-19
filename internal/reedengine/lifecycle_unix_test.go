@@ -1,19 +1,13 @@
-//go:build !windows
-
 // lifecycle_unix_test.go holds the lifecycle tests for tmux behavior that psmux on Windows lacks.
+// The function here is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
-import (
-	"testing"
+import "testing"
 
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-)
-
-// TestPinBootOptionsLocked_LeavesTheWindowResizedHookAlone pins the fresh boot's hooks.
+// testPinBootOptionsLeavesResizedHook pins the fresh boot's hooks.
 // It issues no set-hook naming window-resized, whatever the watchdog value.
-func TestPinBootOptionsLocked_LeavesTheWindowResizedHookAlone(t *testing.T) {
-	tiergate.Require(t, 0)
+func testPinBootOptionsLeavesResizedHook(t *testing.T) {
 	for _, watchdog := range []string{"on", "off"} {
 		t.Run("Watchdog_"+watchdog, func(t *testing.T) {
 			e := newTestEngine(t)

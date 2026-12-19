@@ -1,21 +1,122 @@
 // window_test.go pins the `window` reed verb against a recording launcher seam; it opens no window.
+// It also tables the decisions of placing a window: its mode, its hub, its title and its retile slug.
 
 package reedcli
 
 import (
 	"bytes"
 	"errors"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/kwinplace"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+func TestWindowPlacementDecisions(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	t.Run("placementModeFrom", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name                            string
+			perTask, placeName, machineMode string
+			wantMode, wantFrom              string
+		}{
+			{"TheInheritingValueNamesTheDesktopKey", beamsetting.WindowPlacementInherit, "", "same",
+				"same", "desktop.window_placement of this hub on this machine"},
+			{"AnEmptyPlaceNameIsThePrime", "next", "", "same", "next", "beam.window_placement of the prime"},
+			{"ANamedPlaceIsNamed", "next", "beam b", "same", "next", "beam.window_placement of beam b"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				mode, from := placementModeFrom(tt.perTask, tt.placeName, tt.machineMode)
+				if mode != tt.wantMode || from != tt.wantFrom {
+					t.Errorf("placementModeFrom(%q, %q, %q) = %q, %q; want %q, %q",
+						tt.perTask, tt.placeName, tt.machineMode, mode, from, tt.wantMode, tt.wantFrom)
+				}
+			})
+		}
+	})
+
+	t.Run("windowHubOf", func(t *testing.T) {
+		t.Parallel()
+		location := &lymcwd.Location{HubPath: "/hub", WorktreeName: "task"}
+		tests := []struct {
+			name       string
+			location   *lymcwd.Location
+			resolveErr error
+			board      string
+			want       *lymcwd.Location
+			wantErr    error
+		}{
+			{"NoWorktree", nil, fs.ErrNotExist, "", nil, nil},
+			{"NoHub", location, nil, "", nil, errNoHub},
+			{"AHubsWorktree", location, nil, "/hub/board", location, nil},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				got, err := windowHubOf(tt.location, tt.resolveErr, tt.board)
+				if got != tt.want || !errors.Is(err, tt.wantErr) {
+					t.Errorf("windowHubOf(%+v, %v, %q) = %+v, %v; want %+v, %v",
+						tt.location, tt.resolveErr, tt.board, got, err, tt.want, tt.wantErr)
+				}
+			})
+		}
+	})
+
+	t.Run("windowTitleFallback", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name       string
+			resolveErr error
+			want       string
+			wantOK     bool
+		}{
+			{"AResolveErrorTakesTheBaseName", fs.ErrNotExist, "plain", true},
+			{"AResolvedDirectoryHasNoFallback", nil, "", false},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				got, ok := windowTitleFallback("/somewhere/plain", tt.resolveErr)
+				if got != tt.want || ok != tt.wantOK {
+					t.Errorf("windowTitleFallback(%v) = %q, %v; want %q, %v", tt.resolveErr, got, ok, tt.want, tt.wantOK)
+				}
+			})
+		}
+	})
+
+	t.Run("retileSlug", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name     string
+			worktree string
+			want     string
+		}{
+			{"ThePrimesWorktreeIsTheEmptySlug", "prime", ""},
+			{"ATasksWorktreeIsItsName", "task", "task"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				if got := retileSlug(tt.worktree, "prime"); got != tt.want {
+					t.Errorf("retileSlug(%q, %q) = %q; want %q", tt.worktree, "prime", got, tt.want)
+				}
+			})
+		}
+	})
+}
 
 type windowCall struct {
 	dir, title, lymPath string

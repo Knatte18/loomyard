@@ -1,5 +1,6 @@
 // buttonclick_test.go covers buttonclick.go's click of a status-bar button and the re-entry lines its prompts run.
 // The click is driven through TmuxCmd's execHook seam with a stub process runner, so nothing is spawned.
+// The unexported test function is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
@@ -14,7 +15,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // buttonRunCall is one call of the stub process runner.
@@ -22,11 +22,10 @@ type buttonRunCall struct {
 	shell, flag, script, dir string
 }
 
-// TestRunButtonVia drives one click through each path of runButtonVia.
+// testRunButtonVia drives one click through each path of runButtonVia.
 // It asserts what runs, what is prompted, and what the clicking client is shown.
 // It reads the logger's output through logcapture, which is process-global, so it does not call t.Parallel.
-func TestRunButtonVia(t *testing.T) {
-	tiergate.Require(t, 0)
+func testRunButtonVia(t *testing.T) {
 	posix := shell.Posix()
 	const exe = "/opt/lym/bin/lym"
 	const strandName = "tst:a-task:agent"

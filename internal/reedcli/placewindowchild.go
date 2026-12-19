@@ -221,17 +221,31 @@ func windowPlacementMode(prime *lymcwd.Location, slug, machineMode string) (mode
 		return "", "", fmt.Errorf("read %s; way forward: set it in the task's or its project's run_settings, "+
 			"or fix it in the beam's or prime's file the error names: %w", perTaskKey, err)
 	}
-	// The template's value is the inheriting one, so a source past this case is always a place of the chain.
+	// The template answers TemplateSource, which indexes no place.
+	placeName := ""
+	if source != dobbyengine.TemplateSource {
+		placeName = chain.Places[source].Name
+	}
+	mode, modeFrom = placementModeFrom(perTask, placeName, machineMode)
+	return mode, modeFrom, nil
+}
+
+// placementModeFrom returns the window placement mode that the per-task value perTask and machineMode put in force,
+// and, for the placement's log, the key and the place that set it.
+// placeName names the place that set perTask, and is empty for the prime.
+func placementModeFrom(perTask, placeName, machineMode string) (mode, modeFrom string) {
+	perTaskKey := configengine.KeyName(dobbyengine.ConfigSpec().Name, dobbyengine.WindowPlacementKey)
+	// The inheriting value is tested first, since the template gives it with no place name.
 	switch {
 	case perTask == beamsetting.WindowPlacementInherit:
 		// The desktop module's machine layer lives in each hub's Bolt checkout, so another hub's value never reaches here.
 		modeFrom = configengine.KeyName(desktophook.ConfigSpec().Name, desktophook.WindowPlacementKey) + " of this hub on this machine"
-	case chain.Places[source].Name == "":
+	case placeName == "":
 		modeFrom = perTaskKey + " of the prime"
 	default:
-		modeFrom = fmt.Sprintf("%s of %s", perTaskKey, chain.Places[source].Name)
+		modeFrom = fmt.Sprintf("%s of %s", perTaskKey, placeName)
 	}
-	return kwinplace.Mode(perTask, machineMode), modeFrom, nil
+	return kwinplace.Mode(perTask, machineMode), modeFrom
 }
 
 // hubWorktreeNames returns the name of every worktree of the repository holding dir.

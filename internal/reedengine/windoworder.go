@@ -200,6 +200,33 @@ func planShellWindowFix(windows []sessionWindow, shellWindow string) (rename boo
 	return shell.Name != shellWindowName, after
 }
 
+// shellEpisode is what one outcome of a shell window repair does to the failure episode.
+// The zero value does nothing, and at most one field is set.
+type shellEpisode struct {
+	// Quiet logs the failure at Debug.
+	Quiet bool
+	// Open logs the failure at Warn and records the episode as open.
+	Open bool
+	// Close logs the recovery at Info and clears the recorded episode.
+	Close bool
+}
+
+// planShellEpisode decides the episode step from the repair's failure, the open episode and the Windows host.
+// A failure is quiet while an episode is open or on Windows, and otherwise opens one;
+// a success closes an open episode.
+func planShellEpisode(failed, episodeOpen, windows bool) shellEpisode {
+	switch {
+	case failed && (episodeOpen || windows):
+		return shellEpisode{Quiet: true}
+	case failed:
+		return shellEpisode{Open: true}
+	case episodeOpen:
+		return shellEpisode{Close: true}
+	default:
+		return shellEpisode{}
+	}
+}
+
 // ensureShellWindowLocked brings the window that holds the recorded console pane into its place.
 // That window is named shell and sits behind every non-hidden window.
 // It runs wherever a window opens and on attach, which is how a fresh boot names its one window shell.
@@ -248,15 +275,15 @@ func (e *Engine) ensureShellWindowLocked(st *ReedState) {
 		}
 	}
 
-	switch {
-	case failure != nil && (episodeOpen || runtime.GOOS == "windows"):
+	switch episode := planShellEpisode(failure != nil, episodeOpen, runtime.GOOS == "windows"); {
+	case episode.Quiet:
 		logger.Debug("reed: could not repair the shell window", "socket", e.Socket(), "session", session, "window", shellWindow, "err", failure)
-	case failure != nil:
+	case episode.Open:
 		logger.Warn("reed: could not repair the shell window, retrying at the next window open or attach", "socket", e.Socket(), "session", session, "window", shellWindow, "err", failure)
 		if err := e.tmux.run("set-option", "-t", exactSessionWindowTarget(session), shellCheckFailedOption, "1"); err != nil {
 			logger.Debug("reed: could not record the shell window failure", "socket", e.Socket(), "session", session, "err", err)
 		}
-	case episodeOpen:
+	case episode.Close:
 		logger.Info("reed: the shell window is in place again", "socket", e.Socket(), "session", session, "window", shellWindow)
 		if err := e.tmux.run("set-option", "-u", "-t", exactSessionWindowTarget(session), shellCheckFailedOption); err != nil {
 			logger.Debug("reed: could not clear the shell window failure", "socket", e.Socket(), "session", session, "err", err)

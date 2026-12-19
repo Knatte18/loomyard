@@ -439,11 +439,8 @@ func TestValidateWatchdogFlags(t *testing.T) {
 	}
 }
 
-// watchdogDefaultTiming guards against a test-only default silently becoming production's cadence.
-//
-//testtiming:keep a guard that fires when watchdogDefaultTiming diverges from the production cadence constants, which no covering test asserts
-func TestWatchdogDefaultTiming(t *testing.T) {
-	tiergate.Require(t, 0)
+// watchdogDefaultTimingIsProductions guards against a test-only default silently becoming production's cadence.
+func watchdogDefaultTimingIsProductions(t *testing.T) {
 	t.Parallel()
 	got := watchdogDefaultTiming()
 	want := watchdogTiming{
@@ -471,9 +468,13 @@ func TestWatchdogDefaultTiming(t *testing.T) {
 // A signal runs its cycle once the base has passed since the last one, and at once when it already has.
 // A signal carrying a stop request waits only for the stop floor, whichever signal arrives first,
 // and the cycle that serves it restores the base.
+// One subtest pins that the default timing is production's.
+//
+//testtiming:keep a guard that fires when watchdogDefaultTiming diverges from the production cadence constants, which no covering test asserts
 func TestDiscoveryWake(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	t.Run("the default timing is production's", watchdogDefaultTimingIsProductions)
 	const base, ceiling, stopFloor = 5 * time.Second, 20 * time.Second, time.Second
 	type step struct {
 		at     time.Duration
@@ -750,6 +751,7 @@ type listerEnv struct {
 }
 
 // TestWatchdogCmd_ExitsZeroBeforeOrInsteadOfLooping is the table of watchdogCmd's exit paths.
+// Its one non-zero exit, a hub whose scratch directory cannot be created, is a subtest after the table.
 // Losing the lock race returns nil, respawns nothing and writes no trace file at the default verbosity.
 // A replaced binary with a live hub releases the lock before it respawns.
 // It passes the hub, tmux and shell values and suppress true under go test.
@@ -1051,26 +1053,23 @@ func TestWatchdogCmd_ExitsZeroBeforeOrInsteadOfLooping(t *testing.T) {
 			}
 		})
 	}
-}
 
-// TestWatchdogCmd_FailsOnAnUnusableLockPath pins that a hub whose scratch directory cannot be created exits non-zero.
-// A regular file sits where an intermediate directory of the hub path must go, so no lock file can be made.
-// It points the process-global durable log sink at the hub's logs directory, so it is not parallel.
-func TestWatchdogCmd_FailsOnAnUnusableLockPath(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Cleanup(func() { logger.SetDurableSinkDir("") })
-	blocker := filepath.Join(t.TempDir(), "blocker-file")
-	if err := os.WriteFile(blocker, []byte("not a directory"), 0o644); err != nil {
-		t.Fatalf("WriteFile(%s): %v", blocker, err)
-	}
-	hub := filepath.Join(blocker, "hub-under-a-file")
+	// A regular file sits where an intermediate directory of the hub path must go, so no lock file can be made.
+	t.Run("unusable lock path", func(t *testing.T) {
+		t.Cleanup(func() { logger.SetDurableSinkDir("") })
+		blocker := filepath.Join(t.TempDir(), "blocker-file")
+		if err := os.WriteFile(blocker, []byte("not a directory"), 0o644); err != nil {
+			t.Fatalf("WriteFile(%s): %v", blocker, err)
+		}
+		hub := filepath.Join(blocker, "hub-under-a-file")
 
-	cmd := (&reedCLI{}).watchdogCmd()
-	var out bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetArgs([]string{"--hub-path", hub, "--tmux", "/fixed/tmux"})
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	_ = cmd.ExecuteContext(ctx)
-	envelope.RequireErr(t, out.String(), "")
+		cmd := (&reedCLI{}).watchdogCmd()
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetArgs([]string{"--hub-path", hub, "--tmux", tmuxPath})
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = cmd.ExecuteContext(ctx)
+		envelope.RequireErr(t, out.String(), "")
+	})
 }

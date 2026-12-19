@@ -191,6 +191,32 @@ const (
 	recordedSessionUnidentifiable
 )
 
+// recordedSessionToProbe reports whether the recorded session name needs a look on the socket.
+// An empty name and the engine's own session name need none.
+func recordedSessionToProbe(recorded PaneGeneration, ownSession string) bool {
+	return recorded.SessionName != "" && recorded.SessionName != ownSession
+}
+
+// recordedSessionListedOn reports whether a session listing holds the recorded name as a whole line.
+// An errored listing reads as no reachable server, so nothing is listed.
+func recordedSessionListedOn(listed string, listErr error, recorded PaneGeneration) bool {
+	return listErr == nil && sessionNameListed(listed, recorded.SessionName)
+}
+
+// classifyProbedSession turns the identity probe's answer about a listed session into a verdict.
+// A failed probe leaves the session unidentifiable.
+// Another incarnation is a legitimate namesake, so it reads as absent.
+func classifyProbedSession(recorded, probed PaneGeneration, probeErr error) recordedSessionVerdict {
+	switch {
+	case probeErr != nil:
+		return recordedSessionUnidentifiable
+	case !probed.SameIncarnation(recorded):
+		return recordedSessionAbsent
+	default:
+		return recordedSessionLive
+	}
+}
+
 // classifyRecordedSessionLocked resolves recorded.SessionName against this socket into a verdict.
 // It returns the probe error alongside the verdict when the probe fails, so the caller can quote it.
 //
@@ -199,25 +225,17 @@ const (
 // Reading that error as gone would fail open.
 // An errored list-sessions is read as no reachable server on this socket, so nothing runs under the recorded name.
 func (e *Engine) classifyRecordedSessionLocked(recorded PaneGeneration) (recordedSessionVerdict, error) {
-	if recorded.SessionName == "" || recorded.SessionName == e.SessionName() {
+	if !recordedSessionToProbe(recorded, e.SessionName()) {
 		return recordedSessionAbsent, nil
 	}
 
 	listed, err := e.tmux.output(listSessionsArgv(runtime.GOOS, "#{session_name}")...)
-	if err != nil || !sessionNameListed(listed, recorded.SessionName) {
+	if !recordedSessionListedOn(listed, err, recorded) {
 		return recordedSessionAbsent, nil
 	}
 
 	orphan, probeErr := e.paneGenerationLocked(recorded.SessionName)
-	if probeErr != nil {
-		return recordedSessionUnidentifiable, probeErr
-	}
-	if !orphan.SameIncarnation(recorded) {
-		// A legitimate namesake: a new worktree reusing the old name answers with a different
-		// incarnation, so it is not this state's orphan.
-		return recordedSessionAbsent, nil
-	}
-	return recordedSessionLive, nil
+	return classifyProbedSession(recorded, orphan, probeErr), probeErr
 }
 
 // refuseLiveForeignSessionLocked refuses the operation when the recorded session is still running on this socket;

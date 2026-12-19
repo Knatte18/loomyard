@@ -3,6 +3,7 @@
 // if an early return were lost, the call would re-exec os.Executable() and recurse the whole suite.
 // An untagged test file spawns nothing, per the Test Tier Purity Invariant.
 // No case here may call SpawnWatchdog with suppress false and a non-empty hub path.
+// testSpawnWatchdogReturnsWithoutSpawning is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
@@ -13,8 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestSpawnWatchdog_ReturnsWithoutSpawning(t *testing.T) {
-	tiergate.Require(t, 0)
+func testSpawnWatchdogReturnsWithoutSpawning(t *testing.T) {
 	tests := []struct {
 		name     string
 		hubPath  string

@@ -1,6 +1,7 @@
 // namerepair_test.go pins the name-repair pass's planning, its namer routing and its failure logging.
 // The planning tests are pure, and the failure tests run on a fake tmux and a fake SessionNamer.
-// The pass's effect on real panes and the watch loop's waits are pinned in namerepair_integration_test.go.
+// The pass's effect on real panes and the watch loop's waits are pinned in strandflow_integration_test.go.
+// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
 
@@ -142,14 +143,13 @@ func TestPlanTitleRepairs(t *testing.T) {
 	}
 }
 
-// TestRepairNames_SessionName pins that a drifted session name still gets one paste-submit of the rename text.
+// testRepairNamesSessionName pins that a drifted session name still gets one paste-submit of the rename text.
 // This holds when a tmux call beside the paste fails.
 // An unreadable client list does not hold the rename.
 // Each row runs the repair failedRuns times on one engine before heal, then once after it.
 // A failure logs one Warn, and one Debug per further run; the heal logs one Info.
 // It captures the process-global logger at Debug, so it stays serial.
-func TestRepairNames_SessionName(t *testing.T) {
-	tiergate.Require(t, 0)
+func testRepairNamesSessionName(t *testing.T) {
 	tests := []struct {
 		name  string
 		namer fakeNamer
@@ -282,8 +282,7 @@ func TestRepairNames_SessionName(t *testing.T) {
 	}
 }
 
-func TestRepairNames_UnanswerableSessionCheckRepairsNothing(t *testing.T) {
-	tiergate.Require(t, 0)
+func testRepairNamesUnanswerableSessionCheck(t *testing.T) {
 	e, fake := newRepairTestEngine(t,
 		[]Strand{repairStrand("g1", "tc:s:worker", "%1", "")},
 		[]LivePane{{ID: "%1", Title: "claude"}})

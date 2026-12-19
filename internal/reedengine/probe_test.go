@@ -2,6 +2,7 @@
 // It covers the healthy path and each of its two failure modes:
 // a version below the pinned floor, and a missing required subcommand.
 // It never shells out to a real multiplexer binary.
+// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
 
@@ -12,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // fakeVersionOutput reports a version comfortably above both minTmuxVersionWindows and minTmuxVersion.
@@ -50,12 +50,10 @@ func commandsWithout(missing string) func(args ...string) (string, error) {
 	}
 }
 
-// TestProbeCapabilityLocked_RunsVersionThenListCommandsThroughTmuxCmd pins that the probe runs tmux through TmuxCmd.
+// testProbeCapabilityRunsThroughTmuxCmd pins that the probe runs tmux through TmuxCmd.
 // TmuxCmd carries the -L socket, so the probe stays off the operator's global default socket.
 // A probe that shelled out to the configured binary directly would make no call the recorder sees.
-func TestProbeCapabilityLocked_RunsVersionThenListCommandsThroughTmuxCmd(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testProbeCapabilityRunsThroughTmuxCmd(t *testing.T) {
 	e := newTestEngine(t)
 	fake := installFakeTmux(t, e)
 	fake.answer("-V", fakeVersionOutput, nil)
@@ -70,9 +68,7 @@ func TestProbeCapabilityLocked_RunsVersionThenListCommandsThroughTmuxCmd(t *test
 	}
 }
 
-//testtiming:keep pins the capability probe's outcomes with a fake run: healthy, a version below the pin and a missing required subcommand, the last two as *CapabilityError, and a missing optional subcommand passing with one warning; its covering tests run this code without asserting it
-func TestProbeCapability(t *testing.T) {
-	tiergate.Require(t, 0)
+func testProbeCapability(t *testing.T) {
 	tests := []struct {
 		name       string
 		run        func(args ...string) (string, error)

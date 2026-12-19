@@ -251,7 +251,7 @@ with `--recursive` the removal cascades over the subtree and the result JSON lis
 Like `down`, it waits for the removed panes' whole process subtree to exit before returning.
 Immediately after a `remove`, no leftover shell keeps the worktree directory busy:
 the pre-`remove` `#{pane_pid}` values and their descendants are gone from `tasklist`.
-`TestSmokeTeardown/RemoveReapsRemovedPaneChildProcesses` covers this headlessly.
+`TestCLILifecycle_RealTmux/RemoveAndDownReapEveryProcessBeforeReturning` covers this headlessly.
 
 **Verdict:** `OK` / `WARN` / `FAIL`
 
@@ -272,7 +272,7 @@ Check with `tasklist | findstr tmux` filtered to this `-L` socket, and expect ze
 (b) **no pane process subtree survives.**
 `down` always reaps this session's whole pane process subtree before returning.
 Check that the pre-`down` `#{pane_pid}` values and their descendants are gone from `tasklist`.
-`TestSmokeTeardown/DownReapsPaneChildProcesses` and `TestSmokeTeardown/DownLeavesNoTmuxOnSocket` cover this headlessly.
+`TestCLILifecycle_RealTmux/RemoveAndDownReapEveryProcessBeforeReturning` covers this headlessly.
 
 > **Not a FAIL:** a `conhost.exe` (the OS ConPTY host tmux uses per pane) may linger with the worktree as its cwd.
 > It usually exits on its own a beat later, but under heavy CPU saturation it can be orphaned and then holds the dir indefinitely.
@@ -322,7 +322,7 @@ It means its fresh split silently failed to produce a working pane, and its comm
 It shows the strands' windows and the tmux status bar.
 `Ctrl+b d` detaches cleanly, and the session keeps running (`lym reed status` still lists it).
 This scenario is operator-assisted, like M7.
-`TestSmokeAttach/AttachRendersInsideHarnessPane` covers it headlessly.
+`TestCLILifecycle_RealTmux/WarmAttachLeavesTheSessionAlone/AttachRendersInsideHarnessPane` covers it headlessly.
 It drives attach inside a harness tmux pane and asserts the rendered content.
 A `FAIL` here is therefore a visual/UX issue, not a correctness gap.
 
@@ -360,8 +360,8 @@ The untracked reap fires from the alive Selvage this `up` boots.
 A subsequent `lym reed add --cmd <long-running command>` must succeed and read `live: true` in `status`.
 A "session has no panes to split" error means the session became a zero-pane husk (`FAIL`).
 A *tracked* strand's pane disappearing instead of the foreign one is also a `FAIL`.
-`TestSmokeSessionReconcile/ForeignPaneIsReapedByUpAndNeverAdoptedByAdd` covers the `up` reap headlessly.
-`TestSmokeSessionReconcile/ForeignPaneIsReapedByUpAndNeverAdoptedByAdd` is the faithful M16 regression.
+`TestCLILifecycle_RealTmux/UpReapsForeignPanesAndAddStaysIdempotent/ForeignPaneIsReapedByUpAndNeverAdoptedByAdd`
+covers the `up` reap headlessly and is the faithful M16 regression.
 
 **Verdict:** `OK` / `WARN` / `FAIL`
 
@@ -385,7 +385,7 @@ The sibling's pane is still present and not `pane_dead`, and the shared server's
 The sibling's overlay dying because a `down` next door killed the shared server is a `FAIL`.
 Only when the *last* session on the hub goes `down` is the server itself torn down (M11's stray-state guarantee).
 Materializing a real second worktree is environment setup outside the reed surface.
-The authoritative headless coverage is `TestSmokeTeardown/DownInOneWorktreeLeavesSiblingSessionAlive`.
+The authoritative headless coverage is `TestCLILifecycle_RealTmux/DownInOneWorktreeLeavesSiblingSessionAlive`.
 It boots two clones on one hub and downs one.
 It asserts the other's session, pane, and agent subtree stay live on the still-single shared server.
 Treat this scenario as `OK` when that coverage holds and no sibling worktree is available to hand-drive.

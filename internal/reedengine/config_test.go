@@ -1,7 +1,8 @@
 // config_test.go verifies that reed.yaml's template parses, that defaults resolve through LoadConfig,
 // and that environment overrides and the template fallback take effect.
+// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
-package reedengine_test
+package reedengine
 
 import (
 	"errors"
@@ -15,8 +16,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/reedengine"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"gopkg.in/yaml.v3"
 )
 
@@ -37,13 +36,12 @@ func seedLymConfig(t *testing.T, tmpDir, module, content string) {
 	}
 }
 
-//testtiming:keep pins every shipped template default through a seeded reed.yaml: reed.tmux and reed.shell per GOOS, reed.width, reed.height, reed.debug_log off, reed.mouse on, reed.window_share_max 2, reed.window_split width and reed.pane_memory_max_mib 8192; its covering tests run this code without asserting it
-func TestLoadConfig_TemplateDefaultsResolve(t *testing.T) {
-	tiergate.Require(t, 0)
+// testLoadConfigTemplateDefaultsResolve pins every shipped template default through a seeded reed.yaml.
+func testLoadConfigTemplateDefaultsResolve(t *testing.T) {
 	tmpDir := t.TempDir()
-	seedLymConfig(t, tmpDir, "reed", reedengine.ConfigTemplate())
+	seedLymConfig(t, tmpDir, "reed", ConfigTemplate())
 
-	cfg, err := reedengine.LoadConfig(configengine.Dirs{Anchor: tmpDir}, "reed")
+	cfg, err := LoadConfig(configengine.Dirs{Anchor: tmpDir}, "reed")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -150,7 +148,7 @@ func TestLoadConfig_TemplateDefaultsResolve(t *testing.T) {
 		anchor := t.TempDir()
 		seedLymConfig(t, anchor, "reed", "buttons: null\n")
 
-		_, err := reedengine.LoadConfig(configengine.Dirs{Anchor: anchor}, "reed")
+		_, err := LoadConfig(configengine.Dirs{Anchor: anchor}, "reed")
 		if !errors.Is(err, configengine.ErrInvalid) || !strings.Contains(err.Error(), "buttons") {
 			t.Fatalf("err = %v; want ErrInvalid naming buttons", err)
 		}
@@ -160,7 +158,7 @@ func TestLoadConfig_TemplateDefaultsResolve(t *testing.T) {
 		anchor := t.TempDir()
 		seedLymConfig(t, anchor, "reed", "buttons: {task: {label: x}}\n")
 
-		if _, err := reedengine.LoadConfig(configengine.Dirs{Anchor: anchor}, "reed"); err != nil {
+		if _, err := LoadConfig(configengine.Dirs{Anchor: anchor}, "reed"); err != nil {
 			t.Fatalf("err = %v; want nil", err)
 		}
 	})
@@ -169,7 +167,7 @@ func TestLoadConfig_TemplateDefaultsResolve(t *testing.T) {
 		anchor := t.TempDir()
 		seedLymConfig(t, anchor, "reed", "buttons: {task: [{label: x, run: y}]}\n")
 
-		cfg, err := reedengine.LoadConfig(configengine.Dirs{Anchor: anchor}, "reed")
+		cfg, err := LoadConfig(configengine.Dirs{Anchor: anchor}, "reed")
 		if err != nil {
 			t.Fatalf("err = %v; want nil", err)
 		}
@@ -192,7 +190,7 @@ func TestLoadConfig_TemplateDefaultsResolve(t *testing.T) {
 			t.Fatalf("write local file: %v", err)
 		}
 
-		_, err := reedengine.LoadConfig(configengine.Dirs{Anchor: anchor}, "reed")
+		_, err := LoadConfig(configengine.Dirs{Anchor: anchor}, "reed")
 		if !errors.Is(err, configengine.ErrInvalid) {
 			t.Fatalf("err = %v, want ErrInvalid", err)
 		}
@@ -203,10 +201,10 @@ func TestLoadConfig_TemplateDefaultsResolve(t *testing.T) {
 
 	t.Run("RepoDefaultResolvesBeneathSparseWorktreeFile", func(t *testing.T) {
 		board, anchor := t.TempDir(), t.TempDir()
-		seedLymConfig(t, board, "reed", strings.Replace(reedengine.ConfigTemplate(), "width: 220", "width: 300", 1))
+		seedLymConfig(t, board, "reed", strings.Replace(ConfigTemplate(), "width: 220", "width: 300", 1))
 		seedLymConfig(t, anchor, "reed", "height: 40\n")
 
-		cfg, err := reedengine.LoadConfig(configengine.Dirs{Anchor: anchor, Board: board}, "reed")
+		cfg, err := LoadConfig(configengine.Dirs{Anchor: anchor, Board: board}, "reed")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -228,7 +226,7 @@ func TestLoadConfig_TemplateDefaultsResolve(t *testing.T) {
 			t.Fatalf("write local file: %v", err)
 		}
 
-		_, err := reedengine.LoadConfig(configengine.Dirs{Anchor: anchor}, "reed")
+		_, err := LoadConfig(configengine.Dirs{Anchor: anchor}, "reed")
 		if !errors.Is(err, configengine.ErrInvalid) {
 			t.Fatalf("err = %v, want ErrInvalid", err)
 		}
@@ -250,10 +248,9 @@ var wantSegmentColors = map[string]string{
 	"merge":       "red",
 }
 
-// TestLoadConfig_MissingSegmentColorsTakeTemplateDefaults pins the template defaults:
+// testLoadConfigMissingSegmentColors pins the template defaults:
 // a reed.yaml that lacks the whole block, or a single key of it, loads with them.
-func TestLoadConfig_MissingSegmentColorsTakeTemplateDefaults(t *testing.T) {
-	tiergate.Require(t, 0)
+func testLoadConfigMissingSegmentColors(t *testing.T) {
 	tests := []struct {
 		name    string
 		content string
@@ -275,7 +272,7 @@ func TestLoadConfig_MissingSegmentColorsTakeTemplateDefaults(t *testing.T) {
 			tmpDir := t.TempDir()
 			seedLymConfig(t, tmpDir, "reed", tt.content)
 
-			cfg, err := reedengine.LoadConfig(configengine.Dirs{Anchor: tmpDir}, "reed")
+			cfg, err := LoadConfig(configengine.Dirs{Anchor: tmpDir}, "reed")
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -286,14 +283,13 @@ func TestLoadConfig_MissingSegmentColorsTakeTemplateDefaults(t *testing.T) {
 	}
 }
 
-func TestLoadConfig_EnvOverride(t *testing.T) {
-	tiergate.Require(t, 0)
+func testLoadConfigEnvOverride(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("LYM_REED_TMUX", `D:\tools\tmux.exe`)
 	t.Setenv("LYM_REED_TMUX_CONF", "/home/operator/tmux.conf")
-	seedLymConfig(t, tmpDir, "reed", reedengine.ConfigTemplate())
+	seedLymConfig(t, tmpDir, "reed", ConfigTemplate())
 
-	cfg, err := reedengine.LoadConfig(configengine.Dirs{Anchor: tmpDir}, "reed")
+	cfg, err := LoadConfig(configengine.Dirs{Anchor: tmpDir}, "reed")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -306,17 +302,16 @@ func TestLoadConfig_EnvOverride(t *testing.T) {
 	}
 }
 
-func TestLoadConfig_ModuleArgIsThreadedThrough(t *testing.T) {
-	tiergate.Require(t, 0)
+func testLoadConfigModuleArgIsThreadedThrough(t *testing.T) {
 	tmpDir := t.TempDir()
 	// Seed under a non-"reed" module name with a config whose width differs from the template default,
 	// so a hardcoded module name would be caught either way:
 	// this module reads back its seeded value,
 	// and the never-seeded "reed" module reads back the template default instead.
-	seeded := strings.Replace(reedengine.ConfigTemplate(), "width: 220", "width: 300", 1)
+	seeded := strings.Replace(ConfigTemplate(), "width: 220", "width: 300", 1)
 	seedLymConfig(t, tmpDir, "otherreed", seeded)
 
-	cfg, err := reedengine.LoadConfig(configengine.Dirs{Anchor: tmpDir}, "otherreed")
+	cfg, err := LoadConfig(configengine.Dirs{Anchor: tmpDir}, "otherreed")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -326,7 +321,7 @@ func TestLoadConfig_ModuleArgIsThreadedThrough(t *testing.T) {
 
 	// The never-seeded "reed" module must fall back to the template default,
 	// not the "otherreed" module's seeded value.
-	defaultCfg, err := reedengine.LoadConfig(configengine.Dirs{Anchor: tmpDir}, "reed")
+	defaultCfg, err := LoadConfig(configengine.Dirs{Anchor: tmpDir}, "reed")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -335,14 +330,13 @@ func TestLoadConfig_ModuleArgIsThreadedThrough(t *testing.T) {
 	}
 }
 
-func TestLoadConfig_UninitializedFallsBackToTemplate(t *testing.T) {
-	tiergate.Require(t, 0)
+func testLoadConfigUninitializedFallsBack(t *testing.T) {
 	tmpDir := t.TempDir()
 	// Do not create _lym/: LoadConfig must degrade to the embedded template.
 	// Only assert GOOS-invariant keys:
 	// Tmux and Shell differ between template_posix.yaml and template_windows.yaml.
 
-	cfg, err := reedengine.LoadConfig(configengine.Dirs{Anchor: tmpDir}, "reed")
+	cfg, err := LoadConfig(configengine.Dirs{Anchor: tmpDir}, "reed")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -352,14 +346,11 @@ func TestLoadConfig_UninitializedFallsBackToTemplate(t *testing.T) {
 	}
 }
 
-// TestLoadConfig_UnknownKeysFromAnOlderConfigAreIgnored pins that stale keys are ignored:
+// testLoadConfigUnknownKeysAreIgnored pins that stale keys are ignored:
 // the loader does not remove them from the file.
 // An un-reconciled reed.yaml may still hold a stale header: block, a strand_name key or a status_line block.
 // Such a file must load, and nothing unmarshals those keys into Config, so they are ignored.
-//
-//testtiming:keep pins an older reed.yaml with a stale header block or the retired strand_name key loading cleanly with the rest of the config undisturbed; its covering tests run this code without asserting it
-func TestLoadConfig_UnknownKeysFromAnOlderConfigAreIgnored(t *testing.T) {
-	tiergate.Require(t, 0)
+func testLoadConfigUnknownKeysAreIgnored(t *testing.T) {
 	tests := []struct {
 		name  string
 		extra string
@@ -375,9 +366,9 @@ func TestLoadConfig_UnknownKeysFromAnOlderConfigAreIgnored(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			tmpDir := t.TempDir()
 			dirs := configengine.Dirs{Anchor: tmpDir}
-			seedLymConfig(t, tmpDir, "reed", reedengine.ConfigTemplate()+tt.extra)
+			seedLymConfig(t, tmpDir, "reed", ConfigTemplate()+tt.extra)
 
-			cfg, err := reedengine.LoadConfig(dirs, "reed")
+			cfg, err := LoadConfig(dirs, "reed")
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -387,7 +378,7 @@ func TestLoadConfig_UnknownKeysFromAnOlderConfigAreIgnored(t *testing.T) {
 			if len(tt.droppedKeys) == 0 {
 				return
 			}
-			merged, err := configengine.LoadOrTemplate(dirs, reedengine.ConfigSpec())
+			merged, err := configengine.LoadOrTemplate(dirs, ConfigSpec())
 			if err != nil {
 				t.Fatalf("LoadOrTemplate: %v", err)
 			}

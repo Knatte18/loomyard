@@ -199,9 +199,9 @@ func TestBottommostPaneID(t *testing.T) {
 	}
 }
 
-// TestEnsureSelvagePaneLocked_RebuildRejectsSilentSplitFailure checks the validateSplitCreatedNewPane guard.
-func TestEnsureSelvagePaneLocked_RebuildRejectsSilentSplitFailure(t *testing.T) {
-	tiergate.Require(t, 0)
+// testEnsureSelvagePaneRejectsSilentSplit checks the validateSplitCreatedNewPane guard.
+// It is a subtest of a verb-family test in verbfamilies_test.go.
+func testEnsureSelvagePaneRejectsSilentSplit(t *testing.T) {
 	e := newTestEngine(t)
 
 	// The one live pane, %0, is the new-session initial pane a fresh boot leaves before Selvage exists.

@@ -2,6 +2,7 @@
 // It covers the watchdogOption validate and normalize contract and the wake cadence rule.
 // It also pins the watchdog default in both embedded templates.
 // Untagged: nothing here spawns a process or sleeps (Test Tier Purity Invariant).
+// testWatchdogTemplateDefault is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
@@ -83,13 +84,10 @@ func TestWatchdogOption(t *testing.T) {
 	}
 }
 
-// TestWatchdogTemplateDefault_BothGOOS reads both embedded template YAML files directly by relative path.
+// testWatchdogTemplateDefault reads both embedded template YAML files directly by relative path.
 // ConfigTemplate() exposes only the GOOS this build embedded.
 // template_posix.go carries !windows, and template_windows.go carries windows.
-//
-//testtiming:keep pins both embedded templates and the shipped accessor declaring the watchdog default line, reading the posix and windows files directly since ConfigTemplate exposes only one; its covering tests run this code without asserting it
-func TestWatchdogTemplateDefault_BothGOOS(t *testing.T) {
-	tiergate.Require(t, 0)
+func testWatchdogTemplateDefault(t *testing.T) {
 	for _, path := range []string{"template_posix.yaml", "template_windows.yaml"} {
 		t.Run(path, func(t *testing.T) {
 			raw, err := os.ReadFile(path)

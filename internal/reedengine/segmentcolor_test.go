@@ -1,4 +1,5 @@
 // segmentcolor_test.go pins segmentColor's resolution of a segment to a palette color.
+// testSegmentColor is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
@@ -6,12 +7,9 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestSegmentColor(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testSegmentColor(t *testing.T) {
 	tests := []struct {
 		name    string
 		colors  map[string]string

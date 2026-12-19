@@ -2,6 +2,7 @@
 // The retired display keys are fixedRows, shrinkWhenWaitingOnChild and size.
 // The retired strand key is contentRows, and the retired anchors are below-parent and top.
 // Such a file decodes exactly like one without them, and a rewrite of it writes own-window.
+// The unexported test function is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
@@ -10,8 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 const retiredKeysState = `{
@@ -47,9 +46,7 @@ func loadStateFromJSON(t *testing.T, doc string) (string, *ReedState) {
 	return dotLymDir, got
 }
 
-//testtiming:keep pins a reed.json still carrying the retired anchors, display keys, the size object and the strand's contentRows loading as own-window with them ignored, and a rewrite writing own-window; its covering tests run this code without asserting it
-func TestLoadState_RetiredDisplayKeysIgnoredAndLayoutUnchanged(t *testing.T) {
-	tiergate.Require(t, 0)
+func testLoadStateRetiredDisplayKeys(t *testing.T) {
 	oldDir, old := loadStateFromJSON(t, retiredKeysState)
 	_, current := loadStateFromJSON(t, currentKeysState)
 

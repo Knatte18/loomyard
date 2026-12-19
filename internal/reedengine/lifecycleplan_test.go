@@ -1,6 +1,7 @@
 // lifecycleplan_test.go pins at tier0 what Down decides over a scripted tmux:
 // which calls it sends, when it ends the server, and when it writes the discover stop.
-// A real server is needed only to see the server and its panes actually die, which lifecycle_integration_test.go shows.
+// A real server is needed only to see the server and its panes actually die, which serverflow_integration_test.go shows.
+// The unexported test function is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
@@ -14,7 +15,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // downEngine builds a tier0 engine whose scripted tmux lists one dead pane and answers list-sessions with sessionListing.
@@ -28,7 +28,7 @@ func downEngine(t *testing.T, sessionListing string) (*Engine, *fakeTmux) {
 	return e, fake
 }
 
-// TestDown_WritesTheDiscoverStopOnlyWhenItEndsTheServer pins that Down asks the hub's watchdog to stop.
+// testDownWritesDiscoverStop pins that Down asks the hub's watchdog to stop.
 // The stop goes through the discover signal file, and only on Down's server-teardown branch.
 // Down takes that branch on an empty session listing, one no server answers, or one that fails with the socket free.
 // It never takes it on a listing that fails while a process holds the socket or the socket scan fails.
@@ -38,8 +38,7 @@ func downEngine(t *testing.T, sessionListing string) (*Engine, *fakeTmux) {
 // A Down over a corrupt reed.json that leaves a sibling live lists the session's panes in every window to reap them.
 // It then kills its own session by its exact name, and deletes the state.
 // It is not parallel: logcapture redirects the process-global logger.
-func TestDown_WritesTheDiscoverStopOnlyWhenItEndsTheServer(t *testing.T) {
-	tiergate.Require(t, 0)
+func testDownWritesDiscoverStop(t *testing.T) {
 	notGone := errors.New("server still holds the socket")
 	tests := []struct {
 		name            string

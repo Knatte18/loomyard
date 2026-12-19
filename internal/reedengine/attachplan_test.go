@@ -1,6 +1,7 @@
 // attachplan_test.go pins how AttachArgv's selection and size warning depend on the attached clients.
 // They also depend on the follow state.
 // The scripted tmux fake answers the client listing and the follow read, and the captured log shows the warnings.
+// The function here is a subtest of a verb-family test in verbfamilies_test.go.
 
 package reedengine
 
@@ -10,18 +11,16 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestAttachArgv_SelectionAndSizeWarningByOtherClients pins the argv and the warning per client listing and follow state.
+// testAttachArgvByOtherClients pins the argv and the warning per client listing and follow state.
 // With no other client the agent's window is selected and the follow state is not read.
 // An unknown client size still selects, and warns of no mismatch.
 // Beside a client of another size the selection is kept while follow is unset and one warning names that client's size.
 // Beside a client of the told size it is dropped while follow reads off, with no warning.
 // Attach never writes the follow state.
 // It captures the process-global logger, so it does not call t.Parallel.
-func TestAttachArgv_SelectionAndSizeWarningByOtherClients(t *testing.T) {
-	tiergate.Require(t, 0)
+func testAttachArgvByOtherClients(t *testing.T) {
 	tests := []struct {
 		name            string
 		clients, follow string

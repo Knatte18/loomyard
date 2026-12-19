@@ -3,6 +3,7 @@
 // Every case passes a stub executable lookup: under go test the live os.Executable() value is the test binary's path;
 // PATTERN-child-processes bars re-exec'ing it, so no case here reads it.
 // The stageLaunchScript cases at the end cover the per-strand launch script file.
+// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
 
@@ -77,17 +78,14 @@ func TestPaneBinPrelude_ComposesPrependThenExport(t *testing.T) {
 	}
 }
 
-// TestComposePaneLaunchLine drives composePaneLaunchLine in both dialects with an injected executable path:
+// testComposePaneLaunchLine drives composePaneLaunchLine in both dialects with an injected executable path:
 // the prelude, then the .NET build-server exports, the name export (always when a name is told);
 // the parent export (only when a parent is told), then the command, all on one line;
 // an empty command emits the prelude and exports alone with no trailing separator;
 // and a failed executable lookup drops only the prelude;
 // the command and exports pass through with a warning naming the strand.
 // It captures the process-global logger, so it does not run in parallel.
-//
-//testtiming:keep pins the composed pane launch line per dialect: prelude, name and parent exports then the command on one line, the prelude alone for an empty command, and only the prelude dropped with a warning naming the strand when the executable cannot be resolved; its covering tests run this code without asserting it
-func TestComposePaneLaunchLine(t *testing.T) {
-	tiergate.Require(t, 0)
+func testComposePaneLaunchLine(t *testing.T) {
 	const (
 		exe       = "/opt/lym/bin/lym"
 		launchCmd = "claude --continue"
@@ -205,12 +203,10 @@ func TestComposePaneLaunchLine(t *testing.T) {
 	}
 }
 
-// TestComposeLines_DropThePreludeForTheTestBinary pins the pane launch line and the window command.
+// testComposeLinesDropPreludeForTestBinary pins the pane launch line and the window command.
 // Both drop the lym-bin prelude when the executable lookup answers the running test binary.
 // It captures the process-global logger, so it does not run in parallel.
-func TestComposeLines_DropThePreludeForTheTestBinary(t *testing.T) {
-	tiergate.Require(t, 0)
-
+func testComposeLinesDropPreludeForTestBinary(t *testing.T) {
 	tests := []struct {
 		name    string
 		compose func(sh shell.Shell) string
@@ -241,12 +237,11 @@ func TestComposeLines_DropThePreludeForTheTestBinary(t *testing.T) {
 	}
 }
 
-// TestPaneEnvExports pins per dialect that a strand pane exports the geometry's PaneEnv variables in name order.
+// testPaneEnvExports pins per dialect that a strand pane exports the geometry's PaneEnv variables in name order.
 // It also pins that no PaneEnv, an empty answer and a failed read each export nothing;
 // the failure is logged, naming the strand.
 // It is not parallel, since it captures the process-global logger.
-func TestPaneEnvExports(t *testing.T) {
-	tiergate.Require(t, 0)
+func testPaneEnvExports(t *testing.T) {
 	const guid = "strand-guid-env"
 	readFailed := errors.New("env.yaml unreadable")
 	tests := []struct {
@@ -311,11 +306,10 @@ func launchScriptDialects() []shell.Shell {
 	return []shell.Shell{shell.Posix(), shell.Pwsh()}
 }
 
-// TestStageLaunchScript pins per dialect that the payload is the dialect's source command for the script path,
+// testStageLaunchScript pins per dialect that the payload is the dialect's source command for the script path,
 // the file holds the last staged line and a newline (an empty line still writes a newline-only script),
 // regenerating replaces the content without leftovers, and the script carries 0o644 on non-Windows hosts.
-func TestStageLaunchScript(t *testing.T) {
-	tiergate.Require(t, 0)
+func testStageLaunchScript(t *testing.T) {
 	tests := []struct {
 		name  string
 		lines []string
@@ -366,12 +360,9 @@ func TestStageLaunchScript(t *testing.T) {
 	}
 }
 
-// TestStageLaunchScript_WriteFailureDegrades checks an unwritable directory returns the line and warns.
+// testStageLaunchScriptWriteFailure checks an unwritable directory returns the line and warns.
 // A strand GUID that would leave the directory returns the line too and writes no file.
-//
-//testtiming:keep pins an unwritable launch directory returning the composed line unchanged and logging the strand and script path, and a traversing guid writing no file; its covering tests run this code without asserting it
-func TestStageLaunchScript_WriteFailureDegrades(t *testing.T) {
-	tiergate.Require(t, 0)
+func testStageLaunchScriptWriteFailure(t *testing.T) {
 	sh := shell.Posix()
 	blocker := filepath.Join(t.TempDir(), "blocker")
 	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
@@ -397,14 +388,11 @@ func TestStageLaunchScript_WriteFailureDegrades(t *testing.T) {
 	}
 }
 
-// TestComposeSwitchCommand pins the switch command a key binding runs and the follow command the follow button runs.
+// testComposeSwitchCommand pins the switch command a key binding runs and the follow command the follow button runs.
 // The pinned tokens are quoted once and have every # doubled.
 // #{q:client_name} or #{q:session_name} stays an unquoted word; an unresolvable executable pins nothing.
 // It captures the process-global logger, so it does not run in parallel.
-//
-//testtiming:keep pins the exact composed shell lines per dialect and the named warning of each unresolvable executable
-func TestComposeSwitchCommand(t *testing.T) {
-	tiergate.Require(t, 0)
+func testComposeSwitchCommand(t *testing.T) {
 	const (
 		exe        = "/opt/it's#here/lym"
 		socketPath = "/tmp/tmux-1000/it's#socket"

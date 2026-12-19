@@ -5,11 +5,13 @@
 // and the window an automatic switch lands on.
 // It pins the tmux calls of a removal that ends or leaves a window against the scripted tmux fake.
 // It pins the calls for a shared window's layout the same way.
+// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
 
 import (
 	"errors"
+	"maps"
 	"runtime"
 	"slices"
 	"strings"
@@ -76,10 +78,7 @@ func TestPlanOwnWindowPlacement(t *testing.T) {
 	}
 }
 
-// TestNewAgentWindowSelected pins whether a new agent window takes the viewer.
-// A Focus strand always does, and a KeepViewer strand never does.
-// Any other strand does exactly when the session's follow state reads on.
-// It captures the process-global logger output, so it does not run in parallel.
+// TestRelevantWindow pins which window an automatic switch lands on.
 func TestRelevantWindow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -123,8 +122,11 @@ func TestRelevantWindow(t *testing.T) {
 	}
 }
 
-func TestNewAgentWindowSelected(t *testing.T) {
-	tiergate.Require(t, 0)
+// testNewAgentWindowSelected pins whether a new agent window takes the viewer.
+// A Focus strand always does, and a KeepViewer strand never does.
+// Any other strand does exactly when the session's follow state reads on.
+// It captures the process-global logger output, so it does not run in parallel.
+func testNewAgentWindowSelected(t *testing.T) {
 	own := render.Display{Anchor: render.AnchorOwnWindow}
 	focus := render.Display{Anchor: render.AnchorOwnWindow, Focus: true}
 	keep := render.Display{Anchor: render.AnchorOwnWindow, KeepViewer: true}
@@ -177,14 +179,12 @@ func newOwnWindowFakeEngine(t *testing.T) (*Engine, *fakeTmux) {
 	return e, installFakeTmux(t, e)
 }
 
-// TestJoinGroupWindowLocked pins the split a join sends and the refusal of a split that answers with a reused pane.
+// testJoinGroupWindowLocked pins the split a join sends and the refusal of a split that answers with a reused pane.
 // It splits the first pane of the group window, detached, in the told direction, in the engine's pane directory.
 // A group window that lists no pane sends no split.
 // A split that answers with the first pane's own id is refused and runs no layout.
-// The answer a genuine join gets from a real tmux is proven by ownwindow_integration_test.go.
-func TestJoinGroupWindowLocked(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+// The answer a genuine join gets from a real tmux is proven by windowflow_integration_test.go.
+func testJoinGroupWindowLocked(t *testing.T) {
 	windows := []windowPane{
 		{WindowID: "@0", PaneID: "%1"},
 		{WindowID: "@4", Own: true, Group: "pair", PaneID: "%5"},
@@ -241,11 +241,9 @@ func TestJoinGroupWindowLocked(t *testing.T) {
 	}
 }
 
-// TestCreateOwnWindowPaneLocked_SizeMismatchCreatesNothing pins the refusal of a strand declaring another size.
+// testCreateOwnWindowPaneSizeMismatch pins the refusal of a strand declaring another size.
 // The refusal comes before tmux creates a window or a pane, and leaves the group's record as it was.
-func TestCreateOwnWindowPaneLocked_SizeMismatchCreatesNothing(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testCreateOwnWindowPaneSizeMismatch(t *testing.T) {
 	e, fake := newOwnWindowFakeEngine(t)
 	fake.answerWindowPanes("", nil)
 	fake.mustNotCall("new-window", "split-window")
@@ -263,12 +261,10 @@ func TestCreateOwnWindowPaneLocked_SizeMismatchCreatesNothing(t *testing.T) {
 	}
 }
 
-// TestKillStrandPanes pins what a removal does to the windows of the panes it kills.
+// testKillStrandPanes pins what a removal does to the windows of the panes it kills.
 // A viewer on a window that ends moves first, to the newest live agent window and never to the shell window.
 // A viewer elsewhere stays, and a window that keeps a pane ends nothing and moves nobody.
-func TestKillStrandPanes(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testKillStrandPanes(t *testing.T) {
 	const (
 		shellPane = "@0 0 - %1 0 0 shell\n"
 		agentA    = "@1 1 - %10 0 0 a\n"
@@ -369,11 +365,9 @@ func TestKillStrandPanes(t *testing.T) {
 	}
 }
 
-// TestRelayoutSharedWindowsLocked pins the layout and the resize hook each shared window gets in the configured split,
+// testRelayoutSharedWindowsLocked pins the layout and the resize hook each shared window gets in the configured split,
 // and that an invalid window config skips every layout and names its key.
-func TestRelayoutSharedWindowsLocked(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testRelayoutSharedWindowsLocked(t *testing.T) {
 	const (
 		widthHook  = "if-shell -F '#{?window_zoomed_flag,0,1}' 'select-layout even-horizontal'"
 		heightHook = "if-shell -F '#{?window_zoomed_flag,0,1}' 'select-layout even-vertical'"
@@ -441,11 +435,44 @@ func TestRelayoutSharedWindowsLocked(t *testing.T) {
 	}
 }
 
-// TestKillReplacedOwnWindowPaneLocked pins when a relaunch kills the old pane.
-// It kills it only when the session lists the pane in an own window, so a relaunched pane never leaves a second copy.
-func TestKillReplacedOwnWindowPaneLocked(t *testing.T) {
+// TestPruneWindowGroups pins which window group records stay: those a strand names.
+func TestPruneWindowGroups(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	named := func(window string) Strand {
+		return Strand{Display: render.Display{Anchor: render.AnchorOwnWindow, Window: window}}
+	}
+	tests := []struct {
+		name    string
+		strands []Strand
+		groups  []string
+		want    []string
+	}{
+		{"a group a strand names stays", []Strand{named("review")}, []string{"review"}, []string{"review"}},
+		{"a group no strand names is deleted", []Strand{named("review")}, []string{"plan", "review"}, []string{"review"}},
+		{"a strand with no window keeps no group", []Strand{named("")}, []string{"", "plan"}, nil},
+		{"a state with no groups stays empty", []Strand{named("review")}, nil, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			st := &ReedState{Strands: tt.strands, WindowGroups: map[string]WindowGroup{}}
+			for _, group := range tt.groups {
+				st.WindowGroups[group] = WindowGroup{}
+			}
+
+			pruneWindowGroups(st)
+
+			if got := slices.Sorted(maps.Keys(st.WindowGroups)); !slices.Equal(got, tt.want) {
+				t.Errorf("window groups after the prune = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// testKillReplacedOwnWindowPaneLocked pins when a relaunch kills the old pane.
+// It kills it only when the session lists the pane in an own window, so a relaunched pane never leaves a second copy.
+func testKillReplacedOwnWindowPaneLocked(t *testing.T) {
 	tests := []struct {
 		name       string
 		previous   string

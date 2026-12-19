@@ -2,6 +2,7 @@
 // Two calls serialize: the second blocks until the first releases.
 // A released lock can be re-acquired with no stale-lock residue.
 // It also checks the accessor strings of Engine's Socket() and SessionName().
+// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
 
@@ -64,9 +65,7 @@ func TestRevivalCmd(t *testing.T) {
 	}
 }
 
-//testtiming:keep pins the lock file living under the anchor path's .lym, not the worktree root's, for a subpath-anchored fixture, and a second acquisition succeeding after release; its covering tests run this code without asserting it
-func TestWithOpLock_PathIsUnderDotLym(t *testing.T) {
-	tiergate.Require(t, 0)
+func testWithOpLockPathIsUnderDotLym(t *testing.T) {
 	// The anchor path is a real subpath of the worktree root here.
 	// That lets the test see whether the lock path follows the anchor or the root.
 	hub := t.TempDir()
@@ -118,10 +117,7 @@ func TestWithOpLock_PathIsUnderDotLym(t *testing.T) {
 	}
 }
 
-//testtiming:keep pins a second withOpLock blocking until the first releases and then proceeding; its covering tests run this code without asserting it
-func TestWithOpLock_SerializesConcurrentCalls(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testWithOpLockSerializes(t *testing.T) {
 	e := newTestEngine(t)
 
 	started := make(chan struct{})
@@ -211,7 +207,7 @@ func TestEngine_SocketAndSessionName(t *testing.T) {
 	New(Config{}, geom, EnvScrub{})
 }
 
-// TestWithOpLock_ReportsALockFileRemovedMidOperation pins this:
+// testWithOpLockReportsRemovedLockFile pins this:
 // withOpLock does not return success when the lock file is removed while the operation holds it.
 //
 // A flock is held on an inode, not on a name.
@@ -220,8 +216,7 @@ func TestEngine_SocketAndSessionName(t *testing.T) {
 // A second process then runs over the same session and reed.json concurrently.
 // Reed cannot make the second op wait, because an unlinked inode is unreachable by name.
 // What it must not do is return success over state it did not have exclusive access to.
-func TestWithOpLock_ReportsALockFileRemovedMidOperation(t *testing.T) {
-	tiergate.Require(t, 0)
+func testWithOpLockReportsRemovedLockFile(t *testing.T) {
 	e := newTestEngine(t)
 
 	ran := false
@@ -243,11 +238,10 @@ func TestWithOpLock_ReportsALockFileRemovedMidOperation(t *testing.T) {
 	}
 }
 
-// TestWithOpLock_ReportsBothFailuresWhenTheOperationAlsoFailed pins this:
+// testWithOpLockReportsBothFailures pins this:
 // the lock-compromise report never swallows the operation's own error.
 // An operator debugging a removed .lym still needs to know what the operation itself hit.
-func TestWithOpLock_ReportsBothFailuresWhenTheOperationAlsoFailed(t *testing.T) {
-	tiergate.Require(t, 0)
+func testWithOpLockReportsBothFailures(t *testing.T) {
 	e := newTestEngine(t)
 
 	opFailure := errors.New("the operation's own failure")
@@ -268,14 +262,11 @@ func TestWithOpLock_ReportsBothFailuresWhenTheOperationAlsoFailed(t *testing.T) 
 	}
 }
 
-// TestWithTryOpLock pins the three outcomes: on a free lock fn runs and (true, nil) is reported.
+// testWithTryOpLock pins the three outcomes: on a free lock fn runs and (true, nil) is reported.
 // An fn error is wrapped while acquired stays true.
 // With reed.lock already held by a second acquisition, it reports (false, nil) and never calls fn:
 // a deferral is not a failure.
-//
-//testtiming:keep pins withTryOpLock running fn on a free lock with acquired true, wrapping fn's error with acquired still true, and deferring with (false, nil) and no fn call or tmux call while the lock is held; its covering tests run this code without asserting it
-func TestWithTryOpLock(t *testing.T) {
-	tiergate.Require(t, 0)
+func testWithTryOpLock(t *testing.T) {
 	fnErr := errors.New("fn's own failure")
 	tests := []struct {
 		name         string
@@ -328,10 +319,9 @@ func TestWithTryOpLock(t *testing.T) {
 	}
 }
 
-// TestWithTryOpLock_ToldGeometryValidationFailureLeavesTheLockFileUntouched pins a told-geometry pre-flight failure.
+// testWithTryOpLockToldGeometryFailure pins a told-geometry pre-flight failure.
 // It reports (false, err) without touching the lock file.
-func TestWithTryOpLock_ToldGeometryValidationFailureLeavesTheLockFileUntouched(t *testing.T) {
-	tiergate.Require(t, 0)
+func testWithTryOpLockToldGeometryFailure(t *testing.T) {
 	hub := t.TempDir()
 	worktreeRoot := filepath.Join(hub, "worktree")
 	geom := Geometry{

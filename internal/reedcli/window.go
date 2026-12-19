@@ -48,19 +48,48 @@ var errNoHub = errors.New("the window's directory belongs to no hub")
 // A checkout that belongs to no hub returns errNoHub.
 func windowWorktree(dir string) (*lymcwd.Location, bool, error) {
 	l, err := lymcwd.ResolveWorktree(dir)
-	if err != nil {
+	board := ""
+	if err == nil {
+		board = fabricengine.ConfigDirs(l).Board
+	}
+	hub, hubErr := windowHubOf(l, err, board)
+	if hubErr != nil {
+		logger.Debug("reed window: the window's directory is in no worktree of a hub, placing no window", "dir", dir)
+		return nil, false, hubErr
+	}
+	if hub == nil {
 		logger.Debug("reed window: the window's directory is in no worktree, placing no window", "dir", dir, "cause", err)
 		return nil, false, nil
 	}
-	if fabricengine.ConfigDirs(l).Board == "" {
-		logger.Debug("reed window: the window's directory is in no worktree of a hub, placing no window", "dir", dir)
-		return nil, false, errNoHub
-	}
-	prime, err := fabricengine.IsPrimeWorktree(l)
+	prime, err := fabricengine.IsPrimeWorktree(hub)
 	if err != nil {
 		return nil, false, fmt.Errorf("resolve the prime: %w", err)
 	}
-	return l, prime, nil
+	return hub, prime, nil
+}
+
+// windowHubOf decides which hub a window's directory has.
+// It takes the worktree l the directory resolved to, or resolveErr, and l's board directory.
+// A directory in no worktree returns a nil location and no error.
+// A checkout with no board belongs to no hub and returns errNoHub.
+func windowHubOf(l *lymcwd.Location, resolveErr error, board string) (*lymcwd.Location, error) {
+	if resolveErr != nil {
+		return nil, nil
+	}
+	if board == "" {
+		return nil, errNoHub
+	}
+	return l, nil
+}
+
+// windowTitleFallback returns the title of a terminal window on a dir that resolves to no worktree.
+// That title is the base name of dir.
+// It reports false when resolveErr is nil.
+func windowTitleFallback(dir string, resolveErr error) (string, bool) {
+	if resolveErr == nil {
+		return "", false
+	}
+	return filepath.Base(dir), true
 }
 
 // armTerminalWindow plans, before its launch, the desktop of the window titled title about to open on the absolute dir.
@@ -104,9 +133,9 @@ func placeTerminalWindow(dir string) error {
 // A prime it cannot resolve is logged at Warn, and the worktree is then titled as a task.
 func terminalWindowTitle(dir string) string {
 	l, err := lymcwd.ResolveWorktree(dir)
-	if err != nil {
+	if title, ok := windowTitleFallback(dir, err); ok {
 		logger.Debug("reed window: the window's directory is in no worktree, titling it with its base name", "dir", dir, "cause", err)
-		return filepath.Base(dir)
+		return title
 	}
 	primeName, err := fabricengine.PrimeName(l)
 	if err != nil {

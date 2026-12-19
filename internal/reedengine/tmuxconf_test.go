@@ -1,4 +1,5 @@
 // tmuxconf_test.go — tests for the operator tmux config feature's path validation.
+// The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 
 package reedengine
 
@@ -12,12 +13,9 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestTmuxConfPath(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testTmuxConfPath(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name string) string {
 		path := filepath.Join(dir, name)
@@ -78,13 +76,12 @@ func TestTmuxConfPath(t *testing.T) {
 	}
 }
 
-// TestTmuxConfBootGuard pins the boot guard's chained argv and its candidacy from the server identity.
+// testTmuxConfBootGuard pins the boot guard's chained argv and its candidacy from the server identity.
 // It also pins the guard's refusals, a pin that does not read back off and a boot session the file ended,
 // and the warning a failed guard run raises.
-// The guard's effect on a real server is pinned in tmuxconf_integration_test.go.
+// The guard's effect on a real server is pinned in serverflow_integration_test.go.
 // It swaps the process-global logger output, so it does not run parallel.
-func TestTmuxConfBootGuard(t *testing.T) {
-	tiergate.Require(t, 0)
+func testTmuxConfBootGuard(t *testing.T) {
 	const path = "/home/operator/tmux.conf"
 	claimWithPath := "set-option -s @lym_tmux_conf_claimed sourced ; source-file " + path
 	claimWithoutPath := "set-option -s @lym_tmux_conf_claimed empty"
@@ -248,11 +245,9 @@ func TestTmuxConfBootGuard(t *testing.T) {
 	})
 }
 
-// TestServerIdentityLocked pins that the identity is what the server prints for its pid and start time, trimmed.
+// testServerIdentityLocked pins that the identity is what the server prints for its pid and start time, trimmed.
 // It is empty when the round trip fails or prints nothing, as for a socket with no server.
-func TestServerIdentityLocked(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func testServerIdentityLocked(t *testing.T) {
 	tests := []struct {
 		name string
 		out  string
