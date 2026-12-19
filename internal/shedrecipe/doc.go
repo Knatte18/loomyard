@@ -83,7 +83,8 @@
 //
 // The `red-first` gate holds the handoff of a run whose board entry is labelled `bug`.
 // It holds until a test the diff adds or changes fails on the merge base.
-// The parent may instead record a decision titled `No test seam`, for a bug no test can reach.
+// For a bug no test can reach, a decision titled `No test seam` passes it instead.
+// The parent or the run relay's answerer may record it.
 // A decision titled `No bug fixed` passes it too, for a change that only adds tests pinning existing behaviour.
 // A diff from the merge base that changes only prose, every path a `.md` file, passes with no decision.
 // The check judges the tests by the red-first kind of the hub's language row.

@@ -48,7 +48,7 @@ A recorded operator decision is one of:
   as `Operator decision (<date>)` does.
 - A board note whose body states that it records an operator decision.
 - A decision-record entry added with `--by operator` that was in the committed decision record when the escalation arrived.
-  `--by` is an unverified label, since only `--by arbiter` is restricted.
+  `--by` is an unverified label, since only `--by arbiter` and `--by answerer` are restricted.
 - A Discussion answer that the support log's `## Interview` shows the operator gave.
 
 These never count: an `Idea` or agent-suggestion passage, an operator view not marked as a decision,

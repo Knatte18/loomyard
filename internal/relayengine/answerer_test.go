@@ -1,5 +1,5 @@
 // answerer_test.go pins the relay's answerer over a real creel store driven in process and a fake agent shuttle:
-// its start on a question, the relay of its answer and its hand-ons, at the lowest autonomy level.
+// its start on a question, its answer and its hand-ons, at the lowest autonomy level.
 // It pins too what becomes of the asker's held-turn notice while the answerer works.
 
 package relayengine_test

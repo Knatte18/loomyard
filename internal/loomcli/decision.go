@@ -642,15 +642,15 @@ func holdDecisionLock(recordPath string) (release func() error, err error) {
 // decisionCallerRefusal returns the refusal text for a caller that may not make a decision call labelled by.
 // It returns empty when the caller may.
 // The operator's own unnamed shell always may.
-// The arbiter label is the run's own arbiter strand's alone.
+// The arbiter label is the run's own arbiter strand's alone, and the answerer label the run relay's alone.
 // The run's sampler strand passes only with the operator label.
 // Any other named caller must be an orch on the run's beam chain; the refusal names the one the run's notices go to.
 func decisionCallerRefusal(deps decisionDeps, by string) string {
-	if by == decisionByArbiter {
-		if deps.strandName == "" || !deps.arbiterStrand(deps.strandName) {
-			return fmt.Sprintf("the caller %q is not the run's arbiter; %s", deps.strandName, decisionWayArbiter)
-		}
-		return ""
+	switch by {
+	case decisionByArbiter:
+		return arbiterCallerRefusal(deps)
+	case decisionByAnswerer:
+		return answererCallerRefusal(deps)
 	}
 	if deps.strandName == "" {
 		return ""
@@ -849,9 +849,9 @@ func planApprovedReader(anchorPath string) func() (bool, error) {
 // and a failed append or commit puts both records back.
 // The optional PATTERN-change form appends one bullet beside its entry, in the same write.
 // The bullet follows the record's PATTERN-change shape.
-// It passes through the verb's existing checks and its --by parent|operator|arbiter caller guards.
+// It passes through the verb's existing checks and its --by parent|operator|arbiter|answerer caller guards.
 // The ahead-align label is taken only from the Dependency-Await row's in-process call, which tells its entries in input.
-// Only the run's parent, the operator's own shell or the run's own arbiter therefore declares a change after Discussion.
+// Only the run's parent, the operator's own shell, the run's own arbiter or its relay declares a change after Discussion.
 // The form rewrites only the record's bullet for the same entry ID, which its new bullet replaces.
 // Its `withdraws` action strikes that bullet instead, and is refused when the record declares none.
 // A raddle run whose filing is done is refused.
@@ -866,7 +866,7 @@ func decisionVerb(out io.Writer, slug string, deps decisionDeps, input decisionI
 	}
 
 	inProcessAheadAlign := input.by == decisionByAheadAlign && input.aheadAlign != nil
-	if input.by != decisionByParent && input.by != decisionByOperator && input.by != decisionByArbiter && !inProcessAheadAlign {
+	if !slices.Contains([]string{decisionByParent, decisionByOperator, decisionByArbiter, decisionByAnswerer}, input.by) && !inProcessAheadAlign {
 		return refuse("--by is %q; way forward: pass --by %s or --by %s", input.by, decisionByParent, decisionByOperator)
 	}
 	entries, refusal := decisionEntries(input)

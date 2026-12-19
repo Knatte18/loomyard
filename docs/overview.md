@@ -1556,7 +1556,7 @@ User-facing modules each get one `lym <module>` namespace:
   One gated `Darn-Write` writer reads the record as its scope, edits, tests and commits;
   its `drift` gate entry checks the code's changes against that expectation.
   For an entry labelled `bug`, its `red-first` gate entry runs `lym gate red-first` and holds the handoff until a test the diff adds or changes fails on the merge base,
-  unless the parent recorded an added decision titled `No test seam`, or `No bug fixed` for a change that only adds tests pinning existing behaviour;
+  unless the parent or the run relay's answerer recorded an added decision titled `No test seam`, or the parent one titled `No bug fixed` for a change that only adds tests pinning existing behaviour;
   a diff from the merge base that changes only prose, every path a `.md` file, passes with no decision;
   a diff with no test holds the handoff without spending an attempt until a new commit or that record;
   the check judges the tests by the red-first kind of the hub's language row,
@@ -2780,10 +2780,17 @@ and `beam.answerer_timeout_min`, 15 by default, bounds its run.
 It reads the run's board entry, its decision record and `Added after Discussion` entries, its plan and the repository,
 all read-only.
 Its launch carries a read-only shell guard and edit denies outside its verdict file, the one thing it writes:
-an answer, or a hand-on with its reason.
+an answer, a decision for lym to record, or a hand-on with its reason.
 A read-only launch runs on Claude alone, so a `beam.answerer` of another engine leaves each question to the orch.
 The relay relays an answer to the asker as a reply signed as the question's holder.
 Its instruction names the answer the answerer's reading of the run's records, granting nothing the entry or record does not state.
+The answerer gives a decision only when it follows from the entry or the record:
+it resolves a contradiction inside them toward their stated Question or Goal,
+or records a `No test seam` whose reason the answerer confirmed in the run's diff.
+The relay records it with `lym loom decision add --by answerer`,
+a label the verb takes only from the run relay of an orch on the run's beam chain.
+It then answers the asker with the decision and lists it for the orch in the batched report, with no wake.
+A decision the verb does not record goes to the orch with the cause.
 It hands the question on to the orch through its mail, with the reason, when the question asks a design choice
 the record leaves open, widens scope, needs a view across runs,
 leaves the answerer in doubt, or outlasts the deadline.

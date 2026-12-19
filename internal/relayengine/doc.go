@@ -49,6 +49,11 @@
 // An answer goes to the asker as a reply signed as the question's holder.
 // The reply's instruction names the answer as the answerer's reading of the run's records.
 // The answer is quoted under it.
+// A decide verdict carries a decision the run's records settle, which the relay has lym record.
+// The relay runs `lym loom decision add --by answerer` under its own name, so the answerer's launch stays read-only.
+// It then answers the asker with the decision, as it relays an answer.
+// It lists the decision for the orch in the batched report, which wakes no orch.
+// The relay record keeps that the decision is recorded, so an answer retried on a later tick records it once.
 // Other ends send the question to the orch as the relay forwards any question.
 // The answerer's reason is quoted under it.
 // The answerer hands on every question that asks for a step only the operator can take, naming the step's command.
@@ -59,7 +64,7 @@
 // Tick closes the note done once the status stands at another row or counts more row exits,
 // or the run leaves the dobby, and then drops the step.
 // A note that fails to file or close stays owed, and Tick retries it.
-// The ends are these: an escalate; a reply creel refuses;
+// The ends are these: an escalate; a reply creel refuses; a decision lym does not record, sent with the cause;
 // a verdict that does not read past the deadline; and a deadline past.
 // The deadline moves out by the answerer's waits at a usage limit.
 // A question settled, moved to the orch or gone, or whose run left the dobby, ends its answerer with no hand-on.

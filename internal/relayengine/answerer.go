@@ -1,5 +1,6 @@
 // answerer.go starts the relay's answerer, a cold agent that answers a run agent's question within the run's records.
-// It also settles the answerers in flight: it relays an answer to the asker, or hands the question on to the orch.
+// It also settles the answerers in flight.
+// It relays an answer to the asker, has lym record a decision or hands the question on to the orch.
 
 package relayengine
 
@@ -50,6 +51,8 @@ const (
 const (
 	// answererAnswer is a question the run's records answer.
 	answererAnswer = "answer"
+	// answererDecide is a decision the run's records settle, which lym records and answers the asker with.
+	answererDecide = "decide"
 	// answererEscalate is a question the answerer hands on to the orch with its reason.
 	answererEscalate = "escalate"
 )
@@ -168,16 +171,24 @@ type answererEntry struct {
 	// HandOn is the reason the question goes on to the orch once the answerer ended without an answer the relay relays.
 	// It is empty while the answerer works.
 	HandOn string `json:"hand_on,omitempty"`
+	// Recorded reports that lym recorded the answerer's decision, so a retried settle only answers the asker.
+	Recorded bool `json:"recorded,omitempty"`
 	// Held is the newest held-turn notice of the asker batched while the answerer works, nil while none is.
 	Held *batchedNotice `json:"held,omitempty"`
 }
 
 // answererVerdict is what an answerer writes to its verdict file.
 type answererVerdict struct {
-	// Verdict is answer or escalate.
+	// Verdict is answer, decide or escalate.
 	Verdict string `yaml:"verdict"`
 	// Answer is what an answer verdict tells the asker.
 	Answer string `yaml:"answer"`
+	// Title, Decision and Rationale are the entry a decide verdict has lym record.
+	Title     string `yaml:"title"`
+	Decision  string `yaml:"decision"`
+	Rationale string `yaml:"rationale"`
+	// RestsOn names the lines of the entry or the record a decide verdict's decision follows from.
+	RestsOn string `yaml:"rests_on"`
 	// Reason is why an escalate verdict hands the question on.
 	Reason string `yaml:"reason"`
 	// OperatorStep is the command only the operator can run that an escalated question asks for, empty for none.
@@ -309,6 +320,7 @@ func (m *Relay) settleAnswerers(ctx context.Context, now time.Time) error {
 // settleAnswerer ends entry's answerer once its verdict is written or its deadline has passed.
 // The deadline moves out by the time the answerer waited at usage limits.
 // An answer is relayed to the asker.
+// A decide has lym record the decision, then answers the asker with it.
 // An escalate hands the question on at once.
 // One naming a step only the operator can take also files that step's user note.
 // A verdict that does not read may be caught mid-write, so it hands the question on only once the deadline has passed.
@@ -340,6 +352,9 @@ func (m *Relay) settleAnswerer(ctx context.Context, now time.Time, entry answere
 	case written && err == nil && verdict.Verdict == answererAnswer:
 		m.stopAnswerer(entry)
 		return m.relayAnswer(ctx, now, entry, verdict.Answer)
+	case written && err == nil && verdict.Verdict == answererDecide:
+		m.stopAnswerer(entry)
+		return m.recordDecision(ctx, now, entry, verdict)
 	case written && err == nil:
 		m.stopAnswerer(entry)
 		if err := m.takeUpStep(ctx, entry, verdict.OperatorStep); err != nil {
@@ -358,7 +373,8 @@ func (m *Relay) settleAnswerer(ctx context.Context, now time.Time, entry answere
 }
 
 // readAnswererVerdict reads the verdict at path and reports whether it is written.
-// It refuses a verdict other than answer or escalate, an answer with no answer and an escalate with no reason.
+// It refuses a verdict other than answer, decide or escalate, an answer with no answer and an escalate with no reason.
+// It refuses a decide that lacks its title, decision, rationale or the lines it rests on.
 func readAnswererVerdict(path string) (answererVerdict, bool, error) {
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -376,12 +392,20 @@ func readAnswererVerdict(path string) (answererVerdict, bool, error) {
 		if strings.TrimSpace(verdict.Answer) == "" {
 			return verdict, true, errors.New("an answer verdict names no answer")
 		}
+	case answererDecide:
+		for _, field := range []struct{ key, value string }{
+			{"title", verdict.Title}, {"decision", verdict.Decision}, {"rationale", verdict.Rationale}, {"rests_on", verdict.RestsOn},
+		} {
+			if strings.TrimSpace(field.value) == "" {
+				return verdict, true, fmt.Errorf("a decide verdict names no %s", field.key)
+			}
+		}
 	case answererEscalate:
 		if strings.TrimSpace(verdict.Reason) == "" {
 			return verdict, true, errors.New("an escalate verdict names no reason")
 		}
 	default:
-		return verdict, true, fmt.Errorf("the verdict %q is neither %s nor %s", verdict.Verdict, answererAnswer, answererEscalate)
+		return verdict, true, fmt.Errorf("the verdict %q is none of %s, %s and %s", verdict.Verdict, answererAnswer, answererDecide, answererEscalate)
 	}
 	return verdict, true, nil
 }

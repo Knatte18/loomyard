@@ -638,6 +638,8 @@ func TestDecisionVerb_AppendsAndCommits(t *testing.T) {
 		{name: "a beam's orch on the run's chain while the prime's orch resolves as the parent", by: "parent", strandName: "hub:beam-b:orch", parentName: "hub:orch", beamOrch: "hub:beam-b:orch"},
 		{name: "the resolved parent while the beam chain cannot be read", by: "parent", strandName: "hub:orch", parentName: "hub:orch", chainErr: errors.New("origin record unreadable")},
 		{name: "the run's arbiter strand with the arbiter label", by: "arbiter", strandName: "hub:slug:arbiter", parentName: "hub:orch", arbiterName: "hub:slug:arbiter"},
+		{name: "the prime's run relay with the answerer label", by: "answerer", strandName: "hub:RELAY", parentName: "hub:orch"},
+		{name: "a beam's run relay on the run's chain with the answerer label", by: "answerer", strandName: "hub:beam-b:RELAY", parentName: "hub:orch", beamOrch: "hub:beam-b:orch"},
 		{name: "the run's sampler session with the operator label on a Record-Write record", by: "operator", strandName: "hub:slug:sampler", parentName: "hub:orch", samplerName: "hub:slug:sampler", recordRow: true},
 		{name: "the recorded parent with an unreadable sampler record", by: "parent", strandName: "hub:orch", parentName: "hub:orch", samplerErr: errors.New("record boom")},
 	}
@@ -1102,6 +1104,32 @@ func TestDecisionVerb_Refusals(t *testing.T) {
 			},
 			inputRefusal: true,
 			want:         []string{`"hub:slug:plan"`, "not the run's arbiter", "way forward:", "--by operator"},
+		},
+		{
+			name:         "answerer label from the operator's unnamed shell",
+			setup:        func(_ *decisionFake, in *decisionInput) { in.by = "answerer" },
+			inputRefusal: true,
+			want:         []string{"not the run relay", "way forward:", "--by parent", "--by operator"},
+		},
+		{
+			name: "answerer label from the relay of a beam off the run's chain",
+			setup: func(f *decisionFake, in *decisionInput) {
+				in.by = "answerer"
+				f.strandName = "hub:beam-c:RELAY"
+				f.parent = hubgeom.Parent{Name: "hub:orch"}
+			},
+			inputRefusal: true,
+			want:         []string{`"hub:beam-c:RELAY"`, "not the run relay", "way forward:"},
+		},
+		{
+			name: "answerer label while the beam chain cannot be read",
+			setup: func(f *decisionFake, in *decisionInput) {
+				in.by = "answerer"
+				f.strandName = "hub:RELAY"
+				f.chainErr = errors.New("origin record unreadable")
+			},
+			inputRefusal: true,
+			want:         []string{"beam chain could not be read (origin record unreadable)", "way forward: retry the call, or have the run's parent pass --by parent"},
 		},
 		{
 			name: "arbiter strand passing the parent label",

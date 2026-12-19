@@ -56,6 +56,8 @@
 // `decisionCallerRefusal` is the caller rule of `decision add` and `decision replace`:
 // an orch on the run's beam chain, the run's own arbiter with `--by arbiter`,
 // and a sampler run's recorded session strand with `--by operator` only while its Sampler-Session row is current.
+// `decision add` also takes `--by answerer`, from the RELAY program of an orch on that chain alone.
+// That call records a decision the relay's answerer settled from the run's records.
 // The beam chain is read from the origin records with no regard to which orch is live:
 // the orchs above the run's pair, or for a beam's project record the beam's own orch and the orchs above it.
 // `decision store` admits the same orchs.

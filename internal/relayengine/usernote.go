@@ -19,8 +19,8 @@ const userNoteWhy = "the run waits on a step only the operator can take, and the
 // userNoteDone is the status a user note is closed with once its step is taken.
 const userNoteDone = "done"
 
-// boardEnvelope is what the relay reads of the envelope a board verb prints.
-type boardEnvelope struct {
+// verbEnvelope is what the relay reads of the envelope a lym verb prints.
+type verbEnvelope struct {
 	OK    bool   `json:"ok"`
 	Error string `json:"error"`
 }
@@ -83,7 +83,7 @@ func (m *Relay) fileUserNote(ctx context.Context, halt heldHalt) error {
 // userNoteStands reports whether the board holds the entry note, read with `lym board get`.
 func (m *Relay) userNoteStands(ctx context.Context, note string) (bool, error) {
 	var got struct {
-		boardEnvelope
+		verbEnvelope
 		Task *struct {
 			Slug string `json:"slug"`
 		} `json:"task"`
@@ -111,7 +111,7 @@ func (m *Relay) upsertUserNote(ctx context.Context, note, title, body, why strin
 	if err != nil {
 		return fmt.Errorf("encode the user note %s: %w", note, err)
 	}
-	var put boardEnvelope
+	var put verbEnvelope
 	if err := m.deps.Verb(ctx, &put, "board", "upsert", string(payload)); err != nil {
 		return fmt.Errorf("file the user note %s: %w", note, err)
 	}
@@ -132,7 +132,7 @@ func (m *Relay) closeUserNote(ctx context.Context, note string) (closed bool, er
 	if err != nil {
 		return false, fmt.Errorf("encode the close of the user note %s: %w", note, err)
 	}
-	var put boardEnvelope
+	var put verbEnvelope
 	if err := m.deps.Verb(ctx, &put, "board", "set-status", string(payload)); err != nil {
 		return false, fmt.Errorf("close the user note %s: %w", note, err)
 	}

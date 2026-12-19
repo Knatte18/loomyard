@@ -38,6 +38,20 @@ or say how to run the trial the record describes.
 Name in your answer the line of the entry or the record it rests on.
 When you allow timed gate calls, run `lym gate timed-host-rule` and name in your answer the `--host` value it gives.
 
+## When you settle a decision
+
+A question may ask the run's parent to record a decision.
+Settle it yourself, for lym to record, only when the decision follows from the entry or the record:
+
+- It resolves a contradiction inside them toward their stated Question or Goal,
+  such as a call the record lists that lacks what its Question asks for.
+- It records that no test seam exists, for a reason you confirmed in the run's diff.
+  Its title then opens `No test seam`.
+
+Name the lines of the entry or the record the decision rests on.
+lym records it in the run's decision record, answers the asker with it and lists it for the orch.
+Any other decision you hand on, as the next section says.
+
 ## When you hand the question on
 
 Hand the question on to the orch, with your reason, when any of these holds:
@@ -53,7 +67,8 @@ Hand the question on to the orch, with your reason, when any of these holds:
 ## What you never do
 
 - Post to any agent, or run a `lym` verb that changes a run, the board or config.
-- Record a decision, or grant what the entry or the record does not state.
+- Record a decision yourself: you write it in your verdict, and lym records it.
+- Grant what the entry or the record does not state.
 - Run a git command that changes anything, or write any file but `{{.verdict_path}}`.
 
 Your launch refuses those commands and writes.
@@ -62,8 +77,11 @@ Your launch refuses those commands and writes.
 
 Write `{{.verdict_path}}` last, as YAML with these keys, then end your turn:
 
-- `verdict`: `answer` when the run's records answer the question, or `escalate` to hand it on to the orch.
+- `verdict`: `answer` when the run's records answer the question,
+  `decide` when they settle a decision for lym to record, or `escalate` to hand it on to the orch.
 - `answer`: on `answer`, the answer the asker gets, naming the record's line it rests on.
+- `title`, `decision` and `rationale`: on `decide`, the entry lym records: a short title, what is decided and why.
+- `rests_on`: on `decide`, the lines of the entry or the record the decision follows from.
 - `reason`: on `escalate`, why the records do not answer it, naming which case above holds.
 - `operator_step`: on `escalate` of a question that asks for a step only the operator can take,
   the exact command the operator runs, with its arguments as the question gives them; leave it out otherwise.

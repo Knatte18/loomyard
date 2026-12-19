@@ -149,7 +149,7 @@ The Discussion-Write lead's record for a `bug` entry states up front what the re
   The test reaches the bug through code the merge base already has.
 
 A record's statement that no test seam exists does not lift the red-first gate;
-only the parent's `### Added after Discussion` entry whose title opens `No test seam` does.
+only an `### Added after Discussion` entry whose title opens `No test seam`, by the parent or the run relay's answerer, does.
 A `bug` entry that fixes no bug, such as one that only adds tests pinning existing behaviour,
 is lifted the same way by the parent's added entry whose title opens `No bug fixed`.
 A fix whose diff from the merge base changes only prose, every changed path a `.md` file, passes the gate with no added entry:

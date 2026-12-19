@@ -13,6 +13,8 @@ No level and no settlement row decides the route: the relay is run machinery.
 The relay holds a run, starts the answerer, or mails the orch one `[relay]` line signed `<shortname>:RELAY` or `<shortname>:<slug>:RELAY`.
 That line names a forward file whose instruction carries the item's disposition.
 A second path to the orch gives the orch the same item twice, or with a different disposition.
+A decision its answerer settles from the run's records the relay records with `lym loom decision add --by answerer`,
+and the orch reads it in the batched report, with no wake.
 On a halt stamped `settle: operator` the relay holds the run and posts nothing, since the halt's knock-off stands;
 on one of class `operator-step` it also files one user note, and it files one too for an agent's question its answerer hands on as asking for such a step, closing that note once the run moves on; a user note is the only board entry the board admits a write of from its name.
 

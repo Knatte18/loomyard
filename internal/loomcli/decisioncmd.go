@@ -28,7 +28,9 @@ beam runs it, and its notice reaches
 the live agents of every member run under the beam. It refuses a task
 session's label: a named caller that is no orch on the run's beam chain is
 refused, and the operator's own unnamed shell always passes.
-The one other caller is the run's own arbiter strand, which passes --by arbiter.
+The other callers are the run's own arbiter strand, which passes --by arbiter,
+and the run relay of an orch on the run's beam chain, which passes --by answerer
+for a call its answerer settled from the run's records.
 On a sampler run the strand its Sampler-Session row recorded as its session is
 also admitted while the run stands at that row, and only with --by operator.
 --by is a label that is not verified.
@@ -51,10 +53,11 @@ Past Discussion approval it also copies the record onto the run's board entry;
 a failed copy is "record_store_error" and never fails the verb.
 It then notifies the run's other live agents.
 
---by is parent, operator or arbiter (the last only from the run's arbiter
-strand). --title, --decision and --rationale are required without --from.
-Callers other than an orch on the run's beam chain, the arbiter or the sampler
-session (--by operator only) are refused, as is any call while Discussion-Write
+--by is parent, operator, arbiter (only from the run's arbiter strand) or
+answerer (only from the run relay of an orch on the run's beam chain).
+--title, --decision and --rationale are required without --from.
+Callers other than an orch on the run's beam chain, the arbiter, the run relay
+or the sampler session (--by operator only) are refused, as is any call while Discussion-Write
 runs or before a recipe's Record-Write or Record-Seed row has committed the
 record.
 
@@ -88,7 +91,7 @@ Example:
 			return nil
 		},
 	}
-	add.Flags().StringVar(&st.input.by, "by", "", "who made the call: parent, operator or arbiter")
+	add.Flags().StringVar(&st.input.by, "by", "", "who made the call: parent, operator, arbiter or answerer")
 	add.Flags().StringVar(&st.input.title, "title", "", "the decision's heading title")
 	add.Flags().StringVar(&st.input.decision, "decision", "", "what was decided")
 	add.Flags().StringVar(&st.input.rationale, "rationale", "", "why it was decided")
