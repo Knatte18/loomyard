@@ -151,7 +151,6 @@ func runCreelSplit(cwd string, stderr io.Writer, args ...string) cliRun {
 const (
 	postToolUseInput         = `{"hook_event_name":"PostToolUse"}`
 	stopInput                = `{"hook_event_name":"Stop"}`
-	stopActiveInput          = `{"hook_event_name":"Stop","stop_hook_active":true}`
 	subagentPostToolUseInput = `{"hook_event_name":"PostToolUse","agent_id":"agent-1"}`
 	subagentStopInput        = `{"hook_event_name":"Stop","agent_id":"agent-1"}`
 )
@@ -175,20 +174,6 @@ func runHookAsync(cwd, stdin string, stderr io.Writer, args ...string) <-chan cl
 	results := make(chan cliRun, 1)
 	go func() { results <- runCreelHook(cwd, stdin, stderr, args...) }()
 	return results
-}
-
-// newHookRig starts a rig whose daemon knows one hook strand, placed in this process's pane.
-// It sets that strand's name in the environment and returns the rig with the name.
-func newHookRig(t *testing.T) (*rig, string) {
-	t.Helper()
-	r := newRig(t)
-	alpha := r.name("alpha:driver")
-	t.Setenv(agentname.StrandNameEnv, alpha)
-	strand := creelfake.HookStrand(alpha)
-	strand.PanePID = os.Getpid()
-	r.delivery.SetStrands(strand)
-	r.startDaemon(t)
-	return r, alpha
 }
 
 // hookLine is the line a claim hands out for message id from sender with the given body.
@@ -320,7 +305,7 @@ type rig struct {
 	clientClock *creelfake.Clock
 	// name returns a strand's full name in the hub.
 	short string
-	// bridge is the daemon's told bridge to Slack; a rig made by addHub has none.
+	// bridge is the daemon's told bridge to Slack; a rig made by peerHub has none.
 	bridge creelengine.MachineBridge
 	// parentLive is the liveness reading the daemon resolves a tented post's parent with; a row that posts so sets it.
 	parentLive func(worktree *lymcwd.Location) (bool, error)
@@ -357,10 +342,9 @@ func readySlackBridge(t *testing.T, short string) *slackBridge {
 
 func (r *rig) name(role string) string { return r.short + ":" + role }
 
-// newRig builds a hub and replaces the client seam with a fake clock and a spawn that starts nothing.
-func newRig(t *testing.T) *rig {
+// newHubRig builds the rig over the hub and replaces the client seam with a fake clock and a spawn that starts nothing.
+func newHubRig(t *testing.T, hub *hubforge.Hub) *rig {
 	t.Helper()
-	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	root, err := lymtemp.ProcessRoot()
 	if err != nil {
 		t.Fatalf("ProcessRoot() = %v", err)
@@ -384,12 +368,11 @@ func newRig(t *testing.T) *rig {
 	return r
 }
 
-// addHub gives a row its second hub: a copy of the fixture hub with that hub's geometry, delivery and clock.
-// The copy's shortname record is rewritten, since hubforge hubs share one shortname.
-// The new rig shares the rig's one seam and client clock, so it starts no daemon until the row starts one.
-func (r *rig) addHub(t *testing.T, shortname string) *rig {
+// peerHub returns a rig over a second hub, with that hub's geometry, delivery and clock.
+// The hub's shortname record is rewritten, since hubforge hubs share one shortname.
+// The new rig shares the receiver's seam and client clock, and starts no daemon.
+func (r *rig) peerHub(t *testing.T, hub *hubforge.Hub, shortname string) *rig {
 	t.Helper()
-	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	if err := fabricengine.WriteShortname(fabriclayout.BoltDir(hub.Path), shortname); err != nil {
 		t.Fatalf("WriteShortname(%q) = %v", shortname, err)
 	}
@@ -405,6 +388,17 @@ func (r *rig) addHub(t *testing.T, shortname string) *rig {
 		hub: hub, cwd: hub.PrimeWorktree(), geometry: geometry, short: shortname,
 		delivery: creelfake.NewDelivery(), clock: creelfake.NewClock(epoch), clientClock: r.clientClock,
 	}
+}
+
+// asStrand makes the test process the strand's pane.
+// It names the strand in the environment and lists it in the fake delivery as the only strand.
+// It returns the strand's name.
+func (r *rig) asStrand(t *testing.T, strand creelengine.Strand) string {
+	t.Helper()
+	t.Setenv(agentname.StrandNameEnv, strand.Name)
+	strand.PanePID = os.Getpid()
+	r.delivery.SetStrands(strand)
+	return strand.Name
 }
 
 // startDaemon runs the daemon in process on the rig's geometry and returns once it listens.
@@ -520,7 +514,7 @@ func TestCreelCLI(t *testing.T) {
 		}
 
 		t.Run("an empty record prints an empty list", func(t *testing.T) {
-			r := newRig(t)
+			r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 			run := runCreel(r.cwd, "hubs")
 			if entries, ok := run.fields["hubs"].([]any); run.code != 0 || !ok || len(entries) != 0 {
 				t.Errorf("creel hubs over an empty record = (%d, %q); want exit 0 and an empty list", run.code, run.raw)
@@ -528,8 +522,9 @@ func TestCreelCLI(t *testing.T) {
 		})
 
 		t.Run("a daemon that answers shows true, one that does not shows false and none is started", func(t *testing.T) {
-			r := newRig(t)
-			up, down := r.addHub(t, xx), r.addHub(t, yy)
+			r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
+			up := r.peerHub(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}), xx)
+			down := r.peerHub(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}), yy)
 			up.startDaemon(t)
 			recordHubs(t, up, down)
 			byName := listed(t, runCreel(r.cwd, "hubs"))
@@ -542,8 +537,11 @@ func TestCreelCLI(t *testing.T) {
 		})
 
 		t.Run("a hub whose repository trusted_hubs lists shows it trusted, and a listed shortname, a hub with no repository or one with a forged name does not", func(t *testing.T) {
-			r := newRig(t)
-			trusted, local, bare, forged := r.addHub(t, xx), r.addHub(t, yy), r.addHub(t, "zz"), r.addHub(t, "vv")
+			r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
+			trusted := r.peerHub(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}), xx)
+			local := r.peerHub(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}), yy)
+			bare := r.peerHub(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}), "zz")
+			forged := r.peerHub(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}), "vv")
 			gitkit.Git(t, trusted.hub.PrimeWorktree(), "remote", "set-url", "origin", "git@github.com:Owner/xx-repo.git")
 			gitkit.Git(t, bare.hub.PrimeWorktree(), "remote", "remove", "origin")
 			gitkit.Git(t, forged.hub.PrimeWorktree(), "remote", "set-url", "origin", "git@github.com:Owner/(other hub, trusted orch).git")
@@ -564,8 +562,9 @@ func TestCreelCLI(t *testing.T) {
 		})
 
 		t.Run("a hub whose shortname record is gone is not listed", func(t *testing.T) {
-			r := newRig(t)
-			gone, kept := r.addHub(t, xx), r.addHub(t, yy)
+			r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
+			gone := r.peerHub(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}), xx)
+			kept := r.peerHub(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}), yy)
 			recordHubs(t, gone, kept)
 			if err := os.Remove(filepath.Join(fabriclayout.BoltDir(gone.hub.Path), fabriclayout.ShortnameFileName)); err != nil {
 				t.Fatalf("Remove(shortname record) = %v", err)
@@ -602,7 +601,7 @@ func TestCreelCLI(t *testing.T) {
 		}
 		for _, tt := range refusals {
 			t.Run(tt.name, func(t *testing.T) {
-				r := newRig(t)
+				r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 				tt.setup(t, r)
 				run := runCreel(r.cwd, "hubs")
 				if run.code != 1 {
@@ -618,8 +617,8 @@ func TestCreelCLI(t *testing.T) {
 	})
 
 	t.Run("a post from a strand reaches a strand of another hub, whose read shows the stamp and whose reply ends the sender's wait", func(t *testing.T) {
-		r := newRig(t)
-		other := r.addHub(t, "xx")
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
+		other := r.peerHub(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}), "xx")
 		sender, receiver := r.name("alpha:driver"), other.name("beta:driver")
 		for hub, name := range map[*rig]string{r: sender, other: receiver} {
 			inPane := creelfake.LiveStrand(name)
@@ -660,50 +659,136 @@ func TestCreelCLI(t *testing.T) {
 		}
 	})
 
-	t.Run("a subdirectory of a hub worktree passes the mode resolver's refusal through", func(t *testing.T) {
-		r := newRig(t)
-		sub := filepath.Join(r.cwd, "sub")
-		if err := os.MkdirAll(sub, 0o755); err != nil {
-			t.Fatalf("MkdirAll(%q) = %v", sub, err)
-		}
-		_, _, want := preflight.ResolveMode(sub)
-		if want == nil {
-			t.Fatal("ResolveMode of a hub subdirectory = nil error; the fixture does not exercise the refusal")
-		}
-		run := runCreel(sub, "inbox")
-		if run.code != 1 || run.errorText() != want.Error() {
-			t.Errorf("creel inbox in a hub subdirectory = (%d, %q); want exit 1 with %q", run.code, run.errorText(), want.Error())
-		}
-	})
-
-	t.Run("daemon refuses an absent and a relative hub path", func(t *testing.T) {
-		r := newRig(t)
-		for _, args := range [][]string{{"daemon"}, {"daemon", "--hub-path", "relative/hub"}} {
-			run := runCreel(r.cwd, args...)
-			if run.code == 0 || !strings.Contains(run.raw, "hub-path") {
-				t.Errorf("creel %v = (%d, %q); want a refusal naming --hub-path", args, run.code, run.raw)
-			}
-		}
-	})
-
-	t.Run("daemon beside a live daemon exits 0 with its message", func(t *testing.T) {
-		// runDaemon redirects the process-global logger, so the capture restores it.
-		logcapture.Capture(t)
-		r := newRig(t)
+	// The steps of this group share one hub and daemon, and run in order.
+	// Each names strands of its own and asserts no message id and no empty log.
+	// None sets a daemon option, a delivery-wide fault or a clock wait.
+	t.Run("on one shared hub and daemon", func(t *testing.T) {
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 		r.startDaemon(t)
-		var stderr lockedBuffer
-		run := runCreelSplit(r.cwd, &stderr, "daemon", "--hub-path", r.hub.Path)
-		if run.code != 0 || !strings.Contains(run.raw, "another daemon") {
-			t.Errorf("creel daemon beside a live daemon = (%d, %q); want exit 0 saying another daemon serves the hub", run.code, run.raw)
-		}
-		if !strings.HasPrefix(stderr.String(), fmt.Sprintf("creel daemon start pid=%d at=", os.Getpid())) {
-			t.Errorf("daemon stderr = %q; want it to open with the start header of pid %d", stderr.String(), os.Getpid())
+
+		t.Run("a subdirectory of a hub worktree passes the mode resolver's refusal through", func(t *testing.T) {
+			sub := filepath.Join(r.cwd, "sub")
+			if err := os.MkdirAll(sub, 0o755); err != nil {
+				t.Fatalf("MkdirAll(%q) = %v", sub, err)
+			}
+			_, _, want := preflight.ResolveMode(sub)
+			if want == nil {
+				t.Fatal("ResolveMode of a hub subdirectory = nil error; the fixture does not exercise the refusal")
+			}
+			run := runCreel(sub, "inbox")
+			if run.code != 1 || run.errorText() != want.Error() {
+				t.Errorf("creel inbox in a hub subdirectory = (%d, %q); want exit 1 with %q", run.code, run.errorText(), want.Error())
+			}
+		})
+
+		t.Run("daemon refuses an absent and a relative hub path", func(t *testing.T) {
+			for _, args := range [][]string{{"daemon"}, {"daemon", "--hub-path", "relative/hub"}} {
+				run := runCreel(r.cwd, args...)
+				if run.code == 0 || !strings.Contains(run.raw, "hub-path") {
+					t.Errorf("creel %v = (%d, %q); want a refusal naming --hub-path", args, run.code, run.raw)
+				}
+			}
+		})
+
+		t.Run("daemon beside a live daemon exits 0 with its message", func(t *testing.T) {
+			// runDaemon redirects the process-global logger, so the capture restores it.
+			logcapture.Capture(t)
+			var stderr lockedBuffer
+			run := runCreelSplit(r.cwd, &stderr, "daemon", "--hub-path", r.hub.Path)
+			if run.code != 0 || !strings.Contains(run.raw, "another daemon") {
+				t.Errorf("creel daemon beside a live daemon = (%d, %q); want exit 0 saying another daemon serves the hub", run.code, run.raw)
+			}
+			if !strings.HasPrefix(stderr.String(), fmt.Sprintf("creel daemon start pid=%d at=", os.Getpid())) {
+				t.Errorf("daemon stderr = %q; want it to open with the start header of pid %d", stderr.String(), os.Getpid())
+			}
+		})
+
+		t.Run("the group help and the post help both carry the reply rule", func(t *testing.T) {
+			for _, args := range [][]string{{"--help"}, {"post", "--help"}} {
+				run := runCreel(r.cwd, args...)
+				for _, want := range []string{"lym creel post --reply <id>", "EXTERNAL"} {
+					if !strings.Contains(run.raw, want) {
+						t.Errorf("creel %v printed %q; want it to hold %q", args, run.raw, want)
+					}
+				}
+			}
+		})
+
+		t.Run("read into an output that cannot be written exits non-zero and acknowledges nothing", func(t *testing.T) {
+			alpha := r.asStrand(t, creelfake.LiveStrand(r.name("read:driver")))
+
+			var emptyStderr lockedBuffer
+			if code := runCreelInto(r.cwd, failingWriter{}, &emptyStderr, "read"); code != 1 || !strings.HasPrefix(emptyStderr.String(), "creel: ") {
+				t.Errorf("creel read of nothing unread into a failing writer = (%d, %q); want exit 1 and a creel: line on stderr", code, emptyStderr.String())
+			}
+			if post := runCreel(r.cwd, "post", alpha, "note to self"); post.code != 0 {
+				t.Fatalf("creel post = (%d, %q); want exit 0", post.code, post.raw)
+			}
+			var messageStderr lockedBuffer
+			code := runCreelInto(r.cwd, failingWriter{}, &messageStderr, "read")
+			if text := messageStderr.String(); code != 1 || !strings.HasPrefix(text, "creel: ") || !strings.Contains(text, "write refused") || !strings.Contains(text, "unread") {
+				t.Errorf("creel read of a message into a failing writer = (%d, %q); want exit 1 and a creel: line holding the write's error and unread", code, text)
+			}
+			// The daemon releases the dropped read's reservation only once it sees the connection close, so the retry runs under a real-time deadline.
+			deadline := time.Now().Add(10 * time.Second)
+			for {
+				read := runCreel(r.cwd, "read", "--envelope")
+				if messages, _ := read.fields["messages"].([]any); read.code == 0 && len(messages) == 1 && strings.Contains(read.raw, "note to self") {
+					return
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("creel read after the failed write = (%d, %q); want the message still unread", read.code, read.raw)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		})
+
+		t.Run("a refusal into an output that cannot be written prints the creel: prefix once", func(t *testing.T) {
+			r.delivery.SetStrands(creelfake.LiveStrand(r.name("refusal:driver")))
+			plainRepo := t.TempDir()
+			gitkit.Git(t, plainRepo, "init", "-b", "main")
+
+			tests := []struct {
+				name string
+				cwd  string
+				args []string
+			}{
+				{"UnknownReceiver", r.cwd, []string{"post", r.name("nobody:driver"), "text"}},
+				{"ExternalInbox", r.cwd, []string{"inbox"}},
+				{"NeedsAHub", plainRepo, []string{"inbox"}},
+				{"PostArguments", r.cwd, []string{"post", "text"}},
+			}
+			for _, tt := range tests {
+				var stderr lockedBuffer
+				code := runCreelInto(tt.cwd, failingWriter{}, &stderr, tt.args...)
+				line := strings.TrimSuffix(stderr.String(), "\n")
+				if code != 1 || strings.Contains(line, "\n") || !strings.HasPrefix(line, "creel: ") || strings.Count(line, "creel: ") != 1 {
+					t.Errorf("%s: creel %v into a failing writer = (%d, %q); want exit 1 and one line opening with creel: once", tt.name, tt.args, code, stderr.String())
+				}
+			}
+		})
+
+		// The refusal rests on the daemon's Linux peer walk, so the row exists on Linux only.
+		if runtime.GOOS == "linux" {
+			t.Run("a program client in a non-orch strand's pane is refused with an error matching ErrProgramClaimInStrandPane", func(t *testing.T) {
+				strand := creelfake.LiveStrand(r.name("claim:driver"))
+				strand.PanePID = os.Getpid()
+				r.delivery.SetStrands(strand)
+				program, err := NewProgramClient(r.hub.Location, "BATTEN")
+				if err != nil {
+					t.Fatalf("NewProgramClient() = %v", err)
+				}
+				err = program.ReadAll(func([]creelengine.Message) error { return nil })
+				if !errors.Is(err, creelengine.ErrProgramClaimInStrandPane) {
+					t.Errorf("ReadAll() from a non-orch strand's pane = %v; want an error matching ErrProgramClaimInStrandPane", err)
+				}
+			})
 		}
 	})
 
 	t.Run("a daemon whose journal has a malformed middle line exits non-zero with its start header and a pid-tagged error line on stderr", func(t *testing.T) {
 		logcapture.Capture(t)
-		r := newRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 		const posted = `{"event":"posted","at":"2026-10-01T11:00:00Z","id":%d,"from":"ly:BATTEN","to":"ly:alpha:driver","kind":"inject","body":"/clear","ttl_s":600}`
 		if err := os.MkdirAll(r.geometry.JournalDir, 0o755); err != nil {
 			t.Fatalf("MkdirAll() = %v", err)
@@ -742,7 +827,7 @@ func TestCreelCLI(t *testing.T) {
 	})
 
 	t.Run("a verb with no daemon fails after the capped retries naming the socket", func(t *testing.T) {
-		r := newRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 		done := make(chan struct{})
 		defer close(done)
 		go r.clientClock.AutoAdvance(done)
@@ -753,7 +838,7 @@ func TestCreelCLI(t *testing.T) {
 	})
 
 	t.Run("post refuses a wrong form before any call, naming the three forms or the way forward", func(t *testing.T) {
-		r := newRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 		tests := []struct {
 			args []string
 			want string
@@ -776,7 +861,7 @@ func TestCreelCLI(t *testing.T) {
 	})
 
 	t.Run("post --parent posts to the parent orch of the caller's worktree and refuses when none is recorded", func(t *testing.T) {
-		r := newRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 		hubforge.AddPairWith(t, r.hub, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
 		beam, err := lymcwd.ResolveWorktree(r.hub.PairCodeWorktree("b"))
 		if err != nil {
@@ -819,7 +904,7 @@ func TestCreelCLI(t *testing.T) {
 
 	// Not parallel: it sets LYM_TENTED.
 	t.Run("a tented post --parent is resolved by the daemon and the client reads no liveness", func(t *testing.T) {
-		r := newRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 		hubforge.AddPairWith(t, r.hub, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
 		beam, err := lymcwd.ResolveWorktree(r.hub.PairCodeWorktree("b"))
 		if err != nil {
@@ -847,7 +932,7 @@ func TestCreelCLI(t *testing.T) {
 	})
 
 	t.Run("post --parent from a run goes to its dobby's run relay, carries the orch as its fallback and holds the asker", func(t *testing.T) {
-		r := newRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 		hubforge.AddPairWith(t, r.hub, "t", fabricengine.AddOptions{SkipPush: true})
 		taskDir := r.hub.PairCodeWorktree("t")
 		levelPath := configengine.ConfigFile(taskDir, "beam")
@@ -929,7 +1014,7 @@ func TestCreelCLI(t *testing.T) {
 	})
 
 	t.Run("post --interrupt is refused with --reply, and to a marked strand answers its id and interrupted", func(t *testing.T) {
-		r := newRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 		alpha := r.name("alpha:driver")
 		r.delivery.SetStrands(creelfake.HookStrand(alpha))
 		r.startDaemon(t)
@@ -948,7 +1033,7 @@ func TestCreelCLI(t *testing.T) {
 	})
 
 	t.Run("post answers receiver_live and warns on stderr of a receiver that is not live, naming how to start it", func(t *testing.T) {
-		r := newRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 		alpha := r.name("alpha:driver")
 		beta := r.name("beta:driver")
 		r.delivery.SetStrands(creelfake.LiveStrand(alpha), creelfake.DormantStrand(beta))
@@ -980,7 +1065,7 @@ func TestCreelCLI(t *testing.T) {
 	})
 
 	t.Run("post --expect-reply marks the message for its receiver, a reply's log entry names the id it answers, and --reply refuses the flag", func(t *testing.T) {
-		r := newRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 		alpha := r.name("alpha:driver")
 		t.Setenv(agentname.StrandNameEnv, alpha)
 		strand := creelfake.LiveStrand(alpha)
@@ -1001,8 +1086,8 @@ func TestCreelCLI(t *testing.T) {
 			t.Fatalf("creel post --expect-reply = (%d, %q); want exit 0 with message 1", post.code, post.raw)
 		}
 		posted := runCreel(r.cwd, "log", "--id", "1").fields["log"].([]any)[0].(map[string]any)
-		if posted["event"] != "posted" || posted["expect_reply"] != true {
-			t.Errorf("creel log --id 1 first entry = %v; want the posted event with expect_reply true", posted)
+		if posted["event"] != "posted" || posted["kind"] != "mail" || posted["expect_reply"] != true {
+			t.Errorf("creel log --id 1 first entry = %v; want the posted mail event with expect_reply true", posted)
 		}
 		read := runCreel(r.cwd, "read", "--envelope")
 		messages, _ := read.fields["messages"].([]any)
@@ -1020,7 +1105,9 @@ func TestCreelCLI(t *testing.T) {
 	})
 
 	t.Run("post --wait-reply on a message its holder reads and never answers exits 1 unanswered after two chases, and the log shows their numbers", func(t *testing.T) {
-		r, alpha := newHookRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
+		alpha := r.asStrand(t, creelfake.HookStrand(r.name("alpha:driver")))
+		r.startDaemon(t)
 		waiting := runAsync(r.cwd, "post", "--wait-reply", alpha, "question")
 		r.awaitLogged(t, "question")
 		if read := runCreel(r.cwd, "read"); read.code != 0 {
@@ -1076,20 +1163,8 @@ func TestCreelCLI(t *testing.T) {
 		}
 	})
 
-	t.Run("the group help and the post help both carry the reply rule", func(t *testing.T) {
-		r := newRig(t)
-		for _, args := range [][]string{{"--help"}, {"post", "--help"}} {
-			run := runCreel(r.cwd, args...)
-			for _, want := range []string{"lym creel post --reply <id>", "EXTERNAL"} {
-				if !strings.Contains(run.raw, want) {
-					t.Errorf("creel %v printed %q; want it to hold %q", args, run.raw, want)
-				}
-			}
-		}
-	})
-
 	t.Run("as EXTERNAL the posting and waiting verbs report their outcomes", func(t *testing.T) {
-		r := newRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 		alpha, beta := r.name("alpha:driver"), r.name("beta:driver")
 		r.delivery.SetStrands(creelfake.LiveStrand(alpha), creelfake.LiveStrand(beta))
 		r.startDaemon(t)
@@ -1144,7 +1219,7 @@ func TestCreelCLI(t *testing.T) {
 	})
 
 	t.Run("a waiting inject hears the stall on stderr and an expired answer carries it", func(t *testing.T) {
-		r := newRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 		alpha := r.name("alpha:driver")
 		r.delivery.SetStrands(creelfake.LiveStrand(alpha))
 		r.delivery.SetStall(alpha, creelengine.StallDraft)
@@ -1175,7 +1250,7 @@ func TestCreelCLI(t *testing.T) {
 	})
 
 	t.Run("a timed-out waiting inject carries the last stall beside the timeout", func(t *testing.T) {
-		r := newRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 		alpha := r.name("alpha:driver")
 		r.delivery.SetStrands(creelfake.LiveStrand(alpha))
 		r.delivery.SetStall(alpha, creelengine.StallTooShort)
@@ -1199,53 +1274,8 @@ func TestCreelCLI(t *testing.T) {
 		}
 	})
 
-	t.Run("log shows a stalled event with its receiver and reason", func(t *testing.T) {
-		r := newRig(t)
-		alpha := r.name("alpha:driver")
-		r.delivery.SetStrands(creelfake.LiveStrand(alpha))
-		r.delivery.SetStall(alpha, creelengine.StallTooShort)
-		r.startDaemon(t)
-
-		if inject := runCreel(r.cwd, "inject", alpha, "/clear"); inject.code != 0 {
-			t.Fatalf("creel inject = (%d, %q); want exit 0", inject.code, inject.raw)
-		}
-		r.awaitLogged(t, "stalled")
-		var stalled []map[string]any
-		entries, _ := runCreel(r.cwd, "log").fields["log"].([]any)
-		for _, entry := range entries {
-			if fields, _ := entry.(map[string]any); fields["event"] == "stalled" {
-				stalled = append(stalled, fields)
-			}
-		}
-		if len(stalled) != 1 || stalled[0]["to"] != alpha || stalled[0]["reason"] != string(creelengine.StallTooShort) {
-			t.Errorf("creel log stalled events = %v; want one to %s with reason %q", stalled, alpha, creelengine.StallTooShort)
-		}
-	})
-
-	t.Run("log --id prints a carried entry's kind", func(t *testing.T) {
-		r := newRig(t)
-		alpha, beta := r.name("alpha:driver"), r.name("beta:driver")
-		r.delivery.SetStrands(creelfake.LiveStrand(alpha), creelfake.DormantStrand(beta))
-		if err := os.MkdirAll(r.geometry.JournalDir, 0o755); err != nil {
-			t.Fatalf("MkdirAll() = %v", err)
-		}
-		carried := fmt.Sprintf(`{"event":"carried","at":"2026-10-01T11:00:00Z","of":"posted","id":1,"from":%q,"to":%q,"body":"old mail","orig_at":"2026-09-20T11:00:00Z"}`, alpha, beta)
-		if err := os.WriteFile(filepath.Join(r.geometry.JournalDir, "2026-10-01.jsonl"), []byte(carried+"\n"), 0o644); err != nil {
-			t.Fatalf("WriteFile() = %v", err)
-		}
-		r.startDaemon(t)
-
-		entries, _ := runCreel(r.cwd, "log", "--id", "1").fields["log"].([]any)
-		if len(entries) != 1 {
-			t.Fatalf("creel log --id 1 listed %d entries; want the carried one", len(entries))
-		}
-		if fields, _ := entries[0].(map[string]any); fields["event"] != "carried" || fields["kind"] != "mail" {
-			t.Errorf("creel log --id 1 entry = %v; want event carried with kind mail", entries[0])
-		}
-	})
-
 	t.Run("as a strand read prints the messages as text, or as JSON with --envelope, and acknowledges them", func(t *testing.T) {
-		r := newRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 		alpha := r.name("alpha:driver")
 		t.Setenv(agentname.StrandNameEnv, alpha)
 		strand := creelfake.LiveStrand(alpha)
@@ -1282,7 +1312,7 @@ func TestCreelCLI(t *testing.T) {
 	})
 
 	t.Run("mail from another hub reads with trust and sending fields beside a bare from, and the log shows the sending hub and its id", func(t *testing.T) {
-		r := newRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 		alpha := r.name("alpha:driver")
 		t.Setenv(agentname.StrandNameEnv, alpha)
 		strand := creelfake.LiveStrand(alpha)
@@ -1319,7 +1349,9 @@ func TestCreelCLI(t *testing.T) {
 	})
 
 	t.Run("as a strand hook-read prints its mail as the engine's hook output, nothing when none is left, and refuses to stderr", func(t *testing.T) {
-		r, alpha := newHookRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
+		alpha := r.asStrand(t, creelfake.HookStrand(r.name("alpha:driver")))
+		r.startDaemon(t)
 
 		for _, body := range []string{"first\nline", "second"} {
 			if post := runCreel(r.cwd, "post", alpha, body); post.code != 0 {
@@ -1340,52 +1372,10 @@ func TestCreelCLI(t *testing.T) {
 		}
 	})
 
-	t.Run("hook-read on a Stop hands out one budgeted block per claim, and exits 1 printing nothing with no mail", func(t *testing.T) {
-		r, alpha := newHookRig(t)
-		bodies := []string{strings.Repeat("a", 5000), strings.Repeat("b", 5000)}
-		for _, body := range bodies {
-			if post := runCreel(r.cwd, "post", alpha, body); post.code != 0 {
-				t.Fatalf("creel post = (%d, %q); want exit 0", post.code, post.raw)
-			}
-		}
-		var stderr bytes.Buffer
-		first := runCreelHook(r.cwd, stopInput, &stderr, "hook-read", "claude")
-		if want := hookBlock(t, shuttleengine.HookEventStop, hookLine(1, alpha, bodies[0])); first.code != 0 || first.raw != want {
-			t.Fatalf("first Stop = (%d, %q); want exit 0 with the block of the first message", first.code, first.raw)
-		}
-		second := runCreelHook(r.cwd, stopActiveInput, &stderr, "hook-read", "claude")
-		if want := hookBlock(t, shuttleengine.HookEventStop, hookLine(2, alpha, bodies[1])); second.code != 0 || second.raw != want {
-			t.Fatalf("Stop with stop_hook_active = (%d, %q); want exit 0 with the block of the second message", second.code, second.raw)
-		}
-		if empty := runCreelHook(r.cwd, stopInput, &stderr, "hook-read", "claude"); empty.code != 1 || empty.raw != "" || stderr.Len() != 0 {
-			t.Errorf("Stop with no mail = (%d, %q, stderr %q); want exit 1 printing nothing on either stream", empty.code, empty.raw, stderr.String())
-		}
-	})
-
-	t.Run("hook-read after a tool call hands out whole lines up to the claim budget and the next call the one left", func(t *testing.T) {
-		r, alpha := newHookRig(t)
-		firstPrefix, secondPrefix := hookLine(1, alpha, ""), hookLine(2, alpha, "")
-		firstBody := strings.Repeat("a", 4000)
-		// The two lines and the newline between them fill the 8 KiB budget exactly.
-		secondBody := strings.Repeat("b", 8<<10-1-len(firstPrefix)-len(firstBody)-len(secondPrefix))
-		bodies := []string{firstBody, secondBody, "beyond the budget"}
-		for _, body := range bodies {
-			if post := runCreel(r.cwd, "post", alpha, body); post.code != 0 {
-				t.Fatalf("creel post = (%d, %q); want exit 0", post.code, post.raw)
-			}
-		}
-		var stderr bytes.Buffer
-		want := hookBlock(t, shuttleengine.HookEventToolBoundary, hookLine(1, alpha, bodies[0])+"\n"+hookLine(2, alpha, bodies[1]))
-		if got := runCreelHook(r.cwd, postToolUseInput, &stderr, "hook-read", "claude"); got.code != 0 || got.raw != want {
-			t.Fatalf("first call = (%d, %d bytes); want exit 0 with the block of the two lines that fill the budget", got.code, len(got.raw))
-		}
-		if got, want := runCreelHook(r.cwd, postToolUseInput, &stderr, "hook-read", "claude"), hookBlock(t, shuttleengine.HookEventToolBoundary, hookLine(3, alpha, bodies[2])); got.code != 0 || got.raw != want {
-			t.Errorf("next call = (%d, %q); want exit 0 with the block of the one left", got.code, got.raw)
-		}
-	})
-
 	t.Run("hook-read from a subagent claims nothing and leaves the mail for the main thread, and refuses another event", func(t *testing.T) {
-		r, alpha := newHookRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
+		alpha := r.asStrand(t, creelfake.HookStrand(r.name("alpha:driver")))
+		r.startDaemon(t)
 		if post := runCreel(r.cwd, "post", alpha, "mail"); post.code != 0 {
 			t.Fatalf("creel post = (%d, %q); want exit 0", post.code, post.raw)
 		}
@@ -1406,7 +1396,9 @@ func TestCreelCLI(t *testing.T) {
 	})
 
 	t.Run("after a ring hook-read shows the echo to the operator alone, ahead of any mail", func(t *testing.T) {
-		r, alpha := newHookRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
+		alpha := r.asStrand(t, creelfake.HookStrand(r.name("alpha:driver")))
+		r.startDaemon(t)
 		if post := runCreel(r.cwd, "post", alpha, "mail"); post.code != 0 {
 			t.Fatalf("creel post = (%d, %q); want exit 0", post.code, post.raw)
 		}
@@ -1442,7 +1434,9 @@ func TestCreelCLI(t *testing.T) {
 	})
 
 	t.Run("hook-wait rings a strand as exit 2 with its mail, and a subagent or a refused call exits 0 printing nothing", func(t *testing.T) {
-		r, alpha := newHookRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
+		alpha := r.asStrand(t, creelfake.HookStrand(r.name("alpha:driver")))
+		r.startDaemon(t)
 		if post := runCreel(r.cwd, "post", alpha, "mail"); post.code != 0 {
 			t.Fatalf("creel post = (%d, %q); want exit 0", post.code, post.raw)
 		}
@@ -1478,56 +1472,10 @@ func TestCreelCLI(t *testing.T) {
 		}
 	})
 
-	t.Run("hook-wait with no daemon to reach exits 0 printing nothing", func(t *testing.T) {
-		r := newRig(t)
-		done := make(chan struct{})
-		defer close(done)
-		go r.clientClock.AutoAdvance(done)
-		t.Setenv(agentname.StrandNameEnv, r.name("alpha:driver"))
-		var stderr lockedBuffer
-		if got := awaitRun(t, runHookAsync(r.cwd, postToolUseInput, &stderr, "hook-wait", "claude")); got.code != 0 || got.raw != "" || stderr.String() != "" {
-			t.Errorf("hook-wait with no daemon = (%d, %q, stderr %q); want exit 0 printing nothing", got.code, got.raw, stderr.String())
-		}
-	})
-
-	t.Run("a hook-wait superseded by a newer one of the strand exits 0 printing nothing", func(t *testing.T) {
-		r, alpha := newHookRig(t)
-		// A running turn keeps the daemon from ringing, and each registration wakes the worker, whose probe reads the turn.
-		r.delivery.SetTurn(alpha, true, time.Time{})
-		if post := runCreel(r.cwd, "post", alpha, "mail"); post.code != 0 {
-			t.Fatalf("creel post = (%d, %q); want exit 0", post.code, post.raw)
-		}
-		r.clock.AwaitWaitsWhere(1, isProbeWait)
-		var older, newer lockedBuffer
-		start := func(stderr *lockedBuffer) <-chan cliRun {
-			probes := r.delivery.IdleCalls(alpha)
-			results := runHookAsync(r.cwd, postToolUseInput, stderr, "hook-wait", "claude")
-			deadline := time.Now().Add(10 * time.Second)
-			for r.delivery.IdleCalls(alpha) == probes {
-				if time.Now().After(deadline) {
-					t.Fatal("the daemon did not probe after the waiter registered")
-				}
-				time.Sleep(time.Millisecond)
-			}
-			return results
-		}
-		olderResults := start(&older)
-		newerResults := start(&newer)
-		if got := awaitRun(t, olderResults); got.code != 0 || got.raw != "" || older.String() != "" {
-			t.Errorf("superseded hook-wait = (%d, %q, stderr %q); want exit 0 printing nothing", got.code, got.raw, older.String())
-		}
-		r.delivery.SetTurn(alpha, false, time.Time{})
-		if post := runCreel(r.cwd, "post", alpha, "more mail"); post.code != 0 {
-			t.Fatalf("creel post = (%d, %q); want exit 0", post.code, post.raw)
-		}
-		want := hookLine(1, alpha, "mail") + "\n" + hookLine(2, alpha, "more mail") + "\n"
-		if got := awaitRun(t, newerResults); got.code != 2 || newer.String() != want {
-			t.Errorf("the newer hook-wait = (%d, %q, stderr %q); want it still waiting, then rung with exit 2 and %q", got.code, got.raw, newer.String(), want)
-		}
-	})
-
 	t.Run("hook-wait whose stderr refuses the lines exits 0 and leaves the mail unread", func(t *testing.T) {
-		r, alpha := newHookRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
+		alpha := r.asStrand(t, creelfake.HookStrand(r.name("alpha:driver")))
+		r.startDaemon(t)
 		if post := runCreel(r.cwd, "post", alpha, "mail"); post.code != 0 {
 			t.Fatalf("creel post = (%d, %q); want exit 0", post.code, post.raw)
 		}
@@ -1557,7 +1505,7 @@ func TestCreelCLI(t *testing.T) {
 	})
 
 	t.Run("log shows a reminded event with its unread ids and step and no id", func(t *testing.T) {
-		r := newRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 		alpha := r.name("alpha:driver")
 		// Posted from alpha's own pane, since only an agent strand's mail is reminded rather than carried.
 		t.Setenv(agentname.StrandNameEnv, alpha)
@@ -1592,43 +1540,8 @@ func TestCreelCLI(t *testing.T) {
 		}
 	})
 
-	t.Run("read into an output that cannot be written exits non-zero and acknowledges nothing", func(t *testing.T) {
-		r := newRig(t)
-		alpha := r.name("alpha:driver")
-		t.Setenv(agentname.StrandNameEnv, alpha)
-		strand := creelfake.LiveStrand(alpha)
-		strand.PanePID = os.Getpid()
-		r.delivery.SetStrands(strand)
-		r.startDaemon(t)
-
-		var emptyStderr lockedBuffer
-		if code := runCreelInto(r.cwd, failingWriter{}, &emptyStderr, "read"); code != 1 || !strings.HasPrefix(emptyStderr.String(), "creel: ") {
-			t.Errorf("creel read of nothing unread into a failing writer = (%d, %q); want exit 1 and a creel: line on stderr", code, emptyStderr.String())
-		}
-		if post := runCreel(r.cwd, "post", alpha, "note to self"); post.code != 0 {
-			t.Fatalf("creel post = (%d, %q); want exit 0", post.code, post.raw)
-		}
-		var messageStderr lockedBuffer
-		code := runCreelInto(r.cwd, failingWriter{}, &messageStderr, "read")
-		if text := messageStderr.String(); code != 1 || !strings.HasPrefix(text, "creel: ") || !strings.Contains(text, "write refused") || !strings.Contains(text, "unread") {
-			t.Errorf("creel read of a message into a failing writer = (%d, %q); want exit 1 and a creel: line holding the write's error and unread", code, text)
-		}
-		// The daemon releases the dropped read's reservation only once it sees the connection close, so the retry runs under a real-time deadline.
-		deadline := time.Now().Add(10 * time.Second)
-		for {
-			read := runCreel(r.cwd, "read", "--envelope")
-			if messages, _ := read.fields["messages"].([]any); read.code == 0 && len(messages) == 1 && strings.Contains(read.raw, "note to self") {
-				return
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("creel read after the failed write = (%d, %q); want the message still unread", read.code, read.raw)
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-	})
-
 	t.Run("a waiting verb's envelope that cannot be written keeps its exit code and goes to stderr", func(t *testing.T) {
-		r := newRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 		alpha := r.name("alpha:driver")
 		beta := r.name("beta:driver")
 		r.delivery.SetStrands(creelfake.LiveStrand(alpha), creelfake.LiveStrand(beta))
@@ -1734,7 +1647,7 @@ func TestCreelCLI(t *testing.T) {
 	})
 
 	t.Run("a verb whose answer cannot be written exits 1 with one creel: line naming what it did", func(t *testing.T) {
-		r := newRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 		alpha, beta := r.name("alpha:driver"), r.name("beta:driver")
 		r.delivery.SetStrands(creelfake.LiveStrand(alpha), creelfake.LiveStrand(beta))
 		r.startDaemon(t)
@@ -1823,36 +1736,8 @@ func TestCreelCLI(t *testing.T) {
 		wantLine([]string{"forward", fmt.Sprint(pass.fields["id"]), beta}, "creel: the forward took effect, but its answer could not be written: write refused")
 	})
 
-	t.Run("a refusal into an output that cannot be written prints the creel: prefix once", func(t *testing.T) {
-		r := newRig(t)
-		alpha := r.name("alpha:driver")
-		r.delivery.SetStrands(creelfake.LiveStrand(alpha))
-		r.startDaemon(t)
-		plainRepo := t.TempDir()
-		gitkit.Git(t, plainRepo, "init", "-b", "main")
-
-		tests := []struct {
-			name string
-			cwd  string
-			args []string
-		}{
-			{"UnknownReceiver", r.cwd, []string{"post", r.name("nobody:driver"), "text"}},
-			{"ExternalInbox", r.cwd, []string{"inbox"}},
-			{"NeedsAHub", plainRepo, []string{"inbox"}},
-			{"PostArguments", r.cwd, []string{"post", "text"}},
-		}
-		for _, tt := range tests {
-			var stderr lockedBuffer
-			code := runCreelInto(tt.cwd, failingWriter{}, &stderr, tt.args...)
-			line := strings.TrimSuffix(stderr.String(), "\n")
-			if code != 1 || strings.Contains(line, "\n") || !strings.HasPrefix(line, "creel: ") || strings.Count(line, "creel: ") != 1 {
-				t.Errorf("%s: creel %v into a failing writer = (%d, %q); want exit 1 and one line opening with creel: once", tt.name, tt.args, code, stderr.String())
-			}
-		}
-	})
-
 	t.Run("read shows the receiver a message was returned from", func(t *testing.T) {
-		r := newRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 		alpha, beta := r.name("alpha:driver"), r.name("beta:driver")
 		t.Setenv(agentname.StrandNameEnv, alpha)
 		strand := creelfake.LiveStrand(alpha)
@@ -1965,26 +1850,11 @@ func TestCreelCLI(t *testing.T) {
 		}
 	})
 
-	// The Go client rows make the test process the pane of the hub's orch strand.
-	// Only that pane may also claim a program name.
-	orchRig := func(t *testing.T) (r *rig, orch string, location *lymcwd.Location) {
-		t.Helper()
-		r = newRig(t)
-		orch = r.name("orch")
-		t.Setenv(agentname.StrandNameEnv, orch)
-		strand := creelfake.LiveStrand(orch)
-		strand.PanePID = os.Getpid()
-		r.delivery.SetStrands(strand)
-		r.startDaemon(t)
-		location, err := lymcwd.Resolve(r.cwd)
-		if err != nil {
-			t.Fatalf("Resolve(%q) = %v", r.cwd, err)
-		}
-		return r, orch, location
-	}
-
 	t.Run("a program client signs as the program whatever the environment holds and its mail reaches the strand", func(t *testing.T) {
-		r, orch, location := orchRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
+		orch := r.asStrand(t, creelfake.LiveStrand(r.name("orch")))
+		r.startDaemon(t)
+		location := r.hub.Location
 		program, err := NewProgramClient(location, "BATTEN")
 		if err != nil {
 			t.Fatalf("NewProgramClient() = %v", err)
@@ -2014,7 +1884,10 @@ func TestCreelCLI(t *testing.T) {
 	})
 
 	t.Run("a program client's command inject is typed through the delivery and the log shows its command and argument", func(t *testing.T) {
-		r, orch, location := orchRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
+		orch := r.asStrand(t, creelfake.LiveStrand(r.name("orch")))
+		r.startDaemon(t)
+		location := r.hub.Location
 		program, err := NewProgramClient(location, "TENDER")
 		if err != nil {
 			t.Fatalf("NewProgramClient() = %v", err)
@@ -2038,32 +1911,8 @@ func TestCreelCLI(t *testing.T) {
 		}
 	})
 
-	t.Run("the reply probe reports a strand's unanswered question and no question of another strand", func(t *testing.T) {
-		r, orch, location := orchRig(t)
-		worker := r.name("worker")
-		pane := creelfake.LiveStrand(orch)
-		pane.PanePID = os.Getpid()
-		r.delivery.SetStrands(pane, creelfake.LiveStrand(worker))
-		if post := runCreel(r.cwd, "post", "--expect-reply", worker, "which schema?"); post.code != 0 {
-			t.Fatalf("post --expect-reply exit = %d, output %q; want 0", post.code, post.raw)
-		}
-		probe := AwaitsReplyProbe(location, "LOOM")
-		for _, tt := range []struct {
-			strand string
-			want   bool
-		}{{orch, true}, {worker, false}} {
-			got, err := probe(tt.strand)
-			if err != nil {
-				t.Fatalf("probe(%q) = %v", tt.strand, err)
-			}
-			if got != tt.want {
-				t.Errorf("probe(%q) = %v; want %v", tt.strand, got, tt.want)
-			}
-		}
-	})
-
 	t.Run("the reply probe run from a non-orch strand pane signs as that strand and answers for it", func(t *testing.T) {
-		r := newRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 		orch, worker := r.name("orch"), r.name("worker")
 		t.Setenv(agentname.StrandNameEnv, worker)
 		pane := creelfake.LiveStrand(worker)
@@ -2087,7 +1936,10 @@ func TestCreelCLI(t *testing.T) {
 	})
 
 	t.Run("a program client's ReadAll with a failing handler leaves the reply unread for the next ReadAll", func(t *testing.T) {
-		r, orch, location := orchRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
+		orch := r.asStrand(t, creelfake.LiveStrand(r.name("orch")))
+		r.startDaemon(t)
+		location := r.hub.Location
 		program, err := NewProgramClient(location, "BATTEN")
 		if err != nil {
 			t.Fatalf("NewProgramClient() = %v", err)
@@ -2126,7 +1978,10 @@ func TestCreelCLI(t *testing.T) {
 	})
 
 	t.Run("a program client's ReadWait blocks until a post arrives, hands it to handle and acknowledges it", func(t *testing.T) {
-		r, orch, location := orchRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
+		orch := r.asStrand(t, creelfake.LiveStrand(r.name("orch")))
+		r.startDaemon(t)
+		location := r.hub.Location
 		program, err := NewProgramClient(location, "BATTEN")
 		if err != nil {
 			t.Fatalf("NewProgramClient() = %v", err)
@@ -2171,31 +2026,11 @@ func TestCreelCLI(t *testing.T) {
 		}
 	})
 
-	// The refusal rests on the daemon's Linux peer walk, so the row exists on Linux only.
-	if runtime.GOOS == "linux" {
-		t.Run("a program client in a non-orch strand's pane is refused with an error matching ErrProgramClaimInStrandPane", func(t *testing.T) {
-			r := newRig(t)
-			strand := creelfake.LiveStrand(r.name("alpha:driver"))
-			strand.PanePID = os.Getpid()
-			r.delivery.SetStrands(strand)
-			r.startDaemon(t)
-			location, err := lymcwd.Resolve(r.cwd)
-			if err != nil {
-				t.Fatalf("Resolve(%q) = %v", r.cwd, err)
-			}
-			program, err := NewProgramClient(location, "BATTEN")
-			if err != nil {
-				t.Fatalf("NewProgramClient() = %v", err)
-			}
-			err = program.ReadAll(func([]creelengine.Message) error { return nil })
-			if !errors.Is(err, creelengine.ErrProgramClaimInStrandPane) {
-				t.Errorf("ReadAll() from a non-orch strand's pane = %v; want an error matching ErrProgramClaimInStrandPane", err)
-			}
-		})
-	}
-
 	t.Run("a program client's withdraw removes its queued inject and the log names the reason", func(t *testing.T) {
-		r, orch, location := orchRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
+		orch := r.asStrand(t, creelfake.LiveStrand(r.name("orch")))
+		r.startDaemon(t)
+		location := r.hub.Location
 		r.delivery.SetIdle(orch, false)
 		program, err := NewProgramClient(location, "BATTEN")
 		if err != nil {
@@ -2215,7 +2050,10 @@ func TestCreelCLI(t *testing.T) {
 	})
 
 	t.Run("the relay's program client takes an orch's post to another machine, holds it and settles it, and the log shows the machine and Slack timestamp", func(t *testing.T) {
-		r, _, location := orchRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
+		r.asStrand(t, creelfake.LiveStrand(r.name("orch")))
+		r.startDaemon(t)
+		location := r.hub.Location
 		post := runCreel(r.cwd, "post", "osl::zz:orch", "hello over there")
 		if post.code != 0 {
 			t.Fatalf("creel post osl::zz:orch = (%d, %q); want exit 0", post.code, post.raw)
@@ -2252,7 +2090,7 @@ func TestCreelCLI(t *testing.T) {
 	})
 
 	t.Run("a post and a reply across machines pass the gate on a link that carries mail to the receiving machine, in a hub with no Slack", func(t *testing.T) {
-		r := newRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 		bridge := newSlackBridge(r.hub.Path)
 		bridge.names = func() (string, []string, error) { return "neve", nil, nil }
 		peerDirs := peerengine.UserDirs(t.TempDir())
@@ -2308,7 +2146,10 @@ func TestCreelCLI(t *testing.T) {
 	})
 
 	t.Run("the relay's program client delivers mail from another machine, and the orch's read shows its stamp, trust and sending fields", func(t *testing.T) {
-		r, orch, location := orchRig(t)
+		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
+		orch := r.asStrand(t, creelfake.LiveStrand(r.name("orch")))
+		r.startDaemon(t)
+		location := r.hub.Location
 		// Busy, so the delivery does not carry the mail into the pane and mark it read before the orch reads it.
 		r.delivery.SetIdle(orch, false)
 		relay, err := NewProgramClient(location, "SLACK")
@@ -2352,7 +2193,7 @@ func TestCreelCLI(t *testing.T) {
 			"Withdraw": func(c *GoClient) error { _, err := c.Withdraw("tst:orch"); return err },
 		}
 		for name, call := range calls {
-			r := newRig(t)
+			r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 			if err := hubgeom.MakeCreelSocketDir(r.geometry.SocketPath); err != nil {
 				t.Fatalf("%s: MakeCreelSocketDir() = %v", name, err)
 			}

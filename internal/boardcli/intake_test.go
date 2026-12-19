@@ -1,6 +1,6 @@
-// intake_test.go covers the intake handlers against an httptest server standing in for the hub's repository.
+// intake_test.go covers the intake verbs against an httptest server standing in for the hub's repository.
 // The server is reached through a hubissues.Repo, and the Board runs over a temp dir with SkipGit.
-// No test reaches real token resolution or the network, and every refusal asserts that board.json is unchanged.
+// No test reaches real token resolution or the network.
 
 package boardcli
 
@@ -14,7 +14,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/hubissues"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -232,17 +233,6 @@ func newFakeInbox(t *testing.T, issues ...fakeIssue) *fakeInbox {
 	return inbox
 }
 
-// newIntakeBoard returns a Board over a temp dir with a configured vocabulary and its board.json path.
-func newIntakeBoard(t *testing.T) (*boardengine.Board, string) {
-	t.Helper()
-	dir := t.TempDir()
-	cfg := boardengine.Config{
-		Path: dir, Readme: "Home.md", DesignPrefix: "proposal-",
-		Types: []boardengine.Label{{Name: "bug"}, {Name: "enhancement"}}, Labels: []boardengine.Label{{Name: "undecided"}}, SkipGit: true,
-	}
-	return boardengine.New(cfg), filepath.Join(dir, "board.json")
-}
-
 // readBoard returns board.json's content, or "" when it does not exist yet.
 func readBoard(t *testing.T, path string) string {
 	t.Helper()
@@ -266,18 +256,103 @@ func decodeEnvelope(t *testing.T, out *bytes.Buffer) map[string]any {
 	return envelope
 }
 
-// runHandler runs fn with a fresh buffer and returns the exit code and the decoded envelope.
-func runHandler(t *testing.T, fn func(out *bytes.Buffer) int) (int, map[string]any) {
-	t.Helper()
-	var out bytes.Buffer
-	code := fn(&out)
-	return code, decodeEnvelope(t, &out)
+// intakeRun runs one intake verb for caller and returns its exit code.
+type intakeRun func(out *bytes.Buffer, b *boardengine.Board, repo *hubissues.Repo, caller intakeCaller) int
+
+func listRun(full bool) intakeRun {
+	return func(out *bytes.Buffer, b *boardengine.Board, repo *hubissues.Repo, caller intakeCaller) int {
+		return intakeList(out, b, repo, full, caller)
+	}
 }
 
-func TestIntakeList_ExcludesPullRequestsRecordedAndClosedAcrossPages(t *testing.T) {
+func importRun(payload string) intakeRun {
+	return func(out *bytes.Buffer, b *boardengine.Board, repo *hubissues.Repo, caller intakeCaller) int {
+		return intakeImport(out, b, repo, payload, caller)
+	}
+}
+
+func closeRun(payload string) intakeRun {
+	return func(out *bytes.Buffer, b *boardengine.Board, repo *hubissues.Repo, caller intakeCaller) int {
+		return intakeClose(out, b, repo, payload, caller)
+	}
+}
+
+// startRun starts over a prime no machine owns; a row runs it only where no agent is started.
+func startRun(t *testing.T, leave intakeLeaveOut) intakeRun {
+	places := intakeGeometry{prime: &lymcwd.Location{HubPath: t.TempDir()}}
+	return func(out *bytes.Buffer, b *boardengine.Board, repo *hubissues.Repo, _ intakeCaller) int {
+		return intakeStart(out, b, repo, places, leave)
+	}
+}
+
+// unresolvedRun runs the command line args with a hub repository that does not open.
+func unresolvedRun(args ...string) intakeRun {
+	return func(out *bytes.Buffer, b *boardengine.Board, _ *hubissues.Repo, _ intakeCaller) int {
+		cmd := intakeCommand(func() *boardengine.Board { return b },
+			func() (*hubissues.Repo, error) { return nil, errors.New("no hub repository") },
+			func() (intakeGeometry, error) { return intakeGeometry{}, errors.New("no prime in this test") })
+		cmd.SetArgs(args)
+		cmd.SetOut(out)
+		return clihelp.RunRootCtx(context.Background(), cmd, out)
+	}
+}
+
+// quotedPointerComment quotes the import pointer sentence inside other text; the import keeps it.
+const quotedPointerComment = "Earlier it said: Imported into the board as `old`. Please re-check."
+
+// threadWithPointer is three comments across two fake pages: the middle one is a whole-body import pointer, which is dropped.
+var threadWithPointer = []string{"First comment.", " Imported into the board as `old-slug`.\n", quotedPointerComment}
+
+// intakeRow is one verb run over its own inbox and board.
+type intakeRow struct {
+	name      string
+	issues    []fakeIssue
+	failList  bool
+	failClose bool
+	// seed is upserted into the board before the run.
+	seed         []map[string]any
+	corruptBoard bool
+	// listing runs the verb for an intake strand over these issues; nil runs it for the operator.
+	listing          []int
+	unwritableRecord bool
+	tented           bool
+	run              intakeRun
+
+	wantCode int
+	// wantNumbers, when set, holds the issue numbers printed, and want then leaves "issues" out.
+	wantNumbers []float64
+	// want is the whole output envelope as JSON, its error left out.
+	want string
+	// wantErr lists substrings of the error of a failing run.
+	wantErr    []string
+	notPrinted []string
+	// wantMutations is the GitHub comments then closes received; empty is none.
+	wantMutations string
+	// wantGets, when set, is every per-issue request.
+	wantGets     string
+	wantWritten  bool
+	wantVerdicts map[int]bool
+	check        func(t *testing.T, b *boardengine.Board)
+}
+
+// requireEntry returns the entry named slug.
+func requireEntry(t *testing.T, b *boardengine.Board, slug string) boardengine.Task {
+	t.Helper()
+	entry, found, err := b.GetTask(slug)
+	if err != nil || !found {
+		t.Fatalf("GetTask(%s): found %v, err %v", slug, found, err)
+	}
+	return entry
+}
+
+// TestIntakeFlow runs list, import, close and start one at a time.
+// Each run is made for the operator or for the intake strand.
+// The test pins each run's output, its GitHub writes and whether it wrote the board.
+func TestIntakeFlow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	fullInbox := []fakeIssue{
+
+	listInbox := []fakeIssue{
 		{number: 1, state: "open", thread: threadWithPointer},
 		{number: 2, state: "open", pullRequest: true},
 		{number: 3, state: "closed"},
@@ -290,588 +365,281 @@ func TestIntakeList_ExcludesPullRequestsRecordedAndClosedAcrossPages(t *testing.
 		{number: 3, state: "closed"},
 		{number: 4, state: "open"},
 	}
-	failedThreadInbox := []fakeIssue{{number: 1, state: "open", thread: []string{"one"}, failThread: true}}
-	tests := []struct {
-		name         string
-		issues       []fakeIssue
-		failList     bool
-		corruptBoard bool
-		// repoErr is the error opening the hub repository returns, nil when it opens.
-		repoErr  error
-		args     []string
-		wantCode int
-		// wantNumbers is the expected issue numbers when the run succeeds.
-		wantNumbers string
-		// wantFull is whether the issue objects carry the full view.
-		wantFull bool
-		// wantErr is a substring the error message must contain, empty when the row does not check it.
-		wantErr string
-	}{
-		{"Compact", fullInbox, false, false, nil, []string{"list"}, 0, "[1 5 6]", false, ""},
-		{"Full", fullInbox, false, false, nil, []string{"list", "--full"}, 0, "[1 5 6]", true, ""},
-		{"EmptyCompact", emptyInbox, false, false, nil, []string{"list"}, 0, "[]", false, ""},
-		{"EmptyFull", emptyInbox, false, false, nil, []string{"list", "--full"}, 0, "[]", true, ""},
-		{"ListFailure", fullInbox, true, false, nil, []string{"list"}, 1, "", false, ""},
-		{"CommentListFailure", failedThreadInbox, false, false, nil, []string{"list", "--full"}, 1, "", true, "issue #1: github issue comment list failed"},
-		{"BoardLoadFailure", fullInbox, false, true, nil, []string{"list"}, 1, "", false, ""},
-		{"RepositoryUnresolved", fullInbox, false, false, errors.New("no hub repository"), []string{"list"}, 1, "", false, ""},
-		{"RepositoryUnresolvedImport", fullInbox, false, false, errors.New("no hub repository"), []string{"import", `{"issue":1,"slug":"x"}`}, 1, "", false, ""},
-		{"RepositoryUnresolvedClose", fullInbox, false, false, errors.New("no hub repository"), []string{"close", `{"issue":1,"reason":"Noise."}`}, 1, "", false, ""},
+	recordsFour := []map[string]any{{"slug": "kept", "labels": []string{"bug"}, "issues": []int{4}}}
+	refusalSeed := []map[string]any{
+		{"slug": "taken", "labels": []string{"bug"}},
+		{"slug": "held", "labels": []string{"bug"}, "status": "running · Webster"},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+	strandInbox := []fakeIssue{
+		{number: 1, state: "open", thread: []string{"Mine."}},
+		{number: 2, state: "open", labels: []string{"bug"}, thread: []string{"Theirs."}, threadAuthors: []string{"stranger"}},
+		{number: 3, state: "open"},
+	}
+	lateInbox := []fakeIssue{{number: 1, state: "open", labels: []string{"bug"}, thread: []string{"Late."}, threadAuthors: []string{"stranger"}}}
+	twoInbox := []fakeIssue{{number: 1, state: "open", labels: []string{"bug"}}, {number: 3, state: "open", labels: []string{"bug"}}}
+	outsider := []fakeIssue{{number: 19, state: "open", labels: []string{"bug"}, thread: []string{"Mine too."}, threadAuthors: []string{"stranger"}}}
+	outsiderAddedTo := []fakeIssue{{number: 19, state: "open", labels: []string{"bug"},
+		thread: []string{"Mine too.", "Added later."}, threadAuthors: []string{"stranger", "stranger"}}}
+	var flood []fakeIssue
+	for number := 1; number <= 21; number++ {
+		flood = append(flood, fakeIssue{number: number, state: "open", author: "stranger", thread: []string{"Me too."}})
+	}
+	flood = append(flood, fakeIssue{number: 22, state: "open"})
+	floodLessOne := append([]fakeIssue{}, flood...)
+	floodLessOne[0].state = "closed"
+	leaveNamed := intakeLeaveOut{LeaveOut: []int{22}, NamedWaiting: []int{21}}
+
+	unclosed := []fakeIssue{{number: 16, state: "open", labels: []string{"bug"}, body: new("See .lym/x.log."), thread: []string{"A comment."}}}
+	unclosedWant := `{"ok":false,"slug":"half-done","issue":16,"labels":["bug"],"dropped":[],"local_paths":[".lym/x.log"],` +
+		`"close":{"issue":16,"reason":"Imported into the board as ` + "`half-done`" + `.","completed":true}}`
+
+	lateRow := func(name, payload string, verb func(string) intakeRun) intakeRow {
+		return intakeRow{name: name, issues: lateInbox, listing: []int{1}, run: verb(payload), wantCode: 1,
+			want: `{"ok":false}`, wantErr: []string{"report it `waiting`"}, wantVerdicts: map[int]bool{1: true}}
+	}
+	refusedImport := func(name string, issue fakeIssue, payload, wantErr string) intakeRow {
+		return intakeRow{name: name, issues: []fakeIssue{issue}, seed: refusalSeed, run: importRun(payload), wantCode: 1,
+			want: `{"ok":false}`, wantErr: []string{wantErr}}
+	}
+
+	rows := []intakeRow{
+		{name: "ListCompact", issues: listInbox, seed: recordsFour, run: listRun(false),
+			want: `{"ok":true,"issues":[{"number":1,"title":"Issue 1"},{"number":5,"title":"Issue 5"},{"number":6,"title":"Issue 6"}]}`, wantGets: "[]"},
+		{name: "ListFull", issues: listInbox, seed: recordsFour, run: listRun(true),
+			want: `{"ok":true,"issues":[` +
+				`{"number":1,"title":"Issue 1","body":"Body 1.","labels":[],"url":"https://example.test/issues/1","created_at":"2026-01-02T03:04:05Z",` +
+				`"comments":[{"body":"First comment.","created_at":"2026-01-02T12:00:00Z"},` +
+				`{"body":"` + quotedPointerComment + `","created_at":"2026-01-04T12:00:00Z"}]},` +
+				`{"number":5,"title":"Issue 5","body":"Body 5.","labels":[],"url":"https://example.test/issues/5","created_at":"2026-01-02T03:04:05Z","comments":[]},` +
+				`{"number":6,"title":"Issue 6","body":"Body 6.","labels":["bug"],"url":"https://example.test/issues/6","created_at":"2026-01-02T03:04:05Z","comments":[]}]}`,
+			wantGets: "[/1/comments /1/comments]"},
+		{name: "ListEmptyCompact", issues: emptyInbox, seed: recordsFour, run: listRun(false), want: `{"ok":true,"issues":[]}`, wantGets: "[]"},
+		{name: "ListEmptyFull", issues: emptyInbox, seed: recordsFour, run: listRun(true), want: `{"ok":true,"issues":[]}`, wantGets: "[]"},
+		{name: "ListFailure", issues: listInbox, failList: true, run: listRun(false), wantCode: 1, want: `{"ok":false}`},
+		{name: "CommentListFailure", issues: []fakeIssue{{number: 1, state: "open", thread: []string{"one"}, failThread: true}}, run: listRun(true),
+			wantCode: 1, want: `{"ok":false}`, wantErr: []string{"issue #1: github issue comment list failed"}},
+		{name: "BoardLoadFailure", issues: listInbox, corruptBoard: true, run: listRun(false), wantCode: 1, want: `{"ok":false}`},
+		{name: "RepositoryUnresolvedList", run: unresolvedRun("list"), wantCode: 1, want: `{"ok":false}`},
+		{name: "RepositoryUnresolvedImport", run: unresolvedRun("import", `{"issue":1,"slug":"x"}`), wantCode: 1, want: `{"ok":false}`},
+		{name: "RepositoryUnresolvedClose", run: unresolvedRun("close", `{"issue":1,"reason":"Noise."}`), wantCode: 1, want: `{"ok":false}`},
+
+		{name: "ImportNewNoteCommentsAndCloses", issues: []fakeIssue{{number: 7, state: "open", labels: []string{"bug", "stray"}, thread: threadWithPointer}},
+			run:           importRun(`{"issue":7,"slug":"from-inbox"}`),
+			want:          `{"ok":true,"slug":"from-inbox","issue":7,"labels":["bug"],"dropped":["stray"]}`,
+			wantMutations: "[7: Imported into the board as `from-inbox`. 7: completed]", wantWritten: true,
+			check: func(t *testing.T, b *boardengine.Board) {
+				entry := requireEntry(t, b, "from-inbox")
+				if entry.Kind != "note" {
+					t.Errorf("kind = %q, want note", entry.Kind)
+				}
+				wantBody := "Imported from [issue #7](https://example.test/issues/7).\n\nBody 7." +
+					"\n\n## Issue comment, 2026-01-02\n\nFirst comment." +
+					"\n\n## Issue comment, 2026-01-04\n\n" + quotedPointerComment
+				if entry.Body != wantBody {
+					t.Errorf("body = %q, want %q", entry.Body, wantBody)
+				}
+			}},
+		{name: "ImportFlagsABlankBody", issues: []fakeIssue{{number: 7, state: "open", labels: []string{"bug"}, body: new("")}},
+			run:           importRun(`{"issue":7,"slug":"gap"}`),
+			want:          `{"ok":true,"slug":"gap","issue":7,"labels":["bug"],"dropped":[],"empty_body":true}`,
+			wantMutations: "[7: Imported into the board as `gap`. 7: completed]", wantWritten: true},
+		{name: "ImportFlagsLocalPaths",
+			issues:        []fakeIssue{{number: 7, state: "open", labels: []string{"bug"}, body: new("Compare `.lym/shuttle/abc/startup-capture.txt`.")}},
+			run:           importRun(`{"issue":7,"slug":"gap"}`),
+			want:          `{"ok":true,"slug":"gap","issue":7,"labels":["bug"],"dropped":[],"local_paths":[".lym/shuttle/abc/startup-capture.txt"]}`,
+			wantMutations: "[7: Imported into the board as `gap`. 7: completed]", wantWritten: true},
+		{name: "ImportFoldsIntoAnEntry", issues: []fakeIssue{{number: 8, state: "open", labels: []string{"undecided"}, thread: threadWithPointer}},
+			seed: []map[string]any{{"slug": "target", "labels": []string{"bug"}}}, run: importRun(`{"issue":8,"into":"target"}`),
+			want:          `{"ok":true,"slug":"target","issue":8,"labels":["bug","undecided"],"dropped":[]}`,
+			wantMutations: "[8: Imported into the board as `target`. 8: completed]", wantWritten: true,
+			check: func(t *testing.T, b *boardengine.Board) {
+				entry := requireEntry(t, b, "target")
+				wantTail := "\n\n### Issue comment, 2026-01-02\n\nFirst comment." +
+					"\n\n### Issue comment, 2026-01-04\n\n" + quotedPointerComment
+				if fmt.Sprint(entry.Issues) != "[8]" || !strings.Contains(entry.Body, "## From issue #8") || !strings.HasSuffix(entry.Body, wantTail) {
+					t.Errorf("entry = %+v, want the issue folded in, its body ending with %q", entry, wantTail)
+				}
+			}},
+		{name: "ImportOfARecordedIssueIsANoOp", issues: []fakeIssue{{number: 9, state: "open"}},
+			seed: []map[string]any{{"slug": "has-it", "labels": []string{"bug"}, "issues": []int{9}}},
+			run:  importRun(`{"issue":9,"slug":"again"}`), want: `{"ok":true,"recorded":["has-it"]}`},
+		refusedImport("RefusedNoTypeLabel", fakeIssue{number: 10, state: "open", labels: []string{"undecided"}}, `{"issue":10,"slug":"x"}`, "no type label"),
+		refusedImport("RefusedTakenSlug", fakeIssue{number: 11, state: "open", labels: []string{"bug"}}, `{"issue":11,"slug":"taken"}`, "already exists"),
+		refusedImport("RefusedMissingIntoTarget", fakeIssue{number: 12, state: "open"}, `{"issue":12,"into":"ghost"}`, "no entry"),
+		refusedImport("RefusedNeitherSlugNorInto", fakeIssue{number: 13, state: "open"}, `{"issue":13}`, "neither slug nor into"),
+		refusedImport("RefusedUnknownKey", fakeIssue{number: 14, state: "open"}, `{"issue":14,"slug":"x","slugg":"y"}`, "unknown field"),
+		refusedImport("RefusedPullRequest", fakeIssue{number: 15, state: "open", pullRequest: true}, `{"issue":15,"slug":"x"}`, "pull request"),
+		refusedImport("RefusedCommentFetchFails", fakeIssue{number: 18, state: "open", labels: []string{"bug"}, failThread: true},
+			`{"issue":18,"slug":"x"}`, "issue comment list failed"),
+		refusedImport("RefusedRunHeldEntry", fakeIssue{number: 17, state: "open"}, `{"issue":17,"into":"held"}`, "lym batten status held"),
+		{name: "FailedCloseReportsShortResultAndClosePayload", issues: unclosed, failClose: true, run: importRun(`{"issue":16,"slug":"half-done"}`),
+			wantCode: 1, want: unclosedWant, wantMutations: "[16: Imported into the board as `half-done`.]", wantWritten: true},
+		{name: "UnclosedImportReportsShortResultAndClosePayload", issues: unclosed, tented: true, run: importRun(`{"issue":16,"slug":"half-done"}`),
+			wantCode: 1, want: unclosedWant, wantErr: []string{"the board is written, but closing an issue of the hub's repository is a GitHub write"},
+			wantWritten: true},
+
+		{name: "OutsiderStartNamesItWaiting", issues: outsider, run: startRun(t, intakeLeaveOut{}),
+			want: `{"ok":true,"issues":[],"waiting":[19],"waiting_summary":"#19","left_out":[]}`},
+		{name: "OutsiderLeftOutByLeaveOut", issues: outsider, run: startRun(t, intakeLeaveOut{LeaveOut: []int{19}}),
+			want: `{"ok":true,"issues":[],"waiting":[],"waiting_summary":"","left_out":[{"number":19,"untrusted":true}]}`},
+		{name: "OutsiderLeftOutByNamedWaiting", issues: outsider, run: startRun(t, intakeLeaveOut{NamedWaiting: []int{19}}),
+			want: `{"ok":true,"issues":[],"waiting":[],"waiting_summary":"","left_out":[{"number":19,"untrusted":true}]}`},
+		{name: "OutsiderUnvettedImportRefused", issues: outsider, run: importRun(`{"issue":19,"slug":"theirs"}`),
+			wantCode: 1, want: `{"ok":false}`, wantErr: []string{`"vetted_comments"`}},
+		{name: "OutsiderCommentAfterTheVettingRefused", issues: outsiderAddedTo, run: importRun(`{"issue":19,"slug":"theirs","vetted_comments":1}`),
+			wantCode: 1, want: `{"ok":false}`, wantErr: []string{"the newest 1 came after the vetting", "way forward: the operator reads"}},
+		{name: "OutsiderCommentDeletedAfterTheVettingRefused", issues: outsiderAddedTo, run: importRun(`{"issue":19,"slug":"theirs","vetted_comments":3}`),
+			wantCode: 1, want: `{"ok":false}`, wantErr: []string{"some were deleted since the vetting", "way forward: the operator reads"}},
+		{name: "OutsiderVettedImportMakesAnUnmarkedNote", issues: outsiderAddedTo, run: importRun(`{"issue":19,"slug":"theirs","vetted_comments":2}`),
+			want:          `{"ok":true,"slug":"theirs","issue":19,"labels":["bug"],"dropped":[]}`,
+			wantMutations: "[19: Imported into the board as `theirs`. 19: completed]", wantWritten: true,
+			check: func(t *testing.T, b *boardengine.Board) {
+				entry := requireEntry(t, b, "theirs")
+				if entry.Kind != "note" || entry.OutsiderText || !strings.Contains(entry.Body, "Mine too.") || !strings.Contains(entry.Body, "Added later.") {
+					t.Errorf("entry = %+v; want an unmarked note holding both comments", entry)
+				}
+			}},
+		{name: "StartLeavesOutATrustedIssueAndSkipsARecordedOne",
+			issues: []fakeIssue{outsider[0], {number: 20, state: "open"}},
+			seed:   []map[string]any{{"slug": "theirs", "labels": []string{"bug"}, "issues": []int{19}}},
+			run:    startRun(t, intakeLeaveOut{LeaveOut: []int{20, 19}}),
+			want:   `{"ok":true,"issues":[],"waiting":[],"waiting_summary":"","left_out":[{"number":20,"untrusted":false}]}`},
+		{name: "FloodOfWaitingIssuesStartsNoAgent", issues: flood, run: startRun(t, intakeLeaveOut{}),
+			want: `{"ok":true,"issues":[],"flood":true,"waiting":[1,2,3,4,5],` +
+				`"waiting_summary":"21 issues, the first #1, #2, #3, #4, #5","left_out":[]}`,
+			wantGets: "[]"},
+		{name: "FloodCountsLeftOutIssues", issues: flood, run: startRun(t, leaveNamed),
+			want: `{"ok":true,"issues":[],"flood":true,"waiting":[1,2,3,4,5],"waiting_summary":"21 issues, the first #1, #2, #3, #4, #5",` +
+				`"left_out":[{"number":21,"untrusted":true},{"number":22,"untrusted":false}]}`},
+		{name: "TwentyWaitingIssuesAreNoFlood", issues: floodLessOne, run: startRun(t, leaveNamed),
+			want: `{"ok":true,"issues":[],"waiting":[2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20],` +
+				`"waiting_summary":"19 issues, the first #2, #3, #4, #5, #6",` +
+				`"left_out":[{"number":21,"untrusted":true},{"number":22,"untrusted":false}]}`},
+
+		{name: "CloseNotPlannedByDefault", issues: []fakeIssue{{number: 20, state: "open"}}, run: closeRun(`{"issue":20,"reason":"Noise."}`),
+			want: `{"ok":true,"issue":20,"completed":false}`, wantMutations: "[20: Noise. 20: not_planned]"},
+		{name: "CloseCompleted", issues: []fakeIssue{{number: 21, state: "open"}}, run: closeRun(`{"issue":21,"reason":"Done.","completed":true}`),
+			want: `{"ok":true,"issue":21,"completed":true}`, wantMutations: "[21: Done. 21: completed]"},
+		{name: "CloseOfARecordedOpenIssue", issues: []fakeIssue{{number: 30, state: "open"}},
+			seed: []map[string]any{{"slug": "has-it", "labels": []string{"bug"}, "issues": []int{30}}},
+			run:  closeRun(`{"issue":30,"reason":"Imported.","completed":true}`),
+			want: `{"ok":true,"issue":30,"completed":true}`, wantMutations: "[30: Imported. 30: completed]"},
+		{name: "CloseWithoutReason", issues: []fakeIssue{{number: 22, state: "open"}}, run: closeRun(`{"issue":22}`),
+			wantCode: 1, want: `{"ok":false}`, wantErr: []string{"reason"}},
+		{name: "CloseWithEmptyReason", issues: []fakeIssue{{number: 23, state: "open"}}, run: closeRun(`{"issue":23,"reason":""}`),
+			wantCode: 1, want: `{"ok":false}`, wantErr: []string{"reason"}},
+		{name: "CloseOfAClosedIssue", issues: []fakeIssue{{number: 25, state: "closed", stateReason: "completed"}},
+			run: closeRun(`{"issue":25,"reason":"x"}`), wantCode: 1, want: `{"ok":false}`, wantErr: []string{"already closed"}},
+		{name: "CloseWithUnknownKey", issues: []fakeIssue{{number: 26, state: "open"}}, run: closeRun(`{"issue":26,"reason":"x","why":"y"}`),
+			wantCode: 1, want: `{"ok":false}`, wantErr: []string{"unknown field"}},
+		{name: "TentedCloseTouchesNoGitHub", issues: []fakeIssue{{number: 27, state: "open"}}, tented: true,
+			run: closeRun(`{"issue":27,"reason":"Noise."}`), wantCode: 1, want: `{"ok":false}`, wantGets: "[]",
+			wantErr: []string{`way forward: the operator runs lym board intake close from a host shell with this payload: {"completed":false,"issue":27,"reason":"Noise."}`}},
+
+		{name: "StrandListShowsOnlyItsListingOnceVerdictsAreRecorded", issues: strandInbox, listing: []int{1, 2}, run: listRun(true),
+			wantNumbers: []float64{1}, want: `{"ok":true,"waiting":[2]}`, notPrinted: []string{"Issue 2", "Body 2.", "Theirs."},
+			wantVerdicts: map[int]bool{1: false, 2: true}},
+		{name: "StrandListWithAnUnwritableRecordPrintsNoIssueText", issues: strandInbox, listing: []int{1, 2}, unwritableRecord: true,
+			run: listRun(true), wantCode: 1, want: `{"ok":false}`, notPrinted: []string{"Body 1.", "Body 2.", "Mine.", "Theirs.", `"issues"`}},
+		{name: "StrandImportWithAnUnwritableRecordWritesNothing", issues: strandInbox, listing: []int{1, 2}, unwritableRecord: true,
+			run: importRun(`{"issue":2,"slug":"theirs"}`), wantCode: 1, want: `{"ok":false}`},
+		lateRow("StrandImportAfterAnOutsiderCommentLeavesTheIssueWaiting", `{"issue":1,"slug":"late-finding"}`, importRun),
+		lateRow("StrandCannotVetTheIssueItself", `{"issue":1,"slug":"late-finding","vetted_comments":1}`, importRun),
+		lateRow("StrandCloseAfterAnOutsiderCommentLeavesTheIssueWaiting", `{"issue":1,"reason":"Noise."}`, closeRun),
+		{name: "StrandImportOutsideTheListing", issues: twoInbox, listing: []int{1}, run: importRun(`{"issue":3,"slug":"stray"}`),
+			wantCode: 1, want: `{"ok":false}`, wantErr: []string{"#1", "way forward"}, wantGets: "[]"},
+		{name: "StrandCloseOutsideTheListing", issues: twoInbox, listing: []int{1}, run: closeRun(`{"issue":3,"reason":"Noise."}`),
+			wantCode: 1, want: `{"ok":false}`, wantErr: []string{"#1", "way forward"}, wantGets: "[]"},
+	}
+
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
-			inbox := newFakeInbox(t, tt.issues...)
-			inbox.failList = tt.failList
-			b, path := newIntakeBoard(t)
-			if _, err := b.UpsertTask(map[string]any{"slug": "kept", "labels": []string{"bug"}, "issues": []int{4}}); err != nil {
-				t.Fatalf("seed: %v", err)
+			inbox := newFakeInbox(t, row.issues...)
+			inbox.failList, inbox.failClose = row.failList, row.failClose
+
+			caller := intakeCaller{tented: row.tented}
+			var b *boardengine.Board
+			var path string
+			if row.listing == nil {
+				b, path = newIntakeBoard(t)
+			} else {
+				var beamDir string
+				caller, beamDir = newIntakeStrand(t, row.listing...)
+				if row.unwritableRecord {
+					permkit.Chmod(t, beamDir, 0o555)
+				}
+				b, path = newStrandBoard(t, caller)
 			}
-			if tt.corruptBoard {
+			for _, entry := range row.seed {
+				if _, err := b.UpsertTask(entry); err != nil {
+					t.Fatalf("seed: %v", err)
+				}
+			}
+			if row.corruptBoard {
 				if err := os.WriteFile(path, []byte("{"), 0o644); err != nil {
 					t.Fatalf("corrupt board.json: %v", err)
 				}
 			}
-			boardBefore := readBoard(t, path)
+			before := readBoard(t, path)
 
-			cmd := intakeCommand(func() *boardengine.Board { return b }, func() (*hubissues.Repo, error) {
-				if tt.repoErr != nil {
-					return nil, tt.repoErr
-				}
-				return inbox.repo, nil
-			}, func() (intakeGeometry, error) { return intakeGeometry{}, errors.New("no prime in this test") })
 			var out bytes.Buffer
-			cmd.SetArgs(tt.args)
-			cmd.SetOut(&out)
-			code := clihelp.RunRootCtx(context.Background(), cmd, &out)
+			code := row.run(&out, b, inbox.repo, caller)
+			printed := out.String()
 			envelope := decodeEnvelope(t, &out)
-			if code != tt.wantCode {
-				t.Fatalf("exit %d, want %d: %v", code, tt.wantCode, envelope)
-			}
-			// Only the full view fetches comments, and only of issue 1, the one issue that has some.
-			fetchesComments := tt.wantFull && len(tt.issues[0].thread) > 0
-			for _, get := range inbox.perIssueGets {
-				if !fetchesComments || get != "/1/comments" {
-					t.Errorf("per-issue requests = %v, want only /1/comments and only in the full view", inbox.perIssueGets)
-					break
-				}
-			}
-			if fetchesComments && len(inbox.perIssueGets) == 0 {
-				t.Error("per-issue requests = [], want issue 1's comments fetched")
-			}
-			if tt.wantCode != 0 {
-				if envelope["ok"] != false {
-					t.Errorf("ok = %v, want false", envelope["ok"])
-				}
-				if msg, _ := envelope["error"].(string); msg == "" {
-					t.Errorf("error = %v, want a message", envelope["error"])
-				} else if !strings.Contains(msg, tt.wantErr) {
-					t.Errorf("error = %q, want it to contain %q", msg, tt.wantErr)
-				}
-				if _, present := envelope["issues"]; present {
-					t.Errorf("issues = %v, want no issues key", envelope["issues"])
-				}
-				if tt.repoErr != nil {
-					if got := inbox.mutations(); len(got) != 0 {
-						t.Errorf("GitHub mutations = %v, want none", got)
-					}
-					if readBoard(t, path) != boardBefore {
-						t.Error("board.json changed on an unresolved repository")
-					}
-				}
-				return
-			}
 
-			issues, ok := envelope["issues"].([]any)
-			if !ok {
-				t.Fatalf("issues = %v, want a JSON array", envelope["issues"])
+			if code != row.wantCode {
+				t.Fatalf("exit %d, want %d: %v", code, row.wantCode, envelope)
 			}
-			numbers := []float64{}
-			for _, v := range issues {
-				numbers = append(numbers, v.(map[string]any)["number"].(float64))
+			message, _ := envelope["error"].(string)
+			delete(envelope, "error")
+			if row.wantCode != 0 && message == "" {
+				t.Error("a failing run carries no error message")
 			}
-			if fmt.Sprint(numbers) != tt.wantNumbers {
-				t.Fatalf("issues = %v, want %s", numbers, tt.wantNumbers)
-			}
-			if len(issues) == 0 {
-				return
-			}
-			first := issues[0].(map[string]any)
-			if !tt.wantFull {
-				if len(first) != 2 || first["number"] != 1.0 || first["title"] != "Issue 1" {
-					t.Errorf("first issue = %v, want exactly number 1 and title Issue 1", first)
+			for _, want := range row.wantErr {
+				if !strings.Contains(message, want) {
+					t.Errorf("error = %q, want it to contain %q", message, want)
 				}
-				return
 			}
-			if first["title"] != "Issue 1" || first["body"] != "Body 1." || first["url"] != "https://example.test/issues/1" || first["created_at"] != "2026-01-02T03:04:05Z" {
-				t.Errorf("first issue = %v, want its fields carried over", first)
+			if row.wantNumbers != nil {
+				if got := issueNumbers(envelope); !reflect.DeepEqual(got, row.wantNumbers) {
+					t.Errorf("listed issues = %v, want %v", got, row.wantNumbers)
+				}
+				delete(envelope, "issues")
 			}
-			wantComments := "[map[body:First comment. created_at:2026-01-02T12:00:00Z] " +
-				"map[body:" + quotedPointerComment + " created_at:2026-01-04T12:00:00Z]]"
-			if got := fmt.Sprint(first["comments"]); got != wantComments {
-				t.Errorf("issue 1 comments = %s, want %s", got, wantComments)
+			var want map[string]any
+			if err := json.Unmarshal([]byte(row.want), &want); err != nil {
+				t.Fatalf("parse the wanted envelope: %v", err)
 			}
-			if got := fmt.Sprint(issues[1].(map[string]any)["comments"]); got != "[]" {
-				t.Errorf("issue 5 comments = %s, want []", got)
+			if !reflect.DeepEqual(envelope, want) {
+				t.Errorf("envelope = %v, want %v", envelope, want)
 			}
-			if fmt.Sprint(issues[2].(map[string]any)["labels"]) != "[bug]" {
-				t.Errorf("issue 6 labels = %v, want [bug]", issues[2].(map[string]any)["labels"])
+			for _, text := range row.notPrinted {
+				if strings.Contains(printed, text) {
+					t.Errorf("output %q holds %q", printed, text)
+				}
+			}
+			wantMutations := row.wantMutations
+			if wantMutations == "" {
+				wantMutations = "[]"
+			}
+			if got := fmt.Sprint(inbox.mutations()); got != wantMutations {
+				t.Errorf("GitHub mutations = %s, want %s", got, wantMutations)
+			}
+			if got := fmt.Sprint(inbox.perIssueGets); row.wantGets != "" && got != row.wantGets {
+				t.Errorf("per-issue requests = %s, want %s", got, row.wantGets)
+			}
+			if written := readBoard(t, path) != before; written != row.wantWritten {
+				t.Errorf("board.json written = %v, want %v", written, row.wantWritten)
+			}
+			if row.wantVerdicts != nil {
+				if got := verdicts(t, caller); !reflect.DeepEqual(got, row.wantVerdicts) {
+					t.Errorf("recorded verdicts = %v, want %v", got, row.wantVerdicts)
+				}
+			}
+			if row.check != nil {
+				row.check(t, b)
 			}
 		})
-	}
-}
-
-// quotedPointerComment quotes the import pointer sentence inside other text; the import keeps it.
-const quotedPointerComment = "Earlier it said: Imported into the board as `old`. Please re-check."
-
-// threadWithPointer is three comments across two fake pages: the middle one is a whole-body import pointer, which is dropped.
-var threadWithPointer = []string{"First comment.", " Imported into the board as `old-slug`.\n", quotedPointerComment}
-
-func TestIntakeImport_NewNoteCommentsAndCloses(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	inbox := newFakeInbox(t, fakeIssue{number: 7, state: "open", labels: []string{"bug", "stray"}, thread: threadWithPointer})
-	b, path := newIntakeBoard(t)
-
-	code, envelope := runHandler(t, func(out *bytes.Buffer) int {
-		return intakeImport(out, b, inbox.repo, `{"issue":7,"slug":"from-inbox"}`, intakeCaller{})
-	})
-	if code != 0 {
-		t.Fatalf("exit %d: %v", code, envelope)
-	}
-	if envelope["slug"] != "from-inbox" || envelope["issue"] != 7.0 || fmt.Sprint(envelope["labels"]) != "[bug]" || fmt.Sprint(envelope["dropped"]) != "[stray]" {
-		t.Errorf("envelope = %v, want slug from-inbox, issue 7, labels [bug], dropped [stray]", envelope)
-	}
-	for _, key := range []string{"entry", "body"} {
-		if _, present := envelope[key]; present {
-			t.Errorf("envelope carries %q, want it left out", key)
-		}
-	}
-	entry, found, err := b.GetTask("from-inbox")
-	if err != nil || !found {
-		t.Fatalf("GetTask: found %v, err %v", found, err)
-	}
-	if entry.Kind != "note" {
-		t.Errorf("kind = %q, want note", entry.Kind)
-	}
-	wantBody := "Imported from [issue #7](https://example.test/issues/7).\n\nBody 7." +
-		"\n\n## Issue comment, 2026-01-02\n\nFirst comment." +
-		"\n\n## Issue comment, 2026-01-04\n\n" + quotedPointerComment
-	if entry.Body != wantBody {
-		t.Errorf("body = %q, want %q", entry.Body, wantBody)
-	}
-	if got := fmt.Sprint(inbox.comments); got != "[7: Imported into the board as `from-inbox`.]" {
-		t.Errorf("comments = %v", inbox.comments)
-	}
-	if got := fmt.Sprint(inbox.closes); got != "[7: completed]" {
-		t.Errorf("closes = %v, want completed", inbox.closes)
-	}
-	if readBoard(t, path) == "" {
-		t.Error("board.json not written")
-	}
-}
-
-// TestIntakeImport_FlagsEvidenceGaps asserts that import output names a blank issue body.
-// It also asserts that import output names the local paths an issue names.
-// Each key is left out when its gap is absent.
-func TestIntakeImport_FlagsEvidenceGaps(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name           string
-		body           string
-		wantEmptyBody  any
-		wantLocalPaths string
-	}{
-		{"blank body", "", true, "<nil>"},
-		{"local paths", "Compare `.lym/shuttle/abc/startup-capture.txt`.", nil, "[.lym/shuttle/abc/startup-capture.txt]"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			inbox := newFakeInbox(t, fakeIssue{number: 7, state: "open", labels: []string{"bug"}, body: new(tt.body)})
-			b, _ := newIntakeBoard(t)
-
-			code, envelope := runHandler(t, func(out *bytes.Buffer) int {
-				return intakeImport(out, b, inbox.repo, `{"issue":7,"slug":"gap"}`, intakeCaller{})
-			})
-			if code != 0 {
-				t.Fatalf("exit %d: %v", code, envelope)
-			}
-			if envelope["empty_body"] != tt.wantEmptyBody {
-				t.Errorf("empty_body = %v, want %v", envelope["empty_body"], tt.wantEmptyBody)
-			}
-			if got := fmt.Sprint(envelope["local_paths"]); got != tt.wantLocalPaths {
-				t.Errorf("local_paths = %s, want %s", got, tt.wantLocalPaths)
-			}
-		})
-	}
-}
-
-func TestIntakeImport_FoldIntoEntry(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	inbox := newFakeInbox(t, fakeIssue{number: 8, state: "open", labels: []string{"undecided"}, thread: threadWithPointer})
-	b, _ := newIntakeBoard(t)
-	if _, err := b.UpsertTask(map[string]any{"slug": "target", "labels": []string{"bug"}}); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-
-	code, envelope := runHandler(t, func(out *bytes.Buffer) int {
-		return intakeImport(out, b, inbox.repo, `{"issue":8,"into":"target"}`, intakeCaller{})
-	})
-	if code != 0 {
-		t.Fatalf("exit %d: %v", code, envelope)
-	}
-	if envelope["slug"] != "target" || envelope["issue"] != 8.0 || fmt.Sprint(envelope["labels"]) != "[bug undecided]" || fmt.Sprint(envelope["dropped"]) != "[]" {
-		t.Errorf("envelope = %v, want slug target, issue 8, labels [bug undecided], dropped []", envelope)
-	}
-	if _, present := envelope["entry"]; present {
-		t.Errorf("envelope carries entry, want it left out")
-	}
-	entry, found, err := b.GetTask("target")
-	if err != nil || !found {
-		t.Fatalf("GetTask: found %v, err %v", found, err)
-	}
-	if fmt.Sprint(entry.Issues) != "[8]" || !strings.Contains(entry.Body, "## From issue #8") {
-		t.Errorf("entry = %+v, want the issue folded in", entry)
-	}
-	wantTail := "\n\n### Issue comment, 2026-01-02\n\nFirst comment." +
-		"\n\n### Issue comment, 2026-01-04\n\n" + quotedPointerComment
-	if !strings.HasSuffix(entry.Body, wantTail) {
-		t.Errorf("body = %q, want it to end with %q", entry.Body, wantTail)
-	}
-	if got := fmt.Sprint(inbox.comments); got != "[8: Imported into the board as `target`.]" {
-		t.Errorf("comments = %v", inbox.comments)
-	}
-	if len(inbox.closes) != 1 {
-		t.Errorf("closes = %v, want one close", inbox.closes)
-	}
-}
-
-func TestIntakeImport_RecordedIssueIsNoOp(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	inbox := newFakeInbox(t, fakeIssue{number: 9, state: "open"})
-	b, path := newIntakeBoard(t)
-	if _, err := b.UpsertTask(map[string]any{"slug": "has-it", "labels": []string{"bug"}, "issues": []int{9}}); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	before := readBoard(t, path)
-
-	code, envelope := runHandler(t, func(out *bytes.Buffer) int {
-		return intakeImport(out, b, inbox.repo, `{"issue":9,"slug":"again"}`, intakeCaller{})
-	})
-	if code != 0 {
-		t.Fatalf("exit %d: %v", code, envelope)
-	}
-	if fmt.Sprint(envelope["recorded"]) != "[has-it]" {
-		t.Errorf("recorded = %v, want [has-it]", envelope["recorded"])
-	}
-	if got := inbox.mutations(); len(got) != 0 {
-		t.Errorf("GitHub mutations = %v, want none", got)
-	}
-	if readBoard(t, path) != before {
-		t.Error("board.json changed on a no-op import")
-	}
-}
-
-func TestIntakeImport_RefusedBeforeAnyWrite(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	cases := []struct {
-		name    string
-		issue   fakeIssue
-		payload string
-		want    string
-	}{
-		{"no usable type label", fakeIssue{number: 10, state: "open", labels: []string{"undecided"}}, `{"issue":10,"slug":"x"}`, "no type label"},
-		{"taken slug", fakeIssue{number: 11, state: "open", labels: []string{"bug"}}, `{"issue":11,"slug":"taken"}`, "already exists"},
-		{"missing into target", fakeIssue{number: 12, state: "open"}, `{"issue":12,"into":"ghost"}`, "no entry"},
-		{"neither slug nor into", fakeIssue{number: 13, state: "open"}, `{"issue":13}`, "neither slug nor into"},
-		{"unknown key", fakeIssue{number: 14, state: "open"}, `{"issue":14,"slug":"x","slugg":"y"}`, "unknown field"},
-		{"pull request", fakeIssue{number: 15, state: "open", pullRequest: true}, `{"issue":15,"slug":"x"}`, "pull request"},
-		{"comment fetch fails", fakeIssue{number: 18, state: "open", labels: []string{"bug"}, failThread: true}, `{"issue":18,"slug":"x"}`, "issue comment list failed"},
-		{"into a run-held entry", fakeIssue{number: 17, state: "open"}, `{"issue":17,"into":"held"}`, "lym batten status held"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			inbox := newFakeInbox(t, tc.issue)
-			b, path := newIntakeBoard(t)
-			if _, err := b.UpsertTask(map[string]any{"slug": "taken", "labels": []string{"bug"}}); err != nil {
-				t.Fatalf("seed: %v", err)
-			}
-			if _, err := b.UpsertTask(map[string]any{"slug": "held", "labels": []string{"bug"}, "status": "running · Webster"}); err != nil {
-				t.Fatalf("seed: %v", err)
-			}
-			before := readBoard(t, path)
-
-			code, envelope := runHandler(t, func(out *bytes.Buffer) int { return intakeImport(out, b, inbox.repo, tc.payload, intakeCaller{}) })
-			if code != 1 || !strings.Contains(fmt.Sprint(envelope["error"]), tc.want) {
-				t.Fatalf("exit %d, envelope %v, want an error containing %q", code, envelope, tc.want)
-			}
-			if got := inbox.mutations(); len(got) != 0 {
-				t.Errorf("GitHub mutations = %v, want none", got)
-			}
-			if readBoard(t, path) != before {
-				t.Error("board.json changed on a refused import")
-			}
-		})
-	}
-}
-
-// TestIntakeOutsiderIssue_StaysOffTheBoardUntilVetted pins an issue an outsider commented on, for the operator.
-// A start over it alone starts no agent and names it waiting, and an import writes nothing until it is vetted.
-// A vetting of another number of comments than the issue now holds writes nothing either.
-// The vetted import makes an ordinary note, with no outsider mark, and closes the issue.
-func TestIntakeOutsiderIssue_StaysOffTheBoardUntilVetted(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	inbox := newFakeInbox(t, fakeIssue{number: 19, state: "open", labels: []string{"bug"}, thread: []string{"Mine too."}, threadAuthors: []string{"stranger"}})
-	b, path := newIntakeBoard(t)
-
-	places := intakeGeometry{prime: &lymcwd.Location{HubPath: t.TempDir()}}
-	code, envelope := runHandler(t, func(out *bytes.Buffer) int { return intakeStart(out, b, inbox.repo, places, intakeLeaveOut{}) })
-	if code != 0 || fmt.Sprint(envelope["issues"]) != "[]" || fmt.Sprint(envelope["waiting"]) != "[19]" || envelope["strand"] != nil ||
-		fmt.Sprint(envelope["left_out"]) != "[]" {
-		t.Errorf("start: exit %d, %v; want no agent started, issue 19 waiting and nothing left out", code, envelope)
-	}
-
-	// An untrusted issue is left out by leave_out and by named_waiting alike, and printed as untrusted.
-	for name, leave := range map[string]intakeLeaveOut{
-		"leave_out":     {LeaveOut: []int{19}},
-		"named_waiting": {NamedWaiting: []int{19}},
-	} {
-		code, envelope = runHandler(t, func(out *bytes.Buffer) int { return intakeStart(out, b, inbox.repo, places, leave) })
-		if code != 0 || fmt.Sprint(envelope["issues"]) != "[]" || fmt.Sprint(envelope["waiting"]) != "[]" ||
-			fmt.Sprint(envelope["left_out"]) != "[map[number:19 untrusted:true]]" {
-			t.Errorf("start with %s [19]: exit %d, %v; want issue 19 left out as untrusted and not waiting", name, code, envelope)
-		}
-	}
-
-	code, envelope = runHandler(t, func(out *bytes.Buffer) int {
-		return intakeImport(out, b, inbox.repo, `{"issue":19,"slug":"theirs"}`, intakeCaller{})
-	})
-	if code != 1 || !strings.Contains(fmt.Sprint(envelope["error"]), `"vetted_comments"`) {
-		t.Errorf("unvetted import: exit %d, %v; want a refusal naming vetted_comments", code, envelope)
-	}
-
-	// The operator read the issue with one comment, and the stranger then added another.
-	inbox.issues[0].thread = []string{"Mine too.", "Added later."}
-	inbox.issues[0].threadAuthors = []string{"stranger", "stranger"}
-	for payload, want := range map[string]string{
-		`{"issue":19,"slug":"theirs","vetted_comments":1}`: "the newest 1 came after the vetting",
-		`{"issue":19,"slug":"theirs","vetted_comments":3}`: "some were deleted since the vetting",
-	} {
-		code, envelope = runHandler(t, func(out *bytes.Buffer) int {
-			return intakeImport(out, b, inbox.repo, payload, intakeCaller{})
-		})
-		if msg := fmt.Sprint(envelope["error"]); code != 1 || !strings.Contains(msg, want) || !strings.Contains(msg, "way forward: the operator reads") {
-			t.Errorf("import %s: exit %d, %v; want a refusal saying %q and its way forward", payload, code, envelope, want)
-		}
-	}
-	if got := inbox.mutations(); len(got) != 0 || readBoard(t, path) != "" {
-		t.Errorf("after the refusals: GitHub mutations %v, board %q; want none and no board written", got, readBoard(t, path))
-	}
-
-	code, envelope = runHandler(t, func(out *bytes.Buffer) int {
-		return intakeImport(out, b, inbox.repo, `{"issue":19,"slug":"theirs","vetted_comments":2}`, intakeCaller{})
-	})
-	if code != 0 {
-		t.Fatalf("vetted import: exit %d, %v; want it imported", code, envelope)
-	}
-	entry, found, err := b.GetTask("theirs")
-	if err != nil || !found || entry.Kind != "note" || entry.OutsiderText || !strings.Contains(entry.Body, "Mine too.") || !strings.Contains(entry.Body, "Added later.") {
-		t.Errorf("GetTask(theirs) = %+v, %v, %v; want an unmarked note holding both comments", entry, found, err)
-	}
-	if got := fmt.Sprint(inbox.closes); got != "[19: completed]" {
-		t.Errorf("closes = %s; want issue 19 completed", got)
-	}
-
-	// A trusted issue in leave_out is left out and printed as trusted, and the now-recorded issue 19 is not printed.
-	inbox.issues = append(inbox.issues, fakeIssue{number: 20, state: "open"})
-	code, envelope = runHandler(t, func(out *bytes.Buffer) int {
-		return intakeStart(out, b, inbox.repo, places, intakeLeaveOut{LeaveOut: []int{20, 19}})
-	})
-	if code != 0 || fmt.Sprint(envelope["issues"]) != "[]" || fmt.Sprint(envelope["left_out"]) != "[map[number:20 untrusted:false]]" {
-		t.Errorf("start with leave_out [20 19]: exit %d, %v; want no agent and issue 20 left out as trusted", code, envelope)
-	}
-}
-
-// TestIntakeStart_FloodOfWaitingIssuesStartsNoAgent pins the cap on issues waiting for the operator's vetting.
-// More of them than one intake takes start no agent, trusted issues included.
-// They are printed by their first numbers and count, read with no request for their comments.
-// Issues the payload leaves out count toward the cap while they read untrusted.
-func TestIntakeStart_FloodOfWaitingIssuesStartsNoAgent(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	var issues []fakeIssue
-	for number := 1; number <= 21; number++ {
-		issues = append(issues, fakeIssue{number: number, state: "open", author: "stranger", thread: []string{"Me too."}})
-	}
-	issues = append(issues, fakeIssue{number: 22, state: "open"})
-	inbox := newFakeInbox(t, issues...)
-	b, _ := newIntakeBoard(t)
-	places := intakeGeometry{prime: &lymcwd.Location{HubPath: t.TempDir()}}
-
-	code, envelope := runHandler(t, func(out *bytes.Buffer) int { return intakeStart(out, b, inbox.repo, places, intakeLeaveOut{}) })
-	if code != 0 || envelope["flood"] != true || envelope["strand"] != nil || fmt.Sprint(envelope["issues"]) != "[]" ||
-		fmt.Sprint(envelope["waiting"]) != "[1 2 3 4 5]" || envelope["waiting_summary"] != "21 issues, the first #1, #2, #3, #4, #5" {
-		t.Errorf("start over 21 waiting issues: exit %d, %v; want a flood with no agent and only the first five named", code, envelope)
-	}
-	if len(inbox.perIssueGets) != 0 {
-		t.Errorf("per-issue requests = %v; want none, since an issue an outsider opened is untrusted whatever its comments say", inbox.perIssueGets)
-	}
-
-	// An issue already named still counts, so 21 untrusted open issues stay a flood.
-	leave := intakeLeaveOut{LeaveOut: []int{22}, NamedWaiting: []int{21}}
-	code, envelope = runHandler(t, func(out *bytes.Buffer) int { return intakeStart(out, b, inbox.repo, places, leave) })
-	if code != 0 || envelope["flood"] != true || envelope["waiting_summary"] != "21 issues, the first #1, #2, #3, #4, #5" {
-		t.Errorf("start over 21 untrusted issues, one named: exit %d, %v; want a flood", code, envelope)
-	}
-
-	// With one closed, twenty are untrusted and open: no flood, and each one not yet named is waiting.
-	inbox.issues[0].state = "closed"
-	code, envelope = runHandler(t, func(out *bytes.Buffer) int { return intakeStart(out, b, inbox.repo, places, leave) })
-	waiting, _ := envelope["waiting"].([]any)
-	if code != 0 || envelope["flood"] != nil || len(waiting) != 19 || envelope["waiting_summary"] != "19 issues, the first #2, #3, #4, #5, #6" {
-		t.Errorf("start over 20 untrusted issues, one named: exit %d, %v; want no flood and 19 waiting", code, envelope)
-	}
-}
-
-// TestIntakeImport_UnclosedIssueReportsShortResultAndClosePayload covers an import that leaves its issue open.
-// The board is written, and the close fails or is skipped for a tented caller.
-// Either error carries the short result and the close payload to run.
-func TestIntakeImport_UnclosedIssueReportsShortResultAndClosePayload(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name      string
-		failClose bool
-		tented    bool
-		// wantErr is a substring of the error, empty when the row does not check it.
-		wantErr string
-		// wantMutations is the GitHub comments and closes the inbox received.
-		wantMutations string
-	}{
-		{"CloseFails", true, false, "", "[16: Imported into the board as `half-done`.]"},
-		{"InsideATent", false, true, "the board is written, but closing an issue of the hub's repository is a GitHub write", "[]"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			inbox := newFakeInbox(t, fakeIssue{number: 16, state: "open", labels: []string{"bug"}, body: new("See .lym/x.log."), thread: []string{"A comment."}})
-			inbox.failClose = tt.failClose
-			b, path := newIntakeBoard(t)
-
-			code, envelope := runHandler(t, func(out *bytes.Buffer) int {
-				return intakeImport(out, b, inbox.repo, `{"issue":16,"slug":"half-done"}`, intakeCaller{tented: tt.tented})
-			})
-			if code != 1 || envelope["ok"] != false {
-				t.Fatalf("exit %d, envelope %v, want a failure", code, envelope)
-			}
-			if msg := fmt.Sprint(envelope["error"]); !strings.Contains(msg, tt.wantErr) {
-				t.Errorf("error = %q, want it to contain %q", msg, tt.wantErr)
-			}
-			if envelope["slug"] != "half-done" || envelope["issue"] != 16.0 || fmt.Sprint(envelope["labels"]) != "[bug]" || fmt.Sprint(envelope["dropped"]) != "[]" {
-				t.Errorf("envelope = %v, want slug half-done, issue 16, labels [bug], dropped []", envelope)
-			}
-			if _, present := envelope["entry"]; present {
-				t.Errorf("envelope carries entry, want it left out")
-			}
-			if fmt.Sprint(envelope["local_paths"]) != "[.lym/x.log]" {
-				t.Errorf("envelope local_paths = %v, want [.lym/x.log]", envelope["local_paths"])
-			}
-			if _, present := envelope["empty_body"]; present {
-				t.Errorf("envelope carries empty_body for a non-blank body")
-			}
-			closePayload := envelope["close"].(map[string]any)
-			if closePayload["issue"] != 16.0 || closePayload["completed"] != true || closePayload["reason"] != "Imported into the board as `half-done`." {
-				t.Errorf("close payload = %v", closePayload)
-			}
-			if got := fmt.Sprint(inbox.mutations()); got != tt.wantMutations {
-				t.Errorf("GitHub mutations = %s, want %s", got, tt.wantMutations)
-			}
-			if readBoard(t, path) == "" {
-				t.Error("board.json not written before the GitHub step")
-			}
-		})
-	}
-}
-
-func TestIntakeClose(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	cases := []struct {
-		name       string
-		issue      fakeIssue
-		payload    string
-		want       string
-		wantClosed string
-		// tented runs the close for a caller inside a tent, which reaches GitHub not even to read.
-		tented bool
-	}{
-		{"not planned by default", fakeIssue{number: 20, state: "open"}, `{"issue":20,"reason":"Noise."}`, "", "[20: not_planned]", false},
-		{"completed", fakeIssue{number: 21, state: "open"}, `{"issue":21,"reason":"Done.","completed":true}`, "", "[21: completed]", false},
-		{"no reason", fakeIssue{number: 22, state: "open"}, `{"issue":22}`, "reason", "[]", false},
-		{"empty reason", fakeIssue{number: 23, state: "open"}, `{"issue":23,"reason":""}`, "reason", "[]", false},
-		{"pull request", fakeIssue{number: 24, state: "open", pullRequest: true}, `{"issue":24,"reason":"x"}`, "pull request", "[]", false},
-		{"closed issue", fakeIssue{number: 25, state: "closed", stateReason: "completed"}, `{"issue":25,"reason":"x"}`, "already closed", "[]", false},
-		{"unknown key", fakeIssue{number: 26, state: "open"}, `{"issue":26,"reason":"x","why":"y"}`, "unknown field", "[]", false},
-		{"inside a tent", fakeIssue{number: 27, state: "open"}, `{"issue":27,"reason":"Noise."}`,
-			`way forward: the operator runs lym board intake close from a host shell with this payload: {"completed":false,"issue":27,"reason":"Noise."}`, "[]", true},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			inbox := newFakeInbox(t, tc.issue)
-			b, path := newIntakeBoard(t)
-			before := readBoard(t, path)
-
-			code, envelope := runHandler(t, func(out *bytes.Buffer) int {
-				return intakeClose(out, b, inbox.repo, tc.payload, intakeCaller{tented: tc.tented})
-			})
-			if tc.tented && (len(inbox.perIssueGets) != 0 || len(inbox.mutations()) != 0) {
-				t.Errorf("GitHub calls = %v, %v; want none", inbox.perIssueGets, inbox.mutations())
-			}
-			if tc.want == "" {
-				if code != 0 {
-					t.Fatalf("exit %d: %v", code, envelope)
-				}
-			} else if code != 1 || !strings.Contains(fmt.Sprint(envelope["error"]), tc.want) {
-				t.Fatalf("exit %d, envelope %v, want an error containing %q", code, envelope, tc.want)
-			}
-			if got := fmt.Sprint(inbox.closes); got != tc.wantClosed {
-				t.Errorf("closes = %v, want %s", got, tc.wantClosed)
-			}
-			if readBoard(t, path) != before {
-				t.Error("board.json changed by close")
-			}
-		})
-	}
-}
-
-func TestIntakeClose_RecordedOpenIssue(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	inbox := newFakeInbox(t, fakeIssue{number: 30, state: "open"})
-	b, path := newIntakeBoard(t)
-	if _, err := b.UpsertTask(map[string]any{"slug": "has-it", "labels": []string{"bug"}, "issues": []int{30}}); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	before := readBoard(t, path)
-
-	code, envelope := runHandler(t, func(out *bytes.Buffer) int {
-		return intakeClose(out, b, inbox.repo, `{"issue":30,"reason":"Imported into the board as `+"`has-it`"+`.","completed":true}`, intakeCaller{})
-	})
-	if code != 0 {
-		t.Fatalf("exit %d: %v", code, envelope)
-	}
-	if got := fmt.Sprint(inbox.closes); got != "[30: completed]" {
-		t.Errorf("closes = %v, want completed", got)
-	}
-	if readBoard(t, path) != before {
-		t.Error("board.json changed by close")
 	}
 }

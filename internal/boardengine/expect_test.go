@@ -17,8 +17,7 @@ import (
 // The entry is a task, not the note an upsert makes by default, so a release changes its status.
 func newExpectingBoard(t *testing.T) (*boardengine.Board, string) {
 	t.Helper()
-	boardPath := t.TempDir()
-	board := boardengine.New(boardengine.Config{Path: boardPath, Readme: "Home.md", DesignPrefix: "proposal-", Types: testTypes, Labels: testLabels, SkipGit: true})
+	board, boardPath := newTestBoard(t)
 	if _, err := board.UpsertTask(map[string]any{"slug": "alpha", "title": "Alpha", "kind": "task", "labels": bugLabels}); err != nil {
 		t.Fatalf("seed alpha: %v", err)
 	}

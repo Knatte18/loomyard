@@ -1,4 +1,4 @@
-// boltreplay_integration_test.go drives a Bolt pull of a board both machines moved.
+// boltreplay_integration_test.go holds the rows of a Bolt pull of a board both machines moved.
 // The pull replays the local commits by entry through the board's replayer.
 // A commit that also changes heddle.json goes through heddle's replayer too.
 // It also drives a Bolt push over an event record both machines appended to, which the record's replayer merges.
@@ -28,7 +28,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // registerHeddleReplay registers heddle's Bolt replayer once per process.
@@ -89,9 +88,9 @@ type replayedHub struct {
 	branch string
 }
 
-func newReplayedHub(t *testing.T) *replayedHub {
+// replayedOn installs the board's and heddle's replayers and returns h as t drives it.
+func replayedOn(t *testing.T, h *hubforge.Hub) *replayedHub {
 	t.Helper()
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	boardkit.InstallReplay(t)
 	registerHeddleReplay()
 	return &replayedHub{t: t, hub: h, board: h.BoardDir(), branch: gitkit.CurrentBranch(t, h.BoardDir())}
@@ -265,15 +264,14 @@ func (r emptyEntryLedger) Apply(req fabriclayout.ReplayRequest) (fabriclayout.Re
 	return fabriclayout.ReplayResult{Empty: true, Lost: []fabriclayout.ReplayFinding{{Reason: "origin changed it too"}}}, nil
 }
 
-// TestBoltReplay_UnderAReplacedBoardReplayer drives pulls of one hub's board, two under stand-in board replayers.
+// replacedBoardReplayerRows drives pulls of one hub's board, two under stand-in board replayers.
 // The first replayer fails its apply after writing, so the restore is refused; the second reports a loss naming no entry.
 // A third pull runs under the real replayer once the stand-ins are restored, and its log lines are read.
 //
-// Not parallel: each stand-in replaces the board's replayer under its own name for the whole process,
+// Its caller runs it serially: each stand-in replaces the board's replayer under its own name for the whole process,
 // and the log capture points the process-wide logger at a buffer.
-func TestBoltReplay_UnderAReplacedBoardReplayer(t *testing.T) {
-	tiergate.Require(t, 1)
-	f := newReplayedHub(t)
+func replacedBoardReplayerRows(t *testing.T) {
+	f := replayedOn(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 	logs := logcapture.Capture(t)
 	var restoreFailedTag string
 
@@ -354,17 +352,14 @@ func TestBoltReplay_UnderAReplacedBoardReplayer(t *testing.T) {
 	)
 }
 
-// TestBoltReplayByEntry drives the pulls and pushes of a fabricengine.Bolt over files both machines moved.
+// boltReplayByEntryRows drives the pulls and pushes of a fabricengine.Bolt over files both machines moved.
 // Each row names what a registered replayer or the run ledger makes fabric do.
 // Rows that can start from the board an earlier row left share a hub and run in order.
-func TestBoltReplayByEntry(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
+func boltReplayByEntryRows(t *testing.T) {
 	// Pulls of board files alone: each step shares a new base on top of the board the step before left.
 	t.Run("BoardPullsOfDifferentEntriesBothMachinesChanged", func(t *testing.T) {
 		t.Parallel()
-		f := newReplayedHub(t)
+		f := replayedOn(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 
 		f.runInOrder(t,
 			replayStep{"StatusCommitsOfDifferentEntriesReplayAndReadmeIsRendered", func(t *testing.T) {
@@ -415,7 +410,7 @@ func TestBoltReplayByEntry(t *testing.T) {
 	// Pulls of a commit that also changes heddle.json: each step shares a new base on top of the step before.
 	t.Run("PullsOfCommitsThatAlsoChangeTheHeddleStore", func(t *testing.T) {
 		t.Parallel()
-		f := newReplayedHub(t)
+		f := replayedOn(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 
 		f.runInOrder(t,
 			replayStep{"ACommitTouchingBoardAndHeddleIsAppliedByBothReplayersIntoOneCommit", func(t *testing.T) {
@@ -470,7 +465,7 @@ func TestBoltReplayByEntry(t *testing.T) {
 
 	t.Run("EventRecordAppendsOfBothMachinesMergeByLine", func(t *testing.T) {
 		t.Parallel()
-		f := newReplayedHub(t)
+		f := replayedOn(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 		appendEvent := func(boltDir, what string, skipGit bool) {
 			recorder := hubevents.Recorder{BoltDir: boltDir, SkipGit: skipGit, Machine: what, RetentionDays: 14}
 			recorder.Append(hubevents.Draft{Actor: hubevents.ActorOperator, Kind: hubevents.KindBoardWrite, What: what})
@@ -506,7 +501,7 @@ func TestBoltReplayByEntry(t *testing.T) {
 
 	t.Run("AFailedApplyRestoresTheStartingTipAndKeepsTheSetAsideTag", func(t *testing.T) {
 		t.Parallel()
-		f := newReplayedHub(t)
+		f := replayedOn(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 		// The merge base's entry has a mistyped title, which the entry replay cannot parse.
 		// Every tip the pull reads the run ledger at holds a well-typed one.
 		boardOf := func(neveTitle, otherTitle, neveStatus string) string {

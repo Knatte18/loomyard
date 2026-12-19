@@ -1098,24 +1098,6 @@ func TestScheduler_Injects(t *testing.T) {
 				t.Errorf("Commands = %+v once the orch is live; want the command run once", got)
 			}
 		}},
-		{"TextAndCommandInjectsAreTypedInQueueOrder", func(t *testing.T, e *env) {
-			first := inject(t, e, program(batten), orch, "/one", 0, false)
-			second := injectCommand(t, e, orch, creelengine.Command{Name: creelengine.CommandClear}).ID
-			third := inject(t, e, program(batten), orch, "/three", 0, false)
-			e.start(t)
-			e.probeWaits(1)
-			e.tick(time.Second)
-			e.tick(time.Second)
-			var sending []int64
-			for _, entry := range e.store.Log(creelengine.LogFilter{To: orch}) {
-				if entry.Event == "sending" {
-					sending = append(sending, entry.ID)
-				}
-			}
-			if want := []int64{first, second, third}; !slices.Equal(sending, want) {
-				t.Errorf("sending events = %v; want the ids in queue order %v", sending, want)
-			}
-		}},
 		{"ChangingStallIsJournaledOncePerChangeAndStopsOnceTyped", func(t *testing.T, e *env) {
 			e.del.SetStall(alpha, creelengine.StallDraft)
 			inject(t, e, program(batten), alpha, "/clear", 0, false)
@@ -1990,17 +1972,6 @@ func TestScheduler_HookWake(t *testing.T) {
 			settle(e, func() { e.post(t, strand(beta), alpha, "two") })
 			wantKind(t, second, creelengine.OutcomeRing)
 		}},
-		{"ARunningTurnRingsNothingUntilItEnds", func(t *testing.T, e *env) {
-			e.del.SetTurn(alpha, true, time.Time{})
-			e.start(t)
-			settle(e, func() { e.post(t, strand(beta), alpha, "one") })
-			var waiter *creelengine.Waiter
-			settle(e, func() { waiter = register(t, e, alpha) })
-			wantSilent(t, waiter)
-			e.del.SetTurn(alpha, false, time.Time{})
-			settle(e, func() { e.post(t, strand(beta), alpha, "two") })
-			wantKind(t, waiter, creelengine.OutcomeRing)
-		}},
 		{"AClaimableSetStandingBeforeTheWaiterRegistersRingsAtOnce", func(t *testing.T, e *env) {
 			e.start(t)
 			settle(e, func() { e.post(t, strand(beta), alpha, "one") })
@@ -2292,24 +2263,6 @@ func TestScheduler_HookWake(t *testing.T) {
 				t.Errorf("the claim handed out echo %q and messages %q; want both lines of the ring and no mail", reading.Echo, bodiesOf(reading))
 			}
 		}},
-		{"APauseRingsNothing", func(t *testing.T, e *env) {
-			e.del.SetPaused(alpha, true)
-			e.start(t)
-			waiter := register(t, e, alpha)
-			settle(e, func() { e.post(t, strand(beta), alpha, "one") })
-			wantSilent(t, waiter)
-		}},
-		{"UnderAnotherSendersHoldOnlyTheOwnersMailMakesASet", func(t *testing.T, e *env) {
-			if _, err := e.store.Hold(program(batten), alpha, time.Hour); err != nil {
-				t.Fatalf("Hold: %v", err)
-			}
-			e.start(t)
-			waiter := register(t, e, alpha)
-			settle(e, func() { e.post(t, strand(beta), alpha, "not the owner's") })
-			wantSilent(t, waiter)
-			settle(e, func() { e.post(t, program(batten), alpha, "the owner's") })
-			wantKind(t, waiter, creelengine.OutcomeRing)
-		}},
 		{"ANewerWaiterOfTheStrandSupersedesTheOlder", func(t *testing.T, e *env) {
 			older := register(t, e, alpha)
 			newer := register(t, e, alpha)
@@ -2469,17 +2422,6 @@ func TestScheduler_HookWake(t *testing.T) {
 			}
 			if got := e.typed(alpha); len(got) != 1 {
 				t.Errorf("typed %q over later probes after a send that did not land; want the one attempt", got)
-			}
-		}},
-		{"ARingUnansweredForTheWindowIsFollowedByTheBell", func(t *testing.T, e *env) {
-			e.start(t)
-			settle(e, func() { e.post(t, strand(beta), alpha, "one") })
-			var waiter *creelengine.Waiter
-			settle(e, func() { waiter = register(t, e, alpha) })
-			wantKind(t, waiter, creelengine.OutcomeRing)
-			ringAt := e.clock.Now()
-			if elapsed := untilBell(t, e, ringAt); elapsed < 30*time.Second {
-				t.Errorf("the bell came %v after the ring; want it only after the 30s window", elapsed)
 			}
 		}},
 		{"ARingAnsweredByAClaimIsNotFollowedByTheBell", func(t *testing.T, e *env) {

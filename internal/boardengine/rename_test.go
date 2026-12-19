@@ -25,9 +25,7 @@ import (
 // near holds it only beside a hyphen, underscore, letter or digit.
 func newRenameBoard(t *testing.T, now *time.Time) (*boardengine.Board, string) {
 	t.Helper()
-	boardPath := t.TempDir()
-	b := boardengine.New(boardengine.Config{Path: boardPath, Readme: "Home.md", DesignPrefix: "proposal-", Types: testTypes, Labels: testLabels, SkipGit: true,
-		Clock: func() time.Time { return *now }})
+	b, boardPath := newTestBoard(t, func(cfg *boardengine.Config) { cfg.Clock = func() time.Time { return *now } })
 	entries := []map[string]any{
 		{"slug": "other", "title": "Other", "kind": boardengine.KindTask, "labels": bugLabels},
 		{"slug": "old", "title": "Old", "kind": boardengine.KindTask, "labels": []string{"bug", "undecided"}, "issues": []int{3},

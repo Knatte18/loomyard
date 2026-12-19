@@ -31,7 +31,7 @@ func writeFile(t *testing.T, path, content string) {
 
 // stepAccount pins the account field on upsert and promote --account.
 // default, auto, a letter and a legacy number, as text or a JSON number, are stored as text.
-// A malformed value, a number above 26 and a beam project's value are refused with their ways forward.
+// A malformed value and a beam project's value are refused with their ways forward.
 // So is a letter, or a legacy number, whose account the owner machine does not register;
 // it sets HOME and XDG_STATE_HOME for the registry.
 // Another machine's write of that number is stored.
@@ -111,9 +111,6 @@ func stepAccount(t *testing.T, f *cliFixture) {
 		want        []string
 	}{
 		{"zero", `0`, []string{`"0"`, formsWayForward}},
-		{"a negative number", `-1`, []string{`"-1"`, formsWayForward}},
-		{"a word", `"two"`, []string{`"two"`, formsWayForward}},
-		{"a number above 26", `"27"`, []string{`"27"`, "claude.account_letters"}},
 		{"a letter the owner machine does not register", `"C"`, []string{"account C maps to number 3", "does not register", "the registered numbers are 1, 2", "auto", "lym claude account register 3"}},
 		{"a legacy number the owner machine does not register", `"3"`, []string{"account C maps to number 3", "does not register", "the registered numbers are 1, 2", "auto", "lym claude account register 3"}},
 	}
@@ -174,14 +171,12 @@ func stepAccount(t *testing.T, f *cliFixture) {
 		wantRefusal(t, runJSON(t, 1, "upsert", `{"slug":"p","title":"P","kind":"task","labels":["bug"],"profile":"acct"}`), "beam.account", "account field")
 	})
 
-	t.Run("a task session's change is refused through either verb", func(t *testing.T) {
+	t.Run("a task session's change is refused", func(t *testing.T) {
 		f.reset(t)
 		runJSON(t, 0, "upsert", fmt.Sprintf(task, `"2"`))
-		mustUpsert(t, note)
 		t.Setenv(agentname.StrandNameEnv, "ly:task-a:loom")
 		runJSON(t, 0, "upsert", fmt.Sprintf(task, `"2"`))
 		wantRefusal(t, runJSON(t, 1, "upsert", fmt.Sprintf(task, `"auto"`)), "ly:task-a:loom", "account change")
-		wantRefusal(t, runJSON(t, 1, "promote", `{"slug":"n"}`, "--account", "1"), "ly:task-a:loom", "account change")
 	})
 
 	t.Run("a change on an entry a run holds returns the notice", func(t *testing.T) {

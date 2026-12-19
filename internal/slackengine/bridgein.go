@@ -284,7 +284,7 @@ func (r *bridgeReader) handle(ctx context.Context, channelID string, entry Bridg
 // Every outcome but a hold or an error ends the notice episodes of the other kinds.
 func (r *bridgeReader) handleEnvelope(ctx context.Context, channelID string, entry BridgeEntry, message Message, envelope BridgeEnvelope, body string) (bool, bool, error) {
 	posted := slackMessageTime(message.TS)
-	if r.clock.Now().Sub(posted) > creelengine.MachineInboundRetention {
+	if pastMachineRetention(posted, r.clock.Now()) {
 		return r.passed(channelID, ""), false, nil
 	}
 	names, err := r.machineNames()
@@ -536,6 +536,11 @@ func (r *bridgeReader) operator(ctx context.Context, channelID, thread string, e
 	return nil
 }
 
+// pastMachineRetention reports whether a message posted at posted is too old at now to be delivered to this machine.
+func pastMachineRetention(posted, now time.Time) bool {
+	return now.Sub(posted) > creelengine.MachineInboundRetention
+}
+
 // givenUp reports whether a failing operator message is given up on.
 // The message's first failure is recorded.
 // Once it is retryWindow old, the failure is answered where the command was written.
@@ -543,10 +548,9 @@ func (r *bridgeReader) operator(ctx context.Context, channelID, thread string, e
 func (r *bridgeReader) givenUp(ctx context.Context, channelID, thread string, message Message, err error) bool {
 	now := r.clock.Now()
 	key := channelID + " " + message.TS
-	if r.failingKey != key {
-		r.failingKey, r.failingSince = key, now
-	}
-	if now.Sub(r.failingSince) < retryWindow {
+	since, givenUp := failingWindow(r.failingKey, key, r.failingSince, now)
+	r.failingKey, r.failingSince = key, since
+	if !givenUp {
 		logger.Debug("slackengine: an operator command in a bridge channel could not be carried out and is retried", "key", key, "error", err)
 		return false
 	}

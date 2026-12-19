@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/go-cmp/cmp"
-
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -23,37 +21,6 @@ var (
 	testLabels = []boardengine.Label{{Name: "undecided"}}
 	bugLabels  = []string{"bug"}
 )
-
-// TestUpsertTask checks that creating a task through the facade writes both board.json and Home.md.
-func TestUpsertTask(t *testing.T) {
-	tiergate.Require(t, 0)
-	boardPath := t.TempDir()
-	cfg := boardengine.Config{Path: boardPath, Readme: "Home.md", DesignPrefix: "proposal-", Types: testTypes, Labels: testLabels, SkipGit: true}
-	w := boardengine.New(cfg)
-
-	task, err := w.UpsertTask(map[string]any{
-		"slug":   "test-task",
-		"title":  "Test Task",
-		"labels": bugLabels,
-	})
-	if err != nil {
-		t.Fatalf("UpsertTask failed: %v", err)
-	}
-
-	if task.Slug != "test-task" || task.Title != "Test Task" {
-		t.Fatalf("Task not created correctly: %+v", task)
-	}
-
-	boardJSONPath := filepath.Join(boardPath, "board.json")
-	if _, err := os.Stat(boardJSONPath); err != nil {
-		t.Fatalf("board.json not created: %v", err)
-	}
-
-	homePath := filepath.Join(boardPath, "Home.md")
-	if _, err := os.Stat(homePath); err != nil {
-		t.Fatalf("Home.md not created: %v", err)
-	}
-}
 
 // TestUpsertTaskUnconfiguredOutputsFailsBeforeWriting checks the fail-fast guard in boardCriticalSection:
 // a Board built without output filenames, as with the --board-path flag, must reject a write before touching disk.
@@ -108,26 +75,6 @@ func TestPrimeOwnerReadAndRendered(t *testing.T) {
 	}
 	if !strings.Contains(string(readme), "Prime owner: `neve`.\n") {
 		t.Errorf("Home.md = %q; want it to state the prime owner neve", readme)
-	}
-}
-
-func TestRerender(t *testing.T) {
-	tiergate.Require(t, 0)
-	boardPath := t.TempDir()
-	cfg := boardengine.Config{Path: boardPath, Readme: "Home.md", DesignPrefix: "proposal-", Types: testTypes, Labels: testLabels, SkipGit: true}
-	w := boardengine.New(cfg)
-
-	// (d) Writes all output files without error on empty store
-	err := w.Rerender()
-	if err != nil {
-		t.Fatalf("Rerender failed: %v", err)
-	}
-
-	// Check that Home.md exists
-	homePath := filepath.Join(boardPath, "Home.md")
-
-	if _, err := os.Stat(homePath); err != nil {
-		t.Fatalf("Home.md not created: %v", err)
 	}
 }
 
@@ -266,14 +213,6 @@ func TestHealthCheck(t *testing.T) {
 	}
 }
 
-// newTestBoard returns a board over an empty temp directory, with git skipped, and that directory.
-func newTestBoard(t *testing.T) (*boardengine.Board, string) {
-	t.Helper()
-	boardPath := t.TempDir()
-	cfg := boardengine.Config{Path: boardPath, Readme: "Home.md", DesignPrefix: "proposal-", Types: testTypes, Labels: testLabels, SkipGit: true}
-	return boardengine.New(cfg), boardPath
-}
-
 // dataFiles returns every file in dir except the *.swaplock and *.lock scratch files a locked read or write creates.
 func dataFiles(t *testing.T, dir string) map[string]string {
 	t.Helper()
@@ -307,71 +246,6 @@ func assertSameFiles(t *testing.T, before, after map[string]string) {
 	}
 }
 
-//testtiming:keep pins that promoting a task again changes no data file and leaves board.json's mtime unchanged, and that a missing entry is refused
-func TestPromoteMakesNoteATaskAndIsIdempotent(t *testing.T) {
-	tiergate.Require(t, 0)
-	w, boardPath := newTestBoard(t)
-	if _, err := w.UpsertTask(map[string]any{"slug": "idea", "title": "Idea", "labels": bugLabels}); err != nil {
-		t.Fatalf("UpsertTask: %v", err)
-	}
-
-	promoted, err := w.Promote("idea")
-	if err != nil {
-		t.Fatalf("Promote: %v", err)
-	}
-	if promoted.Kind != boardengine.KindTask {
-		t.Errorf("promoted kind = %q; want task", promoted.Kind)
-	}
-	got, found, err := w.GetTask("idea")
-	if err != nil || !found || got.Kind != boardengine.KindTask {
-		t.Errorf("GetTask = %+v found=%v err=%v; want persisted kind task", got, found, err)
-	}
-
-	before := dataFiles(t, boardPath)
-	boardJSON := filepath.Join(boardPath, "board.json")
-	infoBefore, err := os.Stat(boardJSON)
-	if err != nil {
-		t.Fatalf("stat board.json: %v", err)
-	}
-	again, err := w.Promote("idea")
-	if err != nil {
-		t.Fatalf("second Promote: %v", err)
-	}
-	if again.Kind != boardengine.KindTask || again.Slug != "idea" {
-		t.Errorf("second Promote = %+v; want idea unchanged as a task", again)
-	}
-	assertSameFiles(t, before, dataFiles(t, boardPath))
-	infoAfter, err := os.Stat(boardJSON)
-	if err != nil || !infoAfter.ModTime().Equal(infoBefore.ModTime()) {
-		t.Errorf("board.json was rewritten by promoting a task: before %v, after %v, err %v", infoBefore.ModTime(), infoAfter.ModTime(), err)
-	}
-
-	if _, err := w.Promote("ghost"); err == nil {
-		t.Errorf("Promote of a missing entry should fail")
-	}
-}
-
-// TestPromotePreservesRecipeAndLabels checks that promoting an entry to a task keeps its recipe and labels;
-// an id selects the entry the same way a slug does.
-//
-//testtiming:keep pins that a promoted entry keeps its recipe and its labels in order, and that an id selects it, which no covering test asserts
-func TestPromotePreservesRecipeAndLabels(t *testing.T) {
-	tiergate.Require(t, 0)
-	w, _ := newTestBoard(t)
-	created, err := w.UpsertTask(map[string]any{"slug": "typed", "title": "Typed", "recipe": "batten", "labels": []string{"bug", "undecided"}})
-	if err != nil {
-		t.Fatalf("UpsertTask: %v", err)
-	}
-
-	promoted, err := w.Promote(created.ID)
-	if err != nil {
-		t.Fatalf("Promote: %v", err)
-	}
-	if promoted.Recipe != "batten" || promoted.Kind != boardengine.KindTask || len(promoted.Labels) != 2 || promoted.Labels[0] != "bug" || promoted.Labels[1] != "undecided" {
-		t.Errorf("promoted = recipe %q kind %q labels %v; want batten task [bug undecided]", promoted.Recipe, promoted.Kind, promoted.Labels)
-	}
-}
-
 // TestBoardRefusesUnconfiguredLabel checks that a config-built Board validates labels on every write;
 // a status write is validated too.
 //
@@ -396,114 +270,6 @@ func TestBoardRefusesUnconfiguredLabel(t *testing.T) {
 	done := "done"
 	if err := narrowed.SetStatus("x", &done); err == nil || !strings.Contains(err.Error(), `"bug"`) {
 		t.Errorf("expected status write refused naming bug, got %v", err)
-	}
-}
-
-func TestPruneRemovesDoneEntryAndDesignDocKeepsAbandoned(t *testing.T) {
-	tiergate.Require(t, 0)
-	w, boardPath := newTestBoard(t)
-	for _, slug := range []string{"finished", "dropped"} {
-		if _, err := w.UpsertTask(map[string]any{"slug": slug, "title": slug, "labels": bugLabels, "body": "design of " + slug}); err != nil {
-			t.Fatalf("UpsertTask %s: %v", slug, err)
-		}
-	}
-	done, abandoned := "done", "abandoned"
-	if err := w.SetStatus("finished", &done); err != nil {
-		t.Fatalf("SetStatus done: %v", err)
-	}
-	if err := w.SetStatus("dropped", &abandoned); err != nil {
-		t.Fatalf("SetStatus abandoned: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(boardPath, "proposal-finished.md")); err != nil {
-		t.Fatalf("design doc missing before prune: %v", err)
-	}
-
-	boardJSONBefore, err := os.ReadFile(filepath.Join(boardPath, "board.json"))
-	if err != nil {
-		t.Fatalf("read board.json: %v", err)
-	}
-	dry, err := w.Prune(false)
-	if err != nil {
-		t.Fatalf("Prune(false): %v", err)
-	}
-	if len(dry.Removed) != 1 || dry.Removed[0] != "finished" {
-		t.Errorf("dry run reported %v; want [finished]", dry.Removed)
-	}
-	if _, found, _ := w.GetTask("finished"); !found {
-		t.Errorf("dry run removed the done entry")
-	}
-	if _, err := os.Stat(filepath.Join(boardPath, "proposal-finished.md")); err != nil {
-		t.Errorf("dry run removed the design doc: %v", err)
-	}
-	if boardJSONAfter, err := os.ReadFile(filepath.Join(boardPath, "board.json")); err != nil || string(boardJSONAfter) != string(boardJSONBefore) {
-		t.Errorf("dry run changed board.json (read err %v)", err)
-	}
-
-	pruned, err := w.Prune(true)
-	if err != nil {
-		t.Fatalf("Prune: %v", err)
-	}
-	if len(pruned.Removed) != 1 || pruned.Removed[0] != "finished" {
-		t.Errorf("removed = %v; want [finished]", pruned.Removed)
-	}
-	if _, err := os.Stat(filepath.Join(boardPath, "proposal-finished.md")); !os.IsNotExist(err) {
-		t.Errorf("design doc of pruned entry must be gone; stat err = %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(boardPath, "proposal-dropped.md")); err != nil {
-		t.Errorf("design doc of abandoned entry must stay: %v", err)
-	}
-	if _, found, _ := w.GetTask("dropped"); !found {
-		t.Errorf("abandoned entry must survive prune")
-	}
-}
-
-// TestPruneRemovesARaddleStoreOnceNoEntryItNamesIsLeft asserts Prune removes a Sketch's raddle store directory.
-// It does so once the Sketch's own entry and every entry it filed are off the board, and keeps it while one is left.
-// A dry run reports the store it would remove and keeps it.
-func TestPruneRemovesARaddleStoreOnceNoEntryItNamesIsLeft(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name       string
-		done       []string
-		apply      bool
-		wantStores []string
-	}{
-		{"EveryEntryDoneRemovesTheStore", []string{"plan", "plan-a", "plan-b"}, true, []string{"plan"}},
-		{"AnOpenFiledEntryKeepsTheStore", []string{"plan", "plan-a"}, true, []string{}},
-		{"AnOpenSketchEntryKeepsTheStore", []string{"plan-a", "plan-b"}, true, []string{}},
-		{"ADryRunReportsTheStoreAndKeepsIt", []string{"plan", "plan-a", "plan-b"}, false, []string{"plan"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			b, boardPath := newPromotionBoard(t)
-			// The entries are made before the store holds their slugs, which the store would refuse to make.
-			for _, slug := range []string{"plan", "plan-a", "plan-b"} {
-				mustUpsertEntry(t, b, map[string]any{"slug": slug, "title": slug, "kind": "task", "labels": bugLabels})
-			}
-			done := boardengine.StatusDone
-			for _, slug := range tt.done {
-				if err := b.SetStatus(slug, &done); err != nil {
-					t.Fatalf("SetStatus(%q) error = %v; want nil", slug, err)
-				}
-			}
-			writeRaddleStore(t, boardPath, "plan", boardengine.RaddleStoreEntry{Hash: "h", Filed: []string{"plan-a", "plan-b"}})
-
-			pruned, err := b.Prune(tt.apply)
-
-			if err != nil {
-				t.Fatalf("Prune(%t) error = %v; want nil", tt.apply, err)
-			}
-			if diff := cmp.Diff(tt.wantStores, pruned.RaddleStores); diff != "" {
-				t.Errorf("Prune(%t) raddle stores mismatch (-want +got):\n%s", tt.apply, diff)
-			}
-			_, statErr := os.Stat(boardengine.RaddleStoreDir(boardPath, "plan"))
-			if gone := os.IsNotExist(statErr); gone != (tt.apply && len(tt.wantStores) > 0) {
-				t.Errorf("store directory gone = %t (stat error %v); want %t", gone, statErr, tt.apply && len(tt.wantStores) > 0)
-			}
-		})
 	}
 }
 

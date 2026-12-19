@@ -174,83 +174,144 @@ func checkAccountValue(b *boardengine.Board, fields map[string]any, stored board
 }
 
 // refuseRunSettingsCaller refuses a run_settings, profile or account change on one entry from a session that may not.
-// A session whose strand name carries no slug, the operator's or the hub orch's, may.
-// A beam's orch, whose strand name carries the beam's slug and the orch role, may make the change.
-// It may do so only when the entry belongs to that beam both as stored and under the project the payload names;
-// when the payload names none, the stored project counts.
-// The beam's orch may set the profile of the tasks it files under its beam, but it moves no change past the beam's edge.
-// Its refusal names the orch of the beam's parent as the way forward, since that orch decides where the work goes.
-// A triage-role session may too, since the board's triage guard judges its profile and refuses other changes.
-// A run session may change the profile alone on a hub its own hub owns as a sandbox.
-// The profile it names must have no block that sets beam.autonomy.
-// Every other session whose strand name carries a slug is refused.
+// It reads from the board only what the judgement of that session asks for, one read after another.
 // stored is the zero entry when the board does not yet hold the entry.
 // profileAlone is the payload's profile when the profile is the one value that changes, nil otherwise.
 func refuseRunSettingsCaller(b *boardengine.Board, strandName string, fields map[string]any, stored boardengine.Task, profileAlone *profileWrite) error {
-	name, err := agentname.Parse(strandName)
-	if err != nil || name.Slug == "" {
-		return nil
-	}
-	// The board's triage guard judges the profile a triage strand's create write names, and refuses the rest.
-	if _, isTriage := triageStrandSlug(strandName); isTriage {
-		return nil
-	}
-	refusal := fmt.Errorf("a run_settings, profile or account change is refused from the session %s, which is no orch of the entry's beam; way forward: the operator, the hub orch or the orch of the entry's beam makes the change", strandName)
-	if !agentname.MatchesRole(name.Role, agentname.RoleOrch) {
-		if profileAlone == nil {
-			return refusal
-		}
-		return refuseSandboxProfile(b, strandName, *profileAlone, refusal)
-	}
 	project := stored.Project
 	if value, present := fields["project"]; present {
 		project, _ = value.(string)
 	}
-	links := []string{project}
+	facts := callerFacts{strandName: strandName, links: []string{project}, profileAlone: profileAlone}
 	if stored.Slug != "" && stored.Project != project {
-		links = append(links, stored.Project)
+		facts.links = append(facts.links, stored.Project)
 	}
-	for _, link := range links {
-		beam, err := b.BeamUnder(link)
-		if err != nil {
-			return err
-		}
-		if beam != name.Slug {
-			return refuseBeamOrchOutsideBeam(b, strandName, name)
+	for {
+		next, refusal := judgeRunSettingsCaller(facts)
+		switch next {
+		case callerReadNothing:
+			return refusal
+		case callerReadLinkBeam:
+			beam, err := b.BeamUnder(facts.links[len(facts.beams)])
+			if err != nil {
+				return err
+			}
+			facts.beams = append(facts.beams, beam)
+		case callerReadSandbox:
+			facts.sandboxPermitted, facts.sandboxErr = b.SandboxOwnerRun()
+			facts.sandboxRead = true
+		case callerReadParentBeam:
+			name, err := agentname.Parse(strandName)
+			if err != nil {
+				return err
+			}
+			if facts.parentBeam, err = b.ParentBeamOf(name.Slug); err != nil {
+				return err
+			}
+			facts.parentRead = true
 		}
 	}
-	return nil
+}
+
+// callerFacts is what has been read about one change of an entry's run_settings, profile or account.
+type callerFacts struct {
+	// strandName is the calling session's strand name.
+	strandName string
+	// links are the projects the entry belongs to: the payload's, then the stored one when an existing entry differs.
+	links []string
+	// beams holds the beam above each of the links read so far, in their order.
+	beams []string
+	// profileAlone is the payload's profile when the profile is the one value that changes, nil otherwise.
+	profileAlone *profileWrite
+	// sandboxRead reports that the sandbox check ran, with its answer in sandboxPermitted and sandboxErr.
+	sandboxRead      bool
+	sandboxPermitted bool
+	sandboxErr       error
+	// parentRead reports that parentBeam holds the slug of the session's beam's parent.
+	parentRead bool
+	parentBeam string
+}
+
+// callerRead names the fact the judgement of a caller needs next.
+type callerRead int
+
+const (
+	// callerReadNothing means the judgement is final.
+	callerReadNothing callerRead = iota
+	// callerReadLinkBeam asks for the beam above the first of the links not yet read.
+	callerReadLinkBeam
+	// callerReadSandbox asks whether the session's hub owns this hub as a sandbox.
+	callerReadSandbox
+	// callerReadParentBeam asks for the parent of the session's beam.
+	callerReadParentBeam
+)
+
+// judgeRunSettingsCaller judges whether a session may change an entry's run_settings, profile or account.
+// With callerReadNothing a nil error lets the change pass and an error refuses it;
+// any other result names the fact to read before judging again.
+//
+// A session whose strand name carries no slug, the operator's or the hub orch's, may.
+// So may a triage-role session, since the board's triage guard judges its profile and refuses other changes.
+// A beam's orch, whose strand name carries the beam's slug and the orch role, may when every link lies under its beam,
+// and it moves no change past the beam's edge:
+// its refusal names the orch of the beam's parent as the way forward, since that orch decides where the work goes.
+// Any other session with a slug is refused, with one exception for a change of the profile alone.
+// Such a session may make it on a hub its own hub owns as a sandbox, if the new profile sets no beam.autonomy.
+// That key decides which of the run's steps go to the operator.
+func judgeRunSettingsCaller(facts callerFacts) (callerRead, error) {
+	name, err := agentname.Parse(facts.strandName)
+	if err != nil || name.Slug == "" {
+		return callerReadNothing, nil
+	}
+	if _, isTriage := triageStrandSlug(facts.strandName); isTriage {
+		return callerReadNothing, nil
+	}
+	refusal := fmt.Errorf("a run_settings, profile or account change is refused from the session %s, which is no orch of the entry's beam; way forward: the operator, the hub orch or the orch of the entry's beam makes the change", facts.strandName)
+	if !agentname.MatchesRole(name.Role, agentname.RoleOrch) {
+		if facts.profileAlone == nil {
+			return callerReadNothing, refusal
+		}
+		if !facts.sandboxRead {
+			return callerReadSandbox, nil
+		}
+		if facts.sandboxErr != nil {
+			return callerReadNothing, fmt.Errorf("a profile change is refused from the session %s: whether the session's hub owns this hub as a sandbox cannot be settled: %w; "+
+				"way forward: resolve the cause above, or the operator, the hub orch or the orch of the entry's beam makes the change", facts.strandName, facts.sandboxErr)
+		}
+		if !facts.sandboxPermitted {
+			return callerReadNothing, refusal
+		}
+		recipe, sets := autonomyBlock(facts.profileAlone.profile)
+		if !sets {
+			return callerReadNothing, nil
+		}
+		key := configengine.KeyName(beamsetting.Module, beamsetting.AutonomyKey)
+		return callerReadNothing, fmt.Errorf("the profile %q is refused from the session %s: its %s block sets %s, which a run session never sets; "+
+			"way forward: name a profile that sets no %s, or the operator or this hub's orch sets the profile",
+			facts.profileAlone.name, facts.strandName, recipe, key, key)
+	}
+	for i := range facts.links {
+		if i >= len(facts.beams) {
+			return callerReadLinkBeam, nil
+		}
+		if facts.beams[i] == name.Slug {
+			continue
+		}
+		if !facts.parentRead {
+			return callerReadParentBeam, nil
+		}
+		parentOrch := agentname.Name{Shortname: name.Shortname, Slug: facts.parentBeam, Role: agentname.RoleOrch}.String()
+		return callerReadNothing, fmt.Errorf("a run_settings, profile or account change is refused from the session %s: a beam's orch writes only under its own beam %q; "+
+			"way forward: pass the wish, what to make and why, to the beam's parent orch with `lym creel post %s --expect-reply \"<wish>\"`, and it decides where the work goes",
+			facts.strandName, name.Slug, parentOrch)
+	}
+	return callerReadNothing, nil
 }
 
 // profileWrite is a change of an entry's profile alone: the profile's name, and its blocks, nil for the empty clear.
 type profileWrite struct {
 	name    string
 	profile runprofile.Profile
-}
-
-// refuseSandboxProfile judges a run session's change of an entry's profile alone.
-// It returns nil when the session may make it.
-// It may on a hub its own hub owns as a sandbox, as the board reports, the empty clear included.
-// A profile with a block that sets beam.autonomy stays refused there.
-// That key decides which of the run's steps go to the operator.
-// On any other hub it returns refusal, and a sandbox check that fails returns an error naming its cause.
-func refuseSandboxProfile(b *boardengine.Board, strandName string, change profileWrite, refusal error) error {
-	permitted, err := b.SandboxOwnerRun()
-	if err != nil {
-		return fmt.Errorf("a profile change is refused from the session %s: whether the session's hub owns this hub as a sandbox cannot be settled: %w; "+
-			"way forward: resolve the cause above, or the operator, the hub orch or the orch of the entry's beam makes the change", strandName, err)
-	}
-	if !permitted {
-		return refusal
-	}
-	recipe, sets := autonomyBlock(change.profile)
-	if !sets {
-		return nil
-	}
-	key := configengine.KeyName(beamsetting.Module, beamsetting.AutonomyKey)
-	return fmt.Errorf("the profile %q is refused from the session %s: its %s block sets %s, which a run session never sets; "+
-		"way forward: name a profile that sets no %s, or the operator or this hub's orch sets the profile",
-		change.name, strandName, recipe, key, key)
 }
 
 // autonomyBlock returns the first recipe, in sorted order, whose block in profile sets beam.autonomy.
@@ -263,21 +324,6 @@ func autonomyBlock(profile runprofile.Profile) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-// refuseBeamOrchOutsideBeam returns the refusal of a change a beam's orch makes outside its own beam.
-// A beam's orch writes the board only under its beam,
-// so the way forward is a wish, what to make and why, sent through creel to the orch of the beam's parent.
-// That orch places the work, the prime's orch when the beam's parent is the prime.
-func refuseBeamOrchOutsideBeam(b *boardengine.Board, strandName string, name agentname.Name) error {
-	parentBeam, err := b.ParentBeamOf(name.Slug)
-	if err != nil {
-		return err
-	}
-	parentOrch := agentname.Name{Shortname: name.Shortname, Slug: parentBeam, Role: agentname.RoleOrch}.String()
-	return fmt.Errorf("a run_settings, profile or account change is refused from the session %s: a beam's orch writes only under its own beam %q; "+
-		"way forward: pass the wish, what to make and why, to the beam's parent orch with `lym creel post %s --expect-reply \"<wish>\"`, and it decides where the work goes",
-		strandName, name.Slug, parentOrch)
 }
 
 // validateRunSettings returns a payload's run_settings value validated, as module name to keys.

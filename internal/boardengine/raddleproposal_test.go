@@ -34,7 +34,7 @@ func TestRaddleProposal(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			b, boardPath := newPromotionBoard(t)
+			b, boardPath := newTestBoard(t, withSketchVocabulary)
 			if tt.prune {
 				// The Sketch entry is created and pruned before the store holds its slug, which the store would refuse to reuse.
 				mustUpsertEntry(t, b, map[string]any{"slug": "plan", "title": "Plan", "kind": "task", "labels": bugLabels})

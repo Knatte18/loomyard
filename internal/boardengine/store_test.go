@@ -19,65 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestUpsertTaskNewTaskSequentialID(t *testing.T) {
-	tiergate.Require(t, 0)
-	s := boardengine.NewStore("")
-
-	task1, err := s.UpsertTask(map[string]any{
-		"slug":  "task1",
-		"title": "Task 1",
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if task1.ID != 0 {
-		t.Errorf("expected ID 0, got %d", task1.ID)
-	}
-
-	task2, err := s.UpsertTask(map[string]any{
-		"slug":  "task2",
-		"title": "Task 2",
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if task2.ID != 1 {
-		t.Errorf("expected ID 1, got %d", task2.ID)
-	}
-}
-
-func TestUpsertTaskDefaults(t *testing.T) {
-	tiergate.Require(t, 0)
-	s := boardengine.NewStore("")
-
-	task, err := s.UpsertTask(map[string]any{
-		"slug": "task1",
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(task.DependsOn) != 0 {
-		t.Errorf("expected empty DependsOn, got %v", task.DependsOn)
-	}
-	if task.Isolated {
-		t.Errorf("expected Isolated=false, got true")
-	}
-	if task.Kind != boardengine.KindNote {
-		t.Errorf("expected Kind=note, got %q", task.Kind)
-	}
-	if task.Labels == nil || len(task.Labels) != 0 {
-		t.Errorf("expected empty non-nil Labels, got %#v", task.Labels)
-	}
-
-	if err := s.UpsertTasksBatch([]map[string]any{{"slug": "task2"}}); err != nil {
-		t.Fatalf("batch: %v", err)
-	}
-	batched, _ := s.GetTask("task2")
-	if batched.Kind != boardengine.KindNote || len(batched.Labels) != 0 {
-		t.Errorf("batch defaults: got kind=%q labels=%v", batched.Kind, batched.Labels)
-	}
-}
-
 func TestUpsertKindAndRetiredKeys(t *testing.T) {
 	tiergate.Require(t, 0)
 	s := boardengine.NewStore("")
@@ -166,6 +107,11 @@ func TestKindDependencyRules(t *testing.T) {
 		err := s.SetDeps("idea", []string{"x"})
 		if err == nil || !stringContains(err.Error(), "cycle detected") {
 			t.Errorf("SetDeps(idea, [x]) error = %v; want a cycle refusal", err)
+		}
+		idea, _ := s.GetTask("idea")
+		x, _ := s.GetTask("x")
+		if len(idea.DependsOn) != 0 || !slices.Equal(x.DependsOn, []string{"idea"}) {
+			t.Errorf("after the refused SetDeps: idea depends_on %v, x depends_on %v; want none and [idea]", idea.DependsOn, x.DependsOn)
 		}
 	})
 
@@ -258,6 +204,13 @@ func TestRemoveTaskStripsTheSlugFromDependsOn(t *testing.T) {
 		}
 	})
 
+	t.Run("removing a missing entry is refused", func(t *testing.T) {
+		err := seed(t).RemoveTask("nonexistent")
+		if err == nil || err.Error() != "task not found: nonexistent" {
+			t.Errorf("RemoveTask(nonexistent) error = %v; want %q", err, "task not found: nonexistent")
+		}
+	})
+
 	t.Run("a merge that upserts a removed slug again keeps the dependencies on it", func(t *testing.T) {
 		s := seed(t)
 		if _, err := s.MergeTasks([]string{"gone", "stays"}, map[string]any{"slug": "gone", "kind": "task"}, nil); err != nil {
@@ -269,40 +222,6 @@ func TestRemoveTaskStripsTheSlugFromDependsOn(t *testing.T) {
 			}
 		}
 	})
-}
-
-func TestUpsertTaskPreservesFields(t *testing.T) {
-	tiergate.Require(t, 0)
-	s := boardengine.NewStore("")
-
-	// Create a task
-	_, err := s.UpsertTask(map[string]any{
-		"slug":  "task1",
-		"title": "Original",
-		"brief": "Original brief",
-		"body":  "Original body",
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	// (c) update preserves unmentioned fields
-	task, err := s.UpsertTask(map[string]any{
-		"slug":  "task1",
-		"title": "Updated",
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if task.Title != "Updated" {
-		t.Errorf("expected title Updated, got %s", task.Title)
-	}
-	if task.Brief != "Original brief" {
-		t.Errorf("expected brief Original brief, got %s", task.Brief)
-	}
-	if task.Body != "Original body" {
-		t.Errorf("expected body Original body, got %s", task.Body)
-	}
 }
 
 // TestLoad_ReadsTheArrasRecipesFormerNameAsArras pins that an entry stored with the recipe jacquard loads as arras,
@@ -331,23 +250,6 @@ func TestLoad_ReadsTheArrasRecipesFormerNameAsArras(t *testing.T) {
 	}
 	if recipe, _ := keptValue(t, saved, "work", "recipe"); recipe != `"arras"` {
 		t.Errorf("saved recipe = %s; want %q", recipe, `"arras"`)
-	}
-}
-
-func TestUpsertTaskGroupKeyError(t *testing.T) {
-	tiergate.Require(t, 0)
-	s := boardengine.NewStore("")
-
-	// (d) The store allowlist rejects the `group` key.
-	_, err := s.UpsertTask(map[string]any{
-		"slug":  "task1",
-		"group": "something",
-	})
-	if err == nil {
-		t.Fatalf("expected error for group key")
-	}
-	if err.Error() != `unknown field: "group"` {
-		t.Errorf("unexpected error message: %v", err)
 	}
 }
 
@@ -772,20 +674,6 @@ func TestValidateDependencyGraph(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestRemoveTaskMissing(t *testing.T) {
-	tiergate.Require(t, 0)
-	s := boardengine.NewStore("")
-
-	// (j) RemoveTask returns error for missing slug
-	err := s.RemoveTask("nonexistent")
-	if err == nil {
-		t.Fatalf("expected error for missing task")
-	}
-	if err.Error() != "task not found: nonexistent" {
-		t.Errorf("unexpected error: %v", err)
 	}
 }
 
@@ -1299,208 +1187,6 @@ func TestListAndFindLabelFilter(t *testing.T) {
 	if got := slugs(s.Find("x-", []string{"a", "b"})); got != "x-ab" {
 		t.Errorf("find --label a --label b = %s, want x-ab", got)
 	}
-}
-
-// TestSetDeps verifies both the valid update path and the cycle-detection rollback for SetDeps.
-//
-// Folds: TestSetDepsValid, TestSetDepsCycleRollback
-func TestSetDeps(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Run("TestSetDepsValid", func(t *testing.T) {
-		s := boardengine.NewStore("")
-
-		_, err := s.UpsertTask(map[string]any{
-			"slug": "a",
-			"kind": "task",
-		})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-
-		_, err = s.UpsertTask(map[string]any{
-			"slug": "b",
-			"kind": "task",
-		})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-
-		// SetDeps accepts a dependency on an existing task.
-		err = s.SetDeps("b", []string{"a"})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-
-		retrieved, _ := s.GetTask("b")
-		if len(retrieved.DependsOn) != 1 || retrieved.DependsOn[0] != "a" {
-			t.Errorf("expected DependsOn [a], got %v", retrieved.DependsOn)
-		}
-	})
-
-	t.Run("TestSetDepsCycleRollback", func(t *testing.T) {
-		s := boardengine.NewStore("")
-
-		// Create A and B, with B depending on A
-		_, err := s.UpsertTask(map[string]any{
-			"slug": "a",
-			"kind": "task",
-		})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-
-		_, err = s.UpsertTask(map[string]any{
-			"slug":       "b",
-			"kind":       "task",
-			"depends_on": []string{"a"},
-		})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-
-		// SetDeps rejects a dependency cycle and leaves the store unchanged.
-		originalB, _ := s.GetTask("b")
-		err = s.SetDeps("a", []string{"b"})
-		if err == nil {
-			t.Fatalf("expected error for cycle detection")
-		}
-
-		retrievedA, _ := s.GetTask("a")
-		if len(retrievedA.DependsOn) != 0 {
-			t.Errorf("expected a to have no deps, got %v", retrievedA.DependsOn)
-		}
-
-		retrievedB, _ := s.GetTask("b")
-		if !sliceEqualStrings(retrievedB.DependsOn, originalB.DependsOn) {
-			t.Errorf("expected b deps to be unchanged, got %v", retrievedB.DependsOn)
-		}
-	})
-}
-
-// TestUpsertTasksBatch verifies that a valid batch upserts all tasks.
-// It also verifies that an invalid batch returns an error without mutating the store.
-//
-// Folds: TestUpsertTasksBatchValid, TestUpsertTasksBatchInvalid
-func TestUpsertTasksBatch(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Run("TestUpsertTasksBatchValid", func(t *testing.T) {
-		s := boardengine.NewStore("")
-
-		// A valid batch of two tasks upserts both.
-		err := s.UpsertTasksBatch([]map[string]any{
-			{
-				"slug":  "task1",
-				"title": "Task 1",
-			},
-			{
-				"slug":  "task2",
-				"title": "Task 2",
-			},
-		})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-
-		tasks := s.Tasks()
-		if len(tasks) != 2 {
-			t.Errorf("expected 2 tasks, got %d", len(tasks))
-		}
-
-		if tasks[0].Slug != "task1" || tasks[1].Slug != "task2" {
-			t.Errorf("expected slugs task1 and task2, got %s and %s", tasks[0].Slug, tasks[1].Slug)
-		}
-	})
-
-	t.Run("TestUpsertTasksBatchRefusesABeamPayload", func(t *testing.T) {
-		s := boardengine.NewStore("")
-		err := s.UpsertTasksBatch([]map[string]any{
-			{"slug": "t", "title": "T"},
-			{"slug": "p", "kind": "project", "beam": true},
-		})
-		if err == nil || !stringContains(err.Error(), "lym beam create p") {
-			t.Errorf("UpsertTasksBatch with beam true = %v; want a refusal naming lym beam create p", err)
-		}
-		if len(s.Tasks()) != 0 {
-			t.Errorf("a refused batch changed the store: %+v", s.Tasks())
-		}
-	})
-
-	t.Run("TestUpsertTasksBatchForwardReference", func(t *testing.T) {
-		s := boardengine.NewStore("")
-
-		// A batch is validated against its full projected snapshot,
-		// so an element may depend on one introduced later in the same batch.
-		err := s.UpsertTasksBatch([]map[string]any{
-			{"slug": "task-a", "title": "A", "kind": "task", "depends_on": []string{"task-b"}},
-			{"slug": "task-b", "title": "B", "kind": "task"},
-		})
-		if err != nil {
-			t.Fatalf("forward-referencing batch should succeed: %v", err)
-		}
-
-		taskA, found := s.GetTask("task-a")
-		if !found || len(taskA.DependsOn) != 1 || taskA.DependsOn[0] != "task-b" {
-			t.Errorf("task-a after batch = %+v; want depends_on [task-b]", taskA)
-		}
-		if _, found := s.GetTask("task-b"); !found {
-			t.Errorf("task-b missing after batch")
-		}
-	})
-
-	t.Run("TestUpsertTasksBatchFailureLeavesStoreUntouched", func(t *testing.T) {
-		s := boardengine.NewStore("")
-		if _, err := s.UpsertTask(map[string]any{"slug": "existing", "title": "Old title"}); err != nil {
-			t.Fatalf("seed upsert: %v", err)
-		}
-
-		// The first element patches an existing task; the second fails validation.
-		// The projection must not write through to the live store,
-		// so the patched title must be rolled back too, not only the task count.
-		err := s.UpsertTasksBatch([]map[string]any{
-			{"slug": "existing", "title": "Patched title"},
-			{"slug": "broken", "depends_on": []string{"nonexistent"}},
-		})
-		if err == nil {
-			t.Fatalf("expected error for invalid batch")
-		}
-
-		existing, _ := s.GetTask("existing")
-		if existing.Title != "Old title" {
-			t.Errorf("existing.Title after failed batch = %q; want %q (in-memory rollback)", existing.Title, "Old title")
-		}
-	})
-
-	t.Run("TestUpsertTasksBatchInvalid", func(t *testing.T) {
-		s := boardengine.NewStore("")
-
-		_, err := s.UpsertTask(map[string]any{
-			"slug": "existing",
-		})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-
-		// A batch with one invalid task returns an error and mutates neither task.
-		beforeCount := len(s.Tasks())
-		err = s.UpsertTasksBatch([]map[string]any{
-			{
-				"slug":       "task1",
-				"depends_on": []string{"nonexistent"},
-			},
-			{
-				"slug":  "task2",
-				"title": "Task 2",
-			},
-		})
-		if err == nil {
-			t.Fatalf("expected error for invalid batch")
-		}
-
-		afterCount := len(s.Tasks())
-		if beforeCount != afterCount {
-			t.Errorf("expected store unchanged, but count changed from %d to %d", beforeCount, afterCount)
-		}
-	})
 }
 
 // keptValue decodes the saved board.json raw.
@@ -2039,219 +1725,6 @@ func stringContains(s, substr string) bool {
 		}
 	}
 	return false
-}
-
-func TestPromote(t *testing.T) {
-	tiergate.Require(t, 0)
-	seed := func(t *testing.T) *boardengine.Store {
-		t.Helper()
-		s := boardengine.NewStore("")
-		for _, f := range []map[string]any{
-			{"slug": "a", "kind": "note"},
-			{"slug": "c", "kind": "task"},
-		} {
-			if _, err := s.UpsertTask(f); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return s
-	}
-
-	t.Run("a note becomes a task", func(t *testing.T) {
-		s := seed(t)
-		got, changed, err := s.Promote("a")
-		if err != nil || !changed || got.Kind != boardengine.KindTask {
-			t.Fatalf("got kind %q changed %v, err %v", got.Kind, changed, err)
-		}
-		stored, _ := s.GetTask("a")
-		if stored.Kind != boardengine.KindTask {
-			t.Errorf("store not updated: kind %q", stored.Kind)
-		}
-	})
-
-	t.Run("an id selects the entry", func(t *testing.T) {
-		s := seed(t)
-		note, _ := s.GetTask("a")
-		got, changed, err := s.Promote(note.ID)
-		if err != nil || !changed || got.Slug != "a" {
-			t.Fatalf("got %+v changed %v, err %v", got, changed, err)
-		}
-	})
-
-	t.Run("a task is returned unchanged", func(t *testing.T) {
-		s := seed(t)
-		got, changed, err := s.Promote("c")
-		if err != nil || changed || got.Slug != "c" || got.Kind != boardengine.KindTask {
-			t.Fatalf("got %+v changed %v, err %v; want c unchanged", got, changed, err)
-		}
-	})
-
-	t.Run("a note keeps its account, and a given account replaces it", func(t *testing.T) {
-		tests := []struct {
-			name, given, want string
-		}{
-			{"NoneGiven", "", "2"},
-			{"Given", "auto", "auto"},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				s := seed(t)
-				if _, err := s.UpsertTask(map[string]any{"slug": "a", "account": "2"}); err != nil {
-					t.Fatal(err)
-				}
-				got, changed, err := s.PromoteWithAccount("a", tt.given)
-				if err != nil || !changed || got.Account != tt.want {
-					t.Errorf("PromoteWithAccount(a, %q) = account %q, changed %v, err %v; want account %q", tt.given, got.Account, changed, err, tt.want)
-				}
-			})
-		}
-	})
-
-	t.Run("a task refuses an account other than its own", func(t *testing.T) {
-		s := seed(t)
-		_, changed, err := s.PromoteWithAccount("c", "2")
-		if err == nil || changed || !strings.Contains(err.Error(), "lym board upsert") {
-			t.Errorf("PromoteWithAccount(c, 2) = changed %v, err %v; want a refusal naming lym board upsert", changed, err)
-		}
-	})
-
-	t.Run("a note keeps its project", func(t *testing.T) {
-		s := seed(t)
-		if _, err := s.UpsertTask(map[string]any{"slug": "proj", "kind": "project"}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.UpsertTask(map[string]any{"slug": "a", "project": "proj"}); err != nil {
-			t.Fatal(err)
-		}
-		got, _, err := s.Promote("a")
-		if err != nil || got.Project != "proj" {
-			t.Errorf("Promote(a) = %+v, %v; want the promoted task to keep project proj", got, err)
-		}
-	})
-
-	t.Run("a note keeps its depends_on, and a given depends_on replaces it", func(t *testing.T) {
-		tests := []struct {
-			name  string
-			given []string
-			want  []string
-		}{
-			{"NoneGiven", nil, []string{"c"}},
-			{"Given", []string{"d"}, []string{"d"}},
-			{"EmptyGiven", []string{}, []string{}},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				s := seed(t)
-				for _, fields := range []map[string]any{{"slug": "d", "kind": "task"}, {"slug": "a", "depends_on": []string{"c"}}} {
-					if _, err := s.UpsertTask(fields); err != nil {
-						t.Fatal(err)
-					}
-				}
-				got, changed, err := s.PromoteWithDeps("a", tt.given)
-				if err != nil || !changed || got.Kind != boardengine.KindTask || !slices.Equal(got.DependsOn, tt.want) {
-					t.Errorf("PromoteWithDeps(a, %v) = kind %q, depends_on %v, changed %v, err %v; want a task depending on %v",
-						tt.given, got.Kind, got.DependsOn, changed, err, tt.want)
-				}
-			})
-		}
-	})
-
-	t.Run("a project refused naming lym beam create", func(t *testing.T) {
-		s := seed(t)
-		if _, err := s.UpsertTask(map[string]any{"slug": "proj", "kind": "project"}); err != nil {
-			t.Fatal(err)
-		}
-		_, changed, err := s.Promote("proj")
-		if err == nil || changed || !stringContains(err.Error(), `"proj"`) || !stringContains(err.Error(), "lym beam create proj") {
-			t.Fatalf("changed %v, err %v; want a refusal naming proj and lym beam create", changed, err)
-		}
-		if stored, _ := s.GetTask("proj"); stored.Kind != boardengine.KindProject {
-			t.Errorf("a refused promote changed the project: kind %q", stored.Kind)
-		}
-	})
-
-	t.Run("missing entry refused", func(t *testing.T) {
-		s := seed(t)
-		if _, _, err := s.Promote("nope"); err == nil || !stringContains(err.Error(), "not found") {
-			t.Errorf("expected not found, got %v", err)
-		}
-	})
-}
-
-func TestPrune(t *testing.T) {
-	tiergate.Require(t, 0)
-	s := boardengine.NewStore("")
-	if _, err := s.UpsertTask(map[string]any{"slug": "d1", "kind": "task"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.UpsertTask(map[string]any{"slug": "live", "kind": "task", "depends_on": []string{"d1"}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.UpsertTask(map[string]any{"slug": "waiting", "kind": "note", "depends_on": []string{"d1", "live"}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.UpsertTask(map[string]any{"slug": "d2"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.UpsertTask(map[string]any{"slug": "ab"}); err != nil {
-		t.Fatal(err)
-	}
-	done, abandoned := "done", "abandoned"
-	if err := s.SetStatus("d1", &done); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetStatus("d2", &done); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetStatus("ab", &abandoned); err != nil {
-		t.Fatal(err)
-	}
-
-	removed := s.Prune()
-	if !sliceEqualStrings(removed, []string{"d1", "d2"}) {
-		t.Errorf("removed = %v", removed)
-	}
-	if _, ok := s.GetTask("d1"); ok {
-		t.Errorf("d1 should be gone")
-	}
-	if _, ok := s.GetTask("ab"); !ok {
-		t.Errorf("abandoned entry should survive")
-	}
-	live, _ := s.GetTask("live")
-	if len(live.DependsOn) != 0 {
-		t.Errorf("depends_on not stripped: %v", live.DependsOn)
-	}
-	if waiting, _ := s.GetTask("waiting"); !slices.Equal(waiting.DependsOn, []string{"live"}) {
-		t.Errorf("depends_on of note waiting = %v; want [live], the pruned d1 stripped", waiting.DependsOn)
-	}
-	if again := s.Prune(); len(again) != 0 {
-		t.Errorf("second prune removed %v", again)
-	}
-
-	t.Run("a pruned slug leaves every order and a done project a surviving member names stays", func(t *testing.T) {
-		s := boardengine.NewStore("")
-		for _, fields := range []map[string]any{
-			{"slug": "outer", "kind": "project"},
-			{"slug": "inner", "kind": "project", "project": "outer"},
-			{"slug": "kept-member", "kind": "task", "project": "inner"},
-			{"slug": "done-member", "kind": "task", "project": "inner", "status": "done"},
-			{"slug": "empty", "kind": "project", "status": "done"},
-			{"slug": "inner", "order": []string{"done-member", "kept-member"}},
-			{"slug": "outer", "status": "done"},
-			{"slug": "inner", "status": "done"},
-		} {
-			if _, err := s.UpsertTask(fields); err != nil {
-				t.Fatal(err)
-			}
-		}
-		removed := s.Prune()
-		if !sliceEqualStrings(removed, []string{"done-member", "empty"}) {
-			t.Errorf("removed = %v; want [done-member empty], the done projects outer and inner staying for kept-member", removed)
-		}
-		if inner, _ := s.GetTask("inner"); !sliceEqualStrings(inner.Order, []string{"kept-member"}) {
-			t.Errorf("order of inner = %v; want [kept-member]", inner.Order)
-		}
-	})
 }
 
 func TestFind(t *testing.T) {

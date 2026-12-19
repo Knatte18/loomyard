@@ -17,13 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func newIntakeBoard(t *testing.T) (*boardengine.Board, string) {
-	t.Helper()
-	boardPath := t.TempDir()
-	cfg := boardengine.Config{Path: boardPath, Readme: "Home.md", DesignPrefix: "proposal-", Types: testTypes, Labels: testLabels, SkipGit: true}
-	return boardengine.New(cfg), boardPath
-}
-
 func testIssue(number int, labels ...string) boardengine.InboxIssue {
 	return boardengine.InboxIssue{Number: number, Title: "Issue title", Body: "Issue body.", URL: "https://example.test/issues/1", Labels: labels, Open: true}
 }
@@ -150,7 +143,7 @@ func TestImportIssueNewEntry(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			b, _ := newIntakeBoard(t)
+			b, _ := newTestBoard(t)
 			res, err := b.ImportIssue(tt.req)
 			if err != nil {
 				t.Fatalf("ImportIssue: %v", err)
@@ -177,7 +170,7 @@ func TestImportIssueNewEntry(t *testing.T) {
 
 func TestImportIssueFold(t *testing.T) {
 	tiergate.Require(t, 0)
-	b, _ := newIntakeBoard(t)
+	b, _ := newTestBoard(t)
 	mustUpsert(t, b, map[string]any{"slug": "work", "kind": "task", "labels": bugLabels, "body": "Existing."})
 	mustUpsert(t, b, map[string]any{"slug": "old", "kind": "task", "labels": bugLabels, "status": "done"})
 	mustUpsert(t, b, map[string]any{"slug": "idea", "labels": bugLabels})
@@ -245,7 +238,7 @@ func TestImportIssueFold(t *testing.T) {
 
 func TestImportIssueFoldIntoStaleLabelRefused(t *testing.T) {
 	tiergate.Require(t, 0)
-	b, boardPath := newIntakeBoard(t)
+	b, boardPath := newTestBoard(t)
 	mustUpsert(t, b, map[string]any{"slug": "work", "labels": bugLabels})
 	raw := strings.Replace(readBoardJSON(t, boardPath), `"bug"`, `"retired"`, 1)
 	if err := os.WriteFile(filepath.Join(boardPath, "board.json"), []byte(raw), 0o644); err != nil {
@@ -262,7 +255,7 @@ func TestImportIssueFoldIntoStaleLabelRefused(t *testing.T) {
 
 func TestImportIssueRecordedIsNoOp(t *testing.T) {
 	tiergate.Require(t, 0)
-	b, boardPath := newIntakeBoard(t)
+	b, boardPath := newTestBoard(t)
 	if _, err := b.ImportIssue(boardengine.ImportRequest{Issue: testIssue(7, "bug"), Slug: "first"}); err != nil {
 		t.Fatalf("first import: %v", err)
 	}
@@ -296,7 +289,7 @@ func TestImportIssueRecordedIsNoOp(t *testing.T) {
 
 func TestImportIssueRefusals(t *testing.T) {
 	tiergate.Require(t, 0)
-	b, boardPath := newIntakeBoard(t)
+	b, boardPath := newTestBoard(t)
 	mustUpsert(t, b, map[string]any{"slug": "taken", "labels": bugLabels})
 	before := readBoardJSON(t, boardPath)
 

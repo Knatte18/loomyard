@@ -23,37 +23,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/lock"
-	"github.com/Knatte18/loomyard/internal/lymtemp"
-	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/testkit/creelfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// rig is one hub's geometry, a fake delivery and a fake daemon clock; a test starts daemons over it.
-type rig struct {
-	t     *testing.T
-	geom  creelengine.Geometry
-	del   *creelfake.Delivery
-	clock *creelfake.Clock
-	// pollClock times the daemon's poll apart from the delivery's waits on clock.
-	pollClock *creelfake.Clock
-	replaced  atomic.Bool
-	started   atomic.Int32
-	spawns    atomic.Int32
-	// serving is closed when the first daemon of the rig listens.
-	serving     chan struct{}
-	servingOnce sync.Once
-	// beforeOutcomeWait, when set before start, runs in the daemon ahead of each waiting verb's select.
-	beforeOutcomeWait func(outcomeQueued, clientLeft func() bool)
-	// hubs, when set before start, is the daemon's seam to the other hubs; nil leaves a daemon that serves no other hub.
-	hubs *creelfake.Hubs
-	// goos, when set before start, is the platform the daemon runs on in place of the host's.
-	goos string
-	// tenting, when set before start, is the daemon's seam to the hub's tenting; nil judges every launch untented.
-	tenting creelengine.Tenting
-	// broker, when set before start, is the daemon's seam to the strand broker; nil leaves a daemon that carries none.
-	broker creelengine.Broker
-}
 
 // recordingBroker keeps what its one call was handed and answers fixed bytes it never interprets.
 type recordingBroker struct {
@@ -76,79 +48,8 @@ func (b *recordingBroker) Serve(_ context.Context, verb string, peer creelengine
 	return json.RawMessage(`{"answered":true}`), nil
 }
 
-// newRig returns a rig over a socket in the process run directory.
-// With asStrand the test process is the pane process of alpha, so its calls resolve to that strand;
-// otherwise no strand's pane holds it and its calls are EXTERNAL.
-func newRig(t *testing.T, asStrand bool) *rig {
-	t.Helper()
-	dir, err := lymtemp.MkdirTemp("c")
-	if err != nil {
-		t.Fatalf("lymtemp.MkdirTemp: %v", err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	state := filepath.Join(dir, "state")
-	r := &rig{
-		t: t,
-		geom: creelengine.Geometry{
-			HubPath: filepath.Join(dir, "hub"), Shortname: "ly", StateDir: state,
-			JournalDir: filepath.Join(state, "journal"), LockPath: filepath.Join(state, "daemon.lock"),
-			SocketPath: filepath.Join(dir, "s.sock"), DaemonLogPath: filepath.Join(state, "daemon.log"),
-		},
-		del:       creelfake.NewDelivery(),
-		clock:     creelfake.NewClock(epoch),
-		pollClock: creelfake.NewClock(epoch),
-		serving:   make(chan struct{}),
-	}
-	alphaStrand := creelfake.LiveStrand(alpha)
-	if asStrand {
-		alphaStrand.PanePID = os.Getpid()
-	}
-	r.del.SetStrands(alphaStrand, creelfake.LiveStrand(beta), creelfake.LiveStrand(orch), creelfake.LiveStrand(orch2))
-	return r
-}
-
-func (r *rig) options(ready func()) creelengine.Options {
-	opts := creelengine.Options{
-		Geometry: r.geom, Delivery: r.del, Clock: r.clock, PollClock: r.pollClock, ParentPID: proc.ParentPID, GOOS: runtime.GOOS,
-		Replaced: r.replaced.Load,
-		Ready: func() {
-			r.started.Add(1)
-			r.servingOnce.Do(func() { close(r.serving) })
-			if ready != nil {
-				ready()
-			}
-		},
-	}
-	if r.beforeOutcomeWait != nil {
-		opts = creelengine.WithBeforeOutcomeWait(opts, r.beforeOutcomeWait)
-	}
-	if r.hubs != nil {
-		opts.Hubs = r.hubs
-	}
-	if r.goos != "" {
-		opts.GOOS = r.goos
-	}
-	if r.tenting != nil {
-		opts.Tenting = r.tenting
-	}
-	if r.broker != nil {
-		opts.Broker = r.broker
-	}
-	return opts
-}
-
 // lockWaitBound is a LockWait only a failing test reaches.
 const lockWaitBound = time.Minute
-
-// optionsOn returns the rig's options with the socket at socket and the lock wait set to wait.
-// Its poll never reports the binary replaced, so a daemon over it outlives the rig's own replaced flag.
-func (r *rig) optionsOn(socket string, wait time.Duration, ready func()) creelengine.Options {
-	opts := r.options(ready)
-	opts.Geometry.SocketPath = socket
-	opts.LockWait = wait
-	opts.Replaced = nil
-	return opts
-}
 
 // runInBackground runs a daemon over opts and ends it at cleanup; the caller reaches it through ended or stop.
 func runInBackground(t *testing.T, opts creelengine.Options) *running {
@@ -190,53 +91,6 @@ func (d *running) stop() error {
 		d.err = <-d.done
 	})
 	return d.err
-}
-
-// start runs a daemon over the rig on fresh clocks and returns once it listens.
-// Fresh clocks keep the waits of a stopped daemon out of the count of the next.
-func (r *rig) start() *running {
-	r.t.Helper()
-	r.clock, r.pollClock = creelfake.NewClock(epoch), creelfake.NewClock(epoch)
-	ready := make(chan struct{})
-	ctx, cancel := context.WithCancel(context.Background())
-	daemon := &running{cancel: cancel, done: make(chan error, 1)}
-	go func() { daemon.done <- creelengine.Run(ctx, r.options(func() { close(ready) })) }()
-	select {
-	case <-ready:
-	case err := <-daemon.done:
-		r.t.Fatalf("the daemon ended before it listened: %v", err)
-	case <-time.After(10 * time.Second):
-		r.t.Fatal("the daemon did not listen")
-	}
-	r.t.Cleanup(func() { _ = daemon.stop() })
-	return daemon
-}
-
-// spawn starts a daemon in the background and returns once one daemon of the rig serves.
-func (r *rig) spawn() error {
-	r.spawns.Add(1)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- creelengine.Run(ctx, r.options(nil)) }()
-	r.t.Cleanup(func() {
-		cancel()
-		<-done
-	})
-	select {
-	case <-r.serving:
-		return nil
-	case <-time.After(10 * time.Second):
-		return errors.New("no daemon came up")
-	}
-}
-
-// client returns a client over the rig whose spawn, when set, answers pid 0 with no exit signal.
-func (r *rig) client(claim creelengine.Claim, spawn func() error, clock creelengine.Clock) *creelengine.Client {
-	var adapted func() (creelengine.Spawn, error)
-	if spawn != nil {
-		adapted = func() (creelengine.Spawn, error) { return creelengine.Spawn{}, spawn() }
-	}
-	return creelengine.NewClient(r.geom, claim, adapted, clock)
 }
 
 func externalClaim() creelengine.Claim {
@@ -364,66 +218,10 @@ func journalText(t *testing.T, geom creelengine.Geometry) string {
 	return text.String()
 }
 
-// writeJournal writes a day file of raw lines into the rig's journal directory.
-func (r *rig) writeJournal(day string, lines ...string) {
-	r.t.Helper()
-	if err := os.MkdirAll(r.geom.JournalDir, 0o755); err != nil {
-		r.t.Fatalf("create the journal directory: %v", err)
-	}
-	path := filepath.Join(r.geom.JournalDir, day+".jsonl")
-	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
-		r.t.Fatalf("write %s: %v", path, err)
-	}
-}
-
-// rawExchange sends one raw line on a fresh connection and returns the response line.
-func (r *rig) rawExchange(line string) creelengine.Response {
-	r.t.Helper()
-	conn, err := net.Dial("unix", r.geom.SocketPath)
-	if err != nil {
-		r.t.Fatalf("dial %s: %v", r.geom.SocketPath, err)
-	}
-	defer conn.Close()
-	if _, err := conn.Write([]byte(line + "\n")); err != nil {
-		r.t.Fatalf("write: %v", err)
-	}
-	answer, err := bufio.NewReader(conn).ReadBytes('\n')
-	if err != nil {
-		r.t.Fatalf("read the answer: %v", err)
-	}
-	var resp creelengine.Response
-	if err := json.Unmarshal(answer, &resp); err != nil {
-		r.t.Fatalf("decode %q: %v", answer, err)
-	}
-	return resp
-}
-
 // rawResponses reads the responses a daemon sends to one request on a connection of its own.
 type rawResponses struct {
 	t      *testing.T
 	reader *bufio.Reader
-}
-
-// openRawRequest sends req on a new connection, which stays open until the test ends, and returns its responses.
-// The real-time read deadline only bounds a failing test.
-func (r *rig) openRawRequest(req creelengine.Request) *rawResponses {
-	r.t.Helper()
-	conn, err := net.Dial("unix", r.geom.SocketPath)
-	if err != nil {
-		r.t.Fatalf("dial %s: %v", r.geom.SocketPath, err)
-	}
-	r.t.Cleanup(func() { _ = conn.Close() })
-	line, err := json.Marshal(req)
-	if err != nil {
-		r.t.Fatalf("encode %+v: %v", req, err)
-	}
-	if _, err := conn.Write(append(line, '\n')); err != nil {
-		r.t.Fatalf("write: %v", err)
-	}
-	if err := conn.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
-		r.t.Fatalf("set the read deadline: %v", err)
-	}
-	return &rawResponses{t: r.t, reader: bufio.NewReader(conn)}
 }
 
 // next reads the next response of the request.
@@ -438,19 +236,6 @@ func (c *rawResponses) next() creelengine.Response {
 		c.t.Fatalf("decode %q: %v", answer, err)
 	}
 	return resp
-}
-
-// sweepStep moves the daemon clock by the sweep's current wait and waits until it rearmed.
-func (r *rig) sweepStep() {
-	waits := r.clock.AwaitWaitsWhere(1, isSweepWait)
-	r.clock.Advance(waits[len(waits)-1])
-	r.clock.AwaitWaitsWhere(len(waits)+1, isSweepWait)
-}
-
-// sweepLast moves the daemon clock by the sweep's current wait for the sweep that ends the work.
-func (r *rig) sweepLast() {
-	waits := r.clock.AwaitWaitsWhere(1, isSweepWait)
-	r.clock.Advance(waits[len(waits)-1])
 }
 
 func TestDaemon_Protocol(t *testing.T) {

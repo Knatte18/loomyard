@@ -1,5 +1,5 @@
 // relay_test.go covers the relay process, its starter and the waits of a start.
-// It runs over the in-memory seams of inbound_test.go and the manual clock and fake dialer of holder_test.go.
+// It runs over the in-memory seams, the manual clock and the fake dialer of rig_test.go.
 // Its files are in temp directories.
 
 package slackengine_test

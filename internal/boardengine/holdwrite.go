@@ -64,15 +64,10 @@ func WriteHold(boardDir string, hold Hold) (HoldWrite, error) {
 		if err := store.Load(); err != nil {
 			return nil, err
 		}
-		repeated := false
-		for _, held := range store.holds {
-			if !store.machines.sameMachine(held.Machine, hold.Machine) {
-				result.Standing = &held
-				return nil, nil
-			}
-			if held.Kind == hold.Kind && slices.Equal(held.Subjects, hold.Subjects) {
-				repeated = true
-			}
+		standing, repeated := judgeHoldWrite(store.holds, store.machines.sameMachine, hold)
+		if standing != nil {
+			result.Standing = standing
+			return nil, nil
 		}
 		if repeated {
 			return nil, nil
@@ -90,6 +85,21 @@ func WriteHold(boardDir string, hold Hold) (HoldWrite, error) {
 		return HoldWrite{}, err
 	}
 	return result, nil
+}
+
+// judgeHoldWrite judges the write of hold against the holds that stand.
+// It returns the first hold of another machine as standing, as sameMachine reads two machine names.
+// With none, repeated reports whether a standing hold has hold's kind and the same subjects in the same order.
+func judgeHoldWrite(holds []Hold, sameMachine func(a, b string) bool, hold Hold) (standing *Hold, repeated bool) {
+	for _, held := range holds {
+		if !sameMachine(held.Machine, hold.Machine) {
+			return &held, false
+		}
+		if held.Kind == hold.Kind && slices.Equal(held.Subjects, hold.Subjects) {
+			repeated = true
+		}
+	}
+	return nil, repeated
 }
 
 // saveAndRenderOwnerWrite saves store and renders its board, and returns the board-relative paths the write changed.

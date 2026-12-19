@@ -1,4 +1,4 @@
-// pushreplay_integration_test.go covers the pushes that rest on the board's replay:
+// pushreplay_integration_test.go holds the rows of the pushes that rest on the board's replay:
 // a rejected push replayed over origin, and a push of a pair whose entry the board has ended or still holds.
 // Each pair scenario copies a hub whose pair is already pushed.
 
@@ -23,7 +23,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // requireTrackingRefPrunedWithUpstreamSet fails the test unless the checkout at worktree holds no tracking ref of branch.
@@ -100,12 +99,9 @@ func tipOf(t *testing.T, bare, branch string) string {
 	return gitkit.RevParse(t, bare, "refs/heads/"+branch)
 }
 
-// TestPush_BoardReplay drives the records pushes whose outcome rests on the board:
+// pairPushRows drives the records pushes whose outcome rests on the board:
 // its replay of a rejected push, and its reading of whether a pair's entry has ended.
-func TestPush_BoardReplay(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
+func pairPushRows(t *testing.T) {
 	unbounded := fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded}
 	owed := fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded, OwedUnrecorded: true}
 	noSleep := fabricengine.SyncOptions{BackoffSleep: func(time.Duration) {}}

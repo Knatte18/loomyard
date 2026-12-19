@@ -382,13 +382,18 @@ func (out *outbound) refused(ctx context.Context, channel string, record *outbox
 		record.Refusals = map[int64]int{}
 	}
 	record.Refusals[message.ID]++
-	if record.Refusals[message.ID] < refusalCap {
+	if !refusalDrops(record.Refusals[message.ID]) {
 		out.save(*record)
 		return false, err
 	}
 	line := fmt.Sprintf("message %d from %s was refused by Slack %d times and is dropped; read it with `lym creel log --to %s`", message.ID, message.From, refusalCap, out.relayName())
 	out.postDroppedLine(ctx, channel, line)
 	return true, nil
+}
+
+// refusalDrops reports whether a message Slack has refused refusals times is dropped.
+func refusalDrops(refusals int) bool {
+	return refusals >= refusalCap
 }
 
 // postDroppedLine posts the line about a dropped message to the channel, or to the prime's when channel is empty.

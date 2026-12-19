@@ -479,16 +479,27 @@ func (in *inbound) attempt(ctx context.Context, setup Setup, read owedRead) (boo
 		in.clearOwed(read)
 		return handled, nil
 	}
-	if _, refused := isAPIError(err); refused || errors.Is(err, errChannelRefused) {
+	owed, notBefore := owedAfterFailure(err, in.clock.Now())
+	if !owed {
 		in.clearOwed(read)
 		return handled, err
 	}
-	read.notBefore = time.Time{}
-	if limit, limited := isRateLimit(err); limited {
-		read.notBefore = in.clock.Now().Add(limit.RetryAfter)
-	}
+	read.notBefore = notBefore
 	in.owed = addRead(in.owed, read)
 	return handled, err
+}
+
+// owedAfterFailure reports whether a read that failed with err at now stays owed, and the earliest time to make it again.
+// A Slack refusal or a refused channel is not owed, since retrying does not clear it.
+// A rate limit is owed from the end of its retry wait, and any other failure at once, with a zero time.
+func owedAfterFailure(err error, now time.Time) (owed bool, notBefore time.Time) {
+	if _, refused := isAPIError(err); refused || errors.Is(err, errChannelRefused) {
+		return false, time.Time{}
+	}
+	if limit, limited := isRateLimit(err); limited {
+		return true, now.Add(limit.RetryAfter)
+	}
+	return true, time.Time{}
 }
 
 // clearOwed drops the owed entry of the read's orch and thread, unless the entry scans and the read did not.
@@ -837,16 +848,25 @@ func (in *inbound) forward(ctx context.Context, orch, channel string, message Me
 func (in *inbound) retryOrGiveUp(ctx context.Context, channel string, message Message, reason string, err error) (bool, error) {
 	now := in.clock.Now()
 	key := channel + " " + message.TS
-	if in.failingKey != key {
-		in.failingKey, in.failingSince = key, now
-	}
-	if now.Sub(in.failingSince) >= retryWindow {
+	since, givenUp := failingWindow(in.failingKey, key, in.failingSince, now)
+	in.failingKey, in.failingSince = key, since
+	if givenUp {
 		in.settle()
 		in.answer(ctx, channel, fmt.Sprintf("%s: %v", reason, err))
 		return true, nil
 	}
 	in.episodes.Fail("message", "slackengine: a message could not be handled and is retried", "ts", message.TS, "error", err)
 	return false, err
+}
+
+// failingWindow returns when the retry window of the failing message key started and whether it is given up at now.
+// failingKey and failingSince are the last failure on record; another key starts a new window at now.
+func failingWindow(failingKey, key string, failingSince, now time.Time) (since time.Time, givenUp bool) {
+	since = failingSince
+	if failingKey != key {
+		since = now
+	}
+	return since, now.Sub(since) >= retryWindow
 }
 
 // settle ends the episode of a message that could not be handled.

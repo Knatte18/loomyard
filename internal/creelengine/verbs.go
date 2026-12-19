@@ -7,7 +7,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -22,55 +21,6 @@ const holdTimeLayout = time.RFC3339
 
 // primeBeamSlug is the slug `lym beam start` takes for the prime, whose orch name carries no slug.
 const primeBeamSlug = "root"
-
-// validateBody refuses an empty body and one over the cap.
-// The cap bounds only a reply to an EXTERNAL sender, which only a waiting post receives and no claim hands out.
-func validateBody(body string) error {
-	if strings.TrimSpace(body) == "" {
-		return errors.New("creel: the message body is empty")
-	}
-	if len(body) > maxBodyBytes {
-		return fmt.Errorf("creel: the message body is %d bytes, over the %d-byte limit; write it to a file and mail the file's path", len(body), maxBodyBytes)
-	}
-	return nil
-}
-
-// LineFits reports whether the line of a message from from with that body fits one claim's byte budget.
-// It measures the widest id an int64 takes and the longer, marked form.
-// The answer then never depends on the id the post gets or on whether it expects a reply.
-// A line within that budget has no more UTF-16 units than a hook field keeps, so a fitting line always arrives whole.
-func LineFits(from, body string) bool {
-	return len(widestLine(from, body)) <= boundaryClaimBudget
-}
-
-// widestLine renders the longest line a message from from with that body can take.
-func widestLine(from, body string) string {
-	return MessageLine(Message{ID: math.MaxInt64, From: from, Body: body, ExpectReply: true})
-}
-
-// validateBodyPresent refuses an empty body.
-func validateBodyPresent(body string) error {
-	if strings.TrimSpace(body) == "" {
-		return errors.New("creel: the message body is empty")
-	}
-	return nil
-}
-
-// lineOverBudget is the refusal of a message whose widest line is over the bytes one hook delivery carries.
-func lineOverBudget(widest string) error {
-	return fmt.Errorf("creel: the message's line is %d bytes, over the %d-byte limit one hook delivery carries; write it to a file and mail the file's path", len(widest), boundaryClaimBudget)
-}
-
-// validateLine refuses an empty body and one whose line does not fit one hook delivery.
-func validateLine(from, body string) error {
-	if err := validateBodyPresent(body); err != nil {
-		return err
-	}
-	if LineFits(from, body) {
-		return nil
-	}
-	return lineOverBudget(widestLine(from, body))
-}
 
 // lineOverHookField reports whether msg's line is longer than hookFieldCap UTF-16 units.
 // Claude Code shows such a line as a preview instead of the whole line.
@@ -149,22 +99,15 @@ func (s *Store) interruptBeforePost(sender Sender, receiver string) (bool, error
 	if err := s.checkMayAct(sender, target.Name, "interrupt"); err != nil {
 		return false, err
 	}
-	if !target.CreelHooks {
-		return false, fmt.Errorf("creel: %s runs no creel hook delivery, so post --interrupt cannot hand it the post; way forward: lym creel inject --interrupt %s <text>, which stops the turn and types the text, or a post without --interrupt, which the receiver gets by its typed notice or reminder", target.Name, target.Name)
+	if err := refuseUnhookedInterrupt(target.Name, target.CreelHooks); err != nil {
+		return false, err
 	}
 	interrupted, err := s.interruptTarget(sender, target)
 	var refusal *interruptRefusal
 	if !errors.As(err, &refusal) {
 		return interrupted, err
 	}
-	switch refusal.kind {
-	case refusalHold:
-		return false, fmt.Errorf("%w; nothing was interrupted or posted; way forward: post without --interrupt, which stores the mail for the receiver now, or post --interrupt again after the hold ends", err)
-	case refusalPauseLifted:
-		return false, fmt.Errorf("creel: the pause covering %s was lifted before the interrupt, so nothing was interrupted or posted; way forward: run lym creel post --interrupt %s <text> again", target.Name, target.Name)
-	default:
-		return false, fmt.Errorf("%w; nothing was interrupted or posted; way forward: post without --interrupt, which stores the mail for the receiver now, or post --interrupt again once the pause record reads", err)
-	}
+	return false, interruptRefusalError(target.Name, refusal, err)
 }
 
 func (s *Store) post(sender Sender, receiver, body string, opts PostOptions) (PostResult, error) {
@@ -1254,11 +1197,8 @@ func (s *Store) Hold(sender Sender, receiver string, duration time.Duration) (Ho
 	if err != nil {
 		return HoldResult{}, err
 	}
-	if !sender.privileged() && sender.Name != target.Name {
-		return HoldResult{}, fmt.Errorf("creel: %s may not hold another strand; send it mail with `lym creel post`", sender.Name)
-	}
-	if isOrchName(target.Name) && sender.Kind != KindProgram {
-		return HoldResult{}, fmt.Errorf("creel: only a program may hold an orch strand, and %s is not one; send %s mail with `lym creel post`, or cycle the orch with `lym orch distill` or `lym orch refresh`", sender.Name, target.Name)
+	if err := checkHoldRequest(sender, target.Name); err != nil {
+		return HoldResult{}, err
 	}
 	var result HoldResult
 	err = s.do(func() error {

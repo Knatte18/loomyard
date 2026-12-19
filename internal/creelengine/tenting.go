@@ -68,6 +68,61 @@ func (s *Store) SetTenting(tenting Tenting) {
 	s.tenting = tenting
 }
 
+// senderTentRead names the read the judgement of a sender needs next.
+type senderTentRead int
+
+const (
+	// senderTentReadNothing says the judgement is made.
+	senderTentReadNothing senderTentRead = iota
+	// senderTentReadNamespace asks for the network namespace of the sender's process.
+	senderTentReadNamespace
+	// senderTentReadPane asks for the strand pane the sender's process runs in.
+	senderTentReadPane
+	// senderTentReadRecord asks for the launch record of that pane.
+	senderTentReadRecord
+)
+
+// senderTentFacts are what is read so far about whether a sender runs inside a tent.
+type senderTentFacts struct {
+	// linux says the daemon runs on Linux; tentingSeam says it has a seam that reads launch records.
+	linux       bool
+	tentingSeam bool
+
+	namespaceRead       bool
+	namespaceUnreadable bool
+	otherNamespace      bool
+
+	paneRead  bool
+	paneFound bool
+	// unreadable says why no pane could be told, and is empty when the sender is in none.
+	unreadable string
+
+	recordRead       bool
+	recordUnreadable bool
+	recordTented     bool
+}
+
+// judgeSenderTented names the read due next, or answers whether the sender is tented once nothing is due.
+func judgeSenderTented(facts senderTentFacts) (next senderTentRead, tented bool) {
+	switch {
+	case !facts.linux:
+		return senderTentReadNothing, false
+	case !facts.namespaceRead:
+		return senderTentReadNamespace, false
+	case facts.namespaceUnreadable || facts.otherNamespace:
+		return senderTentReadNothing, true
+	case !facts.paneRead:
+		return senderTentReadPane, false
+	case !facts.paneFound:
+		return senderTentReadNothing, facts.unreadable != ""
+	case !facts.tentingSeam:
+		return senderTentReadNothing, false
+	case !facts.recordRead:
+		return senderTentReadRecord, false
+	}
+	return senderTentReadNothing, facts.recordUnreadable || facts.recordTented
+}
+
 // senderTented judges whether sender, resolved from peer, runs inside a tent.
 // Off Linux no sender is tented.
 // A sender whose process lives in another network namespace than the daemon is tented.
@@ -78,31 +133,30 @@ func (s *Store) SetTenting(tenting Tenting) {
 // strands and strandsErr are the hub's strand listing and the error that came with it.
 // A namespace or launch record that cannot be read counts as tented.
 func (d *daemon) senderTented(peer peerProcess, sender Sender, strands []Strand, strandsErr error) bool {
-	if d.opts.GOOS != "linux" {
-		return false
+	facts := senderTentFacts{linux: d.opts.GOOS == "linux", tentingSeam: d.opts.Tenting != nil}
+	var pane *Strand
+	for {
+		next, tented := judgeSenderTented(facts)
+		switch next {
+		case senderTentReadNothing:
+			return tented
+		case senderTentReadNamespace:
+			other, err := peer.otherNetNamespace()
+			if err != nil {
+				logger.Warn("creel daemon: the network namespace of a caller cannot be read, so it counts as tented", "pid", peer.pid, "sender", sender.Name, "error", err)
+			}
+			facts.namespaceRead, facts.namespaceUnreadable, facts.otherNamespace = true, err != nil, other
+		case senderTentReadPane:
+			pane, facts.unreadable = paneOfPeer(peer.pid, strands, strandsErr, d.opts.ParentPID)
+			facts.paneRead, facts.paneFound = true, pane != nil
+		case senderTentReadRecord:
+			recordTented, err := d.opts.Tenting.StrandTented(*pane)
+			if err != nil {
+				logger.Warn("creel daemon: the launch record of the pane a caller runs in cannot be read, so it counts as tented", "pane", pane.Name, "sender", sender.Name, "error", err)
+			}
+			facts.recordRead, facts.recordUnreadable, facts.recordTented = true, err != nil, recordTented
+		}
 	}
-	other, err := peer.otherNetNamespace()
-	if err != nil {
-		logger.Warn("creel daemon: the network namespace of a caller cannot be read, so it counts as tented", "pid", peer.pid, "sender", sender.Name, "error", err)
-		return true
-	}
-	if other {
-		return true
-	}
-	pane, unreadable := paneOfPeer(peer.pid, strands, strandsErr, d.opts.ParentPID)
-	if pane == nil {
-		return unreadable != ""
-	}
-	tenting := d.opts.Tenting
-	if tenting == nil {
-		return false
-	}
-	tented, err := tenting.StrandTented(*pane)
-	if err != nil {
-		logger.Warn("creel daemon: the launch record of the pane a caller runs in cannot be read, so it counts as tented", "pane", pane.Name, "sender", sender.Name, "error", err)
-		return true
-	}
-	return tented
 }
 
 // judgeReceiver reports whether receiver is a strand of this hub, and whether the record of its last launch says tented.
@@ -152,22 +206,47 @@ func (s *Store) tentedReceiverWayForward(shortname, sender, receiver string) str
 		hubOrch, receiver, hubOrch)
 }
 
+// tentedSendFacts are what is read so far about a send and the tented-mail rule.
+type tentedSendFacts struct {
+	senderTented bool
+	// receiverRead says isStrand and tented hold the receiver's answers.
+	receiverRead bool
+	isStrand     bool
+	tented       bool
+}
+
+// judgeTentedSend asks for the receiver to be read, or refuses a tented sender's mail to an untented strand.
+// wayForward is called only to word a refusal.
+func judgeTentedSend(facts tentedSendFacts, sender, receiver string, wayForward func(receiver string) string) (readReceiver bool, err error) {
+	switch {
+	case !facts.senderTented:
+		return false, nil
+	case !facts.receiverRead:
+		return true, nil
+	case !facts.isStrand || facts.tented:
+		return false, nil
+	}
+	return false, fmt.Errorf("creel: %s runs inside a tent and %s does not, and creel carries no mail from a tented sender to an untented strand; nothing was posted; way forward: %s",
+		sender, receiver, wayForward(receiver))
+}
+
 // refuseTentedReceiver refuses mail from a tented sender to receiver when receiver is an untented strand of this hub.
 // A program of the hub is no strand, so mail to it passes.
 // wayForward words what the refusal tells the sender to do about receiver.
 func (s *Store) refuseTentedReceiver(sender Sender, receiver string, wayForward func(receiver string) string) error {
-	if !sender.Tented {
-		return nil
+	facts := tentedSendFacts{senderTented: sender.Tented}
+	readReceiver, err := judgeTentedSend(facts, sender.Name, receiver, wayForward)
+	if !readReceiver {
+		return err
 	}
 	strands, err := s.readStrands()
 	if err != nil {
 		return err
 	}
-	if isStrand, tented := s.judgeReceiver(strands, receiver); !isStrand || tented {
-		return nil
-	}
-	return fmt.Errorf("creel: %s runs inside a tent and %s does not, and creel carries no mail from a tented sender to an untented strand; nothing was posted; way forward: %s",
-		sender.Name, receiver, wayForward(receiver))
+	facts.receiverRead = true
+	facts.isStrand, facts.tented = s.judgeReceiver(strands, receiver)
+	_, err = judgeTentedSend(facts, sender.Name, receiver, wayForward)
+	return err
 }
 
 // takesTentedMail reports whether receiver is an orch of this hub, a numbered one included.
@@ -259,6 +338,29 @@ func (s *Store) refundSlackBudget(sender Sender, body string) {
 	}
 }
 
+// judgeSlackBudget counts a post of size bytes against budget for day, and answers the count to store.
+// A count of another day starts afresh.
+// A post that would pass limit is counted by nothing, marks the day refused and is refused, naming key.
+func judgeSlackBudget(budget slackBudget, day string, size, limit int64, key string) (slackBudget, error) {
+	if budget.Day != day {
+		budget = slackBudget{Day: day}
+	}
+	if budget.Bytes+size <= limit {
+		budget.Bytes += size
+		return budget, nil
+	}
+	sentinel := ErrTentedSlackBudget
+	if budget.Refused {
+		sentinel = ErrTentedSlackBudgetRepeat
+	}
+	budget.Refused = true
+	return budget, &codedRefusal{
+		message: fmt.Sprintf("creel: this post's %d bytes would bring the hub's tented senders past the %d bytes %s lets them post to Slack on %s, of which %d are spent; nothing was posted; way forward: the operator raises %s, or the hub waits for the next UTC day",
+			size, limit, key, day, budget.Bytes, key),
+		sentinel: sentinel,
+	}
+}
+
 // spendSlackBudget counts body, which a tented sender posts to Slack, against the hub's budget of the UTC day.
 // It refuses a post that would pass the budget, counting none of it.
 // The first refusal of a day matches ErrTentedSlackBudget, and each later one ErrTentedSlackBudgetRepeat.
@@ -277,24 +379,9 @@ func (s *Store) spendSlackBudget(sender Sender, body string) error {
 	size := int64(len(body))
 	var refusal error
 	err = state.UpdateJSON(path, path+".lock", func(budget slackBudget, _ bool) (slackBudget, error) {
-		if budget.Day != day {
-			budget = slackBudget{Day: day}
-		}
-		if budget.Bytes+size <= limit {
-			budget.Bytes += size
-			return budget, nil
-		}
-		sentinel := ErrTentedSlackBudget
-		if budget.Refused {
-			sentinel = ErrTentedSlackBudgetRepeat
-		}
-		budget.Refused = true
-		refusal = &codedRefusal{
-			message: fmt.Sprintf("creel: this post's %d bytes would bring the hub's tented senders past the %d bytes %s lets them post to Slack on %s, of which %d are spent; nothing was posted; way forward: the operator raises %s, or the hub waits for the next UTC day",
-				size, limit, key, day, budget.Bytes, key),
-			sentinel: sentinel,
-		}
-		return budget, nil
+		var next slackBudget
+		next, refusal = judgeSlackBudget(budget, day, size, limit, key)
+		return next, nil
 	})
 	if err != nil {
 		return fmt.Errorf("creel: count the post against the tented senders' Slack budget in %s: %w; nothing was posted", path, err)

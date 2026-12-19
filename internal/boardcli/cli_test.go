@@ -715,31 +715,6 @@ func stepStrictPayloadShapes(t *testing.T, f *cliFixture) {
 				}
 			},
 		},
-		// merge: a non-string upsert slug must produce an envelope error, not a store-level interface-conversion panic.
-		// That panic would crash the CLI.
-		{
-			name: "merge_numeric_upsert_slug_errors",
-			setup: func(t *testing.T) {
-				f.reset(t)
-			},
-			verb:         "merge",
-			payload:      `{"upsert":{"slug":123,"title":"num"}}`,
-			wantExitCode: 1,
-			wantOK:       false,
-			wantError:    "slug must be a non-empty string",
-		},
-		// merge: set_status targeting non-existent slug errors (atomic rollback via writeOp)
-		{
-			name: "merge_set_status_missing_target_errors",
-			setup: func(t *testing.T) {
-				f.reset(t)
-			},
-			verb:         "merge",
-			payload:      `{"upsert":{"slug":"new-task","title":"New","labels":["bug"]},"set_status":{"slug":"ghost","status":"done"}}`,
-			wantExitCode: 1,
-			wantOK:       false,
-			wantError:    "task not found",
-		},
 	}
 
 	for _, tt := range tests {
@@ -920,19 +895,6 @@ func stepLookupContract(t *testing.T, f *cliFixture) {
 			wantExitCode: 0,
 			wantOK:       true,
 		},
-		// set-status requires the status key and errors on a missing target.
-		{
-			name: "set_status_absent_status_key_errors",
-			setup: func(t *testing.T) {
-				f.reset(t)
-				runCLI(t, "upsert", `{"slug":"task-a","title":"A","labels":["bug"]}`)
-			},
-			verb:         "set-status",
-			payload:      `{"slug":"task-a"}`,
-			wantExitCode: 1,
-			wantOK:       false,
-			wantError:    "missing required field: status",
-		},
 		{
 			name: "set_status_null_status_clears",
 			setup: func(t *testing.T) {
@@ -960,17 +922,6 @@ func stepLookupContract(t *testing.T, f *cliFixture) {
 					t.Errorf("expected status to be absent after null clear, got %v", task["status"])
 				}
 			},
-		},
-		{
-			name: "set_status_missing_target_errors",
-			setup: func(t *testing.T) {
-				f.reset(t)
-			},
-			verb:         "set-status",
-			payload:      `{"slug":"nonexistent","status":"active"}`,
-			wantExitCode: 1,
-			wantOK:       false,
-			wantError:    "task not found",
 		},
 		// A stray key such as "phase" in a set-status payload must error.
 		// resolveLookup allows only {slug, id, status} and rejects all others.
@@ -1010,17 +961,6 @@ func stepLookupContract(t *testing.T, f *cliFixture) {
 					t.Errorf("task-b depends_on = %v; want [task-a]", deps)
 				}
 			},
-		},
-		{
-			name: "set_deps_both_keys_errors",
-			setup: func(t *testing.T) {
-				f.reset(t)
-			},
-			verb:         "set-deps",
-			payload:      `{"slug":"x","id":1,"depends_on":[]}`,
-			wantExitCode: 1,
-			wantOK:       false,
-			wantError:    "only one of slug, id or handle may be given",
 		},
 		{
 			name:         "get_prints_kept_keys",

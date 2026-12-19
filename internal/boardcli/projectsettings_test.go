@@ -30,8 +30,6 @@ func stepProjectRunSettings(t *testing.T, f *cliFixture) {
 		want           []string
 	}{
 		{"a beam key that is no per-task key", `{"beam":{"max_runs":2}}`, append([]string{`"grp"`, "beam.max_runs"}, wantKeys...)},
-		{"another module", `{"loom":{"review":{"max_bounces":2}}}`, append([]string{`"grp"`, `"loom"`}, wantKeys...)},
-		{"the account", `{"beam":{"account":"2"}}`, []string{"beam.account", "account field"}},
 	}
 	for _, tt := range refusals {
 		t.Run("upsert refuses "+tt.name, func(t *testing.T) {

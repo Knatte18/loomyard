@@ -1,5 +1,5 @@
-// originreconcile_integration_test.go covers the origin reconcile's flows that rest on the board:
-// which runs origin's board has ended, and which entries it gives to another machine.
+// originreconcileflow_test.go covers the origin reconcile's flows that rest on the board:
+// which runs origin's board has ended, to a Bolt pull and to a reconcile, and which entries it gives to another machine.
 // Its hubs are hubforge hubs, and the other machine is a second clone of a hub's bare repositories.
 // Cases that read independent entries share one hub and one reconcile, since a pair added per test is its main cost.
 // The rules that judge a run ended are tier0 rows of the fabric core;
@@ -28,49 +28,80 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
-	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/fabrickit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// titledEntryJSON returns the board entry of the task slug under title, with extra appended to its fields.
-func titledEntryJSON(slug, title, extra string) string {
-	return fmt.Sprintf(`{"slug":%q,"title":%q,"kind":"task","labels":["bug"],"issues":[],"depends_on":[]%s}`, slug, title, extra)
-}
+// TestOriginReconcileFlow drives the Bolt pull and the origin reconcile over runs origin's board ended or gave away.
+func TestOriginReconcileFlow(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
 
-// entryJSON is titledEntryJSON for an entry titled by its slug.
-func entryJSON(slug, extra string) string {
-	return titledEntryJSON(slug, slug, extra)
-}
-
-// addPublishedPair adds the pair slug under the pair parent, where "" names the prime.
-// It sets the code branch's upstream and puts the records branch on origin.
-func addPublishedPair(tb testing.TB, h *hubforge.Hub, slug, parent string) {
-	tb.Helper()
-	hubforge.AddPairWith(tb, h, slug, fabricengine.AddOptions{Parent: parent})
-	code, records := h.PairCodeWorktree(slug), h.PairRecordsSibling(slug)
-	gitkit.Git(tb, code, "branch", "--set-upstream-to=origin/"+gitkit.CurrentBranch(tb, code))
-	gitkit.Git(tb, records, "push", "--set-upstream", "origin", gitkit.CurrentBranch(tb, records))
-}
-
-// publishReconcilePairs puts the prime's records branch of h on origin, then adds the pairs under the prime in order.
-func publishReconcilePairs(tb testing.TB, h *hubforge.Hub, pairs ...string) {
-	tb.Helper()
-	gitkit.Git(tb, h.PrimeRecords(), "push", "--set-upstream", "origin", gitkit.CurrentBranch(tb, h.PrimeRecords()))
-	for _, slug := range pairs {
-		addPublishedPair(tb, h, slug, "")
+	rows := []struct {
+		name string
+		run  func(t *testing.T)
+	}{
+		{"BoltPullsOfARunOriginPruned", endedSetRows},
+		{"ReconcileOfEndedRuns", endedRunRows},
+		{"ReconcileOfEntriesOwnedElsewhere", ownedElsewhereRows},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			row.run(t)
+		})
 	}
 }
 
-// newReconcileHub is a hub with the prime's records branch on origin and the pairs added under the prime.
-func newReconcileHub(t *testing.T, pairs ...string) *hubforge.Hub {
-	t.Helper()
+// endedSetRows drives Bolt pulls of a board whose local commit re-adds a run origin pruned.
+// The rows run one after another on one hub, each on a run slug of its own;
+// a row starts from the board the previous pull left level with origin.
+// Each row names the engine read it alone guards.
+func endedSetRows(t *testing.T) {
+	const stamp = `,"created":"2026-01-02T03:04:05Z"`
+	tests := []struct {
+		name string
+		slug string
+		// added are the extra fields of the run's entry as origin first holds it.
+		added string
+	}{
+		// The ended set is read from origin's ref: the local tip holds the run live.
+		{"AnEntryPrunedOnOriginIsEndedEvenAfterLocalBoltFastForwardedPastTheRemoval", "a", stamp},
+		// The run is found only by walking the ledger's history.
+		{"AnEntryDoneAndThenPrunedOnOriginIsEnded", "c", stamp + `,"status":"done"`},
+	}
+
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	publishReconcilePairs(t, h, pairs...)
-	return h
+	boardkit.InstallReplay(t)
+	board := h.BoardDir()
+	branch := gitkit.CurrentBranch(t, board)
+	onOrigin := func(t *testing.T, message string, entries ...string) {
+		t.Helper()
+		gitkit.CommitOnBare(t, h.RecordsBare, branch, boardengine.BoardFileRel(), boardkit.BoardFile(entries...), message)
+	}
+	var madeTags []string
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			onOrigin(t, "add the run", entryJSON(tt.slug, tt.added), entryJSON("b", ""))
+			onOrigin(t, "prune the run", entryJSON("b", ""))
+			gitkit.Git(t, board, "pull", "--ff-only")
+			local := gitkit.CommitFile(t, board, boardengine.BoardFileRel(),
+				boardkit.BoardFile(entryJSON(tt.slug, stamp), entryJSON("b", "")), "a local write of the pruned run")
+			gitkit.CommitOnBare(t, h.RecordsBare, branch, "notes/up-"+tt.slug+".md", "up\n", "upstream work")
+
+			skip, detail, err := fabricengine.NewBolt(board).Pull(fabricengine.SyncOptions{}, fabricengine.NewMutations(h.Path))
+
+			if err != nil || skip != "" {
+				t.Fatalf("Pull() = %q, %q, %v; want the board brought up to date", skip, detail, err)
+			}
+			madeTags = append(madeTags, "set-aside/"+tt.slug+"/"+local[:12])
+			want := slices.Sorted(slices.Values(madeTags))
+			if got := strings.Fields(gitkit.Git(t, board, "tag", "--list", "set-aside/*")); !slices.Equal(got, want) {
+				t.Errorf("set-aside tags after the %s row = %q; want %q", tt.slug, got, want)
+			}
+		})
+	}
 }
 
 // publishBoard commits content as the local board, pushes it and returns the board's branch.
@@ -110,22 +141,6 @@ func branchOf(t *testing.T, report fabriclayout.OriginReport, repo, branch strin
 		t.Fatalf("report holds no %s branch %q; branches = %+v", repo, branch, report.Branches)
 	}
 	return outcome
-}
-
-// writeRunStatus writes the run record of slug at the worktree prime, standing at producer.
-// Its history holds one finished row per name in history.
-func writeRunStatus(tb testing.TB, prime *lymcwd.Location, slug, producer string, history ...string) {
-	tb.Helper()
-	rows := make([]shedengine.HistoryEntry, len(history))
-	for i, row := range history {
-		rows[i] = shedengine.HistoryEntry{Producer: row, Outcome: shedengine.Done}
-	}
-	err := state.UpdateJSON(shedrun.StatusFile(prime, slug), shedrun.StatusLock(prime, slug), func(shedengine.Status, bool) (shedengine.Status, error) {
-		return shedengine.Status{CurrentProducer: producer, State: shedengine.StateRunning, History: rows}, nil
-	})
-	if err != nil {
-		tb.Fatalf("write the run record of %s: %v", slug, err)
-	}
 }
 
 // teardownRecorder records each teardown the reconcile asks for and passes it to the real teardown.
@@ -171,14 +186,11 @@ func (r *teardownRecorder) callFor(t *testing.T, slug string) fabriclayout.Ended
 	return fabriclayout.EndedTeardown{}
 }
 
-// TestReconcileOrigin_EndedRuns covers which runs the origin reconcile reads as ended on origin's board.
+// endedRunRows covers which runs the origin reconcile reads as ended on origin's board.
 // It also covers which of their pairs the reconcile tears down, in a hub scope and in a run scope.
 // It covers what the reconcile sets aside on the Bolt and which failed-push records it drops.
 // One hub holds a pair for each hub-scope case and one reconcile reads them all.
-func TestReconcileOrigin_EndedRuns(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
+func endedRunRows(t *testing.T) {
 	const done = `,"status":"done"`
 	originBoard := func(t *testing.T, h *hubforge.Hub, entries ...string) string {
 		t.Helper()
@@ -223,7 +235,8 @@ func TestReconcileOrigin_EndedRuns(t *testing.T) {
 
 	t.Run("A hub reconcile reads each pair's own run record and tears down the pairs of entries origin's board ended", func(t *testing.T) {
 		t.Parallel()
-		h := newReconcileHub(t, "land", "mine", "landed", "removed", "dirty", "finalize", "stopped", "plain")
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		publishReconcilePairs(t, h, "land", "mine", "landed", "removed", "dirty", "finalize", "stopped", "plain")
 		boardkit.InstallReplay(t)
 		// ghost has a run record and no pair; plain has a pair and neither a run record nor a board entry.
 		for _, slug := range []string{"land", "mine", "landed", "removed", "dirty", "ghost", "finalize"} {
@@ -416,7 +429,8 @@ func TestReconcileOrigin_EndedRuns(t *testing.T) {
 	// The judge-only reconcile and the moving one after it each read the Bolt and the failed-push records.
 	t.Run("A Bolt replay sets aside the local status of an entry origin ended, and only a moving reconcile drops a failed push of a branch gone", func(t *testing.T) {
 		t.Parallel()
-		h := newReconcileHub(t)
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		publishReconcilePairs(t, h)
 		boardkit.InstallReplay(t)
 		board, hubPath := h.BoardDir(), h.Location.HubPath
 		primeBranch := gitkit.CurrentBranch(t, h.PrimeWorktree())
@@ -496,12 +510,9 @@ func TestReconcileOrigin_EndedRuns(t *testing.T) {
 	})
 }
 
-// TestReconcileOrigin_OwnedElsewhere covers the entries origin's board gives to another machine.
+// ownedElsewhereRows covers the entries origin's board gives to another machine.
 // It also covers what a Bolt that origin moved does to them, and how a run scope reads a run whose pair is absent.
-func TestReconcileOrigin_OwnedElsewhere(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
+func ownedElsewhereRows(t *testing.T) {
 	// ownedByRoot is a board whose prime owner is another machine, which every root entry reads.
 	ownedByRoot := func(entries ...string) string {
 		return strings.Replace(boardkit.BoardFile(entries...), `{`, `{"prime_owner":"other-machine",`, 1)
@@ -547,7 +558,8 @@ func TestReconcileOrigin_OwnedElsewhere(t *testing.T) {
 	t.Run("A task member of a beam names the beam", func(t *testing.T) {
 		t.Parallel()
 		beam := `{"slug":"beam","title":"beam","kind":"project","beam":true,"owner_machine":"other-machine","labels":[],"issues":[],"depends_on":[]}`
-		h := newReconcileHub(t, "beam")
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		publishReconcilePairs(t, h, "beam")
 		boardkit.InstallReplay(t)
 		addPublishedPair(t, h, "task", "beam")
 		writeRunStatus(t, h.Location, "task", "Land")

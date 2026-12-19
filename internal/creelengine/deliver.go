@@ -269,18 +269,127 @@ func (w *worker) probe() (delivered, pending bool) {
 	lock.Lock()
 	defer lock.Unlock()
 	snap := store.snapshot(w.receiver)
-	for _, inject := range snap.injects {
-		if snap.holdOwner == "" || inject.From == snap.holdOwner {
-			return w.typeInject(strand, inject), true
+	switch step, inject, notice := deliveryAction(snap, strand.CreelHooks); step {
+	case deliveryTypeInject:
+		return w.typeInject(strand, inject), true
+	case deliveryWakeHook:
+		return w.wakeHookStrand(strand, now), true
+	case deliveryTypeNotice:
+		return w.typeNotice(strand, notice), true
+	default:
+		return w.remind(strand, snap, now), true
+	}
+}
+
+// deliveryStep names what one probe of a live strand does.
+type deliveryStep int
+
+const (
+	// deliveryTypeInject types a queued inject.
+	deliveryTypeInject deliveryStep = iota
+	// deliveryWakeHook wakes a strand whose session runs creel's hook delivery.
+	deliveryWakeHook
+	// deliveryTypeNotice types a notice's line.
+	deliveryTypeNotice
+	// deliveryRemind reminds a pane-mail strand of its unread mail.
+	deliveryRemind
+)
+
+// deliveryAction picks the step for a live strand, with the inject or notice that step types.
+// The first queued inject with no live hold, or from the hold's owner, comes first.
+// Otherwise a hook strand, marked by creelHooks, is woken,
+// and any other strand gets its oldest notice or else the reminder.
+func deliveryAction(snap deliverySnapshot, creelHooks bool) (step deliveryStep, inject QueuedInject, notice Message) {
+	for _, queued := range snap.injects {
+		if snap.holdOwner == "" || queued.From == snap.holdOwner {
+			return deliveryTypeInject, queued, Message{}
 		}
 	}
-	if strand.CreelHooks {
-		return w.wakeHookStrand(strand, now), true
+	if creelHooks {
+		return deliveryWakeHook, QueuedInject{}, Message{}
 	}
 	if len(snap.notices) > 0 {
-		return w.typeNotice(strand, snap.notices[0]), true
+		return deliveryTypeNotice, QueuedInject{}, snap.notices[0]
 	}
-	return w.remind(strand, snap, now), true
+	return deliveryRemind, QueuedInject{}, Message{}
+}
+
+// hookWakeStep names what a wake of a hook strand does next.
+type hookWakeStep int
+
+const (
+	// hookWakeNothing leaves the strand as it is.
+	hookWakeNothing hookWakeStep = iota
+	// hookWakeReadIdleness asks for the strand's idleness.
+	hookWakeReadIdleness
+	// hookWakeReadWaiterEnd asks for the time the strand's last waiter ended.
+	hookWakeReadWaiterEnd
+	// hookWakeRing rings the strand's idle waiter.
+	hookWakeRing
+	// hookWakeBell types the bell line.
+	hookWakeBell
+)
+
+// hookWakeFacts are what is read so far about whether to ring or bell a hook strand.
+type hookWakeFacts struct {
+	// ids are the strand's claimable messages.
+	ids  []int64
+	mark wakeMark
+	// waiting says an idle waiter is registered.
+	waiting bool
+	now     time.Time
+
+	idleRead bool
+	idleness Idleness
+
+	waiterEndRead bool
+	waiterEnd     time.Time
+}
+
+// judgeHookWake names the ring, the bell, nothing or the read due before one of them can be told.
+// answered says the standing ring is to be marked answered.
+// The idle waiter is rung for a claimable set that differs from the last one rung, while no turn is in progress.
+// After a ring, no turn counts only once a turn end followed it, or when the pane decided the reading.
+// A set not yet belled is belled once no ring can reach it:
+// past ringAnswerWindow for an unanswered ring, and otherwise after bellGrace with no waiter live.
+func judgeHookWake(facts hookWakeFacts) (next hookWakeStep, answered bool) {
+	ids, mark, idleness := facts.ids, facts.mark, facts.idleness
+	if len(ids) == 0 {
+		return hookWakeNothing, false
+	}
+	ringable := facts.waiting && !slices.Equal(ids, mark.ids)
+	belled := len(mark.bellIDs) > 0 && slices.Equal(ids, mark.bellIDs)
+	if belled && !ringable {
+		return hookWakeNothing, false
+	}
+	if !facts.idleRead {
+		return hookWakeReadIdleness, false
+	}
+	unanswered := !mark.at.IsZero() && !mark.answered
+	if unanswered && !idleness.NoTurn {
+		answered, unanswered = true, false
+	}
+	if ringable && idleness.NoTurn && (mark.at.IsZero() || idleness.TurnEndedAt.IsZero() || idleness.TurnEndedAt.After(mark.at)) {
+		return hookWakeRing, answered
+	}
+	if belled {
+		return hookWakeNothing, answered
+	}
+	woken := !mark.at.IsZero() && !idleness.TurnEndedAt.After(mark.at)
+	if (unanswered || woken) && facts.now.Sub(mark.at) < ringAnswerWindow {
+		return hookWakeNothing, answered
+	}
+	if !unanswered {
+		switch {
+		case facts.waiting:
+			return hookWakeNothing, answered
+		case !facts.waiterEndRead:
+			return hookWakeReadWaiterEnd, answered
+		case facts.now.Sub(facts.waiterEnd) < bellGrace:
+			return hookWakeNothing, answered
+		}
+	}
+	return hookWakeBell, answered
 }
 
 // wakeHookStrand wakes a strand whose session runs creel's hook delivery, and reports whether it rang or typed the bell.
@@ -297,40 +406,32 @@ func (w *worker) probe() (delivered, pending bool) {
 // Past that window an unanswered ring is followed by the bell at once; otherwise the bell waits for bellGrace with no waiter live.
 func (w *worker) wakeHookStrand(strand Strand, now time.Time) bool {
 	store := w.scheduler.store
-	ids, mark, waiting := store.hookWakeState(strand.Name)
-	if len(ids) == 0 {
-		return false
+	facts := hookWakeFacts{now: now}
+	facts.ids, facts.mark, facts.waiting = store.hookWakeState(strand.Name)
+	for {
+		next, answered := judgeHookWake(facts)
+		if answered {
+			store.markRingAnswered(strand.Name)
+			facts.mark.answered = true
+		}
+		switch next {
+		case hookWakeReadIdleness:
+			idleness, err := w.scheduler.delivery.Idle(strand)
+			w.report("idle", err)
+			if err != nil {
+				return false
+			}
+			facts.idleRead, facts.idleness = true, idleness
+		case hookWakeReadWaiterEnd:
+			facts.waiterEndRead, facts.waiterEnd = true, store.lastHookWaiterEnd(strand.Name)
+		case hookWakeRing:
+			return store.ringHook(strand, facts.ids, now)
+		case hookWakeBell:
+			return w.typeBell(strand, facts.ids)
+		default:
+			return false
+		}
 	}
-	sameSet := slices.Equal(ids, mark.ids)
-	ringable := waiting && !sameSet
-	belled := len(mark.bellIDs) > 0 && slices.Equal(ids, mark.bellIDs)
-	if belled && !ringable {
-		return false
-	}
-	idleness, err := w.scheduler.delivery.Idle(strand)
-	w.report("idle", err)
-	if err != nil {
-		return false
-	}
-	unanswered := !mark.at.IsZero() && !mark.answered
-	if unanswered && !idleness.NoTurn {
-		store.markRingAnswered(strand.Name)
-		unanswered = false
-	}
-	if ringable && idleness.NoTurn && (mark.at.IsZero() || idleness.TurnEndedAt.IsZero() || idleness.TurnEndedAt.After(mark.at)) {
-		return store.ringHook(strand, ids, now)
-	}
-	if belled {
-		return false
-	}
-	woken := !mark.at.IsZero() && !idleness.TurnEndedAt.After(mark.at)
-	if (unanswered || woken) && now.Sub(mark.at) < ringAnswerWindow {
-		return false
-	}
-	if !unanswered && (waiting || now.Sub(store.lastHookWaiterEnd(strand.Name)) < bellGrace) {
-		return false
-	}
-	return w.typeBell(strand, ids)
 }
 
 // typeBell types BellLine into a hook strand once it is idle.

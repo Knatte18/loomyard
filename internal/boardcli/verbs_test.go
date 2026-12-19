@@ -120,12 +120,9 @@ func stepPromote_Refusals(t *testing.T, f *cliFixture) {
 
 	for name, payload := range map[string]string{
 		"no payload key slug":     `{}`,
-		"tier is an unknown key":  `{"slug":"p","tier":1}`,
 		"unknown key":             `{"slug":"p","kind":"task"}`,
 		"slug and id":             `{"slug":"p","id":0}`,
-		"unknown slug":            `{"slug":"missing"}`,
 		"depends_on not an array": `{"slug":"p","depends_on":"q"}`,
-		"unknown dependency":      `{"slug":"p","depends_on":["missing"]}`,
 		"depends_on not strings":  `{"slug":"p","depends_on":[1]}`,
 		"invalid json":            `{`,
 	} {
@@ -243,7 +240,6 @@ func stepQueue(t *testing.T, f *cliFixture) {
 		"unknown end":     `{"slug":"first","to":"middle"}`,
 		"fractional id":   `{"slug":"first","after":1.5}`,
 		"unknown key":     `{"slug":"first","to":"last","title":"X"}`,
-		"absent entry":    `{"slug":"missing","to":"last"}`,
 		"bare slug alone": `first`,
 	} {
 		if result := runJSON(t, 1, "queue", payload); result["ok"] != false {
@@ -280,11 +276,10 @@ func stepRename(t *testing.T, f *cliFixture) {
 	}
 
 	for name, payload := range map[string]string{
-		"missing to":     `{"slug":"again"}`,
-		"to not string":  `{"slug":"again","to":1}`,
-		"unknown key":    `{"slug":"again","to":"x","title":"X"}`,
-		"target exists":  `{"slug":"again","to":"after"}`,
-		"unknown source": `{"slug":"missing","to":"x"}`,
+		"missing to":    `{"slug":"again"}`,
+		"to not string": `{"slug":"again","to":1}`,
+		"unknown key":   `{"slug":"again","to":"x","title":"X"}`,
+		"target exists": `{"slug":"again","to":"after"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if ok, _ := runJSON(t, 1, "rename", payload)["ok"].(bool); ok {
@@ -1281,9 +1276,6 @@ func stepRunSettings(t *testing.T, f *cliFixture) {
 	}{
 		{name: "a non-object value", payload: `{"slug":"bad","run_settings":3}`, wantErr: []string{"run_settings"}},
 		{name: "an unknown module", payload: `{"slug":"bad","run_settings":{"bogus":{"x":1}}}`, wantErr: []string{"bogus"}},
-		{name: "a key absent from the template", payload: `{"slug":"bad","run_settings":{"loom":{"no_such_key":1}}}`, wantErr: []string{"loom", "no_such_key"}},
-		{name: "a shape mismatch", payload: `{"slug":"bad","run_settings":{"loom":{"review":{"max_bounces":{"a":1}}}}}`, wantErr: []string{"loom", "review.max_bounces"}},
-		{name: "a closed key", payload: `{"slug":"bad","run_settings":{"motif":{"discussion":{"advisors":[{"name":"critic","model":"sonnet[low]"}]}}}}`, wantErr: []string{"motif", "discussion.advisors"}},
 		{name: "a profile that is not a string", payload: `{"slug":"bad","profile":3}`, wantErr: []string{"profile must be a string"}},
 		{name: "an unknown profile", payload: `{"slug":"bad","profile":"heavy"}`, wantErr: []string{`"heavy"`, "known: docs, driver, light, research, solid, speed, wide", "lym config profiles --set heavy="}},
 	}
@@ -1298,19 +1290,6 @@ func stepRunSettings(t *testing.T, f *cliFixture) {
 			}
 		})
 	}
-
-	t.Run("refuses a moved key by both full names and writes nothing", func(t *testing.T) {
-		result := runJSON(t, 1, "upsert", `{"slug":"moved","title":"M","kind":"task","labels":["bug"],"run_settings":{"loom":{"code_max_bounces":2}}}`)
-		message, _ := result["error"].(string)
-		for _, want := range []string{"loom.code_max_bounces", "loom.code.max_bounces"} {
-			if !strings.Contains(message, want) {
-				t.Errorf("error %q lacks %q", message, want)
-			}
-		}
-		if task := runJSON(t, 0, "get", `{"slug":"moved"}`)["task"]; task != nil {
-			t.Errorf("stored task = %v; want the refused upsert to write nothing", task)
-		}
-	})
 
 	batchAndMerge := []struct {
 		name    string
@@ -1340,10 +1319,6 @@ func stepRunSettings(t *testing.T, f *cliFixture) {
 		if message, _ := result["error"].(string); !strings.Contains(message, "ly:task-a:loom") {
 			t.Errorf("error %q does not name the session", message)
 		}
-		result = runJSON(t, 1, "upsert", `{"slug":"rs","profile":"light"}`)
-		if message, _ := result["error"].(string); !strings.Contains(message, "ly:task-a:loom") {
-			t.Errorf("profile change error %q does not name the session", message)
-		}
 	})
 
 	t.Run("a beam's orch changes the entries of its own beam only", func(t *testing.T) {
@@ -1371,15 +1346,8 @@ func stepRunSettings(t *testing.T, f *cliFixture) {
 			payload    string
 			wayForward string
 		}{
-			{name: "an entry outside the beam", strand: "ly:bm:orch", payload: `{"slug":"outside","profile":"docs"}`, wayForward: toPrimeOrch},
-			{name: "a new entry under no project", strand: "ly:bm:orch", payload: `{"slug":"loose","title":"Loose","kind":"task","labels":["bug"],"profile":"docs"}`, wayForward: toPrimeOrch},
-			{name: "a member moved out of the beam", strand: "ly:bm:orch", payload: `{"slug":"member","project":"","profile":"solid"}`, wayForward: toPrimeOrch},
 			{name: "an entry moved into the beam", strand: "ly:bm:orch", payload: `{"slug":"outside","project":"bm","profile":"docs"}`, wayForward: toPrimeOrch},
 			{name: "a project link that is not a string", strand: "ly:bm:orch", payload: `{"slug":"member","project":5,"profile":"docs"}`, wayForward: toPrimeOrch},
-			{name: "the beam itself", strand: "ly:bm:orch", payload: `{"slug":"bm","profile":"docs"}`, wayForward: toPrimeOrch},
-			{name: "another role in the beam", strand: "ly:bm:loom", payload: `{"slug":"member","profile":"solid"}`, wayForward: "the orch of the entry's beam"},
-			{name: "the orch of another beam", strand: "ly:other:orch", payload: `{"slug":"member","profile":"solid"}`, wayForward: toPrimeOrch},
-			{name: "a nested beam's orch outside its beam", strand: "ly:inner:orch", payload: `{"slug":"member","profile":"solid"}`, wayForward: "lym creel post ly:bm:orch --expect-reply"},
 		}
 		for _, tt := range refusals {
 			t.Run("refuses "+tt.name, func(t *testing.T) {

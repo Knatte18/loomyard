@@ -5,7 +5,6 @@ package creelengine_test
 import (
 	"errors"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -16,37 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/creelfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// newFlaggedEnv returns an env whose store has a flag directory, reconciled once as the daemon does at start.
-// seed names flag files that stand in the directory before the store opens.
-func newFlaggedEnv(t *testing.T, seed ...string) *env {
-	t.Helper()
-	root := t.TempDir()
-	geom := creelengine.Geometry{
-		HubPath: filepath.Join(root, "hub"), Shortname: "ly", StateDir: filepath.Join(root, "state"),
-		JournalDir: filepath.Join(root, "state", "journal"), FlagDir: filepath.Join(root, "state", "flags"),
-	}
-	if err := os.MkdirAll(geom.FlagDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range seed {
-		if err := os.WriteFile(filepath.Join(geom.FlagDir, name), nil, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	del := creelfake.NewDelivery()
-	del.SetStrands(creelfake.LiveStrand(alpha), creelfake.LiveStrand(beta), creelfake.LiveStrand(orch), creelfake.LiveStrand(orch2))
-	clock := creelfake.NewClock(epoch)
-	store, err := creelengine.OpenStore(geom, del, clock)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	if err := store.ReconcileFlags(); err != nil {
-		t.Fatalf("ReconcileFlags: %v", err)
-	}
-	return &env{store: store, del: del, clock: clock, geom: geom}
-}
 
 // flags returns the file names in the env's flag directory, sorted.
 func (e *env) flags(t *testing.T) []string {
@@ -219,7 +187,7 @@ func TestStore_MailFlags(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			tt.run(t, newFlaggedEnv(t, tt.seed...))
+			tt.run(t, newEnv(t, withFlagDir(tt.seed...)))
 		})
 	}
 }

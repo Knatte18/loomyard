@@ -379,12 +379,24 @@ func strandListing(repo *hubissues.Repo, caller intakeCaller, recorded map[int][
 	if err != nil {
 		return nil, nil, err
 	}
-	seenUntrusted := record.Untrusted()
-	verdicts := map[int]bool{}
+	reads, waiting, verdicts := splitStrandListing(open, record.Listed, recorded, record.Untrusted())
+	if err := caller.recordVerdicts(verdicts); err != nil {
+		return nil, nil, err
+	}
+	return reads, waiting, nil
+}
+
+// splitStrandListing sorts the open issues into those an intake strand reads and those that wait for vetting.
+// An issue listed does not hold is skipped, and each listed one gets its untrusted verdict in verdicts.
+// A listed issue recorded holds is then skipped.
+// One read as untrusted, or in seenUntrusted, is named by number in waiting, which is empty rather than nil;
+// the rest are returned in reads, in the order of open.
+func splitStrandListing(open []hubissues.IssueRead, listed func(number int) bool, recorded map[int][]string, seenUntrusted map[int]bool) (reads []hubissues.IssueRead, waiting []int, verdicts map[int]bool) {
+	verdicts = map[int]bool{}
 	waiting = []int{}
 	for _, read := range open {
 		number := read.Issue.Number
-		if !record.Listed(number) {
+		if !listed(number) {
 			continue
 		}
 		verdicts[number] = read.Untrusted
@@ -397,10 +409,7 @@ func strandListing(repo *hubissues.Repo, caller intakeCaller, recorded map[int][
 		}
 		reads = append(reads, read)
 	}
-	if err := caller.recordVerdicts(verdicts); err != nil {
-		return nil, nil, err
-	}
-	return reads, waiting, nil
+	return reads, waiting, verdicts
 }
 
 // decodeIntakePayload decodes payload into a map, refusing any key keys does not declare.
@@ -471,6 +480,43 @@ func inboxIssue(issue hubissues.Issue, comments []hubissues.IssueComment) boarde
 	}
 }
 
+// importStep is what an import does once the board has answered it.
+type importStep int
+
+const (
+	// importAnswersRecorded answers with the entries that already record the issue and touches no GitHub.
+	importAnswersRecorded importStep = iota
+	// importRefusesTented refuses a tented caller, with the board written and the close left to run.
+	importRefusesTented
+	// importClosesIssue comments on the issue and closes it.
+	importClosesIssue
+)
+
+// importNextStep picks the step of an import.
+// It reads how many board entries record the issue and whether the caller is tented.
+// A recorded issue wins over a tented caller.
+func importNextStep(recorded int, tented bool) importStep {
+	switch {
+	case recorded > 0:
+		return importAnswersRecorded
+	case tented:
+		return importRefusesTented
+	default:
+		return importClosesIssue
+	}
+}
+
+// closeRefusal words why the issue numbered number cannot be closed as issue reads, or returns "" when it can.
+func closeRefusal(number int, issue hubissues.Issue) string {
+	if issue.PullRequest {
+		return fmt.Sprintf("#%d is a pull request, and only an issue can be closed here: pick an issue number", number)
+	}
+	if issue.State != "open" {
+		return fmt.Sprintf("issue #%d is already closed (state %q, reason %q): nothing to close", number, issue.State, issue.StateReason)
+	}
+	return ""
+}
+
 // intakeImport records the issue of repo named by payload on the board, then comments on it and closes it as completed.
 // One fresh read fetches the issue's text and judges its authors.
 // An issue an outsider wrote to is refused unless the payload carries the number of comments the operator vetted.
@@ -517,7 +563,8 @@ func intakeImport(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, pay
 	if err != nil {
 		return outputError(out, err.Error())
 	}
-	if len(result.Recorded) > 0 {
+	step := importNextStep(len(result.Recorded), caller.tented)
+	if step == importAnswersRecorded {
 		return output.Ok(out, map[string]any{"recorded": result.Recorded})
 	}
 
@@ -542,7 +589,7 @@ func intakeImport(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, pay
 	}
 	comment := importPointer(result.Entry.Slug)
 	closePayload := map[string]any{"issue": number, "reason": comment, "completed": true}
-	if caller.tented {
+	if step == importRefusesTented {
 		short["close"] = closePayload
 		return output.ErrFields(out, "the board is written, but "+tentedCloseRefusal(closePayload), short)
 	}
@@ -590,11 +637,8 @@ func intakeClose(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, payl
 	if err != nil {
 		return outputError(out, err.Error())
 	}
-	if issue.PullRequest {
-		return outputError(out, fmt.Sprintf("#%d is a pull request, and only an issue can be closed here: pick an issue number", number))
-	}
-	if issue.State != "open" {
-		return outputError(out, fmt.Sprintf("issue #%d is already closed (state %q, reason %q): nothing to close", number, issue.State, issue.StateReason))
+	if refusal := closeRefusal(number, issue); refusal != "" {
+		return outputError(out, refusal)
 	}
 	if err := repo.CommentAndClose(number, reason, completed); err != nil {
 		return outputError(out, err.Error())

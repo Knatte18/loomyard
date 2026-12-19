@@ -9,8 +9,8 @@ It is read from the test sources; no test was run, so no replacement is proven t
 | Stand-in | Test files | Simulates (owner) | Verdict | What replaces it |
 |---|---|---|---|---|
 | `Delivery`, `LiveStrand`, `HookStrand`, `DormantStrand` | `creelengine` tests; `creelcli/cli_test.go`; `orchcli/pushnotifier_integration_test.go`; `dobbyengine/landnotice_creel_test.go` | Strands, idle, pause, send and interrupt answers (`creelcli` `hubDelivery` over `reedengine` and `shuttleengine`) | `real` | `hubDelivery` over real reed and shuttle with one recorded pane stand-in below them, else tier2. `creelengine` rows move to an external test package or to `creelcli`. |
-| `Hubs`, with its hand-written refusal texts | `creelengine` `crosshub_test.go`, `outbound_test.go`, `server_test.go`, `verbs_test.go` | The machine's other hubs (`creelcli` `hubDirectory`) | `real` | `hubDirectory` over a temp registry dir and `hubforge` hubs; tier1. |
-| `Bridge` | `creelengine` `machinemail_test.go`, `verbs_test.go`, `deliver_test.go` | Machine names, send and relay refusals (`creelcli` `slackBridge`) | `real` | `slackBridge` over files written by `slackengine` writers, as `readySlackBridge` does; stays tier0. |
+| `Hubs`, with its hand-written refusal texts | `creelengine` `rig_test.go`, `crosshub_test.go`, `outbound_test.go`, `server_test.go`, `verbs_test.go`, `deliver_test.go`, `flags_test.go`, `machinemail_test.go` | The machine's other hubs (`creelcli` `hubDirectory`) | `real` | `hubDirectory` over a temp registry dir and `hubforge` hubs; tier1. |
+| `Bridge` | `creelengine` `rig_test.go`, `machinemail_test.go`, `verbs_test.go`, `deliver_test.go`, `tenting_test.go` | Machine names, send and relay refusals (`creelcli` `slackBridge`) | `real` | `slackBridge` over files written by `slackengine` writers, as `readySlackBridge` does; stays tier0. |
 
 `creelfake.Clock` is a clock, so it is not a stand-in.
 
@@ -102,14 +102,14 @@ The `creelfake` rows above are this package's stand-ins.
 
 | Stand-in | Test files | Simulates (owner) | Verdict | What replaces it |
 |---|---|---|---|---|
-| `fakeSlack` in-memory `SlackClient`, `fakeBot`, hand-built `APIError` and `RateLimitError` | `inbound_test.go` and the outbound, keeper, bridge and relay tests | Slack | `external` | Move below `API`: recorded answers and failures served to the real client, shared kit, contract test. |
+| `fakeSlack` in-memory `SlackClient`, `fakeBot`, hand-built `APIError` and `RateLimitError` | `rig_test.go` and the inbound, outbound, keeper, bridge and relay tests | Slack | `external` | Move below `API`: recorded answers and failures served to the real client, shared kit, contract test. |
 | `fakeSlackAPI`, `documentedAnswers`, `socketServer` frames | `api_test.go`, `socket_test.go` | Slack Web API and Socket Mode | `external` | `documentedAnswers` are documentation examples, not recordings; record them and add a contract test. |
-| `fakeDialer`, `fakeSocket`, hand-built `Envelope` | `holder_test.go`, `relay_test.go` | Slack Socket Mode | `external` | Recorded envelopes through the real socket, in the same kit. |
-| `fakeMailbox`, `readStep`, hand-built `creelengine.Message`, `MachineOutbound`, wrapped creel errors | `inbound_test.go` and the outbound, bridge and relay tests | Creel's mail and machine queue (`creelengine`, through `slackcli`) | `real` | A real creel daemon or `Store`; refusals provoked through its state. |
-| `fakeHub` (`slackengine.Hub` closures) | `inbound_test.go` and users of `harness` | Beams, pauses, projects, machine names (`slackcli` over `boardengine`, `pauserecord`, `machinename`) | `real` | `slackcli`'s hub wiring over a temp hub, board and pause record; tier1 where beams need git. |
-| `fakeLive`, `keeperHarness.liveHubs` | `holder_test.go`, `keeper_test.go` | The live hubs (`slackcli` `liveHubGeometries`) | `real` | `liveHubGeometries` over a temp machine registry; `slackcli`-side cases if import forbids. |
+| `fakeDialer`, `fakeSocket`, hand-built `Envelope` | `rig_test.go`, `holder_test.go`, `relay_test.go` | Slack Socket Mode | `external` | Recorded envelopes through the real socket, in the same kit. |
+| `fakeMailbox`, `readStep`, hand-built `creelengine.Message`, `MachineOutbound`, wrapped creel errors | `rig_test.go` and the inbound, outbound, bridge and relay tests | Creel's mail and machine queue (`creelengine`, through `slackcli`) | `real` | A real creel daemon or `Store`; refusals provoked through its state. |
+| `fakeHub` (`slackengine.Hub` closures) | `rig_test.go` and users of `harness` | Beams, pauses, projects, machine names (`slackcli` over `boardengine`, `pauserecord`, `machinename`) | `real` | `slackcli`'s hub wiring over a temp hub, board and pause record; tier1 where beams need git. |
+| `fakeLive`, `keeperHarness.liveHubs` | `rig_test.go`, `holder_test.go`, `keeper_test.go` | The live hubs (`slackcli` `liveHubGeometries`) | `real` | `liveHubGeometries` over a temp machine registry; `slackcli`-side cases if import forbids. |
 | `fakeSpawn` | `relay_test.go` | The spawned relay (`slackcli`, `runproc`) | `real` | A real spawn of a relay stand-in process; tier1. |
-| `{` in channel map and forwarding files, hand-built `Geometry` | `keeper_test.go`, `inbound_test.go` | Its own files and type | `own` | Stays. |
+| `{` in channel map and forwarding files, hand-built `Geometry` | `rig_test.go`, `keeper_test.go`, `inbound_test.go` | Its own files and type | `own` | Stays. |
 | `hintWriter` | `holder_test.go` | Wraps the real `WriteHint` | `own` | Stays; it blocks or fails around the real call. |
 
 ## `dobbyengine`

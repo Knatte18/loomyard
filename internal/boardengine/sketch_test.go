@@ -18,15 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// newSketchBoard returns a board in a fresh directory.
-// Its vocabulary holds the sketch type label LoadConfig adds and the facade tests' types;
-// its labels hold only the board label.
-func newSketchBoard(t *testing.T) *boardengine.Board {
-	t.Helper()
-	types := append([]boardengine.Label{{Name: boardengine.SketchType}}, testTypes...)
-	return boardengine.New(boardengine.Config{Path: t.TempDir(), Readme: "Home.md", DesignPrefix: "proposal-", Types: types, Labels: []boardengine.Label{{Name: "board"}}, SkipGit: true})
-}
-
 // mustUpsertEntry upserts fields onto b, failing t on a refusal.
 func mustUpsertEntry(t *testing.T, b *boardengine.Board, fields map[string]any) {
 	t.Helper()
@@ -53,7 +44,7 @@ func TestMakeSketch(t *testing.T) {
 
 	t.Run("HeldTaskBecomesASketch", func(t *testing.T) {
 		t.Parallel()
-		b := newSketchBoard(t)
+		b, _ := newTestBoard(t, withSketchVocabulary)
 		mustUpsertEntry(t, b, map[string]any{"slug": "base", "title": "Base", "kind": "task", "labels": bugLabels})
 		mustUpsertEntry(t, b, map[string]any{"slug": "grouping", "title": "Grouping", "kind": "project", "labels": bugLabels})
 		mustUpsertEntry(t, b, map[string]any{"slug": "motif", "title": "Motif", "kind": "task", "labels": []string{"bug", "board"}, "recipe": "motif", "motif_reason": "needs a Discussion", "depends_on": []string{"base"}, "run_settings": map[string]any{"loom": map[string]any{"code_max_bounces": 1}},
@@ -96,7 +87,7 @@ func TestMakeSketch(t *testing.T) {
 
 	t.Run("AbsentAndDoneEntriesStay", func(t *testing.T) {
 		t.Parallel()
-		b := newSketchBoard(t)
+		b, _ := newTestBoard(t, withSketchVocabulary)
 		mustUpsertEntry(t, b, map[string]any{"slug": "landed", "title": "Landed", "kind": "task", "labels": bugLabels})
 		done := "done"
 		if err := b.SetStatus("landed", &done); err != nil {
@@ -118,7 +109,7 @@ func TestMakeSketch(t *testing.T) {
 
 	t.Run("DependedOnEntryBecomesASketchAndItsDependentKeepsWaiting", func(t *testing.T) {
 		t.Parallel()
-		b := newSketchBoard(t)
+		b, _ := newTestBoard(t, withSketchVocabulary)
 		mustUpsertEntry(t, b, map[string]any{"slug": "motif", "title": "Motif", "kind": "task", "labels": bugLabels})
 		mustUpsertEntry(t, b, map[string]any{"slug": "after", "title": "After", "kind": "task", "labels": bugLabels, "depends_on": []string{"motif"}})
 
@@ -169,14 +160,6 @@ func TestRunLock_SketchExemptionIsTheWholeNetChange(t *testing.T) {
 	}
 }
 
-// newPromotionBoard returns a board whose vocabulary carries the sketch type label, and the board's directory.
-func newPromotionBoard(t *testing.T) (*boardengine.Board, string) {
-	t.Helper()
-	path := t.TempDir()
-	types := append([]boardengine.Label{{Name: boardengine.SketchType}}, testTypes...)
-	return boardengine.New(boardengine.Config{Path: path, Readme: "Home.md", DesignPrefix: "proposal-", Types: types, Labels: []boardengine.Label{{Name: "board"}}, SkipGit: true}), path
-}
-
 // TestPromoteToRecordWarning asserts that PromoteTo succeeds with a warning.
 // The Sketch's body changed after its record was stored.
 // The warning names the slug and `--record-file`; it is empty when the body is unchanged or the entry carries no stamp.
@@ -201,7 +184,7 @@ func TestPromoteToRecordWarning(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			b, boardPath := newPromotionBoard(t)
+			b, boardPath := newTestBoard(t, withSketchVocabulary)
 			labels := []string{boardengine.SketchType}
 			if tt.notSketch {
 				labels = bugLabels
@@ -276,7 +259,7 @@ func TestUpsertTaskReportingRecordWarning(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			b, boardPath := newPromotionBoard(t)
+			b, boardPath := newTestBoard(t, withSketchVocabulary)
 			mustUpsertEntry(t, b, map[string]any{"slug": "filed", "title": "Filed", "kind": "task", "labels": bugLabels, "body": "first body"})
 			if tt.storeRecord {
 				if err := b.StoreDecisionRecord("filed", []byte("record\n")); err != nil {
@@ -544,7 +527,7 @@ func TestDiscussedPromotion(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			b, boardPath := newPromotionBoard(t)
+			b, boardPath := newTestBoard(t, withSketchVocabulary)
 			tt.setup(t, b, boardPath)
 
 			err := tt.act(b)

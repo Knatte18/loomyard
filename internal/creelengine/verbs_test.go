@@ -33,51 +33,6 @@ const (
 
 var epoch = time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 
-// env is a store over a fake delivery with its strands and a fake clock.
-type env struct {
-	store *creelengine.Store
-	del   *creelfake.Delivery
-	clock *creelfake.Clock
-	geom  creelengine.Geometry
-	// scheduler is the scheduler start last launched, nil before one.
-	scheduler *creelengine.Scheduler
-}
-
-func newEnv(t *testing.T) *env {
-	t.Helper()
-	root := t.TempDir()
-	geom := creelengine.Geometry{
-		HubPath: filepath.Join(root, "hub"), Shortname: "ly", StateDir: filepath.Join(root, "state"),
-		JournalDir: filepath.Join(root, "state", "journal"),
-	}
-	del := creelfake.NewDelivery()
-	del.SetStrands(creelfake.LiveStrand(alpha), creelfake.LiveStrand(beta), creelfake.LiveStrand(orch), creelfake.LiveStrand(orch2))
-	clock := creelfake.NewClock(epoch)
-	store, err := creelengine.OpenStore(geom, del, clock)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	return &env{store: store, del: del, clock: clock, geom: geom}
-}
-
-// zzHub is the path of the other hub the fake Hubs of withHubs knows under the shortname zz.
-const zzHub = "/hubs/zz"
-
-// withHubs tells the env's store a fake directory that knows the hub zz, and returns it; the platform is linux.
-func (e *env) withHubs() *creelfake.Hubs {
-	hubs := creelfake.NewHubs()
-	hubs.Add("zz", creelengine.Geometry{HubPath: zzHub, Shortname: "zz"})
-	e.store.SetHubs(hubs, "linux")
-	return hubs
-}
-
-// withBridge tells the env's store the fake bridge to the Slack relay's machine, and returns the env.
-func (e *env) withBridge(bridge *creelfake.Bridge) *env {
-	e.store.SetMachineBridge(bridge)
-	return e
-}
-
 func strand(name string) creelengine.Sender { return creelengine.StrandSender(name) }
 
 func program(name string) creelengine.Sender { return creelengine.ProgramSender(name) }
@@ -552,15 +507,6 @@ func TestStore_Mail(t *testing.T) {
 				t.Errorf("Inbox after reading everything = %+v, %v; want an empty set", inbox, err)
 			}
 		}},
-		{"Inbox_OrchCallerSeesPlainCounts", func(t *testing.T, e *env) {
-			for _, name := range []string{orch, orch2} {
-				e.post(t, strand(alpha), name, "one")
-				inbox, err := e.store.Inbox(strand(name))
-				if want := []creelengine.InboxEntry{{From: alpha, Unread: 1}}; err != nil || !reflect.DeepEqual(inbox, creelengine.InboxResult{Senders: want}) {
-					t.Errorf("Inbox(%s) = %+v, %v; want only the senders %v", name, inbox, err, want)
-				}
-			}
-		}},
 		{"Read_ReservesUntilAckedOrReleased", func(t *testing.T, e *env) {
 			e.post(t, strand(alpha), beta, "one")
 			first, err := e.store.Read(strand(beta), "")
@@ -668,24 +614,6 @@ func TestStore_Mail(t *testing.T) {
 				t.Errorf("events of the reply = %v; want posted, undelivered", got)
 			}
 		}},
-		{"Reply_ToOrchJournalsPostedOnly", func(t *testing.T, e *env) {
-			id := e.post(t, strand(orch), beta, "question")
-			replyID, err := e.store.Reply(strand(beta), id, "answer")
-			if err != nil {
-				t.Fatalf("Reply: %v", err)
-			}
-			if got := eventsOf(e.store.Log(creelengine.LogFilter{ID: replyID})); !slices.Equal(got, []string{"posted"}) {
-				t.Errorf("events of the reply = %v; want posted only", got)
-			}
-		}},
-		{"Post_ToOrchJournalsPostedOnly", func(t *testing.T, e *env) {
-			for _, name := range []string{orch, orch2} {
-				id := e.post(t, strand(alpha), name, "for the orch")
-				if got := eventsOf(e.store.Log(creelengine.LogFilter{ID: id})); !slices.Equal(got, []string{"posted"}) {
-					t.Errorf("events of the post to %s = %v; want posted only", name, got)
-				}
-			}
-		}},
 		{"PostInterrupt_StopsARunningTurnThenStoresTheMessage", func(t *testing.T, e *env) {
 			e.del.SetStrands(creelfake.HookStrand(alpha), creelfake.HookStrand(beta))
 			id, interrupted, _, err := e.store.PostInterrupt(program(batten), beta, "stop, scope changed", false)
@@ -710,7 +638,6 @@ func TestStore_Mail(t *testing.T) {
 			wantBodies(t, e.readBodies(t, strand(beta), ""), "idle already")
 		}},
 		{"PostInterrupt_RefusalsSendNoKeyAndStoreNothing", func(t *testing.T, e *env) {
-			overhead := len(creelengine.MessageLine(creelengine.Message{ID: math.MaxInt64, From: batten}))
 			refusals := []struct {
 				name     string
 				sender   creelengine.Sender
@@ -720,7 +647,6 @@ func TestStore_Mail(t *testing.T) {
 				want     []string
 			}{
 				{"EmptyBody", program(batten), beta, "  ", nil, []string{"empty"}},
-				{"LineOverTheBudget", program(batten), beta, strings.Repeat("x", 8<<10-overhead+1), nil, []string{"write it to a file", "mail the file"}},
 				{"UnknownReceiver", program(batten), "ly:nobody:driver", "hi", nil, []string{"unknown strand", beta}},
 				{"ReceiverWithoutTheHookMark", program(batten), alpha, "hi", nil, []string{alpha, "runs no creel hook delivery", "inject --interrupt " + alpha, "post without --interrupt"}},
 				{"OtherStrandsPane", strand(alpha), beta, "hi", nil, []string{"may not interrupt another strand's pane", "lym creel post"}},
@@ -1296,29 +1222,6 @@ func TestStore_InjectAndHold(t *testing.T) {
 				t.Errorf("a failed Release journaled %v", entries)
 			}
 		}},
-		{"Hold_OnOrchIsAProgramsAlone", func(t *testing.T, e *env) {
-			for _, name := range []string{orch, orch2} {
-				for _, sender := range []creelengine.Sender{external(), strand(orch), strand(orch2)} {
-					_, err := e.store.Hold(sender, name, time.Minute)
-					want := fmt.Sprintf("creel: only a program may hold an orch strand, and %s is not one; send %s mail with `lym creel post`, or cycle the orch with `lym orch distill` or `lym orch refresh`", sender.Name, name)
-					if err == nil || err.Error() != want {
-						t.Errorf("Hold by %s on %s = %v; want the refusal %q", sender.Name, name, err, want)
-					}
-				}
-				if got := eventsOf(e.store.Log(creelengine.LogFilter{To: name})); len(got) != 0 {
-					t.Errorf("refused holds on %s journaled %v", name, got)
-				}
-				if _, err := e.store.Hold(program(batten), name, time.Minute); err != nil {
-					t.Errorf("Hold on %s: %v", name, err)
-				}
-				if released, err := e.store.Release(program(batten), name); err != nil || !released {
-					t.Errorf("Release on %s = %v, %v; want released", name, released, err)
-				}
-				if got := eventsOf(e.store.Log(creelengine.LogFilter{To: name})); !slices.Equal(got, []string{"held", "released"}) {
-					t.Errorf("events for %s = %v; want held, released", name, got)
-				}
-			}
-		}},
 		{"InjectCommand_AProgramsIsQueuedInOrderBehindATextInject", func(t *testing.T, e *env) {
 			if _, err := e.store.Inject(program(batten), orch, "first", 0, false); err != nil {
 				t.Fatalf("Inject: %v", err)
@@ -1664,24 +1567,6 @@ func TestStore_DropRun(t *testing.T) {
 // extra is more JSON members, such as `,"trusted":true`.
 func inboundLine(id int, from, to, body, extra string) string {
 	return fmt.Sprintf(`{"event":"inbound","at":"2026-10-01T12:00:00Z","id":%d,"from":%q,"to":%q,"body":%q,"sending_hub":"/hubs/xx","sending_id":%d,"delivered_to":%q%s}`, id, from, to, body, id+100, to, extra)
-}
-
-// withJournal writes lines as the journal of the epoch's day and replaces the env's store with one folded over them.
-// The store is reopened as a restarted daemon would open it, over mail from another hub.
-func (e *env) withJournal(t *testing.T, lines ...string) {
-	t.Helper()
-	if err := os.MkdirAll(e.geom.JournalDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll(journal): %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(e.geom.JournalDir, "2026-10-01.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile(journal): %v", err)
-	}
-	store, err := creelengine.OpenStore(e.geom, e.del, e.clock)
-	if err != nil {
-		t.Fatalf("OpenStore over the journal: %v", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	e.store = store
 }
 
 func TestStore_ClaimAtBoundary(t *testing.T) {

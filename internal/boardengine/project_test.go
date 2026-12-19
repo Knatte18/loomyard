@@ -9,31 +9,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// newProjectBoard returns a board whose config LoadConfig reads from a board.yaml under t.TempDir().
-// That board.yaml names the bug and enhancement types and the Home.md output.
-// configure, when non-nil, edits the loaded config before the board is built, so a test sets the seams it needs.
-func newProjectBoard(t *testing.T, configure func(cfg *boardengine.Config)) *boardengine.Board {
-	t.Helper()
-	configDir := writeBoardConfig(t, "readme: Home.md\ndesign_prefix: proposal-\ntypes:\n  bug: Broken\n  enhancement: New\nlabels:\n  undecided: Not decided\n")
-	cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: configDir}, "board")
-	if err != nil {
-		t.Fatalf("LoadConfig() error = %v; want nil", err)
-	}
-	cfg.Path = t.TempDir()
-	cfg.SkipGit = true
-	cfg.Clock = func() time.Time { return time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC) }
-	if configure != nil {
-		configure(&cfg)
-	}
-	return boardengine.New(cfg)
-}
 
 // seedBoardJSON writes a board.json holding entries into boardPath, for a state no upsert key can reach.
 func seedBoardJSON(t *testing.T, boardPath string, entries ...string) {

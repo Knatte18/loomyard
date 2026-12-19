@@ -419,20 +419,19 @@ func TestBridgeReceive(t *testing.T) {
 		}
 	})
 
-	t.Run("AnUnpinnedMachineHoldsTheCursorWithOneNoticeAndAnApproveDeliversTheHeldMessagesInOrderSkippingOnePastRetention", func(t *testing.T) {
+	t.Run("AnUnpinnedMachineHoldsTheCursorWithOneNoticeAndAnApproveDeliversTheHeldMessagesInOrder", func(t *testing.T) {
 		t.Parallel()
 		r := newReceiveRun(t, testMachine)
 		r.unpin()
-		old, approved := r.ago(8*24*time.Hour), r.minutesAgo(5)
-		r.peerSays(old, 1, 0, "past retention")
+		approved := r.minutesAgo(5)
 		r.peerSays(r.minutesAgo(10), 2, 0, "first")
 		r.peerSays(r.minutesAgo(9), 3, 0, "second")
 
 		if r.mustRead() {
 			t.Errorf("the first Read reported a delivery while the machine was unpinned")
 		}
-		if got := r.entry().Cursor; got != old {
-			t.Errorf("delivery cursor while held = %q; want it past the message beyond retention only (%q)", got, old)
+		if got := r.entry().Cursor; got != "" {
+			t.Errorf("delivery cursor while held = %q; want it unmoved", got)
 		}
 		if notices := r.wantNotices(1); len(notices) == 1 && !strings.Contains(notices[0], "type lym approve osl") {
 			t.Errorf("notice = %q; want it to ask for lym approve osl", notices[0])
@@ -803,14 +802,13 @@ func TestBridgeReceive(t *testing.T) {
 		}
 	})
 
-	t.Run("AnAddedChannelDeliversItsMessagesWithinRetentionOnceAndHandlesNeitherAnOldOperatorLineNorAnEnvelopePastRetention", func(t *testing.T) {
+	t.Run("AnAddedChannelDeliversItsMessagesOnceAndHandlesNoOldOperatorLine", func(t *testing.T) {
 		t.Parallel()
 		r := newResyncRun(t, testMachine)
 		r.slack.memberChannels = []slackengine.ChannelInfo{{ID: foundChannelID, Name: bridgeName, Creator: peerBot, IsMember: true}}
 		peerEnvelope := func(ts string, id int64) {
 			r.slack.add(foundChannelID, slackengine.Message{TS: ts, User: peerBot, BotID: peerBotID, Text: bridgeText(peerOrch, homeOrch, id, 0, "x")})
 		}
-		peerEnvelope(r.ago(8*24*time.Hour), 1)
 		r.slack.add(foundChannelID, slackengine.Message{TS: r.minutesAgo(120), User: testOperator, Text: "an old line"})
 		peerEnvelope(r.minutesAgo(60), 2)
 		r.mustResync()

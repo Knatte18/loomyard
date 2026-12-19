@@ -1,17 +1,68 @@
 // hubtemplates_integration_test.go declares the hub templates that several tests or table rows of this package copy.
 // Each template is built once per test binary, so a test that copies one starts with its pairs made.
+// It also holds the pair publishing, the board entries and the run record writes the hub flows share.
 
 package boardengine_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/state"
 )
+
+// titledEntryJSON returns the board entry of the task slug under title, with extra appended to its fields.
+func titledEntryJSON(slug, title, extra string) string {
+	return fmt.Sprintf(`{"slug":%q,"title":%q,"kind":"task","labels":["bug"],"issues":[],"depends_on":[]%s}`, slug, title, extra)
+}
+
+// entryJSON is titledEntryJSON for an entry titled by its slug.
+func entryJSON(slug, extra string) string {
+	return titledEntryJSON(slug, slug, extra)
+}
+
+// addPublishedPair adds the pair slug under the pair parent, where "" names the prime.
+// It sets the code branch's upstream and puts the records branch on origin.
+func addPublishedPair(tb testing.TB, h *hubforge.Hub, slug, parent string) {
+	tb.Helper()
+	hubforge.AddPairWith(tb, h, slug, fabricengine.AddOptions{Parent: parent})
+	code, records := h.PairCodeWorktree(slug), h.PairRecordsSibling(slug)
+	gitkit.Git(tb, code, "branch", "--set-upstream-to=origin/"+gitkit.CurrentBranch(tb, code))
+	gitkit.Git(tb, records, "push", "--set-upstream", "origin", gitkit.CurrentBranch(tb, records))
+}
+
+// publishReconcilePairs puts the prime's records branch of h on origin, then adds the pairs under the prime in order.
+func publishReconcilePairs(tb testing.TB, h *hubforge.Hub, pairs ...string) {
+	tb.Helper()
+	gitkit.Git(tb, h.PrimeRecords(), "push", "--set-upstream", "origin", gitkit.CurrentBranch(tb, h.PrimeRecords()))
+	for _, slug := range pairs {
+		addPublishedPair(tb, h, slug, "")
+	}
+}
+
+// writeRunStatus writes the run record of slug at the worktree prime, standing at producer.
+// Its history holds one finished row per name in history.
+func writeRunStatus(tb testing.TB, prime *lymcwd.Location, slug, producer string, history ...string) {
+	tb.Helper()
+	rows := make([]shedengine.HistoryEntry, len(history))
+	for i, row := range history {
+		rows[i] = shedengine.HistoryEntry{Producer: row, Outcome: shedengine.Done}
+	}
+	err := state.UpdateJSON(shedrun.StatusFile(prime, slug), shedrun.StatusLock(prime, slug), func(shedengine.Status, bool) (shedengine.Status, error) {
+		return shedengine.Status{CurrentProducer: producer, State: shedengine.StateRunning, History: rows}, nil
+	})
+	if err != nil {
+		tb.Fatalf("write the run record of %s: %v", slug, err)
+	}
+}
 
 // reconcileTaskHub is the prime-anchored hub with the prime's records branch on origin and the published pair "task".
 // The pair sits under the prime, with its code branch's upstream set and its records branch on origin.

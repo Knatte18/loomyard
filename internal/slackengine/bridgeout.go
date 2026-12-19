@@ -367,7 +367,7 @@ func (s *bridgeSender) postRefused(message creelengine.MachineOutbound, channelI
 	if err := writeBridgePosts(s.geom.BridgePostsPath, *posts); err != nil {
 		failures = append(failures, err)
 	}
-	if posts.Refusals[message.ID] < refusalCap {
+	if !refusalDrops(posts.Refusals[message.ID]) {
 		return errors.Join(append(failures, postErr)...)
 	}
 	err := s.mailbox.SettleMachineReturned(message.ID, refusal.Code)

@@ -74,11 +74,24 @@ func settleOwedPush(boardPath string) error {
 		return err
 	}
 	return pushledger.Update(hubPath, pushledger.BoardKey, func(cur pushledger.Entry, found bool) (pushledger.Entry, bool, error) {
-		if found && (!cur.FirstOwed.Equal(owed.FirstOwed) || !cur.LastAttempt.Equal(owed.LastAttempt)) {
+		if owedEntryStands(cur, found, owed) {
 			return cur, true, nil
 		}
 		return pushledger.Entry{}, false, nil
 	})
+}
+
+// owedEntryStands reports whether the push ledger's entry cur outlives the removal of the owed entry.
+// It does when the ledger holds an entry whose owed start or last attempt differs from owed's.
+func owedEntryStands(cur pushledger.Entry, found bool, owed pushledger.Entry) bool {
+	return found && (!cur.FirstOwed.Equal(owed.FirstOwed) || !cur.LastAttempt.Equal(owed.LastAttempt))
+}
+
+// syncStepProgressed reports whether a sync step progressed, so that another pass runs:
+// it committed, or its push recorded losses.
+// The lines a loss appends are a commit the push did not carry, so the next pass pushes them.
+func syncStepProgressed(committed bool, losses int) bool {
+	return committed || losses > 0
 }
 
 // PusherSync commits the board's uncommitted files and pushes the board once.
@@ -129,8 +142,7 @@ func syncBoard(boardPath string, skipGit, skipPush bool, lockWait time.Duration,
 		if err != nil {
 			return false, fmt.Errorf("sync push: %w", err)
 		}
-		// The appended lines are a commit the push did not carry, so the step reports progress and the next pass pushes them.
-		return committed || len(losses) > 0, nil
+		return syncStepProgressed(committed, len(losses)), nil
 	}
 
 	return bolt.Sync(networkContext(push.Context), lockWait, step)

@@ -18,12 +18,12 @@ import (
 // queueStart is the clock time the queue tests start from.
 var queueStart = time.Date(2026, 11, 2, 8, 0, 0, 0, time.UTC)
 
-// newQueueBoard returns a board over a fresh directory whose writes stamp *now and run as the session strandName.
-func newQueueBoard(t *testing.T, now *time.Time, strandName string) (*boardengine.Board, string) {
-	t.Helper()
-	path := t.TempDir()
-	return boardengine.New(boardengine.Config{Path: path, Readme: "Home.md", DesignPrefix: "proposal-", Types: testTypes, Labels: testLabels, SkipGit: true,
-		Clock: func() time.Time { return *now }, StrandName: strandName}), path
+// stampedBy makes a board's writes stamp *now and run as the session strandName.
+func stampedBy(now *time.Time, strandName string) func(cfg *boardengine.Config) {
+	return func(cfg *boardengine.Config) {
+		cfg.Clock = func() time.Time { return *now }
+		cfg.StrandName = strandName
+	}
 }
 
 // releasedAt reads the release stamp of slug on b.
@@ -40,7 +40,7 @@ func TestReleaseStamp(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	now := queueStart
-	b, _ := newQueueBoard(t, &now, "")
+	b, _ := newTestBoard(t, stampedBy(&now, ""))
 	empty, running := "", "running · Darn-Write"
 
 	steps := []struct {
@@ -244,7 +244,7 @@ func TestMoveInQueue(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			now := queueStart
-			seeder, path := newQueueBoard(t, &now, "")
+			seeder, path := newTestBoard(t, stampedBy(&now, ""))
 			seed(t, seeder, &now)
 			if tt.moveAt != 0 {
 				now = at(tt.moveAt)
@@ -313,7 +313,7 @@ func TestMoveInQueue(t *testing.T) {
 	stored := func(t *testing.T, entries ...string) *boardengine.Board {
 		t.Helper()
 		now := at(3600)
-		b, path := newQueueBoard(t, &now, "")
+		b, path := newTestBoard(t, stampedBy(&now, ""))
 		content := `{"version":1,"draft_status":true,"entries":[` + strings.Join(entries, ",") + `]}`
 		if err := os.WriteFile(filepath.Join(path, "board.json"), []byte(content), 0o644); err != nil {
 			t.Fatalf("seed board.json: %v", err)

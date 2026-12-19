@@ -33,36 +33,6 @@ const (
 	chaser = "lyt:CREEL"
 )
 
-// hubPair is two hubs with their daemons not yet started.
-// The sending hub is ly, in whose strand alpha the test process sits.
-// The receiving hub is lyt, in whose strand rcvAlpha the test process sits.
-// Each rig's Hubs knows both hubs.
-type hubPair struct {
-	t                        *testing.T
-	sending, receiving       *rig
-	sendingRun, receivingRun *running
-}
-
-// newHubPair builds the two rigs and starts nothing.
-// The sending rig's Hubs fails the receiving hub's geometry, which parks an outbound worker on its retry wait.
-// A row's hand-sent deliver then never races that worker, and unpark clears the failure.
-func newHubPair(t *testing.T) *hubPair {
-	t.Helper()
-	sending, receiving := newRig(t, true), newRig(t, false)
-	receiving.geom.Shortname = "lyt"
-	receivingAlpha := creelfake.LiveStrand(rcvAlpha)
-	receivingAlpha.PanePID = os.Getpid()
-	receiving.del.SetStrands(receivingAlpha, creelfake.LiveStrand(rcvBeta), creelfake.LiveStrand(rcvOrch), creelfake.LiveStrand("lyt:orch-2"))
-	for _, r := range []*rig{sending, receiving} {
-		hubs := creelfake.NewHubs()
-		hubs.Add("ly", sending.geom)
-		hubs.Add("lyt", receiving.geom)
-		r.hubs, r.goos = hubs, "linux"
-	}
-	sending.hubs.SetGeometryError(receiving.geom.HubPath, errors.New("the receiving hub's daemon is parked"))
-	return &hubPair{t: t, sending: sending, receiving: receiving}
-}
-
 func (p *hubPair) startSending()   { p.sendingRun = p.sending.start() }
 func (p *hubPair) startReceiving() { p.receivingRun = p.receiving.start() }
 

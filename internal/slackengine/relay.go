@@ -273,10 +273,7 @@ func takeRelayLock(geom Geometry, deps RelayDeps) (*relayLock, error) {
 	if err != nil {
 		return nil, err
 	}
-	wait := lock.ProbeGrace
-	if found && previous.PID == deps.PID() {
-		wait = max(wait, deps.ReexecLockWait)
-	}
+	wait := relayLockWait(previous, found, deps.PID(), deps.ReexecLockWait)
 	if err := os.MkdirAll(filepath.Dir(geom.LockPath), privateDirMode); err != nil {
 		return nil, fmt.Errorf("slack: create the directory of the relay lock %s: %w", geom.LockPath, err)
 	}
@@ -290,6 +287,26 @@ func takeRelayLock(geom Geometry, deps RelayDeps) (*relayLock, error) {
 	return &relayLock{path: geom.LockPath, held: held}, nil
 }
 
+// relayLockWait is how long a starting relay with process id pid waits for the relay lock.
+// A recorded state of that same pid marks a re-exec, which waits reexecWait when it is the longer.
+// Any other start waits lock.ProbeGrace.
+func relayLockWait(previous RelayState, found bool, pid int, reexecWait time.Duration) time.Duration {
+	if found && previous.PID == pid {
+		return max(lock.ProbeGrace, reexecWait)
+	}
+	return lock.ProbeGrace
+}
+
+// firstReadOutcome judges the error of one first creel read.
+// accepted reports that the read passed, with or without mail left unread.
+// inStrandPane reports a refusal of the program claim that no retry can lift; any other refusal is worth retrying.
+func firstReadOutcome(err error) (accepted, inStrandPane bool) {
+	if err == nil || errors.Is(err, errFirstReadAccepted) {
+		return true, false
+	}
+	return false, errors.Is(err, creelengine.ErrProgramClaimInStrandPane)
+}
+
 // firstRead makes the relay's first creel read as the program, before any Slack call.
 // It records the outcome in the relay state.
 // The read is accepted with or without mail, the mail staying unread.
@@ -300,7 +317,8 @@ func firstRead(ctx context.Context, geom Geometry, deps RelayDeps, heldLock *rel
 	retryWait := newLoopWait(floor)
 	for {
 		err := deps.Mailbox.ReadAll(func([]creelengine.Message) error { return errFirstReadAccepted })
-		if err == nil || errors.Is(err, errFirstReadAccepted) {
+		accepted, inStrandPane := firstReadOutcome(err)
+		if accepted {
 			now := deps.Clock.Now()
 			log.recovered("first-read")
 			return updateRelayState(geom, func(relayState *RelayState) {
@@ -312,7 +330,7 @@ func firstRead(ctx context.Context, geom Geometry, deps RelayDeps, heldLock *rel
 			return writeErr
 		}
 		log.fail("first-read", err)
-		if errors.Is(err, creelengine.ErrProgramClaimInStrandPane) {
+		if inStrandPane {
 			heldLock.release()
 			return fmt.Errorf("%w: %w; way forward: start the relay with `lym slack start` from the operator's terminal or an orch's pane", ErrRelayInStrandPane, err)
 		}
@@ -399,22 +417,42 @@ func ensureForwardedChannels(ctx context.Context, geom Geometry, keeper *channel
 		return err
 	}
 	var failures []error
-	for _, orch := range forwarding {
-		if entry, held := channelMap.Channels[orch]; held && !entry.Archived {
-			continue
-		}
-		slug, err := slugOf(orch)
-		if err == nil && slug != "" && !slices.Contains(beams, slug) {
-			continue
-		}
+	for _, step := range forwardedToEnsure(channelMap.Channels, forwarding, beams) {
+		err := step.slugErr
 		if err == nil {
-			_, err = keeper.ensure(ctx, orch)
+			_, err = keeper.ensure(ctx, step.orch)
 		}
 		if err != nil {
 			failures = append(failures, err)
 		}
 	}
 	return errors.Join(failures...)
+}
+
+// forwardedStep is one orch of the forwarding list that needs work.
+// The work is a channel to ensure, or an unreadable name to report.
+type forwardedStep struct {
+	orch string
+	// slugErr is why the orch's slug cannot be read; when it is nil the orch's channel is to be ensured.
+	slugErr error
+}
+
+// forwardedToEnsure picks from forwarding, the orchs whose slack button is on, those that need work, in their order.
+// An orch that channels holds an open channel for needs none.
+// Neither does a beam's orch whose beam beams does not list, so a retired beam gets no new channel.
+func forwardedToEnsure(channels map[string]ChannelEntry, forwarding, beams []string) []forwardedStep {
+	var steps []forwardedStep
+	for _, orch := range forwarding {
+		if entry, held := channels[orch]; held && !entry.Archived {
+			continue
+		}
+		slug, err := slugOf(orch)
+		if err == nil && slug != "" && !slices.Contains(beams, slug) {
+			continue
+		}
+		steps = append(steps, forwardedStep{orch: orch, slugErr: err})
+	}
+	return steps
 }
 
 // holderRun runs the machine's socket holder in a goroutine of its own, which a re-exec stops and starts again.

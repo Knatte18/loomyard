@@ -1,10 +1,18 @@
 // export_test.go exposes the run-lock judgment to the external tests, for the changes no board write can reach.
 // It also exposes the start places the board files number, so a test reads them without reading a file's layout.
 // It also holds the promote entry points that take no recipe, which the tests use to make a task.
+// It also exposes the hold setters' before-push hook.
+// Through it a test plants another clone's write between a commit and its push.
 
 package boardengine
 
 import "time"
+
+// SetHoldSetterBeforePush stores hook for the next FixHold or ClearHold over the board at boardDir.
+// The hook runs once, between that call's commit and its first push.
+func SetHoldSetterBeforePush(boardDir string, hook func()) {
+	holdSetterBeforePushHooks.Store(boardDir, hook)
+}
 
 // CheckRunLocks judges the net change from loaded to after as a board write does.
 var CheckRunLocks = checkRunLocks

@@ -148,6 +148,14 @@ func TestChannelMap(t *testing.T) {
 		if want := timestampAt(now.Add(-24 * time.Hour)); entry.ThreadFloor != want {
 			t.Errorf("ThreadFloor after the prune = %q; want %q", entry.ThreadFloor, want)
 		}
+
+		// A floor already later than the cutoff is never lowered.
+		later := timestampAt(now.Add(-time.Hour))
+		raised := slackengine.ChannelEntry{ThreadFloor: later}
+		raised.PruneThreads(now)
+		if raised.ThreadFloor != later {
+			t.Errorf("ThreadFloor after pruning under a later floor = %q; want %q", raised.ThreadFloor, later)
+		}
 	})
 
 	t.Run("ThreadStartIsTheCursorOrTheLaterOfTheThreadAndTheFloor", func(t *testing.T) {

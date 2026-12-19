@@ -1,5 +1,5 @@
 // bridgeout_test.go covers the relay's sending of machine mail to the bridge channels and the bridge poll.
-// It runs over the in-memory Slack, mailbox and hub of inbound_test.go, with the relay's files in temp directories.
+// It runs over the in-memory Slack, mailbox and hub of rig_test.go, with the relay's files in temp directories.
 
 package slackengine_test
 
