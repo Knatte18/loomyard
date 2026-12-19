@@ -85,16 +85,18 @@ func (p *inProcessPass) end() {
 // So is a panic of a goroutine its batten or shed code starts.
 // The pass then ends its context, writes an error envelope and returns dobbyengine.PassExitPanicked at once.
 // It waits for none of its other goroutines, which may hold file locks only the end of this process frees.
+// A goroutine that panics after the pass returned is logged only, and its exit code tells nothing of it.
 func RunPassInProcess(ctx context.Context, primeAnchor string, args []string, out io.Writer) int {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	panicked := make(chan any, 1)
 	ctx = gopanic.WithCatcher(ctx, func(recovered any, stack []byte) {
-		logger.Error("battencli: a pass run in process panicked", "args", args, "panic", fmt.Sprint(recovered), "stack", string(stack))
+		// Sent ahead of the log line, so the pass's own exit cannot overtake a panic that precedes it while it is logged.
 		select {
 		case panicked <- recovered:
 		default:
 		}
+		logger.Error("battencli: a pass run in process panicked", "args", args, "panic", fmt.Sprint(recovered), "stack", string(stack))
 	})
 	c := newBattenCLI()
 	c.inProcess = &inProcessPass{ctx: ctx, stop: stop}
