@@ -1,6 +1,7 @@
 // pushdestination.go resolves where a push lands.
 // It yields the URL git sends to and the remote-tracking ref that records the branch locally.
 // It also records a finished push in that ref and in the branch's upstream setting, under the remote-refs lock.
+// Both are written in process where they can be written as git writes them.
 
 package gitrepo
 
@@ -124,17 +125,13 @@ func (r *Repo) recordPush(dest pushDestination, sha string, keepNewer bool) erro
 		if !dest.setUpstream {
 			return nil
 		}
-		for _, setting := range [][2]string{{"branch." + dest.branch + ".remote", dest.remote}, {"branch." + dest.branch + ".merge", dest.namespace.Branch(dest.branch)}} {
-			if _, err := r.runChecked("config", setting[0], setting[1]); err != nil {
-				return fmt.Errorf("gitrepo: set the upstream of %s: %w", dest.branch, err)
-			}
-		}
-		return nil
+		return r.SetBranchUpstream(dest.branch, dest.remote, dest.namespace.Branch(dest.branch))
 	})
 }
 
 // moveTrackingRef moves trackingRef to sha, or deletes it when sha is empty; the caller holds the remote-refs lock.
 // With keepNewer set, a ref already at a descendant of sha stays where it is.
+// A move is written in process where it can be written as git writes it, and a delete always runs git.
 func (r *Repo) moveTrackingRef(trackingRef, sha string, keepNewer bool) error {
 	current, err := r.RefSHA(trackingRef)
 	absent := errors.Is(err, ErrRefNotFound)
@@ -153,6 +150,9 @@ func (r *Repo) moveTrackingRef(trackingRef, sha string, keepNewer bool) error {
 		if err != nil || newer {
 			return err
 		}
+	}
+	if written, err := r.updateTrackingRefInProcess(trackingRef, sha); written || err != nil {
+		return err
 	}
 	_, err = r.runChecked("update-ref", "-m", PushReflogSubject, trackingRef, sha)
 	return err

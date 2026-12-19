@@ -1,6 +1,6 @@
 # PATTERN-gitrepo-client-boundary
 
-Running git or writing remote-tracking refs goes through `gitexec` and `gitrepo`, raw only at pinned sites; every git child of lym's takes lym's own hooks and runs no program of the repository's, the program-running keys gitexec's package doc lists being overridden, while the agent's git shim passes the agent's own git calls through and runs the commit hooks in the session, inside its tent where it has one; a git child runs under tenter's freeze while a `git_check` start runs; fabric parses no git output, `gitrepo` and `dotgit` do; fetch, pull and push run under the remote-refs lock.
+Running git or writing remote-tracking refs goes through `gitexec` and `gitrepo`, raw only at pinned sites; every git child of lym's takes lym's own hooks and runs no program of the repository's, the program-running keys gitexec's package doc lists being overridden, while the agent's git shim passes the agent's own git calls through and runs the commit hooks in the session, inside its tent where it has one; a git child runs under tenter's freeze while a `git_check` start runs; fabric parses no git output, `gitrepo` and `dotgit` do; a git-dir write runs in process only where git writes the same bytes, a ref or config write under git's lock file; fetch, pull and push run under the remote-refs lock.
 
 ## Git client boundary
 
@@ -25,6 +25,15 @@ Go-git and the `dotgit` geometry read own local reads;
 
 Each such method is pinned in `cmd/lym/gitrepoboundary_test.go`, like every other CLI-bound method.
 
+- A write in the git dir runs git, bar the writes `internal/gitrepo` makes in process where git would write the same bytes.
+  They are a moved worktree's registration, a push's remote-tracking ref with its reflog entry,
+  and a branch's upstream section new to the repository's own config file.
+  Each runs git wherever git could write otherwise, as for a ref backend other than files or a name git would quote.
+- The ref and config writes take the lock file git takes for the file they change:
+  `<file>.lock`, created only where none exists and renamed over the file to commit.
+  So such a write and a git writing the same file exclude each other, and a held lock leaves the write to git.
+  A ref write appends the reflog entry git would, under git's committer identity and its `core.logAllRefUpdates` rule,
+  before the rename, as git does.
 - The parity oracle `internal/gitrepo/internal/gitoracle` never imports `gitrepo`.
   It imports only the standard library and `gitexec`, and its leaf test enforces it.
 
@@ -135,7 +144,8 @@ It waits while another process holds the lock.
 - A push sends to the remote's push URL, which writes no remote-tracking ref,
   so its transfer, retries included, runs outside the lock.
   Once the transfer succeeded, the push takes the lock.
-  Under it, the push writes the branch's tracking ref and, on a first push, the upstream setting.
+  Under it, the push writes the branch's tracking ref and, on a first push, the upstream setting,
+  each in process where Git client boundary allows it.
   A tracking ref a later fetch already moved past the pushed commit stays where it is.
 - The one exception is `UpdateRemoteBranchLeasedUnderHeldLocks`:
   it transfers under the remote-refs lock its caller holds, together with the push round lock.

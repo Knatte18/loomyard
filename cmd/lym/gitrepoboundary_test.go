@@ -41,7 +41,6 @@ var gitrepoPinnedRunBoundMethods = []string{
 	"pushWithRebaseRetry",
 	"pushRequests",
 	"resolvePushDestination",
-	"recordPush",
 	"moveTrackingRef",
 	"HasUnpushed",
 	"HasUnpulled",

@@ -281,7 +281,7 @@ func TestOwnBranchPlumbing(t *testing.T) {
 		}
 	})
 
-	t.Run("GitDirHandleFetchesAndPushesUnderHeldLocks", func(t *testing.T) {
+	t.Run("GitDirAndWorktreeHandlesPushUnderHeldLocks", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
 		bare := newBareRemote(t, root)
@@ -289,7 +289,7 @@ func TestOwnBranchPlumbing(t *testing.T) {
 		writeFile(t, seed, "f", "one\n")
 		commitAll(t, seed, "one")
 		gitkit.MustRun(t, seed, "git", "push", "-q", "origin", "main")
-		clone, _ := cloneFromBare(t, root, "clone", bare)
+		clone, cloneRepo := cloneFromBare(t, root, "clone", bare)
 		writeFile(t, seed, "f", "two\n")
 		commitAll(t, seed, "two")
 		tip := requireCurrentSHA(t, seedRepo)
@@ -328,6 +328,18 @@ func TestOwnBranchPlumbing(t *testing.T) {
 		err = handle.UpdateRemoteBranchLeasedUnderHeldLocks("origin", "main", tip, tip, gitrepo.RefNamespace{})
 		if !errors.Is(err, gitrepo.ErrLeaseRejected) {
 			t.Errorf("UpdateRemoteBranchLeasedUnderHeldLocks(stale lease) error = %v; want ErrLeaseRejected", err)
+		}
+
+		// The handle on the worktree writes a tracking ref in process, and an all-zero sha must delete it as git does.
+		const null = "0000000000000000000000000000000000000000"
+		for _, move := range [][2]string{{tip, ""}, {null, tip}} {
+			if err := cloneRepo.UpdateRemoteBranchLeasedUnderHeldLocks("origin", "doomed", move[0], move[1], gitrepo.RefNamespace{}); err != nil {
+				t.Fatalf("UpdateRemoteBranchLeasedUnderHeldLocks(doomed, %s) error = %v", move[0], err)
+			}
+		}
+		doomed := filepath.Join(gitDir, "refs", "remotes", "origin", "doomed")
+		if _, err := os.Stat(doomed); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("stat %s after a null push = %v; want the tracking ref deleted", doomed, err)
 		}
 	})
 }

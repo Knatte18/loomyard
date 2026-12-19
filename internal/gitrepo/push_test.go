@@ -9,8 +9,10 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -306,6 +308,31 @@ func TestPush(t *testing.T) {
 			}
 			if got := remoteBranchSHA(t, bareRemote, branch); got != localHead {
 				t.Errorf("bare remote %s = %q; want it to match local HEAD %q", branch, got, localHead)
+			}
+
+			// The push's record is the bytes git's update-ref and two config calls write, and leaves no lock file.
+			gitDir := filepath.Join(repoPath, ".git")
+			config, err := os.ReadFile(filepath.Join(gitDir, "config"))
+			if err != nil {
+				t.Fatalf("read config: %v", err)
+			}
+			wantSection := "[branch \"" + branch + "\"]\n\tremote = origin\n\tmerge = refs/heads/" + branch + "\n"
+			if !strings.HasSuffix(string(config), wantSection) {
+				t.Errorf("config after the first push = %q; want it to end with %q", config, wantSection)
+			}
+			trackingRef := filepath.Join("refs", "remotes", "origin", branch)
+			reflog, err := os.ReadFile(filepath.Join(gitDir, "logs", trackingRef))
+			if err != nil {
+				t.Fatalf("read the tracking ref's reflog: %v", err)
+			}
+			wantEntry := regexp.MustCompile(`^0{40} ` + localHead + ` Test <test@test\.com> [0-9]+ [+-][0-9]{4}\tupdate by push\n$`)
+			if !wantEntry.Match(reflog) {
+				t.Errorf("tracking ref reflog = %q; want one entry matching %q", reflog, wantEntry)
+			}
+			for _, lock := range []string{filepath.Join(gitDir, "config.lock"), filepath.Join(gitDir, trackingRef+".lock")} {
+				if _, err := os.Stat(lock); !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("stat %s = %v; want no lock file left", lock, err)
+				}
 			}
 		}},
 		// The remote's pre-receive hook prints GitHub's 403 wording and declines.

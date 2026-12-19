@@ -138,16 +138,25 @@ func TestPush_AFailedRecordAfterALandedTransferStillSucceeds(t *testing.T) {
 				t.Fatalf("CommonDir() error = %v", err)
 			}
 			// A leftover lock file makes git refuse to write the tracking ref, so the record step fails after the transfer landed.
-			lockFile := filepath.Join(commonDir, "refs", "remotes", "origin", tt.branch+".lock")
+			trackingRef := "refs/remotes/origin/" + tt.branch
+			lockFile := filepath.Join(commonDir, filepath.FromSlash(trackingRef)+".lock")
 			if err := os.WriteFile(lockFile, nil, 0o644); err != nil {
 				t.Fatalf("write %s: %v", lockFile, err)
 			}
+			trackingBefore := branchSHA(t, clone, trackingRef)
 
 			if err := call(); err != nil {
 				t.Errorf("%s error = %v; want nil, since the transfer landed", tt.name, err)
 			}
 			if got := bareBranchSHA(t, origin, "refs/heads/"+tt.branch); got != want {
 				t.Errorf("origin's %s = %q; want %q", tt.branch, got, want)
+			}
+			// The held lock keeps the record off the ref, and the lock stays its holder's.
+			if got := branchSHA(t, clone, trackingRef); got != trackingBefore {
+				t.Errorf("%s after the push = %q; want it unmoved at %q", trackingRef, got, trackingBefore)
+			}
+			if _, err := os.Stat(lockFile); err != nil {
+				t.Errorf("stat %s after the push = %v; want the held lock file left in place", lockFile, err)
 			}
 		})
 	}

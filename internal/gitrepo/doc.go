@@ -9,8 +9,10 @@
 //
 // Reads of local objects and refs go through go-git (gogit.go) and spawn no git.
 // Anything that authenticates to a remote or mutates the working tree runs the git CLI through internal/gitexec.
-// One write in the git dir is made in process: the registration of a moved linked worktree.
-// It is made only where git's repair would write the same one line.
+// A few writes in the git dir are made in process, each only where git would write the same bytes.
+// They are the registration of a moved linked worktree, a pushed branch's remote-tracking ref with its reflog entry,
+// and a branch's upstream section new to the repository's own config file.
+// The ref and config writes take git's own lock file for the file they change, so they and a git exclude each other.
 // PATTERN-gitrepo-client-boundary states the enforced split and the review obligation of a new CLI call.
 // gitexec stays a low-level package that imports no gitrepo or feature package.
 //

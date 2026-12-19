@@ -12,6 +12,8 @@ outcome: >-
   and the auto-gc settings written only where a store lacks them;
   of rank 9 it built only the in-process answer of `HasUnpushed` and `HasUnpulled` when HEAD is at the upstream,
   and it replaced the template copy's push with in-process writes;
+  `fixture-pair-add-followup-603b7a` writes the push's tracking ref, its reflog entry and a first push's upstream in process,
+  the `update-ref -m "update by push"` the study left without a proposal;
   ranks 6, 8, 10, 11 and 12 are still open.
 ```
 
