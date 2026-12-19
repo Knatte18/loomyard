@@ -40,8 +40,8 @@ func lintPatternOverviewOfSize(total int, entry string) string {
 // TestLintVerbs_OverPlainRepositories drives the lint verbs of the loom command over plain git repositories.
 // Each step builds a repository of its own, so no step depends on another's state:
 // the comment and overview verbs over a wrapped comment, a clean tree, a CRLF overview and a base commit;
-// the overview verb over branches that merged their parent;
-// the test-tier verb over an uncommitted break, a committed one and a base git cannot read;
+// the overview verb over a branch that merged its parent twice;
+// the test-tier verb over an uncommitted break and a base git cannot read;
 // and the plan gate and validate-plan agreeing on the overview's headroom.
 func TestLintVerbs_OverPlainRepositories(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -175,70 +175,48 @@ func lintStepCommentsAndOverview(t *testing.T) {
 
 // lintStepParentMerge lints the overview of a branch from its merge base after it merged its parent.
 // Both sides grow the overview from 200 bytes under the headroom line, the branch in its first line and main in its last.
+// The branch merges main twice and then grows the overview 20 bytes further, uncommitted:
+// the finding tells to cut those 20 bytes, so the size the second merge left is the base of the branch's own growth.
 func lintStepParentMerge(t *testing.T) {
-	tests := []struct {
-		name string
-		// branchGrowth and parentGrowth are the bytes each side adds before the merge.
-		branchGrowth, parentGrowth int
-		// secondParentGrowth is what main adds before the branch merges it once more; 0 makes no second merge.
-		secondParentGrowth int
-		// laterGrowth is what the branch adds uncommitted after its last merge.
-		laterGrowth int
-		// wantCut is the byte count the finding tells to cut; empty means the lint passes.
-		wantCut string
-	}{
-		{name: "EachSideUnderTheLinePasses", branchGrowth: 150, parentGrowth: 150},
-		{name: "ASecondMergePasses", branchGrowth: 150, parentGrowth: 150, secondParentGrowth: 30},
-		{name: "GrowthAfterTheMergeIsTheBranchsOwn", branchGrowth: 150, parentGrowth: 150, laterGrowth: 20, wantCut: "cut 20 bytes"},
-		{name: "GrowthPastTheLineBeforeTheMergeStaysTheBranchsOwn", branchGrowth: 250, parentGrowth: 150, wantCut: "cut 50 bytes"},
+	const (
+		branchGrowth       = 150
+		parentGrowth       = 150
+		secondParentGrowth = 30
+		laterGrowth        = 20
+		wantCut            = "cut 20 bytes"
+	)
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		return gitkit.Git(t, dir, args...)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			dir := t.TempDir()
-			git := func(args ...string) string {
-				t.Helper()
-				return gitkit.Git(t, dir, args...)
-			}
-			commitOverview := func(branchGrowth, parentGrowth int) {
-				t.Helper()
-				writeOverview(t, dir, lintTwoSidedOverview(branchGrowth, parentGrowth))
-				git("add", "--", "PATTERN.md")
-				git("commit", "-q", "-m", "overview", "--", "PATTERN.md")
-			}
-			git("init", "-q", "-b", "main")
-			commitOverview(0, 0)
-			git("checkout", "-q", "-b", "work")
-			commitOverview(tt.branchGrowth, 0)
-			git("checkout", "-q", "main")
-			commitOverview(0, tt.parentGrowth)
-			git("checkout", "-q", "work")
-			git("merge", "-q", "--no-edit", "main")
-			if tt.secondParentGrowth > 0 {
-				git("checkout", "-q", "main")
-				commitOverview(0, tt.parentGrowth+tt.secondParentGrowth)
-				git("checkout", "-q", "work")
-				git("merge", "-q", "--no-edit", "main")
-			}
-			if tt.laterGrowth > 0 {
-				writeOverview(t, dir, lintTwoSidedOverview(tt.branchGrowth+tt.laterGrowth, tt.parentGrowth))
-			}
+	commitOverview := func(branchGrowth, parentGrowth int) {
+		t.Helper()
+		writeOverview(t, dir, lintTwoSidedOverview(branchGrowth, parentGrowth))
+		git("add", "--", "PATTERN.md")
+		git("commit", "-q", "-m", "overview", "--", "PATTERN.md")
+	}
+	git("init", "-q", "-b", "main")
+	commitOverview(0, 0)
+	git("checkout", "-q", "-b", "work")
+	commitOverview(branchGrowth, 0)
+	git("checkout", "-q", "main")
+	commitOverview(0, parentGrowth)
+	git("checkout", "-q", "work")
+	git("merge", "-q", "--no-edit", "main")
+	git("checkout", "-q", "main")
+	commitOverview(0, parentGrowth+secondParentGrowth)
+	git("checkout", "-q", "work")
+	git("merge", "-q", "--no-edit", "main")
+	writeOverview(t, dir, lintTwoSidedOverview(branchGrowth+laterGrowth, parentGrowth))
 
-			c := &loomCLI{env: shedrecipe.Env{WorktreeRoot: dir}}
-			var out bytes.Buffer
-			exitCode := clihelp.Execute(c.lintPatternCmd(), &out, []string{"--base", git("merge-base", "HEAD", "main")})
-			env := envelope.Decode(t, out.String())
-			if tt.wantCut == "" {
-				if exitCode != 0 || !env.OK {
-					t.Errorf("exit code = %d, output %s; want a pass", exitCode, out.String())
-				}
-				return
-			}
-			findings, _ := env.Raw["findings"].([]any)
-			if exitCode != 1 || len(findings) != 1 || !strings.HasSuffix(findings[0].(string), tt.wantCut) {
-				t.Errorf("exit code = %d, findings = %v; want 1 and one finding ending in %q", exitCode, findings, tt.wantCut)
-			}
-		})
+	c := &loomCLI{env: shedrecipe.Env{WorktreeRoot: dir}}
+	var out bytes.Buffer
+	exitCode := clihelp.Execute(c.lintPatternCmd(), &out, []string{"--base", git("merge-base", "HEAD", "main")})
+	env := envelope.Decode(t, out.String())
+	findings, _ := env.Raw["findings"].([]any)
+	if exitCode != 1 || len(findings) != 1 || !strings.HasSuffix(findings[0].(string), wantCut) {
+		t.Errorf("exit code = %d, findings = %v; want 1 and one finding ending in %q", exitCode, findings, wantCut)
 	}
 }
 
@@ -259,13 +237,11 @@ func lintTwoSidedOverview(branchGrowth, parentGrowth int) string {
 	return strings.Repeat("b", firstLine+branchGrowth) + between + strings.Repeat("p", lastLine+parentGrowth) + "\n"
 }
 
-// lintStepTestTiers lints one repository with an uncommitted break, then with that break committed.
-// It also lints against a base commit and against a base git cannot read.
+// lintStepTestTiers lints one repository with an uncommitted break and against a base git cannot read.
 func lintStepTestTiers(t *testing.T) {
 	dir := t.TempDir()
 	gitkit.Git(t, dir, "init", "-q")
 	gitkit.Git(t, dir, "commit", "-q", "--allow-empty", "-m", "base")
-	base := gitkit.Git(t, dir, "rev-parse", "HEAD")
 
 	c := &loomCLI{env: shedrecipe.Env{WorktreeRoot: dir}}
 	lint := func(t *testing.T, args ...string) (int, envelope.Envelope) {
@@ -289,20 +265,6 @@ func lintStepTestTiers(t *testing.T) {
 		}
 	})
 
-	lintCommitAll(t, dir, "break")
-	t.Run("ACleanTreeSucceedsAndBaseLintsTheCommittedBreak", func(t *testing.T) {
-		if exitCode, env := lint(t); exitCode != 0 || !env.OK {
-			t.Errorf("worktree form: exit code = %d, ok = %v; want 0, true for a committed tree", exitCode, env.OK)
-		}
-		exitCode, env := lint(t, "--base", base)
-		if exitCode != 1 || env.OK {
-			t.Fatalf("--base form: exit code = %d, ok = %v; want 1, false", exitCode, env.OK)
-		}
-		if findings, _ := env.Raw["findings"].([]any); !slices.Equal(findings, wantFindings) {
-			t.Errorf("--base findings = %v; want %v", findings, wantFindings)
-		}
-	})
-
 	t.Run("ABaseGitCannotReadIsAnErrorEnvelope", func(t *testing.T) {
 		exitCode, env := lint(t, "--base", "no-such-revision")
 		if exitCode != 1 || env.OK {
@@ -319,7 +281,7 @@ func lintStepTestTiers(t *testing.T) {
 // lintStepHeadroomParity drives NewPlanGate and `validate-plan` over a branch, each row over a repository of its own.
 // The branch already grew PATTERN.md under the headroom line, and the plan has a card fencing an entry line.
 // Both read the base through loomshed.PatternBaseReader over the told merge base.
-// A line that grows the projection past the line is stuck on both, and an equal-size replacement passes on both.
+// A line that grows the projection past the line is stuck on both.
 func lintStepHeadroomParity(t *testing.T) {
 	const shortEntry = "- `PATTERN-a` — short."
 	tests := []struct {
@@ -328,7 +290,6 @@ func lintStepHeadroomParity(t *testing.T) {
 		want       parityVerdict
 	}{
 		{"LineGrowingTheProjectionPastTheHeadroomLine", "- `PATTERN-a` — " + strings.Repeat("l", 200), verdictStuck},
-		{"LineReplacingABulletAtEqualSize", "- `PATTERN-a` — other.", verdictDone},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

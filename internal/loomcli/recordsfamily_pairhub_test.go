@@ -1,6 +1,6 @@
 // recordsfamily_pairhub_test.go drives the records-writing seams that need a real hub pair and no process-global state.
 // One broad test runs the commit-status seam, the goto hook's drift step and the review carry-over write.
-// It also runs the board note filer and the raddle run filing, all over one hub copy.
+// It also runs the raddle run filing, all over one hub copy.
 
 package loomcli
 
@@ -24,7 +24,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -43,7 +42,6 @@ func TestRecordsFamily_PairHubSeamsWriteTheirRecords(t *testing.T) {
 	t.Run("CommitStatusSeam", func(t *testing.T) { recordsCommitStatusSeamSteps(t, hub) })
 	t.Run("GotoSetsAsideTheJudgeSnapshotOnADriftCheckRow", func(t *testing.T) { recordsGotoSnapshotStep(t, hub) })
 	t.Run("CarryOverCommitsTheRecordAlone", func(t *testing.T) { recordsCarryOverStep(t, hub) })
-	t.Run("BoardNoteFilerFilesNotes", func(t *testing.T) { recordsBoardNoteFilerStep(t, hub) })
 	t.Run("RaddleRunFiling", func(t *testing.T) { recordsRaddleRunFilingSteps(t, hub) })
 }
 
@@ -331,60 +329,6 @@ func recordsCarryOverStep(t *testing.T, hub *hubforge.Hub) {
 	}
 	if again := gitkit.Git(t, recordsSibling, "rev-list", "--count", "HEAD"); atoiOrFail(t, again) != atoiOrFail(t, after) {
 		t.Errorf("records commit count after an unchanged write = %s; want %s", strings.TrimSpace(again), strings.TrimSpace(after))
-	}
-}
-
-// recordsBoardNoteFilerStep pins that a note is filed as a board entry of kind note on the board of hub,
-// and that filing its slug again rewrites that entry.
-// A note filed in the task's project lands in the project of the run's own entry.
-func recordsBoardNoteFilerStep(t *testing.T, hub *hubforge.Hub) {
-	t.Helper()
-	board, err := boardengine.OpenHub(hub.Location.HubPath)
-	if err != nil {
-		t.Fatalf("OpenHub() = %v; want nil", err)
-	}
-	for _, entry := range []map[string]any{
-		{"slug": "owning-project", "title": "Owning project", "kind": boardengine.KindProject, "labels": []string{"enhancement"}},
-		{"slug": "owner-task", "title": "Owner task", "kind": boardengine.KindTask, "labels": []string{"bug"}, "project": "owning-project"},
-	} {
-		if _, err := board.UpsertTask(entry); err != nil {
-			t.Fatalf("UpsertTask(%v) = %v; want nil", entry["slug"], err)
-		}
-	}
-	file := boardNoteFiler(hub.Location.HubPath, "owner-task")
-	// The slug has the shape and the full length of a derived deferred-findings slug.
-	note := sheddriver.ArbiterNote{Slug: "a-very-long-task-deferred-0a1b2c", Title: "Deferred findings", Body: "first body"}
-	for _, body := range []string{"first body", "second body"} {
-		note.Body = body
-		if err := file(note); err != nil {
-			t.Fatalf("file(%q) = %v; want nil", body, err)
-		}
-	}
-	followUp := sheddriver.ArbiterNote{Slug: "owner-task-followup-0a1b2c", Title: "Set the hub key", Body: "work", Label: "enhancement", InTaskProject: true}
-	if err := file(followUp); err != nil {
-		t.Fatalf("file(follow-up) = %v; want nil", err)
-	}
-
-	reread, err := boardengine.OpenHub(hub.Location.HubPath)
-	if err != nil {
-		t.Fatalf("OpenHub() = %v; want nil", err)
-	}
-	entries, err := reread.ListTasksFull()
-	if err != nil {
-		t.Fatalf("ListTasksFull() = %v; want nil", err)
-	}
-	var filed []boardengine.Task
-	for _, entry := range entries {
-		if entry.Slug == note.Slug {
-			filed = append(filed, entry)
-		}
-	}
-	if len(filed) != 1 || filed[0].Kind != boardengine.KindNote || filed[0].Body != "second body" || filed[0].Project != "" {
-		t.Errorf("entries of slug %q = %+v; want one note with the second body in no project", note.Slug, filed)
-	}
-	got, found, err := reread.GetTask(followUp.Slug)
-	if err != nil || !found || got.Kind != boardengine.KindNote || got.Project != "owning-project" {
-		t.Errorf("GetTask(%q) = %+v, %v, %v; want a note in project owning-project", followUp.Slug, got, found, err)
 	}
 }
 

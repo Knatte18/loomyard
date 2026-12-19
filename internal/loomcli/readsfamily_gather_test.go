@@ -26,13 +26,14 @@ import (
 // A run's slug, parent branch, rows, current row, running state and history come from its pair's records.
 // Its last review row comes from its recipe.
 // A run with no worktree, origin record or status file on this machine is left out.
-// The pair no-origin stands for the run with no origin record, and the pair dependency for the run with no status file.
+// The pair no-origin stands for the run with no origin record.
+// The pair peer stands for the run with no status file, and after it gets a paused status file for a paused run.
 // It replaces the hub's board entries.
 func readsGatherRunsStep(t *testing.T, hub *hubforge.Hub) {
 	const (
 		running  = hubforge.TemplatePairSlug
 		noOrigin = "no-origin"
-		noStatus = "dependency"
+		peer     = "peer"
 	)
 	prime, err := lymcwd.ResolveWorktree(hub.PrimeWorktree())
 	if err != nil {
@@ -46,28 +47,27 @@ func readsGatherRunsStep(t *testing.T, hub *hubforge.Hub) {
 		{Producer: "Preflight", Outcome: shedengine.Done, StartedAt: "2026-11-30T12:00:00Z", At: "2026-11-30T12:01:00Z"},
 		{Producer: "Darn", Outcome: shedengine.Done, StartedAt: "2026-11-30T12:01:00Z", At: "2026-11-30T12:09:00Z"},
 	}
-	for _, slug := range []string{running, "paused", noOrigin} {
+	writeStatus := func(slug string, state shedengine.State) {
+		t.Helper()
 		pair, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree(slug))
 		if err != nil {
 			t.Fatalf("ResolveWorktree(%s) error = %v; want nil", slug, err)
 		}
-		status := shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Describe", History: history}
-		if slug == "paused" {
-			status.State = shedengine.StatePaused
-		}
-		content, err := json.Marshal(status)
+		content, err := json.Marshal(shedengine.Status{State: state, CurrentProducer: "Describe", History: history})
 		if err != nil {
 			t.Fatalf("Marshal(status) error = %v; want nil", err)
 		}
 		writeStatusFile(t, pair, string(content))
 	}
+	writeStatus(running, shedengine.StateRunning)
+	writeStatus(noOrigin, shedengine.StateRunning)
 	// The no-origin pair carries a status file too, so only its missing origin record leaves it out.
 	// An earlier step of the hub may have removed that record already.
 	if err := os.Remove(fabricengine.OriginRecordPathFor(prime, noOrigin)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("remove the origin record: %v", err)
 	}
 	var entries []string
-	for i, slug := range []string{running, "paused", noStatus, noOrigin, "noworktree"} {
+	for i, slug := range []string{running, peer, noOrigin, "noworktree"} {
 		entries = append(entries, fmt.Sprintf(`{"id":%d,"slug":%q,"kind":"task","labels":["bug"],"recipe":%q,"status":"running · Describe"}`, i+1, slug, shedrun.RecipeDarn))
 	}
 	boardkit.WriteBoard(t, hub.BoardDir(), entries...)
@@ -76,15 +76,28 @@ func readsGatherRunsStep(t *testing.T, hub *hubforge.Hub) {
 		t.Fatalf("RowNames(darn) error = %v; want nil", err)
 	}
 
-	got, err := seamDeps(prime, shedrun.RecipeTapestry, "main", "main").Gather.Runs()
+	deps := seamDeps(prime, shedrun.RecipeTapestry, "main", "main")
+	run := func(slug string, isRunning bool) landingshed.GatherRun {
+		return landingshed.GatherRun{Slug: slug, ParentBranch: origin.ParentBranch, Rows: rows, Current: "Describe", LastReviewRow: "Code-Burler-Fix", Running: isRunning, History: history}
+	}
+
+	got, err := deps.Gather.Runs()
 
 	if err != nil {
 		t.Fatalf("Gather.Runs() error = %v; want nil", err)
 	}
-	run := func(slug string, isRunning bool) landingshed.GatherRun {
-		return landingshed.GatherRun{Slug: slug, ParentBranch: origin.ParentBranch, Rows: rows, Current: "Describe", LastReviewRow: "Code-Burler-Fix", Running: isRunning, History: history}
+	if want := []landingshed.GatherRun{run(running, true)}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Gather.Runs() before the peer has a status file = %+v; want %+v", got, want)
 	}
-	if want := []landingshed.GatherRun{run(running, true), run("paused", false)}; !reflect.DeepEqual(got, want) {
-		t.Errorf("Gather.Runs() = %+v; want %+v", got, want)
+
+	writeStatus(peer, shedengine.StatePaused)
+
+	got, err = deps.Gather.Runs()
+
+	if err != nil {
+		t.Fatalf("Gather.Runs() error = %v; want nil", err)
+	}
+	if want := []landingshed.GatherRun{run(running, true), run(peer, false)}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Gather.Runs() with the peer paused = %+v; want %+v", got, want)
 	}
 }

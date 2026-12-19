@@ -4,6 +4,7 @@
 package loomcli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -30,17 +31,14 @@ import (
 func readsPeersStep(t *testing.T, h *hubforge.Hub) {
 	const caller = hubforge.TemplatePairSlug
 
-	board := readsBoard(t, h)
-	for _, slug := range []string{caller, "peer", "no-origin", "ghost"} {
+	var entries []string
+	for i, slug := range []string{caller, "peer", "no-origin", "ghost"} {
 		// The recipe is named, since an entry with none runs board.default_recipe.
 		// In the template that recipe is darn, which has no Plan-Write row.
-		if _, err := board.UpsertTask(map[string]any{"slug": slug, "title": "Title of " + slug, "kind": "task", "recipe": shedrun.RecipeTapestry, "labels": []string{"bug"}}); err != nil {
-			t.Fatalf("seed board task %q: %v", slug, err)
-		}
-		if err := board.SetRunStatus(slug, "running · Plan-Write"); err != nil {
-			t.Fatalf("set run status of %q: %v", slug, err)
-		}
+		entries = append(entries, fmt.Sprintf(`{"id":%d,"slug":%q,"title":"Title of %s","kind":"task","labels":["bug"],"recipe":%q,"status":"running · Plan-Write"}`,
+			i+1, slug, slug, shedrun.RecipeTapestry))
 	}
+	readsSeedBoard(t, h, entries...)
 
 	gitkit.CommitFile(t, h.PairCodeWorktree(caller), "caller.txt", "c", "caller: change")
 	gitkit.CommitFile(t, h.PairCodeWorktree("peer"), "z/last.txt", "z", "peer: last")
@@ -98,6 +96,10 @@ func readsPeersStep(t *testing.T, h *hubforge.Hub) {
 		t.Fatalf("peers exit = %d, out %s; want 0", code, out)
 	}
 	raw := envelope.RequireOK(t, out).Raw
+	// The later steps read the peer as a plain pair, with no seed of its own.
+	if err := os.Remove(emptySeedPath); err != nil {
+		t.Fatalf("remove the empty-recipe seed: %v", err)
+	}
 
 	texts := func(value any) []string {
 		var got []string

@@ -103,7 +103,7 @@ func readsAheadAlignStep(t *testing.T, h *hubforge.Hub) {
 	})
 }
 
-// readsAheadCheckStep asserts the behaviors of the real Ahead-Check closures over h, which holds the pair dependency.
+// readsAheadCheckStep asserts the behaviors of the real Ahead-Check closures over h, whose pair peer is the dependency.
 // A done dependency has landed, and one past its plan's approval counts as planned.
 // A dependency's snapshot holds the decision record and the plan its records branch committed,
 // and a slug with no records branch is unreadable.
@@ -112,44 +112,16 @@ func readsAheadAlignStep(t *testing.T, h *hubforge.Hub) {
 // The substeps share the hub's board in order.
 func readsAheadCheckStep(t *testing.T, h *hubforge.Hub) {
 	const caller = hubforge.TemplatePairSlug
-	const dependency = "dependency"
+	const dependency = "peer"
+	const landed = "landed"
 
 	board := readsBoard(t, h)
-	const landed = "landed"
-	for _, entry := range []struct {
-		slug, status, recipe string
-		depends              []string
-	}{
-		{landed, "running · Finalize", shedrun.RecipeTapestry, nil},
-		{dependency, "running · Weave", shedrun.RecipeTapestry, nil},
-		{caller, "running · Ahead-Check", shedrun.RecipeTapestry, []string{dependency, landed}},
-	} {
-		// An earlier step of the shared hub may have left the entry held by a run, which takes no scope edits.
-		if task, found, err := board.GetTask(entry.slug); err != nil {
-			t.Fatalf("read board task %q: %v", entry.slug, err)
-		} else if found && task.Status != nil {
-			if err := board.SetStatus(entry.slug, nil); err != nil {
-				t.Fatalf("clear the status of %q: %v", entry.slug, err)
-			}
-		}
-		payload := map[string]any{"slug": entry.slug, "title": "Title of " + entry.slug, "kind": "task", "labels": []string{"bug"}}
-		if entry.recipe != "" {
-			payload["recipe"] = entry.recipe
-		}
-		if entry.depends != nil {
-			payload["depends_on"] = entry.depends
-		}
-		if _, err := board.UpsertTask(payload); err != nil {
-			t.Fatalf("seed board task %q: %v", entry.slug, err)
-		}
-		if err := board.SetRunStatus(entry.slug, entry.status); err != nil {
-			t.Fatalf("set run status of %q: %v", entry.slug, err)
-		}
-	}
-	done := "done"
-	if err := board.SetStatus(landed, &done); err != nil {
-		t.Fatalf("land %q: %v", landed, err)
-	}
+	readsSeedBoard(t, h,
+		`{"id":1,"slug":"`+landed+`","title":"Title of `+landed+`","kind":"task","labels":["bug"],"recipe":"tapestry","status":"done"}`,
+		`{"id":2,"slug":"`+dependency+`","title":"Title of `+dependency+`","kind":"task","labels":["bug"],"recipe":"tapestry","status":"running · Weave"}`,
+		`{"id":3,"slug":"`+caller+`","title":"Title of `+caller+`","kind":"task","labels":["bug"],"recipe":"tapestry","status":"running · Ahead-Check",`+
+			`"depends_on":["`+dependency+`","`+landed+`"]}`,
+	)
 
 	dependencyLocation, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(dependency))
 	if err != nil {
