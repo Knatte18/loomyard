@@ -251,6 +251,38 @@ func runStepVerbsThenResume(t *testing.T, exe string, loc *lymcwd.Location, work
 	})
 
 	// The step subtests leave the go-seeded run halted with no driver, so a resume takes the wake path and spawns one.
+	// Reed refuses to replace a strand with children, so this resume still spawns the driver and names the failure.
+	// The child is removed and the spawned driver is waited out before the next resume, which then finds a halted run again.
+	t.Run("loom resume names a status strand it cannot replace", func(t *testing.T) {
+		eng := probeReedEngine(t, loc)
+		child, err := eng.AddStrand(reedengine.AddSpec{
+			NameOverride: "status-child",
+			Parent:       addedGUID,
+			Cmd:          "sleep 3600",
+			Display:      render.Display{Anchor: render.AnchorOwnWindow},
+		})
+		if err != nil {
+			t.Fatalf("add a child of the status strand: %v", err)
+		}
+
+		out, exit, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, verbSmokeTimeout, "loom", "resume")
+		if err != nil || exit != 0 {
+			t.Fatalf("lym loom resume: exit %d, err %v; output: %s", exit, err, out)
+		}
+		if !strings.Contains(out, "a Go driver was spawned") {
+			t.Errorf("lym loom resume output = %s; want the Go driver spawn", out)
+		}
+		if !strings.Contains(out, `"status_pane"`) || !strings.Contains(out, errStatusStrandNotReplaced.Error()) {
+			t.Errorf("lym loom resume output = %s; want status_pane naming %q", out, errStatusStrandNotReplaced)
+		}
+
+		waitRunLockFree(t, loc, 20*time.Second)
+		waitRecordsIndexLockGone(t, loc, 5*time.Second)
+		if _, err := eng.RemoveStrand(child.GUID, false); err != nil {
+			t.Fatalf("remove the status strand's child: %v", err)
+		}
+	})
+
 	t.Run("loom resume leaves a follow-off session off and replaces a stale status strand", func(t *testing.T) {
 		eng := probeReedEngine(t, loc)
 		setFollow(t, eng, "off")
@@ -287,46 +319,12 @@ func runStepVerbsThenResume(t *testing.T, exe string, loc *lymcwd.Location, work
 	})
 }
 
-// runResumeNamesUnreplaceableStrand drives a resume over a halted go-seeded run whose stale status strand has a child.
-// Reed refuses to replace a strand with children, so the resume still spawns the driver and names the failure.
-func runResumeNamesUnreplaceableStrand(t *testing.T, exe string, loc *lymcwd.Location, worktree string) {
-	env := flowVerbEnv(t)
-	registerPairTeardown(t, loc, worktree)
-	seedGoDriverRun(t, loc)
-	// Three steps leave the run halted with no driver; one alone leaves it running.
-	for range 3 {
-		requireNoStatusStrandAfter(t, exe, loc, worktree, env, "loom step", "loom", "step")
-	}
-
-	eng := probeReedEngine(t, loc)
-	stale, err := eng.AddStrand(statusStrandAddSpec("sleep 3600", shedrun.RecipeTapestry))
-	if err != nil {
-		t.Fatalf("add status strand: %v", err)
-	}
-	if _, err := eng.AddStrand(reedengine.AddSpec{
-		NameOverride: "status-child",
-		Parent:       stale.GUID,
-		Cmd:          "sleep 3600",
-		Display:      render.Display{Anchor: render.AnchorOwnWindow},
-	}); err != nil {
-		t.Fatalf("add a child of the status strand: %v", err)
-	}
-
-	out, exit, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, verbSmokeTimeout, "loom", "resume")
-	if err != nil || exit != 0 {
-		t.Fatalf("lym loom resume: exit %d, err %v; output: %s", exit, err, out)
-	}
-	if !strings.Contains(out, "a Go driver was spawned") {
-		t.Errorf("lym loom resume output = %s; want the Go driver spawn", out)
-	}
-	if !strings.Contains(out, `"status_pane"`) || !strings.Contains(out, errStatusStrandNotReplaced.Error()) {
-		t.Errorf("lym loom resume output = %s; want status_pane naming %q", out, errStatusStrandNotReplaced)
-	}
-}
-
 // runLLMSeededStart drives a step and an llm-seeded start over one pair.
 // A step adds no status strand whatever driver the run was seeded with.
 // A start ensures the status strand before the driver spawn, and the providerless launch failure is ignored.
+// The start runs over a session with a runs strand in its overview window.
+// An older build's status strand sits in a window of its own.
+// The start puts the status strand into the overview window after the runs strand.
 func runLLMSeededStart(t *testing.T, exe string, loc *lymcwd.Location, worktree string) {
 	env := flowVerbEnv(t)
 	registerPairTeardown(t, loc, worktree)
@@ -340,13 +338,30 @@ func runLLMSeededStart(t *testing.T, exe string, loc *lymcwd.Location, worktree 
 		requireNoStatusStrandAfter(t, exe, loc, worktree, env, "shed step", "shed", "step")
 	})
 
-	t.Run("start leaves exactly one status strand", func(t *testing.T) {
+	t.Run("start replaces an older status strand and leaves exactly one beside the runs strand", func(t *testing.T) {
 		eng := probeReedEngine(t, loc)
 		if _, err := eng.Up(); err != nil {
 			t.Fatalf("reed up: %v", err)
 		}
-		if _, err := eng.AddStrand(statusStrandAddSpec("sleep 3600", shedrun.RecipeTapestry)); err != nil {
-			t.Fatalf("add status strand: %v", err)
+		runsSpec := reedengine.AddSpec{
+			NameOverride: orchcli.RunsStrandName,
+			Cmd:          "sleep 3600",
+			Display:      render.Display{Anchor: render.AnchorOverview, Order: orchcli.RunsStrandOrder, Title: "beam: smoke"},
+		}
+		if _, err := eng.AddStrand(runsSpec); err != nil {
+			t.Fatalf("add runs strand: %v", err)
+		}
+		older, err := eng.AddStrand(reedengine.AddSpec{
+			NameOverride: statusStrandDisplayName,
+			Cmd:          "sleep 3600",
+			Display:      render.Display{Anchor: render.AnchorOwnWindow, KeepViewer: true},
+		})
+		if err != nil {
+			t.Fatalf("add the older status strand: %v", err)
+		}
+		olderBuild := statuspane.BuildIdentity{Path: "/older/lym", Size: 9, ModTime: 9}
+		if err := statuspane.WriteSidecar(statusSidecarPath(loc), older.GUID, olderBuild); err != nil {
+			t.Fatalf("write the status sidecar: %v", err)
 		}
 		if count := statusStrandCount(t, eng, statusStrandDisplayName); count != 1 {
 			t.Fatalf("status strands before start = %d; want 1", count)
@@ -360,98 +375,55 @@ func runLLMSeededStart(t *testing.T, exe string, loc *lymcwd.Location, worktree 
 		}
 
 		if count := statusStrandCount(t, eng, statusStrandDisplayName); count != 1 {
-			t.Errorf("status strands after an llm-seeded start = %d; want 1; output: %s", count, out)
+			t.Fatalf("status strands after the start = %d; want 1; output: %s", count, out)
+		}
+		status, err := eng.Status()
+		if err != nil {
+			t.Fatalf("reed status: %v", err)
+		}
+		for _, s := range status.Strands {
+			if agentname.Matches(s.Name, statusStrandDisplayName) && s.GUID == older.GUID {
+				t.Errorf("status strand guid = %s, the older strand's; want it replaced; output: %s", s.GUID, out)
+			}
 		}
 		if got := readFollow(t, eng); got != "on" {
 			t.Errorf("@lym_follow after the start = %q; want on; output: %s", got, out)
 		}
+		statusPane := statusStrandPane(t, eng)
+		statusWindow := windowID(t, eng, statusPane)
 		// The providerless driver launch leaves no live agent, so the relevant window is the overview holding the status strand.
-		if got, want := windowID(t, eng, "="+eng.SessionName()+":"), windowID(t, eng, statusStrandPane(t, eng)); got != want {
-			t.Errorf("current window after the start = %s; want the status strand's window %s; output: %s", got, want, out)
+		if got := windowID(t, eng, "="+eng.SessionName()+":"); got != statusWindow {
+			t.Errorf("current window after the start = %s; want the status strand's window %s; output: %s", got, statusWindow, out)
 		}
-	})
-}
-
-// runStartBesideRunsStrand drives an llm-seeded start over a session with a runs strand in its overview window.
-// An older build may have left the status strand in a window of its own, with a sidecar naming another build.
-// A start puts the status strand into the overview window after the runs strand.
-func runStartBesideRunsStrand(t *testing.T, exe string, loc *lymcwd.Location, worktree string) {
-	env := flowVerbEnv(t)
-	registerPairTeardown(t, loc, worktree)
-	seedLLMDriver(t, loc)
-
-	eng := probeReedEngine(t, loc)
-	if _, err := eng.Up(); err != nil {
-		t.Fatalf("reed up: %v", err)
-	}
-	runsSpec := reedengine.AddSpec{
-		NameOverride: orchcli.RunsStrandName,
-		Cmd:          "sleep 3600",
-		Display:      render.Display{Anchor: render.AnchorOverview, Order: orchcli.RunsStrandOrder, Title: "beam: smoke"},
-	}
-	if _, err := eng.AddStrand(runsSpec); err != nil {
-		t.Fatalf("add runs strand: %v", err)
-	}
-	older, err := eng.AddStrand(reedengine.AddSpec{
-		NameOverride: statusStrandDisplayName,
-		Cmd:          "sleep 3600",
-		Display:      render.Display{Anchor: render.AnchorOwnWindow, KeepViewer: true},
-	})
-	if err != nil {
-		t.Fatalf("add the older status strand: %v", err)
-	}
-	olderBuild := statuspane.BuildIdentity{Path: "/older/lym", Size: 9, ModTime: 9}
-	if err := statuspane.WriteSidecar(statusSidecarPath(loc), older.GUID, olderBuild); err != nil {
-		t.Fatalf("write the status sidecar: %v", err)
-	}
-
-	out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, verbSmokeTimeout, "loom", "start")
-	if err != nil {
-		t.Fatalf("lym loom start: %v; output: %s", err, out)
-	}
-
-	if count := statusStrandCount(t, eng, statusStrandDisplayName); count != 1 {
-		t.Fatalf("status strands after the start = %d; want 1; output: %s", count, out)
-	}
-	status, err := eng.Status()
-	if err != nil {
-		t.Fatalf("reed status: %v", err)
-	}
-	for _, s := range status.Strands {
-		if agentname.Matches(s.Name, statusStrandDisplayName) && s.GUID == older.GUID {
-			t.Errorf("status strand guid = %s, the older strand's; want it replaced; output: %s", s.GUID, out)
+		runsPane := strandPane(t, eng, orchcli.RunsStrandName)
+		if statusWindow == windowID(t, eng, runsPane) {
+			t.Errorf("status strand window = %s, the runs strand's window; want a window of its own; output: %s", statusWindow, out)
 		}
-	}
-	statusPane := statusStrandPane(t, eng)
-	statusWindow := windowID(t, eng, statusPane)
-	runsPane := strandPane(t, eng, orchcli.RunsStrandName)
-	if statusWindow == windowID(t, eng, runsPane) {
-		t.Errorf("status strand window = %s, the runs strand's window; want a window of its own; output: %s", statusWindow, out)
-	}
-	display := func(pane, format string) string {
-		t.Helper()
-		shown, err := execkit.Command(tmuxBinaryPath(t), "-L", eng.Socket(), "display-message", "-p", "-t", pane, format).Output()
+		display := func(pane, format string) string {
+			t.Helper()
+			shown, err := execkit.Command(tmuxBinaryPath(t), "-L", eng.Socket(), "display-message", "-p", "-t", pane, format).Output()
+			if err != nil {
+				t.Fatalf("read %s of %s: %v", format, pane, err)
+			}
+			return strings.TrimSpace(string(shown))
+		}
+		if got := display(statusPane, "#{@lym_overview}"); got != "1" {
+			t.Errorf("status window @lym_overview = %q; want 1; output: %s", got, out)
+		}
+		wantName := consoletitle.Title("", hubforge.TestShortname, "", shedrun.RecipeTapestry)
+		if got := display(statusPane, "#{window_name}"); got != wantName {
+			t.Errorf("status window name = %q; want %q, the hub shortname and the seeded recipe; output: %s", got, wantName, out)
+		}
+		statusIndex, err := strconv.Atoi(display(statusPane, "#{window_index}"))
 		if err != nil {
-			t.Fatalf("read %s of %s: %v", format, pane, err)
+			t.Fatalf("status window index: %v", err)
 		}
-		return strings.TrimSpace(string(shown))
-	}
-	if got := display(statusPane, "#{@lym_overview}"); got != "1" {
-		t.Errorf("status window @lym_overview = %q; want 1; output: %s", got, out)
-	}
-	wantName := consoletitle.Title("", hubforge.TestShortname, "", shedrun.RecipeTapestry)
-	if got := display(statusPane, "#{window_name}"); got != wantName {
-		t.Errorf("status window name = %q; want %q, the hub shortname and the seeded recipe; output: %s", got, wantName, out)
-	}
-	statusIndex, err := strconv.Atoi(display(statusPane, "#{window_index}"))
-	if err != nil {
-		t.Fatalf("status window index: %v", err)
-	}
-	runsIndex, err := strconv.Atoi(display(runsPane, "#{window_index}"))
-	if err != nil {
-		t.Fatalf("runs window index: %v", err)
-	}
-	if statusIndex != runsIndex+1 {
-		t.Errorf("status window index = %d; want %d, one above the runs window; output: %s", statusIndex, runsIndex+1, out)
-	}
+		runsIndex, err := strconv.Atoi(display(runsPane, "#{window_index}"))
+		if err != nil {
+			t.Fatalf("runs window index: %v", err)
+		}
+		if statusIndex != runsIndex+1 {
+			t.Errorf("status window index = %d; want %d, one above the runs window; output: %s", statusIndex, runsIndex+1, out)
+		}
+	})
 }

@@ -14,7 +14,7 @@
 // The test lives in this package because it reuses the fixtures the package's smoke tests already build:
 // the hub fixture, the tmux skip, the reed engine probe, and the hermetic git TestMain.
 //
-// The scenario runs on a pair of the flow hub.
+// The scenario runs on the flow hub's stand-in pair, after the other stand-in scenarios.
 
 package loomcli
 

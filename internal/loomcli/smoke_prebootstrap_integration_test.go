@@ -309,10 +309,9 @@ func TestLoomVerbsOverABadReedPair(t *testing.T) {
 	})
 
 	// The undiscussed tapestry entry's pass is a row of the stored-record gate's table in internal/loomcore.
-	t.Run("a stored record, then an existing status file, pass the check and refuse at reed Up", func(t *testing.T) {
+	// The later starts over an existing status file also refuse at reed Up.
+	t.Run("a stored record passes the check and the start refuses at reed Up", func(t *testing.T) {
 		upsertBoardEntry(t, loc, slug, loomshed.BoardRecord("The approved goal."))
-		requireStartRefusedAtReedUp(t)
-
 		requireStartRefusedAtReedUp(t)
 	})
 

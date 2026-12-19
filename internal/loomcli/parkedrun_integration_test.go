@@ -145,11 +145,13 @@ func (a *awaitHub) resumeParkedPass(row, phase string) {
 	}
 }
 
-// TestAwait_ParkedRunGotoLeavesTheRunPausedOverARealHub drives `lym loom goto` over a run parked on one hub.
-// The goto cases of a parked run run in order over the hub, each starting from a committed record with no park mark.
-// The dependency stays pending throughout, so no step lands it.
+// TestAwait_ParkedRunGotoLeavesItPausedThenMergesTheParentOnceItsDependencyLands drives a run parked on one hub.
+// The goto cases of `lym loom goto` run first, while the dependency is still pending.
+// Each starts from a committed record with no park mark.
+// The dependency then lands.
+// The dobby's resume pass of a run parked at Dependency-Await then reaches the merge of the parent's upstream tip.
 // The test is parallel and shares no process-global state.
-func TestAwait_ParkedRunGotoLeavesTheRunPausedOverARealHub(t *testing.T) {
+func TestAwait_ParkedRunGotoLeavesItPausedThenMergesTheParentOnceItsDependencyLands(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
@@ -159,17 +161,6 @@ func TestAwait_ParkedRunGotoLeavesTheRunPausedOverARealHub(t *testing.T) {
 	step("GotoCasesOfAParkedRunOverOneHub", func(t *testing.T) {
 		awaitParkedGotoCases(t, a)
 	})
-}
-
-// TestAwait_ParkedRunMergesTheParentOnceItsDependencyLands drives the row of a parked run past the dependency's landing.
-// The dobby's resume pass of a run parked at Dependency-Await reaches the merge of the parent's upstream tip.
-// The test is parallel and shares no process-global state.
-func TestAwait_ParkedRunMergesTheParentOnceItsDependencyLands(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	a := newAwaitHub(t)
-	step := a.steps(t)
 
 	step("ResumeParkedPassAtDependencyAwaitReachesTheMerge", func(t *testing.T) {
 		a.commitParkedRecord(loomshed.NameDependencyAwait, "")

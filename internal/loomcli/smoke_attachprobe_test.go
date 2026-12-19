@@ -17,7 +17,7 @@
 //
 // It lives in this package rather than in internal/shedadapters because everything it needs already exists here:
 // the hub fixture, the tmux skip, the reed engine probe, and the hermetic git TestMain.
-// Each scenario is a function that the flow hub's test runs on a pair of its own.
+// The flow hub's test runs the scenarios one after another on one pair of its own.
 
 package loomcli
 
@@ -143,6 +143,26 @@ func (r probingHalfRunner) probe(outputPath string) (burlerengine.LiveHalf, erro
 		return burlerengine.LiveHalf{}, err
 	}
 	return burlerengine.LiveHalf{State: burlerengine.HalfLive, Handle: run}, nil
+}
+
+// runStandInShuttleRuns runs the in-process scenarios over stand-in shuttle runs one after another on one pair.
+// Each scenario brings the pair's reed session up and tears it down at its end.
+// No two declare the same output file, which is what a run is attached by, so one cannot see another's run records.
+func runStandInShuttleRuns(t *testing.T, exe string, loc *lymcwd.Location, worktree string) {
+	scenarios := []struct {
+		name string
+		run  func(t *testing.T, exe string, loc *lymcwd.Location, worktree string)
+	}{
+		{"burler review attaches to a live reviewer", runBurlerReviewAttach},
+		{"lead seat harvests a finished run with reed state gone", runLeadSeatHarvest},
+		{"lead seat rerun removes the superseded strand", runLeadSeatRerun},
+		{"gate re-prompts through a real pane", runGateReprompt},
+	}
+	for _, scenario := range scenarios {
+		t.Run(scenario.name, func(t *testing.T) {
+			scenario.run(t, exe, loc, worktree)
+		})
+	}
 }
 
 // runBurlerReviewAttach starts one real, live shuttle run.
