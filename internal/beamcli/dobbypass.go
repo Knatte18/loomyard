@@ -45,7 +45,7 @@ func passArgs(slug string, continuePass, noReopen, resumeParked bool) []string {
 // The pass runs as `lym <args>` would in the prime's anchor, and its own children are started as before.
 // It delivers the pass's exit once: its exit code, and the error text its output carries.
 // The pass registers its in-process record in the run-process registry, so dobby registers nothing.
-// A panic of the pass ends that pass alone, with exit code 2.
+// A panic of the pass, or of a goroutine it started, ends that pass alone with dobbyengine.PassExitPanicked.
 // In a test binary it runs no pass and returns dobbyengine.ErrSpawnUnderTest, so no test's dobby drives a real run.
 func spawnPass(geom dobbyengine.Geometry, args []string) (<-chan dobbyengine.PassExit, error) {
 	if testing.Testing() {
