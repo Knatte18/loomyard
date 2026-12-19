@@ -93,6 +93,20 @@ func TestNoResolverNoModuleCLIInvariant_AllowlistOnly(t *testing.T) {
 	}
 }
 
+// TestNoBareGoStatement refuses a go statement in this package's production files.
+// A pass run inside its host's process must hand a goroutine's panic to the catcher its context carries.
+// The exempt files run only in the loop's and the keeper's own processes.
+func TestNoBareGoStatement(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	ownProcess := "runs only in a process of its own, where a crash ends nothing else"
+	scankit.RequireNoGoStatements(t, "internal/shedverbs", []scankit.Entry{
+		{Key: "internal/shedverbs/loop.go", Why: ownProcess},
+		{Key: "internal/shedverbs/loopkeeper.go", Why: ownProcess},
+		{Key: "internal/shedverbs/loopwatchdog.go", Why: ownProcess},
+	}, "start the goroutine with gopanic.Go")
+}
+
 // TestNoResolverInvariant_NoOSGetwd verifies that no production file in this package references
 // os.Getwd, matching the no-resolver clause the new Shed Verb-Set Invariant carries in batch 6. A
 // selector-expression walk is enough, since the package imports no shell runner through which
