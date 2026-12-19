@@ -683,11 +683,16 @@ type daemon struct {
 	archiveTagExpiryFailures logger.Episode
 	// passesHeld reports that the tick starts no pass, since a re-exec waits for the passes in flight:
 	// a replaced binary's, or the one a panicked pass owes.
-	// reexecFailed reports that a re-exec failed, after which a replaced binary holds no pass in this process.
+	// reexecFailed reports that the binary check's re-exec failed.
+	// A replaced binary then holds no pass in this process.
 	passesHeld   bool
 	reexecFailed bool
 	// reexecOwed reports that a pass panicked in this process image, so the dobby owes a re-exec once no pass is in flight.
 	reexecOwed bool
+	// panicReexecRetryAt is when the owed re-exec is next tried after a failed attempt, zero before one failed.
+	panicReexecRetryAt time.Time
+	// owedPanicMarks holds, by slug, the mark of each panicked pass that the state record has not taken yet.
+	owedPanicMarks map[string]PassPanic
 	// panickedHere holds the slugs whose pass panicked in this process image, whose goroutines may still run.
 	panickedHere map[string]bool
 	// panicHalted holds the slugs a panicked pass halts, as the tick's pass step read them.
@@ -878,7 +883,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 	if d.deps.TickStarts != nil {
 		d.deps.TickStarts()
 	}
-	d.passesHeld = d.reexecOwed || d.deps.BinaryReplaced != nil && !d.reexecFailed && d.deps.BinaryReplaced()
+	d.passesHeld = d.panicReexecDue(now) || d.deps.BinaryReplaced != nil && !d.reexecFailed && d.deps.BinaryReplaced()
 	d.sleepWatch.Observe(now, d.deps.Awake())
 	seen := d.sleepWatch.Sleeps()
 	err := UpdateState(d.geom.StatePath, func(s *State) error {

@@ -107,6 +107,8 @@ func (w *Watcher) CheckWith(beforeExec func(), failed func(error)) {
 // beforeExec runs right before the exec.
 // failed receives the error of an exec that failed, or errNoExecutable when the path never resolved, which execs nothing.
 // A nil callback is skipped.
+// It takes no guard against a binary caught mid-write and marks no identity as failed,
+// so a caller that needs the re-exec calls it again after a failure.
 func (w *Watcher) Reexec(beforeExec func(), failed func(error)) {
 	err := errNoExecutable
 	if w.exec != nil {

@@ -62,6 +62,9 @@ type RunView struct {
 	Verdict runfsm.Verdict
 	// DriverLockHeld reports whether the run's driver lock is held, which a pass in flight does.
 	DriverLockHeld bool
+	// LoopLockHeld reports whether the liveness lock of the run's detached shed loop is held.
+	// Such a loop outlives the pass that started it and writes batten's status file at each step.
+	LoopLockHeld bool
 	// ChildDriverLockHeld reports whether the driver lock of the run's child in its task worktree is held.
 	// It is read for a parked run only.
 	ChildDriverLockHeld bool
@@ -567,7 +570,8 @@ func (d *daemon) triggerFor(run RunView) passTrigger {
 
 // spawn starts a pass of the given kind for run.
 // A spawn that fails counts as a failed pass whose text is the spawn error.
-// While a replaced binary holds the passes it starts none, and the run keeps the lift and the pass exit it may owe.
+// While a re-exec holds the passes, a replaced binary's or the one a panicked pass owes, it starts none,
+// and the run keeps the lift and the pass exit it may owe.
 func (d *daemon) spawn(run RunView, kind passKind, now time.Time) {
 	if d.passesHeld {
 		if end, exited := d.exitsRead[run.Slug]; exited {
@@ -682,6 +686,10 @@ func (d *daemon) passExited(slug string, full bool, code int, errText string, at
 	})
 	if err != nil {
 		logger.Warn("dobbyengine: the pass exit could not be recorded", "slug", slug, "error", err)
+		if code == PassExitPanicked {
+			d.owePanicMark(slug, PassPanic{At: at, Error: errText})
+			d.panickedPassHalted(slug, errText, at)
+		}
 		return
 	}
 	if failingStarted {

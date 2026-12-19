@@ -767,14 +767,49 @@ func TestDrivePasses_ExitHandling(t *testing.T) {
 		}
 
 		h.restartDobby()
+		h.fake.runs[0].LoopLockHeld = true
 		h.tick(true)
 		if got, others := len(h.fake.spawnsOf("task")), len(h.fake.spawnsOf("other")); got != 1 || others != 2 {
 			t.Fatalf("passes of the halted run, of the other run after the re-exec = %d, %d; want 1, 2", got, others)
+		}
+		// A step of the run's shed loop, which outlived the panicked image, lifts nothing, during the loop or after it.
+		h.fake.runs[0].StatusModified = h.clock.now()
+		h.tick(true)
+		h.fake.runs[0].LoopLockHeld = false
+		h.tick(true)
+		if got := len(h.fake.spawnsOf("task")); got != 1 {
+			t.Fatalf("passes of the halted run after its loop's status write = %d; want 1", got)
 		}
 		h.fake.runs[0].StatusModified = h.clock.now()
 		h.tick(false)
 		if got := len(h.fake.spawnsOf("task")); got != 2 || h.state().PassPanic != nil {
 			t.Errorf("passes of the run after a status write past the baseline = %d, mark = %+v; want 2 and the mark gone", got, h.state().PassPanic)
+		}
+	})
+
+	t.Run("a failed panic re-exec releases the passes and is tried again a probe interval later", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t, runningRun("task"))
+		reexecs := 0
+		h.d.deps.CheckBinary = func(func(), func(error)) {}
+		h.d.deps.Reexec = func(_ func(), failed func(error)) {
+			reexecs++
+			if reexecs == 1 {
+				failed(errors.New("text file busy"))
+			}
+		}
+		h.fake.exits = []PassExit{{Code: PassExitPanicked, Error: "boom"}}
+		h.tick(true)
+		h.tick(true)
+		h.d.reexecWhenIdle(context.Background())
+		h.d.reexecWhenIdle(context.Background())
+		if reexecs != 1 {
+			t.Fatalf("re-execs within the probe interval of the failed one = %d; want 1", reexecs)
+		}
+		h.clock.sleep(context.Background(), h.d.probe)
+		h.d.reexecWhenIdle(context.Background())
+		if reexecs != 2 || len(h.fake.notices) != 2 {
+			t.Errorf("re-execs, notices after the probe interval = %d, %q; want 2, and the halt's and one failure's", reexecs, h.fake.notices)
 		}
 	})
 
