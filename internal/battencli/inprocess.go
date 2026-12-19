@@ -90,6 +90,29 @@ func (p *inProcessPass) end() {
 func RunPassInProcess(ctx context.Context, primeAnchor string, args []string, out io.Writer) int {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
+	pass := &inProcessPass{stop: stop}
+	// Deferred here, so the record of a pass that panicked is removed although its body never returns.
+	defer pass.end()
+	return runPassInProcess(ctx, args, out, func(ctx context.Context) int {
+		pass.ctx = ctx
+		c := newBattenCLI()
+		c.inProcess = pass
+		cmd := c.command()
+		cmd.SetOut(out)
+		cmd.SetErr(out)
+		cmd.SetArgs(args)
+		return clihelp.RunRootCtx(lymcwd.WithCwd(ctx, primeAnchor), cmd, out)
+	})
+}
+
+// runPassInProcess runs a pass's body on its own goroutine, under a context carrying the pass's panic catcher.
+// It returns the body's code.
+// A panic of the body, or of a goroutine started under its context, ends that context.
+// It then writes an error envelope to out and returns dobbyengine.PassExitPanicked without waiting for the body.
+// args name the pass in the log.
+func runPassInProcess(ctx context.Context, args []string, out io.Writer, run func(ctx context.Context) int) int {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
 	panicked := make(chan any, 1)
 	// Set ahead of the log line, so the pass's own exit cannot overtake a panic that precedes it while it is logged.
 	var panicking atomic.Bool
@@ -102,16 +125,9 @@ func RunPassInProcess(ctx context.Context, primeAnchor string, args []string, ou
 		default:
 		}
 	})
-	c := newBattenCLI()
-	c.inProcess = &inProcessPass{ctx: ctx, stop: stop}
-	defer c.inProcess.end()
 	exited := make(chan int, 1)
 	gopanic.Go(ctx, func() {
-		cmd := c.command()
-		cmd.SetOut(out)
-		cmd.SetErr(out)
-		cmd.SetArgs(args)
-		exited <- clihelp.RunRootCtx(lymcwd.WithCwd(ctx, primeAnchor), cmd, out)
+		exited <- run(ctx)
 	})
 	var recovered any
 	select {
