@@ -219,6 +219,8 @@ func markForeignMerge(t *testing.T, codeDir string) {
 }
 
 // staleHub is a hub with the pair pair-a and no build stamp.
+// The test binary builds its template once, however many tests copy it.
+// A test whose rules concern the prime alone walks the pair too, as a pair holding the template's config moves nothing.
 var staleHub = &hubforge.Registration{
 	Key:  "hubreconcile-stale",
 	Base: hubforge.Shape{Anchor: ".", Pairs: []string{"pair-a"}},
@@ -229,12 +231,6 @@ var staleHub = &hubforge.Registration{
 func newStaleHub(t *testing.T) *hubforge.Hub {
 	t.Helper()
 	return hubforge.CopyRegistered(t, staleHub)
-}
-
-// newPrimeOnlyHub returns the test's own copy of a hub with no pair and no build stamp.
-func newPrimeOnlyHub(t *testing.T) *hubforge.Hub {
-	t.Helper()
-	return hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 }
 
 // newerHubWideKey is a fabric key the running template lacks, as a newer binary writes.
@@ -941,7 +937,7 @@ func TestEnsure_AFailedBoardWriteIsRestoredAndCommittedLater(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := newPrimeOnlyHub(t)
+	h := newStaleHub(t)
 	geom := geometryOf(h)
 	board := h.BoardDir()
 	gitkit.CommitFile(t, board, configengine.ConfigFileRel("slack"), "remind_after_min: 10\n", "fixture: slack.yaml holding the value the reinterpretation rewrites")
@@ -1044,7 +1040,7 @@ func TestEnsure_FoldsThePrimesConfigIntoTheBoard(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := newPrimeOnlyHub(t)
+	h := newStaleHub(t)
 	geom := geometryOf(h)
 	board, records := h.BoardDir(), h.PrimeRecords()
 	beamRel := commitBoardBeamSettings(t, h)
@@ -1173,7 +1169,7 @@ func TestEnsure_LeavesAPrimeBeamFileItMustNotCommitInto(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			h := newPrimeOnlyHub(t)
+			h := newStaleHub(t)
 			geom := geometryOf(h)
 			beamRel := commitBoardBeamSettings(t, h)
 			tt.arrange(t, h, beamRel)
@@ -1217,7 +1213,7 @@ func TestEnsure_CommitsAPrimeFoldOnTheNextWalkWhenItsCommitIsRejected(t *testing
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := newPrimeOnlyHub(t)
+	h := newStaleHub(t)
 	geom := geometryOf(h)
 	records := h.PrimeRecords()
 	beamRel := commitBoardBeamSettings(t, h)
@@ -1337,7 +1333,7 @@ func TestEnsure_UnpushedHubWideCommit(t *testing.T) {
 	t.Run("ReplayedOverAnUpstreamMovedOnOtherPaths", func(t *testing.T) {
 		t.Parallel()
 		// The copy is taken before the Bolt replayer is installed, so no template build runs under it.
-		h := newPrimeOnlyHub(t)
+		h := newStaleHub(t)
 		boardkit.InstallReplay(t)
 		u := arrangeUnpushedHubWide(t, h)
 		u.moveUpstream(t, "moved-upstream.txt", "moved\n")
@@ -1354,7 +1350,7 @@ func TestEnsure_UnpushedHubWideCommit(t *testing.T) {
 	t.Run("LeftUnstampedOverAnUpstreamThatChangedTheSameFile", func(t *testing.T) {
 		t.Parallel()
 		// The copy is taken before the Bolt replayer is installed, so no template build runs under it.
-		h := newPrimeOnlyHub(t)
+		h := newStaleHub(t)
 		boardkit.InstallReplay(t)
 		u := arrangeUnpushedHubWide(t, h)
 		u.moveUpstream(t, u.hubWidePath, "fixer_timeout_min: 7\n")
@@ -1378,7 +1374,7 @@ func TestEnsure_FirstConfigWriteMarksEveryReinterpretationAndMailsNothing(t *tes
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := newPrimeOnlyHub(t)
+	h := newStaleHub(t)
 	geom := geometryOf(h)
 	board := h.BoardDir()
 	configRel, err := filepath.Rel(board, configengine.ConfigDir(board))
