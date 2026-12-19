@@ -17,28 +17,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// dialogReed is a fakeReed whose CapturePane returns the pane the test's script last set.
-// It returns an error while failCapture is set.
-type dialogReed struct {
-	*fakeReed
-
-	pane        string
-	failCapture bool
-}
-
-func (r *dialogReed) CapturePane(string) (string, error) {
-	if r.failCapture {
-		return "", errors.New("pane gone")
-	}
-	return r.pane, nil
-}
-
-var _ ReedOps = (*dialogReed)(nil)
-
 // dialogEnv is what a scripted step changes between two ticks.
 type dialogEnv struct {
 	appendEvents func(line string)
-	reed         *dialogReed
+	reed         *fakeReed
 	// resume ends the pause a covered row began with.
 	resume func()
 }
@@ -98,12 +80,12 @@ func TestWait_DialogNotice(t *testing.T) {
 		},
 		{
 			name: "an input box shown before the bound sends nothing", events: "ASK\n",
-			steps: map[int]func(*dialogEnv){1: func(env *dialogEnv) { env.reed.pane = dialogPaneBox }},
+			steps: map[int]func(*dialogEnv){1: func(env *dialogEnv) { env.reed.CaptureQueue = []string{dialogPaneBox} }},
 		},
 		{
 			name: "a dialog latched past the bound while a pause covers the run sends no notice", events: "ASK\n", covered: true,
 			steps: map[int]func(*dialogEnv){15: func(env *dialogEnv) {
-				env.reed.pane = dialogPaneBox
+				env.reed.CaptureQueue = []string{dialogPaneBox}
 				env.resume()
 			}},
 		},
@@ -121,8 +103,8 @@ func TestWait_DialogNotice(t *testing.T) {
 		{
 			name: "an input box between two asks restarts the bound from the second ask", events: "ASK\n",
 			steps: map[int]func(*dialogEnv){
-				1:  func(env *dialogEnv) { env.reed.pane = dialogPaneBox },
-				2:  func(env *dialogEnv) { env.reed.pane = dialogPaneNoBox },
+				1:  func(env *dialogEnv) { env.reed.CaptureQueue = []string{dialogPaneBox} },
+				2:  func(env *dialogEnv) { env.reed.CaptureQueue = []string{dialogPaneNoBox} },
 				10: func(env *dialogEnv) { env.appendEvents("ASK") },
 			},
 			wantAt: []time.Duration{55*time.Second + permissionNoticeBound}, wantPersisted: []int64{8}, wantFinal: 8,
@@ -130,8 +112,8 @@ func TestWait_DialogNotice(t *testing.T) {
 		{
 			name: "a notified dialog answered and then asked again notifies a second time", events: "ASK\n",
 			steps: map[int]func(*dialogEnv){
-				13: func(env *dialogEnv) { env.reed.pane = dialogPaneBox },
-				14: func(env *dialogEnv) { env.reed.pane = dialogPaneNoBox },
+				13: func(env *dialogEnv) { env.reed.CaptureQueue = []string{dialogPaneBox} },
+				14: func(env *dialogEnv) { env.reed.CaptureQueue = []string{dialogPaneNoBox} },
 				15: func(env *dialogEnv) { env.appendEvents("ASK") },
 			},
 			wantAt: []time.Duration{permissionNoticeBound, 80*time.Second + permissionNoticeBound}, wantPersisted: []int64{4, 8}, wantFinal: 8,
@@ -145,7 +127,7 @@ func TestWait_DialogNotice(t *testing.T) {
 		},
 		{
 			name: "a failed capture sends nothing on that tick and the notice follows on a later tick that reads no box", events: "ASK\n", failCapture: true,
-			steps:  map[int]func(*dialogEnv){12: func(env *dialogEnv) { env.reed.failCapture = false }},
+			steps:  map[int]func(*dialogEnv){12: func(env *dialogEnv) { env.reed.CaptureErr = nil }},
 			wantAt: []time.Duration{65 * time.Second}, wantPersisted: []int64{4}, wantFinal: 4, wantCaptureEpisode: true,
 		},
 		{name: "an engine that reads no input box sends nothing", events: "ASK\n", noReader: true},
@@ -173,7 +155,10 @@ func TestWait_DialogNotice(t *testing.T) {
 			} else {
 				engine = &readinessEngine{idleEngine: idleEngine{sessionFakeEngine: sessionFakeEngine{waitingEngine: waitingEngine{outstanding: tt.outstand}}}, tooShort: tt.tooShort}
 			}
-			reed := &dialogReed{fakeReed: &fakeReed{StatusQueue: liveStrandStatus(true)}, pane: dialogPaneNoBox, failCapture: tt.failCapture}
+			reed := &fakeReed{StatusQueue: liveStrandStatus(true), CaptureQueue: []string{dialogPaneNoBox}}
+			if tt.failCapture {
+				reed.CaptureErr = errors.New("pane gone")
+			}
 			fx := newFixture(t, reed, engine, withConfig(gateConfig))
 			fc := newFakeClock(time.Now())
 			start := fc.Now()

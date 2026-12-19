@@ -32,36 +32,6 @@ type heldRun struct {
 	sent []string
 }
 
-// echoReed is a fakeReed whose pane shows every text typed into it after the input prompt.
-type echoReed struct {
-	*fakeReed
-
-	pane  string
-	typed []string
-	// sendFailures is how many leading SendText calls fail before the rest succeed.
-	sendFailures int
-}
-
-func (r *echoReed) CapturePane(string) (string, error) { return r.pane, nil }
-
-func (r *echoReed) SendText(guid, text string, submit bool) error {
-	if r.sendFailures > 0 {
-		r.sendFailures--
-		return errors.New("pane gone")
-	}
-	if err := r.fakeReed.SendText(guid, text, submit); err != nil {
-		return err
-	}
-	r.pane += " " + text
-	r.typed = append(r.typed, text)
-	return nil
-}
-
-// backgroundWakeEngine is Engine meeting RequirementBackgroundWake and no other requirement.
-type backgroundWakeEngine struct{ Engine }
-
-func (backgroundWakeEngine) Supports(req Requirement) bool { return req == RequirementBackgroundWake }
-
 // apiErrorAfterSleep is a script: the machine sleeps for three hours while an API-error turn end lands.
 func apiErrorAfterSleep(appendLine func(string), asleep func(time.Duration)) []func() {
 	return []func(){func() {
@@ -572,7 +542,7 @@ func TestWait_HeldTurnEndNotice(t *testing.T) {
 				reed = paneReed
 			}
 			if tt.backgroundWake {
-				engine = backgroundWakeEngine{Engine: engine}
+				engine = backgroundWakeEngine{bareEngine{engine}}
 			}
 			fx := newFixture(t, reed, engine, withConfig(gateConfig))
 			timeout := cmp.Or(tt.timeout, heldTestTimeout)

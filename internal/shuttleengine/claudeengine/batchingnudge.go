@@ -495,29 +495,21 @@ func judgeBatching(settings BatchingNudgeConfig, messages []tailMessage, current
 
 // sliceBreach returns why a sliced Read of filePath in message current breaks the rule, or "" when it does not:
 // the file holds fewer than the settings' slice lines, or the latest earlier message that read it is not older than the file's last modification.
-// A file that cannot be read or statted is no breach.
+// A file that cannot be read is no breach, and neither is a long file that cannot be statted.
 func sliceBreach(settings BatchingNudgeConfig, messages []tailMessage, current int, filePath string) string {
 	lines, err := shuttleengine.CountLinesUpTo(filePath, settings.SliceLines)
-	if err != nil {
-		return ""
+	facts := sliceFacts{linesKnown: err == nil, lines: lines}
+	if info, err := os.Stat(filePath); err == nil {
+		facts.statted, facts.modTime = true, info.ModTime()
 	}
-	if lines < settings.SliceLines {
-		return fmt.Sprintf(sliceShortReason, settings.SliceLines)
-	}
-	info, err := os.Stat(filePath)
-	if err != nil {
-		return ""
-	}
+scan:
 	for i := current - 1; i >= 0; i-- {
 		for _, call := range messages[i].calls {
-			if call.name != toolRead || call.filePath != filePath {
-				continue
+			if call.name == toolRead && call.filePath == filePath {
+				facts.lastReadAt = messages[i].at
+				break scan
 			}
-			if !messages[i].at.IsZero() && !info.ModTime().After(messages[i].at) {
-				return sliceReadReason
-			}
-			return ""
 		}
 	}
-	return ""
+	return sliceReason(settings, facts)
 }

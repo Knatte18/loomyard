@@ -8,7 +8,6 @@ package claudeengine
 
 import (
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -16,22 +15,6 @@ import (
 
 // forkMeta is the meta file Claude Code writes beside a fork's transcript.
 const forkMeta = `{"agentType":"fork","isFork":true,"toolUseId":"toolu_01SpawnBoundary","spawnDepth":1}`
-
-// writeSpawnBoundaryFixture copies the spawn-boundary fork transcript into a new temporary directory.
-// It returns the transcript path.
-// When meta is not empty, it also writes meta as the sibling .meta.json.
-func writeSpawnBoundaryFixture(t *testing.T, meta string) string {
-	t.Helper()
-	dir := t.TempDir()
-	transcript := filepath.Join(dir, "agent-a93e40b96f277c37a.jsonl")
-	copyFixture(t, "fork-spawn-boundary.jsonl", transcript)
-	if meta != "" {
-		if err := os.WriteFile(filepath.Join(dir, "agent-a93e40b96f277c37a.meta.json"), []byte(meta), 0o644); err != nil {
-			t.Fatalf("write meta.json: %v", err)
-		}
-	}
-	return transcript
-}
 
 //testtiming:keep pins the spawn-boundary Agent call's exclusion and the fork's own tool counts and report
 func TestAuditForkTranscript_SpawnBoundaryAgentCallExcluded(t *testing.T) {

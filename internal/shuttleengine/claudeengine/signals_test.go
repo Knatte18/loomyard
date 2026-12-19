@@ -2,7 +2,6 @@ package claudeengine
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -16,25 +15,6 @@ import (
 
 // transcriptPlaceholder in a chunk is replaced by the JSON-encoded path of the row's transcript file.
 const transcriptPlaceholder = `"TRANSCRIPT"`
-
-// signalStamp builds one stamp line for hook with the given lym_at text.
-func signalStamp(hook, at string) string {
-	return fmt.Sprintf(`{"lym_stamp":%q,"lym_at":%q}`+"\n", hook, at)
-}
-
-// signalPayload builds one newline-terminated payload line from fields plus the hook name and a session id.
-func signalPayload(t *testing.T, hook string, fields map[string]any) string {
-	t.Helper()
-	payload := map[string]any{"hook_event_name": hook, "session_id": "sess-1"}
-	for key, value := range fields {
-		payload[key] = value
-	}
-	b, err := json.Marshal(payload)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b) + "\n"
-}
 
 // TestParseSessionSignals covers how hook lines become session signals.
 // Its rows cover each hook's kind and fields and the stamp pairing, zero-time cases included.

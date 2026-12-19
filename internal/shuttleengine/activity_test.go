@@ -6,7 +6,6 @@
 package shuttleengine
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -18,57 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// activityEngine is an engine double that reads transcript activity from a table keyed by the turn end's message.
-type activityEngine struct {
-	*fakeEngine
-	byMessage map[string]TurnEndActivity
-}
-
-func (e *activityEngine) TurnEndActivity(turnEnd Event) TurnEndActivity {
-	return e.byMessage[turnEnd.Message]
-}
-
-// signalActivityEngine is an engine double that reads transcript activity and session signals.
-// STOP: and ASK: lines are unstamped Stop and ask records.
-// SIG-STOP@<time> is a stamped Stop record.
-// SIG-IDLE@<time> is a stamped idle notice, not a record.
-// SIG-APIERR:<text> is an API-error turn end carrying <text> as its error, which yields no event.
-type signalActivityEngine struct {
-	*activityEngine
-}
-
-func (e signalActivityEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
-	var signals []SessionSignal
-	for _, line := range strings.Split(string(data), "\n") {
-		switch {
-		case strings.HasPrefix(line, "SIG-APIERR:"):
-			signals = append(signals, SessionSignal{Kind: SessionSignalAPIErrorTurnEnd, ErrorText: strings.TrimPrefix(line, "SIG-APIERR:"), Raw: []byte(line)})
-		case strings.HasPrefix(line, "STOP:"), strings.HasPrefix(line, "ASK:"):
-			signals = append(signals, SessionSignal{Kind: SessionSignalTurnEnd, Event: true})
-		case strings.HasPrefix(line, "SIG-STOP@"):
-			at, _ := time.Parse(time.RFC3339, strings.TrimPrefix(line, "SIG-STOP@"))
-			signals = append(signals, SessionSignal{Kind: SessionSignalTurnEnd, At: at, Event: true})
-		case strings.HasPrefix(line, "SIG-IDLE@"):
-			at, _ := time.Parse(time.RFC3339, strings.TrimPrefix(line, "SIG-IDLE@"))
-			signals = append(signals, SessionSignal{Kind: SessionSignalIdleNotice, At: at})
-		}
-	}
-	return signals, len(data)
-}
-
-// failingPartEngine is an engine double whose ParseEvents fails on any bytes containing failOn.
-type failingPartEngine struct {
-	*fakeEngine
-	failOn string
-}
-
-func (e *failingPartEngine) ParseEvents(data []byte) ([]Event, error) {
-	if strings.Contains(string(data), e.failOn) {
-		return nil, errors.New("failingPartEngine: scripted parse failure")
-	}
-	return e.fakeEngine.ParseEvents(data)
-}
 
 // activityRun describes one run directory under the run-directory root.
 type activityRun struct {
@@ -356,7 +304,7 @@ func TestReadAgentActivity(t *testing.T) {
 			events: "BAD\nnoise\n", promptOffset: int64(len("BAD\n")),
 		}
 		writeActivityRun(t, root, "run-a", run, created, eventsWritten)
-		engine := &failingPartEngine{fakeEngine: &fakeEngine{}, failOn: "BAD"}
+		engine := &fakeEngine{ParseEventsFailOn: "BAD"}
 
 		for range 4 {
 			if _, err := ReadAgentActivity(Config{RunDir: root}, t.TempDir(), singleEngineSet(engine)); err != nil {

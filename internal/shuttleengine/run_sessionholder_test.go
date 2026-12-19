@@ -10,22 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// holderFakeEngine is a fakeEngine with the opt-in SessionHolderFinder capability, answering a fixed holder read.
-type holderFakeEngine struct {
-	*fakeEngine
-
-	pid   int
-	found bool
-	err   error
-}
-
-func (e *holderFakeEngine) SessionHolder(string) (int, bool, error) {
-	return e.pid, e.found, e.err
-}
-
-// holderFakeEngine is checked at compile time against SessionHolderFinder.
-var _ SessionHolderFinder = (*holderFakeEngine)(nil)
-
 func TestRun_SessionHolder(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

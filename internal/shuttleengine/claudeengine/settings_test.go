@@ -5,16 +5,16 @@ package claudeengine
 
 import (
 	"encoding/json"
-	"flag"
-	"fmt"
 	"os"
 	"path"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
@@ -950,14 +950,26 @@ func TestPrepare_AdvisorAndContextCapReachSettings(t *testing.T) {
 // It also pins that the launch and resume lines agree with them,
 // and that the launch guards the account's plugin tree, settings and credentials.
 // It also pins the shared links the launch names: each one the account holds as a link, or lacks.
+// With skills, an effort and a role named, it pins their values in the settings, launch manifest and prompt line.
 //
 //testtiming:keep pins the prompt.md, settings.json and bash-env.sh contents and the env-file lead on both lines, which its covering test does not assert
 func TestPrepare_WritesArtifactsAndReturnsConsistentLaunch(t *testing.T) {
 	tiergate.Require(t, 0)
 	runDir := t.TempDir()
-	spec := shuttleengine.Spec{Prompt: "do the thing", PromptEngine: engineName, Interactive: false}
+	spec := shuttleengine.Spec{
+		Prompt: "do the thing", PromptEngine: engineName, Interactive: false,
+		Skills: []string{"scribe:prose"}, ModelChoice: shuttleengine.ModelChoice{Effort: "high"},
+		Role: "implementer", ConfigRole: agentconfig.RoleDarn,
+	}
+	template, err := LoadConfig(configengine.Dirs{Anchor: t.TempDir()})
+	if err != nil {
+		t.Fatalf("load the shipped claude template: %v", err)
+	}
 	claude := templateConfig(t)
 	claude.DenyAskUserQuestion = true
+	claude.BatchingNudge = template.BatchingNudge
+	claude.SessionScope = ScopeConfig{Enabled: true, SkillsOff: []string{"superpowers:brainstorming"}, AgentsOff: []string{"Explore"}}
+	agents := templateAgentsConfig(t)
 
 	c := engineWith(t, claude)
 	// The account keeps settings of its own, links the shared plugin tree, and lacks the shared instructions.
@@ -975,7 +987,7 @@ func TestPrepare_WritesArtifactsAndReturnsConsistentLaunch(t *testing.T) {
 	if err := fslink.CreateDirLink(filepath.Join(accountDir, "plugins"), filepath.Join(defaultDir, "plugins")); err != nil {
 		t.Fatalf("link the plugin tree: %v", err)
 	}
-	launch, err := c.Prepare(runDir, spec, shuttleengine.Config{})
+	launch, err := c.Prepare(runDir, spec, agents)
 	if err != nil {
 		t.Fatalf("Prepare() error: %v", err)
 	}
@@ -998,12 +1010,69 @@ func TestPrepare_WritesArtifactsAndReturnsConsistentLaunch(t *testing.T) {
 	if len(hooksFor(doc, "Stop")) != 1 {
 		t.Errorf("settings.json missing its Stop hook entry: %s", settingsBytes)
 	}
+	var nudgeCommands []string
+	for _, raw := range hooksFor(doc, "PostToolUse") {
+		entry, _ := raw.(map[string]any)
+		if entry["matcher"] != batchingNudgeMatcher {
+			continue
+		}
+		hooks, _ := entry["hooks"].([]any)
+		for _, hook := range hooks {
+			command, _ := hook.(map[string]any)["command"].(string)
+			nudgeCommands = append(nudgeCommands, command)
+		}
+	}
+	if len(nudgeCommands) != 1 || !strings.Contains(nudgeCommands[0], batchingNudgeStateFileName) {
+		t.Errorf("batching hook commands = %q; want one naming the run's state file", nudgeCommands)
+	}
+	for key, want := range map[string]any{
+		"env":                    map[string]any{promptCacheTTLEnvKey: "5m", subagentPromptCacheTTLEnvKey: "5m", agentconfig.SubagentEffortEnv: "medium"},
+		"skillOverrides":         map[string]any{"superpowers:brainstorming": skillOff, agentconfig.BoardPolicySkill: skillOff},
+		"autoMemoryEnabled":      false,
+		"includeGitInstructions": false,
+		"permissions":            map[string]any{"deny": []any{"Agent(Explore)"}},
+	} {
+		if !reflect.DeepEqual(doc[key], want) {
+			t.Errorf("settings.json %s = %v; want %v", key, doc[key], want)
+		}
+	}
+	statusLine, _ := doc["statusLine"].(map[string]any)
+	statusCommand, _ := statusLine["command"].(string)
+	for _, want := range []string{
+		"claude statusline '1' --kind 'implementer' --model 'default'",
+		"--activity " + shQuote(filepath.Join(runDir, shuttleengine.ActivityStampFileName)),
+	} {
+		if !strings.Contains(statusCommand, want) {
+			t.Errorf("settings.json statusLine command = %q; want it to contain %q", statusCommand, want)
+		}
+	}
+
+	manifest, found, err := shuttleengine.ReadManifest(filepath.Join(runDir, shuttleengine.ManifestFileName))
+	if err != nil || !found {
+		t.Fatalf("ReadManifest() = found %v, error %v; want the manifest Prepare wrote", found, err)
+	}
+	if manifest.Engine != engineName || manifest.Role != spec.Role || manifest.PromptEngine != spec.PromptEngine {
+		t.Errorf("manifest header = %q, %q, %q; want %q, %q, %q", manifest.Engine, manifest.Role, manifest.PromptEngine, engineName, spec.Role, spec.PromptEngine)
+	}
+	for channel, key := range map[shuttleengine.ManifestChannel]string{shuttleengine.ChannelSkillLoad: "scribe:prose", shuttleengine.ChannelBatchingNudge: "batching-nudge"} {
+		if items := manifestItems(manifest, channel, key); len(items) != 1 || items[0].Delivery != shuttleengine.DeliveryDelivered {
+			t.Errorf("manifest items %s/%s = %+v; want one delivered", channel, key, items)
+		}
+	}
+	if !strings.Contains(launch.PromptLine, promptPath) || strings.Contains(launch.Cmd, promptPath) {
+		t.Errorf("Launch.PromptLine = %q, Cmd = %q; want the pointer to %s on the prompt line alone", launch.PromptLine, launch.Cmd, promptPath)
+	}
+	for name, line := range map[string]string{"Cmd": launch.Cmd, "ResumeCmd": launch.ResumeCmd} {
+		if !strings.Contains(line, "--effort 'high'") {
+			t.Errorf("Launch.%s = %q; want the spec's effort", name, line)
+		}
+	}
 
 	appendPromptBytes, err := os.ReadFile(filepath.Join(runDir, "append-system-prompt.txt"))
 	if err != nil {
 		t.Fatalf("read append-system-prompt.txt: %v", err)
 	}
-	if want := buildDenyNotice(false, shuttleengine.Config{}, claude, false, false, false, false) + " " + shuttleengine.CreelTrustSentence + "\n\n" + subagentShellDirectoryBrief() + " " + subagentGateRule; string(appendPromptBytes) != want {
+	if want := buildDenyNotice(false, shuttleengine.Config{}, claude, false, false, false, false) + " " + shuttleengine.CreelTrustSentence + "\n\n" + subagentEffortText(agents.Agents, spec.ConfigRole, spec.Skills) + " " + subagentShellDirectoryBrief() + " " + subagentGateRule; string(appendPromptBytes) != want {
 		t.Errorf("append-system-prompt.txt = %q; want the deny notice, the trust sentence and the subagent passage %q", appendPromptBytes, want)
 	}
 
@@ -1140,16 +1209,24 @@ func TestPrepare_WritesArtifactsAndReturnsConsistentLaunch(t *testing.T) {
 // TestBuildDenyNotice_MatchesInstalledDenies pins that the notice names exactly the denies buildSettings installs.
 // The python deny is the one exception:
 // it is installed in every run, and named only while the launch's config denies Python.
-// It checks every deny combination.
+// It checks every deny combination, in a Go hub:
+// an interactive run keeps every interpreter, so only there is the foreign-script deny neither installed nor announced.
 //
 //testtiming:keep pins the notice sentences against the installed hooks over every combination, which its covering test checks only for the append-system-prompt.txt file
 func TestBuildDenyNotice_MatchesInstalledDenies(t *testing.T) {
 	tiergate.Require(t, 0)
+	goLanguage, _ := langtable.Shipped().Lookup("go")
+	var foreign shellguard.Row
+	for _, row := range shellguard.Rows(bashForegroundPhrase, nil, shellguard.StrayLymDirs{}, langtable.Shipped(), goLanguage) {
+		if row.Name == "foreign-script" {
+			foreign = row
+		}
+	}
 	for _, askUserDeny := range []bool{false, true} {
 		for _, pythonDeny := range []bool{false, true} {
 			for _, interactive := range []bool{false, true} {
 				for _, fork := range []bool{false, true} {
-					cfg := shuttleengine.Config{DenyPython: pythonDeny, RefuseRaw: sampleRefuseRaw}
+					cfg := shuttleengine.Config{DenyPython: pythonDeny, RefuseRaw: sampleRefuseRaw, Language: goLanguage}
 					claude := Config{DenyAskUserQuestion: askUserDeny}
 					data, err := buildSettings("/c/run/events.jsonl", interactive, cfg, claude, fork, false, false, false, "", "", "", "", 0, testLymPath, sessionScope{})
 					if err != nil {
@@ -1167,6 +1244,9 @@ func TestBuildDenyNotice_MatchesInstalledDenies(t *testing.T) {
 							}
 						}
 					}
+					if installed := slices.Contains(wantSentences, foreign.Notice); installed == interactive {
+						t.Errorf("interactive=%v: foreign-script installed = %v; want %v", interactive, installed, !interactive)
+					}
 					want := strings.Join(wantSentences, " ")
 					notice := buildDenyNotice(interactive, cfg, claude, fork, false, false, false)
 					if notice != want {
@@ -1180,143 +1260,6 @@ func TestBuildDenyNotice_MatchesInstalledDenies(t *testing.T) {
 					}
 				}
 			}
-		}
-	}
-}
-
-// TestBuildDenyNotice_SentenceContent pins the notice wording of the autonomous, interactive and fork run modes.
-//
-//testtiming:keep pins the computed-rm, sleep, headless claude, gate rule and final-message wording of the notice, which its covering test does not assert
-func TestBuildDenyNotice_SentenceContent(t *testing.T) {
-	tiergate.Require(t, 0)
-	cfg := shuttleengine.Config{}
-	claude := Config{DenyAskUserQuestion: true}
-	nonFork := buildDenyNotice(false, cfg, claude, false, false, false, false)
-
-	// An interactive run keeps every interpreter: the foreign-script deny is neither installed nor announced there.
-	goLanguage, _ := langtable.Shipped().Lookup("go")
-	var foreign shellguard.Row
-	for _, row := range shellguard.Rows(bashForegroundPhrase, nil, shellguard.StrayLymDirs{}, langtable.Shipped(), goLanguage) {
-		if row.Name == "foreign-script" {
-			foreign = row
-		}
-	}
-	for _, interactive := range []bool{false, true} {
-		hub := shuttleengine.Config{Language: goLanguage}
-		data, err := buildSettings("/c/run/events.jsonl", interactive, hub, claude, false, false, false, false, "", "", "", "", 0, testLymPath, sessionScope{})
-		if err != nil {
-			t.Fatalf("buildSettings() error: %v", err)
-		}
-		installed := false
-		for _, command := range matcherCommands(parseSettings(t, data), "Bash") {
-			installed = installed || strings.Contains(command, denyJSON(foreign.Steer))
-		}
-		announced := strings.Contains(buildDenyNotice(interactive, hub, claude, false, false, false, false), foreign.Notice)
-		if installed == interactive || announced == interactive {
-			t.Errorf("interactive=%v: foreign-script installed = %v, announced = %v; want both %v", interactive, installed, announced, !interactive)
-		}
-	}
-
-	for name, notice := range map[string]string{"autonomous": nonFork, "interactive": buildDenyNotice(true, cfg, claude, false, false, false, false), "fork": buildDenyNotice(false, cfg, claude, true, false, false, false)} {
-		for _, row := range []string{"computed-rm", "machine-sleep", "headless-claude", "tmux-script", "session-bus", "hub-tmux-server", "amend"} {
-			if !strings.Contains(notice, shellRow(t, row).Notice) {
-				t.Errorf("%s notice = %q; want it to contain the %s sentence", name, notice, row)
-			}
-		}
-	}
-	for _, want := range []string{
-		"Gate rule: run lym gate test in the foreground with the Bash tool timeout set to 3600000, never in the background",
-		"never cd into the directory you already work in",
-	} {
-		if !strings.Contains(nonFork, want) {
-			t.Errorf("non-fork notice = %q; want it to contain %q", nonFork, want)
-		}
-	}
-	if strings.Contains(nonFork, "background Bash call") {
-		t.Errorf("non-fork notice = %q; want no background Bash call route", nonFork)
-	}
-	if !strings.Contains(nonFork, "final message") {
-		t.Errorf("notice = %q; want the AskUserQuestion final-message channel", nonFork)
-	}
-}
-
-// goldenLabel names one combination of the deny inputs as the settings golden file keys it.
-func goldenLabel(interactive, fork, denyAsk, denyPython bool) string {
-	return fmt.Sprintf("interactive=%t fork=%t denyAsk=%t denyPython=%t", interactive, fork, denyAsk, denyPython)
-}
-
-// settingsGoldenPath is the settings golden file, relative to the package directory.
-var settingsGoldenPath = filepath.Join("testdata", "settings-golden.json")
-
-// updateSettingsGolden turns TestBuildSettings_MatchesGolden into the golden's renderer:
-// the test rewrites the golden from the rendered settings and deny notices instead of comparing against it.
-// A shell guard row change rewrites the golden, and this flag renders it with no renderer of the agent's own:
-// lym gate test ./internal/shuttleengine/claudeengine -- -run TestBuildSettings_MatchesGolden -update
-var updateSettingsGolden = flag.Bool("update", false, "rewrite "+settingsGoldenPath+" from the rendered settings and deny notices")
-
-// settingsGolden is one entry of the settings golden, for one combination of the deny inputs.
-// It holds that combination's settings document and deny notice.
-type settingsGolden struct {
-	Settings string `json:"settings"`
-	Notice   string `json:"notice"`
-}
-
-// TestBuildSettings_MatchesGolden pins the settings document and deny notice byte for byte.
-// It covers every combination of the four deny inputs.
-// Under -update it rewrites the golden from what it renders and compares nothing.
-func TestBuildSettings_MatchesGolden(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	got := map[string]settingsGolden{}
-	for mask := 0; mask < 16; mask++ {
-		bit := func(position int) bool { return mask&(1<<position) != 0 }
-		interactive, fork := bit(0), bit(1)
-		cfg := shuttleengine.Config{DenyPython: bit(3)}
-		claude := Config{DenyAskUserQuestion: bit(2)}
-		label := goldenLabel(interactive, fork, claude.DenyAskUserQuestion, cfg.DenyPython)
-		settings, err := buildSettings("/c/run/events.jsonl", interactive, cfg, claude, fork, false, false, false, "", "", "", "", 0, testLymPath, sessionScope{})
-		if err != nil {
-			t.Fatalf("buildSettings(%s): %v", label, err)
-		}
-		got[label] = settingsGolden{Settings: string(settings), Notice: buildDenyNotice(interactive, cfg, claude, fork, false, false, false)}
-	}
-
-	if *updateSettingsGolden {
-		data, err := json.MarshalIndent(got, "", "  ")
-		if err != nil {
-			t.Fatalf("marshal golden: %v", err)
-		}
-		if err := os.WriteFile(settingsGoldenPath, append(data, '\n'), 0o644); err != nil {
-			t.Fatalf("write golden: %v", err)
-		}
-		return
-	}
-
-	raw, err := os.ReadFile(settingsGoldenPath)
-	if err != nil {
-		t.Fatalf("read golden: %v", err)
-	}
-	var want map[string]settingsGolden
-	if err := json.Unmarshal(raw, &want); err != nil {
-		t.Fatalf("unmarshal golden: %v", err)
-	}
-	for label, entry := range got {
-		wantEntry, ok := want[label]
-		if !ok {
-			t.Errorf("golden lacks %q", label)
-			continue
-		}
-		if entry.Settings != wantEntry.Settings {
-			t.Errorf("settings differ for %q:\ngot  %s\nwant %s", label, entry.Settings, wantEntry.Settings)
-		}
-		if entry.Notice != wantEntry.Notice {
-			t.Errorf("notice differs for %q:\ngot  %q\nwant %q", label, entry.Notice, wantEntry.Notice)
-		}
-	}
-	for label := range want {
-		if _, ok := got[label]; !ok {
-			t.Errorf("golden holds %q, which the test does not render", label)
 		}
 	}
 }

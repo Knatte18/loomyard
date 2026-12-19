@@ -55,8 +55,6 @@ Hand-written, or with nothing to show they were recorded:
   `parent-writes-results.jsonl`, `skillload-*.jsonl`, `usage-*.jsonl` and `tokencount-run/`.
 - The inline screens, transcript lines, hook payloads and rollout lines in the engines' test files.
 
-`claudeengine/testdata/settings-golden.json` is the package's own output, not a recording.
-
 ### `tier3` contract tests
 
 No `tier3` test in these packages compares a live session's output with a recording.
@@ -70,8 +68,8 @@ No test records Claude's pane screens as fixtures, and none records anything fro
 
 | Stand-in | Test files | Simulates (owner) | Verdict | What replaces it |
 |---|---|---|---|---|
-| `fakeReed` and its wrappers (`skillReed`, `idleReed`, `reactingReed`, `swallowingReed`, `relaunchReed`, `stopReed` and the other `*Reed` types) | `fakes_test.go`, `startup_test.go`, `run_test.go`, `attach_test.go` and the other run-loop tests | `reedengine` | `real` | Real `reedengine` with a pane process that plays recordings (tier2); cases scripting a reed error per tick `goes` |
-| `fakeEngine` and its capability variants (`sessionFakeEngine`, `waitingEngine`, `idleEngine`, `readinessEngine`, `pasteEngine`, `switchFakeEngine`, `dispatchEngine`, `limitWaitEngine`, `limitReadingEngine` and the other `*Engine` types) | same | `claudeengine`, `codexengine` | `real` | The real engine, from an external `shuttleengine_test` package, over recordings; stays tier0 for parsing and screen reading |
+| `fakeReed` and its wrappers (`skillReed`, `idleReed`, `reactingReed`, `swallowingReed`, `relaunchReed`, `stopReed` and the other `*Reed` types) | `fakes_test.go`, used by the run-loop tests | `reedengine` | `real` | Real `reedengine` with a pane process that plays recordings (tier2); cases scripting a reed error per tick `goes` |
+| `fakeEngine` and its capability variants (`sessionFakeEngine`, `waitingEngine`, `idleEngine`, `readinessEngine`, `pasteEngine`, `switchFakeEngine`, `dispatchEngine`, `limitWaitEngine`, `limitReadingEngine` and the other `*Engine` types) | `fakes_test.go`, used by the run-loop tests | `claudeengine`, `codexengine` | `real` | The real engine, from an external `shuttleengine_test` package, over recordings; stays tier0 for parsing and screen reading |
 | The `STOP:`, `ASK:`, `START`, `SESSIONEND:` event language written to `events.jsonl` | `gate_test.go`, `wait_test.go`, `startup_test.go` and most others | The provider hooks, whose format the engines read | `goes` | Recorded hook lines, picked and cut |
 | Hand-drawn pane screens (`IDLE`, `RUNNING`, `REWIND-PICKER`, the frames of `tuiReed` and `restoreReed`) | `fakes_test.go` and its users | The LLM TUI, outside | `external` | Recorded screens, one shared kit, a contract test; a keystroke-reacting TUI cannot be built from recordings alone |
 | `testdata/pane-scroll-*.txt` | `run_test.go` | The LLM TUI | `external` | Source lines and a `tier3` test that records them again |
@@ -91,24 +89,24 @@ No test records Claude's pane screens as fixtures, and none records anything fro
 | `testdata/turnprogress/`, `fork-spawn-boundary.jsonl` | `prober_test.go`, `audit_spawnboundary_test.go` | Claude transcripts | `external` | Source lines, no appended entries, a `tier3` recorder |
 | Other `testdata/*.jsonl` and `tokencount-run/` | `audit_test.go`, `usage_test.go`, `skillload_test.go`, `transcriptread_test.go` | Claude transcripts | `external` | Recordings with source lines in place of hand-written lines |
 | `testdata/pane-*.txt` and inline screens | `session_test.go`, `startup_test.go`, `start_test.go` and others | Claude's TUI | `external` | Recorded screens with source lines and a contract test |
-| Inline transcript lines, hook payloads, session registry and `meta.json` files | `events_test.go`, `signals_test.go`, `activity_test.go`, `background_test.go`, `audit_*_test.go`, `prober_test.go`, `transcriptread_test.go`, `batchingnudge_test.go` | Claude Code | `external` | Cuts of recordings; a single home for the line builders |
+| Inline transcript lines, hook payloads, session registry and `meta.json` files | `events_test.go`, `signals_test.go`, `activity_test.go`, `background_test.go`, `audit_*_test.go`, `prober_test.go`, `transcriptread_test.go`, `batchingnudge_test.go`, `lines_test.go` | Claude Code | `external` | Cuts of recordings; a single home for the line builders |
 | Claude user files: `installed_plugins.json`, `hooks.json`, credentials, settings, `CLAUDE.md` | `usersetup_test.go`, `manifest_test.go`, `accountpick_test.go`, `accountkeeper_test.go`, `accountswitch_test.go` | Claude Code's and the operator's files | `external` | Shapes recorded from a real install, with a contract test |
 | `shuttlefake.Reed` | `start_test.go` | `reedengine` | `real` | Real reed with a pane playing `pane-idle-eol-mark.txt` (tier2) |
-| `#!/bin/sh` stub `lym` | `hookcmd_integration_test.go`, `envfile_integration_test.go` | `lym` verbs (`shuttlecli`, `creelcli`) | `real` | The built binary (`lymbin`, tier1); exit codes no state provokes `goes` |
+| `#!/bin/sh` stub `lym` | `hookcmd_integration_test.go` | `lym` verbs (`shuttlecli`, `creelcli`) | `real` | The built binary (`lymbin`, tier1); exit codes no state provokes `goes` |
 | Stub turn hook, `date`, `cygpath` | same | The operator's hook and OS tools | `external` | Stays in this package; a recording for `cygpath` output |
-| `cannedLaunchEngine`, `settings-golden.json`, `claude.yaml` layers | `start_test.go`, `settings_test.go`, `config_test.go` | The package's own | `own` | Stays |
+| `cannedLaunchEngine`, `claude.yaml` layers | `start_test.go`, `settings_test.go`, `config_test.go` | The package's own | `own` | Stays |
 
 ## `shuttleengine/codexengine`
 
 | Stand-in | Test files | Simulates (owner) | Verdict | What replaces it |
 |---|---|---|---|---|
 | Spike hook payloads and screens | `events_test.go`, `pane_test.go` | Codex | `external` | Move to recording files in this package; a `tier3` contract test, which does not exist |
-| Rollout lines, other hook and transcript JSON | `rollout_test.go`, `usage_test.go`, `skillload_test.go`, `batchingnudge_test.go`, `editrecord_test.go`, `guards_run_test.go` | Codex | `external` | Recordings and a contract test |
-| Stub `codex` scripts and the `SandboxProbe` seam | `sandbox_test.go`, `hookrun_test.go`, `fixture_test.go` (`newEngine`) | The `codex` binary | `external` | One stand-in, answering recorded output, exit codes and failures |
+| Rollout lines, other hook and transcript JSON | `rollout_test.go`, `usage_test.go`, `skillload_test.go`, `batchingnudge_test.go`, `editrecord_test.go`, `hookcmd_test.go`, `fixture_test.go` | Codex | `external` | Recordings and a contract test |
+| Stub `codex` scripts and the `SandboxProbe` seam | `sandbox_test.go`, `hookcmd_test.go`, `fixture_test.go` (`newEngine`) | The `codex` binary | `external` | One stand-in, answering recorded output, exit codes and failures |
 | `auth.json`, Codex home and `sessions/` | `fixture_test.go`, `usersetup_test.go` | Codex's files | `external` | Shapes recorded from a real home |
 | Hand-written `.git`, gitfile and `commondir` | `fixture_test.go` | git | `external` | Real git through `gitkit` or `hubforge` (tier1) |
-| `fakeUserSetupSource` | `usersetup_test.go`, `manifest_test.go`, `instructionfiles_test.go` | `claudeengine`'s user-setup source | `real` | Claude's real source over a fixture config directory; source errors provoked there |
-| Stub `lym` scripts | `hookrun_test.go`, `guards_run_test.go` | `lym` verbs | `real` | `lymbin` (tier1) |
+| `fakeUserSetupSource` | `fixture_test.go` | `claudeengine`'s user-setup source | `real` | Claude's real source over a fixture config directory; source errors provoked there |
+| Stub `lym` scripts | `hookcmd_test.go` | `lym` verbs | `real` | `lymbin` (tier1) |
 | `codex.yaml` layers | `fixture_test.go` | The package's own | `own` | Stays |
 
 ## `shuttleengines`

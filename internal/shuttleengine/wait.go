@@ -561,7 +561,7 @@ func (run *Run) coverageSlug() string {
 // gateRecheckDue reports whether gateRecheckEvery has passed since the last gate evaluation.
 // It is always true before the first evaluation.
 func (run *Run) gateRecheckDue() bool {
-	return run.lastGateEvalAt.IsZero() || run.clock.Now().Sub(run.lastGateEvalAt) >= gateRecheckEvery
+	return gateRecheckDueAt(run.lastGateEvalAt, run.clock.Now())
 }
 
 // probeExpiry calls the Expired probe of every entry that has one and is not off, in list order.
@@ -629,7 +629,16 @@ func (run *Run) handleGatedBoundary() (Result, bool, error) {
 	if gerr != nil {
 		return run.identity(), true, fmt.Errorf("shuttle: gate: %w", gerr)
 	}
-	if run.gatePending {
+	facts := gateBoundaryFacts{pending: run.gatePending, failedAt: run.gateFailedAt, terminal: run.gateTerminal}
+	if at := facts.failedAt; at >= 0 {
+		facts.fails, facts.attempts = run.gateFails[at], run.gate[at].Attempts
+	}
+	switch decideGateBoundary(facts) {
+	case gateBoundaryFinalize:
+		// finalize reads the verdict evaluateGate just stored and does not re-validate it.
+		result, ferr := run.finalize(OutcomeDone)
+		return result, true, ferr
+	case gateBoundaryPending:
 		run.gateVerdict = nil
 		if run.gatePendingSend == "" {
 			return Result{}, false, nil
@@ -647,14 +656,8 @@ func (run *Run) handleGatedBoundary() (Result, bool, error) {
 		run.boundaryHeld = false
 		return Result{}, false, nil
 	}
-	failed := run.gateFailedAt
-	if failed < 0 || run.gateTerminal || run.gateFails[failed] >= run.gate[failed].Attempts {
-		// No failing entry, a terminal failure, or a spent budget: finalize reads the verdict evaluateGate just stored.
-		// It does not re-validate the verdict.
-		result, ferr := run.finalize(OutcomeDone)
-		return result, true, ferr
-	}
 	// An entry failed with budget remaining: re-prompt the agent and keep polling.
+	failed := run.gateFailedAt
 	reprompt := gateRepromptText(run.gateFindingsPath)
 	if render := run.gate[failed].Reprompt; render != nil {
 		reprompt = render(run.gateFindingsPath)
@@ -674,12 +677,10 @@ func (run *Run) handleGatedBoundary() (Result, bool, error) {
 	if serr != nil {
 		if errors.Is(serr, ErrSessionBusy) || errors.Is(serr, ErrSubmissionNotLanded) || errors.Is(serr, ErrPaused) {
 			var busy *SessionBusyError
-			if errors.As(serr, &busy) && busy.NoInputBox {
-				run.noBoxReprompts++
-			} else {
-				run.noBoxReprompts = 0
-			}
-			if run.noBoxReprompts >= maxNoInputBoxReprompts {
+			noInputBox := errors.As(serr, &busy) && busy.NoInputBox
+			var bounded bool
+			run.noBoxReprompts, bounded = heldRepromptCount(run.noBoxReprompts, noInputBox)
+			if bounded {
 				logger.Warn("shuttle: gate: re-prompt held by a pane with no input box past the bound, ending the loop with the attempts spent so far", "strandGUID", run.state.StrandGUID, "sessionID", run.state.SessionID, "gate", run.gate[failed].Name, "holds", run.noBoxReprompts, "error", serr)
 				run.gateEndCause = fmt.Sprintf("its pane showed no input box through %d re-prompt sends", run.noBoxReprompts)
 				result, ferr := run.finalize(OutcomeDone)
@@ -1251,15 +1252,8 @@ func awaitedLabel(label string, prefixes []string) bool {
 }
 
 // expiredTurnEnd decides the recorded waiting turn end:
-// it counts it as a Done at once, expires it into a held turn end or a Done, or keeps it waiting.
-// An ungated run counts it at once whenever every output file exists, whatever is outstanding.
-// Expiry needs every outstanding task to be a non-awaited shell, each outstanding for the bound:
-// an ungated run with an output file missing turns it into a held turn end,
-// and a gated run with every output file present turns it into a Done.
-// A fork or an awaited shell outstanding keeps it waiting however long it runs.
-// Any other gated turn end is never an arrival:
-// output files may be left over from an earlier arrival while the session works on in the background.
-// It waits until the task's completion starts the next turn, the run's deadline or the liveness check.
+// it counts it as a Done, expires it into a held turn end, or keeps it waiting.
+// A kept turn end waits until the task's completion starts the next turn, the run's deadline or the liveness check.
 // A shell outstanding past the bound is logged once per shell.
 // Counting or expiring a turn end clears the waiting list and keeps its tasks in countedTasks for the run's record;
 // a turn start read past the recorded turn end clears it the same way.
@@ -1275,24 +1269,19 @@ func (run *Run) expiredTurnEnd() (Outcome, *heldTurnEnd, error) {
 			run.logPayloadShellPastBound(task, now.Sub(run.shellFirstSeen[task.ID]), bound)
 		}
 	}
-	filesExist := allOutputFilesExist(run.spec.OutputFiles)
-	if len(run.gate) != 0 {
-		if !filesExist || !run.unawaitedShellsPastBound(now) {
-			return "", nil, nil
-		}
-		run.countedTasks, run.waitingTasks = run.waitingTasks, nil
-		return OutcomeDone, nil, nil
+	choice := chooseTurnEnd(turnEndFacts{
+		gated:           len(run.gate) != 0,
+		filesExist:      allOutputFilesExist(run.spec.OutputFiles),
+		turnEndRecorded: run.waitingTurnEnd != nil,
+		shellsPastBound: run.unawaitedShellsPastBound(now),
+	})
+	if choice == turnEndKeepWaiting {
+		return "", nil, nil
 	}
-	if !filesExist {
-		if run.waitingTurnEnd == nil || !run.unawaitedShellsPastBound(now) {
-			return "", nil, nil
-		}
-		held := run.waitingTurnEnd
-		run.countedTasks, run.waitingTasks = run.waitingTasks, nil
-		return "", held, nil
+	run.countedTasks, run.waitingTasks = run.waitingTasks, nil
+	if choice == turnEndHold {
+		return "", run.waitingTurnEnd, nil
 	}
-	run.countedTasks = run.waitingTasks
-	run.waitingTasks = nil
 	return OutcomeDone, nil, nil
 }
 
@@ -1839,8 +1828,9 @@ func (run *Run) evaluateGate(final bool) (*GateOutcome, error) {
 	// While a held span is open, no entry of the gate records a gate span, so no two spans of one entry overlap.
 	heldAtStart := run.gateHeldAt >= 0
 	for _, entry := range run.gate {
-		if entry.Final != nil && !entry.PassOnCap && !entry.MayHold {
-			return nil, gateEntryError(entry.Name, "sets Final but is not pass_on_cap")
+		declared := gateEntryFacts{passOnCap: entry.PassOnCap, mayHold: entry.MayHold, setsFinal: entry.Final != nil}
+		if problem := gateEntrySpecProblem(declared); problem != "" {
+			return nil, gateEntryError(entry.Name, problem)
 		}
 	}
 
@@ -1855,17 +1845,12 @@ func (run *Run) evaluateGate(final bool) (*GateOutcome, error) {
 	for i, entry := range run.gate {
 		line := GateEntryOutcome{Name: entry.Name, Attempts: run.gateSent[i]}
 		outcome.Attempts += run.gateSent[i]
-		switch {
-		case entry.Attempts <= 0:
-			line.State = GateEntryOff
-		case failedAt >= 0 || pendingAt >= 0:
-			line.State = GateEntryNotReached
-			if !entry.PassOnCap {
-				outcome.Passed = false
-			}
-		case entry.PassOnCap && run.gateFails[i] >= entry.Attempts:
-			line.State = GateEntryLetThrough
-		default:
+		facts := gateEntryFacts{
+			attempts: entry.Attempts, passOnCap: entry.PassOnCap, mayHold: entry.MayHold, setsFinal: entry.Final != nil,
+			fails: run.gateFails[i], stopped: failedAt >= 0 || pendingAt >= 0,
+		}
+		state, settled := gateEntryStateBefore(facts)
+		if !settled {
 			closure := entry.Gate
 			if entry.Forked != nil && run.state.ForkSubagents {
 				closure = entry.Forked
@@ -1886,47 +1871,36 @@ func (run *Run) evaluateGate(final bool) (*GateOutcome, error) {
 			if !heldAtStart {
 				run.gateSpans[i] = append(run.gateSpans[i], GateSpan{Kind: GateSpanGate, Start: closureStart, End: closureEnd})
 			}
-			if result.Pending {
-				if !entry.PassOnCap && !entry.MayHold {
-					return nil, gateEntryError(entry.Name, "returned pending but is not pass_on_cap")
-				}
-				if result.Terminal {
-					return nil, gateEntryError(entry.Name, "returned a terminal pending result")
-				}
-				if !entry.PassOnCap {
-					outcome.Passed = false
-				}
-				line.State = GateEntryWaiting
+			var problem string
+			state, problem = gateResultState(facts, result)
+			if problem != "" {
+				return nil, gateEntryError(entry.Name, problem)
+			}
+			switch state {
+			case GateEntryWaiting:
 				pendingAt = i
 				pendingSend = result.Send
 				pendingWayForward = result.SendFailedWayForward
 				pendingDelivered = result.Delivered
-				break
-			}
-			if result.Passed {
-				if result.Terminal {
-					return nil, gateEntryError(entry.Name, "returned a terminal passed result")
+			case GateEntryFailed:
+				findingsPath = filepath.Join(run.runDir, gateFindingsFileName)
+				if writeErr := os.WriteFile(findingsPath, []byte(result.Findings), 0o644); writeErr != nil {
+					return nil, writeErr
 				}
-				line.State = GateEntryPassed
-				break
+				findings = result.Findings
+				reprompted = result.Reprompted
+				failedAt = i
+				if result.Terminal {
+					terminal = true
+					reason = result.Findings
+				}
 			}
-			if result.Terminal && entry.PassOnCap {
-				return nil, gateEntryError(entry.Name, "returned a terminal result but is pass_on_cap")
-			}
-			findingsPath = filepath.Join(run.runDir, gateFindingsFileName)
-			if writeErr := os.WriteFile(findingsPath, []byte(result.Findings), 0o644); writeErr != nil {
-				return nil, writeErr
-			}
-			findings = result.Findings
-			reprompted = result.Reprompted
-			line.State = GateEntryFailed
-			failedAt = i
+		}
+		line.State = state
+		switch state {
+		case GateEntryNotReached, GateEntryWaiting, GateEntryFailed:
 			if !entry.PassOnCap {
 				outcome.Passed = false
-			}
-			if result.Terminal {
-				terminal = true
-				reason = result.Findings
 			}
 		}
 		outcome.Entries[i] = line

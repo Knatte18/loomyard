@@ -36,8 +36,9 @@ var sparseProbeConfig = Config{StartupTimeoutS: 30, RunTimeoutMin: 5, PollInterv
 var gateConfig = Config{StartupTimeoutS: 30, RunTimeoutMin: 5, PollIntervalMS: 1000, LivenessEveryNPolls: 1_000_000}
 
 // fixture is a Runner over a fresh temp worktree.
-// Anchor is a real subpath of Worktree, never the same value, so a swapped NewRunner argument pair fails a test rather than passing.
 // The Runner is built through NewRunner, so its paneCwd is Anchor by construction.
+// Anchor is also a real subpath of Worktree, so a swapped argument pair fails a test rather than passing.
+// Neither holds for a fixture given withDetachedPane.
 type fixture struct {
 	t        *testing.T
 	Runner   *Runner
@@ -60,9 +61,16 @@ type fixtureSettings struct {
 	tenter         string
 	tenterCheck    tenting.Check
 	tenterCheckErr error
+	paneDir        string
 }
 
 type fixtureOpt func(*fixtureSettings)
+
+// withDetachedPane builds the Runner through NewDetachedRunner:
+// its worktree root is disjoint from its anchor, and its pane runs in paneDir.
+func withDetachedPane(paneDir string) fixtureOpt {
+	return func(s *fixtureSettings) { s.paneDir = paneDir }
+}
 
 // withEngines builds the Runner over engines instead of the single engine a fixture is built with.
 func withEngines(engines EngineSet) fixtureOpt {
@@ -165,7 +173,12 @@ func newFixture(t *testing.T, reed ReedOps, engine Engine, opts ...fixtureOpt) *
 	if s.engines != nil {
 		engines = *s.engines
 	}
-	fx.Runner = NewRunner(reed, engines, fx.Anchor, fx.Worktree, s.cfg)
+	if s.paneDir == "" {
+		fx.Runner = NewRunner(reed, engines, fx.Anchor, fx.Worktree, s.cfg)
+	} else {
+		fx.Worktree = t.TempDir()
+		fx.Runner = NewDetachedRunner(reed, engines, fx.Anchor, fx.Worktree, s.paneDir, s.cfg)
+	}
 	fx.Runner.SetClock(s.clk)
 	fx.Runner.tenter = quietTentSockets(t, tenterSeams{
 		find: func() string { return s.tenter },

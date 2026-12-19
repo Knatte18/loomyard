@@ -1,7 +1,6 @@
 package claudeengine
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -19,36 +18,6 @@ const monitorLaunchTranscript = `{"type":"assistant","message":{"content":[{"typ
 const taskNotification = `{"type":"user","message":{"content":"<task-notification><task-id>mon12345</task-id><status>completed</status></task-notification>"}}
 `
 
-// stopLine builds one events.jsonl Stop line.
-// It sets transcript_path only when transcript is non-empty, and background_tasks only when tasks is non-nil.
-func stopLine(t *testing.T, transcript string, tasks any) []byte {
-	t.Helper()
-	fields := map[string]any{
-		"hook_event_name":        "Stop",
-		"last_assistant_message": "waiting on it",
-	}
-	if transcript != "" {
-		fields["transcript_path"] = transcript
-	}
-	if tasks != nil {
-		fields["background_tasks"] = tasks
-	}
-	b, err := json.Marshal(fields)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
-}
-
-func writeBgTranscript(t *testing.T, body string) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "transcript.jsonl")
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
 func parseOneKind(t *testing.T, line []byte) shuttleengine.Event {
 	t.Helper()
 	events, err := (&Claude{}).ParseEvents(line)
@@ -61,28 +30,6 @@ func parseOneKind(t *testing.T, line []byte) shuttleengine.Event {
 	return events[0]
 }
 
-func TestParseEvents_StopWithRunningBackgroundTaskIsWaiting(t *testing.T) {
-	tiergate.Require(t, 0)
-	tasks := []any{map[string]any{"id": "a1", "type": "subagent", "status": "running"}}
-	ev := parseOneKind(t, stopLine(t, "", tasks))
-	if ev.Kind != shuttleengine.EventWaiting {
-		t.Fatalf("kind = %v, want EventWaiting", ev.Kind)
-	}
-	if ev.Message != "waiting on it" {
-		t.Errorf("Message = %q", ev.Message)
-	}
-}
-
-func TestParseEvents_StopWithCompletedTasksAndCleanTranscriptIsStop(t *testing.T) {
-	tiergate.Require(t, 0)
-	tasks := []any{map[string]any{"id": "a1", "type": "subagent", "status": "completed"}}
-	path := writeBgTranscript(t, monitorLaunchTranscript+taskNotification)
-	ev := parseOneKind(t, stopLine(t, path, tasks))
-	if ev.Kind != shuttleengine.EventStop {
-		t.Fatalf("kind = %v, want EventStop", ev.Kind)
-	}
-}
-
 // queueOperationNotification and queuedCommandNotification are the trimmed shapes Claude Code writes.
 // They hold a task notification absorbed mid-turn, instead of one arriving as a user message.
 const queueOperationNotification = `{"type":"queue-operation","operation":"enqueue","content":"<task-notification>\n<task-id>mon12345</task-id>\n<status>completed</status>\n</task-notification>"}
@@ -91,64 +38,119 @@ const queueOperationNotification = `{"type":"queue-operation","operation":"enque
 const queuedCommandNotification = `{"attachment":{"type":"queued_command","prompt":"<task-notification>\n<task-id>mon12345</task-id>\n<status>completed</status>\n</task-notification>"}}
 `
 
+// bashLaunchTranscript backgrounds one Bash command, and agentLaunchTranscript one Agent call.
+const (
+	bashLaunchTranscript = `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_b","name":"Bash","input":{"command":"sleep 99","run_in_background":true}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_b","content":"Command running in background with ID: bqx98765"}]}}
+`
+	agentLaunchTranscript = `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_a","name":"Agent","input":{"run_in_background":true}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_a","content":"async launched"}]},"toolUseResult":{"agentId":"agent7654321"}}
+`
+)
+
+// TestParseEvents_BackgroundTasksKeyIsAuthoritativeOverTranscript pins how a Stop payload reads its outstanding work.
+// A background_tasks list is the whole answer, and without one the transcript's unmatched launches are read.
+// A turn end with outstanding work is waiting and names it, and one without is a stop carrying no list.
 func TestParseEvents_BackgroundTasksKeyIsAuthoritativeOverTranscript(t *testing.T) {
 	tiergate.Require(t, 0)
-	unmatched := writeBgTranscript(t, monitorLaunchTranscript)
-	absorbedByQueueOperation := writeBgTranscript(t, monitorLaunchTranscript+queueOperationNotification)
-	absorbedByAttachment := writeBgTranscript(t, monitorLaunchTranscript+queuedCommandNotification)
-	notificationBeforeResult := writeBgTranscript(t, queueOperationNotification+monitorLaunchTranscript)
+	unmatched := writeTranscript(t, monitorLaunchTranscript)
+	absorbedByQueueOperation := writeTranscript(t, monitorLaunchTranscript+queueOperationNotification)
+	absorbedByAttachment := writeTranscript(t, monitorLaunchTranscript+queuedCommandNotification)
+	absorbedByUserMessage := writeTranscript(t, monitorLaunchTranscript+taskNotification)
+	notificationBeforeResult := writeTranscript(t, queueOperationNotification+monitorLaunchTranscript)
 	running := []any{map[string]any{"id": "mon12345", "type": "monitor", "status": "running", "command": "tail -f x"}}
 	completed := []any{map[string]any{"id": "mon12345", "type": "monitor", "status": "completed"}}
+	shell := map[string]any{"id": "bsh12345", "type": "shell", "status": "running", "command": "sleep 600"}
+	shellTask := shuttleengine.BackgroundTask{Kind: shuttleengine.BackgroundShell, ID: "bsh12345", Label: "sleep 600", Signal: shuttleengine.SignalPayload}
 
 	tests := []struct {
 		name       string
 		transcript string
 		tasks      any
 		want       shuttleengine.EventKind
+		// wantOutstanding is checked when set; a stop must carry none.
+		wantOutstanding []shuttleengine.BackgroundTask
 	}{
-		{"absent key reads an unmatched launch", unmatched, nil, shuttleengine.EventWaiting},
-		{"non-list value reads an unmatched launch", unmatched, "none", shuttleengine.EventWaiting},
-		{"queue-operation absorbs the launch", absorbedByQueueOperation, nil, shuttleengine.EventStop},
-		{"queued_command attachment absorbs the launch", absorbedByAttachment, nil, shuttleengine.EventStop},
-		{"notification before the tool result absorbs nothing", notificationBeforeResult, nil, shuttleengine.EventWaiting},
-		{"non-list value falls back to the transcript", absorbedByQueueOperation, "none", shuttleengine.EventStop},
-		{"empty list wins over an unmatched launch", unmatched, []any{}, shuttleengine.EventStop},
-		{"empty list over an absorbed launch", absorbedByQueueOperation, []any{}, shuttleengine.EventStop},
-		{"non-running entry wins over an unmatched launch", unmatched, completed, shuttleengine.EventStop},
-		{"running entry waits over an absorbed launch", absorbedByQueueOperation, running, shuttleengine.EventWaiting},
+		{name: "absent key reads an unmatched launch", transcript: unmatched, want: shuttleengine.EventWaiting},
+		{name: "non-list value reads an unmatched launch", transcript: unmatched, tasks: "none", want: shuttleengine.EventWaiting},
+		{name: "queue-operation absorbs the launch", transcript: absorbedByQueueOperation, want: shuttleengine.EventStop},
+		{name: "queued_command attachment absorbs the launch", transcript: absorbedByAttachment, want: shuttleengine.EventStop},
+		{name: "user message notification absorbs the launch", transcript: absorbedByUserMessage, want: shuttleengine.EventStop},
+		{name: "notification before the tool result absorbs nothing", transcript: notificationBeforeResult, want: shuttleengine.EventWaiting},
+		{name: "non-list value falls back to the transcript", transcript: absorbedByQueueOperation, tasks: "none", want: shuttleengine.EventStop},
+		{name: "empty list wins over an unmatched launch", transcript: unmatched, tasks: []any{}, want: shuttleengine.EventStop},
+		{name: "empty list over an absorbed launch", transcript: absorbedByQueueOperation, tasks: []any{}, want: shuttleengine.EventStop},
+		{name: "non-running entry wins over an unmatched launch", transcript: unmatched, tasks: completed, want: shuttleengine.EventStop},
+		{name: "running entry waits over an absorbed launch", transcript: absorbedByQueueOperation, tasks: running, want: shuttleengine.EventWaiting},
+		{name: "no list and no transcript is a stop", want: shuttleengine.EventStop},
+		{name: "missing transcript is a stop", transcript: filepath.Join(t.TempDir(), "absent.jsonl"), want: shuttleengine.EventStop},
+		{
+			name: "running forks carry their description as the label",
+			tasks: []any{
+				map[string]any{"id": "a1", "type": "subagent", "status": "running", "description": "review the diff"},
+				map[string]any{"id": "a2", "type": "subagent", "status": "running"},
+			},
+			want: shuttleengine.EventWaiting,
+			wantOutstanding: []shuttleengine.BackgroundTask{
+				{Kind: shuttleengine.BackgroundFork, ID: "a1", Label: "review the diff", Signal: shuttleengine.SignalPayload},
+				{Kind: shuttleengine.BackgroundFork, ID: "a2", Signal: shuttleengine.SignalPayload},
+			},
+		},
+		{
+			name: "a shell entry's label falls back to its description then its id",
+			tasks: []any{
+				map[string]any{"id": "m1", "type": "monitor", "status": "running", "description": "watch logs"},
+				map[string]any{"id": "m2", "type": "monitor", "status": "running"},
+			},
+			want: shuttleengine.EventWaiting,
+			wantOutstanding: []shuttleengine.BackgroundTask{
+				{Kind: shuttleengine.BackgroundShell, ID: "m1", Label: "watch logs", Signal: shuttleengine.SignalPayload},
+				{Kind: shuttleengine.BackgroundShell, ID: "m2", Label: "m2", Signal: shuttleengine.SignalPayload},
+			},
+		},
+		{
+			name:            "the payload list is the whole list, each id once, and the transcript is unread",
+			transcript:      writeTranscript(t, agentLaunchTranscript),
+			tasks:           []any{shell, shell},
+			want:            shuttleengine.EventWaiting,
+			wantOutstanding: []shuttleengine.BackgroundTask{shellTask},
+		},
+		{
+			name:       "a transcript-only backgrounded Bash is a shell task",
+			transcript: writeTranscript(t, bashLaunchTranscript),
+			want:       shuttleengine.EventWaiting,
+			wantOutstanding: []shuttleengine.BackgroundTask{
+				{Kind: shuttleengine.BackgroundShell, ID: "bqx98765", Label: "sleep 99", Signal: shuttleengine.SignalTranscript},
+			},
+		},
+		{
+			name:       "a fork launched without run_in_background is outstanding",
+			transcript: writeTranscript(t, forkLaunchTranscript),
+			want:       shuttleengine.EventWaiting,
+			wantOutstanding: []shuttleengine.BackgroundTask{
+				{Kind: shuttleengine.BackgroundFork, ID: "a5e3629456cc7489a", Signal: shuttleengine.SignalTranscript},
+			},
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			ev := parseOneKind(t, stopLine(t, tc.transcript, tc.tasks))
-			if ev.Kind != tc.want {
-				t.Fatalf("kind = %v, want %v", ev.Kind, tc.want)
+			if ev.Kind != tc.want || ev.Message != "waiting on it" {
+				t.Fatalf("kind = %v, Message = %q; want %v carrying the payload's message", ev.Kind, ev.Message, tc.want)
+			}
+			if tc.want == shuttleengine.EventStop && ev.Outstanding != nil {
+				t.Errorf("Outstanding = %+v; want none on a stop", ev.Outstanding)
+			}
+			if tc.wantOutstanding != nil && !reflect.DeepEqual(ev.Outstanding, tc.wantOutstanding) {
+				t.Errorf("Outstanding = %+v; want %+v", ev.Outstanding, tc.wantOutstanding)
 			}
 		})
 	}
 }
 
-func TestParseEvents_MatchingTaskNotificationIsStop(t *testing.T) {
-	tiergate.Require(t, 0)
-	path := writeBgTranscript(t, monitorLaunchTranscript+taskNotification)
-	ev := parseOneKind(t, stopLine(t, path, nil))
-	if ev.Kind != shuttleengine.EventStop {
-		t.Fatalf("kind = %v, want EventStop", ev.Kind)
-	}
-}
-
-func TestParseEvents_MissingTranscriptIsStop(t *testing.T) {
-	tiergate.Require(t, 0)
-	ev := parseOneKind(t, stopLine(t, filepath.Join(t.TempDir(), "absent.jsonl"), nil))
-	if ev.Kind != shuttleengine.EventStop {
-		t.Fatalf("kind = %v, want EventStop", ev.Kind)
-	}
-}
-
 func TestTranscriptHasUnmatchedLaunch_BashAndAgentLaunches(t *testing.T) {
 	tiergate.Require(t, 0)
-	bash := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_b","name":"Bash","input":{"command":"sleep 99","run_in_background":true}}]}}
-{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_b","content":"Command running in background with ID: bqx98765"}]}}
-`
+	bash := bashLaunchTranscript
 	got := transcriptHasUnmatchedLaunch([]byte(bash))
 	wantBash := shuttleengine.BackgroundTask{Kind: shuttleengine.BackgroundShell, ID: "bqx98765", Label: "sleep 99", Signal: shuttleengine.SignalTranscript}
 	if len(got) != 1 || got[0] != wantBash {
@@ -164,9 +166,7 @@ func TestTranscriptHasUnmatchedLaunch_BashAndAgentLaunches(t *testing.T) {
 		t.Errorf("foreground Bash is not a background launch, got %+v", got)
 	}
 
-	agent := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_a","name":"Agent","input":{"run_in_background":true}}]}}
-{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_a","content":"async launched"}]},"toolUseResult":{"agentId":"agent7654321"}}
-`
+	agent := agentLaunchTranscript
 	got = transcriptHasUnmatchedLaunch([]byte(agent))
 	wantAgent := shuttleengine.BackgroundTask{Kind: shuttleengine.BackgroundFork, ID: "agent7654321", Signal: shuttleengine.SignalTranscript}
 	if len(got) != 1 || got[0] != wantAgent {
@@ -235,90 +235,5 @@ func TestOutstandingForks(t *testing.T) {
 				t.Errorf("OutstandingForks() = %+v; want %+v", got, tt.want)
 			}
 		})
-	}
-}
-
-// TestParseEvents_StopWithoutTaskListReadsBareForkLaunchAsWaiting pins one case:
-// a Stop payload with no background_tasks list reads a fork launched without run_in_background as outstanding work.
-func TestParseEvents_StopWithoutTaskListReadsBareForkLaunchAsWaiting(t *testing.T) {
-	tiergate.Require(t, 0)
-	ev := parseOneKind(t, stopLine(t, writeBgTranscript(t, forkLaunchTranscript), nil))
-	want := []shuttleengine.BackgroundTask{{Kind: shuttleengine.BackgroundFork, ID: "a5e3629456cc7489a", Signal: shuttleengine.SignalTranscript}}
-	if ev.Kind != shuttleengine.EventWaiting || !reflect.DeepEqual(ev.Outstanding, want) {
-		t.Errorf("kind = %v, Outstanding = %+v, want EventWaiting with %+v", ev.Kind, ev.Outstanding, want)
-	}
-}
-
-func TestParseEvents_RunningShellEntryYieldsShellTask(t *testing.T) {
-	tiergate.Require(t, 0)
-	tasks := []any{map[string]any{"id": "bsh12345", "type": "shell", "status": "running", "command": "sleep 600"}}
-	ev := parseOneKind(t, stopLine(t, "", tasks))
-	want := []shuttleengine.BackgroundTask{{Kind: shuttleengine.BackgroundShell, ID: "bsh12345", Label: "sleep 600", Signal: shuttleengine.SignalPayload}}
-	if ev.Kind != shuttleengine.EventWaiting || !reflect.DeepEqual(ev.Outstanding, want) {
-		t.Errorf("kind = %v, Outstanding = %+v, want EventWaiting with %+v", ev.Kind, ev.Outstanding, want)
-	}
-}
-
-func TestParseEvents_RunningForkEntryCarriesDescriptionAsLabel(t *testing.T) {
-	tiergate.Require(t, 0)
-	tasks := []any{
-		map[string]any{"id": "a1", "type": "subagent", "status": "running", "description": "review the diff"},
-		map[string]any{"id": "a2", "type": "subagent", "status": "running"},
-	}
-	ev := parseOneKind(t, stopLine(t, "", tasks))
-	want := []shuttleengine.BackgroundTask{
-		{Kind: shuttleengine.BackgroundFork, ID: "a1", Label: "review the diff", Signal: shuttleengine.SignalPayload},
-		{Kind: shuttleengine.BackgroundFork, ID: "a2", Signal: shuttleengine.SignalPayload},
-	}
-	if ev.Kind != shuttleengine.EventWaiting || !reflect.DeepEqual(ev.Outstanding, want) {
-		t.Errorf("kind = %v, Outstanding = %+v, want EventWaiting with %+v", ev.Kind, ev.Outstanding, want)
-	}
-}
-
-func TestParseEvents_ShellEntryLabelFallsBackToDescriptionThenID(t *testing.T) {
-	tiergate.Require(t, 0)
-	tasks := []any{
-		map[string]any{"id": "m1", "type": "monitor", "status": "running", "description": "watch logs"},
-		map[string]any{"id": "m2", "type": "monitor", "status": "running"},
-	}
-	ev := parseOneKind(t, stopLine(t, "", tasks))
-	if len(ev.Outstanding) != 2 || ev.Outstanding[0].Label != "watch logs" || ev.Outstanding[1].Label != "m2" {
-		t.Errorf("Outstanding = %+v", ev.Outstanding)
-	}
-}
-
-func TestParseEvents_TranscriptOnlyBashYieldsShellTask(t *testing.T) {
-	tiergate.Require(t, 0)
-	bash := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_b","name":"Bash","input":{"command":"sleep 99","run_in_background":true}}]}}
-{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_b","content":"Command running in background with ID: bqx98765"}]}}
-`
-	ev := parseOneKind(t, stopLine(t, writeBgTranscript(t, bash), nil))
-	want := []shuttleengine.BackgroundTask{{Kind: shuttleengine.BackgroundShell, ID: "bqx98765", Label: "sleep 99", Signal: shuttleengine.SignalTranscript}}
-	if ev.Kind != shuttleengine.EventWaiting || !reflect.DeepEqual(ev.Outstanding, want) {
-		t.Errorf("kind = %v, Outstanding = %+v, want %+v", ev.Kind, ev.Outstanding, want)
-	}
-}
-
-func TestParseEvents_PayloadListIsTheWholeOutstandingListAndTranscriptIsUnread(t *testing.T) {
-	tiergate.Require(t, 0)
-	agent := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_a","name":"Agent","input":{"run_in_background":true}}]}}
-{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_a","content":"async launched"}]},"toolUseResult":{"agentId":"agent7654321"}}
-`
-	tasks := []any{
-		map[string]any{"id": "bsh12345", "type": "shell", "status": "running", "command": "sleep 600"},
-		map[string]any{"id": "bsh12345", "type": "shell", "status": "running", "command": "sleep 600"},
-	}
-	ev := parseOneKind(t, stopLine(t, writeBgTranscript(t, agent), tasks))
-	want := []shuttleengine.BackgroundTask{{Kind: shuttleengine.BackgroundShell, ID: "bsh12345", Label: "sleep 600", Signal: shuttleengine.SignalPayload}}
-	if !reflect.DeepEqual(ev.Outstanding, want) {
-		t.Errorf("Outstanding = %+v, want %+v", ev.Outstanding, want)
-	}
-}
-
-func TestParseEvents_StopWithNothingOutstandingCarriesNoList(t *testing.T) {
-	tiergate.Require(t, 0)
-	ev := parseOneKind(t, stopLine(t, "", nil))
-	if ev.Kind != shuttleengine.EventStop || ev.Outstanding != nil {
-		t.Errorf("kind = %v, Outstanding = %+v", ev.Kind, ev.Outstanding)
 	}
 }

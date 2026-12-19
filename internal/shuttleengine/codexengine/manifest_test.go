@@ -11,33 +11,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/heddleengine"
-	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// manifestItemsOf returns a record's items of the given channel and key, matched on channel and key alone.
-func manifestItemsOf(m shuttleengine.Manifest, channel shuttleengine.ManifestChannel, key string) []shuttleengine.ManifestItem {
-	var found []shuttleengine.ManifestItem
-	for _, item := range m.Items {
-		if item.Channel == channel && item.Key == key {
-			found = append(found, item)
-		}
-	}
-	return found
-}
-
-// shellRowNames returns the names of the shell guard rows hanging on sw, for a hub whose refuse list is empty.
-func shellRowNames(sw shellguard.Switch) []string {
-	var names []string
-	for _, row := range shellguard.Rows(foregroundPhrase, nil, shellguard.StrayLymDirs{}, langtable.Shipped(), langtable.Row{}) {
-		if row.Switch == sw {
-			names = append(names, row.Name)
-		}
-	}
-	return names
-}
 
 // TestPrepare_WritesTheManifest reads back the manifest Prepare writes for each kind of spec and checkout.
 // Every row holds the items its spec and config deliver and none of the items they do not.

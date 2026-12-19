@@ -5,7 +5,6 @@ package shuttleengine
 
 import (
 	"cmp"
-	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -16,27 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// reactingReed is a fake reed that runs react after each line typed into its pane, as the agent's answer to it.
-// Its first failSends sends fail before any line is typed.
-type reactingReed struct {
-	*echoReed
-
-	react     func()
-	failSends int
-}
-
-func (r *reactingReed) SendText(guid, text string, submit bool) error {
-	if r.failSends > 0 {
-		r.failSends--
-		return errors.New("pane busy")
-	}
-	if err := r.echoReed.SendText(guid, text, submit); err != nil {
-		return err
-	}
-	r.react()
-	return nil
-}
 
 func TestWait_APIErrorRetry(t *testing.T) {
 	tiergate.Require(t, 0)

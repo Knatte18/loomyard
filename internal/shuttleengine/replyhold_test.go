@@ -7,65 +7,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// scriptedReplyProbe is a reply probe whose answer a test changes between ticks.
-// It records the strands it was asked about.
-type scriptedReplyProbe struct {
-	mu      sync.Mutex
-	awaits  bool
-	err     error
-	strands []string
-}
-
-func (p *scriptedReplyProbe) probe(strand string) (bool, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.strands = append(p.strands, strand)
-	return p.awaits, p.err
-}
-
-func (p *scriptedReplyProbe) set(awaits bool) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.awaits = awaits
-}
-
-func (p *scriptedReplyProbe) asked() []string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return slices.Clone(p.strands)
-}
-
-// busyPaneReed is a fakeReed whose pane reads mid-turn while busy is set.
-// Otherwise the pane reads idle and shows the last text typed into it, so a send confirms.
-type busyPaneReed struct {
-	*fakeReed
-	busy atomic.Bool
-}
-
-func (r *busyPaneReed) CapturePane(string) (string, error) {
-	if r.busy.Load() {
-		return "RUNNING", nil
-	}
-	r.fakeReed.mu.Lock()
-	defer r.fakeReed.mu.Unlock()
-	typed := ""
-	if n := len(r.fakeReed.SendTextCalls); n > 0 {
-		typed = r.fakeReed.SendTextCalls[n-1].Text
-	}
-	return "IDLE\n" + typed, nil
-}
-
-var _ ReedOps = (*busyPaneReed)(nil)
 
 // replyHoldRun is a run waiting on one seeded turn end while its strand awaits a reply.
 type replyHoldRun struct {

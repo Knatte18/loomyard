@@ -40,7 +40,8 @@ func TestParseEvents_LenientFixture(t *testing.T) {
 	if events[1].Message != "second message" {
 		t.Errorf("events[1].Message = %q; want %q", events[1].Message, "second message")
 	}
-	wantRaw1 := `{"hook_event_name":"Stop","last_assistant_message":"second message","session_id":"s1"}`
+	// Raw keeps the line's surrounding whitespace, which the parse itself trims.
+	wantRaw1 := `  {"hook_event_name":"Stop","last_assistant_message":"second message","session_id":"s1"}  `
 	if !bytes.Equal(events[1].Raw, []byte(wantRaw1)) {
 		t.Errorf("events[1].Raw = %q; want %q", events[1].Raw, wantRaw1)
 	}
@@ -108,43 +109,12 @@ func TestParseEvents_PreToolUse_OtherToolSkipped(t *testing.T) {
 	}
 }
 
-// TestParseEvents_RawPreservesSurroundingWhitespace verifies that Raw carries the exact line bytes:
-// incidental leading and trailing whitespace stays in Raw, while ParseEvents trims a copy.
-// The trimmed copy serves the blank-line check and the JSON parse.
-func TestParseEvents_RawPreservesSurroundingWhitespace(t *testing.T) {
-	tiergate.Require(t, 0)
-	c := New()
-	const line = `  {"hook_event_name":"Stop","last_assistant_message":"padded"}  `
-	events, err := c.ParseEvents([]byte(line))
-	if err != nil {
-		t.Fatalf("ParseEvents() error: %v", err)
-	}
-	if len(events) != 1 {
-		t.Fatalf("ParseEvents() returned %d events; want 1", len(events))
-	}
-	if !bytes.Equal(events[0].Raw, []byte(line)) {
-		t.Errorf("events[0].Raw = %q; want the untrimmed original line %q", events[0].Raw, line)
-	}
-}
-
-func TestParseEvents_EmptyInput(t *testing.T) {
-	tiergate.Require(t, 0)
-	c := New()
-	events, err := c.ParseEvents([]byte(""))
-	if err != nil {
-		t.Fatalf("ParseEvents() error: %v", err)
-	}
-	if len(events) != 0 {
-		t.Errorf("ParseEvents(\"\") = %v; want empty", events)
-	}
-}
-
 // fixtureJSONL mirrors a Stop-hook events.jsonl that holds two valid Stop events.
 // A garbage line simulates a partial or truncated append;
 // a non-Stop event and a blank line sit between the two Stop events.
+// The second Stop line carries leading and trailing whitespace.
 const fixtureJSONL = `{"hook_event_name":"Stop","last_assistant_message":"first message","session_id":"s1"}
 {this is not valid json
 {"hook_event_name":"SessionStart","session_id":"s1"}
 
-{"hook_event_name":"Stop","last_assistant_message":"second message","session_id":"s1"}
-`
+` + `  {"hook_event_name":"Stop","last_assistant_message":"second message","session_id":"s1"}  ` + "\n"

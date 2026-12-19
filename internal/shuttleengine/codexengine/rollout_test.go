@@ -3,33 +3,12 @@
 package codexengine
 
 import (
-	"path/filepath"
-	"strconv"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// rolloutLine returns one event_msg line of a rollout at timestamp, its payload the JSON object body payload.
-func rolloutLine(timestamp, payload string) string {
-	return `{"timestamp":"` + timestamp + `","type":"event_msg","payload":{` + payload + `}}`
-}
-
-// tokenCountLine returns a token_count line whose latest call totals total tokens.
-func tokenCountLine(timestamp string, total int) string {
-	return rolloutLine(timestamp, `"type":"token_count","info":{"total_token_usage":{"input_tokens":99999,"total_tokens":99999},"last_token_usage":{"input_tokens":13866,"cached_input_tokens":11392,"output_tokens":5,"total_tokens":`+strconv.Itoa(total)+`},"model_context_window":258400},"rate_limits":{"limit_id":"codex"}`)
-}
-
-// writeRollout writes lines as a rollout file and returns its path.
-func writeRollout(t *testing.T, lines ...string) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "rollout.jsonl")
-	writeFile(t, path, strings.Join(lines, "\n")+"\n")
-	return path
-}
 
 // TestTurnStartInterrupt pins the interrupt reading.
 // A newest turn_aborted of the turn reads interrupted at its time.

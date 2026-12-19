@@ -10,8 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,40 +34,6 @@ func (c *frozenClock) Now() time.Time      { return c.now }
 func (c *frozenClock) Sleep(time.Duration) {}
 
 var _ Clock = (*frozenClock)(nil)
-
-// flakyStatusReed embeds *fakeReed and overrides Status to return a scripted error for its first failFirst calls.
-// Later calls delegate to the embedded fakeReed.Status.
-// The retry-cap tests use it to script a bounded run of transient reed.Status failures.
-type flakyStatusReed struct {
-	*fakeReed
-	// passFirst is how many Status calls answer from the embedded reed before the failures begin.
-	passFirst int
-	failFirst int
-	calls     int
-	err       error
-}
-
-func (r *flakyStatusReed) Status() (reedengine.StatusResult, error) {
-	r.calls++
-	if r.calls > r.passFirst && r.calls <= r.passFirst+r.failFirst {
-		return reedengine.StatusResult{}, r.err
-	}
-	return r.fakeReed.Status()
-}
-
-var _ ReedOps = (*flakyStatusReed)(nil)
-
-// undismissableEngine embeds *fakeEngine and overrides TrustDismissSequence to return no inputs.
-// It models an engine that cannot locate the gate's accepting option.
-type undismissableEngine struct {
-	*fakeEngine
-}
-
-func (e *undismissableEngine) TrustDismissSequence(capture string) []PaneInput {
-	return nil
-}
-
-var _ Engine = (*undismissableEngine)(nil)
 
 // seedStartupFakes seeds reed.AddStrandResult and engine.PrepareLaunch when they are still zero,
 // so a test that has already scripted its own values is left alone.
@@ -108,63 +74,6 @@ func runDirsUnder(t *testing.T, root string) []string {
 		}
 	}
 	return dirs
-}
-
-// TestStartup_TrustPromptThenReady covers the readiness path that also dismisses a trust gate along the way.
-// It is driven through the real Start/StartGated flow.
-// A handle is returned once StartupReady lands, run.json records Started/running,
-// and the capture handed to TrustDismissSequence is the one Startup classified StartupTrustPrompt from.
-//
-//testtiming:keep pins trust-gate dismissal through the real Start flow: the Enter key, the capture handed to the engine, the persisted Started and running Outcome, and the logged dismissal
-func TestStartup_TrustPromptThenReady(t *testing.T) {
-	tiergate.Require(t, 0)
-	const gateCapture = "❯ No, exit\n  Yes, I trust this folder"
-	reed := &fakeReed{
-		StatusQueue:  []reedengine.StatusResult{{Strands: []reedengine.StrandStatus{{GUID: "strand-1", PaneID: "%1", Live: true}}}},
-		CaptureQueue: []string{"", gateCapture},
-	}
-	engine := &fakeEngine{StartupScript: []StartupState{StartupPending, StartupTrustPrompt, StartupReady}}
-	fc := newFakeClock(time.Now())
-	seedStartupFakes(reed, engine)
-	runner := newFixture(t, reed, engine, withConfig(fastConfig), withClock(fc)).Runner
-
-	outputFile := filepath.Join(t.TempDir(), "out.md")
-	buf := logcapture.CaptureVerbose(t)
-	run, err := runner.StartGated(Spec{Prompt: "x", OutputFiles: []string{outputFile}}, GateSpec{})
-	if err != nil {
-		t.Fatalf("StartGated() error = %v; want nil", err)
-	}
-	if run == nil {
-		t.Fatal("StartGated() returned a nil run")
-	}
-
-	foundEnter := false
-	for _, c := range reed.SendKeyCalls {
-		if c.GUID == "strand-1" && c.Key == "Enter" {
-			foundEnter = true
-		}
-	}
-	if !foundEnter {
-		t.Errorf("SendKey(strand-1, Enter) not recorded (trust dismiss), calls = %+v", reed.SendKeyCalls)
-	}
-	captures := engine.TrustDismissCaptures()
-	if len(captures) == 0 || captures[0] != gateCapture {
-		t.Errorf("TrustDismissCaptures() = %v; want [%q]", captures, gateCapture)
-	}
-
-	rs, found, err := loadRunState(run.RunDir())
-	if err != nil || !found {
-		t.Fatalf("loadRunState: found=%v err=%v", found, err)
-	}
-	if !rs.Started {
-		t.Errorf("loadRunState().Started = false; want true")
-	}
-	if rs.Outcome != runOutcomeRunning {
-		t.Errorf("loadRunState().Outcome = %q; want %q", rs.Outcome, runOutcomeRunning)
-	}
-	if !strings.Contains(buf.String(), "shuttle: dismissed startup gate") {
-		t.Errorf("logger output = %q; want it to contain %q", buf.String(), "shuttle: dismissed startup gate")
-	}
 }
 
 // TestStartup_NeedsSessionStartLine covers the startup criterion of a launch that records session starts.
@@ -625,35 +534,6 @@ func TestStartupCaptureExcerpt(t *testing.T) {
 	}
 }
 
-// keyTimesReed records the clock time of every SendKey call and fails the calls whose key is failKey, after recording them.
-type keyTimesReed struct {
-	*fakeReed
-	clock   Clock
-	failKey string
-	times   []time.Time
-}
-
-func (r *keyTimesReed) SendKey(guid, key string) error {
-	r.times = append(r.times, r.clock.Now())
-	if key == r.failKey {
-		return errors.New("tmux: send-keys failed")
-	}
-	return r.fakeReed.SendKey(guid, key)
-}
-
-var _ ReedOps = (*keyTimesReed)(nil)
-
-// twoKeyEngine embeds *fakeEngine and overrides TrustDismissSequence to return a two-key dismissal.
-type twoKeyEngine struct {
-	*fakeEngine
-}
-
-func (e *twoKeyEngine) TrustDismissSequence(string) []PaneInput {
-	return []PaneInput{{Key: "Enter"}, {Key: "Down"}}
-}
-
-var _ Engine = (*twoKeyEngine)(nil)
-
 // TestStartup_GateNeverClearsUntilWindowExpires covers a startup gate that never clears:
 // the startup window expires with a not-ready teardown.
 // Each row pins the virtual times of the gate's dismissals, at most one play per dismissal gap.
@@ -700,7 +580,7 @@ func TestStartup_GateNeverClearsUntilWindowExpires(t *testing.T) {
 			cfg:      shortStartupConfig,
 			captures: []string{"❯ No, exit\n  Yes, I trust this folder"},
 			engine: func() Engine {
-				return &undismissableEngine{fakeEngine: &fakeEngine{StartupScript: []StartupState{StartupTrustPrompt}}}
+				return &fakeEngine{StartupScript: []StartupState{StartupTrustPrompt}, TrustDismissInputs: []PaneInput{}}
 			},
 		},
 		{
@@ -724,7 +604,7 @@ func TestStartup_GateNeverClearsUntilWindowExpires(t *testing.T) {
 			cfg:      startupGateConfig,
 			captures: distinctCaptures(),
 			engine: func() Engine {
-				return &twoKeyEngine{fakeEngine: &fakeEngine{StartupScript: []StartupState{StartupTrustPrompt}}}
+				return &fakeEngine{StartupScript: []StartupState{StartupTrustPrompt}, TrustDismissInputs: []PaneInput{{Key: "Enter"}, {Key: "Down"}}}
 			},
 			failKey:        "Down",
 			wantKeyOffsets: twice(perGap),
@@ -802,19 +682,19 @@ func TestStartup_HandleReturned(t *testing.T) {
 			name: "one transient status error then ready",
 			build: func(t *testing.T, outputFile string) (*Runner, *fakeReed) {
 				inner := &fakeReed{StatusQueue: liveStatusQueue(), AddStrandResult: reedengine.Strand{GUID: "strand-1"}}
-				reed := &flakyStatusReed{fakeReed: inner, failFirst: 1, err: errors.New("reed status: transient")}
+				inner.StatusErrQueue = []error{errors.New("reed status: transient")}
 				engine := &fakeEngine{StartupScript: []StartupState{StartupReady}, PrepareLaunch: Launch{Cmd: "cmd", SessionID: "session-1"}}
 				fc := newFakeClock(time.Now())
-				return newFixture(t, reed, engine, withConfig(fastConfig), withClock(fc)).Runner, inner
+				return newFixture(t, inner, engine, withConfig(fastConfig), withClock(fc)).Runner, inner
 			},
 		},
 		{
 			name: "status errors exhaust the retry cap with the output file present",
 			build: func(t *testing.T, outputFile string) (*Runner, *fakeReed) {
 				inner := &fakeReed{AddStrandResult: reedengine.Strand{GUID: "strand-1"}}
-				reed := &flakyStatusReed{fakeReed: inner, failFirst: maxStatusRetries + 5, err: errors.New("reed status: unavailable")}
+				inner.StatusErrQueue = slices.Repeat([]error{errors.New("reed status: unavailable")}, maxStatusRetries+5)
 				engine := &fakeEngine{PrepareLaunch: Launch{Cmd: "cmd", SessionID: "session-1"}}
-				runner := newFixture(t, reed, engine, withConfig(fastConfig)).Runner
+				runner := newFixture(t, inner, engine, withConfig(fastConfig)).Runner
 				runner.clock = &multiStepClock{fakeClock: newFakeClock(time.Now()), steps: []func(){
 					func() { touchOutputFile(t, outputFile) },
 				}}
@@ -852,17 +732,6 @@ func TestStartup_HandleReturned(t *testing.T) {
 			}
 		})
 	}
-}
-
-// startupCheckEngine is a fakeEngine that counts its checks after startup.
-type startupCheckEngine struct {
-	*fakeEngine
-	checks atomic.Int32
-}
-
-// CheckAfterStartup counts one check.
-func (e *startupCheckEngine) CheckAfterStartup() {
-	e.checks.Add(1)
 }
 
 // TestStartup_ChecksAfterStartup pins that a start whose provider came up runs the engine's check after startup once;
@@ -1092,7 +961,8 @@ func TestStartup_MechanismFailure(t *testing.T) {
 			name: "status errors exhaust the retry cap",
 			build: func() (ReedOps, *fakeReed) {
 				inner := &fakeReed{AddStrandResult: reedengine.Strand{GUID: "strand-1"}}
-				return &flakyStatusReed{fakeReed: inner, failFirst: maxStatusRetries, err: scriptedErr}, inner
+				inner.StatusErrQueue = slices.Repeat([]error{scriptedErr}, maxStatusRetries)
+				return inner, inner
 			},
 			wantErr: scriptedErr,
 		},
@@ -1104,7 +974,8 @@ func TestStartup_MechanismFailure(t *testing.T) {
 					StatusQueue:     []reedengine.StatusResult{{Strands: []reedengine.StrandStatus{{GUID: "strand-1", PaneID: "%1", Live: true}}}},
 					CaptureQueue:    []string{"still booting..."},
 				}
-				return &flakyStatusReed{fakeReed: inner, passFirst: 1, failFirst: maxStatusRetries, err: scriptedErr}, inner
+				inner.StatusErrQueue = append([]error{nil}, slices.Repeat([]error{scriptedErr}, maxStatusRetries)...)
+				return inner, inner
 			},
 			wantErr: scriptedErr,
 		},
@@ -2256,89 +2127,6 @@ func TestStartup_SkillsRefusedWithoutSkillLoader(t *testing.T) {
 	}
 }
 
-// startSendEngine is skillFakeEngine plus the idle reading, an input-box reader and session signals;
-// so start's sends can be made busy or unlandable.
-// IdleSession answers idle for every capture, InputBoxText answers box and runs onRead first;
-// "START" is a turn start.
-type startSendEngine struct {
-	*skillFakeEngine
-
-	idle bool
-	// idleWhen, when set, answers the idle reading in place of idle.
-	idleWhen func() bool
-	box      string
-	onRead   func()
-}
-
-func (e *startSendEngine) ContextTokens(Event) ContextReading { return ContextReading{} }
-func (e *startSendEngine) CompactedSince(Event, time.Time) (CompactionBoundary, bool) {
-	return CompactionBoundary{}, false
-}
-func (e *startSendEngine) IdleSession(string) bool {
-	if e.idleWhen != nil {
-		return e.idleWhen()
-	}
-	return e.idle
-}
-func (e *startSendEngine) PaneTooShort(string) bool                  { return false }
-func (e *startSendEngine) ClearSessionSequence() []PaneInput         { return nil }
-func (e *startSendEngine) ReloadPluginsSequence() []PaneInput        { return nil }
-func (e *startSendEngine) CompactSessionSequence(string) []PaneInput { return nil }
-func (e *startSendEngine) SubmitSettle() time.Duration               { return 100 * time.Millisecond }
-func (e *startSendEngine) TypeSequence(text string) []PaneInput      { return []PaneInput{{Text: text}} }
-func (e *startSendEngine) InputBoxText(string) (text string, ok bool) {
-	if e.onRead != nil {
-		e.onRead()
-	}
-	return e.box, true
-}
-func (e *startSendEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
-	var signals []SessionSignal
-	for _, line := range strings.Split(string(data), "\n") {
-		if strings.TrimSpace(line) == "START" {
-			signals = append(signals, SessionSignal{Kind: SessionSignalTurnStart})
-		}
-	}
-	return signals, len(data)
-}
-
-var (
-	_ SessionCycler       = (*startSendEngine)(nil)
-	_ InputBoxReader      = (*startSendEngine)(nil)
-	_ SessionSignalParser = (*startSendEngine)(nil)
-)
-
-// startPasteEngine is a startSendEngine that takes pastes, whose Enter submits them.
-type startPasteEngine struct {
-	*startSendEngine
-}
-
-func (e *startPasteEngine) PasteSubmits() bool                   { return true }
-func (e *startPasteEngine) OwnPastePlaceholder(_, _ string) bool { return false }
-
-// brokenRunRecordReed is a skillReed that, once a load turn is typed, replaces run.json with a non-empty directory,
-// so the next save of the record fails.
-type brokenRunRecordReed struct {
-	*skillReed
-}
-
-func (r *brokenRunRecordReed) SendText(guid, text string, submit bool) error {
-	if err := r.skillReed.SendText(guid, text, submit); err != nil {
-		return err
-	}
-	if !strings.HasPrefix(text, "LOAD:") {
-		return nil
-	}
-	record := filepath.Join(filepath.Dir(r.EventsPath()), runStateFileName)
-	if err := os.Remove(record); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Join(record, "blocker"), 0o755); err != nil {
-		return err
-	}
-	return nil
-}
-
 // TestStartup_SendFailuresTearDown pins that a send failing past AddStrand tears the run down as not started:
 // the error wraps ErrNotStarted and the send's own sentinel, the strand is removed and the record reads died.
 // A failed prompt delivery saves the pane at the failure as the startup capture.
@@ -2609,57 +2397,6 @@ func TestStartup_SendFailuresTearDown(t *testing.T) {
 	}
 }
 
-// styledStartSendEngine is a startSendEngine whose box reading judges a styled capture, which it takes as plain as it is.
-type styledStartSendEngine struct {
-	*startSendEngine
-}
-
-func (e *styledStartSendEngine) PlainBoxCapture(styled string) string { return styled }
-
-var _ StyledBoxReader = (*styledStartSendEngine)(nil)
-
-// captureReed is a skillReed whose captures a row scripts.
-// A non-empty styled is what CapturePaneStyled answers.
-// A plain capture fails once the clock has reached a non-zero failFrom.
-type captureReed struct {
-	*skillReed
-	styled   string
-	clock    Clock
-	failFrom time.Time
-}
-
-func (r *captureReed) CapturePane(guid string) (string, error) {
-	if !r.failFrom.IsZero() && !r.clock.Now().Before(r.failFrom) {
-		return "", errors.New("pane gone")
-	}
-	return r.skillReed.CapturePane(guid)
-}
-
-func (r *captureReed) CapturePaneStyled(guid string) (string, error) {
-	if r.styled != "" {
-		return r.styled, nil
-	}
-	return r.skillReed.CapturePaneStyled(guid)
-}
-
-// promptTurnStartReed is a skillReed whose typed prompt starts a turn when turnStarts is set.
-// The turn start is what a provider's hook records on submit.
-type promptTurnStartReed struct {
-	*skillReed
-	prompt     string
-	turnStarts bool
-}
-
-func (r *promptTurnStartReed) SendText(guid, text string, submit bool) error {
-	if err := r.skillReed.SendText(guid, text, submit); err != nil {
-		return err
-	}
-	if r.turnStarts && text == r.prompt {
-		return r.appendEvents("START\n")
-	}
-	return nil
-}
-
 // TestStart_RetypesAPromptLineThatStartedNoTurn pins the lost-prompt retype of a fresh start:
 // the prompt line a start typed that no turn start follows within the submit window is typed once more.
 // Wait does so while the run waits.
@@ -2713,20 +2450,6 @@ func TestStart_RetypesAPromptLineThatStartedNoTurn(t *testing.T) {
 	}
 }
 
-// pausingReed is a skillReed that runs onAddStrand right after it adds the strand.
-type pausingReed struct {
-	*skillReed
-	onAddStrand func()
-}
-
-func (r *pausingReed) AddStrand(spec reedengine.AddSpec) (reedengine.Strand, error) {
-	strand, err := r.skillReed.AddStrand(spec)
-	if err == nil {
-		r.onAddStrand()
-	}
-	return strand, err
-}
-
 // TestStart_PromptSendWaitsOutAPauseLongerThanTheRunTimeout pins the pause rule of a start's prompt send.
 // A pause landing after the strand is added does not count against the run's timeout.
 // The start types its prompt once the pause lifts, and returns the run.
@@ -2762,8 +2485,8 @@ func TestStart_PromptSendWaitsOutAPauseLongerThanTheRunTimeout(t *testing.T) {
 		idle: true,
 	}
 	skills := &skillReed{fakeReed: base, Hangs: map[int]bool{}, Dies: map[int]bool{}}
-	reed := &pausingReed{skillReed: skills, onAddStrand: func() { addLiveEntry(t, recordPath, pauserecord.ScopeHub, fc.Now()) }}
-	fx := newFixture(t, reed, engine, withConfig(fastConfig), withClock(clock))
+	base.OnAddStrand = func() { addLiveEntry(t, recordPath, pauserecord.ScopeHub, fc.Now()) }
+	fx := newFixture(t, skills, engine, withConfig(fastConfig), withClock(clock))
 	fx.Runner.SetPause(pauserecord.Geometry{RecordPath: recordPath, Slug: "slug"})
 	skills.EventsPath = func() string { return filepath.Join(soleStartupRunDir(t, fastConfig, fx.Anchor), eventsFileName) }
 
@@ -2821,7 +2544,7 @@ func TestRunner_AcceptStartupGate(t *testing.T) {
 			second := &fakeEngine{StartupScript: []StartupState{tt.startup}}
 			var engine Engine = first
 			if tt.undismissable {
-				engine = &undismissableEngine{fakeEngine: first}
+				first.TrustDismissInputs = []PaneInput{}
 			}
 			handler := first
 			opts := []fixtureOpt{withStrand("strand-1")}

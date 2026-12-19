@@ -1,6 +1,7 @@
-// hookcmd_integration_test.go runs the recording hook commands settings.go builds under `sh`.
-// It pins what each appends to the events file, and that rendered deny commands grep each pattern as written.
-// It also pins that the python guard asks lym whether the hub allows Python before it denies.
+//go:build !windows
+
+// hookcmd_integration_test.go runs each shell command the engine renders under the shell it is written for:
+// the hook, deny, status line and plugin hook commands under `sh`, and the env file content under `bash`.
 // The deny pattern tables live with the shell guard rows in `internal/shellguard`.
 
 package claudeengine
@@ -15,13 +16,18 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -88,149 +94,67 @@ func runHookCommand(t *testing.T, command, stdin string, env []string) (stdout s
 	return "", -1
 }
 
-// paddedPayload marshals fields plus a padding field sized so the line is exactly size bytes.
-func paddedPayload(t *testing.T, fields map[string]any, size int) string {
+// writeExecutable writes content to path as an executable file, creating its directory.
+func writeExecutable(t *testing.T, path, content string) {
 	t.Helper()
-	fields["padding"] = ""
-	base, err := json.Marshal(fields)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+}
+
+// makeDirs creates each of dirs and its parents.
+func makeDirs(t *testing.T, dirs ...string) {
+	t.Helper()
+	for _, dir := range dirs {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// toolPayload returns the PreToolUse payload of a call of tool with input, its text left unescaped.
+func toolPayload(t *testing.T, tool string, input map[string]any) string {
+	t.Helper()
+	var payload bytes.Buffer
+	encoder := json.NewEncoder(&payload)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(map[string]any{"tool_name": tool, "tool_input": input}); err != nil {
+		t.Fatal(err)
+	}
+	return payload.String()
+}
+
+// requireStampedPayload fails unless file is a stamp line naming hook, then payload byte for byte and a newline.
+func requireStampedPayload(t *testing.T, file []byte, hook, payload string) {
+	t.Helper()
+	stampLine, rest, found := strings.Cut(string(file), "\n")
+	var stamp map[string]string
+	if !found || rest != payload+"\n" || json.Unmarshal([]byte(stampLine), &stamp) != nil || stamp["lym_stamp"] != hook {
+		t.Fatalf("events file = %d bytes, first line %q; want the %s stamp line, then the %d-byte payload and a newline", len(file), stampLine, hook, len(payload))
+	}
+}
+
+// requireParsesAsPayload fails unless ParseEvents reads file as the one event it reads from payload alone.
+func requireParsesAsPayload(t *testing.T, file []byte, payload string) {
+	t.Helper()
+	claude := &Claude{}
+	fromFile, err := claude.ParseEvents(file)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fields["padding"] = strings.Repeat("x", size-len(base))
-	line, err := json.Marshal(fields)
+	fromPayload, err := claude.ParseEvents([]byte(payload))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(line) != size {
-		t.Fatalf("payload is %d bytes; want %d", len(line), size)
+	if len(fromPayload) != 1 || !reflect.DeepEqual(fromFile, fromPayload) {
+		t.Errorf("ParseEvents over the file = %+v; want the payload's %+v", fromFile, fromPayload)
 	}
-	return string(line)
 }
 
-// TestRecordingHooks_AppendStampThenPayload runs the recording hooks' commands under sh with a payload on stdin.
-// The Stop and ask record commands append a stamp line naming their hook, then the payload byte for byte.
-// ParseEvents reads the file as it reads the payload alone.
-// ParseSessionSignals pairs the payload with the stamp's time.
-// A failing `date` still appends the payload, with no time.
-// The other hooks exit 0, and the Stop and ask record commands exit 1, when the events file cannot be written.
-// No recording hook writes to standard output.
-func TestRecordingHooks_AppendStampThenPayload(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	const payloadSize = 20000
-	realEnv := os.Environ()
-
-	roundTrips := []struct {
-		hook    string
-		stamped string
-		fields  map[string]any
-	}{
-		{"Stop", "Stop", map[string]any{"hook_event_name": "Stop", "session_id": "s1", "last_assistant_message": "done"}},
-		{"AskUserQuestion", "PreToolUse", map[string]any{
-			"hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "AskUserQuestion",
-			"tool_input": map[string]any{"questions": []any{map[string]any{"question": "which?"}}},
-		}},
-	}
-	for _, tt := range roundTrips {
-		t.Run(tt.hook+"_round_trip", func(t *testing.T) {
-			t.Parallel()
-
-			eventsPath := filepath.Join(t.TempDir(), "events.jsonl")
-			command := recordingHookCommands(t, eventsPath)[tt.hook]
-			payload := paddedPayload(t, tt.fields, payloadSize)
-
-			before := time.Now().UTC().Truncate(time.Second)
-			stdout, exitCode := runHookCommand(t, command, payload, realEnv)
-			after := time.Now().UTC()
-			if stdout != "" || exitCode != 0 {
-				t.Fatalf("hook stdout = %q, exit = %d; want no output and exit 0", stdout, exitCode)
-			}
-
-			file, err := os.ReadFile(eventsPath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			stampLine, rest, found := strings.Cut(string(file), "\n")
-			if !found || rest != payload+"\n" {
-				t.Fatalf("events file = %d bytes; want a stamp line then the %d-byte payload and a newline", len(file), payloadSize)
-			}
-			var stamp map[string]string
-			if err := json.Unmarshal([]byte(stampLine), &stamp); err != nil || stamp["lym_stamp"] != tt.stamped {
-				t.Fatalf("stamp line = %q (err %v); want it to name %q", stampLine, err, tt.stamped)
-			}
-
-			claude := &Claude{}
-			fromFile, err := claude.ParseEvents(file)
-			if err != nil {
-				t.Fatal(err)
-			}
-			fromPayload, err := claude.ParseEvents([]byte(payload))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(fromPayload) != 1 || !reflect.DeepEqual(fromFile, fromPayload) {
-				t.Errorf("ParseEvents over the file = %+v; want the payload's %+v", fromFile, fromPayload)
-			}
-
-			signals, _ := claude.ParseSessionSignals(file)
-			if len(signals) != 1 || signals[0].At.Before(before) || signals[0].At.After(after) {
-				t.Errorf("signals = %+v; want one signal timed between %v and %v", signals, before, after)
-			}
-		})
-	}
-
-	t.Run("failing_date_still_appends_the_payload_with_no_time", func(t *testing.T) {
-		t.Parallel()
-
-		binDir := t.TempDir()
-		catPath, err := exec.LookPath("cat")
-		if err != nil {
-			t.Fatalf("cat not found: %v", err)
-		}
-		if err := os.Symlink(catPath, filepath.Join(binDir, "cat")); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(binDir, "date"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-
-		eventsPath := filepath.Join(t.TempDir(), "events.jsonl")
-		payload := paddedPayload(t, map[string]any{"hook_event_name": "Stop", "session_id": "s1"}, 200)
-		stdout, exitCode := runHookCommand(t, recordingHookCommands(t, eventsPath)["Stop"], payload, []string{"PATH=" + binDir})
-		if stdout != "" || exitCode != 0 {
-			t.Fatalf("hook stdout = %q, exit = %d; want no output and exit 0", stdout, exitCode)
-		}
-		file, err := os.ReadFile(eventsPath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.HasSuffix(string(file), "\n"+payload+"\n") {
-			t.Fatalf("events file = %q; want it to end with the payload", file)
-		}
-		signals, _ := (&Claude{}).ParseSessionSignals(file)
-		if len(signals) != 1 || !signals[0].At.IsZero() {
-			t.Errorf("signals = %+v; want one signal with a zero time", signals)
-		}
-	})
-
-	t.Run("unwritable_events_file", func(t *testing.T) {
-		t.Parallel()
-
-		eventsPath := filepath.Join(t.TempDir(), "missing-dir", "events.jsonl")
-		commands := recordingHookCommands(t, eventsPath)
-		// The failing exit status is the shell's own redirection failure: 1 under bash, 2 under dash.
-		wantFailure := map[string]bool{"Stop": true, "AskUserQuestion": true, "UserPromptSubmit": false, "StopFailure": false, "Notification": false, "SessionEnd": false}
-		for hook, wantFails := range wantFailure {
-			stdout, exitCode := runHookCommand(t, commands[hook], `{"hook_event_name":"x"}`, realEnv)
-			if stdout != "" || (exitCode != 0) != wantFails {
-				t.Errorf("%s hook stdout = %q, exit = %d; want no output and failure = %v", hook, stdout, exitCode, wantFails)
-			}
-		}
-	})
-}
-
-// turnHookFixture is the directory tree and stub scripts the turn hook tests run the composed commands against.
+// turnHookFixture is the directory tree and stub scripts the turn hook rows run the composed commands against.
 // The stub turn hook records its working directory and arguments, and its standard input, then prints and fails as told.
 // The stub `lym` stands in for creel's mail command.
 type turnHookFixture struct {
@@ -241,35 +165,32 @@ type turnHookFixture struct {
 
 const turnHookStrandName = "ly:turn-hook:driver"
 
-// newTurnHookFixture lays out the fixture under a temp dir; the events file lives in eventsDir below it.
-func newTurnHookFixture(t *testing.T, eventsDir string) turnHookFixture {
+// writeTurnHookStubs writes the stub turn hook and the stub `lym` into a fresh directory and returns it.
+func writeTurnHookStubs(t *testing.T) string {
+	t.Helper()
+	binDir := t.TempDir()
+	writeExecutable(t, filepath.Join(binDir, "turnhook"), "#!/bin/sh\nprintf '%s %s\\n' \"$(pwd -P)\" \"$*\" > \"$HOOK_ARGV\"\ncat > \"$HOOK_STDIN\"\necho hook-output\necho hook-error >&2\nexit \"$HOOK_EXIT\"\n")
+	writeExecutable(t, filepath.Join(binDir, "lym"), "#!/bin/sh\ncat > /dev/null\n[ -n \"$STUB_OUT\" ] && printf '%s\\n' \"$STUB_OUT\"\nexit \"$STUB_EXIT\"\n")
+	return binDir
+}
+
+// newTurnHookFixture lays out the fixture under a temp dir, over the stubs in binDir.
+// The events file lives in eventsDir below that temp dir.
+func newTurnHookFixture(t *testing.T, binDir, eventsDir string) turnHookFixture {
 	t.Helper()
 	root := t.TempDir()
 	fx := turnHookFixture{
-		binDir: filepath.Join(root, "bin"), flagDir: filepath.Join(root, "flags"), projectDir: filepath.Join(root, "project"),
+		binDir: binDir, flagDir: filepath.Join(root, "flags"), projectDir: filepath.Join(root, "project"),
 		eventsPath:   filepath.Join(root, eventsDir, "events.jsonl"),
 		hookArgvPath: filepath.Join(root, "hook-argv"), hookStdinPath: filepath.Join(root, "hook-stdin"),
 	}
-	for _, dir := range []string{fx.binDir, fx.flagDir, fx.projectDir} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
+	makeDirs(t, fx.flagDir, fx.projectDir)
 	resolvedProjectDir, err := filepath.EvalSymlinks(fx.projectDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	fx.projectDir = resolvedProjectDir
-	hookPath := filepath.Join(fx.binDir, "turnhook")
-	hookScript := "#!/bin/sh\nprintf '%s %s\\n' \"$(pwd -P)\" \"$*\" > \"$HOOK_ARGV\"\ncat > \"$HOOK_STDIN\"\necho hook-output\necho hook-error >&2\nexit \"$HOOK_EXIT\"\n"
-	if err := os.WriteFile(hookPath, []byte(hookScript), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	lymScript := "#!/bin/sh\ncat > /dev/null\n[ -n \"$STUB_OUT\" ] && printf '%s\\n' \"$STUB_OUT\"\nexit \"$STUB_EXIT\"\n"
-	if err := os.WriteFile(filepath.Join(fx.binDir, "lym"), []byte(lymScript), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	fx.turnHookCommand = shQuote(hookPath)
+	fx.turnHookCommand = shQuote(filepath.Join(binDir, "turnhook"))
 	return fx
 }
 
@@ -292,14 +213,14 @@ func (fx turnHookFixture) env(hookExit, lymExit, lymOut string) []string {
 }
 
 // commands returns the UserPromptSubmit and Stop commands buildSettings composes for the fixture.
-// An empty turnHook composes the commands of a run with none; inHub gives the Stop command its creel merge.
-func (fx turnHookFixture) commands(t *testing.T, turnHook string, inHub bool) (prompt, stop string) {
+// inHub gives the Stop command its creel merge.
+func (fx turnHookFixture) commands(t *testing.T, inHub bool) (prompt, stop string) {
 	t.Helper()
 	flagDir := ""
 	if inHub {
 		flagDir = fx.flagDir
 	}
-	data, err := buildSettings(fx.eventsPath, false, shuttleengine.Config{}, Config{}, false, false, false, false, "", turnHook, flagDir, "", 0, testLymPath, sessionScope{})
+	data, err := buildSettings(fx.eventsPath, false, shuttleengine.Config{}, Config{}, false, false, false, false, "", fx.turnHookCommand, flagDir, "", 0, testLymPath, sessionScope{})
 	if err != nil {
 		t.Fatalf("buildSettings() error: %v", err)
 	}
@@ -307,39 +228,164 @@ func (fx turnHookFixture) commands(t *testing.T, turnHook string, inHub bool) (p
 	return firstHookCommand(t, doc, "UserPromptSubmit"), firstHookCommand(t, doc, "Stop")
 }
 
-// TestTurnHook_GetsThePayloadAndTheEngineNameWithoutPrinting runs the prompt and Stop commands under sh.
-// They are composed with a turn hook.
-// The recording is appended as it is without a turn hook.
-// The hook runs from the project directory.
-// Its only argument is the engine name `claude`, and the payload is on standard input.
-// What it prints reaches neither the command's standard output nor its exit status.
-func TestTurnHook_GetsThePayloadAndTheEngineNameWithoutPrinting(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
+// hookRow is one rendered command run once, with what it must do.
+type hookRow struct {
+	name string
+	run  func(t *testing.T)
+}
 
-	const payload = `{"hook_event_name":"Stop","session_id":"s1"}`
-	tests := []struct {
-		name  string
-		event string
-		inHub bool
-	}{
-		{"UserPromptSubmit", "UserPromptSubmit", false},
-		{"Stop", "Stop", false},
-		{"StopInAHubWithNoMail", "Stop", true},
+// recordingHookRows covers the commands that append a stamp line and the payload to the events file.
+// The other hooks exit 0, and the Stop and ask record commands fail, when that file cannot be written.
+// The failing exit status is the shell's own redirection failure: 1 under bash, 2 under dash.
+// It writes the shared stub, so call it before the test goes parallel.
+func recordingHookRows(t *testing.T) []hookRow {
+	t.Helper()
+	const payloadSize = 20000
+	var rows []hookRow
+
+	// failingDateDir holds a `date` that fails, beside the `cat` the hook still needs.
+	failingDateDir := t.TempDir()
+	catPath, err := exec.LookPath("cat")
+	if err != nil {
+		t.Fatalf("cat not found: %v", err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+	if err := os.Symlink(catPath, filepath.Join(failingDateDir, "cat")); err != nil {
+		t.Fatal(err)
+	}
+	writeExecutable(t, filepath.Join(failingDateDir, "date"), "#!/bin/sh\nexit 1\n")
 
-			fx := newTurnHookFixture(t, "")
-			prompt, stop := fx.commands(t, fx.turnHookCommand, tt.inHub)
-			command := stop
+	roundTrips := []struct {
+		hook    string
+		stamped string
+		fields  map[string]any
+	}{
+		{"Stop", "Stop", map[string]any{"hook_event_name": "Stop", "session_id": "s1", "last_assistant_message": "done"}},
+		{"AskUserQuestion", "PreToolUse", map[string]any{
+			"hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "AskUserQuestion",
+			"tool_input": map[string]any{"questions": []any{map[string]any{"question": "which?"}}},
+		}},
+	}
+	for _, tt := range roundTrips {
+		rows = append(rows, hookRow{"Recording_" + tt.hook + "_RoundTrip", func(t *testing.T) {
+			eventsPath := filepath.Join(t.TempDir(), "events.jsonl")
+			command := recordingHookCommands(t, eventsPath)[tt.hook]
+			payload := paddedPayload(t, tt.fields, payloadSize)
+
+			before := time.Now().UTC().Truncate(time.Second)
+			stdout, exitCode := runHookCommand(t, command, payload, os.Environ())
+			after := time.Now().UTC()
+			if stdout != "" || exitCode != 0 {
+				t.Fatalf("hook stdout = %q, exit = %d; want no output and exit 0", stdout, exitCode)
+			}
+			file, err := os.ReadFile(eventsPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			requireStampedPayload(t, file, tt.stamped, payload)
+			requireParsesAsPayload(t, file, payload)
+			signals, _ := (&Claude{}).ParseSessionSignals(file)
+			if len(signals) != 1 || signals[0].At.Before(before) || signals[0].At.After(after) {
+				t.Errorf("signals = %+v; want one signal timed between %v and %v", signals, before, after)
+			}
+		}})
+	}
+
+	rows = append(rows, hookRow{"Recording_FailingDateAppendsThePayloadWithNoTime", func(t *testing.T) {
+		eventsPath := filepath.Join(t.TempDir(), "events.jsonl")
+		payload := paddedPayload(t, map[string]any{"hook_event_name": "Stop", "session_id": "s1"}, 200)
+		stdout, exitCode := runHookCommand(t, recordingHookCommands(t, eventsPath)["Stop"], payload, []string{"PATH=" + failingDateDir})
+		if stdout != "" || exitCode != 0 {
+			t.Fatalf("hook stdout = %q, exit = %d; want no output and exit 0", stdout, exitCode)
+		}
+		file, err := os.ReadFile(eventsPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(string(file), "\n"+payload+"\n") {
+			t.Fatalf("events file = %q; want it to end with the payload", file)
+		}
+		signals, _ := (&Claude{}).ParseSessionSignals(file)
+		if len(signals) != 1 || !signals[0].At.IsZero() {
+			t.Errorf("signals = %+v; want one signal with a zero time", signals)
+		}
+	}})
+
+	unwritable := []struct {
+		hook      string
+		wantFails bool
+	}{
+		{"Stop", true},
+		{"AskUserQuestion", true},
+		{"UserPromptSubmit", false},
+		{"StopFailure", false},
+		{"Notification", false},
+		{"SessionEnd", false},
+	}
+	for _, tt := range unwritable {
+		rows = append(rows, hookRow{"Recording_" + tt.hook + "_UnwritableEventsFile", func(t *testing.T) {
+			eventsPath := filepath.Join(t.TempDir(), "missing-dir", "events.jsonl")
+			command := recordingHookCommands(t, eventsPath)[tt.hook]
+			stdout, exitCode := runHookCommand(t, command, `{"hook_event_name":"x"}`, os.Environ())
+			if stdout != "" || (exitCode != 0) != tt.wantFails {
+				t.Errorf("hook stdout = %q, exit = %d; want no output and failure = %v", stdout, exitCode, tt.wantFails)
+			}
+		}})
+	}
+	return rows
+}
+
+// turnHookRows covers the prompt and Stop commands composed with a turn hook.
+// The hook runs from the project directory with the engine name as its only argument and the payload on standard input.
+// What it prints and how it exits reach neither the command's output nor its exit status.
+// The merged creel Stop command runs it whether mail continues the turn or the turn end is recorded.
+// It writes the shared stubs, so call it before the test goes parallel.
+func turnHookRows(t *testing.T) []hookRow {
+	t.Helper()
+	binDir := writeTurnHookStubs(t)
+	const (
+		mail    = `{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"mail"}}`
+		echo    = `{"systemMessage":"echo"}`
+		payload = `{"hook_event_name":"Stop","session_id":"s1"}`
+	)
+	tests := []struct {
+		name            string
+		event           string
+		inHub           bool
+		flagStands      bool
+		eventsDir       string
+		hookExit        string
+		lymExit, lymOut string
+		wantStdout      string
+		wantRecord      bool
+		wantFailure     bool
+	}{
+		{name: "UserPromptSubmit", event: "UserPromptSubmit", hookExit: "0", lymExit: "1", wantRecord: true},
+		{name: "Stop", event: "Stop", hookExit: "0", lymExit: "1", wantRecord: true},
+		{name: "StopInAHubWithNoMail", event: "Stop", inHub: true, hookExit: "0", lymExit: "1", wantRecord: true},
+		{name: "PromptWithAFailingHook", event: "UserPromptSubmit", hookExit: "3", lymExit: "1", wantRecord: true},
+		{name: "PromptWithAFailingHookAndAnUnwritableEventsFile", event: "UserPromptSubmit", eventsDir: "missing-dir", hookExit: "3", lymExit: "1"},
+		{name: "StopWithAFailingHook", event: "Stop", hookExit: "3", lymExit: "1", wantRecord: true},
+		{name: "StopWithAFailingHookAndAnUnwritableEventsFile", event: "Stop", eventsDir: "missing-dir", hookExit: "3", lymExit: "1", wantFailure: true},
+		{name: "StopInAHubWithAFailingHook", event: "Stop", inHub: true, hookExit: "3", lymExit: "1", wantRecord: true},
+		{name: "StopInAHubWithAFailingHookAndAnUnwritableEventsFile", event: "Stop", inHub: true, eventsDir: "missing-dir", hookExit: "3", lymExit: "1", wantFailure: true},
+		{name: "MergedStopWithMailHandedOut", event: "Stop", inHub: true, flagStands: true, hookExit: "0", lymExit: "0", lymOut: mail, wantStdout: mail + "\n"},
+		{name: "MergedStopWithAnEchoAloneHandedOut", event: "Stop", inHub: true, flagStands: true, hookExit: "0", lymExit: "1", lymOut: echo, wantStdout: echo + "\n", wantRecord: true},
+		{name: "MergedStopWithNothingClaimed", event: "Stop", inHub: true, flagStands: true, hookExit: "0", lymExit: "1", wantRecord: true},
+	}
+	var rows []hookRow
+	for _, tt := range tests {
+		rows = append(rows, hookRow{"TurnHook_" + tt.name, func(t *testing.T) {
+			fx := newTurnHookFixture(t, binDir, tt.eventsDir)
+			if tt.flagStands {
+				fx.standFlag(t)
+			}
+			prompt, command := fx.commands(t, tt.inHub)
 			if tt.event == "UserPromptSubmit" {
 				command = prompt
 			}
-			stdout, exitCode := runHookCommand(t, command, payload, fx.env("0", "1", ""))
-			if stdout != "" || exitCode != 0 {
-				t.Fatalf("hook stdout = %q, exit = %d; want no output and exit 0", stdout, exitCode)
+			stdout, exitCode := runHookCommand(t, command, payload, fx.env(tt.hookExit, tt.lymExit, tt.lymOut))
+			if stdout != tt.wantStdout || (exitCode != 0) != tt.wantFailure {
+				t.Fatalf("hook stdout = %q, exit = %d; want %q and failure = %v", stdout, exitCode, tt.wantStdout, tt.wantFailure)
 			}
 			argv, err := os.ReadFile(fx.hookArgvPath)
 			if want := fx.projectDir + " claude\n"; err != nil || string(argv) != want {
@@ -349,360 +395,35 @@ func TestTurnHook_GetsThePayloadAndTheEngineNameWithoutPrinting(t *testing.T) {
 			if err != nil || string(stdin) != payload {
 				t.Errorf("turn hook standard input = %q (err %v); want the payload %q", stdin, err, payload)
 			}
-			file, err := os.ReadFile(fx.eventsPath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			stampLine, rest, found := strings.Cut(string(file), "\n")
-			var stamp map[string]string
-			if !found || rest != payload+"\n" || json.Unmarshal([]byte(stampLine), &stamp) != nil || stamp["lym_stamp"] != tt.event {
-				t.Errorf("events file = %q; want the %s stamp line, then the payload and a newline", file, tt.event)
-			}
-		})
-	}
-}
-
-// TestTurnHook_LeavesTheCommandsExitStatusToTheRecording runs the composed commands under sh with a failing turn hook.
-// The prompt command exits 0 whatever the hook does.
-// The Stop command, plain or merged with creel's delivery, exits as it does without a turn hook:
-// 0 when the events file is written, and the shell's redirection failure when it is not.
-func TestTurnHook_LeavesTheCommandsExitStatusToTheRecording(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	tests := []struct {
-		name        string
-		prompt      bool
-		inHub       bool
-		eventsDir   string
-		wantFailure bool
-	}{
-		{"PromptWithAFailingHook", true, false, "", false},
-		{"PromptWithAFailingHookAndAnUnwritableEventsFile", true, false, "missing-dir", false},
-		{"StopWithAFailingHook", false, false, "", false},
-		{"StopWithAFailingHookAndAnUnwritableEventsFile", false, false, "missing-dir", true},
-		{"StopInAHubWithAFailingHook", false, true, "", false},
-		{"StopInAHubWithAFailingHookAndAnUnwritableEventsFile", false, true, "missing-dir", true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			fx := newTurnHookFixture(t, tt.eventsDir)
-			env := fx.env("3", "1", "")
-			commandOf := func(turnHook string) string {
-				prompt, stop := fx.commands(t, turnHook, tt.inHub)
-				if tt.prompt {
-					return prompt
-				}
-				return stop
-			}
-			_, baselineExit := runHookCommand(t, commandOf(""), `{"hook_event_name":"Stop"}`, env)
-			stdout, exitCode := runHookCommand(t, commandOf(fx.turnHookCommand), `{"hook_event_name":"Stop"}`, env)
-			if stdout != "" || exitCode != baselineExit || (exitCode != 0) != tt.wantFailure {
-				t.Errorf("hook stdout = %q, exit = %d; want no output and the exit %d of the same command without a turn hook (failure = %v)", stdout, exitCode, baselineExit, tt.wantFailure)
-			}
-			if _, err := os.Stat(fx.hookArgvPath); err != nil {
-				t.Errorf("the turn hook did not run: %v", err)
-			}
-		})
-	}
-}
-
-// TestTurnHook_MergedCreelStopRunsItOnEveryTurnEnd runs the merged Stop command.
-// The strand's flag is standing.
-// Mail handed out (the stub `lym` exits 0) continues the turn.
-// So the command records nothing, yet the turn hook runs.
-// Otherwise the turn end is recorded and the turn hook runs too, and the stub `lym` output stays the command's output.
-func TestTurnHook_MergedCreelStopRunsItOnEveryTurnEnd(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	const (
-		mail    = `{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"mail"}}`
-		echo    = `{"systemMessage":"echo"}`
-		payload = `{"hook_event_name":"Stop","session_id":"s1"}`
-	)
-	tests := []struct {
-		name       string
-		lymExit    string
-		lymOut     string
-		wantStdout string
-		wantRecord bool
-	}{
-		{"MailHandedOut", "0", mail, mail + "\n", false},
-		{"EchoAloneHandedOut", "1", echo, echo + "\n", true},
-		{"NothingClaimed", "1", "", "", true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			fx := newTurnHookFixture(t, "")
-			fx.standFlag(t)
-			_, stop := fx.commands(t, fx.turnHookCommand, true)
-			stdout, exitCode := runHookCommand(t, stop, payload, fx.env("0", tt.lymExit, tt.lymOut))
-			if stdout != tt.wantStdout || exitCode != 0 {
-				t.Errorf("hook stdout = %q, exit = %d; want %q and exit 0", stdout, exitCode, tt.wantStdout)
-			}
-			_, hookErr := os.Stat(fx.hookArgvPath)
-			if hookErr != nil {
-				t.Errorf("the turn hook did not run: %v", hookErr)
-			}
 			file, _ := os.ReadFile(fx.eventsPath)
-			if recorded := len(file) != 0; recorded != tt.wantRecord {
-				t.Errorf("events file = %q; want recorded = %v", file, tt.wantRecord)
-			}
-		})
-	}
-}
-
-// TestStandingDenies_RenderedCommandsGrepThePayload runs rendered PreToolUse deny commands under sh against a payload.
-// A matching call echoes the deny JSON.
-// That holds for a shell guard row whose pattern holds a single quote, and for a row of several patterns.
-// It holds for an Agent call that sets the worktree isolation, and not for one whose prompt only quotes the field.
-// Any other call prints nothing, and every command exits 0.
-func TestStandingDenies_RenderedCommandsGrepThePayload(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	shell := func(row string) standingDeny { return renderShellGuard(shellRow(t, row), testLymPath) }
-	denies := claudeDenies()
-	agentIndex := slices.IndexFunc(denies, func(deny standingDeny) bool { return deny.steer == steerAgentWorktreeDeny })
-	if agentIndex < 0 {
-		t.Fatal("claudeDenies() holds no deny of a subagent's own worktree")
-	}
-	agent := denies[agentIndex]
-	bash := func(command string) map[string]any { return map[string]any{"command": command} }
-	outputFiles := []string{"/work/verdict.md"}
-	readOnlyEdit := standingDeny{command: readOnlyEditDenyCommand(outputFiles), steer: steerReadOnlyEditDeny(outputFiles)}
-
-	tests := []struct {
-		name   string
-		deny   standingDeny
-		tool   string
-		input  map[string]any
-		denied bool
-	}{
-		{"MachineSleep", shell("machine-sleep"), "Bash", bash("systemctl hibernate"), true},
-		{"MachineSleep_Status", shell("machine-sleep"), "Bash", bash("systemctl status"), false},
-		{"MachineSleep_QuotedInAGrep", shell("machine-sleep"), "Bash", bash("grep 'x; systemctl hibernate' f"), false},
-		{"ShellEdit", shell("shell-edit"), "Bash", bash("sed -i s/a/b/ f"), true},
-		{"ShellEdit_Print", shell("shell-edit"), "Bash", bash("sed -n 1p f"), false},
-		{"ComputedRm", shell("computed-rm"), "Bash", bash("rm $DIR/f"), true},
-		{"ComputedRm_LiteralPath", shell("computed-rm"), "Bash", bash("rm .scratch/a"), false},
-		{"AgentWorktreeIsolation", agent, "Agent", map[string]any{"description": "d", "prompt": "p", "isolation": "worktree"}, true},
-		{"AgentNoIsolation", agent, "Agent", map[string]any{"description": "d", "prompt": "p", "subagent_type": "general-purpose"}, false},
-		{"AgentPromptQuotesTheField", agent, "Agent", map[string]any{"description": "d", "prompt": `never pass "isolation": "worktree"`}, false},
-		{"ReadOnlyEdit_OutputFile", readOnlyEdit, "Edit", map[string]any{"file_path": "/work/verdict.md", "old_string": "a", "new_string": "b"}, false},
-		{"ReadOnlyWrite_OutputFile", readOnlyEdit, "Write", map[string]any{"file_path": "/work/verdict.md", "content": "x"}, false},
-		{"ReadOnlyNotebookEdit_OutputFile", readOnlyEdit, "NotebookEdit", map[string]any{"notebook_path": "/work/verdict.md", "new_source": "x"}, false},
-		{"ReadOnlyEdit_OtherFile", readOnlyEdit, "Edit", map[string]any{"file_path": "/work/other.go", "old_string": "a", "new_string": "b"}, true},
-		{"ReadOnlyWrite_PathExtendingTheOutputFile", readOnlyEdit, "Write", map[string]any{"file_path": "/work/verdict.md.bak", "content": "x"}, true},
-		{"ReadOnlyWrite_OutputFileNamedInTheContentOnly", readOnlyEdit, "Write", map[string]any{"file_path": "/work/other.go", "content": `"file_path": "/work/verdict.md"`}, true},
-		{"ReadOnlyWrite_NoPathField", readOnlyEdit, "Write", map[string]any{"content": "x"}, true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			var payload bytes.Buffer
-			encoder := json.NewEncoder(&payload)
-			encoder.SetEscapeHTML(false)
-			if err := encoder.Encode(map[string]any{"tool_name": tt.tool, "tool_input": tt.input}); err != nil {
-				t.Fatal(err)
-			}
-			stdout, exitCode := runHookCommand(t, tt.deny.command, payload.String(), os.Environ())
-			want := ""
-			if tt.denied {
-				want = denyJSON(tt.deny.steer) + "\n"
-			}
-			if stdout != want || exitCode != 0 {
-				t.Errorf("%s hook on %s: stdout = %q, exit = %d; want %q and exit 0", tt.tool, payload.String(), stdout, exitCode, want)
-			}
-		})
-	}
-}
-
-// TestShellGuardDenies_PythonRowAsksTheHubOnAMatch runs the python row's rendered hook under sh against Bash payloads.
-// A stub `lym` at the path the row is rendered over logs its directory and arguments and exits as each row says.
-// On a python command the hook runs that stub as `shuttle hook-python-allowed` from the session's project directory.
-// It denies the call unless the stub exits 0.
-// It also denies when no lym stands at that path or the project directory cannot be entered.
-// A command that runs no python never runs lym.
-// Every run exits 0 having printed the deny or nothing.
-func TestShellGuardDenies_PythonRowAsksTheHubOnAMatch(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	tests := []struct {
-		name    string
-		command string
-		// lymExit is the stub's exit code; empty leaves no lym at the path the row is rendered over.
-		lymExit string
-		// projectDirMissing points CLAUDE_PROJECT_DIR at a directory that does not exist.
-		projectDirMissing bool
-		denied            bool
-		// wantAsked reports whether the hook ran the stub.
-		wantAsked bool
-	}{
-		{name: "AllowedByTheHub", command: "python3 -c 1", lymExit: "0", wantAsked: true},
-		{name: "DeniedByTheHub", command: "python3 -c 1", lymExit: "1", denied: true, wantAsked: true},
-		{name: "NoLymAtThePath", command: "python3 -c 1", denied: true},
-		{name: "ProjectDirectoryCannotBeEntered", command: "python3 -c 1", lymExit: "0", projectDirMissing: true, denied: true},
-		{name: "NoPythonCommand", command: "ls -la", lymExit: "1"},
-	}
-	row := shellRow(t, "python")
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			root := t.TempDir()
-			binDir, projectDir, logPath := filepath.Join(root, "bin"), filepath.Join(root, "project"), filepath.Join(root, "lym.log")
-			dirs := []string{binDir}
-			if !tt.projectDirMissing {
-				dirs = append(dirs, projectDir)
-			}
-			for _, dir := range dirs {
-				if err := os.MkdirAll(dir, 0o755); err != nil {
-					t.Fatal(err)
+			if !tt.wantRecord {
+				if len(file) != 0 {
+					t.Errorf("events file = %q; want it empty", file)
 				}
+				return
 			}
-			lymPath := filepath.Join(binDir, "lym")
-			if tt.lymExit != "" {
-				stub := "#!/bin/sh\necho \"$(pwd -P) $*\" >> " + shQuote(logPath) + "\nexit " + tt.lymExit + "\n"
-				if err := os.WriteFile(lymPath, []byte(stub), 0o755); err != nil {
-					t.Fatal(err)
-				}
-			}
-			command := renderShellGuard(row, lymPath).command
-			var payload bytes.Buffer
-			encoder := json.NewEncoder(&payload)
-			encoder.SetEscapeHTML(false)
-			if err := encoder.Encode(map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": tt.command}}); err != nil {
-				t.Fatal(err)
-			}
-
-			stdout, exitCode := runHookCommand(t, command, payload.String(), []string{"PATH=/usr/bin:/bin", "CLAUDE_PROJECT_DIR=" + projectDir})
-			want := ""
-			if tt.denied {
-				want = denyJSON(row.Steer) + "\n"
-			}
-			if stdout != want || exitCode != 0 {
-				t.Errorf("python hook on %q: stdout = %q, exit = %d; want %q and exit 0", tt.command, stdout, exitCode, want)
-			}
-			wantLog := ""
-			if tt.wantAsked {
-				resolvedProjectDir, err := filepath.EvalSymlinks(projectDir)
-				if err != nil {
-					t.Fatal(err)
-				}
-				wantLog = resolvedProjectDir + " shuttle " + shuttleengine.PythonAllowedHookVerb + "\n"
-			}
-			if logged, _ := os.ReadFile(logPath); string(logged) != wantLog {
-				t.Errorf("lym runs = %q; want %q", logged, wantLog)
-			}
-		})
+			requireStampedPayload(t, file, tt.event, payload)
+		}})
 	}
+	return rows
 }
 
-// TestCreelMailHook_RunsLymOnlyWhenTheStrandsFlagStands runs the creel mail hook and the idle waiter hook under sh.
-// A stub `lym` on PATH prints its directory and arguments.
-// The mail hook forms the flag's file name as `agentname.FileName` does.
-// It runs `lym creel hook-read claude` from the session's project directory only while that flag stands.
-// Otherwise it exits 0 having printed nothing.
-// The waiter hook runs `lym creel hook-wait claude` from the project directory whether or not a flag stands.
-func TestCreelMailHook_RunsLymOnlyWhenTheStrandsFlagStands(t *testing.T) {
-	tiergate.Require(t, 1)
-
-	const name = "ly:creel-hook:driver-2"
-	root := t.TempDir()
-	flagDir, binDir, projectDir := filepath.Join(root, "flags"), filepath.Join(root, "bin"), filepath.Join(root, "project")
-	for _, dir := range []string{flagDir, binDir, projectDir} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// The stub is written before the test goes parallel:
-	// a parallel test's fork could otherwise inherit the open write and fail the stub's exec with ETXTBSY.
-	if err := os.WriteFile(filepath.Join(binDir, "lym"), []byte("#!/bin/sh\necho \"$(pwd -P) $*\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Parallel()
-	if err := os.WriteFile(filepath.Join(flagDir, agentname.FileName(name)), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	resolvedProjectDir, err := filepath.EvalSymlinks(projectDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	command := creelMailHookCommand(shQuote(flagDir))
-	baseEnv := []string{"PATH=" + binDir + ":/usr/bin:/bin", "CLAUDE_PROJECT_DIR=" + projectDir}
-
-	tests := []struct {
-		name string
-		env  []string
-		want string
-	}{
-		{"FlagStands", []string{agentname.StrandNameEnv + "=" + name}, resolvedProjectDir + " creel hook-read claude\n"},
-		{"AnotherStrandsFlag", []string{agentname.StrandNameEnv + "=ly:creel-hook:driver"}, ""},
-		{"EmptyName", []string{agentname.StrandNameEnv + "="}, ""},
-		{"UnsetName", nil, ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			stdout, exitCode := runHookCommand(t, command, `{"hook_event_name":"PostToolUse"}`, append(slices.Clone(baseEnv), tt.env...))
-			if stdout != tt.want || exitCode != 0 {
-				t.Errorf("hook stdout = %q, exit = %d; want %q and exit 0", stdout, exitCode, tt.want)
-			}
-		})
-	}
-	// The idle waiter runs from the project directory whether or not a flag stands.
-	waitCommand := creelWaitHookCommand()
-	waiters := []struct {
-		name string
-		env  []string
-	}{
-		{"WaiterWithTheFlagStanding", []string{agentname.StrandNameEnv + "=" + name}},
-		{"WaiterWithNoFlag", nil},
-	}
-	for _, tt := range waiters {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			stdout, exitCode := runHookCommand(t, waitCommand, `{"hook_event_name":"Stop"}`, append(slices.Clone(baseEnv), tt.env...))
-			if want := resolvedProjectDir + " creel hook-wait claude\n"; stdout != want || exitCode != 0 {
-				t.Errorf("hook stdout = %q, exit = %d; want %q and exit 0", stdout, exitCode, want)
-			}
-		})
-	}
-}
-
-// TestCreelStopHook_RecordsATurnEndOnlyWithoutABlock runs the merged Stop command under sh.
-// A stub `lym` on PATH records the standard input each of its verbs got and prints a fixed output.
-// It exits as each row says.
-// Mail written (the stub exits 0) leaves the events file empty and the output on standard output.
-// A turn hook gets the payload whether or not mail is written, and its output never reaches the hook's.
-// Otherwise, with the flag absent as well, the file holds the Stop stamp and then the payload byte for byte.
-// ParseEvents reads that as the payload alone.
-// An exit 1 that printed an echo alone records the turn end and leaves the printed output as the hook's.
-// An unwritable events file fails the command as the plain recording command does.
-func TestCreelStopHook_RecordsATurnEndOnlyWithoutABlock(t *testing.T) {
-	tiergate.Require(t, 1)
-	// The stub `lym` every row runs is written before the test goes parallel:
-	// a parallel test's fork could otherwise inherit the open write and fail the stub's exec with ETXTBSY.
+// creelStopRows covers the merged creel Stop command and the open one.
+// Mail written (the stub `lym` exits 0) leaves the events file empty and the output on standard output.
+// Otherwise the turn end is recorded, and an echo alone stays the command's output.
+// The open command records nothing and always exits 0.
+// It writes the shared stub, so call it before the test goes parallel:
+// a parallel test's fork could otherwise inherit the open write and fail the stub's exec with ETXTBSY.
+func creelStopRows(t *testing.T) []hookRow {
+	t.Helper()
 	binDir := t.TempDir()
-	stub := "#!/bin/sh\ncat > \"$STUB_STDIN.$1\"\n[ -n \"$STUB_OUT\" ] && printf '%s\\n' \"$STUB_OUT\"\nexit \"$STUB_EXIT\"\n"
-	if err := os.WriteFile(filepath.Join(binDir, "lym"), []byte(stub), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Parallel()
+	writeExecutable(t, filepath.Join(binDir, "lym"), "#!/bin/sh\ncat > \"$STUB_STDIN.$1\"\n[ -n \"$STUB_OUT\" ] && printf '%s\\n' \"$STUB_OUT\"\nexit \"$STUB_EXIT\"\n")
 
 	const (
 		name = "ly:creel-stop:driver"
 		mail = `{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"mail"}}`
 		echo = `{"systemMessage":"echo"}`
 	)
-	payload := paddedPayload(t, map[string]any{"hook_event_name": "Stop", "session_id": "s1", "last_assistant_message": "done"}, 20000)
 	tests := []struct {
 		name        string
 		flagStands  bool
@@ -713,33 +434,28 @@ func TestCreelStopHook_RecordsATurnEndOnlyWithoutABlock(t *testing.T) {
 		wantRecord  bool
 		wantStubRun bool
 		wantFailure bool
-		// open runs `creelOpenStopHookCommand` in place of the merged command, which records nothing and always exits 0.
+		// open runs `creelOpenStopHookCommand` in place of the merged command.
 		open bool
 		// turnHook gives the merged command the turn hook `lym slack hook`.
 		turnHook bool
 	}{
-		{"FlagStandsAndMailIsWritten", true, "0", mail, "", mail + "\n", false, true, false, false, false},
-		{"FlagStandsAndAnEchoAloneIsWritten", true, "1", echo, "", echo + "\n", true, true, false, false, false},
-		{"FlagStandsAndNothingIsClaimed", true, "1", "", "", "", true, true, false, false, false},
-		{"FlagAbsent", false, "0", mail, "", "", true, false, false, false, false},
-		{"UnwritableEventsFile", true, "1", "", "missing-dir", "", false, true, true, false, false},
-		{"OpenFlagStandsAndMailIsWritten", true, "0", mail, "", mail + "\n", false, true, false, true, false},
-		{"OpenFlagStandsAndAnEchoReachesTheOperator", true, "1", echo, "", echo + "\n", false, true, false, true, false},
-		{"OpenFlagAbsent", false, "0", mail, "", "", false, false, false, true, false},
-		{"TurnHookGetsTheInputWhenMailIsWritten", true, "0", mail, "", mail + "\n", false, true, false, false, true},
-		{"TurnHookGetsTheInputWhenTheTurnEnds", false, "0", mail, "", "", true, false, false, false, true},
+		{name: "FlagStandsAndMailIsWritten", flagStands: true, stubExit: "0", stubOut: mail, wantStdout: mail + "\n", wantStubRun: true},
+		{name: "FlagStandsAndAnEchoAloneIsWritten", flagStands: true, stubExit: "1", stubOut: echo, wantStdout: echo + "\n", wantRecord: true, wantStubRun: true},
+		{name: "FlagStandsAndNothingIsClaimed", flagStands: true, stubExit: "1", wantRecord: true, wantStubRun: true},
+		{name: "FlagAbsent", stubExit: "0", stubOut: mail, wantRecord: true},
+		{name: "UnwritableEventsFile", flagStands: true, stubExit: "1", eventsDir: "missing-dir", wantStubRun: true, wantFailure: true},
+		{name: "OpenFlagStandsAndMailIsWritten", flagStands: true, stubExit: "0", stubOut: mail, wantStdout: mail + "\n", wantStubRun: true, open: true},
+		{name: "OpenFlagStandsAndAnEchoReachesTheOperator", flagStands: true, stubExit: "1", stubOut: echo, wantStdout: echo + "\n", wantStubRun: true, open: true},
+		{name: "OpenFlagAbsent", stubExit: "0", stubOut: mail, open: true},
+		{name: "TurnHookGetsTheInputWhenMailIsWritten", flagStands: true, stubExit: "0", stubOut: mail, wantStdout: mail + "\n", wantStubRun: true, turnHook: true},
+		{name: "TurnHookGetsTheInputWhenTheTurnEnds", stubExit: "0", stubOut: mail, wantRecord: true, turnHook: true},
 	}
+	var rows []hookRow
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
+		rows = append(rows, hookRow{"CreelStop_" + tt.name, func(t *testing.T) {
 			root := t.TempDir()
 			flagDir, projectDir := filepath.Join(root, "flags"), filepath.Join(root, "project")
-			for _, dir := range []string{flagDir, projectDir} {
-				if err := os.MkdirAll(dir, 0o755); err != nil {
-					t.Fatal(err)
-				}
-			}
+			makeDirs(t, flagDir, projectDir)
 			stdinPrefix := filepath.Join(root, "stub-stdin")
 			stdinPath, turnHookStdinPath := stdinPrefix+".creel", stdinPrefix+".slack"
 			if tt.flagStands {
@@ -760,6 +476,7 @@ func TestCreelStopHook_RecordsATurnEndOnlyWithoutABlock(t *testing.T) {
 				"PATH=" + binDir + ":/usr/bin:/bin", "CLAUDE_PROJECT_DIR=" + projectDir, agentname.StrandNameEnv + "=" + name,
 				"STUB_STDIN=" + stdinPrefix, "STUB_OUT=" + tt.stubOut, "STUB_EXIT=" + tt.stubExit,
 			}
+			payload := paddedPayload(t, map[string]any{"hook_event_name": "Stop", "session_id": "s1", "last_assistant_message": "done"}, 20000)
 
 			stdout, exitCode := runHookCommand(t, command, payload, env)
 			if stdout != tt.wantStdout || (exitCode != 0) != tt.wantFailure {
@@ -779,34 +496,443 @@ func TestCreelStopHook_RecordsATurnEndOnlyWithoutABlock(t *testing.T) {
 			case !tt.turnHook && err == nil:
 				t.Errorf("a turn hook ran with none given")
 			}
-
-			file, err := os.ReadFile(eventsPath)
+			file, _ := os.ReadFile(eventsPath)
 			if !tt.wantRecord {
 				if len(file) != 0 {
 					t.Errorf("events file = %q; want it empty", file)
 				}
 				return
 			}
+			requireStampedPayload(t, file, "Stop", payload)
+			requireParsesAsPayload(t, file, payload)
+		}})
+	}
+	return rows
+}
+
+// creelMailRows covers the creel mail hook and the idle waiter hook, each running a stub `lym` from PATH.
+// The mail hook runs it from the project directory only while the strand's own flag stands.
+// The waiter hook runs it from there whether or not a flag stands.
+// It writes the shared stub, so call it before the test goes parallel.
+func creelMailRows(t *testing.T) []hookRow {
+	t.Helper()
+	const name = "ly:creel-hook:driver-2"
+	root := t.TempDir()
+	flagDir, binDir, projectDir := filepath.Join(root, "flags"), filepath.Join(root, "bin"), filepath.Join(root, "project")
+	makeDirs(t, flagDir, projectDir)
+	writeExecutable(t, filepath.Join(binDir, "lym"), "#!/bin/sh\necho \"$(pwd -P) $*\"\n")
+	if err := os.WriteFile(filepath.Join(flagDir, agentname.FileName(name)), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	resolvedProjectDir, err := filepath.EvalSymlinks(projectDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mail, waiter := creelMailHookCommand(shQuote(flagDir)), creelWaitHookCommand()
+	mailRan, waiterRan := resolvedProjectDir+" creel hook-read claude\n", resolvedProjectDir+" creel hook-wait claude\n"
+
+	tests := []struct {
+		name    string
+		command string
+		env     []string
+		want    string
+	}{
+		{"MailFlagStands", mail, []string{agentname.StrandNameEnv + "=" + name}, mailRan},
+		{"MailAnotherStrandsFlag", mail, []string{agentname.StrandNameEnv + "=ly:creel-hook:driver"}, ""},
+		{"MailEmptyName", mail, []string{agentname.StrandNameEnv + "="}, ""},
+		{"MailUnsetName", mail, nil, ""},
+		{"WaiterWithTheFlagStanding", waiter, []string{agentname.StrandNameEnv + "=" + name}, waiterRan},
+		{"WaiterWithNoFlag", waiter, nil, waiterRan},
+	}
+	var rows []hookRow
+	for _, tt := range tests {
+		rows = append(rows, hookRow{"Creel_" + tt.name, func(t *testing.T) {
+			env := append([]string{"PATH=" + binDir + ":/usr/bin:/bin", "CLAUDE_PROJECT_DIR=" + projectDir}, tt.env...)
+			stdout, exitCode := runHookCommand(t, tt.command, `{"hook_event_name":"PostToolUse"}`, env)
+			if stdout != tt.want || exitCode != 0 {
+				t.Errorf("hook stdout = %q, exit = %d; want %q and exit 0", stdout, exitCode, tt.want)
+			}
+		}})
+	}
+	return rows
+}
+
+// standingDenyRows covers the rendered PreToolUse deny commands: a matching call echoes the deny JSON.
+// Any other call prints nothing, and every command exits 0.
+func standingDenyRows(t *testing.T) []hookRow {
+	t.Helper()
+	shellDeny := func(row string) standingDeny { return renderShellGuard(shellRow(t, row), testLymPath) }
+	denies := claudeDenies()
+	agentIndex := slices.IndexFunc(denies, func(deny standingDeny) bool { return deny.steer == steerAgentWorktreeDeny })
+	if agentIndex < 0 {
+		t.Fatal("claudeDenies() holds no deny of a subagent's own worktree")
+	}
+	agent := denies[agentIndex]
+	bash := func(command string) map[string]any { return map[string]any{"command": command} }
+	outputFiles := []string{"/work/verdict.md"}
+	readOnlyEdit := standingDeny{command: readOnlyEditDenyCommand(outputFiles), steer: steerReadOnlyEditDeny(outputFiles)}
+
+	tests := []struct {
+		name   string
+		deny   standingDeny
+		tool   string
+		input  map[string]any
+		denied bool
+	}{
+		{"MachineSleep", shellDeny("machine-sleep"), "Bash", bash("systemctl hibernate"), true},
+		{"MachineSleep_Status", shellDeny("machine-sleep"), "Bash", bash("systemctl status"), false},
+		{"MachineSleep_QuotedInAGrep", shellDeny("machine-sleep"), "Bash", bash("grep 'x; systemctl hibernate' f"), false},
+		{"ShellEdit", shellDeny("shell-edit"), "Bash", bash("sed -i s/a/b/ f"), true},
+		{"ShellEdit_Print", shellDeny("shell-edit"), "Bash", bash("sed -n 1p f"), false},
+		{"ComputedRm", shellDeny("computed-rm"), "Bash", bash("rm $DIR/f"), true},
+		{"ComputedRm_LiteralPath", shellDeny("computed-rm"), "Bash", bash("rm .scratch/a"), false},
+		{"AgentWorktreeIsolation", agent, "Agent", map[string]any{"description": "d", "prompt": "p", "isolation": "worktree"}, true},
+		{"AgentNoIsolation", agent, "Agent", map[string]any{"description": "d", "prompt": "p", "subagent_type": "general-purpose"}, false},
+		{"AgentPromptQuotesTheField", agent, "Agent", map[string]any{"description": "d", "prompt": `never pass "isolation": "worktree"`}, false},
+		{"ReadOnlyEdit_OutputFile", readOnlyEdit, "Edit", map[string]any{"file_path": "/work/verdict.md", "old_string": "a", "new_string": "b"}, false},
+		{"ReadOnlyWrite_OutputFile", readOnlyEdit, "Write", map[string]any{"file_path": "/work/verdict.md", "content": "x"}, false},
+		{"ReadOnlyNotebookEdit_OutputFile", readOnlyEdit, "NotebookEdit", map[string]any{"notebook_path": "/work/verdict.md", "new_source": "x"}, false},
+		{"ReadOnlyEdit_OtherFile", readOnlyEdit, "Edit", map[string]any{"file_path": "/work/other.go", "old_string": "a", "new_string": "b"}, true},
+		{"ReadOnlyWrite_PathExtendingTheOutputFile", readOnlyEdit, "Write", map[string]any{"file_path": "/work/verdict.md.bak", "content": "x"}, true},
+		{"ReadOnlyWrite_OutputFileNamedInTheContentOnly", readOnlyEdit, "Write", map[string]any{"file_path": "/work/other.go", "content": `"file_path": "/work/verdict.md"`}, true},
+		{"ReadOnlyWrite_NoPathField", readOnlyEdit, "Write", map[string]any{"content": "x"}, true},
+	}
+	var rows []hookRow
+	for _, tt := range tests {
+		rows = append(rows, hookRow{"Deny_" + tt.name, func(t *testing.T) {
+			payload := toolPayload(t, tt.tool, tt.input)
+			stdout, exitCode := runHookCommand(t, tt.deny.command, payload, os.Environ())
+			want := ""
+			if tt.denied {
+				want = denyJSON(tt.deny.steer) + "\n"
+			}
+			if stdout != want || exitCode != 0 {
+				t.Errorf("%s hook on %s: stdout = %q, exit = %d; want %q and exit 0", tt.tool, payload, stdout, exitCode, want)
+			}
+		}})
+	}
+	return rows
+}
+
+// pythonDenyRows covers the python guard, which asks a stub `lym` whether the hub allows Python before it denies.
+// It denies unless the stub exits 0, also when no lym stands at the path or the project directory cannot be entered.
+// A command that runs no python never runs lym.
+// It writes the shared stub, so call it before the test goes parallel.
+func pythonDenyRows(t *testing.T) []hookRow {
+	t.Helper()
+	row := shellRow(t, "python")
+	stub := filepath.Join(t.TempDir(), "lym")
+	writeExecutable(t, stub, "#!/bin/sh\necho \"$(pwd -P) $*\" >> \"$STUB_LOG\"\nexit \"$STUB_EXIT\"\n")
+	tests := []struct {
+		name    string
+		command string
+		// lymExit is the stub's exit code; empty leaves no lym at the path the row is rendered over.
+		lymExit string
+		// projectDirMissing points CLAUDE_PROJECT_DIR at a directory that does not exist.
+		projectDirMissing bool
+		denied            bool
+		// wantAsked reports whether the hook ran the stub.
+		wantAsked bool
+	}{
+		{name: "AllowedByTheHub", command: "python3 -c 1", lymExit: "0", wantAsked: true},
+		{name: "DeniedByTheHub", command: "python3 -c 1", lymExit: "1", denied: true, wantAsked: true},
+		{name: "NoLymAtThePath", command: "python3 -c 1", denied: true},
+		{name: "ProjectDirectoryCannotBeEntered", command: "python3 -c 1", lymExit: "0", projectDirMissing: true, denied: true},
+		{name: "NoPythonCommand", command: "ls -la", lymExit: "1"},
+	}
+	var rows []hookRow
+	for _, tt := range tests {
+		rows = append(rows, hookRow{"Python_" + tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			projectDir, logPath := filepath.Join(root, "project"), filepath.Join(root, "lym.log")
+			if !tt.projectDirMissing {
+				makeDirs(t, projectDir)
+			}
+			lymPath := stub
+			if tt.lymExit == "" {
+				lymPath = filepath.Join(root, "lym")
+			}
+			command := renderShellGuard(row, lymPath).command
+			payload := toolPayload(t, "Bash", map[string]any{"command": tt.command})
+
+			env := []string{"PATH=/usr/bin:/bin", "CLAUDE_PROJECT_DIR=" + projectDir, "STUB_LOG=" + logPath, "STUB_EXIT=" + tt.lymExit}
+			stdout, exitCode := runHookCommand(t, command, payload, env)
+			want := ""
+			if tt.denied {
+				want = denyJSON(row.Steer) + "\n"
+			}
+			if stdout != want || exitCode != 0 {
+				t.Errorf("python hook on %q: stdout = %q, exit = %d; want %q and exit 0", tt.command, stdout, exitCode, want)
+			}
+			wantLog := ""
+			if tt.wantAsked {
+				resolvedProjectDir, err := filepath.EvalSymlinks(projectDir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				wantLog = resolvedProjectDir + " shuttle " + shuttleengine.PythonAllowedHookVerb + "\n"
+			}
+			if logged, _ := os.ReadFile(logPath); string(logged) != wantLog {
+				t.Errorf("lym runs = %q; want %q", logged, wantLog)
+			}
+		}})
+	}
+	return rows
+}
+
+// cacheDue returns a seed that caches line for the launch L1, standing until due.
+func cacheDue(line string, due time.Time) func(t *testing.T, dir string) {
+	return func(t *testing.T, dir string) {
+		t.Helper()
+		if err := writeStatusLineCache(dir, "L1", line, due); err != nil {
+			t.Fatalf("write the status line cache: %v", err)
+		}
+	}
+}
+
+// cacheText returns a seed that writes text verbatim as the status line cache of the launch L1.
+func cacheText(text string) func(t *testing.T, dir string) {
+	return func(t *testing.T, dir string) {
+		t.Helper()
+		path := filepath.Join(dir, "statusline", "L1")
+		makeDirs(t, filepath.Dir(path))
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatalf("write the status line cache: %v", err)
+		}
+	}
+}
+
+// statusLineRows covers the status line command.
+// A standing cache prints without lym.
+// A due, missing or unreadable cache runs lym with the payload instead.
+// It writes the shared stub, so call it before the test goes parallel.
+func statusLineRows(t *testing.T) []hookRow {
+	t.Helper()
+	// The stand-in for lym prints its arguments and the payload it reads on standard input.
+	lym := filepath.Join(t.TempDir(), "lym")
+	writeExecutable(t, lym, "#!/bin/sh\nprintf 'lym ran with %s\\n' \"$*\"\ncat\n")
+
+	const payload = `{"session_id":"s"}` + "\n"
+	const lymRan = "lym ran with claude statusline 1 --kind orch --model opus --launch L1\n" + payload
+	// The shell's `date` reads the wall clock, so the due times lie an hour away from it on either side.
+	now := time.Now()
+	tests := []struct {
+		name string
+		// seed writes the cache in the machine directory dir; nil writes none.
+		seed func(t *testing.T, dir string)
+		want string
+	}{
+		{"AStandingLinePrintsWithoutLym", cacheDue("Account A [1]: [5h: 3%]", now.Add(time.Hour)), "Account A [1]: [5h: 3%]\n"},
+		{"ADueLineRunsLym", cacheDue("Account A [1]: [5h: 3%]", now.Add(-time.Hour)), lymRan},
+		{"NoCacheRunsLym", nil, lymRan},
+		{"AnUnreadableDueTimeRunsLym", cacheText("soon\nAccount A [1]\n"), lymRan},
+	}
+	var rows []hookRow
+	for _, tt := range tests {
+		rows = append(rows, hookRow{"StatusLine_" + tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tt.seed != nil {
+				tt.seed(t, dir)
+			}
+			command := statusLineCommand(lym, "1", dir, statusLineLaunch{kind: "orch", model: "opus", id: "L1"})
+			if got, code := runHookCommand(t, command, payload, nil); code != 0 || got != tt.want {
+				t.Errorf("status line command = exit %d, %q; want exit 0, %q", code, got, tt.want)
+			}
+		}})
+	}
+	return rows
+}
+
+// pluginHookDeadline is the generous bound a test puts on a call that must return, far past any load.
+const pluginHookDeadline = 60 * time.Second
+
+// requireProcessGone reads a pid from pidFile and waits for that process to be gone.
+func requireProcessGone(t *testing.T, pidFile string) {
+	t.Helper()
+	data, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatalf("read the forked child's pid: %v", err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil {
+		t.Fatalf("forked child's pid %q: %v", data, err)
+	}
+	if !pollkit.Until(pluginHookDeadline, 25*time.Millisecond, func() bool {
+		return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
+	}) {
+		t.Fatalf("forked child %d outlived the timeout's group kill", pid)
+	}
+}
+
+// pluginHookRows covers RunPluginHook: its output, a failing command's error and a timeout.
+// A timeout returns long before the command's own sleep ends and takes a child the shell forked with it.
+func pluginHookRows() []hookRow {
+	tests := []struct {
+		name       string
+		command    string
+		stdin      string
+		timeout    time.Duration
+		wantStdout string
+		// wantErr is a text the error holds; empty wants none.
+		wantErr string
+		// killsForkedChild also checks that the child the shell forked is gone after the call.
+		killsForkedChild bool
+	}{
+		{
+			name: "ReturnsItsStdinAndPluginRoot", command: `cat; printf '%s' "$CLAUDE_PLUGIN_ROOT"`, stdin: "payload",
+			timeout: 30 * time.Second, wantStdout: "payload/plugin",
+		},
+		{name: "NonZeroExitNamesItsStderr", command: `echo boom >&2; exit 3`, timeout: 30 * time.Second, wantErr: "boom"},
+		{name: "TimeoutEndsAForkedSleep", command: `sleep 120; true`, timeout: 100 * time.Millisecond, wantErr: "timed out"},
+		{
+			name: "TimeoutKillsTheForkedChild", command: `sleep 120 & echo $! > "$PIDFILE"; wait`, timeout: 5 * time.Second,
+			wantErr: "timed out", killsForkedChild: true,
+		},
+	}
+	var rows []hookRow
+	for _, tt := range tests {
+		rows = append(rows, hookRow{"Plugin_" + tt.name, func(t *testing.T) {
+			pidFile := filepath.Join(t.TempDir(), "child.pid")
+			run := shuttleengine.HookRun{
+				Command: tt.command, Dir: t.TempDir(), Stdin: []byte(tt.stdin), Timeout: tt.timeout,
+				Env: []string{"CLAUDE_PLUGIN_ROOT=/plugin", "PIDFILE=" + pidFile},
+			}
+			type result struct {
+				stdout []byte
+				err    error
+			}
+			done := make(chan result, 1)
+			go func() {
+				stdout, err := RunPluginHook(run)
+				done <- result{stdout, err}
+			}()
+			var got result
+			select {
+			case got = <-done:
+			case <-time.After(pluginHookDeadline):
+				t.Fatalf("RunPluginHook(%q) did not return within %s", tt.command, pluginHookDeadline)
+			}
+
+			if tt.wantErr == "" {
+				if got.err != nil || string(got.stdout) != tt.wantStdout {
+					t.Fatalf("RunPluginHook(%q) = %q, %v; want %q and no error", tt.command, got.stdout, got.err, tt.wantStdout)
+				}
+			} else if got.err == nil || !strings.Contains(got.err.Error(), tt.wantErr) {
+				t.Fatalf("RunPluginHook(%q) error = %v; want one holding %q", tt.command, got.err, tt.wantErr)
+			}
+			if tt.killsForkedChild {
+				requireProcessGone(t, pidFile)
+			}
+		}})
+	}
+	return rows
+}
+
+// envFileRows covers the env file content, run as `bash -c '<content>eval <command>'`.
+// The shell's stdin is an open pipe that nothing ever writes to or closes.
+// The content closes that default stdin without touching one a command supplies itself.
+// It also puts LYM_BIN's directory ahead of a decoy `lym` on PATH, with the git shim directory ahead of that.
+// It writes the shared stubs, so call it before the test goes parallel.
+func envFileRows(t *testing.T) []hookRow {
+	t.Helper()
+	root := t.TempDir()
+	decoyDir := filepath.Join(root, "decoy")
+	realDir := filepath.Join(root, "real dir")
+	stubDir := filepath.Join(root, "stub")
+	realLym := filepath.Join(realDir, "lym")
+	writeExecutable(t, filepath.Join(decoyDir, "lym"), "#!/bin/sh\nexit 0\n")
+	writeExecutable(t, realLym, "#!/bin/sh\nexit 0\n")
+	writeExecutable(t, filepath.Join(stubDir, "cygpath"), "#!/bin/sh\nfor arg; do last=$arg; done\nprintf %s \"$last\"\n")
+
+	hostPath := os.Getenv("PATH")
+	decoyPath := decoyDir + string(os.PathListSeparator) + hostPath
+	stubPath := stubDir + string(os.PathListSeparator) + decoyPath
+
+	var baseEnv []string
+	for _, entry := range os.Environ() {
+		if strings.HasPrefix(entry, "PATH=") || strings.HasPrefix(entry, agentname.LymBinEnv+"=") || strings.HasPrefix(entry, tenting.GitShimDirEnv+"=") {
+			continue
+		}
+		baseEnv = append(baseEnv, entry)
+	}
+
+	lymBinSet := agentname.LymBinEnv + "=" + realLym
+	lymBinEmpty := agentname.LymBinEnv + "="
+	shimDir := filepath.Join(root, "shim dir")
+	shimDirSet := tenting.GitShimDirEnv + "=" + shimDir
+	shimDirEmpty := tenting.GitShimDirEnv + "="
+	lymPath := realDir + string(os.PathListSeparator) + decoyPath
+	tests := []struct {
+		name     string
+		goos     string
+		command  string
+		path     string
+		extraEnv []string
+		want     string
+	}{
+		{"BareCatEndsAtOnce", "linux", "cat", hostPath, nil, ""},
+		{"HeredocStillFeedsCat", "linux", "cat <<'EOF'\nheredoc body\nEOF", hostPath, nil, "heredoc body\n"},
+		{"PipeStillFeedsCat", "linux", "printf data | bash -c 'cat'", hostPath, nil, "data"},
+		{"LymBinDirectoryShadowsTheDecoy", "linux", "command -v lym", decoyPath, []string{lymBinSet}, realLym + "\n"},
+		{"LymBinUnsetLeavesPath", "linux", `printf %s "$PATH"`, decoyPath, nil, decoyPath},
+		{"LymBinEmptyLeavesPath", "linux", `printf %s "$PATH"`, decoyPath, []string{lymBinEmpty}, decoyPath},
+		{"ShimDirectoryLeadsLymBinDirectory", "linux", `printf %s "$PATH"`, decoyPath, []string{lymBinSet, shimDirSet}, shimDir + string(os.PathListSeparator) + lymPath},
+		{"ShimDirectoryUnsetAddsNothing", "linux", `printf %s "$PATH"`, decoyPath, []string{lymBinSet}, lymPath},
+		{"ShimDirectoryEmptyAddsNothing", "linux", `printf %s "$PATH"`, decoyPath, []string{lymBinSet, shimDirEmpty}, lymPath},
+		{"WindowsWithoutCygpathLeavesPath", "windows", `printf %s "$PATH"`, decoyPath, []string{lymBinSet}, decoyPath},
+		{"WindowsLymBinUnsetLeavesPath", "windows", `printf %s "$PATH"`, stubPath, nil, stubPath},
+		{"WindowsConvertsAndUnsetsTheScratchVariable", "windows", `command -v lym; printf %s "${__lym_bin_dir-unset}"`, stubPath, []string{lymBinSet}, realLym + "\nunset"},
+	}
+	var rows []hookRow
+	for _, tt := range tests {
+		rows = append(rows, hookRow{"EnvFile_" + tt.name, func(t *testing.T) {
+			r, w, err := os.Pipe()
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("pipe: %v", err)
 			}
-			stampLine, rest, found := strings.Cut(string(file), "\n")
-			var stamp map[string]string
-			if !found || rest != payload+"\n" || json.Unmarshal([]byte(stampLine), &stamp) != nil || stamp["lym_stamp"] != "Stop" {
-				t.Fatalf("events file = %d bytes; want the Stop stamp line, then the payload byte for byte and a newline", len(file))
+			defer r.Close()
+			defer w.Close()
+
+			// The bound fails a row whose cat still reads the open pipe, instead of hanging the suite.
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cmd := execkit.CommandContext(ctx, "bash", "-c", envFileContentFor(tt.goos)+"eval "+shell.Posix().Quote(tt.command))
+			cmd.Env = append(append([]string{}, baseEnv...), append([]string{"PATH=" + tt.path}, tt.extraEnv...)...)
+			cmd.Stdin = r
+			var out bytes.Buffer
+			cmd.Stdout = &out
+			if err := cmd.Run(); err != nil {
+				t.Fatalf("bash exited with %v (ctx: %v); stdout=%q", err, ctx.Err(), out.String())
 			}
-			claude := &Claude{}
-			fromFile, err := claude.ParseEvents(file)
-			if err != nil {
-				t.Fatal(err)
+			if got := out.String(); got != tt.want {
+				t.Errorf("output = %q; want %q", got, tt.want)
 			}
-			fromPayload, err := claude.ParseEvents([]byte(payload))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(fromPayload) != 1 || !reflect.DeepEqual(fromFile, fromPayload) {
-				t.Errorf("ParseEvents over the file = %+v; want the payload's %+v", fromFile, fromPayload)
-			}
+		}})
+	}
+	return rows
+}
+
+// TestHookCommands_RunUnderTheirShell runs one rendered command per row, under the shell it is written for.
+func TestHookCommands_RunUnderTheirShell(t *testing.T) {
+	tiergate.Require(t, 1)
+	// Every group is built, its shared stubs written, before the test goes parallel.
+	rows := slices.Concat(
+		recordingHookRows(t),
+		turnHookRows(t),
+		creelStopRows(t),
+		creelMailRows(t),
+		standingDenyRows(t),
+		pythonDenyRows(t),
+		statusLineRows(t),
+		pluginHookRows(),
+		envFileRows(t),
+	)
+	t.Parallel()
+
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			row.run(t)
 		})
 	}
 }

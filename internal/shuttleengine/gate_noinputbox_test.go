@@ -13,15 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// noInputBoxStep is one change a test makes to the pane and the events file once the clock reaches at.
-// picker replaces the pane's picker, so an empty one shows the input box.
-// line is appended to the events file when non-empty.
-type noInputBoxStep struct {
-	at     time.Duration
-	picker string
-	line   string
-}
-
 // TestGate_NoInputBoxBoundCountsHoldsInARow pins that maxNoInputBoxReprompts counts consecutive holds.
 // A hold is a re-prompt send held by a pane with no input box.
 // A hold of another kind, a new arrival, and a turn start after the boundary each restart the count.

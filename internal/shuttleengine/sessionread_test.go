@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -16,55 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// readEngine is a fakeEngine that parses session signals from lines of the form START@<time> or END@<time>.
-// Either form may be followed by |<session id>.
-// It answers liveness, the interrupt marker and the transcript API-error marker from its fields.
-type readEngine struct {
-	*fakeEngine
-	// livenessByID answers ProcessLiveness; an id it does not name reads alive.
-	livenessByID map[string]Liveness
-	interruptAt  time.Time
-	apiError     bool
-}
-
-func (e *readEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
-	var signals []SessionSignal
-	for _, line := range strings.Split(string(data), "\n") {
-		if line == "" {
-			continue
-		}
-		body, sessionID, _ := strings.Cut(line, "|")
-		kind, stamp, _ := strings.Cut(body, "@")
-		at, _ := time.Parse(time.RFC3339, stamp)
-		signal := SessionSignal{At: at, SessionID: sessionID, Raw: []byte(line)}
-		switch kind {
-		case "START":
-			signal.Kind = SessionSignalTurnStart
-		case "END":
-			signal.Kind = SessionSignalTurnEnd
-		case "SESSION":
-			signal.Kind = SessionSignalSessionStart
-		}
-		signals = append(signals, signal)
-	}
-	return signals, len(data)
-}
-
-func (e *readEngine) ProcessLiveness(sessionID string) Liveness {
-	if liveness, ok := e.livenessByID[sessionID]; ok {
-		return liveness
-	}
-	return LivenessAlive
-}
-
-func (e *readEngine) TurnStartInterrupt(SessionSignal) (time.Time, bool) {
-	return e.interruptAt, !e.interruptAt.IsZero()
-}
-
-func (e *readEngine) TurnEndActivity(Event) TurnEndActivity {
-	return TurnEndActivity{APIError: e.apiError, APIErrorText: "API Error: 529"}
-}
 
 // readRun describes one run directory under the run-directory root.
 type readRun struct {

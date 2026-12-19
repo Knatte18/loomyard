@@ -15,10 +15,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRunSandboxProbe pins the probe's command and its three answers.
+// TestRunSandboxProbe pins the probe's command and how a process's end reaches its error.
 // It runs `<bin> sandbox` with the workspace-write policy over the probe command, in the dir and under the home given.
-// An exit 0 reads as a sandbox that starts;
-// any other exit reads as one that cannot, with the executable's output as the cause.
+// A non-zero exit reads as a sandbox that cannot start, with the executable's output as the cause.
 // An executable that cannot be run, or that a signal ends, gives an error wrapping errSandboxProbeNotRun.
 // It writes an executable and runs it, so it does not run in parallel:
 // a fork in a concurrent test could hold the file open for writing and fail the run with "text file busy".
@@ -30,7 +29,7 @@ func TestRunSandboxProbe(t *testing.T) {
 		name string
 		// exitCode is the fake executable's exit status; a non-zero one also prints the cause.
 		exitCode int
-		// wantErr holds the texts the probe's error must carry; empty means the probe passes.
+		// wantErr holds the texts the probe's error must carry.
 		wantErr []string
 		// missingBin points the probe at an executable that does not exist.
 		missingBin bool
@@ -39,7 +38,6 @@ func TestRunSandboxProbe(t *testing.T) {
 		// wantNotRun reports whether the error must wrap errSandboxProbeNotRun.
 		wantNotRun bool
 	}{
-		{name: "SandboxStarts"},
 		{name: "SandboxCannotStart", exitCode: 1, wantErr: []string{"exit status 1", cause}},
 		{name: "ExecutableMissing", missingBin: true, wantNotRun: true},
 		{name: "ProbeSignalled", killed: true, wantErr: []string{"signal: killed"}, wantNotRun: true},
@@ -78,9 +76,6 @@ func TestRunSandboxProbe(t *testing.T) {
 				t.Errorf("runSandboxProbe() error = %v; wraps errSandboxProbeNotRun = %t; want %t", err, got, tt.wantNotRun)
 			}
 
-			if len(tt.wantErr) == 0 && err != nil {
-				t.Errorf("runSandboxProbe() error: %v; want none", err)
-			}
 			for _, want := range tt.wantErr {
 				if err == nil || !strings.Contains(err.Error(), want) {
 					t.Errorf("runSandboxProbe() error = %v; want it to contain %q", err, want)

@@ -148,7 +148,7 @@ func TestWait_EditLoopNotice(t *testing.T) {
 			if !tt.off {
 				cfg.EditLoopEdits = 2
 			}
-			reed := &dialogReed{fakeReed: &fakeReed{StatusQueue: liveStrandStatus(true)}, pane: dialogPaneBox}
+			reed := &fakeReed{StatusQueue: liveStrandStatus(true), CaptureQueue: []string{dialogPaneBox}}
 			fx := newFixture(t, reed, &sessionFakeEngine{markEvents: tt.markEvents}, withConfig(cfg))
 			fc := newFakeClock(time.Now())
 			start := fc.Now()

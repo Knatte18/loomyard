@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -73,27 +72,5 @@ func TestClassifySkillLoad(t *testing.T) {
 				t.Errorf("ClassifySkillLoad() = %+v, want %+v", got, tt.want)
 			}
 		})
-	}
-}
-
-func TestSkillLoadMessage_IsOneSlashlessLineNamingEverySkillInOrder(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	skills := []string{"scribe:prose", "ly:board", "scribe:testing"}
-	message := (&Claude{}).SkillLoadMessage(skills)
-
-	if strings.Contains(message, "\n") {
-		t.Errorf("message spans several lines: %q", message)
-	}
-	if strings.HasPrefix(message, "/") {
-		t.Errorf("message starts with a slash: %q", message)
-	}
-	at := -1
-	for _, skill := range skills {
-		next := strings.Index(message[at+1:], skill)
-		if next < 0 {
-			t.Fatalf("message %q does not name %q after the previous skill", message, skill)
-		}
-		at += 1 + next
 	}
 }

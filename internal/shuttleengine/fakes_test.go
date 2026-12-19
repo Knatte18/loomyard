@@ -1,4 +1,5 @@
-// fakes_test.go implements the hermetic test doubles that shuttleengine's run-loop tests drive.
+// fakes_test.go implements the hermetic test doubles shuttleengine's tests drive:
+// every fake engine, fake reed and pane wrapper.
 // fakeReed is a ReedOps double that records every call and scripts Status and CapturePane per call.
 // fakeEngine is an Engine double with canned or scripted launch, startup, interrupt, compose and audit results.
 // Neither fake asserts anything itself; tests inspect their recorded calls.
@@ -6,10 +7,15 @@
 package shuttleengine
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode"
@@ -27,6 +33,18 @@ type fakeReed struct {
 	AddStrandCalls  []reedengine.AddSpec
 	AddStrandResult reedengine.Strand
 	AddStrandErr    error
+	// AddStrandResults is consumed FIFO by AddStrand, one per call, before AddStrandResult.
+	AddStrandResults []reedengine.Strand
+	// Each of these hooks runs outside the fake's lock.
+	// OnAddStrand runs after a successful AddStrand.
+	// OnStatus and OnRemoveStrand run at the start of their calls.
+	// OnSendKey runs after SendKey records the key it is given.
+	OnAddStrand    func()
+	OnStatus       func()
+	OnRemoveStrand func()
+	OnSendKey      func(key string)
+	// StatusErrQueue is consumed FIFO by Status, one per call, before StatusErr; a nil entry answers as usual.
+	StatusErrQueue []error
 
 	RemoveStrandCalls []struct {
 		GUID      string
@@ -131,6 +149,14 @@ func requireFailureEpisode(t *testing.T, log, failure string, debugLines int, re
 type waitMarkCall struct{ GUID, Label string }
 
 func (m *fakeReed) AddStrand(spec reedengine.AddSpec) (reedengine.Strand, error) {
+	strand, err := m.addStrand(spec)
+	if err == nil && m.OnAddStrand != nil {
+		m.OnAddStrand()
+	}
+	return strand, err
+}
+
+func (m *fakeReed) addStrand(spec reedengine.AddSpec) (reedengine.Strand, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.CallLog = append(m.CallLog, "AddStrand")
@@ -138,10 +164,18 @@ func (m *fakeReed) AddStrand(spec reedengine.AddSpec) (reedengine.Strand, error)
 	if m.AddStrandErr != nil {
 		return reedengine.Strand{}, m.AddStrandErr
 	}
+	if len(m.AddStrandResults) > 0 {
+		strand := m.AddStrandResults[0]
+		m.AddStrandResults = m.AddStrandResults[1:]
+		return strand, nil
+	}
 	return m.AddStrandResult, nil
 }
 
 func (m *fakeReed) RemoveStrand(guid string, recursive bool) (reedengine.Removed, error) {
+	if m.OnRemoveStrand != nil {
+		m.OnRemoveStrand()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.CallLog = append(m.CallLog, "RemoveStrand")
@@ -191,9 +225,19 @@ func (m *fakeReed) RelaunchStrand(guid string, spec reedengine.RelaunchSpec) err
 }
 
 func (m *fakeReed) Status() (reedengine.StatusResult, error) {
+	if m.OnStatus != nil {
+		m.OnStatus()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.CallLog = append(m.CallLog, "Status")
+	if len(m.StatusErrQueue) > 0 {
+		scripted := m.StatusErrQueue[0]
+		m.StatusErrQueue = m.StatusErrQueue[1:]
+		if scripted != nil {
+			return reedengine.StatusResult{}, scripted
+		}
+	}
 	if m.StatusErr != nil {
 		return reedengine.StatusResult{}, m.StatusErr
 	}
@@ -220,6 +264,14 @@ func (m *fakeReed) SendText(guid, text string, submit bool) error {
 }
 
 func (m *fakeReed) SendKey(guid, key string) error {
+	err := m.sendKey(guid, key)
+	if m.OnSendKey != nil {
+		m.OnSendKey(key)
+	}
+	return err
+}
+
+func (m *fakeReed) sendKey(guid, key string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.CallLog = append(m.CallLog, "SendKey:"+key)
@@ -359,7 +411,12 @@ type fakeEngine struct {
 	ParseEventsErr       error
 	ParseEventsFailCount int
 	parseEventsCallsSeen int
+	// ParseEventsFailOn, when non-empty, fails every ParseEvents call whose bytes contain it.
+	ParseEventsFailOn string
 
+	// TrustDismissInputs, when non-nil, is what TrustDismissSequence returns in place of the single Enter.
+	// An empty one models a gate whose accepting option cannot be located.
+	TrustDismissInputs []PaneInput
 	// trustDismissCaptures records every capture TrustDismissSequence was handed, in call order.
 	// mu guards it, because the wait loop calls TrustDismissSequence from its own goroutine.
 	trustDismissCaptures []string
@@ -409,6 +466,9 @@ func (e *fakeEngine) ParseEvents(data []byte) ([]Event, error) {
 	}
 	if e.ParseEventsErr != nil {
 		return nil, e.ParseEventsErr
+	}
+	if e.ParseEventsFailOn != "" && strings.Contains(string(data), e.ParseEventsFailOn) {
+		return nil, errors.New("fakeEngine: scripted ParseEvents failure")
 	}
 
 	var events []Event
@@ -463,12 +523,16 @@ func (e *fakeEngine) InterruptSettle() time.Duration { return e.Settle }
 
 var _ InterruptGuard = (*fakeEngine)(nil)
 
-// TrustDismissSequence records the capture it was handed and returns the fixed single-Enter trust dismissal.
+// TrustDismissSequence records the capture it was handed.
+// It returns the trust dismissal, a single Enter unless TrustDismissInputs scripts another.
 // The recording lets a wait-loop test prove the caller passes the capture Startup classified, not a stale or empty one.
 func (e *fakeEngine) TrustDismissSequence(capture string) []PaneInput {
 	e.mu.Lock()
 	e.trustDismissCaptures = append(e.trustDismissCaptures, capture)
 	e.mu.Unlock()
+	if e.TrustDismissInputs != nil {
+		return e.TrustDismissInputs
+	}
 	return []PaneInput{{Key: "Enter"}}
 }
 
@@ -1705,4 +1769,1587 @@ var _ StrayInputReader = (*strayPasteEngine)(nil)
 // newTUIEngine returns a fake engine whose pane starts ready and whose redraw settle is 100 ms.
 func newTUIEngine() *tuiEngine {
 	return &tuiEngine{&clearableBoxEngine{inputBoxEngine: &inputBoxEngine{fakeEngine: readyAgentEngine(), settle: 100 * time.Millisecond}}}
+}
+
+// bareEngine offers the Engine methods of the rig engine it embeds and no optional capability.
+// A test wraps an engine in it to reach a branch taken when a capability is absent.
+type bareEngine struct {
+	Engine
+}
+
+// auditlessForkEngine meets the forks requirement and offers no other capability, so it has no fork audit.
+type auditlessForkEngine struct {
+	bareEngine
+}
+
+func (auditlessForkEngine) Supports(req Requirement) bool { return req == RequirementForks }
+
+// switchFakeEngine is a hookStateSkillEngine that also resumes sessions and reads the usage limit.
+// It also switches accounts and renews logins.
+// A turn end whose events line is limitLine reads as the provider's usage limit.
+// Prepare records every spec and launch it was given.
+// A Prepare of a spec that resumes a session returns that session's id, and a later fresh one returns freshSessionID.
+type switchFakeEngine struct {
+	*hookStateSkillEngine
+
+	// limitLine is the turn end line the engine reads as the usage limit.
+	limitLine string
+	// switchAnswers is what SwitchAccount answers, call by call, the last answer sticking; none answers false.
+	switchAnswers []bool
+	// onSwitch runs inside every SwitchAccount call.
+	onSwitch func()
+	// prepareFailAt is the Prepare call that fails, counted from one; zero fails none.
+	prepareFailAt int
+	// freshSessionID is the session id a fresh Prepare returns once the original launches are past.
+	freshSessionID string
+	// originalLaunches is how many Prepare calls are the run's own launch before any relaunch.
+	// It is one for a start and zero for a Wait.
+	originalLaunches int
+	// checkErr is what CheckResume returns once checkErrAfter calls have succeeded.
+	checkErr error
+	// checkErrAfter is how many CheckResume calls succeed before checkErr applies; zero applies it to every call.
+	checkErrAfter int
+	// switchErr is what SwitchAccount fails with once its call is recorded.
+	switchErr error
+	// carried is what CarryTranscript reports: whether it copied the transcript.
+	carried bool
+	// renewErr is what RenewLogin fails with once its call is recorded.
+	renewErr error
+	// onRenew runs inside every RenewLogin call.
+	onRenew func()
+
+	mu             sync.Mutex
+	checks         int
+	prepared       []Spec
+	launches       []Launch
+	switchRunDirs  []string
+	switchTurnEnds []string
+	renewals       []renewalCall
+}
+
+// newSwitchFakeEngine returns an engine whose first launch is prepareLaunch and whose startup reads ready.
+// It reads "STOP:limit" as the usage limit and answers the account switch with true.
+func newSwitchFakeEngine(prepareLaunch Launch) *switchFakeEngine {
+	inner := &skillFakeEngine{
+		fakeEngine: &fakeEngine{PrepareLaunch: prepareLaunch, StartupScript: []StartupState{StartupReady}},
+		Timeout:    time.Minute,
+		Reports:    []SkillLoadReport{{Verified: true, Loaded: []string{"a"}}},
+	}
+	return &switchFakeEngine{hookStateSkillEngine: &hookStateSkillEngine{skillFakeEngine: inner}, limitLine: "STOP:limit", switchAnswers: []bool{true}, freshSessionID: "session-fresh"}
+}
+
+func (e *switchFakeEngine) Prepare(runDir string, spec Spec, cfg Config) (Launch, error) {
+	e.mu.Lock()
+	e.prepared = append(e.prepared, spec)
+	call := len(e.prepared)
+	e.mu.Unlock()
+	if call == e.prepareFailAt {
+		return Launch{}, errors.New("switchFakeEngine: scripted Prepare failure")
+	}
+	launch, err := e.skillFakeEngine.Prepare(runDir, spec, cfg)
+	if err != nil {
+		return Launch{}, err
+	}
+	launch.ResumeCmd = fmt.Sprintf("resume-%d", call)
+	switch {
+	case spec.ResumeSessionID != "":
+		launch.SessionID = spec.ResumeSessionID
+	case call > e.originalLaunches:
+		launch.SessionID = e.freshSessionID
+	}
+	if spec.SkipSkillLoadTurn {
+		launch.Cmd, launch.PromptLine = fmt.Sprintf("cmd-%d", call), ""
+	}
+	e.mu.Lock()
+	e.launches = append(e.launches, launch)
+	e.mu.Unlock()
+	return launch, nil
+}
+
+func (e *switchFakeEngine) CarryTranscript(string, string, string, bool) (bool, error) {
+	return e.carried, nil
+}
+
+func (e *switchFakeEngine) CheckResume(string, string, string, bool) (string, error) {
+	e.mu.Lock()
+	e.checks++
+	call := e.checks
+	e.mu.Unlock()
+	if call <= e.checkErrAfter {
+		return "", nil
+	}
+	return "", e.checkErr
+}
+
+func (e *switchFakeEngine) limited(turnEnd Event) bool {
+	return e.limitLine != "" && strings.TrimSpace(string(turnEnd.Raw)) == e.limitLine
+}
+
+func (e *switchFakeEngine) TurnEndActivity(turnEnd Event) TurnEndActivity {
+	if e.limited(turnEnd) {
+		return TurnEndActivity{APIError: true, APIErrorText: "limit", UsageLimit: UsageLimit{Limited: true}}
+	}
+	return e.hookStateSkillEngine.TurnEndActivity(turnEnd)
+}
+
+func (e *switchFakeEngine) TurnEndUsageLimited(turnEnd Event) bool { return e.limited(turnEnd) }
+
+func (e *switchFakeEngine) SwitchAccount(runDir string, turnEnd Event) (bool, error) {
+	e.mu.Lock()
+	e.switchRunDirs = append(e.switchRunDirs, runDir)
+	e.switchTurnEnds = append(e.switchTurnEnds, string(turnEnd.Raw))
+	call := len(e.switchRunDirs)
+	onSwitch := e.onSwitch
+	e.mu.Unlock()
+	if onSwitch != nil {
+		onSwitch()
+	}
+	if e.switchErr != nil {
+		return false, e.switchErr
+	}
+	if len(e.switchAnswers) == 0 {
+		return false, nil
+	}
+	return e.switchAnswers[min(call-1, len(e.switchAnswers)-1)], nil
+}
+
+func (e *switchFakeEngine) RenewLogin(runDir string, again bool) error {
+	e.mu.Lock()
+	e.renewals = append(e.renewals, renewalCall{runDir: runDir, again: again})
+	onRenew := e.onRenew
+	e.mu.Unlock()
+	if onRenew != nil {
+		onRenew()
+	}
+	return e.renewErr
+}
+
+var (
+	_ LoginRenewer        = (*switchFakeEngine)(nil)
+	_ AccountSwitcher     = (*switchFakeEngine)(nil)
+	_ UsageLimitReader    = (*switchFakeEngine)(nil)
+	_ SessionResumer      = (*switchFakeEngine)(nil)
+	_ TranscriptCarrier   = (*switchFakeEngine)(nil)
+	_ SessionSignalParser = (*switchFakeEngine)(nil)
+)
+
+// roomEngine is a fakeEngine that implements LaunchRoomKeeper with scripted answers, the last sticking.
+// It records how many strands reed held at each ask, and the time and expected session time of each ask.
+type roomEngine struct {
+	*fakeEngine
+
+	answers []LaunchRoom
+	err     error
+	reed    *fakeReed
+	clock   Clock
+	// strandsAtAsk is the count of AddStrand calls reed had seen at each ask.
+	strandsAtAsk  []int
+	askedAt       []time.Time
+	expectedAtAsk []time.Duration
+}
+
+// ReserveLaunchRoom records the ask and answers the next scripted answer.
+func (e *roomEngine) ReserveLaunchRoom(_ Spec, expected time.Duration) (LaunchRoom, error) {
+	e.strandsAtAsk = append(e.strandsAtAsk, len(e.reed.AddStrandCalls))
+	e.askedAt = append(e.askedAt, e.clock.Now())
+	e.expectedAtAsk = append(e.expectedAtAsk, expected)
+	if e.err != nil {
+		return LaunchRoom{}, e.err
+	}
+	answer := e.answers[min(len(e.strandsAtAsk), len(e.answers))-1]
+	return answer, nil
+}
+
+// switchAccountEngine is a fakeEngine that implements AccountSwitcher with a scripted answer.
+// It records the run directory and turn end each ask carried.
+type switchAccountEngine struct {
+	*fakeEngine
+
+	relaunch bool
+	mu       sync.Mutex
+	runDirs  []string
+	turnEnds []Event
+}
+
+// SwitchAccount records the ask and answers the scripted relaunch.
+func (e *switchAccountEngine) SwitchAccount(runDir string, turnEnd Event) (bool, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.runDirs = append(e.runDirs, runDir)
+	e.turnEnds = append(e.turnEnds, turnEnd)
+	return e.relaunch, nil
+}
+
+// activityEngine is an engine double that reads transcript activity from a table keyed by the turn end's message.
+type activityEngine struct {
+	*fakeEngine
+	byMessage map[string]TurnEndActivity
+}
+
+func (e *activityEngine) TurnEndActivity(turnEnd Event) TurnEndActivity {
+	return e.byMessage[turnEnd.Message]
+}
+
+// signalActivityEngine is an engine double that reads transcript activity and session signals.
+// STOP: and ASK: lines are unstamped Stop and ask records.
+// SIG-STOP@<time> is a stamped Stop record.
+// SIG-IDLE@<time> is a stamped idle notice, not a record.
+// SIG-APIERR:<text> is an API-error turn end carrying <text> as its error, which yields no event.
+type signalActivityEngine struct {
+	*activityEngine
+}
+
+func (e signalActivityEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
+	var signals []SessionSignal
+	for _, line := range strings.Split(string(data), "\n") {
+		switch {
+		case strings.HasPrefix(line, "SIG-APIERR:"):
+			signals = append(signals, SessionSignal{Kind: SessionSignalAPIErrorTurnEnd, ErrorText: strings.TrimPrefix(line, "SIG-APIERR:"), Raw: []byte(line)})
+		case strings.HasPrefix(line, "STOP:"), strings.HasPrefix(line, "ASK:"):
+			signals = append(signals, SessionSignal{Kind: SessionSignalTurnEnd, Event: true})
+		case strings.HasPrefix(line, "SIG-STOP@"):
+			at, _ := time.Parse(time.RFC3339, strings.TrimPrefix(line, "SIG-STOP@"))
+			signals = append(signals, SessionSignal{Kind: SessionSignalTurnEnd, At: at, Event: true})
+		case strings.HasPrefix(line, "SIG-IDLE@"):
+			at, _ := time.Parse(time.RFC3339, strings.TrimPrefix(line, "SIG-IDLE@"))
+			signals = append(signals, SessionSignal{Kind: SessionSignalIdleNotice, At: at})
+		}
+	}
+	return signals, len(data)
+}
+
+// forkReaderEngine is a fakeEngine with the OutstandingForkReader capability.
+// It records the arguments of each read and answers a fixed fork list.
+type forkReaderEngine struct {
+	fakeEngine
+
+	forks    []BackgroundTask
+	sessions []string
+	workdirs []string
+}
+
+func (e *forkReaderEngine) OutstandingForks(sessionID, workdir string) ([]BackgroundTask, error) {
+	e.sessions = append(e.sessions, sessionID)
+	e.workdirs = append(e.workdirs, workdir)
+	return e.forks, nil
+}
+
+// instructionEngine is a test engine whose session signal parser reads each "PROMPT:<text>" line as a turn start.
+// The turn start carries <text> as its instruction.
+type instructionEngine struct {
+	*fakeEngine
+}
+
+func (e instructionEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
+	var signals []SessionSignal
+	for _, line := range strings.Split(string(data), "\n") {
+		if text, ok := strings.CutPrefix(line, "PROMPT:"); ok {
+			signals = append(signals, SessionSignal{Kind: SessionSignalTurnStart, Instruction: text, Raw: []byte(line)})
+		}
+	}
+	return signals, len(data)
+}
+
+// resumingInstructionEngine is a test engine that both resumes a session and reads turn starts as instructionEngine does.
+type resumingInstructionEngine struct {
+	*resumeFakeEngine
+}
+
+func (e resumingInstructionEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
+	return instructionEngine{}.ParseSessionSignals(data)
+}
+
+// dispatchEngine is a fakeEngine that records every seam method consulted, per instance.
+// It answers with values that differ by instance name: its own interrupt key, settle and session commands.
+// It carries every optional capability a dispatch row consults.
+type dispatchEngine struct {
+	*fakeEngine
+
+	name   string
+	callMu sync.Mutex
+	calls  []string
+}
+
+func newDispatchEngine(name string, settle time.Duration) *dispatchEngine {
+	return &dispatchEngine{fakeEngine: &fakeEngine{PrepareLaunch: Launch{Cmd: "cmd-" + name}, Settle: settle}, name: name}
+}
+
+func (e *dispatchEngine) record(method string) {
+	e.callMu.Lock()
+	defer e.callMu.Unlock()
+	e.calls = append(e.calls, method)
+}
+
+func (e *dispatchEngine) consulted() []string {
+	e.callMu.Lock()
+	defer e.callMu.Unlock()
+	return slices.Clone(e.calls)
+}
+
+func (e *dispatchEngine) forget() {
+	e.callMu.Lock()
+	defer e.callMu.Unlock()
+	e.calls = nil
+}
+
+func (e *dispatchEngine) Prepare(runDir string, spec Spec, cfg Config) (Launch, error) {
+	e.record("Prepare")
+	return e.fakeEngine.Prepare(runDir, spec, cfg)
+}
+
+func (e *dispatchEngine) ParseEvents(data []byte) ([]Event, error) {
+	e.record("ParseEvents")
+	return e.fakeEngine.ParseEvents(data)
+}
+
+func (e *dispatchEngine) Startup(capture string) StartupState {
+	e.record("Startup")
+	return e.fakeEngine.Startup(capture)
+}
+
+func (e *dispatchEngine) InterruptSequence() []PaneInput {
+	e.record("InterruptSequence")
+	return []PaneInput{{Key: "Interrupt-" + e.name}}
+}
+
+func (e *dispatchEngine) RunningTurn(capture string) bool {
+	e.record("RunningTurn")
+	return e.fakeEngine.RunningTurn(capture)
+}
+
+func (e *dispatchEngine) InterruptSettle() time.Duration {
+	e.record("InterruptSettle")
+	return e.fakeEngine.InterruptSettle()
+}
+
+func (e *dispatchEngine) ContextTokens(Event) ContextReading {
+	e.record("ContextTokens")
+	return ContextReading{Tokens: len(e.name), Known: true}
+}
+
+func (e *dispatchEngine) CompactedSince(Event, time.Time) (CompactionBoundary, bool) {
+	e.record("CompactedSince")
+	return CompactionBoundary{}, false
+}
+
+func (e *dispatchEngine) IdleSession(string) bool {
+	e.record("IdleSession")
+	return true
+}
+
+func (e *dispatchEngine) PaneTooShort(string) bool {
+	e.record("PaneTooShort")
+	return false
+}
+
+func (e *dispatchEngine) ClearSessionSequence() []PaneInput {
+	e.record("ClearSessionSequence")
+	return []PaneInput{{Text: "/clear-" + e.name, Submit: true}}
+}
+
+func (e *dispatchEngine) CompactSessionSequence(focus string) []PaneInput {
+	e.record("CompactSessionSequence")
+	return []PaneInput{{Text: "/compact-" + e.name + " " + focus, Submit: true}}
+}
+
+func (e *dispatchEngine) ReloadPluginsSequence() []PaneInput {
+	e.record("ReloadPluginsSequence")
+	return []PaneInput{{Text: "/reload-" + e.name, Submit: true}}
+}
+
+func (e *dispatchEngine) RemoteControlSequence(name string) []PaneInput {
+	e.record("RemoteControlSequence")
+	return []PaneInput{{Text: "/remote-control-" + e.name + " " + name, Submit: true}}
+}
+
+func (e *dispatchEngine) SkillLoadMessage(skills []string) string {
+	e.record("SkillLoadMessage")
+	return "LOAD-" + e.name + ":" + strings.Join(skills, ",")
+}
+
+func (e *dispatchEngine) ClassifySkillLoad(Event, []string) SkillLoadReport {
+	e.record("ClassifySkillLoad")
+	return SkillLoadReport{Verified: true}
+}
+
+func (e *dispatchEngine) DefaultSkillLoadTimeout() time.Duration {
+	e.record("DefaultSkillLoadTimeout")
+	return time.Second
+}
+
+func (e *dispatchEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
+	e.record("ParseSessionSignals")
+	return nil, len(data)
+}
+
+func (e *dispatchEngine) OpenLaunch(string, OpenSpec, Config) (Launch, error) {
+	e.record("OpenLaunch")
+	return Launch{Cmd: "open-" + e.name, ResumeCmd: "resume-" + e.name, SessionID: "session-" + e.name}, nil
+}
+
+var (
+	_ SessionCycler       = (*dispatchEngine)(nil)
+	_ RemoteController    = (*dispatchEngine)(nil)
+	_ SkillLoader         = (*dispatchEngine)(nil)
+	_ SessionSignalParser = (*dispatchEngine)(nil)
+	_ SessionOpener       = (*dispatchEngine)(nil)
+	_ InterruptGuard      = (*dispatchEngine)(nil)
+)
+
+// resumableFakeEngine is a fakeEngine that can resume a session and name the process holding one.
+// A session reads held by its heldSessions entry when it has one, and by holder otherwise; 0 is no process.
+// CheckResume answers checkWarning and checkErr, and a failing holder lookup answers holderErr.
+type resumableFakeEngine struct {
+	*fakeEngine
+	holder       int
+	heldSessions map[string]int
+	holderErr    error
+	checkWarning string
+	checkErr     error
+}
+
+func (e *resumableFakeEngine) CheckResume(string, string, string, bool) (string, error) {
+	return e.checkWarning, e.checkErr
+}
+
+func (e *resumableFakeEngine) SessionHolder(sessionID string) (int, bool, error) {
+	if e.holderErr != nil {
+		return 0, false, e.holderErr
+	}
+	pid, found := e.heldSessions[sessionID]
+	if !found {
+		pid = e.holder
+	}
+	return pid, pid != 0, nil
+}
+
+// resumableFakeEngine is checked at compile time against both capabilities the resume needs.
+var (
+	_ SessionResumer      = (*resumableFakeEngine)(nil)
+	_ SessionHolderFinder = (*resumableFakeEngine)(nil)
+)
+
+// signalingFakeEngine is a resumableFakeEngine that reads two events lines as session signals.
+// SESSION_START is a session start and TURN_START is a turn start.
+type signalingFakeEngine struct{ *resumableFakeEngine }
+
+func (e *signalingFakeEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
+	var signals []SessionSignal
+	for _, line := range strings.Split(string(data), "\n") {
+		switch strings.TrimSpace(line) {
+		case "SESSION_START":
+			signals = append(signals, SessionSignal{Kind: SessionSignalSessionStart})
+		case "TURN_START":
+			signals = append(signals, SessionSignal{Kind: SessionSignalTurnStart})
+		}
+	}
+	return signals, len(data)
+}
+
+var _ SessionSignalParser = (*signalingFakeEngine)(nil)
+
+// backgroundWakeEngine is an engine meeting RequirementBackgroundWake and no other requirement.
+type backgroundWakeEngine struct{ bareEngine }
+
+func (backgroundWakeEngine) Supports(req Requirement) bool { return req == RequirementBackgroundWake }
+
+// dirCreatingOpenerEngine is an openerFakeEngine whose OpenLaunch creates the session directory.
+// It mirrors an engine that writes the session's files.
+type dirCreatingOpenerEngine struct{ *openerFakeEngine }
+
+func (e dirCreatingOpenerEngine) OpenLaunch(dir string, spec OpenSpec, cfg Config) (Launch, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return Launch{}, err
+	}
+	return e.openerFakeEngine.OpenLaunch(dir, spec, cfg)
+}
+
+// remoteControlReadingEngine is a fake engine whose remote-control connections come from a scripted record.
+type remoteControlReadingEngine struct {
+	*fakeEngine
+	*remoteControlRecord
+}
+
+// remoteControlPasteEngine is the slash paste engine with a scripted record of remote-control connections.
+type remoteControlPasteEngine struct {
+	*slashPasteEngine
+	*remoteControlRecord
+}
+
+// supportingEngine is a fakeEngine plus the RequirementSupporter capability over a scripted requirement set.
+type supportingEngine struct {
+	*fakeEngine
+
+	supported []Requirement
+}
+
+func (e supportingEngine) Supports(req Requirement) bool { return slices.Contains(e.supported, req) }
+
+// holderFakeEngine is a fakeEngine with the opt-in SessionHolderFinder capability, answering a fixed holder read.
+type holderFakeEngine struct {
+	*fakeEngine
+
+	pid   int
+	found bool
+	err   error
+}
+
+func (e *holderFakeEngine) SessionHolder(string) (int, bool, error) {
+	return e.pid, e.found, e.err
+}
+
+// holderFakeEngine is checked at compile time against SessionHolderFinder.
+var _ SessionHolderFinder = (*holderFakeEngine)(nil)
+
+// scriptedIdleEngine is a startPasteEngine whose pane reads busy for the first busyReads idle readings and idle after.
+// onRead runs before each reading is answered, with the reading's number counted from one.
+type scriptedIdleEngine struct {
+	*startPasteEngine
+
+	busyReads int
+	onRead    func(read int)
+	reads     int
+}
+
+func (e *scriptedIdleEngine) IdleSession(string) bool {
+	e.reads++
+	if e.onRead != nil {
+		e.onRead(e.reads)
+	}
+	return e.reads > e.busyReads
+}
+
+// inputBoxAnswer is one scripted InputBoxText reading.
+type inputBoxAnswer struct {
+	text string
+	ok   bool
+}
+
+// inputBoxEngine wraps a fakeEngine with the InputBoxReader capability over a scripted queue of box answers.
+// The queue is consumed FIFO and its last answer sticks.
+type inputBoxEngine struct {
+	*fakeEngine
+	boxes  []inputBoxAnswer
+	settle time.Duration
+}
+
+func (e *inputBoxEngine) InputBoxText(string) (string, bool) {
+	answer := e.boxes[0]
+	if len(e.boxes) > 1 {
+		e.boxes = e.boxes[1:]
+	}
+	return answer.text, answer.ok
+}
+
+func (e *inputBoxEngine) SubmitSettle() time.Duration { return e.settle }
+
+func (e *inputBoxEngine) TypeSequence(text string) []PaneInput {
+	return []PaneInput{{Key: "Escape"}, {Text: text}}
+}
+
+// clearableBoxEngine is an input-box engine with a scripted InputBoxClearer.
+// It also has the idle reading, session signals and a session prober.
+// A capture is idle when it starts with "IDLE".
+// "START" is a turn start and "STOP:<message>" a turn end.
+// "SESSIONSTART" or "SESSIONSTART:<source>" is a session start with that source.
+// Every turn start reads interrupted when interrupted is set, and TurnStartProgress answers progress for any turn start.
+type clearableBoxEngine struct {
+	*inputBoxEngine
+
+	interrupted bool
+	progress    TurnProgress
+}
+
+func (e *clearableBoxEngine) TurnStartProgress(SessionSignal) TurnProgress { return e.progress }
+
+func (e *clearableBoxEngine) ProcessLiveness(string) Liveness { return LivenessUnproven }
+func (e *clearableBoxEngine) TurnStartInterrupt(SessionSignal) (time.Time, bool) {
+	return time.Time{}, e.interrupted
+}
+
+func (e *clearableBoxEngine) ContextTokens(Event) ContextReading { return ContextReading{} }
+func (e *clearableBoxEngine) CompactedSince(Event, time.Time) (CompactionBoundary, bool) {
+	return CompactionBoundary{}, false
+}
+func (e *clearableBoxEngine) IdleSession(capture string) bool {
+	return strings.HasPrefix(capture, "IDLE")
+}
+func (e *clearableBoxEngine) PaneTooShort(string) bool { return false }
+func (e *clearableBoxEngine) ClearSessionSequence() []PaneInput {
+	return nil
+}
+func (e *clearableBoxEngine) ReloadPluginsSequence() []PaneInput { return nil }
+func (e *clearableBoxEngine) CompactSessionSequence(string) []PaneInput {
+	return nil
+}
+func (e *clearableBoxEngine) ClearInputSequence() []PaneInput { return []PaneInput{{Key: "C-u"}} }
+func (e *clearableBoxEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
+	var signals []SessionSignal
+	for _, line := range strings.Split(string(data), "\n") {
+		switch trimmed := strings.TrimSpace(line); {
+		case trimmed == "START":
+			signals = append(signals, SessionSignal{Kind: SessionSignalTurnStart})
+		case trimmed == "APIERR":
+			signals = append(signals, SessionSignal{Kind: SessionSignalAPIErrorTurnEnd})
+		case strings.HasPrefix(trimmed, "STOP:"):
+			signals = append(signals, SessionSignal{Kind: SessionSignalTurnEnd})
+		case strings.HasPrefix(trimmed, "SESSIONSTART"):
+			source := SessionStartSource(strings.TrimPrefix(strings.TrimPrefix(trimmed, "SESSIONSTART"), ":"))
+			signals = append(signals, SessionSignal{Kind: SessionSignalSessionStart, Source: source})
+		}
+	}
+	return signals, len(data)
+}
+
+var (
+	_ SessionProber       = (*clearableBoxEngine)(nil)
+	_ SessionCycler       = (*clearableBoxEngine)(nil)
+	_ InputBoxClearer     = (*clearableBoxEngine)(nil)
+	_ SessionSignalParser = (*clearableBoxEngine)(nil)
+	_ TurnProgressReader  = (*clearableBoxEngine)(nil)
+)
+
+// cyclerEngine is a fakeEngine that also implements SessionCycler with scripted answers.
+type cyclerEngine struct {
+	fakeEngine
+	idle     bool
+	tooShort bool
+	clear    []PaneInput
+	captures []string
+	foci     []string
+}
+
+// readyCyclerEngine returns a cyclerEngine whose pane starts ready and reads idle.
+func readyCyclerEngine() *cyclerEngine {
+	return &cyclerEngine{fakeEngine: fakeEngine{StartupScript: []StartupState{StartupReady}}, idle: true}
+}
+
+func (e *cyclerEngine) ContextTokens(Event) ContextReading { return ContextReading{} }
+func (e *cyclerEngine) CompactedSince(Event, time.Time) (CompactionBoundary, bool) {
+	return CompactionBoundary{}, false
+}
+func (e *cyclerEngine) IdleSession(capture string) bool {
+	e.captures = append(e.captures, capture)
+	return e.idle
+}
+func (e *cyclerEngine) PaneTooShort(string) bool          { return e.tooShort }
+func (e *cyclerEngine) ClearSessionSequence() []PaneInput { return e.clear }
+func (e *cyclerEngine) ReloadPluginsSequence() []PaneInput {
+	return []PaneInput{{Text: "/reload-plugins", Submit: true}}
+}
+func (e *cyclerEngine) CompactSessionSequence(focus string) []PaneInput {
+	e.foci = append(e.foci, focus)
+	return []PaneInput{{Text: "/compact " + focus, Submit: true}}
+}
+
+// slashPasteEngine is a paste-path engine whose session commands are one slash-command line each.
+type slashPasteEngine struct {
+	*scriptedPasteEngine
+}
+
+func (e *slashPasteEngine) ProcessLiveness(string) Liveness { return LivenessAlive }
+
+// ParseSessionSignals adds the "SESSIONSTART:<source>" and "START:<text>" lines after the scripted engine's own.
+// A "START:<text>" line is a turn start carrying <text> as its instruction.
+func (e *slashPasteEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
+	signals, end := e.scriptedPasteEngine.ParseSessionSignals(data)
+	for _, line := range strings.Split(string(data), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if source, found := strings.CutPrefix(trimmed, "SESSIONSTART:"); found {
+			signals = append(signals, SessionSignal{Kind: SessionSignalSessionStart, Source: SessionStartSource(source)})
+		}
+		if instruction, found := strings.CutPrefix(trimmed, "START:"); found {
+			signals = append(signals, SessionSignal{Kind: SessionSignalTurnStart, Instruction: instruction})
+		}
+	}
+	return signals, end
+}
+
+// QueuedInput reads a capture ending "QUEUED <command>" as a pane showing command queued behind a running turn.
+func (e *slashPasteEngine) QueuedInput(capture, command string) bool {
+	return strings.HasSuffix(capture, "QUEUED "+command)
+}
+
+func (e *slashPasteEngine) ClearSessionSequence() []PaneInput {
+	return []PaneInput{{Text: "/clear", Submit: true}}
+}
+
+func (e *slashPasteEngine) ReloadPluginsSequence() []PaneInput {
+	return []PaneInput{{Text: "/reload-plugins", Submit: true}}
+}
+
+func (e *slashPasteEngine) RemoteControlSequence(name string) []PaneInput {
+	return []PaneInput{{Text: "/remote-control " + name, Submit: true}}
+}
+
+func (e *slashPasteEngine) CompactSessionSequence(focus string) []PaneInput {
+	return []PaneInput{{Text: "/compact " + focus, Submit: true}}
+}
+
+// clearlessPasteEngine is a paste-path engine with no InputBoxClearer and no SessionSignalParser.
+// Of the capabilities of the engine it wraps, it offers TextPaster, InputBoxReader, SessionCycler and RemoteController.
+type clearlessPasteEngine struct {
+	bareEngine
+	rig *slashPasteEngine
+}
+
+func (e clearlessPasteEngine) PasteSubmits() bool { return e.rig.PasteSubmits() }
+func (e clearlessPasteEngine) OwnPastePlaceholder(boxText, text string) bool {
+	return e.rig.OwnPastePlaceholder(boxText, text)
+}
+func (e clearlessPasteEngine) InputBoxText(capture string) (string, bool) {
+	return e.rig.InputBoxText(capture)
+}
+func (e clearlessPasteEngine) SubmitSettle() time.Duration { return e.rig.SubmitSettle() }
+func (e clearlessPasteEngine) TypeSequence(text string) []PaneInput {
+	return e.rig.TypeSequence(text)
+}
+func (e clearlessPasteEngine) ContextTokens(turnEnd Event) ContextReading {
+	return e.rig.ContextTokens(turnEnd)
+}
+func (e clearlessPasteEngine) CompactedSince(turnEnd Event, since time.Time) (CompactionBoundary, bool) {
+	return e.rig.CompactedSince(turnEnd, since)
+}
+func (e clearlessPasteEngine) IdleSession(capture string) bool { return e.rig.IdleSession(capture) }
+func (e clearlessPasteEngine) PaneTooShort(capture string) bool {
+	return e.rig.PaneTooShort(capture)
+}
+func (e clearlessPasteEngine) ClearSessionSequence() []PaneInput { return e.rig.ClearSessionSequence() }
+func (e clearlessPasteEngine) CompactSessionSequence(focus string) []PaneInput {
+	return e.rig.CompactSessionSequence(focus)
+}
+func (e clearlessPasteEngine) ReloadPluginsSequence() []PaneInput {
+	return e.rig.ReloadPluginsSequence()
+}
+func (e clearlessPasteEngine) RemoteControlSequence(name string) []PaneInput {
+	return e.rig.RemoteControlSequence(name)
+}
+
+// parserlessPasteEngine is a paste-path engine with no SessionSignalParser:
+// it offers the capabilities of the engine it wraps that the paste path reads.
+// Those are TextPaster, InputBoxReader, InputBoxClearer, SessionCycler and RemoteController.
+type parserlessPasteEngine struct {
+	clearlessPasteEngine
+}
+
+func (e parserlessPasteEngine) ClearInputSequence() []PaneInput { return e.rig.ClearInputSequence() }
+
+var (
+	_ TextPaster       = clearlessPasteEngine{}
+	_ InputBoxReader   = clearlessPasteEngine{}
+	_ SessionCycler    = clearlessPasteEngine{}
+	_ RemoteController = clearlessPasteEngine{}
+	_ InputBoxClearer  = parserlessPasteEngine{}
+)
+
+// readEngine is a fakeEngine that parses session signals from lines of the form START@<time> or END@<time>.
+// Either form may be followed by |<session id>.
+// It answers liveness, the interrupt marker and the transcript API-error marker from its fields.
+type readEngine struct {
+	*fakeEngine
+	// livenessByID answers ProcessLiveness; an id it does not name reads alive.
+	livenessByID map[string]Liveness
+	interruptAt  time.Time
+	apiError     bool
+}
+
+func (e *readEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
+	var signals []SessionSignal
+	for _, line := range strings.Split(string(data), "\n") {
+		if line == "" {
+			continue
+		}
+		body, sessionID, _ := strings.Cut(line, "|")
+		kind, stamp, _ := strings.Cut(body, "@")
+		at, _ := time.Parse(time.RFC3339, stamp)
+		signal := SessionSignal{At: at, SessionID: sessionID, Raw: []byte(line)}
+		switch kind {
+		case "START":
+			signal.Kind = SessionSignalTurnStart
+		case "END":
+			signal.Kind = SessionSignalTurnEnd
+		case "SESSION":
+			signal.Kind = SessionSignalSessionStart
+		}
+		signals = append(signals, signal)
+	}
+	return signals, len(data)
+}
+
+func (e *readEngine) ProcessLiveness(sessionID string) Liveness {
+	if liveness, ok := e.livenessByID[sessionID]; ok {
+		return liveness
+	}
+	return LivenessAlive
+}
+
+func (e *readEngine) TurnStartInterrupt(SessionSignal) (time.Time, bool) {
+	return e.interruptAt, !e.interruptAt.IsZero()
+}
+
+func (e *readEngine) TurnEndActivity(Event) TurnEndActivity {
+	return TurnEndActivity{APIError: e.apiError, APIErrorText: "API Error: 529"}
+}
+
+// startupCheckEngine is a fakeEngine that counts its checks after startup.
+type startupCheckEngine struct {
+	*fakeEngine
+	checks atomic.Int32
+}
+
+// CheckAfterStartup counts one check.
+func (e *startupCheckEngine) CheckAfterStartup() {
+	e.checks.Add(1)
+}
+
+// startSendEngine is skillFakeEngine plus the idle reading, an input-box reader and session signals;
+// so start's sends can be made busy or unlandable.
+// IdleSession answers idle for every capture, InputBoxText answers box and runs onRead first;
+// "START" is a turn start.
+type startSendEngine struct {
+	*skillFakeEngine
+
+	idle bool
+	// idleWhen, when set, answers the idle reading in place of idle.
+	idleWhen func() bool
+	box      string
+	onRead   func()
+}
+
+func (e *startSendEngine) ContextTokens(Event) ContextReading { return ContextReading{} }
+func (e *startSendEngine) CompactedSince(Event, time.Time) (CompactionBoundary, bool) {
+	return CompactionBoundary{}, false
+}
+func (e *startSendEngine) IdleSession(string) bool {
+	if e.idleWhen != nil {
+		return e.idleWhen()
+	}
+	return e.idle
+}
+func (e *startSendEngine) PaneTooShort(string) bool                  { return false }
+func (e *startSendEngine) ClearSessionSequence() []PaneInput         { return nil }
+func (e *startSendEngine) ReloadPluginsSequence() []PaneInput        { return nil }
+func (e *startSendEngine) CompactSessionSequence(string) []PaneInput { return nil }
+func (e *startSendEngine) SubmitSettle() time.Duration               { return 100 * time.Millisecond }
+func (e *startSendEngine) TypeSequence(text string) []PaneInput      { return []PaneInput{{Text: text}} }
+func (e *startSendEngine) InputBoxText(string) (text string, ok bool) {
+	if e.onRead != nil {
+		e.onRead()
+	}
+	return e.box, true
+}
+func (e *startSendEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
+	var signals []SessionSignal
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.TrimSpace(line) == "START" {
+			signals = append(signals, SessionSignal{Kind: SessionSignalTurnStart})
+		}
+	}
+	return signals, len(data)
+}
+
+var (
+	_ SessionCycler       = (*startSendEngine)(nil)
+	_ InputBoxReader      = (*startSendEngine)(nil)
+	_ SessionSignalParser = (*startSendEngine)(nil)
+)
+
+// startPasteEngine is a startSendEngine that takes pastes, whose Enter submits them.
+type startPasteEngine struct {
+	*startSendEngine
+}
+
+func (e *startPasteEngine) PasteSubmits() bool                   { return true }
+func (e *startPasteEngine) OwnPastePlaceholder(_, _ string) bool { return false }
+
+// styledStartSendEngine is a startSendEngine whose box reading judges a styled capture, which it takes as plain as it is.
+type styledStartSendEngine struct {
+	*startSendEngine
+}
+
+func (e *styledStartSendEngine) PlainBoxCapture(styled string) string { return styled }
+
+var _ StyledBoxReader = (*styledStartSendEngine)(nil)
+
+// tentAccountsEngine is a fakeEngine with the opt-in TentAccountReader capability.
+type tentAccountsEngine struct {
+	*fakeEngine
+	scriptedTentAccounts
+}
+
+// scriptedTentAccounts answers a TentAccountReader's calls from fixed accounts.
+// Every start of its engine inside tenter gets ENGINE_QUIET=1.
+type scriptedTentAccounts struct {
+	// launched maps a record directory's base name to the account its launch ran on; "" answers any other directory.
+	// A directory with neither names no account.
+	launched map[string]TentAccount
+	// launchedErr refuses every launched account.
+	launchedErr error
+	// next is the account a fresh launch takes.
+	next TentAccount
+}
+
+func (s scriptedTentAccounts) TentEnv() map[string]string {
+	return map[string]string{"ENGINE_QUIET": "1"}
+}
+
+func (s scriptedTentAccounts) LaunchedTentAccount(dir string) (TentAccount, bool, error) {
+	if s.launchedErr != nil {
+		return TentAccount{}, false, s.launchedErr
+	}
+	if account, found := s.launched[filepath.Base(dir)]; found {
+		return account, true, nil
+	}
+	account, found := s.launched[""]
+	return account, found, nil
+}
+
+func (s scriptedTentAccounts) NextTentAccount() (TentAccount, error) {
+	return s.next, nil
+}
+
+// limitWaitEngine is a sessionFakeEngine whose usage-limit line is both an API-error turn end and a Stop event.
+// A provider's usage limit is both.
+// The limit states the reset resets returns, and none when resets is nil.
+// The account switch answers relaunch or switchErr.
+// With signalOnly set, the usage-limit line is an API-error turn end alone.
+// The event parser then yields no event from it.
+type limitWaitEngine struct {
+	*sessionFakeEngine
+
+	resets     func() time.Time
+	relaunch   bool
+	switchErr  error
+	signalOnly bool
+	// parseFailures is how many reads of the events file fail before one succeeds.
+	parseFailures int
+
+	mu   sync.Mutex
+	asks int
+}
+
+func newLimitWaitEngine(resets func() time.Time) *limitWaitEngine {
+	inner := &sessionFakeEngine{
+		waitingEngine:  waitingEngine{fakeEngine: fakeEngine{StartupScript: []StartupState{StartupReady}}},
+		liveness:       LivenessAlive,
+		usageLimitLine: usageLimitLine,
+	}
+	return &limitWaitEngine{sessionFakeEngine: inner, resets: resets}
+}
+
+func (e *limitWaitEngine) ParseEvents(data []byte) ([]Event, error) {
+	e.mu.Lock()
+	failing := e.parseFailures > 0
+	if failing {
+		e.parseFailures--
+	}
+	e.mu.Unlock()
+	if failing {
+		return nil, errors.New("events file unreadable")
+	}
+	var events []Event
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.TrimSpace(line) == usageLimitLine {
+			if !e.signalOnly {
+				events = append(events, Event{Kind: EventStop, Message: "usage limit", Raw: []byte(usageLimitLine)})
+			}
+			continue
+		}
+		parsed, err := e.sessionFakeEngine.ParseEvents([]byte(line))
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, parsed...)
+	}
+	return events, nil
+}
+
+func (e *limitWaitEngine) TurnEndActivity(turnEnd Event) TurnEndActivity {
+	if !e.TurnEndUsageLimited(turnEnd) {
+		return e.sessionFakeEngine.TurnEndActivity(turnEnd)
+	}
+	limit := UsageLimit{Limited: true}
+	if e.resets != nil {
+		limit.ResetsAt = e.resets()
+	}
+	return TurnEndActivity{APIError: true, APIErrorText: "usage_limit", UsageLimit: limit}
+}
+
+func (e *limitWaitEngine) SwitchAccount(string, Event) (bool, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.asks++
+	return e.relaunch, e.switchErr
+}
+
+func (e *limitWaitEngine) switchAsks() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.asks
+}
+
+var (
+	_ AccountSwitcher  = (*limitWaitEngine)(nil)
+	_ UsageLimitReader = (*limitWaitEngine)(nil)
+	_ ActivityReader   = (*limitWaitEngine)(nil)
+)
+
+// limitReadingEngine reads a usage limit as limitWaitEngine does and has no account switch.
+type limitReadingEngine struct {
+	*limitWaitEngine
+}
+
+// SwitchAccount hides limitWaitEngine's switch, so the engine does not satisfy AccountSwitcher.
+func (limitReadingEngine) SwitchAccount() {}
+
+// usageEngine is a fake engine that also implements UsageReader with a scripted reading and records its calls.
+type usageEngine struct {
+	fakeEngine
+	reading SessionUsage
+	calls   []struct{ SessionID, Workdir string }
+}
+
+func (e *usageEngine) SessionUsage(sessionID, workdir string) SessionUsage {
+	e.calls = append(e.calls, struct{ SessionID, Workdir string }{sessionID, workdir})
+	return e.reading
+}
+
+// waitingEngine is a fakeEngine whose ParseEvents also maps a "WAIT:<message>" line to an EventWaiting,
+// so the wait loop's handling of that kind is exercised without a provider.
+type waitingEngine struct {
+	fakeEngine
+	// outstanding is attached to every EventWaiting the engine parses.
+	outstanding []BackgroundTask
+}
+
+func (e *waitingEngine) ParseEvents(data []byte) ([]Event, error) {
+	var events []Event
+	for _, line := range strings.Split(string(data), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if msg, ok := strings.CutPrefix(trimmed, "WAIT:"); ok {
+			events = append(events, Event{Kind: EventWaiting, Message: msg, Raw: []byte(trimmed), Outstanding: e.outstanding})
+			continue
+		}
+		parsed, err := e.fakeEngine.ParseEvents([]byte(line))
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, parsed...)
+	}
+	return events, nil
+}
+
+// relaunchReed is a skillReed whose one strand, strand-1, is live until EndStrandProcess holds it, and gone once removed.
+// RelaunchStrand brings it live again and plays the launch line's load turn, as a relaunched pane would.
+// onRelaunch runs after that.
+type relaunchReed struct {
+	*skillReed
+
+	// endLeavesDead makes a failing EndStrandProcess leave the strand not live, as a process that already exited.
+	endLeavesDead bool
+	// onRelaunch runs inside every successful RelaunchStrand.
+	onRelaunch func()
+	// beforeRelaunch runs at the start of every RelaunchStrand, before the fake records the call.
+	beforeRelaunch func()
+
+	mu                  sync.Mutex
+	live, held, removed bool
+}
+
+func newRelaunchReed(skill *skillReed) *relaunchReed {
+	return &relaunchReed{skillReed: skill, live: true}
+}
+
+func (r *relaunchReed) Status() (reedengine.StatusResult, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.removed {
+		return reedengine.StatusResult{}, nil
+	}
+	return reedengine.StatusResult{Strands: []reedengine.StrandStatus{{GUID: "strand-1", PaneID: "%1", Live: r.live, Held: r.held}}}, nil
+}
+
+func (r *relaunchReed) RemoveStrand(guid string, recursive bool) (reedengine.Removed, error) {
+	removed, err := r.fakeReed.RemoveStrand(guid, recursive)
+	r.mu.Lock()
+	r.removed = true
+	r.mu.Unlock()
+	return removed, err
+}
+
+func (r *relaunchReed) EndStrandProcess(guid string) error {
+	err := r.fakeReed.EndStrandProcess(guid)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err == nil || r.endLeavesDead {
+		r.live, r.held = false, true
+	}
+	return err
+}
+
+func (r *relaunchReed) RelaunchStrand(guid string, spec reedengine.RelaunchSpec) error {
+	if r.beforeRelaunch != nil {
+		r.beforeRelaunch()
+	}
+	if err := r.fakeReed.RelaunchStrand(guid, spec); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	r.live, r.held = true, false
+	r.mu.Unlock()
+	if list, ok := strings.CutPrefix(spec.Cmd, "LOAD:"); ok {
+		if err := r.skillReed.playLoad(list); err != nil {
+			return err
+		}
+	}
+	if r.onRelaunch != nil {
+		r.onRelaunch()
+	}
+	return nil
+}
+
+func (r *relaunchReed) stranded() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return !r.removed
+}
+
+var _ ReedOps = (*relaunchReed)(nil)
+
+// reactingReed is a fake reed that runs react after each line typed into its pane, as the agent's answer to it.
+// Its first failSends sends fail before any line is typed.
+type reactingReed struct {
+	*echoReed
+
+	react     func()
+	failSends int
+}
+
+func (r *reactingReed) SendText(guid, text string, submit bool) error {
+	if r.failSends > 0 {
+		r.failSends--
+		return errors.New("pane busy")
+	}
+	if err := r.echoReed.SendText(guid, text, submit); err != nil {
+		return err
+	}
+	r.react()
+	return nil
+}
+
+// echoReed is a fakeReed whose pane shows every text typed into it after the input prompt.
+type echoReed struct {
+	*fakeReed
+
+	pane  string
+	typed []string
+	// sendFailures is how many leading SendText calls fail before the rest succeed.
+	sendFailures int
+}
+
+func (r *echoReed) CapturePane(string) (string, error) { return r.pane, nil }
+
+func (r *echoReed) SendText(guid, text string, submit bool) error {
+	if r.sendFailures > 0 {
+		r.sendFailures--
+		return errors.New("pane gone")
+	}
+	if err := r.fakeReed.SendText(guid, text, submit); err != nil {
+		return err
+	}
+	r.pane += " " + text
+	r.typed = append(r.typed, text)
+	return nil
+}
+
+// turnStartReed records a turn start carrying each typed text as its instruction, as a provider's hook does on submit.
+type turnStartReed struct {
+	*echoReed
+	eventsPath string
+}
+
+func (r *turnStartReed) SendText(guid, text string, submit bool) error {
+	if err := r.echoReed.SendText(guid, text, submit); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(r.eventsPath, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = f.WriteString("START:" + text + "\n")
+	return err
+}
+
+// activityReed is an echoReed whose operator-activity reading is scripted: a send is held while active answers true.
+type activityReed struct {
+	*echoReed
+	active func() bool
+}
+
+func (r *activityReed) OperatorActive(guid string) (bool, time.Duration, error) {
+	if r.active() {
+		return true, 5 * time.Second, nil
+	}
+	return r.echoReed.OperatorActive(guid)
+}
+
+// framedReed wraps a pane reed so that its capture returns the fixed frame while one is set.
+type framedReed struct {
+	*tuiReed
+
+	frame string
+}
+
+func (r *framedReed) CapturePane(guid string) (string, error) {
+	if r.frame != "" {
+		return r.frame, nil
+	}
+	return r.tuiReed.CapturePane(guid)
+}
+
+var _ ReedOps = (*framedReed)(nil)
+
+// typedPaneReed is a fakeReed whose pane shows every line typed into it, so each send is confirmed.
+// It records the elapsed run time and the text of each deadline line typed.
+type typedPaneReed struct {
+	*fakeReed
+	elapsed func() time.Duration
+	pane    string
+	typedAt []time.Duration
+	typed   []string
+}
+
+func (r *typedPaneReed) SendText(guid, text string, submit bool) error {
+	r.pane += "\n" + text
+	if strings.HasPrefix(text, "[lym] This session is stopped ") {
+		r.typedAt = append(r.typedAt, r.elapsed())
+		r.typed = append(r.typed, text)
+	}
+	return r.fakeReed.SendText(guid, text, submit)
+}
+
+func (r *typedPaneReed) CapturePane(string) (string, error) { return r.pane, nil }
+
+// swallowingReed is a fakeReed whose pane reads busy until idleAt and idle after.
+// It shows the last text that landed.
+// The first swallow SendText calls land nowhere, as when a provider TUI drops the input.
+type swallowingReed struct {
+	*fakeReed
+
+	clock   Clock
+	idleAt  time.Time
+	swallow int
+	landed  string
+}
+
+func (r *swallowingReed) SendText(guid, text string, submit bool) error {
+	if err := r.fakeReed.SendText(guid, text, submit); err != nil {
+		return err
+	}
+	if r.swallow > 0 {
+		r.swallow--
+		return nil
+	}
+	r.landed = text
+	return nil
+}
+
+func (r *swallowingReed) CapturePane(string) (string, error) {
+	if r.clock.Now().Before(r.idleAt) {
+		return "working", nil
+	}
+	return "IDLE\n" + r.landed, nil
+}
+
+// busyPaneReed is a fakeReed whose pane reads mid-turn while busy is set.
+// Otherwise the pane reads idle and shows the last text typed into it, so a send confirms.
+type busyPaneReed struct {
+	*fakeReed
+	busy atomic.Bool
+}
+
+func (r *busyPaneReed) CapturePane(string) (string, error) {
+	if r.busy.Load() {
+		return "RUNNING", nil
+	}
+	r.fakeReed.mu.Lock()
+	defer r.fakeReed.mu.Unlock()
+	typed := ""
+	if n := len(r.fakeReed.SendTextCalls); n > 0 {
+		typed = r.fakeReed.SendTextCalls[n-1].Text
+	}
+	return "IDLE\n" + typed, nil
+}
+
+var _ ReedOps = (*busyPaneReed)(nil)
+
+// pasteLoadReed is a skillReed that plays a skill-load turn when a load message is pasted.
+// The paste path never reaches SendText, so the load turn is played here instead.
+// onPaste runs before each paste is recorded.
+type pasteLoadReed struct {
+	*skillReed
+
+	onPaste func(text string)
+}
+
+func (r *pasteLoadReed) PasteSubmit(guid, text string, submit bool) error {
+	if r.onPaste != nil {
+		r.onPaste(text)
+	}
+	if err := r.skillReed.PasteSubmit(guid, text, submit); err != nil {
+		return err
+	}
+	if list, ok := strings.CutPrefix(text, "LOAD:"); ok {
+		return r.playLoad(list)
+	}
+	return nil
+}
+
+// paneReed is a fakeReed whose pane shows every text typed so far,
+// so each Send's delivery check passes whatever order sends arrive in.
+// Every call yields the processor first, so an unordered pair of sends would interleave.
+// onFirstKey, when set, runs once, as the first key is sent.
+type paneReed struct {
+	*fakeReed
+	onFirstKey func()
+	firstKey   sync.Once
+}
+
+func (p *paneReed) SendKey(guid, key string) error {
+	if p.onFirstKey != nil {
+		p.firstKey.Do(p.onFirstKey)
+	}
+	runtime.Gosched()
+	return p.fakeReed.SendKey(guid, key)
+}
+
+func (p *paneReed) SendText(guid, text string, submit bool) error {
+	runtime.Gosched()
+	return p.fakeReed.SendText(guid, text, submit)
+}
+
+func (p *paneReed) CapturePane(guid string) (string, error) {
+	runtime.Gosched()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.CallLog = append(p.CallLog, "CapturePane")
+	lines := []string{"idle pane"}
+	for _, call := range p.SendTextCalls {
+		lines = append(lines, "❯ "+call.Text)
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
+// typedCalls returns the pane-typing calls in the reed's call log, in order.
+func (p *paneReed) typedCalls() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var typed []string
+	for _, call := range p.CallLog {
+		if strings.HasPrefix(call, "SendKey:") || strings.HasPrefix(call, "SendText:") {
+			typed = append(typed, call)
+		}
+	}
+	return typed
+}
+
+// pasteLineReed is a fakeReed that appends line to the events file after every paste.
+// The provider's hook appends such a line when a pasted command restarts the session.
+// An empty line appends nothing.
+// A non-nil onPaste runs after every paste, before the line is appended.
+type pasteLineReed struct {
+	*fakeReed
+
+	eventsPath string
+	line       string
+	onPaste    func()
+}
+
+func (r *pasteLineReed) PasteSubmit(guid, text string, submit bool) error {
+	err := r.fakeReed.PasteSubmit(guid, text, submit)
+	if r.onPaste != nil {
+		r.onPaste()
+	}
+	if r.line == "" {
+		return err
+	}
+	file, openErr := os.OpenFile(r.eventsPath, os.O_APPEND|os.O_WRONLY, 0o644)
+	if openErr != nil {
+		return openErr
+	}
+	defer file.Close()
+	if _, writeErr := file.WriteString(r.line + "\n"); writeErr != nil {
+		return writeErr
+	}
+	return err
+}
+
+// keyTimesReed records the clock time of every SendKey call.
+// It fails the calls whose key is failKey, after recording them.
+type keyTimesReed struct {
+	*fakeReed
+	clock   Clock
+	failKey string
+	times   []time.Time
+}
+
+func (r *keyTimesReed) SendKey(guid, key string) error {
+	r.times = append(r.times, r.clock.Now())
+	if key == r.failKey {
+		return errors.New("tmux: send-keys failed")
+	}
+	return r.fakeReed.SendKey(guid, key)
+}
+
+var _ ReedOps = (*keyTimesReed)(nil)
+
+// brokenRunRecordReed is a skillReed that, once a load turn is typed, replaces run.json with a non-empty directory,
+// so the next save of the record fails.
+type brokenRunRecordReed struct {
+	*skillReed
+}
+
+func (r *brokenRunRecordReed) SendText(guid, text string, submit bool) error {
+	if err := r.skillReed.SendText(guid, text, submit); err != nil {
+		return err
+	}
+	if !strings.HasPrefix(text, "LOAD:") {
+		return nil
+	}
+	record := filepath.Join(filepath.Dir(r.EventsPath()), runStateFileName)
+	if err := os.Remove(record); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(record, "blocker"), 0o755); err != nil {
+		return err
+	}
+	return nil
+}
+
+// captureReed is a skillReed whose captures a row scripts.
+// A non-empty styled is what CapturePaneStyled answers.
+// A plain capture fails once the clock has reached a non-zero failFrom.
+type captureReed struct {
+	*skillReed
+	styled   string
+	clock    Clock
+	failFrom time.Time
+}
+
+func (r *captureReed) CapturePane(guid string) (string, error) {
+	if !r.failFrom.IsZero() && !r.clock.Now().Before(r.failFrom) {
+		return "", errors.New("pane gone")
+	}
+	return r.skillReed.CapturePane(guid)
+}
+
+func (r *captureReed) CapturePaneStyled(guid string) (string, error) {
+	if r.styled != "" {
+		return r.styled, nil
+	}
+	return r.skillReed.CapturePaneStyled(guid)
+}
+
+// promptTurnStartReed is a skillReed whose typed prompt starts a turn when turnStarts is set.
+// The turn start is what a provider's hook records on submit.
+type promptTurnStartReed struct {
+	*skillReed
+	prompt     string
+	turnStarts bool
+}
+
+func (r *promptTurnStartReed) SendText(guid, text string, submit bool) error {
+	if err := r.skillReed.SendText(guid, text, submit); err != nil {
+		return err
+	}
+	if r.turnStarts && text == r.prompt {
+		return r.appendEvents("START\n")
+	}
+	return nil
+}
+
+// stopReed is a reactingReed whose status drops the strand once the strand was removed.
+type stopReed struct {
+	*reactingReed
+}
+
+func (r *stopReed) Status() (reedengine.StatusResult, error) {
+	if len(r.RemoveStrandCalls) > 0 {
+		return reedengine.StatusResult{}, nil
+	}
+	return r.reactingReed.Status()
+}
+
+// noInputBoxStep is one change a test makes to the pane and the events file once the clock reaches at.
+// picker replaces the pane's picker, so an empty one shows the input box.
+// line is appended to the events file when non-empty.
+type noInputBoxStep struct {
+	at     time.Duration
+	picker string
+	line   string
+}
+
+// scriptedReplyProbe is a reply probe whose answer a test changes between ticks.
+// It records the strands it was asked about.
+type scriptedReplyProbe struct {
+	mu      sync.Mutex
+	awaits  bool
+	err     error
+	strands []string
+}
+
+func (p *scriptedReplyProbe) probe(strand string) (bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.strands = append(p.strands, strand)
+	return p.awaits, p.err
+}
+
+func (p *scriptedReplyProbe) set(awaits bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.awaits = awaits
+}
+
+func (p *scriptedReplyProbe) asked() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.strands)
+}
+
+// deathScript scripts the registry's liveness reading and the events file across the ticks of one wait.
+// liveness is the reading from the first tick, and steps[i] is applied when the wait sleeps after tick i+1.
+type deathScript struct {
+	liveness Liveness
+	steps    []deathStep
+}
+
+// deathStep is one change between two ticks: a new liveness reading, a line appended to the events file, or both.
+type deathStep struct {
+	liveness   Liveness
+	appendLine string
+}
+
+// stepsOn returns the clock steps that apply the script's steps to engine and the events file at eventsPath.
+func (d *deathScript) stepsOn(t *testing.T, engine *sessionFakeEngine, eventsPath string) []func() {
+	var steps []func()
+	for _, step := range d.steps {
+		steps = append(steps, func() {
+			if step.appendLine == "" {
+				engine.liveness = step.liveness
+				return
+			}
+			file, err := os.OpenFile(eventsPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+			if err != nil {
+				t.Errorf("open events: %v", err)
+				return
+			}
+			defer file.Close()
+			if _, err := file.WriteString(step.appendLine + "\n"); err != nil {
+				t.Errorf("append events: %v", err)
+			}
+		})
+	}
+	return steps
 }

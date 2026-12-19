@@ -3,32 +3,11 @@
 package shuttleengine
 
 import (
-	"sync"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// switchAccountEngine is a fakeEngine that implements AccountSwitcher with a scripted answer.
-// It records the run directory and turn end each ask carried.
-type switchAccountEngine struct {
-	*fakeEngine
-
-	relaunch bool
-	mu       sync.Mutex
-	runDirs  []string
-	turnEnds []Event
-}
-
-// SwitchAccount records the ask and answers the scripted relaunch.
-func (e *switchAccountEngine) SwitchAccount(runDir string, turnEnd Event) (bool, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.runDirs = append(e.runDirs, runDir)
-	e.turnEnds = append(e.turnEnds, turnEnd)
-	return e.relaunch, nil
-}
 
 // TestRunner_SwitchAccountOnLimit pins that the runner asks the engine the run's record names, with the run's directory.
 func TestRunner_SwitchAccountOnLimit(t *testing.T) {

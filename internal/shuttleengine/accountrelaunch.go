@@ -57,22 +57,18 @@ const (
 func (run *Run) switchAtLoadLimit(raw []byte) (limited bool, action limitAction) {
 	switcher, canSwitch := run.engine.(AccountSwitcher)
 	reader, canRead := run.engine.(ActivityReader)
-	if !canSwitch || !canRead {
-		return false, limitUnhandled
-	}
 	turnEnd := Event{Raw: raw}
-	if !reader.TurnEndActivity(turnEnd).UsageLimit.Limited {
+	facts := limitFacts{switcher: canSwitch, needsReader: true, reader: canRead}
+	facts.limited = canSwitch && canRead && reader.TurnEndActivity(turnEnd).UsageLimit.Limited
+	if !limitAsksSwitch(facts) {
 		return false, limitUnhandled
 	}
 	relaunch, err := switcher.SwitchAccount(run.runDir, turnEnd)
 	if err != nil {
 		logger.Warn("shuttle: the account switch at a usage limit failed; the load hold counts the turn end", "strandGUID", run.state.StrandGUID, "error", err)
-		return true, limitUnhandled
 	}
-	if relaunch {
-		return true, limitSwitched
-	}
-	return true, limitWaits
+	facts.switchFailed, facts.relaunch = err != nil, relaunch
+	return true, limitActionOf(facts)
 }
 
 // settleStaleRelaunch settles a relaunch whose waiter died, once its relaunching mark is past its bound.
@@ -153,17 +149,21 @@ func (run *Run) relaunchWithinBound() bool {
 // So do a failed switch and a relaunch that never began, and the turn end is handled as it is without a switch.
 func (run *Run) switchAccountAtLimit(held *heldTurnEnd) (result Result, finished bool, action limitAction, err error) {
 	switcher, ok := run.engine.(AccountSwitcher)
-	if !ok || run.covered || !run.usageLimited(held) {
+	facts := limitFacts{switcher: ok, covered: run.covered}
+	facts.limited = ok && !run.covered && run.usageLimited(held)
+	if !limitAsksSwitch(facts) {
 		return Result{}, false, limitUnhandled, nil
 	}
 	relaunch, switchErr := switcher.SwitchAccount(run.runDir, Event{Raw: held.raw})
-	if switchErr != nil {
+	facts.switchFailed, facts.relaunch = switchErr != nil, relaunch
+	answer := limitActionOf(facts)
+	if answer == limitUnhandled {
 		logger.Warn("shuttle: the account switch at a usage limit failed; the limit is handled as it is without a switch", "strandGUID", run.state.StrandGUID, "error", switchErr)
 		return Result{}, false, limitUnhandled, nil
 	}
 	previous := run.apiErrors.handledOffset
 	run.apiErrors.handledOffset = max(previous, held.offset)
-	if !relaunch {
+	if answer == limitWaits {
 		// The API-error watch may have read this turn end already:
 		// in the tick before the hold read it, or as the stall it hands over itself.
 		if watch := &run.apiErrors; watch.pending && watch.cursor >= held.offset {
@@ -173,7 +173,8 @@ func (run *Run) switchAccountAtLimit(held *heldTurnEnd) (result Result, finished
 		return Result{}, false, limitWaits, nil
 	}
 	result, finished, err = run.relaunchUnderAccount(relaunchContinue, false)
-	if errors.Is(err, errRelaunchDeclined) {
+	facts.declined = errors.Is(err, errRelaunchDeclined)
+	if limitActionOf(facts) == limitUnhandled {
 		logger.Warn("shuttle: the relaunch under the switched account did not begin; the limit is handled as it is without a switch", "strandGUID", run.state.StrandGUID, "error", err)
 		run.apiErrors.handledOffset = previous
 		return Result{}, false, limitUnhandled, nil

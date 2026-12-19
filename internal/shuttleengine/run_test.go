@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -182,29 +181,6 @@ func TestNewDetachedRunner_AcceptsStandaloneShapeAndBothPaneCwdPositions(t *test
 	}
 }
 
-// TestRunner_StartGated_CarriesNoDoneWhen pins that a gated run's strand carries no done-when list.
-// Output files existing does not mean the gate passed.
-func TestRunner_StartGated_CarriesNoDoneWhen(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	reed := &fakeReed{AddStrandResult: reedengine.Strand{GUID: "strand-1"}}
-	engine := &fakeEngine{PrepareLaunch: Launch{Cmd: "launch-cmd"}}
-	fx := newFixture(t, reed, engine, withConfig(fastConfig))
-	readyStart(reed, engine)
-
-	gate := GateSpec{{Name: "check", Gate: func() (GateResult, error) { return GateResult{Passed: true}, nil }, Attempts: 1}}
-	if _, err := fx.Runner.StartGated(Spec{Prompt: "x", OutputFiles: []string{"out.md"}}, gate); err != nil {
-		t.Fatalf("StartGated() error: %v", err)
-	}
-	if len(reed.AddStrandCalls) != 1 {
-		t.Fatalf("AddStrand calls = %d, want 1", len(reed.AddStrandCalls))
-	}
-	if got := reed.AddStrandCalls[0].DoneWhen; len(got) != 0 {
-		t.Errorf("gated AddStrand DoneWhen = %v, want none", got)
-	}
-}
-
 // TestRunner_Start_HappyPath covers one successful Start whose readyStart scripting resolves
 // StartupReady on the very first tick.
 // The steps share that run and read what it left behind.
@@ -365,24 +341,6 @@ func TestRunner_Start_HappyPath(t *testing.T) {
 	})
 }
 
-// scriptedIdleEngine is a startPasteEngine whose pane reads busy for the first busyReads idle readings and idle after.
-// onRead runs before each reading is answered, with the reading's number counted from one.
-type scriptedIdleEngine struct {
-	*startPasteEngine
-
-	busyReads int
-	onRead    func(read int)
-	reads     int
-}
-
-func (e *scriptedIdleEngine) IdleSession(string) bool {
-	e.reads++
-	if e.onRead != nil {
-		e.onRead(e.reads)
-	}
-	return e.reads > e.busyReads
-}
-
 // sleepHookClock runs onSleep after each Sleep of the clock it wraps, which must be an AwakeClock.
 type sleepHookClock struct {
 	Clock
@@ -394,28 +352,6 @@ func (c *sleepHookClock) Awake() time.Duration { return c.Clock.(AwakeClock).Awa
 func (c *sleepHookClock) Sleep(d time.Duration) {
 	c.Clock.Sleep(d)
 	c.onSleep()
-}
-
-// pasteLoadReed is a skillReed that plays a skill-load turn when a load message is pasted.
-// The paste path never reaches SendText, so the load turn is played here instead.
-// onPaste runs before each paste is recorded.
-type pasteLoadReed struct {
-	*skillReed
-
-	onPaste func(text string)
-}
-
-func (r *pasteLoadReed) PasteSubmit(guid, text string, submit bool) error {
-	if r.onPaste != nil {
-		r.onPaste(text)
-	}
-	if err := r.skillReed.PasteSubmit(guid, text, submit); err != nil {
-		return err
-	}
-	if list, ok := strings.CutPrefix(text, "LOAD:"); ok {
-		return r.playLoad(list)
-	}
-	return nil
 }
 
 // TestRunner_Start_WaitsWhileAPauseCoversItsPair pins that a start registers no strand while the pair is paused,
@@ -1465,20 +1401,6 @@ func TestGuardedPickerClose(t *testing.T) {
 	}
 }
 
-func TestRun_Send_RejectsNewlines(t *testing.T) {
-	tiergate.Require(t, 0)
-	reed := &fakeReed{StatusQueue: liveStrandStatus(true)}
-	engine := &fakeEngine{}
-	run := newFixture(t, reed, engine, withConfig(Config{})).newRun(Spec{})
-
-	if err := run.Send("line one\nline two"); err == nil {
-		t.Fatal("Send() = nil error, want rejection for multiline text")
-	}
-	if len(reed.CallLog) != 0 {
-		t.Errorf("reed calls = %v, want none (rejected before any reed call)", reed.CallLog)
-	}
-}
-
 func TestRun_Send_RejectsEmptyOrWhitespace(t *testing.T) {
 	tiergate.Require(t, 0)
 	// An empty or whitespace-only send has nothing to deliver.
@@ -1492,6 +1414,7 @@ func TestRun_Send_RejectsEmptyOrWhitespace(t *testing.T) {
 		{"empty", ""},
 		{"spaces", "   "},
 		{"tab", "\t"},
+		{"newline", "line one\nline two"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1499,7 +1422,7 @@ func TestRun_Send_RejectsEmptyOrWhitespace(t *testing.T) {
 			run := newFixture(t, reed, &fakeEngine{}, withConfig(Config{})).newRun(Spec{})
 
 			if err := run.Send(tt.text); err == nil {
-				t.Fatalf("Send(%q) = nil error, want rejection for empty/whitespace text", tt.text)
+				t.Fatalf("Send(%q) = nil error, want rejection", tt.text)
 			}
 			if len(reed.CallLog) != 0 {
 				t.Errorf("reed calls = %v, want none (rejected before any reed call)", reed.CallLog)
@@ -1819,34 +1742,6 @@ func TestRun_Send_DeliveryVerification(t *testing.T) {
 	}
 }
 
-// inputBoxAnswer is one scripted InputBoxText reading.
-type inputBoxAnswer struct {
-	text string
-	ok   bool
-}
-
-// inputBoxEngine wraps a fakeEngine with the InputBoxReader capability over a scripted queue of box answers.
-// The queue is consumed FIFO and its last answer sticks.
-type inputBoxEngine struct {
-	*fakeEngine
-	boxes  []inputBoxAnswer
-	settle time.Duration
-}
-
-func (e *inputBoxEngine) InputBoxText(string) (string, bool) {
-	answer := e.boxes[0]
-	if len(e.boxes) > 1 {
-		e.boxes = e.boxes[1:]
-	}
-	return answer.text, answer.ok
-}
-
-func (e *inputBoxEngine) SubmitSettle() time.Duration { return e.settle }
-
-func (e *inputBoxEngine) TypeSequence(text string) []PaneInput {
-	return []PaneInput{{Key: "Escape"}, {Text: text}}
-}
-
 // boxTestClock is a fakeClock that records every Sleep, so a row can pin the settle and confirm intervals.
 type boxTestClock struct {
 	*fakeClock
@@ -1856,83 +1751,6 @@ type boxTestClock struct {
 func (c *boxTestClock) Sleep(d time.Duration) {
 	c.sleeps = append(c.sleeps, d)
 	c.fakeClock.Sleep(d)
-}
-
-// clearableBoxEngine is an input-box engine with a scripted InputBoxClearer.
-// It also has the idle reading, session signals and a session prober.
-// A capture is idle when it starts with "IDLE".
-// "START" is a turn start and "STOP:<message>" a turn end.
-// "SESSIONSTART" or "SESSIONSTART:<source>" is a session start with that source.
-// Every turn start reads interrupted when interrupted is set, and TurnStartProgress answers progress for any turn start.
-
-type clearableBoxEngine struct {
-	*inputBoxEngine
-
-	interrupted bool
-	progress    TurnProgress
-}
-
-func (e *clearableBoxEngine) TurnStartProgress(SessionSignal) TurnProgress { return e.progress }
-
-func (e *clearableBoxEngine) ProcessLiveness(string) Liveness { return LivenessUnproven }
-func (e *clearableBoxEngine) TurnStartInterrupt(SessionSignal) (time.Time, bool) {
-	return time.Time{}, e.interrupted
-}
-
-func (e *clearableBoxEngine) ContextTokens(Event) ContextReading { return ContextReading{} }
-func (e *clearableBoxEngine) CompactedSince(Event, time.Time) (CompactionBoundary, bool) {
-	return CompactionBoundary{}, false
-}
-func (e *clearableBoxEngine) IdleSession(capture string) bool {
-	return strings.HasPrefix(capture, "IDLE")
-}
-func (e *clearableBoxEngine) PaneTooShort(string) bool { return false }
-func (e *clearableBoxEngine) ClearSessionSequence() []PaneInput {
-	return nil
-}
-func (e *clearableBoxEngine) ReloadPluginsSequence() []PaneInput { return nil }
-func (e *clearableBoxEngine) CompactSessionSequence(string) []PaneInput {
-	return nil
-}
-func (e *clearableBoxEngine) ClearInputSequence() []PaneInput { return []PaneInput{{Key: "C-u"}} }
-func (e *clearableBoxEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
-	var signals []SessionSignal
-	for _, line := range strings.Split(string(data), "\n") {
-		switch trimmed := strings.TrimSpace(line); {
-		case trimmed == "START":
-			signals = append(signals, SessionSignal{Kind: SessionSignalTurnStart})
-		case trimmed == "APIERR":
-			signals = append(signals, SessionSignal{Kind: SessionSignalAPIErrorTurnEnd})
-		case strings.HasPrefix(trimmed, "STOP:"):
-			signals = append(signals, SessionSignal{Kind: SessionSignalTurnEnd})
-		case strings.HasPrefix(trimmed, "SESSIONSTART"):
-			source := SessionStartSource(strings.TrimPrefix(strings.TrimPrefix(trimmed, "SESSIONSTART"), ":"))
-			signals = append(signals, SessionSignal{Kind: SessionSignalSessionStart, Source: source})
-		}
-	}
-	return signals, len(data)
-}
-
-var (
-	_ SessionProber       = (*clearableBoxEngine)(nil)
-	_ SessionCycler       = (*clearableBoxEngine)(nil)
-	_ InputBoxClearer     = (*clearableBoxEngine)(nil)
-	_ SessionSignalParser = (*clearableBoxEngine)(nil)
-	_ TurnProgressReader  = (*clearableBoxEngine)(nil)
-)
-
-// enterHookReed is a fakeReed that runs onEnter after every Enter key.
-type enterHookReed struct {
-	*fakeReed
-	onEnter func()
-}
-
-func (r *enterHookReed) SendKey(guid, key string) error {
-	err := r.fakeReed.SendKey(guid, key)
-	if key == "Enter" && r.onEnter != nil {
-		r.onEnter()
-	}
-	return err
 }
 
 // TestRun_Send_ConfirmsSubmission drives Send's settle, submit window and clear on a fake clock.
@@ -2163,9 +1981,12 @@ func TestRun_Send_ConfirmsSubmission(t *testing.T) {
 				captures = []string{strings.TrimSpace(prefix), strings.TrimSpace(prefix), prefix + tt.text}
 			}
 			var run *Run
-			reed := &enterHookReed{fakeReed: &fakeReed{StatusQueue: liveStrandStatus(true), CaptureQueue: captures}}
+			reed := &fakeReed{StatusQueue: liveStrandStatus(true), CaptureQueue: captures}
 			if tt.startOnEnter {
-				reed.onEnter = func() {
+				reed.OnSendKey = func(key string) {
+					if key != "Enter" {
+						return
+					}
 					f, err := os.OpenFile(run.state.EventsPath, os.O_APPEND|os.O_WRONLY, 0o644)
 					if err != nil {
 						t.Errorf("open events: %v", err)
@@ -2782,54 +2603,6 @@ func checkStraySend(t *testing.T, row *strayRow) {
 	if len(base.PasteSubmitCalls) != 1 || base.PasteSubmitCalls[0].Text != "hello" {
 		t.Errorf("PasteSubmit calls = %+v, want one of the exact text", base.PasteSubmitCalls)
 	}
-}
-
-// paneReed is a fakeReed whose pane shows every text typed so far,
-// so each Send's delivery check passes whatever order sends arrive in.
-// Every call yields the processor first, so an unordered pair of sends would interleave.
-// onFirstKey, when set, runs once, as the first key is sent.
-type paneReed struct {
-	*fakeReed
-	onFirstKey func()
-	firstKey   sync.Once
-}
-
-func (p *paneReed) SendKey(guid, key string) error {
-	if p.onFirstKey != nil {
-		p.firstKey.Do(p.onFirstKey)
-	}
-	runtime.Gosched()
-	return p.fakeReed.SendKey(guid, key)
-}
-
-func (p *paneReed) SendText(guid, text string, submit bool) error {
-	runtime.Gosched()
-	return p.fakeReed.SendText(guid, text, submit)
-}
-
-func (p *paneReed) CapturePane(guid string) (string, error) {
-	runtime.Gosched()
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.CallLog = append(p.CallLog, "CapturePane")
-	lines := []string{"idle pane"}
-	for _, call := range p.SendTextCalls {
-		lines = append(lines, "❯ "+call.Text)
-	}
-	return strings.Join(lines, "\n"), nil
-}
-
-// typedCalls returns the pane-typing calls in the reed's call log, in order.
-func (p *paneReed) typedCalls() []string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	var typed []string
-	for _, call := range p.CallLog {
-		if strings.HasPrefix(call, "SendKey:") || strings.HasPrefix(call, "SendText:") {
-			typed = append(typed, call)
-		}
-	}
-	return typed
 }
 
 // onceStepClock is a fakeClock that runs step once, on the first Sleep, safe under concurrent sleepers.

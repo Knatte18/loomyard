@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -18,127 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// nudgeBase is the time the fixture rollout's first top-level call starts.
-// Each later call starts a minute after the one before.
-var nudgeBase = time.Date(2026, 11, 16, 10, 0, 0, 0, time.UTC)
-
-// fixtureNested is one nested call of a fixture exec cell: a shell command, or an apply_patch when patch is set.
-type fixtureNested struct {
-	command string
-	patch   bool
-	// subdir names a directory under the fixture directory the call ran in; empty runs it in the fixture directory.
-	subdir string
-	// reads are the paths the call's parsed_cmd marks as read, as the command wrote them.
-	reads []string
-	// plainCwd writes the call's cwd as a plain path instead of a file:// URL.
-	plainCwd bool
-	// absoluteReads writes each read path joined onto the fixture directory instead of as the command wrote it.
-	absoluteReads bool
-	// directArgv writes the call's argv as the command's words with no shell flag.
-	directArgv bool
-}
-
-// fixtureCall is one top-level call of a fixture rollout.
-// It is an exec cell of nested calls, or a spawn_agent function call when function is set.
-type fixtureCall struct {
-	function bool
-	nested   []fixtureNested
-	// after are items that complete after the call's output, outside every open cell; the last call has none.
-	after []fixtureNested
-}
-
-// cell returns an exec cell running nested.
-func cell(nested ...fixtureNested) fixtureCall {
-	return fixtureCall{nested: nested}
-}
-
-// mustLine returns record as one JSON rollout line.
-func mustLine(t *testing.T, record map[string]any) string {
-	t.Helper()
-	data, err := json.Marshal(record)
-	if err != nil {
-		t.Fatalf("marshal rollout line: %v", err)
-	}
-	return string(data)
-}
-
-// cellCallID returns the call id of the fixture's i-th top-level call.
-func cellCallID(i int) string { return fmt.Sprintf("call-%d", i) }
-
-// nestedItemID returns the item id of the j-th nested call of the fixture's i-th cell.
-func nestedItemID(i, j int) string { return fmt.Sprintf("exec-%d-%d", i, j) }
-
-// itemLine returns the item_completed line of the j-th nested call of cell i, run in dir or its subdir.
-func itemLine(t *testing.T, dir string, i, j int, nested fixtureNested) string {
-	t.Helper()
-	item := map[string]any{"id": nestedItemID(i, j)}
-	if nested.patch {
-		item["type"] = itemFileChange
-		item["changes"] = map[string]any{}
-	} else {
-		parsed := []map[string]any{}
-		for _, read := range nested.reads {
-			path := read
-			if nested.absoluteReads {
-				path = filepath.Join(dir, read)
-			}
-			parsed = append(parsed, map[string]any{"type": parsedCommandRead, "cmd": nested.command, "name": filepath.Base(read), "path": path})
-		}
-		argv := []string{"/bin/bash", "-lc", nested.command}
-		if nested.directArgv {
-			argv = strings.Fields(nested.command)
-		}
-		cwd := filepath.Join(dir, nested.subdir)
-		item["type"] = itemCommandExecution
-		item["command"] = argv
-		item["cwd"] = "file://" + filepath.ToSlash(cwd)
-		if nested.plainCwd {
-			item["cwd"] = cwd
-		}
-		item["parsed_cmd"] = parsed
-	}
-	at := nudgeBase.Add(time.Duration(i) * time.Minute).Add(time.Second)
-	return mustLine(t, map[string]any{"timestamp": at.Format(time.RFC3339Nano), "type": rolloutEventMessage, "payload": map[string]any{"type": rolloutItemCompleted, "item": item}})
-}
-
-// rolloutFixture returns the lines of a rollout holding a token_count reading of tokens, then calls in order.
-// It holds no reading when tokens is 0.
-// Every call but the last is closed by its output; the last is the open cell the hook's call runs in.
-// Without lastItem the last nested call's item is left out, as Codex has not written it yet.
-func rolloutFixture(t *testing.T, dir string, tokens int, calls []fixtureCall, lastItem bool) []string {
-	t.Helper()
-	var lines []string
-	if tokens > 0 {
-		lines = append(lines, tokenCountLine(nudgeBase.Add(-time.Minute).Format(time.RFC3339Nano), tokens))
-	}
-	for i, call := range calls {
-		at := nudgeBase.Add(time.Duration(i) * time.Minute).Format(time.RFC3339Nano)
-		last := i == len(calls)-1
-		if call.function {
-			lines = append(lines, mustLine(t, map[string]any{"timestamp": at, "type": rolloutResponseItem, "payload": map[string]any{"type": rolloutFunctionCall, "name": "spawn_agent", "namespace": "collaboration", "call_id": cellCallID(i), "arguments": "{}"}}))
-		} else {
-			lines = append(lines, mustLine(t, map[string]any{"timestamp": at, "type": rolloutResponseItem, "payload": map[string]any{"type": rolloutCustomToolCall, "name": execCellToolName, "call_id": cellCallID(i), "input": "await tools.exec_command()"}}))
-			for j, nested := range call.nested {
-				if last && j == len(call.nested)-1 && !lastItem {
-					continue
-				}
-				lines = append(lines, itemLine(t, dir, i, j, nested))
-			}
-		}
-		if !last {
-			output := rolloutCustomToolCallOutput
-			if call.function {
-				output = rolloutFunctionCallOutput
-			}
-			lines = append(lines, mustLine(t, map[string]any{"timestamp": at, "type": rolloutResponseItem, "payload": map[string]any{"type": output, "call_id": cellCallID(i), "output": ""}}))
-			for k, stray := range call.after {
-				lines = append(lines, itemLine(t, dir, i, len(call.nested)+k, stray))
-			}
-		}
-	}
-	return lines
-}
 
 // TestBatchingNudge pins which breach a nested call fires, from the call's own hook input and its thread's rollout.
 // It also pins what holds a nudge back.
@@ -152,7 +30,6 @@ func TestBatchingNudge(t *testing.T) {
 	lookup := fixtureNested{command: "grep -n x short.txt"}
 	patch := fixtureNested{patch: true}
 	other := fixtureNested{command: "go vet ./internal/x"}
-	readLong := fixtureNested{command: "cat long.txt", reads: []string{"long.txt"}}
 	sliceLong := cell(fixtureNested{command: "head -n 5 long.txt", reads: []string{"long.txt"}})
 	sliceShort := cell(fixtureNested{command: "sed -n 1,2p short.txt", reads: []string{"short.txt"}})
 	lookupDirect := fixtureNested{command: "grep -n x short.txt", directArgv: true}
@@ -229,9 +106,6 @@ func TestBatchingNudge(t *testing.T) {
 			want: lookupNudge,
 		},
 		{name: "LineRangeReadOfAShortFileFires", tokens: 200000, calls: []fixtureCall{sliceShort}, want: shortNudge},
-		{name: "LineRangeReadOfALongFileReadFirstIsSilent", tokens: 200000, calls: []fixtureCall{sliceLong}},
-		{name: "LineRangeReadOfAFileReadEarlierAndUnchangedFires", tokens: 200000, calls: []fixtureCall{cell(readLong), cell(other), sliceLong}, longModified: -time.Hour, want: readAgainNudge},
-		{name: "LineRangeReadOfAFileChangedSinceItsReadIsSilent", tokens: 200000, calls: []fixtureCall{cell(readLong), cell(other), sliceLong}, longModified: time.Hour},
 		{
 			name: "EarlierReadInAnotherDirectoryIsSilent", tokens: 200000, longModified: -time.Hour,
 			calls: []fixtureCall{cell(fixtureNested{command: "cat long.txt", subdir: "sub", reads: []string{"long.txt"}}), sliceLong},
@@ -385,33 +259,6 @@ func TestBatchingNudge(t *testing.T) {
 			var after batchingNudgeState
 			if err := json.Unmarshal(stateAfter, &after); err != nil || !reflect.DeepEqual(after, want) {
 				t.Errorf("state file after a nudge = %s, %v; want %+v", stateAfter, err, want)
-			}
-		})
-	}
-}
-
-// TestLocalPath pins the local path a CommandExecution's file:// cwd names:
-// a drive path keeps no leading slash on Windows, so it carries its volume, and a POSIX path stays rooted.
-func TestLocalPath(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	drivePath := "/C:/work/repo"
-	if runtime.GOOS == "windows" {
-		drivePath = filepath.FromSlash("C:/work/repo")
-	}
-	tests := []struct {
-		name string
-		cwd  string
-		want string
-	}{
-		{"DrivePath", "file:///C:/work/repo", drivePath},
-		{"PosixPath", "file:///home/x/repo", filepath.FromSlash("/home/x/repo")},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := localPath(tt.cwd); got != tt.want {
-				t.Errorf("localPath(%q) = %q; want %q", tt.cwd, got, tt.want)
 			}
 		})
 	}

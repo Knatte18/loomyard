@@ -108,22 +108,6 @@ func TestAwaitForks(t *testing.T) {
 	}
 }
 
-// forkReaderEngine is a fakeEngine with the OutstandingForkReader capability.
-// It records the arguments of each read and answers a fixed fork list.
-type forkReaderEngine struct {
-	fakeEngine
-
-	forks    []BackgroundTask
-	sessions []string
-	workdirs []string
-}
-
-func (e *forkReaderEngine) OutstandingForks(sessionID, workdir string) ([]BackgroundTask, error) {
-	e.sessions = append(e.sessions, sessionID)
-	e.workdirs = append(e.workdirs, workdir)
-	return e.forks, nil
-}
-
 // TestRunnerAwaitForks pins the wrapper around the poll.
 // It checks the refusals for an unknown guid and for an engine without the OutstandingForkReader capability.
 // It also checks that the reader is handed the run's session id and the pane's cwd.

@@ -15,35 +15,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// statusHookReed wraps a fakeReed and runs onStatus, when set, at the start of every Status probe.
-type statusHookReed struct {
-	*fakeReed
-	onStatus func()
-}
-
-func (r *statusHookReed) Status() (reedengine.StatusResult, error) {
-	if r.onStatus != nil {
-		r.onStatus()
-	}
-	return r.fakeReed.Status()
-}
-
 // deadPID is above the kernel's pid_max (at most 2^22), so no process carries it.
 const deadPID = 1 << 30
-
-// recordSeenReed wraps a fakeReed and notes the outcome run.json holds at the moment a strand is removed.
-type recordSeenReed struct {
-	*fakeReed
-	runDir          string
-	outcomeAtRemove string
-}
-
-func (r *recordSeenReed) RemoveStrand(guid string, recursive bool) (reedengine.Removed, error) {
-	if record, found, err := loadRunState(r.runDir); err == nil && found {
-		r.outcomeAtRemove = record.Outcome
-	}
-	return r.fakeReed.RemoveStrand(guid, recursive)
-}
 
 // TestStop_RecordsTheStopBeforeRemovingTheStrand tables the handle form and the guid form.
 func TestStop_RecordsTheStopBeforeRemovingTheStrand(t *testing.T) {
@@ -85,8 +58,12 @@ func TestStop_RecordsTheStopBeforeRemovingTheStrand(t *testing.T) {
 				runDir := seedAttachRun(t, fx.RunRoot, "run-1", seedAttachRunOpts{
 					strandGUID: "strand-1", outputFiles: []string{outputFile}, outcome: tt.outcome, includeOutcome: true,
 				})
-				seen := &recordSeenReed{fakeReed: fake, runDir: runDir}
-				fx.Runner.reed = seen
+				outcomeAtRemove := ""
+				fake.OnRemoveStrand = func() {
+					if record, found, err := loadRunState(runDir); err == nil && found {
+						outcomeAtRemove = record.Outcome
+					}
+				}
 
 				var err error
 				if form == "handle" {
@@ -115,8 +92,8 @@ func TestStop_RecordsTheStopBeforeRemovingTheStrand(t *testing.T) {
 				if removed := len(fake.RemoveStrandCalls) > 0; removed != tt.wantRemoved {
 					t.Errorf("strand removed = %v; want %v", removed, tt.wantRemoved)
 				}
-				if tt.wantRemoved && seen.outcomeAtRemove != tt.wantOutcome {
-					t.Errorf("record read %q when the strand was removed; want %q written first", seen.outcomeAtRemove, tt.wantOutcome)
+				if tt.wantRemoved && outcomeAtRemove != tt.wantOutcome {
+					t.Errorf("record read %q when the strand was removed; want %q written first", outcomeAtRemove, tt.wantOutcome)
 				}
 			})
 		}
@@ -434,8 +411,7 @@ func TestRunner_StopOrphanedStepRuns_StopsOnlyRunsWhoseWaiterIsGone(t *testing.T
 		{GUID: "guid-attached", PaneID: "%7", Live: true},
 	}
 	fake := &fakeReed{StatusQueue: []reedengine.StatusResult{{Strands: strands}}}
-	hooked := &statusHookReed{fakeReed: fake}
-	fx := newFixture(t, hooked, &fakeEngine{}, withConfig(fastConfig), withSeparateRunDir())
+	fx := newFixture(t, fake, &fakeEngine{}, withConfig(fastConfig), withSeparateRunDir())
 	seed := func(id string, record RunState) string {
 		t.Helper()
 		runDir := filepath.Join(fx.RunRoot, id)
@@ -471,7 +447,7 @@ func TestRunner_StopOrphanedStepRuns_StopsOnlyRunsWhoseWaiterIsGone(t *testing.T
 		}),
 	}
 	// A process attaches to the run after the scan selected it as gone and before the stop.
-	hooked.onStatus = func() {
+	fake.OnStatus = func() {
 		record, _, err := loadRunState(dirs["attached"])
 		if err != nil {
 			t.Errorf("loadRunState attached: %v", err)

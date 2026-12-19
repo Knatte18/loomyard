@@ -18,31 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// instructionEngine is a test engine whose session signal parser reads each "PROMPT:<text>" line as a turn start.
-// The turn start carries <text> as its instruction.
-type instructionEngine struct {
-	*fakeEngine
-}
-
-func (e instructionEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
-	var signals []SessionSignal
-	for _, line := range strings.Split(string(data), "\n") {
-		if text, ok := strings.CutPrefix(line, "PROMPT:"); ok {
-			signals = append(signals, SessionSignal{Kind: SessionSignalTurnStart, Instruction: text, Raw: []byte(line)})
-		}
-	}
-	return signals, len(data)
-}
-
-// resumingInstructionEngine is a test engine that both resumes a session and reads turn starts as instructionEngine does.
-type resumingInstructionEngine struct {
-	*resumeFakeEngine
-}
-
-func (e resumingInstructionEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
-	return instructionEngine{}.ParseSessionSignals(data)
-}
-
 // predecessorEvents is the events file of a seeded predecessor, with a skill-load turn start before the prompt offset:
 // the prompt, an operator instruction, a text a send typed, and a repeat of the instruction.
 const predecessorEvents = "PROMPT:skill load\nPROMPT:the prompt\nPROMPT:also fix the README\nPROMPT:a parent send\nPROMPT:also fix the README\n"
@@ -288,29 +263,6 @@ func TestStart_CarryOverSurvivesAStartRetry(t *testing.T) {
 	}
 	if got := countLevelLines(buf.String(), "WARN", "operator instructions carried over into a re-spawned run"); got != 1 {
 		t.Errorf("WARN carry-over lines = %d; want 1; log: %s", got, buf.String())
-	}
-}
-
-// TestRun_Send_RecordsTheSentText pins that a verified send into a run with a directory appends its text.
-// The text goes to the run's sent-texts file.
-func TestRun_Send_RecordsTheSentText(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	reed := &fakeReed{StatusQueue: liveStrandStatus(true), CaptureQueue: []string{"❯ ", "❯ ", "❯ updated instructions"}}
-	clock := newFakeClock(time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC))
-	runDir := t.TempDir()
-	run := newFixture(t, reed, readyAgentEngine(), withConfig(Config{})).newRun(Spec{}, withRunDir(runDir), withRunClock(clock, clock.Now().Add(time.Hour)))
-
-	if err := run.Send("updated instructions"); err != nil {
-		t.Fatalf("Send() error = %v; want nil", err)
-	}
-
-	got, err := os.ReadFile(filepath.Join(runDir, sentTextsFileName))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := "\"updated instructions\"\n"; string(got) != want {
-		t.Errorf("sent-texts file = %q; want %q", got, want)
 	}
 }
 

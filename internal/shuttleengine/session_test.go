@@ -17,39 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// cyclerEngine is a fakeEngine that also implements SessionCycler with scripted answers.
-type cyclerEngine struct {
-	fakeEngine
-	idle     bool
-	tooShort bool
-	clear    []PaneInput
-	captures []string
-	foci     []string
-}
-
-// readyCyclerEngine returns a cyclerEngine whose pane starts ready and reads idle.
-func readyCyclerEngine() *cyclerEngine {
-	return &cyclerEngine{fakeEngine: fakeEngine{StartupScript: []StartupState{StartupReady}}, idle: true}
-}
-
-func (e *cyclerEngine) ContextTokens(Event) ContextReading { return ContextReading{} }
-func (e *cyclerEngine) CompactedSince(Event, time.Time) (CompactionBoundary, bool) {
-	return CompactionBoundary{}, false
-}
-func (e *cyclerEngine) IdleSession(capture string) bool {
-	e.captures = append(e.captures, capture)
-	return e.idle
-}
-func (e *cyclerEngine) PaneTooShort(string) bool          { return e.tooShort }
-func (e *cyclerEngine) ClearSessionSequence() []PaneInput { return e.clear }
-func (e *cyclerEngine) ReloadPluginsSequence() []PaneInput {
-	return []PaneInput{{Text: "/reload-plugins", Submit: true}}
-}
-func (e *cyclerEngine) CompactSessionSequence(focus string) []PaneInput {
-	e.foci = append(e.foci, focus)
-	return []PaneInput{{Text: "/compact " + focus, Submit: true}}
-}
-
 // TestRunner_ReadEvents covers ReadEvents' offset rules.
 // It advances past complete lines only, so a partial trailing line is left for the next read.
 // An absent events file keeps the caller's offset, and an unknown strand guid is an error.
@@ -522,102 +489,6 @@ func TestRunner_SessionIdle_ReturnsScriptedClassification(t *testing.T) {
 	})
 }
 
-// slashPasteEngine is a paste-path engine whose session commands are one slash-command line each.
-type slashPasteEngine struct {
-	*scriptedPasteEngine
-}
-
-func (e *slashPasteEngine) ProcessLiveness(string) Liveness { return LivenessAlive }
-
-// ParseSessionSignals adds the "SESSIONSTART:<source>" and "START:<text>" lines after the scripted engine's own.
-// A "START:<text>" line is a turn start carrying <text> as its instruction.
-func (e *slashPasteEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
-	signals, end := e.scriptedPasteEngine.ParseSessionSignals(data)
-	for _, line := range strings.Split(string(data), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if source, found := strings.CutPrefix(trimmed, "SESSIONSTART:"); found {
-			signals = append(signals, SessionSignal{Kind: SessionSignalSessionStart, Source: SessionStartSource(source)})
-		}
-		if instruction, found := strings.CutPrefix(trimmed, "START:"); found {
-			signals = append(signals, SessionSignal{Kind: SessionSignalTurnStart, Instruction: instruction})
-		}
-	}
-	return signals, end
-}
-
-// QueuedInput reads a capture ending "QUEUED <command>" as a pane showing command queued behind a running turn.
-func (e *slashPasteEngine) QueuedInput(capture, command string) bool {
-	return strings.HasSuffix(capture, "QUEUED "+command)
-}
-
-// pasteLineReed is a fakeReed that appends line to the events file after every paste.
-// The provider's hook appends such a line when a pasted command restarts the session.
-// An empty line appends nothing.
-// A non-nil onPaste runs after every paste, before the line is appended.
-type pasteLineReed struct {
-	*fakeReed
-
-	eventsPath string
-	line       string
-	onPaste    func()
-}
-
-func (r *pasteLineReed) PasteSubmit(guid, text string, submit bool) error {
-	err := r.fakeReed.PasteSubmit(guid, text, submit)
-	if r.onPaste != nil {
-		r.onPaste()
-	}
-	if r.line == "" {
-		return err
-	}
-	file, openErr := os.OpenFile(r.eventsPath, os.O_APPEND|os.O_WRONLY, 0o644)
-	if openErr != nil {
-		return openErr
-	}
-	defer file.Close()
-	if _, writeErr := file.WriteString(r.line + "\n"); writeErr != nil {
-		return writeErr
-	}
-	return err
-}
-
-func (e *slashPasteEngine) ClearSessionSequence() []PaneInput {
-	return []PaneInput{{Text: "/clear", Submit: true}}
-}
-
-func (e *slashPasteEngine) ReloadPluginsSequence() []PaneInput {
-	return []PaneInput{{Text: "/reload-plugins", Submit: true}}
-}
-
-func (e *slashPasteEngine) RemoteControlSequence(name string) []PaneInput {
-	return []PaneInput{{Text: "/remote-control " + name, Submit: true}}
-}
-
-func (e *slashPasteEngine) CompactSessionSequence(focus string) []PaneInput {
-	return []PaneInput{{Text: "/compact " + focus, Submit: true}}
-}
-
-// parserlessPasteEngine is a paste-path engine with no SessionSignalParser:
-// it exposes only the capabilities of the engine it wraps that the paste path reads.
-// Those are Engine, TextPaster, InputBoxReader, InputBoxClearer, SessionCycler and RemoteController.
-type parserlessPasteEngine struct {
-	Engine
-	TextPaster
-	InputBoxReader
-	InputBoxClearer
-	SessionCycler
-	RemoteController
-}
-
-// clearlessPasteEngine is a paste-path engine with no InputBoxClearer.
-type clearlessPasteEngine struct {
-	Engine
-	TextPaster
-	InputBoxReader
-	SessionCycler
-	RemoteController
-}
-
 // pasteEngineShape names which capabilities of the slash paste engine a test hides from the runner.
 type pasteEngineShape int
 
@@ -660,9 +531,9 @@ func newSlashPasteRunnerAppending(t *testing.T, box string, active bool, pasteLi
 	var engine Engine = slash
 	switch shape {
 	case parserlessPasteShape:
-		engine = parserlessPasteEngine{Engine: slash, TextPaster: slash, InputBoxReader: slash, InputBoxClearer: slash, SessionCycler: slash, RemoteController: slash}
+		engine = parserlessPasteEngine{clearlessPasteEngine{bareEngine{slash}, slash}}
 	case clearlessPasteShape:
-		engine = clearlessPasteEngine{Engine: slash, TextPaster: slash, InputBoxReader: slash, SessionCycler: slash, RemoteController: slash}
+		engine = clearlessPasteEngine{bareEngine{slash}, slash}
 	case remoteControlReadingShape:
 		engine = &remoteControlPasteEngine{slashPasteEngine: slash, remoteControlRecord: &remoteControlRecord{}}
 	}
@@ -904,6 +775,10 @@ func TestRunner_ClearSession_PlaysScriptedSequence(t *testing.T) {
 	if got, want := sentCalls(reed), []string{"SendKey:Escape", "SendText:/clear"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("sent calls = %v, want %v", got, want)
 	}
+	before := len(reed.CallLog)
+	if err := runner.ClearSession("nope"); err == nil || len(reed.CallLog) != before {
+		t.Errorf("ClearSession(unknown guid) = %v with reed calls %v; want an error and no reed call", err, reed.CallLog[before:])
+	}
 
 	checkPastedSessionCommand(t, "/clear", func(r *Runner) error { return r.ClearSession("strand-1") })
 	checkLandingStartConfirmation(t, SessionStartClear, SessionStartCompact, "/clear", func(r *Runner) error { return r.ClearSession("strand-1") })
@@ -1034,18 +909,6 @@ func TestRunner_CompactSession_RefusesMultiLineFocus(t *testing.T) {
 		if len(reed.CallLog) != 0 || len(engine.foci) != 0 {
 			t.Errorf("played despite refusal: calls %v, foci %v", reed.CallLog, engine.foci)
 		}
-	}
-}
-
-func TestRunner_ClearSession_UnknownGUID(t *testing.T) {
-	tiergate.Require(t, 0)
-	reed := &fakeReed{StatusQueue: liveStrandStatus(true)}
-	runner := newFixture(t, reed, &cyclerEngine{}, withStrand("strand-1")).Runner
-	if err := runner.ClearSession("nope"); err == nil {
-		t.Error("ClearSession(unknown guid) = nil error")
-	}
-	if len(reed.CallLog) != 0 {
-		t.Errorf("reed touched: %v", reed.CallLog)
 	}
 }
 

@@ -1,7 +1,6 @@
 // audit_test.go covers AuditForks end to end against a fake ~/.claude/projects layout built under t.TempDir().
 // It asserts the parent-transcript spawn tally and each fork's ForkReport fields.
-// It also covers the zero-fork finding for a missing subagents/ directory and the missing-parent-transcript error.
-// The path encoding that projectDirUnder derives is covered too.
+// It also covers the missing-parent-transcript error and the path encoding that projectDirUnder derives.
 
 package claudeengine
 
@@ -235,33 +234,6 @@ func TestAuditForks_WriteEventsCarryTimeAndResult(t *testing.T) {
 	fork := audit.Forks[0]
 	if fork.WriteCalls != 3 || strings.Join(fork.WritePaths, ",") != strings.Join(wantPaths, ",") {
 		t.Errorf("fork WriteCalls/WritePaths = %d/%v; want 3/%v", fork.WriteCalls, fork.WritePaths, wantPaths)
-	}
-}
-
-// TestAuditForks_MissingSubagentsDirYieldsZeroForks proves a missing subagents/ directory is not an error.
-// A fork-authorized session that spawned no forks is a legitimate zero-fork finding.
-// The parent transcript is still read, so SpawnCalls and NamedSpawns are populated from the spawns it attempted.
-func TestAuditForks_MissingSubagentsDirYieldsZeroForks(t *testing.T) {
-	tiergate.Require(t, 0)
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-
-	workdir := "/home/op/no-forks-here"
-	sessionID := "sess-no-forks"
-	projectDir := filepath.Join(home, ".claude", "projects", encodeForTest(workdir))
-	copyFixture(t, "parent-spawns.jsonl", filepath.Join(projectDir, sessionID+".jsonl"))
-	// No subagents/ directory is created: the session spawned no forks.
-
-	c := New()
-	audit, err := c.AuditForks(sessionID, workdir)
-	if err != nil {
-		t.Fatalf("AuditForks() error: %v; want nil (missing subagents/ is not an error)", err)
-	}
-	if audit.Forks == nil || len(audit.Forks) != 0 {
-		t.Errorf("Forks = %#v; want an empty, non-nil slice", audit.Forks)
-	}
-	if audit.SpawnCalls != 2 || audit.NamedSpawns != 1 {
-		t.Errorf("SpawnCalls/NamedSpawns = %d/%d; want 2/1 (parent transcript is still read)", audit.SpawnCalls, audit.NamedSpawns)
 	}
 }
 

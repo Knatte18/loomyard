@@ -35,30 +35,6 @@ func stateChanges(log string) []string {
 	return changes
 }
 
-// TestLoopAgreesWithState_APIError pins the pairing the fixed mapping allows for the api-error loop classification.
-// It is checked here in isolation, since an engine without the session parser never ends a run api-error.
-func TestLoopAgreesWithState_APIError(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name  string
-		state SessionStateName
-		want  bool
-	}{
-		{"IdleStalled", SessionIdleStalled, true},
-		{"Busy", SessionBusy, false},
-		{"IdleDone", SessionIdleDone, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := loopAgreesWithState(loopAPIError, SessionState{Name: tt.state}, false); got != tt.want {
-				t.Errorf("loopAgreesWithState(api-error, %s) = %v; want %v", tt.state, got, tt.want)
-			}
-		})
-	}
-}
-
 // TestAPIErrorStallBeforeDeath pins which session histories read as a death in an API-error stall.
 func TestAPIErrorStallBeforeDeath(t *testing.T) {
 	tiergate.Require(t, 0)

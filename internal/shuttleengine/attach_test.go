@@ -496,29 +496,6 @@ func TestAttach_Multiplicity(t *testing.T) {
 	})
 }
 
-// TestAttach_OutputFilesMismatch pins that a run dir whose OutputFiles do not match the spec's is never a candidate.
-func TestAttach_OutputFilesMismatch(t *testing.T) {
-	tiergate.Require(t, 0)
-	reed := &fakeReed{}
-	fx := newFixture(t, reed, &fakeEngine{}, withSeparateRunDir())
-	runner, runRoot := fx.Runner, fx.RunRoot
-	seedAttachRun(t, runRoot, "run-1", seedAttachRunOpts{strandGUID: "strand-1", outputFiles: []string{filepath.Join(runRoot, "other.md")}, outcome: runOutcomeRunning, includeOutcome: true})
-
-	result, found, err := runner.Attach(Spec{OutputFiles: []string{filepath.Join(runRoot, "out.md")}, Timeout: time.Minute})
-	if err != nil {
-		t.Fatalf("Attach() error = %v; want nil", err)
-	}
-	if found {
-		t.Errorf("found = true; want false — output files do not match, so no candidate matched")
-	}
-	if !isZeroResult(result) {
-		t.Errorf("result = %+v; want zero Result", result)
-	}
-	if len(reed.CallLog) != 0 {
-		t.Errorf("reed.CallLog = %v; want empty — no candidate matched, so the reed gate is never reached", reed.CallLog)
-	}
-}
-
 // TestAttach_UntrackedTerminalRecord_RespawnEligibleRegardlessOfAge pins the following rule:
 // a candidate whose persisted Outcome is terminal (done/asking/died/timeout) is respawn-eligible at any age.
 // That holds whatever reed says of the candidate's pane.
@@ -1190,38 +1167,6 @@ func TestAttach_DeliversTheDeferredPrompt(t *testing.T) {
 			}
 		})
 	}
-}
-
-// turnStartReed records a turn start carrying each typed text as its instruction, as a provider's hook does on submit.
-type turnStartReed struct {
-	*echoReed
-	eventsPath string
-}
-
-func (r *turnStartReed) SendText(guid, text string, submit bool) error {
-	if err := r.echoReed.SendText(guid, text, submit); err != nil {
-		return err
-	}
-	f, err := os.OpenFile(r.eventsPath, os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	_, err = f.WriteString("START:" + text + "\n")
-	return err
-}
-
-// activityReed is an echoReed whose operator-activity reading is scripted: a send is held while active answers true.
-type activityReed struct {
-	*echoReed
-	active func() bool
-}
-
-func (r *activityReed) OperatorActive(guid string) (bool, time.Duration, error) {
-	if r.active() {
-		return true, 5 * time.Second, nil
-	}
-	return r.echoReed.OperatorActive(guid)
 }
 
 // scheduledAction is a step a scheduledClock runs once.

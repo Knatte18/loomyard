@@ -20,11 +20,6 @@ const (
 	preToolUsePayload        = `{"session_id":"01a16d5e","turn_id":"t3","transcript_path":"/s/rollout.jsonl","cwd":"/w","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"echo hi"}}`
 )
 
-// stampLine returns the stamp line that a recording hook writes before the payload of hook, carrying at as its time.
-func stampLine(hook, at string) string {
-	return `{"` + stampHookKey + `":"` + hook + `","` + stampAtKey + `":"` + at + `"}`
-}
-
 // TestParseEvents pins that each Stop payload becomes a turn end carrying its message.
 // Stamp lines, other hooks and malformed lines yield nothing.
 func TestParseEvents(t *testing.T) {

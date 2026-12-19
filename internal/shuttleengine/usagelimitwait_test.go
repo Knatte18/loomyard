@@ -4,108 +4,18 @@
 package shuttleengine
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
-	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/pauserecord"
-	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // usageLimitLine is the events line limitWaitEngine reads as the provider's usage limit.
 const usageLimitLine = "APIERR:usage_limit"
-
-// limitWaitEngine is a sessionFakeEngine whose usage-limit line is both an API-error turn end and a Stop event.
-// A provider's usage limit is both.
-// The limit states the reset resets returns, and none when resets is nil.
-// The account switch answers relaunch or switchErr.
-// With signalOnly set, the usage-limit line is an API-error turn end alone.
-// The event parser then yields no event from it.
-type limitWaitEngine struct {
-	*sessionFakeEngine
-
-	resets     func() time.Time
-	relaunch   bool
-	switchErr  error
-	signalOnly bool
-	// parseFailures is how many reads of the events file fail before one succeeds.
-	parseFailures int
-
-	mu   sync.Mutex
-	asks int
-}
-
-func newLimitWaitEngine(resets func() time.Time) *limitWaitEngine {
-	inner := &sessionFakeEngine{
-		waitingEngine:  waitingEngine{fakeEngine: fakeEngine{StartupScript: []StartupState{StartupReady}}},
-		liveness:       LivenessAlive,
-		usageLimitLine: usageLimitLine,
-	}
-	return &limitWaitEngine{sessionFakeEngine: inner, resets: resets}
-}
-
-func (e *limitWaitEngine) ParseEvents(data []byte) ([]Event, error) {
-	e.mu.Lock()
-	failing := e.parseFailures > 0
-	if failing {
-		e.parseFailures--
-	}
-	e.mu.Unlock()
-	if failing {
-		return nil, errors.New("events file unreadable")
-	}
-	var events []Event
-	for _, line := range strings.Split(string(data), "\n") {
-		if strings.TrimSpace(line) == usageLimitLine {
-			if !e.signalOnly {
-				events = append(events, Event{Kind: EventStop, Message: "usage limit", Raw: []byte(usageLimitLine)})
-			}
-			continue
-		}
-		parsed, err := e.sessionFakeEngine.ParseEvents([]byte(line))
-		if err != nil {
-			return nil, err
-		}
-		events = append(events, parsed...)
-	}
-	return events, nil
-}
-
-func (e *limitWaitEngine) TurnEndActivity(turnEnd Event) TurnEndActivity {
-	if !e.TurnEndUsageLimited(turnEnd) {
-		return e.sessionFakeEngine.TurnEndActivity(turnEnd)
-	}
-	limit := UsageLimit{Limited: true}
-	if e.resets != nil {
-		limit.ResetsAt = e.resets()
-	}
-	return TurnEndActivity{APIError: true, APIErrorText: "usage_limit", UsageLimit: limit}
-}
-
-func (e *limitWaitEngine) SwitchAccount(string, Event) (bool, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.asks++
-	return e.relaunch, e.switchErr
-}
-
-func (e *limitWaitEngine) switchAsks() int {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.asks
-}
-
-var (
-	_ AccountSwitcher  = (*limitWaitEngine)(nil)
-	_ UsageLimitReader = (*limitWaitEngine)(nil)
-	_ ActivityReader   = (*limitWaitEngine)(nil)
-)
 
 // skipClock is a fakeClock whose sleeps each move it by skip until it reaches skipUntil, and by their own length after.
 // It lets a Wait cross a wait of days in a few ticks and then tick by its poll interval.
@@ -131,18 +41,6 @@ func (c *skipClock) Sleep(d time.Duration) {
 }
 
 var _ AwakeClock = (*skipClock)(nil)
-
-// stopReed is a reactingReed whose status drops the strand once the strand was removed.
-type stopReed struct {
-	*reactingReed
-}
-
-func (r *stopReed) Status() (reedengine.StatusResult, error) {
-	if len(r.RemoveStrandCalls) > 0 {
-		return reedengine.StatusResult{}, nil
-	}
-	return r.reactingReed.Status()
-}
 
 // limitWaitRow is one case of TestWait_UsageLimitTheSwitchDoesNotTakeIsWaitedOut.
 type limitWaitRow struct {
@@ -703,14 +601,6 @@ func TestRun_UpdateRelaunchRecord_CarriesAnEndedWaitTwoFailedWritesLeftOut(t *te
 		t.Errorf("recorded wait = %+v; want ended, from %v to five minutes later, at offset %d", wait, start, offset)
 	}
 }
-
-// limitReadingEngine reads a usage limit as limitWaitEngine does and has no account switch.
-type limitReadingEngine struct {
-	*limitWaitEngine
-}
-
-// SwitchAccount hides limitWaitEngine's switch, so the engine does not satisfy AccountSwitcher.
-func (limitReadingEngine) SwitchAccount() {}
 
 // TestRunner_HoldAtUsageLimit pins the hold of a run no Wait awaits at a usage limit, and the read of its recorded wait.
 func TestRunner_HoldAtUsageLimit(t *testing.T) {

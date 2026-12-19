@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -43,13 +42,17 @@ func runSandboxProbe(bin, home, dir string) error {
 	cmd.Env = append(os.Environ(), codexHomeEnvKey+"="+home)
 	logger.Info("codexengine: probing whether Codex's sandbox starts", "binary", bin, "dir", dir)
 	out, err := cmd.CombinedOutput()
-	if err != nil {
-		var exitErr *exec.ExitError
-		if ctx.Err() != nil || !errors.As(err, &exitErr) || exitErr.ExitCode() < 0 {
-			return fmt.Errorf("%w: %s sandbox: %w", errSandboxProbeNotRun, bin, err)
-		}
-		if output := strings.TrimSpace(string(out)); output != "" {
-			return fmt.Errorf("%s sandbox: %w: %s", bin, err, output)
+	exit := sandboxExit{failed: err != nil, contextEnded: ctx.Err() != nil, output: string(out)}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		exit.exitError, exit.exitCode = true, exitErr.ExitCode()
+	}
+	switch answer, cause := sandboxProbeAnswer(exit); answer {
+	case sandboxDidNotRun:
+		return fmt.Errorf("%w: %s sandbox: %w", errSandboxProbeNotRun, bin, err)
+	case sandboxCannotStart:
+		if cause != "" {
+			return fmt.Errorf("%s sandbox: %w: %s", bin, err, cause)
 		}
 		return fmt.Errorf("%s sandbox: %w", bin, err)
 	}

@@ -13,18 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// sampleRefuseRaw is the non-empty refuse list the guard tests render the rows with.
-var sampleRefuseRaw = []string{"go test", "dotnet test"}
-
-// rowNames returns the names of rows, in order.
-func rowNames(rows []shellguard.Row) []string {
-	names := make([]string, len(rows))
-	for i, row := range rows {
-		names[i] = row.Name
-	}
-	return names
-}
-
 // TestInstalledGuards_CoverEveryRow pins that a launch with every switch on installs every row, in table order.
 // The refuse-raw row is included for a non-empty refuse list.
 // The python row is installed under every input.

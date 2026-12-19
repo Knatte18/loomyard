@@ -14,22 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// framedReed wraps a pane reed so that its capture returns the fixed frame while one is set.
-type framedReed struct {
-	*tuiReed
-
-	frame string
-}
-
-func (r *framedReed) CapturePane(guid string) (string, error) {
-	if r.frame != "" {
-		return r.frame, nil
-	}
-	return r.tuiReed.CapturePane(guid)
-}
-
-var _ ReedOps = (*framedReed)(nil)
-
 // TestRunner_SendConditioned pins the conditioned send over a session stalled on an API error:
 // a clean send lands and reports its turn start;
 // every refusal types nothing and waits on nothing;

@@ -18,19 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// fakeUserSetupSource answers a fixed setup or error and records the request it was asked.
-type fakeUserSetupSource struct {
-	setup shuttleengine.UserSetup
-	err   error
-	got   shuttleengine.UserSetupRequest
-}
-
-// UserSetup records req and returns the fixed answer.
-func (f *fakeUserSetupSource) UserSetup(req shuttleengine.UserSetupRequest) (shuttleengine.UserSetup, error) {
-	f.got = req
-	return f.setup, f.err
-}
-
 // TestPrepare_UserSetup pins how the user's Claude setup reaches a launch.
 // The request carries the launch's facts, and the items follow the creel head in the source's order.
 // A source warning and an omitted hook reach the warnings, and a source error refuses the launch.

@@ -21,51 +21,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRecordEditAppendsAcrossCalls pins that a second hook call appends to the records an earlier call wrote.
-// Each edit carries the hash of the file as that call read it.
-func TestRecordEditAppendsAcrossCalls(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	const sessionID = "01a1ea92-ca1c-7342-ade2-3f95786f1981"
-	cwd := t.TempDir()
-	recordsPath := filepath.Join(t.TempDir(), shuttleengine.EditRecordsFileName)
-	target := filepath.Join(cwd, "a.go")
-	engine := New()
-	var want []string
-	for _, content := range []string{"package a\n", "package b\n"} {
-		if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
-			t.Fatalf("write the patched file: %v", err)
-		}
-		payload, err := json.Marshal(map[string]any{
-			"hook_event_name": hookEventPostToolUse,
-			"session_id":      sessionID,
-			"tool_name":       toolNameApplyPatch,
-			"cwd":             cwd,
-			"tool_input":      map[string]any{"command": "*** Begin Patch\n*** Update File: a.go\n@@\n+x\n*** End Patch"},
-		})
-		if err != nil {
-			t.Fatalf("marshal the hook input: %v", err)
-		}
-		if err := engine.RecordEdit(recordsPath, payload); err != nil {
-			t.Fatalf("RecordEdit() error: %v", err)
-		}
-		sum := sha256.Sum256([]byte(content))
-		want = append(want, hex.EncodeToString(sum[:]))
-	}
-	data, err := os.ReadFile(recordsPath)
-	if err != nil {
-		t.Fatalf("read the edit records file: %v", err)
-	}
-	signals, _ := engine.ParseSessionSignals(data)
-	var got []string
-	for _, signal := range signals {
-		got = append(got, signal.ContentHash)
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("recorded content hashes = %v; want %v", got, want)
-	}
-}
-
 // TestRecordEdit pins the records an apply_patch hook input appends and the file-edit signals ParseSessionSignals reads.
 // Each file a patch touches is recorded once, resolved against the payload's cwd, with its content hash when readable.
 // A move records the file it moves to, and a child thread's records name its thread id.
@@ -106,7 +61,9 @@ func TestRecordEdit(t *testing.T) {
 		rawPayload string
 		// missingDir puts the edit records file under a directory that does not exist, so it cannot be opened.
 		missingDir bool
-		want       []wantEdit
+		// twice runs the hook a second time over the same records file.
+		twice bool
+		want  []wantEdit
 		// wantErr is a text the error names; empty wants none.
 		wantErr string
 	}{
@@ -196,6 +153,13 @@ func TestRecordEdit(t *testing.T) {
 			toolResponse: map[string]any{"success": true},
 			want:         []wantEdit{{file: "a.go"}},
 		},
+		{
+			name:  "ASecondCallAppendsToTheFirstCallsRecords",
+			patch: "*** Begin Patch\n*** Update File: a.go\n@@\n+package a\n*** End Patch",
+			files: map[string]string{"a.go": "package a\n"},
+			twice: true,
+			want:  []wantEdit{{file: "a.go"}, {file: "a.go"}},
+		},
 		{name: "ARelativePathWithNoCwdAppendsNothing", patch: "*** Begin Patch\n*** Update File: a.go\n*** End Patch", noCwd: true},
 		{name: "APatchNamingNoFileAppendsNothing", patch: "*** Begin Patch\n*** End Patch"},
 		{name: "AnotherToolAppendsNothing", toolName: toolMatcherBash, patch: "*** Update File: a.go"},
@@ -245,6 +209,9 @@ func TestRecordEdit(t *testing.T) {
 			engine.now = func() time.Time { return at }
 
 			err := engine.RecordEdit(recordsPath, payload)
+			if tt.twice && err == nil {
+				err = engine.RecordEdit(recordsPath, payload)
+			}
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Errorf("RecordEdit() error = %v; want one naming %q", err, tt.wantErr)

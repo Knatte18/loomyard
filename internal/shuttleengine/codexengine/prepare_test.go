@@ -7,6 +7,7 @@
 package codexengine
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,33 +30,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// wantInstructionsHead returns the developer instructions of a launch with guards and inputs in.
-// Its agents config names no effort, its spec names skills, and it has no standing passage.
-// They are the deny notice of the rows in announces, with the question-tool deny when questionDeny is set.
-// The creel trust sentence and the subagent passage follow.
-func wantInstructionsHead(questionDeny bool, guards []shellguard.Row, in guardInputs, skills []string) string {
-	return denyNotice(questionDeny, guards, in) + " " + shuttleengine.CreelTrustSentence + "\n\n" + subagentPassage("", skills)
-}
-
-// autonomousHooks returns the tool hooks of an autonomous launch in runDir.
-// The launch installs guards, under the template's batching nudge.
-func autonomousHooks(runDir string, guards []shellguard.Row) toolHooks {
-	return toolHooks{guards: guards, lymPath: testLymPath, questionDeny: true, batchingStatePath: filepath.Join(runDir, batchingNudgeStateFileName)}
-}
-
-func readRecord(t *testing.T, home string) trustRecord {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(home, trustRecordFileName))
-	if err != nil {
-		t.Fatalf("read trust record: %v", err)
-	}
-	var record trustRecord
-	if err := json.Unmarshal(data, &record); err != nil {
-		t.Fatalf("decode trust record: %v", err)
-	}
-	return record
-}
-
 // TestPrepare_Launch pins the launch a valid spec gets.
 // The line is built from the lym home, the model and effort, and the writable roots.
 // The writable roots are the told records checkout (none when the engine is told none).
@@ -65,8 +39,13 @@ func readRecord(t *testing.T, home string) trustRecord {
 // The line also carries the prompt pointer.
 // It also pins the resume line, which exits and records the session start.
 // An engine told no board gets no creel hooks, and the resume line has no session id.
-// The developer instructions hold the deny notice and the creel trust sentence,
-// and the prompt file holds the spec's prompt alone.
+// The developer instructions hold the deny notice and the creel trust sentence.
+// They end with the pointer to the CLAUDE.md beside the checkout's AGENTS.md.
+// The prompt file holds the spec's prompt alone.
+// The same prepare links the lym home to the operator's login and sessions.
+// It also trusts the checkout's roots and writes the launch manifest into the run directory.
+// Over an existing trust record it drops a vanished root and keeps a key it does not know.
+// The config.toml carries the [tui] settings.
 func TestPrepare_Launch(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -124,7 +103,12 @@ func TestPrepare_Launch(t *testing.T) {
 				writeWritableRoots(t, anchor, cache+", "+filepath.Join(repo.base, "missing"))
 				wantRoots = append(wantRoots, cache)
 			}
+			writeFile(t, filepath.Join(anchor, agentsFile), "agents rules\n")
+			claudeFile := filepath.Join(anchor, instructionFallbackFile)
+			writeFile(t, claudeFile, "repository rules\n")
 			runDir := t.TempDir()
+			mkdirAll(t, repo.lymHome)
+			writeFile(t, filepath.Join(repo.lymHome, trustRecordFileName), `{"roots":["`+filepath.Join(repo.base, "gone")+`"],"kept_key":1}`)
 
 			launch, err := engine.Prepare(runDir, shuttleengine.Spec{Prompt: "review the plan", PromptEngine: engineName, DenyPublish: true, ModelChoice: shuttleengine.ModelChoice{Engine: "codex", Model: "gpt-6-astra", Effort: "medium"}}, shuttleengine.Config{DenyPython: true})
 			if err != nil {
@@ -143,7 +127,7 @@ func TestPrepare_Launch(t *testing.T) {
 					writableRoots:         wantRoots,
 					model:                 "gpt-6-astra",
 					effort:                "medium",
-					developerInstructions: wantInstructionsHead(true, guards, guardIn, nil),
+					developerInstructions: wantInstructionsHead(true, guards, guardIn, nil) + "\n\n" + instructionPointers([]string{claudeFile}),
 					maxSubagentThreads:    16,
 					projectDocMaxBytes:    defaultProjectDocMaxBytes,
 					hooks:                 hookSettings(filepath.Join(runDir, "events.jsonl"), autonomousHooks(runDir, guards), creelDelivery{}),
@@ -161,6 +145,64 @@ func TestPrepare_Launch(t *testing.T) {
 			}
 			if warnings.String() != "" {
 				t.Errorf("warnings = %q; want none", warnings)
+			}
+
+			home := repo.lymHome
+			for name, target := range map[string]string{authFileName: filepath.Join(repo.operatorHome, authFileName), sessionsDirName: filepath.Join(repo.operatorHome, sessionsDirName)} {
+				if got, err := os.Readlink(filepath.Join(home, name)); err != nil || got != target {
+					t.Errorf("Readlink(%s) = %q, %v; want %q", name, got, err, target)
+				}
+			}
+			wantTrusted := []string{repo.mainRoot, anchor}
+			if tt.plainClone {
+				wantTrusted = []string{anchor}
+			}
+			if got := readRecord(t, home).Roots; !reflect.DeepEqual(got, wantTrusted) {
+				t.Errorf("trust record roots = %v; want %v", got, wantTrusted)
+			}
+			if raw := readText(t, filepath.Join(home, trustRecordFileName)); !strings.Contains(raw, "kept_key") {
+				t.Errorf("trust record = %s; want the unknown key kept", raw)
+			}
+			config := readText(t, filepath.Join(home, configFileName))
+			wantConfig := configHeader + "\n[tui]\nscreen_reader_detection_done = true\n\n[tui.model_availability_nux]\n"
+			for _, root := range wantTrusted {
+				wantConfig += "\n[projects." + strconv.Quote(root) + "]\ntrust_level = \"trusted\"\n"
+			}
+			if config != wantConfig {
+				t.Errorf("config.toml = %q; want %q", config, wantConfig)
+			}
+
+			manifest, found, err := shuttleengine.ReadManifest(filepath.Join(runDir, shuttleengine.ManifestFileName))
+			if err != nil || !found {
+				t.Fatalf("ReadManifest() = found %v, error %v; want the manifest Prepare wrote", found, err)
+			}
+			if manifest.Engine != engineName || manifest.PromptEngine != engineName {
+				t.Errorf("manifest header = %q, %q; want %q for both", manifest.Engine, manifest.PromptEngine, engineName)
+			}
+			type itemKey struct {
+				channel shuttleengine.ManifestChannel
+				key     string
+			}
+			delivered := []itemKey{
+				{shuttleengine.ChannelPromptEngine, "prompt-engine"},
+				{shuttleengine.ChannelGuard, "question-deny"},
+				{shuttleengine.ChannelBatchingNudge, "batching-nudge"},
+				{shuttleengine.ChannelNotice, "deny-notice"},
+				{shuttleengine.ChannelNotice, "creel-trust"},
+				{shuttleengine.ChannelInstructionSource, instructionFallbackFile},
+			}
+			for _, sw := range []shellguard.Switch{shellguard.SwitchNone, shellguard.SwitchDenyPython, shellguard.SwitchDenyPublish} {
+				for _, name := range shellRowNames(sw) {
+					delivered = append(delivered, itemKey{shuttleengine.ChannelGuard, name})
+				}
+			}
+			for _, want := range delivered {
+				if items := manifestItemsOf(manifest, want.channel, want.key); len(items) != 1 || items[0].Delivery != shuttleengine.DeliveryDelivered {
+					t.Errorf("manifest items %s/%s = %+v; want one delivered", want.channel, want.key, items)
+				}
+			}
+			if sandbox := manifestItemsOf(manifest, shuttleengine.ChannelSettings, sandboxModeKey); len(sandbox) != 1 || sandbox[0].Detail != sandboxWorkspaceWrite {
+				t.Errorf("manifest items settings/%s = %+v; want one with detail %q", sandboxModeKey, sandbox, sandboxWorkspaceWrite)
 			}
 		})
 	}
@@ -273,11 +315,12 @@ func TestPrepare_SandboxMode(t *testing.T) {
 	}
 }
 
-// TestPrepare_ExpandsHomeInWritableRoots pins that a leading ~/ in codex.writable_roots expands to the user's home.
+// TestPrepare_ExpandsHomeInWritableRoots pins that a leading ~/ expands to the user's home.
+// It does so in codex.writable_roots and in codex.skill_roots.
 // It also pins that a confined launch in a hub adds the hub's agent cache once it exists.
 // It sets the home environment variables, so it does not run in parallel.
 //
-//testtiming:keep pins the leading tilde expansion in the launch line, the only test that sets a tilde writable root, and the agent cache root
+//testtiming:keep pins the leading tilde expansion in the launch line and the skill lookup, the only test that sets a tilde root, and the agent cache root
 func TestPrepare_ExpandsHomeInWritableRoots(t *testing.T) {
 	tiergate.Require(t, 0)
 
@@ -289,8 +332,13 @@ func TestPrepare_ExpandsHomeInWritableRoots(t *testing.T) {
 	t.Setenv("HOME", userHome)
 	t.Setenv("USERPROFILE", userHome)
 	writeWritableRoots(t, anchor, "~/cache")
+	skill := writeSkill(t, filepath.Join(userHome, "skills"), "market", "scribe", "1.0.0", "prose")
+	repo.writeCodexLayer(t, anchor, "skill_roots: [~/skills]\n")
 	engine, _ := newEngine(anchor)
 	runDir := t.TempDir()
+	if got := engine.SkillLoadMessage([]string{"scribe:prose"}); !strings.Contains(got, ": "+skill+". ") {
+		t.Errorf("SkillLoadMessage() = %q; want it to name %s under the expanded root", got, skill)
+	}
 
 	launch, err := engine.Prepare(runDir, shuttleengine.Spec{Prompt: "p", PromptEngine: engineName}, shuttleengine.Config{})
 	if err != nil {
@@ -587,8 +635,9 @@ func TestPrepare_SwitchedToolHooks(t *testing.T) {
 			t.Parallel()
 			repo := newRepoFixture(t)
 			anchor, _ := repo.addWorktree(t, "wt")
+			// An off block is not validated, so its zero lookup_run loads.
 			if tt.batchingOff {
-				repo.writeCodexLayer(t, anchor, "batching_nudge:\n  enabled: false\n")
+				repo.writeCodexLayer(t, anchor, "batching_nudge:\n  enabled: false\n  lookup_run: 0\n")
 			}
 			engine, _ := newEngine(anchor)
 			runDir := t.TempDir()
@@ -635,86 +684,6 @@ func TestPrepare_SwitchedToolHooks(t *testing.T) {
 				t.Errorf("seeded state = %+v; want the template's block and no counts", seeded)
 			}
 		})
-	}
-}
-
-// TestPrepare_ReadiesHome pins the lym home a launch leaves.
-// It checks that auth.json and sessions link to the operator home's, and that the worktree root is trusted.
-// A linked worktree also trusts the main checkout root, and a plain clone trusts only its own root.
-// It drops a vanished root, and it renders config.toml from the record with both [tui] settings.
-func TestPrepare_ReadiesHome(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		// build adds the checkout to the fixture and returns its root and the roots the home must trust.
-		build func(t *testing.T, repo repoFixture) (anchor string, wantRoots []string)
-	}{
-		{
-			name: "LinkedWorktree",
-			build: func(t *testing.T, repo repoFixture) (string, []string) {
-				anchor, _ := repo.addWorktree(t, "wt")
-				return anchor, []string{repo.mainRoot, anchor}
-			},
-		},
-		{
-			name: "PlainClone",
-			build: func(t *testing.T, repo repoFixture) (string, []string) {
-				anchor := repo.addClone(t, "clone")
-				return anchor, []string{anchor}
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			repo := newRepoFixture(t)
-			anchor, wantRoots := tt.build(t, repo)
-			engine, _ := newEngine(anchor)
-			home := repo.lymHome
-			vanished := filepath.Join(repo.base, "gone")
-			mkdirAll(t, home)
-			writeFile(t, filepath.Join(home, trustRecordFileName), `{"roots":["`+vanished+`"],"kept_key":1}`)
-
-			if _, err := engine.Prepare(t.TempDir(), shuttleengine.Spec{Prompt: "p", PromptEngine: engineName}, shuttleengine.Config{}); err != nil {
-				t.Fatalf("Prepare() error: %v", err)
-			}
-
-			for name, target := range map[string]string{authFileName: filepath.Join(repo.operatorHome, authFileName), sessionsDirName: filepath.Join(repo.operatorHome, sessionsDirName)} {
-				if got, err := os.Readlink(filepath.Join(home, name)); err != nil || got != target {
-					t.Errorf("Readlink(%s) = %q, %v; want %q", name, got, err, target)
-				}
-			}
-			if got := readRecord(t, home).Roots; !reflect.DeepEqual(got, wantRoots) {
-				t.Errorf("trust record roots = %v; want %v", got, wantRoots)
-			}
-			if raw, _ := os.ReadFile(filepath.Join(home, trustRecordFileName)); !strings.Contains(string(raw), "kept_key") {
-				t.Errorf("trust record = %s; want the unknown key kept", raw)
-			}
-			got, err := os.ReadFile(filepath.Join(home, configFileName))
-			if err != nil {
-				t.Fatalf("read config.toml: %v", err)
-			}
-			if want := renderConfigTOML(wantRoots); string(got) != want {
-				t.Errorf("config.toml = %q; want %q", got, want)
-			}
-		})
-	}
-}
-
-// TestRenderConfigTOML pins the rendered config.toml:
-// the header, both [tui] settings, then one trusted table per root with the path TOML-quoted.
-func TestRenderConfigTOML(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	got := renderConfigTOML([]string{`/a/b`, `/c/"d"`})
-	want := configHeader + "\n[tui]\nscreen_reader_detection_done = true\n\n[tui.model_availability_nux]\n" +
-		"\n[projects.\"/a/b\"]\ntrust_level = \"trusted\"\n" +
-		"\n[projects.\"/c/\\\"d\\\"\"]\ntrust_level = \"trusted\"\n"
-	if got != want {
-		t.Errorf("renderConfigTOML() = %q; want %q", got, want)
 	}
 }
 
@@ -772,11 +741,17 @@ func TestPrepare_RefusesBeforeWriting(t *testing.T) {
 		// anchorRel is the folder of the worktree the engine is anchored at; empty means the worktree root.
 		anchorRel string
 		// setup changes the worktree before Prepare.
-		setup   func(t *testing.T, anchor string)
-		wantErr []string
+		setup func(t *testing.T, anchor string)
+		// home is the local layer's codex.home; empty names the fixture's lym home.
+		home string
+		// localExtra is appended to the local layer.
+		localExtra string
+		wantErr    []string
 		// wantWarn is a text the warnings must hold; empty means none.
 		wantWarn string
 	}{
+		{name: "RelativeHome", home: "codex-home", wantErr: []string{"codex.home"}},
+		{name: "SandboxModeInTheLocalLayer", localExtra: "sandbox_mode: " + sandboxFullAccess + "\n", wantErr: []string{`"codex.sandbox_mode"`}},
 		{name: "VersionPin", spec: shuttleengine.Spec{ModelChoice: shuttleengine.ModelChoice{Model: "astra", Version: "6"}}, wantErr: []string{`version "6"`, "way forward"}},
 		{name: "PromptPermissionMode", spec: shuttleengine.Spec{PermissionMode: "prompt"}, wantErr: []string{`permission mode "prompt"`, "way forward"}},
 		{name: "ResumedSession", spec: shuttleengine.Spec{ResumeSessionID: "abc"}, wantErr: []string{"cannot be resumed", "way forward"}},
@@ -824,7 +799,9 @@ func TestPrepare_RefusesBeforeWriting(t *testing.T) {
 			}
 			engineAnchor := filepath.Join(anchor, tt.anchorRel)
 			mkdirAll(t, engineAnchor)
-			repo.writeCodexLayer(t, engineAnchor, "")
+			local := configengine.LocalFile(engineAnchor, "codex")
+			mkdirAll(t, filepath.Dir(local))
+			writeFile(t, local, fmt.Sprintf("home: %s\noperator_home: %s\n%s", cmp.Or(tt.home, repo.lymHome), repo.operatorHome, tt.localExtra))
 			engine, warnings := newEngine(engineAnchor)
 			runDir := t.TempDir()
 			spec := tt.spec
@@ -1024,63 +1001,6 @@ func TestLoadConfig_Template(t *testing.T) {
 	}
 }
 
-// TestLoadConfig_SandboxModeLayers pins which layers set codex.sandbox_mode in a hub.
-// The machine override wins over the worktree file.
-// So one machine runs unsandboxed while the tracked files keep the sandbox.
-// A local override that sets it refuses the load.
-func TestLoadConfig_SandboxModeLayers(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		worktree string
-		machine  string
-		local    string
-		want     string
-		// wantErr is a text the load error must hold; empty means the load succeeds.
-		wantErr string
-	}{
-		{name: "MachineOverWorktree", worktree: sandboxWorkspaceWrite, machine: sandboxFullAccess, want: sandboxFullAccess},
-		{name: "WorktreeWithNoMachineFile", worktree: sandboxFullAccess, want: sandboxFullAccess},
-		{name: "LocalRefused", local: sandboxFullAccess, wantErr: `"codex.sandbox_mode"`},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			dirs := configengine.Dirs{Anchor: t.TempDir(), Board: t.TempDir()}
-			base := configengine.ConfigFile(dirs.Board, "codex")
-			mkdirAll(t, filepath.Dir(base), filepath.Dir(configengine.ConfigFile(dirs.Anchor, "codex")))
-			writeFile(t, base, configengine.SparseBaseHeader)
-			layers := []struct{ path, mode string }{
-				{configengine.ConfigFile(dirs.Anchor, "codex"), tt.worktree},
-				{configengine.MachineFile(dirs.Board, "codex"), tt.machine},
-				{configengine.LocalFile(dirs.Anchor, "codex"), tt.local},
-			}
-			for _, layer := range layers {
-				if layer.mode != "" {
-					mkdirAll(t, filepath.Dir(layer.path))
-					writeFile(t, layer.path, "sandbox_mode: "+layer.mode+"\n")
-				}
-			}
-
-			got, err := LoadConfig(dirs)
-			if tt.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-					t.Errorf("LoadConfig() error = %v; want one naming %s", err, tt.wantErr)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("LoadConfig() error: %v", err)
-			}
-			if got.SandboxMode != tt.want {
-				t.Errorf("LoadConfig().SandboxMode = %q; want %q", got.SandboxMode, tt.want)
-			}
-		})
-	}
-}
-
 // TestLoadConfig_RefusesInvalidValues pins that a local layer value LoadConfig cannot accept refuses the load.
 // Each refusal carries the invalid mark and names the key.
 func TestLoadConfig_RefusesInvalidValues(t *testing.T) {
@@ -1118,50 +1038,14 @@ func TestLoadConfig_RefusesInvalidValues(t *testing.T) {
 	}
 }
 
-// TestLoadConfig_AcceptsBatchingNudgeEdges pins the codex.batching_nudge values the validation lets through:
-// an off block is not validated, and a codex.batching_nudge.context_tokens of 0 is allowed while the block is on.
-func TestLoadConfig_AcceptsBatchingNudgeEdges(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	template := BatchingNudgeConfig{Enabled: true, LookupChain: true, ReadSlice: true, EditChain: true, ContextTokens: 150000, LookupRun: 3, EditRun: 2, SliceLines: 2000, MaxNudges: 5}
-	offBlock := template
-	offBlock.Enabled, offBlock.LookupRun = false, 0
-	zeroContext := template
-	zeroContext.ContextTokens = 0
-	tests := []struct {
-		name  string
-		layer string
-		want  BatchingNudgeConfig
-	}{
-		{name: "OffBlockIsNotValidated", layer: "batching_nudge:\n  enabled: false\n  lookup_run: 0\n", want: offBlock},
-		{name: "ContextTokensZeroWithTheBlockOn", layer: "batching_nudge:\n  context_tokens: 0\n", want: zeroContext},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			dirs := configengine.Dirs{Anchor: t.TempDir()}
-			path := configengine.LocalFile(dirs.Anchor, "codex")
-			mkdirAll(t, filepath.Dir(path))
-			writeFile(t, path, tt.layer)
-
-			got, err := LoadConfig(dirs)
-			if err != nil {
-				t.Fatalf("LoadConfig() error: %v", err)
-			}
-			if !reflect.DeepEqual(got.BatchingNudge, tt.want) {
-				t.Errorf("LoadConfig().BatchingNudge = %+v; want %+v", got.BatchingNudge, tt.want)
-			}
-		})
-	}
-}
-
 // TestPrepare_SubagentTerms pins what a launch gives the session's subagents.
 // The effort agents.yaml gives the role rides an agents setting.
 // The passage of the developer instructions names it and the skills;
 // an effort codex.efforts does not list, or no effort at all, gives neither the setting nor the effort sentence.
 // Every passage tells the session to brief each fresh subagent against `cd`.
 // The thread cap rides every launch and follows codex.max_subagent_threads.
+// A spec naming skills launches with the load line as its first turn and the prompt pointer as its prompt line.
+// Every other launch takes the pointer as its first turn, a spec that sets SkipSkillLoadTurn included.
 func TestPrepare_SubagentTerms(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1171,6 +1055,8 @@ func TestPrepare_SubagentTerms(t *testing.T) {
 		// agents is the agents.yaml text written for the worktree; empty gives the zero agents config.
 		agents string
 		skills []string
+		// skipLoadTurn is the spec's SkipSkillLoadTurn.
+		skipLoadTurn bool
 		// codexExtra is appended to the codex.yaml local layer.
 		codexExtra string
 		// wantEffort is the effort the agents setting and the passage name; empty means neither.
@@ -1189,6 +1075,7 @@ func TestPrepare_SubagentTerms(t *testing.T) {
 		},
 		{name: "EffortCodexDoesNotList", agents: "efforts:\n  default: xhigh\n", wantThreads: 16, wantWarn: "xhigh"},
 		{name: "NoEffortForTheRole", wantThreads: 16},
+		{name: "SkipSkillLoadTurn", skills: []string{"scribe:prose"}, skipLoadTurn: true, wantThreads: 16},
 		{
 			name: "ConfiguredThreadCap", agents: "efforts:\n  default: low\n", codexExtra: "max_subagent_threads: 24\n",
 			wantEffort: "low", wantThreads: 24,
@@ -1213,7 +1100,8 @@ func TestPrepare_SubagentTerms(t *testing.T) {
 			}
 			engine, warnings := newEngine(anchor)
 
-			launch, err := engine.Prepare(t.TempDir(), shuttleengine.Spec{Prompt: "p", PromptEngine: engineName, ConfigRole: agentconfig.RoleDarn, Skills: tt.skills}, shuttleengine.Config{Agents: agents})
+			runDir := t.TempDir()
+			launch, err := engine.Prepare(runDir, shuttleengine.Spec{Prompt: "p", PromptEngine: engineName, ConfigRole: agentconfig.RoleDarn, Skills: tt.skills, SkipSkillLoadTurn: tt.skipLoadTurn}, shuttleengine.Config{Agents: agents})
 			if err != nil {
 				t.Fatalf("Prepare() error: %v", err)
 			}
@@ -1251,44 +1139,17 @@ func TestPrepare_SubagentTerms(t *testing.T) {
 			if got := warnings.String(); tt.wantWarn == "" && got != "" || !strings.Contains(got, tt.wantWarn) || tt.wantWarn != "" && !strings.Contains(got, "lym config codex") {
 				t.Errorf("warnings = %q; want %q and lym config codex", got, tt.wantWarn)
 			}
-		})
-	}
-}
 
-// TestExpandHomePath pins the home keys' resolution:
-// a leading ~/ under the user's home, an absolute path kept, and an empty or relative value refused by its key.
-func TestExpandHomePath(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	userHome, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatalf("UserHomeDir: %v", err)
-	}
-	absolute := filepath.Join(t.TempDir(), "home")
-	tests := []struct {
-		name    string
-		value   string
-		want    string
-		wantErr bool
-	}{
-		{name: "UnderUserHome", value: "~/.lym/codex", want: filepath.Join(userHome, ".lym", "codex")},
-		{name: "Absolute", value: absolute, want: absolute},
-		{name: "Empty", value: "", wantErr: true},
-		{name: "Relative", value: "codex-home", wantErr: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got, err := expandHomePath("home", tt.value)
-			if tt.wantErr {
-				if err == nil || !strings.Contains(err.Error(), "codex.home") {
-					t.Errorf("expandHomePath(%q) error = %v; want a refusal naming the key", tt.value, err)
-				}
-				return
+			pointer := launchPointer(filepath.Join(runDir, "prompt.md"))
+			firstTurn, wantPromptLine := pointer, ""
+			if len(tt.skills) > 0 && !tt.skipLoadTurn {
+				firstTurn, wantPromptLine = engine.SkillLoadMessage(tt.skills), pointer
 			}
-			if err != nil || got != tt.want {
-				t.Errorf("expandHomePath(%q) = %q, %v; want %q", tt.value, got, err, tt.want)
+			if launch.PromptLine != wantPromptLine {
+				t.Errorf("Launch.PromptLine = %q; want %q", launch.PromptLine, wantPromptLine)
+			}
+			if want := "--dangerously-bypass-hook-trust " + shell.ForGOOS().Quote(firstTurn); !strings.Contains(launch.Cmd, want) {
+				t.Errorf("Launch.Cmd = %q; want it to hold %s", launch.Cmd, want)
 			}
 		})
 	}

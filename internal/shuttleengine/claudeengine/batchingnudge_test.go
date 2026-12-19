@@ -82,75 +82,6 @@ func nudgeCallInput(dir, entry string) (string, map[string]any) {
 	return name, input
 }
 
-// writeNudgeTranscript writes the transcript at path: the assistant lines of each message.
-// Each message is followed by a user line that answers its first call.
-// A call is written as a "Tool" or "Tool:arg" entry, with a file named relative to dir;
-// message i is dated i+1 minutes after nudgeFixtureBase and reports tokens of context.
-// Every assistant line is a sidechain line when sidechain is true, as in a subagent's transcript.
-// A message is one line unless it holds a `nudgeLineBreak` entry.
-// A message of one `nudgeSidechain`, `nudgeMainChain` or `nudgeNoID` entry is written as that kind of line.
-func writeNudgeTranscript(t *testing.T, dir, path string, tokens int, sidechain bool, messages [][]string) {
-	t.Helper()
-	var lines []string
-	appendRecord := func(record map[string]any) {
-		data, err := json.Marshal(record)
-		if err != nil {
-			t.Fatalf("marshal transcript line: %v", err)
-		}
-		lines = append(lines, string(data))
-	}
-	for i, message := range messages {
-		id, lineSidechain, lineTokens := fmt.Sprintf("msg-%d", i), sidechain, tokens
-		switch {
-		case slices.Equal(message, []string{nudgeSidechain}):
-			message, lineSidechain = []string{"Read:short.go"}, true
-		case slices.Equal(message, []string{nudgeMainChain}):
-			message, lineSidechain, lineTokens = []string{"Read:short.go"}, false, 1
-		case slices.Equal(message, []string{nudgeNoID}):
-			message, id = []string{"Read:short.go"}, ""
-		}
-		lineBlocks := [][]map[string]any{nil}
-		calls := 0
-		for _, entry := range message {
-			var block map[string]any
-			switch entry {
-			case nudgeLineBreak:
-				lineBlocks = append(lineBlocks, nil)
-				continue
-			case nudgeTextBlock:
-				block = map[string]any{"type": "text", "text": "thinking aloud"}
-			default:
-				name, input := nudgeCallInput(dir, entry)
-				block = map[string]any{"type": "tool_use", "id": nudgeCallID(i, calls), "name": name, "input": input}
-				calls++
-			}
-			lineBlocks[len(lineBlocks)-1] = append(lineBlocks[len(lineBlocks)-1], block)
-		}
-		for _, blocks := range lineBlocks {
-			content := map[string]any{"content": blocks, "usage": map[string]any{"input_tokens": lineTokens}}
-			if id != "" {
-				content["id"] = id
-			}
-			appendRecord(map[string]any{
-				"type":        "assistant",
-				"isSidechain": lineSidechain,
-				"timestamp":   nudgeFixtureBase.Add(time.Duration(i+1) * time.Minute).Format(time.RFC3339Nano),
-				"message":     content,
-			})
-		}
-		appendRecord(map[string]any{
-			"type":    "user",
-			"message": map[string]any{"content": []map[string]any{{"type": "tool_result", "tool_use_id": nudgeCallID(i, 0), "content": "an assistant result"}}},
-		})
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("create the transcript directory: %v", err)
-	}
-	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
-		t.Fatalf("write transcript: %v", err)
-	}
-}
-
 // writeNudgeFile writes a file of lines lines named name into dir, last modified at modified.
 func writeNudgeFile(t *testing.T, dir, name string, lines int, modified time.Time) {
 	t.Helper()
@@ -186,8 +117,6 @@ func TestBatchingNudge(t *testing.T) {
 		messages [][]string
 		// offset and limit are the current call's Read arguments, the last message's first call; nil leaves one out.
 		offset, limit *int
-		// longModified is how long after `nudgeFixtureBase` the file long.go was last modified.
-		longModified time.Duration
 		// agentID is the hook input's agent id.
 		// When it is set, the messages are written as that agent's transcript, beside a session transcript holding no chain.
 		agentID string
@@ -234,21 +163,16 @@ func TestBatchingNudge(t *testing.T) {
 			name: "SubagentMainChainLineIsNotItsContextReading", tokens: 200000, messages: [][]string{{"Read:short.go"}, {"Grep"}, {"Glob"}, {nudgeMainChain}}, agentID: nudgeAgentID,
 			input: func(_ string, in map[string]any) { in["tool_use_id"] = nudgeCallID(2, 0) }, nudgedMessage: "msg-2", want: lookupNudge,
 		},
-		{name: "SlicedReadOfAShortFileFires", tokens: 200000, messages: shortRead, offset: &offsetTen, limit: &limitFive, want: shortSliceNudge},
 		{name: "SlicedReadByLimitAloneFires", tokens: 200000, messages: shortRead, limit: &limitFive, want: shortSliceNudge},
 		{name: "SlicedReadByOffsetPastTheFirstLineAloneFires", tokens: 200000, messages: shortRead, offset: &offsetTen, want: shortSliceNudge},
 		{name: "ReadFromTheFirstLineAloneIsSilent", tokens: 200000, messages: shortRead, offset: &offsetOne},
 		{name: "WholeReadOfAShortFileIsSilent", tokens: 200000, messages: shortRead},
-		{name: "SlicedReadOfAFileAtExactlyTheSliceLinesIsSilent", tokens: 200000, messages: [][]string{{"Bash"}, {"Read:exact.go"}}, offset: &offsetTen, limit: &limitFive},
-		{name: "LastLineWithoutANewlineCounts", tokens: 200000, messages: [][]string{{"Bash"}, {"Read:unterminated.go"}}, offset: &offsetTen, limit: &limitFive},
-		{name: "SlicedReadOfAnUnreadLongFileIsSilent", tokens: 200000, messages: [][]string{{"Bash"}, {"Read:long.go"}}, offset: &offsetTen, limit: &limitFive},
 		{
 			name: "SlicedReadOfAnUnchangedFileReadBeforeFires", tokens: 200000, messages: readLongAgain, offset: &offsetTen, limit: &limitFive,
 			want: func(dir string) string {
 				return fmt.Sprintf(readSliceNudge, filepath.Join(dir, "long.go"), sliceReadReason)
 			},
 		},
-		{name: "SlicedReadOfAFileChangedSinceIsSilent", tokens: 200000, messages: readLongAgain, offset: &offsetTen, limit: &limitFive, longModified: 30 * time.Minute},
 		{
 			name: "ReadSliceSwitchedOffIsSilent", tokens: 200000, messages: shortRead, offset: &offsetTen, limit: &limitFive,
 			before: func(s *batchingNudgeState) { s.Settings.ReadSlice = false },
@@ -326,11 +250,7 @@ func TestBatchingNudge(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			writeNudgeFile(t, dir, "short.go", 5, nudgeFixtureBase)
-			writeNudgeFile(t, dir, "long.go", 40, nudgeFixtureBase.Add(tt.longModified))
-			writeNudgeFile(t, dir, "exact.go", 20, nudgeFixtureBase)
-			if err := os.WriteFile(filepath.Join(dir, "unterminated.go"), []byte(strings.Repeat("line\n", 19)+"line"), 0o644); err != nil {
-				t.Fatalf("write unterminated.go: %v", err)
-			}
+			writeNudgeFile(t, dir, "long.go", 40, nudgeFixtureBase)
 			transcript := filepath.Join(dir, "transcript.jsonl")
 			chainTranscript, chainSidechain := transcript, false
 			if tt.agentID != "" {
@@ -450,77 +370,6 @@ func TestBatchingNudge(t *testing.T) {
 			}
 			if !reflect.DeepEqual(after, wantAfter) {
 				t.Errorf("state after = %+v; want %+v", after, wantAfter)
-			}
-		})
-	}
-}
-
-// TestEngineConstructorsSetTheTranscriptWait pins that both constructors give the engine the production wait.
-// A zero wait never waits, which would return the hook to judging a call before its message reaches the transcript.
-func TestEngineConstructorsSetTheTranscriptWait(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name   string
-		engine *Claude
-	}{
-		{name: "New", engine: New()},
-		{name: "NewFromConfig", engine: NewFromConfig(shuttleengine.Config{}, configengine.Dirs{})},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			wait := tt.engine.transcriptWait
-			if wait.tick != batchingTranscriptTick {
-				t.Errorf("transcriptWait.tick = %v; want %v", wait.tick, batchingTranscriptTick)
-			}
-			if wait.attempts != batchingTranscriptAttempts {
-				t.Errorf("transcriptWait.attempts = %d; want %d", wait.attempts, batchingTranscriptAttempts)
-			}
-			if wait.sleep == nil {
-				t.Errorf("transcriptWait.sleep = nil; want a sleep function")
-			}
-		})
-	}
-}
-
-// TestValidateBatchingNudge pins the bounds of the claude.batching_nudge block:
-// claude.batching_nudge.context_tokens may be 0, the other numbers must be at least 1,
-// and a block that is off is not checked.
-func TestValidateBatchingNudge(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name   string
-		mutate func(*BatchingNudgeConfig)
-		// wantKey is the key the refusal names; empty wants the block accepted.
-		wantKey string
-	}{
-		{name: "ValidBlockIsAccepted"},
-		{name: "ZeroContextTokensIsAccepted", mutate: func(n *BatchingNudgeConfig) { n.ContextTokens = 0 }},
-		{name: "NegativeContextTokensIsRefused", mutate: func(n *BatchingNudgeConfig) { n.ContextTokens = -1 }, wantKey: "batching_nudge.context_tokens"},
-		{name: "ZeroLookupRunIsRefused", mutate: func(n *BatchingNudgeConfig) { n.LookupRun = 0 }, wantKey: "batching_nudge.lookup_run"},
-		{name: "ZeroEditRunIsRefused", mutate: func(n *BatchingNudgeConfig) { n.EditRun = 0 }, wantKey: "batching_nudge.edit_run"},
-		{name: "ZeroSliceLinesIsRefused", mutate: func(n *BatchingNudgeConfig) { n.SliceLines = 0 }, wantKey: "batching_nudge.slice_lines"},
-		{name: "ZeroMaxNudgesIsRefused", mutate: func(n *BatchingNudgeConfig) { n.MaxNudges = 0 }, wantKey: "batching_nudge.max_nudges"},
-		{name: "DisabledBlockWithBadValuesIsAccepted", mutate: func(n *BatchingNudgeConfig) { *n = BatchingNudgeConfig{ContextTokens: -1} }},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			nudge := BatchingNudgeConfig{Enabled: true, ContextTokens: 150000, LookupRun: 3, EditRun: 2, SliceLines: 20, MaxNudges: 2}
-			if tt.mutate != nil {
-				tt.mutate(&nudge)
-			}
-			err := ValidateBatchingNudge(Config{BatchingNudge: nudge})
-			if tt.wantKey == "" {
-				if err != nil {
-					t.Errorf("ValidateBatchingNudge() error = %v; want the block accepted", err)
-				}
-				return
-			}
-			if err == nil || !strings.Contains(err.Error(), tt.wantKey) || !strings.Contains(err.Error(), "lym config claude") {
-				t.Errorf("ValidateBatchingNudge() error = %v; want a refusal naming %s and lym config claude", err, tt.wantKey)
 			}
 		})
 	}

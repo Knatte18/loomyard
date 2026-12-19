@@ -511,43 +511,20 @@ func TestPrepare_ResumeSessionID(t *testing.T) {
 	}
 }
 
-// TestPrepare_SkipSkillLoadTurn proves that SkipSkillLoadTurn keeps the prompt pointer on the launch line.
-// That holds for a spec naming skills, fresh or resumed.
-// It returns no PromptLine and puts no skill-load message on the line.
-func TestPrepare_SkipSkillLoadTurn(t *testing.T) {
-	tiergate.Require(t, 0)
-	const id = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
-	skills := []string{"scribe:prose"}
-	for _, resume := range []bool{false, true} {
-		spec := shuttleengine.Spec{Prompt: "do the thing", PromptEngine: engineName, Skills: skills, SkipSkillLoadTurn: true}
-		if resume {
-			spec.ResumeSessionID = id
-		}
-		runDir := t.TempDir()
-		launch, err := engineWith(t, templateConfig(t)).Prepare(runDir, spec, shuttleengine.Config{})
-		if err != nil {
-			t.Fatalf("Prepare(resume=%v) error: %v", resume, err)
-		}
-		pointer := launchPointer(filepath.Join(runDir, "prompt.md"))
-		if !strings.Contains(launch.Cmd, pointer) || strings.Contains(launch.Cmd, New().SkillLoadMessage(skills)) {
-			t.Errorf("resume=%v: Launch.Cmd = %q; want the prompt pointer and no skill-load message", resume, launch.Cmd)
-		}
-		if launch.PromptLine != "" {
-			t.Errorf("resume=%v: PromptLine = %q; want empty", resume, launch.PromptLine)
-		}
-	}
-}
-
 // TestPrepare_SkillsDeferPromptPointer proves that a spec naming skills puts the skill-load message on the launch line.
 // For fresh and resumed launches, it returns the prompt pointer as PromptLine.
-// Without skills, the pointer stays on the line and PromptLine is empty.
+// Without skills, or with SkipSkillLoadTurn, the pointer stays on the line and PromptLine is empty.
 // A skill-load message over the launch limit fails before any prompt file is written.
 func TestPrepare_SkillsDeferPromptPointer(t *testing.T) {
 	tiergate.Require(t, 0)
 	const id = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
 	for _, resume := range []bool{false, true} {
-		for _, skills := range [][]string{nil, {"scribe:prose"}} {
-			spec := shuttleengine.Spec{Prompt: "do the thing", PromptEngine: engineName, Skills: skills}
+		for _, variant := range []struct {
+			skills []string
+			skip   bool
+		}{{nil, false}, {[]string{"scribe:prose"}, false}, {[]string{"scribe:prose"}, true}} {
+			skills := variant.skills
+			spec := shuttleengine.Spec{Prompt: "do the thing", PromptEngine: engineName, Skills: skills, SkipSkillLoadTurn: variant.skip}
 			if resume {
 				spec.ResumeSessionID = id
 			}
@@ -557,7 +534,7 @@ func TestPrepare_SkillsDeferPromptPointer(t *testing.T) {
 				t.Fatalf("Prepare(resume=%v, skills=%v) error: %v", resume, skills, err)
 			}
 			pointer := launchPointer(filepath.Join(runDir, "prompt.md"))
-			if len(skills) > 0 {
+			if len(skills) > 0 && !variant.skip {
 				if strings.Contains(launch.Cmd, "Read ") {
 					t.Errorf("resume=%v: Launch.Cmd = %q; want no prompt pointer", resume, launch.Cmd)
 				}
@@ -568,8 +545,8 @@ func TestPrepare_SkillsDeferPromptPointer(t *testing.T) {
 					t.Errorf("resume=%v: PromptLine = %q; want %q", resume, launch.PromptLine, pointer)
 				}
 			} else {
-				if !strings.Contains(launch.Cmd, pointer) {
-					t.Errorf("resume=%v: Launch.Cmd = %q; want the prompt pointer", resume, launch.Cmd)
+				if !strings.Contains(launch.Cmd, pointer) || (variant.skip && strings.Contains(launch.Cmd, New().SkillLoadMessage(skills))) {
+					t.Errorf("resume=%v skip=%v: Launch.Cmd = %q; want the prompt pointer and no skill-load message", resume, variant.skip, launch.Cmd)
 				}
 				if launch.PromptLine != "" {
 					t.Errorf("resume=%v: PromptLine = %q; want empty", resume, launch.PromptLine)

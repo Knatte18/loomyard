@@ -6,7 +6,6 @@ package claudeengine
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -15,11 +14,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// nestedToolUse renders one assistant transcript line holding a single tool_use block.
-func nestedToolUse(id, name, input string) string {
-	return fmt.Sprintf(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":%q,"name":%q,"input":%s}]}}`, id, name, input)
-}
 
 // nestedReport renders one assistant transcript line holding a final text report.
 const nestedReport = `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Report."}]}}`
@@ -37,51 +31,6 @@ var (
 	sessionBash       = nestedToolUse("toolu_SessionBash", "Bash", `{"command":"git commit -am session"}`)
 	sessionOtherSpawn = nestedToolUse("toolu_SessionOtherSpawn", "Agent", `{"subagent_type":"fork","prompt":"other"}`)
 )
-
-// writeNestedLayout writes a session that spawned a general-purpose subagent, agent-gp, and a fork, agent-direct.
-// agent-gp spawned forks agent-first and agent-last in turn.
-// Each fork's transcript opens with the history it inherits from its spawner, then holds its own calls.
-// agent-last's own calls include an Agent call of its own.
-// It sets HOME and returns the session id and workdir.
-func writeNestedLayout(t *testing.T) (sessionID, workdir string) {
-	t.Helper()
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	workdir = "/home/op/nested"
-	sessionID = "sess-nested"
-	projectDir := filepath.Join(home, ".claude", "projects", encodeForTest(workdir))
-	subagents := filepath.Join(projectDir, sessionID, "subagents")
-	files := map[string]string{
-		filepath.Join(projectDir, sessionID+".jsonl"): strings.Join([]string{spawnerMainSpawn, sessionBash, sessionOtherSpawn}, "\n"),
-		filepath.Join(subagents, "agent-direct.jsonl"): strings.Join([]string{
-			sessionBash, sessionOtherSpawn,
-			nestedToolUse("toolu_DirectRead", "Read", `{"file_path":"/c"}`), nestedReport,
-		}, "\n"),
-		filepath.Join(subagents, "agent-direct.meta.json"): `{"agentType":"fork","isFork":true,"toolUseId":"toolu_DirectFork","spawnDepth":1}`,
-		filepath.Join(subagents, "agent-gp.jsonl"):         strings.Join([]string{spawnerBash, spawnerFirstFork, spawnerLastFork, nestedReport}, "\n"),
-		filepath.Join(subagents, "agent-gp.meta.json"):     `{"agentType":"general-purpose","toolUseId":"toolu_MainSpawn","spawnDepth":1}`,
-		filepath.Join(subagents, "agent-first.jsonl"): strings.Join([]string{
-			spawnerBash, spawnerFirstFork,
-			nestedToolUse("toolu_FirstRead", "Read", `{"file_path":"/a"}`), nestedReport,
-		}, "\n"),
-		filepath.Join(subagents, "agent-first.meta.json"): `{"agentType":"fork","isFork":true,"toolUseId":"toolu_FirstFork","parentAgentId":"gp","spawnDepth":2}`,
-		filepath.Join(subagents, "agent-last.jsonl"): strings.Join([]string{
-			spawnerBash, spawnerFirstFork, spawnerLastFork,
-			nestedToolUse("toolu_LastRead", "Read", `{"file_path":"/b"}`),
-			nestedToolUse("toolu_LastOwnSpawn", "Agent", `{"subagent_type":"fork","prompt":"own"}`), nestedReport,
-		}, "\n"),
-		filepath.Join(subagents, "agent-last.meta.json"): `{"agentType":"fork","isFork":true,"toolUseId":"toolu_LastFork","parentAgentId":"gp","spawnDepth":2}`,
-	}
-	for path, content := range files {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatalf("mkdir %q: %v", filepath.Dir(path), err)
-		}
-		if err := os.WriteFile(path, []byte(content+"\n"), 0o644); err != nil {
-			t.Fatalf("write %q: %v", path, err)
-		}
-	}
-	return sessionID, workdir
-}
 
 // TestAuditForks_SubagentForkCountsOnlyItsOwnCalls checks each subagent's report.
 // A fork's inherited spawn calls and Bash command are its spawner's, so only its own calls count.

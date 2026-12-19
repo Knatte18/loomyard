@@ -54,18 +54,6 @@ func (r *remoteControlRecord) RemoteControlConnected(_, _ string, checkpoint int
 	return r.connectAtRead > 0 && len(r.readFrom) >= r.connectAtRead, nil
 }
 
-// remoteControlReadingEngine is a fake engine whose remote-control connections come from a scripted record.
-type remoteControlReadingEngine struct {
-	*fakeEngine
-	*remoteControlRecord
-}
-
-// remoteControlPasteEngine is the slash paste engine with a scripted record of remote-control connections.
-type remoteControlPasteEngine struct {
-	*slashPasteEngine
-	*remoteControlRecord
-}
-
 // TestRunner_AwaitRemoteControl pins the bounded wait for a session to record its remote control connecting.
 // It also pins the checkpoint the wait starts from:
 // the engine's answer, and zero for an engine that cannot read remote control or a session with no ID.

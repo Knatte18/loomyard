@@ -14,27 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// typedPaneReed is a fakeReed whose pane shows every line typed into it, so each send is confirmed.
-// It records the elapsed run time and the text of each deadline line typed.
-type typedPaneReed struct {
-	*fakeReed
-	elapsed func() time.Duration
-	pane    string
-	typedAt []time.Duration
-	typed   []string
-}
-
-func (r *typedPaneReed) SendText(guid, text string, submit bool) error {
-	r.pane += "\n" + text
-	if strings.HasPrefix(text, "[lym] This session is stopped ") {
-		r.typedAt = append(r.typedAt, r.elapsed())
-		r.typed = append(r.typed, text)
-	}
-	return r.fakeReed.SendText(guid, text, submit)
-}
-
-func (r *typedPaneReed) CapturePane(string) (string, error) { return r.pane, nil }
-
 // TestWait_DeadlineNotice pins when the deadline warnings go out and what they name.
 // The run starts at 12:00:00 UTC with its deadline five minutes out, and the run clock moves dialogTick per sleep.
 // stubInputSleep swaps a package variable, so neither the test nor its rows run in parallel.

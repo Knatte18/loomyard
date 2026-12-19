@@ -20,17 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// dirCreatingOpenerEngine is an openerFakeEngine whose OpenLaunch creates the session directory.
-// It mirrors an engine that writes the session's files.
-type dirCreatingOpenerEngine struct{ *openerFakeEngine }
-
-func (e dirCreatingOpenerEngine) OpenLaunch(dir string, spec OpenSpec, cfg Config) (Launch, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return Launch{}, err
-	}
-	return e.openerFakeEngine.OpenLaunch(dir, spec, cfg)
-}
-
 // TestRunner_Open pins the strand Open adds and what it refuses before creating one.
 func TestRunner_Open(t *testing.T) {
 	tiergate.Require(t, 0)

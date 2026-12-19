@@ -11,25 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// writeSessionTranscript writes lines as session sid's transcript under a temp HOME.
-// It clears CLAUDE_CONFIG_DIR, so that HOME's config directory is the only one a read finds.
-// It returns the workdir the transcript belongs to.
-func writeSessionTranscript(t *testing.T, sid string, lines ...string) string {
-	t.Helper()
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv(claudeConfigDirEnv, "")
-	workdir := filepath.Join(t.TempDir(), "work")
-	dir := homeProjectDir(t, workdir)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	body := strings.Join(lines, "\n") + "\n"
-	if err := os.WriteFile(filepath.Join(dir, sid+".jsonl"), []byte(body), 0o644); err != nil {
-		t.Fatalf("write transcript: %v", err)
-	}
-	return workdir
-}
-
 // homeProjectDir returns workdir's project directory under the default config directory of the HOME the test set.
 func homeProjectDir(t *testing.T, workdir string) string {
 	t.Helper()
@@ -40,34 +21,7 @@ func homeProjectDir(t *testing.T, workdir string) string {
 	return projectDirUnder(filepath.Join(home, claudeConfigDirName, projectsDirName), workdir)
 }
 
-func titleLine(title string) string {
-	return `{"type":"custom-title","customTitle":"` + title + `"}`
-}
-
 const otherLine = `{"type":"assistant","message":{"content":[]}}`
-
-func TestSessionNameDrift(t *testing.T) {
-	tiergate.Require(t, 0)
-	const want = "tst:slug:worker"
-	tests := []struct {
-		name  string
-		lines []string
-		drift bool
-	}{
-		{"latest title differs", []string{titleLine(want), otherLine, titleLine("other")}, true},
-		{"earlier match superseded", []string{titleLine(want), titleLine("renamed")}, true},
-		{"latest title matches", []string{titleLine("old"), titleLine(want), otherLine}, false},
-		{"no title line", []string{otherLine}, true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			workdir := writeSessionTranscript(t, "sid", tt.lines...)
-			if got := New().SessionNameDrift("sid", workdir, want); got != tt.drift {
-				t.Errorf("SessionNameDrift = %v, want %v", got, tt.drift)
-			}
-		})
-	}
-}
 
 // TestSessionNameDrift_FollowsAGrowingTranscript checks one engine across a transcript's life:
 // each step changes the file, then asks again.

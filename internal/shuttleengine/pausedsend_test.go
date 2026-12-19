@@ -16,37 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// swallowingReed is a fakeReed whose pane reads busy until idleAt and idle after.
-// It shows the last text that landed.
-// The first swallow SendText calls land nowhere, as when a provider TUI drops the input.
-type swallowingReed struct {
-	*fakeReed
-
-	clock   Clock
-	idleAt  time.Time
-	swallow int
-	landed  string
-}
-
-func (r *swallowingReed) SendText(guid, text string, submit bool) error {
-	if err := r.fakeReed.SendText(guid, text, submit); err != nil {
-		return err
-	}
-	if r.swallow > 0 {
-		r.swallow--
-		return nil
-	}
-	r.landed = text
-	return nil
-}
-
-func (r *swallowingReed) CapturePane(string) (string, error) {
-	if r.clock.Now().Before(r.idleAt) {
-		return "working", nil
-	}
-	return "IDLE\n" + r.landed, nil
-}
-
 // TestSend_RefusesACoveredTarget pins the send refusal with a *PausedError wrapping ErrPaused.
 // The target's own slug judges coverage, and nothing is typed.
 //

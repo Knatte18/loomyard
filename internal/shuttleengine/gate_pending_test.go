@@ -268,6 +268,11 @@ func TestGatePending_RejectAfterPendingRepromptsOnce(t *testing.T) {
 	if len(f.reed.SendTextCalls) != 1 || f.reed.SendTextCalls[0].Text != gateRepromptText(findingsPath) {
 		t.Errorf("SendText calls = %+v, want exactly one findings re-prompt", f.reed.SendTextCalls)
 	}
+	for _, call := range f.reed.SendTextCalls {
+		if !strings.Contains(call.Text, findingsPath) || strings.ContainsAny(call.Text, "\n\r") {
+			t.Errorf("re-prompt = %q, want one line naming %q", call.Text, findingsPath)
+		}
+	}
 	if calls != 3 {
 		t.Errorf("gate ran %d times, want 3", calls)
 	}

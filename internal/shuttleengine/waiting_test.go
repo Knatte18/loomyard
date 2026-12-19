@@ -15,31 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// waitingEngine is a fakeEngine whose ParseEvents also maps a "WAIT:<message>" line to an EventWaiting,
-// so the wait loop's handling of that kind is exercised without a provider.
-type waitingEngine struct {
-	fakeEngine
-	// outstanding is attached to every EventWaiting the engine parses.
-	outstanding []BackgroundTask
-}
-
-func (e *waitingEngine) ParseEvents(data []byte) ([]Event, error) {
-	var events []Event
-	for _, line := range strings.Split(string(data), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if msg, ok := strings.CutPrefix(trimmed, "WAIT:"); ok {
-			events = append(events, Event{Kind: EventWaiting, Message: msg, Raw: []byte(trimmed), Outstanding: e.outstanding})
-			continue
-		}
-		parsed, err := e.fakeEngine.ParseEvents([]byte(line))
-		if err != nil {
-			return nil, err
-		}
-		events = append(events, parsed...)
-	}
-	return events, nil
-}
-
 // TestPollEventsTick_Waiting drives pollEventsTick over an events file holding one waiting turn end
 // ("WAIT:background work"):
 // with no output files the run is still running and the offset advances past the parsed bytes,
@@ -123,57 +98,6 @@ func TestPollEventsTick_Waiting(t *testing.T) {
 				t.Errorf("second tick = (%q, %+v), want a held turn end with message %q and offset %d", outcome, held, tt.wantSecondIn, wantOffset)
 			}
 		})
-	}
-}
-
-//testtiming:keep pins that a gated waiting turn end is not an arrival: the gate is not evaluated on it and runs exactly once on the next Stop
-func TestPollEventsTick_GatedWaitingWithOutputFilesIsNotAnArrival(t *testing.T) {
-	tiergate.Require(t, 0)
-	runDir := t.TempDir()
-	eventsPath := filepath.Join(runDir, eventsFileName)
-	outputFile := filepath.Join(runDir, "out.md")
-	touchOutputFile(t, outputFile)
-	if err := os.WriteFile(eventsPath, []byte("WAIT:background work\n"), 0o644); err != nil {
-		t.Fatalf("seed events: %v", err)
-	}
-
-	gateCalls := 0
-	gate := func() (GateResult, error) {
-		gateCalls++
-		return GateResult{Passed: true}, nil
-	}
-
-	fx := newFixture(t, &fakeReed{StatusQueue: liveStrandStatus(true)}, &waitingEngine{}, withConfig(gateConfig))
-	fc := newFakeClock(time.Now())
-	mc := &multiStepClock{fakeClock: fc, steps: []func(){
-		func() { appendEventsLine(t, eventsPath, "STOP:done") },
-	}}
-	run := fx.newRun(Spec{OutputFiles: []string{outputFile}, Timeout: time.Hour},
-		withRunDir(runDir),
-		withRunState(RunState{StrandGUID: "strand-1", SessionID: "session-1", EventsPath: eventsPath}),
-		withRunClock(mc, fc.Now().Add(time.Hour)),
-		withRunGate(GateSpec{{Gate: gate, Attempts: 3}}))
-
-	outcome, _, err := run.pollEventsTick()
-	if err != nil {
-		t.Fatalf("pollEventsTick error: %v", err)
-	}
-	if outcome != "" {
-		t.Errorf("outcome = %q, want empty (a gated waiting turn end is not an arrival)", outcome)
-	}
-	if gateCalls != 0 {
-		t.Errorf("gate evaluated %d times on the waiting turn end, want 0", gateCalls)
-	}
-
-	result, err := run.Wait()
-	if err != nil {
-		t.Fatalf("Wait() error: %v", err)
-	}
-	if result.Outcome != OutcomeDone {
-		t.Errorf("Outcome = %q, want %q", result.Outcome, OutcomeDone)
-	}
-	if gateCalls != 1 {
-		t.Errorf("gate evaluated %d times, want exactly 1 after the next stop", gateCalls)
 	}
 }
 
@@ -675,59 +599,6 @@ type jumpStepClock struct {
 
 func (c *jumpStepClock) Sleep(time.Duration) { c.multiStepClock.Sleep(c.jump) }
 
-// TestWait_PayloadShellLogsPastWaitMinOnceAndFinishesAtTheNextTurnEnd drives an autonomous run.
-// Its turn end lists a payload-reported shell, and the run ticks several times past the bound.
-// The run logs the shell once at Warn and holds the waiting turn end once when the shell outlasts the bound.
-// It finishes at the agent's next turn end.
-// It captures the process-global logger, so it does not run in parallel.
-func TestWait_PayloadShellLogsPastWaitMinOnceAndFinishesAtTheNextTurnEnd(t *testing.T) {
-	tiergate.Require(t, 0)
-	buf := logcapture.CaptureVerbose(t)
-	runDir := t.TempDir()
-	eventsPath := filepath.Join(runDir, eventsFileName)
-	outputFile := filepath.Join(runDir, "out.md")
-	if err := os.WriteFile(eventsPath, []byte("WAIT:background work\n"), 0o644); err != nil {
-		t.Fatalf("seed events: %v", err)
-	}
-
-	fx := newFixture(t, &fakeReed{StatusQueue: liveStrandStatus(true)}, &waitingEngine{outstanding: []BackgroundTask{payloadShellTask}}, withConfig(gateConfig))
-	var notices []string
-	fx.Runner.SetNotifier(func(line string) error {
-		notices = append(notices, line)
-		return nil
-	})
-	fc := newFakeClock(time.Now())
-	idle := func() {}
-	clk := &jumpStepClock{
-		multiStepClock: &multiStepClock{fakeClock: fc, steps: []func(){idle, idle, idle, func() {
-			touchOutputFile(t, outputFile)
-			appendEventsLine(t, eventsPath, "STOP:done")
-		}}},
-		jump: 6 * time.Minute,
-	}
-	run := fx.newRun(Spec{OutputFiles: []string{outputFile}, Timeout: time.Hour},
-		withRunDir(runDir),
-		withRunState(RunState{StrandGUID: "strand-1", SessionID: "session-1", EventsPath: eventsPath}),
-		withRunClock(clk, fc.Now().Add(time.Hour)))
-
-	result, err := run.Wait()
-	if err != nil {
-		t.Fatalf("Wait() error: %v", err)
-	}
-	if result.Outcome != OutcomeDone {
-		t.Errorf("Outcome = %q, want %q at the agent's next turn end", result.Outcome, OutcomeDone)
-	}
-	if len(notices) != 1 {
-		t.Errorf("notices = %q, want exactly one: the shell outlasting the bound expires the waiting turn end into one held turn end", notices)
-	}
-	if got := strings.Count(buf.String(), "shuttle: background shell past wait min"); got != 1 {
-		t.Errorf("past-wait-min log lines = %d, want exactly 1 across the ticks past the bound; log:\n%s", got, buf.String())
-	}
-	if !strings.Contains(buf.String(), "sleep 9999") {
-		t.Errorf("log does not name the shell's label; log:\n%s", buf.String())
-	}
-}
-
 // TestShellWaitMark pins the background-shell wait's mark and marker.
 // It shows only while non-awaited shells of either signal are outstanding, first seen at staggered times:
 // one past the bound and another not.
@@ -827,41 +698,5 @@ func TestShellWaitMark(t *testing.T) {
 				t.Errorf("mark calls = %+v; want %+v", reed.WaitMarkCalls, tt.wantCalls)
 			}
 		})
-	}
-}
-
-// TestWait_ClearsAStaleWaitMarkOnEntry pins that Wait, before it polls, clears the strand's pane mark.
-// It also removes a marker file that a crashed step left behind.
-func TestWait_ClearsAStaleWaitMarkOnEntry(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	runDir := t.TempDir()
-	eventsPath := filepath.Join(runDir, eventsFileName)
-	outputFile := filepath.Join(runDir, "out.md")
-	touchOutputFile(t, outputFile)
-	if err := os.WriteFile(eventsPath, []byte("STOP:done\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	stale := filepath.Join(runDir, waitMarkerFileName)
-	if err := os.WriteFile(stale, []byte("kind: background shells\npid: 1\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	reed := &fakeReed{StatusQueue: liveStrandStatus(true)}
-	fc := newFakeClock(time.Now())
-	run := newFixture(t, reed, &fakeEngine{}, withConfig(gateConfig)).newRun(Spec{OutputFiles: []string{outputFile}, Timeout: time.Hour},
-		withRunDir(runDir),
-		withRunState(RunState{StrandGUID: "strand-1", SessionID: "session-1", EventsPath: eventsPath}),
-		withRunClock(fc, fc.Now().Add(time.Hour)))
-
-	if _, err := run.Wait(); err != nil {
-		t.Fatalf("Wait() error: %v", err)
-	}
-
-	if _, err := os.Stat(stale); !os.IsNotExist(err) {
-		t.Errorf("stale wait marker survives Wait: %v", err)
-	}
-	if got := reed.WaitMarkCalls; len(got) == 0 || got[0] != (waitMarkCall{"strand-1", ""}) {
-		t.Errorf("mark calls = %+v; want a clear first", got)
 	}
 }

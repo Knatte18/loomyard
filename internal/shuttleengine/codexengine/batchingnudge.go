@@ -526,41 +526,36 @@ func judgeBatching(settings BatchingNudgeConfig, calls []topCall, cell int, tool
 }
 
 // sliceBreach returns why the line-range read current of sliceFile, in cell, breaks the rule, or "" when it does not.
-// The file, resolved against the read's own cwd, holds fewer than the settings' slice lines,
-// or the latest earlier cell holding a shell call that read it started no earlier than the file's last modification.
-// An earlier read's path is resolved against that call's own cwd.
-// A read whose item is not recorded, and a file that cannot be read or statted, are no breach.
+// The file is resolved against the read's own cwd, and an earlier read's path against that call's own cwd.
 func sliceBreach(settings BatchingNudgeConfig, calls []topCall, cell int, current nestedCall, sliceFile string) string {
-	if !current.recorded {
-		return ""
+	facts := sliceFacts{recorded: current.recorded}
+	var path string
+	if facts.recorded {
+		path = resolvePath(current.cwd, sliceFile)
+		facts.resolved = path != ""
 	}
-	path := resolvePath(current.cwd, sliceFile)
-	if path == "" {
-		return ""
+	if facts.resolved {
+		lines, err := shuttleengine.CountLinesUpTo(path, settings.SliceLines)
+		facts.linesKnown, facts.lines = err == nil, lines
 	}
-	lines, err := shuttleengine.CountLinesUpTo(path, settings.SliceLines)
-	if err != nil {
-		return ""
-	}
-	if lines < settings.SliceLines {
-		return fmt.Sprintf(sliceShortReason, settings.SliceLines)
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return ""
-	}
-	for i := cell - 1; i >= 0; i-- {
-		for _, nested := range calls[i].nested {
-			if !slices.ContainsFunc(nested.reads, func(read string) bool { return resolvePath(nested.cwd, read) == path }) {
-				continue
-			}
-			if !calls[i].at.IsZero() && !info.ModTime().After(calls[i].at) {
-				return sliceReadReason
-			}
-			return ""
+	// A short file is a breach whatever its history, so only a long one is statted and looked up in earlier cells.
+	if facts.linesKnown && facts.lines >= settings.SliceLines {
+		if info, err := os.Stat(path); err == nil {
+			facts.statted, facts.modTime = true, info.ModTime()
 		}
 	}
-	return ""
+	if facts.statted {
+	scan:
+		for i := cell - 1; i >= 0; i-- {
+			for _, nested := range calls[i].nested {
+				if slices.ContainsFunc(nested.reads, func(read string) bool { return resolvePath(nested.cwd, read) == path }) {
+					facts.lastReadAt = calls[i].at
+					break scan
+				}
+			}
+		}
+	}
+	return sliceReason(settings, facts)
 }
 
 // batchingHookOutput renders the PostToolUse output that hands line to the model as additional context.

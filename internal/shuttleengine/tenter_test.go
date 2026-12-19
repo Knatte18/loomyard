@@ -1119,43 +1119,6 @@ func startTentSession(t *testing.T, cfg Config, tenter string, accounts *scripte
 	return reed.AddStrandCalls[0].Cmd, fx.Worktree, codeStore, nil
 }
 
-// tentAccountsEngine is a fakeEngine with the opt-in TentAccountReader capability.
-type tentAccountsEngine struct {
-	*fakeEngine
-	scriptedTentAccounts
-}
-
-// scriptedTentAccounts answers a TentAccountReader's calls from fixed accounts.
-// Every start of its engine inside tenter gets ENGINE_QUIET=1.
-type scriptedTentAccounts struct {
-	// launched maps a record directory's base name to the account its launch ran on; "" answers any other directory.
-	// A directory with neither names no account.
-	launched map[string]TentAccount
-	// launchedErr refuses every launched account.
-	launchedErr error
-	// next is the account a fresh launch takes.
-	next TentAccount
-}
-
-func (s scriptedTentAccounts) TentEnv() map[string]string {
-	return map[string]string{"ENGINE_QUIET": "1"}
-}
-
-func (s scriptedTentAccounts) LaunchedTentAccount(dir string) (TentAccount, bool, error) {
-	if s.launchedErr != nil {
-		return TentAccount{}, false, s.launchedErr
-	}
-	if account, found := s.launched[filepath.Base(dir)]; found {
-		return account, true, nil
-	}
-	account, found := s.launched[""]
-	return account, found, nil
-}
-
-func (s scriptedTentAccounts) NextTentAccount() (TentAccount, error) {
-	return s.next, nil
-}
-
 // cacheOnly opens a policy's placeholders with the agent cache, which every policy that resolves declares;
 // a policy adds its own beneath it.
 const cacheOnly = "placeholders:\n  agent_cache: {kind: dir}\n"

@@ -12,33 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// roomEngine is a fakeEngine that implements LaunchRoomKeeper with scripted answers, the last sticking.
-// It records how many strands reed held at each ask, and the time and expected session time of each ask.
-type roomEngine struct {
-	*fakeEngine
-
-	answers []LaunchRoom
-	err     error
-	reed    *fakeReed
-	clock   Clock
-	// strandsAtAsk is the count of AddStrand calls reed had seen at each ask.
-	strandsAtAsk  []int
-	askedAt       []time.Time
-	expectedAtAsk []time.Duration
-}
-
-// ReserveLaunchRoom records the ask and answers the next scripted answer.
-func (e *roomEngine) ReserveLaunchRoom(_ Spec, expected time.Duration) (LaunchRoom, error) {
-	e.strandsAtAsk = append(e.strandsAtAsk, len(e.reed.AddStrandCalls))
-	e.askedAt = append(e.askedAt, e.clock.Now())
-	e.expectedAtAsk = append(e.expectedAtAsk, expected)
-	if e.err != nil {
-		return LaunchRoom{}, e.err
-	}
-	answer := e.answers[min(len(e.strandsAtAsk), len(e.answers))-1]
-	return answer, nil
-}
-
 // TestRunner_Start_WaitsForAccountRoom pins that a fresh start registers no strand and prepares nothing before admission.
 // It asks its engine again on a doubling wait, each ask carrying the launch estimate's expected session time.
 // An error from the ask refuses the start before anything is prepared.

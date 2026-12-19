@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,15 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// supportingEngine is a fakeEngine plus the RequirementSupporter capability over a scripted requirement set.
-type supportingEngine struct {
-	*fakeEngine
-
-	supported []Requirement
-}
-
-func (e supportingEngine) Supports(req Requirement) bool { return slices.Contains(e.supported, req) }
 
 // requiresRig is a Runner over three engines.
 // "full" meets every requirement and is the default.

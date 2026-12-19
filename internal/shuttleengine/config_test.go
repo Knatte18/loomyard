@@ -40,7 +40,7 @@ func seedLymConfig(t *testing.T, tmpDir, module, content string) {
 
 // TestLoadConfig_TemplateDefaultsResolve also pins that shuttle.yaml carries no Claude key.
 //
-//testtiming:keep pins every shipped template default, which the BackgroundShellWaitMin table does not assert
+//testtiming:keep pins every shipped template default, which no override table asserts
 func TestLoadConfig_TemplateDefaultsResolve(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -122,25 +122,6 @@ func TestLoadConfig_TemplateDefaultsResolve(t *testing.T) {
 		}
 		if cfg.StartupTimeoutS != 120 {
 			t.Errorf("StartupTimeoutS = %d, want 120 (worktree file)", cfg.StartupTimeoutS)
-		}
-	})
-
-	t.Run("LocalGuardKeyIsRefused", func(t *testing.T) {
-		anchor := t.TempDir()
-		localFile := configengine.LocalFile(anchor, "shuttle")
-		if err := os.MkdirAll(filepath.Dir(localFile), 0o755); err != nil {
-			t.Fatalf("mkdir local dir: %v", err)
-		}
-		if err := os.WriteFile(localFile, []byte("deny_python: false\n"), 0o644); err != nil {
-			t.Fatalf("write local file: %v", err)
-		}
-
-		_, err := shuttleengine.LoadConfig(configengine.Dirs{Anchor: anchor}, "shuttle")
-		if !errors.Is(err, configengine.ErrInvalid) {
-			t.Fatalf("err = %v, want ErrInvalid", err)
-		}
-		if !strings.Contains(err.Error(), localFile) || !strings.Contains(err.Error(), `"shuttle.deny_python"`) {
-			t.Errorf("err = %q, want it to name %s and key shuttle.deny_python", err, localFile)
 		}
 	})
 }
@@ -291,8 +272,8 @@ func TestLoadConfig_AgentsYAML(t *testing.T) {
 	}
 }
 
-// TestLoadConfig_RetiredClaudeKeys pins the local layer's handling of a retired Claude key.
-// The key is refused there when its category guards it, and admitted otherwise.
+// TestLoadConfig_RetiredClaudeKeys pins the local layer's handling of a retired Claude key and of a guard key.
+// A key is refused there when its category guards it, the refusal naming the file, and admitted otherwise.
 func TestLoadConfig_RetiredClaudeKeys(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -306,6 +287,7 @@ func TestLoadConfig_RetiredClaudeKeys(t *testing.T) {
 		{name: "retired TTL map in the local layer loads", localBody: "claude_prompt_cache_ttl: {a: 1}\n"},
 		{name: "retired executable key in the local layer is refused", localBody: "claude: /opt/claude\n", wantErr: `"shuttle.claude"`},
 		{name: "retired guard key in the local layer is refused", localBody: "claude_deny_agent_tool: false\n", wantErr: `"shuttle.claude_deny_agent_tool"`},
+		{name: "guard key in the local layer is refused", localBody: "deny_python: false\n", wantErr: `"shuttle.deny_python"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -323,8 +305,8 @@ func TestLoadConfig_RetiredClaudeKeys(t *testing.T) {
 
 			_, err := shuttleengine.LoadConfig(dirs, "shuttle")
 			if tt.wantErr != "" {
-				if !errors.Is(err, configengine.ErrInvalid) || !strings.Contains(err.Error(), tt.wantErr) {
-					t.Fatalf("LoadConfig err = %v, want ErrInvalid naming %s", err, tt.wantErr)
+				if !errors.Is(err, configengine.ErrInvalid) || !strings.Contains(err.Error(), tt.wantErr) || !strings.Contains(err.Error(), localFile) {
+					t.Fatalf("LoadConfig err = %v, want ErrInvalid naming %s and %s", err, tt.wantErr, localFile)
 				}
 				return
 			}
@@ -459,44 +441,6 @@ func TestLoadConfig_EngineKey(t *testing.T) {
 	}
 }
 
-func TestLoadConfig_BackgroundShellWaitMin(t *testing.T) {
-	tiergate.Require(t, 0)
-	tests := []struct {
-		name    string
-		value   string
-		want    int
-		wantErr bool
-	}{
-		{name: "positive override loads", value: "25", want: 25},
-		{name: "zero refused", value: "0", wantErr: true},
-		{name: "negative refused", value: "-5", wantErr: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			tmpDir := t.TempDir()
-			seeded := strings.Replace(shuttleengine.ConfigTemplate(), "background_shell_wait_min: 10", "background_shell_wait_min: "+tt.value, 1)
-			seedLymConfig(t, tmpDir, "shuttle", seeded)
-
-			cfg, err := shuttleengine.LoadConfig(configengine.Dirs{Anchor: tmpDir}, "shuttle")
-			if tt.wantErr {
-				if err == nil {
-					t.Fatalf("LoadConfig accepted background_shell_wait_min: %s", tt.value)
-				}
-				if !strings.Contains(err.Error(), "background_shell_wait_min") || !strings.Contains(err.Error(), tt.value) {
-					t.Errorf("error %q does not name the key and value %s", err, tt.value)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if cfg.BackgroundShellWaitMin != tt.want {
-				t.Errorf("BackgroundShellWaitMin = %d, want %d", cfg.BackgroundShellWaitMin, tt.want)
-			}
-		})
-	}
-}
-
 func TestLoadConfig_SubmitSettleKeys(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -525,6 +469,9 @@ func TestLoadConfig_SubmitSettleKeys(t *testing.T) {
 		{name: "start retries template default loads", key: "start_retries", def: "1", value: "1", want: 1, got: func(c shuttleengine.Config) int { return c.StartRetries }},
 		{name: "start retries zero loads", key: "start_retries", def: "1", value: "0", want: 0, got: func(c shuttleengine.Config) int { return c.StartRetries }},
 		{name: "start retries negative refused", key: "start_retries", def: "1", value: "-1", wantErr: true},
+		{name: "background shell wait positive override loads", key: "background_shell_wait_min", def: "10", value: "25", want: 25, got: func(c shuttleengine.Config) int { return c.BackgroundShellWaitMin }},
+		{name: "background shell wait zero refused", key: "background_shell_wait_min", def: "10", value: "0", wantErr: true},
+		{name: "background shell wait negative refused", key: "background_shell_wait_min", def: "10", value: "-5", wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -629,32 +576,5 @@ func TestConfig_StartAllowance(t *testing.T) {
 				t.Errorf("Config{StartRetries: %d, StartupTimeoutS: %d}.StartAllowance() = %s; want %s", tt.retries, tt.startupS, got, tt.want)
 			}
 		})
-	}
-}
-
-func TestLoadConfig_UninitializedFallsBackToTemplate(t *testing.T) {
-	tiergate.Require(t, 0)
-	tmpDir := t.TempDir()
-	// Leave _lym/ uncreated, so LoadConfig degrades to the embedded template.
-
-	cfg, err := shuttleengine.LoadConfig(configengine.Dirs{Anchor: tmpDir}, "shuttle")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if cfg.PollIntervalMS != 1000 {
-		t.Errorf("PollIntervalMS = %d, want 1000", cfg.PollIntervalMS)
-	}
-	if cfg.LivenessEveryNPolls != 10 {
-		t.Errorf("LivenessEveryNPolls = %d, want 10", cfg.LivenessEveryNPolls)
-	}
-	if cfg.RunTimeoutMin != 30 {
-		t.Errorf("RunTimeoutMin = %d, want 30", cfg.RunTimeoutMin)
-	}
-	if cfg.StartupTimeoutS != 90 {
-		t.Errorf("StartupTimeoutS = %d, want 90", cfg.StartupTimeoutS)
-	}
-	if !cfg.DenyPython {
-		t.Error("DenyPython = false, want true")
 	}
 }

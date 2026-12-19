@@ -13,19 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// stopEventFor builds a Stop event whose payload names the given transcript path.
-func stopEventFor(t *testing.T, transcriptPath string) shuttleengine.Event {
-	t.Helper()
-	raw, err := json.Marshal(map[string]any{
-		"hook_event_name": "Stop",
-		"transcript_path": transcriptPath,
-	})
-	if err != nil {
-		t.Fatalf("marshal stop payload: %v", err)
-	}
-	return shuttleengine.Event{Kind: shuttleengine.EventStop, Raw: raw}
-}
-
 func fixturePath(t *testing.T, name string) string {
 	t.Helper()
 	abs, err := filepath.Abs(filepath.Join("testdata", name))
@@ -35,53 +22,27 @@ func fixturePath(t *testing.T, name string) string {
 	return abs
 }
 
-func TestContextTokens_LastMainChainAssistantEntry(t *testing.T) {
-	tiergate.Require(t, 0)
-	c := &Claude{}
-	got := c.ContextTokens(stopEventFor(t, fixturePath(t, "usage-main-chain.jsonl")))
-	if !got.Known || got.Tokens != 3+40+5000 || got.Compacted || !got.BoundaryAt.IsZero() {
-		t.Fatalf("got %+v, want 5043 known, not compacted", got)
-	}
-}
-
+// TestContextTokens_IgnoresSidechainAndZeroUsage pins the reading of the transcript each turn end names.
+// The last main-chain assistant entry with usage, or a later compaction boundary, is the reading.
+// One engine reads every row in turn, as it does across a cleared session.
 func TestContextTokens_IgnoresSidechainAndZeroUsage(t *testing.T) {
 	tiergate.Require(t, 0)
 	c := &Claude{}
-	got := c.ContextTokens(stopEventFor(t, fixturePath(t, "usage-sidechain-last.jsonl")))
-	if !got.Known || got.Tokens != 7+70+700 {
-		t.Fatalf("got %+v, want 777 known", got)
+	tests := []struct {
+		fixture string
+		want    shuttleengine.ContextReading
+	}{
+		{"usage-main-chain.jsonl", shuttleengine.ContextReading{Known: true, Tokens: 3 + 40 + 5000}},
+		{"usage-sidechain-last.jsonl", shuttleengine.ContextReading{Known: true, Tokens: 7 + 70 + 700}},
+		{"usage-after-clear.jsonl", shuttleengine.ContextReading{Known: true, Tokens: 2 + 30 + 400}},
+		{"usage-boundary-last.jsonl", shuttleengine.ContextReading{Known: true, Tokens: 321, Compacted: true, BoundaryAt: time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)}},
+		{"usage-assistant-after-boundary.jsonl", shuttleengine.ContextReading{Known: true, Tokens: 4 + 50 + 400}},
 	}
-}
-
-func TestContextTokens_FollowsTranscriptNamedByEachStop(t *testing.T) {
-	tiergate.Require(t, 0)
-	c := &Claude{}
-	before := c.ContextTokens(stopEventFor(t, fixturePath(t, "usage-main-chain.jsonl")))
-	if !before.Known || before.Tokens != 5043 {
-		t.Fatalf("before clear: got %+v, want 5043 known", before)
-	}
-	after := c.ContextTokens(stopEventFor(t, fixturePath(t, "usage-after-clear.jsonl")))
-	if !after.Known || after.Tokens != 2+30+400 {
-		t.Fatalf("after clear: got %+v, want 432 known", after)
-	}
-}
-
-func TestContextTokens_BoundaryAfterLastAssistantIsTheReading(t *testing.T) {
-	tiergate.Require(t, 0)
-	c := &Claude{}
-	got := c.ContextTokens(stopEventFor(t, fixturePath(t, "usage-boundary-last.jsonl")))
-	want := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
-	if !got.Known || got.Tokens != 321 || !got.Compacted || !got.BoundaryAt.Equal(want) {
-		t.Fatalf("got %+v, want 321 known, compacted at %v", got, want)
-	}
-}
-
-func TestContextTokens_AssistantAfterBoundaryWins(t *testing.T) {
-	tiergate.Require(t, 0)
-	c := &Claude{}
-	got := c.ContextTokens(stopEventFor(t, fixturePath(t, "usage-assistant-after-boundary.jsonl")))
-	if !got.Known || got.Tokens != 4+50+400 || got.Compacted || !got.BoundaryAt.IsZero() {
-		t.Fatalf("got %+v, want 454 known, not compacted", got)
+	for _, tt := range tests {
+		got := c.ContextTokens(stopEventFor(t, fixturePath(t, tt.fixture)))
+		if got.Known != tt.want.Known || got.Tokens != tt.want.Tokens || got.Compacted != tt.want.Compacted || !got.BoundaryAt.Equal(tt.want.BoundaryAt) {
+			t.Errorf("%s: got %+v, want %+v", tt.fixture, got, tt.want)
+		}
 	}
 }
 
@@ -102,16 +63,6 @@ func TestReadContext_EntrySpanningChunkEdgeIsReadWhole(t *testing.T) {
 	}
 }
 
-func TestReadContext_NoQualifyingEntryIsUnknown(t *testing.T) {
-	tiergate.Require(t, 0)
-	data := []byte("{\"type\":\"user\",\"message\":{\"content\":\"hi\"}}\nnot json\n{\"type\":\"system\",\"subtype\":\"compact_boundary\",\"isSidechain\":true,\"timestamp\":\"2026-03-04T05:06:07Z\",\"compactMetadata\":{\"postTokens\":5}}\n")
-	for _, chunk := range []int{1, 16, 4096} {
-		if got := readContext(bytes.NewReader(data), int64(len(data)), chunk); got != (shuttleengine.ContextReading{}) {
-			t.Errorf("chunk %d: got %+v, want unknown", chunk, got)
-		}
-	}
-}
-
 func TestContextTokens_Unknown(t *testing.T) {
 	tiergate.Require(t, 0)
 	c := &Claude{}
@@ -120,12 +71,14 @@ func TestContextTokens_Unknown(t *testing.T) {
 		t.Fatal("fixture path unexpectedly exists")
 	}
 	noPath, _ := json.Marshal(map[string]any{"hook_event_name": "Stop"})
+	noQualifying := writeTranscript(t, "{\"type\":\"user\",\"message\":{\"content\":\"hi\"}}\nnot json\n{\"type\":\"system\",\"subtype\":\"compact_boundary\",\"isSidechain\":true,\"timestamp\":\"2026-03-04T05:06:07Z\",\"compactMetadata\":{\"postTokens\":5}}\n")
 
 	cases := map[string]shuttleengine.Event{
-		"malformed":       stopEventFor(t, fixturePath(t, "usage-malformed.jsonl")),
-		"missing file":    stopEventFor(t, missing),
-		"no path":         {Kind: shuttleengine.EventStop, Raw: noPath},
-		"undecodable raw": {Kind: shuttleengine.EventStop, Raw: []byte("not json")},
+		"no qualifying entry": stopEventFor(t, noQualifying),
+		"malformed":           stopEventFor(t, fixturePath(t, "usage-malformed.jsonl")),
+		"missing file":        stopEventFor(t, missing),
+		"no path":             {Kind: shuttleengine.EventStop, Raw: noPath},
+		"undecodable raw":     {Kind: shuttleengine.EventStop, Raw: []byte("not json")},
 	}
 	for name, ev := range cases {
 		if got := c.ContextTokens(ev); got != (shuttleengine.ContextReading{}) {
@@ -172,28 +125,6 @@ func TestCompactedSince_FindsNewestMainChainBoundaryAfterSince(t *testing.T) {
 	}
 }
 
-func TestCompactedSince_NoBoundaryInTranscript(t *testing.T) {
-	tiergate.Require(t, 0)
-	c := &Claude{}
-	got, found := c.CompactedSince(stopEventFor(t, fixturePath(t, "usage-main-chain.jsonl")), time.Time{})
-	if found || got != (shuttleengine.CompactionBoundary{}) {
-		t.Errorf("got %v, %v; want not found", got, found)
-	}
-}
-
-func TestCompactedSince_ReadsTheTranscriptNamedByTheTurnEnd(t *testing.T) {
-	tiergate.Require(t, 0)
-	c := &Claude{}
-	path := filepath.Join(t.TempDir(), "transcript.jsonl")
-	if err := os.WriteFile(path, []byte(timedTranscript), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	got, found := c.CompactedSince(stopEventFor(t, path), time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC))
-	if want := time.Date(2026, 3, 4, 4, 0, 0, 0, time.UTC); !found || !got.At.Equal(want) {
-		t.Errorf("got %v, %v; want %v, true", got, found, want)
-	}
-}
-
 func TestCompactedSince_DegradesToNotFound(t *testing.T) {
 	tiergate.Require(t, 0)
 	c := &Claude{}
@@ -204,6 +135,7 @@ func TestCompactedSince_DegradesToNotFound(t *testing.T) {
 		"no path":         {Kind: shuttleengine.EventStop, Raw: noPath},
 		"undecodable raw": {Kind: shuttleengine.EventStop, Raw: []byte("not json")},
 		"malformed":       stopEventFor(t, fixturePath(t, "usage-malformed.jsonl")),
+		"no boundary":     stopEventFor(t, fixturePath(t, "usage-main-chain.jsonl")),
 	}
 	for name, ev := range cases {
 		if got, found := c.CompactedSince(ev, time.Time{}); found || got != (shuttleengine.CompactionBoundary{}) {
@@ -254,25 +186,14 @@ func TestCompactedSince_CountsTurnEndsAfterTheBoundary(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, found := (&Claude{}).CompactedSince(shuttleengine.Event{Kind: shuttleengine.EventStop, Raw: raw}, time.Date(2026, 3, 4, 0, 30, 0, 0, time.UTC))
-		if !found || got.TurnEndsAfter != tc.wantCount || got.ReadTurnEndAfter != tc.wantRead {
+		boundaryAt := time.Date(2026, 3, 4, 1, 0, 0, 0, time.UTC)
+		if !found || !got.At.Equal(boundaryAt) || got.TurnEndsAfter != tc.wantCount || got.ReadTurnEndAfter != tc.wantRead {
 			t.Errorf("%s: got %+v, %v; want count %d, read %v", tc.name, got, found, tc.wantCount, tc.wantRead)
 		}
 	}
 }
 
 func ptr(s string) *string { return &s }
-
-// assistantLine builds one transcript line of an assistant message carrying the given usage.
-func assistantLine(id string, sidechain bool, input, cacheCreation, cacheRead, output int) string {
-	return fmt.Sprintf(`{"type":"assistant","isSidechain":%t,"message":{"id":%q,"usage":{"input_tokens":%d,"cache_creation_input_tokens":%d,"cache_read_input_tokens":%d,"output_tokens":%d}}}`,
-		sidechain, id, input, cacheCreation, cacheRead, output)
-}
-
-// idlessLine builds one transcript line of an assistant message with no id and no uuid.
-// It carries the given input and cache-read tokens and one output token.
-func idlessLine(input, cacheRead int) string {
-	return fmt.Sprintf(`{"type":"assistant","isSidechain":false,"message":{"usage":{"input_tokens":%d,"cache_creation_input_tokens":0,"cache_read_input_tokens":%d,"output_tokens":1}}}`, input, cacheRead)
-}
 
 // TestSessionUsage_SumsParentAndForks pins the session-usage reading over fixture transcripts.
 // A message repeated across lines counts once; sidechain and malformed lines are skipped.

@@ -228,8 +228,6 @@ func TestGateList_FinalArrivalAtFailingPassOnCapEntry(t *testing.T) {
 
 // TestGateList_FinalReports drives runGateList over lists whose final per-entry report is the point.
 // An exhausted budget without pass_on_cap finalizes failed.
-// A pass_on_cap entry is let through without running again.
-// An entry with zero Attempts is reported off and its closure never runs, with and without pass_on_cap.
 // A list of nothing but off entries still yields a non-nil passed outcome.
 // One list reaches all five per-entry states, and GateOutcome.Attempts is the sum of the entries' sent counts.
 func TestGateList_FinalReports(t *testing.T) {
@@ -290,40 +288,6 @@ func TestGateList_FinalReports(t *testing.T) {
 			},
 		},
 		{
-			name: "pass_on_cap lets through without running again", reprompts: 2,
-			build: func() (GateSpec, func(*testing.T, Result, *fakeReed, string)) {
-				var pCalls, qCalls int
-				spec := GateSpec{
-					{Name: "p", Gate: scriptedGate(&pCalls, false), Attempts: 1, PassOnCap: true},
-					{Name: "q", Gate: scriptedGate(&qCalls, false, true), Attempts: 2},
-				}
-				return spec, func(t *testing.T, result Result, reed *fakeReed, _ string) {
-					if pCalls != 1 {
-						t.Errorf("pass_on_cap entry ran %d times, want 1 (let through without its closure after the cap)", pCalls)
-					}
-					if !result.Gate.Passed {
-						t.Errorf("Gate = %+v, want passed", result.Gate)
-					}
-					if len(reed.SendTextCalls) != 2 {
-						t.Errorf("SendText calls = %d, want 2 (one per entry)", len(reed.SendTextCalls))
-					}
-					wantStates(t, result.Gate, GateEntryLetThrough, GateEntryPassed)
-				}
-			},
-		},
-		{
-			name: "zero attempts entry is off and never called",
-			build: func() (GateSpec, func(*testing.T, Result, *fakeReed, string)) {
-				return offBeforeLive(false)
-			},
-		},
-		{
-			name: "pass_on_cap zero attempts entry is off and never called",
-			build: func() (GateSpec, func(*testing.T, Result, *fakeReed, string)) {
-				return offBeforeLive(true)
-			},
-		},
-		{
 			name: "only off entries yield a passed outcome",
 			build: func() (GateSpec, func(*testing.T, Result, *fakeReed, string)) {
 				var calls int
@@ -378,25 +342,5 @@ func TestGateList_FinalReports(t *testing.T) {
 			result, reed, findingsPath := runGateList(t, spec, tt.reprompts)
 			check(t, result, reed, findingsPath)
 		})
-	}
-}
-
-// offBeforeLive returns a list whose first entry has zero Attempts, with the given pass_on_cap.
-// The list's second entry is a live passing entry.
-// The assertions check that the off entry never ran and the list passed.
-func offBeforeLive(passOnCap bool) (GateSpec, func(*testing.T, Result, *fakeReed, string)) {
-	var offCalls, liveCalls int
-	spec := GateSpec{
-		{Name: "off", Gate: scriptedGate(&offCalls, false), Attempts: 0, PassOnCap: passOnCap},
-		{Name: "live", Gate: scriptedGate(&liveCalls, true), Attempts: 3},
-	}
-	return spec, func(t *testing.T, result Result, _ *fakeReed, _ string) {
-		if offCalls != 0 {
-			t.Errorf("off entry ran %d times, want 0", offCalls)
-		}
-		if result.Gate == nil || !result.Gate.Passed {
-			t.Fatalf("Gate = %+v, want a non-nil passed outcome", result.Gate)
-		}
-		wantStates(t, result.Gate, GateEntryOff, GateEntryPassed)
 	}
 }
