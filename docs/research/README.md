@@ -409,13 +409,18 @@ and leaves the rest of the report as it was.
   after the approval a tented dotnet build failed the gate on `cs`, and on `sbone` the commit was refused again;
   step 4 is green on `sbone`, and step 5 ran on neither;
   step 3 was rerun on both and is still red (`trial-step3-rerun-cs-sbone`);
-  a second rerun is green on `sbone` and `lyt` and red on `cs` at the tented tests (`trial-step3-rer-1b9c97-decisions`).
+  a second rerun is green on `sbone` and `lyt` and red on `cs` at the tented tests (`trial-step3-rer-1b9c97-decisions`);
+  a third rerun is green on `cs` (`trial-step3-rer-c9a015-decisions`).
 - [trial-step3-rerun-cs-sbone](trial-step3-rerun-cs-sbone.md) — step 3 of the third trial rerun on `cs` and `sbone` with the tenter v0.13.0 agent policy: what refused each run, and the probe behind it.
   Outcome: the write probe now counts no write that lands in tenter's private home (`tent-probe-private-home`),
   and step 3 was rerun on both hubs and `lyt` (`trial-step3-rer-1b9c97-decisions`).
 - [trial-step3-rer-1b9c97-decisions](trial-step3-rer-1b9c97-decisions.md) — step 3 of the third trial rerun with the write probe fixed: each hub's outcome, the loopback bind refused on `cs` and the load around each call.
   Outcome: open; no tented start was refused, `sbone` and `lyt` landed tented,
-  and `cs` is red because the tent denies the loopback bind vstest needs.
+  and `cs` is red because the tent denies the loopback bind vstest needs;
+  the tent now allows local TCP (`e9d520791`, `tent-local-tcp-blocks-vstest`), and a rerun is green on `cs` (`trial-step3-rer-c9a015-decisions`).
+- [trial-step3-rer-c9a015-decisions](trial-step3-rer-c9a015-decisions.md) — step 3 of the third trial rerun on `cs` with local TCP allowed in its tent: the run's steps, its tented test calls, the budget overruns and the load around each call.
+  Outcome: open; `cs` is green, landed tented as `a751c9b`, and keeps tenting on;
+  tented sessions still overrun `session_bytes`.
 - [tenting-dotnet-nuget-denied](tenting-dotnet-nuget-denied.md) — why `dotnet restore` and `dotnet build` fail inside a tent on `cs`: MSBuild's worker nodes cannot bind their pipe in `/tmp`, and behind that NuGet cannot read `~/.nuget/NuGet/NuGet.Config`, with the grants that cure both and why the `/tmp` one should not ship as it stands.
   Outcome: open; the shipped agent policy took tenter v0.13.0's private `/tmp` and home, in which NuGet keeps its own config, and a read-only grant on `~/.nuget/packages`.
 - [llm-code-run-unconfined](llm-code-run-unconfined.md) — every path by which lym, outside any tent, starts a process that runs code or config an LLM may have written in a worktree or in Bolt, with what closes each and one proposed change per path.
