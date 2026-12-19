@@ -25,9 +25,13 @@ type Recheck struct {
 // It fails an open task or project that carries a module label of the Sketch and is absent from board_checked.
 // The run's own entry is exempt from that rule.
 // It fails a filed slug that the board or the raddle store already holds.
+// A board_checked slug naming another hub's entry is never judged, landed or dropped, since this board never holds it.
 func RecheckBoard(p Proposal, board BoardContext) Recheck {
 	var result Recheck
 	for _, checked := range p.BoardChecked {
+		if foreign, _ := board.foreignDependency(checked.Slug); foreign {
+			continue
+		}
 		entryAt := slices.IndexFunc(board.Entries, func(entry BoardEntry) bool { return entry.Slug == checked.Slug })
 		if entryAt < 0 || !board.Entries[entryAt].Open {
 			result.Landed = append(result.Landed, checked.Slug)
@@ -49,6 +53,9 @@ func RecheckBoard(p Proposal, board BoardContext) Recheck {
 	if board.Filing {
 		for _, part := range p.Parts {
 			for _, dep := range part.DependsOn {
+				if foreign, _ := board.foreignDependency(dep); foreign {
+					continue
+				}
 				gone := slices.ContainsFunc(p.BoardChecked, func(checked BoardCheck) bool { return checked.Slug == dep }) &&
 					!slices.ContainsFunc(board.Entries, func(entry BoardEntry) bool { return entry.Slug == dep })
 				if gone && !slices.Contains(result.Dropped, dep) {

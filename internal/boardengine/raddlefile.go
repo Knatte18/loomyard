@@ -51,6 +51,7 @@ type RaddleEntry struct {
 	Recipe  string
 	Profile string
 	// DependsOn lists the slugs the entry waits on; a slug that is no longer on the board when the entry is filed is dropped.
+	// A `<hub shortname>:<slug>` wait on another hub's entry is kept, for the write's check of such waits to judge.
 	DependsOn []string
 	Body      string
 	// Record is the entry's decision record, written as decision-<slug>.md in the write that files the entry.
@@ -179,7 +180,8 @@ func (b *Board) FileRaddle(f RaddleFiling) (string, error) {
 // fileRaddleEntry adds one filed entry to store as a discussed entry, under project when project is not empty.
 // It writes the entry's decision record file and appends the file's path to recordFiles,
 // and it stamps the entry's record_body_sha256 with the sha256 of the filed body.
-// A dependency on the run's entry or on a slug the store does not hold is dropped.
+// A dependency on the run's entry or on a slug the store does not hold is dropped;
+// a dependency on another hub's entry is kept.
 func (b *Board) fileRaddleEntry(store *Store, f RaddleFiling, entry RaddleEntry, project string, recordFiles *[]string) error {
 	fields := map[string]any{"slug": entry.Slug, "title": entry.Title, "kind": entry.Kind, "labels": entry.Labels, "body": entry.Body}
 	if project != "" {
@@ -193,7 +195,9 @@ func (b *Board) fileRaddleEntry(store *Store, f RaddleFiling, entry RaddleEntry,
 	}
 	var dependsOn []string
 	for _, dep := range entry.DependsOn {
-		if _, onBoard := store.index(dep); onBoard && dep != f.RunEntry {
+		_, onBoard := store.index(dep)
+		_, _, foreign := ParseForeignRef(dep)
+		if (onBoard || foreign) && dep != f.RunEntry {
 			dependsOn = append(dependsOn, dep)
 		}
 	}

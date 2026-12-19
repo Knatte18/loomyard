@@ -56,7 +56,8 @@ A part holds:
 - `decisions` — the Sketch decision ids the part builds, such as `D3`.
 - `packages` — a list of `{path, size}`, `size` the rough number of changed lines.
 - `contract` — `{takes, delivers, exports}`, each a text.
-- `depends_on` — part slugs or board slugs.
+- `depends_on` — part slugs, board slugs, or `<hub shortname>:<slug>` for an entry of the board of a hub `lym creel hubs` lists.
+  Raddle-File files a wait on another hub's entry unchanged.
 - `open_risks` and `criteria` — the Sketch's Open risks and Acceptance criteria bullets the part carries, each the bullet's whole text as the decision record holds it.
 - `pattern_changes` — the PATTERN entry ids the part carries, as the Sketch's record names them.
 - `pattern_clusters` — optional, a list of `{sketch_id, entry, text}`, one per carried change a live `PATTERN.md` entry absorbs: `sketch_id` is the carried id, `entry` the live entry's id and `text` its whole new text.
@@ -108,6 +109,10 @@ The gate, `raddle-propose` and `raddle-approve` run the checks of the proposal a
 - `board-unchecked` — an open task or project, other than the run's own entry, that carries a module label the Sketch carries and is absent from `board_checked`.
 - `depends-cycle` — a cycle in `depends_on`.
 - `depends-unknown` — a `depends_on` that names no part, no board entry and no `board_checked` entry; a `board_checked` entry that is gone from the board passes as landed.
+  A `<hub shortname>:<slug>` fails when it is malformed, when `lym creel hubs` does not list the hub,
+  or when that hub's board does not read or holds no entry of the slug.
+  Raddle-File checks only its form and its hub, since a done entry may have been pruned from that board by then.
+  An entry removed without this board having seen it done is marked gone, and its wait stays until `lym board set-deps` drops it.
 - `depends-landed` — a `depends_on` that names a task or project done on the board.
 - `depends-missing` — a part that lists a package an open task on the board also changes, when no `depends_on` path from the part reaches that task, a path through a board task's own `depends_on` included, and the part's `cost_line` does not name its slug.
   A task changes the files its run in flight has changed since it forked, and the packages its part lists in another Sketch's approved proposal in the raddle store, a draft's included.
@@ -146,6 +151,7 @@ It passes only when it names none of these failures:
 - `slug-taken` — as above.
 
 A `board_checked` entry that is done or gone from the board counts as landed: the re-check names it and does not fail on it, and Raddle-File drops a `depends_on` on one gone from the board.
+The re-check skips a `board_checked` entry written `<hub shortname>:<slug>`, which it neither names as landed nor drops.
 
 A Raddle-File retry whose board write landed but whose raddle store write did not finds every filed entry on the board and the stage holding the proposal's hash.
 It skips the checks, the approval match and the re-check's failures, which would count the run's own filed slugs as taken, reads only the entries the re-check names as landed, and writes the store.

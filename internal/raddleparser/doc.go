@@ -19,6 +19,7 @@
 // Check refuses such an entry while a task the bullet names in backticks is open on the board.
 // The BoardContext names the paths each board entry's work changes.
 // Check refuses a part that shares a package with an open task it has no depends_on path to.
+// A depends_on on another hub's entry is judged by a function in the BoardContext.
 // Check also refuses a part whose cost line misstates the sum of its package sizes, and a darn part past the darn cut.
 // Every part takes the BoardContext's Sketch profile;
 // an arras part may take its boundary profile instead when its cost line names the boundary its change crosses.

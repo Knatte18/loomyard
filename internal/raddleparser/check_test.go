@@ -91,6 +91,8 @@ func TestCheck(t *testing.T) {
 		}, []string{CheckBoardUnchecked}},
 		{"DependsOnCycle", func(p *Proposal, _ *BoardContext) { p.Parts[0].DependsOn = []string{"part-b"} }, []string{CheckDependsCycle}},
 		{"DependsOnUnknown", func(p *Proposal, _ *BoardContext) { p.Parts[1].DependsOn = append(p.Parts[1].DependsOn, "ghost") }, []string{CheckDependsUnknown}},
+		{"DependsOnAnEntryOfAListedHubPasses", func(p *Proposal, _ *BoardContext) { p.Parts[1].DependsOn = append(p.Parts[1].DependsOn, foreignEntry) }, nil},
+		{"DependsOnAnEntryNoListedHubHolds", func(p *Proposal, _ *BoardContext) { p.Parts[1].DependsOn = append(p.Parts[1].DependsOn, "ten:ghost") }, []string{CheckDependsUnknown}},
 		{"DependsOnANoteOnTheBoardPasses", func(p *Proposal, b *BoardContext) {
 			b.Entries = append(b.Entries, BoardEntry{Slug: "idea", Kind: KindNote, Open: true})
 			p.Parts[1].DependsOn = append(p.Parts[1].DependsOn, "idea")

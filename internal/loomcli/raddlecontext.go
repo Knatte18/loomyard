@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/hubboard"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
@@ -39,6 +40,8 @@ import (
 // A worktree with neither holds no live entry.
 // ValidateSlug applies the board's length and root rules and the pair slug rule with the hub's junction names.
 // The pair rule is the one that `lym board` writes and pair creation refuse a slug by.
+// ForeignDependency checks a `<hub shortname>:<slug>` wait against the board of a hub `lym creel hubs` lists.
+// For a filing it checks only the form and the hub, since a done entry may have been pruned from that board by then.
 // The filing flag goes to the context unchanged.
 // A board with no entry for the run is an error naming the way forward.
 func raddleBoardContext(location *lymcwd.Location, filing bool) (raddleparser.BoardContext, error) {
@@ -90,6 +93,9 @@ func raddleBoardContext(location *lymcwd.Location, filing bool) (raddleparser.Bo
 				return err
 			}
 			return fabricengine.ValidatePairSlug(slug, fabricConfig.Dirs())
+		},
+		ForeignDependency: func(dependency string) (bool, error) {
+			return hubboard.CheckForeignDependency(dependency, !filing)
 		},
 	}
 	storedPackages := storedPartPackages(boardDir, store, sketch)

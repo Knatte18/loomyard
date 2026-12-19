@@ -4,6 +4,7 @@ package hubboard
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -11,9 +12,40 @@ import (
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 )
 
-// setForeignHubSeams gives cfg the judge and the board reader of the hubs that dependencies name.
-func setForeignHubSeams(cfg *boardengine.Config) {
+// SetForeignHubSeams gives cfg the judge and the board reader of the hubs that dependencies name,
+// so the board's writes take a wait on an entry of a hub `lym creel hubs` lists.
+func SetForeignHubSeams(cfg *boardengine.Config) {
 	cfg.ForeignHub, cfg.ForeignEntries = listedHub, hubEntries
+}
+
+// CheckForeignDependency reports whether dependency names an entry of another hub's board.
+// Such a dependency is written `<hub shortname>:<slug>`.
+// For one it returns an error when the form is malformed or `lym creel hubs` does not list the hub.
+// When requireEntry is set, it also returns one when the hub's board does not read or holds no entry of the slug.
+// A caller clears requireEntry to accept a wait on an entry that may since have been removed from that board.
+func CheckForeignDependency(dependency string, requireEntry bool) (foreign bool, err error) {
+	hub, slug, foreign := boardengine.ParseForeignRef(dependency)
+	if !foreign {
+		return false, nil
+	}
+	if hub == "" || slug == "" || boardengine.ValidateEntrySlug(slug) != nil {
+		return true, fmt.Errorf("a dependency on another hub's entry is written <hub shortname>%s<slug>", boardengine.ForeignRefSeparator)
+	}
+	hubPath, err := hubPathOf(hub)
+	if err != nil {
+		return true, fmt.Errorf("hub %s does not resolve against lym creel hubs: %w", hub, err)
+	}
+	if !requireEntry {
+		return true, nil
+	}
+	entries, err := boardengine.ReadTasks(fabriclayout.BoardDir(hubPath))
+	if err != nil {
+		return true, fmt.Errorf("the board of hub %s does not read: %w", hub, err)
+	}
+	if !slices.ContainsFunc(entries, func(entry boardengine.Task) bool { return entry.Slug == slug }) {
+		return true, fmt.Errorf("the board of hub %s holds no entry %q", hub, slug)
+	}
+	return true, nil
 }
 
 // listedHub refuses a hub shortname that `lym creel hubs` does not list:

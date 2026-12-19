@@ -21,7 +21,7 @@ func Config(layout *lymcwd.Location) (boardengine.Config, error) {
 		return boardengine.Config{}, err
 	}
 	setLayoutSeams(&cfg, layout)
-	setForeignHubSeams(&cfg)
+	SetForeignHubSeams(&cfg)
 	return boardengine.ApplySkipEnv(cfg), nil
 }
 

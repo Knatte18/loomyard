@@ -71,6 +71,7 @@ const riskOnDoneTask = "Risk two waits on `done-task`."
 // validBoard returns a board context in which the fixture proposal passes.
 // The Sketch is the run's own entry, the other open entry is weighed, and done-task has landed.
 // The run in flight peer-run changes a package no part lists.
+// Of the entries other hubs' boards hold, only foreignEntry checks.
 func validBoard() BoardContext {
 	return BoardContext{
 		Sketch:       "sketch-x",
@@ -94,11 +95,23 @@ func validBoard() BoardContext {
 			}
 			return nil
 		},
+		ForeignDependency: func(dependency string) (bool, error) {
+			if !strings.Contains(dependency, ":") {
+				return false, nil
+			}
+			if dependency != foreignEntry {
+				return true, fmt.Errorf("no listed hub's board holds %q", dependency)
+			}
+			return true, nil
+		},
 	}
 }
 
 // refusedSlug is the one slug the board context of validBoard refuses.
 const refusedSlug = "refused-slug"
+
+// foreignEntry is the one entry of another hub's board that the board context of validBoard finds.
+const foreignEntry = "ten:release-v1"
 
 // checkNames returns the sorted check names of findings.
 func checkNames(findings []Finding) []string {

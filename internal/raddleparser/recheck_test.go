@@ -47,6 +47,11 @@ func TestRecheckBoard(t *testing.T) {
 			b.Entries = b.Entries[:1]
 			b.Filing = true
 		}, nil, []string{"other-open"}, []string{"other-open"}},
+		{"WeighedEntryOfAnotherHubNeitherLandedNorDropped", func(p *Proposal, b *BoardContext) {
+			p.BoardChecked = append(p.BoardChecked, BoardCheck{Slug: foreignEntry})
+			p.Parts[1].DependsOn = append(p.Parts[1].DependsOn, foreignEntry)
+			b.Filing = true
+		}, nil, nil, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -17,11 +17,13 @@ import (
 )
 
 // newRaddleTestBoard returns a board whose vocabulary carries the sketch, bug and enhancement type labels and the board label, and the board's directory.
+// It judges every other hub listed and reads no other hub's board.
 func newRaddleTestBoard(t *testing.T) (*Board, string) {
 	t.Helper()
 	path := t.TempDir()
 	types := []Label{{Name: SketchType}, {Name: "bug"}, {Name: "enhancement"}}
-	return New(Config{Path: path, Readme: "Home.md", DesignPrefix: "proposal-", Types: types, Labels: []Label{{Name: "board"}}, SkipGit: true}), path
+	listed := func(string) error { return nil }
+	return New(Config{Path: path, Readme: "Home.md", DesignPrefix: "proposal-", Types: types, Labels: []Label{{Name: "board"}}, SkipGit: true, ForeignHub: listed}), path
 }
 
 // upsertForRaddle upserts fields onto b, failing t on a refusal.
@@ -116,10 +118,10 @@ func TestFileRaddle(t *testing.T) {
 			wantProjectOf: map[string]string{"plan-t": ""},
 		},
 		{
-			name:          "TasksShapeFilesReleasedPartsAndDropsAGoneDependency",
-			parts:         []RaddleEntry{raddlePart("plan-a"), raddlePart("plan-b", "plan-a", "gone", "plan")},
+			name:          "TasksShapeFilesReleasedPartsDropsAGoneDependencyAndKeepsAWaitOnAnotherHub",
+			parts:         []RaddleEntry{raddlePart("plan-a"), raddlePart("plan-b", "plan-a", "gone", "plan", "ten:release-v1")},
 			wantProjectOf: map[string]string{"plan-a": "", "plan-b": ""},
-			wantDependsOn: map[string][]string{"plan-b": {"plan-a"}},
+			wantDependsOn: map[string][]string{"plan-b": {"plan-a", "ten:release-v1"}},
 		},
 		{
 			name:          "TasksShapeMovesOpenDependentsOntoTheSinkPartAndLeavesDoneOnes",

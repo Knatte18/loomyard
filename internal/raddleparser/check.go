@@ -138,20 +138,24 @@ type BoardEntry struct {
 // LivePattern reports whether the run's committed or local PATTERN overview holds the entry id.
 // ValidateSlug returns the refusal of a filed slug by the board's slug rules and the pair slug rule.
 // It returns nil for a slug they admit, and a nil ValidateSlug checks nothing.
+// ForeignDependency reports whether a depends_on value names an entry of another hub's board.
+// For such a value it returns why the value does not check, or nil when it does.
+// A nil ForeignDependency admits no such value.
 type BoardContext struct {
-	Sketch          string
-	Entry           string
-	ModuleLabels    []string
-	Entries         []BoardEntry
-	Store           []string
-	TypeLabels      []string
-	LabelVocabulary []string
-	Profiles        map[string][]string
-	SketchProfile   string
-	BoundaryProfile string
-	Filing          bool
-	LivePattern     func(id string) bool
-	ValidateSlug    func(slug string) error
+	Sketch            string
+	Entry             string
+	ModuleLabels      []string
+	Entries           []BoardEntry
+	Store             []string
+	TypeLabels        []string
+	LabelVocabulary   []string
+	Profiles          map[string][]string
+	SketchProfile     string
+	BoundaryProfile   string
+	Filing            bool
+	LivePattern       func(id string) bool
+	ValidateSlug      func(slug string) error
+	ForeignDependency func(dependency string) (foreign bool, err error)
 }
 
 // decisionIDPattern matches a decision id as a whole word;
@@ -455,6 +459,7 @@ func uncheckedEntries(p Proposal, board BoardContext) []string {
 
 // dependencies reports a depends_on cycle and a depends_on that names no part, no board entry and no board_checked entry.
 // A board_checked entry gone from the board passes as landed, whether or not the run is filing.
+// A depends_on on another hub's entry is reported when it does not check.
 // Outside a filing run it also reports a depends_on on a task or project that is done on the board.
 // An edge to landed work holds nothing back.
 func (c *checker) dependencies() []Finding {
@@ -499,11 +504,18 @@ func (c *checker) dependencies() []Finding {
 
 	for _, part := range parts {
 		for _, dep := range part.DependsOn {
-			isPart := slices.ContainsFunc(parts, func(other Part) bool { return other.Slug == dep })
+			if c.isPart(dep) {
+				continue
+			}
+			if foreign, err := c.board.foreignDependency(dep); foreign {
+				if err != nil {
+					findings = append(findings, Finding{Check: CheckDependsUnknown, Part: part.Slug, Detail: fmt.Sprintf("depends_on names %q, an entry of another hub's board that does not check: %v; way forward: name an entry that the board of a hub lym creel hubs lists holds, then run lym loom raddle-propose again", dep, err)})
+				}
+				continue
+			}
 			entry := slices.IndexFunc(c.board.Entries, func(entry BoardEntry) bool { return entry.Slug == dep })
 			checked := slices.ContainsFunc(c.proposal.BoardChecked, func(checked BoardCheck) bool { return checked.Slug == dep })
 			switch {
-			case isPart:
 			case entry < 0 && !checked:
 				findings = append(findings, Finding{Check: CheckDependsUnknown, Part: part.Slug, Detail: fmt.Sprintf("depends_on names %q, which is no part, no board entry and no board_checked entry", dep)})
 			case entry >= 0 && !c.board.Filing && landed(c.board.Entries[entry]):
@@ -512,6 +524,15 @@ func (c *checker) dependencies() []Finding {
 		}
 	}
 	return findings
+}
+
+// foreignDependency reports whether dep names an entry of another hub's board.
+// For such a dep it returns why the dep does not check, or nil when it does.
+func (b BoardContext) foreignDependency(dep string) (bool, error) {
+	if b.ForeignDependency == nil {
+		return false, nil
+	}
+	return b.ForeignDependency(dep)
 }
 
 // landed reports whether entry is a task or project that is done.
