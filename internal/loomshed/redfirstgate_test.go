@@ -34,10 +34,12 @@ func TestRedFirstGate_VerdictPerLabelRecordAndExitCode(t *testing.T) {
 	}
 
 	tests := []struct {
-		name         string
-		labels       func() ([]string, error)
-		record       string
-		command      string
+		name    string
+		labels  func() ([]string, error)
+		record  string
+		command string
+		// changed are the files a commit on top of the merge base changes.
+		changed      []string
 		wantErr      error
 		wantPassed   bool
 		wantPending  bool
@@ -75,6 +77,23 @@ func TestRedFirstGate_VerdictPerLabelRecordAndExitCode(t *testing.T) {
 			record:     noBugFixedRecord,
 			command:    "exit 3",
 			wantPassed: true,
+		},
+		{
+			name:       "a diff from the merge base that changes only prose passes with no record and runs nothing",
+			labels:     bugLabels,
+			record:     validDecisionRecord,
+			command:    "exit 4",
+			changed:    []string{"README.md", "stencil.md"},
+			wantPassed: true,
+		},
+		{
+			name:        "a diff that changes code beside prose still runs the check and holds",
+			labels:      bugLabels,
+			record:      validDecisionRecord,
+			command:     "exit 4",
+			changed:     []string{"README.md", "fix.go"},
+			wantPending: true,
+			wantRan:     true,
 		},
 		{
 			name:    "a bug entry whose decision record cannot be read is the gate's error",
@@ -231,14 +250,19 @@ func TestRedFirstGate_VerdictPerLabelRecordAndExitCode(t *testing.T) {
 			gitkit.Git(t, worktree, "config", "user.email", "test@test.com")
 			gitkit.Git(t, worktree, "config", "user.name", "Test")
 			gitkit.CommitFile(t, worktree, "a.txt", "a\n", "init")
+			base := gitkit.Git(t, worktree, "rev-parse", "HEAD")
+			for _, changed := range tt.changed {
+				gitkit.CommitFile(t, worktree, changed, "changed\n", "change "+changed)
+			}
 			recordPath := filepath.Join(t.TempDir(), "decision-record.md")
 			if tt.record != "" {
 				if err := os.WriteFile(recordPath, []byte(tt.record), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			}
+			mergeBase := func() (string, error) { return base, nil }
 
-			gate := NewRedFirstGate(worktree, verifyDir, "Darn-Write red-first gate", tt.command, tt.labels, recordPath, nil)
+			gate := NewRedFirstGate(worktree, verifyDir, "Darn-Write red-first gate", tt.command, tt.labels, recordPath, mergeBase, nil)
 			closure := gate.Gate
 			if tt.final {
 				closure = gate.Final
@@ -296,7 +320,7 @@ func TestRedFirstGate_FinalOnTheHeldTreeFailsFromTheHoldWithoutRunningTheCheck(t
 		t.Fatal(err)
 	}
 	bugLabels := func() ([]string, error) { return []string{gateslot.BugLabel}, nil }
-	gate := NewRedFirstGate(worktree, verifyDir, "Darn-Write red-first gate", "exit 4", bugLabels, recordPath, nil)
+	gate := NewRedFirstGate(worktree, verifyDir, "Darn-Write red-first gate", "exit 4", bugLabels, recordPath, nil, nil)
 	if held, err := gate.Gate(); err != nil || !held.Pending {
 		t.Fatalf("Gate() = %+v, %v; want a pending hold", held, err)
 	}
@@ -347,7 +371,7 @@ func TestRedFirstGate_HoldRunsNothingUntilACommitOrTheRecordLands(t *testing.T) 
 		}
 	}
 	writeExitCode("4")
-	gate := NewRedFirstGate(worktree, verifyDir, "Darn-Write red-first gate", "exit $(cat "+exitCodePath+")", bugLabels, recordPath, nil).Gate
+	gate := NewRedFirstGate(worktree, verifyDir, "Darn-Write red-first gate", "exit $(cat "+exitCodePath+")", bugLabels, recordPath, nil, nil).Gate
 
 	steps := []struct {
 		name        string

@@ -12,6 +12,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/verifytree"
@@ -31,6 +32,10 @@ type RedFirstGate struct {
 // It then reads the decision record at recordPath.
 // An added entry there whose title opens with gateslot.NoTestSeamTitle or gateslot.NoBugFixedTitle passes the same way.
 // The title is compared case-insensitively.
+// mergeBase reads the task branch's merge base.
+// A diff from it to HEAD that gateslot.ProseOnly judges prose-only passes too:
+// a fix that changes no code has no test to show red, and no agent need ask for a record.
+// A nil mergeBase skips that check.
 // Otherwise it runs command through verifytree.Verify over worktreeRoot, keeping its record, marker and log in verifyDir.
 // command is the site's own `lym gate red-first --gate <key>` call.
 // siteLabel names the call site in the running marker, and the closures' shared count of their calls is the attempt.
@@ -50,8 +55,9 @@ type RedFirstGate struct {
 // On that same tree it runs no command again.
 // Any other failed run, a timeout or an unjudged run included, judged none of the diff's tests and fails terminally:
 // no change to the code mends it, and resuming the run runs the check again.
-// A labels read error, a record read or parse error, a HEAD read error and a verify error are returned errors.
-func NewRedFirstGate(worktreeRoot, verifyDir, siteLabel, command string, labels func() ([]string, error), recordPath string, hold *verifytree.PauseHold) RedFirstGate {
+// A labels read error, a record read or parse error and a merge base or diff read error are returned errors.
+// So are a HEAD read error and a verify error.
+func NewRedFirstGate(worktreeRoot, verifyDir, siteLabel, command string, labels func() ([]string, error), recordPath string, mergeBase func() (string, error), hold *verifytree.PauseHold) RedFirstGate {
 	g := &redFirstGate{
 		paths:        verifytree.NewPaths(worktreeRoot, verifyDir),
 		worktreeRoot: worktreeRoot,
@@ -59,6 +65,7 @@ func NewRedFirstGate(worktreeRoot, verifyDir, siteLabel, command string, labels 
 		command:      command,
 		labels:       labels,
 		recordPath:   recordPath,
+		mergeBase:    mergeBase,
 		hold:         hold,
 	}
 	return RedFirstGate{Gate: g.arrival, Final: g.final}
@@ -72,6 +79,7 @@ type redFirstGate struct {
 	command      string
 	labels       func() ([]string, error)
 	recordPath   string
+	mergeBase    func() (string, error)
 	hold         *verifytree.PauseHold
 	// attempt counts the closures' calls.
 	attempt int
@@ -170,7 +178,8 @@ func (g *redFirstGate) final() (shuttleengine.GateResult, error) {
 }
 
 // exempt reports whether the entry needs no red-first check:
-// it is not labelled a bug, or the parent recorded that the bug has no test seam or that the change fixes no bug.
+// it is not labelled a bug, the parent recorded that the bug has no test seam or that the change fixes no bug,
+// or the committed diff from the merge base changes only prose.
 func (g *redFirstGate) exempt() (bool, error) {
 	entryLabels, err := g.labels()
 	if err != nil {
@@ -192,6 +201,21 @@ func (g *redFirstGate) exempt() (bool, error) {
 			logger.Info("loomshed: red-first gate ran nothing, the decision record lifts the check", "gate", g.siteLabel, "attempt", g.attempt, "title", entry.Title)
 			return true, nil
 		}
+	}
+	if g.mergeBase == nil {
+		return false, nil
+	}
+	base, err := g.mergeBase()
+	if err != nil {
+		return false, fmt.Errorf("loomshed: red-first gate: read the merge base: %w", err)
+	}
+	changed, err := gitrepo.New(g.worktreeRoot).ChangedPaths(base, "HEAD", gitrepo.DiffQuery{})
+	if err != nil {
+		return false, fmt.Errorf("loomshed: red-first gate: %w", err)
+	}
+	if gateslot.ProseOnly(changed) {
+		logger.Info("loomshed: red-first gate ran nothing, the diff from the merge base changes only prose", "gate", g.siteLabel, "attempt", g.attempt, "base", base)
+		return true, nil
 	}
 	return false, nil
 }

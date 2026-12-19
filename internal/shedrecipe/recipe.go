@@ -115,9 +115,10 @@ type Env struct {
 	// GuardCommand is the told lookup of the call of a guard pass's gate key, read by a fixer element's "guards" key.
 	// It answers "" when the hub's gate.yaml declares no such key, which turns the guard pass off.
 	GuardCommand func(gateKey string) (string, error)
-	// VerifyMergeBase is the told reader of the task branch's merge base, read by the "verify" gate.
+	// VerifyMergeBase is the told reader of the task branch's merge base, read by the "verify" and "red-first" gates.
 	// It is the base of the headroom lint and the notebook lint, or of all three lints when VerifyTreeScope is set.
-	// Nil skips the headroom and notebook lints.
+	// It is also the base of the red-first gate's pass of a diff that changes only prose.
+	// Nil skips the headroom and notebook lints and that pass.
 	VerifyMergeBase func() (string, error)
 	// VerifyTreeScope is the told lookup, keyed by a row's gate key, of the task diff's tree classification.
 	// It answers the tree-scoped command and true for a diff wholly under the configured trees, and false otherwise.

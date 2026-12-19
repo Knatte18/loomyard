@@ -66,6 +66,7 @@ const gateVerify = "verify"
 // "red-first" requires the absolute env.WorktreeRoot, env.VerifyDir and env.DecisionRecordPath,
 // and the non-nil env.EntryLabels and env.RedFirstCommand;
 // it returns loomshed.NewRedFirstGate's closures over the call env.RedFirstCommand renders for the row's gate key;
+// the optional env.VerifyMergeBase is the base of its prose-only pass;
 // the site label is "<row name> red-first gate" and the hold is env.VerifyHold;
 // its entry is MayHold, since the gate holds the run on a refusal its writer may not lift, and carries the gate's Final;
 // any other value is an error naming the key and every legal value.
@@ -344,6 +345,7 @@ func resolvePlainGateClosure(entry, row, gateKey string, index int, name string,
 
 // resolveRedFirstGate checks the Env the "red-first" gate requires and returns its closures.
 // They run the call env.RedFirstCommand renders for gateKey, labelled "<row> red-first gate" and held by env.VerifyHold.
+// They pass a diff from the base env.VerifyMergeBase reads that changes only prose; a nil reader skips that pass.
 func resolveRedFirstGate(entry, row, gateKey string, env Env) (loomshed.RedFirstGate, error) {
 	for _, root := range []struct{ field, value string }{
 		{"WorktreeRoot", env.WorktreeRoot}, {"VerifyDir", env.VerifyDir}, {"DecisionRecordPath", env.DecisionRecordPath},
@@ -358,5 +360,5 @@ func resolveRedFirstGate(entry, row, gateKey string, env Env) (loomshed.RedFirst
 	if err := requireSeam(entry, "RedFirstCommand", env.RedFirstCommand); err != nil {
 		return loomshed.RedFirstGate{}, err
 	}
-	return loomshed.NewRedFirstGate(env.WorktreeRoot, env.VerifyDir, row+" red-first gate", env.RedFirstCommand(gateKey), env.EntryLabels, env.DecisionRecordPath, env.VerifyHold), nil
+	return loomshed.NewRedFirstGate(env.WorktreeRoot, env.VerifyDir, row+" red-first gate", env.RedFirstCommand(gateKey), env.EntryLabels, env.DecisionRecordPath, env.VerifyMergeBase, env.VerifyHold), nil
 }

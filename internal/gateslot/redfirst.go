@@ -3,7 +3,10 @@
 
 package gateslot
 
-import "strings"
+import (
+	"path"
+	"strings"
+)
 
 // RedFirstGreenExit is the exit code of a `lym gate red-first` call.
 // Every test the diff adds or changes passed on the base in that call.
@@ -37,6 +40,24 @@ const NoBugFixedTitle = "No bug fixed"
 func LiftsRedFirst(title string) bool {
 	lower := strings.ToLower(strings.TrimSpace(title))
 	return strings.HasPrefix(lower, strings.ToLower(NoTestSeamTitle)) || strings.HasPrefix(lower, strings.ToLower(NoBugFixedTitle))
+}
+
+// proseExtension is the extension of a prose file, which holds no code a test could show failing before a fix.
+const proseExtension = ".md"
+
+// ProseOnly reports whether a diff that changes the slash-separated paths changes only prose.
+// Such a fix has no code a red-first test could reach, so the red-first gate passes it without a record.
+// An empty diff changes nothing and is not prose-only.
+func ProseOnly(paths []string) bool {
+	if len(paths) == 0 {
+		return false
+	}
+	for _, changed := range paths {
+		if path.Ext(changed) != proseExtension {
+			return false
+		}
+	}
+	return true
 }
 
 // RedFirstCall renders the call a site runs to check that the diff's tests fail on the merge base.

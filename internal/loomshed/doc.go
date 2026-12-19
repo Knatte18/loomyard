@@ -83,6 +83,7 @@
 // An entry without the `bug` label (gateslot.BugLabel) passes at once and runs nothing.
 // So does a decision record holding an added entry whose title opens gateslot.NoTestSeamTitle.
 // So does one whose title opens gateslot.NoBugFixedTitle, for a change that only adds tests pinning existing behaviour.
+// So does a committed diff from the merge base that changes only prose, as gateslot.ProseOnly judges its paths.
 // The check judges the tests by the red-first kind of the hub's language row.
 // A hub whose row names the kind none passes too, since no check can show the test red there.
 // So does a change whose tests the row's kind cannot select or run.

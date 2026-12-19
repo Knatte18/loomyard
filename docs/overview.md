@@ -1557,6 +1557,7 @@ User-facing modules each get one `lym <module>` namespace:
   its `drift` gate entry checks the code's changes against that expectation.
   For an entry labelled `bug`, its `red-first` gate entry runs `lym gate red-first` and holds the handoff until a test the diff adds or changes fails on the merge base,
   unless the parent recorded an added decision titled `No test seam`, or `No bug fixed` for a change that only adds tests pinning existing behaviour;
+  a diff from the merge base that changes only prose, every path a `.md` file, passes with no decision;
   a diff with no test holds the handoff without spending an attempt until a new commit or that record;
   the check judges the tests by the red-first kind of the hub's language row,
   and a hub whose row names the kind `none` passes the gate, since the check cannot judge the tests there;
