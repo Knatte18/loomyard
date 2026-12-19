@@ -37,7 +37,11 @@ Frontmatter rules, all strict:
   - for test infrastructure the fix names, such as a kit, a recording, a stand-in or a test tier, that it exists in the repository and can run the tests the fix moves onto it;
   - for a fix that narrows when code acts on a state, such as a hook keyed on a field of a record, every writer of that state,
     since a narrowing that rests on a state no writer produces removes behaviour that is reachable,
-    and a test row the fix proposes builds only a state such a writer produces.
+    and a test row the fix proposes builds only a state such a writer produces;
+  - for a fix that puts a file or directory in a new place, every check that refuses a place for it and the `PATTERN` entry that places it,
+    since a place such a check refuses fails only once the code runs:
+    tenter, for one, refuses a start whose policy grants reach a login file,
+    so a file that stands in for a login file never lies under a root the agent policy grants, such as lym's temp root.
 - Never write a `fix` that rests on a fact the code disproves.
   Propose a fix that holds without that fact, and name what is missing in the `fix`;
   when no such fix exists, raise the finding as class `decision`, with a `fix` that offers the two choices: accept the gap, or build what is missing.
