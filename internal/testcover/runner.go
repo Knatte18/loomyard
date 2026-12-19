@@ -52,8 +52,8 @@ type RunResult struct {
 	Elapsed float64
 	// Action is ActionPass, ActionFail or ActionSkip.
 	Action string
-	// Profile holds every block of the run's profile, covered or not; it is nil for a failed run.
-	Profile []ProfileBlock
+	// Coverage holds the blocks the run covered; it is empty for a failed run.
+	Coverage Coverage
 	// TimedOut marks a run killed at TestTimeout; its Action is ActionFail.
 	TimedOut bool
 	// MemoryCapped marks a run ended for passing MemoryLimit; its Action is ActionFail.
@@ -96,13 +96,14 @@ var outOfMemoryLine = regexp.MustCompile(`(?m)^fatal error: .*(out of memory|can
 
 // RunAlone runs the top-level test name alone under the test binary bin in dir, writing its profile to profile.
 // It reads the test's outcome and elapsed time from the binary's verbose output,
-// and the profile's blocks for a test that passed, or skipped after writing one.
+// and the profile's covered blocks for a test that passed, or skipped after writing one.
+// importPath names the measured package, whose own covered blocks the coverage sets apart.
 // A profile of "" runs the test with no coverage profile, as a binary built without coverage needs, and reads none.
 // A failing test is returned as such, never as an error, and so is a test killed at TestTimeout, marked TimedOut.
 // So is a test ended for passing MemoryLimit, marked MemoryCapped:
 // the kernel killed it, or the run failed with the Go runtime's out-of-memory error in its output.
 // The error reports a binary that did not start, or a passing test whose profile is missing or malformed.
-func (tc Toolchain) RunAlone(bin, dir, profile, name string) (RunResult, error) {
+func (tc Toolchain) RunAlone(bin, dir, profile, importPath, name string) (RunResult, error) {
 	if profile != "" {
 		if err := os.Remove(profile); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return RunResult{}, fmt.Errorf("remove the previous profile: %w", err)
@@ -156,7 +157,7 @@ func (tc Toolchain) RunAlone(bin, dir, profile, name string) (RunResult, error) 
 		return RunResult{}, fmt.Errorf("test %s wrote no coverage profile: %w", name, err)
 	}
 	defer f.Close()
-	if run.Profile, err = ParseProfile(f); err != nil {
+	if run.Coverage, err = ReadCoverage(f, importPath); err != nil {
 		return RunResult{}, fmt.Errorf("test %s: %w", name, err)
 	}
 	return run, nil

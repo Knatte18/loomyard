@@ -17,8 +17,11 @@
 // A test the cap ends comes back marked MemoryCapped, never as an error:
 // a test the kernel killed, or one whose run failed with the Go runtime's out-of-memory error in its output.
 //
-// ParseProfile reads a coverage profile into its blocks.
-// CoveredPositions and PackageBlocks derive from them the block sets a verdict compares.
+// ReadCoverage reads a coverage profile into the block sets a verdict compares:
+// the module-wide set and the measured package's own.
+// It keeps only the covered blocks, each as its index in the profile's block order,
+// so a caller holding one result per test of a package holds no profile of the whole module per test.
+// Indices compare between runs of one coverage binary, whose profiles list the same blocks in the same order.
 //
 // Judge marks a test contained when another judged test of the same run covers each of its covered blocks.
 // It picks the removable set greedily among the contained tests, slowest first.

@@ -11,7 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testcover"
 )
 
@@ -75,10 +78,10 @@ type measuredRun struct {
 	spawn  testcover.SpawnVerdict
 }
 
-// judgePackage classifies the runs of the package at importPath by the blocks of the package's own files.
+// judgePackage classifies the runs of one package by the blocks of the package's own files.
 // It marks as well which of them are contained over every block of the module the runs cover.
 // A test named in keeps carries its keep reason, which changes the report only, never the classification.
-func judgePackage(importPath string, runs []measuredRun, keeps map[string]string) []verdict {
+func judgePackage(runs []measuredRun, keeps map[string]string) []verdict {
 	packageRuns := make([]testcover.Run, len(runs))
 	moduleRuns := make([]testcover.Run, len(runs))
 	for i, m := range runs {
@@ -86,11 +89,11 @@ func judgePackage(importPath string, runs []measuredRun, keeps map[string]string
 			Name:    m.result.Name,
 			Elapsed: m.result.Elapsed,
 			Action:  m.result.Action,
-			Blocks:  testcover.CoveredPositions(m.result.Profile),
+			Blocks:  m.result.Coverage.Module,
 			Spawn:   m.spawn,
 		}
 		packageRuns[i] = moduleRuns[i]
-		packageRuns[i].Blocks = testcover.CoveredPositions(testcover.PackageBlocks(m.result.Profile, importPath))
+		packageRuns[i].Blocks = m.result.Coverage.Package
 	}
 	moduleVerdicts := testcover.Judge(moduleRuns)
 	verdicts := make([]verdict, len(runs))
@@ -236,6 +239,11 @@ func runRedundancy(tags, pkgFlag, outPath string) error {
 			return fmt.Errorf("keep directive: %w", err)
 		}
 	}
+	release, err := holdRedundancyLock()
+	if err != nil {
+		return err
+	}
+	defer release()
 	return withGateSlot(layout.dir, "testtiming -redundancy", func(slotEnv []string, parallel int) error {
 		env, cleanupLym, err := prebuildLym("go", tags, layout.dir, slotEnv, parallel)
 		if err != nil {
@@ -304,6 +312,37 @@ func runRedundancy(tags, pkgFlag, outPath string) error {
 	})
 }
 
+// holdRedundancyLock takes the machine-wide lock of the redundancy mode, waiting while another measurement holds it.
+// Each measurement runs coverage binaries and holds per-test coverage, so two at once can exhaust the machine's memory.
+// It takes the lock before the gate slot, so a waiting measurement holds no slot.
+// The returned release frees the lock.
+func holdRedundancyLock() (release func(), err error) {
+	stateDir, err := standalonestate.UserStateDir()
+	if err != nil {
+		return nil, fmt.Errorf("locate the per-user state directory: %w", err)
+	}
+	dir := filepath.Join(stateDir, lymdirs.TestTimingDirName)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	lockPath := filepath.Join(dir, lymdirs.TestTimingRedundancyLockName)
+	held, acquired, err := lock.TryAcquireWriteLock(lockPath)
+	if err != nil {
+		return nil, err
+	}
+	if !acquired {
+		fmt.Fprintf(os.Stderr, "redundancy: waiting for the redundancy measurement already running on this machine (%s)\n", lockPath)
+		if held, err = lock.AcquireWriteLock(lockPath); err != nil {
+			return nil, err
+		}
+	}
+	return func() {
+		if err := held.Release(); err != nil {
+			fmt.Fprintln(os.Stderr, "redundancy: release the machine-wide lock:", err)
+		}
+	}, nil
+}
+
 // measurePackage builds the package's coverage binary, runs each top-level test alone and classifies the runs.
 // Each run is bounded in time and memory, and a test past either bound counts as failed.
 // A test the spawn scan does not find counts as unclassifiable.
@@ -331,7 +370,7 @@ func measurePackage(layout moduleLayout, tags, importPath, coverpkg, tmp string,
 	runner := testcover.Toolchain{Env: env, TestTimeout: redundancyTestTimeout, MemoryLimit: redundancyTestMemory, Grace: redundancyGrace}
 	runs := make([]measuredRun, 0, len(names))
 	for _, name := range names {
-		result, err := runner.RunAlone(bin, dir, profile, name)
+		result, err := runner.RunAlone(bin, dir, profile, importPath, name)
 		if err != nil {
 			return nil, err
 		}
@@ -341,7 +380,7 @@ func measurePackage(layout moduleLayout, tags, importPath, coverpkg, tmp string,
 		}
 		runs = append(runs, measuredRun{result: result, spawn: spawn})
 	}
-	return judgePackage(importPath, runs, keeps), nil
+	return judgePackage(runs, keeps), nil
 }
 
 // coversModule reports whether targets are every package of the module.

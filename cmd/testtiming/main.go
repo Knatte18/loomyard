@@ -70,8 +70,11 @@
 // and a run whose tags differ from the report's header refuses and writes nothing.
 // A package that fails to list or build keeps its old section,
 // and the run exits 1 after writing the others.
+// One -redundancy run at a time measures on a machine:
+// a second waits on a machine-wide file lock before it takes a gate slot.
 // For each package it runs every top-level test alone through internal/testcover's runner.
 // Each such run is bounded in time and memory, and a test past either bound is listed as failed.
+// Each run keeps only the blocks it covered, so the parent's memory grows with covered blocks, not the module's blocks.
 // The one coverage binary per package is instrumented over the whole module.
 // It judges each test by the blocks of its package's own files:
 // per package it writes the tests whose covered blocks other tests of the package already cover.

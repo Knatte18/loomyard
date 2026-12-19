@@ -102,6 +102,8 @@ func TestRunAlone(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	// The stand-in's one profile block is covered and lies in m/p, the package each run measures.
+	standInCoverage := testcover.Coverage{Module: testcover.BlockSet{0}, Package: testcover.BlockSet{0}}
 	tests := []struct {
 		name string
 		test string
@@ -121,17 +123,13 @@ func TestRunAlone(t *testing.T) {
 		{
 			// The stand-in prints both lines in one write and reports 0.00s, so only stamping each line separates them.
 			name: "ElapsedRunsFromTheRunLineToTheResultLine", test: standInTimed, now: steppingClock(1500 * time.Microsecond),
-			want: testcover.RunResult{Name: standInTimed, Elapsed: 0.0015, Action: testcover.ActionPass, Profile: []testcover.ProfileBlock{
-				{File: "m/p/x.go", StartLine: 3, StartCol: 21, EndLine: 5, EndCol: 2, Statements: 1, Count: 1},
-			}},
+			want: testcover.RunResult{Name: standInTimed, Elapsed: 0.0015, Action: testcover.ActionPass, Coverage: standInCoverage},
 		},
 		{
 			// The stand-in splits its result line across two writes and prints an indented subtest result line before it.
 			// Only the RUN line and the completed top-level result line are stamped, so the clock steps twice.
 			name: "ElapsedStampsOnlyTheRunLineAndTheCompletedTopLevelResultLine", test: standInSplit, now: steppingClock(1500 * time.Microsecond),
-			want: testcover.RunResult{Name: standInSplit, Elapsed: 0.0015, Action: testcover.ActionPass, Profile: []testcover.ProfileBlock{
-				{File: "m/p/x.go", StartLine: 3, StartCol: 21, EndLine: 5, EndCol: 2, Statements: 1, Count: 1},
-			}},
+			want: testcover.RunResult{Name: standInSplit, Elapsed: 0.0015, Action: testcover.ActionPass, Coverage: standInCoverage},
 		},
 		{
 			name: "PassWithNoProfileFlag", test: standInPass, noProfile: true,
@@ -140,25 +138,19 @@ func TestRunAlone(t *testing.T) {
 		{
 			name: "Pass",
 			test: standInPass,
-			want: testcover.RunResult{Name: standInPass, Elapsed: 0.25, Action: testcover.ActionPass, Profile: []testcover.ProfileBlock{
-				{File: "m/p/x.go", StartLine: 3, StartCol: 21, EndLine: 5, EndCol: 2, Statements: 1, Count: 1},
-			}},
+			want: testcover.RunResult{Name: standInPass, Elapsed: 0.25, Action: testcover.ActionPass, Coverage: standInCoverage},
 		},
 		{name: "Fail", test: standInFail, want: testcover.RunResult{Name: standInFail, Elapsed: 0.1, Action: testcover.ActionFail}},
 		{name: "SkipWithoutProfile", test: standInSkip, want: testcover.RunResult{Name: standInSkip, Action: testcover.ActionSkip}},
 		{
 			name: "SkipWithProfile",
 			test: standInSkipProfile,
-			want: testcover.RunResult{Name: standInSkipProfile, Action: testcover.ActionSkip, Profile: []testcover.ProfileBlock{
-				{File: "m/p/x.go", StartLine: 3, StartCol: 21, EndLine: 5, EndCol: 2, Statements: 1, Count: 1},
-			}},
+			want: testcover.RunResult{Name: standInSkipProfile, Action: testcover.ActionSkip, Coverage: standInCoverage},
 		},
 		{name: "PassWithoutProfile", test: standInNoProfile, wantErr: "wrote no coverage profile"},
 		{
 			name: "PassWithinTheTimeout", test: standInPass, timeout: time.Minute,
-			want: testcover.RunResult{Name: standInPass, Elapsed: 0.25, Action: testcover.ActionPass, Profile: []testcover.ProfileBlock{
-				{File: "m/p/x.go", StartLine: 3, StartCol: 21, EndLine: 5, EndCol: 2, Statements: 1, Count: 1},
-			}},
+			want: testcover.RunResult{Name: standInPass, Elapsed: 0.25, Action: testcover.ActionPass, Coverage: standInCoverage},
 		},
 		{
 			// The timeout leaves the stand-in time to start and record its arguments before the kill, even on a loaded machine.
@@ -167,9 +159,7 @@ func TestRunAlone(t *testing.T) {
 		},
 		{
 			name: "PassUnderTheMemoryLimit", test: standInPass, memory: standInMemoryLimit,
-			want: testcover.RunResult{Name: standInPass, Elapsed: 0.25, Action: testcover.ActionPass, Profile: []testcover.ProfileBlock{
-				{File: "m/p/x.go", StartLine: 3, StartCol: 21, EndLine: 5, EndCol: 2, Statements: 1, Count: 1},
-			}},
+			want: testcover.RunResult{Name: standInPass, Elapsed: 0.25, Action: testcover.ActionPass, Coverage: standInCoverage},
 		},
 		{
 			// The stand-in passes by itself once it holds more than the limit, so a cap that does not hold fails the row.
@@ -186,9 +176,7 @@ func TestRunAlone(t *testing.T) {
 			// The test passes and exits, but a child it left holds the output pipe past the grace.
 			// The child outlasts the minute the row allows, so a run that waits on it fails however loaded the machine.
 			name: "ReturnsWithinTheGraceWhileADescendantHoldsTheOutput", test: standInHoldsPipe, timeout: time.Minute, within: time.Minute,
-			want: testcover.RunResult{Name: standInHoldsPipe, Elapsed: 0.25, Action: testcover.ActionPass, Profile: []testcover.ProfileBlock{
-				{File: "m/p/x.go", StartLine: 3, StartCol: 21, EndLine: 5, EndCol: 2, Statements: 1, Count: 1},
-			}},
+			want: testcover.RunResult{Name: standInHoldsPipe, Elapsed: 0.25, Action: testcover.ActionPass, Coverage: standInCoverage},
 		},
 	}
 	for _, tt := range tests {
@@ -201,7 +189,7 @@ func TestRunAlone(t *testing.T) {
 				profile = ""
 			}
 			started := time.Now()
-			got, err := tc.RunAlone(tc.Go, t.TempDir(), profile, tt.test)
+			got, err := tc.RunAlone(tc.Go, t.TempDir(), profile, "m/p", tt.test)
 			if elapsed := time.Since(started); tt.within > 0 && elapsed > tt.within {
 				t.Errorf("RunAlone(%s) took %s; want at most %s, the grace bounding the wait for the output", tt.test, elapsed, tt.within)
 			}

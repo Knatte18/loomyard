@@ -8,29 +8,22 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func blockSet(names ...string) testcover.BlockSet {
-	set := testcover.BlockSet{}
-	for _, n := range names {
-		set[n] = struct{}{}
-	}
-	return set
-}
-
-func passRun(name string, elapsed float64, blocks ...string) testcover.Run {
-	return testcover.Run{Name: name, Elapsed: elapsed, Action: testcover.ActionPass, Blocks: blockSet(blocks...)}
+// passRun returns a passing run covering blocks, which are given ascending.
+func passRun(name string, elapsed float64, blocks ...int32) testcover.Run {
+	return testcover.Run{Name: name, Elapsed: elapsed, Action: testcover.ActionPass, Blocks: testcover.BlockSet(blocks)}
 }
 
 func TestJudge(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	skipped := passRun("Skipped", 0, "b1")
+	skipped := passRun("Skipped", 0, 1)
 	skipped.Action = testcover.ActionSkip
-	failed := passRun("Failed", 1, "b1")
+	failed := passRun("Failed", 1, 1)
 	failed.Action = testcover.ActionFail
-	spawning := passRun("OutOfProcess", 1, "b1")
+	spawning := passRun("OutOfProcess", 1, 1)
 	spawning.Spawn = testcover.SpawnVerdict{OutOfProcess: true}
-	unresolved := passRun("Unresolved", 1, "b1")
+	unresolved := passRun("Unresolved", 1, 1)
 	unresolved.Spawn = testcover.SpawnVerdict{Unresolved: true}
 
 	tests := []struct {
@@ -40,7 +33,7 @@ func TestJudge(t *testing.T) {
 	}{
 		{
 			name: "subset of another test is removable, the superset is not contained",
-			runs: []testcover.Run{passRun("A", 1, "b1", "b2"), passRun("B", 1, "b1", "b2", "b3")},
+			runs: []testcover.Run{passRun("A", 1, 1, 2), passRun("B", 1, 1, 2, 3)},
 			want: []testcover.Verdict{
 				{Name: "A", Contained: true, Removable: true, Covering: []string{"B"}},
 				{Name: "B"},
@@ -48,7 +41,7 @@ func TestJudge(t *testing.T) {
 		},
 		{
 			name: "mutual pair: the slowest is removed and the other kept",
-			runs: []testcover.Run{passRun("C", 2, "b1"), passRun("D", 1, "b1"), passRun("E", 1, "b9")},
+			runs: []testcover.Run{passRun("C", 2, 1), passRun("D", 1, 1), passRun("E", 1, 9)},
 			want: []testcover.Verdict{
 				{Name: "C", Contained: true, Removable: true, Covering: []string{"D"}},
 				{Name: "D", Contained: true, Covering: []string{"C"}},
@@ -58,8 +51,8 @@ func TestJudge(t *testing.T) {
 		{
 			name: "the removable set keeps the superset, whose covering tests come by overlap and skip one that adds nothing",
 			runs: []testcover.Run{
-				passRun("P", 1, "b1", "b2", "b3"), passRun("Q", 1, "b4"),
-				passRun("R", 1, "b1"), passRun("T", 1, "b1", "b2", "b3", "b4"),
+				passRun("P", 1, 1, 2, 3), passRun("Q", 1, 4),
+				passRun("R", 1, 1), passRun("T", 1, 1, 2, 3, 4),
 			},
 			want: []testcover.Verdict{
 				{Name: "P", Contained: true, Removable: true, Covering: []string{"T"}},
@@ -71,7 +64,7 @@ func TestJudge(t *testing.T) {
 		{
 			name: "no blocks, skipped, failed, out-of-process and unresolved tests are never judged and cover nothing",
 			runs: []testcover.Run{
-				passRun("Empty", 1), skipped, failed, spawning, unresolved, passRun("Base", 1, "b1", "b2"),
+				passRun("Empty", 1), skipped, failed, spawning, unresolved, passRun("Base", 1, 1, 2),
 			},
 			want: []testcover.Verdict{
 				{Name: "Empty", Reason: testcover.ReasonNoBlocks},

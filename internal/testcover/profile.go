@@ -1,4 +1,4 @@
-// profile.go parses a Go coverage profile into its blocks and derives the block sets a verdict compares.
+// profile.go reads a Go coverage profile into the compact block sets a verdict compares.
 
 package testcover
 
@@ -7,32 +7,36 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 )
 
-// ProfileBlock is one block line of a Go coverage profile.
-type ProfileBlock struct {
-	// File is the block's file as the profile names it: the package import path joined with the file name.
-	File string
-	// StartLine and StartCol open the block, and EndLine and EndCol close it; columns count bytes from 1.
-	StartLine, StartCol, EndLine, EndCol int
-	Statements                           int
-	Count                                int
+// BlockSet is a set of coverage blocks, each named by its index in its profile's block order, held ascending.
+// Indices compare only between profiles of one coverage binary, which list the same blocks in the same order.
+type BlockSet []int32
+
+// Contains reports whether the set holds block.
+func (s BlockSet) Contains(block int32) bool {
+	_, found := slices.BinarySearch(s, block)
+	return found
 }
 
-// Position returns the block's file with its start and end, the form a profile line names the block by.
-func (b ProfileBlock) Position() string {
-	return fmt.Sprintf("%s:%d.%d,%d.%d", b.File, b.StartLine, b.StartCol, b.EndLine, b.EndCol)
+// Coverage is what one run's profile shows covered.
+// It holds no block the run left uncovered, so a run's memory grows with what it covered, never with the profile.
+type Coverage struct {
+	// Module holds every covered block of the profile.
+	Module BlockSet
+	// Package holds the covered blocks in the files of the measured package itself, not in a package nested below it.
+	Package BlockSet
 }
 
-// BlockSet is a set of block identities compared by equality, such as positions or rendered keys.
-type BlockSet map[string]struct{}
-
-// ParseProfile returns every block of a coverage profile, covered or not, in the profile's order.
+// ReadCoverage reads a coverage profile and keeps only its covered blocks.
+// importPath names the measured package, whose own covered blocks Coverage.Package holds.
 // A line that is not a mode line and does not parse as a block is an error naming the line.
-func ParseProfile(r io.Reader) ([]ProfileBlock, error) {
-	var blocks []ProfileBlock
+func ReadCoverage(r io.Reader, importPath string) (Coverage, error) {
+	var coverage Coverage
+	var index int32
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for sc.Scan() {
@@ -40,58 +44,43 @@ func ParseProfile(r io.Reader) ([]ProfileBlock, error) {
 		if line == "" || strings.HasPrefix(line, "mode:") {
 			continue
 		}
-		block, err := parseProfileLine(line)
+		file, count, err := parseProfileLine(line)
 		if err != nil {
-			return nil, fmt.Errorf("malformed profile line %q: %w", line, err)
+			return Coverage{}, fmt.Errorf("malformed profile line %q: %w", line, err)
 		}
-		blocks = append(blocks, block)
+		if count != 0 {
+			coverage.Module = append(coverage.Module, index)
+			if path.Dir(file) == importPath {
+				coverage.Package = append(coverage.Package, index)
+			}
+		}
+		index++
 	}
-	return blocks, sc.Err()
+	if err := sc.Err(); err != nil {
+		return Coverage{}, err
+	}
+	return coverage, nil
 }
 
-// parseProfileLine parses one `file:startLine.startCol,endLine.endCol statements count` line.
-func parseProfileLine(line string) (ProfileBlock, error) {
+// parseProfileLine parses one `file:startLine.startCol,endLine.endCol statements count` line into its file and count.
+func parseProfileLine(line string) (file string, count int, err error) {
 	fields := strings.Fields(line)
 	if len(fields) != 3 {
-		return ProfileBlock{}, fmt.Errorf("want a position, a statement count and a count, got %d fields", len(fields))
+		return "", 0, fmt.Errorf("want a position, a statement count and a count, got %d fields", len(fields))
 	}
 	cut := strings.LastIndexByte(fields[0], ':')
 	if cut < 0 {
-		return ProfileBlock{}, fmt.Errorf("position %q names no file", fields[0])
+		return "", 0, fmt.Errorf("position %q names no file", fields[0])
 	}
-	block := ProfileBlock{File: fields[0][:cut]}
-	if _, err := fmt.Sscanf(fields[0][cut+1:], "%d.%d,%d.%d", &block.StartLine, &block.StartCol, &block.EndLine, &block.EndCol); err != nil {
-		return ProfileBlock{}, fmt.Errorf("position %q: %w", fields[0], err)
+	var startLine, startCol, endLine, endCol int
+	if _, err := fmt.Sscanf(fields[0][cut+1:], "%d.%d,%d.%d", &startLine, &startCol, &endLine, &endCol); err != nil {
+		return "", 0, fmt.Errorf("position %q: %w", fields[0], err)
 	}
-	var err error
-	if block.Statements, err = strconv.Atoi(fields[1]); err != nil {
-		return ProfileBlock{}, err
+	if _, err := strconv.Atoi(fields[1]); err != nil {
+		return "", 0, err
 	}
-	if block.Count, err = strconv.Atoi(fields[2]); err != nil {
-		return ProfileBlock{}, err
+	if count, err = strconv.Atoi(fields[2]); err != nil {
+		return "", 0, err
 	}
-	return block, nil
-}
-
-// PackageBlocks returns the blocks that lie in the files of the package at importPath itself.
-// It leaves out blocks in a package nested below it.
-func PackageBlocks(blocks []ProfileBlock, importPath string) []ProfileBlock {
-	var own []ProfileBlock
-	for _, b := range blocks {
-		if path.Dir(b.File) == importPath {
-			own = append(own, b)
-		}
-	}
-	return own
-}
-
-// CoveredPositions returns the positions of the blocks with a non-zero count.
-func CoveredPositions(blocks []ProfileBlock) BlockSet {
-	covered := BlockSet{}
-	for _, b := range blocks {
-		if b.Count != 0 {
-			covered[b.Position()] = struct{}{}
-		}
-	}
-	return covered
+	return fields[0][:cut], count, nil
 }

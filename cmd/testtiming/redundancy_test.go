@@ -13,20 +13,19 @@ func TestJudgePackage(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	covered := func(file string, line int) testcover.ProfileBlock {
-		return testcover.ProfileBlock{File: file, StartLine: line, StartCol: 1, EndLine: line, EndCol: 2, Statements: 1, Count: 1}
+	run := func(name string, elapsed float64, module, own testcover.BlockSet) measuredRun {
+		coverage := testcover.Coverage{Module: module, Package: own}
+		return measuredRun{result: testcover.RunResult{Name: name, Elapsed: elapsed, Action: testcover.ActionPass, Coverage: coverage}}
 	}
-	run := func(name string, elapsed float64, blocks ...testcover.ProfileBlock) measuredRun {
-		return measuredRun{result: testcover.RunResult{Name: name, Elapsed: elapsed, Action: testcover.ActionPass, Profile: blocks}}
-	}
-	// TestNarrow's package blocks are a subset of TestWide's, and its one block in m/q is its own.
-	// TestFixtureOnly covers blocks of m/q alone, so it covers nothing of its package.
+	// Blocks 0 and 1 lie in the package's own files, and blocks 2 to 4 in another package's.
+	// TestNarrow's package blocks are a subset of TestWide's, and its one block of the other package is its own.
+	// TestFixtureOnly covers blocks of the other package alone, so it covers nothing of its package.
 	runs := []measuredRun{
-		run("TestNarrow", 2, covered("m/p/x.go", 1), covered("m/q/y.go", 1)),
-		run("TestWide", 1, covered("m/p/x.go", 1), covered("m/p/x.go", 2), covered("m/q/y.go", 2)),
-		run("TestFixtureOnly", 1, covered("m/q/y.go", 3)),
+		run("TestNarrow", 2, testcover.BlockSet{0, 2}, testcover.BlockSet{0}),
+		run("TestWide", 1, testcover.BlockSet{0, 1, 3}, testcover.BlockSet{0, 1}),
+		run("TestFixtureOnly", 1, testcover.BlockSet{4}, nil),
 	}
-	got := judgePackage("m/p", runs, map[string]string{"TestWide": "pins the order"})
+	got := judgePackage(runs, map[string]string{"TestWide": "pins the order"})
 	want := []verdict{
 		{name: "TestNarrow", candidate: true, removable: true, covering: []string{"TestWide"}},
 		{name: "TestWide", keep: "pins the order"},
@@ -44,10 +43,10 @@ func TestJudgePackage(t *testing.T) {
 	// TestSmall's only block is also TestBig's, so it is contained in the package and in the module.
 	// Its keep reason leaves the classification as it is.
 	containedRuns := []measuredRun{
-		run("TestSmall", 2, covered("m/p/x.go", 1)),
-		run("TestBig", 1, covered("m/p/x.go", 1), covered("m/p/x.go", 2), covered("m/q/y.go", 1)),
+		run("TestSmall", 2, testcover.BlockSet{0}, testcover.BlockSet{0}),
+		run("TestBig", 1, testcover.BlockSet{0, 1, 2}, testcover.BlockSet{0, 1}),
 	}
-	gotContained := judgePackage("m/p", containedRuns, map[string]string{"TestSmall": "pins the error text"})
+	gotContained := judgePackage(containedRuns, map[string]string{"TestSmall": "pins the error text"})
 	wantContained := []verdict{
 		{name: "TestSmall", candidate: true, removable: true, covering: []string{"TestBig"}, moduleContained: true, keep: "pins the error text"},
 		{name: "TestBig"},

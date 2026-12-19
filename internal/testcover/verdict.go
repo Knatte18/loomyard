@@ -50,16 +50,16 @@ type Verdict struct {
 // The removable set is a greedy pass over the contained tests, slowest first, then by name.
 // It re-checks each contained test against the tests still kept.
 func Judge(runs []Run) []Verdict {
-	counts := map[string]int{}
+	counts := map[int32]int{}
 	for _, r := range runs {
 		if notJudgedReason(r) == "" {
-			for b := range r.Blocks {
+			for _, b := range r.Blocks {
 				counts[b]++
 			}
 		}
 	}
 	covered := func(r Run) bool {
-		for b := range r.Blocks {
+		for _, b := range r.Blocks {
 			if counts[b] < 2 {
 				return false
 			}
@@ -90,7 +90,7 @@ func Judge(runs []Run) []Verdict {
 			continue
 		}
 		out[i].Removable = true
-		for b := range runs[i].Blocks {
+		for _, b := range runs[i].Blocks {
 			counts[b]--
 		}
 	}
@@ -135,8 +135,8 @@ func coveringTests(self int, runs []Run, inPool func(int) bool) []string {
 			continue
 		}
 		n := 0
-		for b := range runs[self].Blocks {
-			if _, ok := r.Blocks[b]; ok {
+		for _, b := range runs[self].Blocks {
+			if r.Blocks.Contains(b) {
 				n++
 			}
 		}
@@ -151,8 +151,8 @@ func coveringTests(self int, runs []Run, inPool func(int) bool) []string {
 		return runs[overlaps[a].idx].Name < runs[overlaps[b].idx].Name
 	})
 
-	remaining := map[string]struct{}{}
-	for b := range runs[self].Blocks {
+	remaining := map[int32]struct{}{}
+	for _, b := range runs[self].Blocks {
 		remaining[b] = struct{}{}
 	}
 	var names []string
@@ -162,7 +162,7 @@ func coveringTests(self int, runs []Run, inPool func(int) bool) []string {
 		}
 		hit := false
 		for b := range remaining {
-			if _, ok := runs[o.idx].Blocks[b]; ok {
+			if runs[o.idx].Blocks.Contains(b) {
 				delete(remaining, b)
 				hit = true
 			}

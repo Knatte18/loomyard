@@ -119,6 +119,8 @@ and its start is refused when a write grant covers the directory that holds that
   The record names the task head whose editor and direnv autorun files the operator approved for landing,
   so a confined session must not forge it.
   No teardown deletes it: it approves only files as the operator saw them, so a later task in the same anchor gains nothing.
+- The test timing directory `lymdirs.TestTimingDirName` holds the lock `lymdirs.TestTimingRedundancyLockName`,
+  which one redundancy measurement of the machine holds at a time, whichever hub or checkout it runs from.
 - The host-private directory `lymdirs.LymHostDirName` holds one directory per hub, named by `standalonestate.Hash8` of the hub's path,
   and in it one private directory per host git operation, such as the index copy of a stage.
   A confined session does not write it.

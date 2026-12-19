@@ -351,6 +351,13 @@ const HostWaitDirName = "host-wait"
 // The record holds the server's token, so the files are its owner's alone.
 const HubViewDirName = "hub-view"
 
+// TestTimingDirName is the directory under the per-user lym state directory of the test timing tool's machine-wide locks.
+const TestTimingDirName = "testtiming"
+
+// TestTimingRedundancyLockName is the lock in that directory.
+// One redundancy measurement of the machine holds it at a time.
+const TestTimingRedundancyLockName = "redundancy.lock"
+
 // PeerPortFirst is the lowest loopback port the peer record pins for a hub a peer sends work from.
 const PeerPortFirst = netdirs.PeerPortFirst
 
