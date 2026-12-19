@@ -154,6 +154,8 @@ func TestReplaceListener(t *testing.T) {
 		{"AnotherConfigWithNoActiveRun", func(f *farmcore.ReplaceFacts) { f.ServesConfig = false }, farmcore.ReplaceEndAndStart},
 		{"TheOldBinaryWithAnActiveRun", func(f *farmcore.ReplaceFacts) { f.RecordedBinary, f.ActiveRuns = "old", 1 }, farmcore.ReplaceLeave},
 		{"AnotherAddressWithAnActiveRun", func(f *farmcore.ReplaceFacts) { f.ServesConfig, f.ActiveRuns = false, 1 }, farmcore.ReplaceLeave},
+		{"AFarmAwaitingTheReleaseWithNoActiveRun", func(f *farmcore.ReplaceFacts) { f.AwaitsOwnRelease = true }, farmcore.ReplaceEndAndStart},
+		{"AFarmAwaitingTheReleaseWithAnActiveRun", func(f *farmcore.ReplaceFacts) { f.AwaitsOwnRelease, f.ActiveRuns = true, 1 }, farmcore.ReplaceLeave},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

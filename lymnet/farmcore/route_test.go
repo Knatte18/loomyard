@@ -21,11 +21,23 @@ func TestDecideRoute(t *testing.T) {
 	refused := func(name string, pastGrace bool) farmcore.PeerStanding {
 		return farmcore.PeerStanding{Name: name, Refused: true, RefusedPastGrace: pastGrace}
 	}
+	awaitsRelease := func(name string) farmcore.PeerStanding {
+		return farmcore.PeerStanding{Name: name, Refused: true, RefusedPastGrace: true, AwaitsRelease: true}
+	}
 	tests := []struct {
 		name  string
 		facts farmcore.RouteFacts
 		want  farmcore.RouteDecision
 	}{
+		{"AFarmHostReleaseGateRunsHereWhileEveryPeerLacksOnlyTheReleaseItPrecedes",
+			farmcore.RouteFacts{FarmAsked: true, ReleaseGate: true, Peers: []farmcore.PeerStanding{awaitsRelease("septim"), awaitsRelease("osl46")}},
+			farmcore.RouteDecision{Route: farmcore.RouteHere, LocalCandidate: true}},
+		{"AFarmHostReleaseGateFailsWhenAnotherPeerIsDownForAnotherCause",
+			farmcore.RouteFacts{FarmAsked: true, ReleaseGate: true, Peers: []farmcore.PeerStanding{awaitsRelease("septim"), refused("osl46", true)}},
+			farmcore.RouteDecision{Route: farmcore.RouteFail, Unable: []string{"septim", "osl46"}}},
+		{"AFarmHostCallOfAnotherGateKeyFailsThoughEveryPeerLacksOnlyTheRelease",
+			farmcore.RouteFacts{FarmAsked: true, Peers: []farmcore.PeerStanding{awaitsRelease("septim")}},
+			farmcore.RouteDecision{Route: farmcore.RouteFail, Unable: []string{"septim"}}},
 		{"ConnectedPeersAreWeighedBesideThisMachine",
 			farmcore.RouteFacts{Peers: []farmcore.PeerStanding{up("septim"), {Name: "osl46"}, up("tarn")}},
 			farmcore.RouteDecision{Route: farmcore.RouteWeigh, Candidates: []string{"septim", "tarn"}, LocalCandidate: true}},

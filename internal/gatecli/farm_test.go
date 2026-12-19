@@ -5,6 +5,7 @@ package gatecli
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -33,6 +34,7 @@ import (
 	"github.com/Knatte18/lymnet/farmcore"
 	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmwire"
+	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
@@ -730,6 +732,50 @@ func TestListenerLeaserFarm_AConnectedFarmThatTakesNoRunIsRefused(t *testing.T) 
 		if got := e.decideRoute([]peerFarm{{peer: "farm-b", err: err}}, map[string]string{}, "", 0); got.Route != farmcore.RouteWait {
 			t.Errorf("decideRoute() of a farm-first run, cause %v old and updating %v = route %d over %v; want it to wait",
 				down.age, down.updating, got.Route, err)
+		}
+	}
+
+	// A farm-host call of the release gate runs here while its peer lacks only the release of this machine's lym.
+	// A farm-host call of any other key still fails.
+	record.Farms[0] = farmlisten.Farm{Machine: "farm-one", Peer: "farm-b", Slots: 2, Since: time.Now().Add(-time.Hour),
+		BuildDown: "the farm runs another build", AwaitsOwnRelease: true}
+	if err := state.WriteJSON(paths.State, paths.State+".lock", record); err != nil {
+		t.Fatal(err)
+	}
+	_, err = listenerLeaser{location: location, peer: "farm-b", now: time.Now}.Farm()
+	for gate, want := range map[string]farmcore.Route{gateslot.ReleaseGateKey: farmcore.RouteHere, "verify": farmcore.RouteFail} {
+		e := &execution{placeOn: beamsetting.GateHostFarm, request: testRequest{gate: gate}}
+		if got := e.decideRoute([]peerFarm{{peer: "farm-b", err: err}}, map[string]string{}, "", 0); got.Route != want {
+			t.Errorf("decideRoute() of a farm-host call of the %q key = route %d over %v; want %d", gate, got.Route, err, want)
+		}
+	}
+
+	// A replacing start ends a listener of the installed build while a further peer's farm awaits that build's release.
+	token := make([]byte, farmTokenBytes)
+	if err := os.WriteFile(farmTokenPath(location), []byte(hex.EncodeToString(token)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lym := filepath.Join(dir, "lym")
+	if err := os.WriteFile(lym, []byte("the installed lym"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	record.TokenSHA256 = farmlisten.TokenDigest(token)
+	if record.BinarySHA256, err = lymrelease.FileSHA256(lym); err != nil {
+		t.Fatal(err)
+	}
+	cfg := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true, Listen: record.Address}}
+	for _, further := range []struct {
+		awaits bool
+		want   farmcore.Replace
+	}{{true, farmcore.ReplaceEndAndStart}, {false, farmcore.ReplaceStart}} {
+		record.Farms[0].AwaitsOwnRelease = false
+		record.Others = []farmlisten.Link{{Peer: "farm-c", Farms: []farmlisten.Farm{{Machine: "farm-two", AwaitsOwnRelease: further.awaits}}}}
+		if err := state.WriteJSON(paths.State, paths.State+".lock", record); err != nil {
+			t.Fatal(err)
+		}
+		got, err := decideListenerReplace(location, cfg, farmcore.PeerChoice{}, func() (string, error) { return lym, nil })
+		if err != nil || got != further.want {
+			t.Errorf("decideListenerReplace() with a further farm awaiting the release %v = %d, %v; want %d", further.awaits, got, err, further.want)
 		}
 	}
 }

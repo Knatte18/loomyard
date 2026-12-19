@@ -1,6 +1,7 @@
 // farmchoice.go waits for a tier run's slots on the machine expected to finish it first.
 // The candidates are this machine and every connected peer of the hub.
 // A call whose host is farm, or a hub whose language row this machine keeps off, has the peers alone.
+// The one exception is a farm-host release gate call while every listed peer lacks only the release it precedes.
 // It weighs them before it waits and once a second while it waits, and moves the wait when another gets ahead.
 
 package gatecli
@@ -70,6 +71,8 @@ type farmRefusal struct {
 	cause string
 	// updating says the cause is an update or a deploy under way.
 	updating bool
+	// awaitsRelease says the cause's one lack is a release of this machine's own lym, which this machine has yet to sign.
+	awaitsRelease bool
 }
 
 // Error implements error with the refusal's cause.
@@ -146,7 +149,13 @@ func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time
 	case decision.Route == farmcore.RouteFail:
 		return e.failPlacement(run, farms, failed, decision)
 	case decision.Route == farmcore.RouteHere:
-		return placement{cause: farmsCause(farms)}
+		cause := farmsCause(farms)
+		// A call whose host is farm runs here only as a release gate whose every peer lacks just the release it precedes.
+		if e.farmPinned() {
+			cause = fmt.Sprintf("the call runs the gate of %s, and every listed peer lacks only the release its pass lets this machine sign: %s",
+				gateslot.ReleaseGateKeyName(), cause)
+		}
+		return placement{cause: cause}
 	}
 	dependencies, cause := e.farmDependencies(run)
 	if cause != "" {
@@ -302,8 +311,9 @@ func pendingFarm(farm peerFarm) bool {
 	return errors.Is(farm.err, errFarmExpected) || errors.Is(farm.err, errListenerPending) || errors.As(farm.err, &refusal)
 }
 
-// noLocalCandidate reports whether this machine is no candidate for the call's tier runs:
+// noLocalCandidate reports whether the call's tier runs wait for a peer rather than weigh this machine:
 // the hub's row is kept off it, or the call's host is farm.
+// A farm-host release gate call still runs here while every listed peer lacks only the release of this machine's own lym.
 func (e *execution) noLocalCandidate() bool {
 	return len(e.keptOff) > 0 || e.farmPinned()
 }
@@ -405,16 +415,18 @@ func (e *execution) decideRoute(farms []peerFarm, failed map[string]string, keep
 			if refusal.updating {
 				grace = farmcore.FarmFirstWait
 			}
-			standing.Refused, standing.RefusedPastGrace = true, now.Sub(refusal.since) > grace
+			standing.Refused, standing.RefusedPastGrace, standing.AwaitsRelease = true, now.Sub(refusal.since) > grace, refusal.awaitsRelease
 		}
 		standings = append(standings, standing)
 	}
 	return farmcore.DecideRoute(farmcore.RouteFacts{
-		KeptOff: len(e.keptOff) > 0, FarmAsked: e.farmPinned(), FarmFirst: e.farmFirst(), Waited: waited, Peers: standings,
+		KeptOff: len(e.keptOff) > 0, FarmAsked: e.farmPinned(), FarmFirst: e.farmFirst(),
+		ReleaseGate: e.request.gate == gateslot.ReleaseGateKey, Waited: waited, Peers: standings,
 	})
 }
 
-// farmPinned reports whether the call's host is farm, so its runs wait for a peer and never run here.
+// farmPinned reports whether the call's host is farm, so its runs wait for a peer.
+// The exception is a release gate call while every listed peer lacks only the release of this machine's own lym.
 // An upkeep call with no --host is not: its runs go to a peer while one is up, and run here otherwise.
 func (e *execution) farmPinned() bool {
 	return e.placeOn == beamsetting.GateHostFarm && !upkeepOnFarm(e.request)

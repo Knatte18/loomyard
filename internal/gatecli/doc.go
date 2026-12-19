@@ -479,6 +479,9 @@
 // `lym gate farm replace-listener` brings the hub's farm listener onto the installed `lym` and the farm's config.
 // It replaces a live listener of another binary, listen address, token or SSH destination that records no active run.
 // One with an active run it leaves to drain, so no run in flight is cut.
+// It also replaces a listener that records a farm lacking only a release of this machine's own `lym`,
+// so the farm connects again and is offered that release.
+// Such a listener with an active run it leaves as it is, and that farm is offered the release at its next connection.
 //
 // # Hub resolution
 //

@@ -97,6 +97,8 @@ type ReplaceFacts struct {
 	InstalledBinary string
 	// ActiveRuns is how many runs the live listener relays.
 	ActiveRuns int
+	// AwaitsOwnRelease says the live listener records a farm that lacks only a release of this machine's own lym.
+	AwaitsOwnRelease bool
 }
 
 // Replace is what a replacing start of the farm listener does.
@@ -110,18 +112,20 @@ const (
 	ReplaceStart
 	// ReplaceEndAndStart ends the live listener and starts another.
 	ReplaceEndAndStart
-	// ReplaceLeave leaves the live listener to drain and starts none.
+	// ReplaceLeave leaves the live listener as it is and starts none.
 	ReplaceLeave
 )
 
 // ReplaceListener returns what a replacing start of a hub's farm listener does.
 // A live listener is replaced when it runs another binary than the installed one or serves another config.
-// One with an active run is left instead, since it holds the hub's address and forward until it drains.
+// So is one that records a farm awaiting a release of this machine's own lym.
+// A listener offers a farm the held release only when the farm connects.
+// One with an active run is left instead, so no run in flight is cut.
 func ReplaceListener(facts ReplaceFacts) Replace {
 	switch {
 	case !facts.FarmOn:
 		return ReplaceNothing
-	case !facts.Live, facts.ServesConfig && facts.RecordedBinary == facts.InstalledBinary:
+	case !facts.Live, facts.ServesConfig && facts.RecordedBinary == facts.InstalledBinary && !facts.AwaitsOwnRelease:
 		return ReplaceStart
 	case facts.ActiveRuns > 0:
 		return ReplaceLeave

@@ -387,6 +387,9 @@ it installs only a release the trusted key signed, and runs nothing else.
 
 A peer whose `lym` is another build than the sender's takes none of its runs until a release has made the two alike.
 The sender's gate runs then go to another peer or stay on its own machine, and `lym gate status` names both builds.
+Under `beam.gate_host: farm` such runs fail, bar one call: the release gate a deploy runs before it signs a release.
+That call runs on the sender's machine while every listed peer lacks only the release of the sender's own `lym`,
+since that release is signed once the call passes, and the listeners the deploy restarts then carry it to the peers.
 
 On a farm-user machine the link reaches the farm user's server, never the operator's own `lym`.
 That `lym` takes releases over the links of the operator's own hubs there.

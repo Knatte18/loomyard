@@ -191,15 +191,25 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 		}
 	})
 
+	// signing returns a production machine that signs releases with signer and holds no release.
+	signing := func(t *testing.T) lymrelease.Machine {
+		t.Helper()
+		machine := netkit.Machine(t, path)
+		netkit.OwnKey(t, machine, signer)
+		return machine
+	}
 	sentNothing := []struct {
 		name    string
 		machine func(t *testing.T) lymrelease.Machine
 		lacking string
+		// awaitsOwn says the farm is to be marked as lacking only a release of this hub's own lym.
+		awaitsOwn bool
 	}{
 		{
 			"AFarmThatTakesNoReleasesIsSentNothingWithoutOne",
 			func(t *testing.T) lymrelease.Machine { return netkit.Machine(t, path) },
 			"this machine holds no verified release",
+			false,
 		},
 		{
 			"AFarmThatTakesNoReleasesIsSentNothingByADevBuild",
@@ -209,6 +219,13 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 				return machine
 			},
 			"dev build",
+			false,
+		},
+		{
+			"AFarmThatTakesNoReleasesAwaitsTheReleaseOfASigningMachinesOwnBuild",
+			signing,
+			"this machine holds no verified release",
+			true,
 		},
 	}
 	for _, tt := range sentNothing {
@@ -219,7 +236,10 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 
 			conn := greetAs(t, opts.Addr, helloOf(otherBuild))
 
-			waitState(t, opts.Paths, buildDownNaming("build "+otherBuild[:12], "build "+build[:12], tt.lacking))
+			record := waitState(t, opts.Paths, buildDownNaming("build "+otherBuild[:12], "build "+build[:12], tt.lacking))
+			if got := record.Farms[0].AwaitsOwnRelease; got != tt.awaitsOwn {
+				t.Errorf("AwaitsOwnRelease = %v; want %v", got, tt.awaitsOwn)
+			}
 			stop()
 			if frame, err := farmkit.Receive(t, conn); err == nil {
 				t.Errorf("frame after the candidates = type %d; want none", frame.Type)
@@ -373,17 +393,47 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 		})
 	}
 
-	t.Run("ADevBuildPushesNothingAndIsNamed", func(t *testing.T) {
-		t.Parallel()
-		machine, _ := receiving(t)
-		machine.Production = false
-		opts, stop := start(t, path, &machine)
+	pushedNothing := []struct {
+		name    string
+		machine func(t *testing.T) lymrelease.Machine
+		// running is the serial of the release the farm runs.
+		running uint64
+		lacking string
+		// serial is the release the listener reports holding.
+		serial uint64
+		// awaitsOwn says the farm is to be marked as lacking only a release of this hub's own lym.
+		awaitsOwn bool
+	}{
+		{"ADevBuildPushesNothingAndIsNamed",
+			func(t *testing.T) lymrelease.Machine {
+				machine, _ := receiving(t)
+				machine.Production = false
+				return machine
+			}, 0, "dev build", 5, false},
+		{"ASigningMachineWhoseLymIsNoReleaseYetAwaitsTheReleaseOfIt", signing, 3, "this machine holds no verified release", 0, true},
+		{"ASigningMachineOnItsReleaseAwaitsNoReleaseOfAFarmThatRunsANewerOne",
+			func(t *testing.T) lymrelease.Machine {
+				machine := signing(t)
+				ref, tar := netkit.Plugin(t, "the plugin of the release")
+				netkit.Hold(t, machine, netkit.Release(t, signer, 5, "c0ffee", path, ref, tar), tar)
+				return machine
+			}, 7, "this machine's release is not newer than the farm's", 5, false},
+	}
+	for _, tt := range pushedNothing {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			machine := tt.machine(t)
+			opts, stop := start(t, path, &machine)
 
-		conn := greetAs(t, opts.Addr, releasesHello(otherBuild, 0))
+			conn := greetAs(t, opts.Addr, releasesHello(otherBuild, tt.running))
 
-		waitState(t, opts.Paths, buildDownNaming("dev build"))
-		requireNothingPushed(t, conn, stop, 5)
-	})
+			record := waitState(t, opts.Paths, buildDownNaming(tt.lacking))
+			if got := record.Farms[0].AwaitsOwnRelease; got != tt.awaitsOwn {
+				t.Errorf("AwaitsOwnRelease = %v; want %v", got, tt.awaitsOwn)
+			}
+			requireNothingPushed(t, conn, stop, tt.serial)
+		})
+	}
 
 	t.Run("AFarmOfThisBuildIsSentTheProvision", func(t *testing.T) {
 		t.Parallel()

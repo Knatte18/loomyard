@@ -247,6 +247,10 @@ type Farm struct {
 	// BuildDown says why a farm of another build than the hub's lym takes no run, with the way forward.
 	// It is apart from Down, which every provision state of the farm rewrites.
 	BuildDown string `json:"build_down,omitempty"`
+	// AwaitsOwnRelease says BuildDown's one lack is a release of this hub's own lym:
+	// that lym is a production build this machine signs releases of and holds no release of yet.
+	// The release its deploy signs next is then the one the farm takes.
+	AwaitsOwnRelease bool `json:"awaits_own_release,omitempty"`
 	// DownSince is when Down or BuildDown was set while both were empty, and zero while both are empty.
 	DownSince time.Time `json:"down_since,omitzero"`
 	// Updating says Down is for an update or a deploy under way, which ends with the farm's next connection.

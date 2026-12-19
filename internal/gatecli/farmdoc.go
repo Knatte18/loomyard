@@ -232,6 +232,9 @@
 // auto weighs every candidate, and local never asks the farm nor starts its listener.
 // farm waits on the connected peers alone.
 // With none connected or expected, it fails, naming each peer's cause and the way forward.
+// A call of the `gateslot.ReleaseGateKey` key runs here instead while every listed peer lacks only one release.
+// That is the release of this machine's own lym, which a deploy signs once the call passes.
+// The listeners the deploy restarts then carry the release to the peers.
 // farm-first sends a tier run, tier0 included, to the first peer with free slots for it, with no weighing.
 // Its queue report then shows those slots free, no hold and no request queued ahead of the run.
 // Otherwise farm-first weighs the candidates as auto does.

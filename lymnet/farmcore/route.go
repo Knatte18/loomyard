@@ -33,6 +33,9 @@ type PeerStanding struct {
 	Refused bool
 	// RefusedPastGrace says that refusal has stood longer than a run waits out a cause of its kind.
 	RefusedPastGrace bool
+	// AwaitsRelease says that refusal's one cause is the farm's lack of a release of this machine's own lym.
+	// This machine signs that release only once its release gate passes.
+	AwaitsRelease bool
 	// Failed says a lease request of the run on the peer already failed, so the run tries another candidate.
 	Failed bool
 }
@@ -42,9 +45,12 @@ type RouteFacts struct {
 	// KeptOff says this machine keeps the hub's language row off itself.
 	KeptOff bool
 	// FarmAsked says the call's host is farm, so the run waits for a peer whatever the finishes.
+	// A release gate run is the exception while every listed peer lacks only the release of this machine's own lym.
 	FarmAsked bool
 	// FarmFirst says the call's host is farm-first, so the run waits for a peer within FarmFirstWait.
 	FarmFirst bool
+	// ReleaseGate says the call is the release gate a deploy runs before it signs the release of this machine's lym.
+	ReleaseGate bool
 	// Waited is how long the run has already waited for a peer.
 	Waited time.Duration
 	// Peers are the hub's live peers in gate.farm.peers order.
@@ -86,6 +92,8 @@ type RouteDecision struct {
 // DecideRoute returns the way a tier run goes among this machine and the hub's listed peers.
 // The candidates are the peers that are up and have not failed the run.
 // This machine is a candidate unless the hub's row is kept off it or the call's host is farm.
+// A farm-host release gate run has it as a candidate while every listed peer refuses only for lack of the release:
+// that release is signed once the run passes, so no peer could take the run before it.
 // Nor is it while a peer that failed the run leaves another candidate, so the next peer is tried before this machine.
 // A run with no local candidate and no peer to weigh waits while a peer is expected to dial.
 // It also waits while a peer's refusal is not past its grace,
@@ -103,7 +111,8 @@ func DecideRoute(facts RouteFacts) RouteDecision {
 			decision.Candidates = append(decision.Candidates, peer.Name)
 		}
 	}
-	decision.LocalCandidate = !facts.KeptOff && !facts.FarmAsked && (!failedAny || len(decision.Candidates) == 0)
+	pinned := facts.FarmAsked && !awaitsOnlyTheRelease(facts)
+	decision.LocalCandidate = !facts.KeptOff && !pinned && (!failedAny || len(decision.Candidates) == 0)
 	if len(decision.Candidates) > 0 {
 		decision.Route = RouteWeigh
 		return decision
@@ -128,6 +137,14 @@ func DecideRoute(facts RouteFacts) RouteDecision {
 		decision.Route = RouteFail
 	}
 	return decision
+}
+
+// awaitsOnlyTheRelease reports whether facts are of a release gate run that every listed peer refuses.
+// Each must refuse only for lack of the release the run precedes.
+func awaitsOnlyTheRelease(facts RouteFacts) bool {
+	return facts.ReleaseGate && len(facts.Peers) > 0 && !slices.ContainsFunc(facts.Peers, func(peer PeerStanding) bool {
+		return !peer.Refused || !peer.AwaitsRelease
+	})
 }
 
 // MoveMargin is the share of the current candidate's finish that another's must undercut to take the run from it.

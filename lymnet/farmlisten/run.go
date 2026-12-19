@@ -22,7 +22,7 @@ import (
 // ErrRunning says another listener holds the hub's listener lock.
 var ErrRunning = errors.New("farmlisten: the hub's farm listener is already running")
 
-// ReplaceListenerVerb names the verb under `lym gate farm` that replaces a listener of another lym binary.
+// ReplaceListenerVerb names the verb under `lym gate farm` that brings a hub's listener onto the installed lym.
 const ReplaceListenerVerb = "replace-listener"
 
 // Options is what one listener works with.

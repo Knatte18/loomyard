@@ -121,7 +121,8 @@ func (l listenerLeaser) Farm() (farmView, error) {
 			machine, record.Farms[0].Peer, l.peer, l.peer, machine)
 	case record.Farms[0].ReleaseDown == "" && (record.Farms[0].BuildDown != "" || record.Farms[0].Down != ""):
 		since := cmp.Or(record.Farms[0].DownSince, record.Farms[0].Since)
-		return farmView{}, &farmRefusal{since: since, cause: record.DownReason(live), updating: record.Farms[0].Updating}
+		return farmView{}, &farmRefusal{since: since, cause: record.DownReason(live), updating: record.Farms[0].Updating,
+			awaitsRelease: record.Farms[0].AwaitsOwnRelease && record.Farms[0].Down == ""}
 	case record.Queue != nil && record.Queue.Refusal != "":
 		return farmView{}, &farmRefusal{since: record.RefusedSince, cause: record.DownReason(live)}
 	}

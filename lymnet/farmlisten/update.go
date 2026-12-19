@@ -53,7 +53,7 @@ func (h *hub) update(held *heldFarm, hello farmwire.Hello) bool {
 		return false
 	}
 	if h.opts.Release != nil && !h.opts.Release.Production {
-		h.markBuildDown(held, buildCause(hello.BuildID, own, lymrelease.DevBuildCause))
+		h.markBuildDown(held, buildCause(hello.BuildID, own, lymrelease.DevBuildCause), false)
 		return true
 	}
 	var manifest lymrelease.Manifest
@@ -64,7 +64,7 @@ func (h *hub) update(held *heldFarm, hello farmwire.Hello) bool {
 		}
 	}
 	if !holds || manifest.LymSHA256 == hello.BuildID {
-		h.markBuildDown(held, buildCause(hello.BuildID, own, noHeldRelease))
+		h.markBuildDown(held, buildCause(hello.BuildID, own, noHeldRelease), awaitsOwnRelease(h.opts.Release, holds, manifest, own))
 		return true
 	}
 	h.markUpdating(held, fmt.Sprintf("the farm runs lym build %s and this hub's is build %s; "+
@@ -230,8 +230,25 @@ func (h *hub) report(held *heldFarm, hello farmwire.Hello, own string) bool {
 	case hello.ReleaseRunning == 0:
 		lacking = "the farm runs no verified release"
 	}
-	h.markBuildDown(held, buildCause(hello.BuildID, own, lacking))
+	// A farm with a pin or refusal cause lacks more than the release.
+	h.markBuildDown(held, buildCause(hello.BuildID, own, lacking), !otherPin && !refused && awaitsOwnRelease(machine, holds, manifest, own))
 	return true
+}
+
+// awaitsOwnRelease reports whether a farm of another build than own lacks only a release of own.
+// That holds on a production machine that signs releases and holds none whose lym is own:
+// own is then a build its deploy has yet to sign, and the release it signs is the one the farm takes next.
+// holds and manifest are the verified release machine holds; machine is nil on a listener that takes no releases.
+func awaitsOwnRelease(machine *lymrelease.Machine, holds bool, manifest lymrelease.Manifest, own string) bool {
+	if machine == nil || !machine.Production || holds && manifest.LymSHA256 == own {
+		return false
+	}
+	trust, linked, err := lymrelease.Trusted(machine.Dirs)
+	if err != nil {
+		netlog.Warn("farmlisten: the release trust is not read", "err", err)
+		return false
+	}
+	return linked && trust.Own
 }
 
 // repin sends held's farm the repin asked, when a start of the hub's farm left the mark that asks for one.
@@ -313,10 +330,11 @@ func (h *hub) markUpdating(held *heldFarm, cause string) {
 }
 
 // markBuildDown records cause as why held's farm, of another build, takes no run of this hub.
-func (h *hub) markBuildDown(held *heldFarm, cause string) {
+// awaitsOwn says the cause's one lack is a release of this hub's own lym, which this machine has yet to sign.
+func (h *hub) markBuildDown(held *heldFarm, cause string, awaitsOwn bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	held.farm.BuildDown, held.farm.Updating = cause, false
+	held.farm.BuildDown, held.farm.AwaitsOwnRelease, held.farm.Updating = cause, awaitsOwn, false
 	h.recordHeld(held)
 }
 

@@ -4,7 +4,7 @@
 // That machine is the hub's chosen peer, or the one the calling machine is paired with.
 // It also decides whether `lym gate farm listen` serves and whether a running listener drains.
 // It decides as well what the end of a farm attempt makes of its tier run.
-// It decides what a replacing start of the listener does: start it, end and start it, or leave it to drain.
+// It decides what a replacing start of the listener does: start it, end and start it, or leave it as it is.
 // It decides which approved peers are live for a hub, the first of them being the one its farm paths go to.
 // A peer that serves as its own user can be live.
 // It decides whether a server admits a peer's lease, a lease of a language row the machine keeps off itself refused.

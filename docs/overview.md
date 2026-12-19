@@ -1417,6 +1417,9 @@ User-facing modules each get one `lym <module>` namespace:
   `lym gate farm replace-listener` brings the listener onto the installed `lym`:
   it ends a live listener of another binary or farm config that records no active run and starts another,
   and leaves one with an active run to drain.
+  It also replaces a listener that records a farm lacking only a release of this machine's own `lym`,
+  so the farm connects again and is offered that release.
+  Such a listener with an active run it leaves as it is, and that farm is offered the release at its next connection.
   A production deploy (`go run ./tools/deploy`) on a machine that holds a release key also runs the hub's `release`
   gate key, `lym gate test --wait --gate release`, with the `lym` it installed.
   Only when that call passes does it write a signed release and run `replace-listener` in each hub whose farm is on;

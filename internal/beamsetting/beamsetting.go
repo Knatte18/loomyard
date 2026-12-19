@@ -136,7 +136,9 @@ const (
 	GateHostLocal = "local"
 	// GateHostFarm waits for the slots of a connected listed peer alone.
 	// It waits for a peer expected to dial and fails when none is.
-	// A tier run runs on this machine only when its tier cannot go to a farm.
+	// A tier run runs on this machine only in two cases.
+	// One is a tier that cannot go to a farm.
+	// The other is a release gate call while every listed peer lacks only the release of this machine's own lym.
 	GateHostFarm = "farm"
 	// GateHostFarmFirst sends a tier run to the farm whenever the farm has free slots for it.
 	// It waits a bounded time for a farm expected to take runs again, as through a listener's restart.

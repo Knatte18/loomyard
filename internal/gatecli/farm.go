@@ -77,6 +77,8 @@ func farmReplaceListenerCmd() *cobra.Command {
 It does nothing while the farm is off or unpaired, and starts a listener when none is live.
 A live listener of another lym binary, listen address, token or SSH destination is ended and another started,
 unless it records an active run: it is then left to drain, and the next gate call starts the new one.
+A live listener that records a farm lacking only a release of this machine's own lym is replaced the same way,
+so the farm connects again and is offered that release; with an active run it is left as it is.
 It never waits on an active run.
 It leaves the listener too when another start still holds the start lock after the time a start may take.
 It prints under listener what it did: nothing, start, end-and-start or leave.`,
@@ -128,7 +130,7 @@ func replaceFarmListener(location *lymcwd.Location, bound time.Duration) (farmco
 	}
 	cfg, peer := choosePeerFarm(cfg)
 	// Decided first without the start lock, which a start that waits on an active run holds as long as that run lasts.
-	decision, err := decideListenerReplace(location, cfg, peer)
+	decision, err := decideListenerReplace(location, cfg, peer, selfexec.LymBinary)
 	if err != nil || decision == farmcore.ReplaceNothing || decision == farmcore.ReplaceLeave {
 		return decision, err
 	}
@@ -146,7 +148,7 @@ func replaceFarmListener(location *lymcwd.Location, bound time.Duration) (farmco
 	}
 	defer starting.Release()
 	// Decided again under the lock, so no listener another start wrote meanwhile is ended on the earlier reading.
-	decision, err = decideListenerReplace(location, cfg, peer)
+	decision, err = decideListenerReplace(location, cfg, peer, selfexec.LymBinary)
 	if err != nil {
 		return decision, err
 	}
@@ -166,11 +168,14 @@ func replaceFarmListener(location *lymcwd.Location, bound time.Duration) (farmco
 
 // decideListenerReplace returns the step the farm listener of the hub of location needs, as it records itself now.
 // The step brings it onto the installed lym, the gate config cfg and the links of the hub's live peers in peer.
+// It also has a farm that awaits a release of the installed lym connect again.
 // A hub with no live peer leaves the listener's links as they are.
-func decideListenerReplace(location *lymcwd.Location, cfg gateslot.Config, peer farmcore.PeerChoice) (farmcore.Replace, error) {
+// lymBinary names the installed lym.
+func decideListenerReplace(location *lymcwd.Location, cfg gateslot.Config, peer farmcore.PeerChoice,
+	lymBinary func() (string, error)) (farmcore.Replace, error) {
 	facts := farmcore.ReplaceFacts{FarmOn: cfg.Farm.Enabled && cfg.Farm.Listen != ""}
 	if facts.FarmOn {
-		lym, err := selfexec.LymBinary()
+		lym, err := lymBinary()
 		if err != nil {
 			return farmcore.ReplaceNothing, err
 		}
@@ -190,6 +195,7 @@ func decideListenerReplace(location *lymcwd.Location, cfg gateslot.Config, peer 
 			facts.Live, facts.RecordedBinary, facts.ActiveRuns = true, record.BinarySHA256, record.ActiveRuns
 			facts.ServesConfig = record.Address == cfg.Farm.Listen && record.TokenSHA256 == farmlisten.TokenDigest(token) &&
 				servesLinks(record, cfg, peer)
+			facts.AwaitsOwnRelease = slices.ContainsFunc(record.HeldFarms(), func(farm farmlisten.Farm) bool { return farm.AwaitsOwnRelease })
 		}
 	}
 	return farmcore.ReplaceListener(facts), nil

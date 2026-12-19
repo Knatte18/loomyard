@@ -87,6 +87,8 @@
 // A farm that already runs the release's lym is sent the release without it.
 // A release the farm refused, and a farm that pins another key, keep the farm from taking runs, with the way forward.
 // A farm of another build that is pushed nothing has a build down cause naming which side lacks a verified release.
+// The record marks that farm as awaiting this machine's own release while its production lym is no release it holds.
+// That holds on a machine that signs releases, whose next deploy signs the release the farm lacks.
 // A mark in the farm directory asks for a repin of the first peer's farm:
 // the listener sends it to that farm until a Hello names the key as pinned.
 // An asked repin of a farm whose Hello named that key or no key is sent once, and removes the mark.
