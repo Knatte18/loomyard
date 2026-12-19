@@ -898,6 +898,13 @@
 // the tests and test binaries its local runs of the tests a farm run skipped started.
 // Its test counts include those tests.
 // `droppable_exemptions` lists each package whose exemption a kept record noticed can go, with its newest such time.
+// `tier_runs` lists, in record order, each run a row counts in `tier_runs` or `partly_carried`.
+// Each row gives the run's tier, scope form, host, start and wall seconds, so one tier's time reads per host.
+// Its `cpu_seconds` sums the CPU time of the record's `package_costs`;
+// it leaves out builds, `go vet` and packages that print no cost line, and a record with no package cost has none.
+// `slowest_tests` lists per tier the slowest top-level tests of the newest whole-tree run that measured each package.
+// Each test names that run's host and start.
+// A whole-tree run is a record of scope form `all` that is no guard step and reuses no earlier pass.
 // `package_costs` gives, per package and tier, its cost baseline inside a hub, its stated rises,
 // and its newest cost a kept record measured, with that run's host and start.
 // A baseline and a cost measured on Linux hold the kernel counts too, which no call is judged against.

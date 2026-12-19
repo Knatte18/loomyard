@@ -39,9 +39,11 @@ func TestGateReport(t *testing.T) {
 		"m/z": {Raise: []gateslot.BaselineRaise{raiseZ}},
 	}}
 	records := []gateslot.RunRecord{
+		// A run over less than the whole tree names no slowest test, however slow.
 		{Slug: "s1", GateKey: "webster-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at.Add(2 * time.Second), WallSec: 10,
 			Launches: []gateslot.PackageLaunch{{Package: "a", LaunchSeconds: 0.5, ElapsedSeconds: 2}, {Package: "b", LaunchSeconds: 0.5, ElapsedSeconds: 2}},
-			CallID:   "c1", Discovered: 12, Passed: 10, Failed: 1, Skipped: 1, SkippedRerun: &gateslot.SkippedRerun{Tests: 4, Binaries: 2}},
+			CallID:   "c1", Discovered: 12, Passed: 10, Failed: 1, Skipped: 1, SkippedRerun: &gateslot.SkippedRerun{Tests: 4, Binaries: 2},
+			SlowestTests: []gateslot.PackageTests{{Package: "m/c", Tests: []gateslot.TestTime{{Test: "TestC", Seconds: 50}}}}},
 		{Slug: "s1", GateKey: "webster-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at, Carried: true},
 		// A call's start is its earliest record's, and its counts add up over its tier runs.
 		{Slug: "s1", GateKey: "webster-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at, WallSec: 1, ReusedFrom: []string{"/runs/pass.log"},
@@ -50,15 +52,20 @@ func TestGateReport(t *testing.T) {
 		{Slug: "s2", GateKey: "finalize", TierList: []int{0}, ScopeForm: "all", WaitStart: at.Add(-time.Second), Start: at, WallSec: 5,
 			BudgetNotices: []gateslot.BudgetNotice{{Package: "m/a", Kind: gateslot.BudgetNoticeDroppable, Seconds: 5, Host: "neve", BudgetSec: 300, Exempt: true}},
 			PackageCosts:  []gateslot.PackageCost{{Package: "m/a", Cost: newerCostA}},
+			SlowestTests:  []gateslot.PackageTests{{Package: "m/a", Tests: []gateslot.TestTime{{Test: "TestA1", Seconds: 3}, {Test: "TestA2", Seconds: 1}}}},
 			CallID:        "c4", Discovered: 5, Passed: 5},
-		// The older record's time and cost of m/a give way to the newer ones, and m/b's are the only ones of it.
+		// The older record's time, cost and slowest tests of m/a give way to the newer ones, and m/b's are the only ones of it.
 		{Slug: "s2", GateKey: "finalize", TierList: []int{0}, ScopeForm: "all", Start: at.Add(-72 * time.Hour), WallSec: 7, CallID: "c0", Discovered: 7, Passed: 6, Skipped: 1,
 			BudgetNotices: []gateslot.BudgetNotice{
 				{Package: "m/a", Kind: gateslot.BudgetNoticeDroppable, Seconds: 9, Host: "neve", BudgetSec: 300, Exempt: true},
 				{Package: "m/b", Kind: gateslot.BudgetNoticeDroppable, Seconds: 2, Host: "septim", BudgetSec: 120, Exempt: true},
 				{Package: "m/c", Kind: gateslot.BudgetNoticeUntouched, Seconds: 90, Host: "neve", BudgetSec: 60},
 			},
-			PackageCosts: []gateslot.PackageCost{{Package: "m/a", Cost: olderCostA}, {Package: "m/b", Cost: costB}}},
+			PackageCosts: []gateslot.PackageCost{{Package: "m/a", Cost: olderCostA}, {Package: "m/b", Cost: costB}},
+			SlowestTests: []gateslot.PackageTests{
+				{Package: "m/a", Tests: []gateslot.TestTime{{Test: "TestOld", Seconds: 9}}},
+				{Package: "m/b", Tests: []gateslot.TestTime{{Test: "TestB", Seconds: 2}}},
+			}},
 		{Slug: "s3", GateKey: "batch", TierList: []int{0}, ScopeForm: "build", Build: true, WaitStart: at.Add(-time.Second), Start: at, WallSec: 4},
 		// Abandoned records count only in their row's abandoned totals, and in no call.
 		{Slug: "s1", GateKey: "webster-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at.Add(3 * time.Second), WallSec: 6, Abandoned: true,
@@ -69,7 +76,8 @@ func TestGateReport(t *testing.T) {
 		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", Start: at, WallSec: 2,
 			Placement: &gateslot.PlacementRecord{Machine: "local", Choice: &gateslot.ChoiceRecord{Machine: "local"}}},
 		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", Start: at, WallSec: 3, Host: "septim",
-			Placement: &gateslot.PlacementRecord{Machine: "farm", Choice: &gateslot.ChoiceRecord{Machine: "farm", FarmFirst: true}}},
+			Placement:    &gateslot.PlacementRecord{Machine: "farm", Choice: &gateslot.ChoiceRecord{Machine: "farm", FarmFirst: true}},
+			SlowestTests: []gateslot.PackageTests{{Package: "m/d", Tests: []gateslot.TestTime{{Test: "TestD", Seconds: 4}}}}},
 		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", WaitStart: at.Add(-time.Second), Start: at, WallSec: 9, Host: "septim", Outcome: gateslot.OutcomeNoVerdict,
 			Launches: []gateslot.PackageLaunch{{Package: "a", LaunchSeconds: 1, ElapsedSeconds: 1}}, CallID: "c5", Discovered: 4, Passed: 4},
 		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", Start: at, WallSec: 4, Host: "septim", ExitCode: 1, Outcome: gateslot.OutcomeNoVerdict, ToolchainCrash: true},
@@ -78,9 +86,12 @@ func TestGateReport(t *testing.T) {
 		{Slug: "s4", GateKey: "card", Tier: 1, ScopeForm: "all", Start: at.Add(-time.Minute), ExitCode: 139, RunnerCrash: "SIGSEGV", CallID: "c6", Discovered: 9, Passed: 7, Failed: 2,
 			SkippedRerun: &gateslot.SkippedRerun{Tests: 5, Binaries: 3}},
 		{Slug: "s4", GateKey: "card", Tier: 1, ScopeForm: "all", Start: at, Rerun: true, CallID: "c6", Discovered: 9, Passed: 9,
-			SkippedRerun: &gateslot.SkippedRerun{Tests: 2, Binaries: 1}},
+			SkippedRerun: &gateslot.SkippedRerun{Tests: 2, Binaries: 1},
+			SlowestTests: []gateslot.PackageTests{{Package: "m/e", Tests: []gateslot.TestTime{{Test: "TestE", Seconds: 7}}}}},
+		// A guard step names no slowest test: it runs only the tests it names.
 		{Slug: "s4", GateKey: "card", Tier: 1, ScopeForm: "guard", GuardStep: true, Start: at, CallID: "c6", Discovered: 2, Passed: 2,
-			SkippedRerun: &gateslot.SkippedRerun{Tests: 1, Binaries: 1}},
+			SkippedRerun: &gateslot.SkippedRerun{Tests: 1, Binaries: 1},
+			SlowestTests: []gateslot.PackageTests{{Package: "m/e", Tests: []gateslot.TestTime{{Test: "TestGuard", Seconds: 30}}}}},
 	}
 	ptr := func(value float64) *float64 { return &value }
 	type row struct {
@@ -173,6 +184,49 @@ func TestGateReport(t *testing.T) {
 		Raise    []gateslot.BaselineRaise `json:"raise"`
 		Latest   *latest                  `json:"latest"`
 	}
+	// Each run a row's tier runs or partly carried tiers count gives its own figures, in record order;
+	// a carried tier, a build, an abandoned run and a run with no verdict give none.
+	// cpu_seconds sums the user and system time of the record's package costs, and a record with none has none.
+	type tierRunRow struct {
+		Slug          string   `json:"slug"`
+		GateKey       string   `json:"gate_key"`
+		CallID        string   `json:"call_id"`
+		Tier          int      `json:"tier"`
+		ScopeForm     string   `json:"scope_form"`
+		GuardStep     bool     `json:"guard_step"`
+		PartlyCarried bool     `json:"partly_carried"`
+		Host          string   `json:"host"`
+		Start         string   `json:"start"`
+		WallSeconds   float64  `json:"wall_seconds"`
+		CPUSeconds    *float64 `json:"cpu_seconds"`
+	}
+	const atText, atNewerText = "2026-10-20T12:00:00Z", "2026-10-20T12:00:02Z"
+	fixRun := tierRunRow{Slug: "s1", GateKey: "webster-fix", CallID: "c1", ScopeForm: "computed", Host: "neve", Start: atNewerText, WallSeconds: 10}
+	fixRest := tierRunRow{Slug: "s1", GateKey: "webster-fix", CallID: "c1", ScopeForm: "computed", PartlyCarried: true, Host: "neve", Start: atText, WallSeconds: 1}
+	unkeyedRun := tierRunRow{Slug: "s1", GateKey: "tiers 0,1 all", ScopeForm: "all", Host: "neve", Start: atText, WallSeconds: 3}
+	newerFinalizeRun := tierRunRow{Slug: "s2", GateKey: "finalize", CallID: "c4", ScopeForm: "all", Host: "neve", Start: atText, WallSeconds: 5, CPUSeconds: ptr(2)}
+	olderFinalizeRun := tierRunRow{Slug: "s2", GateKey: "finalize", CallID: "c0", ScopeForm: "all", Host: "neve", Start: "2026-10-17T12:00:00Z", WallSeconds: 7, CPUSeconds: ptr(6)}
+	localCardRun := tierRunRow{Slug: "s4", GateKey: "card", ScopeForm: "all", Host: "neve", Start: atText, WallSeconds: 2}
+	farmCardRun := tierRunRow{Slug: "s4", GateKey: "card", ScopeForm: "all", Host: "septim", Start: atText, WallSeconds: 3}
+	crashedCardRun := tierRunRow{Slug: "s4", GateKey: "card", CallID: "c6", Tier: 1, ScopeForm: "all", Host: "neve", Start: "2026-10-20T11:59:00Z"}
+	rerunCardRun := tierRunRow{Slug: "s4", GateKey: "card", CallID: "c6", Tier: 1, ScopeForm: "all", Host: "neve", Start: atText}
+	guardCardRun := tierRunRow{Slug: "s4", GateKey: "card", CallID: "c6", Tier: 1, ScopeForm: "guard", GuardStep: true, Host: "neve", Start: atText}
+
+	// The slowest tests come per tier, slowest first, each package's from the newest run of scope all that measured it.
+	type slowRow struct {
+		Tier     int     `json:"tier"`
+		Package  string  `json:"package"`
+		Test     string  `json:"test"`
+		Seconds  float64 `json:"seconds"`
+		Host     string  `json:"host"`
+		Measured string  `json:"measured"`
+	}
+	slowD := slowRow{Package: "m/d", Test: "TestD", Seconds: 4, Host: "septim", Measured: atText}
+	slowA1 := slowRow{Package: "m/a", Test: "TestA1", Seconds: 3, Host: "neve", Measured: atText}
+	slowB := slowRow{Package: "m/b", Test: "TestB", Seconds: 2, Host: "neve", Measured: "2026-10-17T12:00:00Z"}
+	slowA2 := slowRow{Package: "m/a", Test: "TestA2", Seconds: 1, Host: "neve", Measured: atText}
+	slowE := slowRow{Tier: 1, Package: "m/e", Test: "TestE", Seconds: 7, Host: "neve", Measured: atText}
+
 	tierZero := 0
 	// m/a's row joins its baseline with the newer record's cost, m/b's holds a cost alone and m/z's a stated rise alone.
 	costsA := costRow{Package: "m/a", Tier: &tierZero, Baseline: &baselineA, Latest: &latest{Cost: newerCostA, Host: "neve", Measured: "2026-10-20T12:00:00Z"}}
@@ -187,15 +241,21 @@ func TestGateReport(t *testing.T) {
 		wantCalls     []call
 		wantDroppable []droppable
 		wantCosts     []costRow
+		wantTierRuns  []tierRunRow
+		wantSlowest   []slowRow
 	}{
 		{"every group in slug, key then host order, and every call by start then id", "", time.Time{},
 			[]row{unkeyed, keyed, finalize, build, local, farm}, []call{olderFinalize, rerunCard, fix, newerFinalize}, []droppable{newestA, onlyB},
-			[]costRow{costsA, costsB, raisedZ}},
+			[]costRow{costsA, costsB, raisedZ},
+			[]tierRunRow{fixRun, fixRest, unkeyedRun, newerFinalizeRun, olderFinalizeRun, localCardRun, farmCardRun, crashedCardRun, rerunCardRun, guardCardRun},
+			[]slowRow{slowD, slowA1, slowB, slowA2, slowE}},
 		{"a slug keeps only that slug's groups and calls", "s2", time.Time{}, []row{finalize}, []call{olderFinalize, newerFinalize}, []droppable{newestA, onlyB},
-			[]costRow{costsA, costsB, raisedZ}},
+			[]costRow{costsA, costsB, raisedZ}, []tierRunRow{newerFinalizeRun, olderFinalizeRun}, []slowRow{slowA1, slowB, slowA2}},
 		{"a since drops a record started before it", "", at.Add(-24 * time.Hour),
 			[]row{unkeyed, keyed, {Slug: "s2", GateKey: "finalize", Host: "neve", TierRuns: 1, WaitSeconds: 1, WallSeconds: 5}, build, local, farm},
-			[]call{rerunCard, fix, newerFinalize}, []droppable{newestA}, []costRow{costsA, raisedZ}},
+			[]call{rerunCard, fix, newerFinalize}, []droppable{newestA}, []costRow{costsA, raisedZ},
+			[]tierRunRow{fixRun, fixRest, unkeyedRun, newerFinalizeRun, localCardRun, farmCardRun, crashedCardRun, rerunCardRun, guardCardRun},
+			[]slowRow{slowD, slowA1, slowA2, slowE}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -210,6 +270,8 @@ func TestGateReport(t *testing.T) {
 				Calls         []call                 `json:"calls"`
 				Droppable     []droppable            `json:"droppable_exemptions"`
 				Costs         []costRow              `json:"package_costs"`
+				TierRuns      []tierRunRow           `json:"tier_runs"`
+				Slowest       []slowRow              `json:"slowest_tests"`
 				Fixers        []fixerRow             `json:"fixers"`
 				FixerFindings []reportengine.Finding `json:"fixer_findings"`
 			}
@@ -227,6 +289,12 @@ func TestGateReport(t *testing.T) {
 			}
 			if diff := cmp.Diff(tt.wantCosts, envelope.Costs); diff != "" {
 				t.Errorf("runReport() package_costs mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.wantTierRuns, envelope.TierRuns); diff != "" {
+				t.Errorf("runReport() tier_runs mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.wantSlowest, envelope.Slowest); diff != "" {
+				t.Errorf("runReport() slowest_tests mismatch (-want +got):\n%s", diff)
 			}
 			if !reflect.DeepEqual(envelope.Fixers, wantFixers) || !reflect.DeepEqual(envelope.FixerFindings, wantFixerFindings) {
 				t.Errorf("runReport() fixers = %+v, fixer_findings = %+v; want %+v, %+v", envelope.Fixers, envelope.FixerFindings, wantFixers, wantFixerFindings)
