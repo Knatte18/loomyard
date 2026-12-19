@@ -86,6 +86,9 @@ type Config struct {
 	Risk RiskConfig `yaml:"risk"`
 	// Farm is the gate farm's settings.
 	Farm FarmConfig `yaml:"farm"`
+	// RetiredFarmSlots is the count the machine file still sets as the retired gate.farm.slots, 0 when it sets none.
+	// The farm ran on it before peer approvals sized its pool, so an approval with no cap of its own offers it.
+	RetiredFarmSlots int `yaml:"-"`
 }
 
 // BudgetExemption is one Go test package whose time budget in a tier run is its own, above the default.
@@ -418,24 +421,24 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 		var guided guidedError
 		return Config{}, classRefusal(dirs, err, files, local, !errors.As(err, &guided))
 	}
-	warnRetiredFarmSlots(files)
+	cfg.RetiredFarmSlots = retiredFarmSlots(files)
 	return cfg, nil
 }
 
 // warnedRetiredFarmSlots holds each machine file whose retired gate.farm.slots this process has warned of.
 var warnedRetiredFarmSlots sync.Map
 
-// warnRetiredFarmSlots warns when the machine file still sets gate.farm.slots.
+// retiredFarmSlots returns the count the machine file still sets as gate.farm.slots, 0 when it sets none or no count.
 // files are the hub file and, when present, the machine file.
-// No loader reads the key and no reconcile touches a machine file, so the warning names the unset that removes it.
+// It warns when the file sets the key, naming the unset that removes it, since no reconcile touches a machine file.
 // It warns once a process per file, so a loader in a poll loop warns once.
-func warnRetiredFarmSlots(files []string) {
+func retiredFarmSlots(files []string) int {
 	if len(files) < 2 {
-		return
+		return 0
 	}
 	data, err := os.ReadFile(files[1])
 	if err != nil {
-		return
+		return 0
 	}
 	var machine struct {
 		Farm struct {
@@ -443,14 +446,22 @@ func warnRetiredFarmSlots(files []string) {
 		} `yaml:"farm"`
 	}
 	if yaml.Unmarshal(data, &machine) != nil || machine.Farm.Slots.Kind == 0 {
-		return
+		return 0
 	}
-	if _, warned := warnedRetiredFarmSlots.LoadOrStore(files[1], true); warned {
-		return
+	var count int
+	if machine.Farm.Slots.Decode(&count) != nil || count < 1 {
+		count = 0
 	}
-	logger.Warn("gate config: the machine file sets "+keyName(retiredFarmSlotsKey)+", which is retired and which no loader reads; "+
-		"a farm's slots are the sum of the caps its peers are approved with",
-		"file", files[1], "way_forward", `run "lym config `+configModule+` --layer machine --unset `+retiredFarmSlotsKey+`" from the prime`)
+	if _, warned := warnedRetiredFarmSlots.LoadOrStore(files[1], true); !warned {
+		message := "gate config: the machine file sets " + keyName(retiredFarmSlotsKey) + ", which is retired; " +
+			"a farm's slots are the sum of the caps its peers are approved with"
+		if count > 0 {
+			message += ", and only an approval with no --slots offers this count"
+		}
+		logger.Warn(message,
+			"file", files[1], "way_forward", `run "lym config `+configModule+` --layer machine --unset `+retiredFarmSlotsKey+`" from the prime`)
+	}
+	return count
 }
 
 // classRefusal returns the config refusal err as a *configengine.NewerBuildError when a newer build reconciled the hub.

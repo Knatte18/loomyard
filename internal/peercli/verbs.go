@@ -18,8 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/lymnet/farmcore"
-	"github.com/Knatte18/lymnet/farmserve"
-	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/spawn"
 	"github.com/Knatte18/lymnet/sshdest"
@@ -284,73 +282,6 @@ func quoted(text string) string {
 	return `"` + text + `"`
 }
 
-// runApprove records peer as approved and returns the exit code.
-// It refuses inside a tent, under a strand and for a slot count below 1.
-// With no token it approves peer's pending offer, which approvePending does.
-// When peer is approved already and has no pending offer, it changes that peer's hubs and slots instead.
-// Its result names the farm server's pool, the sum of the approved peers' caps.
-// Beside it stands the default count for the machine's hardware threads.
-// A pool above the threads is named in a note and never refused.
-func runApprove(out io.Writer, d deps, peer, token string, hubs []string, slots int) int {
-	if refusal := refuseGrant(d); refusal != "" {
-		return outputErr(out, "approve", refusal)
-	}
-	if slots < 1 {
-		return outputErr(out, "approve", "--slots must be 1 or more; way forward: pass --slots 1 or more")
-	}
-	dirs, err := d.dirs()
-	if err != nil {
-		return outputErr(out, "approve", err.Error())
-	}
-	machine, err := d.machine()
-	if err != nil {
-		return outputErr(out, "approve", err.Error()+"; way forward: set the name with lym machine name <name>")
-	}
-	if token == "" {
-		held, err := peerengine.ReadRecord(dirs)
-		if err != nil {
-			return outputErr(out, "approve", err.Error())
-		}
-		pending, err := peerengine.PendingOffers(dirs, peer, time.Now())
-		if err != nil {
-			return outputErr(out, "approve", err.Error())
-		}
-		approved := slices.ContainsFunc(held.Peers, func(candidate peerengine.Peer) bool { return candidate.Name == peer })
-		if !approved || len(pending) > 0 {
-			return approvePending(out, d, dirs, machine, peer, hubs, slots)
-		}
-	}
-	// pinnedKey is the release key the token's approval pins, and noReleaseKey says neither machine trusts one.
-	pinnedKey, noReleaseKey := "", false
-	if offer, err := peerengine.ReadOffer(token); err == nil {
-		_, trusting, err := lymrelease.Trusted(dirs.Release)
-		if err != nil {
-			return outputErr(out, "approve", "read the release key this machine trusts: "+err.Error())
-		}
-		if !trusting {
-			pinnedKey = offer.ReleaseKey
-			noReleaseKey = offer.ReleaseKey == ""
-		}
-	}
-	record, written, err := peerengine.Approve(dirs, peerengine.Approval{
-		Machine: machine, Peer: peer, Token: token, Hubs: hubs, Slots: slots, FarmUser: d.farmUser(),
-	})
-	if err != nil {
-		return outputErr(out, "approve", approvalFailure(dirs, record, peer, err))
-	}
-	if err := peerengine.SyncLinkLine(dirs, peer); err != nil {
-		return outputErr(out, "approve", linkLineRefusal(dirs, err, ""))
-	}
-	result := approvedResult(d, dirs, record, written, peer)
-	switch {
-	case pinnedKey != "":
-		result["pinned_release_key"] = pinnedKey
-	case noReleaseKey:
-		result["release_note"] = noReleaseTravelsNote
-	}
-	return output.Ok(out, map[string]any{peerEnvelopeKey: result})
-}
-
 // approvalFailure returns the refusal of an approval that failed with cause.
 // A failure after the record changed leaves the peer approved,
 // so it also brings the peer's relay key line in step with the record.
@@ -366,13 +297,18 @@ func approvalFailure(dirs peerengine.Dirs, record peerengine.Record, peer string
 }
 
 // approvedResult returns the envelope fields of an approval of peer that changed record.
-// They name the farm server's pool and, on a farm-user machine, the notes of the change.
-func approvedResult(d deps, dirs peerengine.Dirs, record peerengine.Record, written peerengine.PolicyWrite, peer string) map[string]any {
+// They name the farm server's pool beside capacity, the cap an approval with no --slots takes.
+// A capacity of 0 is one that could not be read, and is left out.
+// On a farm-user machine they also hold the notes of the change.
+func approvedResult(d deps, dirs peerengine.Dirs, record peerengine.Record, written peerengine.PolicyWrite, peer string, capacity int) map[string]any {
 	threads := d.threads()
 	pool := record.Pool()
 	result := map[string]any{
 		"peers": len(record.Peers), "approved": peer,
-		"pool_slots": pool, "default_slots": farmserve.DefaultSlots(threads), "threads": threads,
+		"pool_slots": pool, "threads": threads,
+	}
+	if capacity > 0 {
+		result["default_slots"] = capacity
 	}
 	if pool > threads {
 		result["pool_note"] = fmt.Sprintf("the approved peers' slots sum to %d, above this machine's %d hardware threads; "+
@@ -530,8 +466,8 @@ func ownUserOfferNote(before peerengine.Record, machine string) string {
 	if _, held := before.SetupPort(); !held {
 		lead += "first run `lym peer start` here, which records the SSH port an offer names; then "
 	}
-	return lead + strings.Join(steps, "; ") + "; the approval replaces the peer's entry and its mode, and it repeats the --hubs and --slots given there before, " +
-		"since an approval without them drops the hubs and resets the cap"
+	return lead + strings.Join(steps, "; ") + "; the approval replaces the peer's entry and its mode, " +
+		"and without --hubs and --slots it asks there for the hubs and takes that machine's slot capacity as the cap"
 }
 
 // linkLineRefusal returns the refusal of a verb whose record change went through and whose relay key line did not.

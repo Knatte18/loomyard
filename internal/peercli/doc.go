@@ -43,20 +43,31 @@
 // and that a forward the peer holds ends within a minute.
 // Run in the production seams, the verbs hand peerengine the running lym as the one the scripts install.
 //
-// `approve <machine>` with no `--offer` approves the offer discovery left pending for that machine, in `approvePending`.
-// It shows the pairing code both machines derive, each hub by origin with its OS packages, and the slot cap.
+// `approve <machine>` approves the `--offer` token, else the offer discovery left pending for that machine.
+// With neither, it changes the hubs and slots of a peer already approved.
+// Every form shows the pairing code both machines derive, each hub by origin with its OS packages, and the slot cap.
+// For a change, the code is derived from this machine's offer and the peer's key in the record.
 // When this machine trusts no release key and the offer names one, it shows that key, which the same yes pins.
 // It asks for one yes on the terminal; any other answer changes nothing.
-// It refuses with no terminal, with no pending offer, and while two pending offers name the machine.
-// Each refusal names `--offer` or `lym peer start` as the way forward.
-// A peer already approved with no pending offer keeps the change of its hubs and slots, which asks nothing.
-// Without `--hubs` the hubs are the offer's, less those the operator declined with unchanged packages.
-// `approve --offer <token>` keeps the manual path, asks nothing and pins the token's key on a machine that trusts none.
-// Only the operator's yes at a terminal approves from a pending offer, and the strand and tent refusals stay.
+// Without `--hubs` it first lists the candidate hubs by number and asks which to admit.
+// The candidates are the offer's hubs and those accepted already, or for a change the accepted and declined ones.
+// An empty answer takes all but those the record lists as declined with unchanged packages.
+// For a change it takes the accepted hubs.
+// A declined hub the operator then picks gets back the packages it was declined with.
+// Without `--slots` it shows the machine's slot capacity and its source, which Enter keeps and a typed count replaces.
+// The capacity is the retired `gate.farm.slots` a live hub's machine file still sets, the count the farm ran on before.
+// With none it is the largest `gate.slots` of the live hubs.
+// With no live hub it is the count that suits the hardware threads.
+// With no terminal the refusal names `--hubs` and `--slots` when the command line lacks them.
+// It refuses with no terminal, with no pending offer of an unapproved machine and while two pending offers name it.
+// It also refuses when the approval would leave the peer with no hub.
+// Each refusal names `--hubs`, `--offer` or `lym peer start` as the way forward.
+// Only the operator's yes at a terminal approves, and the strand and tent refusals stay.
 //
 // `approve` prints the farm server's pool, the sum of the approved peers' caps, as `pool_slots`.
-// Beside it are `default_slots`, the count that suits the machine's `threads`,
+// Beside it are `default_slots`, the slot capacity an approval with no `--slots` takes, the machine's `threads`,
 // and a `pool_note` when the sum passes the threads; such a sum is the operator's choice and never refused.
+// With `--slots`, a capacity that cannot be read refuses nothing, and `default_slots` is left out.
 //
 // `approve` and `revoke` also keep the operator's own `authorized_keys` matching the record:
 // an approved peer whose offer names own-user mode has one relay key line there, and no other peer has any.
@@ -109,7 +120,7 @@
 // # Seams
 //
 // Every outside effect goes through a deps value that the command closes over, never a package-level variable.
-// The approval's question goes through the `terminal` and `confirm` seams.
+// The approval's questions go through the `terminal`, `ask` and `confirm` seams.
 // The production deps wire both to the real terminal.
 // Tests build a deps by hand, so none reads or writes the developer's peer record, machine name or hubs.
 package peercli

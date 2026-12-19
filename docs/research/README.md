@@ -419,7 +419,9 @@ and leaves the rest of the report as it was.
 - [trial-step3-rer-1b9c97-decisions](trial-step3-rer-1b9c97-decisions.md) — step 3 of the third trial rerun with the write probe fixed: each hub's outcome, the loopback bind refused on `cs` and the load around each call.
   Outcome: open; no tented start was refused, `sbone` and `lyt` landed tented,
   and `cs` is red because the tent denies the loopback bind vstest needs;
-  the tent now allows local TCP (`e9d520791`, `tent-local-tcp-blocks-vstest`), and a rerun is green on `cs` (`trial-step3-rer-c9a015-decisions`).
+  the tent now allows local TCP (`e9d520791`, `tent-local-tcp-blocks-vstest`), and a rerun is green on `cs` (`trial-step3-rer-c9a015-decisions`);
+  the `session_bytes` overruns are traced to tented .NET restores,
+  and docs/tenter-network.md records their measured basis (`tent-session-bytes-overrun`).
 - [trial-step3-rer-c9a015-decisions](trial-step3-rer-c9a015-decisions.md) — step 3 of the third trial rerun on `cs` with local TCP allowed in its tent: the run's steps, its tented test calls, the budget overruns and the load around each call.
   Outcome: open; `cs` is green, landed tented as `a751c9b`, and keeps tenting on;
   tented sessions still overrun `session_bytes`;

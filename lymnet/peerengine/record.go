@@ -140,6 +140,7 @@ type Approval struct {
 // An approval with no offer changes only the hubs and slots of a peer already approved.
 // Each offered hub the approval leaves out, and each accepted hub it drops, is recorded as declined.
 // A hub the approval keeps that the offer does not list keeps the packages the record holds for it.
+// A declined hub that a change with no offer admits takes the packages it was declined with.
 // An approved offer, from a token or from the store, leaves every pending offer of the machine out of the store,
 // and the approved peer's key is no longer marked.
 // On a farm-user machine, an offer whose public key differs from the approved peer's key revokes the old key:
@@ -238,9 +239,13 @@ func Approve(dirs Dirs, approval Approval) (Record, PolicyWrite, error) {
 				declined = append(declined, DeclinedHub{Origin: hub.Origin, Packages: hub.Packages})
 			}
 			for i := range hubs {
-				index := slices.IndexFunc(peer.Hubs, func(hub AcceptedHub) bool { return hub.Origin == hubs[i].Origin })
-				if index >= 0 {
-					hubs[i].Packages = peer.Hubs[index].Packages
+				inRecord := slices.IndexFunc(peer.Hubs, func(hub AcceptedHub) bool { return hub.Origin == hubs[i].Origin })
+				inDeclined := slices.IndexFunc(peer.Declined, func(hub DeclinedHub) bool { return hub.Origin == hubs[i].Origin })
+				switch {
+				case inRecord >= 0:
+					hubs[i].Packages = peer.Hubs[inRecord].Packages
+				case inDeclined >= 0:
+					hubs[i].Packages = peer.Declined[inDeclined].Packages
 				}
 			}
 		}

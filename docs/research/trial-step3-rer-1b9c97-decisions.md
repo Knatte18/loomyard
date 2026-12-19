@@ -8,7 +8,8 @@ status: open
 outcome: >-
   open; no tented start was refused; sbone and lyt committed and landed tented;
   cs is red, since the tent denies the loopback bind vstest needs, and its tenting is off again;
-  the tent now allows local TCP (e9d520791, tent-local-tcp-blocks-vstest), and a rerun is green on cs (trial-step3-rer-c9a015-decisions).
+  the tent now allows local TCP (e9d520791, tent-local-tcp-blocks-vstest), and a rerun is green on cs (trial-step3-rer-c9a015-decisions);
+  the session_bytes overruns are traced to tented .NET restores, and docs/tenter-network.md records their measured basis (`tent-session-bytes-overrun`).
 ```
 
 A second rerun of step 3 of [the third sandbox trial](area-trial-sandboxes-round-3.md),

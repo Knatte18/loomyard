@@ -168,7 +168,8 @@
 // `gate.farm.slots` is retired: a farm's pool is the sum of the caps its peers are approved with.
 // The spec's move table drops the key from the hub, worktree and local files on every reconcile.
 // No reconcile touches a machine file, so one that still holds it loads.
-// LoadConfig then warns once a process, naming the unset that removes it.
+// LoadConfig then warns once a process, naming the unset that removes it, and returns the count as RetiredFarmSlots.
+// A peer approval with no cap of its own offers that count, the one the farm ran on before approvals sized its pool.
 // `gate.farm.peers` lists the peer machine names the hub's code may go to, in preference order, empty in the template.
 // A machine skips its own name, so one list serves every machine of the hub.
 // LoadConfig refuses an entry that is empty, holds a space or control character, or is listed twice,

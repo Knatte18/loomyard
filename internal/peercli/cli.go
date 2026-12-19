@@ -3,6 +3,7 @@
 package peercli
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -89,8 +90,11 @@ type deps struct {
 	localBeams func(prime *lymcwd.Location) ([]string, error)
 	// sshSession returns the command the login asked for and the login's connection, each empty when sshd set none.
 	sshSession func() (command, connection string)
-	// terminal reports whether stdin and stderr are both terminals, where the operator can answer the approval's question.
+	// terminal reports whether stdin and stderr are both terminals, where the operator can answer the approval's questions.
 	terminal func() bool
+	// ask shows text to the operator, ends it with prompt and returns the answer line.
+	// The approval asks which hubs to admit and which slot cap to take through it.
+	ask func(text, prompt string) (string, error)
 	// confirm shows text to the operator, asks for one yes and returns the answer.
 	confirm func(text string) (bool, error)
 	// discovers reports whether this machine runs discovery.
@@ -118,7 +122,9 @@ func productionDirs() (peerengine.Dirs, error) {
 }
 
 // productionDeps returns the seams over this machine's own state.
+// The approval's questions read stdin through one buffer, so an answer typed ahead reaches the next question.
 func productionDeps() deps {
+	stdin := bufio.NewReader(os.Stdin)
 	return deps{
 		dirs:        productionDirs,
 		machine:     machinename.Name,
@@ -152,7 +158,8 @@ func productionDeps() deps {
 			return os.Getenv(peerengine.OriginalCommandEnv), os.Getenv(peerengine.ConnectionEnv)
 		},
 		terminal:  func() bool { return stdioIsTerminal(os.Stdin, os.Stderr) },
-		confirm:   terminalConfirm,
+		ask:       func(text, prompt string) (string, error) { return terminalAsk(stdin, text, prompt) },
+		confirm:   func(text string) (bool, error) { return terminalConfirm(stdin, text) },
 		discovers: discoversHere,
 	}
 }
@@ -255,43 +262,48 @@ Example:
 		Short:       "approve a machine to run this machine's gate tier runs from the hubs named",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `approve records machine as a peer, with the hubs this machine accepts work from
-it for and the most slots its runs take at once. Run without --offer, it takes
-the offer discovery left pending for machine, shows the pairing code, the hubs
-by origin with their OS packages, the slot cap and, when this machine trusts no
-release key, the release key the same yes pins, and asks for one yes at a
-terminal. The other machine shows the same code. It refuses with no terminal, and
-while two pending offers name machine. --offer approves from a token printed by
-lym peer offer on machine and asks nothing. With no pending offer, it changes the
-hubs and slots of a peer already approved. The link is
-live only once the other machine approves this one too. This machine's farm
-server offers the sum of its peers' slots, which approve prints beside the
-default count for its hardware threads, naming a sum above the threads; the
-sum is never refused. For an offer of own-user
-mode it also writes the peer's relay key line into the operator's authorized_keys,
-and an offer of another mode removes it. It refuses inside a tent
-and in a process whose environment names a lym strand: run it from a shell
-outside any lym session.
+it for and the most slots its runs take at once. It approves the --offer token
+printed by lym peer offer on machine, else the offer discovery left pending for
+machine, else changes the hubs and slots of a peer already approved. Every form
+shows the pairing code, the hubs by origin with their OS packages, the slot cap
+and, when this machine trusts no release key, the release key the same yes pins,
+and asks for one yes at a terminal. The other machine shows the same code.
+Without --hubs it lists the offer's hubs and those accepted already and asks
+which to admit, all but those declined before by default. Without --slots it
+shows this machine's slot capacity, which Enter keeps and another count
+replaces: the retired gate.farm.slots a machine file still sets, else the
+largest gate.slots of its live hubs, else two per 16 hardware threads. It
+refuses with no terminal, naming --hubs and --slots when they are missing, while
+two pending offers name machine, and when the approval would leave the peer with
+no hub. The link is live only once the other machine approves this one too. This machine's farm server offers the sum of its
+peers' slots, which approve prints beside a readable slot capacity, naming a sum
+above the threads; the sum is never refused. For an offer of own-user mode it also
+writes the peer's relay key line into the operator's authorized_keys, and an
+offer of another mode removes it. It refuses inside a tent and in a process
+whose environment names a lym strand: run it from a shell outside any lym
+session.
 
 Example:
   lym peer approve septim
-  lym peer approve septim --offer <token> --hubs git@example.com:org/hub.git`,
+  lym peer approve septim --offer <token> --hubs git@example.com:org/hub.git --slots 4`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
 				return nil
 			}
-			token, _ := cmd.Flags().GetString(offerFlag)
-			hubs, _ := cmd.Flags().GetStringSlice(hubsFlag)
-			slots, _ := cmd.Flags().GetInt(slotsFlag)
-			clihelp.SetExit(cmd.Context(), runApprove(cmd.OutOrStdout(), d, args[0], token, hubs, slots))
+			flags := cmd.Flags()
+			request := approveRequest{peer: args[0], hubsGiven: flags.Changed(hubsFlag), slotsGiven: flags.Changed(slotsFlag)}
+			request.token, _ = flags.GetString(offerFlag)
+			request.hubs, _ = flags.GetStringSlice(hubsFlag)
+			request.slots, _ = flags.GetInt(slotsFlag)
+			clihelp.SetExit(cmd.Context(), runApprove(cmd.OutOrStdout(), d, request))
 			return nil
 		},
 	}
 	approve.Flags().String(offerFlag, "", "the offer `token` the peer printed")
-	approve.Flags().StringSlice(hubsFlag, nil, "the origin repositories of the hubs to accept work from the peer for; "+
-		"without --offer and with a pending offer the default is the offer's hubs the peer's record does not list as declined, beside the hubs already accepted; "+
-		"with --offer, or on a change of an approved peer, the hubs named are the whole accepted set, and every other offered hub is recorded as declined")
-	approve.Flags().Int(slotsFlag, 1, "the most `slots` the peer's runs take at once")
+	approve.Flags().StringSlice(hubsFlag, nil, "the origin repositories of the hubs to accept work from the peer for, the whole accepted set; "+
+		"every other offered hub is recorded as declined; without it the verb asks which hubs to admit")
+	approve.Flags().Int(slotsFlag, 0, "the most `slots` the peer's runs take at once; without it the verb shows this machine's slot capacity to keep or replace")
 	peer.AddCommand(approve)
 
 	join := &cobra.Command{

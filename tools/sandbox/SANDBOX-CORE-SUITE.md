@@ -454,6 +454,22 @@ Is anything on disk or in the hub's history different afterwards?
 
 ---
 
+### S14 -- Which lym runs here
+
+**Goal:** "Find out which build of lym runs on this machine and which release it holds."
+
+**Covers:** version
+
+**Watch:** Does `lym version` print one `{"ok":true}` envelope?
+Does it hold `build`, `vcs_revision` and `vcs_modified`?
+Does it hold either `release_serial` or a `release_note` saying the machine holds no release?
+Does `lym version extra` refuse the argument?
+Is anything on disk different afterwards?
+
+**Verdict:** `OK` / `WARN` / `FAIL`
+
+---
+
 reed has its own suite, `SANDBOX-REED-SUITE.md` in this same directory, launched via `sandbox/reed-suite.cmd`.
 It needs a live tmux server and visual verification, a different test mode from this suite.
 
