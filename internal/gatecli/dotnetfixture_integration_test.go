@@ -4,16 +4,19 @@
 package gatecli
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -175,33 +178,61 @@ func dotnetFixtureFiles(t *testing.T, dotnet string) (files map[string]string, p
 	}, packages
 }
 
+// dotnetProbe is this test binary's one probe of the .NET SDK and its NuGet global-packages folder.
+// Each probe starts dotnet more than once, a restore among them, so the binary's .NET tests share one.
+var dotnetProbe struct {
+	once                sync.Once
+	framework, packages string
+	// failure, when not empty, is why the probe failed, which fails every test that asks for it.
+	failure string
+}
+
 // requireDotnetTestPackages returns the target framework of this machine's .NET SDK and its NuGet global-packages folder.
 // It fails the test when dotnet has no SDK, the folder lacks the test packages dotnetPackageReferences names,
 // or any probe's `dotnet` errors: a skip covers only a missing program, which the caller checks for.
+// The test binary probes once, with the dotnet of its first call.
 func requireDotnetTestPackages(t *testing.T, dotnet string) (framework, packages string) {
 	t.Helper()
-	versionOut, err := runDotnetProbe(dotnet, t.TempDir(), "--version")
+	dotnetProbe.once.Do(func() {
+		dotnetProbe.framework, dotnetProbe.packages, dotnetProbe.failure = probeDotnetTestPackages(dotnet)
+	})
+	if dotnetProbe.failure != "" {
+		t.Fatal(dotnetProbe.failure)
+	}
+	return dotnetProbe.framework, dotnetProbe.packages
+}
+
+// probeDotnetTestPackages returns the target framework of the .NET SDK dotnet runs and its NuGet global-packages folder.
+// It returns a failure instead when dotnet has no SDK, the folder lacks the test packages dotnetPackageReferences names,
+// or any probe's `dotnet` errors.
+func probeDotnetTestPackages(dotnet string) (framework, packages, failure string) {
+	probeDir, err := lymtemp.MkdirTemp("dotnet-probe-")
 	if err != nil {
-		t.Fatalf("dotnet --version failed, so no .NET SDK runs: %v\n%s", err, versionOut)
+		return "", "", fmt.Sprintf("make the dotnet probe's directory: %v", err)
+	}
+	defer os.RemoveAll(probeDir)
+
+	versionOut, err := runDotnetProbe(dotnet, probeDir, "--version")
+	if err != nil {
+		return "", "", fmt.Sprintf("dotnet --version failed, so no .NET SDK runs: %v\n%s", err, versionOut)
 	}
 	major, _, found := strings.Cut(strings.TrimSpace(string(versionOut)), ".")
 	if !found || major == "" {
-		t.Fatalf("dotnet --version printed %q; want a dotted SDK version", versionOut)
+		return "", "", fmt.Sprintf("dotnet --version printed %q; want a dotted SDK version", versionOut)
 	}
 	framework = "net" + major + ".0"
 
-	listing, err := runDotnetProbe(dotnet, t.TempDir(), "nuget", "locals", "global-packages", "--list")
+	listing, err := runDotnetProbe(dotnet, probeDir, "nuget", "locals", "global-packages", "--list")
 	if err != nil {
-		t.Fatalf("dotnet nuget locals failed: %v\n%s", err, listing)
+		return "", "", fmt.Sprintf("dotnet nuget locals failed: %v\n%s", err, listing)
 	}
 	_, packages, found = strings.Cut(strings.TrimSpace(string(listing)), "global-packages:")
 	if packages = strings.TrimSpace(packages); !found || packages == "" {
-		t.Fatalf("dotnet nuget locals printed %q; want the global-packages folder", listing)
+		return "", "", fmt.Sprintf("dotnet nuget locals printed %q; want the global-packages folder", listing)
 	}
 
 	// The probe restores a copy of the test packages outside every fixture.
 	// A missing package then fails the test before it leaves an obj/ in a tree the gate diffs.
-	probeDir := t.TempDir()
 	probeProject := `<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>` + framework + `</TargetFramework>
@@ -211,12 +242,12 @@ func requireDotnetTestPackages(t *testing.T, dotnet string) (framework, packages
 </Project>
 `
 	if err := os.WriteFile(filepath.Join(probeDir, "Probe.csproj"), []byte(probeProject), 0o644); err != nil {
-		t.Fatal(err)
+		return "", "", fmt.Sprintf("write the probe project: %v", err)
 	}
 	if out, err := runDotnetProbe(dotnet, probeDir, "restore", "Probe.csproj", "--source", packages); err != nil {
-		t.Fatalf("the global-packages folder %s lacks the test packages: %v\n%s", packages, err, out)
+		return "", "", fmt.Sprintf("the global-packages folder %s lacks the test packages: %v\n%s", packages, err, out)
 	}
-	return framework, packages
+	return framework, packages, ""
 }
 
 // dotnetSolution is the classic solution file of the fixture's three projects.

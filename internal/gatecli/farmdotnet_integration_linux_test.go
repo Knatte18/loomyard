@@ -1,4 +1,4 @@
-// farmdotnet_integration_linux_test.go runs a vstest tier of a C# fixture on a farm.
+// farmdotnet_integration_linux_test.go runs a vstest tier of a C# fixture on a farm started under umask 077.
 // The fixture's own NuGet packages come from the folder feed under testdata/nugetfeed,
 // and its test packages from this machine's global packages folder.
 
@@ -263,6 +263,12 @@ func (r *farmRig) awaitProvisioned(t *testing.T) {
 	}
 }
 
+// TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks runs the fixture's tier on a farm whose caches are its own.
+// A call refuses a package this machine lacks, and the farm is sent the packages it lacks once.
+// The farm server starts under umask 077, which a server started over SSH inherits from its start program,
+// and the .NET toolchain it keeps must still run.
+// Only the farm server starts under the umask, so the test process keeps its own and the test runs in parallel.
+//
 //lym:only upkeep
 func TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -270,6 +276,7 @@ func TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks(t *testing.T) {
 	rig := newDotnetFarmRig(t)
 	// The test reads what the farm lacks, which packages another server's run left in shared caches would hide.
 	rig.ownCaches = true
+	rig.serverUmask = "077"
 	rig.restore(t)
 	rig.startFarm(t)
 	rig.awaitProvisioned(t)

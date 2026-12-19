@@ -855,13 +855,10 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 	f.greenCarrySteps(t)
 }
 
-// TestGateTest_DotnetBuildStep runs the shared build of a dotnet scope in tier0's slots and fails the call with its exit.
+// dotnetBuildSteps runs the shared build of a dotnet scope in tier0's slots and fails the call with its exit.
 // An inert or empty diff runs none, and a carry: false tier that opts into it runs it first.
-func TestGateTest_DotnetBuildStep(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	f := newScopesHub(t)
+func (f *scopesHub) dotnetBuildSteps(t *testing.T) {
+	t.Helper()
 	f.step(t, "a dotnet scope that selected no test class runs the build once in tier0's slots, runs no tier0 command and runs tier1 whole", func(t *testing.T) {
 		f.writeDotnet(t, scopesSharedBuild)
 		f.edit(t, "cs/Lib/Unused.cs", "namespace Lib;\n\npublic class Unused { public int Edge; }\n")
@@ -997,8 +994,9 @@ func (f *scopesHub) greenCarrySteps(t *testing.T) {
 	})
 }
 
-// TestGateTest_FailureAndObserverFlows runs the live failures of a call and the in-process gate over one hub:
-// a card tier that times out, a vet run that fails, and the observer an in-process gate tells of each tier.
+// TestGateTest_FailureAndObserverFlows runs a call's live failures, its shared build and the in-process gate.
+// They share one hub: a card tier that times out, a vet run that fails, a dotnet scope's shared build,
+// and the observer an in-process gate tells of each tier.
 func TestGateTest_FailureAndObserverFlows(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -1150,4 +1148,6 @@ func TestGateTest_FailureAndObserverFlows(t *testing.T) {
 			t.Errorf("ended records = %+v; want tier0's blocked record, failed with the build's exit 1", ended)
 		}
 	})
+
+	f.dotnetBuildSteps(t)
 }
