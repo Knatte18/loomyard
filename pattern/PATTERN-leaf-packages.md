@@ -91,6 +91,7 @@ so every package that pins one can import it.
 
 Imports only the standard library.
 It starts goroutines whose panic goes to the catcher their context carries,
+or, for a group that carries no context, to the goroutine that waits for them,
 so every package whose goroutines a dobby's in-process pass starts can import it.
 
 ## `internal/pattern`
