@@ -48,13 +48,49 @@ import (
 // awaitDependency is the slug of the board entry the run depends on.
 const awaitDependency = "dependency"
 
-// pushedPairHubRegistration is the template of a hub holding the template pair, whose prime branch is on origin.
+// awaitHubRegistration is the template of the await hub: the template pair, with the prime branch on origin.
 // The pair hub's prime branch has no upstream, so the tests that read the parent's upstream copy this one.
-var pushedPairHubRegistration = &hubforge.Registration{
-	Key:  "loomcli-pushed-pair-hub",
+// The board holds the run's and the dependency's entries, pushed.
+// The dependency's run is past its plan's approval, and the run's entry carries it as its plan-ahead mark.
+// The run's status file, which a running run always holds, is written and committed.
+var awaitHubRegistration = &hubforge.Registration{
+	Key:  "loomcli-await-hub",
 	Base: pairHubShape,
 	Build: func(tb testing.TB, h *hubforge.Hub) {
 		gitkit.Git(tb, h.PrimeWorktree(), "push", "-q", "-u", "origin", "HEAD")
+		board := readsBoard(tb, h)
+		for _, entry := range []struct {
+			slug, status string
+			depends      []string
+		}{
+			{awaitDependency, "running · Weave", nil},
+			{hubforge.TemplatePairSlug, "running · Ahead-Await", []string{awaitDependency}},
+		} {
+			payload := map[string]any{"slug": entry.slug, "title": "Title of " + entry.slug, "kind": "task", "labels": []string{"bug"}, "recipe": shedrun.RecipeArras}
+			if entry.depends != nil {
+				payload["depends_on"] = entry.depends
+			}
+			if _, err := board.UpsertTask(payload); err != nil {
+				tb.Fatalf("seed board task %q: %v", entry.slug, err)
+			}
+			if err := board.SetRunStatus(entry.slug, entry.status); err != nil {
+				tb.Fatalf("set run status of %q: %v", entry.slug, err)
+			}
+		}
+		if err := board.SetAheadOf(hubforge.TemplatePairSlug, []string{awaitDependency}); err != nil {
+			tb.Fatalf("set the run's plan-ahead mark: %v", err)
+		}
+		location, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(hubforge.TemplatePairSlug))
+		if err != nil {
+			tb.Fatalf("lymcwd.ResolveWorktree() error = %v", err)
+		}
+		status := shedengine.Status{CurrentProducer: loomshed.NameAheadAwait, State: shedengine.StateRunning}
+		if err := state.WriteJSON(shedrun.StatusFile(location, shedrun.SelfRunID), shedrun.StatusLock(location, shedrun.SelfRunID), status); err != nil {
+			tb.Fatalf("write the run's status file: %v", err)
+		}
+		if _, _, err := commitRunStatus(location, hubforge.TemplatePairSlug); err != nil {
+			tb.Fatalf("commit the run's status file: %v", err)
+		}
 	},
 }
 
@@ -72,55 +108,19 @@ type awaitHub struct {
 	dependencyDone bool
 }
 
-// newAwaitHub forges the hub, pushes the prime branch to origin and seeds the run's and the dependency's board entries.
-// It also writes and commits the run's status file, which a running run always holds.
-// The dependency's run is past its plan's approval, and the run's entry carries it as its plan-ahead mark.
+// newAwaitHub returns a copy of the await hub template, with the template pair's location and the copy's board.
 func newAwaitHub(t *testing.T) *awaitHub {
 	t.Helper()
-	h := copyHubTemplate(t, pushedPairHubRegistration)
+	h := copyHubTemplate(t, awaitHubRegistration)
 	location, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(hubforge.TemplatePairSlug))
 	if err != nil {
 		t.Fatalf("lymcwd.ResolveWorktree() error = %v", err)
-	}
-	boardConfig, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
-	if err != nil {
-		t.Fatalf("load board config: %v", err)
-	}
-	boardConfig.Path = h.BoardDir()
-	board := boardengine.New(boardConfig)
-	for _, entry := range []struct {
-		slug, status string
-		depends      []string
-	}{
-		{awaitDependency, "running · Weave", nil},
-		{hubforge.TemplatePairSlug, "running · Ahead-Await", []string{awaitDependency}},
-	} {
-		payload := map[string]any{"slug": entry.slug, "title": "Title of " + entry.slug, "kind": "task", "labels": []string{"bug"}, "recipe": shedrun.RecipeArras}
-		if entry.depends != nil {
-			payload["depends_on"] = entry.depends
-		}
-		if _, err := board.UpsertTask(payload); err != nil {
-			t.Fatalf("seed board task %q: %v", entry.slug, err)
-		}
-		if err := board.SetRunStatus(entry.slug, entry.status); err != nil {
-			t.Fatalf("set run status of %q: %v", entry.slug, err)
-		}
-	}
-	if err := board.SetAheadOf(hubforge.TemplatePairSlug, []string{awaitDependency}); err != nil {
-		t.Fatalf("set the run's plan-ahead mark: %v", err)
-	}
-	status := shedengine.Status{CurrentProducer: loomshed.NameAheadAwait, State: shedengine.StateRunning}
-	if err := state.WriteJSON(shedrun.StatusFile(location, shedrun.SelfRunID), shedrun.StatusLock(location, shedrun.SelfRunID), status); err != nil {
-		t.Fatalf("write the run's status file: %v", err)
-	}
-	if _, _, err := commitRunStatus(location, hubforge.TemplatePairSlug); err != nil {
-		t.Fatalf("commit the run's status file: %v", err)
 	}
 	return &awaitHub{
 		t:            t,
 		h:            h,
 		location:     location,
-		board:        board,
+		board:        readsBoard(t, h),
 		parentBranch: gitkit.CurrentBranch(t, h.PrimeWorktree()),
 		taskBranch:   gitkit.CurrentBranch(t, h.PairCodeWorktree(hubforge.TemplatePairSlug)),
 	}

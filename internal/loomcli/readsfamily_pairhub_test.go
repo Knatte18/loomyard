@@ -55,11 +55,11 @@ func TestReadsFamily_OverAPairHub(t *testing.T) {
 }
 
 // readsBoard returns the board of h's hub, opened over its board directory.
-func readsBoard(t *testing.T, h *hubforge.Hub) *boardengine.Board {
-	t.Helper()
+func readsBoard(tb testing.TB, h *hubforge.Hub) *boardengine.Board {
+	tb.Helper()
 	boardConfig, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
 	if err != nil {
-		t.Fatalf("load board config: %v", err)
+		tb.Fatalf("load board config: %v", err)
 	}
 	boardConfig.Path = h.BoardDir()
 	return boardengine.New(boardConfig)
