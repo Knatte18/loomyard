@@ -141,7 +141,8 @@ func (r windowRates) rateOf(launch activeLaunch, minimumActive time.Duration) (r
 type windowForecast struct {
 	// window names the window, such as `five_hour`.
 	window string
-	// lacking reports that the account reported other windows but never this one, so its plan lacks it and it never binds.
+	// lacking reports that the account's record holds other windows but not this one,
+	// so its plan lacks it and it never binds.
 	lacking bool
 	// used is the percentage used: the reading's, and 0 for a window whose reset passed or that the account never read.
 	used float64
@@ -195,7 +196,7 @@ type accountForecast struct {
 // The rates reach back the pacing rate span.
 // A window whose reset passed counts as fresh: 0% used with its whole length left.
 // So does every window of an account with no reading.
-// A window an account with readings never reported is one its plan lacks.
+// A window missing from a record that holds other windows is one the account's plan lacks.
 func forecastAccount(account numberedAccount, usage usageRecord, samples []usageSample, ledger sessionLedger, pacing pacingSettings, now time.Time) accountForecast {
 	id := account.id()
 	forecast := accountForecast{

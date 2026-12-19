@@ -119,7 +119,7 @@ type HubAccountWindow struct {
 	Label string
 	// Read reports that a reading of the window is stored; without one the reading's fields are zero.
 	Read bool
-	// Absent reports that the account reported other windows but never this one, so its plan has no such window.
+	// Absent reports that the account's stored reading holds other windows but not this one, so its plan has no such window.
 	Absent bool
 	// Stale reports that the reading is older than the window's length.
 	Stale bool

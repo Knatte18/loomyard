@@ -187,7 +187,10 @@
 // The window then has room for sessions whose rate is not measured yet.
 // The cap's refusal names each session it counts by its kind and its hub.
 // It also names a reservation's worktree, and it keeps running and reserved sessions apart.
-// A window whose reading has reset reads fresh, and a window an account with readings never reported never binds.
+// A window whose reading has reset reads fresh,
+// and a window missing from an account's record of other windows never binds.
+// A reading that lacks a window drops the stored one once its reset has passed,
+// so an account whose plan drops a window stops showing the old figure.
 // A judgment of the accounts takes a usage reading itself of each account whose reading is stale.
 // The question of the account a start inside tenter would take takes none.
 // A reading is stale when none of its windows was read in the last ten minutes and no such reading was tried in them.

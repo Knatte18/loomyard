@@ -186,7 +186,10 @@ So right after a reset no rate holds the sessions back, though nothing has run l
 An account with no five-hour reading stays under the cap.
 The cap's refusal names each session it counts by its kind and the hub, and for a reservation the worktree, it is in,
 running and reserved apart, such as `running build in models, orch in loomyard and reserved build in models/t1`.
-A window whose reading has reset reads fresh, and a window the account never reported never refuses.
+A window whose reading has reset reads fresh,
+and a window missing from an account's record of other windows never refuses.
+A reading that lacks a window drops the stored one once its reset has passed,
+so an account whose plan drops a window shows it as absent instead of the old figure.
 
 Dobby starts a task's run only while an account admits it.
 It judges the candidates and writes the reservation under one hold of the session ledger's lock,

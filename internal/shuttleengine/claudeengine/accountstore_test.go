@@ -39,7 +39,24 @@ func TestMergeUsage(t *testing.T) {
 			record(map[string]usageWindow{"five_hour": {UsedPercentage: 60, ResetsAt: 100, ReadAt: 20}}),
 		},
 		{"AnEarlierResetIsDropped", record(map[string]usageWindow{"five_hour": window(10, 200)}), record(map[string]usageWindow{"five_hour": window(90, 100)}), record(map[string]usageWindow{"five_hour": window(10, 200)})},
-		{"AWindowOnlyOneSideHoldsIsKept", record(map[string]usageWindow{"five_hour": window(10, 100)}), record(map[string]usageWindow{"seven_day": window(20, 900)}), record(map[string]usageWindow{"five_hour": window(10, 100), "seven_day": window(20, 900)})},
+		{
+			"AWindowOnlyOneSideHoldsIsKeptWhileItsResetIsAhead",
+			record(map[string]usageWindow{"five_hour": window(10, 100)}),
+			record(map[string]usageWindow{"seven_day": {UsedPercentage: 20, ResetsAt: 900, ReadAt: 50}}),
+			record(map[string]usageWindow{"five_hour": window(10, 100), "seven_day": {UsedPercentage: 20, ResetsAt: 900, ReadAt: 50}}),
+		},
+		{
+			"AStoredWindowTheReadingLacksIsDroppedOnceItsResetPassed",
+			record(map[string]usageWindow{"five_hour": window(10, 100), "seven_day": window(20, 900)}),
+			record(map[string]usageWindow{"seven_day": {UsedPercentage: 30, ResetsAt: 900, ReadAt: 150}}),
+			record(map[string]usageWindow{"seven_day": {UsedPercentage: 30, ResetsAt: 900, ReadAt: 150}}),
+		},
+		{
+			"AStoredWindowWhoseResetIsTheReadTimeIsDropped",
+			record(map[string]usageWindow{"five_hour": window(10, 150), "seven_day": window(20, 900)}),
+			record(map[string]usageWindow{"seven_day": {UsedPercentage: 30, ResetsAt: 900, ReadAt: 150}}),
+			record(map[string]usageWindow{"seven_day": {UsedPercentage: 30, ResetsAt: 900, ReadAt: 150}}),
+		},
 		{"BlockedUntilSurvivesAMerge", usageRecord{BlockedUntil: blockedUntil}, record(map[string]usageWindow{"five_hour": window(10, 100)}), usageRecord{Windows: map[string]usageWindow{"five_hour": window(10, 100)}, BlockedUntil: blockedUntil}},
 	}
 	for _, tt := range merges {

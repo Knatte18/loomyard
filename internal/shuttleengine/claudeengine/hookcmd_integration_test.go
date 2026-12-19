@@ -95,12 +95,17 @@ func runHookCommand(t *testing.T, command, stdin string, env []string) (stdout s
 }
 
 // writeExecutable writes content to path as an executable file, creating its directory.
+// No process forks while the file is open for writing:
+// a child forked then holds the write until it execs, and a start of the file fails with "text file busy".
 func writeExecutable(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
 	}
-	if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+	syscall.ForkLock.RLock()
+	err := os.WriteFile(path, []byte(content), 0o755)
+	syscall.ForkLock.RUnlock()
+	if err != nil {
 		t.Fatalf("write %s: %v", path, err)
 	}
 }

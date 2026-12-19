@@ -112,12 +112,23 @@ func updateAccountFile(dir string, mutate func(accountFile) (accountFile, error)
 // Per window a later reset replaces the stored window, the same reset replaces it only with a higher percentage,
 // and an earlier reset is dropped.
 // A same-reset reading that does not replace the stored window still moves its ReadAt to the later of the two.
-// A window only one side holds is kept, and every other field of stored, its BlockedUntil among them, is always kept.
+// A window only the reading holds is kept.
+// A window only stored holds is kept while its reset lies after the reading's latest ReadAt;
+// once it does not, the window is dropped:
+// a reading taken after that reset that lacks the window shows the account's plan no longer has it,
+// or that its next window has not started, and either way the stored figure no longer counts.
+// Every other field of stored, its BlockedUntil among them, is always kept.
 func mergeUsage(stored, read usageRecord) usageRecord {
+	var readAt int64
+	for _, window := range read.Windows {
+		readAt = max(readAt, window.ReadAt)
+	}
 	merged := stored
 	merged.Windows = make(map[string]usageWindow, len(stored.Windows)+len(read.Windows))
 	for name, window := range stored.Windows {
-		merged.Windows[name] = window
+		if _, reread := read.Windows[name]; reread || window.ResetsAt > readAt {
+			merged.Windows[name] = window
+		}
 	}
 	for name, window := range read.Windows {
 		held, ok := merged.Windows[name]
