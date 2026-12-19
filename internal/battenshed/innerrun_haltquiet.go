@@ -13,8 +13,46 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/state"
 )
+
+// DriverBeatLive reports whether the beat at beatPath was written within shedverbs.DriverBeatStale of now.
+// Such a beat shows that a process ran the child's --until-stop waiter in that window.
+// The beat is the file that waiter rewrites while it waits.
+// Reading it costs no process and no multiplexer round trip.
+// For an llm driver the process running the waiter is its session, or the strand broker when the driver is tented.
+// A Go driver runs the waiter in its own process.
+// A missing beat, or one as old as that window or as far ahead of now, reads as not live.
+// That says only that the beat cannot vouch for a driver.
+func DriverBeatLive(beatPath string, now time.Time) (bool, error) {
+	at, found, err := shedverbs.ReadDriverBeat(beatPath)
+	if err != nil || !found {
+		return false, err
+	}
+	// A beat far ahead of now, left before the wall clock stepped back, must not stay live until the clock passes it.
+	age := now.Sub(at)
+	return age > -shedverbs.DriverBeatStale && age < shedverbs.DriverBeatStale, nil
+}
+
+// strandSeenSinceNone reports whether the driver beat at beatPath is newer than the revived marker of producer.
+// The marker lies under scratchDir.
+// Such a beat shows that a waiter ran after a pass recorded that the child had no driver strand.
+// A marker gone since it was read reads true, so the caller reads the halt as having work.
+func strandSeenSinceNone(scratchDir, producer, beatPath string) (bool, error) {
+	at, found, err := shedverbs.ReadDriverBeat(beatPath)
+	if err != nil || !found {
+		return false, err
+	}
+	marker, err := os.Stat(revivedFile(scratchDir, producer))
+	if os.IsNotExist(err) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return at.After(marker.ModTime()), nil
+}
 
 // The results a revived marker records.
 const (
@@ -56,11 +94,13 @@ func (p *innerRunProducer) writeRevivedMarker(result string) {
 // HaltQuiet reports whether the record under scratchDir shows nothing for a pass of producer to do at now.
 // child is the blocked or failed child's status as the reader read it,
 // and childModified is the modification time of the status file it was read from.
+// driverBeat is the path of the child's driver beat.
 // A scheduler that reads it true can hold the next pass until the child's status is written or the reading turns false.
 // It reads true only when every one of these holds:
 //   - a pass saw this halt: the record's episode is in child's state and the halt-warned marker holds child's history length;
 //   - no other machine stands as the run's owner and no owner check is due;
-//   - the episode's revive is spent: it was tried, or the child had no driver strand to revive;
+//   - the episode's revive is spent: it was tried, or the child had no driver strand to revive
+//     and the driver beat was not written since a pass recorded that;
 //   - the episode's state-changed notice went or was dropped, and so did its driver-dead notice after a failed revive;
 //   - the binary re-step of this halt is off, or its next check is due after now;
 //   - no resume re-step of this halt is owed by now: the halt is no resume stop,
@@ -68,7 +108,7 @@ func (p *innerRunProducer) writeRevivedMarker(result string) {
 //     and its spawn went, its attempts ran out or its next check is due after now.
 //
 // A missing record or marker reads as false, and a read that fails for another reason is returned.
-func HaltQuiet(scratchDir, producer string, child shedengine.Status, childModified, now time.Time) (bool, error) {
+func HaltQuiet(scratchDir, producer string, child shedengine.Status, childModified time.Time, driverBeat string, now time.Time) (bool, error) {
 	if child.State != shedengine.StateBlocked && child.State != shedengine.StateFailed {
 		return false, nil
 	}
@@ -103,6 +143,12 @@ func HaltQuiet(scratchDir, producer string, child shedengine.Status, childModifi
 	if !tried {
 		return false, nil
 	}
+	if result == reviveResultNone {
+		seen, err := strandSeenSinceNone(scratchDir, producer, driverBeat)
+		if err != nil || seen {
+			return false, err
+		}
+	}
 	stamp := episode.Since.UnixNano()
 	owed := []string{noticeKey(noticeStateChanged, child.State, stamp)}
 	if result == reviveResultFailed {
@@ -131,6 +177,8 @@ type driverRevival struct {
 // A child with no driver strand has nothing to revive, which it never tells from a Go-driven child by the seed.
 // The attempt, or the finding of no strand, is recorded in the revived marker, which stands until the episode ends;
 // a marker recording an attempt says the episode was tried, since each pass builds a new producer.
+// A finding of no strand is written again at each pass that finds none, and an attempt is never overwritten by one.
+// A driver strand that comes up later and dies is then revived once, like one the halt began with.
 // It changes no run state and removes no park marker.
 // Every failure is warned about and never fails the row; a repeating strand is read once per episode.
 func (p *innerRunProducer) reviveDeadDriver(ctx context.Context) driverRevival {
@@ -142,7 +190,8 @@ func (p *innerRunProducer) reviveDeadDriver(ctx context.Context) driverRevival {
 	p.seamRecovered(failDriverStrandRead)
 	switch strand {
 	case ChildDriverNone:
-		if _, found := readReviveResult(p.scratchDir, p.name); !found {
+		// Writing the finding again dates it after any driver beat a strand gone since then left.
+		if result, found := readReviveResult(p.scratchDir, p.name); !found || result == reviveResultNone {
 			p.writeRevivedMarker(reviveResultNone)
 		}
 		return driverRevival{startFallback: true}

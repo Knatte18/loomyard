@@ -27,6 +27,7 @@ var battenshedAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/parentlock",
 	"github.com/Knatte18/loomyard/internal/pauserecord",
 	"github.com/Knatte18/loomyard/internal/sheddriver",
+	"github.com/Knatte18/loomyard/internal/shedverbs",
 	"github.com/Knatte18/loomyard/internal/state",
 }
 

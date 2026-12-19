@@ -653,6 +653,14 @@ func LoopEnvelope(l *lymcwd.Location, runID string) string {
 	return filepath.Join(StepsDir(l, runID), "loop-envelope.json")
 }
 
+// DriverBeat returns the path to driver.beat under StepsDir(l, runID), the beat the run's --until-stop waiter rewrites.
+// A fresh beat shows, to a reader that spawns no process, that a process ran the waiter within the stale window.
+// For an llm driver that process is its session, or the strand broker when the driver is tented.
+// A Go driver runs the waiter in its own process.
+func DriverBeat(l *lymcwd.Location, runID string) string {
+	return filepath.Join(StepsDir(l, runID), "driver.beat")
+}
+
 // LoopDelivered returns the path a retired loop envelope is renamed into, one slot per loop id under StepsDir(l, runID).
 // Every waiter on that loop can still print it, and a later loop's delivery never replaces it.
 func LoopDelivered(l *lymcwd.Location, runID, loopID string) string {

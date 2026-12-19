@@ -236,8 +236,16 @@ func TestUntilStop_SecondWaiterAdoptsTheLiveLoop(t *testing.T) {
 					t.Error("the waiter spawned a loop beside a live one")
 					return nil, errors.New("unexpected spawn")
 				}
+				w.spec.Loop.BeatPath = filepath.Join(w.stepsDir, "driver.beat")
 				live := w.startLiveLoop("live-1")
-				w.onSleep = func(call int) { tt.onSleep(w, live, call) }
+				var beatsSeen int
+				w.onSleep = func(call int) {
+					// Each wait follows a look, so the beat is new at every one.
+					if err := os.Remove(w.spec.Loop.BeatPath); err == nil {
+						beatsSeen++
+					}
+					tt.onSleep(w, live, call)
+				}
 
 				env, code := w.wait()
 
@@ -246,6 +254,9 @@ func TestUntilStop_SecondWaiterAdoptsTheLiveLoop(t *testing.T) {
 				}
 				if got := w.recordedSleeps(); !reflect.DeepEqual(got, tt.wantSleeps) {
 					t.Errorf("waits = %v; want %v", got, tt.wantSleeps)
+				}
+				if beatsSeen != len(tt.wantSleeps) {
+					t.Errorf("waits that found a new beat = %d; want %d", beatsSeen, len(tt.wantSleeps))
 				}
 				if !fileExists(w.spec.Loop.Delivered("live-1")) || fileExists(w.spec.Loop.EnvelopePath) || fileExists(w.spec.Loop.PIDPath) {
 					t.Errorf("after delivery the envelope should sit in the delivered record with no pid file left")

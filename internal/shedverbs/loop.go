@@ -124,6 +124,9 @@ type LoopSpec struct {
 	Watch func(dir string, names ...string) (<-chan struct{}, func(), error)
 	// Sleep waits for the given duration, and replaces the waiter's timer wait when set.
 	Sleep func(ctx context.Context, delay time.Duration) error
+	// BeatPath is the file the waiter rewrites at its start and at each wake, so its modification time shows a waiter alive.
+	// Empty writes no beat.
+	BeatPath string
 	// Signals reports the terminating signals the loop receives through the channel it returns, with the function that stops reporting; nil selects SIGINT, SIGTERM and SIGHUP through os/signal.
 	Signals func() (<-chan os.Signal, func())
 	// Raise ends the loop process by sig once the loop has recorded it in the loop log; nil restores sig's default action and sends it to the process again, and exits with status 128 plus sig's number if the process outlives a second.

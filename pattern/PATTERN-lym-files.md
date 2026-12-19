@@ -21,7 +21,7 @@ The Rule names the exceptions, each in a bullet below.
 - `.lym` holds only caches.
   The cancel and pause intents live in the batten record, and the pull-request record and the fixer attempt counts live in the pair's tracked records.
   Everything else run-related under `.lym` is a cache:
-  the merge record, the driver park marker and resume report, batten's per-row marks, the dobby's `beam/state.json` and `beam/listing.json`,
+  the merge record, the driver park marker and resume report, the driver beat, batten's per-row marks, the dobby's `beam/state.json` and `beam/listing.json`,
   the run relay's `relay/tick.json`, `relay/relay.json`, `relay/forwards` and `relay/answerers` files,
   the autonomy module's `autonomy/cache.json` and `autonomy/forwards` files,
   the intake agent's `beam/intake.json` and its reports, the triage agent's `beam/triage.json` and its attempts,

@@ -79,6 +79,10 @@
 // so a free lock seen before the new loop took it never reads as a gone loop.
 // Printing an envelope retires it by renaming it onto the delivered record of its loop id:
 // the next invocation spawns a fresh loop, and a second waiter on the same loop still prints the envelope.
+// A waiter rewrites the beat at Spec.Loop.BeatPath at its start and at every wake, at least once per poll ceiling.
+// The process running an llm driver's waiter is the driver's session, or the strand broker for a tented driver.
+// A Go driver runs its waiter in its own process.
+// ReadDriverBeat and DriverBeatStale let a reader see from a file that a process ran the waiter within DriverBeatStale.
 //
 // The loop kills a child step that shows no activity for Spec.Loop.IdleTimeout, and a zero window disarms the watch.
 // Activity is a write to any trace file of the child, or a newer reading of Spec.Loop.Activity.

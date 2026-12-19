@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -804,6 +805,7 @@ func TestInnerRun_ResumeStopRestepsAFailedChild(t *testing.T) {
 // It then reads the record they leave as a reader outside the row does.
 // A halt is quiet once a pass saw it, spent its revive and sent its notices.
 // It stays quiet until its binary or resume re-step is due or a failed resume stop is written again.
+// A revive spent by finding no driver strand stays spent only until a driver beat is written after that finding.
 func TestHaltQuiet_ReadsWhetherAHaltsPassHasWorkBeforeItsReStep(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -821,7 +823,9 @@ func TestHaltQuiet_ReadsWhetherAHaltsPassHasWorkBeforeItsReStep(t *testing.T) {
 		rewritten bool
 		// read changes the child status the record is read against.
 		read func(status *shedengine.Status)
-		want bool
+		// beatAt, when non-zero, dates a driver beat this far from the wall clock at the read.
+		beatAt time.Duration
+		want   bool
 	}{
 		{name: "ASpentHaltBeforeItsReStepIsQuiet", passes: 1, want: true},
 		{name: "AHaltWhoseReStepIsDueIsNot", passes: 1, after: 2 * time.Second},
@@ -835,6 +839,8 @@ func TestHaltQuiet_ReadsWhetherAHaltsPassHasWorkBeforeItsReStep(t *testing.T) {
 		{name: "ARefusedResumeReStepNotYetDueIsQuiet", handBack: true, refusedResume: true, passes: 1, want: true},
 		{name: "ARefusedResumeReStepDueIsNot", handBack: true, refusedResume: true, passes: 1, after: 2 * time.Second},
 		{name: "AResumeStopWrittenAgainIsNot", handBack: true, refusedResume: true, passes: 1, rewritten: true},
+		{name: "ADriverBeatBeforeTheNoStrandFindingLeavesItQuiet", passes: 1, beatAt: -time.Hour, want: true},
+		{name: "ADriverBeatAfterTheNoStrandFindingUnspendsTheRevive", passes: 1, beatAt: time.Hour},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -872,8 +878,19 @@ func TestHaltQuiet_ReadsWhetherAHaltsPassHasWorkBeforeItsReStep(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			beat := filepath.Join(t.TempDir(), "driver.beat")
+			if tt.beatAt != 0 {
+				// The revived marker carries the wall clock's time, so the beat is dated against it.
+				if err := os.WriteFile(beat, nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				at := time.Now().Add(tt.beatAt)
+				if err := os.Chtimes(beat, at, at); err != nil {
+					t.Fatal(err)
+				}
+			}
 
-			got, err := HaltQuiet(h.scratchDir, "innerrun", child, info.ModTime(), h.clock.Now().Add(tt.after))
+			got, err := HaltQuiet(h.scratchDir, "innerrun", child, info.ModTime(), beat, h.clock.Now().Add(tt.after))
 
 			if err != nil || got != tt.want {
 				t.Errorf("HaltQuiet() = %v, %v; want %v, nil", got, err, tt.want)

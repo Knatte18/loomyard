@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,7 +34,41 @@ const (
 	waitPollFloor = time.Second
 	// waitPollCeiling is the longest wait the waiter backs off to while nothing changes.
 	waitPollCeiling = 30 * time.Second
+	// DriverBeatStale is the age past which a waiter's beat no longer shows the waiter alive.
+	// A live waiter rewrites its beat at least once per waitPollCeiling, so its beat never gets this old.
+	DriverBeatStale = 3 * waitPollCeiling
 )
+
+// ReadDriverBeat returns the time a waiter last rewrote the beat at path, and found false when there is none.
+// Any other read error is returned.
+func ReadDriverBeat(path string) (at time.Time, found bool, err error) {
+	info, err := os.Stat(path)
+	if os.IsNotExist(err) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	return info.ModTime(), true, nil
+}
+
+// writeBeat rewrites the waiter's beat at path with this process's pid, so its modification time is now.
+// An empty path writes nothing.
+// A failed write is logged through failures and never ends the wait, since a stale beat only costs its reader a probe.
+func writeBeat(path string, failures *logger.Episode) {
+	if path == "" {
+		return
+	}
+	err := os.MkdirAll(filepath.Dir(path), 0o755)
+	if err == nil {
+		err = os.WriteFile(path, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o644)
+	}
+	if err != nil {
+		failures.Fail("shed: the waiter could not write its beat", "path", path, "error", err.Error())
+		return
+	}
+	failures.Recover("shed: the waiter writes its beat again", "path", path)
+}
 
 // loopFollow is the loop a waiter follows.
 type loopFollow struct {
@@ -75,12 +110,15 @@ type loopWaitResult struct {
 // a held lock follows the loop the pid file names, or waits for a pid file;
 // a free lock beside an envelope delivers it while it is current and retires it undelivered otherwise;
 // anything else spawns a loop and follows it.
+// It writes the waiter's beat before its first read and at every wake of its waits.
 func runUntilStop(ctx context.Context, spec *Spec, argv []string, out io.Writer) int {
 	loop := spec.Loop
 	rerun := fmt.Sprintf("lym shed step %s --until-stop", spec.RunID)
 	if err := os.MkdirAll(filepath.Dir(loop.EnvelopePath), 0o755); err != nil {
 		return output.Err(out, fmt.Sprintf("shedverbs: create the loop directory: %v; way forward: re-run %s", err, rerun))
 	}
+	var beatFailures logger.Episode
+	writeBeat(loop.BeatPath, &beatFailures)
 	for {
 		lockFree := loopLockFree(loop.LockPath)
 		record, hasRecord, err := ReadLoopPIDRecord(loop.PIDPath)
@@ -119,7 +157,7 @@ func runUntilStop(ctx context.Context, spec *Spec, argv []string, out io.Writer)
 			follow = loopFollow{id: loopID, spawned: spawned}
 		}
 
-		result, err := waitLoopEnvelope(ctx, spec, &follow)
+		result, err := waitLoopEnvelope(ctx, spec, &follow, &beatFailures)
 		if err != nil {
 			return output.Err(out, fmt.Sprintf("shedverbs: stopped waiting for the loop of run %s: %v; way forward: the loop keeps running, re-run %s to wait for it again", spec.RunID, err, rerun))
 		}
@@ -379,8 +417,9 @@ func (s loopSnapshot) key(followedID string) string {
 // waitLoopEnvelope waits on the followed loop until it can say how the wait ended.
 // It looks again on a timer that starts at waitPollFloor, doubles up to waitPollCeiling while nothing changes and returns to the floor on a change;
 // a file event in the steps directory, or the exit of the waiter's own spawn, only cuts the current wait short, so a loop that dies without touching a file is still seen at the next tick.
+// Each look first rewrites the waiter's beat, logging a failed write through beatFailures.
 // It returns the context's error when the wait is cancelled.
-func waitLoopEnvelope(ctx context.Context, spec *Spec, follow *loopFollow) (loopWaitResult, error) {
+func waitLoopEnvelope(ctx context.Context, spec *Spec, follow *loopFollow, beatFailures *logger.Episode) (loopWaitResult, error) {
 	loop := spec.Loop
 	events, stopWatching := watchLoopFiles(ctx, loop)
 	defer stopWatching()
@@ -389,6 +428,7 @@ func waitLoopEnvelope(ctx context.Context, spec *Spec, follow *loopFollow) (loop
 	previous := ""
 	var pidFileFailures logger.Episode
 	for {
+		writeBeat(loop.BeatPath, beatFailures)
 		snap := takeSnapshot(loop, *follow, &pidFileFailures)
 		if result, done := judgeSnapshot(follow, snap); done {
 			return result, nil

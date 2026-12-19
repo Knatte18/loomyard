@@ -48,6 +48,7 @@ func loopSpecFor(loc *lymcwd.Location, runID, executable string, idle time.Durat
 		PIDPath:      shedrun.LoopPIDFile(loc, runID),
 		LogPath:      shedrun.LoopLog(loc, runID),
 		EnvelopePath: shedrun.LoopEnvelope(loc, runID),
+		BeatPath:     shedrun.DriverBeat(loc, runID),
 		JobName:      shedrun.LoopJobName(loc, runID),
 		Delivered:    func(loopID string) string { return shedrun.LoopDelivered(loc, runID, loopID) },
 		StopFiles: func(traceID string) (string, string) {

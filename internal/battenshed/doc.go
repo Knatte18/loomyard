@@ -67,6 +67,9 @@
 // HaltQuiet reads for such a reader whether a blocked or failed child's pass has work yet.
 // It has none once a pass saw the halt, spent its revive and sent its notices.
 // It has work again once the halt's binary or resume re-step is due, or a failed resume stop is written again.
+// A revive spent by finding no driver strand is unspent again once the child's driver beat is written after that finding.
+// DriverBeatLive reads that beat, spawning no process.
+// A fresh one tells that a process ran the child's `--until-stop` waiter within shedverbs.DriverBeatStale.
 //
 // The InnerRun row notifies through the injected Notify seam (notice.go).
 // A notice is one line, sent once per episode and informational: a delivery failure is only warned about.
