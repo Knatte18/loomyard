@@ -64,12 +64,15 @@ func sweepNoTemp(context.Context, bool) (lymtemp.SweepReport, error) {
 	return lymtemp.SweepReport{}, nil
 }
 
+// TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLeftover runs every step over one hub.
+// The hub is anchored at a subpath,
+// so the scratch segment is seen to sweep `.scratch` at the prime's anchor rather than at the worktree root.
 func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLeftover(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	boardkit.InstallReplay(t)
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend", Pairs: []string{hubforge.TemplatePairSlug}})
 	const (
 		runSlug  = "finished-run"
 		taskSlug = "finished-task"
@@ -174,12 +177,16 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 		code := clihelp.ExecuteIn(commandSweepingTemp(sweepNoTemp), cwd, &out, args)
 		return envelope.Decode(t, out.String()), code
 	}
+	// A verb runs only from a worktree's anchor, which at a subpath hub is not the worktree root.
+	pairAnchor := func(slug string) string {
+		return filepath.Join(h.PairCodeWorktree(slug), h.Location.AnchorRel)
+	}
 
 	primeName, err := fabricengine.PrimeName(h.Location)
 	if err != nil {
 		t.Fatalf("prime name: %v", err)
 	}
-	refused, code := run(h.PairCodeWorktree(hubforge.TemplatePairSlug), "--apply")
+	refused, code := run(pairAnchor(hubforge.TemplatePairSlug), "--apply")
 	if refused.OK || code == 0 || !bytes.Contains([]byte(refused.Error), []byte(primeName)) {
 		t.Errorf("cleanup from the task worktree: ok=%v code=%d error=%q, want a refusal naming %q", refused.OK, code, refused.Error, primeName)
 	}
@@ -188,7 +195,7 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 	}
 	assertLeftoversRemain(t, "refusal")
 
-	fromBeam, code := run(h.PairCodeWorktree(beamSlug))
+	fromBeam, code := run(pairAnchor(beamSlug))
 	if !fromBeam.OK || code != 0 || fromBeam.Raw["applied"] != false {
 		t.Fatalf("dry run from a marked beam: ok=%v code=%d error=%q", fromBeam.OK, code, fromBeam.Error)
 	}
@@ -203,7 +210,7 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 	}
 	assertLeftoversRemain(t, "dry run from a beam")
 
-	dry, code := run(h.PrimeWorktree())
+	dry, code := run(anchor)
 	if !dry.OK || code != 0 || dry.Raw["applied"] != false {
 		t.Fatalf("dry run: ok=%v code=%d envelope=%v", dry.OK, code, dry.Raw)
 	}
@@ -235,7 +242,7 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 	originCommit(t, h.RecordsBare, "main", "other-machine/notes.md", "from the other machine\n")
 	boltBefore := gitkit.Git(t, boardDir, "for-each-ref", "--format=%(refname) %(objectname)")
 	headBefore := gitkit.RevParse(t, boardDir, "HEAD")
-	diverged, code := run(h.PrimeWorktree())
+	diverged, code := run(anchor)
 	if !diverged.OK || code != 0 {
 		t.Fatalf("dry run over a diverged Bolt: ok=%v code=%d error=%q", diverged.OK, code, diverged.Error)
 	}
@@ -255,7 +262,7 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 	if err := os.WriteFile(dirtyPath, []byte("dirty\n"), 0o644); err != nil {
 		t.Fatalf("dirty the Bolt checkout: %v", err)
 	}
-	dirty, code := run(h.PrimeWorktree(), "--apply")
+	dirty, code := run(anchor, "--apply")
 	boltStop := reconcileBranch(t, dirty, "bolt", "main")
 	boltWayForward, _ := boltStop["WayForward"].(string)
 	if dirty.OK || code == 0 || boltStop["State"] != string(fabriclayout.BranchDirty) || boltWayForward == "" ||
@@ -274,7 +281,7 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 	recordsBranch := gitkit.CurrentBranch(t, primeRecords)
 	gitkit.CommitFile(t, primeRecords, "conflict.md", "local\n", "local records change")
 	originCommit(t, h.RecordsBare, recordsBranch, "conflict.md", "origin\n")
-	conflict, code := run(h.PrimeWorktree(), "--apply")
+	conflict, code := run(anchor, "--apply")
 	recordsStop := reconcileBranch(t, conflict, "records", recordsBranch)
 	recordsWayForward, _ := recordsStop["WayForward"].(string)
 	if conflict.OK || code == 0 || recordsStop["State"] != string(fabriclayout.BranchDiverged) || recordsWayForward == "" ||
@@ -298,12 +305,12 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 		t.Fatalf("make a directory holding no repository: %v", err)
 	}
 	restoreOrigin := setOrigin(t, recordsRepo, noRepository)
-	broken, code := run(h.PrimeWorktree(), "--apply")
+	broken, code := run(anchor, "--apply")
 	if broken.OK || code == 0 || broken.Raw["segments"] != nil || !strings.Contains(broken.Error, "origin reconcile failed") || !strings.Contains(broken.Error, "no-repository") {
 		t.Errorf("--apply over a broken origin: ok=%v code=%d error=%q segments=%v; want a refusal naming the error and no segment", broken.OK, code, broken.Error, broken.Raw["segments"])
 	}
 	assertLeftoversRemain(t, "--apply over a broken origin")
-	brokenDry, code := run(h.PrimeWorktree())
+	brokenDry, code := run(anchor)
 	if reconcileError, _ := brokenDry.Raw["reconcile_error"].(string); !brokenDry.OK || code != 0 || !strings.Contains(reconcileError, "no-repository") || len(requireList(t, brokenDry, "segments")) == 0 {
 		t.Errorf("dry run over a broken origin: ok=%v code=%d envelope=%v; want the error printed and the segments run", brokenDry.OK, code, brokenDry.Raw)
 	}
@@ -312,12 +319,12 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 	// A refused origin is unreachable: both modes warn and run the segments, and --apply removes every leftover.
 	gitkit.AllowHTTPTransport(t, recordsRepo)
 	restoreOrigin = setOrigin(t, recordsRepo, "http://127.0.0.1:1/x")
-	unreachableDry, code := run(h.PrimeWorktree())
+	unreachableDry, code := run(anchor)
 	if warning, _ := unreachableDry.Raw["warning"].(string); !unreachableDry.OK || code != 0 || !strings.Contains(warning, "unreachable") || len(requireList(t, unreachableDry, "segments")) == 0 {
 		t.Errorf("dry run over an unreachable origin: ok=%v code=%d envelope=%v; want the unreachable warning and the segments", unreachableDry.OK, code, unreachableDry.Raw)
 	}
 	assertLeftoversRemain(t, "dry run over an unreachable origin")
-	applied, code := run(h.PrimeWorktree(), "--apply")
+	applied, code := run(anchor, "--apply")
 	if warning, _ := applied.Raw["warning"].(string); !applied.OK || code != 0 || applied.Raw["applied"] != true || !strings.Contains(warning, "unreachable") {
 		t.Fatalf("apply: ok=%v code=%d error=%q envelope=%v", applied.OK, code, applied.Error, applied.Raw)
 	}
@@ -343,7 +350,7 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 	pairBranch := gitkit.CurrentBranch(t, h.PairCodeWorktree(hubforge.TemplatePairSlug))
 	gitkit.CommitFile(t, h.PairCodeWorktree(hubforge.TemplatePairSlug), "local.txt", "local\n", "local pair change")
 	originCommit(t, h.CodeBare, pairBranch, "origin.txt", "origin\n")
-	stoppedPair, code := run(h.PrimeWorktree(), "--apply")
+	stoppedPair, code := run(anchor, "--apply")
 	if !stoppedPair.OK || code != 0 || reconcileBranch(t, stoppedPair, "code", pairBranch)["State"] != string(fabriclayout.BranchDiverged) || len(requireList(t, stoppedPair, "segments")) == 0 {
 		t.Errorf("--apply over a diverged pair: ok=%v code=%d envelope=%v; want the stop reported and the segments run", stoppedPair.OK, code, stoppedPair.Raw)
 	}
@@ -351,7 +358,7 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 	// A run origin's board removed or finished is torn down locally by --apply.
 	endedSlug := "ended-task"
 	endOnOrigin(t, h, board, endedSlug)
-	endedRun, code := run(h.PrimeWorktree(), "--apply")
+	endedRun, code := run(anchor, "--apply")
 	if !endedRun.OK || code != 0 || !entryRemoved(t, endedRun, endedSlug) {
 		t.Fatalf("--apply over an ended run: ok=%v code=%d error=%q envelope=%v", endedRun.OK, code, endedRun.Error, endedRun.Raw)
 	}
@@ -389,7 +396,7 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 	}
 	t.Cleanup(func() { _ = held.Release() })
 
-	busy, code := run(h.PrimeWorktree(), "--apply")
+	busy, code := run(anchor, "--apply")
 	if !busy.OK || code != 0 || entryRemoved(t, busy, wakeSlug) || !entryBusy(t, busy, wakeSlug) {
 		t.Fatalf("first --apply over the wake pair: ok=%v code=%d error=%q envelope=%v; want the pair busy and not removed", busy.OK, code, busy.Error, busy.Raw)
 	}
@@ -411,7 +418,7 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 	if err := held.Release(); err != nil {
 		t.Fatalf("release the teardown lock: %v", err)
 	}
-	removed, code := run(h.PrimeWorktree(), "--apply")
+	removed, code := run(anchor, "--apply")
 	if !removed.OK || code != 0 || !entryRemoved(t, removed, wakeSlug) || exists(wakeWorktree) {
 		t.Fatalf("second --apply over the wake pair: ok=%v code=%d error=%q envelope=%v; want the pair removed", removed.OK, code, removed.Error, removed.Raw)
 	}
@@ -425,49 +432,9 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 	if err := os.WriteFile(orchPaths.StatePath, []byte("{not json"), 0o644); err != nil {
 		t.Fatalf("corrupt the orch state: %v", err)
 	}
-	failedSegment, code := run(h.PrimeWorktree(), "--apply")
+	failedSegment, code := run(anchor, "--apply")
 	if failedSegment.OK || code == 0 || failedSegment.Partial == nil || !*failedSegment.Partial || len(mutationsOf(t, failedSegment)) == 0 {
 		t.Errorf("--apply with a failing segment after a move: ok=%v code=%d partial=%v mutations=%v; want a partial failure carrying the move", failedSegment.OK, code, failedSegment.Partial, mutationsOf(t, failedSegment))
-	}
-}
-
-// TestCleanupVerb_ScratchSegmentSweepsTheAnchorOfASubpathHub pins the scratch segment reading `.scratch` at the prime's anchor rather than at the worktree root.
-func TestCleanupVerb_ScratchSegmentSweepsTheAnchorOfASubpathHub(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	boardkit.InstallReplay(t)
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend", Pairs: []string{hubforge.TemplatePairSlug}})
-	scratchRoot := filepath.Join(h.PrimeWorktree(), h.Location.AnchorRel, scratchDirName)
-	if isLink, err := fslink.IsLink(scratchRoot); err != nil || !isLink {
-		t.Fatalf("%s is not a link: isLink=%v err=%v", scratchRoot, isLink, err)
-	}
-	scratchTarget, err := fslink.RawTarget(scratchRoot)
-	if err != nil {
-		t.Fatalf("RawTarget(%s): %v", scratchRoot, err)
-	}
-	scratchChild := filepath.Join(scratchRoot, "old-thing")
-	writeAged(t, filepath.Join(scratchChild, "file.txt"), "x", 30*24*time.Hour)
-	oldScratch := time.Now().Add(-30 * 24 * time.Hour)
-	if err := os.Chtimes(scratchChild, oldScratch, oldScratch); err != nil {
-		t.Fatalf("Chtimes: %v", err)
-	}
-
-	var out bytes.Buffer
-	code := clihelp.ExecuteIn(commandSweepingTemp(sweepNoTemp), h.Location.AnchorPath(), &out, []string{"--apply"})
-	applied := envelope.Decode(t, out.String())
-
-	if !applied.OK || code != 0 {
-		t.Fatalf("--apply: ok=%v code=%d error=%q", applied.OK, code, applied.Error)
-	}
-	if exists(scratchChild) {
-		t.Errorf("--apply left %s, an old child of the anchor's .scratch", scratchChild)
-	}
-	if isLink, err := fslink.IsLink(scratchRoot); err != nil || !isLink {
-		t.Fatalf("after --apply %s is not a link: isLink=%v err=%v", scratchRoot, isLink, err)
-	}
-	if got, err := fslink.RawTarget(scratchRoot); err != nil || got != scratchTarget {
-		t.Errorf("after --apply %s points at %q, %v; want it unchanged at %q", scratchRoot, got, err, scratchTarget)
 	}
 }
 
