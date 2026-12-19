@@ -168,7 +168,9 @@ A machine holds at most 64 pending offers, 8 from one source address, and an off
 
 Both machines show one pairing code for an approval, derived from both machines' offers.
 `lym peer approve <machine>` shows that code, the hubs the offer names by origin, their packages, the slot cap and the release key the approval pins,
-and asks the operator for one yes.
+and asks the operator for one yes at a terminal.
+It does so for every approval: of a pending offer, of an `--offer` token and a change of a peer already approved.
+With no terminal it refuses.
 The operator checks that the code matches the one on the other machine before saying yes.
 A machine that trusts no release key pins the one the offers name with its first yes.
 The yes approves per hub, and each machine approves the other.
@@ -191,10 +193,16 @@ A hub also has its farm token, which proves the hub's listener and the farm's se
 
 An approval limits what the peer may run here:
 `--hubs` lists the origin repositories of the hubs whose runs this machine takes.
-With `--offer`, and for a change of an approved peer with no pending offer, an approval takes none without it.
-Approving a pending offer takes the offer's hubs that the peer's record does not list as declined unless `--hubs` names others,
-and keeps the hubs the peer has accepted already.
-`--slots` caps the run slots the peer's runs hold at once, 1 without it.
+Without it the verb lists the offer's hubs and those the peer has accepted already, or for a change of an approved peer its accepted and declined hubs,
+and asks which to admit.
+An empty answer takes them all but those the peer's record lists as declined with the same packages.
+An approval that would leave the peer with no hub is refused, naming `--hubs`.
+`--slots` caps the run slots the peer's runs hold at once.
+Without it the verb shows this machine's slot capacity and where it comes from; Enter keeps it and a typed count replaces it.
+The capacity is the retired `gate.farm.slots` a machine file still sets, the count the farm ran on before approvals sized its pool.
+With none it is the largest `gate.slots` of the machine's live hubs,
+or the count that suits its hardware threads, two per 16 and at least one, while it has no live hub.
+With no terminal the approval is refused, naming `--hubs` and `--slots` when the command line lacks them.
 For each such hub it pins one port on this machine's loopback, which no other peer gets.
 `lym peer serve off` stops new runs of every peer, and `lym peer revoke <machine>` ends one peer's approval;
 a run that was granted before either still finishes.
@@ -391,7 +399,7 @@ the unit takes over at the next boot, or at the next `lym machine start` once th
 A machine that served otherwise before needs a new offer from each peer's point of view,
 and `lym peer start` runs there first where the record holds no SSH port:
 the verb names, for each peer, `lym peer offer <peer>` on this machine and `lym peer approve <this machine> --offer <token>` on the peer.
-That approval replaces the peer's entry and its mode, and repeats the `--hubs` and `--slots` given before, since an approval without them drops the hubs and resets the cap.
+That approval replaces the peer's entry and its mode; without `--hubs` and `--slots` it asks for the hubs and takes the slot capacity as the cap.
 
 A sender approves an own-user runner's offer by writing one line into the operator's own `~/.ssh/authorized_keys`:
 `restrict,command="PATH=<path> <lym> peer link <peer>" <key type> <key> lym-peer-<peer>`.
@@ -419,7 +427,7 @@ since that login runs `lym farm entry`, which serves no hub of a runner that ser
 The runner's log, `farm-own-user/lymfarm.log`, names why a sender is not served: once per episode as a warning, and then as debug lines.
 A sender that refuses the runner's key is one whose entry for the runner names another mode or none:
 run `lym peer offer <sender>` on the runner and `lym peer approve <runner> --offer <token>` on the sender once more,
-with the `--hubs` and `--slots` the sender gave before, since an approval without them replaces both.
+naming the hubs and slots the sender gave before, since the approval replaces both.
 
 The server runs in a user and mount namespace of its own.
 Each peer's runs run there as one of the operator's subordinate ids, with no supplementary group.
@@ -463,8 +471,7 @@ To move it:
    Then run the peer setup script `lym peer start` printed, inside the distribution, see Peers above,
    which turns sshd's root login off and removes the hub's key from root.
 3. Approve the two machines on each other with `lym peer offer` and `lym peer approve`, see Peers above.
-   The farm machine's `lym peer approve --offer <token>` names the origin of every hub to move in `--hubs`, since that approval takes no hub without it.
-   An approval of a pending offer takes the offer's undeclined hubs without the flag.
+   The farm machine's `lym peer approve` admits every hub to move, named in `--hubs` or picked from its list.
 4. On the hub's machine, run `lym gate farm start`.
    The farm user's server is sent each toolchain once more, into `/var/lib/lymfarm-toolchains`.
 
@@ -794,8 +801,9 @@ lym peer approve <machine> --slots 4
 The server reads the sum again at every lease and resizes its pool while it runs,
 so an approval that raises a cap takes effect with no restart, and its queue report names the current pool.
 A pool that shrinks leaves the runs that hold slots alone, and grants nothing new until enough of them end.
-`lym peer approve` prints the sum beside the count that suits the machine's hardware threads, two per 16 and at least one;
+`lym peer approve` prints the sum as `pool_slots` beside the slot capacity an approval with no `--slots` takes, as `default_slots`;
 a sum above the machine's threads is named there and never refused.
+With `--slots`, a capacity that cannot be read refuses nothing, and `default_slots` is left out.
 No hub's config names a count.
 
 ## Throttling a farm machine for a while
