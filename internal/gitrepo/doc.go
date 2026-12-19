@@ -25,7 +25,10 @@
 // go-git decodes every commit and diffs whole trees, which grows to tens of seconds on a long history.
 // So do the reads whose answer is git's own judgment or listing.
 // These are the porcelain status and the ref, reflog, config and remote listings.
+// The config listing reads in process.
+// It runs git for a wrapped handle, a pattern Go may read apart from git, or a config only git can answer.
 // They also include commit walks and counts and the ahead-and-behind count of a pair of commits.
+// The counts of unpushed and unpulled commits run git only when HEAD and the upstream do not resolve to one commit.
 // The tree and diff listings, line counts, the index, the ignore rules and the worktree list run git too.
 // So does the fast-import chain writer, which writes commits over existing trees and touches no working tree.
 // So does the reflog expiry, which drops the entries a ref's tip no longer reaches.
@@ -66,6 +69,9 @@
 //
 //   - Fetch refreshes remote-tracking refs without merging, so it never moves the local branch.
 //     It prunes the tracking ref of every branch the remote deleted, and never a local tag.
+//     It runs one `git fetch --prune origin` where origin's fetch refspecs all land under refs/remotes/,
+//     the checked-out branch's remote is origin or unset, and fetch.all and every pruneTags setting are off;
+//     otherwise it runs two fetches.
 //   - HoldRemoteRefs takes the remote-refs lock, a file in the common git dir that every worktree shares.
 //     Fetch, FetchWithArgs, Pull, DropRemoteTracking and DeleteRemoteTrackingRef run under it and wait while it is held.
 //     Push methods transfer outside the lock and take it only to write the tracking ref or upstream afterwards.

@@ -1,12 +1,14 @@
 // refscan.go holds the ref, reflog and config reads that run git.
 // They are ForEachRef, RefTips, RefObject, BranchCheckouts, and the upstream and symbolic-ref reads.
 // They also cover the reflog, the config reads, the remote names and the commit-object probes.
+// The config listing reads in process and runs git only where that read cannot answer as git would.
 
 package gitrepo
 
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/gitexec"
@@ -238,8 +240,16 @@ type ConfigEntry struct {
 }
 
 // ConfigEntries returns every config setting whose key matches the regular expression pattern, in git's order.
+// A setting written with no value has an empty value.
 // A pattern that matches no key yields none.
+// The settings are read in process, from every scope.
+// `git config --get-regexp` answers instead for a handle that runs git through a wrapper.
+// It also answers a pattern that is no Go regular expression, or that has a leading `!` or an upper-case letter.
+// It also answers where the in-process read cannot answer as git would.
 func (r *Repo) ConfigEntries(pattern string) ([]ConfigEntry, error) {
+	if entries, answered := r.configEntriesInProcess(pattern); answered {
+		return entries, nil
+	}
 	stdout, err := r.runChecked("config", "-z", "--get-regexp", pattern)
 	var gitErr *gitexec.GitError
 	switch {
@@ -257,6 +267,28 @@ func (r *Repo) ConfigEntries(pattern string) ([]ConfigEntry, error) {
 		entries = append(entries, ConfigEntry{Key: key, Value: value})
 	}
 	return entries, nil
+}
+
+// configEntriesInProcess returns the settings whose key matches pattern, read in process, and answered set.
+// answered is unset when the read cannot answer as git would, and no settings are returned then.
+func (r *Repo) configEntriesInProcess(pattern string) (entries []ConfigEntry, answered bool) {
+	if r.wrapped != nil || strings.HasPrefix(pattern, "!") || pattern != strings.ToLower(pattern) {
+		return nil, false
+	}
+	matcher, err := regexp.Compile(pattern)
+	if err != nil {
+		return nil, false
+	}
+	listing, err := gitexec.RepositoryConfig(r.gitDirArgs, r.path)
+	if err != nil {
+		return nil, false
+	}
+	for _, entry := range listing {
+		if matcher.MatchString(entry.Key) {
+			entries = append(entries, ConfigEntry{Key: entry.Key, Value: entry.Value})
+		}
+	}
+	return entries, true
 }
 
 // RemoteNames returns the names of the checkout's remotes, sorted.

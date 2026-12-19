@@ -64,6 +64,7 @@ func TestGitReads(t *testing.T) {
 		t.Fatalf("RemoveAll(%s): %v", gone, err)
 	}
 	gitkit.Git(t, clone, "config", "readtest.key", "value")
+	gitkit.Git(t, clone, "config", "readtest.Sub.Key", "sub value")
 	writeFile(t, clone, ".git/info/exclude", "cache/\n")
 	if err := os.Mkdir(filepath.Join(clone, "cache"), 0o755); err != nil {
 		t.Fatalf("Mkdir: %v", err)
@@ -185,7 +186,8 @@ func TestGitReads(t *testing.T) {
 			t.Errorf("Config(readtest.unset) found = %v, err = %v; want false, nil", found, err)
 		}
 		entries, err := repo.ConfigEntries(`^readtest\.`)
-		if want := []gitrepo.ConfigEntry{{Key: "readtest.key", Value: "value"}}; err != nil || !slices.Equal(entries, want) {
+		want := []gitrepo.ConfigEntry{{Key: "readtest.key", Value: "value"}, {Key: "readtest.Sub.key", Value: "sub value"}}
+		if err != nil || !slices.Equal(entries, want) {
 			t.Errorf("ConfigEntries(^readtest.) = (%+v, %v); want (%+v, nil)", entries, err, want)
 		}
 		if entries, err := repo.ConfigEntries(`^readtest\.none`); err != nil || entries != nil {

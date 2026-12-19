@@ -25,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/dotgit"
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
@@ -56,9 +57,13 @@ func hubStores(l *lymcwd.Location) ([]namedStore, error) {
 // recordsStoreName names the records store among the hub's stores.
 const recordsStoreName = "records"
 
-// disableStoreAutoGC sets gc.auto=0 and maintenance.auto=false in the shared config of both stores.
+// autoGCOffSettings are the keys, lower-cased as git lists them, and values that switch off a store's automatic gc.
 // maintenance.auto=false is needed as well.
 // gc.auto does not govern the repack tasks of `git maintenance run --auto`.
+var autoGCOffSettings = [][2]string{{"gc.auto", "0"}, {"maintenance.auto", "false"}}
+
+// disableStoreAutoGC sets gc.auto=0 and maintenance.auto=false in the shared config of both stores.
+// A store whose own config already holds a setting's value gets no write of it, so a repeated call starts no git.
 // It attempts both stores whatever one returns, and its error joins every failure.
 func disableStoreAutoGC(l *lymcwd.Location) error {
 	stores, err := hubStores(l)
@@ -67,13 +72,35 @@ func disableStoreAutoGC(l *lymcwd.Location) error {
 	}
 	var failures []error
 	for _, store := range stores {
-		for _, setting := range [][2]string{{"gc.auto", "0"}, {"maintenance.auto", "false"}} {
+		held := localConfigValues(store.path)
+		for _, setting := range autoGCOffSettings {
+			if held[setting[0]] == setting[1] {
+				continue
+			}
 			if _, err := gitexec.Run([]string{"config", setting[0], setting[1]}, store.path); err != nil {
 				failures = append(failures, fmt.Errorf("set %s in the %s store: %w", setting[0], store.name, err))
 			}
 		}
 	}
 	return errors.Join(failures...)
+}
+
+// localConfigValues maps each key the repository config of the checkout at dir sets to the value git reads for it.
+// Only the repository's own file counts, the one `git config <key> <value>` writes.
+// A config that cannot be read yields an empty map, so the caller writes every setting.
+func localConfigValues(dir string) map[string]string {
+	entries, err := gitexec.RepositoryConfig(nil, dir)
+	if err != nil {
+		logger.Debug("fabricengine: read the store config before switching off auto gc", "dir", dir, "err", err)
+		return map[string]string{}
+	}
+	values := map[string]string{}
+	for _, entry := range entries {
+		if entry.Scope == dotgit.ConfigScopeLocal {
+			values[entry.Key] = entry.Value
+		}
+	}
+	return values
 }
 
 // gcPruneExpire is the age past which gc prunes an unreachable loose object.

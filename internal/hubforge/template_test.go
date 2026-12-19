@@ -224,8 +224,8 @@ func assertBindingFoldedAndPushed(t *testing.T, h *Hub) {
 		t.Errorf("the tip of %s in the copy's records bare = %s; want the board's HEAD %s", upstreamRef, tip, head)
 	}
 	trackingRef := gitkit.Git(t, board, "rev-parse", "--symbolic-full-name", "@{upstream}")
-	if newest := gitkit.Git(t, board, "reflog", "show", "-n", "1", "--format=%H", trackingRef); newest != head {
-		t.Errorf("the newest reflog entry of %s = %q; want the board's HEAD %s", trackingRef, newest, head)
+	if newest := gitkit.Git(t, board, "reflog", "show", "-n", "1", "--format=%H %gs", trackingRef); newest != head+" update by push" {
+		t.Errorf("the newest reflog entry of %s = %q; want the board's HEAD %s, written by a push", trackingRef, newest, head)
 	}
 }
 

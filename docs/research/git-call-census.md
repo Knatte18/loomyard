@@ -6,7 +6,13 @@ commit: 0bcba8d75
 by: git-call-census, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; `boardengine-git-calls-rest` acted on ranks 1 to 5 and 7:
+  one fetch where one does, commit first in `StageAndCommit`, `ConfigEntries` read in process,
+  equal-end ancestry answered in process, `MERGE_HEAD` read from its file
+  and the auto-gc settings written only where a store lacks them;
+  of rank 9 it built only the in-process answer of `HasUnpushed` and `HasUnpulled` when HEAD is at the upstream,
+  and it replaced the template copy's push with in-process writes;
+  ranks 6, 8, 10, 11 and 12 are still open.
 ```
 
 `lym gate report`'s `package_costs` shows 2,300 to 9,500 git processes per tier for six packages:

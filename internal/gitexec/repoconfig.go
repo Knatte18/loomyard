@@ -7,6 +7,7 @@ package gitexec
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -191,6 +192,27 @@ func configStoreKey(gitDir, cwd string) string {
 		}
 	}
 	return strings.Join(key, "\x00")
+}
+
+// RepositoryConfig returns the config entries of every scope that a git child in cwd sees.
+// They come in the order `git config --list` lists them.
+// gitDirArgs are the global options a call names the repository's git directory with, as `--git-dir=<path>`;
+// with none, the repository is found from cwd.
+// It reads the config in process and keeps the answer until a file it depends on changes.
+// It lists the config with git only where the in-process read cannot answer as git would.
+// It fails for global options other than one `--git-dir=<path>`, and when git cannot list the config;
+// a caller then asks git itself.
+// The returned slice is the caller's own.
+func RepositoryConfig(gitDirArgs []string, cwd string) ([]dotgit.ConfigEntry, error) {
+	gitDir, named := gitDirOf(gitDirArgs)
+	if !named {
+		return nil, fmt.Errorf("gitexec: global options %q name more than a git directory", gitDirArgs)
+	}
+	kept, err := repoConfigs.configFor(gitDir, cwd, true)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Clone(kept.entries), nil
 }
 
 // candidateConfigFiles returns the repository files the config of a worktree of geometry depends on, present or not:

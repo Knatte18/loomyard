@@ -54,7 +54,6 @@ var gitrepoPinnedRunBoundMethods = []string{
 	"mergeWithoutCommit",
 	"MergeConclude",
 	"ConflictedFiles",
-	"MergeHeadPresent",
 	"MergeTree",
 	"WriteCommitTree",
 	"MergeFFOnly",

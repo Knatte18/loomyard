@@ -114,6 +114,8 @@
 // git lists the config instead wherever its answer could differ from the read:
 // under an environment variable that adds config or changes how git finds a repository;
 // and for a hasconfig condition, a file git refuses or a repository format the read does not know.
+// RepositoryConfig returns the config's entries of every scope in the order git lists them.
+// It fails where the read cannot follow the global options a call names its repository with.
 // RemoteURL reads a remote's URL from the same config, as `git remote get-url` prints it.
 // It runs that command for a name no config entry configures, a remote with no URL, or a URL rewrite git refuses.
 // ConfiguredRemoteURL is the in-process half alone: it starts no git.

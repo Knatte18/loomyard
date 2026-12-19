@@ -30,6 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -334,13 +335,14 @@ func TestExitSweep_QuietZeroExitNeitherArmsNorSweeps(t *testing.T) {
 // Only the binary installs the seams, since the root skips the installs in a test process.
 // A pull refuses a process with no run-records paths,
 // and a reconcile writes the workspace file only through an installed builder, which alone adds its tasks.
-// The hub has no pair, so neither verb starts a detached push.
+// A verb's stencil seed pass can commit to the board and start its detached pusher, so the test kills any it leaves.
 func TestBinary_RunsFabricVerbsWithTheSeamsInstalled(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	lymExe := lymbin.Build(t)
 	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	testmain.KillPushersOnCleanup(t, hub.Path)
 	runFabric := func(verb string) string {
 		t.Helper()
 		// A strand's name would make the binary refuse the verb as an agent's own.

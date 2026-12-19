@@ -39,6 +39,8 @@ outcome: >-
   and had `gitkit.CommitOnBare` write its commit with one `git fast-import`,
   a tier1 fall from 5,382 git processes to 4,090,
   a fall that also holds a sync test folded into the sync scenario and a dropped success row of the status push test;
+  `boardengine-git-calls-rest` had a template copy write its folded board commit into its records bare in process,
+  so a copy runs one git process, its amend, in place of the amend, the push and the push's children;
   the rest of `internal/fabriccli`'s code-under-test share stays open.
 ```
 

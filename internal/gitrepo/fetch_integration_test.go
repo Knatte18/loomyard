@@ -19,6 +19,7 @@ import (
 // TestFetch_RemoteAdvanced_UpdatesTrackingRefWithoutMovingHEAD checks that Fetch advances the remote-tracking ref.
 // After a second clone pushes a commit the first clone lacks, Fetch moves the first clone's `@{u}` ref to the new tip.
 // Fetch leaves local HEAD unchanged.
+// With fetch.all on, it fetches a second remote too.
 func TestFetch_RemoteAdvanced_UpdatesTrackingRefWithoutMovingHEAD(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -48,9 +49,14 @@ func TestFetch_RemoteAdvanced_UpdatesTrackingRefWithoutMovingHEAD(t *testing.T) 
 		t.Fatalf("git rev-parse main (bare) exited %d: %s", code, stderr)
 	}
 	wantTrackingRef := strings.TrimSpace(remoteHead)
+	gitkit.MustRun(t, cloneAPath, "git", "remote", "add", "second", bareRemote)
+	gitkit.MustRun(t, cloneAPath, "git", "config", "fetch.all", "true")
 
 	if err := repoA.Fetch(); err != nil {
 		t.Fatalf("Fetch() error = %v; want nil", err)
+	}
+	if got, err := repoA.RefSHA("refs/remotes/second/main"); err != nil || got != wantTrackingRef {
+		t.Errorf("RefSHA(refs/remotes/second/main) after Fetch() = %q, %v; want %q", got, err, wantTrackingRef)
 	}
 
 	trackingRef, stderr, code, err := runGit(t, cloneAPath, "rev-parse", "@{u}")

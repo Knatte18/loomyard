@@ -2,6 +2,9 @@
 // Pull runs `git pull --ff-only` against this checkout.
 // It refuses to create a merge commit when the local branch has diverged from its upstream.
 // Fetch refreshes the remote-tracking refs and drops those of branches the remote deleted.
+// It runs one fetch where origin's refspecs all land under refs/remotes/.
+// That also needs fetch.all and the settings that widen a prune to be off.
+// Otherwise it runs a plain fetch plus a prune of the remote-tracking refspecs alone.
 // It prunes remote-tracking refs only and never a local tag.
 // It never touches the local branch.
 // A caller uses it to inspect what changed upstream before it reconciles.
@@ -14,6 +17,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/dotgit"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 )
 
@@ -50,10 +54,13 @@ func (r *Repo) Pull() error {
 }
 
 // Fetch refreshes remote-tracking refs via `git fetch` and leaves the local branch where it is.
-// It then drops the tracking ref of every branch the remote no longer holds,
+// It also drops the tracking ref of every branch the remote no longer holds,
 // so a reader of the fetched refs never sees a branch deleted on the remote as present.
 // The prune covers only the remote's fetch refspecs whose destination is under refs/remotes/,
 // so a local tag is never pruned, even one a configured refspec fetches into refs/tags/.
+// One `git fetch --prune origin` fetches and prunes when every fetch refspec of origin lands under refs/remotes/.
+// It also needs the checked-out branch's remote to be origin or unset, and fetch.all and every pruneTags setting off.
+// Anywhere else a plain `git fetch` runs, then a prune of origin's remote-tracking refspecs alone.
 // Errors name the repo path and git's exit code, and give the command that reproduces git's own diagnosis.
 // Raw stderr stays out of the error.
 // An exit whose stderr names a failure in transit also wraps ErrFetchTransport.
@@ -62,10 +69,15 @@ func (r *Repo) Fetch() error {
 	var stderr, failedCommand string
 	err := r.withRemoteRefs(func() error {
 		var runErr error
-		failedCommand = "fetch"
+		first := []string{"fetch"}
+		oneRun := r.fetchesInOneRun()
+		if oneRun {
+			first = append(first, "--prune", fetchRemote)
+		}
+		failedCommand = strings.Join(first, " ")
 		//gitexec:raw — a non-zero exit here IS a failure, but folding git's stderr into the message would break fetch_integration_test.go's test-enforced no-`fatal:`-leak surface; the reproduction pointer stands in for the stderr.
-		_, stderr, code, runErr = r.run("fetch")
-		if runErr != nil || code != 0 {
+		_, stderr, code, runErr = r.run(first...)
+		if runErr != nil || code != 0 || oneRun {
 			return runErr
 		}
 		refspecs, runErr := r.RemoteFetchRefspecs(fetchRemote)
@@ -100,6 +112,46 @@ func (r *Repo) Fetch() error {
 		return failure
 	}
 	return nil
+}
+
+// fetchesInOneRun reports whether one `git fetch --prune origin` does what two fetches would:
+// a plain fetch, then a prune of origin's remote-tracking refspecs.
+// That holds when origin has fetch refspecs and each has a destination under refs/remotes/.
+// The checked-out branch's remote must be origin or unset.
+// fetch.all, fetch.pruneTags and remote.origin.pruneTags must be off.
+// It reads the config in process, and answers false wherever it cannot read it.
+func (r *Repo) fetchesInOneRun() bool {
+	refspecs, err := r.RemoteFetchRefspecs(fetchRemote)
+	if err != nil || len(refspecs) == 0 || len(remoteTrackingRefspecs(refspecs)) != len(refspecs) {
+		return false
+	}
+	branch, _, err := r.HeadRef()
+	if err != nil {
+		return false
+	}
+	entries, err := gitexec.RepositoryConfig(r.gitDirArgs, r.path)
+	if err != nil {
+		return false
+	}
+	branchRemoteKey := "branch." + branch + ".remote"
+	remoteIsOrigin := true
+	// widens holds the last value of each setting that makes a plain fetch or a prune reach further.
+	widens := map[string]bool{}
+	for _, entry := range entries {
+		switch entry.Key {
+		case branchRemoteKey:
+			if branch != "" {
+				remoteIsOrigin = entry.HasValue && entry.Value == fetchRemote
+			}
+		case "fetch.all", "fetch.prunetags", "remote." + fetchRemote + ".prunetags":
+			enabled, parseErr := dotgit.ParseConfigBool(entry.Value, entry.HasValue)
+			if parseErr != nil {
+				return false
+			}
+			widens[entry.Key] = enabled
+		}
+	}
+	return remoteIsOrigin && !widens["fetch.all"] && !widens["fetch.prunetags"] && !widens["remote."+fetchRemote+".prunetags"]
 }
 
 // remoteTrackingRefspecs returns the refspecs whose destination lies under refs/remotes/.

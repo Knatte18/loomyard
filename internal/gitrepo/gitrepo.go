@@ -225,8 +225,9 @@ func (r *Repo) CurrentSHA() (string, error) {
 }
 
 // StageAndCommit stages the given files and commits them with msg.
-// It returns ("", false, nil) when no staged changes exist (not an error).
+// It returns ("", false, nil) when the files hold no change to commit (not an error).
 // Returns the new HEAD SHA with committed=true on a successful commit.
+// It commits first and checks the index only when the commit fails.
 // Files must be plain relative paths;
 // files is never wildcard-staged.
 func (r *Repo) StageAndCommit(msg string, files []string) (sha string, committed bool, err error) {
@@ -240,20 +241,13 @@ func (r *Repo) StageAndCommit(msg string, files []string) (sha string, committed
 		return "", false, fmt.Errorf("gitrepo: git add: %w", err)
 	}
 
-	diffArgs := append([]string{"diff", "--cached", "--quiet", "--ignore-submodules=none", "--"}, files...)
-	_, diffErr := r.runChecked(diffArgs...)
-	var gitErr *gitexec.GitError
-	switch {
-	case diffErr == nil:
-		return "", false, nil
-	case errors.As(diffErr, &gitErr) && gitErr.ExitCode == 1:
-	default:
-		return "", false, fmt.Errorf("gitrepo: git diff --cached --quiet: %w", diffErr)
-	}
-
 	commitArgs := append([]string{"commit", "-m", msg, "--"}, files...)
-	if _, err := r.runChecked(commitArgs...); err != nil {
-		return "", false, fmt.Errorf("gitrepo: git commit: %w", err)
+	if _, commitErr := r.runChecked(commitArgs...); commitErr != nil {
+		diffArgs := append([]string{"diff", "--cached", "--quiet", "--ignore-submodules=none", "--"}, files...)
+		if _, diffErr := r.runChecked(diffArgs...); diffErr == nil {
+			return "", false, nil
+		}
+		return "", false, fmt.Errorf("gitrepo: git commit: %w", commitErr)
 	}
 
 	sha, err = r.CurrentSHA()

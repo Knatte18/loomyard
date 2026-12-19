@@ -15,6 +15,7 @@ Go-git and the `dotgit` geometry read own local reads;
   Go-git decodes each commit and diffs whole trees, so a long history costs it tens of seconds.
 - A local read runs git too where its answer is git's own judgment or listing,
   as a porcelain status, the ignore rules, a ref, config or worktree listing, or a commit count.
+  The config listing reads in process through `gitexec` and runs git only where that read cannot answer as git would.
   It parses git's output in `internal/gitrepo` and returns typed values, so no caller parses git's text.
 - Fabric parses no git output.
   Its reads are typed `gitrepo` methods and `dotgit` geometry, which parse git's text and on-disk formats for it.

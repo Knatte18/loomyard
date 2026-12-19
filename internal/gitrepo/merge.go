@@ -232,19 +232,14 @@ func (r *Repo) MergeHeads() ([]string, error) {
 	return heads, nil
 }
 
-// MergeHeadPresent reports whether MERGE_HEAD exists, via
-// `git rev-parse --verify --quiet MERGE_HEAD`.
+// MergeHeadPresent reports whether a merge is live: the MERGE_HEAD file in the per-worktree git directory holds an entry.
+// It reads the file and never runs git; an unreadable file is an error.
 func (r *Repo) MergeHeadPresent() (bool, error) {
-	_, err := r.runChecked("rev-parse", "--verify", "--quiet", "MERGE_HEAD")
-	var gitErr *gitexec.GitError
-	switch {
-	case err == nil:
-		return true, nil
-	case errors.As(err, &gitErr) && gitErr.ExitCode == 1:
-		return false, nil
-	default:
-		return false, fmt.Errorf("gitrepo: rev-parse --verify --quiet MERGE_HEAD in %s: %w", r.path, err)
+	heads, err := r.MergeHeads()
+	if err != nil {
+		return false, err
 	}
+	return len(heads) > 0, nil
 }
 
 // HeadDetached reports whether HEAD points straight at a commit instead of at a branch.

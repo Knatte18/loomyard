@@ -15,15 +15,37 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitexec"
 )
 
+// sameFullSHA reports whether a and b are one full-length hex object name, compared without regard to case.
+func sameFullSHA(a, b string) bool {
+	return (len(a) == 40 || len(a) == 64) && strings.EqualFold(a, b)
+}
+
+// requireCommit returns an error naming sha when the object store holds no commit for it.
+// It reads the store through go-git and never runs git.
+func (r *Repo) requireCommit(sha string) error {
+	_, err := readGoGit(r, func(repo *git.Repository) (struct{}, error) {
+		_, err := commitByHash(repo, sha)
+		return struct{}{}, err
+	})
+	if err != nil {
+		return fmt.Errorf("gitrepo: resolve commit %s in %s: %w", sha, r.path, err)
+	}
+	return nil
+}
+
 // IsAncestor reports whether sha is an ancestor of ref, using `git merge-base --is-ancestor`.
 // A commit that is not an ancestor gives false with a nil error; any other git failure is an error.
 // sha and ref are validated before reaching git, returning ErrInvalidSHA.
+// A ref that is the full hex name of sha itself answers true without running git when that commit exists.
 func (r *Repo) IsAncestor(sha, ref string) (bool, error) {
 	if !validSHA(sha) {
 		return false, ErrInvalidSHA
 	}
 	if strings.HasPrefix(ref, "-") {
 		return false, ErrInvalidSHA
+	}
+	if sameFullSHA(sha, ref) && r.requireCommit(sha) == nil {
+		return true, nil
 	}
 
 	_, err := r.runChecked("merge-base", "--is-ancestor", sha, ref)
@@ -114,9 +136,16 @@ func (r *Repo) AheadBehind(a, b string) (AheadBehind, error) {
 // FirstParentsNotIn maps each commit reachable from tip and not from base to its first parent, empty for a root commit.
 // One git run reads them all, however many there are.
 // tip and base are validated before reaching git, returning ErrInvalidSHA.
+// When they are one full hex name, the map is empty and no git runs; a commit the store does not know is an error.
 func (r *Repo) FirstParentsNotIn(tip, base string) (map[string]string, error) {
 	if !validSHA(tip) || !validSHA(base) {
 		return nil, ErrInvalidSHA
+	}
+	if sameFullSHA(tip, base) {
+		if err := r.requireCommit(tip); err != nil {
+			return nil, err
+		}
+		return map[string]string{}, nil
 	}
 
 	stdout, err := r.runChecked("rev-list", "--parents", base+".."+tip)
@@ -141,9 +170,16 @@ func (r *Repo) FirstParentsNotIn(tip, base string) (map[string]string, error) {
 // An empty slice means tip adds nothing over base.
 // tip and base are validated before reaching git, returning ErrInvalidSHA;
 // an object git does not know is an error naming it.
+// When tip and base are one full hex name, the answer is empty and no git runs.
 func (r *Repo) CommitsNotIn(tip, base string) ([]string, error) {
 	if !validSHA(tip) || !validSHA(base) {
 		return nil, ErrInvalidSHA
+	}
+	if sameFullSHA(tip, base) {
+		if err := r.requireCommit(tip); err != nil {
+			return nil, err
+		}
+		return []string{}, nil
 	}
 
 	stdout, err := r.runChecked("rev-list", base+".."+tip)

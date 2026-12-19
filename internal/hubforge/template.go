@@ -4,6 +4,8 @@
 // CopyHub and CopyRegistered relocate a template into a test's own temp directory.
 // SharedHub returns a shape's template itself for a test that only reads it.
 // The build packs every repository of the template, so a copy copies a few pack files.
+// A copy runs one git process, the amend that folds the relocated binding into the board's HEAD;
+// it then writes that commit into the copy's records bare with file writes in process.
 // SharedHub compares the fingerprint taken at build time to catch a write to a shared template;
 // a copy checks only whether such a write was already seen.
 
@@ -13,6 +15,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -22,11 +25,14 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/Knatte18/loomyard/internal/dotgit"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 )
@@ -115,16 +121,26 @@ func shapeRegistration(tb testing.TB, shape Shape) *Registration {
 
 // hubTemplate is one built template: the root that holds the bares and the hub, and the Hub built there.
 // primeCwd is the directory the Hub's Location resolves from, and fingerprint is the digest of the tree at build time.
-// boardPushRefspec is the refspec a copy force-pushes the board's folded HEAD with.
+// boardRefs names the refs a copy writes the board's folded HEAD to.
 // poisoned is set once a write to the shared tree is seen.
 type hubTemplate struct {
-	name             string
-	root             string
-	hub              *Hub
-	primeCwd         string
-	fingerprint      string
-	boardPushRefspec string
-	poisoned         atomic.Bool
+	name        string
+	root        string
+	hub         *Hub
+	primeCwd    string
+	fingerprint string
+	boardRefs   boardRefs
+	poisoned    atomic.Bool
+}
+
+// boardRefs holds the full names of the three refs that carry the board's HEAD commit.
+// branch is the board's local branch ref.
+// upstream is the ref the board's branch merges from, in the records bare.
+// tracking is the board's remote-tracking ref for upstream.
+type boardRefs struct {
+	branch   string
+	upstream string
+	tracking string
 }
 
 // templateSlot is the cache entry of one key: the registration that owns the key and the template built for it.
@@ -255,42 +271,42 @@ func buildTemplateIn(tb testing.TB, registration *Registration) *hubTemplate {
 	if registration.Build != nil {
 		registration.Build(tb, hub)
 	}
-	boardPushRefspec := requireBoardAtUpstreamTip(tb, hub, oneRepository)
+	refs := requireBoardAtUpstreamTip(tb, hub, oneRepository)
 	packRepositories(tb, root)
 
 	built, err := fingerprint(root)
 	if err != nil {
 		tb.Fatalf("fingerprint: %v", err)
 	}
-	return &hubTemplate{name: registration.Key, root: root, hub: hub, primeCwd: primeCwd, fingerprint: built, boardPushRefspec: boardPushRefspec}
+	return &hubTemplate{name: registration.Key, root: root, hub: hub, primeCwd: primeCwd, fingerprint: built, boardRefs: refs}
 }
 
 // requireBoardAtUpstreamTip fails tb unless the board's HEAD is the tip of the board's upstream in the records bare.
 // The tip is read from the bare, never from the board's tracking ref,
 // so a commit pushed into the bare from elsewhere counts.
-// A copy folds its relocated binding into the board's HEAD and force-pushes it.
+// A copy folds its relocated binding into the board's HEAD and overwrites the upstream ref with that commit.
 // That would drop any commit the bare holds beyond that HEAD.
-// It returns the refspec that force-push names.
-// A two-origin board's upstream is its branch under refs/heads/, which pushing HEAD reaches.
-// A one-repository board's upstream is the ref its branch merges from, outside refs/heads/.
-// A refspec of HEAD alone would force the board onto origin's code branch, so the push names that ref.
-func requireBoardAtUpstreamTip(tb testing.TB, h *Hub, oneRepository bool) string {
+// It returns the refs that commit is written to.
+// A two-origin board's upstream is its branch under refs/heads/.
+// A one-repository board's upstream is the ref its branch merges from, outside refs/heads/,
+// and the copy never touches origin's code branch.
+// The tracking ref is the one the board's @{upstream} names, which origin's fetch refspec maps from the upstream.
+func requireBoardAtUpstreamTip(tb testing.TB, h *Hub, oneRepository bool) boardRefs {
 	tb.Helper()
 
 	board := h.BoardDir()
 	branch := gitkit.CurrentBranch(tb, board)
 	head := gitkit.RevParse(tb, board, "HEAD")
 	upstream := "refs/heads/" + branch
-	pushRefspec := "HEAD"
 	if oneRepository {
 		upstream = gitkit.Git(tb, board, "config", "--get", "branch."+branch+".merge")
-		pushRefspec = "HEAD:" + upstream
 	}
 	tip := gitkit.RevParse(tb, h.RecordsBare, upstream)
 	if head != tip {
 		tb.Fatalf("the board's HEAD %s is not the tip %s of %s in the records bare; push every board commit, and push nothing else to it", head, tip, upstream)
 	}
-	return pushRefspec
+	tracking := gitkit.Git(tb, board, "rev-parse", "--symbolic-full-name", "@{upstream}")
+	return boardRefs{branch: "refs/heads/" + branch, upstream: upstream, tracking: tracking}
 }
 
 // packRepositories packs every repository under root, so it holds no loose object and no loose branch ref.
@@ -498,23 +514,140 @@ func copyTemplate(tb testing.TB, template *hubTemplate) *Hub {
 		tb.Fatalf("hubforge: copy of %q: %v", template.name, err)
 	}
 	hub := hubAt(tb, template, root)
-	commitRelocatedBinding(tb, fabriclayout.BoltDir(hub.Path), template.boardPushRefspec)
+	foldRelocatedBinding(tb, fabriclayout.BoltDir(hub.Path), hub.RecordsBare, template.boardRefs)
 	return hub
 }
 
-// commitRelocatedBinding amends the board's HEAD commit to fold in the relocated `.lym-warp` binding.
-// It then force-pushes that commit to the board's upstream in the copy's own records bare, through pushRefspec.
+// foldRelocatedBinding amends the board's HEAD commit to fold in the relocated `.lym-warp` binding.
+// It then writes that commit into the copy's own records bare with no git process, as a push would leave both.
 // The relocation rewrites the binding's working-tree file.
 // The committed blob, compressed in the object store, still names the template's warp bare.
-// Amending the commit leaves the board clean against its HEAD and upstream.
-// It keeps the board's history as long as the template's.
+// The result leaves the board clean against its HEAD and upstream, and keeps its history as long as the template's.
 // The amend names the binding file, so it stages the file itself.
-// Git writes the reflog entries of HEAD, the branch and the tracking ref as for any commit and push.
-func commitRelocatedBinding(tb testing.TB, boardDir, pushRefspec string) {
+// It requires a template packed at build time, so every loose object and the board's loose branch ref are the amend's.
+// Git writes the reflog entries of HEAD and the branch for the amend.
+func foldRelocatedBinding(tb testing.TB, boardDir, recordsBare string, refs boardRefs) {
 	tb.Helper()
 
 	gitkit.Git(tb, boardDir, "commit", "--amend", "--no-edit", "--quiet", "--", fabriclayout.WarpBindingFileName)
-	gitkit.Git(tb, boardDir, "push", "--force", "--quiet", "origin", pushRefspec)
+	if err := publishAmendedHead(boardDir, recordsBare, refs); err != nil {
+		tb.Fatalf("hubforge: publish the amended board commit: %v", err)
+	}
+}
+
+// publishAmendedHead copies the board's loose objects byte for byte into recordsBare's object store.
+// It then points refs.upstream in recordsBare and refs.tracking in the board's common git dir at the board's HEAD commit.
+// The tracking ref's reflog gains the entry a push writes, which a reader of pushed history goes by.
+// The objects land before the refs, so no ref names a commit its store lacks.
+// The HEAD commit is read from the board's loose branch ref file.
+func publishAmendedHead(boardDir, recordsBare string, refs boardRefs) error {
+	geometry, err := dotgit.Read(boardDir)
+	if err != nil {
+		return err
+	}
+	branchRef, err := os.ReadFile(filepath.Join(geometry.CommonDir, filepath.FromSlash(refs.branch)))
+	if err != nil {
+		return fmt.Errorf("read the board's loose branch ref: %w", err)
+	}
+	head := strings.TrimSpace(string(branchRef))
+
+	if err := copyLooseObjects(filepath.Join(geometry.CommonDir, "objects"), filepath.Join(recordsBare, "objects")); err != nil {
+		return err
+	}
+	content := []byte(head + "\n")
+	if err := writeFileAtomically(filepath.Join(recordsBare, filepath.FromSlash(refs.upstream)), content, 0o644); err != nil {
+		return err
+	}
+	if err := writeFileAtomically(filepath.Join(geometry.CommonDir, filepath.FromSlash(refs.tracking)), content, 0o644); err != nil {
+		return err
+	}
+	return appendPushReflogEntry(geometry.CommonDir, refs.tracking, head)
+}
+
+// appendPushReflogEntry appends to ref's reflog in the git dir commonDir the entry a push moving ref to head writes.
+// The entry's old value is the newest entry's new value, and its identity is the newest entry's.
+// It fails when ref has no reflog entry to take them from.
+func appendPushReflogEntry(commonDir, ref, head string) error {
+	logPath := filepath.Join(commonDir, "logs", filepath.FromSlash(ref))
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		return fmt.Errorf("read the reflog of %s: %w", ref, err)
+	}
+	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+	newest, _, _ := strings.Cut(lines[len(lines)-1], "\t")
+	// An entry reads `<old> <new> <name> <<email>> <seconds> <zone>` before its tab.
+	fields := strings.Fields(newest)
+	if len(fields) < 5 {
+		return fmt.Errorf("the newest reflog entry of %s is malformed: %q", ref, newest)
+	}
+	identity := strings.Join(fields[2:len(fields)-2], " ")
+	entry := fmt.Sprintf("%s %s %s %d +0000\t%s\n", fields[1], head, identity, time.Now().Unix(), gitrepo.PushReflogSubject)
+	log, err := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		return fmt.Errorf("open the reflog of %s: %w", ref, err)
+	}
+	_, writeErr := log.WriteString(entry)
+	if err := errors.Join(writeErr, log.Close()); err != nil {
+		return fmt.Errorf("append to the reflog of %s: %w", ref, err)
+	}
+	return nil
+}
+
+// copyLooseObjects copies every loose object file of the object store src into the object store dst, byte for byte.
+// An object dst already holds is skipped.
+// The pack and info directories are not loose objects and stay out.
+func copyLooseObjects(src, dst string) error {
+	fanouts, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	for _, fanout := range fanouts {
+		if !fanout.IsDir() || len(fanout.Name()) != 2 {
+			continue
+		}
+		objects, err := os.ReadDir(filepath.Join(src, fanout.Name()))
+		if err != nil {
+			return err
+		}
+		for _, object := range objects {
+			target := filepath.Join(dst, fanout.Name(), object.Name())
+			if _, err := os.Stat(target); err == nil {
+				continue
+			}
+			data, err := os.ReadFile(filepath.Join(src, fanout.Name(), object.Name()))
+			if err != nil {
+				return err
+			}
+			if err := writeFileAtomically(target, data, 0o444); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// writeFileAtomically writes data to path through a temporary file in the same directory and a rename.
+// It creates the directory as needed, and a reader sees the old file or the whole new one.
+func writeFileAtomically(path string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	temp, err := os.CreateTemp(dir, "tmp_write_*")
+	if err != nil {
+		return err
+	}
+	_, writeErr := temp.Write(data)
+	closeErr := temp.Close()
+	if err := errors.Join(writeErr, closeErr, os.Chmod(temp.Name(), perm)); err != nil {
+		_ = os.Remove(temp.Name())
+		return err
+	}
+	if err := os.Rename(temp.Name(), path); err != nil {
+		_ = os.Remove(temp.Name())
+		return err
+	}
+	return nil
 }
 
 // SharedHub returns the template's own hub for a test that only reads it:

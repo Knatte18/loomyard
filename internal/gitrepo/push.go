@@ -491,11 +491,26 @@ func (r *Repo) PushCoalesced(ns RefNamespace) error {
 	return r.pushWithRebaseRetry(ns)
 }
 
+// headAtUpstream reports whether HEAD and its upstream's remote-tracking ref resolve in process to one commit.
+// It is false whenever either does not resolve.
+func (r *Repo) headAtUpstream() bool {
+	upstream, err := r.UpstreamSHA()
+	if err != nil {
+		return false
+	}
+	head, err := r.CurrentSHA()
+	return err == nil && head == upstream
+}
+
 // HasUnpushed reports whether HEAD is ahead of its upstream.
 // No upstream configured is treated as unpushed (true), so the first push still happens.
+// A HEAD and an upstream that resolve in process to one commit answer false with no git.
 // A spawn failure returns (false, err);
 // a non-zero git exit folds into (true, nil).
 func (r *Repo) HasUnpushed() (bool, error) {
+	if r.headAtUpstream() {
+		return false, nil
+	}
 	stdout, err := r.runChecked("rev-list", "--count", "@{u}..HEAD")
 	if err == nil {
 		return strings.TrimSpace(stdout) != "0", nil
@@ -512,9 +527,13 @@ func (r *Repo) HasUnpushed() (bool, error) {
 // so a caller wanting the remote's current state fetches first.
 // No upstream configured is treated as unpulled (true).
 // That is the conservative answer for a caller deciding whether a rejection is safe to retry.
+// A HEAD and an upstream that resolve in process to one commit answer false with no git.
 // A spawn failure returns (false, err);
 // a non-zero git exit folds into (true, nil).
 func (r *Repo) HasUnpulled() (bool, error) {
+	if r.headAtUpstream() {
+		return false, nil
+	}
 	stdout, err := r.runChecked("rev-list", "--count", "HEAD..@{u}")
 	if err == nil {
 		return strings.TrimSpace(stdout) != "0", nil

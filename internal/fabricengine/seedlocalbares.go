@@ -62,7 +62,7 @@ func initQuietBare(reader *snapshotReader, cwd, bare string) error {
 		return fmt.Errorf("init bare repository %s: %w", bare, err)
 	}
 	repo := gitrepo.NewBare(bare)
-	for _, setting := range [][2]string{{"gc.auto", "0"}, {"maintenance.auto", "false"}} {
+	for _, setting := range autoGCOffSettings {
 		if err := repo.SetConfig(setting[0], setting[1]); err != nil {
 			return fmt.Errorf("configure bare repository %s: %w", bare, err)
 		}
