@@ -295,7 +295,7 @@ func (h *hub) recordProvision(held *heldFarm, ready bool, down string) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	held.farm.Provisioned, held.farm.Down = ready, down
+	held.farm.Provisioned, held.farm.Down, held.farm.Updating = ready, down, false
 	h.recordHeld(held)
 }
 

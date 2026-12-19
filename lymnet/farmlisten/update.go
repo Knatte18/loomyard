@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/lymrelease"
@@ -66,7 +67,7 @@ func (h *hub) update(held *heldFarm, hello farmwire.Hello) bool {
 		h.markBuildDown(held, buildCause(hello.BuildID, own, noHeldRelease))
 		return true
 	}
-	h.markDown(held, fmt.Sprintf("the farm runs lym build %s and this hub's is build %s; "+
+	h.markUpdating(held, fmt.Sprintf("the farm runs lym build %s and this hub's is build %s; "+
 		"way forward: the farm takes build %s of this machine's release once its active runs end, and then connects again",
 		shortBuild(hello.BuildID), shortBuild(own), shortBuild(manifest.LymSHA256)))
 	netlog.Info("farmlisten: sending a farm the lym of this machine's release",
@@ -197,7 +198,7 @@ func (h *hub) report(held *heldFarm, hello farmwire.Hello, own string) bool {
 		if deploy != nil && h.deployRelease(held, deploy, manifest.Serial) {
 			return true
 		}
-		h.markDown(held, fmt.Sprintf("the farm takes this machine's release %d once its active runs end; "+
+		h.markUpdating(held, fmt.Sprintf("the farm takes this machine's release %d once its active runs end; "+
 			"way forward: wait for it to connect again", manifest.Serial))
 		lym := machine.Lym
 		// A farm that already runs the release's lym is sent the release without it.
@@ -295,7 +296,19 @@ func farmRefusedCause(machine string, serial uint64, cause string) string {
 func (h *hub) markDown(held *heldFarm, cause string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	held.farm.Down = cause
+	held.farm.Down, held.farm.Updating = cause, false
+	h.recordHeld(held)
+}
+
+// markUpdating records cause, an update or a deploy under way, as why held's farm takes no run of this hub.
+func (h *hub) markUpdating(held *heldFarm, cause string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	// The update's own start dates it, not an earlier cause the farm already had.
+	if !held.farm.Updating {
+		held.farm.DownSince = time.Time{}
+	}
+	held.farm.Down, held.farm.Updating = cause, true
 	h.recordHeld(held)
 }
 
@@ -303,12 +316,14 @@ func (h *hub) markDown(held *heldFarm, cause string) {
 func (h *hub) markBuildDown(held *heldFarm, cause string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	held.farm.BuildDown = cause
+	held.farm.BuildDown, held.farm.Updating = cause, false
 	h.recordHeld(held)
 }
 
-// recordHeld writes held's farm to the state record while its link holds it; the caller holds mu.
+// recordHeld dates held's down cause and writes its farm to the state record while its link holds it.
+// The caller holds mu.
 func (h *hub) recordHeld(held *heldFarm) {
+	held.farm.stampDownSince()
 	if held.link != nil && held.link.held == held {
 		held.link.record.Farms = []Farm{held.farm}
 		h.writeRecord()

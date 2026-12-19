@@ -232,10 +232,16 @@
 // auto weighs every candidate, and local never asks the farm nor starts its listener.
 // farm waits on the connected peers alone.
 // With none connected or expected, it fails, naming each peer's cause and the way forward.
-// farm-first sends a run of tier1 or above to the first peer with free slots for it, with no weighing.
+// farm-first sends a tier run, tier0 included, to the first peer with free slots for it, with no weighing.
 // Its queue report then shows those slots free, no hold and no request queued ahead of the run.
-// Otherwise, and for tier0, farm-first weighs the candidates as auto does.
+// Otherwise farm-first weighs the candidates as auto does.
+// A run it keeps here records as its cause that no peer had free slots, with the figures it compared.
 // A farm-first run waiting here moves to a peer at the first weighing that finds such free slots.
+// A farm-first run also waits for a peer expected to take it, as a farm call does.
+// Its waits for peers add up to at most `farmcore.FarmFirstWait`, and time queued for slots does not count.
+// So a listener's restart after a replaced lym binary, or a farm's update to a deployed build, sends no run here.
+// The run starts the listener again once a drain has ended.
+// One whose lease a draining listener withdrew is placed once more, and so waits for the new listener.
 // A peer that cannot take a run, its request failing, leaves the run to the next connected peer before this machine.
 // A call of the `gateslot.UpkeepGateKey` key with no `--host` places as farm does, whatever `beam.gate_host` says,
 // so the upkeep checks leave this machine to the hub's working runs.
@@ -246,6 +252,7 @@
 // A listener that drains, or is not yet running, counts as such a peer.
 // The run starts the listener again once the drain has ended.
 // A peer whose refusal cause has stood longer than `farmlisten.RedialGrace` counts as unable to take it.
+// An update's or a deploy's cause has `farmcore.FarmFirstWait` instead.
 // So a short stop of serving holds the run and fails none.
 // A request that fails while its peer is expected to dial marks no peer failed.
 // Nor does one that fails once the peer holds a newer connection or reports a refusal.
@@ -270,19 +277,25 @@
 // A barred run prints why only under `--host farm`, a farm `beam.gate_host` or an upkeep call with no `--host`;
 // each placement is traced and recorded.
 // A farm the listener lost less than `farmlisten.RedialGrace` ago is expected to dial again, so it is not yet down.
-// A call that asks for the farm also expects a dial in two more cases.
-// It asks for the farm by its `--host`, its `beam.gate_host` or its upkeep key.
+// A connected farm may take no run of this hub for another build or a cause of its own, such as an update it takes.
+// It then reads as a refusal dated from when that cause was set.
+// So however old the connection is, a run that waits for peers waits out a young cause.
+// Such a run is a farm-first run or one with no local candidate.
+// A cause is young up to `farmlisten.RedialGrace`, and an update's or a deploy's up to `farmcore.FarmFirstWait`.
+// A call that expects the farm also expects a dial in two more cases.
+// It expects the farm by its `--host` or `beam.gate_host` of farm, its `beam.gate_host` of farm-first, or its upkeep key.
 // One is a listener that started less than `farmlisten.FirstDialGrace` ago and has held no farm since:
 // a farm server whose earlier listener ended, as a replaced lym binary ends it, dials the new one within its backoff.
 // The other is a start of the farm's server over SSH that a gate call began less than a minute ago.
-// A call that does not ask for the farm finds no farm in both cases, and its tier runs here at once.
+// A call that does not expect the farm finds no farm in both cases, and its tier runs here at once.
 // So does an upkeep call with no `--host`, which asks for the farm yet leaves this machine a candidate.
-// A run with no local candidate that finds a dial expected before it waits prints one line.
+// A run with no local candidate, or a farm-first run, that finds a dial expected before it waits prints one line.
 // So does one whose farm request fails while a dial is expected.
 // It then reads the farm once a second until the farm is up or no dial is expected any more.
 // Only then does it weigh the machines.
 // A farm request that fails once the farm holds a newer connection than the request was made on is made again as well.
 // While the farm is so, a run waiting on it keeps its weighing and one waiting on this machine stays here.
+// A farm-first run waiting on a peer whose listener drains keeps that wait too.
 // A run sent to the farm carries the environment the call builds for its tier.
 // Each variable the gate sets goes by name, whatever the session holds, and the last entry of a name wins:
 // the env module's, the tier's, the build-server switches, the run marker and the rewritten `GOFLAGS`.

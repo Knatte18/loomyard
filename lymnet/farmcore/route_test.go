@@ -59,6 +59,12 @@ func TestDecideRoute(t *testing.T) {
 		{"ARunWithThisMachineAsCandidateDoesNotWaitForAnExpectedPeer",
 			farmcore.RouteFacts{Peers: []farmcore.PeerStanding{{Name: "septim", Expected: true}}},
 			farmcore.RouteDecision{Route: farmcore.RouteHere, LocalCandidate: true}},
+		{"AFarmFirstRunWaitsForAnExpectedPeerThoughThisMachineIsACandidate",
+			farmcore.RouteFacts{FarmFirst: true, Waited: time.Minute, Peers: []farmcore.PeerStanding{{Name: "septim", Expected: true}, refused("osl46", false)}},
+			farmcore.RouteDecision{Route: farmcore.RouteWait, LocalCandidate: true}},
+		{"AFarmFirstRunRunsHereOnceItHasWaitedTwoMinutes",
+			farmcore.RouteFacts{FarmFirst: true, Waited: 2 * time.Minute, Peers: []farmcore.PeerStanding{{Name: "septim", Expected: true}}},
+			farmcore.RouteDecision{Route: farmcore.RouteHere, LocalCandidate: true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

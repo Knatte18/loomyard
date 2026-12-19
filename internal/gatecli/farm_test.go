@@ -18,6 +18,7 @@ import (
 	"testing/iotest"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
@@ -674,7 +675,7 @@ func writeSenderRecord(t *testing.T, stateHome string, peers ...peerengine.Peer)
 	farmkit.WriteSenderRecord(t, filepath.Join(stateHome, "lym"), peers...)
 }
 
-func TestListenerLeaserFarm_AFarmOfAnotherPeerThanTheChosenOneIsRefused(t *testing.T) {
+func TestListenerLeaserFarm_AConnectedFarmThatTakesNoRunIsRefused(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	dir, err := lymtemp.MkdirTemp("h")
@@ -712,6 +713,24 @@ func TestListenerLeaserFarm_AFarmOfAnotherPeerThanTheChosenOneIsRefused(t *testi
 	_, err = listenerLeaser{location: location, peer: "farm-b", now: time.Now}.Farm()
 	if err == nil || !strings.Contains(err.Error(), "names no peer") || !strings.Contains(err.Error(), "lym gate farm start") {
 		t.Errorf("Farm() error of a farm that names no peer = %v; want it refused naming the start", err)
+	}
+
+	// A farm-first run waits out a cause set lately on an old connection, and an update's cause for longer than any other.
+	e := &execution{placeOn: beamsetting.GateHostFarmFirst}
+	for _, down := range []struct {
+		age      time.Duration
+		updating bool
+	}{{0, false}, {2 * farmlisten.RedialGrace, true}} {
+		record.Farms[0] = farmlisten.Farm{Machine: "farm-one", Peer: "farm-b", Slots: 2, Since: time.Now().Add(-time.Hour),
+			Down: "the farm takes a release", DownSince: time.Now().Add(-down.age), Updating: down.updating}
+		if err := state.WriteJSON(paths.State, paths.State+".lock", record); err != nil {
+			t.Fatal(err)
+		}
+		_, err = listenerLeaser{location: location, peer: "farm-b", now: time.Now}.Farm()
+		if got := e.decideRoute([]peerFarm{{peer: "farm-b", err: err}}, map[string]string{}, "", 0); got.Route != farmcore.RouteWait {
+			t.Errorf("decideRoute() of a farm-first run, cause %v old and updating %v = route %d over %v; want it to wait",
+				down.age, down.updating, got.Route, err)
+		}
 	}
 }
 

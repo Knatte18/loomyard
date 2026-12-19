@@ -549,6 +549,7 @@ type gateCall struct {
 // On the way concurrent calls start it, it refuses a second farm and it drains.
 // A call over two shared-build tiers builds once on the farm it then connects.
 // A replacing start ends an idle listener of another binary and leaves one with an active run.
+// A farm-first call started while the listener drains for a replaced lym binary runs on the farm of the next listener.
 // The listener's move to another address happens while a run is active.
 //
 //lym:only finalize
@@ -568,7 +569,58 @@ func TestFarmListenerLifeCycle(t *testing.T) {
 	for _, server := range servers {
 		killServer(t, server)
 	}
+	rig.runOnTheFarmThroughAListenerRestart(t)
 	rig.replaceTheListenerAfterItsActiveRun(t)
+}
+
+// runOnTheFarmThroughAListenerRestart replaces the lym binary while a run holds the farm, so the listener drains.
+// A farm-first call started during the drain must wait, start the next listener once the drain ends and run on the farm.
+// The farm server runs from an install of its own, which the replace leaves as it is.
+// The server is killed at the end, so a later pairing takes a server of its own.
+func (r *farmRig) runOnTheFarmThroughAListenerRestart(t *testing.T) {
+	t.Helper()
+	r.farm = lymbin.InstallFarm(t, r.lym)
+	server := r.startFarm(t)
+	marks := t.TempDir()
+	started, release := filepath.Join(marks, "started"), filepath.Join(marks, "release")
+	ended := r.startLeaseRun(t, "echo up > '"+started+"'; while [ ! -e '"+release+"' ]; do sleep 0.1; done", io.Discard)
+	awaitFile(t, started)
+	next := r.lym + ".next"
+	lymbin.CopyExecutable(t, r.lym, next)
+	if err := os.Rename(next, r.lym); err != nil {
+		t.Fatal(err)
+	}
+	r.awaitState(t, "the listener drains for the replaced binary", func(s farmlisten.State) bool {
+		return s.Draining && s.DrainCause == "the lym binary was replaced"
+	})
+
+	output, read := captureStderr(t)
+	ctx, cancel := context.WithTimeout(context.Background(), farmCallBound)
+	t.Cleanup(cancel)
+	call := execkit.CommandContext(ctx, r.lym, "gate", "test", "--"+hostFlag, beamsetting.GateHostFarmFirst, "--tier", "6", "--no-carry")
+	call.Dir, call.Stdout, call.Stderr = r.prime, output, output
+	call.Env = slices.Concat(os.Environ(), callEnv(), []string{r.stateHomeEntry()})
+	if err := call.Start(); err != nil {
+		t.Fatal(err)
+	}
+	called := make(chan error, 1)
+	go func() { called <- call.Wait() }()
+	eventually(t, "the call waits for the listener", func() bool { return strings.Contains(read(), "tier6 waits for a listed peer that can take it") })
+	if err := os.WriteFile(release, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := <-ended; got.err != nil || !got.finished || got.result.ExitCode != 0 {
+		t.Errorf("active run = %+v; want a passing result", got)
+	}
+	if err := <-called; err != nil {
+		t.Fatalf("gate test = %v, %s; want a pass", err, read())
+	}
+	records := r.records(t)
+	if last := records[len(records)-1]; last.Tier != 6 || last.Host != r.machine || last.Placement == nil || last.Placement.Machine != gateslot.MachineFarm.String() {
+		t.Errorf("last record = %+v; want the call's tier6 run on the farm %s; the call printed:\n%s", last, r.machine, read())
+	}
+	killServer(t, server)
 }
 
 // checkNoListenerStartsWithoutBothFarmKeys checks that a call starts no listener with no listen address or the farm off.

@@ -312,7 +312,7 @@ func (h *hub) fetchToKeep(held *heldFarm, link *deployLink, running, serial uint
 	if skip {
 		return false
 	}
-	h.markDown(held, fmt.Sprintf("this machine fetches release %d, which the farm machine runs, to keep it to swap back to "+
+	h.markUpdating(held, fmt.Sprintf("this machine fetches release %d, which the farm machine runs, to keep it to swap back to "+
 		"ahead of a deploy of its release %d over SSH; way forward: wait for the farm to connect again", running, serial))
 	h.offers.Go(func() { h.takeInTurn(releaseOffer{held: held, keep: link, running: running}) })
 	return true
@@ -443,7 +443,7 @@ func (h *hub) markPeerDown(peer, cause string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if link := h.linkOf(peer); link != nil && link.held != nil {
-		link.held.farm.Down = cause
+		link.held.farm.Down, link.held.farm.Updating = cause, false
 		h.recordHeld(link.held)
 	}
 }
@@ -464,16 +464,17 @@ func (h *hub) deployRelease(held *heldFarm, link *deployLink, serial uint64) boo
 		return false
 	}
 	start := !link.busy
+	mark := h.markUpdating
 	if start {
 		link.busy, link.installFailure = true, ""
 	} else if link.installFailure != "" {
-		cause = link.installFailure
+		cause, mark = link.installFailure, h.markDown
 	}
 	h.mu.Unlock()
 	if start {
 		h.deploying.Go(func() { h.runDeploy(link) })
 	}
-	h.markDown(held, cause)
+	mark(held, cause)
 	return true
 }
 

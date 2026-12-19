@@ -58,6 +58,36 @@ type heldLease struct{ farmLease }
 // Release implements farmLease.
 func (heldLease) Release() error { return nil }
 
+// drainingLeaser is a farmLeaser of the farm septim whose listener drains once a request is under way.
+// The request is granted on the third draining read, unless it is cancelled first.
+type drainingLeaser struct {
+	requested atomic.Bool
+	reads     atomic.Int32
+	granted   chan struct{}
+}
+
+// Farm implements farmLeaser.
+func (l *drainingLeaser) Farm() (farmView, error) {
+	if !l.requested.Load() {
+		return farmView{machine: "septim", queue: farmwire.QueueReport{Slots: 1}}, nil
+	}
+	if l.reads.Add(1) == 3 {
+		close(l.granted)
+	}
+	return farmView{}, fmt.Errorf("the farm listener is draining: a peer changed: %w", errListenerPending)
+}
+
+// Request implements farmLeaser.
+func (l *drainingLeaser) Request(ctx context.Context, _ farmwire.LeaseRequest) (farmLease, error) {
+	l.requested.Store(true)
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-l.granted:
+		return heldLease{}, nil
+	}
+}
+
 // waitingLeaser is a farmLeaser of the farm septim whose request sees the context it waits under.
 type waitingLeaser func(ctx context.Context) (farmLease, error)
 
@@ -113,11 +143,19 @@ func TestAwaitPeers(t *testing.T) {
 		wantErr string
 		// wantRestart says the run starts the listener again.
 		wantRestart bool
+		// placeOn is where the call's beam.gate_host places its tier runs.
+		placeOn string
+		// spentBefore is how long the run waited for peers before this wait.
+		spentBefore time.Duration
 	}{
-		{"AKeptOffRunWaitsForAFarmRedialingUntilItIsBack", []string{"go"}, true, false, true, farmcore.RouteWeigh, "septim", "", false},
-		{"ARunWithThisMachineAsCandidateDoesNotWaitForAFarmRedialing", nil, true, false, false, farmcore.RouteHere, "", "was lost", false},
-		{"AFarmWithNoRedialExpectedIsNotWaitedFor", nil, false, false, false, farmcore.RouteHere, "", "no farm is connected", false},
-		{"AKeptOffRunWaitsForADrainingListenerToBeReplaced", []string{"go"}, false, true, true, farmcore.RouteWeigh, "septim", "", true},
+		{"AKeptOffRunWaitsForAFarmRedialingUntilItIsBack", []string{"go"}, true, false, true, farmcore.RouteWeigh, "septim", "", false, "", 0},
+		{"ARunWithThisMachineAsCandidateDoesNotWaitForAFarmRedialing", nil, true, false, false, farmcore.RouteHere, "", "was lost", false, "", 0},
+		{"AFarmWithNoRedialExpectedIsNotWaitedFor", nil, false, false, false, farmcore.RouteHere, "", "no farm is connected", false, "", 0},
+		{"AKeptOffRunWaitsForADrainingListenerToBeReplaced", []string{"go"}, false, true, true, farmcore.RouteWeigh, "septim", "", true, "", 0},
+		{"AFarmFirstRunWaitsForADrainingListenerToBeReplaced", nil, false, true, true, farmcore.RouteWeigh, "septim", "", true,
+			beamsetting.GateHostFarmFirst, 0},
+		{"AFarmFirstRunWhoseWaitIsSpentDoesNotWaitAgain", nil, false, true, false, farmcore.RouteHere, "", "is draining", false,
+			beamsetting.GateHostFarmFirst, farmcore.FarmFirstWait},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -145,13 +183,18 @@ func TestAwaitPeers(t *testing.T) {
 				}
 			}}
 			e := &execution{
-				ctx: ctx, request: testRequest{stderr: lines}, choicePeriod: time.Millisecond, keptOff: tt.keptOff,
+				ctx: ctx, request: testRequest{stderr: lines}, choicePeriod: time.Millisecond, keptOff: tt.keptOff, placeOn: tt.placeOn,
 				startListener: func(*lymcwd.Location) error { restarted.Store(true); return nil },
 			}
 			farms := []peerFarm{{leaser: leaser}}
 
-			decision, waited := e.awaitPeers(tierRun{number: 1}, farms, map[string]string{})
+			spent := tt.spentBefore
 
+			decision, waited := e.awaitPeers(tierRun{number: 1}, farms, map[string]string{}, &spent)
+
+			if (spent > tt.spentBefore) != tt.wantWaited {
+				t.Errorf("awaitPeers() left %v spent of %v before; want it to grow: %v", spent, tt.spentBefore, tt.wantWaited)
+			}
 			err := farms[0].err
 			if waited != tt.wantWaited || decision.Route != tt.wantRoute || farms[0].view.machine != tt.wantMachine ||
 				(err == nil) != (tt.wantErr == "") || (err != nil && !strings.Contains(err.Error(), tt.wantErr)) || restarted.Load() != tt.wantRestart {
@@ -177,7 +220,7 @@ func TestAwaitPeers_AListenerThatCannotStartEndsTheWaitWithItsCause(t *testing.T
 	}
 	farms := []peerFarm{{peer: "septim", leaser: leaser}}
 
-	decision, _ := e.awaitPeers(tierRun{number: 1}, farms, map[string]string{})
+	decision, _ := e.awaitPeers(tierRun{number: 1}, farms, map[string]string{}, new(time.Duration))
 
 	if decision.Route != farmcore.RouteFail || farms[0].err == nil || !strings.Contains(farms[0].err.Error(), "free the port") {
 		t.Errorf("awaitPeers() = route %d, farm error %v; want the run failed with the start's cause", decision.Route, farms[0].err)
@@ -276,7 +319,7 @@ func TestPlaceTier_FarmRequestLostWithTheFarm(t *testing.T) {
 				farmLeaser:   leaser,
 			}
 
-			placed := e.placeTier(tierRun{number: 1, tier: gateslot.Tier{Slots: 1}}, map[string]string{})
+			placed := e.placeTier(tierRun{number: 1, tier: gateslot.Tier{Slots: 1}}, map[string]string{}, new(time.Duration))
 
 			if got := requests.Load(); got != tt.wantRequests {
 				t.Errorf("requests made = %d; want %d", got, tt.wantRequests)
@@ -308,22 +351,35 @@ func TestPlaceTier_AcrossPeers(t *testing.T) {
 		name    string
 		keptOff []string
 		// septim and osl46 are the two live peers, septim listed first.
-		septim, osl46 scriptedLeaser
+		septim, osl46 farmLeaser
 		// wantPeer is the peer whose lease the run ends holding, empty for a run that halts.
 		wantPeer string
 		// wantOut is what the halting run's error holds.
 		wantOut []string
+		// placeOn is where the call's beam.gate_host places its tier runs, and tier the run's tier number.
+		placeOn string
+		tier    int
+		// wantFarmFirst says the peer's free slots placed the run, not the finishes.
+		wantFarmFirst bool
 	}{
 		{"AFailedRequestTriesTheNextConnectedPeerBeforeThisMachine", nil,
-			scriptedLeaser{farm: up("septim"), request: busy}, scriptedLeaser{farm: up("osl46"), request: granted}, "osl46", nil},
+			scriptedLeaser{farm: up("septim"), request: busy}, scriptedLeaser{farm: up("osl46"), request: granted}, "osl46", nil, "", 1, false},
 		{"AKeptOffRowRunsOnAPeerThoughThisMachineIsFree", []string{"go"},
-			scriptedLeaser{farm: up("septim"), request: granted}, scriptedLeaser{farm: up("osl46"), request: granted}, "septim", nil},
+			scriptedLeaser{farm: up("septim"), request: granted}, scriptedLeaser{farm: up("osl46"), request: granted}, "septim", nil, "", 1, false},
 		{"AKeptOffRowFailsWithItsWayForwardWhenEveryPeerRefusedPastTheRedialGrace", []string{"go"},
 			scriptedLeaser{farm: refusing}, scriptedLeaser{farm: refusing}, "",
-			[]string{"keeps the go language row off itself", "the peer septim: the farm on septim takes no run", "the peer osl46", "`lym peer keep-off --remove go`"}},
+			[]string{"keeps the go language row off itself", "the peer septim: the farm on septim takes no run", "the peer osl46", "`lym peer keep-off --remove go`"},
+			"", 1, false},
 		{"ARowAndEveryRowKeptOffNameBothRemovalsInTheWayForward", []string{"go", farmcore.KeepOffAll},
 			scriptedLeaser{farm: refusing}, scriptedLeaser{farm: refusing}, "",
-			[]string{"`lym peer keep-off --remove go`", "`lym peer keep-off --remove all`"}},
+			[]string{"`lym peer keep-off --remove go`", "`lym peer keep-off --remove all`"}, "", 1, false},
+		{"AFarmFirstTier0RunTakesAPeersFreeSlotWithNoWeighing", nil,
+			scriptedLeaser{farm: up("septim"), request: granted}, scriptedLeaser{farm: up("osl46"), request: granted}, "septim", nil,
+			beamsetting.GateHostFarmFirst, 0, true},
+		{"AFarmFirstWaitOnAPeerWhoseListenerDrainsIsKept", nil,
+			&drainingLeaser{granted: make(chan struct{})},
+			scriptedLeaser{farm: func() (farmView, error) { return farmView{}, errors.New("no farm is connected") }}, "septim", nil,
+			beamsetting.GateHostFarmFirst, 1, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -340,19 +396,22 @@ func TestPlaceTier_AcrossPeers(t *testing.T) {
 					Live: []farmcore.PeerEntry{{Name: "septim", OwnUser: true}, {Name: "osl46", OwnUser: true}}},
 				peerLeasers:  map[string]farmLeaser{"septim": tt.septim, "osl46": tt.osl46},
 				keptOff:      tt.keptOff,
+				placeOn:      tt.placeOn,
 				runLogDir:    t.TempDir(),
 				choicePeriod: time.Millisecond,
 				reportLag:    time.Millisecond,
+				// A draining row would otherwise start a real listener.
+				startListener: func(*lymcwd.Location) error { return nil },
 			}
 
-			placed := e.placeTier(tierRun{number: 1, tier: gateslot.Tier{Slots: 1}}, map[string]string{})
+			placed := e.placeTier(tierRun{number: tt.tier, tier: gateslot.Tier{Slots: 1}}, map[string]string{}, new(time.Duration))
 
 			if placed.local != nil {
 				releaseSlot(placed.local, "")
 				t.Fatalf("placeTier() = %+v; want no slots on this machine", placed)
 			}
-			if tt.wantPeer != "" && (placed.farm == nil || placed.choice == nil || placed.choice.Peer != tt.wantPeer) {
-				t.Errorf("placeTier() = %+v, choice %+v; want a farm lease on %s", placed, placed.choice, tt.wantPeer)
+			if tt.wantPeer != "" && (placed.farm == nil || placed.choice == nil || placed.choice.Peer != tt.wantPeer || placed.choice.FarmFirst != tt.wantFarmFirst) {
+				t.Errorf("placeTier() = %+v, choice %+v; want a farm lease on %s, placed by free slots %v", placed, placed.choice, tt.wantPeer, tt.wantFarmFirst)
 			}
 			if tt.wantPeer == "" && placed.code == 0 {
 				t.Errorf("placeTier() = %+v; want the run halted", placed)
@@ -413,7 +472,7 @@ func TestPlaceTier_AKeptOffRunTriesAPeerBackFromARedialAgain(t *testing.T) {
 		reportLag:    time.Millisecond,
 	}
 
-	placed := e.placeTier(tierRun{number: 1, tier: gateslot.Tier{Slots: 1}}, map[string]string{})
+	placed := e.placeTier(tierRun{number: 1, tier: gateslot.Tier{Slots: 1}}, map[string]string{}, new(time.Duration))
 
 	if placed.farm == nil || placed.farmPeer != "septim" || septimRequests.Load() != 2 || osl46Requests.Load() != 1 {
 		t.Errorf("placeTier() = %+v after %d requests to septim and %d to osl46; want septim's lease on its second request, after one to osl46",
@@ -520,7 +579,7 @@ func TestPlaceTier_AThrottleSetDuringAFarmWaitAsksAgainUnderIt(t *testing.T) {
 		}),
 	}
 
-	placed := e.placeTier(tierRun{number: 1, tier: gateslot.Tier{Slots: 1}}, map[string]string{})
+	placed := e.placeTier(tierRun{number: 1, tier: gateslot.Tier{Slots: 1}}, map[string]string{}, new(time.Duration))
 
 	lease, underSlot := placed.farm.(throttledLease)
 	if !underSlot || requests.Load() != 2 {
@@ -629,16 +688,22 @@ func TestPlaced_ALocalGrantWithTheFarmGoneSaysTheFarmWentDown(t *testing.T) {
 		picked    string
 		farmUp    bool
 		wantCause string
+		// placeOn is where the call's beam.gate_host places its tier runs.
+		placeOn string
 	}{
-		{"AWeighingThatPickedThisMachineWithTheFarmUpHasNoCause", "local", true, ""},
-		{"AWeighingThatPickedTheFarmGivesTheFarmGoingDownAsTheCause", "farm", true, "the farm is no longer up"},
-		{"AWeighingThatPickedThisMachineWithTheFarmDownGivesTheFarmGoingDownAsTheCause", "local", false, "the farm is no longer up"},
+		{"AWeighingThatPickedThisMachineWithTheFarmUpHasNoCause", "local", true, "", ""},
+		{"AWeighingThatPickedTheFarmGivesTheFarmGoingDownAsTheCause", "farm", true, "the farm is no longer up", ""},
+		{"AWeighingThatPickedThisMachineWithTheFarmDownGivesTheFarmGoingDownAsTheCause", "local", false, "the farm is no longer up", ""},
+		{"AFarmFirstWeighingThatPickedThisMachineNamesTheFiguresAsItsCause", "local", true,
+			"no connected peer has free slots for it, and the machine choice expects it to finish here in 0s and on the farm septim in 0s, " +
+				"from a run of 0s after a wait of 0s here and a run of 0s after a wait of 0s there",
+			beamsetting.GateHostFarmFirst},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			e := &execution{ctx: context.Background()}
-			choice := &gateslot.ChoiceRecord{Machine: tt.picked}
+			e := &execution{ctx: context.Background(), placeOn: tt.placeOn}
+			choice := &gateslot.ChoiceRecord{Machine: tt.picked, FarmHost: "septim"}
 
 			got := e.placed(machineGrant{local: &gateslot.Lease{}}, peerFarm{}, choice, tt.farmUp)
 

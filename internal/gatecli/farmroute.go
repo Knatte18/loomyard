@@ -66,7 +66,7 @@ type listenerLeaser struct {
 	peer string
 	// chosen says peer is the hub's chosen peer, whose server a gate call starts over SSH.
 	chosen bool
-	// asksForFarm says the call asks for the farm, so it also waits for the dial awaitedDial names.
+	// asksForFarm says the call expects the farm, so it also waits for the dial awaitedDial names.
 	asksForFarm bool
 	// now is the clock the wait cases read.
 	now func() time.Time
@@ -75,10 +75,13 @@ type listenerLeaser struct {
 // Farm implements farmLeaser from the listener's state record.
 // A farm that has sent no queue report yet reads as its slot count with nothing held.
 // A farm of another peer than the one the leaser asks is an error naming both.
+// A farm may take no run of the hub for another build or a cause of its own, such as an update it takes.
+// It is then a *farmRefusal naming that cause and dated from when the cause was set.
+// A record that dates no cause dates it from the connection.
 // A farm whose last queue report names a refusal is a *farmRefusal naming that refusal and when it was first reported.
-// A call with this machine as a candidate then places its run here at once.
+// A call with this machine as a candidate then places its run here at once, unless its host is farm-first.
 // With no farm connected, an error wrapping errFarmExpected says a farm is expected to dial the listener soon:
-// the farm lost less than farmlisten.RedialGrace ago, or, for a call that asks for the farm, the one awaitedDial names.
+// the farm lost less than farmlisten.RedialGrace ago, or, for a call that expects the farm, the one awaitedDial names.
 // A listener that is draining gives an error wrapping errListenerPending.
 // So does one that is not running with no bind failure recorded.
 func (l listenerLeaser) Farm() (farmView, error) {
@@ -116,6 +119,9 @@ func (l listenerLeaser) Farm() (farmView, error) {
 		return farmView{}, fmt.Errorf("the farm connected on %s was started as peer %q, and the run asks the peer %s; "+
 			"way forward: a later call reaches %s once the listener has drained; when it stays, stop the farm server on %s as the farm user",
 			machine, record.Farms[0].Peer, l.peer, l.peer, machine)
+	case record.Farms[0].ReleaseDown == "" && (record.Farms[0].BuildDown != "" || record.Farms[0].Down != ""):
+		since := cmp.Or(record.Farms[0].DownSince, record.Farms[0].Since)
+		return farmView{}, &farmRefusal{since: since, cause: record.DownReason(live), updating: record.Farms[0].Updating}
 	case record.Queue != nil && record.Queue.Refusal != "":
 		return farmView{}, &farmRefusal{since: record.RefusedSince, cause: record.DownReason(live)}
 	}
@@ -275,6 +281,8 @@ func upkeepOnFarm(request testRequest) bool {
 // A lease a draining listener withdrew is one such.
 // That holds unless the run cannot be sent to any farm.
 // The run halts, with the way forward, once no peer is left.
+// A farm-first run whose farm attempt ran nothing is placed once more while its peer is expected to take runs again.
+// So through a listener's restart it waits for that peer.
 func (e *execution) placeRun(run tierRun) (end runEnd, done bool, held *heldSlots) {
 	local := gateslot.MachineLocal.String()
 	if bar, printed := farmBar(e.cfg, run, e); bar != "" {
@@ -285,9 +293,12 @@ func (e *execution) placeRun(run tierRun) (end runEnd, done bool, held *heldSlot
 		return runEnd{}, false, nil
 	}
 	wait := slotWait{start: e.slotNow()}
+	// The run's waits for peers add up here over every placement, so the farm-first bound covers them all.
+	var spent time.Duration
 	failed := map[string]string{}
+	handedOver := false
 	for {
-		placed := e.placeTier(run, failed)
+		placed := e.placeTier(run, failed, &spent)
 		record := gateslot.PlacementRecord{Machine: local, Cause: placed.cause, Choice: placed.choice}
 		switch {
 		case placed.code != 0:
@@ -306,11 +317,19 @@ func (e *execution) placeRun(run tierRun) (end runEnd, done bool, held *heldSlot
 			if end.fallback == "" {
 				return end, true, nil
 			}
-			if len(e.keptOff) > 0 && !end.localOnly && e.ctx.Err() == nil {
-				failed[placed.farmPeer] = end.fallback
-				printLine(e.request.stderr, fmt.Sprintf("gate test: %s ran nothing on the peer %s: %s; it tries the next connected peer",
-					runLabel(run), placed.farmPeer, end.fallback))
-				continue
+			if !end.localOnly && e.ctx.Err() == nil {
+				switch {
+				case len(e.keptOff) > 0:
+					failed[placed.farmPeer] = end.fallback
+					printLine(e.request.stderr, fmt.Sprintf("gate test: %s ran nothing on the peer %s: %s; it tries the next connected peer",
+						runLabel(run), placed.farmPeer, end.fallback))
+					continue
+				case e.farmFirst() && !handedOver && pendingFarm(farmNamed(e.peerFarms(), placed.farmPeer)):
+					handedOver = true
+					printLine(e.request.stderr, fmt.Sprintf("gate test: %s ran nothing on the peer %s: %s; it waits for that peer to take runs again",
+						runLabel(run), placed.farmPeer, end.fallback))
+					continue
+				}
 			}
 			record.Machine, record.Cause = local, end.fallback
 		case placed.local != nil:
@@ -546,7 +565,7 @@ func (r *farmRerun) carryFarmSkips(end runEnd) runEnd {
 // This machine keeps the run's row off, so the rerun never takes local slots.
 // The peer is placed as for a first attempt, and a run that no peer can take halts with the way forward.
 func (e *execution) rerunOnPeer(run tierRun, rerun farmRerun) runEnd {
-	placed := e.placeTier(run, map[string]string{})
+	placed := e.placeTier(run, map[string]string{}, new(time.Duration))
 	if placed.farm == nil {
 		return runEnd{code: cmp.Or(placed.code, 1), halt: true, farmSkips: unrunFarmSkips(rerun.farmSkipped)}
 	}

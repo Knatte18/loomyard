@@ -185,6 +185,10 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 		if reason := record.DownReason(true); !strings.Contains(reason, "build "+build[:12]) {
 			t.Errorf("DownReason() = %q; want it to name this hub's build", reason)
 		}
+		if farm := record.Farms[0]; farm.DownSince.Before(farm.Since) || !farm.Updating {
+			t.Errorf("DownSince = %v, Updating = %v; want an update dated from when its cause was set, not before the connection at %v",
+				farm.DownSince, farm.Updating, farm.Since)
+		}
 	})
 
 	sentNothing := []struct {

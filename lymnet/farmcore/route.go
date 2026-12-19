@@ -27,11 +27,11 @@ type PeerStanding struct {
 	Up bool
 	// Expected says no farm of the peer is connected, and the listener expects one to dial.
 	// It expects one within its first-dial or redial grace.
-	// Only a run with no local candidate waits for it.
+	// A run with no local candidate waits for it, and a farm-first run for up to FarmFirstWait.
 	Expected bool
 	// Refused says the peer's farm is connected and reports a refusal cause.
 	Refused bool
-	// RefusedPastGrace says that refusal has stood longer than the listener's redial grace.
+	// RefusedPastGrace says that refusal has stood longer than a run waits out a cause of its kind.
 	RefusedPastGrace bool
 	// Failed says a lease request of the run on the peer already failed, so the run tries another candidate.
 	Failed bool
@@ -43,9 +43,18 @@ type RouteFacts struct {
 	KeptOff bool
 	// FarmAsked says the call's host is farm, so the run waits for a peer whatever the finishes.
 	FarmAsked bool
+	// FarmFirst says the call's host is farm-first, so the run waits for a peer within FarmFirstWait.
+	FarmFirst bool
+	// Waited is how long the run has already waited for a peer.
+	Waited time.Duration
 	// Peers are the hub's live peers in gate.farm.peers order.
 	Peers []PeerStanding
 }
+
+// FarmFirstWait bounds a farm-first run's whole wait for peers while this machine is a candidate.
+// It spans a listener's drain and restart with its farm's redial, and a farm's update to a deployed build.
+// Past it the run runs here, naming each peer's cause.
+const FarmFirstWait = 2 * time.Minute
 
 // Route is the way a tier run goes.
 type Route int
@@ -55,7 +64,8 @@ const (
 	RouteHere Route = iota
 	// RouteWeigh weighs the candidates' expected finishes.
 	RouteWeigh
-	// RouteWait waits, since no candidate takes a run that may not run here and a peer is expected to.
+	// RouteWait waits, since no candidate takes the run now and a peer is expected to:
+	// a run that may not run here, or a farm-first run within FarmFirstWait.
 	RouteWait
 	// RouteFail fails the run, since no candidate takes it and none is expected to.
 	RouteFail
@@ -78,9 +88,11 @@ type RouteDecision struct {
 // This machine is a candidate unless the hub's row is kept off it or the call's host is farm.
 // Nor is it while a peer that failed the run leaves another candidate, so the next peer is tried before this machine.
 // A run with no local candidate and no peer to weigh waits while a peer is expected to dial.
-// It also waits while a peer's refusal stands no longer than the redial grace,
+// It also waits while a peer's refusal is not past its grace,
 // so a short stop of serving holds runs and fails none.
-// A run with this machine as a candidate waits for no peer, so a peer that is down costs it no dial wait.
+// A farm-first run with this machine as a candidate waits the same way until it has waited FarmFirstWait,
+// so a listener's restart or a farm's update sends no run here.
+// Any other run with this machine as a candidate waits for no peer, so a peer that is down costs it no dial wait.
 // With no peer to wait for, a run with this machine as a candidate runs here, and one with none fails.
 func DecideRoute(facts RouteFacts) RouteDecision {
 	var decision RouteDecision
@@ -97,10 +109,11 @@ func DecideRoute(facts RouteFacts) RouteDecision {
 		return decision
 	}
 
+	holds := !decision.LocalCandidate || facts.FarmFirst && facts.Waited < FarmFirstWait
 	expected := false
 	for _, peer := range facts.Peers {
 		briefRefusal := peer.Refused && !peer.RefusedPastGrace
-		if !peer.Failed && !decision.LocalCandidate && (peer.Expected || briefRefusal) {
+		if !peer.Failed && holds && (peer.Expected || briefRefusal) {
 			expected = true
 			continue
 		}
