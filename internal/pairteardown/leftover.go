@@ -110,7 +110,7 @@ func RemoveBenchPairs(ctx context.Context, prime *lymcwd.Location, taskSlug stri
 			warnHalfRemovedBenchPair(taskSlug, name, "git lists it as prunable")
 			continue
 		}
-		pair, err := lymcwd.ResolveWorktree(worktree.Path)
+		pair, err := lymcwd.ResolveForCleanup(worktree.Path)
 		if err != nil {
 			warnHalfRemovedBenchPair(taskSlug, name, err.Error())
 			continue

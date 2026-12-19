@@ -67,6 +67,11 @@ A worktree's anchor is read in this order:
    an empty one counts as absent, and one that fails `ValidateAnchorRel` is an error naming the file;
 2. `"."`.
 
+With none recorded, a resolver that takes a path in an existing worktree returns `ErrAnchorNotRecorded`
+when the hub's prime records a subdirectory anchor.
+The prime, the Bolt checkout and a records sibling are not refused.
+With no records sibling directory the error also wraps `ErrRecordsSiblingMissing`.
+
 Only `fabricengine` writes the marker or reads it from git; `lymcwd` reads the working tree alone.
 
 ### `NamedWorktree(hubPath, name string) (*Location, error)`
@@ -76,6 +81,12 @@ It reads that worktree's anchor in the order above.
 It applies no cwd gate and spawns no git.
 It needs neither the worktree nor its records sibling to exist: with both absent, the anchor is the board marker's value or `"."`.
 It is how production code outside `lymcwd` gets the `Location` of a worktree other than the acting one.
+
+`NamedWorktreeForWrite(hubPath, name)` is the same for a caller that places files under the anchor:
+it refuses a worktree on disk with no marker as the resolvers do.
+
+`ResolveForCleanup(root)` is `ResolveWorktree` for a caller that reports or removes a pair:
+it also takes a worktree with no records sibling, anchored at its root.
 
 ### `ResolveWorktree(root string) (*Location, error)`
 

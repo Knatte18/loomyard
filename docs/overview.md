@@ -93,6 +93,10 @@ the module that constructs each of those owns it.
 - `ResolveInside(cwd)` — accepts a cwd anywhere in the worktree, above a subdirectory anchor too, or in the records sibling.
   It serves a verb that only reads lym's records and takes no path from its caller.
 - `NamedWorktree(hubPath, name)` → `*Location` — the coordinates of another worktree of the hub, at that worktree's own anchor.
+- `NamedWorktreeForWrite(hubPath, name)` — the same for a caller that places files under the anchor;
+  it refuses a worktree on disk with no marker on a subdirectory-anchored hub.
+- `ResolveForCleanup(root)` — `ResolveWorktree` for a caller that reports or removes a pair;
+  it also takes a pair whose records sibling is missing.
 
 `Location` carries `RepoName`, `HubPath`, `WorktreeName` and `AnchorRel`, plus the derived accessors `WorktreePath()` and `AnchorPath()`.
 Every other geometry token is a per-module constructor, joined onto `Location`'s coordinates by the module that owns it.

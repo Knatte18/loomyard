@@ -230,7 +230,7 @@ func beamDescribeDeps(prime, beam *lymcwd.Location, slug string, dirs configengi
 // A worktree, geometry, model or timeout of the beam that does not resolve is returned.
 func drivenDescriber(prime *lymcwd.Location) func(slug string) (dobbyengine.DrivenDescribeDeps, error) {
 	return func(slug string) (dobbyengine.DrivenDescribeDeps, error) {
-		beam, err := lymcwd.NamedWorktree(prime.HubPath, slug)
+		beam, err := lymcwd.NamedWorktreeForWrite(prime.HubPath, slug)
 		if err != nil {
 			return dobbyengine.DrivenDescribeDeps{}, err
 		}

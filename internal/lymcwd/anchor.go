@@ -175,8 +175,9 @@ func pathWithin(child, parent string) bool {
 // An own marker with an invalid anchor value is an error naming the file.
 // An own marker that exists but cannot be read is an error naming the file.
 // It returns ("", false, nil) when the marker is absent or empty after trimming.
-// An absent directory, an absent file or an empty one each mean the caller must fall back to ".".
-// That covers a hub mid-clone, a test fixture repo standing in for a hub, and a git repo that is not a fabric hub.
+// An absent directory, an absent file or an empty one each mean no anchor is recorded.
+// That covers a hub mid-clone, a worktree being made, a test fixture repo standing in for a hub,
+// and a git repo that is not a fabric hub.
 // An anchor must never resolve to an empty subpath.
 // This helper spawns no git.
 func readRecordedAnchor(hub, worktreeName string) (anchor string, found bool, err error) {

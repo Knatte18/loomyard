@@ -1,5 +1,6 @@
 // lymcwd_test.go covers Location resolution against a real git checkout.
-// It covers Resolve's record-wins + strict cwd-equals-anchor gate and the marker-absent "." fallback.
+// It covers Resolve's record-wins + strict cwd-equals-anchor gate and the marker-absent "." fallback,
+// and the refusal of a worktree with no marker on a hub whose prime anchors at a subdirectory.
 // It covers ResolveWorktree, the gate-free counterpart for callers holding a worktree root rather than an acting cwd.
 // It covers ResolveWithin's anchor-subtree and records-sibling acceptance and the stale-marker refusal.
 // It covers ResolveInside, which accepts every directory of the checkout, over the same directories.
@@ -295,6 +296,45 @@ func TestResolve_AnchorScenario(t *testing.T) {
 		requireAnchorRel(t, secondFrontendDir, "frontend")
 		requireOutsideAnchor(t, root)
 		requireOutsideAnchor(t, secondDir)
+	})
+
+	// The hub's prime anchors at a subdirectory, and a worktree is checked out before its marker is written.
+	// Every resolver that takes a path in that worktree refuses it.
+	// Its root is never taken as its anchor, so no lym file lands there; once the marker is written, it resolves.
+	t.Run("unrecorded worktree on a subdirectory-anchored hub", func(t *testing.T) {
+		primeName := strings.TrimSuffix(filepath.Base(base.HubPath), fabriclayout.HubSuffix)
+		writeAnchor(t, base.HubPath, primeName, "backend")
+		freshDir := filepath.Join(filepath.Dir(root), "fresh")
+		gitkit.Git(t, root, "worktree", "add", "-b", "fresh", freshDir)
+		freshBackendDir := filepath.Join(freshDir, "backend")
+		if err := os.MkdirAll(freshBackendDir, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", freshBackendDir, err)
+		}
+
+		for name, resolve := range map[string]func(string) (*lymcwd.Location, error){
+			"Resolve":         lymcwd.Resolve,
+			"ResolveWorktree": lymcwd.ResolveWorktree,
+			"ResolveWithin":   lymcwd.ResolveWithin,
+			"ResolveInside":   lymcwd.ResolveInside,
+		} {
+			if got, err := resolve(freshDir); !errors.Is(err, lymcwd.ErrAnchorNotRecorded) {
+				t.Errorf("%s(%q) = (%+v, %v); want an error wrapping ErrAnchorNotRecorded", name, freshDir, got, err)
+			}
+		}
+
+		writeAnchor(t, base.HubPath, "fresh", "backend")
+		requireAnchorRel(t, freshBackendDir, "backend")
+
+		// Neither the Bolt checkout nor a records sibling ever records an anchor.
+		for _, name := range []string{lymcwd.BoltDirName, weftname.SiblingPath("", "gone")} {
+			dir := filepath.Join(base.HubPath, name)
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatalf("mkdir %s: %v", dir, err)
+			}
+			if got, err := lymcwd.NamedWorktreeForWrite(base.HubPath, name); err != nil || got.AnchorRel != "." {
+				t.Errorf("NamedWorktreeForWrite(%q) = (%+v, %v); want AnchorRel %q and no error", name, got, err, ".")
+			}
+		}
 	})
 }
 

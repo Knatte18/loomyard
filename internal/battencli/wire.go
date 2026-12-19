@@ -290,26 +290,26 @@ func taskWorktreePresent(prime *lymcwd.Location, slug string) (bool, error) {
 // The window also covers a create that returned before its transition was persisted.
 // A row re-entered after its worktree was created must report success, not ask fabric to create the same worktree twice.
 //
-// present is false only when the worktree is absent or does not resolve as one, and the create still runs then.
+// present is false, and the create runs, only when the worktree is absent or unresolvable with its records sibling there.
 // incompleteReason is set only when the worktree exists but is not a complete pair.
 // Its text is worded for this package's refusal.
 func taskWorktreeComplete(prime *lymcwd.Location, slug string) (present, complete bool, incompleteReason string, err error) {
 	present, err = taskWorktreePresent(prime, slug)
-	if err != nil || !present {
-		return present, false, "", err
-	}
-	taskLocation, err := lymcwd.ResolveWorktree(fabricengine.WorktreePath(prime, slug))
 	if err != nil {
-		return present, false, "", err
+		return false, false, "", err
 	}
-	complete, _, err = fabricengine.PairComplete(taskLocation)
+	path := fabricengine.WorktreePath(prime, slug)
+	if _, resolveErr := lymcwd.ResolveWorktree(path); !present && !errors.Is(resolveErr, lymcwd.ErrRecordsSiblingMissing) {
+		return false, false, "", nil
+	}
+	complete, _, err = fabricengine.PairCompleteAt(path)
 	if err != nil {
-		return present, false, "", err
+		return true, false, "", err
 	}
 	if !complete {
-		return present, false, "its pair is not fully created -- most likely a create interrupted partway through, since the process that ran it was killed rather than erroring, so its own rollback never ran", nil
+		return true, false, "its pair is not fully created -- most likely a create interrupted partway through, since the process that ran it was killed rather than erroring, so its own rollback never ran", nil
 	}
-	return present, true, "", nil
+	return true, true, "", nil
 }
 
 // incompletePairRemedy returns the manual cleanup for a task pair that is not fully created.

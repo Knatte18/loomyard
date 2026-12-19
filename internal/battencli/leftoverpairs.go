@@ -55,7 +55,7 @@ func DobbyOrphans(prime *lymcwd.Location, boardDir string) ([]dobbyengine.Orphan
 		if worktree.Main || worktree.Prunable || madeForClaudeSubagent(worktree.Path) {
 			continue
 		}
-		pair, err := lymcwd.ResolveWorktree(worktree.Path)
+		pair, err := lymcwd.ResolveForCleanup(worktree.Path)
 		if err != nil {
 			logger.Warn("battencli: a worktree that does not resolve is left out of the orphan pairs", "worktree", worktree.Path, "error", err)
 			continue
