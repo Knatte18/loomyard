@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
@@ -364,12 +365,28 @@ func (r *Repo) CommitTree(sha string) (string, error) {
 // ours and theirs are validated before git runs, and an invalid one returns ErrInvalidSHA.
 // It runs the CLI, since go-git has no merge machinery.
 // It is therefore on the gitrepo Client Boundary Invariant's pinned list.
+// The process keeps git's answer for two full commit names of one repository and gives it again without running git.
+// A change to the repository's merge config or attributes made while the process runs is not seen by a kept answer.
 //
 // Inside a tent, the objects the merge computes go to a private directory that is removed before the call returns,
 // so the repository's object store is not written and the returned tree does not stay readable.
 func (r *Repo) MergeTree(ours, theirs string) (tree string, clean bool, err error) {
 	if !validSHA(ours) || !validSHA(theirs) {
 		return "", false, ErrInvalidSHA
+	}
+	key, keyed := r.mergeTreeKey(ours, theirs)
+	if keyed {
+		mergeTreeAnswers.Lock()
+		answer, kept := mergeTreeAnswers.answers[key]
+		mergeTreeAnswers.Unlock()
+		if kept {
+			return answer.tree, answer.clean, nil
+		}
+		defer func() {
+			if err == nil {
+				keepMergeTreeAnswer(key, mergeTreeAnswer{tree: tree, clean: clean})
+			}
+		}()
 	}
 
 	var env []string
@@ -395,6 +412,51 @@ func (r *Repo) MergeTree(ours, theirs string) (tree string, clean bool, err erro
 	default:
 		return "", false, fmt.Errorf("gitrepo: merge-tree %s %s in %s: %w", ours, theirs, r.path, err)
 	}
+}
+
+// mergeTreeAnswerLimit bounds the MergeTree answers the process keeps; reaching it drops every kept answer.
+const mergeTreeAnswerLimit = 256
+
+// mergeTreeKey names one MergeTree question: the repository's common directory and the two commits, lower-cased.
+type mergeTreeKey struct {
+	commonDir, ours, theirs string
+}
+
+// mergeTreeAnswer is git's answer to one MergeTree question.
+type mergeTreeAnswer struct {
+	tree  string
+	clean bool
+}
+
+// mergeTreeAnswers holds the MergeTree answers the process keeps.
+// The merge of two commits is decided by the commits, so a kept answer stays true however refs move.
+var mergeTreeAnswers = struct {
+	sync.Mutex
+	answers map[mergeTreeKey]mergeTreeAnswer
+}{answers: map[mergeTreeKey]mergeTreeAnswer{}}
+
+// mergeTreeKey returns the key the answer for ours and theirs is kept under.
+// keyed is false when either is an abbreviated name, since a later object can make it ambiguous.
+// It is false too when the handle's common directory cannot be read.
+func (r *Repo) mergeTreeKey(ours, theirs string) (key mergeTreeKey, keyed bool) {
+	if !sameFullSHA(ours, ours) || !sameFullSHA(theirs, theirs) {
+		return mergeTreeKey{}, false
+	}
+	commonDir, err := r.CommonDir()
+	if err != nil {
+		return mergeTreeKey{}, false
+	}
+	return mergeTreeKey{commonDir: commonDir, ours: strings.ToLower(ours), theirs: strings.ToLower(theirs)}, true
+}
+
+// keepMergeTreeAnswer keeps answer under key, first dropping every kept answer once mergeTreeAnswerLimit is reached.
+func keepMergeTreeAnswer(key mergeTreeKey, answer mergeTreeAnswer) {
+	mergeTreeAnswers.Lock()
+	defer mergeTreeAnswers.Unlock()
+	if len(mergeTreeAnswers.answers) >= mergeTreeAnswerLimit {
+		clear(mergeTreeAnswers.answers)
+	}
+	mergeTreeAnswers.answers[key] = answer
 }
 
 // privateObjectDirEnv returns the variables that make git write objects into a new temporary directory.

@@ -56,17 +56,24 @@ func (f *Fabric) runParentTips(branch string, fetch bool) (fabriccore.Snapshot, 
 		}
 		return nil
 	})
-	readAncestry := func(*fabriccore.Snapshot) error {
-		counts, err := repo.AheadBehind(facts.Local, facts.Upstream)
+	// Ancestry checks classify the tips, since each answers in process on a short history where a count runs git.
+	// The rule asks for the second only when the local tip is not behind.
+	reader.field(fabriccore.FieldParentTipBehind, func(*fabriccore.Snapshot) error {
+		behind, err := repo.IsAncestor(facts.Local, facts.Upstream)
 		if err != nil {
 			return failed("classify: ", err)
 		}
-		facts.BehindRead, facts.AheadRead = true, true
-		facts.Behind, facts.Ahead = counts.Ahead == 0, counts.Behind == 0
+		facts.BehindRead, facts.Behind = true, behind
 		return nil
-	}
-	reader.field(fabriccore.FieldParentTipBehind, readAncestry)
-	reader.field(fabriccore.FieldParentTipAhead, readAncestry)
+	})
+	reader.field(fabriccore.FieldParentTipAhead, func(*fabriccore.Snapshot) error {
+		ahead, err := repo.IsAncestor(facts.Upstream, facts.Local)
+		if err != nil {
+			return failed("classify: ", err)
+		}
+		facts.AheadRead, facts.Ahead = true, ahead
+		return nil
+	})
 	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.ParentTips = facts })
 	start := fabriccore.ParentTipsRule(fabriccore.Snapshot{ParentTips: facts})
 	return runRule(fabriccore.ParentTipsRule, start, reader, nil, nil, nil)
@@ -191,11 +198,12 @@ func (f *Fabric) HeadHoldsCommitsNotIn(ref string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("fabricengine: HEAD commits not in %s: %w", ref, err)
 	}
-	shas, err := f.code.CommitsNotIn(headSHA, refSHA)
+	// HEAD holds a commit ref lacks exactly when HEAD is not ref or one of its ancestors.
+	held, err := f.code.IsAncestor(headSHA, refSHA)
 	if err != nil {
 		return false, fmt.Errorf("fabricengine: HEAD commits not in %s: %w", ref, err)
 	}
-	return len(shas) > 0, nil
+	return !held, nil
 }
 
 const shortSHALength = 7

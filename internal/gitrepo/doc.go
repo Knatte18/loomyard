@@ -26,17 +26,22 @@
 // So do the reads whose answer is git's own judgment or listing.
 // These are the porcelain status, the remote listing, commit walks and counts,
 // and the ahead-and-behind count of a pair of commits.
-// The tree and diff listings, line counts, the ignore rules and the worktree list run git too.
+// The tree listings, the other diff listings, line counts, the ignore rules and the worktree list run git too.
 //
 // Some reads answer in process where they can answer exactly as git would, and run git everywhere else.
 // They are the config listing, the ref listings, branch checkouts, reflogs and commit probes.
 // The ancestry check and the unpushed and unpulled checks answer in process on a history of a few hundred commits.
 // The conflicted paths and the tracked-file listing are read from the index.
+// The paths that differ between two commits are read by diffing their trees.
+// git answers for a filter, a pattern or a repository with a replace ref.
+// It also answers for a pathspec on a handle off a checkout root.
+// It also answers for a revision other than a full commit name, HEAD or the full name of a ref all worktrees share.
 // Each runs git for a wrapped handle and for a repository whose refs are in a backend other than files.
 // Each but the config listing also runs git where the environment redirects what git reads, as GIT_INDEX_FILE does.
 // So does the fast-import chain writer, which writes commits over existing trees and touches no working tree.
 // So does the reflog expiry, which drops the entries a ref's tip no longer reaches.
 // Each parses git's output once here, so a caller gets typed values and never reads git's text.
+// The merge tree of two commits runs git once per process, which keeps the answer for the next caller.
 //
 // goGit never calls git.PlainOpen or sets DetectDotGit, and keeps KeepDescriptors false:
 //

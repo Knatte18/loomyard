@@ -9,6 +9,7 @@ package gitrepo_test
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -506,6 +507,65 @@ func TestParity(t *testing.T) {
 				}
 				if has, err := repo.HasCommit(rev); err != nil || has != (catCode == 0) {
 					t.Errorf("HasCommit(%s) = (%v, %v); want (%v, nil)", rev, has, err, catCode == 0)
+				}
+			}
+		}},
+		// ChangedPaths answers in process for two commits with no filter and plain pathspecs, and through git elsewhere.
+		// Each answer, in order, must equal git's own, whichever side gave it.
+		// The repository is this step's own, so the steps after it see the shared one as it was.
+		{"ChangedPaths agrees with git on commits, trees, filters and pathspecs", func(t *testing.T) {
+			diffDir, diffRepo := newRepo(t)
+			for _, name := range []string{"keep.txt", "edit.txt", "gone.txt", "run.sh", "becomes-dir", "nested/deep/old.txt"} {
+				writeFile(t, diffDir, name, name)
+			}
+			commitAll(t, diffDir, "before")
+			before := resolveRevOrFatal(t, diffDir, "HEAD")
+
+			writeFile(t, diffDir, "edit.txt", "edited")
+			if err := os.Remove(filepath.Join(diffDir, "gone.txt")); err != nil {
+				t.Fatalf("remove gone.txt: %v", err)
+			}
+			if err := os.Chmod(filepath.Join(diffDir, "run.sh"), 0o755); err != nil {
+				t.Fatalf("make run.sh executable: %v", err)
+			}
+			if err := os.Remove(filepath.Join(diffDir, "becomes-dir")); err != nil {
+				t.Fatalf("remove becomes-dir: %v", err)
+			}
+			for _, name := range []string{"becomes-dir/inner.txt", "nested/deep/new.txt", "a-b.txt", "a/b.txt", "a0.txt"} {
+				writeFile(t, diffDir, name, name)
+			}
+			gitkit.MustRun(t, diffDir, "git", "add", "-A")
+			gitkit.MustRun(t, diffDir, "git", "commit", "-m", "after")
+			after := resolveRevOrFatal(t, diffDir, "HEAD")
+
+			tests := []struct {
+				name     string
+				from, to string
+				q        gitrepo.DiffQuery
+			}{
+				{"Commits", before, after, gitrepo.DiffQuery{}},
+				{"Reversed", after, before, gitrepo.DiffQuery{}},
+				{"Head", before, "HEAD", gitrepo.DiffQuery{}},
+				{"BranchRef", before, "refs/heads/main", gitrepo.DiffQuery{}},
+				{"SameCommit", before, before, gitrepo.DiffQuery{}},
+				{"Tree", before, resolveRevOrFatal(t, diffDir, "HEAD^{tree}"), gitrepo.DiffQuery{}},
+				{"ShortBranchName", before, "main", gitrepo.DiffQuery{}},
+				{"DirectoryPathspec", before, after, gitrepo.DiffQuery{Pathspec: []string{"nested"}}},
+				{"SlashPathspec", before, after, gitrepo.DiffQuery{Pathspec: []string{"nested/deep/"}}},
+				{"FilePathspecs", before, after, gitrepo.DiffQuery{Pathspec: []string{"edit.txt", "missing.txt", "becomes-dir"}}},
+				{"GlobPathspec", before, after, gitrepo.DiffQuery{Pathspec: []string{"*.txt"}}},
+				{"Filter", before, after, gitrepo.DiffQuery{Filter: "D"}},
+			}
+			for _, tt := range tests {
+				args := []string{"diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none"}
+				if tt.q.Filter != "" {
+					args = append(args, "--diff-filter="+tt.q.Filter)
+				}
+				args = append(append(args, tt.from, tt.to, "--"), tt.q.Pathspec...)
+				want := strings.FieldsFunc(gitkit.Git(t, diffDir, args...), func(r rune) bool { return r == 0 })
+				got, err := diffRepo.ChangedPaths(tt.from, tt.to, tt.q)
+				if err != nil || !slices.Equal(got, want) {
+					t.Errorf("%s: ChangedPaths(%s, %s, %+v) = (%q, %v); want (%q, nil)", tt.name, tt.from, tt.to, tt.q, got, err, want)
 				}
 			}
 		}},

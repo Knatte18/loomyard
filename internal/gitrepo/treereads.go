@@ -1,6 +1,6 @@
 // treereads.go holds the reads of trees, diffs, the index and the ignore rules that run git.
 // They cover the tree listings and file reads at a revision.
-// They cover the changed paths and line counts between two revisions.
+// They cover the changed paths and line counts between two revisions; the changed paths of two commits read in process.
 // They also cover patches, the patch id, index and file listings, the ignore check and the tree of the working tree.
 
 package gitrepo
@@ -10,12 +10,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/format/index"
+	"github.com/go-git/go-git/v5/plumbing/object"
 
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
@@ -165,9 +167,15 @@ type DiffQuery struct {
 // ChangedPaths returns the slash-separated paths that differ between from and to, in git's order.
 // from and to may each name a commit or a tree.
 // A rename counts as a deletion and an addition, so both its paths are listed.
+// Two commits with no filter and only plain pathspecs are diffed in process.
+// A plain pathspec has no glob character, magic prefix or "." element.
+// Git answers every other query, and one the in-process read cannot answer as git would.
 func (r *Repo) ChangedPaths(from, to string, q DiffQuery) ([]string, error) {
 	if !validRev(from) || !validRev(to) {
 		return nil, ErrInvalidSHA
+	}
+	if paths, err := r.changedPathsInProcess(from, to, q); err == nil {
+		return paths, nil
 	}
 	args := []string{"diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none"}
 	if q.Filter != "" {
@@ -179,6 +187,65 @@ func (r *Repo) ChangedPaths(from, to string, q DiffQuery) ([]string, error) {
 		return nil, fmt.Errorf("gitrepo: list the paths that differ between %s and %s in %s: %w", from, to, r.path, err)
 	}
 	return nulFields(stdout), nil
+}
+
+// changedPathsInProcess lists the paths that differ between the trees of the commits from and to, diffed through go-git.
+// Each path is listed once, in bytewise order, which is git's order for the paths of two trees.
+// It is errAskGit when this handle reads through git, or q sets a filter or a pathspec that is not plain.
+// It is errAskGit when from or to is no revision commitOf resolves to a commit.
+// A repository with a replace ref is errAskGit too, since git would diff the replacement.
+// git reads a pathspec relative to the directory it runs in, so a pathspec on a handle off a checkout root is errAskGit.
+func (r *Repo) changedPathsInProcess(from, to string, q DiffQuery) ([]string, error) {
+	if q.Filter != "" || !r.readsInProcess() {
+		return nil, errAskGit
+	}
+	if len(q.Pathspec) > 0 {
+		if _, err := r.geometry(); err != nil {
+			return nil, errAskGit
+		}
+	}
+	for _, spec := range q.Pathspec {
+		if !isPlainPathspec(spec) {
+			return nil, errAskGit
+		}
+	}
+	selected := func(path string) bool {
+		return len(q.Pathspec) == 0 || slices.ContainsFunc(q.Pathspec, func(spec string) bool { return matchesPlainPathspec(path, spec) })
+	}
+	paths, err := readGoGit(r, func(repo *git.Repository) ([]string, error) {
+		replaced, err := readRefValues(repo, []string{replaceRefPrefix})
+		if err != nil || len(replaced) > 0 {
+			return nil, errAskGit
+		}
+		var trees [2]*object.Tree
+		for i, rev := range []string{from, to} {
+			commit, err := commitOf(repo, rev)
+			if err != nil {
+				return nil, err
+			}
+			if trees[i], err = commit.Tree(); err != nil {
+				return nil, errAskGit
+			}
+		}
+		changes, err := object.DiffTree(trees[0], trees[1])
+		if err != nil {
+			return nil, errAskGit
+		}
+		paths := []string{}
+		for _, change := range changes {
+			for _, path := range []string{change.From.Name, change.To.Name} {
+				if path != "" && selected(path) {
+					paths = append(paths, path)
+				}
+			}
+		}
+		slices.Sort(paths)
+		return slices.Compact(paths), nil
+	})
+	if err != nil {
+		return nil, errAskGit
+	}
+	return paths, nil
 }
 
 // StagedPaths returns the slash-separated paths whose index entry differs from HEAD.

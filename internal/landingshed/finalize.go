@@ -174,7 +174,7 @@ func NewFinalize(deps Deps) (*Finalize, error) {
 // so the landing texts list their failures.
 // The wiring enables the gate's rerun of a test failure and the landing texts' flaky section.
 func assembleFinalize(deps Deps, resolver resolver, gate verifyGate) *Finalize {
-	fz := &Finalize{deps: deps, resolver: resolver, gate: gate}
+	fz := &Finalize{deps: withSharedReads(deps), resolver: resolver, gate: gate}
 	fz.gate.onFlakyPass = func(pass flakyPass) { fz.flaky = append(fz.flaky, pass) }
 	return fz
 }
