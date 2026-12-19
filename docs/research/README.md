@@ -508,6 +508,8 @@ and leaves the rest of the report as it was.
 
 - [darn-slowdown-measure](darn-slowdown-measure.md) — where full darn runs lost time between 2026-11-16 and 2026-11-22, by row, gate step, load and sub-second gate failures.
   Outcome: a verify gate's reports now run beside its tests (`42be7bcf7`), the review minutes got their own study (`52951233c`), and run transitions no longer wait on a push (`b4236816a`).
+- [dobby-pass-wave-followup-004f87](dobby-pass-wave-followup-004f87.md) — the prime dobby's process starts, CPU and memory per hour after in-process passes were deployed, against the 2026-12-18 figures.
+  Outcome: open; nothing has yet acted on the dobby's remaining CPU or the pusher's process starts.
 - [darn-slowdown-study](darn-slowdown-study.md) — why landed darn runs took longer week by week from 2026-W44 to W48: profile mix, gate waiting against running, review, load and landing waits.
   Outcome: Finalize now narrows its gate on an unmoved parent, and the gate slot count was measured (`d193c1ae0`, `darn-gate-time-cut`); the longer Code-Burler-Review on Opus is still open.
 - [gate-cpu-study](gate-cpu-study.md) — what uses the CPU in gate runs, the W44 to W45 verify jump, and ranked ways to cut test time.
