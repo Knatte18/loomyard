@@ -140,7 +140,7 @@ func (l *RunListing) ReadPushed(slug string) (runfsm.Records, runfsm.Inputs, err
 func hubRunReader(prime *lymcwd.Location, handles *fabricengine.RepoHandles) runReader {
 	boardDir := fabriclayout.BoardDir(prime.HubPath)
 	taskLocation := func(slug string) (*lymcwd.Location, error) {
-		return lymcwd.ResolveWorktree(fabricengine.WorktreePath(prime, slug))
+		return lymcwd.ResolveForCleanup(fabricengine.WorktreePath(prime, slug))
 	}
 	return runReader{
 		board: func(slug string) (*string, bool, error) {

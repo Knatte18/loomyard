@@ -96,7 +96,7 @@ the module that constructs each of those owns it.
 - `NamedWorktreeForWrite(hubPath, name)` — the same for a caller that places files under the anchor;
   it refuses a worktree on disk with no marker on a subdirectory-anchored hub.
 - `ResolveForCleanup(root)` — `ResolveWorktree` for a caller that reports or removes a pair;
-  it also takes a pair whose records sibling was never made.
+  it also takes a pair whose records sibling is missing.
 
 `Location` carries `RepoName`, `HubPath`, `WorktreeName` and `AnchorRel`, plus the derived accessors `WorktreePath()` and `AnchorPath()`.
 Every other geometry token is a per-module constructor, joined onto `Location`'s coordinates by the module that owns it.

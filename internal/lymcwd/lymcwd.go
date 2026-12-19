@@ -51,7 +51,7 @@ var ErrNotAGitRepo = errors.New("not a git repository")
 var ErrAnchorNotRecorded = errors.New("worktree records no lym anchor")
 
 // ErrRecordsSiblingMissing is returned beside ErrAnchorNotRecorded when the worktree has no records sibling directory.
-// The creation of such a pair has not finished: it is still running, or it died.
+// Such a pair is still being made, its creation died, or its records worktree was deleted.
 var ErrRecordsSiblingMissing = errors.New("the worktree's records sibling is missing")
 
 // Location represents the resolved coordinates of a legal lym worktree.
@@ -125,9 +125,8 @@ func NamedWorktree(hubPath, name string) (*Location, error) {
 }
 
 // ResolveForCleanup builds a Location like ResolveWorktree, for a caller that reports or removes a pair.
-// A worktree with no records sibling, whose creation has not finished, resolves too, anchored at its root,
-// so that a pair whose creation died can still be listed and removed.
-// No new files belong under such a Location.
+// A worktree with no records sibling resolves too, anchored at its root, so that such a pair can be listed and removed.
+// A removal writes under that root, so one without force may refuse the worktree as dirty.
 func ResolveForCleanup(worktreeRoot string) (*Location, error) {
 	location, err := ResolveWorktree(worktreeRoot)
 	if !errors.Is(err, ErrRecordsSiblingMissing) {
@@ -297,7 +296,8 @@ func madeWorktreeAnchorRel(hubPath, name string) (string, error) {
 	if _, err := os.Stat(sibling); errors.Is(err, fs.ErrNotExist) {
 		return "", fmt.Errorf("%w: %w: %s does not exist, and the hub's prime %s anchors at %s, so the root of %s is no anchor; "+
 			"a worktree being made gets it within a moment, so run the command again; "+
-			"a worktree whose creation died is removed with `lym fabric remove --force %s`",
+			"one whose records worktree was deleted gets it back with `lym fabric reconcile`; "+
+			"one whose creation died is removed with `lym fabric remove --force %s`, which discards its uncommitted files",
 			ErrAnchorNotRecorded, ErrRecordsSiblingMissing, sibling, prime, primeAnchor, root, name)
 	}
 	marker := filepath.Join(sibling, AnchorFileName)

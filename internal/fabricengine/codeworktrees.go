@@ -34,7 +34,7 @@ func CodeWorktrees(worktreePath string) ([]fabriclayout.CodeWorktree, error) {
 		}
 		l, err := lymcwd.ResolveWorktree(path)
 		if errors.Is(err, lymcwd.ErrRecordsSiblingMissing) {
-			logger.Warn("fabricengine: a pair that is not fully created is left out of the code worktrees", "worktree", path, "error", err)
+			logger.Warn("fabricengine: a pair with no records sibling is left out of the code worktrees", "worktree", path, "error", err)
 			continue
 		}
 		if err != nil {
