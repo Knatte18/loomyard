@@ -89,6 +89,12 @@ func (f *parentFixture) primeHead() string {
 	return gitkit.RevParse(f.t, f.h.PrimeWorktree(), "HEAD")
 }
 
+// recordsHead returns the head of the records worktree of the run slug.
+func (f *parentFixture) recordsHead(slug string) string {
+	f.t.Helper()
+	return gitkit.RevParse(f.t, f.h.PairRecordsSibling(slug), "HEAD")
+}
+
 // requireTrailerMerge fails unless the prime's head is a merge commit carrying the landing trailer of slug.
 func (f *parentFixture) requireTrailerMerge(slug string) {
 	f.t.Helper()
@@ -221,7 +227,7 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 		// The task branch holds all of the parent, so a plain merge of it would fast-forward and commit nothing.
 		f.requireTrailerMerge("one")
 		tips["one"] = f.primeHead()
-		records["one"] = gitkit.RevParse(t, f.h.PairRecordsSibling("one"), "HEAD")
+		records["one"] = f.recordsHead("one")
 		entry := f.entry(pushledger.LandingKey)
 		if len(entry.Landings) != 1 || entry.Landings[0].Run != "one" || entry.Landings[0].Tip != tips["one"] ||
 			entry.Landings[0].RecordsCommit != records["one"] || entry.Landings[0].ParentBranch != f.branch {
@@ -275,7 +281,7 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 			t.Fatalf("Call() with origin back = %q, %+v, %v; want Done", outcome, pointer, err)
 		}
 		tips["two"] = f.primeHead()
-		records["two"] = gitkit.RevParse(t, f.h.PairRecordsSibling("two"), "HEAD")
+		records["two"] = f.recordsHead("two")
 		if landings := f.entry(pushledger.LandingKey).Landings; len(landings) != 2 || landings[1].Run != "two" || landings[1].Tip != tips["two"] {
 			t.Errorf("landings = %+v; want one and then two at %s", landings, tips["two"])
 		}
@@ -286,7 +292,7 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 
 		f.requireLands("three", true)
 
-		records["three"] = gitkit.RevParse(t, f.h.PairRecordsSibling("three"), "HEAD")
+		records["three"] = f.recordsHead("three")
 		if landing := f.landingOf("three"); landing.Tip != tips["three"] || f.primeHead() != tips["three"] {
 			t.Errorf("landing = %+v, prime head = %s; want one at %s with nothing new merged", landing, f.primeHead(), tips["three"])
 		}

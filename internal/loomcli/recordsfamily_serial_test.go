@@ -1,5 +1,5 @@
 // recordsfamily_serial_test.go drives the records seams that run with the board's git step skipped.
-// The Discussion approve seam, the Motif block's seed seam and the finished-run board entry share one serial test.
+// One serial test holds the Discussion approve and Motif seed seams, the finished-run entry and the note filer.
 // Each sets the process-global board skip variable and runs over a real hub pair and its board.
 
 package loomcli
@@ -18,11 +18,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRecordsFamily_BoardSkipSeamsStoreSeedAndFinishTheRecords runs the approve, seed and finished-run steps.
+// TestRecordsFamily_BoardSkipSeamsStoreSeedAndFinishTheRecords runs the approve, seed, finished-run and note filer steps.
 // They share one hub copy.
 // It is serial because it sets the board skip variable, which is process-global.
 // Every step starts from a reset of the board entry and the discussion files the steps before it left.
@@ -45,6 +46,62 @@ func TestRecordsFamily_BoardSkipSeamsStoreSeedAndFinishTheRecords(t *testing.T) 
 	t.Run("ApproveDiscussion", func(t *testing.T) { recordsApproveDiscussionSteps(t, location, board) })
 	t.Run("SeedDiscussedRecord", func(t *testing.T) { recordsSeedDiscussedRecordSteps(t, location, board) })
 	t.Run("FinishedRunEntry", func(t *testing.T) { recordsFinishedRunEntrySteps(t, location, board) })
+	t.Run("BoardNoteFilerFilesNotes", func(t *testing.T) { recordsBoardNoteFilerStep(t, location.HubPath) })
+}
+
+// recordsBoardNoteFilerStep pins that a note is filed as a board entry of kind note on the board of the hub at hubPath,
+// and that filing its slug again rewrites that entry.
+// A note filed in the task's project lands in the project of the run's own entry.
+// It asserts only the board's entries, so it runs with the board's git step skipped.
+func recordsBoardNoteFilerStep(t *testing.T, hubPath string) {
+	t.Helper()
+	board, err := boardengine.OpenHub(hubPath)
+	if err != nil {
+		t.Fatalf("OpenHub() = %v; want nil", err)
+	}
+	for _, entry := range []map[string]any{
+		{"slug": "owning-project", "title": "Owning project", "kind": boardengine.KindProject, "labels": []string{"enhancement"}},
+		{"slug": "owner-task", "title": "Owner task", "kind": boardengine.KindTask, "labels": []string{"bug"}, "project": "owning-project"},
+	} {
+		if _, err := board.UpsertTask(entry); err != nil {
+			t.Fatalf("UpsertTask(%v) = %v; want nil", entry["slug"], err)
+		}
+	}
+	file := boardNoteFiler(hubPath, "owner-task")
+	// The slug has the shape and the full length of a derived deferred-findings slug.
+	note := sheddriver.ArbiterNote{Slug: "a-very-long-task-deferred-0a1b2c", Title: "Deferred findings", Body: "first body"}
+	for _, body := range []string{"first body", "second body"} {
+		note.Body = body
+		if err := file(note); err != nil {
+			t.Fatalf("file(%q) = %v; want nil", body, err)
+		}
+	}
+	followUp := sheddriver.ArbiterNote{Slug: "owner-task-followup-0a1b2c", Title: "Set the hub key", Body: "work", Label: "enhancement", InTaskProject: true}
+	if err := file(followUp); err != nil {
+		t.Fatalf("file(follow-up) = %v; want nil", err)
+	}
+
+	reread, err := boardengine.OpenHub(hubPath)
+	if err != nil {
+		t.Fatalf("OpenHub() = %v; want nil", err)
+	}
+	entries, err := reread.ListTasksFull()
+	if err != nil {
+		t.Fatalf("ListTasksFull() = %v; want nil", err)
+	}
+	var filed []boardengine.Task
+	for _, entry := range entries {
+		if entry.Slug == note.Slug {
+			filed = append(filed, entry)
+		}
+	}
+	if len(filed) != 1 || filed[0].Kind != boardengine.KindNote || filed[0].Body != "second body" || filed[0].Project != "" {
+		t.Errorf("entries of slug %q = %+v; want one note with the second body in no project", note.Slug, filed)
+	}
+	got, found, err := reread.GetTask(followUp.Slug)
+	if err != nil || !found || got.Kind != boardengine.KindNote || got.Project != "owning-project" {
+		t.Errorf("GetTask(%q) = %+v, %v, %v; want a note in project owning-project", followUp.Slug, got, found, err)
+	}
 }
 
 // resetDiscussionState returns the pair at location to the state a fresh hub copy has for the entry slug.

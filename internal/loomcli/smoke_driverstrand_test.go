@@ -95,12 +95,18 @@ sleep 3600
 	return path
 }
 
-// driverShuttleConfig returns shuttle's shipped config template with shuttle.startup_timeout_s lowered from 90 to 10.
+// driverShuttleConfig returns shuttle's shipped config template with startup probed on every poll.
+// It lowers shuttle.startup_timeout_s from 90 to 10.
 // A readiness regression is shuttle's startup step never observing the ready marker.
 // The lowered window makes that regression surface as a refusal, not as a timeout.
 // The refusal lands inside the per-invocation timeout runLoomCLINoFatal enforces, so that timeout does not mask it.
 // The substring is asserted present before it is replaced,
 // so a template drift fails here rather than silently keeping the 90-second window.
+//
+// The shipped template probes every tenth poll; this sets shuttle.liveness_every_n_polls: 1.
+// Shuttle's startup step probes once immediately, before a stub prints its ready marker.
+// It then sleeps a whole probe interval.
+// At the shipped cadence Start so waits ten polls however fast the provider is ready.
 func driverShuttleConfig(tb testing.TB) string {
 	tb.Helper()
 	cfg := shuttleengine.ConfigTemplate()
@@ -108,14 +114,20 @@ func driverShuttleConfig(tb testing.TB) string {
 	if !strings.Contains(cfg, timeoutKey) {
 		tb.Fatalf("shuttle config template drift: %q not found", timeoutKey)
 	}
-	return strings.Replace(cfg, timeoutKey, "startup_timeout_s: 10", 1)
+	cfg = strings.Replace(cfg, timeoutKey, "startup_timeout_s: 10", 1)
+	const livenessKey = "liveness_every_n_polls: 10 "
+	if !strings.Contains(cfg, livenessKey) {
+		tb.Fatalf("shuttle config template drift: %q not found", livenessKey)
+	}
+	return strings.Replace(cfg, livenessKey, "liveness_every_n_polls: 1 ", 1)
 }
 
-// verbsDriverStrandSlug is the pair the driver strand template holds.
+// verbsDriverStrandSlug is the pair the stub-driver template holds.
 const verbsDriverStrandSlug = "loom-smoke-driver-task"
 
 // verbsDriverStrandRegistration is the template of a hub with a fast discussion deadline.
-// It also has a short shuttle startup window.
+// It also has a short shuttle startup window that probes on every poll.
+// The tests that launch a stub driver provider copy it.
 // It holds the pair verbsDriverStrandSlug.
 var verbsDriverStrandRegistration = verbsStubProviderRegistration("loomcli-verbs-driver-strand", verbsDriverStrandSlug,
 	func(tb testing.TB) map[string]string {

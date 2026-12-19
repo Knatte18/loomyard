@@ -50,11 +50,15 @@ func runBrokerRun(t *testing.T, worktree string, request strandbroker.RunRequest
 	return result
 }
 
-// TestBrokerRunCmd_RecordsAKindsRefusal asserts that each kind's refusal is recorded as a failed result.
+// TestBrokerRunCmd_RecordsEachKindsRefusalAndRelaunchesInAPairOfAnyRecipe asserts each broker-run request's result.
+// Each kind's refusal is recorded as a failed result.
 // The pair holds no loom run and its hub no host git policy.
+// The relaunch row then seeds a recipe `lym loom` does not serve.
+// That relaunch reaches the relaunch itself, which fails on the strand it does not know,
+// so it is not refused for the pair's recipe.
 // The last row leaves the pair's worktree on another branch.
 // It does not run in parallel since it sets PATH and XDG_STATE_HOME.
-func TestBrokerRunCmd_RecordsAKindsRefusal(t *testing.T) {
+func TestBrokerRunCmd_RecordsEachKindsRefusalAndRelaunchesInAPairOfAnyRecipe(t *testing.T) {
 	tiergate.Require(t, 1)
 	_, loc, worktree, _ := newWiredPairFixture(t)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
@@ -65,8 +69,10 @@ func TestBrokerRunCmd_RecordsAKindsRefusal(t *testing.T) {
 		name    string
 		prepare func(t *testing.T)
 		request strandbroker.RunRequest
-		// wantAnyOf holds texts of which the recorded error names at least one.
+		// wantAnyOf holds texts of which the recorded error names at least one, unchecked when empty.
 		wantAnyOf []string
+		// wantNone holds texts the recorded error names none of.
+		wantNone []string
 	}{
 		{
 			name:      "LoomStepWithNoRun",
@@ -77,6 +83,22 @@ func TestBrokerRunCmd_RecordsAKindsRefusal(t *testing.T) {
 			name:      "MergeInWithNoHostGitPolicy",
 			request:   strandbroker.RunRequest{Kind: strandbroker.KindFabricMerge, Step: strandbroker.MergeStepIn},
 			wantAnyOf: []string{"copy internal/tenting/hostgitpolicy/"},
+		},
+		{
+			name: "RelaunchInAPairOfAnyRecipe",
+			prepare: func(t *testing.T) {
+				if err := shedrun.WriteSeed(loc, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeBatten, Driver: shedrun.DriverGo}); err != nil {
+					t.Fatalf("shedrun.WriteSeed: %v", err)
+				}
+				// The rows that follow run over a pair that holds no loom run.
+				t.Cleanup(func() {
+					if err := os.Remove(shedrun.SeedFile(loc, shedrun.SelfRunID)); err != nil && !os.IsNotExist(err) {
+						t.Errorf("remove the batten seed: %v", err)
+					}
+				})
+			},
+			request:  strandbroker.RunRequest{Relaunch: strandbroker.RelaunchReplay, TargetGUID: "no-such-strand"},
+			wantNone: []string{"is not a loom recipe"},
 		},
 		{
 			name:      "ResetWithHeadOnAnotherBranch",
@@ -97,35 +119,17 @@ func TestBrokerRunCmd_RecordsAKindsRefusal(t *testing.T) {
 			if result.Outcome != "failed" {
 				t.Errorf("result.Outcome = %q; want %q", result.Outcome, "failed")
 			}
-			named := slices.ContainsFunc(tt.wantAnyOf, func(text string) bool { return strings.Contains(result.Error, text) })
-			if !named {
-				t.Errorf("result.Error = %q; want it to name one of %q", result.Error, tt.wantAnyOf)
+			if len(tt.wantAnyOf) > 0 {
+				named := slices.ContainsFunc(tt.wantAnyOf, func(text string) bool { return strings.Contains(result.Error, text) })
+				if !named {
+					t.Errorf("result.Error = %q; want it to name one of %q", result.Error, tt.wantAnyOf)
+				}
+			}
+			for _, text := range tt.wantNone {
+				if strings.Contains(result.Error, text) {
+					t.Errorf("result.Error = %q; want it not to name %q", result.Error, text)
+				}
 			}
 		})
-	}
-}
-
-// TestBrokerRunCmd_RelaunchesInAPairOfAnyRecipe asserts that a relaunch is not refused for the pair's recipe.
-// The pair's seed names a recipe `lym loom` does not serve.
-// The run reaches the relaunch itself, which fails on the strand it does not know.
-// It does not run in parallel since it sets PATH and XDG_STATE_HOME.
-func TestBrokerRunCmd_RelaunchesInAPairOfAnyRecipe(t *testing.T) {
-	tiergate.Require(t, 1)
-	_, loc, worktree, _ := newWiredPairFixture(t)
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	putStandInTenterOnPath(t)
-	if err := shedrun.WriteSeed(loc, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeBatten, Driver: shedrun.DriverGo}); err != nil {
-		t.Fatalf("shedrun.WriteSeed: %v", err)
-	}
-
-	result := runBrokerRun(t, worktree, strandbroker.RunRequest{
-		Worktree: loc.WorktreeName, WorktreePath: worktree, Hub: loc.HubPath,
-		Relaunch: strandbroker.RelaunchReplay, TargetGUID: "no-such-strand",
-	})
-	if result.Outcome != "failed" {
-		t.Errorf("result.Outcome = %q; want %q", result.Outcome, "failed")
-	}
-	if strings.Contains(result.Error, "is not a loom recipe") {
-		t.Errorf("result.Error = %q; want no refusal of the pair's recipe", result.Error)
 	}
 }

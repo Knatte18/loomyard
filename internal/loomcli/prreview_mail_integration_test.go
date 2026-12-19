@@ -65,7 +65,7 @@ func refusedMail(head, log string) string {
 }
 
 // TestPRReviewGateFailureMail pins the mail of a refused head over the wakes of the PR-Review wait.
-// A refusal is mailed to the session once per head, and a cleared mailed head is gated and mailed again.
+// A refusal is mailed to the session once per head across the wakes, and a cleared mailed head is gated and mailed again.
 // A mail creel refuses halts the row and records no mailed head.
 // No row pushes the refused head, moves the record's gated head or takes a parent lock,
 // and every sleep of the wait lasts from a second to a minute.
@@ -76,9 +76,8 @@ func TestPRReviewGateFailureMail(t *testing.T) {
 
 	h := copyHubTemplate(t, pairHubRegistration)
 	const slug = hubforge.TemplatePairSlug
-	once := hubforge.TestShortname + ":pr-once"
 	again := hubforge.TestShortname + ":pr-again"
-	startNoticeOrch(t, h, once, again)
+	startNoticeOrch(t, h, again)
 	pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
 	if err != nil {
 		t.Fatalf("lymcwd.ResolveWorktree(%s) = %v; want nil", slug, err)
@@ -105,8 +104,7 @@ func TestPRReviewGateFailureMail(t *testing.T) {
 		wantMailed bool
 		wantHalt   bool
 	}{
-		{name: "ARefusalIsMailedToTheSessionOncePerHead", strand: once, wantGates: 1, wantMailed: true},
-		{name: "AClearedMailedHeadIsGatedAndMailedAgain", strand: again, clearAtSleep: 1, wantGates: 2, wantMailed: true},
+		{name: "ARefusalIsMailedOncePerHeadAndAClearedMailedHeadIsGatedAndMailedAgain", strand: again, clearAtSleep: 1, wantGates: 2, wantMailed: true},
 		{name: "AMailCreelRefusesHaltsAndRecordsNoMailedHead", strand: hubforge.TestShortname + ":pr-gone", wantGates: 1, wantHalt: true},
 	}
 	for _, tt := range tests {

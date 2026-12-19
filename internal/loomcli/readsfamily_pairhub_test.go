@@ -11,20 +11,24 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pattern"
 	"github.com/Knatte18/loomyard/internal/raddleparser"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // TestReadsFamily_OverAPairHub drives the reads that need a hub of several pairs, in order, over one copy of the hub.
 // The landing seams of a pair, the peers verb and the Ahead-Check closures run in turn.
 // Each reads and writes the hub.
-// The copy gets the pairs peer and no-origin for the peers verb, and dependency for the Ahead-Check closures.
-// It also gets paused for the runs reader.
-// That reader reads no-origin as its pair with no origin record and dependency as its pair with no status file.
+// The copy gets the pairs peer and no-origin.
+// The pair peer is a peer for the peers verb and the dependency for the Ahead-Check closures,
+// and the runs reader reads it first as its pair with no status file and then as a paused run.
+// That reader reads no-origin as its pair with no origin record.
+// The steps that read the board seed it with one commit, since they assert nothing of the board's own writes.
 // The re-align recording follows the runs reader, since its seed makes the template pair a run of another recipe.
 // The landing deps' in-flight runs reader and the raddle board context replace the board's entries.
 // A hub with no readable prime ends the steps, with a fixture of its own.
@@ -34,7 +38,7 @@ func TestReadsFamily_OverAPairHub(t *testing.T) {
 	t.Parallel()
 
 	h := copyHubTemplate(t, pairHubRegistration)
-	for _, slug := range []string{"peer", "no-origin", "dependency", "paused"} {
+	for _, slug := range []string{"peer", "no-origin"} {
 		hubforge.AddPair(t, h, slug)
 	}
 
@@ -52,6 +56,12 @@ func TestReadsFamily_OverAPairHub(t *testing.T) {
 			t.Errorf("RemoveFollowUp() = %q over a hub with no readable prime; want empty", got)
 		}
 	})
+}
+
+// readsSeedBoard replaces the board file of h's hub with the entries and commits it in one commit.
+func readsSeedBoard(t *testing.T, h *hubforge.Hub, entries ...string) {
+	t.Helper()
+	gitkit.CommitFile(t, h.BoardDir(), boardengine.BoardFileRel(), boardkit.BoardFile(entries...), "test: seed the board")
 }
 
 // readsBoard returns the board of h's hub, opened over its board directory.

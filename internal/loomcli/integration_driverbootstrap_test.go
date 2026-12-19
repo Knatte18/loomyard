@@ -2,6 +2,7 @@
 // a real end-to-end llm driver launch returns before the driver session has finished.
 // The launch runs through the production driverStarter seam, backed by a real *shuttleengine.Runner;
 // it starts a stubbed provider process in a real reed pane over a fixture hub built through hubforge.
+// The hub is a copy of the template the driver strand test copies.
 // The unit tests drive the seam through a fake driverStarter that returns immediately by construction.
 // None of them can catch a regression that makes the real seam wait on the driver;
 // that failure would deadlock every parent run that spawns an llm-driven child.
@@ -31,21 +32,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine/claudeengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
-
-// verbsDriverBootstrapSlug is the pair the driver bootstrap template holds.
-const verbsDriverBootstrapSlug = "loom-integration-driver-task"
-
-// verbsDriverBootstrapRegistration is the template of a hub whose shuttle config probes startup on every poll.
-// It holds the pair verbsDriverBootstrapSlug.
-var verbsDriverBootstrapRegistration = verbsStubProviderRegistration("loomcli-verbs-driver-bootstrap", verbsDriverBootstrapSlug,
-	func(testing.TB) map[string]string {
-		return map[string]string{"shuttle": integrationDriverShuttleConfig()}
-	})
 
 // integrationWriteStubDriverScript writes a POSIX shell script standing in for the claude binary.
 // The driver spec names no skill, so the claude engine's launch line passes the prompt pointer as an argument.
@@ -83,16 +73,6 @@ exit 0
 		t.Fatalf("write stub driver script: %v", err)
 	}
 	return path
-}
-
-// integrationDriverShuttleConfig returns shuttle's shipped config template with startup probed on every poll.
-// The shipped template probes every tenth poll; this sets shuttle.liveness_every_n_polls: 1.
-// Shuttle's startup step probes once immediately, before the stub prints its ready marker;
-// it then sleeps a whole probe interval,
-// so at the shipped cadence Start waits ten polls however fast the provider is ready.
-func integrationDriverShuttleConfig() string {
-	cfg := shuttleengine.ConfigTemplate()
-	return strings.Replace(cfg, "liveness_every_n_polls: 10 ", "liveness_every_n_polls: 1 ", 1)
 }
 
 // waitForDriveReport polls dir for a single "drive-report-*.md" file and returns its path.
@@ -134,8 +114,8 @@ func TestIntegrationDriverBootstrap_ReturnsWithoutWaitingOnTheDriver(t *testing.
 
 	t.Setenv(verbsStubClaudeEnv, stubPath)
 
-	h := copyHubTemplate(t, verbsDriverBootstrapRegistration)
-	worktree := h.PairCodeWorktree(verbsDriverBootstrapSlug)
+	h := copyHubTemplate(t, verbsDriverStrandRegistration)
+	worktree := h.PairCodeWorktree(verbsDriverStrandSlug)
 	tmuxkit.KillOnCleanup(t, tmuxBinaryPath(t), reedengine.ServerName(h.Path))
 
 	loc, err := lymcwd.Resolve(worktree)

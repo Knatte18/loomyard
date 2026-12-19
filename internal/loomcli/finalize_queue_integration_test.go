@@ -1,10 +1,9 @@
-// finalize_queue_integration_test.go holds the shared fixture of the queued-Finalize flows.
-// It also holds the flow of runs that land alone.
-// Every flow copies the queue hub's registered template, which holds the runs of all flows.
-// A flow files board entries for its own runs alone.
-// It runs its steps one after another over that copy with the production landing wiring.
-// A step replaces the gate command and the two agent session seams, and provokes failures through state.
-// A step that lands through a pull request also replaces the GitHub API and the pair's origin.
+// finalize_queue_integration_test.go holds the shared fixture of the queued-Finalize flow.
+// It also holds the one test that runs the flow's phases and the phase of runs that land alone.
+// The test copies the queue hub's registered template once, and the template holds the runs of every phase.
+// It runs the phases one after another over that copy with the production landing wiring.
+// A phase replaces the gate command and the two agent session seams, and provokes failures through state.
+// A phase that lands through a pull request also replaces the GitHub API and the pair's origin.
 // The decisions a queued Finalize takes from plain facts are pinned at tier0 in internal/landingshed;
 // a step stays here for a git effect, a seam's wiring over real paths or a record's write.
 
@@ -63,23 +62,26 @@ func plainRuns(slugs ...string) []queueRun {
 	return runs
 }
 
-// queueRuns are the runs of every queue flow, in the order their pairs are added.
+// queueRuns are the runs of every queue phase, in the order their pairs are added.
 // The work of third and of culprit also adds fail.txt, which fails the gate of failingGate.
+// A phase that leaves a run unlanded hands it to a later phase:
+// fourth ends in the phase of the failed entry removal and waiting in the pull request phase.
 var queueRuns = slices.Concat(
-	plainRuns("alone", "keptentry"),
+	plainRuns("alone"),
 	plainRuns("one", "two", "three"),
 	plainRuns("first", "second"),
 	[]queueRun{{slug: "third", extra: "fail.txt", extraContent: "fail\n"}},
 	plainRuns("fourth"),
 	[]queueRun{{slug: "culprit", extra: "fail.txt", extraContent: "fail\n"}},
-	plainRuns("waiting", "trail"),
+	plainRuns("waiting"),
 )
 
 // queueHubRegistration is the template of the queue hub, whose prime branch is on origin.
 // It holds a pair per run of queueRuns.
 // The pairs branch from the prime as the build starts.
-// A step's merge-in then brings its run the landings of earlier steps.
-// The board holds no entry: a flow files the entries of its own runs alone.
+// A phase's merge-in then brings its run the landings of earlier phases,
+// so the phase whose leader keeps its task head runs first.
+// The board holds no entry: the test files the entries of its runs.
 var queueHubRegistration = &hubforge.Registration{
 	Key:  "loomcli-queue-hub",
 	Base: hubforge.Shape{Anchor: "."},
@@ -516,18 +518,31 @@ func (q *queueHub) requireRow(slug string, want shedrun.IndexRow) {
 	}
 }
 
-// TestFinalizeQueue_ARunLandsAlone lands single queued runs one after another over one hub.
-// Its steps cover how a run lands alone under the parent lock with its gate record and index row,
-// and the entry a failed removal leaves.
-// The steps share one hub and run one after another, so the test's subtests are not parallel.
-func TestFinalizeQueue_ARunLandsAlone(t *testing.T) {
+// TestFinalizeQueue_RunsLandOverOneHub lands queued runs through every landing path over one hub.
+// Its phases cover a batch that lands its runs, a run that lands alone and a failed batch that bisects.
+// They also cover a landing through a pull request and the entry a failed removal leaves.
+// The phases share one hub and run one after another, so the test's subtests are not parallel.
+// The batch phase runs first, since its leader keeps its task head only while the parent holds nothing its pair lacks.
+// The phase of the failed removal runs last, since it turns the parent's queue directory read-only.
+func TestFinalizeQueue_RunsLandOverOneHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	q := newQueueHub(t, "alone", "keptentry")
+	q := newQueueHub(t, "one", "two", "three", "alone", "first", "second", "third", "fourth", "culprit", "waiting")
 
+	q.aBatchLandsItsRuns(t)
+	q.aRunLandsAlone(t)
+	q.aFailedBatchBisects(t)
+	q.aPullRequestLandingKeepsItsIndexRow(t)
+	q.aFailedEntryRemovalKeepsDone(t)
+}
+
+// aRunLandsAlone lands the run alone under the parent lock with its gate record and index row.
+// It first removes the entries earlier phases left.
+func (q *queueHub) aRunLandsAlone(t *testing.T) {
 	q.phase(t, "ARunLandsAloneUnderTheLockWithItsGateRecordAndIndexRow", func(q *queueHub) {
 		t := q.t
+		q.clearQueue()
 		parent := q.commitOnParent("parent.txt", "parent\n")
 		q.pushParent()
 		gate, record := q.recordingGate()
@@ -561,10 +576,13 @@ func TestFinalizeQueue_ARunLandsAlone(t *testing.T) {
 			t.Errorf("landing record = %+v, %v, %v; want the kept tip %s", kept, found, err, head)
 		}
 	})
+}
 
-	// The queue directory of the parent turns read-only, so this step runs last.
+// aFailedEntryRemovalKeepsDone lands the run fourth, whose queue entry a failed removal leaves.
+// The queue directory of the parent turns read-only, so it runs after every other phase.
+func (q *queueHub) aFailedEntryRemovalKeepsDone(t *testing.T) {
 	q.phase(t, "AFailedEntryRemovalKeepsDone", func(q *queueHub) {
-		deps := q.deps("keptentry", true, "true")
+		deps := q.deps("fourth", true, "true")
 		land := deps.LandLocally
 		deps.LandLocally = func(tip string) error {
 			permkit.Chmod(q.t, filepath.Join(q.store.Dir, hex.EncodeToString([]byte(q.branch))), 0o500)
@@ -573,7 +591,7 @@ func TestFinalizeQueue_ARunLandsAlone(t *testing.T) {
 
 		q.requireDone(deps)
 
-		if _, found := q.queued("keptentry"); !found {
+		if _, found := q.queued("fourth"); !found {
 			q.t.Error("the entry is gone; want it left by the failed removal")
 		}
 	})

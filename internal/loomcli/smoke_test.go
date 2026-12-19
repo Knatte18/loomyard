@@ -1,7 +1,8 @@
 // smoke_test.go holds the smoke suite's live-hub flow over one providerless hub copy, and the helpers its files share.
 // The flow covers what the hermetic tests cannot reach.
 // It needs a real tmux server, a real detached driver process, and real advisory-lock interaction.
-// It wires one hub copy with a pair per scenario.
+// It wires one hub copy with a pair per scenario that needs a session of its own.
+// The scenarios that run stand-in shuttle runs in process share one pair and run one after another.
 // Every scenario runs as a parallel subtest on the hub's one tmux server.
 // A pair has a session, run locks, a status file and driver processes of its own.
 // Scenarios on distinct pairs therefore do not see one another's state.
@@ -66,15 +67,10 @@ import (
 // Scenarios that differ in either get a pair each.
 const (
 	flowStepSlug            = "flow-step"
-	flowBlockedSlug         = "flow-blocked"
 	flowLLMSlug             = "flow-llm"
-	flowRunsSlug            = "flow-runs"
 	flowRecordSeedSlug      = "flow-record-seed"
 	flowRecordSeedArrasSlug = "flow-record-seed-arras"
-	flowBurlerSlug          = "flow-burler"
-	flowHarvestSlug         = "flow-harvest"
-	flowRerunSlug           = "flow-rerun"
-	flowGateSlug            = "flow-gate"
+	flowStandInSlug         = "flow-stand-in"
 )
 
 // providerlessHubRegistration is the template of the providerless hub with reed's shipped config.
@@ -85,8 +81,7 @@ var providerlessHubRegistration = providerlessPairsRegistration("loomcli-provide
 
 // flowScenarioSlugs are the pairs the flow scenarios other than the lifecycle add to their copy of the providerless hub.
 // The hub's other users run on wiredPairSlug alone, so the template builds none of them.
-var flowScenarioSlugs = []string{flowStepSlug, flowBlockedSlug, flowLLMSlug, flowRunsSlug, flowRecordSeedSlug,
-	flowRecordSeedArrasSlug, flowBurlerSlug, flowHarvestSlug, flowRerunSlug, flowGateSlug}
+var flowScenarioSlugs = []string{flowStepSlug, flowLLMSlug, flowRecordSeedSlug, flowRecordSeedArrasSlug, flowStandInSlug}
 
 // resolveFlowPair returns the location and the worktree path of the pair slug in h.
 func resolveFlowPair(t *testing.T, h *hubforge.Hub, slug string) (*lymcwd.Location, string) {
@@ -111,6 +106,7 @@ func flowVerbEnv(t *testing.T) []string {
 // Each scenario runs on a pair of its own, in parallel with the others.
 // The scenarios cover the bootstrap lifecycle, the step and resume verbs and the llm-seeded starts.
 // They also cover the way forward of a run stuck at Record-Seed and the live-pane producers over a stand-in provider.
+// The stand-in producers share one pair, since no two of them declare the same output file.
 func TestSmokeProviderlessHubFlows(t *testing.T) {
 	tiergate.Require(t, 2)
 	tmuxBinaryPath(t)
@@ -130,15 +126,10 @@ func TestSmokeProviderlessHubFlows(t *testing.T) {
 	}{
 		{"bootstrap lifecycle", wiredPairSlug, runBootstrapLifecycle},
 		{"step verbs then resume", flowStepSlug, runStepVerbsThenResume},
-		{"resume names a status strand it cannot replace", flowBlockedSlug, runResumeNamesUnreplaceableStrand},
 		{"llm-seeded start", flowLLMSlug, runLLMSeededStart},
-		{"start beside a runs strand", flowRunsSlug, runStartBesideRunsStrand},
 		{"record-seed resume", flowRecordSeedSlug, runRecordSeedResume},
 		{"record-seed resume of a re-seeded arras run", flowRecordSeedArrasSlug, runReseededArrasResume},
-		{"burler review attaches to a live reviewer", flowBurlerSlug, runBurlerReviewAttach},
-		{"lead seat harvests a finished run with reed state gone", flowHarvestSlug, runLeadSeatHarvest},
-		{"lead seat rerun removes the superseded strand", flowRerunSlug, runLeadSeatRerun},
-		{"gate re-prompts through a real pane", flowGateSlug, runGateReprompt},
+		{"stand-in shuttle runs", flowStandInSlug, runStandInShuttleRuns},
 	}
 	for _, scenario := range scenarios {
 		t.Run(scenario.name, func(t *testing.T) {

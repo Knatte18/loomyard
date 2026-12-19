@@ -1,5 +1,5 @@
-// finalize_queue_bisect_test.go drives a failed batch gate over a copy of its registered hub template.
-// Its flow lands the runs before the one a bisection blames and sends a culprit leader to its fixer.
+// finalize_queue_bisect_test.go holds the phase of the queued-Finalize flow that drives a failed batch gate.
+// Its phase lands the runs before the one a bisection blames and sends a culprit leader to its fixer.
 // How a gate result routes the batch and each bisection step are pinned at tier0 in internal/landingshed.
 
 package loomcli
@@ -16,7 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/landingshed"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
@@ -31,18 +30,14 @@ func (q *queueHub) failingGate(leader string) (gate, record, marks string) {
 	return command + fmt.Sprintf("; git rev-parse HEAD; echo '%s'; test ! -e fail.txt", summary), record, marks
 }
 
-// TestFinalizeQueue_AFailedBatchBisects covers which run a failed batch gate blames and what then lands, over real git.
+// aFailedBatchBisects covers which run a failed batch gate blames and what then lands, over real git.
 // The culprit leader's fixer step runs on spentFixerSeats.
 // That is a stated exception to PATTERN-test-stand-ins, since no recorded session stand-in exists.
-// Its steps run over one hub, one after another, so the test's subtests are not parallel.
-func TestFinalizeQueue_AFailedBatchBisects(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	q := newQueueHub(t, "first", "second", "third", "fourth", "culprit", "waiting")
-
+// Its steps run one after another, and the first removes the entries earlier phases left.
+func (q *queueHub) aFailedBatchBisects(t *testing.T) {
 	q.phase(t, "ABatchWhoseThirdRunFailsLandsTheFirstTwo", func(q *queueHub) {
 		t := q.t
+		q.clearQueue()
 		for _, slug := range []string{"second", "third", "fourth"} {
 			q.join(slug, true)
 		}
