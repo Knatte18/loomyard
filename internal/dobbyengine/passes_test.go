@@ -747,7 +747,7 @@ func TestDrivePasses_ExitHandling(t *testing.T) {
 			t.Errorf("passes on the first tick after the hold lifted = %+v; want the run's next pass", got)
 		}
 		want := []string{
-			"a replaced lym binary holds every pass until the re-exec, for 5m0s at most",
+			"a replaced lym binary holds every pass until the re-exec, for 4m0s at most",
 			"the hold for the re-exec ended after 20s: the lym binary did not read replaced on this tick",
 		}
 		if !slices.Equal(*logged, want) {
@@ -755,7 +755,7 @@ func TestDrivePasses_ExitHandling(t *testing.T) {
 		}
 	})
 
-	t.Run("a replaced binary's hold lasts five minutes at most, and one tick that does not read it replaced starts a fresh bound", func(t *testing.T) {
+	t.Run("a replaced binary's hold lasts four minutes at most, and one tick that does not read it replaced starts a fresh bound", func(t *testing.T) {
 		t.Parallel()
 		h := newPassHarness(t, runningRun("task"))
 		h.tick(true)
@@ -767,10 +767,10 @@ func TestDrivePasses_ExitHandling(t *testing.T) {
 		advanced.HistoryLen = 1
 		h.fake.runs = []RunView{advanced}
 		h.tick(false)
-		h.clock.sleep(context.Background(), 3*time.Minute+50*time.Second)
+		h.clock.sleep(context.Background(), 2*time.Minute+50*time.Second)
 		h.tick(false)
 		if got := h.fake.spawnsOf("task"); len(got) != 1 {
-			t.Fatalf("passes after the hold stood 4m0s = %+v; want only the first", got)
+			t.Fatalf("passes after the hold stood 3m0s = %+v; want only the first", got)
 		}
 
 		replaced = false
@@ -783,22 +783,22 @@ func TestDrivePasses_ExitHandling(t *testing.T) {
 		advanced.HistoryLen = 2
 		h.fake.runs = []RunView{advanced}
 		h.tick(false)
-		h.clock.sleep(context.Background(), 4*time.Minute)
+		h.clock.sleep(context.Background(), 3*time.Minute)
 		h.tick(false)
 		if got := h.fake.spawnsOf("task"); len(got) != 2 {
-			t.Fatalf("passes after the fresh hold stood 4m10s = %+v; want none since it started", got)
+			t.Fatalf("passes after the fresh hold stood 3m10s = %+v; want none since it started", got)
 		}
 
 		h.clock.sleep(context.Background(), time.Minute)
 		h.tick(false)
 		if got := h.fake.spawnsOf("task"); len(got) != 3 {
-			t.Errorf("passes after the fresh hold stood 5m20s = %+v; want the run's next pass", got)
+			t.Errorf("passes after the fresh hold stood 4m20s = %+v; want the run's next pass", got)
 		}
 		want := []string{
-			"a replaced lym binary holds every pass until the re-exec, for 5m0s at most",
-			"the hold for the re-exec ended after 4m10s: the lym binary did not read replaced on this tick",
-			"a replaced lym binary holds every pass until the re-exec, for 5m0s at most",
-			"passes start again: the hold for the re-exec stood 5m20s; the re-exec waits for a moment with no pass in flight",
+			"a replaced lym binary holds every pass until the re-exec, for 4m0s at most",
+			"the hold for the re-exec ended after 3m10s: the lym binary did not read replaced on this tick",
+			"a replaced lym binary holds every pass until the re-exec, for 4m0s at most",
+			"passes start again: the hold for the re-exec stood 4m20s; the re-exec waits for a moment with no pass in flight",
 		}
 		if !slices.Equal(*logged, want) {
 			t.Errorf("log lines of the hold = %q; want %q", *logged, want)
