@@ -24,13 +24,16 @@ fi
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
 
 # Resolve the current worktree root.
-WORKTREE_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"
+# git runs a non-bare repository's hooks from the root of its work tree,
+# so the shell's physical working directory names it with no git call.
+WORKTREE_ROOT="$(pwd -P)"
 if [ -z "$WORKTREE_ROOT" ]; then
     exit 0
 fi
 
 # Derive the weft sibling path: parent-dir/<basename>-weft.
-# git answers an absolute path with no trailing slash, so parameter expansion splits it as dirname and basename would,
+# The working directory is an absolute path with no trailing slash,
+# so parameter expansion splits it as dirname and basename would,
 # without spawning either on every checkout.
 PARENT="${WORKTREE_ROOT%/*}"
 BASE="${WORKTREE_ROOT##*/}"

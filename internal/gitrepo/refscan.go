@@ -11,8 +11,10 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/dotgit"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 )
 
@@ -304,8 +306,8 @@ func (r *Repo) configEntriesInProcess(pattern string) (entries []ConfigEntry, an
 	if err != nil {
 		return nil, false
 	}
-	listing, err := gitexec.RepositoryConfig(r.gitDirArgs, r.path)
-	if err != nil {
+	listing, answered := r.configListingInProcess()
+	if !answered {
 		return nil, false
 	}
 	for _, entry := range listing {
@@ -314,6 +316,33 @@ func (r *Repo) configEntriesInProcess(pattern string) (entries []ConfigEntry, an
 		}
 	}
 	return entries, true
+}
+
+// configListingInProcess returns every config setting of the checkout, from every scope, read in process.
+// answered is unset for a handle that runs git through a wrapper, and where the read cannot answer as git would.
+func (r *Repo) configListingInProcess() (listing []dotgit.ConfigEntry, answered bool) {
+	if r.wrapped != nil {
+		return nil, false
+	}
+	listing, err := gitexec.RepositoryConfig(r.gitDirArgs, r.path)
+	return listing, err == nil
+}
+
+// localConfigHolds reports, read in process, which of keys the repository's own config file sets.
+// Each key is spelt as a config listing spells it, its section and variable lower-cased.
+// answered is unset where the config does not read in process, and held is nil then.
+func (r *Repo) localConfigHolds(keys []string) (held map[string]bool, answered bool) {
+	listing, answered := r.configListingInProcess()
+	if !answered {
+		return nil, false
+	}
+	held = map[string]bool{}
+	for _, entry := range listing {
+		if entry.Scope == dotgit.ConfigScopeLocal && slices.Contains(keys, entry.Key) {
+			held[entry.Key] = true
+		}
+	}
+	return held, true
 }
 
 // RemoteNames returns the names of the checkout's remotes, sorted.

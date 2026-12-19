@@ -149,49 +149,63 @@ func UnsettledLandings(l *lymcwd.Location) (map[string]string, error) {
 }
 
 func unsettledOf(reader *snapshotReader, hubPath string, landings map[string]string) (map[string]string, error) {
+	if len(landings) == 0 {
+		return landings, nil
+	}
+	done, err := landingRunsDone(reader, hubPath, slices.Sorted(maps.Keys(landings)))
+	if err != nil {
+		return nil, err
+	}
 	for run := range landings {
-		done, err := landingRunDone(reader, hubPath, run)
-		if err != nil {
-			return nil, err
-		}
-		if done {
+		if done[run] {
 			delete(landings, run)
 		}
 	}
 	return landings, nil
 }
 
-// landingRunDone reports whether the hub's local board holds the entry slug as done.
-// The board's file is read first, since it holds a done mark not yet committed; an entry it lacks is read from history.
-func landingRunDone(reader *snapshotReader, hubPath, slug string) (bool, error) {
+// landingRunsDone returns the entries among slugs that the hub's local board holds as done.
+// The board's file is read first, since it holds a done mark not yet committed.
+// The entries it lacks are read from history in one walk, however many there are.
+func landingRunsDone(reader *snapshotReader, hubPath string, slugs []string) (map[string]bool, error) {
+	done := map[string]bool{}
 	boardDir := fabriclayout.BoltDir(hubPath)
 	if _, err := os.Stat(boardDir); errors.Is(err, fs.ErrNotExist) {
-		return false, nil
+		return done, nil
 	}
 	ledger, _, err := runLedger()
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	data, err := os.ReadFile(filepath.Join(boardDir, filepath.FromSlash(ledger.File())))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return false, fmt.Errorf("fabricengine: read the board for the run %q: %w", slug, err)
+		return nil, fmt.Errorf("fabricengine: read the board for the runs %q: %w", slugs, err)
 	}
+	inFile := map[string]bool{}
 	if err == nil {
 		runs, err := ledger.Runs(data)
 		if err != nil {
-			return false, fmt.Errorf("fabricengine: read the board for the run %q: %w", slug, err)
+			return nil, fmt.Errorf("fabricengine: read the board for the runs %q: %w", slugs, err)
 		}
 		for _, run := range runs {
-			if run.Slug == slug {
-				return run.Ended, nil
+			// The first entry of a slug decides.
+			if slices.Contains(slugs, run.Slug) && !inFile[run.Slug] {
+				inFile[run.Slug], done[run.Slug] = true, run.Ended
 			}
 		}
 	}
-	ended, err := readEndedSet(reader.repo(boardDir), "HEAD", []string{slug}, nil, "")
-	if err != nil {
-		return false, err
+	unread := slices.DeleteFunc(slices.Clone(slugs), func(slug string) bool { return inFile[slug] })
+	if len(unread) == 0 {
+		return done, nil
 	}
-	return ended[slug] == fabriccore.EndedDone, nil
+	ended, err := readEndedSet(reader.repo(boardDir), "HEAD", unread, nil, "")
+	if err != nil {
+		return nil, err
+	}
+	for _, slug := range unread {
+		done[slug] = ended[slug] == fabriccore.EndedDone
+	}
+	return done, nil
 }
 
 // AheadByOnly reports whether the branch at l is ahead of its tracking ref by commits among tips alone.
@@ -306,8 +320,8 @@ func heldByRefOrLanding(reader *snapshotReader, hubPath, slug string) (hold stri
 	if _, landed := landings[slug]; !landed {
 		return "", false, nil
 	}
-	done, err := landingRunDone(reader, hubPath, slug)
-	if err != nil || done {
+	done, err := landingRunsDone(reader, hubPath, []string{slug})
+	if err != nil || done[slug] {
 		return "", false, err
 	}
 	hold, err = oldestUnpushed(reader.repo(records), records)

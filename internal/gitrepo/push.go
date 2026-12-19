@@ -22,6 +22,7 @@ import (
 	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
 
+	"github.com/Knatte18/loomyard/internal/dotgit"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -237,13 +238,23 @@ const configKeyNotSetExit = 5
 // DropRemoteTracking deletes the remote-tracking ref refs/remotes/<remote>/<branch>.
 // It unsets branch.<branch>.remote and branch.<branch>.merge, all in one hold of the remote-refs lock.
 // An absent tracking ref and an absent upstream setting are no error, so a repeated call succeeds; any other git failure is returned.
+// A setting that a read in process finds absent costs no git process.
+// Neither does an absent tracking ref, where this handle's reads run in process.
 // It touches no remote and no local branch.
 func (r *Repo) DropRemoteTracking(remote, branch string) error {
 	return r.withRemoteRefs(func() error {
-		if _, err := r.runChecked("update-ref", "-d", "refs/remotes/"+remote+"/"+branch); err != nil {
-			return fmt.Errorf("gitrepo: drop remote-tracking ref %s/%s: %w", remote, branch, err)
+		trackingRef := "refs/remotes/" + remote + "/" + branch
+		if _, err := r.RefSHA(trackingRef); !r.readsInProcess() || !errors.Is(err, ErrRefNotFound) {
+			if _, err := r.runChecked("update-ref", "-d", trackingRef); err != nil {
+				return fmt.Errorf("gitrepo: drop remote-tracking ref %s/%s: %w", remote, branch, err)
+			}
 		}
-		for _, key := range []string{"branch." + branch + ".remote", "branch." + branch + ".merge"} {
+		keys := []string{"branch." + branch + ".remote", "branch." + branch + ".merge"}
+		held, answered := r.localConfigHolds(keys)
+		for _, key := range keys {
+			if answered && !held[key] {
+				continue
+			}
 			_, err := r.runChecked("config", "--unset", key)
 			var gitErr *gitexec.GitError
 			if err != nil && !(errors.As(err, &gitErr) && gitErr.ExitCode == configKeyNotSetExit) {
@@ -524,6 +535,28 @@ func (r *Repo) headOutsideUpstreamInProcess(headAhead bool) (outside, answered b
 	return !reachable, answered
 }
 
+// headLacksUpstreamInProcess reports, read in process, whether HEAD has no upstream for `@{u}` to name.
+// That holds for a detached HEAD and for a branch no config scope gives a merge ref.
+// It is false wherever this handle's reads go through git, and wherever HEAD or the config does not read in process.
+func (r *Repo) headLacksUpstreamInProcess() bool {
+	if !r.readsInProcess() {
+		return false
+	}
+	branch, detached, err := r.HeadRef()
+	if err != nil {
+		return false
+	}
+	if detached {
+		return true
+	}
+	listing, answered := r.configListingInProcess()
+	if !answered {
+		return false
+	}
+	mergeKey := "branch." + branch + ".merge"
+	return !slices.ContainsFunc(listing, func(entry dotgit.ConfigEntry) bool { return entry.Key == mergeKey })
+}
+
 // upstreamMappedByRefspec reports whether a fetch refspec of the upstream remote of HEAD's branch maps its merge ref.
 // It is false for a detached HEAD and for a config that does not read in process.
 func (r *Repo) upstreamMappedByRefspec() bool {
@@ -550,6 +583,7 @@ func (r *Repo) upstreamMappedByRefspec() bool {
 // No upstream configured is treated as unpushed (true), so the first push still happens.
 // A HEAD and an upstream that resolve in process to one commit answer false with no git.
 // A HEAD within a few hundred commits of its upstream is answered in process where the read can answer as git would.
+// Where reads run in process, a detached HEAD or a branch the config gives no upstream answers true with no git.
 // A spawn failure returns (false, err);
 // a non-zero git exit folds into (true, nil).
 func (r *Repo) HasUnpushed() (bool, error) {
@@ -558,6 +592,9 @@ func (r *Repo) HasUnpushed() (bool, error) {
 	}
 	if unpushed, answered := r.headOutsideUpstreamInProcess(true); answered {
 		return unpushed, nil
+	}
+	if r.headLacksUpstreamInProcess() {
+		return true, nil
 	}
 	stdout, err := r.runChecked("rev-list", "--count", "@{u}..HEAD")
 	if err == nil {

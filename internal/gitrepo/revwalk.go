@@ -141,9 +141,13 @@ func (r *Repo) RecentMessages(rev string, limit int) ([]string, error) {
 
 // FirstParentMessages returns the SHA and full message of each commit on rev's first-parent chain, newest first.
 // rev may be a range such as `A..B`, which leaves out the commits reachable from A.
+// A range whose two ends resolve in process to one commit lists none, with no git.
 func (r *Repo) FirstParentMessages(rev string) ([]CommitMessage, error) {
 	if strings.HasPrefix(rev, "-") {
 		return nil, ErrInvalidSHA
+	}
+	if r.rangeEndsMeetInProcess(rev) {
+		return nil, nil
 	}
 	stdout, err := r.runChecked("log", "--first-parent", "--no-show-signature", "-z", "--format=%H%x00%B", rev, "--")
 	if err != nil {
@@ -155,6 +159,22 @@ func (r *Repo) FirstParentMessages(rev string) ([]CommitMessage, error) {
 		commits = append(commits, CommitMessage{SHA: fields[i], Message: fields[i+1]})
 	}
 	return commits, nil
+}
+
+// rangeEndsMeetInProcess reports whether rev is a two-dot range `A..B` whose ends resolve in process to one commit.
+// Such a range holds no commit.
+// It is false for any other revision and wherever either end does not resolve in process.
+func (r *Repo) rangeEndsMeetInProcess(rev string) bool {
+	from, to, isRange := strings.Cut(rev, "..")
+	if !isRange || from == "" || to == "" || strings.HasPrefix(to, ".") {
+		return false
+	}
+	fromSHA, err := r.ResolveSHA(from)
+	if err != nil {
+		return false
+	}
+	toSHA, err := r.ResolveSHA(to)
+	return err == nil && fromSHA == toSHA
 }
 
 // CommitTrailers is one commit of a trailer scan: its SHA and the values of each scanned trailer key.

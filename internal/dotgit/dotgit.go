@@ -101,7 +101,7 @@ func Read(dir string) (Geometry, error) {
 
 	gitDir := entry
 	if !info.IsDir() {
-		target, err := readGitFile(entry)
+		target, err := ReadGitFile(entry)
 		if err != nil {
 			return Geometry{}, err
 		}
@@ -191,8 +191,9 @@ func ParseMergeHead(content []byte) []string {
 	return strings.Fields(string(content))
 }
 
-// readGitFile returns the path on the `gitdir:` line of the gitfile at path, as written.
-func readGitFile(path string) (string, error) {
+// ReadGitFile returns the path on the `gitdir:` line of the gitfile at path, as written.
+// A file that cannot be read or has no such line is ErrNotRepository.
+func ReadGitFile(path string) (string, error) {
 	content, err := os.ReadFile(path)
 	if err != nil {
 		return "", fmt.Errorf("%w: %s: %v", ErrNotRepository, path, err)
