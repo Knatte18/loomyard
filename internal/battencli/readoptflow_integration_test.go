@@ -1,5 +1,5 @@
-// readopt_integration_test.go drives a batten resume's re-adoption of a gone task worktree.
-// The test runs over a real hub with a pushed pair.
+// readoptflow_integration_test.go drives a batten resume's re-adoption of a gone task worktree.
+// One flow walks a single pushed pair through every re-adoption over a real hub.
 
 package battencli
 
@@ -97,20 +97,92 @@ func plantIgnoredOutput(path string) error {
 	return os.WriteFile(output, []byte("build output"), 0o644)
 }
 
-// TestBattenIntegration_GoneTaskWorktree drives ownerPreflight over a hub whose pair lost both worktree directories.
-// A pair whose branches are live is re-made, and the resume reconcile reads none of its branches stopped.
-// A local branch origin lacks has its stale tracking ref dropped, so the pair's push creates it on origin again.
-// taskWorktreePresent reports the task path absent for a plain file, an empty directory, or ignored output alone.
-// It reports a resolving worktree as present.
-// A resume at Worktree-Teardown over such a stray directory judges the owner on the local board.
-// It does not fail on the path.
-func TestBattenIntegration_GoneTaskWorktree(t *testing.T) {
+// TestBattenReadoptFlowWalksOnePairThroughEveryReadoption walks one pushed pair through each re-adoption.
+// taskWorktreePresent reads stray paths as absent and the live pair as present.
+// A resume reconcile retries a transport failure and resumes once origin answers.
+// A pair that lost both worktree directories is re-made whether origin holds all its branches or lacks one,
+// and the resume reconcile reads none of its branches stopped.
+// A landed pair is restored from its archive tag and re-adopted.
+// A branch prefix set over a live bare-slug pair keeps its branch.
+// A pair removed before Land fails the run naming the cancel.
+// A resume at Worktree-Teardown over a stray directory judges the owner on the local board and does not fail on the path.
+func TestBattenReadoptFlowWalksOnePairThroughEveryReadoption(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	const slug = taskHubSlug
 	runShed := shedengine.Status{CurrentProducer: battenrecipe.NameRunShed, State: shedengine.StateRunning}
+	h := copyRegistered(t, &taskHub)
 
-	tests := []struct {
+	t.Run("TaskWorktreePresentReadsStrayPathsAsAbsent", func(t *testing.T) {
+		for name, setup := range map[string]func(path string) error{
+			"plain-file":      func(path string) error { return os.WriteFile(path, []byte("stray"), 0o644) },
+			"empty-directory": func(path string) error { return os.MkdirAll(path, 0o755) },
+			"ignored-output":  plantIgnoredOutput,
+		} {
+			path := fabricengine.WorktreePath(h.Location, name)
+			if err := setup(path); err != nil {
+				t.Fatalf("plant %s: %v", name, err)
+			}
+			present, err := taskWorktreePresent(h.Location, name)
+			if err != nil || present {
+				t.Errorf("taskWorktreePresent(%q) = %v, %v; want false, nil", name, present, err)
+			}
+			// The stray paths are removed so that the hub-wide steps after this one do not meet them.
+			if err := os.RemoveAll(path); err != nil {
+				t.Fatalf("remove the stray path %s: %v", name, err)
+			}
+		}
+		present, err := taskWorktreePresent(h.Location, slug)
+		if err != nil || !present {
+			t.Errorf("taskWorktreePresent(%q) = %v, %v; want true, nil", slug, present, err)
+		}
+	})
+
+	t.Run("AResumeReconcileRetriesATransportFailureAndResumesOnceOriginAnswers", func(t *testing.T) {
+		repos := []string{h.PrimeWorktree(), h.PrimeRecords()}
+		originURLs := make([]string, len(repos))
+		for i, repo := range repos {
+			url := gitkit.Git(t, repo, "remote", "get-url", "origin")
+			originURLs[i] = url
+			// A reconcile that fails without sleeping must not leave the later rows on the dead port.
+			t.Cleanup(func() { gitkit.Git(t, repo, "remote", "set-url", "origin", url) })
+			gitkit.AllowHTTPTransport(t, repo)
+			gitkit.Git(t, repo, "remote", "set-url", "origin", "http://127.0.0.1:1/x")
+		}
+		var sleeps int
+		opts := fabricengine.ReconcileOptions{
+			RetryBound:    time.Minute,
+			RetryInterval: time.Second,
+			Sleep: func(time.Duration) {
+				sleeps++
+				for i, repo := range repos {
+					gitkit.Git(t, repo, "remote", "set-url", "origin", originURLs[i])
+				}
+			},
+		}
+		c := &battenCLI{location: h.Location, slug: slug}
+		var report fabriclayout.OriginReport
+		c.reconcile = func(slug string) (fabriclayout.OriginReport, error) {
+			var err error
+			report, err = reconcileRun(h.Location, slug, false, opts)
+			return report, err
+		}
+
+		if err := c.reconcileResume(); err != nil {
+			t.Fatalf("reconcileResume() = %v; want nil, the run resumed", err)
+		}
+
+		if report.Unreachable {
+			t.Error("the reconcile reported origin unreachable; want it retried until origin answered")
+		}
+		if sleeps != 1 {
+			t.Errorf("retry sleeps = %d; want 1, the one wait before origin answered", sleeps)
+		}
+	})
+
+	// Each row removes the directories of the pair the row before it re-made.
+	rows := []struct {
 		name string
 		// lackRecords and lackTask delete that side's branch from origin before the pair's directories go.
 		lackRecords, lackTask bool
@@ -119,22 +191,18 @@ func TestBattenIntegration_GoneTaskWorktree(t *testing.T) {
 		{name: "RecordsBranchOriginLacks", lackRecords: true},
 		{name: "TaskBranchOriginLacks", lackTask: true},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			h := copyRegistered(t, &gonePairHub)
-			const slug = "gone-pair"
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
 			taskBranch := pairBranch(t, h, slug)
 			recordsBranch := fabriclayout.RecordsBranchName(taskBranch)
 			recordsRoot, err := fabricengine.RecordsRepoRoot(h.Location)
 			if err != nil {
 				t.Fatalf("RecordsRepoRoot: %v", err)
 			}
-			if tt.lackRecords {
+			if row.lackRecords {
 				gitkit.Git(t, h.RecordsBare, "branch", "-D", recordsBranch)
 			}
-			if tt.lackTask {
+			if row.lackTask {
 				gitkit.Git(t, h.CodeBare, "branch", "-D", taskBranch)
 			}
 			removePairDirectories(t, h, slug)
@@ -161,7 +229,7 @@ func TestBattenIntegration_GoneTaskWorktree(t *testing.T) {
 			if !gitkit.BranchExists(t, h.RecordsBare, recordsBranch) || !gitkit.BranchExists(t, h.CodeBare, taskBranch) {
 				t.Errorf("origin holds the records branch %v and the task branch %v after the pair's push; want both", gitkit.BranchExists(t, h.RecordsBare, recordsBranch), gitkit.BranchExists(t, h.CodeBare, taskBranch))
 			}
-			if tt.lackRecords {
+			if row.lackRecords {
 				if _, err := gitexec.Run([]string{"config", "--get", "branch." + recordsBranch + ".remote"}, recordsRoot); err != nil {
 					t.Errorf("the records branch has no upstream after the push: %v; want the push to set it again", err)
 				}
@@ -169,35 +237,10 @@ func TestBattenIntegration_GoneTaskWorktree(t *testing.T) {
 		})
 	}
 
-	t.Run("ARemovedPairBeforeLandFailsTheRunNamingTheCancel", func(t *testing.T) {
-		t.Parallel()
-		boardkit.InstallReplay(t)
-
-		h := copyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
-		const slug = hubforge.TemplatePairSlug
-		if _, err := h.Topology.Remove(h.Location, slug, false, true, ""); err != nil {
-			t.Fatalf("Remove: %v", err)
-		}
-		c, _ := readoptReceiver(h, slug)
-		recorder := armFailedStop(t, c, h, slug, runShed)
-
-		err := c.ownerPreflight(true, runShed)
-
-		if err == nil || !strings.Contains(err.Error(), "lym batten cancel "+slug+" --remove") {
-			t.Fatalf("ownerPreflight() = %v; want a refusal naming the cancel", err)
-		}
-		requireStatusState(t, c, shedengine.StateFailed)
-		if recorder.notices != 1 || recorder.commits != 1 {
-			t.Errorf("notices = %d and failed-stop commits = %d; want 1 and 1", recorder.notices, recorder.commits)
-		}
-	})
-
+	// The removal ends this step with the pair re-adopted from its archive tag, so the steps after it start from a live pair.
 	t.Run("ALandedPairIsRestoredFromItsArchiveTagAndReadopted", func(t *testing.T) {
-		t.Parallel()
 		boardkit.InstallReplay(t)
 
-		h := copyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
-		const slug = hubforge.TemplatePairSlug
 		taskBranch := pairBranch(t, h, slug)
 		recordsBranch := fabriclayout.RecordsBranchName(taskBranch)
 		recordsRoot, err := fabricengine.RecordsRepoRoot(h.Location)
@@ -275,54 +318,8 @@ func TestBattenIntegration_GoneTaskWorktree(t *testing.T) {
 		}
 	})
 
-	t.Run("AResumeReconcileRetriesATransportFailureAndResumesOnceOriginAnswers", func(t *testing.T) {
-		t.Parallel()
-
-		h := copyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
-		const slug = hubforge.TemplatePairSlug
-		repos := []string{h.PrimeWorktree(), h.PrimeRecords()}
-		originURLs := make([]string, len(repos))
-		for i, repo := range repos {
-			originURLs[i] = gitkit.Git(t, repo, "remote", "get-url", "origin")
-			gitkit.AllowHTTPTransport(t, repo)
-			gitkit.Git(t, repo, "remote", "set-url", "origin", "http://127.0.0.1:1/x")
-		}
-		var sleeps int
-		opts := fabricengine.ReconcileOptions{
-			RetryBound:    time.Minute,
-			RetryInterval: time.Second,
-			Sleep: func(time.Duration) {
-				sleeps++
-				for i, repo := range repos {
-					gitkit.Git(t, repo, "remote", "set-url", "origin", originURLs[i])
-				}
-			},
-		}
-		c := &battenCLI{location: h.Location, slug: slug}
-		var report fabriclayout.OriginReport
-		c.reconcile = func(slug string) (fabriclayout.OriginReport, error) {
-			var err error
-			report, err = reconcileRun(h.Location, slug, false, opts)
-			return report, err
-		}
-
-		if err := c.reconcileResume(); err != nil {
-			t.Fatalf("reconcileResume() = %v; want nil, the run resumed", err)
-		}
-
-		if report.Unreachable {
-			t.Error("the reconcile reported origin unreachable; want it retried until origin answered")
-		}
-		if sleeps != 1 {
-			t.Errorf("retry sleeps = %d; want 1, the one wait before origin answered", sleeps)
-		}
-	})
-
+	// The fabric config is seeded back to an empty prefix so that the removal after this step names the bare branch.
 	t.Run("APrefixSetOverALiveBareSlugPairKeepsItsBranch", func(t *testing.T) {
-		t.Parallel()
-
-		h := copyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
-		const slug = hubforge.TemplatePairSlug
 		hubforge.SeedFabricConfig(t, h, "branch_prefix: hanf/\npathspec: \"\"\n")
 		seams := hubReadoptSeams(h.Location, fabricengine.ReconcileOptions{})
 
@@ -332,37 +329,32 @@ func TestBattenIntegration_GoneTaskWorktree(t *testing.T) {
 		if gone, err := seams.TaskBranchGone(slug); err != nil || gone {
 			t.Errorf("TaskBranchGone(%q) = %v, %v; want false for a live bare-slug pair", slug, gone, err)
 		}
+
+		hubforge.SeedFabricConfig(t, h, "branch_prefix: \"\"\npathspec: \"\"\n")
 	})
 
-	t.Run("TaskWorktreePresentReadsStrayPathsAsAbsent", func(t *testing.T) {
-		t.Parallel()
+	// The removal leaves the pair gone, which the step after it relies on.
+	t.Run("ARemovedPairBeforeLandFailsTheRunNamingTheCancel", func(t *testing.T) {
+		boardkit.InstallReplay(t)
 
-		h := copyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
-		for name, setup := range map[string]func(path string) error{
-			"plain-file":      func(path string) error { return os.WriteFile(path, []byte("stray"), 0o644) },
-			"empty-directory": func(path string) error { return os.MkdirAll(path, 0o755) },
-			"ignored-output":  plantIgnoredOutput,
-		} {
-			if err := setup(fabricengine.WorktreePath(h.Location, name)); err != nil {
-				t.Fatalf("plant %s: %v", name, err)
-			}
-			present, err := taskWorktreePresent(h.Location, name)
-			if err != nil || present {
-				t.Errorf("taskWorktreePresent(%q) = %v, %v; want false, nil", name, present, err)
-			}
+		if _, err := h.Topology.Remove(h.Location, slug, false, true, ""); err != nil {
+			t.Fatalf("Remove: %v", err)
 		}
-		present, err := taskWorktreePresent(h.Location, hubforge.TemplatePairSlug)
-		if err != nil || !present {
-			t.Errorf("taskWorktreePresent(%q) = %v, %v; want true, nil", hubforge.TemplatePairSlug, present, err)
+		c, _ := readoptReceiver(h, slug)
+		recorder := armFailedStop(t, c, h, slug, runShed)
+
+		err := c.ownerPreflight(true, runShed)
+
+		if err == nil || !strings.Contains(err.Error(), "lym batten cancel "+slug+" --remove") {
+			t.Fatalf("ownerPreflight() = %v; want a refusal naming the cancel", err)
+		}
+		requireStatusState(t, c, shedengine.StateFailed)
+		if recorder.notices != 1 || recorder.commits != 1 {
+			t.Errorf("notices = %d and failed-stop commits = %d; want 1 and 1", recorder.notices, recorder.commits)
 		}
 	})
 
 	t.Run("TeardownResumeOverAStrayDirectoryJudgesTheLocalBoard", func(t *testing.T) {
-		t.Parallel()
-
-		h := copyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
-		const slug = hubforge.TemplatePairSlug
-		removePairDirectories(t, h, slug)
 		if err := plantIgnoredOutput(fabricengine.WorktreePath(h.Location, slug)); err != nil {
 			t.Fatalf("plant the stray directory: %v", err)
 		}

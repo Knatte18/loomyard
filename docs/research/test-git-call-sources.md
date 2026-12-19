@@ -28,7 +28,10 @@ outcome: >-
   by folding its scenarios into flows, sharing hub copies
   and dropping CLI re-tests of rules that core rows and the engine and teardown tests hold,
   a tier1 fall from 4,997 git processes to 3,971;
-  the rest of `internal/battencli`'s and `internal/fabriccli`'s code-under-test share stays open.
+  `battencli-broad-flow-tests` then rewrote `internal/battencli`'s tier1 tests as a few broad flows,
+  each over one copy of a shared template, which folds most per-test hub copies, pair creations and teardowns,
+  a fall from 8,476 git processes to 5,464 in the package's tier1 run;
+  the rest of `internal/fabriccli`'s code-under-test share stays open.
 ```
 
 The package cost baselines show git processes as the bulk of the heaviest test packages' cost.

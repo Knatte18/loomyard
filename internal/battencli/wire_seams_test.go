@@ -609,10 +609,13 @@ func TestWire_MarkerAndReportSeamsRefuseAnAbsentTaskWorktree(t *testing.T) {
 // So are fixer processes younger than their timeout.
 // Lock wait records whose writer is dead, processes of another role and gate processes of another slug are ignored.
 // It points HOME at a session registry through t.Setenv, so it does not run in parallel.
+// The per-user state directory moves with it,
+// so an account registry seeded from that home never outlives the test.
 func TestReadAgentActivity_ReadsLiveRunsAndTheWaitMarker(t *testing.T) {
 	tiergate.Require(t, 0)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	registry := filepath.Join(home, ".claude", "sessions")
 	if err := os.MkdirAll(registry, 0o755); err != nil {
 		t.Fatal(err)

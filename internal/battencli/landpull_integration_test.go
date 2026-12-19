@@ -43,15 +43,30 @@ func TestLandDeps_PullWithAnOwedLandingPush(t *testing.T) {
 		{name: "UnreachableWithThePushOwed", unreachable: true, wantClass: shedengine.TransientGitTransport},
 		{name: "UnreachableAfterItLanded", landed: true, unreachable: true, wantClass: shedengine.TransientGitTransport},
 	}
+	h := copyHub(t, hubforge.Shape{Anchor: "."})
+	prime := h.PrimeWorktree()
+	branch := gitkit.CurrentBranch(t, prime)
+	base := gitkit.RevParse(t, prime, "HEAD")
+	originURL := gitkit.Git(t, prime, "remote", "get-url", "origin")
+	// The rows run in order over one hub, and each puts back what it changed.
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			h := copyHub(t, hubforge.Shape{Anchor: "."})
-			prime := h.PrimeWorktree()
+			t.Cleanup(func() {
+				gitkit.Git(t, prime, "remote", "set-url", "origin", originURL)
+				gitkit.Git(t, h.CodeBare, "update-ref", "refs/heads/"+branch, base)
+				gitkit.Git(t, prime, "update-ref", "refs/remotes/origin/"+branch, base)
+				gitkit.Git(t, prime, "reset", "-q", "--hard", base)
+				drop := func(pushledger.Entry, bool) (pushledger.Entry, bool, error) { return pushledger.Entry{}, false, nil }
+				if err := pushledger.Update(h.Location.HubPath, pushledger.LandingKey, drop); err != nil {
+					t.Errorf("clear the landing entry = %v; want nil", err)
+				}
+			})
 			if tt.unrecordedBelow {
 				gitkit.CommitFile(t, prime, "below.txt", "below\n", "unrecorded commit")
 			}
-			tip := gitkit.CommitFile(t, prime, "landed.txt", "landed\n", "landing")
+			// Each row's tip is its own commit.
+			// The pull's rebase would drop a tip an earlier row had pushed, since the tracking ref's reflog still holds it.
+			tip := gitkit.CommitFile(t, prime, "landed.txt", tt.name+"\n", "landing")
 			if tt.landed {
 				gitkit.Git(t, prime, "push")
 			} else {
@@ -64,7 +79,7 @@ func TestLandDeps_PullWithAnOwedLandingPush(t *testing.T) {
 			}
 			if tt.originMoved {
 				clone := filepath.Join(t.TempDir(), "clone")
-				gitkit.MustRun(t, filepath.Dir(clone), "git", "clone", "-q", "-b", gitkit.CurrentBranch(t, prime), h.CodeBare, clone)
+				gitkit.MustRun(t, filepath.Dir(clone), "git", "clone", "-q", "-b", branch, h.CodeBare, clone)
 				gitkit.Git(t, clone, "config", "user.email", "test@test.com")
 				gitkit.Git(t, clone, "config", "user.name", "Test")
 				gitkit.CommitFile(t, clone, "origin.txt", "origin\n", "another clone's commit")

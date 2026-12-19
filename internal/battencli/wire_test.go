@@ -778,8 +778,9 @@ func TestChildSpawnError(t *testing.T) {
 // It never suggests a fabric command that would mutate prime itself,
 // and it does not fail with the resolver's generic "not a git repository" error.
 //
-// The present case needs a real git worktree and so lives at the integration tier (TestBattenIntegration_Rows);
-// this suite stays untagged and never spawns git.
+// The present case needs a real git worktree, so an integration test covers it:
+// TestTaskPair_ServesEverySeamAndRowThenTearsDownOnAResumedRun.
+// This suite stays untagged and never spawns git.
 //
 //testtiming:keep pins the absent-pair answer and the refusal's wording, which the covering tests never assert
 func TestTaskWorktree_AbsentPairIsAnAnswerAndANamedRefusal(t *testing.T) {
