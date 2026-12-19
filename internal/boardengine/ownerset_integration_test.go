@@ -6,6 +6,7 @@ package boardengine
 
 import (
 	"errors"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -21,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -47,15 +49,94 @@ type ownerFixture struct {
 	seedHead string
 }
 
-// newOwnerFixture builds the fixture, with primeOwner as the prime owner the seed records, empty for none.
+// ownerTemplate is one built owner fixture that later fixtures of the same prime owner are copied from.
+type ownerTemplate struct {
+	once    sync.Once
+	root    string
+	fixture *ownerFixture
+}
+
+// ownerTemplates holds an *ownerTemplate per prime owner, built once per test binary.
+var ownerTemplates sync.Map
+
+// newOwnerFixture returns a fixture of its own, with primeOwner as the prime owner the seed records, empty for none.
+// It copies a template and repoints the copy's absolute git paths, so a copy starts no git process.
 func newOwnerFixture(t *testing.T, primeOwner string) *ownerFixture {
 	t.Helper()
-	hub := t.TempDir()
-	side := t.TempDir()
+	cached, _ := ownerTemplates.LoadOrStore(primeOwner, &ownerTemplate{})
+	template := cached.(*ownerTemplate)
+	template.once.Do(func() {
+		dir, err := lymtemp.MkdirTemp("boardengine-owner-*")
+		if err != nil {
+			t.Fatalf("make the owner template's directory: %v", err)
+		}
+		// git records resolved paths, which the copies replace.
+		root, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			t.Fatalf("resolve the owner template's directory: %v", err)
+		}
+		template.fixture = buildOwnerFixture(t, root, primeOwner)
+		template.root = root
+	})
+	if template.root == "" {
+		t.Fatalf("the owner template of prime owner %q failed to build", primeOwner)
+	}
+
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("resolve the temp directory: %v", err)
+	}
+	if err := os.CopyFS(root, os.DirFS(template.root)); err != nil {
+		t.Fatalf("copy the owner template: %v", err)
+	}
+	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		// A repository's config, a worktree's .git file and its gitdir back-pointer hold absolute paths.
+		if err != nil || entry.IsDir() || !slices.Contains([]string{"config", ".git", "gitdir"}, entry.Name()) {
+			return err
+		}
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		repointed := strings.ReplaceAll(string(content), filepath.ToSlash(template.root), filepath.ToSlash(root))
+		return os.WriteFile(path, []byte(repointed), 0o644)
+	})
+	if err != nil {
+		t.Fatalf("repoint the copied owner fixture: %v", err)
+	}
+
+	// inCopy returns the copy's path for a path of the template.
+	inCopy := func(path string) string {
+		relative, err := filepath.Rel(template.root, path)
+		if err != nil {
+			t.Fatalf("locate %s in the owner template: %v", path, err)
+		}
+		return filepath.Join(root, relative)
+	}
+	return &ownerFixture{
+		bare:     inCopy(template.fixture.bare),
+		boardDir: inCopy(template.fixture.boardDir),
+		otherDir: inCopy(template.fixture.otherDir),
+		seedHead: template.fixture.seedHead,
+	}
+}
+
+// buildOwnerFixture builds the owner fixture's repositories under root and returns the fixture over them.
+func buildOwnerFixture(t *testing.T, root, primeOwner string) *ownerFixture {
+	t.Helper()
+	hub := filepath.Join(root, "hub")
+	side := filepath.Join(root, "side")
+	for _, dir := range []string{hub, side} {
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
+	}
 	bare := newBareRemote(t, side)
+	// git escapes a backslash in a config value, so only a forward-slash URL is one a copy can repoint.
+	originURL := filepath.ToSlash(bare)
 	// The hub's records repository sits beside the Bolt checkout under a name that pairs with a warp branch;
 	// fabric alone composes that name.
-	weftDir := newBoardRepo(t, hub, fabriclayout.RecordsBranchName("hub"), bare)
+	weftDir := newBoardRepo(t, hub, fabriclayout.RecordsBranchName("hub"), originURL)
 
 	store := NewStore(weftDir)
 	for _, fields := range []map[string]any{
@@ -110,9 +191,10 @@ func newOwnerFixture(t *testing.T, primeOwner string) *ownerFixture {
 	boardDir := fabriclayout.BoltDir(hub)
 	gitkit.Git(t, weftDir, "checkout", "-b", "home")
 	gitkit.Git(t, weftDir, "worktree", "add", boardDir, "main")
-	gitkit.MustRun(t, side, "git", "clone", bare, "other")
+	otherDir := filepath.Join(side, "other")
+	gitkit.MustRun(t, side, "git", "clone", originURL, otherDir)
 
-	return &ownerFixture{bare: bare, boardDir: boardDir, otherDir: filepath.Join(side, "other"), seedHead: gitkit.RevParse(t, boardDir, "HEAD")}
+	return &ownerFixture{bare: bare, boardDir: boardDir, otherDir: otherDir, seedHead: gitkit.RevParse(t, boardDir, "HEAD")}
 }
 
 // originOwners returns the owners the bare origin's board.json records.

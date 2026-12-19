@@ -106,35 +106,11 @@ func TestSync_Scenario(t *testing.T) {
 		{"ConcurrentCallSerializesOnBoardPushLock", stepSyncConcurrentCallSerializesOnBoardPushLock},
 		{"PusherSyncLeavesThePushOwedWhileThePushLockStaysHeld", stepPusherSyncLeavesThePushOwedWhileThePushLockStaysHeld},
 		{"PusherSyncLeavesThePushOwedWhileTheWriteLockStaysHeld", stepPusherSyncLeavesThePushOwedWhileTheWriteLockStaysHeld},
-		{"BoardWrite_CommitsBoardJSONWithNoLockFile", stepSyncBoardWriteCommitsBoardJSONWithNoLockFile},
+		{"BoardWrite_CommitsEveryFileItMadeWithNoLockFile", stepSyncBoardWriteCommitsEveryFileItMadeWithNoLockFile},
 	}
 	for _, step := range steps {
 		if !t.Run(step.name, func(t *testing.T) { step.run(t, fixture) }) {
 			return
-		}
-	}
-}
-
-// TestSync_CommitsEveryFileTheRenderOfABoardWriteMade asserts what the sync commit after a board write holds.
-// It holds the files the render made: the README, board-data.js and board.html.
-func TestSync_CommitsEveryFileTheRenderOfABoardWriteMade(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	container := t.TempDir()
-	boardPath := newBoardRepo(t, container, "board", newBareRemote(t, container))
-	board := New(Config{Path: boardPath, Readme: "README.md", DesignPrefix: "design-", Types: []Label{{Name: "bug"}}, SkipGit: true})
-	if _, err := board.UpsertTask(map[string]any{"slug": "alpha", "title": "Alpha", "kind": "task", "labels": []any{"bug"}}); err != nil {
-		t.Fatalf("UpsertTask: %v", err)
-	}
-
-	if err := Sync(boardPath, false, true); err != nil {
-		t.Fatalf("Sync: %v", err)
-	}
-
-	committed := strings.Fields(gitkit.Git(t, boardPath, "show", "--name-only", "--format=", "HEAD"))
-	for _, name := range []string{"README.md", BoardDataFile, BoardPageFile} {
-		if !slices.Contains(committed, name) {
-			t.Errorf("sync commit holds %v; want it to hold %s", committed, name)
 		}
 	}
 }
@@ -290,9 +266,10 @@ func stepPusherSyncLeavesThePushOwedWhileTheWriteLockStaysHeld(t *testing.T, f *
 	}
 }
 
-// stepSyncBoardWriteCommitsBoardJSONWithNoLockFile asserts Sync commits the board.json a board write made.
+// stepSyncBoardWriteCommitsEveryFileItMadeWithNoLockFile asserts what the sync commit after a board write holds.
+// It holds every file the write made: board.json and the render's readme, board-data.js and board.html.
 // It then checks the tree is clean, with no lock file beside the board's files.
-func stepSyncBoardWriteCommitsBoardJSONWithNoLockFile(t *testing.T, f *syncFixture) {
+func stepSyncBoardWriteCommitsEveryFileItMadeWithNoLockFile(t *testing.T, f *syncFixture) {
 	b := New(Config{Path: f.boardPath, Readme: "Home.md", DesignPrefix: "proposal-", Types: []Label{{Name: "bug"}}, SkipGit: true})
 	if _, err := b.UpsertTask(map[string]any{"slug": "alpha", "title": "Alpha", "kind": "task", "labels": []any{"bug"}}); err != nil {
 		t.Fatalf("UpsertTask() error = %v", err)
@@ -301,12 +278,11 @@ func stepSyncBoardWriteCommitsBoardJSONWithNoLockFile(t *testing.T, f *syncFixtu
 		t.Fatalf("Sync() after the write error = %v", err)
 	}
 
-	tracked, _, _, err := gitexec.RunGit([]string{"ls-files"}, f.boardPath)
-	if err != nil {
-		t.Fatalf("git ls-files error = %v", err)
-	}
-	if !strings.Contains(tracked, boardFile) {
-		t.Errorf("tracked files = %q; want %s committed", tracked, boardFile)
+	committed := strings.Fields(gitkit.Git(t, f.boardPath, "show", "--name-only", "--format=", "HEAD"))
+	for _, name := range []string{boardFile, "Home.md", BoardDataFile, BoardPageFile} {
+		if !slices.Contains(committed, name) {
+			t.Errorf("sync commit holds %v; want it to hold %s", committed, name)
+		}
 	}
 	status, _, _, err := gitexec.RunGit([]string{"status", "--porcelain"}, f.boardPath)
 	if err != nil {

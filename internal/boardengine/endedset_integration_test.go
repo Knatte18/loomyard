@@ -37,8 +37,8 @@ func TestEndedSetOnOrigin(t *testing.T) {
 		{"AnEntryDoneAndThenPrunedOnOriginIsEnded", "c", stamp + `,"status":"done"`},
 	}
 
-	boardkit.InstallReplay(t)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	boardkit.InstallReplay(t)
 	board := h.BoardDir()
 	branch := gitkit.CurrentBranch(t, board)
 	onOrigin := func(t *testing.T, message string, entries ...string) {

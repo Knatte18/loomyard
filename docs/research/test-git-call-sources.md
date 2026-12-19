@@ -31,6 +31,14 @@ outcome: >-
   `battencli-broad-flow-tests` then rewrote `internal/battencli`'s tier1 tests as a few broad flows,
   each over one copy of a shared template, which folds most per-test hub copies, pair creations and teardowns,
   a fall from 8,476 git processes to 5,464 in the package's tier1 run;
+  `boardengine-broad-flow-tests` made `internal/boardengine`'s hub-scope reconcile cases share one hub of eight pairs
+  in place of two hubs of thirteen, merged the failed-push case into the Bolt replay case's hub,
+  replaced the one-repository Bolt replay case's second wired hub with a plain clone,
+  built the owner write's fixture once per binary for each test to copy,
+  put the run-scope reconcile case on a registered two-pair hub,
+  and had `gitkit.CommitOnBare` write its commit with one `git fast-import`,
+  a tier1 fall from 5,382 git processes to 4,090,
+  a fall that also holds a sync test folded into the sync scenario and a dropped success row of the status push test;
   the rest of `internal/fabriccli`'s code-under-test share stays open.
 ```
 

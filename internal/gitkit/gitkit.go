@@ -125,17 +125,29 @@ func GitWithEnv(tb testing.TB, dir string, env []string, args ...string) (stdout
 	return string(out), 0
 }
 
-// CommitOnBare commits content at rel on branch of the bare repository bare from a second clone and pushes it.
-// It stands for another machine working on the same remote.
+// CommitOnBare commits content at rel on the existing branch of the bare repository bare.
+// It stands for another machine that pushed to the same remote.
+// The commit is written straight into bare, so no hook of bare runs.
 // It returns the branch's new tip and calls tb.Fatalf on failure.
 func CommitOnBare(tb testing.TB, bare, branch, rel, content, message string) string {
 	tb.Helper()
 
-	other := filepath.Join(tb.TempDir(), "other")
-	Git(tb, filepath.Dir(other), "clone", "--branch", branch, bare, other)
-	sha := CommitFile(tb, other, rel, content, message)
-	Git(tb, other, "push", "origin", branch)
-	return sha
+	message += "\n"
+	stream := fmt.Sprintf("commit refs/heads/%s\nmark :1\ncommitter Test <test@test.com> now\ndata %d\n%s"+
+		"from refs/heads/%s^0\nM 100644 inline %s\ndata %d\n%s\nget-mark :1\n",
+		branch, len(message), message, branch, filepath.ToSlash(rel), len(content), content)
+	// An unpack limit of zero keeps the new objects packed, so fast-import starts no second git process.
+	cmd := exec.Command("git", "-c", "fastimport.unpackLimit=0", "fast-import", "--quiet", "--date-format=now")
+	cmd.Dir = bare
+	cmd.Env = fixtureGitEnviron()
+	cmd.Stdin = strings.NewReader(stream)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		tb.Fatalf("git fast-import on %s of %s: %v; output: %s", branch, bare, err, stderr.String())
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // SeedConfig seeds real configuration into a git repository.

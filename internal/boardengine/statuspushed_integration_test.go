@@ -57,65 +57,34 @@ func localStatus(t *testing.T, board *Board) string {
 	return statusText(task.Status)
 }
 
-// TestBoard_SetStatusPushed asserts the status is on origin once the call returns.
-// The detached sync, a no-op in a test binary, never makes that true.
-// An unreachable push keeps the commit local and returns ErrOwnerOriginUnreachable.
+// TestBoard_SetStatusPushed asserts an unreachable push keeps the status commit local.
+// The write returns ErrOwnerOriginUnreachable.
 func TestBoard_SetStatusPushed(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-
+	f := newOwnerFixture(t, "neve")
+	gitkit.AllowHTTPTransport(t, f.boardDir)
+	gitkit.Git(t, f.boardDir, "remote", "set-url", "--push", "origin", unreachableOrigin)
+	var delays []time.Duration
+	board := openStatusBoard(t, f, func(delay time.Duration) { delays = append(delays, delay) })
 	done := StatusDone
-	rows := []struct {
-		name string
-		// setup runs after the fixture is built and before the write.
-		setup   func(t *testing.T, f *ownerFixture)
-		wantErr error
-		// wantOriginStatus is the status origin holds afterwards.
-		wantOriginStatus string
-		// wantBackoff is the delays the push waits out between its attempts.
-		wantBackoff []time.Duration
-	}{
-		{
-			name:             "PushesBeforeItReturns",
-			setup:            func(*testing.T, *ownerFixture) {},
-			wantOriginStatus: StatusDone,
-		},
-		{
-			name: "UnreachablePushKeepsTheCommitLocal",
-			setup: func(t *testing.T, f *ownerFixture) {
-				gitkit.AllowHTTPTransport(t, f.boardDir)
-				gitkit.Git(t, f.boardDir, "remote", "set-url", "--push", "origin", unreachableOrigin)
-			},
-			wantErr:     ErrOwnerOriginUnreachable,
-			wantBackoff: []time.Duration{time.Second, 2 * time.Second, 4 * time.Second},
-		},
+
+	err := board.SetStatusPushed(statusSlug, &done)
+
+	if want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second}; !slices.Equal(delays, want) {
+		t.Errorf("SetStatusPushed() backoff delays = %v; want %v", delays, want)
 	}
-	for _, tt := range rows {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			f := newOwnerFixture(t, "neve")
-			tt.setup(t, f)
-			var delays []time.Duration
-			board := openStatusBoard(t, f, func(delay time.Duration) { delays = append(delays, delay) })
-
-			err := board.SetStatusPushed(statusSlug, &done)
-
-			if !slices.Equal(delays, tt.wantBackoff) {
-				t.Errorf("SetStatusPushed() backoff delays = %v; want %v", delays, tt.wantBackoff)
-			}
-			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("SetStatusPushed() error = %v; want %v", err, tt.wantErr)
-			}
-			if got := originStatus(t, f); got != tt.wantOriginStatus {
-				t.Errorf("origin status of %s = %q; want %q", statusSlug, got, tt.wantOriginStatus)
-			}
-			if got := localStatus(t, board); got != StatusDone {
-				t.Errorf("local status of %s = %q; want %q", statusSlug, got, StatusDone)
-			}
-			if head := gitkit.RevParse(t, f.boardDir, "HEAD"); head == f.seedHead {
-				t.Errorf("local head = %s; want the status commit on top of the seed", head)
-			}
-		})
+	if !errors.Is(err, ErrOwnerOriginUnreachable) {
+		t.Fatalf("SetStatusPushed() error = %v; want %v", err, ErrOwnerOriginUnreachable)
+	}
+	if got := originStatus(t, f); got != "" {
+		t.Errorf("origin status of %s = %q; want none", statusSlug, got)
+	}
+	if got := localStatus(t, board); got != StatusDone {
+		t.Errorf("local status of %s = %q; want %q", statusSlug, got, StatusDone)
+	}
+	if head := gitkit.RevParse(t, f.boardDir, "HEAD"); head == f.seedHead {
+		t.Errorf("local head = %s; want the status commit on top of the seed", head)
 	}
 }
 
@@ -128,6 +97,8 @@ func uncommittedBoardFiles(t *testing.T, dir string) []string {
 }
 
 // TestBoard_DoneMarkLandsAfterEarlierWritesOnAMovedOrigin asserts a done mark reaches origin after origin moved.
+// It is on origin before the call returns, and the push waits no backoff.
+// The detached sync, a no-op in a test binary, never makes that true.
 // It does so whatever board files the writes before it left, and the board is left with none of its files uncommitted.
 // A run status write commits the files it saved and rendered.
 // A board.json left uncommitted, as by a write that ended before its commit, is committed by the done mark's pull.
@@ -176,7 +147,8 @@ func TestBoard_DoneMarkLandsAfterEarlierWritesOnAMovedOrigin(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			f := newOwnerFixture(t, "neve")
-			board := openStatusBoard(t, f, nil)
+			var delays []time.Duration
+			board := openStatusBoard(t, f, func(delay time.Duration) { delays = append(delays, delay) })
 			tt.before(t, f, board)
 			f.pushFromOther(t, func(store *Store) {
 				if _, err := store.UpsertTask(map[string]any{"slug": "grouping", "title": "Grouping retitled"}); err != nil {
@@ -189,8 +161,14 @@ func TestBoard_DoneMarkLandsAfterEarlierWritesOnAMovedOrigin(t *testing.T) {
 				t.Fatalf("SetStatusPushed() error = %v; want nil", err)
 			}
 
+			if len(delays) != 0 {
+				t.Errorf("SetStatusPushed() backoff delays = %v; want none", delays)
+			}
 			if got := originStatus(t, f); got != StatusDone {
 				t.Errorf("origin status of %s = %q; want %q", statusSlug, got, StatusDone)
+			}
+			if got := localStatus(t, board); got != StatusDone {
+				t.Errorf("local status of %s = %q; want %q", statusSlug, got, StatusDone)
 			}
 			if left := uncommittedBoardFiles(t, f.boardDir); len(left) > 0 {
 				t.Errorf("board files left uncommitted = %v; want none", left)
