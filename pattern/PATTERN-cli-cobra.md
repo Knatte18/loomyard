@@ -84,6 +84,7 @@ Deviations:
 - `peercli` uses `lymnet/peerengine` and calls the functions of `netstate`, `farmcore`, `gateslot`, `fabricengine`, `machinename`, `tenting`, `agentname`, `lymcwd`, `lymdirs`, `selfexec`, `gatecli`, `hubregistry`, `hubgeom` and `sshdest`.
 - `reviewcli` uses `internal/reviewtask`, with no engine package of its own.
 - `sandboxcli` uses `internal/sandboxhub`, with no engine package of its own.
+- `versioncli` calls the functions of `buildvcs`, `buildinfo`, `netstate` and `lymrelease`, with no engine package of its own.
 - `viewcli` uses `internal/hubview` and calls the functions of `hubgeom`, `hubregistry`, `fabricengine`, `fabriclayout`, `boardengine`, `standalonestate`, `selfexec`, `proc`, `logger`, `shuttleengines`, `gatecli`, `gateslot`, `dobbyengine`, `orchcli`, `reedengine`, `shuttleengine`, `loomrecipe`, `shedrun`, `pairteardown`, `runfsm`, `burlerengine`, `landingshed`, `reportcli`, `reportengine`, `hubboard`, `farmserve` and `peerengine`, with no `viewengine`.
 - `hardencli` calls the functions of `hardenshed`, `loomcli`, `fabriccli`, `fabricengine`, `configengine`, `shedrun`, `buildvcs` and `selfexec`, with no engine package of its own.
 

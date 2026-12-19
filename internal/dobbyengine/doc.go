@@ -46,7 +46,8 @@
 //     A failed step logs once per episode and keeps the dobby up to retry.
 //     So does a hand-over waiting on a run's detached code worktree.
 //   - A tick's failure is logged once per episode and the loop goes on.
-//   - Between ticks the binary check re-execs onto a changed lym binary once no pass is in flight; no pass starts till then.
+//   - Between ticks the binary check re-execs onto a changed lym binary once no pass is in flight, holding new passes.
+//     A hold lasts a fixed bound at most, then passes start again; a further deploy or failed stat restarts the bound.
 //   - Any existing path of Geometry.MoveRecords means an anchor change stands.
 //     While it stands, a tick spawns no pass, starts no task, runs no tidy or landing step and sends no notice.
 //     An owed full pass stays owed, and an empty list gates nothing.
@@ -497,8 +498,7 @@
 //   - A remembered run whose landing changed no code path on its parent branch owes its landing line
 //     whatever `beam.land_notice` reads, since none of its work landed.
 //     The line names the run's committed change description in the run's records and the verb that restores it.
-//   - A landed line asks the orch for nothing:
-//     a member landing under a recorded pull request gets the description rewrite.
+//   - A landed line asks the orch for nothing: a member landing under a recorded pull request gets the description rewrite.
 //   - An owed line stays in the state record and is posted every tick until a post succeeds.
 //   - A landing line whose delivery reads batched is recorded as a batched landing event and not posted.
 //     Its memory is dropped only once that append succeeded; a failed one posts the line at once.
@@ -722,14 +722,14 @@
 //   - Sessions already running keep the policy approved at their start;
 //     the line names the operator's approval.
 //     Without it the next launch or restart stops, unless this machine already approved that content.
+//   - While the policy differs from the agent policy lym ships, a line names the policy's file and the keys that differ.
+//     The orch writes the policy and the operator approves it, so the orch gets the line, and the watch edits no policy.
+//     The orch gets it each time the lag line changes, so a binary that rewords the line names the keys again.
 //
 // The tenter budget alerts:
 //
 //   - Only the dobby wired with Deps.TenterBudget.EventsPath, the prime's, runs them, right after the tenter policy watch.
 //   - They read the events file the hub's tenter policy names under network.proxy.events.
-//   - A line names the budget, its limit, the amount, the host when the event has one, whether tenter enforced it
-//     and the event's time; the host is text the tented program chose, so it is cut to 253 bytes.
-//   - A destination gets one line for each session_bytes and daily_bytes event.
 //
 // The login keep:
 //

@@ -225,6 +225,7 @@ func (d *daemon) alertDestination(ctx context.Context, now time.Time, dest budge
 
 // tenterBudgetLine renders the alert of event, which tenter wrote at at.
 // It names the budget, its limit, the amount, the host when the event has one, and whether tenter enforced it.
+// It also names the event's time.
 // The host is text the tented program chose, so it loses its control characters and is cut to maxHostLength bytes.
 func tenterBudgetLine(event tenterEvent, at time.Time) string {
 	host := ""

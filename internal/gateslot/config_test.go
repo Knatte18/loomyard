@@ -675,6 +675,10 @@ inert_paths: ["*.md", "docs/*"]
 			want: hubWith(func(*Config) {}),
 		},
 		{
+			name: "a machine retired farm.slots loads and is kept as the retired count", hub: baseKeys, machine: "farm:\n  slots: 8\n",
+			want: hubWith(func(c *Config) { c.RetiredFarmSlots = 8 }),
+		},
+		{
 			name: "a machine farm.peers entry decodes in its order", hub: baseKeys, machine: "farm:\n  peers: [septim, neve]\n",
 			want: hubWith(func(c *Config) { c.Farm.Peers = []string{"septim", "neve"} }),
 		},

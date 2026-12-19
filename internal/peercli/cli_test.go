@@ -49,10 +49,18 @@ type harness struct {
 	name string
 	dirs peerengine.Dirs
 	d    deps
-	// asked holds the text of each question the approval put to the operator.
+	// asked holds the text of each yes-or-no question the approval put to the operator.
 	asked []string
-	// answer is what the operator answers the approval's question; newHarness sets yes.
+	// answer is what the operator answers the approval's yes-or-no question; newHarness sets yes.
 	answer bool
+	// hubQuestions holds the text of each question that asked which hubs to admit.
+	hubQuestions []string
+	// hubAnswer is what the operator answers that question; empty takes the default hubs.
+	hubAnswer string
+	// slotQuestions holds the text of each question that asked for the slot cap.
+	slotQuestions []string
+	// slotAnswer is what the operator answers that question; empty keeps the figure shown.
+	slotAnswer string
 	// systemd answers the machine's systemctl and loginctl calls from recordings.
 	systemd *farmkit.Systemd
 	// unitDir is the directory the machine's unit files are written to.
@@ -116,6 +124,14 @@ func newHarness(t *testing.T, name string, farmUser bool) *harness {
 	h.d.confirm = func(text string) (bool, error) {
 		h.asked = append(h.asked, text)
 		return h.answer, nil
+	}
+	h.d.ask = func(text, prompt string) (string, error) {
+		if prompt == slotsPrompt {
+			h.slotQuestions = append(h.slotQuestions, text)
+			return h.slotAnswer, nil
+		}
+		h.hubQuestions = append(h.hubQuestions, text)
+		return h.hubAnswer, nil
 	}
 	return h
 }
@@ -276,8 +292,8 @@ func TestPeerVerbs(t *testing.T) {
 		if got := neve.record(t).Peers[0].Hubs[0]; got.Origin != wantHubs[0] || strings.Join(got.Packages, " ") != wantHubs[1] {
 			t.Errorf("approved hub = %q with packages %q; want %q with packages %q", got.Origin, got.Packages, wantHubs[0], wantHubs[1])
 		}
-		if len(neve.asked) != 0 {
-			t.Errorf("approve --offer asked %q; want no question", neve.asked)
+		if shown := pairingOf(t, out).PairingCode; len(neve.asked) != 1 || shown == "" || !strings.Contains(neve.asked[0], shown) {
+			t.Errorf("approve --offer asked %q with pairing_code %q; want one question that shows the code", neve.asked, shown)
 		}
 		if code, out := septim.run(t, "approve", "neve", "--offer", neveToken, "--hubs", peerHub); code != 0 {
 			t.Fatalf("approve of neve exit = %d, output %q; want 0", code, out)
@@ -423,8 +439,8 @@ func TestPeerVerbs(t *testing.T) {
 		neve.recordPendingFrom(t, septim, peerengine.ModeOwnUser)
 		septim.recordPendingFrom(t, neve, peerengine.ModeOwnUser)
 
-		_, neveOut := neve.run(t, "approve", "septim")
-		_, septimOut := septim.run(t, "approve", "neve")
+		_, neveOut := neve.run(t, "approve", "septim", "--hubs", peerHub)
+		_, septimOut := septim.run(t, "approve", "neve", "--hubs", peerHub)
 
 		if neveCode, septimCode := pairingOf(t, neveOut).PairingCode, pairingOf(t, septimOut).PairingCode; neveCode == "" || neveCode != septimCode {
 			t.Errorf("pairing codes = %q and %q; want one code, shown on both machines", neveCode, septimCode)
@@ -441,7 +457,7 @@ func TestPeerVerbs(t *testing.T) {
 		offered := neve.recordPendingFrom(t, septim, peerengine.ModeOwnUser)
 		septim.recordPendingFrom(t, neve, peerengine.ModeOwnUser)
 
-		code, neveOut := neve.run(t, "approve", "septim")
+		code, neveOut := neve.run(t, "approve", "septim", "--hubs", peerHub)
 
 		if code != 0 || offered.ReleaseKey == "" || pairingOf(t, neveOut).PinnedReleaseKey != offered.ReleaseKey {
 			t.Fatalf("approve exit = %d, output %q; want 0 naming the pinned key %q", code, neveOut, offered.ReleaseKey)
@@ -452,40 +468,62 @@ func TestPeerVerbs(t *testing.T) {
 		if _, trusting, err := lymrelease.Trusted(neve.dirs.Release); err != nil || !trusting {
 			t.Errorf("Trusted() = %v, %v after the yes; want a trusted key", trusting, err)
 		}
-		_, septimOut := septim.run(t, "approve", "neve")
+		_, septimOut := septim.run(t, "approve", "neve", "--hubs", peerHub)
 		if got, want := pairingOf(t, septimOut).PairingCode, pairingOf(t, neveOut).PairingCode; got != want {
 			t.Errorf("the second machine's code = %q; want the first's %q", got, want)
 		}
 	})
 
-	t.Run("an approval from a pending offer that is not answered yes, has no terminal or finds two offers changes nothing", func(t *testing.T) {
+	t.Run("an approval from a pending offer that is not answered yes, has no terminal, finds two offers or admits no hub changes nothing", func(t *testing.T) {
 		t.Parallel()
+		hub := peerengine.OfferHub{Origin: peerHub, Packages: []string{"git"}}
 		tests := []struct {
-			name      string
-			noTerm    bool
-			answer    bool
-			twoOffers bool
-			want      string
-			wantAsked int
+			name       string
+			args       []string
+			offerHubs  []peerengine.OfferHub
+			hubAnswer  string
+			slotAnswer string
+			noTerm     bool
+			answer     bool
+			twoOffers  bool
+			want       string
+			wantAsked  int
+			// otherToken passes, as --offer, the token of a machine other than the named peer.
+			otherToken bool
 		}{
-			{"ANoAnswer", false, false, false, "nothing changed", 1},
-			{"NoTerminal", true, true, false, "--offer", 0},
-			{"TwoPendingOffers", false, true, true, "--offer", 0},
+			{"ANoAnswer", []string{"--hubs", peerHub}, nil, "", "", false, false, false, "nothing changed", 1, false},
+			{"NoTerminalAndNoHubsOrSlots", nil, []peerengine.OfferHub{hub}, "", "", true, true, false,
+				"naming --hubs \\u003corigin\\u003e[,\\u003corigin\\u003e...] and --slots \\u003ccount\\u003e or answering its questions", 0, false},
+			{"NoTerminalAndNoSlots", []string{"--hubs", peerHub}, nil, "", "", true, true, false,
+				"in a terminal, naming --slots \\u003ccount\\u003e or answering", 0, false},
+			{"TwoPendingOffers", []string{"--hubs", peerHub}, nil, "", "", false, true, true, "--offer", 0, false},
+			{"AnOfferOfNoHubAndNoHubs", nil, nil, "", "", false, true, false,
+				"with no hub to run work for; way forward: name the hubs to admit with --hubs", 0, false},
+			{"AHubAnswerOffTheList", nil, []peerengine.OfferHub{hub}, "1,3", "", false, true, false, "names no hub of the list", 0, false},
+			{"ASlotAnswerThatIsNoCount", []string{"--hubs", peerHub}, nil, "", "0", false, true, false, "is no slot count of 1 or more", 0, false},
+			{"ATokenOfAnotherMachine", []string{"--hubs", peerHub}, nil, "", "", false, true, false, "comes from machine twin, not septim", 0, true},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 				neve := newHarness(t, "neve", false)
 				neve.answer = tt.answer
+				neve.hubAnswer = tt.hubAnswer
+				neve.slotAnswer = tt.slotAnswer
 				neve.d.terminal = func() bool { return !tt.noTerm }
 				held := 1
-				neve.recordPendingFrom(t, newHarness(t, "septim", false), peerengine.ModeOwnUser)
+				neve.recordPendingFrom(t, newHarness(t, "septim", false), peerengine.ModeOwnUser, tt.offerHubs...)
 				if tt.twoOffers {
 					neve.recordPendingFrom(t, newHarness(t, "septim", false), peerengine.ModeOwnUser)
 					held = 2
 				}
 
-				code, out := neve.run(t, "approve", "septim")
+				args := append([]string{"approve", "septim"}, tt.args...)
+				if tt.otherToken {
+					args = append(args, "--offer", newHarness(t, "twin", false).offerToken(t, "neve"))
+				}
+
+				code, out := neve.run(t, args...)
 
 				if code == 0 || !strings.Contains(out, tt.want) {
 					t.Errorf("approve exit = %d, output %q; want a refusal naming %q", code, out, tt.want)
@@ -500,6 +538,109 @@ func TestPeerVerbs(t *testing.T) {
 					t.Errorf("pending offers after the refusal = %d, %v; want the %d kept", len(left), err, held)
 				}
 			})
+		}
+	})
+
+	t.Run("an approval with no --hubs or --slots asks for both, and a re-approve shows the code and offers the slot capacity", func(t *testing.T) {
+		t.Parallel()
+		const otherHub = "git@example.com:org/other.git"
+		neve := newHarness(t, "neve", false)
+		septim := newHarness(t, "septim", false)
+		neve.recordPendingFrom(t, septim, peerengine.ModeOwnUser,
+			peerengine.OfferHub{Origin: peerHub, Packages: []string{"git"}}, peerengine.OfferHub{Origin: otherHub, Packages: []string{"jq"}})
+		neve.hubAnswer = "2"
+		neve.slotAnswer = " 2 "
+
+		code, out := neve.run(t, "approve", "septim")
+
+		if code != 0 {
+			t.Fatalf("approve exit = %d, output %q; want 0", code, out)
+		}
+		firstCode := pairingOf(t, out).PairingCode
+		// A machine with no live hub offers the thread default, 1 under the harness's 4 threads.
+		wantSlotQuestion := "Slots: septim's runs may take at most 1 at once, from two per 16 of this machine's hardware threads.\n"
+		if len(neve.slotQuestions) != 1 || neve.slotQuestions[0] != wantSlotQuestion {
+			t.Errorf("slot questions = %q; want one, %q", neve.slotQuestions, wantSlotQuestion)
+		}
+		if got := neve.record(t).Peers[0].Slots; got != 2 {
+			t.Errorf("approved peer slots = %d; want the 2 the operator typed", got)
+		}
+		wantQuestion := "Which hubs may septim run work for on this machine?\n  1. " + peerHub + " (default)\n  2. " + otherHub + " (default)\n"
+		if len(neve.hubQuestions) != 1 || neve.hubQuestions[0] != wantQuestion {
+			t.Errorf("hub questions = %q; want one, %q", neve.hubQuestions, wantQuestion)
+		}
+		peer := neve.record(t).Peers[0]
+		if len(peer.Hubs) != 1 || peer.Hubs[0].Origin != otherHub || len(peer.Declined) != 1 || peer.Declined[0].Origin != peerHub {
+			t.Errorf("approved peer = %+v; want %s admitted and %s declined", peer, otherHub, peerHub)
+		}
+
+		neve.hubAnswer, neve.slotAnswer = "", ""
+		neve.d.liveHubs = func() ([]linkedHub, error) { return []linkedHub{{Slots: 6}, {Slots: 3, RetiredFarmSlots: 8}}, nil }
+		code, out = neve.run(t, "approve", "septim")
+
+		if code != 0 {
+			t.Fatalf("re-approve exit = %d, output %q; want 0", code, out)
+		}
+		if got := pairingOf(t, out).PairingCode; got != firstCode || len(neve.asked) != 2 || !strings.Contains(neve.asked[1], firstCode) {
+			t.Errorf("re-approve pairing_code = %q, asked %q; want a second question showing the first approval's code %q", got, neve.asked, firstCode)
+		}
+		wantReSlotQuestion := "Slots: septim's runs may take at most 8 at once, from the retired gate.farm.slots this machine's farm ran on.\n"
+		if len(neve.slotQuestions) != 2 || neve.slotQuestions[1] != wantReSlotQuestion {
+			t.Errorf("re-approve slot questions = %q; want the second %q", neve.slotQuestions, wantReSlotQuestion)
+		}
+		wantReQuestion := "Which hubs may septim run work for on this machine?\n  1. " + otherHub + " (default)\n  2. " + peerHub + "\n"
+		if len(neve.hubQuestions) != 2 || neve.hubQuestions[1] != wantReQuestion {
+			t.Errorf("re-approve hub questions = %q; want the second %q", neve.hubQuestions, wantReQuestion)
+		}
+		peer = neve.record(t).Peers[0]
+		if len(peer.Hubs) != 1 || peer.Hubs[0].Origin != otherHub || peer.Slots != 8 {
+			t.Errorf("re-approved peer = %+v; want %s kept at the 8 slots Enter took", peer, otherHub)
+		}
+		if got := approvedPoolOf(t, out); got.DefaultSlots != 8 || got.PoolSlots != 8 {
+			t.Errorf("re-approve pool report = %+v; want a default and a pool of 8", got)
+		}
+
+		// With no retired count the largest gate.slots is offered, and a declined hub comes back with its packages.
+		neve.hubAnswer = "2"
+		neve.d.liveHubs = func() ([]linkedHub, error) { return []linkedHub{{Slots: 6}, {Slots: 3}}, nil }
+		code, out = neve.run(t, "approve", "septim")
+
+		if code != 0 {
+			t.Fatalf("re-approve of a declined hub exit = %d, output %q; want 0", code, out)
+		}
+		wantSlotsQuestion := "Slots: septim's runs may take at most 6 at once, from the largest gate.slots of this machine's live hubs.\n"
+		if len(neve.slotQuestions) != 3 || neve.slotQuestions[2] != wantSlotsQuestion {
+			t.Errorf("slot questions = %q; want the third %q", neve.slotQuestions, wantSlotsQuestion)
+		}
+		peer = neve.record(t).Peers[0]
+		if len(peer.Hubs) != 1 || peer.Hubs[0].Origin != peerHub || strings.Join(peer.Hubs[0].Packages, " ") != "git" || peer.Slots != 6 {
+			t.Errorf("re-approved peer = %+v; want %s with git, and 6 slots", peer, peerHub)
+		}
+		if len(neve.asked) != 3 || !strings.Contains(neve.asked[2], peerHub+": git") {
+			t.Errorf("questions = %q; want the third to name git for %s", neve.asked, peerHub)
+		}
+
+		// A given --slots needs no capacity, so unreadable live hubs refuse nothing.
+		neve.hubAnswer = ""
+		neve.d.liveHubs = func() ([]linkedHub, error) { return nil, errors.New("hubs unread") }
+		code, out = neve.run(t, "approve", "septim", "--slots", "3")
+
+		if code != 0 || strings.Contains(out, "default_slots") || neve.record(t).Peers[0].Slots != 3 {
+			t.Errorf("approve --slots with unreadable hubs exit = %d, output %q; want 0, 3 slots and no default_slots", code, out)
+		}
+
+		// The engine takes an empty hub set, which leaves the peer approved with declined hubs alone.
+		if _, _, err := peerengine.Approve(neve.dirs, peerengine.Approval{Machine: "neve", Peer: "septim"}); err != nil {
+			t.Fatal(err)
+		}
+		before := neve.record(t)
+		code, out = neve.run(t, "approve", "septim", "--slots", "3")
+
+		if code == 0 || !strings.Contains(out, "with no hub to run work for; way forward: name the hubs to admit with --hubs") {
+			t.Errorf("re-approve that admits no hub exit = %d, output %q; want a refusal naming --hubs", code, out)
+		}
+		if diff := cmp.Diff(before, neve.record(t)); diff != "" {
+			t.Errorf("record after the refusal mismatch (-want +got):\n%s", diff)
 		}
 	})
 

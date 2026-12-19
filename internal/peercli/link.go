@@ -44,6 +44,10 @@ type linkedHub struct {
 	Origin string
 	// Packages are the OS packages a machine needs to run the hub's work.
 	Packages []string
+	// Slots is gate.slots, how many gate runs the hub executes at once on this machine.
+	Slots int
+	// RetiredFarmSlots is the retired gate.farm.slots the machine file still sets, 0 when it sets none.
+	RetiredFarmSlots int
 }
 
 // liveHubs returns every live hub of this machine's record of hubs whose gate config reads, in shortname order.
@@ -80,7 +84,8 @@ func liveHubs() ([]linkedHub, error) {
 		hubs = append(hubs, linkedHub{
 			Shortname: entry.Shortname, Prime: prime, Enabled: config.Farm.Enabled, Peers: config.Farm.Peers, Scoper: config.Scoper,
 			SSH: config.Farm.SSH, Listen: config.Farm.Listen, FarmLanguage: config.Language().Gate.FarmLanguage != "",
-			Origin: peerengine.StripOriginCredentials(origin), Packages: config.OfferPackages(),
+			Origin: peerengine.StripOriginCredentials(origin), Packages: config.OfferPackages(), Slots: config.Slots,
+			RetiredFarmSlots: config.RetiredFarmSlots,
 		})
 	}
 	return hubs, nil

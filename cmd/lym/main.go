@@ -77,6 +77,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/stencilcli"
 	"github.com/Knatte18/loomyard/internal/tendercli"
 	"github.com/Knatte18/loomyard/internal/tenting"
+	"github.com/Knatte18/loomyard/internal/versioncli"
 	"github.com/Knatte18/loomyard/internal/viewcli"
 	"github.com/Knatte18/loomyard/internal/weavercli"
 	"github.com/Knatte18/loomyard/internal/webstercli"
@@ -110,6 +111,7 @@ func main() {
 
 // runTenter runs tenter's command on args, which open with its name, and returns the exit status.
 // The command writes its lines to stderr.
+// It drops the line for a read-only path the policy expects may be absent, which it would print at every start.
 // It is mounted under a parent of lym's name,
 // so each process of this binary it starts for one of its roles reaches it again through main.
 // A failure the command has not printed itself is printed as one line.
@@ -117,7 +119,7 @@ func runTenter(args []string, stderr io.Writer) int {
 	parent := &cobra.Command{Use: tenting.HostCommand, SilenceErrors: true, SilenceUsage: true}
 	parent.AddCommand(tentercli.Command())
 	parent.SetArgs(args)
-	parent.SetErr(stderr)
+	parent.SetErr(tenting.WithoutSkippedReadOnlyLines(stderr))
 	err := parent.Execute()
 	var exit *tentercli.ExitError
 	// The command has printed the line of an *ExitError itself.
@@ -247,7 +249,7 @@ envelope: what it did, each error and warning, and each way forward, with long
 lists collapsed to a count. --envelope prints the full envelope instead; any
 output that is no terminal, as an agent's or a script's, gets the envelope.
 
-Available modules: board, config, ide, reed, fabric, selfreport, shuttle, burler, webster, weaver, stencil, loom, quarry, batten, shed, orch, cleanup, adopt, beam, report, retro, tender, hibernate, drift, gate, creel, slack, heddle, machine, claude, harden, view, peer, sandbox, help.
+Available modules: board, config, ide, reed, fabric, selfreport, shuttle, burler, webster, weaver, stencil, loom, quarry, batten, shed, orch, cleanup, adopt, beam, report, retro, tender, hibernate, drift, gate, creel, slack, heddle, machine, claude, harden, view, peer, sandbox, version, help.
 Shortcuts, declared in internal/shortcutcli's embedded file, are listed under their own heading in lym --help.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -345,6 +347,7 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 		heddlecli.Command(),
 		machinecli.Command(),
 		peercli.Command(),
+		versioncli.Command(),
 		claudecli.Command(),
 		hardencli.Command(),
 		viewcli.Command(),
