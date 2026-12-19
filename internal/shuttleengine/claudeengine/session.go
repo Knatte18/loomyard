@@ -397,20 +397,24 @@ func isBoxRule(line string) bool {
 	return true
 }
 
-// apiErrorRetryPrompt is the text Claude Code leaves in its input box after an API error ends a turn.
-// It is Claude Code's own prompt, never input anyone typed.
-const apiErrorRetryPrompt = "Resend your message to try again"
+// apiErrorRetryPrompts are the texts Claude Code leaves in its input box after an API error ends a turn.
+// Its releases have used each of these wordings.
+// Each is Claude Code's own prompt, never input anyone typed.
+var apiErrorRetryPrompts = []string{
+	"Resend your message to try again",
+	"Send a message to try again",
+}
 
-// holdsOnlyAPIErrorPrompt reports whether interior holds nothing but apiErrorRetryPrompt.
+// holdsOnlyAPIErrorPrompt reports whether interior holds nothing but one of apiErrorRetryPrompts.
 // The caret and side bars are stripped, and the words of every line are joined by single spaces,
-// so the prompt wrapped over lines still matches.
+// so a prompt wrapped over lines still matches.
 func holdsOnlyAPIErrorPrompt(interior []string) bool {
 	stripper := strings.NewReplacer(gateCaretMarker, "", "│", "")
 	var words []string
 	for _, line := range interior {
 		words = append(words, strings.Fields(stripper.Replace(line))...)
 	}
-	return strings.Join(words, " ") == apiErrorRetryPrompt
+	return slices.Contains(apiErrorRetryPrompts, strings.Join(words, " "))
 }
 
 // holdsOnlyEOLMark reports whether interior holds nothing but the shell's end-of-line mark.
