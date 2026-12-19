@@ -20,6 +20,9 @@ type identity struct {
 // errNoFileIdentity reports a platform that gives a file no comparable identity.
 var errNoFileIdentity = errors.New("selfexec: no file identity on this platform")
 
+// errNoExecutable is what Reexec hands its failed callback when the running executable never resolved.
+var errNoExecutable = errors.New("selfexec: the running executable did not resolve")
+
 // errUnderTest is what execSelf returns instead of exec'ing inside a test binary.
 var errUnderTest = errors.New("selfexec: exec skipped under go test")
 
@@ -96,6 +99,28 @@ func (w *Watcher) CheckWith(beforeExec func(), failed func(error)) {
 		if failed != nil {
 			failed(err)
 		}
+	}
+}
+
+// Reexec replaces the process with the binary at the recorded path, changed or not.
+// A process whose exec succeeds does not return.
+// beforeExec runs right before the exec.
+// failed receives the error of an exec that failed, or errNoExecutable when the path never resolved, which execs nothing.
+// A nil callback is skipped.
+func (w *Watcher) Reexec(beforeExec func(), failed func(error)) {
+	err := errNoExecutable
+	if w.exec != nil {
+		logger.Info("selfexec: the process replaces itself", "path", w.path)
+		if beforeExec != nil {
+			beforeExec()
+		}
+		if err = w.exec(w.path, os.Args, os.Environ()); err == nil {
+			return
+		}
+	}
+	logger.Warn("selfexec: could not re-exec; the process keeps running", "path", w.path, "err", err)
+	if failed != nil {
+		failed(err)
 	}
 }
 

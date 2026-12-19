@@ -456,6 +456,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		CheckBinary: selfexec.New().CheckWith,
 		// A watcher of its own, so its sightings never count toward the re-exec's two.
 		BinaryReplaced: selfexec.New().Replaced,
+		Reexec:         selfexec.New().Reexec,
 		ProbeInterval:  probe,
 		Owner: func() (string, bool, error) {
 			read, err := owners()
@@ -593,6 +594,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		}
 		deps.Tick = primeTick(prime, programs, carrier, startPusher)
 		deps.CheckBinary = holdReexec(carrier.HoldsReexec, deps.CheckBinary)
+		deps.Reexec = holdReexec(carrier.HoldsReexec, deps.Reexec)
 		deps.PushSummary, deps.FileRecurring = hubPushSummary(prime), hubFileRecurring(prime)
 		if intake, err := hubIntakeDeps(prime, boardDir); err != nil {
 			logger.Warn("beamcli: the intake agent's model or shuttle does not resolve; the dobby's intake is off", "error", err)

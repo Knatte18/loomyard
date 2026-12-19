@@ -17,6 +17,7 @@
 // A changed identity is acted on only when it is seen on two consecutive checks,
 // so a binary caught mid-write is not exec'd.
 // A failed exec marks that identity as failed, so no later check execs for it again.
+// Reexec execs the recorded path whether it changed or not, for a process that must end its own image.
 // The new image keeps the process's children but none of the goroutines that waited on them,
 // so a caller that starts children reaps them again with `proc.ReapInheritedChildren` before it starts one.
 // Nothing a poll repeats logs above Debug.

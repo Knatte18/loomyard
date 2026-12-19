@@ -147,6 +147,8 @@ type RunState struct {
 	FailingPassCount int    `json:"failing_pass_count,omitempty"`
 	// Noticed holds the failing-pass texts already noticed.
 	Noticed []string `json:"noticed,omitempty"`
+	// PassPanic is the mark of a pass of the run that panicked, nil while no panic halts the run.
+	PassPanic *PassPanic `json:"pass_panic,omitempty"`
 	// Notice is the memory of the run notices of the run's child.
 	Notice RunNoticeState `json:"notice,omitzero"`
 	// OperatorWait is the wait of the run's child on the operator, zero while it is in none.

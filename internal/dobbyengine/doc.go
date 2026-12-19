@@ -47,6 +47,10 @@
 //     So does a hand-over waiting on a run's detached code worktree.
 //   - A tick's failure is logged once per episode and the loop goes on.
 //   - Between ticks the binary check re-execs onto a changed lym binary once no pass is in flight; no pass starts till then.
+//   - A pass that exits PassExitPanicked may leave file locks held that only the end of the process image frees.
+//     The dobby then marks its run halted in RunState.PassPanic.
+//     It re-execs through Deps.Reexec once no other pass is in flight; no pass starts till then.
+//     The halt holds against every trigger until batten's status file is written past the baseline a later image records.
 //   - Any existing path of Geometry.MoveRecords means an anchor change stands.
 //     While it stands, a tick spawns no pass, starts no task, runs no tidy or landing step and sends no notice.
 //     An owed full pass stays owed, and an empty list gates nothing.
@@ -182,7 +186,8 @@
 //   - Once nothing is pending, the dobby resumes it before the start step starts any task.
 //     The resume counts under the same beam.max_runs and beam.hub_max_runs, and waits while either is full.
 //     It skips a run whose resume is in flight or whose batten or child driver lock is held,
-//     one whose verdict waits on anything but the park, one a cancel is under way for, and one a pause or hold covers.
+//     one whose verdict waits on anything but the park, one a cancel is under way for, one a pause or hold covers,
+//     and one a panicked pass halts.
 //     Each resume spawns the run's pass through Deps.ResumePass and takes a slot before the next is weighed,
 //     so a parked run that finds no free slot is first in line for the next one.
 //     A spawn that fails takes no slot and is a failing pass of the run.

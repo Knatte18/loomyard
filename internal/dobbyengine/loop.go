@@ -96,6 +96,12 @@ type Deps struct {
 	// BinaryReplaced reports whether the lym binary on disk differs from the one the dobby runs, on two calls in a row.
 	// While it does, no pass starts, so the passes in flight end before the re-exec that waits for them; nil holds none.
 	BinaryReplaced func() bool
+	// Reexec re-execs onto the lym binary, changed or not, and returns only when the exec failed.
+	// It calls beforeExec right before the exec and failed with the error of an exec that failed.
+	// The dobby calls it after a pass panicked, once no pass is in flight,
+	// so the end of the process image frees the file locks that pass held.
+	// A nil Reexec re-execs nothing, and a panicked pass then holds no pass.
+	Reexec func(beforeExec func(), failed func(error))
 	// StartTicks returns the start time `proc.StartTime` reads, empty when unreadable; nil reads this process's pid.
 	StartTicks func() string
 	// PrimeTidyShuttle stops the board-tidy, describer and friction reflection agents of a beam with no worktree.
@@ -136,7 +142,7 @@ type Deps struct {
 	// SpawnPass runs `lym batten run <slug>` with the hidden continue and no-reopen flags as asked.
 	// It runs the pass in this process on a goroutine of its own, as the verb runs in the prime's anchor, logged at Info.
 	// The pass registers itself in `internal/runproc`, so dobby registers nothing; the channel delivers the exit once.
-	// A panic of the pass ends that pass alone.
+	// A panic of the pass, or of a goroutine it started, ends that pass alone with PassExitPanicked.
 	SpawnPass func(slug string, continuePass, noReopen bool) (<-chan PassExit, error)
 	// ResumePass starts the resume pass of the parked run slug.
 	// That is a full pass that reopens the run's window, with the hidden flag that sets the park aside.
@@ -675,10 +681,17 @@ type daemon struct {
 	// archiveTagExpiry delivers the outcome of the expiry in flight, nil when none is; the failures field guards its step.
 	archiveTagExpiry         <-chan archiveTagExpiryOutcome
 	archiveTagExpiryFailures logger.Episode
-	// passesHeld reports that the tick starts no pass, since a replaced binary's re-exec waits for the passes in flight.
+	// passesHeld reports that the tick starts no pass, since a re-exec waits for the passes in flight:
+	// a replaced binary's, or the one a panicked pass owes.
 	// reexecFailed reports that a re-exec failed, after which a replaced binary holds no pass in this process.
 	passesHeld   bool
 	reexecFailed bool
+	// reexecOwed reports that a pass panicked in this process image, so the dobby owes a re-exec once no pass is in flight.
+	reexecOwed bool
+	// panickedHere holds the slugs whose pass panicked in this process image, whose goroutines may still run.
+	panickedHere map[string]bool
+	// panicHalted holds the slugs a panicked pass halts, as the tick's pass step read them.
+	panicHalted map[string]bool
 	// heldExits holds, by slug, the exit of a pass whose run's next pass a hold refused, until that run is given a pass.
 	heldExits map[string]passEnd
 }
@@ -815,18 +828,7 @@ func (d *daemon) loop(ctx context.Context, events <-chan struct{}) error {
 		}
 		d.rememberKeptAgents(keptTidy, keptDescribe, readErr)
 
-		// A re-exec would cut a teardown, a build cache trim, a board squash, an archive tag expiry or a pass in flight short,
-		// so the check waits for each to end.
-		if d.teardown == nil && d.cacheTrim == nil && d.boltSquash == nil && d.archiveTagExpiry == nil && len(d.flights) == 0 {
-			d.deps.CheckBinary(
-				func() { d.logOwn(d.deps.Now(), "re-exec onto the changed lym binary") },
-				func(err error) {
-					d.reexecFailed = true
-					d.logOwn(d.deps.Now(), fmt.Sprintf("re-exec failed: %v; the dobby keeps running", err))
-					d.post(ctx, fmt.Sprintf("%s: the dobby could not re-exec onto the changed lym binary: %v; it keeps running on the old binary; way forward: fix the binary, then run lym beam stop and lym beam start", d.geom.WorktreeName, err))
-				},
-			)
-		}
+		d.reexecWhenIdle(ctx)
 
 		wait = nextWait(wait, d.inFlight, woke)
 		if wait == 0 {
@@ -837,6 +839,28 @@ func (d *daemon) loop(ctx context.Context, events <-chan struct{}) error {
 	}
 	d.logOwn(d.deps.Now(), "stop: the context ended")
 	return nil
+}
+
+// reexecWhenIdle re-execs the dobby once nothing a re-exec would cut short is in flight:
+// a teardown, a build cache trim, a board squash, an archive tag expiry or a pass.
+// It re-execs at once when a panicked pass owes it; the goroutines of that pass count as no flight.
+// Otherwise it re-execs only through the binary check onto a changed binary.
+func (d *daemon) reexecWhenIdle(ctx context.Context) {
+	if d.teardown != nil || d.cacheTrim != nil || d.boltSquash != nil || d.archiveTagExpiry != nil || len(d.flights) != 0 {
+		return
+	}
+	if d.reexecOwed {
+		d.reexecForPanic(ctx)
+		return
+	}
+	d.deps.CheckBinary(
+		func() { d.logOwn(d.deps.Now(), "re-exec onto the changed lym binary") },
+		func(err error) {
+			d.reexecFailed = true
+			d.logOwn(d.deps.Now(), fmt.Sprintf("re-exec failed: %v; the dobby keeps running", err))
+			d.post(ctx, fmt.Sprintf("%s: the dobby could not re-exec onto the changed lym binary: %v; it keeps running on the old binary; way forward: fix the binary, then run lym beam stop and lym beam start", d.geom.WorktreeName, err))
+		},
+	)
 }
 
 // standingMove returns the path of the first anchor-move record of the geometry that exists, empty when none does.
@@ -871,11 +895,12 @@ func (d *daemon) standingMove() string {
 // While it stands owed the tick holds the scheduling and the landing step as under an anchor change.
 // The push summary runs whatever else is held, bar an anchor change, since an unreachable origin holds the catch-up.
 // A replaced binary holds every pass, a task's first and a parked run's resume included, until the re-exec.
+// So does a pass that panicked in this process image.
 func (d *daemon) tick(ctx context.Context, now time.Time) error {
 	if d.deps.TickStarts != nil {
 		d.deps.TickStarts()
 	}
-	d.passesHeld = d.deps.BinaryReplaced != nil && !d.reexecFailed && d.deps.BinaryReplaced()
+	d.passesHeld = d.reexecOwed || d.deps.BinaryReplaced != nil && !d.reexecFailed && d.deps.BinaryReplaced()
 	d.sleepWatch.Observe(now, d.deps.Awake())
 	seen := d.sleepWatch.Sleeps()
 	err := UpdateState(d.geom.StatePath, func(s *State) error {
