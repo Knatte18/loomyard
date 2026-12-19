@@ -2,8 +2,8 @@
 // A pass that exits PassExitPanicked may leave file locks held that only the end of the process image frees.
 // The dobby then marks its run halted in RunState.PassPanic.
 // It re-execs through Deps.Reexec once no other pass is in flight; no pass starts till then.
-// The halt holds against every trigger, a parked run's resume included,
-// until batten's status file is written past the baseline a later image records.
+// The halt holds against every trigger, a parked run's resume included.
+// It lifts once batten's status file is written past the baseline a later image records.
 
 package dobbyengine
 
