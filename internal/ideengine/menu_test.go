@@ -59,22 +59,12 @@ func newTestGitRepoWithWorktrees(t *testing.T) (string, string) {
 	return container, mainWorktreePath
 }
 
-// addChildWorktree adds a worktree named name next to the main one, with a _lym directory when withLym is set.
-// It removes the worktree and its branch when the test ends.
-func addChildWorktree(t *testing.T, container, mainWorktreePath, name string, withLym bool) {
+// addChildWorktree adds a worktree named name next to the main one, on a branch of its own.
+// It goes with the test's temp directory, so it needs no removal.
+func addChildWorktree(t *testing.T, container, mainWorktreePath, name string) {
 	t.Helper()
 
-	childPath := filepath.Join(container, name)
-	mustRunMenu(t, mainWorktreePath, "git", "worktree", "add", "-b", name+"-branch", childPath)
-	t.Cleanup(func() {
-		mustRunMenu(t, mainWorktreePath, "git", "worktree", "remove", "--force", childPath)
-		mustRunMenu(t, mainWorktreePath, "git", "branch", "-D", name+"-branch")
-	})
-	if withLym {
-		if err := os.MkdirAll(filepath.Join(childPath, lymdirs.LymDirName), 0o755); err != nil {
-			t.Fatalf("failed to create %s _lym: %v", name, err)
-		}
-	}
+	mustRunMenu(t, mainWorktreePath, "git", "worktree", "add", "-b", name+"-branch", filepath.Join(container, name))
 }
 
 // writeBoard writes the board config and a board.json holding the comma-joined entriesJSON under the hub at container.
@@ -101,12 +91,10 @@ func writeBoard(t *testing.T, container, entriesJSON string) {
 	}
 }
 
-// TestMenuScenario drives `Menu` over one git repo in steps.
+// TestMenuScenario drives `Menu` over one git repo in steps, each building on the worktrees the steps before it left.
 // The first step expects a hard error while no board config exists.
 // Once a board is written, the later steps check worktree discovery and numeric selection.
-// Discovery excludes main and requires a `_lym/` directory.
-// Each step adds the child worktrees it needs and removes them on cleanup.
-// The board config written after the first step stays for the rest.
+// Discovery excludes main and requires a `_lym/` directory, at the root or at the worktree's own anchor.
 // It runs serially: it sets `BOARD_SKIP_GIT` in the process environment and swaps the package-level `CodeLauncher`.
 func TestMenuScenario(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -114,6 +102,13 @@ func TestMenuScenario(t *testing.T) {
 
 	container, mainWorktreePath := newTestGitRepoWithWorktrees(t)
 	layout := &lymcwd.Location{HubPath: container, WorktreeName: filepath.Base(mainWorktreePath), AnchorRel: "."}
+	var launched []string
+	originalLauncher := CodeLauncher
+	t.Cleanup(func() { CodeLauncher = originalLauncher })
+	CodeLauncher = func(path string, _ ...string) error {
+		launched = append(launched, path)
+		return nil
+	}
 
 	if !t.Run("hard error on missing board", func(t *testing.T) {
 		var out bytes.Buffer
@@ -134,7 +129,7 @@ func TestMenuScenario(t *testing.T) {
 	writeBoard(t, container, "")
 
 	if !t.Run("requires lym dir", func(t *testing.T) {
-		addChildWorktree(t, container, mainWorktreePath, "child", false)
+		addChildWorktree(t, container, mainWorktreePath, "child")
 
 		var out bytes.Buffer
 
@@ -150,27 +145,25 @@ func TestMenuScenario(t *testing.T) {
 	}
 
 	if !t.Run("excludes main", func(t *testing.T) {
-		addChildWorktree(t, container, mainWorktreePath, "child", true)
-
-		originalLauncher := CodeLauncher
-		defer func() { CodeLauncher = originalLauncher }()
-		CodeLauncher = func(string, ...string) error { return nil }
+		if err := os.MkdirAll(filepath.Join(container, "child", lymdirs.LymDirName), 0o755); err != nil {
+			t.Fatalf("failed to create child _lym: %v", err)
+		}
 
 		var out bytes.Buffer
 
-		if err := Menu(layout, strings.NewReader("1\n"), &out); err != nil {
+		if err := Menu(layout, strings.NewReader("q\n"), &out); err != nil {
 			t.Fatalf("Menu failed: %v", err)
 		}
 
-		if output := out.String(); !strings.Contains(output, "child") {
-			t.Fatalf("expected 'child' in output, got: %q", output)
+		if output := out.String(); output != "1) child\n" {
+			t.Fatalf("Menu output = %q; want only the child listed", output)
 		}
 	}) {
 		return
 	}
 
 	if !t.Run("probes each worktree at its own anchor", func(t *testing.T) {
-		addChildWorktree(t, container, mainWorktreePath, "anchored", false)
+		addChildWorktree(t, container, mainWorktreePath, "anchored")
 		sibling := fabricengine.RecordsWorktreePath(layout, "anchored")
 		if err := os.MkdirAll(sibling, 0o755); err != nil {
 			t.Fatalf("failed to create the records sibling: %v", err)
@@ -196,17 +189,7 @@ func TestMenuScenario(t *testing.T) {
 	}
 
 	t.Run("numeric selection", func(t *testing.T) {
-		addChildWorktree(t, container, mainWorktreePath, "child1", true)
-		addChildWorktree(t, container, mainWorktreePath, "child2", true)
-		writeBoard(t, container, `{"id":0,"slug":"child1","title":"Task 1","kind":"task"},{"id":1,"slug":"child2","title":"Task 2","kind":"task"}`)
-
-		var launchCount int
-		originalLauncher := CodeLauncher
-		defer func() { CodeLauncher = originalLauncher }()
-		CodeLauncher = func(string, ...string) error {
-			launchCount++
-			return nil
-		}
+		writeBoard(t, container, `{"id":0,"slug":"anchored","title":"Task 1","kind":"task"},{"id":1,"slug":"child","title":"Task 2","kind":"task"}`)
 
 		var out bytes.Buffer
 
@@ -214,8 +197,11 @@ func TestMenuScenario(t *testing.T) {
 			t.Fatalf("Menu failed: %v", err)
 		}
 
-		if launchCount != 1 {
-			t.Fatalf("expected CodeLauncher to be called once, was called %d times", launchCount)
+		if output := out.String(); !strings.Contains(output, "2) child — Task 2") {
+			t.Errorf("Menu output = %q; want the child listed second with its board title", output)
+		}
+		if want := filepath.Join(container, "child"); len(launched) != 1 || launched[0] != want {
+			t.Errorf("CodeLauncher calls = %v; want one, for %s", launched, want)
 		}
 	})
 }

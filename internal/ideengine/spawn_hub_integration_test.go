@@ -288,11 +288,14 @@ func readOptionalFile(t *testing.T, path string) (data []byte, exists bool) {
 // An ide.yaml that fails to load fails Seed, Spawn and OpenTask, with nothing launched and no settings.json written.
 // A valid ide.yaml opens the folder beside the existing files it lists for a task.
 // A directory entry is skipped, and {beam} resolves to the prime for a task forked from it.
+// It first removes the task's .vscode directory, so the load failure's write check starts from none.
 func checkTaskSlugOpensBareFolder(t *testing.T, h *hubforge.Hub, slug string) {
 	resetPrimeEditorState(t, h)
 	l := h.Location
 	launched, opened := recordLaunches(t)
-	hubforge.AddPair(t, h, slug)
+	if err := os.RemoveAll(filepath.Join(fabricengine.WorktreePath(l, slug), l.AnchorRel, ".vscode")); err != nil {
+		t.Fatalf("remove the task's .vscode: %v", err)
+	}
 	keybindingsPath, err := KeybindingsPath()
 	if err != nil {
 		t.Fatalf("KeybindingsPath: %v", err)
@@ -371,7 +374,8 @@ func checkTaskSlugOpensBareFolder(t *testing.T, h *hubforge.Hub, slug string) {
 	}
 }
 
-// checkBeamOpensBeamWorkspace asserts that a beam seed regenerates the beam's workspace file with its workspace title,
+// checkBeamOpensBeamWorkspace marks the pair slug a beam.
+// It asserts that a beam seed regenerates the beam's workspace file with its workspace title,
 // and that it launches nothing.
 // A beam spawn regenerates that file, launches it with the beam as its first folder, and runs the window command once.
 // The spawn opens beside it, in order, the existing files the hub's ide.yaml lists for a beam.
@@ -383,7 +387,6 @@ func checkBeamOpensBeamWorkspace(t *testing.T, h *hubforge.Hub, slug string) {
 	resetPrimeEditorState(t, h)
 	l := h.Location
 	launched, opened := recordLaunches(t)
-	hubforge.AddPair(t, h, slug)
 	if marked, err := fabricengine.MarkBeam(fabricengine.NewMutations(h.Path), l, slug); err != nil || !marked {
 		t.Fatalf("MarkBeam(%q) = (%v, %v); want (true, nil)", slug, marked, err)
 	}
@@ -448,7 +451,7 @@ func checkBeamOpensBeamWorkspace(t *testing.T, h *hubforge.Hub, slug string) {
 	hubforge.AddPairWith(t, h, child, fabricengine.AddOptions{Parent: slug})
 	// The forked task is removed on cleanup, since the hub workspace check of a later step lists every pair of the hub.
 	t.Cleanup(func() {
-		if _, err := h.Topology.Remove(l, child, true, false, ""); err != nil {
+		if _, err := h.Topology.RemoveLocal(l, child, true); err != nil {
 			t.Errorf("remove the task forked from the beam: %v", err)
 		}
 	})
@@ -468,8 +471,9 @@ func checkBeamOpensBeamWorkspace(t *testing.T, h *hubforge.Hub, slug string) {
 
 // checkBeamWithoutReadableOriginOpensBareFolder asserts that Spawn returns no error,
 // and that it launches the pair's bare anchor folder and no workspace file.
+// slug is a pair an earlier step marked a beam; the check first removes the beam workspace file that step wrote.
 // It covers a marked beam whose origin record cannot be read: its records worktree's lock directory is missing.
-// It also covers a marked beam whose record is absent.
+// It also covers a marked beam whose record is absent, and leaves the record removed.
 // It also asserts a {beam} entry of ide.open_files.task opens nothing for such a pair.
 // Its parent cannot be read, so the entry opens nothing, even beside a file named ".md".
 // It restores the lock directory before returning, so later steps regenerate the hub workspace over a readable pair.
@@ -477,9 +481,8 @@ func checkBeamWithoutReadableOriginOpensBareFolder(t *testing.T, h *hubforge.Hub
 	resetPrimeEditorState(t, h)
 	l := h.Location
 	launched, opened := recordLaunches(t)
-	hubforge.AddPair(t, h, slug)
-	if marked, err := fabricengine.MarkBeam(fabricengine.NewMutations(h.Path), l, slug); err != nil || !marked {
-		t.Fatalf("MarkBeam(%q) = (%v, %v); want (true, nil)", slug, marked, err)
+	if err := os.RemoveAll(fabricengine.BeamWorkspacePath(l, slug)); err != nil {
+		t.Fatalf("remove the beam workspace an earlier step wrote: %v", err)
 	}
 	setDesktopWindowCommand(t, h)
 	installWorkspaceBuilder(t)
@@ -535,7 +538,6 @@ func checkBeamWithoutReadableOriginOpensBareFolder(t *testing.T, h *hubforge.Hub
 func checkWindowCommandFollowsALaunch(t *testing.T, h *hubforge.Hub, slug string) {
 	resetPrimeEditorState(t, h)
 	l := h.Location
-	hubforge.AddPair(t, h, slug)
 	markerPath := setDesktopWindowCommand(t, h)
 	setIDEConfig(t, h, "open_files:\n  task: [\"{beam}.md\"]\n")
 	slugAnchor := filepath.Join(fabricengine.WorktreePath(l, slug), l.AnchorRel)

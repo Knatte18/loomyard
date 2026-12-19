@@ -84,12 +84,12 @@ func assertWorktreeTasks(t *testing.T, anchorDir string) {
 	}
 }
 
-// checkTaskPairStaysClean asserts a repo with a tracked .gitignore stays clean after Spawn.
+// checkTaskPairStaysClean commits gitignore as the pair's .gitignore.
+// It asserts the pair stays clean after Spawn.
 // The .vscode/ directory is ignored through info/exclude or already ignored by the repo.
 func checkTaskPairStaysClean(t *testing.T, h *hubforge.Hub, slug, gitignore string, wantExclude bool) {
 	l := h.Location
 	launched := recordLauncher(t)
-	hubforge.AddPair(t, h, slug)
 	worktreeDir := fabricengine.WorktreePath(l, slug)
 	commitFile(t, worktreeDir, ".gitignore", gitignore)
 	excludePath := sharedExcludePath(t, worktreeDir)
@@ -124,7 +124,6 @@ func checkTaskPairStaysClean(t *testing.T, h *hubforge.Hub, slug, gitignore stri
 func checkOverwritesTasksKeepsSettings(t *testing.T, h *hubforge.Hub, slug string) {
 	l := h.Location
 	recordLauncher(t)
-	hubforge.AddPair(t, h, slug)
 	vscodeDir := filepath.Join(fabricengine.WorktreePath(l, slug), l.AnchorRel, ".vscode")
 	if err := os.MkdirAll(vscodeDir, 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
@@ -150,8 +149,12 @@ func checkOverwritesTasksKeepsSettings(t *testing.T, h *hubforge.Hub, slug strin
 }
 
 // checkSkipsTrackedVSCode asserts a committed tasks.json is left alone.
-// No settings.json or exclude line is written, and the launch still happens, on a task pair and on the prime.
-// When onPrime is set, the check commits to the prime, so no later step may rely on a clean prime.
+// No settings.json or exclude line is written, and the launch still happens, on a pair and on the prime.
+// Off the prime the pair is a marked beam whose origin record an earlier step removed.
+// Spawn therefore reads it as a task and launches its bare anchor folder.
+// There the check first removes the pair's .vscode directory and commits a .gitignore that leaves .vscode/ unignored.
+// The skip, and no ignore rule, then keeps the settings.json and the exclude line out.
+// The check commits to the worktree it runs on, so no later step may rely on a clean one.
 func checkSkipsTrackedVSCode(t *testing.T, h *hubforge.Hub, slug string, onPrime bool) {
 	l := h.Location
 	launched := recordLauncher(t)
@@ -159,12 +162,16 @@ func checkSkipsTrackedVSCode(t *testing.T, h *hubforge.Hub, slug string, onPrime
 	if onPrime {
 		resetPrimeEditorState(t, h)
 		slug = prime
-	} else {
-		hubforge.AddPair(t, h, slug)
 	}
 	installWorkspaceBuilder(t)
 	worktreeDir := fabricengine.WorktreePath(l, slug)
 	anchorDir := filepath.Join(worktreeDir, l.AnchorRel)
+	if !onPrime {
+		if err := os.RemoveAll(filepath.Join(anchorDir, ".vscode")); err != nil {
+			t.Fatalf("remove the pair's .vscode: %v", err)
+		}
+		commitFile(t, worktreeDir, ".gitignore", "build/\n")
+	}
 	committed := `{"version":"2.0.0","tasks":[]}`
 	commitFile(t, worktreeDir, filepath.ToSlash(filepath.Join(l.AnchorRel, ".vscode", "tasks.json")), committed)
 	excludePath := sharedExcludePath(t, worktreeDir)
@@ -206,7 +213,6 @@ func checkSkipsTrackedVSCode(t *testing.T, h *hubforge.Hub, slug string, onPrime
 func checkPrimeNameFailureOpensBareFolder(t *testing.T, h *hubforge.Hub, slug string) {
 	launched, opened := recordLaunches(t)
 	setIDEConfig(t, h, "open_files:\n  task: [\"{beam}.md\"]\n")
-	hubforge.AddPair(t, h, slug)
 	// The entry {beam}.md names ".md" when {beam} resolves to nothing.
 	// Writing that file makes a launch which opens it fail the check.
 	writeFileUnder(t, filepath.Join(fabricengine.WorktreePath(h.Location, slug), h.Location.AnchorRel), ".md")
