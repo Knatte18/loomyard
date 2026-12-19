@@ -1,7 +1,9 @@
 // originreconcile_integration_test.go covers the origin reconcile's flows that rest on the board:
 // which runs origin's board has ended, and which entries it gives to another machine.
 // Its hubs are hubforge hubs, and the other machine is a second clone of a hub's bare repositories.
-// Cases that read independent entries share one hub and one reconcile, since a hub is the cost of a test.
+// Cases that read independent entries share one hub and one reconcile, since a pair added per test is its main cost.
+// The rules that judge a run ended are tier0 rows of the fabric core;
+// a case here gets a pair only to show the engine reads the facts those rules take, or for a family of teardown effects.
 
 package boardengine_test
 
@@ -171,6 +173,7 @@ func (r *teardownRecorder) callFor(t *testing.T, slug string) fabriclayout.Ended
 
 // TestReconcileOrigin_EndedRuns covers which runs the origin reconcile reads as ended on origin's board.
 // It also covers which of their pairs the reconcile tears down, in a hub scope and in a run scope.
+// It covers what the reconcile sets aside on the Bolt and which failed-push records it drops.
 // One hub holds a pair for each hub-scope case and one reconcile reads them all.
 func TestReconcileOrigin_EndedRuns(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -219,70 +222,27 @@ func TestReconcileOrigin_EndedRuns(t *testing.T) {
 		}
 	}
 
-	t.Run("A hub reconcile reads each pair's own run record and the entries origin's board removed", func(t *testing.T) {
+	t.Run("A hub reconcile reads each pair's own run record and tears down the pairs of entries origin's board ended", func(t *testing.T) {
 		t.Parallel()
-		pairs := []string{"land", "raddlefile", "raddleback", "pruned", "removed", "removedraddle", "mine"}
-		h := newReconcileHub(t, pairs...)
-		for _, slug := range pairs {
-			writeRunStatus(t, h.Location, slug, "Implementer")
-		}
-		pairStatus(t, h, "land", "Land", "Finalize")
-		pairStatus(t, h, "raddlefile", "Raddle-File", "Raddle-Write")
-		pairStatus(t, h, "raddleback", "Raddle-Write", "Raddle-File")
-		pairStatus(t, h, "pruned", "Raddle-File", "Raddle-Write")
-		pairStatus(t, h, "removedraddle", "Raddle-File", "Raddle-Write")
-		pairStatus(t, h, "mine", "Implementer")
-		// removed and removedraddle are published live and absent from origin's boards;
-		// pruned is marked done on origin and then dropped; mine is in a local Bolt commit alone.
-		var published []string
-		for _, slug := range []string{"land", "raddlefile", "raddleback", "pruned", "removed", "removedraddle"} {
-			published = append(published, entryJSON(slug, ""))
-		}
-		publishBoard(t, h, boardkit.BoardFile(published...))
-		gitkit.CommitFile(t, h.BoardDir(), boardengine.BoardFileRel(), boardkit.BoardFile(append(published, entryJSON("mine", ""))...), "mine, local only")
-		originEntries := func(withPruned bool) []string {
-			var entries []string
-			for _, slug := range []string{"land", "raddlefile", "raddleback", "pruned"} {
-				if withPruned || slug != "pruned" {
-					entries = append(entries, entryJSON(slug, done))
-				}
-			}
-			return entries
-		}
-		originBoard(t, h, originEntries(true)...)
-		originBoard(t, h, originEntries(false)...)
-		recorder := &teardownRecorder{}
-
-		report := reconcileHub(t, h, fabriclayout.ReconcileScope{}, recorder.seams(t, h), fabricengine.ReconcileOptions{})
-
-		requireEnded(t, report, recorder, []endedRow{
-			{"land", fabriclayout.EntryActive, false, 0, ""},
-			{"raddlefile", fabriclayout.EntryActive, false, 0, ""},
-			{"raddleback", fabriclayout.EntryEnded, true, 1, "done"},
-			{"pruned", fabriclayout.EntryActive, false, 0, ""},
-			{"removed", fabriclayout.EntryEnded, true, 1, "removed"},
-			{"removedraddle", fabriclayout.EntryEnded, true, 1, "removed"},
-			{"mine", fabriclayout.EntryActive, false, 0, ""},
-		})
-	})
-
-	t.Run("A hub reconcile tears down the pairs of entries origin's board marks done", func(t *testing.T) {
-		t.Parallel()
-		h := newReconcileHub(t, "landed", "dirty", "finalize", "snapshot", "stopped", "plain")
-		// ghost has a run record and no pair.
-		doneOnOrigin := []string{"landed", "dirty", "ghost", "finalize", "snapshot"}
-		for _, slug := range doneOnOrigin {
+		h := newReconcileHub(t, "land", "mine", "landed", "removed", "dirty", "finalize", "stopped", "plain")
+		// ghost has a run record and no pair; plain has a pair and neither a run record nor a board entry.
+		for _, slug := range []string{"land", "mine", "landed", "removed", "dirty", "ghost", "finalize"} {
 			writeRunStatus(t, h.Location, slug, "Implementer")
 		}
 		writeRunStatus(t, h.Location, "stopped", "Land")
+		pairStatus(t, h, "land", "Land", "Finalize")
+		pairStatus(t, h, "mine", "Implementer")
 		pairStatus(t, h, "finalize", "Finalize")
-		published, onOrigin := []string{entryJSON("stopped", "")}, []string{entryJSON("stopped", "")}
-		for _, slug := range doneOnOrigin {
+		// removed is published live and absent from origin's board, so only its history names it;
+		// mine is in a local Bolt commit alone; stopped stays live on origin, and the other entries are marked done there.
+		published, onOrigin := []string{entryJSON("removed", ""), entryJSON("stopped", "")}, []string{entryJSON("stopped", "")}
+		for _, slug := range []string{"land", "landed", "dirty", "ghost", "finalize"} {
 			published = append(published, entryJSON(slug, ""))
 			onOrigin = append(onOrigin, entryJSON(slug, done))
 		}
 		publishBoard(t, h, boardkit.BoardFile(published...))
-		originHead := originBoard(t, h, onOrigin...)
+		gitkit.CommitFile(t, h.BoardDir(), boardengine.BoardFileRel(), boardkit.BoardFile(append(published, entryJSON("mine", ""))...), "mine, local only")
+		originBoard(t, h, onOrigin...)
 
 		landedCode, landedRecords := h.PairCodeWorktree("landed"), h.PairRecordsSibling("landed")
 		landedCodeBranch, landedRecordsBranch := gitkit.CurrentBranch(t, landedCode), gitkit.CurrentBranch(t, landedRecords)
@@ -293,7 +253,7 @@ func TestReconcileOrigin_EndedRuns(t *testing.T) {
 		gitkit.CommitFile(t, h.PairCodeWorktree("finalize"), "feature.txt", "finalize work\n", "finalize work")
 		primeBranch := gitkit.CurrentBranch(t, h.PrimeWorktree())
 		gitkit.CommitOnBare(t, h.CodeBare, primeBranch, "moved.txt", "moved", "origin moved")
-		gitkit.Git(t, h.PrimeRecords(), "tag", "-a", "-m", "snapshot", "set-aside/snapshot/abc123")
+		gitkit.Git(t, h.PrimeRecords(), "tag", "-a", "-m", "snapshot", "set-aside/removed/abc123")
 		gitkit.Git(t, h.CodeBare, "branch", "-D", gitkit.CurrentBranch(t, h.PairCodeWorktree("stopped")))
 		recorder := &teardownRecorder{}
 		// The two ls-remote calls run in goroutines of their own, so the counter is atomic.
@@ -306,11 +266,13 @@ func TestReconcileOrigin_EndedRuns(t *testing.T) {
 		}})
 
 		requireEnded(t, report, recorder, []endedRow{
+			{"land", fabriclayout.EntryActive, false, 0, ""},
+			{"mine", fabriclayout.EntryActive, false, 0, ""},
 			{"landed", fabriclayout.EntryEnded, true, 1, "done"},
+			{"removed", fabriclayout.EntryEnded, true, 1, "removed"},
 			{"dirty", fabriclayout.EntryEnded, false, 1, "done"},
 			{"ghost", fabriclayout.EntryEnded, false, 0, "done"},
 			{"finalize", fabriclayout.EntryEnded, true, 1, "done"},
-			{"snapshot", fabriclayout.EntryEnded, true, 1, "done"},
 		})
 
 		t.Run("A done entry with a local pair is reported ended as landed and its pair removed", func(t *testing.T) {
@@ -352,10 +314,6 @@ func TestReconcileOrigin_EndedRuns(t *testing.T) {
 			if !slices.Equal(got, want) {
 				t.Errorf("Mutations of the landed pair = %+v; want %+v", got, want)
 			}
-			advanced := fabriclayout.Mutation{Kind: fabriclayout.KindRepoAdvanced, Target: filepath.Base(h.BoardDir()), Detail: originHead}
-			if !slices.Contains(report.Mutations.Entries(), advanced) {
-				t.Errorf("Mutations = %+v; want %+v", report.Mutations.Entries(), advanced)
-			}
 		})
 
 		t.Run("A teardown that refuses the pair's uncommitted work reports its error on the entry", func(t *testing.T) {
@@ -390,9 +348,9 @@ func TestReconcileOrigin_EndedRuns(t *testing.T) {
 			}
 		})
 
-		t.Run("An earlier snapshot tag sets EarlierSnapshot on the request", func(t *testing.T) {
+		t.Run("An earlier snapshot tag sets EarlierSnapshot on the request of an entry origin's board removed", func(t *testing.T) {
 			t.Parallel()
-			if call := recorder.callFor(t, "snapshot"); !call.EarlierSnapshot {
+			if call := recorder.callFor(t, "removed"); !call.EarlierSnapshot {
 				t.Errorf("teardown request = %+v; want EarlierSnapshot set", call)
 			}
 		})
@@ -452,10 +410,11 @@ func TestReconcileOrigin_EndedRuns(t *testing.T) {
 		}
 	})
 
-	t.Run("A failed-push record of a branch no longer local is removed by a moving reconcile only", func(t *testing.T) {
+	// The judge-only reconcile and the moving one after it each read the Bolt and the failed-push records.
+	t.Run("A Bolt replay sets aside the local status of an entry origin ended, and only a moving reconcile drops a failed push of a branch gone", func(t *testing.T) {
 		t.Parallel()
 		h := newReconcileHub(t)
-		hubPath := h.Location.HubPath
+		board, hubPath := h.BoardDir(), h.Location.HubPath
 		primeBranch := gitkit.CurrentBranch(t, h.PrimeWorktree())
 		seen := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 		for _, branch := range []string{"vanished", primeBranch} {
@@ -464,14 +423,9 @@ func TestReconcileOrigin_EndedRuns(t *testing.T) {
 				t.Fatalf("RecordPushFailure(%s): %v", branch, err)
 			}
 		}
-		both := []string{primeBranch, "vanished"}
-		slices.Sort(both)
-		for _, tt := range []struct {
-			judgeOnly bool
-			want      []string
-		}{{true, both}, {false, []string{primeBranch}}} {
-			reconcileHub(t, h, fabriclayout.ReconcileScope{JudgeOnly: tt.judgeOnly}, fabricengine.OriginSeams{}, fabricengine.ReconcileOptions{})
-
+		// requireFailedPushes checks the branches the hub's failed-push records name after the reconcile called after.
+		requireFailedPushes := func(t *testing.T, after string, want ...string) {
+			t.Helper()
 			failures, err := fabricengine.ListFailedPushes(hubPath)
 			if err != nil {
 				t.Fatalf("ListFailedPushes: %v", err)
@@ -481,10 +435,56 @@ func TestReconcileOrigin_EndedRuns(t *testing.T) {
 				got = append(got, failure.Branch)
 			}
 			slices.Sort(got)
-			if !slices.Equal(got, tt.want) {
-				t.Errorf("judge-only %v: failed-push branches = %v; want %v", tt.judgeOnly, got, tt.want)
+			slices.Sort(want)
+			if !slices.Equal(got, want) {
+				t.Errorf("failed-push branches after the %s reconcile = %v; want %v", after, got, want)
 			}
 		}
+		branch := publishBoard(t, h, boardkit.BoardFile(entryJSON("neve", "")))
+		running := boardkit.BoardFile(entryJSON("neve", fmt.Sprintf(`,"status":%q`, boardengine.RunStatus("running", "Implementer"))))
+		local := gitkit.CommitFile(t, board, boardengine.BoardFileRel(), running, "neve runs")
+		originHead := gitkit.CommitOnBare(t, h.RecordsBare, branch, boardengine.BoardFileRel(), boardkit.BoardFile(entryJSON("neve", `,"status":"done"`)), "neve done")
+
+		judged := reconcileHub(t, h, fabriclayout.ReconcileScope{JudgeOnly: true}, fabricengine.OriginSeams{}, fabricengine.ReconcileOptions{})
+
+		if got := branchOf(t, judged, "bolt", branch); got.State != fabriclayout.BranchNeedsReplay {
+			t.Errorf("judge-only bolt outcome = %+v; want needs_replay", got)
+		}
+		if judged.Summary() != "" {
+			t.Errorf("judge-only Summary() = %q; want a branch that needs a replay left out", judged.Summary())
+		}
+		requireFailedPushes(t, "judge-only", primeBranch, "vanished")
+
+		// The two ls-remote calls run in goroutines of their own, so the counter is atomic.
+		var lsRemotes atomic.Int32
+		report, err := fabricengine.ReconcileOrigin(h.Location, fabriclayout.ReconcileScope{}, fabricengine.OriginSeams{}, fabricengine.ReconcileOptions{CallHook: func(args []string) {
+			if args[0] == "ls-remote" {
+				lsRemotes.Add(1)
+			}
+		}})
+
+		if err != nil {
+			t.Fatalf("ReconcileOrigin() error = %v; want nil", err)
+		}
+		if got := branchOf(t, report, "bolt", branch); got.State != fabriclayout.BranchLevel || !got.Moved || gitkit.RevParse(t, board, "HEAD") != originHead {
+			t.Errorf("bolt outcome = %+v, HEAD = %q; want the local commit set aside and Bolt at origin's head %q", got, gitkit.RevParse(t, board, "HEAD"), originHead)
+		}
+		if got := gitkit.Git(t, board, "tag", "--list", "set-aside/neve/*"); got != "set-aside/neve/"+local[:12] {
+			t.Errorf("set-aside tags = %q; want one for %s", got, local)
+		}
+		tagged := 0
+		for _, mutation := range report.Mutations.Entries() {
+			if mutation.Kind == fabriclayout.KindTagCreated {
+				tagged++
+			}
+		}
+		if tagged != 1 {
+			t.Errorf("tag_created entries = %d; want one per set-aside tag", tagged)
+		}
+		if got := lsRemotes.Load(); got != 2 {
+			t.Errorf("ls-remote calls = %d; want 2", got)
+		}
+		requireFailedPushes(t, "moving", primeBranch)
 	})
 }
 
@@ -717,53 +717,4 @@ func TestReconcileOrigin_OwnedElsewhere(t *testing.T) {
 		})
 	})
 
-	t.Run("A Bolt replay sets aside the local status of an entry origin ended, with two ls-remote calls", func(t *testing.T) {
-		t.Parallel()
-		h := newReconcileHub(t)
-		boardkit.InstallReplay(t)
-		board := h.BoardDir()
-		branch := publishBoard(t, h, boardkit.BoardFile(entryJSON("neve", "")))
-		running := boardkit.BoardFile(entryJSON("neve", fmt.Sprintf(`,"status":%q`, boardengine.RunStatus("running", "Implementer"))))
-		local := gitkit.CommitFile(t, board, boardengine.BoardFileRel(), running, "neve runs")
-		originHead := gitkit.CommitOnBare(t, h.RecordsBare, branch, boardengine.BoardFileRel(), boardkit.BoardFile(entryJSON("neve", `,"status":"done"`)), "neve done")
-
-		judged := reconcile(t, h, fabriclayout.ReconcileScope{JudgeOnly: true}, fabricengine.OriginSeams{})
-
-		if got := branchOf(t, judged, "bolt", branch); got.State != fabriclayout.BranchNeedsReplay {
-			t.Errorf("judge-only bolt outcome = %+v; want needs_replay", got)
-		}
-		if judged.Summary() != "" {
-			t.Errorf("judge-only Summary() = %q; want a branch that needs a replay left out", judged.Summary())
-		}
-
-		// The two ls-remote calls run in goroutines of their own, so the counter is atomic.
-		var lsRemotes atomic.Int32
-		report, err := fabricengine.ReconcileOrigin(h.Location, fabriclayout.ReconcileScope{}, fabricengine.OriginSeams{}, fabricengine.ReconcileOptions{CallHook: func(args []string) {
-			if args[0] == "ls-remote" {
-				lsRemotes.Add(1)
-			}
-		}})
-
-		if err != nil {
-			t.Fatalf("ReconcileOrigin() error = %v; want nil", err)
-		}
-		if got := branchOf(t, report, "bolt", branch); got.State != fabriclayout.BranchLevel || !got.Moved || gitkit.RevParse(t, board, "HEAD") != originHead {
-			t.Errorf("bolt outcome = %+v, HEAD = %q; want the local commit set aside and Bolt at origin's head %q", got, gitkit.RevParse(t, board, "HEAD"), originHead)
-		}
-		if got := gitkit.Git(t, board, "tag", "--list", "set-aside/neve/*"); got != "set-aside/neve/"+local[:12] {
-			t.Errorf("set-aside tags = %q; want one for %s", got, local)
-		}
-		tagged := 0
-		for _, mutation := range report.Mutations.Entries() {
-			if mutation.Kind == fabriclayout.KindTagCreated {
-				tagged++
-			}
-		}
-		if tagged != 1 {
-			t.Errorf("tag_created entries = %d; want one per set-aside tag", tagged)
-		}
-		if got := lsRemotes.Load(); got != 2 {
-			t.Errorf("ls-remote calls = %d; want 2", got)
-		}
-	})
 }

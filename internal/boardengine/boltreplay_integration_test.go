@@ -2,7 +2,7 @@
 // The pull replays the local commits by entry through the board's replayer.
 // A commit that also changes heddle.json goes through heddle's replayer too.
 // It also drives a Bolt push over an event record both machines appended to, which the record's replayer merges.
-// Its hubs are hubforge hubs, and the other machine writes on the hub's records origin.
+// Its hubs are hubforge hubs, and the other machine writes on the hub's records origin or through a plain clone of it.
 // Scenarios that can start from the board an earlier one left share a hub and run one after another.
 
 package boardengine_test
@@ -533,28 +533,30 @@ func TestBoltReplayByEntry(t *testing.T) {
 	t.Run("ARejectedBoardPushReplaysOntoOriginInAOneRepositoryHub", func(t *testing.T) {
 		t.Parallel()
 		boardkit.InstallReplay(t)
-		first := hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{})
-		second := hubforge.CloneSecond(t, first)
-		for slug, hub := range map[string]*hubforge.Hub{"first-entry": first, "second-entry": second} {
-			board := filepath.Join(hub.BoardDir(), boardengine.BoardFileRel())
-			if err := os.WriteFile(board, []byte(pulledBoard(t, pulledEntry(slug))), 0o644); err != nil {
-				t.Fatalf("write the board of %s: %v", slug, err)
-			}
-			if _, _, err := fabricengine.NewBolt(hub.BoardDir()).Commit("board entry "+slug, fabricengine.SyncOptions{}); err != nil {
-				t.Fatalf("commit the board of %s: %v", slug, err)
-			}
-		}
-
-		if _, err := fabricengine.NewBolt(first.BoardDir()).Push(fabricengine.SyncOptions{}); err != nil {
-			t.Fatalf("first board push: %v", err)
-		}
-		if _, err := fabricengine.NewBolt(second.BoardDir()).Push(fabricengine.SyncOptions{}); err != nil {
-			t.Fatalf("second board push, which origin rejects and the replay lands: %v", err)
-		}
-
+		hub := hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{})
 		ref := fabriclayout.RecordsNamespaceRoot + fabriclayout.RecordsNamespaceHeads + fabriclayout.OneRepositoryBoardBranch
+		// The other machine is a plain clone of the one origin that writes the board's ref,
+		// so the hub's next push meets a tip it has not fetched.
+		other := filepath.Join(t.TempDir(), "other")
+		gitkit.Git(t, filepath.Dir(other), "clone", "--no-checkout", hub.CodeBare, other)
+		gitkit.Git(t, other, "fetch", "origin", ref+":refs/heads/board")
+		gitkit.Git(t, other, "checkout", "board")
+		gitkit.CommitFile(t, other, boardengine.BoardFileRel(), pulledBoard(t, pulledEntry("first-entry")), "board entry first-entry")
+		gitkit.Git(t, other, "push", "origin", "board:"+ref)
+		board := filepath.Join(hub.BoardDir(), boardengine.BoardFileRel())
+		if err := os.WriteFile(board, []byte(pulledBoard(t, pulledEntry("second-entry"))), 0o644); err != nil {
+			t.Fatalf("write the board: %v", err)
+		}
+		if _, _, err := fabricengine.NewBolt(hub.BoardDir()).Commit("board entry second-entry", fabricengine.SyncOptions{}); err != nil {
+			t.Fatalf("commit the board: %v", err)
+		}
+
+		if _, err := fabricengine.NewBolt(hub.BoardDir()).Push(fabricengine.SyncOptions{}); err != nil {
+			t.Fatalf("board push, which origin rejects and the replay lands: %v", err)
+		}
+
 		var slugs []string
-		for _, entry := range decodePulled(t, []byte(gitkit.Git(t, first.CodeBare, "show", ref+":"+boardengine.BoardFileRel()))) {
+		for _, entry := range decodePulled(t, []byte(gitkit.Git(t, hub.CodeBare, "show", ref+":"+boardengine.BoardFileRel()))) {
 			slugs = append(slugs, entry.Slug)
 		}
 		slices.Sort(slugs)
