@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
@@ -90,13 +91,16 @@ func RunPassInProcess(ctx context.Context, primeAnchor string, args []string, ou
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	panicked := make(chan any, 1)
+	// Set ahead of the log line, so the pass's own exit cannot overtake a panic that precedes it while it is logged.
+	var panicking atomic.Bool
 	ctx = gopanic.WithCatcher(ctx, func(recovered any, stack []byte) {
-		// Sent ahead of the log line, so the pass's own exit cannot overtake a panic that precedes it while it is logged.
+		panicking.Store(true)
+		// Logged ahead of the send, so the stack is written before the caller can end the process over the exit.
+		logger.Error("battencli: a pass run in process panicked", "args", args, "panic", fmt.Sprint(recovered), "stack", string(stack))
 		select {
 		case panicked <- recovered:
 		default:
 		}
-		logger.Error("battencli: a pass run in process panicked", "args", args, "panic", fmt.Sprint(recovered), "stack", string(stack))
 	})
 	c := newBattenCLI()
 	c.inProcess = &inProcessPass{ctx: ctx, stop: stop}
@@ -112,11 +116,10 @@ func RunPassInProcess(ctx context.Context, primeAnchor string, args []string, ou
 	var recovered any
 	select {
 	case code := <-exited:
-		select {
-		case recovered = <-panicked:
-		default:
+		if !panicking.Load() {
 			return code
 		}
+		recovered = <-panicked
 	case recovered = <-panicked:
 	}
 	stop()
