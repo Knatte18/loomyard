@@ -276,8 +276,23 @@ func runStepVerbsThenResume(t *testing.T, exe string, loc *lymcwd.Location, work
 			t.Errorf("lym loom resume output = %s; want status_pane naming %q", out, errStatusStrandNotReplaced)
 		}
 
+		// The spawned driver may leave the run reading running; the next resume needs it halted with no driver.
+		killGoDriver(worktree)
 		waitRunLockFree(t, loc, 20*time.Second)
 		waitRecordsIndexLockGone(t, loc, 5*time.Second)
+		for _, stale := range []string{shedrun.LoopPIDFile(loc, shedrun.SelfRunID), shedrun.LoopEnvelope(loc, shedrun.SelfRunID)} {
+			if err := os.Remove(stale); err != nil && !os.IsNotExist(err) {
+				t.Fatalf("clear stale loop record %s: %v", stale, err)
+			}
+		}
+		err = state.UpdateJSON(shedrun.StatusFile(loc, shedrun.SelfRunID), shedrun.StatusLock(loc, shedrun.SelfRunID),
+			func(st shedengine.Status, _ bool) (shedengine.Status, error) {
+				st.State = shedengine.StateBlocked
+				return st, nil
+			})
+		if err != nil {
+			t.Fatalf("leave the run halted: %v", err)
+		}
 		if _, err := eng.RemoveStrand(child.GUID, false); err != nil {
 			t.Fatalf("remove the status strand's child: %v", err)
 		}
@@ -338,10 +353,47 @@ func runLLMSeededStart(t *testing.T, exe string, loc *lymcwd.Location, worktree 
 		requireNoStatusStrandAfter(t, exe, loc, worktree, env, "shed step", "shed", "step")
 	})
 
+	t.Run("start leaves exactly one status strand", func(t *testing.T) {
+		eng := probeReedEngine(t, loc)
+		if _, err := eng.Up(); err != nil {
+			t.Fatalf("reed up: %v", err)
+		}
+		if _, err := eng.AddStrand(statusStrandAddSpec("sleep 3600", shedrun.RecipeTapestry)); err != nil {
+			t.Fatalf("add status strand: %v", err)
+		}
+		if count := statusStrandCount(t, eng, statusStrandDisplayName); count != 1 {
+			t.Fatalf("status strands before start = %d; want 1", count)
+		}
+		// A second run in a reused pair starts over a session whose viewer turned follow off.
+		setFollow(t, eng, "off")
+
+		out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, verbSmokeTimeout, "loom", "start")
+		if err != nil {
+			t.Fatalf("lym loom start: %v; output: %s", err, out)
+		}
+
+		if count := statusStrandCount(t, eng, statusStrandDisplayName); count != 1 {
+			t.Errorf("status strands after an llm-seeded start = %d; want 1; output: %s", count, out)
+		}
+		if got := readFollow(t, eng); got != "on" {
+			t.Errorf("@lym_follow after the start = %q; want on; output: %s", got, out)
+		}
+		// The providerless driver launch leaves no live agent, so the relevant window is the overview holding the status strand.
+		if got, want := windowID(t, eng, "="+eng.SessionName()+":"), windowID(t, eng, statusStrandPane(t, eng)); got != want {
+			t.Errorf("current window after the start = %s; want the status strand's window %s; output: %s", got, want, out)
+		}
+	})
+
 	t.Run("start replaces an older status strand and leaves exactly one beside the runs strand", func(t *testing.T) {
 		eng := probeReedEngine(t, loc)
 		if _, err := eng.Up(); err != nil {
 			t.Fatalf("reed up: %v", err)
+		}
+		// The status strand the start above left makes room for the older build's.
+		for _, left := range statusStrands(t, eng) {
+			if _, err := eng.RemoveStrand(left.GUID, false); err != nil {
+				t.Fatalf("remove the status strand the earlier start left: %v", err)
+			}
 		}
 		runsSpec := reedengine.AddSpec{
 			NameOverride: orchcli.RunsStrandName,
@@ -391,10 +443,6 @@ func runLLMSeededStart(t *testing.T, exe string, loc *lymcwd.Location, worktree 
 		}
 		statusPane := statusStrandPane(t, eng)
 		statusWindow := windowID(t, eng, statusPane)
-		// The providerless driver launch leaves no live agent, so the relevant window is the overview holding the status strand.
-		if got := windowID(t, eng, "="+eng.SessionName()+":"); got != statusWindow {
-			t.Errorf("current window after the start = %s; want the status strand's window %s; output: %s", got, statusWindow, out)
-		}
 		runsPane := strandPane(t, eng, orchcli.RunsStrandName)
 		if statusWindow == windowID(t, eng, runsPane) {
 			t.Errorf("status strand window = %s, the runs strand's window; want a window of its own; output: %s", statusWindow, out)

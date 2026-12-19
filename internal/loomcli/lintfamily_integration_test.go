@@ -208,7 +208,7 @@ func lintStepParentMerge(t *testing.T) {
 	commitOverview(0, parentGrowth+secondParentGrowth)
 	git("checkout", "-q", "work")
 	git("merge", "-q", "--no-edit", "main")
-	writeOverview(t, dir, lintTwoSidedOverview(branchGrowth+laterGrowth, parentGrowth))
+	writeOverview(t, dir, lintTwoSidedOverview(branchGrowth+laterGrowth, parentGrowth+secondParentGrowth))
 
 	c := &loomCLI{env: shedrecipe.Env{WorktreeRoot: dir}}
 	var out bytes.Buffer
@@ -240,8 +240,12 @@ func lintTwoSidedOverview(branchGrowth, parentGrowth int) string {
 // lintStepTestTiers lints one repository with an uncommitted break and against a base git cannot read.
 func lintStepTestTiers(t *testing.T) {
 	dir := t.TempDir()
-	gitkit.Git(t, dir, "init", "-q")
-	gitkit.Git(t, dir, "commit", "-q", "--allow-empty", "-m", "base")
+	git := func(args ...string) {
+		t.Helper()
+		gitkit.Git(t, dir, args...)
+	}
+	git("init", "-q")
+	git("commit", "-q", "--allow-empty", "-m", "base")
 
 	c := &loomCLI{env: shedrecipe.Env{WorktreeRoot: dir}}
 	lint := func(t *testing.T, args ...string) (int, envelope.Envelope) {
