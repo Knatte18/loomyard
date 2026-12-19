@@ -55,7 +55,7 @@
 //
 // After the last batch, the plan-level verify runs the hub's verify gate call through `verifytree.Verify`.
 // A failure is rerun once, and a pass on the rerun is flaky.
-// A run is never rerun when it judged no code or its only failures are test packages over time budget or cost baseline:
+// A run is never rerun when it judged no code or its only failures are test packages over time, cost or test count:
 // it stops the row with no fixer, and so does the batch gate.
 // A rerun that passes a failure beside budget findings stops the row on those findings alone.
 // It first drops the call's verified-tree entry, so the verify runs again after the stop.

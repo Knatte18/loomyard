@@ -77,14 +77,14 @@ func TestVerifyFailureFindings(t *testing.T) {
 		{
 			name:    "a budget-only result names the packages and the way forward of cutting their tests",
 			result:  verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, BudgetFindings: "example.com/mod/slow"},
-			want:    []string{"over their time budget or their cost baseline: example.com/mod/slow", "the run stops here", "cut each named package's tests"},
+			want:    []string{"over their time budget, their cost baseline or their merge base's test count: example.com/mod/slow", "the run stops here", "cut each named package's tests"},
 			wantNot: []string{"failed with exit code", "crashed", "timed out"},
 		},
 		{
 			name:   "a budget-only result with finding lines names each package's measured counts before the way forward",
 			result: verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, BudgetFindings: "example.com/mod/slow"},
 			log:    "ok  \texample.com/mod/a\t0.1s\n  gate test: budget finding: tier0 example.com/mod/slow rose past its cost baseline on host-a: git calls 2845 over a baseline of 2194 and 2400 allowed; way forward: cut its tests\n  gate test: budget finding: tier0 example.com/mod/slow rose past its cost baseline on host-a: git calls 2845 over a baseline of 2194 and 2400 allowed; way forward: cut its tests\nlast line\n",
-			want:   []string{"cost baseline: example.com/mod/slow; tier0 example.com/mod/slow rose past its cost baseline on host-a: git calls 2845 over a baseline of 2194 and 2400 allowed. No rerun or fixer mends it"},
+			want:   []string{"test count: example.com/mod/slow; tier0 example.com/mod/slow rose past its cost baseline on host-a: git calls 2845 over a baseline of 2194 and 2400 allowed. No rerun or fixer mends it"},
 		},
 		{
 			name:    "budget findings beside another failure name its exit code as before",

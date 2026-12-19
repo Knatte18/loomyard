@@ -158,7 +158,7 @@
 // A newer build may have reconciled the config during the first call.
 // A gate call that lost its prebuilt binary runs once more first too, since its tests failed on the missing binary.
 // A rerun that refuses or loses its binary again halts the same way.
-// A gate whose only failures are test packages over their time budget or cost baseline halts the same way, with no rerun:
+// A gate whose only failures are test packages over time, cost or test count halts the same way, with no rerun:
 // cutting tests to a time is the writer's design call, which the run's parent settles by sending the run back.
 // Its way forward names that call or a stated cost rise, then the goto to the halted row and the resume.
 // A run whose `beam.autonomy` is `full` takes one re-run of such a halt, as of a memory pressure stop, before that:

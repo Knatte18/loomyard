@@ -1088,7 +1088,7 @@ func (fz *Finalize) mergeAndGate(ctx context.Context, parentHandle parentMerger)
 // The attempts are read from the attempt record under the row's entry.
 // A gate whose result is a runner crash, a lost prebuilt binary or another stop that judged no code;
 // it halts with the gate's LandingStopPrefix reason, spawning no fixer and spending no attempt.
-// So does a gate whose only failures are test packages over their time budget or cost baseline.
+// So does a gate whose only failures are test packages over their time budget, cost baseline or test count.
 // A pass after the lock was taken again spends from the same attempts,
 // so a second failed verify never grants a fresh cap.
 // The fixer's whole change is judged against the size and kind caps from the entry's Baseline.

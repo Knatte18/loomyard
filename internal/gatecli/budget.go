@@ -1,6 +1,6 @@
 // budget.go holds the package time budget of a tier run.
 // It reads the policy from the call's gate config and judges each Go test package's measured time against it.
-// The cost ratchet judges the costs after it.
+// The test count check and the cost ratchet judge the packages after it.
 // It also re-runs the touched packages over their budget once and renders the budget line that closes a call.
 
 package gatecli
@@ -244,8 +244,9 @@ func (p budgetPolicy) noticeLine(run string, notice gateslot.BudgetNotice) strin
 // A result with buildFailed set beside a cause says the build the re-run needed failed.
 type budgetRerunner func(run tierRun) (tierResult, string)
 
-// checkBudget judges the package times and costs of result, the run of run whose verdict stands.
+// checkBudget judges the package times, test counts and costs of result, the run of run whose verdict stands.
 // It judges the times against the call's time budget, and the costs against the cost baselines.
+// It judges the test counts against the merge base's.
 // It runs the touched packages past either once more through rerunner, both kinds in one run.
 // A result that judged no code, a vet run and a run that measured no package are left as they are.
 func (e *execution) checkBudget(run tierRun, result tierResult, rerunner budgetRerunner) tierResult {
@@ -280,7 +281,7 @@ func (e *execution) checkBudget(run tierRun, result tierResult, rerunner budgetR
 	if !e.budget.off {
 		result = e.checkTimes(run, result, first, slow, rerun)
 	}
-	return e.checkCosts(run, result, judged, rerun)
+	return e.checkCosts(run, e.checkTestCounts(run, result), judged, rerun)
 }
 
 // checkTimes judges first, the package times of result, the run of run whose verdict stands, against the call's budget.
@@ -614,11 +615,14 @@ func (b budgetRuns) printLine(stderr io.Writer) {
 	printLine(stderr, gateslot.BudgetLine(b.packages, b.testsChanged, b.baselinesBehind, b.othersStand))
 }
 
-// findingPackages returns the packages record's time and cost findings name, in that order,
+// findingPackages returns the packages record's time, test count and cost findings name, in that order,
 // and those of its cost findings judged against a baseline whose landing the tree under test lacks.
 func findingPackages(record gateslot.RunRecord) (budget, behind []string) {
 	for _, finding := range record.BudgetFindings {
 		budget = append(budget, finding.Package)
+	}
+	for _, rise := range record.TestCountFindings {
+		budget = append(budget, rise.Package)
 	}
 	for _, overrun := range record.CostFindings {
 		budget = append(budget, overrun.Package)

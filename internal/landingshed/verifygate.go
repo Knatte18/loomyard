@@ -62,7 +62,7 @@ type verifyGate struct {
 type gateFailures struct {
 	// tests are the failed tests of the first run's report, a package to run whole included.
 	tests []gateslot.FailedTest
-	// overBudget reports whether that run also found test packages over their time budget or cost baseline.
+	// overBudget reports whether that run also found test packages over their time budget, cost baseline or test count.
 	overBudget bool
 }
 
@@ -332,7 +332,7 @@ func (g verifyGate) runMarked(ctx context.Context, producer string, site verifyt
 // It returns ("", false, nil) when the producer may proceed.
 // halting is set when the failed call's result is unjudged.
 // That is a runner crash, a memory pressure stop, a gate config refusal or a lost prebuilt binary.
-// It is also set for a budget-only result, whose only failures are test packages over time budget or cost baseline.
+// It is also set for a budget-only result, whose only failures are test packages over time budget, cost or test count.
 // The reason is then a halt reason opening with `LandingStopPrefix`,
 // and the producer halts with it instead of spawning a fixer.
 // A pass, and a skip over a tree already recorded as passed, remove a landing failure record an earlier failed call left.
@@ -515,7 +515,7 @@ func (g verifyGate) repeatsFailure(ctx context.Context, producer string, probe t
 // A dirty result returns the dirty reason.
 // halting is set when the failed call's result is unjudged.
 // That is a runner crash, a memory pressure stop, a gate config refusal or a lost prebuilt binary.
-// It is also set for a budget-only result, whose only failures are test packages over time budget or cost baseline.
+// It is also set for a budget-only result, whose only failures are test packages over time budget, cost or test count.
 // No commit of a fix mends any of them, so the reason is a halt reason opening with `LandingStopPrefix`.
 // The caller halts the row with that reason as it stands.
 func (g verifyGate) checkHead(ctx context.Context, producer string) (reason string, halting bool, err error) {
@@ -551,7 +551,7 @@ func (g verifyGate) checkHead(ctx context.Context, producer string) (reason stri
 // no change to the code mends it, and there is no commit to make.
 // A budget-only run is one too, naming the packages and the way forward.
 // That is a merge of the parent branch for a package whose baseline's landing the branch lacks.
-// Otherwise it is cutting their tests or stating a cost rise.
+// Otherwise it is cutting their tests or stating a rise.
 func (g verifyGate) headFailureReason(result verifytree.Result) string {
 	switch {
 	case result.TimedOut:
@@ -607,7 +607,7 @@ func watchdogClause(logPath string) string {
 // A budget-only run is a halt reason opening with `LandingStopPrefix` too.
 // It names the over-budget packages and the way forward.
 // That is a merge of the parent branch for a package whose baseline's landing the branch lacks.
-// Otherwise it is cutting their tests or stating a cost rise.
+// Otherwise it is cutting their tests or stating a rise.
 // That way forward closes with the goto to producer's row and the resume, which run the row's gate again.
 func (g verifyGate) verdict(result verifytree.Result, what, producer, parentBranch string) (string, error) {
 	switch result.Status {
@@ -649,7 +649,7 @@ func gotoResumeStep(row string) string {
 
 // gateHaltKind returns the landing-halt kind of a failed verify result the row halts on with no fixer.
 // Such a result judged no code, by a memory pressure stop, a gate config refusal, a runner crash or a lost binary.
-// Or its only failures are test packages over their time budget or cost baseline.
+// Or its only failures are test packages over their time budget, cost baseline or test count.
 // It returns none for any other result.
 func gateHaltKind(result verifytree.Result) HaltKind {
 	switch {

@@ -120,7 +120,7 @@ type Result struct {
 	// It means a failed run's prebuilt lym binary vanished while its tests used it, so they failed whatever the code.
 	PrebuiltLost bool
 	// BudgetFindings names, joined by ", ", the test packages over budget that the failed command's log finds.
-	// Those are over their time budget or their cost baseline.
+	// Those are over their time budget, cost baseline or test count.
 	// It is empty when the log holds no budget line.
 	BudgetFindings string
 	// OtherFailuresStand is set when the budget line states that a test, build or other failure stands beside the findings.
@@ -170,13 +170,14 @@ func (r Result) UnjudgedAdvice() string {
 	return "when the runner crashes again, find the runtime's own fault in the output"
 }
 
-// BudgetOnly reports whether the failed command's only failures are test packages over time budget or cost baseline.
+// BudgetOnly reports whether the failed command's only failures are test packages over a budget:
+// their time budget, cost baseline or test count.
 // No rerun mends such a result and no fixer gets it:
-// cutting a package's tests, or raising its cost, is a design call for the writer, never a cold fix.
+// cutting a package's tests, or raising its cost or test count, is a design call for the writer, never a cold fix.
 func (r Result) BudgetOnly() bool { return r.BudgetFindings != "" && !r.OtherFailuresStand }
 
 // BudgetStopLead opens the words BudgetStop says, ahead of the packages it names.
-const BudgetStopLead = "only failures are test packages over their time budget or their cost baseline: "
+const BudgetStopLead = "only failures are test packages over their time budget, their cost baseline or their merge base's test count: "
 
 // BudgetStop says what stopped a budget-only result, as words that follow a possessive such as "the verify command's".
 // When the budget line states it, the words also say which of the packages' test or fixture files the change edits.
@@ -203,7 +204,7 @@ func (r Result) BudgetAdvice() string {
 }
 
 // BudgetAdviceReturning is the way forward of a budget-only result, closed by returnStep.
-// returnStep, such as "resume it", returns the run to the stopped row once the tests are cut or the cost rise is stated.
+// returnStep, such as "resume it", returns the run to the stopped row once the tests are cut or the rise is stated.
 // When the branch lacks the landing that set a named package's cost baseline, the way forward is a merge of the parent:
 // the branch may still run the costlier tests that landing replaced.
 func (r Result) BudgetAdviceReturning(returnStep string) string {
@@ -211,7 +212,7 @@ func (r Result) BudgetAdviceReturning(returnStep string) string {
 		return "send the run back to merge its parent branch, which holds the landings that set the cost baselines of " + r.BudgetBaselinesBehind + ", then " + returnStep +
 			"; cut a package's tests or state its rise only for a finding that still stands after the merge; each package's budget finding line in the output names what rose"
 	}
-	return "send the run back to cut each named package's tests to a few broad ones under PATTERN-test-speed, or, for a cost the change must raise, to state it with \"lym gate baseline raise <package> --reason <why>\", then " + returnStep + "; each package's budget finding line in the output names what rose"
+	return "send the run back to cut each named package's tests to a few broad ones under PATTERN-test-speed, to make a new test a row or an assertion of an existing table-driven test or flow, or, for a cost or a test count the change must raise, to state it with \"lym gate baseline raise <package> --reason <why>\", then " + returnStep + "; each package's budget finding line in the output names what rose"
 }
 
 // CarriedBudget returns the budget-only result a site judges in place of a rerun's pass.

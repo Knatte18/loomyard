@@ -77,7 +77,7 @@
 
 ## Testing
 
-- `PATTERN-test-speed` — Writing or running a test: via `lym gate test` by key; the lowest fitting `tiergate.Require` tier (`lymnet`: its tier check); a package within its time budget and cost baseline. (test) — [background](pattern/PATTERN-test-speed.md)
+- `PATTERN-test-speed` — Writing or running a test: via `lym gate test` by key; the lowest fitting `tiergate.Require` tier (`lymnet`: its tier check); a package within its time budget, cost baseline and merge base's test count; a new case a row, not a new test. (test) — [background](pattern/PATTERN-test-speed.md)
 - `PATTERN-test-stand-ins` — A stand-in: none for a repository module's state, records, config or output, bar `lymnet`'s contract-tested ones; an outside one is a recording, one per boundary, held by a contract test. — [background](pattern/PATTERN-test-stand-ins.md)
 - `PATTERN-test-isolation` — Test packages: hermetic git and `testmain.Main`; tmux via `tmuxkit`; shared support in one `internal/testkit/<kit>/`; hub fixtures via `hubforge`; `lymnet` uses its counterparts. (test) — [background](pattern/PATTERN-test-isolation.md)
 - `PATTERN-test-only-code` — A function only tests call lives in a `_test.go` file or test-support package; every other is reachable from a `main` package. (test) — [background](pattern/PATTERN-test-only-code.md)

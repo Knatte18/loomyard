@@ -463,12 +463,31 @@ func judgeRedFirst(exitCode int, captured string, tests []testreach.ChangedTest)
 
 // changedTestsAt returns the tests the working tree head adds or changes against the tree base.
 // changed are the worktree-relative slash paths that differ between the two.
-// It reads the `_test.go` files of each package of module that holds a changed one, in both trees.
-// The packages of the modules nested in module count, each test under its own module's import path.
+// It reads the test files testFileSets reads, each test under its own module's import path.
 func changedTestsAt(base, head sourceTree, module goModule, changed []string) ([]testreach.ChangedTest, error) {
-	modules, err := goModulesWithNested(module)
+	modules, baseFiles, headFiles, err := testFileSets(base, head, module, changed)
 	if err != nil {
 		return nil, err
+	}
+	var tests []testreach.ChangedTest
+	for i, holder := range modules {
+		changedTests, err := testreach.ChangedTests(testreachModule(holder), baseFiles[i], headFiles[i])
+		if err != nil {
+			return nil, err
+		}
+		tests = append(tests, changedTests...)
+	}
+	return tests, nil
+}
+
+// testFileSets reads the `_test.go` files of each package of module that holds a changed one, in the trees base and head.
+// changed are the worktree-relative slash paths that differ between the two.
+// It returns module and the modules nested in it, and per module the files of each tree that lie in its packages,
+// so a package of a nested module counts under that module.
+func testFileSets(base, head sourceTree, module goModule, changed []string) ([]goModule, []testreach.FileSet, []testreach.FileSet, error) {
+	modules, err := goModulesWithNested(module)
+	if err != nil {
+		return nil, nil, nil, err
 	}
 	dirs := map[string]bool{}
 	for _, rel := range changed {
@@ -494,7 +513,7 @@ func changedTestsAt(base, head sourceTree, module goModule, changed []string) ([
 		}{{base, baseFiles[holder]}, {head, headFiles[holder]}} {
 			names, err := side.tree.goFiles(dir)
 			if err != nil {
-				return nil, fmt.Errorf("list the Go files of %s: %w", dir, err)
+				return nil, nil, nil, fmt.Errorf("list the Go files of %s: %w", dir, err)
 			}
 			for _, name := range names {
 				if !strings.HasSuffix(name, "_test.go") {
@@ -502,7 +521,7 @@ func changedTestsAt(base, head sourceTree, module goModule, changed []string) ([
 				}
 				data, found, err := side.tree.file(path.Join(dir, name))
 				if err != nil {
-					return nil, fmt.Errorf("read %s: %w", path.Join(dir, name), err)
+					return nil, nil, nil, fmt.Errorf("read %s: %w", path.Join(dir, name), err)
 				}
 				if found {
 					side.files[path.Join(dir, name)] = data
@@ -510,15 +529,7 @@ func changedTestsAt(base, head sourceTree, module goModule, changed []string) ([
 			}
 		}
 	}
-	var tests []testreach.ChangedTest
-	for i, holder := range modules {
-		changedTests, err := testreach.ChangedTests(testreachModule(holder), baseFiles[i], headFiles[i])
-		if err != nil {
-			return nil, err
-		}
-		tests = append(tests, changedTests...)
-	}
-	return tests, nil
+	return modules, baseFiles, headFiles, nil
 }
 
 // baseOverlay writes into dir the base's text of each changed file of module that the base's build reads.

@@ -1,4 +1,4 @@
-// Package testreach finds the test functions a diff adds or changes.
+// Package testreach finds the test functions a diff adds or changes, and counts the tests of each side's packages.
 // It runs no git: a caller hands it the file contents of each side it compares.
 //
 // Module names the Go module the files belong to, and a FileSet maps a worktree-relative slash path to a file's contents.
@@ -13,4 +13,10 @@
 // A test is changed when it is new or its declaration text differs;
 // a test only the base holds is no changed test.
 // A file that does not parse is an error naming the file.
+//
+// TestCounts counts, per package of one set, its top-level test functions and its subtest calls.
+// A subtest call is a `Run` method call with two arguments that reads as one:
+// its second is a function literal over `*testing.T` or `*testing.B`, or its receiver is a parameter of such a type.
+// Each counts once,
+// so a row added to a table-driven test leaves the count as it was, and a new test function or literal subtest raises it.
 package testreach

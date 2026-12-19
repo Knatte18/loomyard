@@ -287,7 +287,7 @@
 // accept-audit accepts the fix commits in that range.
 // A failure is rerun once and only a failure that survives the rerun goes to a fixer;
 // a hang (classifyHang) or a run that judged no code is never rerun, since neither is flakiness.
-// Nor is a run whose only failures are test packages over their time budget or cost baseline.
+// Nor is a run whose only failures are test packages over their time budget, cost baseline or test count.
 // It stops the run with no fixer, since cutting tests to a time is the writer's design call.
 // A rerun that passes a failure beside budget findings stops the run on those findings alone.
 // It first drops the command's verified-tree entry, so the reentry runs the gate again.

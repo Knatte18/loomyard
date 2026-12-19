@@ -142,16 +142,35 @@ func wholeTargets(base, fallback string) Targets {
 	return Targets{Whole: true, Fallback: fallback, Base: base}
 }
 
+// RenamedPaths maps the new path of each file renamed between base and the working tree to its old path.
+// A rename counts only once git tracks the new path, staged or committed.
+func RenamedPaths(ctx context.Context, worktree, base string) (map[string]string, error) {
+	output, err := nameStatusDiff(ctx, worktree, base)
+	if err != nil {
+		return nil, err
+	}
+	return parseRenames(output), nil
+}
+
+// nameStatusDiff returns the NUL-separated name-status diff from base to the working tree, renames detected.
+func nameStatusDiff(ctx context.Context, worktree, base string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	output, err := gitexec.Run([]string{"diff", "--name-status", "-z", "--find-renames", base}, worktree)
+	if err != nil {
+		return "", fmt.Errorf("impactset: list the files changed since %s: %w", base, err)
+	}
+	return output, nil
+}
+
 // ChangedPaths returns every path that differs between base and the working tree:
 // tracked changes, staged or not, a renamed file by both its old and new path, and untracked files that are not ignored.
 // ctx is checked before each git read.
 func ChangedPaths(ctx context.Context, worktree, base string) ([]string, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	output, err := gitexec.Run([]string{"diff", "--name-status", "-z", "--find-renames", base}, worktree)
+	output, err := nameStatusDiff(ctx, worktree, base)
 	if err != nil {
-		return nil, fmt.Errorf("impactset: list the files changed since %s: %w", base, err)
+		return nil, err
 	}
 	paths := parseChangedPaths(output)
 

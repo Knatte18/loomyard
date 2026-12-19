@@ -407,12 +407,34 @@ and the CPU time of the binary and the children it waited for, which depends on 
   read from `lym gate report`'s `package_costs`.
   It never states a target in wall seconds, which depend on the machine and its load.
 
+## A package holds to its test count
+
+As [Test economy](#test-economy) says, a fix or a new case is a row or an assertion of an existing table-driven test or flow.
+A new top-level test function comes only when no test of its package covers the area.
+The gate holds each Go test package to that by its count of tests.
+
+- A package's count is the top-level test functions and subtest calls of its `_test.go` files.
+  A subtest call is a two-argument `Run` call whose second argument is a function literal
+  taking one `*testing.T` or `*testing.B`, or whose receiver is such a parameter of an enclosing function.
+  `internal/testreach` counts both from the files' text.
+  So a table-driven test's loop counts once, however many rows it holds.
+- The baseline is the package's count at the merge base with the parent branch,
+  so a landing that cuts tests lowers it for every branch that holds the landing.
+  A moved or renamed package keeps the count of the test files renamed into it.
+- A package the change raises past its baseline fails the tier run with a test count finding,
+  in the calls the cost ratchet judges, and the finding names both counts.
+- A change that needs a new top-level test states why with `lym gate baseline raise <package>... --reason <why>`,
+  and its change description names the test.
+  The rise passes the count in that task's own calls, and on a batch's chain commit, until the task lands.
+  The rise also drops the package's cost baselines until the landing sets them again.
+
 ## Test economy
 
 The rule on which tests a change adds, keeps or merges, and what a review raises about them,
 holds for every repository and stands once, in the shipped stencil `contracts/stencils/loom/loom-fragment-test-economy.md`.
 A brief includes it by name, and a review rubric points at it, so neither restates it.
-Enforcement is review discipline, not a test.
+Review enforces it, and the gate holds its rows-over-new-tests part,
+as [A package holds to its test count](#a-package-holds-to-its-test-count) says.
 That rule wins where `scribe:testing` and `scribe:golang-testing` differ from it:
 no rule asks to cover every path, case or edge.
 This section keeps only this repository's own parts.

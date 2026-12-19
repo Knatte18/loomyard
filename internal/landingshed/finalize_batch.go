@@ -162,7 +162,7 @@ const (
 	batchGatePassed batchGateVerdict = iota
 	// batchGateUnjudged judged no code, so no run is to blame and the row halts.
 	batchGateUnjudged
-	// batchGateBudgetOnly fails only on test packages over their time budget or cost baseline.
+	// batchGateBudgetOnly fails only on test packages over their time budget, cost baseline or test count.
 	// A budget is judged over one run's own touched set, so it gives up the batch.
 	batchGateBudgetOnly
 	// batchGateBlames fails on some run's work, which a bisection finds.
@@ -417,7 +417,7 @@ func (fz *Finalize) freeLeaderLock(ctx context.Context) *ending {
 // A run whose work does not merge onto the chain gets the conflict outcome, and one whose work it holds is left out.
 // A run left out later, or a parent that moved, rebuilds and gates again, at most landing.batch_max times.
 // A failed gate is bisected to the run that fails it.
-// A gate failing only on test packages over their time budget or cost baseline gives up the batch.
+// A gate failing only on test packages over their time budget, cost baseline or test count gives up the batch.
 // That holds at the chain and in the bisection.
 // Each run then lands alone, and its own Finalize judges its own touched set.
 // A run that joins while the chain's gate is young stops it; the pass's join state says so, with a false answer.
@@ -515,7 +515,7 @@ func (fz *Finalize) leadBatch(ctx context.Context, parent parentMerger, members 
 // A failing run that is the caller's own lands nothing, and goes on to its fixer.
 // A nil ending with no lock freed is a prefix that was not landed, whose chain must be built again.
 // The runs from the failing one on are marked left out.
-// A prefix failing only on test packages over their time budget or cost baseline gives up the batch with nothing landed.
+// A prefix failing only on test packages over time budget, cost baseline or test count gives up the batch, landing none.
 // givenUp reports that.
 // A leader that holds a fixer change is the first suspect, so its own commit is gated alone first.
 func (fz *Finalize) bisectBatch(ctx context.Context, parent parentMerger, base string, chain []fabricengine.ChainCommit, members []batchMember, failed verifytree.Result, chainFailures gateFailures, notice string) (end *ending, givenUp bool) {
@@ -565,10 +565,10 @@ func (fz *Finalize) bisectBatch(ctx context.Context, parent parentMerger, base s
 	return end, false
 }
 
-// logBatchGivenUp logs that the batch gate gives up the batch on a result whose only failures are over a time budget.
+// logBatchGivenUp logs that the batch gate gives up the batch on a budget-only result.
 // A budget is judged over one run's own touched set, so the chain's result blames no run.
 func logBatchGivenUp(result verifytree.Result) {
-	logger.Info("landingshed: the batch gate's only failures are test packages over their time budget or their cost baseline, so the batch is given up and each run lands alone", "producer", finalizeName, "packages", result.BudgetFindings, "log", result.Log)
+	logger.Info("landingshed: the batch gate's only failures are test packages over their time budget, cost baseline or test count,so the batch is given up and each run lands alone", "producer", finalizeName, "packages", result.BudgetFindings, "log", result.Log)
 }
 
 // failAsCulprit takes a run whose own work fails the batch gate on base to its fixer, without gating again.

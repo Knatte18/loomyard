@@ -1,4 +1,5 @@
-// changedtests_test.go tests the finder of a diff's changed test functions over in-memory file sets.
+// changedtests_test.go tests the finder of a diff's changed test functions over in-memory file sets,
+// and the count of the tests the head's files declare per package.
 
 package testreach_test
 
@@ -17,11 +18,13 @@ func TestChangedTests(t *testing.T) {
 
 	module := testreach.Module{Dir: "/w/mod", Rel: "mod", Path: "ex.com/m"}
 	tests := []struct {
-		name    string
-		base    testreach.FileSet
-		head    testreach.FileSet
-		want    []testreach.ChangedTest
-		wantErr string
+		name string
+		base testreach.FileSet
+		head testreach.FileSet
+		want []testreach.ChangedTest
+		// wantCounts is what TestCounts returns for head.
+		wantCounts map[string]int
+		wantErr    string
 	}{
 		{
 			name: "NewTestAndChangedTestAreFoundSortedByPackageAndName",
@@ -30,27 +33,41 @@ func TestChangedTests(t *testing.T) {
 			},
 			head: testreach.FileSet{
 				"mod/sub/s_test.go": []byte("package sub\n\nfunc TestKeep(t *testing.T) {}\n\nfunc TestBody(t *testing.T) { _ = 2 }\n"),
-				"mod/a_test.go":     []byte("package p_test\n\nfunc TestFresh(t *testing.T) {}\n"),
+				"mod/a_test.go": []byte("package p_test\n\nfunc TestFresh(t *testing.T) {\n" +
+					"\tfor _, row := range []string{\"a\", \"b\", \"c\"} {\n\t\tt.Run(row, func(t *testing.T) {})\n\t}\n}\n"),
 			},
 			want: []testreach.ChangedTest{
 				{Package: "ex.com/m", File: "a_test.go", Name: "TestFresh", New: true},
 				{Package: "ex.com/m/sub", File: "s_test.go", Name: "TestBody"},
 			},
+			wantCounts: map[string]int{"ex.com/m": 2, "ex.com/m/sub": 2},
 		},
 		{
 			name: "HelpersMethodsTestMainAndLowerCaseSuffixesAreNoTests",
 			base: testreach.FileSet{},
-			head: testreach.FileSet{"mod/a_test.go": []byte("package p\n\nfunc helper() {}\n\nfunc TestMain(m *testing.M) {}\n\n" +
+			head: testreach.FileSet{"mod/a_test.go": []byte("package p\n\nfunc helper(t *testing.T) { t.Run(\"named\", check); _ = cmd.Run() }\n\n" +
+				"func TestMain(m *testing.M) {}\n\n" +
 				"func Testify(t *testing.T) {}\n\nfunc (s suite) TestOnSuite(t *testing.T) {}\n\nfunc Test(t *testing.T) {}\n\nfunc Test_x(t *testing.T) {}\n")},
 			want: []testreach.ChangedTest{
 				{Package: "ex.com/m", File: "a_test.go", Name: "Test", New: true},
 				{Package: "ex.com/m", File: "a_test.go", Name: "Test_x", New: true},
 			},
+			wantCounts: map[string]int{"ex.com/m": 3},
 		},
 		{
-			name: "TestMovedVerbatimToAnotherFileIsNotFound",
+			name: "ATwoArgumentRunCountsOnlyWhenItStartsASubtest",
 			base: testreach.FileSet{"mod/a_test.go": []byte("package p\n\nfunc TestA(t *testing.T) {}\n")},
-			head: testreach.FileSet{"mod/b_test.go": []byte("package p\n\nfunc TestA(t *testing.T) {}\n")},
+			head: testreach.FileSet{"mod/a_test.go": []byte("package p\n\nfunc TestA(t *testing.T) {\n" +
+				"\trunner.Run(args, dir)\n\ts.Run(\"literal\", func(t *testing.T) {})\n\tt.Run(\"named\", check)\n}\n\n" +
+				"func bench(b *testing.B) { func() { b.Run(\"enclosed\", body) }() }\n")},
+			want:       []testreach.ChangedTest{{Package: "ex.com/m", File: "a_test.go", Name: "TestA"}},
+			wantCounts: map[string]int{"ex.com/m": 4},
+		},
+		{
+			name:       "TestMovedVerbatimToAnotherFileIsNotFound",
+			base:       testreach.FileSet{"mod/a_test.go": []byte("package p\n\nfunc TestA(t *testing.T) {}\n")},
+			head:       testreach.FileSet{"mod/b_test.go": []byte("package p\n\nfunc TestA(t *testing.T) {}\n")},
+			wantCounts: map[string]int{"ex.com/m": 1},
 		},
 		{
 			name: "SameNameInTwoFilesIsMatchedPerFile",
@@ -62,12 +79,14 @@ func TestChangedTests(t *testing.T) {
 				"mod/x_linux_test.go": []byte("package p\n\nfunc TestPlat(t *testing.T) { _ = 10 }\n"),
 				"mod/x_other_test.go": []byte("package p\n\nfunc TestPlat(t *testing.T) { _ = 2 }\n"),
 			},
-			want: []testreach.ChangedTest{{Package: "ex.com/m", File: "x_linux_test.go", Name: "TestPlat"}},
+			want:       []testreach.ChangedTest{{Package: "ex.com/m", File: "x_linux_test.go", Name: "TestPlat"}},
+			wantCounts: map[string]int{"ex.com/m": 2},
 		},
 		{
-			name: "DeletedTestIsNotFound",
-			base: testreach.FileSet{"mod/a_test.go": []byte("package p\n\nfunc TestA(t *testing.T) {}\n")},
-			head: testreach.FileSet{"mod/a_test.go": []byte("package p\n")},
+			name:       "DeletedTestIsNotFound",
+			base:       testreach.FileSet{"mod/a_test.go": []byte("package p\n\nfunc TestA(t *testing.T) {}\n")},
+			head:       testreach.FileSet{"mod/a_test.go": []byte("package p\n")},
+			wantCounts: map[string]int{"ex.com/m": 0},
 		},
 		{
 			name: "ProductionFilesAndFilesOutsideTheModuleArePassedOver",
@@ -79,6 +98,7 @@ func TestChangedTests(t *testing.T) {
 				"mod/_hidden/h_test.go":   []byte("package h\n\nfunc TestH(t *testing.T) {}\n"),
 				"mod/.dotted/dot_test.go": []byte("package dot\n\nfunc TestDot(t *testing.T) {}\n"),
 			},
+			wantCounts: map[string]int{},
 		},
 		{
 			name:    "UnparsableTestFileIsAnErrorNamingIt",
@@ -91,17 +111,24 @@ func TestChangedTests(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			got, err := testreach.ChangedTests(module, tt.base, tt.head)
+			counts, countErr := testreach.TestCounts(module, tt.head)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-					t.Fatalf("ChangedTests() error = %v; want one naming %q", err, tt.wantErr)
+					t.Errorf("ChangedTests() error = %v; want one naming %q", err, tt.wantErr)
+				}
+				if countErr == nil || !strings.Contains(countErr.Error(), tt.wantErr) {
+					t.Errorf("TestCounts() error = %v; want one naming %q", countErr, tt.wantErr)
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("ChangedTests() error = %v; want nil", err)
+			if err != nil || countErr != nil {
+				t.Fatalf("ChangedTests() error = %v, TestCounts() error = %v; want nil", err, countErr)
 			}
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("ChangedTests() = %+v; want %+v", got, tt.want)
+			}
+			if !reflect.DeepEqual(counts, tt.wantCounts) {
+				t.Errorf("TestCounts() = %v; want %v", counts, tt.wantCounts)
 			}
 		})
 	}

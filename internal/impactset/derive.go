@@ -32,23 +32,50 @@ func AncestorBase(worktree, base string) (string, bool) {
 	return resolved, true
 }
 
-// parseChangedPaths reads `git diff --name-status -z` output: a status, then one path, or two for a rename or copy.
-func parseChangedPaths(output string) []string {
+// diffEntry is one entry of a name-status diff: its status letter and its path, or both paths of a rename or copy.
+type diffEntry struct {
+	status byte
+	paths  []string
+}
+
+// parseDiffEntries reads `git diff --name-status -z` output: a status, then one path, or two for a rename or copy.
+func parseDiffEntries(output string) []diffEntry {
 	fields := strings.Split(output, "\x00")
-	var paths []string
+	var entries []diffEntry
 	for i := 0; i < len(fields) && fields[i] != ""; {
+		status := fields[i][0]
 		pathCount := 1
-		if status := fields[i][0]; status == 'R' || status == 'C' {
+		if status == 'R' || status == 'C' {
 			pathCount = 2
 		}
 		end := i + 1 + pathCount
 		if end > len(fields) {
 			break
 		}
-		paths = append(paths, fields[i+1:end]...)
+		entries = append(entries, diffEntry{status: status, paths: fields[i+1 : end]})
 		i = end
 	}
+	return entries
+}
+
+// parseChangedPaths returns every path the entries of a name-status diff name.
+func parseChangedPaths(output string) []string {
+	var paths []string
+	for _, entry := range parseDiffEntries(output) {
+		paths = append(paths, entry.paths...)
+	}
 	return paths
+}
+
+// parseRenames maps the new path of each rename in a name-status diff to its old path.
+func parseRenames(output string) map[string]string {
+	renames := map[string]string{}
+	for _, entry := range parseDiffEntries(output) {
+		if entry.status == 'R' {
+			renames[entry.paths[1]] = entry.paths[0]
+		}
+	}
+	return renames
 }
 
 // listPackages runs `go list` under every tag over one module of the worktree and returns its packages.

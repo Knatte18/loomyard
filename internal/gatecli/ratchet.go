@@ -60,6 +60,9 @@ type ratchetPolicy struct {
 	now time.Time
 	// baselines is the record as the call read it, nil until a judgment reads it.
 	baselines *gateslot.PackageBaselines
+	// testCounts maps the import path of each package whose test files the change touches to its test counts.
+	// It is nil until the test count check reads them.
+	testCounts map[string]testCount
 }
 
 // newRatchetPolicy returns the cost ratchet of a call of request under cfg at now.

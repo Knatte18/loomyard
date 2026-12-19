@@ -173,6 +173,8 @@ type RunRecord struct {
 	SlowestTests []PackageTests `json:"slowest_tests,omitempty"`
 	// CostFindings lists the packages the run fails for rising past their cost baseline, sorted by package.
 	CostFindings []CostOverrun `json:"cost_findings,omitempty"`
+	// TestCountFindings lists the packages the run fails for holding more tests than at the merge base, sorted by package.
+	TestCountFindings []TestCountRise `json:"test_count_findings,omitempty"`
 	// CostNotices lists the packages past their cost baseline that the change under test does not touch, sorted by package.
 	CostNotices []CostOverrun `json:"cost_notices,omitempty"`
 	// CostUnconfirmed lists, sorted by package, the CPU rises of touched packages that the re-run repeated on a loaded host.

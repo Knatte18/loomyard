@@ -1,4 +1,4 @@
-// baselineraise.go implements `lym gate baseline raise`, the stated step that lifts Go test packages' cost baselines.
+// baselineraise.go implements `lym gate baseline raise`, the stated step that lifts Go test packages' baselines.
 
 package gatecli
 
@@ -25,18 +25,20 @@ import (
 func baselineCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "baseline",
-		Short: "the cost baselines of the hub's Go test packages",
+		Short: "the cost and test count baselines of the hub's Go test packages",
 		Args:  cobra.ArbitraryArgs,
 		RunE:  clihelp.GroupRunE,
 	}
 	var reason string
 	raise := &cobra.Command{
 		Use:         "raise <package>... --reason <why>",
-		Short:       "state why a change makes Go test packages costlier, so their cost baselines are set again",
+		Short:       "state why a change makes Go test packages costlier or adds tests to them, so their baselines are set again",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: fmt.Sprintf(`raise states a rise of each named Go test package's cost, named as go test -json names it, and --reason says why, such as the broad test the change adds.
+		Long: fmt.Sprintf(`raise states a rise of each named Go test package's cost or test count, named as go test -json names it, and --reason says why, such as the broad test the change adds.
 It drops the packages' cost baselines on this machine in every tier and keeps them open for the worktree's task.
-Until that task's work lands, with what its passing %s call measured, a call judges them by %s alone.
+Until that task's work lands, with what its passing %s call measured, a call judges their cost by %s alone.
+That task's own calls, and a batch's gate on its chain commit, also pass them holding more tests
+than at the merge base with the parent branch.
 A package two tasks raised stays open until both land. A rise whose task never lands lapses after %d days.
 lym gate report shows each rise with its task and reason.`,
 			gateslot.FinalizeGateKey, keyName(gateslot.PackageBudgetSecKey), int(gateslot.BaselineRaiseHold.Hours()/24)),

@@ -168,6 +168,7 @@ Do not flag any of the following as a finding:
   The test-economy rule is `{{.stencils_dir}}/loom/loom-fragment-test-economy.md`: read it before judging the diff's tests.
   A test the diff adds or changes that the rule does not admit is a finding, raised and grounded as that rule's review list says.
   On top of that list:
+  - a new top-level test function where a test of its package covers the area names that test;
   - a per-helper test names the public-surface test that already covers the helper;
   - a review-fix test added for a finding that was not a coverage gap names that finding;
   - a tautological test names the independent value it should assert;

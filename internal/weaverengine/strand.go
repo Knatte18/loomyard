@@ -171,7 +171,7 @@ func driftGateHandedToParent(gate shuttleengine.Gate, reportPath string) shuttle
 // batchGateClosure returns the gate that runs call through verifytree.Verify at each arrival.
 // A dirty tree and a failed run fail with findings the agent reads.
 // A run that judged no code fails terminally.
-// So does one whose only failures are test packages over their time budget or cost baseline.
+// So does one whose only failures are test packages over their time budget, cost baseline or test count.
 func batchGateClosure(geom Geometry, name, call string) shuttleengine.Gate {
 	paths := verifytree.NewPaths(geom.PaneCwd, geom.VerifyDir)
 	attempt := 0
@@ -208,7 +208,7 @@ func unjudgedFindings(res verifytree.Result) string {
 	return fmt.Sprintf("The verify command's %s, so no test judged the code: %s. No change to the code mends it; before it runs again, note that %s; output: %s.", res.UnjudgedStop(), res.Detail, res.UnjudgedAdvice(), res.Log)
 }
 
-// budgetFindings words a verify whose only failures are test packages over time budget or cost baseline.
+// budgetFindings words a verify whose only failures are test packages over time budget, cost baseline or test count.
 // No fixer gets such a verify.
 func budgetFindings(res verifytree.Result) string {
 	return fmt.Sprintf("The verify command's %s. No rerun or fixer mends it, so the run stops here; way forward: %s; output: %s.", res.BudgetStop(), res.BudgetAdvice(), res.Log)

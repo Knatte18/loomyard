@@ -86,6 +86,7 @@ Do not flag any of the following as a finding:
   The test-economy rule is `{{.stencils_dir}}/loom/loom-fragment-test-economy.md`: read it before judging a card's tests.
   A card that plans a test the rule does not admit is a finding, raised and grounded as that rule's review list says;
   a per-symbol test's finding names the public-surface test that covers the symbol.
+  A finding that asks a card for a test names the table-driven test or flow it extends.
   An acceptance criterion about wording in such text, whether or not its bullet opens with `Review:`, is met by the code review reading the text:
   a card plans no test for it, a card that does is a finding whose fix cuts the test, and a criterion of that kind with no planned test is never a finding.
   Before a finding relies on a claim, the plan's or the reviewer's own, that an existing scan or test already covers a wording, the reviewer reads that scan or test in the code and confirms it checks that wording;

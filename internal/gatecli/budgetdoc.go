@@ -1,5 +1,6 @@
 // budgetdoc.go holds the package documentation's sections on what a Go test package may spend:
-// the package time budget and its re-run, and the cost ratchet that holds a package to its baseline.
+// the package time budget and its re-run, the test count check that holds a package to its merge base's tests,
+// and the cost ratchet that holds a package to its baseline.
 
 // # Package time budget
 //
@@ -42,6 +43,27 @@
 // Bound: one budget re-run per tier run.
 // The budget is an upper bound in wall seconds on every machine, for a test that hangs;
 // the cost ratchet below holds a package to what it cost.
+//
+// # Test count check
+//
+// A package's test count is the top-level test functions and subtest calls its `_test.go` files declare.
+// A subtest call is a `Run` call with two arguments that reads as one:
+// its second is a function literal over `*testing.T` or `*testing.B`, or its receiver is a parameter of such a type.
+// `internal/testreach` counts both from the files' text.
+// A table-driven test's loop counts once, so a row added to it raises no count.
+// The check judges the calls and runs the cost ratchet judges, bar a guard run, after the time budget.
+// It counts, once per call, the packages whose test files the change touches.
+// The change is the diff from the merge base with the parent branch, and a package is counted in both trees.
+// A call with no parent branch counts none, and a count that does not read is logged and judges none.
+// A package with no test file at the merge base is judged against the tests of the files renamed into it,
+// so a moved or renamed package keeps its source's count.
+// A package of a tier run that declares more tests than at the merge base is a test count finding.
+// A rise of the package that the call's own task stated passes it while it holds; another task's rise does not.
+// A batch's chain commit carries other tasks' tests, so there any task's holding rise passes it.
+// Its line, `gateslot.TestCountFindingLine`, names both counts and joins the run's causes;
+// its way forward is a row or an assertion in an existing test, or a stated rise.
+// It fails the run as a budget finding does, and the closing budget line names its package too.
+// The baseline is the merge base's tree, so a landing that cuts tests lowers it for every branch that holds the landing.
 //
 // # Cost ratchet
 //
@@ -90,4 +112,5 @@
 // A run that skipped watched tests keeps nothing.
 // `lym gate baseline raise <package>... --reason <why>` is the one way up: it records the rise for the worktree's task.
 // That task's landing sets the packages' baselines again, once no other task's rise of them is left.
+// While the rise holds, the test count check passes the packages too, in that task's calls and on a batch's chain commit.
 package gatecli

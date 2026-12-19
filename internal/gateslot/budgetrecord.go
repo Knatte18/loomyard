@@ -1,5 +1,6 @@
-// budgetrecord.go holds what a tier run record keeps of the package budget and the cost ratchet:
+// budgetrecord.go holds what a tier run record keeps of the package budget, the cost ratchet and the test count check:
 // the time budget's findings and notices, the packages' measured costs and the rises past their cost baselines.
+// It holds the rises of the packages' test counts too.
 // It also holds the shape of the slowest tests a record keeps per package.
 // It renders and finds the budget line, and renders the line of one package's finding.
 
@@ -108,6 +109,15 @@ type CostOverrun struct {
 	LackedCommit string `json:"lacked_commit,omitempty"`
 }
 
+// TestCountRise is one Go test package whose test files declare more tests than they did at the merge base.
+// A count is the package's top-level test functions and subtest calls, so a row added to a table counts nothing.
+type TestCountRise struct {
+	Package string `json:"package"`
+	// Baseline is the package's count at the merge base with the parent branch, and Counted its count in the tree under test.
+	Baseline int `json:"baseline"`
+	Counted  int `json:"counted"`
+}
+
 const (
 	// CPUMeasure is the Measure of a CostRise in CPU time.
 	CPUMeasure = "CPU seconds"
@@ -143,7 +153,7 @@ const (
 	// budgetBehindClause opens the budget line's optional fourth clause.
 	// It names the packages whose cost finding was judged against a baseline a landing set that the tree under test lacks.
 	budgetBehindClause = " baselines behind: "
-	// budgetFindingPrefix opens the line of one package's budget finding, of its time or of its cost.
+	// budgetFindingPrefix opens the line of one package's budget finding, of its time, its cost or its test count.
 	budgetFindingPrefix = "gate test: budget finding: "
 	// budgetWayForward is the way forward of a time budget finding.
 	// It names no exemption, since a run's agent cannot write one.
@@ -155,14 +165,27 @@ const (
 	costMergeWayForward = "merge the parent branch, which holds that landing, into this branch and commit the merge, " +
 		"then re-run the same command; " +
 		"cut its tests or state a rise only when the finding still stands after the merge"
-	// budgetLineWayForward is the way forward of the budget line, which may name packages of both kinds of finding.
+	// testCountWayForward is the way forward of a test count finding.
+	testCountWayForward = "make each new test a row or an assertion of an existing table-driven test or flow of the package, " +
+		"as the test-economy rule asks; when no test of the package covers the new test's area, " +
+		"state why with lym gate baseline raise <package> --reason <why>, name the new test in the change description, " +
+		"then re-run the same command"
+	// budgetLineWayForward is the way forward of the budget line, which may name packages of every kind of finding.
 	budgetLineWayForward = "act on each named package's budget finding line: " +
 		"merge the parent branch first where the line says this branch lacks the landing that set its baseline, " +
 		"else cut its tests to fewer, broader ones, as PATTERN-test-speed asks, " +
-		"or, for a cost the change must raise, state why with lym gate baseline raise <package> --reason <why>"
+		"or, for a cost or a test count the change must raise, state why with lym gate baseline raise <package> --reason <why>"
 )
 
-// BudgetLine renders the budget line a gate call prints for a result holding a budget finding, of time or of cost.
+// TestCountFindingLine renders the line of rise, a test count finding in the tier run labelled run.
+// It opens as a time budget finding's line does, so every reader that drops or finds those lines treats it alike.
+func TestCountFindingLine(run string, rise TestCountRise) string {
+	return fmt.Sprintf("%s%s %s declares %d tests, past the %d it declares at the merge base with the parent branch, "+
+		"counting top-level test functions and subtest calls; way forward: %s",
+		budgetFindingPrefix, run, rise.Package, rise.Counted, rise.Baseline, testCountWayForward)
+}
+
+// BudgetLine renders the budget line a gate call prints for a result holding a finding of time, cost or test count.
 // packages are the import paths of the packages the findings name, which the line names sorted and once each.
 // testsChanged are those of packages whose test or fixture files the change edits, which the line names likewise.
 // behind are those of packages whose cost finding was judged against a baseline whose landing the tree lacks.
@@ -306,7 +329,7 @@ func budgetSource(exempt bool) string {
 }
 
 // FindBudgetFindings reads the first budget line in log.
-// A gate call prints it for every result holding a test package over its time budget or its cost baseline.
+// A gate call prints it for every result holding a test package over its time budget, cost baseline or test count.
 // It prints it with or without other failures.
 // The line opens with budgetFindingsPrefix and names the packages' import paths joined by ", ".
 // It goes on with `; other failures: none` or `; other failures: stand`.

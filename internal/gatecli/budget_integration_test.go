@@ -1,7 +1,8 @@
 // budget_integration_test.go drives `lym gate test` with a real go test tier over a hubforge hub with a task pair.
 // It covers the package time budget:
 // the re-run of a touched package over its budget, its finding and the notice of an untouched one.
-// It also covers which cost findings name a landing the branch lacks, over a hub's real branches.
+// It also covers which cost findings name a landing the branch lacks, over a hub's real branches,
+// and the test count finding of a branch that adds a test, which a stated rise lifts.
 // It spawns git, `go list` and `go test`.
 
 package gatecli
@@ -19,6 +20,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -28,7 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestCostFinding_NamesALandingTheParentHoldsAndTheBranchLacks(t *testing.T) {
+func TestBudgetFindings_OverAHubsBranches(t *testing.T) {
 	tiergate.Require(t, 1)
 	// The rows share the one hub, whose pair the last step merges.
 	t.Parallel()
@@ -127,9 +129,74 @@ func TestCostFinding_NamesALandingTheParentHoldsAndTheBranchLacks(t *testing.T) 
 		})
 	}
 
+	// The parent branch gains the package with one test that runs a table, which the merge takes into the branch.
+	const oneTest = "package a\n\nimport \"testing\"\n\nfunc TestOne(t *testing.T) {\n" +
+		"\tfor _, row := range []string{\"x\", \"y\"} {\n\t\tt.Run(row, func(t *testing.T) {})\n\t}\n}\n"
+	gitkit.CommitFile(t, prime, "go.mod", "module example.com/m\n", "a Go module")
+	gitkit.CommitFile(t, prime, "a/a_test.go", oneTest, "a package with one table test")
 	gitkit.Git(t, pair, "merge", "-q", "--no-edit", parent)
 	if lacked, _ := judge(t, landed, held, 40, 4); lacked != "" {
 		t.Errorf("LackedCommit after the merge of the parent branch = %q; want none", lacked)
+	}
+
+	gateDir := t.TempDir()
+	countFindings := func(t *testing.T, pkg string) ([]gateslot.TestCountRise, int) {
+		t.Helper()
+		request := testRequest{root: pair, stderr: io.Discard, hostLoad: func(context.Context) float64 { return 0 }}
+		e := &execution{
+			ctx: t.Context(), request: request, cfg: cfg, budget: newBudgetPolicy(cfg, request),
+			ratchet: newRatchetPolicy(cfg, request, gateDir, time.Now()), inHub: true, touched: map[string]bool{},
+			host: "neve", runLogDir: t.TempDir(), location: location, slug: hubforge.TemplatePairSlug,
+		}
+		times := measuredTimes(t, goPackageEvent(pkg, "start", "", 0, 0), goPackageEvent(pkg, "pass", "", 0, 0.5))
+		got := e.checkBudget(run, tierResult{packageTimes: times}, func(tierRun) (tierResult, string) {
+			return tierResult{packageTimes: times}, ""
+		})
+		return got.record.TestCountFindings, got.record.ExitCode
+	}
+	if err := os.Mkdir(filepath.Join(pair, "b"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitkit.Git(t, pair, "mv", "a/a_test.go", "b/a_test.go")
+	if findings, code := countFindings(t, "example.com/m/b"); len(findings) != 0 || code != 0 {
+		t.Errorf("a branch moving a package's tests: exit %d, TestCountFindings %+v; want exit 0 and none", code, findings)
+	}
+	gitkit.Git(t, pair, "mv", "b/a_test.go", "a/a_test.go")
+
+	if err := os.WriteFile(filepath.Join(pair, "a", "a_test.go"), []byte(oneTest+"\nfunc TestTwo(t *testing.T) {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wantRise := []gateslot.TestCountRise{{Package: pkg, Baseline: 2, Counted: 3}}
+	findings, code := countFindings(t, pkg)
+	if diff := cmp.Diff(wantRise, findings); diff != "" || code != 1 {
+		t.Errorf("a branch adding a test: exit %d; want 1; TestCountFindings mismatch (-want +got):\n%s", code, diff)
+	}
+	raise := func(slug string) {
+		t.Helper()
+		if err := gateslot.RaiseBaselines(gateslot.BaselinesPath(gateDir), []string{pkg}, slug, "a broad test of a new area", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raise("another-task")
+	findings, code = countFindings(t, pkg)
+	if diff := cmp.Diff(wantRise, findings); diff != "" || code != 1 {
+		t.Errorf("a branch adding a test after another task's rise: exit %d; want 1; TestCountFindings mismatch (-want +got):\n%s", code, diff)
+	}
+	branch := gitkit.CurrentBranch(t, pair)
+	gitkit.Git(t, pair, "checkout", "-q", "--detach")
+	if err := fabricengine.WriteDetachMarker(location, branch); err != nil {
+		t.Fatal(err)
+	}
+	if findings, code := countFindings(t, pkg); len(findings) != 0 || code != 0 {
+		t.Errorf("a batch's chain commit after another task's rise: exit %d, TestCountFindings %+v; want exit 0 and none", code, findings)
+	}
+	gitkit.Git(t, pair, "checkout", "-q", branch)
+	if err := fabricengine.RemoveDetachMarker(location); err != nil {
+		t.Fatal(err)
+	}
+	raise(hubforge.TemplatePairSlug)
+	if findings, code := countFindings(t, pkg); len(findings) != 0 || code != 0 {
+		t.Errorf("a branch adding a test after its stated rise: exit %d, TestCountFindings %+v; want exit 0 and none", code, findings)
 	}
 }
 

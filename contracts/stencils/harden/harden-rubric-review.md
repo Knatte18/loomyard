@@ -115,6 +115,7 @@ and the paths of the round's focus file, the charter, and of the decision record
   A case the drive found no fault in needs no test of its own, so a missing test is never a finding by itself.
   Where that test goes, which other tests a fix adds or merges and what a finding about tests names is the test-economy rule,
   `{{.stencils_dir}}/loom/loom-fragment-test-economy.md`: read it before judging tests.
+  A finding that asks for a regression test names the table-driven test or flow it extends.
 
 ## The judge
 

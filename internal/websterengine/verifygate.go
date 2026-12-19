@@ -227,7 +227,7 @@ type verifyGateSeams struct {
 // A run judged no code when its result is a crash, a pressure stop, a config refusal or a lost prebuilt binary:
 // it fails `Terminal` at once, on the first run or the rerun, naming those runs,
 // and no fixer gets it, no attempt is spent and no report is written.
-// A run whose only failures are test packages over time budget or cost baseline fails `Terminal` the same way.
+// A run whose only failures are test packages over time, cost or test count fails `Terminal` the same way.
 // Its findings name them.
 // A failure whose budget findings stand beside other failures is rerun.
 // When the rerun passes, the gate fails `Terminal` on the first run's budget findings alone.
@@ -531,7 +531,7 @@ func newVerifyGate(reportsDir string, attempts int, notes *VerifyGateNotes, fixP
 	// failBudget fails the gate terminally for res, a verify with no failure but test packages over budget.
 	// Cutting tests to meet a time is the writer's design call, so no fixer gets it and it is never rerun.
 	failBudget := func(res verifytree.Result) shuttleengine.GateResult {
-		logger.Warn("websterengine: verify gate's only failures are test packages over their time budget or cost baseline, so no fixer runs", "attempt", attempt, "packages", res.BudgetFindings, "log", res.Log)
+		logger.Warn("websterengine: verify gate's only failures are test packages over their time budget, cost baseline or test count, so no fixer runs", "attempt", attempt, "packages", res.BudgetFindings, "log", res.Log)
 		findings := fmt.Sprintf("%s: the verify command's %s. No rerun or fixer mends it, so the run stops here; way forward: %s; output: %s.", verifyGateBudgetFindingsPrefix, res.BudgetStop(), res.BudgetAdvice(), res.Log)
 		return shuttleengine.GateResult{Passed: false, Terminal: true, Findings: findings}
 	}

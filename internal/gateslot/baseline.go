@@ -113,6 +113,11 @@ func (b PackageBaselines) Holds(pkg string, now time.Time) bool {
 	return slices.ContainsFunc(b.Packages[pkg].Raise, func(raise BaselineRaise) bool { return raise.holds(now) })
 }
 
+// RaisedBy reports whether a rise the task slug stated keeps pkg's baselines open at now.
+func (b PackageBaselines) RaisedBy(pkg, slug string, now time.Time) bool {
+	return slices.ContainsFunc(b.Packages[pkg].Raise, func(raise BaselineRaise) bool { return raise.Slug == slug && raise.holds(now) })
+}
+
 // Of returns pkg's baseline in tier, and false when it has none there or a stated rise keeps it open at now.
 func (b PackageBaselines) Of(pkg string, tier int, now time.Time) (TierBaseline, bool) {
 	if b.Holds(pkg, now) {

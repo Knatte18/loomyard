@@ -12,8 +12,13 @@ A test exists for a behaviour, not for a symbol, and no two tests cover the same
 - A broad test drives a module's public surface, its exported API, a CLI verb or a file contract,
   through many behaviours, branches and refusals, and asserts what each one produces.
   An unexported helper is tested through the surface that uses it.
-- A new test function or file covers a behaviour no existing test covers.
-  Otherwise the case becomes a row in an existing table-driven test, or an assertion in an existing test of that behaviour.
+- A fix or a new case becomes a row in an existing table-driven test or flow,
+  or an assertion in an existing test of that behaviour.
+  A new top-level test function or test file comes only when no test of its package covers the area,
+  and the change description names it and that area.
+- Where the gate counts tests, a package whose top-level test functions and subtests outnumber the merge base's fails it.
+  A row added to a table counts nothing.
+  A new test the rule above admits passes once `lym gate baseline raise <package> --reason <why>` states why.
 - Many items of one kind, such as refusals, rows, verbs or keys, share one table-driven or contract-level test, never one test each,
   and that test need not hold a row for every item.
 - A case gets a test or a row of its own only when it broke before or guards something critical.
@@ -35,5 +40,7 @@ A review raises these, each naming what grounds it:
 - Narrow tests one broad test could hold are a finding that names the broad test to merge them into,
   or the test that already catches what one to drop pins.
 - A test the rule above does not admit is a finding that names the rule it breaks.
+- A finding that asks for a test names the table-driven test or flow it extends;
+  one that asks for a new top-level test function names why no test of its package covers the area.
 - A missing test for a single case, branch, refusal or key is no finding, unless that case broke before or guards something critical;
   the finding it then raises is never BLOCKING.

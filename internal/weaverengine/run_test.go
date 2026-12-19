@@ -890,7 +890,7 @@ func TestRun(t *testing.T) {
 			fx := newRunFixture(t, 1, "one")
 			fx.verify.scripts = []verifyScript{tt.script}
 
-			requireStuck(t, mustRun(t, fx), "over their time budget or their cost baseline: example.test/slow")
+			requireStuck(t, mustRun(t, fx), "over their time budget, their cost baseline or their merge base's test count: example.test/slow")
 
 			if len(fx.verify.calls) != tt.wantCalls {
 				t.Errorf("verify calls = %d; want %d", len(fx.verify.calls), tt.wantCalls)

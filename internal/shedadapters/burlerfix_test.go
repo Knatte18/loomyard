@@ -409,11 +409,12 @@ func TestBurlerFixProducer_Call_SendsDecisionFindingsToTheParent(t *testing.T) {
 func TestBurlerFixProducer_Call_GateFailedAndChangedReviewArchiveTheWholeRound(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	const budgetStopClause = "The verify command's only failures are test packages over their time budget or their cost baseline: " +
+	const budgetStopClause = "The verify command's only failures are test packages over their time budget, their cost baseline or their merge base's test count: " +
 		"github.com/Knatte18/loomyard/internal/landingshed; tier0 github.com/Knatte18/loomyard/internal/landingshed rose past its cost baseline on host-a: " +
 		"git calls 2845 over a baseline of 2194 and 2400 allowed. No rerun or fixer mends it, so the run stops here; " +
 		"way forward: send the run back to cut each named package's tests to a few broad ones under PATTERN-test-speed, " +
-		"or, for a cost the change must raise, to state it with \"lym gate baseline raise <package> --reason <why>\", " +
+		"to make a new test a row or an assertion of an existing table-driven test or flow, " +
+		"or, for a cost or a test count the change must raise, to state it with \"lym gate baseline raise <package> --reason <why>\", " +
 		"then resume it; each package's budget finding line in the output names what rose"
 	const unjudgedStopClause = "The verify command's test runner crashed in its run and its one rerun, so no test judged the code: tier1 (exit 134, SIGABRT). " +
 		"No change to the code mends it, so the run stops here; resuming it runs the gate again, " +

@@ -261,13 +261,14 @@
 // Each such line has one renderer.
 // It also has one finder.
 // A site therefore tells a runtime's crash, or a memory limit other load filled, from a failing test.
-// BudgetLine renders the budget line, which names the test packages over their time budget or their cost baseline.
+// BudgetLine renders the budget line, which names the test packages over their time budget, cost baseline or test count.
 // FindBudgetFindings finds it.
 // The line says whether another failure stands beside them, so a site tells a result whose only failures they are.
 // It also names those of them whose test or fixture files the change under test edits,
 // and those whose cost was judged against a baseline set by a landing the tree under test lacks.
-// BudgetFindingLine renders the line of one package's time finding and CostFindingLine of its cost finding;
-// both open alike, and WithoutBudgetLines drops them and the budget line.
+// BudgetFindingLine renders the line of one package's time finding and CostFindingLine of its cost finding.
+// TestCountFindingLine renders the line of its test count finding.
+// All open alike, and WithoutBudgetLines drops them and the budget line.
 //
 // # Cost baselines
 //

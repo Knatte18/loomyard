@@ -4,7 +4,8 @@
 // Its verb `card-verify` runs a plan card's `**Verify:**` line.
 // Its verb `red-first` runs the tests the worktree's diff adds or changes on the base's code.
 // It reports whether any of them failed there.
-// Its verb `baseline raise` states a rise of Go test packages' cost, the one way their cost baselines go up.
+// Its verb `baseline raise` states a rise of Go test packages' cost or test count.
+// It is the one way up for their cost baselines and for the tests a package holds past its merge base's.
 // Its verb `timed-host-rule` prints the rule on the `--host` value of the gate calls whose times a run compares.
 //
 // The module is not standalone-capable and does not go through internal/cliwire.

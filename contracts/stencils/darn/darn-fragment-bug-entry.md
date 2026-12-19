@@ -7,8 +7,11 @@
 The task's board entry is labelled `bug`, so a fix that changes code needs a test that fails before the fix.
 For such a fix, write a test that reaches the bug through code the merge base already has,
 so it fails on the merge base and passes with the fix.
-Where an existing test covers the behaviour the bug breaks, the failing case goes into that test, as a row or an assertion;
-a new test function is written only as `## Test economy` below allows.
+The failing case goes into an existing table-driven test or flow of the package, as a row or an assertion.
+A new top-level test function is written only when no test of that package covers the area,
+and the change description names it; `## Test economy` below holds the rule.
+Where the gate counts tests, it fails a package whose tests outnumber the merge base's,
+until `lym gate baseline raise <package> --reason <why>` states why.
 Once you end your turn, the row's red-first gate runs the tests your diff adds or changes once on the merge base's code.
 It fails when every one of them passes there.
 The check judges the tests by the red-first kind of the hub's language row, which decides how they run on the merge base.
