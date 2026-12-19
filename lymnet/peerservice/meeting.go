@@ -29,6 +29,18 @@ type Meeting struct {
 	Mail bool `json:"mail,omitempty"`
 }
 
+// MailMachines returns the machines of meetings that an open link carries letters to, between the orchs of both machines.
+// It is the one rule by which a reader of the record tells those machines.
+func MailMachines(meetings []Meeting) map[string]bool {
+	machines := map[string]bool{}
+	for _, meeting := range meetings {
+		if meeting.Linked && meeting.Mail {
+			machines[meeting.Machine] = true
+		}
+	}
+	return machines
+}
+
 // meetingState is the record file's content.
 type meetingState struct {
 	Meetings []Meeting `json:"meetings"`

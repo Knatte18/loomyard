@@ -1,11 +1,12 @@
-// slackbridge_test.go pins which orchs the Slack bridge lets post to another machine.
-// It pins the refusal of each other orch.
+// slackbridge_test.go pins which orchs the machine bridge lets post to another machine, over a peer link or Slack.
+// It pins the refusal of each other orch, with the Slack and peer-link steps it names.
 // It also pins which senders the bridge lets post to the hub's relay program, with whether the relay runs.
 
 package creelcli
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,6 +15,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/netdirs"
+	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/peerservice"
 )
 
 func TestSlackBridge_RelayPostReady(t *testing.T) {
@@ -93,23 +97,70 @@ func TestSlackBridge(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	const short = "ly"
+	const (
+		short = "ly"
+		// receiver is the machine every row posts to.
+		receiver = "osl"
+	)
+	linked := &peerservice.Meeting{Machine: receiver, Approves: true, Linked: true, Mail: true}
+	slackReady := slackSetup{buttonOn: true, appToken: "xapp-1", setup: true}
 	tests := []struct {
 		name  string
 		orch  string
 		beams []string
-		// buttonOn turns the orch's slack button on.
-		buttonOn bool
-		appToken string
-		setup    bool
-		wantErr  string
+		slack slackSetup
+		// meeting is the one meeting the peer service's record holds, none when nil.
+		meeting *peerservice.Meeting
+		// unreadable makes the meeting record fail to read.
+		unreadable bool
+		wantErr    []string
+		// forbid is a phrase the refusal must not hold, none when empty.
+		forbid string
 	}{
-		{"PrimeOrchWithButtonTokensAndSetupIsReady", "ly:orch", nil, true, "xapp-1", true, ""},
-		{"BeamOrchWithButtonTokensAndSetupIsReady", "ly:pay:orch", []string{"pay"}, true, "xapp-1", true, ""},
-		{"PairsOrchIsRefusedNamingTheHubsOrch", "ly:zz:orch", []string{"pay"}, true, "xapp-1", true, "ask the hub's orch or a beam's orch to post it"},
-		{"ButtonOffIsRefusedNamingTheStatusBar", "ly:orch", nil, false, "xapp-1", true, "press the button on its status bar"},
-		{"MissingAppTokenIsRefusedNamingLogin", "ly:orch", nil, true, "", true, "lym slack login"},
-		{"MissingSetupIsRefusedNamingSetup", "ly:orch", nil, true, "xapp-1", false, "lym slack setup --operator <user-id>"},
+		{name: "PrimeOrchWithButtonTokensAndSetupIsReady", orch: "ly:orch", slack: slackReady},
+		{name: "BeamOrchWithButtonTokensAndSetupIsReady", orch: "ly:pay:orch", beams: []string{"pay"}, slack: slackReady},
+		{
+			name: "PairsOrchIsRefusedNamingTheHubsOrchAndNoSlackButton", orch: "ly:zz:orch", beams: []string{"pay"}, slack: slackReady,
+			wantErr: []string{"ask the hub's orch or a beam's orch to post it"}, forbid: "slack button",
+		},
+		{
+			name: "ButtonOffWithNoMeetingIsRefusedNamingTheStatusBarAndPeerApproval", orch: "ly:orch",
+			slack:   slackSetup{appToken: "xapp-1", setup: true},
+			wantErr: []string{"press the button on its status bar", "`lym peer approve` at a terminal on each machine", "`lym peer join osl`"},
+		},
+		{
+			name: "MissingAppTokenIsRefusedNamingLogin", orch: "ly:orch", slack: slackSetup{buttonOn: true, setup: true},
+			wantErr: []string{"lym slack login"},
+		},
+		{
+			name: "MissingSetupIsRefusedNamingSetup", orch: "ly:orch", slack: slackSetup{buttonOn: true, appToken: "xapp-1"},
+			wantErr: []string{"lym slack setup --operator <user-id>"},
+		},
+		{name: "ALinkCarryingMailToTheMachineIsReadyWithNoSlackAndTheButtonOff", orch: "ly:orch", meeting: linked},
+		{name: "ALinkCarryingMailLetsABeamOrchPostWithoutSlack", orch: "ly:pay:orch", beams: []string{"pay"}, meeting: linked},
+		{
+			name: "ALinkCarryingMailLetsNoPairsOrchPost", orch: "ly:zz:orch", meeting: linked,
+			wantErr: []string{"ask the hub's orch or a beam's orch to post it"}, forbid: "slack button",
+		},
+		{
+			name: "ALinkTakingNoMailIsRefusedNamingTheLymUpdate", orch: "ly:orch",
+			meeting: &peerservice.Meeting{Machine: receiver, Approves: true, Linked: true},
+			wantErr: []string{"press the button on its status bar", "update lym on both machines", "runs `lym peer start`"},
+		},
+		{
+			name: "ALinkCarryingMailToAnotherMachineOnlyIsRefusedNamingPeerApproval", orch: "ly:orch",
+			meeting: &peerservice.Meeting{Machine: "sto", Approves: true, Linked: true, Mail: true},
+			wantErr: []string{"press the button on its status bar", "`lym peer approve` at a terminal on each machine"},
+		},
+		{
+			name: "AnApprovingMeetingNotLinkedIsRefusedNamingThePeerStarts", orch: "ly:orch",
+			meeting: &peerservice.Meeting{Machine: receiver, Approves: true},
+			wantErr: []string{"press the button on its status bar", "`lym peer approve osl` at a terminal here", "`lym peer start` there", "`not started`"},
+		},
+		{
+			name: "AnUnreadableMeetingRecordIsRefusedNamingItsError", orch: "ly:orch", unreadable: true,
+			wantErr: []string{"press the button on its status bar", "the peer link's meeting record does not read: peerservice: read the meetings"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -121,30 +172,50 @@ func TestSlackBridge(t *testing.T) {
 				SetupPath:      filepath.Join(dir, "setup.json"),
 				ForwardingPath: filepath.Join(dir, "forwarding.json"),
 			}
-			if err := slackengine.WriteCredentials(geom.TokenPath, slackengine.Credentials{BotToken: "xoxb-1", AppToken: tt.appToken, AppID: "A1"}); err != nil {
-				t.Fatalf("WriteCredentials() = %v", err)
+			if tt.slack.appToken != "" || tt.slack.setup {
+				if err := slackengine.WriteCredentials(geom.TokenPath, slackengine.Credentials{BotToken: "xoxb-1", AppToken: tt.slack.appToken, AppID: "A1"}); err != nil {
+					t.Fatalf("WriteCredentials() = %v", err)
+				}
 			}
-			if tt.setup {
+			if tt.slack.setup {
 				if err := slackengine.WriteSetup(geom.SetupPath, slackengine.Setup{OperatorID: "U1"}); err != nil {
 					t.Fatalf("WriteSetup() = %v", err)
 				}
 			}
-			if _, err := slackengine.WriteForwarding(geom.ForwardingPath, tt.orch, tt.buttonOn, time.Unix(0, 0)); err != nil {
+			if _, err := slackengine.WriteForwarding(geom.ForwardingPath, tt.orch, tt.slack.buttonOn, time.Unix(0, 0)); err != nil {
 				t.Fatalf("WriteForwarding() = %v", err)
+			}
+			peerDirs := peerengine.UserDirs(t.TempDir())
+			if tt.meeting != nil {
+				if err := peerservice.RecordMeeting(peerDirs, *tt.meeting); err != nil {
+					t.Fatalf("RecordMeeting() = %v", err)
+				}
+			}
+			if tt.unreadable {
+				// A directory where the record file belongs makes its read fail.
+				record := filepath.Join(peerDirs.State, netdirs.PeersDirName, netdirs.PeerServiceStateName)
+				if err := os.MkdirAll(record, 0o755); err != nil {
+					t.Fatalf("MkdirAll(%q) = %v", record, err)
+				}
 			}
 			bridge := &slackBridge{
 				geometry: func() (slackengine.Geometry, error) { return geom, nil },
 				beams:    func() ([]string, error) { return tt.beams, nil },
 				names:    func() (string, []string, error) { return "neve", []string{"old"}, nil },
+				peerDirs: func() (peerengine.Dirs, error) { return peerDirs, nil },
 			}
 
-			err := bridge.SendReady(tt.orch)
-			if tt.wantErr == "" {
-				if err != nil {
-					t.Errorf("SendReady(%q) = %v; want nil", tt.orch, err)
+			err := bridge.SendReady(tt.orch, receiver)
+			if len(tt.wantErr) == 0 && err != nil {
+				t.Errorf("SendReady(%q, %q) = %v; want nil", tt.orch, receiver, err)
+			}
+			for _, want := range tt.wantErr {
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("SendReady(%q, %q) = %v; want an error containing %q", tt.orch, receiver, err, want)
 				}
-			} else if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-				t.Errorf("SendReady(%q) = %v; want an error containing %q", tt.orch, err, tt.wantErr)
+			}
+			if tt.forbid != "" && err != nil && strings.Contains(err.Error(), tt.forbid) {
+				t.Errorf("SendReady(%q, %q) = %v; want an error without %q", tt.orch, receiver, err, tt.forbid)
 			}
 			if current, former, err := bridge.Names(); err != nil || current != "neve" || len(former) != 1 || former[0] != "old" {
 				t.Errorf("Names() = %q, %v, %v; want neve with the former name old", current, former, err)
@@ -156,8 +227,17 @@ func TestSlackBridge(t *testing.T) {
 		t.Parallel()
 		failure := errors.New("no geometry")
 		bridge := &slackBridge{geometry: func() (slackengine.Geometry, error) { return slackengine.Geometry{}, failure }}
-		if err := bridge.SendReady("ly:orch"); !errors.Is(err, failure) {
+		if err := bridge.SendReady("ly:orch", receiver); !errors.Is(err, failure) {
 			t.Errorf("SendReady() = %v; want the geometry's own error", err)
 		}
 	})
+}
+
+// slackSetup is what a TestSlackBridge row holds of Slack.
+// It holds the orch's button, the machine's app token and the hub's setup.
+// The zero value is a machine with no Slack at all.
+type slackSetup struct {
+	buttonOn bool
+	appToken string
+	setup    bool
 }

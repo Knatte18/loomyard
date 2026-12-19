@@ -4,7 +4,7 @@ package slackengine
 
 import (
 	"context"
-	"errors"
+	"path/filepath"
 	"time"
 
 	"github.com/Knatte18/lymnet/peerengine"
@@ -50,10 +50,10 @@ func (out *outbound) Read(ctx context.Context) (time.Duration, error) { return o
 type BridgeSender = bridgeSender
 
 // NewBridgeSender builds a bridge sender over the seams.
-// It reads no peer link until SetPeerDirs names one, so it never reads the user's own.
+// It reads an empty peer link beside the post record until SetPeerDirs names another, so it never reads the user's own.
 func NewBridgeSender(geom Geometry, mailbox Mailbox, slack SlackClient, clock Clock, keeper *ChannelKeeper) *BridgeSender {
 	sender := newBridgeSender(geom, mailbox, slack, clock, keeper)
-	sender.peerDirs = func() (peerengine.Dirs, error) { return peerengine.Dirs{}, errors.New("the test names no peer link") }
+	sender.SetPeerDirs(peerengine.UserDirs(filepath.Join(filepath.Dir(geom.BridgePostsPath), "empty-peer-link")))
 	return sender
 }
 

@@ -64,6 +64,8 @@
 // A message is written to a post record before creel settles it delivered, so no restart posts it twice.
 // The peer service's meeting record says which machines an open peer link carries mail to.
 // A message to such a machine is left to the link for two minutes after its post, and posted only if still pending then.
+// Such a link carries mail without Slack, and creel lets an orch post over it with its button off and no Slack set up;
+// the relay posts machine mail itself only for an orch whose button is on, with Slack set up.
 // The receiving creel stores a message both routes brought once.
 //
 // A channel is archived only when its orch retires, never by `lym slack stop` or a button switched off.

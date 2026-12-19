@@ -535,8 +535,12 @@
 // Only an orch strand posts to another machine, and only to an orch of it.
 // One of two carriers takes the message.
 // The peer service takes it over a link that reaches the machine, and the Slack relay otherwise.
-// The engine learns this machine's names and whether an orch may send through the told MachineBridge;
-// a daemon with a nil MachineBridge refuses such a post.
+// The engine learns this machine's names and whether an orch may send through the told MachineBridge.
+// That is the daemon's machine bridge, which every daemon `lym creel` starts has.
+// A delivery from another machine reads only this machine's names through it.
+// The hub's orch or a beam's orch sends over a link that carries mail to the machine, without Slack.
+// Otherwise it sends only with its slack button on and Slack set up.
+// A daemon with a nil MachineBridge refuses such a post.
 // Each refusal carries its own way forward and journals nothing.
 // `inject`, `interrupt`, `hold`, `release`, `forward` and `post --interrupt` refuse such a name, naming `lym creel post`.
 //

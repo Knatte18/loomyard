@@ -345,15 +345,12 @@ A strand shuttle launched with creel's hooks gets the message in full at its
 next tool call or turn end.
 Any other strand gets a typed notice or reminder and reads it with "lym creel read".
 
-With --reply <id> the text answers message <id> and goes to its sender, so no
-receiver is given. To answer mail you received, run
-lym creel post --reply <id> "<text>"; answer mail from
-EXTERNAL in your own reply text, since such a reply reaches only a waiting
-post --wait-reply. With --wait-reply the call waits for the reply, up to
+lym creel post --reply <id> "<text>" answers message <id> and goes to its
+sender, so no receiver is given. Answer mail from EXTERNAL in your own reply
+text, since such a reply reaches only a waiting post --wait-reply.
+With --wait-reply the call waits for the reply, up to
 --timeout, and exits 5 if the message returns undelivered and 1 if creel
 recorded it unanswered after chasing its holder.
-
---expect-reply marks the message as expecting a reply, as --wait-reply does.
 
 With --parent the text goes to your parent orch, so no receiver is given: from a
 pair its recorded parent's, from a beam or the prime its own, even when down.
@@ -371,8 +368,10 @@ A receiver may be a strand of another hub, by its full name from lym creel
 hubs; --interrupt is refused. The daemon delivers such a post, so --wait-reply
 may wait up to an hour, and an undeliverable one returns with a CREEL notice.
 
-A receiver may be an orch of another machine, as osl-1046::ly:orch; only an
-orch with its slack button on posts to one, and --interrupt is refused.
+A receiver may be an orch of another machine, as osl-1046::ly:orch; the hub's
+orch or a beam's orch posts to one, over a peer link that carries mail to that
+machine without Slack, and otherwise with its slack button on and Slack set up.
+--interrupt is refused.
 
 Example:
   lym creel post ly:impl "the schema changed, rebase before you go on"
@@ -470,7 +469,7 @@ Example:
 	}
 	cmd.Flags().Int64Var(&replyID, "reply", 0, "answer the message with this id instead of posting to a receiver")
 	cmd.Flags().BoolVar(&toParent, "parent", false, "post to your parent orch instead of a named receiver")
-	cmd.Flags().BoolVar(&waitReply, "wait-reply", false, "wait for the reply to the message")
+	cmd.Flags().BoolVar(&waitReply, "wait-reply", false, "wait for the reply to the message, marking it as expecting one")
 	cmd.Flags().BoolVar(&expectReply, "expect-reply", false, "mark the message as expecting a reply, without waiting for it")
 	cmd.Flags().BoolVar(&interrupt, "interrupt", false, "stop the receiver's running turn before posting")
 	cmd.Flags().DurationVar(&timeout, "timeout", 0, "give up waiting after this long, 0 for never")

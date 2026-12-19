@@ -260,15 +260,33 @@ func machineHoldWayForward(reason, machine string) string {
 	}
 	switch reason {
 	case MachineUnsettled:
-		return "ask the operator to check that this hub's slack relay runs and that a slack button of this hub is on" + holdsAgain
+		return "ask the operator to check that this hub's slack relay runs and that a slack button of this hub is on" + holdsAgain +
+			"; " + peerLinkWayForward(machine)
 	case holdPeerUnapproved:
 		return fmt.Sprintf("ask the operator to type `lym approve %s` in an orch channel of this machine%s", machine, holdsAgain)
 	case holdBridgeNameTaken, holdBridgeArchived:
 		return "act on the relay notice in your orch's Slack channel" + holdsAgain
 	case holdButtonOff:
-		return "ask the operator to turn your slack button on" + holdsAgain
+		return "ask the operator to turn your slack button on" + holdsAgain + "; " + peerLinkWayForward(machine)
 	}
 	return fmt.Sprintf("act on the relay notice for %s in your orch's Slack channel%s", reason, holdsAgain)
+}
+
+// peerLinkWayForward words the peer-link steps that carry mail to orchs of machine without Slack.
+// It is fixed text, since no meeting record is read when a message comes back,
+// so it names the step for each state the link to machine can be in.
+func peerLinkWayForward(machine string) string {
+	return fmt.Sprintf("or, over the peer link, which needs no Slack: run `lym peer join %[1]s` from a shell outside any tent, "+
+		"whose peer_service field reads `running` or `started` when this machine's peer service runs, "+
+		"and run `lym peer start` here from such a shell when it reads `not started`; "+
+		"both refuse inside a tent, so a tented orch asks the operator to run them. "+
+		"Then check with `lym peer list` that the link to %[1]s is linked and takes mail. "+
+		"When it is not linked, the operator runs `lym peer approve` at a terminal on each machine that does not yet approve the other, "+
+		"as `lym peer list` here and `lym peer join %[1]s` show, and has %[1]s on with its peer service started by `lym peer start` there. "+
+		"When it is linked but takes no mail, update lym on both machines, "+
+		"and the operator stops a peer service whose binary predates peer mail, through its unit or its process, and runs `lym peer start`. "+
+		"When it is linked and takes mail, ask the operator of %[1]s to check that the hub the address's shortname names is live there "+
+		"and its creel daemon runs", machine)
 }
 
 // SetMachineHook sets the function called when a message to another machine was journaled.

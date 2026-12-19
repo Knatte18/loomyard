@@ -1,4 +1,4 @@
-// bridge.go fakes creelengine.MachineBridge, the seam to the Slack bridge of mail across machines and the hub's relay.
+// bridge.go fakes creelengine.MachineBridge, the daemon's machine bridge for mail across machines and the hub's relay.
 
 package creelfake
 
@@ -41,8 +41,8 @@ func (b *Bridge) Names() (string, []string, error) {
 }
 
 // SendReady implements creelengine.MachineBridge.
-// It answers the error Refuse set for orch, and nil otherwise.
-func (b *Bridge) SendReady(orch string) error {
+// It answers the error Refuse set for orch, and nil otherwise, whatever the receiving machine.
+func (b *Bridge) SendReady(orch, _ string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.refused[orch]

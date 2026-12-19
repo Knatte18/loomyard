@@ -51,8 +51,9 @@ type Options struct {
 	Replaced func() bool
 	// Hubs reaches the other hubs of the machine and records this one; nil means a daemon that serves no other hub.
 	Hubs HubDirectory
-	// Bridge tells the daemon this machine's names and whether an orch may post to another machine;
-	// nil means a daemon started without the Slack bridge, which refuses such a post.
+	// Bridge is the daemon's machine bridge, which every daemon `lym creel` starts has.
+	// It tells the daemon this machine's names and whether an orch may post to another machine;
+	// nil means a daemon started without it, which refuses such a post.
 	Bridge MachineBridge
 	// RecordEvent receives one hub event draft for each post stored to the hub's Slack relay program; nil records none.
 	RecordEvent func(hubevents.Draft)

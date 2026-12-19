@@ -76,6 +76,9 @@ type Discovery struct {
 	// Nil carries none, and tells each peer so.
 	Mail MachineMail
 
+	// roundEnded, when set, is called once a round of dials has ended and the next one can start.
+	roundEnded func()
+
 	mu        sync.Mutex
 	status    tailnet.Status
 	warnings  map[string]bool
@@ -347,6 +350,9 @@ func (l *loop) dialAll(addresses []netip.Addr, again bool) {
 			if !l.redial || l.ctx.Err() != nil {
 				l.dialling, l.redial = false, false
 				l.dialMu.Unlock()
+				if d.roundEnded != nil {
+					d.roundEnded()
+				}
 				return
 			}
 			l.redial = false

@@ -52,6 +52,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/peerservice"
 )
 
 var epoch = time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
@@ -349,6 +351,7 @@ func readySlackBridge(t *testing.T, short string) *slackBridge {
 		geometry: func() (slackengine.Geometry, error) { return geom, nil },
 		beams:    func() ([]string, error) { return nil, nil },
 		names:    func() (string, []string, error) { return "neve", nil, nil },
+		peerDirs: func() (peerengine.Dirs, error) { return peerengine.UserDirs(dir), nil },
 	}
 }
 
@@ -2245,6 +2248,62 @@ func TestCreelCLI(t *testing.T) {
 		}
 		if seen["machine-delivered"]["slack_ts"] != "1760000000.000100" || seen["machine-held"]["reason"] != "peer-unapproved" {
 			t.Errorf("creel log --id %d = %v; want the delivered slack_ts and the held reason", id, seen)
+		}
+	})
+
+	t.Run("a post and a reply across machines pass the gate on a link that carries mail to the receiving machine, in a hub with no Slack", func(t *testing.T) {
+		r := newRig(t)
+		bridge := newSlackBridge(r.hub.Path)
+		bridge.names = func() (string, []string, error) { return "neve", nil, nil }
+		peerDirs := peerengine.UserDirs(t.TempDir())
+		bridge.peerDirs = func() (peerengine.Dirs, error) { return peerDirs, nil }
+		for _, meeting := range []peerservice.Meeting{
+			{Machine: "osl", Approves: true, Linked: true, Mail: true},
+			{Machine: "sto", Approves: true},
+		} {
+			if err := peerservice.RecordMeeting(peerDirs, meeting); err != nil {
+				t.Fatalf("RecordMeeting(%s) = %v", meeting.Machine, err)
+			}
+		}
+		r.bridge = bridge
+		orch := r.name("orch")
+		t.Setenv(agentname.StrandNameEnv, orch)
+		strand := creelfake.LiveStrand(orch)
+		strand.PanePID = os.Getpid()
+		r.delivery.SetStrands(strand)
+		r.delivery.SetIdle(orch, false)
+		r.startDaemon(t)
+		location, err := lymcwd.Resolve(r.cwd)
+		if err != nil {
+			t.Fatalf("Resolve(%q) = %v", r.cwd, err)
+		}
+		const slackRefusal = "press the button on its status bar"
+
+		if post := runCreel(r.cwd, "post", "osl::zz:orch", "over the link"); post.code != 0 || post.fields["id"] == nil {
+			t.Errorf("creel post osl::zz:orch = (%d, %q); want exit 0 with the journaled id", post.code, post.raw)
+		}
+		if post := runCreel(r.cwd, "post", "ber::zz:orch", "no link there"); post.code == 0 || !strings.Contains(post.raw, slackRefusal) {
+			t.Errorf("creel post ber::zz:orch = (%d, %q); want a refusal containing %q", post.code, post.raw, slackRefusal)
+		}
+
+		relay, err := NewProgramClient(location, "SLACK")
+		if err != nil {
+			t.Fatalf("NewProgramClient() = %v", err)
+		}
+		fromLinked, err := relay.DeliverMachine(creelengine.MachineMail{Sender: "osl::zz:orch", Receiver: orch, SendingID: 7, Body: "from osl", Posted: epoch})
+		if err != nil {
+			t.Fatalf("DeliverMachine(osl) = %v", err)
+		}
+		fromUnlinked, err := relay.DeliverMachine(creelengine.MachineMail{Sender: "sto::zz:orch", Receiver: orch, SendingID: 8, Body: "from sto", Posted: epoch})
+		if err != nil {
+			t.Fatalf("DeliverMachine(sto) = %v", err)
+		}
+		if reply := runCreel(r.cwd, "post", "--reply", strconv.FormatInt(fromLinked, 10), "back over the link"); reply.code != 0 {
+			t.Errorf("creel post --reply %d = (%d, %q); want exit 0", fromLinked, reply.code, reply.raw)
+		}
+		reply := runCreel(r.cwd, "post", "--reply", strconv.FormatInt(fromUnlinked, 10), "no link back")
+		if reply.code == 0 || !strings.Contains(reply.raw, slackRefusal) {
+			t.Errorf("creel post --reply %d = (%d, %q); want a refusal containing %q", fromUnlinked, reply.code, reply.raw, slackRefusal)
 		}
 	})
 

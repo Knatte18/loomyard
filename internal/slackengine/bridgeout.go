@@ -78,13 +78,7 @@ func (s *bridgeSender) linkCarriedMachines() map[string]bool {
 		logger.Debug("slackengine: the peer links are not read, so the relay posts all machine mail", "error", err)
 		return nil
 	}
-	carried := map[string]bool{}
-	for _, meeting := range meetings {
-		if meeting.Linked && meeting.Mail {
-			carried[meeting.Machine] = true
-		}
-	}
-	return carried
+	return peerservice.MailMachines(meetings)
 }
 
 // relayProgramSender is the sender of the relay's own lines: its creel program name on the machine, and the program icon.

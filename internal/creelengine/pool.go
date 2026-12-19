@@ -71,8 +71,9 @@ type Store struct {
 	// outboundHook takes a hub path when a message to that hub is queued; outboundWakes holds paths until it runs.
 	outboundHook  func(hubPath string)
 	outboundWakes []string
-	// bridge tells the store this machine's names and whether an orch may post to another machine.
-	// It is nil without the Slack bridge.
+	// bridge is the daemon's machine bridge.
+	// It tells the store this machine's names and whether an orch may post to another machine.
+	// It is nil in a daemon started without the machine bridge.
 	bridge MachineBridge
 	// tenting tells the store what it cannot read itself about tenting; nil judges every launch untented.
 	tenting Tenting

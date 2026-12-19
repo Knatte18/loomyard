@@ -67,6 +67,7 @@
 // `keep-off <row>|all` records a language row of the language table, or every row, whose gates never run on this machine.
 // It keeps them off for this machine's own hubs and its peers' alike, in the record and the policy file.
 // `--remove` lifts it.
+// `list` shows each approved peer with the meeting record's `linked` and `mail` state of the link to it.
 // `list` shows the rows as `kept_off`.
 // While a row is kept off, `list` also names each live hub of that row whose runs stay here.
 // It names them under `keep_off_does_not_move`.

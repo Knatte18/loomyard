@@ -98,6 +98,25 @@ func recordedStatus(t *testing.T, self, peer string) tailnet.Status {
 	return status
 }
 
+// watchRounds returns a channel that receives each time a round of d's dials ends.
+func watchRounds(d *peerservice.Discovery) chan struct{} {
+	rounds := make(chan struct{}, 16)
+	peerservice.OnDialRoundEnd(d, func() { rounds <- struct{}{} })
+	return rounds
+}
+
+// fireRound ends the wait of request and returns once the round of dials that the next read starts has ended.
+// A read made while a round still runs starts none, so a test fires the next wait only after this returns.
+func fireRound(t *testing.T, request wait, rounds <-chan struct{}) {
+	t.Helper()
+	request.fire <- time.Time{}
+	select {
+	case <-rounds:
+	case <-time.After(waitBound):
+		t.Fatal("no round of dials ended after the timer fired")
+	}
+}
+
 // pair is machine "alpha", which dials from 127.0.0.2 and is read at the test's pace.
 // It also holds machine "beta" in WSL at 127.0.0.3.
 type pair struct {
@@ -105,6 +124,7 @@ type pair struct {
 	betaFacts   *mutableFacts
 	after       *fakeAfter
 	exchanges   chan chan struct{}
+	rounds      <-chan struct{}
 	waiting     *wait
 }
 
@@ -118,7 +138,15 @@ func startPair(t *testing.T, alpha, beta peerengine.Dirs) *pair {
 		{status: recordedStatus(t, "", "127.0.0.3")},
 		{status: recordedStatus(t, "127.0.0.2", "127.0.0.3")},
 	}}
+	betaAfter := newFakeAfter()
 	run(t, &peerservice.Discovery{
+		Dirs: beta, Facts: p.betaFacts, Machine: "beta", FarmUser: true, Operator: "operator", WSL: true,
+		WSLAddress: func() (netip.Addr, error) { return netip.MustParseAddr("127.0.0.3"), nil }, Port: port,
+		After: betaAfter.After,
+	})
+	// Beta asks for its first timer once it listens, so alpha starts only then.
+	betaAfter.next(t)
+	dialling := &peerservice.Discovery{
 		Dirs: alpha, Facts: netkit.StandInHubFacts{Set: "one"}, Machine: "alpha", FarmUser: true, Operator: "operator",
 		Status: script.read, Port: port, After: p.after.After,
 		Dial: func(ctx context.Context, address string) (net.Conn, error) {
@@ -131,12 +159,9 @@ func startPair(t *testing.T, alpha, beta peerengine.Dirs) *pair {
 			p.exchanges <- signalled.closed
 			return signalled, nil
 		},
-	})
-	run(t, &peerservice.Discovery{
-		Dirs: beta, Facts: p.betaFacts, Machine: "beta", FarmUser: true, Operator: "operator", WSL: true,
-		WSLAddress: func() (netip.Addr, error) { return netip.MustParseAddr("127.0.0.3"), nil }, Port: port,
-		After: func(time.Duration) <-chan time.Time { return nil },
-	})
+	}
+	p.rounds = watchRounds(dialling)
+	run(t, dialling)
 	return p
 }
 
@@ -160,11 +185,17 @@ func (p *pair) noExchange(t *testing.T) {
 	}
 }
 
+// fire ends alpha's outstanding wait and returns once the round of dials it starts has ended.
+func (p *pair) fire(t *testing.T) {
+	t.Helper()
+	fireRound(t, *p.await(t), p.rounds)
+	p.waiting = nil
+}
+
 // recheck fires alpha's timer and returns once the exchange that read starts has ended on alpha's side.
 func (p *pair) recheck(t *testing.T) {
 	t.Helper()
-	p.await(t).fire <- time.Time{}
-	p.waiting = nil
+	p.fire(t)
 	select {
 	case closed := <-p.exchanges:
 		select {
@@ -421,16 +452,14 @@ func TestTwoPeerServicesMeetAndEachRecordsTheOthersOfferAsPending(t *testing.T) 
 		approvePending(t, alpha, "alpha", "beta", firstHub)
 		approvePending(t, beta, "beta", "alpha", firstHub)
 		// Both approve now, so this read opens a link, and alpha dials no more.
-		p.await(t).fire <- time.Time{}
-		p.waiting = nil
+		p.fire(t)
 		awaitLinked(t, "beta approves alpha too", beta, "alpha", true)
 		wantNoPending(t, "neither trusts a key", beta, "alpha")
 
 		if err := lymrelease.StoreKey(alpha.Release, netkit.Signer(trustedSeed)); err != nil {
 			t.Fatal(err)
 		}
-		p.await(t).fire <- time.Time{}
-		p.waiting = nil
+		p.fire(t)
 		waitFor(t, "beta records alpha's fresh offer", func() bool { return len(pendingOf(t, beta, "alpha")) > 0 })
 
 		offers := pendingOf(t, beta, "alpha")
@@ -454,7 +483,26 @@ func TestTwoPeerServicesMeetAndEachRecordsTheOthersOfferAsPending(t *testing.T) 
 		}}
 		alphaAfter, betaAfter := newFakeAfter(), newFakeAfter()
 		dialled := make(chan chan struct{}, 16)
-		run(t, &peerservice.Discovery{
+		gammaAfter := newFakeAfter()
+		for _, other := range []struct {
+			name, address string
+			dirs          peerengine.Dirs
+			after         *fakeAfter
+		}{
+			{"beta", "127.0.0.3", beta, betaAfter},
+			{"gamma", "127.0.0.4", gamma, gammaAfter},
+		} {
+			address := netip.MustParseAddr(other.address)
+			run(t, &peerservice.Discovery{
+				Dirs: other.dirs, Facts: netkit.StandInHubFacts{Set: "one"}, Machine: other.name, FarmUser: true,
+				Operator: "operator", WSL: true, Port: port, After: other.after.After,
+				WSLAddress: func() (netip.Addr, error) { return address, nil },
+			})
+		}
+		// Each asks for its first timer once it listens, so alpha starts only then.
+		betaWait := betaAfter.next(t)
+		gammaAfter.next(t)
+		dialling := &peerservice.Discovery{
 			Dirs: alpha, Facts: netkit.StandInHubFacts{Set: "one"}, Machine: "alpha", FarmUser: true, Operator: "operator",
 			Status: script.read, Port: port, After: alphaAfter.After,
 			Dial: func(ctx context.Context, address string) (net.Conn, error) {
@@ -467,25 +515,11 @@ func TestTwoPeerServicesMeetAndEachRecordsTheOthersOfferAsPending(t *testing.T) 
 				dialled <- signalled.closed
 				return signalled, nil
 			},
-		})
-		for _, other := range []struct {
-			name, address string
-			dirs          peerengine.Dirs
-			after         func(time.Duration) <-chan time.Time
-		}{
-			{"beta", "127.0.0.3", beta, betaAfter.After},
-			{"gamma", "127.0.0.4", gamma, func(time.Duration) <-chan time.Time { return nil }},
-		} {
-			address := netip.MustParseAddr(other.address)
-			run(t, &peerservice.Discovery{
-				Dirs: other.dirs, Facts: netkit.StandInHubFacts{Set: "one"}, Machine: other.name, FarmUser: true,
-				Operator: "operator", WSL: true, Port: port, After: other.after,
-				WSLAddress: func() (netip.Addr, error) { return address, nil },
-			})
 		}
-		betaWait := betaAfter.next(t)
+		rounds := watchRounds(dialling)
+		run(t, dialling)
 		// fire ends alpha's outstanding wait, so it reads the status again and wakes its links.
-		fire := func() { alphaAfter.next(t).fire <- time.Time{} }
+		fire := func() { fireRound(t, alphaAfter.next(t), rounds) }
 		closedDial := func() {
 			t.Helper()
 			select {
@@ -555,21 +589,25 @@ func TestTwoPeerServicesMeetAndEachRecordsTheOthersOfferAsPending(t *testing.T) 
 			{status: recordedStatus(t, "", "127.0.0.3")},
 			{status: recordedStatus(t, "127.0.0.2", "127.0.0.3")},
 		}}
-		after := newFakeAfter()
+		after, betaAfter := newFakeAfter(), newFakeAfter()
 		run(t, &peerservice.Discovery{
+			Dirs: beta, Facts: netkit.StandInHubFacts{Set: "one"}, Mail: betaMail, Machine: "beta", FarmUser: true,
+			Operator: "operator", WSL: true, Port: port, After: betaAfter.After,
+			WSLAddress: func() (netip.Addr, error) { return netip.MustParseAddr("127.0.0.3"), nil },
+		})
+		// Beta asks for its first timer once it listens, so alpha starts only then.
+		betaAfter.next(t)
+		dialling := &peerservice.Discovery{
 			Dirs: alpha, Facts: netkit.StandInHubFacts{Set: "one"}, Mail: alphaMail, Machine: "alpha", FarmUser: true,
 			Operator: "operator", Status: script.read, Port: port, After: after.After,
 			Dial: func(ctx context.Context, address string) (net.Conn, error) {
 				dialer := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP("127.0.0.2")}, Timeout: waitBound}
 				return dialer.DialContext(ctx, "tcp", address)
 			},
-		})
-		run(t, &peerservice.Discovery{
-			Dirs: beta, Facts: netkit.StandInHubFacts{Set: "one"}, Mail: betaMail, Machine: "beta", FarmUser: true,
-			Operator: "operator", WSL: true, Port: port, After: func(time.Duration) <-chan time.Time { return nil },
-			WSLAddress: func() (netip.Addr, error) { return netip.MustParseAddr("127.0.0.3"), nil },
-		})
-		fire := func() { after.next(t).fire <- time.Time{} }
+		}
+		rounds := watchRounds(dialling)
+		run(t, dialling)
+		fire := func() { fireRound(t, after.next(t), rounds) }
 
 		fire()
 		waitFor(t, "each records the other's offer", func() bool {

@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/peerservice"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 	"github.com/Knatte18/lymnet/testkit/netkit"
 )
@@ -288,9 +289,12 @@ func TestPeerVerbs(t *testing.T) {
 		if got, want := approvedPoolOf(t, out), (approvedPool{PoolSlots: 1, DefaultSlots: 1, Threads: 4}); got != want {
 			t.Errorf("approve pool report = %+v; want %+v", got, want)
 		}
+		if err := peerservice.RecordMeeting(neve.dirs, peerservice.Meeting{Machine: "septim", Approves: true, Linked: true, Mail: true}); err != nil {
+			t.Fatalf("RecordMeeting() = %v", err)
+		}
 		code, out = neve.run(t, "list")
-		if code != 0 || !strings.Contains(out, "septim") || !strings.Contains(out, "approved here") {
-			t.Errorf("list exit = %d, output %q; want it to name septim as approved here", code, out)
+		if code != 0 || !strings.Contains(out, "septim") || !strings.Contains(out, `"link":"approved here","linked":true,"mail":true`) {
+			t.Errorf("list exit = %d, output %q; want it to name septim as approved here, linked and taking mail", code, out)
 		}
 
 		code, out = neve.run(t, "revoke", "septim")

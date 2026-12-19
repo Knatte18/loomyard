@@ -1,5 +1,5 @@
 // crossmachine.go implements the sending half of mail across machines.
-// It declares the told seam to the Slack bridge, the stamps a message from another machine carries,
+// It declares the told seam of the daemon's machine bridge, the stamps a message from another machine carries,
 // and the post of an orch's message to an orch of another machine.
 
 package creelengine
@@ -14,22 +14,28 @@ import (
 	"github.com/Knatte18/loomyard/internal/machinename"
 )
 
-// MachineBridge is the seam through which the engine learns what it cannot know itself about the Slack bridge.
-// A nil MachineBridge means a daemon started without the bridge, which takes no post to another machine.
+// MachineBridge is the daemon's machine bridge.
+// Through it the engine learns this machine's names and whether an orch may post to another machine.
+// It also learns through it whether the hub's Slack relay takes a post.
+// Every daemon `lym creel` starts has one.
+// A delivery from another machine reads only this machine's names through it.
+// A nil MachineBridge means a daemon started without it, which takes no post to another machine.
 // Such a daemon stores a post to this hub's Slack relay program without asking anything.
 type MachineBridge interface {
 	// Names answers this machine's current name and its former names.
 	Names() (current string, former []string, err error)
-	// SendReady answers nil when orch may post to another machine:
-	// it has a slack button that is on, the machine holds both tokens and the hub has its setup.
+	// SendReady answers nil when orch may post to an orch of machine.
+	// orch must be the hub's orch or a beam's orch.
+	// A peer link that carries mail to machine then suffices, without Slack;
+	// otherwise orch's slack button must be on, the machine must hold both tokens and the hub must have its setup.
 	// Otherwise it answers a refusal that names the way forward.
-	SendReady(orch string) error
+	SendReady(orch, machine string) error
 	// RelayPostReady answers whether this hub's Slack relay runs, for a post or reply from sender to the relay's program.
 	// It refuses a sender whose mail the relay would drop unposted, with a refusal that names the way forward.
 	RelayPostReady(sender string) (relayLive bool, err error)
 }
 
-// SetMachineBridge sets the seam to the Slack bridge.
+// SetMachineBridge sets the daemon's machine bridge.
 // It is called once, before the scheduler starts.
 // A nil seam keeps a store that takes no post to another machine.
 func (s *Store) SetMachineBridge(bridge MachineBridge) {
@@ -88,7 +94,7 @@ func widestMachineLine(from, to, deliveredTo, body string) string {
 // It refuses, journaling nothing, in a daemon without the bridge or after a failing name lookup.
 // It refuses an address that does not parse or names this machine.
 // It refuses a sender that is no orch strand and a receiver that is no orch.
-// It refuses a sender the bridge finds not ready to send.
+// It refuses a sender the bridge finds not ready to send to the address's machine.
 // It refuses an empty body.
 // It refuses a line over the cap once the bridge envelope and stamp are counted.
 // It refuses a tented sender's post that would pass the hub's daily Slack budget, and counts one it journals.
@@ -98,7 +104,7 @@ func widestMachineLine(from, to, deliveredTo, body string) string {
 func (s *Store) postMachine(sender Sender, receiver, body string, opts PostOptions) (int64, *Waiter, error) {
 	bridge := s.bridge
 	if bridge == nil {
-		return 0, nil, fmt.Errorf("creel: this daemon was started without the Slack bridge, so %s takes no mail from here; "+
+		return 0, nil, fmt.Errorf("creel: this daemon was started without the machine bridge, so %s takes no mail from here; "+
 			"way forward: stop this daemon so lym creel starts it again with the bridge wired", receiver)
 	}
 	current, former, err := bridge.Names()
@@ -116,7 +122,7 @@ func (s *Store) postMachine(sender Sender, receiver, body string, opts PostOptio
 		return 0, nil, fmt.Errorf("creel: only an orch of another machine takes mail across machines, and %s is none; way forward: post to %s",
 			receiver, agentname.FormatMachineAddress(address.Machine, "<shortname>:orch"))
 	}
-	if err := bridge.SendReady(sender.Name); err != nil {
+	if err := bridge.SendReady(sender.Name, address.Machine); err != nil {
 		return 0, nil, err
 	}
 	if err := validateMachineLine(sender.Name, address.Name.String(), "", body); err != nil {
@@ -172,16 +178,17 @@ func validateMachineLine(from, to, deliveredTo, body string) error {
 	return nil
 }
 
-// errNoBridge is the refusal of mail across machines in a daemon started without the Slack bridge.
+// errNoBridge is the refusal of mail across machines in a daemon started without the machine bridge.
 func errNoBridge() error {
-	return errors.New("creel: this daemon was started without the Slack bridge, so it takes no mail across machines; " +
+	return errors.New("creel: this daemon was started without the machine bridge, so it takes no mail across machines; " +
 		"way forward: stop this daemon so lym creel starts it again with the bridge wired")
 }
 
 // replyAcrossMachinesLocked journals sender's reply to original as a machine-outbound message.
 // original is a message from another machine.
 // answers is the local id the reply answers.
-// It runs the sender checks of a post to another machine first, and journals nothing when one refuses.
+// It first runs the sender checks of a post to the machine original came from.
+// It journals nothing when one refuses.
 // The daily Slack budget of tented senders is among them.
 // A reply from an orch the message was forwarded to names the orch the message was delivered to.
 // The asking machine accepts a reply only from that orch or from one that names it.
@@ -195,7 +202,7 @@ func (s *Store) replyAcrossMachinesLocked(sender Sender, original *Message, answ
 	if err := requireOrchSender(sender); err != nil {
 		return 0, err
 	}
-	if err := bridge.SendReady(sender.Name); err != nil {
+	if err := bridge.SendReady(sender.Name, original.SendingMachine); err != nil {
 		return 0, err
 	}
 	address, err := agentname.ParseMachineAddress(original.From, nil, machinename.CheckName)

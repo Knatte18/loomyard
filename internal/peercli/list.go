@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/lymnet/farmcore"
 	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/peerservice"
 	"github.com/Knatte18/lymnet/sshdest"
 )
 
@@ -31,6 +32,8 @@ const unlinkedWayForward = "way forward: the operator, from a shell outside any 
 	"with its token on the other"
 
 // runList lists the peers of the record and returns the exit code.
+// Each approved peer carries the peer service's meeting record's `linked` and `mail` state, both false with no meeting;
+// a record that does not read is named under `meetings_error`.
 // Run inside a hub, it also names the gate.farm.peers entries and the gate.farm.ssh that no approved peer covers.
 func runList(out io.Writer, d deps, cwd string) int {
 	dirs, err := d.dirs()
@@ -41,14 +44,24 @@ func runList(out io.Writer, d deps, cwd string) int {
 	if err != nil {
 		return outputErr(out, "list", err.Error())
 	}
+	result := map[string]any{"kept_off": keptOffOf(record)}
+	meetings, err := peerservice.ReadMeetings(dirs)
+	if err != nil {
+		result["meetings_error"] = err.Error() + "; way forward: fix what it names, then run lym peer list again"
+	}
 	peers := make([]map[string]any, 0, len(record.Peers)+len(record.Revoked))
 	for _, peer := range record.Peers {
 		origins := make([]string, 0, len(peer.Hubs))
 		for _, hub := range peer.Hubs {
 			origins = append(origins, hub.Origin)
 		}
+		var meeting peerservice.Meeting
+		if at := slices.IndexFunc(meetings, func(met peerservice.Meeting) bool { return met.Machine == peer.Name }); at >= 0 {
+			meeting = meetings[at]
+		}
 		peers = append(peers, map[string]any{
 			"name": peer.Name, "ssh": peer.SSH, "hubs": origins, "slots": peer.Slots, "link": "approved here",
+			"linked": meeting.Linked, "mail": meeting.Mail,
 		})
 	}
 	for _, revoked := range record.Revoked {
@@ -60,7 +73,7 @@ func runList(out io.Writer, d deps, cwd string) int {
 			"name": revoked.Name, "link": "revoked, its ports parked until this machine's next boot",
 		})
 	}
-	result := map[string]any{"peers": peers, "kept_off": keptOffOf(record)}
+	result["peers"] = peers
 	lacking, err := lackingRootSteps(d, dirs, record, true)
 	if err != nil {
 		result["root_steps_error"] = err.Error() + "; " + startWayForward
