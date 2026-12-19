@@ -729,6 +729,8 @@
 //   - They read the events file the hub's tenter policy names under network.proxy.events.
 //   - A line names the budget, its limit, the amount, the host when the event has one, whether tenter enforced it
 //     and the event's time; the host is text the tented program chose, so it is cut to 253 bytes.
+//   - A line also names tenter's id of the start, the events file and the hub whose dobby read it.
+//     Every hub whose policy names that file writes to it, so the line says the start may be another hub's.
 //   - A destination gets one line for each session_bytes and daily_bytes event.
 //
 // The login keep:

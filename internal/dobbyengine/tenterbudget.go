@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
@@ -74,6 +75,8 @@ type tenterEvent struct {
 	Amount   int64  `json:"amount"`
 	Enforced bool   `json:"enforced"`
 	Host     string `json:"host"`
+	// Start is the random id tenter gives every event of one start.
+	Start string `json:"start"`
 }
 
 // budgetDestination is one place the alerts go, named as the dobby's log names it.
@@ -131,8 +134,9 @@ func (d *daemon) alertTenterBudgets(ctx context.Context, now time.Time) error {
 		return err
 	}
 	sendErrs := []error{reachErr}
+	source := budgetSource{hub: filepath.Base(d.geom.HubRoot), eventsPath: path}
 	for _, dest := range destinations {
-		sendErrs = append(sendErrs, d.alertDestination(ctx, now, dest, data, start))
+		sendErrs = append(sendErrs, d.alertDestination(ctx, now, dest, source, data, start))
 	}
 	recordErr := UpdateState(d.geom.StatePath, func(s *State) error {
 		s.TenterBudget = memory
@@ -167,9 +171,15 @@ func (d *daemon) budgetDestinations(memory *TenterBudgetState) ([]budgetDestinat
 	return append(destinations, slack), nil
 }
 
+// budgetSource is where an alert's events come from: the events file and the hub whose dobby read it.
+type budgetSource struct {
+	hub, eventsPath string
+}
+
 // alertDestination sends dest each budget event past its cursor in data, the events file's bytes from offset start on.
+// source names the file and the reading hub in each line.
 // It stops at the first failed send, leaving the cursor at the event that failed.
-func (d *daemon) alertDestination(ctx context.Context, now time.Time, dest budgetDestination, data []byte, start int64) error {
+func (d *daemon) alertDestination(ctx context.Context, now time.Time, dest budgetDestination, source budgetSource, data []byte, start int64) error {
 	cursor := dest.cursor
 	// A file that shrank between its size read and its byte read can leave the cursor past data.
 	// The cursor stays, and a later read finds the file shorter than it and starts over.
@@ -192,7 +202,7 @@ func (d *daemon) alertDestination(ctx context.Context, now time.Time, dest budge
 		if err != nil {
 			at = now
 		}
-		line := tenterBudgetLine(event, at)
+		line := tenterBudgetLine(event, at, source)
 		if event.Budget == budgetHostBytes || event.Budget == budgetNewHosts {
 			day := at.UTC().Format(time.DateOnly)
 			last := cursor.HostKinds[event.Budget]
@@ -223,10 +233,12 @@ func (d *daemon) alertDestination(ctx context.Context, now time.Time, dest budge
 	}
 }
 
-// tenterBudgetLine renders the alert of event, which tenter wrote at at.
+// tenterBudgetLine renders the alert of event, which tenter wrote at at into the events file source names.
 // It names the budget, its limit, the amount, the host when the event has one, and whether tenter enforced it.
+// It names the start's id, the events file and the hub whose dobby read it.
+// Every hub whose tenter policy names that file writes to it, so the line says the start may be another hub's.
 // The host is text the tented program chose, so it loses its control characters and is cut to maxHostLength bytes.
-func tenterBudgetLine(event tenterEvent, at time.Time) string {
+func tenterBudgetLine(event tenterEvent, at time.Time, source budgetSource) string {
 	host := ""
 	if event.Host != "" {
 		host = ", host " + cutHost(event.Host)
@@ -235,8 +247,11 @@ func tenterBudgetLine(event tenterEvent, at time.Time) string {
 	if !event.Enforced {
 		enforced = "logged, not enforced"
 	}
-	return fmt.Sprintf("[tenter] a tented program passed its %s budget of %d with %d%s; %s; at %s",
-		event.Budget, event.Limit, event.Amount, host, enforced, at.UTC().Format(time.RFC3339))
+	return fmt.Sprintf("[tenter] a tented program passed its %s budget of %d with %d%s; %s; at %s; "+
+		"tenter start %s, read from %s by the dobby of hub %s; "+
+		"every hub whose tenter policy names that file writes to it, so the start may be another hub's",
+		event.Budget, event.Limit, event.Amount, host, enforced, at.UTC().Format(time.RFC3339),
+		event.Start, source.eventsPath, source.hub)
 }
 
 // cutHost drops host's control characters and cuts it to maxHostLength bytes, ending on a whole character.
