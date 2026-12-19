@@ -12,7 +12,9 @@ import (
 // and the next replaced reading starts a fresh bound.
 // A deploy follows every landing, and the re-exec waits for every pass in flight.
 // Without a bound, each landing would hold every run's next pass until the longest pass in flight ends.
-const reexecHoldBound = 5 * time.Minute
+// The bound sits between the common short holds and the long ones a long pass in flight causes,
+// so it cuts only the long ones.
+const reexecHoldBound = 4 * time.Minute
 
 // holdsPassesForReexec reports whether a replaced lym binary holds the passes of the tick at now.
 // A hold starts at a tick that reads the binary replaced and lasts reexecHoldBound at most.
