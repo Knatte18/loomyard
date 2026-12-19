@@ -35,12 +35,17 @@ var agentPolicyPath = filepath.Join("agentpolicy", tenting.GrantsFileName)
 
 // TestAgentPolicy_MatchesTenterLymAgentTestData pins lym's agent policy to tenter's lym-agent test data.
 // Comments do not count, and the data is read at the tenter version the build requires.
+// It also pins network.local_tcp to allow, since a .NET test host binds a loopback port to talk to its runner.
 func TestAgentPolicy_MatchesTenterLymAgentTestData(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	moduleDir := tenterModuleDir(t)
 	ours := parsePolicyFile(t, agentPolicyPath)
 	theirs := parsePolicyFile(t, filepath.Join(moduleDir, tenterAgentPolicyPath))
+
+	if ours.Network.LocalTCP != tenter.LocalTCPAllow {
+		t.Errorf("network.local_tcp of %s = %q; want %q", agentPolicyPath, ours.Network.LocalTCP, tenter.LocalTCPAllow)
+	}
 
 	if reflect.DeepEqual(ours, theirs) {
 		return

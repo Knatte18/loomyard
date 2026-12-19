@@ -38,7 +38,7 @@ env:
 
 network:
   access: proxy
-  local_tcp: deny
+  local_tcp: allow
   proxy:
     port: <port>
     events: ~/.local/state/tenter/<hub>-events.jsonl
@@ -132,7 +132,9 @@ Server-side `web_fetch`, MCP servers and URL-sourced image and document blocks a
 since each has Anthropic fetch a URL of the program's choosing, unbudgeted.
 A nesting of image or document blocks that the Messages API adds later passes until this page lists it.
 
-A tented program reaches no loopback, LAN or metadata address, since tenter's proxy vets every address.
+A tented program reaches no host loopback, LAN or metadata address through tenter's proxy, which vets every address.
+`local_tcp: allow` opens TCP on the program's own `lo` alone.
+That `lo` lies in its network namespace and holds none of the host's loopback services.
 
 ## What tenting disables
 

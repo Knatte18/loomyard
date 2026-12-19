@@ -195,16 +195,34 @@ func (p *pair) fire(t *testing.T) {
 // recheck fires alpha's timer and returns once the exchange that read starts has ended on alpha's side.
 func (p *pair) recheck(t *testing.T) {
 	t.Helper()
-	p.fire(t)
+	fireUntil(t, "alpha dials", func() { p.fire(t) }, func() bool { return len(p.exchanges) > 0 })
 	select {
-	case closed := <-p.exchanges:
-		select {
-		case <-closed:
-		case <-time.After(waitBound):
-			t.Fatal("the exchange did not end")
-		}
+	case <-<-p.exchanges:
 	case <-time.After(waitBound):
-		t.Fatal("alpha dialled no one after its timer fired")
+		t.Fatal("the exchange did not end")
+	}
+}
+
+// refireAfter is how long a fired read has to show its effect before the test fires the next one.
+const refireAfter = time.Second
+
+// fireUntil fires a timed read, and fires again until done holds.
+// A timed read starts no dials while an earlier round still runs, which can be so after its connections closed.
+func fireUntil(t *testing.T, step string, fire func(), done func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(waitBound)
+	for {
+		fire()
+		refire := time.Now().Add(refireAfter)
+		for time.Now().Before(refire) {
+			if done() {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s: no fired read had its effect", step)
+		}
 	}
 }
 
@@ -297,10 +315,14 @@ func wantMeetings(t *testing.T, step string, dirs peerengine.Dirs, want map[stri
 // awaitLinked waits until dirs records a meeting with machine whose link is open or not, as linked says.
 func awaitLinked(t *testing.T, step string, dirs peerengine.Dirs, machine string, linked bool) {
 	t.Helper()
-	waitFor(t, step, func() bool {
-		state, met := meetingsOf(t, dirs)[machine]
-		return met && state.linked == linked
-	})
+	waitFor(t, step, func() bool { return hasLink(t, dirs, machine, linked) })
+}
+
+// hasLink reports whether dirs records a meeting with machine whose link is open or not, as linked says.
+func hasLink(t *testing.T, dirs peerengine.Dirs, machine string, linked bool) bool {
+	t.Helper()
+	state, met := meetingsOf(t, dirs)[machine]
+	return met && state.linked == linked
 }
 
 // waitFor polls done until it holds, since a link records nothing a test can wait on.
@@ -452,8 +474,7 @@ func TestTwoPeerServicesMeetAndEachRecordsTheOthersOfferAsPending(t *testing.T) 
 		approvePending(t, alpha, "alpha", "beta", firstHub)
 		approvePending(t, beta, "beta", "alpha", firstHub)
 		// Both approve now, so this read opens a link, and alpha dials no more.
-		p.fire(t)
-		awaitLinked(t, "beta approves alpha too", beta, "alpha", true)
+		fireUntil(t, "beta approves alpha too", func() { p.fire(t) }, func() bool { return hasLink(t, beta, "alpha", true) })
 		wantNoPending(t, "neither trusts a key", beta, "alpha")
 
 		if err := lymrelease.StoreKey(alpha.Release, netkit.Signer(trustedSeed)); err != nil {
@@ -543,8 +564,7 @@ func TestTwoPeerServicesMeetAndEachRecordsTheOthersOfferAsPending(t *testing.T) 
 		approvePending(t, alpha, "alpha", "beta", firstHub)
 		approvePending(t, beta, "beta", "alpha", firstHub)
 		approvePending(t, alpha, "alpha", "gamma", firstHub)
-		fire()
-		awaitLinked(t, "both approve", alpha, "beta", true)
+		fireUntil(t, "both approve", fire, func() bool { return hasLink(t, alpha, "beta", true) })
 		awaitLinked(t, "both approve", beta, "alpha", true)
 		// The first dial is beta's, whose link stays open.
 		<-dialled
@@ -554,7 +574,7 @@ func TestTwoPeerServicesMeetAndEachRecordsTheOthersOfferAsPending(t *testing.T) 
 		})
 		wantMeetings(t, "only alpha approves gamma", gamma, map[string]meetingState{"alpha": {approves: true}})
 
-		fire()
+		fireUntil(t, "a recheck while linked", fire, func() bool { return len(dialled) > 0 })
 		betaWait.fire <- time.Time{}
 		betaWait = betaAfter.next(t)
 		// Alpha holds beta's link, so it dials gamma alone.
@@ -615,8 +635,7 @@ func TestTwoPeerServicesMeetAndEachRecordsTheOthersOfferAsPending(t *testing.T) 
 		})
 		approvePending(t, alpha, "alpha", "beta", firstHub)
 		approvePending(t, beta, "beta", "alpha", firstHub)
-		fire()
-		awaitLinked(t, "both approve", alpha, "beta", true)
+		fireUntil(t, "both approve", fire, func() bool { return hasLink(t, alpha, "beta", true) })
 		waitFor(t, "every letter is answered", func() bool { return len(alphaMail.Settled()) == 2 && len(betaMail.Settled()) == 1 })
 
 		if diff := cmp.Diff([]netkit.DeliveredLetter{{Peer: "alpha", Letter: toBeta}}, betaMail.Delivered()); diff != "" {
