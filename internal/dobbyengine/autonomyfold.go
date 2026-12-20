@@ -153,8 +153,8 @@ func (f cellFold) foldLines(where string) []string {
 // The fixed lines of the notice, each a change a hub gets with no key set.
 const (
 	// haltsChangesLine names what a hub at halts that sets none of the keys gets.
-	haltsChangesLine = "at halts with none of the keys set, landings and lym settles go to the batched report instead of waking the orch at once, " +
-		"since beam.orch_wake_batched ships as landing,lym-settle and now applies at every level; " +
+	haltsChangesLine = "at halts with none of the keys set, lym settles go to the batched report instead of waking the orch at once, " +
+		"since beam.orch_wake_batched ships as lym-settle and now applies at every level; " +
 		"the answerer, the nudge, the piecer, the knock-off post, the landing re-run, the arbiter's rulings, " +
 		"the escalation to the arbiter of a round past its budget with an open BLOCKING finding, the hard cap's extra round, " +
 		"the tackler's hand-back and the hold on a settle: operator halt now run there"

@@ -53,7 +53,7 @@ func defaultsWith(change func(*Config)) Config {
 		TaskHeadroom: 500, AdoptFixTries: 3, DobbyMemoryMaxMiB: 16384,
 		GateHoldFactor: 1.5, GateHoldMin: 90, HaltChaseMin: 10,
 		IntakeIntervalMin: 60, TriageWaitH: 24,
-		OrchWakeBatched: "landing,lym-settle", ReportBatchMin: 60,
+		OrchWakeBatched: "lym-settle", ReportBatchMin: 60,
 		Piecer: "haiku", PiecerTimeoutMin: 10,
 		TriageAgent: "sonnet", TriageAgentTimeoutMin: 20,
 		Answerer: "sonnet", AnswererTimeoutMin: 15,
@@ -75,7 +75,7 @@ func TestLoadConfig(t *testing.T) {
 		want            Config
 		wantErr         []string
 	}{
-		{name: "the template defaults", want: defaultsWith(func(*Config) {})},
+		{name: "the template defaults batch lym settles alone, so a landing notice wakes the orch", want: defaultsWith(func(*Config) {})},
 		{name: "a worktree layer's max_runs of 0 starts none", worktree: "max_runs: 0\n", want: defaultsWith(func(c *Config) { c.MaxRuns = 0 })},
 		{name: "a worktree layer's pull_request of merge-in is refused naming the values the key takes", worktree: "pull_request: merge-in\n", wantErr: []string{`"beam.pull_request"`, "merge-in", "[review off trail]", "lym config beam --set pull_request="}},
 		{name: "a local layer's pull_request of merge-in is refused naming the local layer's command", local: "pull_request: merge-in\n", wantErr: []string{`"beam.pull_request"`, "merge-in", "[review off trail]", "lym config beam --layer local --set pull_request="}},

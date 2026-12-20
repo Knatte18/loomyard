@@ -268,6 +268,8 @@ Anything else the operator asks to be sent to Slack goes to `<shortname>:SLACK` 
 A task run lands with no action from you.
 A successful landing reaches you only as the landing notice, sent when the task's `beam.land_notice` reads on,
 and as a motif run's Sketch line or an empty landing's line, sent whatever it reads.
+The landing notice wakes you at once;
+it waits for the `[dobby report]` only while your own worktree's `beam.orch_wake_batched` lists `landing`.
 When the operator says "when X lands, do Y",
 set `{"beam":{"land_notice":"on"}}` in X's `run_settings` before X starts.
 Any other landing line asks for nothing.

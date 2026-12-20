@@ -2620,7 +2620,8 @@ A hand-back and a chase always wake the orch.
 The line of a run that ended without landing, a motif run's Sketch line and the line of a landing that changed no file of its parent branch are hand-backs.
 The gate-hold notice is a run notice that always wakes the orch.
 At every level, the worktree-wide `beam.orch_wake_batched` of the run's parent worktree lists the batchable classes,
-`run-notice`, `landing` and `lym-settle`, that go to the dobby's batched report in place of a wake; its default is `landing,lym-settle`.
+`run-notice`, `landing` and `lym-settle`, that go to the dobby's batched report in place of a wake; its default is `lym-settle`,
+so the landing notice of a task whose `beam.land_notice` reads on wakes the orch at once.
 A batched event is recorded in the hub's event record with its class, its beam and the delivery `batched`, and no line goes.
 Once per `beam.report_batch_min`, 60 by default, each dobby sends its orch one `[dobby report]` mail
 listing every batched event of its runs not yet reported, one line each with its run, class, actor and why, and sends nothing while there is none.
