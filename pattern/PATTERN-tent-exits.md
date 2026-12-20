@@ -46,7 +46,7 @@ and no mail reaches an untented strand but an orch of the tented sender's own hu
 
 - A post that would pass the budget is refused, naming the key; the orch's reply hook warns once a day.
 - A post signed as a program, or from EXTERNAL, counts as a tented strand's when its sender is tented; a program sender outside every tent counts for nothing.
-- The prime's dobby sends each tenter budget event to the orch and, with its slack button on, to Slack, and cuts the host a line names to 253 bytes.
+- The prime's dobby sends each tenter budget event of its own hub's starts, and of starts with no label, to the orch and, with its slack button on, to Slack, and cuts the host a line names to 253 bytes.
 - The rule for mail to an untented strand, and how tented is judged, is in `PATTERN-agent-addressing`.
 
 Held by `TestStore_TentedSlackBudget` in `internal/creelengine/tenting_test.go`,

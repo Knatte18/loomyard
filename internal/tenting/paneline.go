@@ -33,6 +33,7 @@ func (c Confinement) Line(sh shell.Shell, line string) string {
 // A non-empty ConfigDir is set for tenter alone.
 // A non-empty Label labels the start.
 // A PaneStrand start's label takes the strand name the line's shell holds in place of its run.
+// A hub name of half of tenter's label limit or more is the exception.
 // The zero Confinement returns line unchanged.
 func (c Confinement) LineWithEnv(sh shell.Shell, line string, env []string) string {
 	if c.Tenter == "" {

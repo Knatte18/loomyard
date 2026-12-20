@@ -65,7 +65,7 @@ func ParseStartLabel(label string) (hub, run string, ok bool) {
 // A PaneStrand start's value names the hub of Label.
 // In place of its run it names the strand the line's shell expands from agentname.StrandNameEnv.
 // The shell expands that name uncut, and a strand name has no maximum length,
-// so a hub name that takes more than half of tenter's byte limit gets Label as it stands.
+// so a hub name that takes half of tenter's byte limit or more gets Label as it stands.
 func (c Confinement) labelWords(sh shell.Shell) []string {
 	if c.Label == "" {
 		return nil

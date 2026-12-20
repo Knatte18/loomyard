@@ -302,7 +302,7 @@ type Deps struct {
 	// and the keys where it lags the policy lym ships.
 	// The hub wiring gives it to the prime's dobby alone; a nil TenterPolicy.Fingerprint watches nothing.
 	TenterPolicy TenterPolicyDeps
-	// TenterBudget reads tenter's events file and alerts the orch and Slack on each budget event.
+	// TenterBudget reads tenter's events file and alerts the orch and Slack on the hub's budget events and unlabelled ones.
 	// The hub wiring gives it to the prime's dobby alone; a nil TenterBudget.EventsPath alerts on nothing.
 	TenterBudget TenterBudgetDeps
 	// Logins renews the hub's logins that run out soon and reads when each account needs a new login.

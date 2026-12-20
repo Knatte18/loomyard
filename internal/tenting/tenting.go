@@ -215,7 +215,7 @@ type Confinement struct {
 	// A line's label then names the hub of Label.
 	// In place of its run it names the strand the line's shell holds in agentname.StrandNameEnv.
 	// The pane exports that name before the line runs.
-	// A hub name of more than half of tenter's label limit leaves the line Label as it stands.
+	// A hub name of half of tenter's label limit or more leaves the line Label as it stands.
 	// Argv ignores it, since an argument list has no shell to expand the name.
 	PaneStrand bool
 	// checkLimit bounds a check start and the wait for the probe's lock; zero takes checkTimeout.
