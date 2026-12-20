@@ -73,7 +73,52 @@ func writeMachineFile(t *testing.T, l *lymcwd.Location, spec configengine.Spec, 
 	writeFile(t, path, document)
 }
 
-// TestBeamModes pins what the board's reader answers for the root and a beam the board lists.
+// TestBeamModes runs the board reader's cases as ordered steps over one hub copy and its beam pair.
+// The steps share the copy, so a file an earlier step set stays in place until a later step rewrites it.
+// A failed step ends the flow.
+// It sets HOME and XDG_STATE_HOME and captures the process-global logger, so it does not run in parallel.
+func TestBeamModes(t *testing.T) {
+	tiergate.Require(t, 1)
+	emptyAccountRegistry(t)
+
+	h := hubforge.CopyRegistered(t, geometryHub)
+	l := h.Location
+	const beam = templateBeam
+	beamLocation, err := lymcwd.Resolve(fabricengine.WorktreePath(l, beam))
+	if err != nil {
+		t.Fatalf("lymcwd.Resolve(beam pair): %v", err)
+	}
+
+	if !t.Run("every value reads from the worktree whose own files set it", func(t *testing.T) {
+		requireBeamModesOfEverySource(t, h, beamLocation)
+	}) {
+		return
+	}
+	if !t.Run("an account reaching an absent beam is not read", func(t *testing.T) {
+		requireAccountOfAbsentBeamUnread(t, h, beamLocation)
+	}) {
+		return
+	}
+	if !t.Run("a refused hub cap is not read", func(t *testing.T) {
+		writeBeamFile(t, h.BoardDir(), "hub_max_runs: -1\n")
+		got, err := hubgeom.BeamModes(h.BoardDir(), nil)
+		if err != nil {
+			t.Fatalf("BeamModes() error = %v; want nil", err)
+		}
+		unread := boardengine.SettingValue{Unread: true}
+		if got.Hub.MaxRuns != unread || got.Root.MaxRuns != unread {
+			t.Errorf("BeamModes() hub and root max runs = %+v, %+v; want both unread", got.Hub.MaxRuns, got.Root.MaxRuns)
+		}
+	}) {
+		return
+	}
+	// This step breaks the beam's landing record, which the first step updates, so it runs last.
+	t.Run("a failed read costs its own value", func(t *testing.T) {
+		requireFailedReadsCostTheirOwnValue(t, h, beamLocation)
+	})
+}
+
+// requireBeamModesOfEverySource pins what the board's reader answers for the root and a beam the board lists.
 // Each value comes with the worktree whose own files set it: root for the prime, empty for the template.
 // The Bolt checkout's beam.yaml is the prime's own file.
 // Its per-task keys are the root's, and they reach each beam that sets none.
@@ -84,19 +129,10 @@ func writeMachineFile(t *testing.T, l *lymcwd.Location, spec configengine.Spec, 
 // The hub's gate slots, with this machine's override, its beam.hub_max_runs and its default run profiles are read once.
 // A beam named with no worktree on this machine is left out.
 // A farm the hub enables reads as the root's beam.gate_host, with no trace of this machine's listener address.
-// It sets HOME and XDG_STATE_HOME, so it does not run in parallel.
-func TestBeamModes(t *testing.T) {
-	tiergate.Require(t, 1)
-	emptyAccountRegistry(t)
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+func requireBeamModesOfEverySource(t *testing.T, h *hubforge.Hub, beamLocation *lymcwd.Location) {
+	t.Helper()
 	l := h.Location
-	const beam = "bm-beam"
-	hubforge.AddPairWith(t, h, beam, fabricengine.AddOptions{SkipPush: true})
-	beamLocation, err := lymcwd.Resolve(fabricengine.WorktreePath(l, beam))
-	if err != nil {
-		t.Fatalf("lymcwd.Resolve(beam pair): %v", err)
-	}
+	beam := beamLocation.WorktreeName
 	listBeamOnBoard(t, h.BoardDir(), beam)
 	writeBeamFile(t, h.BoardDir(), "autonomy: halts\npull_request: \"off\"\ntriage_cadence: immediate\nwindow_placement: same\nmax_runs: 5\nhub_max_runs: 6\ngate_host: farm-first\n")
 	writeBeamFile(t, l.AnchorPath(), "autonomy: halts\npull_request: \"review\"\ntriage_cadence: off\nwindow_placement: next\nmax_runs: 9\n")
@@ -169,20 +205,11 @@ func TestBeamModes(t *testing.T) {
 	}
 }
 
-// TestBeamModes_AnAccountReachingAnAbsentBeamIsNotRead pins a beam under a beam whose worktree is not on this machine.
+// requireAccountOfAbsentBeamUnread pins a beam under a beam whose worktree is not on this machine.
 // Its account is marked unread with an info line and no failed-read warning, and its other settings still read.
-// It captures the process-global logger, so it is not parallel.
-func TestBeamModes_AnAccountReachingAnAbsentBeamIsNotRead(t *testing.T) {
-	tiergate.Require(t, 1)
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	l := h.Location
-	const beam = "bm-beam"
-	hubforge.AddPairWith(t, h, beam, fabricengine.AddOptions{SkipPush: true})
-	beamLocation, err := lymcwd.Resolve(fabricengine.WorktreePath(l, beam))
-	if err != nil {
-		t.Fatalf("lymcwd.Resolve(beam pair): %v", err)
-	}
+func requireAccountOfAbsentBeamUnread(t *testing.T, h *hubforge.Hub, beamLocation *lymcwd.Location) {
+	t.Helper()
+	beam := beamLocation.WorktreeName
 	writeBeamFile(t, beamLocation.AnchorPath(), "autonomy: full\n")
 	writeFile(t, filepath.Join(h.BoardDir(), "board.json"), `{"version":1,"entries":[`+
 		`{"id":0,"slug":"far-beam","title":"Far","kind":"project","labels":["bug"],"beam":true},`+
@@ -205,41 +232,13 @@ func TestBeamModes_AnAccountReachingAnAbsentBeamIsNotRead(t *testing.T) {
 	}
 }
 
-// TestBeamModes_ARefusedHubCapIsNotRead pins that a refused beam.hub_max_runs marks the hub's cap unread.
-// The root's own max runs loads the same files, so it is unread too.
-func TestBeamModes_ARefusedHubCapIsNotRead(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	writeBeamFile(t, h.BoardDir(), "hub_max_runs: -1\n")
-
-	got, err := hubgeom.BeamModes(h.BoardDir(), nil)
-	if err != nil {
-		t.Fatalf("BeamModes() error = %v; want nil", err)
-	}
-	unread := boardengine.SettingValue{Unread: true}
-	if got.Hub.MaxRuns != unread || got.Root.MaxRuns != unread {
-		t.Errorf("BeamModes() hub and root max runs = %+v, %+v; want both unread", got.Hub.MaxRuns, got.Root.MaxRuns)
-	}
-}
-
-// TestBeamModes_AFailedReadCostsItsOwnValue breaks several of the board reader's sources on one hub.
+// requireFailedReadsCostTheirOwnValue breaks several of the board reader's sources on one hub.
 // Each marks unread, or leaves empty, only what it feeds, and the beam the board lists stays among the beams.
 // The beam's autonomy value is refused by its beam.yaml, which also fails that worktree's own beam.max_runs read.
-// It sets HOME and XDG_STATE_HOME, so it does not run in parallel.
-func TestBeamModes_AFailedReadCostsItsOwnValue(t *testing.T) {
-	tiergate.Require(t, 1)
-	emptyAccountRegistry(t)
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+func requireFailedReadsCostTheirOwnValue(t *testing.T, h *hubforge.Hub, beamLocation *lymcwd.Location) {
+	t.Helper()
 	l := h.Location
-	const beam = "bm-beam"
-	hubforge.AddPairWith(t, h, beam, fabricengine.AddOptions{SkipPush: true})
-	beamLocation, err := lymcwd.Resolve(fabricengine.WorktreePath(l, beam))
-	if err != nil {
-		t.Fatalf("lymcwd.Resolve(beam pair): %v", err)
-	}
+	beam := beamLocation.WorktreeName
 	listBeamOnBoard(t, h.BoardDir(), beam)
 	writeBeamFile(t, h.BoardDir(), "autonomy: halts\npull_request: \"off\"\nwindow_placement: same\nmax_runs: 5\n")
 	writeBeamFile(t, l.AnchorPath(), "autonomy: halts\npull_request: \"review\"\nwindow_placement: next\nmax_runs: 9\n")

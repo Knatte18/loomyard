@@ -69,20 +69,12 @@ func TestAutonomy(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := hubforge.CopyRegistered(t, geometryHub)
 	l := h.Location
 	const (
-		beamPair = "au-beam"
-		task     = "au-task"
+		beamPair = templateBeam
+		task     = templateBeamTaskA
 	)
-	hubforge.AddPairWith(t, h, beamPair, fabricengine.AddOptions{SkipPush: true})
-	beamLocation, err := lymcwd.Resolve(fabricengine.WorktreePath(l, beamPair))
-	if err != nil {
-		t.Fatalf("lymcwd.Resolve(beam pair): %v", err)
-	}
-	if _, err := h.Topology.Add(beamLocation, task, fabricengine.AddOptions{SkipPush: true}); err != nil {
-		t.Fatalf("Add(%q) from the beam pair: %v", task, err)
-	}
 	board := `{"version":1,"entries":[` +
 		`{"id":0,"slug":"` + beamPair + `","title":"Beam","kind":"project","labels":["bug"],"beam":true},` +
 		`{"id":1,"slug":"` + task + `","title":"Task","kind":"task","labels":["bug"],"project":"` + beamPair + `"}]}`

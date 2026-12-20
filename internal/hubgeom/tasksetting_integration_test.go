@@ -41,40 +41,32 @@ func placesOf(chain dobbyengine.TaskSettingChain) []chainPlace {
 // The prime reads the Bolt checkout's file in place of its worktree's.
 // It also pins the walk through the worktree parents for a slug the board lacks,
 // and that a beam not on this machine is passed over for beam.autonomy and stops beam.account naming the beam.
+// Once those cases pass, it pins the failures the chain names the slug for:
+// a present worktree whose recorded anchor is unusable, and a board that does not read.
 func TestTaskSettingChain(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := hubforge.CopyRegistered(t, geometryHub)
 	l := h.Location
 
+	// Each of task, moved and offBoard forks from the beam, so ParentOf names the beam whatever the board says.
 	const (
-		beam        = "ts-beam"
+		beam        = templateBeam
 		plain       = "ts-plain"
 		otherPlain  = "ts-other-plain"
-		task        = "ts-task"
+		task        = templateBeamTaskA
 		unspawned   = "ts-unspawned"
 		doneBeam    = "ts-done-beam"
 		underDone   = "ts-under-done"
 		cycleA      = "ts-cycle-a"
 		cycleB      = "ts-cycle-b"
 		inLoop      = "ts-in-loop"
-		moved       = "ts-moved"
-		offBoard    = "ts-off-board"
+		moved       = templateBeamTaskB
+		offBoard    = templateBeamTaskC
 		danglingRef = "ts-dangling"
 		mergeTask   = beam + "-merge-in"
 	)
-	hubforge.AddPairWith(t, h, beam, fabricengine.AddOptions{SkipPush: true})
-	beamLocation, err := lymcwd.Resolve(fabricengine.WorktreePath(l, beam))
-	if err != nil {
-		t.Fatalf("lymcwd.Resolve(beam pair): %v", err)
-	}
-	// Each of these forks from the beam, so ParentOf names the beam whatever the board says.
-	for _, slug := range []string{task, moved, offBoard} {
-		if _, err := h.Topology.Add(beamLocation, slug, fabricengine.AddOptions{SkipPush: true}); err != nil {
-			t.Fatalf("Add(%q) from the beam pair: %v", slug, err)
-		}
-	}
 	entry := func(fields string) string { return `{` + fields + `,"title":"T","labels":["bug"]}` }
 	board := `{"version":1,"entries":[` + strings.Join([]string{
 		entry(`"id":0,"slug":"` + beam + `","kind":"project","beam":true`),
@@ -115,62 +107,47 @@ func TestTaskSettingChain(t *testing.T) {
 		{"MergeTaskOfABeamIsMarkedOnItsHead", mergeTask, []chainPlace{{Name: mergeTask, Entry: true, MergeTask: true}, beamPlace, prime}},
 		{"EmptySlugIsThePrimeAlone", "", []chainPlace{prime}},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+	// The group waits for its parallel cases, so the error steps after it may break the board they read.
+	if !t.Run("Chains", func(t *testing.T) {
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				got, err := hubgeom.TaskSettingChain(l, tt.slug)
+				if err != nil {
+					t.Fatalf("TaskSettingChain(%q) error = %v; want nil", tt.slug, err)
+				}
+				if !reflect.DeepEqual(placesOf(got), tt.want) {
+					t.Errorf("TaskSettingChain(%q) places = %+v; want %+v", tt.slug, placesOf(got), tt.want)
+				}
+			})
+		}
+
+		t.Run("MovedTaskKeepsItsRecordedParent", func(t *testing.T) {
 			t.Parallel()
-			got, err := hubgeom.TaskSettingChain(l, tt.slug)
-			if err != nil {
-				t.Fatalf("TaskSettingChain(%q) error = %v; want nil", tt.slug, err)
-			}
-			if !reflect.DeepEqual(placesOf(got), tt.want) {
-				t.Errorf("TaskSettingChain(%q) places = %+v; want %+v", tt.slug, placesOf(got), tt.want)
+			if got, err := hubgeom.ParentOf(l, moved); err != nil || got != beam {
+				t.Errorf("ParentOf(%q) = %q, %v; want %q", moved, got, err, beam)
 			}
 		})
+
+		t.Run("BeamNotOnThisMachineIsPassedOverForAutonomyAndStopsTheAccount", func(t *testing.T) {
+			t.Parallel()
+			writeConfigFile(t, configengine.LocalFile(l.AnchorPath(), "beam"), "autonomy: full\n")
+			chain, err := hubgeom.TaskSettingChain(l, underDone)
+			if err != nil {
+				t.Fatalf("TaskSettingChain(%q) error = %v; want nil", underDone, err)
+			}
+			if got, err := dobbyengine.LookupAutonomy(chain); err != nil || got != dobbyengine.AutonomyFull {
+				t.Errorf("LookupAutonomy(%q) = %q, %v; want %q", underDone, got, err, dobbyengine.AutonomyFull)
+			}
+			_, _, err = dobbyengine.LookupAccount(chain)
+			if beam, absent := dobbyengine.IsAccountBeamAbsent(err); !absent || beam != doneBeam {
+				t.Errorf("LookupAccount(%q) error = %v; want the stop naming %q", underDone, err, doneBeam)
+			}
+		})
+	}) {
+		return
 	}
 
-	t.Run("MovedTaskKeepsItsRecordedParent", func(t *testing.T) {
-		t.Parallel()
-		if got, err := hubgeom.ParentOf(l, moved); err != nil || got != beam {
-			t.Errorf("ParentOf(%q) = %q, %v; want %q", moved, got, err, beam)
-		}
-	})
-
-	t.Run("BeamNotOnThisMachineIsPassedOverForAutonomyAndStopsTheAccount", func(t *testing.T) {
-		t.Parallel()
-		writeConfigFile(t, configengine.LocalFile(l.AnchorPath(), "beam"), "autonomy: full\n")
-		chain, err := hubgeom.TaskSettingChain(l, underDone)
-		if err != nil {
-			t.Fatalf("TaskSettingChain(%q) error = %v; want nil", underDone, err)
-		}
-		if got, err := dobbyengine.LookupAutonomy(chain); err != nil || got != dobbyengine.AutonomyFull {
-			t.Errorf("LookupAutonomy(%q) = %q, %v; want %q", underDone, got, err, dobbyengine.AutonomyFull)
-		}
-		_, _, err = dobbyengine.LookupAccount(chain)
-		if beam, absent := dobbyengine.IsAccountBeamAbsent(err); !absent || beam != doneBeam {
-			t.Errorf("LookupAccount(%q) error = %v; want the stop naming %q", underDone, err, doneBeam)
-		}
-	})
-}
-
-// writeConfigFile writes document at path, creating its directory.
-func writeConfigFile(t *testing.T, path, document string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("MkdirAll(%q): %v", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, []byte(document), 0o644); err != nil {
-		t.Fatalf("WriteFile(%q): %v", path, err)
-	}
-}
-
-// TestTaskSettingChain_Errors pins the failures the chain names the slug for:
-// a present worktree whose recorded anchor is unusable, and a board that does not read.
-func TestTaskSettingChain_Errors(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	l := h.Location
 	const (
 		badAnchor = "ts-bad-anchor"
 		unread    = "ts-unread"
@@ -186,12 +163,14 @@ func TestTaskSettingChain_Errors(t *testing.T) {
 		t.Fatalf("write the anchor record of %q: %v", badAnchor, err)
 	}
 
-	t.Run("APresentWorktreeWithAnUnusableAnchorNamesTheSlug", func(t *testing.T) {
+	if !t.Run("APresentWorktreeWithAnUnusableAnchorNamesTheSlug", func(t *testing.T) {
 		_, err := hubgeom.TaskSettingChain(l, badAnchor)
 		if err == nil || !strings.Contains(err.Error(), badAnchor) {
 			t.Errorf("TaskSettingChain(%q) error = %v; want one naming the slug", badAnchor, err)
 		}
-	})
+	}) {
+		return
+	}
 	t.Run("AnUnreadableBoardNamesTheSlug", func(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(h.BoardDir(), "board.json"), []byte("{not json"), 0o644); err != nil {
 			t.Fatalf("write board.json: %v", err)
@@ -201,4 +180,15 @@ func TestTaskSettingChain_Errors(t *testing.T) {
 			t.Errorf("TaskSettingChain(%q) error = %v; want one naming the slug", unread, err)
 		}
 	})
+}
+
+// writeConfigFile writes document at path, creating its directory.
+func writeConfigFile(t *testing.T, path, document string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("MkdirAll(%q): %v", filepath.Dir(path), err)
+	}
+	if err := os.WriteFile(path, []byte(document), 0o644); err != nil {
+		t.Fatalf("WriteFile(%q): %v", path, err)
+	}
 }

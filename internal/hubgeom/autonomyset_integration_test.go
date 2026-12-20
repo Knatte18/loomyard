@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -30,15 +29,15 @@ func TestSetAutonomy_WritesTheLevelOfTheBeamItRunsIn(t *testing.T) {
 	// The config writes of the child binary would otherwise start detached pushers that outlive the test:
 	// the write's own pusher, and the board's pusher its event record's commit starts.
 	env := append(os.Environ(), "FABRIC_SKIP_PUSH=1", "BOARD_SKIP_GIT=1")
+	// The copy comes before the replay seam is installed, so a template build this copy starts runs without it.
+	h := hubforge.CopyRegistered(t, geometryHub)
 	boardkit.InstallReplay(t)
 	lym := lymbin.Build(t)
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPairWith(t, h, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
 	prime, err := lymcwd.ResolveWorktree(h.PrimeWorktree())
 	if err != nil {
 		t.Fatalf("resolve the prime: %v", err)
 	}
-	beam, err := lymcwd.ResolveWorktree(h.PairCodeWorktree("b"))
+	beam, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(templateBeam))
 	if err != nil {
 		t.Fatalf("resolve the beam: %v", err)
 	}

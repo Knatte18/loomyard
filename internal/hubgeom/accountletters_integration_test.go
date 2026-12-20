@@ -23,7 +23,7 @@ func TestCheckAccountLetterList_NamesTheEntriesWhoseLetterTheListLacks(t *testin
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := hubforge.CopyRegistered(t, geometryHub)
 	board := `{"version":1,"entries":[` +
 		`{"id":0,"slug":"by-letter","title":"By letter","kind":"task","labels":["bug"],"account":"B"},` +
 		`{"id":1,"slug":"by-number","title":"By number","kind":"task","labels":["bug"],"account":"2"}]}`

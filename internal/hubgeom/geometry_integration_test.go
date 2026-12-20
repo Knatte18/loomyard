@@ -30,7 +30,7 @@ func TestGeometryOverRealHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := hubforge.CopyRegistered(t, geometryHub)
 
 	if !t.Run("reed prime carries the shortname only", func(t *testing.T) {
 		geom, err := hubgeom.ReedGeometry(h.Location)
@@ -47,37 +47,9 @@ func TestGeometryOverRealHub(t *testing.T) {
 		return
 	}
 
-	if !t.Run("webster parent name comes from the origin record", func(t *testing.T) {
-		const slug = "webster-parent-task"
-		hubforge.AddPair(t, h, slug)
-
-		l, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
-		if err != nil {
-			t.Fatalf("ResolveWorktree: %v", err)
-		}
-
-		if got, want := hubgeom.WebsterGeometry(l).ParentName, hubforge.TestShortname+":orch"; got != want {
-			t.Errorf("ParentName = %q; want %q (the prime's orch, from the origin record)", got, want)
-		}
-
-		origin, found, err := fabricengine.ReadOriginFor(l, slug)
-		if err != nil || !found {
-			t.Fatalf("ReadOriginFor = %v, found %v", err, found)
-		}
-		origin.ParentWorktree = ""
-		if err := fabricengine.WriteOrigin(&fabricengine.Mutations{}, l, slug, origin); err != nil {
-			t.Fatalf("WriteOrigin without parent_worktree: %v", err)
-		}
-		if got := hubgeom.WebsterGeometry(l).ParentName; got != "" {
-			t.Errorf("ParentName without a parent worktree = %q; want empty", got)
-		}
-	}) {
-		return
-	}
-
-	if !t.Run("reed task worktree carries its slug and the origin's parent", func(t *testing.T) {
-		const slug = "naming-task"
-		hubforge.AddPair(t, h, slug)
+	// This step restores the origin record it rewrites, since the lock directory step resolves the same pair's parent.
+	if !t.Run("reed and webster task worktrees carry the slug and the origin's parent", func(t *testing.T) {
+		const slug = templatePrimeTaskA
 
 		l, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
 		if err != nil {
@@ -94,11 +66,20 @@ func TestGeometryOverRealHub(t *testing.T) {
 		if want := hubforge.TestShortname + ":orch"; before.ParentName != want {
 			t.Errorf("ParentName before seeding = %q; want %q (the prime's orch, from the origin record)", before.ParentName, want)
 		}
+		if got, want := hubgeom.WebsterGeometry(l).ParentName, hubforge.TestShortname+":orch"; got != want {
+			t.Errorf("webster ParentName = %q; want %q (the prime's orch, from the origin record)", got, want)
+		}
 
-		origin, found, err := fabricengine.ReadOriginFor(l, slug)
+		recorded, found, err := fabricengine.ReadOriginFor(l, slug)
 		if err != nil || !found {
 			t.Fatalf("ReadOriginFor = %v, found %v", err, found)
 		}
+		t.Cleanup(func() {
+			if err := fabricengine.WriteOrigin(&fabricengine.Mutations{}, l, slug, recorded); err != nil {
+				t.Errorf("restore the origin record: %v", err)
+			}
+		})
+		origin := recorded
 		origin.ParentWorktree = "other-task"
 		if err := fabricengine.WriteOrigin(&fabricengine.Mutations{}, l, slug, origin); err != nil {
 			t.Fatalf("WriteOrigin with another parent_worktree: %v", err)
@@ -123,15 +104,17 @@ func TestGeometryOverRealHub(t *testing.T) {
 		if none.ParentName != "" {
 			t.Errorf("ParentName without a parent worktree = %q; want empty", none.ParentName)
 		}
+		if got := hubgeom.WebsterGeometry(l).ParentName; got != "" {
+			t.Errorf("webster ParentName without a parent worktree = %q; want empty", got)
+		}
 	}) {
 		return
 	}
 
+	// This step overwrites its task's origin record; the recreated sibling step then rebuilds that pair's records.
 	if !t.Run("reed task worktree tells the beam its button run directory resolves", func(t *testing.T) {
-		const slug = "buttons-task"
-		const parentSlug = "buttons-parent"
-		hubforge.AddPair(t, h, slug)
-		hubforge.AddPair(t, h, parentSlug)
+		const slug = templatePrimeTaskB
+		const parentSlug = templatePrimeTaskA
 
 		l, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
 		if err != nil {
@@ -216,8 +199,7 @@ func TestGeometryOverRealHub(t *testing.T) {
 	}
 
 	if !t.Run("reconcile restores the lock directory of a recreated sibling worktree", func(t *testing.T) {
-		const slug = "recreated-task"
-		hubforge.AddPair(t, h, slug)
+		const slug = templatePrimeTaskB
 		if err := os.RemoveAll(h.PairRecordsSibling(slug)); err != nil {
 			t.Fatalf("hand-delete sibling worktree: %v", err)
 		}
@@ -231,11 +213,10 @@ func TestGeometryOverRealHub(t *testing.T) {
 	}
 
 	if !t.Run("reconcile heals a pair whose lock directory was deleted", func(t *testing.T) {
-		const slug = "lockless-task"
-		hubforge.AddPair(t, h, slug)
+		const slug = templatePrimeTaskA
 		lockDir := fabriclayout.RecordsLockDirPath(h.PairRecordsSibling(slug))
 		if info, err := os.Stat(lockDir); err != nil || !info.IsDir() {
-			t.Fatalf("freshly added pair has no lock directory: %v", err)
+			t.Fatalf("the template's pair has no lock directory before the delete: %v", err)
 		}
 		if err := os.RemoveAll(lockDir); err != nil {
 			t.Fatalf("delete lock directory: %v", err)

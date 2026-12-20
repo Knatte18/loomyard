@@ -29,25 +29,15 @@ func TestEngineWorktree(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := hubforge.CopyRegistered(t, geometryHub)
 	prime := h.Location
 
+	// The template's beam carries the beam mark in its origin record; neither task pair does.
 	const (
-		taskSlug   = "ew-task"
-		markedSlug = "ew-beam-marked"
-		boardSlug  = "ew-beam-board"
+		taskSlug   = templatePrimeTaskA
+		markedSlug = templateBeam
+		boardSlug  = templatePrimeTaskB
 	)
-	for _, slug := range []string{taskSlug, markedSlug, boardSlug} {
-		hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{SkipPush: true})
-	}
-	origin, found, err := fabricengine.ReadOriginFor(prime, markedSlug)
-	if err != nil || !found {
-		t.Fatalf("ReadOriginFor(%q) = found %v, error %v; want a record", markedSlug, found, err)
-	}
-	origin.Beam = true
-	if err := fabricengine.WriteOrigin(nil, prime, markedSlug, origin); err != nil {
-		t.Fatalf("WriteOrigin(%q): %v", markedSlug, err)
-	}
 	board := `{"version":1,"entries":[` +
 		`{"id":0,"slug":"` + boardSlug + `","title":"Board beam","kind":"project","labels":["bug"],"beam":true}]}`
 	if err := os.WriteFile(filepath.Join(h.BoardDir(), "board.json"), []byte(board), 0o644); err != nil {

@@ -13,7 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
-	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -30,32 +29,21 @@ func TestParentOf(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := hubforge.CopyRegistered(t, geometryHub)
 	l := h.Location
 
+	// goneParent, noParent and otherName take their roles from the origin records rewritten below.
+	// Each rewrite replaces whatever parent the pair was forked from.
 	const (
-		fromPrime  = "po-from-prime"
-		beamPair   = "po-b"
-		fromBeam   = "po-from-b"
-		goneParent = "po-gone-parent"
-		noParent   = "po-no-parent"
-		otherName  = "po-other-name"
-		member     = "po-member"
+		fromPrime  = templatePrimeTaskA
+		beamPair   = templateBeam
+		fromBeam   = templateBeamTaskA
+		goneParent = templateBeamTaskB
+		noParent   = templateBeamTaskC
+		otherName  = templateBeam
+		member     = templatePrimeTaskB
 		unspawned  = "po-unspawned"
 	)
-	hubforge.AddPairWith(t, h, fromPrime, fabricengine.AddOptions{SkipPush: true})
-	hubforge.AddPairWith(t, h, beamPair, fabricengine.AddOptions{SkipPush: true})
-	beamLocation, err := lymcwd.Resolve(fabricengine.WorktreePath(l, beamPair))
-	if err != nil {
-		t.Fatalf("lymcwd.Resolve(beam pair): %v", err)
-	}
-	if _, err := h.Topology.Add(beamLocation, fromBeam, fabricengine.AddOptions{SkipPush: true}); err != nil {
-		t.Fatalf("Add(%q) from the beam pair: %v", fromBeam, err)
-	}
-	hubforge.AddPairWith(t, h, goneParent, fabricengine.AddOptions{SkipPush: true})
-	hubforge.AddPairWith(t, h, noParent, fabricengine.AddOptions{SkipPush: true})
-	hubforge.AddPairWith(t, h, otherName, fabricengine.AddOptions{SkipPush: true})
-	hubforge.AddPairWith(t, h, member, fabricengine.AddOptions{SkipPush: true})
 
 	primeRecord, found, err := fabricengine.ReadOriginFor(l, fromPrime)
 	if err != nil || !found {
@@ -89,7 +77,7 @@ func TestParentOf(t *testing.T) {
 		wantOrch string
 	}{
 		{"PairForkedFromThePrime", fromPrime, "", "tst:orch"},
-		{"PairForkedFromAnotherPair", fromBeam, beamPair, "tst:po-b:orch"},
+		{"PairForkedFromAnotherPair", fromBeam, beamPair, "tst:beam:orch"},
 		{"RecordNamingARemovedParentPair", goneParent, "po-removed", "tst:po-removed:orch"},
 		{"RecordWithNoParentWorktree", noParent, "", "tst:orch"},
 		{"RecordNamingThePrimesBranchUnderAnotherWorktreeName", otherName, "", "tst:orch"},
