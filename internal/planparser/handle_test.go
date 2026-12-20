@@ -115,7 +115,7 @@ func TestHandleUnit(t *testing.T) {
 // TestHandleIndexes asserts referencedHandles maps each handle-shaped target or use to the cards naming it.
 // A non-handle ref has no entry.
 //
-//testtiming:keep pins referencedHandles map contents, which TestValidate_HandleConsistency reaches only as findings
+//testtiming:keep pins referencedHandles map contents, which TestValidate_Findings reaches only as findings
 func TestHandleIndexes(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

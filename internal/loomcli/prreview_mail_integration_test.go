@@ -1,4 +1,4 @@
-// prreview_mail_integration_test.go pins how the PR-Review row mails a refused head to its session.
+// prreview_mail_integration_test.go holds the notice-flow steps that pin how the PR-Review row mails a refused head.
 // The row's wired mail seam posts to a real creel daemon, which runs in process over the hub's own delivery.
 // The wired seams that read config, git and the run's records read a real task pair.
 // The session runs over real reed on a recorded tmux, and the gate runs a failing command in that pair.
@@ -17,7 +17,6 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -34,7 +33,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/envkit"
 	"github.com/Knatte18/loomyard/internal/testkit/ghrec"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxrec"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
@@ -64,24 +62,16 @@ func refusedMail(head, log string) string {
 		"so run it only on the operator's word", head, log)
 }
 
-// TestPRReviewGateFailureMail pins the mail of a refused head over the wakes of the PR-Review wait.
+// prReviewGateFailureMailRows pins the mail of a refused head over the wakes of the PR-Review wait.
+// It runs on the hub's template pair.
 // A refusal is mailed to the session once per head across the wakes, and a cleared mailed head is gated and mailed again.
 // A mail creel refuses halts the row and records no mailed head.
 // No row pushes the refused head, moves the record's gated head or takes a parent lock,
 // and every sleep of the wait lasts from a second to a minute.
-// It runs without t.Parallel: the strand environment variable is process-global.
-func TestPRReviewGateFailureMail(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Setenv(agentname.StrandNameEnv, "")
-
-	h := copyHubTemplate(t, pairHubRegistration)
+// The hub's creel daemon must list the strand again.
+func prReviewGateFailureMailRows(t *testing.T, h *hubforge.Hub, pair *lymcwd.Location, again string) {
+	t.Helper()
 	const slug = hubforge.TemplatePairSlug
-	again := hubforge.TestShortname + ":pr-again"
-	startNoticeOrch(t, h, again)
-	pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
-	if err != nil {
-		t.Fatalf("lymcwd.ResolveWorktree(%s) = %v; want nil", slug, err)
-	}
 	mode := []yamlengine.KV{{Key: dobbyengine.PullRequestKey, Value: dobbyengine.PullRequestReview}}
 	if _, err := configengine.Set(fabricengine.ConfigDirs(pair), dobbyengine.ConfigSpec(), configengine.LayerWorktree, mode); err != nil {
 		t.Fatalf("configengine.Set(beam) = %v; want nil", err)

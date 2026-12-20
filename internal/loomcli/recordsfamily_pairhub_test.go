@@ -59,7 +59,7 @@ func recordsCommitStatusSeamSteps(t *testing.T, hub *hubforge.Hub) {
 	if err != nil {
 		t.Fatalf("ResolveWorktree(%s) error = %v; want nil", codeWorktree, err)
 	}
-	writeStatusFile(t, location, `{"current_producer":"seed","state":"running"}`)
+	writeStatusFixture(t, shedrun.StatusFile(location, shedrun.SelfRunID), shedrun.StatusLock(location, shedrun.SelfRunID), `{"current_producer":"seed","state":"running"}`)
 	seam := newCommitStatusSeam(loomCommitStatusDeps(location, shedrun.SelfRunID))
 	recordsSibling := hub.PairRecordsSibling(slug)
 
@@ -68,7 +68,7 @@ func recordsCommitStatusSeamSteps(t *testing.T, hub *hubforge.Hub) {
 	changeStatus := func() {
 		t.Helper()
 		statusChanges++
-		writeStatusFile(t, location, fmt.Sprintf(`{"current_producer":"seed","state":"running","change":%d}`, statusChanges))
+		writeStatusFixture(t, shedrun.StatusFile(location, shedrun.SelfRunID), shedrun.StatusLock(location, shedrun.SelfRunID), fmt.Sprintf(`{"current_producer":"seed","state":"running","change":%d}`, statusChanges))
 	}
 	headChangedFiles := func() string {
 		t.Helper()

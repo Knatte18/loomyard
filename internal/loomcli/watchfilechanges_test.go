@@ -120,28 +120,25 @@ func TestWatchFileChanges(t *testing.T) {
 		}
 		assertNoChange(t, changes)
 	})
-}
 
-// TestPullRequestDeps_RecordChangesWatchesTheRunsPullRequestRecord asserts the run's pull request record is watched.
-// A write to that record reaches the RecordChanges channel of the PR-Review wait.
-func TestPullRequestDeps_RecordChangesWatchesTheRunsPullRequestRecord(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+	// A write to the run's pull request record reaches the RecordChanges channel of the PR-Review wait.
+	t.Run("ThePullRequestWaitWatchesTheRunsRecord", func(t *testing.T) {
+		t.Parallel()
+		location := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "task", AnchorRel: "."}
+		record := shedrun.PullRequestRecord(location, shedrun.SelfRunID)
+		if err := os.MkdirAll(filepath.Dir(record), 0o755); err != nil {
+			t.Fatalf("create %s: %v", filepath.Dir(record), err)
+		}
 
-	location := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "task", AnchorRel: "."}
-	record := shedrun.PullRequestRecord(location, shedrun.SelfRunID)
-	if err := os.MkdirAll(filepath.Dir(record), 0o755); err != nil {
-		t.Fatalf("create %s: %v", filepath.Dir(record), err)
-	}
+		changes, stop := pullRequestDeps(location, "main", true, &shuttleengine.Runner{}).RecordChanges()
+		t.Cleanup(stop)
+		if changes == nil {
+			t.Fatalf("RecordChanges() channel = nil; want a watch on %s", record)
+		}
 
-	changes, stop := pullRequestDeps(location, "main", true, &shuttleengine.Runner{}).RecordChanges()
-	t.Cleanup(stop)
-	if changes == nil {
-		t.Fatalf("RecordChanges() channel = nil; want a watch on %s", record)
-	}
-
-	if err := os.WriteFile(record, []byte("{}"), 0o644); err != nil {
-		t.Fatalf("write %s: %v", record, err)
-	}
-	receiveChange(t, changes)
+		if err := os.WriteFile(record, []byte("{}"), 0o644); err != nil {
+			t.Fatalf("write %s: %v", record, err)
+		}
+		receiveChange(t, changes)
+	})
 }

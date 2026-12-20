@@ -1,5 +1,5 @@
 // darnrecipe_test.go covers New and Routing over the darn recipe.
-// It pins the row order, engines and producer types, and the PR-Review and Code-Review routing through Describe.
+// It pins the PR-Review and Code-Review routing through Describe.
 // It pins the perch shared with loom's recipe bar its answer key, and the verify budget on both verify-gated rows.
 // It pins the review budget on the perch, and the refusal of a budget out of range.
 
@@ -11,65 +11,13 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/contracts/recipes"
-	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomshed"
-	"github.com/Knatte18/loomyard/internal/preflightshed"
 	"github.com/Knatte18/loomyard/internal/shedbuild"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrecipe"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// wantDarnProducerTable is the darn recipe's rows in order.
-var wantDarnProducerTable = []wantProducerRow{
-	{loomshed.NamePreflight, "Preflight", reflect.TypeOf(preflightshed.NewPreflightWithChecks("", "", preflightshed.Checks{}))},
-	{loomshed.NameRecordWrite, "RecordWrite", reflect.TypeOf(loomshed.NewRecordWrite("", loomshed.RecordWriteDeps{}))},
-	{loomshed.NameDriftBaseline, "DriftBaseline", driftBaselineType},
-	{loomshed.NameDriftAwait, "DriftAwait", driftAwaitType},
-	{loomshed.NameDriftExpect, "DriftExpect", driftExpectType},
-	{loomshed.NameDarnWrite, "DarnWrite", reflect.TypeOf(loomshed.NewDarnWrite("", nil, loomshed.DarnDeps{}))},
-	{loomshed.NameDriftVerify, "DriftVerify", driftVerifyType},
-	{loomshed.NameCodeBouncer, "Bouncer", bouncerType},
-	{loomshed.NameCodeBurlerReview, "BurlerReview", burlerReviewType},
-	{loomshed.NameCodeBurlerFix, "BurlerFix", burlerFixType},
-	{loomshed.NameDriftRecheck, "DriftVerify", driftVerifyType},
-	{loomshed.NameDescribe, "Describe", reflect.TypeOf(loomshed.NewDiscussionWrite("", nil, nil))},
-	{loomshed.NamePRReview, "PRReview", reflect.TypeOf(&landingshed.PRReview{})},
-	{loomshed.NameFinalize, "Finalize", reflect.TypeOf(&landingshed.Finalize{})},
-}
-
-// TestNewDarn_RowsMatchTheDarnTable pins the darn recipe's rows against wantDarnProducerTable in order.
-func TestNewDarn_RowsMatchTheDarnTable(t *testing.T) {
-	tiergate.Require(t, 0)
-	env, paths := testEnv(t)
-	shed, err := New(shedrun.RecipeDarn, env, paths)
-	if err != nil {
-		t.Fatalf("New() error = %v; want nil", err)
-	}
-	if len(shed.Producers) != len(wantDarnProducerTable) {
-		t.Fatalf("New() built %d rows; want %d", len(shed.Producers), len(wantDarnProducerTable))
-	}
-	for i, want := range wantDarnProducerTable {
-		got := shed.Producers[i]
-		if got.Name != want.name {
-			t.Errorf("row %d name = %q; want %q", i, got.Name, want.name)
-		}
-		if gotType := reflect.TypeOf(got.Producer); gotType != want.producerType {
-			t.Errorf("row %q producer type = %v; want %v", want.name, gotType, want.producerType)
-		}
-	}
-
-	recipe, err := shedbuild.Parse(recipes.DarnRecipe)
-	if err != nil {
-		t.Fatalf("shedbuild.Parse() error = %v; want nil", err)
-	}
-	for i, want := range wantDarnProducerTable {
-		if recipe.Producers[i].Engine != want.engine {
-			t.Errorf("recipe row %q engine = %q; want %q", want.name, recipe.Producers[i].Engine, want.engine)
-		}
-	}
-}
 
 // TestDarnPerch_SharesLoomsPerchBarTheAnswerKey pins the darn recipe's Code-Review rows against loom's perch.
 // They carry loom's segment, run directory, role prefix, rubric and loom.yaml setting keys.
@@ -127,13 +75,6 @@ func TestDarnPerch_SharesLoomsPerchBarTheAnswerKey(t *testing.T) {
 			t.Errorf("darn Code-Burler-Review fasit instructions lack %q; got %q", want, instructions)
 		}
 	}
-}
-
-// setCodeBudget sets the Code-Review segment's budget in env, keeping its config key and file.
-func setCodeBudget(env *shedrecipe.Env, budget int) {
-	settings := env.Segments[codeReviewSegment]
-	settings.MaxBounces = budget
-	env.Segments[codeReviewSegment] = settings
 }
 
 // TestNewDarn_Routing pins the darn tail.

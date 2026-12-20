@@ -160,7 +160,8 @@ func TestResumeVerb_WaitsForThePark(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			sender := &fakeDriverSender{}
-			c, _, _ := newResumeVerbReceiver(t, sender, tt.directory)
+			c, _ := newDriverReceiver(t, &fakeDriverStarter{}, &fakeDriverPaneProbe{})
+			c.driverSender, c.driverDirectory, c.bouncerSubdir = sender, tt.directory, fakeBouncerSubdir
 			spawns := 0
 			c.spawnGoDriver = func() (int, error) {
 				spawns++
@@ -168,7 +169,7 @@ func TestResumeVerb_WaitsForThePark(t *testing.T) {
 			}
 			clock := &fakeParkClock{now: parkWaitStart, sleepErr: tt.sleepErr}
 			c.parkWait = clock.seams(parkWaitTestCap)
-			writeTestRunState(t, c, shedengine.StateBlocked)
+			writeStatusFixture(t, c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, shedengine.Status{State: shedengine.StateBlocked})
 			if tt.seedGo {
 				if err := shedrun.WriteSeed(c.location, c.runID, shedrun.Seed{Recipe: shedrun.RecipeTapestry, Driver: shedrun.DriverGo}); err != nil {
 					t.Fatalf("write seed: %v", err)
@@ -252,6 +253,10 @@ func TestResumeVerb_WaitsForThePark(t *testing.T) {
 }
 
 // TestStartParkWaiter_FollowsTheNoWaitFlag asserts that start's wait may wait by default and never under --no-wait.
+// It also asserts that the start command's name is BootstrapVerb.
+// A rename of the verb therefore cannot leave the constant behind.
+//
+//testtiming:keep pins BootstrapVerb being exactly start and equal to the Use of the command startCmd builds
 func TestStartParkWaiter_FollowsTheNoWaitFlag(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -270,6 +275,9 @@ func TestStartParkWaiter_FollowsTheNoWaitFlag(t *testing.T) {
 			clock := &fakeParkClock{now: parkWaitStart}
 			c := &loomCLI{parkWait: clock.seams(parkWaitTestCap)}
 			cmd := c.startCmd()
+			if cmd.Use != BootstrapVerb || BootstrapVerb != "start" {
+				t.Errorf("startCmd().Use = %q, BootstrapVerb = %q; want both %q", cmd.Use, BootstrapVerb, "start")
+			}
 			if err := cmd.ParseFlags(tt.flags); err != nil {
 				t.Fatal(err)
 			}
@@ -344,21 +352,21 @@ func TestSpawnOrAwaitPark(t *testing.T) {
 			t.Parallel()
 			starter := &fakeDriverStarter{handle: stubDriverHandle{guid: "g-new", runDir: "/run/dir"}}
 			sender := &fakeDriverSender{}
-			probe := &fakeDriverPaneProbeFull{strandsFn: noStrands}
+			probe := &fakeDriverPaneProbe{strandsFn: noStrands}
 			if tt.liveStrand {
 				probe.strandsFn = parkedStrands(true)
 			}
-			c, bootstrapLockPath, marker := newResumeBranchReceiver(t, starter, probe, sender)
-			if !tt.marker {
-				if err := os.Remove(marker); err != nil {
-					t.Fatalf("remove marker: %v", err)
-				}
+			c, bootstrapLockPath := newDriverReceiver(t, starter, probe)
+			c.driverSender = sender
+			marker := shedrun.ParkMarker(c.location, shedrun.ResolveRunID(c.location, c.runID))
+			if tt.marker {
+				putParkMarker(t, c)
 			}
 			runState := shedengine.StateBlocked
 			if tt.running {
 				runState = shedengine.StateRunning
 			}
-			writeTestRunState(t, c, runState)
+			writeStatusFixture(t, c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, shedengine.Status{State: runState})
 			var runLock, driverLock *lock.FileLock
 			if tt.runLock {
 				runLock = holdTestLock(t, c.shedPaths.LockPath)

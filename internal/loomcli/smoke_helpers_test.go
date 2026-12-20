@@ -279,9 +279,7 @@ func seedGoDriverRun(t *testing.T, loc *lymcwd.Location) {
 // so a standalone-driver test gets a valid seeded pair without a live tmux server.
 func seedAndCommitStatus(t *testing.T, loc *lymcwd.Location, slug string) {
 	t.Helper()
-	if err := loomshed.Seed(shedrun.StatusFile(loc, shedrun.SelfRunID), shedrun.StatusLock(loc, shedrun.SelfRunID), slug, "main"); err != nil {
-		t.Fatalf("loomshed.Seed: %v", err)
-	}
+	seedRunStatus(t, shedrun.StatusFile(loc, shedrun.SelfRunID), shedrun.StatusLock(loc, shedrun.SelfRunID), slug, nil)
 	rec := fabricengine.NewMutations("")
 	if _, _, err := fabricengine.CommitRecordsPaths(rec, fabricengine.RecordsWorktree(loc), loc.AnchorRel, []string{smokeStatusRel(loc)}, "smoke: seed status", fabricengine.EnvSyncOptions()); err != nil {
 		t.Fatalf("commit seed: %v", err)

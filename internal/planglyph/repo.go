@@ -202,14 +202,15 @@ func EncloseAt(worktreeRoot, rev string, targets []string) ([]quarry.EncloseResu
 		return nil, err
 	}
 	results, err := repo.EncloseAt(rev, targets)
-	if git.failure != nil {
-		return nil, fmt.Errorf("planglyph: enclose at %q: %w", rev, git.failure)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("%w: enclose at %q: %v", ErrQuarryUnavailable, rev, err)
-	}
-	if len(results) != len(targets) {
-		return nil, fmt.Errorf("%w: enclose returned %d result(s) for %d target(s)", ErrQuarryUnavailable, len(results), len(targets))
+	if err := gitQueryError(gitQueryFacts{
+		GitFailure: git.failure,
+		QuarryErr:  err,
+		Op:         fmt.Sprintf("enclose at %q", rev),
+		CountedAs:  "enclose",
+		Results:    len(results),
+		Targets:    len(targets),
+	}); err != nil {
+		return nil, err
 	}
 	return results, nil
 }

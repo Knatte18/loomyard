@@ -1,4 +1,5 @@
-// repo_test.go tests the exported query wrappers TOC, Glyphs, Resolve and Expand.
+// repo_test.go tests the exported query wrappers TOC, Glyphs, Resolve and Expand,
+// and the classification of a query that runs git.
 // It also declares writeFixtureRepo, the on-disk Go fixture builder that the package's test files share.
 
 package planglyph
@@ -85,6 +86,76 @@ func TestExpand_Success(t *testing.T) {
 	}
 	if answer.ID != "sub#T" {
 		t.Errorf("Expand(%q, %q).ID = %q; want %q", root, "sub#T", answer.ID, "sub#T")
+	}
+}
+
+// gitCallError stands for a git call that failed other than by git rejecting it.
+type gitCallError struct{}
+
+func (*gitCallError) Error() string { return "git did not start" }
+
+// TestGitQueryError pins the precedence between a git failure, a quarry error and a short answer.
+func TestGitQueryError(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	gitFailure := &gitCallError{}
+	quarryFailure := errors.New("no index")
+	tests := []struct {
+		name       string
+		facts      gitQueryFacts
+		want       string
+		gitMatches bool
+		quarryDown bool
+	}{
+		{
+			name:       "a git failure outranks a successful answer",
+			facts:      gitQueryFacts{GitFailure: gitFailure, Op: "delta a..b"},
+			want:       "planglyph: delta a..b: git did not start",
+			gitMatches: true,
+		},
+		{
+			name:       "a git failure outranks a quarry error",
+			facts:      gitQueryFacts{GitFailure: gitFailure, QuarryErr: quarryFailure, Op: `enclose at "HEAD"`},
+			want:       `planglyph: enclose at "HEAD": git did not start`,
+			gitMatches: true,
+		},
+		{
+			name:       "a quarry error is unavailability",
+			facts:      gitQueryFacts{QuarryErr: quarryFailure, Op: "delta a..b"},
+			want:       ErrQuarryUnavailable.Error() + ": delta a..b: no index",
+			quarryDown: true,
+		},
+		{
+			name:       "an answer one result short is unavailability",
+			facts:      gitQueryFacts{Op: `enclose at ""`, CountedAs: "enclose", Results: 1, Targets: 2},
+			want:       ErrQuarryUnavailable.Error() + ": enclose returned 1 result(s) for 2 target(s)",
+			quarryDown: true,
+		},
+		{
+			name:  "no failure and a full answer is no error",
+			facts: gitQueryFacts{Op: `enclose at ""`, CountedAs: "enclose", Results: 2, Targets: 2},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := gitQueryError(tt.facts)
+			got := ""
+			if err != nil {
+				got = err.Error()
+			}
+			if got != tt.want {
+				t.Errorf("gitQueryError(%+v) = %q; want %q", tt.facts, got, tt.want)
+			}
+			var asGit *gitCallError
+			if errors.Is(err, gitFailure) != tt.gitMatches || errors.As(err, &asGit) != tt.gitMatches {
+				t.Errorf("gitQueryError(%+v) = %v; want it to match the git failure: %t", tt.facts, err, tt.gitMatches)
+			}
+			if errors.Is(err, ErrQuarryUnavailable) != tt.quarryDown {
+				t.Errorf("gitQueryError(%+v) = %v; want ErrQuarryUnavailable: %t", tt.facts, err, tt.quarryDown)
+			}
+		})
 	}
 }
 

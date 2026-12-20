@@ -1,6 +1,7 @@
 // smoke_prebootstrap_integration_test.go drives loom's verbs over one real hub pair whose reed config is bad.
 // It covers the states before a run bootstraps and the first start's stored-record check.
 // It covers the Record-Seed Stuck recoveries and the refusals at reed Up too.
+// It covers what a bootstrap records before reed Up: an origin record left untracked, and a first seed's stencil pins.
 // None of these behaviors reaches a tmux server.
 // Every refusal comes before reed comes up, and the seed commit is plain git.
 // Every verb runs in process, except the one resume whose output order shows the reconcile warning.
@@ -12,11 +13,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/contracts/stencils"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
@@ -28,6 +31,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/preflight"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -59,6 +63,8 @@ func lastLine(out string) string {
 // The first start of an arras run is judged for a stored record; a start past that check refuses at reed Up.
 // A run Stuck at Record-Seed moves onto Discussion-Write with goto, and a re-seeded arras run commits its new seed.
 // Step refuses with the bootstrap kind at reed Up, and with the unseeded kind on a seed of the wrong parent.
+// A step's bootstrap commits an origin record a crash left untracked, which would otherwise keep the records dirty.
+// A step pins the installed stencils on a run's first seed, and a later step keeps those pins.
 // Every refusal comes before any watchdog or driver is spawned.
 func TestLoomVerbsOverABadReedPair(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -369,6 +375,68 @@ func TestLoomVerbsOverABadReedPair(t *testing.T) {
 			t.Errorf("envelope kind = %v; want \"bootstrap\"; output: %s", kind, out)
 		}
 		requireNothingSpawned(t)
+	})
+
+	t.Run("step commits an origin record a crash left untracked", func(t *testing.T) {
+		recorded, found, err := fabricengine.ReadOrigin(loc)
+		if err != nil || !found {
+			t.Fatalf("ReadOrigin: found=%v err=%v", found, err)
+		}
+		originRel := filepath.Join(loc.AnchorRel, fabriclayout.OriginRecordRel())
+		gitkit.Git(t, recordsDir, "rm", "-q", "--", originRel)
+		gitkit.Git(t, recordsDir, "commit", "-q", "-m", "fixture: pair with no origin record")
+		// A bootstrap that died between writing the record and committing it leaves it like this.
+		origin := fabriclayout.Origin{ParentBranch: recorded.ParentBranch}
+		if err := fabricengine.WriteOrigin(fabricengine.NewMutations(loc.HubPath), loc, slug, origin); err != nil {
+			t.Fatalf("WriteOrigin: %v", err)
+		}
+		if status := recordsPathspecStatus(t, recordsDir, originRel); status == "" {
+			t.Fatalf("origin record status before the step = clean; want it uncommitted")
+		}
+
+		out, code := executeLoom(t, worktree, "step")
+
+		if code != 1 {
+			t.Fatalf("lym loom step exit = %d; want 1 at reed Up; output: %s", code, out)
+		}
+		if status := recordsPathspecStatus(t, recordsDir, originRel); status != "" {
+			t.Errorf("origin record status after the step = %q; want it committed", status)
+		}
+	})
+
+	t.Run("step pins the stencils on a run's first seed only", func(t *testing.T) {
+		reseed(t, shedrun.RecipeTapestry)
+		stencilsDir := fabriclayout.StencilsDir(loc.HubPath)
+		seedStencilCopies(t, stencilsDir)
+		dropStatus(t)
+		if err := os.Remove(shedrun.StencilPinsFile(loc, shedrun.SelfRunID)); err != nil && !os.IsNotExist(err) {
+			t.Fatalf("remove the run's stencil pins: %v", err)
+		}
+		requirePins := func(t *testing.T, want map[string]string) {
+			t.Helper()
+			got, found, err := shedrun.ReadStencilPins(loc, shedrun.SelfRunID)
+			if err != nil || !found {
+				t.Fatalf("ReadStencilPins() = found %v, err %v; want the first seed's pins", found, err)
+			}
+			if !reflect.DeepEqual(got.Stencils, want) {
+				t.Errorf("stencil pins = %v; want %v", got.Stencils, want)
+			}
+		}
+
+		if out, code := executeLoom(t, worktree, "step"); code != 1 {
+			t.Fatalf("lym loom step exit = %d; want 1 at reed Up; output: %s", code, out)
+		}
+		firstPins, err := stencilstore.Pins(stencilsDir, stencils.Registry())
+		if err != nil {
+			t.Fatalf("Pins: %v", err)
+		}
+		requirePins(t, firstPins)
+
+		editInstalledStencil(t, stencilsDir, stencils.Registry().Names()[0])
+		if out, code := executeLoom(t, worktree, "step"); code != 1 {
+			t.Fatalf("lym loom step after the edit exit = %d; want 1 at reed Up; output: %s", code, out)
+		}
+		requirePins(t, firstPins)
 	})
 
 	t.Run("step refuses a seed of the wrong parent with the unseeded kind and a way forward", func(t *testing.T) {

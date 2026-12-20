@@ -83,7 +83,8 @@ func TestResumeVerb_NamesStencilsChangedSinceTheRunStarted(t *testing.T) {
 			if tt.parked {
 				directory = fakeDriverDirectory{found: true, row: reedengine.DirectoryRow{Name: driverStrandDisplayName, GUID: "g-drv", Live: true}}
 			}
-			c, _, _ := newResumeVerbReceiver(t, &fakeDriverSender{}, directory)
+			c, _ := newDriverReceiver(t, &fakeDriverStarter{}, &fakeDriverPaneProbe{})
+			c.driverSender, c.driverDirectory, c.bouncerSubdir = &fakeDriverSender{}, directory, fakeBouncerSubdir
 			c.spawnGoDriver = func() (int, error) { return 4242, nil }
 			var notices []string
 			c.notifyParent = func(line string) error {
@@ -93,7 +94,7 @@ func TestResumeVerb_NamesStencilsChangedSinceTheRunStarted(t *testing.T) {
 			if err := shedrun.WriteSeed(c.location, c.runID, shedrun.Seed{Recipe: shedrun.RecipeTapestry, Driver: shedrun.DriverGo}); err != nil {
 				t.Fatalf("write seed: %v", err)
 			}
-			writeTestRunState(t, c, shedengine.StateBlocked)
+			writeStatusFixture(t, c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, shedengine.Status{State: shedengine.StateBlocked})
 			if tt.parked {
 				putParkMarker(t, c)
 			}
@@ -137,7 +138,7 @@ func TestStartSuccessFields(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			c, _ := newTestSpawnAndWaitReceiver(t, &fakeDriverStarter{}, &fakeDriverPaneProbeFull{strandsFn: noStrands})
+			c, _ := newDriverReceiver(t, &fakeDriverStarter{}, &fakeDriverPaneProbe{strandsFn: noStrands})
 			var notices []string
 			c.notifyParent = func(line string) error {
 				notices = append(notices, line)

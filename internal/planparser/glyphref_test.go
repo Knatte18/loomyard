@@ -1,5 +1,4 @@
-// glyphref_test.go covers ParseRef's alphabet choice.
-// It also covers planLanguage, which maps Plan.Language to the glyph package's own Language type.
+// glyphref_test.go covers ParseRef's alphabet choice and which ref keys are checked on disk.
 
 package planparser
 
@@ -52,36 +51,6 @@ func TestParseRef(t *testing.T) {
 			}
 			if g.Lang != tt.wantLang || g.Unit != tt.wantUnit || g.Name != tt.wantName {
 				t.Errorf("ParseRef(%q, %q) = {Lang:%q Unit:%q Name:%q}; want {Lang:%q Unit:%q Name:%q}", tt.language, tt.ref, g.Lang, g.Unit, g.Name, tt.wantLang, tt.wantUnit, tt.wantName)
-			}
-		})
-	}
-}
-
-// TestPlanGlyphLanguage asserts Plan.GlyphLanguage reports whether the plan's language selects a glyph alphabet.
-func TestPlanGlyphLanguage(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		language string
-		want     bool
-	}{
-		{name: "absent (zero value) defaults to go", language: "", want: true},
-		{name: "go", language: "go", want: true},
-		{name: "csharp", language: "csharp", want: true},
-		{name: "none opts out", language: "none", want: false},
-		{name: "python", language: "python", want: true},
-		{name: "unrecognized value opts out", language: "cobol", want: false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			plan := &Plan{Language: tt.language}
-			if got := plan.GlyphLanguage(); got != tt.want {
-				t.Errorf("Plan.GlyphLanguage(%q) = %v; want %v", tt.language, got, tt.want)
 			}
 		})
 	}

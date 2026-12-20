@@ -107,7 +107,7 @@ func readsLandingSeamsStep(t *testing.T, h *hubforge.Hub) {
 			return gitkit.RevParse(t, h.RecordsBare, "refs/heads/"+recordsBranch)
 		}
 		// A run at Finalize skips the pre-push check, so the committer pushes with no origin reconcile.
-		writeStatusFile(t, taskLocation, `{"current_producer":"`+loomshed.NameFinalize+`","state":"running"}`)
+		writeStatusFixture(t, shedrun.StatusFile(taskLocation, shedrun.SelfRunID), shedrun.StatusLock(taskLocation, shedrun.SelfRunID), `{"current_producer":"`+loomshed.NameFinalize+`","state":"running"}`)
 		t.Cleanup(func() { _ = os.Remove(shedrun.StatusFile(taskLocation, shedrun.SelfRunID)) })
 		prDeps := deps.PullRequest
 		rel := filepath.ToSlash(shedrun.PullRequestRecordRel(taskLocation, shedrun.SelfRunID))

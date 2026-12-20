@@ -1,3 +1,6 @@
+// sequence_test.go drives whole tapestry runs through the real shed over the sequence fixture.
+// Each run goes from the first row to the halt at PR-Review.
+
 package loomrecipe
 
 import (
@@ -11,10 +14,16 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/loomshed"
+	"github.com/Knatte18/loomyard/internal/partsparser"
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/loomyard/internal/seatengine"
+	"github.com/Knatte18/loomyard/internal/segmentcolor"
+	"github.com/Knatte18/loomyard/internal/shedbuild"
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shedrecipe"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/testkit/envkit"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -27,7 +36,7 @@ type wantSequenceEntry struct {
 
 // wantSequenceOrder is the name and outcome sequence of the rows from 1 through PR-Review.
 // A clean Run over buildSequenceFixture that calls haltAtPRReview must produce exactly this sequence.
-// It follows the row order of wantProducerTable, which TestNew_ShapeMatchesRecipe pins against New;
+// It follows the row order of wantProducerTable, which TestRecipeVariants pins against New;
 // a reordering of the rows of the recipes tapestry composes therefore fails the test.
 //
 // Every entry but the three review segments and the trailing PR-Review carries a Done outcome by rule.
@@ -87,17 +96,69 @@ func deriveSequenceOrder() []wantSequenceEntry {
 	return order
 }
 
-// TestSequence_FullRunBlocksAtPRReview runs the built row list of an undiscussed entry from Motif to PR-Review.
-// The run walks Motif, the Discussion rows, Arras and Preflight.
-// It then walks Record-Seed, Ahead-Check, Ahead-Await and Drift-Baseline.
+// TestSequenceFlow drives the built tapestry rows from the first row to the halt at PR-Review.
+func TestSequenceFlow(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	rows := []struct {
+		name  string
+		check func(t *testing.T)
+	}{
+		{"an undiscussed entry walks every row", undiscussedEntryBlocksAtPRReview},
+		{"a discussed entry passes over Motif", discussedEntryPassesOverMotif},
+		{"plan split runs the parts rows", planSplitRunsThePartsRows},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			row.check(t)
+		})
+	}
+}
+
+// runToPRReview builds the tapestry shed over the fixture and runs it until it blocks at PR-Review.
+// It fails the test on any other end.
+func runToPRReview(t *testing.T, env shedrecipe.Env, paths shedbuild.ShedPaths) shedengine.Result {
+	t.Helper()
+
+	shed, err := New(shedrun.RecipeTapestry, env, paths)
+	if err != nil {
+		t.Fatalf("New() error = %v; want nil", err)
+	}
+	setRowProducer(t, shed, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
+	haltAtPRReview(t, shed)
+
+	result, err := shed.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run() error = %v; want nil", err)
+	}
+	if result.Outcome != shedengine.RunBlocked || result.HaltedProducer != loomshed.NamePRReview {
+		t.Fatalf("Run() = %q at %q; want %q at %q (reason: %s)", result.Outcome, result.HaltedProducer, shedengine.RunBlocked, loomshed.NamePRReview, result.Reason)
+	}
+	return result
+}
+
+// assertHistory fails the test unless history holds exactly want's rows and outcomes, in order.
+func assertHistory(t *testing.T, history []shedengine.HistoryEntry, want []wantSequenceEntry) {
+	t.Helper()
+
+	if len(history) != len(want) {
+		t.Fatalf("Run() History has %d entries; want %d: %+v", len(history), len(want), history)
+	}
+	for i, entry := range want {
+		if got := history[i]; got.Producer != entry.name || got.Outcome != entry.outcome {
+			t.Errorf("History[%d] = %s %q; want %s %q", i, got.Producer, got.Outcome, entry.name, entry.outcome)
+		}
+	}
+}
+
+// undiscussedEntryBlocksAtPRReview checks that the run walks wantSequenceOrder and leaves the plan approved.
 // Record-Seed writes nothing, Ahead-Check finds no dependency, and Ahead-Await finds no plan-ahead record.
-// It checks that the run blocks on PR-Review's Stuck verdict, never reaching Finalize.
-// It also checks that the plan is left approved after the run.
 // The fake writer seeds and rewrites the plan unapproved.
 // A nil Env.ApprovePlan, a no-op closure, or a self-approving writer would let the history pass wrongly;
 // the trailing planparser.ParsePlan check is what shows Plan-Bouncer's approve seam ran.
-func TestSequence_FullRunBlocksAtPRReview(t *testing.T) {
-	tiergate.Require(t, 0)
+func undiscussedEntryBlocksAtPRReview(t *testing.T) {
 	anchorPath, env, paths := buildSequenceFixture(t)
 
 	var commitDiscussionCalls, commitPlanCalls, approveDiscussionCalls int
@@ -120,36 +181,8 @@ func TestSequence_FullRunBlocksAtPRReview(t *testing.T) {
 		return nil, false, nil
 	}
 
-	shed, err := New(shedrun.RecipeTapestry, env, paths)
-	if err != nil {
-		t.Fatalf("New() error = %v; want nil", err)
-	}
-	setRowProducer(t, shed, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
-	haltAtPRReview(t, shed)
-
-	result, err := shed.Run(context.Background())
-	if err != nil {
-		t.Fatalf("Run() error = %v; want nil", err)
-	}
-	if result.Outcome != shedengine.RunBlocked {
-		t.Fatalf("Run() outcome = %q; want %q (reason: %s)", result.Outcome, shedengine.RunBlocked, result.Reason)
-	}
-	if result.HaltedProducer != loomshed.NamePRReview {
-		t.Errorf("Run() HaltedProducer = %q; want %q", result.HaltedProducer, loomshed.NamePRReview)
-	}
-
-	if len(result.History) != len(wantSequenceOrder) {
-		t.Fatalf("Run() History has %d entries; want %d: %+v", len(result.History), len(wantSequenceOrder), result.History)
-	}
-	for i, want := range wantSequenceOrder {
-		entry := result.History[i]
-		if entry.Producer != want.name {
-			t.Errorf("History[%d].Producer = %q; want %q", i, entry.Producer, want.name)
-		}
-		if entry.Outcome != want.outcome {
-			t.Errorf("History[%d] (%s).Outcome = %q; want %q", i, entry.Producer, entry.Outcome, want.outcome)
-		}
-	}
+	result := runToPRReview(t, env, paths)
+	assertHistory(t, result.History, wantSequenceOrder)
 
 	// The fixture's open parent-review round, written by an older binary, does not hold Discussion-Write:
 	// the row is Done straight to Discussion-Bouncer, and the round directory stays on disk unchanged.
@@ -241,11 +274,10 @@ func TestSequence_FullRunBlocksAtPRReview(t *testing.T) {
 	}
 }
 
-// TestSequence_DiscussedEntryPassesOverMotif runs the built row list of an entry flagged discussed.
+// discussedEntryPassesOverMotif checks an entry flagged discussed.
 // The Motif gate seeds the stored record and passes over the block, so no Discussion row runs.
 // Record-Seed then finds the seeded record and writes nothing, and the run goes on as an undiscussed one does.
-func TestSequence_DiscussedEntryPassesOverMotif(t *testing.T) {
-	tiergate.Require(t, 0)
+func discussedEntryPassesOverMotif(t *testing.T) {
 	_, env, paths := buildSequenceFixture(t)
 
 	seeds := 0
@@ -258,20 +290,7 @@ func TestSequence_DiscussedEntryPassesOverMotif(t *testing.T) {
 		return nil, false, nil
 	}
 
-	shed, err := New(shedrun.RecipeTapestry, env, paths)
-	if err != nil {
-		t.Fatalf("New() error = %v; want nil", err)
-	}
-	setRowProducer(t, shed, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
-	haltAtPRReview(t, shed)
-
-	result, err := shed.Run(context.Background())
-	if err != nil {
-		t.Fatalf("Run() error = %v; want nil", err)
-	}
-	if result.Outcome != shedengine.RunBlocked || result.HaltedProducer != loomshed.NamePRReview {
-		t.Fatalf("Run() = %q at %q; want %q at %q (reason: %s)", result.Outcome, result.HaltedProducer, shedengine.RunBlocked, loomshed.NamePRReview, result.Reason)
-	}
+	result := runToPRReview(t, env, paths)
 	if seeds != 1 {
 		t.Errorf("SeedDiscussedRecord calls = %d; want 1", seeds)
 	}
@@ -286,12 +305,52 @@ func TestSequence_DiscussedEntryPassesOverMotif(t *testing.T) {
 			want = append(want, entry)
 		}
 	}
-	if len(result.History) != len(want) {
-		t.Fatalf("Run() History has %d entries; want %d: %+v", len(result.History), len(want), result.History)
-	}
-	for i, entry := range want {
-		if got := result.History[i]; got.Producer != entry.name || got.Outcome != entry.outcome {
-			t.Errorf("History[%d] = %s %q; want %s %q", i, got.Producer, got.Outcome, entry.name, entry.outcome)
+	assertHistory(t, result.History, want)
+}
+
+// planSplitSetting answers arras.plan.split as planSplit and every other setting from the templates.
+func planSplitSetting(planSplit bool) func(module, key string) (any, error) {
+	return func(module, key string) (any, error) {
+		if module == "arras" && key == "plan.split" {
+			return planSplit, nil
 		}
+		return envkit.TemplateSetting(module, key)
 	}
+}
+
+// planSplitRunsThePartsRows checks a run with arras.plan.split on.
+// The history runs Parts-Write Done, Parts-Plan-Write Done and Plan-Write Skipped, then enters Plan-Bouncer.
+func planSplitRunsThePartsRows(t *testing.T) {
+	anchorPath, env, paths := buildSequenceFixture(t)
+	env.Setting = planSplitSetting(true)
+	env.PartsTable = func() (seatengine.Table, error) {
+		return seatengine.Table{
+			RolePrefix: "parts",
+			Segment:    segmentcolor.Plan,
+			Seats:      []seatengine.Seat{{Stencil: "loom-template-parts", Outputs: []string{partsparser.File(anchorPath)}}},
+		}, nil
+	}
+	env.PartsPlanTable = func(shedrecipe.PartSeats) (seatengine.Table, error) {
+		return seatengine.Table{
+			RolePrefix: "parts-plan",
+			Segment:    segmentcolor.Plan,
+			Seats:      []seatengine.Seat{{Stencil: "loom-template-parts-chair", Outputs: []string{partsparser.JoinRecord(anchorPath)}}},
+		}, nil
+	}
+
+	result := runToPRReview(t, env, paths)
+
+	start := slices.IndexFunc(result.History, func(entry shedengine.HistoryEntry) bool {
+		return entry.Producer == loomshed.NamePartsWrite
+	})
+	want := []wantSequenceEntry{
+		{loomshed.NamePartsWrite, shedengine.Done},
+		{loomshed.NamePartsPlanWrite, shedengine.Done},
+		{loomshed.NamePlanWrite, shedengine.OutcomeSkipped},
+		{loomshed.NamePlanBouncer, shedengine.Stuck},
+	}
+	if start < 0 || start+len(want) > len(result.History) {
+		t.Fatalf("History = %+v; want it to run %s", result.History, loomshed.NamePartsWrite)
+	}
+	assertHistory(t, result.History[start:start+len(want)], want)
 }

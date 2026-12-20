@@ -126,7 +126,7 @@ func TestDoneCheckVerdicts_Rules(t *testing.T) {
 			t.Parallel()
 
 			root := t.TempDir()
-			writeFixtureFiles(t, root, tt.files)
+			applyEdits(t, root, wholeFiles(tt.files))
 			var candidates []quarry.Symbol
 			for _, file := range tt.candidates {
 				candidates = append(candidates, quarry.Symbol{ID: key, File: file})

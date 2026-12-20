@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/hardenshed"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
@@ -87,10 +88,10 @@ func commitReworkRound(t *testing.T, c *loomCLI, location *lymcwd.Location, n, f
 // the Harden-Review segment's settings and the campaign seams, which hardener.yaml decides whatever darn.yaml says.
 func wiringHardenerRecipe(t *testing.T, hub *hubforge.Hub, loc *lymcwd.Location) {
 	const slug = hubforge.TemplatePairSlug
-	writeHubGateConfig(t, hub.Path, gateConfigWithTwoTiers())
-	seedDarnHubConfig(t, hub.Path, "9")
+	writeConfigFile(t, boardConfigFile(hub.Path, "gate"), gateConfigWithTwoTiers())
+	writeConfigFile(t, boardConfigFile(hub.Path, "darn"), darnConfig("9"))
 	reviewers := []string{"opus[medium]", "opus[high]", "sonnet[medium]"}
-	seedHardenerConfig(t, hub.Path, `reviewer:
+	writeConfigFile(t, boardConfigFile(hub.Path, hardenshed.ConfigModule), `reviewer:
   - opus[medium]
   - opus[high]
   - sonnet[medium]
@@ -104,6 +105,7 @@ hard_max_bounces: 10
 verify_attempts: 4
 tree_scope: {"docs": "", "tools": "./tools/..."}
 `)
+
 	c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeHardener}
 	if err := c.wire(loc, loc.AnchorPath()); err != nil {
 		t.Fatalf("wire() = %v; want nil", err)
@@ -196,15 +198,16 @@ func wiringRiskBudgetFollowsTheChange(t *testing.T) {
 	hub, location := wiringPairHub(t)
 	seedGate := func(highProfile string) {
 		t.Helper()
-		writeHubGateConfig(t, hub.Path, strings.NewReplacer(
+		writeConfigFile(t, boardConfigFile(hub.Path, "gate"), strings.NewReplacer(
 			"high_paths: []", `high_paths: ["core/*"]`,
 			"low_paths: []", `low_paths: ["*.md"]`,
 			`high_profile: ""`, fmt.Sprintf("high_profile: %q", highProfile),
 			`low_profile: ""`, `low_profile: "speed"`,
 		).Replace(gateConfigWithTwoTiers()))
+
 	}
 	// A layered budget of 2 rounds under a hard cap of 3, which no profile holds, shows a wiring that kept the run's own one.
-	seedDarnHubConfig(t, hub.Path, "3")
+	writeConfigFile(t, boardConfigFile(hub.Path, "darn"), darnConfig("3"))
 	for _, at := range []*lymcwd.Location{location, hub.Location} {
 		writeConfigFile(t, configengine.LocalFile(at.AnchorPath(), "loom"), "code: {max_bounces: 2, hard_max_bounces: 3}\n")
 	}
@@ -269,13 +272,14 @@ func wiringRiskBudgetFollowsTheChange(t *testing.T) {
 // and the profiles are the template's: wide's darn block sets 1 and 2 rounds.
 // A layered hard cap no profile holds shows a reader that skips the profile.
 func wiringRiskBudgetReachesEveryReader(t *testing.T, hub *hubforge.Hub, location *lymcwd.Location) {
-	seedDarnHubConfig(t, hub.Path, "3")
-	writeHubGateConfig(t, hub.Path, strings.NewReplacer(
+	writeConfigFile(t, boardConfigFile(hub.Path, "darn"), darnConfig("3"))
+	writeConfigFile(t, boardConfigFile(hub.Path, "gate"), strings.NewReplacer(
 		"high_paths: []", `high_paths: ["core/*"]`,
 		"low_paths: []", `low_paths: ["*.md"]`,
 		`high_profile: ""`, `high_profile: "wide"`,
 		`low_profile: ""`, `low_profile: "speed"`,
 	).Replace(gateConfigWithTwoTiers()))
+
 	writeConfigFile(t, configengine.LocalFile(location.AnchorPath(), "loom"), "code: {max_bounces: 2, hard_max_bounces: 9}\n")
 	gitkit.CommitFile(t, location.WorktreePath(), "core/c.go", "content\n", "add core/c.go")
 

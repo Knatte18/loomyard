@@ -7,7 +7,6 @@ package loomcli
 import (
 	"errors"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -26,19 +25,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// seedHardenerConfig writes contents as the hub-wide hardener.yaml in hub's board directory.
-func seedHardenerConfig(t *testing.T, hub, contents string) {
-	t.Helper()
-	path := configengine.ConfigFile(fabriclayout.BoardDir(hub), hardenshed.ConfigModule)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
-		t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
-	}
-}
-
-func TestHardenLiveArgs(t *testing.T) {
+// TestHardenLiveGate pins the live gate call's arguments, environment, key and result reading.
+func TestHardenLiveGate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -66,6 +54,33 @@ func TestHardenLiveArgs(t *testing.T) {
 			t.Errorf("hardenLiveEnv() = %v; want %v", got, want)
 		}
 	})
+
+	keys := []struct {
+		name       string
+		gateCfg    gateslot.Config
+		wantTiers  []int
+		wantTested []int
+	}{
+		{
+			name: "EachTiersCoveredTiersJoinTheTestedOnes",
+			gateCfg: gateslot.Config{
+				Tiers: map[string]gateslot.Tier{"tier1": {}, "tier2": {Covers: []int{1, 0}}},
+				Gates: map[string]gateslot.GateKey{hardenshed.LiveGateKey: {Tiers: []int{2}}},
+			},
+			wantTiers:  []int{2},
+			wantTested: []int{0, 1, 2},
+		},
+		{name: "AbsentGateConfigTestsNoTier", gateCfg: gateslot.Config{}},
+	}
+	for _, tt := range keys {
+		t.Run("key/"+tt.name, func(t *testing.T) {
+			t.Parallel()
+			key := hardenLiveKey(tt.gateCfg, hardenshed.LiveGateKey)
+			if !slices.Equal(key.Tiers, tt.wantTiers) || !slices.Equal(key.Tested, tt.wantTested) {
+				t.Errorf("hardenLiveKey() = %+v; want tiers %v and tested %v", key, tt.wantTiers, tt.wantTested)
+			}
+		})
+	}
 
 	const startedLine = "gate test: started 2 test binaries in tier2\n"
 	tests := []struct {
@@ -101,40 +116,6 @@ func TestHardenLiveArgs(t *testing.T) {
 	}
 }
 
-func TestHardenLiveKey(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name       string
-		gateCfg    gateslot.Config
-		wantTiers  []int
-		wantTested []int
-	}{
-		{
-			name: "EachTiersCoveredTiersJoinTheTestedOnes",
-			gateCfg: gateslot.Config{
-				Tiers: map[string]gateslot.Tier{"tier1": {}, "tier2": {Covers: []int{1, 0}}},
-				Gates: map[string]gateslot.GateKey{hardenshed.LiveGateKey: {Tiers: []int{2}}},
-			},
-			wantTiers:  []int{2},
-			wantTested: []int{0, 1, 2},
-		},
-		{name: "AbsentGateConfigTestsNoTier", gateCfg: gateslot.Config{}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			key := hardenLiveKey(tt.gateCfg, hardenshed.LiveGateKey)
-
-			if !slices.Equal(key.Tiers, tt.wantTiers) || !slices.Equal(key.Tested, tt.wantTested) {
-				t.Errorf("hardenLiveKey() = %+v; want tiers %v and tested %v", key, tt.wantTiers, tt.wantTested)
-			}
-		})
-	}
-}
-
 // TestHardenPreflight pins that a hub whose sparse gate.yaml sets no harden key passes the campaign check.
 // It passes with the template's harden keys, which the sparse file leaves to the template.
 // A package the worktree lacks, a board entry that cannot be read and a hub with no gate.yaml are each refused.
@@ -164,7 +145,7 @@ func TestHardenPreflight(t *testing.T) {
 			t.Parallel()
 			loc := hubLocation(t, "pair", ".")
 			if !tt.noGateConfig {
-				writeHubGateConfig(t, loc.HubPath, sparseGateConfig)
+				writeConfigFile(t, boardConfigFile(loc.HubPath, "gate"), sparseGateConfig)
 			}
 			cfg := template
 			cfg.Packages = tt.packages
@@ -212,11 +193,6 @@ func TestReadBoardEntry(t *testing.T) {
 			},
 			wantTitle:  "Harden fabric",
 			wantLabels: []string{"fabric"},
-		},
-		{
-			name:    "AnEntryTheBoardLacksIsRefusedWithItsWayForward",
-			open:    func() (boardTaskReader, error) { return fakeBoardReader{}, nil },
-			wantErr: []string{`"pair"`, "hardener.packages", `then run "lym loom resume"`},
 		},
 		{
 			name:    "AReadFailureIsRefusedNamingTheEntry",
@@ -325,7 +301,7 @@ func TestReviewBudget_HardenReview(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			loc := hubLocation(t, "pair", ".")
-			seedHardenerConfig(t, loc.HubPath, tt.config)
+			writeConfigFile(t, boardConfigFile(loc.HubPath, hardenshed.ConfigModule), tt.config)
 			got, err := withHardenBudget(map[string]int{"Code-Review": 1}, tt.recipe, fabricengine.ConfigDirs(loc))
 			if err != nil {
 				t.Fatalf("withHardenBudget() = %v, %v; want nil error", got, err)

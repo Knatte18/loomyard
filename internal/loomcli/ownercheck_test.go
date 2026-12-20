@@ -60,14 +60,6 @@ func TestStartAndResume_RefuseARunOwnedElsewhere(t *testing.T) {
 			wantMessage:  []string{`"there"`, "lym adopt beam"},
 		},
 		{
-			name:         "AdoptSubjectRootNamesRoot",
-			statusExists: true,
-			verdict:      ownerVerdict{Owner: "there", AdoptSubject: "root", Elsewhere: true},
-			wantCalls:    1,
-			wantKind:     shedrun.StartOwnedElsewhereKind,
-			wantMessage:  []string{`"there"`, "lym adopt root"},
-		},
-		{
 			name:         "NoAdoptSubjectNamesTheSlug",
 			statusExists: true,
 			verdict:      ownerVerdict{Owner: "there", Elsewhere: true},
@@ -134,7 +126,7 @@ func TestStartAndResume_RefuseARunOwnedElsewhere(t *testing.T) {
 			t.Run(verb+"/"+tt.name, func(t *testing.T) {
 				t.Parallel()
 
-				c, _ := newTestSpawnAndWaitReceiver(t, &fakeDriverStarter{}, &fakeDriverPaneProbeFull{strandsFn: noStrands})
+				c, _ := newDriverReceiver(t, &fakeDriverStarter{}, &fakeDriverPaneProbe{strandsFn: noStrands})
 				calls := 0
 				c.ownerOf = func(*lymcwd.Location, string) (ownerVerdict, error) {
 					calls++

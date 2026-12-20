@@ -1,5 +1,5 @@
 // planfixture_helper_test.go holds the helpers that this package's tests share:
-// writePlanFixture, readCardFile, requireExactTierRepair and deleteOrderSites.
+// readCardFile, requireExactTierRepair and deleteOrderSites.
 
 package planglyph
 
@@ -9,52 +9,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/planparser"
-	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 )
-
-// writePlanFixture writes a minimal, valid on-disk plan directory from cards.
-// Cards are keyed by card number and valued by the card body markdown following the "# Card N — cardN" heading.
-// It then parses the directory, returning both the directory and the parsed *planparser.Plan.
-func writePlanFixture(t *testing.T, cards map[int]string) (string, *planparser.Plan) {
-	t.Helper()
-	dir := t.TempDir()
-
-	numbers := make([]int, 0, len(cards))
-	for n := range cards {
-		numbers = append(numbers, n)
-	}
-	sort.Ints(numbers)
-
-	// plankit renders the overview and the Card Index;
-	// each card file is then replaced by its raw body, which is the part under test.
-	spec := plankit.Plan{Approved: true, Language: "go", Framing: "framing"}
-	for _, n := range numbers {
-		spec.Cards = append(spec.Cards, plankit.Card{Number: n, Slug: fmt.Sprintf("card%d", n), Summary: "summary"})
-	}
-	files := plankit.Render(spec)
-	for _, n := range numbers {
-		slug := fmt.Sprintf("card%d", n)
-		files[fmt.Sprintf("%02d-%s.md", n, slug)] = []byte(fmt.Sprintf("# Card %d — %s\n\n%s\n", n, slug, cards[n]))
-	}
-	for name, data := range files {
-		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, data, 0o644); err != nil {
-			t.Fatalf("WriteFile(%q) failed: %v", path, err)
-		}
-	}
-
-	plan, err := planparser.ParsePlan(dir)
-	if err != nil {
-		t.Fatalf("ParsePlan(%q) returned error: %v", dir, err)
-	}
-	return dir, plan
-}
 
 // readCardFile returns card n's own file content from dir.
 func readCardFile(t *testing.T, dir string, n int, slug string) string {

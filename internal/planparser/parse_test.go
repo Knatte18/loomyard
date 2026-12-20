@@ -795,6 +795,34 @@ func goodPlanDir() string {
 	return filepath.Join("testdata", "goodplan")
 }
 
+// goodPlanVariant returns a fresh plan directory holding the golden fixture with files applied over it.
+// Each key is a file name of the plan directory, and its value replaces that file's content.
+// An empty value removes the file.
+func goodPlanVariant(t *testing.T, files map[string]string) string {
+	t.Helper()
+
+	entries, err := os.ReadDir(goodPlanDir())
+	if err != nil {
+		t.Fatalf("read the golden plan directory: %v", err)
+	}
+	contents := map[string]string{}
+	for _, entry := range entries {
+		data, err := os.ReadFile(filepath.Join(goodPlanDir(), entry.Name()))
+		if err != nil {
+			t.Fatalf("read golden plan file %s: %v", entry.Name(), err)
+		}
+		contents[entry.Name()] = string(data)
+	}
+	for name, content := range files {
+		if content == "" {
+			delete(contents, name)
+			continue
+		}
+		contents[name] = content
+	}
+	return writePlanFiles(t, contents)
+}
+
 // TestParsePlan_GoldenFixture round-trips testdata/goodplan exactly.
 // The overview's frontmatter, framing, and every field of every card must match the fixture's own canonicalized content.
 // The round trip covers the root: internal/boardcli resolution for a plain path and the // worktree-root escape.
@@ -802,7 +830,7 @@ func goodPlanDir() string {
 // It also pins that a glyph survives canonicalization unmodified, even though the fixture's root: is non-empty.
 // Card 2 additionally round-trips a multi-label card: an **Edit:** group followed by a **Create:** group.
 //
-//testtiming:keep pins the full field-by-field round-trip of the golden fixture, which TestValidate_CardNumbering does not assert
+//testtiming:keep pins the full field-by-field round-trip of the golden fixture, which TestValidate_Findings does not assert
 func TestParsePlan_GoldenFixture(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

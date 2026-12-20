@@ -61,7 +61,7 @@ func TestLandingDeps_VerifyCommandReadsPlanAtCallTime(t *testing.T) {
 		}
 	}
 
-	writeHubGateConfig(t, loc.HubPath, gateConfigWithTwoTiers())
+	writeConfigFile(t, boardConfigFile(loc.HubPath, "gate"), gateConfigWithTwoTiers())
 	for name, want := range map[string]string{
 		"VerifyCommand": "lym gate test --wait --gate finalize",
 		"BaseCommand":   "lym gate test --wait --gate code-burler-fix",
@@ -78,10 +78,11 @@ func TestLandingDeps_VerifyCommandReadsPlanAtCallTime(t *testing.T) {
 			t.Errorf("GateRunsWhole(%s) = (%t, %v), want (%t, nil)", gate, got, err, want)
 		}
 	}
-	writeHubGateConfig(t, loc.HubPath, strings.NewReplacer(
+	writeConfigFile(t, boardConfigFile(loc.HubPath, "gate"), strings.NewReplacer(
 		"scoper: none", "scoper: go",
 		"high_paths: []", `high_paths: ["internal/risky/*"]`,
 	).Replace(gateConfigWithTwoTiers()))
+
 	for path, want := range map[string]bool{"internal/a/a.go": true, "internal/a/template.yaml": false, "internal/risky/r.go": false} {
 		if got, err := deps.GateNarrowingTrusted([]string{path}); err != nil || got != want {
 			t.Errorf("GateNarrowingTrusted([%s]) under scoper go = (%t, %v), want (%t, nil)", path, got, err, want)
@@ -90,7 +91,7 @@ func TestLandingDeps_VerifyCommandReadsPlanAtCallTime(t *testing.T) {
 
 	// An edit between two calls is seen: the finalize key names a tier the hub does not declare.
 	edited := strings.NewReplacer("  finalize: {tiers: [0, 1]", "  finalize: {tiers: [0, 7]").Replace(gateConfigWithTwoTiers())
-	writeHubGateConfig(t, loc.HubPath, edited)
+	writeConfigFile(t, boardConfigFile(loc.HubPath, "gate"), edited)
 	if got, err := deps.VerifyCommand("finalize"); err == nil || !strings.Contains(err.Error(), "lym config gate") {
 		t.Errorf("VerifyCommand over a dangling finalize key = (%q, %v), want an error naming lym config gate", got, err)
 	}

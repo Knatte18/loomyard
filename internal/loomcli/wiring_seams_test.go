@@ -1,13 +1,6 @@
+// wiring_seams_test.go lists the shedrecipe.Env seams a tapestry seed's wire leaves nil, each with its reason.
+
 package loomcli
-
-import (
-	"slices"
-	"testing"
-
-	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/testkit/envkit"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-)
 
 // intentionallyNil maps each shedrecipe.Env field path that wire leaves nil to the reason.
 // Seams whose nil is a documented default are already skipped, so only wire's own gaps are listed.
@@ -173,86 +166,4 @@ var intentionallyNil = map[string]string{
 	"DependencyAwait.PlanGate":            "filled by the DependencyAwait entry from Env.PlanIndex",
 	"DependencyAwait.Realign":             "filled by the DependencyAwait entry from Env.Landing",
 	"DependencyAwait.RealignCap":          "filled by the DependencyAwait entry from the setting its row names",
-}
-
-// TestWire_EverySeamFilled pins that wire fills every shedrecipe.Env seam, VerifyHold among them.
-// The batten-only seams are the exception.
-//
-//lym:seam internal/agentconfig#Config
-//lym:seam internal/battenshed#FrictionHandOff
-//lym:seam internal/battenshed#InnerRunDeps
-//lym:seam internal/battenshed#LandDeps
-//lym:seam internal/battenshed#PrimeLock
-//lym:seam internal/battenshed#RowNoticeDeps
-//lym:seam internal/battenshed#SeedChildDeps
-//lym:seam internal/battenshed#TeardownDeps
-//lym:seam internal/configengine#Dirs
-//lym:seam internal/driftengine#Deps
-//lym:seam internal/driftengine#Paths
-//lym:seam internal/landingshed#Config
-//lym:seam internal/landingqueue#BackstopSeams
-//lym:seam internal/landingshed#Deps
-//lym:seam internal/landingshed#DetachDeps
-//lym:seam internal/landingshed#GatherDeps
-//lym:seam internal/landingshed#ParentLockDeps
-//lym:seam internal/landingshed#PullRequestDeps
-//lym:seam internal/loomshed#AheadCheckDeps
-//lym:seam internal/loomshed#DependencyAwaitDeps
-//lym:seam internal/loomshed#DarnDeps
-//lym:seam internal/loomshed#RaddleCheck
-//lym:seam internal/loomshed#RaddleFileDeps
-//lym:seam internal/loomshed#RaddleWriteDeps
-//lym:seam internal/loomshed#RecordWriteDeps
-//lym:seam internal/loomshed#RecordSeedDeps
-//lym:seam internal/loomshed#PRReworkDeps
-//lym:seam internal/loomshed#SamplerDeps
-//lym:seam internal/loomshed#VerifyBudget
-//lym:seam internal/pawlengine#Deps
-//lym:seam internal/pawlengine#Paths
-//lym:seam internal/shedadapters#CommandDeps
-//lym:seam internal/shedrecipe#Env
-//lym:seam internal/shedrecipe#RaddleWriteEnv
-//lym:seam internal/shellguard#StrayLymDirs
-//lym:seam internal/shuttleengine#Config
-//lym:seam internal/weaverengine#ActiveDeps
-//lym:seam internal/weaverengine#Config
-//lym:seam internal/weaverengine#Geometry
-//lym:seam internal/weaverengine#RunDeps
-//lym:seam internal/websterengine#Config
-//lym:seam internal/websterengine#Geometry
-//lym:seam internal/websterengine#RenameTooling
-//lym:seam internal/websterengine#RunDeps
-func TestWire_EverySeamFilled(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	loc := hubLocation(t, "pair", ".")
-
-	c := &loomCLI{runID: shedrun.SelfRunID}
-	if err := c.wire(loc, loc.AnchorPath()); err != nil {
-		t.Fatalf("wire() = %v; want nil", err)
-	}
-
-	// GateFixer may legally stay nil, so this assertion checks that wire fills it.
-	if c.env.GateFixer == nil {
-		t.Error("GateFixer is nil; want it set after wire()")
-	}
-	if !c.runner.HasReplyProbe() {
-		t.Error("runner.HasReplyProbe() = false; want the reply probe wired by wire()")
-	}
-	if !c.runner.HasGateWaits() {
-		t.Error("runner.HasGateWaits() = false; want the gate-wait reader wired by wire()")
-	}
-
-	nils := envkit.NilSeams(c.env)
-	for _, path := range nils {
-		if _, ok := intentionallyNil[path]; !ok {
-			t.Errorf("c.env.%s is nil after wire(); fill it or list it in intentionallyNil with a reason", path)
-		}
-	}
-	for path := range intentionallyNil {
-		if !slices.Contains(nils, path) {
-			t.Errorf("intentionallyNil lists c.env.%s but wire() now fills it; remove the entry", path)
-		}
-	}
 }

@@ -63,30 +63,22 @@ func TestLoomRecordsDirs_HoldTheUsageDirectoryUnderTheAnchor(t *testing.T) {
 	}
 }
 
-// TestDriftDeps_CarryTheDecisionRecord covers the decision record path the judge snapshot copies.
-// The run's agent tables name that path.
+// TestDriftDeps_CarryTheRecordAndTheJudgesParentSeat covers two values the judge depends on.
+// One is the decision record path the judge snapshot copies, which the run's agent tables name.
+// The other is the seat the judge asks the run's parent through.
+// The seat's ask files sit under the task's anchor, where `parent-review answer` resolves them.
+// The seat names the run's slug, and posts and resolves through the run's routing.
 //
-//testtiming:keep pins that driftDeps copies the agent tables' decision record path into Deps.DecisionRecord, which TestDriftDeps_RunWhereTheStepsDirResolves never asserts
-func TestDriftDeps_CarryTheDecisionRecord(t *testing.T) {
+//testtiming:keep pins that driftDeps copies the agent tables' decision record path into Deps.DecisionRecord, which no other test asserts
+func TestDriftDeps_CarryTheRecordAndTheJudgesParentSeat(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	location := &lymcwd.Location{HubPath: filepath.Join(t.TempDir(), "hub"), WorktreeName: "pair", AnchorRel: "."}
-	record := filepath.Join(location.HubPath, "pair", "_lym", "discussion", "decision-record.md")
-
-	deps := loomcli.DriftDepsWithDecisionRecord(location, "status.json", "status.lock", record)
-
-	if deps.DecisionRecord != record {
+	rooted := &lymcwd.Location{HubPath: filepath.Join(t.TempDir(), "hub"), WorktreeName: "pair", AnchorRel: "."}
+	record := filepath.Join(rooted.HubPath, "pair", "_lym", "discussion", "decision-record.md")
+	if deps := loomcli.DriftDepsWithDecisionRecord(rooted, "status.json", "status.lock", record); deps.DecisionRecord != record {
 		t.Errorf("DriftDeps() DecisionRecord = %q; want %q", deps.DecisionRecord, record)
 	}
-}
-
-// TestDriftDeps_BuildTheJudgesParentSeat covers the seat the judge asks the run's parent through.
-// Its ask files sit under the task's anchor, where `parent-review answer` resolves them, and it names the run's slug.
-// It also posts and resolves through the run's routing.
-func TestDriftDeps_BuildTheJudgesParentSeat(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
 
 	location := &lymcwd.Location{HubPath: filepath.Join(t.TempDir(), "hub"), WorktreeName: "pair", AnchorRel: "backend"}
 

@@ -4,7 +4,6 @@
 package loomcli
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -25,17 +24,6 @@ const (
 	// wiringTaskPair is the slug of the task's pair, added to the copy from the beam's pair.
 	wiringTaskPair = "ra-task"
 )
-
-// writeConfigFile writes content to path, creating its directory.
-func writeConfigFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
-	}
-}
 
 // TestWiring_RunAutonomyLeavesTheRunsKeysToTheirLayersOverABeamAndItsTask sets the run's autonomy in the task's beam.
 // Its hub is a copy of the pair hub.

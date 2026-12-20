@@ -3,9 +3,12 @@
 package loomengine
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -18,10 +21,51 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestIsArbiterStrand(t *testing.T) {
+// arbiterRow is one case of TestArbiterRecords: a call of the function it names and what that call must answer.
+type arbiterRow struct {
+	name string
+	// strand, when non-nil, is set as the process's strand name, so the row does not run in parallel.
+	strand *string
+	// call reads and writes under dir, an empty temp directory of the row's own.
+	call func(t *testing.T, dir string) (any, error)
+	want any
+	// wantErr, when set, is what the call's error must hold; want is then compared only when non-nil.
+	wantErr string
+}
+
+// TestArbiterRecords covers the arbiter's strand names, event drafts, attempt directories, verdicts and markers.
+// It does not run in parallel: its strand rows set the process environment.
+func TestArbiterRecords(t *testing.T) {
 	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
+	rows := slices.Concat(arbiterStrandRows(), arbiterEventRows(), arbiterAttemptRows(), arbiterVerdictRows(), arbiterMarkRows())
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			if row.strand != nil {
+				t.Setenv(agentname.StrandNameEnv, *row.strand)
+			} else {
+				t.Parallel()
+			}
+			got, err := row.call(t, t.TempDir())
+			if row.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), row.wantErr) {
+					t.Fatalf("error = %v; want one holding %q", err, row.wantErr)
+				}
+				if row.want == nil {
+					return
+				}
+			} else if err != nil {
+				t.Fatalf("error = %v; want nil", err)
+			}
+			if !reflect.DeepEqual(got, row.want) {
+				t.Errorf("answer = %#v; want %#v", got, row.want)
+			}
+		})
+	}
+}
+
+func arbiterStrandRows() []arbiterRow {
+	var rows []arbiterRow
+	for _, tt := range []struct {
 		name string
 		want bool
 	}{
@@ -32,271 +76,228 @@ func TestIsArbiterStrand(t *testing.T) {
 		{"lym:slug:arbiter-x", false},
 		{"arbiter", false},
 		{"", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := IsArbiterStrand(tt.name); got != tt.want {
-				t.Errorf("IsArbiterStrand(%q) = %v; want %v", tt.name, got, tt.want)
-			}
+	} {
+		rows = append(rows, arbiterRow{
+			name: fmt.Sprintf("IsArbiterStrand %q", tt.name),
+			call: func(*testing.T, string) (any, error) { return IsArbiterStrand(tt.name), nil },
+			want: tt.want,
 		})
 	}
+	return rows
 }
 
-// TestSettlementEventDraft pins that only the arbiter's own re-step and lym's landing re-run carry the lym-settle class.
-func TestSettlementEventDraft(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name          string
-		record        sheddriver.SettleRecord
-		wantActor     string
-		wantLymSettle bool
+// arbiterEventRows covers which actor and class a settlement's event carries:
+// only the arbiter's own re-step, its strand's call and lym's landing re-run take the lym-settle class.
+func arbiterEventRows() []arbiterRow {
+	var rows []arbiterRow
+	for _, tt := range []struct {
+		name      string
+		record    sheddriver.SettleRecord
+		wantActor string
+		wantClass string
 	}{
-		{"ArbiterRestep", sheddriver.SettleRecord{Settler: shedrun.SettlerArbiter, Action: shedrun.SettleRestep}, "arbiter", true},
-		{"ArbiterSpawn", sheddriver.SettleRecord{Settler: shedrun.SettlerArbiter, Action: shedrun.SettleSpawn}, "arbiter", false},
-		{"TacklerRestep", sheddriver.SettleRecord{Settler: shedrun.SettlerTackler, Action: shedrun.SettleRestep}, "tackler", false},
-		{"GoRuleRestep", sheddriver.SettleRecord{Settler: shedrun.SettlerGoRule, Action: shedrun.SettleRestep}, "go-rule", false},
-		{"LandingRerun", sheddriver.SettleRecord{Settler: shedrun.SettlerGoRule, Action: shedrun.SettleLandingRerun}, "lym", true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			draft := SettlementEventDraft("task-a", tt.record)
-			if draft.Actor != tt.wantActor {
-				t.Errorf("SettlementEventDraft().Actor = %q; want %q", draft.Actor, tt.wantActor)
-			}
-			if tt.wantLymSettle && draft.Class != hubevents.ClassLymSettle {
-				t.Errorf("SettlementEventDraft().Class = %q; want %q", draft.Class, hubevents.ClassLymSettle)
-			}
-			if !tt.wantLymSettle && draft.Class != "" {
-				t.Errorf("SettlementEventDraft().Class = %q; want none", draft.Class)
-			}
+		{"arbiter re-step", sheddriver.SettleRecord{Settler: shedrun.SettlerArbiter, Action: shedrun.SettleRestep}, "arbiter", hubevents.ClassLymSettle},
+		{"arbiter spawn", sheddriver.SettleRecord{Settler: shedrun.SettlerArbiter, Action: shedrun.SettleSpawn}, "arbiter", ""},
+		{"tackler re-step", sheddriver.SettleRecord{Settler: shedrun.SettlerTackler, Action: shedrun.SettleRestep}, "tackler", ""},
+		{"go-rule re-step", sheddriver.SettleRecord{Settler: shedrun.SettlerGoRule, Action: shedrun.SettleRestep}, "go-rule", ""},
+		{"landing re-run", sheddriver.SettleRecord{Settler: shedrun.SettlerGoRule, Action: shedrun.SettleLandingRerun}, "lym", hubevents.ClassLymSettle},
+	} {
+		rows = append(rows, arbiterRow{
+			name: "SettlementEventDraft " + tt.name,
+			call: func(*testing.T, string) (any, error) {
+				draft := SettlementEventDraft("task-a", tt.record)
+				return []string{draft.Actor, draft.Class}, nil
+			},
+			want: []string{tt.wantActor, tt.wantClass},
 		})
 	}
-}
-
-// TestSettleEventDraft pins that a call from an arbiter strand names the arbiter as its actor with the lym-settle class.
-// Any other caller keeps its own name and takes no class.
-// It sets the strand name in the process environment, so it does not run in parallel.
-func TestSettleEventDraft(t *testing.T) {
-	tiergate.Require(t, 0)
-	tests := []struct {
-		name          string
-		strand        string
-		wantActor     string
-		wantLymSettle bool
+	for _, tt := range []struct {
+		strand    string
+		wantActor string
+		wantClass string
 	}{
-		{"ArbiterStrand", "lym:slug:arbiter", ArbiterRole, true},
-		{"NumberedArbiterStrand", "lym:slug:arbiter-2", ArbiterRole, true},
-		{"DriverStrand", "lym:slug:driver", "lym:slug:driver", false},
-		{"NoStrand", "", hubevents.ActorOperator, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv(agentname.StrandNameEnv, tt.strand)
-			draft := SettleEventDraft("task-a", "circling accept", "the finding is wrong")
-			if draft.Actor != tt.wantActor {
-				t.Errorf("SettleEventDraft().Actor = %q; want %q", draft.Actor, tt.wantActor)
-			}
-			if tt.wantLymSettle && draft.Class != hubevents.ClassLymSettle {
-				t.Errorf("SettleEventDraft().Class = %q; want %q", draft.Class, hubevents.ClassLymSettle)
-			}
-			if !tt.wantLymSettle && draft.Class != "" {
-				t.Errorf("SettleEventDraft().Class = %q; want none", draft.Class)
-			}
+		{"lym:slug:arbiter", "arbiter", hubevents.ClassLymSettle},
+		{"lym:slug:arbiter-2", "arbiter", hubevents.ClassLymSettle},
+		{"lym:slug:driver", "lym:slug:driver", ""},
+		{"", "operator", ""},
+	} {
+		rows = append(rows, arbiterRow{
+			name:   fmt.Sprintf("SettleEventDraft from strand %q", tt.strand),
+			strand: &tt.strand,
+			call: func(*testing.T, string) (any, error) {
+				draft := SettleEventDraft("task-a", "circling accept", "the finding is wrong")
+				return []string{draft.Actor, draft.Class}, nil
+			},
+			want: []string{tt.wantActor, tt.wantClass},
 		})
+	}
+	return rows
+}
+
+// testAttempt returns the attempt record the attempt rows write under number n.
+func testAttempt(n int) ArbiterAttempt {
+	return ArbiterAttempt{
+		Number:       n,
+		StopKey:      sheddriver.StopKey{CurrentProducer: "B", HistoryLength: n, State: "blocked"},
+		PauseBefore:  "C",
+		PauseAfter:   "A",
+		SpawnedAt:    time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
+		Deadline:     time.Date(2026, 1, 2, 3, 34, 5, 0, time.UTC),
+		StrandGUID:   "guid",
+		EnvelopePath: "/e",
+		ReportPath:   "/r",
 	}
 }
 
-// TestArbiterAttempts pins attempt write and read, where the directory is filled in and never serialized.
-// It also pins listing in attempt order and that an absent directory lists none.
-// A subdirectory with no attempt.json is refused by name.
-// A rewrite replaces attempt.json with a new file instead of rewriting it in place.
-func TestArbiterAttempts(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	attempt := func(n int) ArbiterAttempt {
-		return ArbiterAttempt{
-			Number:       n,
-			StopKey:      sheddriver.StopKey{CurrentProducer: "B", HistoryLength: n, State: "blocked"},
-			PauseBefore:  "C",
-			PauseAfter:   "A",
-			SpawnedAt:    time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
-			Deadline:     time.Date(2026, 1, 2, 3, 34, 5, 0, time.UTC),
-			StrandGUID:   "guid",
-			EnvelopePath: "/e",
-			ReportPath:   "/r",
-		}
-	}
+// parsedAttempt is what a ParseArbiterAttemptDir row compares; verdict is "none" when the directory holds none.
+type parsedAttempt struct {
+	number  int
+	applied bool
+	verdict string
+}
 
-	t.Run("round trip fills Dir and serializes no Dir", func(t *testing.T) {
-		t.Parallel()
-		dir := filepath.Join(t.TempDir(), "attempt-1")
-		if err := WriteArbiterAttempt(dir, attempt(1)); err != nil {
-			t.Fatalf("WriteArbiterAttempt = %v; want nil", err)
-		}
-		got, err := ReadArbiterAttempt(dir)
-		if err != nil {
-			t.Fatalf("ReadArbiterAttempt = _, %v; want nil", err)
-		}
-		want := attempt(1)
-		want.Dir = dir
-		if !reflect.DeepEqual(got, want) {
-			t.Errorf("ReadArbiterAttempt = %+v; want %+v", got, want)
-		}
-		raw, err := os.ReadFile(filepath.Join(dir, "attempt.json"))
-		if err != nil || strings.Contains(string(raw), dir) {
-			t.Errorf("attempt.json = %q, %v; want a file that does not carry the directory", raw, err)
-		}
-	})
-
-	t.Run("a rewrite swaps in a new attempt.json and reads back the new deadline", func(t *testing.T) {
-		t.Parallel()
-		dir := filepath.Join(t.TempDir(), "attempt-1")
-		path := filepath.Join(dir, "attempt.json")
-		if err := WriteArbiterAttempt(dir, attempt(1)); err != nil {
-			t.Fatalf("WriteArbiterAttempt = %v; want nil", err)
-		}
-		// A path stat on Windows reads the file ID only when compared, after the swap,
-		// so the ID is read through a handle, closed before the swap.
-		record, err := os.Open(path)
-		if err != nil {
-			t.Fatalf("open attempt.json: %v", err)
-		}
-		before, err := record.Stat()
-		record.Close()
-		if err != nil {
-			t.Fatalf("stat attempt.json: %v", err)
-		}
-		extended := attempt(1)
-		extended.Deadline = extended.Deadline.Add(time.Hour)
-		if err := WriteArbiterAttempt(dir, extended); err != nil {
-			t.Fatalf("WriteArbiterAttempt(extended) = %v; want nil", err)
-		}
-		after, err := os.Stat(path)
-		if err != nil {
-			t.Fatalf("stat rewritten attempt.json: %v", err)
-		}
-		if os.SameFile(before, after) {
-			t.Errorf("WriteArbiterAttempt rewrote attempt.json in place; want a new file swapped in")
-		}
-		got, err := ReadArbiterAttempt(dir)
-		if err != nil || !got.Deadline.Equal(extended.Deadline) {
-			t.Errorf("ReadArbiterAttempt deadline = %v, %v; want %v", got.Deadline, err, extended.Deadline)
-		}
-	})
-
-	t.Run("list sorts by number, ignores files and lists none for an absent directory", func(t *testing.T) {
-		t.Parallel()
-		root := filepath.Join(t.TempDir(), "arbiter")
-		if got, err := ListArbiterAttempts(root); err != nil || got != nil {
-			t.Errorf("ListArbiterAttempts(absent) = %v, %v; want nil, nil", got, err)
-		}
-		for _, n := range []int{10, 2, 1} {
-			if err := WriteArbiterAttempt(filepath.Join(root, "attempt-"+strconv.Itoa(n)), attempt(n)); err != nil {
-				t.Fatalf("WriteArbiterAttempt(%d) = %v", n, err)
-			}
-		}
-		if err := os.WriteFile(filepath.Join(root, "stray.txt"), nil, 0o644); err != nil {
-			t.Fatalf("write stray file: %v", err)
-		}
-		got, err := ListArbiterAttempts(root)
-		if err != nil {
-			t.Fatalf("ListArbiterAttempts = _, %v; want nil", err)
-		}
-		var numbers []int
-		for _, a := range got {
-			numbers = append(numbers, a.Number)
-		}
-		if !reflect.DeepEqual(numbers, []int{1, 2, 10}) {
-			t.Errorf("ListArbiterAttempts numbers = %v; want [1 2 10]", numbers)
-		}
-	})
-
-	t.Run("a subdirectory without attempt.json is refused by name", func(t *testing.T) {
-		t.Parallel()
-		root := filepath.Join(t.TempDir(), "arbiter")
-		if err := os.MkdirAll(filepath.Join(root, "attempt-1"), 0o755); err != nil {
-			t.Fatalf("create attempt directory: %v", err)
-		}
-		if _, err := ListArbiterAttempts(root); err == nil || !strings.Contains(err.Error(), "attempt-1") {
-			t.Errorf("ListArbiterAttempts = _, %v; want an error naming attempt-1", err)
-		}
-	})
-
-	t.Run("ParseArbiterAttemptDir reads tolerantly and names the failing file", func(t *testing.T) {
-		t.Parallel()
-		tests := []struct {
-			name         string
-			files        map[string][]byte
-			wantNumber   int
-			wantVerdict  string
-			wantNoVerdct bool
-			wantApplied  bool
-			wantErr      string
-		}{
-			{
-				name: "resume verdict with an unknown key and the applied mark",
-				files: map[string][]byte{
-					"attempt.json": []byte(`{"number":2}`),
-					"verdict.yaml": []byte("verdict: resume\nreason: r\nbogus: x\n"),
-					"applied":      nil,
-					"prompt.md":    []byte("ignored"),
-				},
-				wantNumber:  2,
-				wantVerdict: ArbiterVerdictResume,
-				wantApplied: true,
-			},
-			{
-				name:         "no verdict",
-				files:        map[string][]byte{"attempt.json": []byte(`{"number":3}`)},
-				wantNumber:   3,
-				wantNoVerdct: true,
-			},
-			{
-				name:         "attempt.json with an unknown key",
-				files:        map[string][]byte{"attempt.json": []byte(`{"number":4,"bogus":true}`)},
-				wantNumber:   4,
-				wantNoVerdct: true,
-			},
-			{name: "missing attempt.json", files: map[string][]byte{}, wantErr: "attempt.json"},
-			{name: "undecodable attempt.json", files: map[string][]byte{"attempt.json": []byte("{")}, wantErr: "attempt.json"},
-			{
-				name:    "undecodable verdict.yaml",
-				files:   map[string][]byte{"attempt.json": []byte(`{"number":1}`), "verdict.yaml": []byte("verdict: [")},
-				wantErr: "verdict.yaml",
-			},
-		}
-		for _, tc := range tests {
-			t.Run(tc.name, func(t *testing.T) {
-				t.Parallel()
-				got, err := ParseArbiterAttemptDir(tc.files)
-				if tc.wantErr != "" {
-					if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-						t.Fatalf("ParseArbiterAttemptDir = _, %v; want an error naming %s", err, tc.wantErr)
-					}
-					return
+func arbiterAttemptRows() []arbiterRow {
+	rows := []arbiterRow{
+		{
+			name: "WriteArbiterAttempt round trip fills Dir and serializes no Dir",
+			call: func(_ *testing.T, dir string) (any, error) {
+				if err := WriteArbiterAttempt(dir, testAttempt(1)); err != nil {
+					return nil, err
 				}
+				got, err := ReadArbiterAttempt(dir)
 				if err != nil {
-					t.Fatalf("ParseArbiterAttemptDir = _, %v; want nil", err)
+					return nil, err
 				}
-				if got.Attempt.Number != tc.wantNumber || got.Applied != tc.wantApplied {
-					t.Errorf("ParseArbiterAttemptDir = %+v; want number %d, applied %v", got, tc.wantNumber, tc.wantApplied)
+				raw, err := os.ReadFile(filepath.Join(dir, "attempt.json"))
+				if err != nil {
+					return nil, err
 				}
-				if tc.wantNoVerdct != (got.Verdict == nil) || (got.Verdict != nil && got.Verdict.Verdict != tc.wantVerdict) {
-					t.Errorf("ParseArbiterAttemptDir verdict = %+v; want %q (nil %v)", got.Verdict, tc.wantVerdict, tc.wantNoVerdct)
+				filled := got.Dir == dir
+				got.Dir = ""
+				return []any{filled, strings.Contains(string(raw), dir), got}, nil
+			},
+			want: []any{true, false, testAttempt(1)},
+		},
+		{
+			name: "WriteArbiterAttempt rewrite swaps in a new attempt.json",
+			call: func(_ *testing.T, dir string) (any, error) {
+				path := filepath.Join(dir, "attempt.json")
+				if err := WriteArbiterAttempt(dir, testAttempt(1)); err != nil {
+					return nil, err
 				}
-			})
+				// A path stat on Windows reads the file ID only when compared, after the swap,
+				// so the ID is read through a handle, closed before the swap.
+				record, err := os.Open(path)
+				if err != nil {
+					return nil, err
+				}
+				before, err := record.Stat()
+				record.Close()
+				if err != nil {
+					return nil, err
+				}
+				extended := testAttempt(1)
+				extended.Deadline = extended.Deadline.Add(time.Hour)
+				if err := WriteArbiterAttempt(dir, extended); err != nil {
+					return nil, err
+				}
+				after, err := os.Stat(path)
+				if err != nil {
+					return nil, err
+				}
+				got, err := ReadArbiterAttempt(dir)
+				return []any{os.SameFile(before, after), got.Deadline}, err
+			},
+			want: []any{false, time.Date(2026, 1, 2, 4, 34, 5, 0, time.UTC)},
+		},
+		{
+			name: "ListArbiterAttempts of an absent directory lists none",
+			call: func(_ *testing.T, dir string) (any, error) {
+				got, err := ListArbiterAttempts(filepath.Join(dir, "arbiter"))
+				return got == nil, err
+			},
+			want: true,
+		},
+		{
+			name: "ListArbiterAttempts sorts by number and ignores files",
+			call: func(_ *testing.T, dir string) (any, error) {
+				for _, n := range []int{10, 2, 1} {
+					if err := WriteArbiterAttempt(filepath.Join(dir, "attempt-"+strconv.Itoa(n)), testAttempt(n)); err != nil {
+						return nil, err
+					}
+				}
+				if err := os.WriteFile(filepath.Join(dir, "stray.txt"), nil, 0o644); err != nil {
+					return nil, err
+				}
+				got, err := ListArbiterAttempts(dir)
+				var numbers []int
+				for _, attempt := range got {
+					numbers = append(numbers, attempt.Number)
+				}
+				return numbers, err
+			},
+			want: []int{1, 2, 10},
+		},
+		{
+			name: "ListArbiterAttempts refuses a subdirectory without attempt.json by name",
+			call: func(_ *testing.T, dir string) (any, error) {
+				if err := os.MkdirAll(filepath.Join(dir, "attempt-1"), 0o755); err != nil {
+					return nil, err
+				}
+				return ListArbiterAttempts(dir)
+			},
+			wantErr: "attempt-1",
+		},
+	}
+
+	for _, tt := range []struct {
+		name    string
+		files   map[string][]byte
+		want    parsedAttempt
+		wantErr string
+	}{
+		{
+			name: "resume verdict with an unknown key and the applied mark",
+			files: map[string][]byte{
+				"attempt.json": []byte(`{"number":2}`),
+				"verdict.yaml": []byte("verdict: resume\nreason: r\nbogus: x\n"),
+				"applied":      nil,
+				"prompt.md":    []byte("ignored"),
+			},
+			want: parsedAttempt{number: 2, applied: true, verdict: "resume"},
+		},
+		{name: "no verdict", files: map[string][]byte{"attempt.json": []byte(`{"number":3}`)}, want: parsedAttempt{number: 3, verdict: "none"}},
+		{name: "attempt.json with an unknown key", files: map[string][]byte{"attempt.json": []byte(`{"number":4,"bogus":true}`)}, want: parsedAttempt{number: 4, verdict: "none"}},
+		{name: "missing attempt.json", files: map[string][]byte{}, wantErr: "attempt.json"},
+		{name: "undecodable attempt.json", files: map[string][]byte{"attempt.json": []byte("{")}, wantErr: "attempt.json"},
+		{name: "undecodable verdict.yaml", files: map[string][]byte{"attempt.json": []byte(`{"number":1}`), "verdict.yaml": []byte("verdict: [")}, wantErr: "verdict.yaml"},
+	} {
+		row := arbiterRow{
+			name:    "ParseArbiterAttemptDir " + tt.name,
+			wantErr: tt.wantErr,
+			call: func(*testing.T, string) (any, error) {
+				got, err := ParseArbiterAttemptDir(tt.files)
+				if err != nil {
+					return nil, err
+				}
+				parsed := parsedAttempt{number: got.Attempt.Number, applied: got.Applied, verdict: "none"}
+				if got.Verdict != nil {
+					parsed.verdict = got.Verdict.Verdict
+				}
+				return parsed, nil
+			},
 		}
-	})
+		if tt.wantErr == "" {
+			row.want = tt.want
+		}
+		rows = append(rows, row)
+	}
+	return rows
 }
 
-// TestReadArbiterVerdict pins both valid shapes, an absent file, and each refusal.
-func TestReadArbiterVerdict(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
+func arbiterVerdictRows() []arbiterRow {
+	var rows []arbiterRow
+	for _, tt := range []struct {
 		name    string
 		content string
 		want    ArbiterVerdict
@@ -340,33 +341,81 @@ func TestReadArbiterVerdict(t *testing.T) {
 			content: "verdict: resume\nreason: r\nrulings:\n  - finding: D1\n    call: keep\n  - finding: \" D1\"\n    call: drop\n",
 			wantErr: `rulings 1 and 2 both name finding "D1"`,
 		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			path := filepath.Join(t.TempDir(), "verdict.yaml")
-			if err := os.WriteFile(path, []byte(tt.content), 0o644); err != nil {
-				t.Fatalf("write verdict: %v", err)
-			}
-			got, found, err := ReadArbiterVerdict(path)
-			if tt.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || found {
-					t.Errorf("ReadArbiterVerdict = _, %v, %v; want a refusal containing %q", found, err, tt.wantErr)
+	} {
+		row := arbiterRow{
+			name:    "ReadArbiterVerdict " + tt.name,
+			wantErr: tt.wantErr,
+			// A refusal answers whether it reported the file found, which it must not.
+			call: func(_ *testing.T, dir string) (any, error) {
+				path := filepath.Join(dir, "verdict.yaml")
+				if err := os.WriteFile(path, []byte(tt.content), 0o644); err != nil {
+					return nil, err
 				}
-				return
-			}
-			if err != nil || !found || !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("ReadArbiterVerdict = %+v, %v, %v; want %+v, true, nil", got, found, err, tt.want)
-			}
-		})
-	}
-
-	t.Run("absent file", func(t *testing.T) {
-		t.Parallel()
-		if _, found, err := ReadArbiterVerdict(filepath.Join(t.TempDir(), "verdict.yaml")); found || err != nil {
-			t.Errorf("ReadArbiterVerdict(absent) = _, %v, %v; want false, nil", found, err)
+				got, found, err := ReadArbiterVerdict(path)
+				if err != nil {
+					return found, err
+				}
+				if !found {
+					return found, errors.New("verdict reported absent")
+				}
+				return got, nil
+			},
+			want: tt.want,
 		}
+		if tt.wantErr != "" {
+			row.want = false
+		}
+		rows = append(rows, row)
+	}
+	return append(rows, arbiterRow{
+		name: "ReadArbiterVerdict of an absent file",
+		call: func(_ *testing.T, dir string) (any, error) {
+			_, found, err := ReadArbiterVerdict(filepath.Join(dir, "verdict.yaml"))
+			return found, err
+		},
+		want: false,
 	})
+}
+
+func arbiterMarkRows() []arbiterRow {
+	return []arbiterRow{
+		{
+			name: "ArbiterApplied is false before MarkArbiterApplied and true after",
+			call: func(_ *testing.T, dir string) (any, error) {
+				attempt := filepath.Join(dir, "attempt-1")
+				before, beforeErr := ArbiterApplied(attempt)
+				markErr := MarkArbiterApplied(attempt)
+				after, afterErr := ArbiterApplied(attempt)
+				return []bool{before, after}, errors.Join(beforeErr, markErr, afterErr)
+			},
+			want: []bool{false, true},
+		},
+		{
+			name: "RemoveArbiterMarker removes the marker and accepts an absent one",
+			call: func(_ *testing.T, dir string) (any, error) {
+				path := filepath.Join(dir, "arbiter-inflight.json")
+				absentErr := RemoveArbiterMarker(path)
+				writeErr := WriteArbiterMarker(path, ArbiterMarker{Attempt: 1})
+				removeErr := RemoveArbiterMarker(path)
+				_, found, readErr := ReadArbiterMarker(path)
+				return found, errors.Join(absentErr, writeErr, removeErr, readErr)
+			},
+			want: false,
+		},
+		{
+			name: "the four files of an attempt directory",
+			call: func(*testing.T, string) (any, error) {
+				dir := filepath.Join("a", "attempt-1")
+				return []string{ArbiterPromptPath(dir), ArbiterVerdictPath(dir), ArbiterEnvelopePath(dir), ArbiterAppliedPath(dir)}, nil
+			},
+			want: []string{
+				filepath.Join("a", "attempt-1", "prompt.md"),
+				filepath.Join("a", "attempt-1", "verdict.yaml"),
+				filepath.Join("a", "attempt-1", "envelope.json"),
+				filepath.Join("a", "attempt-1", "applied"),
+			},
+		},
+	}
 }
 
 // TestArbiterJSONRecords pins the envelope and marker round trip, and that an absent file reports found false.
@@ -415,53 +464,5 @@ func TestArbiterJSONRecords(t *testing.T) {
 				t.Error("read(unparseable) = nil error; want an error")
 			}
 		})
-	}
-}
-
-// TestArbiterAppliedAndMarkerRemoval pins the applied mark's absence and presence.
-// It also pins that removing an absent marker is not an error.
-func TestArbiterAppliedAndMarkerRemoval(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	dir := filepath.Join(t.TempDir(), "attempt-1")
-	if applied, err := ArbiterApplied(dir); applied || err != nil {
-		t.Errorf("ArbiterApplied(absent) = %v, %v; want false, nil", applied, err)
-	}
-	if err := MarkArbiterApplied(dir); err != nil {
-		t.Fatalf("MarkArbiterApplied = %v; want nil", err)
-	}
-	if applied, err := ArbiterApplied(dir); !applied || err != nil {
-		t.Errorf("ArbiterApplied = %v, %v; want true, nil", applied, err)
-	}
-
-	path := filepath.Join(t.TempDir(), "arbiter-inflight.json")
-	if err := RemoveArbiterMarker(path); err != nil {
-		t.Errorf("RemoveArbiterMarker(absent) = %v; want nil", err)
-	}
-	if err := WriteArbiterMarker(path, ArbiterMarker{Attempt: 1}); err != nil {
-		t.Fatalf("WriteArbiterMarker = %v; want nil", err)
-	}
-	if err := RemoveArbiterMarker(path); err != nil {
-		t.Fatalf("RemoveArbiterMarker = %v; want nil", err)
-	}
-	if _, found, err := ReadArbiterMarker(path); found || err != nil {
-		t.Errorf("ReadArbiterMarker after removal = _, %v, %v; want false, nil", found, err)
-	}
-}
-
-// TestArbiterPaths pins the four file names inside an attempt directory.
-func TestArbiterPaths(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	dir := filepath.Join("a", "attempt-1")
-	for got, want := range map[string]string{
-		ArbiterPromptPath(dir):   "prompt.md",
-		ArbiterVerdictPath(dir):  "verdict.yaml",
-		ArbiterEnvelopePath(dir): "envelope.json",
-		ArbiterAppliedPath(dir):  "applied",
-	} {
-		if got != filepath.Join(dir, want) {
-			t.Errorf("path = %q; want %q under the attempt directory", got, want)
-		}
 	}
 }

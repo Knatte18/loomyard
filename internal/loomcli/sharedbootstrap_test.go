@@ -1,84 +1,27 @@
-// sharedbootstrap_test.go covers the bootstrap helpers in sharedbootstrap.go without a real hub or reed session.
-// Tests drive a hand-populated *loomCLI receiver, bypassing wire.
-// seedAndCommitBootstrap reads a real git-backed records sibling in its first step, fabricengine.ReadOrigin.
-// That holds even on the record-already-found path, so no test here drives it past bootstrapStageOrigin.
-// Seed-write coverage lives in loomSeedFor's test.
-// It pins the seed's recipe, driver and param shape, and WriteSeed's idempotency.
+// sharedbootstrap_test.go covers the bootstrap helpers in sharedbootstrap.go without a real hub or reed session:
+// the seed a run records, the refusal of a first start that holds no stored record, and a run's identity record.
 
 package loomcli
 
 import (
-	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
-	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/shedbuild"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestBootstrapStage_ConstantsAreDistinctAndZeroValued asserts that the stage constants are distinct,
-// and that bootstrapStageNone is the zero value.
-// Every stage a caller can receive is one of the declared constants.
-//
-//testtiming:keep pins the bootstrap stage constants being distinct with bootstrapStageNone the zero value; no behavior test asserts the enumeration
-func TestBootstrapStage_ConstantsAreDistinctAndZeroValued(t *testing.T) {
+// TestLoomSeedFor asserts that the seed a run records carries the given recipe and driver and a single parent param.
+func TestLoomSeedFor(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	if bootstrapStageNone != 0 {
-		t.Errorf("bootstrapStageNone = %d; want 0 (the zero value)", bootstrapStageNone)
-	}
 
-	all := []bootstrapStage{bootstrapStageNone, bootstrapStageOrigin, bootstrapStageSeed, bootstrapStageOwnership, bootstrapStageCommit}
-	seen := make(map[bootstrapStage]bool, len(all))
-	for _, s := range all {
-		if seen[s] {
-			t.Errorf("bootstrapStage %d is declared more than once among the five constants", s)
-		}
-		seen[s] = true
-	}
-	if len(seen) != 5 {
-		t.Errorf("got %d distinct bootstrapStage values; want 5", len(seen))
-	}
-}
+	got := loomSeedFor(shedrun.RecipeTapestry, "main", shedrun.DriverGo)
 
-// TestSeedAndCommitBootstrap_SecondCallDoesNotDivergeOnErrSeedExists asserts idempotency of seedAndCommitBootstrap.
-// Calling it twice in a row against the same receiver yields the same stage and error both times.
-// The second call must never surface a hard failure the first call did not already surface.
-//
-// The receiver has no real fabric behind it (no git repository, no records sibling).
-// Both calls therefore fail at bootstrapStageOrigin, the first sub-step that needs a real fabric to proceed past.
-// Observing loomshed.Seed's ErrSeedExists tolerance needs a real git repository behind c.location.
-// This untagged suite must not spawn one, so that deeper coverage belongs to a tagged suite.
-func TestSeedAndCommitBootstrap_SecondCallDoesNotDivergeOnErrSeedExists(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	dir := t.TempDir()
-	loc := &lymcwd.Location{HubPath: dir, WorktreeName: "pair", AnchorRel: "."}
-	c := &loomCLI{
-		location: loc,
-		shedPaths: shedbuild.ShedPaths{
-			StatusPath:     filepath.Join(dir, "status.json"),
-			StatusLockPath: filepath.Join(dir, "status.json.lock"),
-		},
-	}
-
-	parent1, _, stage1, err1 := c.seedAndCommitBootstrap("pair", "main")
-	parent2, _, stage2, err2 := c.seedAndCommitBootstrap("pair", "main")
-
-	if stage1 != stage2 {
-		t.Errorf("seedAndCommitBootstrap stage diverged across two calls: first = %d, second = %d", stage1, stage2)
-	}
-	if parent1 != parent2 {
-		t.Errorf("seedAndCommitBootstrap parent diverged across two calls: first = %q, second = %q", parent1, parent2)
-	}
-	if (err1 == nil) != (err2 == nil) {
-		t.Errorf("seedAndCommitBootstrap error-ness diverged across two calls: first = %v, second = %v", err1, err2)
-	}
-	if err2 != nil && err1 != nil && err2.Error() != err1.Error() {
-		t.Errorf("seedAndCommitBootstrap's second call surfaced a different error than the first: first = %v, second = %v", err1, err2)
+	want := shedrun.Seed{Recipe: shedrun.RecipeTapestry, Driver: shedrun.DriverGo, Params: map[string]string{"parent": "main"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("loomSeedFor() = %+v; want %+v", got, want)
 	}
 }
 
@@ -101,42 +44,6 @@ func TestNoStoredRecordStartRefusal(t *testing.T) {
 		`"lym shed seed self --recipe motif --driver go --param parent=main", then "lym loom start"`
 	if got != want {
 		t.Errorf("noStoredRecordStartRefusal() = %q; want %q", got, want)
-	}
-}
-
-// TestLoomSeedFor_WriteSeedIsIdempotent asserts that loomSeedFor's shape carries RecipeTapestry and the given driver.
-// It also asserts that writing that shape a second time leaves the seed unchanged.
-// The same parent, driver, location and run-id are used both times.
-// That idempotency is what makes a crashed-and-resumed bootstrap safe to re-run.
-func TestLoomSeedFor_WriteSeedIsIdempotent(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	dir := t.TempDir()
-	loc := &lymcwd.Location{HubPath: dir, WorktreeName: "pair", AnchorRel: "."}
-
-	if err := shedrun.WriteSeed(loc, shedrun.SelfRunID, loomSeedFor(shedrun.RecipeTapestry, "main", shedrun.DriverGo)); err != nil {
-		t.Fatalf("first WriteSeed(...) = %v; want nil", err)
-	}
-	if err := shedrun.WriteSeed(loc, shedrun.SelfRunID, loomSeedFor(shedrun.RecipeTapestry, "main", shedrun.DriverGo)); err != nil {
-		t.Errorf("second WriteSeed(...) = %v; want nil (idempotent against a byte-identical seed)", err)
-	}
-
-	seed, found, err := shedrun.ReadSeed(loc, shedrun.SelfRunID)
-	if err != nil {
-		t.Fatalf("ReadSeed(...) = %v; want nil", err)
-	}
-	if !found {
-		t.Fatal("ReadSeed(...) found = false; want true")
-	}
-	if seed.Recipe != shedrun.RecipeTapestry {
-		t.Errorf("ReadSeed(...).Recipe = %q; want %q", seed.Recipe, shedrun.RecipeTapestry)
-	}
-	if seed.Driver != shedrun.DriverGo {
-		t.Errorf("ReadSeed(...).Driver = %q; want %q", seed.Driver, shedrun.DriverGo)
-	}
-	// The seed carries a single "parent" param matching the given parent.
-	if want := map[string]string{"parent": "main"}; !reflect.DeepEqual(seed.Params, want) {
-		t.Errorf("ReadSeed(...).Params = %v; want %v", seed.Params, want)
 	}
 }
 

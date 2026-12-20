@@ -5,28 +5,18 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// newPriorPlanStencilsDir returns a seeded stencils directory.
-func newPriorPlanStencilsDir(t *testing.T) string {
-	t.Helper()
-	return stencilkit.Seed(t)
-}
-
 func TestPriorPlanBlock_RendersHeadingArchiveAndBullets(t *testing.T) {
 	tiergate.Require(t, 0)
-	dir := newPriorPlanStencilsDir(t)
+	dir := newTestStencilsDir(t)
 	archive := filepath.Join(t.TempDir(), "archive", "plan-1")
 	files := []string{"00-overview.md", "01-alpha.md"}
 
 	got, err := PriorPlanBlock(dir, archive, files)
 	if err != nil {
 		t.Fatalf("PriorPlanBlock() error = %v; want nil", err)
-	}
-	if !strings.Contains(got, "Prior plan") {
-		t.Errorf("block lacks the Prior plan heading:\n%s", got)
 	}
 	if !strings.Contains(got, archive) {
 		t.Errorf("block lacks archive dir %q:\n%s", archive, got)
@@ -43,7 +33,7 @@ func TestPriorPlanBlock_RendersHeadingArchiveAndBullets(t *testing.T) {
 
 func TestPriorPlanBlock_EmptyInputsError(t *testing.T) {
 	tiergate.Require(t, 0)
-	dir := newPriorPlanStencilsDir(t)
+	dir := newTestStencilsDir(t)
 	tests := []struct {
 		name    string
 		archive string

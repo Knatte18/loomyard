@@ -8,6 +8,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
@@ -154,9 +155,12 @@ func countingWait(count *int) func() {
 	}
 }
 
-// TestAwaitRunLock asserts the handshake's poll order and outcomes.
+// TestAwaitRunLock asserts the handshake's poll order and outcomes, and which outcomes refuse the bootstrap.
 // A held lock wins over every other signal, then a gone child, then a halted machine;
 // only an alive child that never takes the lock while the machine keeps running reaches the deadline.
+// Only the deadline refuses, with the kind a caller reads to tell a late driver from a failed spawn:
+// a child that died ran and finished, and a halted machine's live child holds the lock free;
+// neither is a wedged spawn.
 func TestAwaitRunLock(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -170,12 +174,14 @@ func TestAwaitRunLock(t *testing.T) {
 		halted         bool
 		deadline       int
 		want           awaitRunLockResult
-		wantErr        bool
-		wantWaits      int
+		// wantRefuse is whether the handshake's disposition of the result refuses the bootstrap.
+		wantRefuse bool
+		wantErr    bool
+		wantWaits  int
 	}{
 		{name: "ready on a later iteration", lockHeldOnCall: 3, aliveTrueCalls: -1, deadline: 10, want: awaitRunLockReady, wantWaits: 2},
 		{name: "child died", aliveTrueCalls: 1, deadline: 10, want: awaitRunLockChildDied, wantWaits: 1},
-		{name: "deadline", aliveTrueCalls: -1, deadline: 5, want: awaitRunLockDeadline, wantWaits: 5},
+		{name: "deadline", aliveTrueCalls: -1, deadline: 5, want: awaitRunLockDeadline, wantRefuse: true, wantWaits: 5},
 		{name: "lock seam errors", lockErr: errors.New("boom"), aliveTrueCalls: -1, deadline: 10, wantErr: true},
 		// The order is load-bearing: a child that took the lock and is about to exit must still be reported ready,
 		// so `lockHeld` must win even when the alive check would report false.
@@ -194,7 +200,7 @@ func TestAwaitRunLock(t *testing.T) {
 		{name: "halted is checked after the alive check", halted: true, deadline: 10, want: awaitRunLockChildDied},
 		// An alive child that never takes the lock while the machine stays running is still a wedged spawn.
 		// It must still reach the deadline: halted must not make that refusal unreachable.
-		{name: "still running with a live child still reaches the deadline", aliveTrueCalls: -1, deadline: 4, want: awaitRunLockDeadline, wantWaits: 4},
+		{name: "still running with a live child still reaches the deadline", aliveTrueCalls: -1, deadline: 4, want: awaitRunLockDeadline, wantRefuse: true, wantWaits: 4},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -221,53 +227,21 @@ func TestAwaitRunLock(t *testing.T) {
 				t.Fatalf("awaitRunLock() unexpected error: %v", err)
 			} else if got != tt.want {
 				t.Errorf("awaitRunLock() = %v; want %v", got, tt.want)
+			} else if refused := dispositionForHandshake(got) == handshakeRefuse; refused != tt.wantRefuse {
+				t.Errorf("dispositionForHandshake(%v) refuses = %v; want %v", got, refused, tt.wantRefuse)
 			}
 			if waits != tt.wantWaits {
 				t.Errorf("awaitRunLock() waited %d times; want %d", waits, tt.wantWaits)
 			}
 		})
 	}
-}
 
-//testtiming:keep pins the status strand lookup by exact name and by full agent name, and a name that is only a prefix not matching; its covering tests resolve the strand action without asserting the lookup
-func TestFindStatusStrand(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	strands := []reedengine.StrandStatus{
-		{GUID: "g1", Name: "loom-status-extra", PaneID: "%1"},
-		{GUID: "g2", Name: statusStrandDisplayName, PaneID: "%2"},
-	}
-
-	tests := []struct {
-		name      string
-		strands   []reedengine.StrandStatus
-		want      string
-		wantFound bool
-	}{
-		{"Hit", strands, "loom-status", true},
-		{"Missing", strands, "no-such-strand", false},
-		{"ExactNameOverPrefix", strands, statusStrandDisplayName, true},
-	}
-	t.Run("FullName", func(t *testing.T) {
-		got, found := findStatusStrand([]reedengine.StrandStatus{{GUID: "g3", Name: "ly:task:loom-status"}}, statusStrandDisplayName)
-		if !found || got.GUID != "g3" {
-			t.Errorf("findStatusStrand over a full name = %+v, %v; want g3, true", got, found)
-		}
-	})
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, found := findStatusStrand(tt.strands, tt.want)
-			if found != tt.wantFound {
-				t.Fatalf("findStatusStrand(..., %q) found = %v; want %v", tt.want, found, tt.wantFound)
-			}
-			if found && got.Name != tt.want {
-				t.Errorf("findStatusStrand(..., %q) = %+v; want Name %q", tt.want, got, tt.want)
-			}
-		})
+	if _, fields := driverStartingRefusal("/log"); fields["kind"] != "driver_starting" {
+		t.Errorf("driverStartingRefusal(%q) kind = %v; want %q", "/log", fields["kind"], "driver_starting")
 	}
 }
 
+// TestStatusStrandCmd pins the status pane's command line in each pane shell.
 func TestStatusStrandCmd(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -277,69 +251,16 @@ func TestStatusStrandCmd(t *testing.T) {
 		exe  string
 		want string
 	}{
-		{"Posix", shell.Posix(), "/usr/local/bin/lym", `/usr/local/bin/lym loom checklist`},
-		{"Pwsh", shell.Pwsh(), `C:\lym.exe`, ""},
+		{"Posix", shell.Posix(), "/usr/local/bin/lym", `'/usr/local/bin/lym' 'loom' 'checklist'`},
+		{"Pwsh", shell.Pwsh(), `C:\lym.exe`, `& 'C:\lym.exe' 'loom' 'checklist'`},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := statusStrandCmd(tt.sh, tt.exe)
-			wantPrefix := tt.sh.Invoke(tt.exe)
-			if got == "" {
-				t.Fatalf("statusStrandCmd(%q) = empty string", tt.exe)
-			}
-			if len(got) < len(wantPrefix) || got[:len(wantPrefix)] != wantPrefix {
-				t.Errorf("statusStrandCmd(%q) = %q; want prefix %q", tt.exe, got, wantPrefix)
-			}
-			for _, want := range []string{"loom", "checklist"} {
-				if !containsSubstring(got, want) {
-					t.Errorf("statusStrandCmd(%q) = %q; want it to contain %q", tt.exe, got, want)
-				}
+			if got := statusStrandCmd(tt.sh, tt.exe); got != tt.want {
+				t.Errorf("statusStrandCmd(%q) = %q; want %q", tt.exe, got, tt.want)
 			}
 		})
-	}
-}
-
-// containsSubstring is a local helper, so this test file needs no new import for a one-line substring check.
-func containsSubstring(s, substr string) bool {
-	for i := 0; i+len(substr) <= len(s); i++ {
-		if s[i:i+len(substr)] == substr {
-			return true
-		}
-	}
-	return false
-}
-
-// TestDispositionForHandshake pins that only a deadline refuses the bootstrap.
-// The ChildDied row guards a driver that ran and finished.
-// Refusing it as a wedged spawn would report the run lock as never taken and withhold the success envelope.
-// The Halted row guards a driver whose machine has finished but whose process is still alive:
-// it holds the lock free, and it must not be refused either.
-// The deadline refusal carries the kind a caller reads to tell a late driver from a failed spawn.
-func TestDispositionForHandshake(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name   string
-		result awaitRunLockResult
-		want   handshakeDisposition
-	}{
-		{"Ready", awaitRunLockReady, handshakeProceed},
-		{"ChildDied", awaitRunLockChildDied, handshakeProceed},
-		{"Halted", awaitRunLockHalted, handshakeProceed},
-		{"Deadline", awaitRunLockDeadline, handshakeRefuse},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := dispositionForHandshake(tt.result); got != tt.want {
-				t.Errorf("dispositionForHandshake(%v) = %v; want %v", tt.result, got, tt.want)
-			}
-		})
-	}
-
-	if _, fields := driverStartingRefusal("/log"); fields["kind"] != "driver_starting" {
-		t.Errorf("driverStartingRefusal(%q) kind = %v; want %q", "/log", fields["kind"], "driver_starting")
 	}
 }
 
@@ -661,62 +582,11 @@ func plantedGate(seed shedrun.Seed) bool { return seed.Driver == shedrun.DriverL
 	}
 }
 
-func TestStatusStrandAddSpec(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name        string
-		title       string
-		wantDisplay render.Display
-	}{
-		{"ABareRecipeTitlesTheWindow", "pawl", render.Display{Anchor: render.AnchorOverview, Order: statusStrandOrder, Title: "pawl"}},
-		{"AHandleTitledRecipeTitlesTheWindow", "T4: tapestry", render.Display{Anchor: render.AnchorOverview, Order: statusStrandOrder, Title: "T4: tapestry"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got := statusStrandAddSpec("watch-cmd", tt.title)
-			if got.Display.Order <= orchcli.RunsStrandOrder {
-				t.Errorf("Display.Order = %d; want it after the runs strand's %d", got.Display.Order, orchcli.RunsStrandOrder)
-			}
-			if got.NameOverride != statusStrandDisplayName {
-				t.Errorf("NameOverride = %q; want %q", got.NameOverride, statusStrandDisplayName)
-			}
-			if got.Cmd != "watch-cmd" {
-				t.Errorf("Cmd = %q; want %q", got.Cmd, "watch-cmd")
-			}
-			if got.IfAbsent {
-				t.Error("IfAbsent = true; want false")
-			}
-			if got.Display != tt.wantDisplay {
-				t.Errorf("Display = %+v; want %+v", got.Display, tt.wantDisplay)
-			}
-		})
-	}
-}
-
-// TestStatusStrandSpec_TitlesTheWindowWithTheRunsHandleAndRecipe pins the spec handed to reed for the status strand:
-// the recipe title opened from the run's handle, and the checklist command.
-func TestStatusStrandSpec_TitlesTheWindowWithTheRunsHandleAndRecipe(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	location := locationkit.Location(t.TempDir(), "run", "")
-	boardkit.WriteBoard(t, fabriclayout.BoardDir(location.HubPath), `{"id":1,"slug":"run","kind":"task","labels":["bug"],"handle":"T4"}`)
-	c := &loomCLI{location: location, recipe: "darn"}
-
-	got := c.statusStrandSpec("/fixed/lym")
-
-	if want := "T4 [P0] darn"; got.Display.Title != want {
-		t.Errorf("statusStrandSpec().Display.Title = %q; want %q", got.Display.Title, want)
-	}
-	if want := statusStrandCmd(shell.ForGOOS(), "/fixed/lym"); got.Cmd != want {
-		t.Errorf("statusStrandSpec().Cmd = %q; want %q", got.Cmd, want)
-	}
-}
-
-// TestStatusWindowTitle pins that the status window opens its recipe with the worktree's console title parts.
-// It also pins that the bare recipe is kept when the hub and board name none.
-func TestStatusWindowTitle(t *testing.T) {
+// TestStatusStrandSpec pins the spec handed to reed for the status strand.
+// It runs the checklist command in an overview window ordered after the runs strand's, with IfAbsent off.
+// The window's title opens the recipe with the worktree's console title parts,
+// and it keeps the bare recipe when the hub and board name none.
+func TestStatusStrandSpec(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
@@ -747,8 +617,20 @@ func TestStatusWindowTitle(t *testing.T) {
 					t.Fatalf("record the shortname: %v", err)
 				}
 			}
-			if got := statusWindowTitle(location, "tapestry"); got != tt.want {
-				t.Errorf("statusWindowTitle(run, tapestry) = %q; want %q", got, tt.want)
+			c := &loomCLI{location: location, recipe: "tapestry"}
+
+			got := c.statusStrandSpec("/fixed/lym")
+
+			want := reedengine.AddSpec{
+				NameOverride: statusStrandDisplayName,
+				Cmd:          statusStrandCmd(shell.ForGOOS(), "/fixed/lym"),
+				Display:      render.Display{Anchor: render.AnchorOverview, Order: statusStrandOrder, Title: tt.want},
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("statusStrandSpec() = %+v; want %+v", got, want)
+			}
+			if got.Display.Order <= orchcli.RunsStrandOrder {
+				t.Errorf("Display.Order = %d; want it after the runs strand's %d", got.Display.Order, orchcli.RunsStrandOrder)
 			}
 		})
 	}

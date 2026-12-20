@@ -59,12 +59,12 @@ func TestGlyphChain_FileOnly(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				root := copyPythonChainFixture(t)
-				writeFixtureFiles(t, root, tt.files)
+				root := copyChainFixture(t, "pythonchain")
+				applyEdits(t, root, wholeFiles(tt.files))
 				dir, plan := writeLanguagePlan(t, "none", tt.cards)
 				assertPlanGate(t, plan, root, tt.findings)
 				assertDispatch(t, plan, root, tt.findings)
-				writeFixtureFiles(t, root, tt.build)
+				applyEdits(t, root, wholeFiles(tt.build))
 				reparsed, err := planparser.ParsePlan(dir)
 				if err != nil {
 					t.Fatalf("ParsePlan(%q) returned error: %v", dir, err)
@@ -82,7 +82,7 @@ func TestGlyphChain_FileOnly(t *testing.T) {
 
 	t.Run("drift", func(t *testing.T) {
 		t.Parallel()
-		root := copyPythonChainFixture(t)
+		root := copyChainFixture(t, "pythonchain")
 		applyEdits(t, root, []codeEdit{replaceText(circleFile, "def area(radius):\n    return radius * radius\n", "")})
 		dir, plan := writeLanguagePlan(t, "none", []string{editCard(circleFile)})
 		delta := quarry.DeltaAnswer{Deleted: []quarry.Symbol{{ID: "shapes.circle#area", File: circleFile}}}

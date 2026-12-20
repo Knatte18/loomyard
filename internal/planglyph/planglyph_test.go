@@ -150,9 +150,8 @@ func TestValidate_QuarryUnavailableReturnsPureFindingsAlongsideTheError(t *testi
 func TestCanonicalizeHandles_ReportsWhetherItRewrote(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("a plan carrying no handle rewrites nothing", func(t *testing.T) {
-		_, plan := writePlanFixture(t, map[int]string{
-			1: "**Edit:**\n- `sub/other.go`\n\n**Intent:** one\n\n**ImpactSummary:** none\n",
-		})
+		_, plan := writeLanguagePlan(t, "go", []string{
+			"**Edit:**\n- `sub/other.go`\n\n**Intent:** one\n\n**ImpactSummary:** none\n"})
 
 		_, rewrote, err := CanonicalizeHandles(plan, "", nil)
 		if err != nil {
@@ -164,10 +163,9 @@ func TestCanonicalizeHandles_ReportsWhetherItRewrote(t *testing.T) {
 	})
 
 	t.Run("a plan carrying a handle rewrites", func(t *testing.T) {
-		dir, plan := writePlanFixture(t, map[int]string{
-			1: "**Create:**\n- `plan:sub#Draft` -> `func Actual() {}`\n\n**Intent:** one\n",
-			2: "**Uses:**\n- `plan:sub#Draft`\n\n**Edit:**\n- `sub/other.go`\n\n**Intent:** two\n\n**ImpactSummary:** none\n",
-		})
+		dir, plan := writeLanguagePlan(t, "go", []string{
+			"**Create:**\n- `plan:sub#Draft` -> `func Actual() {}`\n\n**Intent:** one\n",
+			"**Uses:**\n- `plan:sub#Draft`\n\n**Edit:**\n- `sub/other.go`\n\n**Intent:** two\n\n**ImpactSummary:** none\n"})
 
 		_, rewrote, err := CanonicalizeHandles(plan, "", nil)
 		if err != nil {
@@ -185,10 +183,10 @@ func TestCanonicalizeHandles_ReportsWhetherItRewrote(t *testing.T) {
 	// it must leave every card file's bytes untouched.
 	// Reporting rewrote=true for identical bytes would force a full plan re-parse on every validation pass.
 	t.Run("an already-canonical plan rewrites nothing", func(t *testing.T) {
-		dir, plan := writePlanFixture(t, map[int]string{
-			1: "**Create:**\n- `plan:sub#Actual` -> `func Actual() {}`\n\n**Intent:** one\n",
-			2: "**Uses:**\n- `plan:sub#Actual`\n\n**Edit:**\n- `sub/other.go`\n\n**Intent:** two\n\n**ImpactSummary:** none\n",
-		})
+		dir, plan := writeLanguagePlan(t, "go", []string{
+			"**Create:**\n- `plan:sub#Actual` -> `func Actual() {}`\n\n**Intent:** one\n",
+			"**Uses:**\n- `plan:sub#Actual`\n\n**Edit:**\n- `sub/other.go`\n\n**Intent:** two\n\n**ImpactSummary:** none\n"})
+
 		before := readCardFile(t, dir, 1, "card1")
 
 		_, rewrote, err := CanonicalizeHandles(plan, "", nil)
@@ -204,9 +202,9 @@ func TestCanonicalizeHandles_ReportsWhetherItRewrote(t *testing.T) {
 	})
 
 	t.Run("an overlaid plan is rewritten in memory and the plan directory stays byte-identical", func(t *testing.T) {
-		dir, onDisk := writePlanFixture(t, map[int]string{
-			1: "**Edit:**\n- `sub/other.go`\n\n**Intent:** one\n\n**ImpactSummary:** none\n",
-		})
+		dir, onDisk := writeLanguagePlan(t, "go", []string{
+			"**Edit:**\n- `sub/other.go`\n\n**Intent:** one\n\n**ImpactSummary:** none\n"})
+
 		before := readCardFile(t, dir, 1, "card1")
 		overlay, err := planparser.NewOverlay(dir, map[string]string{
 			"01-card1.md": "# Card 1 — card1\n\n**Create:**\n- `plan:sub#Draft` -> `func Actual() {}`\n\n**Intent:** one\n",
@@ -311,9 +309,8 @@ func TestCollectGlyphTargets_DeduplicatesAcrossCards(t *testing.T) {
 func TestResolvePass_FileRenameNewSideIsNotAFinding(t *testing.T) {
 	tiergate.Require(t, 0)
 	root := writeFixtureRepo(t, map[string]string{"sub/a.go": resolveFixture})
-	_, plan := writePlanFixture(t, map[int]string{
-		1: "**Rename:**\n- `sub/a.go` -> `sub/b.go`\n\n**Intent:** rename the file\n",
-	})
+	_, plan := writeLanguagePlan(t, "go", []string{
+		"**Rename:**\n- `sub/a.go` -> `sub/b.go`\n\n**Intent:** rename the file\n"})
 
 	got, err := resolvePass(plan, root, nil, nil)
 	if err != nil {
@@ -378,7 +375,7 @@ func TestValidateRework(t *testing.T) {
 func forthcomingFindings(t *testing.T, card1, card2 string, forthcoming bool) []Finding {
 	t.Helper()
 	root := writeFixtureRepo(t, map[string]string{"sub/a.go": resolveFixture})
-	_, plan := writePlanFixture(t, map[int]string{1: card1, 2: card2})
+	_, plan := writeLanguagePlan(t, "go", []string{card1, card2})
 	done := map[string]bool{plan.Cards[0].ID(): true}
 	var fc map[string]bool
 	if forthcoming {
@@ -438,40 +435,40 @@ func TestValidateFormat_MissingMemberFindings(t *testing.T) {
 
 	tests := []struct {
 		name  string
-		cards map[int]string
+		cards []string
 		// forthcoming is the number of a begun card whose work has not landed; 0 runs the whole-plan gate.
 		forthcoming int
 		want        []string
 	}{
-		{name: "UseAfterCreateResolves", cards: map[int]string{1: create, 2: useFresh}},
-		{name: "CardCitingTheMemberItCreatesResolves", cards: map[int]string{1: createAndEdit}},
-		{name: "ForthcomingCreatorPrecedesEveryPendingCard", cards: map[int]string{1: useFresh, 2: create}, forthcoming: 2},
+		{name: "UseAfterCreateResolves", cards: []string{create, useFresh}},
+		{name: "CardCitingTheMemberItCreatesResolves", cards: []string{createAndEdit}},
+		{name: "ForthcomingCreatorPrecedesEveryPendingCard", cards: []string{useFresh, create}, forthcoming: 2},
 		{
 			name:  "UseBeforeCreateNamesCreator",
-			cards: map[int]string{1: useFresh, 2: create},
+			cards: []string{useFresh, create},
 			want:  []string{`target "sub#Thing.Fresh" is created by card 2, which comes after this card — move the use to card 2 or later`},
 		},
 		{
 			name:  "MissingMemberOfTypeListsItsMembers",
-			cards: map[int]string{1: useMissingMember, 2: noCreator},
+			cards: []string{useMissingMember, noCreator},
 			want: []string{`target "sub#Thing.Missing"'s unit exists but the member is missing — check for a misspelled member; ` +
 				`no card of the plan creates it; members beside it: Thing.Method, Thing.Other`},
 		},
 		{
 			name:  "MissingFuncOfPackageListsOwnerlessMembers",
-			cards: map[int]string{1: useMissingFunc, 2: noCreator},
+			cards: []string{useMissingFunc, noCreator},
 			want: []string{`target "sub#Missing"'s unit exists but the member is missing — check for a misspelled member; ` +
 				`no card of the plan creates it; members beside it: Bar, Foo, Thing`},
 		},
 		{
 			name:  "MissingMemberOfExternalTestUnitListsFromThePackageDirectory",
-			cards: map[int]string{1: useExternalMissing, 2: noCreator},
+			cards: []string{useExternalMissing, noCreator},
 			want: []string{`target "sub_test#Missing"'s unit exists but the member is missing — check for a misspelled member; ` +
 				`no card of the plan creates it; members beside it: One, Two`},
 		},
 		{
 			name:  "OwnerThatIsNoTypeListsNoMembers",
-			cards: map[int]string{1: useMemberOfFunc, 2: noCreator},
+			cards: []string{useMemberOfFunc, noCreator},
 			want: []string{`target "sub#Foo.X"'s unit exists but the member is missing — check for a misspelled member; ` +
 				`no card of the plan creates it`},
 		},
@@ -480,7 +477,7 @@ func TestValidateFormat_MissingMemberFindings(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			root := writeFixtureRepo(t, map[string]string{"sub/a.go": source, "sub/a_test.go": externalSource})
-			_, plan := writePlanFixture(t, tt.cards)
+			_, plan := writeLanguagePlan(t, "go", tt.cards)
 
 			var findings []Finding
 			var err error
@@ -524,7 +521,7 @@ func TestValidateFormat_PartScope(t *testing.T) {
 		{"scope holds the file", &planparser.PartScope{Name: "p", Paths: []string{"sub/gadget.go"}}, false},
 		{"no scope", nil, true},
 	} {
-		_, plan := writePlanFixture(t, map[int]string{1: card})
+		_, plan := writeLanguagePlan(t, "go", []string{card})
 		plan.Part = tt.part
 		got, err := ValidateFormat(plan, root)
 		if err != nil {
@@ -554,7 +551,7 @@ func TestValidateFormat_AheadScope(t *testing.T) {
 		{"scope creates the refs", scope, false},
 		{"no scope", nil, true},
 	} {
-		_, plan := writePlanFixture(t, map[int]string{1: card})
+		_, plan := writeLanguagePlan(t, "go", []string{card})
 		plan.Ahead = tt.ahead
 		got, err := ValidateFormat(plan, root)
 		if err != nil {
@@ -609,29 +606,28 @@ func TestValidateDispatch_DeleteTargetGone(t *testing.T) {
 
 	cases := []struct {
 		name      string
-		cards     map[int]string
+		cards     []string
 		completed int
 		want      []string
 	}{
 		{
 			name:      "an absent member glyph is already deleted",
-			cards:     map[int]string{1: done, 2: deleteGone("sub#Gone")},
+			cards:     []string{done, deleteGone("sub#Gone")},
 			completed: 1,
 			want:      []string{"delete-target-gone|2-card2|informational|sub#Gone"},
 		},
 		{
 			name:      "an absent file path is already deleted",
-			cards:     map[int]string{1: done, 2: deleteGone("sub/gone.go")},
+			cards:     []string{done, deleteGone("sub/gone.go")},
 			completed: 1,
 			want:      []string{"delete-target-gone|2-card2|informational|sub/gone.go#"},
 		},
 		{
 			name: "a Uses of the same target in another card keeps its blocking finding",
-			cards: map[int]string{
-				1: done,
-				2: deleteGone("sub#Gone"),
-				3: "**Edit:**\n- `sub#Foo`\n\n**Uses:**\n- `sub#Gone`\n\n**Intent:** read it\n",
-			},
+			cards: []string{
+				done,
+				deleteGone("sub#Gone"),
+				"**Edit:**\n- `sub#Foo`\n\n**Uses:**\n- `sub#Gone`\n\n**Intent:** read it\n"},
 			completed: 1,
 			want: []string{
 				"delete-target-gone|2-card2|informational|sub#Gone",
@@ -640,16 +636,15 @@ func TestValidateDispatch_DeleteTargetGone(t *testing.T) {
 		},
 		{
 			name: "an Edit of the same target in the deleting card keeps its blocking finding",
-			cards: map[int]string{
-				1: done,
-				2: "**Edit:**\n- `sub#Gone`\n\n**Delete:**\n- `sub#Gone`\n\n**Intent:** both\n",
-			},
+			cards: []string{
+				done,
+				"**Edit:**\n- `sub#Gone`\n\n**Delete:**\n- `sub#Gone`\n\n**Intent:** both\n"},
 			completed: 1,
 			want:      []string{"glyph-not-found|2-card2|blocking|sub#Gone"},
 		},
 		{
 			name:      "no completed card keeps the blocking finding",
-			cards:     map[int]string{1: done, 2: deleteGone("sub#Gone")},
+			cards:     []string{done, deleteGone("sub#Gone")},
 			completed: 0,
 			want:      []string{"glyph-not-found|2-card2|blocking|sub#Gone"},
 		},
@@ -660,7 +655,7 @@ func TestValidateDispatch_DeleteTargetGone(t *testing.T) {
 			t.Parallel()
 
 			root := writeFixtureRepo(t, map[string]string{"sub/a.go": resolveFixture})
-			_, plan := writePlanFixture(t, tc.cards)
+			_, plan := writeLanguagePlan(t, "go", tc.cards)
 
 			got, err := ValidateDispatch(plan, root, plan.Cards[:tc.completed], nil)
 			if err != nil {

@@ -63,9 +63,8 @@ func TestDetectDrift_RenameAutoRepairsAndAmends(t *testing.T) {
 			t.Parallel()
 
 			worktree := writeFixtureRepo(t, map[string]string{"sub/a.go": "package sub\n\nfunc New() {}\n"})
-			dir, plan := writePlanFixture(t, map[int]string{
-				1: "**Uses:**\n- `sub#Old`\n\n**Edit:**\n- `sub/other.go`\n\n**Intent:** one\n",
-			})
+			dir, plan := writeLanguagePlan(t, "go", []string{
+				"**Uses:**\n- `sub#Old`\n\n**Edit:**\n- `sub/other.go`\n\n**Intent:** one\n"})
 
 			findings, err := DetectDrift(plan, plan, dir, worktree, quarry.GitDeltaAnswer{DeltaAnswer: tt.delta}, tt.reported, "deadbeef", driftTestTimestamp)
 			if err != nil {
@@ -111,7 +110,7 @@ func TestDetectDrift_HandBuiltDelta(t *testing.T) {
 	cases := []struct {
 		name  string
 		files map[string]string
-		cards map[int]string
+		cards []string
 		// pendingFirstCard drops every card but card 1 from the pending view, as record-batch does for the card it records.
 		pendingFirstCard bool
 		delta            quarry.DeltaAnswer
@@ -127,10 +126,9 @@ func TestDetectDrift_HandBuiltDelta(t *testing.T) {
 		{
 			name:  "gate one sees the recording batch's own pair",
 			files: nil,
-			cards: map[int]string{
-				1: "**Rename:**\n- `sub#Foo` -> `plan:sub#Bar`\n\n**Intent:** rename Foo\n",
-				2: "**Edit:**\n- `sub#Foo`\n\n**Intent:** two\n\n**ImpactSummary:** none\n",
-			},
+			cards: []string{
+				"**Rename:**\n- `sub#Foo` -> `plan:sub#Bar`\n\n**Intent:** rename Foo\n",
+				"**Edit:**\n- `sub#Foo`\n\n**Intent:** two\n\n**ImpactSummary:** none\n"},
 			pendingFirstCard: true,
 			delta: quarry.DeltaAnswer{Renamed: []quarry.RenamedPair{
 				{From: quarry.Symbol{ID: "sub#Foo"}, To: quarry.Symbol{ID: "sub#Bar"}},
@@ -141,11 +139,10 @@ func TestDetectDrift_HandBuiltDelta(t *testing.T) {
 		{
 			name:  "gate one sees every declared destination for one old side",
 			files: nil,
-			cards: map[int]string{
-				1: "**Rename:**\n- `sub#Foo` -> `plan:sub#Bar`\n\n**Intent:** rename Foo to Bar\n",
-				2: "**Rename:**\n- `sub#Foo` -> `plan:sub#Baz`\n\n**Intent:** rename Foo to Baz\n",
-				3: "**Edit:**\n- `sub#Foo`\n\n**Intent:** three\n\n**ImpactSummary:** none\n",
-			},
+			cards: []string{
+				"**Rename:**\n- `sub#Foo` -> `plan:sub#Bar`\n\n**Intent:** rename Foo to Bar\n",
+				"**Rename:**\n- `sub#Foo` -> `plan:sub#Baz`\n\n**Intent:** rename Foo to Baz\n",
+				"**Edit:**\n- `sub#Foo`\n\n**Intent:** three\n\n**ImpactSummary:** none\n"},
 			pendingFirstCard: true,
 			delta: quarry.DeltaAnswer{Renamed: []quarry.RenamedPair{
 				{From: quarry.Symbol{ID: "sub#Foo"}, To: quarry.Symbol{ID: "sub#Bar"}},
@@ -156,9 +153,8 @@ func TestDetectDrift_HandBuiltDelta(t *testing.T) {
 		{
 			name:  "rename matching a card's own pair produces no finding and no amendment",
 			files: newOnly,
-			cards: map[int]string{
-				1: "**Rename:**\n- `sub#Old` -> `plan:sub#New`\n\n**Intent:** one\n\n## Rename mechanic\n",
-			},
+			cards: []string{
+				"**Rename:**\n- `sub#Old` -> `plan:sub#New`\n\n**Intent:** one\n\n## Rename mechanic\n"},
 			delta: quarry.DeltaAnswer{Renamed: []quarry.RenamedPair{
 				{From: quarry.Symbol{ID: "sub#Old"}, To: quarry.Symbol{ID: "sub#New"}},
 			}},
@@ -168,9 +164,8 @@ func TestDetectDrift_HandBuiltDelta(t *testing.T) {
 		{
 			name:  "reported rename matching a card's own pair produces no finding and no amendment",
 			files: newOnly,
-			cards: map[int]string{
-				1: "**Rename:**\n- `sub#Old` -> `plan:sub#New`\n\n**Intent:** one\n\n## Rename mechanic\n",
-			},
+			cards: []string{
+				"**Rename:**\n- `sub#Old` -> `plan:sub#New`\n\n**Intent:** one\n\n## Rename mechanic\n"},
 			reported:      []planindex.Rename{{Old: "sub#Old", New: "sub#New"}},
 			unchangedCard: 1,
 			noAmendment:   true,
@@ -178,7 +173,7 @@ func TestDetectDrift_HandBuiltDelta(t *testing.T) {
 		{
 			name:  "renamed symbol nothing references is logged only",
 			files: newOnly,
-			cards: map[int]string{1: editOther},
+			cards: []string{editOther},
 			delta: quarry.DeltaAnswer{Renamed: []quarry.RenamedPair{
 				{From: quarry.Symbol{ID: "sub#Old"}, To: quarry.Symbol{ID: "sub#New"}},
 			}},
@@ -187,7 +182,7 @@ func TestDetectDrift_HandBuiltDelta(t *testing.T) {
 		{
 			name:          "reported rename nothing references is logged only",
 			files:         newOnly,
-			cards:         map[int]string{1: editOther},
+			cards:         []string{editOther},
 			reported:      []planindex.Rename{{Old: "sub#Old", New: "sub#New"}},
 			unchangedCard: 1,
 			noAmendment:   true,
@@ -196,7 +191,7 @@ func TestDetectDrift_HandBuiltDelta(t *testing.T) {
 			// A reported rename of another glyph accounts for nothing but its own old glyph.
 			name:         "deleted and still referenced with no reported replacement is blocking",
 			files:        newOnly,
-			cards:        map[int]string{1: usesGoneEditOther},
+			cards:        []string{usesGoneEditOther},
 			delta:        quarry.DeltaAnswer{Deleted: []quarry.Symbol{{ID: "sub#Gone"}}},
 			reported:     []planindex.Rename{{Old: "sub#Old", New: "sub#New"}},
 			wantFindings: []wantFinding{{"plan-references-deleted-symbol", SeverityBlocking}},
@@ -204,14 +199,14 @@ func TestDetectDrift_HandBuiltDelta(t *testing.T) {
 		{
 			name:         "deleted and still referenced is blocking",
 			files:        emptyOnly,
-			cards:        map[int]string{1: usesGoneEditOther},
+			cards:        []string{usesGoneEditOther},
 			delta:        quarry.DeltaAnswer{Deleted: []quarry.Symbol{{ID: "sub#Gone"}}},
 			wantFindings: []wantFinding{{"plan-references-deleted-symbol", SeverityBlocking}},
 		},
 		{
 			name:  "evidence-tier candidate is informational with its signals",
 			files: emptyOnly,
-			cards: map[int]string{1: usesGoneEditOther},
+			cards: []string{usesGoneEditOther},
 			delta: quarry.DeltaAnswer{RenameCandidates: []quarry.RenameCandidateEntry{{
 				ID: "sub#Gone",
 				Candidates: []quarry.RenameCandidate{{
@@ -235,7 +230,7 @@ func TestDetectDrift_HandBuiltDelta(t *testing.T) {
 			// The same ID in both arrays, as quarry emits it for an unresolved candidate.
 			name:  "evidence-tier candidate suppresses the deleted-symbol finding",
 			files: emptyOnly,
-			cards: map[int]string{1: usesGoneEditOther},
+			cards: []string{usesGoneEditOther},
 			delta: quarry.DeltaAnswer{
 				Deleted: []quarry.Symbol{{ID: "sub#Gone"}},
 				RenameCandidates: []quarry.RenameCandidateEntry{
@@ -248,7 +243,7 @@ func TestDetectDrift_HandBuiltDelta(t *testing.T) {
 			// Gate two applies to the evidence tier too: a candidate for a symbol nothing references is silent.
 			name:  "evidence-tier candidate nothing references produces no finding",
 			files: emptyOnly,
-			cards: map[int]string{1: editOther},
+			cards: []string{editOther},
 			delta: quarry.DeltaAnswer{RenameCandidates: []quarry.RenameCandidateEntry{
 				{ID: "sub#Gone", Candidates: []quarry.RenameCandidate{{ID: "sub#Renamed", File: "sub/b.go"}}},
 			}},
@@ -260,7 +255,7 @@ func TestDetectDrift_HandBuiltDelta(t *testing.T) {
 			t.Parallel()
 
 			worktree := writeFixtureRepo(t, tc.files)
-			dir, fullPlan := writePlanFixture(t, tc.cards)
+			dir, fullPlan := writeLanguagePlan(t, "go", tc.cards)
 			pending := fullPlan
 			if tc.pendingFirstCard {
 				pending = PendingPlan(fullPlan, []planparser.Card{fullPlan.Cards[0]})
@@ -337,7 +332,7 @@ func TestRemovedTargets(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, plan := writePlanFixture(t, map[int]string{1: tt.ownCard, 2: pendingNamesGone, 3: pendingUsesGone})
+			_, plan := writeLanguagePlan(t, "go", []string{tt.ownCard, pendingNamesGone, pendingUsesGone})
 			own := plan.Cards[:1]
 
 			findings := RemovedTargets(PendingPlan(plan, own), own, quarry.GitDeltaAnswer{DeltaAnswer: tt.delta}, tt.reported)
@@ -383,9 +378,8 @@ func TestDetectDrift_RepairIntoAnUnresolvableGlyphIsReported(t *testing.T) {
 			// The fixture repo carries neither sub#Old nor sub#Gone.
 			// The rename names a destination that does not exist in the tree the repair is validated against.
 			worktree := writeFixtureRepo(t, map[string]string{"sub/a.go": "package sub\n\nfunc Kept() {}\n"})
-			dir, plan := writePlanFixture(t, map[int]string{
-				1: "**Uses:**\n- `sub#Old`\n\n**Edit:**\n- `sub#Kept`\n\n**Intent:** one\n",
-			})
+			dir, plan := writeLanguagePlan(t, "go", []string{
+				"**Uses:**\n- `sub#Old`\n\n**Edit:**\n- `sub#Kept`\n\n**Intent:** one\n"})
 
 			findings, err := DetectDrift(plan, plan, dir, worktree, quarry.GitDeltaAnswer{DeltaAnswer: tt.delta}, tt.reported, "deadbeef", driftTestTimestamp)
 			if err != nil {

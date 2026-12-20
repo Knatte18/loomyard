@@ -6,74 +6,13 @@
 package burlerengine
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/lenses"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// testClusterFanConfig returns a lenses.Config with one fan per lenses.ResolveFan outcome.
-// The "standard" fan resolves, "badlens" names an undefined lens, and "huge" is longer than lenses.MaxFanLenses.
-// It is separate from the fixtures in config_test.go, so these cases do not depend on that file.
-func testClusterFanConfig() lenses.Config {
-	huge := make([]string, lenses.MaxFanLenses+1)
-	for i := range huge {
-		huge[i] = "style"
-	}
-	return lenses.Config{
-		Lenses: map[string]string{
-			"style":    "style prose",
-			"security": "security prose",
-		},
-		Fans: map[string][]string{
-			"standard": {"style", "security"},
-			"badlens":  {"style", "ghost"},
-			"huge":     huge,
-		},
-	}
-}
-
-// newValidProfileFixture creates a temp worktree root holding every file validateReview requires.
-// Those are a target file, a target directory, a fasit file and a pair of prior-round files.
-// It returns the root and a Profile that passes validateReview unmodified.
-// Each test mutates a copy of this base to exercise one rule at a time.
-func newValidProfileFixture(t *testing.T) (root string, base Profile) {
-	t.Helper()
-	root = t.TempDir()
-
-	writeFixtureFile(t, root, "target.txt", "target content")
-	writeFixtureFile(t, root, "fasit.txt", "fasit content")
-	writeFixtureFile(t, root, "prior-review.md", "prior review content")
-	writeFixtureFile(t, root, "prior-fixer.md", "prior fixer content")
-	if err := os.Mkdir(filepath.Join(root, "targetdir"), 0o755); err != nil {
-		t.Fatalf("Mkdir(targetdir) = %v; want nil", err)
-	}
-
-	base = Profile{
-		Target:            FileSet{Paths: []string{"target.txt"}},
-		Fasit:             FileSet{Paths: []string{"fasit.txt"}},
-		Rubric:            "the widget must be blue",
-		FixScope:          FixScopeSource,
-		ToolUse:           false,
-		ReviewPath:        "review.md",
-		FixerReportPath:   "fixer-report.md",
-		PriorReviews:      []string{"prior-review.md"},
-		PriorFixerReports: []string{"prior-fixer.md"},
-	}
-	return root, base
-}
-
-// writeFixtureFile writes content to name under root, failing the test on any I/O error.
-func writeFixtureFile(t *testing.T, root, name, content string) {
-	t.Helper()
-	if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o644); err != nil {
-		t.Fatalf("WriteFile(%s) = %v; want nil", name, err)
-	}
-}
 
 // TestProfile_Validate table-drives validateReview and validateFix over the happy paths and every fail-loud rule.
 // The two path-resolution rows also assert, through check, that every path field is rewritten in place.
@@ -419,11 +358,13 @@ func TestProfile_Validate(t *testing.T) {
 		},
 	}
 
-	cfg := testClusterFanConfig()
+	cfg := testFanConfig("style", "security")
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			root, p := newValidProfileFixture(t)
+			root, p := newTestProfile(t, profileOptions{rubric: "the widget must be blue"})
+			p.PriorReviews = []string{"prior-review.md"}
+			p.PriorFixerReports = []string{"prior-fixer.md"}
 			tt.mutate(t, root, &p)
 
 			var err error
@@ -551,11 +492,11 @@ func TestProfileValidate_ClusterExclude(t *testing.T) {
 		},
 	}
 
-	cfg := testClusterFanConfig()
+	cfg := testFanConfig("style", "security")
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			root, p := newValidProfileFixture(t)
+			root, p := newTestProfile(t, profileOptions{})
 			p.ClusterFan = tt.clusterFan
 			p.ClusterExclude = tt.excludeLenses
 			p.ClusterExcludeHeld = tt.heldLenses

@@ -1,7 +1,5 @@
-// pawlrecipe_test.go covers the pawl recipe as a loom recipe.
-// It pins the recipe's rows and their edges and producer types through New and Routing.
-// It also pins the absence of a review segment and of a reroute edge.
-// It pins the hold boundary against boardengine.RunHolds.
+// pawlrecipe_test.go pins the pawl recipe's rows against boardengine's holds:
+// the entry hold against boardengine.RunHolds and the body lock against boardengine.ProjectRecordHeld.
 
 package loomrecipe
 
@@ -11,10 +9,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/boardengine"
-	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomshed"
-	"github.com/Knatte18/loomyard/internal/pawlengine"
-	"github.com/Knatte18/loomyard/internal/preflightshed"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -24,72 +19,6 @@ type wantPawlRow struct {
 	name         string
 	producerType reflect.Type
 	onDone       string
-}
-
-func wantPawlRows() []wantPawlRow {
-	return []wantPawlRow{
-		{loomshed.NamePreflight, reflect.TypeOf(preflightshed.NewPreflightWithChecks("", "", preflightshed.Checks{})), loomshed.NameRecordWrite},
-		{loomshed.NameRecordWrite, reflect.TypeOf(loomshed.NewRecordWrite("", loomshed.RecordWriteDeps{})), pawlengine.NameBeamUp},
-		{pawlengine.NameBeamUp, reflect.TypeOf(&pawlengine.BeamUp{}), pawlengine.NameBeamAwait},
-		{pawlengine.NameBeamAwait, reflect.TypeOf(&pawlengine.BeamAwait{}), loomshed.NameFinalize},
-		{loomshed.NameFinalize, reflect.TypeOf(&landingshed.Finalize{}), pawlengine.NameBeamDown},
-		{pawlengine.NameBeamDown, reflect.TypeOf(&pawlengine.BeamDown{}), ""},
-	}
-}
-
-func TestPawlRecipe(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	t.Run("NewBuildsTheRowsAndTheirEdges", func(t *testing.T) {
-		t.Parallel()
-		env, paths := testEnv(t)
-		delete(env.Segments, codeReviewSegment)
-		shed, err := New(shedrun.RecipePawl, env, paths)
-		if err != nil {
-			t.Fatalf("New(pawl) error = %v; want nil, with no review segment to budget", err)
-		}
-
-		want := wantPawlRows()
-		if len(shed.Producers) != len(want) {
-			t.Fatalf("New(pawl) built %d rows; want %d", len(shed.Producers), len(want))
-		}
-		for i, w := range want {
-			got := shed.Producers[i]
-			if got.Name != w.name {
-				t.Errorf("row %d name = %q; want %q", i, got.Name, w.name)
-			}
-			if got.OnDone != w.onDone || got.OnStuck != "" || got.OnReroute != "" {
-				t.Errorf("row %q OnDone/OnStuck/OnReroute = %q/%q/%q; want %q/empty/empty", w.name, got.OnDone, got.OnStuck, got.OnReroute, w.onDone)
-			}
-			if got.Segment != "" || got.MaxBounces != 0 {
-				t.Errorf("row %q Segment/MaxBounces = %q/%d; want no review segment", w.name, got.Segment, got.MaxBounces)
-			}
-			if reflect.TypeOf(got.Producer) != w.producerType {
-				t.Errorf("row %q producer type = %v; want %v", w.name, reflect.TypeOf(got.Producer), w.producerType)
-			}
-		}
-	})
-
-	t.Run("RoutingProjectsTheSameRows", func(t *testing.T) {
-		t.Parallel()
-		routing, err := Routing(shedrun.RecipePawl, map[string]int{})
-		if err != nil {
-			t.Fatalf("Routing(pawl) error = %v; want nil", err)
-		}
-		if routing.Entry != loomshed.NamePreflight {
-			t.Errorf("Routing(pawl).Entry = %q; want %q", routing.Entry, loomshed.NamePreflight)
-		}
-		want := wantPawlRows()
-		if len(routing.Producers) != len(want) {
-			t.Fatalf("Routing(pawl) has %d rows; want %d", len(routing.Producers), len(want))
-		}
-		for i, w := range want {
-			if got := routing.Producers[i]; got.Name != w.name || got.OnDone != w.onDone || got.OnReroute != "" {
-				t.Errorf("Routing(pawl) row %d = %q -> %q, reroute %q; want %q -> %q, no reroute", i, got.Name, got.OnDone, got.OnReroute, w.name, w.onDone)
-			}
-		}
-	})
 }
 
 // TestPawlRecipe_HoldLiftsOnlyBeforeFinalize pins boardengine.RunHolds against the recipe's rows.

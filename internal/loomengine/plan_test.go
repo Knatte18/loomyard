@@ -1,10 +1,11 @@
-// plan_test.go — untagged Tier-1 unit tests for PlanTable.
-// Pure Go over an in-memory Config, a temp-dir modelspec registry and a seeded stencils directory;
-// the lead's prompt is composed through seatengine.Prompts, which starts nothing.
+// plan_test.go — untagged Tier-1 unit tests for the seat tables: discussion, raddle, parts, parts-plan and plan.
+// Pure Go over an in-memory Config, the built-in model registry and a seeded stencils directory;
+// the seat prompts are composed through seatengine.Prompts, which starts nothing.
 
 package loomengine
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,18 +17,1155 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/friction"
+	"github.com/Knatte18/loomyard/internal/heddleengine"
 	"github.com/Knatte18/loomyard/internal/lenses"
 	"github.com/Knatte18/loomyard/internal/lensreport"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/modelspec"
+	"github.com/Knatte18/loomyard/internal/partsparser"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/stencil"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/twilldirective"
 )
+
+const (
+	seatSlug = "add-json-flag"
+
+	// seatSpecsDir is the specs directory the rows tell every table builder.
+	seatSpecsDir = "/hub/_lym/specs"
+
+	// The lens fans the embedded lenses template defines for the two leads' forks.
+	templatePlanFan       = "twill-plan"
+	templateDiscussionFan = "twill-discussion"
+)
+
+// The seat tables a seatRow can name; a row naming none builds no table.
+const (
+	discussionSeats = "discussion"
+	raddleSeats     = "raddle"
+	partsSeats      = "parts"
+	partsPlanSeats  = "parts-plan"
+	planSeats       = "plan"
+)
+
+// seatRow is one case of TestSeatTables: the table it builds, its config and arguments, and what it asserts.
+type seatRow struct {
+	name      string
+	table     string
+	anchorRel string
+	cfg       Config
+	// stencils returns the stencils directory; nil seeds every registry stencil.
+	stencils func(t *testing.T) string
+	// plant writes the files the row needs before the table is built.
+	plant func(t *testing.T, layout *lymcwd.Location, stencilsDir string)
+	// lensesYAML, when non-empty, is planted as the anchor's lenses.yaml.
+	lensesYAML string
+	// boardLensesYAML, when non-empty, is planted as the lenses.yaml of a temp board dir.
+	boardLensesYAML string
+	emptySlug       bool
+	fixerOn         bool
+	// tiers is the plan and parts-plan gate tiers text; empty means "none".
+	tiers string
+	// snapshot hands PlanTable one snapshot directory.
+	snapshot     bool
+	mode         RaddleMode
+	returnReason string
+	runTimeout   time.Duration
+	// wantErr, when set, is every fragment the refusal must hold.
+	wantErr []string
+	// refusedByValidate lets the refusal come from the table's Validate rather than from the builder.
+	refusedByValidate bool
+	check             func(t *testing.T, built builtSeats)
+}
+
+// builtSeats is what a row's check reads.
+type builtSeats struct {
+	layout      *lymcwd.Location
+	stencilsDir string
+	table       seatengine.Table
+	// prompts holds each seat's composed prompt by seat name; the lead's is at "".
+	prompts map[string]string
+	hooks   *partsPlanHooks
+}
+
+// snapshotDir is the snapshot directory a row with snapshot set hands PlanTable.
+func snapshotDir(layout *lymcwd.Location) string {
+	return AheadSnapshotDir(AheadSnapshotsDir(layout), "dependency")
+}
+
+func (row seatRow) run(t *testing.T, reg modelspec.Registry) {
+	t.Helper()
+	if row.table == "" {
+		row.check(t, builtSeats{})
+		return
+	}
+	layout := planTableLayout(t, row.anchorRel)
+	stencils := row.stencils
+	if stencils == nil {
+		stencils = newTestStencilsDir
+	}
+	stencilsDir := stencils(t)
+	if row.lensesYAML != "" {
+		writeLensesYAML(t, layout, row.lensesYAML)
+	}
+	if row.plant != nil {
+		row.plant(t, layout, stencilsDir)
+	}
+	dirs := configengine.Dirs{Anchor: layout.AnchorPath()}
+	if row.boardLensesYAML != "" {
+		dirs.Board = t.TempDir()
+		writeSeatFile(t, configengine.ConfigFile(dirs.Board, "lenses"), row.boardLensesYAML)
+	}
+	slug := seatSlug
+	if row.emptySlug {
+		slug = ""
+	}
+	tiers := row.tiers
+	if tiers == "" {
+		tiers = "none"
+	}
+	var snapshots []string
+	if row.snapshot {
+		snapshots = []string{snapshotDir(layout)}
+	}
+
+	built := builtSeats{layout: layout, stencilsDir: stencilsDir, hooks: &partsPlanHooks{}}
+	var err error
+	switch row.table {
+	case discussionSeats:
+		built.table, err = DiscussionTable(layout, dirs, stencilsDir, seatSpecsDir, row.cfg, reg, slug, row.fixerOn)
+	case raddleSeats:
+		built.table, err = RaddleTable(layout, stencilsDir, seatSpecsDir, row.cfg, reg, slug, row.mode, row.returnReason)
+	case partsSeats:
+		built.table, err = PartsTable(layout, stencilsDir, seatSpecsDir, row.cfg, reg)
+	case partsPlanSeats:
+		built.table, err = PartsPlanTable(layout, stencilsDir, seatSpecsDir, row.cfg, reg, tiers, row.runTimeout, built.hooks.gates, built.hooks.accept, built.hooks.findingsPath)
+	case planSeats:
+		built.table, err = PlanTable(layout, dirs, stencilsDir, seatSpecsDir, row.cfg, reg, tiers, row.fixerOn, snapshots)
+	default:
+		t.Fatalf("row names the unknown table %q", row.table)
+	}
+
+	if row.wantErr != nil {
+		if err == nil && row.refusedByValidate {
+			err = built.table.Validate(stencilsDir, "")
+		}
+		if err == nil {
+			t.Fatalf("%s table = _, nil; want a refusal", row.table)
+		}
+		requireHolds(t, row.table+" refusal", err.Error(), row.wantErr...)
+		return
+	}
+	if err != nil {
+		t.Fatalf("%s table = _, %v; want nil error", row.table, err)
+	}
+	if err := built.table.Validate(stencilsDir, ""); err != nil {
+		t.Fatalf("table.Validate() = %v; want nil", err)
+	}
+	built.prompts, err = seatengine.Prompts(seatGeometry(layout, stencilsDir), built.table)
+	if err != nil {
+		t.Fatalf("seatengine.Prompts() = _, %v; want every prompt composed", err)
+	}
+	if row.check != nil {
+		row.check(t, built)
+	}
+}
+
+// TestSeatTables builds each seat table over config rows and checks the seats and composed prompts Go builds.
+// The subpath-anchored plan rows and the worktree-root PATTERN.md rows prove which root each path is taken from.
+//
+//testtiming:keep pins every seat field, the anchor-rooted paths and the fragment choices, which no producer-level test asserts
+func TestSeatTables(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	reg, err := modelspec.LoadRegistry(configengine.Dirs{Anchor: t.TempDir()})
+	if err != nil {
+		t.Fatalf("modelspec.LoadRegistry(t.TempDir()) = _, %v; want nil error", err)
+	}
+
+	rows := slices.Concat(
+		discussionRows(t),
+		discussionRefusalRows(),
+		raddleRows(),
+		partsRows(),
+		partsPlanRows(),
+		planRows(t),
+		planRefusalRows(),
+	)
+	for _, row := range rows {
+		t.Run(row.table+"/"+row.name, func(t *testing.T) {
+			t.Parallel()
+			row.run(t, reg)
+		})
+	}
+}
+
+// discussionAdvisors are the two named advisors a discussion row takes its first entries from.
+var discussionAdvisors = DiscussionAdvisorList{{Name: "critic", Model: "sonnet[low]"}, {Name: "skeptic", Model: "opus[high]"}}
+
+// withAdvisors sets the first n advisors of discussionAdvisors.
+func withAdvisors(n int) func(*Config) {
+	return func(c *Config) { c.Discussion.Advisors = discussionAdvisors[:n] }
+}
+
+func discussionRows(t *testing.T) []seatRow {
+	t.Helper()
+	var rows []seatRow
+	for _, advisors := range []int{0, 1, 2} {
+		for _, interactive := range []bool{false, true} {
+			mode := map[bool]string{false: "autonomous", true: "interactive"}[interactive]
+			rows = append(rows, seatRow{
+				name:      mode + "/" + strings.Repeat("advisor,", advisors) + "chair",
+				table:     discussionSeats,
+				anchorRel: "backend",
+				cfg:       seatConfig(withAdvisors(advisors), func(c *Config) { c.Discussion.Interactive = interactive }),
+				check:     checkDiscussionSeats(advisors, interactive),
+			})
+		}
+	}
+
+	for name, frictionModel := range map[string]string{"friction off": "", "friction on but its directive stencil unreadable": "sonnet[medium]"} {
+		rows = append(rows, seatRow{
+			name: "without PATTERN.md or directive stencils, " + name, table: discussionSeats, anchorRel: "backend",
+			cfg:      seatConfig(withAdvisors(1), func(c *Config) { c.Friction.Model = frictionModel }),
+			stencils: newMinimalStencilsDir,
+		})
+	}
+
+	const chairMarker = "THE-CHAIR-STENCIL-WAS-EDITED-ON-DISK"
+	rows = append(rows,
+		seatRow{
+			name: "a planted PATTERN.md reaches the chair prompt before Step 1", table: discussionSeats, anchorRel: "backend",
+			cfg: seatConfig(withAdvisors(1)),
+			plant: func(t *testing.T, layout *lymcwd.Location, _ string) {
+				writeSeatFile(t, filepath.Join(layout.WorktreePath(), "PATTERN.md"), "- PATTERN-sample: a rule\n")
+			},
+			check: func(t *testing.T, b builtSeats) {
+				requireHolds(t, "chair prompt", b.prompts[""], "check every design decision against these")
+				requireOrder(t, b.prompts[""], "- PATTERN-sample: a rule", "## Step 1")
+			},
+		},
+		seatRow{
+			name: "a declared PATTERN change reaches the chair's pattern_directive", table: discussionSeats, anchorRel: "backend",
+			cfg: seatConfig(withAdvisors(1)),
+			plant: func(t *testing.T, layout *lymcwd.Location, _ string) {
+				writeDeclaredPatternRecord(t, layout, declaredBullet)
+			},
+			check: func(t *testing.T, b builtSeats) {
+				requireHolds(t, "pattern_directive", b.table.Values["pattern_directive"], declaredBullet)
+			},
+		},
+		seatRow{
+			name: "an on-disk edit of the chair stencil reaches the chair prompt", table: discussionSeats, anchorRel: "backend",
+			cfg: seatConfig(withAdvisors(1)),
+			plant: func(t *testing.T, _ *lymcwd.Location, stencilsDir string) {
+				writeSeatFile(t, filepath.Join(stencilsDir, "loom", discussionChairStencil+".md"), "<!-- banner -->\n\n"+chairMarker+"\n{{template \"seat-directive-chair\"}}\n")
+			},
+			check: func(t *testing.T, b builtSeats) {
+				requireHolds(t, "chair prompt", b.prompts[""], chairMarker)
+			},
+		},
+		seatRow{
+			name: "the friction note path reaches the lead prompt", table: discussionSeats, anchorRel: "backend",
+			cfg: seatConfig(func(c *Config) { c.Friction.Model = "sonnet[medium]" }),
+			check: func(t *testing.T, b builtSeats) {
+				requireHolds(t, "lead prompt", b.prompts[""], friction.NotePath(LoomFrictionDir(b.layout), "Discussion-Write"))
+			},
+		},
+	)
+
+	// Two advisors are configured throughout, so the lens key is told apart from the advisors:
+	// the lead alone forks, and the advisors never do.
+	for _, lensKey := range []string{"", templateDiscussionFan} {
+		rows = append(rows, seatRow{
+			name: fmt.Sprintf("lens key %q forks from the lead alone", lensKey), table: discussionSeats, anchorRel: "backend",
+			cfg:   seatConfig(withAdvisors(2), func(c *Config) { c.Discussion.Lenses = lensKey }),
+			check: checkDiscussionForks(lensKey != ""),
+		})
+	}
+
+	// The advisors stay on Claude, so a builder that passed an advisor's engine would fail the row.
+	rows = append(rows, seatRow{
+		name: "a codex chair gets the twill directive worded for codex", table: discussionSeats, anchorRel: "backend",
+		cfg: seatConfig(withAdvisors(2), func(c *Config) {
+			c.Discussion.Model = "sol"
+			c.Discussion.Lenses = templateDiscussionFan
+		}),
+		check: func(t *testing.T, b builtSeats) { requireCodexForkWording(t, b.prompts[""]) },
+	})
+
+	// A fixer clearing the gate drops the validator loop from the chair's prompt:
+	// the self-check step's command block, the spawn point's validator clause and the closing step.
+	for _, fixerOn := range []bool{false, true} {
+		rows = append(rows, seatRow{
+			name: fmt.Sprintf("fixerOn=%v", fixerOn), table: discussionSeats, anchorRel: "backend", fixerOn: fixerOn,
+			cfg: seatConfig(withAdvisors(2), func(c *Config) { c.Discussion.Lenses = templateDiscussionFan }),
+			check: checkValidatorLoop(fixerOn,
+				"```bash\nlym loom validate-discussion\n```", "`lym loom validate-discussion` passes per Step 6", "again until it passes"),
+		})
+	}
+
+	templateFan := resolveTemplateFan(t, templateDiscussionFan)
+	for _, lensRow := range []struct {
+		name, fan, lensesYAML, boardYAML string
+		wantLenses                       []string
+	}{
+		{name: "template fan without lenses.yaml", wantLenses: lensNames(templateFan)},
+		{name: "lenses.yaml redefines the fan", lensesYAML: "fans:\n  twill-discussion: [board-scope]\n", wantLenses: []string{"board-scope"}},
+		{name: "the fan lives only in the repo default", boardYAML: "fans:\n  twill-discussion: [board-scope]\n", wantLenses: []string{"board-scope"}},
+		{name: "the key names a fan of lenses.yaml's own", fan: "writer-lenses", lensesYAML: "fans:\n  writer-lenses: [board-scope]\n", wantLenses: []string{"board-scope"}},
+	} {
+		fan := lensRow.fan
+		if fan == "" {
+			fan = templateDiscussionFan
+		}
+		var dropped []string
+		if lensRow.lensesYAML != "" || lensRow.boardYAML != "" {
+			for _, lens := range templateFan {
+				if lens.Name != "board-scope" {
+					dropped = append(dropped, lens.Name)
+				}
+			}
+		}
+		rows = append(rows, seatRow{
+			name: "lens review, " + lensRow.name, table: discussionSeats, anchorRel: "backend",
+			cfg:             seatConfig(func(c *Config) { c.Discussion.Lenses = fan }),
+			lensesYAML:      lensRow.lensesYAML,
+			boardLensesYAML: lensRow.boardYAML,
+			check:           checkDiscussionLensReview(lensRow.wantLenses, dropped),
+		})
+	}
+	return rows
+}
+
+func checkDiscussionSeats(advisors int, interactive bool) func(*testing.T, builtSeats) {
+	return func(t *testing.T, b builtSeats) {
+		table, layout := b.table, b.layout
+		if table.RolePrefix != discussionRole || table.Segment != segmentcolor.Discussion || table.Timeout != 480*time.Minute || table.Interactive != interactive {
+			t.Errorf("table prefix/segment/timeout/interactive = %q/%q/%s/%v; want %q/%q/480m0s/%v", table.RolePrefix, table.Segment, table.Timeout, table.Interactive, discussionRole, segmentcolor.Discussion, interactive)
+		}
+		if want := []string{"pattern_directive", "project_directive", "friction_directive", "twill_directive"}; !slices.Equal(table.Optional, want) {
+			t.Errorf("table.Optional = %v; want %v", table.Optional, want)
+		}
+		if len(table.Seats) != 1+advisors {
+			t.Fatalf("table has %d seats; want the chair and %d advisors", len(table.Seats), advisors)
+		}
+
+		chair := table.Chair()
+		var wantNotes []string
+		for _, advisor := range discussionAdvisors[:advisors] {
+			wantNotes = append(wantNotes, DiscussionAdvisorNotes(layout, advisor.Name))
+		}
+		if want := []string{DiscussionDecisionRecord(layout), DiscussionSupportLog(layout), DiscussionRelevant(layout)}; !slices.Equal(chair.Outputs, want) {
+			t.Errorf("chair outputs = %v; want %v", chair.Outputs, want)
+		}
+		if !slices.Equal(chair.Inputs, wantNotes) {
+			t.Errorf("chair inputs = %v; want every advisor's notes file %v", chair.Inputs, wantNotes)
+		}
+		if chair.ForkSubagents {
+			t.Errorf("chair ForkSubagents = true; want no forks without a lens key")
+		}
+		if chair.ConfigRole != agentconfig.RoleDiscussion || len(chair.Skills) != 0 || chair.Engine != "claude" || chair.Model == "" || chair.Effort != "high" || chair.Stencil != discussionChairStencil {
+			t.Errorf("chair config role/skills/engine/model/effort/stencil = %q/%v/%q/%q/%q/%q; want %q, no skills, claude, a model, high and %q", chair.ConfigRole, chair.Skills, chair.Engine, chair.Model, chair.Effort, chair.Stencil, agentconfig.RoleDiscussion, discussionChairStencil)
+		}
+		if role := seatengine.SeatRole(table.RolePrefix, chair.Name); chair.Name != "" || role != "discussion" {
+			t.Errorf("lead name %q and role %q; want no name and the role discussion", chair.Name, role)
+		}
+		if want := (shuttleengine.ModelKey{Module: "motif", Key: "discussion.model"}); chair.ModelKey != want {
+			t.Errorf("chair ModelKey = %+v; want %+v", chair.ModelKey, want)
+		}
+		for n, want := range discussionAdvisors[:advisors] {
+			advisor := table.Seats[n+1]
+			if wantKey := (shuttleengine.ModelKey{Module: "motif", Key: "discussion.advisors", Entry: want.Name}); advisor.ModelKey != wantKey {
+				t.Errorf("advisor %q ModelKey = %+v; want %+v", want.Name, advisor.ModelKey, wantKey)
+			}
+			if advisor.Name != want.Name || advisor.Stencil != discussionAdvisorStencil || !slices.Equal(advisor.Outputs, []string{DiscussionAdvisorNotes(layout, want.Name)}) || advisor.ConfigRole != agentconfig.RoleDiscussionAdvisor || len(advisor.Skills) != 0 || advisor.Engine != "claude" || advisor.Model == "" || advisor.ForkSubagents {
+				t.Errorf("advisor %q = %+v; want its stencil, its notes file as the only output, the discussion-advisor config role and no skills, the claude engine, a model and no forks", want.Name, advisor)
+			}
+			if role := seatengine.SeatRole(table.RolePrefix, advisor.Name); role != "discussion-"+want.Name {
+				t.Errorf("advisor %q role = %q; want %q", want.Name, role, "discussion-"+want.Name)
+			}
+			if notesName := filepath.Base(DiscussionAdvisorNotes(layout, want.Name)); notesName != "advisor-"+want.Name+".md" {
+				t.Errorf("advisor %q notes file = %q; want %q", want.Name, notesName, "advisor-"+want.Name+".md")
+			}
+		}
+		if advisors == 2 && table.Seats[1].Effort == table.Seats[2].Effort {
+			t.Errorf("advisor efforts = %q and %q; want each advisor's own resolved effort", table.Seats[1].Effort, table.Seats[2].Effort)
+		}
+
+		if got := table.Values["specs_dir"]; got != seatSpecsDir {
+			t.Errorf("table.Values[\"specs_dir\"] = %q; want %q", got, seatSpecsDir)
+		}
+		if got, want := table.Values["relevant_path"], DiscussionRelevant(layout); got != want {
+			t.Errorf("table.Values[\"relevant_path\"] = %q; want %q", got, want)
+		}
+
+		chairPrompt := b.prompts[""]
+		chairWants := []string{strings.TrimSpace(heddleengine.Glossary()), "`ly:orch`", seatSlug, DiscussionDecisionRecord(layout), DiscussionSupportLog(layout), seatSpecsDir, modeRules(!interactive), `model: "haiku"`}
+		for n, notes := range wantNotes {
+			chairWants = append(chairWants, "ly:"+seatSlug+":discussion-"+discussionAdvisors[n].Name, notes)
+		}
+		requireHolds(t, "chair prompt", chairPrompt, chairWants...)
+		if strings.Contains(chairPrompt, modeRules(interactive)) {
+			t.Errorf("chair prompt carries the %v-mode text; want only the %v-mode text", interactive, !interactive)
+		}
+		advisorSentence := strings.TrimPrefix(discussionModeRules(true, true), modeRules(true))
+		if has, want := strings.Contains(chairPrompt, advisorSentence), !interactive && advisors > 0; has != want {
+			t.Errorf("chair prompt carries the advisor sentence = %v; want %v", has, want)
+		}
+		for _, advisor := range discussionAdvisors[:advisors] {
+			requireHolds(t, "advisor "+advisor.Name+" prompt", b.prompts[advisor.Name], "`ly:"+seatSlug+":discussion`", DiscussionAdvisorNotes(layout, advisor.Name), seatSlug)
+		}
+		for seat, prompt := range b.prompts {
+			if strings.Contains(prompt, "{{") || strings.Contains(prompt, "scribe:") || strings.Contains(prompt, "--auto") || unboundedAskOperator(prompt) {
+				t.Errorf("%s prompt carries an unrendered marker, a skill name, --auto or an ask-the-operator sentence:\n%s", seat, prompt)
+			}
+		}
+		if strings.Contains(strings.ToLower(chairPrompt), "twill") {
+			t.Errorf("chair prompt carries twill text; want none")
+		}
+		if !strings.Contains(chairPrompt, "\n\n## Step 5") || strings.Contains(chairPrompt, "\n\n\n## Step 5") {
+			t.Errorf("chair prompt does not hold exactly one blank line before Step 5")
+		}
+	}
+}
+
+func checkDiscussionForks(lensed bool) func(*testing.T, builtSeats) {
+	return func(t *testing.T, b builtSeats) {
+		if len(b.table.Seats) != 3 {
+			t.Fatalf("table has %d seats; want the lead and its two advisors", len(b.table.Seats))
+		}
+		for index, seat := range b.table.Seats {
+			want := index == 0 && lensed
+			if seat.ForkSubagents != want {
+				t.Errorf("seat %d ForkSubagents = %v; want %v", index, seat.ForkSubagents, want)
+			}
+			if gotWake := slices.Contains(seat.Requires, shuttleengine.RequirementBackgroundWake); gotWake != want {
+				t.Errorf("seat %d requires background-wake = %v (Requires %v); want exactly when the lead is lensed (%v)", index, gotWake, seat.Requires, want)
+			}
+			if _, has := seat.Values[twilldirective.MarkerName]; has != want {
+				t.Errorf("seat %d carries the twill directive = %v; want %v", index, has, want)
+			}
+		}
+		if has := strings.Contains(b.prompts[""], "## Lens review by forks"); has != lensed {
+			t.Errorf("lead prompt carries the twill block = %v; want %v", has, lensed)
+		}
+		for _, advisor := range discussionAdvisors {
+			requireLacks(t, "advisor "+advisor.Name+" prompt", b.prompts[advisor.Name], "## Lens review by forks")
+		}
+	}
+}
+
+func checkDiscussionLensReview(wantLenses, dropped []string) func(*testing.T, builtSeats) {
+	return func(t *testing.T, b builtSeats) {
+		layout, prompt := b.layout, b.prompts[""]
+		requireLenses(t, prompt, wantLenses, dropped)
+		record, log := DiscussionDecisionRecord(layout), DiscussionSupportLog(layout)
+		requireHolds(t, "twill lead prompt", prompt,
+			stencilstore.Path(b.stencilsDir, "loom-rubric-discussion-review"),
+			"`lym loom validate-discussion` per `Step 6`",
+			"per `Step 5`",
+			"`"+record+"`",
+			"`"+log+"`",
+			"finishes writing `"+record+"`, `"+log+"` and `"+DiscussionRelevant(layout)+"` per",
+			"Fix the record, or reject the finding with a one-line reason.",
+			"a severity (`BLOCKING`, `MEDIUM` or `LOW`)",
+			"verbatim to `"+lensreport.PathPattern(log)+"`",
+			"`"+stencilstore.Path(seatSpecsDir, lensreport.SpecName)+"` defines",
+			modeRules(true)+"\n\n## Lens review by forks",
+		)
+		requireLacks(t, "twill lead prompt", prompt, "fork0")
+		requireOrder(t, prompt, modeRules(true), "## Lens review by forks", "## Step 5")
+	}
+}
+
+// checkValidatorLoop checks that the lead prompt holds every loop line exactly when the fixer is off,
+// and the gated self-check step exactly when it is on.
+func checkValidatorLoop(fixerOn bool, loopLines ...string) func(*testing.T, builtSeats) {
+	return func(t *testing.T, b builtSeats) {
+		for _, line := range loopLines {
+			if has := strings.Contains(b.prompts[""], line); has == fixerOn {
+				t.Errorf("lead prompt carries %q = %v; want it exactly when the fixer is off", line, has)
+			}
+		}
+		if has := strings.Contains(b.prompts[""], "Run no validator yourself"); has != fixerOn {
+			t.Errorf("lead prompt carries the gated self-check step = %v; want %v", has, fixerOn)
+		}
+	}
+}
+
+func discussionRefusalRows() []seatRow {
+	setModel := func(model string) func(*Config) {
+		return func(c *Config) { c.Discussion.Model = model }
+	}
+	setFan := func(fan string) func(*Config) {
+		return func(c *Config) { c.Discussion.Lenses = fan }
+	}
+	fanRefusal := []string{"discussion.lenses", templateDiscussionFan, "lenses.yaml", `set the key to ""`}
+	rows := []seatRow{
+		{name: "empty slug", emptySlug: true, wantErr: []string{"slug must not be empty"}},
+		{name: "missing stencils directory", wantErr: []string{"pattern-directive-designer"},
+			stencils: func(t *testing.T) string { return filepath.Join(t.TempDir(), "does-not-exist") },
+			plant: func(t *testing.T, layout *lymcwd.Location, _ string) {
+				writeSeatFile(t, filepath.Join(layout.WorktreePath(), "PATTERN.md"), "- PATTERN-sample: a rule\n")
+			}},
+		{name: "malformed PATTERN changes section", wantErr: []string{"lym loom validate-discussion", "lym loom start"},
+			plant: func(t *testing.T, layout *lymcwd.Location, _ string) {
+				writeDeclaredPatternRecord(t, layout, malformedDeclaredBullet)
+			}},
+		{name: "unparsable chair model", cfg: seatConfig(setModel("opus[effort")), wantErr: []string{"discussion role model-spec"}},
+		{name: "advisor the registry does not define", wantErr: []string{"discussion.advisors", "entry 2", "ghost", "set the entry's model to a model-spec the registry defines"},
+			cfg: seatConfig(func(c *Config) {
+				c.Discussion.Advisors = DiscussionAdvisorList{{Name: "critic", Model: "sonnet[low]"}, {Name: "skeptic", Model: "ghost"}}
+			})},
+		{name: "lens fan with a lenses.yaml that does not parse", cfg: seatConfig(setFan(templateDiscussionFan)), lensesYAML: "fans: [unterminated\n", wantErr: fanRefusal},
+		{name: "lens fan naming an undefined lens", cfg: seatConfig(setFan(templateDiscussionFan)), lensesYAML: "fans:\n  twill-discussion:\n    - no-such-lens\n", wantErr: append([]string{"no-such-lens"}, fanRefusal...)},
+		{name: "lens fan missing from lenses.yaml and the template", cfg: seatConfig(setFan("no-such-fan")), wantErr: []string{"discussion.lenses", "no-such-fan", "lenses.yaml", "define the fan and its lenses in lenses.yaml", `set the key to ""`}},
+		{name: "lens fan with no lenses", cfg: seatConfig(setFan(templateDiscussionFan)), lensesYAML: "fans:\n  twill-discussion: []\n", wantErr: fanRefusal},
+	}
+	for i := range rows {
+		rows[i].table, rows[i].anchorRel = discussionSeats, "backend"
+		if rows[i].cfg.SubagentModel == "" {
+			rows[i].cfg = seatConfig(withAdvisors(1))
+		}
+	}
+	return rows
+}
+
+func raddleRows() []seatRow {
+	const reason = "the board moved: the entry other was revised"
+	cfg := seatConfig()
+	var rows []seatRow
+	for _, mode := range []RaddleMode{RaddleModeAuto, RaddleModeInteractive, RaddleModeParent} {
+		for _, returnReason := range []string{"", reason} {
+			rows = append(rows, seatRow{
+				name: fmt.Sprintf("%s, return reason %q", mode, returnReason), table: raddleSeats, anchorRel: "backend",
+				cfg: cfg, mode: mode, returnReason: returnReason,
+				check: checkRaddleSeats(mode, returnReason),
+			})
+		}
+	}
+	rows = append(rows, seatRow{name: "an empty slug is refused", table: raddleSeats, anchorRel: "backend", cfg: cfg, mode: RaddleModeAuto, emptySlug: true, wantErr: []string{}})
+
+	// The mode a raddle run records follows the auto-approve setting, read once whatever it answers.
+	errSetting := errors.New("setting unreadable")
+	for _, tt := range []struct {
+		name    string
+		auto    bool
+		autoErr error
+		want    RaddleMode
+	}{
+		{"the key on is auto", true, nil, RaddleModeAuto},
+		{"the key off is parent", false, nil, RaddleModeParent},
+		{"the setting error passes through", false, errSetting, ""},
+	} {
+		rows = append(rows, seatRow{name: "mode, " + tt.name, check: func(t *testing.T, _ builtSeats) {
+			reads := 0
+			got, err := RaddleModeAt(func() (bool, error) {
+				reads++
+				return tt.auto, tt.autoErr
+			})
+			if got != tt.want || !errors.Is(err, tt.autoErr) || reads != 1 {
+				t.Errorf("RaddleModeAt() = %q, %v with %d setting reads; want %q, %v with 1", got, err, reads, tt.want, tt.autoErr)
+			}
+		}})
+	}
+	return rows
+}
+
+func checkRaddleSeats(mode RaddleMode, returnReason string) func(*testing.T, builtSeats) {
+	return func(t *testing.T, b builtSeats) {
+		table, layout := b.table, b.layout
+		interactive := mode == RaddleModeInteractive
+		if table.RolePrefix != raddleRole || table.Segment != segmentcolor.Discussion || table.Timeout != 480*time.Minute || table.Interactive != interactive {
+			t.Errorf("table prefix/segment/timeout/interactive = %q/%q/%s/%v; want %q/%q/480m0s/%v", table.RolePrefix, table.Segment, table.Timeout, table.Interactive, raddleRole, segmentcolor.Discussion, interactive)
+		}
+		if want := []string{"return_note"}; !slices.Equal(table.Optional, want) {
+			t.Errorf("table.Optional = %v; want %v", table.Optional, want)
+		}
+		if len(table.Seats) != 1 {
+			t.Fatalf("table has %d seats; want the one lead", len(table.Seats))
+		}
+		seat := table.Chair()
+		wantOutput := RaddleProposal(layout)
+		if mode != RaddleModeAuto {
+			wantOutput = RaddleApproval(layout)
+		}
+		if !slices.Equal(seat.Outputs, []string{wantOutput}) {
+			t.Errorf("seat outputs = %v; want only %q", seat.Outputs, wantOutput)
+		}
+		if want := (shuttleengine.ModelKey{Module: "loom", Key: "raddle.model"}); seat.ModelKey != want {
+			t.Errorf("seat ModelKey = %+v; want %+v", seat.ModelKey, want)
+		}
+		if seat.Name != "" || seat.Stencil != raddleStencil || seat.Engine != "claude" || seat.Model == "" || seat.Effort != "high" || seat.ConfigRole != agentconfig.RoleRaddle || len(seat.Skills) != 0 || seat.ForkSubagents {
+			t.Errorf("seat = %+v; want the lead with the raddle stencil, claude, a model, high effort, its skills and no forks", seat)
+		}
+		if got, want := table.Values["return_note"] != "", returnReason != ""; got != want {
+			t.Errorf("return_note set = %v; want %v", got, want)
+		}
+
+		prompt := b.prompts[""]
+		wants := []string{"`ly:orch`", seatSlug, DiscussionDecisionRecord(layout), RaddleProposal(layout), seatSpecsDir + "/raddle/raddle-proposal-spec.md", `model: "haiku"`, raddleModeRules(mode, RaddleProposal(layout))}
+		if returnReason != "" {
+			wants = append(wants, returnReason)
+		}
+		if returnReason != "" && mode == RaddleModeAuto {
+			wants = append(wants, RaddleReturnedProposal(layout))
+		}
+		requireHolds(t, "prompt", prompt, wants...)
+		for _, other := range []RaddleMode{RaddleModeAuto, RaddleModeInteractive, RaddleModeParent} {
+			if other != mode {
+				requireLacks(t, "prompt", prompt, raddleModeRules(other, RaddleProposal(layout)))
+			}
+		}
+		if strings.Contains(prompt, "{{") || strings.Contains(prompt, "scribe:") || unboundedAskOperator(prompt) {
+			t.Errorf("prompt carries an unrendered marker, a skill name or an ask-the-operator sentence:\n%s", prompt)
+		}
+	}
+}
+
+// withParts sets the depth, part cap and part-table model of arras.parts.
+func withParts(depth string, max int) func(*Config) {
+	return func(c *Config) { c.Parts.Depth, c.Parts.Max = depth, max }
+}
+
+func partsRows() []seatRow {
+	rows := []seatRow{{
+		name: "the lead's role, segment, timeout, inputs, output and model", anchorRel: "backend",
+		cfg: seatConfig(withParts("light", 4)),
+		check: func(t *testing.T, b builtSeats) {
+			table, layout := b.table, b.layout
+			if table.RolePrefix != "parts" || table.Segment != segmentcolor.Plan || table.Timeout != 120*time.Minute || table.Interactive {
+				t.Errorf("table role/segment/timeout/interactive = %q/%q/%s/%v; want parts/%q/2h0m0s/false", table.RolePrefix, table.Segment, table.Timeout, table.Interactive, segmentcolor.Plan)
+			}
+			if len(table.Seats) != 1 {
+				t.Fatalf("table has %d seats; want the lead alone", len(table.Seats))
+			}
+			lead := table.Chair()
+			if len(lead.Outputs) != 1 {
+				t.Fatalf("lead outputs = %v; want the parts file alone", lead.Outputs)
+			}
+			requireUnderAnchor(t, layout, lead.Outputs[0])
+			if want := []string{DiscussionDecisionRecord(layout), DiscussionRelevant(layout)}; !slices.Equal(lead.Inputs, want) {
+				t.Errorf("lead inputs = %v; want the decision record and the relevant list %v", lead.Inputs, want)
+			}
+			if lead.Model != "sonnet" || lead.Effort != "low" {
+				t.Errorf("lead model/effort = %q/%q; want sonnet/low from parts: sonnet[low]", lead.Model, lead.Effort)
+			}
+			if want := (shuttleengine.ModelKey{Module: "arras", Key: "parts.model"}); lead.ModelKey != want {
+				t.Errorf("lead ModelKey = %+v; want %+v", lead.ModelKey, want)
+			}
+			if lead.ForkSubagents {
+				t.Error("lead ForkSubagents = true; want false")
+			}
+		},
+	}}
+	for depth, other := range map[string]string{"light": "medium", "medium": "light"} {
+		rows = append(rows, seatRow{
+			name: "the " + depth + " depth fragment and parts_max reach the prompt",
+			cfg:  seatConfig(withParts(depth, 7)),
+			check: func(t *testing.T, b builtSeats) {
+				requireHolds(t, "prompt", b.prompts[""], fragmentText(t, b.stencilsDir, "loom-fragment-parts-"+depth), "Hold at most 7 parts.")
+				requireLacks(t, "prompt", b.prompts[""], fragmentText(t, b.stencilsDir, "loom-fragment-parts-"+other))
+			},
+		})
+	}
+	rows = append(rows,
+		seatRow{
+			name: "a stencils directory without the chosen fragment fails the table naming it",
+			cfg:  seatConfig(withParts("medium", 6)),
+			plant: func(t *testing.T, _ *lymcwd.Location, stencilsDir string) {
+				stencilkit.Remove(t, stencilsDir, "loom-fragment-parts-medium")
+			},
+			wantErr: []string{"loom-fragment-parts-medium"},
+		},
+		seatRow{
+			name:     "a stencils directory without the friction stencil leaves the friction directive empty",
+			cfg:      seatConfig(func(c *Config) { c.Friction.Model = "sonnet[medium]" }),
+			stencils: newMinimalStencilsDir,
+			check: func(t *testing.T, b builtSeats) {
+				if got := b.table.Values[friction.MarkerName]; got != "" {
+					t.Errorf("friction directive = %q; want empty", got)
+				}
+			},
+		},
+	)
+	for i := range rows {
+		rows[i].table = partsSeats
+	}
+	return rows
+}
+
+// twoPartsFile is a parts file of two parts, alpha then beta.
+const twoPartsFile = `# Parts: Demo
+
+## Split note
+
+The task splits along its two modules.
+
+## Part: alpha
+
+- Decisions: D1
+- Takes in: the decision record
+- Delivers: the alpha behaviour
+- Exports:
+  - ` + "`plan:internal/a#NewA`" + `
+- Area:
+  - ` + "`internal/a`" + `
+
+## Part: beta
+
+- Decisions: D2
+- Takes in: alpha's export
+- Delivers: the beta behaviour
+- Depends on: alpha
+- Area:
+  - ` + "`internal/b`" + `
+`
+
+// writePartsFile writes content as the parts file of layout.
+func writePartsFile(t *testing.T, layout *lymcwd.Location, content string) {
+	t.Helper()
+	writeSeatFile(t, partsparser.File(layout.AnchorPath()), content)
+}
+
+func plantTwoParts(t *testing.T, layout *lymcwd.Location, _ string) {
+	t.Helper()
+	writePartsFile(t, layout, twoPartsFile)
+}
+
+// partsPlanHooks are the per-part closures a row passes to the parts plan table builder.
+// They record the parts the closures were built for and the parts whose accept ran.
+type partsPlanHooks struct {
+	gated, accepts, accepted []string
+}
+
+func (h *partsPlanHooks) gates(part string) (shuttleengine.GateSpec, error) {
+	h.gated = append(h.gated, part)
+	return shuttleengine.GateSpec{{Name: "gate-" + part}}, nil
+}
+
+func (h *partsPlanHooks) accept(part string) func(shuttleengine.Result) error {
+	h.accepts = append(h.accepts, part)
+	return func(shuttleengine.Result) error {
+		h.accepted = append(h.accepted, part)
+		return nil
+	}
+}
+
+func (h *partsPlanHooks) findingsPath(part string) string {
+	return "/findings/" + part + ".md"
+}
+
+// withTimeouts sets plan.timeout_min and parts.chair_timeout_min.
+func withTimeouts(planTimeoutMin int, chairTimeoutMin *int) func(*Config) {
+	return func(c *Config) { c.Plan.TimeoutMin, c.Parts.ChairTimeoutMin = planTimeoutMin, chairTimeoutMin }
+}
+
+func partsPlanRows() []seatRow {
+	rows := []seatRow{{
+		name: "one writer seat per part in file order, and the chair over every part overview", anchorRel: "backend",
+		cfg: seatConfig(), plant: plantTwoParts, check: checkPartsPlanSeats,
+	}}
+
+	minutes := func(n int) *int { return &n }
+	for _, tt := range []struct {
+		name            string
+		planTimeoutMin  int
+		chairTimeoutMin *int
+		runTimeout      time.Duration
+		wantWriters     time.Duration
+		wantChair       time.Duration
+	}{
+		{"unset chair takes twice plan.timeout_min", 120, nil, time.Hour, 120 * time.Minute, 240 * time.Minute},
+		{"unset chair with plan.timeout_min 0 takes twice the run timeout", 0, nil, 90 * time.Minute, 90 * time.Minute, 180 * time.Minute},
+		{"a set chair timeout above the plan timeout is kept", 120, minutes(300), time.Hour, 120 * time.Minute, 300 * time.Minute},
+	} {
+		rows = append(rows, seatRow{
+			name: tt.name, cfg: seatConfig(withTimeouts(tt.planTimeoutMin, tt.chairTimeoutMin)), runTimeout: tt.runTimeout, plant: plantTwoParts,
+			check: func(t *testing.T, b builtSeats) {
+				if b.table.Timeout != tt.wantWriters || b.table.Chair().Timeout != tt.wantChair {
+					t.Errorf("table and chair timeouts = %s and %s; want %s and %s", b.table.Timeout, b.table.Chair().Timeout, tt.wantWriters, tt.wantChair)
+				}
+			},
+		})
+	}
+	rows = append(rows,
+		seatRow{
+			name: "a set chair timeout not above the run timeout with plan.timeout_min 0 fails",
+			cfg:  seatConfig(withTimeouts(0, minutes(90))), runTimeout: 90 * time.Minute, plant: plantTwoParts,
+			wantErr: []string{"parts.chair_timeout_min"},
+		},
+		seatRow{
+			name: "an absent parts file is refused with its way forward", cfg: seatConfig(),
+			wantErr: []string{"way forward:", "lym loom goto --to Parts-Write", "lym reed remove --name"},
+		},
+		seatRow{
+			name: "a malformed parts file is refused with its way forward", cfg: seatConfig(),
+			plant: func(t *testing.T, layout *lymcwd.Location, _ string) {
+				writePartsFile(t, layout, "not a parts file\n")
+			},
+			wantErr: []string{"way forward:", "lym loom validate-parts", "lym reed remove --name"},
+		},
+	)
+	for i := range rows {
+		rows[i].table = partsPlanSeats
+	}
+	return rows
+}
+
+func checkPartsPlanSeats(t *testing.T, b builtSeats) {
+	table, layout, hooks := b.table, b.layout, b.hooks
+	if table.RolePrefix != PartsPlanRole || table.Segment != segmentcolor.Plan || table.Interactive {
+		t.Errorf("table role/segment/interactive = %q/%q/%v; want %s/%q/false", table.RolePrefix, table.Segment, table.Interactive, PartsPlanRole, segmentcolor.Plan)
+	}
+	if len(table.Seats) != 3 {
+		t.Fatalf("table has %d seats; want the chair and two writers", len(table.Seats))
+	}
+
+	chair := table.Chair()
+	if len(chair.Inputs) != 4 || len(chair.Outputs) != 1 {
+		t.Fatalf("chair inputs/outputs = %v/%v; want the record, the parts file, two overviews and the join record", chair.Inputs, chair.Outputs)
+	}
+	partsFile := chair.Inputs[1]
+	if content, err := os.ReadFile(partsFile); err != nil || string(content) != twoPartsFile {
+		t.Errorf("chair input %q = %q, %v; want the planted parts file", partsFile, content, err)
+	}
+	requireUnderAnchor(t, layout, chair.Outputs[0])
+	if chair.Inputs[0] != DiscussionDecisionRecord(layout) {
+		t.Errorf("chair input 0 = %q; want the decision record", chair.Inputs[0])
+	}
+	if chair.Model != "opus" || chair.Effort != "high" || chair.ModelKey != (shuttleengine.ModelKey{Module: "arras", Key: "parts.chair"}) {
+		t.Errorf("chair model/effort/key = %q/%q/%+v; want opus/high/arras parts.chair", chair.Model, chair.Effort, chair.ModelKey)
+	}
+	if chair.Writer || len(chair.Gate) != 0 {
+		t.Errorf("chair writer/gate = %v/%v; want a plain lead with no gate", chair.Writer, chair.Gate)
+	}
+
+	parts := []string{"alpha", "beta"}
+	for i, part := range parts {
+		seat := table.Seats[i+1]
+		if seat.Name != part || !seat.Writer || seat.Stencil != "loom-template-part-writer" {
+			t.Errorf("seat %d name/writer/stencil = %q/%v/%q; want %q/true/loom-template-part-writer", i+1, seat.Name, seat.Writer, seat.Stencil, part)
+		}
+		if want := []string{chair.Inputs[i+2]}; !slices.Equal(seat.Outputs, want) {
+			t.Errorf("seat %q outputs = %v; want the overview the chair reads %v", part, seat.Outputs, want)
+		}
+		requireUnderAnchor(t, layout, chair.Inputs[i+2])
+		if want := []string{DiscussionDecisionRecord(layout), DiscussionRelevant(layout), partsFile}; !slices.Equal(seat.Inputs, want) {
+			t.Errorf("seat %q inputs = %v; want %v", part, seat.Inputs, want)
+		}
+		if len(seat.Gate) != 1 || seat.Gate[0].Name != "gate-"+part {
+			t.Errorf("seat %q gate = %v; want the entry gates(%q) built", part, seat.Gate, part)
+		}
+		if want := hooks.findingsPath(part); seat.GateFindingsPath != want {
+			t.Errorf("seat %q GateFindingsPath = %q; want %q", part, seat.GateFindingsPath, want)
+		}
+		if seat.Model != "sonnet" || seat.Effort != "low" || seat.ModelKey != (shuttleengine.ModelKey{Module: "arras", Key: "parts.writer"}) {
+			t.Errorf("seat %q model/effort/key = %q/%q/%+v; want sonnet/low/arras parts.writer", part, seat.Model, seat.Effort, seat.ModelKey)
+		}
+		if seat.ForkSubagents {
+			t.Errorf("seat %q ForkSubagents = true; want false", part)
+		}
+		if err := seat.Accept(shuttleengine.Result{}); err != nil {
+			t.Errorf("seat %q Accept() = %v; want the told accept's nil", part, err)
+		}
+		requireHolds(t, "writer "+part+" prompt", b.prompts[part], "`"+part+"`", chair.Inputs[i+2], filepath.Dir(chair.Inputs[i+2]))
+	}
+	if !slices.Equal(hooks.gated, parts) || !slices.Equal(hooks.accepts, parts) || !slices.Equal(hooks.accepted, parts) {
+		t.Errorf("gates/accept builds/Accept calls = %v/%v/%v; want %v for each, in file order", hooks.gated, hooks.accepts, hooks.accepted, parts)
+	}
+	requireHolds(t, "chair prompt", b.prompts[""], chair.Outputs[0])
+	for name, prompt := range b.prompts {
+		requireLacks(t, "seat "+name+" prompt", prompt, "{{")
+	}
+}
+
+// withPlanLenses sets arras.plan.lenses.
+func withPlanLenses(fan string) func(*Config) {
+	return func(c *Config) { c.Plan.Lenses = fan }
+}
+
+func planRows(t *testing.T) []seatRow {
+	t.Helper()
+	var rows []seatRow
+	for _, anchorRel := range []string{"", "backend"} {
+		for _, fan := range []string{"", templatePlanFan} {
+			rows = append(rows, seatRow{
+				name: fmt.Sprintf("lead under anchor %q with lens key %q", anchorRel, fan), anchorRel: anchorRel,
+				cfg: seatConfig(withPlanLenses(fan)), check: checkPlanLead(fan != ""),
+			})
+		}
+	}
+
+	for _, tt := range []struct {
+		name, anchorRel string
+		// patternAt returns the root PATTERN.md is planted in; nil plants none.
+		patternAt func(*lymcwd.Location) string
+	}{
+		{"PATTERN.md at the worktree root", "", (*lymcwd.Location).WorktreePath},
+		{"PATTERN.md at the worktree root of an anchored location", "backend", (*lymcwd.Location).WorktreePath},
+		{"PATTERN.md under the anchor path alone is read", "backend", (*lymcwd.Location).AnchorPath},
+		{"no PATTERN.md renders cleanly", "", nil},
+	} {
+		rows = append(rows, seatRow{
+			name: tt.name, anchorRel: tt.anchorRel, cfg: seatConfig(),
+			plant: func(t *testing.T, layout *lymcwd.Location, _ string) {
+				if tt.patternAt != nil {
+					writeTestPattern(t, tt.patternAt(layout))
+				}
+			},
+			check: func(t *testing.T, b builtSeats) {
+				prompt := b.prompts[""]
+				requireHolds(t, "lead prompt", prompt, "Edit or Write")
+				if tt.patternAt != nil {
+					requireOrder(t, prompt, "## Constraints", "## Step 1")
+					return
+				}
+				// Two adjacent empty optional markers (pattern_directive, friction_directive) leave one more blank line.
+				requireLacks(t, "lead prompt", prompt, "## Constraints", "\n\n\n\n\n")
+			},
+		})
+	}
+
+	rows = append(rows,
+		seatRow{
+			name: "a declared PATTERN change reaches the lead's pattern_directive", cfg: seatConfig(),
+			plant: func(t *testing.T, layout *lymcwd.Location, _ string) {
+				writeDeclaredPatternRecord(t, layout, declaredBullet)
+			},
+			check: func(t *testing.T, b builtSeats) {
+				requireHolds(t, "pattern_directive", b.table.Values["pattern_directive"], declaredBullet)
+			},
+		},
+		seatRow{
+			name: "a malformed PATTERN changes section fails the table", cfg: seatConfig(),
+			plant: func(t *testing.T, layout *lymcwd.Location, _ string) {
+				writeDeclaredPatternRecord(t, layout, malformedDeclaredBullet)
+			},
+			wantErr: []string{"lym loom validate-discussion"},
+		},
+	)
+
+	for _, enabled := range []bool{true, false} {
+		rows = append(rows, seatRow{
+			name: fmt.Sprintf("friction enabled=%v", enabled),
+			cfg: seatConfig(func(c *Config) {
+				if enabled {
+					c.Friction.Model = "sonnet[medium]"
+				}
+			}),
+			check: func(t *testing.T, b builtSeats) {
+				notePath := friction.NotePath(LoomFrictionDir(b.layout), "Plan-Write")
+				if notePath == "" {
+					t.Fatal("friction.NotePath() = \"\"; want a resolved path")
+				}
+				if has := strings.Contains(b.prompts[""], notePath); has != enabled {
+					t.Errorf("lead prompt carries the friction note path = %v; want %v", has, enabled)
+				}
+				if !enabled {
+					requireLacks(t, "lead prompt", b.prompts[""], "Friction note")
+				}
+			},
+		})
+	}
+	rows = append(rows, seatRow{
+		name: "a friction directive stencil that cannot be read does not fail the table",
+		cfg:  seatConfig(func(c *Config) { c.Friction.Model = "sonnet[medium]" }), stencils: newMinimalStencilsDir,
+	})
+
+	// A fixer clearing the plan gate drops the validator loop from the prompt:
+	// the self-check step's command block, the spawn point's validator clause and the closing step.
+	// The dispute-evidence phrase naming the validator's output stays in both.
+	for _, fixerOn := range []bool{false, true} {
+		loop := checkValidatorLoop(fixerOn, "```bash\nlym loom validate-plan\n```", "`lym loom validate-plan` passes per", "again until it passes")
+		rows = append(rows, seatRow{
+			name: fmt.Sprintf("fixerOn=%v", fixerOn), cfg: seatConfig(withPlanLenses(templatePlanFan)), fixerOn: fixerOn,
+			check: func(t *testing.T, b builtSeats) {
+				loop(t, b)
+				requireHolds(t, "lead prompt", b.prompts[""], "or the `lym loom validate-plan` output")
+			},
+		})
+	}
+
+	for _, snapshot := range []bool{true, false} {
+		rows = append(rows, seatRow{
+			name: fmt.Sprintf("snapshot directory told=%v", snapshot), cfg: seatConfig(), snapshot: snapshot,
+			check: func(t *testing.T, b builtSeats) {
+				bullet := "- `" + snapshotDir(b.layout) + "`"
+				if has := strings.Contains(b.prompts[""], bullet); has != snapshot {
+					t.Errorf("lead prompt carries %q = %v; want %v", bullet, has, snapshot)
+				}
+				requireLacks(t, "lead prompt", b.prompts[""], "{{")
+			},
+		})
+	}
+
+	templateFan := resolveTemplateFan(t, templatePlanFan)
+	var templateNames []string
+	for _, lens := range templateFan {
+		templateNames = append(templateNames, lens.Name)
+	}
+	rows = append(rows,
+		seatRow{
+			name: "lens review, template fan without lenses.yaml", cfg: seatConfig(withPlanLenses(templatePlanFan)),
+			check: checkPlanLensReview(templateNames, nil),
+		},
+		seatRow{
+			name: "lens review, lenses.yaml redefines the fan", cfg: seatConfig(withPlanLenses(templatePlanFan)),
+			lensesYAML: "fans:\n  twill-plan: [generic]\n",
+			check:      checkPlanLensReview([]string{"generic"}, templateNames),
+		},
+		seatRow{
+			name:  "a codex lead gets the twill directive worded for codex",
+			cfg:   seatConfig(withPlanLenses(templatePlanFan), func(c *Config) { c.Plan.Model = "sol" }),
+			check: func(t *testing.T, b builtSeats) { requireCodexForkWording(t, b.prompts[""]) },
+		},
+		seatRow{
+			name: "tier lines render verbatim", cfg: seatConfig(), tiers: "- tier1: unit tests of {{.x}}\n- gate card: [1]",
+			check: func(t *testing.T, b builtSeats) {
+				requireHolds(t, "lead prompt", b.prompts[""], "- tier1: unit tests of {{.x}}\n- gate card: [1]")
+			},
+		},
+		seatRow{
+			name: "no tiers render none", cfg: seatConfig(),
+			check: func(t *testing.T, b builtSeats) {
+				requireHolds(t, "lead prompt", b.prompts[""], "gate lists follow:\nnone\n")
+				requireLacks(t, "lead prompt", b.prompts[""], "\n- \n")
+			},
+		},
+	)
+	for i := range rows {
+		rows[i].table = planSeats
+	}
+	return rows
+}
+
+func checkPlanLead(wantForks bool) func(*testing.T, builtSeats) {
+	return func(t *testing.T, b builtSeats) {
+		table, layout := b.table, b.layout
+		if got, want := table.Values["relevant_path"], DiscussionRelevant(layout); got != want {
+			t.Errorf("table.Values[\"relevant_path\"] = %q; want %q", got, want)
+		}
+		if len(table.Seats) != 1 {
+			t.Fatalf("table has %d seats; want the lead alone", len(table.Seats))
+		}
+
+		lead := table.Chair()
+		if role := seatengine.SeatRole(table.RolePrefix, lead.Name); lead.Name != "" || role != "plan" {
+			t.Errorf("lead name %q and role %q; want no name and the role %q", lead.Name, role, "plan")
+		}
+		if lead.Engine != "claude" || lead.Model != "opus" || lead.Effort != "high" || lead.Version != "" {
+			t.Errorf("lead engine/model/effort/version = %q/%q/%q/%q; want claude/opus/high/none", lead.Engine, lead.Model, lead.Effort, lead.Version)
+		}
+		if len(lead.Outputs) != 1 || filepath.Base(lead.Outputs[0]) != "00-overview.md" {
+			t.Fatalf("lead outputs = %v; want the overview alone", lead.Outputs)
+		}
+		requireUnderAnchor(t, layout, lead.Outputs[0])
+		if lead.ConfigRole != agentconfig.RolePlan || len(lead.Skills) != 0 {
+			t.Errorf("lead config role/skills = %q/%v; want %q and no skills", lead.ConfigRole, lead.Skills, agentconfig.RolePlan)
+		}
+		if table.Segment != segmentcolor.Plan || table.Timeout != 120*time.Minute || table.Interactive {
+			t.Errorf("table segment/timeout/interactive = %q/%s/%v; want %q/2h0m0s/false", table.Segment, table.Timeout, table.Interactive, segmentcolor.Plan)
+		}
+		if lead.ForkSubagents != wantForks {
+			t.Errorf("lead ForkSubagents = %v; want %v", lead.ForkSubagents, wantForks)
+		}
+		if want := (shuttleengine.ModelKey{Module: "arras", Key: "plan.model"}); lead.ModelKey != want {
+			t.Errorf("lead ModelKey = %+v; want %+v", lead.ModelKey, want)
+		}
+		if gotWake := slices.Contains(lead.Requires, shuttleengine.RequirementBackgroundWake); gotWake != wantForks {
+			t.Errorf("lead requires background-wake = %v (Requires %v); want exactly when lenses are set", gotWake, lead.Requires)
+		}
+
+		prompt := b.prompts[""]
+		requireHolds(t, "lead prompt", prompt, "`ly:orch`", DiscussionDecisionRecord(layout), lead.Outputs[0], filepath.Dir(lead.Outputs[0]), seatSpecsDir, `model: "haiku"`)
+		if layout.AnchorRel != "" {
+			requireLacks(t, "lead prompt", prompt, filepath.Join(layout.WorktreePath(), lymdirs.LymDirName))
+		}
+		// The Plan producer must never read the support log.
+		requireLacks(t, "lead prompt", prompt, "{{", "support-log.md", DiscussionSupportLog(layout))
+		if has := strings.Contains(prompt, "## Lens review by forks"); has != wantForks {
+			t.Errorf("lead prompt carries the twill block = %v; want %v", has, wantForks)
+		}
+	}
+}
+
+func checkPlanLensReview(wantLenses, dropped []string) func(*testing.T, builtSeats) {
+	return func(t *testing.T, b builtSeats) {
+		prompt := b.prompts[""]
+		if !b.table.Chair().ForkSubagents {
+			t.Error("lead ForkSubagents = false; want true")
+		}
+		requireLenses(t, prompt, wantLenses, dropped)
+
+		overview := b.table.Chair().Outputs[0]
+		planDir := filepath.Dir(overview)
+		lensReview := filepath.Join(planDir, planparser.LensReviewFileName)
+		wants := []string{
+			stencilstore.Path(b.stencilsDir, "loom-rubric-plan-review"),
+			lensReview,
+			"`lym loom validate-plan --lens-review`",
+			"`Step 2`",
+			"`lym loom validate-plan` per `Step 5`",
+			"`" + overview + "` last",
+			"every file in `" + planDir + "`",
+			"a `path:line` or glyph, a `PATTERN` entry, a test or caller the change would break, or the `lym loom validate-plan` output",
+			planTwillSeverityRule,
+			"verbatim to `" + lensreport.PathPattern(lensReview) + "`",
+			"`" + stencilstore.Path(seatSpecsDir, lensreport.SpecName) + "` defines",
+		}
+		requireHolds(t, "twill lead prompt", prompt, append(wants, strings.Split(planTwillSpawnPoint, "\n")...)...)
+		requireLacks(t, "twill lead prompt", prompt, "died before its lens spawn call")
+		requireOrder(t, prompt, "## Step 2", "## Lens review by forks", "Spawn one fork, fork0", "## Step 3")
+	}
+}
+
+func planRefusalRows() []seatRow {
+	setPlan := func(model, fan string) Config {
+		return seatConfig(func(c *Config) { c.Plan.Model, c.Plan.Lenses = model, fan })
+	}
+	const model = "opus[effort=high]"
+	fanRefusal := []string{"plan.lenses", templatePlanFan, "lenses.yaml", `set the key to ""`}
+	rows := []seatRow{
+		{name: "unparsable plan model-spec", cfg: setPlan("opus[effort", ""), wantErr: []string{"plan role model-spec"}},
+		// The table builder reads no stencil; Validate reads every seat's.
+		{name: "missing stencil", cfg: setPlan(model, ""), refusedByValidate: true, wantErr: []string{"loom-template-plan"},
+			plant: func(t *testing.T, _ *lymcwd.Location, stencilsDir string) {
+				stencilkit.Remove(t, stencilsDir, planStencil)
+			}},
+		{name: "lens fan with a lenses.yaml that does not parse", cfg: setPlan(model, templatePlanFan), lensesYAML: "fans: [unterminated\n", wantErr: fanRefusal},
+		{name: "lens fan naming an undefined lens", cfg: setPlan(model, templatePlanFan), lensesYAML: "fans:\n  twill-plan:\n    - no-such-lens\n", wantErr: append([]string{"no-such-lens"}, fanRefusal...)},
+		{name: "lens fan missing from lenses.yaml and the template", cfg: setPlan(model, "no-such-fan"), wantErr: []string{"plan.lenses", "no-such-fan", "lenses.yaml", "define the fan and its lenses in lenses.yaml", `set the key to ""`}},
+		{name: "lens fan with no lenses", cfg: setPlan(model, templatePlanFan), lensesYAML: "fans:\n  twill-plan: []\n", wantErr: fanRefusal},
+	}
+	for i := range rows {
+		rows[i].table = planSeats
+	}
+	return rows
+}
+
+// seatConfig returns the config every seat row starts from, with each edit applied.
+func seatConfig(edits ...func(*Config)) Config {
+	cfg := Config{
+		Discussion:    DiscussionConfig{Model: "opus[effort=high]", TimeoutMin: 480},
+		Plan:          PlanConfig{Model: "opus[effort=high]", TimeoutMin: 120},
+		Raddle:        RaddleConfig{Model: "opus[effort=high]"},
+		Parts:         PartsConfig{Model: "sonnet[low]", Writer: "sonnet[low]", Chair: "opus[high]", Depth: "light", Max: 6},
+		SubagentModel: "haiku",
+	}
+	for _, edit := range edits {
+		edit(&cfg)
+	}
+	return cfg
+}
 
 // planTableLayout returns a location under a temp hub, anchored under anchorRel, whose anchor directory exists.
 func planTableLayout(t *testing.T, anchorRel string) *lymcwd.Location {
@@ -39,537 +1177,133 @@ func planTableLayout(t *testing.T, anchorRel string) *lymcwd.Location {
 	return layout
 }
 
-// planTableConfig returns a config whose arras.plan.lenses key is lenses.
-func planTableConfig(lenses string) Config {
-	return Config{Plan: PlanConfig{Model: "opus[effort=high]", TimeoutMin: 120, Lenses: lenses}, SubagentModel: "haiku"}
+// seatGeometry returns the seat geometry for layout, naming a parent.
+func seatGeometry(layout *lymcwd.Location, stencilsDir string) seatengine.Geometry {
+	return seatengine.Geometry{
+		WorktreeRoot: layout.WorktreePath(),
+		AnchorPath:   layout.AnchorPath(),
+		StencilsDir:  stencilsDir,
+		// Every seat's edit directive is its engine's copy, so a seat naming no engine needs a default.
+		DefaultEngine: "claude",
+		ParentName:    "ly:orch",
+		Shortname:     "ly",
+		Slug:          seatSlug,
+	}
 }
 
-// templatePlanFan is the fan the embedded lenses template defines for the Plan-Write lead's lens forks.
-const templatePlanFan = "twill-plan"
-
-// TestPlanTable verifies PlanTable builds the lead the Plan-Write row needs:
-// at an unanchored location and at a subpath-anchored one, with and without the arras.plan.lenses key.
-// Its lead carries the plan role and the fields it needs:
-// model, effort, version, outputs, skills, segment, timeout, interactivity and fork flag.
-// Its prompt, composed by seatengine.Prompts, names the told paths.
-// The anchored row has a non-"." AnchorRel so the anchor path and the worktree path are distinguishable strings:
-// the plan paths must be rooted at layout.AnchorPath() and never layout.WorktreePath().
-//
-//testtiming:keep pins every lead field and the anchor-rooted plan paths, which TestProducerSpecs_SkillsAndParentDirective does not assert
-func TestPlanTable(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	reg := discussionTableRegistry(t)
-	wantOverview := func(layout *lymcwd.Location) string {
-		return filepath.Join(layout.AnchorPath(), lymdirs.LymDirName, planparser.PlanDirName, "00-overview.md")
+func resolveTemplateFan(t *testing.T, fan string) []lenses.Lens {
+	t.Helper()
+	config, err := lenses.Load(configengine.Dirs{Anchor: t.TempDir()})
+	if err != nil {
+		t.Fatalf("lenses.Load(dir without _lym) = _, %v; want nil error", err)
 	}
-
-	tests := []struct {
-		name      string
-		anchorRel string
-		lenses    string
-		wantForks bool
-	}{
-		{"no lens key unanchored", "", "", false},
-		{"no lens key anchored under backend", "backend", "", false},
-		{"lens key unanchored", "", templatePlanFan, true},
-		{"lens key anchored under backend", "backend", templatePlanFan, true},
+	resolved, err := lenses.ResolveFan(config, fan)
+	if err != nil {
+		t.Fatalf("ResolveFan(template config, %q) = _, %v; want nil error", fan, err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			layout := planTableLayout(t, tt.anchorRel)
-			stencilsDir := newTestStencilsDir(t)
-			specsDir := newTestSpecsDir(t)
-			if !filepath.IsAbs(specsDir) {
-				t.Fatalf("newTestSpecsDir(t) = %q; want an absolute path -- a deployed spec sits outside the agent's own worktree, so only an absolute spelling is reachable", specsDir)
-			}
-			cfg := planTableConfig(tt.lenses)
-			dirs := configengine.Dirs{Anchor: layout.AnchorPath()}
+	return resolved
+}
 
-			table, err := PlanTable(layout, dirs, stencilsDir, specsDir, cfg, reg, "none", false, nil)
-			if err != nil {
-				t.Fatalf("PlanTable(...) = _, %v; want nil error", err)
-			}
-			if err := table.Validate(stencilsDir, ""); err != nil {
-				t.Fatalf("table.Validate() = %v; want nil", err)
-			}
-			if got, want := table.Values["relevant_path"], DiscussionRelevant(layout); got != want {
-				t.Errorf("table.Values[\"relevant_path\"] = %q; want %q", got, want)
-			}
-			if len(table.Seats) != 1 {
-				t.Fatalf("table has %d seats; want the lead alone", len(table.Seats))
-			}
+func requireHolds(t *testing.T, what, text string, wants ...string) {
+	t.Helper()
+	for _, want := range wants {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s = %q; want it to hold %q", what, text, want)
+		}
+	}
+}
 
-			lead := table.Chair()
-			if role := seatengine.SeatRole(table.RolePrefix, lead.Name); lead.Name != "" || role != "plan" {
-				t.Errorf("lead name %q and role %q; want no name and the role %q", lead.Name, role, "plan")
-			}
-			if lead.Engine != "claude" || lead.Model != "opus" || lead.Effort != "high" || lead.Version != "" {
-				t.Errorf("lead engine/model/effort/version = %q/%q/%q/%q; want claude/opus/high/none", lead.Engine, lead.Model, lead.Effort, lead.Version)
-			}
-			if want := []string{wantOverview(layout)}; !slices.Equal(lead.Outputs, want) {
-				t.Errorf("lead outputs = %v; want the overview %v", lead.Outputs, want)
-			}
-			if lead.ConfigRole != agentconfig.RolePlan || len(lead.Skills) != 0 {
-				t.Errorf("lead config role/skills = %q/%v; want %q and no skills", lead.ConfigRole, lead.Skills, agentconfig.RolePlan)
-			}
-			if table.Segment != segmentcolor.Plan {
-				t.Errorf("table segment = %q; want %q", table.Segment, segmentcolor.Plan)
-			}
-			if table.Timeout != 120*time.Minute {
-				t.Errorf("table timeout = %s; want 2h0m0s", table.Timeout)
-			}
-			if table.Interactive {
-				t.Error("table interactive = true; want false")
-			}
-			if lead.ForkSubagents != tt.wantForks {
-				t.Errorf("lead ForkSubagents = %v; want %v", lead.ForkSubagents, tt.wantForks)
-			}
-			if want := (shuttleengine.ModelKey{Module: "arras", Key: "plan.model"}); lead.ModelKey != want {
-				t.Errorf("lead ModelKey = %+v; want %+v", lead.ModelKey, want)
-			}
-			if gotWake := slices.Contains(lead.Requires, shuttleengine.RequirementBackgroundWake); gotWake != (tt.lenses != "") {
-				t.Errorf("lead requires background-wake = %v (Requires %v); want exactly when lenses are set (%q)", gotWake, lead.Requires, tt.lenses)
-			}
+func requireLacks(t *testing.T, what, text string, unwanted ...string) {
+	t.Helper()
+	for _, fragment := range unwanted {
+		if strings.Contains(text, fragment) {
+			t.Errorf("%s = %q; want it without %q", what, text, fragment)
+		}
+	}
+}
 
-			prompts, err := seatengine.Prompts(discussionTableGeometry(layout, stencilsDir), table)
-			if err != nil {
-				t.Fatalf("seatengine.Prompts() = _, %v; want nil error", err)
-			}
-			prompt := prompts[""]
+// requireOrder fails the test unless text holds every marker, each after the one before it.
+func requireOrder(t *testing.T, text string, markers ...string) {
+	t.Helper()
+	at := 0
+	for _, marker := range markers {
+		next := strings.Index(text[at:], marker)
+		if next < 0 {
+			t.Fatalf("text lacks %q after offset %d; want %q in order:\n%s", marker, at, markers, text)
+		}
+		at += next
+	}
+}
 
-			wantPlanDir := filepath.Join(layout.AnchorPath(), lymdirs.LymDirName, planparser.PlanDirName)
-			for _, want := range []string{"`ly:orch`", DiscussionDecisionRecord(layout), planparser.PlanDir(layout.AnchorPath()), planparser.PlanOverview(layout.AnchorPath()), wantPlanDir, specsDir, `model: "haiku"`} {
-				if !strings.Contains(prompt, want) {
-					t.Errorf("lead prompt does not contain %q", want)
-				}
-			}
-			if tt.anchorRel != "" {
-				wrongPlanDir := filepath.Join(layout.WorktreePath(), lymdirs.LymDirName, planparser.PlanDirName)
-				if strings.Contains(prompt, wrongPlanDir) {
-					t.Errorf("lead prompt contains the WorktreePath()-rooted plan dir %q; want only the AnchorPath()-rooted one", wrongPlanDir)
-				}
-			}
-			if strings.Contains(prompt, "{{") {
-				t.Error("lead prompt contains a leftover \"{{\" marker; want every marker filled")
-			}
-			if strings.Contains(prompt, "support-log.md") || strings.Contains(prompt, DiscussionSupportLog(layout)) {
-				t.Error("lead prompt names the support log; the Plan producer must never read it")
-			}
-			if has := strings.Contains(prompt, "## Lens review by forks"); has != tt.wantForks {
-				t.Errorf("lead prompt carries the twill block = %v; want %v", has, tt.wantForks)
-			}
+// requireLenses fails the test unless prompt lists wantLenses in order and no other lens of dropped.
+func requireLenses(t *testing.T, prompt string, wantLenses, dropped []string) {
+	t.Helper()
+	entries := make([]string, len(wantLenses))
+	for i, lens := range wantLenses {
+		entries[i] = "- " + lens + ": "
+	}
+	requireOrder(t, prompt, entries...)
+	for _, lens := range dropped {
+		if !slices.Contains(wantLenses, lens) {
+			requireLacks(t, "lead prompt", prompt, "- "+lens+": ")
+		}
+	}
+}
+
+func requireUnderAnchor(t *testing.T, layout *lymcwd.Location, path string) {
+	t.Helper()
+	if !strings.HasPrefix(path, layout.AnchorPath()+string(filepath.Separator)) {
+		t.Errorf("path %q; want it under the anchor %q", path, layout.AnchorPath())
+	}
+}
+
+// unboundedAskOperator reports whether a sentence of prompt says to ask the operator with no prohibition word.
+func unboundedAskOperator(prompt string) bool {
+	for _, sentence := range strings.FieldsFunc(strings.ToLower(prompt), func(r rune) bool { return r == '.' || r == '\n' }) {
+		asks := strings.Contains(sentence, "ask the operator") || strings.Contains(sentence, "ask the user")
+		bound := slices.ContainsFunc([]string{"do not", "don't", "never", "must not", "may not", "before"}, func(word string) bool {
+			return strings.Contains(sentence, word)
 		})
+		if asks && !bound {
+			return true
+		}
 	}
+	return false
+}
 
-	t.Run("PATTERN.md is read from the anchor, then from the worktree root", func(t *testing.T) {
-		t.Parallel()
-		tests := []struct {
-			name      string
-			anchorRel string
-			// patternAt is "worktree", "anchor" or "" for no PATTERN.md.
-			patternAt     string
-			wantDirective bool
-		}{
-			{"PATTERN.md at the worktree root", "", "worktree", true},
-			{"PATTERN.md at the worktree root of an anchored location", "backend", "worktree", true},
-			{"PATTERN.md under the anchor path alone is read", "backend", "anchor", true},
-			{"no PATTERN.md renders cleanly", "", "", false},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				layout := planTableLayout(t, tt.anchorRel)
-				switch tt.patternAt {
-				case "worktree":
-					writeTestPattern(t, layout.WorktreePath())
-				case "anchor":
-					writeTestPattern(t, layout.AnchorPath())
-				}
-				stencilsDir := newTestStencilsDir(t)
+// requireCodexForkWording fails the test unless the lens-fork wording of prompt is Codex's:
+// it spawns and waits through spawn_agent and wait_agent, and names no Claude fork spawn or fork wait.
+func requireCodexForkWording(t *testing.T, prompt string) {
+	t.Helper()
+	requireHolds(t, "codex lead prompt", prompt, "spawn_agent", "wait_agent")
+	requireLacks(t, "codex lead prompt", prompt, `subagent_type: "fork"`, "lym shuttle await-forks")
+}
 
-				table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, newTestSpecsDir(t), planTableConfig(""), reg, "none", false, nil)
-				if err != nil {
-					t.Fatalf("PlanTable(...) = _, %v; want nil error", err)
-				}
-				prompts, err := seatengine.Prompts(discussionTableGeometry(layout, stencilsDir), table)
-				if err != nil {
-					t.Fatalf("seatengine.Prompts() = _, %v; want nil error", err)
-				}
-				prompt := prompts[""]
+// fragmentText returns the named depth fragment under stencilsDir, stripped of its leading comment and padding.
+func fragmentText(t *testing.T, stencilsDir, name string) string {
+	t.Helper()
+	body, err := stencilstore.Read(stencilsDir, name)
+	if err != nil {
+		t.Fatalf("stencilstore.Read(%q) = _, %v; want nil error", name, err)
+	}
+	return strings.TrimSpace(stencil.StripLeadingComment(string(body)))
+}
 
-				if !strings.Contains(prompt, "Edit or Write") {
-					t.Errorf("lead prompt lacks the edit directive's \"Edit or Write\" sentence: %q", prompt)
-				}
-				directiveIdx := strings.Index(prompt, "## Constraints")
-				if tt.wantDirective {
-					if stepIdx := strings.Index(prompt, "## Step 1"); directiveIdx == -1 || stepIdx == -1 || directiveIdx >= stepIdx {
-						t.Errorf("pattern_directive (idx %d) does not precede ## Step 1 (idx %d) in prompt: %q", directiveIdx, stepIdx, prompt)
-					}
-					return
-				}
-				if directiveIdx != -1 {
-					t.Errorf("lead prompt contains a ## Constraints heading with no PATTERN.md at the anchor or the worktree root: %q", prompt)
-				}
-				// Two adjacent empty optional markers (pattern_directive, friction_directive) leave one more blank line.
-				if strings.Contains(prompt, "\n\n\n\n\n") {
-					t.Errorf("lead prompt contains a stray blank-line block: %q", prompt)
-				}
-			})
-		}
-	})
-
-	t.Run("a declared PATTERN change reaches the lead's pattern_directive, and a malformed section fails the table", func(t *testing.T) {
-		t.Parallel()
-		for _, malformed := range []bool{false, true} {
-			layout := planTableLayout(t, "")
-			body := declaredBullet
-			if malformed {
-				body = malformedDeclaredBullet
-			}
-			writeDeclaredPatternRecord(t, layout, body)
-
-			table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, newTestStencilsDir(t), newTestSpecsDir(t), planTableConfig(""), reg, "none", false, nil)
-			if malformed {
-				if err == nil || !strings.Contains(err.Error(), "lym loom validate-discussion") {
-					t.Errorf("PlanTable(malformed section) = _, %v; want an error naming lym loom validate-discussion", err)
-				}
-				continue
-			}
-			if err != nil {
-				t.Fatalf("PlanTable(declared section) = _, %v; want nil error", err)
-			}
-			if !strings.Contains(table.Values["pattern_directive"], declaredBullet) {
-				t.Errorf("pattern_directive = %q; want it to carry %q", table.Values["pattern_directive"], declaredBullet)
-			}
-		}
-	})
-
-	t.Run("the friction note path reaches the lead prompt, and an off friction renders nothing", func(t *testing.T) {
-		t.Parallel()
-		layout := planTableLayout(t, "")
-		stencilsDir := newTestStencilsDir(t)
-		notePath := friction.NotePath(LoomFrictionDir(layout), "Plan-Write")
-		if notePath == "" {
-			t.Fatal("friction.NotePath(LoomFrictionDir(layout), \"Plan-Write\") = \"\"; want a resolved path")
-		}
-		for _, enabled := range []bool{true, false} {
-			cfg := planTableConfig("")
-			if enabled {
-				cfg.Friction.Model = "sonnet[medium]"
-			}
-			table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, newTestSpecsDir(t), cfg, reg, "none", false, nil)
-			if err != nil {
-				t.Fatalf("PlanTable(friction=%v) = _, %v; want nil error", enabled, err)
-			}
-			prompts, err := seatengine.Prompts(discussionTableGeometry(layout, stencilsDir), table)
-			if err != nil {
-				t.Fatalf("seatengine.Prompts(friction=%v) = _, %v; want nil error", enabled, err)
-			}
-			if has := strings.Contains(prompts[""], notePath); has != enabled {
-				t.Errorf("lead prompt carries the friction note path = %v; want %v", has, enabled)
-			}
-			if !enabled && strings.Contains(prompts[""], "Friction note") {
-				t.Error("lead prompt contains friction directive content with friction off; want none")
-			}
-		}
-	})
-
-	t.Run("a friction directive stencil that cannot be read does not fail the table", func(t *testing.T) {
-		t.Parallel()
-		layout := planTableLayout(t, "")
-		stencilsDir := newMinimalStencilsDir(t)
-		cfg := planTableConfig("")
-		cfg.Friction.Model = "sonnet[medium]"
-
-		table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, newTestSpecsDir(t), cfg, reg, "none", false, nil)
-		if err != nil {
-			t.Fatalf("PlanTable(...) = _, %v; want nil error", err)
-		}
-		if _, err := seatengine.Prompts(discussionTableGeometry(layout, stencilsDir), table); err != nil {
-			t.Fatalf("seatengine.Prompts() = _, %v; want every prompt composed", err)
-		}
-	})
-
-	// A fixer clearing the plan gate drops the validator loop from the prompt:
-	// the self-check step's command block, the spawn point's validator clause and the closing step.
-	// The dispute-evidence phrase naming the validator's output stays in both.
-	t.Run("fixer on", func(t *testing.T) {
-		t.Parallel()
-		loopLines := []string{"```bash\nlym loom validate-plan\n```", "`lym loom validate-plan` passes per", "again until it passes"}
-		for _, fixerOn := range []bool{false, true} {
-			t.Run(fmt.Sprintf("fixerOn=%v", fixerOn), func(t *testing.T) {
-				t.Parallel()
-				layout := planTableLayout(t, "")
-				stencilsDir := newTestStencilsDir(t)
-
-				table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, newTestSpecsDir(t), planTableConfig(templatePlanFan), reg, "none", fixerOn, nil)
-				if err != nil {
-					t.Fatalf("PlanTable(fixerOn=%v) = _, %v; want nil error", fixerOn, err)
-				}
-				prompts, err := seatengine.Prompts(discussionTableGeometry(layout, stencilsDir), table)
-				if err != nil {
-					t.Fatalf("seatengine.Prompts() = _, %v; want nil error", err)
-				}
-				prompt := prompts[""]
-
-				for _, line := range loopLines {
-					if has := strings.Contains(prompt, line); has == fixerOn {
-						t.Errorf("prompt carries %q = %v; want it exactly when the fixer is off", line, has)
-					}
-				}
-				if has := strings.Contains(prompt, "Run no validator yourself"); has != fixerOn {
-					t.Errorf("prompt carries the gated self-check step = %v; want %v", has, fixerOn)
-				}
-				if want := "or the `lym loom validate-plan` output"; !strings.Contains(prompt, want) {
-					t.Errorf("prompt lacks the dispute-evidence phrase %q", want)
-				}
-			})
-		}
-	})
-
-	t.Run("the snapshot directories reach the lead prompt as design context, and none render nothing", func(t *testing.T) {
-		t.Parallel()
-		layout := planTableLayout(t, "")
-		stencilsDir := newTestStencilsDir(t)
-		snapshotDir := AheadSnapshotDir(AheadSnapshotsDir(layout), "dependency")
-		for _, snapshots := range [][]string{{snapshotDir}, nil} {
-			table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, newTestSpecsDir(t), planTableConfig(""), reg, "none", false, snapshots)
-			if err != nil {
-				t.Fatalf("PlanTable(snapshots %v) = _, %v; want nil error", snapshots, err)
-			}
-			prompts, err := seatengine.Prompts(discussionTableGeometry(layout, stencilsDir), table)
-			if err != nil {
-				t.Fatalf("seatengine.Prompts(snapshots %v) = _, %v; want nil error", snapshots, err)
-			}
-			prompt := prompts[""]
-			bullet := "- `" + snapshotDir + "`"
-			if has := strings.Contains(prompt, bullet); has != (snapshots != nil) {
-				t.Errorf("lead prompt with snapshots %v carries %q = %v; want %v", snapshots, bullet, has, snapshots != nil)
-			}
-			if strings.Contains(prompt, "{{") {
-				t.Errorf("lead prompt with snapshots %v holds a leftover \"{{\" marker; want every marker filled", snapshots)
-			}
-		}
-	})
-
-	t.Run("lens review", func(t *testing.T) {
-		t.Parallel()
-		lensesConfig, err := lenses.Load(configengine.Dirs{Anchor: t.TempDir()})
-		if err != nil {
-			t.Fatalf("lenses.Load(dir without _lym) = _, %v; want nil error", err)
-		}
-		templateFan, err := lenses.ResolveFan(lensesConfig, templatePlanFan)
-		if err != nil {
-			t.Fatalf("ResolveFan(template config, %q) = _, %v; want nil error", templatePlanFan, err)
-		}
-		tests := []struct {
-			name       string
-			lensesYAML string
-			wantLenses []string
-		}{
-			{name: "template fan without lenses.yaml", wantLenses: lensNames(templateFan)},
-			{name: "lenses.yaml redefines the fan", lensesYAML: "fans:\n  twill-plan: [generic]\n", wantLenses: []string{"generic"}},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				layout := planTableLayout(t, "")
-				if tt.lensesYAML != "" {
-					writeLensesYAML(t, layout, tt.lensesYAML)
-				}
-				stencilsDir := newTestStencilsDir(t)
-				specsDir := newTestSpecsDir(t)
-
-				table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, specsDir, planTableConfig(templatePlanFan), reg, "none", false, nil)
-				if err != nil {
-					t.Fatalf("PlanTable(twill) = _, %v; want nil error", err)
-				}
-				prompts, err := seatengine.Prompts(discussionTableGeometry(layout, stencilsDir), table)
-				if err != nil {
-					t.Fatalf("seatengine.Prompts() = _, %v; want nil error", err)
-				}
-				prompt := prompts[""]
-				if !table.Chair().ForkSubagents {
-					t.Error("PlanTable(twill) lead ForkSubagents = false; want true")
-				}
-
-				at := 0
-				for _, lens := range tt.wantLenses {
-					next := strings.Index(prompt[at:], "- "+lens+": ")
-					if next < 0 {
-						t.Fatalf("twill lead prompt lacks lens %q after offset %d; want the lenses %v in order", lens, at, tt.wantLenses)
-					}
-					at += next
-				}
-				if tt.lensesYAML != "" {
-					for _, dropped := range templateFan {
-						if strings.Contains(prompt, "- "+dropped.Name+": ") {
-							t.Errorf("twill lead prompt carries lens %q; want only the lenses.yaml fan %v", dropped.Name, tt.wantLenses)
-						}
-					}
-				}
-
-				for _, want := range []string{
-					stencilstore.Path(stencilsDir, "loom-rubric-plan-review"),
-					filepath.Join(planparser.PlanDir(layout.AnchorPath()), planparser.LensReviewFileName),
-					"`lym loom validate-plan --lens-review`",
-					"`Step 2`",
-					"`lym loom validate-plan` per `Step 5`",
-					"`" + planparser.PlanOverview(layout.AnchorPath()) + "` last",
-					"every file in `" + planparser.PlanDir(layout.AnchorPath()) + "`",
-					"Report defects only, never a passed check.",
-					"The evidence is cited text opened in this session, and what it shows against the finding.",
-					"A dispute's evidence is a `path:line` or glyph, a `PATTERN` entry, a test or caller the change would break, or the `lym loom validate-plan` output.",
-					planTwillSeverityRule,
-					"verbatim to `" + lensreport.PathPattern(filepath.Join(planparser.PlanDir(layout.AnchorPath()), planparser.LensReviewFileName)) + "`",
-					"`" + stencilstore.Path(specsDir, lensreport.SpecName) + "` defines",
-				} {
-					if !strings.Contains(prompt, want) {
-						t.Errorf("twill lead prompt lacks %q", want)
-					}
-				}
-				for _, line := range strings.Split(planTwillSpawnPoint, "\n") {
-					if !strings.Contains(prompt, line) {
-						t.Errorf("twill lead prompt lacks the spawn point line %q", line)
-					}
-				}
-				if strings.Contains(prompt, "died before its lens spawn call") {
-					t.Error("twill lead prompt carries \"died before its lens spawn call\"; want the fork0 part instead of the relaunch part")
-				}
-
-				markerAt := 0
-				for _, marker := range []string{"## Step 2", "## Lens review by forks", "Spawn one fork, fork0", "## Step 3"} {
-					next := strings.Index(prompt[markerAt:], marker)
-					if next < 0 {
-						t.Fatalf("twill lead prompt lacks %q after offset %d; want Step 2, the lens review, fork0's spawn and Step 3 in order", marker, markerAt)
-					}
-					markerAt += next
-				}
-			})
-		}
-	})
-
-	t.Run("a codex lead gets the twill directive worded for codex", func(t *testing.T) {
-		t.Parallel()
-		layout := planTableLayout(t, "")
-		stencilsDir := newTestStencilsDir(t)
-		cfg := planTableConfig(templatePlanFan)
-		cfg.Plan.Model = "sol"
-
-		table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, newTestSpecsDir(t), cfg, reg, "none", false, nil)
-		if err != nil {
-			t.Fatalf("PlanTable(Plan.Model=%q) = _, %v; want nil error", cfg.Plan.Model, err)
-		}
-		prompts, err := seatengine.Prompts(discussionTableGeometry(layout, stencilsDir), table)
-		if err != nil {
-			t.Fatalf("seatengine.Prompts() = _, %v; want nil error", err)
-		}
-		requireCodexForkWording(t, prompts[""])
-	})
-
-	t.Run("the gate tiers reach the lead prompt", func(t *testing.T) {
-		t.Parallel()
-		tests := []struct {
-			name  string
-			tiers string
-			// want is the text the prompt must hold; wantNone says the tier sentence is followed directly by none.
-			want     string
-			wantNone bool
-		}{
-			{name: "tier lines render verbatim", tiers: "- tier1: unit tests of {{.x}}\n- gate card: [1]", want: "- tier1: unit tests of {{.x}}\n- gate card: [1]"},
-			{name: "no tiers render none", tiers: "none", wantNone: true},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				layout := planTableLayout(t, "")
-				stencilsDir := newTestStencilsDir(t)
-
-				table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, newTestSpecsDir(t), planTableConfig(""), reg, tt.tiers, false, nil)
-				if err != nil {
-					t.Fatalf("PlanTable(...) = _, %v; want nil error", err)
-				}
-				prompts, err := seatengine.Prompts(discussionTableGeometry(layout, stencilsDir), table)
-				if err != nil {
-					t.Fatalf("seatengine.Prompts() = _, %v; want nil error", err)
-				}
-				prompt := prompts[""]
-
-				if tt.wantNone {
-					if !strings.Contains(prompt, "gate lists follow:\nnone\n") {
-						t.Error("lead prompt lacks none directly after the tier sentence; want a hub without tiers rendered as none")
-					}
-					if strings.Contains(prompt, "\n- \n") {
-						t.Error("lead prompt holds a \"- \" line with empty content; want none instead")
-					}
-					return
-				}
-				if !strings.Contains(prompt, tt.want) {
-					t.Errorf("lead prompt lacks %q; want the tier lines verbatim", tt.want)
-				}
-			})
-		}
-	})
-
-	t.Run("refusals", func(t *testing.T) {
-		t.Parallel()
-		tests := []struct {
-			name string
-			plan string
-			// lenses is the arras.plan.lenses value.
-			lenses        string
-			removeStencil bool
-			// lensesYAML, when non-empty, is planted as the anchor's lenses.yaml.
-			lensesYAML   string
-			wantErrNames []string
-		}{
-			{name: "unparsable plan model-spec", plan: "opus[effort", wantErrNames: []string{"plan role model-spec"}},
-			{name: "missing stencil", plan: "opus[effort=high]", removeStencil: true, wantErrNames: []string{"loom-template-plan"}},
-			{name: "lens fan with a lenses.yaml that does not parse", plan: "opus[effort=high]", lenses: templatePlanFan, lensesYAML: "fans: [unterminated\n", wantErrNames: []string{"plan.lenses", "twill-plan", "lenses.yaml", `set the key to ""`}},
-			{name: "lens fan naming an undefined lens", plan: "opus[effort=high]", lenses: templatePlanFan, lensesYAML: "fans:\n  twill-plan:\n    - no-such-lens\n", wantErrNames: []string{"plan.lenses", "twill-plan", "no-such-lens", "lenses.yaml", `set the key to ""`}},
-			{name: "lens fan missing from lenses.yaml and the template", plan: "opus[effort=high]", lenses: "no-such-fan", wantErrNames: []string{"plan.lenses", "no-such-fan", "lenses.yaml", "define the fan and its lenses in lenses.yaml", `set the key to ""`}},
-			{name: "lens fan with no lenses", plan: "opus[effort=high]", lenses: templatePlanFan, lensesYAML: "fans:\n  twill-plan: []\n", wantErrNames: []string{"plan.lenses", "twill-plan", "lenses.yaml", `set the key to ""`}},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				layout := planTableLayout(t, "")
-				if tt.lensesYAML != "" {
-					writeLensesYAML(t, layout, tt.lensesYAML)
-				}
-				stencilsDir := newTestStencilsDir(t)
-				if tt.removeStencil {
-					stencilkit.Remove(t, stencilsDir, planStencil)
-				}
-				cfg := planTableConfig(tt.lenses)
-				cfg.Plan.Model = tt.plan
-
-				// A missing stencil is the seat engine's refusal: the table builder reads none, and Validate reads every seat's.
-				table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, newTestSpecsDir(t), cfg, reg, "none", false, nil)
-				if err == nil {
-					err = table.Validate(stencilsDir, "")
-				}
-				if err == nil {
-					t.Fatalf("PlanTable(Plan=%q) and its Validate = nil; want a refusal", tt.plan)
-				}
-				for _, want := range tt.wantErrNames {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("PlanTable(Plan=%q) error = %q; want it to name %q", tt.plan, err.Error(), want)
-					}
-				}
-			})
-		}
-	})
+// writeSeatFile writes content at path, creating its directory.
+func writeSeatFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(path), err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
+	}
 }
 
 // writeTestPattern writes a minimal PATTERN.md into dir.
 func writeTestPattern(t *testing.T, dir string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, "PATTERN.md"), []byte("# PATTERN\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile(PATTERN.md) = %v; want nil", err)
-	}
+	writeSeatFile(t, filepath.Join(dir, "PATTERN.md"), "# PATTERN\n")
 }
 
 // declaredBullet is the one declared PATTERN change the record planted by writeDeclaredPatternRecord holds.
@@ -580,20 +1314,13 @@ const declaredBullet = "- `PATTERN-example-entry` — adds: the new rule text"
 func writeDeclaredPatternRecord(t *testing.T, layout *lymcwd.Location, body string) {
 	t.Helper()
 	writeTestPattern(t, layout.WorktreePath())
-	record := DiscussionDecisionRecord(layout)
-	if err := os.MkdirAll(filepath.Dir(record), 0o755); err != nil {
-		t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(record), err)
-	}
-	if err := os.WriteFile(record, []byte("# Record\n\n## PATTERN changes\n\n"+body+"\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile(decision record) = %v; want nil", err)
-	}
+	writeSeatFile(t, DiscussionDecisionRecord(layout), "# Record\n\n## PATTERN changes\n\n"+body+"\n")
 }
 
 // malformedDeclaredBullet is a PATTERN changes bullet with an unknown action.
 const malformedDeclaredBullet = "- `PATTERN-example-entry` — frobnicates: nothing"
 
-// newTestSpecsDir returns a real, empty directory to pass as the specsDir argument of `PlanTable`.
-// It must be a real directory, not an empty string:
+// newTestSpecsDir returns a real, empty directory to pass as the specsDir argument of a table builder.
 // specs_dir is a required marker, so an empty value fails the table's validation.
 func newTestSpecsDir(t *testing.T) string {
 	t.Helper()

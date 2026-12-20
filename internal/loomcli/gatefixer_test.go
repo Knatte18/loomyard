@@ -107,9 +107,16 @@ func TestWriterFixerOn(t *testing.T) {
 	}
 }
 
+// TestRowVisitDir covers where a row visit's fixer records live:
+// the kept directory the run's archive keeps, and the visit directory a status history names.
 func TestRowVisitDir(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+
+	location := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
+	if got, want := gateFixerRecordsDir(location), filepath.Join(location.AnchorPath(), "_lym", "kept", "gatefix"); got != want {
+		t.Errorf("gateFixerRecordsDir() = %q; want %q, the kept directory the run's archive keeps", got, want)
+	}
 
 	in := testGateFixerInputs(t)
 	writeStatus := func(history ...shedengine.HistoryEntry) {
@@ -161,17 +168,6 @@ func TestRowVisitDir(t *testing.T) {
 	}
 	if got, want := visitDir(), filepath.Join(in.legacyRecordsDir, "Darn-Write-3-0"); got != want {
 		t.Errorf("rowVisitDir() over a visit an earlier build left under the scratch directory = %q; want %q, so its live fixer is found", got, want)
-	}
-}
-
-func TestGateFixerRecordsDir(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	location := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
-	want := filepath.Join(location.AnchorPath(), "_lym", "kept", "gatefix")
-	if got := gateFixerRecordsDir(location); got != want {
-		t.Errorf("gateFixerRecordsDir() = %q; want %q, the kept directory the run's archive keeps", got, want)
 	}
 }
 

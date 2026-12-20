@@ -48,18 +48,6 @@ func upsertBoardEntry(t *testing.T, loc *lymcwd.Location, slug string, record []
 	}
 }
 
-// writeRunStatus writes status as loc's self-run status file.
-func writeRunStatus(t *testing.T, loc *lymcwd.Location, status shedengine.Status) {
-	t.Helper()
-	lockPath := shedrun.StatusLock(loc, shedrun.SelfRunID)
-	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
-		t.Fatalf("create the status lock directory: %v", err)
-	}
-	if err := state.WriteJSON(shedrun.StatusFile(loc, shedrun.SelfRunID), lockPath, status); err != nil {
-		t.Fatalf("write the run status: %v", err)
-	}
-}
-
 // readRunStatus reads loc's self-run status file, failing the test when it is absent.
 func readRunStatus(t *testing.T, loc *lymcwd.Location) shedengine.Status {
 	t.Helper()
@@ -68,20 +56,6 @@ func readRunStatus(t *testing.T, loc *lymcwd.Location) shedengine.Status {
 		t.Fatalf("read the run status: found=%v err=%v", found, err)
 	}
 	return status
-}
-
-// writeStatusFile writes content at loom's own status path for location, creating the directory the first call needs.
-// It goes through shedrun's own accessor rather than a hand-built join,
-// so the test commits exactly the path the seam's own pathspec names.
-func writeStatusFile(t *testing.T, location *lymcwd.Location, content string) {
-	t.Helper()
-	path := shedrun.StatusFile(location, shedrun.SelfRunID)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("MkdirAll(%s) error = %v; want nil", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, []byte(content+"\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile(%s) error = %v; want nil", path, err)
-	}
 }
 
 // startForeignMergeInRecords leaves a live MERGE_HEAD in the records sibling by running plain git there.

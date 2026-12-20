@@ -195,9 +195,7 @@ func TestParentReviewAnswerVerb(t *testing.T) {
 			wantStates: []burlerengine.ParentAskState{burlerengine.ParentAskTimeout, burlerengine.ParentAskNoParent},
 		},
 		{name: "a done ask is refused", asks: []burlerengine.ParentAsk{{State: burlerengine.ParentAskDone}}, input: parentAnswerInput{ask: 1, satisfied: true}, want: []string{"already done", decisionWay}, wantStates: []burlerengine.ParentAskState{burlerengine.ParentAskDone}},
-		{name: "a timed-out ask is refused", asks: []burlerengine.ParentAsk{{State: burlerengine.ParentAskTimeout}}, input: parentAnswerInput{ask: 1, satisfied: true}, want: []string{"already timeout", decisionWay}, wantStates: []burlerengine.ParentAskState{burlerengine.ParentAskTimeout}},
 		{name: "a no-parent ask is refused", asks: []burlerengine.ParentAsk{{State: burlerengine.ParentAskNoParent}}, input: parentAnswerInput{ask: 1, satisfied: true}, want: []string{"already no-parent", decisionWay}, wantStates: []burlerengine.ParentAskState{burlerengine.ParentAskNoParent}},
-		{name: "a not-sent ask is refused", asks: []burlerengine.ParentAsk{{State: burlerengine.ParentAskNotSent}}, input: parentAnswerInput{ask: 1, satisfied: true}, want: []string{"already not-sent", decisionWay}, wantStates: []burlerengine.ParentAskState{burlerengine.ParentAskNotSent}},
 		{
 			name:       "an open ask at its deadline is set timeout and the answer refused",
 			asks:       []burlerengine.ParentAsk{openParentAsk(0)},

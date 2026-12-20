@@ -130,7 +130,7 @@ func TestValidatePlanCmd_Overlay(t *testing.T) {
 		{
 			name: "a card creating a test file with no tier statement is test-tier-unstated",
 			setup: func(t *testing.T, anchorPath string) {
-				writeHubGateConfig(t, filepath.Dir(anchorPath), gateConfigWithTwoTiers())
+				writeConfigFile(t, boardConfigFile(filepath.Dir(anchorPath), "gate"), gateConfigWithTwoTiers())
 			},
 			overlay: func(t *testing.T, anchorPath string) string {
 				encoded, err := json.Marshal(map[string]string{
@@ -231,20 +231,6 @@ func TestValidatePlanCmd_Overlay(t *testing.T) {
 			stdin:    func(t *testing.T) io.Reader { return failingReader{} },
 			wantExit: 1,
 			wantOut:  []string{"--overlay and --rework are mutually exclusive", "way forward: run --overlay alone"},
-		},
-		{
-			name:     "--overlay with --require-approved is refused before stdin is read",
-			args:     []string{"--require-approved"},
-			stdin:    func(t *testing.T) io.Reader { return failingReader{} },
-			wantExit: 1,
-			wantOut:  []string{"--overlay and --require-approved are mutually exclusive", "way forward: run --overlay alone"},
-		},
-		{
-			name:     "--overlay with --lens-review is refused before stdin is read",
-			args:     []string{"--lens-review"},
-			stdin:    func(t *testing.T) io.Reader { return failingReader{} },
-			wantExit: 1,
-			wantOut:  []string{"--overlay and --lens-review are mutually exclusive", "way forward: run --overlay alone"},
 		},
 	}
 

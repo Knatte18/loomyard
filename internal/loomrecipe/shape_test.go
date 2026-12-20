@@ -1,62 +1,19 @@
-// shape_test.go holds the package's one row table and the tests of the list New builds.
-// They cover the real Publish/Finalize swap and told-field threading.
-// They also cover a missing-Landing-closure construction failure and the routing-graph guard.
+// shape_test.go holds the told-field threading test of the list New builds,
+// and the producer types the expected row tables read.
 
 package loomrecipe
 
 import (
-	"context"
-	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
-	"time"
 
-	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/driftengine"
-	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomshed"
-	"github.com/Knatte18/loomyard/internal/preflightshed"
-	"github.com/Knatte18/loomyard/internal/shedadapters"
-	"github.com/Knatte18/loomyard/internal/shedbuild"
-	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrecipe"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/testkit/envkit"
-	"github.com/Knatte18/loomyard/internal/testkit/shedcheckkit"
-	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
-// wantProducerRow is one expected row of the producer table: its name, engine and concrete producer type.
-// The engine is recorded here because a producer definition cannot derive it.
-// producerType is the expected concrete Producer type, read via reflect.TypeOf.
-type wantProducerRow struct {
-	name         string
-	engine       string
-	producerType reflect.Type
-}
-
-// rowEngines maps each expected row's name to its backing engine name.
-func rowEngines() map[string]string {
-	engines := make(map[string]string, len(wantProducerTable))
-	for _, row := range wantProducerTable {
-		engines[row.name] = row.engine
-	}
-	return engines
-}
-
 var (
-	bouncerType      = reflect.TypeOf(&shedadapters.Bouncer{})
-	burlerReviewType = reflect.TypeOf(&shedadapters.BurlerReviewProducer{})
-	burlerFixType    = reflect.TypeOf(&shedadapters.BurlerFixProducer{})
-
-	driftBaselineType = reflect.TypeOf(&driftengine.DriftBaseline{})
-	driftAwaitType    = reflect.TypeOf(&driftengine.DriftAwait{})
-	driftExpectType   = reflect.TypeOf(&driftengine.DriftExpect{})
-	driftVerifyType   = reflect.TypeOf(&driftengine.DriftVerify{})
-
 	dependencyAwaitType = reflect.TypeOf(loomshed.NewDependencyAwait("", "", loomshed.DependencyAwaitDeps{}))
 )
 
@@ -72,67 +29,6 @@ func blockProducerType() reflect.Type {
 		panic(err)
 	}
 	return reflect.TypeOf(p)
-}
-
-var wantProducerTable = []wantProducerRow{
-	{loomshed.NameMotif, shedrecipe.EngineBlock, blockProducerType()},
-	{loomshed.NameDiscussionWrite, "DiscussionWrite", reflect.TypeOf(loomshed.NewDiscussionWrite("", nil, nil))},
-	{loomshed.NameDiscussionBouncer, "Bouncer", bouncerType},
-	{loomshed.NameDiscussionBurlerReview, "BurlerReview", burlerReviewType},
-	{loomshed.NameDiscussionBurlerFix, "BurlerFix", burlerFixType},
-	{loomshed.NameArras, shedrecipe.EngineBlock, blockProducerType()},
-	{loomshed.NamePreflight, "Preflight", reflect.TypeOf(preflightshed.NewPreflightWithChecks("", "", preflightshed.Checks{}))},
-	{loomshed.NameRecordSeed, shedrecipe.LoomSeedEngine, reflect.TypeOf(loomshed.NewRecordSeed("", loomshed.RecordSeedDeps{}))},
-	{loomshed.NameAheadCheck, "AheadCheck", reflect.TypeOf(loomshed.NewAheadCheck("", nil, loomshed.AheadCheckDeps{}))},
-	{loomshed.NameAheadAwait, "DependencyAwait", dependencyAwaitType},
-	{loomshed.NameDriftBaseline, "DriftBaseline", driftBaselineType},
-	{loomshed.NamePartsWrite, "PartsWrite", reflect.TypeOf(loomshed.NewPlanWrite("", nil, nil))},
-	{loomshed.NamePartsPlanWrite, "PartsPlanWrite", reflect.TypeOf(loomshed.NewPlanWrite("", nil, nil))},
-	{loomshed.NamePlanWrite, "PlanWrite", reflect.TypeOf(loomshed.NewPlanWrite("", nil, nil))},
-	{loomshed.NamePlanBouncer, "Bouncer", bouncerType},
-	{loomshed.NamePlanBurlerReview, "BurlerReview", burlerReviewType},
-	{loomshed.NamePlanBurlerFix, "BurlerFix", burlerFixType},
-	{loomshed.NameDependencyAwait, "DependencyAwait", dependencyAwaitType},
-	{loomshed.NameDriftAwait, "DriftAwait", driftAwaitType},
-	{loomshed.NameDriftExpect, "DriftExpect", driftExpectType},
-	{loomshed.NameWeave, "Implementer", reflect.TypeOf(loomshed.NewWeaverProducer("", configengine.Dirs{}, nil, weaverengine.RunDeps{}, weaverengine.ActiveDeps{}))},
-	{loomshed.NameDriftVerify, "DriftVerify", driftVerifyType},
-	{loomshed.NameCodeBouncer, "Bouncer", bouncerType},
-	{loomshed.NameCodeBurlerReview, "BurlerReview", burlerReviewType},
-	{loomshed.NameCodeBurlerFix, "BurlerFix", burlerFixType},
-	{loomshed.NameDriftRecheck, "DriftVerify", driftVerifyType},
-	{loomshed.NameDescribe, "Describe", reflect.TypeOf(loomshed.NewDiscussionWrite("", nil, nil))},
-	{loomshed.NamePRReview, "PRReview", reflect.TypeOf(&landingshed.PRReview{})},
-	{loomshed.NameFinalize, "Finalize", reflect.TypeOf(&landingshed.Finalize{})},
-}
-
-// testEnv builds the shedrecipe.Env and shedbuild.ShedPaths pair from envkit.FullEnv.
-// Its path fields are absolute paths under one t.TempDir().
-// It seeds the bouncer stencils and replaces the weaver run, the shuttle, the seats and the burler with fakes,
-// so the discussion and plan paths it points at stay absent on disk.
-// ApprovePlan keeps FullEnv's non-nil no-op.
-// This file's subject is the constructed producer table and its routing graph.
-// No assertion here reads the plan's approval flag.
-func testEnv(t *testing.T) (shedrecipe.Env, shedbuild.ShedPaths) {
-	t.Helper()
-
-	env := envkit.FullEnv(t)
-	dir := filepath.Dir(env.StatusPath)
-	stencilkit.SeedInto(t, env.StencilsDir)
-	env.WeaverRun = fakeWeaverRun
-	env.Shuttle = newLoomShuttle("", false)
-	env.Seats = newLoomSeats("", false)
-	env.Burler = newLoomBurler(t)
-	env.Now = func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) }
-
-	paths := shedbuild.ShedPaths{
-		StatusPath:     env.StatusPath,
-		LockPath:       filepath.Join(dir, "run.lock"),
-		StatusLockPath: env.StatusLockPath,
-		MaxBounces:     3,
-	}
-
-	return env, paths
 }
 
 func TestNew_ToldShedFields(t *testing.T) {
@@ -154,108 +50,5 @@ func TestNew_ToldShedFields(t *testing.T) {
 	}
 	if shed.MaxBounces != paths.MaxBounces {
 		t.Errorf("shed.MaxBounces = %d; want %d", shed.MaxBounces, paths.MaxBounces)
-	}
-}
-
-// TestNew_FinalizeIsARealProducer asserts that the Finalize row has a real producer.
-// The row's producer is the real landingshed type, not a stub.
-// It also asserts that the row keeps its escalate-on-stuck setting.
-func TestNew_FinalizeIsARealProducer(t *testing.T) {
-	tiergate.Require(t, 0)
-	env, paths := testEnv(t)
-	shed, err := New(shedrun.RecipeTapestry, env, paths)
-	if err != nil {
-		t.Fatalf("New() error = %v; want nil", err)
-	}
-
-	var finalizeRow *shedengine.ProducerDef
-	for i := range shed.Producers {
-		if shed.Producers[i].Name == loomshed.NameFinalize {
-			finalizeRow = &shed.Producers[i]
-		}
-	}
-	if finalizeRow == nil {
-		t.Fatalf("New() producer list has no row named %q", loomshed.NameFinalize)
-	}
-
-	if _, ok := finalizeRow.Producer.(*landingshed.Finalize); !ok {
-		t.Errorf("row %q Producer = %T; want *landingshed.Finalize, not the stub", loomshed.NameFinalize, finalizeRow.Producer)
-	}
-	if finalizeRow.OnStuck != "" {
-		t.Errorf("row %q OnStuck = %q; want \"\" (escalate, never bounce)", loomshed.NameFinalize, finalizeRow.OnStuck)
-	}
-}
-
-// TestNew_MissingLandingClosureReturnsError asserts that New returns an error when a landing closure is missing.
-// Without that check, New would return a list that panics at call time.
-// New surfaces the construction failure of landingshed.NewFinalize instead of discarding it.
-func TestNew_MissingLandingClosureReturnsError(t *testing.T) {
-	tiergate.Require(t, 0)
-	env, paths := testEnv(t)
-	env.Landing.Lock.Store = nil
-
-	shed, err := New(shedrun.RecipeTapestry, env, paths)
-	if err == nil {
-		t.Fatalf("New() error = nil; want non-nil error for an Env.Landing missing a required closure")
-	}
-	if shed != nil {
-		t.Errorf("New() shed = %+v; want nil alongside a non-nil error", shed)
-	}
-	if !strings.Contains(err.Error(), "Finalize") {
-		t.Errorf("New() error = %q; want it to name the offending row %q", err.Error(), "Finalize")
-	}
-}
-
-func TestNew_PassesShedValidation(t *testing.T) {
-	tiergate.Require(t, 0)
-	env, paths := testEnv(t)
-	shed, err := New(shedrun.RecipeTapestry, env, paths)
-	if err != nil {
-		t.Fatalf("New() error = %v; want nil", err)
-	}
-	shed.Producers[0].Producer = fakeAlwaysDoneProducer{}
-
-	if err := loomshed.Seed(paths.StatusPath, paths.StatusLockPath, "validation-slug", "validation-parent"); err != nil {
-		t.Fatalf("Seed(): %v", err)
-	}
-
-	// Run exercises (*Shed).validate() indirectly, since validate is unexported.
-	// A validation error surfaces as a non-nil error from Run before the status file is read.
-	// Its causes include a typo'd OnStuck, a duplicate name, and two lock paths naming one file.
-	// The fake seat runner writes nothing, because env.Seats is a non-writing newLoomSeats.
-	// So the Discussion-Write gate fails on its first evaluation.
-	// It reads exactly the two files the fake did not write.
-	// Every test fake evaluates a gate once, so this is its only evaluation.
-	// Discussion-Write carries no on_stuck, so the failed gate blocks the run with no bounce budget in play.
-	// The run ends blocked, an ordinary outcome rather than a validation failure, which is what this test expects.
-	result, err := shed.Run(context.Background())
-	if err != nil {
-		t.Fatalf("Run() error = %v; want nil (no shedengine.validate() failure)", err)
-	}
-	if result.Outcome != shedengine.RunBlocked {
-		t.Errorf("Run() outcome = %q; want %q (Discussion-Write's own gate failed with no on_stuck to bounce to)", result.Outcome, shedengine.RunBlocked)
-	}
-}
-
-// TestNew_RoutingGraphIsClean guards the Bouncer/Burler ring of the constructed producer table.
-//
-// It catches a Burler row left with OnDone: "" (reported as unexpected-terminal).
-// It catches a Bouncer whose OnDone never exits its segment (reported as unreachable downstream).
-// It catches a Bouncer whose OnStuck never routes back to it (reported as blind-gate).
-//
-// It does not catch a Burler row that hands back via OnDone instead of OnStuck.
-// Both wirings produce the identical routing graph.
-// The difference is a verdict returned inside Call, which shedcheckkit.Check never inspects.
-func TestNew_RoutingGraphIsClean(t *testing.T) {
-	tiergate.Require(t, 0)
-	env, paths := testEnv(t)
-	shed, err := New(shedrun.RecipeTapestry, env, paths)
-	if err != nil {
-		t.Fatalf("New() error = %v; want nil", err)
-	}
-
-	findings := shedcheckkit.Check(shed.Producers, loomshed.NameMotif, []string{loomshed.NameFinalize})
-	for _, f := range findings {
-		t.Errorf("%s", f.String())
 	}
 }

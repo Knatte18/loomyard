@@ -48,15 +48,6 @@ func (a *awaitHub) gotoCLI() *loomCLI {
 	return c
 }
 
-// writeStatus writes the run's status file standing at row in status.
-func (a *awaitHub) writeStatus(row string, status shedengine.State) {
-	a.t.Helper()
-	written := shedengine.Status{CurrentProducer: row, State: status}
-	if err := state.WriteJSON(shedrun.StatusFile(a.location, shedrun.SelfRunID), shedrun.StatusLock(a.location, shedrun.SelfRunID), written); err != nil {
-		a.t.Fatalf("write the run's status file: %v", err)
-	}
-}
-
 // readStatus reads the run's status file.
 func (a *awaitHub) readStatus() shedengine.Status {
 	a.t.Helper()
@@ -164,7 +155,7 @@ func TestAwait_ParkedRunGotoLeavesItPausedThenMergesTheParentOnceItsDependencyLa
 
 	step("ResumeParkedPassAtDependencyAwaitReachesTheMerge", func(t *testing.T) {
 		a.commitParkedRecord(loomshed.NameDependencyAwait, "")
-		a.writeStatus(loomshed.NameDependencyAwait, shedengine.StateRunning)
+		writeStatusFixture(a.t, shedrun.StatusFile(a.location, shedrun.SelfRunID), shedrun.StatusLock(a.location, shedrun.SelfRunID), shedengine.Status{CurrentProducer: loomshed.NameDependencyAwait, State: shedengine.StateRunning})
 		a.resumeParkedPass(loomshed.NameDependencyAwait, loomshed.DependencyAwaitAfterPlan)
 	})
 }

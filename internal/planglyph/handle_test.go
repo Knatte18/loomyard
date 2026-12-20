@@ -38,7 +38,7 @@ func TestCanonicalizeHandles_Rewrites(t *testing.T) {
 		// files, when set, is the repository the targets of resolve are answered against.
 		files   map[string]string
 		resolve []string
-		cards   map[int]string
+		cards   []string
 		// wantPresent and wantAbsent map a card number to substrings its file must and must not contain afterwards.
 		wantPresent map[int][]string
 		wantAbsent  map[int][]string
@@ -50,12 +50,11 @@ func TestCanonicalizeHandles_Rewrites(t *testing.T) {
 			name:    "batched call covers both sources",
 			files:   oldFoo,
 			resolve: []string{"sub#Old"},
-			cards: map[int]string{
-				1: "**Create:**\n- `plan:sub#A` -> `func A() {}`\n\n**Intent:** one\n",
-				2: "**Create:**\n- `plan:sub#B` -> `func B() {}`\n\n**Intent:** two\n",
-				3: "**Create:**\n- `plan:sub#C` -> `func C() {}`\n\n**Intent:** three\n",
-				4: "**Rename:**\n- `sub#Old` -> `plan:sub#New`\n\n**Intent:** four\n\n## Rename mechanic\n",
-			},
+			cards: []string{
+				"**Create:**\n- `plan:sub#A` -> `func A() {}`\n\n**Intent:** one\n",
+				"**Create:**\n- `plan:sub#B` -> `func B() {}`\n\n**Intent:** two\n",
+				"**Create:**\n- `plan:sub#C` -> `func C() {}`\n\n**Intent:** three\n",
+				"**Rename:**\n- `sub#Old` -> `plan:sub#New`\n\n**Intent:** four\n\n## Rename mechanic\n"},
 			wantPresent: map[int][]string{1: {"plan:sub#"}, 2: {"plan:sub#"}, 3: {"plan:sub#"}, 4: {"plan:sub#"}},
 		},
 		{
@@ -64,10 +63,9 @@ func TestCanonicalizeHandles_Rewrites(t *testing.T) {
 			// a positional mismatch in matching Name's results back to their sources would cross-wire these two,
 			// and the rewrite would come out detectably wrong.
 			name: "positional matching out of order",
-			cards: map[int]string{
-				1: "**Create:**\n- `plan:sub#Z` -> `func ActualZ() {}`\n\n**Intent:** one\n",
-				2: "**Create:**\n- `plan:sub#A` -> `func ActualA() {}`\n\n**Intent:** two\n",
-			},
+			cards: []string{
+				"**Create:**\n- `plan:sub#Z` -> `func ActualZ() {}`\n\n**Intent:** one\n",
+				"**Create:**\n- `plan:sub#A` -> `func ActualA() {}`\n\n**Intent:** two\n"},
 			wantPresent: map[int][]string{1: {"plan:sub#ActualZ"}, 2: {"plan:sub#ActualA"}},
 		},
 		{
@@ -77,9 +75,8 @@ func TestCanonicalizeHandles_Rewrites(t *testing.T) {
 			name:    "rename draft spelling wrong still rewrites",
 			files:   oldFoo,
 			resolve: []string{"sub#Old"},
-			cards: map[int]string{
-				1: "**Rename:**\n- `sub#Old` -> `plan:wrongpkg#New`\n\n**Intent:** one\n\n## Rename mechanic\n",
-			},
+			cards: []string{
+				"**Rename:**\n- `sub#Old` -> `plan:wrongpkg#New`\n\n**Intent:** one\n\n## Rename mechanic\n"},
 			wantPresent: map[int][]string{1: {"plan:sub#New"}},
 			wantAbsent:  map[int][]string{1: {"plan:wrongpkg#New"}},
 		},
@@ -89,19 +86,17 @@ func TestCanonicalizeHandles_Rewrites(t *testing.T) {
 				"sub/a.go": "package sub\n\ntype Counter struct{ n int }\n\nfunc (c *Counter) Count() int { return c.n }\n",
 			},
 			resolve: []string{"sub#Counter.Count"},
-			cards: map[int]string{
-				1: "**Rename:**\n- `sub#Counter.Count` -> `plan:sub#Counter.Tally`\n\n**Intent:** one\n\n## Rename mechanic\n",
-			},
+			cards: []string{
+				"**Rename:**\n- `sub#Counter.Count` -> `plan:sub#Counter.Tally`\n\n**Intent:** one\n\n## Rename mechanic\n"},
 			wantPresent: map[int][]string{1: {"plan:sub#Counter.Tally"}},
 		},
 		{
 			// The declared identifier ("ActualNew") differs from the draft handle's own member name ("New"),
 			// so the rewrite is verifiable against a changed string on both the declaring card and the referencing card.
 			name: "rewrite lands on every referencing card",
-			cards: map[int]string{
-				1: "**Create:**\n- `plan:sub#New` -> `func ActualNew() {}`\n\n**Intent:** one\n",
-				2: "**Uses:**\n- `plan:sub#New`\n\n**Edit:**\n- `sub/other.go`\n\n**Intent:** two\n",
-			},
+			cards: []string{
+				"**Create:**\n- `plan:sub#New` -> `func ActualNew() {}`\n\n**Intent:** one\n",
+				"**Uses:**\n- `plan:sub#New`\n\n**Edit:**\n- `sub/other.go`\n\n**Intent:** two\n"},
 			wantAbsent: map[int][]string{1: {"plan:sub#New"}, 2: {"plan:sub#New"}},
 		},
 	}
@@ -123,7 +118,7 @@ func TestCanonicalizeHandles_Rewrites(t *testing.T) {
 					t.Fatalf("resolveTargets(...) returned error: %v", err)
 				}
 			}
-			dir, plan := writePlanFixture(t, tc.cards)
+			dir, plan := writeLanguagePlan(t, "go", tc.cards)
 			// plan.Dir must equal dir, as it does for the plan a production caller passes; ParsePlan already stamps it.
 			if plan.Dir != dir {
 				t.Fatalf("plan.Dir = %q; want %q", plan.Dir, dir)
@@ -175,10 +170,10 @@ func TestCanonicalizeHandles_OneDraftTwoCanonicalsRewritesNothing(t *testing.T) 
 		t.Fatalf("resolveTargets(...) returned error: %v", err)
 	}
 
-	dir, plan := writePlanFixture(t, map[int]string{
-		1: "**Create:**\n- `plan:other#New` -> `func New() {}`\n\n**Intent:** one\n",
-		2: "**Rename:**\n- `sub#Old` -> `plan:other#New`\n\n**Intent:** two\n\n## Rename mechanic\n",
-	})
+	dir, plan := writeLanguagePlan(t, "go", []string{
+		"**Create:**\n- `plan:other#New` -> `func New() {}`\n\n**Intent:** one\n",
+		"**Rename:**\n- `sub#Old` -> `plan:other#New`\n\n**Intent:** two\n\n## Rename mechanic\n"})
+
 	before1 := readCardFile(t, dir, 1, "card1")
 	before2 := readCardFile(t, dir, 2, "card2")
 
@@ -441,9 +436,8 @@ func TestRenameCSharpDecl_ConstructorIsNamedByItsType(t *testing.T) {
 
 func TestCanonicalizeHandles_RenameOldUnresolved(t *testing.T) {
 	tiergate.Require(t, 0)
-	dir, plan := writePlanFixture(t, map[int]string{
-		1: "**Rename:**\n- `sub#DoesNotExist` -> `plan:sub#New`\n\n**Intent:** one\n\n## Rename mechanic\n",
-	})
+	dir, plan := writeLanguagePlan(t, "go", []string{
+		"**Rename:**\n- `sub#DoesNotExist` -> `plan:sub#New`\n\n**Intent:** one\n\n## Rename mechanic\n"})
 
 	// No result at all for "sub#DoesNotExist" counts the same as a glyph that never resolves to found.
 	findings, _, err := CanonicalizeHandles(plan, "", nil)
@@ -477,9 +471,8 @@ func TestCanonicalizeHandles_RenameOldUnresolved(t *testing.T) {
 		if results[0].Status != quarry.StatusAmbiguous {
 			t.Fatalf("Status = %q; want %q (fixture assumption broken)", results[0].Status, quarry.StatusAmbiguous)
 		}
-		dir, plan := writePlanFixture(t, map[int]string{
-			1: "**Rename:**\n- `sub#Old` -> `plan:sub#New`\n\n**Intent:** one\n\n## Rename mechanic\n",
-		})
+		dir, plan := writeLanguagePlan(t, "go", []string{
+			"**Rename:**\n- `sub#Old` -> `plan:sub#New`\n\n**Intent:** one\n\n## Rename mechanic\n"})
 
 		findings, rewrote, err := CanonicalizeHandles(plan, root, results)
 		if err != nil {
@@ -513,9 +506,8 @@ func TestCanonicalizeHandles_RenameOldUnresolved(t *testing.T) {
 // That claim is false for a self glyph and sends the operator at a resolution problem.
 func TestCanonicalizeHandles_RenameOldSelfGlyphNamesTheShapeMistake(t *testing.T) {
 	tiergate.Require(t, 0)
-	_, plan := writePlanFixture(t, map[int]string{
-		1: "**Rename:**\n- `sub/a.go#` -> `plan:sub#New`\n\n**Intent:** one\n\n## Rename mechanic\n",
-	})
+	_, plan := writeLanguagePlan(t, "go", []string{
+		"**Rename:**\n- `sub/a.go#` -> `plan:sub#New`\n\n**Intent:** one\n\n## Rename mechanic\n"})
 
 	// A found self glyph's answer carries a Listing and no Symbols;
 	// only the Symbols absence matters to renameDeclSource.
@@ -545,12 +537,12 @@ func TestCanonicalizeHandles_RenameOldAheadCreated(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	_, dependency := writePlanFixture(t, map[int]string{
-		1: "**Create:**\n- `plan:sub#Widget` -> `type Widget struct{}`\n- `plan:sub#Counter.Count` -> `func (c *Counter) Count() int`\n\n**Intent:** create\n",
-	})
-	dir, plan := writePlanFixture(t, map[int]string{
-		1: "**Rename:**\n- `sub#Widget` -> `plan:other#Gadget`\n- `sub#Counter.Count` -> `plan:other#Counter.Tally`\n\n**Intent:** rename\n\n## Rename mechanic\n",
-	})
+	_, dependency := writeLanguagePlan(t, "go", []string{
+		"**Create:**\n- `plan:sub#Widget` -> `type Widget struct{}`\n- `plan:sub#Counter.Count` -> `func (c *Counter) Count() int`\n\n**Intent:** create\n"})
+
+	dir, plan := writeLanguagePlan(t, "go", []string{
+		"**Rename:**\n- `sub#Widget` -> `plan:other#Gadget`\n- `sub#Counter.Count` -> `plan:other#Counter.Tally`\n\n**Intent:** rename\n\n## Rename mechanic\n"})
+
 	plan.Ahead = planparser.AheadCreates([]*planparser.Plan{dependency})
 
 	findings, rewrote, err := CanonicalizeHandles(plan, "", nil)
@@ -572,12 +564,12 @@ func TestCanonicalizeHandles_RenameOldAheadCreated(t *testing.T) {
 
 	t.Run("created with no declaration head", func(t *testing.T) {
 		t.Parallel()
-		_, dependency := writePlanFixture(t, map[int]string{
-			1: "**Create:**\n- `sub#Helper`\n\n**Rename:**\n- `sub#Old` -> `plan:sub#Fresh`\n\n**Intent:** create\n\n## Rename mechanic\n",
-		})
-		_, plan := writePlanFixture(t, map[int]string{
-			1: "**Rename:**\n- `sub#Helper` -> `plan:sub#Aid`\n- `sub#Fresh` -> `plan:sub#Newer`\n\n**Intent:** rename\n\n## Rename mechanic\n",
-		})
+		_, dependency := writeLanguagePlan(t, "go", []string{
+			"**Create:**\n- `sub#Helper`\n\n**Rename:**\n- `sub#Old` -> `plan:sub#Fresh`\n\n**Intent:** create\n\n## Rename mechanic\n"})
+
+		_, plan := writeLanguagePlan(t, "go", []string{
+			"**Rename:**\n- `sub#Helper` -> `plan:sub#Aid`\n- `sub#Fresh` -> `plan:sub#Newer`\n\n**Intent:** rename\n\n## Rename mechanic\n"})
+
 		plan.Ahead = planparser.AheadCreates([]*planparser.Plan{dependency})
 
 		findings, _, err := CanonicalizeHandles(plan, "", nil)
@@ -602,10 +594,9 @@ func TestCanonicalizeHandles_OneFailingDeclarationLeavesOthersRewritten(t *testi
 	tiergate.Require(t, 0)
 	// Card 1's draft handle misspells the declared identifier ("Good" versus the declaration head's own "ActualGood"),
 	// so its successful rewrite is verifiable against a changed string, not merely a no-op round trip.
-	dir, plan := writePlanFixture(t, map[int]string{
-		1: "**Create:**\n- `plan:sub#Good` -> `func ActualGood() {}`\n\n**Intent:** one\n",
-		2: "**Create:**\n- `plan:sub#Bad` -> `this is not valid go at all {{{`\n\n**Intent:** two\n",
-	})
+	dir, plan := writeLanguagePlan(t, "go", []string{
+		"**Create:**\n- `plan:sub#Good` -> `func ActualGood() {}`\n\n**Intent:** one\n",
+		"**Create:**\n- `plan:sub#Bad` -> `this is not valid go at all {{{`\n\n**Intent:** two\n"})
 
 	findings, _, err := CanonicalizeHandles(plan, "", nil)
 	if err != nil {
@@ -634,10 +625,9 @@ func TestCanonicalizeHandles_OneFailingDeclarationLeavesOthersRewritten(t *testi
 
 func TestCanonicalizeHandles_CanonicalCollisionRewritesNeither(t *testing.T) {
 	tiergate.Require(t, 0)
-	dir, plan := writePlanFixture(t, map[int]string{
-		1: "**Create:**\n- `plan:sub#One` -> `func Same() {}`\n\n**Intent:** one\n",
-		2: "**Create:**\n- `plan:sub#Two` -> `func Same() {}`\n\n**Intent:** two\n",
-	})
+	dir, plan := writeLanguagePlan(t, "go", []string{
+		"**Create:**\n- `plan:sub#One` -> `func Same() {}`\n\n**Intent:** one\n",
+		"**Create:**\n- `plan:sub#Two` -> `func Same() {}`\n\n**Intent:** two\n"})
 
 	findings, _, err := CanonicalizeHandles(plan, "", nil)
 	if err != nil {
@@ -677,15 +667,16 @@ func TestCanonicalizeHandles_LanguageNoneNoOp(t *testing.T) {
 
 // TestBindHandles_MatchedHandleRewritesDeclaringAndReferencingCard covers one handle.
 // The handle is bound from a matching Created symbol and rewritten on both the declaring and the referencing card.
+// Only the declaring card is passed as completed, so the rewrite is seen to reach the whole plan directory.
 func TestBindHandles_MatchedHandleRewritesDeclaringAndReferencingCard(t *testing.T) {
 	tiergate.Require(t, 0)
-	dir, plan := writePlanFixture(t, map[int]string{
-		1: "**Create:**\n- `plan:sub#New` -> `func New() {}`\n\n**Intent:** one\n",
-		2: "**Uses:**\n- `plan:sub#New`\n\n**Edit:**\n- `sub/other.go`\n\n**Intent:** two\n",
-	})
+	dir, plan := writeLanguagePlan(t, "go", []string{
+		"**Create:**\n- `plan:sub#New` -> `func New() {}`\n\n**Intent:** one\n",
+		"**Uses:**\n- `plan:sub#New`\n\n**Edit:**\n- `sub/other.go`\n\n**Intent:** two\n"})
+
 	delta := quarry.GitDeltaAnswer{DeltaAnswer: quarry.DeltaAnswer{Created: []quarry.Symbol{{ID: "sub#New"}}}}
 
-	findings, outcomes, err := BindHandles(plan, dir, delta, plan.Cards)
+	findings, outcomes, err := BindHandles(plan, dir, delta, plan.Cards[:1])
 	if err != nil {
 		t.Fatalf("BindHandles(...) returned error: %v", err)
 	}
@@ -760,9 +751,9 @@ func TestBindHandles_HandleBindsToTheOtherPackageOfItsDirectory(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			dir, plan := writePlanFixture(t, map[int]string{
-				1: "**Create:**\n- `" + tt.handle + "` -> `func TestNew(t *testing.T) {}`\n\n**Intent:** one\n",
-			})
+			dir, plan := writeLanguagePlan(t, "go", []string{
+				"**Create:**\n- `" + tt.handle + "` -> `func TestNew(t *testing.T) {}`\n\n**Intent:** one\n"})
+
 			var created []quarry.Symbol
 			for _, id := range tt.delta {
 				created = append(created, quarry.Symbol{ID: id})
@@ -786,11 +777,11 @@ func TestBindHandles_HandleBindsToTheOtherPackageOfItsDirectory(t *testing.T) {
 	}
 }
 
-// TestBindHandles_OtherPackageMatchStillCountsTowardMismatch covers a card whose handle only the other package matches.
-// The match still counts toward the mismatch check.
+// TestBindHandles_CountMismatchRewritesNothing covers a card only some of whose handles match.
+// A match through the other package of the directory counts toward the mismatch check like an exact one.
 // A card with a handle left unmatched, or reaching an already bound glyph, reports `bind-count-mismatch`.
 // It rewrites nothing.
-func TestBindHandles_OtherPackageMatchStillCountsTowardMismatch(t *testing.T) {
+func TestBindHandles_CountMismatchRewritesNothing(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
@@ -799,6 +790,15 @@ func TestBindHandles_OtherPackageMatchStillCountsTowardMismatch(t *testing.T) {
 		created      string
 		wantOutcomes []planindex.BindOutcome
 	}{
+		{
+			name:    "one handle matched and one unmatched",
+			handles: []string{"plan:sub#One", "plan:sub#Two"},
+			created: "sub#One",
+			wantOutcomes: []planindex.BindOutcome{
+				{Card: 1, Handle: "plan:sub#One", Reason: planindex.BindSiblingUnmatched},
+				{Card: 1, Handle: "plan:sub#Two", Reason: planindex.BindNoDeltaMatch},
+			},
+		},
 		{
 			name:    "one handle matched through the other package and one unmatched",
 			handles: []string{"plan:sub#TestOne", "plan:sub#TestTwo"},
@@ -827,7 +827,7 @@ func TestBindHandles_OtherPackageMatchStillCountsTowardMismatch(t *testing.T) {
 				body.WriteString("- `" + h + "` -> `func Stub() {}`\n")
 			}
 			body.WriteString("\n**Intent:** one\n")
-			dir, plan := writePlanFixture(t, map[int]string{1: body.String()})
+			dir, plan := writeLanguagePlan(t, "go", []string{body.String()})
 			delta := quarry.GitDeltaAnswer{DeltaAnswer: quarry.DeltaAnswer{Created: []quarry.Symbol{{ID: tt.created}}}}
 
 			findings, outcomes, err := BindHandles(plan, dir, delta, plan.Cards)
@@ -850,82 +850,34 @@ func TestBindHandles_OtherPackageMatchStillCountsTowardMismatch(t *testing.T) {
 	}
 }
 
-// TestBindHandles_PartialMatchOnOneCardMismatchesAndRewritesNeither covers two handles on one card with one delta match.
-// The card produces `bind-count-mismatch` and rewrites neither handle.
-func TestBindHandles_PartialMatchOnOneCardMismatchesAndRewritesNeither(t *testing.T) {
-	tiergate.Require(t, 0)
-	dir, plan := writePlanFixture(t, map[int]string{
-		1: "**Create:**\n- `plan:sub#One` -> `func One() {}`\n- `plan:sub#Two` -> `func Two() {}`\n\n**Intent:** one\n",
-	})
-	delta := quarry.GitDeltaAnswer{DeltaAnswer: quarry.DeltaAnswer{Created: []quarry.Symbol{{ID: "sub#One"}}}}
-
-	findings, outcomes, err := BindHandles(plan, dir, delta, plan.Cards)
-	if err != nil {
-		t.Fatalf("BindHandles(...) returned error: %v", err)
-	}
-	if len(findings) != 1 || findings[0].Check != "bind-count-mismatch" {
-		t.Fatalf("findings = %+v; want exactly one bind-count-mismatch", findings)
-	}
-	wantOutcomes := []planindex.BindOutcome{
-		{Card: 1, Handle: "plan:sub#One", Reason: planindex.BindSiblingUnmatched},
-		{Card: 1, Handle: "plan:sub#Two", Reason: planindex.BindNoDeltaMatch},
-	}
-	if !reflect.DeepEqual(outcomes, wantOutcomes) {
-		t.Errorf("outcomes = %+v; want %+v", outcomes, wantOutcomes)
-	}
-
-	got := readCardFile(t, dir, 1, "card1")
-	if !strings.Contains(got, "plan:sub#One") || !strings.Contains(got, "plan:sub#Two") {
-		t.Errorf("card was rewritten despite the count mismatch: %s", got)
-	}
-}
-
 // TestBindHandles_ZeroHandleCardNoFindingNoWrite covers a card with no handles.
 // It produces no finding and rewrites nothing.
+// A file rename is such a card: both its sides are self glyphs, which carry no handle.
 func TestBindHandles_ZeroHandleCardNoFindingNoWrite(t *testing.T) {
 	tiergate.Require(t, 0)
-	dir, plan := writePlanFixture(t, map[int]string{
-		1: "**Edit:**\n- `sub/a.go`\n\n**Intent:** one\n",
-	})
-	before := readCardFile(t, dir, 1, "card1")
-
-	findings, outcomes, err := BindHandles(plan, dir, quarry.GitDeltaAnswer{}, plan.Cards)
-	if err != nil {
-		t.Fatalf("BindHandles(...) returned error: %v", err)
+	tests := []struct {
+		name string
+		card string
+	}{
+		{"an Edit of a file", "**Edit:**\n- `sub/a.go`\n\n**Intent:** one\n"},
+		{"a file rename", "**Rename:**\n- `sub/old.go` -> `sub/new.go`\n\n**Intent:** rename a file\n"},
 	}
-	if len(findings) != 0 || len(outcomes) != 0 {
-		t.Fatalf("findings = %+v, outcomes = %+v; want none", findings, outcomes)
-	}
-	after := readCardFile(t, dir, 1, "card1")
-	if before != after {
-		t.Errorf("card file was rewritten despite carrying zero handles:\nbefore: %s\nafter: %s", before, after)
-	}
-}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir, plan := writeLanguagePlan(t, "go", []string{tt.card})
+			before := readCardFile(t, dir, 1, "card1")
 
-// TestBindHandles_SubstitutionReachesCardOutsideTheCompletedBatch covers a rewrite reaching a card outside the batch.
-// `RewriteRefs` rewrites the whole plan directory, so a referencing card outside the batch still gets rewritten.
-func TestBindHandles_SubstitutionReachesCardOutsideTheCompletedBatch(t *testing.T) {
-	tiergate.Require(t, 0)
-	dir, plan := writePlanFixture(t, map[int]string{
-		1: "**Create:**\n- `plan:sub#New` -> `func New() {}`\n\n**Intent:** one\n",
-		2: "**Uses:**\n- `plan:sub#New`\n\n**Edit:**\n- `sub/other.go`\n\n**Intent:** two\n",
-	})
-	delta := quarry.GitDeltaAnswer{DeltaAnswer: quarry.DeltaAnswer{Created: []quarry.Symbol{{ID: "sub#New"}}}}
-
-	// Only card 1, the declaring card, is passed as the completed batch; card 2 lies outside it.
-	completedOnly := []planparser.Card{plan.Cards[0]}
-
-	findings, _, err := BindHandles(plan, dir, delta, completedOnly)
-	if err != nil {
-		t.Fatalf("BindHandles(...) returned error: %v", err)
-	}
-	if len(findings) != 0 {
-		t.Fatalf("findings = %+v; want none", findings)
-	}
-
-	got2 := readCardFile(t, dir, 2, "card2")
-	if strings.Contains(got2, "plan:sub#New") {
-		t.Errorf("card 2, outside the completed batch, was not reached by the plan-wide rewrite: %s", got2)
+			findings, outcomes, err := BindHandles(plan, dir, quarry.GitDeltaAnswer{}, plan.Cards)
+			if err != nil {
+				t.Fatalf("BindHandles(...) returned error: %v", err)
+			}
+			if len(findings) != 0 || len(outcomes) != 0 {
+				t.Fatalf("findings = %+v, outcomes = %+v; want none", findings, outcomes)
+			}
+			if after := readCardFile(t, dir, 1, "card1"); before != after {
+				t.Errorf("card file was rewritten despite carrying zero handles:\nbefore: %s\nafter: %s", before, after)
+			}
+		})
 	}
 }
 
@@ -933,10 +885,10 @@ func TestBindHandles_SubstitutionReachesCardOutsideTheCompletedBatch(t *testing.
 // Its New-side handle must still bind once the rename lands, as a Create declaration's handle does.
 func TestBindHandles_RenameNewSideHandleBinds(t *testing.T) {
 	tiergate.Require(t, 0)
-	dir, plan := writePlanFixture(t, map[int]string{
-		1: "**Rename:**\n- `sub#Old` -> `plan:sub#New`\n\n**Intent:** rename\n",
-		2: "**Uses:**\n- `plan:sub#New`\n\n**Edit:**\n- `sub/other.go`\n\n**Intent:** two\n",
-	})
+	dir, plan := writeLanguagePlan(t, "go", []string{
+		"**Rename:**\n- `sub#Old` -> `plan:sub#New`\n\n**Intent:** rename\n",
+		"**Uses:**\n- `plan:sub#New`\n\n**Edit:**\n- `sub/other.go`\n\n**Intent:** two\n"})
+
 	// The delta names the rename in Renamed, never in Created: a rename is not a create.
 	// A BindHandles keyed only on `delta.Created` would never match this handle.
 	delta := quarry.GitDeltaAnswer{DeltaAnswer: quarry.DeltaAnswer{
@@ -975,38 +927,14 @@ func TestBindHandles_RenameNewSideHandleBinds(t *testing.T) {
 	}
 }
 
-// TestBindHandles_RenameFileSidePairIsNotAHandle covers a file-rename pair.
-// Both sides are self glyphs, which the spec exempts from handles.
-// Neither side is handle-shaped, so `planparser.OwnedHandles` reports nothing to bind,
-// and the card produces no finding and no write.
-func TestBindHandles_RenameFileSidePairIsNotAHandle(t *testing.T) {
-	tiergate.Require(t, 0)
-	dir, plan := writePlanFixture(t, map[int]string{
-		1: "**Rename:**\n- `sub/old.go` -> `sub/new.go`\n\n**Intent:** rename a file\n",
-	})
-	before := readCardFile(t, dir, 1, "card1")
-
-	findings, _, err := BindHandles(plan, dir, quarry.GitDeltaAnswer{}, plan.Cards)
-	if err != nil {
-		t.Fatalf("BindHandles(...) returned error: %v", err)
-	}
-	if len(findings) != 0 {
-		t.Fatalf("findings = %+v; want none", findings)
-	}
-	after := readCardFile(t, dir, 1, "card1")
-	if before != after {
-		t.Errorf("file-rename card was rewritten despite carrying no handle:\nbefore: %s\nafter: %s", before, after)
-	}
-}
-
 // TestBindHandles_RenameNewSideUnmatchedMismatches covers a rename's New-side handle with no Renamed match.
 // The delta's Renamed set lacks the handle's expected glyph, so the card reports `bind-count-mismatch`,
 // and it rewrites neither side.
 func TestBindHandles_RenameNewSideUnmatchedMismatches(t *testing.T) {
 	tiergate.Require(t, 0)
-	dir, plan := writePlanFixture(t, map[int]string{
-		1: "**Rename:**\n- `sub#Old` -> `plan:sub#New`\n\n**Intent:** rename\n",
-	})
+	dir, plan := writeLanguagePlan(t, "go", []string{
+		"**Rename:**\n- `sub#Old` -> `plan:sub#New`\n\n**Intent:** rename\n"})
+
 	// An unrelated rename in the delta: its To.ID is not the expected glyph.
 	delta := quarry.GitDeltaAnswer{DeltaAnswer: quarry.DeltaAnswer{
 		Renamed: []quarry.RenamedPair{{From: quarry.Symbol{ID: "other#A"}, To: quarry.Symbol{ID: "other#B"}}},

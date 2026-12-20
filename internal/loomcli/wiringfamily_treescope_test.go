@@ -26,9 +26,10 @@ import (
 // and the landing deps' verify command answers the same for the finalize key.
 func wiringTreeScope(t *testing.T, hub *hubforge.Hub, location *lymcwd.Location) {
 	const slug = hubforge.TemplatePairSlug
-	writeHubGateConfig(t, hub.Path, strings.Replace(gateslot.ConfigTemplate(), "tiers: {}", `tiers:
+	writeConfigFile(t, boardConfigFile(hub.Path, "gate"), strings.Replace(gateslot.ConfigTemplate(), "tiers: {}", `tiers:
   tier0: {command: "go test -json {targets} {args}", all_targets: ./..., timeout_min: 60, counter: go-json}`, 1))
-	seedDarnHubConfig(t, hub.Path, "3", "tree_scope: {}", `tree_scope: {"docs": "", "tools": "./tools/..."}`)
+
+	writeConfigFile(t, boardConfigFile(hub.Path, "darn"), darnConfig("3", "tree_scope: {}", `tree_scope: {"docs": "", "tools": "./tools/..."}`))
 
 	// scopedCall is the call a tree-scoped site runs: its row key's call followed by the touched trees' targets.
 	scopedCall := func(gateKey, targets string) string {

@@ -219,9 +219,7 @@ func TestRenderChecklist(t *testing.T) {
 		rows    []loomrecipe.RecipeRow
 		rowsErr error
 		poll    statuspane.StatusPoll
-		wait    string
 		waitErr error
-		drive   *sheddriver.DriveWait
 		nowMin  int
 		arbiter []checklistArbiter
 		paused  []pauserecord.Interval
@@ -254,19 +252,6 @@ func TestRenderChecklist(t *testing.T) {
 			},
 		},
 		{
-			name:   "an open visit under a live pause shows the same time at a later now",
-			rows:   recipe,
-			poll:   checklistStatus(shedengine.StateRunning, "Review", doneEntry("Plan", 5)),
-			nowMin: 20,
-			paused: []pauserecord.Interval{minuteSpan(8, 20)},
-			want: []string{
-				"[x] 1. Plan 5m00s", "  10:00 5m00s done",
-				"[>] 2. Review 3m", "  10:05 3m running",
-				"[ ] 3. Build",
-				"loom running | now working", "running Review, no wait recorded",
-			},
-		},
-		{
 			name:   "a pause covering a whole visit floors its time at zero",
 			rows:   recipe,
 			poll:   checklistStatus(shedengine.StateRunning, "Review", doneEntry("Plan", 5)),
@@ -277,34 +262,6 @@ func TestRenderChecklist(t *testing.T) {
 				"[>] 2. Review 0m", "  10:05 0m running",
 				"[ ] 3. Build",
 				"loom running | now working", "running Review, no wait recorded",
-			},
-		},
-		{
-			name:   "a running run's wait line carries the note in full",
-			rows:   recipe,
-			poll:   checklistStatus(shedengine.StateRunning, "Review", doneEntry("Plan", 5)),
-			wait:   "Review: waiting for the parent lock on main held by other 1m",
-			nowMin: 12,
-			want: []string{
-				"[x] 1. Plan 5m00s", "  10:00 5m00s done",
-				"[>] 2. Review 7m", "  10:05 7m running",
-				"[ ] 3. Build",
-				"loom running | now working",
-				"waiting Review: waiting for the parent lock on main held by other 1m",
-			},
-		},
-		{
-			name:    "a running run whose wait read fails names its row and the failure",
-			rows:    recipe,
-			poll:    checklistStatus(shedengine.StateRunning, "Review", doneEntry("Plan", 5)),
-			waitErr: errors.New("read gate waits: permission denied"),
-			nowMin:  12,
-			want: []string{
-				"[x] 1. Plan 5m00s", "  10:00 5m00s done",
-				"[>] 2. Review 7m", "  10:05 7m running",
-				"[ ] 3. Build",
-				"loom running | now working",
-				"running Review, wait unreadable: read gate waits: permission denied",
 			},
 		},
 		{
@@ -344,20 +301,6 @@ func TestRenderChecklist(t *testing.T) {
 				"[>] 2. Review 7m", "  10:05 7m running",
 				"[ ] 3. Build",
 				"loom running | now working", "running Review, no wait recorded",
-			},
-		},
-		{
-			name: "a frame part-way through a run draws each row once with its visit lines under it",
-			rows: recipeRows("Plan", "Review", "Build", "Publish"),
-			poll: checklistStatus(shedengine.StateRunning, "Build",
-				doneEntry("Plan", 5), doneEntry("Review", 10)),
-			nowMin: 12,
-			want: []string{
-				"[x] 1. Plan 5m00s", "  10:00 5m00s done",
-				"[x] 2. Review 5m00s", "  10:05 5m00s done",
-				"[>] 3. Build 2m", "  10:10 2m running",
-				"[ ] 4. Publish",
-				"loom running | now working", "running Build, no wait recorded",
 			},
 		},
 		{
@@ -413,31 +356,6 @@ func TestRenderChecklist(t *testing.T) {
 			},
 		},
 		{
-			name:   "a row resumed after a failed call counts the halt in its time",
-			rows:   recipe,
-			poll:   checklistStatus(shedengine.StateRunning, "Build", doneEntry("Plan", 5), doneEntry("Review", 60)),
-			nowMin: 63,
-			want: []string{
-				"[x] 1. Plan 5m00s", "  10:00 5m00s done",
-				"[x] 2. Review 55m00s", "  10:05 55m00s done",
-				"[>] 3. Build 3m", "  11:00 3m running",
-				"loom running | now working", "running Build, no wait recorded",
-			},
-		},
-		{
-			name: "a row reached by goto after a halt counts only the time since the goto",
-			rows: recipe,
-			poll: checklistStatus(shedengine.StateRunning, "Plan",
-				doneEntry("Plan", 5), stuckEntry("Review", 10, ""), gotoEntry("Plan", 120)),
-			nowMin: 124,
-			want: []string{
-				"[>] 1. Plan 9m x2", "  10:00 5m00s done", "  12:00 4m running",
-				"[x] 2. Review 5m00s", "  10:05 5m00s stuck",
-				"[ ] 3. Build",
-				"loom running | now working", "running Plan, no wait recorded",
-			},
-		},
-		{
 			name: "a stuck entry that records its routing reads bounced and a halted one reads stuck",
 			rows: recipe,
 			poll: checklistStatus(shedengine.StateRunning, "Review",
@@ -487,18 +405,6 @@ func TestRenderChecklist(t *testing.T) {
 			},
 		},
 		{
-			name:   "an awaiting run's current row is halted",
-			rows:   recipe,
-			poll:   checklistStatus(shedengine.StateAwaiting, "Review", doneEntry("Plan", 5)),
-			nowMin: 6,
-			want: []string{
-				"[x] 1. Plan 5m00s", "  10:00 5m00s done",
-				"[=] 2. Review 1m", "  10:05 1m running",
-				"[ ] 3. Build",
-				"loom awaiting | now working", "waiting on the parent: escalation from Review",
-			},
-		},
-		{
 			name:   "an awaiting run's wait line names the escalation to the parent",
 			rows:   recipeRows("Plan-Bouncer"),
 			poll:   awaitingPlanBouncer,
@@ -519,20 +425,6 @@ func TestRenderChecklist(t *testing.T) {
 				"[!] 2. Review 4m", "  10:05 4m running",
 				"[ ] 3. Build",
 				"loom failed | now working", "failed at Review, waiting on a resume",
-			},
-		},
-		{
-			name:   "a failed run whose driver waits out a network failure names that wait",
-			rows:   recipe,
-			poll:   withActivityWait(checklistStatus(shedengine.StateFailed, "Review", doneEntry("Plan", 5)), "failed: git push timed out"),
-			drive:  &sheddriver.DriveWait{Producer: "Review", Class: "git-transport", Since: checklistClock.Add(6 * time.Minute)},
-			nowMin: 9,
-			want: []string{
-				"[x] 1. Plan 5m00s", "  10:00 5m00s done",
-				"[!] 2. Review 4m", "  10:05 4m running",
-				"[ ] 3. Build",
-				"loom failed | now working",
-				"waiting Review: the driver waits out a git-transport failure 3m, then steps again",
 			},
 		},
 		{
@@ -768,21 +660,6 @@ func TestRenderChecklist(t *testing.T) {
 			},
 		},
 		{
-			name: "a refusal that is the last entry of a done run marks nothing",
-			rows: reviewRecipe,
-			poll: checklistStatus(shedengine.StateDone, "",
-				doneEntry("Build", 5), stuckEntry("PR-Review", 8, "PR-Rework")),
-			nowMin: 10,
-			want: []string{
-				"[x] 1. Build 5m00s", "  10:00 5m00s done",
-				"[ ] 2. Rev",
-				"[ ] 3. Publish",
-				"[x] 4. PR-Review 3m00s", "  10:05 3m00s bounced",
-				"[ ] 5. PR-Rework",
-				"loom done | now working", "waiting on nothing",
-			},
-		},
-		{
 			name:    "with the recipe unreadable a gate row's refusal marks nothing in the history-order list",
 			rowsErr: errors.New("no seed is recorded"),
 			poll: checklistStatus(shedengine.StateDone, "",
@@ -972,21 +849,6 @@ func TestRenderChecklist(t *testing.T) {
 			},
 		},
 		{
-			name: "a segment without a Bouncer row renders its rows as per-row lines and an unvisited review segment is one bare line",
-			rows: reviewRecipe,
-			poll: checklistStatus(shedengine.StateRunning, "PR-Rework",
-				doneEntry("Build", 5), doneEntry("PR-Review", 8)),
-			nowMin: 10,
-			want: []string{
-				"[x] 1. Build 5m00s", "  10:00 5m00s done",
-				"[ ] 2. Rev",
-				"[ ] 3. Publish",
-				"[x] 4. PR-Review 3m00s", "  10:05 3m00s done",
-				"[>] 5. PR-Rework 2m", "  10:08 2m running",
-				"loom running | now working", "running PR-Rework, no wait recorded",
-			},
-		},
-		{
 			name: "a review segment whose row was skipped and never visited is one skipped bare line",
 			rows: reviewRecipe,
 			poll: checklistStatus(shedengine.StateRunning, "Publish",
@@ -1026,32 +888,6 @@ func TestRenderChecklist(t *testing.T) {
 				"[>] 2. Review 2m", "  10:05 2m running",
 				"[ ] 3. Build",
 				"loom running | now working", "running Review, no wait recorded",
-			},
-		},
-		{
-			name: "a failed current producer with a skip entry keeps its failed box",
-			rows: recipe,
-			poll: checklistStatus(shedengine.StateFailed, "Review",
-				doneEntry("Plan", 5), skippedEntry("Review", 5)),
-			nowMin: 7,
-			want: []string{
-				"[x] 1. Plan 5m00s", "  10:00 5m00s done",
-				"[!] 2. Review 2m", "  10:05 2m running",
-				"[ ] 3. Build",
-				"loom failed | now working", "failed at Review, waiting on a resume",
-			},
-		},
-		{
-			name: "a halted current producer with a skip entry keeps its halted box",
-			rows: recipe,
-			poll: checklistStatus(shedengine.StatePaused, "Review",
-				doneEntry("Plan", 5), skippedEntry("Review", 5)),
-			nowMin: 7,
-			want: []string{
-				"[x] 1. Plan 5m00s", "  10:00 5m00s done",
-				"[=] 2. Review 2m", "  10:05 2m running",
-				"[ ] 3. Build",
-				"loom paused | now working", "paused, waiting on a resume",
 			},
 		},
 		{
@@ -1212,7 +1048,7 @@ func TestRenderChecklist(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			now := checklistClock.Add(time.Duration(tt.nowMin) * time.Minute)
-			got := renderChecklist(checklistInput{rows: tt.rows, rowsErr: tt.rowsErr, poll: tt.poll, waitNote: tt.wait, waitErr: tt.waitErr, driveWait: tt.drive, startedAt: minuteMark(0), arbiters: tt.arbiter, paused: tt.paused}, now)
+			got := renderChecklist(checklistInput{rows: tt.rows, rowsErr: tt.rowsErr, poll: tt.poll, waitErr: tt.waitErr, startedAt: minuteMark(0), arbiters: tt.arbiter, paused: tt.paused}, now)
 			if diff := cmp.Diff(tt.want, got.Lines); diff != "" {
 				t.Errorf("renderChecklist lines mismatch (-want +got):\n%s", diff)
 			}

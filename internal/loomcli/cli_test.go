@@ -1,4 +1,4 @@
-// cli_test.go covers the cobra seam: the bare-group git-free guard and the run, pause and status refusals.
+// cli_test.go covers the cobra seam: the loom command tree, the run, pause and status refusals and specFor's Spec.
 // Those refusals are driven directly against a hand-populated receiver.
 // They bypass wire, since none of them needs a wired hub.
 
@@ -15,8 +15,11 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/frictionengine"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingshed"
+	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/shedbuild"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -24,13 +27,19 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/spf13/cobra"
+	"gopkg.in/yaml.v3"
 )
 
-// TestResolvePersistentPreRun_SkipsSlugGroups asserts that the loom pre-run arms no slug group:
-// the circling, decision, peers and parent-review groups and their verbs, and loom has no review group.
+// TestCommand asserts the loom command tree.
+// The loom pre-run arms no slug group: the circling, decision, peers and parent-review groups and their verbs.
+// Loom has no review group.
 // cmd/lym sets cobra.EnableTraverseRunHooks, so cobra calls that pre-run for a group verb too;
 // over a non-git cwd an arm would write an error envelope and abort, so silence proves the skip.
-func TestResolvePersistentPreRun_SkipsSlugGroups(t *testing.T) {
+// A bare "lym loom" succeeds outside a git repository, start carries --parent,
+// and each generic verb takes zero or one positional run-id and refuses two.
+//
+//testtiming:keep pins run, step, status, pause and goto each accepting zero or one positional run-id and refusing two; its covering test builds the tree without asserting argument counts
+func TestCommand(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	parent := Command()
@@ -66,39 +75,36 @@ func TestResolvePersistentPreRun_SkipsSlugGroups(t *testing.T) {
 	if exitCode != 1 || !strings.Contains(out.String(), wayForward) {
 		t.Errorf("loom pusher --worktree <missing> = exit %d, output %q; want exit 1 and the resolve error ending in %q", exitCode, out.String(), wayForward)
 	}
-}
 
-// TestCommand_StartVerbCarriesParent pins the start verb under the loom parent command: it exposes --parent.
-func TestCommand_StartVerbCarriesParent(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	var registered *cobra.Command
-	for _, sub := range Command().Commands() {
-		if sub.Name() == "start" {
-			registered = sub
-		}
-	}
-	if registered == nil {
-		t.Fatal(`"start" verb is not registered under the loom parent command`)
-	}
-	if registered.Flags().Lookup("parent") == nil {
-		t.Error(`"loom start" is missing the --parent flag`)
-	}
-}
-
-// TestCommand_GroupGuard_NoGitRepoNeeded asserts that a bare "lym loom" invocation succeeds outside a git repository.
-// It proves the PersistentPreRunE guard for cmd.Name() == "loom" fires before any cwd resolution.
-func TestCommand_GroupGuard_NoGitRepoNeeded(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
+	// The group guard fires before any cwd resolution.
 	dir := t.TempDir()
-	var out bytes.Buffer
-	exitCode := clihelp.ExecuteIn(Command(), dir, &out, nil)
-
-	if exitCode != 0 {
+	if exitCode := clihelp.ExecuteIn(Command(), dir, &bytes.Buffer{}, nil); exitCode != 0 {
 		t.Errorf("ExecuteIn(%q, nil) = %d; want 0", dir, exitCode)
+	}
+
+	if start, _, err := parent.Find([]string{"start"}); err != nil || start.Name() != "start" || start.Flags().Lookup("parent") == nil {
+		t.Errorf(`Find("start") = %v, %v; want the start verb with a --parent flag`, start, err)
+	}
+
+	for _, name := range []string{"run", "step", "status", "pause", "goto"} {
+		t.Run(name, func(t *testing.T) {
+			cmd, _, err := parent.Find([]string{name})
+			if err != nil {
+				t.Fatalf("Find(%q) = %v; want nil", name, err)
+			}
+			if cmd.Args == nil {
+				t.Fatalf("%s.Args = nil; want cobra.MaximumNArgs(1)", name)
+			}
+			if err := cmd.Args(cmd, nil); err != nil {
+				t.Errorf("%s.Args(cmd, nil) = %v; want nil (zero positionals accepted)", name, err)
+			}
+			if err := cmd.Args(cmd, []string{"a-run-id"}); err != nil {
+				t.Errorf("%s.Args(cmd, [%q]) = %v; want nil (one positional accepted)", name, "a-run-id", err)
+			}
+			if err := cmd.Args(cmd, []string{"a-run-id", "extra"}); err == nil {
+				t.Errorf("%s.Args(cmd, [%q, %q]) = nil; want a refusal (two positionals)", name, "a-run-id", "extra")
+			}
+		})
 	}
 }
 
@@ -173,46 +179,11 @@ func loomVerbCommand(c *loomCLI, verb string) *cobra.Command {
 	panic("loomVerbCommand: no shedverbs command named " + verb)
 }
 
-// TestLoomVerbHelp_NamesBothSeedingRoutes asserts that the step and run help name both seed routes:
-// "lym loom start" and the driverless seed, which is the seed before the first "lym loom step".
-// It also asserts that step's help does not claim it bootstraps exactly as start does.
-func TestLoomVerbHelp_NamesBothSeedingRoutes(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	const driverlessSeed = "lym shed seed self --recipe tapestry --driver go --param parent=<parent-branch>"
-	tests := []struct {
-		verb       string
-		wantAbsent string
-		wantExtra  string
-	}{
-		{verb: "step", wantAbsent: `exactly as "lym loom start" does`, wantExtra: "refuses without one"},
-		{verb: "run"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.verb, func(t *testing.T) {
-			t.Parallel()
-			long := strings.Join(strings.Fields(loomVerbCommand(&loomCLI{}, tt.verb).Long), " ")
-			wants := []string{"lym loom start", driverlessSeed, "parent_branch", "lym loom step", tt.wantExtra}
-			for _, want := range wants {
-				if !strings.Contains(long, want) {
-					t.Errorf("%s help lacks %q:\n%s", tt.verb, want, long)
-				}
-			}
-			if seed, step := strings.Index(long, driverlessSeed), strings.Index(long, "lym loom step"); seed < 0 || step < seed {
-				t.Errorf("%s help names \"lym loom step\" at %d before the driverless seed at %d", tt.verb, step, seed)
-			}
-			if tt.wantAbsent != "" && strings.Contains(long, tt.wantAbsent) {
-				t.Errorf("%s help still holds %q", tt.verb, tt.wantAbsent)
-			}
-		})
-	}
-}
-
-// TestVerbRefusals covers the run verb's seed-missing pre-flight, the pause verb's absent-file refusal,
+// TestVerbRefusals covers the run verb's seed-missing pre-flight, the pause verb's absent-file and bare refusals,
 // and the status verb's !found refusal.
 // Each is driven directly against the leaf command shedverbs.Verbs returns for a hand-populated *loomCLI.
 // They never go through the full PersistentPreRunE/wire path, which would spawn git in this untagged suite.
-// c.shedPaths.StatusPath and StatusLockPath point at a temporary directory that never gets a status.json,
+// c.shedPaths.StatusPath and StatusLockPath point at a temporary directory with no status.json unless a row seeds one,
 // so each verb's refusal fires on exactly the precondition it owns.
 func TestVerbRefusals(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -225,6 +196,8 @@ func TestVerbRefusals(t *testing.T) {
 		wantAlso string
 		// treeArgs, when set, runs these arguments through the loom tree as lym mounts it, not the one verb.
 		treeArgs []string
+		// runningAt, when set, seeds a running status at that row for the pair some-slug, which the refusal leaves unchanged.
+		runningAt string
 	}{
 		{
 			name:       "Approve_UnknownCommand",
@@ -250,6 +223,13 @@ func TestVerbRefusals(t *testing.T) {
 			wantRemedy: `lym loom start`,
 		},
 		{
+			name:       "Pause_BareNamesBothWaysForward",
+			verb:       "pause",
+			runningAt:  "Plan-Write",
+			wantRemedy: `lym tender pause some-slug`,
+			wantAlso:   `lym loom pause --after Plan-Write`,
+		},
+		{
 			name:       "Status_NotFound",
 			verb:       "status",
 			wantRemedy: `lym loom start`,
@@ -264,6 +244,19 @@ func TestVerbRefusals(t *testing.T) {
 					StatusPath:     filepath.Join(dir, "status.json"),
 					StatusLockPath: filepath.Join(dir, "status.json.lock"),
 				},
+			}
+			var before []byte
+			if tt.runningAt != "" {
+				c.location = &lymcwd.Location{HubPath: dir, WorktreeName: "some-slug", AnchorRel: "."}
+				writeStatusFixture(t, c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, shedengine.Status{
+					CurrentProducer: tt.runningAt,
+					State:           shedengine.StateRunning,
+					History:         []shedengine.HistoryEntry{},
+				})
+				var err error
+				if before, err = os.ReadFile(c.shedPaths.StatusPath); err != nil {
+					t.Fatal(err)
+				}
 			}
 
 			var out bytes.Buffer
@@ -288,15 +281,21 @@ func TestVerbRefusals(t *testing.T) {
 			if tt.wantAlso != "" && !strings.Contains(out.String(), tt.wantAlso) {
 				t.Errorf("%s: output missing remedy %q; got: %q", tt.name, tt.wantAlso, out.String())
 			}
+			if tt.runningAt != "" {
+				if after, err := os.ReadFile(c.shedPaths.StatusPath); err != nil || !bytes.Equal(before, after) {
+					t.Errorf("status file after a refused bare pause = %q, %v; want it unchanged: %q", after, err, before)
+				}
+			}
 		})
 	}
 }
 
-// TestSpecFor_ScratchAndFrictionDir asserts the scratch and friction directories specFor gives the generic verbs.
+// TestSpecFor asserts the Spec specFor gives the generic verbs:
+// the scratch, friction and steps directories, the run identity and routing, the loop, and the restep hold.
 // It must tolerate a receiver with no location.
 //
 //testtiming:keep pins specFor's scratch directory from the location and run-id, the friction directory passed through, and a nil location giving no scratch directory; its covering tests run specFor without asserting those fields
-func TestSpecFor_ScratchAndFrictionDir(t *testing.T) {
+func TestSpecFor(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
@@ -335,6 +334,76 @@ func TestSpecFor_ScratchAndFrictionDir(t *testing.T) {
 		c := &loomCLI{runID: "self"}
 		if got := c.specFor("step").ScratchDir; got != "" {
 			t.Errorf("specFor(step).ScratchDir = %q; want empty for a nil location", got)
+		}
+	})
+
+	t.Run("RunIdentityAndRoutingForSelf", func(t *testing.T) {
+		self := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "wt", AnchorRel: "."}
+		c := &loomCLI{location: self, runID: shedrun.SelfRunID, shedPaths: shedbuild.ShedPaths{MaxBounces: 3}}
+		if err := c.loadRouting(); err != nil {
+			t.Fatalf("loadRouting: %v", err)
+		}
+
+		spec := c.specFor("status")
+
+		if spec.RunID != "wt" {
+			t.Errorf("RunID = %q, want %q", spec.RunID, "wt")
+		}
+		if wantSteps := filepath.Join(self.AnchorPath(), ".lym", "shed", "wt", "steps"); spec.StepsDir != wantSteps {
+			t.Errorf("StepsDir = %q, want %q", spec.StepsDir, wantSteps)
+		}
+		if spec.Routing.Entry != "Motif" || spec.Routing.MaxBounces != 3 {
+			t.Errorf("Routing entry %q, max bounces %d; want Motif and 3", spec.Routing.Entry, spec.Routing.MaxBounces)
+		}
+
+		// With no Segments and no config file, the status path degrades to the template:
+		// each review row carries its perch's template cap.
+		var template loomengine.Config
+		if err := yaml.Unmarshal([]byte(loomengine.ConfigTemplate()), &template); err != nil {
+			t.Fatalf("unmarshal loom template: %v", err)
+		}
+		var motifTemplate loomengine.MotifConfig
+		if err := yaml.Unmarshal([]byte(loomengine.MotifConfigTemplate()), &motifTemplate); err != nil {
+			t.Fatalf("unmarshal motif template: %v", err)
+		}
+		template.Discussion = motifTemplate.Discussion
+		reviewRows := 0
+		for _, def := range spec.Routing.Producers {
+			perch, isReview := loomSegmentPerches[def.Segment]
+			if !isReview {
+				continue
+			}
+			reviewRows++
+			if want := template.Caps(perch).Soft; def.MaxBounces != want {
+				t.Errorf("Routing row %q (segment %q) MaxBounces = %d; want %d from the loom template", def.Name, def.Segment, def.MaxBounces, want)
+			}
+		}
+		if reviewRows == 0 {
+			t.Error("Routing holds no review-segment row; want each perch's rows checked")
+		}
+
+		// The watchdog's pause seam reads the hub's record for the run's slug.
+		gitdir := "gitdir: " + filepath.Join(self.HubPath, "store", ".git", "worktrees", "wt")
+		if err := os.MkdirAll(self.WorktreePath(), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(self.WorktreePath(), ".git"), []byte(gitdir), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		geometry, err := hubgeom.PauseGeometry(self)
+		if err != nil {
+			t.Fatalf("PauseGeometry: %v", err)
+		}
+		pausedAt := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+		if _, err := pauserecord.Update(geometry.RecordPath, pausedAt, func(record *pauserecord.Record) error {
+			record.Live = append(record.Live, pauserecord.Entry{Scope: "wt", PausedAt: pausedAt})
+			return nil
+		}); err != nil {
+			t.Fatalf("write pause record: %v", err)
+		}
+		coverage, err := spec.Loop.Pause(pausedAt.Add(time.Hour))
+		if err != nil || !coverage.Covered {
+			t.Errorf("Loop.Pause covered/err = %v/%v; want the run covered by the live entry", coverage.Covered, err)
 		}
 	})
 
@@ -428,81 +497,30 @@ func TestSpecFor_ScratchAndFrictionDir(t *testing.T) {
 			t.Errorf("hook with no friction directory = %q; want %q", got, frictionengine.StatusSkipped)
 		}
 	})
-}
 
-// TestPauseCmd_BareLoomPauseRefusesNamingBothWaysForward runs loom's pause verb on a hand-populated receiver.
-// The receiver holds a running status at Plan-Write.
-// A flagless pause refuses and names both ways forward:
-// `lym tender pause <slug>` and `lym loom pause --after Plan-Write`.
-// The status file stays byte-identical.
-func TestPauseCmd_BareLoomPauseRefusesNamingBothWaysForward(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	dir := t.TempDir()
-	c := &loomCLI{
-		location: &lymcwd.Location{HubPath: dir, WorktreeName: "some-slug", AnchorRel: "."},
-		shedPaths: shedbuild.ShedPaths{
-			StatusPath:     filepath.Join(dir, "status.json"),
-			StatusLockPath: filepath.Join(dir, "status.json.lock"),
-		},
-	}
-	writeStatusFixture(t, c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, shedengine.Status{
-		CurrentProducer: "Plan-Write",
-		State:           shedengine.StateRunning,
-		History:         []shedengine.HistoryEntry{},
-	})
-	before, err := os.ReadFile(c.shedPaths.StatusPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var out bytes.Buffer
-	if exitCode := clihelp.Execute(loomVerbCommand(c, "pause"), &out, nil); exitCode != 1 {
-		t.Fatalf("bare pause exit code = %d; want 1; output: %s", exitCode, out.String())
-	}
-	for _, want := range []string{`lym tender pause some-slug`, `lym loom pause --after Plan-Write`} {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("bare pause output %q does not name %q", out.String(), want)
-		}
-	}
-	after, err := os.ReadFile(c.shedPaths.StatusPath)
-	if err != nil || !bytes.Equal(before, after) {
-		t.Errorf("status file after a refused bare pause = %q, %v; want it unchanged: %q", after, err, before)
-	}
-}
-
-// TestSpecFor_RestepHold asserts specFor's view of a loom recipe:
-// the escalate-halt check is RestepHold and pawl is none, and an empty recipe reads as tapestry.
-func TestSpecFor_RestepHold(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		recipe   string
-		told     bool
-		producer string
-		reason   string
-		want     bool
+	// The escalate-halt check is RestepHold for every loom recipe, and an empty recipe reads as tapestry.
+	escalate := landingshed.EscalateStopPrefix + "the fixer needs a decision"
+	restepHolds := []struct {
+		recipe string
+		reason string
+		want   bool
 	}{
-		{shedrun.RecipeTapestry, true, "Finalize", landingshed.EscalateStopPrefix + "the fixer needs a decision", true},
-		{shedrun.RecipeTapestry, true, "Finalize", "a plain reason", false},
-		{shedrun.RecipeDarn, true, "Finalize", landingshed.EscalateStopPrefix + "the fixer needs a decision", true},
-		{shedrun.RecipeDarn, true, "Finalize", "a plain reason", false},
-		{shedrun.RecipePawl, true, "Finalize", landingshed.EscalateStopPrefix + "the fixer needs a decision", true},
-		{"", true, "Finalize", landingshed.EscalateStopPrefix + "the fixer needs a decision", true},
+		{shedrun.RecipeTapestry, escalate, true},
+		{shedrun.RecipeTapestry, "a plain reason", false},
+		{shedrun.RecipeDarn, escalate, true},
+		{shedrun.RecipeDarn, "a plain reason", false},
+		{shedrun.RecipePawl, escalate, true},
+		{"", escalate, true},
 	}
-	for _, tt := range tests {
-		t.Run(tt.recipe+"/"+tt.reason, func(t *testing.T) {
+	for _, tt := range restepHolds {
+		t.Run("RestepHold/"+tt.recipe+"/"+tt.reason, func(t *testing.T) {
 			t.Parallel()
-			c := &loomCLI{runID: shedrun.SelfRunID, recipe: tt.recipe}
-			spec := c.specFor("status")
-			if (spec.RestepHold != nil) != tt.told {
-				t.Fatalf("specFor(status).RestepHold told = %v; want %v", spec.RestepHold != nil, tt.told)
+			spec := (&loomCLI{runID: shedrun.SelfRunID, recipe: tt.recipe}).specFor("status")
+			if spec.RestepHold == nil {
+				t.Fatal("specFor(status).RestepHold = nil; want the escalate-halt check")
 			}
-			if tt.told {
-				if got := spec.RestepHold(tt.producer, tt.reason); got != tt.want {
-					t.Errorf("RestepHold(%q, %q) = %v; want %v", tt.producer, tt.reason, got, tt.want)
-				}
+			if got := spec.RestepHold("Finalize", tt.reason); got != tt.want {
+				t.Errorf("RestepHold(Finalize, %q) = %v; want %v", tt.reason, got, tt.want)
 			}
 		})
 	}

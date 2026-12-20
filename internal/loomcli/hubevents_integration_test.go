@@ -120,7 +120,7 @@ func TestHubEvents_WritingVerbsRecordOneEventEach(t *testing.T) {
 	// The run's slug has no board entry, so the verb's copy of the record onto the board writes no event.
 	runSlug := seedSlug(pair.WorktreeName)
 	seedGoRun(t, pair, shedrun.RecipeTapestry)
-	writeRunStatus(t, pair, shedengine.Status{State: shedengine.StateBlocked, CurrentProducer: loomshed.NamePlanWrite})
+	writeStatusFixture(t, shedrun.StatusFile(pair, shedrun.SelfRunID), shedrun.StatusLock(pair, shedrun.SelfRunID), shedengine.Status{State: shedengine.StateBlocked, CurrentProducer: loomshed.NamePlanWrite})
 	recordPath := loomengine.DiscussionDecisionRecord(pair)
 	if err := os.MkdirAll(filepath.Dir(recordPath), 0o755); err != nil {
 		t.Fatalf("create the discussion directory: %v", err)

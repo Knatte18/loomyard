@@ -1,9 +1,6 @@
-// config_test.go holds untagged Tier-1 unit tests for loomengine.LoadConfig.
+// config_test.go holds the tier0 load and refusal tables of the loom, motif and arras config loaders.
 //
-// Each test seeds a bare t.TempDir() with only a _lym/config/loom.yaml file, with no real hub and no git spawn.
-// configengine.Load's env-source build tolerates a missing .env.
-// A live fabric fixture would need an integration tag.
-// The plain "go test ./internal/loomengine/" run leaves it out.
+// Each case seeds bare temp dirs with config files, with no real hub and no git spawn.
 
 package loomengine
 
@@ -16,46 +13,45 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/lenses"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/yamlengine"
 	"gopkg.in/yaml.v3"
 )
+
+// seedModuleConfig writes body as <anchor>/_lym/config/<module>.yaml, creating the directory.
+func seedModuleConfig(t *testing.T, anchor, module, body string) {
+	t.Helper()
+	path := configengine.ConfigFile(anchor, module)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(path), err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
+	}
+}
 
 // seedLoomConfig creates <baseDir>/_lym/config/loom.yaml with the given contents.
 // It also writes the shipped motif.yaml beside it when none is there yet, since LoadConfig reads both.
 func seedLoomConfig(t *testing.T, baseDir, contents string) {
 	t.Helper()
-	configDir := filepath.Join(baseDir, "_lym", "config")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll(%q) = %v; want nil", configDir, err)
-	}
-	cfgPath := filepath.Join(configDir, "loom.yaml")
-	if err := os.WriteFile(cfgPath, []byte(contents), 0o644); err != nil {
-		t.Fatalf("WriteFile(%q) = %v; want nil", cfgPath, err)
-	}
-	if _, err := os.Stat(filepath.Join(configDir, "motif.yaml")); errors.Is(err, os.ErrNotExist) {
-		seedMotifConfig(t, baseDir, MotifConfigTemplate())
+	seedModuleConfig(t, baseDir, "loom", contents)
+	if _, err := os.Stat(configengine.ConfigFile(baseDir, "motif")); errors.Is(err, os.ErrNotExist) {
+		seedModuleConfig(t, baseDir, "motif", MotifConfigTemplate())
 	}
 }
 
-// seedMotifConfig creates <baseDir>/_lym/config/motif.yaml with the given contents.
-func seedMotifConfig(t *testing.T, baseDir, contents string) {
+// writeLensesYAML plants content as the lenses.yaml of layout's anchor.
+func writeLensesYAML(t *testing.T, layout *lymcwd.Location, content string) {
 	t.Helper()
-	configDir := filepath.Join(baseDir, "_lym", "config")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll(%q) = %v; want nil", configDir, err)
-	}
-	cfgPath := filepath.Join(configDir, "motif.yaml")
-	if err := os.WriteFile(cfgPath, []byte(contents), 0o644); err != nil {
-		t.Fatalf("WriteFile(%q) = %v; want nil", cfgPath, err)
-	}
+	seedModuleConfig(t, layout.AnchorPath(), "lenses", content)
 }
 
 // seedConfigsWith seeds baseDir's loom.yaml and motif.yaml from their shipped templates.
@@ -71,20 +67,11 @@ func seedConfigsWith(t *testing.T, baseDir string, values map[string]string) {
 		}
 	}
 	seedLoomConfig(t, baseDir, loomTemplateWith(t, loomValues))
-	seedMotifConfig(t, baseDir, templateWith(t, MotifConfigTemplate(), motifValues))
+	seedModuleConfig(t, baseDir, "motif", templateWith(t, MotifConfigTemplate(), motifValues))
 }
 
 // malformedLensesYAML is a lenses.yaml that fails to parse, for tests that show when LoadConfig reads the file.
 const malformedLensesYAML = "fans: [unclosed\n"
-
-// seedLensesConfig creates <baseDir>/_lym/config/lenses.yaml with the given contents.
-func seedLensesConfig(t *testing.T, baseDir, contents string) {
-	t.Helper()
-	cfgPath := filepath.Join(baseDir, "_lym", "config", "lenses.yaml")
-	if err := os.WriteFile(cfgPath, []byte(contents), 0o644); err != nil {
-		t.Fatalf("WriteFile(%q) = %v; want nil", cfgPath, err)
-	}
-}
 
 // writeLoomConfigWithKey seeds the shipped templates with one dotted path's value replaced.
 // It lets a test vary a single knob without restating the whole file.
@@ -229,8 +216,31 @@ func loadTemplateConfig(t *testing.T) Config {
 	return config
 }
 
-// TestLoadConfig_Loads verifies each loom.yaml shape that must load.
-// Each case names only the fields its file changes, and every other field must equal the template's own load,
+// loadTemplateTapestry returns the TapestryConfig the shipped arras template loads to.
+func loadTemplateTapestry(t *testing.T) TapestryConfig {
+	t.Helper()
+	baseDir := t.TempDir()
+	seedLoomConfig(t, baseDir, ConfigTemplate())
+	seedModuleConfig(t, baseDir, "arras", TapestryConfigTemplate())
+	tapestry, err := LoadTapestryConfig(configengine.Dirs{Anchor: baseDir}, "arras")
+	if err != nil {
+		t.Fatalf("LoadTapestryConfig(template) = _, %v; want nil error", err)
+	}
+	return tapestry
+}
+
+// configLoader names the loader a load row calls; the zero value is LoadConfig alone.
+type configLoader int
+
+const (
+	// loadTapestry calls LoadTapestryConfig and applies it to the loom config with WithTapestry.
+	loadTapestry configLoader = iota + 1
+	// loadMotif calls LoadMotifConfig and takes its discussion values.
+	loadMotif
+)
+
+// TestLoadConfig_Loads verifies each loom.yaml, motif.yaml and arras.yaml shape that must load.
+// Each case names only the fields its files change, and every other field must equal the template's own load,
 // so a key added to the template leaves the table alone.
 // Zero timeouts must load as zero, since shuttleengine.Spec reads zero as "defer to shuttle.run_timeout_min",
 // so the negative guard must not sweep them up.
@@ -238,15 +248,56 @@ func TestLoadConfig_Loads(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	templateLoad := loadTemplateConfig(t)
+	templateTapestry := loadTemplateTapestry(t)
 
-	t.Run("every moved key's new path is in the template and its old name is gone", func(t *testing.T) {
-		t.Parallel()
-		requireMovesIntoTemplate(t, loomMovedKeys(), ConfigTemplate())
-	})
+	motifMoves := map[string]string{
+		"discussion_timeout_min":               "discussion.timeout_min",
+		"discussion_interactive":               "discussion.interactive",
+		"discussion_advisors":                  "discussion.advisors",
+		"discussion_lenses":                    "discussion.lenses",
+		"discussion_gate_fixer":                "discussion.gate_fixer",
+		"discussion_reviewer_model":            "discussion.reviewer_model",
+		"discussion_fixer_model":               "discussion.fixer_model",
+		"discussion_reviewer_fan":              "discussion.reviewer_fan",
+		"discussion_fixer_fan":                 "discussion.fixer_fan",
+		"discussion_assist_reviewer_model":     "discussion.assist_reviewer_model",
+		"discussion_assist_reviewer_fan":       "discussion.assist_reviewer_fan",
+		"discussion_judge":                     "discussion.judge",
+		"discussion_seed":                      "discussion.seed",
+		"discussion_max_bounces":               "discussion.max_bounces",
+		"discussion_hard_max_bounces":          "discussion.hard_max_bounces",
+		"discussion_auto_accept":               "discussion.auto_accept",
+		"discussion_review_ask_parent":         "discussion.review_ask_parent",
+		"discussion_review_parent_timeout_min": "discussion.review_parent_timeout_min",
+	}
+	tapestryMoves := map[string]string{
+		"plan":                       "plan.model",
+		"plan_timeout_min":           "plan.timeout_min",
+		"plan_lenses":                "plan.lenses",
+		"plan_gate_fixer":            "plan.gate_fixer",
+		"plan_split":                 "plan.split",
+		"plan_reviewer_model":        "plan.reviewer_model",
+		"plan_fixer_model":           "plan.fixer_model",
+		"plan_reviewer_fan":          "plan.reviewer_fan",
+		"plan_fixer_fan":             "plan.fixer_fan",
+		"plan_assist_reviewer_model": "plan.assist_reviewer_model",
+		"plan_assist_reviewer_fan":   "plan.assist_reviewer_fan",
+		"plan_judge":                 "plan.judge",
+		"plan_seed":                  "plan.seed",
+		"plan_max_bounces":           "plan.max_bounces",
+		"plan_hard_max_bounces":      "plan.hard_max_bounces",
+		"plan_auto_accept":           "plan.auto_accept",
+		"parts":                      "parts.model",
+		"parts_depth":                "parts.depth",
+		"parts_max":                  "parts.max",
+		"parts_chair":                "parts.chair",
+		"parts_chair_timeout_min":    "parts.chair_timeout_min",
+		"part_writer":                "parts.writer",
+	}
 
-	t.Run("the move table holds every renamed key", func(t *testing.T) {
+	t.Run("the move table of each loader", func(t *testing.T) {
 		t.Parallel()
-		want := map[string]string{
+		loomMoves := map[string]string{
 			"code_reviewer_model":            "code.reviewer_model",
 			"code_fixer_model":               "code.fixer_model",
 			"code_reviewer_fan":              "code.reviewer_fan",
@@ -276,8 +327,23 @@ func TestLoadConfig_Loads(t *testing.T) {
 			"seed":                           "review.seed",
 			"assist_reviewer_timeout_min":    "review.assist_reviewer_timeout_min",
 		}
-		if got := loomMovedKeys(); !maps.Equal(got, want) {
-			t.Errorf("loomMovedKeys() = %v; want %v", got, want)
+		for _, tt := range []struct {
+			loader    string
+			got, want map[string]string
+			template  string
+		}{
+			{"LoadConfig", loomMovedKeys(), loomMoves, ConfigTemplate()},
+			{"LoadMotifConfig", motifMovedKeys(), motifMoves, MotifConfigTemplate()},
+			{"LoadTapestryConfig", tapestryMovedKeys(), tapestryMoves, TapestryConfigTemplate()},
+		} {
+			t.Run(tt.loader, func(t *testing.T) {
+				t.Parallel()
+				// Each new path is in the template and each old name is gone from it.
+				requireMovesIntoTemplate(t, tt.got, tt.template)
+				if !maps.Equal(tt.got, tt.want) {
+					t.Errorf("the move table of %s = %v; want %v", tt.loader, tt.got, tt.want)
+				}
+			})
 		}
 	})
 
@@ -338,6 +404,12 @@ func TestLoadConfig_Loads(t *testing.T) {
 		lensesYAML    string
 		mutate        func(*Config)
 		wantSoft      map[Perch]int
+		loader        configLoader
+		// tapestry replaces values of the arras template, and tapestryContents replaces the whole arras.yaml.
+		tapestry         map[string]string
+		tapestryContents string
+		wantTapestry     func(*TapestryConfig)
+		check            func(*testing.T, Config)
 	}{
 		{
 			name:     "a nested key of a hub base file",
@@ -371,21 +443,6 @@ func TestLoadConfig_Loads(t *testing.T) {
 				c.Discussion.ReviewerFan, c.Code.ReviewerFan = lenses.FanList{""}, lenses.FanList{""}
 				c.Discussion.FixerFan, c.Code.FixerFan = lenses.FanList{""}, lenses.FanList{""}
 			},
-		},
-		{
-			name:     "retired selfreport key ignored",
-			contents: ConfigTemplate() + "selfreport: false\n",
-			mutate:   func(*Config) {},
-		},
-		{
-			name:     "retired pr area ignored",
-			contents: ConfigTemplate() + "pr:\n  review_small_max: 5\n",
-			mutate:   func(*Config) {},
-		},
-		{
-			name:     "retired flat pr_review_small_max key ignored",
-			contents: ConfigTemplate() + "pr_review_small_max: 5\n",
-			mutate:   func(*Config) {},
 		},
 		{
 			name:   "raddle keys overridden",
@@ -483,11 +540,6 @@ func TestLoadConfig_Loads(t *testing.T) {
 			name:   "a zero review.timeout_min loads beside the assistant's timeout",
 			values: map[string]string{"review.timeout_min": "0", "review.assist_reviewer_timeout_min": "60"},
 			mutate: func(c *Config) { c.Review.TimeoutMin, c.Review.AssistReviewerTimeoutMin = 0, 60 },
-		},
-		{
-			name:     "retired fix_start key ignored",
-			contents: ConfigTemplate() + "fix_start: after-review\n",
-			mutate:   func(*Config) {},
 		},
 		{
 			name:   "discussion.interactive true",
@@ -639,6 +691,100 @@ func TestLoadConfig_Loads(t *testing.T) {
 			values: map[string]string{"friction.timeout_min": "0"},
 			mutate: func(c *Config) { c.Friction.TimeoutMin = 0 },
 		},
+		{
+			name:    "LoadMotifConfig reads the hub value",
+			loader:  loadMotif,
+			hubBase: ConfigTemplate(), hubMotif: "discussion: {max_bounces: 1}\n",
+			mutate: func(c *Config) { c.Discussion.MaxBounces = intPtr(1) },
+		},
+		{
+			name:   "LoadTapestryConfig reads every plan value and WithTapestry applies it",
+			loader: loadTapestry,
+			tapestry: map[string]string{
+				"plan.model": "opus[effort=high]", "plan.timeout_min": "7", "plan.lenses": `""`,
+				"plan.reviewer_model": "sonnet[low]", "plan.fixer_model": "sonnet[high]",
+				"plan.reviewer_fan": "full", "plan.fixer_fan": "fix-plan",
+				"plan.judge": "opus[low]", "plan.seed": "haiku[low]",
+				"plan.max_bounces": "2", "plan.hard_max_bounces": "3", "plan.auto_accept": "true",
+			},
+			wantTapestry: func(c *TapestryConfig) {
+				*c = TapestryConfig{
+					Plan: PlanConfig{
+						Model: "opus[effort=high]", TimeoutMin: 7, Lenses: "", GateFixer: "sonnet[medium]",
+						ReviewerModel: burlerengine.ModelSpecList{"sonnet[low]"}, FixerModel: burlerengine.ModelSpecList{"sonnet[high]"},
+						ReviewerFan: lenses.FanList{"full"}, FixerFan: lenses.FanList{"fix-plan"},
+						AssistReviewerModel: burlerengine.ModelSpecList{""}, AssistReviewerFan: lenses.FanList{""},
+						Judge: "opus[low]", Seed: "haiku[low]",
+						MaxBounces: intPtr(2), HardMaxBounces: 3, AutoAccept: true,
+						Split: false,
+					},
+					Parts:     PartsConfig{Depth: "light", Max: 6, Model: "opus[medium]", Writer: "opus[medium]", Chair: "opus[medium]"},
+					PlanAhead: PlanAheadConfig{CheckModel: "", SnapshotWaitMin: 60, RealignCap: 8},
+					GateFixer: "opus[high]",
+				}
+			},
+			check: func(t *testing.T, c Config) {
+				if caps := c.Caps(PerchPlan); caps.Soft != 2 || caps.SoftKey != "plan.max_bounces" || caps.Hard != 3 || caps.HardKey != "plan.hard_max_bounces" {
+					t.Errorf("Caps(PerchPlan) = %+v; want the plan perch's own budget and hard cap", caps)
+				}
+			},
+		},
+		{
+			name:             "LoadTapestryConfig's plan budget wins over the run-wide one",
+			loader:           loadTapestry,
+			hubBase:          "review: {max_bounces: 4}\n",
+			tapestryContents: "plan: {max_bounces: 2}\n",
+			mutate:           func(c *Config) { c.Review.MaxBounces = 4 },
+			wantTapestry:     func(c *TapestryConfig) { c.Plan.MaxBounces = intPtr(2) },
+			wantSoft:         map[Perch]int{PerchPlan: 2},
+		},
+		{
+			name:             "LoadTapestryConfig with no plan budget takes the run-wide one",
+			loader:           loadTapestry,
+			hubBase:          "review: {max_bounces: 4}\n",
+			tapestryContents: "plan: {}\n",
+			mutate:           func(c *Config) { c.Review.MaxBounces = 4 },
+			wantSoft:         map[Perch]int{PerchPlan: 4},
+		},
+		{
+			name:         "LoadTapestryConfig reads an empty plan.gate_fixer as the fixer off",
+			loader:       loadTapestry,
+			tapestry:     map[string]string{"plan.gate_fixer": `""`},
+			wantTapestry: func(c *TapestryConfig) { c.Plan.GateFixer = "" },
+		},
+		{
+			name:     "LoadTapestryConfig reads the assistant lists per round",
+			loader:   loadTapestry,
+			tapestry: map[string]string{"plan.assist_reviewer_model": `["luna[low]", ""]`, "plan.assist_reviewer_fan": `["full", ""]`},
+			wantTapestry: func(c *TapestryConfig) {
+				c.Plan.AssistReviewerModel, c.Plan.AssistReviewerFan = burlerengine.ModelSpecList{"luna[low]", ""}, lenses.FanList{"full", ""}
+			},
+		},
+		{
+			name:         "a null plan budget, a zero hard cap and empty lists, judge and seed take loom.yaml's",
+			loader:       loadTapestry,
+			values:       map[string]string{"review.max_bounces": "5", "review.hard_max_bounces": "6"},
+			tapestry:     map[string]string{"plan.reviewer_model": `""`},
+			mutate:       func(c *Config) { c.Review.MaxBounces, c.Review.HardMaxBounces = 5, 6 },
+			wantTapestry: func(c *TapestryConfig) { c.Plan.ReviewerModel = burlerengine.ModelSpecList{""} },
+			check:        checkPlanTakesSharedValues,
+		},
+		{
+			name:     "a set parts.chair_timeout_min loads with a zero plan.timeout_min",
+			loader:   loadTapestry,
+			tapestry: map[string]string{"plan.timeout_min": "0", "parts.chair_timeout_min": "30"},
+			wantTapestry: func(c *TapestryConfig) {
+				c.Plan.TimeoutMin, c.Parts.ChairTimeoutMin = 0, intPtr(30)
+			},
+		},
+		{
+			name:     "a set parts.chair_timeout_min loads above a set plan.timeout_min",
+			loader:   loadTapestry,
+			tapestry: map[string]string{"plan.timeout_min": "60", "parts.chair_timeout_min": "61"},
+			wantTapestry: func(c *TapestryConfig) {
+				c.Plan.TimeoutMin, c.Parts.ChairTimeoutMin = 60, intPtr(61)
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -655,26 +801,66 @@ func TestLoadConfig_Loads(t *testing.T) {
 				}
 				seedLoomConfig(t, dirs.Board, hubLoom)
 				if tt.hubMotif != "" {
-					seedMotifConfig(t, dirs.Board, tt.hubMotif)
+					seedModuleConfig(t, dirs.Board, "motif", tt.hubMotif)
 				}
 			case tt.contents != "":
 				seedLoomConfig(t, baseDir, tt.contents)
 				if tt.motifContents != "" {
-					seedMotifConfig(t, baseDir, tt.motifContents)
+					seedModuleConfig(t, baseDir, "motif", tt.motifContents)
 				}
 			default:
 				seedConfigsWith(t, baseDir, tt.values)
 			}
 			if tt.lensesYAML != "" {
-				seedLensesConfig(t, baseDir, tt.lensesYAML)
+				seedModuleConfig(t, baseDir, "lenses", tt.lensesYAML)
+			}
+			if tt.loader == loadTapestry {
+				contents := tt.tapestryContents
+				if contents == "" {
+					contents = templateWith(t, TapestryConfigTemplate(), tt.tapestry)
+				}
+				seedModuleConfig(t, baseDir, "arras", contents)
+				if dirs.Board != "" {
+					seedModuleConfig(t, dirs.Board, "arras", "")
+				}
 			}
 
 			want := templateLoad
-			tt.mutate(&want)
+			if tt.mutate != nil {
+				tt.mutate(&want)
+			}
 
 			got, err := LoadConfig(dirs, "loom")
 			if err != nil {
 				t.Fatalf("LoadConfig(%q, \"loom\") = _, %v; want nil error", baseDir, err)
+			}
+			switch tt.loader {
+			case loadMotif:
+				motif, err := LoadMotifConfig(dirs, "motif")
+				if err != nil {
+					t.Fatalf("LoadMotifConfig() = _, %v; want nil error", err)
+				}
+				got.Discussion = motif.Discussion
+			case loadTapestry:
+				if !reflect.DeepEqual(got.Plan, PlanConfig{}) || !reflect.DeepEqual(got.Parts, PartsConfig{}) {
+					t.Errorf("LoadConfig() plan and parts areas = %+v/%+v; want the zero values, since loom.yaml never reads arras.yaml", got.Plan, got.Parts)
+				}
+				tapestry, err := LoadTapestryConfig(dirs, "arras")
+				if err != nil {
+					t.Fatalf("LoadTapestryConfig() = _, %v; want nil error", err)
+				}
+				wantTapestry := templateTapestry
+				if tt.wantTapestry != nil {
+					tt.wantTapestry(&wantTapestry)
+				}
+				if !reflect.DeepEqual(tapestry, wantTapestry) {
+					t.Errorf("LoadTapestryConfig() = %+v; want %+v", tapestry, wantTapestry)
+				}
+				got = got.WithTapestry(tapestry)
+				want.Plan, want.Parts = wantTapestry.Plan, wantTapestry.Parts
+			}
+			if tt.check != nil {
+				tt.check(t, got)
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("LoadConfig() = %+v; want %+v", got, want)
@@ -687,105 +873,77 @@ func TestLoadConfig_Loads(t *testing.T) {
 		})
 	}
 
-	t.Run("hub stack", func(t *testing.T) {
+	t.Run("the timeout accessors resolve against the effective plan timeout", func(t *testing.T) {
 		t.Parallel()
+		const runTimeout = 90 * time.Minute
 		tests := []struct {
-			name       string
-			board      map[string]string
-			boardExtra string
-			worktree   string
-			local      string
-			mutate     func(*Config)
+			name         string
+			planMin      int
+			chairMin     *int
+			wantPlan     time.Duration
+			wantChair    time.Duration
+			wantChairErr bool
 		}{
-			{
-				name:   "a retired pr area in the local layer is ignored",
-				local:  "pr: {review_ask_parent: true}\n",
-				mutate: func(*Config) {},
-			},
-			{
-				name:   "a retired split.reviewer_model in the local layer is ignored",
-				local:  "split: {reviewer_model: x}\n",
-				mutate: func(*Config) {},
-			},
-			{
-				name:   "a retired flat pr_review_small_max in the local layer is ignored",
-				local:  "pr_review_small_max: 5\n",
-				mutate: func(*Config) {},
-			},
-			{
-				name:   "a local value wins over the repo default",
-				board:  map[string]string{"review.max_bounces": "3"},
-				local:  "review: {max_bounces: 2}\n",
-				mutate: func(c *Config) { c.Review.MaxBounces = 2 },
-			},
-			{
-				name:     "a worktree list replaces the default's whole",
-				board:    map[string]string{"review.reviewer_model": `["opus[medium]"]`},
-				worktree: "review: {reviewer_model: [\"sonnet[low]\", \"sonnet[high]\"]}\n",
-				mutate:   func(c *Config) { c.Review.ReviewerModel = burlerengine.ModelSpecList{"sonnet[low]", "sonnet[high]"} },
-			},
-			{
-				name:       "a retired fan_review in the repo default is ignored",
-				boardExtra: "fan_review: sonnet[high]\n",
-				mutate:     func(*Config) {},
-			},
-			{
-				name:       "a retired pr_review in the repo default is ignored",
-				boardExtra: "pr_review: true\n",
-				mutate:     func(*Config) {},
-			},
-			{
-				name:   "a local code.reviewer_fan of \"\" is open to the local layer",
-				local:  "code: {reviewer_fan: \"\"}\n",
-				mutate: func(c *Config) { c.Code.ReviewerFan = lenses.FanList{""} },
-			},
-			{
-				name:   "a local code.assist_reviewer_model is open to the local layer",
-				local:  "code: {assist_reviewer_model: \"luna[low]\"}\n",
-				mutate: func(c *Config) { c.Code.AssistReviewerModel = burlerengine.ModelSpecList{"luna[low]"} },
-			},
+			{name: "a set plan timeout and an unset chair", planMin: 60, wantPlan: 60 * time.Minute, wantChair: 120 * time.Minute},
+			{name: "a zero plan timeout defers to the run timeout", planMin: 0, wantPlan: runTimeout, wantChair: 2 * runTimeout},
+			{name: "a set chair above the effective plan timeout", planMin: 60, chairMin: intPtr(200), wantPlan: 60 * time.Minute, wantChair: 200 * time.Minute},
+			{name: "a set chair not above the run timeout under a zero plan timeout", planMin: 0, chairMin: intPtr(90), wantPlan: runTimeout, wantChairErr: true},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				board, anchor := t.TempDir(), t.TempDir()
-				seedLoomConfig(t, board, loomTemplateWith(t, tt.board)+tt.boardExtra)
-				if tt.worktree != "" {
-					seedLoomConfig(t, anchor, tt.worktree)
+				cfg := Config{Plan: PlanConfig{TimeoutMin: tt.planMin}, Parts: PartsConfig{ChairTimeoutMin: tt.chairMin}}
+				if got := cfg.PlanTimeout(runTimeout); got != tt.wantPlan {
+					t.Errorf("PlanTimeout(%s) = %s; want %s", runTimeout, got, tt.wantPlan)
 				}
-				if tt.local != "" {
-					writeLocalLoomConfig(t, anchor, tt.local)
+				got, err := cfg.PartsChairTimeout(runTimeout)
+				if tt.wantChairErr {
+					if err == nil || !strings.Contains(err.Error(), "parts.chair_timeout_min") {
+						t.Errorf("PartsChairTimeout(%s) = %s, %v; want an error naming parts.chair_timeout_min", runTimeout, got, err)
+					}
+					return
 				}
-
-				want := templateLoad
-				tt.mutate(&want)
-				got, err := LoadConfig(configengine.Dirs{Anchor: anchor, Board: board}, "loom")
-				if err != nil {
-					t.Fatalf("LoadConfig() = _, %v; want nil error", err)
-				}
-				if !reflect.DeepEqual(got, want) {
-					t.Errorf("LoadConfig() = %+v; want %+v", got, want)
+				if err != nil || got != tt.wantChair {
+					t.Errorf("PartsChairTimeout(%s) = %s, %v; want %s, nil", runTimeout, got, err, tt.wantChair)
 				}
 			})
 		}
-
-		t.Run("an absent repo default errors naming its path", func(t *testing.T) {
-			t.Parallel()
-			board, anchor := t.TempDir(), t.TempDir()
-			seedLoomConfig(t, anchor, ConfigTemplate())
-			if err := os.MkdirAll(configengine.ConfigDir(board), 0o755); err != nil {
-				t.Fatalf("MkdirAll(%q) = %v; want nil", configengine.ConfigDir(board), err)
-			}
-
-			_, err := LoadConfig(configengine.Dirs{Anchor: anchor, Board: board}, "loom")
-			if err == nil {
-				t.Fatal("LoadConfig() error = nil; want a refusal for the absent repo default")
-			}
-			if want := configengine.ConfigFile(board, "loom"); !strings.Contains(err.Error(), want) {
-				t.Errorf("LoadConfig() error = %q; want it to name %q", err.Error(), want)
-			}
-		})
 	})
+}
+
+// checkPlanTakesSharedValues asserts that a plan perch with no values of its own runs on loom.yaml's shared ones.
+func checkPlanTakesSharedValues(t *testing.T, cfg Config) {
+	t.Helper()
+	if caps := cfg.Caps(PerchPlan); caps.Soft != 5 || caps.SoftKey != "review.max_bounces" || caps.Hard != 6 || caps.HardKey != "review.hard_max_bounces" {
+		t.Errorf("Caps(PerchPlan) = %+v; want review.max_bounces 5 and review.hard_max_bounces 6", caps)
+	}
+
+	reg, err := modelspec.LoadRegistry(configengine.Dirs{Anchor: t.TempDir()})
+	if err != nil {
+		t.Fatalf("modelspec.LoadRegistry() = _, %v; want nil error", err)
+	}
+	review, err := ResolveReview(cfg, reg)
+	if err != nil {
+		t.Fatalf("ResolveReview() = _, %v; want nil error", err)
+	}
+	if review.PlanKeys != sharedSegmentKeys {
+		t.Errorf("ResolveReview().PlanKeys = %+v; want the shared keys %+v", review.PlanKeys, sharedSegmentKeys)
+	}
+	if !reflect.DeepEqual(review.Plan, review.Models) {
+		t.Errorf("ResolveReview().Plan = %+v; want the shared lists %+v", review.Plan, review.Models)
+	}
+
+	judge, err := ResolveJudge(cfg, reg)
+	if err != nil {
+		t.Fatalf("ResolveJudge() = _, %v; want nil error", err)
+	}
+	sharedJudge, err := resolveKeyedModelChoice("review.judge", cfg.Review.Judge, reg)
+	if err != nil {
+		t.Fatalf("resolveKeyedModelChoice() = _, %v; want nil error", err)
+	}
+	if judge.Plan.Judge != sharedJudge || judge.Plan.Seed != sharedJudge {
+		t.Errorf("ResolveJudge().Plan = %+v; want loom.yaml's judge %+v for both passes", judge.Plan, sharedJudge)
+	}
 }
 
 // writeLocalLoomConfig writes contents as anchor's local loom override and returns its path.
@@ -810,31 +968,7 @@ func writeLocalConfig(t *testing.T, anchor, module, contents string) string {
 	return localPath
 }
 
-// TestSetDiscussionAdvisors_LoadsBack verifies the motif.discussion.advisors round trip.
-// A list of name and model mappings written through configengine.Set must load back as the same advisors.
-func TestSetDiscussionAdvisors_LoadsBack(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	baseDir := t.TempDir()
-	seedLoomConfig(t, baseDir, ConfigTemplate())
-	dirs := configengine.Dirs{Anchor: baseDir}
-	spec := MotifConfigSpec()
-	pairs := []yamlengine.KV{{Key: "discussion.advisors", Value: `[{name: critic, model: "sonnet[high]"}]`}}
-	if _, err := configengine.Set(dirs, spec, configengine.BaseLayer(dirs, spec), pairs); err != nil {
-		t.Fatalf("Set() = _, %v; want nil error", err)
-	}
-
-	got, err := LoadConfig(dirs, "loom")
-	if err != nil {
-		t.Fatalf("LoadConfig() = _, %v; want nil error", err)
-	}
-	want := DiscussionAdvisorList{{Name: "critic", Model: "sonnet[high]"}}
-	if !reflect.DeepEqual(got.Discussion.Advisors, want) {
-		t.Errorf("Discussion.Advisors = %+v; want %+v", got.Discussion.Advisors, want)
-	}
-}
-
-// TestLoadConfig_Refuses verifies that each invalid loom.yaml is refused at load time, naming the offending key.
+// TestLoadConfig_Refuses verifies that each invalid config is refused at load time, naming the offending key.
 // The refused cases are an ungrammatical model-spec, which would otherwise reach a producer's spawn site;
 // a review key below one, refused with the way forward, since zero does not defer to shuttle for it;
 // a negative timeout, which would otherwise surface only when the producer it governs first spawns;
@@ -916,6 +1050,7 @@ func TestLoadConfig_Refuses(t *testing.T) {
 		{"negative discussion timeout", "discussion.timeout_min", "-1", []string{"must not be negative"}, ""},
 		{"negative review timeout", "review.timeout_min", "-1", []string{"must not be negative"}, ""},
 		{"negative friction timeout", "friction.timeout_min", "-1", []string{"must not be negative"}, ""},
+		{"a hard cap below the soft cap", "review.hard_max_bounces", "2", []string{"review.max_bounces"}, ""},
 	}
 
 	for _, tt := range tests {
@@ -924,7 +1059,7 @@ func TestLoadConfig_Refuses(t *testing.T) {
 			dir := t.TempDir()
 			writeLoomConfigWithKey(t, dir, tt.key, tt.value)
 			if tt.lensesYAML != "" {
-				seedLensesConfig(t, dir, tt.lensesYAML)
+				seedModuleConfig(t, dir, "lenses", tt.lensesYAML)
 			}
 
 			_, err := LoadConfig(configengine.Dirs{Anchor: dir}, "loom")
@@ -990,71 +1125,6 @@ func TestLoadConfig_Refuses(t *testing.T) {
 		}
 	})
 
-	t.Run("a hub base mapping where a model-spec belongs is refused naming the deepest key", func(t *testing.T) {
-		t.Parallel()
-		board, anchor := t.TempDir(), t.TempDir()
-		seedLoomConfig(t, board, "code: {reviewer_model: {x: 1}}\n")
-
-		_, err := LoadConfig(configengine.Dirs{Anchor: anchor, Board: board}, "loom")
-		if err == nil || !strings.Contains(err.Error(), `config key "loom.code.reviewer_model"`) {
-			t.Errorf("LoadConfig() error = %v; want a refusal naming code.reviewer_model", err)
-		}
-	})
-
-	t.Run("a local guarded key is refused naming the local file and the key", func(t *testing.T) {
-		t.Parallel()
-		for _, tt := range []struct{ module, key, contents string }{
-			{"motif", "discussion.reviewer_fan", "discussion: {reviewer_fan: standard}\n"},
-			{"motif", "discussion.fixer_fan", "discussion: {fixer_fan: standard}\n"},
-			{"loom", "code.fixer_fan", "code: {fixer_fan: standard}\n"},
-			{"loom", "split.reviewer_fan", "split: {reviewer_fan: standard}\n"},
-			{"motif", "discussion.advisors", "discussion: {advisors: []}\n"},
-		} {
-			key := tt.key
-			t.Run(key, func(t *testing.T) {
-				t.Parallel()
-				board, anchor := t.TempDir(), t.TempDir()
-				seedLoomConfig(t, board, ConfigTemplate())
-				localPath := writeLocalConfig(t, anchor, tt.module, tt.contents)
-
-				_, err := LoadConfig(configengine.Dirs{Anchor: anchor, Board: board}, "loom")
-				if !errors.Is(err, configengine.ErrInvalid) {
-					t.Fatalf("LoadConfig() error = %v; want ErrInvalid", err)
-				}
-				for _, want := range []string{localPath, key} {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("LoadConfig() error = %q; want it to contain %q", err.Error(), want)
-					}
-				}
-			})
-		}
-	})
-
-	t.Run("a shed key is refused in a local file naming the file, the key and shed.yaml, and dropped from a hub base file", func(t *testing.T) {
-		t.Parallel()
-		for _, key := range shedOnlyKeys {
-			t.Run(key, func(t *testing.T) {
-				t.Parallel()
-				board, anchor := t.TempDir(), t.TempDir()
-				seedLoomConfig(t, board, ConfigTemplate()+key+": 1\n")
-				if _, err := LoadConfig(configengine.Dirs{Anchor: anchor, Board: board}, "loom"); err != nil {
-					t.Errorf("LoadConfig() with %s in the hub base file = %v; want nil, the value dropped", key, err)
-				}
-
-				localPath := writeLocalLoomConfig(t, anchor, key+": 1\n")
-				_, err := LoadConfig(configengine.Dirs{Anchor: anchor, Board: board}, "loom")
-				if !errors.Is(err, configengine.ErrInvalid) {
-					t.Fatalf("LoadConfig() with %s in a local file error = %v; want ErrInvalid", key, err)
-				}
-				for _, want := range []string{localPath, key, "shed.yaml"} {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("LoadConfig() error = %q; want it to contain %q", err.Error(), want)
-					}
-				}
-			})
-		}
-	})
-
 	t.Run("a mapping discussion.advisors value names no entry index", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
@@ -1091,70 +1161,113 @@ func TestLoadConfig_Refuses(t *testing.T) {
 		}
 	})
 
-	t.Run("a hard cap below the soft cap names the route of the layer each key comes from", func(t *testing.T) {
+	t.Run("an uninitialized worktree yields the recovery hint", func(t *testing.T) {
 		t.Parallel()
-		tests := []struct {
-			name     string
-			worktree string
-			local    string
-			wantIn   []string
-		}{
-			{
-				name:   "a local soft cap over the board default's hard cap",
-				local:  "review: {max_bounces: 5}\n",
-				wantIn: []string{"lym config loom --layer local --set review.max_bounces=<n>", "lym board upsert", "lym config loom --layer default --set review.hard_max_bounces=<n>", "prime"},
-			},
-			{
-				name:     "a worktree hard cap under the board default's soft cap",
-				worktree: "review: {hard_max_bounces: 2}\n",
-				wantIn:   []string{"lym config loom --set review.hard_max_bounces=<n>", "in the task worktree"},
-			},
-			{
-				name:   "a local hard cap of zero",
-				local:  "review: {hard_max_bounces: 0}\n",
-				wantIn: []string{"must be at least 1", "lym config loom --layer local --set review.hard_max_bounces=<n>", "lym board upsert", `lym loom resume`},
-			},
-		}
-		for _, tt := range tests {
+		const want = `not initialized here; run "lym fabric reconcile"; a session lym refuses the verb from reports status: FAILED and the orch runs it`
+		for _, tt := range []struct{ name, anchorRel string }{
+			{"unanchored", "."},
+			{"subpath-anchored", filepath.Join("sub", "dir")},
+		} {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				board, anchor := t.TempDir(), t.TempDir()
-				seedLoomConfig(t, board, loomTemplateWith(t, map[string]string{"review.max_bounces": "3"}))
-				if tt.worktree != "" {
-					seedLoomConfig(t, anchor, tt.worktree)
-				}
-				if tt.local != "" {
-					writeLocalLoomConfig(t, anchor, tt.local)
+				anchor := filepath.Join(t.TempDir(), tt.anchorRel)
+				if err := os.MkdirAll(anchor, 0o755); err != nil {
+					t.Fatalf("MkdirAll(%q) = %v; want nil", anchor, err)
 				}
 
-				_, err := LoadConfig(configengine.Dirs{Anchor: anchor, Board: board}, "loom")
-				if err == nil {
-					t.Fatal("LoadConfig() error = nil; want a refusal naming the route of the layer each key comes from")
-				}
-				for _, want := range tt.wantIn {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("LoadConfig() error = %q; want it to contain %q", err.Error(), want)
-					}
+				_, err := LoadConfig(configengine.Dirs{Anchor: anchor}, "loom")
+				if err == nil || err.Error() != want {
+					t.Errorf("LoadConfig() error = %v; want %q", err, want)
 				}
 			})
 		}
 	})
 
-}
-
-// TestLoadConfig_NotInitialized verifies uninitialized baseDir yields recovery hint.
-func TestLoadConfig_NotInitialized(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	baseDir := t.TempDir()
-
-	_, err := LoadConfig(configengine.Dirs{Anchor: baseDir}, "loom")
-	if err == nil {
-		t.Fatal("LoadConfig() = _, nil; want non-nil error for uninitialized baseDir")
+	// A row is a LoadTapestryConfig case unless module names motif.
+	refusals := []struct {
+		name   string
+		module string
+		loom   map[string]string
+		key    string
+		value  string
+		local  string
+		noLoom bool
+		wantIn []string
+	}{
+		{name: "negative motif budget", module: MotifModule, key: "discussion.max_bounces", value: "-1", wantIn: []string{"motif.discussion.max_bounces", "must not be negative"}},
+		{name: "motif advisor entry that is no mapping", module: MotifModule, key: "discussion.advisors", value: `["sonnet[high]"]`, wantIn: []string{"motif.discussion.advisors", "entry 1"}},
+		{name: "an old arras key name in a local file", local: "part_writer: opus\n", wantIn: []string{"arras.parts.writer"}},
+		{name: "arras with an unreadable loom.yaml", noLoom: true},
+		{name: "malformed plan spec", key: "plan.model", value: `"opus[effort"`},
+		{name: "malformed plan.reviewer_model spec", key: "plan.reviewer_model", value: `"opus[effort"`, wantIn: []string{"entry 1", "a non-empty list of model-specs"}},
+		{name: "malformed plan.fixer_model spec", key: "plan.fixer_model", value: `"opus[effort"`, wantIn: []string{"entry 1", "a non-empty list of model-specs"}},
+		{name: "malformed plan.assist_reviewer_model spec", key: "plan.assist_reviewer_model", value: `"opus[effort"`, wantIn: []string{"entry 1", "no assistant that round"}},
+		{name: "malformed later plan.assist_reviewer_model entry", key: "plan.assist_reviewer_model", value: `["luna[low]", "opus[effort"]`, wantIn: []string{"entry 2", "no assistant that round"}},
+		{name: "unknown plan.assist_reviewer_fan", key: "plan.assist_reviewer_fan", value: "nosuchfan", wantIn: []string{`"nosuchfan"`, "known fans: ", "entry 1"}},
+		{name: "unknown plan.reviewer_fan", key: "plan.reviewer_fan", value: "nosuchfan", wantIn: []string{`"nosuchfan"`, "known fans: ", "full", "entry 1", `set the entry to ""`}},
+		{name: "empty plan.reviewer_fan list", key: "plan.reviewer_fan", value: "[]", wantIn: []string{"the list is empty", `write ""`}},
+		{name: "empty plan.fixer_fan list", key: "plan.fixer_fan", value: "[]", wantIn: []string{"the list is empty", `write ""`}},
+		{name: "mapping inside a plan.reviewer_fan list", key: "plan.reviewer_fan", value: "[full, {model: opus}]", wantIn: []string{"line ", "neither a fan name nor a list of fan names", "a list of fan names"}},
+		{name: "malformed plan.gate_fixer spec", key: "plan.gate_fixer", value: `"opus[effort"`, wantIn: []string{"lym config arras"}},
+		{name: "malformed gate_fixer spec", key: "gate_fixer", value: `"opus[effort"`, wantIn: []string{"arras.gate_fixer", "lym config arras"}},
+		{name: "malformed plan.judge spec", key: "plan.judge", value: `"opus[effort"`},
+		{name: "malformed plan.seed spec", key: "plan.seed", value: `"opus[effort"`},
+		{name: "negative plan.max_bounces", key: "plan.max_bounces", value: "-1", wantIn: []string{"must not be negative", "or to null to take loom.review.max_bounces"}},
+		{name: "negative plan.hard_max_bounces", key: "plan.hard_max_bounces", value: "-1", wantIn: []string{"set it to 0 to take loom.review.hard_max_bounces", "lym config arras --set plan.hard_max_bounces=<n>", `lym loom resume`}},
+		{name: "negative plan.timeout_min", key: "plan.timeout_min", value: "-1", wantIn: []string{"must not be negative"}},
+		{name: "malformed parts spec", key: "parts.model", value: `"opus[effort"`},
+		{name: "malformed parts.writer spec", key: "parts.writer", value: `"opus[effort"`},
+		{name: "malformed parts.chair spec", key: "parts.chair", value: `"opus[effort"`},
+		{name: "unknown parts.depth", key: "parts.depth", value: "deep", wantIn: []string{"light", "medium"}},
+		{name: "zero parts.max", key: "parts.max", value: "0", wantIn: []string{"set it to 1 or more"}},
+		{name: "malformed plan_ahead.check_model spec", key: "plan_ahead.check_model", value: `"opus[effort"`, wantIn: []string{"lym config arras", "arras.plan.reviewer_model"}},
+		{name: "zero plan_ahead.snapshot_wait_min", key: "plan_ahead.snapshot_wait_min", value: "0", wantIn: []string{"arras.plan_ahead.snapshot_wait_min", "set it to 1 or more"}},
+		{name: "zero plan_ahead.realign_cap", key: "plan_ahead.realign_cap", value: "0", wantIn: []string{"arras.plan_ahead.realign_cap", "set it to 1 or more"}},
+		{name: "parts.chair_timeout_min not above plan.timeout_min", key: "parts.chair_timeout_min", value: "120", wantIn: []string{"120", "not above arras.plan.timeout_min", "set it above that key", "null"}},
+		{
+			name: "plan.hard_max_bounces below the budget inherited from loom.yaml",
+			loom: map[string]string{"review.max_bounces": "5", "review.hard_max_bounces": "6"},
+			key:  "plan.hard_max_bounces", value: "2",
+			wantIn: []string{"resolved hard cap 2", `"loom.review.max_bounces"'s resolved soft cap 5`, "lym config arras --set plan.hard_max_bounces=<n>", "lym config loom --set review.max_bounces=<n>"},
+		},
 	}
-	want := `not initialized here; run "lym fabric reconcile"; a session lym refuses the verb from reports status: FAILED and the orch runs it`
-	if err.Error() != want {
-		t.Errorf("LoadConfig() error = %q; want %q", err.Error(), want)
+	for _, tt := range refusals {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			module, template := ArrasModule, TapestryConfigTemplate()
+			if tt.module == MotifModule {
+				module, template = MotifModule, MotifConfigTemplate()
+			}
+			dir := t.TempDir()
+			if !tt.noLoom {
+				seedLoomConfig(t, dir, loomTemplateWith(t, tt.loom))
+			}
+			values, wantIn := map[string]string{}, tt.wantIn
+			if tt.key != "" {
+				values[tt.key] = tt.value
+				wantIn = append([]string{module, tt.key}, wantIn...)
+			}
+			seedModuleConfig(t, dir, module, templateWith(t, template, values))
+			if tt.local != "" {
+				writeLocalConfig(t, dir, module, tt.local)
+			}
+
+			dirs := configengine.Dirs{Anchor: dir}
+			var err error
+			if module == MotifModule {
+				_, err = LoadMotifConfig(dirs, module)
+			} else {
+				_, err = LoadTapestryConfig(dirs, module)
+			}
+			if err == nil {
+				t.Fatalf("loading %s error = nil; want a refusal for %s: %s", module, tt.key, tt.value)
+			}
+			for _, want := range wantIn {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("loading %s error = %q; want it to contain %q", module, err.Error(), want)
+				}
+			}
+		})
 	}
 }
 

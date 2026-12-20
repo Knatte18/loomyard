@@ -29,6 +29,7 @@ func seedRunID(t *testing.T, loc *lymcwd.Location, runID string) {
 // and it writes nothing to disk.
 // The non-generic verbs never reach the seed-presence refusal;
 // reject's positional review file leaves the run-id at self.
+// The refusal lists the run-ids that are seeded, and a status file with no seed beside it takes the same refusal.
 // resolveRunID performs reads alone (shedrun.ReadSeed, shedrun.List);
 // arm never reaches wireLightweight or wire on this path.
 func TestResolveRunID(t *testing.T) {
@@ -43,6 +44,10 @@ func TestResolveRunID(t *testing.T) {
 		wantDriverless bool
 		// wantRunID, when set, is the run-id the receiver addresses after the call.
 		wantRunID string
+		// seeded are the run-ids seeded before the call, each of which a refusal must list.
+		seeded []string
+		// statusFile writes a bare status file for self with no seed beside it.
+		statusFile bool
 	}{
 		{name: "run refuses", verb: "run", wantRefusal: true, wantDriverless: true},
 		{name: "step refuses", verb: "step", wantRefusal: true, wantDriverless: true},
@@ -57,11 +62,26 @@ func TestResolveRunID(t *testing.T) {
 		{name: "lint-pattern never refuses", verb: "lint-pattern"},
 		{name: "lint-tiers never refuses", verb: "lint-tiers"},
 		{name: "insert-card's position is not a run-id", verb: "insert-card", args: []string{"3", "slug"}, wantRunID: shedrun.SelfRunID},
-		{name: "remove-card's position is not a run-id", verb: "remove-card", args: []string{"3"}, wantRunID: shedrun.SelfRunID}}
+		{name: "remove-card's position is not a run-id", verb: "remove-card", args: []string{"3"}, wantRunID: shedrun.SelfRunID},
+		{name: "an unseeded run-id beside seeded ones lists them", verb: "status", args: []string{"charlie"}, wantRefusal: true, seeded: []string{"alpha", "bravo"}},
+		{name: "a status file with no seed refuses", verb: "pause", wantRefusal: true, statusFile: true}}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
-			c := &loomCLI{}
+			for _, runID := range tt.seeded {
+				seedRunID(t, loc, runID)
+			}
+			if tt.statusFile {
+				statusPath := shedrun.StatusFile(loc, shedrun.SelfRunID)
+				if err := os.MkdirAll(filepath.Dir(statusPath), 0o755); err != nil {
+					t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(statusPath), err)
+				}
+				if err := os.WriteFile(statusPath, []byte(`{}`), 0o644); err != nil {
+					t.Fatalf("seed a bare status.json with no seed beside it: %v", err)
+				}
+			}
+			c, _ := newDriverReceiver(t, nil, nil)
+			c.runID = ""
 
 			err := c.resolveRunID(loc, tt.verb, tt.args)
 
@@ -90,6 +110,14 @@ func TestResolveRunID(t *testing.T) {
 			if !tt.wantDriverless && strings.Contains(err.Error(), "lym shed seed") {
 				t.Errorf("resolveRunID(%q) error = %q; want no \"lym shed seed\" route", tt.verb, err.Error())
 			}
+			for _, want := range tt.seeded {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("resolveRunID(%q) error = %q; want it to list the existing run-id %q", tt.verb, err.Error(), want)
+				}
+			}
+			if len(tt.seeded) > 0 || tt.statusFile {
+				return
+			}
 			// The empty-listing case shedrun.MissingSeedMessage renders.
 			if !strings.Contains(err.Error(), "no run is seeded yet") {
 				t.Errorf("resolveRunID(%q) error = %q; want it to read as the ordinary empty-listing case", tt.verb, err.Error())
@@ -101,52 +129,6 @@ func TestResolveRunID(t *testing.T) {
 				t.Errorf("List after a %q refusal = (%v, %v); want (empty, nil) -- no run directory was created", tt.verb, entries, err)
 			}
 		})
-	}
-}
-
-// TestResolveRunID_RefusalNamesEveryExistingRunID asserts the refusal lists every run-id shedrun.List finds, sorted.
-// The addressed run-id itself has no seed in this case.
-func TestResolveRunID_RefusalNamesEveryExistingRunID(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
-	seedRunID(t, loc, "alpha")
-	seedRunID(t, loc, "bravo")
-	c := &loomCLI{}
-
-	err := c.resolveRunID(loc, "status", []string{"charlie"})
-	if err == nil {
-		t.Fatal("resolveRunID(\"status\", [\"charlie\"]) = nil; want a refusal -- \"charlie\" has no seed")
-	}
-	for _, want := range []string{"alpha", "bravo"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("resolveRunID error = %q; want it to list the existing run-id %q", err.Error(), want)
-		}
-	}
-	if !strings.Contains(err.Error(), "lym loom start") {
-		t.Errorf("resolveRunID error = %q; want it to name \"lym loom start\" as the remedy", err.Error())
-	}
-}
-
-// TestResolveRunID_StatusFilePresentWithNoSeedTakesTheSameRefusal asserts the refusal fires for a status file.
-// A status file at the addressed run-id with no seed beside it is the inconsistency the refusal exists to catch;
-// for example, a worktree left by an earlier lym.
-func TestResolveRunID_StatusFilePresentWithNoSeedTakesTheSameRefusal(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
-	statusPath := shedrun.StatusFile(loc, shedrun.SelfRunID)
-	if err := os.MkdirAll(filepath.Dir(statusPath), 0o755); err != nil {
-		t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(statusPath), err)
-	}
-	if err := os.WriteFile(statusPath, []byte(`{}`), 0o644); err != nil {
-		t.Fatalf("seed a bare status.json with no seed beside it: %v", err)
-	}
-	c := &loomCLI{}
-
-	err := c.resolveRunID(loc, "pause", nil)
-	if err == nil {
-		t.Fatal("resolveRunID(\"pause\", nil) = nil; want a refusal -- a status file exists with no seed beside it")
 	}
 }
 
@@ -175,7 +157,8 @@ func TestResolveRecipe(t *testing.T) {
 					t.Fatalf("shedrun.WriteSeed() = %v; want nil", err)
 				}
 			}
-			c := &loomCLI{runID: tt.runID}
+			c, _ := newDriverReceiver(t, nil, nil)
+			c.runID = tt.runID
 
 			if err := c.resolveRecipe(loc); err != nil {
 				t.Fatalf("resolveRecipe() = %v; want nil", err)

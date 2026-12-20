@@ -1,10 +1,11 @@
 // fixture_test.go implements buildSequenceFixture, the shared Tier-1 builder of this package's tests.
-// Sequence, resume, and bounce-routing tests reuse it rather than building their own fixture.
+// The sequence, resume and escalation flows reuse it rather than building their own fixture.
 // It builds a whole temp anchor that a real New-built producer list can run against offline.
 // The shedrecipe.Env/shedbuild.ShedPaths pair points at that anchor.
 // The seam structs come from envkit.FullEnv and the shuttle and burler fakes from shedfake.
 // This file holds what serves this package alone: the discussion and plan fixtures and the batcher config writer.
 // It also holds the role-dispatching shuttle and burler scripts, and the weaver run fake.
+// It holds the shape helpers the shipped-recipe tests share: testEnv, the expected row tables and the budget setters.
 
 package loomrecipe
 
@@ -13,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -21,12 +23,17 @@ import (
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
+	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/pawlengine"
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/loomyard/internal/preflightshed"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
+	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedbuild"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrecipe"
@@ -643,4 +650,171 @@ func buildSequenceFixture(t *testing.T) (anchorPath string, env shedrecipe.Env, 
 	}
 
 	return dir, env, paths
+}
+
+// testEnv builds the shedrecipe.Env and shedbuild.ShedPaths pair from envkit.FullEnv.
+// Its path fields are absolute paths under one t.TempDir().
+// It seeds the bouncer stencils and replaces the weaver run, the shuttle, the seats and the burler with fakes,
+// so the discussion and plan paths it points at stay absent on disk.
+// ApprovePlan keeps FullEnv's non-nil no-op, so the pair serves no assertion on the plan's approval flag.
+func testEnv(t *testing.T) (shedrecipe.Env, shedbuild.ShedPaths) {
+	t.Helper()
+
+	env := envkit.FullEnv(t)
+	dir := filepath.Dir(env.StatusPath)
+	stencilkit.SeedInto(t, env.StencilsDir)
+	env.WeaverRun = fakeWeaverRun
+	env.Shuttle = newLoomShuttle("", false)
+	env.Seats = newLoomSeats("", false)
+	env.Burler = newLoomBurler(t)
+	env.Now = func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) }
+
+	paths := shedbuild.ShedPaths{
+		StatusPath:     env.StatusPath,
+		LockPath:       filepath.Join(dir, "run.lock"),
+		StatusLockPath: env.StatusLockPath,
+		MaxBounces:     3,
+	}
+
+	return env, paths
+}
+
+// producerDef returns the row of shed named name, failing the test when there is none.
+func producerDef(t *testing.T, shed *shedengine.Shed, name string) shedengine.ProducerDef {
+	t.Helper()
+	for _, def := range shed.Producers {
+		if def.Name == name {
+			return def
+		}
+	}
+	t.Fatalf("shed has no row %q", name)
+	return shedengine.ProducerDef{}
+}
+
+// wantProducerRow is one expected row of the producer table: its name, engine and concrete producer type.
+// The engine is recorded here because a producer definition cannot derive it.
+// producerType is the expected concrete Producer type, read via reflect.TypeOf.
+type wantProducerRow struct {
+	name         string
+	engine       string
+	producerType reflect.Type
+}
+
+// rowEngines maps each expected row's name to its backing engine name.
+func rowEngines() map[string]string {
+	engines := make(map[string]string, len(wantProducerTable))
+	for _, row := range wantProducerTable {
+		engines[row.name] = row.engine
+	}
+	return engines
+}
+
+var (
+	bouncerType      = reflect.TypeOf(&shedadapters.Bouncer{})
+	burlerReviewType = reflect.TypeOf(&shedadapters.BurlerReviewProducer{})
+	burlerFixType    = reflect.TypeOf(&shedadapters.BurlerFixProducer{})
+
+	driftBaselineType = reflect.TypeOf(&driftengine.DriftBaseline{})
+	driftAwaitType    = reflect.TypeOf(&driftengine.DriftAwait{})
+	driftExpectType   = reflect.TypeOf(&driftengine.DriftExpect{})
+	driftVerifyType   = reflect.TypeOf(&driftengine.DriftVerify{})
+)
+
+var wantProducerTable = []wantProducerRow{
+	{loomshed.NameMotif, shedrecipe.EngineBlock, blockProducerType()},
+	{loomshed.NameDiscussionWrite, "DiscussionWrite", reflect.TypeOf(loomshed.NewDiscussionWrite("", nil, nil))},
+	{loomshed.NameDiscussionBouncer, "Bouncer", bouncerType},
+	{loomshed.NameDiscussionBurlerReview, "BurlerReview", burlerReviewType},
+	{loomshed.NameDiscussionBurlerFix, "BurlerFix", burlerFixType},
+	{loomshed.NameArras, shedrecipe.EngineBlock, blockProducerType()},
+	{loomshed.NamePreflight, "Preflight", reflect.TypeOf(preflightshed.NewPreflightWithChecks("", "", preflightshed.Checks{}))},
+	{loomshed.NameRecordSeed, shedrecipe.LoomSeedEngine, reflect.TypeOf(loomshed.NewRecordSeed("", loomshed.RecordSeedDeps{}))},
+	{loomshed.NameAheadCheck, "AheadCheck", reflect.TypeOf(loomshed.NewAheadCheck("", nil, loomshed.AheadCheckDeps{}))},
+	{loomshed.NameAheadAwait, "DependencyAwait", dependencyAwaitType},
+	{loomshed.NameDriftBaseline, "DriftBaseline", driftBaselineType},
+	{loomshed.NamePartsWrite, "PartsWrite", reflect.TypeOf(loomshed.NewPlanWrite("", nil, nil))},
+	{loomshed.NamePartsPlanWrite, "PartsPlanWrite", reflect.TypeOf(loomshed.NewPlanWrite("", nil, nil))},
+	{loomshed.NamePlanWrite, "PlanWrite", reflect.TypeOf(loomshed.NewPlanWrite("", nil, nil))},
+	{loomshed.NamePlanBouncer, "Bouncer", bouncerType},
+	{loomshed.NamePlanBurlerReview, "BurlerReview", burlerReviewType},
+	{loomshed.NamePlanBurlerFix, "BurlerFix", burlerFixType},
+	{loomshed.NameDependencyAwait, "DependencyAwait", dependencyAwaitType},
+	{loomshed.NameDriftAwait, "DriftAwait", driftAwaitType},
+	{loomshed.NameDriftExpect, "DriftExpect", driftExpectType},
+	{loomshed.NameWeave, "Implementer", reflect.TypeOf(loomshed.NewWeaverProducer("", configengine.Dirs{}, nil, weaverengine.RunDeps{}, weaverengine.ActiveDeps{}))},
+	{loomshed.NameDriftVerify, "DriftVerify", driftVerifyType},
+	{loomshed.NameCodeBouncer, "Bouncer", bouncerType},
+	{loomshed.NameCodeBurlerReview, "BurlerReview", burlerReviewType},
+	{loomshed.NameCodeBurlerFix, "BurlerFix", burlerFixType},
+	{loomshed.NameDriftRecheck, "DriftVerify", driftVerifyType},
+	{loomshed.NameDescribe, "Describe", reflect.TypeOf(loomshed.NewDiscussionWrite("", nil, nil))},
+	{loomshed.NamePRReview, "PRReview", reflect.TypeOf(&landingshed.PRReview{})},
+	{loomshed.NameFinalize, "Finalize", reflect.TypeOf(&landingshed.Finalize{})},
+}
+
+// wantDarnProducerTable is the darn recipe's rows in order.
+var wantDarnProducerTable = []wantProducerRow{
+	{loomshed.NamePreflight, "Preflight", reflect.TypeOf(preflightshed.NewPreflightWithChecks("", "", preflightshed.Checks{}))},
+	{loomshed.NameRecordWrite, "RecordWrite", reflect.TypeOf(loomshed.NewRecordWrite("", loomshed.RecordWriteDeps{}))},
+	{loomshed.NameDriftBaseline, "DriftBaseline", driftBaselineType},
+	{loomshed.NameDriftAwait, "DriftAwait", driftAwaitType},
+	{loomshed.NameDriftExpect, "DriftExpect", driftExpectType},
+	{loomshed.NameDarnWrite, "DarnWrite", reflect.TypeOf(loomshed.NewDarnWrite("", nil, loomshed.DarnDeps{}))},
+	{loomshed.NameDriftVerify, "DriftVerify", driftVerifyType},
+	{loomshed.NameCodeBouncer, "Bouncer", bouncerType},
+	{loomshed.NameCodeBurlerReview, "BurlerReview", burlerReviewType},
+	{loomshed.NameCodeBurlerFix, "BurlerFix", burlerFixType},
+	{loomshed.NameDriftRecheck, "DriftVerify", driftVerifyType},
+	{loomshed.NameDescribe, "Describe", reflect.TypeOf(loomshed.NewDiscussionWrite("", nil, nil))},
+	{loomshed.NamePRReview, "PRReview", reflect.TypeOf(&landingshed.PRReview{})},
+	{loomshed.NameFinalize, "Finalize", reflect.TypeOf(&landingshed.Finalize{})},
+}
+
+func wantPawlRows() []wantPawlRow {
+	return []wantPawlRow{
+		{loomshed.NamePreflight, reflect.TypeOf(preflightshed.NewPreflightWithChecks("", "", preflightshed.Checks{})), loomshed.NameRecordWrite},
+		{loomshed.NameRecordWrite, reflect.TypeOf(loomshed.NewRecordWrite("", loomshed.RecordWriteDeps{})), pawlengine.NameBeamUp},
+		{pawlengine.NameBeamUp, reflect.TypeOf(&pawlengine.BeamUp{}), pawlengine.NameBeamAwait},
+		{pawlengine.NameBeamAwait, reflect.TypeOf(&pawlengine.BeamAwait{}), loomshed.NameFinalize},
+		{loomshed.NameFinalize, reflect.TypeOf(&landingshed.Finalize{}), pawlengine.NameBeamDown},
+		{pawlengine.NameBeamDown, reflect.TypeOf(&pawlengine.BeamDown{}), ""},
+	}
+}
+
+// motifRowNames are the motif recipe's rows, in file order.
+var motifRowNames = []string{loomshed.NameDiscussionWrite, loomshed.NameDiscussionBouncer, loomshed.NameDiscussionBurlerReview, loomshed.NameDiscussionBurlerFix}
+
+// hardenRing is the hardener recipe's ring rows in the order their on_stuck edges walk them.
+var hardenRing = []string{loomshed.NameHardenBouncer, loomshed.NameHardenBurlerReview, loomshed.NameHardenBurlerFix}
+
+// loomReviewSegments lists the tapestry recipe's review segments, the keys of the per-segment budget map.
+var loomReviewSegments = []string{"Discussion-Review", "Plan-Review", "Code-Review"}
+
+// setCodeBudget sets the Code-Review segment's budget in env, keeping its config key and file.
+func setCodeBudget(env *shedrecipe.Env, budget int) {
+	settings := env.Segments[codeReviewSegment]
+	settings.MaxBounces = budget
+	env.Segments[codeReviewSegment] = settings
+}
+
+// setBudgets sets MaxBounces on every env.Segments entry to runWide.
+// It then sets each segment named in own to that segment's value.
+func setBudgets(env *shedrecipe.Env, runWide int, own map[string]int) {
+	for segment, settings := range env.Segments {
+		settings.MaxBounces = runWide
+		if budget, ok := own[segment]; ok {
+			settings.MaxBounces = budget
+		}
+		env.Segments[segment] = settings
+	}
+}
+
+// budgetsOf returns the MaxBounces of every env.Segments entry, keyed by segment.
+func budgetsOf(env shedrecipe.Env) map[string]int {
+	budgets := map[string]int{}
+	for segment, settings := range env.Segments {
+		budgets[segment] = settings.MaxBounces
+	}
+
+	return budgets
 }

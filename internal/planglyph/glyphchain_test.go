@@ -389,7 +389,7 @@ func TestGlyphChain_CSharp(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			root := copyGlyphChainFixture(t)
-			writeFixtureFiles(t, root, tt.files)
+			applyEdits(t, root, wholeFiles(tt.files))
 			language := cmp.Or(tt.language, "csharp")
 			if tt.noLanguageKey {
 				language = ""
@@ -502,7 +502,7 @@ func TestGlyphChain_RedundantFile(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			root := copyGlyphChainFixture(t)
-			writeFixtureFiles(t, root, tc.files)
+			applyEdits(t, root, wholeFiles(tc.files))
 			_, plan := writeLanguagePlan(t, "go", []string{editCard(tc.targets...)})
 			assertPlanGate(t, plan, root, tc.want)
 
@@ -695,7 +695,7 @@ func TestGlyphChain_ResignScenarios(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			root := copyGlyphChainFixture(t)
-			writeFixtureFiles(t, root, tc.files)
+			applyEdits(t, root, wholeFiles(tc.files))
 			var sections []plankit.Section
 			if strings.Contains(strings.Join(tc.cards, ""), "**Rename:**") {
 				sections = append(sections, renameMechanic)
@@ -1065,7 +1065,7 @@ func TestGlyphChain_CallerCoverage(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			root := copyGlyphChainFixture(t)
-			writeFixtureFiles(t, root, tc.files)
+			applyEdits(t, root, wholeFiles(tc.files))
 			_, plan := writeLanguagePlan(t, cmp.Or(tc.language, "go"), tc.cards, tc.sections...)
 			if tc.partScope {
 				plan.Part = &planparser.PartScope{Name: "p"}

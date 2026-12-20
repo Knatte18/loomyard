@@ -4,54 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// fakeDriverSender records SendDriver calls and answers from errs in order;
-// once errs is exhausted it answers nil, unless repeatErr is set, which it then answers forever.
-type fakeDriverSender struct {
-	texts     []string
-	errs      []error
-	repeatErr error
-}
-
-func (f *fakeDriverSender) SendDriver(guid, text string) error {
-	f.texts = append(f.texts, text)
-	n := len(f.texts) - 1
-	if n < len(f.errs) {
-		return f.errs[n]
-	}
-	return f.repeatErr
-}
-
-// newResumeTestReceiver builds a receiver with a park marker on disk and a counting wait.
-func newResumeTestReceiver(t *testing.T, sender *fakeDriverSender) (*loomCLI, *int, string) {
-	t.Helper()
-	dir := t.TempDir()
-	loc := &lymcwd.Location{HubPath: dir, WorktreeName: "pair", AnchorRel: "."}
-	waits := 0
-	c := &loomCLI{
-		location:         loc,
-		runID:            "self",
-		driverSender:     sender,
-		driverResumeWait: func() { waits++ },
-	}
-	marker := shedrun.ParkMarker(loc, shedrun.ResolveRunID(loc, c.runID))
-	if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
-		t.Fatalf("mkdir marker dir: %v", err)
-	}
-	if err := os.WriteFile(marker, nil, 0o644); err != nil {
-		t.Fatalf("write marker: %v", err)
-	}
-	return c, &waits, marker
-}
 
 func markerExists(marker string) bool {
 	_, err := os.Stat(marker)
@@ -63,12 +22,13 @@ func notReady() error {
 }
 
 // TestResumeParkedDriver asserts the resume sends one single-line message naming the drive-reports directory.
+// The line names the run by its slug and tells the driver to take a baseline and reset its budgets.
 // It removes the park marker once the send is verified.
 // It waits through a not-ready pane.
 // It retries a never-ready pane only up to driverResumeSendAttempts, and never retries any other error.
 // A refused resume leaves the marker on disk.
 //
-//testtiming:keep pins the resume send: one single-line message naming the drive-reports directory and the marker removed on success, waits through a not-ready pane, the attempt bound, and a non-readiness error never retried, with the marker kept on refusal; the covering tests assert the outcome of the resume, not each send
+//testtiming:keep pins the resume send: one single-line message naming the run, the drive-reports directory, the baseline and the budget reset, and the marker removed on success, waits through a not-ready pane, the attempt bound, and a non-readiness error never retried, with the marker kept on refusal; the covering tests assert the outcome of the resume, not each send
 func TestResumeParkedDriver(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -133,7 +93,10 @@ func TestResumeParkedDriver(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c, waits, marker := newResumeTestReceiver(t, tt.sender)
+			c, _ := newDriverReceiver(t, &fakeDriverStarter{}, &fakeDriverPaneProbe{})
+			waits := 0
+			c.driverSender, c.driverResumeWait = tt.sender, func() { waits++ }
+			marker := putParkMarker(t, c)
 
 			retry := tt.retry
 			if retry == "" {
@@ -157,8 +120,8 @@ func TestResumeParkedDriver(t *testing.T) {
 			if len(tt.sender.texts) != tt.wantTexts {
 				t.Fatalf("SendDriver calls = %d; want %d", len(tt.sender.texts), tt.wantTexts)
 			}
-			if *waits != tt.wantWaits {
-				t.Errorf("waits = %d; want %d", *waits, tt.wantWaits)
+			if waits != tt.wantWaits {
+				t.Errorf("waits = %d; want %d", waits, tt.wantWaits)
 			}
 			if len(tt.wantErr) > 0 {
 				if err == nil {
@@ -191,6 +154,11 @@ func TestResumeParkedDriver(t *testing.T) {
 			}
 			if strings.ContainsAny(text, "\r\n") {
 				t.Errorf("resume text %q is not a single line", text)
+			}
+			for _, want := range []string{"pair", "baseline", "budget"} {
+				if !strings.Contains(text, want) {
+					t.Errorf("resume text %q lacks %q", text, want)
+				}
 			}
 			reportsDir := shedrun.DriveReportsDir(c.location, shedrun.ResolveRunID(c.location, c.runID))
 			if !strings.Contains(text, reportsDir) {

@@ -262,54 +262,41 @@ func reviewResultOf(p *Profile, reviewer shuttleengine.Result) ReviewResult {
 }
 
 // concludeReview turns the seats engine's answer into the review half's one result.
-// It reads the reviewer's result and the error the run returned.
-// A reviewer that could not be stopped is returned wrapped in ErrHalfNotStopped.
-// A reviewer that never started is a not-started result with a nil error.
-// Any other run error is wrapped as a shuttle run error.
-// A reviewer that ends without reaching done is its outcome with a nil error.
-// A done reviewer whose gate failed returns an error naming the gate and its reason,
-// or the failing entry's findings when the failure carries no reason.
-// One whose gate passed is accepted through acceptReview, and its error is returned with the result.
-// Once the chair and every seat have stopped, the reports of assistants that end done are copied beside the review file.
-// Assists says what became of each one.
+// It reads the reviewer's result and the run error and classifies them.
+// It then acts on what concludeHalf decides, which holds the precedence of the endings.
 func (e *Engine) concludeReview(p *Profile, opts RunOpts, seats seatengine.Result, runErr error) (ReviewResult, error) {
 	reviewer := seats.Chair
-	switch {
-	case runErr == nil:
-	case errors.Is(runErr, seatengine.ErrSeatNotStopped):
-		return reviewResultOf(p, reviewer), fmt.Errorf("%w: %w", ErrHalfNotStopped, runErr)
-	case errors.Is(runErr, shuttleengine.ErrNotStarted) && !errors.Is(runErr, shuttleengine.ErrSetupScreen):
+	decided := concludeHalf(factsOfRun(reviewer, runErr))
+	switch decided.Shape {
+	case shapeNotStarted:
 		result := reviewResultOf(p, shuttleengine.Result{Outcome: shuttleengine.OutcomeDied})
 		result.Review = Half{StartError: runErr.Error()}
 		result.NotStarted = true
 		return result, nil
-	default:
-		return ReviewResult{}, fmt.Errorf("burler: shuttle run: %w", runErr)
+	case shapeEmpty:
+		return ReviewResult{}, decided.Err
 	}
 
-	logger.Info("burler: review joined", "round", opts.Round, "reviewOutcome", reviewer.Outcome)
+	if runErr == nil {
+		logger.Info("burler: review joined", "round", opts.Round, "reviewOutcome", reviewer.Outcome)
+	}
 
 	result := reviewResultOf(p, reviewer)
-	result.Assists = keepAssistReports(p.ReviewPath, seats.Advisors, e.assistLensNames(opts.AssistFan))
-	if reviewer.Outcome != shuttleengine.OutcomeDone {
-		return result, nil
-	}
-	if gate := reviewer.Gate; gate != nil && !gate.Passed {
-		reason := gate.Reason
-		if reason == "" {
-			reason = gate.Findings
+	for _, read := range decided.Reads {
+		switch read {
+		case readKeepAssistReports:
+			result.Assists = keepAssistReports(p.ReviewPath, seats.Advisors, e.assistLensNames(opts.AssistFan))
+		case readAcceptReview:
+			result.ForkAudit = reviewer.ForkAudit
+			accepted, err := acceptReview(p, reviewer)
+			if err != nil {
+				return result, err
+			}
+			result.Verdict = accepted.verdict
+			result.Findings = accepted.findings
+			result.Digest = reviewDigest(accepted.content)
+			result.ClusterWarnings = accepted.warnings
 		}
-		return result, fmt.Errorf("burler: the reviewer reached done but its review gate failed, so the round has no verdict: %s", reason)
 	}
-
-	result.ForkAudit = reviewer.ForkAudit
-	accepted, err := acceptReview(p, reviewer)
-	if err != nil {
-		return result, err
-	}
-	result.Verdict = accepted.verdict
-	result.Findings = accepted.findings
-	result.Digest = reviewDigest(accepted.content)
-	result.ClusterWarnings = accepted.warnings
-	return result, nil
+	return result, decided.Err
 }

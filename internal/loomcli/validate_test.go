@@ -346,359 +346,207 @@ func glyphPlanFixture(t *testing.T, anchorPath, worktreeRoot, createTarget strin
 	}}
 }
 
-// TestValidatePlanCmd_InformationalFindingsSurfaceOnSuccess asserts that a plan with only informational findings passes.
-// The envelope carries the findings under their own key rather than dropping them.
-// Severity alone decides the verdict, so an informational finding does not fail the command.
-func TestValidatePlanCmd_InformationalFindingsSurfaceOnSuccess(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	anchorPath := t.TempDir()
-	worktreeRoot := plankit.Repo(t, map[string]string{"sub/a.go": "package sub\n\nfunc Foo() {}\n"})
-	c := glyphPlanFixture(t, anchorPath, worktreeRoot, "newpkg#Bar")
-
-	var out bytes.Buffer
-	exitCode := clihelp.Execute(c.validatePlanCmd(), &out, nil)
-	if exitCode != 0 {
-		t.Fatalf("exit code = %d; want 0 (output: %q)", exitCode, out.String())
-	}
-
-	env := envelope.RequireOK(t, out.String())
-	findings, hasFindings := env.Raw["findings"]
-	if !hasFindings {
-		t.Fatalf("envelope findings key absent; want the informational finding surfaced on the pass path (envelope: %v)", env)
-	}
-	if !envelopeContains(findings, "create-new-unit") {
-		t.Errorf("envelope findings does not mention %q; got: %v", "create-new-unit", env)
-	}
-}
-
-// TestValidatePlanCmd_QuarryUnavailableNamesQuarry asserts that a quarry-unavailable error maps to output.Err.
-// The message names quarry rather than the plan,
-// so an operator reading the envelope is never told the plan is invalid when quarry simply could not answer.
+// TestValidatePlanCmd drives validate-plan through its modes, refusals and faults.
+// It asserts the exit code and, per row, the envelope's ok value and findings, an error's text, or the output's checks.
 //
-//testtiming:keep pins a quarry-unavailable failure surfacing as an error envelope naming quarry rather than the plan; no other case makes quarry unavailable
-func TestValidatePlanCmd_QuarryUnavailableNamesQuarry(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	anchorPath := t.TempDir()
-	worktreeRoot := filepath.Join(t.TempDir(), "does-not-exist")
-	c := glyphPlanFixture(t, anchorPath, worktreeRoot, "sub#Foo")
-
-	var out bytes.Buffer
-	exitCode := clihelp.Execute(c.validatePlanCmd(), &out, nil)
-	if exitCode != 1 {
-		t.Fatalf("exit code = %d; want 1 (output: %q)", exitCode, out.String())
-	}
-
-	envelope.RequireErr(t, out.String(), "quarry")
-}
-
-// TestValidatePlanCmd_ModeFlagsAreExclusive asserts that mode flags which cannot combine are refused.
-// The refusal is an error envelope, never a silent win for one flag.
-func TestValidatePlanCmd_ModeFlagsAreExclusive(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	c := planFixture(t, t.TempDir(), t.TempDir(), true)
-
-	for _, tt := range []struct {
-		name string
-		args []string
-		want []string
-	}{
-		{"ReworkWithRequireApproved", []string{"--rework", "--require-approved"}, []string{"mutually exclusive"}},
-		{"LensReviewWithRework", []string{"--lens-review", "--rework"}, []string{"--lens-review and --rework are mutually exclusive", "way forward: run --lens-review alone"}},
-		{"LensReviewWithRequireApproved", []string{"--lens-review", "--require-approved"}, []string{"--lens-review and --require-approved are mutually exclusive", "way forward: run --lens-review alone"}},
-		{"PartWithRequireApproved", []string{"--part", "core", "--require-approved"}, []string{"--part and --require-approved are mutually exclusive", "way forward: run --part alone"}},
-		{"PartWithRework", []string{"--part", "core", "--rework"}, []string{"--part and --rework are mutually exclusive", "way forward: run --part alone"}},
-		{"PartWithLensReview", []string{"--part", "core", "--lens-review"}, []string{"--part and --lens-review are mutually exclusive", "way forward: run --part alone"}},
-		{"PartWithOverlay", []string{"--part", "core", "--overlay"}, []string{"--part and --overlay are mutually exclusive", "way forward: run --part alone"}},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			var out bytes.Buffer
-			exitCode := clihelp.Execute(c.validatePlanCmd(), &out, tt.args)
-			if exitCode != 1 {
-				t.Fatalf("exit code = %d; want 1 (output: %q)", exitCode, out.String())
-			}
-			for _, want := range tt.want {
-				envelope.RequireErr(t, out.String(), want)
-			}
-		})
-	}
-}
-
-// TestValidatePlanCmd_ReworkReportsFindingsForFirstCardMismatch asserts that --rework reports the finding.
-// The rework-first-card finding fires when first_card differs from the number one past the plan committed at HEAD.
-//
-//testtiming:keep pins the --rework verb printing the rework-first-card finding when first_card differs from the committed plan's next card number
-func TestValidatePlanCmd_ReworkReportsFindingsForFirstCardMismatch(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	anchorPath := t.TempDir()
-	worktreeRoot := t.TempDir()
-	plankit.WriteTree(t, worktreeRoot, map[string]string{"sub/a.go": "package sub\n\nfunc Foo() {}\n"})
-	c := reworkParityFixture(t, anchorPath, worktreeRoot, 1, "", "", "", true)
-	// The fresh generation's card creates a test file and states no tier for it.
-	plankit.Write(t, planparser.PlanDir(anchorPath), plankit.Plan{
-		Approved: true,
-		Language: "go",
-		Framing:  "Framing.",
-		Cards: []plankit.Card{{
-			Number:  1,
-			Slug:    "new-card",
-			Summary: "placeholder card 1",
-			Groups:  []plankit.Group{{Label: "Create", Targets: []string{"sub/new_test.go"}}},
-			Intent:  "new generation card.",
-		}},
-	})
-	writeHubGateConfig(t, c.location.HubPath, gateConfigWithTwoTiers())
-
-	var out bytes.Buffer
-	if exitCode := clihelp.Execute(c.validatePlanCmd(), &out, []string{"--rework"}); exitCode != 1 {
-		t.Fatalf("exit code = %d; want 1 (output: %q)", exitCode, out.String())
-	}
-	env := envelope.Decode(t, out.String())
-	if _, ok := env.Raw["findings"]; !ok {
-		t.Fatalf("envelope = %v; want a findings key", env)
-	}
-	for _, want := range []string{"rework-first-card", "test-tier-unstated"} {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("envelope = %q; want it to carry %s", out.String(), want)
-		}
-	}
-}
-
+//testtiming:keep pins a quarry-unavailable failure surfacing as an error envelope naming quarry rather than the plan, which no other case reaches, and the --rework verb printing the rework-first-card finding when first_card differs from the committed plan's next card number
 func TestValidatePlanCmd(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	tests := []struct {
-		name             string
-		build            func(anchorPath, worktreeRoot string) *loomCLI
-		wantExitAbsent   int
-		wantOKAbsent     bool
-		wantFindAbsent   bool
-		wantExitRequire  int
-		wantOKRequire    bool
-		wantFindRequire  bool
-		wantFindingsName string
-	}{
-		{
-			name: "Clean",
-			build: func(anchorPath, worktreeRoot string) *loomCLI {
-				return planFixture(t, anchorPath, worktreeRoot, true)
-			},
-			wantExitAbsent:  0,
-			wantOKAbsent:    true,
-			wantFindAbsent:  false,
-			wantExitRequire: 0,
-			wantOKRequire:   true,
-			wantFindRequire: false,
-		},
-		{
-			// Unapproved is the load-bearing case.
-			// The default mode, without the flag, succeeds because planglyph.ValidateFormat never runs the plan-unapproved check.
-			// --require-approved still reports the plan-unapproved finding, the one check no gate runs.
-			// This flag is the sole way to reach that finding.
-			// The findings substring also pins the rendered severity, "[blocking]".
-			// The severity must appear in the error envelope, not just the check name.
-			name: "Unapproved",
-			build: func(anchorPath, worktreeRoot string) *loomCLI {
-				return planFixture(t, anchorPath, worktreeRoot, false)
-			},
-			wantExitAbsent:   0,
-			wantOKAbsent:     true,
-			wantFindAbsent:   false,
-			wantExitRequire:  1,
-			wantOKRequire:    false,
-			wantFindRequire:  true,
-			wantFindingsName: "plan-unapproved[blocking]",
-		},
-		{
-			// --require-approved validates through the wired index, whose type load a hub slots.
-			name: "RequireApprovedValidatesThroughTheWiredIndex",
-			build: func(anchorPath, worktreeRoot string) *loomCLI {
-				c := planFixture(t, anchorPath, worktreeRoot, true)
-				c.env.PlanIndex = indexkit.ValidateStub{Index: c.env.PlanIndex, Finding: planglyph.Finding{Check: "wired-index", Severity: planglyph.SeverityBlocking}}
-				return c
-			},
-			wantExitAbsent:   0,
-			wantOKAbsent:     true,
-			wantFindAbsent:   false,
-			wantExitRequire:  1,
-			wantOKRequire:    false,
-			wantFindRequire:  true,
-			wantFindingsName: "wired-index[blocking]",
-		},
-		{
-			name: "ParseFault_NoPlanDirectory",
-			build: func(anchorPath, worktreeRoot string) *loomCLI {
-				return &loomCLI{location: hubLocationAt(t, anchorPath, ""), env: shedrecipe.Env{
-					PlanIndex:    planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
-					AnchorPath:   anchorPath,
-					WorktreeRoot: worktreeRoot,
-				}}
-			},
-			wantExitAbsent:  1,
-			wantOKAbsent:    false,
-			wantFindAbsent:  false,
-			wantExitRequire: 1,
-			wantOKRequire:   false,
-			wantFindRequire: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name+"/FlagAbsent", func(t *testing.T) {
-			anchorPath := t.TempDir()
-			worktreeRoot := t.TempDir()
-			c := tt.build(anchorPath, worktreeRoot)
-
-			var out bytes.Buffer
-			exitCode := clihelp.Execute(c.validatePlanCmd(), &out, nil)
-
-			if exitCode != tt.wantExitAbsent {
-				t.Errorf("exit code = %d; want %d (output: %q)", exitCode, tt.wantExitAbsent, out.String())
-			}
-
-			env := envelope.Decode(t, out.String())
-
-			if env.OK != tt.wantOKAbsent {
-				t.Errorf("envelope ok = %v; want %v", env.OK, tt.wantOKAbsent)
-			}
-
-			_, hasFindings := env.Raw["findings"]
-			if hasFindings != tt.wantFindAbsent {
-				t.Errorf("envelope findings key present = %v; want %v (envelope: %v)", hasFindings, tt.wantFindAbsent, env)
-			}
-		})
-
-		t.Run(tt.name+"/RequireApproved", func(t *testing.T) {
-			anchorPath := t.TempDir()
-			worktreeRoot := t.TempDir()
-			c := tt.build(anchorPath, worktreeRoot)
-
-			var out bytes.Buffer
-			exitCode := clihelp.Execute(c.validatePlanCmd(), &out, []string{"--require-approved"})
-
-			if exitCode != tt.wantExitRequire {
-				t.Errorf("exit code = %d; want %d (output: %q)", exitCode, tt.wantExitRequire, out.String())
-			}
-
-			env := envelope.Decode(t, out.String())
-
-			if env.OK != tt.wantOKRequire {
-				t.Errorf("envelope ok = %v; want %v", env.OK, tt.wantOKRequire)
-			}
-
-			findings, hasFindings := env.Raw["findings"]
-			if hasFindings != tt.wantFindRequire {
-				t.Errorf("envelope findings key present = %v; want %v (envelope: %v)", hasFindings, tt.wantFindRequire, env)
-			}
-			if tt.wantFindingsName != "" && !envelopeContains(findings, tt.wantFindingsName) {
-				t.Errorf("envelope findings does not mention %q; got: %v", tt.wantFindingsName, env)
-			}
-		})
-	}
-
-	t.Run("UnusableLanguageConfigIsRefusedNamingTheWayForward", func(t *testing.T) {
-		anchorPath := t.TempDir()
+	requireApproved := []string{"--require-approved"}
+	approvedPlan := func(t *testing.T, anchorPath string) *loomCLI { return planFixture(t, anchorPath, t.TempDir(), true) }
+	unapprovedPlan := func(t *testing.T, anchorPath string) *loomCLI { return planFixture(t, anchorPath, t.TempDir(), false) }
+	wiredIndexPlan := func(t *testing.T, anchorPath string) *loomCLI {
 		c := planFixture(t, anchorPath, t.TempDir(), true)
-		c.location = hubLocationAt(t, anchorPath, "rename_tools: [\"\"]\n")
-
-		var out bytes.Buffer
-		if exitCode := clihelp.Execute(c.validatePlanCmd(), &out, nil); exitCode != 1 {
-			t.Fatalf("exit code = %d; want 1 (output: %q)", exitCode, out.String())
-		}
-		envelope.RequireErr(t, out.String(), "lym config language")
-	})
-
-	t.Run("UnparsableGateConfigIsRefusedNamingTheWayForward", func(t *testing.T) {
-		anchorPath := t.TempDir()
-		c := planFixture(t, anchorPath, t.TempDir(), true)
-		gatePath := configengine.ConfigFile(fabriclayout.BoardDir(c.location.HubPath), "gate")
-		if err := os.MkdirAll(filepath.Dir(gatePath), 0o755); err != nil {
-			t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(gatePath), err)
-		}
-		if err := os.WriteFile(gatePath, []byte("tiers: [unterminated\n"), 0o644); err != nil {
-			t.Fatalf("WriteFile(%q) = %v; want nil", gatePath, err)
-		}
-
-		var out bytes.Buffer
-		if exitCode := clihelp.Execute(c.validatePlanCmd(), &out, nil); exitCode != 1 {
-			t.Fatalf("exit code = %d; want 1 (output: %q)", exitCode, out.String())
-		}
-		envelope.RequireErr(t, out.String(), "lym config gate")
-	})
-
-	t.Run("NoGateConfigRunsTheVerbAndReportsNoRawCommand", func(t *testing.T) {
-		anchorPath := t.TempDir()
-		plankit.Write(t, filepath.Join(anchorPath, "_lym", "plan"), plankit.Plan{
-			Approved: true,
-			Language: "none",
-			Cards: []plankit.Card{{
-				Number:  1,
-				Slug:    "validate-fixture",
-				Summary: "a minimal fixture card",
-				Groups:  []plankit.Group{{Label: "Create", Targets: []string{"fixture-output.txt"}}},
-				Intent:  "minimal fixture card for validate-plan tests.",
-				Commit:  "1: validate-fixture",
-				Verify:  "go test",
-			}},
-		})
-		c := &loomCLI{location: hubLocationAt(t, anchorPath, ""), env: shedrecipe.Env{
+		c.env.PlanIndex = indexkit.ValidateStub{Index: c.env.PlanIndex, Finding: planglyph.Finding{Check: "wired-index", Severity: planglyph.SeverityBlocking}}
+		return c
+	}
+	noPlan := func(t *testing.T, anchorPath string) *loomCLI {
+		return &loomCLI{location: hubLocationAt(t, anchorPath, ""), env: shedrecipe.Env{
 			PlanIndex:    planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
 			AnchorPath:   anchorPath,
 			WorktreeRoot: t.TempDir(),
 		}}
-
-		var out bytes.Buffer
-		if exitCode := clihelp.Execute(c.validatePlanCmd(), &out, nil); exitCode != 0 {
-			t.Fatalf("exit code = %d; want 0 (output: %q)", exitCode, out.String())
-		}
-		if strings.Contains(out.String(), "verify-raw-command") {
-			t.Errorf("output = %q; want no verify-raw-command finding without a gate.yaml", out.String())
-		}
-	})
-
-	// The same plan reports test-tier-unstated in the default mode.
-	// Under --require-approved it reports nothing, because that mode runs no context check.
-	for _, tt := range []struct {
+	}
+	untieredTestPlan := func(t *testing.T, anchorPath string) *loomCLI {
+		c := testTierPlanFixture(t, anchorPath, t.TempDir())
+		c.location = hubLocationAt(t, anchorPath, "")
+		writeConfigFile(t, boardConfigFile(c.location.HubPath, "gate"), gateConfigWithTwoTiers())
+		return c
+	}
+	tests := []struct {
 		name     string
+		build    func(t *testing.T, anchorPath string) *loomCLI
 		args     []string
 		wantExit int
-		want     bool
+		// checkEnvelope asserts the envelope's ok value, and a findings key only when wantFindings names some.
+		checkEnvelope bool
+		wantOK        bool
+		// wantFindings are substrings the envelope's findings carry.
+		wantFindings []string
+		// wantErr are substrings the error envelope carries.
+		wantErr []string
+		// wantOut and notWantOut are substrings the output does and does not carry.
+		wantOut, notWantOut []string
 	}{
-		{"CreatedTestFileWithNoTierFlagAbsent", nil, 1, true},
-		{"CreatedTestFileWithNoTierRequireApproved", []string{"--require-approved"}, 0, false},
-	} {
+		{name: "Clean", build: approvedPlan, checkEnvelope: true, wantOK: true},
+		{name: "CleanRequireApproved", build: approvedPlan, args: requireApproved, checkEnvelope: true, wantOK: true},
+		// The default mode never runs the plan-unapproved check; --require-approved is the sole way to reach that finding.
+		// The finding carries its rendered severity.
+		{name: "Unapproved", build: unapprovedPlan, checkEnvelope: true, wantOK: true},
+		{
+			name: "UnapprovedRequireApproved", build: unapprovedPlan, args: requireApproved,
+			wantExit: 1, checkEnvelope: true, wantFindings: []string{"plan-unapproved[blocking]"},
+		},
+		// --require-approved validates through the wired index, whose type load a hub slots.
+		{name: "WiredIndex", build: wiredIndexPlan, checkEnvelope: true, wantOK: true},
+		{
+			name: "RequireApprovedValidatesThroughTheWiredIndex", build: wiredIndexPlan, args: requireApproved,
+			wantExit: 1, checkEnvelope: true, wantFindings: []string{"wired-index[blocking]"},
+		},
+		{name: "ParseFault_NoPlanDirectory", build: noPlan, wantExit: 1, checkEnvelope: true},
+		{name: "ParseFault_NoPlanDirectoryRequireApproved", build: noPlan, args: requireApproved, wantExit: 1, checkEnvelope: true},
+		{
+			// Severity alone decides the verdict, so an informational finding passes and surfaces under the findings key.
+			name: "InformationalFindingsSurfaceOnSuccess",
+			build: func(t *testing.T, anchorPath string) *loomCLI {
+				worktreeRoot := plankit.Repo(t, map[string]string{"sub/a.go": "package sub\n\nfunc Foo() {}\n"})
+				return glyphPlanFixture(t, anchorPath, worktreeRoot, "newpkg#Bar")
+			},
+			checkEnvelope: true, wantOK: true, wantFindings: []string{"create-new-unit"},
+		},
+		{
+			// An operator reading the envelope is never told the plan is invalid when quarry could not answer.
+			name: "QuarryUnavailableNamesQuarry",
+			build: func(t *testing.T, anchorPath string) *loomCLI {
+				return glyphPlanFixture(t, anchorPath, filepath.Join(t.TempDir(), "does-not-exist"), "sub#Foo")
+			},
+			wantExit: 1, wantErr: []string{"quarry"},
+		},
+		{name: "ReworkWithRequireApproved", build: approvedPlan, args: []string{"--rework", "--require-approved"}, wantExit: 1, wantErr: []string{"mutually exclusive"}},
+		{name: "LensReviewWithRework", build: approvedPlan, args: []string{"--lens-review", "--rework"}, wantExit: 1, wantErr: []string{"--lens-review and --rework are mutually exclusive", "way forward: run --lens-review alone"}},
+		{name: "LensReviewWithRequireApproved", build: approvedPlan, args: []string{"--lens-review", "--require-approved"}, wantExit: 1, wantErr: []string{"--lens-review and --require-approved are mutually exclusive", "way forward: run --lens-review alone"}},
+		{name: "PartWithRequireApproved", build: approvedPlan, args: []string{"--part", "core", "--require-approved"}, wantExit: 1, wantErr: []string{"--part and --require-approved are mutually exclusive", "way forward: run --part alone"}},
+		{name: "PartWithRework", build: approvedPlan, args: []string{"--part", "core", "--rework"}, wantExit: 1, wantErr: []string{"--part and --rework are mutually exclusive", "way forward: run --part alone"}},
+		{name: "PartWithLensReview", build: approvedPlan, args: []string{"--part", "core", "--lens-review"}, wantExit: 1, wantErr: []string{"--part and --lens-review are mutually exclusive", "way forward: run --part alone"}},
+		{name: "PartWithOverlay", build: approvedPlan, args: []string{"--part", "core", "--overlay"}, wantExit: 1, wantErr: []string{"--part and --overlay are mutually exclusive", "way forward: run --part alone"}},
+		{
+			name: "UnusableLanguageConfigIsRefusedNamingTheWayForward",
+			build: func(t *testing.T, anchorPath string) *loomCLI {
+				c := planFixture(t, anchorPath, t.TempDir(), true)
+				c.location = hubLocationAt(t, anchorPath, "rename_tools: [\"\"]\n")
+				return c
+			},
+			wantExit: 1, wantErr: []string{"lym config language"},
+		},
+		{
+			name: "UnparsableGateConfigIsRefusedNamingTheWayForward",
+			build: func(t *testing.T, anchorPath string) *loomCLI {
+				c := planFixture(t, anchorPath, t.TempDir(), true)
+				writeConfigFile(t, configengine.ConfigFile(fabriclayout.BoardDir(c.location.HubPath), "gate"), "tiers: [unterminated\n")
+				return c
+			},
+			wantExit: 1, wantErr: []string{"lym config gate"},
+		},
+		{
+			name: "NoGateConfigRunsTheVerbAndReportsNoRawCommand",
+			build: func(t *testing.T, anchorPath string) *loomCLI {
+				plankit.Write(t, filepath.Join(anchorPath, "_lym", "plan"), plankit.Plan{
+					Approved: true,
+					Language: "none",
+					Cards: []plankit.Card{{
+						Number:  1,
+						Slug:    "validate-fixture",
+						Summary: "a minimal fixture card",
+						Groups:  []plankit.Group{{Label: "Create", Targets: []string{"fixture-output.txt"}}},
+						Intent:  "minimal fixture card for validate-plan tests.",
+						Commit:  "1: validate-fixture",
+						Verify:  "go test",
+					}},
+				})
+				return noPlan(t, anchorPath)
+			},
+			notWantOut: []string{"verify-raw-command"},
+		},
+		// The same plan reports test-tier-unstated in the default mode.
+		// Under --require-approved it reports nothing, because that mode runs no context check.
+		{name: "CreatedTestFileWithNoTierFlagAbsent", build: untieredTestPlan, wantExit: 1, wantOut: []string{"test-tier-unstated"}},
+		{name: "CreatedTestFileWithNoTierRequireApproved", build: untieredTestPlan, args: requireApproved, notWantOut: []string{"test-tier-unstated"}},
+		{
+			name: "LensReviewReportsASymbolRenameWithNoRenameTool",
+			build: func(t *testing.T, anchorPath string) *loomCLI {
+				c := symbolRenamePlanFixture(t, anchorPath, t.TempDir())
+				c.location = hubLocationAt(t, anchorPath, "")
+				return c
+			},
+			args: []string{"--lens-review"}, wantExit: 1, wantOut: []string{"rename-tool-missing"},
+		},
+		{
+			// The rework-first-card finding fires when first_card differs from the number one past the plan committed at HEAD.
+			name: "ReworkReportsFindingsForFirstCardMismatch",
+			build: func(t *testing.T, anchorPath string) *loomCLI {
+				worktreeRoot := t.TempDir()
+				plankit.WriteTree(t, worktreeRoot, map[string]string{"sub/a.go": "package sub\n\nfunc Foo() {}\n"})
+				c := reworkParityFixture(t, anchorPath, worktreeRoot, 1, "", "", "", true)
+				// The fresh generation's card creates a test file and states no tier for it.
+				plankit.Write(t, planparser.PlanDir(anchorPath), plankit.Plan{
+					Approved: true,
+					Language: "go",
+					Framing:  "Framing.",
+					Cards: []plankit.Card{{
+						Number:  1,
+						Slug:    "new-card",
+						Summary: "placeholder card 1",
+						Groups:  []plankit.Group{{Label: "Create", Targets: []string{"sub/new_test.go"}}},
+						Intent:  "new generation card.",
+					}},
+				})
+				writeConfigFile(t, boardConfigFile(c.location.HubPath, "gate"), gateConfigWithTwoTiers())
+				return c
+			},
+			args: []string{"--rework"}, wantExit: 1, wantFindings: []string{"rework-first-card", "test-tier-unstated"},
+		},
+	}
+	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			anchorPath := t.TempDir()
-			c := testTierPlanFixture(t, anchorPath, t.TempDir())
-			c.location = hubLocationAt(t, anchorPath, "")
-			writeHubGateConfig(t, c.location.HubPath, gateConfigWithTwoTiers())
+			t.Parallel()
+			c := tt.build(t, t.TempDir())
 
 			var out bytes.Buffer
 			if exitCode := clihelp.Execute(c.validatePlanCmd(), &out, tt.args); exitCode != tt.wantExit {
 				t.Fatalf("exit code = %d; want %d (output: %q)", exitCode, tt.wantExit, out.String())
 			}
-			if got := strings.Contains(out.String(), "test-tier-unstated"); got != tt.want {
-				t.Errorf("output = %q; want test-tier-unstated: %v", out.String(), tt.want)
+			for _, want := range tt.wantErr {
+				envelope.RequireErr(t, out.String(), want)
+			}
+			for _, want := range tt.wantOut {
+				if !strings.Contains(out.String(), want) {
+					t.Errorf("output = %q; want it to carry %q", out.String(), want)
+				}
+			}
+			for _, notWant := range tt.notWantOut {
+				if strings.Contains(out.String(), notWant) {
+					t.Errorf("output = %q; want no %q", out.String(), notWant)
+				}
+			}
+			if !tt.checkEnvelope && len(tt.wantFindings) == 0 {
+				return
+			}
+			env := envelope.Decode(t, out.String())
+			if tt.checkEnvelope && env.OK != tt.wantOK {
+				t.Errorf("envelope ok = %v; want %v", env.OK, tt.wantOK)
+			}
+			findings, hasFindings := env.Raw["findings"]
+			if wantKey := len(tt.wantFindings) > 0; hasFindings != wantKey {
+				t.Errorf("envelope findings key present = %v; want %v (envelope: %v)", hasFindings, wantKey, env)
+			}
+			for _, want := range tt.wantFindings {
+				if !envelopeContains(findings, want) {
+					t.Errorf("envelope findings does not mention %q; got: %v", want, env)
+				}
 			}
 		})
 	}
-
-	t.Run("LensReviewReportsASymbolRenameWithNoRenameTool", func(t *testing.T) {
-		anchorPath := t.TempDir()
-		c := symbolRenamePlanFixture(t, anchorPath, t.TempDir())
-		c.location = hubLocationAt(t, anchorPath, "")
-
-		var out bytes.Buffer
-		if exitCode := clihelp.Execute(c.validatePlanCmd(), &out, []string{"--lens-review"}); exitCode != 1 {
-			t.Fatalf("exit code = %d; want 1 (output: %q)", exitCode, out.String())
-		}
-		if !strings.Contains(out.String(), "rename-tool-missing") {
-			t.Errorf("output = %q; want it to report rename-tool-missing", out.String())
-		}
-	})
 }
 
 // envelopeContains reports whether v contains a string carrying substr.
@@ -733,67 +581,60 @@ func descriptionFixture(t *testing.T, dir, content string) *loomCLI {
 func TestValidateDescriptionCmd(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	t.Run("Clean", func(t *testing.T) {
-		c := descriptionFixture(t, t.TempDir(), "# Title\n\nbody\n\n## Merge danger\n\n**Door:** two-way\n**Blast radius:** loom\n")
-
-		var out bytes.Buffer
-		exitCode := clihelp.Execute(c.validateDescriptionCmd(), &out, nil)
-		if exitCode != 0 {
-			t.Errorf("exit code = %d; want 0 (output: %q)", exitCode, out.String())
-		}
-		env := envelope.Decode(t, out.String())
-		if !env.OK {
-			t.Errorf("envelope ok = %v; want true", env.OK)
-		}
-		if got, _ := env.Raw["description"].(string); got != c.env.DescriptionPath {
-			t.Errorf("envelope description = %q; want %q", got, c.env.DescriptionPath)
-		}
-	})
-
-	for _, tt := range []struct {
-		name     string
-		termsErr error
-		want     []string
+	const termed = "# Title\n\nRun lym.\n\n## Merge danger\n\n**Door:** two-way\n**Blast radius:** loom\n"
+	tests := []struct {
+		name    string
+		content string
+		// forbidLym makes the forbidden-terms read answer the term lym and termsErr.
+		forbidLym bool
+		termsErr  error
+		wantExit  int
+		// wantOut are substrings the output carries.
+		wantOut []string
+		// checkEnvelope asserts the envelope's ok value,
+		// and the description path on success or a findings key on failure.
+		checkEnvelope bool
 	}{
-		{"Findings_ForbiddenTerm", nil, []string{"forbidden-term: line 3"}},
-		{"UnreadableForbiddenTerms", errors.New("bad yaml"), []string{"loom: read the landing config: bad yaml", "way forward: fix landing.yaml with lym config landing from the prime, then run lym loom validate-description again"}},
-	} {
+		{name: "Clean", content: "# Title\n\nbody\n\n## Merge danger\n\n**Door:** two-way\n**Blast radius:** loom\n", checkEnvelope: true},
+		{name: "Findings_ForbiddenTerm", content: termed, forbidLym: true, wantExit: 1, wantOut: []string{"forbidden-term: line 3"}},
+		{
+			name: "UnreadableForbiddenTerms", content: termed, forbidLym: true, termsErr: errors.New("bad yaml"), wantExit: 1,
+			wantOut: []string{"loom: read the landing config: bad yaml", "way forward: fix landing.yaml with lym config landing from the prime, then run lym loom validate-description again"},
+		},
+		{name: "Findings_CoAuthoredBy", content: "# Title\n\nbody\n\nCo-Authored-By: X <x@y>\n", wantExit: 1, wantOut: []string{"Co-Authored-By"}, checkEnvelope: true},
+	}
+	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c := descriptionFixture(t, t.TempDir(), "# Title\n\nRun lym.\n\n## Merge danger\n\n**Door:** two-way\n**Blast radius:** loom\n")
-			c.env.DescriptionTerms = func() ([]*regexp.Regexp, error) {
-				return []*regexp.Regexp{regexp.MustCompile(`\blym\b`)}, tt.termsErr
+			c := descriptionFixture(t, t.TempDir(), tt.content)
+			if tt.forbidLym {
+				c.env.DescriptionTerms = func() ([]*regexp.Regexp, error) {
+					return []*regexp.Regexp{regexp.MustCompile(`\blym\b`)}, tt.termsErr
+				}
 			}
 
 			var out bytes.Buffer
-			if exitCode := clihelp.Execute(c.validateDescriptionCmd(), &out, nil); exitCode != 1 {
-				t.Errorf("exit code = %d; want 1 (output: %q)", exitCode, out.String())
+			if exitCode := clihelp.Execute(c.validateDescriptionCmd(), &out, nil); exitCode != tt.wantExit {
+				t.Errorf("exit code = %d; want %d (output: %q)", exitCode, tt.wantExit, out.String())
 			}
-			for _, want := range tt.want {
+			for _, want := range tt.wantOut {
 				if !strings.Contains(out.String(), want) {
 					t.Errorf("output = %q; want it to carry %q", out.String(), want)
 				}
 			}
+			if !tt.checkEnvelope {
+				return
+			}
+			env := envelope.Decode(t, out.String())
+			if wantOK := tt.wantExit == 0; env.OK != wantOK {
+				t.Errorf("envelope ok = %v; want %v", env.OK, wantOK)
+			}
+			if tt.wantExit == 0 {
+				if got, _ := env.Raw["description"].(string); got != c.env.DescriptionPath {
+					t.Errorf("envelope description = %q; want %q", got, c.env.DescriptionPath)
+				}
+			} else if _, has := env.Raw["findings"]; !has {
+				t.Errorf("envelope has no findings key: %v", env)
+			}
 		})
 	}
-
-	t.Run("Findings_CoAuthoredBy", func(t *testing.T) {
-		c := descriptionFixture(t, t.TempDir(), "# Title\n\nbody\n\nCo-Authored-By: X <x@y>\n")
-
-		var out bytes.Buffer
-		exitCode := clihelp.Execute(c.validateDescriptionCmd(), &out, nil)
-		if exitCode != 1 {
-			t.Errorf("exit code = %d; want 1 (output: %q)", exitCode, out.String())
-		}
-		env := envelope.Decode(t, out.String())
-		if env.OK {
-			t.Errorf("envelope ok = true; want false")
-		}
-		findings, has := env.Raw["findings"]
-		if !has {
-			t.Fatalf("envelope has no findings key: %v", env)
-		}
-		if !envelopeContains(findings, "Co-Authored-By") && !strings.Contains(out.String(), "Co-Authored-By") {
-			t.Errorf("envelope does not mention Co-Authored-By: %v", env)
-		}
-	})
 }

@@ -1,4 +1,4 @@
-// discussionpath_test.go tests the DiscussionDir, DiscussionDecisionRecord and DiscussionSupportLog accessors.
+// discussionpath_test.go tests the discussion, project record and reviews directory path accessors.
 // They resolve from the anchor path of a hand-built lymcwd.Location.
 // The test is pure path arithmetic, so it spawns nothing and runs untagged at Tier 1.
 
@@ -16,10 +16,11 @@ import (
 // TestDiscussionPaths pins the discussion directory, decision record, support log and advisor notes at the anchor.
 // It also pins that DiscussionDirRel is the relative form DiscussionDir composes from.
 // It pins the project record's directory, record and support log the same way, one directory per beam slug.
+// It pins the reviews directory and its relative form.
 // The anchored row's AnchorRel differs from "."; the accessors must follow that subpath, not the bare worktree root.
 // The unanchored row's anchor path equals the worktree path.
 //
-//testtiming:keep pins the exact discussion directory, decision record, support log and relevant list paths at an anchored and an unanchored location, which the covering spec tests only pass through unasserted
+//testtiming:keep pins the exact discussion and reviews paths at an anchored and an unanchored location, which the covering tests only pass through unasserted
 func TestDiscussionPaths(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -71,6 +72,14 @@ func TestDiscussionPaths(t *testing.T) {
 			}
 			if got, want := DiscussionDecisionRecord(l), filepath.Join(l.AnchorPath(), DiscussionDecisionRecordRel()); got != want {
 				t.Errorf("DiscussionDecisionRecord() = %q; want the anchor joined with DiscussionDecisionRecordRel(), %q", got, want)
+			}
+
+			wantReviewsRel := filepath.Join(lymdirs.LymDirName, "reviews")
+			if got := LoomReviewsDirRel(); got != wantReviewsRel {
+				t.Errorf("LoomReviewsDirRel() = %q; want %q", got, wantReviewsRel)
+			}
+			if got, want := LoomReviewsDir(l), filepath.Join(l.AnchorPath(), wantReviewsRel); got != want {
+				t.Errorf("LoomReviewsDir() = %q; want %q", got, want)
 			}
 
 			wantProject := filepath.Join(l.AnchorPath(), lymdirs.LymDirName, "project", "beam")

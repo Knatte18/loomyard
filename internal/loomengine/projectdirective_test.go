@@ -6,14 +6,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 func TestProjectRecordDirective(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	dir := stencilkit.Seed(t)
+	dir := newTestStencilsDir(t)
 
 	t.Run("NoRecordsRendersNothing", func(t *testing.T) {
 		t.Parallel()

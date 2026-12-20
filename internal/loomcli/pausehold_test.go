@@ -60,7 +60,7 @@ func TestStartCmd_RefusesWhileAPauseCoversTheRun(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	c, _ := newTestSpawnAndWaitReceiver(t, &fakeDriverStarter{}, &fakeDriverPaneProbeFull{strandsFn: noStrands})
+	c, _ := newDriverReceiver(t, &fakeDriverStarter{}, &fakeDriverPaneProbe{strandsFn: noStrands})
 	recordPath := coverRun(t, c)
 
 	var kind string

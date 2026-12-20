@@ -557,7 +557,7 @@ func awaitParkedGotoCases(t *testing.T, a *awaitHub) {
 			defer func() { a.t = parent }()
 			a.commitParkedRecord("", "")
 			c := a.gotoCLI()
-			a.writeStatus(tt.row, shedengine.StateRunning)
+			writeStatusFixture(a.t, shedrun.StatusFile(a.location, shedrun.SelfRunID), shedrun.StatusLock(a.location, shedrun.SelfRunID), shedengine.Status{CurrentProducer: tt.row, State: shedengine.StateRunning})
 			tt.arrange(a)
 			spec := c.specFor("goto")
 			admitted := spec.GotoAdmitted

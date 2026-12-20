@@ -1,5 +1,5 @@
-// drivewiring_test.go tests the Park seam that loom hands the shed driver.
-// The tests are untagged Tier-1 tests that run over a fake commit in a temp dir.
+// drivewiring_test.go tests the seams loom hands the shed driver: park, arbiter, step and goto,
+// and the environment a detached driver starts with.
 
 package loomcli
 
@@ -14,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomshed"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedarbiter"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -79,15 +80,16 @@ func TestLoomPark(t *testing.T) {
 	}
 }
 
-// TestLoomArbiterSeam_JudgesFirst covers the arbiter seam loom hands the driver.
-// The seam's arbiter-first marking is set.
-// It marks the Weave row with any reason.
-// It marks a landing row only for an escalate reason and marks no other stop.
-func TestLoomArbiterSeam_JudgesFirst(t *testing.T) {
+// TestLoomArbiterSeam covers the arbiter seam loom hands the driver.
+// Its arbiter-first marking marks the Weave row with any reason.
+// It marks a landing row only for an escalate reason.
+// It marks no other stop.
+// Only a pending escalation of cause budget reads as a budget escalation.
+func TestLoomArbiterSeam(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	tests := []struct {
+	judgesFirst := []struct {
 		producer string
 		reason   string
 		want     bool
@@ -104,25 +106,19 @@ func TestLoomArbiterSeam_JudgesFirst(t *testing.T) {
 	if seam.JudgesFirst == nil {
 		t.Fatal("loomArbiterSeam().JudgesFirst = nil; want the arbiter-first marking")
 	}
-	for _, tt := range tests {
-		t.Run(tt.producer+"/"+tt.reason, func(t *testing.T) {
+	for _, tt := range judgesFirst {
+		t.Run("JudgesFirst/"+tt.producer+"/"+tt.reason, func(t *testing.T) {
 			t.Parallel()
 			if got := seam.JudgesFirst(tt.producer, tt.reason); got != tt.want {
 				t.Errorf("JudgesFirst(%q, %q) = %v; want %v", tt.producer, tt.reason, got, tt.want)
 			}
 		})
 	}
-}
-
-// TestLoomArbiterSeam_BudgetEscalation pins that only a pending escalation of cause budget reads as a budget escalation.
-func TestLoomArbiterSeam_BudgetEscalation(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
 
 	pending := func(cause shedadapters.EscalationCause, isPending bool) func(string) (shedadapters.EscalationCause, string, bool, error) {
 		return func(string) (shedadapters.EscalationCause, string, bool, error) { return cause, "", isPending, nil }
 	}
-	tests := []struct {
+	budget := []struct {
 		name    string
 		reading func(string) (shedadapters.EscalationCause, string, bool, error)
 		want    bool
@@ -132,8 +128,8 @@ func TestLoomArbiterSeam_BudgetEscalation(t *testing.T) {
 		{name: "a budget cause that is not pending", reading: pending(shedadapters.EscalationBudget, false)},
 		{name: "no pending reader"},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+	for _, tt := range budget {
+		t.Run("BudgetEscalation/"+tt.name, func(t *testing.T) {
 			t.Parallel()
 			seam := loomArbiterSeam(shedarbiter.Deps{Stop: arbiterstop.Readers{PendingEscalation: tt.reading}}, "run-1")
 			if got, err := seam.BudgetEscalation(loomshed.NameWeave); got != tt.want || err != nil {
@@ -192,6 +188,33 @@ func TestGoDriverSeams_LabelShed(t *testing.T) {
 	}
 	if st := read(); len(st.History) != 1 || st.History[0].By != shedengine.CallerShed || st.PendingBy != "" {
 		t.Errorf("History, PendingBy = %+v, %q; want one goto entry by %q and nothing pending", st.History, st.PendingBy, shedengine.CallerShed)
+	}
+}
+
+// TestGotoWiring_HandsTheGotoPathsThePRReviewResetHook pins that the goto spec and the relaunch request carry the hook.
+// A path with no hook leaves a run moved onto PR-Review keeping its recorded autonomy and session.
+func TestGotoWiring_HandsTheGotoPathsThePRReviewResetHook(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	c := &loomCLI{
+		location: &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."},
+		runID:    "self",
+	}
+	tests := []struct {
+		name string
+		hook func(target string) error
+	}{
+		{"the goto spec", c.specFor("goto").GotoAdmitted},
+		{"the relaunch request", c.relaunchRequest("run-1", nil).Admitted},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if tt.hook == nil {
+				t.Errorf("%s carries no Admitted hook; want the PR-Review reset", tt.name)
+			}
+		})
 	}
 }
 

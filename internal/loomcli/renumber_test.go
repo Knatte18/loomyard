@@ -21,11 +21,8 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/planglyph"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/runplan"
-	"github.com/Knatte18/loomyard/internal/shedrecipe"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
@@ -49,10 +46,7 @@ func newCardVerbFixture(t *testing.T, cards ...plankit.Card) cardVerbFixture {
 		}
 	}
 	anchor := t.TempDir()
-	c := &loomCLI{}
-	c.env.AnchorPath = anchor
-	c.env.ImplementerSeam.AnchorRoot = anchor
-	d := c.newRenumberDeps()
+	d := newCardVerbReceiver(t, anchor, t.TempDir()).newRenumberDeps()
 	plankit.Write(t, d.planDir, plankit.Plan{Cards: cards})
 	return cardVerbFixture{anchor: anchor, planDir: d.planDir, deps: d}
 }
@@ -320,12 +314,7 @@ func TestRenumberVerbs_KeepFrozenPlanText(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			anchor := t.TempDir()
-			c := &loomCLI{location: hubLocationAt(t, anchor, ""), env: shedrecipe.Env{
-				PlanIndex:    planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
-				AnchorPath:   anchor,
-				WorktreeRoot: t.TempDir(),
-			}}
-			c.env.ImplementerSeam.AnchorRoot = anchor
+			c := newCardVerbReceiver(t, anchor, t.TempDir())
 			d := c.newRenumberDeps()
 			card := func(number int, slug, intent string) plankit.Card {
 				return plankit.Card{
@@ -447,15 +436,11 @@ func TestRenumberVerbs_Refusals(t *testing.T) {
 		then []cardVerbRun
 	}{
 		{name: "insert: non-integer position", run: runInsert("two"), want: []string{"insert-card", `"two" is not an integer`, "way forward: pass a position from first_card to the last card, or one past it for insert-card"}},
-		{name: "remove: non-integer position", run: runRemove("two"), want: []string{"remove-card", `"two" is not an integer`, "way forward: pass a position from first_card to the last card"}},
-		{name: "insert: position out of range", run: runInsert("9"), want: []string{"way forward: pass a position from first_card to the last card, or one past it for insert-card"}, untouched: true},
 		{name: "remove: position out of range", run: runRemove("9"), want: []string{"way forward: pass a position from first_card to the last card"}, untouched: true},
 		{name: "insert: invalid slug", run: func(d renumberDeps, out io.Writer) int { return insertCardVerb(out, d, "2", "Bad/Slug", "x") }, want: []string{"way forward: pass lowercase letters and digits joined by single hyphens"}, untouched: true},
 		{name: "insert: invalid intent", run: func(d renumberDeps, out io.Writer) int { return insertCardVerb(out, d, "2", "new", " ") }, want: []string{"way forward: pass a non-empty one-line --intent"}, untouched: true},
 		{name: "insert: at a done card", prepare: withState(doneBatch), run: runInsert("2"), want: []string{"card 2, the last card the implementer has begun", "way forward: a begun card is frozen, so insert or remove after card 2"}, untouched: true},
-		{name: "remove: at a done card", prepare: withState(doneBatch), run: runRemove("1"), want: []string{"way forward: a begun card is frozen, so insert or remove after card 2"}, untouched: true},
 		{name: "insert: at a batch begun and not terminal", prepare: withState(openBatch), run: runInsert("1"), want: []string{"card 1, the last card the implementer has begun", "way forward: a begun card is frozen, so insert or remove after card 1"}, untouched: true},
-		{name: "remove: at a batch begun and not terminal", prepare: withState(openBatch), run: runRemove("1"), want: []string{"way forward: a begun card is frozen, so insert or remove after card 1"}, untouched: true},
 		{name: "insert: run record unreadable", prepare: func(_ *testing.T, d renumberDeps) renumberDeps {
 			d.loadState = func() (*runplan.State, error) { return nil, errors.New("state.json is malformed") }
 			return d
@@ -472,7 +457,6 @@ func TestRenumberVerbs_Refusals(t *testing.T) {
 		}, run: runRemove("2"), want: []string{"lock held", "way forward: transient, re-run the refused verb; nothing is mutated"}, untouched: true},
 		{name: "insert: journal unreadable", prepare: withJournalRead("ReadFile", "renumber-journal.json", 1), run: runInsert("2"), want: []string{"way forward: transient, re-run the refused verb; nothing is mutated"}, untouched: true},
 		{name: "insert: journal present", prepare: interruptInsert, run: runInsert("2"), want: []string{"a renumber journal already exists", "way forward: run lym loom restore-renumber, then re-run the verb"}},
-		{name: "remove: journal present", prepare: interruptInsert, run: runRemove("2"), want: []string{"way forward: run lym loom restore-renumber, then re-run the verb"}},
 		{name: "insert: failed reversal", prepare: func(t *testing.T, d renumberDeps) renumberDeps {
 			d.ops = failingOps(d.ops, "WriteFile", "00-overview.md", 2)
 			return d

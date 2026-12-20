@@ -4,8 +4,6 @@
 package planglyph
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -110,7 +108,7 @@ func TestGlyphChain_TypeScript(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				root := copyTypeScriptChainFixture(t)
+				root := copyChainFixture(t, "typescriptchain")
 				dir, plan := writeLanguagePlan(t, "typescript", tt.cards, tt.sections...)
 				assertPlanGate(t, plan, root, tt.planFindings)
 				assertDispatch(t, plan, root, tt.dispatch)
@@ -144,7 +142,7 @@ func TestGlyphChain_TypeScript(t *testing.T) {
 
 	t.Run("drift", func(t *testing.T) {
 		t.Parallel()
-		root := copyTypeScriptChainFixture(t)
+		root := copyChainFixture(t, "typescriptchain")
 		applyEdits(t, root, []codeEdit{replaceText(cartFile, "add(item: string): void {", "put(item: string): void {")})
 		dir, plan := writeLanguagePlan(t, "typescript", []string{editCard(cartFile + "#Cart.add")})
 		delta := quarry.DeltaAnswer{Renamed: []quarry.RenamedPair{{
@@ -197,14 +195,4 @@ func TestGlyphChain_TypeScript(t *testing.T) {
 			})
 		}
 	})
-}
-
-// copyTypeScriptChainFixture copies the committed TypeScript fixture into a fresh temporary directory and returns it.
-func copyTypeScriptChainFixture(t *testing.T) string {
-	t.Helper()
-	dst := t.TempDir()
-	if err := os.CopyFS(dst, os.DirFS(filepath.Join("testdata", "typescriptchain"))); err != nil {
-		t.Fatalf("CopyFS(typescriptchain fixture) failed: %v", err)
-	}
-	return dst
 }

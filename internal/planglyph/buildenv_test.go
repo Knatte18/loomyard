@@ -132,7 +132,7 @@ func TestClassifyAmbiguity(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
-			writeFixtureFiles(t, root, tt.files)
+			applyEdits(t, root, wholeFiles(tt.files))
 			candidates := make([]quarry.Symbol, len(tt.candidateFiles))
 			for i, file := range tt.candidateFiles {
 				candidates[i] = quarry.Symbol{ID: "p#Member", File: file}

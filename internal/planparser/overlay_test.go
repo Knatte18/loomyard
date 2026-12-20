@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/planparser"
@@ -24,7 +25,7 @@ func TestOverlay(t *testing.T) {
 		cardTwo = "# Card 2 — card2\n\n**Edit:**\n- `internal/foo/baz.go`\n**Intent:** from disk, two.\n"
 	)
 	diskFiles := map[string]string{
-		"00-overview.md": rewriteOverview("card1", "card2"),
+		"00-overview.md": strings.Replace(minimalOverview, "1 — only — the only card", "1 — card1 — placeholder\n2 — card2 — placeholder", 1),
 		"01-card1.md":    cardOne,
 		"02-card2.md":    cardTwo,
 	}

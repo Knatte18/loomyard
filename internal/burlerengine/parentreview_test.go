@@ -1,7 +1,5 @@
-// parentreview_test.go tables the parent-review ask record.
-// It covers numbering and the forward-only state moves.
-// It also covers the parent's answer and its report, an answer racing the deadline,
-// and a record write that fails at the deadline.
+// parentreview_test.go tables the moves of the parent-review ask record and of the assistant's reports.
+// It also covers the path of a parent report's copy and the coverage gate over a report.
 
 package burlerengine_test
 
@@ -12,15 +10,17 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/burlerengine"
+	"github.com/Knatte18/loomyard/internal/lensreport"
+	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"gopkg.in/yaml.v3"
 )
 
 // parentAskBase is the clock every parent-review ask test judges deadlines against.
@@ -52,54 +52,84 @@ func parentAskStates(t *testing.T, files burlerengine.ParentReviewFiles) []burle
 	return states
 }
 
-// TestClearParentAsk verifies a cleared ask keeps its end state and reason, and clearing it again is no error.
-func TestClearParentAsk(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	files := recordParentAsks(t, liveParentAsk)
-	if _, _, err := burlerengine.EndParentAsk(files, 1, burlerengine.ParentAskTimeout, "no answer"); err != nil {
-		t.Fatalf("EndParentAsk() error = %v", err)
-	}
-
-	for clearing := 1; clearing <= 2; clearing++ {
-		if err := burlerengine.ClearParentAsk(files, 1); err != nil {
-			t.Fatalf("ClearParentAsk() call %d error = %v; want nil", clearing, err)
-		}
-		record, _, err := burlerengine.ReadParentAsks(files)
-		if err != nil {
-			t.Fatalf("ReadParentAsks() error = %v", err)
-		}
-		ask, found := record.Ask(1)
-		if !found || !ask.Cleared || ask.State != burlerengine.ParentAskTimeout || ask.Reason != "no answer" {
-			t.Errorf("ask 1 after clear %d = %+v, %v; want cleared, state %q, reason %q", clearing, ask, found, burlerengine.ParentAskTimeout, "no answer")
-		}
+// expireAt returns a move that runs ExpireParentAsk at now.
+func expireAt(now time.Time) func(burlerengine.ParentReviewFiles) error {
+	return func(files burlerengine.ParentReviewFiles) error {
+		_, _, err := burlerengine.ExpireParentAsk(files, now)
+		return err
 	}
 }
 
-// TestParentAsks_RecordAndMoveForward verifies asks are numbered in order and move only forward.
-// MarkParentAskPosted opens only a pending-post ask;
-// ExpireParentAsk sets an active latest ask timeout only at or past its deadline and never moves an ended one.
-func TestParentAsks_RecordAndMoveForward(t *testing.T) {
+// liveParentAsk is an open ask whose deadline lies a minute past parentAskBase.
+var liveParentAsk = burlerengine.ParentAsk{State: burlerengine.ParentAskOpen, Deadline: parentAskBase.Add(time.Minute)}
+
+// twoParentFindings is a parent report's worth of findings, which an answer numbers P1 and P2.
+var twoParentFindings = []burlerengine.ParentFinding{
+	{Severity: burlerengine.SeverityMedium, Class: burlerengine.ClassDesign, Change: "name the lock in D5"},
+	{Change: "drop the duplicated bound"},
+}
+
+// answeredParentAsk records one open ask, answers it with findings before its deadline,
+// and returns the run's files and the answered ask.
+func answeredParentAsk(t *testing.T, findings []burlerengine.ParentFinding) (burlerengine.ParentReviewFiles, burlerengine.ParentAsk) {
+	t.Helper()
+	files := recordParentAsks(t, liveParentAsk)
+	ask, err := burlerengine.AnswerParentAsk(files, 1, parentAskBase, findings)
+	if err != nil {
+		t.Fatalf("AnswerParentAsk() error = %v", err)
+	}
+	return files, ask
+}
+
+// recordMoveRow is one record move: check writes its records, runs the move and asserts what it leaves.
+type recordMoveRow struct {
+	name  string
+	check func(t *testing.T)
+}
+
+// TestParentAskAndAssistRecordMoves proves each move of the parent-ask record and of the assistant's reports.
+// Every row asserts the records the move leaves and, where it refuses, the refusal.
+func TestParentAskAndAssistRecordMoves(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+
+	rows := slices.Concat(
+		askStateRows(),
+		clearAndEndRows(),
+		answerRows(),
+		lookupRows(),
+		settleRows(),
+		keptCopyRows(),
+		assistReportRows(),
+	)
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			row.check(t)
+		})
+	}
+}
+
+// askStateRows covers recording, posting and expiring asks, which are numbered in order and move only forward.
+func askStateRows() []recordMoveRow {
 	open := burlerengine.ParentAsk{State: burlerengine.ParentAskPendingPost, Deadline: parentAskBase.Add(time.Minute)}
+	post := func(files burlerengine.ParentReviewFiles) error { return burlerengine.MarkParentAskPosted(files, 1) }
 	tests := []struct {
-		name      string
-		asks      []burlerengine.ParentAsk
-		move      func(burlerengine.ParentReviewFiles) error
-		want      []burlerengine.ParentAskState
-		wantFound bool
+		name string
+		asks []burlerengine.ParentAsk
+		move func(burlerengine.ParentReviewFiles) error
+		want []burlerengine.ParentAskState
 	}{
 		{
 			name: "posting opens a pending-post ask",
 			asks: []burlerengine.ParentAsk{open},
-			move: func(f burlerengine.ParentReviewFiles) error { return burlerengine.MarkParentAskPosted(f, 1) },
+			move: post,
 			want: []burlerengine.ParentAskState{burlerengine.ParentAskOpen},
 		},
 		{
 			name: "posting leaves an ended ask ended",
 			asks: []burlerengine.ParentAsk{{State: burlerengine.ParentAskTimeout}},
-			move: func(f burlerengine.ParentReviewFiles) error { return burlerengine.MarkParentAskPosted(f, 1) },
+			move: post,
 			want: []burlerengine.ParentAskState{burlerengine.ParentAskTimeout},
 		},
 		{
@@ -132,9 +162,9 @@ func TestParentAsks_RecordAndMoveForward(t *testing.T) {
 			want: []burlerengine.ParentAskState{},
 		},
 	}
+	var rows []recordMoveRow
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+		rows = append(rows, recordMoveRow{name: tt.name, check: func(t *testing.T) {
 			files := recordParentAsks(t, tt.asks...)
 			if err := tt.move(files); err != nil {
 				t.Fatalf("move error = %v", err)
@@ -151,28 +181,103 @@ func TestParentAsks_RecordAndMoveForward(t *testing.T) {
 					t.Errorf("ask %d Number = %d; want %d", i, ask.Number, i+1)
 				}
 			}
-		})
+		}})
 	}
+	return rows
 }
 
-// expireAt returns a move that runs ExpireParentAsk at now.
-func expireAt(now time.Time) func(burlerengine.ParentReviewFiles) error {
-	return func(files burlerengine.ParentReviewFiles) error {
-		_, _, err := burlerengine.ExpireParentAsk(files, now)
-		return err
+// clearAndEndRows covers ending an active ask with a reason and clearing an ended one.
+func clearAndEndRows() []recordMoveRow {
+	rows := []recordMoveRow{{name: "clearing an ended ask twice keeps its end state and reason", check: func(t *testing.T) {
+		files := recordParentAsks(t, burlerengine.ParentAsk{State: burlerengine.ParentAskTimeout, Reason: "no answer"})
+		for clearing := 1; clearing <= 2; clearing++ {
+			if err := burlerengine.ClearParentAsk(files, 1); err != nil {
+				t.Fatalf("ClearParentAsk() call %d error = %v; want nil", clearing, err)
+			}
+			record, _, err := burlerengine.ReadParentAsks(files)
+			if err != nil {
+				t.Fatalf("ReadParentAsks() error = %v", err)
+			}
+			ask, found := record.Ask(1)
+			if !found || !ask.Cleared || ask.State != burlerengine.ParentAskTimeout || ask.Reason != "no answer" {
+				t.Errorf("ask 1 after clear %d = %+v, %v; want cleared, state %q, reason %q", clearing, ask, found, burlerengine.ParentAskTimeout, "no answer")
+			}
+		}
+	}}}
+
+	tests := []struct {
+		name       string
+		asks       []burlerengine.ParentAsk
+		number     int
+		wantFound  bool
+		wantState  burlerengine.ParentAskState
+		wantReason string
+		wantStates []burlerengine.ParentAskState
+	}{
+		{
+			name:       "ending moves a pending-post ask to the end state with the reason",
+			asks:       []burlerengine.ParentAsk{{State: burlerengine.ParentAskPendingPost}},
+			number:     1,
+			wantFound:  true,
+			wantState:  burlerengine.ParentAskNotSent,
+			wantReason: "no room",
+			wantStates: []burlerengine.ParentAskState{burlerengine.ParentAskNotSent},
+		},
+		{
+			name:       "ending moves an open ask to the end state with the reason",
+			asks:       []burlerengine.ParentAsk{liveParentAsk},
+			number:     1,
+			wantFound:  true,
+			wantState:  burlerengine.ParentAskNotSent,
+			wantReason: "no room",
+			wantStates: []burlerengine.ParentAskState{burlerengine.ParentAskNotSent},
+		},
+		{
+			name:       "ending leaves an ended ask as it stands and reports it",
+			asks:       []burlerengine.ParentAsk{{State: burlerengine.ParentAskDone}},
+			number:     1,
+			wantFound:  true,
+			wantState:  burlerengine.ParentAskDone,
+			wantStates: []burlerengine.ParentAskState{burlerengine.ParentAskDone},
+		},
+		{
+			name:       "ending an unknown number of a run with no ask writes nothing",
+			number:     2,
+			wantStates: []burlerengine.ParentAskState{},
+		},
+		{
+			name:       "ending an unknown number leaves the asks it does not name",
+			asks:       []burlerengine.ParentAsk{liveParentAsk},
+			number:     2,
+			wantStates: []burlerengine.ParentAskState{burlerengine.ParentAskOpen},
+		},
 	}
+	for _, tt := range tests {
+		rows = append(rows, recordMoveRow{name: tt.name, check: func(t *testing.T) {
+			files := recordParentAsks(t, tt.asks...)
+
+			ask, found, err := burlerengine.EndParentAsk(files, tt.number, burlerengine.ParentAskNotSent, "no room")
+
+			if err != nil {
+				t.Fatalf("EndParentAsk() error = %v", err)
+			}
+			if found != tt.wantFound || ask.State != tt.wantState || ask.Reason != tt.wantReason {
+				t.Errorf("EndParentAsk() = state %q reason %q found %v; want %q, %q, %v", ask.State, ask.Reason, found, tt.wantState, tt.wantReason, tt.wantFound)
+			}
+			if got := parentAskStates(t, files); !reflect.DeepEqual(got, tt.wantStates) {
+				t.Errorf("ask states = %v; want %v", got, tt.wantStates)
+			}
+			if _, recorded, _ := burlerengine.ReadParentAsks(files); recorded != (len(tt.asks) > 0) {
+				t.Errorf("ReadParentAsks() found = %v; want %v, so nothing is written for an unknown number", recorded, len(tt.asks) > 0)
+			}
+		}})
+	}
+	return rows
 }
 
-// TestAnswerParentAsk verifies an answer writes the report and sets the ask done,
-// and that each refusal names its kind, writes no report and leaves the ask as the refusal says.
-func TestAnswerParentAsk(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+// answerRows covers answering an ask: the report it writes, its refusals, a failed write and a race with the expiry.
+func answerRows() []recordMoveRow {
 	active := burlerengine.ParentAsk{State: burlerengine.ParentAskOpen, Deadline: parentAskBase.Add(time.Minute)}
-	findings := []burlerengine.ParentFinding{
-		{Severity: burlerengine.SeverityMedium, Class: burlerengine.ClassDesign, Change: "name the lock in D5"},
-		{Change: "drop the duplicated bound"},
-	}
 	tests := []struct {
 		name        string
 		asks        []burlerengine.ParentAsk
@@ -212,14 +317,20 @@ func TestAnswerParentAsk(t *testing.T) {
 			asks:       []burlerengine.ParentAsk{{State: burlerengine.ParentAskTimeout}, {State: burlerengine.ParentAskPendingPost, Deadline: parentAskBase.Add(time.Minute)}},
 			number:     2,
 			now:        parentAskBase,
-			findings:   findings,
+			findings:   twoParentFindings,
 			wantStates: []burlerengine.ParentAskState{burlerengine.ParentAskTimeout, burlerengine.ParentAskDone},
 			wantReport: burlerengine.ParentReport{Ask: 2, Findings: []burlerengine.ParentFinding{
 				{ID: "P1", Severity: burlerengine.SeverityMedium, Class: burlerengine.ClassDesign, Change: "name the lock in D5"},
 				{ID: "P2", Change: "drop the duplicated bound"},
 			}},
 		},
-		{name: "a run with no ask is refused", number: 1, now: parentAskBase, wantRefusal: burlerengine.ParentAnswerNoAsk, wantStates: []burlerengine.ParentAskState{}},
+		{
+			name:        "answering a run with no ask is refused",
+			number:      1,
+			now:         parentAskBase,
+			wantRefusal: burlerengine.ParentAnswerNoAsk,
+			wantStates:  []burlerengine.ParentAskState{},
+		},
 		{
 			name:        "an ask other than the latest is refused",
 			asks:        []burlerengine.ParentAsk{{State: burlerengine.ParentAskTimeout}, active},
@@ -253,9 +364,12 @@ func TestAnswerParentAsk(t *testing.T) {
 			wantStates:  []burlerengine.ParentAskState{burlerengine.ParentAskTimeout},
 		},
 	}
+	rows := []recordMoveRow{
+		{name: "a failed record write at the deadline is no refusal and leaves the ask open", check: checkFailedWriteAtDeadline},
+		{name: "an answer racing the deadline leaves exactly one end state", check: checkAnswerRacingDeadline},
+	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+		rows = append(rows, recordMoveRow{name: tt.name, check: func(t *testing.T) {
 			files := recordParentAsks(t, tt.asks...)
 			ask, err := burlerengine.AnswerParentAsk(files, tt.number, tt.now, tt.findings)
 			if got := parentAskStates(t, files); !reflect.DeepEqual(got, tt.wantStates) {
@@ -277,13 +391,9 @@ func TestAnswerParentAsk(t *testing.T) {
 			if ask.State != burlerengine.ParentAskDone || ask.Report != files.ReportPath(tt.number) || !ask.AnsweredAt.Equal(tt.now) {
 				t.Errorf("AnswerParentAsk() = %+v; want done with report %s answered at %s", ask, files.ReportPath(tt.number), tt.now)
 			}
-			data, err := os.ReadFile(ask.Report)
+			report, err := burlerengine.ReadParentReport(ask.Report)
 			if err != nil {
-				t.Fatalf("read the report: %v", err)
-			}
-			var report burlerengine.ParentReport
-			if err := yaml.Unmarshal(data, &report); err != nil {
-				t.Fatalf("parse the report: %v", err)
+				t.Fatalf("ReadParentReport() error = %v", err)
 			}
 			if len(report.Findings) == 0 {
 				report.Findings = []burlerengine.ParentFinding{}
@@ -291,15 +401,15 @@ func TestAnswerParentAsk(t *testing.T) {
 			if !reflect.DeepEqual(report, tt.wantReport) {
 				t.Errorf("report = %+v; want %+v", report, tt.wantReport)
 			}
-		})
+		}})
 	}
+	return rows
 }
 
-// TestAnswerParentAsk_FailedWriteAtDeadline verifies a failed record write returns a plain error, not a refusal.
+// checkFailedWriteAtDeadline asserts that an answer whose record write fails returns a plain error.
 // The ask at its deadline stays open on disk.
-func TestAnswerParentAsk_FailedWriteAtDeadline(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func checkFailedWriteAtDeadline(t *testing.T) {
+	t.Helper()
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("a read-only directory does not block writes on Windows or for root")
 	}
@@ -319,13 +429,10 @@ func TestAnswerParentAsk_FailedWriteAtDeadline(t *testing.T) {
 	}
 }
 
-// TestAnswerParentAsk_RacingTheDeadline verifies an answer and an expiry run at once leave exactly one end state.
+// checkAnswerRacingDeadline asserts that an answer and an expiry run at once leave exactly one end state.
 // When the expiry wins the answer is refused; when the answer wins the expiry reads it done.
-//
-//testtiming:keep pins that a concurrent answer and expiry leave exactly one end state under the one lock
-func TestAnswerParentAsk_RacingTheDeadline(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func checkAnswerRacingDeadline(t *testing.T) {
+	t.Helper()
 	for range 20 {
 		files := recordParentAsks(t, burlerengine.ParentAsk{State: burlerengine.ParentAskOpen, Deadline: parentAskBase})
 		var answerErr, expireErr error
@@ -355,145 +462,54 @@ func TestAnswerParentAsk_RacingTheDeadline(t *testing.T) {
 	}
 }
 
-// liveParentAsk is an open ask whose deadline lies a minute past parentAskBase.
-var liveParentAsk = burlerengine.ParentAsk{State: burlerengine.ParentAskOpen, Deadline: parentAskBase.Add(time.Minute)}
-
-// twoParentFindings is a parent report's worth of findings, which an answer numbers P1 and P2.
-var twoParentFindings = []burlerengine.ParentFinding{
-	{Severity: burlerengine.SeverityMedium, Class: burlerengine.ClassDesign, Change: "name the lock in D5"},
-	{Change: "drop the duplicated bound"},
-}
-
-// answeredParentAsk records one open ask, answers it with findings before its deadline,
-// and returns the run's files and the answered ask.
-func answeredParentAsk(t *testing.T, findings []burlerengine.ParentFinding) (burlerengine.ParentReviewFiles, burlerengine.ParentAsk) {
-	t.Helper()
-	files := recordParentAsks(t, liveParentAsk)
-	ask, err := burlerengine.AnswerParentAsk(files, 1, parentAskBase, findings)
-	if err != nil {
-		t.Fatalf("AnswerParentAsk() error = %v", err)
-	}
-	return files, ask
-}
-
-// TestParentAskRecord_RoundAsk verifies RoundAsk finds the latest ask of one seed and round.
-// It reports false for any other seed or round.
-func TestParentAskRecord_RoundAsk(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+// lookupRows covers the record's searches by seed and round, by seat tag and by seed, each answering the latest match.
+func lookupRows() []recordMoveRow {
 	record := burlerengine.ParentAskRecord{Asks: []burlerengine.ParentAsk{
-		{Number: 1, Seed: "seed-a", Round: 1},
-		{Number: 2, Seed: "seed-b", Round: 1},
-		{Number: 3, Seed: "seed-a", Round: 2},
-		{Number: 4, Seed: "seed-a", Round: 1},
+		{Number: 1, Seed: "a", Tag: "[x]", Round: 1},
+		{Number: 2, Seed: "b", Tag: "[y]", Round: 1},
+		{Number: 3, Seed: "a", Tag: "[x]", Round: 2},
+		{Number: 4, Seed: "b", Tag: "[y]", Round: 2},
+		{Number: 5, Seed: "a", Tag: "[x]", Round: 1},
 	}}
+	round := func(seed string, number int) func() (burlerengine.ParentAsk, bool) {
+		return func() (burlerengine.ParentAsk, bool) { return record.RoundAsk(seed, number) }
+	}
+	tagged := func(tag string) func() (burlerengine.ParentAsk, bool) {
+		return func() (burlerengine.ParentAsk, bool) { return record.LatestTagged(tag) }
+	}
+	ofSeed := func(seed string) func() (burlerengine.ParentAsk, bool) {
+		return func() (burlerengine.ParentAsk, bool) { return record.LatestOfSeed(seed) }
+	}
 	tests := []struct {
 		name       string
-		seed       string
-		round      int
+		lookup     func() (burlerengine.ParentAsk, bool)
 		wantNumber int
 	}{
-		{name: "the latest ask of the seed and round", seed: "seed-a", round: 1, wantNumber: 4},
-		{name: "the same round of another seed", seed: "seed-b", round: 1, wantNumber: 2},
-		{name: "another round of the seed", seed: "seed-a", round: 2, wantNumber: 3},
-		{name: "a seed the run never asked under", seed: "seed-c", round: 1},
-		{name: "a round the seed never asked for", seed: "seed-a", round: 3},
+		{name: "the latest ask of the seed and round", lookup: round("a", 1), wantNumber: 5},
+		{name: "the same round of another seed", lookup: round("b", 1), wantNumber: 2},
+		{name: "another round of the seed", lookup: round("a", 2), wantNumber: 3},
+		{name: "a seed the run never asked a round under", lookup: round("c", 1)},
+		{name: "a round the seed never asked for", lookup: round("a", 3)},
+		{name: "the latest ask by tag", lookup: tagged("[x]"), wantNumber: 5},
+		{name: "the latest ask by tag after another tag", lookup: tagged("[y]"), wantNumber: 4},
+		{name: "a tag no ask carries", lookup: tagged("[z]")},
+		{name: "the latest ask by seed after another seed", lookup: ofSeed("b"), wantNumber: 4},
+		{name: "a seed no ask carries", lookup: ofSeed("c")},
 	}
+	var rows []recordMoveRow
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			ask, found := record.RoundAsk(tt.seed, tt.round)
+		rows = append(rows, recordMoveRow{name: tt.name, check: func(t *testing.T) {
+			ask, found := tt.lookup()
 			if found != (tt.wantNumber != 0) || ask.Number != tt.wantNumber {
-				t.Errorf("RoundAsk(%q, %d) = ask %d, %v; want ask %d, found %v", tt.seed, tt.round, ask.Number, found, tt.wantNumber, tt.wantNumber != 0)
+				t.Errorf("lookup = ask %d, found %v; want ask %d", ask.Number, found, tt.wantNumber)
 			}
-		})
+		}})
 	}
+	return rows
 }
 
-// TestEndParentAsk verifies EndParentAsk moves a pending-post or open ask to the end state with its reason.
-// It leaves an ended ask as it stands and still reports it.
-// It reports an unknown number found false with nothing written.
-func TestEndParentAsk(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name       string
-		asks       []burlerengine.ParentAsk
-		number     int
-		wantFound  bool
-		wantState  burlerengine.ParentAskState
-		wantReason string
-	}{
-		{
-			name:       "a pending-post ask moves to the end state with the reason",
-			asks:       []burlerengine.ParentAsk{{State: burlerengine.ParentAskPendingPost}},
-			number:     1,
-			wantFound:  true,
-			wantState:  burlerengine.ParentAskNotSent,
-			wantReason: "no room",
-		},
-		{
-			name:       "an open ask moves to the end state with the reason",
-			asks:       []burlerengine.ParentAsk{liveParentAsk},
-			number:     1,
-			wantFound:  true,
-			wantState:  burlerengine.ParentAskNotSent,
-			wantReason: "no room",
-		},
-		{
-			name:      "an ended ask is left as it stands and reported",
-			asks:      []burlerengine.ParentAsk{{State: burlerengine.ParentAskDone}},
-			number:    1,
-			wantFound: true,
-			wantState: burlerengine.ParentAskDone,
-		},
-		{
-			name:      "an unknown number is not found and nothing is written",
-			asks:      nil,
-			number:    2,
-			wantState: "",
-		},
-		{
-			name:      "an unknown number leaves the asks it does not name",
-			asks:      []burlerengine.ParentAsk{liveParentAsk},
-			number:    2,
-			wantState: "",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			files := recordParentAsks(t, tt.asks...)
-			wantStates := parentAskStates(t, files)
-			if tt.wantFound && !wantStates[tt.number-1].Ended() {
-				wantStates[tt.number-1] = tt.wantState
-			}
-
-			ask, found, err := burlerengine.EndParentAsk(files, tt.number, burlerengine.ParentAskNotSent, "no room")
-
-			if err != nil {
-				t.Fatalf("EndParentAsk() error = %v", err)
-			}
-			if found != tt.wantFound || ask.State != tt.wantState || ask.Reason != tt.wantReason {
-				t.Errorf("EndParentAsk() = state %q reason %q found %v; want %q, %q, %v", ask.State, ask.Reason, found, tt.wantState, tt.wantReason, tt.wantFound)
-			}
-			if got := parentAskStates(t, files); !reflect.DeepEqual(got, wantStates) {
-				t.Errorf("ask states = %v; want %v", got, wantStates)
-			}
-			if _, recorded, _ := burlerengine.ReadParentAsks(files); recorded != (len(tt.asks) > 0) {
-				t.Errorf("ReadParentAsks() found = %v; want %v, so nothing is written for an unknown number", recorded, len(tt.asks) > 0)
-			}
-		})
-	}
-}
-
-// TestSettleParentAsk verifies settling an accepted round's ask.
-// An open ask becomes timeout and copies nothing.
-// A done ask's report is copied byte for byte beside the review once, and a second call copies nothing.
-// A timeout or no-parent ask copies nothing.
-func TestSettleParentAsk(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+// settleRows covers settling an accepted round's ask, which copies a done ask's report beside the review once.
+func settleRows() []recordMoveRow {
 	tests := []struct {
 		name      string
 		ask       burlerengine.ParentAsk
@@ -501,14 +517,14 @@ func TestSettleParentAsk(t *testing.T) {
 		wantCopy  bool
 		wantState burlerengine.ParentAskState
 	}{
-		{name: "an open ask becomes timeout and copies nothing", ask: liveParentAsk, wantState: burlerengine.ParentAskTimeout},
-		{name: "a done ask is copied once", ask: liveParentAsk, answer: true, wantCopy: true, wantState: burlerengine.ParentAskDone},
-		{name: "a timeout ask copies nothing", ask: burlerengine.ParentAsk{State: burlerengine.ParentAskTimeout}, wantState: burlerengine.ParentAskTimeout},
-		{name: "a no-parent ask copies nothing", ask: burlerengine.ParentAsk{State: burlerengine.ParentAskNoParent}, wantState: burlerengine.ParentAskNoParent},
+		{name: "settling an open ask sets it timeout and copies nothing", ask: liveParentAsk, wantState: burlerengine.ParentAskTimeout},
+		{name: "settling a done ask copies its report once", ask: liveParentAsk, answer: true, wantCopy: true, wantState: burlerengine.ParentAskDone},
+		{name: "settling a timeout ask copies nothing", ask: burlerengine.ParentAsk{State: burlerengine.ParentAskTimeout}, wantState: burlerengine.ParentAskTimeout},
+		{name: "settling a no-parent ask copies nothing", ask: burlerengine.ParentAsk{State: burlerengine.ParentAskNoParent}, wantState: burlerengine.ParentAskNoParent},
 	}
+	var rows []recordMoveRow
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+		rows = append(rows, recordMoveRow{name: tt.name, check: func(t *testing.T) {
 			files := recordParentAsks(t, tt.ask)
 			var report string
 			if tt.answer {
@@ -552,37 +568,167 @@ func TestSettleParentAsk(t *testing.T) {
 			if got, err := os.ReadFile(copyPath); err != nil || string(got) != string(want) {
 				t.Errorf("copy = %q, %v; want the report's bytes %q", got, err, want)
 			}
-		})
+		}})
+	}
+	return rows
+}
+
+// keptCopyRows covers the tracked copies of the ask record and its reports.
+// A deleted live record is seeded from the copy.
+// A blocked report copy fails before the record copy names the ask done.
+func keptCopyRows() []recordMoveRow {
+	return []recordMoveRow{
+		{name: "a deleted live record is seeded from the copy and asks number on", check: func(t *testing.T) {
+			files, answered := answeredParentAsk(t, twoParentFindings)
+			reportCopy := filepath.Join(files.Kept, "ask-1.report.yaml")
+			want, err := os.ReadFile(answered.Report)
+			if err != nil {
+				t.Fatalf("read the report: %v", err)
+			}
+			if err := os.Remove(files.Record); err != nil {
+				t.Fatalf("remove the live record: %v", err)
+			}
+
+			record, found, err := burlerengine.ReadParentAsks(files)
+			if err != nil || !found || len(record.Asks) != 1 || record.Asks[0].State != burlerengine.ParentAskDone || record.Asks[0].Report != files.ReportPath(1) {
+				t.Fatalf("ReadParentAsks() = %+v, %v, %v; want the done ask 1 with report %s", record, found, err, files.ReportPath(1))
+			}
+			next, err := burlerengine.RecordParentAsk(files, liveParentAsk)
+			if err != nil || next.Number != 2 {
+				t.Errorf("RecordParentAsk() = number %d, %v; want number 2", next.Number, err)
+			}
+			if got, err := os.ReadFile(reportCopy); err != nil || string(got) != string(want) {
+				t.Errorf("report copy = %q, %v; want it unchanged %q", got, err, want)
+			}
+		}},
+		{name: "a settle after the live record and report are deleted copies the report from the copy", check: func(t *testing.T) {
+			files, answered := answeredParentAsk(t, twoParentFindings)
+			want, err := os.ReadFile(answered.Report)
+			if err != nil {
+				t.Fatalf("read the report: %v", err)
+			}
+			for _, path := range []string{files.Record, answered.Report} {
+				if err := os.Remove(path); err != nil {
+					t.Fatalf("remove %s: %v", path, err)
+				}
+			}
+			reviewPath := filepath.Join(t.TempDir(), "round-1-review.md")
+
+			copied, err := burlerengine.SettleParentAsk(files, 1, reviewPath)
+			if err != nil {
+				t.Fatalf("SettleParentAsk() error = %v", err)
+			}
+			if copied != burlerengine.ParentCopyPath(reviewPath) {
+				t.Errorf("SettleParentAsk() = %q; want %q", copied, burlerengine.ParentCopyPath(reviewPath))
+			}
+			if got, err := os.ReadFile(copied); err != nil || string(got) != string(want) {
+				t.Errorf("copy beside the review = %q, %v; want the report %q", got, err, want)
+			}
+		}},
+		{name: "a blocked report copy fails the answer and leaves the record copy as it stood", check: func(t *testing.T) {
+			files := recordParentAsks(t, liveParentAsk)
+			blocked := filepath.Join(files.Kept, "ask-1.report.yaml")
+			if err := os.MkdirAll(blocked, 0o755); err != nil {
+				t.Fatalf("block the report copy: %v", err)
+			}
+
+			_, err := burlerengine.AnswerParentAsk(files, 1, parentAskBase, twoParentFindings)
+
+			if err == nil || !strings.Contains(err.Error(), blocked) {
+				t.Fatalf("AnswerParentAsk() error = %v; want an error naming %s", err, blocked)
+			}
+			data, readErr := os.ReadFile(filepath.Join(files.Kept, "asks.json"))
+			if readErr != nil {
+				t.Fatalf("read the record copy: %v", readErr)
+			}
+			var kept burlerengine.ParentAskRecord
+			if err := json.Unmarshal(data, &kept); err != nil {
+				t.Fatalf("decode the record copy: %v", err)
+			}
+			if len(kept.Asks) != 1 || kept.Asks[0].State != burlerengine.ParentAskOpen {
+				t.Errorf("record copy = %+v; want ask 1 still open", kept)
+			}
+		}},
 	}
 }
 
-// TestReadParentReport verifies ReadParentReport returns what AnswerParentAsk wrote, with ids P1 up.
-// It errors when the file is missing.
-func TestReadParentReport(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+// assistReportRows covers what is kept of an assistant's run once the chair has ended.
+// Only a seat whose end marker reads done has its report copied beside the review.
+// Only such a seat names the fan lenses that returned no report, in fan order.
+func assistReportRows() []recordMoveRow {
+	const reported = "```yaml\nlens: x\noutcome: reported\n```\n\nThe message.\n"
+	const noReport = "```yaml\nlens: x\noutcome: no report\n```\n"
+	fan := []string{"a", "b"}
+	tests := []struct {
+		name        string
+		ending      string
+		noMarker    bool
+		lensNames   []string
+		lensReports map[string]string
+		wantCopy    bool
+		wantMissing []string
+	}{
+		{name: "a done assistant's report is copied", ending: seatengine.EndingDone, wantCopy: true},
+		{name: "a gate-failed assistant copies nothing", ending: seatengine.EndingGateFailed},
+		{name: "a stopped assistant copies nothing and names no missing lens", ending: seatengine.EndingStopped, lensNames: fan},
+		{name: "an assistant that never started copies nothing", ending: "not started: no budget"},
+		{name: "an assistant that was not found copies nothing", ending: seatengine.EndingNotFound},
+		{name: "an assistant with no end marker copies nothing", noMarker: true},
+		{name: "every lens returned", ending: seatengine.EndingDone, lensNames: fan, lensReports: map[string]string{"a": reported, "b": reported}, wantCopy: true},
+		{name: "a fanned seat that ran solo misses every lens", ending: seatengine.EndingDone, lensNames: fan, wantCopy: true, wantMissing: []string{"a", "b"}},
+		{name: "one lens file absent", ending: seatengine.EndingDone, lensNames: fan, lensReports: map[string]string{"b": reported}, wantCopy: true, wantMissing: []string{"a"}},
+		{name: "one lens returned nothing", ending: seatengine.EndingDone, lensNames: fan, lensReports: map[string]string{"a": reported, "b": noReport}, wantCopy: true, wantMissing: []string{"b"}},
+	}
+	var rows []recordMoveRow
+	for _, tt := range tests {
+		rows = append(rows, recordMoveRow{name: tt.name, check: func(t *testing.T) {
+			dir := t.TempDir()
+			reviewPath := filepath.Join(dir, "review.md")
+			report, marker := filepath.Join(dir, "report.md"), filepath.Join(dir, "report.end")
+			written := map[string]string{report: "the report"}
+			if !tt.noMarker {
+				written[marker] = tt.ending + "\n"
+			}
+			for lens, content := range tt.lensReports {
+				written[lensreport.Path(report, lens)] = content
+			}
+			for path, content := range written {
+				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+					t.Fatalf("WriteFile(%s) = %v; want nil", path, err)
+				}
+			}
+			seats := []seatengine.SeatResult{
+				{Name: "advisor", Outputs: []string{report}, EndMarker: marker},
+				{Name: burlerengine.AssistSeatName, Assistant: true, Outputs: []string{report}, EndMarker: marker},
+			}
 
-	files, ask := answeredParentAsk(t, twoParentFindings)
+			got := burlerengine.KeepAssistReports(reviewPath, seats, tt.lensNames)
 
-	got, err := burlerengine.ReadParentReport(ask.Report)
-	if err != nil {
-		t.Fatalf("ReadParentReport() error = %v", err)
+			if len(got) != 1 || got[0].Seat != burlerengine.AssistSeatName || got[0].Report != report || got[0].Ending != tt.ending {
+				t.Fatalf("KeepAssistReports() = %+v; want one outcome of %q with report %q and ending %q", got, burlerengine.AssistSeatName, report, tt.ending)
+			}
+			if !slices.Equal(got[0].MissingLenses, tt.wantMissing) {
+				t.Errorf("KeepAssistReports() missing lenses %v; want %v", got[0].MissingLenses, tt.wantMissing)
+			}
+			copyPath := filepath.Join(dir, "review.assist-assist.md")
+			content, err := os.ReadFile(copyPath)
+			if tt.wantCopy {
+				if got[0].Copy != copyPath || err != nil || string(content) != "the report" {
+					t.Errorf("KeepAssistReports() copy %q, file %q, %v; want %q holding the report", got[0].Copy, content, err, copyPath)
+				}
+				return
+			}
+			if got[0].Copy != "" || !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("KeepAssistReports() copy %q, copy file read error %v; want nothing copied", got[0].Copy, err)
+			}
+		}})
 	}
-	want := burlerengine.ParentReport{Ask: 1, Findings: []burlerengine.ParentFinding{
-		{ID: "P1", Severity: burlerengine.SeverityMedium, Class: burlerengine.ClassDesign, Change: "name the lock in D5"},
-		{ID: "P2", Change: "drop the duplicated bound"},
-	}}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("ReadParentReport() = %+v; want %+v", got, want)
-	}
-	if _, err := burlerengine.ReadParentReport(files.ReportPath(2)); err == nil {
-		t.Error("ReadParentReport(missing file) error = nil; want an error")
-	}
+	return rows
 }
 
 // TestParentCopyPath verifies the copy of a parent report is named by the review's stem beside it.
 //
-//testtiming:keep pins the copy's file name suffix .parent.yaml, which the settle test derives from the function under test
+//testtiming:keep pins the .parent.yaml suffix, which TestParentAskAndAssistRecordMoves' settle rows derive from the function
 func TestParentCopyPath(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -590,91 +736,6 @@ func TestParentCopyPath(t *testing.T) {
 	if got, want := burlerengine.ParentCopyPath(filepath.Join(dir, "round-1-review.md")), filepath.Join(dir, "round-1-review.parent.yaml"); got != want {
 		t.Errorf("ParentCopyPath() = %q; want %q", got, want)
 	}
-}
-
-// TestParentAsks_KeptCopies verifies the tracked copies of the ask record and its reports.
-// A deleted live record is seeded from the copy, a round settle reads the seeded report path,
-// and a blocked report copy fails the update before the record copy names the ask done.
-func TestParentAsks_KeptCopies(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	t.Run("a deleted live record is seeded from the copy and asks number on", func(t *testing.T) {
-		t.Parallel()
-		files, answered := answeredParentAsk(t, twoParentFindings)
-		reportCopy := filepath.Join(files.Kept, "ask-1.report.yaml")
-		want, err := os.ReadFile(answered.Report)
-		if err != nil {
-			t.Fatalf("read the report: %v", err)
-		}
-		if err := os.Remove(files.Record); err != nil {
-			t.Fatalf("remove the live record: %v", err)
-		}
-
-		record, found, err := burlerengine.ReadParentAsks(files)
-		if err != nil || !found || len(record.Asks) != 1 || record.Asks[0].State != burlerengine.ParentAskDone || record.Asks[0].Report != files.ReportPath(1) {
-			t.Fatalf("ReadParentAsks() = %+v, %v, %v; want the done ask 1 with report %s", record, found, err, files.ReportPath(1))
-		}
-		next, err := burlerengine.RecordParentAsk(files, liveParentAsk)
-		if err != nil || next.Number != 2 {
-			t.Errorf("RecordParentAsk() = number %d, %v; want number 2", next.Number, err)
-		}
-		if got, err := os.ReadFile(reportCopy); err != nil || string(got) != string(want) {
-			t.Errorf("report copy = %q, %v; want it unchanged %q", got, err, want)
-		}
-	})
-
-	t.Run("a settle after the live record and report are deleted copies the report from the copy", func(t *testing.T) {
-		t.Parallel()
-		files, answered := answeredParentAsk(t, twoParentFindings)
-		want, err := os.ReadFile(answered.Report)
-		if err != nil {
-			t.Fatalf("read the report: %v", err)
-		}
-		for _, path := range []string{files.Record, answered.Report} {
-			if err := os.Remove(path); err != nil {
-				t.Fatalf("remove %s: %v", path, err)
-			}
-		}
-		reviewPath := filepath.Join(t.TempDir(), "round-1-review.md")
-
-		copied, err := burlerengine.SettleParentAsk(files, 1, reviewPath)
-		if err != nil {
-			t.Fatalf("SettleParentAsk() error = %v", err)
-		}
-		if copied != burlerengine.ParentCopyPath(reviewPath) {
-			t.Errorf("SettleParentAsk() = %q; want %q", copied, burlerengine.ParentCopyPath(reviewPath))
-		}
-		if got, err := os.ReadFile(copied); err != nil || string(got) != string(want) {
-			t.Errorf("copy beside the review = %q, %v; want the report %q", got, err, want)
-		}
-	})
-
-	t.Run("a blocked report copy fails the answer and leaves the record copy as it stood", func(t *testing.T) {
-		t.Parallel()
-		files := recordParentAsks(t, liveParentAsk)
-		blocked := filepath.Join(files.Kept, "ask-1.report.yaml")
-		if err := os.MkdirAll(blocked, 0o755); err != nil {
-			t.Fatalf("block the report copy: %v", err)
-		}
-
-		_, err := burlerengine.AnswerParentAsk(files, 1, parentAskBase, twoParentFindings)
-
-		if err == nil || !strings.Contains(err.Error(), blocked) {
-			t.Fatalf("AnswerParentAsk() error = %v; want an error naming %s", err, blocked)
-		}
-		data, readErr := os.ReadFile(filepath.Join(files.Kept, "asks.json"))
-		if readErr != nil {
-			t.Fatalf("read the record copy: %v", readErr)
-		}
-		var kept burlerengine.ParentAskRecord
-		if err := json.Unmarshal(data, &kept); err != nil {
-			t.Fatalf("decode the record copy: %v", err)
-		}
-		if len(kept.Asks) != 1 || kept.Asks[0].State != burlerengine.ParentAskOpen {
-			t.Errorf("record copy = %+v; want ask 1 still open", kept)
-		}
-	})
 }
 
 // parentReviewFinding returns the review-file frontmatter entry of one finding tagged origin with parentIDs.

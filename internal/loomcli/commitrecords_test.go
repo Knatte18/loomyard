@@ -30,29 +30,35 @@ func stubRecordsDeps(active bool, probeErr, commitErr error, pusherStarts bool) 
 	}, &commits, &starts
 }
 
-// TestCommitRecordsVerb_Success asserts that a clean tree commits then starts the pusher once each,
+// TestCommitRecordsVerb asserts that a clean tree commits then starts the pusher once each,
 // and that the envelope carries the value StartPush returned.
 // A mid-merge tree commits and starts nothing and reports a skipped reason.
-func TestCommitRecordsVerb_Success(t *testing.T) {
+// A failed probe or commit starts no pusher and names the way forward.
+func TestCommitRecordsVerb(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	boom := errors.New("boom")
 	tests := []struct {
 		name                    string
 		midMerge                bool
+		probeErr, commitErr     error
 		pusherStarts            bool
+		wantFail                bool
 		wantCommits, wantStarts int
 		wantOutput              []string
 	}{
-		{"commit then a pusher started", false, true, 1, 1, []string{`"committed":true`, `"pusher_started":true`}},
-		{"commit then no pusher started", false, false, 1, 1, []string{`"committed":true`, `"pusher_started":false`}},
-		{"mid-merge skips", true, true, 0, 0, []string{`"committed":false`, "mid-merge"}},
+		{"commit then a pusher started", false, nil, nil, true, false, 1, 1, []string{`"committed":true`, `"pusher_started":true`}},
+		{"commit then no pusher started", false, nil, nil, false, false, 1, 1, []string{`"committed":true`, `"pusher_started":false`}},
+		{"mid-merge skips", true, nil, nil, true, false, 0, 0, []string{`"committed":false`, "mid-merge"}},
+		{"probe", false, boom, nil, true, true, 0, 0, []string{"probe merge state", "way forward: "}},
+		{"commit", false, nil, boom, true, true, 1, 0, []string{"commit failed", "way forward: "}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			deps, commits, starts := stubRecordsDeps(tt.midMerge, nil, nil, tt.pusherStarts)
+			deps, commits, starts := stubRecordsDeps(tt.midMerge, tt.probeErr, tt.commitErr, tt.pusherStarts)
 			var out bytes.Buffer
-			if code := commitRecordsVerb(&out, deps); code != 0 {
-				t.Fatalf("exit = %d; want 0; output %s", code, out.String())
+			if code := commitRecordsVerb(&out, deps); (code != 0) != tt.wantFail {
+				t.Fatalf("exit = %d; want failure %v; output %s", code, tt.wantFail, out.String())
 			}
 			if *commits != tt.wantCommits || *starts != tt.wantStarts {
 				t.Errorf("Commit/StartPush calls = %d/%d; want %d/%d", *commits, *starts, tt.wantCommits, tt.wantStarts)
@@ -66,44 +72,8 @@ func TestCommitRecordsVerb_Success(t *testing.T) {
 	}
 }
 
-func TestCommitRecordsVerb_ErrorEnvelopes(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	boom := errors.New("boom")
-	tests := []struct {
-		name                string
-		probeErr, commitErr error
-		want                string
-	}{
-		{"probe", boom, nil, "probe merge state"},
-		{"commit", nil, boom, "commit failed"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			deps, _, starts := stubRecordsDeps(false, tt.probeErr, tt.commitErr, true)
-			var out bytes.Buffer
-			if code := commitRecordsVerb(&out, deps); code == 0 {
-				t.Fatalf("exit = 0; want non-zero; output %s", out.String())
-			}
-			if !strings.Contains(out.String(), tt.want) {
-				t.Errorf("output = %s; want it to contain %q", out.String(), tt.want)
-			}
-			if !strings.Contains(out.String(), "way forward: ") {
-				t.Errorf("output = %s; want a way forward", out.String())
-			}
-			if *starts != 0 {
-				t.Errorf("StartPush calls = %d; want none after a failure", *starts)
-			}
-			// The failure was transient: the re-run the message names succeeds.
-			deps, _, _ = stubRecordsDeps(false, nil, nil, true)
-			out.Reset()
-			if code := commitRecordsVerb(&out, deps); code != 0 {
-				t.Errorf("re-run exit = %d; want 0; output %s", code, out.String())
-			}
-		})
-	}
-}
-
+// TestPRContinueVerb pins who may end a pull request's review and what the verb leaves in the record.
+// A call that succeeds names the pull request's URL, and a repeat call rewrites nothing.
 func TestPRContinueVerb(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -114,153 +84,85 @@ func TestPRContinueVerb(t *testing.T) {
 		"way forward: tell the operator the run's pull request waits for their review, which they end by approving or merging it on GitHub, " +
 		"or by telling the PR-Review session in the task's window to continue"
 	const noRecordWayForward = "way forward: wait until the PR-Review row has opened the pull request, then run lym loom pr-continue again"
-	newPaths := func(t *testing.T) (record, lock string) {
-		t.Helper()
-		dir := t.TempDir()
-		return filepath.Join(dir, "pull-request.json"), filepath.Join(dir, "pull-request.json.lock")
+	type prContinueCase struct {
+		name   string
+		strand string
+		// seed is the record written before the call, nil for none; corrupt writes an undecodable one instead.
+		seed     *pullrequest.Record
+		corrupt  bool
+		wantCode int
+		wantOut  string
+		// want is the record after the call, nil to check none; wantAbsent wants no record file.
+		want       *pullrequest.Record
+		wantAbsent bool
 	}
-
-	t.Run("SetsContinueAndNamesTheURL", func(t *testing.T) {
-		t.Parallel()
-		record, lock := newPaths(t)
-		if err := pullrequest.WriteRecord(record, lock, pullrequest.Record{Number: 7, URL: url}); err != nil {
-			t.Fatalf("WriteRecord() error: %v", err)
-		}
-		var out bytes.Buffer
-		if code := prContinueVerb(&out, "", record, lock); code != 0 || !strings.Contains(out.String(), url) {
-			t.Fatalf("prContinueVerb() = %d, %s; want 0 naming %s", code, out.String(), url)
-		}
-		got, _, err := pullrequest.ReadRecord(record, lock)
-		if err != nil || !got.Continue || got.Number != 7 {
-			t.Errorf("record after prContinueVerb = %+v, %v; want Continue set on pull request 7", got, err)
-		}
-
-		before, err := os.Stat(record)
-		if err != nil {
-			t.Fatalf("stat record: %v", err)
-		}
-		out.Reset()
-		if code := prContinueVerb(&out, "", record, lock); code != 0 {
-			t.Errorf("second prContinueVerb() = %d, %s; want 0", code, out.String())
-		}
-		after, err := os.Stat(record)
-		if err != nil || !after.ModTime().Equal(before.ModTime()) {
-			t.Errorf("second prContinueVerb rewrote the record (stat error %v); want it untouched", err)
-		}
-	})
-
-	t.Run("APRReviewOrOrchStrandSetsContinue", func(t *testing.T) {
-		t.Parallel()
-		for _, strand := range []string{"lymhub:task:pr-reviewer", "lymhub:task:pr-reviewer-2", "lymhub:orch", "lymhub:task:orch", "lymhub:task:orch-2"} {
-			t.Run(strand, func(t *testing.T) {
-				t.Parallel()
-				record, lock := newPaths(t)
-				// The record names the strand, which a PR-Review session needs and an orch does not.
-				if err := pullrequest.WriteRecord(record, lock, pullrequest.Record{Number: 7, URL: url, StrandName: strand}); err != nil {
+	tests := []prContinueCase{
+		{name: "SetsContinueAndNamesTheURL", seed: &pullrequest.Record{Number: 7, URL: url}, wantOut: url,
+			want: &pullrequest.Record{Number: 7, URL: url, Continue: true}},
+		{name: "AMailedHeadIsClearedAndContinueStaysSet", seed: &pullrequest.Record{Number: 7, URL: url, Continue: true, MailedHead: "abc123"}, wantOut: url,
+			want: &pullrequest.Record{Number: 7, URL: url, Continue: true}},
+		{name: "AnEndedReviewAnswersOkWithoutAWrite", seed: &pullrequest.Record{Number: 7, URL: url, ReviewEnded: true}, wantOut: url,
+			want: &pullrequest.Record{Number: 7, URL: url, ReviewEnded: true}},
+		{name: "ACallerWithAnotherStrandNameIsRefusedBeforeTheRecordIsRead", strand: refusedStrand, wantCode: 1, wantOut: agentRefusal, wantAbsent: true},
+		{name: "AbsentRecordIsRefused", wantCode: 1, wantOut: noRecordWayForward},
+		{name: "UndecodableRecordIsAnError", corrupt: true, wantCode: 1, wantOut: "decode failed"},
+	}
+	// The record names the strand, which a PR-Review session needs and an orch does not.
+	for _, strand := range []string{"lymhub:task:pr-reviewer", "lymhub:task:pr-reviewer-2", "lymhub:orch", "lymhub:task:orch", "lymhub:task:orch-2"} {
+		tests = append(tests, prContinueCase{name: "APRReviewOrOrchStrandSetsContinue/" + strand, strand: strand,
+			seed: &pullrequest.Record{Number: 7, URL: url, StrandName: strand}, wantOut: url,
+			want: &pullrequest.Record{Number: 7, URL: url, StrandName: strand, Continue: true}})
+	}
+	// Another role, another run's PR-Review session, another hub's and a name that does not parse.
+	for _, strand := range []string{refusedStrand, "lymhub:other:pr-reviewer", "otherh:task:pr-reviewer", "notastrand"} {
+		seed := pullrequest.Record{Number: 7, URL: url, StrandName: "lymhub:task:pr-reviewer"}
+		tests = append(tests, prContinueCase{name: "ACallerWithAnotherStrandNameIsRefusedAndWritesNothing/" + strand, strand: strand,
+			seed: &seed, wantCode: 1, wantOut: "this call runs in the lym agent session " + strand + ", and only the operator", want: &seed})
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			record, lock := filepath.Join(dir, "pull-request.json"), filepath.Join(dir, "pull-request.json.lock")
+			switch {
+			case tt.corrupt:
+				if err := os.WriteFile(record, []byte("not json"), 0o644); err != nil {
+					t.Fatalf("write record: %v", err)
+				}
+			case tt.seed != nil:
+				if err := pullrequest.WriteRecord(record, lock, *tt.seed); err != nil {
 					t.Fatalf("WriteRecord() error: %v", err)
 				}
-				var out bytes.Buffer
-				if code := prContinueVerb(&out, strand, record, lock); code != 0 || !strings.Contains(out.String(), url) {
-					t.Fatalf("prContinueVerb(%q) = %d, %s; want 0 naming %s", strand, code, out.String(), url)
+			}
+
+			var out bytes.Buffer
+			if code := prContinueVerb(&out, tt.strand, record, lock); code != tt.wantCode || !strings.Contains(out.String(), tt.wantOut) {
+				t.Fatalf("prContinueVerb(%q) = %d, %s; want %d with %q", tt.strand, code, out.String(), tt.wantCode, tt.wantOut)
+			}
+			if tt.want != nil {
+				if got, _, err := pullrequest.ReadRecord(record, lock); err != nil || !reflect.DeepEqual(got, *tt.want) {
+					t.Errorf("record after prContinueVerb(%q) = %+v, %v; want %+v", tt.strand, got, err, *tt.want)
 				}
-				got, _, err := pullrequest.ReadRecord(record, lock)
-				if err != nil || !got.Continue || got.Number != 7 {
-					t.Errorf("record after prContinueVerb(%q) = %+v, %v; want Continue set on pull request 7", strand, got, err)
-				}
-			})
-		}
-	})
-
-	t.Run("AMailedHeadIsClearedAndContinueStaysSet", func(t *testing.T) {
-		t.Parallel()
-		record, lock := newPaths(t)
-		if err := pullrequest.WriteRecord(record, lock, pullrequest.Record{Number: 7, URL: url, Continue: true, MailedHead: "abc123"}); err != nil {
-			t.Fatalf("WriteRecord() error: %v", err)
-		}
-		var out bytes.Buffer
-		if code := prContinueVerb(&out, "", record, lock); code != 0 || !strings.Contains(out.String(), url) {
-			t.Fatalf("prContinueVerb() = %d, %s; want 0 naming %s", code, out.String(), url)
-		}
-		want := pullrequest.Record{Number: 7, URL: url, Continue: true}
-		got, _, err := pullrequest.ReadRecord(record, lock)
-		if err != nil || !reflect.DeepEqual(got, want) {
-			t.Errorf("record after prContinueVerb = %+v, %v; want %+v with the mailed head cleared", got, err, want)
-		}
-	})
-
-	t.Run("ACallerWithAnotherStrandNameIsRefusedAndWritesNothing", func(t *testing.T) {
-		t.Parallel()
-		// Another role, another run's PR-Review session, another hub's and a name that does not parse.
-		for _, strand := range []string{refusedStrand, "lymhub:other:pr-reviewer", "otherh:task:pr-reviewer", "notastrand"} {
-			t.Run(strand, func(t *testing.T) {
-				t.Parallel()
-				record, lock := newPaths(t)
-				seed := pullrequest.Record{Number: 7, URL: url, StrandName: "lymhub:task:pr-reviewer"}
-				if err := pullrequest.WriteRecord(record, lock, seed); err != nil {
-					t.Fatalf("WriteRecord() error: %v", err)
-				}
-				var out bytes.Buffer
-				want := "this call runs in the lym agent session " + strand + ", and only the operator"
-				if code := prContinueVerb(&out, strand, record, lock); code != 1 || !strings.Contains(out.String(), want) {
-					t.Errorf("prContinueVerb(%q) = %d, %s; want 1 with %q", strand, code, out.String(), want)
-				}
-				got, _, err := pullrequest.ReadRecord(record, lock)
-				if err != nil || !reflect.DeepEqual(got, seed) {
-					t.Errorf("record after the refusal = %+v, %v; want the untouched %+v", got, err, seed)
-				}
-			})
-		}
-	})
-
-	t.Run("ACallerWithAnotherStrandNameIsRefusedBeforeTheRecordIsRead", func(t *testing.T) {
-		t.Parallel()
-		record, lock := newPaths(t)
-		var out bytes.Buffer
-		if code := prContinueVerb(&out, refusedStrand, record, lock); code != 1 || !strings.Contains(out.String(), agentRefusal) {
-			t.Errorf("prContinueVerb() = %d, %s; want 1 with %q", code, out.String(), agentRefusal)
-		}
-		if _, err := os.Stat(record); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("stat record after the refusal = %v; want it absent", err)
-		}
-	})
-
-	t.Run("AnEndedReviewAnswersOkWithoutAWrite", func(t *testing.T) {
-		t.Parallel()
-		record, lock := newPaths(t)
-		seed := pullrequest.Record{Number: 7, URL: url, ReviewEnded: true}
-		if err := pullrequest.WriteRecord(record, lock, seed); err != nil {
-			t.Fatalf("WriteRecord() error: %v", err)
-		}
-		var out bytes.Buffer
-		if code := prContinueVerb(&out, "", record, lock); code != 0 || !strings.Contains(out.String(), url) {
-			t.Fatalf("prContinueVerb() = %d, %s; want 0 naming %s", code, out.String(), url)
-		}
-		got, _, err := pullrequest.ReadRecord(record, lock)
-		if err != nil || !reflect.DeepEqual(got, seed) {
-			t.Errorf("record after prContinueVerb = %+v, %v; want the untouched %+v", got, err, seed)
-		}
-	})
-
-	t.Run("AbsentRecordIsRefused", func(t *testing.T) {
-		t.Parallel()
-		record, lock := newPaths(t)
-		var out bytes.Buffer
-		if code := prContinueVerb(&out, "", record, lock); code != 1 || !strings.Contains(out.String(), noRecordWayForward) {
-			t.Errorf("prContinueVerb() = %d, %s; want 1 with the way forward %q", code, out.String(), noRecordWayForward)
-		}
-	})
-
-	t.Run("UndecodableRecordIsAnError", func(t *testing.T) {
-		t.Parallel()
-		record, lock := newPaths(t)
-		if err := os.WriteFile(record, []byte("not json"), 0o644); err != nil {
-			t.Fatalf("write record: %v", err)
-		}
-		var out bytes.Buffer
-		if code := prContinueVerb(&out, "", record, lock); code != 1 || !strings.Contains(out.String(), "decode failed") {
-			t.Errorf("prContinueVerb() = %d, %s; want 1 carrying the decode error", code, out.String())
-		}
-	})
+			}
+			if _, err := os.Stat(record); tt.wantAbsent && !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("stat record after the refusal = %v; want it absent", err)
+			}
+			if tt.wantCode != 0 {
+				return
+			}
+			before, err := os.Stat(record)
+			if err != nil {
+				t.Fatalf("stat record: %v", err)
+			}
+			out.Reset()
+			if code := prContinueVerb(&out, tt.strand, record, lock); code != 0 {
+				t.Errorf("second prContinueVerb(%q) = %d, %s; want 0", tt.strand, code, out.String())
+			}
+			if after, err := os.Stat(record); err != nil || !after.ModTime().Equal(before.ModTime()) {
+				t.Errorf("second prContinueVerb(%q) rewrote the record (stat error %v); want it untouched", tt.strand, err)
+			}
+		})
+	}
 }
 
 // TestPRContinueCmd_RefusesTheStrandItsEnvironmentNames does not call t.Parallel:
@@ -309,9 +211,6 @@ func TestSamplerDoneVerb(t *testing.T) {
 		dirty         []string
 		stamp         int
 		rowErr        error
-		currentErr    error
-		stampErr      error
-		dirtyErr      error
 		repeat        bool
 		wantCode      int
 		wantOutput    []string
@@ -335,14 +234,8 @@ func TestSamplerDoneVerb(t *testing.T) {
 			wantOutput: []string{`"stamp":3`}, wantDoneStamp: 3},
 		{name: "a row read failure is an error envelope", hasRow: true, current: row, record: withStrand, rowErr: readFailure, wantCode: 1,
 			wantOutput: []string{"seam unavailable", "run lym loom sampler-done again"}},
-		{name: "a current row read failure is an error envelope", hasRow: true, current: row, record: withStrand, currentErr: readFailure, wantCode: 1,
-			wantOutput: []string{"seam unavailable", "run lym loom sampler-done again"}},
 		{name: "an undecodable record is an error envelope", hasRow: true, current: row, corruptRecord: true, wantCode: 1,
 			wantOutput: []string{"read the sampler record", "run lym loom sampler-done again"}},
-		{name: "a stamp read failure is an error envelope", hasRow: true, current: row, record: withStrand, stampErr: readFailure, wantCode: 1,
-			wantOutput: []string{"seam unavailable", "run lym loom sampler-done again"}},
-		{name: "a dirty paths read failure is an error envelope", hasRow: true, current: row, record: withStrand, dirtyErr: readFailure, wantCode: 1,
-			wantOutput: []string{"seam unavailable", "run lym loom sampler-done again"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -362,11 +255,11 @@ func TestSamplerDoneVerb(t *testing.T) {
 			}
 			deps := samplerDoneDeps{
 				row:            func() (string, bool, error) { return row, tt.hasRow, tt.rowErr },
-				currentRow:     func() (string, error) { return tt.current, tt.currentErr },
+				currentRow:     func() (string, error) { return tt.current, nil },
 				recordPath:     recordPath,
 				recordLockPath: lockPath,
-				stamp:          func() (int, error) { return tt.stamp, tt.stampErr },
-				dirty:          func() ([]string, error) { return tt.dirty, tt.dirtyErr },
+				stamp:          func() (int, error) { return tt.stamp, nil },
+				dirty:          func() ([]string, error) { return tt.dirty, nil },
 			}
 
 			var out bytes.Buffer

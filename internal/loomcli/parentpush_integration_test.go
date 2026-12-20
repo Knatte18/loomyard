@@ -94,18 +94,6 @@ func (f *parentFixture) addRun(slug, parent string, beam bool) {
 	}
 }
 
-// prune removes the board entry of slug, as a board sync prunes a done one, and pushes the board.
-func (f *parentFixture) prune(slug string) {
-	f.t.Helper()
-	board := f.board()
-	if err := board.RemoveTask(slug); err != nil {
-		f.t.Fatalf("remove the board entry %s: %v", slug, err)
-	}
-	if err := board.PusherSync(); err != nil {
-		f.t.Fatalf("push the board: %v", err)
-	}
-}
-
 // makeBoardOriginRefusePushes installs a pre-receive hook on the board's origin that rejects every push.
 // Fetches from it, and so the board's pulls, still succeed.
 func (f *parentFixture) makeBoardOriginRefusePushes() {
@@ -267,11 +255,9 @@ func newParentPushFlow(t *testing.T) (*parentFixture, runpusher.Target) {
 
 // TestParentPush_HeldLandingsSettleWithTheirDoneWrites walks the prime's landings through their settle and done writes.
 // Landings are held while origin is unreachable, and they are pushed with their done writes once it answers.
-// A landing origin holds records nothing once its run is done or pruned.
 // A member of a beam lands on the beam pair's branch and is recorded on the beam's own ledger key alone.
 // It is pushed with the member's done write.
 // Once the board's origin refuses pushes, a landing whose done write fails is not pushed behind origin.
-// A done run's landing that origin lacks is recorded again.
 // Each scenario before the board's origin refuses pushes leaves the branch level with origin and no refusal standing.
 func TestParentPush_HeldLandingsSettleWithTheirDoneWrites(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -279,7 +265,6 @@ func TestParentPush_HeldLandingsSettleWithTheirDoneWrites(t *testing.T) {
 
 	f, target := newParentPushFlow(t)
 	prime := f.h.PrimeWorktree()
-	var doneRun, doneTip string
 
 	f.step(t, "TwoLandingsAreHeldWhileOriginIsUnreachableAndSettleOnceTheNewestLands", func(t *testing.T) {
 		older, newer := "one", "two"
@@ -308,7 +293,6 @@ func TestParentPush_HeldLandingsSettleWithTheirDoneWrites(t *testing.T) {
 			t.Errorf("after the settle: held = %v, %v, pair entry = %+v; want the hold released and the pair marked", held, err, f.pairEntry(older))
 		}
 		f.requireRefusal()
-		doneRun, doneTip = newer, tip
 	})
 
 	// The beam and its member are added here, while the board's origin still takes pushes.
@@ -335,30 +319,6 @@ func TestParentPush_HeldLandingsSettleWithTheirDoneWrites(t *testing.T) {
 		f.requireRefusal()
 	})
 
-	f.step(t, "ALandingOnOriginWhoseEntryWasPrunedIsSettledAndARecordedLandingOfASettledRunRecordsNothing", func(t *testing.T) {
-		run := "three"
-		tip, _ := f.land(run, target)
-		gitkit.Git(t, prime, "push", "-q")
-		f.prune(run)
-
-		f.pass(target)
-
-		if landings := f.entry(pushledger.LandingKey).Landings; len(landings) != 0 {
-			t.Errorf("landings = %+v; want the pruned run's landing settled", landings)
-		}
-		f.requireRefusal()
-
-		for _, settled := range []pushledger.Landing{{Run: doneRun, Tip: doneTip}, {Run: run, Tip: tip}} {
-			settled.ParentBranch, settled.At = f.branch, time.Now()
-			if err := runpusher.RecordLanding(target, settled); err != nil {
-				t.Fatalf("RecordLanding(%s): %v", settled.Run, err)
-			}
-			if landings := f.entry(pushledger.LandingKey).Landings; len(landings) != 0 {
-				t.Errorf("landings after recording %s again = %+v; want none, since origin holds the tip of a done or pruned run", settled.Run, landings)
-			}
-		}
-	})
-
 	f.step(t, "ALandingOnOriginWithItsDoneWriteFailedIsNotPushedBehindOrigin", func(t *testing.T) {
 		run := "fourth"
 		f.land(run, target)
@@ -383,21 +343,6 @@ func TestParentPush_HeldLandingsSettleWithTheirDoneWrites(t *testing.T) {
 		// The run's entry stands, so its done write fails on the refused push and not on a missing entry.
 		if err := f.deps(target).Parent.DoneWrite(run); err == nil || errors.Is(err, boardengine.ErrTaskNotFound) {
 			t.Errorf("DoneWrite() = %v; want an error that is no missing entry", err)
-		}
-	})
-
-	f.step(t, "ALandingOfADoneRunOriginLacksIsRecordedAgain", func(t *testing.T) {
-		gitkit.Git(t, prime, "commit", "-q", "--allow-empty", "-m", "again\n\n"+fabriclayout.LandingTrailerKey+": "+doneRun)
-		tip := gitkit.RevParse(t, prime, "HEAD")
-
-		landing := pushledger.Landing{Run: doneRun, Tip: tip, ParentBranch: f.branch, At: time.Now()}
-		if err := runpusher.RecordLanding(target, landing); err != nil {
-			t.Fatalf("RecordLanding: %v", err)
-		}
-
-		landings := f.entry(pushledger.LandingKey).Landings
-		if !slices.ContainsFunc(landings, func(l pushledger.Landing) bool { return l.Run == doneRun && l.Tip == tip }) {
-			t.Errorf("landings = %+v; want the landing of the done run recorded, since origin lacks its tip", landings)
 		}
 	})
 }

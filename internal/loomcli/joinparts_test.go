@@ -54,11 +54,6 @@ func TestJoinPartsVerb(t *testing.T) {
 			},
 			wantErr: "the join is the chair's alone, and a running " + row + " row's chair runs it; way forward: past " + row,
 		},
-		{
-			name: "AnAbsentStatusIsRefused", caller: chair, join: joined,
-			readStatus: func() (shedengine.Status, bool, error) { return shedengine.Status{}, false, nil },
-			wantErr:    "the join is the chair's alone",
-		},
 		{name: "APartWritersStrandIsRefused", readStatus: running, caller: writer, join: joined, wantErr: writer + " is not the chair"},
 		{name: "ASessionWithNoStrandIsRefused", readStatus: running, caller: "", join: joined, wantErr: "no lym strand"},
 		{

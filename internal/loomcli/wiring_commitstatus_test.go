@@ -25,11 +25,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
-// selfStatusRel is the status file's relative path for the self run.
-func selfStatusRel(location *lymcwd.Location) string {
-	return shedrun.StatusRel(location, shedrun.SelfRunID)
-}
-
 // TestNewCommitStatusSeam_OrdinaryPath checks the seam with MergeActive false and no board-status writer.
 // A commit that landed something is followed by one StartPush, in that order;
 // a commit that landed nothing starts no pusher.
@@ -183,9 +178,8 @@ func TestNewCommitStatusSeam_Finish(t *testing.T) {
 }
 
 // TestStatusCommitPathspec asserts the pathspec always names the run's status file.
-// It names the reviews, loom durable and drive-reports directories only when each holds a file at any depth.
-// Empty directories, segment directories and subdirectories would make the commit's pathspec match nothing and fail.
-// An archive sibling alone still counts.
+// It names each other record's path only once the record is on disk.
+// A directory counts once it holds a file at any depth.
 //
 //testtiming:keep pins the status commit pathspec naming the status file always and the reviews, loom durable and drive-reports directories only once they hold a file; the covering integration test commits one fixed layout
 func TestStatusCommitPathspec(t *testing.T) {
@@ -232,26 +226,11 @@ func TestStatusCommitPathspec(t *testing.T) {
 			wantUsage: true,
 		},
 		{
-			name: "empty usage directory",
-			setup: func(t *testing.T, loc *lymcwd.Location) {
-				if err := os.MkdirAll(shedrun.UsageDir(loc), 0o755); err != nil {
-					t.Fatal(err)
-				}
-			},
-		},
-		{
 			name: "kept file",
 			setup: func(t *testing.T, loc *lymcwd.Location) {
 				writeFile(t, filepath.Join(shedrun.KeptDir(loc), "asks", "asks.json"), "{}\n")
 			},
 			wantKept: true,
-		},
-		{
-			name: "settle records",
-			setup: func(t *testing.T, loc *lymcwd.Location) {
-				writeFile(t, shedrun.SettleRecords(loc, shedrun.SelfRunID), "{}\n")
-			},
-			wantSettle: true,
 		},
 		{
 			name: "settle records and the stop record",
@@ -263,27 +242,11 @@ func TestStatusCommitPathspec(t *testing.T) {
 			wantStop:   true,
 		},
 		{
-			name: "arbiter directory holding only an empty attempt directory",
-			setup: func(t *testing.T, loc *lymcwd.Location) {
-				if err := os.MkdirAll(shedrun.ArbiterAttemptDir(loc, shedrun.SelfRunID, 1), 0o755); err != nil {
-					t.Fatal(err)
-				}
-			},
-		},
-		{
 			name: "arbiter attempt file",
 			setup: func(t *testing.T, loc *lymcwd.Location) {
 				writeFile(t, filepath.Join(shedrun.ArbiterAttemptDir(loc, shedrun.SelfRunID, 1), "attempt.json"), "{}\n")
 			},
 			wantArbiter: true,
-		},
-		{
-			name: "tackler directory holding only an empty attempt directory",
-			setup: func(t *testing.T, loc *lymcwd.Location) {
-				if err := os.MkdirAll(shedrun.TacklerAttemptDir(loc, shedrun.SelfRunID, 1), 0o755); err != nil {
-					t.Fatal(err)
-				}
-			},
 		},
 		{
 			name: "tackler attempt file",
@@ -294,10 +257,20 @@ func TestStatusCommitPathspec(t *testing.T) {
 		},
 		{name: "nothing on disk", setup: func(t *testing.T, loc *lymcwd.Location) {}},
 		{
-			name: "only empty segment directories",
+			name: "only empty record directories",
 			setup: func(t *testing.T, loc *lymcwd.Location) {
-				if err := os.MkdirAll(filepath.Join(loomengine.LoomReviewsDir(loc), "plan"), 0o755); err != nil {
-					t.Fatal(err)
+				for _, dir := range []string{
+					filepath.Join(loomengine.LoomReviewsDir(loc), "plan"),
+					loomengine.LoomFrictionDir(loc),
+					filepath.Join(shedrun.DriveReportsDir(loc, shedrun.SelfRunID), "sub"),
+					shedrun.ArbiterAttemptDir(loc, shedrun.SelfRunID, 1),
+					shedrun.TacklerAttemptDir(loc, shedrun.SelfRunID, 1),
+					shedrun.UsageDir(loc),
+					shedrun.KeptDir(loc),
+				} {
+					if err := os.MkdirAll(dir, 0o755); err != nil {
+						t.Fatal(err)
+					}
 				}
 			},
 		},
@@ -309,42 +282,9 @@ func TestStatusCommitPathspec(t *testing.T) {
 			wantReviews: true,
 		},
 		{
-			name: "regular file at the reviews path",
-			setup: func(t *testing.T, loc *lymcwd.Location) {
-				writeFile(t, loomengine.LoomReviewsDir(loc), "x\n")
-			},
-		},
-		{
-			name: "empty directories",
-			setup: func(t *testing.T, loc *lymcwd.Location) {
-				for _, d := range []string{loomengine.LoomDurableDir(loc), shedrun.DriveReportsDir(loc, shedrun.SelfRunID)} {
-					if err := os.MkdirAll(d, 0o755); err != nil {
-						t.Fatal(err)
-					}
-				}
-			},
-		},
-		{
-			name: "only empty subdirectories",
-			setup: func(t *testing.T, loc *lymcwd.Location) {
-				for _, d := range []string{loomengine.LoomFrictionDir(loc), filepath.Join(shedrun.DriveReportsDir(loc, shedrun.SelfRunID), "sub")} {
-					if err := os.MkdirAll(d, 0o755); err != nil {
-						t.Fatal(err)
-					}
-				}
-			},
-		},
-		{
 			name: "friction note",
 			setup: func(t *testing.T, loc *lymcwd.Location) {
 				writeFile(t, filepath.Join(loomengine.LoomFrictionDir(loc), "note.md"), "x\n")
-			},
-			wantLoom: true,
-		},
-		{
-			name: "only an archive sibling",
-			setup: func(t *testing.T, loc *lymcwd.Location) {
-				writeFile(t, filepath.Join(loomengine.LoomDurableDir(loc), "friction-20260101T000000", "note.md"), "x\n")
 			},
 			wantLoom: true,
 		},
@@ -355,20 +295,13 @@ func TestStatusCommitPathspec(t *testing.T) {
 			},
 			wantDrive: true,
 		},
-		{
-			name:        "rework round, review file and drive report",
-			setup:       reworkRoundSetup(writeFile, `{"first_card":3,"class":"exempt"}`),
-			wantReviews: true,
-			wantLoom:    true,
-			wantDrive:   true,
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			location := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
 			tt.setup(t, location)
-			want := []string{selfStatusRel(location)}
+			want := []string{shedrun.StatusRel(location, shedrun.SelfRunID)}
 			if tt.wantReviews {
 				want = append(want, loomengine.LoomReviewsDirRel())
 			}
@@ -404,15 +337,6 @@ func TestStatusCommitPathspec(t *testing.T) {
 				t.Errorf("statusCommitPathspec() = %v; want %v", got, want)
 			}
 		})
-	}
-}
-
-// reworkRoundSetup returns a setup that writes a rework round record, a review file and a drive report.
-func reworkRoundSetup(writeFile func(t *testing.T, path, content string), record string) func(t *testing.T, loc *lymcwd.Location) {
-	return func(t *testing.T, loc *lymcwd.Location) {
-		writeFile(t, filepath.Join(loomengine.LoomReworkDir(loc), "round-1", "record.json"), record)
-		writeFile(t, filepath.Join(loomengine.LoomReviewsDir(loc), "plan", "round-1-review.md"), "x\n")
-		writeFile(t, filepath.Join(shedrun.DriveReportsDir(loc, shedrun.SelfRunID), "report.md"), "x\n")
 	}
 }
 

@@ -3,13 +3,10 @@
 package loomrecipe
 
 import (
-	"context"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/loomshed"
-	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/envkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -18,7 +15,6 @@ import (
 // A tapestry or darn row is entered when drift.enabled is true and left out when it is false, whatever drift.scope holds.
 // A sampler row is entered only when drift.enabled is true and drift.scope is full,
 // so the template's empty scope leaves it out.
-// A row the run already entered is called when drift.enabled is false.
 func TestDriftRows_EntryGate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -67,41 +63,4 @@ func TestDriftRows_EntryGate(t *testing.T) {
 			}
 		})
 	}
-
-	// A flag turned off at a row the run already entered, waiting or halted, does not skip the row.
-	for _, row := range []string{loomshed.NameDriftAwait, loomshed.NameDriftVerify} {
-		t.Run("entered "+row, func(t *testing.T) {
-			t.Parallel()
-			env, paths := testEnv(t)
-			shed, err := New(shedrun.RecipeTapestry, env, paths)
-			if err != nil {
-				t.Fatalf("New() error = %v; want nil", err)
-			}
-			seed := shedengine.Status{CurrentProducer: row, EnteredRow: row, State: shedengine.StateRunning, History: []shedengine.HistoryEntry{}}
-			if err := state.WriteJSON(paths.StatusPath, paths.StatusLockPath, seed); err != nil {
-				t.Fatalf("WriteJSON() error = %v; want nil", err)
-			}
-
-			result, err := shed.Step(context.Background())
-
-			if err != nil {
-				t.Fatalf("Step() error = %v; want nil", err)
-			}
-			if result.Producer != row || result.Outcome != shedengine.Done {
-				t.Errorf("Step() called %q with outcome %q; want %q called with outcome %q rather than skipped", result.Producer, result.Outcome, row, shedengine.Done)
-			}
-		})
-	}
-}
-
-// producerDef returns the row of shed named name, failing the test when there is none.
-func producerDef(t *testing.T, shed *shedengine.Shed, name string) shedengine.ProducerDef {
-	t.Helper()
-	for _, def := range shed.Producers {
-		if def.Name == name {
-			return def
-		}
-	}
-	t.Fatalf("shed has no row %q", name)
-	return shedengine.ProducerDef{}
 }

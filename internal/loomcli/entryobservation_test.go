@@ -1,5 +1,4 @@
-// entryobservation_test.go holds the status-file helpers shared by the entry-observation and handoff-voucher tests.
-// It also holds the table of entries that write no crash-resume note.
+// entryobservation_test.go holds the table of entries that write no crash-resume note, and its status payload helper.
 
 package loomcli
 
@@ -13,18 +12,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/shedbuild"
 	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/locationkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// writeStatusFixture writes st to path/lockPath via the production WriteJSON primitive.
-func writeStatusFixture(t *testing.T, path, lockPath string, st shedengine.Status) {
-	t.Helper()
-	if err := state.WriteJSON(path, lockPath, st); err != nil {
-		t.Fatalf("write status file: %v", err)
-	}
-}
 
 // productJSON marshals p for embedding as a shedengine.Status.Product payload.
 func productJSON(t *testing.T, p loomengine.Status) []byte {

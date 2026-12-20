@@ -368,9 +368,7 @@ func TestConflictSessionStopper(t *testing.T) {
 		wantGUID  string
 		wantErr   error
 	}{
-		{name: "live conflict strand is stopped", strands: []reedengine.StrandStatus{other, conflict("c1", "conflict", true, false)}, wantStops: []string{"c1"}},
-		{name: "live numbered conflict strand is stopped", strands: []reedengine.StrandStatus{conflict("c2", "conflict-2", true, false)}, wantStops: []string{"c2"}},
-		{name: "every live conflict strand is stopped", strands: []reedengine.StrandStatus{conflict("c1", "conflict", true, false), conflict("c2", "conflict-2", true, false)}, wantStops: []string{"c1", "c2"}},
+		{name: "every live conflict strand is stopped", strands: []reedengine.StrandStatus{other, conflict("c1", "conflict", true, false), conflict("c2", "conflict-2", true, false)}, wantStops: []string{"c1", "c2"}},
 		{name: "dead conflict strand stops nothing", strands: []reedengine.StrandStatus{conflict("c1", "conflict", false, false)}},
 		{name: "present shell-only own-window conflict strand is stopped", strands: []reedengine.StrandStatus{shellOnly}, wantStops: []string{"c1"}},
 		{name: "present not-live window 0 conflict strand stops nothing", strands: []reedengine.StrandStatus{plainPresent}},

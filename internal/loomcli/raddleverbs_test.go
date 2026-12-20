@@ -6,9 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -18,130 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/raddleparser"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-const (
-	// raddleTestRow is the name the injected row seam answers for the recipe's RaddleWrite row.
-	raddleTestRow = "Raddle-Write"
-	// raddleTestRecord is a decision record with one decision and one criterion, matching the one-part tapestry proposal.
-	raddleTestRecord = "## Decisions\n\n### D1 — First\n\nThe first decision.\n\n## Acceptance criteria\n\n- D1: first holds.\n"
-)
-
-// raddleTestProposal returns the bytes of a tapestry proposal that passes every check.
-// The checks run against raddleTestRecord and raddleTestBoard.
-// checked lists the board entries the proposal weighed, each with the revised stamp it read.
-// costLine changes the file without changing its validity.
-func raddleTestProposal(t *testing.T, costLine string, checked ...raddleparser.BoardCheck) []byte {
-	t.Helper()
-	data, err := json.Marshal(raddleparser.Proposal{
-		Sketch:       "the-sketch",
-		Shape:        raddleparser.ShapeTapestry,
-		BoardChecked: checked,
-		Parts: []raddleparser.Part{{
-			Slug: "part-a", Title: "Part A", Type: "enhancement", Labels: []string{"mod-a"}, Recipe: raddleparser.RecipeArras, Profile: "light",
-			Decisions: []string{"D1"}, Packages: []raddleparser.Package{{Path: "internal/a", Size: 10}},
-			Criteria: []string{"D1: first holds."}, CostLine: "10 changed lines; not four darns: one record shape",
-		}},
-		Cost: raddleparser.Cost{Line: "1 run: " + costLine, NextBest: raddleparser.NextBest{Split: "two parts", Line: "two tapestry parts"}},
-	})
-	if err != nil {
-		t.Fatalf("marshal the proposal: %v", err)
-	}
-	return data
-}
-
-// raddleTestBoard returns the board context that raddleTestProposal passes under.
-// The Sketch is the run's own entry, and "other" is one open entry.
-func raddleTestBoard() raddleparser.BoardContext {
-	return raddleparser.BoardContext{
-		Sketch: "the-sketch",
-		Entry:  "the-sketch",
-		Entries: []raddleparser.BoardEntry{
-			{Slug: "the-sketch", Kind: raddleparser.KindTask, Labels: []string{"sketch"}, Open: true},
-			{Slug: "other", Kind: raddleparser.KindTask, Labels: []string{"bug"}, Open: true, Revised: "2026-11-01T10:00:00Z"},
-		},
-		TypeLabels:      []string{"bug", "enhancement", "sketch"},
-		LabelVocabulary: []string{"mod-a"},
-		Profiles:        map[string][]string{raddleparser.RecipeArras: {"light"}},
-		SketchProfile:   "light",
-		BoundaryProfile: "solid",
-	}
-}
-
-// raddleVerbFixture is a raddle run's files in a temp directory with recording seams.
-type raddleVerbFixture struct {
-	deps      raddleVerbDeps
-	hasRow    bool
-	current   string
-	board     raddleparser.BoardContext
-	notices   []string
-	notifyErr error
-}
-
-// newRaddleVerbFixture writes proposal and the decision record into a temp directory.
-// It returns the fixture whose run stands at the Raddle-Write row.
-func newRaddleVerbFixture(t *testing.T, proposal []byte) *raddleVerbFixture {
-	t.Helper()
-	dir := t.TempDir()
-	f := &raddleVerbFixture{hasRow: true, current: raddleTestRow, board: raddleTestBoard()}
-	f.deps = raddleVerbDeps{
-		row:        func() (string, bool, error) { return raddleTestRow, f.hasRow, nil },
-		currentRow: func() (string, error) { return f.current, nil },
-		check: loomshed.RaddleCheck{
-			ProposalPath: filepath.Join(dir, "proposal.yaml"),
-			RecordPath:   filepath.Join(dir, "decision.md"),
-			Board:        func(bool) (raddleparser.BoardContext, error) { return f.board, nil },
-		},
-		statePath:     filepath.Join(dir, "state.json"),
-		stateLockPath: filepath.Join(dir, "state.json.lock"),
-		coldPath:      filepath.Join(dir, "cold-proposal.yaml"),
-		approvalPath:  filepath.Join(dir, "approval.json"),
-		sketch:        "the-sketch",
-		notify: func(line string) error {
-			if f.notifyErr != nil {
-				return f.notifyErr
-			}
-			f.notices = append(f.notices, line)
-			return nil
-		},
-	}
-	f.writeProposal(t, proposal)
-	if err := os.WriteFile(f.deps.check.RecordPath, []byte(raddleTestRecord), 0o644); err != nil {
-		t.Fatalf("write the record: %v", err)
-	}
-	return f
-}
-
-func (f *raddleVerbFixture) writeProposal(t *testing.T, proposal []byte) {
-	t.Helper()
-	if err := os.WriteFile(f.deps.check.ProposalPath, proposal, 0o644); err != nil {
-		t.Fatalf("write the proposal: %v", err)
-	}
-}
-
-// updateState applies mutate to the run's state record.
-func (f *raddleVerbFixture) updateState(t *testing.T, mutate func(*loomshed.RaddleState)) {
-	t.Helper()
-	if _, err := loomshed.UpdateRaddleState(f.deps.statePath, f.deps.stateLockPath, mutate); err != nil {
-		t.Fatalf("UpdateRaddleState() = %v; want nil", err)
-	}
-}
-
-// readState returns the run's state record.
-func (f *raddleVerbFixture) readState(t *testing.T) loomshed.RaddleState {
-	t.Helper()
-	got, err := loomshed.ReadRaddleState(f.deps.statePath, f.deps.stateLockPath)
-	if err != nil {
-		t.Fatalf("ReadRaddleState() = %v; want nil", err)
-	}
-	return got
-}
-
-// run calls verb over the fixture's deps and returns its exit code and output.
-func (f *raddleVerbFixture) run(verb func(io.Writer, raddleVerbDeps) int) (int, string) {
-	var out bytes.Buffer
-	code := verb(&out, f.deps)
-	return code, out.String()
-}
 
 func TestRaddleProposeVerb(t *testing.T) {
 	tiergate.Require(t, 0)

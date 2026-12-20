@@ -4,8 +4,6 @@
 package planglyph
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -113,7 +111,7 @@ func TestGlyphChain_Rust(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				root := copyRustChainFixture(t)
+				root := copyChainFixture(t, "rustchain")
 				dir, plan := writeLanguagePlan(t, "rust", tt.cards, tt.sections...)
 				assertPlanGate(t, plan, root, tt.planFindings)
 				assertDispatch(t, plan, root, tt.dispatch)
@@ -147,7 +145,7 @@ func TestGlyphChain_Rust(t *testing.T) {
 
 	t.Run("drift", func(t *testing.T) {
 		t.Parallel()
-		root := copyRustChainFixture(t)
+		root := copyChainFixture(t, "rustchain")
 		applyEdits(t, root, []codeEdit{replaceText(rustCartFile, "pub fn add(&mut self, item: &str) {", "pub fn put(&mut self, item: &str) {")})
 		dir, plan := writeLanguagePlan(t, "rust", []string{editCard(rustCartFile + "#Cart.add")})
 		delta := quarry.DeltaAnswer{Renamed: []quarry.RenamedPair{{
@@ -200,14 +198,4 @@ func TestGlyphChain_Rust(t *testing.T) {
 			})
 		}
 	})
-}
-
-// copyRustChainFixture copies the committed Rust fixture into a fresh temporary directory and returns it.
-func copyRustChainFixture(t *testing.T) string {
-	t.Helper()
-	dst := t.TempDir()
-	if err := os.CopyFS(dst, os.DirFS(filepath.Join("testdata", "rustchain"))); err != nil {
-		t.Fatalf("CopyFS(rustchain fixture) failed: %v", err)
-	}
-	return dst
 }

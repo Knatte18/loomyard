@@ -10,11 +10,8 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/partsparser"
-	"github.com/Knatte18/loomyard/internal/planglyph"
-	"github.com/Knatte18/loomyard/internal/shedrecipe"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
@@ -74,7 +71,7 @@ const splitPartsText = "# Parts: Add widget\n\n## Split note\n\nThe task splits 
 func partsFixture(t *testing.T, anchorPath, partsText, partsMax string) *loomCLI {
 	t.Helper()
 
-	seedLoomConfig(t, anchorPath)
+	seedLoomConfig(t, anchorPath, nil)
 	configDir := filepath.Join(anchorPath, "_lym", "config")
 	arras := strings.Replace(loomengine.TapestryConfigTemplate(), "  max: 6", "  max: "+partsMax, 1)
 	if err := os.WriteFile(filepath.Join(configDir, "arras.yaml"), []byte(arras), 0o644); err != nil {
@@ -91,12 +88,9 @@ func partsFixture(t *testing.T, anchorPath, partsText, partsMax string) *loomCLI
 		t.Fatalf("WriteFile(parts file) = %v; want nil", err)
 	}
 
-	return &loomCLI{location: hubLocationAt(t, anchorPath, ""), env: shedrecipe.Env{
-		PlanIndex:          planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
-		AnchorPath:         anchorPath,
-		WorktreeRoot:       plankit.Repo(t, map[string]string{"internal/x/x.go": "package x\n", "internal/y/y.go": "package y\n"}),
-		DecisionRecordPath: recordPath,
-	}}
+	c := newCardVerbReceiver(t, anchorPath, plankit.Repo(t, map[string]string{"internal/x/x.go": "package x\n", "internal/y/y.go": "package y\n"}))
+	c.env.DecisionRecordPath = recordPath
+	return c
 }
 
 // writePartPlan writes the plan of the part named part: one card creating target and reading uses.

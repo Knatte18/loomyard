@@ -102,15 +102,6 @@ func TestPrePushCheckGuard(t *testing.T) {
 			wantNotices: []string{"task: origin moved task, task-records; the run took the new tips before its push"},
 		},
 		{
-			name: "ActiveParentBranchFastForward",
-			report: fabriclayout.OriginReport{
-				Branches: []fabriclayout.BranchOutcome{parent(fabriclayout.BranchFastForward)},
-				Entries:  []fabriclayout.EntryOutcome{entry(fabriclayout.EntryActive)},
-			},
-			wantCalls:   []string{"reconcile"},
-			wantNotices: []string{"task: origin moved the parent branch main (fast_forward) past this machine's tip"},
-		},
-		{
 			name: "ActiveParentBranchDiverged",
 			report: fabriclayout.OriginReport{
 				Branches: []fabriclayout.BranchOutcome{parent(fabriclayout.BranchDiverged)},
@@ -175,23 +166,6 @@ func TestPrePushCheckGuard(t *testing.T) {
 			wantStop:    true,
 			wantCalls:   []string{"reconcile"},
 			wantNotices: []string{"task: stopped before its push: the run is owned by machine \"neve\"; take it over with `lym adopt beam` from this machine's prime"},
-		},
-		{
-			name:        "OwnedElsewhereNoSubject",
-			report:      fabriclayout.OriginReport{Entries: []fabriclayout.EntryOutcome{{Slug: slug, State: fabriclayout.EntryOwnedElsewhere, Owner: "neve"}}},
-			wantStop:    true,
-			wantCalls:   []string{"reconcile"},
-			wantNotices: []string{"task: stopped before its push: the run is owned by machine \"neve\"; take it over with `lym adopt task` from this machine's prime"},
-		},
-		{
-			name: "StoppedOwnBranch",
-			report: fabriclayout.OriginReport{
-				Branches: []fabriclayout.BranchOutcome{own(fabriclayout.BranchDiverged, false)},
-				Entries:  []fabriclayout.EntryOutcome{{Slug: slug, State: fabriclayout.EntryStopped, WayForward: "merge origin's task"}},
-			},
-			wantStop:    true,
-			wantCalls:   []string{"reconcile"},
-			wantNotices: []string{"task: stopped before its push: origin moved task (diverged): merge origin's task"},
 		},
 		{
 			name: "StoppedNamesOnlyTheStoppingOwnBranch",
@@ -329,22 +303,6 @@ func TestPrePushCheckGuard(t *testing.T) {
 			alreadyPaused: true,
 			wantCalls:     []string{"reconcile", "pause"},
 		},
-		{
-			name:          "AlreadyPaused",
-			report:        fabriclayout.OriginReport{Entries: []fabriclayout.EntryOutcome{{Slug: slug, State: fabriclayout.EntryStopped, WayForward: "lym fabric pull"}}},
-			alreadyPaused: true,
-			wantStop:      true,
-			wantCalls:     []string{"reconcile", "pause"},
-			wantNotices:   []string{"task: stopped before its push, already paused: origin moved a branch every run shares: lym fabric pull; then `lym tender resume task`"},
-		},
-		{
-			name:        "PauseFails",
-			report:      fabriclayout.OriginReport{Entries: []fabriclayout.EntryOutcome{{Slug: slug, State: fabriclayout.EntryStopped, WayForward: "lym fabric pull"}}},
-			pauseErr:    errors.New("record locked"),
-			wantStop:    true,
-			wantCalls:   []string{"reconcile", "pause"},
-			wantNotices: []string{"task: paused before its push: origin moved a branch every run shares: lym fabric pull; then `lym tender resume task`; the pause failed (record locked), so the run's next push stops again"},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -444,21 +402,9 @@ func stoppingPrePushCheck() prePushCheck {
 	}
 }
 
-// TestPrePushCheckWiredIntoDeps asserts the PR-Review row runs behind its check:
-// a stopping check stops PushTask with its error, and it does not reach git.
-func TestPrePushCheckWiredIntoDeps(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	location := &lymcwd.Location{RepoName: "repo", HubPath: t.TempDir(), WorktreeName: "task", AnchorRel: "."}
-
-	pullRequest := pullRequestDepsGuardedBy(stoppingPrePushCheck(), location, "main", false, &shuttleengine.Runner{})
-	if err := pullRequest.PushTask(); !errors.Is(err, errPushStopped) {
-		t.Errorf("PushTask() error = %v; want it to wrap errPushStopped", err)
-	}
-}
-
 // TestPrePushCheckGuardedSeams asserts a stop reaches the commit and push seams it guards as documented;
 // a passing check runs each seam and returns its result.
+// The PR-Review row's task push runs behind its check too, so a stop never reaches git.
 func TestPrePushCheckGuardedSeams(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -473,39 +419,41 @@ func TestPrePushCheckGuardedSeams(t *testing.T) {
 		},
 		"Push": func(check prePushCheck, call func() error) error { return check.guardedPush(call)() },
 	}
-	tests := []struct {
-		seam        string
-		wantStopErr bool
-	}{
-		{seam: "Commit", wantStopErr: true},
-		{seam: "Push", wantStopErr: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.seam+"_StoppedCheck", func(t *testing.T) {
+	for seam, guarded := range seams {
+		t.Run(seam+"_StoppedCheck", func(t *testing.T) {
 			t.Parallel()
 			calls := 0
 
-			err := seams[tt.seam](stopping, func() error { calls++; return boom })
+			err := guarded(stopping, func() error { calls++; return boom })
 
-			if got := errors.Is(err, errPushStopped); got != tt.wantStopErr || (!tt.wantStopErr && err != nil) {
-				t.Errorf("%s with a stopped check = %v; want stop error %t", tt.seam, err, tt.wantStopErr)
+			if !errors.Is(err, errPushStopped) {
+				t.Errorf("%s with a stopped check = %v; want the stop error", seam, err)
 			}
 			if calls != 0 {
-				t.Errorf("%s ran its work %d times after a stop; want 0", tt.seam, calls)
+				t.Errorf("%s ran its work %d times after a stop; want 0", seam, calls)
 			}
 		})
-		t.Run(tt.seam+"_PassingCheck", func(t *testing.T) {
+		t.Run(seam+"_PassingCheck", func(t *testing.T) {
 			t.Parallel()
 			calls := 0
 
-			err := seams[tt.seam](passing, func() error { calls++; return boom })
+			err := guarded(passing, func() error { calls++; return boom })
 
 			if !errors.Is(err, boom) {
-				t.Errorf("%s with a passing check = %v; want the work's error", tt.seam, err)
+				t.Errorf("%s with a passing check = %v; want the work's error", seam, err)
 			}
 			if calls != 1 {
-				t.Errorf("%s ran its work %d times; want 1", tt.seam, calls)
+				t.Errorf("%s ran its work %d times; want 1", seam, calls)
 			}
 		})
 	}
+
+	t.Run("PushTask_StoppedCheck", func(t *testing.T) {
+		t.Parallel()
+		location := &lymcwd.Location{RepoName: "repo", HubPath: t.TempDir(), WorktreeName: "task", AnchorRel: "."}
+		pullRequest := pullRequestDepsGuardedBy(stopping, location, "main", false, &shuttleengine.Runner{})
+		if err := pullRequest.PushTask(); !errors.Is(err, errPushStopped) {
+			t.Errorf("PushTask() error = %v; want it to wrap errPushStopped", err)
+		}
+	})
 }

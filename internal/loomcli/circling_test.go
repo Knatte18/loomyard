@@ -13,6 +13,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/hardenshed"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
@@ -328,27 +329,6 @@ func blockedAtFinalize() shedengine.Status {
 	}
 }
 
-// TestCirclingVerb_AcceptsFinalizeFixReviewHalt pins one behavior:
-// accept at a run halted at Finalize records the acceptance for Finalize's current row entry and no Bouncer decision.
-func TestCirclingVerb_AcceptsFinalizeFixReviewHalt(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	f := circlingFake{status: blockedAtFinalize(), found: true}
-	var out bytes.Buffer
-
-	if code := circlingVerb(&out, "task-a", f.deps(), shedadapters.CirclingAccept, nil); code != 0 {
-		t.Fatalf("exit = %d, out %s; want 0", code, out.String())
-	}
-
-	data := envelope.RequireOK(t, out.String()).Raw
-	if data["slug"] != "task-a" || data["decision"] != "accept" || data["row"] != loomshed.NameFinalize || data["resume"] != "lym loom resume" {
-		t.Errorf("envelope = %v; want slug, decision accept, row Finalize and the resume hint", data)
-	}
-	if len(f.accepted) != 1 || f.accepted[0] != 1 || len(f.records) != 0 {
-		t.Errorf("Finalize acceptances = %v, Bouncer records = %v; want one for row entry 1 and none", f.accepted, f.records)
-	}
-}
-
 // pastAcceptedRound is a run in state at row after its Code-Bouncer round 3 was accepted, with facts reading decision.
 func pastAcceptedRound(state shedengine.State, row string, decision shedadapters.CirclingDecision) circlingFake {
 	return circlingFake{
@@ -361,18 +341,31 @@ func pastAcceptedRound(state shedengine.State, row string, decision shedadapters
 	}
 }
 
-// TestCirclingVerb_AnswersALateAcceptOnASettledRound pins one behavior:
-// an accept on a run that left the round it escalated, once that round was accepted, answers ok as settled.
-// It records nothing.
-func TestCirclingVerb_AnswersALateAcceptOnASettledRound(t *testing.T) {
+// TestCirclingVerb_AcceptsWithoutABouncerRecord asserts the accepts that record no Bouncer decision.
+// An accept at a run halted at Finalize records the acceptance for Finalize's current row entry.
+// The other case is a run that left the round it escalated, after that round was accepted.
+// An accept there answers ok as settled with no resume hint and records nothing.
+func TestCirclingVerb_AcceptsWithoutABouncerRecord(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	settled := map[string]any{"settled": true, "row": loomshed.NameCodeBouncer, "round": float64(3), "decision": "accept"}
 	tests := []struct {
 		name string
 		fake circlingFake
+		// want is the envelope's keys, and wantResume whether it carries the resume hint.
+		want         map[string]any
+		wantResume   bool
+		wantAccepted []int
 	}{
-		{"running past the round", pastAcceptedRound(shedengine.StateRunning, loomshed.NamePRReview, shedadapters.CirclingAccept)},
-		{"awaiting at a later row that is no Bouncer", pastAcceptedRound(shedengine.StateAwaiting, loomshed.NameFinalize, shedadapters.CirclingAccept)},
+		{
+			name:         "a Finalize fix-review halt",
+			fake:         circlingFake{status: blockedAtFinalize(), found: true},
+			want:         map[string]any{"slug": "task-a", "decision": "accept", "row": loomshed.NameFinalize, "resume": "lym loom resume"},
+			wantResume:   true,
+			wantAccepted: []int{1},
+		},
+		{name: "running past the round", fake: pastAcceptedRound(shedengine.StateRunning, loomshed.NamePRReview, shedadapters.CirclingAccept), want: settled},
+		{name: "awaiting at a later row that is no Bouncer", fake: pastAcceptedRound(shedengine.StateAwaiting, loomshed.NameFinalize, shedadapters.CirclingAccept), want: settled},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -384,14 +377,16 @@ func TestCirclingVerb_AnswersALateAcceptOnASettledRound(t *testing.T) {
 			}
 
 			data := envelope.RequireOK(t, out.String()).Raw
-			if data["settled"] != true || data["row"] != loomshed.NameCodeBouncer || data["round"] != float64(3) || data["decision"] != "accept" {
-				t.Errorf("envelope = %v; want settled true, row %s, round 3 and decision accept", data, loomshed.NameCodeBouncer)
+			for key, want := range tt.want {
+				if data[key] != want {
+					t.Errorf("envelope %s = %v; want %v", key, data[key], want)
+				}
 			}
-			if _, named := data["resume"]; named {
-				t.Errorf("envelope = %v; want no resume hint, since the round needs nothing", data)
+			if _, named := data["resume"]; named != tt.wantResume {
+				t.Errorf("envelope = %v; want the resume hint present %t", data, tt.wantResume)
 			}
-			if len(f.records) != 0 || len(f.accepted) != 0 {
-				t.Errorf("records = %v, Finalize acceptances = %v; want none", f.records, f.accepted)
+			if len(f.records) != 0 || !slices.Equal(f.accepted, tt.wantAccepted) {
+				t.Errorf("records = %v, Finalize acceptances = %v; want none and %v", f.records, f.accepted, tt.wantAccepted)
 			}
 		})
 	}
@@ -582,6 +577,9 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 func TestPerchHardCap(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	localRunWideCap := func(t *testing.T, loc *lymcwd.Location) {
+		writeConfigFile(t, configengine.LocalFile(loc.AnchorPath(), "loom"), "review: {hard_max_bounces: 5}\n")
+	}
 	tests := []struct {
 		name      string
 		row       string
@@ -590,30 +588,20 @@ func TestPerchHardCap(t *testing.T) {
 		wantRaise []string
 		// rejectRaised lists what the raising route must not contain.
 		rejectRaised []string
-		// wantErr, when set, lists what the refusal of the cap's read names.
-		wantErr []string
 	}{
 		{
 			name: "a plan cap in arras.yaml",
 			row:  loomshed.NamePlanBouncer,
 			seed: func(t *testing.T, loc *lymcwd.Location) {
-				seedLoomConfigWithKeys(t, fabriclayout.BoardDir(loc.HubPath), map[string]string{"plan.hard_max_bounces": "6"})
+				seedLoomConfig(t, fabriclayout.BoardDir(loc.HubPath), map[string]string{"plan.hard_max_bounces": "6"})
 			},
 			wantHard:  6,
 			wantRaise: []string{"lym config arras --layer default --set plan.hard_max_bounces=<n>"},
 		},
 		{
-			name: "a plan cap that falls back to the run-wide one routes through loom",
-			row:  loomshed.NamePlanBouncer,
-			seed: func(t *testing.T, loc *lymcwd.Location) {
-				localPath := configengine.LocalFile(loc.AnchorPath(), "loom")
-				if err := os.MkdirAll(filepath.Dir(localPath), 0o755); err != nil {
-					t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(localPath), err)
-				}
-				if err := os.WriteFile(localPath, []byte("review: {hard_max_bounces: 5}\n"), 0o644); err != nil {
-					t.Fatalf("WriteFile(%q) = %v; want nil", localPath, err)
-				}
-			},
+			name:         "a plan cap that falls back to the run-wide one routes through loom",
+			row:          loomshed.NamePlanBouncer,
+			seed:         localRunWideCap,
 			wantHard:     5,
 			wantRaise:    []string{"lym config loom --layer local --set review.hard_max_bounces=<n>"},
 			rejectRaised: []string{"lym config arras"},
@@ -627,17 +615,9 @@ func TestPerchHardCap(t *testing.T) {
 			rejectRaised: []string{"lym config motif"},
 		},
 		{
-			name: "a local run-wide cap",
-			row:  loomshed.NameDiscussionBouncer,
-			seed: func(t *testing.T, loc *lymcwd.Location) {
-				localPath := configengine.LocalFile(loc.AnchorPath(), "loom")
-				if err := os.MkdirAll(filepath.Dir(localPath), 0o755); err != nil {
-					t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(localPath), err)
-				}
-				if err := os.WriteFile(localPath, []byte("review: {hard_max_bounces: 5}\n"), 0o644); err != nil {
-					t.Fatalf("WriteFile(%q) = %v; want nil", localPath, err)
-				}
-			},
+			name:      "a local run-wide cap",
+			row:       loomshed.NameDiscussionBouncer,
+			seed:      localRunWideCap,
 			wantHard:  5,
 			wantRaise: []string{"lym config loom --layer local --set review.hard_max_bounces=<n>", "lym board upsert"},
 		},
@@ -645,7 +625,7 @@ func TestPerchHardCap(t *testing.T) {
 			name: "a harden cap in hardener.yaml, raised through the hardener module",
 			row:  loomshed.NameHardenBouncer,
 			seed: func(t *testing.T, loc *lymcwd.Location) {
-				seedHardenerConfig(t, loc.HubPath, "hard_max_bounces: 6\n")
+				writeConfigFile(t, boardConfigFile(loc.HubPath, hardenshed.ConfigModule), "hard_max_bounces: 6\n")
 			},
 			wantHard:  6,
 			wantRaise: []string{"lym config hardener", "hard_max_bounces=<n>"},
@@ -654,7 +634,7 @@ func TestPerchHardCap(t *testing.T) {
 			name: "a code cap, the darn recipe's perch's too",
 			row:  loomshed.NameCodeBouncer,
 			seed: func(t *testing.T, loc *lymcwd.Location) {
-				seedLoomConfigWithKeys(t, fabriclayout.BoardDir(loc.HubPath), map[string]string{"code.hard_max_bounces": "7"})
+				seedLoomConfig(t, fabriclayout.BoardDir(loc.HubPath), map[string]string{"code.hard_max_bounces": "7"})
 			},
 			wantHard:  7,
 			wantRaise: []string{"lym config loom --layer default --set code.hard_max_bounces=<n>"},
@@ -667,17 +647,6 @@ func TestPerchHardCap(t *testing.T) {
 			tt.seed(t, loc)
 
 			hard, raise, err := perchHardCap(loc, shedrun.RecipeTapestry, tt.row)
-			if tt.wantErr != nil {
-				if err == nil {
-					t.Fatalf("perchHardCap(%q) = (%d, _, nil); want a refusal", tt.row, hard)
-				}
-				for _, want := range tt.wantErr {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("perchHardCap(%q) error = %q; want it to contain %q", tt.row, err, want)
-					}
-				}
-				return
-			}
 			if err != nil || hard != tt.wantHard {
 				t.Fatalf("perchHardCap(%q) = (%d, _, %v); want (%d, _, nil)", tt.row, hard, err, tt.wantHard)
 			}

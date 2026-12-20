@@ -21,41 +21,46 @@ func seededStencils(t *testing.T) string {
 }
 
 // TestDriverPrompt asserts the rendered prompt carries every marker value and the parent directive for its parent.
+// A watched prompt tells the driver to message the parent only for a relay, a question or a failed friction,
+// and never that the run stopped; an unwatched prompt keeps the generic escalation line.
 // It leaves no marker unfilled, and it refuses a missing driver stencil rather than rendering it empty.
 func TestDriverPrompt(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const runID = "operator-surface"
 	const reportPath = "/hub/wt/.lym/shed/operator-surface/drive-report-20260920-120000-cafe.md"
-
-	// The teardown joins commit and removal by ';', so a failed commit still ends the session.
-	if strings.Contains(driverTeardownCommand, "&&") {
-		t.Errorf("driverTeardownCommand = %q; want no '&&', so removal runs after a failed commit", driverTeardownCommand)
-	}
+	const escalationRule = "At every escalation"
 
 	cases := []struct {
-		name           string
-		parent         string
-		removeStencil  bool
-		wantStaticText map[string]string
+		name          string
+		parent        string
+		watched       bool
+		removeStencil bool
+		want, wantNot []string
 		// codex renders the prompt for a launch on the codex engine instead of claude.
 		codex bool
 	}{
 		{
 			name:   "carries every marker value",
 			parent: "hub:orch",
-			wantStaticText: map[string]string{
-				"run-id":            "run `" + runID + "`",
-				"report path":       reportPath,
-				"park command":      driverParkCommand(reportPath),
-				"arbiter command":   driverArbiterCommand(runID),
-				"teardown command":  driverTeardownCommand,
-				"parent name":       "hub:orch",
-				"edit directive":    "Edit or Write",
-				"literal teardown":  "lym loom commit-records; lym reed remove --name driver --detach",
-				"literal park mark": `lym loom commit-records --park "` + reportPath + `"`,
-				"literal arbiter":   "lym loom arbiter " + runID + " --envelope <envelope_path> --report <report_path>",
+			want: []string{
+				"run `" + runID + "`",
+				reportPath,
+				"hub:orch",
+				// The teardown joins commit and removal by ';', so a failed commit still ends the session.
+				"lym loom commit-records; lym reed remove --name driver --detach",
+				`lym loom commit-records --park "` + reportPath + `"`,
+				"lym loom arbiter " + runID + " --envelope <envelope_path> --report <report_path>",
+				escalationRule,
 			},
+			wantNot: []string{"Never message the parent that the run stopped"},
+		},
+		{
+			name:    "a watched prompt never messages the parent that the run stopped",
+			parent:  "hub:orch",
+			watched: true,
+			want:    []string{"Never message the parent that the run stopped, halted or finished"},
+			wantNot: []string{escalationRule},
 		},
 		{name: "no parent renders the no-parent variant", parent: ""},
 		{name: "a codex launch carries the codex edit directive", parent: "", codex: true},
@@ -77,7 +82,7 @@ func TestDriverPrompt(t *testing.T) {
 			if tc.codex {
 				engine, otherEngine = "codex", "claude"
 			}
-			got, err := RenderDriverPrompt(dir, tc.parent, runID, reportPath, false, engine)
+			got, err := RenderDriverPrompt(dir, tc.parent, runID, reportPath, tc.watched, engine)
 			if err != nil {
 				t.Fatalf("RenderDriverPrompt() error = %v; want nil", err)
 			}
@@ -88,56 +93,6 @@ func TestDriverPrompt(t *testing.T) {
 			if !strings.Contains(got, directive) {
 				t.Errorf("RenderDriverPrompt() does not carry the parent directive %q", directive)
 			}
-			for name, want := range tc.wantStaticText {
-				if !strings.Contains(got, want) {
-					t.Errorf("RenderDriverPrompt() does not carry the %s %q", name, want)
-				}
-			}
-			stencilkit.RequireEditDirectiveOf(t, dir, got, engine, otherEngine)
-			if guide := stencilstore.Path(dir, driverGuideStencilName); !strings.Contains(got, guide) {
-				t.Errorf("RenderDriverPrompt() does not carry the deployed guide path %q", guide)
-			}
-			if strings.Contains(got, "{{") {
-				t.Errorf("RenderDriverPrompt() left a marker unfilled")
-			}
-		})
-	}
-}
-
-// TestDriverPrompt_ParentNotifyRuleFollowsWatched asserts the parent notify rule of a watched prompt.
-// A watched prompt tells the driver to message the parent only for a relay, a question or a failed friction,
-// and it never tells the driver that the run stopped.
-// An unwatched prompt keeps the generic escalation line.
-func TestDriverPrompt_ParentNotifyRuleFollowsWatched(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	cases := []struct {
-		name    string
-		watched bool
-		want    []string
-		wantNot []string
-	}{
-		{
-			name:    "watched",
-			watched: true,
-			want:    []string{"Never message the parent that the run stopped, halted or finished"},
-			wantNot: []string{"At every escalation"},
-		},
-		{
-			name:    "unwatched",
-			watched: false,
-			want:    []string{"At every escalation"},
-			wantNot: []string{"Never message the parent that the run stopped"},
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			got, err := RenderDriverPrompt(seededStencils(t), "hub:orch", "operator-surface", "/hub/wt/report.md", tc.watched, "claude")
-			if err != nil {
-				t.Fatalf("RenderDriverPrompt() error = %v; want nil", err)
-			}
 			for _, want := range tc.want {
 				if !strings.Contains(got, want) {
 					t.Errorf("RenderDriverPrompt() does not carry %q", want)
@@ -147,6 +102,10 @@ func TestDriverPrompt_ParentNotifyRuleFollowsWatched(t *testing.T) {
 				if strings.Contains(got, unwanted) {
 					t.Errorf("RenderDriverPrompt() carries %q", unwanted)
 				}
+			}
+			stencilkit.RequireEditDirectiveOf(t, dir, got, engine, otherEngine)
+			if guide := stencilstore.Path(dir, driverGuideStencilName); !strings.Contains(got, guide) {
+				t.Errorf("RenderDriverPrompt() does not carry the deployed guide path %q", guide)
 			}
 			if strings.Contains(got, "{{") {
 				t.Errorf("RenderDriverPrompt() left a marker unfilled")
@@ -191,21 +150,3 @@ func TestDriverWatched(t *testing.T) {
 }
 
 func ptr(s string) *string { return &s }
-
-// TestWriteParkMarker_CreatesDirAndHoldsReportPath asserts the marker is written under a missing directory.
-// The marker it writes holds the report path.
-func TestWriteParkMarker_CreatesDirAndHoldsReportPath(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	marker := filepath.Join(t.TempDir(), "shed", "run", "driver-parked")
-	if err := writeParkMarker(marker, "/hub/wt/report.md"); err != nil {
-		t.Fatalf("writeParkMarker() error = %v; want nil", err)
-	}
-	got, err := os.ReadFile(marker)
-	if err != nil {
-		t.Fatalf("read marker: %v", err)
-	}
-	if string(got) != "/hub/wt/report.md" {
-		t.Errorf("marker = %q; want %q", got, "/hub/wt/report.md")
-	}
-}

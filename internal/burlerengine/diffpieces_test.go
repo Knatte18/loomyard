@@ -244,7 +244,7 @@ func TestEngine_Review_StagesTheDiff(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			root, p := newEngineTestProfile(t)
+			root, p := newTestProfile(t, profileOptions{})
 			p.Diff = tt.diff
 			e := newEngineForTest(t, root, doneReview(approvedReview))
 

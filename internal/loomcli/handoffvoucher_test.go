@@ -1,19 +1,15 @@
 // handoffvoucher_test.go is the untagged suite for the handoff voucher.
 // It tests recordHandoffVoucher and consumeHandoffVoucher directly.
-// It also tests observeEntry's consumption of the voucher into EntryObservation.Vouched.
 // Every test runs against t.TempDir() paths through the production state primitives.
 // It uses no tmux, no git and no real run.
 
 package loomcli
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -25,7 +21,7 @@ func handoffVoucherPaths(t *testing.T) (string, string) {
 	return filepath.Join(dir, "handoff-voucher.json"), filepath.Join(dir, "handoff-voucher.json.lock")
 }
 
-//testtiming:keep pins the voucher matching only on an equal history length and state, a grown history, a changed state or an absent voucher not matching, and the voucher being deleted on every read; the observe-entry test covers only the matching, one-shot case
+//testtiming:keep pins the voucher matching only on an equal history length and state, a grown history, a changed state or an absent voucher not matching, and the voucher being deleted on every read; the step flow reaches the voucher only through the entry observation and asserts no deletion
 func TestConsumeHandoffVoucher(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -99,66 +95,5 @@ func TestConsumeHandoffVoucher(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// TestObserveEntry_ConsumesHandoffVoucherIntoObservation asserts the wiring:
-// a voucher matching the persisted status yields Vouched true.
-// The voucher is one-shot: a second identical observation yields false, because the first consumed it.
-func TestObserveEntry_ConsumesHandoffVoucherIntoObservation(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	dir := t.TempDir()
-	statusPath := filepath.Join(dir, "status.json")
-	statusLockPath := filepath.Join(dir, "status.json.lock")
-	runLockPath := filepath.Join(dir, "run.lock")
-	voucherPath := filepath.Join(dir, "handoff-voucher.json")
-	voucherLockPath := filepath.Join(dir, "handoff-voucher.json.lock")
-
-	history := make([]shedengine.HistoryEntry, 7)
-	for i := range history {
-		history[i] = shedengine.HistoryEntry{Producer: fmt.Sprintf("Row-%d", i), Outcome: shedengine.Done, At: "2026-01-01T00:00:00Z"}
-	}
-	writeStatusFixture(t, statusPath, statusLockPath, shedengine.Status{
-		CurrentProducer: "Plan-Write",
-		State:           shedengine.StateRunning,
-		History:         history,
-		Product:         productJSON(t, loomengine.Status{Slug: "a-task", Parent: "main"}),
-	})
-	recordHandoffVoucher(voucherPath, voucherLockPath, len(history), shedengine.StateRunning)
-
-	first := observeEntry(true, runLockPath, statusPath, statusLockPath, voucherPath, voucherLockPath)
-	if !first.Observed {
-		t.Fatalf("observeEntry first call: Observed = false; want true")
-	}
-	if !first.Vouched {
-		t.Errorf("observeEntry first call: Vouched = false; want true -- a matching voucher must suppress the crash signature")
-	}
-
-	if !reflect.DeepEqual(first.History, history) {
-		t.Errorf("observeEntry first call: History = %v; want every entry %v", first.History, history)
-	}
-	if !first.VoucherFound || first.VoucherHistoryLength != len(history) || first.VoucherState != shedengine.StateRunning {
-		t.Errorf("observeEntry first call: voucher = found %v, %d entries, state %q; want found, %d entries, state %q",
-			first.VoucherFound, first.VoucherHistoryLength, first.VoucherState, len(history), shedengine.StateRunning)
-	}
-
-	second := observeEntry(true, runLockPath, statusPath, statusLockPath, voucherPath, voucherLockPath)
-	if second.Vouched {
-		t.Errorf("observeEntry second call: Vouched = true; want false -- the voucher is one-shot and the first call consumed it")
-	}
-	if second.VoucherFound {
-		t.Errorf("observeEntry second call: VoucherFound = true; want false -- the first call consumed the voucher")
-	}
-
-	recordHandoffVoucher(voucherPath, voucherLockPath, len(history)+2, shedengine.StateBlocked)
-	third := observeEntry(true, runLockPath, statusPath, statusLockPath, voucherPath, voucherLockPath)
-	if third.Vouched {
-		t.Errorf("observeEntry third call: Vouched = true; want false -- the voucher records a different history length and state")
-	}
-	if !third.VoucherFound || third.VoucherHistoryLength != len(history)+2 || third.VoucherState != shedengine.StateBlocked {
-		t.Errorf("observeEntry third call: voucher = found %v, %d entries, state %q; want the mismatching recorded values",
-			third.VoucherFound, third.VoucherHistoryLength, third.VoucherState)
 	}
 }

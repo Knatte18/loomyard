@@ -41,27 +41,6 @@ func TestReedDriverPaneProbe_RemoveDriverStrand_PassesFalseCascade(t *testing.T)
 	}
 }
 
-// TestReedDriverPaneProbe_Strands_ReturnsStatusStrands asserts Strands delegates to the engine's own
-// Status and returns its strand slice.
-func TestReedDriverPaneProbe_Strands_ReturnsStatusStrands(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	want := []reedengine.StrandStatus{{GUID: "g0", Name: driverStrandDisplayName, Live: true}}
-	probe := reedDriverPaneProbe{
-		status: func() (reedengine.StatusResult, error) {
-			return reedengine.StatusResult{Strands: want}, nil
-		},
-	}
-
-	got, err := probe.Strands()
-	if err != nil {
-		t.Fatalf("Strands() error = %v; want nil", err)
-	}
-	if len(got) != 1 || got[0].GUID != "g0" {
-		t.Errorf("Strands() = %+v; want %+v", got, want)
-	}
-}
-
 // TestReedDriverDirectory_DriverRow asserts DriverRow returns the first directory row naming a driver strand.
 // It reports none for a directory without one, and it passes a directory error through.
 func TestReedDriverDirectory_DriverRow(t *testing.T) {

@@ -55,65 +55,79 @@ func rowNoticeFixture(t *testing.T) (*shedengine.Shed, rowNoticePaths, func(hist
 	return shed, paths, writeStatus, calls
 }
 
-// TestWatchRows_TellsParentOncePerVisit covers the notice count over a sequence of calls:
+// TestWatchRows covers the notice count over a sequence of calls:
 // a call within the same visit tells nothing more, and a new verdict or a folded repeat opens a new visit.
-func TestWatchRows_TellsParentOncePerVisit(t *testing.T) {
+// A refused post or an unreadable status never stops the call:
+// the notice goes out before the row's call, a failed post is not retried, and the row's own answer stands.
+// A name that is no row is refused naming it, the recipe and its rows.
+func TestWatchRows(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	shed, paths, writeStatus, calls := rowNoticeFixture(t)
-	var lines []string
-	notify := func(line string) error {
-		lines = append(lines, line)
-		return nil
-	}
-	if err := watchRows(shed, []string{"Drift-Verify"}, "darn", paths, notify); err != nil {
-		t.Fatalf("watchRows = %v; want nil error", err)
-	}
-	darn := []shedengine.HistoryEntry{{Producer: "Darn-Write", Outcome: shedengine.Done}}
-	stuck := shedengine.HistoryEntry{Producer: "Drift-Verify", Outcome: shedengine.Stuck}
-	folded := stuck
-	folded.Repeats = 1
-	steps := []struct {
-		name      string
-		row       int
-		history   []shedengine.HistoryEntry
-		wantLines int
-	}{
-		{"FirstCallOfTheRow", 1, darn, 1},
-		{"CallAfterAYield", 1, darn, 1},
-		{"UnwatchedRow", 0, darn, 1},
-		{"CallAfterANewVerdict", 1, append(darn, stuck), 2},
-		{"CallAfterAFoldedRepeat", 1, append(darn, folded), 3},
-	}
-	for i, step := range steps {
-		writeStatus(step.history)
-		if _, _, err := shed.Producers[step.row].Producer.Call(context.Background()); err != nil {
-			t.Fatalf("%s: Call = %v; want nil error", step.name, err)
-		}
-		if len(lines) != step.wantLines {
-			t.Errorf("%s: notices = %d; want %d", step.name, len(lines), step.wantLines)
-		}
-		if *calls != i+1 {
-			t.Errorf("%s: producer calls = %d; want %d", step.name, *calls, i+1)
-		}
-	}
-	const prefix = "[row reached] the run reached Drift-Verify "
-	if len(lines) == 0 {
-		t.Fatal("notices = none; want at least one")
-	}
-	for _, line := range lines {
-		if !strings.HasPrefix(line, prefix) {
-			t.Errorf("notice = %q; want it to open %q", line, prefix)
-		}
-	}
-}
 
-// TestWatchRows_NoticeNeverStopsTheCall covers a refused post and an unreadable status:
-// the notice goes out before the row's call, and a failed post is not retried.
-// The row's own outcome, pointer and error stand.
-func TestWatchRows_NoticeNeverStopsTheCall(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+	t.Run("TellsParentOncePerVisit", func(t *testing.T) {
+		t.Parallel()
+		shed, paths, writeStatus, calls := rowNoticeFixture(t)
+		var lines []string
+		notify := func(line string) error {
+			lines = append(lines, line)
+			return nil
+		}
+		if err := watchRows(shed, []string{"Drift-Verify"}, "darn", paths, notify); err != nil {
+			t.Fatalf("watchRows = %v; want nil error", err)
+		}
+		darn := []shedengine.HistoryEntry{{Producer: "Darn-Write", Outcome: shedengine.Done}}
+		stuck := shedengine.HistoryEntry{Producer: "Drift-Verify", Outcome: shedengine.Stuck}
+		folded := stuck
+		folded.Repeats = 1
+		steps := []struct {
+			name      string
+			row       int
+			history   []shedengine.HistoryEntry
+			wantLines int
+		}{
+			{"FirstCallOfTheRow", 1, darn, 1},
+			{"CallAfterAYield", 1, darn, 1},
+			{"UnwatchedRow", 0, darn, 1},
+			{"CallAfterANewVerdict", 1, append(darn, stuck), 2},
+			{"CallAfterAFoldedRepeat", 1, append(darn, folded), 3},
+		}
+		for i, step := range steps {
+			writeStatus(step.history)
+			if _, _, err := shed.Producers[step.row].Producer.Call(context.Background()); err != nil {
+				t.Fatalf("%s: Call = %v; want nil error", step.name, err)
+			}
+			if len(lines) != step.wantLines {
+				t.Errorf("%s: notices = %d; want %d", step.name, len(lines), step.wantLines)
+			}
+			if *calls != i+1 {
+				t.Errorf("%s: producer calls = %d; want %d", step.name, *calls, i+1)
+			}
+		}
+		const prefix = "[row reached] the run reached Drift-Verify "
+		if len(lines) == 0 {
+			t.Fatal("notices = none; want at least one")
+		}
+		for _, line := range lines {
+			if !strings.HasPrefix(line, prefix) {
+				t.Errorf("notice = %q; want it to open %q", line, prefix)
+			}
+		}
+	})
+
+	t.Run("UnknownRowNamesTheRecipeRows", func(t *testing.T) {
+		t.Parallel()
+		shed, paths, _, _ := rowNoticeFixture(t)
+		err := watchRows(shed, []string{"Drift-Verify", "Drift-Judge"}, "darn", paths, func(string) error { return nil })
+		if err == nil {
+			t.Fatal("watchRows = nil; want a refusal")
+		}
+		for _, want := range []string{`"loom.notify_parent_on"`, `"Drift-Judge"`, "darn recipe", "way forward", "Darn-Write, Drift-Verify"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("watchRows error = %q; want it to contain %q", err, want)
+			}
+		}
+	})
+
 	tests := []struct {
 		name          string
 		statusPresent bool
@@ -123,7 +137,7 @@ func TestWatchRows_NoticeNeverStopsTheCall(t *testing.T) {
 		{"MissingStatus", false, 0},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+		t.Run("NoticeNeverStopsTheCall/"+tt.name, func(t *testing.T) {
 			t.Parallel()
 			shed, paths, writeStatus, calls := rowNoticeFixture(t)
 			wantPath := "artifact.md"
@@ -237,21 +251,5 @@ func TestNewShed_WrapsTheRowsNotifyParentOnNames(t *testing.T) {
 				t.Errorf("wrapped rows = %d; want %d", wrapped, wantWrapped)
 			}
 		})
-	}
-}
-
-// TestWatchRows_UnknownRowNamesTheRecipeRows covers a name that is no row: the refusal names it, the recipe and its rows.
-func TestWatchRows_UnknownRowNamesTheRecipeRows(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	shed, paths, _, _ := rowNoticeFixture(t)
-	err := watchRows(shed, []string{"Drift-Verify", "Drift-Judge"}, "darn", paths, func(string) error { return nil })
-	if err == nil {
-		t.Fatal("watchRows = nil; want a refusal")
-	}
-	for _, want := range []string{`"loom.notify_parent_on"`, `"Drift-Judge"`, "darn recipe", "way forward", "Darn-Write, Drift-Verify"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("watchRows error = %q; want it to contain %q", err, want)
-		}
 	}
 }

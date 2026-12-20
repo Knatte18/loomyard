@@ -8,7 +8,6 @@
 package burlerengine
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -339,55 +338,48 @@ func (e *Engine) ResumeFix(p Profile, opts RunOpts, digest string, live LiveHalf
 }
 
 // concludeFix turns the seats answer, the fixer's result and the run error into the fix half's one result.
-// A seat that could not be stopped returns ErrHalfNotStopped wrapped around the run error.
-// A fixer that never started is reported as died, with NotStarted set and no error.
-// A twill fixer whose engine lacks fork support returns a refusal that names the model key and the fan key.
-// A done fixer of a twill round is audited first.
-// A fork violation is returned as an error whether or not the gate passed.
-// A done fixer whose gate failed returns its Gate with a nil error.
-// A done fixer with a passing or absent gate is accepted only when the review file still hashes to digest;
-// otherwise it is ErrReviewChanged.
+// It reads and classifies them, and acts on what concludeHalf decides, which holds the precedence of the endings.
+// The accepted review is checked against digest.
 func (e *Engine) concludeFix(p *Profile, opts RunOpts, digest string, seats seatengine.Result, runErr error) (FixResult, error) {
 	fixer := seats.Chair
-	base := FixResult{Outcome: fixer.Outcome, FixerReportPath: p.FixerReportPath, Fix: halfOf(fixer, "", "")}
-	if p.FixFan != "" {
-		base.Lenses = lensNames(p.fixLenses)
-	}
-	switch {
-	case runErr == nil:
-	case errors.Is(runErr, seatengine.ErrSeatNotStopped):
-		return base, fmt.Errorf("%w: %w", ErrHalfNotStopped, runErr)
-	case errors.Is(runErr, shuttleengine.ErrNotStarted) && !errors.Is(runErr, shuttleengine.ErrSetupScreen):
+	facts := factsOfRun(fixer, runErr)
+	facts.Fix, facts.FixFan, facts.LensCount = true, p.FixFan != "", len(p.fixLenses)
+	decided := concludeHalf(facts)
+	switch decided.Shape {
+	case shapeNotStarted:
 		return FixResult{Outcome: shuttleengine.OutcomeDied, FixerReportPath: p.FixerReportPath, Fix: Half{StartError: runErr.Error()}, NotStarted: true}, nil
-	case p.FixFan != "" && errors.Is(runErr, shuttleengine.ErrRequirementsUnmet):
-		return FixResult{}, twillEngineRefusal(opts, runErr)
-	default:
-		return FixResult{}, fmt.Errorf("burler: shuttle run: %w", runErr)
+	case shapeEmpty:
+		if decided.TwillRefusal {
+			return FixResult{}, twillEngineRefusal(opts, runErr)
+		}
+		return FixResult{}, decided.Err
 	}
 
-	logger.Info("burler: fix joined", "round", opts.Round, "fixOutcome", fixer.Outcome)
-
-	if fixer.Outcome != shuttleengine.OutcomeDone {
-		return base, nil
+	if runErr == nil {
+		logger.Info("burler: fix joined", "round", opts.Round, "fixOutcome", fixer.Outcome)
 	}
-	base.Gate = fixer.Gate
+
+	result := FixResult{Outcome: fixer.Outcome, FixerReportPath: p.FixerReportPath, Fix: halfOf(fixer, "", "")}
 	if p.FixFan != "" {
-		warnings, forks, err := auditFixRound(fixer.ForkAudit, len(p.fixLenses))
-		for _, warning := range warnings {
+		result.Lenses = lensNames(p.fixLenses)
+	}
+	if decided.Shape == shapeFull {
+		result.Gate = fixer.Gate
+	}
+	if decided.AuditRan {
+		for _, warning := range decided.Warnings {
 			logger.Warn("burler: "+warning, "round", opts.Round)
 		}
-		base.Forks, base.Warnings = forks, warnings
-		if err != nil {
-			return base, err
+		result.Forks, result.Warnings = decided.Forks, decided.Warnings
+	}
+	for _, read := range decided.Reads {
+		if read == readAcceptedReview {
+			if _, err := acceptedReview(p, digest); err != nil {
+				return result, err
+			}
 		}
 	}
-	if base.Gate != nil && !base.Gate.Passed {
-		return base, nil
-	}
-	if _, err := acceptedReview(p, digest); err != nil {
-		return base, err
-	}
-	return base, nil
+	return result, decided.Err
 }
 
 // lensNames returns the names of resolved in order.

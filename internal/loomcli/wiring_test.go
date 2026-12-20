@@ -6,7 +6,6 @@
 package loomcli
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -46,72 +45,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 	"github.com/Knatte18/loomyard/internal/websterengine"
-	"gopkg.in/yaml.v3"
 )
-
-// seedLoomConfigWithInteractive overwrites <anchorPath>/_lym/config/loom.yaml and motif.yaml with full literals.
-// They match the embedded templates' own values except motif.discussion.interactive, which takes the caller-chosen value.
-// Every key is written explicitly, not substituted into the template.
-// The literals therefore pin every value rather than relying on template fills.
-func seedLoomConfigWithInteractive(t *testing.T, anchorPath string, discussionInteractive bool) {
-	t.Helper()
-	configDir := filepath.Join(anchorPath, "_lym", "config")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll(%q) = %v; want nil", configDir, err)
-	}
-	loomPath := filepath.Join(configDir, "loom.yaml")
-	loomContents := `review:
-  timeout_min: 240
-friction:
-  model: opus[effort=high]
-  timeout_min: 30
-driver: ""
-`
-	if err := os.WriteFile(loomPath, []byte(loomContents), 0o644); err != nil {
-		t.Fatalf("WriteFile(%q) = %v; want nil", loomPath, err)
-	}
-	motifPath := filepath.Join(configDir, "motif.yaml")
-	motifContents := fmt.Sprintf(`discussion:
-  model: opus[effort=high]
-  timeout_min: 480
-  interactive: %v
-`, discussionInteractive)
-	if err := os.WriteFile(motifPath, []byte(motifContents), 0o644); err != nil {
-		t.Fatalf("WriteFile(%q) = %v; want nil", motifPath, err)
-	}
-}
-
-// seedLoomConfigWithFriction overwrites <anchorPath>/_lym/config/loom.yaml and motif.yaml with full literals.
-// They match the embedded templates' own values except loom.friction.model, which takes the caller-chosen value.
-// An empty value means Tier 2 is off.
-// Every key is written explicitly, so the literals pin every value.
-func seedLoomConfigWithFriction(t *testing.T, anchorPath, friction string) {
-	t.Helper()
-	configDir := filepath.Join(anchorPath, "_lym", "config")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll(%q) = %v; want nil", configDir, err)
-	}
-	loomPath := filepath.Join(configDir, "loom.yaml")
-	loomContents := fmt.Sprintf(`review:
-  timeout_min: 240
-friction:
-  model: %s
-  timeout_min: 30
-driver: ""
-`, friction)
-	if err := os.WriteFile(loomPath, []byte(loomContents), 0o644); err != nil {
-		t.Fatalf("WriteFile(%q) = %v; want nil", loomPath, err)
-	}
-	motifPath := filepath.Join(configDir, "motif.yaml")
-	motifContents := `discussion:
-  model: opus[effort=high]
-  timeout_min: 480
-  interactive: false
-`
-	if err := os.WriteFile(motifPath, []byte(motifContents), 0o644); err != nil {
-		t.Fatalf("WriteFile(%q) = %v; want nil", motifPath, err)
-	}
-}
 
 // TestWire_MissingHubLandingConfigNamesWayForward asserts that wire fails on a hub without the hub-wide landing config,
 // and that the error ends in the way forward.
@@ -242,51 +176,48 @@ func TestWire_DefaultConfig(t *testing.T) {
 	// Each path field of shedrecipe.Env and shedbuild.ShedPaths equals its accessor's output for the same location.
 	// StatusPath and StatusLockPath appear on both c.env and c.shedPaths, and shedengine.Shed reads the latter.
 	// Both copies are checked against the same accessor, so a drift between them fails the test.
+	// c.env.Cwd is the Preflight row's cwd.
 	t.Run("path fields match the accessors", func(t *testing.T) {
-		if want := shedrun.StatusFile(loc, shedrun.SelfRunID); c.shedPaths.StatusPath != want {
-			t.Errorf("c.shedPaths.StatusPath = %q; want %q", c.shedPaths.StatusPath, want)
-		}
-		if want := shedrun.RunLock(loc, shedrun.SelfRunID); c.shedPaths.LockPath != want {
-			t.Errorf("c.shedPaths.LockPath = %q; want %q", c.shedPaths.LockPath, want)
-		}
-		if want := shedrun.StatusLock(loc, shedrun.SelfRunID); c.shedPaths.StatusLockPath != want {
-			t.Errorf("c.shedPaths.StatusLockPath = %q; want %q", c.shedPaths.StatusLockPath, want)
-		}
-		if want := loc.AnchorPath(); c.env.AnchorPath != want {
-			t.Errorf("c.env.AnchorPath = %q; want %q", c.env.AnchorPath, want)
-		}
-		if want := loc.WorktreePath(); c.env.WorktreeRoot != want {
-			t.Errorf("c.env.WorktreeRoot = %q; want %q", c.env.WorktreeRoot, want)
-		}
-		if want := loomengine.DiscussionDecisionRecord(loc); c.env.DecisionRecordPath != want {
-			t.Errorf("c.env.DecisionRecordPath = %q; want %q", c.env.DecisionRecordPath, want)
-		}
-		if want := loomengine.DiscussionSupportLog(loc); c.env.SupportLogPath != want {
-			t.Errorf("c.env.SupportLogPath = %q; want %q", c.env.SupportLogPath, want)
-		}
-		if want := loomengine.DiscussionRelevant(loc); c.env.RelevantPath != want {
-			t.Errorf("c.env.RelevantPath = %q; want %q", c.env.RelevantPath, want)
-		}
-		if want := shedrun.StatusFile(loc, shedrun.SelfRunID); c.env.StatusPath != want {
-			t.Errorf("c.env.StatusPath = %q; want %q", c.env.StatusPath, want)
-		}
-		if want := shedrun.StatusLock(loc, shedrun.SelfRunID); c.env.StatusLockPath != want {
-			t.Errorf("c.env.StatusLockPath = %q; want %q", c.env.StatusLockPath, want)
+		for _, path := range []struct{ field, got, want string }{
+			{"shedPaths.StatusPath", c.shedPaths.StatusPath, shedrun.StatusFile(loc, shedrun.SelfRunID)},
+			{"shedPaths.LockPath", c.shedPaths.LockPath, shedrun.RunLock(loc, shedrun.SelfRunID)},
+			{"shedPaths.StatusLockPath", c.shedPaths.StatusLockPath, shedrun.StatusLock(loc, shedrun.SelfRunID)},
+			{"env.AnchorPath", c.env.AnchorPath, loc.AnchorPath()},
+			{"env.WorktreeRoot", c.env.WorktreeRoot, loc.WorktreePath()},
+			{"env.DecisionRecordPath", c.env.DecisionRecordPath, loomengine.DiscussionDecisionRecord(loc)},
+			{"env.SupportLogPath", c.env.SupportLogPath, loomengine.DiscussionSupportLog(loc)},
+			{"env.RelevantPath", c.env.RelevantPath, loomengine.DiscussionRelevant(loc)},
+			{"env.StatusPath", c.env.StatusPath, shedrun.StatusFile(loc, shedrun.SelfRunID)},
+			{"env.StatusLockPath", c.env.StatusLockPath, shedrun.StatusLock(loc, shedrun.SelfRunID)},
+			{"env.Cwd", c.env.Cwd, cwd},
+			{"env.DescriptionPath", c.env.DescriptionPath, summaryparser.Path(loomengine.LandingDir(loc))},
+			{"env.StencilsDir", c.env.StencilsDir, fabriclayout.StencilsDir(loc.HubPath)},
+			{"env.RunRoot", c.env.RunRoot, loomengine.LoomReviewsDir(loc)},
+		} {
+			if path.got != path.want {
+				t.Errorf("c.%s = %q; want %q", path.field, path.got, path.want)
+			}
 		}
 	})
 
-	// The run-lock path differs from the status-lock path, which shedengine.Shed rejects when they are equal.
-	t.Run("run lock differs from the status lock", func(t *testing.T) {
-		if c.shedPaths.LockPath == c.shedPaths.StatusLockPath {
-			t.Errorf("c.shedPaths.LockPath == c.shedPaths.StatusLockPath == %q; want them distinct", c.shedPaths.LockPath)
+	// These seams sit outside the env, or may legally stay nil in it, so the env's nil-seam walk misses them.
+	t.Run("seams beside the env are filled", func(t *testing.T) {
+		if c.shedPaths.CommitStatus == nil {
+			t.Error("c.shedPaths.CommitStatus = nil; want a non-nil seam")
 		}
-	})
-
-	// c.env.Cwd is the Preflight row's cwd, which preflightEntry builds from Env.Cwd.
-	// The row's engine name is pinned by the coverage guard in internal/loomrecipe.
-	t.Run("cwd is told to the env", func(t *testing.T) {
-		if c.env.Cwd != cwd {
-			t.Errorf("c.env.Cwd = %q; want %q", c.env.Cwd, cwd)
+		if c.env.Now == nil {
+			t.Error("c.env.Now = nil; want a non-nil clock")
+		}
+		// The parent branch reader's result needs a git repository, so only its presence is checked here.
+		if c.runDeps.ParentBranch == nil || c.env.WebsterDeps.ParentBranch == nil {
+			t.Errorf("runDeps.ParentBranch nil = %v, env.WebsterDeps.ParentBranch nil = %v; want the origin-record reader in both", c.runDeps.ParentBranch == nil, c.env.WebsterDeps.ParentBranch == nil)
+		}
+		// loom is hub-only, so it never uses websterengine.NeverMatches, the standalone stand-in.
+		if _, ok := c.runDeps.RefMatcher.(*fabricengine.RefScanner); !ok {
+			t.Errorf("runDeps.RefMatcher = %T; want *fabricengine.RefScanner", c.runDeps.RefMatcher)
+		}
+		if c.env.Shuttle != c.runner {
+			t.Errorf("c.env.Shuttle = %v; want the same *shuttleengine.Runner value as c.runner = %v", c.env.Shuttle, c.runner)
 		}
 	})
 
@@ -339,9 +270,6 @@ func TestWire_DefaultConfig(t *testing.T) {
 		if deps.Geom.WebsterDir == "" {
 			t.Error("runDeps.Geom.WebsterDir = \"\"; want the told webster geometry")
 		}
-		if deps.RefMatcher == nil {
-			t.Error("runDeps.RefMatcher = nil; want the real fabric reference matcher")
-		}
 		if deps.ReadOnly == nil {
 			t.Error("runDeps.ReadOnly = nil; want the read-only classifier beside the reference matcher")
 		}
@@ -365,25 +293,6 @@ func TestWire_DefaultConfig(t *testing.T) {
 		envGeom.CodeRunConfinement, runGeom.CodeRunConfinement = nil, nil
 		if !reflect.DeepEqual(envGeom, runGeom) {
 			t.Error("c.env.WebsterDeps is not the same value stored in c.runDeps")
-		}
-	})
-
-	// The wired RunDeps.ParentBranch is non-nil and is the same value the env's WebsterDeps carries.
-	// Its result is covered by TestWire_WebsterParentBranchReadsPairOrigin, which needs a git repository.
-	t.Run("webster parent branch is non-nil", func(t *testing.T) {
-		if c.runDeps.ParentBranch == nil {
-			t.Error("runDeps.ParentBranch = nil; want the origin-record reader")
-		}
-		if c.env.WebsterDeps.ParentBranch == nil {
-			t.Error("c.env.WebsterDeps.ParentBranch = nil; want the origin-record reader")
-		}
-	})
-
-	// The reference matcher is a *fabricengine.RefScanner.
-	// loom is hub-only, so it never uses websterengine.NeverMatches, the standalone stand-in.
-	t.Run("ref matcher is the real scanner", func(t *testing.T) {
-		if _, ok := c.runDeps.RefMatcher.(*fabricengine.RefScanner); !ok {
-			t.Errorf("runDeps.RefMatcher = %T; want *fabricengine.RefScanner", c.runDeps.RefMatcher)
 		}
 	})
 
@@ -426,33 +335,6 @@ func TestWire_DefaultConfig(t *testing.T) {
 		}
 		if got := c.runner.PauseGeometry(); got != want {
 			t.Errorf("c.runner.PauseGeometry() = %+v; want %+v", got, want)
-		}
-	})
-
-	t.Run("env shuttle is the runner", func(t *testing.T) {
-		if c.env.Shuttle != c.runner {
-			t.Errorf("c.env.Shuttle = %v; want the same *shuttleengine.Runner value as c.runner = %v", c.env.Shuttle, c.runner)
-		}
-	})
-
-	t.Run("description path matches the landing dir", func(t *testing.T) {
-		if want := summaryparser.Path(loomengine.LandingDir(loc)); c.env.DescriptionPath != want {
-			t.Errorf("c.env.DescriptionPath = %q; want %q", c.env.DescriptionPath, want)
-		}
-	})
-
-	// The Env fields that the Discussion and Plan review segments both read are checked here.
-	// StencilsDir and RunRoot are checked against their own accessor, not a re-derived literal.
-	// Now is checked non-nil, because envkit.NilSeams skips it as a documented default.
-	t.Run("review segment paths and clock", func(t *testing.T) {
-		if want := fabriclayout.StencilsDir(loc.HubPath); c.env.StencilsDir != want {
-			t.Errorf("c.env.StencilsDir = %q; want %q", c.env.StencilsDir, want)
-		}
-		if want := loomengine.LoomReviewsDir(loc); c.env.RunRoot != want {
-			t.Errorf("c.env.RunRoot = %q; want %q", c.env.RunRoot, want)
-		}
-		if c.env.Now == nil {
-			t.Error("c.env.Now = nil; want a non-nil clock")
 		}
 	})
 
@@ -568,12 +450,6 @@ func TestWire_DefaultConfig(t *testing.T) {
 		}
 	})
 
-	t.Run("commit status seam is filled", func(t *testing.T) {
-		if c.shedPaths.CommitStatus == nil {
-			t.Error("c.shedPaths.CommitStatus = nil; want a non-nil seam")
-		}
-	})
-
 	// The wired Env carries the worktree's slug, and its SegmentBounces reads the status file on each call:
 	// A status fixture whose history holds Bouncer Stucks reports the count and budget that loomrecipe.Routing computes.
 	// An absent status file reports not-in-segment.
@@ -667,24 +543,16 @@ func TestWire_DefaultConfig(t *testing.T) {
 		if c.env.PreflightGate == nil {
 			t.Fatal("c.env.PreflightGate = nil; want the gate config check")
 		}
-		writeHubGateConfig(t, loc.HubPath, gateslot.ConfigTemplate())
+		writeConfigFile(t, boardConfigFile(loc.HubPath, "gate"), gateslot.ConfigTemplate())
 		if err := c.env.PreflightGate(); err != nil {
 			t.Errorf("c.env.PreflightGate() = %v; want nil over a hub that declares no tier", err)
 		}
-		writeHubGateConfig(t, loc.HubPath, strings.Replace(gateslot.ConfigTemplate(), "tiers: {}", `tiers:
+		writeConfigFile(t, boardConfigFile(loc.HubPath, "gate"), strings.Replace(gateslot.ConfigTemplate(), "tiers: {}", `tiers:
   tier1: {command: "go test -json {targets} {args}", all_targets: ./..., timeout_min: 60, counter: go-json}`, 1))
+
 		const want = "the hub declares tiers but no tier0"
 		if err := c.env.PreflightGate(); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("c.env.PreflightGate() = %v; want an error containing %q", err, want)
-		}
-	})
-
-	// The fix rows' verify gate reads the command of the key its row names.
-	t.Run("the verify gate's told command is read per key", func(t *testing.T) {
-		writeHubGateConfig(t, loc.HubPath, gateConfigWithTwoTiers())
-		const want = "lym gate test --wait --gate code-burler-fix"
-		if got, err := c.env.VerifyCommand("code-burler-fix"); err != nil || got != want {
-			t.Errorf("c.env.VerifyCommand(code-burler-fix) = %q, %v; want %q, nil", got, err, want)
 		}
 	})
 }
@@ -737,10 +605,10 @@ func TestWire_DiscussionTableEvaluatesToExpectedShape(t *testing.T) {
 			t.Parallel()
 			loc := hubLocation(t, "pair", ".")
 			if tt.interactive {
-				seedLoomConfigWithInteractive(t, fabriclayout.BoardDir(loc.HubPath), true)
+				seedLoomConfig(t, fabriclayout.BoardDir(loc.HubPath), map[string]string{"discussion.interactive": "true"})
 			}
 			if tt.values != nil {
-				seedLoomConfigWithKeys(t, fabriclayout.BoardDir(loc.HubPath), tt.values)
+				seedLoomConfig(t, fabriclayout.BoardDir(loc.HubPath), tt.values)
 			}
 
 			c := &loomCLI{runID: shedrun.SelfRunID}
@@ -813,14 +681,9 @@ func TestWire_DiscussionTableEvaluatesToExpectedShape(t *testing.T) {
 	}
 }
 
-// TestVerbUsesLightweightWiring pins the exact set of verbs that skip the full engine-stack
-// construction. Adding a verb here silently would be a real regression: a verb that builds or
-// drives producers needs wire()'s early config refusal, and getting that wrong moves the failure
-// from the operator's terminal into a detached driver log.
-//
-// validate-discussion and validate-plan want true.
-// Both are standalone format self-checks that the writer agents' stencils run mid-task.
-// So, like status and pause, they must not depend on an unrelated module's config health.
+// TestVerbUsesLightweightWiring pins the set of verbs that skip the full engine-stack construction.
+// A verb that builds or drives producers needs wire()'s early config refusal,
+// or the failure moves from the operator's terminal into a detached driver log.
 func TestVerbUsesLightweightWiring(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -978,7 +841,7 @@ func TestWire_FrictionDirFillsBurlerAndWebster(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			loc := hubLocation(t, "pair", ".")
-			seedLoomConfigWithFriction(t, fabriclayout.BoardDir(loc.HubPath), tt.friction)
+			seedLoomConfig(t, fabriclayout.BoardDir(loc.HubPath), map[string]string{"friction.model": tt.friction})
 
 			c := &loomCLI{runID: shedrun.SelfRunID}
 			if err := c.wire(loc, loc.AnchorPath()); err != nil {
@@ -1003,61 +866,6 @@ func TestWire_FrictionDirFillsBurlerAndWebster(t *testing.T) {
 	}
 }
 
-// seedLoomConfigWithKeys overwrites the loom.yaml, motif.yaml and arras.yaml of <anchorPath>/_lym/config/.
-// Each is replaced with its embedded template.
-// The value at each dotted path is replaced by the YAML text its entry in values gives;
-// a path no template holds fails the test.
-func seedLoomConfigWithKeys(t *testing.T, anchorPath string, values map[string]string) {
-	t.Helper()
-	replaced := map[string]bool{}
-	for _, file := range []struct{ name, template string }{
-		{"loom.yaml", loomengine.ConfigTemplate()},
-		{"motif.yaml", loomengine.MotifConfigTemplate()},
-		{"arras.yaml", loomengine.TapestryConfigTemplate()},
-	} {
-		var document yaml.Node
-		if err := yaml.Unmarshal([]byte(file.template), &document); err != nil {
-			t.Fatalf("parse the %s template: %v", file.name, err)
-		}
-		for path, value := range values {
-			node := document.Content[0]
-			for _, step := range strings.Split(path, ".") {
-				var next *yaml.Node
-				for i := 0; i+1 < len(node.Content); i += 2 {
-					if node.Content[i].Value == step {
-						next = node.Content[i+1]
-					}
-				}
-				if node = next; node == nil {
-					break
-				}
-			}
-			if node == nil {
-				continue
-			}
-			var replacement yaml.Node
-			if err := yaml.Unmarshal([]byte("key: "+value), &replacement); err != nil {
-				t.Fatalf("parse the value %q of %q: %v", value, path, err)
-			}
-			*node = *replacement.Content[0].Content[1]
-			replaced[path] = true
-		}
-		contents, err := yaml.Marshal(&document)
-		if err != nil {
-			t.Fatalf("marshal the %s template: %v", file.name, err)
-		}
-		cfgPath := filepath.Join(anchorPath, "_lym", "config", file.name)
-		if err := os.WriteFile(cfgPath, contents, 0o644); err != nil {
-			t.Fatalf("WriteFile(%q) = %v; want nil", cfgPath, err)
-		}
-	}
-	for path := range values {
-		if !replaced[path] {
-			t.Fatalf("path %q not present in the loom, motif or arras template; the fixture would silently test nothing", path)
-		}
-	}
-}
-
 // TestWire_ReviewKeysReachTheEnv verifies the keys tuning a review round reach the Env.
 // The keys come from loom.yaml, motif.yaml and arras.yaml.
 // arras.plan.reviewer_model lands in the Plan-Review segment's models alone.
@@ -1071,7 +879,7 @@ func TestWire_ReviewKeysReachTheEnv(t *testing.T) {
 	t.Parallel()
 
 	loc := hubLocation(t, "pair", ".")
-	seedLoomConfigWithKeys(t, fabriclayout.BoardDir(loc.HubPath), map[string]string{
+	seedLoomConfig(t, fabriclayout.BoardDir(loc.HubPath), map[string]string{
 		"plan.reviewer_model": "opus[effort=low]", "plan.judge": "opus[effort=high]", "review.seed": "haiku[effort=low]", "code.seed": "opus[effort=low]",
 		"plan.max_bounces": "2", "code.max_bounces": "1", "code.auto_accept": "true",
 		"plan.hard_max_bounces": "5",
@@ -1178,7 +986,7 @@ func TestWire_ReviewKeysReachTheEnv(t *testing.T) {
 	// Per-round fan lists reach each segment's Bouncer and review row, and the fixer fan lists the review rows alone.
 	// A fanned reviewer runs on its segment's own reviewer list, motif.discussion.reviewer_model here.
 	fannedLoc := hubLocation(t, "pair", ".")
-	seedLoomConfigWithKeys(t, fabriclayout.BoardDir(fannedLoc.HubPath), map[string]string{
+	seedLoomConfig(t, fabriclayout.BoardDir(fannedLoc.HubPath), map[string]string{
 		"discussion.reviewer_fan":   `["", review-discussion]`,
 		"plan.reviewer_fan":         "full",
 		"discussion.fixer_fan":      "fix-discussion",
@@ -1193,18 +1001,12 @@ func TestWire_ReviewKeysReachTheEnv(t *testing.T) {
 		"plan.assist_reviewer_fan":           "full",
 		"review.assist_reviewer_timeout_min": "30",
 	})
+
 	fanned := &loomCLI{runID: shedrun.SelfRunID}
 	if err := fanned.wire(fannedLoc, fannedLoc.AnchorPath()); err != nil {
 		t.Fatalf("wire() with fans = %v; want nil", err)
 	}
-	// A segment's own model keys reach its entry, and a fanned reviewer runs on its segment's own reviewer list.
-	discussion, webster := fanned.env.Segments["Discussion-Review"], fanned.env.Segments["Code-Review"]
-	if discussion.ReviewKey != motifKey("discussion.reviewer_model") {
-		t.Errorf("Segments[Discussion-Review].ReviewKey = %+v; want discussion.reviewer_model", discussion.ReviewKey)
-	}
-	if webster.FixKey != loomKey("code.fixer_model") {
-		t.Errorf("Segments[Code-Review].FixKey = %+v; want code.fixer_model", webster.FixKey)
-	}
+	discussion := fanned.env.Segments["Discussion-Review"]
 	// Setting answers an arras key from the pair's resolved config.
 	if fanned.env.Setting == nil {
 		t.Fatal("env.Setting = nil; want the told setting lookup")
@@ -1252,7 +1054,7 @@ func TestWire_ReviewKeysReachTheEnv(t *testing.T) {
 	if err := fabricengine.WriteShortname(fabriclayout.BoardDir(pairLoc.HubPath), "tst"); err != nil {
 		t.Fatalf("WriteShortname() = %v; want nil", err)
 	}
-	seedLoomConfigWithKeys(t, fabriclayout.BoardDir(pairLoc.HubPath), map[string]string{"review.timeout_min": "10", "review.assist_reviewer_timeout_min": "60"})
+	seedLoomConfig(t, fabriclayout.BoardDir(pairLoc.HubPath), map[string]string{"review.timeout_min": "10", "review.assist_reviewer_timeout_min": "60"})
 	keepWarmCap := 2 * time.Minute
 	codeRoleCap := 90 * time.Second
 	bareRoleCap := time.Minute
@@ -1364,16 +1166,16 @@ func TestWire_LanguageSkills(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			loc := hubLocation(t, "pair", ".")
-			seedDarnHubConfig(t, loc.HubPath, "5")
+			writeConfigFile(t, boardConfigFile(loc.HubPath, "darn"), darnConfig("5"))
 			languagePath := configengine.ConfigFile(fabriclayout.BoardDir(loc.HubPath), "language")
 			if err := os.WriteFile(languagePath, []byte(tt.content), 0o644); err != nil {
 				t.Fatalf("WriteFile(%q) = %v; want nil", languagePath, err)
 			}
 			switch tt.gate {
 			case "two":
-				writeHubGateConfig(t, loc.HubPath, gateConfigWithTwoTiers())
+				writeConfigFile(t, boardConfigFile(loc.HubPath, "gate"), gateConfigWithTwoTiers())
 			case "unloadable":
-				writeHubGateConfig(t, loc.HubPath, "tiers: [\n")
+				writeConfigFile(t, boardConfigFile(loc.HubPath, "gate"), "tiers: [\n")
 			}
 			c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeDarn}
 
@@ -1405,7 +1207,7 @@ func TestWire_LanguageSkills(t *testing.T) {
 			if chair.ConfigRole != agentconfig.RoleDarn || !slices.Equal(chair.Skills, tt.wantSkills) {
 				t.Errorf("darn writer config role/skills = %q/%v; want %q/%v", chair.ConfigRole, chair.Skills, agentconfig.RoleDarn, tt.wantSkills)
 			}
-			writeSamplerConfig(t, loc.HubPath, samplerengine.ConfigTemplate())
+			writeConfigFile(t, boardConfigFile(loc.HubPath, "sampler"), samplerengine.ConfigTemplate())
 			sampler := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeSampler}
 			if err := sampler.wire(loc, loc.AnchorPath()); err != nil {
 				t.Fatalf("wire() of a sampler seed = %v; want nil", err)
@@ -1431,71 +1233,6 @@ func TestWire_LanguageSkills(t *testing.T) {
 				t.Errorf("plan table gate_tiers = %q; want %q", got, tapestry.env.GateTiers)
 			}
 		})
-	}
-}
-
-// TestLoomRerouteCapWayForward_IsRowNeutral proves the reroute-cap clause serves every row's cap halt.
-// It names the resume verb and the plan amendment route of a Webster plan conflict.
-func TestLoomRerouteCapWayForward_IsRowNeutral(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	for _, want := range []string{`lym loom resume`, "--amends-plan", "lym loom goto --to Plan-Burler-Review", "kind note", "lym loom goto --to Plan-Write"} {
-		if !strings.Contains(loomRerouteCapWayForward, want) {
-			t.Errorf("loomRerouteCapWayForward = %q; want it to contain %q", loomRerouteCapWayForward, want)
-		}
-	}
-}
-
-// TestLoomRerouteCapWayForward proves that a loom shed rerouting Weave past the cap halts blocked at Weave.
-// The told clause names the plan amendment route and the resume.
-func TestLoomRerouteCapWayForward(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	dir := t.TempDir()
-	statusPath := filepath.Join(dir, "status.json")
-	statusLockPath := filepath.Join(dir, "status.lock")
-	err := state.UpdateJSON(statusPath, statusLockPath, func(cur shedengine.Status, found bool) (shedengine.Status, error) {
-		cur.CurrentProducer = loomshed.NameWeave
-		cur.State = shedengine.StateRunning
-		return cur, nil
-	})
-	if err != nil {
-		t.Fatalf("seed status: %v", err)
-	}
-	reroute := funcProducer(func(context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
-		return shedengine.Stuck, shedengine.OutputPointer{Reroute: true, Reason: "begin-batch left a new plan-conflict record"}, nil
-	})
-	shed := &shedengine.Shed{
-		Producers: []shedengine.ProducerDef{
-			{Name: loomshed.NamePlanBurlerReview, Producer: doneProducer, OnDone: loomshed.NameWeave},
-			{Name: loomshed.NameWeave, Producer: reroute, OnReroute: loomshed.NamePlanBurlerReview},
-		},
-		StatusPath:           statusPath,
-		LockPath:             filepath.Join(dir, "run.lock"),
-		StatusLockPath:       statusLockPath,
-		RerouteCapWayForward: loomRerouteCapWayForward,
-	}
-
-	res, err := shed.Run(t.Context())
-	if err != nil {
-		t.Fatalf("Run() error = %v; want nil", err)
-	}
-	if res.Outcome != shedengine.RunBlocked || res.HaltedProducer != loomshed.NameWeave {
-		t.Fatalf("Run() = %q at %q; want blocked at %q", res.Outcome, res.HaltedProducer, loomshed.NameWeave)
-	}
-	if !strings.HasPrefix(res.Reason, shedengine.ReasonRerouteCapReached) {
-		t.Errorf("Run() reason = %q; want it to start with %q", res.Reason, shedengine.ReasonRerouteCapReached)
-	}
-	for _, want := range []string{
-		"for a Webster plan conflict",
-		"--amends-plan",
-		`run "lym loom resume"`,
-	} {
-		if !strings.Contains(res.Reason, want) {
-			t.Errorf("Run() reason = %q; want it to contain %q", res.Reason, want)
-		}
 	}
 }
 

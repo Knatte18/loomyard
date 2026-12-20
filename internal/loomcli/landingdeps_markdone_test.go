@@ -40,33 +40,40 @@ func markDoneFixtureDir(t *testing.T) (markDone func() error, board *boardengine
 	return deps.MarkTaskDone, board, slug
 }
 
-// TestLandingDeps_MarkTaskDone_SetsStatusDone asserts MarkTaskDone leaves the task done through the pushed write.
+// TestLandingDeps_MarkTaskDone asserts MarkTaskDone leaves the task done through the pushed write.
+// It also asserts that MarkTaskDone fails for a slug with no board task.
 // Under the skip variables the write commits and pushes nothing, so the board file alone holds the status.
-func TestLandingDeps_MarkTaskDone_SetsStatusDone(t *testing.T) {
+func TestLandingDeps_MarkTaskDone(t *testing.T) {
 	tiergate.Require(t, 0)
-	markDone, board, slug := markDoneFixtureDir(t)
-
-	if _, err := board.UpsertTask(map[string]any{"slug": slug, "title": "Mark done", "kind": "task", "labels": []string{"bug"}}); err != nil {
-		t.Fatalf("UpsertTask error = %v; want nil", err)
+	tests := []struct {
+		name    string
+		onBoard bool
+	}{
+		{"SetsStatusDone", true},
+		{"UnknownSlugIsError", false},
 	}
-	if err := markDone(); err != nil {
-		t.Fatalf("MarkTaskDone() error = %v; want nil", err)
-	}
-
-	task, found, err := board.GetTask(slug)
-	if err != nil || !found {
-		t.Fatalf("GetTask(%q) = found %v, err %v; want found", slug, found, err)
-	}
-	if task.Status == nil || *task.Status != "done" {
-		t.Errorf("task status = %v; want done", task.Status)
-	}
-}
-
-func TestLandingDeps_MarkTaskDone_UnknownSlugIsError(t *testing.T) {
-	tiergate.Require(t, 0)
-	markDone, _, _ := markDoneFixtureDir(t)
-
-	if err := markDone(); err == nil {
-		t.Error("MarkTaskDone() error = nil for a slug with no board task; want an error")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			markDone, board, slug := markDoneFixtureDir(t)
+			if !tt.onBoard {
+				if err := markDone(); err == nil {
+					t.Error("MarkTaskDone() error = nil for a slug with no board task; want an error")
+				}
+				return
+			}
+			if _, err := board.UpsertTask(map[string]any{"slug": slug, "title": "Mark done", "kind": "task", "labels": []string{"bug"}}); err != nil {
+				t.Fatalf("UpsertTask error = %v; want nil", err)
+			}
+			if err := markDone(); err != nil {
+				t.Fatalf("MarkTaskDone() error = %v; want nil", err)
+			}
+			task, found, err := board.GetTask(slug)
+			if err != nil || !found {
+				t.Fatalf("GetTask(%q) = found %v, err %v; want found", slug, found, err)
+			}
+			if task.Status == nil || *task.Status != "done" {
+				t.Errorf("task status = %v; want done", task.Status)
+			}
+		})
 	}
 }

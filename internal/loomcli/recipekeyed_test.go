@@ -32,7 +32,7 @@ func TestRecipeKeyedWiring(t *testing.T) {
 	}
 	// The hub holds a gate.yaml and no darn.yaml: the plan source reads the gate call alone,
 	// and the tree-scope source refuses for the darn.yaml it cannot load.
-	writeHubGateConfig(t, loc.HubPath, gateConfigWithTwoTiers())
+	writeConfigFile(t, boardConfigFile(loc.HubPath, "gate"), gateConfigWithTwoTiers())
 
 	tests := []struct {
 		name         string

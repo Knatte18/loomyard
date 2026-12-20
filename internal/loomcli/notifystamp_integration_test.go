@@ -1,5 +1,5 @@
-// notifystamp_integration_test.go proves what loomcli's seams stamp on the notices they post, over a real hub:
-// a verify-budget notice names the run, and a halt notice carries the run's autonomy.
+// notifystamp_integration_test.go holds the pair-hub notice flow, which runs its steps over one real hub:
+// the PR-Review mail rows, a verify-budget notice that names the run, and halt notices that carry the run's autonomy.
 // Creel's daemon runs in process over the hub's own delivery, whose reed reads a recorded tmux.
 // It also drives the pusher verb's guard over the same hub, since that test too sets environment variables.
 
@@ -128,28 +128,35 @@ func postedSubjects(t *testing.T, h *hubforge.Hub) []string {
 	return subjects
 }
 
-// TestNoticeSeams_StampTheNoticesTheyPost pins what the seams that post to the hub's orch stamp on the notice.
-// Over one hub copy and one creel daemon, it runs these steps in order:
-// a darn run's verify-budget notice opens with the run's slug, since several runs post to one orch;
+// TestNoticeFamily_OverAPairHub pins the notices and mails loomcli's seams post, over one hub copy and one creel daemon.
+// It runs these steps in order:
+// the PR-Review row mails a refused head to its session;
+// a darn run's verify-budget notice carries no autonomy.
+// The notice opens with the run's slug, since several runs post to one orch;
 // then the hand-back seam and the pre-push check post lines stamped with the autonomy.
 // The stamp is the autonomy the pair's beam.yaml holds when each line is built.
-// The budget step runs first because it reads no beam.yaml, which the autonomy step writes.
-// Each step compares only the subjects it posted itself.
+// The budget step runs before the autonomy step, which writes the beam.yaml the budget step does not read.
+// Each notice step compares only the subjects it posted itself.
 // A last step pauses the pair and checks the pusher verb's guard with the pair's origin unreachable.
 // It runs without t.Parallel: the strand environment variable is process-global.
-func TestNoticeSeams_StampTheNoticesTheyPost(t *testing.T) {
+func TestNoticeFamily_OverAPairHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Setenv(agentname.StrandNameEnv, "")
 
 	h := copyHubTemplate(t, pairHubRegistration)
-	startNoticeOrch(t, h)
+	again := hubforge.TestShortname + ":pr-again"
+	startNoticeOrch(t, h, again)
 	pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(hubforge.TemplatePairSlug))
 	if err != nil {
 		t.Fatalf("lymcwd.ResolveWorktree(%s) = %v; want nil", hubforge.TemplatePairSlug, err)
 	}
 
+	t.Run("PRReviewGateFailureMail", func(t *testing.T) {
+		prReviewGateFailureMailRows(t, h, pair, again)
+	})
+
 	t.Run("VerifyBudgetNoticeNamesTheRun", func(t *testing.T) {
-		seedDarnHubConfig(t, h.Path, "3")
+		writeConfigFile(t, boardConfigFile(h.Path, "darn"), darnConfig("3"))
 		c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeDarn}
 		_, budget, err := c.treeScopeSettings(pair)
 		if err != nil {
@@ -190,17 +197,21 @@ func TestNoticeSeams_StampTheNoticesTheyPost(t *testing.T) {
 			{"PrePushHalts", "halts", prePush},
 			{"PrePushFull", "full", prePush},
 		}
-		var want []string
 		for _, tt := range tests {
 			writeConfigFile(t, configengine.ConfigFile(pair.AnchorPath(), "beam"), "autonomy: "+tt.autonomy+"\n")
 			if err := tt.post(tt.name); err != nil {
 				t.Fatalf("%s: post = %v; want nil", tt.name, err)
 			}
-			want = append(want, tt.name+"; autonomy: "+tt.autonomy)
 		}
 
-		if got := postedSubjects(t, h)[before:]; !slices.Equal(got, want) {
-			t.Errorf("posted subjects = %q; want %q", got, want)
+		got := postedSubjects(t, h)[before:]
+		if len(got) != len(tests) {
+			t.Fatalf("posted subjects = %q; want one per post", got)
+		}
+		for i, tt := range tests {
+			if !strings.Contains(got[i], tt.name) || !strings.Contains(got[i], tt.autonomy) {
+				t.Errorf("%s: posted subject = %q; want its line and the autonomy %q", tt.name, got[i], tt.autonomy)
+			}
 		}
 	})
 

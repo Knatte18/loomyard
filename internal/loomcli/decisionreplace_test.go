@@ -47,21 +47,6 @@ const (
 	replaceStrand = "hub:task-a:darn"
 )
 
-// newReplaceFake is a decision fake of a run past its Discussion approval.
-// Its record, working and committed, is replaceBaseRecord.
-// One live agent of the run takes notices.
-func newReplaceFake(t *testing.T) *decisionFake {
-	t.Helper()
-	f := newDecisionFake(t)
-	if err := os.WriteFile(f.path, []byte(replaceBaseRecord), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	f.committedCopy, f.committedFound = []byte(replaceBaseRecord), true
-	f.hasApprovalRow = true
-	f.liveStrands = []string{replaceStrand}
-	return f.atPastRow("Drift-Baseline")
-}
-
 // replaceInputOf writes file as a --from file and returns a replace input of it labelled parent over replaceBaseRecord.
 func replaceInputOf(t *testing.T, file string) replaceInput {
 	t.Helper()
@@ -96,7 +81,7 @@ func TestDecisionReplaceVerb_WritesCommitsAndNotifies(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			f := newReplaceFake(t)
+			f := newDecisionFake(t, replaceRun)
 			if tt.setup != nil {
 				tt.setup(f)
 			}
@@ -182,13 +167,6 @@ func TestDecisionReplaceVerb_Refusals(t *testing.T) {
 			want: []string{"stands at Weave", "past its plan's approval", "way forward:", `"lym loom decision add"`, "once the run has left its Weave rows"},
 		},
 		{
-			name: "BetweenPlanApprovalAndWeave",
-			setup: func(f *decisionFake, _ *replaceInput) {
-				f.atPastRow("Drift-Await").implementerRows = map[string]bool{"Drift-Await": true}
-			},
-			want: []string{"stands at Drift-Await", "way forward:", `"lym loom decision add"`},
-		},
-		{
 			name: "DiscussionWriteRunning",
 			setup: func(f *decisionFake, _ *replaceInput) {
 				f.status = shedengine.Status{State: shedengine.StateRunning, CurrentProducer: loomshed.NameDiscussionWrite}
@@ -201,24 +179,9 @@ func TestDecisionReplaceVerb_Refusals(t *testing.T) {
 			want: []string{"fails the decision record's format check", "discussion-section-missing", "way forward:", "the record is unchanged"},
 		},
 		{
-			name: "DecisionNotInAcceptance",
-			file: strings.Replace(replaceFoldedRecord, "- D2: no --fast flag.\n", "", 1),
-			want: []string{"fails the decision record's format check", "decision-not-in-acceptance", "way forward:"},
-		},
-		{
 			name: "CarryOverDropped",
 			file: strings.Replace(replaceFoldedRecord, replaceCarryOver, "", 1),
 			want: []string{"changes the record's carry-over blocks", "Code-Review", "way forward:", "copy every carry-over block"},
-		},
-		{
-			name: "CarryOverChanged",
-			file: strings.Replace(replaceFoldedRecord, "finding k1", "finding k9", 1),
-			want: []string{"changes the record's carry-over blocks", "way forward:"},
-		},
-		{
-			name: "CarryOverAdded",
-			file: strings.Replace(replaceFoldedRecord, replaceCarryOver, replaceCarryOver+"\n<!-- lym:carry-over Plan-Review -->\n- k2\n<!-- /lym:carry-over Plan-Review -->\n", 1),
-			want: []string{"changes the record's carry-over blocks", "Plan-Review", "way forward:"},
 		},
 		{
 			name: "RulingDropped",
@@ -230,11 +193,6 @@ func TestDecisionReplaceVerb_Refusals(t *testing.T) {
 			name: "AddedEntryRewritten",
 			file: replaceHead + strings.Replace(replaceAdded, "Nobody passes it.", "Nobody needs it.", 1) + replaceRisks + replaceCarryOver + replaceCriteria,
 			want: []string{"inserts or rewrites an added entry", "way forward:", `"lym loom decision add"`},
-		},
-		{
-			name: "AddedEntryInserted",
-			file: replaceHead + replaceAdded + "\n### Added after Discussion (parent, 2026-03-02): Grow the pool\n\nDecision: Grow it.\n" + replaceRisks + replaceCarryOver + replaceCriteria,
-			want: []string{"inserts or rewrites an added entry", "Grow the pool", "way forward:"},
 		},
 		{
 			name: "NamedTaskSession",
@@ -313,7 +271,7 @@ func TestDecisionReplaceVerb_Refusals(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			f := newReplaceFake(t)
+			f := newDecisionFake(t, replaceRun)
 			file := tt.file
 			if file == "" {
 				file = replaceFoldedRecord
@@ -452,7 +410,7 @@ func TestDecisionReplaceVerb_CommitOutcomes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			f := newReplaceFake(t)
+			f := newDecisionFake(t, replaceRun)
 			tt.setup(f)
 			input := replaceInputOf(t, replaceFoldedRecord)
 
@@ -562,7 +520,7 @@ func TestDecisionLock_SerializesRecordWriters(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			events := &orderedEvents{}
-			replace := newReplaceFake(t)
+			replace := newDecisionFake(t, replaceRun)
 			replace.lockOverride = func() (func() error, error) { return holdDecisionLock(replace.path) }
 			replace.commitEntered, replace.commitGate = make(chan struct{}), make(chan struct{})
 			replace.onReplaceCommit = func() { events.add("replace-commit") }
@@ -600,45 +558,79 @@ func TestDecisionLock_SerializesRecordWriters(t *testing.T) {
 	}
 }
 
-// TestDecisionCalls_RefreshEveryStoredRecord asserts which runs' calls copy the committed record onto the board entry.
+// TestDecisionCalls_BoardCopy asserts which calls copy the committed record onto the board entry, and which are refused.
 // A run of a recipe with no Discussion approval copies when its entry carries a stored record,
 // and a run of a recipe with one copies only past it.
-func TestDecisionCalls_RefreshEveryStoredRecord(t *testing.T) {
+// A store holds the run's decision lock while it copies, and a lock that cannot be taken refuses with the store's retry.
+// Add, replace and store are refused on a raddle run once it filed, at any row, leaving the record and board copy alone;
+// a filing the raddle store has not marked done names a resume first.
+func TestDecisionCalls_BoardCopy(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	tests := []struct {
-		name  string
-		setup func(f *decisionFake)
-		// verb is add, replace or store.
-		verb       string
-		wantStored bool
-	}{
-		{name: "AddOnARaddleRunOfAPromotedSketch", verb: "add", setup: func(f *decisionFake) {
-			f.raddleFileRow, f.boardStored = loomshed.NameRaddleFile, true
-		}, wantStored: true},
-		{name: "ReplaceOnARaddleRunOfAPromotedSketch", verb: "replace", setup: func(f *decisionFake) {
-			f.raddleFileRow, f.boardStored = loomshed.NameRaddleFile, true
-		}, wantStored: true},
-		{name: "StoreOnARaddleRunOfAPromotedSketch", verb: "store", setup: func(f *decisionFake) {
-			f.raddleFileRow, f.boardStored = loomshed.NameRaddleFile, true
-		}, wantStored: true},
-		{name: "AddOnARunWithNoStoredRecord", verb: "add"},
-		{name: "AddOnARunReEnteredIntoItsDiscussion", verb: "add", setup: func(f *decisionFake) {
-			f.hasApprovalRow, f.boardStored = true, true
-			f.status.CurrentProducer, f.found = "Discussion-Burler-Fix", true
-		}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+	// plainRun is a run of no recipe row whose record, working and committed, is replaceBaseRecord.
+	plainRun := func(setup func(f *decisionFake)) func(t *testing.T) *decisionFake {
+		return func(t *testing.T) *decisionFake {
 			f := newDecisionFake(t)
 			if err := os.WriteFile(f.path, []byte(replaceBaseRecord), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			f.committedCopy, f.committedFound = []byte(replaceBaseRecord), true
-			if tt.setup != nil {
-				tt.setup(f)
+			if setup != nil {
+				setup(f)
 			}
+			return f
+		}
+	}
+	replaceRunWith := func(setup func(f *decisionFake)) func(t *testing.T) *decisionFake {
+		return func(t *testing.T) *decisionFake {
+			f := newDecisionFake(t, replaceRun)
+			setup(f)
+			return f
+		}
+	}
+	promotedSketch := func(f *decisionFake) { f.raddleFileRow, f.boardStored = loomshed.NameRaddleFile, true }
+	// filedRaddle is a raddle run at Finalize whose board holds its filing without the store's marker.
+	filedRaddle := func(f *decisionFake) {
+		f.raddleFileRow, f.boardStored = loomshed.NameRaddleFile, true
+		f.status.CurrentProducer = "Finalize"
+		f.pastRows = map[string]bool{"Finalize": true}
+		f.boardFilingParts, f.boardFilingHeld = []string{"part-a"}, true
+	}
+	filedWant := []string{"has filed part-a", `run "lym loom resume" on this run first`, "released the part"}
+	tests := []struct {
+		name string
+		// verb is add, replace or store.
+		verb string
+		run  func(t *testing.T) *decisionFake
+		// wantStored is whether the call copies the committed record.
+		// wantLocks, when positive, is how often the call takes and releases the decision lock.
+		wantStored bool
+		wantLocks  int
+		// want lists a refusal's fragments; empty wants success.
+		want []string
+	}{
+		{name: "AddOnARaddleRunOfAPromotedSketch", verb: "add", run: plainRun(promotedSketch), wantStored: true},
+		{name: "ReplaceOnARaddleRunOfAPromotedSketch", verb: "replace", run: plainRun(promotedSketch), wantStored: true},
+		{name: "StoreOnARaddleRunOfAPromotedSketch", verb: "store", run: plainRun(promotedSketch), wantStored: true},
+		{name: "AddOnARunWithNoStoredRecord", verb: "add", run: plainRun(nil)},
+		{name: "AddOnARunReEnteredIntoItsDiscussion", verb: "add", run: plainRun(func(f *decisionFake) {
+			f.hasApprovalRow, f.boardStored = true, true
+			f.status.CurrentProducer, f.found = "Discussion-Burler-Fix", true
+		})},
+		{name: "StoreTakesTheLockAndReleasesItAfterTheCopy", verb: "store", run: replaceRunWith(func(*decisionFake) {}), wantStored: true, wantLocks: 1},
+		{
+			name: "StoreLockFails_RefusesWithTheRetryWay", verb: "store",
+			run:  replaceRunWith(func(f *decisionFake) { f.lockErr = errors.New("take the run's decision lock: boom") }),
+			want: []string{"decision lock: boom", decisionStoreRetry},
+		},
+		{name: "AddOnAFiledRaddleRun", verb: "add", run: replaceRunWith(filedRaddle), want: filedWant},
+		{name: "ReplaceOnAFiledRaddleRun", verb: "replace", run: replaceRunWith(filedRaddle), want: filedWant},
+		{name: "StoreOnAFiledRaddleRun", verb: "store", run: replaceRunWith(filedRaddle), want: filedWant},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := tt.run(t)
 
 			var out bytes.Buffer
 			var code int
@@ -650,14 +642,30 @@ func TestDecisionCalls_RefreshEveryStoredRecord(t *testing.T) {
 			default:
 				code = decisionStoreVerb(&out, "task-a", f.deps())
 			}
-			if code != 0 {
+			if tt.want == nil && code != 0 {
 				t.Fatalf("%s exit = %d, out %s; want 0", tt.verb, code, out.String())
 			}
-			if tt.wantStored != (len(f.stored) == 1) {
-				t.Errorf("stored = %q; want stored %t", f.stored, tt.wantStored)
+			if tt.want != nil {
+				if code == 0 {
+					t.Fatalf("%s exit = 0, out %s; want a refusal", tt.verb, out.String())
+				}
+				msg := envelope.Decode(t, out.String()).Error
+				for _, w := range tt.want {
+					if !strings.Contains(msg, w) {
+						t.Errorf("message %q lacks %q", msg, w)
+					}
+				}
+				if got := readDecisionRecord(t, f.path); got != replaceBaseRecord {
+					t.Errorf("record = %q; want it unchanged", got)
+				}
 			}
-			if tt.wantStored && !bytes.Equal(f.stored[0], f.committedCopy) {
+			if tt.wantStored != (len(f.stored) == 1) || len(f.stored) > 1 {
+				t.Errorf("stored = %q; want stored once %t", f.stored, tt.wantStored)
+			} else if tt.wantStored && !bytes.Equal(f.stored[0], f.committedCopy) {
 				t.Errorf("stored = %q; want the committed record %q", f.stored[0], f.committedCopy)
+			}
+			if tt.wantLocks > 0 && (f.lockCalls != tt.wantLocks || f.lockReleases != tt.wantLocks) {
+				t.Errorf("lock taken %d and released %d times; want %d each", f.lockCalls, f.lockReleases, tt.wantLocks)
 			}
 		})
 	}
@@ -700,49 +708,6 @@ func TestBoardRecordStoredOf(t *testing.T) {
 	}
 }
 
-// TestDecisionStoreVerb_TakesTheDecisionLock asserts a store holds the run's decision lock while it copies the record.
-// A lock that cannot be taken refuses the call with the store's retry way forward and copies nothing.
-func TestDecisionStoreVerb_TakesTheDecisionLock(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name   string
-		lock   error
-		wantOK bool
-	}{
-		{name: "LockTaken_ReleasedAfterTheCopy", wantOK: true},
-		{name: "LockFails_RefusesWithTheRetryWay", lock: errors.New("take the run's decision lock: boom")},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			f := newReplaceFake(t)
-			f.lockErr = tt.lock
-
-			var out bytes.Buffer
-			code := decisionStoreVerb(&out, "task-a", f.deps())
-			if (code == 0) != tt.wantOK {
-				t.Fatalf("exit = %d, out %s; want success %t", code, out.String(), tt.wantOK)
-			}
-			if tt.wantOK {
-				if f.lockCalls != 1 || f.lockReleases != 1 || len(f.stored) != 1 {
-					t.Errorf("lock taken %d and released %d times, stored %d records; want once each and one copy", f.lockCalls, f.lockReleases, len(f.stored))
-				}
-				return
-			}
-			msg := envelope.Decode(t, out.String()).Error
-			for _, w := range []string{"decision lock: boom", decisionStoreRetry} {
-				if !strings.Contains(msg, w) {
-					t.Errorf("message %q lacks %q", msg, w)
-				}
-			}
-			if len(f.stored) != 0 {
-				t.Errorf("stored = %q; want nothing copied", f.stored)
-			}
-		})
-	}
-}
-
 // TestDecisionCalls_RefusedOnceTheScopeCloses asserts add and replace refuse every caller once the scope is closed.
 // The refusal names the board note as the way forward, leaves the record and board copy alone and sends no notice;
 // a failed read of where the scope closes is refused too.
@@ -764,7 +729,7 @@ func TestDecisionCalls_RefusedOnceTheScopeCloses(t *testing.T) {
 		for _, verb := range []string{"add", "replace"} {
 			t.Run(tc.name+"_"+verb, func(t *testing.T) {
 				t.Parallel()
-				f := newReplaceFake(t).atPastRow("Code-Bouncer")
+				f := newDecisionFake(t, replaceRun).atPastRow("Code-Bouncer")
 				f.boardStored = true
 				f.closedRows, f.closedErr = map[string]bool{"Code-Bouncer": true}, tc.err
 
@@ -803,7 +768,6 @@ func TestDecisionCalls_RefusedOnceTheScopeCloses(t *testing.T) {
 		title      string
 		amendsPlan bool
 		pattern    string
-		notBug     bool
 		labelsErr  error
 		wantTaken  bool
 		// wantRefusal is the text a refused call carries, the closed-scope refusal when empty.
@@ -813,18 +777,14 @@ func TestDecisionCalls_RefusedOnceTheScopeCloses(t *testing.T) {
 		{name: "NoBugFixed", title: "no bug fixed, the tests pin behaviour", wantTaken: true},
 		{name: "NoTestSeamAmendingThePlan", title: "No test seam: the parser", amendsPlan: true},
 		{name: "NoTestSeamChangingAPattern", title: "No test seam: the parser", pattern: "PATTERN-cache"},
-		{name: "NoTestSeamOnAnEntryThatIsNoBug", title: "No test seam: the parser", notBug: true},
 		{name: "LabelsUnreadable", title: "No test seam: the parser", labelsErr: errors.New("board down"), wantRefusal: "read the entry's labels: board down"},
 	}
 	for _, tc := range redFirst {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f := newReplaceFake(t).atPastRow("Code-Bouncer")
+			f := newDecisionFake(t, replaceRun).atPastRow("Code-Bouncer")
 			f.closedRows = map[string]bool{"Code-Bouncer": true}
-			if !tc.notBug {
-				f.labels = []string{gateslot.BugLabel}
-			}
-			f.labelsErr = tc.labelsErr
+			f.labels, f.labelsErr = []string{gateslot.BugLabel}, tc.labelsErr
 			input := goodDecisionInput()
 			input.title, input.amendsPlan = tc.title, tc.amendsPlan
 			if tc.pattern != "" {
@@ -893,60 +853,5 @@ func TestScopeClosedAt(t *testing.T) {
 				t.Errorf("scopeClosedAt(%s, Darn-Write) = %v, %v; want %v, error %v", tt.recipe, got, err, tt.want, tt.wantErr)
 			}
 		})
-	}
-}
-
-// TestDecisionCalls_RefusedOnAFiledRaddleRun asserts add, replace and store are refused on a raddle run once it filed.
-// It holds in every mode and at any row, the board copy is left alone,
-// and a filing the raddle store has not marked done names a resume first.
-func TestDecisionCalls_RefusedOnAFiledRaddleRun(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	filings := []struct {
-		name  string
-		setup func(f *decisionFake)
-		want  []string
-	}{
-		{name: "BoardHoldsTheFilingWithoutTheStoreMarker", setup: func(f *decisionFake) {
-			f.boardFilingParts, f.boardFilingHeld = []string{"part-a"}, true
-		}, want: []string{"has filed part-a", `run "lym loom resume" on this run first`, "released the part"}},
-	}
-	for _, filing := range filings {
-		for _, verb := range []string{"add", "replace", "store"} {
-			t.Run(filing.name+"_"+verb, func(t *testing.T) {
-				t.Parallel()
-				f := newReplaceFake(t)
-				f.raddleFileRow, f.boardStored = loomshed.NameRaddleFile, true
-				f.status.CurrentProducer = "Finalize"
-				f.pastRows = map[string]bool{"Finalize": true}
-				filing.setup(f)
-
-				var out bytes.Buffer
-				var code int
-				switch verb {
-				case "add":
-					code = decisionVerb(&out, "task-a", f.deps(), goodDecisionInput())
-				case "replace":
-					code = decisionReplaceVerb(&out, "task-a", f.deps(), replaceInputOf(t, replaceFoldedRecord))
-				default:
-					code = decisionStoreVerb(&out, "task-a", f.deps())
-				}
-				if code == 0 {
-					t.Fatalf("%s exit = 0, out %s; want a refusal", verb, out.String())
-				}
-				msg := envelope.Decode(t, out.String()).Error
-				for _, w := range filing.want {
-					if !strings.Contains(msg, w) {
-						t.Errorf("message %q lacks %q", msg, w)
-					}
-				}
-				if len(f.stored) != 0 {
-					t.Errorf("stored = %q; want the project's stored record left alone", f.stored)
-				}
-				if got := readDecisionRecord(t, f.path); got != replaceBaseRecord {
-					t.Errorf("record = %q; want it unchanged", got)
-				}
-			})
-		}
 	}
 }

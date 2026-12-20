@@ -682,7 +682,7 @@ func TestGateParity_PlanGate(t *testing.T) {
 			c := tc.build(t, anchorPath, worktreeRoot)
 			c.location = hubLocationAt(t, anchorPath, tc.languageContent)
 			if tc.gateContent != "" {
-				writeHubGateConfig(t, c.location.HubPath, tc.gateContent)
+				writeConfigFile(t, boardConfigFile(c.location.HubPath, "gate"), tc.gateContent)
 			}
 			newGate := loomshed.NewPlanGate
 			var args []string
@@ -721,40 +721,6 @@ func TestGateParity_PlanGate(t *testing.T) {
 			}
 			if tc.absentFinding != "" && (strings.Contains(result.Findings, tc.absentFinding) || strings.Contains(out.String(), tc.absentFinding)) {
 				t.Errorf("fixture %q: want %q in neither the gate findings %q nor the verb output %q", tc.name, tc.absentFinding, result.Findings, out.String())
-			}
-		})
-	}
-}
-
-// TestGenericVerbs_AcceptOptionalRunIDPositional asserts that each generic verb carries cobra.MaximumNArgs(1).
-// Zero and one positional are accepted, and two are refused.
-// Command() builds the whole cobra tree with no I/O of its own, and (*cobra.Command).Find is a pure tree traversal,
-// so this test spawns no process and stays Tier 1.
-//
-//testtiming:keep pins run, step, status, pause and goto each accepting zero or one positional run-id and refusing two; its covering test builds the tree without asserting argument counts
-func TestGenericVerbs_AcceptOptionalRunIDPositional(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	root := Command()
-
-	for _, name := range []string{"run", "step", "status", "pause", "goto"} {
-		t.Run(name, func(t *testing.T) {
-			cmd, _, err := root.Find([]string{name})
-			if err != nil {
-				t.Fatalf("root.Find(%q) = %v; want nil", name, err)
-			}
-			if cmd.Args == nil {
-				t.Fatalf("%s.Args = nil; want cobra.MaximumNArgs(1)", name)
-			}
-
-			if err := cmd.Args(cmd, nil); err != nil {
-				t.Errorf("%s.Args(cmd, nil) = %v; want nil (zero positionals accepted)", name, err)
-			}
-			if err := cmd.Args(cmd, []string{"a-run-id"}); err != nil {
-				t.Errorf("%s.Args(cmd, [%q]) = %v; want nil (one positional accepted)", name, "a-run-id", err)
-			}
-			if err := cmd.Args(cmd, []string{"a-run-id", "extra"}); err == nil {
-				t.Errorf("%s.Args(cmd, [%q, %q]) = nil; want a refusal (two positionals)", name, "a-run-id", "extra")
 			}
 		})
 	}

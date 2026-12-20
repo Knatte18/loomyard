@@ -67,7 +67,7 @@ A tier named in the last column is where the replacement pushes the test.
 | `doneCheckFakeIndex`, `bindFakeIndex`, `recordingDelta` | `runplan/postbatch_test.go` | `planglyph` | real | `planglyph.NewIndex` over a tree that fails at that step; the delta is tier1 |
 | Hand-written decision record (`writeDroppingRecord`) | `runplan/postbatch_test.go` | `discussionparser`'s record | real | The writer the `lym loom decision add` verb uses |
 | `noFabricReference` | `planglyph/index_test.go` | `fabricengine`'s reference rule | real | `fabricengine.NewReferenceRule` |
-| Raw card bodies written over `plankit` output (`writePlanFixture`, inline card files) | `planfixture_helper_test.go`, `planglyph_test.go`, `handle_test.go`, `drift_test.go` | `planparser`'s card grammar | real | `plankit.Card` fields; the kit grows the fields it lacks |
+| Raw card bodies written over `plankit` output (`writeLanguagePlan`, inline card files) | `glyphchain_helper_test.go`, `planglyph_test.go`, `handle_test.go`, `drift_test.go` | `planparser`'s card grammar | real | `plankit.Card` fields; the kit grows the fields it lacks |
 | `failingTypesLoader`, `fatalTypesLoader` | `planglyph/testmain_test.go`, `glyphchain_integration_test.go` | `go list` behind `packages.Load` | external | One home already; its failure needs a recorded one, and the typed tests are the contract |
 
 ## shedadapters and shedrecipe
@@ -132,7 +132,7 @@ A tier named in the last column is where the replacement pushes the test.
 | Stand-in | Test files | Simulates (owner) | Verdict | What replaces it |
 |---|---|---|---|---|
 | `seatengine` `fakeShuttle`, `fakeHandle` | `seatfake_test.go` | `shuttleengine` behind `seatengine.Shuttle` | real | `RunnerShuttle` over a real runner, as `realRunnerShuttle` does |
-| `burlerengine` `fakeShuttle`, `fakeHandle`, `halfScript` | `engine_test.go` and its users | `shuttleengine` and the agents | real | The same real runner shuttle |
+| `burlerengine` `fakeShuttle`, `fakeHandle`, `halfScript` | `rig_helper_test.go` and its users | `shuttleengine` and the agents | real | The same real runner shuttle |
 | `halfShuttle`, `halfHandle` | `burlercli/wiring_test.go` | `shuttleengine` and the agents | real | The same real runner shuttle |
 | Review text (`approvedReview`, `blockingReview`, `content` rows) | `burlercli/wiring_test.go`, `cli_test.go` | The reviewer agent, in `burlerengine`'s format | external | Recorded reviews; parser refusals move to `burlerengine` |
 | `fixedEngineNamer` | `samplerengine/spec_test.go` | `shuttleengine`'s engine naming | real | The real namer over an engine set |

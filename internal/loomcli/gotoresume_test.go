@@ -7,7 +7,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -27,13 +26,10 @@ func TestGotoAdmitted_SetsAsideInterruptedRuns(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			calls := 0
-			c := &loomCLI{
-				location: &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."},
-				runID:    "self",
-				retireRuns: func() (int, error) {
-					calls++
-					return 1, tt.retireErr
-				},
+			c, _ := newDriverReceiver(t, nil, nil)
+			c.retireRuns = func() (int, error) {
+				calls++
+				return 1, tt.retireErr
 			}
 
 			hook := c.gotoAdmitted()

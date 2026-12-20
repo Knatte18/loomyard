@@ -57,7 +57,7 @@ func readsGatherRunsStep(t *testing.T, hub *hubforge.Hub) {
 		if err != nil {
 			t.Fatalf("Marshal(status) error = %v; want nil", err)
 		}
-		writeStatusFile(t, pair, string(content))
+		writeStatusFixture(t, shedrun.StatusFile(pair, shedrun.SelfRunID), shedrun.StatusLock(pair, shedrun.SelfRunID), string(content))
 	}
 	writeStatus(running, shedengine.StateRunning)
 	writeStatus(noOrigin, shedengine.StateRunning)

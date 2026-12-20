@@ -5,7 +5,6 @@
 package loomengine
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -18,18 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// writeLensesYAML plants content as the lenses.yaml of layout's anchor, creating its _lym/config/ directory.
-func writeLensesYAML(t *testing.T, layout *lymcwd.Location, content string) {
-	t.Helper()
-	path := configengine.ConfigFile(layout.AnchorPath(), "lenses")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
-	}
-}
 
 // lensNames returns the names of lenses, in order.
 func lensNames(resolved []lenses.Lens) []string {
@@ -46,7 +33,7 @@ func lensNames(resolved []lenses.Lens) []string {
 // Every row reads the lead and its prompt through seatengine.Prompts, under a geometry that names the parent.
 // The operator-ban line is absent only for the interactive Discussion.
 //
-//testtiming:keep pins the told parent, the no-parent variant and the operator-ban line, which TestDiscussionTable and TestPlanTable do not assert
+//testtiming:keep pins the told parent, the no-parent variant and the operator-ban line, which TestSeatTables does not assert
 func TestProducerSpecs_SkillsAndParentDirective(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

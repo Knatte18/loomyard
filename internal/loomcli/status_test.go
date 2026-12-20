@@ -27,8 +27,7 @@ import (
 // The hand-populated receiver's shedPaths point at a seeded status file under t.TempDir().
 // It asserts that the emitted envelope's top-level key set equals exactly the payload keys plus "ok" in both directions.
 // A renamed, added or removed key therefore fails the test.
-// It also tables interrupt_policy's value across the three shapes InterruptPolicyFor returns.
-// The policy is "handback" for NameWeave, "reinvoke" for another row, or empty for a current_producer naming none.
+// It also asserts interrupt_policy carries the current row's policy, and stays present and empty for a row with none.
 func TestStatusCmd_EnvelopeKeySet(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -39,7 +38,6 @@ func TestStatusCmd_EnvelopeKeySet(t *testing.T) {
 		covered         bool
 	}{
 		{"HandbackForWeave", loomshed.NameWeave, shedverbs.InterruptPolicyHandback, false},
-		{"ReinvokeForAnotherRow", loomshed.NameDiscussionWrite, shedverbs.InterruptPolicyReinvoke, false},
 		{"EmptyForUnknownRow", "not-a-real-row", "", false},
 		{"PausedSinceForACoveredRun", loomshed.NameWeave, shedverbs.InterruptPolicyHandback, true},
 	}

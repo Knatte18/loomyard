@@ -1,6 +1,6 @@
-// renumber_test.go pins `InsertCard` and `RemoveCard`.
-// It checks the renumbered plan and the refusals that leave the plan directory untouched.
-// It checks that an apply that fails at any step is reversed.
+// renumber_test.go pins the plan's write paths:
+// InsertCard, RemoveCard, RestoreRenumber, RewriteRefs, SetApproved and AppendAmendment.
+// Each case checks the plan tree a call leaves, or the refusal it gives.
 
 package planparser_test
 
@@ -25,121 +25,6 @@ const (
 	renumberJournalName = "renumber-journal.json"
 	renumberOverview    = "00-overview.md"
 )
-
-// renumberFixture is a plan of four cards plus archived generations.
-// Its `journalPath` lies in a directory that does not exist yet.
-type renumberFixture struct {
-	root        string
-	planDir     string
-	journalPath string
-	first       int
-	// frozen names the plan files the call may not rewrite a reference in.
-	frozen []string
-}
-
-// newRenumberFixture writes cards alpha, beta, gamma and delta numbered from first.
-// The framing holds card references and a command example that no renumber may change.
-// The plan section holds a list and two ranges.
-// gamma's intent holds card references, and delta's Card Index line holds a bare reference.
-func newRenumberFixture(t *testing.T, first int) renumberFixture {
-	t.Helper()
-	return newRenumberFixtureWithBeta(t, first, "beta")
-}
-
-// newRenumberFixtureWithBeta writes the four-card plan numbered from first, with the second card named betaSlug.
-func newRenumberFixtureWithBeta(t *testing.T, first int, betaSlug string) renumberFixture {
-	t.Helper()
-	root := t.TempDir()
-	planDir := filepath.Join(root, "plan")
-
-	plan := plankit.Plan{
-		Framing: fmt.Sprintf("Covers cards %d–%d.\n\nRun `lym loom insert-card %d slug` to add one.", first+1, first+2, first+2),
-		Sections: []plankit.Section{
-			{Heading: "Shared Decisions", Body: fmt.Sprintf("- **Applies to:** cards %d, %d\n- **Spans:** cards %d–%d\n- **Pair:** cards %d–%d", first+1, first+2, first, first+2, first, first+1)},
-		},
-		Cards: []plankit.Card{
-			{Number: first, Slug: "alpha", Summary: "intent of alpha", Intent: fmt.Sprintf("Stands alone; see card %d.", first)},
-			{Number: first + 1, Slug: betaSlug, Summary: "intent of beta", Commit: fmt.Sprintf("%d: beta", first+1)},
-			{Number: first + 2, Slug: "gamma", Summary: "intent of gamma", Intent: gammaIntent(first)},
-			// delta's Card Index line holds a bare reference to a card that moves, which the scan leaves alone.
-			{Number: first + 3, Slug: "delta", Summary: fmt.Sprintf("intent of delta after card %d", first+2), Intent: "intent of delta"},
-		},
-	}
-	if first != 1 {
-		plan.FirstCard = first
-	}
-	plankit.Write(t, planDir, plan)
-	plankit.WriteTree(t, planDir, map[string]string{
-		"archive-1/00-overview.md":                "archived overview\n",
-		"archive-1/01-old.md":                     "# Card 1 — old\n",
-		"round-1/prior-generation/02-prior.md":    "# Card 2 — prior\n",
-		"round-1/prior-generation/00-overview.md": "prior overview\n",
-	})
-
-	return renumberFixture{root: root, planDir: planDir, journalPath: filepath.Join(root, "scratch", "sub", renumberJournalName), first: first}
-}
-
-func gammaIntent(first int) string {
-	return fmt.Sprintf("Builds on card %d and wraps cards %d, %d.", first+1, first+2, first+3)
-}
-
-// insertSecondProse maps each prose line of the fixture to its text once a card is inserted second:
-// every bare reference moves up by one.
-func insertSecondProse(first int) map[string]string {
-	return map[string]string{
-		fmt.Sprintf("Covers cards %d–%d.", first+1, first+2):            fmt.Sprintf("Covers cards %d–%d.", first+2, first+3),
-		fmt.Sprintf("- **Applies to:** cards %d, %d", first+1, first+2): fmt.Sprintf("- **Applies to:** cards %d, %d", first+2, first+3),
-		gammaIntent(first): fmt.Sprintf("Builds on card %d and wraps cards %d, %d.", first+2, first+3, first+4),
-	}
-}
-
-// insertSecondMentions are the lines left holding a range the card inserted second falls inside or ends at.
-func insertSecondMentions(first int) []string {
-	return []string{
-		renumberOverview + ": " + fmt.Sprintf("- **Spans:** cards %d–%d", first, first+2),
-		renumberOverview + ": " + fmt.Sprintf("- **Pair:** cards %d–%d", first, first+1),
-	}
-}
-
-// insertThirdProse maps each prose line of the fixture that changes once a card is inserted third:
-// a reference to the second card stays, and later ones move up by one.
-func insertThirdProse(first int) map[string]string {
-	return map[string]string{
-		fmt.Sprintf("- **Applies to:** cards %d, %d", first+1, first+2): fmt.Sprintf("- **Applies to:** cards %d, %d", first+1, first+3),
-		gammaIntent(first): fmt.Sprintf("Builds on card %d and wraps cards %d, %d.", first+1, first+3, first+4),
-	}
-}
-
-// insertThirdMentions are the lines left holding a range the card inserted third ends at;
-// the range ending before it stays unlisted.
-func insertThirdMentions(first int) []string {
-	return []string{
-		renumberOverview + ": " + fmt.Sprintf("Covers cards %d–%d.", first+1, first+2),
-		renumberOverview + ": " + fmt.Sprintf("- **Spans:** cards %d–%d", first, first+2),
-	}
-}
-
-// removeSecondProse maps gamma's intent to its text once the second card is removed:
-// the reference naming the removed card stays, and the later one moves down by one.
-func removeSecondProse(first int) map[string]string {
-	return map[string]string{gammaIntent(first): fmt.Sprintf("Builds on card %d and wraps cards %d, %d.", first+1, first+1, first+2)}
-}
-
-// removeSecondMentions are the lines left naming the removed second card, the framing's range among them.
-func removeSecondMentions(first int) []string {
-	return []string{
-		renumberOverview + ": " + fmt.Sprintf("Covers cards %d–%d.", first+1, first+2),
-		renumberOverview + ": " + fmt.Sprintf("- **Applies to:** cards %d, %d", first+1, first+2),
-		renumberOverview + ": " + fmt.Sprintf("- **Spans:** cards %d–%d", first, first+2),
-		renumberOverview + ": " + fmt.Sprintf("- **Pair:** cards %d–%d", first, first+1),
-		fmt.Sprintf("%02d-gamma.md: **Intent:** ", first+1) + fmt.Sprintf("Builds on card %d and wraps cards %d, %d.", first+1, first+1, first+2),
-	}
-}
-
-// removeLastMentions are the lines left naming the removed last card: gamma's intent alone.
-func removeLastMentions(first int) []string {
-	return []string{fmt.Sprintf("%02d-gamma.md: **Intent:** ", first+2) + gammaIntent(first)}
-}
 
 // snapshot returns the content of every file under root, keyed by slash-separated relative path.
 func snapshot(t *testing.T, root string) map[string]string {
@@ -177,7 +62,7 @@ func requireSameTree(t *testing.T, before, after map[string]string) {
 		if got, ok := after[name]; !ok {
 			diff = append(diff, "missing: "+name)
 		} else if got != content {
-			diff = append(diff, "changed: "+name)
+			diff = append(diff, fmt.Sprintf("changed: %s = %q, want %q", name, got, content))
 		}
 	}
 	for name := range after {
@@ -186,7 +71,7 @@ func requireSameTree(t *testing.T, before, after map[string]string) {
 		}
 	}
 	sort.Strings(diff)
-	t.Fatalf("tree differs from before: %v", diff)
+	t.Fatalf("tree differs from the expected one: %v", diff)
 }
 
 // fault fails the next times calls of one file system operation on the file with the given base name.
@@ -241,612 +126,729 @@ func faultyIO(faults ...*fault) planparser.RenumberIO {
 	return ops
 }
 
-// renumberCall runs one verb against a fixture with the given file seam.
-type renumberCall func(ops planparser.RenumberIO, fx renumberFixture) (*planparser.RenumberResult, error)
-
-func insertAt(offset int) renumberCall {
-	return func(ops planparser.RenumberIO, fx renumberFixture) (*planparser.RenumberResult, error) {
-		return planparser.InsertCard(ops, fx.planDir, fx.journalPath, fx.frozen, fx.first+offset, "new", "a new card")
-	}
+// rewriteSite is the plan directory a row's call runs on and the renumber journal's path.
+// The journal's directory does not exist until a call or a row creates it.
+type rewriteSite struct {
+	plan    string
+	journal string
 }
 
-func removeAt(offset int) renumberCall {
-	return func(ops planparser.RenumberIO, fx renumberFixture) (*planparser.RenumberResult, error) {
-		return planparser.RemoveCard(ops, fx.planDir, fx.journalPath, fx.frozen, fx.first+offset)
-	}
+// fileChange is one plan file a call changes; a file no change names stays byte for byte.
+type fileChange struct {
+	file string
+	// to renames the file.
+	to string
+	// edits are old and new pairs applied to the content in one pass.
+	edits []string
+	// content replaces the whole content, and creates a missing file.
+	content string
+	removed bool
 }
 
-func TestRenumber(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name      string
-		first     int
-		strayTemp bool
-		call      func(offset int) renumberCall
-		offset    int
-		wantSlugs []string
-		// wantMoved is each move's old and new offset from the first card, in apply order.
-		wantMoved [][2]int
-		// wantProse maps each prose line the call rewrites, by its text before the call, to its text after it; nil when none is.
-		wantProse func(first int) map[string]string
-		// wantMentions lists the lines left holding a bare reference the call cannot rewrite, as "file: text"; nil when none is.
-		wantMentions func(first int) []string
-	}{
-		{name: "insert at a middle position", first: 1, call: insertAt, offset: 1, wantSlugs: []string{"alpha", "new", "beta", "gamma", "delta"}, wantMoved: [][2]int{{3, 4}, {2, 3}, {1, 2}}, wantProse: insertSecondProse, wantMentions: insertSecondMentions},
-		{name: "insert at the third position", first: 1, call: insertAt, offset: 2, wantSlugs: []string{"alpha", "beta", "new", "gamma", "delta"}, wantMoved: [][2]int{{3, 4}, {2, 3}}, wantProse: insertThirdProse, wantMentions: insertThirdMentions},
-		{name: "insert one past the last card", first: 1, call: insertAt, offset: 4, wantSlugs: []string{"alpha", "beta", "gamma", "delta", "new"}},
-		{name: "insert ignores a stray temporary journal", first: 1, strayTemp: true, call: insertAt, offset: 4, wantSlugs: []string{"alpha", "beta", "gamma", "delta", "new"}},
-		{name: "remove at a middle position", first: 1, call: removeAt, offset: 1, wantSlugs: []string{"alpha", "gamma", "delta"}, wantMoved: [][2]int{{2, 1}, {3, 2}}, wantProse: removeSecondProse, wantMentions: removeSecondMentions},
-		{name: "remove the last card", first: 1, call: removeAt, offset: 3, wantSlugs: []string{"alpha", "beta", "gamma"}, wantMentions: removeLastMentions},
-		{name: "insert on a plan starting above 1", first: 5, call: insertAt, offset: 1, wantSlugs: []string{"alpha", "new", "beta", "gamma", "delta"}, wantMoved: [][2]int{{3, 4}, {2, 3}, {1, 2}}, wantProse: insertSecondProse, wantMentions: insertSecondMentions},
-		{name: "remove on a plan starting above 1", first: 5, call: removeAt, offset: 1, wantSlugs: []string{"alpha", "gamma", "delta"}, wantMoved: [][2]int{{2, 1}, {3, 2}}, wantProse: removeSecondProse, wantMentions: removeSecondMentions},
+// applyChanges returns before with changes applied.
+// Every change reads before, so one change's new name never feeds another.
+func applyChanges(before map[string]string, changes []fileChange) map[string]string {
+	want := maps.Clone(before)
+	for _, c := range changes {
+		delete(want, c.file)
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			fx := newRenumberFixture(t, tc.first)
-			if tc.strayTemp {
-				plankit.WriteTree(t, filepath.Dir(fx.journalPath), map[string]string{renumberJournalName + ".tmp": "stray"})
-			}
-			before := snapshot(t, fx.root)
-			beforePlan, err := planparser.ParsePlan(fx.planDir)
-			if err != nil {
-				t.Fatalf("ParsePlan before: %v", err)
-			}
-
-			result, err := tc.call(tc.offset)(planparser.OSRenumberIO(), fx)
-			if err != nil {
-				t.Fatalf("renumber failed: %v", err)
-			}
-			after := snapshot(t, fx.root)
-
-			plan, err := planparser.ParsePlan(fx.planDir)
-			if err != nil {
-				t.Fatalf("ParsePlan after: %v", err)
-			}
-			var gotSlugs []string
-			for i, c := range plan.Cards {
-				gotSlugs = append(gotSlugs, c.Slug)
-				if c.Number != tc.first+i {
-					t.Errorf("card %q numbered %d; want %d", c.Slug, c.Number, tc.first+i)
-				}
-			}
-			if !slices.Equal(gotSlugs, tc.wantSlugs) {
-				t.Fatalf("card order = %v; want %v", gotSlugs, tc.wantSlugs)
-			}
-			for _, f := range planparser.ValidateFormat(plan, fx.root) {
-				if f.Check == "index-file-mismatch" || f.Check == "card-numbering" {
-					t.Errorf("ValidateFormat reported %v", f)
-				}
-			}
-
-			wantSummaries := map[string]string{"new": "a new card"}
-			for _, c := range beforePlan.Cards {
-				wantSummaries[c.Slug] = c.Summary
-			}
-			for _, c := range plan.Cards {
-				if c.Summary != wantSummaries[c.Slug] {
-					t.Errorf("card %q Card Index text = %q; want %q", c.Slug, c.Summary, wantSummaries[c.Slug])
-				}
-			}
-
-			var prosePairs []string
-			if tc.wantProse != nil {
-				for from, to := range tc.wantProse(tc.first) {
-					prosePairs = append(prosePairs, from, to)
-				}
-			}
-			prose := strings.NewReplacer(prosePairs...)
-
-			var gotMoved [][2]int
-			for _, m := range result.Moved {
-				gotMoved = append(gotMoved, [2]int{m.OldNumber - tc.first, m.NewNumber - tc.first})
-				oldContent := before["plan/"+m.OldFile]
-				oldNumber, newNumber := fmt.Sprint(m.OldNumber), fmt.Sprint(m.NewNumber)
-				want := prose.Replace(strings.NewReplacer("# Card "+oldNumber+" —", "# Card "+newNumber+" —", "`"+oldNumber+": ", "`"+newNumber+": ").Replace(oldContent))
-				if after["plan/"+m.NewFile] != want {
-					t.Errorf("moved card %s = %q; want %q", m.NewFile, after["plan/"+m.NewFile], want)
-				}
-				if _, ok := after["plan/"+m.OldFile]; ok && m.OldFile != m.NewFile {
-					t.Errorf("old file %s still exists beside the moved card", m.OldFile)
-				}
-			}
-			if !slices.Equal(gotMoved, tc.wantMoved) {
-				t.Errorf("Moved = %v; want %v", gotMoved, tc.wantMoved)
-			}
-
-			for name, content := range before {
-				if strings.HasPrefix(name, "plan/archive-1/") || strings.HasPrefix(name, "plan/round-1/") {
-					if after[name] != content {
-						t.Errorf("%s changed", name)
-					}
-				}
-			}
-			framedBefore, err := planparser.OverviewWithoutCardIndex([]byte(before["plan/"+renumberOverview]))
-			if err != nil {
-				t.Fatal(err)
-			}
-			framedAfter, err := planparser.OverviewWithoutCardIndex([]byte(after["plan/"+renumberOverview]))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if want := prose.Replace(string(framedBefore)); string(framedAfter) != want {
-				t.Errorf("overview outside the Card Index = %q; want %q", framedAfter, want)
-			}
-
-			if _, ok := after["scratch/sub/"+renumberJournalName]; ok {
-				t.Errorf("journal left on disk")
-			}
-			if _, ok := after["scratch/sub/"+renumberJournalName+".tmp"]; ok {
-				t.Errorf("temporary journal left on disk")
-			}
-
-			for _, created := range result.Created {
-				stub := fmt.Sprintf("# Card %d — new\n", tc.first+tc.offset)
-				if got := after["plan/"+created]; got != stub {
-					t.Errorf("new card file %s = %q; want %q", created, got, stub)
-				}
-			}
-
-			var wantMentions []string
-			if tc.wantMentions != nil {
-				wantMentions = tc.wantMentions(tc.first)
-			}
-			var gotMentions []string
-			for _, p := range result.ProseMentions {
-				gotMentions = append(gotMentions, p.File+": "+p.Text)
-				lines := strings.Split(after["plan/"+p.File], "\n")
-				if p.Line < 1 || p.Line > len(lines) || strings.TrimSpace(lines[p.Line-1]) != p.Text {
-					t.Errorf("ProseMention %+v does not point at its line", p)
-				}
-			}
-			if !slices.Equal(gotMentions, wantMentions) {
-				t.Errorf("ProseMentions = %q; want %q", gotMentions, wantMentions)
-			}
-		})
+	for _, c := range changes {
+		if c.removed {
+			continue
+		}
+		name, content := c.file, c.content
+		if c.to != "" {
+			name = c.to
+		}
+		if content == "" {
+			content = strings.NewReplacer(c.edits...).Replace(before[c.file])
+		}
+		want[name] = content
 	}
+	return want
 }
 
-// newCardIDFixture writes cards alpha, beta, gamma and delta numbered from 8.
-// The plan's framing, alpha's intent and delta's intent name cards by card id.
-// Numbering from 8 makes a move cross from one digit to two.
-func newCardIDFixture(t *testing.T) renumberFixture {
+type rewriteCall func(t *testing.T, ops planparser.RenumberIO, s rewriteSite) ([]string, error)
+
+// rewriteRow is one case of TestPlanRewrites.
+type rewriteRow struct {
+	name string
+	// plan returns a fresh plan directory.
+	plan func(t *testing.T) string
+	// prepare, when set, changes the plan directory or the journal's directory before the call.
+	prepare func(t *testing.T, s rewriteSite)
+	faults  []fault
+	call    rewriteCall
+	// changes is what a successful call does to the tree.
+	changes []fileChange
+	// restores expects the tree as plan wrote it, before prepare.
+	restores   bool
+	wantReport []string
+	// wantErr and wantText, when either is set, expect a refusal that leaves the tree as it was.
+	wantErr  error
+	wantText string
+	// wantJournal expects the journal on disk afterwards.
+	// A failed reversal keeps it and leaves the tree half applied, so that tree is not compared.
+	wantJournal bool
+}
+
+// renumberReport renders result and checks that each located reference points at its line in planDir.
+func renumberReport(t *testing.T, planDir string, result *planparser.RenumberResult) []string {
 	t.Helper()
-	root := t.TempDir()
-	planDir := filepath.Join(root, "plan")
-	plankit.Write(t, planDir, plankit.Plan{
-		FirstCard: 8,
-		Framing:   "Order: 9-beta then 10-gamma; card 9 is bare.",
-		Cards: []plankit.Card{
-			{Number: 8, Slug: "alpha", Summary: "intent of alpha", Intent: "Feeds `10-gamma` and `09-beta.md`; see 9-beta, not 9-betamax, 9-beta-two or x10-gamma."},
-			{Number: 9, Slug: "beta", Summary: "intent of beta"},
-			{Number: 10, Slug: "gamma", Summary: "intent of gamma"},
-			{Number: 11, Slug: "delta", Summary: "intent of delta", Intent: "Follows 10-gamma, run with `--card 9-beta`."},
-		},
-	})
-	return renumberFixture{root: root, planDir: planDir, journalPath: filepath.Join(root, "scratch", renumberJournalName), first: 8}
+	lineOf := func(file string, line int) string {
+		data, err := os.ReadFile(filepath.Join(planDir, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(string(data), "\n")
+		if line < 1 || line > len(lines) {
+			t.Fatalf("%s has no line %d", file, line)
+		}
+		return lines[line-1]
+	}
+
+	var report []string
+	for _, m := range result.Moved {
+		report = append(report, fmt.Sprintf("moved %d->%d", m.OldNumber, m.NewNumber))
+	}
+	for _, name := range result.Created {
+		report = append(report, "created "+name)
+	}
+	for _, name := range result.Removed {
+		report = append(report, "removed "+name)
+	}
+	for _, r := range result.RewrittenRefs {
+		if got := lineOf(r.File, r.Line); !strings.Contains(got, r.To) {
+			t.Errorf("RewrittenRef %+v points at %q", r, got)
+		}
+		report = append(report, "rewritten "+r.File+": "+r.From+" -> "+r.To)
+	}
+	mentions := func(kind string, found []planparser.ProseMention) {
+		for _, p := range found {
+			if got := strings.TrimSpace(lineOf(p.File, p.Line)); got != p.Text {
+				t.Errorf("%s mention %+v points at %q", kind, p, got)
+			}
+			report = append(report, kind+" "+p.File+": "+p.Text)
+		}
+	}
+	mentions("mention", result.ProseMentions)
+	mentions("frozen", result.FrozenMentions)
+	return report
 }
 
-// TestRenumber_RewritesCardIDs covers the card-id rewrite of a renumber.
-// Every `<N>-<slug>` and zero-padded file form naming a moved card moves to the new number.
-// The rewrite applies in a moved card, in a card that keeps its number, and in the overview.
-// A token that runs on into a longer slug or word and a removed card's id stay.
-// A card id is never read as a bare reference.
-// A bare reference moves with its card unless it names the removed one, which is reported.
-// A frozen file keeps every reference, and each line holding a stale one is reported once.
-func TestRenumber_RewritesCardIDs(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	const (
-		framing     = "Order: 9-beta then 10-gamma; card 9 is bare."
-		alphaIntent = "**Intent:** Feeds `10-gamma` and `09-beta.md`; see 9-beta, not 9-betamax, 9-beta-two or x10-gamma."
-	)
-	frozenFiles := []string{renumberOverview, "08-alpha.md"}
-	frozenLines := []string{renumberOverview + ": " + framing, "08-alpha.md: " + alphaIntent}
-
-	tests := []struct {
-		name   string
-		call   renumberCall
-		frozen []string
-		// wantLines are lines each named plan file must hold afterwards.
-		wantLines map[string]string
-		// wantRewritten are the rewritten refs as "file: from -> to", in report order.
-		wantRewritten []string
-		// wantMentions are the prose mentions as "file: text".
-		wantMentions []string
-		// wantFrozen are the frozen mentions as "file: text".
-		wantFrozen []string
-	}{
-		{
-			name: "Insert",
-			call: insertAt(1),
-			wantLines: map[string]string{
-				renumberOverview: "Order: 10-beta then 11-gamma; card 10 is bare.",
-				"08-alpha.md":    "**Intent:** Feeds `11-gamma` and `10-beta.md`; see 10-beta, not 9-betamax, 9-beta-two or x10-gamma.",
-				"12-delta.md":    "**Intent:** Follows 11-gamma, run with `--card 10-beta`.",
-			},
-			wantRewritten: []string{
-				renumberOverview + ": card 9 -> card 10",
-				renumberOverview + ": 9-beta -> 10-beta",
-				renumberOverview + ": 10-gamma -> 11-gamma",
-				"08-alpha.md: 10-gamma -> 11-gamma",
-				"08-alpha.md: 09-beta -> 10-beta",
-				"08-alpha.md: 9-beta -> 10-beta",
-				"12-delta.md: 10-gamma -> 11-gamma",
-				"12-delta.md: 9-beta -> 10-beta",
-			},
-		},
-		{
-			name: "Remove",
-			call: removeAt(1),
-			wantLines: map[string]string{
-				renumberOverview: "Order: 9-beta then 9-gamma; card 9 is bare.",
-				"08-alpha.md":    "**Intent:** Feeds `9-gamma` and `09-beta.md`; see 9-beta, not 9-betamax, 9-beta-two or x10-gamma.",
-				"10-delta.md":    "**Intent:** Follows 9-gamma, run with `--card 9-beta`.",
-			},
-			wantRewritten: []string{
-				renumberOverview + ": 10-gamma -> 9-gamma",
-				"08-alpha.md: 10-gamma -> 9-gamma",
-				"10-delta.md: 10-gamma -> 9-gamma",
-			},
-			wantMentions: []string{renumberOverview + ": Order: 9-beta then 9-gamma; card 9 is bare."},
-		},
-		{
-			name:   "Insert_FrozenFiles",
-			call:   insertAt(1),
-			frozen: frozenFiles,
-			wantLines: map[string]string{
-				renumberOverview: framing,
-				"08-alpha.md":    alphaIntent,
-				"12-delta.md":    "**Intent:** Follows 11-gamma, run with `--card 10-beta`.",
-			},
-			wantRewritten: []string{
-				"12-delta.md: 10-gamma -> 11-gamma",
-				"12-delta.md: 9-beta -> 10-beta",
-			},
-			wantFrozen: frozenLines,
-		},
-		{
-			name:   "Remove_FrozenFiles",
-			call:   removeAt(1),
-			frozen: frozenFiles,
-			wantLines: map[string]string{
-				renumberOverview: framing,
-				"08-alpha.md":    alphaIntent,
-				"10-delta.md":    "**Intent:** Follows 9-gamma, run with `--card 9-beta`.",
-			},
-			wantRewritten: []string{"10-delta.md: 10-gamma -> 9-gamma"},
-			wantFrozen:    frozenLines,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			fx := newCardIDFixture(t)
-			fx.frozen = tt.frozen
-
-			result, err := tt.call(planparser.OSRenumberIO(), fx)
-			if err != nil {
-				t.Fatalf("renumber failed: %v", err)
-			}
-			after := snapshot(t, fx.planDir)
-
-			for file, want := range tt.wantLines {
-				if !slices.Contains(strings.Split(after[file], "\n"), want) {
-					t.Errorf("%s = %q; want a line %q", file, after[file], want)
-				}
-			}
-
-			var gotRewritten []string
-			for _, r := range result.RewrittenRefs {
-				gotRewritten = append(gotRewritten, r.File+": "+r.From+" -> "+r.To)
-				lines := strings.Split(after[r.File], "\n")
-				if r.Line < 1 || r.Line > len(lines) || !strings.Contains(lines[r.Line-1], r.To) {
-					t.Errorf("RewrittenRef %+v does not point at its line", r)
-				}
-			}
-			if !slices.Equal(gotRewritten, tt.wantRewritten) {
-				t.Errorf("RewrittenRefs = %q; want %q", gotRewritten, tt.wantRewritten)
-			}
-
-			var gotMentions []string
-			for _, p := range result.ProseMentions {
-				gotMentions = append(gotMentions, p.File+": "+p.Text)
-			}
-			if !slices.Equal(gotMentions, tt.wantMentions) {
-				t.Errorf("ProseMentions = %q; want %q", gotMentions, tt.wantMentions)
-			}
-
-			var gotFrozen []string
-			for _, p := range result.FrozenMentions {
-				gotFrozen = append(gotFrozen, p.File+": "+p.Text)
-				lines := strings.Split(after[p.File], "\n")
-				if p.Line < 1 || p.Line > len(lines) || strings.TrimSpace(lines[p.Line-1]) != p.Text {
-					t.Errorf("FrozenMention %+v does not point at its line", p)
-				}
-			}
-			if !slices.Equal(gotFrozen, tt.wantFrozen) {
-				t.Errorf("FrozenMentions = %q; want %q", gotFrozen, tt.wantFrozen)
-			}
-		})
+func insertCard(position int, slug, intent string, frozen ...string) rewriteCall {
+	return func(t *testing.T, ops planparser.RenumberIO, s rewriteSite) ([]string, error) {
+		result, err := planparser.InsertCard(ops, s.plan, s.journal, frozen, position, slug, intent)
+		if err != nil {
+			return nil, err
+		}
+		return renumberReport(t, s.plan, result), nil
 	}
 }
 
-// TestRenumber_CardIDRewriteFailureReversed covers a renumber that fails writing a card it rewrote in place:
-// every file, that card included, is back as it was.
-func TestRenumber_CardIDRewriteFailureReversed(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	fx := newCardIDFixture(t)
-	before := snapshot(t, fx.root)
-
-	_, err := insertAt(1)(faultyIO(&fault{op: "WriteFile", base: "08-alpha.md", times: 1}), fx)
-	if !errors.Is(err, planparser.ErrRenumberIOFailed) {
-		t.Fatalf("InsertCard() error = %v; want ErrRenumberIOFailed", err)
-	}
-	requireSameTree(t, before, snapshot(t, fx.root))
+func insertNew(position int, frozen ...string) rewriteCall {
+	return insertCard(position, "new", "a new card", frozen...)
 }
 
-func TestRenumber_Refusals(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	verbs := map[string]func(ops planparser.RenumberIO, fx renumberFixture, position int, slug, intent string) error{
-		"insert": func(ops planparser.RenumberIO, fx renumberFixture, position int, slug, intent string) error {
-			_, err := planparser.InsertCard(ops, fx.planDir, fx.journalPath, fx.frozen, position, slug, intent)
-			return err
-		},
-		"remove": func(ops planparser.RenumberIO, fx renumberFixture, position int, _, _ string) error {
-			_, err := planparser.RemoveCard(ops, fx.planDir, fx.journalPath, fx.frozen, position)
-			return err
-		},
+func removeCard(position int, frozen ...string) rewriteCall {
+	return func(t *testing.T, ops planparser.RenumberIO, s rewriteSite) ([]string, error) {
+		result, err := planparser.RemoveCard(ops, s.plan, s.journal, frozen, position)
+		if err != nil {
+			return nil, err
+		}
+		return renumberReport(t, s.plan, result), nil
 	}
+}
 
-	tests := []struct {
-		name  string
-		verbs []string
-		// prepare changes the fixture before the call and may return a fault-injecting seam.
-		prepare  func(t *testing.T, fx renumberFixture) planparser.RenumberIO
-		position int
-		slug     string
-		intent   string
-		want     error
-		wantText string
-	}{
-		{name: "journal present", verbs: []string{"insert", "remove"}, position: 2, slug: "new", intent: "x", want: planparser.ErrRenumberJournalExists,
-			prepare: func(t *testing.T, fx renumberFixture) planparser.RenumberIO {
-				plankit.WriteTree(t, filepath.Dir(fx.journalPath), map[string]string{renumberJournalName: "{}"})
-				return planparser.OSRenumberIO()
-			}},
-		{name: "journal unreadable", verbs: []string{"insert", "remove"}, position: 2, slug: "new", intent: "x", want: planparser.ErrRenumberIOFailed,
-			prepare: func(t *testing.T, fx renumberFixture) planparser.RenumberIO {
-				return faultyIO(&fault{op: "ReadFile", base: renumberJournalName, times: 1})
-			}},
-		{name: "overview missing", verbs: []string{"insert", "remove"}, position: 2, slug: "new", intent: "x", wantText: "plan overview not found",
-			prepare: func(t *testing.T, fx renumberFixture) planparser.RenumberIO {
-				if err := os.Remove(filepath.Join(fx.planDir, renumberOverview)); err != nil {
-					t.Fatal(err)
-				}
-				return planparser.OSRenumberIO()
-			}},
-		{name: "card file not in the Card Index", verbs: []string{"insert", "remove"}, position: 2, slug: "new", intent: "x", want: planparser.ErrRenumberPlanInconsistent,
-			prepare: func(t *testing.T, fx renumberFixture) planparser.RenumberIO {
-				plankit.WriteTree(t, fx.planDir, map[string]string{"09-orphan.md": "# Card 9 — orphan\n"})
-				return planparser.OSRenumberIO()
-			}},
-		{name: "heading number differs from the Card Index", verbs: []string{"insert", "remove"}, position: 2, slug: "new", intent: "x", want: planparser.ErrRenumberPlanInconsistent,
-			prepare: func(t *testing.T, fx renumberFixture) planparser.RenumberIO {
-				plankit.WriteTree(t, fx.planDir, map[string]string{"02-beta.md": "# Card 7 — beta\n"})
-				return planparser.OSRenumberIO()
-			}},
-		{name: "insert below the first card", verbs: []string{"insert"}, position: 0, slug: "new", intent: "x", want: planparser.ErrRenumberInput},
-		{name: "insert more than one past the last card", verbs: []string{"insert"}, position: 6, slug: "new", intent: "x", want: planparser.ErrRenumberInput},
-		{name: "remove below the first card", verbs: []string{"remove"}, position: 0, want: planparser.ErrRenumberInput},
-		{name: "remove past the last card", verbs: []string{"remove"}, position: 5, want: planparser.ErrRenumberInput},
-		{name: "slug with a path separator", verbs: []string{"insert"}, position: 2, slug: "a/b", intent: "x", want: planparser.ErrRenumberInput},
-		{name: "slug escaping the directory", verbs: []string{"insert"}, position: 2, slug: "../x", intent: "x", want: planparser.ErrRenumberInput},
-		{name: "slug with a double hyphen", verbs: []string{"insert"}, position: 2, slug: "a--b", intent: "x", want: planparser.ErrRenumberInput},
-		{name: "empty slug", verbs: []string{"insert"}, position: 2, slug: "", intent: "x", want: planparser.ErrRenumberInput},
-		{name: "blank intent", verbs: []string{"insert"}, position: 2, slug: "new", intent: " \t ", want: planparser.ErrRenumberInput},
-		{name: "intent with a line break", verbs: []string{"insert"}, position: 2, slug: "new", intent: "one\ntwo", want: planparser.ErrRenumberInput},
-		{name: "remove the only card", verbs: []string{"remove"}, position: 1, want: planparser.ErrRenumberInput,
-			prepare: func(t *testing.T, fx renumberFixture) planparser.RenumberIO {
-				plankit.Write(t, fx.planDir, plankit.Plan{Cards: []plankit.Card{{Number: 1, Slug: "only"}}})
-				for _, name := range []string{"01-alpha.md", "02-beta.md", "03-gamma.md", "04-delta.md"} {
-					if err := os.Remove(filepath.Join(fx.planDir, name)); err != nil {
-						t.Fatal(err)
-					}
-				}
-				return planparser.OSRenumberIO()
-			}},
+func restoreRenumber(_ *testing.T, ops planparser.RenumberIO, s rewriteSite) ([]string, error) {
+	result, err := planparser.RestoreRenumber(ops, s.plan, s.journal)
+	if err != nil {
+		return nil, err
 	}
-	for _, tc := range tests {
-		for _, verb := range tc.verbs {
-			t.Run(tc.name+"/"+verb, func(t *testing.T) {
-				t.Parallel()
-				fx := newRenumberFixture(t, 1)
-				ops := planparser.OSRenumberIO()
-				if tc.prepare != nil {
-					ops = tc.prepare(t, fx)
-				}
-				before := snapshot(t, fx.root)
+	var report []string
+	for _, name := range result.Removed {
+		report = append(report, "removed "+name)
+	}
+	for _, name := range result.Restored {
+		report = append(report, "restored "+name)
+	}
+	return report, nil
+}
 
-				err := verbs[verb](ops, fx, tc.position, tc.slug, tc.intent)
-				if err == nil {
-					t.Fatalf("renumber succeeded; want a refusal")
-				}
-				if tc.want != nil && !errors.Is(err, tc.want) {
-					t.Errorf("error = %v; want it to wrap %v", err, tc.want)
-				}
-				if !strings.Contains(err.Error(), tc.wantText) {
-					t.Errorf("error = %q; want it to contain %q", err, tc.wantText)
-				}
-				requireSameTree(t, before, snapshot(t, fx.root))
-			})
+// restoreTwice expects the first restore, under the injected faults, to fail, and reports the re-run.
+func restoreTwice(t *testing.T, ops planparser.RenumberIO, s rewriteSite) ([]string, error) {
+	if _, err := planparser.RestoreRenumber(ops, s.plan, s.journal); !errors.Is(err, planparser.ErrRenumberRestoreFailed) {
+		t.Fatalf("first RestoreRenumber() error = %v; want ErrRenumberRestoreFailed", err)
+	}
+	return restoreRenumber(t, planparser.OSRenumberIO(), s)
+}
+
+// interrupted leaves a journal behind by failing call and then its reversal.
+func interrupted(call rewriteCall) func(t *testing.T, s rewriteSite) {
+	return func(t *testing.T, s rewriteSite) {
+		t.Helper()
+		_, err := call(t, faultyIO(&fault{op: "WriteFile", base: renumberOverview, times: 2}), s)
+		if !errors.Is(err, planparser.ErrRenumberReversalFailed) {
+			t.Fatalf("interrupted call error = %v; want ErrRenumberReversalFailed", err)
 		}
 	}
 }
 
-// referenceCardFour rewrites the first card so it keeps its number under an insert at the second position.
-// It changes only by its bare reference to card 4.
-func referenceCardFour(t *testing.T, fx renumberFixture) {
-	t.Helper()
-	plankit.WriteTree(t, fx.planDir, map[string]string{"01-alpha.md": "# Card 1 — alpha\n\n**Intent:** Waits for card 4.\n"})
+// journalHolding writes content to the file named name beside the journal.
+func journalHolding(name, content string) func(t *testing.T, s rewriteSite) {
+	return func(t *testing.T, s rewriteSite) {
+		t.Helper()
+		plankit.WriteTree(t, filepath.Dir(s.journal), map[string]string{name: content})
+	}
 }
 
-func TestRenumber_IOFailureReversed(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name  string
-		call  renumberCall
-		fault fault
-		// prepare, when set, changes the fixture before the call.
-		prepare func(t *testing.T, fx renumberFixture)
-		// want is the sentinel the failure ends in; an ErrRenumberReversalFailed row keeps the journal.
-		want error
-	}{
-		{name: "insert: journal directory creation", call: insertAt(1), fault: fault{op: "MkdirAll", base: "sub", times: 1}},
-		{name: "insert: temporary journal write", call: insertAt(1), fault: fault{op: "WriteFile", base: renumberJournalName + ".tmp", times: 1}},
-		{name: "insert: journal rename", call: insertAt(1), fault: fault{op: "Rename", base: renumberJournalName + ".tmp", times: 1}},
-		{name: "insert: moved card write", call: insertAt(1), fault: fault{op: "WriteFile", base: "05-delta.md", times: 1}},
-		{name: "insert: last moved card write", call: insertAt(1), fault: fault{op: "WriteFile", base: "03-beta.md", times: 1}},
-		{name: "insert: moved card remove", call: insertAt(1), fault: fault{op: "Remove", base: "04-delta.md", times: 1}},
-		{name: "insert: new card write", call: insertAt(1), fault: fault{op: "WriteFile", base: "02-new.md", times: 1}},
-		{name: "insert: Card Index rewrite", call: insertAt(1), fault: fault{op: "WriteFile", base: renumberOverview, times: 1}},
-		{name: "insert: journal removal", call: insertAt(1), fault: fault{op: "Remove", base: renumberJournalName, times: 1}},
-		{name: "insert: Card Index rewrite after a card changed only by a bare reference", call: insertAt(1), prepare: referenceCardFour, fault: fault{op: "WriteFile", base: renumberOverview, times: 1}},
-		{name: "remove: journal directory creation", call: removeAt(1), fault: fault{op: "MkdirAll", base: "sub", times: 1}},
-		{name: "remove: temporary journal write", call: removeAt(1), fault: fault{op: "WriteFile", base: renumberJournalName + ".tmp", times: 1}},
-		{name: "remove: journal rename", call: removeAt(1), fault: fault{op: "Rename", base: renumberJournalName + ".tmp", times: 1}},
-		{name: "remove: deletion", call: removeAt(1), fault: fault{op: "Remove", base: "02-beta.md", times: 1}},
-		{name: "remove: moved card write", call: removeAt(1), fault: fault{op: "WriteFile", base: "02-gamma.md", times: 1}},
-		{name: "remove: moved card remove", call: removeAt(1), fault: fault{op: "Remove", base: "03-gamma.md", times: 1}},
-		{name: "remove: Card Index rewrite", call: removeAt(1), fault: fault{op: "WriteFile", base: renumberOverview, times: 1}},
-		{name: "remove: journal removal", call: removeAt(1), fault: fault{op: "Remove", base: renumberJournalName, times: 1}},
-		{name: "insert: failure inside the reversal", call: insertAt(1), fault: fault{op: "WriteFile", base: renumberOverview, times: 2}, want: planparser.ErrRenumberReversalFailed},
-		{name: "remove: failure inside the reversal", call: removeAt(1), fault: fault{op: "WriteFile", base: renumberOverview, times: 2}, want: planparser.ErrRenumberReversalFailed},
+// refsPlan is a plan of cards 1 to 4 whose second card is named betaSlug, with archived generations.
+// Its framing holds card references and a command example that no renumber may change.
+// Its Shared Decisions hold a list and two ranges.
+// Gamma's intent holds card references.
+// Delta's Card Index line holds a bare reference.
+func refsPlan(betaSlug string) func(t *testing.T) string {
+	return func(t *testing.T) string {
+		t.Helper()
+		dir := writePlanFiles(t, map[string]string{
+			renumberOverview: "---\nformat: 5\napproved: true\n---\n\n# Plan: refs\n\n" +
+				"Covers cards 2–3.\n\nRun `lym loom insert-card 3 slug` to add one.\n\n## Card Index\n\n" +
+				"1 — alpha — intent of alpha\n2 — " + betaSlug + " — intent of beta\n3 — gamma — intent of gamma\n" +
+				"4 — delta — intent of delta after card 3\n\n## Shared Decisions\n\n" +
+				"- **Applies to:** cards 2, 3\n- **Spans:** cards 1–3\n- **Pair:** cards 1–2\n",
+			"01-alpha.md":            "# Card 1 — alpha\n\n**Intent:** Stands alone; see card 1.\n",
+			"02-" + betaSlug + ".md": "# Card 2 — " + betaSlug + "\n\n**Commit:** `2: beta`\n",
+			"03-gamma.md":            "# Card 3 — gamma\n\n**Intent:** Builds on card 2 and wraps cards 3, 4.\n",
+			"04-delta.md":            "# Card 4 — delta\n\n**Intent:** intent of delta\n",
+		})
+		plankit.WriteTree(t, dir, map[string]string{
+			"archive-1/00-overview.md":             "archived overview\n",
+			"archive-1/01-old.md":                  "# Card 1 — old\n",
+			"round-1/prior-generation/02-prior.md": "# Card 2 — prior\n",
+		})
+		return dir
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			fx := newRenumberFixture(t, 1)
-			if tc.prepare != nil {
-				tc.prepare(t, fx)
-			}
-			before := snapshot(t, fx.root)
-			injected := tc.fault
+}
 
-			_, err := tc.call(faultyIO(&injected), fx)
+// cardIDPlan is a plan of cards 8 to 11 whose framing and intents name cards by card id.
+// Numbering from 8 makes a move cross from one digit to two.
+func cardIDPlan(t *testing.T) string {
+	return writePlanFiles(t, map[string]string{
+		renumberOverview: "---\nformat: 5\napproved: true\nfirst_card: 8\n---\n\n# Plan: ids\n\n" +
+			"Order: 9-beta then 10-gamma; card 9 is bare.\n\n## Card Index\n\n" +
+			"8 — alpha — intent of alpha\n9 — beta — intent of beta\n10 — gamma — intent of gamma\n11 — delta — intent of delta\n",
+		"08-alpha.md": "# Card 8 — alpha\n\n**Intent:** Feeds `10-gamma` and `09-beta.md`; see 9-beta, not 9-betamax, 9-beta-two or x10-gamma.\n",
+		"09-beta.md":  "# Card 9 — beta\n\n**Intent:** intent of beta\n",
+		"10-gamma.md": "# Card 10 — gamma\n\n**Intent:** intent of gamma\n",
+		"11-delta.md": "# Card 11 — delta\n\n**Intent:** Follows 10-gamma, run with `--card 9-beta`.\n",
+	})
+}
 
-			if tc.want == planparser.ErrRenumberReversalFailed {
-				if !errors.Is(err, planparser.ErrRenumberReversalFailed) {
-					t.Fatalf("error = %v; want ErrRenumberReversalFailed", err)
-				}
-				if _, statErr := os.Stat(fx.journalPath); statErr != nil {
-					t.Errorf("journal not kept after a failed reversal: %v", statErr)
-				}
-				return
-			}
-			if !errors.Is(err, planparser.ErrRenumberIOFailed) {
-				t.Fatalf("error = %v; want ErrRenumberIOFailed", err)
-			}
-			requireSameTree(t, before, snapshot(t, fx.root))
+// fromFivePlan is a plan of cards 5 and 6 that each name card 6.
+func fromFivePlan(t *testing.T) string {
+	return writePlanFiles(t, map[string]string{
+		renumberOverview: "---\nformat: 5\napproved: true\nfirst_card: 5\n---\n\n# Plan: five\n\nCovers card 6.\n\n" +
+			"## Card Index\n\n5 — alpha — intent of alpha\n6 — beta — intent of beta\n",
+		"05-alpha.md": "# Card 5 — alpha\n\n**Intent:** Feeds card 6.\n",
+		"06-beta.md":  "# Card 6 — beta\n\n**Intent:** intent of beta\n",
+	})
+}
+
+// renumberRows are the successful inserts and removes, and the card-id rewrite with and without frozen files.
+func renumberRows() []rewriteRow {
+	const (
+		framing     = "Order: 9-beta then 10-gamma; card 9 is bare."
+		alphaIntent = "**Intent:** Feeds `10-gamma` and `09-beta.md`; see 9-beta, not 9-betamax, 9-beta-two or x10-gamma."
+		spans       = "mention 00-overview.md: - **Spans:** cards 1–3"
+		pair        = "mention 00-overview.md: - **Pair:** cards 1–2"
+	)
+	frozen := []string{renumberOverview, "08-alpha.md"}
+	frozenReport := []string{"frozen 00-overview.md: " + framing, "frozen 08-alpha.md: " + alphaIntent}
+	insertedIndex := []string{
+		"8 — alpha — intent of alpha\n", "8 — alpha — intent of alpha\n9 — new — a new card\n",
+		"9 — beta", "10 — beta", "10 — gamma", "11 — gamma", "11 — delta", "12 — delta",
+	}
+	removedIndex := []string{"9 — beta — intent of beta\n", "", "10 — gamma", "9 — gamma", "11 — delta", "10 — delta"}
+	insertedMoves := []fileChange{
+		{file: "09-new.md", content: "# Card 9 — new\n"},
+		{file: "09-beta.md", to: "10-beta.md", edits: []string{"# Card 9", "# Card 10"}},
+		{file: "10-gamma.md", to: "11-gamma.md", edits: []string{"# Card 10", "# Card 11"}},
+		{file: "11-delta.md", to: "12-delta.md", edits: []string{"# Card 11", "# Card 12", "Follows 10-gamma", "Follows 11-gamma", "9-beta`", "10-beta`"}},
+	}
+	removedMoves := []fileChange{
+		{file: "09-beta.md", removed: true},
+		{file: "10-gamma.md", to: "09-gamma.md", edits: []string{"# Card 10", "# Card 9"}},
+		{file: "11-delta.md", to: "10-delta.md", edits: []string{"# Card 11", "# Card 10", "Follows 10-gamma", "Follows 9-gamma"}},
+	}
+
+	return []rewriteRow{
+		{
+			name: "insert in the middle",
+			plan: refsPlan("beta"),
+			call: insertNew(2),
+			changes: []fileChange{
+				{file: renumberOverview, edits: []string{
+					"Covers cards 2–3.", "Covers cards 3–4.",
+					"1 — alpha — intent of alpha\n", "1 — alpha — intent of alpha\n2 — new — a new card\n",
+					"2 — beta", "3 — beta", "3 — gamma", "4 — gamma", "4 — delta", "5 — delta",
+					"cards 2, 3", "cards 3, 4",
+				}},
+				{file: "02-new.md", content: "# Card 2 — new\n"},
+				{file: "02-beta.md", to: "03-beta.md", edits: []string{"# Card 2", "# Card 3", "`2: ", "`3: "}},
+				{file: "03-gamma.md", to: "04-gamma.md", edits: []string{"# Card 3", "# Card 4", "card 2", "card 3", "cards 3, 4", "cards 4, 5"}},
+				{file: "04-delta.md", to: "05-delta.md", edits: []string{"# Card 4", "# Card 5"}},
+			},
+			wantReport: []string{
+				"moved 4->5", "moved 3->4", "moved 2->3", "created 02-new.md",
+				"rewritten 00-overview.md: cards 2–3 -> cards 3–4",
+				"rewritten 00-overview.md: cards 2, 3 -> cards 3, 4",
+				"rewritten 04-gamma.md: card 2 -> card 3",
+				"rewritten 04-gamma.md: cards 3, 4 -> cards 4, 5",
+				spans, pair,
+			},
+		},
+		{
+			name:    "insert past the last card over a stray temporary journal",
+			plan:    refsPlan("beta"),
+			prepare: journalHolding(renumberJournalName+".tmp", "stray"),
+			call:    insertNew(5),
+			changes: []fileChange{
+				{file: renumberOverview, edits: []string{"after card 3\n", "after card 3\n5 — new — a new card\n"}},
+				{file: "05-new.md", content: "# Card 5 — new\n"},
+			},
+			wantReport: []string{"created 05-new.md"},
+		},
+		{
+			name: "insert on a plan starting at 5",
+			plan: fromFivePlan,
+			call: insertNew(6),
+			changes: []fileChange{
+				{file: renumberOverview, edits: []string{
+					"Covers card 6.", "Covers card 7.",
+					"5 — alpha — intent of alpha\n", "5 — alpha — intent of alpha\n6 — new — a new card\n",
+					"6 — beta", "7 — beta",
+				}},
+				{file: "05-alpha.md", edits: []string{"card 6", "card 7"}},
+				{file: "06-new.md", content: "# Card 6 — new\n"},
+				{file: "06-beta.md", to: "07-beta.md", edits: []string{"# Card 6", "# Card 7"}},
+			},
+			wantReport: []string{
+				"moved 6->7", "created 06-new.md",
+				"rewritten 00-overview.md: card 6 -> card 7",
+				"rewritten 05-alpha.md: card 6 -> card 7",
+			},
+		},
+		{
+			name: "remove in the middle",
+			plan: refsPlan("beta"),
+			call: removeCard(2),
+			changes: []fileChange{
+				{file: renumberOverview, edits: []string{"2 — beta — intent of beta\n", "", "3 — gamma", "2 — gamma", "4 — delta", "3 — delta"}},
+				{file: "02-beta.md", removed: true},
+				{file: "03-gamma.md", to: "02-gamma.md", edits: []string{"# Card 3", "# Card 2", "cards 3, 4", "cards 2, 3"}},
+				{file: "04-delta.md", to: "03-delta.md", edits: []string{"# Card 4", "# Card 3"}},
+			},
+			wantReport: []string{
+				"moved 3->2", "moved 4->3", "removed 02-beta.md",
+				"rewritten 02-gamma.md: cards 3, 4 -> cards 2, 3",
+				"mention 00-overview.md: Covers cards 2–3.",
+				"mention 00-overview.md: - **Applies to:** cards 2, 3",
+				spans, pair,
+				"mention 02-gamma.md: **Intent:** Builds on card 2 and wraps cards 2, 3.",
+			},
+		},
+		{
+			name: "remove the last card",
+			plan: refsPlan("beta"),
+			call: removeCard(4),
+			changes: []fileChange{
+				{file: renumberOverview, edits: []string{"4 — delta — intent of delta after card 3\n", ""}},
+				{file: "04-delta.md", removed: true},
+			},
+			wantReport: []string{"removed 04-delta.md", "mention 03-gamma.md: **Intent:** Builds on card 2 and wraps cards 3, 4."},
+		},
+		{
+			name: "insert rewrites card ids",
+			plan: cardIDPlan,
+			call: insertNew(9),
+			changes: append([]fileChange{
+				{file: renumberOverview, edits: append([]string{framing, "Order: 10-beta then 11-gamma; card 10 is bare."}, insertedIndex...)},
+				{file: "08-alpha.md", edits: []string{"`10-gamma`", "`11-gamma`", "`09-beta.md`", "`10-beta.md`", "see 9-beta,", "see 10-beta,"}},
+			}, insertedMoves...),
+			wantReport: []string{
+				"moved 11->12", "moved 10->11", "moved 9->10", "created 09-new.md",
+				"rewritten 00-overview.md: card 9 -> card 10",
+				"rewritten 00-overview.md: 9-beta -> 10-beta",
+				"rewritten 00-overview.md: 10-gamma -> 11-gamma",
+				"rewritten 08-alpha.md: 10-gamma -> 11-gamma",
+				"rewritten 08-alpha.md: 09-beta -> 10-beta",
+				"rewritten 08-alpha.md: 9-beta -> 10-beta",
+				"rewritten 12-delta.md: 10-gamma -> 11-gamma",
+				"rewritten 12-delta.md: 9-beta -> 10-beta",
+			},
+		},
+		{
+			name: "remove rewrites card ids",
+			plan: cardIDPlan,
+			call: removeCard(9),
+			changes: append([]fileChange{
+				{file: renumberOverview, edits: append([]string{"then 10-gamma", "then 9-gamma"}, removedIndex...)},
+				{file: "08-alpha.md", edits: []string{"`10-gamma`", "`9-gamma`"}},
+			}, removedMoves...),
+			wantReport: []string{
+				"moved 10->9", "moved 11->10", "removed 09-beta.md",
+				"rewritten 00-overview.md: 10-gamma -> 9-gamma",
+				"rewritten 08-alpha.md: 10-gamma -> 9-gamma",
+				"rewritten 10-delta.md: 10-gamma -> 9-gamma",
+				"mention 00-overview.md: Order: 9-beta then 9-gamma; card 9 is bare.",
+			},
+		},
+		{
+			name:    "insert leaves frozen files",
+			plan:    cardIDPlan,
+			call:    insertNew(9, frozen...),
+			changes: append([]fileChange{{file: renumberOverview, edits: insertedIndex}}, insertedMoves...),
+			wantReport: append([]string{
+				"moved 11->12", "moved 10->11", "moved 9->10", "created 09-new.md",
+				"rewritten 12-delta.md: 10-gamma -> 11-gamma",
+				"rewritten 12-delta.md: 9-beta -> 10-beta",
+			}, frozenReport...),
+		},
+		{
+			name:    "remove leaves frozen files",
+			plan:    cardIDPlan,
+			call:    removeCard(9, frozen...),
+			changes: append([]fileChange{{file: renumberOverview, edits: removedIndex}}, removedMoves...),
+			wantReport: append([]string{
+				"moved 10->9", "moved 11->10", "removed 09-beta.md",
+				"rewritten 10-delta.md: 10-gamma -> 9-gamma",
+			}, frozenReport...),
+		},
+	}
+}
+
+// faultRows fail one file operation of an insert or a remove, which must leave the tree as it was.
+func faultRows() []rewriteRow {
+	var rows []rewriteRow
+	add := func(name string, plan func(t *testing.T) string, call rewriteCall, op, base string) {
+		rows = append(rows, rewriteRow{name: name, plan: plan, call: call, faults: []fault{{op: op, base: base, times: 1}}, wantErr: planparser.ErrRenumberIOFailed})
+	}
+	refs, insert, remove := refsPlan("beta"), insertNew(2), removeCard(2)
+	temp := renumberJournalName + ".tmp"
+
+	add("insert: journal directory creation", refs, insert, "MkdirAll", "sub")
+	add("insert: temporary journal write", refs, insert, "WriteFile", temp)
+	add("insert: journal rename", refs, insert, "Rename", temp)
+	add("insert: moved card write", refs, insert, "WriteFile", "05-delta.md")
+	add("insert: last moved card write", refs, insert, "WriteFile", "03-beta.md")
+	add("insert: moved card remove", refs, insert, "Remove", "04-delta.md")
+	add("insert: new card write", refs, insert, "WriteFile", "02-new.md")
+	add("insert: Card Index rewrite", refs, insert, "WriteFile", renumberOverview)
+	add("insert: journal removal", refs, insert, "Remove", renumberJournalName)
+	add("remove: journal directory creation", refs, remove, "MkdirAll", "sub")
+	add("remove: temporary journal write", refs, remove, "WriteFile", temp)
+	add("remove: journal rename", refs, remove, "Rename", temp)
+	add("remove: deletion", refs, remove, "Remove", "02-beta.md")
+	add("remove: moved card write", refs, remove, "WriteFile", "02-gamma.md")
+	add("remove: moved card remove", refs, remove, "Remove", "03-gamma.md")
+	add("remove: Card Index rewrite", refs, remove, "WriteFile", renumberOverview)
+	add("remove: journal removal", refs, remove, "Remove", renumberJournalName)
+	add("write of a card rewritten in place", cardIDPlan, insertNew(9), "WriteFile", "08-alpha.md")
+
+	add("Card Index rewrite after a card changed only by a bare reference", refs, insert, "WriteFile", renumberOverview)
+	rows[len(rows)-1].prepare = func(t *testing.T, s rewriteSite) {
+		t.Helper()
+		plankit.WriteTree(t, s.plan, map[string]string{"01-alpha.md": "# Card 1 — alpha\n\n**Intent:** Waits for card 4.\n"})
+	}
+
+	for _, verb := range []struct {
+		name string
+		call rewriteCall
+	}{{"insert", insert}, {"remove", remove}} {
+		rows = append(rows, rewriteRow{
+			name:        verb.name + ": failure inside the reversal",
+			plan:        refs,
+			call:        verb.call,
+			faults:      []fault{{op: "WriteFile", base: renumberOverview, times: 2}},
+			wantErr:     planparser.ErrRenumberReversalFailed,
+			wantJournal: true,
 		})
 	}
+	return rows
 }
 
-func TestRestoreRenumber(t *testing.T) {
+// refusalRows are the renumber calls that are refused before anything is written.
+func refusalRows() []rewriteRow {
+	golden := func(t *testing.T) string { return goodPlanVariant(t, nil) }
+	refs := refsPlan("beta")
+	onlyCard := func(t *testing.T) string {
+		return writePlanFiles(t, map[string]string{"00-overview.md": minimalOverview, "01-only.md": minimalCardFile(1, "only", "a.go")})
+	}
+
+	return []rewriteRow{
+		{name: "journal present", plan: golden, prepare: journalHolding(renumberJournalName, "{}"), call: insertNew(2), wantErr: planparser.ErrRenumberJournalExists, wantJournal: true},
+		{name: "journal unreadable", plan: golden, faults: []fault{{op: "ReadFile", base: renumberJournalName, times: 1}}, call: removeCard(2), wantErr: planparser.ErrRenumberIOFailed},
+		{
+			name:     "overview missing",
+			plan:     func(t *testing.T) string { return goodPlanVariant(t, map[string]string{renumberOverview: ""}) },
+			call:     insertNew(2),
+			wantText: "plan overview not found",
+		},
+		{
+			name: "card file not in the Card Index",
+			plan: func(t *testing.T) string {
+				return goodPlanVariant(t, map[string]string{"09-orphan.md": "# Card 9 — orphan\n"})
+			},
+			call:    removeCard(2),
+			wantErr: planparser.ErrRenumberPlanInconsistent,
+		},
+		{name: "position outside the plan", plan: refs, call: insertNew(6), wantErr: planparser.ErrRenumberPosition, wantText: "choose a position from 1 to 5"},
+		{name: "slug escaping the directory", plan: refs, call: insertCard(2, "../x", "x"), wantErr: planparser.ErrRenumberSlug, wantText: "joined by single hyphens"},
+		{name: "intent with a line break", plan: refs, call: insertCard(2, "new", "one\ntwo"), wantErr: planparser.ErrRenumberIntent, wantText: "one non-empty line"},
+		{name: "remove the only card", plan: onlyCard, call: removeCard(1), wantErr: planparser.ErrRenumberOnlyCard, wantText: "insert the replacement card first"},
+	}
+}
+
+// restoreRows are RestoreRenumber over an interrupted call, and its refusals.
+func restoreRows() []rewriteRow {
+	refs := refsPlan("beta")
+	journal := func(content string) func(t *testing.T, s rewriteSite) {
+		return journalHolding(renumberJournalName, content)
+	}
+	outside := func(name string) func(t *testing.T, s rewriteSite) {
+		return journal(fmt.Sprintf(`{"files":{"00-overview.md":""},"created":["%s"]}`, name))
+	}
+	insertReport := []string{
+		"removed 05-delta.md", "removed 04-gamma.md", "removed 03-beta.md", "removed 02-new.md",
+		"restored 00-overview.md", "restored 02-beta.md", "restored 03-gamma.md", "restored 04-delta.md",
+	}
+	refused := func(name string, prepare func(t *testing.T, s rewriteSite), want error) rewriteRow {
+		return rewriteRow{name: name, plan: refs, prepare: prepare, call: restoreRenumber, wantErr: want, wantJournal: true}
+	}
+
+	unread := refused("restore: journal read fails", journal("{}"), planparser.ErrRenumberIOFailed)
+	unread.faults = []fault{{op: "ReadFile", base: renumberJournalName, times: 1}}
+
+	return []rewriteRow{
+		{name: "restore: interrupted insert", plan: refs, prepare: interrupted(insertNew(2)), call: restoreRenumber, restores: true, wantReport: insertReport},
+		{
+			name: "restore: interrupted remove", plan: refs, prepare: interrupted(removeCard(2)), call: restoreRenumber, restores: true,
+			wantReport: []string{
+				"removed 02-gamma.md", "removed 03-delta.md",
+				"restored 00-overview.md", "restored 02-beta.md", "restored 03-gamma.md", "restored 04-delta.md",
+			},
+		},
+		{
+			name: "restore: moved card whose slug the card slug rule rejects", plan: refsPlan("Odd_Slug"), prepare: interrupted(insertNew(2)), call: restoreRenumber, restores: true,
+			wantReport: []string{
+				"removed 05-delta.md", "removed 04-gamma.md", "removed 03-Odd_Slug.md", "removed 02-new.md",
+				"restored 00-overview.md", "restored 02-Odd_Slug.md", "restored 03-gamma.md", "restored 04-delta.md",
+			},
+		},
+		{
+			name: "restore: write failure partway, then a re-run", plan: refs, prepare: interrupted(insertNew(2)), call: restoreTwice, restores: true,
+			faults:     []fault{{op: "WriteFile", base: "04-delta.md", times: 1}},
+			wantReport: insertReport,
+		},
+		{name: "restore: temporary journal alone", plan: refs, prepare: journalHolding(renumberJournalName+".tmp", "{}"), call: restoreRenumber, wantErr: planparser.ErrRenumberNoJournal},
+		refused("restore: undecodable journal", journal("not json"), planparser.ErrRenumberJournalInvalid),
+		refused("restore: name escaping the plan directory", outside("../x.md"), planparser.ErrRenumberJournalInvalid),
+		refused("restore: name that is neither overview nor card file", outside("notes.md"), planparser.ErrRenumberJournalInvalid),
+		unread,
+	}
+}
+
+// refRows are RewriteRefs, SetApproved and AppendAmendment.
+func refRows() []rewriteRow {
+	indexed := func(index string, cards map[string]string) func(t *testing.T) string {
+		return func(t *testing.T) string {
+			files := maps.Clone(cards)
+			files[renumberOverview] = strings.Replace(minimalOverview, "1 — only — the only card", index, 1)
+			return writePlanFiles(t, files)
+		}
+	}
+	rewrite := func(subs ...map[string]string) rewriteCall {
+		return func(_ *testing.T, _ planparser.RenumberIO, s rewriteSite) ([]string, error) {
+			for _, sub := range subs {
+				if err := planparser.RewriteRefs(s.plan, sub); err != nil {
+					return nil, err
+				}
+			}
+			return nil, nil
+		}
+	}
+	approve := func(_ *testing.T, _ planparser.RenumberIO, s rewriteSite) ([]string, error) {
+		if err := planparser.SetApproved(s.plan); err != nil {
+			return nil, err
+		}
+		plan, err := planparser.ParsePlan(s.plan)
+		if err != nil {
+			return nil, err
+		}
+		return []string{fmt.Sprintf("approved=%v", plan.Approved)}, nil
+	}
+	amend := func(amendments ...planparser.Amendment) rewriteCall {
+		return func(_ *testing.T, _ planparser.RenumberIO, s rewriteSite) ([]string, error) {
+			for _, a := range amendments {
+				if err := planparser.AppendAmendment(s.plan, a); err != nil {
+					return nil, err
+				}
+			}
+			return nil, nil
+		}
+	}
+	golden := func(t *testing.T) string { return goodPlanVariant(t, nil) }
+	unapproved := func(t *testing.T) string {
+		data, err := os.ReadFile(filepath.Join(goodPlanDir(), renumberOverview))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return goodPlanVariant(t, map[string]string{renumberOverview: strings.Replace(string(data), "approved: true\n", "approved: false\n", 1)})
+	}
+
+	// internal/bar.go is canonicalized to internal/bar.go# at parse time, so the key is the canonical form.
+	subs := map[string]string{
+		"internal/foo#Old":      "internal/foo#Renamed",
+		"plan:internal/foo#New": "internal/foo#Bound",
+		"internal/bar.go#":      "internal/baz.go#",
+	}
+	const editBar = "**Edit:**\n- `internal/foo/bar.go`\n"
+	barPlan := indexed("1 — card1 — placeholder", map[string]string{"01-card1.md": "# Card 1 — card1\n\n" + editBar + "**Intent:** placeholder.\n"})
+
+	return []rewriteRow{
+		{
+			name: "rewrite: targets, uses and rename pairs, twice",
+			plan: indexed("1 — card1 — placeholder", map[string]string{"01-card1.md": "# Card 1 — card1\n\n" +
+				"**Rename:**\n- `internal/foo#Old` -> `plan:internal/foo#New`\n" +
+				"**Uses:**\n- `internal/bar.go`\n" +
+				"**Intent:** discusses internal/bar.go in prose, not as a bullet.\n"}),
+			call: rewrite(subs, subs),
+			changes: []fileChange{{file: "01-card1.md", edits: []string{
+				"`internal/foo#Old` -> `plan:internal/foo#New`", "`internal/foo#Renamed` -> `internal/foo#Bound`",
+				"- `internal/bar.go`", "- `internal/baz.go#`",
+			}}},
+		},
+		{
+			name: "rewrite: two cards spelling one ref differently",
+			plan: indexed("1 — card1 — placeholder\n2 — card2 — placeholder", map[string]string{
+				"01-card1.md": "# Card 1 — card1\n\n" + editBar + "**Intent:** placeholder.\n",
+				"02-card2.md": "# Card 2 — card2\n\n" + editBar + "**Uses:**\n- `internal/foo#Bar`\n**Intent:** placeholder.\n",
+			}),
+			call: rewrite(map[string]string{"internal/foo/bar.go#": "internal/foo/baz.go#"}),
+			changes: []fileChange{
+				{file: "01-card1.md", edits: []string{"- `internal/foo/bar.go`", "- `internal/foo/baz.go#`"}},
+				{file: "02-card2.md", edits: []string{"- `internal/foo/bar.go`", "- `internal/foo/baz.go#`"}},
+			},
+		},
+		{name: "rewrite: nothing to substitute", plan: barPlan, call: rewrite(nil, map[string]string{"internal/none#Nothing": "internal/none#Something"})},
+		{name: "rewrite: missing plan directory", plan: func(t *testing.T) string { return t.TempDir() }, call: rewrite(map[string]string{"a#B": "a#C"}), wantText: "planparser:"},
+		{
+			name:       "approve: flips false to true",
+			plan:       unapproved,
+			call:       approve,
+			changes:    []fileChange{{file: renumberOverview, edits: []string{"approved: false", "approved: true"}}},
+			wantReport: []string{"approved=true"},
+		},
+		{name: "approve: already true", plan: golden, call: approve, wantReport: []string{"approved=true"}},
+		{
+			name: "approve: inserts a missing key",
+			plan: func(t *testing.T) string {
+				return writePlanFiles(t, map[string]string{
+					renumberOverview: "---\nformat: 5\nroot: internal/foo\n---\n\n# Plan: minimal\n\nFraming.\n\n## Card Index\n\n1 — only — the only card\n",
+					"01-only.md":     minimalCardFile(1, "only", "a.go"),
+				})
+			},
+			call:       approve,
+			changes:    []fileChange{{file: renumberOverview, edits: []string{"root: internal/foo\n", "root: internal/foo\napproved: true\n"}}},
+			wantReport: []string{"approved=true"},
+		},
+		{name: "approve: missing overview", plan: func(t *testing.T) string { return t.TempDir() }, call: approve, wantText: "plan overview not found"},
+		{
+			name: "approve: no frontmatter",
+			plan: func(t *testing.T) string {
+				return writePlanFiles(t, map[string]string{renumberOverview: "# Plan: none\n\nNo fence anywhere.\n"})
+			},
+			call:     approve,
+			wantText: "missing required frontmatter",
+		},
+		{
+			name: "amend: creates the file, then appends",
+			plan: golden,
+			call: amend(
+				planparser.Amendment{Timestamp: "2026-09-06T10:00:00Z", Card: "1-only", OldGlyph: "plan:internal/foo#NewThing", NewGlyph: "internal/foo#NewThing", Tier: "syntactic", SHA: "abc123"},
+				planparser.Amendment{Timestamp: "t2", Card: "2-b", OldGlyph: "o2", NewGlyph: "n2", Tier: "resolve", SHA: "sha2"},
+			),
+			changes: []fileChange{{file: planparser.AmendmentsFileName, content: "# Amendments\n" +
+				"- Timestamp: 2026-09-06T10:00:00Z, Card: 1-only, OldGlyph: plan:internal/foo#NewThing, NewGlyph: internal/foo#NewThing, Tier: syntactic, SHA: abc123\n" +
+				"- Timestamp: t2, Card: 2-b, OldGlyph: o2, NewGlyph: n2, Tier: resolve, SHA: sha2\n"}},
+		},
+		{
+			name: "amend: unreadable amendments file",
+			plan: golden,
+			// A directory of the file's name cannot be read as a file, so the read fails other than as not-exist.
+			prepare: func(t *testing.T, s rewriteSite) {
+				if err := os.Mkdir(filepath.Join(s.plan, planparser.AmendmentsFileName), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			},
+			call:     amend(planparser.Amendment{}),
+			wantText: "planparser:",
+		},
+	}
+}
+
+//testtiming:keep pins the per-card surface-lexeme rewrite across two cards
+func TestPlanRewrites(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	const journalOutside = `{"files":{"00-overview.md":""},"created":["%s"]}`
-	outside := func(name string) string { return fmt.Sprintf(journalOutside, name) }
-
-	tests := []struct {
-		name     string
-		betaSlug string
-		// interrupt, when set, leaves a journal by failing the reversal of that call.
-		interrupt renumberCall
-		// journal is written verbatim when nothing was interrupted.
-		journal string
-		// tempOnly writes the temporary journal alone.
-		tempOnly bool
-		// restoreFault fails one operation of the restore.
-		restoreFault *fault
-		want         error
-	}{
-		{name: "interrupted insert", betaSlug: "beta", interrupt: insertAt(1)},
-		{name: "interrupted remove", betaSlug: "beta", interrupt: removeAt(1)},
-		{name: "moved card whose slug the card slug rule rejects", betaSlug: "Odd_Slug", interrupt: insertAt(1)},
-		{name: "write failure partway, then a re-run", betaSlug: "beta", interrupt: insertAt(1), restoreFault: &fault{op: "WriteFile", base: "04-delta.md", times: 1}, want: planparser.ErrRenumberRestoreFailed},
-		{name: "no journal", betaSlug: "beta", want: planparser.ErrRenumberNoJournal},
-		{name: "temporary journal alone", betaSlug: "beta", tempOnly: true, want: planparser.ErrRenumberNoJournal},
-		{name: "undecodable journal", betaSlug: "beta", journal: "not json", want: planparser.ErrRenumberJournalInvalid},
-		{name: "journal read fails", betaSlug: "beta", journal: "{}", restoreFault: &fault{op: "ReadFile", base: renumberJournalName, times: 1}, want: planparser.ErrRenumberIOFailed},
-		{name: "name escaping the directory", betaSlug: "beta", journal: outside("../x.md"), want: planparser.ErrRenumberJournalInvalid},
-		{name: "name inside an archive", betaSlug: "beta", journal: outside("archive-1/01-a.md"), want: planparser.ErrRenumberJournalInvalid},
-		{name: "name inside a prior generation", betaSlug: "beta", journal: outside("round-1/prior-generation/01-a.md"), want: planparser.ErrRenumberJournalInvalid},
-		{name: "name with a backslash", betaSlug: "beta", journal: outside(`a\\b.md`), want: planparser.ErrRenumberJournalInvalid},
-		{name: "name that is neither overview nor card file", betaSlug: "beta", journal: outside("notes.md"), want: planparser.ErrRenumberJournalInvalid},
-		{name: "card file name with a space", betaSlug: "beta", journal: outside("01 spaced.md"), want: planparser.ErrRenumberJournalInvalid},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, tt := range slices.Concat(renumberRows(), faultRows(), refusalRows(), restoreRows(), refRows()) {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			fx := newRenumberFixtureWithBeta(t, 1, tc.betaSlug)
-			original := snapshot(t, fx.root)
+			s := rewriteSite{plan: tt.plan(t), journal: filepath.Join(t.TempDir(), "sub", renumberJournalName)}
+			written := snapshot(t, s.plan)
+			if tt.prepare != nil {
+				tt.prepare(t, s)
+			}
+			before := snapshot(t, s.plan)
+			var faults []*fault
+			for _, f := range tt.faults {
+				faults = append(faults, &f)
+			}
 
+			report, err := tt.call(t, faultyIO(faults...), s)
+
+			refused := tt.wantErr != nil || tt.wantText != ""
 			switch {
-			case tc.interrupt != nil:
-				_, err := tc.interrupt(faultyIO(&fault{op: "WriteFile", base: renumberOverview, times: 2}), fx)
-				if !errors.Is(err, planparser.ErrRenumberReversalFailed) {
-					t.Fatalf("interrupted call error = %v; want ErrRenumberReversalFailed", err)
-				}
-			case tc.journal != "":
-				plankit.WriteTree(t, filepath.Dir(fx.journalPath), map[string]string{renumberJournalName: tc.journal})
-			case tc.tempOnly:
-				plankit.WriteTree(t, filepath.Dir(fx.journalPath), map[string]string{renumberJournalName + ".tmp": "{}"})
+			case !refused && err != nil:
+				t.Fatalf("call failed: %v", err)
+			case refused && err == nil:
+				t.Fatalf("call succeeded; want a refusal")
 			}
-			before := snapshot(t, fx.root)
+			if tt.wantErr != nil && !errors.Is(err, tt.wantErr) {
+				t.Errorf("error = %v; want it to wrap %v", err, tt.wantErr)
+			}
+			if refused && !strings.Contains(err.Error(), tt.wantText) {
+				t.Errorf("error = %q; want it to contain %q", err, tt.wantText)
+			}
+			if !slices.Equal(report, tt.wantReport) {
+				t.Errorf("report = %q; want %q", report, tt.wantReport)
+			}
 
-			ops := planparser.OSRenumberIO()
-			if tc.restoreFault != nil {
-				injected := *tc.restoreFault
-				ops = faultyIO(&injected)
+			if _, err := os.Stat(s.journal); (err == nil) != tt.wantJournal {
+				t.Errorf("journal stat = %v; want it kept: %v", err, tt.wantJournal)
 			}
-			result, err := planparser.RestoreRenumber(ops, fx.planDir, fx.journalPath)
-
-			switch {
-			case tc.want == nil:
-				if err != nil {
-					t.Fatalf("RestoreRenumber failed: %v", err)
-				}
-				requireSameTree(t, original, snapshot(t, fx.root))
-				if !slices.Contains(result.Restored, renumberOverview) {
-					t.Errorf("Restored = %v; want it to hold the overview", result.Restored)
-				}
-			case errors.Is(tc.want, planparser.ErrRenumberRestoreFailed):
-				if !errors.Is(err, tc.want) {
-					t.Fatalf("error = %v; want %v", err, tc.want)
-				}
-				if _, statErr := os.Stat(fx.journalPath); statErr != nil {
-					t.Fatalf("journal not kept after a failed restore: %v", statErr)
-				}
-				if _, err := planparser.RestoreRenumber(planparser.OSRenumberIO(), fx.planDir, fx.journalPath); err != nil {
-					t.Fatalf("re-run failed: %v", err)
-				}
-				requireSameTree(t, original, snapshot(t, fx.root))
-			default:
-				if !errors.Is(err, tc.want) {
-					t.Fatalf("error = %v; want %v", err, tc.want)
-				}
-				requireSameTree(t, before, snapshot(t, fx.root))
+			if _, err := os.Stat(s.journal + ".tmp"); !refused && err == nil {
+				t.Errorf("temporary journal left on disk")
 			}
+			if errors.Is(tt.wantErr, planparser.ErrRenumberReversalFailed) {
+				return
+			}
+			want := applyChanges(before, tt.changes)
+			if tt.restores {
+				want = written
+			}
+			requireSameTree(t, want, snapshot(t, s.plan))
 		})
 	}
 }

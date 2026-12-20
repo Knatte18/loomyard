@@ -14,11 +14,9 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/darnengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/landingshed"
-	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
@@ -36,36 +34,6 @@ var pairHubShape = hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.Template
 var pairHubRegistration = &hubforge.Registration{
 	Key:  "loomcli-pair-hub",
 	Base: pairHubShape,
-}
-
-// seedLoomConfig creates <anchorPath>/_lym/config/loom.yaml and motif.yaml with the embedded templates' contents.
-// It seeds the two config files the loom config loader reads strictly.
-func seedLoomConfig(t *testing.T, anchorPath string) {
-	t.Helper()
-	configDir := filepath.Join(anchorPath, "_lym", "config")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll(%q) = %v; want nil", configDir, err)
-	}
-	for name, template := range map[string]string{"loom.yaml": loomengine.ConfigTemplate(), "motif.yaml": loomengine.MotifConfigTemplate()} {
-		cfgPath := filepath.Join(configDir, name)
-		if err := os.WriteFile(cfgPath, []byte(template), 0o644); err != nil {
-			t.Fatalf("WriteFile(%q) = %v; want nil", cfgPath, err)
-		}
-	}
-}
-
-// seedArrasConfig creates <anchorPath>/_lym/config/arras.yaml with the embedded template's contents.
-// It seeds the file the arras config loader reads strictly for a recipe with a Plan-Review row.
-func seedArrasConfig(t *testing.T, anchorPath string) {
-	t.Helper()
-	configDir := filepath.Join(anchorPath, "_lym", "config")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll(%q) = %v; want nil", configDir, err)
-	}
-	cfgPath := filepath.Join(configDir, "arras.yaml")
-	if err := os.WriteFile(cfgPath, []byte(loomengine.TapestryConfigTemplate()), 0o644); err != nil {
-		t.Fatalf("WriteFile(%q) = %v; want nil", cfgPath, err)
-	}
 }
 
 // hubDeploy is the deploy value the hub's landing.yaml carries.
@@ -101,15 +69,13 @@ func hubLocation(t *testing.T, worktreeName, anchorRel string) *lymcwd.Location 
 	if err := os.MkdirAll(filepath.Join(loc.WorktreePath(), ".git"), 0o755); err != nil {
 		t.Fatalf("MkdirAll(.git) = %v; want nil", err)
 	}
-	seedLoomConfig(t, loc.AnchorPath())
-	seedLoomConfig(t, fabriclayout.BoardDir(hub))
+	seedLoomConfig(t, loc.AnchorPath(), nil)
+	seedLoomConfig(t, fabriclayout.BoardDir(hub), nil)
 	// The darn writer's table reads the run's entry labels through the hub's board, which needs its config.
 	boardConfigPath := configengine.ConfigFile(fabriclayout.BoardDir(hub), "board")
 	if err := os.WriteFile(boardConfigPath, []byte(boardengine.ConfigTemplate()), 0o644); err != nil {
 		t.Fatalf("WriteFile(%q) = %v; want nil", boardConfigPath, err)
 	}
-	seedArrasConfig(t, loc.AnchorPath())
-	seedArrasConfig(t, fabriclayout.BoardDir(hub))
 	seedLandingConfig(t, fabriclayout.BoardDir(hub), hubDeploy)
 	seedLandingConfig(t, loc.AnchorPath(), "")
 	// stencilstore.Read hard-errors on a missing file,
@@ -178,43 +144,6 @@ func hubLocationAt(t *testing.T, anchorPath, languageContent string) *lymcwd.Loc
 		}
 	}
 	return loc
-}
-
-// seedDarnHubConfig writes the hub-wide darn.yaml into hub's board directory.
-// verifyAttempts is substituted into the template.
-// Each old, new pair of replacements is applied after the substitution.
-func seedDarnHubConfig(t *testing.T, hub, verifyAttempts string, replacements ...string) {
-	t.Helper()
-	configDir := filepath.Join(fabriclayout.BoardDir(hub), "_lym", "config")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll(%q) = %v; want nil", configDir, err)
-	}
-	contents := strings.Replace(darnengine.ConfigTemplate(), "verify_attempts: 3", "verify_attempts: "+verifyAttempts, 1)
-	contents = strings.NewReplacer(replacements...).Replace(contents)
-	if err := os.WriteFile(filepath.Join(configDir, "darn.yaml"), []byte(contents), 0o644); err != nil {
-		t.Fatalf("WriteFile darn.yaml = %v; want nil", err)
-	}
-}
-
-// writeSamplerConfig writes contents as the hub-wide sampler.yaml in hub's board config directory.
-func writeSamplerConfig(t *testing.T, hub, contents string) {
-	t.Helper()
-	path := configengine.ConfigFile(fabriclayout.BoardDir(hub), "sampler")
-	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
-		t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
-	}
-}
-
-// writeHubGateConfig writes contents as the hub-wide gate.yaml in hub's board directory.
-func writeHubGateConfig(t *testing.T, hub, contents string) {
-	t.Helper()
-	configDir := filepath.Join(fabriclayout.BoardDir(hub), "_lym", "config")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll(%q) = %v; want nil", configDir, err)
-	}
-	if err := os.WriteFile(filepath.Join(configDir, "gate.yaml"), []byte(contents), 0o644); err != nil {
-		t.Fatalf("WriteFile gate.yaml = %v; want nil", err)
-	}
 }
 
 // parityVerdict is the shared three-valued outcome both the producer side and the CLI side map onto before comparison.

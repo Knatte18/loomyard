@@ -1,11 +1,12 @@
 // start_midmerge_test.go pins the mid-merge check in runDriverSpawnAndWait.
-// It refuses a spawn or a resume over an unfinished merge, and it leaves a live working driver alone.
+// It refuses a spawn or a resume over an unfinished merge, and it lets a clean pair proceed.
 // Fakes only, no git.
 
 package loomcli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -38,27 +39,8 @@ func parentBranchSeam(err error) func(*lymcwd.Location) (string, error) {
 	}
 }
 
-// writeTestRunStateAt persists a status file in state st naming producer as current.
-func writeTestRunStateAt(t *testing.T, c *loomCLI, st shedengine.State, producer string) {
-	t.Helper()
-	if err := state.WriteJSON(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, shedengine.Status{State: st, CurrentProducer: producer}); err != nil {
-		t.Fatalf("write status: %v", err)
-	}
-}
-
 // malformedStatusBody is a status file that does not parse, which the spawned driver's own read gate diagnoses.
 const malformedStatusBody = `{not json`
-
-// writeTestRunStateRaw writes body verbatim as the run's status file.
-func writeTestRunStateRaw(t *testing.T, c *loomCLI, body string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(c.shedPaths.StatusPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(c.shedPaths.StatusPath, []byte(body), 0o644); err != nil {
-		t.Fatalf("write status: %v", err)
-	}
-}
 
 // fakeMidMerge records its calls and answers a canned state or error.
 type fakeMidMerge struct {
@@ -122,17 +104,25 @@ func assertNothingPutToWork(t *testing.T, c *loomCLI, starter *fakeDriverStarter
 	}
 }
 
-func TestRunDriverSpawnAndWait_MidMerge_SpawnRefusals(t *testing.T) {
+// TestRunDriverSpawnAndWait_MidMerge_Refusals pins the refusals of a spawn or a resume over an unfinished merge.
+// A merge the probe finds refuses with its conflicts.
+// A failed probe, parent-branch read or status read refuses with a plain error naming the failure.
+// Neither puts a driver to work.
+func TestRunDriverSpawnAndWait_MidMerge_Refusals(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	fabricMsg := []string{"lym fabric merge-stage", "lym fabric merge --continue", "lym fabric merge --abort", "a session lym refuses the verb from reports status: FAILED and the orch runs it"}
 	tests := []struct {
-		name      string
-		driver    string
-		state     fabriclayout.MidMergeState
-		want      []string
-		wantIn    []string
-		wantNotIn []string
+		name   string
+		driver string
+		state  fabriclayout.MidMergeState
+		// probe, when set, replaces the fake probe answering state.
+		probe func(*lymcwd.Location) (fabriclayout.MidMergeState, error)
+		// wantPlainError wants a refusal of another kind than merge_in_progress, carrying no conflicts.
+		wantPlainError bool
+		want           []string
+		wantIn         []string
+		wantNotIn      []string
 		// staleMark writes a park marker before the call, which a refusal must leave on disk.
 		staleMark bool
 		// parkedLive replaces the receiver with one whose live driver is parked, its park marker on disk.
@@ -145,6 +135,11 @@ func TestRunDriverSpawnAndWait_MidMerge_SpawnRefusals(t *testing.T) {
 		parentErr error
 		// statusBody, when set, is written verbatim as the status file instead of one naming producer.
 		statusBody string
+		// noStatus writes no status file, and runState replaces the running state of the one written.
+		noStatus bool
+		runState shedengine.State
+		// statusUnreadable puts a directory where the status file belongs, so reading it fails without a decode failure.
+		statusUnreadable bool
 	}{
 		{name: "llm fabric-parked with conflicts", driver: shedrun.DriverLLM, state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked, Conflicts: []string{"a.go", "b/c.go"}}, want: []string{"a.go", "b/c.go"}, wantIn: fabricMsg},
 		{name: "go arm fabric-parked", driver: shedrun.DriverGo, state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked, Conflicts: []string{"a.go"}}, want: []string{"a.go"}, wantIn: fabricMsg},
@@ -157,6 +152,14 @@ func TestRunDriverSpawnAndWait_MidMerge_SpawnRefusals(t *testing.T) {
 		{name: "merge-in of another source at Finalize", driver: shedrun.DriverLLM, state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked, Verb: fabriclayout.MergeVerbMergeIn, Source: "other", Conflicts: []string{"a.go"}}, want: []string{"a.go"}, wantIn: fabricMsg, producer: loomshed.NameFinalize},
 		{name: "foreign state at Finalize", driver: shedrun.DriverLLM, state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeForeign, Conflicts: []string{"x"}}, want: []string{"x"}, wantIn: []string{"git"}, wantNotIn: []string{"merge-stage"}, producer: loomshed.NameFinalize, parentErr: errors.New("origin record unreadable")},
 		{name: "own leftover under an undecodable status file", driver: shedrun.DriverLLM, state: ownLeftoverState, want: []string{"a.go"}, wantIn: fabricMsg, statusBody: malformedStatusBody, parentErr: errors.New("origin record unreadable")},
+		{name: "probe error names the failure and the retry", driver: shedrun.DriverLLM, probe: (&fakeMidMerge{err: errors.New("boom")}).probe, wantPlainError: true, noStatus: true,
+			wantIn: []string{"boom", `re-run "lym loom start"`}},
+		{name: "real probe on a non-pair", driver: shedrun.DriverLLM, probe: fabricengine.MidMerge, wantPlainError: true, noStatus: true},
+		{name: "unreadable parent branch at Finalize names the failure and the way forward", driver: shedrun.DriverLLM, state: ownLeftoverState, wantPlainError: true,
+			runState: shedengine.StateBlocked, producer: loomshed.NameFinalize, parentErr: errors.New("origin boom"),
+			wantIn: []string{"origin boom", `"lym loom start --parent <branch>"`, `re-run "lym loom start"`}},
+		{name: "unreadable status file names the failure and the retry", driver: shedrun.DriverLLM, state: ownLeftoverState, wantPlainError: true, noStatus: true, statusUnreadable: true,
+			wantIn: []string{state.ErrRead.Error(), `re-run "lym loom start"`}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -166,14 +169,23 @@ func TestRunDriverSpawnAndWait_MidMerge_SpawnRefusals(t *testing.T) {
 			var lockPath string
 			marker := ""
 			if tc.parkedLive {
-				c, lockPath, marker = newResumeBranchReceiver(t, starter, &fakeDriverPaneProbeFull{strandsFn: parkedStrands(true)}, sender)
-			} else {
-				c, lockPath = newTestSpawnAndWaitReceiver(t, starter, &fakeDriverPaneProbeFull{strandsFn: noStrands})
+				c, lockPath = newDriverReceiver(t, starter, &fakeDriverPaneProbe{strandsFn: parkedStrands(true)})
 				c.driverSender = sender
-				c.frictionDir = t.TempDir()
-				writeTestRunStateAt(t, c, shedengine.StateRunning, tc.producer)
+				marker = putParkMarker(t, c)
+			} else {
+				c, lockPath = newDriverReceiver(t, starter, &fakeDriverPaneProbe{strandsFn: noStrands})
+				c.driverSender = sender
+				if !tc.noStatus {
+					c.frictionDir = t.TempDir()
+					writeStatusFixture(t, c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, shedengine.Status{State: cmp.Or(tc.runState, shedengine.StateRunning), CurrentProducer: tc.producer})
+				}
 				if tc.statusBody != "" {
-					writeTestRunStateRaw(t, c, tc.statusBody)
+					writeStatusFixture(t, c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, tc.statusBody)
+				}
+				if tc.statusUnreadable {
+					if err := os.MkdirAll(c.shedPaths.StatusPath, 0o755); err != nil {
+						t.Fatal(err)
+					}
 				}
 				marker = shedrun.ParkMarker(c.location, shedrun.ResolveRunID(c.location, c.runID))
 				if tc.staleMark {
@@ -185,8 +197,10 @@ func TestRunDriverSpawnAndWait_MidMerge_SpawnRefusals(t *testing.T) {
 					}
 				}
 			}
-			fake := &fakeMidMerge{state: tc.state}
-			c.midMerge = fake.probe
+			c.midMerge = (&fakeMidMerge{state: tc.state}).probe
+			if tc.probe != nil {
+				c.midMerge = tc.probe
+			}
 			c.recordedParentBranch = parentBranchSeam(tc.parentErr)
 
 			var out bytes.Buffer
@@ -196,7 +210,14 @@ func TestRunDriverSpawnAndWait_MidMerge_SpawnRefusals(t *testing.T) {
 			if ok {
 				t.Fatalf("runDriverSpawnAndWait() = true; want a refusal")
 			}
-			env := assertMergeRefusal(t, out.String(), tc.want)
+			var env midMergeEnvelope
+			if tc.wantPlainError {
+				if env = decodeMidMergeEnvelope(t, out.String()); env.OK || env.Kind == shedrun.StartMergeInProgressKind {
+					t.Errorf("envelope = %+v; want a plain error", env)
+				}
+			} else {
+				env = assertMergeRefusal(t, out.String(), tc.want)
+			}
 			if tc.want != nil && len(tc.want) == 0 && !strings.Contains(out.String(), `"conflicts":[]`) {
 				t.Errorf("raw envelope %q lacks an empty conflicts list", out.String())
 			}
@@ -217,112 +238,6 @@ func TestRunDriverSpawnAndWait_MidMerge_SpawnRefusals(t *testing.T) {
 			if (tc.staleMark || tc.parkedLive) && !markerExists(marker) {
 				t.Error("park marker removed by a refusal")
 			}
-			assertBootstrapLockReleased(t, lockPath)
-		})
-	}
-}
-
-//testtiming:keep pins a live working driver, running or halted at hand-back, never reaching the mid-merge probe; the covering test never counts probe calls
-func TestRunDriverSpawnAndWait_MidMerge_LiveWorkingDriverNotProbed(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	t.Run("running", func(t *testing.T) {
-		c, lockPath, marker := newResumeBranchReceiver(t, &fakeDriverStarter{}, &fakeDriverPaneProbeFull{strandsFn: parkedStrands(true)}, &fakeDriverSender{})
-		_ = os.Remove(marker)
-		writeTestRunState(t, c, shedengine.StateRunning)
-		fake := &fakeMidMerge{state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked}}
-		c.midMerge = fake.probe
-
-		bl := acquireTestBootstrapLock(t, lockPath)
-		ok, _, _ := c.runDriverSpawnAndWait(context.Background(), &bytes.Buffer{}, shedrun.DriverLLM, bl, noopLockHeld, nil)
-
-		if !ok {
-			t.Fatal("runDriverSpawnAndWait() = false; want true")
-		}
-		if fake.calls != 0 {
-			t.Errorf("probe calls = %d; want 0", fake.calls)
-		}
-		_ = bl.Release()
-	})
-	t.Run("halted at hand-back", func(t *testing.T) {
-		c, lockPath, marker := newResumeBranchReceiver(t, &fakeDriverStarter{}, &fakeDriverPaneProbeFull{strandsFn: parkedStrands(true)}, &fakeDriverSender{})
-		_ = os.Remove(marker)
-		writeTestRunState(t, c, shedengine.StateAwaiting)
-		fake := &fakeMidMerge{state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked}}
-		c.midMerge = fake.probe
-
-		var out bytes.Buffer
-		bl := acquireTestBootstrapLock(t, lockPath)
-		ok, _, _ := c.runDriverSpawnAndWait(context.Background(), &out, shedrun.DriverLLM, bl, noopLockHeld, nil)
-
-		if ok {
-			t.Fatal("runDriverSpawnAndWait() = true; want a refusal")
-		}
-		if fake.calls != 0 {
-			t.Errorf("probe calls = %d; want 0", fake.calls)
-		}
-		if env := decodeMidMergeEnvelope(t, out.String()); env.Kind != shedrun.StartNotParkedKind {
-			t.Errorf("kind = %q; want %q", env.Kind, shedrun.StartNotParkedKind)
-		}
-		assertBootstrapLockReleased(t, lockPath)
-	})
-}
-
-func TestRunDriverSpawnAndWait_MidMerge_ProbeErrorRefuses(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name  string
-		probe func(*lymcwd.Location) (fabriclayout.MidMergeState, error)
-		// wantIn are substrings of the error message, when the failure is canned.
-		wantIn []string
-		// producer is the row the persisted status names as current;
-		// empty writes no status file.
-		producer string
-		// parentErr makes the recorded-parent-branch seam fail.
-		parentErr error
-		// statusUnreadable puts a directory where the status file belongs, so reading it fails without a decode failure.
-		statusUnreadable bool
-	}{
-		{name: "probe error names the failure and the retry", probe: (&fakeMidMerge{err: errors.New("boom")}).probe, wantIn: []string{"boom", `re-run "lym loom start"`}},
-		{name: "real probe on a non-pair", probe: fabricengine.MidMerge},
-		{name: "unreadable parent branch at Finalize names the failure and the way forward", probe: (&fakeMidMerge{state: ownLeftoverState}).probe, producer: loomshed.NameFinalize, parentErr: errors.New("origin boom"), wantIn: []string{"origin boom", `"lym loom start --parent <branch>"`, `re-run "lym loom start"`}},
-		{name: "unreadable status file names the failure and the retry", probe: (&fakeMidMerge{state: ownLeftoverState}).probe, statusUnreadable: true, wantIn: []string{state.ErrRead.Error(), `re-run "lym loom start"`}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			starter := &fakeDriverStarter{}
-			sender := &fakeDriverSender{}
-			c, lockPath := newTestSpawnAndWaitReceiver(t, starter, &fakeDriverPaneProbeFull{strandsFn: noStrands})
-			c.driverSender = sender
-			c.midMerge = tt.probe
-			c.recordedParentBranch = parentBranchSeam(tt.parentErr)
-			if tt.producer != "" {
-				writeTestRunStateAt(t, c, shedengine.StateBlocked, tt.producer)
-			}
-			if tt.statusUnreadable {
-				if err := os.MkdirAll(c.shedPaths.StatusPath, 0o755); err != nil {
-					t.Fatal(err)
-				}
-			}
-
-			var out bytes.Buffer
-			bl := acquireTestBootstrapLock(t, lockPath)
-			ok, _, _ := c.runDriverSpawnAndWait(context.Background(), &out, shedrun.DriverLLM, bl, noopLockHeld, nil)
-
-			if ok {
-				t.Fatal("runDriverSpawnAndWait() = true; want a refusal")
-			}
-			env := decodeMidMergeEnvelope(t, out.String())
-			if env.OK || env.Kind == shedrun.StartMergeInProgressKind {
-				t.Errorf("envelope = %+v; want a plain error", env)
-			}
-			for _, s := range tt.wantIn {
-				if !strings.Contains(env.Error, s) {
-					t.Errorf("message %q lacks %q", env.Error, s)
-				}
-			}
-			assertNothingPutToWork(t, c, starter, sender)
 			assertBootstrapLockReleased(t, lockPath)
 		})
 	}
@@ -350,15 +265,15 @@ func TestRunDriverSpawnAndWait_MidMerge_CleanPairProceeds(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			starter := &fakeDriverStarter{handle: stubDriverHandle{guid: "g-new", runDir: "/run/dir"}}
-			c, lockPath := newTestSpawnAndWaitReceiver(t, starter, &fakeDriverPaneProbeFull{strandsFn: noStrands})
+			c, lockPath := newDriverReceiver(t, starter, &fakeDriverPaneProbe{strandsFn: noStrands})
 			fake := &fakeMidMerge{state: tt.state}
 			c.midMerge = fake.probe
 			c.recordedParentBranch = parentBranchSeam(nil)
 			if tt.runState != "" {
-				writeTestRunStateAt(t, c, tt.runState, tt.producer)
+				writeStatusFixture(t, c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, shedengine.Status{State: tt.runState, CurrentProducer: tt.producer})
 			}
 			if tt.statusBody != "" {
-				writeTestRunStateRaw(t, c, tt.statusBody)
+				writeStatusFixture(t, c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, tt.statusBody)
 			}
 
 			bl := acquireTestBootstrapLock(t, lockPath)

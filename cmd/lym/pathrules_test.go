@@ -55,10 +55,10 @@ type pathRule struct {
 // The planparser rows pass l.AnchorPath() in and are checked against an anchor-derived rule.
 // They are tautological with respect to anchoring,
 // so they cannot catch a production call site that passes the wrong root.
-// That proof lives in the subpath-anchored PlanTable case in internal/loomengine/plan_test.go.
+// That proof lives in the subpath-anchored plan rows of `TestSeatTables` in internal/loomengine/plan_test.go.
 // That proof also lives in the subpath step of `TestWiringFlow` in internal/webstercli/wiringflow_test.go.
 // pattern.File has no row: the overview sits at the worktree root, not in `_lym` content.
-// The worktree-root subtest of `TestPlanTable` in internal/loomengine/plan_test.go proves its call site's root.
+// The worktree-root rows of `TestSeatTables` in internal/loomengine/plan_test.go prove its call site's root.
 var pathRules = []pathRule{
 	{name: "planparser.PlanDir", class: classDurable, path: func(l *lymcwd.Location) string { return planparser.PlanDir(l.AnchorPath()) }},
 	{name: "planparser.PlanOverview", class: classDurable, path: func(l *lymcwd.Location) string { return planparser.PlanOverview(l.AnchorPath()) }},

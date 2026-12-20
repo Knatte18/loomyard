@@ -1,9 +1,6 @@
-// wiring_darn_test.go covers the wiring a darn run adds to wire: the darn seams and the verify source and attempts.
-// It covers the perch's settings from loom.yaml's Code-Review keys.
-// It covers the early refusals of a malformed or absent darn.yaml and the routing per recipe.
-// It covers the Darn-Write row's status and failure-record seams.
-// It covers which recipes tell the Drift expect agent a plan directory.
-// Every test that calls wire is Tier 1: wire resolves no cwd and spawns no process over a hand-built hub.
+// wiring_darn_test.go pins the seams wire fills per recipe seed, and the darn run's routing and Darn-Write status reads.
+// A darn, sampler or pawl seed adds its own seams to a tapestry seed's, with the config it reads and its refusals.
+// wire resolves no cwd and spawns no process over a hand-built hub.
 
 package loomcli
 
@@ -12,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,18 +18,24 @@ import (
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/modelspec"
+	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/samplerengine"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/Knatte18/loomyard/internal/testkit/envkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/websterengine"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
@@ -41,6 +45,9 @@ const wantDarnLandingCall = "lym gate test --wait --gate finalize"
 // wantDarnWriteCall is the call of the `darn-write` key, which alone carries `--stop-on-fail`.
 const wantDarnWriteCall = "lym gate test --wait --gate darn-write --stop-on-fail"
 
+// TestWire_RecipeSeams pins the seams wire fills for each recipe seed, and the config each seed reads and refuses.
+// A tapestry seed fills every shedrecipe.Env seam but those intentionallyNil lists with a reason.
+//
 //lym:seam internal/agentconfig#Config
 //lym:seam internal/battenshed#FrictionHandOff
 //lym:seam internal/battenshed#InnerRunDeps
@@ -85,9 +92,40 @@ const wantDarnWriteCall = "lym gate test --wait --gate darn-write --stop-on-fail
 //lym:seam internal/websterengine#Geometry
 //lym:seam internal/websterengine#RenameTooling
 //lym:seam internal/websterengine#RunDeps
-func TestWire_DarnRecipe(t *testing.T) {
+func TestWire_RecipeSeams(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+
+	t.Run("a tapestry seed fills every seam but the listed ones", func(t *testing.T) {
+		t.Parallel()
+		loc := hubLocation(t, "pair", ".")
+		c := &loomCLI{runID: shedrun.SelfRunID}
+		if err := c.wire(loc, loc.AnchorPath()); err != nil {
+			t.Fatalf("wire() = %v; want nil", err)
+		}
+
+		// GateFixer may legally stay nil, so this assertion checks that wire fills it.
+		if c.env.GateFixer == nil {
+			t.Error("GateFixer is nil; want it set after wire()")
+		}
+		if !c.runner.HasReplyProbe() {
+			t.Error("runner.HasReplyProbe() = false; want the reply probe wired by wire()")
+		}
+		if !c.runner.HasGateWaits() {
+			t.Error("runner.HasGateWaits() = false; want the gate-wait reader wired by wire()")
+		}
+		nils := envkit.NilSeams(c.env)
+		for _, path := range nils {
+			if _, ok := intentionallyNil[path]; !ok {
+				t.Errorf("c.env.%s is nil after wire(); fill it or list it in intentionallyNil with a reason", path)
+			}
+		}
+		for path := range intentionallyNil {
+			if !slices.Contains(nils, path) {
+				t.Errorf("intentionallyNil lists c.env.%s but wire() now fills it; remove the entry", path)
+			}
+		}
+	})
 
 	darnSeams := []string{"DarnTable", "Darn.Commit", "Darn.LatestOutcome", "Darn.CommittedRecord", "Darn.BranchCommits", "RecordWrite.ReadBody", "RecordWrite.ReadStored", "RecordWrite.Commit"}
 
@@ -100,8 +138,8 @@ func TestWire_DarnRecipe(t *testing.T) {
 				t.Fatalf("Remove(arras.yaml in %q) = %v; want nil", dir, err)
 			}
 		}
-		seedDarnHubConfig(t, loc.HubPath, "5", "verify_budget_min: 30", "verify_budget_min: 45")
-		writeHubGateConfig(t, loc.HubPath, gateConfigWithTwoTiers())
+		writeConfigFile(t, boardConfigFile(loc.HubPath, "darn"), darnConfig("5", "verify_budget_min: 30", "verify_budget_min: 45"))
+		writeConfigFile(t, boardConfigFile(loc.HubPath, "gate"), gateConfigWithTwoTiers())
 		driftConfig := filepath.Join(fabriclayout.BoardDir(loc.HubPath), "_lym", "config", "drift.yaml")
 		if err := os.WriteFile(driftConfig, []byte(driftengine.ConfigTemplate()), 0o644); err != nil {
 			t.Fatalf("WriteFile drift.yaml = %v; want nil", err)
@@ -197,8 +235,8 @@ func TestWire_DarnRecipe(t *testing.T) {
 	wireDarnHub := func(t *testing.T) *loomCLI {
 		t.Helper()
 		loc := hubLocation(t, "pair", ".")
-		seedDarnHubConfig(t, loc.HubPath, "3")
-		writeHubGateConfig(t, loc.HubPath, gateConfigWithTwoTiers())
+		writeConfigFile(t, boardConfigFile(loc.HubPath, "darn"), darnConfig("3"))
+		writeConfigFile(t, boardConfigFile(loc.HubPath, "gate"), gateConfigWithTwoTiers())
 		c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeDarn}
 		if err := c.wire(loc, loc.AnchorPath()); err != nil {
 			t.Fatalf("wire() = %v; want nil", err)
@@ -233,8 +271,8 @@ func TestWire_DarnRecipe(t *testing.T) {
 	t.Run("the wired stencils check names the table build when the table cannot be built", func(t *testing.T) {
 		t.Parallel()
 		loc := hubLocation(t, "pair", ".")
-		seedDarnHubConfig(t, loc.HubPath, "3", "writer: opus[medium]", "writer: nosuchalias[medium]")
-		writeHubGateConfig(t, loc.HubPath, gateConfigWithTwoTiers())
+		writeConfigFile(t, boardConfigFile(loc.HubPath, "darn"), darnConfig("3", "writer: opus[medium]", "writer: nosuchalias[medium]"))
+		writeConfigFile(t, boardConfigFile(loc.HubPath, "gate"), gateConfigWithTwoTiers())
 		c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeDarn}
 		if err := c.wire(loc, loc.AnchorPath()); err != nil {
 			t.Fatalf("wire() = %v; want nil", err)
@@ -302,8 +340,8 @@ func TestWire_DarnRecipe(t *testing.T) {
 	t.Run("with a tree listed the verify gate's told command stays the row key's whole call", func(t *testing.T) {
 		t.Parallel()
 		loc := hubLocation(t, "pair", ".")
-		seedDarnHubConfig(t, loc.HubPath, "3", "tree_scope: {}", `tree_scope: {"docs": ""}`)
-		writeHubGateConfig(t, loc.HubPath, gateConfigWithTwoTiers())
+		writeConfigFile(t, boardConfigFile(loc.HubPath, "darn"), darnConfig("3", "tree_scope: {}", `tree_scope: {"docs": ""}`))
+		writeConfigFile(t, boardConfigFile(loc.HubPath, "gate"), gateConfigWithTwoTiers())
 		c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeDarn}
 		if err := c.wire(loc, loc.AnchorPath()); err != nil {
 			t.Fatalf("wire() = %v; want nil", err)
@@ -385,9 +423,9 @@ func TestWire_DarnRecipe(t *testing.T) {
 				if tt.fixerOff {
 					replacements = []string{"gate_fixer: sonnet[medium]", `gate_fixer: ""`}
 				}
-				seedDarnHubConfig(t, loc.HubPath, "3", replacements...)
+				writeConfigFile(t, boardConfigFile(loc.HubPath, "darn"), darnConfig("3", replacements...))
 				if !tt.omitGateConfig {
-					writeHubGateConfig(t, loc.HubPath, tt.gateConfig)
+					writeConfigFile(t, boardConfigFile(loc.HubPath, "gate"), tt.gateConfig)
 				}
 				if !tt.omitOriginRecord {
 					recordPath := fabricengine.OriginRecordPath(loc)
@@ -432,7 +470,7 @@ func TestWire_DarnRecipe(t *testing.T) {
 	t.Run("a local loom override sets a darn run's perch budget and hard cap", func(t *testing.T) {
 		t.Parallel()
 		loc := hubLocation(t, "pair", ".")
-		seedDarnHubConfig(t, loc.HubPath, "3")
+		writeConfigFile(t, boardConfigFile(loc.HubPath, "darn"), darnConfig("3"))
 		localPath := configengine.LocalFile(loc.AnchorPath(), "loom")
 		if err := os.MkdirAll(filepath.Dir(localPath), 0o755); err != nil {
 			t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(localPath), err)
@@ -491,7 +529,7 @@ func TestWire_DarnRecipe(t *testing.T) {
 		}
 
 		// The same hub, now with a darn.yaml holding a malformed tree key.
-		seedDarnHubConfig(t, loc.HubPath, "3", "tree_scope: {}", `tree_scope: {"./tools": ""}`)
+		writeConfigFile(t, boardConfigFile(loc.HubPath, "darn"), darnConfig("3", "tree_scope: {}", `tree_scope: {"./tools": ""}`))
 		malformed := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeDarn}
 		err = malformed.wire(loc, loc.AnchorPath())
 		if err == nil {
@@ -506,61 +544,14 @@ func TestWire_DarnRecipe(t *testing.T) {
 			t.Errorf("wire() error = %q; want no hub config way forward, which cannot clear the key", err.Error())
 		}
 	})
-}
 
-// TestWire_SamplerRecipe pins the wiring a sampler seed adds to wire.
-// It covers the Sampler-Session row's seams and the strict load of sampler.yaml.
-// It also covers the tree-scope verify seams and attempts it shares with darn.
-// The four seams that need reed's strand table are left to wireLanding.
-//
-//lym:seam internal/agentconfig#Config
-//lym:seam internal/battenshed#InnerRunDeps
-//lym:seam internal/battenshed#LandDeps
-//lym:seam internal/battenshed#PrimeLock
-//lym:seam internal/battenshed#RowNoticeDeps
-//lym:seam internal/battenshed#SeedChildDeps
-//lym:seam internal/battenshed#TeardownDeps
-//lym:seam internal/configengine#Dirs
-//lym:seam internal/driftengine#Deps
-//lym:seam internal/driftengine#Paths
-//lym:seam internal/landingshed#Config
-//lym:seam internal/landingqueue#BackstopSeams
-//lym:seam internal/landingshed#Deps
-//lym:seam internal/landingshed#DetachDeps
-//lym:seam internal/landingshed#GatherDeps
-//lym:seam internal/landingshed#ParentLockDeps
-//lym:seam internal/landingshed#PullRequestDeps
-//lym:seam internal/loomshed#DarnDeps
-//lym:seam internal/loomshed#RaddleCheck
-//lym:seam internal/loomshed#RaddleFileDeps
-//lym:seam internal/loomshed#RaddleWriteDeps
-//lym:seam internal/loomshed#RecordWriteDeps
-//lym:seam internal/loomshed#RecordSeedDeps
-//lym:seam internal/loomshed#PRReworkDeps
-//lym:seam internal/loomshed#SamplerDeps
-//lym:seam internal/pawlengine#Deps
-//lym:seam internal/pawlengine#Paths
-//lym:seam internal/shedadapters#CommandDeps
-//lym:seam internal/shedrecipe#Env
-//lym:seam internal/shedrecipe#RaddleWriteEnv
-//lym:seam internal/shuttleengine#Config
-//lym:seam internal/weaverengine#ActiveDeps
-//lym:seam internal/weaverengine#Config
-//lym:seam internal/weaverengine#Geometry
-//lym:seam internal/weaverengine#RunDeps
-//lym:seam internal/websterengine#Config
-//lym:seam internal/websterengine#Geometry
-//lym:seam internal/websterengine#RunDeps
-func TestWire_SamplerRecipe(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
+	// The four sampler seams that need reed's strand table are left to wireLanding.
 	t.Run("a sampler seed fills the sampler seams, the tree scope and the attempts", func(t *testing.T) {
 		t.Parallel()
 		loc := hubLocation(t, "pair", ".")
-		seedDarnHubConfig(t, loc.HubPath, "5")
-		writeHubGateConfig(t, loc.HubPath, gateConfigWithTwoTiers())
-		writeSamplerConfig(t, loc.HubPath, samplerengine.ConfigTemplate())
+		writeConfigFile(t, boardConfigFile(loc.HubPath, "darn"), darnConfig("5"))
+		writeConfigFile(t, boardConfigFile(loc.HubPath, "gate"), gateConfigWithTwoTiers())
+		writeConfigFile(t, boardConfigFile(loc.HubPath, "sampler"), samplerengine.ConfigTemplate())
 		if _, err := configengine.Set(configengine.Dirs{Board: fabriclayout.BoardDir(loc.HubPath)}, samplerengine.ConfigSpec(), configengine.LayerDefault, []yamlengine.KV{{Key: "land", Value: "false"}}); err != nil {
 			t.Fatalf("configengine.Set(sampler.land) = %v; want nil", err)
 		}
@@ -636,8 +627,8 @@ func TestWire_SamplerRecipe(t *testing.T) {
 	t.Run("a malformed sampler.yaml is refused naming the key and the editor", func(t *testing.T) {
 		t.Parallel()
 		loc := hubLocation(t, "pair", ".")
-		seedDarnHubConfig(t, loc.HubPath, "5")
-		writeSamplerConfig(t, loc.HubPath, strings.Replace(samplerengine.ConfigTemplate(), "agent: opus[high]", `agent: "opus[[bad"`, 1))
+		writeConfigFile(t, boardConfigFile(loc.HubPath, "darn"), darnConfig("5"))
+		writeConfigFile(t, boardConfigFile(loc.HubPath, "sampler"), strings.Replace(samplerengine.ConfigTemplate(), "agent: opus[high]", `agent: "opus[[bad"`, 1))
 		c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeSampler}
 		err := c.wire(loc, loc.AnchorPath())
 		if err == nil {
@@ -649,53 +640,166 @@ func TestWire_SamplerRecipe(t *testing.T) {
 			}
 		}
 	})
-}
 
-// TestWire_DriftExpectPlanReading pins which recipes tell the Drift expect agent a plan directory:
-// only a recipe with a Plan-Write row does, and a sampler or darn run is told it has no plan.
-func TestWire_DriftExpectPlanReading(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+	t.Run("only a recipe with a Plan-Write row tells the Drift expect agent a plan directory", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name       string
+			recipe     string
+			wantHasDir bool
+		}{
+			{name: "sampler", recipe: shedrun.RecipeSampler},
+			{name: "darn", recipe: shedrun.RecipeDarn},
+			{name: "tapestry", recipe: shedrun.RecipeTapestry, wantHasDir: true},
+		}
+		// One hub serves every recipe, which wire reads without writing, so the rows run in turn.
+		loc := hubLocation(t, "pair", ".")
+		writeConfigFile(t, boardConfigFile(loc.HubPath, "darn"), darnConfig("3"))
+		writeConfigFile(t, boardConfigFile(loc.HubPath, "gate"), gateConfigWithTwoTiers())
+		writeConfigFile(t, boardConfigFile(loc.HubPath, "drift"), driftengine.ConfigTemplate())
+		writeConfigFile(t, boardConfigFile(loc.HubPath, "sampler"), samplerengine.ConfigTemplate())
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				c := &loomCLI{runID: shedrun.SelfRunID, recipe: tt.recipe}
+				if err := c.wire(loc, loc.AnchorPath()); err != nil {
+					t.Fatalf("wire() = %v; want nil", err)
+				}
+				expect, err := c.env.Drift.ExpectTable(filepath.Join(t.TempDir(), "listing.yaml"))
+				if err != nil {
+					t.Fatalf("c.env.Drift.ExpectTable() = _, %v; want nil", err)
+				}
+				reading := expect.Values["plan_reading"]
+				planDir := planparser.PlanDir(loc.AnchorPath())
+				if got := strings.Contains(reading, planDir); got != tt.wantHasDir {
+					t.Errorf("plan_reading of a %s run = %q; want the plan directory %q present = %v", tt.name, reading, planDir, tt.wantHasDir)
+				}
+				if !tt.wantHasDir && !strings.HasPrefix(reading, "none:") {
+					t.Errorf("plan_reading of a %s run = %q; want it to say the run has no plan", tt.name, reading)
+				}
+			})
+		}
+	})
 
-	tests := []struct {
-		name       string
-		recipe     string
-		wantHasDir bool
-	}{
-		{name: "sampler", recipe: shedrun.RecipeSampler},
-		{name: "darn", recipe: shedrun.RecipeDarn},
-		{name: "tapestry", recipe: shedrun.RecipeTapestry, wantHasDir: true},
-	}
-	// One hub serves every recipe, which wire reads without writing, so the rows run in turn.
-	loc := hubLocation(t, "pair", ".")
-	seedDarnHubConfig(t, loc.HubPath, "3")
-	writeHubGateConfig(t, loc.HubPath, gateConfigWithTwoTiers())
-	boardConfigDir := filepath.Join(fabriclayout.BoardDir(loc.HubPath), "_lym", "config")
-	if err := os.WriteFile(filepath.Join(boardConfigDir, "drift.yaml"), []byte(driftengine.ConfigTemplate()), 0o644); err != nil {
-		t.Fatalf("WriteFile drift.yaml = %v; want nil", err)
-	}
-	writeSamplerConfig(t, loc.HubPath, samplerengine.ConfigTemplate())
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			c := &loomCLI{runID: shedrun.SelfRunID, recipe: tt.recipe}
-			if err := c.wire(loc, loc.AnchorPath()); err != nil {
-				t.Fatalf("wire() = %v; want nil", err)
-			}
+	t.Run("a pawl seed fills the Pawl seams and routes its six rows with no reroute edge", func(t *testing.T) {
+		t.Parallel()
+		loc := hubLocation(t, "pair", ".")
+		c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipePawl}
+		if err := c.wire(loc, loc.AnchorPath()); err != nil {
+			t.Fatalf("wire() = %v; want nil", err)
+		}
 
-			expect, err := c.env.Drift.ExpectTable(filepath.Join(t.TempDir(), "listing.yaml"))
-			if err != nil {
-				t.Fatalf("c.env.Drift.ExpectTable() = _, %v; want nil", err)
+		for _, nilSeam := range envkit.NilSeams(c.env) {
+			if strings.HasPrefix(nilSeam, "Pawl") {
+				t.Errorf("c.env.%s is nil after wire() of a pawl seed", nilSeam)
 			}
-			reading := expect.Values["plan_reading"]
-			planDir := planparser.PlanDir(loc.AnchorPath())
-			if got := strings.Contains(reading, planDir); got != tt.wantHasDir {
-				t.Errorf("plan_reading of a %s run = %q; want the plan directory %q present = %v", tt.name, reading, planDir, tt.wantHasDir)
+		}
+		if got, want := c.env.Pawl.Slug, "pair"; got != want {
+			t.Errorf("c.env.Pawl.Slug = %q; want %q", got, want)
+		}
+
+		wantRecord := loomengine.ProjectDecisionRecord(loc, "pair")
+		if c.env.DecisionRecordPath != wantRecord || c.env.SupportLogPath != loomengine.ProjectSupportLog(loc, "pair") {
+			t.Errorf("c.env record = %q, support log = %q; want the project record %q and its support log", c.env.DecisionRecordPath, c.env.SupportLogPath, wantRecord)
+		}
+		if c.env.PatternRecordPath != "" {
+			t.Errorf("c.env.PatternRecordPath = %q; want none for a beam's project record", c.env.PatternRecordPath)
+		}
+		if got := c.env.RecordWrite; got.RecordPath != wantRecord || got.SupportLogPath != loomengine.ProjectSupportLog(loc, "pair") || got.DiscussionDir != loomengine.ProjectDir(loc, "pair") {
+			t.Errorf("c.env.RecordWrite = %q, %q, %q; want the project record, its support log and the project directory", got.RecordPath, got.SupportLogPath, got.DiscussionDir)
+		}
+		c.parentName = "tst:b:orch"
+		arbiter, err := c.arbiterDepsFor()
+		if err != nil {
+			t.Fatalf("arbiterDepsFor() = %v; want nil", err)
+		}
+		if got, tackler := arbiter.Prompt.ParentName, c.tacklerPrompt().ParentName; got != "tst:b:orch" || tackler != "tst:b:orch" {
+			t.Errorf("arbiter and tackler prompt ParentName = %q, %q; want the run's parent orch tst:b:orch", got, tackler)
+		}
+		if arbiter.Prompt.DecisionRecordPath != wantRecord || arbiter.Prompt.SupportLogPath != loomengine.ProjectSupportLog(loc, "pair") {
+			t.Errorf("arbiter prompt record = %q, support log = %q; want the project record %q and its support log", arbiter.Prompt.DecisionRecordPath, arbiter.Prompt.SupportLogPath, wantRecord)
+		}
+		if want := hubgeom.PawlPaths(loc); c.env.Pawl.Paths != want {
+			t.Errorf("c.env.Pawl.Paths = %+v; want %+v", c.env.Pawl.Paths, want)
+		}
+		if len(c.env.Pawl.Steps) != 1 {
+			t.Errorf("c.env.Pawl.Steps = %d steps; want the one beam-up step", len(c.env.Pawl.Steps))
+		}
+		routing, err := c.recipeRouting()
+		if err != nil {
+			t.Fatalf("recipeRouting() = %v; want nil", err)
+		}
+		var rows []string
+		for _, producer := range routing.Producers {
+			rows = append(rows, producer.Name)
+			if producer.OnReroute != "" {
+				t.Errorf("row %q OnReroute = %q; want none", producer.Name, producer.OnReroute)
 			}
-			if !tt.wantHasDir && !strings.HasPrefix(reading, "none:") {
-				t.Errorf("plan_reading of a %s run = %q; want it to say the run has no plan", tt.name, reading)
+		}
+		if want := []string{"Preflight", "Record-Write", "Beam-Up", "Beam-Await", "Finalize", "Beam-Down"}; strings.Join(rows, ",") != strings.Join(want, ",") {
+			t.Errorf("recipeRouting() rows = %v; want %v", rows, want)
+		}
+	})
+
+	t.Run("the landing deps of a pawl run halt a spent fixer, and every loom run judges an escalate first", func(t *testing.T) {
+		t.Parallel()
+		loc := hubLocation(t, "pair", ".")
+		runner := &shuttleengine.Runner{}
+		runner.SetPause(pauserecord.Geometry{RecordPath: filepath.Join(t.TempDir(), "pause.json"), Slug: loc.WorktreeName})
+		lock := parentLockDeps(loc, shedrun.SelfRunID, "", "")
+
+		tests := []struct {
+			recipe                  string
+			wantLandBlockers        bool
+			wantEscalateJudgedFirst bool
+		}{
+			{shedrun.RecipeTapestry, false, true},
+			{shedrun.RecipeDarn, false, true},
+			{shedrun.RecipePawl, true, true},
+		}
+		for _, tt := range tests {
+			deps := landingDeps(
+				loc,
+				tt.recipe,
+				websterengine.Geometry{WebsterDir: "/webster", StencilsDir: "/stencils"},
+				"task/foo",
+				"main",
+				true,
+				modelspec.Registry{},
+				runner,
+				landingshed.Config{Squash: true},
+				"parent-session",
+				nil,
+				func(string, time.Time) error { return nil },
+				func() (string, error) { return "", nil },
+				planVerifySource(loc),
+				lock,
+			)
+			if (deps.LandBlockers != nil) != tt.wantLandBlockers {
+				t.Errorf("%s: LandBlockers set = %v; want %v", tt.recipe, deps.LandBlockers != nil, tt.wantLandBlockers)
 			}
-		})
-	}
+			if deps.EscalateJudgedFirst != tt.wantEscalateJudgedFirst {
+				t.Errorf("%s: EscalateJudgedFirst = %v; want %v", tt.recipe, deps.EscalateJudgedFirst, tt.wantEscalateJudgedFirst)
+			}
+			wantRecord := loomengine.DiscussionDecisionRecord(loc)
+			if tt.recipe == shedrun.RecipePawl {
+				wantRecord = loomengine.ProjectDecisionRecord(loc, "pair")
+			}
+			if deps.DecisionRecordPath != wantRecord {
+				t.Errorf("%s: DecisionRecordPath = %q; want %q", tt.recipe, deps.DecisionRecordPath, wantRecord)
+			}
+			if tt.recipe == shedrun.RecipePawl {
+				if deps.TraceFailure != nil {
+					t.Error("pawl: TraceFailure is set; want nil")
+				}
+				if deps.PlanDir != "" {
+					t.Errorf("pawl: PlanDir = %q; want none", deps.PlanDir)
+				}
+				if !deps.IsTestFile("pkg/widget_test.go") {
+					t.Error("pawl: IsTestFile(pkg/widget_test.go) = false; want a test file of any language")
+				}
+			}
+		}
+	})
 }
 
 func TestRecipeRouting(t *testing.T) {

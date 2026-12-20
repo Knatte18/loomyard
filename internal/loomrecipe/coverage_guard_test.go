@@ -1,4 +1,4 @@
-// coverage_guard_test.go checks the row-to-engine table of wantProducerTable (shape_test.go) against New's output.
+// coverage_guard_test.go checks the row-to-engine table of wantProducerTable (fixture_test.go) against New's output.
 // Every row New assembles must resolve through internal/shedrecipe's registry via that table.
 // The table is checked in both directions against New's real row list, not against a literal that could drift.
 // It builds a shedrecipe.Env/ShedPaths pair and calls this package's own New, rather than iterating the table alone.
@@ -45,65 +45,6 @@ func TestCoverageGuard_EveryLoomRowHasAnEngine(t *testing.T) {
 			t.Errorf("Lookup(%q) (engine for row %q) error = %v, want nil", engineName, rowName, err)
 		}
 	}
-}
-
-// TestCoverageGuard_EveryDirectionFailsOnItsOwnTrigger proves that each direction fails on its own trigger:
-// a row absent from the table, a table key naming no row, and a table engine that does not resolve.
-func TestCoverageGuard_EveryDirectionFailsOnItsOwnTrigger(t *testing.T) {
-	tiergate.Require(t, 0)
-	env, paths := testEnv(t)
-	shed, err := New(shedrun.RecipeTapestry, env, paths)
-	if err != nil {
-		t.Fatalf("New() error = %v, want nil", err)
-	}
-
-	rowNames := make(map[string]bool, len(shed.Producers))
-	for _, p := range shed.Producers {
-		rowNames[p.Name] = true
-	}
-
-	t.Run("RowAbsentFromTable", func(t *testing.T) {
-		engines := rowEngines()
-		table := make(map[string]string, len(engines))
-		for rowName, engineName := range engines {
-			if rowName == loomshed.NamePreflight {
-				continue
-			}
-			table[rowName] = engineName
-		}
-
-		var failures []string
-		for _, p := range shed.Producers {
-			if _, ok := table[p.Name]; !ok {
-				failures = append(failures, p.Name)
-			}
-		}
-		if len(failures) == 0 {
-			t.Error("expected a row absent from the trimmed table to be reported, found none")
-		}
-	})
-
-	t.Run("TableKeyNamesNoRow", func(t *testing.T) {
-		table := map[string]string{
-			"Not-A-Real-Row": "Preflight",
-		}
-
-		var failures []string
-		for rowName := range table {
-			if !rowNames[rowName] {
-				failures = append(failures, rowName)
-			}
-		}
-		if len(failures) == 0 {
-			t.Error("expected a table key naming no row to be reported, found none")
-		}
-	})
-
-	t.Run("TableEngineDoesNotResolve", func(t *testing.T) {
-		if _, err := shedrecipe.Lookup("Not-A-Real-Engine"); err == nil {
-			t.Error("Lookup(\"Not-A-Real-Engine\") error = nil, want non-nil")
-		}
-	})
 }
 
 // TestCoverageGuard_FinalizeRowNameMatchesItsProducerIdentity asserts the row exists.

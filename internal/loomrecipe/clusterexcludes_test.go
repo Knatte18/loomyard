@@ -5,12 +5,10 @@
 // The Bouncer's judge is asked for exclude_lenses only when the partner round has a fan to trim.
 // bouncerEntry in internal/shedrecipe reads cluster_excludes.
 // Otherwise BurlerReviewProducer drops the excludes with a WARN.
-// shedbuild.Build runs no cross-row analysis, so this test is the only authoring-time guard.
+// shedbuild.Build runs no cross-row analysis, so this rule is the only authoring-time guard.
 //
 // The fix for a failing author: set cluster_excludes: true on the Bouncer row when adding
 // profile.cluster-fan to its BurlerReview partner (and remove it again when removing the fan).
-//
-// It parses the real embedded recipe and reads no worktree, staying untagged and offline.
 
 package loomrecipe
 
@@ -20,7 +18,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/shedbuild"
-	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -76,21 +73,6 @@ func clusterExcludesMismatches(r shedbuild.Recipe) []string {
 		}
 	}
 	return msgs
-}
-
-// TestShippedRecipe_ClusterExcludesAgreesWithPartnerFan asserts the shipped tapestry recipe has no mismatched pair.
-// A mismatched pair is a Bouncer whose cluster_excludes disagrees with its BurlerReview partner's cluster fan.
-//
-//testtiming:keep pins that no shipped Bouncer/BurlerReview pair disagrees on cluster_excludes, a guard that fires on the recipe file, which TestApproveSeam_FailsToBuild never reads
-func TestShippedRecipe_ClusterExcludesAgreesWithPartnerFan(t *testing.T) {
-	tiergate.Require(t, 0)
-	r, err := parseEmbeddedRecipe(shedrun.RecipeTapestry)
-	if err != nil {
-		t.Fatalf("parseEmbeddedRecipe(tapestry) error = %v; want nil", err)
-	}
-	if msgs := clusterExcludesMismatches(r); len(msgs) != 0 {
-		t.Errorf("clusterExcludesMismatches(shipped recipe) = %v; want none", msgs)
-	}
 }
 
 // TestClusterExcludesMismatches_Cases pins the rule function against hand-authored two-row recipes.

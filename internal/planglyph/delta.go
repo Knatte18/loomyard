@@ -1,7 +1,6 @@
-// delta.go implements Delta, this package's one and only call site of (*quarry.Repo).DeltaGit —
-// the batch's own record-batch re-resolution boundary reads a real OS-process git spawn through
-// this one function, so it is the one place that spawn needs to be logged and the one place its
-// error needs to be folded into ErrQuarryUnavailable.
+// delta.go implements Delta, this package's one and only call site of (*quarry.Repo).DeltaGit,
+// so it is the one place that git spawn is logged.
+// Delta classifies the query's answer through gitQueryError.
 
 package planglyph
 
@@ -36,13 +35,14 @@ func Delta(worktreeRoot, fromSHA, toSHA string) (quarry.GitDeltaAnswer, error) {
 
 	logger.Info("planglyph: spawning git for DeltaGit", "worktree_root", worktreeRoot, "from_sha", fromSHA, "to_sha", toSHA)
 	answer, err := repo.DeltaGit(fromSHA, toSHA, ".")
-	// The failure outranks quarry's answer.
-	// Quarry skips a file whose read failed, so a successful answer can miss that file's changes.
-	if git.failure != nil {
-		return quarry.GitDeltaAnswer{}, fmt.Errorf("planglyph: delta %s..%s: %w", fromSHA, toSHA, git.failure)
-	}
-	if err != nil {
-		return quarry.GitDeltaAnswer{}, fmt.Errorf("%w: delta %s..%s: %v", ErrQuarryUnavailable, fromSHA, toSHA, err)
+	// The git failure outranks even a successful answer:
+	// quarry skips a file whose read failed, so the answer can miss that file's changes.
+	if err := gitQueryError(gitQueryFacts{
+		GitFailure: git.failure,
+		QuarryErr:  err,
+		Op:         fmt.Sprintf("delta %s..%s", fromSHA, toSHA),
+	}); err != nil {
+		return quarry.GitDeltaAnswer{}, err
 	}
 	return answer, nil
 }

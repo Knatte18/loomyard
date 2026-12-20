@@ -1,7 +1,7 @@
 // interruptpolicy_meta_test.go checks loomshed.InterruptPolicies against the rows New assembles.
 // It compares the table with the assembled rows, not with a standalone literal that could drift silently.
 // It lives here rather than beside the table in internal/loomshed.
-// wantProducerTable (in shape_test.go) is the only thing that sees the engine identity behind each row.
+// wantProducerTable (in fixture_test.go) is the only thing that sees the engine identity behind each row.
 // A test in internal/loomshed cannot see it at all.
 
 package loomrecipe

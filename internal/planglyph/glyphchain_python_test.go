@@ -4,8 +4,6 @@
 package planglyph
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -167,8 +165,8 @@ func TestGlyphChain_Python(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				root := copyPythonChainFixture(t)
-				writeFixtureFiles(t, root, tt.files)
+				root := copyChainFixture(t, "pythonchain")
+				applyEdits(t, root, wholeFiles(tt.files))
 				dir, plan := writeLanguagePlan(t, "python", tt.cards, tt.sections...)
 				assertPlanGate(t, plan, root, tt.planFindings)
 				assertDispatch(t, plan, root, tt.dispatch)
@@ -231,7 +229,7 @@ func TestGlyphChain_Python(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				root := copyPythonChainFixture(t)
+				root := copyChainFixture(t, "pythonchain")
 				applyEdits(t, root, tt.build)
 				dir, plan := writeLanguagePlan(t, "python", tt.cards)
 				findings, err := DetectDrift(plan, plan, dir, root, quarry.GitDeltaAnswer{DeltaAnswer: tt.delta}, nil, "deadbeef", driftTestTimestamp)
@@ -302,14 +300,4 @@ func TestGlyphChain_Python(t *testing.T) {
 			})
 		}
 	})
-}
-
-// copyPythonChainFixture copies the committed Python fixture into a fresh temporary directory and returns it.
-func copyPythonChainFixture(t *testing.T) string {
-	t.Helper()
-	dst := t.TempDir()
-	if err := os.CopyFS(dst, os.DirFS(filepath.Join("testdata", "pythonchain"))); err != nil {
-		t.Fatalf("CopyFS(pythonchain fixture) failed: %v", err)
-	}
-	return dst
 }

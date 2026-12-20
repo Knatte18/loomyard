@@ -208,12 +208,12 @@ func writeVerifyMarker(t *testing.T, pid int, attempt int) string {
 	return path
 }
 
-// writeWaitingVerifyMarker writes a marker held by pid that waits for a gate slot, and returns its path.
-// Its start time is fixed at 2026-10-03T09:15:00Z.
-func writeWaitingVerifyMarker(t *testing.T, pid int) string {
+// writeHeldVerifyMarker writes a marker held by pid in state, waiting or paused, and returns its path.
+// Its start and wait start are fixed at 2026-10-03T09:15:00Z.
+func writeHeldVerifyMarker(t *testing.T, pid int, state string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "running.yaml")
-	body := "site: Publish\nattempt: 0\ncommand: go test ./...\nstarted: 2026-10-03T09:15:00Z\npid: " + strconv.Itoa(pid) + "\nstate: waiting\nwait_started: 2026-10-03T09:15:00Z\n"
+	body := "site: Publish\nattempt: 0\ncommand: go test ./...\nstarted: 2026-10-03T09:15:00Z\npid: " + strconv.Itoa(pid) + "\nstate: " + state + "\nwait_started: 2026-10-03T09:15:00Z\n"
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -231,82 +231,46 @@ func TestVerifyWaiting(t *testing.T) {
 		marker func(t *testing.T) string
 		// holders is the holders the probe reads; nil reads no holder.
 		holders func() ([]gateslot.Holder, error)
-		check   func(t *testing.T, note string)
+		want    string
 	}{
 		{
 			name:   "waiting marker names its site and the holders",
-			marker: func(t *testing.T) string { return writeWaitingVerifyMarker(t, os.Getpid()) },
+			marker: func(t *testing.T) string { return writeHeldVerifyMarker(t, os.Getpid(), "waiting") },
 			holders: func() ([]gateslot.Holder, error) {
 				return []gateslot.Holder{{Worktree: "/hub/a", Site: "lym gate test ./x"}, {Worktree: "/hub/b", Site: "card verify 01-x"}}, nil
 			},
-			check: func(t *testing.T, note string) {
-				want := "Webster-Burler: verify waiting for a gate slot 6m (Publish; holders: /hub/a lym gate test ./x, /hub/b card verify 01-x)"
-				if note != want {
-					t.Errorf("note = %q; want %q", note, want)
-				}
-			},
+			want: "Webster-Burler: verify waiting for a gate slot 6m (Publish; holders: /hub/a lym gate test ./x, /hub/b card verify 01-x)",
 		},
 		{
 			name:    "waiting marker with a failing holders read renders without the holders clause",
-			marker:  func(t *testing.T) string { return writeWaitingVerifyMarker(t, os.Getpid()) },
+			marker:  func(t *testing.T) string { return writeHeldVerifyMarker(t, os.Getpid(), "waiting") },
 			holders: func() ([]gateslot.Holder, error) { return nil, errors.New("unreadable") },
-			check: func(t *testing.T, note string) {
-				if want := "Webster-Burler: verify waiting for a gate slot 6m (Publish)"; note != want {
-					t.Errorf("note = %q; want %q", note, want)
-				}
-			},
+			want:    "Webster-Burler: verify waiting for a gate slot 6m (Publish)",
 		},
 		{
-			name: "paused marker names the hold, its site and the elapsed time",
-			marker: func(t *testing.T) string {
-				path := filepath.Join(t.TempDir(), "running.yaml")
-				body := "site: Publish\nattempt: 0\ncommand: go test ./...\nstarted: 2026-10-03T09:15:00Z\npid: " + strconv.Itoa(os.Getpid()) + "\nstate: paused\nwait_started: 2026-10-03T09:15:00Z\n"
-				if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-					t.Fatal(err)
-				}
-				return path
-			},
-			check: func(t *testing.T, note string) {
-				if want := "Webster-Burler: verify held by a pause 6m (Publish)"; note != want {
-					t.Errorf("note = %q; want %q", note, want)
-				}
-			},
+			name:   "paused marker names the hold, its site and the elapsed time",
+			marker: func(t *testing.T) string { return writeHeldVerifyMarker(t, os.Getpid(), "paused") },
+			want:   "Webster-Burler: verify held by a pause 6m (Publish)",
 		},
 		{
 			name:   "live marker ahead of the next step",
 			marker: func(t *testing.T) string { return writeVerifyMarker(t, os.Getpid(), 2) },
-			check: func(t *testing.T, note string) {
-				if want := "Webster-Burler: verify running 6m (attempt 2; go test ./...)"; note != want {
-					t.Errorf("note = %q; want %q", note, want)
-				}
-			},
+			want:   "Webster-Burler: verify running 6m (attempt 2; go test ./...)",
 		},
 		{
 			name:   "live marker without an attempt drops the attempt clause",
 			marker: func(t *testing.T) string { return writeVerifyMarker(t, os.Getpid(), 0) },
-			check: func(t *testing.T, note string) {
-				if want := "Webster-Burler: verify running 6m (go test ./...)"; note != want {
-					t.Errorf("note = %q; want %q", note, want)
-				}
-			},
+			want:   "Webster-Burler: verify running 6m (go test ./...)",
 		},
 		{
 			name:   "dead marker falls to the next step",
 			marker: func(t *testing.T) string { return writeVerifyMarker(t, 2147483646, 2) },
-			check: func(t *testing.T, note string) {
-				if note != fallthroughNote {
-					t.Errorf("note = %q; want %q", note, fallthroughNote)
-				}
-			},
+			want:   fallthroughNote,
 		},
 		{
 			name:   "no marker falls to the next step",
 			marker: func(t *testing.T) string { return filepath.Join(t.TempDir(), "absent.yaml") },
-			check: func(t *testing.T, note string) {
-				if note != fallthroughNote {
-					t.Errorf("note = %q; want %q", note, fallthroughNote)
-				}
-			},
+			want:   fallthroughNote,
 		},
 	}
 	for _, tt := range tests {
@@ -321,7 +285,9 @@ func TestVerifyWaiting(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			tt.check(t, note.Text)
+			if note.Text != tt.want {
+				t.Errorf("note = %q; want %q", note.Text, tt.want)
+			}
 			if want := steadyOf(note.Text, "6m"); note.Steady != want {
 				t.Errorf("steady = %q; want %q", note.Steady, want)
 			}
@@ -352,110 +318,98 @@ func TestFormatElapsed(t *testing.T) {
 	}
 }
 
-// TestParentLockWaiting asserts a live lock wait record renders the waiting note with its elapsed time.
-// An absent record, a dead writer's record and an unreadable record fall through to next or fail.
-func TestParentLockWaiting(t *testing.T) {
+// TestLockWaiting asserts a live parent or push lock wait record renders its waiting note with the elapsed time.
+// An absent record and a dead writer's record fall through to next, and an unreadable record fails.
+func TestLockWaiting(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	started := time.Date(2026, 10, 3, 9, 0, 0, 0, time.UTC)
-	now := func() time.Time { return started.Add(6 * time.Minute) }
+	parentStarted := time.Date(2026, 10, 3, 9, 0, 0, 0, time.UTC)
+	pushStarted := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
 	next := func(shedengine.Status) (shedverbs.WaitNote, error) {
 		return shedverbs.WaitNote{Text: "next note", Steady: "next note"}, nil
 	}
-	alive := func(int, string) bool { return true }
-	dead := func(int, string) bool { return false }
-	writeWait := func(t *testing.T, path string) {
-		t.Helper()
-		if err := parentlock.WriteWait(path, parentlock.Wait{Branch: "main", Holder: "other-task", PID: 42, StartTime: "42-start", Started: started}); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	tests := []struct {
+	locks := []struct {
 		name    string
-		prepare func(t *testing.T, path string)
-		alive   func(int, string) bool
-		want    string
-		wantErr bool
+		path    func(dir string) string
+		write   func(t *testing.T, path string)
+		waiting func(string, func(int, string) bool, func() time.Time, func(shedengine.Status) (shedverbs.WaitNote, error)) func(shedengine.Status) (shedverbs.WaitNote, error)
+		now     func() time.Time
+		// liveNote is the note of a live record, and elapsed its rendered elapsed time.
+		liveNote, elapsed string
 	}{
-		{"live record names the branch, holder and elapsed time", writeWait, alive, "Finalize: waiting for the parent lock on main held by other-task 6m", false},
-		{"absent record falls through", func(*testing.T, string) {}, alive, "next note", false},
-		{"dead writer falls through", writeWait, dead, "next note", false},
-		{"unreadable record is an error", func(t *testing.T, path string) {
-			if err := os.WriteFile(path, []byte("{"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}, alive, "", true},
+		{
+			name: "ParentLock",
+			path: parentlock.WaitRecordPath,
+			write: func(t *testing.T, path string) {
+				if err := parentlock.WriteWait(path, parentlock.Wait{Branch: "main", Holder: "other-task", PID: 42, StartTime: "42-start", Started: parentStarted}); err != nil {
+					t.Fatal(err)
+				}
+			},
+			waiting:  parentLockWaiting,
+			now:      func() time.Time { return parentStarted.Add(6 * time.Minute) },
+			liveNote: "Finalize: waiting for the parent lock on main held by other-task 6m",
+			elapsed:  "6m",
+		},
+		{
+			name: "PushLock",
+			path: func(dir string) string { return filepath.Join(dir, pushLockWaitName) },
+			write: func(t *testing.T, path string) {
+				writePushLockWait(path, pushStarted)
+				if _, err := os.Stat(path); err != nil {
+					t.Fatal(err)
+				}
+			},
+			waiting:  pushLockWaiting,
+			now:      func() time.Time { return pushStarted.Add(3 * time.Minute) },
+			liveNote: "Finalize: waiting for the push lock 3m",
+			elapsed:  "3m",
+		},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			path := parentlock.WaitRecordPath(t.TempDir())
-			tt.prepare(t, path)
-
-			got, err := parentLockWaiting(path, tt.alive, now, next)(shedengine.Status{CurrentProducer: "Finalize"})
-
-			if (err != nil) != tt.wantErr || got.Text != tt.want {
-				t.Errorf("note, err = %q, %v; want %q, error %v", got.Text, err, tt.want, tt.wantErr)
-			}
-			if want := steadyOf(tt.want, "6m"); got.Steady != want {
-				t.Errorf("steady = %q; want %q", got.Steady, want)
-			}
-		})
-	}
-}
-
-// TestPushLockWaiting asserts a live push lock wait record renders the waiting note with its elapsed time.
-// An absent record, a dead writer's record and an unreadable record fall through to next or fail.
-func TestPushLockWaiting(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	started := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
-	now := func() time.Time { return started.Add(3 * time.Minute) }
-	next := func(shedengine.Status) (shedverbs.WaitNote, error) {
-		return shedverbs.WaitNote{Text: "next note", Steady: "next note"}, nil
-	}
-	alive := func(int, string) bool { return true }
-	dead := func(int, string) bool { return false }
-	writeWait := func(t *testing.T, path string) {
-		t.Helper()
-		writePushLockWait(path, started)
-		if _, err := os.Stat(path); err != nil {
-			t.Fatal(err)
-		}
-	}
-
 	tests := []struct {
-		name    string
-		prepare func(t *testing.T, path string)
-		alive   func(int, string) bool
-		want    string
-		wantErr bool
+		name string
+		// record is the wait record's state: "live", "absent" or "unreadable".
+		record   string
+		alive    bool
+		wantLive bool
+		wantErr  bool
 	}{
-		{"live record names the push lock and elapsed time", writeWait, alive, "Finalize: waiting for the push lock 3m", false},
-		{"absent record falls through", func(*testing.T, string) {}, alive, "next note", false},
-		{"dead writer falls through", writeWait, dead, "next note", false},
-		{"unreadable record is an error", func(t *testing.T, path string) {
-			if err := os.WriteFile(path, []byte("{"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}, alive, "", true},
+		{name: "live record names the lock and elapsed time", record: "live", alive: true, wantLive: true},
+		{name: "absent record falls through", record: "absent", alive: true},
+		{name: "dead writer falls through", record: "live"},
+		{name: "unreadable record is an error", record: "unreadable", alive: true, wantErr: true},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			path := filepath.Join(t.TempDir(), pushLockWaitName)
-			tt.prepare(t, path)
+	for _, waitLock := range locks {
+		for _, tt := range tests {
+			t.Run(waitLock.name+"/"+tt.name, func(t *testing.T) {
+				t.Parallel()
+				path := waitLock.path(t.TempDir())
+				switch tt.record {
+				case "live":
+					waitLock.write(t, path)
+				case "unreadable":
+					if err := os.WriteFile(path, []byte("{"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				want := "next note"
+				switch {
+				case tt.wantLive:
+					want = waitLock.liveNote
+				case tt.wantErr:
+					want = ""
+				}
 
-			got, err := pushLockWaiting(path, tt.alive, now, next)(shedengine.Status{CurrentProducer: "Finalize"})
+				alive := func(int, string) bool { return tt.alive }
+				got, err := waitLock.waiting(path, alive, waitLock.now, next)(shedengine.Status{CurrentProducer: "Finalize"})
 
-			if (err != nil) != tt.wantErr || got.Text != tt.want {
-				t.Errorf("note, err = %q, %v; want %q, error %v", got.Text, err, tt.want, tt.wantErr)
-			}
-			if want := steadyOf(tt.want, "3m"); got.Steady != want {
-				t.Errorf("steady = %q; want %q", got.Steady, want)
-			}
-		})
+				if (err != nil) != tt.wantErr || got.Text != want {
+					t.Errorf("note, err = %q, %v; want %q, error %v", got.Text, err, want, tt.wantErr)
+				}
+				if want := steadyOf(want, waitLock.elapsed); got.Steady != want {
+					t.Errorf("steady = %q; want %q", got.Steady, want)
+				}
+			})
+		}
 	}
 }
 

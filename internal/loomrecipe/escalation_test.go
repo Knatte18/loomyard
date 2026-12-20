@@ -1,7 +1,7 @@
-// escalation_test.go drives the Discussion-Review segment and the darn Code-Review perch through a spent review budget:
-// the soft-cap rule continues a design-wrong round one round at a time;
-// the Bouncer escalates at the hard cap instead of blocking;
-// and an accept settles the segment.
+// escalation_test.go drives the recipes' Stuck routes and review budgets through the real shed.
+// It covers a bounce to the declared target and a block without one.
+// It covers a spent budget up to the hard cap and its accept.
+// It covers the budget New and Routing take from the caller.
 
 package loomrecipe
 
@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,7 +19,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
+	"github.com/Knatte18/loomyard/internal/shedbuild"
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shedrecipe"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -27,51 +30,164 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// budgetEscalationBudget is the small review budget the escalation tests run with;
+// budgetEscalationBudget is the small review budget the escalation rows run with;
 // they run under a hard cap one above it.
 const budgetEscalationBudget = 2
 
-// newEscalationShed builds a Shed over the sequence fixture, with a small review budget.
-// It sets a hard cap one above that budget for Discussion-Bouncer.
-// The judge rules CONTINUE over one open design-wrong entry every round.
-// The SegmentBounces seam is wired over the fixture's status file through Routing, as loomcli wires it.
-// It returns the Shed, the Discussion-Review run directory, the burler fake and a function that reads the status.
-func newEscalationShed(t *testing.T) (*shedengine.Shed, string, *shedfake.BurlerHalfRunner, func() shedengine.Status) {
-	t.Helper()
+// TestEscalationAndReviewBudgetFlow drives the routes a Stuck row takes and the review budget that bounds them.
+func TestEscalationAndReviewBudgetFlow(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
 
-	_, env, paths := buildSequenceFixture(t)
-	designWrongBouncerJudge(env)
-	discussion := env.Segments["Discussion-Review"]
-	discussion.MaxBounces = budgetEscalationBudget
-	discussion.HardMaxBounces = budgetEscalationBudget + 1
-	env.Segments["Discussion-Review"] = discussion
-	env.SegmentBounces = func(row string) (int, int, bool, error) {
-		st, found, err := state.ReadJSON[shedengine.Status](env.StatusPath, env.StatusLockPath)
-		if err != nil || !found {
-			return 0, 0, false, err
-		}
-		routing, err := Routing(shedrun.RecipeTapestry, budgetsOf(env))
-		if err != nil {
-			return 0, 0, false, err
-		}
-		count, budget, inSegment := routing.Bounces(row, st.History)
-		return count, budget, inSegment, nil
+	rows := []struct {
+		name  string
+		check func(t *testing.T)
+	}{
+		{"a Stuck Discussion-Bouncer goes on at its declared target", stuckBouncerContinuesAtDeclaredTarget},
+		{"a Stuck Webster with no on_stuck blocks the run", stuckWebsterBlocks},
+		{"a spent Bouncer budget blocks", spentBouncerBudgetBlocks},
+		{"the tapestry perch escalates at the hard cap and settles on an accept", tapestryPerchEscalatesThenAccepts},
+		{"the darn perch escalates at the hard cap and settles on an accept", darnPerchEscalatesThenAccepts},
+		{"a perch budget of one with auto-accept settles after a passing fix", perchBudgetOneAutoAccepts(
+			[]burlerengine.FixResult{{Outcome: shuttleengine.OutcomeDone}}, true)},
+		{"a perch budget of one with auto-accept blocks on a failing fix", perchBudgetOneAutoAccepts(
+			[]burlerengine.FixResult{
+				{Outcome: shuttleengine.OutcomeDone},
+				{Outcome: shuttleengine.OutcomeDone},
+				{Outcome: shuttleengine.OutcomeDone, Gate: &shuttleengine.GateOutcome{Passed: false, Attempts: 1}},
+			}, false)},
+		{"a zero Discussion-Review budget settles at once", zeroBudgetSettlesAtOnce(
+			3, map[string]int{"Discussion-Review": 0}, loomshed.NameDiscussionBouncer)},
+		{"a zero Plan-Review budget settles at once", zeroBudgetSettlesAtOnce(
+			3, map[string]int{"Plan-Review": 0}, loomshed.NamePlanBouncer)},
+		{"a zero Code-Review budget settles at once", zeroBudgetSettlesAtOnce(
+			3, map[string]int{"Code-Review": 0}, loomshed.NameCodeBouncer)},
+		{"every segment at 0 settles at once", zeroBudgetSettlesAtOnce(
+			0, nil, loomshed.NameDiscussionBouncer, loomshed.NamePlanBouncer, loomshed.NameCodeBouncer)},
+		{"a zero darn Code-Review budget settles at once", zeroDarnBudgetSettlesAtOnce},
+		{"one budget reaches every review row", budgetReachesReviewRows(nil)},
+		{"a segment's budget leaves the others", budgetReachesReviewRows(map[string]int{"Discussion-Review": 1})},
+		{"a zero entry is zero rounds", budgetReachesReviewRows(map[string]int{"Plan-Review": 0})},
+		{"every segment takes its own budget", budgetReachesReviewRows(
+			map[string]int{"Discussion-Review": 1, "Plan-Review": 2, "Code-Review": 9})},
+		{"Routing accepts a budget of 0 on every segment", routingAcceptsZeroBudgets},
+		{"Routing refuses a negative budget", routingRefusesBudgets(
+			map[string]int{"Discussion-Review": 1, "Plan-Review": 1, "Code-Review": -1}, "Code-Review", "-1")},
+		{"Routing refuses a segment with no budget", routingRefusesBudgets(
+			map[string]int{"Discussion-Review": 1, "Plan-Review": 1}, "Code-Review", "segment-to-perch table")},
+		{"New refuses a negative budget", newRefusesSegments(func(env *shedrecipe.Env) {
+			env.Segments["Plan-Review"] = shedrecipe.SegmentSettings{MaxBounces: -1, MaxBouncesKey: "plan.max_bounces", ConfigFile: "arras.yaml"}
+		}, "Plan-Review", "plan.max_bounces", "arras.yaml")},
+		{"New refuses a segment with no Env.Segments entry", newRefusesSegments(func(env *shedrecipe.Env) {
+			delete(env.Segments, "Code-Review")
+		}, "Code-Review", "segment-to-perch table")},
 	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			row.check(t)
+		})
+	}
+}
+
+// runTapestry builds the tapestry shed over env with Preflight faked, and runs it to its halt.
+func runTapestry(t *testing.T, env shedrecipe.Env, paths shedbuild.ShedPaths) shedengine.Result {
+	t.Helper()
 
 	shed, err := New(shedrun.RecipeTapestry, env, paths)
 	if err != nil {
 		t.Fatalf("New() error = %v; want nil", err)
 	}
 	setRowProducer(t, shed, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
+	result, err := shed.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run() error = %v; want nil", err)
+	}
+	return result
+}
 
-	readStatus := func() shedengine.Status {
+// stuckBouncerContinuesAtDeclaredTarget scripts every judge round non-approving.
+// It checks that the run goes on at Discussion-Bouncer's on_stuck target.
+func stuckBouncerContinuesAtDeclaredTarget(t *testing.T) {
+	_, env, paths := buildSequenceFixture(t)
+	blockBouncerJudge(env)
+
+	result := runTapestry(t, env, paths)
+
+	stuckIdx := slices.IndexFunc(result.History, func(e shedengine.HistoryEntry) bool {
+		return e.Producer == loomshed.NameDiscussionBouncer && e.Outcome == shedengine.Stuck
+	})
+	if stuckIdx == -1 || stuckIdx+1 >= len(result.History) {
+		t.Fatalf("Run() History = %+v; want a %s Stuck entry with a following entry", result.History, loomshed.NameDiscussionBouncer)
+	}
+	if got := result.History[stuckIdx+1].Producer; got != loomshed.NameDiscussionBurlerReview {
+		t.Errorf("History[%d].Producer (following the Stuck entry) = %q; want the declared bounce target %q", stuckIdx+1, got, loomshed.NameDiscussionBurlerReview)
+	}
+}
+
+// stuckWebsterBlocks makes Webster, a real producer, Stuck with a malformed on-disk batcher config.
+// Its row declares no on_stuck, so the run blocks with the batcher fault's own cause.
+func stuckWebsterBlocks(t *testing.T) {
+	_, env, paths := buildSequenceFixture(t)
+	writeBatcherConfig(t, env.AnchorPath, "profiles: [not valid yaml\n")
+
+	result := runTapestry(t, env, paths)
+
+	if result.Outcome != shedengine.RunBlocked || result.HaltedProducer != loomshed.NameWeave {
+		t.Errorf("Run() = %q at %q; want %q at %q", result.Outcome, result.HaltedProducer, shedengine.RunBlocked, loomshed.NameWeave)
+	}
+	const wantPrefix = "batchifier did not resolve: "
+	if !strings.HasPrefix(result.Reason, wantPrefix) {
+		t.Errorf("Run() Reason = %q; want prefix %q", result.Reason, wantPrefix)
+	}
+}
+
+// spentBouncerBudgetBlocks scripts every judge round non-approving, so Discussion-Bouncer never returns Done.
+// Every Stuck entry it authors therefore counts against the budget New applies to its row.
+// The review and fix hand-backs are budget-exempt.
+func spentBouncerBudgetBlocks(t *testing.T) {
+	_, env, paths := buildSequenceFixture(t)
+	blockBouncerJudge(env)
+
+	result := runTapestry(t, env, paths)
+
+	if result.Outcome != shedengine.RunBlocked || result.HaltedProducer != loomshed.NameDiscussionBouncer {
+		t.Errorf("Run() = %q at %q; want %q at %q", result.Outcome, result.HaltedProducer, shedengine.RunBlocked, loomshed.NameDiscussionBouncer)
+	}
+	if !strings.HasPrefix(result.Reason, shedengine.ReasonBounceBudgetExhausted) {
+		t.Errorf("Run() Reason = %q; want prefix %q", result.Reason, shedengine.ReasonBounceBudgetExhausted)
+	}
+	// The blocking Stuck entry is in the history too, so it counts: MaxBounces+1 in all.
+	total, _ := countStuck(result.History, loomshed.NameDiscussionBouncer)
+	if want := env.Segments["Discussion-Review"].MaxBounces + 1; total != want {
+		t.Errorf("Discussion-Bouncer Stuck count = %d; want %d (MaxBounces+1)", total, want)
+	}
+}
+
+// wireSegmentBounces wires env.SegmentBounces over env's status file through recipe's Routing, as loomcli wires it.
+func wireSegmentBounces(env *shedrecipe.Env, recipe string) {
+	env.SegmentBounces = func(row string) (int, int, bool, error) {
 		st, found, err := state.ReadJSON[shedengine.Status](env.StatusPath, env.StatusLockPath)
 		if err != nil || !found {
-			t.Fatalf("read status file: found=%v err=%v", found, err)
+			return 0, 0, false, err
 		}
-		return st
+		routing, err := Routing(recipe, budgetsOf(*env))
+		if err != nil {
+			return 0, 0, false, err
+		}
+		count, budget, inSegment := routing.Bounces(row, st.History)
+		return count, budget, inSegment, nil
 	}
-	return shed, filepath.Join(env.RunRoot, "discussion"), env.Burler.(*shedfake.BurlerHalfRunner), readStatus
+}
+
+// autoAcceptSetting answers loom.code.auto_accept as accept and every other setting from the templates.
+func autoAcceptSetting(accept bool) func(module, key string) (any, error) {
+	return func(module, key string) (any, error) {
+		if module == "loom" && key == "code.auto_accept" {
+			return accept, nil
+		}
+		return envkit.TemplateSetting(module, key)
+	}
 }
 
 // haltingProducer is a fake row that counts its calls and returns Stuck with no on_stuck to bounce to,
@@ -81,94 +197,6 @@ type haltingProducer struct{ calls int }
 func (p *haltingProducer) Call(context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	p.calls++
 	return shedengine.Stuck, shedengine.OutputPointer{Reason: "halting fake"}, nil
-}
-
-// TestEscalation_DarnPerchRuleContinuesThenHardCapAcceptReachesDescribe covers a darn run's Code-Review perch.
-// It drives the perch past a budget of 1 under a hard cap of 2, with loom.code.auto_accept off.
-// The soft-cap rule continues round 1 automatically.
-// At the hard cap the Bouncer escalates to the parent with a rendered brief instead of blocking.
-// An accept settles the perch onto Describe and files the open finding under Code-Review.
-func TestEscalation_DarnPerchRuleContinuesThenHardCapAcceptReachesDescribe(t *testing.T) {
-	tiergate.Require(t, 0)
-	env, paths := testEnv(t)
-	// A round's review path must sit under the anchor.
-	env.RunRoot = filepath.Join(env.AnchorPath, "reviews")
-	if err := os.MkdirAll(env.RunRoot, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := loomshed.Seed(env.StatusPath, env.StatusLockPath, "fixture-slug", "fixture-parent"); err != nil {
-		t.Fatalf("Seed(): %v", err)
-	}
-	designWrongBouncerJudge(env)
-	var carried []discussionparser.CarryOver
-	env.CarryOver = func(entry discussionparser.CarryOver) error {
-		carried = append(carried, entry)
-		return nil
-	}
-	code := env.Segments["Code-Review"]
-	code.MaxBounces, code.HardMaxBounces = 1, 2
-	env.Segments["Code-Review"] = code
-	env.Setting = func(module, key string) (any, error) {
-		if module == "loom" && key == "code.auto_accept" {
-			return false, nil
-		}
-		return envkit.TemplateSetting(module, key)
-	}
-	env.SegmentBounces = func(row string) (int, int, bool, error) {
-		st, found, err := state.ReadJSON[shedengine.Status](env.StatusPath, env.StatusLockPath)
-		if err != nil || !found {
-			return 0, 0, false, err
-		}
-		routing, err := Routing(shedrun.RecipeDarn, budgetsOf(env))
-		if err != nil {
-			return 0, 0, false, err
-		}
-		count, budget, inSegment := routing.Bounces(row, st.History)
-		return count, budget, inSegment, nil
-	}
-
-	shed, err := New(shedrun.RecipeDarn, env, paths)
-	if err != nil {
-		t.Fatalf("New() error = %v; want nil", err)
-	}
-	describe := &haltingProducer{}
-	for i := range shed.Producers {
-		switch shed.Producers[i].Name {
-		case loomshed.NamePreflight, loomshed.NameDarnWrite:
-			shed.Producers[i].Producer = fakeAlwaysDoneProducer{}
-		case loomshed.NameDescribe:
-			shed.Producers[i].Producer = describe
-		}
-	}
-	runDir := filepath.Join(env.RunRoot, "code")
-
-	result, err := shed.Run(context.Background())
-	if err != nil {
-		t.Fatalf("Run() error = %v; want nil", err)
-	}
-	if result.Outcome != shedengine.RunAwaiting || result.HaltedProducer != loomshed.NameCodeBouncer {
-		t.Fatalf("Run() = %q at %q (reason %q); want %q at %q", result.Outcome, result.HaltedProducer, result.Reason, shedengine.RunAwaiting, loomshed.NameCodeBouncer)
-	}
-	if !strings.Contains(result.Reason, "(cause: hard-cap)") || !strings.Contains(result.Reason, "brief at ") {
-		t.Errorf("Run() reason = %q; want the hard-cap cause and the rendered brief's path", result.Reason)
-	}
-	if st, _, err := state.ReadJSON[shedengine.Status](env.StatusPath, env.StatusLockPath); err != nil || st.ParentNotice == "" {
-		t.Errorf("status ParentNotice = %q, %v; want the Bouncer's one-line notice", st.ParentNotice, err)
-	}
-
-	if _, cause, err := shedadapters.RecordCirclingDecision(runDir, shedadapters.CirclingAccept); err != nil || cause != shedadapters.EscalationHardCap {
-		t.Fatalf("RecordCirclingDecision(accept) = _, %q, %v; want %q, nil", cause, err, shedadapters.EscalationHardCap)
-	}
-	result, err = shed.Run(context.Background())
-	if err != nil {
-		t.Fatalf("Run() after accept error = %v; want nil", err)
-	}
-	if result.HaltedProducer != loomshed.NameDescribe || describe.calls != 1 {
-		t.Errorf("Run() after accept halted at %q with Describe called %d times; want it to settle the perch and run Describe once", result.HaltedProducer, describe.calls)
-	}
-	if len(carried) != 1 || carried[0].Segment != "Code-Review" || len(carried[0].Findings) != 1 || carried[0].Findings[0].Key != "design-gap" {
-		t.Errorf("carry-over entries = %+v; want one for Code-Review holding the open design-gap finding", carried)
-	}
 }
 
 // countStuck reports how many of history's entries are producer's Stuck entries, and how many of those are budget-exempt.
@@ -184,14 +212,27 @@ func countStuck(history []shedengine.HistoryEntry, producer string) (total, exem
 	return total, exempt
 }
 
-// TestEscalation_RuleContinuesOneRoundThenHardCapThenAccept asserts the halts of a spent review budget.
-// The hard cap sits one above the budget.
+// tapestryPerchEscalatesThenAccepts spends Discussion-Review's budget under a hard cap one above it.
+// The judge rules CONTINUE over one open design-wrong entry every round.
 // The soft-cap rule continues the spent budget with one automatic continue.
 // The next round halts awaiting at the hard cap with a parent notice rather than blocked,
 // and an accept settles the segment.
-func TestEscalation_RuleContinuesOneRoundThenHardCapThenAccept(t *testing.T) {
-	tiergate.Require(t, 0)
-	shed, runDir, burler, readStatus := newEscalationShed(t)
+func tapestryPerchEscalatesThenAccepts(t *testing.T) {
+	_, env, paths := buildSequenceFixture(t)
+	designWrongBouncerJudge(env)
+	discussion := env.Segments["Discussion-Review"]
+	discussion.MaxBounces = budgetEscalationBudget
+	discussion.HardMaxBounces = budgetEscalationBudget + 1
+	env.Segments["Discussion-Review"] = discussion
+	wireSegmentBounces(&env, shedrun.RecipeTapestry)
+
+	shed, err := New(shedrun.RecipeTapestry, env, paths)
+	if err != nil {
+		t.Fatalf("New() error = %v; want nil", err)
+	}
+	setRowProducer(t, shed, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
+	runDir := filepath.Join(env.RunRoot, "discussion")
+	burler := env.Burler.(*shedfake.BurlerHalfRunner)
 
 	result, err := shed.Run(context.Background())
 	if err != nil {
@@ -206,7 +247,10 @@ func TestEscalation_RuleContinuesOneRoundThenHardCapThenAccept(t *testing.T) {
 	if !strings.Contains(result.Reason, "(cause: hard-cap)") {
 		t.Errorf("Run() reason = %q; want the hard-cap cause", result.Reason)
 	}
-	st := readStatus()
+	st, found, err := state.ReadJSON[shedengine.Status](env.StatusPath, env.StatusLockPath)
+	if err != nil || !found {
+		t.Fatalf("read status file: found=%v err=%v", found, err)
+	}
 	if st.State != shedengine.StateAwaiting {
 		t.Errorf("status State = %q; want %q", st.State, shedengine.StateAwaiting)
 	}
@@ -243,137 +287,294 @@ func TestEscalation_RuleContinuesOneRoundThenHardCapThenAccept(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run() after accept error = %v; want nil", err)
 	}
-	settled := false
-	for _, e := range result.History {
-		if e.Producer == loomshed.NameDiscussionBouncer && e.Outcome == shedengine.Done {
-			settled = true
-		}
-	}
+	settled := slices.ContainsFunc(result.History, func(e shedengine.HistoryEntry) bool {
+		return e.Producer == loomshed.NameDiscussionBouncer && e.Outcome == shedengine.Done
+	})
 	if !settled {
 		t.Errorf("History has no %s Done entry after the accept: %+v", loomshed.NameDiscussionBouncer, result.History)
 	}
 }
 
-// TestEscalation_PerchBudgetOneWithAutoAccept drives the sequence fixture with Code-Bouncer's own budget at 1;
-// its auto-accept flag is set, and a Code judge rules CONTINUE.
-// With the fix half passing, the Code-Review segment runs one review and one fix.
-// Code-Bouncer then settles Done with an automatic accept on disk, and the run reaches Describe.
-// With the fix half's gate failing in round 1, no round is left to judge,
-// so the run halts blocked, with no circling decision and no Code-Bouncer Done.
-func TestEscalation_PerchBudgetOneWithAutoAccept(t *testing.T) {
-	tiergate.Require(t, 0)
-	tests := []struct {
-		name         string
-		fixResults   []burlerengine.FixResult
-		wantOutcome  shedengine.RunOutcome
-		wantAccepted bool
-	}{
-		{
-			name:         "the fix half passes",
-			fixResults:   []burlerengine.FixResult{{Outcome: shuttleengine.OutcomeDone}},
-			wantOutcome:  shedengine.RunBlocked,
-			wantAccepted: true,
-		},
-		{
-			name: "the fix half's gate fails in round 1",
-			fixResults: []burlerengine.FixResult{
-				{Outcome: shuttleengine.OutcomeDone},
-				{Outcome: shuttleengine.OutcomeDone},
-				{Outcome: shuttleengine.OutcomeDone, Gate: &shuttleengine.GateOutcome{Passed: false, Attempts: 1}},
-			},
-			wantOutcome: shedengine.RunBlocked,
-		},
+// darnPerchEscalatesThenAccepts drives the darn Code-Review perch past a budget of 1 under a hard cap of 2.
+// It runs with loom.code.auto_accept off.
+// The soft-cap rule continues round 1 automatically.
+// At the hard cap the Bouncer escalates to the parent with a rendered brief instead of blocking.
+// An accept settles the perch onto Describe and files the open finding under Code-Review.
+func darnPerchEscalatesThenAccepts(t *testing.T) {
+	_, env, paths := buildSequenceFixture(t)
+	designWrongBouncerJudge(env)
+	var carried []discussionparser.CarryOver
+	env.CarryOver = func(entry discussionparser.CarryOver) error {
+		carried = append(carried, entry)
+		return nil
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, env, paths := buildSequenceFixture(t)
-			setBudgets(&env, 3, map[string]int{"Code-Review": 1})
-			env.Setting = func(module, key string) (any, error) {
-				if module == "loom" && key == "code.auto_accept" {
-					return true, nil
-				}
-				return envkit.TemplateSetting(module, key)
-			}
-			env.Burler.(*shedfake.BurlerHalfRunner).FixResults = tt.fixResults
+	code := env.Segments["Code-Review"]
+	code.MaxBounces, code.HardMaxBounces = 1, 2
+	env.Segments["Code-Review"] = code
+	env.Setting = autoAcceptSetting(false)
+	wireSegmentBounces(&env, shedrun.RecipeDarn)
 
-			shuttle := env.Shuttle.(*shedfake.Shuttle)
-			dispatch := shuttle.RunFn
-			codeRunDir := string(filepath.Separator) + "code" + string(filepath.Separator)
-			shuttle.RunFn = func(spec shuttleengine.Spec) (shuttleengine.Result, error) {
-				if spec.Role == "code-bouncer-judge" && len(spec.OutputFiles) > 0 && strings.Contains(spec.OutputFiles[0], codeRunDir) {
-					return writeBouncerJudge(spec, "CONTINUE")
-				}
-				return dispatch(spec)
-			}
-			env.SegmentBounces = func(row string) (int, int, bool, error) {
-				st, found, err := state.ReadJSON[shedengine.Status](env.StatusPath, env.StatusLockPath)
-				if err != nil || !found {
-					return 0, 0, false, err
-				}
-				routing, err := Routing(shedrun.RecipeTapestry, budgetsOf(env))
-				if err != nil {
-					return 0, 0, false, err
-				}
-				count, budget, inSegment := routing.Bounces(row, st.History)
-				return count, budget, inSegment, nil
-			}
+	shed, err := New(shedrun.RecipeDarn, env, paths)
+	if err != nil {
+		t.Fatalf("New() error = %v; want nil", err)
+	}
+	describe := &haltingProducer{}
+	setRowProducer(t, shed, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
+	setRowProducer(t, shed, loomshed.NameDarnWrite, fakeAlwaysDoneProducer{})
+	setRowProducer(t, shed, loomshed.NameDescribe, describe)
+	runDir := filepath.Join(env.RunRoot, "code")
 
-			shed, err := New(shedrun.RecipeTapestry, env, paths)
-			if err != nil {
-				t.Fatalf("New() error = %v; want nil", err)
-			}
-			setRowProducer(t, shed, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
-			for i := range shed.Producers {
-				switch shed.Producers[i].Name {
-				case loomshed.NameDescribe:
-					// Describe's clean gate reads git status in the fixture root, which holds the run's own untracked files.
-					shed.Producers[i].Producer = fakeAlwaysDoneProducer{}
-				case loomshed.NamePRReview:
-					shed.Producers[i].Producer = &haltingProducer{}
-				}
-			}
+	result, err := shed.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run() error = %v; want nil", err)
+	}
+	if result.Outcome != shedengine.RunAwaiting || result.HaltedProducer != loomshed.NameCodeBouncer {
+		t.Fatalf("Run() = %q at %q (reason %q); want %q at %q", result.Outcome, result.HaltedProducer, result.Reason, shedengine.RunAwaiting, loomshed.NameCodeBouncer)
+	}
+	if !strings.Contains(result.Reason, "(cause: hard-cap)") || !strings.Contains(result.Reason, "brief at ") {
+		t.Errorf("Run() reason = %q; want the hard-cap cause and the rendered brief's path", result.Reason)
+	}
+	if st, _, err := state.ReadJSON[shedengine.Status](env.StatusPath, env.StatusLockPath); err != nil || st.ParentNotice == "" {
+		t.Errorf("status ParentNotice = %q, %v; want the Bouncer's one-line notice", st.ParentNotice, err)
+	}
 
-			result, err := shed.Run(context.Background())
-			if err != nil {
-				t.Fatalf("Run() error = %v; want nil", err)
-			}
-			if result.Outcome != tt.wantOutcome {
-				t.Fatalf("Run() outcome = %q at %q (reason %q); want %q", result.Outcome, result.HaltedProducer, result.Reason, tt.wantOutcome)
-			}
+	if _, cause, err := shedadapters.RecordCirclingDecision(runDir, shedadapters.CirclingAccept); err != nil || cause != shedadapters.EscalationHardCap {
+		t.Fatalf("RecordCirclingDecision(accept) = _, %q, %v; want %q, nil", cause, err, shedadapters.EscalationHardCap)
+	}
+	result, err = shed.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run() after accept error = %v; want nil", err)
+	}
+	if result.HaltedProducer != loomshed.NameDescribe || describe.calls != 1 {
+		t.Errorf("Run() after accept halted at %q with Describe called %d times; want it to settle the perch and run Describe once", result.HaltedProducer, describe.calls)
+	}
+	if len(carried) != 1 || carried[0].Segment != "Code-Review" || len(carried[0].Findings) != 1 || carried[0].Findings[0].Key != "design-gap" {
+		t.Errorf("carry-over entries = %+v; want one for Code-Review holding the open design-gap finding", carried)
+	}
+}
 
-			bouncerDone, reviews, fixes, describeDone := 0, 0, 0, 0
-			for _, e := range result.History {
-				switch {
-				case e.Producer == loomshed.NameCodeBouncer && e.Outcome == shedengine.Done:
-					bouncerDone++
-				case e.Producer == loomshed.NameCodeBurlerReview:
-					reviews++
-				case e.Producer == loomshed.NameCodeBurlerFix:
-					fixes++
-				case e.Producer == loomshed.NameDescribe && e.Outcome == shedengine.Done:
-					describeDone++
-				}
-			}
-			decision, err := os.ReadFile(filepath.Join(env.RunRoot, "code", "round-1-circling-decision.md"))
+// perchBudgetOneAutoAccepts returns a row over Code-Bouncer's own budget at 1, its auto-accept flag set,
+// and a Code judge that rules CONTINUE, with the fix half answering fixResults.
+// With wantAccepted the Code-Review segment runs one review and one fix.
+// Code-Bouncer then settles Done with an automatic accept on disk, and the run reaches Describe.
+// Without it no round is left to judge.
+// The run then halts blocked, with no circling decision and no Code-Bouncer Done.
+func perchBudgetOneAutoAccepts(fixResults []burlerengine.FixResult, wantAccepted bool) func(t *testing.T) {
+	return func(t *testing.T) {
+		_, env, paths := buildSequenceFixture(t)
+		setBudgets(&env, 3, map[string]int{"Code-Review": 1})
+		env.Setting = autoAcceptSetting(true)
+		env.Burler.(*shedfake.BurlerHalfRunner).FixResults = fixResults
 
-			if tt.wantAccepted {
-				if reviews != 1 || fixes != 1 {
-					t.Errorf("Code-Review review/fix calls = %d/%d; want exactly 1/1", reviews, fixes)
-				}
-				if bouncerDone != 1 || describeDone != 1 {
-					t.Errorf("Code-Bouncer Done = %d, Describe Done = %d; want 1 and 1, the accept reaching Describe", bouncerDone, describeDone)
-				}
-				if err != nil || !strings.Contains(string(decision), "automatic: true") || !strings.Contains(string(decision), "settled: true") {
-					t.Errorf("round-1 decision = %q, %v; want a settled automatic accept", decision, err)
-				}
-				return
+		shuttle := env.Shuttle.(*shedfake.Shuttle)
+		dispatch := shuttle.RunFn
+		codeRunDir := string(filepath.Separator) + "code" + string(filepath.Separator)
+		shuttle.RunFn = func(spec shuttleengine.Spec) (shuttleengine.Result, error) {
+			if spec.Role == "code-bouncer-judge" && len(spec.OutputFiles) > 0 && strings.Contains(spec.OutputFiles[0], codeRunDir) {
+				return writeBouncerJudge(spec, "CONTINUE")
 			}
-			if bouncerDone != 0 || describeDone != 0 {
-				t.Errorf("Code-Bouncer Done = %d, Describe Done = %d; want neither", bouncerDone, describeDone)
+			return dispatch(spec)
+		}
+		wireSegmentBounces(&env, shedrun.RecipeTapestry)
+
+		shed, err := New(shedrun.RecipeTapestry, env, paths)
+		if err != nil {
+			t.Fatalf("New() error = %v; want nil", err)
+		}
+		setRowProducer(t, shed, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
+		haltAtPRReview(t, shed)
+
+		result, err := shed.Run(context.Background())
+		if err != nil {
+			t.Fatalf("Run() error = %v; want nil", err)
+		}
+		if result.Outcome != shedengine.RunBlocked {
+			t.Fatalf("Run() outcome = %q at %q (reason %q); want %q", result.Outcome, result.HaltedProducer, result.Reason, shedengine.RunBlocked)
+		}
+
+		bouncerDone, reviews, fixes, describeDone := 0, 0, 0, 0
+		for _, e := range result.History {
+			switch {
+			case e.Producer == loomshed.NameCodeBouncer && e.Outcome == shedengine.Done:
+				bouncerDone++
+			case e.Producer == loomshed.NameCodeBurlerReview:
+				reviews++
+			case e.Producer == loomshed.NameCodeBurlerFix:
+				fixes++
+			case e.Producer == loomshed.NameDescribe && e.Outcome == shedengine.Done:
+				describeDone++
 			}
-			if !errors.Is(err, fs.ErrNotExist) {
-				t.Errorf("round-1 decision = %q, %v; want none recorded", decision, err)
+		}
+		decision, err := os.ReadFile(filepath.Join(env.RunRoot, "code", "round-1-circling-decision.md"))
+
+		if wantAccepted {
+			if reviews != 1 || fixes != 1 {
+				t.Errorf("Code-Review review/fix calls = %d/%d; want exactly 1/1", reviews, fixes)
 			}
-		})
+			if bouncerDone != 1 || describeDone != 1 {
+				t.Errorf("Code-Bouncer Done = %d, Describe Done = %d; want 1 and 1, the accept reaching Describe", bouncerDone, describeDone)
+			}
+			if err != nil || !strings.Contains(string(decision), "automatic: true") || !strings.Contains(string(decision), "settled: true") {
+				t.Errorf("round-1 decision = %q, %v; want a settled automatic accept", decision, err)
+			}
+			return
+		}
+		if bouncerDone != 0 || describeDone != 0 {
+			t.Errorf("Code-Bouncer Done = %d, Describe Done = %d; want neither", bouncerDone, describeDone)
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("round-1 decision = %q, %v; want none recorded", decision, err)
+		}
+	}
+}
+
+// builtProducer returns the producer of the named row of shed.
+func builtProducer(t *testing.T, shed *shedengine.Shed, name string) shedengine.ShedProducer {
+	t.Helper()
+	return producerDef(t, shed, name).Producer
+}
+
+// assertSettlesWithoutShuttle fails unless each named Bouncer of shed reports Done and starts no shuttle spec.
+func assertSettlesWithoutShuttle(t *testing.T, env shedrecipe.Env, shed *shedengine.Shed, bouncers ...string) {
+	t.Helper()
+
+	for _, bouncer := range bouncers {
+		outcome, _, err := builtProducer(t, shed, bouncer).Call(context.Background())
+		if err != nil || outcome != shedengine.Done {
+			t.Errorf("%s Call() = %q, %v; want Done, nil", bouncer, outcome, err)
+		}
+	}
+	if shuttle := env.Shuttle.(*shedfake.Shuttle); shuttle.Called {
+		t.Errorf("shuttle started %d spec(s); want none from a zero-round Bouncer", len(shuttle.Specs))
+	}
+}
+
+// zeroBudgetSettlesAtOnce returns a row over the tapestry budgets runWide and own.
+// Each zeroed Bouncer settles Done with no shuttle start.
+// New and Routing keep each perch's route, the writers and Drift-Verify still handing to their Bouncer.
+func zeroBudgetSettlesAtOnce(runWide int, own map[string]int, zeroed ...string) func(t *testing.T) {
+	return func(t *testing.T) {
+		_, env, paths := buildSequenceFixture(t)
+		setBudgets(&env, runWide, own)
+		routing, err := Routing(shedrun.RecipeTapestry, budgetsOf(env))
+		if err != nil {
+			t.Fatalf("Routing() = _, %v; want nil", err)
+		}
+		shed, err := New(shedrun.RecipeTapestry, env, paths)
+		if err != nil {
+			t.Fatalf("New() = _, %v; want nil", err)
+		}
+
+		for name, producers := range map[string][]shedengine.ProducerDef{"Routing": routing.Producers, "New": shed.Producers} {
+			rows := map[string]shedengine.ProducerDef{}
+			for _, def := range producers {
+				rows[def.Name] = def
+			}
+			for write, bouncer := range map[string]string{
+				loomshed.NameDiscussionWrite: loomshed.NameDiscussionBouncer,
+				loomshed.NamePlanWrite:       loomshed.NamePlanBouncer,
+				loomshed.NameDriftVerify:     loomshed.NameCodeBouncer,
+			} {
+				if got := rows[write].OnDone; got != bouncer {
+					t.Errorf("%s: %s OnDone = %q; want %q", name, write, got, bouncer)
+				}
+			}
+		}
+
+		assertSettlesWithoutShuttle(t, env, shed, zeroed...)
+	}
+}
+
+// zeroDarnBudgetSettlesAtOnce checks the darn Code-Bouncer under a zero Code-Review budget.
+func zeroDarnBudgetSettlesAtOnce(t *testing.T) {
+	_, env, paths := buildSequenceFixture(t)
+	setCodeBudget(&env, 0)
+	shed, err := New(shedrun.RecipeDarn, env, paths)
+	if err != nil {
+		t.Fatalf("New() = _, %v; want nil", err)
+	}
+
+	assertSettlesWithoutShuttle(t, env, shed, loomshed.NameCodeBouncer)
+}
+
+// assertReviewBudget fails unless every review-segment row carries its segment's entry in budgets, 0 included.
+func assertReviewBudget(t *testing.T, producers []shedengine.ProducerDef, budgets map[string]int) {
+	t.Helper()
+
+	reviewRows := 0
+	for _, def := range producers {
+		if !slices.Contains(loomReviewSegments, def.Segment) {
+			continue
+		}
+		reviewRows++
+		want := budgets[def.Segment]
+		if def.MaxBounces != want {
+			t.Errorf("row %q (segment %q) MaxBounces = %d; want %d", def.Name, def.Segment, def.MaxBounces, want)
+		}
+	}
+	if want := 3 * len(loomReviewSegments); reviewRows != want {
+		t.Errorf("review-segment rows = %d; want %d, a Bouncer, a review row and a fix row per segment", reviewRows, want)
+	}
+}
+
+// budgetReachesReviewRows returns a row asserting New and Routing stamp a run-wide budget on every review row.
+// Each segment named in own takes its own budget instead.
+func budgetReachesReviewRows(own map[string]int) func(t *testing.T) {
+	return func(t *testing.T) {
+		_, env, paths := buildSequenceFixture(t)
+		setBudgets(&env, 7, own)
+		budgets := budgetsOf(env)
+
+		routing, err := Routing(shedrun.RecipeTapestry, budgets)
+		if err != nil {
+			t.Fatalf("Routing(%v) = _, %v; want nil", budgets, err)
+		}
+		assertReviewBudget(t, routing.Producers, budgets)
+
+		shed, err := New(shedrun.RecipeTapestry, env, paths)
+		if err != nil {
+			t.Fatalf("New() = _, %v; want nil", err)
+		}
+		assertReviewBudget(t, shed.Producers, budgets)
+	}
+}
+
+// routingAcceptsZeroBudgets checks that Routing takes a budget of 0 on every segment.
+func routingAcceptsZeroBudgets(t *testing.T) {
+	zeroes := map[string]int{"Discussion-Review": 0, "Plan-Review": 0, "Code-Review": 0}
+	if _, err := Routing(shedrun.RecipeTapestry, zeroes); err != nil {
+		t.Errorf("Routing(%v) error = %v; want nil", zeroes, err)
+	}
+}
+
+// routingRefusesBudgets returns a row asserting Routing refuses budgets with an error holding every want.
+func routingRefusesBudgets(budgets map[string]int, want ...string) func(t *testing.T) {
+	return func(t *testing.T) {
+		_, err := Routing(shedrun.RecipeTapestry, budgets)
+		assertErrorNames(t, err, want)
+	}
+}
+
+// newRefusesSegments returns a row asserting New refuses the mutated env with an error holding every want.
+func newRefusesSegments(mutate func(env *shedrecipe.Env), want ...string) func(t *testing.T) {
+	return func(t *testing.T) {
+		_, env, paths := buildSequenceFixture(t)
+		mutate(&env)
+		_, err := New(shedrun.RecipeTapestry, env, paths)
+		assertErrorNames(t, err, want)
+	}
+}
+
+// assertErrorNames fails unless err is non-nil and its text holds every want.
+func assertErrorNames(t *testing.T, err error, want []string) {
+	t.Helper()
+
+	if err == nil {
+		t.Fatalf("error = nil; want one naming %v", want)
+	}
+	for _, text := range want {
+		if !strings.Contains(err.Error(), text) {
+			t.Errorf("error = %q; want it to contain %q", err, text)
+		}
 	}
 }

@@ -37,10 +37,12 @@ type renameLeg struct {
 }
 
 // codeEdit is one textual change to a fixture file: old is replaced by new, and an empty old appends new to the file.
+// With whole set, new is the file's whole content, and the file and its directories need not exist.
 type codeEdit struct {
-	path string
-	old  string
-	new  string
+	path  string
+	old   string
+	new   string
+	whole bool
 }
 
 func appendText(path, text string) codeEdit { return codeEdit{path: path, new: text} }
@@ -52,18 +54,24 @@ func applyEdits(t *testing.T, root string, edits []codeEdit) {
 	t.Helper()
 	for _, e := range edits {
 		full := filepath.Join(root, filepath.FromSlash(e.path))
-		data, err := os.ReadFile(full)
-		if err != nil {
-			t.Fatalf("read %q: %v", full, err)
-		}
-		text := string(data)
-		if e.old == "" {
-			text += e.new
-		} else {
-			if n := strings.Count(text, e.old); n != 1 {
-				t.Fatalf("edit of %s: %q occurs %d times; want exactly once", e.path, e.old, n)
+		text := e.new
+		if e.whole {
+			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+				t.Fatalf("MkdirAll(%q) failed: %v", filepath.Dir(full), err)
 			}
-			text = strings.Replace(text, e.old, e.new, 1)
+		} else {
+			data, err := os.ReadFile(full)
+			if err != nil {
+				t.Fatalf("read %q: %v", full, err)
+			}
+			if e.old == "" {
+				text = string(data) + e.new
+			} else {
+				if n := strings.Count(string(data), e.old); n != 1 {
+					t.Fatalf("edit of %s: %q occurs %d times; want exactly once", e.path, e.old, n)
+				}
+				text = strings.Replace(string(data), e.old, e.new, 1)
+			}
 		}
 		if err := os.WriteFile(full, []byte(text), 0o644); err != nil {
 			t.Fatalf("write %q: %v", full, err)
@@ -306,15 +314,21 @@ func shapeRows() []shapeRow {
 	return rows
 }
 
-// copyGlyphChainFixture copies the committed fixture module into a fresh temporary directory and returns it,
+// copyChainFixture copies the committed fixture tree testdata/name into a fresh temporary directory and returns it,
 // so no leg touches the committed tree or another leg's copy.
-func copyGlyphChainFixture(t *testing.T) string {
+func copyChainFixture(t *testing.T, name string) string {
 	t.Helper()
 	dst := t.TempDir()
-	if err := os.CopyFS(dst, os.DirFS(filepath.Join("testdata", "glyphchain"))); err != nil {
-		t.Fatalf("CopyFS(glyphchain fixture) failed: %v", err)
+	if err := os.CopyFS(dst, os.DirFS(filepath.Join("testdata", name))); err != nil {
+		t.Fatalf("CopyFS(%s fixture) failed: %v", name, err)
 	}
 	return dst
+}
+
+// copyGlyphChainFixture returns a fresh copy of the committed Go fixture module.
+func copyGlyphChainFixture(t *testing.T) string {
+	t.Helper()
+	return copyChainFixture(t, "glyphchain")
 }
 
 // writeLanguagePlan writes a valid on-disk plan directory declaring language.
@@ -471,18 +485,13 @@ const (
 	dotImporter     = "package dotted\n\nimport . \"example.com/glyphchain/callees\"\n\nfunc dotted() int { return Target() }\n"
 )
 
-// writeFixtureFiles writes files, by fixture-relative path, into the fixture copy at root.
-func writeFixtureFiles(t *testing.T, root string, files map[string]string) {
-	t.Helper()
-	for file, source := range files {
-		target := filepath.Join(root, filepath.FromSlash(file))
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			t.Fatalf("MkdirAll(%q) failed: %v", filepath.Dir(target), err)
-		}
-		if err := os.WriteFile(target, []byte(source), 0o644); err != nil {
-			t.Fatalf("WriteFile(%q) failed: %v", target, err)
-		}
+// wholeFiles returns the edits that give each fixture-relative path of files its value as the file's content.
+func wholeFiles(files map[string]string) []codeEdit {
+	edits := make([]codeEdit, 0, len(files))
+	for path, content := range files {
+		edits = append(edits, codeEdit{path: path, new: content, whole: true})
 	}
+	return edits
 }
 
 // coveredTargetCard returns a card that deletes callees#Target, with covers and callers#UseTarget in its Edit group.

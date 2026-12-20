@@ -15,7 +15,7 @@ import (
 // TestScopeGuard_SymbolCoverage covers the symbol check.
 // A symbol is in scope when a member target or handle names it, or when a rename has a side named.
 // It is also in scope when a file or package target covers every file it lives in.
-// Each row is one card's targets and one delta symbol, and asserts the reported findings' files.
+// Each row is one card's targets and at most one delta entry, and asserts the reported findings' files.
 func TestScopeGuard_SymbolCoverage(t *testing.T) {
 	tiergate.Require(t, 0)
 	sym := func(id, file string) quarry.Symbol { return quarry.Symbol{ID: id, File: file} }
@@ -55,6 +55,13 @@ func TestScopeGuard_SymbolCoverage(t *testing.T) {
 		{name: "renamed pair inside a package target is covered", targets: []string{"sub#"}, delta: renamed("sub/a.go", "sub/b.go")},
 		{name: "file-unit member glyph never covers the file's other symbols", targets: []string{"sub/a.go#Foo"}, delta: created(sym("sub#Bar", "sub/a.go")), want: []string{"sub/a.go"}},
 		{name: "member handle never covers its package's other members", targets: []string{"plan:sub#Foo"}, delta: created(sym("sub#Bar", "sub/a.go")), want: []string{"sub/a.go"}},
+		{name: "deleted symbol outside the target is reported", targets: []string{"sub#Foo"}, delta: quarry.DeltaAnswer{Deleted: []quarry.Symbol{sym("sub#Gone", "sub/c.go")}}, want: []string{"sub/c.go"}},
+		{name: "modified symbol outside the target is reported", targets: []string{"sub#Bar"}, delta: modified("sub/d.go", "sub/d.go"), want: []string{"sub/d.go"}},
+		{name: "empty delta reports nothing", targets: []string{"sub#Foo"}},
+		// Quarry removes an exact-tier pair's symbols from Created and Deleted, so only the pair itself names a rename.
+		{name: "renamed pair with neither side declared is reported", targets: []string{"sub#Other"}, delta: renamed("sub/e.go", "sub/e.go"), want: []string{"sub/e.go"}},
+		{name: "renamed pair with its old side declared is covered", targets: []string{"sub#Foo"}, delta: renamed("sub/e.go", "sub/e.go")},
+		{name: "renamed pair with its new side declared is covered", targets: []string{"sub#Bar"}, delta: renamed("sub/e.go", "sub/e.go")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cards := []planparser.Card{{Number: 1, Slug: "one", Targets: tc.targets}}
@@ -118,82 +125,6 @@ func TestScopeGuard_FileLevelCoverage(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("ScopeGuard files = %v; want %v", got, tc.want)
-			}
-		})
-	}
-}
-
-// TestScopeGuard_DeletedAndModifiedAlsoChecked covers a Deleted and a Modified symbol outside the union:
-// each producing its own informational finding.
-func TestScopeGuard_DeletedAndModifiedAlsoChecked(t *testing.T) {
-	tiergate.Require(t, 0)
-	cards := []planparser.Card{{Number: 1, Slug: "one", Targets: []string{"sub#Foo"}}}
-	delta := quarry.GitDeltaAnswer{DeltaAnswer: quarry.DeltaAnswer{
-		Deleted:  []quarry.Symbol{{ID: "sub#Gone", File: "sub/c.go"}},
-		Modified: []quarry.ModifiedSymbol{{ID: "sub#Changed", After: []quarry.Symbol{{ID: "sub#Changed", File: "sub/d.go"}}}},
-	}}
-
-	got := ScopeGuard(&planparser.Plan{Language: "go"}, cards, delta)
-	if len(got) != 2 {
-		t.Fatalf("ScopeGuard(deleted+modified outside) = %+v; want exactly two findings", got)
-	}
-}
-
-// TestScopeGuard_EmptyDeltaNoFindingsNoPanic pins the caller's degradation path input.
-// A zero-value delta produces no findings and no panic.
-func TestScopeGuard_EmptyDeltaNoFindingsNoPanic(t *testing.T) {
-	tiergate.Require(t, 0)
-	cards := []planparser.Card{{Number: 1, Slug: "one", Targets: []string{"sub#Foo"}}}
-
-	got := ScopeGuard(&planparser.Plan{Language: "go"}, cards, quarry.GitDeltaAnswer{})
-	if len(got) != 0 {
-		t.Errorf("ScopeGuard(zero-value delta) = %+v; want none", got)
-	}
-}
-
-// TestScopeGuard_RenamedPairOutsideTargetsIsReported pins that a rename outside the batch's targets is reported.
-// Quarry removes an exact-tier pair's constituents from Created and Deleted entirely,
-// so a renamed symbol reaches neither of the guard's loops over those lists.
-// DetectDrift logs an unreferenced rename at Debug only, so without this check nothing operator-visible names it.
-func TestScopeGuard_RenamedPairOutsideTargetsIsReported(t *testing.T) {
-	tiergate.Require(t, 0)
-	cards := []planparser.Card{{Number: 1, Slug: "one", Targets: []string{"sub#Foo"}}}
-	delta := quarry.GitDeltaAnswer{}
-	delta.Renamed = []quarry.RenamedPair{{
-		From: quarry.Symbol{ID: "sub#Unrelated", File: "sub/e.go"},
-		To:   quarry.Symbol{ID: "sub#Renamed", File: "sub/e.go"},
-	}}
-
-	got := ScopeGuard(&planparser.Plan{Language: "go"}, cards, delta)
-	if len(got) != 1 {
-		t.Fatalf("ScopeGuard(renamed outside) = %+v; want exactly one finding", got)
-	}
-	if got[0].Check != "scope-outside-plan" || got[0].Severity != SeverityInformational {
-		t.Errorf("finding = %+v; want an informational scope-outside-plan", got[0])
-	}
-}
-
-// TestScopeGuard_RenamedPairInsideTargetsIsNotReported pins that a rename with a declared endpoint is not reported.
-// The card either renames the symbol itself or asks for its new name, so the rename is in scope on either side.
-func TestScopeGuard_RenamedPairInsideTargetsIsNotReported(t *testing.T) {
-	tiergate.Require(t, 0)
-	for _, tc := range []struct {
-		name   string
-		target string
-	}{
-		{name: "old side declared", target: "sub#Foo"},
-		{name: "new side declared", target: "sub#Bar"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			cards := []planparser.Card{{Number: 1, Slug: "one", Targets: []string{tc.target}}}
-			delta := quarry.GitDeltaAnswer{}
-			delta.Renamed = []quarry.RenamedPair{{
-				From: quarry.Symbol{ID: "sub#Foo", File: "sub/e.go"},
-				To:   quarry.Symbol{ID: "sub#Bar", File: "sub/e.go"},
-			}}
-
-			if got := ScopeGuard(&planparser.Plan{Language: "go"}, cards, delta); len(got) != 0 {
-				t.Fatalf("ScopeGuard(renamed inside, %s) = %+v; want no findings", tc.name, got)
 			}
 		})
 	}

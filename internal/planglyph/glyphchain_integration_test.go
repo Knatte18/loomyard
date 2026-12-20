@@ -1,6 +1,5 @@
-// glyphchain_integration_test.go carries each glyph-chain shape row's legs past the plan gate through real git.
-// Each leg runs through a commit's delta, handle binding, the on-disk rewrite and the done-checks.
-// glyphchain_test.go holds the shape table and the untagged plan-gate legs.
+// glyphchain_integration_test.go holds the real-git flow over one repository and its builder.
+// Its legs cover each shape row past the plan gate, Delta, EncloseAt, DetectDrift's gate one and typed caller coverage.
 
 package planglyph
 
@@ -9,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -22,20 +22,35 @@ import (
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/quarry/quarry"
 	"golang.org/x/tools/go/packages"
 )
 
-// newGlyphChainRepo returns a delta fixture repository holding a copy of the committed fixture module.
-// It also returns the SHA of the commit that adds it.
+// newGlyphChainRepo returns a git repository over a copy of the committed fixture module.
+// It also returns the SHA of the commit that adds the module.
+// The identity and the branch name are fixed, so no machine's global git configuration changes the repository.
+// It skips the test when this machine has no git binary.
 func newGlyphChainRepo(t *testing.T) (*deltaFixtureRepo, string) {
 	t.Helper()
-	f := newDeltaFixtureRepo(t)
-	if err := os.CopyFS(f.root, os.DirFS(filepath.Join("testdata", "glyphchain"))); err != nil {
-		t.Fatalf("CopyFS(glyphchain fixture) failed: %v", err)
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git binary not found on this machine")
 	}
+
+	f := &deltaFixtureRepo{t: t, root: copyChainFixture(t, "glyphchain")}
+	f.git("init", "--quiet", "--initial-branch=main")
+	f.git("config", "user.name", "planglyph-delta-fixture")
+	f.git("config", "user.email", "planglyph-delta-fixture@example.com")
 	f.git("add", "-A")
 	f.git("commit", "--quiet", "-m", "base")
 	return f, f.git("rev-parse", "HEAD")
+}
+
+// startLeg checks out a branch named after t's test at base and returns the repository bound to t.
+func (f *deltaFixtureRepo) startLeg(t *testing.T, base string) *deltaFixtureRepo {
+	t.Helper()
+	leg := &deltaFixtureRepo{t: t, root: f.root}
+	leg.git("checkout", "--quiet", "-B", t.Name(), base)
+	return leg
 }
 
 // commitEdits applies edits to the fixture repository's files, commits them and returns the commit's SHA.
@@ -86,21 +101,41 @@ func requireDoneChecksClean(t *testing.T, plan *planparser.Plan, cards []planpar
 	}
 }
 
-// TestGlyphChain_Delta runs each shape row's Create, Rename and Delete legs, each in its own repository.
-// A leg passes the plan gate.
-// A committed code change then goes through the delta, handle binding and the done-checks.
-func TestGlyphChain_Delta(t *testing.T) {
+// TestGlyphChain_OverOneRealRepository drives the glyph chain past the plan gate over one real git repository.
+// Each leg that commits starts a branch of its own at the base commit, so no leg reads another's commits.
+// Those legs share one work tree, so they run one after another.
+func TestGlyphChain_OverOneRealRepository(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	repo, base := newGlyphChainRepo(t)
+	checkShapeRowLegs(t, repo, base)
+	t.Run("a handle no other card references is bound", func(t *testing.T) {
+		checkUnreferencedHandle(t, repo.startLeg(t, base), base)
+	})
+	t.Run("rework generations", func(t *testing.T) {
+		checkReworkGenerations(t, repo.startLeg(t, base), base)
+	})
+	checkRedundantPackage(t, repo, base)
+	t.Run("delta and drift over real commits", func(t *testing.T) {
+		checkDeltaAndDrift(t, repo.startLeg(t, base))
+	})
+	t.Run("enclose at a commit", func(t *testing.T) {
+		checkEncloseAt(t, repo.startLeg(t, base))
+	})
+	t.Run("typed caller coverage", checkTypedCallerCoverage)
+}
+
+// checkShapeRowLegs runs each shape row's Create, Rename and Delete legs.
+// A leg passes the plan gate.
+// A committed code change then goes through the delta, handle binding and the done-checks.
+func checkShapeRowLegs(t *testing.T, repo *deltaFixtureRepo, base string) {
+	t.Helper()
 	for _, row := range shapeRows() {
 		t.Run(row.name, func(t *testing.T) {
-			t.Parallel()
-
 			if row.create != nil {
 				t.Run("create", func(t *testing.T) {
-					t.Parallel()
-					f, base := newGlyphChainRepo(t)
+					f := repo.startLeg(t, base)
 					dir, plan := writeLanguagePlan(t, "go", []string{createCard(row.create), editCard(row.create.draft)})
 					assertPlanGate(t, plan, f.root, nil)
 
@@ -119,8 +154,7 @@ func TestGlyphChain_Delta(t *testing.T) {
 
 			if row.rename != nil {
 				t.Run("rename", func(t *testing.T) {
-					t.Parallel()
-					f, base := newGlyphChainRepo(t)
+					f := repo.startLeg(t, base)
 					dir, plan := writeLanguagePlan(t, "go", []string{renameCard(row.glyph, row.rename.draft)}, renameMechanic)
 					assertPlanGate(t, plan, f.root, nil)
 
@@ -136,8 +170,7 @@ func TestGlyphChain_Delta(t *testing.T) {
 
 			if row.deleteGlyphs != nil {
 				t.Run("delete", func(t *testing.T) {
-					t.Parallel()
-					f, _ := newGlyphChainRepo(t)
+					f := repo.startLeg(t, base)
 					_, plan := writeLanguagePlan(t, "go", []string{deleteCard(row.deleteGlyphs...)})
 
 					f.commitEdits(row.deleteEdits)
@@ -149,13 +182,10 @@ func TestGlyphChain_Delta(t *testing.T) {
 	}
 }
 
-// TestGlyphChain_UnreferencedHandle pins that a Create handle no other card references is bound at record-batch.
+// checkUnreferencedHandle pins that a Create handle no other card references is bound at record-batch.
 // The bound handle also passes its done-check.
-func TestGlyphChain_UnreferencedHandle(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	f, base := newGlyphChainRepo(t)
+func checkUnreferencedHandle(t *testing.T, f *deltaFixtureRepo, base string) {
+	t.Helper()
 	dir, plan := writeLanguagePlan(t, "go", []string{createCard(&createLeg{"plan:shapes#draft", "func NewFunc() int", ""})})
 	// This call does not assert the findings; it only canonicalizes the draft handle the bind matches.
 	if _, err := ValidateFormat(plan, f.root); err != nil {
@@ -170,15 +200,12 @@ func TestGlyphChain_UnreferencedHandle(t *testing.T) {
 	requireDoneChecksClean(t, bound, bound.Cards[:1], f.root)
 }
 
-// TestGlyphChain_ReworkGenerations pins the rework-generations scenario.
+// checkReworkGenerations pins the rework-generations scenario.
 // Three cards share a file and validate clean at the plan gate.
 // Once card 1's code is bound, a dispatch with card 1 completed reports no blocking finding.
 // It also reports no redundant-file-target for card 2's file and for the handle built in that file.
-func TestGlyphChain_ReworkGenerations(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	f, base := newGlyphChainRepo(t)
+func checkReworkGenerations(t *testing.T, f *deltaFixtureRepo, base string) {
+	t.Helper()
 	dir, plan := writeLanguagePlan(t, "go", []string{
 		"**Create:**\n- `plan:shapes#Told` -> `type Told struct{}`\n\n**Edit:**\n- `shapes/shapes.go`\n\n**Intent:** one\n\n**ImpactSummary:** none\n",
 		editCard("shapes/shapes.go", "plan:shapes#Told"),
@@ -202,13 +229,11 @@ func TestGlyphChain_ReworkGenerations(t *testing.T) {
 	}
 }
 
-// TestGlyphChain_RedundantPackage pins redundant-package-target across the plan gate and dispatch.
+// checkRedundantPackage pins redundant-package-target across the plan gate and dispatch.
 // A package self glyph beside a handle of that package is flagged both before and after card 1's handle is bound.
 // A rename's to-side handle belongs to the old glyph's package, not the package its draft spelling names.
-func TestGlyphChain_RedundantPackage(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
+func checkRedundantPackage(t *testing.T, repo *deltaFixtureRepo, base string) {
+	t.Helper()
 	redundant := []findingKey{{"redundant-package-target", "2-card2", SeverityBlocking}}
 
 	tests := []struct {
@@ -244,8 +269,7 @@ func TestGlyphChain_RedundantPackage(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			f, base := newGlyphChainRepo(t)
+			f := repo.startLeg(t, base)
 			dir, plan := writeLanguagePlan(t, "go", tc.cards, tc.sections...)
 			assertPlanGate(t, plan, f.root, tc.wantGate)
 
@@ -297,15 +321,195 @@ const unrelatedCalls = "package callers\n\nimport (\n\t\"os/exec\"\n\t\"reflect\
 // It also calls it through a type embedding Thing (line 11) and as a method value (line 13).
 const usesOfMethod = "package callers\n\nimport \"example.com/glyphchain/callees\"\n\ntype usesEmbeds struct{ callees.Thing }\n\nfunc usesValue(t callees.Thing) int { return t.Method() }\n\nfunc usesPointer(t *callees.Thing) int { return t.Method() }\n\nfunc usesPromoted(e usesEmbeds) int { return e.Method() }\n\nfunc usesMethodValue(t callees.Thing) func() int { return t.Method }\n"
 
-// TestGlyphChain_CallerCoverageTyped pins caller-uncovered with a real go list load:
+// checkDeltaAndDrift commits an empty package, then Old and Kept, then the rename of Old to New.
+// It covers Delta's revision echo, created symbols and bad-revision error.
+// It also drives the repository's real rename answer into DetectDrift's gate one from both sides.
+//
+// Gate one asks "is this rename some declared Rename card's own expected outcome?"
+// by comparing quarry's RenamedPair.To.ID against resolveKeyFor(pair.New).
+// The plan format spells a symbol Rename's New side as a plan: handle, while quarry reports the bare glyph,
+// so a mismatch misreads every declared rename as drift and "repairs" work the plan asked for.
+// Every hand-built delta supplies both sides of that comparison itself.
+// Only a real quarry answer therefore shows that quarry's Symbol.ID spelling still matches.
+//
+// The rename step fails rather than skips when the answer carries no exact-tier pair.
+// A skip would restore that blind spot.
+func checkDeltaAndDrift(t *testing.T, f *deltaFixtureRepo) {
+	t.Helper()
+	empty := f.writeAndCommit("sub/a.go", "package sub\n", "first commit")
+	added := f.writeAndCommit("sub/a.go", "package sub\n\nfunc Old() {}\n\nfunc Kept() {}\n", "add Old and Kept")
+	renamed := f.writeAndCommit("sub/a.go", "package sub\n\nfunc New() {}\n\nfunc Kept() {}\n", "rename Old to New")
+
+	if !t.Run("delta echoes the revisions and lists created symbols", func(t *testing.T) {
+		answer, err := Delta(f.root, empty, added)
+		if err != nil {
+			t.Fatalf("Delta(%q, %q, %q) returned error: %v", f.root, empty, added, err)
+		}
+		if answer.From != empty {
+			t.Errorf("Delta(...).From = %q; want %q", answer.From, empty)
+		}
+		if answer.To == nil || *answer.To != added {
+			t.Errorf("Delta(...).To = %v; want a pointer to %q", answer.To, added)
+		}
+
+		found := false
+		for _, s := range answer.Created {
+			if s.ID == "sub#Old" {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("Delta(...).Created = %+v; want %q present", answer.Created, "sub#Old")
+		}
+	}) {
+		return
+	}
+
+	if !t.Run("a bad revision is quarry unavailable", func(t *testing.T) {
+		_, err := Delta(f.root, "does-not-exist-rev", empty)
+		if !errors.Is(err, ErrQuarryUnavailable) {
+			t.Errorf("Delta(%q, %q, %q) error = %v; want errors.Is(err, ErrQuarryUnavailable)", f.root, "does-not-exist-rev", empty, err)
+		}
+	}) {
+		return
+	}
+
+	if !t.Run("Index.Delta on an unreadable range is quarry unavailable with a usable empty delta", func(t *testing.T) {
+		got, err := index{matcher: fabricengine.NewReferenceRule(), loader: defaultTypesLoader}.Delta(f.root, "does-not-exist-rev", empty)
+		if !errors.Is(err, ErrQuarryUnavailable) {
+			t.Fatalf("Index.Delta error = %v; want errors.Is(err, ErrQuarryUnavailable)", err)
+		}
+		if got == nil {
+			t.Fatal("Index.Delta returned a nil delta; want the empty delta")
+		}
+		findings, _, bindErr := got.BindHandles(&planparser.Plan{}, f.root, nil)
+		if bindErr != nil || len(findings) != 0 {
+			t.Errorf("BindHandles on the empty delta = (%+v, %v); want no findings and no error", findings, bindErr)
+		}
+	}) {
+		return
+	}
+
+	var delta quarry.GitDeltaAnswer
+	if !t.Run("rename delta carries the exact-tier pair", func(t *testing.T) {
+		var err error
+		delta, err = Delta(f.root, added, renamed)
+		if err != nil {
+			t.Fatalf("Delta(%q, %q, %q) returned error: %v", f.root, added, renamed, err)
+		}
+
+		var matched bool
+		for _, pair := range delta.Renamed {
+			if pair.From.ID == "sub#Old" && pair.To.ID == "sub#New" {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			t.Fatalf("real Delta answer carries no exact-tier rename sub#Old -> sub#New; Renamed = %+v. Either quarry no longer classifies this edit as an exact rename, or its Symbol.ID spelling has moved — both break gate one, which compares these IDs against resolveKeyFor's output", delta.Renamed)
+		}
+	}) {
+		return
+	}
+
+	// Gate one must leave a declared rename alone: card 1's own Rename pair is the delta's outcome, not drift.
+	// This step relies on the delta the previous step produced.
+	if !t.Run("gate one recognizes a declared rename", func(t *testing.T) {
+		dir, plan := writeLanguagePlan(t, "go", []string{
+			"**Rename:**\n- `sub#Old` -> `plan:sub#New`\n\n**Intent:** one\n\n## Rename mechanic\n",
+			"**Edit:**\n- `sub#Kept`\n\n**Uses:**\n- `plan:sub#New`\n\n**Intent:** two\n"})
+
+		before := readCardFile(t, dir, 2, "card2")
+
+		findings, err := DetectDrift(plan, plan, dir, f.root, delta, nil, "deadbeef", driftTestTimestamp)
+		if err != nil {
+			t.Fatalf("DetectDrift(...) returned error: %v", err)
+		}
+		if len(findings) != 0 {
+			t.Errorf("findings = %+v; want none — the delta's rename is card 1's own declared outcome, not drift", findings)
+		}
+
+		if got := readCardFile(t, dir, 2, "card2"); got != before {
+			t.Errorf("card 2 was rewritten:\n got %q\nwant %q (unchanged) — gate one must suppress the exact-tier repair for a declared rename", got, before)
+		}
+		if _, err := os.Stat(filepath.Join(dir, planparser.AmendmentsFileName)); !os.IsNotExist(err) {
+			t.Errorf("an amendments file exists after a DECLARED rename; gate one must record no repair (stat err = %v)", err)
+		}
+	}) {
+		return
+	}
+
+	// The same real answer against a plan declaring no Rename card must auto-repair.
+	// With the step above it pins gate one from both sides,
+	// so a change to quarry's Symbol.ID spelling or to resolveKeyFor breaks one of the two.
+	t.Run("gate one repairs an undeclared rename", func(t *testing.T) {
+		dir, plan := writeLanguagePlan(t, "go", []string{
+			"**Edit:**\n- `sub#Kept`\n\n**Uses:**\n- `sub#Old`\n\n**Intent:** one\n"})
+
+		findings, err := DetectDrift(plan, plan, dir, f.root, delta, nil, "deadbeef", driftTestTimestamp)
+		if err != nil {
+			t.Fatalf("DetectDrift(...) returned error: %v", err)
+		}
+		if len(findings) != 0 {
+			t.Fatalf("findings = %+v; want none for an auto-repaired exact-tier rename", findings)
+		}
+
+		requireExactTierRepair(t, dir, []string{"1-card1", "sub#Old", "sub#New", "exact", "deadbeef"})
+	})
+}
+
+// checkEncloseAt commits one Go file holding an import and a function, and a markdown file.
+// It asserts how each kind of location answers at the Go file's commit.
+func checkEncloseAt(t *testing.T, f *deltaFixtureRepo) {
+	t.Helper()
+	rev := f.writeAndCommit("sub/a.go", "package sub\n\nimport \"fmt\"\n\nfunc Foo() { fmt.Println() }\n", "add Foo")
+	f.writeAndCommit("sub/notes.md", "# notes\n", "add notes")
+
+	targets := []string{"sub/a.go:5", "sub/a.go:3", "sub/notes.md:1"}
+	results, err := EncloseAt(f.root, rev, targets)
+	if err != nil {
+		t.Fatalf("EncloseAt(%q, %q, %q) returned error: %v", f.root, rev, targets, err)
+	}
+	if len(results) != len(targets) {
+		t.Fatalf("EncloseAt(...) returned %d results; want %d", len(results), len(targets))
+	}
+
+	t.Run("a line inside a function answers found with its glyph", func(t *testing.T) {
+		got := results[0]
+		if got.Status != quarry.StatusFound || len(got.Symbols) != 1 || got.Symbols[0].ID != "sub#Foo" {
+			t.Errorf("EncloseAt(...)[%q] = %+v; want found with symbol %q", targets[0], got, "sub#Foo")
+		}
+	})
+
+	t.Run("an import line answers not_found with the file's self glyph", func(t *testing.T) {
+		got := results[1]
+		if got.Status != quarry.StatusNotFound || got.Unit != "sub/a.go#" {
+			t.Errorf("EncloseAt(...)[%q] = %+v; want not_found with unit %q", targets[1], got, "sub/a.go#")
+		}
+	})
+
+	t.Run("a markdown location is a rejection", func(t *testing.T) {
+		got := results[2]
+		if got.Status != "" || got.Reason == "" {
+			t.Errorf("EncloseAt(...)[%q] = %+v; want a rejection with a reason and no status", targets[2], got)
+		}
+	})
+
+	t.Run("an unknown revision is quarry unavailable", func(t *testing.T) {
+		_, err := EncloseAt(f.root, "does-not-exist-rev", targets)
+		if !errors.Is(err, ErrQuarryUnavailable) {
+			t.Errorf("EncloseAt(%q, %q, ...) error = %v; want errors.Is(err, ErrQuarryUnavailable)", f.root, "does-not-exist-rev", err)
+		}
+	})
+}
+
+// checkTypedCallerCoverage pins caller-uncovered with a real go list load:
 // type information tells receivers apart, and the import-path scan answers where the load has none.
 // The same rows pin delete-before-reference over that load: one load serves both checks.
 // A deleted method's calls inside a later card's code are blocking where the load types them.
 // Dispatch, which loads nothing, reports a name match informationally.
-func TestGlyphChain_CallerCoverageTyped(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
+func checkTypedCallerCoverage(t *testing.T) {
 	const (
 		methodDecl  = "package callers\n\ntype Other struct{}\n\nfunc (Other) Method() int { return 0 }\n\nfunc useOther(u Other) int { return u.Method() }\n"
 		methodCover = "callers#UseMethod"
@@ -477,7 +681,7 @@ func TestGlyphChain_CallerCoverageTyped(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			root := copyGlyphChainFixture(t)
-			writeFixtureFiles(t, root, tc.files)
+			applyEdits(t, root, wholeFiles(tc.files))
 			var next typesLoader = goListLoader{timeout: time.Minute}
 			if tc.dropRootModule {
 				if err := os.Remove(filepath.Join(root, "go.mod")); err != nil {
