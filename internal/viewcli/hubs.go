@@ -61,7 +61,7 @@ func readHub(path, shortname, stateDir string, costs *costCache) hubview.Hub {
 	hub := hubview.Hub{Shortname: shortname, Path: path}
 	prime, err := hubgeom.PrimeOfHub(path)
 	if err != nil {
-		hub.Cause = oneLine(fmt.Errorf("%w, then reload the page", refuseWithoutPrime(err)))
+		hub.Cause = oneLine(fmt.Errorf("%w, then reload the page", err))
 		return hub
 	}
 	hub.ConfigDirs, hub.ReadRuns = fabricengine.ConfigDirs(prime), runsOf(prime)
@@ -99,7 +99,7 @@ func resolveHandedHub(path string) (string, *lymcwd.Location, string, error) {
 	}
 	prime, err := hubgeom.PrimeOfHub(absolute)
 	if err != nil {
-		return "", nil, "", refuseWithoutPrime(err)
+		return "", nil, "", err
 	}
 	boltDir := fabriclayout.BoltDir(absolute)
 	shortname, found := fabricengine.ReadShortname(boltDir)
@@ -108,12 +108,6 @@ func resolveHandedHub(path string) (string, *lymcwd.Location, string, error) {
 			absolute, filepath.Join(boltDir, fabriclayout.ShortnameFileName))
 	}
 	return absolute, prime, shortname, nil
-}
-
-// refuseWithoutPrime adds the way forward to the cause of a hub whose prime worktree does not resolve.
-func refuseWithoutPrime(err error) error {
-	return fmt.Errorf("%w; way forward: check that the hub's prime worktree exists and resolves, "+
-		"or remove the extra clone if it is not used", err)
 }
 
 // oneLine returns the text of err with its line breaks replaced by spaces.

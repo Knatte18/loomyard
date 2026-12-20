@@ -1,5 +1,6 @@
-// geometry_integration_test.go runs ReedGeometry and WebsterGeometry over one real hub built by hubforge.
-// It pins the shortname, slug and parent names the geometries derive, including a hub with no shortname record.
+// geometry_integration_test.go runs ReedGeometry, WebsterGeometry and PrimeOfHub over one real hub built by hubforge.
+// It pins the shortname, slug and parent names the geometries derive, including a hub with no shortname record,
+// and the prime a hub resolves to with a foreign clone in its directory.
 
 package hubgeom_test
 
@@ -17,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriccli"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -292,6 +294,33 @@ func TestGeometryOverRealHub(t *testing.T) {
 		want["npm_config_yes"] = "true"
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("PaneEnv() with an env value over the row's setting = %v, %v; want %v", got, err, want)
+		}
+	}) {
+		return
+	}
+
+	// This step clones a foreign checkout into the hub directory and removes it, with its records sibling, when it ends.
+	if !t.Run("prime of the hub skips a foreign clone and names both primes once the clone has a records sibling", func(t *testing.T) {
+		// The name sorts before every worktree of the hub, so a read of the hub directory in name order meets it first.
+		const foreignName = "0-foreign-clone"
+		foreign := filepath.Join(h.Path, foreignName)
+		gitkit.Git(t, h.Path, "clone", "--quiet", h.CodeBare, foreign)
+		t.Cleanup(func() { _ = os.RemoveAll(foreign) })
+
+		prime, err := hubgeom.PrimeOfHub(h.Path)
+		if err != nil || prime.HubPath != h.Path || prime.WorktreeName != h.Location.WorktreeName {
+			t.Errorf("PrimeOfHub(%s) with a foreign clone = %+v, %v; want the worktree %q", h.Path, prime, err, h.Location.WorktreeName)
+		}
+
+		sibling := fabricengine.RecordsWorktreePath(h.Location, foreignName)
+		if err := os.Mkdir(sibling, 0o755); err != nil {
+			t.Fatalf("make the foreign clone's records sibling: %v", err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(sibling) })
+
+		_, err = hubgeom.PrimeOfHub(h.Path)
+		if err == nil || !strings.Contains(err.Error(), foreignName) || !strings.Contains(err.Error(), h.Location.WorktreeName) {
+			t.Errorf("PrimeOfHub(%s) with two primes = %v; want an error naming %q and %q", h.Path, err, foreignName, h.Location.WorktreeName)
 		}
 	}) {
 		return

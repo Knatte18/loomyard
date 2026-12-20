@@ -237,7 +237,7 @@ func Report(d Deps, req Request) (Result, error) {
 		hubNeeds, err := d.HubNeeds(hub.Path)
 		if err != nil {
 			result.UncheckedHubs = append(result.UncheckedHubs, hub.Shortname)
-			result.Warnings = append(result.Warnings, fmt.Sprintf("hub %s: its config does not load, so its programs and kernel items went unchecked; way forward: %v", hub.Shortname, err))
+			result.Warnings = append(result.Warnings, fmt.Sprintf("hub %s: its config does not load, so its programs and kernel items went unchecked: %v", hub.Shortname, err))
 			continue
 		}
 		for _, name := range append([]string{hubNeeds.Scoper}, hubNeeds.Toolchains...) {
