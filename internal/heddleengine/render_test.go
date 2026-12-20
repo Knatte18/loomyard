@@ -162,7 +162,7 @@ func requireFinished(t *testing.T, done <-chan renderOutcome) Report {
 		}
 		return outcome.report
 	case <-time.After(30 * time.Second):
-		t.Fatal("render did not finish after its lock was released")
+		t.Fatal("render did not finish: it is still waiting on a lock")
 		return Report{}
 	}
 }
@@ -692,7 +692,7 @@ func TestRender(t *testing.T) {
 		}
 	})
 
-	t.Run("HeldBoltLockFailsTheRender", func(t *testing.T) {
+	t.Run("HeldBoltLockFailsOnlyARenderWhoseStoreDoesNotRead", func(t *testing.T) {
 		t.Parallel()
 		f := newRenderFixture(t, claudeStore)
 		boltLockPath, err := fabricengine.BoltLockPath(f.bolt, fabriclayout.BoardWriteLockFile)
@@ -704,9 +704,58 @@ func TestRender(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = held.Release() }()
-		_, err = Renderer{BoltLockWait: observeWindow}.Render(f.request())
-		if err == nil || !strings.Contains(err.Error(), "lym heddle render") {
-			t.Errorf("Render() = %v; want an error naming lym heddle render", err)
+		r := Renderer{BoltLockWait: observeWindow}
+
+		if _, err := r.Render(f.request()); err != nil {
+			t.Fatalf("Render() over a whole store = %v; want it read without the Bolt lock", err)
+		}
+		if want := claudeFileWant("", "one", "two"); f.readAnchor(t, "CLAUDE.local.md") != want {
+			t.Errorf("CLAUDE.local.md = %q; want %q", f.readAnchor(t, "CLAUDE.local.md"), want)
+		}
+		entries, err := r.FileEntries(f.bolt, f.anchor, "claude")
+		if err != nil {
+			t.Fatalf("FileEntries() over a whole store = %v; want it read without the Bolt lock", err)
+		}
+		if texts := passageTexts(entries); len(texts) < 2 || !slices.Equal(texts[len(texts)-2:], []string{"one", "two"}) {
+			t.Errorf("FileEntries() = %v; want the store's entries one and two last", texts)
+		}
+
+		shipped := shippedStore.Ordered()[0]
+		writeHeddleConfig(t, f.bolt, LymOverrideKey+": true\n")
+		var overrides Store
+		if err := overrides.SetOverride(shipped.Slug, "tuned text"); err != nil {
+			t.Fatal(err)
+		}
+		if err := SaveOverrides(f.bolt, overrides); err != nil {
+			t.Fatal(err)
+		}
+		// A wait the test would time out on shows that a whole store and override file never take the lock.
+		done := renderInBackground(Renderer{BoltLockWait: time.Hour}, f.request())
+		requireFinished(t, done)
+		if want := strings.Replace(claudeFileWant("", "one", "two"), shipped.Text, "tuned text", 1); f.readAnchor(t, "CLAUDE.local.md") != want {
+			t.Errorf("CLAUDE.local.md = %q; want %q", f.readAnchor(t, "CLAUDE.local.md"), want)
+		}
+		writeHeddleConfig(t, f.bolt, LymOverrideKey+": false\n")
+
+		if err := os.WriteFile(filepath.Join(f.bolt, FileName), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.Render(f.request()); err != nil {
+			t.Fatalf("Render() over a blank store = %v; want it read after the lock wait", err)
+		}
+		if want := claudeFileWant(""); f.readAnchor(t, "CLAUDE.local.md") != want {
+			t.Errorf("CLAUDE.local.md = %q; want %q", f.readAnchor(t, "CLAUDE.local.md"), want)
+		}
+
+		if err := os.WriteFile(filepath.Join(f.bolt, FileName), []byte("{"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(filepath.Join(f.anchor, "CLAUDE.local.md")); err != nil {
+			t.Fatal(err)
+		}
+		_, err = r.Render(f.request())
+		if err == nil || !strings.Contains(err.Error(), "lym heddle render") || !strings.Contains(err.Error(), "does not decode") {
+			t.Errorf("Render() over an undecodable store = %v; want an error naming the decode failure and lym heddle render", err)
 		}
 		if f.anchorHas("CLAUDE.local.md") || f.anchorHas(".heddle") {
 			t.Error("a failed render wrote something")
@@ -739,6 +788,30 @@ func TestRender(t *testing.T) {
 		requireFinished(t, done)
 		if want := claudeFileWant("", "one", "two"); f.readAnchor(t, "CLAUDE.local.md") != want {
 			t.Errorf("CLAUDE.local.md = %q; want the new store's text", f.readAnchor(t, "CLAUDE.local.md"))
+		}
+
+		// An override file that is absent while the setting is on makes a whole store wait too.
+		writeHeddleConfig(t, f.bolt, LymOverrideKey+": true\n")
+		held, err = lock.AcquireWriteLock(boltLockPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		done = renderInBackground(Renderer{BoltLockWait: 30 * time.Second}, f.request())
+		requireStillBlocked(t, done)
+		shipped := shippedStore.Ordered()[0]
+		var overrides Store
+		if err := overrides.SetOverride(shipped.Slug, "tuned text"); err != nil {
+			t.Fatal(err)
+		}
+		if err := SaveOverrides(f.bolt, overrides); err != nil {
+			t.Fatal(err)
+		}
+		if err := held.Release(); err != nil {
+			t.Fatal(err)
+		}
+		requireFinished(t, done)
+		if want := strings.Replace(claudeFileWant("", "one", "two"), shipped.Text, "tuned text", 1); f.readAnchor(t, "CLAUDE.local.md") != want {
+			t.Errorf("CLAUDE.local.md = %q; want %q", f.readAnchor(t, "CLAUDE.local.md"), want)
 		}
 	})
 

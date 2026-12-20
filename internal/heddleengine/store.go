@@ -195,23 +195,25 @@ func decodeBytes(data []byte) (Store, error) {
 // Load reads heddle.json from the Bolt checkout boltDir, an absent file holding no entry.
 // It takes no lock; the caller does.
 func Load(boltDir string) (Store, error) {
-	return loadFile(boltDir, FileName)
+	store, _, err := loadFile(boltDir, FileName)
+	return store, err
 }
 
 // loadFile reads the store file name from boltDir, an absent file holding no entry.
-func loadFile(boltDir, name string) (Store, error) {
+// whole reports whether the file was present and held bytes that are not blank.
+func loadFile(boltDir, name string) (store Store, whole bool, err error) {
 	data, err := os.ReadFile(filepath.Join(boltDir, name))
 	if errors.Is(err, os.ErrNotExist) {
-		return Store{}, nil
+		return Store{}, false, nil
 	}
 	if err != nil {
-		return Store{}, fmt.Errorf("read %s: %w", name, err)
+		return Store{}, false, fmt.Errorf("read %s: %w", name, err)
 	}
-	store, err := decodeBytes(data)
+	store, err = decodeBytes(data)
 	if err != nil {
-		return Store{}, fmt.Errorf("%s does not decode: %w; way forward: restore the last committed file with `git -C %s checkout HEAD -- %s`, or an earlier commit found with `git -C %s log -- %s`", name, err, boltDir, name, boltDir, name)
+		return Store{}, false, fmt.Errorf("%s does not decode: %w; way forward: restore the last committed file with `git -C %s checkout HEAD -- %s`, or an earlier commit found with `git -C %s log -- %s`", name, err, boltDir, name, boltDir, name)
 	}
-	return store, nil
+	return store, len(bytes.TrimSpace(data)) > 0, nil
 }
 
 // Save writes s as heddle.json in the Bolt checkout boltDir, indented and ending in a newline, atomically.

@@ -181,22 +181,33 @@ func (l Layers) Ordered() []LayeredEntry {
 // The overrides only tune lym's own text, so they may not stop the repository's entries from reading.
 // It takes no lock; the caller does.
 func ReadLayers(boltDir string) (Layers, error) {
-	repository, err := Load(boltDir)
+	layers, _, err := readLayers(boltDir)
+	return layers, err
+}
+
+// readLayers loads the repository's store from the Bolt checkout boltDir,
+// and the lym overrides when the hub sets heddle.lym_override, an override file that does not load setting its warning.
+// whole reports whether every store file it loaded was present, held bytes that are not blank and decoded.
+// It takes no lock.
+func readLayers(boltDir string) (layers Layers, whole bool, err error) {
+	repository, whole, err := loadFile(boltDir, FileName)
 	if err != nil {
-		return Layers{}, err
+		return Layers{}, false, err
 	}
 	cfg, err := LoadConfig(configengine.Dirs{Board: boltDir})
 	if err != nil {
-		return Layers{}, err
+		return Layers{}, false, err
 	}
-	layers := Layers{Repository: repository}
+	layers = Layers{Repository: repository}
 	if cfg.LymOverride {
-		if layers.Overrides, err = LoadOverrides(boltDir); err != nil {
-			layers.Overrides = Store{}
+		overrides, overridesWhole, err := loadFile(boltDir, OverrideFileName)
+		if err != nil {
 			layers.OverrideWarning = fmt.Sprintf("the lym overrides are ignored and the shipped texts stand: %v", err)
 		}
+		layers.Overrides = overrides
+		whole = whole && overridesWhole && err == nil
 	}
-	return layers, nil
+	return layers, whole, nil
 }
 
 // refuseShipped refuses a new repository entry under slug when the shipped layer holds it.
