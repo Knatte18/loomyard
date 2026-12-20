@@ -34,9 +34,18 @@ func seedLandingConfig(t *testing.T, h *hubforge.Hub, yaml string) {
 	}
 }
 
+// TestReadDeployState reads the deploy state over one hub whose prime gains one commit on top of its copied commit.
+// Its rows run in order, each committing its landing config when it differs from the row before's.
 func TestReadDeployState(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
+
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	prime := h.PrimeWorktree()
+	branch := gitkit.CurrentBranch(t, prime)
+	old := gitkit.RevParse(t, prime, "HEAD")
+	head := gitkit.CommitFile(t, prime, "ahead.txt", "ahead", "ahead of the build")
+	seeded := ""
 
 	const (
 		deployCommand = "go run ./tools/deploy"
@@ -74,14 +83,12 @@ func TestReadDeployState(t *testing.T) {
 		}, wantErr: errBuildRead},
 	}
 	for _, tt := range tests {
+		// Not parallel: the rows share the hub, and each row's landing config stands until the next row's commit.
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-			prime := h.PrimeWorktree()
-			branch := gitkit.CurrentBranch(t, prime)
-			old := gitkit.RevParse(t, prime, "HEAD")
-			head := gitkit.CommitFile(t, prime, "ahead.txt", "ahead", "ahead of the build")
-			seedLandingConfig(t, h, tt.landing(branch))
+			if landing := tt.landing(branch); landing != seeded {
+				seedLandingConfig(t, h, landing)
+				seeded = landing
+			}
 
 			readInstalled := func() (buildvcs.Identity, error) {
 				if tt.installed == nil {
