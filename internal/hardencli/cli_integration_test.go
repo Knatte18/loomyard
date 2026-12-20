@@ -34,69 +34,20 @@ import (
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
-// TestSandboxNew_DeploysInsideTenter pins the deploy's confinement while `shuttle.tenting` is on.
-// On a kernel that cannot enforce tenter's grants tenting is n/a, and the deploy runs outside tenter.
-// A stub tenter is first on PATH, which t.Setenv sets, so it is not parallel.
-func TestSandboxNew_DeploysInsideTenter(t *testing.T) {
+// TestSandboxVerbs drives every sandbox verb in order over one hub fixture and two of its pair worktrees:
+// a hardener run's worktree, and one that holds no hardener seed.
+// On Linux the hardener worktree has `shuttle.tenting` on, so its deploys pin the confinement:
+// inside tenter where the kernel enforces tenter's grants, and outside it where tenting is n/a.
+// On Linux a stub tenter is first on PATH, which t.Setenv sets, so the test is not parallel.
+func TestSandboxVerbs(t *testing.T) {
 	tiergate.Require(t, 1)
-	if runtime.GOOS != "linux" {
-		t.Skip("tenter runs on Linux alone")
-	}
 
 	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPair(t, hub, "tented")
-	location, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree("tented"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := shedrun.WriteSeed(location, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeHardener, Driver: shedrun.DriverGo}); err != nil {
-		t.Fatal(err)
-	}
-	pairs := []yamlengine.KV{{Key: shuttleengine.TentingKey, Value: "true"}}
-	if _, err := configengine.Set(fabricengine.ConfigDirs(location), shuttleengine.ConfigSpec(), configengine.LayerDefault, pairs); err != nil {
-		t.Fatal(err)
-	}
-	stubDir := t.TempDir()
-	tenterPath := filepath.Join(stubDir, "tenter")
-	t.Setenv("PATH", stubDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-
 	var deployed []tenting.Confinement
 	deps := cliDeps{Deploy: func(_ string, confinement tenting.Confinement) error {
 		deployed = append(deployed, confinement)
 		return nil
 	}}
-	// newSandbox runs `harden sandbox new` under a tenter whose every start exits with status.
-	newSandbox := func(status int) (int, string) {
-		if err := os.WriteFile(tenterPath, []byte(fmt.Sprintf("#!/bin/sh\nexit %d\n", status)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		var out bytes.Buffer
-		code := clihelp.ExecuteIn(newCommand(deps), location.AnchorPath(), &out, []string{"sandbox", "new"})
-		return code, out.String()
-	}
-
-	if !tenting.KernelEnforces() {
-		if code, out := newSandbox(125); code != 0 || len(deployed) != 1 || deployed[0].Tenter != "" {
-			t.Errorf("`harden sandbox new` in tenting state n/a = exit %d, %q, deploys %+v; want one deploy outside tenter",
-				code, out, deployed)
-		}
-		return
-	}
-	if code, out := newSandbox(125); code == 0 || !strings.Contains(out, "tenter refused the start") || len(deployed) != 0 {
-		t.Errorf("`harden sandbox new` under a refusing tenter = exit %d, %q, %d deploys; want the refusal and no deploy", code, out, len(deployed))
-	}
-	if code, out := newSandbox(0); code != 0 || len(deployed) != 1 || deployed[0].Tenter != tenterPath {
-		t.Errorf("`harden sandbox new` = exit %d, %q, deploys %+v; want one deploy inside %s", code, out, deployed, tenterPath)
-	}
-}
-
-func TestSandboxVerbs(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	deploys := 0
-	deps := cliDeps{Deploy: func(string, tenting.Confinement) error { deploys++; return nil }}
 	pairOf := func(t *testing.T, slug, recipe string) *lymcwd.Location {
 		t.Helper()
 		hubforge.AddPair(t, hub, slug)
@@ -105,21 +56,24 @@ func TestSandboxVerbs(t *testing.T) {
 			t.Fatalf("ResolveWorktree(%s) = %v; want nil", hub.PairCodeWorktree(slug), err)
 		}
 		if recipe != "" {
-			if err := shedrun.WriteSeed(location, shedrun.SelfRunID, shedrun.Seed{Recipe: recipe, Driver: shedrun.DriverGo}); err != nil {
-				t.Fatalf("WriteSeed(%s) = %v; want nil", recipe, err)
-			}
+			writeSeed(t, location, recipe)
 		}
 		return location
 	}
-	// run executes `lym harden sandbox <verb> <flags>` in the worktree and returns the exit code and the last JSON line.
-	run := func(t *testing.T, location *lymcwd.Location, verb string, flags ...string) (int, map[string]any) {
-		t.Helper()
+	// execute runs `lym harden sandbox <verb> <flags>` in the worktree and returns the exit code and what it printed.
+	execute := func(location *lymcwd.Location, verb string, flags ...string) (int, string) {
 		var out bytes.Buffer
 		code := clihelp.ExecuteIn(newCommand(deps), location.AnchorPath(), &out, append([]string{"sandbox", verb}, flags...))
-		lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+		return code, out.String()
+	}
+	// run executes the verb as execute does and returns the exit code and the last JSON line.
+	run := func(t *testing.T, location *lymcwd.Location, verb string, flags ...string) (int, map[string]any) {
+		t.Helper()
+		code, out := execute(location, verb, flags...)
+		lines := strings.Split(strings.TrimSpace(out), "\n")
 		var answer map[string]any
 		if err := json.Unmarshal([]byte(lines[len(lines)-1]), &answer); err != nil {
-			t.Fatalf("`harden sandbox %s` printed %q; want a JSON answer: %v", verb, out.String(), err)
+			t.Fatalf("`harden sandbox %s` printed %q; want a JSON answer: %v", verb, out, err)
 		}
 		return code, answer
 	}
@@ -138,6 +92,33 @@ func TestSandboxVerbs(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// wantTenter is the tenter every successful deploy runs inside, empty for a deploy outside tenter.
+	wantTenter := ""
+	if runtime.GOOS == "linux" {
+		pairs := []yamlengine.KV{{Key: shuttleengine.TentingKey, Value: "true"}}
+		if _, err := configengine.Set(fabricengine.ConfigDirs(hardener), shuttleengine.ConfigSpec(), configengine.LayerDefault, pairs); err != nil {
+			t.Fatal(err)
+		}
+		stubDir := t.TempDir()
+		tenterPath := filepath.Join(stubDir, "tenter")
+		t.Setenv("PATH", stubDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		// Where tenting is n/a, the stub refuses every start, so a deploy that reached it would fail the new step.
+		writeStubTenter(t, tenterPath, 125)
+		if tenting.KernelEnforces() {
+			wantTenter = tenterPath
+			if !t.Run("new under a refusing tenter is refused and deploys nothing", func(t *testing.T) {
+				code, out := execute(hardener, "new")
+				if code == 0 || !strings.Contains(out, "tenter refused the start") || len(deployed) != 0 {
+					t.Errorf("`harden sandbox new` under a refusing tenter = exit %d, %q, %d deploys; want the refusal and no deploy",
+						code, out, len(deployed))
+				}
+			}) {
+				return
+			}
+			writeStubTenter(t, tenterPath, 0)
+		}
+	}
+
 	var hubPath string
 	if !t.Run("new builds a wired hub under the root and prints its path and the .dev-bin lym", func(t *testing.T) {
 		code, answer := run(t, hardener, "new")
@@ -152,8 +133,8 @@ func TestSandboxVerbs(t *testing.T) {
 		if want := filepath.Join(hardener.WorktreePath(), ".dev-bin"); filepath.Dir(lym) != want {
 			t.Errorf("lym = %q; want a binary in %q", lym, want)
 		}
-		if deploys != 1 {
-			t.Errorf("deploys = %d; want 1, since no .dev-bin lym was built yet", deploys)
+		if len(deployed) != 1 || deployed[0].Tenter != wantTenter {
+			t.Errorf("deploys = %+v; want one, since no .dev-bin lym was built yet, inside tenter %q", deployed, wantTenter)
 		}
 		// The Bolt checkout holds the prime's tracked config, so the override is committed there.
 		bolt := filepath.Join(hubPath, lymdirs.BoltDirName)
@@ -268,23 +249,44 @@ func TestSandboxVerbs(t *testing.T) {
 		return
 	}
 
-	t.Run("every verb is refused in a darn worktree and in one with no seed", func(t *testing.T) {
-		for _, location := range []*lymcwd.Location{pairOf(t, "darned", shedrun.RecipeDarn), pairOf(t, "unseeded", "")} {
-			for _, verb := range []string{"new", "list", "clear"} {
-				requireRefused(t, location, verb)
-			}
+	// The second worktree first holds no seed, then a darn seed, then a sandbox root as well.
+	other := pairOf(t, "other", "")
+	if !t.Run("every verb is refused in a worktree with no seed and in a darn worktree", func(t *testing.T) {
+		for _, verb := range []string{"new", "list", "clear"} {
+			requireRefused(t, other, verb)
 		}
-	})
+		writeSeed(t, other, shedrun.RecipeDarn)
+		for _, verb := range []string{"new", "list", "clear"} {
+			requireRefused(t, other, verb)
+		}
+	}) {
+		return
+	}
 
 	t.Run("a worktree holding a root but no hardener seed may clear it and may not make or list", func(t *testing.T) {
-		location := pairOf(t, "rooted", "")
-		if err := os.MkdirAll(hardenshed.SandboxRoot(location.AnchorPath()), 0o755); err != nil {
+		if err := os.MkdirAll(hardenshed.SandboxRoot(other.AnchorPath()), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if code, answer := run(t, location, "clear"); code != 0 {
+		if code, answer := run(t, other, "clear"); code != 0 {
 			t.Errorf("`harden sandbox clear` = exit %d, %v; want 0 over an existing root", code, answer)
 		}
-		requireRefused(t, location, "new")
-		requireRefused(t, location, "list")
+		requireRefused(t, other, "new")
+		requireRefused(t, other, "list")
 	})
+}
+
+// writeSeed writes the self run's seed of recipe into the worktree at location.
+func writeSeed(t *testing.T, location *lymcwd.Location, recipe string) {
+	t.Helper()
+	if err := shedrun.WriteSeed(location, shedrun.SelfRunID, shedrun.Seed{Recipe: recipe, Driver: shedrun.DriverGo}); err != nil {
+		t.Fatalf("WriteSeed(%s) = %v; want nil", recipe, err)
+	}
+}
+
+// writeStubTenter writes an executable tenter at path whose every start exits with status.
+func writeStubTenter(t *testing.T, path string, status int) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(fmt.Sprintf("#!/bin/sh\nexit %d\n", status)), 0o755); err != nil {
+		t.Fatal(err)
+	}
 }
