@@ -71,7 +71,7 @@ func Measure(ctx context.Context, req Request) (Report, error) {
 	}
 	defer events.Close()
 	untrusted := req.Policy.Network.Proxy.Untrusted
-	writer := tenter.NewEventWriter(events, time.Now)
+	writer := tenter.NewEventWriter(events, time.Now, "")
 	if err := writer.Start(tenter.NetworkAccessProxy, tenter.UntrustedModeLog, untrusted.Ports); err != nil {
 		_ = listener.Close()
 		return Report{}, fmt.Errorf("restorebytes: write the proxy's start event: %w", err)

@@ -255,7 +255,7 @@ func checkRunCommandMarks(t *testing.T) {
 func checkTenterMount(t *testing.T) {
 	var stderr bytes.Buffer
 	status := runTenter([]string{"tenter", "run"}, &stderr)
-	want := "lym tenter: no program given; usage: lym tenter run [--set <name>=<value>]... [--] [<program> [<args>]]\n"
+	want := "lym tenter: no program given; usage: lym tenter run [--set <name>=<value>]... [--label <text>] [--] [<program> [<args>]]\n"
 	if status != 125 || stderr.String() != want {
 		t.Errorf("runTenter(tenter run) = %d, stderr %q; want 125, %q", status, stderr.String(), want)
 	}

@@ -128,7 +128,7 @@ func TestAnthropicRouteBodyGuard(t *testing.T) {
 			},
 			InterfacePrefixes: func() ([]netip.Prefix, error) { return nil, nil },
 		},
-		Events: tenter.NewEventWriter(io.Discard, time.Now),
+		Events: tenter.NewEventWriter(io.Discard, time.Now, ""),
 		Clock:  time.Now,
 	})
 	go func() { _ = server.Serve() }()
