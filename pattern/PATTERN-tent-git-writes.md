@@ -129,7 +129,7 @@ the worktree's and the records worktree's own admin dirs stay writable, so their
 
 Held by `TestAgentPolicy_GrantsNoWriteOnEitherStore` and `TestAgentPolicy_MatchesTenterLymAgentTestData`
 in `internal/tenting/agentpolicy_test.go`,
-and `TestAgentPolicy_ATaskSessionWritesItsIndexAndNoRefOfEitherStore` in `internal/tenting/agentpolicy_hub_linux_test.go`.
+and `TestAgentPolicy_ATaskSessionInAHub` in `internal/tenting/agentpolicy_hub_linux_test.go`.
 
 ## The start check
 
