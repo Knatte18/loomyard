@@ -257,27 +257,15 @@ const withdrawWayForward = "way forward: repair what the error names, such as a 
 	"when creel refused the ORCHWATCH program claim from a non-orch strand's pane, run `lym beam start` from the orch's pane or from a terminal outside every strand pane; " +
 	"when the error names a strand whose pane process is unknown, restart or remove that strand; then run `lym beam start` again"
 
-// orchStrandFullName returns the full name creel addresses the orch strand by.
-// It is the listed strand's name, or else `<shortname>:orch` built from shortname.
-func orchStrandFullName(listed reedengine.StrandStatus, hasStrand bool, shortname string) string {
-	if hasStrand {
-		return listed.Name
-	}
-	return agentname.Name{Shortname: shortname, Role: orchStrandName}.String()
-}
-
 // orchReceiver returns the name of the orch strand creel is addressed by.
-// A listed strand needs no shortname record.
-// An unlisted one fails when the hub records none, because creel cannot serve such a hub either.
+// A listed strand goes by its listed name and needs no shortname record.
+// An unlisted one takes the fixed name of this worktree's orch, which carries a beam's slug.
+// It fails when that name cannot be formed, as for a hub with no shortname record, which creel cannot serve either.
 func (c *orchCLI) orchReceiver(listed reedengine.StrandStatus, hasStrand bool) (string, error) {
 	if hasStrand {
-		return orchStrandFullName(listed, true, ""), nil
+		return listed.Name, nil
 	}
-	shortname, found := fabricengine.ReadShortname(fabriclayout.BoltDir(c.location.HubPath))
-	if !found {
-		return "", fmt.Errorf("orch: the hub of %s has no usable shortname record to name the orch strand; way forward: run `lym fabric shortname <shortname>`, then run `lym beam start` again", c.location.WorktreePath())
-	}
-	return orchStrandFullName(listed, false, shortname), nil
+	return c.fixedOrchStrandName()
 }
 
 // withdrawFirst runs the round before a fresh launch.

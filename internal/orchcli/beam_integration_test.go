@@ -90,6 +90,10 @@ func TestOrchInBeam(t *testing.T) {
 		if got, err := agentname.Format(geom.NameShortname, geom.NameSlug, agentname.RoleOrch); err != nil || got != orchName {
 			t.Errorf("orch strand name in the beam = %q, %v; want %q", got, err, orchName)
 		}
+		// Reed listed no orch strand, so both withdraw rounds address the beam's own fixed name.
+		if want := []string{"withdraw:" + orchName, "withdraw:" + orchName, "release:" + orchName}; !slices.Equal(creel.calls, want) {
+			t.Errorf("creel calls = %v; want %v", creel.calls, want)
+		}
 		stateDir := filepath.Join(beam.AnchorPath(), lymdirs.DotLymDirName, orchDirName)
 		if c.paths.Dir != stateDir {
 			t.Errorf("orch dir of the beam = %q; want %q", c.paths.Dir, stateDir)

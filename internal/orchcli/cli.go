@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/orchengine"
+	"github.com/Knatte18/loomyard/internal/orchroute"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/proc"
@@ -151,6 +152,9 @@ type orchCLI struct {
 	reapInherited func()
 	// machineName answers this machine's name, which the remote session's name carries.
 	machineName func() (string, error)
+	// fixedOrchStrandName answers the name creel addresses this worktree's orch strand by while reed lists none.
+	// A beam's name carries its slug.
+	fixedOrchStrandName func() (string, error)
 	// injectRemoteControl queues creel's remote-control command with name into the strand receiver and returns its id.
 	// It signs as the strand signer, or as the program when signer is empty.
 	injectRemoteControl func(signer, receiver, name string) (int64, error)
@@ -325,6 +329,7 @@ func wireCLI(c *orchCLI, location *lymcwd.Location) error {
 		return creelSeam{client: client}, nil
 	}
 	c.machineName = machinename.Name
+	c.fixedOrchStrandName = func() (string, error) { return orchroute.FixedStrandName(location) }
 	c.injectRemoteControl = func(signer, receiver, name string) (int64, error) {
 		return injectRemoteControlCommand(location, signer, receiver, name)
 	}

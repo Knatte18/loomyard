@@ -1,13 +1,17 @@
 // asker_integration_test.go proves Asker over a real hub: the walk starts at a beam or the prime itself and at a pair's recorded parent.
 // The worktree it starts at keeps the notice while reed holds its orch strand, live or not.
+// Over the same hub it proves that FixedStrandName refuses a hub with no shortname record.
 
 package orchroute
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -90,5 +94,14 @@ func TestAsker(t *testing.T) {
 				t.Errorf("Asker(%s) = (%q, %v, %v); want (%q, %v, nil)", tt.asker.WorktreeName, name, recorded, err, tt.wantName, tt.wantRecorded)
 			}
 		})
+	}
+
+	// The table's rows read the shortname record, so it is removed only after them.
+	if err := os.Remove(filepath.Join(fabriclayout.BoltDir(h.Location.HubPath), fabriclayout.ShortnameFileName)); err != nil {
+		t.Fatalf("remove the shortname record: %v", err)
+	}
+	_, err := FixedStrandName(h.Location)
+	if err == nil || !strings.Contains(err.Error(), "no usable shortname record") || !strings.Contains(err.Error(), "lym fabric shortname") {
+		t.Errorf("FixedStrandName() with no shortname record: err = %v; want the missing record and the `lym fabric shortname` way forward", err)
 	}
 }

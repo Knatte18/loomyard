@@ -110,6 +110,8 @@ func newTestCLI(t *testing.T, fake *fakeStrands) *orchCLI {
 		newCreel:        func() (orchengine.Creel, error) { return &fakeCreel{}, nil },
 		spawnWatcher:    func() error { return nil },
 		reapInherited:   func() {},
+		// The synthetic location holds no git worktree list to tell the prime by, so the prime's fixed name stands in.
+		fixedOrchStrandName: func() (string, error) { return "tst:orch", nil },
 		// A short wait keeps a stop that finds start.lock held from waiting out the production minute.
 		startLockWait: 100 * time.Millisecond,
 		paths: orchengine.Paths{

@@ -746,13 +746,13 @@ func TestStart_Refusals(t *testing.T) {
 			wantNothingStarted: true,
 		},
 		{
-			name: "a hub with no shortname record fails before any round",
+			name: "an orch strand name that cannot be formed fails before any round",
 			seed: func(t *testing.T, h *startHarness) {
-				if err := os.Remove(filepath.Join(fabriclayout.BoardDir(h.cli.location.HubPath), fabriclayout.ShortnameFileName)); err != nil {
-					t.Fatal(err)
+				h.cli.fixedOrchStrandName = func() (string, error) {
+					return "", errors.New("orch: the hub has no usable shortname record to name the orch strand")
 				}
 			},
-			wantIn: []string{"shortname record", "lym fabric shortname"},
+			wantIn: []string{"no usable shortname record"},
 		},
 	}
 	for _, c := range cases {
