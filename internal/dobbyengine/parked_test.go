@@ -26,56 +26,6 @@ func parkedRun(slug string, pending bool) RunView {
 	}
 }
 
-// parkFake records the parked-run seams the harness's daemon calls.
-type parkFake struct {
-	// resumed holds the slug of each resume pass spawned, in order; hold keeps those passes in flight.
-	resumed []string
-	hold    bool
-	open    map[string]chan PassExit
-	// closed holds the slug of each close, in order; closeErrs answers the closes in turn.
-	closed    []string
-	closeErrs []error
-	// posted holds each run notice posted, a failed post included; postErrs answers the posts in turn.
-	posted   []string
-	postErrs []error
-	// childReads holds each slug the run notices read.
-	childReads []string
-}
-
-// withParkSeams wires the parked-run seams of h's daemon to a fresh parkFake under a resume cap of 3.
-func withParkSeams(h *passHarness) *parkFake {
-	fake := &parkFake{open: map[string]chan PassExit{}}
-	h.d.deps.ParkResumeCap = 3
-	h.d.deps.ResumePass = func(slug string) (<-chan PassExit, error) {
-		fake.resumed = append(fake.resumed, slug)
-		exit := make(chan PassExit, 1)
-		if fake.hold {
-			fake.open[slug] = exit
-			return exit, nil
-		}
-		exit <- PassExit{}
-		return exit, nil
-	}
-	h.d.deps.CloseParked = func(_ context.Context, slug string) error {
-		fake.closed = append(fake.closed, slug)
-		if len(fake.closeErrs) == 0 {
-			return nil
-		}
-		err := fake.closeErrs[0]
-		fake.closeErrs = fake.closeErrs[1:]
-		return err
-	}
-	h.d.deps.RunNotices.Post = func(_ context.Context, _, line string) error {
-		fake.posted = append(fake.posted, line)
-		return failNext(&fake.postErrs)
-	}
-	h.d.deps.RunNotices.ReadChild = func(slug string) (ChildReading, bool, error) {
-		fake.childReads = append(fake.childReads, slug)
-		return ChildReading{}, false, nil
-	}
-	return fake
-}
-
 func TestParkedRuns(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

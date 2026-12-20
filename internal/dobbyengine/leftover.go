@@ -7,8 +7,6 @@ package dobbyengine
 import (
 	"context"
 	"errors"
-	"fmt"
-	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/runfsm"
@@ -229,20 +227,7 @@ func (d *daemon) noticeKeptPairs(ctx context.Context) {
 		return
 	}
 	d.keptNoticeOwed = false
-	var items []string
-	for _, run := range d.listedRuns {
-		if !keptPair(run) {
-			continue
-		}
-		item := run.Slug
-		if !run.KeptSince.IsZero() {
-			item += " (kept since " + run.KeptSince.UTC().Format(time.RFC3339) + ")"
-		}
-		items = append(items, item)
+	if line := keptPairsNotice(d.geom.WorktreeName, d.listedRuns); line != "" {
+		d.post(ctx, line)
 	}
-	if len(items) == 0 {
-		return
-	}
-	d.post(ctx, fmt.Sprintf("%s: kept pairs stand: %s; way forward: `lym fabric remove <slug>` removes each pair no longer needed",
-		d.geom.WorktreeName, strings.Join(items, ", ")))
 }

@@ -16,128 +16,11 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/shedbuild"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/locationkit"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-var cleanupNow = time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
-
-// cleanupFixture is one slug's on-disk and committed state.
-type cleanupFixture struct {
-	slug string
-	// runState is the state of the records run directory's status; empty means no records run directory.
-	runState string
-	// rawStatus, when set, is written as the status file instead of a marshalled runState.
-	rawStatus string
-	// scratchAge, when positive, creates the scratch directory with every entry modified that long before cleanupNow.
-	scratchAge time.Duration
-	// committedStatus is the state the records HEAD holds for the slug; empty means none.
-	committedStatus string
-	// committedSeed reports whether the records HEAD holds the slug's seed.
-	committedSeed bool
-}
-
-// cleanupStubs records what cleanup asked of its deps.
-type cleanupStubs struct {
-	committed map[string][]byte
-	// committedErr, when set, is what the Committed stub returns.
-	committedErr error
-	// commitErr, when set, is what the Commit stub fails with, recording no commit.
-	commitErr  error
-	commits    [][]string
-	messages   []string
-	spawns     int
-	spawnErr   error
-	commitHook func()
-	// discards lists the slugs the discardTaskBranch stub was asked to remove, and discardErr is what it fails with.
-	discards   []string
-	discardErr error
-	// pairLocal and pairOnOrigin are what the PairStands stub reports; pairErr fails it.
-	pairLocal    bool
-	pairOnOrigin bool
-	pairErr      error
-}
-
-// discardTaskBranch stands in for the task branch removal of a done run.
-func (s *cleanupStubs) discardTaskBranch(slug string) error {
-	s.discards = append(s.discards, slug)
-	return s.discardErr
-}
-
-func newCleanupStubs() *cleanupStubs {
-	return &cleanupStubs{committed: map[string][]byte{}}
-}
-
-func (s *cleanupStubs) deps() cleanupDeps {
-	return cleanupDeps{
-		Committed: func(relPath string) ([]byte, bool, error) {
-			data, found := s.committed[relPath]
-			return data, found, s.committedErr
-		},
-		Commit: func(relPaths []string, msg string) (bool, error) {
-			if s.commitHook != nil {
-				s.commitHook()
-			}
-			if s.commitErr != nil {
-				return false, s.commitErr
-			}
-			s.commits = append(s.commits, relPaths)
-			s.messages = append(s.messages, msg)
-			return true, nil
-		},
-		Spawn: func() error {
-			s.spawns++
-			return s.spawnErr
-		},
-		Now: func() time.Time { return cleanupNow },
-		PairStands: func(string) (bool, bool, error) {
-			return s.pairLocal, s.pairOnOrigin, s.pairErr
-		},
-	}
-}
-
-// buildCleanupFixture lays fixture out under location and registers its committed state with stubs.
-func buildCleanupFixture(t *testing.T, location *lymcwd.Location, stubs *cleanupStubs, fixture cleanupFixture) {
-	t.Helper()
-	slug := fixture.slug
-
-	if fixture.runState != "" || fixture.rawStatus != "" {
-		status := []byte(fixture.rawStatus)
-		if fixture.rawStatus == "" {
-			status = statusJSON(t, fixture.runState)
-		}
-		writeCleanupFile(t, shedrun.StatusFile(location, slug), status)
-		writeCleanupFile(t, shedrun.SeedFile(location, slug), []byte("{}"))
-		stubs.committed[shedrun.SeedRel(location, slug)] = []byte("{}")
-	}
-	if fixture.committedStatus != "" {
-		stubs.committed[shedrun.StatusRel(location, slug)] = statusJSON(t, fixture.committedStatus)
-	}
-	if fixture.committedSeed {
-		stubs.committed[shedrun.SeedRel(location, slug)] = []byte("{}")
-	}
-
-	if fixture.scratchAge <= 0 {
-		return
-	}
-	scratch := shedrun.ScratchDir(location, slug)
-	for _, name := range []string{"run.lock", "status.json.lock", "last-commit", "steps/loop.lock", "steps/record.json", "steps/sub/note.txt"} {
-		writeCleanupFile(t, filepath.Join(scratch, filepath.FromSlash(name)), []byte("x"))
-	}
-	modTime := cleanupNow.Add(-fixture.scratchAge)
-	err := filepath.WalkDir(scratch, func(path string, _ fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		return os.Chtimes(path, modTime, modTime)
-	})
-	if err != nil {
-		t.Fatalf("age scratch: %v", err)
-	}
-}
 
 func newCleanupLocation(t *testing.T) *lymcwd.Location {
 	t.Helper()
@@ -336,11 +219,39 @@ func TestCleanup(t *testing.T) {
 				permkit.Chmod(t, root, 0o444)
 			}
 
+			// Each removed run's status lock is held while its removal commits, and the lock file is never replaced,
+			// so no other process can step the slug between the judgement and the commit.
+			statusLocks := map[string]os.FileInfo{}
+			for _, slug := range tt.wantCommits {
+				info, err := os.Stat(shedrun.StatusLock(location, slug))
+				if err != nil {
+					t.Fatalf("stat status lock: %v", err)
+				}
+				statusLocks[slug] = info
+			}
+			stubs.commitHook = func() {
+				for slug := range statusLocks {
+					other, acquired, err := lock.TryAcquireWriteLock(shedrun.StatusLock(location, slug))
+					if err != nil {
+						t.Errorf("probe status lock: %v", err)
+					}
+					if acquired {
+						_ = other.Release()
+						t.Errorf("status lock of %s was free while the removal was being committed", slug)
+					}
+				}
+			}
+
 			report, err := cleanup(location, true, stubs.deps())
 			if err != nil {
 				t.Fatalf("cleanup: %v", err)
 			}
 
+			for slug, before := range statusLocks {
+				if after, err := os.Stat(shedrun.StatusLock(location, slug)); err != nil || !os.SameFile(before, after) {
+					t.Errorf("status lock of %s was removed or replaced: %v", slug, err)
+				}
+			}
 			if !slices.Equal(report.Removed, tt.wantRemoved) {
 				t.Errorf("Removed = %v, want %v", report.Removed, tt.wantRemoved)
 			}
@@ -404,60 +315,6 @@ func TestCleanup(t *testing.T) {
 						t.Errorf("%s: run directory removed = %v, want %v", fixture.slug, gone, removed)
 					}
 				}
-			}
-		})
-	}
-}
-
-func TestRemoveRunRecords_CommitsTheRemovalOnlyWhileTheRecordsHeadTracksTheRun(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name          string
-		onDisk        bool
-		trackedRel    func(*lymcwd.Location, string) string
-		wantCommitted bool
-	}{
-		{name: "a tracked run directory on disk is removed and committed", onDisk: true, trackedRel: shedrun.SeedRel, wantCommitted: true},
-		{name: "a deleted run directory whose status is tracked commits its removal", trackedRel: shedrun.StatusRel, wantCommitted: true},
-		{name: "a run directory already gone and untracked commits nothing and succeeds"},
-		{name: "an untracked run directory on disk is removed with no commit", onDisk: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			location := newCleanupLocation(t)
-			stubs := newCleanupStubs()
-			const slug = "alpha"
-			if tt.onDisk {
-				writeCleanupFile(t, shedrun.SeedFile(location, slug), []byte("{}"))
-			}
-			if tt.trackedRel != nil {
-				stubs.committed[tt.trackedRel(location, slug)] = []byte("{}")
-			}
-			scratchFile := filepath.Join(shedrun.ScratchDir(location, slug), "last-commit")
-			writeCleanupFile(t, scratchFile, []byte("x"))
-
-			committed, err := removeRunRecords(location, slug, "remove "+slug, stubs.deps())
-			if err != nil {
-				t.Fatalf("removeRunRecords() error = %v", err)
-			}
-			if committed != tt.wantCommitted {
-				t.Errorf("removeRunRecords() committed = %v; want %v", committed, tt.wantCommitted)
-			}
-			wantCommits := 0
-			if tt.wantCommitted {
-				wantCommits = 1
-			}
-			if len(stubs.commits) != wantCommits {
-				t.Errorf("commits = %v; want %d", stubs.commits, wantCommits)
-			}
-			if entryExists(shedrun.RunDir(location, slug)) {
-				t.Errorf("run directory %s still exists; want it removed", shedrun.RunDir(location, slug))
-			}
-			if entryExists(scratchFile) {
-				t.Errorf("scratch file %s still exists; want the scratch emptied", scratchFile)
 			}
 		})
 	}
@@ -535,57 +392,6 @@ func TestCleanup_DryRunListsExactlyWhatApplyRemovesAndChangesNothing(t *testing.
 	}
 	if !slices.Equal(dryReport.Skipped, applyReport.Skipped) {
 		t.Errorf("dry run skipped %v; apply skipped %v", dryReport.Skipped, applyReport.Skipped)
-	}
-}
-
-func TestCleanup_HoldsTheStatusLockUntilTheCommitAndLeavesTheSlugRunnable(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	location := newCleanupLocation(t)
-	stubs := newCleanupStubs()
-	slug := "alpha"
-	buildCleanupFixture(t, location, stubs, cleanupFixture{slug: slug, runState: "done", scratchAge: time.Hour})
-
-	statusLockPath := shedrun.StatusLock(location, slug)
-	before, err := os.Stat(statusLockPath)
-	if err != nil {
-		t.Fatalf("stat status lock: %v", err)
-	}
-	stubs.commitHook = func() {
-		other, acquired, err := lock.TryAcquireWriteLock(statusLockPath)
-		if err != nil {
-			t.Errorf("probe status lock: %v", err)
-		}
-		if acquired {
-			_ = other.Release()
-			t.Errorf("status lock was free while the removal was being committed")
-		}
-	}
-
-	if _, err := cleanup(location, true, stubs.deps()); err != nil {
-		t.Fatalf("cleanup: %v", err)
-	}
-
-	after, err := os.Stat(statusLockPath)
-	if err != nil {
-		t.Fatalf("stat status lock after: %v", err)
-	}
-	if !os.SameFile(before, after) {
-		t.Errorf("the status lock file was replaced")
-	}
-
-	armed := &battenCLI{
-		location: location,
-		slug:     slug,
-		shedPaths: shedbuild.ShedPaths{
-			StatusPath:     shedrun.StatusFile(location, slug),
-			StatusLockPath: statusLockPath,
-		},
-	}
-	found, err := armed.checkRunStatus()
-	if err != nil || found {
-		t.Errorf("checkRunStatus = (%v, %v), want (false, nil) so the slug can run again", found, err)
 	}
 }
 

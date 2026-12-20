@@ -1,5 +1,5 @@
 // owner_test.go covers batten's owner checks over fake owner seams.
-// It tests the start check and the Worktree-Teardown owner pre-flight;
+// It tests the start check and the stopped refusal's follow-up;
 // it also tests the pass exit codes of the owner refusals and the owner keys of the status envelope.
 
 package battencli
@@ -15,7 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -172,106 +171,6 @@ func TestRefuseStartOwnedElsewhere(t *testing.T) {
 			t.Errorf("refuseStartOwnedElsewhere() = %v; want nil for a receiver with no owner seams", err)
 		}
 	})
-}
-
-// TestOwnerPreflight_TeardownResume covers a resume at Worktree-Teardown whose task worktree is gone.
-// It runs no origin reconcile.
-// It resumes when the local board shows the run owned here;
-// when it shows another owner, it refuses naming the owner and the adopt, with no wait for origin.
-// A resume at another row with its pair gone still runs the reconcile;
-// so does a Worktree-Teardown resume with its pair present.
-func TestOwnerPreflight_TeardownResume(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name          string
-		producer      string
-		owners        boardengine.Owners
-		wantErrors    []string
-		wantReconcile bool
-		// pairPresent creates the task worktree before the call.
-		pairPresent bool
-	}{
-		{
-			name:     "OwnedHereResumes",
-			producer: battenrecipe.NameWorktreeTeardown,
-			owners:   ownedBy("here", "here", true),
-		},
-		{
-			name:     "UnownedResumes",
-			producer: battenrecipe.NameWorktreeTeardown,
-			owners:   ownedBy("here", "", true),
-		},
-		{
-			name:          "TeardownWithPairPresentRunsTheReconcile",
-			producer:      battenrecipe.NameWorktreeTeardown,
-			owners:        ownedBy("here", "here", true),
-			wantReconcile: true,
-			pairPresent:   true,
-		},
-		{
-			name:       "OwnedElsewhereRefusesNamingTheAdopt",
-			producer:   battenrecipe.NameWorktreeTeardown,
-			owners:     ownedBy("here", "there", true),
-			wantErrors: []string{`"there"`, "`lym adopt some-beam`"},
-		},
-		{
-			name:          "OtherRowRunsTheReconcile",
-			producer:      battenrecipe.NameLand,
-			owners:        ownedBy("here", "here", true),
-			wantReconcile: true,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			c := newFakeReceiver(t, nil)
-			if tt.pairPresent {
-				// A directory whose .git holds HEAD, objects and refs is a worktree root to lymcwd.ResolveWorktree.
-				gitDir := filepath.Join(fabricengine.WorktreePath(c.location, c.slug), ".git")
-				for _, sub := range []string{"objects", "refs"} {
-					if err := os.MkdirAll(filepath.Join(gitDir, sub), 0o755); err != nil {
-						t.Fatal(err)
-					}
-				}
-				if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0o644); err != nil {
-					t.Fatal(err)
-				}
-			}
-			fake := fakeOwners{machine: "here", owners: tt.owners}
-			c.owner = fake.seams()
-			reconciled := false
-			c.reconcile = func(string) (fabriclayout.OriginReport, error) {
-				reconciled = true
-				return fabriclayout.OriginReport{}, nil
-			}
-
-			err := c.ownerPreflight(true, shedengine.Status{CurrentProducer: tt.producer})
-
-			if len(tt.wantErrors) == 0 && err != nil {
-				t.Fatalf("ownerPreflight() = %v; want nil", err)
-			}
-			if len(tt.wantErrors) > 0 {
-				var owned *OwnedElsewhereError
-				if !errors.As(err, &owned) {
-					t.Fatalf("ownerPreflight() = %v; want an *OwnedElsewhereError", err)
-				}
-				for _, want := range tt.wantErrors {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("ownerPreflight() = %q; want it to carry %q", err.Error(), want)
-					}
-				}
-				if strings.Contains(err.Error(), "once origin answers") {
-					t.Errorf("ownerPreflight() = %q; want no re-run once origin answers, since a re-run skips the reconcile again", err.Error())
-				}
-			}
-			if reconciled != tt.wantReconcile {
-				t.Errorf("reconcile ran = %v; want %v", reconciled, tt.wantReconcile)
-			}
-		})
-	}
 }
 
 // TestPreflightRunOwner_RemoveFollowUp pins that a resume refusal naming `lym fabric remove` ends in the follow-up.

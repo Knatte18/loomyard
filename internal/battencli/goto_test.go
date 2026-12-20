@@ -40,7 +40,10 @@ func TestPreGoto(t *testing.T) {
 		ownRow      string
 		childState  shedengine.State // empty: no child status file
 		wantRefused bool
+		// unresolved makes the task worktree fail to resolve, which counts as not done.
+		unresolved bool
 	}{
+		{name: "UnresolvedWorktreeRefused", target: teardown, ownRow: "Run-Shed", unresolved: true, wantRefused: true},
 		{name: "ChildRunningRefused", target: teardown, ownRow: "Run-Shed", childState: shedengine.StateRunning, wantRefused: true},
 		{name: "ChildDoneAdmitted", target: teardown, ownRow: "Run-Shed", childState: shedengine.StateDone},
 		{name: "OwnRowTeardownAdmitted", target: teardown, ownRow: teardown, childState: shedengine.StateRunning},
@@ -61,6 +64,9 @@ func TestPreGoto(t *testing.T) {
 				if tt.name == "BackwardAdmittedUnread" {
 					t.Error("child status read for a non-teardown target")
 				}
+				if tt.unresolved {
+					return "", errors.New("no worktree")
+				}
 				return childPath, nil
 			}
 			err := preGoto(tt.target, "some-slug", own, childStatus)
@@ -79,15 +85,5 @@ func TestPreGoto(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// TestPreGoto_UnresolvedWorktreeRefused asserts a task worktree that does not resolve counts as not done.
-func TestPreGoto_UnresolvedWorktreeRefused(t *testing.T) {
-	tiergate.Require(t, 0)
-	own := writeGotoStatus(t, t.TempDir(), "Run-Shed", shedengine.StateBlocked)
-	err := preGoto("Worktree-Teardown", "s", own, func() (string, error) { return "", errors.New("no worktree") })
-	if err == nil || !strings.Contains(err.Error(), "lym batten step s") {
-		t.Fatalf("preGoto = %v; want a refusal naming lym batten step", err)
 	}
 }

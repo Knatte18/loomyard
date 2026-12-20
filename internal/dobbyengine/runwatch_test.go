@@ -4,7 +4,6 @@
 package dobbyengine
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -19,96 +18,6 @@ import (
 
 // watchWritten is when batten's status of the watched run was written.
 var watchWritten = time.Date(2026, 10, 25, 11, 0, 0, 0, time.UTC)
-
-// watchFake is the seams of one run watch test, and the harness that ticks over them.
-type watchFake struct {
-	t *testing.T
-	h *passHarness
-
-	level    string
-	levelErr error
-
-	// child is the child reading, childMissing reports no status file, and childErr is a read error.
-	// childReads counts the reads.
-	child        ChildReading
-	childMissing bool
-	childErr     error
-	childReads   int
-	// childWritten is the modification time of the child status, which the next listed view carries.
-	childWritten time.Time
-
-	// noOrch answers that no orch strand is recorded, postErr fails the post, and postCalls counts the posts.
-	noOrch    bool
-	postErr   error
-	postCalls int
-	lines     []string
-
-	// arbiterHolds is whether the arbiter holds the child's stop, and arbiterErr fails that read.
-	arbiterHolds bool
-	arbiterErr   error
-}
-
-func newWatchFake(t *testing.T) *watchFake {
-	t.Helper()
-	w := &watchFake{t: t, h: newPassHarness(t), level: RunWatchStops, childWritten: watchWritten}
-	w.h.d.deps.RunNotices.ReadChild = func(string) (ChildReading, bool, error) {
-		w.childReads++
-		return w.child, !w.childMissing, w.childErr
-	}
-	w.h.d.deps.RunWatch = RunWatchDeps{
-		Level: func(string) (string, error) { return w.level, w.levelErr },
-		Post: func(_ context.Context, _, line string) (bool, error) {
-			w.postCalls++
-			if w.postErr != nil || w.noOrch {
-				return false, w.postErr
-			}
-			w.lines = append(w.lines, line)
-			return true, nil
-		},
-		ArbiterHolds: func(string, time.Time) (bool, error) { return w.arbiterHolds, w.arbiterErr },
-	}
-	w.writeChild("running", "Plan-Write")
-	return w
-}
-
-// writeChild writes the child's status with state at row, one second after the last write.
-func (w *watchFake) writeChild(state, row string, change ...func(*ChildReading)) {
-	w.childWritten = w.childWritten.Add(time.Second)
-	w.child = ChildReading{State: state, CurrentProducer: row, Modified: w.childWritten, PairDir: "/wt/task"}
-	for _, apply := range change {
-		apply(&w.child)
-	}
-}
-
-// view is the listing of the running run task, carrying the child status's write time, with change applied.
-func (w *watchFake) view(change ...func(*RunView)) RunView {
-	run := runningRun("task")
-	run.StatusModified, run.ChildStatusModified = watchWritten, w.childWritten
-	for _, apply := range change {
-		apply(&run)
-	}
-	return run
-}
-
-// tick lists the run with change applied and runs one tick.
-func (w *watchFake) tick(change ...func(*RunView)) {
-	w.t.Helper()
-	w.h.fake.runs = []RunView{w.view(change...)}
-	w.h.tick(false)
-}
-
-// tickUnlisted runs one tick that lists no run.
-func (w *watchFake) tickUnlisted() {
-	w.t.Helper()
-	w.h.fake.runs = nil
-	w.h.tick(false)
-}
-
-func (w *watchFake) memory() (RunWatchState, bool) {
-	w.t.Helper()
-	watch, found := w.h.stateRecord().Watches["task"]
-	return watch, found
-}
 
 func landedView(run *RunView) {
 	run.State, run.Run, run.Producer, run.PastLand, run.Landed = runStateDone, runfsm.Landed, "Done", true, true

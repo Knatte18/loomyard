@@ -9,7 +9,10 @@ outcome: >-
   the rule became a PATTERN (`6cd2546f7`)
   and the sweep began with tmux and GitHub stand-ins (`c17e0a5f8`, `9cf62a05e`);
   the GitHub issue reads gained a test against real GitHub beside their hand-written servers;
-  kits such as `shedfake` and `shuttlefake` are still open.
+  kits such as `shedfake` and `shuttlefake` are still open;
+  the test cut of `internal/dobbyengine`, `internal/battencli` and `internal/battenshed`
+  removed the fakes its deleted tests used,
+  while their kept `tier0` flows still use standing fakes, so the sweep of these packages is not finished.
 ```
 
 Task `no-fake-other-modules`, 2026-11-26, read from the tree at `248543129`.

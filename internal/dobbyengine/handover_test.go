@@ -9,8 +9,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -22,11 +20,6 @@ import (
 
 // handOverStop is the log line the prime's dobby writes as it exits for machine m2.
 const handOverStop = "stop: another machine owns this beam (m2); lym adopt root takes it over here"
-
-// loggedContaining reports whether any logged line contains text.
-func (h *loopHarness) loggedContaining(text string) bool {
-	return slices.ContainsFunc(h.logged(), func(call loopLogCall) bool { return strings.Contains(call.line, text) })
-}
 
 func TestRun_ForeignOwner(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -232,6 +225,8 @@ func runAnAdoptHold(t *testing.T, ownerAfterLift string, stopAt int) adoptHoldRu
 
 // TestRun_AnAdoptHoldSchedulesNothingUntilItLifts pins that the hold gates every scheduling step.
 // It also pins that the probe after the lift hands over through the catch-up.
+// The same beam schedules again when its owner leaves as the adopt lifts.
+// That proves the held ticks' silence is the hold's doing.
 func TestRun_AnAdoptHoldSchedulesNothingUntilItLifts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -249,58 +244,14 @@ func TestRun_AnAdoptHoldSchedulesNothingUntilItLifts(t *testing.T) {
 			t.Errorf("log = %v; want a line containing %q", got.h.logged(), want)
 		}
 	}
-}
 
-// TestRun_ABeamTheHoldReleasedSchedulesAgain is the control of the hold test.
-// It runs the same beam, with the owner leaving as the adopt lifts.
-// It proves each spy fires once nothing holds the beam, so the held ticks' silence is the hold's doing.
-func TestRun_ABeamTheHoldReleasedSchedulesAgain(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	got := runAnAdoptHold(t, "", 5)
-
-	if len(got.h.ticks) != 5 || got.archives != 0 {
-		t.Errorf("ticks = %d, archives = %d; want all five ticks and no archive", len(got.h.ticks), got.archives)
+	released := runAnAdoptHold(t, "", 5)
+	if len(released.h.ticks) != 5 || released.archives != 0 {
+		t.Errorf("released: ticks = %d, archives = %d; want all five ticks and no archive", len(released.h.ticks), released.archives)
 	}
-	if len(got.spawns) == 0 || got.tidyAgents == 0 || got.landReads == 0 {
-		t.Errorf("after the hold, passes = %v, tidy agents = %d, landing reads = %d; want each step to have run",
-			got.spawns, got.tidyAgents, got.landReads)
-	}
-	if !got.h.loggedContaining("adopt hold ended") {
-		t.Errorf("log = %v; want a line containing %q", got.h.logged(), "adopt hold ended")
-	}
-}
-
-// TestRun_ALaterArchiveFailureLogsAgainAfterTheOwnerLeaves reads the beam owned elsewhere, then not.
-// It then reads it owned elsewhere again.
-// Each archive failure episode writes its own dobby log line.
-func TestRun_ALaterArchiveFailureLogsAgainAfterTheOwnerLeaves(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	h := newLoopHarness(t, 4)
-	owners := []string{"m2", "", "m2", "m2"}
-	reads := 0
-	h.deps.Owner = func() (string, bool, error) {
-		owner := owners[min(reads, len(owners)-1)]
-		reads++
-		return owner, owner != "", nil
-	}
-	h.deps.ArchiveOwner = func() error { return errors.New("origin unreachable") }
-
-	if err := h.run(t); err != nil {
-		t.Fatalf("Run() = %v; want nil", err)
-	}
-
-	lines := 0
-	for _, call := range h.logged() {
-		if strings.Contains(call.line, "archive failing:") {
-			lines++
-		}
-	}
-	if lines != 2 {
-		t.Errorf("archive failing lines = %d; want one for each of the two episodes", lines)
+	if len(released.spawns) == 0 || released.tidyAgents == 0 || released.landReads == 0 {
+		t.Errorf("released: passes = %v, tidy agents = %d, landing reads = %d; want each step to have run",
+			released.spawns, released.tidyAgents, released.landReads)
 	}
 }
 

@@ -6,7 +6,6 @@ package dobbyengine
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/pauserecord"
@@ -98,25 +97,17 @@ func (d *daemon) readStopStall(ctx context.Context, now time.Time, slug string, 
 		return nil, false
 	}
 	d.knockOffFailures.Recover(slug+"|arbiters", "dobbyengine: the run's arbiter attempts read again", "slug", slug)
-	attempt, orphaned := orphanedAttempt(attempts, reading, now)
-	unstamped := reading.Halt.Settle == ""
-	if !orphaned && !unstamped {
+	facts := stopStallFacts{reading: reading, unstamped: reading.Halt.Settle == ""}
+	facts.attempt, facts.orphaned = orphanedAttempt(attempts, reading, now)
+	if !facts.orphaned && !facts.unstamped {
 		return nil, true
 	}
 	settling, ok := d.settlingLive(ctx, slug, stop)
-	if !ok || settling {
-		return nil, ok
+	if !ok {
+		return nil, false
 	}
-	var stalls []StallState
-	if orphaned {
-		key := fmt.Sprintf("arbiter-%s-%d", reading.CurrentProducer, attempt.Number)
-		stalls = append(stalls, StallState{Key: key, Kind: stallKindArbiter, Row: reading.CurrentProducer, Since: now})
-	}
-	if unstamped {
-		key := fmt.Sprintf("unsettled-%s-%d-%d", reading.CurrentProducer, reading.HistoryLen, reading.LastRepeats)
-		stalls = append(stalls, StallState{Key: key, Kind: stallKindUnsettled, Row: reading.CurrentProducer, Since: now})
-	}
-	return stalls, true
+	facts.settling = settling
+	return stopStalls(now, facts), true
 }
 
 // orphanedAttempt returns the newest of attempts at the stop of reading; attempts are sorted by number.

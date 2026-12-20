@@ -1,4 +1,4 @@
-// cli_test.go covers the battencli cobra seam: each verb's argument-count rejection and the bare-group git-free guard.
+// cli_test.go covers batten's driver flags over the seed, the bare-group git-free guard and the detached first pass.
 
 package battencli
 
@@ -12,67 +12,24 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/runfsm"
+	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/spf13/cobra"
 )
 
-// battenCommandNamed returns the subcommand named verb from the built batten tree, or nil.
-func battenCommandNamed(parent *cobra.Command, verb string) *cobra.Command {
-	for _, sub := range parent.Commands() {
-		if sub.Name() == verb {
-			return sub
-		}
-	}
-	return nil
-}
-
-// TestCommand_EveryVerbArity asserts that each verb's Args validator accepts zero and one positional and rejects two.
-// Two positionals fail the whole command with cobra's arity error before PersistentPreRunE runs, regardless of cwd.
-// Accepting zero lets "lym batten run" with no argument reach `refuseSelfAddress`, which refuses with a named message.
-func TestCommand_EveryVerbArity(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	for _, verb := range []string{"run", "step", "status", "pause", "cancel"} {
-		t.Run(verb, func(t *testing.T) {
-			t.Parallel()
-
-			cmd := battenCommandNamed(Command(), verb)
-			if cmd == nil {
-				t.Fatalf("verb %q not found under the batten parent command", verb)
-			}
-			if cmd.Args == nil {
-				t.Fatalf("verb %q has a nil Args validator", verb)
-			}
-
-			if err := cmd.Args(cmd, nil); err != nil {
-				t.Errorf("%s: Args(zero) = %v; want nil", verb, err)
-			}
-			if err := cmd.Args(cmd, []string{"one-run-id"}); err != nil {
-				t.Errorf("%s: Args(one) = %v; want nil", verb, err)
-			}
-			if err := cmd.Args(cmd, []string{"one", "two"}); err == nil {
-				t.Errorf("%s: Args(two) = nil; want a rejection -- MaximumNArgs(1)", verb)
-			}
-
-			args := []string{verb, "a", "b"}
-			var out bytes.Buffer
-			if exitCode := clihelp.Execute(Command(), &out, args); exitCode != 1 {
-				t.Errorf("Execute(%v) = %d; want 1", args, exitCode)
-			}
-		})
-	}
-}
-
 // TestArmSeed_DriverFlagMatrix pins the four-way matrix between --driver and --child-driver.
+// A first "run" or "step" seeds the batten recipe with the go driver, whether or not LYM_STRAND_NAME is set;
+// only "run" registers the calling process.
+// An unknown --child-driver value on a seeded run is refused as an unknown driver, not as a disagreement.
 // Batten's own driver flag accepts "go" and refuses both "llm" and an unknown value.
 // --child-driver accepts both "go" and "llm", and also refuses an unknown value.
 // The accepted value reaches the auto-seeded seed's "child_driver" param.
@@ -80,30 +37,50 @@ func TestCommand_EveryVerbArity(t *testing.T) {
 // Only the case asserting that the batten driver flag still refuses catches it.
 func TestArmSeed_DriverFlagMatrix(t *testing.T) {
 	tiergate.Require(t, 0)
+	// No t.Parallel: each subtest sets the process environment through t.Setenv.
 	tests := []struct {
-		name            string
+		name string
+		// verb is the arming verb, "" reading as "run".
+		verb            string
+		strandName      string
 		driverFlag      string
 		childDriverFlag string
 		childUntyped    bool
-		wantErr         bool
-		wantSubstr      string
+		// seeded writes a batten seed before the arming.
+		seeded     bool
+		wantErr    bool
+		wantSubstr string
 	}{
-		{"BothGo", shedrun.DriverGo, shedrun.DriverGo, false, false, ""},
-		{"ChildDriverLLMAccepted", shedrun.DriverGo, shedrun.DriverLLM, false, false, ""},
-		{"ChildDriverUntypedWritesNoParam", shedrun.DriverGo, "", true, false, ""},
+		{name: "BothGo", driverFlag: shedrun.DriverGo, childDriverFlag: shedrun.DriverGo},
+		{name: "ChildDriverLLMAccepted", driverFlag: shedrun.DriverGo, childDriverFlag: shedrun.DriverLLM},
+		{name: "ChildDriverUntypedWritesNoParam", driverFlag: shedrun.DriverGo, childUntyped: true},
+		{name: "UnsetFlagsUnderAStrandName", strandName: "ab:hub", childUntyped: true},
+		{name: "UnsetFlagsOnStep", verb: "step", childUntyped: true},
+		{name: "UnsetFlagsOnStepUnderAStrandName", verb: "step", strandName: "ab:hub", childUntyped: true},
 		// Batten has no bootstrap verb, so the driver it seeds itself with is the process the operator typed.
 		// There is no spawn seam to branch on a seed's driver, so the refusal names the missing bootstrap verb.
-		{"OwnDriverLLMRefused", shedrun.DriverLLM, shedrun.DriverGo, false, true, "no bootstrap verb"},
-		{"BothLLMRefusedByOwnDriver", shedrun.DriverLLM, shedrun.DriverLLM, false, true, "no bootstrap verb"},
-		{"OwnDriverUnknownRefused", "rust", shedrun.DriverGo, false, true, ""},
-		{"ChildDriverUnknownRefused", shedrun.DriverGo, "rust", false, true, ""},
+		{name: "OwnDriverLLMRefused", driverFlag: shedrun.DriverLLM, childDriverFlag: shedrun.DriverGo, wantErr: true, wantSubstr: "no bootstrap verb"},
+		{name: "BothLLMRefusedByOwnDriver", driverFlag: shedrun.DriverLLM, childDriverFlag: shedrun.DriverLLM, wantErr: true, wantSubstr: "no bootstrap verb"},
+		{name: "OwnDriverUnknownRefused", driverFlag: "rust", childDriverFlag: shedrun.DriverGo, wantErr: true},
+		{name: "ChildDriverUnknownRefused", driverFlag: shedrun.DriverGo, childDriverFlag: "rust", wantErr: true},
+		{name: "ChildDriverUnknownOnASeededRunRefused", childDriverFlag: "bogus", seeded: true, wantErr: true, wantSubstr: `unknown driver "bogus"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(agentname.StrandNameEnv, tt.strandName)
 			loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "code", AnchorRel: "."}
 			c := &battenCLI{driverFlag: tt.driverFlag, childDriverFlag: tt.childDriverFlag, childDriverFlagSet: !tt.childUntyped}
+			if tt.seeded {
+				if err := shedrun.WriteSeed(loc, "some-slug", shedrun.Seed{Recipe: shedrun.RecipeBatten, Driver: shedrun.DriverGo}); err != nil {
+					t.Fatalf("shedrun.WriteSeed = %v; want nil", err)
+				}
+			}
+			verb := tt.verb
+			if verb == "" {
+				verb = "run"
+			}
 
-			err := c.armSeed(loc, "some-slug", "run")
+			err := c.armSeed(loc, "some-slug", verb)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("armSeed(driver=%q, childDriver=%q) error = %v; want error = %v", tt.driverFlag, tt.childDriverFlag, err, tt.wantErr)
 			}
@@ -120,6 +97,19 @@ func TestArmSeed_DriverFlagMatrix(t *testing.T) {
 			seed, found, readErr := shedrun.ReadSeed(loc, "some-slug")
 			if readErr != nil || !found {
 				t.Fatalf("ReadSeed after armSeed = (found=%v, err=%v); want (true, nil)", found, readErr)
+			}
+			if seed.Recipe != shedrun.RecipeBatten || seed.Driver != shedrun.DriverGo {
+				t.Errorf("seed recipe, driver = %q, %q; want %q, %q", seed.Recipe, seed.Driver, shedrun.RecipeBatten, shedrun.DriverGo)
+			}
+			if _, present := seed.Params["slug"]; present {
+				t.Errorf("seed.Params carries %q; the run-id is the slug and nothing reads a copy", "slug")
+			}
+			records := listRunRecords(t, loc, "some-slug")
+			if verb == "run" && (len(records) != 1 || records[0].Role != runproc.RoleBatten || records[0].PID != os.Getpid()) {
+				t.Errorf("run records = %+v; want one batten record of the test's pid", records)
+			}
+			if verb == "step" && len(records) != 0 {
+				t.Errorf("step records = %+v; want none", records)
 			}
 			got, present := seed.Params["child_driver"]
 			if tt.childUntyped {
@@ -151,21 +141,6 @@ func TestCommand_GroupGuard_NoGitRepoNeeded(t *testing.T) {
 	if exitCode != 0 {
 		t.Errorf("ExecuteIn(%q, no args) = %d; want 0", dir, exitCode)
 	}
-}
-
-// TestCommand_HelpCarriesNoTeardownGotoExample asserts no help example shows the forward move to Worktree-Teardown.
-func TestCommand_HelpCarriesNoTeardownGotoExample(t *testing.T) {
-	tiergate.Require(t, 0)
-	var walk func(cmd *cobra.Command)
-	walk = func(cmd *cobra.Command) {
-		if strings.Contains(cmd.Long, "--to Worktree-Teardown") {
-			t.Errorf("%q help carries a --to Worktree-Teardown example", cmd.CommandPath())
-		}
-		for _, sub := range cmd.Commands() {
-			walk(sub)
-		}
-	}
-	walk(Command())
 }
 
 // TestStartFirstPass covers the detached first pass over a hand-populated receiver.

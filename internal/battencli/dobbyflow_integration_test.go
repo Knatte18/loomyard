@@ -16,15 +16,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
-	"github.com/Knatte18/loomyard/internal/loomengine"
-	"github.com/Knatte18/loomyard/internal/loomshed"
-	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/runfsm"
@@ -65,80 +61,6 @@ func TestDobby_ReadsEveryRunStateTheHubHoldsOverOneHub(t *testing.T) {
 	t.Run("HubSlotsCountsTheOtherDobbiesRuns", func(t *testing.T) { dobbyFlowHubSlotRows(t, h) })
 	t.Run("DobbyRunsReadsWhatAParkedRunsSlotRestsOn", func(t *testing.T) { dobbyFlowParkedSlotRounds(t, h) })
 	t.Run("DobbyOrphansListsOnlyAPairNoBoardEntryAndNoRunDirectoryNames", func(t *testing.T) { dobbyFlowOrphanRows(t, h) })
-}
-
-// dobbyFlowWriteRun writes the seed of a batten run of slug and its status in the prime.
-func dobbyFlowWriteRun(t *testing.T, h *hubforge.Hub, slug, status string) {
-	t.Helper()
-	writeTestFile(t, shedrun.SeedFile(h.Location, slug), `{"recipe":"batten","driver":"go"}`)
-	writeTestFile(t, shedrun.StatusFile(h.Location, slug), status)
-}
-
-// dobbyFlowPair resolves the pair of slug in h.
-func dobbyFlowPair(t *testing.T, h *hubforge.Hub, slug string) *lymcwd.Location {
-	t.Helper()
-	pair, err := lymcwd.NamedWorktree(h.Path, slug)
-	if err != nil {
-		t.Fatalf("resolve the pair of %q: %v", slug, err)
-	}
-	return pair
-}
-
-// dobbyFlowWriteHandOverMark writes this machine's hand-over mark of slug, as another machine's hand-over leaves it.
-func dobbyFlowWriteHandOverMark(t *testing.T, h *hubforge.Hub, slug string) {
-	t.Helper()
-	mark := fabriclayout.HandOverMark{Machine: "other-machine", At: "2026-11-15T09:00:00Z", Written: time.Date(2026, 11, 15, 9, 5, 0, 0, time.UTC)}
-	if err := fabricengine.WriteHandOverMark(h.Path, slug, mark); err != nil {
-		t.Fatalf("write the hand-over mark: %v", err)
-	}
-}
-
-// dobbyFlowForgetRunAtCleanup registers the removal of every record of slug's run that a reading of it leaves behind:
-// the prime's run directory and scratch directory, the hand-over mark,
-// and the pair's child status, wait record and batten-watched marker.
-// It runs after the locks the test holds are released, as the test registers it before taking them.
-func dobbyFlowForgetRunAtCleanup(t *testing.T, h *hubforge.Hub, slug string) {
-	t.Helper()
-	pair := dobbyFlowPair(t, h, slug)
-	waitRecord := shedrun.DriveWaitRecord(pair, shedrun.SelfRunID)
-	t.Cleanup(func() {
-		for _, path := range []string{
-			shedrun.RunDir(h.Location, slug), shedrun.ScratchDir(h.Location, slug),
-			shedrun.StatusFile(pair, shedrun.SelfRunID), waitRecord, waitRecord + ".lock",
-			shedrun.BattenWatchedMarker(pair, shedrun.SelfRunID),
-		} {
-			if err := os.RemoveAll(path); err != nil {
-				t.Errorf("RemoveAll(%q) = %v; want nil", path, err)
-			}
-		}
-		if err := fabricengine.DropHandOverMark(h.Path, slug); err != nil {
-			t.Errorf("DropHandOverMark(%q) = %v; want nil", slug, err)
-		}
-	})
-}
-
-// dobbyFlowSetPark commits the park mark of the pair at parked, or clears it with an empty parked.
-func dobbyFlowSetPark(t *testing.T, pair *lymcwd.Location, parked string) {
-	t.Helper()
-	err := loomshed.UpdatePlanAhead(loomengine.PlanAheadRecordPath(pair), loomengine.PlanAheadRecordLockPath(pair),
-		func(record loomshed.PlanAheadRecord, _ bool) (loomshed.PlanAheadRecord, error) {
-			record.Parked = parked
-			return record, nil
-		})
-	if err != nil {
-		t.Fatalf("write the park mark %q: %v", parked, err)
-	}
-	rels := []string{loomengine.PlanAheadRecordRel()}
-	if _, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), pair, rels, "test: set the park of the run", fabricengine.EnvSyncOptions()); err != nil {
-		t.Fatalf("commit the park mark %q: %v", parked, err)
-	}
-}
-
-// dobbyFlowParkAtCleanup commits the park mark of the pair now and registers the commit that clears it.
-func dobbyFlowParkAtCleanup(t *testing.T, pair *lymcwd.Location) {
-	t.Helper()
-	dobbyFlowSetPark(t, pair, loomshed.NameAheadAwait)
-	t.Cleanup(func() { dobbyFlowSetPark(t, pair, "") })
 }
 
 // dobbyFlowReadsRunRows reads the run alpha under each state a reading of DobbyRuns tells apart.
@@ -462,8 +384,6 @@ func dobbyFlowHubSlotRows(t *testing.T, h *hubforge.Hub) {
 		entries string
 		// primeLayer, when set, is the prime's own beam.yaml, the Bolt checkout's file.
 		primeLayer string
-		// done puts the run in state done, and driverHeld holds its driver lock.
-		done, driverHeld bool
 		// parked commits a park mark in the run's pair, and childDriverHeld holds the pair's driver lock.
 		parked, childDriverHeld bool
 		want                    dobbyengine.HubSlots
@@ -480,17 +400,11 @@ func dobbyFlowHubSlotRows(t *testing.T, h *hubforge.Hub) {
 			want: dobbyengine.HubSlots{MaxRuns: 8, OtherRuns: 1}},
 		{name: "TheBoltFileSetsTheCap", primeLayer: "hub_max_runs: 5\n", entries: draft,
 			want: dobbyengine.HubSlots{MaxRuns: 5, OtherRuns: 1}},
-		{name: "ADoneRunHoldingItsDriverLockCounts", done: true, driverHeld: true, entries: draft,
-			want: dobbyengine.HubSlots{MaxRuns: 8, OtherRuns: 1}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dobbyFlowForgetRunAtCleanup(t, h, "alpha")
-			status := dobbyFlowRunningStatus
-			if tt.done {
-				status = `{"state":"done","current_producer":"Land"}`
-			}
-			dobbyFlowWriteRun(t, h, "alpha", status)
+			dobbyFlowWriteRun(t, h, "alpha", dobbyFlowRunningStatus)
 			if tt.primeLayer != "" {
 				layerPath := configengine.ConfigFile(h.BoardDir(), "beam")
 				seeded, err := os.ReadFile(layerPath)
@@ -509,9 +423,6 @@ func dobbyFlowHubSlotRows(t *testing.T, h *hubforge.Hub) {
 			}
 			if tt.childDriverHeld {
 				holdLock(t, shedrun.DriverLock(pair, shedrun.SelfRunID))
-			}
-			if tt.driverHeld {
-				holdLock(t, shedrun.DriverLock(h.Location, "alpha"))
 			}
 
 			got, err := HubSlots(h.Location, dobbyengine.Geometry{BoardDir: h.BoardDir(), Slug: "a-beam"}, NewDobbyParents(h.Location))

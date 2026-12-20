@@ -15,41 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// landStep is one scripted answer of the fake CanLand seam.
-type landStep struct {
-	reading LandReading
-	err     error
-}
-
-// landHarness is a pass harness over the beam b with scripted CanLand answers and a fake Land seam.
-type landHarness struct {
-	*passHarness
-	// reads counts the CanLand calls and lands the Land calls.
-	reads, lands int
-	// landed lists the beam of each Land call.
-	landed []string
-	// refusal is what the fake Land seam returns.
-	refusal error
-}
-
-// newLandHarness returns a landHarness whose CanLand answers follow script in order, then repeat its last step.
-func newLandHarness(t *testing.T, script ...landStep) *landHarness {
-	t.Helper()
-	h := &landHarness{passHarness: newPassHarness(t)}
-	h.d.geom.Slug = "b"
-	h.d.deps.CanLand = func(string) (LandReading, error) {
-		step := script[min(h.reads, len(script)-1)]
-		h.reads++
-		return step.reading, step.err
-	}
-	h.d.deps.Land = func(slug string) error {
-		h.lands++
-		h.landed = append(h.landed, slug)
-		return h.refusal
-	}
-	return h
-}
-
 func TestLandBeam(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

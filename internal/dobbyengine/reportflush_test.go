@@ -5,9 +5,6 @@
 package dobbyengine
 
 import (
-	"context"
-	"errors"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -17,88 +14,11 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubevents"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // reportCommit is the landing commit of every landed run the report tests list.
 const reportCommit = "0123456789abcdef0123456789abcdef01234567"
-
-// reportHarness is a pass harness wired for the batched report, with what its seams were asked.
-type reportHarness struct {
-	*passHarness
-	boltDir string
-	// batched is the dobby's beam.orch_wake_batched.
-	batched string
-	// failPosts is how many report posts fail before one succeeds; mails are the posted ones and posts every attempt.
-	failPosts int
-	mails     []string
-	posts     int
-	// failAppends makes every append to the event record fail.
-	failAppends bool
-}
-
-// newReportHarness returns the prime's dobby, its events going to a record in a fresh Bolt checkout.
-// The board holds running tasks a, b and c under the prime and other under beam-x.
-func newReportHarness(t *testing.T) *reportHarness {
-	t.Helper()
-	h := &reportHarness{passHarness: newPassHarness(t), boltDir: t.TempDir(), batched: "landing,lym-settle"}
-	h.d.geom.BoardDir = h.boltDir
-	h.d.geom.ReportMarkPath = filepath.Join(t.TempDir(), lymdirs.ReportMarkName)
-	stamps := 0
-	recorder := hubevents.Recorder{BoltDir: h.boltDir, SkipGit: true, Machine: "neve", RetentionDays: 14, Now: func() time.Time {
-		// Each append is a millisecond after the one before it, so the record's order is the order of the appends.
-		stamps++
-		return h.clock.now().Add(time.Duration(stamps) * time.Millisecond)
-	}}
-	h.d.deps.RecordEvents = func(drafts ...hubevents.Draft) error {
-		if h.failAppends {
-			return errors.New("the board lock is held")
-		}
-		for i := range drafts {
-			drafts[i].Actor = "ly:DOBBY"
-		}
-		return recorder.Append(drafts...)
-	}
-	h.d.deps.LandNotice = func(string) (bool, error) { return true, nil }
-	h.d.deps.LoadConfig = func() (Config, error) {
-		return Config{MaxRuns: h.fake.maxRuns, OrchWakeBatched: h.batched, ReportBatchMin: 60}, nil
-	}
-	h.d.deps.Report = ReportDeps{
-		Post: func(_ context.Context, mail string) error {
-			h.posts++
-			if h.posts <= h.failPosts {
-				return errors.New("no orch strand is recorded")
-			}
-			h.mails = append(h.mails, mail)
-			return nil
-		},
-	}
-	running := "running · Run-Shed"
-	for slug, parent := range map[string]string{"a": "prime", "b": "prime", "c": "prime", "other": "beam-x"} {
-		h.fake.tasks = append(h.fake.tasks, TaskView{Slug: slug, Kind: "task", Status: &running, BoardParent: parent})
-	}
-	return h
-}
-
-// landTwo runs one tick with runs a and b ahead of Land and one with both past it, each as past builds it.
-func (h *reportHarness) landTwo(past func(slug string) RunView) {
-	h.t.Helper()
-	h.fake.runs = []RunView{reportRunAhead("a"), reportRunAhead("b")}
-	h.tick(false)
-	h.fake.runs = []RunView{past("a"), past("b")}
-	h.tick(false)
-}
-
-// mailLines returns the event lines of each posted mail, without its head line.
-func (h *reportHarness) mailLines() [][]string {
-	var mails [][]string
-	for _, mail := range h.mails {
-		lines := strings.Split(mail, "\n")
-		mails = append(mails, lines[1:])
-	}
-	return mails
-}
 
 func reportRunAhead(slug string) RunView {
 	return RunView{Slug: slug, State: runStateRunning, Producer: producerRunShed}

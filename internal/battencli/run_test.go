@@ -14,164 +14,19 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/battenshed"
-	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lock"
-	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/shedbuild"
 	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/shedrecipe"
-	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// holdNothing is a battenshed.HoldPrimeLock for a test that calls the Worktree-Create closure directly.
-// That test runs outside the row that owns the prime lock, so holdNothing takes no lock.
-func holdNothing() (func(), error) { return func() {}, nil }
-
-// countingHold is a battenshed.HoldPrimeLock for a test that asserts where the Worktree-Create closure takes the prime lock.
-// It counts takes and releases, and fails every take with err when err is set.
-type countingHold struct {
-	takes    int
-	releases int
-	err      error
-}
-
-// hold takes the lock, counting the take, and returns a release that counts itself.
-func (h *countingHold) hold() (func(), error) {
-	h.takes++
-	if h.err != nil {
-		return nil, h.err
-	}
-	return func() { h.releases++ }, nil
-}
-
-// newFakeReceiver builds a *battenCLI whose Env is filled entirely with fakes that perform no real I/O.
-// It is rooted in a fresh t.TempDir().
-// shutdown, when non-nil, replaces the default no-op Teardown.Shutdown closure.
-func newFakeReceiver(t *testing.T, shutdown func(ctx context.Context) (string, error)) *battenCLI {
-	t.Helper()
-	dir := t.TempDir()
-
-	c := &battenCLI{
-		location: &lymcwd.Location{RepoName: "example", HubPath: dir, WorktreeName: "hub-repo", AnchorRel: "."},
-		slug:     "some-slug",
-	}
-	// The driver reads fabric's push timing, so the fake hub keeps a fabric config in its Bolt checkout.
-	// A config load takes that checkout as its base layer once the directory exists, which a pause record alone brings about.
-	boltDir := fabriclayout.BoltDir(c.location.HubPath)
-	if err := os.MkdirAll(configengine.ConfigDir(boltDir), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(configengine.ConfigFile(boltDir, "fabric"), []byte(fabricengine.ConfigTemplate()), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	// The fake receiver has no git pair, so the run's records commit through stubs that find nothing to commit.
-	c.recordsDeps = func() commitStatusDeps {
-		return commitStatusDeps{
-			MergeActive: func() (bool, error) { return false, nil },
-			Commit:      func(string) (bool, error) { return false, nil },
-			StartPush:   func() bool { return false },
-		}
-	}
-	c.shedPaths = shedbuild.ShedPaths{
-		StatusPath:     filepath.Join(dir, "status.json"),
-		LockPath:       filepath.Join(dir, "run.lock"),
-		StatusLockPath: filepath.Join(dir, "status.json.lock"),
-	}
-
-	if shutdown == nil {
-		shutdown = func(ctx context.Context) (string, error) { return "", nil }
-	}
-	// Run-Shed's check stats the child's status file, so the fake child keeps one.
-	if err := os.WriteFile(filepath.Join(dir, "loom-status.json"), []byte("{}"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	c.env = shedrecipe.Env{
-		Slug:       c.slug,
-		ScratchDir: dir,
-		PrimeLock: battenshed.PrimeLock{
-			Path: filepath.Join(dir, "prime.lock"),
-			Acquire: func() (func() error, bool, error) {
-				return func() error { return nil }, true, nil
-			},
-		},
-		CreateWorktree: func(context.Context, battenshed.HoldPrimeLock) error { return nil },
-		Teardown: battenshed.TeardownDeps{
-			Shutdown: shutdown,
-			Remove:   func(ctx context.Context) error { return nil },
-		},
-		InnerRun: battenshed.InnerRunDeps{
-			Spawn: func(ctx context.Context) error { return nil },
-			ResolveStatus: func() (string, string, error) {
-				return filepath.Join(dir, "loom-status.json"), filepath.Join(dir, "loom-status.json.lock"), nil
-			},
-			ReadStatus: func(statusPath, statusLockPath string) (shedengine.Status, bool, error) {
-				return shedengine.Status{State: shedengine.StateDone}, true, nil
-			},
-			ReadDecision: func() (battenshed.ChildDecision, bool, error) {
-				return battenshed.ChildDecision{}, false, nil
-			},
-			DriverAlive: func(context.Context) (bool, error) { return false, nil },
-		},
-		// SeedChild is filled with trivial no-op fakes that no case in this file invokes.
-		// Every case resumes from a status file already past Worktree-Create.
-		// The fakes keep the recipe registry's non-nil-field validation from refusing before the verb body runs.
-		SeedChild: battenshed.SeedChildDeps{
-			ReadBoardType:      func(ctx context.Context) (string, error) { return "", nil },
-			ChildDriver:        func(string) (string, error) { return "", nil },
-			ReadRunSettings:    func(ctx context.Context) (battenshed.RunSettings, error) { return battenshed.RunSettings{}, nil },
-			PrepareRunSettings: func(settings battenshed.RunSettings) (map[string][]byte, error) { return nil, nil },
-			LayLocalOverride: func(context.Context, string, []byte, [][]byte) ([]byte, []byte, bool, error) {
-				return nil, nil, false, nil
-			},
-			WriteLocalOverride:   func(ctx context.Context, module string, document []byte) error { return nil },
-			RemoveLocalOverrides: func(ctx context.Context, modules []string) ([]string, error) { return nil, nil },
-			WriteSeed:            func(ctx context.Context, recipe, driver string) error { return nil },
-			CommitSeed:           func(ctx context.Context) error { return nil },
-			PushSeed:             func(ctx context.Context) error { return nil },
-		},
-		// Land is filled with trivial fakes: a parent off the prime's branch skips the pull and deploy, so nothing is read.
-		Land: battenshed.LandDeps{
-			ChildLanded:  func() (bool, error) { return true, nil },
-			ParentBranch: func() (string, error) { return "feature", nil },
-			PrimeBranch:  func() (string, error) { return "main", nil },
-			PrimeDirty:   func() ([]string, error) { return nil, nil },
-			Pull:         func(ctx context.Context) (string, error) { return "", nil },
-			Landing:      func() (battenshed.LandingSettings, error) { return battenshed.LandingSettings{}, nil },
-			RunDeploy: func(context.Context, string, string, time.Duration) (battenshed.DeployResult, error) {
-				return battenshed.DeployResult{}, nil
-			},
-			PruneBoard:     func() error { return nil },
-			PauseRequested: func() (bool, error) { return false, nil },
-			LandLock: battenshed.PrimeLock{
-				Path: filepath.Join(dir, "land.lock"),
-				Acquire: func() (func() error, bool, error) {
-					return func() error { return nil }, true, nil
-				},
-			},
-		},
-	}
-	c.env.Setting = func(module, key string) (any, error) { return false, nil }
-	c.env.ExecutableSetting = func(module, key string) (any, error) { return "", nil }
-	c.env.SettingKnown = func(module, key string) error { return nil }
-	c.env.Resume = "lym batten run some-slug"
-	c.untilStop = inProcessUntilStop(t, c)
-	return c
-}
 
 // stopEnvelope renders the --until-stop envelope of a step that ended with the run in state at producer;
 // it reports historyLength as the history length of the loop.
@@ -213,23 +68,6 @@ func inProcessUntilStop(t *testing.T, c *battenCLI) func(ctx context.Context, at
 	}
 }
 
-// runCommand returns the run verb as "lym batten run" mounts it:
-// the shedverbs run command with its body replaced by driveRun.
-func runCommand(c *battenCLI) *cobra.Command {
-	cmd := battenVerbCommand(c, "run")
-	cmd.RunE = func(cmd *cobra.Command, _ []string) error { return c.driveRun(cmd) }
-	return cmd
-}
-
-// writeStatus writes st as c's status file without taking its lock.
-// The test owns the file before any verb runs, so no lock is needed.
-func writeStatus(t *testing.T, c *battenCLI, st shedengine.Status) {
-	t.Helper()
-	if err := state.WriteJSON(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, st); err != nil {
-		t.Fatalf("writeStatus: %v", err)
-	}
-}
-
 // TestRunCmd_ResumeDispositions covers resuming a run in each state.
 // A run in StateRunning, StateBlocked, StateFailed or StatePaused resumes silently from its persisted current producer.
 // An absent status file is a fresh start, not a refusal:
@@ -243,9 +81,6 @@ func writeStatus(t *testing.T, c *battenCLI, st shedengine.Status) {
 // a reconcile error refuses with the error and the re-run.
 // An absent status file never runs the reconcile.
 // Over a fake catch-up, which runs before the reconcile:
-// an unreachable origin refuses with the origin-wait exit and the re-run;
-// a registration refusal passes its way forward with the refused-catch-up exit;
-// any other failure names its error and the re-run with the same exit;
 // a run handed over exits owned elsewhere;
 // a clean catch-up goes on to the reconcile.
 // Over fake owner seams:
@@ -254,6 +89,10 @@ func writeStatus(t *testing.T, c *battenCLI, st shedengine.Status) {
 // an unreachable origin reads the local board and writes nothing;
 // a hub with no prime owner has this machine claim it;
 // a status still at Worktree-Create with no pair runs the start check and no reconcile.
+// A resume at Worktree-Teardown whose pair is gone runs no reconcile.
+// It resumes when the local board shows the run owned here or unowned.
+// Otherwise it refuses naming the owner and the adopt, with no wait for origin.
+// With its pair present it runs the reconcile.
 func TestRunCmd_ResumeDispositions(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -294,7 +133,33 @@ func TestRunCmd_ResumeDispositions(t *testing.T) {
 		// catchUp, when set, is the receiver's catch-up seam, and wantCatchUps counts its calls.
 		catchUp      func() (dobbyengine.CatchUpReport, error)
 		wantCatchUps int
+		// pairPresent creates the task worktree before the call.
+		pairPresent bool
+		// wantAbsent, when set, is a text the refusal never carries.
+		wantAbsent string
 	}{
+		{
+			name: "teardown_with_the_pair_gone_owned_here_resumes_with_no_reconcile", state: shedengine.StateRunning,
+			producer: battenrecipe.NameWorktreeTeardown, wantOutcome: "done",
+			owner: owning(fakeOwners{machine: "here", owners: ownedBy("here", "here", true)}),
+		},
+		{
+			name: "teardown_with_the_pair_gone_and_unowned_resumes_with_no_reconcile", state: shedengine.StateRunning,
+			producer: battenrecipe.NameWorktreeTeardown, wantOutcome: "done",
+			owner: owning(fakeOwners{machine: "here", owners: ownedBy("here", "", true)}),
+		},
+		{
+			name: "teardown_with_the_pair_gone_owned_elsewhere_refuses_naming_the_adopt", state: shedengine.StateRunning,
+			producer: battenrecipe.NameWorktreeTeardown, wantExit: dobbyengine.PassExitOwnedElsewhere,
+			owner:      owning(fakeOwners{machine: "here", owners: ownedBy("here", "there", true)}),
+			wantErrors: []string{"there", "`lym adopt some-beam`"},
+			wantAbsent: "once origin answers",
+		},
+		{
+			name: "teardown_with_the_pair_present_runs_the_reconcile", state: shedengine.StateRunning,
+			producer: battenrecipe.NameWorktreeTeardown, wantOutcome: "done", wantReconcile: 1, pairPresent: true,
+			owner: owning(fakeOwners{machine: "here", owners: ownedBy("here", "here", true)}),
+		},
 		{name: "running", state: shedengine.StateRunning, wantOutcome: "done", wantReconcile: 1},
 		{name: "yield", state: shedengine.StateRunning, producer: battenrecipe.NameRunShed, wantOutcome: "yielded", wantReconcile: 1, yieldReason: "holding for the child's spawn"},
 		{name: "blocked", state: shedengine.StateBlocked, wantOutcome: "done", wantReconcile: 1},
@@ -324,30 +189,6 @@ func TestRunCmd_ResumeDispositions(t *testing.T) {
 		{
 			name: "reconcile_unreachable", state: shedengine.StateRunning, wantOutcome: "done", wantReconcile: 1,
 			report: fabriclayout.OriginReport{Unreachable: true},
-		},
-		{
-			name: "catch_up_unreachable_refuses_before_the_reconcile", state: shedengine.StateRunning,
-			catchUp: func() (dobbyengine.CatchUpReport, error) {
-				return dobbyengine.CatchUpReport{}, dobbyengine.ErrOriginUnreachable
-			},
-			wantCatchUps: 1, wantExit: dobbyengine.PassExitOriginWait,
-			wantErrors: []string{"origin is unreachable, so the catch-up acted on no run", "run lym batten run " + slug + " again once origin answers"},
-		},
-		{
-			name: "catch_up_registration_refusal_passes_its_way_forward", state: shedengine.StateRunning,
-			catchUp: func() (dobbyengine.CatchUpReport, error) {
-				return dobbyengine.CatchUpReport{}, &boardengine.RegistrationError{Reason: "the name is taken", WayForward: "rename this machine"}
-			},
-			wantCatchUps: 1, wantExit: dobbyengine.PassExitCatchUpRefused,
-			wantErrors: []string{"machine registration refused: the name is taken", "way forward: rename this machine"},
-		},
-		{
-			name: "catch_up_failure_names_its_error_and_the_re_run", state: shedengine.StateRunning,
-			catchUp: func() (dobbyengine.CatchUpReport, error) {
-				return dobbyengine.CatchUpReport{}, errors.New("push refused")
-			},
-			wantCatchUps: 1, wantExit: dobbyengine.PassExitCatchUpRefused,
-			wantErrors: []string{"push refused", "fix the cause it names, then run lym batten run " + slug + " again"},
 		},
 		{
 			name: "catch_up_that_handed_the_run_over_exits_owned_elsewhere", state: shedengine.StateRunning,
@@ -423,6 +264,18 @@ func TestRunCmd_ResumeDispositions(t *testing.T) {
 			t.Parallel()
 
 			c := newFakeReceiver(t, nil)
+			if tt.pairPresent {
+				// A directory whose .git holds HEAD, objects and refs is a worktree root to lymcwd.ResolveWorktree.
+				gitDir := filepath.Join(fabricengine.WorktreePath(c.location, c.slug), ".git")
+				for _, sub := range []string{"objects", "refs"} {
+					if err := os.MkdirAll(filepath.Join(gitDir, sub), 0o755); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if tt.owner != nil {
 				fake := tt.owner()
 				c.owner = fake.seams()
@@ -506,6 +359,9 @@ func TestRunCmd_ResumeDispositions(t *testing.T) {
 						t.Errorf("run(%s) output = %q; want it to carry %q", tt.name, out.String(), want)
 					}
 				}
+				if tt.wantAbsent != "" && strings.Contains(out.String(), tt.wantAbsent) {
+					t.Errorf("run(%s) output = %q; want it to never carry %q", tt.name, out.String(), tt.wantAbsent)
+				}
 				return
 			}
 			if exitCode != 0 {
@@ -544,37 +400,6 @@ func TestRunCmd_ResumeDispositions(t *testing.T) {
 				t.Errorf("envelope[\"history_length\"] = %v; want %d (the run's own persisted history length)", gotLen, len(st.History))
 			}
 		})
-	}
-}
-
-// TestRunCmd_StateDoneRefusesNamingTheRunDir asserts that a StateDone slug refuses instead of re-running.
-// The refusal names the durable run directory to delete, the one that holds the status file it gates on.
-// The ephemeral scratch directory is never named.
-func TestRunCmd_StateDoneRefusesNamingTheRunDir(t *testing.T) {
-	tiergate.Require(t, 0)
-	c := newFakeReceiver(t, nil)
-	writeStatus(t, c, shedengine.Status{
-		CurrentProducer: battenrecipe.NameWorktreeTeardown,
-		State:           shedengine.StateDone,
-	})
-
-	var out bytes.Buffer
-	exitCode := clihelp.Execute(runCommand(c), &out, []string{c.slug})
-
-	if exitCode != 1 {
-		t.Fatalf("run() exit code = %d; want 1; output: %s", exitCode, out.String())
-	}
-	wantDir := shedrun.RunDir(c.location, c.slug)
-	if !strings.Contains(out.String(), wantDir) {
-		t.Errorf("run() output = %q; want it to name the durable run directory %q", out.String(), wantDir)
-	}
-	if strings.Contains(out.String(), BattenDir(c.location, c.slug)) {
-		t.Errorf("run() output = %q; names the ephemeral scratch directory, which is not the gate", out.String())
-	}
-	// The abandon remedy names the run directory and the task branch the torn-down pair left:
-	// locally and on the remote.
-	if !strings.Contains(out.String(), "locally and on the remote") {
-		t.Errorf("run() output = %q; want the remedy to name the leftover task branch, locally and on the remote", out.String())
 	}
 }
 
@@ -687,104 +512,6 @@ func TestRunCmd_AbandonedSessionKey(t *testing.T) {
 				t.Errorf("envelope has abandonedSession key = %v; want %v; envelope: %v", hasKey, tt.wantKey, envelope)
 			}
 		})
-	}
-}
-
-// TestPauseCmd_AbsentFileRefuses asserts pause refuses a slug whose directory exists but holds no status.json.
-// The directory must exist because pause reaches state.UpdateJSON directly.
-func TestPauseCmd_AbsentFileRefuses(t *testing.T) {
-	tiergate.Require(t, 0)
-	c := newFakeReceiver(t, nil)
-
-	var out bytes.Buffer
-	exitCode := clihelp.Execute(battenVerbCommand(c, "pause"), &out, []string{c.slug})
-	if exitCode != 1 {
-		t.Fatalf("pause() exit code = %d; want 1; output: %s", exitCode, out.String())
-	}
-	if !strings.Contains(out.String(), "there is nothing running to pause") {
-		t.Errorf("pause() output = %q; want it to name the absent-file refusal", out.String())
-	}
-	if !strings.Contains(out.String(), "lym batten run") {
-		t.Errorf("pause() output = %q; want it to name batten's own entry verb as the remedy", out.String())
-	}
-}
-
-// TestStatusAndPause_ReadADurableStatusWhoseLockDirIsAbsent pins the cold-machine shape.
-// The durable status file travelled with the pair.
-// The ephemeral lock directory is absent on a machine that never stepped the slug.
-// Both read-only verbs must answer from the file rather than open a lock in a directory nothing has created.
-func TestStatusAndPause_ReadADurableStatusWhoseLockDirIsAbsent(t *testing.T) {
-	tiergate.Require(t, 0)
-	for _, verb := range []string{"status", "pause"} {
-		t.Run(verb, func(t *testing.T) {
-			c := newFakeReceiver(t, nil)
-			writeStatus(t, c, shedengine.Status{
-				CurrentProducer: battenrecipe.NameRunShed,
-				State:           shedengine.StateRunning,
-				History:         []shedengine.HistoryEntry{},
-			})
-			c.shedPaths.StatusLockPath = filepath.Join(filepath.Dir(c.shedPaths.StatusPath), "scratch", "status.json.lock")
-
-			var out bytes.Buffer
-			exitCode := clihelp.Execute(battenVerbCommand(c, verb), &out, []string{c.slug})
-			if exitCode != 0 {
-				t.Fatalf("%s() exit code = %d; want 0; output: %s", verb, exitCode, out.String())
-			}
-			if verb == "status" && !strings.Contains(out.String(), `"found":true`) {
-				t.Errorf("status() output = %q; want the durable status reported as found", out.String())
-			}
-			if verb != "pause" {
-				return
-			}
-
-			var envelope map[string]any
-			if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
-				t.Fatalf("decode envelope: %v; output: %s", err, out.String())
-			}
-			if len(envelope) != 2 || envelope["ok"] != true || envelope["status_file"] != c.shedPaths.StatusPath {
-				t.Errorf("pause() envelope = %v; want exactly ok and status_file=%q", envelope, c.shedPaths.StatusPath)
-			}
-			st, found, err := state.ReadJSON[shedengine.Status](c.shedPaths.StatusPath, c.shedPaths.StatusLockPath)
-			if err != nil || !found {
-				t.Fatalf("read persisted status: found=%v err=%v", found, err)
-			}
-			if !st.PauseRequested {
-				t.Error("PauseRequested = false after pause(); want true")
-			}
-		})
-	}
-}
-
-// TestStatusCmd_WatchOverAbsentFileExitsImmediately asserts --watch over a slug with no status.json exits at once.
-// It returns the found: false envelope before --watch is read.
-// The slug's directory must exist for the disposition to be reachable; newFakeReceiver's t.TempDir() supplies it.
-func TestStatusCmd_WatchOverAbsentFileExitsImmediately(t *testing.T) {
-	tiergate.Require(t, 0)
-	c := newFakeReceiver(t, nil)
-
-	// status exposes --watch and --interval, the two flags shedverbs' generic status body itself reads.
-	statusCmd := battenVerbCommand(c, "status")
-	for _, flag := range []string{"watch", "interval"} {
-		if statusCmd.Flags().Lookup(flag) == nil {
-			t.Errorf("status command is missing the --%s flag", flag)
-		}
-	}
-
-	var out bytes.Buffer
-	exitCode := clihelp.Execute(battenVerbCommand(c, "status"), &out, []string{"--watch", c.slug})
-	if exitCode != 0 {
-		t.Fatalf("status(--watch) exit code = %d; want 0; output: %s", exitCode, out.String())
-	}
-
-	var envelope map[string]any
-	if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
-		t.Fatalf("decode envelope: %v; output: %s", err, out.String())
-	}
-	if envelope["found"] != false {
-		t.Errorf(`status(--watch) envelope["found"] = %v; want false`, envelope["found"])
-	}
-	if envelope["status_path"] != c.shedPaths.StatusPath {
-		t.Errorf(`status(--watch) envelope["status_path"] = %v; want %q`, envelope["status_path"], c.shedPaths.StatusPath)
 	}
 }
 

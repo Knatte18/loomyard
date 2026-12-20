@@ -15,7 +15,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/boardengine"
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/runproc"
@@ -463,26 +462,6 @@ func TestStartGuard_Refuse(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-// writeBoardHub writes the board of the hub at location: board.json holding boardJSON.
-// It also writes the Bolt checkout's board config, which names defaultRecipe when that is not empty.
-func writeBoardHub(t *testing.T, location *lymcwd.Location, defaultRecipe, boardJSON string) {
-	t.Helper()
-	boltDir := fabriclayout.BoltDir(location.HubPath)
-	if err := os.MkdirAll(configengine.ConfigDir(boltDir), 0o755); err != nil {
-		t.Fatalf("create the config directory: %v", err)
-	}
-	config := "readme: Home.md\n"
-	if defaultRecipe != "" {
-		config = "default_recipe: " + defaultRecipe + "\n"
-	}
-	if err := os.WriteFile(configengine.ConfigFile(boltDir, "board"), []byte(config), 0o644); err != nil {
-		t.Fatalf("write the board config: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(fabriclayout.BoardDir(location.HubPath), "board.json"), []byte(boardJSON), 0o644); err != nil {
-		t.Fatalf("write board.json: %v", err)
 	}
 }
 

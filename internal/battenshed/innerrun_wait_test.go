@@ -14,21 +14,9 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// waitChild is a fake child whose status the test rewrites between passes.
-type waitChild struct {
-	current shedengine.Status
-	reads   int
-}
-
-func (c *waitChild) read(string, string) (shedengine.Status, bool, error) {
-	c.reads++
-	return c.current, true, nil
-}
 
 // TestInnerRun_WaitEndsOnlyOnAnEvent drives a running child through the events that end a pass.
 // It also covers the writes the pass must notice.
@@ -262,64 +250,4 @@ func TestInnerRun_RecordsWhetherItHoldsTheWatchedMarker(t *testing.T) {
 			t.Error("recorded held = true with no seam; want false")
 		}
 	})
-}
-
-// TestInnerRun_SpawnHoldYields asserts that a pass at Run-Shed under a covering pause yields at once.
-// It reports the pause reason and spawns nothing.
-// A pause lifted between two Calls lets the second Call spawn.
-func TestInnerRun_SpawnHoldYields(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	covering := pauserecord.Coverage{Covered: true, Entry: pauserecord.Entry{Scope: pauserecord.ScopeHub, PausedAt: time.Date(2026, 1, 1, 11, 0, 0, 0, time.UTC)}}
-	running := shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Plan-Review"}
-
-	tests := []struct {
-		name string
-		// covered is the pause record's reading at each Call, the last one holding once exhausted.
-		covered []bool
-		// wantSpawns is the number of spawns after each Call.
-		wantSpawns []int
-		// wantReason is the prefix of the reason file after the last Call; empty skips the check.
-		wantReason string
-	}{
-		{name: "a covered absent-status child yields at once with the pause reason and no spawn", covered: []bool{true}, wantSpawns: []int{0}, wantReason: "held by the pause of hub since 2026-01-01T11:00:00Z"},
-		{name: "a pause lifted between two Calls spawns once at the second", covered: []bool{true, false}, wantSpawns: []int{0, 1}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			clock := &fakeClock{}
-			// The child has no status until the spawn, so every Call meets the spawn hold first.
-			spawned := false
-			_, spawns, deps := newInnerRunDeps(t, nil, nil, []statusResult{{found: false}}, clock)
-			deps.Spawn = func(context.Context) error { *spawns++; spawned = true; return nil }
-			deps.ReadStatus = func(string, string) (shedengine.Status, bool, error) { return running, spawned, nil }
-			call := 0
-			deps.Pause = func() (pauserecord.Coverage, error) {
-				if tt.covered[min(call, len(tt.covered)-1)] {
-					return covering, nil
-				}
-				return pauserecord.Coverage{}, nil
-			}
-			scratchDir := t.TempDir()
-			producer := NewInnerRun("innerrun", "myslug", deps, time.Second, scratchDir, testGrace)
-
-			for call = 0; call < len(tt.wantSpawns); call++ {
-				outcome, pointer, err := producer.Call(context.Background())
-				if err != nil || outcome != shedengine.Yield || !reflect.DeepEqual(pointer, shedengine.OutputPointer{}) {
-					t.Fatalf("Call %d = %q %+v %v; want a Yield with an empty pointer", call, outcome, pointer, err)
-				}
-				if *spawns != tt.wantSpawns[call] {
-					t.Errorf("Spawn calls after Call %d = %d; want %d", call, *spawns, tt.wantSpawns[call])
-				}
-			}
-			if tt.wantReason == "" {
-				return
-			}
-			reason, err := os.ReadFile(StuckReasonFile(scratchDir, "innerrun"))
-			if err != nil || !strings.HasPrefix(string(reason), tt.wantReason) {
-				t.Errorf("reason file = %q, %v; want it to start with %q", reason, err, tt.wantReason)
-			}
-		})
-	}
 }

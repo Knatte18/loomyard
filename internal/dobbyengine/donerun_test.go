@@ -18,80 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestClearDoneRuns_WaitsForTheLandingCountOfARunWhileATidyIsInFlight(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	const slug = "beam-merge-in"
-	h := newTidyHarness(t, 5)
-	h.step()
-	var calls []string
-	h.d.deps.ClearDoneRun = func(slug string) (bool, error) {
-		calls = append(calls, slug)
-		return true, nil
-	}
-	h.d.flights = map[string]flight{}
-	h.d.listedRuns = []RunView{{Slug: slug, State: runStateDone}}
-	h.landed = []string{slug}
-	if err := UpdateState(h.d.geom.StatePath, func(s *State) error {
-		s.Tidy = &TidyState{}
-		return nil
-	}); err != nil {
-		t.Fatalf("UpdateState() = %v; want nil", err)
-	}
-
-	if err := h.d.countLandings(h.now); err != nil {
-		t.Fatalf("countLandings() = %v; want nil", err)
-	}
-	h.d.clearDoneRuns(h.now)
-	if len(calls) != 0 {
-		t.Fatalf("ClearDoneRun calls = %v; want none while the landing is uncounted", calls)
-	}
-
-	if err := UpdateState(h.d.geom.StatePath, func(s *State) error {
-		s.Tidy = nil
-		return nil
-	}); err != nil {
-		t.Fatalf("UpdateState() = %v; want nil", err)
-	}
-	if err := h.d.countLandings(h.now); err != nil {
-		t.Fatalf("countLandings() = %v; want nil", err)
-	}
-	h.d.clearDoneRuns(h.now)
-	if !slices.Equal(calls, []string{slug}) {
-		t.Errorf("ClearDoneRun calls = %v; want the one call once the landing is counted", calls)
-	}
-}
-
-func TestClearDoneRuns_LeavesARunWhosePairStandsForTheLeftoverTeardown(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	const slug = "beam-merge-in"
-	var calls []string
-	d := &daemon{
-		geom: Geometry{WorktreeName: "prime", StatePath: filepath.Join(t.TempDir(), StateFileName)},
-		deps: Deps{ClearDoneRun: func(slug string) (bool, error) {
-			calls = append(calls, slug)
-			return true, nil
-		}},
-		flights:    map[string]flight{},
-		listedRuns: []RunView{{Slug: slug, State: runStateDone, PairPresent: true}},
-	}
-	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
-
-	d.clearDoneRuns(now)
-	if len(calls) != 0 {
-		t.Fatalf("ClearDoneRun calls = %v; want none while the run's pair stands", calls)
-	}
-
-	d.listedRuns[0].PairPresent = false
-	d.clearDoneRuns(now)
-	if !slices.Equal(calls, []string{slug}) {
-		t.Errorf("ClearDoneRun calls = %v; want the one call once the pair is gone", calls)
-	}
-}
-
 func TestClearDoneRuns(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -104,6 +30,8 @@ func TestClearDoneRuns(t *testing.T) {
 		// driverLockHeld and inFlight mark a pass of the run as running.
 		driverLockHeld bool
 		inFlight       bool
+		// pairStands leaves the run's pair in place for the leftover teardown.
+		pairStands bool
 		// remembered gives the run a landing-notice memory entry.
 		remembered bool
 		// landed lists the run in the tick's landing count, and counted marks that landing counted.
@@ -126,6 +54,7 @@ func TestClearDoneRuns(t *testing.T) {
 		{name: "RunningRunIsNotCleared", state: runStateRunning},
 		{name: "DoneRunWithItsDriverLockHeldIsNotCleared", state: runStateDone, driverLockHeld: true},
 		{name: "DoneRunWithAPassInFlightIsNotCleared", state: runStateDone, inFlight: true},
+		{name: "DoneRunWhosePairStandsIsNotCleared", state: runStateDone, pairStands: true},
 		{name: "DoneRunWithALandingNoticeRememberedIsNotCleared", state: runStateDone, remembered: true},
 		{name: "DoneRunWithAnUncountedLandingIsNotCleared", state: runStateDone, landed: true},
 		{name: "DoneRunTheClearLeavesAloneKeepsItsCount", state: runStateDone, landed: true, counted: true, wantCalled: true},
@@ -149,7 +78,7 @@ func TestClearDoneRuns(t *testing.T) {
 					},
 				},
 				flights:    map[string]flight{},
-				listedRuns: []RunView{{Slug: slug, State: tt.state, DriverLockHeld: tt.driverLockHeld}, {Slug: "other", State: runStateRunning}},
+				listedRuns: []RunView{{Slug: slug, State: tt.state, DriverLockHeld: tt.driverLockHeld, PairPresent: tt.pairStands}, {Slug: "other", State: runStateRunning}},
 			}
 			if tt.inFlight {
 				d.flights[slug] = flight{}

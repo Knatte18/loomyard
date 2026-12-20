@@ -1,5 +1,5 @@
-// starts_test.go pins the start condition of a board task, a start ahead of pending dependencies among them.
-// It also pins the start step's caps, task-limit hold, refusal notices and backoff.
+// starts_test.go pins the start step: its caps, task-limit hold, refusal notices and backoff,
+// and a start ahead of pending dependencies.
 
 package dobbyengine
 
@@ -17,65 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-func TestReadyToStart(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	draft := "draft"
-	empty := ""
-	ready := TaskView{Slug: "task", Kind: "task", Status: &empty, Parent: "prime"}
-
-	tests := []struct {
-		name    string
-		mutate  func(*TaskView)
-		covered bool
-		want    bool
-	}{
-		{"EmptyStatusWithDoneDependenciesStarts", nil, false, true},
-		{"AbsentStatusStarts", func(task *TaskView) { task.Status = nil }, false, true},
-		{"DraftDoesNotStart", func(task *TaskView) { task.Status = &draft }, false, false},
-		{"OpenDependencyDoesNotStart", func(task *TaskView) { task.PendingDependencies = []string{"dep"} }, false, false},
-		{"CoveringPauseDoesNotStart", nil, true, false},
-		{"OwnedElsewhereDoesNotStart", func(task *TaskView) { task.OwnedElsewhere = true }, false, false},
-		{"AStartRefusalDoesNotStart", func(task *TaskView) { task.StartRefusal = "already completed" }, false, false},
-		{"AnAdoptHoldDoesNotStart", func(task *TaskView) { task.HeldBy = "oslo" }, false, false},
-		{"AParkDoesNotStart", func(task *TaskView) { task.Parked = "waits for a kernel" }, false, false},
-		{"AnotherBeamsTaskDoesNotStart", func(task *TaskView) { task.Parent = "other-beam" }, false, false},
-		{"AProjectDoesNotStart", func(task *TaskView) { task.Kind = "project" }, false, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			task := ready
-			if tt.mutate != nil {
-				tt.mutate(&task)
-			}
-			if got := readyToStart(task, "prime", tt.covered); got != tt.want {
-				t.Errorf("readyToStart() = %v; want %v", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestNextStartTry(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	now := time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)
-	probe := 10 * time.Second
-
-	first := nextStartTry(StartState{}, now, probe)
-	second := nextStartTry(first, now, probe)
-	capped := nextStartTry(StartState{Interval: 40 * time.Minute}, now, probe)
-	if first.Interval != probe || !first.NextTry.Equal(now.Add(probe)) {
-		t.Errorf("first retry = %+v; want one probe interval", first)
-	}
-	if second.Interval != 2*probe {
-		t.Errorf("second retry interval = %v; want twice the probe interval", second.Interval)
-	}
-	if capped.Interval != time.Hour {
-		t.Errorf("capped retry interval = %v; want an hour", capped.Interval)
-	}
-}
 
 // readyTask is a board entry that is ready to start under the prime's dobby.
 func readyTask(slug string) TaskView {

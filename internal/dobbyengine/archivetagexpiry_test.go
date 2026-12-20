@@ -4,9 +4,7 @@
 package dobbyengine
 
 import (
-	"context"
 	"errors"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -14,74 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// archiveTagExpiryHarness drives a daemon's archive tag expiry step over a fake verb.
-type archiveTagExpiryHarness struct {
-	t *testing.T
-	d *daemon
-	// enabled, elsewhere and paused are what the retention, owner and pause seams read.
-	enabled, elsewhere, paused bool
-	// report and err are what each attempt returns, and calls counts the attempts started.
-	report ArchiveTagExpiryReport
-	err    error
-	calls  int
-	// pauseBeforeProceed makes each attempt start a hub pause and then ask to proceed; proceedErr is the answer.
-	pauseBeforeProceed bool
-	proceedErr         error
-	// drafts holds the events recorded.
-	drafts []hubevents.Draft
-	now    time.Time
-}
-
-func newArchiveTagExpiryHarness(t *testing.T) *archiveTagExpiryHarness {
-	t.Helper()
-	h := &archiveTagExpiryHarness{
-		t: t, enabled: true, report: ArchiveTagExpiryReport{Listed: true},
-		now: time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC),
-	}
-	h.d = &daemon{
-		geom: Geometry{WorktreeName: "prime", StatePath: filepath.Join(t.TempDir(), StateFileName)},
-		deps: Deps{
-			Owner:       func() (string, bool, error) { return "", h.elsewhere, nil },
-			PauseCovers: func(string) (bool, error) { return h.paused, nil },
-			RecordEvents: func(drafts ...hubevents.Draft) error {
-				h.drafts = append(h.drafts, drafts...)
-				return nil
-			},
-			ArchiveTagExpiry: ArchiveTagExpiryDeps{
-				Enabled: func() (bool, error) { return h.enabled, nil },
-				Expire: func(_ context.Context, _ time.Time, proceed func() error) (ArchiveTagExpiryReport, error) {
-					h.calls++
-					if h.pauseBeforeProceed {
-						h.paused = true
-						h.proceedErr = proceed()
-					}
-					return h.report, h.err
-				},
-			},
-		},
-	}
-	return h
-}
-
-// step runs the expiry step at the harness's clock and waits for an attempt it started.
-// It then runs the step again so the attempt's outcome is finished.
-func (h *archiveTagExpiryHarness) step() {
-	h.t.Helper()
-	if err := h.d.expireArchiveTags(context.Background(), h.now); err != nil {
-		h.t.Fatalf("expireArchiveTags() = %v; want nil", err)
-	}
-	if h.d.archiveTagExpiry == nil {
-		return
-	}
-	outcome := <-h.d.archiveTagExpiry
-	kept := make(chan archiveTagExpiryOutcome, 1)
-	kept <- outcome
-	h.d.archiveTagExpiry = kept
-	if err := h.d.expireArchiveTags(context.Background(), h.now); err != nil {
-		h.t.Fatalf("expireArchiveTags() = %v; want nil", err)
-	}
-}
 
 func TestExpireArchiveTagsDaily(t *testing.T) {
 	tiergate.Require(t, 0)

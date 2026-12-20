@@ -315,20 +315,6 @@ func TestDrivePasses_PauseLiftLeavesAlone(t *testing.T) {
 	}
 }
 
-// A done run leaves the listing's state record on its own unless a pass of it is in flight,
-// so the drop is pinned on the episode itself.
-func TestNextPauseEpisode_DropsTheEpisodeOfADoneRun(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	previous := &PauseEpisode{HandBack: &RunStop{State: "failed", Producer: "Land", HistoryLen: 4}}
-
-	got := nextPauseEpisode(previous, RunView{Slug: "task", State: runStateDone, Covered: true})
-
-	if got != nil {
-		t.Errorf("nextPauseEpisode() of a done run = %+v; want none", got)
-	}
-}
-
 func TestNextPauseEpisode_KeepsAnUnresumedHandBackAcrossANewPause(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

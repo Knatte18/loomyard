@@ -55,6 +55,10 @@ func TestLookupAutonomyCells(t *testing.T) {
 		if !reflect.DeepEqual(got.Overrides, wantOverrides) {
 			t.Errorf("LookupAutonomyCells().Overrides = %v; want %v", got.Overrides, wantOverrides)
 		}
+		reading := got.Reading(AutonomyHalts, true)
+		if reading.Level != stopclass.LevelHalts || !reading.Read || !reflect.DeepEqual(reading.Overrides, wantOverrides) {
+			t.Errorf("Reading(halts, true) = %+v; want level halts, read, with the overrides", reading)
+		}
 		if len(got.Refused) != 1 {
 			t.Fatalf("LookupAutonomyCells().Refused = %v; want one entry", got.Refused)
 		}
@@ -101,6 +105,9 @@ func TestLookupAutonomyCells(t *testing.T) {
 		}
 		if len(got.Overrides) != 0 {
 			t.Errorf("LookupAutonomyCells().Overrides = %v; want none", got.Overrides)
+		}
+		if unread := got.Reading(AutonomyHalts, true).Unread; len(unread) != len(wantPlaces) {
+			t.Errorf("Reading(halts, true).Unread = %v; want places %q", unread, wantPlaces)
 		}
 	})
 
@@ -157,24 +164,5 @@ func TestCheckAutonomyCells(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestAutonomyCellsReading_CarriesTheLookup(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	cells := AutonomyCells{
-		Overrides: map[stopclass.Cell]stopclass.Override{
-			{Action: stopclass.ActionQueueMove, Level: stopclass.LevelFull}: {Verdict: stopclass.VerdictOrch, Source: "file"},
-		},
-		Unread: []stopclass.UnreadPlace{{Place: "place", WayForward: "fix it"}},
-	}
-
-	got := cells.Reading(AutonomyHalts, true)
-
-	want := stopclass.Reading{Level: stopclass.LevelHalts, Read: true, Overrides: cells.Overrides, Unread: cells.Unread}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("Reading(halts, true) = %+v; want %+v", got, want)
 	}
 }

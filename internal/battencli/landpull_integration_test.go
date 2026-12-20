@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
-	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -43,7 +42,7 @@ func TestLandDeps_PullWithAnOwedLandingPush(t *testing.T) {
 		{name: "UnreachableWithThePushOwed", unreachable: true, wantClass: shedengine.TransientGitTransport},
 		{name: "UnreachableAfterItLanded", landed: true, unreachable: true, wantClass: shedengine.TransientGitTransport},
 	}
-	h := copyHub(t, hubforge.Shape{Anchor: "."})
+	h := copyRegistered(t, &bareHub)
 	prime := h.PrimeWorktree()
 	branch := gitkit.CurrentBranch(t, prime)
 	base := gitkit.RevParse(t, prime, "HEAD")

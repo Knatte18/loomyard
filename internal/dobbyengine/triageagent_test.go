@@ -11,10 +11,8 @@
 package dobbyengine
 
 import (
-	"context"
 	"errors"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -24,177 +22,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/hubevents"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/triageagent"
 )
-
-// triageAgentStrand is the full agent name the fake shuttle gives every triage agent's strand.
-const triageAgentStrand = "ly:triage"
-
-// triageAgentShuttleFake starts triage agents as the tidy fake starts agents, naming each strand triageAgentStrand.
-type triageAgentShuttleFake struct {
-	*tidyShuttleFake
-	// startErr is what StartNamed returns in place of a start.
-	startErr error
-	// recordPath is the triage record, read at each stop.
-	recordPath string
-	// endedAtStop holds, for each stop, whether the triage record then marked the strand ended.
-	endedAtStop []bool
-}
-
-func (f *triageAgentShuttleFake) StartNamed(spec shuttleengine.Spec) (string, string, error) {
-	if f.startErr != nil {
-		return "", "", f.startErr
-	}
-	guid, err := f.Start(spec)
-	return guid, triageAgentStrand, err
-}
-
-func (f *triageAgentShuttleFake) StopStrand(guid string) error {
-	record, _, _ := triageagent.ReadRecord(f.recordPath)
-	f.endedAtStop = append(f.endedAtStop, record.Ended)
-	return f.tidyShuttleFake.StopStrand(guid)
-}
-
-// triageAgentFake holds what the triage agent's seams of one test answer, and what the dobby recorded through them.
-type triageAgentFake struct {
-	shuttle *triageAgentShuttleFake
-	// payloads are the start verb's payloads, in order.
-	payloads []triageagent.StartPayload
-	// refusal, when set, is the verb's output in place of a start.
-	refusal *triageagent.StartOutput
-	// handed are the triage and sweep lines handed to the module, in order.
-	handed []autonomyengine.Line
-	// moduleOff makes the module's Runs answer false.
-	moduleOff bool
-	// entries are the board entries the board reading answers.
-	entries []TaskView
-	events  []hubevents.Draft
-	// reading is what every agent's line reads as: the zero value is a held session with its line never started.
-	reading TriageLineReading
-}
-
-// wire gives the daemon of h the triage agent's seams, a module, the board reading and an event recorder.
-// The module's Hand settles each line as the module would.
-func (f *triageAgentFake) wire(h *intakeHarness) {
-	d := h.d
-	f.shuttle.recordPath = d.geom.TriageRecord
-	d.deps.Triage.Agent = TriageAgentDeps{Shuttle: f.shuttle, LineUndelivered: func(string) (TriageLineReading, error) { return f.reading, nil }}
-	d.deps.Module = ModuleDeps{
-		Runs: func() bool { return !f.moduleOff },
-		Hand: func(_ context.Context, line autonomyengine.Line) autonomyengine.Outcome { return f.hand(h, line) },
-	}
-	d.deps.Tasks = func() ([]TaskView, error) { return slices.Clone(f.entries), nil }
-	d.deps.RecordEvents = func(drafts ...hubevents.Draft) error {
-		f.events = append(f.events, drafts...)
-		return nil
-	}
-}
-
-// mail records the text of a line the module mails the orch as a post stamped with level, as a post of the dobby is.
-func (f *triageAgentFake) mail(h *intakeHarness, text string, level AutonomyLevel) autonomyengine.Outcome {
-	if err := h.post(text, level); err != nil {
-		return autonomyengine.Outcome{Kind: autonomyengine.OutcomeNotSent, Err: err}
-	}
-	return autonomyengine.Outcome{Kind: autonomyengine.OutcomeMailed}
-}
-
-// hand settles one line as the module does.
-// A line of a kind other than triage or sweep, or one whose note-to-task row gives the module no step, is mailed.
-// Any other line records its start payload and answers by the refusal the fake is set to give.
-// With none it starts the agent over the notes h.notes holds, through triageagent.Start, and leaves out the rest.
-// A refusal other than an agent that lives or a start that left out every note is mailed with the refusal quoted.
-func (f *triageAgentFake) hand(h *intakeHarness, line autonomyengine.Line) autonomyengine.Outcome {
-	level := line.Reading.Level
-	if line.Kind != autonomyengine.LineTriage && line.Kind != autonomyengine.LineSweep {
-		return f.mail(h, line.Text, h.level)
-	}
-	f.handed = append(f.handed, line)
-	if stopclass.Decide(stopclass.ActionNoteToTask, line.Reading) != stopclass.VerdictModule {
-		return f.mail(h, line.Text, level)
-	}
-	payload := triageagent.StartPayload{Sweep: line.Kind == autonomyengine.LineSweep, Level: level}
-	for _, listed := range line.Notes {
-		payload.Notes = append(payload.Notes, triageagent.PayloadNote{Slug: listed.Slug, New: listed.New, Due: listed.Due})
-	}
-	f.payloads = append(f.payloads, payload)
-	if f.refusal != nil {
-		switch f.refusal.Refusal {
-		case triageagent.RefusalAgentLive:
-			return autonomyengine.Outcome{Kind: autonomyengine.OutcomeDroppedAgentLive}
-		case triageagent.RefusalNoNote:
-			var leftOut []string
-			for _, note := range f.refusal.LeftOut {
-				leftOut = append(leftOut, note.Slug)
-			}
-			return autonomyengine.Outcome{Kind: autonomyengine.OutcomeDroppedNoNote, LeftOut: leftOut}
-		}
-		return f.mail(h, line.Text+"; the triage agent did not start: "+f.refusal.Error, level)
-	}
-	var taken []NoteView
-	var leftOut, fresh, due []string
-	for _, listed := range payload.Notes {
-		if at := slices.IndexFunc(h.notes, func(note NoteView) bool { return note.Slug == listed.Slug }); at >= 0 {
-			taken = append(taken, h.notes[at])
-		} else {
-			leftOut = append(leftOut, listed.Slug)
-		}
-		if listed.New {
-			fresh = append(fresh, listed.Slug)
-		}
-		if listed.Due {
-			due = append(due, listed.Slug)
-		}
-	}
-	notes := make([]triageagent.Note, len(taken))
-	for i, note := range taken {
-		notes[i] = note.TriageNote()
-	}
-	_, err := triageagent.Start(f.shuttle, triageagent.StartRequest{
-		RecordPath: h.d.geom.TriageRecord, AttemptsDir: h.d.geom.TriageAgentDir, StencilsDir: h.d.deps.StencilsDir,
-		Model: shuttleengine.ModelChoice{Engine: "claude"}, Timeout: 20 * time.Minute, Level: level,
-		Notes: notes, New: fresh, Due: due, Sweep: payload.Sweep, Releases: TriageReleases(taken), Now: h.now,
-	})
-	if err != nil {
-		return f.mail(h, line.Text+"; the triage agent did not start: "+err.Error(), level)
-	}
-	return autonomyengine.Outcome{Kind: autonomyengine.OutcomeStarted, LeftOut: leftOut}
-}
-
-// eventsOf returns the recorded events of kind.
-func (f *triageAgentFake) eventsOf(kind string) []hubevents.Draft {
-	return slices.DeleteFunc(slices.Clone(f.events), func(draft hubevents.Draft) bool { return draft.Kind != kind })
-}
-
-// newTriageAgentHarness returns a prime's dobby at full, wired with the triage agent's seams.
-// Its first triage ran with no note on the board.
-func newTriageAgentHarness(t *testing.T) (*intakeHarness, *triageAgentFake) {
-	t.Helper()
-	h := newIntakeHarness(t, 60)
-	h.level = AutonomyFull
-	root := t.TempDir()
-	h.d.geom.TriageRecord = filepath.Join(root, "triage.json")
-	h.d.geom.TriageAgentDir = filepath.Join(root, TriageAgentDirName)
-	f := &triageAgentFake{shuttle: &triageAgentShuttleFake{tidyShuttleFake: &tidyShuttleFake{}}}
-	f.wire(h)
-	triageTick(h, triageMinute(0))
-	return h, f
-}
-
-// triageMinute returns the time n minutes after the harness's start.
-func triageMinute(n int) time.Time {
-	return intakeStart.Add(time.Duration(n) * time.Minute)
-}
-
-// triageTick runs the end of a tick at at: the triage agent's conclusion, then the triage step.
-func triageTick(h *intakeHarness, at time.Time) {
-	h.now = at
-	h.d.probeDue = false
-	h.d.runTriage(context.Background(), at)
-}
 
 // immediateNote returns a covered note at full with the immediate cadence, filed half a minute after the start.
 func immediateNote(slug string) NoteView {

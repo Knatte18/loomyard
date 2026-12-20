@@ -11,7 +11,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/desktoplauncher"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -143,44 +142,6 @@ func TestCatchUp_RemovesTheDesktopLauncherOnceThisMachineOwnsNothing(t *testing.
 
 			if got := launcherStands(t, desktop, tt.shortname); got != tt.want {
 				t.Errorf("launcher of %s stands after the catch-up = %v; want %v", tt.shortname, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestOwnsAnything_ReadsEveryOwnerThroughTheRegistry(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	here := machinename.Identity{ID: "id-here", Name: "osl46"}
-	registry := boardengine.Registry{
-		"id-here":  {Name: "osl46", Former: []string{"osl-1046"}},
-		"id-other": {Name: "neve"},
-	}
-
-	tests := []struct {
-		name   string
-		owners boardengine.Owners
-		want   bool
-	}{
-		{name: "PrimeOwnedHere", owners: boardengine.Owners{Prime: "osl46", Registry: registry}, want: true},
-		{name: "PrimeOwnedUnderAFormerName", owners: boardengine.Owners{Prime: "osl-1046", Registry: registry}, want: true},
-		{
-			name:   "BeamOwnedHere",
-			owners: boardengine.Owners{Prime: "neve", Registry: registry, Entries: map[string]boardengine.OwnerEntry{"pay": {Owner: "osl46", IsProject: true, Beam: true}}},
-			want:   true,
-		},
-		{
-			name:   "DoneBeamOwnedHere",
-			owners: boardengine.Owners{Prime: "neve", Registry: registry, Entries: map[string]boardengine.OwnerEntry{"pay": {Owner: "osl46", IsProject: true, Beam: true, Done: true}}},
-		},
-		{name: "EverythingOwnedElsewhere", owners: boardengine.Owners{Prime: "neve", Registry: registry, Entries: map[string]boardengine.OwnerEntry{"pay": {Owner: "neve"}}}},
-		{name: "NoOwnerRecorded", owners: boardengine.Owners{Registry: registry}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := OwnsAnything(tt.owners, here); got != tt.want {
-				t.Errorf("OwnsAnything(%+v) = %v; want %v", tt.owners, got, tt.want)
 			}
 		})
 	}

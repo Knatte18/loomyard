@@ -19,9 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
-	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -50,63 +48,6 @@ func emptyLooseObject(t *testing.T, dir, sha string) {
 	if err := os.WriteFile(path, nil, 0o444); err != nil {
 		t.Fatalf("WriteFile(%s) = %v; want nil", path, err)
 	}
-}
-
-// catchUpPushFixture is a hub whose prime and alpha pusher locks the test holds.
-type catchUpPushFixture struct {
-	h    *hubforge.Hub
-	pair *lymcwd.Location
-	// branch is the pair's records branch.
-	branch  string
-	started []runpusher.Target
-	// onStart runs at each start, before the real start.
-	onStart func(target runpusher.Target)
-}
-
-// newCatchUpPushFixture holds the pusher locks of h's prime and of its pair "alpha" until the test ends.
-func newCatchUpPushFixture(t *testing.T, h *hubforge.Hub) *catchUpPushFixture {
-	t.Helper()
-	pair := resolvePair(t, h, "alpha")
-	for _, target := range []runpusher.Target{{Location: h.Location}, {Location: pair, Slug: "alpha", Pair: true}} {
-		path := runpusher.LockPath(target)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatalf("MkdirAll(%s) = %v; want nil", filepath.Dir(path), err)
-		}
-		held, err := lock.AcquireWriteLock(path)
-		if err != nil {
-			t.Fatalf("AcquireWriteLock(%s) = %v; want nil", path, err)
-		}
-		t.Cleanup(func() { _ = held.Release() })
-	}
-	return &catchUpPushFixture{h: h, pair: pair, branch: fabriclayout.RecordsBranchName(pairBranch(t, h, "alpha"))}
-}
-
-// push runs the catch-up's push step for slug through the production seams.
-// It uses a short lock wait, no backoff delay and a start that records its target.
-func (f *catchUpPushFixture) push(slug string) error {
-	return pushOwedForCatchUp(context.Background(), f.h.Location, slug, catchUpPushSeams{
-		Pair: catchUpPair,
-		Held: pushledger.HeldRecordsCommit,
-		Push: pairteardown.PushRun,
-		Start: func(target runpusher.Target) (bool, error) {
-			f.started = append(f.started, target)
-			if f.onStart != nil {
-				f.onStart(target)
-			}
-			return runpusher.Start(target)
-		},
-		LockWait:     5 * time.Millisecond,
-		BackoffSleep: func(time.Duration) {},
-	})
-}
-
-// startedSlugs returns the slug of each target started, the prime's being empty.
-func (f *catchUpPushFixture) startedSlugs() []string {
-	slugs := []string{}
-	for _, target := range f.started {
-		slugs = append(slugs, target.Slug)
-	}
-	return slugs
 }
 
 // TestHubCatchUpFlow_PushesTheScopeAndHandsOwedPushesToThePusher walks the catch-up over one hub of three pairs.
@@ -403,7 +344,7 @@ func TestHubCatchUpFlow_PushesTheScopeAndHandsOwedPushesToThePusher(t *testing.T
 }
 
 // TestHubCatchUpFlow_NamesTheBranchOrRefWhoseObjectIsEmpty asserts a local fetch failure is no unreachable origin.
-// Each row corrupts one object of its own hub and the catch-up's error wraps ErrFetchFailedLocally naming the ref.
+// Each row corrupts one object of its own hub and the catch-up's error wraps ErrFetchFailedLocally naming the branch.
 // An empty loose object poisons the store every worktree of the hub shares, so the rows cannot share a hub.
 // It is serial: it sets the environment and registering writes the per-user machine file the whole process shares.
 func TestHubCatchUpFlow_NamesTheBranchOrRefWhoseObjectIsEmpty(t *testing.T) {
@@ -427,16 +368,6 @@ func TestHubCatchUpFlow_NamesTheBranchOrRefWhoseObjectIsEmpty(t *testing.T) {
 				records := h.PairRecordsSibling("alpha")
 				emptyLooseObject(t, records, gitkit.CommitFile(t, records, "alpha.txt", "alpha\n", "alpha transition"))
 				return "refs/heads/" + fabriclayout.RecordsBranchName(branch)
-			}},
-		{"A_tracking_ref_whose_object_is_empty_names_the_ref", true,
-			func(t *testing.T, h *hubforge.Hub, _ string) string {
-				records := h.PairRecordsSibling("alpha")
-				tip := gitkit.CommitFile(t, records, "alpha.txt", "alpha\n", "alpha transition")
-				gitkit.Git(t, records, "push", "origin", "HEAD")
-				gitkit.Git(t, records, "reset", "--hard", "HEAD~1")
-				ref := gitkit.Git(t, records, "for-each-ref", "--points-at", tip, "--format=%(refname)", "refs/remotes")
-				emptyLooseObject(t, records, tip)
-				return "the tip of " + ref
 			}},
 	}
 	for _, tt := range tests {

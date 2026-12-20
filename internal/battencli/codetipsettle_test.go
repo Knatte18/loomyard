@@ -14,11 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// codeTipCalls counts what a settleCodeTip call did through its deps.
-type codeTipCalls struct {
-	fetch, push, giveUp, fastForward int
-}
-
 // TestSettleCodeTip does not call t.Parallel: logcapture redirects the process-global logger.
 func TestSettleCodeTip(t *testing.T) {
 	tiergate.Require(t, 0)

@@ -4,105 +4,13 @@
 package dobbyengine
 
 import (
-	"context"
 	"errors"
-	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// cacheTrimHarness drives a daemon's landing count and build cache trim over a fake trim.
-type cacheTrimHarness struct {
-	t *testing.T
-	d *daemon
-	// trims counts the trims started, and release, when set, holds each one until it is closed.
-	trims   int
-	release chan struct{}
-	// result and err are what each trim returns.
-	result string
-	err    error
-	// logged holds the dobby log lines written, without their timestamps.
-	logged []string
-	landed []string
-	// machineLanded holds the landings on the machine under any parent, which the trim's landing mark reads.
-	machineLanded []string
-	now           time.Time
-}
-
-func newCacheTrimHarness(t *testing.T) *cacheTrimHarness {
-	t.Helper()
-	h := &cacheTrimHarness{t: t, result: "removed 3 entries", now: time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)}
-	h.d = &daemon{
-		geom: Geometry{WorktreeName: "prime", StatePath: filepath.Join(t.TempDir(), StateFileName)},
-		deps: Deps{
-			Landings:        func() ([]string, error) { return slices.Clone(h.landed), nil },
-			MachineLandings: func() ([]string, error) { return slices.Clone(h.machineLanded), nil },
-			TrimBuildCache: func(context.Context, time.Time) (string, error) {
-				if h.release != nil {
-					<-h.release
-				}
-				return h.result, h.err
-			},
-			Log: func(_, line string, _ bool) {
-				_, text, _ := strings.Cut(line, " ")
-				h.logged = append(h.logged, text)
-			},
-		},
-	}
-	return h
-}
-
-// seed writes a baselined record whose last trim started ago before the harness's clock, and none when ago is zero.
-func (h *cacheTrimHarness) seed(ago time.Duration) {
-	h.t.Helper()
-	err := UpdateState(h.d.geom.StatePath, func(s *State) error {
-		s.LandingsBaselined, s.LandingsMachineOnly = true, true
-		if ago != 0 {
-			s.CacheTrim.LastStart = h.now.Add(-ago)
-		}
-		return nil
-	})
-	if err != nil {
-		h.t.Fatalf("UpdateState() = %v; want nil", err)
-	}
-}
-
-// step runs the landing count and the trim step at the harness's clock, counting the trim it starts.
-func (h *cacheTrimHarness) step() {
-	h.t.Helper()
-	if err := h.d.countLandings(h.now); err != nil {
-		h.t.Fatalf("countLandings() = %v; want nil", err)
-	}
-	inFlight := h.d.cacheTrim
-	if err := h.d.trimBuildCache(context.Background(), h.now); err != nil {
-		h.t.Fatalf("trimBuildCache() = %v; want nil", err)
-	}
-	if h.d.cacheTrim != nil && h.d.cacheTrim != inFlight {
-		h.trims++
-	}
-}
-
-// awaitTrim waits for the trim in flight to end and leaves its outcome for the next step to read.
-func (h *cacheTrimHarness) awaitTrim() {
-	h.t.Helper()
-	outcome := <-h.d.cacheTrim
-	kept := make(chan cacheTrimOutcome, 1)
-	kept <- outcome
-	h.d.cacheTrim = kept
-}
-
-func (h *cacheTrimHarness) state() State {
-	h.t.Helper()
-	current, _, err := ReadState(h.d.geom.StatePath)
-	if err != nil {
-		h.t.Fatalf("ReadState() = %v; want nil", err)
-	}
-	return current
-}
 
 func TestTrimBuildCache(t *testing.T) {
 	tiergate.Require(t, 0)

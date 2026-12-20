@@ -1,19 +1,12 @@
-// wire_test.go proves the seams wire.go builds are lazy.
-// Wiring succeeds for a slug whose managed task worktree does not exist.
-// None of the four seams that resolve that Location runs here.
-// The seams are the status-path resolver, the spawn directory, and both teardown halves.
-// Three of them reach lymcwd.ResolveWorktree, which spawns git,
-// so the suite proves laziness by inspecting the wired closures rather than invoking them.
-// The suite stays untagged and Tier 1.
+// wire_test.go covers the pure helpers wire.go builds its seams from and the wired Seed-Child seams.
+// No test here needs a task worktree or spawns git.
 
 package battencli
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -25,7 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/reedengine"
@@ -34,64 +26,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// TestWire_BuildsLazilyForANonexistentTaskWorktree asserts wire succeeds for a missing task worktree.
-// Every lazy seam must be an injected closure after wire returns, not an already-evaluated value.
-// The seams checked are the status-path resolver, the spawn directory, the teardown seams and the status commit seam.
-// The teardown's push and level seams are checked here because the exhaustive seam test skips them as nil-legal.
-// Each seam is checked separately: eager evaluation is the failure laziness exists to avoid,
-// and a check on one seam alone would let the others regress silently.
-// It also asserts wire passes the receiver's --resume-parked state on to the Run-Shed row.
-func TestWire_BuildsLazilyForANonexistentTaskWorktree(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	c := &battenCLI{resumeParked: true}
-	location := &lymcwd.Location{
-		RepoName:     "example",
-		HubPath:      t.TempDir(),
-		WorktreeName: "hub-repo",
-		AnchorRel:    ".",
-	}
-
-	if err := c.wire(location, "a-slug-with-no-worktree-anywhere"); err != nil {
-		t.Fatalf("wire() error = %v; want nil", err)
-	}
-
-	if !c.env.InnerRun.ResumeParked {
-		t.Error("InnerRun.ResumeParked = false after wire(); want the receiver's --resume-parked passed on")
-	}
-
-	tests := []struct {
-		name    string
-		present bool
-	}{
-		{"StatusPathResolver", c.env.InnerRun.ResolveStatus != nil},
-		{"SpawnDirectory", c.env.InnerRun.Spawn != nil},
-		{"TeardownShutdown", c.env.Teardown.Shutdown != nil},
-		{"TeardownRemove", c.env.Teardown.Remove != nil},
-		{"TeardownPush", c.env.Teardown.Push != nil},
-		{"TeardownLevel", c.env.Teardown.Level != nil},
-		{"ReadDecision", c.env.InnerRun.ReadDecision != nil},
-		{"DriverAlive", c.env.InnerRun.DriverAlive != nil},
-		{"DriverStrand", c.env.InnerRun.DriverStrand != nil},
-		{"ChildRunLockHeld", c.env.InnerRun.ChildRunLockHeld != nil},
-		{"ReviveStrands", c.env.InnerRun.ReviveStrands != nil},
-		{"ArbiterInFlight", c.env.InnerRun.ArbiterInFlight != nil},
-		{"RunShedMarkWatched", c.env.InnerRun.MarkWatched != nil},
-		{"SeedChildMarkWatched", c.env.SeedChild.MarkWatched != nil},
-		{"CommitStatus", c.shedPaths.CommitStatus != nil},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			if !tt.present {
-				t.Errorf("wire() left this seam nil; want an injected closure present but uncalled")
-			}
-		})
-	}
-}
 
 // TestDriverAliveFrom covers driverAliveFrom's answers without tmux.
 // An absent task worktree is false without reading status, and an absent reed session is false with no error.
@@ -246,46 +180,6 @@ func TestArbiterInFlightFrom(t *testing.T) {
 	}
 }
 
-// TestSyncWatchedMarker covers syncWatchedMarker over a temp directory.
-// Watched writes the given content byte for byte.
-// Identical content leaves the modification time untouched.
-// Unwatched removes the marker, an absent one included.
-func TestSyncWatchedMarker(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	marker := filepath.Join(t.TempDir(), "batten-watched")
-	content := shedrun.BattenWatchedContent(4242, "/scratch/batten/slug", "Run-Shed")
-
-	held, err := syncWatchedMarker(marker, true, content)
-	if err != nil || !held {
-		t.Fatalf("syncWatchedMarker(watched) = %v, %v; want held", held, err)
-	}
-	if raw, err := os.ReadFile(marker); err != nil || !bytes.Equal(raw, content) {
-		t.Fatalf("marker = %q, %v; want %q byte for byte", raw, err, content)
-	}
-
-	past := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
-	if err := os.Chtimes(marker, past, past); err != nil {
-		t.Fatal(err)
-	}
-	if held, err := syncWatchedMarker(marker, true, content); err != nil || !held {
-		t.Fatalf("syncWatchedMarker(identical content) = %v, %v; want held", held, err)
-	}
-	if info, err := os.Stat(marker); err != nil || !info.ModTime().Equal(past) {
-		t.Errorf("marker stat = %v, %v; want the modification time left at %v", info, err, past)
-	}
-
-	for _, step := range []string{"removes the marker", "succeeds over an absent marker"} {
-		if held, err := syncWatchedMarker(marker, false, content); err != nil || held {
-			t.Fatalf("syncWatchedMarker(unwatched) %s = %v, %v; want not held", step, held, err)
-		}
-		if _, err := os.Stat(marker); !os.IsNotExist(err) {
-			t.Errorf("marker stat after unwatched %s = %v; want it absent", step, err)
-		}
-	}
-}
-
 // TestStopDeadArbiterStrands covers stopDeadArbiterStrands over a fake stop.
 // Every dead arbiter row, plain or numbered, is stopped by its guid.
 // Live arbiter rows and driver rows are left alone, and the first stop error is returned.
@@ -331,38 +225,6 @@ func TestStopDeadArbiterStrands(t *testing.T) {
 				t.Errorf("stopped = %v; want %v", stopped, tt.wantStop)
 			}
 		})
-	}
-}
-
-// TestRunLockHeld covers runLockHeld's answers over a real lock file.
-// A path whose directory does not exist yet is free,
-// and a held lock reads as held and reads as free again once released.
-func TestRunLockHeld(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	lockPath := filepath.Join(t.TempDir(), "absent-dir", "run.lock")
-
-	held, err := runLockHeld(lockPath)
-	if err != nil || held {
-		t.Fatalf("runLockHeld(unheld, directory absent) = (%v, %v); want (false, nil)", held, err)
-	}
-
-	owner, err := lock.AcquireWriteLock(lockPath)
-	if err != nil {
-		t.Fatalf("AcquireWriteLock: %v", err)
-	}
-	held, err = runLockHeld(lockPath)
-	if err != nil || !held {
-		t.Errorf("runLockHeld(held) = (%v, %v); want (true, nil)", held, err)
-	}
-
-	if err := owner.Release(); err != nil {
-		t.Fatalf("Release: %v", err)
-	}
-	held, err = runLockHeld(lockPath)
-	if err != nil || held {
-		t.Errorf("runLockHeld(released) = (%v, %v); want (false, nil), a probe never keeping the lock", held, err)
 	}
 }
 
@@ -877,23 +739,6 @@ func TestCreateRefusal_LeftoverBranchRemedyNeverNamesCheckout(t *testing.T) {
 				t.Errorf("createRefusal(...) = %q; want it to never name \"lym fabric checkout\" or \"git stash\"", got.Error())
 			}
 		})
-	}
-}
-
-// TestTeardownRequest_ClearsStrayAndLandsTheRemovalRemotely asserts the batten-driven teardown request names the slug.
-// It removes the remote branch and marks the entry landed.
-// It clears a directory left at the task worktree's path and never forces.
-func TestTeardownRequest_ClearsStrayAndLandsTheRemovalRemotely(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	got := teardownRequest("some-slug")
-
-	if got.Slug != "some-slug" || got.Force {
-		t.Errorf("teardownRequest Slug, Force = %q, %v; want %q, false", got.Slug, got.Force, "some-slug")
-	}
-	if !got.Remote || !got.Landed || !got.ClearStray {
-		t.Errorf("teardownRequest Remote, Landed, ClearStray = %v, %v, %v; want true, true, true", got.Remote, got.Landed, got.ClearStray)
 	}
 }
 

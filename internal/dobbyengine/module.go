@@ -36,6 +36,11 @@ func (d *daemon) handOrPost(ctx context.Context, line autonomyengine.Line, post 
 	if !d.moduleRuns() {
 		return post(ctx)
 	}
+	return d.handToModule(ctx, line)
+}
+
+// handToModule hands the autonomy module line, and returns an error unless the module mailed it.
+func (d *daemon) handToModule(ctx context.Context, line autonomyengine.Line) error {
 	outcome := d.deps.Module.Hand(ctx, line)
 	switch {
 	case outcome.Kind == autonomyengine.OutcomeMailed:

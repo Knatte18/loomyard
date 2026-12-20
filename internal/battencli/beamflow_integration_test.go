@@ -47,54 +47,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxrec"
 )
 
-// seedBeamFlowBoard seeds h's board with the beam project b, holding tasks armed, late and left.
-// It also seeds the beam project inner under b, and the grouping project g holding task grouped.
-// The grouping project bgroup under b holds task nested.
-// The beam project orphan sits under the beam far, which has no pair here.
-// The task left is one whose local branch the caller leaves behind.
-func seedBeamFlowBoard(t *testing.T, h *hubforge.Hub) {
-	t.Helper()
-	cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
-	if err != nil {
-		t.Fatalf("load board config: %v", err)
-	}
-	cfg.Path = h.BoardDir()
-	board := boardengine.New(cfg)
-	entries := []map[string]any{
-		{"slug": "b", "kind": "project"},
-		{"slug": "g", "kind": "project"},
-		{"slug": "armed", "kind": "task", "project": "b"},
-		{"slug": "left", "kind": "task", "project": "b"},
-		{"slug": "late", "kind": "task", "project": "b"},
-		{"slug": "inner", "kind": "project", "project": "b"},
-		{"slug": "far", "kind": "project"},
-		{"slug": "orphan", "kind": "project", "project": "far"},
-		{"slug": "grouped", "kind": "task", "project": "g"},
-		{"slug": "bgroup", "kind": "project", "project": "b"},
-		{"slug": "nested", "kind": "task", "project": "bgroup"},
-	}
-	for _, entry := range entries {
-		entry["title"] = entry["slug"]
-		entry["labels"] = []string{"bug"}
-		if _, err := board.UpsertTask(entry); err != nil {
-			t.Fatalf("seed board entry %v: %v", entry["slug"], err)
-		}
-		// A new task is a draft, which a fresh run refuses.
-		if entry["kind"] == "task" {
-			if err := board.SetStatus(entry["slug"].(string), nil); err != nil {
-				t.Fatalf("release board task %v: %v", entry["slug"], err)
-			}
-		}
-	}
-	machine, err := machinename.Name()
-	if err != nil {
-		t.Fatalf("machine name: %v", err)
-	}
-	if _, err := boardengine.SetOwners(h.BoardDir(), boardengine.OwnerRequest{Machine: machine, Slugs: []string{"b", "inner", "far", "orphan"}, Beam: true}); err != nil {
-		t.Fatalf("flag the beam projects: %v", err)
-	}
-}
-
 // TestBeamFlow_GuardForksAndLandingPrerequisitesHoldOverADirtyPrime walks a beam hub whose prime holds tracked dirt.
 // The start guard refuses a run over the dirty prime, from inside the beam and on the envelope, and writes nothing.
 // A beam's members fork from the beam while the prime is dirty, and each refusal of a create leaves the hub as it was.
@@ -217,20 +169,6 @@ func TestBeamFlow_GuardForksAndLandingPrerequisitesHoldOverADirtyPrime(t *testin
 		}
 		if got := parentOf(t, "armed"); got != "b" {
 			t.Errorf("origin of armed names parent worktree %q; want b", got)
-		}
-	})
-
-	t.Run("MemberResumedOverACompletePairWhileItsBeamHoldsLosesThePair", func(t *testing.T) {
-		if !pathExists(fabricengine.WorktreePath(h.Location, "armed")) {
-			t.Fatalf("precondition: armed has no complete pair; the subtest that arms it from the beam makes it and must run first")
-		}
-		c := wireForHub(t, h, "armed", nil)
-		c.beamHold = heldAtFinalize
-		holds := &countingHold{}
-		wantHeldRefusal(t, "armed", c.env.CreateWorktree(context.Background(), holds.hold))
-		// The complete pair skips Add, so the removal takes the only hold.
-		if holds.takes != 1 || holds.releases != 1 {
-			t.Errorf("prime lock takes/releases = %d/%d; want 1/1", holds.takes, holds.releases)
 		}
 	})
 
@@ -550,9 +488,9 @@ func writeBeamFlowAutonomy(t *testing.T, anchor, value string) {
 // A member's agents are then told the beam's orch as their parent.
 // The run slugs are those under the prime and every beam.
 // The batten verbs run from a beam act on the prime, and from a pair name the pair's parent.
-// ResolveBattenPrime admits the prime and a marked beam and refuses a pair, naming its parent.
 // A notice's site and its destination follow the walk from the run's pair, and a notice carries the run's autonomy.
-// A beam held by its landing is refused last, since it changes the beam's board entry the earlier steps resolve through.
+// A beam at its await is admitted and one being finalized is refused last.
+// Both cases change the beam's board entry, which the earlier steps resolve through.
 // It runs without t.Parallel: the strand environment variable is process-global.
 func TestBeamFlow_ParentsVerbsAndNoticesFollowTheBeam(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -684,48 +622,6 @@ func TestBeamFlow_ParentsVerbsAndNoticesFollowTheBeam(t *testing.T) {
 		})
 	})
 
-	t.Run("ResolveBattenPrimeAdmitsThePrimeAndAMarkedBeamAndRefusesAPair", func(t *testing.T) {
-		recordsSibling, err := lymcwd.Resolve(h.PrimeRecords())
-		if err != nil {
-			t.Fatalf("resolve the prime's records sibling: %v", err)
-		}
-
-		tests := []struct {
-			name     string
-			location *lymcwd.Location
-			// wantErr is empty for an admitted worktree, else every substring the refusal names.
-			wantErr []string
-		}{
-			{"PrimeReturnsItself", h.Location, nil},
-			{"MarkedBeamReturnsThePrime", resolvePair(t, h, "b"), nil},
-			{"PairForkedFromThePrimeNamesThePrime", resolvePair(t, h, "p"), []string{`"p"`, `"` + primeName + `"`}},
-			{"PairForkedFromTheBeamNamesTheBeam", resolvePair(t, h, "m"), []string{`"m"`, `"b"`}},
-			{"PrimesRecordsSiblingIsStillRefused", recordsSibling, []string{"records sibling", "prime worktree or a beam"}},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				got, err := ResolveBattenPrime(tt.location)
-				if len(tt.wantErr) == 0 {
-					if err != nil {
-						t.Fatalf("ResolveBattenPrime(%s) = %v; want it admitted", tt.location.WorktreeName, err)
-					}
-					if got.WorktreeName != primeName {
-						t.Errorf("ResolveBattenPrime(%s) returned %q; want the prime %q", tt.location.WorktreeName, got.WorktreeName, primeName)
-					}
-					return
-				}
-				if err == nil {
-					t.Fatalf("ResolveBattenPrime(%s) = nil; want a refusal", tt.location.WorktreeName)
-				}
-				for _, want := range tt.wantErr {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("ResolveBattenPrime(%s) error = %q; want it to name %s", tt.location.WorktreeName, err.Error(), want)
-					}
-				}
-			})
-		}
-	})
-
 	if err := fabricengine.WriteShortname(h.BoardDir(), "lx"); err != nil {
 		t.Fatalf("record the shortname: %v", err)
 	}
@@ -841,31 +737,9 @@ func TestBeamFlow_ParentsVerbsAndNoticesFollowTheBeam(t *testing.T) {
 		}
 	})
 
-	t.Run("BeamHeldByItsLandingNamesTheLandingAndItsParent", func(t *testing.T) {
+	t.Run("BeamAtBeamAwaitIsAdmittedAndFromFinalizeItsLandingHoldsIt", func(t *testing.T) {
 		seedBoardTask(t, h, "b", "tapestry")
 		board := openHubBoard(t, h)
-		claim := "running · Land"
-		if err := board.SetStatus("b", &claim); err != nil {
-			t.Fatalf("claim the beam's entry: %v", err)
-		}
-
-		_, err := ResolveBattenPrime(resolvePair(t, h, "b"))
-
-		if err == nil {
-			t.Fatal("ResolveBattenPrime over a beam held by its landing = nil; want a refusal")
-		}
-		for _, want := range []string{"being landed", claim, `"` + primeName + `"`} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("refusal = %q; want it to name %s", err.Error(), want)
-			}
-		}
-	})
-
-	t.Run("BeamAtBeamAwaitIsAdmittedAndFromFinalizeItsLandingHoldsIt", func(t *testing.T) {
-		board := openHubBoard(t, h)
-		if err := board.SetStatus("b", nil); err != nil {
-			t.Fatalf("release the beam's entry: %v", err)
-		}
 		if _, err := board.UpsertTask(map[string]any{"slug": "b", "kind": "project", "recipe": boardengine.ProjectRecipe}); err != nil {
 			t.Fatalf("make the beam's entry a project: %v", err)
 		}

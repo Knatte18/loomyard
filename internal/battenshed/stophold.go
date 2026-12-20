@@ -5,8 +5,6 @@ package battenshed
 import (
 	"context"
 	"time"
-
-	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
 // failArbiterStop is the seam-failure key of the arbiter-stop reading.
@@ -20,15 +18,20 @@ const failArbiterStop = "battenshed: arbiter stop unreadable; holding nothing"
 // A later good read recovers the seam.
 func (p *innerRunProducer) eligibleStopHold(ctx context.Context, w *childWait, now, parkAt time.Time, parkFound bool) (holding bool, end time.Time) {
 	since := p.episode.since
-	if w.status.State != shedengine.StateBlocked && w.status.State != shedengine.StateAwaiting {
+	facts := stopHoldFacts{state: w.status.State}
+	if !stopHoldEligibleOf(facts) {
 		return false, since
 	}
 	reading, err := p.deps.ArbiterStop(ctx, w.status)
 	if err != nil {
 		p.seamFailed(failArbiterStop, err)
+	} else {
+		p.seamRecovered(failArbiterStop)
+	}
+	facts.unreadable = err != nil
+	if !stopHoldEligibleOf(facts) {
 		return false, since
 	}
-	p.seamRecovered(failArbiterStop)
 	if reading.Eligible && !reading.On && p.episode.arbiterOffAt.IsZero() {
 		p.episode.arbiterOffAt = now
 	}

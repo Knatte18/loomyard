@@ -14,18 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// actVerdict is the act rule's answer for a run that may be driven.
-var actVerdict = runfsm.Verdict{Answer: runfsm.AnswerAct}
-
-// waitVerdict is the act rule's wait for reason.
-func waitVerdict(reason runfsm.Reason) runfsm.Verdict {
-	return runfsm.Verdict{Answer: runfsm.AnswerWait, Reason: reason}
-}
 
 func TestPlanPass(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -126,201 +117,6 @@ func TestPlanPass(t *testing.T) {
 	}
 }
 
-// passFake is the runs listing, the pass spawner and the notice seam of one scheduling test.
-type passFake struct {
-	runs    []RunView
-	spawned []spawnedPass
-	exits   []PassExit
-	// open holds the exit channel of a pass held in flight, by slug, when hold is set.
-	open    map[string]chan PassExit
-	hold    bool
-	notices []string
-
-	// releases counts the parent lock releases.
-	releases int
-	// owner is what the local Bolt reads as the run's owner.
-	owner string
-	// subject is what the local Bolt reads as the run's adopt subject, and subjectErr fails that read.
-	subject    string
-	subjectErr error
-
-	// tasks is the local board, maxRuns the beam.yaml cap, statuses the slugs with a status file, covers the paused slugs.
-	tasks    []TaskView
-	maxRuns  int
-	statuses map[string]bool
-	covers   map[string]bool
-	// failSpawn holds the slugs whose pass spawn fails.
-	failSpawn map[string]bool
-
-	// settleErr is the front settle seam's error; settles counts calls, and spawnedAtSettle holds the spawn count at each.
-	settleErr       error
-	settles         int
-	spawnedAtSettle []int
-
-	// taskHeadroom is beam.task_headroom, and limit and limitFound what the task-limit seam reads.
-	taskHeadroom int
-	limit        proc.TaskLimit
-	limitFound   bool
-}
-
-// listed returns the runs as the listing reads them: a covered run's verdict waits on the pause, as the act rule has it.
-func (f *passFake) listed() []RunView {
-	runs := append([]RunView(nil), f.runs...)
-	for i := range runs {
-		if runs[i].Covered {
-			runs[i].Verdict = waitVerdict(runfsm.ReasonPauseCovers)
-		}
-	}
-	return runs
-}
-
-type spawnedPass struct {
-	slug         string
-	continuePass bool
-	noReopen     bool
-}
-
-func (f *passFake) spawn(slug string, continuePass, noReopen bool) (<-chan PassExit, error) {
-	f.spawned = append(f.spawned, spawnedPass{slug, continuePass, noReopen})
-	if f.failSpawn[slug] {
-		return nil, errors.New("spawn failed")
-	}
-	exit := make(chan PassExit, 1)
-	if f.hold {
-		f.open[slug] = exit
-		return exit, nil
-	}
-	next := PassExit{}
-	if len(f.exits) > 0 {
-		next, f.exits = f.exits[0], f.exits[1:]
-	}
-	exit <- next
-	return exit, nil
-}
-
-// spawnsOf returns the passes spawned for slug.
-func (f *passFake) spawnsOf(slug string) []spawnedPass {
-	var out []spawnedPass
-	for _, s := range f.spawned {
-		if s.slug == slug {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
-// passHarness drives a daemon's ticks over a passFake.
-type passHarness struct {
-	t     *testing.T
-	d     *daemon
-	clock *loopClock
-	fake  *passFake
-}
-
-func newPassHarness(t *testing.T, runs ...RunView) *passHarness {
-	t.Helper()
-	fake := &passFake{runs: runs, open: map[string]chan PassExit{}, maxRuns: 3, statuses: map[string]bool{}, covers: map[string]bool{}}
-	clock := newLoopClock()
-	h := &passHarness{t: t, clock: clock, fake: fake}
-	h.d = &daemon{
-		geom: Geometry{StatePath: filepath.Join(t.TempDir(), StateFileName), WorktreeName: "prime"},
-		deps: Deps{
-			Now: clock.now, Awake: clock.awake, Sleep: clock.sleep,
-			Runs:      func() ([]RunView, error) { return fake.listed(), nil },
-			SpawnPass: fake.spawn,
-			Notice: func(_ context.Context, line string) error {
-				fake.notices = append(fake.notices, line)
-				return nil
-			},
-			SettleFronts: func() error {
-				fake.settles++
-				fake.spawnedAtSettle = append(fake.spawnedAtSettle, len(fake.spawned))
-				return fake.settleErr
-			},
-			Tasks:             func() ([]TaskView, error) { return append([]TaskView(nil), fake.tasks...), nil },
-			LoadConfig:        func() (Config, error) { return Config{MaxRuns: fake.maxRuns, TaskHeadroom: fake.taskHeadroom}, nil },
-			TaskLimit:         func() (proc.TaskLimit, bool) { return fake.limit, fake.limitFound },
-			StatusExists:      func(slug string) (bool, error) { return fake.statuses[slug], nil },
-			PauseCovers:       func(slug string) (bool, error) { return fake.covers[slug], nil },
-			ReleaseParentLock: func(context.Context, string) error { fake.releases++; return nil },
-			SlugOwner:         func(string) (string, error) { return fake.owner, nil },
-			AdoptSubject:      func(string) (string, error) { return fake.subject, fake.subjectErr },
-		},
-		probe:   10 * time.Second,
-		flights: map[string]flight{}, childSeen: map[string]time.Time{}, wasCovered: map[string]bool{}, liftPending: map[string]bool{},
-		handedOver: map[string]bool{},
-	}
-	// A record with a pid is a dobby already started, so a tick finds no start to owe passes for.
-	if err := UpdateState(h.d.geom.StatePath, func(s *State) error { s.PID = 1; return nil }); err != nil {
-		t.Fatalf("UpdateState() = %v; want nil", err)
-	}
-	return h
-}
-
-// tick advances the clock one probe interval and runs one tick, a probe tick when probe is set.
-func (h *passHarness) tick(probe bool) {
-	h.t.Helper()
-	h.clock.sleep(context.Background(), 10*time.Second)
-	h.d.probeDue = probe
-	if err := h.d.tick(context.Background(), h.clock.now()); err != nil {
-		h.t.Fatalf("tick() = %v; want nil", err)
-	}
-}
-
-// failingTick advances the clock one probe interval and runs one tick that must fail, a probe tick when probe is set.
-func (h *passHarness) failingTick(probe bool) {
-	h.t.Helper()
-	h.clock.sleep(context.Background(), 10*time.Second)
-	h.d.probeDue = probe
-	if err := h.d.tick(context.Background(), h.clock.now()); err == nil {
-		h.t.Fatalf("tick() = nil; want the listing's error")
-	}
-}
-
-func (h *passHarness) state() RunState {
-	h.t.Helper()
-	return h.stateOf("task")
-}
-
-func (h *passHarness) stateOf(slug string) RunState {
-	h.t.Helper()
-	return h.stateRecord().Runs[slug]
-}
-
-func (h *passHarness) stateRecord() State {
-	h.t.Helper()
-	record, _, err := ReadState(h.d.geom.StatePath)
-	if err != nil {
-		h.t.Fatalf("ReadState() = %v; want nil", err)
-	}
-	return record
-}
-
-// recordLog makes the harness's daemon record each log line it writes without its timestamp, and returns the recording.
-func (h *passHarness) recordLog() *[]string {
-	var lines []string
-	h.d.geom.LogPath = "/beam/dobby.log"
-	h.d.deps.Log = func(path, line string, rotate bool) {
-		if path != "/beam/dobby.log" || !rotate {
-			h.t.Errorf("Log(%q, _, %v); want the log path with rotate set", path, rotate)
-		}
-		_, text, _ := strings.Cut(line, " ")
-		lines = append(lines, text)
-	}
-	return &lines
-}
-
-// recordOwnLog makes the harness's daemon record its own log lines without their timestamps, and returns the recording.
-// It takes either rotate value, since the daemon rotates its own lines only while it holds its lock.
-func (h *passHarness) recordOwnLog() *[]string {
-	var lines []string
-	h.d.deps.Log = func(_, line string, _ bool) {
-		_, text, _ := strings.Cut(line, " ")
-		lines = append(lines, text)
-	}
-	return &lines
-}
-
 //testtiming:keep pins the changes-only log lines of the pass loop, which the covering tests never assert
 func TestLog_ChangesOnly(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -396,47 +192,6 @@ func TestLog_ChangesOnly(t *testing.T) {
 // haltedRun is a run batten blocked at producer, which no trigger gives a pass.
 func haltedRun(slug, producer string) RunView {
 	return RunView{Slug: slug, State: runStateBlocked, Run: runfsm.Halted, Producer: producer}
-}
-
-// narrowedHarness is a pass harness whose listing reads named runs through RunsOf and whose watch reports changes.
-// Its changes are taken by the tick's listing, and runsOfErr fails RunsOf while set.
-type narrowedHarness struct {
-	*passHarness
-	changes   WatchChanges
-	runsOfErr error
-}
-
-func newNarrowedHarness(t *testing.T, runs ...RunView) *narrowedHarness {
-	t.Helper()
-	h := &narrowedHarness{passHarness: newPassHarness(t, runs...)}
-	h.d.changed = func() WatchChanges {
-		taken := h.changes
-		h.changes = WatchChanges{}
-		return taken
-	}
-	h.d.deps.RunsOf = func(slugs []string) ([]RunView, error) {
-		if h.runsOfErr != nil {
-			return nil, h.runsOfErr
-		}
-		return slices.DeleteFunc(h.fake.listed(), func(run RunView) bool { return !slices.Contains(slugs, run.Slug) }), nil
-	}
-	return h
-}
-
-// producers returns the producer of each run the last tick listed, by slug.
-func (h *narrowedHarness) producers() map[string]string {
-	listed := map[string]string{}
-	for _, run := range h.d.listedRuns {
-		listed[run.Slug] = run.Producer
-	}
-	return listed
-}
-
-// moveEveryRun moves every fake run to producer, so a listing that reads a run again shows it there.
-func (h *narrowedHarness) moveEveryRun(producer string) {
-	for i := range h.fake.runs {
-		h.fake.runs[i].Producer = producer
-	}
 }
 
 func TestDrivePasses_ReadsAgainOnlyTheRunsThatChanged(t *testing.T) {
@@ -635,10 +390,6 @@ func TestDrivePasses_RecordsTheListingItRead(t *testing.T) {
 	h.d.geom.ListingPath = goodPath
 	h.tick(true)
 	check("after the retry of a failed write", map[string]string{"a": "Plan"})
-}
-
-func runningRun(slug string) RunView {
-	return RunView{Slug: slug, State: runStateRunning, Run: runfsm.Running, Verdict: actVerdict, Producer: producerRunShed}
 }
 
 func TestDrivePasses_ExitHandling(t *testing.T) {

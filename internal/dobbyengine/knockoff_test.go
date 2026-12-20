@@ -18,88 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// knockOffFake is what the knock-off seams of one test read, and what they sent.
-type knockOffFake struct {
-	reach     SlackReach
-	decision  bool
-	questions []QuestionReading
-	// attempts and battenAttempts are the arbiter attempts of the run's child and of the batten run itself.
-	attempts, battenAttempts []ArbiterAttemptReading
-	// arbiterLive and childLocked are what the arbiter strand lookup and the child's driver lock read.
-	arbiterLive, childLocked bool
-	// arbitersErr and arbiterLiveErr fail the arbiter attempt and arbiter strand reads while set.
-	arbitersErr, arbiterLiveErr error
-	// battenHalt is the halt facts of the batten run's own stop.
-	battenHalt HaltReading
-	// reachErr and questionsErr fail their reads while set.
-	reachErr, questionsErr error
-	// slackFails, orchFails and noticeFails are consumed one per call of their send, a nil entry succeeding.
-	slackFails, orchFails, noticeFails []error
-	// slack and orch are the lines sent to the hub's Slack program and to the dobby's orch, in order.
-	slack, orch []string
-}
-
-// failNext takes the next scripted failure off queue.
-func failNext(queue *[]error) error {
-	if len(*queue) == 0 {
-		return nil
-	}
-	err := (*queue)[0]
-	*queue = (*queue)[1:]
-	return err
-}
-
-// newKnockOffHarness returns a notice harness whose dobby runs the knock-off posts with a ten-minute beam.halt_chase_min,
-// and the fakes its seams read.
-// The orch's slack button is on with an operator configured.
-func newKnockOffHarness(t *testing.T) (*passHarness, *noticeFake, *knockOffFake) {
-	t.Helper()
-	h, f := newNoticeHarness(t)
-	s := &knockOffFake{reach: SlackReach{ButtonOn: true, Operator: true}}
-	h.d.deps.LoadConfig = func() (Config, error) { return Config{MaxRuns: h.fake.maxRuns, HaltChaseMin: 10}, nil }
-	notice := h.d.deps.Notice
-	h.d.deps.Notice = func(ctx context.Context, line string) error {
-		if err := failNext(&s.noticeFails); err != nil {
-			return err
-		}
-		return notice(ctx, line)
-	}
-	h.d.deps.KnockOff = KnockOffDeps{
-		Slack: func(_ context.Context, line string) error {
-			if err := failNext(&s.slackFails); err != nil {
-				return err
-			}
-			s.slack = append(s.slack, line)
-			return nil
-		},
-		Orch: func(_ context.Context, _, line string) error {
-			if err := failNext(&s.orchFails); err != nil {
-				return err
-			}
-			s.orch = append(s.orch, line)
-			return nil
-		},
-		Reach: func() (SlackReach, error) { return s.reach, s.reachErr },
-		Questions: func(context.Context, string) ([]QuestionReading, error) {
-			return s.questions, s.questionsErr
-		},
-		DecisionAfter: func(string, time.Time) (bool, error) { return s.decision, nil },
-		Arbiters: func(_ string, battenRun bool) ([]ArbiterAttemptReading, error) {
-			if s.arbitersErr != nil {
-				return nil, s.arbitersErr
-			}
-			if battenRun {
-				return s.battenAttempts, nil
-			}
-			return s.attempts, nil
-		},
-		ArbiterLive:     func(context.Context, string, bool) (bool, error) { return s.arbiterLive, s.arbiterLiveErr },
-		ChildDriverLock: func(string) (bool, error) { return s.childLocked, nil },
-		BattenHalt:      func(string) (HaltReading, error) { return s.battenHalt, nil },
-	}
-	return h, f, s
-}
-
 // stoppedAt makes the harness's child halted in state at row with history length 4 and no settle stamp, written now.
 func stoppedAt(h *passHarness, f *noticeFake, state, row string) {
 	f.child = ChildReading{State: state, CurrentProducer: row, HistoryLen: 4, Modified: h.clock.now(), PairDir: "/wt/task"}
@@ -112,32 +30,10 @@ func haltedBattenRun(h *passHarness, state, row string) {
 	h.fake.runs = []RunView{run}
 }
 
-// haltAt makes the harness's child halted at Code-Review under key, with settle as its verdict, written now.
-func haltAt(h *passHarness, f *noticeFake, key, settle string) {
-	f.child = ChildReading{
-		State: "blocked", CurrentProducer: "Code-Review", Modified: h.clock.now(), PairDir: "/wt/task",
-		Halt: HaltReading{Class: "unnamed", Settle: settle, HaltsAtRow: 3, Key: key},
-	}
-}
-
 // deadDriver makes the harness's child running at Plan-Write with its driver dead past the respawn cap.
 func deadDriver(h *passHarness, f *noticeFake) {
 	f.child = ChildReading{State: childStateRunning, CurrentProducer: "Plan-Write", Modified: h.clock.now(), PairDir: "/wt/task", RespawnCap: 3}
 	f.alive = false
-}
-
-// probeAfter moves the clock by d and runs one probe tick, which moves it ten seconds more.
-func (h *passHarness) probeAfter(d time.Duration) {
-	h.t.Helper()
-	h.advance(d)
-	h.tick(true)
-}
-
-// listAs makes the harness's one run list in batten state state.
-func (h *passHarness) listAs(state string) {
-	run := runningRun("task")
-	run.State = state
-	h.fake.runs = []RunView{run}
 }
 
 func TestKnockOffs_OperatorVerdictIsPosted(t *testing.T) {

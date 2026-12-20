@@ -144,20 +144,25 @@ func (r *DobbyViewReader) Read(now time.Time) (dobbyengine.View, error) {
 // It also covers every read of a reader told to ignore the record.
 // The returned listing is the record the runs were drawn from, nil for runs read from their files.
 func (r *DobbyViewReader) runs(alive bool, record dobbyengine.State) ([]dobbyengine.RunView, *dobbyengine.Listing, error) {
+	var listing dobbyengine.Listing
+	found := false
 	if alive && !r.ignoreListing {
-		listing, found, err := dobbyengine.ReadListing(r.geom.ListingPath)
+		var err error
+		listing, found, err = dobbyengine.ReadListing(r.geom.ListingPath)
 		if err != nil {
 			return nil, nil, fmt.Errorf("read the dobby's listing record: %w", err)
 		}
-		if found && listing.PID == record.PID && listing.StartTicks == record.StartTicks {
-			listed := listing.Runs
-			for i := range listed {
-				if listed[i].DriverLockHeld, err = lockHeld(shedrun.DriverLock(r.prime, listed[i].Slug)); err != nil {
-					return nil, nil, fmt.Errorf("read the driver lock of %s: %w", listed[i].Slug, err)
-				}
+	}
+	if listingCurrent(alive, r.ignoreListing, found, listing.PID, record.PID, listing.StartTicks, record.StartTicks) {
+		listed := listing.Runs
+		for i := range listed {
+			held, err := lockHeld(shedrun.DriverLock(r.prime, listed[i].Slug))
+			if err != nil {
+				return nil, nil, fmt.Errorf("read the driver lock of %s: %w", listed[i].Slug, err)
 			}
-			return listed, &listing, nil
+			listed[i].DriverLockHeld = held
 		}
+		return listed, &listing, nil
 	}
 	runs, err := readDobbyRuns(r.prime, r.geom, r.parents, r.pauseRecord)
 	return runs, nil, err

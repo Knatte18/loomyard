@@ -17,43 +17,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
-	"github.com/Knatte18/loomyard/internal/shedbuild"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// failedStopRecorder counts the notices and failed-stop commits a receiver's seams were asked for.
-type failedStopRecorder struct {
-	notices int
-	commits int
-}
-
-// armFailedStop points c at the batten status of slug under h and writes status there.
-// It swaps the notice and failed-stop commit seams for recorders and returns the recorder.
-func armFailedStop(t *testing.T, c *battenCLI, h *hubforge.Hub, slug string, status shedengine.Status) *failedStopRecorder {
-	t.Helper()
-
-	c.shedPaths = shedbuild.ShedPaths{
-		StatusPath:     StatusFile(h.Location, slug),
-		LockPath:       RunLock(h.Location, slug),
-		StatusLockPath: StatusLock(h.Location, slug),
-	}
-	for _, path := range []string{c.shedPaths.StatusPath, c.shedPaths.StatusLockPath} {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := state.WriteJSON(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, status); err != nil {
-		t.Fatalf("write the batten status: %v", err)
-	}
-	recorder := &failedStopRecorder{}
-	c.readopt.Notice = func(string, string) error { recorder.notices++; return nil }
-	c.readopt.CommitFailed = func(string, string) error { recorder.commits++; return nil }
-	return recorder
-}
 
 // requireStatusState asserts the batten status of c reads want.
 func requireStatusState(t *testing.T, c *battenCLI, want shedengine.State) {

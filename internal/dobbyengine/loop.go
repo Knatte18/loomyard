@@ -110,6 +110,8 @@ type Deps struct {
 	PrimeTidyShuttle AgentShuttle
 	// ReexecLockWait is how long a re-exec waits for the dobby lock; zero means ten seconds.
 	ReexecLockWait time.Duration
+	// FreshLockWait is how long a fresh start waits for the dobby lock; zero means lock.ProbeGrace.
+	FreshLockWait time.Duration
 	// Locked runs once the lock is held, before the state record is written; nil does nothing.
 	// An error from it ends the dobby.
 	Locked func() error
@@ -340,7 +342,8 @@ func ReadsAsReexec(statePath string, pid int, startTicks string) (bool, error) {
 }
 
 // Run drives one dobby for geom until ctx ends or another machine owns the beam.
-// A start that reads as a re-exec waits Deps.ReexecLockWait for geom.LockPath; any other start waits lock.ProbeGrace.
+// A start that reads as a re-exec waits Deps.ReexecLockWait for geom.LockPath.
+// Any other start is fresh and waits Deps.FreshLockWait, zero meaning lock.ProbeGrace.
 // Run returns ErrDobbyRunning when another dobby still holds the lock.
 // It reads the beam's owner at start and on every probe tick, after the probe's Bolt pull.
 // While an adopt in flight on this machine covers a beam another machine owns, the dobby stays up and schedules nothing.
@@ -389,13 +392,7 @@ func (deps Deps) ownStartTicks() string {
 
 // run takes the lock, records the start and drives the loop; reexec tells whether the start reads as a re-exec.
 func (d *daemon) run(ctx context.Context, reexec bool) error {
-	wait := lock.ProbeGrace
-	if reexec {
-		wait = d.deps.ReexecLockWait
-		if wait == 0 {
-			wait = reexecLockWait
-		}
-	}
+	wait := lockWait(reexec, d.deps.FreshLockWait, d.deps.ReexecLockWait)
 	if err := os.MkdirAll(filepath.Dir(d.geom.LockPath), 0o755); err != nil {
 		return err
 	}

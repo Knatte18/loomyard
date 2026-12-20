@@ -61,7 +61,7 @@ func (d *daemon) deliversBatched(class string) bool {
 		return false
 	}
 	d.reportFailures.Recover("config", "dobbyengine: beam.yaml loads again for the run events' delivery", "worktree", d.geom.WorktreeName)
-	return slices.Contains(splitCommaList(cfg.OrchWakeBatched), class)
+	return batchedClass(class, cfg.OrchWakeBatched)
 }
 
 // reportFlush sends the orch one report mail listing every batched event of the dobby's scope not yet reported.
@@ -90,7 +90,7 @@ func (d *daemon) reportFlush(ctx context.Context, now time.Time) {
 		return
 	}
 	d.reportFailures.Recover("config", "dobbyengine: beam.yaml loads again for the report", "worktree", d.geom.WorktreeName)
-	if now.Sub(mark.Flushed) < time.Duration(cfg.ReportBatchMin)*time.Minute {
+	if !reportDue(now, mark, cfg.ReportBatchMin) {
 		return
 	}
 	listed, held, err := d.unreportedEvents(mark)
@@ -99,24 +99,20 @@ func (d *daemon) reportFlush(ctx context.Context, now time.Time) {
 		return
 	}
 	d.reportFailures.Recover("read", "dobbyengine: the event record and the board read again for the report", "worktree", d.geom.WorktreeName)
+	ids := make([]string, len(listed))
+	for i, event := range listed {
+		ids[i] = event.ID
+	}
 	if len(listed) > 0 {
 		if err := d.deps.Report.Post(ctx, reportMail(listed)); err != nil {
 			d.reportFailures.Fail("post", "dobbyengine: the report mail did not go out; the next tick tries again", "worktree", d.geom.WorktreeName, "error", err)
 			return
 		}
 		d.reportFailures.Recover("post", "dobbyengine: the report mail goes out again", "worktree", d.geom.WorktreeName)
-		ids := make([]string, len(listed))
-		for i, event := range listed {
-			ids[i] = event.ID
-		}
 		d.recordEvent(hubevents.KindReportFlush, "", hubevents.ReportFlushWhat(ids))
 		d.logLine(now, fmt.Sprintf("reported %d batched events to the orch", len(listed)))
 	}
-	mark.Reported = slices.DeleteFunc(mark.Reported, func(id string) bool { return !held[id] })
-	for _, event := range listed {
-		mark.Reported = append(mark.Reported, event.ID)
-	}
-	mark.Flushed = now
+	mark = advanceReportMark(mark, ids, held, now)
 	if err := state.WriteJSON(path, lockPath(path), mark); err != nil {
 		logger.Warn("dobbyengine: the report mark was not written; the next flush may list its events again", "path", path, "error", err)
 	}

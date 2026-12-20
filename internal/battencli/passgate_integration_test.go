@@ -12,7 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
@@ -27,7 +26,7 @@ func TestPassNetworkGate(t *testing.T) {
 	t.Parallel()
 	const slug = "some-slug"
 
-	h := copyHub(t, hubforge.Shape{Anchor: "."})
+	h := copyRegistered(t, &bareHub)
 	geometry, err := hubgeom.PauseGeometry(h.Location)
 	if err != nil {
 		t.Fatalf("PauseGeometry() = %v; want nil", err)

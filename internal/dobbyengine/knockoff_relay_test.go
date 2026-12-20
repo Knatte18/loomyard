@@ -31,7 +31,7 @@ func (quietCreel) MarkHeld([]int64) error                                       
 func (quietCreel) Log(creelengine.LogFilter) ([]creelengine.LogEntry, error)      { return nil, nil }
 
 func TestOperatorStepHalt_HoldsTheRunAndNotesTheStepOnce(t *testing.T) {
-	tiergate.Require(t, 1)
+	tiergate.Require(t, 0)
 	t.Parallel()
 
 	const (

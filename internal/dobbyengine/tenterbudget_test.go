@@ -4,100 +4,15 @@
 package dobbyengine
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// tenterBudgetHarness drives a daemon's tenter budget alerts over a temp events file and recording destinations.
-type tenterBudgetHarness struct {
-	statePath, eventsPath string
-	// buttonOn is what the slack button reads, and slackErr what each Slack send returns.
-	buttonOn bool
-	slackErr error
-	// orch and slack hold the lines each destination got, slackTries every Slack send, and logged the dobby's log lines.
-	orch, slack, logged []string
-	slackTries          int
-	// now is the time of the next read, ten seconds past the last.
-	now time.Time
-}
-
-func newTenterBudgetHarness(t *testing.T) *tenterBudgetHarness {
-	t.Helper()
-	dir := t.TempDir()
-	return &tenterBudgetHarness{
-		statePath:  filepath.Join(dir, StateFileName),
-		eventsPath: filepath.Join(dir, "hub-events.jsonl"),
-		buttonOn:   true,
-		now:        time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
-	}
-}
-
-// read runs one read of a fresh daemon over the harness's state record, as a restarted dobby would.
-func (h *tenterBudgetHarness) read(t *testing.T) error {
-	t.Helper()
-	d := &daemon{
-		geom: Geometry{HubName: "lym-test", WorktreeName: "prime", StatePath: h.statePath},
-		deps: Deps{
-			TenterBudget: TenterBudgetDeps{EventsPath: func() (string, error) { return h.eventsPath, nil }},
-			Notice: func(_ context.Context, line string) error {
-				h.orch = append(h.orch, line)
-				return nil
-			},
-			KnockOff: KnockOffDeps{
-				Slack: func(_ context.Context, line string) error {
-					h.slackTries++
-					if h.slackErr != nil {
-						return h.slackErr
-					}
-					h.slack = append(h.slack, line)
-					return nil
-				},
-				Reach: func() (SlackReach, error) { return SlackReach{ButtonOn: h.buttonOn}, nil },
-			},
-			Log: func(_, line string, _ bool) { h.logged = append(h.logged, line) },
-		},
-	}
-	h.now = h.now.Add(tenterBudgetInterval)
-	return d.alertTenterBudgets(context.Background(), h.now)
-}
-
-// mustRead runs read and fails the test on its error.
-func (h *tenterBudgetHarness) mustRead(t *testing.T) {
-	t.Helper()
-	if err := h.read(t); err != nil {
-		t.Fatalf("alertTenterBudgets() = %v; want nil", err)
-	}
-}
-
-// appendEvents appends lines, each ended by a newline, to the events file.
-func (h *tenterBudgetHarness) appendEvents(t *testing.T, lines ...string) {
-	t.Helper()
-	file, err := os.OpenFile(h.eventsPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		t.Fatalf("open the events file: %v", err)
-	}
-	defer file.Close()
-	for _, line := range lines {
-		if _, err := file.WriteString(line + "\n"); err != nil {
-			t.Fatalf("append to the events file: %v", err)
-		}
-	}
-}
-
-// attribution is the part of an alert that names the start's id, the harness's events file and the reading hub.
-func (h *tenterBudgetHarness) attribution(start string) string {
-	return "; tenter start " + start + ", read from " + h.eventsPath + " by the dobby of hub lym-test; " +
-		"every hub whose tenter policy names that file writes to it, so the start may be another hub's"
-}
 
 // budgetEventLine renders a tenter budget event at at, naming host when it is not empty.
 func budgetEventLine(at, budget, host string, limit, amount int64) string {

@@ -188,24 +188,28 @@ func (d *daemon) concludeTriageAgent(ctx context.Context, now time.Time) {
 		return
 	}
 	report, written, err := readTriageAgentReport(agent.ReportPath(), agent.Listing)
-	switch {
-	case written && err == nil && report.Verdict == triageAgentSettled:
+	unreadable := err != nil
+	var deadline time.Time
+	if !written || unreadable {
+		deadline = d.agentDeadline(d.deps.Triage.Agent.Shuttle, agent.StrandGUID, agent.Deadline, now)
+	}
+	switch judgeTriageAgent(report, written, unreadable, now, deadline) {
+	case triageVerdictSettle:
 		if d.endTriageAgent(agent) {
 			d.settleTriageAgent(ctx, now, agent, report)
 		}
-	case written && err == nil:
+	case triageVerdictEscalate:
 		if d.endTriageAgent(agent) {
 			d.oweTriageHandOn(ctx, now, agent, "the triage agent escalated: "+report.Question)
 		}
-	case now.Before(d.agentDeadline(d.deps.Triage.Agent.Shuttle, agent.StrandGUID, agent.Deadline, now)):
-		if !written {
-			d.restartUndeliveredTriageAgent(now, agent)
-		}
-	case written:
+	case triageVerdictWait:
+	case triageVerdictRestart:
+		d.restartUndeliveredTriageAgent(now, agent)
+	case triageVerdictUnreadable:
 		if d.endTriageAgent(agent) {
 			d.oweTriageHandOn(ctx, now, agent, "the triage agent's report does not read: "+err.Error())
 		}
-	default:
+	case triageVerdictNoReport:
 		if d.endTriageAgent(agent) {
 			d.oweTriageHandOn(ctx, now, agent, "the triage agent wrote no report by its deadline")
 		}

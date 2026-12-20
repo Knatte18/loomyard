@@ -16,7 +16,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -51,7 +50,7 @@ import (
 // TestBattenRun_RefusesWhatItMustThenCreatesSeedsRunsLandsAndTearsDownATask walks one hub through a batten run.
 // A verb over a stale build stamp reconciles the hub base.
 // The run refuses, before it writes anything, a task another machine owns and an arras entry with no stored record.
-// It also refuses the four verbs from the records prime, a dirty prime, a leftover branch and a half-made pair.
+// It also refuses a dirty prime, a leftover branch and a half-made pair.
 // A create whose account cannot be resolved is refused too.
 // The same hub then runs one task, whose create row resumes after the half-made pair's remedy and picks no account.
 // The run reconciles the pair, seeds the child from the task's own entry, runs the rows, lands and tears the pair down.
@@ -62,7 +61,7 @@ import (
 func TestBattenRun_RefusesWhatItMustThenCreatesSeedsRunsLandsAndTearsDownATask(t *testing.T) {
 	tiergate.Require(t, 1)
 
-	h := copyHub(t, hubforge.Shape{Anchor: "."})
+	h := copyRegistered(t, &bareHub)
 	ctx := context.Background()
 	// A failed step ends the flow: each step starts from what the one before it left.
 	step := func(name string, run func(t *testing.T)) {
@@ -164,31 +163,6 @@ func TestBattenRun_RefusesWhatItMustThenCreatesSeedsRunsLandsAndTearsDownATask(t
 		assertNoRunWritten(t, h.Location, slug)
 		if _, err := os.Stat(h.PairCodeWorktree(slug)); !os.IsNotExist(err) {
 			t.Errorf("task worktree after the refused run: stat err %v; want none made", err)
-		}
-	})
-
-	step("TheFourVerbsRefuseFromTheRecordsPrimeAndSeedNothingThere", func(t *testing.T) {
-		recordsPrimeCwd := h.PrimeRecords()
-
-		for _, verb := range []string{"run", "step", "status", "pause"} {
-			t.Run(verb, func(t *testing.T) {
-				var out bytes.Buffer
-				exitCode := clihelp.ExecuteIn(Command(), recordsPrimeCwd, &out, []string{verb, "some-slug"})
-
-				if exitCode != 1 {
-					t.Fatalf("ExecuteIn(%s) from the records prime exit code = %d; want 1; output: %s", verb, exitCode, out.String())
-				}
-				if !strings.Contains(out.String(), "records sibling") {
-					t.Errorf("%s refusal = %q; want it to name the records sibling", verb, out.String())
-				}
-				if !strings.Contains(out.String(), "this verb runs from the hub's prime worktree or a beam") {
-					t.Errorf("%s refusal = %q; want the prime-or-beam wording", verb, out.String())
-				}
-			})
-		}
-
-		if pathExists(filepath.Join(recordsPrimeCwd, "_lym", "shed", "some-slug")) {
-			t.Errorf("a run directory was seeded under the records prime; the refusal must land before the auto-seed")
 		}
 	})
 
@@ -817,31 +791,6 @@ func writeFreshReconcileStamp(t *testing.T, h *hubforge.Hub) string {
 	return stampPath
 }
 
-// accountResolution is one call of a create row's account resolution.
-type accountResolution struct {
-	slug    string
-	keepRow bool
-}
-
-// accountResolutionRecorder records the account resolutions a wired battenCLI makes and passes each on to the real one.
-// A set refusal replaces the real resolution with that error.
-type accountResolutionRecorder struct {
-	resolutions []accountResolution
-	refusal     error
-}
-
-// wrap replaces c's account resolution with the recording one.
-func (r *accountResolutionRecorder) wrap(c *battenCLI) {
-	resolve := c.resolveAccount
-	c.resolveAccount = func(prime *lymcwd.Location, slug string, keepRow bool) error {
-		r.resolutions = append(r.resolutions, accountResolution{slug, keepRow})
-		if r.refusal != nil {
-			return r.refusal
-		}
-		return resolve(prime, slug, keepRow)
-	}
-}
-
 // accountRowOf reads the row the hub's account file holds for worktree, and whether it holds one.
 // An absent account file holds no row.
 func accountRowOf(t *testing.T, h *hubforge.Hub, worktree string) (map[string]any, bool) {
@@ -861,36 +810,6 @@ func accountRowOf(t *testing.T, h *hubforge.Hub, worktree string) (map[string]an
 	}
 	row, held := file.Rows[worktree]
 	return row, held
-}
-
-// madeRecorder is a worktree seam that records the roots of the worktrees it was told were made.
-type madeRecorder struct {
-	mu    sync.Mutex
-	roots []string
-}
-
-// Made records event's root.
-func (r *madeRecorder) Made(event fabriclayout.WorktreeEvent) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.roots = append(r.roots, event.Root)
-	return nil
-}
-
-// TookIn records nothing.
-func (r *madeRecorder) TookIn(fabriclayout.WorktreeEvent) error { return nil }
-
-// madeCount returns how many times the seam was told the worktree at root was made.
-func (r *madeRecorder) madeCount(root string) int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	count := 0
-	for _, got := range r.roots {
-		if filepath.Clean(got) == filepath.Clean(root) {
-			count++
-		}
-	}
-	return count
 }
 
 // commitPrimeBattenRecords commits, on prime's pair, a batten seed and status for slug and a seed for otherSlug.

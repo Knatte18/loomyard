@@ -1,4 +1,4 @@
-// arm_seed_test.go covers arm's run-id resolution, its self-address refusal, and its gated auto-seed.
+// arm_seed_test.go covers arm's gated auto-seed, its refusals of a seeded run and the loop's registration.
 // The tests drive each one against a hand-built location, with no git repository behind it.
 // The seed I/O is plain filesystem access, so the file stays Tier-1.
 
@@ -10,67 +10,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// TestArmSeed_RunAndStepSeedBeforeWire asserts a first "lym batten run <slug>" writes a fresh seed when none exists.
-// A first "lym batten step <slug>" does the same.
-// This holds whether or not LYM_STRAND_NAME is set.
-// The seeding arm runs ahead of building the Env.
-// The seed carries recipe: "batten", never the Board task's own type.
-func TestArmSeed_RunAndStepSeedBeforeWire(t *testing.T) {
-	tiergate.Require(t, 0)
-	// No t.Parallel: each subtest sets the process environment through t.Setenv.
-	for _, verb := range []string{"run", "step"} {
-		for _, strandName := range []string{"ab:hub", ""} {
-			t.Run(verb+"/strand="+strandName, func(t *testing.T) {
-				t.Setenv(agentname.StrandNameEnv, strandName)
-				loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "code", AnchorRel: "."}
-				c := &battenCLI{}
-
-				if _, found, err := shedrun.ReadSeed(loc, "some-slug"); err != nil || found {
-					t.Fatalf("precondition: ReadSeed = (found=%v, err=%v); want (false, nil)", found, err)
-				}
-
-				if err := c.armSeed(loc, "some-slug", verb); err != nil {
-					t.Fatalf("armSeed(%q) = %v; want nil", verb, err)
-				}
-
-				seed, found, err := shedrun.ReadSeed(loc, "some-slug")
-				if err != nil || !found {
-					t.Fatalf("ReadSeed after armSeed(%q) = (found=%v, err=%v); want (true, nil)", verb, found, err)
-				}
-				if seed.Recipe != shedrun.RecipeBatten {
-					t.Errorf("seed.Recipe = %q; want %q -- prime's own seed, never the Board task's type", seed.Recipe, shedrun.RecipeBatten)
-				}
-				if _, present := seed.Params["slug"]; present {
-					t.Errorf("seed.Params carries %q; the run-id is the slug and nothing reads a copy", "slug")
-				}
-				// Unset flags: batten's own driver defaults to go, since batten has no bootstrap verb.
-				// The loom child's driver is recorded only when typed.
-				if seed.Driver != shedrun.DriverGo {
-					t.Errorf("seed.Driver = %q; want the default %q", seed.Driver, shedrun.DriverGo)
-				}
-				if got, present := seed.Params["child_driver"]; present {
-					t.Errorf("seed.Params[child_driver] = %q; want no param for an unset flag", got)
-				}
-
-				records := listRunRecords(t, loc, "some-slug")
-				if verb == "run" && (len(records) != 1 || records[0].Role != runproc.RoleBatten || records[0].PID != os.Getpid()) {
-					t.Errorf("run records = %+v; want one batten record of the test's pid", records)
-				}
-				if verb == "step" && len(records) != 0 {
-					t.Errorf("step records = %+v; want none", records)
-				}
-			})
-		}
-	}
-}
 
 // TestArmSeed_OwnDriverLLMRefusesTheSameWayOnASeededRun asserts a typed --driver llm on a seeded run is refused.
 // The refusal names the impossibility, the missing bootstrap verb, not a disagreement with the seed.
@@ -119,71 +64,6 @@ func TestBattenLoopSpec_OnStartRegistersTheLoop(t *testing.T) {
 	records := listRunRecords(t, loc, "some-slug")
 	if len(records) != 1 || records[0].Role != runproc.RoleLoop || records[0].PID != os.Getpid() {
 		t.Errorf("records = %+v; want one loop record of the test's pid", records)
-	}
-}
-
-// TestArmSeed_TypedChildDriverIsValidatedAheadOfTheSeedRead asserts an unknown --child-driver value on a seeded run.
-// It is refused as an unknown driver, not as a disagreement with the recorded value.
-func TestArmSeed_TypedChildDriverIsValidatedAheadOfTheSeedRead(t *testing.T) {
-	tiergate.Require(t, 0)
-	loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "code", AnchorRel: "."}
-	if err := shedrun.WriteSeed(loc, "some-slug", shedrun.Seed{Recipe: shedrun.RecipeBatten, Driver: shedrun.DriverGo}); err != nil {
-		t.Fatalf("shedrun.WriteSeed = %v; want nil", err)
-	}
-
-	c := &battenCLI{childDriverFlag: "bogus", childDriverFlagSet: true}
-	err := c.armSeed(loc, "some-slug", "run")
-	if err == nil {
-		t.Fatal("armSeed() with childDriverFlag=bogus against a seeded run = nil; want a refusal")
-	}
-	if !strings.Contains(err.Error(), `unknown driver "bogus"`) {
-		t.Errorf("armSeed() error = %q; want it to name the unknown driver value", err.Error())
-	}
-}
-
-// TestRefuseSelfAddress asserts that an omitted positional argument refuses by name before the auto-seed gate runs.
-// It refuses rather than silently taking the self default.
-// An explicitly typed slug of "self" refuses as a reservation collision.
-// That is a different refusal, though both cases resolve to the identical run-id value.
-// An ordinary slug reaches neither.
-func TestRefuseSelfAddress(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name         string
-		args         []string
-		wantRunID    string
-		wantExplicit bool
-		wantSubstr   string
-	}{
-		{name: "ArgumentLessRefusesByName", args: nil, wantRunID: shedrun.SelfRunID, wantSubstr: "no slug given"},
-		{name: "ExplicitSelfRefusesAsReserved", args: []string{"self"}, wantRunID: shedrun.SelfRunID, wantExplicit: true, wantSubstr: "reserved"},
-		{name: "OrdinarySlugNeverRefuses", args: []string{"ordinary-slug"}, wantRunID: "ordinary-slug", wantExplicit: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			runID, explicit := resolveBattenRunID(tt.args)
-			if runID != tt.wantRunID || explicit != tt.wantExplicit {
-				t.Fatalf("resolveBattenRunID(%v) = (%q, %v); want (%q, %v)", tt.args, runID, explicit, tt.wantRunID, tt.wantExplicit)
-			}
-
-			err := refuseSelfAddress(runID, explicit)
-			if tt.wantSubstr == "" {
-				if err != nil {
-					t.Errorf("refuseSelfAddress(%q, explicit=%v) = %v; want nil", runID, explicit, err)
-				}
-				return
-			}
-			if err == nil {
-				t.Fatalf("refuseSelfAddress(%q, explicit=%v) = nil; want a refusal naming %q", runID, explicit, tt.wantSubstr)
-			}
-			if !strings.Contains(err.Error(), tt.wantSubstr) {
-				t.Errorf("refuseSelfAddress error = %q; want it to contain %q", err.Error(), tt.wantSubstr)
-			}
-		})
 	}
 }
 

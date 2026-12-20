@@ -5,148 +5,16 @@
 package battenshed
 
 import (
-	"context"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/parentlock"
-	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-const (
-	lockLoopPID  = 100
-	lockBound    = 10 * time.Minute
-	lockCheckGap = time.Minute
-)
-
-// lockHarness holds the fake child, the fake lock seams of InnerRun and what they recorded.
-// Every pass is a new producer over one scratch directory;
-// each advances the fake clock by lockCheckGap and is a probe check.
-type lockHarness struct {
-	t     *testing.T
-	clock *fakeClock
-
-	status   shedengine.Status
-	decision *ChildDecision
-	record   *parentlock.Record
-	released []parentlock.Record
-
-	agents    []parentlock.AgentState
-	agentsErr error
-	// keeps is the fake KeepsLock's answer to its nth call, counted from one; nil never keeps the lock.
-	keeps      func(n int) (bool, error)
-	keepsCalls int
-	spawns     *int
-	notices    []string
-	// coveredThrough makes the fake pause record cover the slug until that many Sleep calls have run; zero never covers it.
-	coveredThrough int
-	// coverage, when set, is the fake pause record's reading after that many Sleep calls, instead of the other two fakes.
-	coverage func(call int) pauserecord.Coverage
-	// scratchDir is the producer's scratch directory.
-	scratchDir string
-
-	// verdict is the fake owner check's answer to its nth call, counted from one; nil reads as owned here.
-	verdict    func(n int) (OwnerVerdict, error)
-	ownerCalls int
-	// parentHolds, restepped and their errors answer the Finalize carve-out seams.
-	parentHolds    bool
-	parentHoldsErr error
-	restepped      bool
-	restepErr      error
-	// spawnErr is what the fake spawn returns.
-	spawnErr error
-
-	// newProducer builds the producer of one pass; producer runs passes until one ends with something other than a Yield.
-	newProducer func() shedengine.ShedProducer
-	producer    shedengine.ShedProducer
-}
-
 func loopRecord() *parentlock.Record {
 	return &parentlock.Record{Branch: "main", Owner: parentlock.Owner{Slug: "myslug", Pair: "/pair", RunID: "run-1", PID: lockLoopPID, StartTime: "loop-start"}}
-}
-
-// newLockHarness builds a producer over a child at status, with the parent lock seams wired to the harness.
-func newLockHarness(t *testing.T, status shedengine.Status) *lockHarness {
-	t.Helper()
-	h := &lockHarness{t: t, clock: &fakeClock{}, status: status}
-	started := h.clock.Now()
-	_, spawns, deps := newInnerRunDeps(t, nil, nil, []statusResult{{found: true}}, h.clock)
-	h.spawns = spawns
-	deps.NoticeProbe = lockCheckGap
-	deps.Awake = func() time.Duration { return h.clock.Now().Sub(started) }
-	deps.Spawn = func(context.Context) error {
-		*h.spawns++
-		return h.spawnErr
-	}
-	deps.OwnerCheck = func(context.Context) (OwnerVerdict, error) {
-		h.ownerCalls++
-		if h.verdict == nil {
-			return OwnerVerdict{}, nil
-		}
-		return h.verdict(h.ownerCalls)
-	}
-	deps.ParentHoldsTaskWork = func() (bool, error) { return h.parentHolds, h.parentHoldsErr }
-	deps.Restepped = func(shedengine.Status) (bool, error) { return h.restepped, h.restepErr }
-	deps.ReadStatus = func(string, string) (shedengine.Status, bool, error) { return h.status, true, nil }
-	deps.ReadDecision = func() (ChildDecision, bool, error) {
-		if h.decision == nil {
-			return ChildDecision{}, false, nil
-		}
-		return *h.decision, true, nil
-	}
-	deps.PairDir = func() (string, error) { return "/pair", nil }
-	deps.Pause = func() (pauserecord.Coverage, error) {
-		if h.coverage != nil {
-			return h.coverage(h.clock.sleepCalls), nil
-		}
-		return pauserecord.Coverage{Covered: h.clock.sleepCalls < h.coveredThrough, Entry: pauserecord.Entry{Scope: pauserecord.ScopeHub}}, nil
-	}
-	deps.Notify = func(_ context.Context, line string) (bool, error) {
-		h.notices = append(h.notices, line)
-		return true, nil
-	}
-	deps.ParentLock = &ChildParentLock{
-		Read: func() (parentlock.Record, bool, error) {
-			if h.record == nil {
-				return parentlock.Record{}, false, nil
-			}
-			return *h.record, true, nil
-		},
-		Release: func(record parentlock.Record) (bool, error) {
-			if h.record == nil || h.record.Owner != record.Owner {
-				return false, nil
-			}
-			h.released = append(h.released, record)
-			h.record = nil
-			return true, nil
-		},
-		Agents:    func() ([]parentlock.AgentState, error) { return h.agents, h.agentsErr },
-		IdleBound: lockBound,
-		KeepsLock: func() (bool, error) {
-			h.keepsCalls++
-			if h.keeps == nil {
-				return false, nil
-			}
-			return h.keeps(h.keepsCalls)
-		},
-	}
-	h.scratchDir = t.TempDir()
-	h.newProducer = func() shedengine.ShedProducer {
-		return NewInnerRun("innerrun", "myslug", deps, lockCheckGap, h.scratchDir, testGrace)
-	}
-	h.producer = h.clock.passes(h.newProducer, lockCheckGap)
-	return h
-}
-
-// runChecks runs passes, one check gap apart, up to the pass that ends at check n, the pause the fake clock raises.
-func (h *lockHarness) runChecks(n int) {
-	h.t.Helper()
-	h.clock.pauseAtSleep = n
-	shedfake.CallOK(h.t, h.producer)
 }
 
 func awaitingAt(row string) shedengine.Status {

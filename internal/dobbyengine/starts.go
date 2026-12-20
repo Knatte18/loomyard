@@ -229,13 +229,14 @@ func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 			continue
 		}
 		attempt := current.Starts[task.Slug]
-		if attempt.EntryFingerprint != "" && attempt.EntryFingerprint != task.Fingerprint {
+		reset, wait := backoffWaits(attempt, task.Fingerprint, now)
+		if reset {
 			attempt = StartState{}
 			if err := d.updateStart(task.Slug, func(s *StartState) { *s = StartState{} }); err != nil {
 				return err
 			}
 		}
-		if now.Before(attempt.NextTry) {
+		if wait {
 			continue
 		}
 		if d.taskLimitHolds(cfg.TaskHeadroom, now) {
@@ -306,17 +307,7 @@ func (d *daemon) fastLanes(tasks []TaskView) []string {
 // A task put first also keeps its own place further on, where the start step skips it once it started.
 // A pause covering a task put first is weighed in the start step, as for any task.
 func (d *daemon) fastLaneFirst(tasks []TaskView) ([]TaskView, int) {
-	lanes := d.fastLanes(tasks)
-	if len(lanes) == 0 {
-		return tasks, 0
-	}
-	var first []TaskView
-	for _, task := range tasks {
-		if slices.Contains(lanes, task.Project) && readyToStart(task, d.geom.WorktreeName, false) {
-			first = append(first, task)
-		}
-	}
-	return append(first, tasks...), len(first)
+	return fastLaneOrder(tasks, d.fastLanes(tasks), d.geom.WorktreeName)
 }
 
 // memberProjects maps the slug of each entry among tasks that belongs to a project to that project's slug.
@@ -553,12 +544,13 @@ func (d *daemon) taskLimitHolds(headroom int, now time.Time) bool {
 		limit, found = d.deps.TaskLimit()
 	}
 	held := found && limit.Headroom() < headroom
+	opens, ends := holdTransition(held, d.taskLimitHeld)
 	switch {
-	case held && !d.taskLimitHeld:
+	case opens:
 		d.logLine(now, fmt.Sprintf("hold starts: %d of %d tasks in %s, below %s %d", limit.Current, limit.Max, limit.Cgroup, keyName(taskHeadroomKey), headroom))
-	case !held && d.taskLimitHeld && found:
+	case ends && found:
 		d.logLine(now, fmt.Sprintf("starts resume: %d of %d tasks in %s", limit.Current, limit.Max, limit.Cgroup))
-	case !held && d.taskLimitHeld:
+	case ends:
 		d.logLine(now, "starts resume: no task limit applies")
 	}
 	d.taskLimitHeld = held
@@ -571,10 +563,11 @@ func (d *daemon) taskLimitHolds(headroom int, now time.Time) bool {
 func (d *daemon) hubCapHolds(hub HubSlots, running int, now time.Time) bool {
 	inFlight := hub.OtherRuns + running
 	held := inFlight >= hub.MaxRuns
+	opens, ends := holdTransition(held, d.hubCapHeld)
 	switch {
-	case held && !d.hubCapHeld:
+	case opens:
 		d.logLine(now, fmt.Sprintf("hold starts: %d runs in flight across the hub, at %s %d", inFlight, keyName(HubMaxRunsKey), hub.MaxRuns))
-	case !held && d.hubCapHeld:
+	case ends:
 		d.logLine(now, fmt.Sprintf("starts resume: %d runs in flight across the hub, under %s %d", inFlight, keyName(HubMaxRunsKey), hub.MaxRuns))
 	}
 	d.hubCapHeld = held
@@ -664,35 +657,33 @@ func (d *daemon) admitStart(task TaskView, attempt StartState, now time.Time) bo
 	if d.deps.AdmitStart == nil {
 		return true
 	}
-	admission, err := d.deps.AdmitStart(task.Slug)
-	if err != nil {
+	answer, err := d.deps.AdmitStart(task.Slug)
+	decision := admissionOf(answer, err != nil, attempt)
+	if decision.backoff {
 		d.refusedStart(task.Slug, task.Fingerprint, err.Error(), now)
 		return false
 	}
-	if admission.Admitted {
-		if attempt.AccountWait != nil {
-			err := d.updateStart(task.Slug, func(s *StartState) { s.AccountWait = nil })
-			if err != nil {
-				logger.Warn("dobbyengine: the account wait could not be cleared", "slug", task.Slug, "error", err)
-			}
+	if decision.clearWait {
+		err := d.updateStart(task.Slug, func(s *StartState) { s.AccountWait = nil })
+		if err != nil {
+			logger.Warn("dobbyengine: the account wait could not be cleared", "slug", task.Slug, "error", err)
 		}
-		return true
 	}
-	wait := AccountWait{Account: admission.Account, Forecast: admission.Forecast, Reason: admission.Reason}
-	if attempt.AccountWait != nil && *attempt.AccountWait == wait {
-		return false
+	wait := decision.wait
+	if wait == nil {
+		return decision.admit
 	}
 	err = d.updateStart(task.Slug, func(s *StartState) {
 		if s.EntryFingerprint != task.Fingerprint {
 			*s = StartState{}
 		}
-		s.EntryFingerprint, s.AccountWait = task.Fingerprint, &wait
+		s.EntryFingerprint, s.AccountWait = task.Fingerprint, wait
 	})
 	if err != nil {
 		logger.Warn("dobbyengine: the account wait could not be recorded", "slug", task.Slug, "error", err)
 		return false
 	}
-	if attempt.AccountWait == nil {
+	if decision.logWait {
 		line := fmt.Sprintf("hold start %s: waiting for account room on %s", task.Slug, wait.Account)
 		if wait.Forecast != "" {
 			line += fmt.Sprintf(" (%s)", wait.Forecast)
@@ -765,14 +756,15 @@ func (d *daemon) firstPassExited(slug string, f flight, exit PassExit, now time.
 			logger.Warn("dobbyengine: the board sync could not be forgotten", "slug", slug, "error", err)
 		}
 	}
+	outcome := firstPassOutcome(firstPassFacts{claimed: claimed, exitCode: exit.Code})
 	switch {
-	case claimed:
+	case outcome == passClaimed:
 		if err := d.updateStart(slug, func(s *StartState) { *s = StartState{} }); err != nil {
 			logger.Warn("dobbyengine: the start record could not be cleared", "slug", slug, "error", err)
 		}
 		d.passExited(slug, f.full, exit.Code, exit.Error, now)
-	case exit.Code == PassExitCovered:
-	case exit.Code == PassExitDriverLive:
+	case outcome == passCovered:
+	case outcome == passDriverLive:
 		err := d.updateStart(slug, func(s *StartState) {
 			if s.EntryFingerprint != f.fingerprint {
 				*s = StartState{}
@@ -783,9 +775,9 @@ func (d *daemon) firstPassExited(slug string, f flight, exit PassExit, now time.
 		if err != nil {
 			logger.Warn("dobbyengine: the start's backoff behind a live batten driver could not be recorded", "slug", slug, "error", err)
 		}
-	case exit.Code == PassExitOriginWait && d.oweCatchUpForStart(slug, f.fingerprint):
-	case exit.Code == PassExitBoardPushDeferred && d.syncBoardForStart(slug, f.fingerprint, now):
-	case exit.Code == 0:
+	case outcome == passOriginWait && d.oweCatchUpForStart(slug, f.fingerprint):
+	case outcome == passBoardPushDeferred && d.syncBoardForStart(slug, f.fingerprint, now):
+	case outcome == passSucceeded:
 		if err := d.updateStart(slug, func(s *StartState) { *s = StartState{} }); err != nil {
 			logger.Warn("dobbyengine: the start record could not be cleared", "slug", slug, "error", err)
 		}

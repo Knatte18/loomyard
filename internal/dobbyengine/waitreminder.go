@@ -54,7 +54,7 @@ func (d *daemon) waitReminders(ctx context.Context, now time.Time) {
 	if d.deps.WaitReminders.Post == nil || d.deps.RunNotices.ReadChild == nil {
 		return
 	}
-	if !d.lastWaitCheck.IsZero() && now.Sub(d.lastWaitCheck) < waitCheckInterval {
+	if !waitCheckDue(now, d.lastWaitCheck) {
 		return
 	}
 	d.lastWaitCheck = now
@@ -229,14 +229,9 @@ func (d *daemon) remindOfWaits(ctx context.Context, now time.Time, waits map[str
 		return
 	}
 	d.waitFailures.Recover("|interval", "dobbyengine: the reminder interval reads again")
-	for _, slug := range slices.Sorted(maps.Keys(waits)) {
+	for _, slug := range waitRemindersDue(now, interval, waits, d.lastReminders) {
 		wait := waits[slug]
-		waited := now.Sub(wait.Since)
-		last, reminded := d.lastReminders[slug]
-		if waited < interval || (reminded && now.Sub(last) < interval) {
-			continue
-		}
-		line := slackengine.FormatWaitReminder(slug, wait.Row, waited)
+		line := slackengine.FormatWaitReminder(slug, wait.Row, now.Sub(wait.Since))
 		if err := seams.Post(ctx, line); err != nil {
 			logger.Warn("dobbyengine: a wait reminder was not posted; the next check tries again", "slug", slug, "row", wait.Row, "error", err)
 			continue
@@ -254,11 +249,12 @@ func (d *daemon) remindOfWaits(ctx context.Context, now time.Time, waits map[str
 // The line names the knock-off's kind and key and carries no prefix the Slack relay mentions the operator on.
 // A post that fails is logged at Warn and tried at the next check.
 func (d *daemon) remindOfKnockOffs(ctx context.Context, now time.Time, posts map[string][]openKnockOff, interval time.Duration) {
+	due := knockOffRemindersDue(now, interval, posts, d.lastPostReminders)
 	for _, slug := range slices.Sorted(maps.Keys(posts)) {
 		for _, post := range posts[slug] {
 			key := postReminderKey(slug, post)
-			last, reminded := d.lastPostReminders[key]
-			if now.Sub(post.at) < interval || (reminded && now.Sub(last) < interval) {
+			// Two knock-offs may share a key, and only one old enough is reminded.
+			if !slices.Contains(due, key) || now.Sub(post.at) < interval {
 				continue
 			}
 			line := slackengine.FormatKnockOffReminder(slug, post.kind, post.key, now.Sub(post.at))
@@ -270,6 +266,7 @@ func (d *daemon) remindOfKnockOffs(ctx context.Context, now time.Time, posts map
 				d.lastPostReminders = map[string]time.Time{}
 			}
 			d.lastPostReminders[key] = now
+			due = slices.DeleteFunc(due, func(posted string) bool { return posted == key })
 		}
 	}
 }

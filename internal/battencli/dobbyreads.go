@@ -148,11 +148,12 @@ func HubSlots(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyP
 	others := 0
 	for _, run := range runs {
 		entry, onBoard := entryOf[run.slug]
-		precheck := slotPrecheckOf(entry, onBoard, run.status.State)
-		if precheck == slotPrecheckLeavesOut {
+		// Each early exit leaves a run countsInHubSlots rejects on the facts read so far, so no later read is made.
+		facts := hubSlotFacts{precheck: slotPrecheckOf(entry, onBoard, run.status.State)}
+		if facts.precheck == slotPrecheckLeavesOut {
 			continue
 		}
-		if precheck == slotPrecheckNeedsDriverLock {
+		if facts.precheck == slotPrecheckNeedsDriverLock {
 			held, err := lockHeld(shedrun.DriverLock(prime, run.slug))
 			if err != nil {
 				logger.Warn("battencli: a done run's driver lock is unreadable and the run is left out of the hub count", "slug", run.slug, "error", err)
@@ -161,6 +162,7 @@ func HubSlots(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyP
 			if !held {
 				continue
 			}
+			facts.driverLockHeld = true
 		}
 		owner, err := owners.Effective(run.slug, parents.Of)
 		if errors.Is(err, lymcwd.ErrInvalidAnchor) {
@@ -173,11 +175,12 @@ func HubSlots(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyP
 		if boardengine.OwnedElsewhere(owner, owners.Registry, here) {
 			continue
 		}
-		free, err := parkedHoldsNoSlot(prime, listing, run.slug, len(dependencies.Pending(entry)) > 0)
+		facts.ownedHere = true
+		facts.parkedFree, err = parkedHoldsNoSlot(prime, listing, run.slug, len(dependencies.Pending(entry)) > 0)
 		if err != nil {
 			logger.Warn("battencli: whether a run is parked is unreadable and the run counts in the hub count", "slug", run.slug, "error", err)
 		}
-		if !free {
+		if countsInHubSlots(facts) {
 			others++
 		}
 	}
@@ -403,9 +406,7 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 			view.DependencyPending = len(dependencies.Pending(entry)) > 0
 			view.AheadMarked = len(entry.AheadOf) > 0
 		}
-		if view.Run == runfsm.Parked && view.DependencyPending {
-			view.NoSlot = true
-		}
+		reachedParent := false
 		view.PairKept, view.KeptSince = reading.PairKept, keptSince(reading, records.Batten)
 		view.OwnedElsewhere, view.BoltHeld = inputs.OwnedElsewhere, inputs.Held
 		reads := []func() error{
@@ -481,7 +482,7 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 					return nil
 				}
 				unreadableReachedParent.Recover(slug, "battencli: whether a paused run's work reached its parent reads again", "slug", slug)
-				view.ReachedParent = reached
+				reachedParent = reached
 				return nil
 			},
 		}
@@ -490,6 +491,8 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 				return nil, fmt.Errorf("read the run %s: %w", slug, err)
 			}
 		}
+		noSlot, reached := runViewFlags(view.Run == runfsm.Parked, view.DependencyPending, run.status.State == shedengine.StatePaused, reachedParent)
+		view.NoSlot, view.ReachedParent = view.NoSlot || noSlot, reached
 		if err := readRunWait(&view, prime, pair); err != nil {
 			unreadableRunWait.Fail(slug, "battencli: a run's network wait is unreadable and the run reads as not waiting", "slug", slug, "error", err)
 		} else {
@@ -535,8 +538,10 @@ var unreadableChildHalt logger.EpisodeSet
 // No parent lock record in locks may name its run, and the run's batten-watched marker must be in step.
 // A child that drives needs no batten pass until a status write, since a pass would only find it at work.
 func childDriving(prime *lymcwd.Location, run runfsm.State, records runfsm.Records, locks *parentlock.Store, pair *lymcwd.Location, slug string, now time.Time) (bool, error) {
-	if run != runfsm.Running || !records.ChildFound || records.Child.State != shedengine.StateRunning {
-		return false, nil
+	// A later fact is read only once every earlier one holds, since childDrives consults it only then.
+	facts := driveFacts{running: run == runfsm.Running, childRunning: records.ChildFound && records.Child.State == shedengine.StateRunning}
+	if !facts.running || !facts.childRunning {
+		return childDrives(facts), nil
 	}
 	for _, path := range []string{shedrun.DriverLock(pair, shedrun.SelfRunID), shedrun.RunLock(pair, shedrun.SelfRunID)} {
 		held, err := lockHeld(path)
@@ -544,14 +549,23 @@ func childDriving(prime *lymcwd.Location, run runfsm.State, records runfsm.Recor
 			return false, err
 		}
 		if held {
-			return passWatchesNothing(prime, locks, pair, slug)
+			facts.lockHeld = true
+			break
 		}
 	}
-	live, err := battenshed.DriverBeatLive(shedrun.DriverBeat(pair, shedrun.SelfRunID), now)
-	if err != nil || !live {
+	if !facts.lockHeld {
+		live, err := battenshed.DriverBeatLive(shedrun.DriverBeat(pair, shedrun.SelfRunID), now)
+		if err != nil || !live {
+			return false, err
+		}
+		facts.beatLive = true
+	}
+	watchesNothing, err := passWatchesNothing(prime, locks, pair, slug)
+	if err != nil {
 		return false, err
 	}
-	return passWatchesNothing(prime, locks, pair, slug)
+	facts.watchesNothing = watchesNothing
+	return childDrives(facts), nil
 }
 
 // childHaltQuiet reports whether the blocked or failed child in pair of slug's run, in state run, has a quiet halt.
@@ -613,7 +627,7 @@ func judgeRun(listing *pairteardown.RunListing, slug, childStatus string) (judge
 		if err != nil {
 			return judgedRun{}, err
 		}
-		if after.Equal(before) {
+		if statusSteady(before, after) {
 			return judgedRun{records: records, inputs: inputs, reading: reading, verdict: verdict, childModified: after}, nil
 		}
 		before = after

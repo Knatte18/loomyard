@@ -7,7 +7,6 @@ package dobbyengine
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,86 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// noticeFake is the child reading of one run notice test, and what its seams report.
-type noticeFake struct {
-	child ChildReading
-	// childMissing and childErr are what ReadChild reports besides the child: no status file, and a read error.
-	childMissing bool
-	childErr     error
-	alive        bool
-	runs         []AgentRun
-	waitLive     bool
-	workLive     bool
-	agentsErr    error
-	// newestEnd and endErr are what NewestAgentEnd reports.
-	newestEnd time.Time
-	endErr    error
-	pause     pauserecord.Coverage
-	marker    string
-	revives   int
-	// postedSlugs is the slug each run notice post named, in order.
-	postedSlugs []string
-}
-
-// newNoticeHarness returns a pass harness over one running run, task, and the fake its notice seams read.
-// The run's child is running at Plan-Write with a live driver and no agent run.
-func newNoticeHarness(t *testing.T) (*passHarness, *noticeFake) {
-	t.Helper()
-	h := newPassHarness(t, runningRun("task"))
-	f := &noticeFake{
-		child:  ChildReading{State: childStateRunning, CurrentProducer: "Plan-Write", Modified: h.clock.now(), PairDir: "/wt/task"},
-		alive:  true,
-		marker: filepath.Join(t.TempDir(), "notice-episode"),
-	}
-	h.d.deps.RunNotices = RunNoticeDeps{
-		ReadChild:   func(string) (ChildReading, bool, error) { return f.child, !f.childMissing, f.childErr },
-		DriverAlive: func(context.Context, string) (bool, error) { return f.alive, nil },
-		Agents: func(context.Context, string) ([]AgentRun, bool, bool, error) {
-			return f.runs, f.waitLive, f.workLive, f.agentsErr
-		},
-		NewestAgentEnd: func(context.Context, string) (time.Time, error) { return f.newestEnd, f.endErr },
-		Pause:          func(string) (pauserecord.Coverage, error) { return f.pause, nil },
-		MarkerPath:     func(string) string { return f.marker },
-		Post: func(_ context.Context, slug, line string) error {
-			f.postedSlugs = append(f.postedSlugs, slug)
-			h.fake.notices = append(h.fake.notices, line)
-			return nil
-		},
-		Quiet: 45 * time.Minute,
-	}
-	return h, f
-}
-
-// wireRevive makes the harness's dobby revive API-error stalls through a seam that counts its calls.
-func (f *noticeFake) wireRevive(h *passHarness) {
-	h.d.deps.RunNotices.ReviveAPIError = func(context.Context, string) error {
-		f.revives++
-		return nil
-	}
-}
-
-// advance moves the harness's wall clock forward by d with the machine awake.
-func (h *passHarness) advance(d time.Duration) {
-	h.clock.sleep(context.Background(), d)
-}
-
-// restartDobby replaces the harness's dobby with a fresh one over the same state record and seams.
-// The fresh dobby keeps the probe interval, as a re-exec does.
-func (h *passHarness) restartDobby() {
-	h.d = &daemon{geom: h.d.geom, deps: h.d.deps, probe: h.d.probe, flights: map[string]flight{}, childSeen: map[string]time.Time{}, wasCovered: map[string]bool{}, liftPending: map[string]bool{}}
-}
-
-// runNotices returns the run notices the harness's dobby posted.
-func (h *passHarness) runNotices() []string {
-	var out []string
-	for _, line := range h.fake.notices {
-		if strings.HasPrefix(line, runNoticePrefix) {
-			out = append(out, line)
-		}
-	}
-	return out
-}
 
 func TestRunNotice_Conditions(t *testing.T) {
 	tiergate.Require(t, 0)

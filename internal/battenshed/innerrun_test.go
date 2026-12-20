@@ -9,199 +9,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
-	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// fakeClock is the Sleep and Now seam of the passes a test drives:
-// Sleep moves the clock by the interval and never blocks.
-// It also owns the fake child's on-disk status file and the fake batten status's pause flag.
-// A test changes them at the end of a pass, so no real time has to pass.
-type fakeClock struct {
-	sleepCalls int
-	now        time.Time
-	// t fails a run of passes that never ends.
-	t *testing.T
-	// statusPath is the fake child's status file, which newInnerRunDeps writes, and statusBumps counts the bumpStatus calls.
-	statusPath  string
-	statusBumps int
-	// pauseAtSleep is the number of Sleep calls from which the fake batten status carries pause_requested; zero means never.
-	// newInnerRunDeps sets it to 1, so passes that nothing else ends return at the first pass after a Sleep.
-	pauseAtSleep int
-	// onSleep runs at every Sleep, between two passes, with the number of Sleep calls so far.
-	onSleep func(call int)
-	// reasonFile, when set, is the stuck-reason file that pauseRequested reads at the end of every pass.
-	// It appends the file's content to reasons, so a test reads the wait reason in force at each pass.
-	reasonFile string
-	reasons    []string
-}
-
-// testGrace is the driver-exit grace every test producer is built with unless it says otherwise.
-const testGrace = 10 * time.Minute
-
-// maxFakeSleeps bounds the passes of one test, so passes nothing ends fail instead of hanging.
-const maxFakeSleeps = 500
-
-// Now is the fake clock's time, moved by advance and Sleep.
-func (c *fakeClock) Now() time.Time {
-	if c.now.IsZero() {
-		c.now = time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	}
-	return c.now
-}
-
-// advance moves the fake clock forward by d.
-func (c *fakeClock) advance(d time.Duration) { c.now = c.Now().Add(d) }
-
-func (c *fakeClock) Sleep(ctx context.Context, d time.Duration) {
-	c.sleepCalls++
-	c.advance(d)
-	if c.sleepCalls > maxFakeSleeps {
-		if c.t != nil {
-			c.t.Fatalf("the run made %d passes without ending", c.sleepCalls)
-		}
-		panic("the run made too many passes without ending")
-	}
-	if c.onSleep != nil {
-		c.onSleep(c.sleepCalls)
-	}
-}
-
-// producerFunc adapts a function to a shedengine.ShedProducer.
-type producerFunc func(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error)
-
-func (f producerFunc) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
-	return f(ctx)
-}
-
-// freshPerCall returns a producer whose every Call builds a new producer with newProducer and calls it once.
-// Only the memory record in the scratch directory carries state from one Call to the next.
-// The same holds between two runs of `lym batten run`.
-func freshPerCall(newProducer func() shedengine.ShedProducer) shedengine.ShedProducer {
-	return producerFunc(func(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
-		return newProducer().Call(ctx)
-	})
-}
-
-// passDriver is a producer whose Call runs successive passes of the Run-Shed row, the way `lym batten run` does.
-// Each pass is one Call of a producer that newProducer builds fresh over the same scratch directory.
-// Only the memory record carries state from a pass to the next.
-// Between two passes the clock advances by interval.
-// Its Call returns the first pass that ends with something other than Yield.
-type passDriver struct {
-	clock       *fakeClock
-	newProducer func() shedengine.ShedProducer
-	interval    time.Duration
-}
-
-// passes returns a passDriver over newProducer that lets interval pass between two passes.
-func (c *fakeClock) passes(newProducer func() shedengine.ShedProducer, interval time.Duration) shedengine.ShedProducer {
-	return &passDriver{clock: c, newProducer: newProducer, interval: interval}
-}
-
-func (d *passDriver) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
-	for {
-		outcome, pointer, err := d.newProducer().Call(ctx)
-		if outcome != shedengine.Yield || err != nil {
-			return outcome, pointer, err
-		}
-		d.clock.Sleep(ctx, d.interval)
-	}
-}
-
-// watchReason makes the clock record the wait reason at the end of every check.
-// It reads the stuck-reason file in scratchDir.
-func (c *fakeClock) watchReason(scratchDir string) {
-	c.reasonFile = StuckReasonFile(scratchDir, "innerrun")
-}
-
-// lastReason is the wait reason in force at the end of the newest check.
-func (c *fakeClock) lastReason() string {
-	if len(c.reasons) == 0 {
-		return ""
-	}
-	return c.reasons[len(c.reasons)-1]
-}
-
-// pauseRequested is the fake batten status's pause_requested.
-// When reasonFile is set and readable, it also appends the file's content to reasons.
-func (c *fakeClock) pauseRequested() (bool, error) {
-	if raw, err := os.ReadFile(c.reasonFile); err == nil {
-		c.reasons = append(c.reasons, strings.TrimSuffix(string(raw), "\n"))
-	}
-	return c.pauseAtSleep > 0 && c.sleepCalls >= c.pauseAtSleep, nil
-}
-
-// bumpStatus moves the fake child's status file modification time, which makes the wait decode it.
-func (c *fakeClock) bumpStatus() {
-	c.t.Helper()
-	c.statusBumps++
-	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(c.statusBumps) * time.Second)
-	if err := os.Chtimes(c.statusPath, at, at); err != nil {
-		c.t.Fatal(err)
-	}
-}
-
-// newInnerRunDeps builds an InnerRunDeps whose ReadStatus returns the next entry of statuses on each call.
-// Once the entries run out, ReadStatus keeps returning the last one.
-// Its Spawn returns spawnErr and counts its calls.
-// The fake child keeps a real status file, since the wait stats it,
-// and the deps' pause seam ends the wait at its first check unless the clock says otherwise.
-func newInnerRunDeps(t *testing.T, spawnErr error, resolveErr error, statuses []statusResult, clock *fakeClock) (*int, *int, InnerRunDeps) {
-	t.Helper()
-	clock.t = t
-	clock.statusPath = filepath.Join(t.TempDir(), "status.json")
-	if err := os.WriteFile(clock.statusPath, []byte("{}"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	clock.bumpStatus()
-	clock.pauseAtSleep = 1
-	readCalls := 0
-	spawnCalls := 0
-	deps := InnerRunDeps{
-		Spawn: func(ctx context.Context) error {
-			spawnCalls++
-			return spawnErr
-		},
-		ResolveStatus: func() (string, string, error) {
-			if resolveErr != nil {
-				return "", "", resolveErr
-			}
-			return clock.statusPath, "/status/lock/path", nil
-		},
-		PauseRequested: clock.pauseRequested,
-		// The wait does its probe work at entry only, unless a test lowers this;
-		// a status decode then happens only after bumpStatus.
-		NoticeProbe: time.Hour,
-		ReadStatus: func(statusPath, statusLockPath string) (shedengine.Status, bool, error) {
-			idx := readCalls
-			readCalls++
-			if idx >= len(statuses) {
-				t := statuses[len(statuses)-1]
-				return t.status, t.found, t.err
-			}
-			r := statuses[idx]
-			return r.status, r.found, r.err
-		},
-		Now:          clock.Now,
-		ReadDecision: func() (ChildDecision, bool, error) { return ChildDecision{}, false, nil },
-		DriverAlive:  func(ctx context.Context) (bool, error) { return false, nil },
-	}
-	return &readCalls, &spawnCalls, deps
-}
-
-type statusResult struct {
-	status shedengine.Status
-	found  bool
-	err    error
-}
 
 func TestInnerRun_VerdictTable(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -224,7 +38,6 @@ func TestInnerRun_VerdictTable(t *testing.T) {
 			// ProducerDef.OnStuck is one static value per producer,
 			// so it routes every Stuck from this row back to the row itself, with no per-verdict distinction possible.
 			// Every Stuck this row returns is a timed wait.
-			// The halted arm's budget-exempt waits are covered in innerrun_halted_test.go.
 			name:     "AlreadyDone",
 			statuses: []statusResult{{status: shedengine.Status{State: shedengine.StateDone}, found: true}},
 			wantDone: true,
@@ -335,29 +148,6 @@ func TestInnerRun_VerdictTable(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestInnerRun_SpawnFailureIsReturnedError(t *testing.T) {
-	tiergate.Require(t, 0)
-	scratchDir := t.TempDir()
-	clock := &fakeClock{}
-	spawnErr := errors.New("spawn failed")
-	_, spawnCalls, deps := newInnerRunDeps(t, spawnErr, nil, []statusResult{{found: false}}, clock)
-
-	producer := NewInnerRun("innerrun", "myslug", deps, time.Millisecond, scratchDir, testGrace)
-	outcome, _, err := producer.Call(context.Background())
-	if err == nil {
-		t.Fatal("Call() error = nil; want a returned error")
-	}
-	if !errors.Is(err, spawnErr) {
-		t.Errorf("Call() error = %v; want it to wrap %v", err, spawnErr)
-	}
-	if outcome == shedengine.Stuck {
-		t.Error("Call() outcome = Stuck; want a spawn failure to hard-error, not Stuck")
-	}
-	if *spawnCalls != 1 {
-		t.Errorf("spawn calls = %d; want 1", *spawnCalls)
 	}
 }
 
@@ -480,56 +270,6 @@ func TestInnerRun_CancelledDuringASeamErrorReportsTheCancellation(t *testing.T) 
 	}
 }
 
-// This test pins that a nil Now and a nil Sleep seam resolve to the stdlib functions rather than panicking.
-func TestInnerRun_NilSeamsDefaultToStdlib(t *testing.T) {
-	tiergate.Require(t, 0)
-	scratchDir := t.TempDir()
-	statusPath := filepath.Join(t.TempDir(), "status.json")
-	if err := os.WriteFile(statusPath, []byte("{}"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	deps := InnerRunDeps{
-		Spawn: func(ctx context.Context) error { return nil },
-		ResolveStatus: func() (string, string, error) {
-			return statusPath, "/status/lock/path", nil
-		},
-		ReadStatus: func(statusPath, statusLockPath string) (shedengine.Status, bool, error) {
-			return shedengine.Status{State: shedengine.StateDone}, true, nil
-		},
-		ReadDecision: func() (ChildDecision, bool, error) { return ChildDecision{}, false, nil },
-		DriverAlive:  func(ctx context.Context) (bool, error) { return false, nil },
-	}
-	producer := NewInnerRun("innerrun", "myslug", deps, time.Millisecond, scratchDir, testGrace)
-	shedfake.RequireOutcome(t, producer, shedengine.Done)
-}
-
-// TestNewInnerRun_FloorsPollInterval pins that a poll interval below one second logs one Warn naming poll_interval_s.
-// One second passes through unwarned.
-func TestNewInnerRun_FloorsPollInterval(t *testing.T) {
-	tiergate.Require(t, 0)
-	tests := []struct {
-		name     string
-		told     time.Duration
-		wantWarn bool
-	}{
-		{"sub-second is floored with one warning", time.Millisecond, true},
-		{"one second passes through", time.Second, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			logs := logcapture.Capture(t)
-			_, _, deps := newInnerRunDeps(t, nil, nil, []statusResult{{status: shedengine.Status{State: shedengine.StateRunning}, found: true}}, &fakeClock{})
-
-			NewInnerRun("innerrun", "myslug", deps, tt.told, t.TempDir(), testGrace)
-
-			warned := strings.Count(logs.String(), "key=poll_interval_s") == 1 && strings.Contains(logs.String(), "floor_s=1")
-			if warned != tt.wantWarn {
-				t.Errorf("warned = %v, want %v; log = %q", warned, tt.wantWarn, logs.String())
-			}
-		})
-	}
-}
-
 // TestWaitOrCancel_ReturnsImmediatelyOnACancelledContext asserts the production sleep returns at once,
 // so an operator's stop is not held for the whole poll interval.
 // The test bounds the wait with a deadline, so it stays deterministic under -count=5.
@@ -561,9 +301,6 @@ func TestWaitOrCancel_WaitsOutAShortIntervalWhenNotCancelled(t *testing.T) {
 		t.Errorf("waitOrCancel(background, 20ms) returned after %s; want at least its own interval", elapsed)
 	}
 }
-
-// pidMarker renders a spawn-confirmation marker holding pid.
-func pidMarker(pid int) []byte { return []byte(strconv.Itoa(pid) + "\n") }
 
 // TestInnerRun_SpawnsUntilASpawnIsConfirmed pins which child states re-spawn until this process confirms a spawn.
 // A marker from another pid or in the old layout is no confirmation.
@@ -678,35 +415,5 @@ func TestInnerRun_AdoptsARunningChildWithADriver(t *testing.T) {
 				t.Errorf("spawn confirmed = %v after the Call; want %v", got, tt.wantAdopt || tt.wantSpawns > 0)
 			}
 		})
-	}
-}
-
-// TestInnerRun_FailedSpawnIsRetriedOnTheNextCall walks the failure shape across two Calls:
-// the bootstrap seeds a running status and then fails,
-// and the resumed Call spawns again rather than watching a driverless child as running.
-func TestInnerRun_FailedSpawnIsRetriedOnTheNextCall(t *testing.T) {
-	tiergate.Require(t, 0)
-	scratchDir := t.TempDir()
-	spawnErr := errors.New("bootstrap exited 1")
-	running := statusResult{status: shedengine.Status{State: shedengine.StateRunning}, found: true}
-	clock := &fakeClock{}
-	_, spawnCalls, deps := newInnerRunDeps(t, nil, nil, []statusResult{{found: false}, running}, clock)
-	failing := deps
-	failing.Spawn = func(ctx context.Context) error {
-		*spawnCalls++
-		return spawnErr
-	}
-
-	if _, _, err := NewInnerRun("innerrun", "myslug", failing, time.Millisecond, scratchDir, testGrace).Call(context.Background()); !errors.Is(err, spawnErr) {
-		t.Fatalf("first Call() error = %v; want it to wrap %v", err, spawnErr)
-	}
-	shedfake.RequireOutcome(t, clock.passes(func() shedengine.ShedProducer {
-		return NewInnerRun("innerrun", "myslug", deps, time.Millisecond, scratchDir, testGrace)
-	}, time.Second), shedengine.Stuck)
-	if *spawnCalls != 2 {
-		t.Errorf("spawn calls = %d; want 2 -- the resumed Call must retry the failed spawn", *spawnCalls)
-	}
-	if !spawnConfirmed(SpawnConfirmedFile(scratchDir, "innerrun")) {
-		t.Error("spawn confirmed = false after a successful retry; want true")
 	}
 }

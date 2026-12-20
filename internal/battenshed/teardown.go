@@ -103,42 +103,33 @@ func (p *worktreeTeardownProducer) Call(ctx context.Context) (shedengine.Outcome
 	if err := entryErr(ctx, p.name); err != nil {
 		return "", shedengine.OutputPointer{}, err
 	}
-	stuck := func(reason string) (shedengine.Outcome, shedengine.OutputPointer, error) {
-		reportStuck(p.name, reason, p.scratchDir, "slug", p.slug)
-		return shedengine.Stuck, shedengine.OutputPointer{Reason: reason}, nil
-	}
 
-	reason, err := p.underPrimeLock(ctx, func() (string, error) { return p.shutDownSession(ctx) })
-	if err != nil {
-		return "", shedengine.OutputPointer{}, err
+	shutDown := func() (string, error) {
+		return p.underPrimeLock(ctx, func() (string, error) { return p.shutDownSession(ctx) })
 	}
-	if reason != "" {
-		return stuck(reason)
+	push := func() (string, error) { return p.pushPair(ctx) }
+	removeIfLevel := func() (string, error) {
+		return p.underPrimeLock(ctx, func() (string, error) {
+			level, levelReason, levelErr := p.pairIsLevel(ctx)
+			if levelErr != nil || levelReason != "" {
+				return levelReason, levelErr
+			}
+			if !level {
+				logger.Info("battenshed: the pair is not level yet, so it stays standing to be removed later", "producer", p.name, "slug", p.slug)
+				return "", nil
+			}
+			return p.removePair(ctx)
+		})
 	}
-
-	reason, err = p.pushPair(ctx)
-	if err != nil {
-		return "", shedengine.OutputPointer{}, err
-	}
-	if reason != "" {
-		return stuck(reason)
-	}
-	reason, err = p.underPrimeLock(ctx, func() (string, error) {
-		level, levelReason, levelErr := p.pairIsLevel(ctx)
-		if levelErr != nil || levelReason != "" {
-			return levelReason, levelErr
+	for _, step := range []func() (string, error){shutDown, push, removeIfLevel} {
+		reason, err := step()
+		switch teardownVerdict(reason, err) {
+		case verdictHardError:
+			return "", shedengine.OutputPointer{}, err
+		case verdictStuck:
+			reportStuck(p.name, reason, p.scratchDir, "slug", p.slug)
+			return shedengine.Stuck, shedengine.OutputPointer{Reason: reason}, nil
 		}
-		if !level {
-			logger.Info("battenshed: the pair is not level yet, so it stays standing to be removed later", "producer", p.name, "slug", p.slug)
-			return "", nil
-		}
-		return p.removePair(ctx)
-	})
-	if err != nil {
-		return "", shedengine.OutputPointer{}, err
-	}
-	if reason != "" {
-		return stuck(reason)
 	}
 
 	if cerr := cancelErr(ctx, p.name); cerr != nil {

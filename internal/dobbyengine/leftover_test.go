@@ -512,18 +512,3 @@ func haltedReviewRun(slug string) RunView {
 func handedOverRun(slug string) RunView {
 	return RunView{Slug: slug, State: runStateRunning, Run: runfsm.Running, Producer: producerRunShed, PairPresent: true, OwnedElsewhere: true, HandOverMarked: true}
 }
-
-// teardownFake answers the TearDownLeftovers seam with its next result, delivered at once, and records each call's pairs.
-type teardownFake struct {
-	calls   [][]LeftoverPair
-	results []map[string]error
-}
-
-func (f *teardownFake) tearDown(pairs []LeftoverPair) <-chan map[string]error {
-	f.calls = append(f.calls, slices.Clone(pairs))
-	result := make(chan map[string]error, 1)
-	next, rest := f.results[0], f.results[1:]
-	f.results = rest
-	result <- next
-	return result
-}

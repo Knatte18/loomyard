@@ -64,24 +64,32 @@ func rowSettings(prime *lymcwd.Location, slug string, locateTask func() (*lymcwd
 // Otherwise it runs the batten.open_window_command command through a command producer.
 // A failed setting read and the command's own failure are returned as errors.
 func (c *battenCLI) reopenWindow(ctx context.Context, status shedengine.Status) error {
-	if c.clientAttached == nil || !pastOpenWindow(status) {
+	if c.clientAttached == nil {
 		return nil
 	}
-	attached, err := c.clientAttached()
-	if err != nil {
-		logger.Warn("battencli: cannot tell whether a client is attached, not reopening the window", "slug", c.slug, "cause", err)
+	past := pastOpenWindow(status)
+	var attachChecked, attached, closed, enabled bool
+	if past {
+		var err error
+		attached, err = c.clientAttached()
+		if err != nil {
+			logger.Warn("battencli: cannot tell whether a client is attached, not reopening the window", "slug", c.slug, "cause", err)
+		}
+		attachChecked = err == nil
+	}
+	if attachChecked && !attached {
+		var err error
+		if closed, err = c.windowClosed(status); err != nil {
+			return err
+		}
+		if !closed {
+			if enabled, err = c.battenSwitch(openWindowKey); err != nil {
+				return err
+			}
+		}
+	}
+	if !windowReopens(enabled, past, attachChecked, attached, closed) {
 		return nil
-	}
-	if attached {
-		return nil
-	}
-	closed, err := c.windowClosed(status)
-	if err != nil || closed {
-		return err
-	}
-	enabled, err := c.battenSwitch(openWindowKey)
-	if err != nil || !enabled {
-		return err
 	}
 	deps := c.env.Command
 	deps.Setting = c.env.Setting
@@ -131,9 +139,8 @@ func pastOpenWindow(status shedengine.Status) bool {
 // It reads no history, since a goto back to Run-Shed or earlier only appends to it and the window must open again.
 // A failed read of the setting is an error naming the key and the resume.
 func (c *battenCLI) windowClosed(status shedengine.Status) (bool, error) {
-	switch status.CurrentProducer {
-	case battenrecipe.NameCloseWindow, battenrecipe.NameLand, battenrecipe.NameWorktreeTeardown:
-		return c.battenSwitch("close_window")
+	if !closesWindowAt(status.CurrentProducer) {
+		return false, nil
 	}
-	return false, nil
+	return c.battenSwitch("close_window")
 }

@@ -4,7 +4,6 @@
 package dobbyengine
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -14,53 +13,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// reminderFake is what the wait reminder seams of one test read, and what they posted.
-type reminderFake struct {
-	away        bool
-	awayErr     error
-	awayReads   int
-	intervalErr error
-	resumed     time.Time
-	resumeErr   error
-	postErr     error
-	posts       []string
-}
-
-// newReminderHarness returns a notice harness and the fake its reminder seams read.
-// The child waits at PR-Review with the operator away and a thirty-minute interval.
-func newReminderHarness(t *testing.T) (*passHarness, *noticeFake, *reminderFake) {
-	t.Helper()
-	h, f := newNoticeHarness(t)
-	f.child.CurrentProducer = "PR-Review"
-	r := &reminderFake{away: true}
-	h.d.deps.WaitReminders = WaitReminderDeps{
-		Rows:         []string{"PR-Review", "Sampler-Session"},
-		LatestResume: func(string) (time.Time, error) { return r.resumed, r.resumeErr },
-		Away: func() (bool, error) {
-			r.awayReads++
-			return r.away, r.awayErr
-		},
-		Interval: func() (time.Duration, error) { return 30 * time.Minute, r.intervalErr },
-		Post: func(_ context.Context, line string) error {
-			if r.postErr != nil {
-				return r.postErr
-			}
-			r.posts = append(r.posts, line)
-			return nil
-		},
-	}
-	return h, f, r
-}
-
-// minutes runs n ticks one minute apart, each one wait check.
-func (h *passHarness) minutes(n int) {
-	h.t.Helper()
-	for range n {
-		h.advance(50 * time.Second)
-		h.tick(false)
-	}
-}
 
 func TestWaitReminders(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -283,41 +235,5 @@ func TestWaitReminders(t *testing.T) {
 				t.Errorf("posts = %q; want %q", r.posts, tt.want)
 			}
 		})
-	}
-}
-
-func TestWaitReminders_CheckAtMostOnceAMinute(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	h, _, r := newReminderHarness(t)
-
-	for range 6 {
-		h.tick(false)
-	}
-	if r.awayReads != 1 {
-		t.Errorf("checks over six ticks ten seconds apart = %d; want 1", r.awayReads)
-	}
-	h.tick(false)
-	if r.awayReads != 2 {
-		t.Errorf("checks once a minute passed = %d; want 2", r.awayReads)
-	}
-}
-
-func TestWaitReminders_RecordTheWaitInTheStateRecord(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	h, f, _ := newReminderHarness(t)
-
-	h.tick(false)
-	started := h.clock.now()
-	h.minutes(2)
-	if got := h.state().OperatorWait; got.Row != "PR-Review" || !got.Since.Equal(started) {
-		t.Errorf("OperatorWait = %+v; want PR-Review since %s", got, started)
-	}
-
-	f.pause.Covered = true
-	h.minutes(1)
-	if got := h.state().OperatorWait; got != (OperatorWaitState{}) {
-		t.Errorf("OperatorWait under a pause = %+v; want none", got)
 	}
 }

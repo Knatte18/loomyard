@@ -189,18 +189,15 @@ func (d *daemon) readRunningStalls(ctx context.Context, now time.Time, run RunVi
 		}
 		stood := pauserecord.AwakeSince(sight.Since, now, tick.sleeps, paused)
 		key := fmt.Sprintf("overrun-%s-%d", child.CurrentProducer, child.HistoryLen)
-		switch {
-		case d.unreadQuiet[slug] || d.unjudgedWork[slug]:
+		chased := slices.IndexFunc(recorded.Stalls, func(held StallState) bool { return held.Key == key && !held.ChasedAt.IsZero() })
+		switch judgeOverrun(stood, d.unreadQuiet[slug] || d.unjudgedWork[slug], d.atWorkRuns[slug], chased >= 0) {
+		case overrunKeepRecorded:
 			keep(stallKindOverrun)
-		case d.atWorkRuns[slug]:
-			// Dropping a chased stall here would reopen it unchased once the work ends.
-			// One not yet chased is dropped, so its chase interval counts anew.
-			// A kept one is neither chased again nor posted while the run is at work.
-			if i := slices.IndexFunc(recorded.Stalls, func(held StallState) bool { return held.Key == key && !held.ChasedAt.IsZero() }); i >= 0 {
-				found = append(found, liftStall(recorded.Stalls[i], now))
-				unread = append(unread, stallKindOverrun)
-			}
-		case stood >= overrunFloor:
+		case overrunKeepChased:
+			// A kept stall is neither chased again nor posted while the run is at work.
+			found = append(found, liftStall(recorded.Stalls[chased], now))
+			unread = append(unread, stallKindOverrun)
+		case overrunOpenPastBound:
 			if bound := d.overrunBound(ctx, now, child.Recipe, child.CurrentProducer, tick.medians); stood >= bound {
 				add(StallState{
 					Key: key, Kind: stallKindOverrun, Row: child.CurrentProducer, Since: now,
@@ -275,18 +272,15 @@ func (d *daemon) readVerifyStall(now time.Time, slug string, child ChildReading,
 // It is overrunFactor times the median of the phase holding the row, never under overrunFloor.
 // It is overrunFallback when no median of enough landed runs reads.
 func (d *daemon) overrunBound(ctx context.Context, now time.Time, recipe, row string, kept *TimingMediansState) time.Duration {
-	if d.deps.KnockOff.RowPhase == nil {
-		return overrunFallback
+	var median PhaseMedianReading
+	var found, held bool
+	if d.deps.KnockOff.RowPhase != nil {
+		var phase string
+		if phase, held = d.deps.KnockOff.RowPhase(recipe, row); held {
+			median, found = d.timingMedians(ctx, now, kept)[recipe][phase]
+		}
 	}
-	phase, held := d.deps.KnockOff.RowPhase(recipe, row)
-	if !held {
-		return overrunFallback
-	}
-	median, found := d.timingMedians(ctx, now, kept)[recipe][phase]
-	if !found || median.Runs < overrunSampleMin {
-		return overrunFallback
-	}
-	return max(overrunFactor*time.Duration(median.Seconds)*time.Second, overrunFloor)
+	return overrunBoundOf(median, found, held)
 }
 
 // timingMedians returns the timing medians to bound a row with at now, nil when none reads.
@@ -299,13 +293,12 @@ func (d *daemon) timingMedians(ctx context.Context, now time.Time, kept *TimingM
 		current = kept
 	}
 	var phases map[string]map[string]PhaseMedianReading
+	var computedAt time.Time
 	if current != nil {
-		phases = current.Phases
-		if now.Sub(current.ComputedAt) < timingMediansMaxAge {
-			return phases
-		}
+		phases, computedAt = current.Phases, current.ComputedAt
 	}
-	if d.deps.KnockOff.TimingMedians == nil || (!d.mediansTried.IsZero() && now.Sub(d.mediansTried) < timingMediansRetry) {
+	fresh, retry := mediansFresh(computedAt, d.mediansTried, now)
+	if fresh || d.deps.KnockOff.TimingMedians == nil || !retry {
 		return phases
 	}
 	d.mediansTried = now

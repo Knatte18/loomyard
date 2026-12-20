@@ -4,58 +4,12 @@ package dobbyengine
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// catchUpFake is a set of seams over in-memory runs that records each act in calls.
-type catchUpFake struct {
-	boltErr     error
-	registerErr error
-	// slugs is what the Runs seam lists, in order.
-	slugs []string
-	runs  map[string]CatchUpRun
-	// fetchErrs, pushErrs and handOverErrs fail the call for the named slug.
-	fetchErrs    map[string]error
-	pushErrs     map[string]error
-	handOverErrs map[string]error
-	calls        []string
-}
-
-func (f *catchUpFake) deps() CatchUpDeps {
-	return CatchUpDeps{
-		PullBolt: func() error {
-			f.calls = append(f.calls, "pull")
-			return f.boltErr
-		},
-		Register: func() error {
-			f.calls = append(f.calls, "register")
-			return f.registerErr
-		},
-		Runs: func() ([]string, error) { return f.slugs, nil },
-		FetchRun: func(slug string) error {
-			f.calls = append(f.calls, "fetch "+slug)
-			return f.fetchErrs[slug]
-		},
-		ReadRun: func(slug string) (CatchUpRun, error) { return f.runs[slug], nil },
-		PushOwed: func(slug string) error {
-			f.calls = append(f.calls, "push "+slug)
-			return f.pushErrs[slug]
-		},
-		HandOver: func(slug, owner string) error {
-			f.calls = append(f.calls, fmt.Sprintf("handover %s %s", slug, owner))
-			return f.handOverErrs[slug]
-		},
-		ApplyPauseIntents: func(slugs []string) error {
-			f.calls = append(f.calls, "pauses "+strings.Join(slugs, ","))
-			return nil
-		},
-	}
-}
 
 func TestCatchUp(t *testing.T) {
 	tiergate.Require(t, 0)

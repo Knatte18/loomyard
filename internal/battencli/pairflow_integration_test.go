@@ -173,8 +173,9 @@ func taskPairStepOverviewRefusals(t *testing.T, h *hubforge.Hub) {
 	}
 }
 
-// taskPairStepNonPrimeRefusal asserts all four verbs refuse when run from the task worktree.
-// The refusal exits 1 and names both the task worktree and the prime worktree.
+// taskPairStepNonPrimeRefusal asserts all four verbs refuse when run from the task worktree or the records prime.
+// From the task worktree the refusal exits 1 and names both the task worktree and the prime worktree.
+// From the records prime it names the records sibling, and no run is seeded there.
 func taskPairStepNonPrimeRefusal(t *testing.T, h *hubforge.Hub) {
 	taskCwd := h.PairCodeWorktree(taskHubSlug)
 	primeName := h.Location.WorktreeName
@@ -192,6 +193,24 @@ func taskPairStepNonPrimeRefusal(t *testing.T, h *hubforge.Hub) {
 		if !strings.Contains(out.String(), primeName) {
 			t.Errorf("%s refusal = %q; want it to name the prime worktree %q", verb, out.String(), primeName)
 		}
+	}
+
+	recordsPrimeCwd := h.PrimeRecords()
+	for _, verb := range []string{"run", "step", "status", "pause"} {
+		var out bytes.Buffer
+		exitCode := clihelp.ExecuteIn(Command(), recordsPrimeCwd, &out, []string{verb, "some-slug"})
+
+		if exitCode != 1 {
+			t.Fatalf("ExecuteIn(%s) from the records prime exit code = %d; want 1; output: %s", verb, exitCode, out.String())
+		}
+		for _, want := range []string{"records sibling", "this verb runs from the hub's prime worktree or a beam"} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("%s refusal from the records prime = %q; want it to carry %q", verb, out.String(), want)
+			}
+		}
+	}
+	if pathExists(filepath.Join(recordsPrimeCwd, "_lym", "shed", "some-slug")) {
+		t.Errorf("a run directory was seeded under the records prime; the refusal must land before the auto-seed")
 	}
 }
 

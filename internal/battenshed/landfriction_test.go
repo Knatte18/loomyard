@@ -1,5 +1,5 @@
 // landfriction_test.go covers the Land row's hand-off of the run's friction notes.
-// It runs the row over the fake seams of land_test.go with the real note copy over directories in t.TempDir().
+// It runs the row over fake seams with the real note copy over directories in t.TempDir().
 
 package battenshed
 
@@ -19,45 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// frictionFixture is a task worktree's live friction directory and the run's subdirectory of the hub friction directory.
-type frictionFixture struct {
-	live, hubRun string
-	// enabled answers whether the run's reflection is on.
-	enabled bool
-	// copyErr, when set, is what the copy answers in place of copying.
-	copyErr error
-	// lockBusy is the number of contended attempts on the hub friction lock before it is acquired; -1 never frees.
-	lockBusy int
-}
-
-// newFrictionFixture returns a fixture whose live directory holds two notes and the reflection report.
-// Beside the live directory stands an archive sibling holding a note an older reflection covered.
-func newFrictionFixture(t *testing.T) *frictionFixture {
-	t.Helper()
-	durable := t.TempDir()
-	f := &frictionFixture{
-		live:    filepath.Join(durable, "friction"),
-		hubRun:  filepath.Join(t.TempDir(), "friction", "runs", "myslug"),
-		enabled: true,
-	}
-	writeNote(t, filepath.Join(f.live, "a.md"))
-	writeNote(t, filepath.Join(f.live, "b.md"))
-	writeNote(t, filepath.Join(f.live, friction.ReportFileName))
-	writeNote(t, filepath.Join(durable, "friction-20260101-000000", "old.md"))
-	return f
-}
-
-// writeNote writes a note at path, creating its directory, failing the test on any error.
-func writeNote(t *testing.T, path string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, []byte("note "+filepath.Base(path)), 0o644); err != nil {
-		t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
-	}
-}
-
 // names returns the sorted entry names of dir, none when it is absent.
 func names(t *testing.T, dir string) []string {
 	t.Helper()
@@ -73,35 +34,6 @@ func names(t *testing.T, dir string) []string {
 		got = append(got, entry.Name())
 	}
 	return got
-}
-
-// producer returns the Land row of land over the fixture's hand-off seams, recording the copy as "copy" in land.calls.
-func (f *frictionFixture) producer(land *landFixture) shedengine.ShedProducer {
-	deps := land.deps()
-	deps.FrictionHandOff = FrictionHandOff{
-		Enabled: func() (bool, error) { return f.enabled, nil },
-		Copy: func(skip []string, handed func(string)) error {
-			land.calls = append(land.calls, "copy")
-			if f.copyErr != nil {
-				return f.copyErr
-			}
-			return friction.CopyNotes(f.live, f.hubRun, skip, handed)
-		},
-		Lock: PrimeLock{
-			Path: "/lock/friction",
-			Acquire: func() (func() error, bool, error) {
-				if f.lockBusy != 0 {
-					if f.lockBusy > 0 {
-						f.lockBusy--
-					}
-					return nil, false, nil
-				}
-				return func() error { return nil }, true, nil
-			},
-		},
-	}
-	primeLock := PrimeLock{Path: "/lock/prime", Acquire: func() (func() error, bool, error) { return func() error { return nil }, true, nil }}
-	return NewLand("Land", "myslug", deps, primeLock, land.scratchDir)
 }
 
 // TestLand_HandsFrictionNotesOn asserts the hand-off the row makes before it takes the land lock.

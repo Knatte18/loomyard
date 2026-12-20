@@ -18,39 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// fakeCatchUpDeps returns catch-up seams over no runs whose Bolt pull is pull.
-// Its other seams succeed and do nothing.
-func fakeCatchUpDeps(pull func() error) CatchUpDeps {
-	return CatchUpDeps{
-		PullBolt:          pull,
-		Register:          func() error { return nil },
-		Runs:              func() ([]string, error) { return nil, nil },
-		FetchRun:          func(string) error { return nil },
-		ReadRun:           func(string) (CatchUpRun, error) { return CatchUpRun{}, nil },
-		PushOwed:          func(string) error { return nil },
-		HandOver:          func(string, string) error { return nil },
-		ApplyPauseIntents: func([]string) error { return nil },
-	}
-}
-
-// tickAfter advances the harness's clock by gap and runs one tick that is no probe tick.
-func (h *passHarness) tickAfter(gap time.Duration) {
-	h.t.Helper()
-	h.clock.sleep(context.Background(), gap)
-	h.d.probeDue = false
-	if err := h.d.tick(context.Background(), h.clock.now()); err != nil {
-		h.t.Fatalf("tick() = %v; want nil", err)
-	}
-}
-
-// handOverRun is a running run whose verdict hands it over to another machine, its pair present or not.
-func handOverRun(slug string, pairPresent bool) RunView {
-	run := runningRun(slug)
-	run.Verdict = runfsm.Verdict{Answer: runfsm.AnswerHandOver, Reason: runfsm.ReasonOwnedElsewhere}
-	run.PairPresent = pairPresent
-	return run
-}
-
 func TestRun_CatchUp(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

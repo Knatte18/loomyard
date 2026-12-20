@@ -1,5 +1,5 @@
 // tidy_test.go pins dobby's board-tidy step over a fake shuttle, a fake notice and a temp state record:
-// the landing count, the spawn every few landings, the report and the timeout, and the agent's prompt and launch spec.
+// the landing count, the spawn every few landings, the report and the timeout, and what the agent's prompt names.
 
 package dobbyengine
 
@@ -14,152 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/autonomyengine"
-	"github.com/Knatte18/loomyard/internal/segmentcolor"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// tidyShuttleFake records the agents started and the strands stopped.
-type tidyShuttleFake struct {
-	started []shuttleengine.Spec
-	stopped []string
-	// stopErr is what StopStrand returns after recording the guid.
-	stopErr error
-	// engineErr is what EngineName returns in place of an engine name.
-	engineErr error
-	// engines maps a choice's Engine to the engine it resolves to; a choice absent from it resolves to claude.
-	engines map[string]string
-	// usageWait and usageWaitErr are what UsageLimitWaitWithin answers for every strand.
-	usageWait    time.Duration
-	usageWaitErr error
-}
-
-func (f *tidyShuttleFake) UsageLimitWaitWithin(string, time.Time, time.Time) (time.Duration, error) {
-	return f.usageWait, f.usageWaitErr
-}
-
-func (f *tidyShuttleFake) EngineName(choice shuttleengine.ModelChoice) (string, error) {
-	if f.engineErr != nil {
-		return "", f.engineErr
-	}
-	if engine, ok := f.engines[choice.Engine]; ok {
-		return engine, nil
-	}
-	return "claude", nil
-}
-
-func (f *tidyShuttleFake) Start(spec shuttleengine.Spec) (string, error) {
-	f.started = append(f.started, spec)
-	return "strand-" + string(rune('0'+len(f.started))), nil
-}
-
-func (f *tidyShuttleFake) StopStrand(guid string) error {
-	f.stopped = append(f.stopped, guid)
-	return f.stopErr
-}
-
-// tidyHarness drives a daemon's landing count and tidy step over fakes.
-type tidyHarness struct {
-	t       *testing.T
-	d       *daemon
-	shuttle *tidyShuttleFake
-	notices []string
-	// logged holds the dobby log lines written, without their timestamps.
-	logged []string
-	landed []string
-	every  int
-	now    time.Time
-}
-
-func newTidyHarness(t *testing.T, every int) *tidyHarness {
-	t.Helper()
-	stencils := filepath.Join(t.TempDir(), "stencils")
-	stencilkit.SeedInto(t, stencils)
-	root := t.TempDir()
-	h := &tidyHarness{t: t, shuttle: &tidyShuttleFake{}, every: every, now: time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)}
-	h.d = h.daemonOver(filepath.Join(root, StateFileName), filepath.Join(root, TidyDirName), stencils)
-	return h
-}
-
-// daemonOver builds a daemon over a state path, as a restarted dobby would build one over the same record.
-func (h *tidyHarness) daemonOver(statePath, tidyDir, stencils string) *daemon {
-	return &daemon{
-		geom: Geometry{WorktreeName: "prime", StatePath: statePath, TidyDir: tidyDir},
-		deps: Deps{
-			LoadConfig:  func() (Config, error) { return Config{BoardTidyEvery: h.every, BoardTidyTimeoutMin: 30}, nil },
-			Landings:    func() ([]string, error) { return slices.Clone(h.landed), nil },
-			TidyShuttle: h.shuttle,
-			TidyModel:   shuttleengine.ModelChoice{Engine: "b", Model: "sonnet"},
-			StencilsDir: stencils,
-			NearestOrch: func() (string, error) { return "ly:orch", nil },
-			Log: func(_, line string, _ bool) {
-				_, text, _ := strings.Cut(line, " ")
-				h.logged = append(h.logged, text)
-			},
-			Notice: func(_ context.Context, line string) error {
-				h.notices = append(h.notices, line)
-				return nil
-			},
-		},
-	}
-}
-
-// restart replaces the daemon with a fresh one over the same state record.
-func (h *tidyHarness) restart() {
-	h.d = h.daemonOver(h.d.geom.StatePath, h.d.geom.TidyDir, h.d.deps.StencilsDir)
-}
-
-// step runs the landing count and the tidy step at the harness's clock.
-func (h *tidyHarness) step() {
-	h.t.Helper()
-	if err := h.d.countLandings(h.now); err != nil {
-		h.t.Fatalf("countLandings() = %v; want nil", err)
-	}
-	if err := h.d.tidyStep(context.Background(), h.now); err != nil {
-		h.t.Fatalf("tidyStep() = %v; want nil", err)
-	}
-}
-
-func (h *tidyHarness) state() State {
-	h.t.Helper()
-	current, _, err := ReadState(h.d.geom.StatePath)
-	if err != nil {
-		h.t.Fatalf("ReadState() = %v; want nil", err)
-	}
-	return current
-}
-
-// writeReport writes the in-flight agent's report file.
-func (h *tidyHarness) writeReport() {
-	h.t.Helper()
-	path := h.state().Tidy.ReportPath
-	if err := os.WriteFile(path, []byte("changed nothing\n"), 0o644); err != nil {
-		h.t.Fatalf("WriteFile(%s) = %v; want nil", path, err)
-	}
-}
-
-// seedUnflagged writes a baselined record as an older binary left it.
-// The record has no machine flag, the given tidy in flight, and the landed entries since the last tidy.
-func (h *tidyHarness) seedUnflagged(tidy *TidyState, landed []string) {
-	h.t.Helper()
-	err := UpdateState(h.d.geom.StatePath, func(s *State) error {
-		s.LandingsBaselined = true
-		s.CountedLandings = map[string]bool{}
-		for _, slug := range landed {
-			s.CountedLandings[slug] = true
-		}
-		s.LandedSinceTidy = slices.Clone(landed)
-		s.Tidy = tidy
-		return nil
-	})
-	if err != nil {
-		h.t.Fatalf("UpdateState() = %v; want nil", err)
-	}
-}
 
 func TestCountLandingsAndTidy(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -540,59 +399,4 @@ func TestCountLandingsAndTidy(t *testing.T) {
 			t.Errorf("state = %+v; want baselined and flagged", got)
 		}
 	})
-}
-
-func TestTidyPrompt(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	stencils := filepath.Join(t.TempDir(), "stencils")
-	stencilkit.SeedInto(t, stencils)
-
-	input := TidyPromptInput{Landed: []string{"alpha", "beta"}, ReportPath: "/hub/prime/.lym/beam/tidy/20261026T151739Z.md", Parent: "ly:orch"}
-	prompt, err := TidyPrompt(stencils, "claude", input)
-	if err != nil {
-		t.Fatalf("TidyPrompt() = _, %v; want nil", err)
-	}
-	stencilkit.RequireEditDirectiveOf(t, stencils, prompt, "claude", "codex")
-	codexPrompt, err := TidyPrompt(stencils, "codex", input)
-	if err != nil {
-		t.Fatalf("TidyPrompt(codex) = _, %v; want nil", err)
-	}
-	stencilkit.RequireEditDirectiveOf(t, stencils, codexPrompt, "codex", "claude")
-	for _, want := range []string{"`alpha`", "`beta`", "/hub/prime/.lym/beam/tidy/20261026T151739Z.md", "ly:orch"} {
-		if !strings.Contains(prompt, want) {
-			t.Errorf("TidyPrompt() lacks %q", want)
-		}
-	}
-	if strings.Contains(prompt, "{{") {
-		t.Errorf("TidyPrompt() holds an unfilled marker")
-	}
-
-	const upkeepCall = "lym gate test --gate upkeep"
-	if strings.Contains(prompt, upkeepCall) {
-		t.Errorf("TidyPrompt() with no upkeep call names %q", upkeepCall)
-	}
-	upkeepInput := input
-	upkeepInput.UpkeepCall = upkeepCall
-	upkeepPrompt, err := TidyPrompt(stencils, "claude", upkeepInput)
-	if err != nil {
-		t.Fatalf("TidyPrompt(upkeep) = _, %v; want nil", err)
-	}
-	if !strings.Contains(upkeepPrompt, "`"+upkeepCall+"`") || strings.Contains(upkeepPrompt, "{{") {
-		t.Errorf("TidyPrompt(upkeep) = %q; want the upkeep call %q and no unfilled marker", upkeepPrompt, upkeepCall)
-	}
-
-	spec := TidySpec(prompt, "/report.md", "claude", shuttleengine.ModelChoice{Engine: "b", Model: "sonnet"}, 30*time.Minute)
-	if spec.PromptEngine != "claude" {
-		t.Errorf("TidySpec().PromptEngine = %q; want %q", spec.PromptEngine, "claude")
-	}
-	if spec.Segment != segmentcolor.Coordinator {
-		t.Errorf("TidySpec().Segment = %v; want %v", spec.Segment, segmentcolor.Coordinator)
-	}
-	if spec.ConfigRole != agentconfig.RoleBoardTidy || len(spec.Skills) != 0 {
-		t.Errorf("TidySpec().ConfigRole, Skills = %q, %v; want %q and no skills", spec.ConfigRole, spec.Skills, agentconfig.RoleBoardTidy)
-	}
-	if spec.Role != BoardTidyRole || !slices.Equal(spec.OutputFiles, []string{"/report.md"}) || spec.Timeout != 30*time.Minute {
-		t.Errorf("TidySpec() = role %q, outputs %v, timeout %v; want the role, the report and the timeout", spec.Role, spec.OutputFiles, spec.Timeout)
-	}
 }

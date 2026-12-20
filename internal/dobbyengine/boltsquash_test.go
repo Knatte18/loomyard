@@ -4,9 +4,7 @@
 package dobbyengine
 
 import (
-	"context"
 	"errors"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -14,67 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// boltSquashHarness drives a daemon's board squash step over a fake verb.
-type boltSquashHarness struct {
-	t *testing.T
-	d *daemon
-	// enabled, elsewhere and paused are what the switch, owner and pause seams read.
-	enabled, elsewhere, paused bool
-	// report and err are what each attempt returns, and calls counts the attempts started.
-	report BoltSquashReport
-	err    error
-	calls  int
-	// drafts holds the events recorded.
-	drafts []hubevents.Draft
-	now    time.Time
-}
-
-func newBoltSquashHarness(t *testing.T) *boltSquashHarness {
-	t.Helper()
-	h := &boltSquashHarness{
-		t: t, enabled: true, report: BoltSquashReport{Outcome: BoltSquashSquashed},
-		now: time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC),
-	}
-	h.d = &daemon{
-		geom: Geometry{WorktreeName: "prime", StatePath: filepath.Join(t.TempDir(), StateFileName)},
-		deps: Deps{
-			Owner:       func() (string, bool, error) { return "", h.elsewhere, nil },
-			PauseCovers: func(string) (bool, error) { return h.paused, nil },
-			RecordEvents: func(drafts ...hubevents.Draft) error {
-				h.drafts = append(h.drafts, drafts...)
-				return nil
-			},
-			BoltSquash: BoltSquashDeps{
-				Enabled: func() (bool, error) { return h.enabled, nil },
-				Squash: func(context.Context, time.Time) (BoltSquashReport, error) {
-					h.calls++
-					return h.report, h.err
-				},
-			},
-		},
-	}
-	return h
-}
-
-// step runs the squash step at the harness's clock and waits for an attempt it started.
-// It then runs the step again so the attempt's outcome is finished.
-func (h *boltSquashHarness) step() {
-	h.t.Helper()
-	if err := h.d.squashBoard(context.Background(), h.now); err != nil {
-		h.t.Fatalf("squashBoard() = %v; want nil", err)
-	}
-	if h.d.boltSquash == nil {
-		return
-	}
-	outcome := <-h.d.boltSquash
-	kept := make(chan boltSquashOutcome, 1)
-	kept <- outcome
-	h.d.boltSquash = kept
-	if err := h.d.squashBoard(context.Background(), h.now); err != nil {
-		h.t.Fatalf("squashBoard() = %v; want nil", err)
-	}
-}
 
 func TestSquashBoardDaily(t *testing.T) {
 	tiergate.Require(t, 0)

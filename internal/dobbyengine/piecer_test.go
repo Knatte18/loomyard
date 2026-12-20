@@ -7,7 +7,6 @@ package dobbyengine
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,63 +17,8 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/hubevents"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// piecerStrand is the full agent name the fake shuttle gives every piecer's strand.
-const piecerStrand = "ly:piecer"
-
-// piecerShuttleFake starts piecers as the tidy fake starts agents, naming each strand piecerStrand.
-type piecerShuttleFake struct {
-	*tidyShuttleFake
-}
-
-func (f piecerShuttleFake) StartNamed(spec shuttleengine.Spec) (string, string, error) {
-	guid, err := f.Start(spec)
-	return guid, piecerStrand, err
-}
-
-// piecerFake is what the piecer's seams of one test report, and what they were asked.
-type piecerFake struct {
-	shuttle *tidyShuttleFake
-	// timeoutMin is the beam.piecer_timeout_min the dobby reads.
-	timeoutMin int
-	// events are the hub events the dobby recorded, as kind/actor/class/delivery.
-	events []string
-}
-
-// wirePiecer gives the harness's dobby the piecer's seams.
-// It sets beam.orch_wake_batched to landing,lym-settle, so a lym settle is recorded as batched.
-func wirePiecer(t *testing.T, h *passHarness) *piecerFake {
-	t.Helper()
-	stencils := filepath.Join(t.TempDir(), "stencils")
-	stencilkit.SeedInto(t, stencils)
-	p := &piecerFake{shuttle: &tidyShuttleFake{}, timeoutMin: 10}
-	h.d.deps.StencilsDir = stencils
-	h.d.geom.PiecerDir = filepath.Join(t.TempDir(), PiecerDirName)
-	h.d.deps.Piecer = PiecerDeps{
-		Shuttle: piecerShuttleFake{p.shuttle},
-		Resolve: func(string) (shuttleengine.ModelChoice, error) {
-			return shuttleengine.ModelChoice{Engine: "claude"}, nil
-		},
-		KeepWarmCap: func(string) time.Duration { return 4 * time.Minute },
-	}
-	load := h.d.deps.LoadConfig
-	h.d.deps.LoadConfig = func() (Config, error) {
-		cfg, err := load()
-		cfg.Piecer, cfg.PiecerTimeoutMin, cfg.OrchWakeBatched = "haiku", p.timeoutMin, "landing,lym-settle"
-		return cfg, err
-	}
-	h.d.deps.RecordEvents = func(drafts ...hubevents.Draft) error {
-		for _, draft := range drafts {
-			p.events = append(p.events, fmt.Sprintf("%s/%s/%s/%s", draft.Kind, draft.Actor, draft.Class, draft.Delivery))
-		}
-		return nil
-	}
-	return p
-}
 
 // piecers returns the piecers the harness's state record holds.
 func piecers(h *passHarness) []PiecerState {

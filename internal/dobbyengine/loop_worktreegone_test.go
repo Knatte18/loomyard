@@ -4,110 +4,15 @@
 package dobbyengine
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// goneRig is a loop harness over an on-disk worktree, with log writes going to files and a recording tidy shuttle.
-type goneRig struct {
-	h        *loopHarness
-	root     string
-	primeLog string
-	shuttle  *tidyShuttleFake
-	events   chan struct{}
-	checks   int
-}
-
-// newGoneRig builds a rig for the dobby of slug, empty for the prime, whose state record holds startTidy.
-func newGoneRig(t *testing.T, slug string, startTidy *TidyState) *goneRig {
-	t.Helper()
-	base := t.TempDir()
-	r := &goneRig{
-		h:        newLoopHarness(t, 3),
-		root:     filepath.Join(base, "worktree"),
-		primeLog: filepath.Join(base, "prime", "dobby.log"),
-		shuttle:  &tidyShuttleFake{},
-		events:   make(chan struct{}, 1),
-	}
-	beamDir := filepath.Join(r.root, ".lym", "beam")
-	for _, dir := range []string{beamDir, filepath.Dir(r.primeLog)} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatalf("MkdirAll() = %v; want nil", err)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(r.root, ".git"), []byte("gitdir: elsewhere\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile() = %v; want nil", err)
-	}
-	r.h.geom = Geometry{
-		WorktreeName: "beam", Slug: slug, WorktreeRoot: r.root, PrimeLogPath: r.primeLog,
-		LockPath: filepath.Join(beamDir, LockFileName), StatePath: filepath.Join(beamDir, StateFileName), LogPath: filepath.Join(beamDir, "dobby.log"),
-	}
-	r.h.deps.Log = func(path, line string, rotate bool) { _ = AppendLog(path, line, rotate) }
-	r.h.deps.PrimeTidyShuttle = r.shuttle
-	r.h.deps.Watch = func() (<-chan struct{}, func() WatchChanges, func(), error) { return r.events, nil, func() {}, nil }
-	r.h.checkBinary = func(func(), func(error)) { r.checks++ }
-	if startTidy != nil {
-		r.setTidy(t, startTidy)
-	}
-	return r
-}
-
-// setTidy rewrites the state record's tidy in flight.
-func (r *goneRig) setTidy(t *testing.T, tidy *TidyState) {
-	t.Helper()
-	if err := UpdateState(r.h.geom.StatePath, func(s *State) error { s.Tidy = tidy; return nil }); err != nil {
-		t.Fatalf("UpdateState() = %v; want nil", err)
-	}
-}
-
-// setDescribe rewrites the state record's describer in flight.
-func (r *goneRig) setDescribe(t *testing.T, describe *DescribeState) {
-	t.Helper()
-	if err := UpdateState(r.h.geom.StatePath, func(s *State) error { s.Describe = describe; return nil }); err != nil {
-		t.Fatalf("UpdateState() = %v; want nil", err)
-	}
-}
-
-// removeWorktree removes the whole worktree, as a teardown does.
-func (r *goneRig) removeWorktree(t *testing.T) {
-	t.Helper()
-	if err := os.RemoveAll(r.root); err != nil {
-		t.Fatalf("RemoveAll() = %v; want nil", err)
-	}
-}
-
-// removeOnFirstSleep makes the loop's first wait remove the worktree and send one watch event, then return.
-func (r *goneRig) removeOnFirstSleep(t *testing.T) {
-	t.Helper()
-	var once sync.Once
-	fake := r.h.deps.Sleep
-	r.h.deps.Sleep = func(ctx context.Context, d time.Duration) {
-		once.Do(func() {
-			r.removeWorktree(t)
-			r.events <- struct{}{}
-		})
-		fake(ctx, d)
-	}
-}
-
-// primeLogText returns what the prime's log holds.
-func (r *goneRig) primeLogText(t *testing.T) string {
-	t.Helper()
-	data, err := os.ReadFile(r.primeLog)
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatalf("ReadFile() = %v; want nil", err)
-	}
-	return string(data)
-}
 
 func TestRun_WorktreeGoneExits(t *testing.T) {
 	tiergate.Require(t, 0)

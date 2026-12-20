@@ -123,24 +123,21 @@ func (p *innerRunProducer) binaryRestep(ctx context.Context, w *childWait) *wait
 		p.restep.dirtyLogged = nil
 	}
 	p.restep.build = build
-	if !changed {
-		return nil
-	}
-	if p.restepRecorded(stop, build) {
-		return nil
-	}
+	recorded := changed && p.restepRecorded(stop, build)
 
-	dirty, err := p.deps.ChildDirtyPaths()
-	if err != nil {
-		return p.restepSkipped(ctx, failRestepDirtyPaths, err)
+	var dirty []string
+	if changed && !recorded {
+		if dirty, err = p.deps.ChildDirtyPaths(); err != nil {
+			return p.restepSkipped(ctx, failRestepDirtyPaths, err)
+		}
+		p.seamRecovered(failRestepDirtyPaths)
 	}
-	p.seamRecovered(failRestepDirtyPaths)
-	if len(dirty) > 0 {
+	switch binaryRestepAction(changed, recorded, len(dirty) > 0, p.restep.attempts) {
+	case restepDirtyTree:
 		logAttempt(!slices.Equal(dirty, p.restep.dirtyLogged), "battenshed: not re-stepping the halted child on the new build; the task pair has uncommitted paths", "producer", p.name, "slug", p.slug, "build", build, "paths", dirty)
 		p.restep.dirtyLogged = dirty
 		return nil
-	}
-	if p.restep.attempts >= binaryRestepAttemptCap {
+	case restepUnchanged, restepAlreadyDone, restepSpent:
 		return nil
 	}
 

@@ -448,22 +448,18 @@ func logSessionStatesAtNotice(slug string, runs []AgentRun, condition string) {
 // a write since the last revive resets the count of episodes in a row.
 // A revive error is logged once per episode and still counts as the revive.
 func (d *daemon) apiErrorNoticeDue(ctx context.Context, slug, key string, statusTime time.Time, memory *RunNoticeState) bool {
-	if memory.APIReviveKey == key {
-		return true
-	}
-	if statusTime.After(memory.APIReviveStatusTime) {
-		memory.APIRevives = 0
-	}
-	if err := d.deps.RunNotices.ReviveAPIError(ctx, slug); err != nil {
-		if ctx.Err() == nil {
-			d.noticeFailures.Fail(slug+"|revive", "dobbyengine: could not revive the session stalled on an API error", "slug", slug, "error", err)
+	next, notice, revive := apiErrorDue(*memory, key, statusTime)
+	if revive {
+		if err := d.deps.RunNotices.ReviveAPIError(ctx, slug); err != nil {
+			if ctx.Err() == nil {
+				d.noticeFailures.Fail(slug+"|revive", "dobbyengine: could not revive the session stalled on an API error", "slug", slug, "error", err)
+			}
+		} else {
+			d.noticeFailures.Recover(slug+"|revive", "dobbyengine: the API-error revive succeeds again", "slug", slug)
 		}
-	} else {
-		d.noticeFailures.Recover(slug+"|revive", "dobbyengine: the API-error revive succeeds again", "slug", slug)
 	}
-	memory.APIReviveKey, memory.APIReviveStatusTime = key, statusTime
-	memory.APIRevives++
-	return memory.APIRevives >= apiErrorReviveStreak
+	*memory = next
+	return notice
 }
 
 // deliverRunNotice makes one attempt to post line through the run notices' Post seam, and reports whether it was posted.

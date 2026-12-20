@@ -120,10 +120,12 @@ func beamMembers(prime *lymcwd.Location, slug string) ([]BeamLandMember, error) 
 	}
 	var members []BeamLandMember
 	for _, task := range tasks {
-		if task.Slug == slug || (task.Status != nil && *task.Status == "done") {
-			continue
-		}
-		if task.Kind != boardengine.KindTask && !(task.Kind == boardengine.KindProject && task.Beam) {
+		if !landCandidate(slug, landEntry{
+			slug:        task.Slug,
+			done:        task.Status != nil && *task.Status == "done",
+			task:        task.Kind == boardengine.KindTask,
+			beamProject: task.Kind == boardengine.KindProject && task.Beam,
+		}) {
 			continue
 		}
 		parent, err := hubgeom.ParentOf(prime, task.Slug)
@@ -148,11 +150,8 @@ func beamChildPairs(prime *lymcwd.Location, slug string) ([]string, error) {
 	}
 	var pairs []string
 	for _, worktree := range worktrees {
-		if worktree.Main || worktree.Prunable {
-			continue
-		}
 		name := filepath.Base(filepath.Clean(filepath.FromSlash(worktree.Path)))
-		if name == slug {
+		if !childPairCandidate(slug, name, worktree.Main, worktree.Prunable) {
 			continue
 		}
 		origin, found, err := fabricengine.ReadOriginFor(prime, name)

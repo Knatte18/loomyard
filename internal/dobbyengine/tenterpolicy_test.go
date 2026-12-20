@@ -6,7 +6,6 @@ package dobbyengine
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -16,54 +15,6 @@ import (
 
 // tenterPolicyChangeLine is the change line the harness wires.
 const tenterPolicyChangeLine = "approve the policy"
-
-// tenterPolicyHarness drives a daemon's tenter policy watch over a fake digest and lag read and a recording notice.
-type tenterPolicyHarness struct {
-	d *daemon
-	// fingerprint and readErr are what each read returns, and reads counts the reads.
-	fingerprint string
-	readErr     error
-	reads       int
-	// lag and lagErr are what each lag read returns.
-	lag    string
-	lagErr error
-	// postErr is what each notice returns, and posted holds the lines noticed.
-	postErr error
-	posted  []string
-}
-
-func newTenterPolicyHarness(t *testing.T) *tenterPolicyHarness {
-	t.Helper()
-	h := &tenterPolicyHarness{}
-	h.d = &daemon{
-		geom: Geometry{WorktreeName: "prime", StatePath: filepath.Join(t.TempDir(), StateFileName)},
-		deps: Deps{
-			TenterPolicy: TenterPolicyDeps{
-				Fingerprint: func() (string, error) {
-					h.reads++
-					return h.fingerprint, h.readErr
-				},
-				ChangeLine: tenterPolicyChangeLine,
-				LagLine:    func() (string, error) { return h.lag, h.lagErr },
-			},
-			Notice: func(_ context.Context, line string) error {
-				h.posted = append(h.posted, line)
-				return h.postErr
-			},
-		},
-	}
-	return h
-}
-
-// seen reads the memory of the policy the state record holds.
-func (h *tenterPolicyHarness) seen(t *testing.T) TenterPolicyState {
-	t.Helper()
-	current, _, err := ReadState(h.d.geom.StatePath)
-	if err != nil {
-		t.Fatalf("ReadState() = %v; want nil", err)
-	}
-	return current.TenterPolicy
-}
 
 func TestWatchTenterPolicy(t *testing.T) {
 	tiergate.Require(t, 0)

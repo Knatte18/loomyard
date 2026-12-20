@@ -395,10 +395,7 @@ func (d *daemon) knockOffRun(ctx context.Context, now time.Time, run RunView, re
 	}
 	for i := range next.Stalls {
 		stall := &next.Stalls[i]
-		if (unasked && stall.Kind == stallKindQuestion) || slices.Contains(unreadKinds, stall.Kind) {
-			continue
-		}
-		if coverStall(next.Stalls, i, waits, now) || chaseWaitStands(waits, stall.Key, now) {
+		if stallSkipped(next.Stalls, i, unasked, unreadKinds, waits, now) {
 			continue
 		}
 		d.chaseStall(ctx, now, slug, stop, stall, &next.Nudge, &next.Posts, chaseAfter, tick.sleeps, pause.Intervals)
@@ -488,54 +485,23 @@ func openPosts(recorded []KnockOffPost, stalls []StallState, haltKey string) []K
 // its own chase and knock-off post survive the failed read, and a recorded stop stall keeps its memory.
 func (d *daemon) readRunStall(ctx context.Context, now time.Time, slug string, stop knockOffStop, haltKey string, recorded []StallState, lifted time.Time) ([]StallState, bool) {
 	child := stop.reading
-	var stalls []StallState
-	carry := func(stall StallState, same func(StallState) bool) {
-		if i := slices.IndexFunc(recorded, same); i >= 0 {
-			stall = liftStall(recorded[i], now)
-		} else {
-			stall.Place = stallPlace(child)
-			if lifted.After(stall.Since) {
-				stall.LiftedAt = lifted
-			}
-		}
-		stalls = append(stalls, stall)
-	}
-	var found []StallState
+	facts := runStallFacts{reading: child, haltKey: haltKey, recorded: recorded, lifted: lifted}
 	if haltedState(child.State) {
 		var ok bool
-		if found, ok = d.readStopStall(ctx, now, slug, stop); !ok && (child.Halt.Settle == "" || holdsStopStall(recorded)) {
+		if facts.stopStalls, ok = d.readStopStall(ctx, now, slug, stop); !ok && (child.Halt.Settle == "" || holdsStopStall(recorded)) {
 			return nil, false
 		}
 	}
-	if haltKey != "" && child.Halt.Settle == string(stopclass.VerdictOrch) {
-		since := child.Modified
-		if since.IsZero() {
-			since = now
+	if child.State == childStateRunning && child.RespawnCap != 0 {
+		alive, err := d.deps.RunNotices.DriverAlive(ctx, slug)
+		if err != nil {
+			d.knockOffFailures.Fail(slug+"|driver", "dobbyengine: the child's driver liveness is unreadable; no driver chase", "slug", slug, "error", err)
+			return nil, false
 		}
-		found = append(found, StallState{Key: haltKey, Kind: stallKindHalt, Row: child.CurrentProducer, Since: since})
+		d.knockOffFailures.Recover(slug+"|driver", "dobbyengine: the child's driver liveness reads again for the driver chase", "slug", slug)
+		facts.driverAlive = alive
 	}
-	for _, stall := range found {
-		carry(stall, func(held StallState) bool { return held.Kind == stall.Kind && held.Key == stall.Key })
-	}
-	if child.State != childStateRunning || child.RespawnCap == 0 {
-		return stalls, true
-	}
-	alive, err := d.deps.RunNotices.DriverAlive(ctx, slug)
-	if err != nil {
-		d.knockOffFailures.Fail(slug+"|driver", "dobbyengine: the child's driver liveness is unreadable; no driver chase", "slug", slug, "error", err)
-		return nil, false
-	}
-	d.knockOffFailures.Recover(slug+"|driver", "dobbyengine: the child's driver liveness reads again for the driver chase", "slug", slug)
-	if !alive {
-		driver := StallState{
-			Key:  fmt.Sprintf("driver-%s-%d", child.CurrentProducer, now.Unix()),
-			Kind: stallKindDriver, Row: child.CurrentProducer, Since: now, StatusModified: child.Modified,
-		}
-		carry(driver, func(held StallState) bool {
-			return held.Kind == stallKindDriver && held.Row == child.CurrentProducer && held.StatusModified.Equal(child.Modified)
-		})
-	}
-	return stalls, true
+	return runStalls(now, facts), true
 }
 
 // stallPlace returns the place a stall takes that opens while the stop reads as child.
@@ -610,20 +576,13 @@ func (d *daemon) readQuestionStalls(ctx context.Context, now time.Time, slug str
 // A held stall is left alone.
 func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, stop knockOffStop, stall *StallState, nudge *NudgeState, posts *[]KnockOffPost, chaseAfter time.Duration, sleeps, paused []pauserecord.Interval) {
 	child := stop.reading
-	if !stall.HeldAt.IsZero() {
+	move := nextChaseMove(stop, *stall, now, chaseAfter, sleeps)
+	switch move.step {
+	case chaseHold:
 		return
-	}
-	stood := func(from time.Time) time.Duration { return stallElapsed(stall.Kind, from, now, sleeps) }
-	if stall.ChasedAt.IsZero() {
-		from := stall.Since
-		if stall.LiftedAt.After(from) {
-			from = stall.LiftedAt
-		}
-		if stood(from) < chaseDue(stall.Kind, chaseAfter) {
-			return
-		}
+	case chaseFirst:
 		line := d.chaseLine(now, slug, stop, *stall)
-		if piecerTakesStall(stop, *stall) {
+		if move.piecer {
 			waiting, outcome := d.nudgeFirst(ctx, now, slug, stallPlace(child), *stall, nudge, sleeps, paused)
 			if waiting {
 				return
@@ -646,15 +605,14 @@ func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, sto
 	if d.piecerInFlight(slug, stall.Key) {
 		return
 	}
-	sinceLast := stood(lastChase(*stall))
-	if stall.PostedAt.IsZero() && postDue(*stall, sinceLast, chaseAfter) {
+	if move.post {
 		d.postStall(ctx, now, slug, stop, stall, posts)
 	}
 	// The line is rendered as of the post, so a retry sends the very line Slack got.
 	if !stall.PostedAt.IsZero() && stall.OrchSentAt.IsZero() && d.sendOrch(ctx, slug, stallPostLine(stall.PostedAt, slug, stop, *stall)) == nil {
 		stall.OrchSentAt = now
 	}
-	if sinceLast >= chaseAfter {
+	if move.again {
 		d.chaseAgain(ctx, now, slug, stop, stall)
 	}
 }

@@ -3,10 +3,8 @@
 package dobbyengine
 
 import (
-	"context"
 	"errors"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -14,79 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// summaryHarness drives one daemon's push summary over the ledger of a temp hub.
-type summaryHarness struct {
-	t       *testing.T
-	hub     string
-	start   time.Time
-	d       *daemon
-	notices []string
-	postErr error
-	waits   []RunView
-	refused map[pushledger.Key]string
-}
-
-func newSummaryHarness(t *testing.T) *summaryHarness {
-	t.Helper()
-	h := &summaryHarness{
-		t: t, hub: t.TempDir(), start: time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC),
-		refused: map[pushledger.Key]string{},
-	}
-	h.d = &daemon{
-		geom: Geometry{WorktreeName: "prime", StatePath: filepath.Join(t.TempDir(), "state.json")},
-		deps: Deps{
-			Notice: func(_ context.Context, line string) error {
-				if h.postErr != nil {
-					return h.postErr
-				}
-				h.notices = append(h.notices, line)
-				return nil
-			},
-			PushSummary: PushSummaryDeps{
-				Ledger: func() (map[pushledger.Key]pushledger.Entry, error) { return pushledger.List(h.hub) },
-				Refused: func(key pushledger.Key, _ pushledger.Entry) (string, bool, error) {
-					wayForward, refused := h.refused[key]
-					return wayForward, refused, nil
-				},
-				Waits:     func() ([]RunView, error) { return h.waits, nil },
-				Threshold: func() (time.Duration, error) { return 10 * time.Minute, nil },
-				BoardSync: "`lym board sync` from the prime worktree",
-			},
-		},
-	}
-	return h
-}
-
-// write replaces the ledger entry of key; keep false removes it.
-func (h *summaryHarness) write(key pushledger.Key, entry pushledger.Entry, keep bool) {
-	h.t.Helper()
-	err := pushledger.Update(h.hub, key, func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
-		return entry, keep, nil
-	})
-	if err != nil {
-		h.t.Fatalf("pushledger.Update(%s) = %v; want nil", key, err)
-	}
-}
-
-// tickAt runs the summary at minutes after the start and checks how many notices were posted so far.
-func (h *summaryHarness) tickAt(minutes, wantNotices int) {
-	h.t.Helper()
-	h.d.pushSummary(h.t.Context(), h.start.Add(time.Duration(minutes)*time.Minute))
-	if len(h.notices) != wantNotices {
-		h.t.Fatalf("notices after the tick at %dm = %q; want %d", minutes, h.notices, wantNotices)
-	}
-}
-
-// wantNotice checks that notice number n holds every one of parts.
-func (h *summaryHarness) wantNotice(n int, parts ...string) {
-	h.t.Helper()
-	for _, part := range parts {
-		if !strings.Contains(h.notices[n], part) {
-			h.t.Errorf("notice %d = %q; want it to contain %q", n, h.notices[n], part)
-		}
-	}
-}
 
 const allClear = "prime: every branch is pushed to origin and nothing waits on the network"
 

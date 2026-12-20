@@ -7,6 +7,7 @@ package dobbyengine
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -105,13 +106,15 @@ func (d *daemon) concludeIntake(ctx context.Context, now time.Time, level Autono
 		failed("read the board's recorded issues for the intake line", err)
 		return false
 	}
-	waiting := slices.DeleteFunc(record.Waiting(), func(number int) bool {
-		_, isRecorded := recorded[number]
-		return isRecorded
-	})
-	line := intakeLine(record, done, outcomes, waiting)
-	handed := autonomyengine.Line{Kind: autonomyengine.LineIntakeConclusion, Text: line, FailedIssues: outcomes.FailedIssues, WaitingIssues: waiting}
-	if err := d.handOrPost(ctx, handed, func(ctx context.Context) error { return d.deps.Intake.Post(ctx, line, level) }); err != nil {
+	conclusion := concludeIntakeAt(record.Waiting(), slices.Collect(maps.Keys(recorded)), level, d.moduleRuns())
+	line := intakeLine(record, done, outcomes, conclusion.waiting)
+	if conclusion.toModule {
+		err = d.handToModule(ctx, autonomyengine.Line{Kind: autonomyengine.LineIntakeConclusion, Text: line,
+			FailedIssues: outcomes.FailedIssues, WaitingIssues: conclusion.waiting})
+	} else {
+		err = d.deps.Intake.Post(ctx, line, conclusion.level)
+	}
+	if err != nil {
 		failed("post the intake line", err)
 		return false
 	}

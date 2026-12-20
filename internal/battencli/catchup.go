@@ -179,22 +179,15 @@ func noticeOncePerDetach(prime *lymcwd.Location, slug string, detached bool, pos
 
 // catchUpFailure words the refusal of a pass whose catch-up returned err.
 func (c *battenCLI) catchUpFailure(err error) error {
-	rerun := "lym batten run " + c.slug
+	kind := catchUpOther
 	var registration *boardengine.RegistrationError
 	switch {
 	case errors.Is(err, dobbyengine.ErrOriginUnreachable):
-		return &catchUpRefusal{
-			text: fmt.Sprintf("batten run: origin is unreachable, so the catch-up acted on no run; way forward: run %s again once origin answers", rerun),
-			err:  err,
-		}
+		kind = catchUpUnreachable
 	case errors.As(err, &registration):
-		return &catchUpRefusal{text: "batten run: " + err.Error(), err: err}
-	default:
-		return &catchUpRefusal{
-			text: fmt.Sprintf("batten run: the catch-up failed: %v; way forward: fix the cause it names, then run %s again", err, rerun),
-			err:  err,
-		}
+		kind = catchUpRegistration
 	}
+	return &catchUpRefusal{text: catchUpRefusalOf(kind, c.slug, err.Error()), err: err}
 }
 
 // handedOverRefusal is the owned-elsewhere refusal of a run the catch-up handed over.
@@ -368,13 +361,22 @@ func fetchRunForCatchUp(ctx context.Context, prime *lymcwd.Location, slug string
 	} else {
 		err = fabricengine.FetchRecords(ctx, prime)
 	}
-	if errors.Is(err, context.Canceled) || errors.Is(err, fabricengine.ErrRecordsLayout) || errors.Is(err, fabricengine.ErrFetchFailedLocally) {
-		return err
+	if err == nil {
+		return nil
 	}
-	if err != nil {
+	kind := fetchOther
+	switch {
+	case errors.Is(err, context.Canceled):
+		kind = fetchCancelled
+	case errors.Is(err, fabricengine.ErrRecordsLayout):
+		kind = fetchLayout
+	case errors.Is(err, fabricengine.ErrFetchFailedLocally):
+		kind = fetchLocal
+	}
+	if fetchEnd(kind) {
 		return fmt.Errorf("%w: %v", dobbyengine.ErrOriginUnreachable, err)
 	}
-	return nil
+	return err
 }
 
 // readRunForCatchUp reads the owner of the run of slug and whether this machine holds commits of it origin lacks.

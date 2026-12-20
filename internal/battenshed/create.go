@@ -141,33 +141,31 @@ func (p *worktreeCreateProducer) Call(ctx context.Context) (shedengine.Outcome, 
 		return once, nil
 	}
 
-	if err := p.createWorktree(ctx, hold); err != nil {
-		if cerr := cancelErr(ctx, p.name); cerr != nil {
-			return "", shedengine.OutputPointer{}, cerr
-		}
+	err := p.createWorktree(ctx, hold)
+	cerr := cancelErr(ctx, p.name)
+	verdict := createVerdict(err, cerr != nil)
+	switch verdict {
+	case verdictDone:
+		return shedengine.Done, shedengine.OutputPointer{}, nil
+	case verdictCancelled:
+		return "", shedengine.OutputPointer{}, cerr
+	case verdictHardError:
 		var failure *primeLockFailure
-		if errors.As(err, &failure) {
-			return "", shedengine.OutputPointer{}, failure.err
-		}
-		var busy *PrimeLockBusyError
-		if errors.As(err, &busy) {
-			reportStuck(p.name, busy.Reason, p.scratchDir, "slug", p.slug)
-			return shedengine.Stuck, shedengine.OutputPointer{Reason: busy.Reason}, nil
-		}
-		var precondition *PreconditionError
-		if errors.As(err, &precondition) {
-			reason := shedengine.ReasonPreconditionUnmet + ": " + err.Error()
-			reportStuck(p.name, reason, p.scratchDir, "slug", p.slug)
-			return shedengine.Stuck, shedengine.OutputPointer{Halt: true, Reason: reason}, nil
-		}
-		reportStuck(p.name, err.Error(), p.scratchDir, "slug", p.slug)
-		return shedengine.Stuck, shedengine.OutputPointer{Reason: err.Error()}, nil
+		errors.As(err, &failure)
+		return "", shedengine.OutputPointer{}, failure.err
 	}
 
-	if cerr := cancelErr(ctx, p.name); cerr != nil {
-		return "", shedengine.OutputPointer{}, cerr
+	reason := err.Error()
+	switch verdict {
+	case verdictLockBusy:
+		var busy *PrimeLockBusyError
+		errors.As(err, &busy)
+		reason = busy.Reason
+	case verdictHalt:
+		reason = shedengine.ReasonPreconditionUnmet + ": " + reason
 	}
-	return shedengine.Done, shedengine.OutputPointer{}, nil
+	reportStuck(p.name, reason, p.scratchDir, "slug", p.slug)
+	return shedengine.Stuck, shedengine.OutputPointer{Halt: verdict == verdictHalt, Reason: reason}, nil
 }
 
 // releaseOnce wraps release so it runs once however often it is called, warning when it fails.

@@ -1,4 +1,4 @@
-// flowrig_integration_test.go holds the hub templates and the helpers the package's broad flow tests share.
+// flowrig_integration_test.go holds the hub templates, helpers and recorders the package's broad flow tests share.
 // Each template is built once per test binary, so a flow that copies one starts with its pairs made;
 // a flow copies one hub and walks its steps over it, so the flows share templates rather than build their own.
 
@@ -11,31 +11,42 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/loomengine"
+	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/loomyard/internal/pairteardown"
+	"github.com/Knatte18/loomyard/internal/pushledger"
+	"github.com/Knatte18/loomyard/internal/runpusher"
+	"github.com/Knatte18/loomyard/internal/shedbuild"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// copyHub returns a copy of shape's template.
-func copyHub(t *testing.T, shape hubforge.Shape) *hubforge.Hub {
-	t.Helper()
-	return hubforge.CopyHub(t, shape)
-}
-
 // copyRegistered returns a copy of registration's template.
 func copyRegistered(t *testing.T, registration *hubforge.Registration) *hubforge.Hub {
 	t.Helper()
 	return hubforge.CopyRegistered(t, registration)
+}
+
+// bareHub is the prime-anchored hub with no pair.
+var bareHub = hubforge.Registration{
+	Key:  "battencli-bare",
+	Base: hubforge.Shape{Anchor: "."},
 }
 
 // taskHubSlug is the slug of the pair taskHub holds.
@@ -325,6 +336,270 @@ func plantBattenRun(t *testing.T, h *hubforge.Hub, slug string) {
 		t.Fatalf("WriteSeed(%s) = %v; want nil", slug, err)
 	}
 	writeTestFile(t, shedrun.StatusFile(h.Location, slug), `{"state":"running","current_producer":"Plan"}`)
+}
+
+// seedBeamFlowBoard seeds h's board with the beam project b, holding tasks armed, late and left.
+// It also seeds the beam project inner under b, and the grouping project g holding task grouped.
+// The grouping project bgroup under b holds task nested.
+// The beam project orphan sits under the beam far, which has no pair here.
+// The task left is one whose local branch the caller leaves behind.
+func seedBeamFlowBoard(t *testing.T, h *hubforge.Hub) {
+	t.Helper()
+	cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
+	if err != nil {
+		t.Fatalf("load board config: %v", err)
+	}
+	cfg.Path = h.BoardDir()
+	board := boardengine.New(cfg)
+	entries := []map[string]any{
+		{"slug": "b", "kind": "project"},
+		{"slug": "g", "kind": "project"},
+		{"slug": "armed", "kind": "task", "project": "b"},
+		{"slug": "left", "kind": "task", "project": "b"},
+		{"slug": "late", "kind": "task", "project": "b"},
+		{"slug": "inner", "kind": "project", "project": "b"},
+		{"slug": "far", "kind": "project"},
+		{"slug": "orphan", "kind": "project", "project": "far"},
+		{"slug": "grouped", "kind": "task", "project": "g"},
+		{"slug": "bgroup", "kind": "project", "project": "b"},
+		{"slug": "nested", "kind": "task", "project": "bgroup"},
+	}
+	for _, entry := range entries {
+		entry["title"] = entry["slug"]
+		entry["labels"] = []string{"bug"}
+		if _, err := board.UpsertTask(entry); err != nil {
+			t.Fatalf("seed board entry %v: %v", entry["slug"], err)
+		}
+		// A new task is a draft, which a fresh run refuses.
+		if entry["kind"] == "task" {
+			if err := board.SetStatus(entry["slug"].(string), nil); err != nil {
+				t.Fatalf("release board task %v: %v", entry["slug"], err)
+			}
+		}
+	}
+	machine, err := machinename.Name()
+	if err != nil {
+		t.Fatalf("machine name: %v", err)
+	}
+	if _, err := boardengine.SetOwners(h.BoardDir(), boardengine.OwnerRequest{Machine: machine, Slugs: []string{"b", "inner", "far", "orphan"}, Beam: true}); err != nil {
+		t.Fatalf("flag the beam projects: %v", err)
+	}
+}
+
+// dobbyFlowWriteRun writes the seed of a batten run of slug and its status in the prime.
+func dobbyFlowWriteRun(t *testing.T, h *hubforge.Hub, slug, status string) {
+	t.Helper()
+	writeTestFile(t, shedrun.SeedFile(h.Location, slug), `{"recipe":"batten","driver":"go"}`)
+	writeTestFile(t, shedrun.StatusFile(h.Location, slug), status)
+}
+
+// dobbyFlowPair resolves the pair of slug in h.
+func dobbyFlowPair(t *testing.T, h *hubforge.Hub, slug string) *lymcwd.Location {
+	t.Helper()
+	pair, err := lymcwd.NamedWorktree(h.Path, slug)
+	if err != nil {
+		t.Fatalf("resolve the pair of %q: %v", slug, err)
+	}
+	return pair
+}
+
+// dobbyFlowWriteHandOverMark writes this machine's hand-over mark of slug, as another machine's hand-over leaves it.
+func dobbyFlowWriteHandOverMark(t *testing.T, h *hubforge.Hub, slug string) {
+	t.Helper()
+	mark := fabriclayout.HandOverMark{Machine: "other-machine", At: "2026-11-15T09:00:00Z", Written: time.Date(2026, 11, 15, 9, 5, 0, 0, time.UTC)}
+	if err := fabricengine.WriteHandOverMark(h.Path, slug, mark); err != nil {
+		t.Fatalf("write the hand-over mark: %v", err)
+	}
+}
+
+// dobbyFlowForgetRunAtCleanup registers the removal of every record of slug's run that a reading of it leaves behind:
+// the prime's run directory and scratch directory, the hand-over mark,
+// and the pair's child status, wait record and batten-watched marker.
+// It runs after the locks the test holds are released, as the test registers it before taking them.
+func dobbyFlowForgetRunAtCleanup(t *testing.T, h *hubforge.Hub, slug string) {
+	t.Helper()
+	pair := dobbyFlowPair(t, h, slug)
+	waitRecord := shedrun.DriveWaitRecord(pair, shedrun.SelfRunID)
+	t.Cleanup(func() {
+		for _, path := range []string{
+			shedrun.RunDir(h.Location, slug), shedrun.ScratchDir(h.Location, slug),
+			shedrun.StatusFile(pair, shedrun.SelfRunID), waitRecord, waitRecord + ".lock",
+			shedrun.BattenWatchedMarker(pair, shedrun.SelfRunID),
+		} {
+			if err := os.RemoveAll(path); err != nil {
+				t.Errorf("RemoveAll(%q) = %v; want nil", path, err)
+			}
+		}
+		if err := fabricengine.DropHandOverMark(h.Path, slug); err != nil {
+			t.Errorf("DropHandOverMark(%q) = %v; want nil", slug, err)
+		}
+	})
+}
+
+// dobbyFlowSetPark commits the park mark of the pair at parked, or clears it with an empty parked.
+func dobbyFlowSetPark(t *testing.T, pair *lymcwd.Location, parked string) {
+	t.Helper()
+	err := loomshed.UpdatePlanAhead(loomengine.PlanAheadRecordPath(pair), loomengine.PlanAheadRecordLockPath(pair),
+		func(record loomshed.PlanAheadRecord, _ bool) (loomshed.PlanAheadRecord, error) {
+			record.Parked = parked
+			return record, nil
+		})
+	if err != nil {
+		t.Fatalf("write the park mark %q: %v", parked, err)
+	}
+	rels := []string{loomengine.PlanAheadRecordRel()}
+	if _, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), pair, rels, "test: set the park of the run", fabricengine.EnvSyncOptions()); err != nil {
+		t.Fatalf("commit the park mark %q: %v", parked, err)
+	}
+}
+
+// dobbyFlowParkAtCleanup commits the park mark of the pair now and registers the commit that clears it.
+func dobbyFlowParkAtCleanup(t *testing.T, pair *lymcwd.Location) {
+	t.Helper()
+	dobbyFlowSetPark(t, pair, loomshed.NameAheadAwait)
+	t.Cleanup(func() { dobbyFlowSetPark(t, pair, "") })
+}
+
+// catchUpPushFixture is a hub whose prime and alpha pusher locks the test holds.
+type catchUpPushFixture struct {
+	h    *hubforge.Hub
+	pair *lymcwd.Location
+	// branch is the pair's records branch.
+	branch  string
+	started []runpusher.Target
+	// onStart runs at each start, before the real start.
+	onStart func(target runpusher.Target)
+}
+
+// newCatchUpPushFixture holds the pusher locks of h's prime and of its pair "alpha" until the test ends.
+func newCatchUpPushFixture(t *testing.T, h *hubforge.Hub) *catchUpPushFixture {
+	t.Helper()
+	pair := resolvePair(t, h, "alpha")
+	for _, target := range []runpusher.Target{{Location: h.Location}, {Location: pair, Slug: "alpha", Pair: true}} {
+		path := runpusher.LockPath(target)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatalf("MkdirAll(%s) = %v; want nil", filepath.Dir(path), err)
+		}
+		held, err := lock.AcquireWriteLock(path)
+		if err != nil {
+			t.Fatalf("AcquireWriteLock(%s) = %v; want nil", path, err)
+		}
+		t.Cleanup(func() { _ = held.Release() })
+	}
+	return &catchUpPushFixture{h: h, pair: pair, branch: fabriclayout.RecordsBranchName(pairBranch(t, h, "alpha"))}
+}
+
+// push runs the catch-up's push step for slug through the production seams.
+// It uses a short lock wait, no backoff delay and a start that records its target.
+func (f *catchUpPushFixture) push(slug string) error {
+	return pushOwedForCatchUp(context.Background(), f.h.Location, slug, catchUpPushSeams{
+		Pair: catchUpPair,
+		Held: pushledger.HeldRecordsCommit,
+		Push: pairteardown.PushRun,
+		Start: func(target runpusher.Target) (bool, error) {
+			f.started = append(f.started, target)
+			if f.onStart != nil {
+				f.onStart(target)
+			}
+			return runpusher.Start(target)
+		},
+		LockWait:     5 * time.Millisecond,
+		BackoffSleep: func(time.Duration) {},
+	})
+}
+
+// startedSlugs returns the slug of each target started, the prime's being empty.
+func (f *catchUpPushFixture) startedSlugs() []string {
+	slugs := []string{}
+	for _, target := range f.started {
+		slugs = append(slugs, target.Slug)
+	}
+	return slugs
+}
+
+// accountResolution is one call of a create row's account resolution.
+type accountResolution struct {
+	slug    string
+	keepRow bool
+}
+
+// accountResolutionRecorder records the account resolutions a wired battenCLI makes and passes each on to the real one.
+// A set refusal replaces the real resolution with that error.
+type accountResolutionRecorder struct {
+	resolutions []accountResolution
+	refusal     error
+}
+
+// wrap replaces c's account resolution with the recording one.
+func (r *accountResolutionRecorder) wrap(c *battenCLI) {
+	resolve := c.resolveAccount
+	c.resolveAccount = func(prime *lymcwd.Location, slug string, keepRow bool) error {
+		r.resolutions = append(r.resolutions, accountResolution{slug, keepRow})
+		if r.refusal != nil {
+			return r.refusal
+		}
+		return resolve(prime, slug, keepRow)
+	}
+}
+
+// madeRecorder is a worktree seam that records the roots of the worktrees it was told were made.
+type madeRecorder struct {
+	mu    sync.Mutex
+	roots []string
+}
+
+// Made records event's root.
+func (r *madeRecorder) Made(event fabriclayout.WorktreeEvent) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.roots = append(r.roots, event.Root)
+	return nil
+}
+
+// TookIn records nothing.
+func (r *madeRecorder) TookIn(fabriclayout.WorktreeEvent) error { return nil }
+
+// madeCount returns how many times the seam was told the worktree at root was made.
+func (r *madeRecorder) madeCount(root string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	count := 0
+	for _, got := range r.roots {
+		if filepath.Clean(got) == filepath.Clean(root) {
+			count++
+		}
+	}
+	return count
+}
+
+// failedStopRecorder counts the notices and failed-stop commits a receiver's seams were asked for.
+type failedStopRecorder struct {
+	notices int
+	commits int
+}
+
+// armFailedStop points c at the batten status of slug under h and writes status there.
+// It swaps the notice and failed-stop commit seams for recorders and returns the recorder.
+func armFailedStop(t *testing.T, c *battenCLI, h *hubforge.Hub, slug string, status shedengine.Status) *failedStopRecorder {
+	t.Helper()
+
+	c.shedPaths = shedbuild.ShedPaths{
+		StatusPath:     StatusFile(h.Location, slug),
+		LockPath:       RunLock(h.Location, slug),
+		StatusLockPath: StatusLock(h.Location, slug),
+	}
+	for _, path := range []string{c.shedPaths.StatusPath, c.shedPaths.StatusLockPath} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := state.WriteJSON(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, status); err != nil {
+		t.Fatalf("write the batten status: %v", err)
+	}
+	recorder := &failedStopRecorder{}
+	c.readopt.Notice = func(string, string) error { recorder.notices++; return nil }
+	c.readopt.CommitFailed = func(string, string) error { recorder.commits++; return nil }
+	return recorder
 }
 
 // assertNoRunWritten fails the test when slug has a seed or a status file under location.

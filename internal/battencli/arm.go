@@ -537,28 +537,21 @@ func (c *battenCLI) refuseContinuePass() error {
 	if err != nil {
 		return errors.New("battencli: decode status file " + c.shedPaths.StatusPath + ": " + err.Error())
 	}
-	if !found {
-		return refuse("it has no status file")
-	}
-	if status.State != shedengine.StateRunning || status.CurrentProducer != battenrecipe.NameRunShed {
-		return refuse(fmt.Sprintf("its status reads %s at %s, not running at %s", status.State, status.CurrentProducer, battenrecipe.NameRunShed))
-	}
-	if c.readopt.Gone != nil {
+	// Each later fact is read only while the facts read so far admit the pass.
+	facts := continuePassFacts{statusFound: found, state: status.State, producer: status.CurrentProducer}
+	if continuePassReason(facts) == "" && c.readopt.Gone != nil {
 		gone, err := c.readopt.Gone(c.slug)
 		if err != nil {
-			return refuse(fmt.Sprintf("whether its task worktree is gone does not read: %v", err))
+			facts.goneError = err.Error()
 		}
-		if gone {
-			return refuse("its task worktree is gone")
-		}
+		facts.gone = gone
 	}
-
-	run, reason := dobbyRunOf(c.location, c.slug)
-	if reason != "" {
+	if continuePassReason(facts) == "" {
+		run, reason := dobbyRunOf(c.location, c.slug)
+		facts.undriven, facts.fullPassOwed = reason, run.FullPassOwed
+	}
+	if reason := continuePassReason(facts); reason != "" {
 		return refuse(reason)
-	}
-	if run.FullPassOwed {
-		return refuse("its parent's dobby owes it a full pass")
 	}
 	return nil
 }
@@ -570,21 +563,18 @@ func (c *battenCLI) refuseContinuePass() error {
 func dobbyRunOf(prime *lymcwd.Location, slug string) (run dobbyengine.RunState, reason string) {
 	parent, err := parentWorktree(prime, slug)
 	if err != nil {
-		return dobbyengine.RunState{}, fmt.Sprintf("its parent worktree does not resolve: %v", err)
+		return dobbyengine.RunState{}, dobbyRunReason(dobbyRunFacts{parentError: err.Error()})
 	}
 	geometry, err := hubgeom.DobbyGeometry(prime, parent)
 	if err != nil {
-		return dobbyengine.RunState{}, fmt.Sprintf("its parent's dobby geometry does not resolve: %v", err)
+		return dobbyengine.RunState{}, dobbyRunReason(dobbyRunFacts{geometryError: err.Error()})
 	}
 	dobbyState, _, err := dobbyengine.ReadState(geometry.StatePath)
 	if err != nil {
-		return dobbyengine.RunState{}, fmt.Sprintf("its parent's dobby state does not read: %v", err)
+		return dobbyengine.RunState{}, dobbyRunReason(dobbyRunFacts{stateError: err.Error()})
 	}
-	run, driven := dobbyState.Runs[slug]
-	if !driven {
-		return dobbyengine.RunState{}, "its parent's dobby does not name it as a run it drives"
-	}
-	return run, ""
+	run, named := dobbyState.Runs[slug]
+	return run, dobbyRunReason(dobbyRunFacts{named: named})
 }
 
 // UndrivenReason says why the dobby of slug's parent worktree does not drive slug's run, over the hub of prime.
@@ -680,18 +670,21 @@ func (c *battenCLI) refuseByAct() error {
 		return fmt.Errorf("battencli: could not read the state of %s to decide whether it may act: %w; way forward: fix the cause, then run %s again", c.slug, err, rerun)
 	}
 	refusal := verdict.Refusal(c.slug, rerun)
-	switch {
-	case refusal == nil:
-		return nil
-	case verdict.Answer == runfsm.AnswerHandOver:
-		return &OwnedElsewhereError{Slug: c.slug, Owner: verdict.Owner, Subject: subjectOrSlug(verdict.AdoptSubject, c.slug), text: refusal.Error()}
-	case verdict.Reason == runfsm.ReasonPauseCovers:
-		return &coveredRefusal{err: refusal}
+	answer := actAnswerOf(verdict, refusal != nil)
+	statusFound := false
+	if answer.landedTerminal {
+		_, statErr := os.Stat(c.shedPaths.StatusPath)
+		statusFound = statErr == nil
 	}
-	if verdict.Reason == runfsm.ReasonTerminal && verdict.State == runfsm.Landed {
-		if _, statErr := os.Stat(c.shedPaths.StatusPath); statErr == nil {
-			return doneSlugRefusal(c.location, c.slug)
-		}
+	switch actRefusalKindOf(answer, statusFound) {
+	case actRefusalNone:
+		return nil
+	case actRefusalOwnedElsewhere:
+		return &OwnedElsewhereError{Slug: c.slug, Owner: verdict.Owner, Subject: subjectOrSlug(verdict.AdoptSubject, c.slug), text: refusal.Error()}
+	case actRefusalCovered:
+		return &coveredRefusal{err: refusal}
+	case actRefusalDoneSlug:
+		return doneSlugRefusal(c.location, c.slug)
 	}
 	return refusal
 }
@@ -858,14 +851,18 @@ func (c *battenCLI) seedAbsentStatus(cur shedengine.Status, found bool) (shedeng
 // An absent seed refuses naming the fresh start, since the run was cancelled or never started.
 // It writes nothing.
 func (c *battenCLI) preDriveCheck() error {
-	if err := c.refuseCancelLock(); err != nil {
-		return err
+	cancelErr := c.refuseCancelLock()
+	found := false
+	if cancelErr == nil {
+		var err error
+		if _, found, err = shedrun.ReadSeed(c.location, c.slug); err != nil {
+			return err
+		}
 	}
-	_, found, err := shedrun.ReadSeed(c.location, c.slug)
-	if err != nil {
-		return err
-	}
-	if !found {
+	switch preDriveStopOf(cancelErr != nil, found) {
+	case preDriveStopCancel:
+		return cancelErr
+	case preDriveStopNoSeed:
 		return fmt.Errorf("battencli: %s has no seed, so its run was cancelled or never started; way forward: run %s and \"lym batten run %s\" for a fresh start", c.slug, releaseCommand(c.slug), c.slug)
 	}
 	return nil
@@ -913,59 +910,61 @@ func (c *battenCLI) battenPreStep(ctx context.Context) (string, error) {
 // battenPreStepUnmarked runs the pre-step work and returns its refusal kind with the error.
 // The caller applies the transient mark.
 func (c *battenCLI) battenPreStepUnmarked(ctx context.Context) (string, error) {
+	refused := func(stage preStepStage, err error) (string, error) { return preStepKindOf(stage), err }
+
 	if err := os.MkdirAll(filepath.Dir(c.shedPaths.LockPath), 0o755); err != nil {
-		return shedverbs.KindBootstrap, err
+		return refused(preStepRunLockProbe, err)
 	}
 	probe, runLockFree, err := lock.TryAcquireWriteLock(c.shedPaths.LockPath)
 	if err != nil {
-		return shedverbs.KindBootstrap, err
+		return refused(preStepRunLockProbe, err)
 	}
 	if runLockFree {
 		_ = probe.Release()
 	} else {
-		return shedverbs.KindBusy, fmt.Errorf("battencli: another batten run already holds the run lock %q", c.shedPaths.LockPath)
+		return refused(preStepRunLockHeld, fmt.Errorf("battencli: another batten run already holds the run lock %q", c.shedPaths.LockPath))
 	}
 
 	if c.resumeParked {
 		if err := c.refuseResumeParked(); err != nil {
-			return shedverbs.KindBootstrap, err
+			return refused(preStepActRule, err)
 		}
 	}
 	if err := c.refuseByAct(); err != nil {
-		return shedverbs.KindBootstrap, err
+		return refused(preStepActRule, err)
 	}
 
 	st, found, err := state.ReadJSON[shedengine.Status](c.shedPaths.StatusPath, c.shedPaths.StatusLockPath)
 	if err != nil {
-		return shedverbs.KindUnseeded, errors.New("battencli: decode status file " + c.shedPaths.StatusPath + ": " + err.Error())
+		return refused(preStepStatusDecode, errors.New("battencli: decode status file "+c.shedPaths.StatusPath+": "+err.Error()))
 	}
 	if found {
 		switch st.State {
 		case shedengine.StateDone:
-			return shedverbs.KindBootstrap, doneSlugRefusal(c.location, c.slug)
+			return refused(preStepFoundStatus, doneSlugRefusal(c.location, c.slug))
 		case shedengine.StateCancelled:
-			return shedverbs.KindBootstrap, cancelledRunRefusal(c.slug)
+			return refused(preStepFoundStatus, cancelledRunRefusal(c.slug))
 		case shedengine.StateRunning, shedengine.StateBlocked, shedengine.StateAwaiting, shedengine.StateFailed, shedengine.StatePaused:
 			// These states resume silently; the owner pre-flight below judges them.
 		default:
-			return shedverbs.KindBootstrap, fmt.Errorf("battencli: unrecognized status state %q", st.State)
+			return refused(preStepFoundStatus, fmt.Errorf("battencli: unrecognized status state %q", st.State))
 		}
 		if err := c.ownerPreflight(true, st); err != nil {
-			return shedverbs.KindBootstrap, err
+			return refused(preStepFoundStatus, err)
 		}
 		return "", nil
 	}
 
 	if err := c.seedFreshStatus(); err != nil {
-		var refused preDriveRefusal
-		if errors.As(err, &refused) {
-			return shedverbs.KindBusy, refused.error
+		var checkRefused preDriveRefusal
+		if errors.As(err, &checkRefused) {
+			return refused(preStepSeedRefused, checkRefused.error)
 		}
 		var commitFailed seedCommitFailure
 		if errors.As(err, &commitFailed) {
-			return shedverbs.KindBootstrap, commitFailed.error
+			return refused(preStepSeedCommit, commitFailed.error)
 		}
-		return shedverbs.KindUnseeded, err
+		return refused(preStepSeed, err)
 	}
 
 	return "", nil
