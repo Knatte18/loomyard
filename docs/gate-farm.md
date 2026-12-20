@@ -387,9 +387,16 @@ it installs only a release the trusted key signed, and runs nothing else.
 
 A peer whose `lym` is another build than the sender's takes none of its runs until a release has made the two alike.
 The sender's gate runs then go to another peer or stay on its own machine, and `lym gate status` names both builds.
-Under `beam.gate_host: farm` such runs fail, bar one call: the release gate a deploy runs before it signs a release.
-That call runs on the sender's machine while every listed peer lacks only the release of the sender's own `lym`,
+Under `beam.gate_host: farm` such runs fail, bar while a deploy carries the sender's own `lym` to the peers.
+The release gate that deploy runs before it signs a release runs on the sender's machine
+while every listed peer lacks only the release of the sender's own `lym`,
 since that release is signed once the call passes, and the listeners the deploy restarts then carry it to the peers.
+Every other call waits for that release while a peer lacks only it and a production deploy runs on the sender's machine,
+up to `farmcore.ReleaseWait` from when the peer's cause was set.
+Past that bound the deploy counts as stuck, and the call fails naming it.
+With no deploy running, the lack is waited out no longer than any other cause.
+A call with no local candidate, bar the release gate, then waits out the peer's update to the signed release,
+up to `farmcore.ReleaseWait` from the update's start.
 
 On a farm-user machine the link reaches the farm user's server, never the operator's own `lym`.
 That `lym` takes releases over the links of the operator's own hubs there.

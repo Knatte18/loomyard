@@ -97,6 +97,9 @@ and its start is refused when a write grant covers the directory that holds that
   which a confined session on that account runs on and writes.
   Each holds a stand-in login and links to `~/.claude`'s shared entries, never the account's real login.
   No unconfined session runs on it, and its name matches no grant on a hub's directory pattern.
+- The deploy directory `lymdirs.DeployDirName` holds the lock `lymdirs.DeployLockName`,
+  which a production deploy that signs releases holds shared while it runs.
+  A gate call probes it to learn whether a release is still coming.
 - The host wait directory `lymdirs.HostWaitDirName` holds one wait record per remote host.
   A network failure against the host starts its wait, which every hub's git network calls to that host wait out.
 - Each directory of a worktree's state a confined session must not reach holds one directory per anchor.

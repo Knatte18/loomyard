@@ -358,6 +358,13 @@ const TestTimingDirName = "testtiming"
 // One redundancy measurement of the machine holds it at a time.
 const TestTimingRedundancyLockName = "redundancy.lock"
 
+// DeployDirName is the directory under the per-user lym state directory of the lock a production deploy holds.
+const DeployDirName = "deploy"
+
+// DeployLockName is the lock in that directory.
+// A deploy that signs releases holds it shared while it runs.
+const DeployLockName = "running.lock"
+
 // PeerPortFirst is the lowest loopback port the peer record pins for a hub a peer sends work from.
 const PeerPortFirst = netdirs.PeerPortFirst
 

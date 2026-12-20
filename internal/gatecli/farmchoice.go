@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/lymnet/farmcaller"
 	"github.com/Knatte18/lymnet/farmcore"
@@ -73,6 +74,8 @@ type farmRefusal struct {
 	updating bool
 	// awaitsRelease says the cause's one lack is a release of this machine's own lym, which this machine has yet to sign.
 	awaitsRelease bool
+	// deploying says a production deploy of this machine ran as such a lack was read, so the release is still coming.
+	deploying bool
 }
 
 // Error implements error with the refusal's cause.
@@ -117,6 +120,8 @@ func (g machineGrant) granted() bool {
 // So does a farm-first run, until its waits for peers, which spent holds and gains, reach farmcore.FarmFirstWait.
 // A peer lost a moment ago, a draining listener and a first dial that is due each count.
 // So does a refusal no older than the redial grace, or an update's or deploy's no older than farmcore.FarmFirstWait.
+// A run with no local candidate holds an update's or deploy's up to farmcore.ReleaseWait, bar to a release gate call.
+// So does a lack of only the release of this machine's own lym while a deploy here runs, bar to a release gate call.
 // With no peer to wait for, a run with this machine as a candidate returns the farms' cause with nothing held,
 // so it waits locally exactly as with no farm, and a run with none fails, naming each peer's cause and the way forward.
 // While it waits it weighs the candidates once each choice period.
@@ -345,10 +350,14 @@ func (e *execution) peerFarms() []peerFarm {
 	if e.farmLeaser != nil {
 		farms = []peerFarm{{peer: e.peer.Name, leaser: e.farmLeaser}}
 	} else {
+		deployLock, err := netstate.DeployLockPath()
+		if err != nil {
+			logger.Warn("gate test: could not name the deploy lock, so no deploy counts as running", "cause", err)
+		}
 		for _, live := range e.peer.Live {
 			var leaser farmLeaser = listenerLeaser{
 				location: e.location, peer: live.Name, chosen: live.Name == e.peer.Name,
-				asksForFarm: e.asksForFarm() || len(e.keptOff) > 0 || e.farmFirst(), now: time.Now,
+				asksForFarm: e.asksForFarm() || len(e.keptOff) > 0 || e.farmFirst(), deployLock: deployLock, now: time.Now,
 			}
 			if seam, set := e.peerLeasers[live.Name]; set {
 				leaser = seam
@@ -395,6 +404,8 @@ func candidateFarms(farms []peerFarm, decision farmcore.RouteDecision) []peerFar
 // For a farm-first run it also counts as up while its listener is draining or not running.
 // A refusal past farmlisten.RedialGrace counts as the peer being unable to take the run.
 // An update's or deploy's refusal has farmcore.FarmFirstWait instead.
+// In a run with no local candidate, bar to the release gate, it has farmcore.ReleaseWait.
+// So has a refusal for lack of this machine's own release while a deploy here runs, bar to the release gate.
 // A listener that is draining or not yet running counts as a peer expected to dial.
 // A run with no local candidate waits for such a peer.
 // So does a farm-first run while waited, the time it has waited for one, is under farmcore.FarmFirstWait.
@@ -412,7 +423,11 @@ func (e *execution) decideRoute(farms []peerFarm, failed map[string]string, keep
 			standing.Expected = true
 		case errors.As(farm.err, &refusal):
 			grace := farmlisten.RedialGrace
-			if refusal.updating {
+			switch {
+			case e.waitsOutRelease(refusal),
+				refusal.updating && e.noLocalCandidate() && e.request.gate != gateslot.ReleaseGateKey:
+				grace = farmcore.ReleaseWait
+			case refusal.updating:
 				grace = farmcore.FarmFirstWait
 			}
 			standing.Refused, standing.RefusedPastGrace, standing.AwaitsRelease = true, now.Sub(refusal.since) > grace, refusal.awaitsRelease
@@ -423,6 +438,13 @@ func (e *execution) decideRoute(farms []peerFarm, failed map[string]string, keep
 		KeptOff: len(e.keptOff) > 0, FarmAsked: e.farmPinned(), FarmFirst: e.farmFirst(),
 		ReleaseGate: e.request.gate == gateslot.ReleaseGateKey, Waited: waited, Peers: standings,
 	})
+}
+
+// waitsOutRelease reports whether the call waits up to farmcore.ReleaseWait for a peer that refusal keeps from it.
+// It does when the refusal's one lack is the release of this machine's own lym and a deploy here runs to sign it.
+// The release gate call that release waits on does not.
+func (e *execution) waitsOutRelease(refusal *farmRefusal) bool {
+	return refusal.awaitsRelease && refusal.deploying && e.request.gate != gateslot.ReleaseGateKey
 }
 
 // farmPinned reports whether the call's host is farm, so its runs wait for a peer.
@@ -506,6 +528,8 @@ func farmsCause(farms []peerFarm) string {
 // failPlacement fails run, which no listed peer can take while this machine is no candidate, and returns its exit code.
 // The cause names each unable peer's own cause and the way forward.
 // That is the step each peer's cause names on that peer, or connecting a listed peer.
+// A peer refusing for lack of this machine's own release also names the deploy:
+// one stuck short of signing it, or none running to sign it.
 // For a row this machine keeps off, it is also removing that keep-off here.
 func (e *execution) failPlacement(run tierRun, farms []peerFarm, failed map[string]string, decision farmcore.RouteDecision) placement {
 	causes := make([]string, 0, len(decision.Unable))
@@ -513,6 +537,16 @@ func (e *execution) failPlacement(run tierRun, farms []peerFarm, failed map[stri
 		cause := failed[name]
 		if farm := farmNamed(farms, name); cause == "" && farm.err != nil {
 			cause = farm.err.Error()
+			var refusal *farmRefusal
+			if errors.As(farm.err, &refusal) && refusal.awaitsRelease && e.request.gate != gateslot.ReleaseGateKey {
+				lack := "no production deploy is running on this machine to sign a release of its lym; " +
+					"a release already signed reaches the peer once its farm reconnects, and with none signed"
+				if refusal.deploying {
+					lack = fmt.Sprintf("no release of this machine's lym came within %s of that cause, "+
+						"so the running deploy is stuck short of signing it, and", farmcore.ReleaseWait)
+				}
+				cause += "; " + lack + " a production deploy here whose release gate passes signs it"
+			}
 		}
 		causes = append(causes, fmt.Sprintf("the peer %s: %s", name, cause))
 	}

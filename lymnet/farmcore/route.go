@@ -62,6 +62,12 @@ type RouteFacts struct {
 // Past it the run runs here, naming each peer's cause.
 const FarmFirstWait = 2 * time.Minute
 
+// ReleaseWait bounds each of the two waits a run has for a release of this machine's own lym to reach a peer.
+// One is the peer's lack of it while a deploy here runs, which signs it once its release gate passes.
+// The other is the peer's update to it, for a run with no local candidate.
+// Past it the peer counts as unable to take the run.
+const ReleaseWait = 30 * time.Minute
+
 // Route is the way a tier run goes.
 type Route int
 

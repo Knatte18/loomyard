@@ -63,6 +63,17 @@ func run(dev bool) error {
 			return err
 		}
 		if signing {
+			// Held from before the install until the deploy ends on any path:
+			// a farm call waits out a peer's lack of the installed lym's release only while this lock says one is coming.
+			deployLock, err := netstate.DeployLockPath()
+			if err != nil {
+				return err
+			}
+			held, err := netstate.HoldDeployLock(deployLock)
+			if err != nil {
+				return err
+			}
+			defer held.Release()
 			// The hubs are read before the install: a new lym drains every running listener,
 			// and a drained listener's record no longer holds its farm.
 			if hubs, err = readHubFarms(); err != nil {

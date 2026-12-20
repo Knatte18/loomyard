@@ -14,6 +14,8 @@
 //
 // On a machine holding a release key, a production deploy runs the hub's release gate key with the lym it installed.
 // Under a farm gate host that call runs on this machine while every listed peer lacks only the release it precedes.
+// From before the install until it exits, such a deploy holds the machine's deploy lock.
+// A farm call that lacks only that release waits for it while the lock is held.
 // When that call passes, it signs a release:
 // a manifest naming the commit, lym's digest and the `ly` plugin's tree hash, with the plugin's files.
 // The deploy reads that commit and those files before it builds lym,

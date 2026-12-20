@@ -235,6 +235,10 @@
 // A call of the `gateslot.ReleaseGateKey` key runs here instead while every listed peer lacks only one release.
 // That is the release of this machine's own lym, which a deploy signs once the call passes.
 // The listeners the deploy restarts then carry the release to the peers.
+// A call of any other key waits for that release instead while a production deploy runs on this machine.
+// It waits up to `farmcore.ReleaseWait` from when the peer's cause was set.
+// Past that bound it fails, naming the deploy stuck short of signing.
+// With no deploy running, the lack has only the redial grace, and the failure says none is signing the release.
 // farm-first sends a tier run, tier0 included, to the first peer with free slots for it, with no weighing.
 // Its queue report then shows those slots free, no hold and no request queued ahead of the run.
 // Otherwise farm-first weighs the candidates as auto does.
@@ -255,7 +259,9 @@
 // A listener that drains, or is not yet running, counts as such a peer.
 // The run starts the listener again once the drain has ended.
 // A peer whose refusal cause has stood longer than `farmlisten.RedialGrace` counts as unable to take it.
-// An update's or a deploy's cause has `farmcore.FarmFirstWait` instead.
+// An update's or a deploy's cause has `farmcore.ReleaseWait` instead.
+// So has a lack of only the release of this machine's own lym while a deploy here runs.
+// In a release gate call the former has `farmcore.FarmFirstWait`, and the latter the redial grace.
 // So a short stop of serving holds the run and fails none.
 // A request that fails while its peer is expected to dial marks no peer failed.
 // Nor does one that fails once the peer holds a newer connection or reports a refusal.
@@ -285,6 +291,9 @@
 // So however old the connection is, a run that waits for peers waits out a young cause.
 // Such a run is a farm-first run or one with no local candidate.
 // A cause is young up to `farmlisten.RedialGrace`, and an update's or a deploy's up to `farmcore.FarmFirstWait`.
+// To a run with no local candidate an update's or a deploy's is young up to `farmcore.ReleaseWait`.
+// So is a lack of only the release of this machine's own lym while a deploy here runs.
+// Neither longer bound holds for a release gate call.
 // A call that expects the farm also expects a dial in two more cases.
 // It expects the farm by its `--host` or `beam.gate_host` of farm, its `beam.gate_host` of farm-first, or its upkeep key.
 // One is a listener that started less than `farmlisten.FirstDialGrace` ago and has held no farm since:

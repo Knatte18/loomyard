@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
+	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/tenting"
@@ -702,17 +703,49 @@ func TestAConnectedFarmThatTakesNoRun(t *testing.T) {
 	}
 
 	// A farm-host call of the release gate runs here while its peer lacks only the release of this machine's lym.
-	// A farm-host call of any other key still fails.
-	record.Farms[0] = farmlisten.Farm{Machine: "farm-one", Peer: "farm-b", Slots: 2, Since: time.Now().Add(-time.Hour),
-		BuildDown: "the farm runs another build", AwaitsOwnRelease: true}
-	if err := state.WriteJSON(paths.State, paths.State+".lock", record); err != nil {
-		t.Fatal(err)
-	}
-	_, err = listenerLeaser{location: location, peer: "farm-b", now: time.Now}.Farm()
-	for gate, want := range map[string]farmcore.Route{gateslot.ReleaseGateKey: farmcore.RouteHere, "verify": farmcore.RouteFail} {
-		e := &execution{placeOn: beamsetting.GateHostFarm, request: testRequest{gate: gate}}
-		if got := e.decideRoute([]peerFarm{{peer: "farm-b", err: err}}, map[string]string{}, "", 0); got.Route != want {
-			t.Errorf("decideRoute() of a farm-host call of the %q key = route %d over %v; want %d", gate, got.Route, err, want)
+	// A farm-host call of any other key waits for that release while a deploy here runs to sign it.
+	// It fails past that bound or with no deploy running.
+	// It also waits out the farm's update to the signed release for longer than a farm-first run does.
+	deployLock := filepath.Join(dir, "deploy", "running.lock")
+	lacking := farmlisten.Farm{BuildDown: "the farm runs another build", AwaitsOwnRelease: true}
+	for _, lack := range []struct {
+		down      farmlisten.Farm
+		age       time.Duration
+		deploying bool
+		want      map[string]farmcore.Route
+	}{
+		{lacking, 2 * farmlisten.RedialGrace, true,
+			map[string]farmcore.Route{gateslot.ReleaseGateKey: farmcore.RouteHere, "verify": farmcore.RouteWait}},
+		{lacking, time.Hour, true, map[string]farmcore.Route{gateslot.ReleaseGateKey: farmcore.RouteHere, "verify": farmcore.RouteFail}},
+		{lacking, 2 * farmlisten.RedialGrace, false,
+			map[string]farmcore.Route{gateslot.ReleaseGateKey: farmcore.RouteHere, "verify": farmcore.RouteFail}},
+		{farmlisten.Farm{Down: "the farm takes a release", Updating: true}, 2 * farmcore.FarmFirstWait, false,
+			map[string]farmcore.Route{"verify": farmcore.RouteWait}},
+	} {
+		record.Farms[0] = lack.down
+		record.Farms[0].Machine, record.Farms[0].Peer, record.Farms[0].Slots = "farm-one", "farm-b", 2
+		record.Farms[0].Since, record.Farms[0].DownSince = time.Now().Add(-time.Hour), time.Now().Add(-lack.age)
+		if err := state.WriteJSON(paths.State, paths.State+".lock", record); err != nil {
+			t.Fatal(err)
+		}
+		release := func() error { return nil }
+		if lack.deploying {
+			held, err := netstate.HoldDeployLock(deployLock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			release = held.Release
+		}
+		_, err = listenerLeaser{location: location, peer: "farm-b", deployLock: deployLock, now: time.Now}.Farm()
+		if releaseErr := release(); releaseErr != nil {
+			t.Fatal(releaseErr)
+		}
+		for gate, want := range lack.want {
+			e := &execution{placeOn: beamsetting.GateHostFarm, request: testRequest{gate: gate}}
+			if got := e.decideRoute([]peerFarm{{peer: "farm-b", err: err}}, map[string]string{}, "", 0); got.Route != want {
+				t.Errorf("decideRoute() of a farm-host call of the %q key, down for %v with a deploy running %v, = route %d over %v; want %d",
+					gate, lack.age, lack.deploying, got.Route, err, want)
+			}
 		}
 	}
 
