@@ -2,6 +2,7 @@
 // A row holds a language's files facts, gate facts and plan facts.
 // It also holds the environment settings every agent session of a hub of the language exports.
 // Its tent settings are those a tented start of the hub sets.
+// Its tent restore is the command that fetches a project's dependencies.
 // It names one adapter kind per concern for what data cannot say.
 // A plan names a row by the row's name or by its glyph alphabet's name.
 // A row may also own a farm block, or name the row whose block its farm runs use;

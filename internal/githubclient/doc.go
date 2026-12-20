@@ -30,6 +30,8 @@
 // A process outside a tent moves them on each resolve, under a lock, a newer file winning over an older one.
 // A process inside a tent never reads the old place.
 // OldPlaceTokenFiles and GHHostsFile name the token files a tent check probes besides the directory.
+// DefaultTokenPaths names where all of those lie under a given home when no environment variable moves them.
+// It serves a process started with another HOME than the account's.
 //
 // # Inside a tent
 //

@@ -121,7 +121,8 @@ network:
   21 of the 27 starts cut this way ended with status 0.
   The other 6 began during the test runs that [a trial](research/trial-step3-rer-1b9c97-decisions.md) records
   as failing on a refused loopback bind.
-  A restore that must download a package is expected to fail under the old budget of 16384, which was not measured.
+  [Cold restores with an empty user cache](benchmarks/cold-restore-bytes.md) were measured since;
+  the largest, Go's, sent 163 239 bytes, well past the old budget of 16384.
   The shipped policy now sets `session_bytes` to 1048576, tenter v0.16.0's figure,
   which leaves room for the 16 parallel NuGet tunnels it measured.
 - A download a budget refuses shows as tenter's budget event, which the prime's dobby sends to the orch.

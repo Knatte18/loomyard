@@ -103,14 +103,24 @@ func tentSettings(boltDir, cache, home string) (map[string]string, []string, err
 		}
 		return nil, nil, fmt.Errorf("tenting: read the tent settings from the gate config of the hub at %s: %w%s", boltDir, err, wayForward)
 	}
-	settings := cfg.Language().Tent.Settings
+	return RowTentSettings(cfg.Language(), lymdirs.AgentCacheRoot(home), cache, home)
+}
+
+// RowTentSettings answers the variables every tented start of a hub of row sets, and their names in order.
+// cache is the agent cache the settings place their directories in; it lies beneath cacheRoot.
+// A setting placed in the cache has its directory created there, and each missing directory from cacheRoot down.
+// A setting that names a path under the home directory home is left out while that path does not exist.
+// It fails when a directory in the cache cannot be created.
+// A link beneath cacheRoot is an error matching ErrNeedsOperator, and nothing is created beneath it.
+func RowTentSettings(row langtable.Row, cacheRoot, cache, home string) (map[string]string, []string, error) {
+	settings := row.Tent.Settings
 	env := map[string]string{}
 	var names []string
 	for _, name := range slices.Sorted(maps.Keys(settings)) {
 		value := settings[name]
 		if rest, ok := strings.CutPrefix(value, langtable.AgentCachePlaceholder); ok {
 			value = filepath.Join(cache, rest)
-			if err := ensureBeneath(lymdirs.AgentCacheRoot(home), value); err != nil {
+			if err := ensureBeneath(cacheRoot, value); err != nil {
 				return nil, nil, fmt.Errorf("tenting: create the directory of the tent setting %s: %w", name, err)
 			}
 		} else if below, ok := strings.CutPrefix(value, "~/"); ok {
@@ -127,6 +137,7 @@ func tentSettings(boltDir, cache, home string) (map[string]string, []string, err
 
 // ensureBeneath creates dir, which lies beneath root, and each missing directory between the two.
 // root is created first where absent, and a link at root or above it is followed.
+// The refusals name root as the directory that holds the agent caches.
 // Beneath root no link is followed.
 // A component that is a link or no directory is an error matching ErrNeedsOperator.
 // Nothing is created beneath such a component.

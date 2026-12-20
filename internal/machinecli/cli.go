@@ -1,4 +1,4 @@
-// cli.go builds the `lym machine` cobra group with its `name`, `start`, `setup` and `release` verbs.
+// cli.go builds the `lym machine` cobra group with its `name`, `start`, `setup`, `release` and `restore-bytes` verbs.
 
 package machinecli
 
@@ -206,7 +206,8 @@ func pullBoard(boardDir string) (fabriclayout.BoltSkip, string, error) {
 	return fabricengine.NewBolt(boardDir).Pull(opts, fabricengine.NewMutations(filepath.Dir(boardDir)))
 }
 
-// Command returns the cobra command for `lym machine`: the bare group and its name, start, setup and release verbs.
+// Command returns the cobra command for `lym machine`: the bare group and its verbs.
+// They are name, start, setup, release and restore-bytes.
 func Command() *cobra.Command {
 	return newCommand(productionDeps())
 }
@@ -219,10 +220,12 @@ func newCommand(d deps) *cobra.Command {
 		Long: `machine shows or sets this machine's name, the name lym records as the owner of
 its runs, projects and the hub's prime, brings back the hubs this machine owns
 after a crash or a stop, reports and installs what this machine lacks for lym
-and its hubs, and holds this machine's release key and the release key it trusts.`,
+and its hubs, holds this machine's release key and the release key it trusts,
+and measures what a language's first dependency restore sends.`,
 		RunE: clihelp.GroupRunE,
 	}
 	machine.AddCommand(newReleaseCommand(d))
+	machine.AddCommand(newRestoreBytesCommands()...)
 	start := &cobra.Command{
 		Use:         "start [<shortname>]",
 		Short:       "bring back every hub this machine owns, or the hub shortname names",

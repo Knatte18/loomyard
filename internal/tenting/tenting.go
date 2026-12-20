@@ -11,6 +11,7 @@
 // It also creates the hub's agent cache, one directory per hub under the user's home.
 // The policy lets a start write that cache.
 // It sets in the start the variables of the hub's language that place build and package caches there.
+// It resolves those variables for any row and any cache directory too, for a caller that places a cache of its own.
 // It refuses a policy that does not declare that cache, and a link in it, until the operator acts.
 // It writes the directory whose `git` script stands in for git in the agent's session.
 // It checks a start before it is made, so a refusal or a missing layer is known before the session starts.
@@ -23,6 +24,7 @@
 // It fingerprints a config directory's content, so a change to the policy can be told from the last one seen.
 // It reads the path of the events file the policy's proxy appends to.
 // It names the keys where a hub's approved policy differs from the agent policy the binary ships.
+// It also answers that shipped policy checked.
 // It drops the line tenter prints at every start for a read-only path the policy expects may be absent.
 // It decides nothing about when to confine: each caller reads its own switch and hands a Confinement on.
 //

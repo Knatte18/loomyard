@@ -46,6 +46,7 @@ languages:
         - GOCACHE={agent_cache}/go-build
         - GOMODCACHE={agent_cache}/go-mod
         - GOTOOLCHAIN=local
+      restore: [go, mod, download]
     farm:
       toolchain: go-env
       programs: [go]
@@ -134,6 +135,10 @@ languages:
         - DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true
         - DOTNET_MULTILEVEL_LOOKUP=0
         - MSBUILDDISABLENODEREUSE=1
+      # With no file argument dotnet restores the one solution or project file of the working directory.
+      # It runs in one node: MSBuild places its worker nodes' sockets in /tmp whatever TMPDIR says,
+      # and a measured restore may not write the host's /tmp.
+      restore: [dotnet, restore, -m:1]
     farm:
       toolchain: dotnet-sdk
       programs: [dotnet]
@@ -302,6 +307,7 @@ languages:
     tent:
       settings:
         - npm_config_cache={agent_cache}/npm
+      restore: [npm, ci, --ignore-scripts]
     farm:
       toolchain: node-dist
       programs: [node, npm]

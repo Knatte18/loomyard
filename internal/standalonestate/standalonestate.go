@@ -167,6 +167,18 @@ func UserStateDir() (string, error) {
 	return stateRootFor(goos, os.Getenv("LOCALAPPDATA"), stateHomeFromEnv(), home)
 }
 
+// StateDirUnder returns the per-user `lym` state directory home holds when no environment variable moves it.
+// It creates nothing, and fails on a home that is not absolute and on Windows.
+func StateDirUnder(home string) (string, error) {
+	return stateRootFor(runtime.GOOS, "", "", home)
+}
+
+// ConfigDirUnder returns the per-user `lym` config directory home holds when no environment variable moves it.
+// It returns ("", false) for an empty home and on Windows.
+func ConfigDirUnder(home string) (string, bool) {
+	return userConfigDirFor(runtime.GOOS, "", "", home)
+}
+
 // stateHomeFromEnv answers the state base the environment names for lym:
 // LYM_STATE_HOME when it is absolute, else XDG_STATE_HOME as it is set.
 func stateHomeFromEnv() string {

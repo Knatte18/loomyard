@@ -1,4 +1,5 @@
 // policylag.go names each key where a hub's approved grants file differs from the agent policy lym ships.
+// It also answers that shipped policy checked.
 
 package tenting
 
@@ -12,6 +13,7 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/Knatte18/tenter/tenter"
 	"gopkg.in/yaml.v3"
 )
 
@@ -45,6 +47,16 @@ func AgentPolicyLag(configDir string) ([]string, error) {
 		panic(fmt.Sprintf("tenting: the agent policy built into this binary does not parse: %v", err))
 	}
 	return differingKeys("", approved, shipped), nil
+}
+
+// ShippedAgentPolicy answers the agent policy this binary was built with, checked as tenter checks a grants file.
+// It panics when that policy does not parse, since the build embeds it.
+func ShippedAgentPolicy() tenter.Policy {
+	policy, err := tenter.ParsePolicy(AgentPolicyFile, shippedAgentPolicy)
+	if err != nil {
+		panic(fmt.Sprintf("tenting: the agent policy built into this binary does not parse: %v", err))
+	}
+	return policy
 }
 
 // differingKeys answers the sorted keys below prefix where the mappings approved and shipped differ.
