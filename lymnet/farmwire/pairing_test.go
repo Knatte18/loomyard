@@ -41,6 +41,7 @@ func handoffJSON(t *testing.T, version int, pairing farmwire.Pairing) string {
 //lym:seam lymnet/farmwire#UpdateRequest
 //lym:seam lymnet/farmwire#UpdateChunk
 //lym:seam lymnet/farmwire#ResultsChunk
+//lym:seam lymnet/farmwire#WrittenChunk
 //lym:seam lymnet/farmwire#Handoff
 //lym:seam lymnet/farmwire#HandoffAnswer
 //lym:seam lymnet/farmwire#LeaseRequest
@@ -176,8 +177,9 @@ func TestDecodePairing(t *testing.T) {
 			farmwire.FrameResultsChunk, farmwire.FrameReleaseOffer, farmwire.FrameReleaseFetch, farmwire.FrameReleaseChunk,
 			farmwire.FrameReleaseHeld, farmwire.FrameReleasePush, farmwire.FrameReleasePushChunk, farmwire.FrameRepin,
 			farmwire.FramePeerHello, farmwire.FramePeerOffer, farmwire.FramePeerLink, farmwire.FramePeerMail, farmwire.FramePeerMailAck,
+			farmwire.FrameWrittenChunk,
 		}
-		want := []farmwire.FrameType{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29}
+		want := []farmwire.FrameType{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30}
 		if !slices.Equal(got, want) {
 			t.Errorf("frame type values = %v; want %v", got, want)
 		}
@@ -216,6 +218,7 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.UpdateRequest{}, []string{"sha256"}},
 			{farmwire.UpdateChunk{}, []string{"offset", "data", "last"}},
 			{farmwire.ResultsChunk{}, []string{"offset", "data", "last"}},
+			{farmwire.WrittenChunk{}, []string{"path", "mode", "offset", "data", "last"}},
 			{farmwire.Handoff{}, []string{"handshake_version", "pairing", "slots,omitempty"}},
 			{farmwire.HandoffAnswer{}, []string{"joined", "draining", "refusal,omitempty"}},
 			{farmwire.LeaseRequest{}, []string{
@@ -236,7 +239,8 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.RunResult{}, []string{
 				"started", "exit_code", "guard_kills", "process_cap", "memory_cap", "timed_out", "stray_files",
 				"low_free_space", "refusal", "unpack_seconds", "prebuild_seconds", "command_seconds", "build_reused,omitempty",
-				"crash_reports,omitempty", "extra_toolchains,omitempty",
+				"crash_reports,omitempty", "extra_toolchains,omitempty", "written,omitempty", "written_unnamed,omitempty",
+				"written_uncarried,omitempty", "written_unknown,omitempty",
 			}},
 			{farmwire.QueueHolder{}, []string{"run_id", "worktree", "tier", "priority", "since", "slots", "expected_seconds"}},
 			{farmwire.QueueReport{}, []string{
@@ -246,7 +250,7 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.SocketMessage{}, []string{
 				"kind", "protocol_version", "lease_request,omitempty", "lease_answer,omitempty",
 				"run_request,omitempty", "run_result,omitempty", "queue_report,omitempty", "results_chunk,omitempty",
-				"data,omitempty",
+				"written_chunk,omitempty", "data,omitempty",
 			}},
 		} {
 			shape := reflect.TypeOf(row.message)

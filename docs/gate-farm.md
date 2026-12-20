@@ -790,6 +790,16 @@ A vstest tier that asks for a TRX results file, or runs more than one invocation
 So does a tier with `gate.tiers.<tier>.results` junit that runs more than one invocation.
 A `nextest` tier's JUnit file path lives in a tool config file, which the run's request carries and the farm writes beside its JUnit file.
 A JUnit file over 32 MiB leaves the farm attempt with no verdict, and the tier runs again on the hub's machine.
+The files a farm run's tests write in the tree, new or changed and not ignored, come back to the worktree,
+and a stderr line names those whose content or executable bits changed.
+A file is dropped when the files together pass 32 MiB, when the run writes more files than its result names,
+or when the worktree cannot take it.
+Deletions and entries that are no regular file never come back.
+A stderr line, also a cause of the call, names or counts what was dropped, and another says when the farm could not list the run's files.
+The way forward of both is `--host local`.
+A write to a git-ignored path neither comes back nor shows in any stderr line,
+and that covers a tracked file that an ignore pattern matches.
+A run with `--host local` leaves such a write in the worktree.
 A call whose farm runs skipped tests closes with a line of its own counting them,
 and how many of them did not run on the hub's machine either, which the call's verdict does not cover.
 A `shared_build` tier's run goes to the farm.

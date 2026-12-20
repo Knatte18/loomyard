@@ -1546,7 +1546,8 @@ func main() {
 
 // seeTheWorktree checks that a farm run sees the prime's edited, removed, untracked and linked files.
 // It checks that the run sees the prime's ignore rules.
-// It also checks that the run leaves nothing in the caller's worktree and removes its run directory.
+// It also checks that the run's new file comes back to the caller's worktree, as a run there leaves it.
+// The run's ignored files do not come back, and the run removes its run directory.
 func (r *farmRig) seeTheWorktree(t *testing.T) {
 	t.Helper()
 	r.write(t, "data.txt", "committed\n")
@@ -1622,8 +1623,16 @@ func TestSeesTheWorktree(t *testing.T) {
 	if !strings.Contains(out, want) {
 		t.Errorf("gate test = %s; want %q, naming that file alone", out, want)
 	}
-	if _, err := os.Stat(filepath.Join(r.prime, "wt", "left.txt")); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("stat of the stray file in the caller's worktree = %v; want it absent", err)
+	if _, err := os.Stat(filepath.Join(r.prime, "wt", "left.txt")); err != nil {
+		t.Errorf("stat of the stray file in the caller's worktree = %v; want it copied back, as a run there leaves it", err)
+	}
+	if err := os.Remove(filepath.Join(r.prime, "wt", "left.txt")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Error(err)
+	}
+	for _, ignored := range []string{"left.by-info", "left.by-global"} {
+		if _, err := os.Stat(filepath.Join(r.prime, "wt", ignored)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("stat of the ignored file %s in the caller's worktree = %v; want it absent", ignored, err)
+		}
 	}
 	if records := r.records(t); records[len(records)-1].Host != r.machine || records[len(records)-1].Passed != 1 {
 		t.Errorf("last record = %+v; want a run on %s with its test passed; the gate call printed:\n%s", records[len(records)-1], r.machine, out)

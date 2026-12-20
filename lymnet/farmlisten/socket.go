@@ -98,6 +98,17 @@ func (c *socketClient) sendResultsChunk(body []byte) error {
 	return c.send(farmwire.SocketMessage{Kind: farmwire.FrameResultsChunk, ResultsChunk: &chunk})
 }
 
+// sendWrittenChunk sends the client the written chunk that body encodes, in order with the run's output.
+// A body that does not decode is dropped with a log line, and the client then reads its file as dropped.
+func (c *socketClient) sendWrittenChunk(body []byte) error {
+	var chunk farmwire.WrittenChunk
+	if err := json.Unmarshal(body, &chunk); err != nil {
+		netlog.Warn("farmlisten: a written chunk does not decode and is dropped", "err", err)
+		return nil
+	}
+	return c.send(farmwire.SocketMessage{Kind: farmwire.FrameWrittenChunk, WrittenChunk: &chunk})
+}
+
 // answer sends the client the answer to its lease request.
 func (c *socketClient) answer(answer farmwire.LeaseAnswer) error {
 	return c.send(farmwire.SocketMessage{Kind: farmwire.FrameLeaseAnswer, LeaseAnswer: &answer})

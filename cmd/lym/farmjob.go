@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"strings"
 
@@ -21,6 +22,7 @@ type gateJobs struct{}
 
 // Run implements farmjob.Jobs.
 // The job's logs name its tier alone, and no directory, path or command line.
+// The result names the files the commands wrote in the tree up to the bounds of its Written, and counts the rest.
 func (gateJobs) Run(ctx context.Context, job farmjob.Job, output io.Writer) farmwire.RunResult {
 	commands := make([]gaterun.Command, len(job.Commands))
 	for i, command := range job.Commands {
@@ -39,6 +41,7 @@ func (gateJobs) Run(ctx context.Context, job farmjob.Job, output io.Writer) farm
 		},
 		Timeout:      job.Timeout,
 		Root:         job.Tree,
+		ListWritten:  true,
 		Final:        gaterun.FinalEnv{Set: job.Final.Set, Unset: job.Final.Unset, GoFlags: job.Final.GoFlags},
 		TierOnlyLogs: true,
 		FirstPassed:  job.FirstPassed,
@@ -60,18 +63,37 @@ func (gateJobs) Run(ctx context.Context, job farmjob.Job, output io.Writer) farm
 			Binary: kill.Killed.Binary, PID: kill.Killed.PID, Dir: kill.Killed.Dir, Filter: kill.Killed.Filter, HeldMB: kill.Killed.HeldMB,
 		})
 	}
+	named := countNamedWritten(ran.Written)
 	return farmwire.RunResult{
-		Started:         ran.Started,
-		ExitCode:        ran.ExitCode,
-		GuardKills:      kills,
-		ProcessCap:      ran.Stops.ProcessCap,
-		MemoryCap:       ran.Stops.MemoryCap,
-		TimedOut:        ran.TimedOut,
-		StrayFiles:      ran.StrayLine,
-		Refusal:         ran.Refusal,
-		PrebuildSeconds: ran.PrebuildSeconds,
-		CommandSeconds:  ran.CommandSeconds,
+		Started:          ran.Started,
+		ExitCode:         ran.ExitCode,
+		GuardKills:       kills,
+		ProcessCap:       ran.Stops.ProcessCap,
+		MemoryCap:        ran.Stops.MemoryCap,
+		TimedOut:         ran.TimedOut,
+		StrayFiles:       ran.StrayLine,
+		Refusal:          ran.Refusal,
+		PrebuildSeconds:  ran.PrebuildSeconds,
+		CommandSeconds:   ran.CommandSeconds,
+		Written:          ran.Written[:named],
+		WrittenUnnamed:   len(ran.Written) - named,
+		WrittenUncarried: ran.WrittenUncarried,
+		WrittenUnknown:   ran.WrittenUnknown,
 	}
+}
+
+// countNamedWritten returns how many of written, from the first, a run's result can name.
+func countNamedWritten(written []string) int {
+	size := 0
+	for i, name := range written {
+		// A string always marshals.
+		encoded, _ := json.Marshal(name)
+		size += len(encoded) + 1
+		if i == farmwire.MaxWrittenNamed || size > farmwire.MaxWrittenNamedBytes {
+			return i
+		}
+	}
+	return len(written)
 }
 
 // RemovePrebuilt implements farmjob.Jobs.

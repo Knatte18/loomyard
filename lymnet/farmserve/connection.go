@@ -738,6 +738,11 @@ func (c *connection) startRun(runID uint32, body []byte) {
 				c.send(farmwire.FrameResultsChunk, runID, chunk)
 			}
 		},
+		sendWritten: func(chunks []farmwire.WrittenChunk) {
+			for _, chunk := range chunks {
+				c.send(farmwire.FrameWrittenChunk, runID, chunk)
+			}
+		},
 	}
 	c.dialer.running.Go(func() {
 		defer cancel()

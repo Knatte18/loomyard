@@ -154,13 +154,13 @@
 // # Runs
 //
 // A run is leased from the held farm, sent to it with its tree, and its output relayed back to the gate client.
-// The relay carries the run's results chunks with the output, in the order they came.
-// A client that takes no results chunks drops them.
+// The relay carries the run's results and written chunks with the output, in the order they came.
+// A client that takes no chunks of a kind drops them.
 // A lease request carries the dependencies a run needs.
 // The run's data opens with those the grant names as missing, one stream per language.
 // A farm that speaks another protocol version is held but given no lease.
-// The output and results chunks a client has not yet taken are buffered per run, each under its own bound.
-// The results chunks' bound holds a whole results file, which a finished run sends at once.
+// The output and the chunks a client has not yet taken are buffered per run, each under its own bound.
+// The chunks' bound holds a whole results file and the written files, which a finished run sends at once.
 // A run whose buffer passes its bound is cancelled, so one stalled client never stalls the connection.
 // A lost connection ends every run on it with no result.
 // A run whose tree was still being sent is refused instead, since the farm had started nothing of it.

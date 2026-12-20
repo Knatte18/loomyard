@@ -32,6 +32,17 @@
 // A worktree git cannot list is not checked, and UncheckedLine renders the warning that says so, which fails no run.
 // Bound: a file another process makes in the worktree while the attempt runs is reported as well.
 //
+// An attempt may also ask for the files its commands wrote under its root:
+// the untracked, non-ignored files that are new after them or whose size, modification time or mode changed.
+// A farm run asks for them, since its tree's repository tracks no file, and sends them back to its caller.
+// The attempt counts the files the commands deleted, and the entries they wrote that are no regular file.
+// It marks the written files unknown when git cannot list them.
+// Bound: a write that leaves a file's size, modification time and mode as they were is not seen.
+// Bound: the written files leave out git-ignored ones, which the attempt neither lists nor counts.
+// A farm run's writes to ignored paths are therefore neither copied back nor named.
+// The farm tree's repository tracks no file, so a tracked file that an ignore pattern matches is ignored there too.
+// A run on this machine leaves such writes in its worktree.
+//
 // # Child lifetime
 //
 // A tier's shell runs through `internal/proc`'s tied child.

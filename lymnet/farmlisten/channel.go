@@ -58,7 +58,7 @@ func (l *HeldLink) Report(ready bool, down string) {
 var listenerFrames = []farmwire.FrameType{
 	farmwire.FrameHello, farmwire.FrameHeartbeat, farmwire.FrameRunData, farmwire.FrameRunEnd,
 	farmwire.FrameLeaseAnswer, farmwire.FrameQueueReport, farmwire.FrameProvisionState, farmwire.FrameResultsChunk,
-	farmwire.FrameReleaseOffer, farmwire.FrameReleaseChunk,
+	farmwire.FrameWrittenChunk, farmwire.FrameReleaseOffer, farmwire.FrameReleaseChunk,
 }
 
 // checkChannels returns an error for two channels of one name.

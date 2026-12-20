@@ -1,9 +1,12 @@
-// strayfiles.go lists a worktree's untracked, non-ignored files and names those a tier attempt left new there.
+// strayfiles.go lists a worktree's untracked, non-ignored files and names those an attempt left new or wrote there.
 
 package gaterun
 
 import (
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -39,6 +42,13 @@ func StrayLine(before map[string]bool, root, tier string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return strayLineOf(before, after, tier), nil
+}
+
+// strayLineOf returns the line naming each file of after that before does not hold, for a run of the tier named tier.
+// after is the listing taken after the run, and before the one taken ahead of it.
+// It returns "" when there is no such file.
+func strayLineOf(before, after map[string]bool, tier string) string {
 	var stray []string
 	for path := range after {
 		if !before[path] {
@@ -46,10 +56,67 @@ func StrayLine(before map[string]bool, root, tier string) (string, error) {
 		}
 	}
 	if len(stray) == 0 {
-		return "", nil
+		return ""
 	}
 	sort.Strings(stray)
-	return strayFilesLine(tier, stray), nil
+	return strayFilesLine(tier, stray)
+}
+
+// fileStamp is what a listing records of one file, by which a later listing tells that the file was written.
+type fileStamp struct {
+	size int64
+	// modified is the modification time in nanoseconds since the epoch.
+	modified int64
+	mode     fs.FileMode
+}
+
+// stampOf returns the stamp of the file that info describes.
+func stampOf(info fs.FileInfo) fileStamp {
+	return fileStamp{size: info.Size(), modified: info.ModTime().UnixNano(), mode: info.Mode()}
+}
+
+// stampFiles returns the stamp of each of files, root-relative slash paths under root.
+// A file whose stat fails is left out, so a later listing counts it as written.
+func stampFiles(root string, files map[string]bool) map[string]fileStamp {
+	stamps := make(map[string]fileStamp, len(files))
+	for path := range files {
+		if info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(path))); err == nil {
+			stamps[path] = stampOf(info)
+		}
+	}
+	return stamps
+}
+
+// writtenFiles returns, sorted, the regular files of after, root-relative slash paths under root, written since stamps:
+// those stamps holds no stamp of, and those whose size, modification time or mode changed.
+// uncarried counts the other changes: the entries of after written that way that are no regular file,
+// and the files of stamps that after lacks and that are gone from root.
+// A file that only left the listing, such as one the commands had git ignore, is not counted.
+func writtenFiles(root string, stamps map[string]fileStamp, after map[string]bool) (written []string, uncarried int) {
+	for path := range after {
+		info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(path)))
+		if err != nil {
+			continue
+		}
+		if stamp, held := stamps[path]; held && stamp == stampOf(info) {
+			continue
+		}
+		if !info.Mode().IsRegular() {
+			uncarried++
+			continue
+		}
+		written = append(written, path)
+	}
+	for path := range stamps {
+		if after[path] {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(path))); err != nil {
+			uncarried++
+		}
+	}
+	sort.Strings(written)
+	return written, uncarried
 }
 
 // UncheckedLine returns the warning that a run of the tier named tier is not checked for the files it leaves under root.

@@ -30,6 +30,29 @@ const ResultsConfigEnv = "LYM_RESULTS_CONFIG_FILE"
 // JUnitFilePlaceholder stands, in the text of a results config file, for the path of the run's JUnit file on the farm.
 const JUnitFilePlaceholder = "{junit_file}"
 
+// The bounds on the files a RunResult names in Written, which keep the result inside the one frame it travels in.
+const (
+	// MaxWrittenNamed is the most files the result names.
+	MaxWrittenNamed = 200
+	// MaxWrittenNamedBytes is the most bytes the names take together.
+	// Each name counts as its JSON string and the comma after it.
+	MaxWrittenNamedBytes = 16 << 10
+)
+
+// WrittenChunk carries one piece of a file a run's commands wrote in its tree, of at most MaxChunkBytes.
+// A file of no bytes travels as one chunk with no data and Last set.
+type WrittenChunk struct {
+	// Path is the file's slash path below the run's tree, as the run's RunResult names it in Written.
+	Path string `json:"path"`
+	// Mode holds the file's permission bits.
+	Mode uint32 `json:"mode"`
+	// Offset is where Data starts in the file.
+	Offset int64  `json:"offset"`
+	Data   []byte `json:"data"`
+	// Last marks the file's final piece.
+	Last bool `json:"last"`
+}
+
 // ResultsConfig is a config file the farm writes beside a run's JUnit file before the run's first command.
 // A test runner that takes its JUnit file's path from a config file alone, as cargo-nextest does, reads it.
 type ResultsConfig struct {
@@ -231,6 +254,18 @@ type RunResult struct {
 	// ExtraToolchains are the toolchains of other languages whose programs the run's PATH held beside its own toolchain's.
 	// The caller judges by them which programs a skipped test found missing though the run had them.
 	ExtraToolchains []Toolchain `json:"extra_toolchains,omitempty"`
+	// Written are the slash paths below the tree of the files the commands wrote there, sorted:
+	// the files that are new or changed and that the run's exclude patterns do not ignore.
+	// It names at most MaxWrittenNamed files, and their names take at most MaxWrittenNamedBytes together.
+	// WrittenUnnamed counts the rest.
+	// The farm sends the files it names in WrittenChunk frames ahead of the run's end frame.
+	Written        []string `json:"written,omitempty"`
+	WrittenUnnamed int      `json:"written_unnamed,omitempty"`
+	// WrittenUncarried counts the changes in the tree that Written cannot hold:
+	// the files the commands deleted, and the new or changed entries that are no regular file.
+	WrittenUncarried int `json:"written_uncarried,omitempty"`
+	// WrittenUnknown reports that the tree's files could not be listed, so what the commands wrote there is not known.
+	WrittenUnknown bool `json:"written_unknown,omitempty"`
 }
 
 // QueueHolder is one run that holds or waits for slots on the farm.
@@ -282,6 +317,8 @@ type SocketMessage struct {
 	QueueReport  *QueueReport  `json:"queue_report,omitempty"`
 	// ResultsChunk is a piece of a run's results file.
 	ResultsChunk *ResultsChunk `json:"results_chunk,omitempty"`
+	// WrittenChunk is a piece of a file the run's commands wrote in its tree.
+	WrittenChunk *WrittenChunk `json:"written_chunk,omitempty"`
 	// Data is a piece of a run's raw output or of its tree.
 	Data []byte `json:"data,omitempty"`
 }

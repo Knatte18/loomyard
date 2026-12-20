@@ -530,6 +530,8 @@ func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 // A tier with `results: junit` has no verdict either when the farm sent no whole JUnit XML file.
 // A whole file is at most farmwire.MaxResultsFileBytes long.
 // A whole file goes to the tier's counter kind with the farm's exit code, and the code it judges is the run's.
+// The files the run's commands wrote in the farm's tree are copied into the worktree, as a run here leaves them.
+// A line names those the farm dropped.
 // The caller releases the lease.
 func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []string, request testRequest, build farmBuildStep, lease farmLease, tree farmTree) tierResult {
 	granted := time.Now()
@@ -626,7 +628,6 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	if err != nil {
 		return tierResult{refusal: fmt.Sprintf("gate test: %v; way forward: fix the counter of %s with \"lym config gate\" from the prime%s", err, tierName(run.number), roleClause)}
 	}
-	var output io.Writer = counter
 	var results *farmResultsFile
 	kind := counterKindOf(run.tier)
 	if run.tier.ResultsFormat() == langtable.ResultsJUnit && kind.readInvocation != nil {
@@ -635,8 +636,9 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 			return tierResult{fallback: err.Error()}
 		}
 		defer results.discard()
-		output = farmResultsOutput{counter: counter, farmResultsFile: results}
 	}
+	written := &farmWrittenFiles{}
+	output := farmRunOutput{counter: counter, results: results, written: written}
 	tierEnv := slices.Concat(env, renderTierEnv(run.tier))
 	envLine, trimpathNote := "", ""
 	if len(run.invocations) > 0 {
@@ -763,6 +765,9 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		printLine(request.stderr, line)
 		farm.log = append(farm.log, line+"\n"...)
 		farm.causes = append(farm.causes, line)
+	}
+	if finished {
+		copyBackWritten(&farm, request.stderr, request.root, tierName(run.number), answer.Machine, written, result)
 	}
 	farm.record.Host = answer.Machine
 	farm.record.TransferSec = transfer.Seconds()

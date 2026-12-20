@@ -1,4 +1,5 @@
 // runsession.go carries one granted run from its tree's tar stream to its result, and ends the runner's processes.
+// It also sends back the run's results file and the files its commands wrote.
 
 package farmserve
 
@@ -54,48 +55,91 @@ func writeResultsConfig(runDir string, config farmwire.ResultsConfig) (string, s
 	return file, "", nil
 }
 
-// resultsFileChunks reads the JUnit results file of the run in runDir.
-// It splits the file into chunks of at most farmwire.MaxChunkBytes, the last one marked;
-// an empty file gives one chunk with no data.
-// It opens a regular file alone, below runDir:
-// the run's commands own the file's directory, and opening a FIFO there blocks until a writer comes.
+// readRegularFile reads the file at name below root, of at most limit bytes, and returns it with its permission bits.
+// It opens a regular file alone, below root:
+// the run's commands own the directories there, and opening a FIFO there blocks until a writer comes.
 // It returns an error for a file that is missing, is a link or another kind than a regular file, or is over limit bytes.
-func resultsFileChunks(runDir string, limit int64) ([]farmwire.ResultsChunk, error) {
-	linked, err := os.Lstat(junitFilePath(runDir))
+func readRegularFile(root, name string, limit int64) ([]byte, fs.FileMode, error) {
+	dir, err := os.OpenRoot(root)
 	if err != nil {
-		return nil, fmt.Errorf("farmserve: stat the results file: %w", err)
+		return nil, 0, fmt.Errorf("farmserve: open %s: %w", root, err)
+	}
+	defer dir.Close()
+	linked, err := dir.Lstat(name)
+	if err != nil {
+		return nil, 0, fmt.Errorf("farmserve: stat %s: %w", name, err)
 	}
 	if !linked.Mode().IsRegular() {
-		return nil, fmt.Errorf("farmserve: the results file is no regular file, its mode is %s", linked.Mode())
+		return nil, 0, fmt.Errorf("farmserve: %s is no regular file, its mode is %s", name, linked.Mode())
 	}
-	file, err := os.OpenInRoot(runDir, filepath.Join(netdirs.FarmRunTmpName, junitFileName))
+	file, err := dir.Open(name)
 	if err != nil {
-		return nil, fmt.Errorf("farmserve: open the results file: %w", err)
+		return nil, 0, fmt.Errorf("farmserve: open %s: %w", name, err)
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return nil, fmt.Errorf("farmserve: stat the results file: %w", err)
+		return nil, 0, fmt.Errorf("farmserve: stat %s: %w", name, err)
 	}
 	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("farmserve: the results file is no regular file, its mode is %s", info.Mode())
+		return nil, 0, fmt.Errorf("farmserve: %s is no regular file, its mode is %s", name, info.Mode())
 	}
 	if info.Size() > limit {
-		return nil, fmt.Errorf("farmserve: the results file is %d bytes, over the limit of %d", info.Size(), limit)
+		return nil, 0, fmt.Errorf("farmserve: %s is %d bytes, over the limit of %d", name, info.Size(), limit)
 	}
-	var chunks []farmwire.ResultsChunk
-	for offset := int64(0); offset < info.Size(); {
-		data := make([]byte, min(farmwire.MaxChunkBytes, info.Size()-offset))
-		if _, err := io.ReadFull(file, data); err != nil {
-			return nil, fmt.Errorf("farmserve: read the results file: %w", err)
+	data := make([]byte, info.Size())
+	if _, err := io.ReadFull(file, data); err != nil {
+		return nil, 0, fmt.Errorf("farmserve: read %s: %w", name, err)
+	}
+	return data, info.Mode().Perm(), nil
+}
+
+// chunkPieces splits data into pieces of at most farmwire.MaxChunkBytes, in order; empty data gives one empty piece.
+func chunkPieces(data []byte) [][]byte {
+	var pieces [][]byte
+	for offset := 0; offset < len(data); offset += farmwire.MaxChunkBytes {
+		pieces = append(pieces, data[offset:min(offset+farmwire.MaxChunkBytes, len(data))])
+	}
+	if len(pieces) == 0 {
+		pieces = append(pieces, nil)
+	}
+	return pieces
+}
+
+// resultsFileChunks reads the JUnit results file of the run in runDir.
+// It splits the file into chunks of at most farmwire.MaxChunkBytes, the last one marked;
+// an empty file gives one chunk with no data.
+// It returns an error for a file that readRegularFile refuses.
+func resultsFileChunks(runDir string, limit int64) ([]farmwire.ResultsChunk, error) {
+	data, _, err := readRegularFile(runDir, filepath.Join(netdirs.FarmRunTmpName, junitFileName), limit)
+	if err != nil {
+		return nil, fmt.Errorf("farmserve: read the results file: %w", err)
+	}
+	pieces := chunkPieces(data)
+	chunks := make([]farmwire.ResultsChunk, len(pieces))
+	for i, piece := range pieces {
+		chunks[i] = farmwire.ResultsChunk{Offset: int64(i * farmwire.MaxChunkBytes), Data: piece, Last: i == len(pieces)-1}
+	}
+	return chunks, nil
+}
+
+// writtenFileChunks reads the file at the slash path below tree that a run's commands wrote, of at most limit bytes.
+// It splits the file into chunks of at most farmwire.MaxChunkBytes, the last one marked;
+// an empty file gives one chunk with no data.
+// Each chunk names path and the file's permission bits.
+// It returns an error for a path that leaves tree and for a file that readRegularFile refuses.
+func writtenFileChunks(tree, path string, limit int64) ([]farmwire.WrittenChunk, error) {
+	data, mode, err := readRegularFile(tree, filepath.FromSlash(path), limit)
+	if err != nil {
+		return nil, fmt.Errorf("farmserve: read a file the run wrote: %w", err)
+	}
+	pieces := chunkPieces(data)
+	chunks := make([]farmwire.WrittenChunk, len(pieces))
+	for i, piece := range pieces {
+		chunks[i] = farmwire.WrittenChunk{
+			Path: path, Mode: uint32(mode), Offset: int64(i * farmwire.MaxChunkBytes), Data: piece, Last: i == len(pieces)-1,
 		}
-		chunks = append(chunks, farmwire.ResultsChunk{Offset: offset, Data: data})
-		offset += int64(len(data))
 	}
-	if len(chunks) == 0 {
-		chunks = append(chunks, farmwire.ResultsChunk{})
-	}
-	chunks[len(chunks)-1].Last = true
 	return chunks, nil
 }
 
@@ -126,6 +170,8 @@ type runSession struct {
 	release func(emptied bool)
 	// sendResults sends the chunks of the run's results file to the caller; nil sends none.
 	sendResults func([]farmwire.ResultsChunk)
+	// sendWritten sends the chunks of one file the run's commands wrote in its tree to the caller; nil sends none.
+	sendWritten func([]farmwire.WrittenChunk)
 }
 
 // run unpacks tree into the run directory, runs request there and returns the runner's result.
@@ -137,6 +183,7 @@ type runSession struct {
 // A build key that is no single name, or one beside no command, is dropped, so the run neither reuses nor keeps a build.
 // A request that asks for the JUnit results file has it sent through sendResults once the runner gave a result.
 // A file that is missing, linked, of another kind or over farmwire.MaxResultsFileBytes sends nothing and is logged.
+// A result that names files the commands wrote in the tree has them sent through sendWritten, after the results file.
 func (s *runSession) run(ctx context.Context, request farmwire.RunRequest, tree io.Reader) (farmwire.RunResult, bool) {
 	defer func() {
 		err := s.dir.empty()
@@ -177,9 +224,36 @@ func (s *runSession) run(ctx context.Context, request farmwire.RunRequest, tree 
 			s.sendResults(chunks)
 		}
 	}
+	if ok && len(result.Written) > 0 && s.sendWritten != nil {
+		s.sendWrittenFiles(result.Written)
+	}
 	result.UnpackSeconds = unpacked
 	result.BuildReused = reused
 	return result, ok
+}
+
+// sendWrittenFiles sends the caller the files of written, slash paths below the run's tree, through sendWritten.
+// It reads them as the run's identity, one after another, until they would pass farmwire.MaxWrittenBytes together.
+// A file that is missing, linked, of another kind or past that bound sends nothing and is logged.
+func (s *runSession) sendWrittenFiles(written []string) {
+	tree := filepath.Join(s.dir.path, netdirs.FarmRunTreeName)
+	left := int64(farmwire.MaxWrittenBytes)
+	for _, path := range written {
+		var chunks []farmwire.WrittenChunk
+		err := s.dir.peer.as.act(func() error {
+			var err error
+			chunks, err = writtenFileChunks(tree, path, left)
+			return err
+		})
+		if err != nil {
+			netlog.Warn("farmserve: a file a run wrote in its tree is not sent", "dir", s.dir.path, "err", err)
+			continue
+		}
+		for _, chunk := range chunks {
+			left -= int64(len(chunk.Data))
+		}
+		s.sendWritten(chunks)
+	}
 }
 
 // keepBuild keeps the copy of the tree the run's build left under key, when the runner made one.

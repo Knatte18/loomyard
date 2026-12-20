@@ -493,6 +493,9 @@
 // The file travels in results chunks ahead of the run's end frame.
 // The file is junit.xml in the run's temporary directory, outside its tree,
 // and a file that is missing, linked, of another kind than a regular file or larger sends nothing.
+// A result that names files the commands wrote in the tree sends them back in written chunks.
+// The farm reads them as the run's identity and sends at most farmwire.MaxWrittenBytes of them.
+// A file that is missing, linked, of another kind than a regular file or past that bound sends nothing.
 // A run that has no result gets an empty one: its tree was refused, its runner did not start or gave none,
 // or the run was cancelled.
 // A cancel, a lost connection or an overdue runner kills the runner, which is the init of its PID namespace.
