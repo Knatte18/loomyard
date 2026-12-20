@@ -256,6 +256,7 @@ func seedHaltedRun(t *testing.T, h *hubforge.Hub, slug string, class stopclass.C
 
 // seedRun gives h a batten run of slug, titled title, whose child stopped at row on verdict.
 // A yield records no verdict, so the child stays running at row, and a stuck verdict blocks it there.
+// The pair is not pushed: the view reads origin only for a run owned elsewhere, whose test pushes it itself.
 // It returns the run's name and task worktree.
 // The name is the board entry's handle, or the slug when the entry has none.
 func seedRun(t *testing.T, h *hubforge.Hub, slug, title, row string, verdict shedengine.Outcome) (string, *lymcwd.Location) {
@@ -268,7 +269,7 @@ func seedRun(t *testing.T, h *hubforge.Hub, slug, title, row string, verdict she
 	if err != nil {
 		t.Fatal(err)
 	}
-	hubforge.AddPair(t, h, slug)
+	hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{SkipPush: true})
 	pair, err := lymcwd.NamedWorktree(h.Path, slug)
 	if err != nil {
 		t.Fatal(err)

@@ -1,6 +1,7 @@
 //go:build linux
 
-// actions_linux_integration_test.go drives the actions of the built `lym view serve` against a hubforge hub.
+// actions_linux_integration_test.go drives the header switches and the inbox actions of the built `lym view serve`.
+// Both run against one hubforge hub that holds two halted runs.
 
 package viewcli
 
@@ -141,19 +142,36 @@ func postAction(t *testing.T, st hubview.State, target string, form url.Values) 
 	return response.StatusCode, html.UnescapeString(string(body))
 }
 
-// TestViewActions_CheckTheirArgumentsAndKeepTheVerbsRefusal posts actions the server turns down itself.
-// It also posts one the verb refuses and one the verb carries out.
-func TestViewActions_CheckTheirArgumentsAndKeepTheVerbsRefusal(t *testing.T) {
+// TestViewHalts_HeaderSwitchesAndInboxActionsAct seeds one hub with a halt the operator settles and one others do.
+// The header's switches run first, on a server of their own, and leave the hub's level and halts as they found them.
+// The inbox actions follow on a second server, and a failed header step ends the flow before them.
+func TestViewHalts_HeaderSwitchesAndInboxActionsAct(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	bin := lymbin.Build(t)
 	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	if err := fabricengine.WriteShortname(fabriclayout.BoltDir(hub.Path), "acted"); err != nil {
+	if err := fabricengine.WriteShortname(fabriclayout.BoltDir(hub.Path), "halts"); err != nil {
 		t.Fatal(err)
 	}
 	mine := seedHaltedRun(t, hub, "mine", stopclass.ClassOperatorStep)
 	held := seedHaltedRun(t, hub, "held", stopclass.ClassRowDefect)
+
+	checkHeaderSwitches(t, hub)
+	if t.Failed() {
+		return
+	}
+	checkInboxActions(t, hub, mine, held)
+}
+
+// checkInboxActions posts actions the server turns down itself to a server of its own, handed hub.
+// It also posts one the verb refuses and one the verb carries out.
+// hub's shortname is halts, its run of slug mine halts for the operator and its run of slug held for others.
+// mine and held are the names those runs show under.
+// It records two asks on the run of slug mine first, the second of which the last post answers.
+func checkInboxActions(t *testing.T, hub *hubforge.Hub, mine, held string) {
+	t.Helper()
+
+	bin := lymbin.Build(t)
 	pair, err := lymcwd.NamedWorktree(hub.Path, "mine")
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +205,7 @@ func TestViewActions_CheckTheirArgumentsAndKeepTheVerbsRefusal(t *testing.T) {
 	}
 	inbox := func() string {
 		t.Helper()
-		status, body := postAction(t, st, "/h/acted/p/inbox?l=now&w=8&h=4", nil)
+		status, body := postAction(t, st, "/h/halts/p/inbox?l=now&w=8&h=4", nil)
 		if status != http.StatusOK {
 			t.Fatalf("inbox = %d, %s", status, body)
 		}
@@ -196,7 +214,7 @@ func TestViewActions_CheckTheirArgumentsAndKeepTheVerbsRefusal(t *testing.T) {
 
 	panel := inbox()
 	operator, others, found := strings.Cut(panel, "Halts others settle</h4>")
-	if !found || !strings.Contains(operator, "<b>"+mine+"</b>") || !strings.Contains(operator, "/h/acted/a/resume") ||
+	if !found || !strings.Contains(operator, "<b>"+mine+"</b>") || !strings.Contains(operator, "/h/halts/a/resume") ||
 		!strings.Contains(others, "<b>"+held+"</b>") || strings.Contains(others, "<form") {
 		t.Errorf("inbox = %s; want %s with its forms among the operator's halts and %s with none among the held", panel, mine, held)
 	}
@@ -211,7 +229,7 @@ func TestViewActions_CheckTheirArgumentsAndKeepTheVerbsRefusal(t *testing.T) {
 		{"mine", "9", noAsk("9")},
 		{"mine", "1", noAsk("1")},
 	} {
-		status, body := postAction(t, st, "/h/acted/a/answer",
+		status, body := postAction(t, st, "/h/halts/a/answer",
 			url.Values{"slug": {tt.slug}, "ask": {tt.ask}, "satisfied": {"1"}})
 		if want := `<span class="cause">` + tt.want + `</span>`; status != http.StatusUnprocessableEntity || body != want {
 			t.Errorf("answer %s ask %s = %d, %q; want 422, %q", tt.slug, tt.ask, status, body, want)
@@ -221,7 +239,7 @@ func TestViewActions_CheckTheirArgumentsAndKeepTheVerbsRefusal(t *testing.T) {
 		t.Errorf("outcomes after refused arguments = %+v; want none, since no child ran", got)
 	}
 
-	status, body := postAction(t, st, "/h/acted/a/decision",
+	status, body := postAction(t, st, "/h/halts/a/decision",
 		url.Values{"slug": {"mine"}, "title": {"t"}, "decision": {"d"}, "rationale": {"r"}})
 	got := outcomes()
 	if status != http.StatusUnprocessableEntity || len(got) != 1 || got[0].Refusal == "" ||
@@ -232,7 +250,7 @@ func TestViewActions_CheckTheirArgumentsAndKeepTheVerbsRefusal(t *testing.T) {
 		t.Errorf("inbox after the refusal = %s; want the halt still listed with %q under it", panel, got[0].Refusal)
 	}
 
-	status, body = postAction(t, st, "/h/acted/a/answer", url.Values{
+	status, body = postAction(t, st, "/h/halts/a/answer", url.Values{
 		"slug": {"mine"}, "ask": {"2"},
 		"change": {"rename the flag", "drop the blank line"}, "severity": {"BLOCKING", "NIT"},
 	})

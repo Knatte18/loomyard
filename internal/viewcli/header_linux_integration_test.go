@@ -31,7 +31,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // pollUntil calls done every 50ms until it answers true, and fails the test after a minute.
@@ -42,13 +41,14 @@ func pollUntil(t *testing.T, what string, done func() bool) {
 	}
 }
 
-// TestViewHeader_SwitchesWriteTheirSettingsAndHoldTheReexec flips both switches of the header.
+// checkHeaderSwitches flips both switches of the header of a server of its own, handed hub.
 // It then replaces the server's binary while each switch's write waits on the hub's board lock.
 // On a kernel that cannot enforce tenter's grants the header shows tenting n/a with no button to write it,
 // and a posted write of the tenting switch is refused.
-func TestViewHeader_SwitchesWriteTheirSettingsAndHoldTheReexec(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
+// hub's shortname is halts, its autonomy level halts, and it holds one halt the operator settles and one others do.
+// It leaves the level at halts and the tenting switch off.
+func checkHeaderSwitches(t *testing.T, hub *hubforge.Hub) {
+	t.Helper()
 
 	built, err := os.ReadFile(lymbin.Build(t))
 	if err != nil {
@@ -67,12 +67,6 @@ func TestViewHeader_SwitchesWriteTheirSettingsAndHoldTheReexec(t *testing.T) {
 	}
 	replaceBinary()
 
-	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	if err := fabricengine.WriteShortname(fabriclayout.BoltDir(hub.Path), "headed"); err != nil {
-		t.Fatal(err)
-	}
-	seedHaltedRun(t, hub, "mine", stopclass.ClassOperatorStep)
-	seedHaltedRun(t, hub, "held", stopclass.ClassRowDefect)
 	shuttleFile, found := configengine.LayerFile(
 		fabricengine.ConfigDirs(hub.Location), shuttleengine.ConfigSpec(), configengine.LayerDefault)
 	if !found {
@@ -118,7 +112,7 @@ func TestViewHeader_SwitchesWriteTheirSettingsAndHoldTheReexec(t *testing.T) {
 	}
 	header := func() string {
 		t.Helper()
-		status, body := postAction(t, st, "/h/headed/header", nil)
+		status, body := postAction(t, st, "/h/halts/header", nil)
 		if status != http.StatusOK {
 			t.Fatalf("header = %d, %s", status, body)
 		}
@@ -126,11 +120,11 @@ func TestViewHeader_SwitchesWriteTheirSettingsAndHoldTheReexec(t *testing.T) {
 	}
 	setLevel := func(level string) (int, string) {
 		t.Helper()
-		return postAction(t, st, "/h/headed/autonomy", url.Values{"level": {level}})
+		return postAction(t, st, "/h/halts/autonomy", url.Values{"level": {level}})
 	}
 	setTenting := func(value string) (int, string) {
 		t.Helper()
-		return postAction(t, st, "/h/headed/a/tenting", url.Values{"tenting": {value}})
+		return postAction(t, st, "/h/halts/a/tenting", url.Values{"tenting": {value}})
 	}
 	// settled waits for a header that holds want with no write running.
 	settled := func(want string) {
@@ -142,7 +136,7 @@ func TestViewHeader_SwitchesWriteTheirSettingsAndHoldTheReexec(t *testing.T) {
 	}
 	serves := func() int { return strings.Count(log.String(), "lym view serve pid ") }
 
-	if body := header(); !strings.Contains(body, `href="/h/headed/l/now">1</a>`) {
+	if body := header(); !strings.Contains(body, `href="/h/halts/l/now">1</a>`) {
 		t.Errorf("header = %s; want an inbox count of 1, the operator's halt alone", body)
 	}
 
@@ -226,7 +220,7 @@ func TestViewHeader_SwitchesWriteTheirSettingsAndHoldTheReexec(t *testing.T) {
 			return status == http.StatusConflict && strings.Contains(body, "restart")
 		})
 		heldAcrossWakes(1)
-		if body := header(); !strings.Contains(body, "running since") || !strings.Contains(body, `hx-post="/h/headed/end"`) {
+		if body := header(); !strings.Contains(body, "running since") || !strings.Contains(body, `hx-post="/h/halts/end"`) {
 			t.Errorf("header while the switch runs = %s; want it running with its end action", body)
 		}
 		permkit.Chmod(t, shuttleFile, 0)
