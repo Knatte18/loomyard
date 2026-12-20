@@ -41,6 +41,9 @@ const (
 	HaltPrebuiltLost HaltKind = "prebuilt-lost"
 	// HaltBudgetOnly is a landing gate whose only failures are test packages over time budget, cost baseline or test count.
 	HaltBudgetOnly HaltKind = "budget-only"
+	// HaltNoFailingRun is a landing gate whose call failed with no failed run.
+	// A farm that takes no run of the hub stops a call so.
+	HaltNoFailingRun HaltKind = "no-failing-run"
 	// HaltFixerSpent is a landing gate that still fails once the fixer spent every attempt.
 	HaltFixerSpent HaltKind = "fixer-spent"
 	// HaltFixReviewRounds is a fix review that did not approve the fixer's change within its rounds.
@@ -84,8 +87,9 @@ const (
 // It is true for a memory pressure stop too:
 // load on the machine causes both, and neither judges the code.
 // It is true too for a lost prebuilt binary, which judges no code and which another gate's store prune causes.
+// So is a landing gate whose call failed with no failed run, which a farm back to taking the hub's runs passes.
 func (k HaltKind) Transient() bool {
-	return k == HaltBudgetOnly || k == HaltMemoryPressure || k == HaltPrebuiltLost
+	return k == HaltBudgetOnly || k == HaltMemoryPressure || k == HaltPrebuiltLost || k == HaltNoFailingRun
 }
 
 // TransientHalt reports whether kind, a halt kind as a run's status records it, is a transient landing-halt kind.

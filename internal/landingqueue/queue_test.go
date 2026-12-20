@@ -192,19 +192,38 @@ func TestStore_Entries(t *testing.T) {
 			dead.PID = deadPID
 			decided := testEntry("decided", 2)
 			decided.PID = deadPID
+			held := testEntry("held", 0)
+			held.PID = deadPID
+			held.Pair = t.TempDir()
+			// The pair of this held run was removed, so nothing is left to resume.
+			gone := testEntry("gone", 2)
+			gone.PID = deadPID
+			gone.Pair = filepath.Join(t.TempDir(), "removed")
 			join(t, store, dead)
 			join(t, store, decided)
+			join(t, store, held)
+			join(t, store, gone)
 			join(t, store, testEntry("live", 3))
 			setOutcome(t, store, "decided", OutcomeFailed, "c1")
+			for _, slug := range []string{"held", "gone"} {
+				if err := store.Hold(slug); err != nil {
+					t.Fatal(err)
+				}
+			}
 			pruned, err := store.Prune()
 			if err != nil {
 				t.Fatal(err)
 			}
-			if want := []string{"dead"}; !slices.Equal(pruned, want) {
+			if want := []string{"dead", "gone"}; !slices.Equal(pruned, want) {
 				t.Errorf("Prune() = %v; want %v", pruned, want)
 			}
-			if got, want := slugs(t, store), []string{"decided", "live"}; !slices.Equal(got, want) {
+			if got, want := slugs(t, store), []string{"held", "decided", "live"}; !slices.Equal(got, want) {
 				t.Errorf("entries after Prune = %v; want %v", got, want)
+			}
+			join(t, store, testEntry("held", 9))
+			rejoined, _ := read(t, store, "held")
+			if want := testEntry("held", 0); !reflect.DeepEqual(rejoined, want) {
+				t.Errorf("entry after a held run joins again = %+v; want %+v, its first join time and no hold", rejoined, want)
 			}
 		}},
 		{"EntriesAreInJoinOrder", func(t *testing.T, store *Store) {

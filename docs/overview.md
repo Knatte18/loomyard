@@ -1960,7 +1960,9 @@ User-facing modules each get one `lym <module>` namespace:
   A run that joins the queue early in the holder's gate stops that gate,
   and the holder gates again with the run in its batch.
   That holds for the holder's first gate after each take of its batch, within `landing.batch_restart_min` of its start.
-  Under the lock, a run whose task head and parent head are those that gate passed leads no batch, runs no gate and lands alone.
+  It holds too for each rerun of a batch gate that failed with no failed run.
+  Under the lock, a run whose task head and parent head are those that gate passed leads a batch
+  only while another run waits, and otherwise runs no gate and lands alone.
   Any other run merges the parent again under the lock, then runs the `finalize` gate key and the merge fixer in finalize mode.
   It lands on the parent with the credit block and releases the lock on every exit.
   It frees the lock while its fixer or fix review works.

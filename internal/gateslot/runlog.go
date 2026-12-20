@@ -486,6 +486,11 @@ func findClosingRuns(log, prefix string) (runs string, ok bool) {
 // A reader of the call's output finds the failed runs by it.
 const FailedRunsPrefix = "gate test: failed runs: "
 
+// ScopeRefusedKey is the key of a `lym gate test` error envelope that marks a scope refusal with the value true.
+// Such a call ran no tier because it could not derive its scope or scan its guard tests.
+// The tree's own code can cause such a refusal.
+const ScopeRefusedKey = "scope_refused"
+
 // FailureReportHeader opens the failure report a failing `lym gate test` call prints before its closing line.
 const FailureReportHeader = "gate test: failure report, every failure of this call:"
 

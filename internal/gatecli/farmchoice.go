@@ -317,15 +317,34 @@ func pendingFarm(farm peerFarm) bool {
 }
 
 // noLocalCandidate reports whether the call's tier runs wait for a peer rather than weigh this machine:
-// the hub's row is kept off it, or the call's host is farm.
+// the hub's row is kept off it, or the call is pinned to the farm.
 // A farm-host release gate call still runs here while every listed peer lacks only the release of this machine's own lym.
 func (e *execution) noLocalCandidate() bool {
 	return len(e.keptOff) > 0 || e.farmPinned()
 }
 
-// farmFirst reports whether the call's host is farm-first.
+// finalizeOnFarm reports whether the call is a `gateslot.FinalizeGateKey` call that never falls back to this machine:
+// one with no --host that places its tier runs by a beam.gate_host other than local.
+// A call that may start no farm listener places by none.
+func (e *execution) finalizeOnFarm() bool {
+	return e.request.gate == gateslot.FinalizeGateKey && e.request.host == "" && e.placeOn != "" && e.placeOn != beamsetting.GateHostLocal
+}
+
+// localRerunBar returns why a run of the call that the farm could not finish never moves to this machine.
+// It is "" when such a run may.
+func (e *execution) localRerunBar() string {
+	switch {
+	case len(e.keptOff) > 0:
+		return "this machine keeps the run's language row off itself"
+	case e.finalizeOnFarm():
+		return "a --gate " + gateslot.FinalizeGateKey + " call never falls back to this machine"
+	}
+	return ""
+}
+
+// farmFirst reports whether the call places its tier runs farm-first.
 func (e *execution) farmFirst() bool {
-	return e.placeOn == beamsetting.GateHostFarmFirst
+	return e.placeOn == beamsetting.GateHostFarmFirst && !e.finalizeOnFarm()
 }
 
 // forgiveReconnected clears the failed mark of each peer whose farm holds a connection made after the mark.
@@ -447,11 +466,11 @@ func (e *execution) waitsOutRelease(refusal *farmRefusal) bool {
 	return refusal.awaitsRelease && refusal.deploying && e.request.gate != gateslot.ReleaseGateKey
 }
 
-// farmPinned reports whether the call's host is farm, so its runs wait for a peer.
+// farmPinned reports whether the call's runs wait for a peer: its host is farm, or it is a finalize call on the farm.
 // The exception is a release gate call while every listed peer lacks only the release of this machine's own lym.
 // An upkeep call with no --host is not: its runs go to a peer while one is up, and run here otherwise.
 func (e *execution) farmPinned() bool {
-	return e.placeOn == beamsetting.GateHostFarm && !upkeepOnFarm(e.request)
+	return e.finalizeOnFarm() || e.placeOn == beamsetting.GateHostFarm && !upkeepOnFarm(e.request)
 }
 
 // awaitPeers reads farms again and returns the way the run goes, first waiting while that way is to wait.
@@ -531,6 +550,7 @@ func farmsCause(farms []peerFarm) string {
 // A peer refusing for lack of this machine's own release also names the deploy:
 // one stuck short of signing it, or none running to sign it.
 // For a row this machine keeps off, it is also removing that keep-off here.
+// For a finalize call that only its gate key pins, it is also setting beam.gate_host to local.
 func (e *execution) failPlacement(run tierRun, farms []peerFarm, failed map[string]string, decision farmcore.RouteDecision) placement {
 	causes := make([]string, 0, len(decision.Unable))
 	for _, name := range decision.Unable {
@@ -553,6 +573,11 @@ func (e *execution) failPlacement(run tierRun, farms []peerFarm, failed map[stri
 	lead := fmt.Sprintf("the call's host is farm, and no listed peer can take %s", tierName(run.number))
 	way := "way forward: take the step each peer's cause names on that peer, such as `lym peer serve on`, its approval of this machine or its own keep-off removal, " +
 		"or connect a listed peer, which `lym gate status` shows"
+	if len(e.keptOff) == 0 && e.finalizeOnFarm() && e.placeOn != beamsetting.GateHostFarm {
+		lead = fmt.Sprintf("a --gate %s call never falls back to this machine, and no listed peer can take %s",
+			gateslot.FinalizeGateKey, tierName(run.number))
+		way += fmt.Sprintf(", or set %s to %s for the worktree", gateHostKeyName(), beamsetting.GateHostLocal)
+	}
 	if len(e.keptOff) > 0 {
 		lead = fmt.Sprintf("this machine keeps the %s language row off itself, so %s runs on a listed peer alone, and none can take it",
 			e.cfg.Scoper, tierName(run.number))

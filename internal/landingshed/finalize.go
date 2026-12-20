@@ -106,11 +106,8 @@ type Finalize struct {
 	// configBeforeMerge is the read of the task's config changes made before the current call's first merge of the parent.
 	// It is nil until that read.
 	configBeforeMerge *configRead
-	// preVerified is the merged tree the current pass's pre-verify passed, zero when none passed.
-	preVerified preVerified
-	// preVerifyOvertaken reports that a lock holder's batch landed the run while its pre-verify gated,
-	// so the fixer the pre-verify's failure would call was skipped.
-	preVerifyOvertaken bool
+	// preVerifyState is what the current pass knows of its pre-verify.
+	preVerifyState
 	// join is what the current locked pass knows of the runs that may join the batch its gate judges.
 	join joinState
 }
@@ -228,15 +225,16 @@ func (fz *Finalize) flakySection() string {
 // a review row's length tells nothing of one run's progress.
 // The wait lets them land in one batch.
 // A run overdue in its current row by more than that time is not waited for.
-// A first pass whose pre-verify passed waits for no batch, since it leads none while that pass stands.
+// A first pass whose pre-verify passed waits for no batch: it leads only the runs already queued.
 // While another run holds the lock, the run first pre-verifies with no lock held:
 // it gates the tree the lock-free merge left, and a failure runs the merge fixer then.
 // A fixer change sends the run back to the lock-free merge.
-// Under the lock, a run whose task head and parent its pre-verify passed leads no batch, gates nothing and lands.
-// Under the lock it finishes the records an earlier move left, prunes dead entries and acts on its own entry.
+// A pre-verify whose gate failed with no failed run is dropped, and the run waits for the lock with no pass.
+// A run whose pre-verify stands under the lock leads a batch only while other runs wait, else it lands with no gate.
+// Under the lock it finishes the records an earlier move left, prunes dead unheld entries and acts on its own entry.
 // A run whose work the parent holds merges nothing and records its own landing commit.
 // A run whose outcome is a conflict merges with the lock freed first.
-// Any other run leads a batch of the queued runs or lands alone, and a run whose pre-verify stands lands alone.
+// Any other run leads a batch of the queued runs or lands alone.
 // A run that joins the queue while the leader's gate is young stops that gate, and the leader takes it into its batch.
 // A run the holder's batch gates, or its young gate can still take, runs no pre-verify.
 // A run whose attempt record holds a fixer change joins no batch.
@@ -392,7 +390,7 @@ func (fz *Finalize) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 			continue
 		}
 		// A pass back from a fixer lands at the front of the queue, so only a first pass waits for a batch.
-		// A pass whose pre-verify stands leads no batch, so it waits for none.
+		// A pass whose pre-verify stands leads only the runs already queued, so it waits for none.
 		// A parent that moves meanwhile makes the run lead, and it then lands with no gather wait.
 		if !front && fz.preVerified.taskHead == "" {
 			if end := fz.gatherBatch(ctx); end != nil {
@@ -528,7 +526,7 @@ func (fz *Finalize) returningFromFixer() (bool, error) {
 // One known to need GitHub before the lock ends without taking it.
 // A run whose queue entry has no outcome leads a batch of the queued runs when one holds more than itself.
 // So does a run whose fixer change this pass's pre-verify passed at the task head.
-// A run whose pre-verify still stands leads none.
+// A run whose pre-verify still stands leads one only while another live run with no outcome waits.
 // It lands alone otherwise, as does a landing that has anything to do with a pull request.
 // summary and credit compose the GitHub merge's title and message and the landing commit's message once the gate passed.
 // It returns nil when the pass freed the lock for a fixer or fix review whose change was let through.
@@ -1088,7 +1086,8 @@ func (fz *Finalize) mergeAndGate(ctx context.Context, parentHandle parentMerger)
 // The attempts are read from the attempt record under the row's entry.
 // A gate whose result is a runner crash, a lost prebuilt binary or another stop that judged no code;
 // it halts with the gate's LandingStopPrefix reason, spawning no fixer and spending no attempt.
-// So does a gate whose only failures are test packages over their time budget, cost baseline or test count.
+// So does a gate failing only on test package budgets or counts, and one that failed with no failed run.
+// A lock-free gate that failed with no failed run is the exception: it returns nil, with no halt and no fixer.
 // A pass after the lock was taken again spends from the same attempts,
 // so a second failed verify never grants a fresh cap.
 // The fixer's whole change is judged against the size and kind caps from the entry's Baseline.
@@ -1139,8 +1138,8 @@ func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 	if fz.join.joined {
 		return nil
 	}
-	if halting {
-		return landingHalt(ctx, finalizeName, gateHaltKind(gateResult), gateReason)
+	if end := fz.gateStop(ctx, halting, gateReason, gateResult); end != nil || fz.preVerifyDropped {
+		return end
 	}
 	passed := gateReason == ""
 	if passed {

@@ -145,7 +145,8 @@ func (fz *Finalize) runsDue(now, deadline time.Time, window time.Duration) ([]st
 		if run.Slug == fz.deps.Slug || run.ParentBranch != fz.deps.ParentBranch || !run.Running || !pastLastReview(run) {
 			continue
 		}
-		if slices.ContainsFunc(entries, func(entry landingqueue.Entry) bool { return entry.Slug == run.Slug }) {
+		// A held entry is a halted run's, so a resumed run that has not joined again is still waited for.
+		if slices.ContainsFunc(entries, func(entry landingqueue.Entry) bool { return entry.Slug == run.Slug && !entry.Held }) {
 			continue
 		}
 		left, known := timeToFinalize(run, medians, window, now)

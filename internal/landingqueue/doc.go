@@ -16,6 +16,8 @@
 // An entry belongs to the process that wrote it, judged by its pid and start time,
 // so a recycled pid is not taken for its dead predecessor.
 // An entry whose owner is dead and that has no outcome is pruned.
+// A held entry, of a run that halted with its work unjudged, stays while its pair does.
+// A run that joins again keeps the time it first joined, and so its place.
 //
 // The directory is a cache that is never tracked: an absent directory, entry or mark reads as none.
 // Every write keeps the keys of the file it replaces that this version does not know.

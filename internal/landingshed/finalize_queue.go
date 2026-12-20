@@ -7,10 +7,12 @@ package landingshed
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 )
 
@@ -20,13 +22,13 @@ type queueUpkeep int
 const (
 	// upkeepBackstop finishes the records of a move whose mover did not.
 	upkeepBackstop queueUpkeep = iota
-	// upkeepPrune drops the entries of dead runs that hold no outcome.
+	// upkeepPrune drops the entries of dead runs that hold no outcome and are not held.
 	upkeepPrune
 )
 
 // queueUpkeepOrder returns the queue upkeep a parent lock holder makes, in the order it makes it.
 // The backstop comes first: it gives the runs a dead mover had landed their landed outcome,
-// and the prune drops a dead run's entry only when it holds no outcome.
+// and the prune drops a dead run's entry only when it holds no outcome and is not held.
 func queueUpkeepOrder() []queueUpkeep {
 	return []queueUpkeep{upkeepBackstop, upkeepPrune}
 }
@@ -310,6 +312,34 @@ func (fz *Finalize) keepOutOfBatches(ctx context.Context) *ending {
 		return failed("set the failed outcome", err)
 	}
 	return nil
+}
+
+// haltNoFailingRun halts the row for a landing gate that failed with no failed run.
+// It first holds the run's queue entry, when one stands, so the run keeps its place until it is resumed.
+func (fz *Finalize) haltNoFailingRun(ctx context.Context, reason string) *ending {
+	if fz.deps.Queue != nil {
+		_, found, err := fz.deps.Queue.Read(fz.deps.Slug)
+		if err == nil && found {
+			err = fz.deps.Queue.Hold(fz.deps.Slug)
+		}
+		if err != nil {
+			return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: hold the run's place in the landing queue: %w", finalizeName, err))
+		}
+	}
+	return landingHalt(ctx, finalizeName, HaltNoFailingRun, reason)
+}
+
+// othersQueued reports whether the landing queue holds an entry of another live run with no outcome.
+// A failed read is logged and answers false.
+func (fz *Finalize) othersQueued() bool {
+	entries, err := fz.deps.Queue.Entries()
+	if err != nil {
+		logger.Warn("landingshed: could not read the landing queue, so the run lands alone on its pre-verify", "producer", finalizeName, "cause", err)
+		return false
+	}
+	return slices.ContainsFunc(entries, func(entry landingqueue.Entry) bool {
+		return entry.Slug != fz.deps.Slug && entry.Outcome == "" && fz.deps.Queue.Live(entry)
+	})
 }
 
 // mergeNeedsSession reports whether merging the parent branch into the task branch would stop on a conflict.

@@ -10,8 +10,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
-// TestGateHaltKind pins the landing-halt kind of each gate result a landing row halts on with no fixer,
-// and that only a budget-only result, a memory pressure stop and a lost prebuilt binary are transient.
+// TestGateHaltKind pins the landing-halt kind of each gate result a landing row halts on with no fixer.
+// It also pins the transient kinds alone:
+// a budget-only result, a memory pressure stop, a lost prebuilt binary and a batch gate no run failed.
 func TestGateHaltKind(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -44,6 +45,9 @@ func TestGateHaltKind(t *testing.T) {
 	}
 	if TransientHalt(string(HaltFixerSpent)) {
 		t.Errorf("TransientHalt(%q) = true; want false", HaltFixerSpent)
+	}
+	if !TransientHalt(string(HaltNoFailingRun)) {
+		t.Errorf("TransientHalt(%q) = false; want true", HaltNoFailingRun)
 	}
 }
 

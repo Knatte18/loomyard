@@ -58,13 +58,16 @@ type Entry struct {
 	Message string `json:"message"`
 	// TrueMerge keeps the task head as a second parent of the landing commit; otherwise the landing squashes.
 	TrueMerge bool `json:"true_merge"`
-	// JoinedAt is the UTC time the run joined, which orders the queue.
+	// JoinedAt is the UTC time the run first joined, which orders the queue.
 	JoinedAt time.Time `json:"joined_at"`
 	Outcome  Outcome   `json:"outcome,omitempty"`
 	// Commit is the landing commit of a landed run, or the commit a failed run is held at, and empty otherwise.
 	// A run a batch's gate failed is held at the chain commit that failed.
 	// A run its own fixer or fix review took is held at its task head.
 	Commit string `json:"commit,omitempty"`
+	// Held keeps the entry of a run that halted with its work unjudged, so it keeps its place while its process is gone.
+	// The run's next join clears it.
+	Held bool `json:"held,omitempty"`
 }
 
 // MoveMark records a move of a parent branch from Base to a chain of landing commits.
@@ -145,6 +148,7 @@ func lockPath(path string) string {
 }
 
 // Join writes entry, replacing the run's standing one.
+// The standing entry's join time is kept, so a run that joins again keeps its place.
 // A standing failed or conflict outcome is kept with its commit whatever task head entry names.
 // A standing landed outcome is kept only while the task head is unchanged.
 func (s *Store) Join(entry Entry) error {
@@ -152,6 +156,9 @@ func (s *Store) Join(entry Entry) error {
 	err := state.UpdateJSON(path, lockPath(path), func(standing Entry, found bool) (Entry, error) {
 		kept := standing.Outcome == OutcomeFailed || standing.Outcome == OutcomeConflict ||
 			(standing.Outcome == OutcomeLanded && standing.TaskHead == entry.TaskHead)
+		if found {
+			entry.JoinedAt = standing.JoinedAt
+		}
 		if found && kept {
 			entry.Outcome, entry.Commit = standing.Outcome, standing.Commit
 		}
@@ -242,6 +249,12 @@ func (s *Store) SetLanded(slug, taskHead, commit string) error {
 	})
 }
 
+// Hold marks the entry of slug as held, so Prune keeps it after its owner's process ends.
+// An absent entry is an error.
+func (s *Store) Hold(slug string) error {
+	return s.update(slug, func(entry *Entry) { entry.Held = true })
+}
+
 // update rewrites the standing entry of slug through change, under the entry's write lock.
 func (s *Store) update(slug string, change func(*Entry)) error {
 	path := s.entryPath(slug)
@@ -253,7 +266,7 @@ func (s *Store) update(slug string, change func(*Entry)) error {
 		return entry, nil
 	})
 	if err != nil {
-		return fmt.Errorf("set the landing queue outcome of %s: %w", slug, err)
+		return fmt.Errorf("update the landing queue entry of %s: %w", slug, err)
 	}
 	return nil
 }
@@ -268,6 +281,7 @@ func (s *Store) Remove(slug string) error {
 }
 
 // Prune removes every entry that has no outcome and whose owner is dead, and returns their slugs.
+// A held entry stays while the directory of its pair does.
 // An entry with an outcome stays until its own run reads it.
 // The caller runs it only after Backstop, which gives a landed outcome to the entries a dead mover had already landed.
 func (s *Store) Prune() ([]string, error) {
@@ -279,7 +293,7 @@ func (s *Store) Prune() ([]string, error) {
 	for _, entry := range entries {
 		// Judged again on the record read under its lock, so an entry rejoined since the listing stays.
 		removed, err := removeRecord(s.entryPath(entry.Slug), func(current Entry) bool {
-			return current.Outcome == "" && !s.Live(current)
+			return current.Outcome == "" && !s.Live(current) && !(current.Held && pairStands(current.Pair))
 		})
 		if err != nil {
 			return pruned, fmt.Errorf("prune landing queue entry of %s: %w", entry.Slug, err)
@@ -289,6 +303,13 @@ func (s *Store) Prune() ([]string, error) {
 		}
 	}
 	return pruned, nil
+}
+
+// pairStands reports whether the pair at path has not been removed.
+// A path that cannot be examined counts as standing.
+func pairStands(path string) bool {
+	_, err := os.Stat(path)
+	return !errors.Is(err, fs.ErrNotExist)
 }
 
 // removeRecord deletes the record at path when drop accepts the record read under the write lock.

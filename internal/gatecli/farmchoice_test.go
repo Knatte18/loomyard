@@ -354,21 +354,25 @@ func peerBackFromARedial(t *testing.T, e *execution, requests *[2]atomic.Int32) 
 	e.keptOff = []string{"go"}
 }
 
-// leasesThatRunNothing arranges a kept-off run whose two peers each grant a lease that runs nothing.
-func leasesThatRunNothing(_ *testing.T, e *execution, requests *[2]atomic.Int32) {
-	granted := func(count *atomic.Int32) func() (farmLease, error) {
-		return func() (farmLease, error) {
-			count.Add(1)
-			return droppedLease{}, nil
+// leasesThatRunNothing arranges a run under the kept-off rows whose two peers each grant a lease that runs nothing.
+// gate is the call's --gate value.
+func leasesThatRunNothing(gate string, keptOff ...string) placementArrange {
+	return func(_ *testing.T, e *execution, requests *[2]atomic.Int32) {
+		granted := func(count *atomic.Int32) func() (farmLease, error) {
+			return func() (farmLease, error) {
+				count.Add(1)
+				return droppedLease{}, nil
+			}
 		}
+		onTwoPeers(e,
+			scriptedLeaser{farm: upFarm("septim"), request: granted(&requests[0])},
+			scriptedLeaser{farm: upFarm("osl46"), request: granted(&requests[1])})
+		// The request's root is a directory outside any repository, so its commit cannot be read.
+		// Each granted lease therefore runs nothing.
+		e.cfg.Farm = gateslot.FarmConfig{Enabled: true, Listen: "127.0.0.1:1"}
+		e.request.gate = gate
+		e.keptOff = keptOff
 	}
-	onTwoPeers(e,
-		scriptedLeaser{farm: upFarm("septim"), request: granted(&requests[0])},
-		scriptedLeaser{farm: upFarm("osl46"), request: granted(&requests[1])})
-	// The request's root is a directory outside any repository, so its commit cannot be read.
-	// Each granted lease therefore runs nothing.
-	e.cfg.Farm = gateslot.FarmConfig{Enabled: true, Listen: "127.0.0.1:1"}
-	e.keptOff = []string{"go"}
 }
 
 // throttleDuringAWait arranges a farm wait during which a throttle is set.
@@ -517,9 +521,13 @@ func TestPlacement(t *testing.T) {
 			arrange:  peerBackFromARedial,
 			wantFarm: true, wantFarmPeer: "septim", wantRequests: [2]int32{2, 1}},
 		{name: "AKeptOffRunWhoseLeaseRanNothingIsPlacedOnTheNextPeerAndNeverHere", call: callPlaceRun, tier: 1,
-			arrange:  leasesThatRunNothing,
+			arrange:  leasesThatRunNothing("", "go"),
 			wantHalt: true, wantRequests: [2]int32{1, 1},
 			wantOut: []string{"the peer septim", "the peer osl46", "`lym peer keep-off --remove go`"}},
+		{name: "AnAutoPlacedFinalizeRunWhoseLeaseRanNothingIsPlacedOnTheNextPeerAndNeverHere", call: callPlaceRun, tier: 1,
+			arrange: leasesThatRunNothing(gateslot.FinalizeGateKey), placeOn: beamsetting.GateHostAuto,
+			wantHalt: true, wantRequests: [2]int32{1, 1},
+			wantOut: []string{"the peer septim", "the peer osl46", "to local for the worktree"}},
 		{name: "AThrottleSetDuringAFarmWaitAsksAgainUnderIt", call: callPlaceTier, serial: true, tier: 1,
 			arrange:  throttleDuringAWait,
 			wantFarm: true, wantRequests: [2]int32{2, 0},

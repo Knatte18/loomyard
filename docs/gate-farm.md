@@ -387,6 +387,7 @@ it installs only a release the trusted key signed, and runs nothing else.
 
 A peer whose `lym` is another build than the sender's takes none of its runs until a release has made the two alike.
 The sender's gate runs then go to another peer or stay on its own machine, and `lym gate status` names both builds.
+The runs of a `--gate finalize` call stay there only under `beam.gate_host: local`, see What a run sends.
 Under `beam.gate_host: farm` such runs fail, bar while a deploy carries the sender's own `lym` to the peers.
 The release gate that deploy runs before it signs a release runs on the sender's machine
 while every listed peer lacks only the release of the sender's own `lym`,
@@ -521,7 +522,8 @@ Run `wsl --shutdown` from Windows after a change, so the next start reads the fi
 and then `schtasks /run /tn "lym farm logon"`, which holds WSL up again and points the ports at it.
 
 A sleeping Windows host also suspends the VM, so the farm is unreachable until it wakes.
-A farm machine that is shut down when not in use needs no other handling: gate runs stay on the hub's machine until it answers again.
+A farm machine that is shut down when not in use needs no other handling: gate runs stay on the hub's machine until it answers again,
+bar those a `--gate finalize` call holds back, see What a run sends.
 
 ## The caller's inbound port
 
@@ -753,6 +755,12 @@ the toolchain program of the hub's language, or of another language whose toolch
 The farm's result of the run names those toolchains,
 so a language `gate.farm.toolchains` names counts only when the farm listener could read its toolchain on the hub's machine.
 A call's own `--host` replaces that placement.
+
+A `--gate finalize` call with no `--host` never falls back to the hub's machine unless `beam.gate_host` is `local`.
+It places its tier runs as `beam.gate_host: farm` does.
+A farm attempt of it that ran nothing, or that the farm failed, goes to another peer, and the call fails with none left.
+A run a bar keeps on the hub's machine still runs there, on a hub with the farm off or no peer too.
+So does a run that cannot be sent to any farm, and the skipped tests of a passing farm run.
 
 On any other call, a passing farm run whose tests skipped for a program or host capability the farm lacks
 stands for its other tests, and only the skipped tests run again on the hub's machine.

@@ -21,11 +21,25 @@ type preVerified struct {
 	parentTip string
 }
 
+// preVerifyState is what one pass of Finalize knows of its pre-verify.
+type preVerifyState struct {
+	// preVerified is the merged tree the pass's pre-verify passed, zero when none passed.
+	preVerified preVerified
+	// preVerifyOvertaken reports that a lock holder's batch landed the run while its pre-verify gated,
+	// so the fixer the pre-verify's failure would call was skipped.
+	preVerifyOvertaken bool
+	// preVerifying reports that the gate running now is the lock-free pre-verify's.
+	preVerifying bool
+	// preVerifyDropped reports that the pre-verify's gate failed with no failed run, so it judged nothing.
+	preVerifyDropped bool
+}
+
 // preVerify gates the tree the lock-free merge left in the task worktree while another live run holds the parent lock.
 // It runs the landing gate and the merge fixer as the locked pass does, with the same narrowing, and holds no lock.
 // Its gate calls therefore take their slots behind every lock holder's,
 // and their tier runs go to the farm when they finish there sooner.
 // A failure runs the merge fixer at once, and the run's queue entry gets the failed outcome first.
+// A gate that failed with no failed run judged no code: it runs no fixer, halts nothing and keeps no pass.
 // again is true when the fixer changed the task branch; the caller then runs its passes again from the lock-free merge.
 // It is also true when a lock holder's batch landed the run during the gate, which runs no fixer and keeps no pass.
 // A pass keeps the task head and the parent tip it gated, which the locked pass may land on.
@@ -53,12 +67,17 @@ func (fz *Finalize) preVerify(ctx context.Context) (end *ending, again bool) {
 	}
 	logger.Info("landingshed: another run holds the parent lock, so the run gates its merge with the parent before it waits",
 		"producer", finalizeName, "holder", holder, "head", before, "parentTip", parentTip)
-	fz.preVerifyOvertaken = false
-	if end := fz.gateAndFix(ctx); end != nil {
+	fz.preVerifyOvertaken, fz.preVerifying = false, true
+	end = fz.gateAndFix(ctx)
+	dropped := fz.preVerifyDropped
+	fz.preVerifying, fz.preVerifyDropped = false, false
+	switch {
+	case end != nil:
 		return end, false
-	}
-	if fz.preVerifyOvertaken {
+	case fz.preVerifyOvertaken:
 		return nil, true
+	case dropped:
+		return nil, false
 	}
 	after, err := fz.deps.TaskHead()
 	if err != nil {
@@ -168,7 +187,7 @@ func (fz *Finalize) preVerifiedStands(parent parentMerger) bool {
 	if err != nil || parentHead != fz.preVerified.parentTip {
 		return false
 	}
-	logger.Info("landingshed: the task head and the parent are those the run's pre-verify passed, so it leads no batch and lands on that pass",
+	logger.Info("landingshed: the task head and the parent are those the run's pre-verify passed, so it lands on that pass unless other runs wait in the queue",
 		"producer", finalizeName, "head", head, "parent", parentHead)
 	return true
 }

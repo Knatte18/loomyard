@@ -109,6 +109,7 @@ func TestLeadDecision_RunLeadsABatchOnlyWhenNothingBarsIt(t *testing.T) {
 		{name: "PullRequestLandingAtOnce", facts: with(func(f *leadFacts) { f.landsAtOnce = true })},
 		{name: "LandingThatDropsAPullRequest", facts: with(func(f *leadFacts) { f.dropsBeamRecord = true })},
 		{name: "PreVerifyStillStands", facts: with(func(f *leadFacts) { f.preVerifyStands = true })},
+		{name: "PreVerifyStandsWithOthersWaitingLeads", facts: with(func(f *leadFacts) { f.preVerifyStands, f.othersWait = true, true }), wantLeads: true},
 		{name: "FixerChangeNotJudgedLeadsNoBatch", facts: ready, fixerChange: true},
 		{
 			name:  "FixerChangeOfAFailedRunNotJudgedLeadsNoBatch",

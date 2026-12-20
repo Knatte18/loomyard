@@ -43,6 +43,7 @@ func (r *upToDateResolver) Resolve(_ context.Context, _, tip string) (mergeresol
 // A task head that moved during the wait is gated again under the lock.
 // A failure of a run another holder's batch landed meanwhile runs no fixer, and the run finishes its landing.
 // A run whose holder's young gate can still take it does not pre-verify.
+// A gate that shows no failed run halts nothing and runs no fixer, and the run is gated under the lock.
 func TestFinalize_PreVerifiesWhileAnotherRunHoldsTheLock(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -59,6 +60,8 @@ func TestFinalize_PreVerifiesWhileAnotherRunHoldsTheLock(t *testing.T) {
 		landedDuringGate bool
 		// holderGateYoung gives the lock holder a gate mark that can still take a run that joins.
 		holderGateYoung bool
+		// refused makes the gate's log hold only the error envelope of a call the farm refused.
+		refused bool
 		// gates scripts the verifies in order; the last answers every later one.
 		gates []verifytree.Result
 		// fixed scripts one fixer turn that moves the task head to t3.
@@ -77,6 +80,7 @@ func TestFinalize_PreVerifiesWhileAnotherRunHoldsTheLock(t *testing.T) {
 		{name: "a task head moved during the wait is gated under the lock", movesHead: true, gates: []verifytree.Result{passing}, wantLockAtVerify: []bool{false, true}},
 		{name: "a failure of a run landed during the gate runs no fixer", landedDuringGate: true, gates: []verifytree.Result{failing}, wantLockAtVerify: []bool{false}},
 		{name: "a run the holder's young gate can take is gated under the lock alone", holderGateYoung: true, gates: []verifytree.Result{passing}, wantLockAtVerify: []bool{true}},
+		{name: "a gate that shows no failed run is dropped and the run waits for the lock", refused: true, gates: []verifytree.Result{failing, passing}, wantLockAtVerify: []bool{false, true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -111,6 +115,9 @@ func TestFinalize_PreVerifiesWhileAnotherRunHoldsTheLock(t *testing.T) {
 			}
 			var lockAtVerify []bool
 			fx.scriptGate(tt.gates...)
+			if tt.refused {
+				writeVerifyLog(t, fx.gate, `{"error":"the farm on septim takes no run of this hub","ok":false}`+"\n")
+			}
 			scripted := fx.gate.fake.onVerify
 			var queue *landingqueue.Store
 			if tt.landedDuringGate || tt.holderGateYoung {
@@ -156,6 +163,9 @@ func TestFinalize_PreVerifiesWhileAnotherRunHoldsTheLock(t *testing.T) {
 				}
 			} else {
 				fx.requireLanded(t, outcome, ptr)
+			}
+			if tt.refused && fx.sessionRoles() != "" {
+				t.Errorf("sessions = %q; want none for a gate that judged no code", fx.sessionRoles())
 			}
 			if !slices.Equal(lockAtVerify, tt.wantLockAtVerify) {
 				t.Errorf("lock held at each verify = %v; want %v", lockAtVerify, tt.wantLockAtVerify)

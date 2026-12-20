@@ -16,8 +16,10 @@ A run at Finalize writes an entry in its parent branch's landing queue and waits
 
 - **Pre-verify.** While another live run holds the parent lock, a run gates its lock-free merge with the parent's tip before it waits,
   with no lock held, and runs its own fixer on a failure then.
+  A gate that failed with no failed run is dropped instead: it halts nothing, runs no fixer and keeps no pass.
   It moves nothing on the parent: the landing itself stays under the lock.
-  Under the lock, a run whose task head and parent head are those its pre-verify passed leads no batch and lands alone on that pass;
+  Under the lock, a run whose task head and parent head are those its pre-verify passed leads a batch
+  only while another live run with no outcome waits, and otherwise lands alone on that pass;
   any other run merges and gates as below.
   A run whose lock holder's gate mark names it, or can still take a run that joins, does not pre-verify.
 
@@ -42,12 +44,18 @@ A run at Finalize writes an entry in its parent branch's landing queue and waits
   While the batch is not full and the gate is younger than `landing.batch_restart_min`,
   a live run that joins with no outcome stops the gate,
   and the leader takes its batch again with that run and gates once more.
+  The reruns of a chain gate that failed with no failed run are marked too.
 - **Bisection.** A failure is bisected over prefixes of the chain under the same lock.
   Each prefix first runs the chain's failed tests alone, and a prefix where they fail again fails.
   One where they pass passes without its whole gate when they are every failure of the chain's gate.
   Otherwise the prefix runs its whole gate.
   A leader holding a fixer change is the first suspect: its own commit is gated alone first.
   The culprit gets the outcome `failed` and is fixed by its own fixer.
+- **No failed run.** A gate whose call failed with no failed run is not bisected and sets no outcome.
+  The leader reruns a chain gate up to `chainGateReruns` times, waiting before each, then halts with `HaltNoFailingRun`.
+  A bisection prefix, and the gate of a run gating alone, halt so at once, with no fixer.
+  A pre-verify's gate is the exception: it halts nothing.
+  The halting run keeps its queue entry and its place.
 - **Landing.** A prefix lands by one guarded fast-forward of the parent,
   after each member's own checks, which run as reads.
 - **Ledger.** The leader writes one ledger landing per member, each with the member's own landing commit,

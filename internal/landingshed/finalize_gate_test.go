@@ -744,6 +744,34 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 		}
 	})
 
+	t.Run("a failing gate that shows no failed run halts with no fixer only when its call ended on its own", func(t *testing.T) {
+		tests := []struct {
+			name         string
+			log          string
+			wantHalt     HaltKind
+			wantSessions int
+		}{
+			{"the farm refused the call", `{"error":"the farm on septim takes no run of this hub","ok":false}` + "\n", HaltNoFailingRun, 0},
+			{"the gate process was killed mid-tier", "=== RUN   TestEatsAllMemory\n", "", 1},
+			{"the call refused the tree's scope", `{"error":"gate test: cannot list the packages","ok":false,"scope_refused":true}` + "\n", "", 1},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				fx := newFinalizeGateFixture(t)
+				writeVerifyLog(t, fx.gate, tt.log)
+				fx.lineChange = small
+				fx.scriptGate(failing, passing)
+				fx.seats.turns = []func(){fx.turn(t, fixedReport, "f1")}
+
+				_, ptr := fx.call(t)
+
+				if ptr.HaltKind != string(tt.wantHalt) || len(fx.seats.tables) != tt.wantSessions {
+					t.Errorf("Call() halt kind = %q after %d fixer session(s); want %q after %d", ptr.HaltKind, len(fx.seats.tables), tt.wantHalt, tt.wantSessions)
+				}
+			})
+		}
+	})
+
 	t.Run("a passing gate spawns nothing", func(t *testing.T) {
 		fx := newFinalizeGateFixture(t)
 

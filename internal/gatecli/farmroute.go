@@ -136,7 +136,7 @@ func upkeepOnFarm(request testRequest) bool {
 // A run that stays here prints why.
 // A barred run prints it only when the call asks for the farm or farmBar says to print it.
 // A run of a row this machine keeps off never takes local slots once it may leave the machine.
-// A farm attempt of it that ran nothing is placed again on another peer.
+// A farm attempt of it, or of a finalize call on the farm, that ran nothing is placed again on another peer.
 // A lease a draining listener withdrew is one such.
 // That holds unless the run cannot be sent to any farm.
 // The run halts, with the way forward, once no peer is left.
@@ -178,7 +178,7 @@ func (e *execution) placeRun(run tierRun) (end runEnd, done bool, held *heldSlot
 			}
 			if !end.localOnly && e.ctx.Err() == nil {
 				switch {
-				case len(e.keptOff) > 0:
+				case len(e.keptOff) > 0 || e.finalizeOnFarm():
 					failed[placed.farmPeer] = end.fallback
 					printLine(e.request.stderr, fmt.Sprintf("gate test: %s ran nothing on the peer %s: %s; it tries the next connected peer",
 						runLabel(run), placed.farmPeer, end.fallback))
@@ -230,11 +230,11 @@ func (e *execution) notePlacement(run tierRun, placement gateslot.PlacementRecor
 	logger.Info("gate test: tier run placed", fields...)
 }
 
-// asksForFarm reports whether the call's --host, its beam.gate_host or its upkeep gate key names the farm.
-// The last two count only on a call with no --host in the hub's own worktree with the farm on.
+// asksForFarm reports whether the call's --host, its beam.gate_host or its upkeep or finalize gate key names the farm.
+// All but the --host count only on a call with no --host in the hub's own worktree with the farm on.
 // Such a call prints why a tier run stays on this machine, since its caller expects the farm.
 func (e *execution) asksForFarm() bool {
-	return e.request.host == beamsetting.GateHostFarm || e.placeOn == beamsetting.GateHostFarm
+	return e.request.host == beamsetting.GateHostFarm || e.placeOn == beamsetting.GateHostFarm || e.finalizeOnFarm()
 }
 
 // gateHostKeyName returns the full name of beam.gate_host.
@@ -301,6 +301,7 @@ func ensureFarmListener(location *lymcwd.Location) error {
 // An attempt with no verdict keeps its own record and is rerun once on this machine.
 // So is one that ends in a shortage, a runner crash or a slice-pressure stop.
 // For a row this machine keeps off the rerun goes to a connected peer instead, placed as the first attempt was.
+// So does the rerun of a finalize call on the farm, unless skipped tests are its only cause.
 // after is that earlier attempt's rerun, nil for a first attempt; the rerun's own end stands, whatever it was.
 // A passing one in which tests skipped for a program or host capability the farm lacks stands for its other tests.
 // The skipped tests alone then run on this machine once the lease is released.
@@ -387,7 +388,9 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	result.record.ReusedFrom = run.reusedFrom
 	e.writeRecord(result.record, result.log, tierName(run.number))
 	release()
-	if len(e.keptOff) > 0 {
+	// A finalize call keeps off this machine for a farm that failed the run, not for a test the farm cannot run.
+	failedRun, _, _ := farmRerunCause(result, true)
+	if len(e.keptOff) > 0 || e.finalizeOnFarm() && failedRun != "" {
 		return e.rerunOnPeer(run, farmRerun{
 			line:   fmt.Sprintf("gate test: %s %s; running it once more on a connected peer", tierName(run.number), cause),
 			signal: signal, pressured: pressured, farmSkipped: len(result.farmSkips),
@@ -421,7 +424,7 @@ func (r *farmRerun) carryFarmSkips(end runEnd) runEnd {
 }
 
 // rerunOnPeer runs run once more on a connected peer, as the one rerun of a farm attempt with no standing result.
-// This machine keeps the run's row off, so the rerun never takes local slots.
+// It serves a run that never takes local slots in place of a farm attempt.
 // The peer is placed as for a first attempt, and a run that no peer can take halts with the way forward.
 func (e *execution) rerunOnPeer(run tierRun, rerun farmRerun) runEnd {
 	placed := e.placeTier(run, map[string]string{}, new(time.Duration))
@@ -465,6 +468,7 @@ func markRerun(result *tierResult, line, signal string, pressured bool) {
 // It runs there once release has given the lease up.
 // So a farm time over its budget never stands unmeasured for want of a farm.
 // A row this machine keeps off never runs there: its re-run returns the cause that opens with farmUnconfirmedCause.
+// So does the re-run of a finalize call on the farm.
 // A re-run that could run on neither machine returns a cause that opens with farmUnconfirmedCause and says why.
 func (e *execution) rerunOnFarm(lease farmLease, tree farmTree, machine string, threads int, throttled bool, release func()) budgetRerunner {
 	return func(run tierRun) (tierResult, string) {
@@ -477,8 +481,8 @@ func (e *execution) rerunOnFarm(lease farmLease, tree farmTree, machine string, 
 			return again, ""
 		}
 		release()
-		if len(e.keptOff) > 0 {
-			return tierResult{}, farmUnconfirmedCause + why + ", and this machine keeps the run's language row off itself"
+		if bar := e.localRerunBar(); bar != "" {
+			return tierResult{}, farmUnconfirmedCause + why + ", and " + bar
 		}
 		line := fmt.Sprintf("gate test: %s's budget re-run could not run on the farm: %s; running it on this machine", runLabel(run), why)
 		printLine(e.request.stderr, line)

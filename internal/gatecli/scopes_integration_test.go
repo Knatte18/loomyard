@@ -173,7 +173,11 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		if want := "cannot list the //lym:only tests of"; !strings.Contains(unlistable.stdout.String(), want) {
 			t.Errorf("stdout = %q; want it to hold %q", unlistable.stdout.String(), want)
 		}
-		f.wantRefusal(t, f.gate(t, f.pair, nil, "--gate", "upkeep"), "cannot list the packages of", "way forward")
+		refused := f.gate(t, f.pair, nil, "--gate", "upkeep")
+		f.wantRefusal(t, refused, "cannot list the packages of", "way forward")
+		if want := `"scope_refused":true`; !strings.Contains(refused.stdout.String(), want) {
+			t.Errorf("stdout = %q; want it to hold %q", refused.stdout.String(), want)
+		}
 		f.wantRefusal(t, f.gate(t, f.pair, nil, "--card", "1", "--main-packages"), "--main-packages", "module at .", "way forward")
 	})
 

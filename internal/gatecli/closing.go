@@ -12,7 +12,15 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/output"
 )
+
+// refuseScope writes the error envelope of a call that could not derive its scope or scan its guard tests.
+// The envelope marks the refusal under `gateslot.ScopeRefusedKey`, since the tree's own code can cause it.
+// It returns the call's exit code.
+func refuseScope(out io.Writer, err error) int {
+	return output.ErrFields(out, err.Error(), map[string]any{gateslot.ScopeRefusedKey: true})
+}
 
 // callFailures collects the failed runs of one call, in the order the call reached them.
 // It holds the labels the closing line names, the exit code of the first failure and whether any failure judged the code.

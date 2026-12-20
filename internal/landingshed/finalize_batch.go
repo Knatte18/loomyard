@@ -154,34 +154,6 @@ func (fz *Finalize) takeBatch(ctx context.Context) ([]batchMember, error) {
 	return members, nil
 }
 
-// batchGateVerdict is what one batch gate's result means for the batch.
-type batchGateVerdict int
-
-const (
-	// batchGatePassed lets the gated commits land.
-	batchGatePassed batchGateVerdict = iota
-	// batchGateUnjudged judged no code, so no run is to blame and the row halts.
-	batchGateUnjudged
-	// batchGateBudgetOnly fails only on test packages over their time budget, cost baseline or test count.
-	// A budget is judged over one run's own touched set, so it gives up the batch.
-	batchGateBudgetOnly
-	// batchGateBlames fails on some run's work, which a bisection finds.
-	batchGateBlames
-)
-
-// judgeBatchGate returns the verdict on a batch gate's result, given the reason the gate failed, empty for a pass.
-func judgeBatchGate(result verifytree.Result, reason string) batchGateVerdict {
-	switch {
-	case reason == "":
-		return batchGatePassed
-	case result.Unjudged():
-		return batchGateUnjudged
-	case result.BudgetOnly():
-		return batchGateBudgetOnly
-	}
-	return batchGateBlames
-}
-
 // chainBisection narrows a chain of landing commits down to the first commit whose prefix fails the batch gate.
 // The whole chain has already failed that gate.
 // It holds the longest prefix known to pass and the shortest known to fail, as lengths.
@@ -242,19 +214,21 @@ type leadFacts struct {
 	landsAtOnce bool
 	// dropsBeamRecord marks a landing that drops a pull request.
 	dropsBeamRecord bool
-	// preVerifyStands marks that this pass's pre-verify still stands, so the run lands alone on that pass.
+	// preVerifyStands marks that this pass's pre-verify still stands, so the run may land alone on that pass.
 	preVerifyStands bool
+	// othersWait marks another live run with no outcome in the queue, which a landing alone would leave to gate again.
+	othersWait bool
 }
 
 // mayLead reports whether the facts leave the run able to lead a batch.
 // Only a run with a queue entry that has no outcome or has failed leads one.
 // It needs the member seams and the parent lock, and leads for no landing that takes or drops a pull request.
-// A run whose pre-verify still stands does not lead.
+// A run whose pre-verify still stands leads one only while another run waits in the queue.
 func (f leadFacts) mayLead() bool {
 	if f.action != queueLead && f.action != queueAlone {
 		return false
 	}
-	return f.memberSeams && f.lockHeld && !f.landsAtOnce && !f.dropsBeamRecord && !f.preVerifyStands
+	return f.memberSeams && f.lockHeld && !f.landsAtOnce && !f.dropsBeamRecord && (!f.preVerifyStands || f.othersWait)
 }
 
 // leadDecision is whether a run that may lead a batch does, and whether its queue outcome is cleared for it.
@@ -280,7 +254,8 @@ func decideLead(action queueAction, fixerChange, judgedAtTaskHead bool) leadDeci
 // That gate pass judged the change, and the run's entry then has its outcome cleared;
 // the outcome is restored when the lead frees the lock without landing.
 // No run leads with no member seams or no lock held, nor for a landing that takes or drops a pull request.
-// Nor does a run whose pre-verify still stands, which lands alone on that pass.
+// A run whose pre-verify still stands leads one only while another live run with no outcome waits in the queue,
+// so its landing never leaves that run to merge and gate again; otherwise it lands alone on that pass.
 func (fz *Finalize) leadsBatch(action queueAction, landing prLanding, parent parentMerger) (bool, error) {
 	facts := leadFacts{
 		action:          action,
@@ -293,6 +268,9 @@ func (fz *Finalize) leadsBatch(action queueAction, landing prLanding, parent par
 		return false, nil
 	}
 	facts.preVerifyStands = fz.preVerifiedStands(parent)
+	if facts.preVerifyStands {
+		facts.othersWait = fz.othersQueued()
+	}
 	if !facts.mayLead() {
 		return false, nil
 	}
@@ -417,6 +395,9 @@ func (fz *Finalize) freeLeaderLock(ctx context.Context) *ending {
 // A run whose work does not merge onto the chain gets the conflict outcome, and one whose work it holds is left out.
 // A run left out later, or a parent that moved, rebuilds and gates again, at most landing.batch_max times.
 // A failed gate is bisected to the run that fails it.
+// A chain gate whose call failed with no failed run blames no run and sets no outcome:
+// the leader gates the same chain again under the batch's gate mark, up to `chainGateReruns` more times.
+// One that still fails so halts the row, and each run of the batch keeps its place in the queue.
 // A gate failing only on test packages over their time budget, cost baseline or test count gives up the batch.
 // That holds at the chain and in the bisection.
 // Each run then lands alone, and its own Finalize judges its own touched set.
@@ -470,14 +451,28 @@ func (fz *Finalize) leadBatch(ctx context.Context, parent parentMerger, members 
 			return false, nil
 		}
 
-		result, reason, chainFailures, end := fz.gateChainCommit(ctx, chain.Commits[len(chain.Commits)-1].Commit, testsProbe{})
+		tip, batch := chain.Commits[len(chain.Commits)-1].Commit, chainSlugs(chain.Commits)
+		result, reason, chainFailures, end := fz.gateChainCommit(ctx, tip, testsProbe{})
+		verdict := judgeBatchGate(result, reason, failedWithNoFailingRun(result))
+		// A gate no run failed blames none, so the same chain is gated again under the batch's gate mark.
+		for reruns := 0; end == nil && !fz.join.joined && verdict == batchGateNoFailingRun && reruns < chainGateReruns; reruns++ {
+			logger.Warn("landingshed: the batch gate failed with no failed run, so the leader gates the same chain again", "producer", finalizeName, "commit", tip, "batch", batch, "log", result.Log)
+			if waited := fz.waitToGateChainAgain(ctx); waited != nil {
+				return true, waited
+			}
+			fz.join.watch = batch
+			result, reason, chainFailures, end = fz.gateChainCommit(ctx, tip, testsProbe{})
+			verdict = judgeBatchGate(result, reason, failedWithNoFailingRun(result))
+		}
 		if end != nil {
 			return true, end
 		}
 		if fz.join.joined {
 			return false, nil
 		}
-		switch judgeBatchGate(result, reason) {
+		switch verdict {
+		case batchGateNoFailingRun:
+			return true, fz.haltNoFailingRun(ctx, noFailingRunReason(batch, result))
 		case batchGateUnjudged:
 			return true, landingHalt(ctx, finalizeName, gateHaltKind(result), reason)
 		case batchGateBudgetOnly:
@@ -517,6 +512,7 @@ func (fz *Finalize) leadBatch(ctx context.Context, parent parentMerger, members 
 // The runs from the failing one on are marked left out.
 // A prefix failing only on test packages over time budget, cost baseline or test count gives up the batch, landing none.
 // givenUp reports that.
+// A prefix whose call failed with no failed run halts the row, landing none and setting no outcome.
 // A leader that holds a fixer change is the first suspect, so its own commit is gated alone first.
 func (fz *Finalize) bisectBatch(ctx context.Context, parent parentMerger, base string, chain []fabricengine.ChainCommit, members []batchMember, failed verifytree.Result, chainFailures gateFailures, notice string) (end *ending, givenUp bool) {
 	suspect, err := fz.holdsFixerChange()
@@ -530,9 +526,11 @@ func (fz *Finalize) bisectBatch(ctx context.Context, parent parentMerger, base s
 		if end != nil {
 			return end, false
 		}
-		switch judgeBatchGate(result, reason) {
+		switch judgeBatchGate(result, reason, failedWithNoFailingRun(result)) {
 		case batchGatePassed:
 			bisection.record(prefix, true)
+		case batchGateNoFailingRun:
+			return fz.haltNoFailingRun(ctx, noFailingRunReason(chainSlugs(chain), result)), false
 		case batchGateUnjudged:
 			return landingHalt(ctx, finalizeName, gateHaltKind(result), reason), false
 		case batchGateBudgetOnly:

@@ -73,7 +73,7 @@
 // The wait ends once no run is due, the queue holds a full batch or the minutes pass.
 // It ends too once a pause covers the run, or the run's own entry is gone or has an outcome.
 // It never holds the lock.
-// A first pass whose pre-verify passed waits for no batch, since it leads none while that pass stands.
+// A first pass whose pre-verify passed waits for no batch: while that pass stands it leads only the runs already queued.
 // While another live run holds the parent lock, Finalize pre-verifies before the batch wait and the lock wait.
 // It gates the task worktree, which the lock-free merge left holding the parent's tip.
 // The gate takes the key and the narrowing the locked pass would use, and it runs with no lock held.
@@ -82,8 +82,9 @@
 // A failure runs the merge fixer before the lock, after its entry gets the failed outcome,
 // and a fixer change sends the run back to the lock-free merge.
 // A pass is kept with the task head and the parent tip it gated.
-// Under the lock, a run whose task head and parent head still match that pass leads no batch and gates nothing.
-// It lands alone on that pass.
+// Under the lock, a run whose task head and parent head still match that pass gates nothing and lands alone on it.
+// It does so only while no other live run with no outcome waits in the queue.
+// With one waiting it leads a batch, so its landing never leaves the waiting runs to merge and gate again.
 // A parent that moved meanwhile is merged and gated under the lock as before.
 // The run then leads a batch it did not wait for.
 // Bound: the pass is kept in the process alone, so a Finalize resumed in another process gates under the lock.
@@ -93,8 +94,9 @@
 // Under the lock it first runs the backstop, which writes the ledger landings that a move still owes.
 // Such a move is one whose mover ended before it recorded them.
 // A holder whose entry has no outcome, and whose work the parent does not hold, leads a batch of the queued runs.
-// A holder whose pre-verify still stands leads none.
-// A leader marks in the landing queue the first gate it runs after each take of its batch.
+// A holder whose pre-verify still stands leads one only while another such run waits.
+// A leader marks in the landing queue the first gate it runs after each take of its batch,
+// and each rerun of a chain gate that failed with no failed run.
 // The mark names the batch's runs, itself alone included.
 // While the batch is not full, the mark also names until when `landing.batch_restart_min` lets it take a joining run.
 // Until then the leader reads the queue every few seconds, and a live run that joined with no outcome stops the gate.
@@ -117,6 +119,18 @@
 // One where they pass passes without it only when those tests are every failure the chain's gate had before any rerun.
 // That gate then already passed every other test.
 // Otherwise the prefix runs its whole gate.
+// A gate whose call failed with no failed run blames no run and sets no outcome.
+// Its log then holds the call's error envelope, and no failure report and no failing tier or build line.
+// Such a call stopped before or between its runs, as on a farm that takes no run of the hub.
+// The leader gates the same chain again under the batch's gate mark, up to `chainGateReruns` more times.
+// It waits `chainGateRerunWait` before each.
+// A chain or bisection prefix whose gate still fails so halts the row with HaltNoFailingRun,
+// and each run of the batch keeps its place in the queue.
+// A run gating alone whose gate fails so halts the same way at once, runs no fixer and spends no attempt.
+// A lock-free pre-verify is the exception: its gate failing so halts nothing and keeps no pass.
+// The run waits for the lock, where a holder's batch or its own locked gate judges it.
+// The halting run's entry is held: the queue upkeep keeps it after its process ends,
+// and its next join keeps the time it first joined.
 // A run woken with an outcome acts on it.
 // A landed run finishes its landing without merging or gating.
 // A failed run merges, gates and lands alone under the lock, with its own fixer.
@@ -204,7 +218,7 @@
 // Every landing halt also names its cause as a HaltKind, which the run's status records as its halt kind,
 // so a driver sorts a landing halt by that kind, never by its reason.
 // TransientHalt names the kinds the landing gate can pass when it runs again with nothing changed:
-// budget-only failures, a memory pressure stop and a lost prebuilt binary.
+// budget-only failures, a memory pressure stop, a lost prebuilt binary and a batch gate that failed with no failed run.
 // Inside a tent, PR-Review and Finalize halt with HaltTented before they push the task branch or write a pull request.
 // Its way forward is the operator's `lym loom step --until-stop` from a host shell.
 //

@@ -148,7 +148,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 		return output.Err(out, refusal)
 	}
 	if err != nil {
-		return output.Err(out, err.Error())
+		return refuseScope(out, err)
 	}
 	// The diff base depends on the nested modules, so they are read before the scope.
 	// Their notes are held back, so a call the scope refuses prints its refusal alone.
@@ -162,7 +162,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 		return output.Err(out, refusal)
 	}
 	if err != nil {
-		return output.Err(out, err.Error())
+		return refuseScope(out, err)
 	}
 	sc.nested, sc.unrunNested = nested, unrunNested
 	if nestedNotes.Len() > 0 {
@@ -172,10 +172,10 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	// The guard groups come from the scan's tiers, so the scan runs before the plan.
 	if (request.guards || sc.guardStep) && cfg.GoExtras() && sc.guards == nil {
 		if sc.guardDir, err = guardScanDir(cfg, request, sc); err != nil {
-			return output.Err(out, err.Error())
+			return refuseScope(out, err)
 		}
 		if sc, err = scanGuards(sc, request.root); err != nil {
-			return output.Err(out, err.Error())
+			return refuseScope(out, err)
 		}
 		if refusal := preTierExpiry(preCtx, runCtx, request, "scanning the guard tests"); refusal != "" {
 			return output.Err(out, refusal)

@@ -254,6 +254,15 @@
 // so the upkeep checks leave this machine to the hub's working runs.
 // A tier run of such a call still runs here while no farm is up, or when a bar or a failed farm attempt keeps it here.
 //
+// A call of the `gateslot.FinalizeGateKey` key with no `--host` never falls back to this machine.
+// That holds while `beam.gate_host` is not local, and such a call places its tier runs as farm does.
+// A farm attempt of it that ran nothing is placed on another connected peer, and fails with none left.
+// So is one that ended with no verdict or a failure the farm caused.
+// A budget re-run that cannot run on the farm leaves the budget unconfirmed.
+// Some work of such a call still runs here.
+// That is a run a bar keeps here, on a hub with the farm off or no peer too, and a run that cannot be sent to any farm.
+// It is also the skipped tests of a passing farm run.
+//
 // A hub whose language row this machine keeps off itself, as `lym peer keep-off` records, weighs its peers alone.
 // Such a run waits for a connected peer, and for one the listener expects within its first-dial or redial grace.
 // A listener that drains, or is not yet running, counts as such a peer.
@@ -283,8 +292,9 @@
 // A run that holds its slots never moves.
 // A farm request carries the run time expected on the farm, which the farm's queue report shows other callers.
 // A run the machine choice keeps here prints the figures it compared, or that the farm went down while it waited.
-// A barred run prints why only under `--host farm`, a farm `beam.gate_host` or an upkeep call with no `--host`;
-// each placement is traced and recorded.
+// A barred run prints why only under `--host farm`, a farm `beam.gate_host`, or an upkeep or finalize call.
+// The last two count only with no `--host`.
+// Each placement is traced and recorded.
 // A farm the listener lost less than `farmlisten.RedialGrace` ago is expected to dial again, so it is not yet down.
 // A connected farm may take no run of this hub for another build or a cause of its own, such as an update it takes.
 // It then reads as a refusal dated from when that cause was set.
@@ -295,7 +305,8 @@
 // So is a lack of only the release of this machine's own lym while a deploy here runs.
 // Neither longer bound holds for a release gate call.
 // A call that expects the farm also expects a dial in two more cases.
-// It expects the farm by its `--host` or `beam.gate_host` of farm, its `beam.gate_host` of farm-first, or its upkeep key.
+// A `--host` of farm expects it, and so does a `beam.gate_host` of farm or farm-first.
+// An upkeep or finalize key expects it too.
 // One is a listener that started less than `farmlisten.FirstDialGrace` ago and has held no farm since:
 // a farm server whose earlier listener ended, as a replaced lym binary ends it, dials the new one within its backoff.
 // The other is a start of the farm's server over SSH that a gate call began less than a minute ago.

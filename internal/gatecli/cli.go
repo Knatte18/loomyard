@@ -303,6 +303,7 @@ type testRequest struct {
 	copies int
 	// host is the --host value: auto, local, farm or farm-first.
 	// In the hub's own worktree with the farm on, empty places an upkeep call as farm and reads beam.gate_host for any other.
+	// A finalize call so placed by any value but local waits for a peer.
 	// Elsewhere empty places as auto.
 	host string
 	// restart is the --restart flag: a capped call abandons its key's run over a changed tree and starts a fresh one.

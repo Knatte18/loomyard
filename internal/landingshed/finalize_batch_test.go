@@ -13,11 +13,13 @@ import (
 	"runtime"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
+	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
@@ -199,26 +201,28 @@ func TestJudgeBatchGate_VerdictPerResult(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name   string
-		result verifytree.Result
-		reason string
-		want   batchGateVerdict
+		name         string
+		result       verifytree.Result
+		reason       string
+		noFailingRun bool
+		want         batchGateVerdict
 	}{
-		{"Passed", verifytree.Result{}, "", batchGatePassed},
-		{"RunnerCrash", verifytree.Result{RunnerCrash: true}, "crashed", batchGateUnjudged},
-		{"MemoryPressure", verifytree.Result{MemoryPressure: true}, "memory", batchGateUnjudged},
-		{"ConfigRefused", verifytree.Result{ConfigRefused: true}, "refused", batchGateUnjudged},
-		{"MemoryPressureBesideOtherFailures", verifytree.Result{MemoryPressure: true, OtherFailuresStand: true}, "memory", batchGateUnjudged},
-		{"UnjudgedBesideBudget", verifytree.Result{RunnerCrash: true, BudgetFindings: "pkg over budget"}, "crashed", batchGateUnjudged},
-		{"BudgetOnly", verifytree.Result{BudgetFindings: "pkg over budget"}, "over budget", batchGateBudgetOnly},
-		{"BudgetBesideOtherFailures", verifytree.Result{BudgetFindings: "pkg over budget", OtherFailuresStand: true}, "failed", batchGateBlames},
-		{"TestFailure", verifytree.Result{}, "failed", batchGateBlames},
+		{"Passed", verifytree.Result{}, "", false, batchGatePassed},
+		{"RunnerCrash", verifytree.Result{RunnerCrash: true}, "crashed", false, batchGateUnjudged},
+		{"MemoryPressure", verifytree.Result{MemoryPressure: true}, "memory", false, batchGateUnjudged},
+		{"ConfigRefused", verifytree.Result{ConfigRefused: true}, "refused", false, batchGateUnjudged},
+		{"MemoryPressureBesideOtherFailures", verifytree.Result{MemoryPressure: true, OtherFailuresStand: true}, "memory", false, batchGateUnjudged},
+		{"UnjudgedBesideBudget", verifytree.Result{RunnerCrash: true, BudgetFindings: "pkg over budget"}, "crashed", false, batchGateUnjudged},
+		{"BudgetOnly", verifytree.Result{BudgetFindings: "pkg over budget"}, "over budget", false, batchGateBudgetOnly},
+		{"BudgetBesideOtherFailures", verifytree.Result{BudgetFindings: "pkg over budget", OtherFailuresStand: true}, "failed", false, batchGateBlames},
+		{"TestFailure", verifytree.Result{}, "failed", false, batchGateBlames},
+		{"NoFailingRun", verifytree.Result{}, "failed", true, batchGateNoFailingRun},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := judgeBatchGate(tt.result, tt.reason); got != tt.want {
-				t.Errorf("judgeBatchGate(%+v, %q) = %v; want %v", tt.result, tt.reason, got, tt.want)
+			if got := judgeBatchGate(tt.result, tt.reason, tt.noFailingRun); got != tt.want {
+				t.Errorf("judgeBatchGate(%+v, %q, %v) = %v; want %v", tt.result, tt.reason, tt.noFailingRun, got, tt.want)
 			}
 		})
 	}
@@ -328,7 +332,11 @@ func TestGateChainCommit_ProbeDecidesWhetherTheWholeGateRuns(t *testing.T) {
 	}
 }
 
-func TestLeadBatch_RunsTheWholeGateOnAPrefixWhenTheProbeHoldsOnlyPartOfTheChainsFailures(t *testing.T) {
+// TestLeadBatch_GatesTheChainAndActsOnItsVerdict drives a batch of two queued runs through scripted gate calls.
+// It pins the calls each verdict leads to, the waits between them and the halt that ends the pass.
+// It also pins whether the batch's gate mark stands during each call, and that no run of the batch gets an outcome.
+// It pins whether the leader's queue entry is held at the end.
+func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -346,51 +354,124 @@ func TestLeadBatch_RunsTheWholeGateOnAPrefixWhenTheProbeHoldsOnlyPartOfTheChains
 	tier0Lines := []string{"tier0 (exit 1), log /runs/a.log:", "  example.com/m/a TestA:", "    a_test.go:3: got 1; want 2"}
 	bothTiers := failureReport(append(slices.Clone(tier0Lines), "tier2 (exit 1), log /runs/c.log:", "  example.com/m/b TestB:", "    b_test.go:4: got 1; want 2")...)
 	failing := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1}
-	// The chain's gate and its rerun fail, the probe passes, and a crash of the prefix's whole gate ends the call there.
-	results := []verifytree.Result{failing, failing, {Status: verifytree.StatusPassed}, {Status: verifytree.StatusFailed, ExitCode: 134, RunnerCrash: true}}
-	logs := []string{bothTiers, failureReport(tier0Lines...), "", ""}
-
-	dir := t.TempDir()
-	var calls []string
-	verify := func(_ context.Context, _ verifytree.Paths, _ verifytree.Site, command string) (verifytree.Result, error) {
-		call := min(len(calls), len(results)-1)
-		calls = append(calls, command)
-		result := results[call]
-		result.Log = filepath.Join(dir, fmt.Sprintf("verify-%d.log", call))
-		if err := os.WriteFile(result.Log, []byte(logs[call]), 0o644); err != nil {
-			t.Errorf("write the verify log: %v", err)
-		}
-		return result, nil
-	}
-	fz := &Finalize{
-		deps: Deps{
-			GateKey:       "finalize",
-			WorktreeRoot:  dir,
-			VerifyDir:     filepath.Join(dir, "verify"),
-			RecordsDir:    filepath.Join(dir, "records"),
-			ParentBranch:  "main",
-			VerifyCommand: func(string) (string, error) { return whole, nil },
-			TaskHead:      func() (string, error) { return "task-head", nil },
-			BuildChain: func(string, []fabricengine.ChainLink) (fabricengine.ChainResult, error) {
-				return fabricengine.ChainResult{Commits: []fabricengine.ChainCommit{{Slug: "me", Commit: "first"}, {Slug: "other", Commit: "second"}}}, nil
-			},
-			Detach: DetachDeps{
-				WriteMarker: func() error { return nil },
-				Checkout:    func(string) error { return nil },
-				Restore:     func() error { return nil },
-			},
+	// refused is the log of a gate call the farm stopped before any run, which prints no summary line and no failure report.
+	refused := `{"ok":false,"error":"the farm on septim takes no run of this hub: the farm runs lym build X and this hub's is build Y"}` + "\n"
+	tests := []struct {
+		name      string
+		results   []verifytree.Result
+		logs      []string
+		wantCalls []string
+		// wantMarked tells, per verify call, whether the batch's gate mark stood during it.
+		wantMarked []bool
+		wantHalt   HaltKind
+		wantWaits  []time.Duration
+		wantHeld   bool
+	}{
+		{
+			// The chain's gate and its rerun fail, the probe passes, and a crash of the prefix's whole gate ends the call there.
+			name:       "PrefixRunsTheWholeGateWhenTheProbeHoldsOnlyPartOfTheChainsFailures",
+			results:    []verifytree.Result{failing, failing, {Status: verifytree.StatusPassed}, {Status: verifytree.StatusFailed, ExitCode: 134, RunnerCrash: true}},
+			logs:       []string{bothTiers, failureReport(tier0Lines...), "", ""},
+			wantCalls:  []string{whole, rerun, probe, whole},
+			wantMarked: []bool{false, false, false, false},
+			wantHalt:   HaltRunnerCrash,
 		},
-		gate: verifyGate{verify: verify},
+		{
+			// A gate the farm refused blames no run: the same chain is gated twice more under the mark, then the row halts.
+			name:       "GateWithNoFailedRunKeepsTheBatchAndHaltsOnceItsRerunsFailSoToo",
+			results:    []verifytree.Result{failing, failing, failing},
+			logs:       []string{refused, refused, refused},
+			wantCalls:  []string{whole, whole, whole},
+			wantMarked: []bool{false, true, true},
+			wantHalt:   HaltNoFailingRun,
+			wantWaits:  []time.Duration{2 * time.Minute, 2 * time.Minute},
+			wantHeld:   true,
+		},
 	}
-	members := []batchMember{{entry: landingqueue.Entry{Slug: "me"}}, {entry: landingqueue.Entry{Slug: "other"}}}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			queue := &landingqueue.Store{Dir: filepath.Join(dir, "queue"), Branch: "main", Alive: func(int, string) bool { return true }}
+			for _, slug := range []string{"me", "other"} {
+				if err := queue.Join(landingqueue.Entry{Slug: slug, TaskHead: "head-" + slug}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var calls []string
+			var marked []bool
+			var waits []time.Duration
+			verify := func(_ context.Context, _ verifytree.Paths, _ verifytree.Site, command string) (verifytree.Result, error) {
+				call := min(len(calls), len(tt.results)-1)
+				calls = append(calls, command)
+				mark, found, err := queue.ReadGateMark()
+				if err != nil {
+					t.Errorf("read the gate mark: %v", err)
+				}
+				marked = append(marked, found && slices.Equal(mark.Members, []string{"me", "other"}))
+				result := tt.results[call]
+				result.Log = filepath.Join(dir, fmt.Sprintf("verify-%d.log", call))
+				if err := os.WriteFile(result.Log, []byte(tt.logs[call]), 0o644); err != nil {
+					t.Errorf("write the verify log: %v", err)
+				}
+				return result, nil
+			}
+			fz := &Finalize{
+				deps: Deps{
+					Slug:         "me",
+					GateKey:      "finalize",
+					WorktreeRoot: dir,
+					VerifyDir:    filepath.Join(dir, "verify"),
+					RecordsDir:   filepath.Join(dir, "records"),
+					ParentBranch: "main",
+					Queue:        queue,
+					Gather: GatherDeps{Sleep: func(_ context.Context, wait time.Duration) error {
+						waits = append(waits, wait)
+						return nil
+					}},
+					Lock:          ParentLockDeps{Owner: func() (parentlock.Owner, error) { return parentlock.Owner{Slug: "me"}, nil }},
+					VerifyCommand: func(string) (string, error) { return whole, nil },
+					TaskHead:      func() (string, error) { return "task-head", nil },
+					BuildChain: func(string, []fabricengine.ChainLink) (fabricengine.ChainResult, error) {
+						return fabricengine.ChainResult{Commits: []fabricengine.ChainCommit{{Slug: "me", Commit: "first"}, {Slug: "other", Commit: "second"}}}, nil
+					},
+					Detach: DetachDeps{
+						WriteMarker: func() error { return nil },
+						Checkout:    func(string) error { return nil },
+						Restore:     func() error { return nil },
+					},
+				},
+				gate: verifyGate{verify: verify},
+			}
+			members := []batchMember{{entry: landingqueue.Entry{Slug: "me"}}, {entry: landingqueue.Entry{Slug: "other"}}}
 
-	settled, end := fz.leadBatch(context.Background(), &recordingParentMerger{}, members, "")
+			settled, end := fz.leadBatch(context.Background(), &recordingParentMerger{}, members, "")
 
-	if !settled || end == nil || end.out.HaltKind != string(HaltRunnerCrash) {
-		t.Errorf("leadBatch() = %v, %+v; want a settled pass halting on the runner crash", settled, end)
-	}
-	if want := []string{whole, rerun, probe, whole}; !slices.Equal(calls, want) {
-		t.Errorf("leadBatch() ran verify calls %q; want %q", calls, want)
+			if !settled || end == nil || end.out.HaltKind != string(tt.wantHalt) {
+				t.Errorf("leadBatch() = %v, %+v; want a settled pass halting with kind %q", settled, end, tt.wantHalt)
+			}
+			if !slices.Equal(calls, tt.wantCalls) {
+				t.Errorf("leadBatch() ran verify calls %q; want %q", calls, tt.wantCalls)
+			}
+			if !slices.Equal(marked, tt.wantMarked) {
+				t.Errorf("leadBatch() gate mark stood per call = %v; want %v", marked, tt.wantMarked)
+			}
+			if !slices.Equal(waits, tt.wantWaits) {
+				t.Errorf("leadBatch() waited %v; want %v", waits, tt.wantWaits)
+			}
+			for _, slug := range []string{"me", "other"} {
+				entry, _, err := queue.Read(slug)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if want := slug == "me" && tt.wantHeld; entry.Held != want {
+					t.Errorf("queue entry of %s held = %v after leadBatch(); want %v", slug, entry.Held, want)
+				}
+				if entry.Outcome != "" {
+					t.Errorf("queue entry of %s has outcome %q after leadBatch(); want none", slug, entry.Outcome)
+				}
+			}
+		})
 	}
 }
 
