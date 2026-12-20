@@ -14,11 +14,11 @@ import (
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
 
-// fakeRoot is a RAM root gauge whose free space and caches the test sets.
+// fakeRoot is a RAM root gauge whose free space, size and caches the test sets.
 // It is safe for concurrent reads; a test changes it only while no other goroutine uses it.
 type fakeRoot struct {
-	free    int64
-	freeErr error
+	free, size int64
+	freeErr    error
 	// over says the caches are over their bound, until a trim or a live trim that brings them under it.
 	over bool
 	// pastMark says the caches are past their low mark, until a trim or a live trim.
@@ -70,6 +70,8 @@ func inlineLiveTrims(s *scheduler) *scheduler {
 
 func (f *fakeRoot) freeMB() (int64, error) { return f.free, f.freeErr }
 
+func (f *fakeRoot) sizeMB() (int64, error) { return f.size, f.freeErr }
+
 // answerLog records the answers of a scheduler in the order they came.
 type answerLog struct{ answers []farmwire.LeaseAnswer }
 
@@ -102,7 +104,7 @@ func TestScheduler(t *testing.T) {
 	started := time.Unix(100, 0)
 	clock := func() time.Time { return started }
 	schedulerOf := func(slots int, free int64, freeErr error) *scheduler {
-		return inlineLiveTrims(newScheduler(slots, &fakeRoot{free: free, freeErr: freeErr}, clock))
+		return inlineLiveTrims(newScheduler(slots, &fakeRoot{free: free, size: 16384, freeErr: freeErr}, clock))
 	}
 	checkGrants := func(t *testing.T, log *answerLog, want ...uint32) {
 		t.Helper()
@@ -118,8 +120,8 @@ func TestScheduler(t *testing.T) {
 		under bool
 		want  rootPressure
 	}{
-		{"FreeSpaceUnderTheFloorHolds", pressureFacts{freeMB: 4095}, true,
-			rootPressure{hold: "the RAM root has 4095 MB free, under its floor of 4096 MB", pastMark: true}},
+		{"FreeSpaceUnderTheFloorHolds", pressureFacts{freeMB: 4095, sizeMB: 32768}, true,
+			rootPressure{hold: "the RAM root has 4095 MB free of 32768 MB, under its floor of 4096 MB", pastMark: true}},
 		{"CachesOverTheirBoundHold", pressureFacts{freeMB: 4096, heldMB: 101, boundMB: 100}, false,
 			rootPressure{hold: "the caches hold 101 MB, over their bound of 100 MB", pastMark: true}},
 		{"CachesPastTheirLowMarkMarkALiveTrim", pressureFacts{freeMB: 8000, heldMB: 81, boundMB: 100}, false,
@@ -178,10 +180,10 @@ func TestScheduler(t *testing.T) {
 		want []string
 	}{
 		{"FreeSpaceBackAtTheFloorGrants", busyFacts{freeMB: 4096}, nil},
-		{"AFarmUsersBusyRefusalNamesTheCacheDirectories", busyFacts{freeMB: 4000},
-			[]string{"busy: the farm's RAM root has 4000 MB free", "remove the cache directories"}},
-		{"AnOwnUsersBusyRefusalRestartsTheServer", busyFacts{freeMB: 4000, ownUser: true},
-			[]string{"busy: the farm's RAM root has 4000 MB free", "end the farm server on that machine"}},
+		{"AFarmUsersBusyRefusalNamesTheCacheDirectories", busyFacts{freeMB: 4000, sizeMB: 16384},
+			[]string{"busy: the farm's RAM root has 4000 MB free of 16384 MB", "remove the cache directories"}},
+		{"AnOwnUsersBusyRefusalRestartsTheServer", busyFacts{freeMB: 4000, sizeMB: 16384, ownUser: true},
+			[]string{"busy: the farm's RAM root has 4000 MB free of 16384 MB", "end the farm server on that machine"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -309,12 +311,13 @@ func TestScheduler(t *testing.T) {
 		want      []string
 		wantTrims int
 	}{
-		{"FreeSpaceShortAfterATrimAnswersBusy", 4000, nil, []string{"busy", "4000 MB free after a trim", "gocache", "gomodcache"}, 1},
+		{"FreeSpaceShortAfterATrimAnswersBusy", 4000, nil,
+			[]string{"busy", "4000 MB free of 16384 MB after a trim", "gocache", "gomodcache"}, 1},
 		{"AnUnreadableRootRefuses", 0, errors.New("no RAM root at /srv/lf"), []string{"RAM root at /srv/lf", "way forward"}, 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			root := &fakeRoot{free: tt.free, freeErr: tt.freeErr}
+			root := &fakeRoot{free: tt.free, size: 16384, freeErr: tt.freeErr}
 			s, log := inlineLiveTrims(newScheduler(2, root, clock)), &answerLog{}
 
 			log.ask(s, 1, 1, 0)
@@ -477,6 +480,9 @@ func TestScheduler(t *testing.T) {
 		want := farmwire.QueueHolder{RunID: 1, Since: started, Slots: 1, ExpectedSeconds: 90}
 		if got.Slots != 1 || got.Pool != 1 || len(got.Holders) != 1 || got.Holders[0] != want || len(got.Queued) != 1 {
 			t.Errorf("report() = %+v; want 1 slot, a pool of 1, the holder %+v and one queued request", got, want)
+		}
+		if got.RAMRootMB != 16384 || got.RAMRootFreeMB != 8000 {
+			t.Errorf("report() RAM root = %d MB with %d MB free; want 16384 MB with 8000 MB free", got.RAMRootMB, got.RAMRootFreeMB)
 		}
 	})
 

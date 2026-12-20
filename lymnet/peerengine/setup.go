@@ -68,6 +68,10 @@ type RootSteps struct {
 	// HubPathKey is the key a hub's path has in those records, which the Windows script looks for there.
 	// Empty skips the hub check like an empty HubRecords.
 	HubPathKey string
+	// Slots are the run slots the Windows script leaves WSL's memory for beside the RAM root.
+	Slots int
+	// RAMRootMB is the RAM root size in MB the operator set, 0 to have the Windows script size it from WSL's memory.
+	RAMRootMB int64
 }
 
 // RootStepScripts holds the paths WriteRootSteps wrote its scripts to.

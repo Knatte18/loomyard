@@ -40,9 +40,6 @@ const FarmDpkgStatusFile = "/var/lib/dpkg/status"
 // and its path is short so that a unix socket path below a run directory stays within limits.
 const FarmRAMRootDir = "/srv/lf"
 
-// FarmRAMRootSize is the size of the tmpfs mounted at the farm's RAM root, in the form the tmpfs mount option takes.
-const FarmRAMRootSize = "16g"
-
 // FarmStatusRecordName is the status record in the farm status directory of either mode.
 // It names each run the farm server runs for a peer, and the server rewrites it at every change.
 const FarmStatusRecordName = "peer-runs.json"

@@ -661,9 +661,6 @@ const FarmStartLogSuffix = netdirs.FarmStartLogSuffix
 // and its path is short so that a unix socket path below a run directory stays within limits.
 const FarmRAMRootDir = netdirs.FarmRAMRootDir
 
-// FarmRAMRootSize is the size of the tmpfs mounted at the farm's RAM root, in the form the tmpfs mount option takes.
-const FarmRAMRootSize = netdirs.FarmRAMRootSize
-
 // FarmRunTreeName is the directory under a run's directory in the farm's RAM root that holds the run's source tree.
 const FarmRunTreeName = netdirs.FarmRunTreeName
 

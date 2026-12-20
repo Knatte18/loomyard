@@ -1,5 +1,5 @@
 // Package peercli builds the `lym peer` group with its verbs.
-// They are `start`, `offer`, `approve`, `slots`, `revoke`, `list`, `keep-off` and `serve on|off`.
+// They are `start`, `offer`, `approve`, `slots`, `ram-root`, `revoke`, `list`, `keep-off` and `serve on|off`.
 // A peer is a machine approved on both sides; the verbs keep this machine's side of that approval in the peer record.
 // Every verb is a thin call into peerengine, which owns the record, the offer token and the policy file.
 //
@@ -37,7 +37,8 @@
 // It gives each hub's origin and packages.
 // The packages are `gate.farm.packages` and the system packages of the hub's farm toolchains.
 //
-// `approve`, `keep-off` and `serve on|off` name the root steps a machine lags in, and `start` as the way forward.
+// `approve`, `keep-off`, `serve on|off` and `ram-root` name the root steps a machine lags in,
+// and `start` as the way forward.
 // Their notes, and the `root_steps` of `list`, hold each step with its command.
 // `revoke` says the peer's ports stay parked until the next boot after the drop-in's root step,
 // and that a forward the peer holds ends within a minute.
@@ -78,6 +79,15 @@
 // With no terminal, `approve` names `slots` for a peer approved already that has no offer pending.
 // It does so when no `--offer` token is given, `--hubs` is left out or names the hubs accepted already,
 // and `--slots` is left out or differs from the cap held.
+//
+// `ram-root` shows the size of the farm's RAM root as `ram_root_mb`.
+// Beside it are the `memory_mb`, `slots` and `set_mb` the size follows.
+// `ram-root <MB>` records a size of the least size or more, and `ram-root auto` drops it.
+// It refuses a size above the memory the run slots and the machine's own processes leave.
+// The least size is never refused by that bound.
+// That upper bound does not hold on a WSL machine outside own-user mode, whose Windows script raises WSL's memory.
+// That script fails instead at a set size above the memory WSL then has, the least size excepted.
+// After a change its `note` names the root steps the machine lacks, such as a Windows script whose RAM root differs.
 //
 // `approve` and `revoke` also keep the operator's own `authorized_keys` matching the record:
 // an approved peer whose offer names own-user mode has one relay key line there, and no other peer has any.
@@ -126,7 +136,7 @@
 // All four are the operator's to decide.
 // They refuse inside a tent and in a process whose environment names a lym strand.
 // `keep-off` refuses in both forms, since `--remove` lets a row run here again, and `slots` refuses with `--yes` too.
-// `offer`, `list`, `revoke` and `serve off` grant nothing and refuse neither.
+// `offer`, `list`, `ram-root`, `revoke` and `serve off` grant nothing and refuse neither.
 //
 // # Seams
 //

@@ -816,6 +816,9 @@ func farmStatusOf(record farmlisten.State, live bool) map[string]any {
 		if record.Queue.Hold != "" {
 			status["hold"] = record.Queue.Hold
 		}
+		if record.Queue.RAMRootMB > 0 {
+			status["ram_root"] = map[string]any{"size_mb": record.Queue.RAMRootMB, "free_mb": record.Queue.RAMRootFreeMB}
+		}
 	}
 	status["slots"], status["holders"], status["queue"] = farmPool(farm, record.Queue), holders, queued
 	return status

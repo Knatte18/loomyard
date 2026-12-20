@@ -26,9 +26,6 @@ import (
 	"github.com/Knatte18/lymnet/spawn"
 )
 
-// threadsPerSlot is how many hardware threads one run slot takes.
-const threadsPerSlot = 8
-
 // dialTimeout bounds one dial of a candidate address,
 // so a candidate that does not answer delays a dial pass by no more than this.
 const dialTimeout = 15 * time.Second
@@ -47,6 +44,10 @@ type Options struct {
 	RAMRoot string
 	// RAMRootSize is the size of that mount, in the form the tmpfs mount option takes.
 	RAMRootSize string
+	// SizeRAMRoot returns the size in MB the RAM root is to have, read again before each weighing of a grant.
+	// The server mounts the root again at that size when it differs from the size the root has.
+	// Nil keeps the root at the size it has, as a root the farm machine mounted for the farm user stays.
+	SizeRAMRoot func() (int64, error)
 	// CacheBoundMB bounds what the root's Go caches, prebuilt binaries and log hold together, in MB;
 	// 0 means DefaultCacheBoundMB.
 	CacheBoundMB int64
@@ -149,13 +150,6 @@ func DefaultBackoff() Backoff {
 	return Backoff{First: time.Second, Max: farmwire.RedialBackoffCeiling}
 }
 
-// DefaultSlots returns the run slots that suit a machine with threads hardware threads:
-// two per 16 threads, and at least one.
-// It is the count an operator weighs the sum of a machine's approved caps against.
-func DefaultSlots(threads int) int {
-	return max(1, threads/threadsPerSlot)
-}
-
 // BuildID returns the identity of the farm server binary at path: its SHA-256 in hex.
 func BuildID(path string) (string, error) {
 	return lymrelease.FileSHA256(path)
@@ -173,6 +167,7 @@ func BuildID(path string) (string, error) {
 // Only then does it remove the staging directories an earlier server left in any language's toolchain directory.
 // A RAM root it can neither find mounted nor mount is warned about, and it serves without one.
 // A RAM root it keeps then gets the server's log lines, and its runners' standard error, in a log of its own.
+// With opts.SizeRAMRoot set, it mounts that root again at the size it returns before each weighing of a grant.
 // It keeps the status record of the runs for peers while it serves.
 // Every runner masks the install directory and the status directory.
 // It sees of the RAM root its own run and its peer's caches alone.
@@ -485,6 +480,7 @@ func prepareRAMRoot(opts Options) *ramRoot {
 	}
 	root.sharedCaches = opts.SharedCaches
 	root.jobs = opts.Jobs
+	root.wantMB = opts.SizeRAMRoot
 	if opts.OwnUser != nil {
 		root.own = &ownStores{installDir: opts.InstallDir, ids: opts.OwnUser.IDs}
 	}

@@ -95,11 +95,14 @@ const FarmSetupRecordDir = "/var/lib/lymfarm-setup"
 const PeerSetupRecordName = "peer-setup.json"
 
 // WindowsSetupRecordName is the file in the setup record directory that the Windows host script writes as its last step.
-// It holds the script's revision and the port it set.
+// It holds the script's revision, the port it set and the size of the RAM root it mounted.
 const WindowsSetupRecordName = "windows-setup.json"
 
 // BootIDFile is the file that holds the id of the machine's current boot, which differs after every boot.
 const BootIDFile = "/proc/sys/kernel/random/boot_id"
+
+// MemInfoFile is the file whose MemTotal line holds the machine's memory, which sizes the farm's RAM root.
+const MemInfoFile = "/proc/meminfo"
 
 // PeerKeyPrefix opens the name of this machine's key for a peer in the credential directory;
 // the peer's machine name follows it, and the public half sits beside it with a `.pub` suffix.

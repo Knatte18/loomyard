@@ -11,9 +11,9 @@ import (
 	"github.com/Knatte18/lymnet/netdirs"
 )
 
-// pressureFacts is what was read of the RAM root's free space and caches.
+// pressureFacts is what was read of the RAM root's free space, size and caches.
 type pressureFacts struct {
-	freeMB, heldMB, boundMB int64
+	freeMB, sizeMB, heldMB, boundMB int64
 }
 
 // floorPressure returns how free space under its floor weighs on a grant: it holds the grant and marks a live trim due.
@@ -22,7 +22,7 @@ func floorPressure(f pressureFacts) (rootPressure, bool) {
 	if f.freeMB >= minFreeMB {
 		return rootPressure{}, false
 	}
-	hold := fmt.Sprintf("the RAM root has %d MB free, under its floor of %d MB", f.freeMB, minFreeMB)
+	hold := fmt.Sprintf("the RAM root has %d MB free of %d MB, under its floor of %d MB", f.freeMB, f.sizeMB, minFreeMB)
 	return rootPressure{hold: hold, pastMark: true}, true
 }
 
@@ -72,8 +72,8 @@ func weighRoot(f weighFacts) (answer admission, markConsumed, checkDue bool) {
 
 // busyFacts is what was read of the RAM root right after a trim.
 type busyFacts struct {
-	freeMB  int64
-	ownUser bool
+	freeMB, sizeMB int64
+	ownUser        bool
 }
 
 // busyAfterTrim refuses as busy a root whose free space is still under its floor after a trim, and grants otherwise.
@@ -87,7 +87,7 @@ func busyAfterTrim(f busyFacts) admission {
 	if f.ownUser {
 		stuck = "end the farm server on that machine, then run `lym machine start` there, which starts it with an empty RAM root"
 	}
-	return admission{refusal: fmt.Sprintf("busy: the farm's RAM root has %d MB free after a trim, under %d MB; "+
+	return admission{refusal: fmt.Sprintf("busy: the farm's RAM root has %d MB free of %d MB after a trim, under %d MB; "+
 		"way forward: a later run is granted once the farm's other runs free their space; when it stays busy, %s",
-		f.freeMB, minFreeMB, stuck)}
+		f.freeMB, f.sizeMB, minFreeMB, stuck)}
 }

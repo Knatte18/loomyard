@@ -943,13 +943,3 @@ func TestRun(t *testing.T) {
 		}
 	})
 }
-
-func TestDefaultSlots(t *testing.T) {
-	tiercheck.Require(t, 0)
-	t.Parallel()
-	for _, tt := range []struct{ threads, want int }{{1, 1}, {8, 1}, {16, 2}, {24, 3}, {32, 4}} {
-		if got := DefaultSlots(tt.threads); got != tt.want {
-			t.Errorf("DefaultSlots(%d) = %d; want %d", tt.threads, got, tt.want)
-		}
-	}
-}

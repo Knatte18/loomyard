@@ -93,8 +93,12 @@ echo Setup failed: the script could not be copied to %TEMP%. & pause & exit /b 1
 net session >nul 2>&1 || (powershell -NoProfile -Command "Start-Process -Verb RunAs -FilePath '%~f0'" & exit /b)
 set failed=
 
-rem 1. Keep the WSL VM up when no console holds it, under NAT networking and with no swap.
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $nl=[Environment]::NewLine; $f=Join-Path $env:USERPROFILE '.wslconfig'; $t=''; if (Test-Path $f) { $t=[string](Get-Content $f -Raw) }; $added=@(); foreach ($kv in 'networkingMode=nat','vmIdleTimeout=-1','swap=0') { $k=$kv.Split('=')[0]; if ($t -notmatch ('(?m)^\s*'+$k+'\s*=')) { if ($t -notmatch '\[wsl2\]') { $t=$t.TrimEnd()+$nl+'[wsl2]'+$nl }; $t=$t -replace '\[wsl2\]',('[wsl2]'+$nl+$kv); $added+=$kv } }; if ($added) { Set-Content -Path $f -Value $t; Write-Host ('Set '+($added -join ', ')+' in .wslconfig; restarting WSL'); wsl --shutdown }"
+rem 1. Keep the WSL VM up when no console holds it, under NAT networking, with no swap and with memory for the farm.
+rem    WSL is given the host's memory less {windowsreservemb} MB for Windows, and never under the {wslgb} GB the farm needs:
+rem    a RAM root of {rootmb} MB or more beside the test processes of {slots} run slots.
+rem    A memory setting under that target is raised to it, a missing one counting as WSL's default of half the host's.
+rem    A larger setting stays, and so does one whose value cannot be read, which the script names.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $nl=[Environment]::NewLine; $f=Join-Path $env:USERPROFILE '.wslconfig'; $t=''; if (Test-Path $f) { $t=[string](Get-Content $f -Raw) }; $added=@(); $hostmb=[int64]((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory/1MB); $gb=[Math]::Max([int64]{wslgb},[int64][Math]::Floor(($hostmb-{windowsreservemb})/1024)); $re='(?mi)^[ \t]*memory[ \t]*=[ \t]*(\d+)[ \t]*(GB|MB)[ \t]*\r?$\n?'; $m=[regex]::Match($t,$re); $line=[regex]::Match($t,'(?mi)^[ \t]*memory[ \t]*=(.*?)\r?$'); $have=[int64]($hostmb/2); if ($m.Success) { $have=[int64]$m.Groups[1].Value; if ($m.Groups[2].Value -eq 'GB') { $have*=1024 } }; $keys=@('networkingMode=nat','vmIdleTimeout=-1','swap=0'); if ($line.Success -and -not $m.Success) { Write-Host ('Left the memory setting of .wslconfig as it is, since its value ' + $line.Groups[1].Value.Trim() + ' cannot be read; the farm needs memory=' + $gb + 'GB') } elseif ($have -lt $gb*1024) { $t=$t -replace $re,''; $keys+=('memory='+$gb+'GB') }; foreach ($kv in $keys) { $k=$kv.Split('=')[0];if ($t -notmatch ('(?m)^\s*'+$k+'\s*=')) { if ($t -notmatch '\[wsl2\]') { $t=$t.TrimEnd()+$nl+'[wsl2]'+$nl }; $t=$t -replace '\[wsl2\]',('[wsl2]'+$nl+$kv); $added+=$kv } }; if ($added) { Set-Content -Path $f -Value $t; Write-Host ('Set '+($added -join ', ')+' in .wslconfig; restarting WSL'); wsl --shutdown }"
 if %errorlevel% neq 0 set failed=1
 
 rem 2. Let systemd start sshd, and keep Windows drives and Windows programs out of the distribution.
@@ -104,9 +108,12 @@ wsl -d {distro} -u root -e test -f /run/lymfarm-restart && (echo Wrote /etc/wsl.
 
 rem 3. Create the farm user {farmuser}, its install directory {install}, its toolchain directory {toolchains} and its RAM root {ramroot}.
 rem    The RAM root is a tmpfs of the farm user that /etc/fstab mounts at every start of the distribution.
+rem    Its size is {override}, and never under {least} MB.
+rem    A RAM root already mounted is mounted again at that size.
+rem    A set size above {least} MB and above the memory WSL has fails this step, and the RAM root keeps its size.
 rem    A farm server still running as root from an earlier setup is stopped, its RAM root mount is dropped,
 rem    and its files are handed to {farmuser}.
-wsl -d {distro} -u root -e sh -c "set -e; id -u {farmuser} >/dev/null 2>&1 || useradd --create-home --shell /bin/bash {farmuser}; pkill -u root -f '^{install}/' && sleep 2 || true; if mountpoint -q {ramroot} && ! findmnt -no OPTIONS {ramroot} | grep -qw uid=$(id -u {farmuser}); then umount -l {ramroot}; fi; mkdir -p {ramroot}; install -d -o {farmuser} -g {farmuser} -m 0700 {install}; chown -R {farmuser}:{farmuser} {install}; install -d -o {farmuser} -g {farmuser} -m 0755 {toolchains}; grep -q ' {ramroot} ' /etc/fstab || echo tmpfs {ramroot} tmpfs size={ramsize},mode=0700,uid=$(id -u {farmuser}),gid=$(id -g {farmuser}),nosuid,nodev 0 0 >>/etc/fstab; mountpoint -q {ramroot} || mount {ramroot}"
+wsl -d {distro} -u root -e sh -c "set -e; id -u {farmuser} >/dev/null 2>&1 || useradd --create-home --shell /bin/bash {farmuser}; pkill -u root -f '^{install}/' && sleep 2 || true; if mountpoint -q {ramroot} && ! findmnt -no OPTIONS {ramroot} | grep -qw uid=$(id -u {farmuser}); then umount -l {ramroot}; fi; mkdir -p {ramroot}; install -d -o {farmuser} -g {farmuser} -m 0700 {install}; chown -R {farmuser}:{farmuser} {install}; install -d -o {farmuser} -g {farmuser} -m 0755 {toolchains}; s={ramsize}; [ $s -gt 0 ] || s=$(( $(awk '/^MemTotal:/ {print $2}' {meminfo}) / 1024 - {runsmb} )); [ $s -ge {least} ] || s={least}; m=$(( $(awk '/^MemTotal:/ {print $2}' {meminfo}) / 1024 )); [ $s -le {least} ] || [ $s -le $m ] || { echo the set RAM root size of $s MB is more than the $m MB of memory WSL has, set a smaller one with lym peer ram-root >&2; exit 1; }; sed -i '\| {ramroot} |d' /etc/fstab; echo tmpfs {ramroot} tmpfs size=${s}m,mode=0700,uid=$(id -u {farmuser}),gid=$(id -g {farmuser}),nosuid,nodev 0 0 >>/etc/fstab; if mountpoint -q {ramroot}; then mount -o remount,size=${s}m {ramroot}; else mount {ramroot}; fi"
 if %errorlevel% neq 0 set failed=1
 
 rem 4. Remove what earlier setups left: every scheduled task whose action runs a {earlier},
@@ -136,7 +143,8 @@ if %errorlevel% neq 0 set failed=1
 
 rem 9. Record this run, only when no step failed, so a failed run leaves this script named as lacking.
 rem    The record's JSON is written with octal escapes, since a quote does not survive the batch line.
-if not defined failed wsl -d {distro} -u root -e sh -c "set -e; install -d -o root -g root -m 0755 {recorddir}; f=$(mktemp {recorddir}/.tmp-XXXXXX); printf '\173\042revision\042:{revision},\042port\042:\042{port}\042\175\n' >$f; chown root:root $f; chmod 0644 $f; mv -f $f {recorddir}/{recordfile}"
+rem    It holds the size in MB of the RAM root as mounted.
+if not defined failed wsl -d {distro} -u root -e sh -c "set -e; install -d -o root -g root -m 0755 {recorddir}; r=$(df -m --output=size {ramroot} | tail -n 1 | tr -d ' '); case $r in ''|*[!0-9]*) echo cannot read the size of {ramroot} >&2; exit 1;; esac; f=$(mktemp {recorddir}/.tmp-XXXXXX); printf '\173\042revision\042:{revision},\042port\042:\042{port}\042,\042ram_root_mb\042:%%s\175\n' $r >$f; chown root:root $f; chmod 0644 $f; mv -f $f {recorddir}/{recordfile}"
 if %errorlevel% neq 0 set failed=1
 
 if defined failed (echo Setup failed; see the messages above.) else (echo Ready: the task {task} holds WSL up and points port {port} at it at every logon.)
@@ -179,6 +187,14 @@ func renderWindowsSetupScript(dirs Dirs, steps RootSteps) string {
 			"if %errorlevel% equ 0 set hubs=1"
 	}
 	watch := strings.Join([]string{path.Join(netdirs.FarmInstallDir, netdirs.FarmServerName), farmVerb, FarmWatchMode}, " ")
+	// The script sizes a RAM root that follows WSL's memory itself, after step 1 may have changed that memory.
+	// Step 1 gives WSL the host's memory less Windows' reserve, and never under what the least such root needs.
+	override := "the memory WSL has, less what the test processes and the distribution's own processes take"
+	if steps.RAMRootMB > 0 {
+		override = strconv.FormatInt(steps.RAMRootMB, 10) + " MB, as the operator set it"
+	}
+	rootMB := RAMRootMB(0, steps.Slots, steps.RAMRootMB)
+	needMB := MemoryNeedMB(rootMB, steps.Slots)
 	script := strings.NewReplacer(
 		"{hubcheck}", hubCheck,
 		"{distro}", steps.Distro, "{user}", steps.User, "{farmuser}", netdirs.FarmUserName, "{port}", steps.Port,
@@ -186,7 +202,11 @@ func renderWindowsSetupScript(dirs Dirs, steps RootSteps) string {
 		"{keeperhold}", earlierKeeperHoldArgs, "{logon}", encodePowerShellCommand(logon),
 		"{watchtitle}", farmWatchTitle, "{watch}", watch,
 		"{install}", netdirs.FarmInstallDir, "{toolchains}", netdirs.FarmToolchainParent,
-		"{ramroot}", netdirs.FarmRAMRootDir, "{ramsize}", netdirs.FarmRAMRootSize,
+		"{ramroot}", netdirs.FarmRAMRootDir, "{ramsize}", strconv.FormatInt(steps.RAMRootMB, 10),
+		"{override}", override, "{least}", strconv.Itoa(FarmRAMRootLeastMB), "{runsmb}", strconv.FormatInt(runsMemoryMB(steps.Slots), 10),
+		"{rootmb}", strconv.FormatInt(rootMB, 10), "{slots}", strconv.Itoa(steps.Slots),
+		"{wslgb}", strconv.FormatInt((needMB+1023)/1024, 10), "{windowsreservemb}", strconv.Itoa(windowsReserveMB),
+		"{meminfo}", netdirs.MemInfoFile,
 		"{recorddir}", netdirs.FarmSetupRecordDir, "{recordfile}", netdirs.WindowsSetupRecordName,
 		"{revision}", strconv.Itoa(WindowsSetupRevision),
 		"{lym}", strings.ReplaceAll(dirs.Lym, "%", "%%"),

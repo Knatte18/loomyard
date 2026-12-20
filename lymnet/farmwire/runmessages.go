@@ -262,6 +262,10 @@ type QueueReport struct {
 	Refusal string `json:"refusal,omitempty"`
 	// Pool is the farm's whole slot count: the sum of the caps of the peers it approves, 0 from a farm of an earlier build.
 	Pool int `json:"pool,omitempty"`
+	// RAMRootMB and RAMRootFreeMB are the size and the free space in MB of the farm's RAM root, as read for this report.
+	// Both are 0 from a farm whose RAM root cannot be read, and from a farm of an earlier build.
+	RAMRootMB     int64 `json:"ram_root_mb,omitempty"`
+	RAMRootFreeMB int64 `json:"ram_root_free_mb,omitempty"`
 }
 
 // SocketMessage is the envelope of every message on the listener's unix socket.

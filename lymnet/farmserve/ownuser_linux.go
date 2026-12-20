@@ -155,9 +155,9 @@ func AwaitOwnUserIDs() (<-chan struct{}, error) {
 // A tmpfs covers the parent of the mount points, which needs no right to write there.
 // Bound below it are the install directory and the toolchain parent, which it creates under stateDir, and this lym.
 // A runner's identity cannot pass the operator's home, so it reaches each of them only there.
-// The RAM root, of ramSize, is mounted there too.
+// The RAM root, of ramRootMB MB, is mounted there too.
 // It returns an error wrapping ErrMachineProbe, naming what to check, for a mount the machine refuses.
-func MountOwnUser(stateDir, ramSize string) error {
+func MountOwnUser(stateDir string, ramRootMB int64) error {
 	binary, err := os.Stat("/proc/self/exe")
 	if err != nil {
 		return fmt.Errorf("farmserve: read this lym: %w", err)
@@ -195,7 +195,7 @@ func MountOwnUser(stateDir, ramSize string) error {
 		return fmt.Errorf("farmserve: make the RAM root: %w", err)
 	}
 	// Mounted whatever the mount table says, which still lists a host's tmpfs there under the one over the parent.
-	options = "size=" + ramSize + ",mode=0755"
+	options = fmt.Sprintf("size=%dm,mode=0755", ramRootMB)
 	if err := syscall.Mount(tmpfsType, netdirs.FarmRAMRootDir, tmpfsType, syscall.MS_NOSUID|syscall.MS_NODEV, options); err != nil {
 		return ownUserRefusal(fmt.Errorf("mount the RAM root: %w", err))
 	}

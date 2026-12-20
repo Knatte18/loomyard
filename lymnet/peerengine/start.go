@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -81,6 +82,8 @@ type RootStep struct {
 // The script installs the packages of every approved hub.
 // A recorded name that is no Debian package name is refused, and no script is written.
 // It writes the Windows script in WSL unless the recorded mode is own-user, which needs no farm user.
+// That script sizes the RAM root by the record's slots and set size.
+// While no peer is approved, this machine's thread count sizes the slots.
 // Run again over the same machine it changes nothing that already holds.
 func Start(dirs Dirs, request StartRequest) (StartResult, error) {
 	requested := ""
@@ -132,6 +135,7 @@ func Start(dirs Dirs, request StartRequest) (StartResult, error) {
 		result.Scripts, err = WriteRootSteps(dirs, RootSteps{
 			Port: record.SSHPort, FarmUser: request.FarmUser, WSL: windows, Distro: request.Distro, User: request.User,
 			Packages: packages, HubRecords: request.HubRecords, HubPathKey: request.HubPathKey,
+			Slots: RAMRootSlots(record, runtime.NumCPU()), RAMRootMB: record.RAMRootMB,
 		})
 		if err != nil {
 			return StartResult{}, err
@@ -153,6 +157,9 @@ func Start(dirs Dirs, request StartRequest) (StartResult, error) {
 // LackingRootSteps returns the root steps the machine still has to run, the Windows script first.
 // distro is the name of the WSL distribution, empty on a machine outside WSL, which has no Windows script.
 // The Windows script is lacking when its record is missing, below WindowsSetupRevision or names another port.
+// It is also lacking when the RAM root it mounted differs in size from the one the machine calls for now:
+// the machine's memory, the slots or the size the operator set changed since it ran.
+// While no size is set, a difference within a small tolerance does not count.
 // A machine in own-user mode never lacks it.
 // The peer setup script, on a machine in farm-user mode, is lacking on the same grounds.
 // It is also lacking when dpkg's status at Dirs.DpkgStatus lacks a base package or one of an approved hub.
@@ -165,7 +172,13 @@ func LackingRootSteps(dirs Dirs, record Record, distro string) ([]RootStep, erro
 	port, _ := record.SetupPort()
 	var lacking []RootStep
 	if distro != "" && record.Mode != ModeOwnUser {
-		if reason := staleSetupReason(setup.Windows, WindowsSetupRevision, port); reason != "" {
+		reason := staleSetupReason(setup.Windows, WindowsSetupRevision, port)
+		if reason == "" {
+			if reason, err = ramRootSizeReason(dirs, record, *setup.Windows); err != nil {
+				return nil, err
+			}
+		}
+		if reason != "" {
 			lacking = append(lacking, RootStep{
 				Name:    WindowsSetupStepName,
 				Command: "run as administrator: " + windowsHostPath(distro, dirs.WindowsSetupScriptPath()),
@@ -203,6 +216,27 @@ func staleSetupReason(recorded *SetupRecord, revision int, port string) string {
 		return fmt.Sprintf("it last set port %s and this machine's offers name port %s", recorded.Port, port)
 	}
 	return ""
+}
+
+// ramRootSizeReason returns why the RAM root the Windows script recorded is not the size the machine calls for.
+// It returns "" when the sizes match, and when no memory file is set.
+// A size that follows the machine's memory also matches within a small tolerance.
+func ramRootSizeReason(dirs Dirs, record Record, recorded SetupRecord) (string, error) {
+	if dirs.MemInfo == "" {
+		return "", nil
+	}
+	size, err := SizeRAMRoot(dirs, record, runtime.NumCPU())
+	if err != nil {
+		return "", err
+	}
+	tolerance := int64(ramRootSizeToleranceMB)
+	if size.OverrideMB > 0 {
+		tolerance = 0
+	}
+	if difference := recorded.RAMRootMB - size.MB; max(difference, -difference) <= tolerance {
+		return "", nil
+	}
+	return fmt.Sprintf("it last mounted a RAM root of %d MB and this machine calls for %d MB", recorded.RAMRootMB, size.MB), nil
 }
 
 // lackingPackagesReason returns why the packages named are lacking.

@@ -11,7 +11,15 @@
 // It also holds the switch that stops this machine taking new work and the serving mode.
 // It also holds the language rows kept off this machine, whose gates never run here for its own hubs or its peers'.
 // SetKeptOff keeps a row off or lets it run again, and the policy carries the same rows.
+// It also holds the size the operator set for the farm's RAM root, which SetRAMRoot sets or drops.
 // Ports are pinned from one range, lowest free first, distinct across every peer.
+//
+// The farm's RAM root is sized from the machine's memory, which MachineMemoryMB reads from /proc/meminfo.
+// The size is that memory less what the run slots' test processes and the machine's own processes take.
+// It is never under FarmRAMRootLeastMB.
+// A size the operator set stands in its place, never under that least size either.
+// The slots are the sum of the approved peers' caps, or DefaultSlots of the machine's threads while none is approved.
+// SizeRAMRoot applies those rules to a record, and MemoryNeedMB names the memory a root of a size needs beside its slots.
 //
 // An offer token carries the public facts a machine needs to approve another.
 // Those are its name, its public key for that peer, its SSH destination, the release key it trusts and its serving mode.
@@ -63,10 +71,14 @@
 // It makes the release share too, owned by the operator's user, which the peer service copies the machine's release into.
 // The Windows script serves a farm machine in WSL.
 // It creates the farm user and its directories, and installs no package.
+// It raises WSL's memory to the Windows host's memory less a reserve for Windows.
+// That target is never under what the least RAM root, or the one the operator set, needs beside the slots.
+// It sizes the RAM root from WSL's memory as it runs, writes its line in /etc/fstab and mounts it again at that size.
 // It registers the one logon task that holds WSL up and points the SSH and discovery ports at it.
 // It ends by taking up the farm user.
 // A script's last step writes its setup record under netdirs.FarmSetupRecordDir.
 // The peer setup record holds the script's revision, the boot it ran in and the SSH port it set.
+// The Windows script's record holds its revision, the SSH port it set and the size of the RAM root it mounted.
 // PeerSetupRevision and WindowsSetupRevision name the revisions, which rise only when a script itself changes.
 // A revoked peer's connection may still listen on its ports, so they stay parked in the record's revoked entries.
 // An entry is freed once the record's revision is KeysDropInRevision or later,
@@ -84,6 +96,8 @@
 // It then writes the root steps and syncs the policy, and names each root step the machine lacks.
 // An own-user machine has no farm user, so Start writes it no Windows script.
 // LackingRootSteps names the Windows script when its record is missing, below its revision or names another port.
+// It names it too when the RAM root it mounted differs in size from the one SizeRAMRoot gives now.
+// While no size is set, a difference within a small tolerance does not count.
 // It never names it in own-user mode.
 // In farm-user mode it names the peer setup script on the same grounds.
 // It names the peer setup script too when dpkg's status lacks a base package or one of an approved hub.

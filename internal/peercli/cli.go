@@ -341,6 +341,49 @@ Example:
 	slots.Flags().Bool(yesFlag, false, "answer the question yes; taken only from a shell outside any lym session")
 	peer.AddCommand(slots)
 
+	ramRoot := &cobra.Command{
+		Use:         "ram-root [<size-mb>]",
+		Short:       "show or set the size of the RAM root this machine's farm server keeps its runs' files in",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `ram-root shows the size of the RAM root this machine's farm server keeps its
+runs' files in, with the memory, run slots and set size it follows. The size is
+the machine's memory less what the slots' test processes and the machine's own
+processes take, and never under the least size; the slots are the sum of the
+approved peers' caps, or two per 16 hardware threads while no peer is approved.
+A size in MB sets the size in place of that, and auto drops the set size. A
+running own-user farm server mounts its RAM root again at the new size before
+its next grant. On a farm-user machine in WSL the Windows script mounts it: the
+verb names that script as lacking while its RAM root differs from a set size,
+or by more than 256 MB from the size the memory calls for, and lym peer start
+writes the script anew. An own-user machine in WSL gets no Windows script:
+WSL's memory, which .wslconfig memory sets and which defaults to half the
+host's, bounds the root, and a larger memory there grows it.
+
+It refuses a size under the least size. Except on a farm-user machine in WSL,
+it also refuses one above the machine's memory less what the slots' test
+processes and the machine's own processes take, though never the least size.
+On a farm-user machine in WSL the Windows script fails instead at a set size
+above the memory WSL has.
+
+Example:
+  lym peer ram-root
+  lym peer ram-root 32768
+  lym peer ram-root auto`,
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if clihelp.ShouldAbort(cmd.Context()) {
+				return nil
+			}
+			size := ""
+			if len(args) == 1 {
+				size = args[0]
+			}
+			clihelp.SetExit(cmd.Context(), runRAMRoot(cmd.OutOrStdout(), d, size))
+			return nil
+		},
+	}
+	peer.AddCommand(ramRoot)
+
 	join := &cobra.Command{
 		Use:         "join <machine>",
 		Short:       "name what this machine and another lack before the two can approve each other",

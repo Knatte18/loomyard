@@ -58,6 +58,8 @@ type rootGauge interface {
 	trimLive(since time.Time)
 	// freeMB returns the root's free space in MB.
 	freeMB() (int64, error)
+	// sizeMB returns the root's size in MB.
+	sizeMB() (int64, error)
 }
 
 // scheduler hands out the farm's slots to the runs of every caller, a higher priority first and then by arrival.
@@ -467,10 +469,14 @@ func (s *scheduler) weigh(measured measurement) admission {
 		return answer
 	}
 	free, err := s.root.freeMB()
+	var size int64
+	if err == nil {
+		size, err = s.root.sizeMB()
+	}
 	if err != nil {
 		return admission{refusal: noRootRefusal(err, s.ownUser)}
 	}
-	return busyAfterTrim(busyFacts{freeMB: free, ownUser: s.ownUser})
+	return busyAfterTrim(busyFacts{freeMB: free, sizeMB: size, ownUser: s.ownUser})
 }
 
 // noRootRefusal returns the refusal of a farm whose RAM root cannot be read, err saying why.
@@ -522,7 +528,8 @@ func (s *scheduler) watch() (<-chan struct{}, func()) {
 // With a peer it keeps the entries of callers whose key starts with `<peer>/`,
 // and its slot count is the farm's less the slots other peers' runs hold.
 // With an empty peer it returns the whole farm: every holder and request, and the farm's slot count.
-// The hold and the farm's pool are reported whatever the peer.
+// The hold, the farm's pool and the RAM root's size and free space are reported whatever the peer.
+// A RAM root that cannot be read reports neither its size nor its free space.
 func (s *scheduler) report(peer string) farmwire.QueueReport {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -550,5 +557,14 @@ func (s *scheduler) report(peer string) farmwire.QueueReport {
 	}
 	// A pool that shrank below the other peers' holdings leaves this peer none, never a negative count.
 	slots = max(slots, 0)
-	return farmwire.QueueReport{Slots: slots, Pool: s.slots, Holders: describe(s.holders), Queued: describe(s.queue), Hold: s.hold}
+	report := farmwire.QueueReport{Slots: slots, Pool: s.slots, Holders: describe(s.holders), Queued: describe(s.queue), Hold: s.hold}
+	free, err := s.root.freeMB()
+	var size int64
+	if err == nil {
+		size, err = s.root.sizeMB()
+	}
+	if err == nil {
+		report.RAMRootMB, report.RAMRootFreeMB = size, free
+	}
+	return report
 }
