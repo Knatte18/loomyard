@@ -1,12 +1,13 @@
 // cli_test.go drives `lym tender pause`, `status`, `resume` and `revive` through the cobra commands.
-// The commands run over a hubforge hub with one pair and no agents running;
-// the caller-rules test adds a beam and a member forked from it, a prime dobby's record of its piecers,
+// It also covers the catch-up's pause entries from run intents and the pair runner's pause geometry.
+// Each test is an ordered flow over one hubforge hub with one pair and no agents running;
+// a step either sets the live entries it reads or builds on the pause record the steps before it left.
+// The caller-rules flow adds a beam and a member forked from it, a prime dobby's record of its piecers,
 // and a hub that owns the test hub as a sandbox in the machine record of hubs.
-// The network gate installer runs over the same hub.
+// The network gate flow adds one hub anchored below its root.
 // The notice of a session a revive leaves stopped reaches an orch through creel's daemon, run in process.
 // The daemon delivers over the hub's own delivery, whose reed reads a recorded tmux.
-// No test but TestNewShuttlePair_TellsTheHubsPauseGeometry calls t.Parallel:
-// each sets the strand-name variable or reads the process-wide network gate.
+// No test calls t.Parallel: each sets the strand-name variable or reads the process-wide network gate.
 
 package tendercli
 
@@ -85,6 +86,38 @@ func liveEntries(t *testing.T, h *hubforge.Hub) (live, resumed []pauserecord.Ent
 	}
 	return record.Live, record.Resumed
 }
+
+// setLiveEntries replaces the live entries of the hub's pause record with entries.
+func setLiveEntries(t *testing.T, h *hubforge.Hub, entries ...pauserecord.Entry) {
+	t.Helper()
+	geometry, err := hubgeom.PauseGeometry(h.Location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pauserecord.Update(geometry.RecordPath, time.Now(), func(record *pauserecord.Record) error {
+		record.Live = entries
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// writeBattenRecord writes content as the batten record of slug on the hub's prime.
+func writeBattenRecord(t *testing.T, h *hubforge.Hub, slug, content string) {
+	t.Helper()
+	statusPath := shedrun.StatusFile(h.Location, slug)
+	if err := os.MkdirAll(filepath.Dir(statusPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(statusPath, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const (
+	pausedWithIntent = `{"state":"paused","current_producer":"Run-Shed","pause_intent":{"by":"orch","at":"2026-11-15T09:00:00Z"}}`
+	pausedNoIntent   = `{"state":"paused","current_producer":"Run-Shed"}`
+)
 
 func report(t *testing.T, env envelope.Envelope, key string) map[string]any {
 	t.Helper()
@@ -166,55 +199,61 @@ func (unlandedPair) SendConditioned(string, string, shuttleengine.SendCondition)
 	return false, fmt.Errorf("%w: the text stayed in the box"+shuttleengine.PaneTailLabel+"\npane text", shuttleengine.ErrSubmissionNotLanded)
 }
 
-func TestStatus_PrintsOutstandingFailedPushes(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Setenv(agentname.StrandNameEnv, "")
-	h := newHub(t)
-	pair := h.PairCodeWorktree(pairSlug)
-
-	none, code := verb(t, Command(), pair, "status")
-	if !none.OK || code != 0 {
-		t.Fatalf("status: ok=%v code=%d error=%q", none.OK, code, none.Error)
-	}
-	if rows, isArray := none.Raw["failed_pushes"].([]any); !isArray || len(rows) != 0 {
-		t.Errorf("failed_pushes with no record = %v; want an empty array", none.Raw["failed_pushes"])
-	}
-
-	record := fabriclayout.FailedPush{
-		Repo:     "code",
-		RepoPath: pair,
-		Branch:   "feature/x",
-		Class:    fabriclayout.PushFailureTransport,
-		Error:    "connection refused",
-	}
-	if err := fabricengine.RecordPushFailure(h.Location.HubPath, record, time.Now()); err != nil {
-		t.Fatalf("RecordPushFailure: %v", err)
-	}
-
-	withRecord, code := verb(t, Command(), pair, "status")
-	if !withRecord.OK || code != 0 {
-		t.Fatalf("status: ok=%v code=%d error=%q", withRecord.OK, code, withRecord.Error)
-	}
-	rows, _ := withRecord.Raw["failed_pushes"].([]any)
-	if len(rows) != 1 {
-		t.Fatalf("failed_pushes = %v; want the one record", withRecord.Raw["failed_pushes"])
-	}
-	row, _ := rows[0].(map[string]any)
-	for key, want := range map[string]any{"repo": "code", "branch": "feature/x", "class": "transport", "error": "connection refused", "count": float64(1)} {
-		if row[key] != want {
-			t.Errorf("failed_pushes row %s = %v; want %v", key, row[key], want)
-		}
-	}
-	if wayForward, _ := row["way_forward"].(string); !strings.Contains(wayForward, "lym fabric push") || !strings.Contains(wayForward, pair) {
-		t.Errorf("failed_pushes way_forward = %q; want the push step run in %s", wayForward, pair)
-	}
-}
-
 func TestPauseResumeAndRevive_WriteLiftRefuseAndTellOverTheHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Setenv(agentname.StrandNameEnv, "")
 	h := newHub(t)
 	prime := h.PrimeWorktree()
+	pairWorktree := h.PairCodeWorktree(pairSlug)
+
+	// A pair's runner reads the hub's pause record with no slug of its own,
+	// so each send judges its target by the target's strand name.
+	pairLocation, err := lymcwd.ResolveWorktree(pairWorktree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pairGeometry, err := hubgeom.PauseGeometry(pairLocation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shuttle, err := newShuttlePair(pairLocation)
+	if err != nil {
+		t.Fatalf("newShuttlePair() = %v", err)
+	}
+	if got, want := shuttle.runner.PauseGeometry(), (pauserecord.Geometry{RecordPath: pairGeometry.RecordPath}); got != want {
+		t.Errorf("runner PauseGeometry() = %+v; want %+v, the hub's record path with no slug", got, want)
+	}
+
+	// A pause of a slug whose entry stands answers already_paused and keeps the entry, and --hold gives it the reason.
+	seeded := pauserecord.Entry{Scope: pairSlug, Caller: agentname.External, PausedAt: time.Unix(1000, 0)}
+	setLiveEntries(t, h, seeded)
+	alreadyPaused, code := verb(t, Command(), prime, "pause", pairSlug)
+	if !alreadyPaused.OK || code != 0 || report(t, alreadyPaused, "pause")["already_paused"] != true {
+		t.Errorf("pause of an already paused slug: ok=%v code=%d raw=%v; want already_paused", alreadyPaused.OK, code, alreadyPaused.Raw)
+	}
+	if live, _ := liveEntries(t, h); len(live) != 1 || live[0].Caller != seeded.Caller || !live[0].PausedAt.Equal(seeded.PausedAt) {
+		t.Errorf("live entries = %+v; want the seeded entry unchanged", live)
+	}
+	held, code := verb(t, Command(), prime, "pause", pairSlug, "--hold", "waits on review")
+	if !held.OK || code != 0 {
+		t.Fatalf("pause --hold: ok=%v code=%d error=%q", held.OK, code, held.Error)
+	}
+	if live, _ := liveEntries(t, h); len(live) != 1 || live[0].HoldReason != "waits on review" {
+		t.Errorf("live entries after pause --hold = %+v; want the entry carrying the hold reason", live)
+	}
+
+	// lym's own pause of a pair writes one entry under the default caller, however often it runs.
+	setLiveEntries(t, h)
+	for range 2 {
+		if err := PausePair(h.Location, pairSlug, "origin moved the run's branch"); err != nil {
+			t.Fatalf("PausePair() error = %v", err)
+		}
+	}
+	if live, _ := liveEntries(t, h); len(live) != 1 || live[0].Scope != pairSlug || live[0].Caller != agentname.External ||
+		live[0].LymReason != "origin moved the run's branch" {
+		t.Errorf("live entries after PausePair = %+v; want one entry of the pair under the default caller, carrying the reason", live)
+	}
+	setLiveEntries(t, h)
 
 	first, code := verb(t, Command(), prime, "pause")
 	if !first.OK || code != 0 {
@@ -240,7 +279,7 @@ func TestPauseResumeAndRevive_WriteLiftRefuseAndTellOverTheHub(t *testing.T) {
 	}
 
 	liveBefore, _ := liveEntries(t, h)
-	status, code := verb(t, Command(), h.PairCodeWorktree(pairSlug), "status")
+	status, code := verb(t, Command(), pairWorktree, "status")
 	if !status.OK || code != 0 {
 		t.Fatalf("status: ok=%v error=%q", status.OK, status.Error)
 	}
@@ -291,7 +330,7 @@ func TestPauseResumeAndRevive_WriteLiftRefuseAndTellOverTheHub(t *testing.T) {
 	}
 
 	// A fresh resolution from another worktree still sees the entry on disk.
-	resumed, code := verb(t, Command(), h.PairCodeWorktree(pairSlug), "resume")
+	resumed, code := verb(t, Command(), pairWorktree, "resume")
 	if !resumed.OK || code != 0 {
 		t.Fatalf("resume: ok=%v error=%q", resumed.OK, resumed.Error)
 	}
@@ -343,13 +382,7 @@ func TestPauseResumeAndRevive_WriteLiftRefuseAndTellOverTheHub(t *testing.T) {
 	}
 
 	// A batten-paused run: the pause commits the intent on the prime's records side, and the resume commits it cleared.
-	statusPath := shedrun.StatusFile(h.Location, pairSlug)
-	if err := os.MkdirAll(filepath.Dir(statusPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(statusPath, []byte(`{"state":"paused","current_producer":"Run-Shed"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeBattenRecord(t, h, pairSlug, pausedNoIntent)
 	committedIntent := func() *shedengine.PauseIntent {
 		data, found, err := fabricengine.CommittedAnchoredFile(h.Location, shedrun.StatusRel(h.Location, pairSlug))
 		if err != nil || !found {
@@ -390,6 +423,34 @@ func TestPauseResumeAndRevive_WriteLiftRefuseAndTellOverTheHub(t *testing.T) {
 	if live, _ := liveEntries(t, h); len(live) != 0 {
 		t.Errorf("live entries after the resume = %+v; want the slug's entry lifted", live)
 	}
+
+	// The catch-up writes a pause entry for each given run whose batten record holds an intent and has no live entry.
+	// Its error names a run whose record does not read.
+	writeBattenRecord(t, h, "unreadable", "{not json")
+	writeBattenRecord(t, h, "with-intent", pausedWithIntent)
+	writeBattenRecord(t, h, "without-intent", pausedNoIntent)
+	writeBattenRecord(t, h, "already-paused", pausedWithIntent)
+	operatorEntry := pauserecord.Entry{Scope: "already-paused", Caller: "operator", PausedAt: time.Unix(1000, 0)}
+	setLiveEntries(t, h, operatorEntry)
+	err = PauseIntentEntries(h.Location, []string{"unreadable", "with-intent", "without-intent", "already-paused", "no-record"})
+	if err == nil || !strings.Contains(err.Error(), "unreadable") {
+		t.Errorf("PauseIntentEntries() error = %v; want one naming the run whose record does not read", err)
+	}
+	intentLive, _ := liveEntries(t, h)
+	byScope := map[string]pauserecord.Entry{}
+	for _, entry := range intentLive {
+		byScope[entry.Scope] = entry
+	}
+	if len(intentLive) != 2 {
+		t.Errorf("live entries after PauseIntentEntries = %+v; want the one written beside the seeded one", intentLive)
+	}
+	if entry, ok := byScope["with-intent"]; !ok || entry.Caller != agentname.External {
+		t.Errorf("entry of the run with an intent = %+v, %v; want one under the default caller", entry, ok)
+	}
+	if entry := byScope["already-paused"]; entry.Caller != operatorEntry.Caller || !entry.PausedAt.Equal(operatorEntry.PausedAt) {
+		t.Errorf("entry of the run with a live entry = %+v; want the seeded entry unchanged", entry)
+	}
+	setLiveEntries(t, h)
 
 	// Under a standing Bolt hold, a resume of a slug with an entry of its own replaces it with a bolt-hold entry.
 	// A second resume then refuses.
@@ -451,56 +512,41 @@ func TestPauseResumeAndRevive_WriteLiftRefuseAndTellOverTheHub(t *testing.T) {
 	if len(mails) != 1 || mails[0].From != wantFrom || mails[0].Subject != wantSubject {
 		t.Errorf("mail to the orch = %+v; want one from %s with subject %q", mails, wantFrom, wantSubject)
 	}
-}
 
-func TestPause_AnAlreadyPausedSlugAnswersAlreadyPausedAndKeepsItsEntry(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Setenv(agentname.StrandNameEnv, "")
-	h := newHub(t)
-	geometry, err := hubgeom.PauseGeometry(h.Location)
-	if err != nil {
-		t.Fatal(err)
+	// status lists each failed push the hub records, with the push step that clears it.
+	none, code := verb(t, Command(), pairWorktree, "status")
+	if !none.OK || code != 0 {
+		t.Fatalf("status: ok=%v code=%d error=%q", none.OK, code, none.Error)
 	}
-	seeded := pauserecord.Entry{Scope: pairSlug, Caller: agentname.External, PausedAt: time.Unix(1000, 0)}
-	if _, err := pauserecord.Update(geometry.RecordPath, time.Now(), func(record *pauserecord.Record) error {
-		record.Live = []pauserecord.Entry{seeded}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
+	if rows, isArray := none.Raw["failed_pushes"].([]any); !isArray || len(rows) != 0 {
+		t.Errorf("failed_pushes with no record = %v; want an empty array", none.Raw["failed_pushes"])
 	}
-
-	paused, code := verb(t, Command(), h.PrimeWorktree(), "pause", pairSlug)
-	if !paused.OK || code != 0 || report(t, paused, "pause")["already_paused"] != true {
-		t.Errorf("pause of an already paused slug: ok=%v code=%d raw=%v; want already_paused", paused.OK, code, paused.Raw)
+	failure := fabriclayout.FailedPush{
+		Repo:     "code",
+		RepoPath: pairWorktree,
+		Branch:   "feature/x",
+		Class:    fabriclayout.PushFailureTransport,
+		Error:    "connection refused",
 	}
-	if live, _ := liveEntries(t, h); len(live) != 1 || live[0].Caller != seeded.Caller || !live[0].PausedAt.Equal(seeded.PausedAt) {
-		t.Errorf("live entries = %+v; want the seeded entry unchanged", live)
+	if err := fabricengine.RecordPushFailure(h.Location.HubPath, failure, time.Now()); err != nil {
+		t.Fatalf("RecordPushFailure: %v", err)
 	}
-
-	held, code := verb(t, Command(), h.PrimeWorktree(), "pause", pairSlug, "--hold", "waits on review")
-	if !held.OK || code != 0 {
-		t.Fatalf("pause --hold: ok=%v code=%d error=%q", held.OK, code, held.Error)
+	withRecord, code := verb(t, Command(), pairWorktree, "status")
+	if !withRecord.OK || code != 0 {
+		t.Fatalf("status: ok=%v code=%d error=%q", withRecord.OK, code, withRecord.Error)
 	}
-	if live, _ := liveEntries(t, h); len(live) != 1 || live[0].HoldReason != "waits on review" {
-		t.Errorf("live entries after pause --hold = %+v; want the entry carrying the hold reason", live)
+	rows, _ := withRecord.Raw["failed_pushes"].([]any)
+	if len(rows) != 1 {
+		t.Fatalf("failed_pushes = %v; want the one record", withRecord.Raw["failed_pushes"])
 	}
-}
-
-func TestPausePair_PausesTheSlugOnceUnderTheDefaultCaller(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Setenv(agentname.StrandNameEnv, "")
-	h := newHub(t)
-
-	for range 2 {
-		if err := PausePair(h.Location, pairSlug, "origin moved the run's branch"); err != nil {
-			t.Fatalf("PausePair() error = %v", err)
+	row, _ := rows[0].(map[string]any)
+	for key, want := range map[string]any{"repo": "code", "branch": "feature/x", "class": "transport", "error": "connection refused", "count": float64(1)} {
+		if row[key] != want {
+			t.Errorf("failed_pushes row %s = %v; want %v", key, row[key], want)
 		}
 	}
-
-	live, _ := liveEntries(t, h)
-	if len(live) != 1 || live[0].Scope != pairSlug || live[0].Caller != agentname.External ||
-		live[0].LymReason != "origin moved the run's branch" {
-		t.Errorf("live entries = %+v; want one entry of the pair under the default caller, carrying the reason", live)
+	if wayForward, _ := row["way_forward"].(string); !strings.Contains(wayForward, "lym fabric push") || !strings.Contains(wayForward, pairWorktree) {
+		t.Errorf("failed_pushes way_forward = %q; want the push step run in %s", wayForward, pairWorktree)
 	}
 }
 
@@ -744,7 +790,7 @@ func TestInstallNetworkGate_TellsThePairsSlugAndInstallsNothingOutsideAHub(t *te
 	}
 
 	InstallNetworkGate(lymcwd.WithCwd(t.Context(), h.PairCodeWorktree(pairSlug)), nil, DetachedChild{}, false)
-	pauserecord.NetworkContext(context.Background(), "pair-probe")
+	_, pairProbeDone, _ := pauserecord.NetworkContext(context.Background(), "pair-probe")
 	geometry, err := hubgeom.PauseGeometry(h.Location)
 	if err != nil {
 		t.Fatal(err)
@@ -753,8 +799,10 @@ func TestInstallNetworkGate_TellsThePairsSlugAndInstallsNothingOutsideAHub(t *te
 	if err != nil || len(ops) != 1 || ops[0].Slug != pairSlug || ops[0].Op != "pair-probe" {
 		t.Errorf("operations under the hub's record = %+v, %v; want one marked with the pair's slug", ops, err)
 	}
+	pairProbeDone()
 
 	// A detached push child starts in the hub's board worktree and is told its slug.
+	// A row on the shared hub ends its probe, so the next row's record holds only its own.
 	boardTests := []struct {
 		name      string
 		anchor    string
@@ -766,11 +814,15 @@ func TestInstallNetworkGate_TellsThePairsSlugAndInstallsNothingOutsideAHub(t *te
 	}
 	for _, tt := range boardTests {
 		t.Run(tt.name, func(t *testing.T) {
-			hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: tt.anchor})
+			hub := h
+			if tt.anchor != "." {
+				hub = hubforge.CopyHub(t, hubforge.Shape{Anchor: tt.anchor})
+			}
 			slug := tt.pauseSlug
 			boardWorktree := fabriclayout.BoardDir(hub.Location.HubPath)
 			InstallNetworkGate(lymcwd.WithCwd(t.Context(), boardWorktree), &slug, DetachedChild{}, false)
-			pauserecord.NetworkContext(context.Background(), "board-probe")
+			_, probeDone, _ := pauserecord.NetworkContext(context.Background(), "board-probe")
+			t.Cleanup(probeDone)
 			geometry, err := hubgeom.PauseGeometry(hub.Location)
 			if err != nil {
 				t.Fatal(err)
@@ -784,15 +836,7 @@ func TestInstallNetworkGate_TellsThePairsSlugAndInstallsNothingOutsideAHub(t *te
 
 	// The process's kind decides what the installed gate reads as covering it:
 	// a run's own process is held, and an operator's verb passes every live entry.
-	setLive := func(t *testing.T, recordPath string, entries ...pauserecord.Entry) {
-		t.Helper()
-		if _, err := pauserecord.Update(recordPath, time.Now(), func(r *pauserecord.Record) error {
-			r.Live = entries
-			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
+	// Each row sets the hub's live entries it reads.
 	hubEntry := pauserecord.Entry{Scope: pauserecord.ScopeHub, Caller: "EXTERNAL", PausedAt: time.Now()}
 	pairEntry := pauserecord.Entry{Scope: pairSlug, Caller: "EXTERNAL", PausedAt: time.Now()}
 	boardDir := func(hub *hubforge.Hub) string { return fabriclayout.BoardDir(hub.Location.HubPath) }
@@ -827,13 +871,20 @@ func TestInstallNetworkGate_TellsThePairsSlugAndInstallsNothingOutsideAHub(t *te
 				mark = pauserecord.RunProcessMarked
 			}
 			t.Setenv(pauserecord.RunProcessEnv, mark)
-			hub := newHub(t)
-			geometry, err := hubgeom.PauseGeometry(hub.Location)
-			if err != nil {
+			setLiveEntries(t, h, tt.live...)
+			// The gate installed before the row's own reads the opposite of wantCovered,
+			// so an install that does nothing fails the row.
+			decoy := pauserecord.Geometry{RecordPath: filepath.Join(t.TempDir(), pauserecord.RecordFileName)}
+			if _, err := pauserecord.Update(decoy.RecordPath, time.Now(), func(record *pauserecord.Record) error {
+				if !tt.wantCovered {
+					record.Live = []pauserecord.Entry{hubEntry}
+				}
+				return nil
+			}); err != nil {
 				t.Fatal(err)
 			}
-			setLive(t, geometry.RecordPath, tt.live...)
-			InstallNetworkGate(lymcwd.WithCwd(t.Context(), tt.cwd(hub)), tt.pauseSlug, tt.child, tt.runCommand)
+			t.Cleanup(pauserecord.InstallGate(pauserecord.Gate{Geometry: decoy}))
+			InstallNetworkGate(lymcwd.WithCwd(t.Context(), tt.cwd(h)), tt.pauseSlug, tt.child, tt.runCommand)
 			if got := pauserecord.GateCovered(); got != tt.wantCovered {
 				t.Errorf("GateCovered() = %v; want %v", got, tt.wantCovered)
 			}
@@ -847,31 +898,4 @@ func TestInstallNetworkGate_TellsThePairsSlugAndInstallsNothingOutsideAHub(t *te
 // ptr returns a pointer to a copy of s.
 func ptr(s string) *string {
 	return &s
-}
-
-// TestNewShuttlePair_TellsTheHubsPauseGeometry pins that a pair's runner reads the hub's pause record.
-// The runner has no slug of its own, so each send judges its target by the target's strand name.
-// It sets no process-wide state, so it runs parallel beside the file's serial tests.
-func TestNewShuttlePair_TellsTheHubsPauseGeometry(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	h := newHub(t)
-	location, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(pairSlug))
-	if err != nil {
-		t.Fatal(err)
-	}
-	geometry, err := hubgeom.PauseGeometry(location)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	pair, err := newShuttlePair(location)
-	if err != nil {
-		t.Fatalf("newShuttlePair() = %v", err)
-	}
-
-	want := pauserecord.Geometry{RecordPath: geometry.RecordPath}
-	if got := pair.runner.PauseGeometry(); got != want {
-		t.Errorf("runner PauseGeometry() = %+v; want %+v, the hub's record path with no slug", got, want)
-	}
 }
