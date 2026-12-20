@@ -6,6 +6,7 @@
 // It refuses a session's start from a git checkout in a hub whose host git policy is missing or not approved.
 // It also resolves the tenter lym's own programs run a worktree's code inside.
 // Every start creates the hub directories a policy names read-only before tenter reads the policy.
+// Every start in a hub carries a label naming the hub, and the strand of a session's pane or the worktree of a code run.
 // The shuttle config's tenting switch turns the sessions' tenter and the code's tenter on alike.
 // At shim it starts neither: a session then starts outside tenter with lym's git shim alone.
 
@@ -95,6 +96,7 @@ func CodeRunConfinement(dirs configengine.Dirs, worktreeRoot, anchorPath string,
 // sessionOwner is the absolute path whose life bounds the empty directory a start inside a tent takes for the account's:
 // the temp root's sweep removes that directory once the path is gone.
 // home answers the user's home directory, which holds the hub's agent cache; nil takes the process's own.
+// The start's label names the hub and the worktree's directory, which in a task worktree is named by the run's slug.
 // It fails when a directory cannot be created, or the policy or a placeholder's value cannot be resolved.
 func AgentConfinement(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner string, account func() (tenting.Account, error), home func() (string, error)) (tenting.Confinement, error) {
 	if boltDir != "" {
@@ -114,7 +116,12 @@ func AgentConfinement(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwn
 			}
 		}
 	}
-	return tenting.ForAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner, account, home)
+	confinement, err := tenting.ForAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner, account, home)
+	if err != nil {
+		return tenting.Confinement{}, err
+	}
+	confinement.Label = tenting.StartLabel(boltDir, filepath.Base(worktreeRoot))
+	return confinement, nil
 }
 
 // loadTentingConfig loads the shuttle config under dirs for a read of the tenting switch.
@@ -593,6 +600,7 @@ const (
 // reviveLine answers RevivalWrap's rewrite of line in sh's dialect, and what the rewritten line starts.
 // It also answers whether the pane must run in a scope of its own.
 // That holds for a start inside tenter under a policy that holds a `git_check` section.
+// The start's label names the hub and the strand of the pane the line runs in.
 // cfg holds the switch's value, the Bolt checkout that holds the policy and the records worktree.
 // The session runs on the account account names, nil for none, with the variables reader's engine gives every start.
 // What its start makes under lym's temp root lasts as long as sessionOwner.
@@ -631,6 +639,7 @@ func reviveLine(sh shell.Shell, cfg Config, worktreeRoot, paneDir, sessionOwner,
 	if err != nil {
 		return "", revivalStartsNothing, false, markOperatorStep(fmt.Errorf("shuttle: resolve the tenter a revived session starts in: %w", err))
 	}
+	confinement.PaneStrand = true
 	guard, err := outsideTentGuards(cfg, worktreeRoot, tenterPath, seams)
 	if err != nil {
 		return "", revivalStartsNothing, false, err
@@ -806,6 +815,7 @@ func (r *Runner) checkSessionStart(tenterPath string, launch Launch, engine Engi
 // What its start makes under lym's temp root lasts as long as recordDir.
 // The temp root's sweep removes it once the run's record is gone.
 // The confinement marks the session, so a lym verb it runs knows it runs inside the tent.
+// Its label names the hub and the strand of the pane the session runs in.
 // It then makes a check start of tenter under it from the pane's working directory, probing guard from inside.
 // It answers the confinement and what the check reported.
 // A start tenter refuses, such as one on a config not approved, is an error matching tenting.ErrRefused.
@@ -824,6 +834,7 @@ func (r *Runner) checkTenterStart(tenterPath string, guard tentGuard, engine Eng
 		return tenting.Confinement{}, tenting.Check{}, markOperatorStep(fmt.Errorf("shuttle: resolve the tenter the session starts in: %w", err))
 	}
 	confinement.Session = true
+	confinement.PaneStrand = true
 	report, err := checkStart(confinement, r.paneCwd, guard, r.tenter, sessionStartRefused)
 	if err != nil {
 		return tenting.Confinement{}, tenting.Check{}, err

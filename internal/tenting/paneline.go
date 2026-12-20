@@ -31,6 +31,8 @@ func (c Confinement) Line(sh shell.Shell, line string) string {
 // A non-empty PathPrefix sets PATH there to that directory followed by another PATH.
 // That other PATH is OuterPath, or the outer shell's PATH when OuterPath is empty.
 // A non-empty ConfigDir is set for tenter alone.
+// A non-empty Label labels the start.
+// A PaneStrand start's label takes the strand name the line's shell holds in place of its run.
 // The zero Confinement returns line unchanged.
 func (c Confinement) LineWithEnv(sh shell.Shell, line string, env []string) string {
 	if c.Tenter == "" {
@@ -40,6 +42,7 @@ func (c Confinement) LineWithEnv(sh shell.Shell, line string, env []string) stri
 	for _, name := range slices.Sorted(maps.Keys(c.Values)) {
 		words = append(words, setFlag, sh.Quote(name+"="+c.Values[name]))
 	}
+	words = append(words, c.labelWords(sh)...)
 	words = append(words, "--")
 	if len(env) > 0 || c.Session || len(c.Env) > 0 || c.PathPrefix != "" {
 		words = append(words, sh.Quote(envProgram))
@@ -100,7 +103,7 @@ func ShimLine(sh shell.Shell, env map[string]string, shimDir, line string) strin
 // It also reports whether line opens with a wrap: a tenter start, or the shape ShimLine writes.
 // It reads the start in the shape Line writes in the POSIX dialect.
 // It also reads that shape without the Program verb, as a line stored when tenter was a program of its own holds it.
-// Any binary path, config directory and placeholders are read past.
+// Any binary path, config directory, placeholders and label are read past.
 // So are the quoted variables set or removed inside the confinement, a PATH that ends in the shell's own included.
 // A ShimLine shape's quoted variables are read past the same way.
 // A line that opens with none of these shapes comes back unchanged, with false.
@@ -153,6 +156,9 @@ func cutTenterStart(line string) (string, bool) {
 	setWord := " " + setFlag + " "
 	for ok && strings.HasPrefix(rest, setWord) {
 		rest, ok = skipQuoted(strings.TrimPrefix(rest, setWord), "")
+	}
+	if ok {
+		rest, ok = cutLabel(rest)
 	}
 	if ok {
 		rest, ok = strings.CutPrefix(rest, " -- ")

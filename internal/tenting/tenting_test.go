@@ -167,6 +167,14 @@ func TestConfinement_Line(t *testing.T) {
 			nil,
 			`'/opt/bin/lym' tenter run --set 'bolt=/h/checkout' --set 'worktree=/w/it'\''s' -- 'sh' -c 'claude'`,
 		},
+		{"LabelsTheStart", tenting.Confinement{Tenter: "/opt/bin/lym", Label: "hub/w"}, "claude", nil, `'/opt/bin/lym' tenter run --label 'hub/w' -- 'sh' -c 'claude'`},
+		{
+			"LabelsAPaneStartWithTheStrandItsShellHolds",
+			tenting.Confinement{Tenter: "/opt/bin/lym", Values: map[string]string{"bolt": "/h"}, Label: "hub/w", PaneStrand: true},
+			"claude",
+			nil,
+			`'/opt/bin/lym' tenter run --set 'bolt=/h' --label 'hub/'"${LYM_STRAND_NAME}" -- 'sh' -c 'claude'`,
+		},
 		{"MarksASessionInsideTenter", tenting.Confinement{Tenter: "/opt/bin/lym", Session: true}, "claude", nil, `'/opt/bin/lym' tenter run -- 'env' 'LYM_TENTED=1' 'sh' -c 'claude'`},
 		{
 			"MarksASessionBeforeItsEntries",
@@ -247,6 +255,12 @@ func TestUnwrap(t *testing.T) {
 			true,
 		},
 		{
+			"SkipsThePlaceholdersAndThePaneLabel",
+			`'/opt/bin/lym' tenter run --set 'bolt=/h' --label 'hub/'"${LYM_STRAND_NAME}" -- 'sh' -c 'claude'; exit`,
+			`claude; exit`,
+			true,
+		},
+		{
 			"ReadsPastTheVariablesSetInside",
 			`'/opt/bin/lym' tenter run --set 'worktree=/w' -- 'env' 'LYM_TENTED=1' 'GOFLAGS=-mod=mod' 'sh' -c 'claude'`,
 			"claude",
@@ -321,6 +335,13 @@ func TestConfinement_Argv(t *testing.T) {
 			nil,
 			"/opt/bin/lym",
 			[]string{"tenter", "run", "--set", "worktree=/w", "--", "/usr/bin/claude", "--continue"},
+		},
+		{
+			"LabelsTheStartWithTheLabelAsItStands",
+			tenting.Confinement{Tenter: "/opt/bin/lym", Values: map[string]string{"worktree": "/w"}, Label: "hub/w", PaneStrand: true},
+			nil,
+			"/opt/bin/lym",
+			[]string{"tenter", "run", "--set", "worktree=/w", "--label", "hub/w", "--", "/usr/bin/claude", "--continue"},
 		},
 		{
 			"MarksASession",

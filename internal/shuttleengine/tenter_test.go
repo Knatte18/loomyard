@@ -147,13 +147,13 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 	}
 	gitCheckLine := func(line string) func(string, string) string {
 		return func(worktree, codeStore string) string {
-			return "TENTER_CONFIG_DIR='" + gitCheckConfigDir + "' " + withAgentCacheSet(wrappedLine(line, launchVars(worktree, codeStore)))
+			return "TENTER_CONFIG_DIR='" + gitCheckConfigDir + "' " + withHubPaneFlags(wrappedLine(line, launchVars(worktree, codeStore)), gitCheckBolt)
 		}
 	}
 	// hubLine is the pane line of a session in the hub, whose worktree is known once its fixture exists.
 	hubLine := func(line string) func(string, string) string {
 		return func(worktree, codeStore string) string {
-			return "TENTER_CONFIG_DIR='" + configDir + "' '/opt/bin/lym' tenter run --set 'agent_cache=" + agentCacheToken + "' --set 'bolt=" + bolt + "' --set 'records=" + records + "' --set 'records_git_dir=" + recordsGitDir + "' --set 'worktree=" + worktree + "' -- 'env' 'LYM_TENTED=1' " + launchVars(worktree, codeStore) + "'sh' -c '" + line + "'"
+			return "TENTER_CONFIG_DIR='" + configDir + "' '/opt/bin/lym' tenter run --set 'agent_cache=" + agentCacheToken + "' --set 'bolt=" + bolt + "' --set 'records=" + records + "' --set 'records_git_dir=" + recordsGitDir + "' --set 'worktree=" + worktree + "' " + paneLabel(bolt) + "-- 'env' 'LYM_TENTED=1' " + launchVars(worktree, codeStore) + "'sh' -c '" + line + "'"
 		}
 	}
 	userStateDir := filepath.Join(os.Getenv("XDG_STATE_HOME"), "lym")
@@ -632,7 +632,7 @@ func TestRevivalLine(t *testing.T) {
 			inHub:  true,
 			tenter: tenter,
 			line:   "claude --resume s1",
-			want:   "TENTER_CONFIG_DIR='" + filepath.Join(bolt, lymdirs.TenterConfigDirName) + "' '/opt/bin/lym' tenter run --set 'agent_cache=" + agentCacheToken + "' --set 'records=" + records + "' -- 'env' " + tentVars(paneDir, codeStore) + "'sh' -c 'claude --resume s1'",
+			want:   "TENTER_CONFIG_DIR='" + filepath.Join(bolt, lymdirs.TenterConfigDirName) + "' '/opt/bin/lym' tenter run --set 'agent_cache=" + agentCacheToken + "' --set 'records=" + records + "' " + paneLabel(bolt) + "-- 'env' " + tentVars(paneDir, codeStore) + "'sh' -c 'claude --resume s1'",
 		},
 		{
 			name:              "AGitCheckPolicyRequiresThePanesScopeWhateverTheStrandLaunchedUnder",
@@ -640,7 +640,7 @@ func TestRevivalLine(t *testing.T) {
 			gitCheck:          true,
 			tenter:            tenter,
 			line:              "claude --resume s1",
-			want:              "TENTER_CONFIG_DIR='" + filepath.Join(gitCheckBolt, lymdirs.TenterConfigDirName) + "' " + withAgentCacheSet(rewrapped("claude --resume s1")),
+			want:              "TENTER_CONFIG_DIR='" + filepath.Join(gitCheckBolt, lymdirs.TenterConfigDirName) + "' " + withHubPaneFlags(rewrapped("claude --resume s1"), gitCheckBolt),
 			wantScopeRequired: true,
 		},
 		{name: "SwitchOffRunsTheLineWithoutItsWrap", tenter: tenter, line: wrapped, want: "claude --resume s1"},
@@ -1044,7 +1044,12 @@ func TestTentAccount(t *testing.T) {
 				if linkedDir != "" {
 					vars = strings.Replace(vars, "/usr/bin'", linkedDir+":/usr/bin'", 1)
 				}
-				want = "TENTER_CONFIG_DIR='" + filepath.Join(bolt, lymdirs.TenterConfigDirName) + "' '/opt/bin/lym' tenter run" + set + " -- " + tt.wantEnv + " " + vars + "'sh' -c '" + inner[tt.start] + "'"
+				// A code run's label names its worktree, where a session's pane names its strand.
+				label := paneLabel(bolt)
+				if tt.start == codeRun {
+					label = "--label '" + filepath.Base(filepath.Dir(bolt)) + "/" + filepath.Base(worktree) + "' "
+				}
+				want = "TENTER_CONFIG_DIR='" + filepath.Join(bolt, lymdirs.TenterConfigDirName) + "' '/opt/bin/lym' tenter run" + set + " " + label + "-- " + tt.wantEnv + " " + vars + "'sh' -c '" + inner[tt.start] + "'"
 			}
 			if want = fillAgentCache(t, seams, want); got != want {
 				t.Errorf("%s start line = %q; want %q", tt.start, got, want)
@@ -1126,9 +1131,16 @@ const cacheOnly = "placeholders:\n  agent_cache: {kind: dir}\n"
 // agentCacheToken stands in an expected pane line for the agent cache, which is known once the start has made it.
 const agentCacheToken = "{agent_cache}"
 
-// withAgentCacheSet gives a tenter line with no placeholder values the agent cache's value.
-func withAgentCacheSet(line string) string {
-	return strings.Replace(line, " -- ", " --set 'agent_cache="+agentCacheToken+"' -- ", 1)
+// withHubPaneFlags gives a tenter line with no placeholder values and no label the agent cache's value.
+// It also gives the line the label of a pane in the hub whose Bolt checkout is bolt.
+func withHubPaneFlags(line, bolt string) string {
+	return strings.Replace(line, " -- ", " --set 'agent_cache="+agentCacheToken+"' "+paneLabel(bolt)+"-- ", 1)
+}
+
+// paneLabel returns the label flag, followed by a space, of a pane line in the hub whose Bolt checkout is bolt.
+// The label names the hub's directory and the strand name the pane's shell holds.
+func paneLabel(bolt string) string {
+	return `--label '` + filepath.Base(filepath.Dir(bolt)) + `/'"${LYM_STRAND_NAME}" `
 }
 
 // fillAgentCache returns line with agentCacheToken replaced by the agent cache under seams' home.

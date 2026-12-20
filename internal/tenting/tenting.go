@@ -23,6 +23,7 @@
 // No grant reaches that file.
 // It fingerprints a config directory's content, so a change to the policy can be told from the last one seen.
 // It reads the path of the events file the policy's proxy appends to.
+// It forms the label tenter writes into each proxy event of a hub's start, and reads such a label back.
 // It names the keys where a hub's approved policy differs from the agent policy the binary ships.
 // It also answers that shipped policy checked.
 // It drops the line tenter prints at every start for a read-only path the policy expects may be absent.
@@ -208,6 +209,14 @@ type Confinement struct {
 	// tenter then runs the program in a child cgroup of its own cgroup, which it freezes and kills,
 	// so the start needs a cgroup it may make children in.
 	GitCheck bool
+	// Label names the start in each of its proxy events, as StartLabel forms it; empty gives the start no label.
+	Label string
+	// PaneStrand marks a start that runs a strand's pane line, whose strand name is formed only once the pane exists.
+	// A line's label then names the hub of Label.
+	// In place of its run it names the strand the line's shell holds in agentname.StrandNameEnv.
+	// The pane exports that name before the line runs.
+	// Argv ignores it, since an argument list has no shell to expand the name.
+	PaneStrand bool
 	// checkLimit bounds a check start and the wait for the probe's lock; zero takes checkTimeout.
 	checkLimit time.Duration
 	// envKeep is the policy's env.keep, read for a host git child alone.
@@ -629,10 +638,14 @@ func eventsPath(configDir string, home func() (string, error)) (string, error) {
 }
 
 // runArgs returns Program, `run` and a `--set <name>=<value>` pair for each of c's Values, in name order.
+// A non-empty Label follows as `--label <label>`.
 func (c Confinement) runArgs() []string {
 	args := []string{Program, "run"}
 	for _, name := range slices.Sorted(maps.Keys(c.Values)) {
 		args = append(args, setFlag, name+"="+c.Values[name])
+	}
+	if c.Label != "" {
+		args = append(args, labelFlag, c.Label)
 	}
 	return args
 }
