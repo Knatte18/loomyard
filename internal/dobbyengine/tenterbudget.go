@@ -185,7 +185,7 @@ type budgetSource struct {
 // foreign reports whether event is of a start whose label names a hub other than the reading one.
 func (s budgetSource) foreign(event tenterEvent) bool {
 	hub, _, labelled := tenting.ParseStartLabel(event.Label)
-	return labelled && hub != s.hub
+	return labelled && hub != tenting.LabelText(s.hub)
 }
 
 // alertDestination sends dest each budget event past its cursor in data, the events file's bytes from offset start on.

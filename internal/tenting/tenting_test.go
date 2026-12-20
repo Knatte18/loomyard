@@ -175,6 +175,13 @@ func TestConfinement_Line(t *testing.T) {
 			nil,
 			`'/opt/bin/lym' tenter run --set 'bolt=/h' --label 'hub/'"${LYM_STRAND_NAME}" -- 'sh' -c 'claude'`,
 		},
+		{
+			"LabelsAPaneStartOfALongHubNameWithoutItsStrand",
+			tenting.Confinement{Tenter: "/opt/bin/lym", Label: strings.Repeat("h", 128) + "/w", PaneStrand: true},
+			"claude",
+			nil,
+			`'/opt/bin/lym' tenter run --label '` + strings.Repeat("h", 128) + `/w' -- 'sh' -c 'claude'`,
+		},
 		{"MarksASessionInsideTenter", tenting.Confinement{Tenter: "/opt/bin/lym", Session: true}, "claude", nil, `'/opt/bin/lym' tenter run -- 'env' 'LYM_TENTED=1' 'sh' -c 'claude'`},
 		{
 			"MarksASessionBeforeItsEntries",

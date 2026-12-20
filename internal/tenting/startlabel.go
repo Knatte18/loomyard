@@ -35,16 +35,22 @@ func StartLabel(boltDir, run string) string {
 		return ""
 	}
 	hub := strings.TrimSuffix(filepath.Base(filepath.Dir(boltDir)), fabriclayout.HubSuffix)
-	label := strings.ToValidUTF8(strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return -1
-		}
-		return r
-	}, hub+startLabelSeparator+run), "")
+	label := LabelText(hub + startLabelSeparator + run)
 	if len(label) <= maxStartLabelBytes {
 		return label
 	}
 	return strings.ToValidUTF8(label[:maxStartLabelBytes], "")
+}
+
+// LabelText answers text as a start's label holds it: valid UTF-8 without control characters.
+// A reader of a label compares a name it holds in this form.
+func LabelText(text string) string {
+	return strings.ToValidUTF8(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, text), "")
 }
 
 // ParseStartLabel answers the hub and the run or strand that label, a start's label in tenter's events, names.
@@ -58,14 +64,16 @@ func ParseStartLabel(label string) (hub, run string, ok bool) {
 // labelWords returns the flag and value, in sh's dialect, that give a start under c its label; nil when c has no Label.
 // A PaneStrand start's value names the hub of Label.
 // In place of its run it names the strand the line's shell expands from agentname.StrandNameEnv.
+// The shell expands that name uncut, and a strand name has no maximum length,
+// so a hub name that takes more than half of tenter's byte limit gets Label as it stands.
 func (c Confinement) labelWords(sh shell.Shell) []string {
 	if c.Label == "" {
 		return nil
 	}
-	if !c.PaneStrand {
+	hub, _, _ := ParseStartLabel(c.Label)
+	if !c.PaneStrand || len(hub)+len(startLabelSeparator) > maxStartLabelBytes/2 {
 		return []string{labelFlag, sh.Quote(c.Label)}
 	}
-	hub, _, _ := ParseStartLabel(c.Label)
 	return []string{labelFlag, sh.Quote(hub+startLabelSeparator) + sh.EnvRef(agentname.StrandNameEnv)}
 }
 
