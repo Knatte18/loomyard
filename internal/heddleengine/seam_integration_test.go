@@ -1,6 +1,7 @@
-// seam_integration_test.go proves what the worktree seam, installed in fabric, does for a pull and a clone.
-// It renders what a pull takes in and the prime a clone makes, and it ignores a Bolt pull.
-// It installs the process-wide seam, so it runs without t.Parallel.
+// seam_integration_test.go proves what a render and the worktree seam, installed in fabric, do in a real hub.
+// One flow renders an anchored prime by hand and then clones the hub, the seam rendering the new prime.
+// The other renders what a pull takes in, ignores a Bolt pull and renders an unanchored prime by hand.
+// Both install the process-wide seam, so they run without t.Parallel.
 
 package heddleengine_test
 
@@ -22,8 +23,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// renderedFiles are the files a render with every target writes at a prime's anchor.
+var renderedFiles = []string{"CLAUDE.local.md", "AGENTS.override.md", heddleengine.ClaudeSettingsFile, heddleengine.BoardPolicySkillFile}
+
 // pushHeddleFile commits a heddle.json holding store to the branch of the hub's Bolt checkout on the records remote.
-// It commits through a clone of its own.
+// It commits through a clone of its own, as a heddle write on another machine does.
 func pushHeddleFile(t *testing.T, hub *hubforge.Hub, store heddleengine.Store) {
 	t.Helper()
 	branch := gitkit.CurrentBranch(t, hub.BoardDir())
@@ -68,42 +72,92 @@ func stripExcludeLines(t *testing.T, worktree string, paths []string) {
 	}
 }
 
-// TestCloneAndWire_RendersThePrimeThroughTheHeddleSeam clones a hub with the heddle seam installed.
-// It expects the new prime's CLAUDE.local.md rendered, with no seam warning.
-func TestCloneAndWire_RendersThePrimeThroughTheHeddleSeam(t *testing.T) {
-	tiergate.Require(t, 1)
-	hub := hubforge.NewHub(t, ".")
-	t.Cleanup(fabricengine.InstallWorktreeSeam(heddleengine.Seam{}))
-	container := t.TempDir()
+// requireRenderAtPrime renders every file target into the hub's prime with the event fabricengine builds.
+// It fails unless every file lands at the prime's anchor with no warning.
+// It also fails when a file lands at the worktree's root while the two differ, or git sees an untracked file.
+func requireRenderAtPrime(t *testing.T, hub *hubforge.Hub) {
+	t.Helper()
+	event, err := fabricengine.EventFor(hub.Location, nil)
+	if err != nil {
+		t.Fatalf("EventFor() = %v", err)
+	}
+	report, err := heddleengine.Renderer{}.Render(heddleengine.RenderRequest{
+		Anchor: event.Anchor, ScratchDir: event.ScratchDir, BoltDir: event.BoltDir, Excluded: event.Excluded,
+	})
+	if err != nil {
+		t.Fatalf("Render() = %v", err)
+	}
+	if !slices.Equal(report.Written, renderedFiles) || len(report.Warnings) != 0 {
+		t.Errorf("Render() report = %+v; want %v written and no warnings", report, renderedFiles)
+	}
+	for _, name := range renderedFiles {
+		if _, err := os.Stat(filepath.Join(hub.Location.AnchorPath(), filepath.FromSlash(name))); err != nil {
+			t.Errorf("%s was not rendered at the anchor: %v", name, err)
+		}
+		if hub.Anchor != "." {
+			if _, err := os.Stat(filepath.Join(hub.PrimeWorktree(), filepath.FromSlash(name))); err == nil {
+				t.Errorf("%s was rendered at the worktree's root", name)
+			}
+		}
+	}
+	if status := gitkit.Git(t, hub.PrimeWorktree(), "status", "--porcelain", "--untracked-files=all"); status != "" {
+		t.Errorf("git status in the prime = %q; want it empty", status)
+	}
+}
 
-	var out bytes.Buffer
-	args := []string{"clone", "--shortname", hubforge.TestShortname, filepath.ToSlash(hub.RecordsBare), filepath.ToSlash(hub.CodeBare)}
-	if code := clihelp.ExecuteIn(fabriccli.Command(), container, &out, args); code != 0 {
-		t.Fatalf("fabric clone exit code = %d; output: %s", code, out.String())
+// TestAnchoredHub_RenderAndClone drives one anchored hub through a render by hand and a clone of its remotes.
+// The render writes every file target at the prime's anchor.
+// The clone, with the heddle seam installed, renders the new prime's CLAUDE.local.md with no seam warning.
+func TestAnchoredHub_RenderAndClone(t *testing.T) {
+	tiergate.Require(t, 1)
+	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend"})
+
+	if !t.Run("RenderWritesAtTheAnchorAndLeavesNoUntrackedFile", func(t *testing.T) {
+		store := heddleengine.Store{Entries: []heddleengine.Entry{
+			{Slug: "claude", Text: "claude text", Order: 1, Targets: []string{"claude-file"}},
+			{Slug: "codex", Text: "codex text", Order: 2, Targets: []string{"codex-file"}},
+		}}
+		if err := heddleengine.Save(hub.BoardDir(), store); err != nil {
+			t.Fatal(err)
+		}
+		requireRenderAtPrime(t, hub)
+	}) {
+		return
 	}
-	var envelope struct {
-		Hub         string `json:"hub"`
-		SeamWarning string `json:"seam_warning"`
-	}
-	if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
-		t.Fatalf("fabric clone output = %s; want a JSON envelope: %v", out.String(), err)
-	}
-	hubforge.RegisterTeardown(t, envelope.Hub)
-	if envelope.SeamWarning != "" {
-		t.Errorf("seam_warning = %q; want none", envelope.SeamWarning)
-	}
-	rendered, err := os.ReadFile(filepath.Join(envelope.Hub, hub.Location.WorktreeName, "CLAUDE.local.md"))
-	if err != nil || !strings.HasPrefix(string(rendered), heddleengine.Marker) {
-		t.Errorf("prime CLAUDE.local.md = %q, %v; want a file rendered by heddle", rendered, err)
-	}
+
+	t.Run("CloneRendersThePrimeThroughTheHeddleSeam", func(t *testing.T) {
+		t.Cleanup(fabricengine.InstallWorktreeSeam(heddleengine.Seam{}))
+		container := t.TempDir()
+		var out bytes.Buffer
+		args := []string{"clone", "--shortname", hubforge.TestShortname, filepath.ToSlash(hub.RecordsBare), filepath.ToSlash(hub.CodeBare)}
+		if code := clihelp.ExecuteIn(fabriccli.Command(), container, &out, args); code != 0 {
+			t.Fatalf("fabric clone exit code = %d; output: %s", code, out.String())
+		}
+		var envelope struct {
+			Hub         string `json:"hub"`
+			Anchor      string `json:"anchor"`
+			SeamWarning string `json:"seam_warning"`
+		}
+		if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
+			t.Fatalf("fabric clone output = %s; want a JSON envelope: %v", out.String(), err)
+		}
+		hubforge.RegisterTeardown(t, envelope.Hub)
+		if envelope.SeamWarning != "" {
+			t.Errorf("seam_warning = %q; want none", envelope.SeamWarning)
+		}
+		rendered, err := os.ReadFile(filepath.Join(envelope.Hub, hub.Location.WorktreeName, filepath.FromSlash(envelope.Anchor), "CLAUDE.local.md"))
+		if err != nil || !strings.HasPrefix(string(rendered), heddleengine.Marker) {
+			t.Errorf("prime CLAUDE.local.md = %q, %v; want a file rendered by heddle", rendered, err)
+		}
+	})
 }
 
 // TestSeam_PullTakeIn pulls a commit that changes AGENTS.md into a hub whose Bolt checkout holds a codex-file entry.
 // It expects the render to follow the take-in and a Bolt pull to render nothing.
+// A render by hand then writes every file target at the unanchored prime.
 func TestSeam_PullTakeIn(t *testing.T) {
 	tiergate.Require(t, 1)
 	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	second := hubforge.CloneSecond(t, hub)
 	entry := func(text string) heddleengine.Store {
 		return heddleengine.Store{Entries: []heddleengine.Entry{{Slug: "codex", Text: text, Order: 1, Targets: []string{"codex-file"}}}}
 	}
@@ -113,8 +167,11 @@ func TestSeam_PullTakeIn(t *testing.T) {
 
 	excluded := []string{"CLAUDE.local.md", "AGENTS.override.md", ".heddle", heddleengine.ClaudeSettingsFile}
 	stripExcludeLines(t, hub.PrimeWorktree(), excluded)
-	gitkit.CommitFile(t, second.PrimeWorktree(), "AGENTS.md", "new rules\n", "change AGENTS.md")
-	gitkit.Git(t, second.PrimeWorktree(), "push", "origin", "HEAD")
+	// A plain clone of the code remote stands for another machine's push.
+	other := filepath.Join(t.TempDir(), "code-clone")
+	gitkit.Git(t, filepath.Dir(other), "clone", "--branch", gitkit.CurrentBranch(t, hub.PrimeWorktree()), hub.CodeBare, other)
+	gitkit.CommitFile(t, other, "AGENTS.md", "new rules\n", "change AGENTS.md")
+	gitkit.Git(t, other, "push", "origin", "HEAD")
 
 	if _, err := hubforge.OpenFabric(t, hub).Pull(fabricengine.SyncOptions{}); err != nil {
 		t.Fatalf("Pull() = %v", err)
@@ -146,7 +203,7 @@ func TestSeam_PullTakeIn(t *testing.T) {
 		t.Errorf("git status in the prime = %q; want it empty", status)
 	}
 
-	pushHeddleFile(t, second, entry("changed text"))
+	pushHeddleFile(t, hub, entry("changed text"))
 	pullBolt(t, hub)
 	after, err := os.ReadFile(overridePath)
 	if err != nil {
@@ -155,4 +212,6 @@ func TestSeam_PullTakeIn(t *testing.T) {
 	if string(after) != string(rendered) {
 		t.Errorf("AGENTS.override.md after a Bolt pull = %q; want it unchanged", after)
 	}
+
+	requireRenderAtPrime(t, hub)
 }

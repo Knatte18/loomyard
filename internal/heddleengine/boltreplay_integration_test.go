@@ -1,5 +1,5 @@
 // boltreplay_integration_test.go drives a Bolt pull whose local heddle.json commits are re-applied by entry.
-// Its hubs are hubforge hubs, and the other machine writes on the hub's records origin.
+// Its hub is a hubforge hub, and the other machine writes on the hub's records origin.
 
 package heddleengine_test
 
@@ -81,26 +81,21 @@ func originStoreCommit(t *testing.T, hub *hubforge.Hub, texts map[string]string)
 }
 
 // TestBoltReplayOfHeddleEntries pins what heddle's replayer makes a Bolt pull do with local heddle.json commits.
-// It is not parallel: one of its subtests captures the process logger.
+// Its steps run in order on one hub, each starting from a store both sides share; a failed step ends the flow.
+// It is not parallel: its second step captures the process logger.
 func TestBoltReplayOfHeddleEntries(t *testing.T) {
 	tiergate.Require(t, 1)
 	// A replay by entry reads the run ledger, which is the board's.
 	boardkit.InstallReplay(t)
 	t.Cleanup(fabricengine.RegisterBoltReplayer(heddleengine.Replayer{}))
 
-	// sharedBase is a hub whose two sides share a store of texts.
-	sharedBase := func(t *testing.T, texts map[string]string) *hubforge.Hub {
-		t.Helper()
-		hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		commitStore(t, hub.BoardDir(), texts, "base store")
-		gitkit.Git(t, hub.BoardDir(), "push", "origin", gitkit.CurrentBranch(t, hub.BoardDir()))
-		return hub
-	}
+	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	board := hub.BoardDir()
+	branch := gitkit.CurrentBranch(t, board)
+	commitStore(t, board, map[string]string{"x": "X", "y": "Y"}, "base store")
+	gitkit.Git(t, board, "push", "origin", branch)
 
-	t.Run("EntriesChangedOnEachSideReplayByEntryWithNoConflict", func(t *testing.T) {
-		t.Parallel()
-		hub := sharedBase(t, map[string]string{"x": "X", "y": "Y"})
-		board := hub.BoardDir()
+	if !t.Run("EntriesChangedOnEachSideReplayByEntryWithNoConflict", func(t *testing.T) {
 		commitStore(t, board, map[string]string{"x": "X local", "y": "Y"}, "edit x")
 		upstream := originStoreCommit(t, hub, map[string]string{"x": "X", "y": "Y origin"})
 
@@ -118,15 +113,16 @@ func TestBoltReplayOfHeddleEntries(t *testing.T) {
 		if status := gitkit.GitStatusPorcelain(t, board); strings.TrimSpace(status) != "" {
 			t.Errorf("board status = %q; want a clean tree", status)
 		}
-	})
+		// The next step starts from a store both sides share again.
+		gitkit.Git(t, board, "push", "origin", branch)
+	}) {
+		return
+	}
 
 	t.Run("AFieldChangedOnBothSidesKeepsOriginsValueAndTagsTheOriginalUnderTheReplayer", func(t *testing.T) {
-		// Not parallel: it captures the process logger.
 		logs := logcapture.Capture(t)
-		hub := sharedBase(t, map[string]string{"x": "X"})
-		board := hub.BoardDir()
-		local := commitStore(t, board, map[string]string{"x": "X local"}, "edit x locally")
-		upstream := originStoreCommit(t, hub, map[string]string{"x": "X origin"})
+		local := commitStore(t, board, map[string]string{"x": "X local again", "y": "Y origin"}, "edit x locally")
+		upstream := originStoreCommit(t, hub, map[string]string{"x": "X origin", "y": "Y origin"})
 
 		pullBolt(t, hub)
 
