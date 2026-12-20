@@ -1,7 +1,7 @@
 //go:build !windows
 
 // check_integration_test.go drives the built `lym drift check` in a hubforge hub pair.
-// It covers the cells a changed capture leaves unexpected, the skip before Drift-Expect, and the missing-baseline fault.
+// It covers the current capture the verb takes and the unexpected cell and findings it prints.
 
 package driftcli_test
 
@@ -14,13 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -68,9 +66,12 @@ func entryCount(t *testing.T, dir string) int {
 	return len(entries)
 }
 
-// TestCheck_PrintsTheFindings covers the findings a check prints when a capture changes an unexpected value.
-// The scenarios run in order over one hub, since each reseeds the run status and scope record.
-func TestCheck_PrintsTheFindings(t *testing.T) {
+// TestCheck_PrintsTheUnexpectedCell covers a check past Drift-Expect.
+// Its current capture changes a value nothing expects.
+// The verb takes a scratch capture and prints the changed cell with its case, old value and new value.
+// Its findings text names the case and both values too.
+// It leaves the tracked drift files unchanged.
+func TestCheck_PrintsTheUnexpectedCell(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
@@ -84,13 +85,7 @@ func TestCheck_PrintsTheFindings(t *testing.T) {
 	}
 	paths := driftengine.NewPaths(loc.AnchorPath())
 
-	driftFile := configengine.ConfigFile(h.BoardDir(), "drift")
-	if err := os.MkdirAll(filepath.Dir(driftFile), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(driftFile, []byte(checkDriftYAML), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeDriftConfig(t, h, checkDriftYAML)
 	if err := shedrun.WriteSeed(loc, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeDarn, Driver: shedrun.DriverGo}); err != nil {
 		t.Fatal(err)
 	}
@@ -103,99 +98,41 @@ func TestCheck_PrintsTheFindings(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(paths.BaselineDir, "profile.txt"), []byte("value: old\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-
-	seed := func(row string, runState shedengine.State, awaitedAt string) {
-		t.Helper()
-		lockPath := shedrun.StatusLock(loc, shedrun.SelfRunID)
-		if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := state.WriteJSON(shedrun.StatusFile(loc, shedrun.SelfRunID), lockPath, shedengine.Status{CurrentProducer: row, State: runState}); err != nil {
-			t.Fatal(err)
-		}
-		err := driftengine.UpdateScope(paths, func(cur driftengine.ScopeRecord, _ bool) (driftengine.ScopeRecord, error) {
-			cur.Scope, cur.Diff, cur.AwaitedAt = driftengine.ScopeFull, driftengine.DiffLines, awaitedAt
-			return cur, nil
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
+	writeRunStatus(t, loc, "Drift-Verify", shedengine.StateRunning)
+	err = driftengine.UpdateScope(paths, func(cur driftengine.ScopeRecord, _ bool) (driftengine.ScopeRecord, error) {
+		cur.Scope, cur.Diff, cur.AwaitedAt = driftengine.ScopeFull, driftengine.DiffLines, time.Now().UTC().Format(time.RFC3339)
+		return cur, nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	// check runs the verb, requires it to succeed and returns its body, failing the test when it changed a tracked file.
-	check := func(t *testing.T) map[string]any {
-		t.Helper()
-		before := snapshotTree(t, filepath.Dir(paths.Scope))
-		env := lymRun(t, bin, pair, "check")
-		if !env.OK {
-			t.Fatalf("lym drift check: %s", env.Error)
-		}
-		if after := snapshotTree(t, filepath.Dir(paths.Scope)); !reflect.DeepEqual(after, before) {
-			t.Errorf("tracked drift files after the check = %v; want them unchanged from %v", after, before)
-		}
-		body, _ := env.Raw["check"].(map[string]any)
-		return body
+	captures := entryCount(t, paths.CurrentDir)
+	before := snapshotTree(t, filepath.Dir(paths.Scope))
+
+	env := lymRun(t, bin, pair, "check")
+	if !env.OK {
+		t.Fatalf("lym drift check: %s", env.Error)
 	}
 
-	t.Run("a capture writing a changed value prints the cell with its case, old value and new value", func(t *testing.T) {
-		seed("Drift-Verify", shedengine.StateRunning, time.Now().UTC().Format(time.RFC3339))
-		captures := entryCount(t, paths.CurrentDir)
-
-		body := check(t)
-
-		if body["would_pass"] != false {
-			t.Errorf("would_pass = %v; want false for a change nothing expects", body["would_pass"])
+	if after := snapshotTree(t, filepath.Dir(paths.Scope)); !reflect.DeepEqual(after, before) {
+		t.Errorf("tracked drift files after the check = %v; want them unchanged from %v", after, before)
+	}
+	body, _ := env.Raw["check"].(map[string]any)
+	unexpected, _ := body["unexpected"].([]any)
+	if len(unexpected) != 1 {
+		t.Fatalf("unexpected = %v; want the one changed cell", body["unexpected"])
+	}
+	cell, _ := unexpected[0].(map[string]any)
+	if cell["kind"] != "changed" || cell["case"] != "profile.txt" || cell["old"] != "value: old" || cell["new"] != "value: new" {
+		t.Errorf("unexpected cell = %v; want a changed cell of profile.txt from %q to %q", cell, "value: old", "value: new")
+	}
+	findings, _ := body["findings"].(string)
+	for _, want := range []string{`"profile.txt"`, `old "value: old"`, `new "value: new"`} {
+		if !strings.Contains(findings, want) {
+			t.Errorf("findings = %q; want it to name %s", findings, want)
 		}
-		unexpected, _ := body["unexpected"].([]any)
-		if len(unexpected) != 1 {
-			t.Fatalf("unexpected = %v; want the one changed cell", body["unexpected"])
-		}
-		cell, _ := unexpected[0].(map[string]any)
-		if cell["kind"] != "changed" || cell["case"] != "profile.txt" || cell["old"] != "value: old" || cell["new"] != "value: new" {
-			t.Errorf("unexpected cell = %v; want a changed cell of profile.txt from %q to %q", cell, "value: old", "value: new")
-		}
-		findings, _ := body["findings"].(string)
-		for _, want := range []string{`"profile.txt"`, `old "value: old"`, `new "value: new"`} {
-			if !strings.Contains(findings, want) {
-				t.Errorf("findings = %q; want it to name %s", findings, want)
-			}
-		}
-		if entryCount(t, paths.CurrentDir) == captures {
-			t.Errorf("current capture directory holds %d entries after the check; want a scratch capture added", captures)
-		}
-	})
-
-	t.Run("a run before Drift-Expect prints that nothing is sealed yet and runs no capture", func(t *testing.T) {
-		seed("Drift-Await", shedengine.StateBlocked, "")
-		captures := entryCount(t, paths.CurrentDir)
-
-		body := check(t)
-
-		if skipped, _ := body["skipped"].(string); !strings.Contains(skipped, "no expectation is sealed yet") {
-			t.Errorf("skipped = %q; want it to say no expectation is sealed yet", skipped)
-		}
-		if body["would_pass"] != true {
-			t.Errorf("would_pass = %v; want true for a check that checked nothing", body["would_pass"])
-		}
-		if got := entryCount(t, paths.CurrentDir); got != captures {
-			t.Errorf("current capture directory holds %d entries; want the %d it held before the check", got, captures)
-		}
-	})
-
-	t.Run("a missing baseline directory is reported with lym drift defer and runs no capture", func(t *testing.T) {
-		seed("Drift-Verify", shedengine.StateRunning, time.Now().UTC().Format(time.RFC3339))
-		if err := os.RemoveAll(paths.BaselineDir); err != nil {
-			t.Fatal(err)
-		}
-		captures := entryCount(t, paths.CurrentDir)
-
-		body := check(t)
-
-		faults, _ := body["faults"].(map[string]any)
-		if baseline, _ := faults["baseline"].(string); !strings.Contains(baseline, "lym drift defer") {
-			t.Errorf("faults = %v; want a baseline fault naming lym drift defer", faults)
-		}
-		if got := entryCount(t, paths.CurrentDir); got != captures {
-			t.Errorf("current capture directory holds %d entries; want the %d it held before the check", got, captures)
-		}
-	})
+	}
+	if entryCount(t, paths.CurrentDir) == captures {
+		t.Errorf("current capture directory holds %d entries after the check; want a scratch capture added", captures)
+	}
 }

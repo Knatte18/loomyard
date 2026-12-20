@@ -20,7 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -58,31 +57,15 @@ func TestDrift_RunsInTheAnchoredDirectory(t *testing.T) {
     DRIFT_OWN: from-step
   timeout_min: 1
 `, cwds, envs)
-	driftFile := configengine.ConfigFile(h.BoardDir(), "drift")
-	if err := os.MkdirAll(filepath.Dir(driftFile), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(driftFile, []byte(driftYAML), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeDriftConfig(t, h, driftYAML)
 	if err := os.WriteFile(configengine.ConfigFile(h.BoardDir(), "env"), []byte("vars:\n  DRIFT_MODULE: from-env-module\n  DRIFT_OWN: from-env-module\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := shedrun.WriteSeed(loc, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeTapestry, Driver: shedrun.DriverGo}); err != nil {
 		t.Fatal(err)
 	}
-	writeStatus := func(row string, status shedengine.State) {
-		t.Helper()
-		lockPath := shedrun.StatusLock(loc, shedrun.SelfRunID)
-		if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := state.WriteJSON(shedrun.StatusFile(loc, shedrun.SelfRunID), lockPath, shedengine.Status{CurrentProducer: row, State: status}); err != nil {
-			t.Fatal(err)
-		}
-	}
 
-	writeStatus("Drift-Await", shedengine.StateBlocked)
+	writeRunStatus(t, loc, "Drift-Await", shedengine.StateBlocked)
 	if env := lymRun(t, bin, pair, "capture-child"); env.OK || !strings.Contains(env.Error, "does not equal the anchored directory") || strings.Contains(env.Error, "way forward") || env.Raw[driftengine.LastingFaultKey] != true {
 		t.Errorf("lym drift capture-child at the worktree root = %+v; want its cwd refused with no way forward and marked %s", env, driftengine.LastingFaultKey)
 	}
@@ -92,7 +75,7 @@ func TestDrift_RunsInTheAnchoredDirectory(t *testing.T) {
 	waitFor(t, "the capture record to read passed", func() bool { return captureState(statusBody(t, bin, anchor)) == driftengine.CapturePassed })
 
 	// The check reaches its capture past Drift-Expect, with a counted baseline and no seal.
-	writeStatus("Drift-Verify", shedengine.StateRunning)
+	writeRunStatus(t, loc, "Drift-Verify", shedengine.StateRunning)
 	err = driftengine.UpdateScope(driftengine.NewPaths(loc.AnchorPath()), func(cur driftengine.ScopeRecord, _ bool) (driftengine.ScopeRecord, error) {
 		cur.Scope, cur.Diff, cur.AwaitedAt = driftengine.ScopeFull, driftengine.DiffLines, time.Now().UTC().Format(time.RFC3339)
 		return cur, nil

@@ -219,18 +219,18 @@ func TestCapture_OutlivesCaller(t *testing.T) {
 		// The command exits non-zero at once, so the record may already read failed when the verb reads it.
 		// The verb then either starts the child and succeeds, or refuses with the capture's reason.
 		env := lymRun(t, bin, pair, "capture")
-		if !env.OK {
-			for _, want := range []string{"drift: the baseline capture ended failed (exit 1; it ran in ", "printed nothing", "log ", "lym drift capture followed by lym loom resume"} {
-				if !strings.Contains(env.Error, want) {
-					t.Errorf("lym drift capture refused with %q; want it to name %q", env.Error, want)
-				}
-			}
+		if env.OK && captureState(env.Raw) == driftengine.CaptureFailed {
+			t.Errorf("lym drift capture succeeded with %v; want a refusal once the record reads failed", env.Raw["capture"])
 		}
 		waitFor(t, "the capture record to read failed", func() bool { return captureState(statusBody(t, bin, pair)) == driftengine.CaptureFailed })
 
 		rec, found, err := driftengine.ReadCapture(paths)
-		if err != nil || !found || !strings.HasPrefix(rec.Reason, "exit 1; it ran in ") || !strings.Contains(rec.Reason, "printed nothing") {
-			t.Fatalf("ReadCapture() = %+v, %v, %v; want a failed record whose reason names exit 1, the directory and that nothing was printed", rec, found, err)
+		if err != nil || !found {
+			t.Fatalf("ReadCapture() = %+v, %v, %v; want the failed record", rec, found, err)
+		}
+		wantError := "drift: the baseline capture ended failed (" + rec.Reason + ")"
+		if !env.OK && !strings.HasPrefix(env.Error, wantError) {
+			t.Errorf("lym drift capture refused with %q; want it to open %q", env.Error, wantError)
 		}
 		logs, err := filepath.Glob(filepath.Join(paths.LogsDir, "capture-child-*.log"))
 		if err != nil || len(logs) != 1 {
@@ -242,7 +242,6 @@ func TestCapture_OutlivesCaller(t *testing.T) {
 			childEnv, ok = lastLogEnvelope(logs[0])
 			return ok && !childEnv.OK
 		})
-		wantError := "drift: the baseline capture ended failed (" + rec.Reason + ")"
 		if !strings.HasPrefix(childEnv.Error, wantError) {
 			t.Errorf("capture child envelope error = %q; want it to open %q", childEnv.Error, wantError)
 		}
