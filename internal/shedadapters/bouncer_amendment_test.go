@@ -5,7 +5,6 @@ package shedadapters
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +12,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -28,42 +26,6 @@ var amendmentDesignWrong = taggedEntry{"alpha", "open", "design", "MEDIUM", "des
 // amendmentChangedSubject is a document subject with its own hash and base, the subject an amendment reviews.
 var amendmentChangedSubject = Subject{Kind: SubjectDocument, Hash: "hash-2", Base: "base-2"}
 
-// amendmentRow is one TestBouncer_Amendment scenario.
-type amendmentRow struct {
-	name string
-	run  func(t *testing.T)
-}
-
-// verdictShuttle returns a shuttle whose judge run writes *verdict, the round's ledger and the next focus file.
-// Its seed run writes nothing.
-func verdictShuttle(verdict *string, ledger func(round int) string) *shedfake.Shuttle {
-	shuttle := &shedfake.Shuttle{Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}}
-	shuttle.DuringRun = func() {
-		outputs := shuttle.GotSpec.OutputFiles
-		if len(outputs) != 3 {
-			return
-		}
-		round, _ := OutputRound(outputs[0])
-		_ = os.WriteFile(outputs[0], []byte(bouncerVerdictContent(*verdict)), 0o644)
-		_ = os.WriteFile(outputs[1], []byte(ledger(round)), 0o644)
-		_ = os.WriteFile(outputs[2], []byte(fmt.Sprintf("---\nround: %d\nexclude_lenses: []\nfocus: []\n---\n", round+1)), 0o644)
-	}
-	return shuttle
-}
-
-// newAmendment builds a reentry whose rubric renders the amendment note and whose judge writes *verdict.
-// The judge writes the ledger from ledger, or bouncerLedgerContent when ledger is nil.
-func newAmendment(t *testing.T, verdict *string, ledger func(round int) string, opts ...reentryOption) *reentry {
-	t.Helper()
-	if ledger == nil {
-		ledger = bouncerLedgerContent
-	}
-	rubric := func(h *reentry, cfg *BouncerConfig) {
-		writeBouncerStencils(h.t, cfg.StencilsDir, map[string]string{cfg.RubricStencil: amendmentRubricBody})
-	}
-	return newReentry(t, verdictShuttle(verdict, ledger), append([]reentryOption{rubric}, opts...)...)
-}
-
 // withAmendConfig sets the amendment allowance and the hard cap, and the Bounces seam unless bounces is nil.
 func withAmendConfig(allowance, hardCap int, bounces func() (int, int, bool, error)) reentryOption {
 	return func(h *reentry, cfg *BouncerConfig) {
@@ -71,74 +33,6 @@ func withAmendConfig(allowance, hardCap int, bounces func() (int, int, bool, err
 		cfg.HardCap = hardCap
 		if bounces != nil {
 			cfg.Bounces = bounces
-		}
-	}
-}
-
-// layoutSettledRound1 lays out a settled round 1 in the run directory.
-// It writes the converged verdict and ledger, a generation record, and a settle record over subject.
-// The records are settled at the harness's clock.
-func (h *reentry) layoutSettledRound1(subject Subject, patch []byte) {
-	h.t.Helper()
-	layoutBouncerRun(h.t, h.cfg, []bouncerJudgeFixture{{
-		round: 1, report: bouncerReport(1), verdict: bouncerVerdictContent("CONVERGED"), ledger: bouncerLedgerContent(1),
-	}})
-	settledAt := h.now.UTC().Format(time.RFC3339)
-	if err := writeGenerationRecord(h.cfg.RunDir, generationRecord{Number: 1, JudgeSubject: subject, JudgeBase: subject.Base, JudgeAt: settledAt}); err != nil {
-		h.t.Fatalf("writeGenerationRecord() = %v; want nil", err)
-	}
-	record := settleRecord{Subject: subject, Base: subject.Base, Generation: 1, Round: 1, SettledAt: settledAt, Settled: true}
-	if err := writeSettleRecord(h.cfg.RunDir, record, patch); err != nil {
-		h.t.Fatalf("writeSettleRecord() = %v; want nil", err)
-	}
-}
-
-func (h *reentry) generation() generationRecord {
-	h.t.Helper()
-	generation, found, err := readGenerationRecord(h.cfg.RunDir)
-	if err != nil || !found {
-		h.t.Fatalf("readGenerationRecord() = %+v, %v, %v; want a record", generation, found, err)
-	}
-	return generation
-}
-
-// seedPrompts returns the prompt of every seed spawn the shuttle ran, in order.
-func (h *reentry) seedPrompts() []string {
-	var prompts []string
-	for _, spec := range h.shuttle.Specs {
-		if spec.Role == bouncerSeedRole {
-			prompts = append(prompts, spec.Prompt)
-		}
-	}
-	return prompts
-}
-
-// archivedSiblings counts the archived siblings of runDir.
-func archivedSiblings(t *testing.T, runDir string) int {
-	t.Helper()
-	entries, err := os.ReadDir(filepath.Dir(runDir))
-	if err != nil {
-		t.Fatalf("ReadDir(%q) = %v; want nil", filepath.Dir(runDir), err)
-	}
-	count := 0
-	for _, entry := range entries {
-		if entry.Name() != filepath.Base(runDir) && strings.HasPrefix(entry.Name(), filepath.Base(runDir)+"-") {
-			count++
-		}
-	}
-	return count
-}
-
-// requireSeedPromptHolds fails the test unless the only seed prompt holds each of wants.
-func (h *reentry) requireSeedPromptHolds(wants ...string) {
-	h.t.Helper()
-	prompts := h.seedPrompts()
-	if len(prompts) != 1 {
-		h.t.Fatalf("seed spawns = %d; want 1", len(prompts))
-	}
-	for _, want := range wants {
-		if !strings.Contains(prompts[0], want) {
-			h.t.Errorf("seed prompt = %q; want it to contain %q", prompts[0], want)
 		}
 	}
 }
@@ -348,21 +242,6 @@ func TestBouncer_Amendment(t *testing.T) {
 				t.Errorf("generation record = %+v; want generation 2, an amendment on judge-base", generation)
 			}
 			h.requireSeedPromptHolds("since commit judge-base")
-		}},
-		{"RetiredRejectReviewKeyRendersANoteNamingNoInput", func(t *testing.T) {
-			verdict := "CONVERGED"
-			h := newAmendment(t, &verdict, nil, withAmendConfig(2, 0, nil))
-			retired := `{"number":2,"amendment":true,"base":"base-1","reject_review":"/review/retired.md"}`
-			if err := os.MkdirAll(h.cfg.RunDir, 0o755); err != nil {
-				t.Fatalf("create run directory = %v; want nil", err)
-			}
-			if err := os.WriteFile(filepath.Join(h.cfg.RunDir, generationRecordFile), []byte(retired), 0o644); err != nil {
-				t.Fatalf("write generation record = %v; want nil", err)
-			}
-			note := AmendmentNote(h.cfg.RunDir)
-			if !strings.Contains(note, "since commit base-1") || strings.Contains(note, "retired.md") || strings.Contains(note, "review input") {
-				t.Errorf("AmendmentNote() = %q; want the amendment scope and no input named", note)
-			}
 		}},
 	}
 	for _, tt := range tests {

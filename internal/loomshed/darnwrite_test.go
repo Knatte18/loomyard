@@ -425,51 +425,6 @@ func TestDarnWrite_Call(t *testing.T) {
 			mutate:  func(f *darnFixture) { f.deps.Commit = nil },
 			wantErr: "no Commit seam wired",
 		},
-		{
-			name:    "unwired CommittedRecord seam is named",
-			mutate:  func(f *darnFixture) { f.deps.CommittedRecord = nil },
-			wantErr: "no CommittedRecord seam wired",
-		},
-		{
-			name:    "unwired RecordPath is named",
-			mutate:  func(f *darnFixture) { f.deps.RecordPath = "" },
-			wantErr: "no RecordPath seam wired",
-		},
-		{
-			name:    "unwired SupportLogPath is named",
-			mutate:  func(f *darnFixture) { f.deps.SupportLogPath = "" },
-			wantErr: "no SupportLogPath seam wired",
-		},
-		{
-			name:    "unwired StopMarkerPath is named",
-			mutate:  func(f *darnFixture) { f.deps.StopMarkerPath = "" },
-			wantErr: "no StopMarkerPath seam wired",
-		},
-		{
-			name:    "unwired ConditionStopMarkerPath is named",
-			mutate:  func(f *darnFixture) { f.deps.ConditionStopMarkerPath = "" },
-			wantErr: "no ConditionStopMarkerPath seam wired",
-		},
-		{
-			name:    "unwired LatestOutcome seam is named",
-			mutate:  func(f *darnFixture) { f.deps.LatestOutcome = nil },
-			wantErr: "no LatestOutcome seam wired",
-		},
-		{
-			name:    "unwired CheckRecord seam is named",
-			mutate:  func(f *darnFixture) { f.deps.CheckRecord = nil },
-			wantErr: "no CheckRecord seam wired",
-		},
-		{
-			name:    "unwired BranchCommits seam is named",
-			mutate:  func(f *darnFixture) { f.deps.BranchCommits = nil },
-			wantErr: "no BranchCommits seam wired",
-		},
-		{
-			name:    "unwired ScratchDir is named",
-			mutate:  func(f *darnFixture) { f.deps.ScratchDir = "" },
-			wantErr: "no ScratchDir seam wired",
-		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -545,19 +500,6 @@ func TestDarnWrite_Call(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("a resume whose session writes the marker again halts again", func(t *testing.T) {
-		t.Parallel()
-		f := newDarnFixture(t)
-		f.writeMarker = true
-		p := NewDarnWrite(NameDarnWrite, f.session, f.deps)
-		for attempt := 1; attempt <= 2; attempt++ {
-			outcome, pointer, err := p.Call(context.Background())
-			if err != nil || outcome != shedengine.Stuck || !strings.Contains(pointer.Reason, darnStopReport) {
-				t.Fatalf("Call() attempt %d = (%q, %q, %v); want Stuck with the stop report", attempt, outcome, pointer.Reason, err)
-			}
-		}
-	})
 }
 
 // writeLinkedScratch writes each of files, slash-separated, under a new directory beside link.

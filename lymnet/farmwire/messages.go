@@ -5,7 +5,7 @@ package farmwire
 import "time"
 
 // ProtocolVersion is the version of the protocol past its frozen part.
-const ProtocolVersion = 17
+const ProtocolVersion = 18
 
 // HandshakeVersion is the version of the frozen part: the handshake, a stored pairing and a handoff.
 const HandshakeVersion = 1
@@ -20,6 +20,10 @@ const MaxReleasePartBytes = 512 << 20
 // MaxResultsFileBytes is the largest results file a farm sends back.
 // A frame body is capped at MaxFrameBytes, so the file travels in ResultsChunk frames, not in a RunResult.
 const MaxResultsFileBytes = 32 << 20
+
+// MaxWrittenBytes is the most bytes of the files a run's commands wrote in its tree that a farm sends back.
+// The files travel in WrittenChunk frames, not in a RunResult.
+const MaxWrittenBytes = 32 << 20
 
 // UpdateProbeBound bounds a probe of a new binary before it replaces an installed one.
 const UpdateProbeBound = 2 * time.Minute
@@ -81,6 +85,8 @@ const (
 	// Each goes in both directions, only to a side whose PeerLink says it takes mail, and carries no run id.
 	FramePeerMail    FrameType = 28
 	FramePeerMailAck FrameType = 29
+	// FrameWrittenChunk goes from farm to caller, with the run's id, ahead of the run's end frame.
+	FrameWrittenChunk FrameType = 30
 )
 
 // Hello is the farm's first message after the proofs: what it runs and what it offers.

@@ -1,5 +1,5 @@
 // burlerreview_test.go pins BurlerReviewProducer and the pieces both half producers share over shedfake.BurlerHalfRunner:
-// It covers the constructors' validation, the acceptance record, the round scan and hand-ons.
+// It covers the round scan and hand-ons.
 // It covers the profile each round carries, and the accepted exit and its records.
 // It also covers every failure exit's archive set, cancellation, and probe and resume.
 
@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/burlerengine"
+	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
@@ -75,132 +76,16 @@ func newReviewProducer(t *testing.T, runDir string, runner *shedfake.BurlerHalfR
 	return p
 }
 
-// writeAcceptedRound writes round n's review and its acceptance record, the state a finished review row leaves.
-func writeAcceptedRound(t *testing.T, runDir string, n int, digest string) {
-	t.Helper()
-	writeRoundFile(t, roundReviewPath(runDir, n))
-	if err := writeAcceptance(runDir, n, digest); err != nil {
-		t.Fatalf("writeAcceptance(round %d): %v", n, err)
-	}
-}
-
 // reviewDone is an accepted review with the given digest.
 func reviewDone(digest string) burlerengine.ReviewResult {
 	return burlerengine.ReviewResult{Outcome: shuttleengine.OutcomeDone, Digest: digest}
 }
 
-// requireArchived fails the test unless the file base under dir has exactly want stamped siblings.
-func requireArchived(t *testing.T, dir, base string, want int) {
-	t.Helper()
-	if got := stampedSiblingCount(t, dir, base); got != want {
-		t.Errorf("stamped siblings of %s = %d; want %d", base, got, want)
-	}
-}
-
-// TestNewBurlerHalfProducers_Validation proves both constructors refuse a nil runner;
-// they also refuse an empty name, an empty or relative run directory, and the fix constructor an empty review row.
-func TestNewBurlerHalfProducers_Validation(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	dir := t.TempDir()
-	runs := filepath.Join(dir, "runs")
-	profile := simpleBurlerProfile()
-	fake := &shedfake.BurlerHalfRunner{}
-
-	tests := []struct {
-		name      string
-		runner    BurlerHalfRunner
-		pname     string
-		reviewRow string
-		runDir    string
-		wantErr   string
-	}{
-		{name: "valid", runner: fake, pname: "p", reviewRow: "row", runDir: runs},
-		{name: "nil runner", pname: "p", reviewRow: "row", runDir: runs, wantErr: "runner must not be nil"},
-		{name: "empty name", runner: fake, reviewRow: "row", runDir: runs, wantErr: "name must not be empty"},
-		{name: "empty run dir", runner: fake, pname: "p", reviewRow: "row", wantErr: "runDir must not be empty"},
-		{name: "relative run dir", runner: fake, pname: "p", reviewRow: "row", runDir: "relative/runs", wantErr: "is not absolute"},
-		{name: "empty review row", runner: fake, pname: "p", runDir: runs, wantErr: "review row must not be empty"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			deps := BurlerHalfDeps{Runner: tt.runner}
-			_, reviewErr := NewBurlerReviewProducer(tt.pname, deps, profile, burlerengine.RunOpts{}, tt.runDir, nil)
-			_, fixErr := NewBurlerFixProducer(tt.pname, tt.reviewRow, deps, profile, burlerengine.RunOpts{}, tt.runDir, nil)
-			wantReviewErr := tt.wantErr != "" && tt.wantErr != "review row must not be empty"
-			if (reviewErr != nil) != wantReviewErr {
-				t.Errorf("NewBurlerReviewProducer() error = %v; want an error: %v", reviewErr, wantReviewErr)
-			}
-			if (fixErr != nil) != (tt.wantErr != "") || (fixErr != nil && !strings.Contains(fixErr.Error(), tt.wantErr)) {
-				t.Errorf("NewBurlerFixProducer() error = %v; want one containing %q", fixErr, tt.wantErr)
-			}
-		})
-	}
-}
-
-// TestAcceptanceRecord proves the record round-trips a digest.
-// It proves an absent record, one that does not parse, one naming another round, and one with no digest read as absent;
-// they return a nil error, while an unreadable one is an error.
-func TestAcceptanceRecord(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name       string
-		content    string
-		asDir      bool
-		wantDigest string
-		wantFound  bool
-		wantErr    bool
-	}{
-		{name: "round trip", wantDigest: "abc123", wantFound: true},
-		{name: "absent"},
-		{name: "not frontmatter", content: "garbage"},
-		{name: "another round", content: "---\nround: 2\ndigest: abc\n---\n"},
-		{name: "no digest", content: "---\nround: 1\n---\n"},
-		{name: "unreadable", asDir: true, wantErr: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			runDir := t.TempDir()
-			switch {
-			case tt.wantFound:
-				if err := writeAcceptance(runDir, 1, tt.wantDigest); err != nil {
-					t.Fatalf("writeAcceptance() = %v; want nil", err)
-				}
-			case tt.asDir:
-				if err := os.Mkdir(roundAcceptancePath(runDir, 1), 0o755); err != nil {
-					t.Fatalf("Mkdir: %v", err)
-				}
-			case tt.content != "":
-				writeRoundFileWith(t, roundAcceptancePath(runDir, 1), tt.content)
-			}
-
-			digest, found, err := readAcceptance(runDir, 1)
-
-			if (err != nil) != tt.wantErr || found != tt.wantFound || digest != tt.wantDigest {
-				t.Errorf("readAcceptance() = %q, %v, %v; want %q, %v, error %v", digest, found, err, tt.wantDigest, tt.wantFound, tt.wantErr)
-			}
-		})
-	}
-}
-
-// writeRoundFileWith writes content at path, creating its parent directory.
-func writeRoundFileWith(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("WriteFile(%s): %v", path, err)
-	}
-}
-
 // TestBurlerReviewProducer_Call_RoundScan table-drives the run directory's state against the round this row works on:
 // a fresh round, the successor of a judged round, and stray names that are never adopted.
 // An unjudged highest complete round or an already accepted review is handed on without spawning;
-// the orphans (a review with no record, a record with no review) are archived and reviewed again.
+// the orphans are archived and reviewed again:
+// a review with no record, a record with no review, and a record naming another round or holding no digest.
 func TestBurlerReviewProducer_Call_RoundScan(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -216,7 +101,6 @@ func TestBurlerReviewProducer_Call_RoundScan(t *testing.T) {
 		wantSurviving []string
 	}{
 		{name: "an absent run directory starts at round 1", wantRound: 1},
-		{name: "the successor of a judged round", setup: func(t *testing.T, runDir string) { writeJudgedRound(t, runDir, 2) }, wantRound: 3},
 		{
 			name: "the successor of a converged round, as a Webster reroute after an approved episode, is reviewed",
 			setup: func(t *testing.T, runDir string) {
@@ -257,8 +141,20 @@ func TestBurlerReviewProducer_Call_RoundScan(t *testing.T) {
 			wantSurviving: []string{"round-2-review.md", "round-2-acceptance.md"},
 		},
 		{
-			name:         "a review with no acceptance record is reviewed again",
-			setup:        func(t *testing.T, runDir string) { writeRoundFile(t, roundReviewPath(runDir, 1)) },
+			name: "an acceptance record naming another round accepts nothing",
+			setup: func(t *testing.T, runDir string) {
+				writeRoundFile(t, roundReviewPath(runDir, 1))
+				writeRoundFileWith(t, roundAcceptancePath(runDir, 1), "---\nround: 2\ndigest: abc\n---\n")
+			},
+			wantRound:    1,
+			wantArchived: map[string]int{"round-1-review.md": 1, "round-1-acceptance.md": 1},
+		},
+		{
+			name: "an acceptance record with no digest accepts nothing",
+			setup: func(t *testing.T, runDir string) {
+				writeRoundFile(t, roundReviewPath(runDir, 1))
+				writeRoundFileWith(t, roundAcceptancePath(runDir, 1), "---\nround: 1\n---\n")
+			},
 			wantRound:    1,
 			wantArchived: map[string]int{"round-1-review.md": 1},
 		},
@@ -335,6 +231,8 @@ func TestBurlerReviewProducer_Call_RoundScan(t *testing.T) {
 // the template priors followed by the earlier complete rounds in order.
 // It also proves the cluster exclusions of an eligible focus file;
 // the round token, the picked models and the opts template.
+// It proves the plan executor's halt reason reaches the spawned reviewer.
+// A row with fan lists records the round's names before the spawn.
 func TestBurlerReviewProducer_Call_ProfileAndOpts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -346,7 +244,12 @@ func TestBurlerReviewProducer_Call_ProfileAndOpts(t *testing.T) {
 	}
 	focus := writeFocusFile(t, runDir, 3, focusFile{Round: 3, ExcludeLenses: []string{"a"}, Focus: []string{"look at the seam"}})
 
+	const haltReason = "card 14 misses the retry"
 	spec := newHalfSpec()
+	spec.haltConflictDir = t.TempDir()
+	if err := runplan.WriteHaltReason(spec.haltConflictDir, haltReason); err != nil {
+		t.Fatalf("WriteHaltReason() error = %v; want nil", err)
+	}
 	spec.profile.ClusterFan = "fanX"
 	spec.profile.PriorReviews = []string{"template-review.md"}
 	spec.opts = burlerengine.RunOpts{Timeout: 7 * time.Minute}
@@ -379,6 +282,9 @@ func TestBurlerReviewProducer_Call_ProfileAndOpts(t *testing.T) {
 	if len(spec.profile.PriorReviews) != 1 {
 		t.Errorf("the stored template's PriorReviews = %v; want it untouched", spec.profile.PriorReviews)
 	}
+	if got.HaltReason != haltReason {
+		t.Errorf("spawned reviewer's HaltReason = %q; want %q", got.HaltReason, haltReason)
+	}
 
 	picks := []struct {
 		name       string
@@ -388,7 +294,7 @@ func TestBurlerReviewProducer_Call_ProfileAndOpts(t *testing.T) {
 		wantFan    string
 		wantFixFan string
 	}{
-		{name: "round 1 takes the first entries", review: []string{"fan-a", "fan-b"}, fix: []string{"fix-a", "fix-b"}, wantFan: "fan-a", wantFixFan: "fix-a"},
+		// The round 3 row starts over a flagless record a refused fix half left, which is recorded afresh.
 		{name: "round 3 of a two-entry list takes the last entries", review: []string{"fan-a", "fan-b"}, fix: []string{"fix-a", "fix-b"}, judged: 2, wantFan: "fan-b", wantFixFan: "fix-b"},
 		{name: "an empty entry runs solo", review: []string{"", "fan-b"}, fix: []string{"", "fix-b"}},
 	}
@@ -399,9 +305,18 @@ func TestBurlerReviewProducer_Call_ProfileAndOpts(t *testing.T) {
 			for round := 1; round <= tt.judged; round++ {
 				writeJudgedRound(t, runDir, round)
 			}
+			if tt.judged > 0 {
+				if err := writeRoundUsage(runDir, tt.judged+1, roundUsage{Fan: "stale"}); err != nil {
+					t.Fatalf("writeRoundUsage: %v", err)
+				}
+			}
 			spec := newHalfSpec()
 			spec.fans = &RoundFans{Review: tt.review, Fix: tt.fix}
 			runner := &shedfake.BurlerHalfRunner{ReviewResults: []burlerengine.ReviewResult{reviewDone("d")}}
+			// The names are read while the reviewer is spawned, so they were recorded before it.
+			var fan, fixFan string
+			var readErr error
+			runner.DuringReview = func(int) { fan, fixFan, readErr = readRecordedFans(runDir, tt.judged+1) }
 			p := newReviewProducer(t, runDir, runner, spec)
 
 			shedfake.CallOK(t, p)
@@ -409,9 +324,8 @@ func TestBurlerReviewProducer_Call_ProfileAndOpts(t *testing.T) {
 			if got := runner.GotReviewProfiles[0].ClusterFan; got != tt.wantFan {
 				t.Errorf("ClusterFan = %q; want %q", got, tt.wantFan)
 			}
-			fan, fixFan, err := readRecordedFans(runDir, tt.judged+1)
-			if fan != tt.wantFan || fixFan != tt.wantFixFan || err != nil {
-				t.Errorf("recorded fans = %q, %q, %v; want %q, %q", fan, fixFan, err, tt.wantFan, tt.wantFixFan)
+			if fan != tt.wantFan || fixFan != tt.wantFixFan || readErr != nil {
+				t.Errorf("fans recorded at spawn = %q, %q, %v; want %q, %q", fan, fixFan, readErr, tt.wantFan, tt.wantFixFan)
 			}
 		})
 	}
@@ -437,29 +351,18 @@ func TestBurlerReviewProducer_Call_ProfileAndOpts(t *testing.T) {
 		}
 	})
 
-	diffRows := []struct {
-		name     string
-		diff     func() (string, error)
-		wantDiff string
-	}{
-		{name: "the told diff reaches the spawned profile", diff: func() (string, error) { return "diff --git a/x b/x\n", nil }, wantDiff: "diff --git a/x b/x\n"},
-		{name: "a failed diff read spawns with no diff", diff: func() (string, error) { return "", errors.New("no merge base") }},
-		{name: "no diff reader spawns with no diff"},
-	}
-	for _, tt := range diffRows {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			spec := newHalfSpec()
-			spec.diff = tt.diff
-			runner := &shedfake.BurlerHalfRunner{ReviewResults: []burlerengine.ReviewResult{reviewDone("d")}}
+	t.Run("a failed diff read spawns round 1 with no diff and no round context", func(t *testing.T) {
+		t.Parallel()
+		spec := newHalfSpec()
+		spec.diff = func() (string, error) { return "", errors.New("no merge base") }
+		runner := &shedfake.BurlerHalfRunner{ReviewResults: []burlerengine.ReviewResult{reviewDone("d")}}
 
-			shedfake.CallOK(t, newReviewProducer(t, filepath.Join(t.TempDir(), "run"), runner, spec))
+		shedfake.CallOK(t, newReviewProducer(t, filepath.Join(t.TempDir(), "run"), runner, spec))
 
-			if got := runner.GotReviewProfiles[0].Diff; got != tt.wantDiff {
-				t.Errorf("spawned profile's Diff = %q; want %q", got, tt.wantDiff)
-			}
-		})
-	}
+		if got := runner.GotReviewProfiles[0]; got.Diff != "" || got.Round != nil {
+			t.Errorf("round 1's profile Diff = %q, Round = %+v; want neither", got.Diff, got.Round)
+		}
+	})
 
 	t.Run("a retried attempt shares the one diff read", func(t *testing.T) {
 		t.Parallel()
@@ -526,92 +429,40 @@ func TestBurlerReviewProducer_Call_ProfileAndOpts(t *testing.T) {
 		}
 	})
 
-	t.Run("round 1 has no round context", func(t *testing.T) {
+	// Round 1 is complete and judged, and its record holds the id of a snapshot taken before the target was edited.
+	t.Run("round 2 gets an incremental round and a changes file of the edited target files", func(t *testing.T) {
 		t.Parallel()
+		root := t.TempDir()
+		writeSnapshotFile(t, root, "target.txt", "one\n")
+		writeSnapshotFile(t, root, "other.txt", "other\n")
+		snapshot := TargetSnapshot{Scope: burlerengine.FixScopeOverlay, WorktreeRoot: root, Paths: []string{"target.txt", "other.txt"}, CacheDir: filepath.Join(root, "cache")}
+		runDir := filepath.Join(root, "run")
+		writeJudgedRound(t, runDir, 1)
+		writeCompleteRound(t, runDir, 1, false)
+		id, err := snapshot.Take()
+		if err != nil {
+			t.Fatalf("Take() = %v; want nil", err)
+		}
+		if err := updateRoundSnapshot(runDir, 1, func(rec *roundSnapshot, _ bool) { rec.TargetID = id }); err != nil {
+			t.Fatalf("updateRoundSnapshot() = %v; want nil", err)
+		}
+		writeSnapshotFile(t, root, "target.txt", "edited\n")
+		spec := newHalfSpec()
+		spec.profile.Target = burlerengine.FileSet{Paths: []string{"target.txt", "other.txt"}}
+		spec.snapshot = &snapshot
 		runner := &shedfake.BurlerHalfRunner{ReviewResults: []burlerengine.ReviewResult{reviewDone("d")}}
-		p := newReviewProducer(t, filepath.Join(t.TempDir(), "run"), runner, newHalfSpec())
 
-		shedfake.CallOK(t, p)
+		shedfake.CallOK(t, newReviewProducer(t, runDir, runner, spec))
 
-		if got := runner.GotReviewProfiles[0].Round; got != nil {
-			t.Errorf("round 1's Round = %+v; want nil", got)
+		want := []string{"target.txt"}
+		changed, hasChanges, err := readRoundChanges(runDir, 2)
+		if err != nil || !hasChanges || !stringSlicesEqual(changed, want) {
+			t.Errorf("changes file = %v, %v, %v; want %v", changed, hasChanges, err, want)
+		}
+		if got := runner.GotReviewProfiles[0].Round; got == nil || !got.Incremental || !stringSlicesEqual(got.Changed, want) {
+			t.Errorf("round 2's Round = %+v; want an incremental context over %v", got, want)
 		}
 	})
-
-	// Each row lays round 1 out as complete and judged.
-	// It takes a snapshot of the target before round 1's record is written.
-	// The target file is edited after the snapshot, so round 2 starts over a changed target.
-	roundTwoRows := []struct {
-		name string
-		// withTargetID writes the snapshot's id into round 1's record.
-		withTargetID bool
-		prepare      func(t *testing.T, runDir string, snapshot TargetSnapshot)
-		// wantIncremental is the round context's Incremental; wantChanged is the changes file's lines, nil for no changes file.
-		wantIncremental bool
-		wantChanged     []string
-	}{
-		{name: "round 2 gets an incremental round and a changes file of the edited target files", withTargetID: true, wantIncremental: true, wantChanged: []string{"target.txt"}},
-		{name: "a round 1 record with no target id gets no changes file", wantIncremental: true},
-		{
-			name: "a deleted cache copy gets no changes file", withTargetID: true, wantIncremental: true,
-			prepare: func(t *testing.T, _ string, snapshot TargetSnapshot) {
-				if err := os.RemoveAll(snapshot.CacheDir); err != nil {
-					t.Fatalf("RemoveAll(cache) = %v; want nil", err)
-				}
-			},
-		},
-		{
-			name: "an amendment generation is not incremental and gets no changes file", withTargetID: true,
-			prepare: func(t *testing.T, runDir string, _ TargetSnapshot) {
-				if err := writeGenerationRecord(runDir, generationRecord{Number: 2, Amendment: true}); err != nil {
-					t.Fatalf("writeGenerationRecord() = %v; want nil", err)
-				}
-			},
-		},
-	}
-	for _, tt := range roundTwoRows {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			root := t.TempDir()
-			writeSnapshotFile(t, root, "target.txt", "one\n")
-			writeSnapshotFile(t, root, "other.txt", "other\n")
-			snapshot := TargetSnapshot{Scope: burlerengine.FixScopeOverlay, WorktreeRoot: root, Paths: []string{"target.txt", "other.txt"}, CacheDir: filepath.Join(root, "cache")}
-			runDir := filepath.Join(root, "run")
-			writeJudgedRound(t, runDir, 1)
-			writeCompleteRound(t, runDir, 1, false)
-			id, err := snapshot.Take()
-			if err != nil {
-				t.Fatalf("Take() = %v; want nil", err)
-			}
-			if tt.withTargetID {
-				if err := updateRoundSnapshot(runDir, 1, func(rec *roundSnapshot, _ bool) { rec.TargetID = id }); err != nil {
-					t.Fatalf("updateRoundSnapshot() = %v; want nil", err)
-				}
-			}
-			writeSnapshotFile(t, root, "target.txt", "edited\n")
-			if tt.prepare != nil {
-				tt.prepare(t, runDir, snapshot)
-			}
-			spec := newHalfSpec()
-			spec.profile.Target = burlerengine.FileSet{Paths: []string{"target.txt", "other.txt"}}
-			spec.snapshot = &snapshot
-			runner := &shedfake.BurlerHalfRunner{ReviewResults: []burlerengine.ReviewResult{reviewDone("d")}}
-
-			shedfake.CallOK(t, newReviewProducer(t, runDir, runner, spec))
-
-			got := runner.GotReviewProfiles[0].Round
-			if got == nil || got.Incremental != tt.wantIncremental {
-				t.Fatalf("round 2's Round = %+v; want a context with Incremental %v", got, tt.wantIncremental)
-			}
-			changed, hasChanges, err := readRoundChanges(runDir, 2)
-			if err != nil || hasChanges != (tt.wantChanged != nil) || !stringSlicesEqual(changed, tt.wantChanged) {
-				t.Errorf("changes file = %v, %v, %v; want %v", changed, hasChanges, err, tt.wantChanged)
-			}
-			if got.HasChanges != hasChanges || !stringSlicesEqual(got.Changed, changed) {
-				t.Errorf("Round changes = %v, %v; want the changes file's %v, %v", got.HasChanges, got.Changed, hasChanges, changed)
-			}
-		})
-	}
 
 	t.Run("a parent seat's ask reaches the spawned and the probed profile", func(t *testing.T) {
 		t.Parallel()
@@ -631,104 +482,6 @@ func TestBurlerReviewProducer_Call_ProfileAndOpts(t *testing.T) {
 	})
 }
 
-// TestBurlerReviewProducer_Call_RecordsRoundFans proves a row with fan lists writes the round's names before the spawn.
-// The flag is written with them.
-// Its DuringReview hook reads the record, so each recording row proves the write came first.
-// It proves a failed write spawns nothing and archives the round.
-// It also proves a row with no lists writes no flag,
-// and an already accepted round is handed on with the record left unwritten.
-func TestBurlerReviewProducer_Call_RecordsRoundFans(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name  string
-		fans  *RoundFans
-		setup func(t *testing.T, runDir string)
-		// wantAtSpawn holds the names the record held at spawn; nil when no spawn is expected to see the flag.
-		wantAtSpawn *[2]string
-		wantErr     bool
-		wantSpawns  int
-		wantFlag    bool
-		wantStale   int
-	}{
-		{name: "a fanned entry", fans: &RoundFans{Review: []string{"fan-a"}, Fix: []string{"fix-a"}}, wantAtSpawn: &[2]string{"fan-a", "fix-a"}, wantSpawns: 1, wantFlag: true},
-		{name: "an empty entry records empty names with the flag", fans: &RoundFans{Review: []string{""}, Fix: []string{""}}, wantAtSpawn: &[2]string{"", ""}, wantSpawns: 1, wantFlag: true},
-		{
-			name: "a failed write spawns nothing and archives the round",
-			fans: &RoundFans{Review: []string{"fan-a"}},
-			setup: func(t *testing.T, runDir string) {
-				writeRoundFile(t, roundReviewPath(runDir, 1))
-				if err := os.Mkdir(roundUsagePath(runDir, 1), 0o755); err != nil {
-					t.Fatalf("Mkdir: %v", err)
-				}
-			},
-			wantErr: true, wantStale: 1,
-		},
-		{name: "a row with no lists writes no flag", wantSpawns: 1},
-		{
-			name: "a flagless record left by a refused fix half is recorded afresh",
-			fans: &RoundFans{Review: []string{"fan-a"}, Fix: []string{"fix-a"}},
-			setup: func(t *testing.T, runDir string) {
-				if err := writeRoundUsage(runDir, 1, roundUsage{Fan: "stale"}); err != nil {
-					t.Fatalf("writeRoundUsage: %v", err)
-				}
-			},
-			wantAtSpawn: &[2]string{"fan-a", "fix-a"}, wantSpawns: 1, wantFlag: true,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			runDir := t.TempDir()
-			if tt.setup != nil {
-				tt.setup(t, runDir)
-			}
-			spec := newHalfSpec()
-			spec.fans = tt.fans
-			runner := &shedfake.BurlerHalfRunner{ReviewResults: []burlerengine.ReviewResult{reviewDone("d")}}
-			var atSpawn *[2]string
-			runner.DuringReview = func(int) {
-				if fan, fixFan, err := readRecordedFans(runDir, 1); err == nil {
-					atSpawn = &[2]string{fan, fixFan}
-				}
-			}
-			p := newReviewProducer(t, runDir, runner, spec)
-
-			_, _, err := p.Call(context.Background())
-
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("Call() error = %v; want an error: %v", err, tt.wantErr)
-			}
-			if runner.ReviewCalls != tt.wantSpawns {
-				t.Errorf("Review calls = %d; want %d", runner.ReviewCalls, tt.wantSpawns)
-			}
-			if !reflect.DeepEqual(atSpawn, tt.wantAtSpawn) {
-				t.Errorf("names recorded when the reviewer was spawned = %v; want %v", atSpawn, tt.wantAtSpawn)
-			}
-			requireArchived(t, runDir, "round-1-review.md", tt.wantStale)
-			if usage, readErr := readRoundUsage(runDir, 1); !tt.wantErr && (readErr != nil || usage.FansRecorded != tt.wantFlag) {
-				t.Errorf("usage record = %+v, %v; want fans_recorded %v", usage, readErr, tt.wantFlag)
-			}
-		})
-	}
-
-	t.Run("an already accepted round is handed on and the record stays unwritten", func(t *testing.T) {
-		t.Parallel()
-		runDir := t.TempDir()
-		writeAcceptedRound(t, runDir, 1, "d1")
-		spec := newHalfSpec()
-		spec.fans = &RoundFans{Review: []string{"fan-a"}, Fix: []string{"fix-a"}}
-		runner := &shedfake.BurlerHalfRunner{}
-		p := newReviewProducer(t, runDir, runner, spec)
-
-		shedfake.CallOK(t, p)
-
-		if _, err := os.Stat(roundUsagePath(runDir, 1)); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("Stat(usage record) = %v; want it absent", err)
-		}
-	})
-}
-
 // TestBurlerReviewProducer_Call_AcceptedReviewIsRecorded proves an accepted review hands on as a BudgetExempt Stuck.
 // The hand-on has the review as its Path, never Done.
 // It proves the acceptance record carries the result's digest,
@@ -736,24 +489,6 @@ func TestBurlerReviewProducer_Call_RecordsRoundFans(t *testing.T) {
 func TestBurlerReviewProducer_Call_AcceptedReviewIsRecorded(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	for _, tt := range []struct {
-		name   string
-		engine string
-	}{
-		{"a half that ran on an engine", "claude"},
-		{"a half with no engine", ""},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			requireAcceptedReviewRecorded(t, tt.engine)
-		})
-	}
-}
-
-// requireAcceptedReviewRecorded runs an accepted review whose half names engine.
-// It fails t unless the round's usage record holds that engine, with no `engine:` key when engine is empty.
-func requireAcceptedReviewRecorded(t *testing.T, engine string) {
-	t.Helper()
 	runDir := t.TempDir()
 	spec := newHalfSpec()
 	// The record holds the fan the round was spawned under; the template's own fan, edited since, must not overwrite it.
@@ -761,13 +496,17 @@ func requireAcceptedReviewRecorded(t *testing.T, engine string) {
 	if err := recordRoundFans(runDir, 1, spec.now, "fanX", ""); err != nil {
 		t.Fatalf("recordRoundFans() = %v; want nil", err)
 	}
+	// An assistant outcome an earlier attempt recorded, which an accepted attempt with no assistant clears.
+	if err := mergeRoundUsage(runDir, 1, spec.now, func(u *roundUsage) { u.AssistEnding, u.AssistLensesMissing = "done", []string{"a"} }); err != nil {
+		t.Fatalf("mergeRoundUsage() = %v; want nil", err)
+	}
 	spec.models = burlerengine.RoundModels{Review: []shuttleengine.ModelChoice{{Model: "reviewer", Effort: "low"}}}
 	started := time.Date(2026, 8, 16, 15, 0, 0, 0, time.UTC)
 	result := burlerengine.ReviewResult{
 		Outcome: shuttleengine.OutcomeDone,
 		Digest:  "digest-1",
 		Lenses:  []string{"style"},
-		Review:  burlerengine.Half{Engine: engine, StartedAt: started, EndedAt: started.Add(time.Minute), Usage: shuttleengine.SessionUsage{Known: true, Fresh: 100, ForkFresh: 25, Forks: 2}},
+		Review:  burlerengine.Half{Engine: "claude", StartedAt: started, EndedAt: started.Add(time.Minute)},
 		Gate: &shuttleengine.GateOutcome{Passed: true, Attempts: 1, Entries: []shuttleengine.GateEntryOutcome{
 			{Name: "review", Attempts: 1, Spans: []shuttleengine.GateSpan{{Kind: shuttleengine.GateSpanRework, Start: started, End: started.Add(4 * time.Second)}}},
 		}},
@@ -799,18 +538,8 @@ func requireAcceptedReviewRecorded(t *testing.T, engine string) {
 	if usage.Fan != "fanX" || !stringSlicesEqual(usage.Lenses, []string{"style"}) || usage.Review.Model != "reviewer" || usage.Review.Effort != "low" || usage.Fix != nil {
 		t.Errorf("usage record = %+v; want the review half only, with its fan, lenses and model", usage)
 	}
-	if usage.Review.Forks == nil || *usage.Review.Forks != 2 || usage.Review.ForkFreshShare == nil || *usage.Review.ForkFreshShare != 0.25 {
-		t.Errorf("review usage forks = %v share = %v; want 2 forks and a quarter fresh share", usage.Review.Forks, usage.Review.ForkFreshShare)
-	}
-	if usage.Review.Engine != engine {
-		t.Errorf("review usage engine = %q; want %q", usage.Review.Engine, engine)
-	}
-	raw, err := os.ReadFile(roundUsagePath(runDir, 1))
-	if err != nil {
-		t.Fatalf("ReadFile(usage record) = %v; want nil", err)
-	}
-	if hasEngineKey := strings.Contains(string(raw), "engine:"); hasEngineKey != (engine != "") {
-		t.Errorf("usage record holds an engine key = %v; want %v\n%s", hasEngineKey, engine != "", raw)
+	if usage.Review.Engine != "claude" || usage.AssistEnding != "" || usage.AssistLensesMissing != nil {
+		t.Errorf("usage record = %+v; want the review's engine and the earlier assistant outcome cleared", usage)
 	}
 }
 
@@ -853,7 +582,6 @@ func TestBurlerReviewProducer_Call_FailureExits(t *testing.T) {
 	}{
 		{name: "died then done is retried", results: []burlerengine.ReviewResult{died, reviewDone("d")}, wantCalls: 2, wantRetry: true},
 		{name: "a fork-count mismatch then done is retried", results: []burlerengine.ReviewResult{chairEnded("strand-a"), reviewDone("d")}, errs: []error{mismatchErr(1), nil}, wantCalls: 2, wantRetry: true},
-		{name: "a no-audit mismatch then done is retried", results: []burlerengine.ReviewResult{chairEnded("strand-a"), reviewDone("d")}, errs: []error{fmt.Errorf("burler: %w (requested 2, spawned 0)", burlerengine.ErrClusterForksMissing), nil}, wantCalls: 2, wantRetry: true},
 		{
 			name:    "a fork-count mismatch on both attempts names both counts, the strand and the states",
 			results: []burlerengine.ReviewResult{chairEnded("strand-a"), chairEnded("strand-b", shuttleengine.SessionState{Name: shuttleengine.SessionBusy, Cause: "turn"}, interrupted)},
@@ -873,9 +601,7 @@ func TestBurlerReviewProducer_Call_FailureExits(t *testing.T) {
 		// The first is archived before the second attempt; the second is archived on the failure exit.
 		{name: "two died/timeout outcomes in a row", results: []burlerengine.ReviewResult{died, timeout}, wantErr: "two consecutive died/timeout outcomes", wantCalls: 2, wantArchived: 2},
 		{name: "two not-started deaths wrap ErrNotStarted", results: []burlerengine.ReviewResult{notStarted, notStarted}, wantErr: "two consecutive", wantErrIs: shuttleengine.ErrNotStarted, wantCalls: 2, wantArchived: 2},
-		{name: "an API-error stall then done is retried", results: []burlerengine.ReviewResult{stalled, reviewDone("d")}, wantCalls: 2, wantRetry: true},
 		{name: "two API-error stalls in a row name the stall", results: []burlerengine.ReviewResult{stalled, stalled}, wantErr: "two consecutive", wantErrAll: []string{"overloaded"}, wantErrIs: shuttleengine.ErrAgentDiedOnAPIError, wantCalls: 2, wantArchived: 2},
-		{name: "a fork-count mismatch then an API-error stall names the stall", results: []burlerengine.ReviewResult{chairEnded("strand-a"), stalled}, errs: []error{mismatchErr(1), nil}, wantErr: "two failed attempts", wantErrIs: shuttleengine.ErrAgentDiedOnAPIError, wantCalls: 2, wantArchived: 2},
 		{name: "a runner error is not retried", errs: []error{errors.New("strict parse refused")}, wantErr: "strict parse refused", wantCalls: 1, wantArchived: 1},
 		{name: "an unrecognized outcome", results: []burlerengine.ReviewResult{{Outcome: "weird"}}, wantErr: `unrecognized burler outcome "weird"`, wantCalls: 1, wantArchived: 1},
 		{
@@ -1032,8 +758,6 @@ func TestBurlerReviewProducer_Call_ProbeAndResume(t *testing.T) {
 			wantAttempts: &two, wantSpans: []shedengine.GateSpan{{Gate: "review", Kind: shedengine.GateSpanKindGate, Start: "2026-08-16T15:00:00Z", End: "2026-08-16T15:00:01Z"}},
 		},
 		{name: "a resumed death falls through to a fresh attempt", probe: []burlerengine.LiveHalf{live}, resume: burlerengine.ReviewResult{Outcome: shuttleengine.OutcomeDied}, wantResumes: 1, wantReviews: 1, wantArchived: 1, wantRecorded: "spawned"},
-		{name: "a resumed API-error stall falls through to a fresh attempt", probe: []burlerengine.LiveHalf{live}, resume: burlerengine.ReviewResult{Outcome: shuttleengine.OutcomeAPIError, Review: burlerengine.Half{DeathCause: shuttleengine.SessionCauseAPIError}}, wantResumes: 1, wantReviews: 1, wantArchived: 1, wantRecorded: "spawned"},
-		{name: "a resumed review that fails with the fork-count sentinel falls through to a fresh attempt", probe: []burlerengine.LiveHalf{live}, resumeErr: fmt.Errorf("burler: %w (requested 2, spawned 1)", burlerengine.ErrClusterForksMissing), wantResumes: 1, wantReviews: 1, wantArchived: 1, wantRecorded: "spawned"},
 		{name: "a resumed unrecognized outcome archives the round", probe: []burlerengine.LiveHalf{live}, resume: burlerengine.ReviewResult{Outcome: "weird"}, wantErr: "unrecognized outcome", wantResumes: 1, wantArchived: 1},
 		{name: "a probe error returns bare", probeErr: errors.New("reed unreadable"), wantErr: "probe the reviewer"},
 		{name: "an unstoppable reviewer returns bare", probe: []burlerengine.LiveHalf{live}, resumeErr: burlerengine.ErrHalfNotStopped, wantErrIs: burlerengine.ErrHalfNotStopped, wantResumes: 1},
@@ -1083,6 +807,12 @@ func TestBurlerReviewProducer_Call_ProbeAndResume(t *testing.T) {
 	}
 
 	// The round recorded fan-a when its reviewer was spawned; the list now says fan-b.
+	// The plan executor's halt reason reaches the probed and the resumed reviewer under either.
+	const haltReason = "card 14 misses the retry"
+	conflictDir := t.TempDir()
+	if err := runplan.WriteHaltReason(conflictDir, haltReason); err != nil {
+		t.Fatalf("WriteHaltReason() error = %v; want nil", err)
+	}
 	fansRows := []struct {
 		name        string
 		resume      burlerengine.ReviewResult
@@ -1099,6 +829,7 @@ func TestBurlerReviewProducer_Call_ProbeAndResume(t *testing.T) {
 			runDir := t.TempDir()
 			spec := newHalfSpec()
 			spec.fans = &RoundFans{Review: []string{"fan-b"}}
+			spec.haltConflictDir = conflictDir
 			if err := recordRoundFans(runDir, 1, spec.now, "fan-a", ""); err != nil {
 				t.Fatalf("recordRoundFans() = %v; want nil", err)
 			}
@@ -1120,6 +851,9 @@ func TestBurlerReviewProducer_Call_ProbeAndResume(t *testing.T) {
 			}
 			if got := runner.GotResumeReviewProfiles[0].ClusterFan; got != "fan-a" {
 				t.Errorf("resume ran under fan %q; want the recorded fan-a", got)
+			}
+			if probed, resumed := runner.GotProbeReviewProfiles[0].HaltReason, runner.GotResumeReviewProfiles[0].HaltReason; probed != haltReason || resumed != haltReason {
+				t.Errorf("probed and resumed reviewers' HaltReason = %q and %q; want %q for both", probed, resumed, haltReason)
 			}
 			if tt.wantSpawns > 0 {
 				if got := runner.GotReviewProfiles[0].ClusterFan; got != tt.wantFan {

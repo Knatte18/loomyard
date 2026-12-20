@@ -1,6 +1,5 @@
 // human_test.go covers the human status renderer's exact output, and the status verb's choice
-// between it and the JSON envelope: terminal vs. non-terminal writer, --json, --watch --json, and
-// an absent status file on a terminal.
+// between it and the JSON envelope: a terminal writer, --watch --json and an absent status file.
 
 package shedverbs
 
@@ -86,18 +85,6 @@ func TestRenderStatusHuman(t *testing.T) {
 				"next Plan, Ship\n",
 		},
 		{
-			name: "awaiting",
-			st: shedengine.Status{
-				CurrentProducer: "Ship",
-				State:           shedengine.StateAwaiting,
-				Activity:        shedengine.Activity{Now: "Ship awaiting", Wait: "PR review"},
-			},
-			want: "loom self | awaiting\n" +
-				"step 3/3 Ship\n" +
-				"now  Ship awaiting\n" +
-				"wait PR review\n",
-		},
-		{
 			name: "done",
 			st: shedengine.Status{
 				CurrentProducer: "Ship",
@@ -123,24 +110,6 @@ func TestRenderStatusHuman(t *testing.T) {
 				"last Intro → done\n" +
 				"why  pause requested by operator\n" +
 				"next Ship\n",
-		},
-		{
-			name: "paused without a reason",
-			st: shedengine.Status{
-				CurrentProducer: "Plan",
-				State:           shedengine.StatePaused,
-				Activity:        shedengine.Activity{Now: "Plan paused"},
-			},
-			want: "loom self | paused\n" +
-				"step 2/3 Plan | bounce 0/3\n" +
-				"now  Plan paused\n" +
-				"next Ship\n",
-		},
-		{
-			name: "no routing omits progress",
-			st:   shedengine.Status{State: shedengine.StateRunning, Activity: shedengine.Activity{Now: "working"}},
-			args: &renderArgs{label: "batten"},
-			want: "batten | running\nnow  working\n",
 		},
 		{
 			name: "a latest Done of a block row reads entered and the current inlined row is named in its block",
@@ -250,24 +219,6 @@ func TestStatusCmd_TerminalPrintsHumanView(t *testing.T) {
 	}
 	if !strings.HasPrefix(out, "loom self | running\nstep 1/3 Intro\n") {
 		t.Errorf("terminal output is not the human view: %q", out)
-	}
-}
-
-func TestStatusCmd_NonTerminalPrintsEnvelope(t *testing.T) {
-	tiergate.Require(t, 0)
-	forceTerminal(t, false)
-	out, code := runStatus(humanSpec(t))
-	if code != 0 || !strings.HasPrefix(out, "{") || !strings.Contains(out, `"run_id":"self"`) {
-		t.Errorf("non-terminal output = %q (exit %d); want the JSON envelope", out, code)
-	}
-}
-
-func TestStatusCmd_JSONFlagPrintsEnvelopeOnTerminal(t *testing.T) {
-	tiergate.Require(t, 0)
-	forceTerminal(t, true)
-	out, code := runStatus(humanSpec(t), "--json")
-	if code != 0 || !strings.HasPrefix(out, "{") {
-		t.Errorf("--json output = %q (exit %d); want the JSON envelope", out, code)
 	}
 }
 

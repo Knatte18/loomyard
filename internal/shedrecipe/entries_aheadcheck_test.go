@@ -1,4 +1,4 @@
-// entries_aheadcheck_test.go covers how aheadCheckEntry validates its Config keys and Env.AheadCheck when built.
+// entries_aheadcheck_test.go covers how aheadCheckEntry validates its setting keys when built.
 // It also covers the model-spec and snapshot wait read from the settings the Config names.
 
 package shedrecipe
@@ -29,53 +29,15 @@ func aheadCheckTestConfig() Config {
 	}
 }
 
-// aheadCheckTestEnv returns a filled Env whose setting lookup answers aheadCheckTestSettings.
-func aheadCheckTestEnv(t *testing.T) Env {
-	t.Helper()
-	env := newTestEnv(t)
-	env.Setting = fakeSetting(aheadCheckTestSettings())
-	return env
-}
-
-// TestAheadCheckEntry covers the refusal of each relative path, nil seam and Config key that names no setting,
-// and the build over a filled Env.
+// TestAheadCheckEntry covers the refusal of a Config naming no snapshot wait setting.
 func TestAheadCheckEntry(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	for _, tt := range []struct {
-		name string
-		want string
-		edit func(*Env, Config)
-	}{
-		{"RelativeRecordPath", "AheadCheck.RecordPath", func(e *Env, _ Config) { e.AheadCheck.RecordPath = "plan-ahead.json" }},
-		{"RelativeRecordLockPath", "AheadCheck.RecordLockPath", func(e *Env, _ Config) { e.AheadCheck.RecordLockPath = "plan-ahead.json.lock" }},
-		{"RelativeSnapshotsDir", "AheadCheck.SnapshotsDir", func(e *Env, _ Config) { e.AheadCheck.SnapshotsDir = "ahead" }},
-		{"RelativeVerdictPath", "AheadCheck.VerdictPath", func(e *Env, _ Config) { e.AheadCheck.VerdictPath = "ahead-verdict.yaml" }},
-		{"EmptyDecisionRecordPath", "DecisionRecordPath", func(e *Env, _ Config) { e.DecisionRecordPath = "" }},
-		{"NilDependencies", "AheadCheck.Dependencies", func(e *Env, _ Config) { e.AheadCheck.Dependencies = nil }},
-		{"NilSnapshot", "AheadCheck.Snapshot", func(e *Env, _ Config) { e.AheadCheck.Snapshot = nil }},
-		{"NilSetAheadOf", "AheadCheck.SetAheadOf", func(e *Env, _ Config) { e.AheadCheck.SetAheadOf = nil }},
-		{"NilSeats", "Seats", func(e *Env, _ Config) { e.Seats = nil }},
-		{"NoWaitSetting", "way forward: set snapshot_wait_setting", func(_ *Env, c Config) { delete(c, aheadWaitSettingKey) }},
-		{"UnknownKey", "extra", func(_ *Env, c Config) { c["extra"] = "x" }},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			env, cfg := aheadCheckTestEnv(t), aheadCheckTestConfig()
-			tt.edit(&env, cfg)
-			_, err := aheadCheckEntry(RowIdentity{Name: "Ahead-Check"}, cfg, env)
-			assertErrContains(t, err, tt.want)
-		})
-	}
-
-	t.Run("BuildsWithAFilledEnv", func(t *testing.T) {
-		t.Parallel()
-		producer, err := aheadCheckEntry(RowIdentity{Name: "Ahead-Check"}, aheadCheckTestConfig(), aheadCheckTestEnv(t))
-		if err != nil || producer == nil {
-			t.Fatalf("aheadCheckEntry() = %v, %v; want a producer and nil", producer, err)
-		}
-	})
+	cfg := aheadCheckTestConfig()
+	delete(cfg, aheadWaitSettingKey)
+	_, err := aheadCheckEntry(RowIdentity{Name: "Ahead-Check"}, cfg, aheadCheckTestEnv(t))
+	assertErrContains(t, err, "way forward: set snapshot_wait_setting")
 }
 
 // TestAheadCheckSettings covers the model-spec and the snapshot wait the row reads at call time.

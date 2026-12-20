@@ -139,7 +139,7 @@ type startResult struct {
 	AccountLaunchersAdded []int `json:"account_launchers_added,omitempty"`
 	// AccountLaunchersRemoved lists the account numbers whose launcher went because the registry no longer holds them.
 	AccountLaunchersRemoved []int `json:"account_launchers_removed,omitempty"`
-	// FarmServer is the own-user farm server's outcome, nil on a machine that serves no peer so.
+	// FarmServer is the own-user farm server's outcome, nil on a machine that serves no peer's hub so.
 	FarmServer *startFarmServer `json:"farm_server,omitempty"`
 	// PeerService is the peer service's outcome, nil on a machine where no `lym peer start` started it.
 	PeerService *startFarmServer `json:"peer_service,omitempty"`

@@ -702,6 +702,51 @@ func TestRaddleFile(t *testing.T) {
 	})
 }
 
+// TestRaddle_Flow takes one proposal from a return for its missing approval to Done.
+// On the way, one filing stops at the notice.
+func TestRaddle_Flow(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	f := newRaddleFileFixture(t, raddleFileProposal(raddleparser.ShapeTasks), loomengine.RaddleModeInteractive, false)
+
+	outcome, pointer, err := f.call()
+	if err != nil || outcome != shedengine.Stuck || pointer.Halt || len(f.filings) != 0 {
+		t.Fatalf("unapproved Call() = %q, %+v, %v with %d filings; want a return with nothing filed", outcome, pointer, err, len(f.filings))
+	}
+	if got := f.state(); got.Returns != 1 || got.Approval != nil || got.NoticeSent {
+		t.Errorf("state after the return = %+v; want one return and no approval or notice", got)
+	}
+
+	f.updateState(func(stored *loomshed.RaddleState) {
+		stored.Approval = &loomshed.RaddleApprovalRecord{Hash: raddleparser.Hash(marshalRaddleProposal(t, f.proposal)), Session: 2}
+	})
+	f.failing["notify"] = errors.New("seam down")
+	outcome, pointer, err = f.call()
+	if err != nil || outcome != shedengine.Stuck || !pointer.Halt {
+		t.Fatalf("Call() with the notice failing = %q, %+v, %v; want Stuck with Halt", outcome, pointer, err)
+	}
+	if len(f.filings) != 1 {
+		t.Fatalf("filings = %d; want 1", len(f.filings))
+	}
+	var slugs []string
+	for _, part := range f.filings[0].Parts {
+		slugs = append(slugs, part.Slug)
+	}
+	if want := []string{"part-a", "part-b"}; !slices.Equal(slugs, want) {
+		t.Errorf("filed entries = %v; want %v", slugs, want)
+	}
+	if got := f.state(); got.NoticeSent || got.Returns != 1 {
+		t.Errorf("state after the failed notice = %+v; want the notice unsent and no further return", got)
+	}
+
+	delete(f.failing, "notify")
+	outcome, _, err = f.call()
+	requireDone(t, outcome, err)
+	if got := f.state(); !got.NoticeSent || len(f.filings) != 1 {
+		t.Errorf("state = %+v with %d filings; want the notice sent and the one filing", got, len(f.filings))
+	}
+}
+
 // btoi returns 1 for true and 0 for false.
 func btoi(value bool) int {
 	if value {

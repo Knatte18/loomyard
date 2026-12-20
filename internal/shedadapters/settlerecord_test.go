@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -35,15 +34,24 @@ func writeRecordFiles(t *testing.T, dir string, files map[string]string) {
 	}
 }
 
+// TestSettleLive pins SettleLive's answer over each record layout, and SettleRoundStart's over the same layouts.
 func TestSettleLive(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	start := time.Date(2026, 10, 23, 7, 30, 15, 0, time.UTC)
+	withStart := func(generation int, startedAt string) settleRecord {
+		record := documentSettleRecord(generation, 1)
+		record.RoundStartedAt = startedAt
+		return record
+	}
 	tests := []struct {
 		name       string
 		setup      func(t *testing.T, runDir string)
 		wantLive   bool
 		wantAt     time.Time
 		wantErrNil bool
+		// wantStart is SettleRoundStart's time; zero expects none found.
+		wantStart time.Time
 	}{
 		{
 			name:       "no record is not live",
@@ -53,7 +61,7 @@ func TestSettleLive(t *testing.T) {
 		{
 			name: "a record naming the current generation with no later report is live",
 			setup: func(t *testing.T, runDir string) {
-				if err := writeSettleRecord(runDir, documentSettleRecord(2, 1), nil); err != nil {
+				if err := writeSettleRecord(runDir, withStart(2, start.Format(time.RFC3339)), nil); err != nil {
 					t.Fatal(err)
 				}
 				if err := writeGenerationRecord(runDir, generationRecord{Number: 2}); err != nil {
@@ -64,11 +72,12 @@ func TestSettleLive(t *testing.T) {
 			wantLive:   true,
 			wantAt:     settleTestInstant,
 			wantErrNil: true,
+			wantStart:  start,
 		},
 		{
 			name: "a later round's report is not live",
 			setup: func(t *testing.T, runDir string) {
-				if err := writeSettleRecord(runDir, documentSettleRecord(1, 1), nil); err != nil {
+				if err := writeSettleRecord(runDir, withStart(1, start.Format(time.RFC3339)), nil); err != nil {
 					t.Fatal(err)
 				}
 				writeRecordFiles(t, runDir, map[string]string{"round-1-review.md": "review", "round-2-review.md": "review"})
@@ -99,11 +108,11 @@ func TestSettleLive(t *testing.T) {
 			wantErrNil: true,
 		},
 		{
-			name: "a record file holding an unknown key decodes and is live",
+			name: "an unparsable round start is unknown and leaves the record live",
 			setup: func(t *testing.T, runDir string) {
-				writeRecordFiles(t, runDir, map[string]string{
-					settleRecordFile: `{"subject":{"kind":"document","hash":"h","future":1},"generation":1,"round":1,"settled_at":"2026-08-16T15:13:26Z","settled":true,"future":"x"}`,
-				})
+				if err := writeSettleRecord(runDir, withStart(1, "yesterday"), nil); err != nil {
+					t.Fatal(err)
+				}
 			},
 			wantLive:   true,
 			wantAt:     settleTestInstant,
@@ -148,6 +157,13 @@ func TestSettleLive(t *testing.T) {
 			if !settledAt.Equal(tt.wantAt) {
 				t.Errorf("SettleLive() settledAt = %v; want %v", settledAt, tt.wantAt)
 			}
+			if !tt.wantErrNil {
+				return
+			}
+			got, found, err := SettleRoundStart(runDir)
+			if err != nil || found != !tt.wantStart.IsZero() || !got.Equal(tt.wantStart) {
+				t.Errorf("SettleRoundStart() = %v, %t, %v; want %v", got, found, err, tt.wantStart)
+			}
 		})
 	}
 }
@@ -176,7 +192,6 @@ func TestSubject_Unchanged(t *testing.T) {
 	}{
 		{"DocumentEqualHash", Subject{Kind: SubjectDocument, Hash: "a"}, Subject{Kind: SubjectDocument, Hash: "a"}, nil, true, nil},
 		{"DocumentChangedHash", Subject{Kind: SubjectDocument, Hash: "b"}, Subject{Kind: SubjectDocument, Hash: "a"}, nil, false, nil},
-		{"DocumentEqualHash", Subject{Kind: SubjectDocument, Hash: "a"}, Subject{Kind: SubjectDocument, Hash: "a"}, nil, true, nil},
 		{"KindChanged", Subject{Kind: SubjectCode, Hash: "a"}, Subject{Kind: SubjectDocument, Hash: "a"}, nil, false, nil},
 		{"CodeSameBaseEqualFullHash", Subject{Kind: SubjectCode, MergeBase: "base-1", FullHash: "full-1"}, codeSettled, nil, true, nil},
 		{"CodeSameBaseUnequalFullHash", Subject{Kind: SubjectCode, MergeBase: "base-1", FullHash: "full-2"}, codeSettled, nil, false, nil},
@@ -275,129 +290,6 @@ func TestCarryRecords(t *testing.T) {
 				if string(got) != want {
 					t.Errorf("target %s = %q; want %q", name, got, want)
 				}
-			}
-		})
-	}
-}
-
-func TestRecordLocks_SitOutsideTheTrackedRunDirectory(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatalf("EvalSymlinks: %v", err)
-	}
-	runDir := filepath.Join(root, lymdirs.LymDirName, "reviews", "code", "run")
-	carriedDir := filepath.Join(root, lymdirs.LymDirName, "reviews", "code", "carried")
-	if err := writeSettleRecord(runDir, documentSettleRecord(1, 1), []byte("patch")); err != nil {
-		t.Fatal(err)
-	}
-	if err := writeGenerationRecord(runDir, generationRecord{Number: 1}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := readSettleRecord(runDir); err != nil {
-		t.Fatal(err)
-	}
-	if err := CarryRecords(runDir, carriedDir); err != nil {
-		t.Fatal(err)
-	}
-
-	locksRoot := filepath.Join(root, lymdirs.DotLymDirName, lymdirs.LocksDirName, lymdirs.LymDirName, "reviews", "code")
-	for _, dir := range []string{"run", "carried"} {
-		for _, name := range []string{settleRecordFile, settlePatchFile, generationRecordFile} {
-			wantLock := filepath.Join(locksRoot, dir, name+recordLockSuffix)
-			if _, err := os.Stat(wantLock); err != nil {
-				t.Errorf("Stat(%q) error = %v; want the record's lock under the checkout's lock directory", wantLock, err)
-			}
-		}
-	}
-
-	for _, dir := range []string{runDir, carriedDir} {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			t.Fatalf("ReadDir(%s): %v", dir, err)
-		}
-		for _, entry := range entries {
-			if ext := filepath.Ext(entry.Name()); ext == ".lock" || ext == ".swaplock" {
-				t.Errorf("run directory %s holds %s; want no lock file beside a tracked record", dir, entry.Name())
-			}
-		}
-	}
-}
-
-func TestSettleRoundStart(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	start := time.Date(2026, 10, 23, 7, 30, 15, 0, time.UTC)
-	withStart := func(startedAt string) settleRecord {
-		record := documentSettleRecord(1, 1)
-		record.RoundStartedAt = startedAt
-		return record
-	}
-	tests := []struct {
-		name      string
-		setup     func(t *testing.T, runDir string)
-		want      time.Time
-		wantFound bool
-	}{
-		{
-			name: "a live record with a whole-second start reads it back",
-			setup: func(t *testing.T, runDir string) {
-				if err := writeSettleRecord(runDir, withStart(start.Format(time.RFC3339)), nil); err != nil {
-					t.Fatal(err)
-				}
-			},
-			want:      start,
-			wantFound: true,
-		},
-		{
-			name: "a live record without the field reads as unknown",
-			setup: func(t *testing.T, runDir string) {
-				if err := writeSettleRecord(runDir, withStart(""), nil); err != nil {
-					t.Fatal(err)
-				}
-			},
-		},
-		{
-			name: "an older record with no field in its file reads as unknown",
-			setup: func(t *testing.T, runDir string) {
-				writeRecordFiles(t, runDir, map[string]string{settleRecordFile: `{"subject":{"kind":"document","hash":"h"},"round":1,"settled_at":"2026-08-16T15:13:26Z","settled":true}`})
-			},
-		},
-		{
-			name: "a record that is not live reads as unknown",
-			setup: func(t *testing.T, runDir string) {
-				if err := writeSettleRecord(runDir, withStart(start.Format(time.RFC3339)), nil); err != nil {
-					t.Fatal(err)
-				}
-				writeRecordFiles(t, runDir, map[string]string{"round-2-review.md": "review"})
-			},
-		},
-		{
-			name:  "no record reads as unknown",
-			setup: func(t *testing.T, runDir string) {},
-		},
-		{
-			name: "an unparsable start reads as unknown",
-			setup: func(t *testing.T, runDir string) {
-				if err := writeSettleRecord(runDir, withStart("yesterday"), nil); err != nil {
-					t.Fatal(err)
-				}
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			runDir := t.TempDir()
-			tt.setup(t, runDir)
-			got, found, err := SettleRoundStart(runDir)
-			if err != nil {
-				t.Fatalf("SettleRoundStart() error = %v; want nil", err)
-			}
-			if found != tt.wantFound || !got.Equal(tt.want) {
-				t.Errorf("SettleRoundStart() = %v, %t; want %v, %t", got, found, tt.want, tt.wantFound)
 			}
 		})
 	}

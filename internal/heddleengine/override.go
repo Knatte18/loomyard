@@ -20,7 +20,8 @@ const OverrideLayer = "lym"
 // LoadOverrides reads the lym overrides from the Bolt checkout boltDir, an absent file holding none.
 // It takes no lock; the caller does.
 func LoadOverrides(boltDir string) (Store, error) {
-	return loadFile(boltDir, OverrideFileName)
+	overrides, _, err := loadFile(boltDir, OverrideFileName)
+	return overrides, err
 }
 
 // SaveOverrides writes the lym overrides as their file in the Bolt checkout boltDir, atomically.

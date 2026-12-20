@@ -11,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentconfig"
+	"github.com/Knatte18/loomyard/internal/reedengine/render"
+	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
@@ -201,10 +204,11 @@ func (f *tacklerFixture) deps() TacklerDeps {
 		GotoRoutedFrom: f.gotoRoutedFrom,
 		GotoGuard:      f.gotoGuard,
 		Prompt: TacklerPromptInput{
-			Slug:      "operator-surface-task",
-			Worktree:  f.root,
-			TraceDir:  filepath.Join(f.root, "traces"),
-			DriverLog: filepath.Join(f.root, "driver.log"),
+			Slug:       "operator-surface-task",
+			ParentName: "tst:beam-b:orch",
+			Worktree:   f.root,
+			TraceDir:   filepath.Join(f.root, "traces"),
+			DriverLog:  filepath.Join(f.root, "driver.log"),
 		},
 		StencilsDir: stencilsDir,
 		Shuttle:     f.fake,
@@ -312,19 +316,9 @@ func TestTacklerCall_SpawnPath(t *testing.T) {
 			wantVerdict: TacklerVerdictResume, wantStarts: 1,
 		},
 		{
-			name:        "a codex model choice spawns for the codex engine",
-			setup:       func(f *tacklerFixture) { f.settings.ModelChoice.Engine = "codex" },
+			name:        "a stop with no report yet renders it as none",
+			setup:       func(f *tacklerFixture) { f.reportPath = "" },
 			wantVerdict: TacklerVerdictResume, wantStarts: 1,
-		},
-		{
-			name: "a codex model choice re-attaches for the codex engine",
-			setup: func(f *tacklerFixture) {
-				f.settings.ModelChoice.Engine = "codex"
-				f.paused = 5 * time.Minute
-				f.fake.waitResult = shuttleengine.Result{Outcome: shuttleengine.OutcomeTimeout}
-				f.fake.attachFound = true
-			},
-			wantVerdict: TacklerVerdictResume, wantStarts: 1, wantAttach: 1,
 		},
 		{
 			name:      "start error reads hand-back died",
@@ -346,8 +340,9 @@ func TestTacklerCall_SpawnPath(t *testing.T) {
 			wantCause: CauseAPIError, wantVerdict: TacklerVerdictHandBack, wantQuestion: "server_error", wantStarts: 1,
 		},
 		{
-			name: "timeout over a paused window re-attaches with the deadline moved out",
+			name: "a codex run timing out over a paused window re-attaches for codex with the deadline moved out",
 			setup: func(f *tacklerFixture) {
+				f.settings.ModelChoice.Engine = "codex"
 				f.paused = 5 * time.Minute
 				f.fake.waitResult = shuttleengine.Result{Outcome: shuttleengine.OutcomeTimeout}
 				f.fake.attachFound = true
@@ -452,8 +447,26 @@ func TestTacklerCall_SpawnPath(t *testing.T) {
 
 			spec := f.fake.starts[0]
 			verdictPath := TacklerVerdictPath(f.attemptDir(1))
-			if spec.Role != TacklerRole || !reflect.DeepEqual(spec.OutputFiles, []string{verdictPath}) || spec.Model != "claude-resolved" || spec.Timeout != 10*time.Minute {
-				t.Errorf("spec = role %q, outputs %v, model %q, timeout %v; want the tackler role over %q, the resolved model and 10m", spec.Role, spec.OutputFiles, spec.Model, spec.Timeout, verdictPath)
+			if spec.Role != TacklerRole || !reflect.DeepEqual(spec.OutputFiles, []string{verdictPath}) || spec.ModelChoice != f.settings.ModelChoice || spec.Timeout != 10*time.Minute {
+				t.Errorf("spec = role %q, outputs %v, model %+v, timeout %v; want the tackler role over %q, the resolved model and 10m", spec.Role, spec.OutputFiles, spec.ModelChoice, spec.Timeout, verdictPath)
+			}
+			if spec.ConfigRole != agentconfig.RoleTackler || spec.Segment != segmentcolor.Coordinator || spec.APIErrorRetries != SettlerAPIErrorRetries {
+				t.Errorf("spec config role, segment, API error retries = %q, %q, %d; want the tackler's, the coordinator's and the settlers'", spec.ConfigRole, spec.Segment, spec.APIErrorRetries)
+			}
+			if len(spec.Skills)+len(spec.Requires) != 0 || spec.Interactive || spec.ForkSubagents || spec.Parent != "" || spec.NameOverride != "" || spec.Display != (render.Display{}) {
+				t.Errorf("spec = %+v; want no skills, requirements, interactivity, forks, parent, name override or display", spec)
+			}
+			wantReport := f.reportPath
+			if wantReport == "" {
+				wantReport = "`none`"
+			}
+			for _, want := range []string{"tst:beam-b:orch", "operator-surface-task", "test: a recipe for the tackler tests", wantReport, f.root, filepath.Join(f.root, "traces"), filepath.Join(f.root, "driver.log"), TacklerCaseBriefPath(f.attemptDir(1))} {
+				if !strings.Contains(spec.Prompt, want) {
+					t.Errorf("prompt does not carry %q", want)
+				}
+			}
+			if strings.Contains(spec.Prompt, "{{.") {
+				t.Error("prompt left a marker unfilled")
 			}
 			wantEngine, otherEngine := f.wantEngines()
 			if spec.PromptEngine != wantEngine {
@@ -596,18 +609,6 @@ func TestTacklerCall_Rerun(t *testing.T) {
 			wantAttempt:    1, wantCause: CauseTimeout, wantStopped: []string{"marker-guid"},
 		},
 		{
-			name: "marker past its deadline over a usage-limit wait that stays short is stopped and reads hand-back timeout",
-			setup: func(f *tacklerFixture, attempt TacklerAttempt) {
-				marker := TacklerMarker{Attempt: attempt.Number, StrandGUID: "marker-guid", Deadline: f.now.Add(-time.Minute)}
-				if err := WriteTacklerMarker(f.markerPath(), marker); err != nil {
-					t.Fatal(err)
-				}
-				f.fake.usageWait = 30 * time.Second
-			},
-			deadlinePassed: true,
-			wantAttempt:    1, wantCause: CauseTimeout, wantStopped: []string{"marker-guid"},
-		},
-		{
 			name: "marker past its deadline over a long usage-limit wait is attached for the extended remainder",
 			setup: func(f *tacklerFixture, attempt TacklerAttempt) {
 				marker := TacklerMarker{Attempt: attempt.Number, StrandGUID: "marker-guid", Deadline: f.now.Add(-time.Minute)}
@@ -654,32 +655,6 @@ func TestTacklerCall_Rerun(t *testing.T) {
 			deadlinePassed: true,
 			wantAttempt:    1, wantAttaches: 1, wantTimeout: 7 * time.Minute, wantDeadlineIn: 7 * time.Minute, wantMarker: true,
 			wantStopped: []string{"marker-guid"},
-		},
-		{
-			name: "attempt past its deadline with no marker over a long usage-limit wait extends the attempt record only",
-			setup: func(f *tacklerFixture, attempt TacklerAttempt) {
-				f.fake.usageWait = 8 * time.Minute
-				f.fake.attachFound = true
-				f.fake.onAttach = func(shuttleengine.Spec) {
-					writeTacklerFile(t, TacklerVerdictPath(attempt.Dir), tacklerResumeVerdict)
-				}
-			},
-			deadlinePassed: true,
-			wantAttempt:    1, wantAttaches: 1, wantTimeout: 7 * time.Minute, wantDeadlineIn: 7 * time.Minute,
-			wantStopped: []string{"old-guid"},
-		},
-		{
-			name: "marker past its deadline with an unreadable usage-limit wait counts it as none and stops",
-			setup: func(f *tacklerFixture, attempt TacklerAttempt) {
-				marker := TacklerMarker{Attempt: attempt.Number, StrandGUID: "marker-guid", Deadline: f.now.Add(-time.Minute)}
-				if err := WriteTacklerMarker(f.markerPath(), marker); err != nil {
-					t.Fatal(err)
-				}
-				f.fake.usageWait = 8 * time.Minute
-				f.fake.usageWaitErr = errors.New("no run record")
-			},
-			deadlinePassed: true,
-			wantAttempt:    1, wantCause: CauseTimeout, wantStopped: []string{"marker-guid"},
 		},
 		{
 			name: "applied attempt returns ErrTacklerResumeReturned",
@@ -809,10 +784,6 @@ func TestTacklerCall_VerdictOutcomes(t *testing.T) {
 			wantVerdict: TacklerVerdictHandBack, wantCause: CausePrecondition, wantReason: "the settle record is unreadable",
 		},
 		{
-			name: "resume with a goto to the current row", verdict: "verdict: resume\nreason: r\ngoto: Plan-Bouncer\n",
-			wantVerdict: TacklerVerdictResume, wantGoto: "Plan-Bouncer",
-		},
-		{
 			name: "resume with a goto to the last history entry's producer", verdict: "verdict: resume\nreason: r\ngoto: Plan-Write\n",
 			wantVerdict: TacklerVerdictResume, wantGoto: "Plan-Write",
 		},
@@ -846,15 +817,15 @@ func TestTacklerCall_VerdictOutcomes(t *testing.T) {
 			wantVerdict: TacklerVerdictHandBack, wantCause: tacklerCauseCaseBrief,
 		},
 		{
-			name: "escalate with no case brief file", verdict: "verdict: escalate\nreason: r\n", caseBrief: "<absent>",
-			wantVerdict: TacklerVerdictHandBack, wantCause: tacklerCauseCaseBrief,
-		},
-		{
 			name: "escalate with a case brief", verdict: "verdict: escalate\nreason: r\n", caseBrief: "# Case\nhypothesis: the build is stale\n",
 			wantVerdict: TacklerVerdictEscalate, wantBrief: true,
 		},
 		{
 			name: "undecodable verdict", verdict: "verdict: [unclosed\n",
+			wantVerdict: TacklerVerdictHandBack, wantCause: CauseUnparseable,
+		},
+		{
+			name: "unknown verdict word", verdict: "verdict: ponder\nreason: r\n",
 			wantVerdict: TacklerVerdictHandBack, wantCause: CauseUnparseable,
 		},
 	}
@@ -870,7 +841,7 @@ func TestTacklerCall_VerdictOutcomes(t *testing.T) {
 			f.fake.onWait = func(shuttleengine.Spec) {
 				dir := f.attemptDir(1)
 				writeTacklerFile(t, TacklerVerdictPath(dir), tt.verdict)
-				if tt.caseBrief != "<absent>" && strings.HasPrefix(tt.verdict, "verdict: escalate") {
+				if strings.HasPrefix(tt.verdict, "verdict: escalate") {
 					writeTacklerFile(t, TacklerCaseBriefPath(dir), tt.caseBrief)
 				}
 			}

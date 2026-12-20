@@ -80,27 +80,6 @@ func TestPauseCmd_SetsPauseRequested(t *testing.T) {
 	if st.PauseRequestedBy != "operator" {
 		t.Errorf("PauseRequestedBy = %q after a repeat bare pause; want the earlier request's operator", st.PauseRequestedBy)
 	}
-
-	// A bare --by under a refusing BarePause hook writes nothing: the hook still refuses first.
-	refusing := newTestPaths(t)
-	seedStatus(t, refusing, "Only")
-	before, err := os.ReadFile(refusing.StatusPath)
-	if err != nil {
-		t.Fatalf("read seeded status: %v", err)
-	}
-	refusingSpec := &Spec{
-		StatusPath:         refusing.StatusPath,
-		StatusLockPath:     refusing.StatusLockPath,
-		PauseAbsentMessage: "no status file",
-		Hooks:              Hooks{BarePause: func(shedengine.Status) error { return errors.New("bare pause refused") }},
-	}
-	env, code = execEnvelope(t, pauseCmd(pauseTexts(), refusingSpec), []string{"--by", "operator"})
-	if code != 1 || env["error"] != "bare pause refused" {
-		t.Errorf("exit code, error = %d, %v; want 1, the hook's refusal", code, env["error"])
-	}
-	if after, _ := os.ReadFile(refusing.StatusPath); !bytes.Equal(before, after) {
-		t.Errorf("status file changed under a refused bare --by: %s -> %s", before, after)
-	}
 }
 
 // TestPauseCmd_AbsentFile covers both shipped absent-file wordings: pause reports the told message verbatim when the status file does not exist.

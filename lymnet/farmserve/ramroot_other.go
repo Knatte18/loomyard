@@ -12,3 +12,7 @@ var errNoTmpfs = errors.New("farmserve: the RAM root needs Linux")
 func mountTmpfs(string, string) error { return errNoTmpfs }
 
 func (r *ramRoot) freeMB() (int64, error) { return 0, errNoTmpfs }
+
+func (r *ramRoot) sizeMB() (int64, error) { return 0, errNoTmpfs }
+
+func resizeTmpfs(string, int64) error { return errNoTmpfs }

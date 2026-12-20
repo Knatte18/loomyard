@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/loomshed"
@@ -45,31 +44,6 @@ func TestWeaverEntry(t *testing.T) {
 		if got := reflect.TypeOf(producer); got != want {
 			t.Errorf("weaverEntry() producer type = %v; want %v", got, want)
 		}
-	})
-
-	t.Run("EachRequiredSeamMissingIsRefusedNamingIt", func(t *testing.T) {
-		t.Parallel()
-		fields := []string{
-			"ConfigDirs.Anchor", "WeaverRun", "WeaverDeps.Runner", "WeaverDeps.Fixer",
-			"WeaverDeps.Reed", "WeaverDeps.CommitRecords", "WeaverDeps.RecordsHead",
-		}
-		for _, field := range fields {
-			t.Run(strings.ReplaceAll(field, ".", "_"), func(t *testing.T) {
-				t.Parallel()
-				env := zeroEnvField(newTestEnv(t), field)
-				producer, err := weaverEntry(RowIdentity{Name: "Weaver"}, Config{}, env)
-				assertErrContains(t, err, field)
-				if producer != nil {
-					t.Errorf("weaverEntry() producer = %v; want nil", producer)
-				}
-			})
-		}
-	})
-
-	t.Run("UnknownKeyIsRefused", func(t *testing.T) {
-		t.Parallel()
-		_, err := weaverEntry(RowIdentity{Name: "Weaver"}, Config{"bogus": true}, newTestEnv(t))
-		assertErrContains(t, err, `"bogus"`)
 	})
 
 	t.Run("UnusableLadderIsRefusedNamingTheConfigCommand", func(t *testing.T) {

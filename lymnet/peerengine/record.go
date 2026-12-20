@@ -1,5 +1,6 @@
 // record.go holds the peer record's types and the verbs that change it.
 // They approve, revoke, set a slot cap, switch serving on or off and keep a row off.
+// The verb that sets the RAM root's size lies with the sizing rules.
 
 package peerengine
 
@@ -101,6 +102,8 @@ type Record struct {
 	SSHPort string `json:"ssh_port,omitempty"`
 	// PeerService is set once a start has started the peer service.
 	PeerService bool `json:"peer_service,omitempty"`
+	// RAMRootMB is the size in MB the operator set for this machine's RAM root, 0 to size it from the machine's memory.
+	RAMRootMB int64 `json:"ram_root_mb,omitempty"`
 }
 
 // ReadRecord reads the peer record.

@@ -439,7 +439,7 @@ func serveOptions(host Host, args []string) (Options, string, bool) {
 	opts := Options{
 		StatusDir:        netdirs.FarmStatusDir,
 		RAMRoot:          netdirs.FarmRAMRootDir,
-		RAMRootSize:      netdirs.FarmRAMRootSize,
+		RAMRootSize:      fmt.Sprintf("%dm", peerengine.FarmRAMRootLeastMB),
 		Threads:          runtime.NumCPU(),
 		Steps:            DefaultMountSteps(),
 		Probes:           probes,

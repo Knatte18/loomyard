@@ -102,6 +102,14 @@ type FarmResultsReceiver interface {
 	ReceiveResults(chunk farmwire.ResultsChunk) error
 }
 
+// FarmWrittenReceiver is an output of FarmLease.Run that takes the files the run's commands wrote in its tree.
+// Each file arrives as chunks in order from offset 0, the last marked, all before Run returns the run's result.
+type FarmWrittenReceiver interface {
+	// ReceiveWritten takes one chunk of one file.
+	// An error ends the run, and Run returns it as the output's error.
+	ReceiveWritten(chunk farmwire.WrittenChunk) error
+}
+
 // farmRunEnd is how the listener's side of a run ended; its zero value is a connection that just ended.
 type farmRunEnd struct {
 	result  *farmwire.RunResult
@@ -115,6 +123,8 @@ type farmRunEnd struct {
 // It copies the run's output to output and returns the farm's result with true.
 // A run whose request asks for its results file receives it ahead of the result.
 // An output that implements FarmResultsReceiver takes the file; any other output drops its chunks.
+// The files a run's commands wrote in its tree arrive ahead of the result too.
+// An output that implements FarmWrittenReceiver takes them; any other output drops them.
 // It reports false with no error for a run that ended with no result.
 // A *FarmRefusal says the lease was withdrawn before the run started.
 // An error of tree's own is returned as it is, with no result.
@@ -176,9 +186,10 @@ func (l *FarmLease) receive(output io.Writer) farmRunEnd {
 }
 
 // readRun copies the run's output to output until the run ends, and returns how it ended.
-// It hands the run's results chunks to output when output takes them.
+// It hands the run's results and written chunks to output when output takes them.
 func (l *FarmLease) readRun(output io.Writer) farmRunEnd {
 	receiver, takesResults := output.(FarmResultsReceiver)
+	writtenReceiver, takesWritten := output.(FarmWrittenReceiver)
 	for {
 		var message farmwire.SocketMessage
 		if err := l.decoder.Decode(&message); err != nil {
@@ -192,6 +203,12 @@ func (l *FarmLease) readRun(output io.Writer) farmRunEnd {
 		case farmwire.FrameResultsChunk:
 			if takesResults && message.ResultsChunk != nil {
 				if err := receiver.ReceiveResults(*message.ResultsChunk); err != nil {
+					return farmRunEnd{outputErr: err}
+				}
+			}
+		case farmwire.FrameWrittenChunk:
+			if takesWritten && message.WrittenChunk != nil {
+				if err := writtenReceiver.ReceiveWritten(*message.WrittenChunk); err != nil {
 					return farmRunEnd{outputErr: err}
 				}
 			}

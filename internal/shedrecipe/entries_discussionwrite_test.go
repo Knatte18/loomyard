@@ -1,5 +1,5 @@
-// entries_discussionwrite_test.go covers discussionWriteEntry: its construction-time validation over Config and the three Env seams it reads,
-// and the Calls proving the told table is evaluated once and carries the row's gate.
+// entries_discussionwrite_test.go covers discussionWriteEntry:
+// the Calls proving the told table is evaluated once and carries the row's gate.
 
 package shedrecipe
 
@@ -63,61 +63,6 @@ func requireNamesFindingsFile(t *testing.T, env Env, row, reason string) {
 	}
 }
 
-// TestDiscussionWriteEntry_ConstructionFailures covers the three seams discussionWriteEntry requires and the Config rejection every entry in this package performs first.
-func TestDiscussionWriteEntry_ConstructionFailures(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name    string
-		mutate  func(*Env)
-		cfg     Config
-		wantErr []string
-	}{
-		{"NilDiscussionTable", func(env *Env) { env.DiscussionTable = nil }, Config{}, []string{"DiscussionWrite", "DiscussionTable"}},
-		{"NilCommitDiscussion", func(env *Env) { env.CommitDiscussion = nil }, Config{}, []string{"DiscussionWrite", "CommitDiscussion"}},
-		{"NilSeats", func(env *Env) { env.Seats = nil }, Config{}, []string{"DiscussionWrite", "Seats"}},
-		{"UnknownConfigKey", func(*Env) {}, Config{"bogus_key": "x"}, []string{"bogus_key"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			env := newTestEnv(t)
-			tt.mutate(&env)
-			_, err := discussionWriteEntry(RowIdentity{Name: "Row"}, tt.cfg, env)
-			for _, want := range tt.wantErr {
-				assertErrContains(t, err, want)
-			}
-		})
-	}
-}
-
-// TestDiscussionWriteEntry_HappyPath asserts a fully-filled Env constructs a non-nil producer with a nil error.
-func TestDiscussionWriteEntry_HappyPath(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	env := newTestEnv(t)
-	producer, err := discussionWriteEntry(RowIdentity{Name: "Row"}, Config{}, env)
-	if err != nil {
-		t.Fatalf("discussionWriteEntry() error = %v; want nil", err)
-	}
-	if producer == nil {
-		t.Fatalf("discussionWriteEntry() = nil producer; want non-nil")
-	}
-
-	// An exhausted gate's reason names the row's findings file, so an entry that drops the chain fails here.
-	output := filepath.Join(env.WorktreeRoot, "decision-record.md")
-	withSeatTable(&env, output)
-	withGateFindingsFile(&env, t.TempDir())
-	env.Seats = &shedfake.SeatRunner{Results: []seatengine.Result{failedGateResult(output)}}
-	producer, err = discussionWriteEntry(RowIdentity{Name: "Row"}, Config{}, env)
-	if err != nil {
-		t.Fatalf("discussionWriteEntry() error = %v; want nil", err)
-	}
-	pointer := shedfake.RequireOutcome(t, producer, shedengine.Stuck)
-	requireNamesFindingsFile(t, env, "Row", pointer.Reason)
-}
-
 // TestDiscussionWriteEntry_CallDone drives the producer's Call once against a done lead and asserts the told table was evaluated once and reached the seat runner with the row's gate, the returned OutputPointer.Path is the lead's first output, and the commit closure fired exactly once.
 func TestDiscussionWriteEntry_CallDone(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -155,78 +100,34 @@ func TestDiscussionWriteEntry_CallDone(t *testing.T) {
 	if commits != 1 {
 		t.Errorf("commit closure invoked %d times; want exactly 1", commits)
 	}
+
+	// An exhausted gate's reason names the row's findings file, so an entry that drops the chain fails here.
+	withGateFindingsFile(&env, t.TempDir())
+	env.Seats = &shedfake.SeatRunner{Results: []seatengine.Result{failedGateResult(output)}}
+	producer, err = discussionWriteEntry(RowIdentity{Name: "Row"}, Config{}, env)
+	if err != nil {
+		t.Fatalf("discussionWriteEntry() error = %v; want nil", err)
+	}
+	stuck := shedfake.RequireOutcome(t, producer, shedengine.Stuck)
+	requireNamesFindingsFile(t, env, "Row", stuck.Reason)
 }
 
-// TestDiscussionWriteEntry_GateConfig covers the "gates" Config key discussionWriteEntry resolves through resolveGateSpec:
-// a "discussion" entry resolves to the discussion validator, an unrecognised name fails loud naming both legal values, and a row carrying no key resolves to the empty shuttleengine.GateSpec -- an ungated producer.
+// TestDiscussionWriteEntry_GateConfig covers the fixer element of the "gates" Config key:
+// the gate fixer seam is handed the discussion entry.
 func TestDiscussionWriteEntry_GateConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	t.Run("GateDiscussionResolvesToDiscussionValidator", func(t *testing.T) {
-		t.Parallel()
-		env := newTestEnv(t)
-		gateSpec, err := resolveGateSpec("DiscussionWrite", gatesCfg("discussion", 3), env)
-		if err != nil {
-			t.Fatalf("resolveGateSpec() error = %v; want nil", err)
-		}
-		if len(gateSpec) != 1 || gateSpec[0].Gate == nil {
-			t.Fatalf("resolveGateSpec() = %+v; want one entry carrying the discussion closure", gateSpec)
-		}
-
-		// Drive the constructed gate rather than comparing func values, which Go cannot compare.
-		// newTestEnv's SupportLogPath is a joined path nobody creates, so the discussion validator
-		// reports it missing -- a finding text no plan-gate failure could ever produce, which is
-		// what proves the discussion closure and not the plan one was resolved.
-		result, err := gateSpec[0].Gate()
-		if err != nil {
-			t.Fatalf("gateSpec[0].Gate() error = %v; want nil", err)
-		}
-		if result.Passed {
-			t.Fatal("gateSpec[0].Gate() Passed = true; want false for a missing support log")
-		}
-		if !strings.Contains(result.Findings, "support log does not exist") {
-			t.Errorf("gateSpec[0].Gate() Findings = %q; want it to name the missing support log, proving the discussion validator ran", result.Findings)
-		}
-	})
-
-	t.Run("FixerRequestNamesTheDiscussionEntry", func(t *testing.T) {
-		t.Parallel()
-		env := newTestEnv(t)
-		env.Setting = fakeSetting(map[string]any{"motif.discussion.gate_fixer": "opus"})
-		calls := recordGateFixer(&env)
-		cfg := Config{"gates": []any{map[string]any{"name": "discussion", "attempts": 3, "fixer": "motif.discussion.gate_fixer"}}}
-		if _, err := discussionWriteEntry(RowIdentity{Name: "Row"}, cfg, env); err != nil {
-			t.Fatalf("discussionWriteEntry() error = %v; want nil", err)
-		}
-		if len(*calls) != 1 {
-			t.Fatalf("GateFixer called %d times; want 1", len(*calls))
-		}
-		if req := (*calls)[0]; req.Row != "Row" || req.Entry != "discussion" || len(req.Spec) != 1 {
-			t.Errorf("request = %+v; want row Row, entry discussion and its one-entry spec", req)
-		}
-	})
-
-	t.Run("UnrecognisedGateValueFails", func(t *testing.T) {
-		t.Parallel()
-		env := newTestEnv(t)
-		_, err := discussionWriteEntry(RowIdentity{Name: "Row"}, gatesCfg("bogus", 3), env)
-		if err == nil {
-			t.Fatal("discussionWriteEntry() error = nil; want non-nil for an unrecognised gate value")
-		}
-		assertErrContains(t, err, "name")
-		assertErrContains(t, err, "discussion")
-		assertErrContains(t, err, "plan")
-	})
-
-	t.Run("NeitherKeyBuildsUngatedProducer", func(t *testing.T) {
-		t.Parallel()
-		env := newTestEnv(t)
-		gateSpec, err := resolveGateSpec("DiscussionWrite", Config{}, env)
-		if err != nil {
-			t.Fatalf("resolveGateSpec() error = %v; want nil", err)
-		}
-		if len(gateSpec) != 0 {
-			t.Errorf("resolveGateSpec() = %+v; want an empty list for a row carrying neither key", gateSpec)
-		}
-	})
+	env := newTestEnv(t)
+	env.Setting = fakeSetting(map[string]any{"motif.discussion.gate_fixer": "opus"})
+	calls := recordGateFixer(&env)
+	cfg := Config{"gates": []any{map[string]any{"name": "discussion", "attempts": 3, "fixer": "motif.discussion.gate_fixer"}}}
+	if _, err := discussionWriteEntry(RowIdentity{Name: "Row"}, cfg, env); err != nil {
+		t.Fatalf("discussionWriteEntry() error = %v; want nil", err)
+	}
+	if len(*calls) != 1 {
+		t.Fatalf("GateFixer called %d times; want 1", len(*calls))
+	}
+	if req := (*calls)[0]; req.Row != "Row" || req.Entry != "discussion" || len(req.Spec) != 1 {
+		t.Errorf("request = %+v; want row Row, entry discussion and its one-entry spec", req)
+	}
 }

@@ -33,10 +33,12 @@ const rubricTestEngine = "e"
 // TestReadRubric covers the fill, the strip, the includes and the errors; "{dir}" in want stands for the
 // stencils dir the row was read from. An exact want also pins the stamp banner stripped.
 //
-//testtiming:keep pins the rubric fill and strip: both markers substituted, the stamp banner removed, a markerless rubric unchanged, and the errors for an empty specs dir or an unreadable rubric
+//testtiming:keep pins the rubric fill and strip: every marker substituted, the stamp banner removed, a markerless rubric unchanged, and the errors for an empty specs dir or an unreadable rubric
 func TestReadRubric(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	const markers = "specs={{.specs_dir}}\nstencils={{.stencils_dir}}\nunrun={{.unrun_tests}}\ntiers={{.gate_tiers}}\n" +
+		"amendment={{.amendment}}\nbase={{.review_base}}\nrecord={{.webster_record}}\n"
 	tests := []struct {
 		name   string
 		rubric string
@@ -44,107 +46,24 @@ func TestReadRubric(t *testing.T) {
 		// includes are the stencils the rubric includes, keyed by stencil name.
 		includes map[string]string
 		specsDir string
-		// websterRecord is the note ReadRubric fills the webster_record marker from.
-		websterRecord string
-		// amendment is the note ReadRubric fills the amendment marker from.
-		amendment string
-		// reviewBase is the commit ReadRubric fills the review_base marker from.
-		reviewBase string
-		// gateTiers is the text ReadRubric fills the gate_tiers marker from.
-		gateTiers string
-		// unrunTests is the text ReadRubric fills the unrun_tests marker from.
-		unrunTests string
-		want       string
-		wantErr    string
+		notes    RubricNotes
+		want     string
+		wantErr  string
 	}{
 		{
-			name:       "renders the unrun changed tests verbatim",
-			rubric:     "bouncer-rubric-test",
-			body:       "# Rubric\n\nUnrun:\n{{.unrun_tests}}\n",
-			specsDir:   "/abs/specs",
-			unrunTests: "gate test: the change adds or edits tier2 tests in lib that this call does not run: TestLate",
-			want:       "# Rubric\n\nUnrun:\ngate test: the change adds or edits tier2 tests in lib that this call does not run: TestLate\n",
-		},
-		{
-			name:      "renders the gate tiers verbatim",
-			rubric:    "bouncer-rubric-test",
-			body:      "# Rubric\n\nTiers:\n{{.gate_tiers}}\n",
-			specsDir:  "/abs/specs",
-			gateTiers: "- tier1: unit tests of {{.x}}\n- gate card: [1]",
-			want:      "# Rubric\n\nTiers:\n- tier1: unit tests of {{.x}}\n- gate card: [1]\n",
-		},
-		{
-			name:     "no gate tiers render none",
+			name:     "substitutes every marker, a note's own braces kept",
 			rubric:   "bouncer-rubric-test",
-			body:     "# Rubric\n\nTiers:\n{{.gate_tiers}}\n",
+			body:     markers,
 			specsDir: "/abs/specs",
-			want:     "# Rubric\n\nTiers:\nnone\n",
+			notes:    RubricNotes{UnrunTests: "TestLate", GateTiers: "- tier1: {{.x}}", Amendment: "Only the change.", ReviewBase: "0123abcd", WebsterRecord: "Begun."},
+			want:     "specs=/abs/specs\nstencils={dir}\nunrun=TestLate\ntiers=- tier1: {{.x}}\namendment=Only the change.\nbase=0123abcd\nrecord=Begun.\n",
 		},
 		{
-			name:      "renders the amendment note",
-			rubric:    "bouncer-rubric-test",
-			body:      "# Rubric\n\nAmendment: {{.amendment}}\n",
-			specsDir:  "/abs/specs",
-			amendment: "Review only the change.",
-			want:      "# Rubric\n\nAmendment: Review only the change.\n",
-		},
-		{
-			name:     "a blank amendment note renders none",
+			name:     "blank notes render none",
 			rubric:   "bouncer-rubric-test",
-			body:     "# Rubric\n\nAmendment: {{.amendment}}\n",
+			body:     markers,
 			specsDir: "/abs/specs",
-			want:     "# Rubric\n\nAmendment: none\n",
-		},
-		{
-			name:       "renders the review base",
-			rubric:     "bouncer-rubric-test",
-			body:       "# Rubric\n\nRange: git diff {{.review_base}}..HEAD\n",
-			specsDir:   "/abs/specs",
-			reviewBase: "0123abcd",
-			want:       "# Rubric\n\nRange: git diff 0123abcd..HEAD\n",
-		},
-		{
-			name:     "a blank review base renders none",
-			rubric:   "bouncer-rubric-test",
-			body:     "# Rubric\n\nRange: git diff {{.review_base}}..HEAD\n",
-			specsDir: "/abs/specs",
-			want:     "# Rubric\n\nRange: git diff none..HEAD\n",
-		},
-		{
-			name:          "renders the webster record note",
-			rubric:        "bouncer-rubric-test",
-			body:          "# Rubric\n\nRecord: {{.webster_record}}\n",
-			specsDir:      "/abs/specs",
-			websterRecord: "Webster has begun these batches.",
-			want:          "# Rubric\n\nRecord: Webster has begun these batches.\n",
-		},
-		{
-			name:     "a blank webster record renders none",
-			rubric:   "bouncer-rubric-test",
-			body:     "# Rubric\n\nRecord: {{.webster_record}}\n",
-			specsDir: "/abs/specs",
-			want:     "# Rubric\n\nRecord: none\n",
-		},
-		{
-			name:     "substitutes the specs dir",
-			rubric:   "bouncer-rubric-test",
-			body:     "# Rubric\n\nSee {{.specs_dir}} for the format contract.\n",
-			specsDir: "/abs/specs",
-			want:     "# Rubric\n\nSee /abs/specs for the format contract.\n",
-		},
-		{
-			name:     "substitutes the stencils dir",
-			rubric:   "bouncer-rubric-test",
-			body:     "# Rubric\n\nStay symmetric with {{.stencils_dir}}/loom/x.md.\n",
-			specsDir: "/abs/specs",
-			want:     "# Rubric\n\nStay symmetric with {dir}/loom/x.md.\n",
-		},
-		{
-			name:     "substitutes both markers",
-			rubric:   "bouncer-rubric-test",
-			body:     "# Rubric\n\nSpecs {{.specs_dir}}, stencils {{.stencils_dir}}.\n",
-			specsDir: "/abs/specs",
-			want:     "# Rubric\n\nSpecs /abs/specs, stencils {dir}.\n",
+			want:     "specs=/abs/specs\nstencils={dir}\nunrun=none\ntiers=none\namendment=none\nbase=none\nrecord=none\n",
 		},
 		{
 			name:   "writes its fragments and engine blocks in place for the engine",
@@ -163,13 +82,6 @@ func TestReadRubric(t *testing.T) {
 			body:     "# Rubric\n\nBe thorough. No markers here.\n",
 			specsDir: "/abs/specs",
 			want:     "# Rubric\n\nBe thorough. No markers here.\n",
-		},
-		{
-			name:     "empty specs dir is an error",
-			rubric:   "bouncer-rubric-test",
-			body:     "# Rubric\n\nSee {{.specs_dir}}.\n",
-			specsDir: "",
-			wantErr:  "specs_dir",
 		},
 		{
 			name:     "whitespace-only specs dir is an error",
@@ -196,7 +108,7 @@ func TestReadRubric(t *testing.T) {
 				writeStampedRubric(t, dir, name, body)
 			}
 
-			got, err := ReadRubric(dir, rubricTestEngine, tt.rubric, tt.specsDir, RubricNotes{WebsterRecord: tt.websterRecord, Amendment: tt.amendment, GateTiers: tt.gateTiers, ReviewBase: tt.reviewBase, UnrunTests: tt.unrunTests})
+			got, err := ReadRubric(dir, rubricTestEngine, tt.rubric, tt.specsDir, tt.notes)
 			if tt.wantErr != "" {
 				if err == nil {
 					t.Fatalf("ReadRubric() = nil error; want one containing %q", tt.wantErr)

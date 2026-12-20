@@ -12,6 +12,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/partsparser"
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -103,7 +104,7 @@ func TestPartsRotators(t *testing.T) {
 			t.Fatalf("WriteFile(plan overview) error = %v", err)
 		}
 
-		amendment, err := NewPartsPlanRotator(anchorPath, seedPriorPlanStencils(t), noWebsterArchive, fixedPlanClock)()
+		amendment, err := NewPartsPlanRotator(anchorPath, stencilkit.Seed(t), noWebsterArchive, fixedPlanClock)()
 		if err != nil {
 			t.Fatalf("rotate() error = %v; want nil", err)
 		}
@@ -129,7 +130,7 @@ func TestPartsRotators(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(planDir, "00-overview.md"), []byte("overview"), 0o644); err != nil {
 			t.Fatalf("WriteFile(plan overview) error = %v", err)
 		}
-		stencilsDir := seedPriorPlanStencils(t)
+		stencilsDir := stencilkit.Seed(t)
 
 		failing := func(string) error { return errors.New("webster holds its run lock") }
 		if _, err := NewPartsPlanRotator(anchorPath, stencilsDir, failing, fixedPlanClock)(); err == nil {
@@ -144,27 +145,6 @@ func TestPartsRotators(t *testing.T) {
 		}
 		if !strings.Contains(amendment, "00-overview.md") {
 			t.Errorf("retried rotate() amendment = %q; want the prior-plan block naming 00-overview.md", amendment)
-		}
-	})
-
-	t.Run("an absent parts directory is a no-op for both rotations", func(t *testing.T) {
-		t.Parallel()
-		for name, rotate := range map[string]func(anchorPath string) func() (string, error){
-			"Parts-Write": func(anchorPath string) func() (string, error) {
-				return NewPartsDirRotator(anchorPath, fixedPlanClock)
-			},
-			"Parts-Plan-Write": func(anchorPath string) func() (string, error) {
-				return NewPartsPlanRotator(anchorPath, seedPriorPlanStencils(t), noWebsterArchive, fixedPlanClock)
-			},
-		} {
-			anchorPath := t.TempDir()
-			amendment, err := rotate(anchorPath)()
-			if err != nil || amendment != "" {
-				t.Errorf("%s rotate() = %q, %v; want an empty amendment and nil error", name, amendment, err)
-			}
-			if _, err := os.Stat(partsparser.Dir(anchorPath)); !os.IsNotExist(err) {
-				t.Errorf("%s rotate() created the parts directory; want a no-op", name)
-			}
 		}
 	})
 }

@@ -327,7 +327,7 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 	// This is the only write in the loop that does not record a producer's verdict.
 	// It is conditional: on the ordinary running-to-running path it never fires,
 	// so the loop's one-persist-per-iteration shape holds for every step after the first.
-	if st.State != StateRunning || !started {
+	if resumeWriteDue(st.State, started) {
 		if err := s.persistMarked(true, st.CurrentProducer, StateRunning, "", st.History, false, false, "", "", "", "", "", false, "", false); err != nil {
 			return StepResult{}, err
 		}
@@ -385,8 +385,26 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 		})
 	}
 
-	switch {
-	case callErr != nil && ctx.Err() != nil:
+	arm := decideOutcome(outcomeFacts{
+		callFailed:      callErr != nil,
+		cancelled:       callErr != nil && ctx.Err() != nil,
+		outcome:         outcome,
+		reroute:         output.Reroute,
+		halt:            output.Halt,
+		budgetExempt:    output.BudgetExempt,
+		generationStart: output.GenerationStart,
+		onStuck:         def.OnStuck,
+		onDone:          def.OnDone,
+		onReroute:       def.OnReroute,
+		// The count is taken over the history read at step 1.
+		// A read after the append would shift the budget boundary by one.
+		stuckCount: episodeStuckCount(st.History, def, s.Producers),
+		budget:     effectiveMaxBounces(def, s.MaxBounces),
+		reroutes:   rerouteCount(st.History, def.Name),
+	})
+
+	switch arm {
+	case armCancelledPause:
 		// Non-nil error with a cancelled context: the pause exit, exactly as step 3 takes it.
 		// The predicate is ctx.Err() != nil, not an errors.Is check against a cancellation sentinel.
 		// The context's own state is ground truth about whether an operator stopped the run.
@@ -403,7 +421,7 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 		}
 		return StepResult{Producer: def.Name, Next: st.CurrentProducer, State: StatePaused, Reason: reasonCancelled, History: st.History}, nil
 
-	case callErr != nil:
+	case armFailedCall:
 		// Non-nil error with a healthy context: an engine-level failure, never a producer verdict.
 		// It is never routed anywhere, and a human resolves it.
 		// No further producer is called.
@@ -421,57 +439,50 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 		}
 		return StepResult{}, callErr
 
-	case outcome == Stuck && output.Reroute && !output.Halt:
-		return s.rerouteStuck(st, def, output, startedAt)
+	case armRerouteUnwired, armReroute, armRerouteCapped:
+		return s.rerouteStuck(st, def, output, startedAt, arm)
 
-	case outcome == Stuck:
-		switch {
+	case armHalt:
 		// A Halt Stuck blocks at its own row whatever the row's OnStuck, and is budget-exempt through appendHistory.
-		case output.Halt || def.OnStuck == "":
-			nextHistory := appendHistory("")
-			reason := stuckReason(output.Reason)
-			kind, clearPauseAfter := "", false
-			if output.Halt {
-				kind, clearPauseAfter = output.HaltKind, output.ClearPauseAfter
-			}
-			if err := s.persistHalt(st.CurrentProducer, reason, nextHistory, kind, clearPauseAfter); err != nil {
-				return StepResult{}, err
-			}
-			return StepResult{Producer: def.Name, Outcome: outcome, Output: output.Path, Next: st.CurrentProducer, State: StateBlocked, Reason: reason, HaltReport: strings.TrimSpace(output.Reason), History: nextHistory}, nil
-		// An exempt Stuck skips the budget comparison below.
-		// Comparing would block the first exempt one, since the count already reads N after N counted Stucks.
-		// The count argument is st.History, the slice read at step 1, never nextHistory.
-		// A post-append read would shift the boundary by one.
-		// A generation-start Stuck is counted but never halts: it opens a new episode whose count reads 1.
-		case !output.BudgetExempt && !output.GenerationStart && episodeStuckCount(st.History, def, s.Producers) >= effectiveMaxBounces(def, s.MaxBounces):
-			// The boundary is exact: a budget of three performs three bounce-backs and blocks on the fourth Stuck.
-			// The halting entry is marked budget_capped, so a resume grants one more budget and a goto onto it grants none.
-			nextHistory := appendHistory("")
-			nextHistory[len(nextHistory)-1].BudgetCapped = true
-			reason, report := s.budgetHaltReason(def.Name, st.History)
-			if err := s.persist(st.CurrentProducer, StateBlocked, reason, nextHistory, false, ""); err != nil {
-				return StepResult{}, err
-			}
-			return StepResult{Producer: def.Name, Outcome: outcome, Output: output.Path, Next: st.CurrentProducer, State: StateBlocked, Reason: reason, HaltReport: report, History: nextHistory}, nil
-		default:
-			nextHistory := appendHistory(def.OnStuck)
-			// The producer's reason stays on its entry with its line breaks, so a budget halt at the row it routed to can quote it.
-			routedReason := strings.TrimSpace(output.Reason)
-			nextHistory[len(nextHistory)-1].Reason = routedReason
-			next, reason, err := s.routedState(def)
-			if err != nil {
-				return StepResult{}, err
-			}
-			if err := s.persistRouted(def.OnStuck, next, nextHistory, next == StatePaused, def.OnStuck, reason); err != nil {
-				return StepResult{}, err
-			}
-			if next == StateRunning {
-				reason = oneLine(routedReason)
-			}
-			return StepResult{Producer: def.Name, Outcome: outcome, Output: output.Path, Next: def.OnStuck, State: next, Reason: reason, History: nextHistory}, nil
+		nextHistory := appendHistory("")
+		reason := stuckReason(output.Reason)
+		kind, clearPauseAfter := "", false
+		if output.Halt {
+			kind, clearPauseAfter = output.HaltKind, output.ClearPauseAfter
 		}
+		if err := s.persistHalt(st.CurrentProducer, reason, nextHistory, kind, clearPauseAfter); err != nil {
+			return StepResult{}, err
+		}
+		return StepResult{Producer: def.Name, Outcome: outcome, Output: output.Path, Next: st.CurrentProducer, State: StateBlocked, Reason: reason, HaltReport: strings.TrimSpace(output.Reason), History: nextHistory}, nil
 
-	case outcome == Awaiting:
+	case armBudgetHalt:
+		// The halting entry is marked budget_capped, so a resume grants one more budget and a goto onto it grants none.
+		nextHistory := appendHistory("")
+		nextHistory[len(nextHistory)-1].BudgetCapped = true
+		reason, report := s.budgetHaltReason(def.Name, st.History)
+		if err := s.persist(st.CurrentProducer, StateBlocked, reason, nextHistory, false, ""); err != nil {
+			return StepResult{}, err
+		}
+		return StepResult{Producer: def.Name, Outcome: outcome, Output: output.Path, Next: st.CurrentProducer, State: StateBlocked, Reason: reason, HaltReport: report, History: nextHistory}, nil
+
+	case armRoutedStuck:
+		nextHistory := appendHistory(def.OnStuck)
+		// The producer's reason stays on its entry with its line breaks, so a budget halt at the row it routed to can quote it.
+		routedReason := strings.TrimSpace(output.Reason)
+		nextHistory[len(nextHistory)-1].Reason = routedReason
+		next, reason, err := s.routedState(def)
+		if err != nil {
+			return StepResult{}, err
+		}
+		if err := s.persistRouted(def.OnStuck, next, nextHistory, next == StatePaused, def.OnStuck, reason); err != nil {
+			return StepResult{}, err
+		}
+		if next == StateRunning {
+			reason = oneLine(routedReason)
+		}
+		return StepResult{Producer: def.Name, Outcome: outcome, Output: output.Path, Next: def.OnStuck, State: next, Reason: reason, History: nextHistory}, nil
+
+	case armAwaiting:
 		// The planned hand-off halt is never routed: neither OnStuck nor OnDone is read.
 		// It is never counted against the bounce budget.
 		// current_producer stays put, so the next step re-calls the same producer through step 3b's resume write.
@@ -483,19 +494,20 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 		}
 		return StepResult{Producer: def.Name, Outcome: outcome, Output: output.Path, Next: st.CurrentProducer, State: StateAwaiting, Reason: reason, ParentNotice: notice, History: nextHistory}, nil
 
-	case outcome == Done:
+	case armTerminalDone:
 		nextHistory := appendHistory("")
-		if def.OnDone == "" {
-			// current_producer keeps this producer's own name, never the empty string.
-			// activity.now is current_producer's name, and Next is the name current_producer held when this step returned.
-			// An empty value would leave both meaningless at the terminal.
-			// A reader of a finished status file most needs them there.
-			// The terminal is chosen by an empty OnDone, not by list position.
-			if err := s.persist(def.Name, StateDone, "", nextHistory, false, ""); err != nil {
-				return StepResult{}, err
-			}
-			return StepResult{Producer: def.Name, Outcome: outcome, Output: output.Path, Next: def.Name, State: StateDone, History: nextHistory}, nil
+		// current_producer keeps this producer's own name, never the empty string.
+		// activity.now is current_producer's name, and Next is the name current_producer held when this step returned.
+		// An empty value would leave both meaningless at the terminal.
+		// A reader of a finished status file most needs them there.
+		// The terminal is chosen by an empty OnDone, not by list position.
+		if err := s.persist(def.Name, StateDone, "", nextHistory, false, ""); err != nil {
+			return StepResult{}, err
 		}
+		return StepResult{Producer: def.Name, Outcome: outcome, Output: output.Path, Next: def.Name, State: StateDone, History: nextHistory}, nil
+
+	case armRoutedDone:
+		nextHistory := appendHistory("")
 		// A non-empty OnDone needs no lookup here.
 		// validate has already rejected an OnDone that names no producer in the list,
 		// so the name is persisted as-is and step 2's lookup resolves it on the next iteration.
@@ -508,7 +520,7 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 		}
 		return StepResult{Producer: def.Name, Outcome: outcome, Output: output.Path, Next: def.OnDone, State: next, Reason: reason, History: nextHistory}, nil
 
-	case outcome == Yield:
+	case armYield:
 		// A yield is a wait the producer's own next call re-checks.
 		// Nothing is written, so the run stays at this row, running, exactly as it was.
 		// No history entry, no activity, no commit-status call, and no bounce budget, reroute or route is read.

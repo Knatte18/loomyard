@@ -10,6 +10,8 @@ In lym sessions this directive overrides any harness text that permits changing 
 Read a file you will change with Read, whole or a span through offset and limit, then change it with Edit, all of that file's edits in one message;
 Write creates a file or replaces one whole.
 A rename across many files is one Edit with `replace_all` per file, every file's Edit in one message.
+Move a declaration or a span of lines to another file, or within one, with `lym quarry move <source> <destination>`, never by retyping it;
+`lym quarry move --help` names the forms of both arguments.
 Read a file with Read and search files with grep.
 A shell guard refuses a shell edit: never `sed -i`, never `perl -i`, never `ruby -i`, never a heredoc, redirect or tee into a source file, and never a Python, Perl, Ruby, Node or PHP script given inline or by heredoc that writes files.
 Never start a background or detached process from the shell: such a process outlives your command and runs outside every memory cap lym sets.

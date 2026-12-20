@@ -79,11 +79,11 @@ func (row Row) NoticeFor(engine string) string {
 const engineCodex = "codex"
 
 // editToolsRule is the way an agent changes and reads files, which the steers of the python and shell-edit rows carry and only the shell-edit row's notice states, so the system prompt states it once.
-const editToolsRule = "change a file by reading it with Read, whole or a span through offset and limit, and then editing it with Edit, all edits of one file in one message, or write a whole file with Write; search files with grep"
+const editToolsRule = "change a file by reading it with Read, whole or a span through offset and limit, and then editing it with Edit, all edits of one file in one message, or write a whole file with Write; move a declaration or a line span to another file, or within one, with lym quarry move, never by retyping it; search files with grep"
 
 // codexEditToolsRule is the way an agent on Codex changes and reads files: Codex has no Read, Edit or Write tool and changes a file through its apply_patch tool.
 // The Codex steers and notice carry it where the plain ones carry editToolsRule.
-const codexEditToolsRule = "change a file with the apply_patch tool, and read or search files with cat, sed -n, rg or grep"
+const codexEditToolsRule = "change a file with the apply_patch tool, move a declaration or a line span to another file, or within one, with lym quarry move, never by retyping it, and read or search files with cat, sed -n, rg or grep"
 
 // pythonRefusal states the python deny, why it stands and the way forward for work that needs Python itself.
 // It names the version check, which agents otherwise run as a probe before choosing how to edit or parse.

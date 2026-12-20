@@ -13,4 +13,4 @@ func EnterOwnUser(context.Context, string, []string, IDFiles) (int, error) { ret
 func AwaitOwnUserIDs() (<-chan struct{}, error) { return nil, errNoNamespaces }
 
 // MountOwnUser refuses, since own-user mode needs Linux.
-func MountOwnUser(string, string) error { return errNoNamespaces }
+func MountOwnUser(string, int64) error { return errNoNamespaces }

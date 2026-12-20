@@ -308,12 +308,43 @@ func runAttemptRows(t *testing.T, rig *farmRig) {
 			},
 		},
 		{
-			name:    "a stray file fails a passing run",
-			prepare: func(_ *testing.T, c *attemptCase) { c.command(": > left.txt") },
-			check: func(t *testing.T, _ *attemptCase, got tierResult, stderr string) {
+			name: "a file the run rewrites in the tree comes back to the worktree",
+			prepare: func(t *testing.T, c *attemptCase) {
+				c.rig.write(t, "golden.txt", "old\n")
+				t.Cleanup(func() {
+					if err := os.Remove(filepath.Join(c.rig.prime, "golden.txt")); err != nil {
+						t.Error(err)
+					}
+				})
+				c.command("echo regenerated > golden.txt")
+			},
+			check: func(t *testing.T, c *attemptCase, got tierResult, stderr string) {
+				content, err := os.ReadFile(filepath.Join(c.rig.prime, "golden.txt"))
+				if err != nil || string(content) != "regenerated\n" || got.record.Outcome != "passed" {
+					t.Errorf("golden.txt = %q, %v, record %+v; want the farm's rewrite in a passing run", content, err, got.record)
+				}
+				if !strings.Contains(stderr, `copied back to the worktree: "golden.txt"`) {
+					t.Errorf("stderr %q; want the line naming the file copied back", stderr)
+				}
+			},
+		},
+		{
+			name: "a stray file fails a passing run and comes back to the worktree",
+			prepare: func(t *testing.T, c *attemptCase) {
+				t.Cleanup(func() {
+					if err := os.Remove(filepath.Join(c.rig.prime, "left.txt")); err != nil && !errors.Is(err, os.ErrNotExist) {
+						t.Error(err)
+					}
+				})
+				c.command(": > left.txt")
+			},
+			check: func(t *testing.T, c *attemptCase, got tierResult, stderr string) {
 				line := got.strayLine
 				if got.record.ExitCode != 1 || got.record.Outcome != "failed" || !strings.Contains(line, `"left.txt"`) {
 					t.Fatalf("result = exit %d, %q, stray %q; want a failed run with the stray line", got.record.ExitCode, got.record.Outcome, line)
+				}
+				if _, err := os.Stat(filepath.Join(c.rig.prime, "left.txt")); err != nil {
+					t.Errorf("stat of the stray file in the worktree = %v; want it copied back, as a run on this machine leaves it", err)
 				}
 				if !strings.Contains(stderr, line) || !strings.Contains(string(got.log), line) || !slices.Contains(got.causes, line) {
 					t.Errorf("stderr %q, causes %q; want the stray line in stderr, log and causes", stderr, got.causes)

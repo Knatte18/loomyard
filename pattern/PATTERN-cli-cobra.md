@@ -70,7 +70,7 @@ Narrow and per-command, covering:
 Deviations:
 - `stencilcli` uses `internal/stencilstore`.
 - `gitshimcli` uses `internal/gitshim`.
-- `quarrycli` uses `internal/planglyph`, `lymnet/lymrelease`, `internal/lymtemp` and `internal/buildvcs`.
+- `quarrycli` uses `internal/planglyph`, `internal/linemove`, `lymnet/lymrelease`, `internal/lymtemp` and `internal/buildvcs`.
 - `battencli` uses `internal/battenshed` and `internal/battenrecipe`, with no engine package of its own.
 - `shedcli` uses `internal/shedverbs`, `internal/loomcli` and `internal/battencli`, with no engine package of its own.
 - `tendercli` uses `tenderengine`, and mounts one root command, `tender`.

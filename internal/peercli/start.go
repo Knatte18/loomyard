@@ -256,7 +256,7 @@ func keepAndStart(
 	case server.Outside:
 		started.started = append(started.started, "the farm server runs outside its unit as pid "+strconv.Itoa(server.PID)+
 			", so its unit is enabled and not started; way forward: run `kill "+strconv.Itoa(server.PID)+
-			"`, and the unit takes over at the next boot or the next `lym machine start`")
+			"`, and the unit takes over at the next boot, or at the next `lym machine start` while this machine accepts a peer's hub")
 	case server.Running:
 		started.started = append(started.started, "the farm server runs")
 	default:

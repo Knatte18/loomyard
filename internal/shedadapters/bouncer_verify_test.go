@@ -131,7 +131,7 @@ func TestBouncer_FixVerification(t *testing.T) {
 			if tt.twoKeys {
 				entries = append(entries, evidenceEntry{"other", "open", "scope", "BLOCKING"})
 			}
-			ledger := evidenceLedgerContent(t, 2, entries...)
+			ledger := evidenceLedgerContent(2, entries...)
 			shuttle := &shedfake.Shuttle{}
 			shuttle.RunFn = func(spec shuttleengine.Spec) (shuttleengine.Result, error) {
 				switch {

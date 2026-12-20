@@ -17,17 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// gatedOutcomeProducer returns a *funcProducer that always reports outcome and an OutputPointer
-// naming outputPath, gateAttempts and gateSpans, so a test can drive Step through a gated producer's exact
-// return shape without a real shuttleengine/shedadapters dependency.
-func gatedOutcomeProducer(outcome Outcome, outputPath string, gateAttempts *int, gateSpans []GateSpan) *funcProducer {
-	return &funcProducer{
-		fn: func(ctx context.Context) (Outcome, OutputPointer, error) {
-			return outcome, OutputPointer{Path: outputPath, GateAttempts: gateAttempts, GateSpans: gateSpans}, nil
-		},
-	}
-}
-
 // TestStep_GateAttempts pins what Step records of a producer's gate attempts, in the returned history and in the status file:
 // an exhausted gate's count, a pass-after-retry count, and a first-try pass shown as a non-nil zero (a distinct verdict from an ungated call), while an ungated producer gains no gate_attempts or gate_spans field.
 // A gated call's spans appear on the returned and the persisted entry.

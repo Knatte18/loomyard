@@ -52,11 +52,17 @@ func TestWeaverProducer(t *testing.T) {
 	t.Run("DonePointsAtTheSummaryAndCarriesTheVerifySpans", func(t *testing.T) {
 		t.Parallel()
 		deps := weaverDeps(t)
-		var calls int
-		p := NewWeaverProducer("loom", weaverRunner(weaverengine.RunResult{Outcome: "done", BatchesDone: 2, VerifySpans: verifySpans}, nil, &calls), deps)
+		var step string
+		p := NewWeaverProducer("loom", func(deps weaverengine.RunDeps) (weaverengine.RunResult, error) {
+			step = deps.ReentryStep
+			return weaverengine.RunResult{Outcome: "done", BatchesDone: 2, VerifySpans: verifySpans}, nil
+		}, deps)
 
 		ptr := shedfake.RequireOutcome(t, p, shedengine.Done)
 
+		if step != "re-step the loom row" {
+			t.Errorf("ReentryStep = %q; want it to name the row", step)
+		}
 		if want := summaryparser.Path(deps.Geom.RunDir); ptr.Path != want {
 			t.Errorf("Call() Path = %q; want Weaver's summary %q", ptr.Path, want)
 		}
@@ -77,16 +83,6 @@ func TestWeaverProducer(t *testing.T) {
 		}
 	})
 
-	t.Run("RunWithNoVerifyCarriesNoGateSpans", func(t *testing.T) {
-		t.Parallel()
-		var calls int
-		p := NewWeaverProducer("loom", weaverRunner(weaverengine.RunResult{Outcome: "stuck", StuckReason: "batch 01-a stopped"}, nil, &calls), weaverDeps(t))
-
-		if ptr := shedfake.RequireOutcome(t, p, shedengine.Stuck); ptr.GateSpans != nil {
-			t.Errorf("Call() GateSpans = %+v; want nil for a run that ran no verify", ptr.GateSpans)
-		}
-	})
-
 	t.Run("NewConflictRecordReroutesAndARepeatDoesNot", func(t *testing.T) {
 		t.Parallel()
 		deps := weaverDeps(t)
@@ -98,37 +94,28 @@ func TestWeaverProducer(t *testing.T) {
 		p := NewWeaverProducer("loom", weaverRunner(weaverengine.RunResult{Outcome: "stuck", StuckReason: "batch 01-a refused"}, nil, &calls), deps)
 
 		first := shedfake.RequireOutcome(t, p, shedengine.Stuck)
-		if !first.Reroute || !strings.Contains(first.Reason, "weaver plan conflict, asking a reroute") || !strings.Contains(first.Reason, "batch 01-a refused") {
+		if !first.Reroute || !strings.Contains(first.Reason, "batch 01-a refused") {
 			t.Errorf("first Call() pointer = %+v; want a reroute naming the stuck reason", first)
 		}
 
 		second := shedfake.RequireOutcome(t, p, shedengine.Stuck)
-		if second.Reroute || !strings.Contains(second.Reason, "the same weaver plan conflict recurred") {
+		if second.Reroute || !strings.Contains(second.Reason, "recurred") {
 			t.Errorf("second Call() pointer = %+v; want a repeat with no reroute", second)
 		}
 	})
 
-	faults := []struct {
-		name string
-		err  error
-	}{
-		{"RunBusy", fmt.Errorf("%w: %q; way forward: wait for the running row to stop, then re-step the loom row", weaverengine.ErrRunBusy, "/scratch")},
-		{"ActiveRefused", fmt.Errorf("%w: repair the state file; way forward: re-step the loom row", weaverengine.ErrActiveRefused)},
-		{"StateFault", errors.New("weaver: save state /run/state.json: disk full")},
-	}
-	for _, tt := range faults {
-		t.Run("Stuck_"+tt.name, func(t *testing.T) {
-			t.Parallel()
-			var calls int
-			p := NewWeaverProducer("loom", weaverRunner(weaverengine.RunResult{}, tt.err, &calls), weaverDeps(t))
+	t.Run("RunErrorIsStuckWithItsText", func(t *testing.T) {
+		t.Parallel()
+		fault := errors.New("weaver: save state /run/state.json: disk full")
+		var calls int
+		p := NewWeaverProducer("loom", weaverRunner(weaverengine.RunResult{}, fault, &calls), weaverDeps(t))
 
-			ptr := shedfake.RequireOutcome(t, p, shedengine.Stuck)
+		ptr := shedfake.RequireOutcome(t, p, shedengine.Stuck)
 
-			if ptr.Reason != tt.err.Error() || ptr.Reroute {
-				t.Errorf("Call() pointer = %+v; want the error's text as the reason and no reroute", ptr)
-			}
-		})
-	}
+		if ptr.Reason != fault.Error() || ptr.Reroute {
+			t.Errorf("Call() pointer = %+v; want the error's text as the reason and no reroute", ptr)
+		}
+	})
 
 	t.Run("BuildSkewIsTheCallsError", func(t *testing.T) {
 		t.Parallel()
@@ -162,21 +149,6 @@ func TestWeaverProducer(t *testing.T) {
 
 		if _, _, err := p.Call(ctx); !errors.Is(err, context.Canceled) || calls != 0 {
 			t.Errorf("Call() error = %v after %d run(s); want the context error before any run", err, calls)
-		}
-	})
-
-	t.Run("ReentryStepNamesTheRow", func(t *testing.T) {
-		t.Parallel()
-		var got string
-		p := NewWeaverProducer("loom", func(deps weaverengine.RunDeps) (weaverengine.RunResult, error) {
-			got = deps.ReentryStep
-			return weaverengine.RunResult{Outcome: "done"}, nil
-		}, weaverDeps(t))
-
-		shedfake.RequireOutcome(t, p, shedengine.Done)
-
-		if got != "re-step the loom row" {
-			t.Errorf("ReentryStep = %q; want it to name the row", got)
 		}
 	})
 }

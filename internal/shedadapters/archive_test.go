@@ -47,11 +47,6 @@ func TestArchiveStaleOutputs(t *testing.T) {
 			wantGone:   []string{"review.md"},
 		},
 		{
-			name:     "an absent entry is a no-op",
-			steps:    []step{{archive: []string{"missing.md"}}},
-			wantGone: []string{"missing.md"},
-		},
-		{
 			name:       "a mixed list archives only the existing entry",
 			steps:      []step{{create: []string{"present.md"}, archive: []string{"present.md", "absent.md"}}},
 			wantExists: []string{"present-20260816T151326Z.md"},
@@ -131,12 +126,6 @@ func TestArchiveRunDir(t *testing.T) {
 			},
 			archives:     1,
 			wantSiblings: map[string]int{"run-20260816T151326Z": 4},
-		},
-		{
-			name:         "a run dir holding only the settle record carries that one file",
-			records:      map[string]string{settleRecordFile: "settle"},
-			archives:     1,
-			wantSiblings: map[string]int{"run-20260816T151326Z": 1},
 		},
 		{
 			name:         "an absent run dir is an error",

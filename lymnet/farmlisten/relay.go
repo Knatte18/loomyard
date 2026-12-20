@@ -30,7 +30,7 @@ func (w farmSendWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// relayFrame is one buffered frame of a run: its output or one piece of its results file.
+// relayFrame is one buffered frame of a run: its output, or one piece of its results file or of a file it wrote.
 type relayFrame struct {
 	frameType farmwire.FrameType
 	body      []byte
@@ -42,10 +42,21 @@ type resultsChunkSender interface {
 	sendResultsChunk(body []byte) error
 }
 
+// writtenChunkSender is a client that takes the chunks of the files a run's commands wrote in its tree.
+type writtenChunkSender interface {
+	// sendWrittenChunk sends the client the written chunk that body encodes.
+	sendWrittenChunk(body []byte) error
+}
+
+// isChunk reports whether frameType is a results or written chunk frame, which the buffer bounds apart from output.
+func isChunk(frameType farmwire.FrameType) bool {
+	return frameType == farmwire.FrameResultsChunk || frameType == farmwire.FrameWrittenChunk
+}
+
 // runRelay is one lease on the held farm, and the runs under it one after another.
-// It sends each run to the farm and hands the run's output and results chunks to the gate client, in the order they came.
+// It sends each run to the farm and hands the run's output and chunks to the gate client, in the order they came.
 // It buffers what the client has not yet taken, so a client that stalls never stalls the farm's connection.
-// A client that takes no results chunks drops them.
+// A client that takes no chunks of a kind drops them.
 type runRelay struct {
 	hub    *hub
 	farm   *heldFarm
@@ -61,9 +72,9 @@ type runRelay struct {
 	// mu guards the fields below.
 	mu     sync.Mutex
 	buffer []relayFrame
-	// buffered and resultsBuffered count the bytes of the buffered output and results chunk frames, each under its own bound.
-	buffered        int
-	resultsBuffered int
+	// buffered and chunksBuffered count the bytes of the buffered output and chunk frames, each under its own bound.
+	buffered       int
+	chunksBuffered int
 	// ended is set once the farm ended the run, after which over closes when the buffer is drained.
 	ended  bool
 	closed bool
@@ -231,7 +242,7 @@ func (r *runRelay) sendCancel() {
 	}
 }
 
-// receive takes the run's data, results chunk and end frames from the connection's reader, which it never blocks.
+// receive takes the run's data, chunk and end frames from the connection's reader, which it never blocks.
 func (r *runRelay) receive(frame farmwire.Frame) {
 	if frame.Type == farmwire.FrameRunEnd {
 		r.end(frame.Body)
@@ -244,10 +255,10 @@ func (r *runRelay) receive(frame farmwire.Frame) {
 	}
 	r.buffer = append(r.buffer, relayFrame{frameType: frame.Type, body: frame.Body})
 	var overflowed bool
-	// A finished run sends its whole results file at once, which the output's bound would cut short.
-	if frame.Type == farmwire.FrameResultsChunk {
-		r.resultsBuffered += len(frame.Body)
-		overflowed = r.resultsBuffered > farmwire.ResultsBufferBytes
+	// A finished run sends its whole results file and written files at once, which the output's bound would cut short.
+	if isChunk(frame.Type) {
+		r.chunksBuffered += len(frame.Body)
+		overflowed = r.chunksBuffered > farmwire.ResultsBufferBytes
 	} else {
 		r.buffered += len(frame.Body)
 		overflowed = r.buffered > farmwire.RunBufferBytes
@@ -311,11 +322,11 @@ func (r *runRelay) close() {
 		return
 	}
 	r.closed = true
-	r.buffer, r.buffered, r.resultsBuffered = nil, 0, 0
+	r.buffer, r.buffered, r.chunksBuffered = nil, 0, 0
 	close(r.over)
 }
 
-// drain writes the buffered output and results chunks to the client until the relay is over.
+// drain writes the buffered output and chunks to the client until the relay is over.
 func (r *runRelay) drain() {
 	for {
 		select {
@@ -341,16 +352,22 @@ func (r *runRelay) drain() {
 	}
 }
 
-// deliver hands frame to the client: output as a write, a results chunk to a client that takes one.
+// deliver hands frame to the client: output as a write, and a chunk to a client that takes chunks of its kind.
 func (r *runRelay) deliver(frame relayFrame) error {
-	if frame.frameType != farmwire.FrameResultsChunk {
-		_, err := r.client.Write(frame.body)
-		return err
+	switch frame.frameType {
+	case farmwire.FrameResultsChunk:
+		if sender, takesChunks := r.client.(resultsChunkSender); takesChunks {
+			return sender.sendResultsChunk(frame.body)
+		}
+		return nil
+	case farmwire.FrameWrittenChunk:
+		if sender, takesChunks := r.client.(writtenChunkSender); takesChunks {
+			return sender.sendWrittenChunk(frame.body)
+		}
+		return nil
 	}
-	if sender, takesChunks := r.client.(resultsChunkSender); takesChunks {
-		return sender.sendResultsChunk(frame.body)
-	}
-	return nil
+	_, err := r.client.Write(frame.body)
+	return err
 }
 
 // next takes the oldest buffered frame, and reports false when none is buffered.
@@ -362,8 +379,8 @@ func (r *runRelay) next() (frame relayFrame, ended, ok bool) {
 		return relayFrame{}, r.ended, false
 	}
 	frame, r.buffer = r.buffer[0], r.buffer[1:]
-	if frame.frameType == farmwire.FrameResultsChunk {
-		r.resultsBuffered -= len(frame.body)
+	if isChunk(frame.frameType) {
+		r.chunksBuffered -= len(frame.body)
 	} else {
 		r.buffered -= len(frame.body)
 	}

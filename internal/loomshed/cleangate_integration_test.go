@@ -3,7 +3,6 @@
 package loomshed
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,10 +16,14 @@ func TestCleanGate(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name         string
-		dirty        func(t *testing.T, worktree string)
+		name  string
+		dirty func(t *testing.T, worktree string)
+		// undo builds the gate that asks for changes to be put back in place of the one that asks for a commit.
+		undo         bool
 		wantPassed   bool
 		wantFindings []string
+		// wantAbsent is a substring the findings must not hold.
+		wantAbsent string
 	}{
 		{
 			name:       "a clean tree passes",
@@ -46,69 +49,40 @@ func TestCleanGate(t *testing.T) {
 			dirty:        func(t *testing.T, worktree string) { writeTestFile(t, filepath.Join(worktree, "a.txt"), "changed\n") },
 			wantFindings: []string{"a.txt"},
 		},
+		{
+			name:         "the undo gate asks for a modified file to be put back, never committed",
+			dirty:        func(t *testing.T, worktree string) { writeTestFile(t, filepath.Join(worktree, "a.txt"), "changed\n") },
+			undo:         true,
+			wantFindings: []string{"a.txt", "Never commit", "put each changed file back"},
+			wantAbsent:   "Commit each one",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			worktree := t.TempDir()
-			gitkit.Git(t, worktree, "init", "-b", "main")
-			gitkit.Git(t, worktree, "config", "user.email", "test@test.com")
-			gitkit.Git(t, worktree, "config", "user.name", "Test")
+			worktree := newScratchRepo(t)
 			gitkit.CommitFile(t, worktree, ".gitignore", ".scratch/\n", "ignore scratch")
-			gitkit.CommitFile(t, worktree, "a.txt", "a\n", "init")
 			tt.dirty(t, worktree)
 
-			got, err := NewCleanGate(worktree)()
+			gate := NewCleanGate(worktree)
+			if tt.undo {
+				gate = NewUndoCleanGate(worktree)
+			}
+			got, err := gate()
 			if err != nil {
-				t.Fatalf("NewCleanGate()() error = %v; want nil", err)
+				t.Fatalf("gate() error = %v; want nil", err)
 			}
 			if got.Passed != tt.wantPassed {
-				t.Errorf("NewCleanGate()() Passed = %v; want %v (findings %q)", got.Passed, tt.wantPassed, got.Findings)
+				t.Errorf("gate() Passed = %v; want %v (findings %q)", got.Passed, tt.wantPassed, got.Findings)
 			}
 			for _, want := range tt.wantFindings {
 				if !strings.Contains(got.Findings, want) {
-					t.Errorf("NewCleanGate()() Findings = %q; want it to contain %q", got.Findings, want)
+					t.Errorf("gate() Findings = %q; want it to contain %q", got.Findings, want)
 				}
 			}
+			if tt.wantAbsent != "" && strings.Contains(got.Findings, tt.wantAbsent) {
+				t.Errorf("gate() Findings = %q; want no %q", got.Findings, tt.wantAbsent)
+			}
 		})
-	}
-}
-
-func TestUndoCleanGate(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	worktree := t.TempDir()
-	gitkit.Git(t, worktree, "init", "-b", "main")
-	gitkit.Git(t, worktree, "config", "user.email", "test@test.com")
-	gitkit.Git(t, worktree, "config", "user.name", "Test")
-	gitkit.CommitFile(t, worktree, "a.txt", "a\n", "init")
-	writeTestFile(t, filepath.Join(worktree, "a.txt"), "changed\n")
-
-	got, err := NewUndoCleanGate(worktree)()
-	if err != nil {
-		t.Fatalf("NewUndoCleanGate()() error = %v; want nil", err)
-	}
-	if got.Passed {
-		t.Errorf("NewUndoCleanGate()() Passed = true; want false")
-	}
-	for _, want := range []string{"a.txt", "Never commit", "put each changed file back"} {
-		if !strings.Contains(got.Findings, want) {
-			t.Errorf("NewUndoCleanGate()() Findings = %q; want it to contain %q", got.Findings, want)
-		}
-	}
-	if strings.Contains(got.Findings, "Commit each one") {
-		t.Errorf("NewUndoCleanGate()() Findings = %q; want no instruction to commit", got.Findings)
-	}
-}
-
-// writeTestFile writes content at path, creating its directory.
-func writeTestFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
 	}
 }

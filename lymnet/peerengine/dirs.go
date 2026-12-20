@@ -41,6 +41,9 @@ type Dirs struct {
 	// DpkgStatus is the dpkg status file the base packages are checked in.
 	// Empty checks no package, and so does a missing file, as on a machine with no dpkg.
 	DpkgStatus string
+	// MemInfo is the file, in the form of /proc/meminfo, that the machine's memory is read from to size the RAM root.
+	// Empty leaves the size of the RAM root the Windows script mounted unchecked.
+	MemInfo string
 }
 
 // UserDirs returns the places of the user whose per-user lym state directory is state.
@@ -53,6 +56,7 @@ func UserDirs(state string) Dirs {
 		SetupRecordDir: netdirs.FarmSetupRecordDir,
 		BootIDFile:     netdirs.BootIDFile,
 		DpkgStatus:     netdirs.FarmDpkgStatusFile,
+		MemInfo:        netdirs.MemInfoFile,
 	}
 }
 

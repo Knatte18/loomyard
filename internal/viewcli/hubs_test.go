@@ -167,8 +167,9 @@ func TestListHubs(t *testing.T) {
 
 	panel := get("/h/two/p/hubs?l=now&w=12&h=3", http.StatusOK)
 	wantPaths("the hubs panel", panel, []string{hubA, hubB, hubC, hubD}, []string{stale, noHub})
-	cause := "no worktree of the hub " + noPrime + " resolves, so its prime is unknown; way forward: " +
-		"check that the hub's prime worktree exists and resolves, or remove the extra clone if it is not used, then reload the page"
+	cause := "no worktree of the hub " + noPrime + " with a records sibling names a prime inside it, so its prime is unknown; " +
+		"way forward: check that " + noPrime + " is a hub and that `git worktree list` succeeds in its prime worktree, " +
+		"then restore a missing prime worktree or records sibling, or re-clone the hub, then reload the page"
 	if !strings.Contains(panel, cause) {
 		t.Errorf("the hubs panel = %s; want it to hold the cause %q", panel, cause)
 	}

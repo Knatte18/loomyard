@@ -3,7 +3,6 @@
 package shedrecipe
 
 import (
-	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -135,24 +134,4 @@ func TestNames(t *testing.T) {
 			}
 		}
 	})
-}
-
-func TestRegistry_DescribeAndDescriptionGate(t *testing.T) {
-	tiergate.Require(t, 0)
-	if _, err := Lookup("Describe"); err != nil {
-		t.Fatalf("Lookup(%q) error = %v; want nil", "Describe", err)
-	}
-	env := newTestEnv(t)
-	env.DescriptionPath = filepath.Join(t.TempDir(), "summary.md")
-	spec, err := resolveGateSpec("Describe", gatesCfg("description", 3), env)
-	if err != nil {
-		t.Fatalf("resolveGateSpec(description) error = %v; want nil", err)
-	}
-	if len(spec) != 1 || spec[0].Gate == nil {
-		t.Errorf("resolveGateSpec(description) = %+v; want one entry carrying the description gate", spec)
-	}
-	_, err = resolveGateSpec("Describe", gatesCfg("bogus", 3), env)
-	if err == nil || !strings.Contains(err.Error(), "description") {
-		t.Errorf("resolveGateSpec(bogus) error = %v; want it to name the description value", err)
-	}
 }

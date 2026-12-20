@@ -1,10 +1,7 @@
-// testsupport_test.go builds the shared fake this whole package's test suite drives: a
-// *shedengine.Shed over Stub rows (or a controllable funcProducer row for the cases a Stub cannot
-// drive) anchored under a t.TempDir(), plus a helper that executes one built command through
-// clihelp and decodes the emitted JSON envelope.
-//
-// No test anywhere in this package constructs a real hub, spawns a process, or touches an LLM,
-// tmux, or git -- every fake here is tier 1.
+// testsupport_test.go is the one rig for every tier's tests in package shedverbs.
+// It holds the fake shed and its status seeds.
+// It also holds the step-record and step-trace helpers.
+// The step --until-stop loop fixture, with its fake children and clock, and the waiter's world are here too.
 
 package shedverbs
 
@@ -12,11 +9,21 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
+	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/spf13/cobra"
@@ -40,17 +47,16 @@ func newTestPaths(t *testing.T) testPaths {
 	}
 }
 
-// seedStatus writes an initial running status file at paths.StatusPath naming current as
-// current_producer, exactly as a real bootstrap would before the generic run/step bodies' first
-// call -- shedengine.Shed never seeds a status file itself, so every test driving Run or Step must
-// seed one first.
-func seedStatus(t *testing.T, paths testPaths, current string) {
+// seedStatus writes a status file at paths.StatusPath naming current as current_producer.
+// It exists because the engine never seeds one.
+// The run reads running unless halted names another state, and a halted run carries the error "stuck".
+func seedStatus(t *testing.T, paths testPaths, current string, halted ...shedengine.State) {
 	t.Helper()
-	if err := state.WriteJSON(paths.StatusPath, paths.StatusLockPath, shedengine.Status{
-		CurrentProducer: current,
-		State:           shedengine.StateRunning,
-		History:         []shedengine.HistoryEntry{},
-	}); err != nil {
+	seeded := shedengine.Status{CurrentProducer: current, State: shedengine.StateRunning, History: []shedengine.HistoryEntry{}}
+	if len(halted) > 0 {
+		seeded.State, seeded.Error = halted[0], "stuck"
+	}
+	if err := state.WriteJSON(paths.StatusPath, paths.StatusLockPath, seeded); err != nil {
 		t.Fatalf("seed status: %v", err)
 	}
 }
@@ -124,4 +130,586 @@ func execEnvelope(t *testing.T, cmd *cobra.Command, args []string) (map[string]a
 		t.Fatalf("decode envelope from %q: %v", buf.String(), err)
 	}
 	return env, code
+}
+
+func gotoTexts() VerbTexts {
+	return VerbTexts{Goto: VerbText{Use: "goto", Short: "move the fake shed onto a row", Audience: clihelp.AudienceOperator}}
+}
+
+func gotoSpec(paths testPaths) *Spec {
+	return &Spec{
+		StatusPath:     paths.StatusPath,
+		LockPath:       paths.LockPath,
+		StatusLockPath: paths.StatusLockPath,
+		RunID:          "run-1",
+		Routing: shedengine.Routing{
+			Entry:     "A",
+			Producers: []shedengine.ProducerDef{stubRow("A"), stubRow("B")},
+		},
+	}
+}
+
+// sortedKeys returns m's keys in sorted order.
+func sortedKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// awaitingRow returns a ProducerDef named name whose Call halts the run as awaiting with parentNotice.
+func awaitingRow(name, parentNotice string) shedengine.ProducerDef {
+	return shedengine.ProducerDef{Name: name, Producer: &funcProducer{
+		call: func(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
+			return shedengine.Awaiting, shedengine.OutputPointer{Reason: "hand-off", ParentNotice: parentNotice}, nil
+		},
+	}}
+}
+
+// afterStepReturning returns an AfterStep hook that reports status as the reflection's friction status.
+func afterStepReturning(status string) func(context.Context, shedengine.StepResult, error) string {
+	return func(context.Context, shedengine.StepResult, error) string { return status }
+}
+
+// loopFixture is one loop run's fake world: a seeded status file, a steps directory and a Runner.
+// The Runner plays the scripted children in order.
+type loopFixture struct {
+	t        *testing.T
+	paths    testPaths
+	stepsDir string
+	spec     *Spec
+	scripts  []childScript
+	// mu guards requests, which a detached loop running beside its waiter appends to.
+	mu       sync.Mutex
+	requests []ChildRequest
+	// traces maps a child's trace id to the trace files the fake lister reports for it.
+	traces map[string][]string
+}
+
+// childScript plays one child: it writes what the child would leave behind and returns what Wait reports.
+type childScript func(fx *loopFixture, traceID string, req ChildRequest) error
+
+// fakeChild is the Child a scripted run returns; the script has already run when it is built.
+type fakeChild struct{ waitErr error }
+
+func (c fakeChild) Wait() error             { return c.waitErr }
+func (c fakeChild) Quit() error             { return nil }
+func (c fakeChild) Kill() error             { return nil }
+func (c fakeChild) Record() proc.TreeRecord { return proc.TreeRecord{PID: 4242} }
+
+func newLoopFixture(t *testing.T, scripts ...childScript) *loopFixture {
+	t.Helper()
+	paths := newTestPaths(t)
+	seedStatus(t, paths, "A")
+	dir := t.TempDir()
+	fx := &loopFixture{t: t, paths: paths, stepsDir: filepath.Join(dir, "steps"), scripts: scripts, traces: map[string][]string{}}
+	fx.spec = &Spec{
+		StatusPath:     paths.StatusPath,
+		LockPath:       paths.LockPath,
+		StatusLockPath: paths.StatusLockPath,
+		RunID:          "run-1",
+		StepsDir:       fx.stepsDir,
+		ScratchDir:     filepath.Join(dir, "scratch"),
+		FrictionDir:    filepath.Join(dir, "friction"),
+		Hooks:          Hooks{InterruptPolicyFor: func(row string) string { return "policy-" + row }},
+		Loop: LoopSpec{
+			LockPath:     filepath.Join(fx.stepsDir, "loop.lock"),
+			PIDPath:      filepath.Join(fx.stepsDir, "loop.pid"),
+			EnvelopePath: filepath.Join(fx.stepsDir, "loop-envelope.json"),
+			LogPath:      filepath.Join(fx.stepsDir, "loop.log"),
+			Delivered: func(loopID string) string {
+				return filepath.Join(fx.stepsDir, "loop-envelope."+loopID+".delivered.json")
+			},
+			Executable: "lym-fake",
+			StopFiles: func(traceID string) (string, string) {
+				return filepath.Join(fx.stepsDir, traceID+".trace.log"), filepath.Join(fx.stepsDir, traceID+".stderr.log")
+			},
+			TraceFiles: func(traceID string) ([]string, error) { return fx.traces[traceID], nil },
+			Runner:     fx.run,
+			Signals:    func() (<-chan os.Signal, func()) { return nil, func() {} },
+		},
+	}
+	return fx
+}
+
+// run is the fixture's ChildRunner: it plays the next script under the trace id the loop put in the child's environment.
+func (fx *loopFixture) run(_ context.Context, req ChildRequest) (Child, error) {
+	fx.t.Helper()
+	fx.mu.Lock()
+	index := len(fx.requests)
+	fx.requests = append(fx.requests, req)
+	fx.mu.Unlock()
+	if index >= len(fx.scripts) {
+		fx.t.Fatalf("the loop started child %d; the test scripted %d", index+1, len(fx.scripts))
+	}
+	return fakeChild{waitErr: fx.scripts[index](fx, traceIDOf(req), req)}, nil
+}
+
+// traceIDOf is the LYM_TRACE_ID the request's environment carries.
+func traceIDOf(req ChildRequest) string {
+	for _, entry := range req.Env {
+		if id, found := strings.CutPrefix(entry, logger.TraceIDEnv+"="); found {
+			return id
+		}
+	}
+	return ""
+}
+
+// detachedLoopID is the loop id the fixture's detached half runs under.
+const detachedLoopID = "loop-1"
+
+// detachedArgs is the command line of the detached loop process for loopID.
+func detachedArgs(loopID string) []string {
+	return []string{"--" + UntilStopFlag, "--" + LoopDetachedFlag + "=" + loopID}
+}
+
+// execute runs the detached half of `step --until-stop` over the fixture and decodes the envelope it printed.
+func (fx *loopFixture) execute() (map[string]any, int) {
+	fx.t.Helper()
+	return execEnvelope(fx.t, stepCmd(stepTexts(), fx.spec), detachedArgs(detachedLoopID))
+}
+
+// childIDs lists the trace ids of the children the loop started, in order.
+func (fx *loopFixture) childIDs() []string {
+	var ids []string
+	for _, req := range fx.requests {
+		ids = append(ids, traceIDOf(req))
+	}
+	return ids
+}
+
+func historyOf(length int) []shedengine.HistoryEntry {
+	history := make([]shedengine.HistoryEntry, length)
+	for i := range history {
+		history[i] = shedengine.HistoryEntry{Producer: "A", Outcome: shedengine.Done}
+	}
+	return history
+}
+
+// setStatus rewrites the status file the way the engine would after a step.
+func (fx *loopFixture) setStatus(current string, st shedengine.State, history int) {
+	fx.t.Helper()
+	if err := state.WriteJSON(fx.paths.StatusPath, fx.paths.StatusLockPath, shedengine.Status{CurrentProducer: current, State: st, History: historyOf(history)}); err != nil {
+		fx.t.Fatalf("write status: %v", err)
+	}
+}
+
+func (fx *loopFixture) readStatus() shedengine.Status {
+	fx.t.Helper()
+	st, found, err := state.ReadJSON[shedengine.Status](fx.paths.StatusPath, fx.paths.StatusLockPath)
+	if err != nil || !found {
+		fx.t.Fatalf("read status = %v, found %v; want the file", err, found)
+	}
+	return st
+}
+
+// writeRecord stores fields as the child's own record, <traceID>.json in the steps directory.
+func (fx *loopFixture) writeRecord(traceID string, fields map[string]any) {
+	fx.t.Helper()
+	if err := os.MkdirAll(fx.stepsDir, 0o755); err != nil {
+		fx.t.Fatalf("mkdir steps: %v", err)
+	}
+	data, err := json.Marshal(fields)
+	if err != nil {
+		fx.t.Fatalf("marshal record: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(fx.stepsDir, traceID+".json"), data, 0o644); err != nil {
+		fx.t.Fatalf("write record: %v", err)
+	}
+}
+
+func (fx *loopFixture) writeSuccess(traceID string, res shedengine.StepResult) {
+	fx.t.Helper()
+	fields := StepEnvelope(res, "", fx.paths.StatusPath, "", StepLocations{TraceID: traceID, RunID: "run-1"}, nil)
+	fields["ok"] = true
+	fx.writeRecord(traceID, fields)
+}
+
+func (fx *loopFixture) writeError(traceID, kind, transient, msg string) {
+	fx.t.Helper()
+	fields := stepErrFields(kind, transient, "", "", StepLocations{TraceID: traceID, RunID: "run-1"})
+	fields["ok"] = false
+	fields["error"] = msg
+	fx.writeRecord(traceID, fields)
+}
+
+// continuing is a child whose step succeeded and left the run running at next.
+func continuing(next string, history int) childScript {
+	return func(fx *loopFixture, traceID string, _ ChildRequest) error {
+		fx.writeSuccess(traceID, shedengine.StepResult{Producer: "A", Outcome: shedengine.Done, Next: next, State: shedengine.StateRunning, History: historyOf(history)})
+		fx.setStatus(next, shedengine.StateRunning, history)
+		return nil
+	}
+}
+
+// halting is a child whose step succeeded and left the run in st, with reason.
+func halting(st shedengine.State, reason string, history int) childScript {
+	return func(fx *loopFixture, traceID string, _ ChildRequest) error {
+		fx.writeSuccess(traceID, shedengine.StepResult{Producer: "A", Outcome: shedengine.Done, Next: "B", State: st, Reason: reason, History: historyOf(history)})
+		fx.setStatus("B", st, history)
+		return nil
+	}
+}
+
+// yielding is a child whose step yielded: it succeeded and left the status file running at the row it found.
+func yielding() childScript {
+	return func(fx *loopFixture, traceID string, _ ChildRequest) error {
+		fx.writeSuccess(traceID, shedengine.StepResult{Producer: "A", Outcome: shedengine.Yield, Next: "A", State: shedengine.StateRunning, History: historyOf(0)})
+		return nil
+	}
+}
+
+// failing is a child whose step ended in an error of kind, leaving the status file running.
+func failing(kind, transient, msg string) childScript {
+	return func(fx *loopFixture, traceID string, _ ChildRequest) error {
+		fx.writeError(traceID, kind, transient, msg)
+		return nil
+	}
+}
+
+// childArgvs lists the command line of each request.
+func childArgvs(requests []ChildRequest) [][]string {
+	var argvs [][]string
+	for _, req := range requests {
+		argvs = append(argvs, req.Argv)
+	}
+	return argvs
+}
+
+// fakeClock is a clock whose Sleep advances it at once, so a watch of minutes runs in no time.
+// Sleep advances the awake reading with wall time, and asleep moves wall time alone, the way a machine suspend does.
+// onAdvance, when set, runs after each advance with the time elapsed since the clock's start.
+type fakeClock struct {
+	mu        sync.Mutex
+	start     time.Time
+	now       time.Time
+	awake     time.Duration
+	sleeps    int
+	onAdvance func(elapsed time.Duration)
+}
+
+func newFakeClock() *fakeClock {
+	start := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	return &fakeClock{start: start, now: start}
+}
+
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *fakeClock) Sleep(ctx context.Context, delay time.Duration) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.now = c.now.Add(delay)
+	c.awake += delay
+	c.sleeps++
+	elapsed := c.now.Sub(c.start)
+	hook := c.onAdvance
+	c.mu.Unlock()
+	if hook != nil {
+		hook(elapsed)
+	}
+	return ctx.Err()
+}
+
+// Awake is the awake-clock reading, which a sleep does not advance.
+func (c *fakeClock) Awake() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.awake
+}
+
+// asleep moves wall time by d alone.
+func (c *fakeClock) asleep(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+func (c *fakeClock) sleepCount() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.sleeps
+}
+
+// hangingChild is a child step that never exits until it is released.
+// Kill releases it, as does the test, and Quit does when exitOnQuit is set.
+type hangingChild struct {
+	exitOnQuit bool
+	mu         sync.Mutex
+	calls      []string
+	exit       chan struct{}
+	once       sync.Once
+}
+
+func newHangingChild(exitOnQuit bool) *hangingChild {
+	return &hangingChild{exitOnQuit: exitOnQuit, exit: make(chan struct{})}
+}
+
+func (c *hangingChild) release() { c.once.Do(func() { close(c.exit) }) }
+
+func (c *hangingChild) record(call string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.calls = append(c.calls, call)
+}
+
+func (c *hangingChild) Wait() error {
+	<-c.exit
+	return errors.New("signal: killed")
+}
+
+func (c *hangingChild) Quit() error {
+	c.record("quit")
+	if c.exitOnQuit {
+		c.release()
+	}
+	return nil
+}
+
+func (c *hangingChild) Kill() error {
+	c.record("kill")
+	c.release()
+	return nil
+}
+
+func (c *hangingChild) Record() proc.TreeRecord { return proc.TreeRecord{PID: 4242, PGID: 4242} }
+
+func (c *hangingChild) recorded() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.calls...)
+}
+
+// waitWorld is a loop fixture armed for the waiter.
+// Spawning starts the detached half in a goroutine, and waiting records its sleeps.
+type waitWorld struct {
+	*loopFixture
+	mu     sync.Mutex
+	sleeps []time.Duration
+	// onSleep, when set, runs in the waiter at each wait with the 1-based number of the wait.
+	onSleep func(call int)
+	// spawned lists the loop ids the fake spawn started.
+	spawned []string
+	exits   sync.WaitGroup
+}
+
+func newWaitWorld(t *testing.T, scripts ...childScript) *waitWorld {
+	t.Helper()
+	w := &waitWorld{loopFixture: newLoopFixture(t, scripts...)}
+	if err := os.MkdirAll(w.stepsDir, 0o755); err != nil {
+		t.Fatalf("create the steps directory: %v", err)
+	}
+	w.spec.Loop.Spawn = w.spawnDetached
+	w.spec.Loop.Sleep = w.sleep
+	w.spec.Loop.Watch = func(string, ...string) (<-chan struct{}, func(), error) {
+		return make(chan struct{}), func() {}, nil
+	}
+	t.Cleanup(w.exits.Wait)
+	return w
+}
+
+// loopIDOf is the loop id a spawned keeper's or loop's command line carries.
+func loopIDOf(argv []string) string {
+	for _, arg := range argv {
+		for _, flag := range []string{LoopKeeperFlag, LoopDetachedFlag} {
+			if id, found := strings.CutPrefix(arg, "--"+flag+"="); found {
+				return id
+			}
+		}
+	}
+	return ""
+}
+
+// spawnDetached is the fake Spawn: it runs the detached half in a goroutine and closes the channel when that returns.
+func (w *waitWorld) spawnDetached(argv []string) (<-chan struct{}, error) {
+	w.mu.Lock()
+	w.spawned = append(w.spawned, loopIDOf(argv))
+	w.mu.Unlock()
+	done := make(chan struct{})
+	w.exits.Add(1)
+	go func() {
+		defer w.exits.Done()
+		defer close(done)
+		w.runDetached(argv)
+	}()
+	return done, nil
+}
+
+// runDetached runs the loop process of the loop argv names to its end.
+// A keeper's command line runs the loop process the keeper would start, since the fake spawn stands in for the keeper.
+func (w *waitWorld) runDetached(argv []string) {
+	clihelp.Execute(stepCmd(stepTexts(), w.spec), io.Discard, detachedArgs(loopIDOf(argv)))
+}
+
+// sleep is the fake Sleep: it records the wait and yields for a millisecond so the loops beside the waiter progress.
+func (w *waitWorld) sleep(ctx context.Context, delay time.Duration) error {
+	w.mu.Lock()
+	w.sleeps = append(w.sleeps, delay)
+	call := len(w.sleeps)
+	w.mu.Unlock()
+	if w.onSleep != nil {
+		w.onSleep(call)
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(time.Millisecond):
+		return nil
+	}
+}
+
+func (w *waitWorld) recordedSleeps() []time.Duration {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([]time.Duration(nil), w.sleeps...)
+}
+
+func (w *waitWorld) spawnedIDs() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([]string(nil), w.spawned...)
+}
+
+// waitFor runs `step --until-stop` over spec and decodes the envelope it printed; it is safe to call from a goroutine.
+func waitFor(spec *Spec) (map[string]any, int, error) {
+	var buf bytes.Buffer
+	code := clihelp.Execute(stepCmd(stepTexts(), spec), &buf, []string{"--" + UntilStopFlag})
+	lines := strings.Split(strings.TrimRight(buf.String(), "\n"), "\n")
+	var env map[string]any
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &env); err != nil {
+		return nil, code, errors.New("decode envelope from " + buf.String() + ": " + err.Error())
+	}
+	return env, code, nil
+}
+
+func (w *waitWorld) wait() (map[string]any, int) {
+	w.t.Helper()
+	env, code, err := waitFor(w.spec)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return env, code
+}
+
+// envelopeAt is a halted loop's envelope describing st.
+func envelopeAt(st shedengine.Status) []byte {
+	var buf bytes.Buffer
+	obj := loopObject{Stop: LoopStopHalted, CurrentProducer: st.CurrentProducer, HistoryLength: len(st.History), State: string(st.State)}
+	output.Ok(&buf, loopEnvelope(map[string]any{"run_id": "run-1"}, obj))
+	return buf.Bytes()
+}
+
+// liveLoop is a loop the test plays by hand: it holds the loop lock and has recorded itself in the pid file.
+type liveLoop struct {
+	w    *waitWorld
+	id   string
+	held *lock.FileLock
+}
+
+func (w *waitWorld) startLiveLoop(id string) *liveLoop {
+	w.t.Helper()
+	held, locked, err := lock.TryAcquireWriteLock(w.spec.Loop.LockPath)
+	if err != nil || !locked {
+		w.t.Fatalf("hold the loop lock = %v, locked %v; want held", err, locked)
+	}
+	l := &liveLoop{w: w, id: id, held: held}
+	w.writePID(LoopPIDRecord{LoopID: id, Loop: proc.TreeRecord{PID: 1}})
+	w.t.Cleanup(func() { _ = l.held.Release() })
+	return l
+}
+
+func (w *waitWorld) writePID(rec LoopPIDRecord) {
+	w.t.Helper()
+	if err := WriteLoopPIDRecord(w.spec.Loop.PIDPath, rec); err != nil {
+		w.t.Fatalf("write the pid file: %v", err)
+	}
+}
+
+// finish ends the live loop the way a real one ends: envelope first, then the pid file, then the lock.
+func (l *liveLoop) finish(envelope []byte) {
+	l.w.t.Helper()
+	if err := writeLoopEnvelopeFile(l.w.spec.Loop.EnvelopePath, l.id, envelope); err != nil {
+		l.w.t.Fatalf("write the loop envelope: %v", err)
+	}
+	_ = os.Remove(l.w.spec.Loop.PIDPath)
+	_ = l.held.Release()
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// assertNoFailedWrite checks the status file was not written failed.
+func (w *waitWorld) assertNotFailed() {
+	w.t.Helper()
+	if st := w.readStatus(); st.State == shedengine.StateFailed {
+		w.t.Errorf("status state = failed (%q); want it left alone", st.Error)
+	}
+}
+
+// finishAt ends the live loop on the call-th wait with a halted envelope describing a blocked run.
+func finishAt(w *waitWorld, live *liveLoop, call, want int) {
+	if call != want {
+		return
+	}
+	w.setStatus("B", shedengine.StateBlocked, 1)
+	live.finish(envelopeAt(w.readStatus()))
+}
+
+// runSecondWaiter runs a later invocation to its end.
+func runSecondWaiter(t *testing.T, spec *Spec) {
+	t.Helper()
+	if _, _, err := waitFor(spec); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// deadLoopWorld is a world whose last loop died: the lock is free and its pid file stays.
+// The recorded producer and history differ from the status file's, as after a step moved the run.
+func deadLoopWorld(t *testing.T) *waitWorld {
+	t.Helper()
+	w := newWaitWorld(t)
+	w.setStatus("B", shedengine.StateRunning, 1)
+	w.writePID(LoopPIDRecord{LoopID: "dead-1", Child: proc.TreeRecord{PID: 4242}, CurrentProducer: "A", HistoryLength: 0})
+	return w
+}
+
+// assertLoopExited checks env is the interrupted loop-exited stop and the status file records it.
+func assertLoopExited(t *testing.T, w *waitWorld, env map[string]any, code int) {
+	t.Helper()
+	assertLoopStop(t, w, env, code, "loop-exited")
+}
+
+// assertLoopStop checks env is the interrupted stop of cause and the status file records it.
+// Only a stop of cause loop-ended-by-lym carries deliberate_stop.
+func assertLoopStop(t *testing.T, w *waitWorld, env map[string]any, code int, cause string) {
+	t.Helper()
+	deliberate := cause == "loop-ended-by-lym"
+	wayForward := "read loop.trace_copy and loop.stderr_path, apply the interrupted rule under loop.interrupt_policy, then re-run lym shed step run-1 --until-stop"
+	if deliberate {
+		wayForward = "lym ended the loop on purpose, so re-run lym shed step run-1 --until-stop only when the run is meant to go on"
+	}
+	// The teardown's mark stays in the pid file, and no re-run steps such a run.
+	if record, found, err := ReadLoopPIDRecord(w.spec.Loop.PIDPath); err == nil && found && record.LoopID == TeardownLoopID {
+		wayForward = "no re-run steps the run, since no loop runs until the pair is removed"
+	}
+	wantError := "shedverbs: step " + w.readStatus().CurrentProducer + " interrupted (" + cause + "); way forward: " + wayForward
+	loop := loopOf(t, env)
+	if code != 1 || env["kind"] != KindInterrupted || env["error"] != wantError || loop["stop"] != string(LoopStopInterrupted) {
+		t.Errorf("exit/kind/error/stop = %d/%v/%v/%v; want the interrupted %s stop", code, env["kind"], env["error"], loop["stop"], cause)
+	}
+	if st := w.readStatus(); st.State != shedengine.StateFailed || st.Error != wantError {
+		t.Errorf("status state/error = %s/%q; want failed with the stop's text", st.State, st.Error)
+	}
+	if got, set := loop["deliberate_stop"]; set != deliberate || (set && got != true) {
+		t.Errorf("loop deliberate_stop = %v, present %v; want present and true only for a deliberate stop (%v)", got, set, deliberate)
+	}
 }

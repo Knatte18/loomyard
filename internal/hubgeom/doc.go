@@ -31,6 +31,9 @@
 // SetAutonomy writes a worktree's `beam.autonomy` through one `lym config` child, which it waits on.
 // PrimeOfHub is the resolver from a hub path to its prime's location, which the hub-wide verbs share.
 // It is no teller: it reads the hub directory and its worktrees.
+// It asks only a worktree with its records sibling beside it,
+// so another checkout in the hub directory with no records sibling never passes for the prime.
+// An answer counts only when the main worktree it names lies in the hub directory.
 // ReconcileBeforeLoad is no teller: it serves a verb about to load a reconciled config.
 // It runs the hub reconcile over ReconcileGeometry, and that reconcile writes, commits and spawns.
 // BurlerGeometry tells the shortname and slug as ReedGeometry does, from the same prime test.

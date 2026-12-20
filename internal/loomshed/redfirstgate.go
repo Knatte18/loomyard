@@ -114,7 +114,7 @@ func (g *redFirstGate) arrival() (shuttleengine.GateResult, error) {
 		}
 	}
 
-	res, verdict, err := g.verify()
+	res, run, verdict, err := g.verify()
 	if err != nil {
 		return shuttleengine.GateResult{}, err
 	}
@@ -122,7 +122,7 @@ func (g *redFirstGate) arrival() (shuttleengine.GateResult, error) {
 		g.heldTree = ""
 		return *verdict, nil
 	}
-	if !holdsForCommitOrRecord(res) {
+	if run != redFirstRunHold {
 		g.heldTree = ""
 		return redFirstFailure(res), nil
 	}
@@ -167,7 +167,7 @@ func (g *redFirstGate) final() (shuttleengine.GateResult, error) {
 			return redFirstFailure(g.heldResult), nil
 		}
 	}
-	res, verdict, err := g.verify()
+	res, _, verdict, err := g.verify()
 	if err != nil {
 		return shuttleengine.GateResult{}, err
 	}
@@ -185,72 +185,72 @@ func (g *redFirstGate) exempt() (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("loomshed: red-first gate: read the entry's labels: %w", err)
 	}
-	if !slices.Contains(entryLabels, gateslot.BugLabel) {
-		return true, nil
-	}
-	record, err := os.ReadFile(g.recordPath)
-	if err != nil {
-		return false, fmt.Errorf("loomshed: red-first gate: read the decision record: %w", err)
-	}
-	added, err := discussionparser.ParseAddedDecisions(record)
-	if err != nil {
-		return false, fmt.Errorf("loomshed: red-first gate: parse the decision record's added entries: %w", err)
-	}
-	for _, entry := range added {
-		if gateslot.LiftsRedFirst(entry.Title) {
-			logger.Info("loomshed: red-first gate ran nothing, the decision record lifts the check", "gate", g.siteLabel, "attempt", g.attempt, "title", entry.Title)
+	facts := redFirstExemptFacts{bugLabel: slices.Contains(entryLabels, gateslot.BugLabel), hasMergeBase: g.mergeBase != nil}
+	var liftingTitle, base string
+	for {
+		switch decideRedFirstExempt(facts) {
+		case redFirstExemptNoBugLabel:
+			return true, nil
+		case redFirstReadRecord:
+			record, err := os.ReadFile(g.recordPath)
+			if err != nil {
+				return false, fmt.Errorf("loomshed: red-first gate: read the decision record: %w", err)
+			}
+			added, err := discussionparser.ParseAddedDecisions(record)
+			if err != nil {
+				return false, fmt.Errorf("loomshed: red-first gate: parse the decision record's added entries: %w", err)
+			}
+			facts.recordRead = true
+			for _, entry := range added {
+				if gateslot.LiftsRedFirst(entry.Title) {
+					facts.recordLifts, liftingTitle = true, entry.Title
+					break
+				}
+			}
+		case redFirstExemptByRecord:
+			logger.Info("loomshed: red-first gate ran nothing, the decision record lifts the check", "gate", g.siteLabel, "attempt", g.attempt, "title", liftingTitle)
+			return true, nil
+		case redFirstNotExemptNoMergeBase, redFirstNotExempt:
+			return false, nil
+		case redFirstReadDiff:
+			base, err = g.mergeBase()
+			if err != nil {
+				return false, fmt.Errorf("loomshed: red-first gate: read the merge base: %w", err)
+			}
+			changed, err := gitrepo.New(g.worktreeRoot).ChangedPaths(base, "HEAD", gitrepo.DiffQuery{})
+			if err != nil {
+				return false, fmt.Errorf("loomshed: red-first gate: %w", err)
+			}
+			facts.diffRead, facts.proseOnly = true, gateslot.ProseOnly(changed)
+		case redFirstExemptProseOnly:
+			logger.Info("loomshed: red-first gate ran nothing, the diff from the merge base changes only prose", "gate", g.siteLabel, "attempt", g.attempt, "base", base)
 			return true, nil
 		}
 	}
-	if g.mergeBase == nil {
-		return false, nil
-	}
-	base, err := g.mergeBase()
-	if err != nil {
-		return false, fmt.Errorf("loomshed: red-first gate: read the merge base: %w", err)
-	}
-	changed, err := gitrepo.New(g.worktreeRoot).ChangedPaths(base, "HEAD", gitrepo.DiffQuery{})
-	if err != nil {
-		return false, fmt.Errorf("loomshed: red-first gate: %w", err)
-	}
-	if gateslot.ProseOnly(changed) {
-		logger.Info("loomshed: red-first gate ran nothing, the diff from the merge base changes only prose", "gate", g.siteLabel, "attempt", g.attempt, "base", base)
-		return true, nil
-	}
-	return false, nil
 }
 
-// verify runs the red-first command.
-// It returns the verdict of a run that passed, was skipped, found the tree dirty or could not judge the tests,
-// and a nil verdict with the result of a run that failed.
-func (g *redFirstGate) verify() (verifytree.Result, *shuttleengine.GateResult, error) {
+// verify runs the red-first command and returns its result and what the run means.
+// The gate result is set for a run that passed, was skipped, found the tree dirty or could not judge the tests,
+// and nil for a run that failed.
+func (g *redFirstGate) verify() (verifytree.Result, redFirstRunVerdict, *shuttleengine.GateResult, error) {
 	site := verifytree.Site{Label: g.siteLabel, Attempt: g.attempt, BaseCommand: g.command, Hold: g.hold}
 	res, err := verifytree.Verify(context.Background(), g.paths, site, g.command)
 	if err != nil {
-		return verifytree.Result{}, nil, fmt.Errorf("loomshed: red-first gate: %w", err)
+		return verifytree.Result{}, 0, nil, fmt.Errorf("loomshed: red-first gate: %w", err)
 	}
-	switch res.Status {
-	case verifytree.StatusPassed, verifytree.StatusSkipped:
-		return res, &shuttleengine.GateResult{Passed: true}, nil
-	case verifytree.StatusDirty:
+	run := decideRedFirstRun(redFirstRunFactsOf(res))
+	switch run {
+	case redFirstRunPassed:
+		return res, run, &shuttleengine.GateResult{Passed: true}, nil
+	case redFirstRunDirty:
 		dirty := dirtyResult(res, g.siteLabel, g.attempt)
-		return res, &dirty, nil
-	}
-	if res.ExitCode == gateslot.RedFirstUnjudgedExit && !res.TimedOut && !res.Unjudged() {
+		return res, run, &dirty, nil
+	case redFirstRunCannotJudge:
 		logger.Info("loomshed: red-first gate passed unjudged, the check cannot judge the tests", "gate", g.siteLabel, "attempt", g.attempt, "log", res.Log)
-		return res, &shuttleengine.GateResult{Passed: true}, nil
+		return res, run, &shuttleengine.GateResult{Passed: true}, nil
 	}
 	logger.Warn("loomshed: red-first gate failed", "gate", g.siteLabel, "attempt", g.attempt, "exitCode", res.ExitCode, "timedOut", res.TimedOut, "runnerCrash", res.RunnerCrash, "memoryPressure", res.MemoryPressure, "log", res.Log)
-	return res, nil, nil
-}
-
-// holdsForCommitOrRecord reports whether a failed red-first run is a refusal the writer's next turn may not lift.
-// Only a commit that adds a failing test, or the parent's record that lifts the gate, lifts a diff with no test.
-func holdsForCommitOrRecord(res verifytree.Result) bool {
-	if res.TimedOut || res.Unjudged() {
-		return false
-	}
-	return res.ExitCode == gateslot.RedFirstNoTestExit
+	return res, run, nil, nil
 }
 
 // redFirstHoldLine is the one line a hold's first arrival sends the writer, naming the way forward of res's refusal.
@@ -271,26 +271,23 @@ const redFirstHoldSendFailed = "the writer was not told why the red-first gate h
 func redFirstFailure(res verifytree.Result) shuttleengine.GateResult {
 	log, _ := os.ReadFile(res.Log)
 	var b strings.Builder
-	terminal := false
-	switch {
-	case res.TimedOut:
-		terminal = true
+	run := decideRedFirstRun(redFirstRunFactsOf(res))
+	switch run {
+	case redFirstRunTimedOut:
 		fmt.Fprintf(&b, "The red-first check timed out, so it judged none of the diff's tests: %s. %s", res.Detail, redFirstNoMend)
-	case res.Unjudged():
-		terminal = true
+	case redFirstRunUnjudged:
 		fmt.Fprintf(&b, "The red-first check's %s, so it judged none of the diff's tests: %s. No change to the code mends it, so the run stops here; resuming it runs the check again, and %s.", res.UnjudgedStop(), res.Detail, res.UnjudgedAdvice())
-	case res.ExitCode == gateslot.RedFirstGreenExit:
+	case redFirstRunGreen:
 		fmt.Fprintf(&b, "Every test the diff adds or changes passed on the merge base, so none of them fails before the change.\n\n"+
 			"Way forward: when the change fixes a bug, make a test fail on the merge base and pass with the fix, "+
 			"reaching the bug through code the base already has, and commit it. "+
 			"When the change fixes no bug, as one that only adds tests pinning existing behaviour, invent no bug and keep the tests: %s",
 			parentRecordAsk(gateslot.NoBugFixedTitle))
-	case res.ExitCode == gateslot.RedFirstNoTestExit:
+	case redFirstRunHold:
 		fmt.Fprintf(&b, "The diff adds or changes no test, so nothing shows the bug the fix fixes.\n\n"+
 			"Way forward: add and commit a test that fails on the merge base and passes with the fix. "+
 			"When the bug has no seam a test can reach, %s", parentRecordAsk(gateslot.NoTestSeamTitle))
 	default:
-		terminal = true
 		fmt.Fprintf(&b, "The red-first check failed with exit code %d, so it judged none of the diff's tests. %s", res.ExitCode, redFirstNoMend)
 		if res.Detail != "" {
 			fmt.Fprintf(&b, " Its shell could not start: %s.", res.Detail)
@@ -300,7 +297,7 @@ func redFirstFailure(res verifytree.Result) shuttleengine.GateResult {
 	if tail := logTail(log); tail != "" {
 		fmt.Fprintf(&b, "\nLog tail:\n\n%s\n", tail)
 	}
-	return shuttleengine.GateResult{Passed: false, Findings: b.String(), Terminal: terminal}
+	return shuttleengine.GateResult{Passed: false, Findings: b.String(), Terminal: run.terminal()}
 }
 
 // parentRecordAsk is a way forward that only the run's parent can take:

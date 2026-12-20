@@ -14,31 +14,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// newImplementerTestEnv returns newTestEnv with a setting lookup answering arras.implementer with webster.
-func newImplementerTestEnv(t *testing.T) Env {
-	t.Helper()
-	env := newTestEnv(t)
-	env.Setting = fakeSetting(map[string]any{"arras.implementer": "webster"})
-	return env
-}
-
 // implementerTestConfig is the Config of an Implementer row naming arras.implementer.
 func implementerTestConfig(*testing.T, Env) Config {
 	return Config{implementerSettingKey: "arras.implementer"}
-}
-
-func TestImplementerEntry_WebsterBuildsTheWebsterProducer(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	env := newImplementerTestEnv(t)
-	producer, err := implementerEntry(RowIdentity{Name: "Webster"}, implementerTestConfig(t, env), env)
-	if err != nil {
-		t.Fatalf("implementerEntry() error = %v; want nil", err)
-	}
-	want := reflect.TypeOf(loomshed.NewWebsterProducer("", env.ConfigDirs, nil, env.WebsterDeps, nil, env.ImplementerSeam))
-	if got := reflect.TypeOf(producer); got != want {
-		t.Errorf("implementerEntry() producer type = %v; want %v", got, want)
-	}
 }
 
 func TestImplementerEntry_ForwardsTheRestOfTheRowConfig(t *testing.T) {

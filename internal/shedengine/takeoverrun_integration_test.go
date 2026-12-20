@@ -45,12 +45,19 @@ func newTakeoverHub(t *testing.T, slug string) *takeoverHub {
 	t.Helper()
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPair(t, h, slug)
-	pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
+	return addTakeoverPair(t, &takeoverHub{hub: h, primeRecords: h.PrimeRecords()}, slug)
+}
+
+// addTakeoverPair adds the pair slug to the hub h holds and returns that hub with the new pair as its run.
+func addTakeoverPair(t *testing.T, h *takeoverHub, slug string) *takeoverHub {
+	t.Helper()
+
+	hubforge.AddPair(t, h.hub, slug)
+	pair, err := lymcwd.ResolveWorktree(h.hub.PairCodeWorktree(slug))
 	if err != nil {
 		t.Fatalf("ResolveWorktree(%q): %v", slug, err)
 	}
-	return &takeoverHub{hub: h, pair: pair, pairRecords: h.PairRecordsSibling(slug), primeRecords: h.PrimeRecords()}
+	return &takeoverHub{hub: h.hub, pair: pair, pairRecords: h.hub.PairRecordsSibling(slug), primeRecords: h.primeRecords}
 }
 
 // writeShedStatus writes status to the status file at path, as shed's own persist does.
@@ -105,12 +112,15 @@ func pushRun(t *testing.T, h *takeoverHub, worktree, runSlug string, here fabric
 	return err
 }
 
-// TestRejectedRecordsPush_ReadsTheTakeover drives a rejected records push against origin's record of the run.
+// TestRejectedRecordsPush_ReadsTheTakeover drives a rejected records push against origin's record of the run,
+// and the reads of that record's tip by the parent and by the pair itself.
 // Each row names the rule it alone guards.
+// The rows that touch their own pair alone share one hub and run in sequence.
 func TestRejectedRecordsPush_ReadsTheTakeover(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	shared := newTakeoverHub(t, "takeover-shared")
 	const slug = "takeover-read"
 	const takenOver, other, ended = "run-taken", "run-other", "run-ended"
 	entry := shedengine.Takeover{Machine: "oslo", Subject: "sub", At: "2026-11-16T10:00:00Z"}
@@ -144,9 +154,9 @@ func TestRejectedRecordsPush_ReadsTheTakeover(t *testing.T) {
 		codeOrigin, recordsOrigin     string
 		localCodeTip, localRecordsTip string
 	}
-	newDivergedPair := func(t *testing.T) *divergedPair {
+	newDivergedPair := func(t *testing.T, slug string) *divergedPair {
 		t.Helper()
-		h := newTakeoverHub(t, slug)
+		h := addTakeoverPair(t, shared, slug)
 		d := &divergedPair{takeoverHub: h}
 		if err := pushRun(t, h, h.pairRecords, "", fabriclayout.MachineNames{}); err != nil {
 			t.Fatalf("priming push error = %v; want nil", err)
@@ -212,9 +222,10 @@ func TestRejectedRecordsPush_ReadsTheTakeover(t *testing.T) {
 		requireNoFailedPush(t, h)
 	}
 
+	// Not parallel: the row shares a hub.
 	t.Run("AnEntryNamingAnotherMachineStopsThePairsPushWithNothingPushed", func(t *testing.T) {
-		t.Parallel()
-		d := newDivergedPair(t)
+		const slug = "diverged-other-machine"
+		d := newDivergedPair(t, slug)
 
 		err := pushRun(t, d.takeoverHub, d.pairRecords, "", here)
 
@@ -228,9 +239,10 @@ func TestRejectedRecordsPush_ReadsTheTakeover(t *testing.T) {
 		requireNothingPushed(t, d)
 	})
 
+	// Not parallel: the row shares a hub.
 	t.Run("AMarkNamingTheEntrysMachineStopsThePushAsHandedOver", func(t *testing.T) {
-		t.Parallel()
-		d := newDivergedPair(t)
+		const slug = "diverged-marked"
+		d := newDivergedPair(t, slug)
 		mark(t, d.takeoverHub, slug)
 
 		err := pushRun(t, d.takeoverHub, d.pairRecords, "", here)
@@ -241,9 +253,9 @@ func TestRejectedRecordsPush_ReadsTheTakeover(t *testing.T) {
 		requireNothingPushed(t, d)
 	})
 
+	// Not parallel: the row shares a hub.
 	t.Run("ZeroMachineNamesLeaveTheEntryUnreadAndThePushLands", func(t *testing.T) {
-		t.Parallel()
-		d := newDivergedPair(t)
+		d := newDivergedPair(t, "diverged-unread")
 
 		if err := pushRun(t, d.takeoverHub, d.pairRecords, "", fabriclayout.MachineNames{}); err != nil {
 			t.Fatalf("push error = %v; want nil", err)
@@ -342,35 +354,83 @@ func TestRejectedRecordsPush_ReadsTheTakeover(t *testing.T) {
 		requireTip(t, h.hub.RecordsBare, "refs/heads/"+branch, originTip)
 		requireNoFailedPush(t, h)
 	})
-}
 
-// TestOriginParentRunStatus_ReadsTheTakeover reads the entry from the record's bytes at the parent's upstream tip,
-// and the place the read names for them.
-func TestOriginParentRunStatus_ReadsTheTakeover(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
+	// The parent's status read takes the entry from the record's bytes at its upstream tip, and names that place.
+	t.Run("TheParentsStatusReadTakesTheEntryFromItsUpstreamTip", func(t *testing.T) {
+		t.Parallel()
+		const slug = "moved-run"
+		h := newTakeoverHub(t, slug)
+		gitkit.Git(t, h.primeRecords, "push", "--set-upstream", "origin", gitkit.CurrentBranch(t, h.primeRecords))
+		entry := shedengine.Takeover{Machine: "oslo", Subject: "sub", At: "2026-11-17T10:00:00Z"}
+		tip := plantShedTakeover(t, h, h.primeRecords, slug, entry)
+		_, statusRel, err := shedrun.TreeRunFileRels(slug)
+		if err != nil {
+			t.Fatalf("TreeRunFileRels(%q): %v", slug, err)
+		}
 
-	const slug = "moved-run"
-	h := newTakeoverHub(t, slug)
-	gitkit.Git(t, h.primeRecords, "push", "--set-upstream", "origin", gitkit.CurrentBranch(t, h.primeRecords))
-	entry := shedengine.Takeover{Machine: "oslo", Subject: "sub", At: "2026-11-17T10:00:00Z"}
-	tip := plantShedTakeover(t, h, h.primeRecords, slug, entry)
-	_, statusRel, err := shedrun.TreeRunFileRels(slug)
-	if err != nil {
-		t.Fatalf("TreeRunFileRels(%q): %v", slug, err)
+		data, at, found, err := fabricengine.OriginParentRunStatus(h.hub.Location, slug, "")
+
+		if err != nil || !found {
+			t.Fatalf("OriginParentRunStatus() = found %v, %v; want the record", found, err)
+		}
+		if want := fmt.Sprintf("%s at %s in %s", statusRel, tip, h.primeRecords); at != want {
+			t.Errorf("OriginParentRunStatus() at = %q; want %q", at, want)
+		}
+		status, err := shedengine.ParseStatusTolerant(data)
+		if err != nil || status.Takeover == nil || *status.Takeover != entry {
+			t.Errorf("record = %+v, %v; want the takeover %+v", status, err, entry)
+		}
+	})
+
+	// A pair's own run is judged by the status record at its records branch's fetched upstream tip.
+	upstreamTests := []struct {
+		name string
+		slug string
+		// upstream is the state of the status origin's tip holds, empty when it holds no status.
+		upstream shedengine.State
+		want     bool
+	}{
+		{"ACheckedOutUnfinishedStatusWithADoneUpstreamReadsFinished", "judged-done", shedengine.StateDone, false},
+		{"ARunningUpstreamReadsUnfinished", "judged-running", shedengine.StateRunning, true},
+		{"AnUpstreamWithNoStatusReadsFinished", "judged-absent", "", false},
 	}
+	for _, tt := range upstreamTests {
+		// Not parallel: the row shares a hub.
+		t.Run(tt.name, func(t *testing.T) {
+			h := addTakeoverPair(t, shared, tt.slug)
+			_, statusRel, err := shedrun.TreeRunFileRels(tt.slug)
+			if err != nil {
+				t.Fatalf("TreeRunFileRels(%q): %v", tt.slug, err)
+			}
+			branch := gitkit.CurrentBranch(t, h.pairRecords)
+			gitkit.Git(t, h.pairRecords, "push", "--set-upstream", "origin", branch)
+			writeShedStatus(t, filepath.Join(h.pairRecords, filepath.FromSlash(statusRel)), filepath.Join(t.TempDir(), "local.lock"),
+				shedengine.Status{State: shedengine.StateRunning})
+			gitkit.Git(t, h.pairRecords, "add", statusRel)
+			gitkit.Git(t, h.pairRecords, "commit", "-m", "local run status")
+			if tt.upstream == "" {
+				gitkit.CommitOnBare(t, h.hub.RecordsBare, branch, "unrelated.txt", "x\n", "another machine's unrelated commit")
+			} else {
+				written := filepath.Join(t.TempDir(), "status.json")
+				writeShedStatus(t, written, written+".lock", shedengine.Status{State: tt.upstream})
+				content, err := os.ReadFile(written)
+				if err != nil {
+					t.Fatalf("ReadFile(%s): %v", written, err)
+				}
+				gitkit.CommitOnBare(t, h.hub.RecordsBare, branch, statusRel, string(content), "another machine's run status")
+			}
+			gitkit.Git(t, h.pairRecords, "fetch")
+			names, err := fabricengine.RepoWiredNames(h.pair)
+			if err != nil {
+				t.Fatalf("RepoWiredNames: %v", err)
+			}
 
-	data, at, found, err := fabricengine.OriginParentRunStatus(h.hub.Location, slug, "")
+			got, err := fabricengine.UpstreamRunUnfinished(h.pair, names)
 
-	if err != nil || !found {
-		t.Fatalf("OriginParentRunStatus() = found %v, %v; want the record", found, err)
-	}
-	if want := fmt.Sprintf("%s at %s in %s", statusRel, tip, h.primeRecords); at != want {
-		t.Errorf("OriginParentRunStatus() at = %q; want %q", at, want)
-	}
-	status, err := shedengine.ParseStatusTolerant(data)
-	if err != nil || status.Takeover == nil || *status.Takeover != entry {
-		t.Errorf("record = %+v, %v; want the takeover %+v", status, err, entry)
+			if err != nil || got != tt.want {
+				t.Errorf("UpstreamRunUnfinished() = %v, %v; want %v, nil", got, err, tt.want)
+			}
+		})
 	}
 }
 
@@ -440,16 +500,18 @@ const statusAfterReturn = `{
 
 // TestReturnToPreviousTransition drives a run's return to its previous transition against shed's status records.
 // Each row names the rule it alone guards.
+// The rows touch their own pair alone, so they share one hub and run in sequence.
 func TestReturnToPreviousTransition(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	// The return writes the status in shed's own layout, keeps an undeclared key and commits the file byte for byte.
-	t.Run("KeepsTheStatusFileBytes", func(t *testing.T) {
-		t.Parallel()
+	shared := newTakeoverHub(t, "return-shared")
 
+	// The return writes the status in shed's own layout, keeps an undeclared key and commits the file byte for byte.
+	// Not parallel: the row shares a hub.
+	t.Run("KeepsTheStatusFileBytes", func(t *testing.T) {
 		const slug = "returned-run"
-		f := newTakeoverHub(t, slug)
+		f := addTakeoverPair(t, shared, slug)
 		_, statusRel, err := shedrun.TreeRunFileRels(slug)
 		if err != nil {
 			t.Fatalf("TreeRunFileRels(%q): %v", slug, err)
@@ -483,16 +545,15 @@ func TestReturnToPreviousTransition(t *testing.T) {
 		}
 	})
 
-	const slug = "giveup"
 	// givenUp is a pushed pair whose records branch holds two transitions of slug and a later commit marking none.
 	// The first transition names the tip origin's code branch holds, and the second a commit only the pair holds.
 	type givenUp struct {
 		*takeoverHub
 		codeBranch, first, second, codeHead string
 	}
-	newGivenUp := func(t *testing.T) *givenUp {
+	newGivenUp := func(t *testing.T, slug string) *givenUp {
 		t.Helper()
-		f := newTakeoverHub(t, slug)
+		f := addTakeoverPair(t, shared, slug)
 		if err := pushRun(t, f, f.pairRecords, "", fabriclayout.MachineNames{}); err != nil {
 			t.Fatalf("priming push error = %v; want nil", err)
 		}
@@ -507,9 +568,10 @@ func TestReturnToPreviousTransition(t *testing.T) {
 	}
 
 	// The commit holds the previous transition's status and names its tip, skipping a commit that marks no transition.
+	// Not parallel: the row shares a hub.
 	t.Run("CommitsThePreviousTransitionsStatusAndNamesItsTipNotThePairsCodeHead", func(t *testing.T) {
-		t.Parallel()
-		g := newGivenUp(t)
+		const slug = "giveup-commit"
+		g := newGivenUp(t, slug)
 		_, statusRel, err := shedrun.TreeRunFileRels(slug)
 		if err != nil {
 			t.Fatalf("TreeRunFileRels(%q): %v", slug, err)
@@ -543,9 +605,10 @@ func TestReturnToPreviousTransition(t *testing.T) {
 		}
 	})
 
+	// Not parallel: the row shares a hub.
 	t.Run("AGivenUpTipStaysOffOriginWhenTheOwingMachineHandsOver", func(t *testing.T) {
-		t.Parallel()
-		g := newGivenUp(t)
+		const slug = "giveup-handover"
+		g := newGivenUp(t, slug)
 		if returned, err := fabricengine.ReturnToPreviousTransition(g.pair, slug); err != nil || !returned {
 			t.Fatalf("ReturnToPreviousTransition(%q) = %v, %v; want true, nil", slug, returned, err)
 		}
@@ -565,9 +628,10 @@ func TestReturnToPreviousTransition(t *testing.T) {
 		}
 	})
 
+	// Not parallel: the row shares a hub.
 	t.Run("ASecondReturnThatCommitsNothingSaysSo", func(t *testing.T) {
-		t.Parallel()
-		g := newGivenUp(t)
+		const slug = "giveup-again"
+		g := newGivenUp(t, slug)
 		if returned, err := fabricengine.ReturnToPreviousTransition(g.pair, slug); err != nil || !returned {
 			t.Fatalf("ReturnToPreviousTransition(%q) = %v, %v; want true, nil", slug, returned, err)
 		}
@@ -578,62 +642,6 @@ func TestReturnToPreviousTransition(t *testing.T) {
 			t.Errorf("ReturnToPreviousTransition() again = %v, %v; want false and an error saying nothing was committed", returned, err)
 		}
 	})
-}
-
-// TestUpstreamRunUnfinished judges a pair's own run by the status record at its records branch's fetched upstream tip.
-func TestUpstreamRunUnfinished(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	const slug = "judged-run"
-	tests := []struct {
-		name string
-		// upstream is the state of the status origin's tip holds, empty when it holds no status.
-		upstream shedengine.State
-		want     bool
-	}{
-		{"ACheckedOutUnfinishedStatusWithADoneUpstreamReadsFinished", shedengine.StateDone, false},
-		{"ARunningUpstreamReadsUnfinished", shedengine.StateRunning, true},
-		{"AnUpstreamWithNoStatusReadsFinished", "", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			h := newTakeoverHub(t, slug)
-			_, statusRel, err := shedrun.TreeRunFileRels(slug)
-			if err != nil {
-				t.Fatalf("TreeRunFileRels(%q): %v", slug, err)
-			}
-			branch := gitkit.CurrentBranch(t, h.pairRecords)
-			gitkit.Git(t, h.pairRecords, "push", "--set-upstream", "origin", branch)
-			writeShedStatus(t, filepath.Join(h.pairRecords, filepath.FromSlash(statusRel)), filepath.Join(t.TempDir(), "local.lock"),
-				shedengine.Status{State: shedengine.StateRunning})
-			gitkit.Git(t, h.pairRecords, "add", statusRel)
-			gitkit.Git(t, h.pairRecords, "commit", "-m", "local run status")
-			if tt.upstream == "" {
-				gitkit.CommitOnBare(t, h.hub.RecordsBare, branch, "unrelated.txt", "x\n", "another machine's unrelated commit")
-			} else {
-				written := filepath.Join(t.TempDir(), "status.json")
-				writeShedStatus(t, written, written+".lock", shedengine.Status{State: tt.upstream})
-				content, err := os.ReadFile(written)
-				if err != nil {
-					t.Fatalf("ReadFile(%s): %v", written, err)
-				}
-				gitkit.CommitOnBare(t, h.hub.RecordsBare, branch, statusRel, string(content), "another machine's run status")
-			}
-			gitkit.Git(t, h.pairRecords, "fetch")
-			names, err := fabricengine.RepoWiredNames(h.pair)
-			if err != nil {
-				t.Fatalf("RepoWiredNames: %v", err)
-			}
-
-			got, err := fabricengine.UpstreamRunUnfinished(h.pair, names)
-
-			if err != nil || got != tt.want {
-				t.Errorf("UpstreamRunUnfinished() = %v, %v; want %v, nil", got, err, tt.want)
-			}
-		})
-	}
 }
 
 // statusAfterTakeover is the status file a takeover leaves, captured from a real run of it.

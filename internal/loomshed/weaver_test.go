@@ -4,74 +4,17 @@ package loomshed
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/batcher"
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 )
-
-// plantWebsterBegun writes a Webster state file holding one begun batch under anchorPath.
-func plantWebsterBegun(t *testing.T, anchorPath string) {
-	t.Helper()
-	st := &websterengine.State{State: runplan.State{Batches: map[int]*runplan.BatchState{1: {Slug: "first"}}}}
-	if err := websterengine.SaveState(websterengine.Dir(anchorPath), websterengine.ScratchDir(anchorPath), st); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// plantWeaverBegun writes a Weaver state file holding one begun batch under anchorPath.
-func plantWeaverBegun(t *testing.T, anchorPath string) {
-	t.Helper()
-	st := &weaverengine.State{State: runplan.State{Batches: map[int]*runplan.BatchState{1: {Slug: "first"}}}}
-	if err := weaverengine.SaveState(weaverengine.Dir(anchorPath), weaverengine.ScratchDir(anchorPath), st); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// archiveWebsterRecord archives Webster's record in place, as `lym webster reset --to start` leaves it.
-func archiveWebsterRecord(t *testing.T, anchorPath string) {
-	t.Helper()
-	geom := websterengine.Geometry{
-		WebsterDir:   websterengine.Dir(anchorPath),
-		ReportsDir:   websterengine.ReportsDir(anchorPath),
-		PromptsDir:   websterengine.PromptsDir(anchorPath),
-		ScratchDir:   websterengine.ScratchDir(anchorPath),
-		AnchorRoot:   anchorPath,
-		WorktreeRoot: anchorPath,
-	}
-	if _, err := websterengine.ArchiveRunAfterReset(nil, geom, nil); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// archiveWeaverRecord moves Weaver's record out of its run directory, as `lym weaver reset` leaves it.
-func archiveWeaverRecord(t *testing.T, anchorPath string) {
-	t.Helper()
-	geom := weaverengine.Geometry{RunDir: weaverengine.Dir(anchorPath), ScratchDir: weaverengine.ScratchDir(anchorPath)}
-	if err := weaverengine.ArchiveRunRecord(geom, t.TempDir()); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// plantCorruptState writes unparsable bytes as the state file in runDir.
-func plantCorruptState(t *testing.T, runDir string) {
-	t.Helper()
-	if err := os.MkdirAll(runDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(runDir, "state.json"), []byte("{not json"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
 
 func TestImplementerGuard(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -174,16 +117,6 @@ func TestImplementerGuard(t *testing.T) {
 			}
 		})
 	}
-}
-
-// fakeWeaverRun is a shedadapters.WeaverRunner fake recording the RunDeps it was called with.
-type fakeWeaverRun struct {
-	receivedDeps []weaverengine.RunDeps
-}
-
-func (f *fakeWeaverRun) run(deps weaverengine.RunDeps) (weaverengine.RunResult, error) {
-	f.receivedDeps = append(f.receivedDeps, deps)
-	return weaverengine.RunResult{Outcome: "done"}, nil
 }
 
 func TestWeaverProducer_Call(t *testing.T) {

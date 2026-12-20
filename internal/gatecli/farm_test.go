@@ -441,6 +441,8 @@ func TestFarmStatusOfARecord(t *testing.T) {
 		Holders: []farmwire.QueueHolder{{Worktree: "/hub/prime", Tier: "tier0", Since: at, ExpectedSeconds: 100}},
 		Queued:  []farmwire.QueueHolder{{Worktree: "/hub/other", Tier: "tier1"}},
 	}
+	queueWithRoot := *queue
+	queueWithRoot.RAMRootMB, queueWithRoot.RAMRootFreeMB = 32768, 9000
 	tests := []struct {
 		name   string
 		record farmlisten.State
@@ -452,7 +454,7 @@ func TestFarmStatusOfARecord(t *testing.T) {
 		// wantQueue is the queued count of a farm that is up.
 		wantQueue int
 	}{
-		{"ALiveListenerWithTheFarmsQueue", farmlisten.State{Farms: connected, Queue: queue, Refused: refused}, true, "", 1, true, 1},
+		{"ALiveListenerWithTheFarmsQueue", farmlisten.State{Farms: connected, Queue: &queueWithRoot, Refused: refused}, true, "", 1, true, 1},
 		{"ADrainingListenerIsDownForItsCause", farmlisten.State{Farms: connected, Draining: true, DrainCause: "the farm key is off", Refused: refused}, true,
 			"the farm listener is draining: the farm key is off", 1, true, 0},
 		{"AListenerThatIsNotLiveShowsNoFarmAndNoRefusal", farmlisten.State{Farms: connected, Refused: refused}, false,
@@ -498,6 +500,13 @@ func TestFarmStatusOfARecord(t *testing.T) {
 			}
 			if tt.reason != "" {
 				return
+			}
+			var wantRoot any
+			if tt.record.Queue.RAMRootMB != 0 {
+				wantRoot = map[string]any{"size_mb": int64(32768), "free_mb": int64(9000)}
+			}
+			if !reflect.DeepEqual(got["ram_root"], wantRoot) {
+				t.Errorf("farmStatusOf() ram_root = %v; want %v", got["ram_root"], wantRoot)
 			}
 			holders := got["holders"].([]map[string]any)
 			if got["queue"] != tt.wantQueue || got["slots"] != 2 || len(holders) != 1 ||

@@ -24,32 +24,6 @@ func (g *fakeGate) evaluate() (bool, string, error) {
 	return g.holds, g.reason, g.err
 }
 
-// outcomeSequence returns a producer that reports outcomes in order and repeats the last one.
-func outcomeSequence(outcomes ...Outcome) *funcProducer {
-	next := 0
-	return &funcProducer{
-		fn: func(context.Context) (Outcome, OutputPointer, error) {
-			outcome := outcomes[min(next, len(outcomes)-1)]
-			next++
-			return outcome, OutputPointer{Reason: "stopped"}, nil
-		},
-	}
-}
-
-// blockShapedList returns a list shaped like an expanded block: the block row "Blk" gated by outer, whose Done enters "In1" and whose skip routes to "Exit";
-// the inlined rows "In1" and "In2" in block "B"; the inner block row "Inner" in block "B" gated by inner, whose skip routes to "Exit"; and the awaiting row "Exit".
-func blockShapedList(outer, inner *fakeGate) (producers []ProducerDef, in1, in2, exit *funcProducer) {
-	in1, in2, exit = fixedOutcomeProducer(Done, ""), fixedOutcomeProducer(Done, ""), outcomeSequence(Awaiting)
-	producers = []ProducerDef{
-		{Name: "Blk", Producer: fixedOutcomeProducer(Done, ""), OnDone: "In1", SkipTo: "Exit", EntryGate: outer.evaluate},
-		{Name: "In1", Producer: in1, OnDone: "Inner", Block: "B"},
-		{Name: "Inner", Producer: fixedOutcomeProducer(Done, ""), OnDone: "In2", SkipTo: "Exit", Block: "B", EntryGate: inner.evaluate},
-		{Name: "In2", Producer: in2, OnDone: "Exit", Block: "B/Inner"},
-		{Name: "Exit", Producer: exit},
-	}
-	return producers, in1, in2, exit
-}
-
 func TestStep_EntryGate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

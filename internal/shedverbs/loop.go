@@ -512,40 +512,52 @@ func stepUntilStop(ctx context.Context, spec *Spec, loopID string, argv []string
 		}
 
 		res := run.res
-		if res.ok() {
+		kind, _ := res.full["kind"].(string)
+		transient, _ := res.full["transient"].(string)
+		keepGoing, _ := res.full["continue"].(bool)
+		stateName, _ := res.full["state"].(string)
+		reason, _ := res.full["reason"].(string)
+		facts := childFacts{
+			success:        res.ok(),
+			keepGoing:      keepGoing,
+			conditionPause: stateName == string(shedengine.StatePaused) && isConditionReason(reason),
+			answered:       res.full != nil,
+			kind:           kind,
+			transient:      shedengine.TransientClass(transient),
+			restepped:      restepped,
+		}
+		if facts.success {
 			restepped = false
 			if next, _ := res.full["next"].(string); next != "" {
 				run.lastKnown = next
 			}
-			if keepGoing, _ := res.full["continue"].(bool); keepGoing {
-				continue
-			}
-			run.stopReason, _ = res.full["reason"].(string)
-			run.stop = LoopStopHalted
-			if stateName, _ := res.full["state"].(string); stateName == string(shedengine.StatePaused) && isConditionReason(run.stopReason) {
-				run.stop = LoopStopCondition
-			}
-			return run
 		}
-		if res.full != nil {
-			kind, _ := res.full["kind"].(string)
-			transient, _ := res.full["transient"].(string)
+		stop := decideChildStop(facts)
+		if stop == childCheckClass {
+			facts.classChecked = true
+			facts.leftToDriver = loop.LeavesToDriver != nil && loop.LeavesToDriver(facts.transient)
+			stop = decideChildStop(facts)
+		}
+		switch stop {
+		case childContinue:
+			continue
+		case childRestep:
+			restepped = true
 			errText, _ := res.full["error"].(string)
-			if kind == KindBusy {
-				run.stop = LoopStopBusy
-				return run
-			}
-			leftToDriver := loop.LeavesToDriver != nil && loop.LeavesToDriver(shedengine.TransientClass(transient))
-			if transient != "" && !restepped && !leftToDriver {
-				restepped = true
-				obj.Restep = &loopRestep{Producer: run.before.CurrentProducer, Error: errText, Transient: transient}
-				logger.Warn("shed: loop re-steps a transient failure", "producer", run.before.CurrentProducer, "transient", transient, "error", errText)
-				continue
-			}
+			obj.Restep = &loopRestep{Producer: run.before.CurrentProducer, Error: errText, Transient: transient}
+			logger.Warn("shed: loop re-steps a transient failure", "producer", run.before.CurrentProducer, "transient", transient, "error", errText)
+			continue
+		case childHalted:
+			run.stop, run.stopReason = LoopStopHalted, reason
+		case childCondition:
+			run.stop, run.stopReason = LoopStopCondition, reason
+		case childBusy:
+			run.stop = LoopStopBusy
+		case childError:
 			run.stop = LoopStopError
-			return run
+		case childInterrupted:
+			run.stop = LoopStopInterrupted
 		}
-		run.stop = LoopStopInterrupted
 		return run
 	}
 }
@@ -977,11 +989,6 @@ func newlineIfUnterminated(path string) string {
 		return ""
 	}
 	return "\n"
-}
-
-// isConditionReason reports whether reason is the one a fired pause_before or pause_after condition gives.
-func isConditionReason(reason string) bool {
-	return strings.HasPrefix(reason, "paused before ") || strings.HasPrefix(reason, "paused after ")
 }
 
 // errorText is err's text, or the empty string for a nil error.

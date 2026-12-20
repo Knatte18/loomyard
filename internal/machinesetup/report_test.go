@@ -202,7 +202,7 @@ func TestReport(t *testing.T) {
 				"alpha-tool":  {state: machinesetup.StatePresent, neededBy: []string{"ly"}},
 			},
 			wantAbsent:   []string{"beta-tool"},
-			wantWarnings: []string{"hub pyt: its config does not load, so its programs and kernel items went unchecked; way forward: gate.yaml does not parse"},
+			wantWarnings: []string{"hub pyt: its config does not load, so its programs and kernel items went unchecked: gate.yaml does not parse"},
 		},
 		{
 			name: "AFarmToolchainThatIsNoRowIsAWarning",

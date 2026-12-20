@@ -15,11 +15,8 @@ import (
 func TestPatternBaseReader(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	worktree := t.TempDir()
-	gitkit.Git(t, worktree, "init", "-b", "main")
-	gitkit.Git(t, worktree, "config", "user.email", "test@test.com")
-	gitkit.Git(t, worktree, "config", "user.name", "Test")
-	withoutPattern := gitkit.CommitFile(t, worktree, "a.txt", "a\n", "no overview yet")
+	worktree := newScratchRepo(t)
+	withoutPattern := gitkit.RevParse(t, worktree, "HEAD")
 	const firstOverview = "- `PATTERN-a` — a.\n"
 	const grownOverview = firstOverview + "- `PATTERN-b` — b.\n"
 	first := gitkit.CommitFile(t, worktree, "PATTERN.md", firstOverview, "overview")

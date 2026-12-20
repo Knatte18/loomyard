@@ -66,6 +66,8 @@ func TestRunAttempt(t *testing.T) {
 		name string
 		// lines are the shell lines, run in the repository root.
 		lines []string
+		// files are written under the root, by slash path, before the attempt.
+		files map[string]string
 		// dir, when set, is the commands' directory in place of the root.
 		dir string
 		// mainSource, when set, asks for the prebuild of a module whose cmd/lym it is.
@@ -84,6 +86,10 @@ func TestRunAttempt(t *testing.T) {
 		wantStray []string
 		// wantAbsent names files under the root that no command may have made.
 		wantAbsent []string
+		// wantWritten, when set, has the attempt list the files it wrote, which must be these.
+		wantWritten []string
+		// wantUncarried is how many changes the attempt counts as ones its list cannot hold.
+		wantUncarried int
 		// cancelOnOutput has the caller cancel the attempt as the first output arrives.
 		cancelOnOutput bool
 		// guardKill has the memory guard report a kill as each command ends.
@@ -99,6 +105,16 @@ func TestRunAttempt(t *testing.T) {
 		{name: "TimeoutKillsTheCommand", lines: []string{"sleep 30"}, timeout: 200 * time.Millisecond, wantExit: 1, wantTimedOut: true},
 		{name: "CrashSignalReadsAsItsShellCode", lines: []string{"kill -ABRT $$"}, wantExit: 134},
 		{name: "NewFileUnderTheRootIsStray", lines: []string{"echo x > left.txt; echo x > ../beside.txt"}, wantStray: []string{`"left.txt"`}},
+		{
+			name:  "NewAndChangedFilesAreTheWrittenOnes",
+			files: map[string]string{"golden.txt": "old\n", "kept.txt": "kept\n", "sub/data.txt": "old\n", "gone.txt": "x\n"},
+			lines: []string{"echo regenerated > golden.txt; echo regenerated > sub/data.txt; echo x > fresh.txt; rm gone.txt; ln -s kept.txt link; echo kept.txt >> .git/info/exclude"},
+			// The new file and link are stray as well, while the changed ones were in the listing before the attempt.
+			wantStray:   []string{`"fresh.txt"`, `"link"`},
+			wantWritten: []string{"fresh.txt", "golden.txt", "sub/data.txt"},
+			// The deleted file and the new link, not the file the command had git ignore.
+			wantUncarried: 2,
+		},
 		{name: "MissingDirIsARefusal", lines: []string{"echo ran"}, dir: "/nonexistent/attempt", wantRefusal: []string{"could not start the shell for tier1 in /nonexistent/attempt"}},
 		{name: "RootWithoutCommandBuildsNothing", lines: []string{`echo "[$` + gateslot.PrebuiltLymEnv + `]"`}, noCommandModule: true, wantOutput: "[]\n"},
 		{name: "BrokenBuildRunsNoCommand", lines: []string{"touch marker"}, mainSource: "package main\n\nfunc main() { undefinedName() }\n", wantRefusal: []string{"cannot build lym", "undefinedName"}, wantAbsent: []string{"marker"}},
@@ -114,6 +130,15 @@ func TestRunAttempt(t *testing.T) {
 				t.Fatal(err)
 			}
 			gitkit.MustRun(t, root, "git", "init")
+			for name, content := range tt.files {
+				path := filepath.Join(root, filepath.FromSlash(name))
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
 			dir := root
 			if tt.dir != "" {
 				dir = tt.dir
@@ -130,6 +155,8 @@ func TestRunAttempt(t *testing.T) {
 				GoBinary:   "go",
 				Parallel:   1,
 				BuildFlags: tt.buildFlags,
+				// A row that names no written files still checks that an attempt that does not ask lists none.
+				ListWritten: tt.wantWritten != nil,
 			}
 			if attempt.Timeout == 0 {
 				attempt.Timeout = time.Minute
@@ -186,6 +213,12 @@ func TestRunAttempt(t *testing.T) {
 				if !strings.Contains(result.StrayLine, want) || strings.Contains(result.StrayLine, "beside.txt") {
 					t.Errorf("RunAttempt() stray line = %q; want it to name %q and no file beside the root", result.StrayLine, want)
 				}
+			}
+			if !slices.Equal(result.Written, tt.wantWritten) {
+				t.Errorf("RunAttempt() written = %q; want %q", result.Written, tt.wantWritten)
+			}
+			if result.WrittenUncarried != tt.wantUncarried || result.WrittenUnknown {
+				t.Errorf("RunAttempt() = (uncarried %d, unknown %t); want (%d, false)", result.WrittenUncarried, result.WrittenUnknown, tt.wantUncarried)
 			}
 			if tt.wantOutput != "" && output.String() != tt.wantOutput {
 				t.Errorf("RunAttempt() output = %q; want %q", output.String(), tt.wantOutput)

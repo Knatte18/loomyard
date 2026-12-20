@@ -203,6 +203,64 @@ func TestStartRecordsTheModeAndPortAndNamesTheLackingRootSteps(t *testing.T) {
 		}
 	})
 
+	t.Run("TheWindowsScriptLacksWhileItsRAMRootDiffersInSize", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name string
+			// setMB is the size the record holds as set, 0 for none.
+			setMB, recordedMB int64
+			wantLacking       []string
+			// wantReason is what the Windows step's reason holds, "" for no step.
+			wantReason string
+		}{
+			// 48 GB less 4 slots of 2048 and 4096 for the machine.
+			{"TheSizeTheMemoryCallsFor", 0, 36864, nil, ""},
+			{"ASizeTheMemoryNoLongerCallsFor", 0, 16384, []string{windowsStep},
+				"it last mounted a RAM root of 16384 MB and this machine calls for 36864 MB"},
+			{"ASizeWithinTheTolerance", 0, 36764, nil, ""},
+			{"TheSizeSet", 40000, 40000, nil, ""},
+			{"ASizeSetWithinTheTolerance", 40000, 39900, []string{windowsStep},
+				"it last mounted a RAM root of 39900 MB and this machine calls for 40000 MB"},
+			{"ASizeSetSinceTheScriptRan", 40000, 36864, []string{windowsStep},
+				"it last mounted a RAM root of 36864 MB and this machine calls for 40000 MB"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				dirs := machineDirs(t, trustedSeed, false)
+				dirs.Lym = "/opt/lym"
+				dirs.MemInfo = writeMemInfo(t, "MemTotal:       50331648 kB\n")
+				record := fmt.Sprintf(`{"ssh_port":"2222","ram_root_mb":%d,"peers":[{"name":"alpha","mode":"farm-user","slots":4,`+
+					`"hubs":[{"origin":"%s","port":42100}]}]}`, tt.setMB, hubOne)
+				if err := os.MkdirAll(filepath.Dir(dirs.RecordPath()), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(dirs.RecordPath(), []byte(record), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.MkdirAll(dirs.SetupRecordDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				setup := fmt.Sprintf(`{"revision":%d,"port":"2222","ram_root_mb":%d}`, peerengine.WindowsSetupRevision, tt.recordedMB)
+				if err := os.WriteFile(filepath.Join(dirs.SetupRecordDir, netdirs.WindowsSetupRecordName), []byte(setup), 0o644); err != nil {
+					t.Fatal(err)
+				}
+
+				got, err := peerengine.Start(dirs, noFarmUserInWSL)
+
+				if err != nil {
+					t.Fatalf("Start() failed: %v", err)
+				}
+				if names := stepNames(got.Lacking); !slices.Equal(names, tt.wantLacking) {
+					t.Errorf("Start() lacking = %q; want %q", names, tt.wantLacking)
+				}
+				if tt.wantReason != "" && len(got.Lacking) == 1 && got.Lacking[0].Reason != tt.wantReason {
+					t.Errorf("the Windows step's reason = %q; want %q", got.Lacking[0].Reason, tt.wantReason)
+				}
+			})
+		}
+	})
+
 	t.Run("StartRefusesAPortOutsideTheRange", func(t *testing.T) {
 		t.Parallel()
 		dirs := machineDirs(t, trustedSeed, true)

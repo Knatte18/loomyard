@@ -23,12 +23,18 @@ import (
 // TestBouncer_Replay_Blocking also pins that judged(N) does not treat an absent next-round focus file as debris:
 // the CONTINUE verdict replays rather than re-judging.
 //
+// The replay calls neither the Approve nor the Commit seam: an unapproved artifact is never committed.
+//
 //testtiming:keep pins the replay's warning log and that the verdict and ledger are left byte-identical, which the tests that reach a replay do not check
 func TestBouncer_Replay_Blocking(t *testing.T) {
 	tiergate.Require(t, 0)
 	logBuf := logcapture.Capture(t)
 	shuttle := &shedfake.Shuttle{Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}}
-	b, cfg := newBouncerFixture(t, withShuttle(shuttle)).Build()
+	var seams seamLog
+	fx := newBouncerFixture(t, withShuttle(shuttle))
+	fx.Config.Approve = seams.approve(nil)
+	fx.Config.Commit = seams.commit(nil)
+	b, cfg := fx.Build()
 	layoutBouncerRun(t, cfg, []bouncerJudgeFixture{{
 		round:   1,
 		report:  bouncerReport(1),
@@ -54,6 +60,9 @@ func TestBouncer_Replay_Blocking(t *testing.T) {
 	}
 	if logBuf.String() == "" {
 		t.Error("Call() did not log a warning on a CONTINUE replay")
+	}
+	if len(seams.calls) != 0 {
+		t.Errorf("seam calls = %v; want none", seams.calls)
 	}
 
 	if _, err := os.Stat(FocusPath(cfg.RunDir, 2)); err != nil {
@@ -130,14 +139,8 @@ func TestBouncer_FocusSynthesis_OverUnparseableFile(t *testing.T) {
 			if err != nil {
 				t.Fatalf("parseFocus(...) error = %v; want nil", err)
 			}
-			if synth.Round != round {
-				t.Errorf("synthetic focus Round = %d; want %d", synth.Round, round)
-			}
-			if len(synth.ExcludeLenses) != 0 {
-				t.Errorf("synthetic focus ExcludeLenses = %v; want empty", synth.ExcludeLenses)
-			}
-			if len(synth.Focus) != 0 {
-				t.Errorf("synthetic focus Focus = %v; want empty", synth.Focus)
+			if synth.Round != round || len(synth.ExcludeLenses) != 0 || len(synth.Focus) != 0 {
+				t.Errorf("synthetic focus = %+v; want an empty round %d", synth, round)
 			}
 		})
 	}

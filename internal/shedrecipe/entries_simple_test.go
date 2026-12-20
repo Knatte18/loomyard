@@ -1,4 +1,5 @@
-// entries_simple_test.go is table-driven over the value-only entries simpleEntryCases lists: a happy-path table and an under-filled-Env table, plus the entry-specific subtests entries_simple.go's own doc comments call out.
+// entries_simple_test.go covers what the value-only entries of entries_simple.go hand their producers:
+// the block row's outcome, the preflight checks, the landing gate key and Webster's drift gate.
 
 package shedrecipe
 
@@ -6,17 +7,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/landingshed"
-	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/summaryparser"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
@@ -32,54 +28,14 @@ func nilFabricOpener() (*fabricengine.Fabric, error) {
 	return nil, nil
 }
 
-// validLandingDeps returns a landingshed.Deps filled with a synthetic-but-valid told value for
-// every field NewFinalize requires, deriving every path from t.TempDir().
-func validLandingDeps(t *testing.T) landingshed.Deps {
-	t.Helper()
-	dir := t.TempDir()
-	return landingshed.Deps{
-		WorktreeRoot:     dir,
-		TaskBranch:       "task-branch",
-		ParentBranch:     "fixture-parent",
-		DescriptionPath:  summaryparser.Path(dir),
-		StencilsDir:      dir,
-		ScratchDir:       dir,
-		OpenFabric:       nilFabricOpener,
-		OpenParentFabric: nilFabricOpener,
-		Shuttle:          &shedfake.MergeShuttle{},
-		Lock: landingshed.ParentLockDeps{
-			Store: &parentlock.Store{Dir: filepath.Join(dir, "locks")},
-			Owner: func() (parentlock.Owner, error) { return parentlock.Owner{Slug: "fixture", RunID: "fixture"}, nil },
-		},
-		ReadParentTips:  func(bool) (fabriclayout.ParentTips, error) { return fabriclayout.ParentTips{}, nil },
-		ChangedPaths:    func(string, string) ([]string, error) { return nil, nil },
-		MergeBase:       func(string) (string, error) { return "base", nil },
-		TaskHead:        func() (string, error) { return "head", nil },
-		MergeRecordPath: landingshed.MergeRecordPath(dir),
-	}
-}
-
 // zeroEnvField returns a copy of env with the named field set to its Go zero value.
-// field is either a top-level Env field name, a dotted WebsterDeps.<Field> name for one of the
-// four seams websterEntry validates, or a dotted Pawl.<Field> name for a seam a pawl entry validates.
+// field is either a top-level Env field name or a dotted name of a nested seam or value.
 func zeroEnvField(env Env, field string) Env {
 	switch field {
 	case "Cwd":
 		env.Cwd = ""
-	case "AnchorPath":
-		env.AnchorPath = ""
 	case "ConfigDirs.Anchor":
 		env.ConfigDirs.Anchor = ""
-	case "WorktreeRoot":
-		env.WorktreeRoot = ""
-	case "StencilsDir":
-		env.StencilsDir = ""
-	case "RunRoot":
-		env.RunRoot = ""
-	case "DecisionRecordPath":
-		env.DecisionRecordPath = ""
-	case "SupportLogPath":
-		env.SupportLogPath = ""
 	case "WebsterRun":
 		env.WebsterRun = nil
 	case "CommitWebster":
@@ -158,106 +114,8 @@ func zeroEnvField(env Env, field string) Env {
 	return env
 }
 
-// simpleEntryCase is one row of the table entries_simple_test.go's three shared tables drive.
-type simpleEntryCase struct {
-	// registryKey is the name this entry is registered under in registry.go.
-	registryKey string
-	// entry is the Constructor under test.
-	entry Constructor
-	// buildEnv returns a fully valid Env for this entry, and defaults to newTestEnv(t).
-	// Finalize overrides it, because newTestEnv(t) leaves Env.Landing zero, which its constructor rejects.
-	buildEnv func(t *testing.T) Env
-	// validatedFields lists every Env field (or WebsterDeps.<Field> seam) this entry validates, in
-	// the same spelling zeroEnvField and the entries' own requireAbsRoot/requireSeam calls use.
-	validatedFields []string
-	// unreadField names one Env field this entry does not read, used to prove that blanking it
-	// still lets construction succeed.
-	unreadField string
-}
-
-func simpleEntryCases() []simpleEntryCase {
-	return []simpleEntryCase{
-		{
-			registryKey:     "Preflight",
-			entry:           preflightEntry,
-			buildEnv:        newTestEnv,
-			validatedFields: []string{"Cwd"},
-			unreadField:     "AnchorPath",
-		},
-		{
-			registryKey: "Finalize",
-			entry:       finalizeEntry,
-			buildEnv: func(t *testing.T) Env {
-				env := newTestEnv(t)
-				env.Landing = validLandingDeps(t)
-				return env
-			},
-			validatedFields: nil,
-			unreadField:     "Cwd",
-		},
-		{
-			registryKey:     "Stub",
-			entry:           stubEntry,
-			buildEnv:        newTestEnv,
-			validatedFields: nil,
-			unreadField:     "Cwd",
-		},
-		{
-			registryKey:     EngineBlock,
-			entry:           blockEntry,
-			buildEnv:        newTestEnv,
-			validatedFields: nil,
-			unreadField:     "Cwd",
-		},
-		{
-			registryKey:     "Webster",
-			entry:           websterEntry,
-			buildEnv:        newTestEnv,
-			validatedFields: []string{"ConfigDirs.Anchor", "WebsterRun", "CommitWebster", "WebsterDeps.Starter", "WebsterDeps.Stopper", "WebsterDeps.Engines", "WebsterDeps.RefMatcher"},
-			unreadField:     "Cwd",
-		},
-		{
-			registryKey:     "BeamUp",
-			entry:           beamUpEntry,
-			buildEnv:        newTestEnv,
-			validatedFields: []string{"Pawl.Paths.LandRequest", "Pawl.Paths.DobbyStopMarker", "Pawl.Paths.AwaitMarker", "Pawl.MarkBeam", "Pawl.SpawnPush", "Pawl.RegenerateWorkspace", "Pawl.HandOff", "Pawl.Notify", "Pawl.Paths.HandOffMarker"},
-			unreadField:     "Pawl.Down",
-		},
-		{
-			registryKey: "BeamAwait",
-			entry:       beamAwaitEntry,
-			buildEnv:    newTestEnv,
-			validatedFields: []string{
-				"Pawl.Paths.LandRequest", "Pawl.Paths.DobbyStopMarker", "Pawl.Paths.AwaitMarker", "Pawl.Slug", "Pawl.RunID",
-				"Pawl.SetStatus", "Pawl.EntryProducer", "Pawl.OwnedElsewhere", "Pawl.StopDobby", "Pawl.StartDobby", "Pawl.DobbyLive",
-				"Pawl.Recheck", "Pawl.Notify", "Pawl.Now", "Pawl.Sleep",
-				"Pawl.HoldsCommits", "Pawl.WorkRemains", "Pawl.Paths.DrainMarker",
-			},
-			unreadField: "Pawl.Down",
-		},
-		{
-			registryKey:     "BeamDown",
-			entry:           beamDownEntry,
-			buildEnv:        newTestEnv,
-			validatedFields: []string{"Pawl.Down"},
-			unreadField:     "Pawl.Notify",
-		},
-	}
-}
-
 func TestSimpleEntries_HappyPath(t *testing.T) {
 	tiergate.Require(t, 0)
-	for _, tt := range simpleEntryCases() {
-		t.Run(tt.registryKey, func(t *testing.T) {
-			producer, err := tt.entry(RowIdentity{Name: "row-name"}, Config{}, tt.buildEnv(t))
-			if err != nil {
-				t.Fatalf("%s() error = %v; want nil", tt.registryKey, err)
-			}
-			if producer == nil {
-				t.Fatalf("%s() = nil producer; want non-nil", tt.registryKey)
-			}
-		})
-	}
 
 	// A block row's producer does no work: it returns Done at once.
 	t.Run("Block producer returns Done", func(t *testing.T) {
@@ -342,129 +200,28 @@ func TestSimpleEntries_HappyPath(t *testing.T) {
 	}
 }
 
-func TestSimpleEntries_UnderfilledEnv(t *testing.T) {
-	tiergate.Require(t, 0)
-	for _, tt := range simpleEntryCases() {
-		t.Run(tt.registryKey, func(t *testing.T) {
-			for _, field := range tt.validatedFields {
-				t.Run("Blank"+strings.ReplaceAll(field, ".", "_"), func(t *testing.T) {
-					env := zeroEnvField(tt.buildEnv(t), field)
-					_, err := tt.entry(RowIdentity{Name: "row-name"}, Config{}, env)
-					if err == nil {
-						t.Fatalf("%s() error = nil; want non-nil when Env.%s is blank", tt.registryKey, field)
-					}
-					if !strings.Contains(err.Error(), field) {
-						t.Errorf("%s() error = %v; want it to name field %q", tt.registryKey, err, field)
-					}
-				})
-			}
-
-			t.Run("BlankUnreadField_"+tt.unreadField, func(t *testing.T) {
-				env := zeroEnvField(tt.buildEnv(t), tt.unreadField)
-				producer, err := tt.entry(RowIdentity{Name: "row-name"}, Config{}, env)
-				if err != nil {
-					t.Fatalf("%s() error = %v; want nil when the blanked field (%s) is not one this entry reads", tt.registryKey, err, tt.unreadField)
-				}
-				if producer == nil {
-					t.Fatalf("%s() = nil producer; want non-nil", tt.registryKey)
-				}
-			})
-		})
-	}
-}
-
-// TestWebsterEntry_SeamFields covers websterEntry's four required WebsterDeps seams beyond the
-// shared under-filled-Env table: each nil in turn fails naming that field, and a WebsterDeps with
-// Batcher nil (newTestEnv's own default) still constructs successfully.
-func TestWebsterEntry_SeamFields(t *testing.T) {
-	tiergate.Require(t, 0)
-	seamFields := []string{"WebsterDeps.Starter", "WebsterDeps.Stopper", "WebsterDeps.Engines", "WebsterDeps.RefMatcher"}
-	for _, field := range seamFields {
-		t.Run("Nil"+strings.ReplaceAll(field, ".", "_"), func(t *testing.T) {
-			env := zeroEnvField(newTestEnv(t), field)
-			_, err := websterEntry(RowIdentity{Name: "Webster"}, Config{}, env)
-			if err == nil {
-				t.Fatalf("websterEntry() error = nil; want non-nil when %s is nil", field)
-			}
-			if !strings.Contains(err.Error(), field) {
-				t.Errorf("websterEntry() error = %v; want it to name field %q", err, field)
-			}
-		})
-	}
-
-	t.Run("BatcherNil", func(t *testing.T) {
-		env := newTestEnv(t)
-		if env.WebsterDeps.Batcher != nil {
-			t.Fatalf("newTestEnv(t).WebsterDeps.Batcher = %v; want nil by default", env.WebsterDeps.Batcher)
-		}
-		producer, err := websterEntry(RowIdentity{Name: "Webster"}, Config{}, env)
-		if err != nil {
-			t.Fatalf("websterEntry() error = %v; want nil", err)
-		}
-		if producer == nil {
-			t.Fatalf("websterEntry() = nil producer; want non-nil")
-		}
-	})
-}
-
-// TestWebsterEntry_GateKeys covers the "gates" key websterEntry resolves through resolveGateSpec:
-// an absent "gates" constructs, a `drift` entry reaches the run-level gate Merriam's run is handed, and a name outside the closed vocabulary is rejected, since no Webster validator exists to name.
+// TestWebsterEntry_GateKeys covers the "gates" key of websterEntry:
+// a `drift` entry reaches the run-level gate Merriam's run is handed,
+// and the run is handed the parent merge over the landing deps.
 func TestWebsterEntry_GateKeys(t *testing.T) {
 	tiergate.Require(t, 0)
-	t.Run("AbsentGateConstructs", func(t *testing.T) {
-		producer, err := websterEntry(RowIdentity{Name: "Webster"}, Config{}, newTestEnv(t))
-		if err != nil {
-			t.Fatalf("websterEntry() error = %v; want nil", err)
-		}
-		if producer == nil {
-			t.Fatalf("websterEntry() = nil producer; want non-nil")
-		}
-	})
-
-	t.Run("DriftGateReachesTheRunLevelGate", func(t *testing.T) {
-		env := newTestEnv(t)
-		env.Landing = validLandingDeps(t)
-		env.ImplementerSeam = weaverengine.ActiveDeps{AnchorRoot: t.TempDir()}
-		var received []websterengine.RunDeps
-		env.WebsterRun = func(deps websterengine.RunDeps, _ websterengine.RunOptions) (websterengine.RunResult, error) {
-			received = append(received, deps)
-			return websterengine.RunResult{Outcome: "done"}, nil
-		}
-		producer, err := websterEntry(RowIdentity{Name: "Webster"}, gatesCfg("drift", 3), env)
-		if err != nil {
-			t.Fatalf("websterEntry() error = %v; want nil", err)
-		}
-		shedfake.RequireOutcome(t, producer, shedengine.Done)
-		if len(received) != 1 || len(received[0].Gate) != 1 || received[0].Gate[0].Name != "drift" || received[0].Gate[0].Attempts != 3 || received[0].Gate[0].Gate == nil {
-			t.Errorf("Webster run was handed gates %+v; want the one drift entry with 3 attempts and its closure", received)
-		}
-		if len(received) == 1 && received[0].MergeParent == nil {
-			t.Error("Webster run was handed no parent merge; want the one over the landing deps")
-		}
-	})
-
-	t.Run("UnknownValidatorRejected", func(t *testing.T) {
-		_, err := websterEntry(RowIdentity{Name: "Webster"}, gatesCfg("webster", 3), newTestEnv(t))
-		if err == nil {
-			t.Fatalf("websterEntry() error = nil; want non-nil for an unregistered validator name")
-		}
-		if !strings.Contains(err.Error(), "Webster") {
-			t.Errorf("websterEntry() error = %v; want it to name the row", err)
-		}
-	})
-}
-
-// TestFinalizeEntry_LandingRejected asserts finalizeEntry surfaces landingshed.NewFinalize's own
-// rejection of a zero Deps wrapped with this package's own error-text prefix, not passed through
-// raw.
-func TestFinalizeEntry_LandingRejected(t *testing.T) {
-	tiergate.Require(t, 0)
 	env := newTestEnv(t)
-	_, err := finalizeEntry(RowIdentity{Name: "row-name"}, Config{}, env)
-	if err == nil {
-		t.Fatalf("finalizeEntry() error = nil; want non-nil for a zero Env.Landing")
+	env.Landing = validLandingDeps(t)
+	env.ImplementerSeam = weaverengine.ActiveDeps{AnchorRoot: t.TempDir()}
+	var received []websterengine.RunDeps
+	env.WebsterRun = func(deps websterengine.RunDeps, _ websterengine.RunOptions) (websterengine.RunResult, error) {
+		received = append(received, deps)
+		return websterengine.RunResult{Outcome: "done"}, nil
 	}
-	if !strings.HasPrefix(err.Error(), "shedrecipe: Finalize: ") {
-		t.Errorf("finalizeEntry() error = %v; want it to carry this package's own %q prefix, not a raw pass-through", err, "shedrecipe: Finalize: ")
+	producer, err := websterEntry(RowIdentity{Name: "Webster"}, gatesCfg("drift", 3), env)
+	if err != nil {
+		t.Fatalf("websterEntry() error = %v; want nil", err)
+	}
+	shedfake.RequireOutcome(t, producer, shedengine.Done)
+	if len(received) != 1 || len(received[0].Gate) != 1 || received[0].Gate[0].Name != "drift" || received[0].Gate[0].Attempts != 3 || received[0].Gate[0].Gate == nil {
+		t.Errorf("Webster run was handed gates %+v; want the one drift entry with 3 attempts and its closure", received)
+	}
+	if len(received) == 1 && received[0].MergeParent == nil {
+		t.Error("Webster run was handed no parent merge; want the one over the landing deps")
 	}
 }

@@ -115,13 +115,19 @@ func liveTrimmable(item cacheItem, unusedSince time.Time) bool {
 // pressure returns how the caches weigh on the next grant.
 // It holds the grant for the root's free space under its floor, or for the caches over their bound.
 // It marks a live trim due for either, and for caches past their low mark.
-// It returns an error when the root's free space cannot be read.
+// It first mounts the root again at the size it is to have.
+// It returns an error when the root's free space or size cannot be read.
 func (r *ramRoot) pressure() (rootPressure, error) {
+	r.fitSize()
 	free, err := r.freeMB()
 	if err != nil {
 		return rootPressure{}, err
 	}
-	if pressure, under := floorPressure(pressureFacts{freeMB: free}); under {
+	size, err := r.sizeMB()
+	if err != nil {
+		return rootPressure{}, err
+	}
+	if pressure, under := floorPressure(pressureFacts{freeMB: free, sizeMB: size}); under {
 		return pressure, nil
 	}
 	items, err := r.cacheItems(nil)

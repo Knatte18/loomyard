@@ -61,3 +61,18 @@ func (r *ramRoot) freeMB() (int64, error) {
 	}
 	return int64(stat.Bavail) * int64(stat.Bsize) >> 20, nil
 }
+
+// sizeMB returns the size of the root in MB.
+func (r *ramRoot) sizeMB() (int64, error) {
+	var stat syscall.Statfs_t
+	if err := syscall.Statfs(r.dir, &stat); err != nil {
+		return 0, fmt.Errorf("farmserve: read the size of %s: %w", r.dir, err)
+	}
+	return int64(stat.Blocks) * int64(stat.Bsize) >> 20, nil
+}
+
+// resizeTmpfs mounts the tmpfs at dir again at sizeMB MB, nosuid and nodev, with its other options kept.
+// It needs the capability to mount over that tmpfs, which an own-user server holds over the one it mounted.
+func resizeTmpfs(dir string, sizeMB int64) error {
+	return syscall.Mount("", dir, "", syscall.MS_REMOUNT|syscall.MS_NOSUID|syscall.MS_NODEV, fmt.Sprintf("size=%dm", sizeMB))
+}

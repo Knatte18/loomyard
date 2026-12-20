@@ -1,4 +1,4 @@
-// results_test.go covers how a run's JUnit results file is split into the chunks sent back to the caller.
+// results_test.go covers how a run's JUnit results file and written files are split into chunks for the caller.
 
 package farmserve
 
@@ -123,4 +123,44 @@ func TestResultsFileChunks(t *testing.T) {
 			t.Errorf("resultsFileChunks() = %+v, nil; want an error", got)
 		}
 	})
+
+	content := bytes.Repeat([]byte("x"), 33<<10)
+	written := []struct {
+		name string
+		// link has the named path be a symlink to the file.
+		link  bool
+		limit int64
+		// wantSizes are the chunks' data lengths; none means an error.
+		wantSizes []int
+	}{
+		{name: "AWrittenFileSplitsIntoChunksNamingItsPathAndMode", limit: farmwire.MaxWrittenBytes, wantSizes: []int{32 << 10, 1 << 10}},
+		{name: "AWrittenFileOverTheLimitIsRefused", limit: 33<<10 - 1},
+		{name: "ALinkAsAWrittenFileIsRefused", link: true, limit: farmwire.MaxWrittenBytes},
+	}
+	for _, tt := range written {
+		tree := t.TempDir()
+		path := "golden.txt"
+		if err := os.WriteFile(filepath.Join(tree, path), content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if tt.link {
+			if err := os.Symlink(path, filepath.Join(tree, "link")); err != nil {
+				t.Fatal(err)
+			}
+			path = "link"
+		}
+
+		got, err := writtenFileChunks(tree, path, tt.limit)
+
+		if (err != nil) != (tt.wantSizes == nil) || len(got) != len(tt.wantSizes) {
+			t.Errorf("%s: writtenFileChunks(%s, %d) = %d chunks, %v; want %d chunks", tt.name, path, tt.limit, len(got), err, len(tt.wantSizes))
+			continue
+		}
+		for i, chunk := range got {
+			if chunk.Path != path || chunk.Mode != 0o600 || chunk.Offset != int64(i)*(32<<10) || len(chunk.Data) != tt.wantSizes[i] || chunk.Last != (i == len(got)-1) {
+				t.Errorf("%s: chunk %d = path %q, mode %o, offset %d, %d bytes, last %v; want %q, 600, %d, %d bytes",
+					tt.name, i, chunk.Path, chunk.Mode, chunk.Offset, len(chunk.Data), chunk.Last, path, i*(32<<10), tt.wantSizes[i])
+			}
+		}
+	}
 }

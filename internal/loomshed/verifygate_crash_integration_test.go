@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -30,11 +29,7 @@ func TestVerifyGate_TerminalOnlyForARunnerCrash(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			worktree, verifyDir := t.TempDir(), t.TempDir()
-			gitkit.Git(t, worktree, "init", "-b", "main")
-			gitkit.Git(t, worktree, "config", "user.email", "test@test.com")
-			gitkit.Git(t, worktree, "config", "user.name", "Test")
-			gitkit.CommitFile(t, worktree, "a.txt", "a\n", "init")
+			worktree, verifyDir := newScratchRepo(t), t.TempDir()
 			logSource := filepath.Join(t.TempDir(), "gate.log")
 			if err := os.WriteFile(logSource, []byte(strings.Join(tt.logLines, "\n")+"\n"), 0o644); err != nil {
 				t.Fatal(err)

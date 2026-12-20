@@ -6,7 +6,6 @@ package shedadapters
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -101,32 +100,30 @@ func (p *WebsterProducer) Call(ctx context.Context) (shedengine.Outcome, shedeng
 	}
 
 	result, err := p.run(p.deps, websterengine.RunOptions{Fresh: false, AutoRebaseline: true})
-	if err != nil {
-		if errors.Is(err, websterengine.ErrPendingAuditFindings) || errors.Is(err, websterengine.ErrAutoRebaseline) || errors.Is(err, websterengine.ErrBatchDeadEnd) {
-			// A halt only the operator can clear.
-			// The run blocks with the refusal's own text, and its way forward already ends in this row's re-entry step.
-			if cerr := cancelErr(ctx, p.name, websterEngineLabel); cerr != nil {
-				return "", shedengine.OutputPointer{}, cerr
-			}
-			p.recordHaltReason(err.Error())
-			return shedengine.Stuck, shedengine.OutputPointer{Reason: err.Error()}, nil
+	switch decideWebster(websterFacts{runErr: err, outcome: result.Outcome}) {
+	case websterHalt:
+		// A halt only the operator can clear.
+		// The run blocks with the refusal's own text, and its way forward already ends in this row's re-entry step.
+		if cerr := cancelErr(ctx, p.name, websterEngineLabel); cerr != nil {
+			return "", shedengine.OutputPointer{}, cerr
 		}
+		p.recordHaltReason(err.Error())
+		return shedengine.Stuck, shedengine.OutputPointer{Reason: err.Error()}, nil
 
+	case websterFail:
 		if cerr := cancelErr(ctx, p.name, websterEngineLabel); cerr != nil {
 			return "", shedengine.OutputPointer{}, cerr
 		}
 		return "", shedengine.OutputPointer{}, err
-	}
 
-	switch result.Outcome {
-	case websterOutcomeDone:
+	case websterDone:
 		// A success verdict survives cancellation, the one outcome cancelErr never applies to.
 		// The summary is Webster's account of the whole run and is present on this outcome.
 		// The webster dir is taken from the producer's geometry, never derived.
 		p.clearHaltReason()
 		return shedengine.Done, shedengine.OutputPointer{Path: summaryparser.Path(p.deps.Geom.WebsterDir), GateAttempts: gateAttemptsPointer(result.Gate), GateSpans: gateSpansOf(result.Gate)}, nil
 
-	case websterOutcomeStuck:
+	case websterStuck:
 		if cerr := cancelErr(ctx, p.name, websterEngineLabel); cerr != nil {
 			return "", shedengine.OutputPointer{}, cerr
 		}

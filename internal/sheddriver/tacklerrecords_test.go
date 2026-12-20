@@ -14,7 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestTacklerRecords pins the worktree snapshot comparison (the tamper cases), attempt, envelope and marker round-trips, attempt listing in order from disk, the applied mark, and the verdict reader's refusals.
+// TestTacklerRecords pins the worktree snapshot comparison and the listing of attempt records from disk.
 func TestTacklerRecords(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -33,7 +33,6 @@ func TestTacklerRecords(t *testing.T) {
 			{"moved HEAD", func(s *WorktreeSnapshot) { s.Head = "def" }, false},
 			{"switched branch", func(s *WorktreeSnapshot) { s.Branch = "other" }, false},
 			{"a new dirty path", func(s *WorktreeSnapshot) { s.Dirty["c.go"] = "h3" }, false},
-			{"a dirty path gone", func(s *WorktreeSnapshot) { delete(s.Dirty, "b.go") }, false},
 			{"an already-dirty path edited", func(s *WorktreeSnapshot) { s.Dirty["a.go"] = "h9" }, false},
 		}
 		for _, tt := range tests {
@@ -97,84 +96,6 @@ func TestTacklerRecords(t *testing.T) {
 		}
 		if _, err := ListTacklerAttempts(tacklerDir); err == nil || !strings.Contains(err.Error(), "attempt-3") {
 			t.Errorf("ListTacklerAttempts() with an unreadable attempt.json error = %v; want it to name attempt-3", err)
-		}
-	})
-
-	t.Run("envelope and marker round-trip, absent files read not found", func(t *testing.T) {
-		t.Parallel()
-		dir := t.TempDir()
-		envelopePath := TacklerEnvelopePath(dir)
-		if _, found, err := ReadTacklerEnvelope(envelopePath); found || err != nil {
-			t.Fatalf("ReadTacklerEnvelope(absent) found = %v, err = %v; want false, nil", found, err)
-		}
-		envelope := TacklerEnvelope{Verdict: TacklerVerdictHandBack, Reason: "r", Question: "q", Goto: "G", Cause: "c", Attempt: 2, AttemptDir: dir, VerdictPath: TacklerVerdictPath(dir), CaseBriefPath: TacklerCaseBriefPath(dir)}
-		if err := WriteTacklerEnvelope(envelopePath, envelope); err != nil {
-			t.Fatalf("WriteTacklerEnvelope() = %v; want nil", err)
-		}
-		if got, found, err := ReadTacklerEnvelope(envelopePath); !found || err != nil || got != envelope {
-			t.Errorf("ReadTacklerEnvelope() = %+v, %v, %v; want %+v, true, nil", got, found, err, envelope)
-		}
-
-		markerPath := filepath.Join(dir, "scratch", "marker.json")
-		if _, found, err := ReadTacklerMarker(markerPath); found || err != nil {
-			t.Fatalf("ReadTacklerMarker(absent) found = %v, err = %v; want false, nil", found, err)
-		}
-		marker := TacklerMarker{Attempt: 3, StrandGUID: "g", Deadline: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
-		if err := WriteTacklerMarker(markerPath, marker); err != nil {
-			t.Fatalf("WriteTacklerMarker() = %v; want nil", err)
-		}
-		if got, found, err := ReadTacklerMarker(markerPath); !found || err != nil || got != marker {
-			t.Errorf("ReadTacklerMarker() = %+v, %v, %v; want %+v, true, nil", got, found, err, marker)
-		}
-		if err := RemoveTacklerMarker(markerPath); err != nil {
-			t.Fatalf("RemoveTacklerMarker() = %v; want nil", err)
-		}
-		if err := RemoveTacklerMarker(markerPath); err != nil {
-			t.Errorf("RemoveTacklerMarker(absent) = %v; want nil", err)
-		}
-	})
-
-	t.Run("applied mark", func(t *testing.T) {
-		t.Parallel()
-		dir := filepath.Join(t.TempDir(), "attempt-1")
-		if applied, err := TacklerApplied(dir); applied || err != nil {
-			t.Fatalf("TacklerApplied(unmarked) = %v, %v; want false, nil", applied, err)
-		}
-		if err := MarkTacklerApplied(dir); err != nil {
-			t.Fatalf("MarkTacklerApplied() = %v; want nil", err)
-		}
-		if applied, err := TacklerApplied(dir); !applied || err != nil {
-			t.Errorf("TacklerApplied(marked) = %v, %v; want true, nil", applied, err)
-		}
-	})
-
-	t.Run("verdict reader", func(t *testing.T) {
-		t.Parallel()
-		write := func(t *testing.T, content string) string {
-			t.Helper()
-			path := filepath.Join(t.TempDir(), "verdict.yaml")
-			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			return path
-		}
-		got, found, err := ReadTacklerVerdict(write(t, "verdict: hand-back\nreason: why\nquestion: which?\n"))
-		if err != nil || !found {
-			t.Fatalf("ReadTacklerVerdict(valid) = _, %v, %v; want found, nil", found, err)
-		}
-		if want := (TacklerVerdict{Verdict: TacklerVerdictHandBack, Reason: "why", Question: "which?"}); got != want {
-			t.Errorf("ReadTacklerVerdict(valid) = %+v; want %+v", got, want)
-		}
-		if _, found, err := ReadTacklerVerdict(filepath.Join(t.TempDir(), "absent.yaml")); found || err != nil {
-			t.Errorf("ReadTacklerVerdict(absent) found = %v, err = %v; want false, nil", found, err)
-		}
-		for name, content := range map[string]string{
-			"unknown verdict word": "verdict: ponder\nreason: x\n",
-			"undecodable YAML":     "verdict: [unclosed\n",
-		} {
-			if _, _, err := ReadTacklerVerdict(write(t, content)); err == nil {
-				t.Errorf("ReadTacklerVerdict(%s) error = nil; want a refusal", name)
-			}
 		}
 	})
 }

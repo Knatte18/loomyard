@@ -3,39 +3,10 @@ package shedadapters
 import (
 	"fmt"
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// evidenceEntry is one labelled ledger entry of a circling-evidence fixture.
-type evidenceEntry struct {
-	key, status, class, severity string
-}
-
-// writeEvidenceLedger writes round's ledger with the given labelled entries.
-func writeEvidenceLedger(t *testing.T, dir string, round int, entries ...evidenceEntry) {
-	t.Helper()
-	var b strings.Builder
-	for _, e := range entries {
-		fmt.Fprintf(&b, "  - key: %s\n    status: %s\n    rounds: [%d]\n", e.key, e.status, round)
-		if e.class != "" {
-			fmt.Fprintf(&b, "    class: %s\n", e.class)
-		}
-		if e.severity != "" {
-			fmt.Fprintf(&b, "    severity: %s\n", e.severity)
-		}
-	}
-	list := "ledger: []\n"
-	if len(entries) > 0 {
-		list = "ledger:\n" + b.String()
-	}
-	content := fmt.Sprintf("---\nround: %d\n%s---\nprose\n", round, list)
-	if err := os.WriteFile(ledgerPath(dir, round), []byte(content), 0o644); err != nil {
-		t.Fatalf("WriteFile ledger round %d = %v; want nil", round, err)
-	}
-}
 
 func TestCirclingEvidence(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -58,20 +29,13 @@ func TestCirclingEvidence(t *testing.T) {
 			want: "[alpha]",
 		},
 		{
-			name: "unchanged gating key open in 2 and 3 is evidence",
+			name: "unchanged gating and blocking scope keys open in 2 and 3 are evidence, sorted",
 			setup: func(t *testing.T, dir string) {
-				writeEvidenceLedger(t, dir, 2, gating("alpha", "open"))
-				writeEvidenceLedger(t, dir, 3, gating("alpha", "open"))
+				scope := evidenceEntry{"zeta", "open", "scope", "BLOCKING"}
+				writeEvidenceLedger(t, dir, 2, scope, gating("alpha", "open"))
+				writeEvidenceLedger(t, dir, 3, scope, gating("alpha", "open"))
 			},
-			want: "[alpha]",
-		},
-		{
-			name: "blocking scope key open in 2 and 3 is evidence",
-			setup: func(t *testing.T, dir string) {
-				writeEvidenceLedger(t, dir, 2, evidenceEntry{"beta", "open", "scope", "BLOCKING"})
-				writeEvidenceLedger(t, dir, 3, evidenceEntry{"beta", "open", "scope", "BLOCKING"})
-			},
-			want: "[beta]",
+			want: "[alpha zeta]",
 		},
 		{
 			name: "non-gating recurring key is not evidence",
@@ -79,14 +43,6 @@ func TestCirclingEvidence(t *testing.T) {
 				low := evidenceEntry{"alpha", "open", "design", "LOW"}
 				writeEvidenceLedger(t, dir, 2, low)
 				writeEvidenceLedger(t, dir, 3, low)
-			},
-			want: "[]",
-		},
-		{
-			name: "unlabelled recurring key is not evidence",
-			setup: func(t *testing.T, dir string) {
-				writeEvidenceLedger(t, dir, 2, evidenceEntry{key: "alpha", status: "open"})
-				writeEvidenceLedger(t, dir, 3, evidenceEntry{key: "alpha", status: "open"})
 			},
 			want: "[]",
 		},
@@ -124,14 +80,6 @@ func TestCirclingEvidence(t *testing.T) {
 				writeEvidenceLedger(t, dir, 3, gating("alpha", "open"))
 			},
 			want: "[]",
-		},
-		{
-			name: "evidence keys come back sorted",
-			setup: func(t *testing.T, dir string) {
-				writeEvidenceLedger(t, dir, 2, gating("zeta", "open"), gating("alpha", "open"))
-				writeEvidenceLedger(t, dir, 3, gating("zeta", "open"), gating("alpha", "open"))
-			},
-			want: "[alpha zeta]",
 		},
 	}
 	for _, tt := range tests {

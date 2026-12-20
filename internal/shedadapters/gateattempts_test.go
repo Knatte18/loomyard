@@ -47,9 +47,15 @@ func TestGateFailedReason_NamesAttemptsAndFindingsPath(t *testing.T) {
 			wantReason: "gate failed its first check and the session was never re-prompted, since its re-prompt could not be sent: pane gone; findings: /run/gate-findings.md",
 		},
 		{
-			name:       "a gate that ended with re-prompts left counts them and says why",
-			gate:       &shuttleengine.GateOutcome{Attempts: 1, Findings: "kept", EndedEarly: "the session ended"},
-			path:       func(dir string) string { return filepath.Join(dir, "row.md") },
+			name: "a gate that ended with re-prompts left counts them, says why and overwrites the file",
+			gate: &shuttleengine.GateOutcome{Attempts: 1, Findings: "kept", EndedEarly: "the session ended"},
+			path: func(dir string) string { return filepath.Join(dir, "row.md") },
+			before: func(t *testing.T, dir string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(dir, "row.md"), []byte("first findings that are longer"), 0o644); err != nil {
+					t.Fatalf("WriteFile() error = %v", err)
+				}
+			},
 			wantReason: "gate did not pass after 1 attempts and the run ended with re-prompts left, since the session ended; findings: {path}",
 			wantFile:   "kept",
 		},
@@ -59,19 +65,6 @@ func TestGateFailedReason_NamesAttemptsAndFindingsPath(t *testing.T) {
 			path:       func(dir string) string { return filepath.Join(dir, "gate-findings", "row.md") },
 			wantReason: "gate did not pass after 3 attempts; findings: {path}",
 			wantFile:   "first findings",
-		},
-		{
-			name: "a second exhausted outcome overwrites the file",
-			gate: &shuttleengine.GateOutcome{Attempts: 2, Findings: "second findings"},
-			path: func(dir string) string { return filepath.Join(dir, "row.md") },
-			before: func(t *testing.T, dir string) {
-				t.Helper()
-				if err := os.WriteFile(filepath.Join(dir, "row.md"), []byte("first findings that are longer"), 0o644); err != nil {
-					t.Fatalf("WriteFile() error = %v", err)
-				}
-			},
-			wantReason: "gate did not pass after 2 attempts; findings: {path}",
-			wantFile:   "second findings",
 		},
 		{
 			name:       "terminal outcome returns its reason and writes no file",

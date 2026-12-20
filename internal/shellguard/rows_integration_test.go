@@ -541,6 +541,8 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 
 		{"read-only-lym", "board_get", "lym board get T1", false},
 		{"read-only-lym", "board_get_piped", "lym board get T1 | head", false},
+		{"read-only-lym", "quarry_resolve", "lym quarry resolve a#B", false},
+		{"read-only-lym", "quarry_move", "lym quarry move a#B b.go", true},
 		{"read-only-lym", "board_find", "lym board find some text", false},
 		{"read-only-lym", "board_labels", "lym board labels", false},
 		{"read-only-lym", "board_profiles", "lym board profiles", false},

@@ -19,7 +19,6 @@ import (
 	"golang.org/x/term"
 
 	"github.com/Knatte18/loomyard/internal/output"
-	"github.com/Knatte18/lymnet/farmserve"
 	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/peerengine"
 )
@@ -406,7 +405,7 @@ func slotCapacity(d deps) (int, string, error) {
 	case slots > 0:
 		return slots, "the largest gate.slots of this machine's live hubs", nil
 	}
-	return farmserve.DefaultSlots(d.threads()), "two per 16 of this machine's hardware threads", nil
+	return peerengine.DefaultSlots(d.threads()), "two per 16 of this machine's hardware threads", nil
 }
 
 // askedSlots shows capacity with its source and returns the cap the operator keeps with Enter or types instead.

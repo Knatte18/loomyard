@@ -441,6 +441,7 @@ func TestMux(t *testing.T) {
 		{Type: farmwire.FrameRunData, RunID: 1, Body: []byte("a")},
 		{Type: farmwire.FrameRunEnd, RunID: 2, Body: []byte("b")},
 		{Type: farmwire.FrameResultsChunk, RunID: 2, Body: []byte("f")},
+		{Type: farmwire.FrameWrittenChunk, RunID: 2, Body: []byte("w")},
 		{Type: farmwire.FrameCandidates, Body: []byte("c")},
 		{Type: farmwire.FrameRunData, RunID: 3, Body: []byte("d")},
 	} {
@@ -456,7 +457,7 @@ func TestMux(t *testing.T) {
 	got = append(got, next())
 	c.farm.Close()
 
-	if want := []string{"one:a", "two:b", "two:f", "control:c", "control:d", "control:e"}; !slices.Equal(got, want) {
+	if want := []string{"one:a", "two:b", "two:f", "two:w", "control:c", "control:d", "control:e"}; !slices.Equal(got, want) {
 		t.Errorf("deliveries = %q; want %q", got, want)
 	}
 	if err := <-served; err == nil {

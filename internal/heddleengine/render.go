@@ -79,7 +79,7 @@ type Renderer struct {
 // A target the exclude list does not cover, or whose file lacks the marker, is left alone with a warning.
 // A JSON-object target's entries merge into the keys its file already holds, so that file needs no marker.
 // A shared target has no file of its own: its entries render into the files of the targets it renders into.
-// The lock wait running out fails the render before it writes anything.
+// A store that still does not read when the lock wait runs out fails the render before it writes anything.
 func (r Renderer) Render(req RenderRequest) (Report, error) {
 	var report Report
 	lockDir := filepath.Join(req.ScratchDir, lymdirs.HeddleDirName)
@@ -176,10 +176,21 @@ func (r *Report) warn(text string) {
 	}
 }
 
-// read loads the layers from boltDir while holding the Bolt write lock,
-// so it sees the old store or the new, never an absent file in mid-move.
-// The lock wait running out is an error naming the render verb as the way to run it again.
+// read loads the layers from boltDir.
+// It reads first without the Bolt write lock, so a long-held lock never delays it.
+// It keeps that read when every store file it loaded was present, held bytes that are not blank and decoded:
+// a store save replaces each file whole by rename, so the read never sees a half-written save.
+// Otherwise a git operation may have caught a file in mid-move, and it reads again holding the Bolt write lock.
+// When the lock wait runs out, it reads once more without the lock:
+// a file absent or blank after the whole wait is taken for a lasting state, and that read is kept.
+// One read cannot tell such a file from one a git operation has in mid-move at that instant.
+// It is an error only when that read fails too, naming its cause and the render verb as the way to run it again.
+// A kept lock-free read can also see origin's heddle.json while a Bolt pull has not yet re-applied the local commits.
+// It can also catch heddle.yaml mid-rewrite, which drops the override layer.
 func (r Renderer) read(boltDir string) (Layers, error) {
+	if layers, whole, err := readLayers(boltDir); err == nil && whole {
+		return layers, nil
+	}
 	wait := r.BoltLockWait
 	if wait == 0 {
 		wait = DefaultBoltLockWait
@@ -193,7 +204,11 @@ func (r Renderer) read(boltDir string) (Layers, error) {
 		return Layers{}, err
 	}
 	if !acquired {
-		return Layers{}, fmt.Errorf("the Bolt checkout stayed locked for %s, so %s was not read; way forward: run `%s` again", wait, FileName, renderVerb)
+		layers, err := ReadLayers(boltDir)
+		if err != nil {
+			return Layers{}, fmt.Errorf("the Bolt checkout stayed locked for %s and the store did not read: %w; way forward: run `%s` again once the lock is free", wait, err, renderVerb)
+		}
+		return layers, nil
 	}
 	defer func() { _ = boltLock.Release() }()
 	return ReadLayers(boltDir)

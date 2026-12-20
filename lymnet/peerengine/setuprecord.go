@@ -20,7 +20,7 @@ const (
 	PeerSetupRevision = 2
 	// WindowsSetupRevision is the revision the Windows script carries.
 	// It rises only when the script itself changes, never for an approval, a revoke, a keep-off or a serve.
-	WindowsSetupRevision = 1
+	WindowsSetupRevision = 2
 	// KeysDropInRevision is the peer setup script revision at which the script first writes the keys-command drop-in.
 	// From it on, sshd no longer reads the key lines an earlier script wrote.
 	// A boot after that ends every connection of a revoked key.
@@ -35,6 +35,8 @@ type SetupRecord struct {
 	Boot string `json:"boot"`
 	// Port is the SSH port the script set.
 	Port string `json:"port"`
+	// RAMRootMB is the size in MB of the RAM root the Windows script mounted, 0 in the peer setup script's record.
+	RAMRootMB int64 `json:"ram_root_mb,omitempty"`
 }
 
 // SetupRecords holds the records of the two root steps.

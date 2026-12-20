@@ -7,9 +7,10 @@ import "sync"
 // RunBufferBytes is how many bytes of one run's incoming output frames are buffered for a reader that lags behind.
 const RunBufferBytes = 8 << 20
 
-// ResultsBufferBytes is how many bytes of one run's incoming results chunk frames are buffered for a lagging reader.
-// It holds a whole results file of MaxResultsFileBytes, whose chunks carry their data base64-encoded in JSON.
-const ResultsBufferBytes = 2 * MaxResultsFileBytes
+// ResultsBufferBytes bounds the bytes of one run's incoming results and written chunks buffered for a lagging reader.
+// It holds a whole results file of MaxResultsFileBytes and written files of MaxWrittenBytes.
+// Their chunks carry their data base64-encoded in JSON.
+const ResultsBufferBytes = 2 * (MaxResultsFileBytes + MaxWrittenBytes)
 
 // Mux multiplexes runs over one connection.
 // Register and Unregister are safe to call while Serve runs.
@@ -40,7 +41,7 @@ func (m *Mux) Unregister(runID uint32) {
 }
 
 // Serve reads frames until the connection fails, and returns that failure.
-// A run's data, results chunk and end frames go to the receiver registered for their run id.
+// A run's data, results chunk, written chunk and end frames go to the receiver registered for their run id.
 // Every other frame goes to control, a run frame of an unregistered run id included.
 // Both are called from Serve's goroutine, in the order the frames arrived.
 func (m *Mux) Serve(control func(Frame)) error {
@@ -50,7 +51,8 @@ func (m *Mux) Serve(control func(Frame)) error {
 			return err
 		}
 		deliver := control
-		if frame.Type == FrameRunData || frame.Type == FrameResultsChunk || frame.Type == FrameRunEnd {
+		switch frame.Type {
+		case FrameRunData, FrameResultsChunk, FrameWrittenChunk, FrameRunEnd:
 			m.mu.Lock()
 			if registered := m.runs[frame.RunID]; registered != nil {
 				deliver = registered

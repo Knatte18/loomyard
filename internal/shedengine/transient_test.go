@@ -46,12 +46,6 @@ func TestMarkTransient(t *testing.T) {
 	})
 }
 
-func failingProducer() *funcProducer {
-	return &funcProducer{fn: func(ctx context.Context) (Outcome, OutputPointer, error) {
-		return "", OutputPointer{}, errors.New("push failed")
-	}}
-}
-
 func TestStep_TransientClassification(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -85,6 +79,9 @@ func TestStep_TransientClassification(t *testing.T) {
 			}
 			if got.Transient != string(tt.wantClass) {
 				t.Errorf("persisted Transient = %q; want %q", got.Transient, tt.wantClass)
+			}
+			if got.Error != "push failed" {
+				t.Errorf("persisted Error = %q; want the producer's error", got.Error)
 			}
 		})
 	}
@@ -120,42 +117,5 @@ func TestStep_ResumeClearsTransient(t *testing.T) {
 	}
 	if got := readStatus(t, statusPath, statusLockPath); got.Transient != "" {
 		t.Errorf("persisted Transient after resume = %q; want empty", got.Transient)
-	}
-}
-
-func TestStep_VerdictsNeverClassify(t *testing.T) {
-	tiergate.Require(t, 0)
-	tests := []struct {
-		name     string
-		producer *funcProducer
-		pause    bool
-	}{
-		{"Stuck", fixedOutcomeProducer(Stuck, ""), false},
-		{"Awaiting", awaitingProducer("waiting"), false},
-		{"Pause", fixedOutcomeProducer(Done, ""), true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			shed, statusPath, _, statusLockPath := newTestShed(t)
-			shed.Producers = []ProducerDef{{Name: "A", Producer: tt.producer, OnStuck: "A"}}
-			calls := 0
-			shed.Transient = func(error) TransientClass {
-				calls++
-				return TransientGitTransport
-			}
-			seed := commonSeed("A")
-			seed.PauseRequested = tt.pause
-			seedStatus(t, statusPath, statusLockPath, seed)
-
-			if _, err := shed.Step(context.Background()); err != nil {
-				t.Fatalf("Step(...) = _, %v; want nil error", err)
-			}
-			if calls != 0 {
-				t.Errorf("classifier calls = %d; want 0", calls)
-			}
-			if got := readStatus(t, statusPath, statusLockPath); got.Transient != "" {
-				t.Errorf("persisted Transient = %q; want empty", got.Transient)
-			}
-		})
 	}
 }

@@ -37,7 +37,7 @@ func (r *raddleInner) Call(context.Context) (shedengine.Outcome, shedengine.Outp
 type raddleWriteFixture struct {
 	deps      RaddleWriteDeps
 	inner     *raddleInner
-	commits   commitRecorder
+	commits   planCommitRecorder
 	mode      loomengine.RaddleMode
 	modeErr   error
 	modeCalls int
@@ -87,11 +87,6 @@ func (f *raddleWriteFixture) write(t *testing.T, path, content string) {
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatalf("write %s: %v", path, err)
 	}
-}
-
-func exists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
 }
 
 func TestRaddleWrite(t *testing.T) {

@@ -4,7 +4,6 @@ package sheddriver
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -34,45 +33,21 @@ var driveTestEpoch = time.Date(2026, 10, 12, 10, 0, 0, 0, time.UTC)
 // arbiterTestRole is the role name the scripted arbiter outcomes carry.
 const arbiterTestRole = "arbiter"
 
-// driveEnvelopeJSON renders the envelope a step prints for a stop with the given top-level fields and loop object.
-func driveEnvelopeJSON(t *testing.T, fields map[string]any, loop map[string]any) []byte {
-	t.Helper()
-	if loop != nil {
-		fields["loop"] = loop
-	}
-	raw, err := json.Marshal(fields)
-	if err != nil {
-		t.Fatalf("encode envelope: %v", err)
-	}
-	return raw
-}
-
-// driveStatusFor derives the status an unmoved run shows at an envelope's stop.
-func driveStatusFor(t *testing.T, raw []byte) shedengine.Status {
-	t.Helper()
-	stop, err := parseDriveStop(raw)
-	if err != nil {
-		t.Fatalf("parse envelope: %v", err)
-	}
-	status := shedengine.Status{State: shedengine.State(stop.Key().State), CurrentProducer: stop.CurrentProducer}
-	for i := 0; i < stop.HistoryLength; i++ {
-		status.History = append(status.History, shedengine.HistoryEntry{Producer: "Row", Outcome: shedengine.Done, At: driveTestEpoch.Add(time.Duration(i) * time.Second).Format(time.RFC3339)})
-	}
-	return status
-}
-
 // wiredExecutable is the lym path the settle tests resolve at wiring time; a hand-over must spawn its successor from it.
 const wiredExecutable = "/wired/bin/lym"
 
-// TestGoDriver_Settle drives the loop over scripted envelopes and statuses and pins, per row, the seams it calls in order, the settle records it appends, how the run ended and what a hand-back leaves on disk.
-// The no-group rows leave one optional seam group nil and pin that the stop meets the later rows unchanged.
+// TestGoDriver_Settle is the loop flow.
+// Each row runs Run over fake seams and asserts what the loop does:
+// the seams it calls in order, the settle records it appends, how the run ended and what a hand-back leaves on disk.
+// A row that names an absent seam group leaves it nil and pins that the stop meets the later rows unchanged.
 func TestGoDriver_Settle(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	blocked := func(t *testing.T) []byte {
-		return driveEnvelopeJSON(t, map[string]any{"ok": true, "state": "blocked"}, map[string]any{"state": "blocked", "current_producer": "Build", "history_length": 2})
+	blockedAt := func(reason string, historyLength int) func(t *testing.T) []byte {
+		return func(t *testing.T) []byte { return blockedEnvelope(t, reason, historyLength) }
 	}
+	blocked := blockedAt("", 2)
 	done := func(t *testing.T) []byte {
 		return driveEnvelopeJSON(t, map[string]any{"ok": true, "state": "done"}, map[string]any{"state": "done", "current_producer": "Build", "history_length": 3})
 	}
@@ -82,18 +57,13 @@ func TestGoDriver_Settle(t *testing.T) {
 	doneFrictionFailed := func(t *testing.T) []byte {
 		return driveEnvelopeJSON(t, map[string]any{"ok": true, "state": "done", "friction": "failed"}, map[string]any{"state": "done", "current_producer": "Build", "history_length": 3})
 	}
-	paused := func(reason string) func(t *testing.T) []byte {
-		return func(t *testing.T) []byte {
-			return driveEnvelopeJSON(t, map[string]any{"ok": true, "state": "paused", "reason": reason}, map[string]any{"state": "paused", "current_producer": "Build", "history_length": 2})
-		}
+	pausedUnexplained := func(t *testing.T) []byte {
+		return driveEnvelopeJSON(t, map[string]any{"ok": true, "state": "paused"}, map[string]any{"state": "paused", "current_producer": "Build", "history_length": 2})
 	}
 	awaiting := func(notice string) func(t *testing.T) []byte {
 		return func(t *testing.T) []byte {
 			return driveEnvelopeJSON(t, map[string]any{"ok": true, "state": "awaiting", "parent_notice": notice}, map[string]any{"state": "awaiting", "current_producer": "Review", "history_length": 2})
 		}
-	}
-	busy := func(t *testing.T) []byte {
-		return driveEnvelopeJSON(t, map[string]any{"ok": false, "kind": "busy", "error": "the run is held by pid 42"}, nil)
 	}
 	interrupted := func(t *testing.T) []byte {
 		return driveEnvelopeJSON(t, map[string]any{"ok": false, "kind": "interrupted", "error": "the step ended without an envelope"},
@@ -112,36 +82,17 @@ func TestGoDriver_Settle(t *testing.T) {
 		return driveEnvelopeJSON(t, map[string]any{"ok": false, "kind": "bootstrap", "transient": string(shedengine.TransientGitTransport), "error": fetchFailure},
 			map[string]any{"state": "failed", "current_producer": "Run-Shed", "history_length": 2})
 	}
-	unseededFailure := func(t *testing.T) []byte {
-		return driveEnvelopeJSON(t, map[string]any{"ok": false, "kind": "unseeded", "error": "no seed"},
-			map[string]any{"state": "failed", "current_producer": "Build", "history_length": 2})
-	}
-	budgetHalt := func(t *testing.T) []byte {
-		return driveEnvelopeJSON(t, map[string]any{"ok": true, "state": "blocked", "reason": shedengine.ReasonBounceBudgetExhausted + " for Build; way forward: the parent resumes"},
-			map[string]any{"state": "blocked", "current_producer": "Build", "history_length": 2})
-	}
 	const startRefusal = `the parent's code checkout /hub/parent has uncommitted tracked paths: "a.go"`
 	const guardRefusal = `goto target "Plan" refused: a settled review would re-run`
 	guardRefusedStep := func(t *testing.T) []byte {
 		return driveEnvelopeJSON(t, map[string]any{"ok": false, "kind": "producer", "error": guardRefusal, "arbiter_attempt": "1"},
 			map[string]any{"state": "failed", "current_producer": "Build", "history_length": 2})
 	}
-	blockedLater := func(t *testing.T) []byte {
-		return driveEnvelopeJSON(t, map[string]any{"ok": true, "state": "blocked"}, map[string]any{"state": "blocked", "current_producer": "Build", "history_length": 3})
-	}
-	escalateBlocked := func(t *testing.T) []byte {
-		return driveEnvelopeJSON(t, map[string]any{"ok": true, "state": "blocked", "reason": "escalate: the fixer needs a decision"},
-			map[string]any{"state": "blocked", "current_producer": "Build", "history_length": 2})
-	}
+	const escalateReason = "escalate: the fixer needs a decision"
 	blockedKey := StopKey{CurrentProducer: "Build", HistoryLength: 2, State: "blocked"}
 	awaitingKey := StopKey{CurrentProducer: "Review", HistoryLength: 2, State: "awaiting"}
-	blockedStatus := shedengine.Status{State: shedengine.StateBlocked, CurrentProducer: "Build", History: []shedengine.HistoryEntry{
-		{Producer: "Plan", Outcome: shedengine.Done, At: driveTestEpoch.Format(time.RFC3339)},
-		{Producer: "Build", Outcome: shedengine.Stuck, At: driveTestEpoch.Add(time.Second).Format(time.RFC3339)},
-	}}
-	escalateStatus := blockedStatus
-	escalateStatus.Error = "escalate: the fixer needs a decision"
-	escalateStatus.History = append(slices.Clone(blockedStatus.History), shedengine.HistoryEntry{Producer: "Build", Outcome: shedengine.Stuck, At: driveTestEpoch.Add(2 * time.Second).Format(time.RFC3339)})
+	blockedStatus := stuckStatus("", shedengine.HistoryEntry{})
+	escalateStatus := stuckStatus(escalateReason, shedengine.HistoryEntry{}, shedengine.HistoryEntry{})
 	awaitingStatus := shedengine.Status{State: shedengine.StateAwaiting, CurrentProducer: "Review", History: blockedStatus.History}
 	// reviewAwaitingStatus is an awaiting review escalation.
 	// Its own Awaiting entry counts as a halt once a hand-back names it.
@@ -171,22 +122,8 @@ func TestGoDriver_Settle(t *testing.T) {
 		outcome.Commits = []string{arbiterCommit}
 		return outcome
 	}
-	repairSeed := func(key StopKey) []SettleRecord {
-		record := SettleRecord{StopKey: key, Settler: shedrun.SettlerGoRule, Action: shedrun.SettleRestep}
-		return []SettleRecord{record, record}
-	}
-	runningKey := StopKey{CurrentProducer: "Build", HistoryLength: 2, State: "running"}
-	// lastRestep is when the seeded re-steps of the wake rows were made, an hour before the driver's own clock.
-	lastRestep := driveTestEpoch.Add(-time.Hour)
-	wakeSeed := func() []SettleRecord {
-		record := SettleRecord{StopKey: runningKey, Settler: shedrun.SettlerGoRule, Action: shedrun.SettleRestep, At: lastRestep}
-		return []SettleRecord{record, record}
-	}
-	// wakeReading is what the CompletedWake seam answers: the stamp at, none when at is zero, or err.
-	type wakeReading struct {
-		at  time.Time
-		err error
-	}
+	// cappedRestep is one of the two re-steps that put an interrupted stop at the repair cap.
+	cappedRestep := SettleRecord{StopKey: StopKey{CurrentProducer: "Build", HistoryLength: 2, State: "running"}, Settler: shedrun.SettlerGoRule, Action: shedrun.SettleRestep}
 	gotoMoved := shedengine.Status{
 		State:           shedengine.StatePaused,
 		CurrentProducer: "Build",
@@ -214,9 +151,7 @@ func TestGoDriver_Settle(t *testing.T) {
 		// initialStatus is what the status read before the first step returns; without it the run has no status file.
 		initialStatus *shedengine.Status
 		// settleSeed holds the settle records an earlier process left.
-		settleSeed []SettleRecord
-		// wake, when set, wires CompletedWake to answer with the reading.
-		wake        *wakeReading
+		settleSeed  []SettleRecord
 		runLockHeld bool
 		// watched wires Watched to report a live batten watching the run.
 		watched    bool
@@ -261,7 +196,7 @@ func TestGoDriver_Settle(t *testing.T) {
 		onJudge func(t *testing.T, settlePath string)
 
 		// Each no-group field leaves that optional group nil for the row.
-		noArbiter, noHandOver, noTamper, noCommit bool
+		noArbiter, noHandOver, noTamper, noCommit, noFrictionNote, noRecorder, noRecordHalt bool
 		// takesHandBack sets the arbiter seam's TakesHandBack.
 		takesHandBack bool
 
@@ -313,7 +248,6 @@ func TestGoDriver_Settle(t *testing.T) {
 		stepErr          error
 		cancelDuringStep bool
 	}{
-		{name: "done commits and exits with no park", steps: []func(*testing.T) []byte{done}, wantCalls: []string{"step", "commit-records"}, wantExit: ExitDone},
 		{
 			name: "a yielded step ends the pass with nothing decided: no saved envelope, settle record, report, park or hand-back", steps: []func(*testing.T) []byte{yielded}, escalation: true, buildChanged: true,
 			wantCalls: []string{"step"}, wantExit: ExitYield, wantNoEnvelope: true,
@@ -323,20 +257,13 @@ func TestGoDriver_Settle(t *testing.T) {
 			orchRecorded: true, wantCalls: []string{"step", "commit-records", "commit-records"}, wantReports: 1, wantNotifies: 1, wantExit: ExitDone,
 		},
 		{
-			name: "busy exits with a busy-exit record and parks nothing", steps: []func(*testing.T) []byte{busy}, runLockHeld: true,
-			wantCalls: []string{"step"}, wantActions: []string{shedrun.SettleBusyExit}, wantExit: ExitBusy,
-		},
-		{
-			name: "paused with an empty reason writes the friction note and parks", steps: []func(*testing.T) []byte{paused("")},
+			name: "paused with an empty reason writes the friction note and parks", steps: []func(*testing.T) []byte{pausedUnexplained},
 			wantCalls: []string{"step", "note"}, wantActions: []string{shedrun.SettleHandBack}, wantReports: 1, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
 			wantReportHas: map[int][]string{1: {"paused with no recorded reason"}},
 		},
 		{
-			name:  "a budget halt past the table's bound hands back with no tackler, arbiter or hand-over call",
-			steps: []func(*testing.T) []byte{budgetHalt}, buildChanged: true, escalation: true,
-			settleSeed: []SettleRecord{{StopKey: blockedKey, StopID: "earlier-1", Class: string(stopclass.ClassBounceBudget), Settler: shedrun.SettlerGoRule, Action: shedrun.SettleRestep}},
-			wantCalls:  []string{"step"}, wantActions: []string{shedrun.SettleRestep, shedrun.SettleHandBack}, wantReports: 1, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
-			wantReportHas: map[int][]string{1: {"past the settlement table's bound"}},
+			name: "no friction-note writer: a paused stop with no reason hands back with no note", steps: []func(*testing.T) []byte{pausedUnexplained}, noFrictionNote: true,
+			wantCalls: []string{"step"}, wantActions: []string{shedrun.SettleHandBack}, wantReports: 1, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
 		},
 		{
 			name:  "a tackler resume the consume refuses with a guard refusal on an unmoved run hands back quoting it",
@@ -352,14 +279,6 @@ func TestGoDriver_Settle(t *testing.T) {
 			wantActions:  []string{shedrun.SettleSpawn, shedrun.SettleSpawn, shedrun.SettleRestep, shedrun.SettleHandBack},
 			wantSettlers: []string{shedrun.SettlerTackler, shedrun.SettlerArbiter, shedrun.SettlerArbiter, shedrun.SettlerParent},
 			wantReports:  3, wantParked: true, wantHandBack: true, wantExit: ExitHandBack, wantReportHas: map[int][]string{3: {guardRefusal}},
-		},
-		{
-			name: "paused with a reason writes no note", steps: []func(*testing.T) []byte{paused("pause requested")},
-			wantCalls: []string{"step"}, wantActions: []string{shedrun.SettleHandBack}, wantReports: 1, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
-		},
-		{
-			name: "awaiting with no notice parks", steps: []func(*testing.T) []byte{awaiting("")},
-			wantCalls: []string{"step"}, wantActions: []string{shedrun.SettleHandBack}, wantReports: 1, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
 		},
 		{
 			name: "awaiting with a notice relays it and parks", steps: []func(*testing.T) []byte{awaiting("review is ready")}, orchRecorded: true,
@@ -396,8 +315,8 @@ func TestGoDriver_Settle(t *testing.T) {
 			wantActions: []string{shedrun.SettleMoved}, wantSettlers: []string{shedrun.SettlerGoRule}, wantExit: ExitDone,
 		},
 		{
-			name:  "a third reinvoke failure reaches the tackler, and a hand-back parks with its question",
-			steps: []func(*testing.T) []byte{interrupted}, settleSeed: repairSeed(StopKey{CurrentProducer: "Build", HistoryLength: 2, State: "running"}),
+			name:  "no completed-wake read: an interrupted stop at the repair cap reaches the tackler, and a hand-back parks with its question",
+			steps: []func(*testing.T) []byte{interrupted}, settleSeed: []SettleRecord{cappedRestep, cappedRestep},
 			tacklerReturns: tacklerOutcome(TacklerVerdictHandBack, 1),
 			wantCalls:      []string{"step", "tackler", "snapshot", "snapshot"},
 			wantActions:    []string{shedrun.SettleRestep, shedrun.SettleRestep, shedrun.SettleSpawn, shedrun.SettleHandBack},
@@ -405,48 +324,27 @@ func TestGoDriver_Settle(t *testing.T) {
 			wantReports:    2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack, wantReportHas: map[int][]string{2: {"what now?"}},
 		},
 		{
-			name:  "an interrupted stop at the repair cap whose wake seam reads no stamp reaches the tackler",
-			steps: []func(*testing.T) []byte{interrupted}, settleSeed: wakeSeed(), wake: &wakeReading{},
-			tacklerReturns: tacklerOutcome(TacklerVerdictHandBack, 1),
-			wantCalls:      []string{"step", "tackler", "snapshot", "snapshot"},
-			wantActions:    []string{shedrun.SettleRestep, shedrun.SettleRestep, shedrun.SettleSpawn, shedrun.SettleHandBack},
-			wantSettlers:   []string{shedrun.SettlerGoRule, shedrun.SettlerGoRule, shedrun.SettlerTackler, shedrun.SettlerParent},
-			wantReports:    2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
+			name:  "no board sync: a refused board claim goes to the tackler",
+			steps: []func(*testing.T) []byte{func(t *testing.T) []byte { return failedTransientEnvelope(t, shedengine.TransientBoardClaim) }}, tacklerReturns: tacklerOutcome(TacklerVerdictHandBack, 1),
+			wantCalls:   []string{"step", "tackler", "snapshot", "snapshot"},
+			wantActions: []string{shedrun.SettleSpawn, shedrun.SettleHandBack}, wantSettlers: []string{shedrun.SettlerTackler, shedrun.SettlerParent},
+			wantReports: 2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
 		},
 		{
-			name:  "a wake stamp eleven minutes past the last counted re-step restarts the repair count and re-steps again",
-			steps: []func(*testing.T) []byte{interrupted, done}, wake: &wakeReading{at: lastRestep.Add(11 * time.Minute)},
-			// The later re-step of a stop made for the next driver counts toward no cap, so it restarts no clock.
-			settleSeed:  append(wakeSeed(), SettleRecord{StopKey: runningKey, Settler: shedrun.SettlerGoRule, Action: shedrun.SettleRestep, At: lastRestep.Add(10 * time.Minute), ResumeStop: true}),
-			wantCalls:   []string{"step", "step", "commit-records"},
-			wantActions: []string{shedrun.SettleRestep, shedrun.SettleRestep, shedrun.SettleRestep, shedrun.SettleRestep}, wantExit: ExitDone,
+			name:      "no transient landing-halt check: a landing halt of a transient kind is handed back at once",
+			steps:     []func(*testing.T) []byte{func(t *testing.T) []byte { return landingEnvelope(t, 2) }},
+			statuses:  []shedengine.Status{landingStatus(landingTransientKind, landingEntry("Plan", shedengine.Done, 0), landingEntry("Build", shedengine.Stuck, 0))},
+			wantCalls: []string{"step"}, wantActions: []string{shedrun.SettleHandBack}, wantReports: 1, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
 		},
 		{
-			name:  "a second crash right after that re-step, whose stamp is older than the new record, reaches the tackler",
-			steps: []func(*testing.T) []byte{interrupted, interrupted}, settleSeed: wakeSeed(), wake: &wakeReading{at: lastRestep.Add(11 * time.Minute)},
-			tacklerReturns: tacklerOutcome(TacklerVerdictHandBack, 1),
-			wantCalls:      []string{"step", "step", "tackler", "snapshot", "snapshot"},
-			wantActions:    []string{shedrun.SettleRestep, shedrun.SettleRestep, shedrun.SettleRestep, shedrun.SettleSpawn, shedrun.SettleHandBack},
-			wantSettlers:   []string{shedrun.SettlerGoRule, shedrun.SettlerGoRule, shedrun.SettlerGoRule, shedrun.SettlerTackler, shedrun.SettlerParent},
-			wantReports:    2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
+			name: "no settlement recorder: a hand-back appends its records all the same", steps: []func(*testing.T) []byte{blocked}, tacklerReturns: tacklerOutcome(TacklerVerdictHandBack, 1), noRecorder: true,
+			wantCalls:   []string{"step", "tackler", "snapshot", "snapshot"},
+			wantActions: []string{shedrun.SettleSpawn, shedrun.SettleHandBack}, wantReports: 2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
 		},
 		{
-			name:  "a wake stamp only five minutes past the last re-step leaves the count and reaches the tackler",
-			steps: []func(*testing.T) []byte{interrupted}, settleSeed: wakeSeed(), wake: &wakeReading{at: lastRestep.Add(5 * time.Minute)},
-			tacklerReturns: tacklerOutcome(TacklerVerdictHandBack, 1),
-			wantCalls:      []string{"step", "tackler", "snapshot", "snapshot"},
-			wantActions:    []string{shedrun.SettleRestep, shedrun.SettleRestep, shedrun.SettleSpawn, shedrun.SettleHandBack},
-			wantSettlers:   []string{shedrun.SettlerGoRule, shedrun.SettlerGoRule, shedrun.SettlerTackler, shedrun.SettlerParent},
-			wantReports:    2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
-		},
-		{
-			name:  "a failing wake read leaves the count as the records give it",
-			steps: []func(*testing.T) []byte{interrupted}, settleSeed: wakeSeed(), wake: &wakeReading{err: errors.New("wake record unreadable")},
-			tacklerReturns: tacklerOutcome(TacklerVerdictHandBack, 1),
-			wantCalls:      []string{"step", "tackler", "snapshot", "snapshot"},
-			wantActions:    []string{shedrun.SettleRestep, shedrun.SettleRestep, shedrun.SettleSpawn, shedrun.SettleHandBack},
-			wantSettlers:   []string{shedrun.SettlerGoRule, shedrun.SettlerGoRule, shedrun.SettlerTackler, shedrun.SettlerParent},
-			wantReports:    2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
+			name: "no halt recorder: a hand-back goes through with no halt facts on a history entry", steps: []func(*testing.T) []byte{blocked}, tacklerReturns: tacklerOutcome(TacklerVerdictHandBack, 1), noRecordHalt: true,
+			wantCalls:   []string{"step", "tackler", "snapshot", "snapshot"},
+			wantActions: []string{shedrun.SettleSpawn, shedrun.SettleHandBack}, wantReports: 2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
 		},
 		{
 			name:  "a tackler escalate calls the arbiter with the case brief, and the arbiter's resume steps with its attempt number",
@@ -454,14 +352,6 @@ func TestGoDriver_Settle(t *testing.T) {
 			wantCalls:    []string{"step", "tackler", "snapshot", "snapshot", "arbiter:tackler/1/case-brief.md", "step:1", "commit-records"},
 			wantActions:  []string{shedrun.SettleSpawn, shedrun.SettleSpawn, shedrun.SettleRestep},
 			wantSettlers: []string{shedrun.SettlerTackler, shedrun.SettlerArbiter, shedrun.SettlerArbiter}, wantReports: 2, wantExit: ExitDone,
-		},
-		{
-			name:  "an escalate at an unseeded error hands back when the arbiter refuses it as not eligible",
-			steps: []func(*testing.T) []byte{unseededFailure}, tacklerReturns: tacklerOutcome(TacklerVerdictEscalate, 1), arbiterErr: errors.New("arbiter: the stop is not eligible"),
-			wantCalls:    []string{"step", "tackler", "snapshot", "snapshot", "arbiter:tackler/1/case-brief.md"},
-			wantActions:  []string{shedrun.SettleSpawn, shedrun.SettleHandBack},
-			wantSettlers: []string{shedrun.SettlerTackler, shedrun.SettlerParent}, wantReports: 3, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
-			wantReportHas: map[int][]string{3: {"the arbiter refused the stop: arbiter: the stop is not eligible"}},
 		},
 		{
 			name:  "a tackler's own hand-back goes to the arbiter with its verdict file, and the arbiter's resume steps with its attempt",
@@ -576,18 +466,19 @@ func TestGoDriver_Settle(t *testing.T) {
 			wantReports: 2, wantParked: true, wantNotifies: 1, wantNoNotice: "with a question", wantHandBack: true, wantExit: ExitHandBack,
 		},
 		{
-			name:  "a watched blocked stop the arbiter refuses tells the parent the run stopped",
-			steps: []func(*testing.T) []byte{blocked}, judgesFirst: "Build", watched: true, orchRecorded: true, arbiterErr: errors.New("arbiter: arbiter_max_spawns spent"),
-			wantCalls:   []string{"step", "arbiter:"},
-			wantActions: []string{shedrun.SettleHandBack}, wantSettlers: []string{shedrun.SettlerParent},
-			wantReports: 2, wantParked: true, wantNotifies: 1, wantHandBack: true, wantExit: ExitHandBack,
+			name:        "no watcher: a blocked stop that hands back by rule after the arbiter judged an earlier stop tells the parent the run stopped",
+			steps:       []func(*testing.T) []byte{blocked, blockedAt(shedengine.ReasonBounceBudgetExhausted+" for Build; way forward: the parent resumes", 3)},
+			judgesFirst: "Build", orchRecorded: true, arbiterReturns: arbiterOutcome("resume", 1),
+			// The row's one budget resume is already spent, so the budget halt is handed back by rule.
+			settleSeed:   []SettleRecord{{StopKey: StopKey{CurrentProducer: "Build", HistoryLength: 1, State: "blocked"}, StopID: "earlier-1", Class: string(stopclass.ClassBounceBudget), Settler: shedrun.SettlerGoRule, Action: shedrun.SettleRestep}},
+			wantCalls:    []string{"step", "arbiter:", "step:1"},
+			wantActions:  []string{shedrun.SettleRestep, shedrun.SettleSpawn, shedrun.SettleRestep, shedrun.SettleHandBack},
+			wantSettlers: []string{shedrun.SettlerGoRule, shedrun.SettlerArbiter, shedrun.SettlerArbiter, shedrun.SettlerParent},
+			wantReports:  2, wantParked: true, wantNotifies: 1, wantLinesHold: []string{"Run run-1 stopped; stop report "}, wantHandBack: true, wantExit: ExitHandBack,
 		},
 		{
-			name: "a watched blocked stop that hands back by rule after the arbiter judged an earlier stop tells the parent nothing",
-			steps: []func(*testing.T) []byte{blocked, func(t *testing.T) []byte {
-				return driveEnvelopeJSON(t, map[string]any{"ok": true, "state": "blocked", "reason": shedengine.ReasonBounceBudgetExhausted + " for Build; way forward: the parent resumes"},
-					map[string]any{"state": "blocked", "current_producer": "Build", "history_length": 3})
-			}},
+			name:        "a watched blocked stop that hands back by rule after the arbiter judged an earlier stop tells the parent nothing",
+			steps:       []func(*testing.T) []byte{blocked, blockedAt(shedengine.ReasonBounceBudgetExhausted+" for Build; way forward: the parent resumes", 3)},
 			judgesFirst: "Build", watched: true, orchRecorded: true, arbiterReturns: arbiterOutcome("resume", 1),
 			// The row's one budget resume is already spent, so the budget halt is handed back by rule.
 			settleSeed:   []SettleRecord{{StopKey: StopKey{CurrentProducer: "Build", HistoryLength: 1, State: "blocked"}, StopID: "earlier-1", Class: string(stopclass.ClassBounceBudget), Settler: shedrun.SettlerGoRule, Action: shedrun.SettleRestep}},
@@ -612,20 +503,6 @@ func TestGoDriver_Settle(t *testing.T) {
 			wantReports: 1, wantExit: ExitDone, wantRestepCommits: []string{arbiterCommit},
 		},
 		{
-			name:  "a blocked stop at a row the arbiter judges first by its escalate reason goes to the arbiter with no tackler call",
-			steps: []func(*testing.T) []byte{escalateBlocked}, judgesFirst: "Build", judgesFirstReason: "escalate: ", arbiterReturns: arbiterOutcome("hand-on", 1),
-			wantCalls:   []string{"step", "arbiter:"},
-			wantActions: []string{shedrun.SettleSpawn, shedrun.SettleHandBack}, wantSettlers: []string{shedrun.SettlerArbiter, shedrun.SettlerParent},
-			wantReports: 2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
-		},
-		{
-			name:  "a blocked stop at the judged row with a plain reason goes to the tackler",
-			steps: []func(*testing.T) []byte{blocked}, judgesFirst: "Build", judgesFirstReason: "escalate: ", tacklerReturns: tacklerOutcome(TacklerVerdictHandBack, 1),
-			wantCalls:   []string{"step", "tackler", "snapshot", "snapshot"},
-			wantActions: []string{shedrun.SettleSpawn, shedrun.SettleHandBack}, wantSettlers: []string{shedrun.SettlerTackler, shedrun.SettlerParent},
-			wantReports: 2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
-		},
-		{
 			name:  "a status moved to a blocked stop whose error is an escalate goes to the arbiter with no tackler call",
 			steps: []func(*testing.T) []byte{blocked}, statusSeq: []shedengine.Status{escalateStatus}, judgesFirst: "Build", judgesFirstReason: "escalate: ", arbiterReturns: arbiterOutcome("hand-on", 1),
 			wantCalls:   []string{"step", "arbiter:"},
@@ -633,8 +510,8 @@ func TestGoDriver_Settle(t *testing.T) {
 			wantReports: 2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
 		},
 		{
-			name:  "a blocked stop at a row the arbiter does not judge first goes to the tackler",
-			steps: []func(*testing.T) []byte{blocked}, judgesFirst: "Review", tacklerReturns: tacklerOutcome(TacklerVerdictHandBack, 1),
+			name:  "no judges-first check: a blocked stop goes to the tackler",
+			steps: []func(*testing.T) []byte{blocked}, tacklerReturns: tacklerOutcome(TacklerVerdictHandBack, 1),
 			wantCalls:   []string{"step", "tackler", "snapshot", "snapshot"},
 			wantActions: []string{shedrun.SettleSpawn, shedrun.SettleHandBack}, wantSettlers: []string{shedrun.SettlerTackler, shedrun.SettlerParent},
 			wantReports: 2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
@@ -647,7 +524,7 @@ func TestGoDriver_Settle(t *testing.T) {
 			wantReports: 2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
 		},
 		{
-			name:  "an awaiting stop with a pending escalation calls the arbiter, and a hand-on parks with the notice relayed",
+			name:  "no budget-escalation read: an awaiting stop with a pending escalation calls the arbiter, and a hand-on parks with the notice relayed",
 			steps: []func(*testing.T) []byte{awaiting("review is ready")}, escalation: true, orchRecorded: true, arbiterReturns: arbiterOutcome("hand-on", 1),
 			wantCalls:   []string{"step", "arbiter:"},
 			wantActions: []string{shedrun.SettleSpawn, shedrun.SettleHandBack}, wantSettlers: []string{shedrun.SettlerArbiter, shedrun.SettlerParent},
@@ -685,17 +562,9 @@ func TestGoDriver_Settle(t *testing.T) {
 			}},
 		},
 		{
-			name:  "an arbiter resume the step refuses hands back",
-			steps: []func(*testing.T) []byte{awaiting("review is ready"), guardRefusedStep}, escalation: true, orchRecorded: true, arbiterReturns: arbiterOutcome("resume", 1),
-			wantCalls:    []string{"step", "arbiter:", "step:1"},
-			wantActions:  []string{shedrun.SettleSpawn, shedrun.SettleRestep, shedrun.SettleHandBack},
-			wantSettlers: []string{shedrun.SettlerArbiter, shedrun.SettlerArbiter, shedrun.SettlerParent},
-			wantReports:  2, wantParked: true, wantNotifies: 1, wantHandBack: true, wantExit: ExitHandBack,
-			wantReportHas: map[int][]string{2: {guardRefusal}},
-		},
-		{
-			name:  "a halted run with an open tackler attempt calls the tackler before any step and writes no spawn record for it",
+			name:  "a halted run with an open tackler attempt calls the tackler before any step and any start check, and writes no spawn record for it",
 			steps: []func(*testing.T) []byte{}, initialStatus: &blockedStatus, restartAttempt: true, openKey: &blockedKey, openTackler: "tackler/1",
+			startCheck: true, startRefusal: startRefusal,
 			tacklerReturns: func() TacklerEnvelope {
 				envelope := tacklerOutcome(TacklerVerdictHandBack, 1)
 				envelope.AttemptDir = "reuse"
@@ -717,7 +586,7 @@ func TestGoDriver_Settle(t *testing.T) {
 		},
 		{
 			name:  "an attempt a later hand-back closed steps first, and the tackler judges only the next stop",
-			steps: []func(*testing.T) []byte{blockedLater}, initialStatus: &blockedStatus, restartAttempt: true, openKey: &blockedKey, openTackler: "tackler/1",
+			steps: []func(*testing.T) []byte{blockedAt("", 3)}, initialStatus: &blockedStatus, restartAttempt: true, openKey: &blockedKey, openTackler: "tackler/1",
 			settleSeed: []SettleRecord{
 				{StopKey: blockedKey, Settler: shedrun.SettlerTackler, Action: shedrun.SettleSpawn, At: driveTestEpoch},
 				{StopKey: blockedKey, Settler: shedrun.SettlerParent, Action: shedrun.SettleHandBack, At: driveTestEpoch.Add(time.Minute)},
@@ -749,24 +618,8 @@ func TestGoDriver_Settle(t *testing.T) {
 			wantReports: 1, wantParked: true, wantNotifies: 1, wantExit: ExitHandOver,
 		},
 		{
-			name:  "the same stop key and build a second time does not hand over again and goes to the tackler",
-			steps: []func(*testing.T) []byte{blocked}, buildChanged: true, tacklerReturns: tacklerOutcome(TacklerVerdictHandBack, 1),
-			settleSeed:  []SettleRecord{{StopKey: blockedKey, Settler: shedrun.SettlerGoRule, Action: shedrun.SettleHandOver, Build: "newbuild1234"}},
-			wantCalls:   []string{"step", "tackler", "snapshot", "snapshot"},
-			wantActions: []string{shedrun.SettleHandOver, shedrun.SettleSpawn, shedrun.SettleHandBack},
-			wantReports: 2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
-		},
-		{
 			name: "a failing successor spawn leaves the report and the park marker on disk", steps: []func(*testing.T) []byte{blocked}, buildChanged: true, spawnErr: errors.New("no such binary"),
 			wantCalls: []string{"step", "release", "spawn:" + wiredExecutable}, wantActions: []string{shedrun.SettleHandOver}, wantBuild: "newbuild1234", wantReports: 1, wantParked: true, wantExit: ExitHandOver,
-		},
-		{
-			name: "an awaiting stop is not binary-eligible and takes its usual hand-back", steps: []func(*testing.T) []byte{awaiting("")}, buildChanged: true,
-			wantCalls: []string{"step"}, wantActions: []string{shedrun.SettleHandBack}, wantReports: 1, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
-		},
-		{
-			name: "a pause covering the slug holds the hand-over until the hold returns", steps: []func(*testing.T) []byte{blocked}, buildChanged: true, pauseCovered: []bool{true},
-			wantCalls: []string{"step", "hold", "release", "spawn:" + wiredExecutable}, wantActions: []string{shedrun.SettleHandOver}, wantBuild: "newbuild1234", wantReports: 1, wantParked: true, wantExit: ExitHandOver,
 		},
 		{
 			name:  "an arbiter refusing a newer build's board copy at an awaiting review escalation hands over as a stale build counting no halt",
@@ -827,13 +680,6 @@ func TestGoDriver_Settle(t *testing.T) {
 			wantReports: 2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
 		},
 		{
-			name:  "no hand-over seam: a newer board copy refusal hands back",
-			steps: []func(*testing.T) []byte{awaiting("")}, escalation: true, arbiterErr: newerCopy, noHandOver: true,
-			wantCalls:   []string{"step", "arbiter:"},
-			wantActions: []string{shedrun.SettleHandBack}, wantClass: stopclass.ClassReviewEscalation,
-			wantReports: 2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
-		},
-		{
 			name:  "a newer board copy refusal hands back when the on-disk build is the running build",
 			steps: []func(*testing.T) []byte{awaiting("")}, escalation: true, arbiterErr: newerCopy, onDiskRunning: true,
 			wantCalls:   []string{"step", "arbiter:"},
@@ -846,10 +692,6 @@ func TestGoDriver_Settle(t *testing.T) {
 			wantCalls:   []string{"step", "tackler"},
 			wantActions: []string{shedrun.SettleHandBack}, wantClass: stopclass.ClassUnnamed,
 			wantReports: 2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
-		},
-		{
-			name: "interrupted under reinvoke re-steps and writes restep records", steps: []func(*testing.T) []byte{interrupted, interrupted, done},
-			wantCalls: []string{"step", "step", "step", "commit-records"}, wantActions: []string{shedrun.SettleRestep, shedrun.SettleRestep}, wantExit: ExitDone,
 		},
 		{
 			name:        "stops made for the next driver re-step past the cap and leave a later interrupted stop its own",
@@ -947,20 +789,14 @@ func TestGoDriver_Settle(t *testing.T) {
 			wantCalls: []string{"step", "commit-records"}, wantExit: ExitDone,
 		},
 		{
-			name:  "a start with no status file runs no start check",
-			steps: []func(*testing.T) []byte{done}, startCheck: true, startRefusal: startRefusal,
+			name:  "no start check: a blocked start steps at once",
+			steps: []func(*testing.T) []byte{done}, initialStatus: &blockedStatus,
 			wantCalls: []string{"step", "commit-records"}, wantExit: ExitDone,
 		},
 		{
-			name:  "a restart with an open attempt resumes it and runs no start check",
-			steps: []func(*testing.T) []byte{}, initialStatus: &blockedStatus, restartAttempt: true, openKey: &blockedKey, openTackler: "tackler/1",
-			startCheck: true, startRefusal: startRefusal,
-			tacklerReturns: func() TacklerEnvelope {
-				envelope := tacklerOutcome(TacklerVerdictHandBack, 1)
-				envelope.AttemptDir = "reuse"
-				return envelope
-			}(),
-			wantCalls: []string{"tackler", "snapshot", "snapshot"}, wantActions: []string{shedrun.SettleHandBack}, wantReports: 2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
+			name:  "a start with no status file runs no start check",
+			steps: []func(*testing.T) []byte{done}, startCheck: true, startRefusal: startRefusal,
+			wantCalls: []string{"step", "commit-records"}, wantExit: ExitDone,
 		},
 		{
 			name:  "a step that fails once the driver's context ended settles nothing and hands nothing back",
@@ -986,6 +822,7 @@ func TestGoDriver_Settle(t *testing.T) {
 			var notified int
 			var filedNotes []ArbiterNote
 			var recordedHalts []shedengine.HaltFacts
+			var recordedActions []string
 			stepsTaken := 0
 			statusReads := 0
 			pauseAnswers := slices.Clone(tt.pauseCovered)
@@ -1092,8 +929,9 @@ func TestGoDriver_Settle(t *testing.T) {
 					}
 					return path, os.WriteFile(path, raw, 0o644)
 				},
-				SettlePath:  settlePath,
-				FrictionDir: "/loom-friction",
+				SettlePath:       settlePath,
+				RecordSettlement: func(record SettleRecord) { recordedActions = append(recordedActions, record.Action) },
+				FrictionDir:      "/loom-friction",
 				Pause: func(time.Time) (pauserecord.Coverage, error) {
 					if len(pauseAnswers) == 0 {
 						return pauserecord.Coverage{}, nil
@@ -1246,17 +1084,18 @@ func TestGoDriver_Settle(t *testing.T) {
 			if tt.noCommit {
 				deps.CommitRecords = nil
 			}
+			if tt.noFrictionNote {
+				deps.WriteFrictionNote = nil
+			}
+			if tt.noRecorder {
+				deps.RecordSettlement = nil
+			}
+			if tt.noRecordHalt {
+				deps.RecordHalt = nil
+			}
 			if tt.handsBack {
 				deps.HandsBack = func(producer, reason string) bool {
 					return producer == "Finalize" && strings.HasPrefix(reason, "landing stop: ")
-				}
-			}
-			if tt.wake != nil {
-				deps.CompletedWake = func(row string) (time.Time, bool, error) {
-					if row != "Build" {
-						t.Errorf("CompletedWake(%q); want the stop key's row, Build", row)
-					}
-					return tt.wake.at, !tt.wake.at.IsZero(), tt.wake.err
 				}
 			}
 			if tt.startCheck {
@@ -1296,6 +1135,13 @@ func TestGoDriver_Settle(t *testing.T) {
 			}
 			if !slices.Equal(gotActions, tt.wantActions) {
 				t.Errorf("settle actions = %q; want %q", gotActions, tt.wantActions)
+			}
+			wantRecorded := gotActions[len(tt.settleSeed):]
+			if tt.noRecorder {
+				wantRecorded = nil
+			}
+			if !slices.Equal(recordedActions, wantRecorded) {
+				t.Errorf("RecordSettlement received %q; want the appended actions %q", recordedActions, wantRecorded)
 			}
 			if tt.wantSettlers != nil {
 				var gotSettlers []string
@@ -1403,20 +1249,16 @@ func TestReadDriveWait(t *testing.T) {
 
 	record := DriveWait{Producer: "Finalize", Class: string(shedengine.TransientGitTransport), Since: driveTestEpoch}
 	tests := []struct {
-		name string
-		// content is written verbatim as the record when set, else record is written when seeded.
-		content      string
+		name         string
 		seeded       bool
 		held         bool
 		want         DriveWait
 		wantStanding bool
 		wantGone     bool
-		wantErr      error
 	}{
 		{name: "NoRecordIsNotStanding"},
 		{name: "ARecordUnderAHeldLockStands", seeded: true, held: true, want: record, wantStanding: true},
 		{name: "ARecordWithTheLockFreeNamesADeadDriver", seeded: true, want: record, wantStanding: true, wantGone: true},
-		{name: "AnUndecodableRecordReturnsItsError", content: "{", wantErr: state.ErrDecode},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1426,11 +1268,6 @@ func TestReadDriveWait(t *testing.T) {
 			recordPath, lockPath := filepath.Join(dir, "drive-wait.json"), filepath.Join(dir, "driver.lock")
 			if tt.seeded {
 				if err := state.WriteJSON(recordPath, driveWaitLock(recordPath), record); err != nil {
-					t.Fatalf("seed the wait record: %v", err)
-				}
-			}
-			if tt.content != "" {
-				if err := os.WriteFile(recordPath, []byte(tt.content), 0o644); err != nil {
 					t.Fatalf("seed the wait record: %v", err)
 				}
 			}
@@ -1444,8 +1281,8 @@ func TestReadDriveWait(t *testing.T) {
 
 			got, standing, gone, err := ReadDriveWait(recordPath, lockPath)
 
-			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("ReadDriveWait() error = %v; want %v", err, tt.wantErr)
+			if err != nil {
+				t.Fatalf("ReadDriveWait() error = %v; want nil", err)
 			}
 			if got != tt.want || standing != tt.wantStanding || gone != tt.wantGone {
 				t.Errorf("ReadDriveWait() = %+v, standing %t, gone %t; want %+v, %t, %t", got, standing, gone, tt.want, tt.wantStanding, tt.wantGone)

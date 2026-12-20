@@ -28,7 +28,7 @@ func TestResolveRound_NonNotExistStatErrorIsReturned(t *testing.T) {
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatalf("Mkdir(%q) = %v; want nil", dir, err)
 	}
-	writeReport(t, dir, 1)
+	writeRoundFileWith(t, filepath.Join(dir, reportName(1)), "report")
 
 	// Remove the directory's search (execute) bit, so a stat inside it fails with a permission error.
 	permkit.Chmod(t, dir, 0o000)

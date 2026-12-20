@@ -32,6 +32,8 @@ type Attempt struct {
 	Timeout time.Duration
 	// Root is the worktree whose new untracked files fail the stray-file check.
 	Root string
+	// ListWritten asks for the root's untracked, non-ignored files that the commands wrote, which the result names.
+	ListWritten bool
 	// BuildRoot is the directory whose `cmd/lym` is built before the commands; empty builds nothing.
 	BuildRoot string
 	// GoBinary builds it.
@@ -70,6 +72,15 @@ type AttemptResult struct {
 	TimedOut bool
 	// StrayLine names the untracked files the commands left under the root, empty when they left none.
 	StrayLine string
+	// Written are the root-relative slash paths of the untracked, non-ignored files the commands made or changed, sorted.
+	// It is empty for an attempt that did not ask for them, and when git could not list the root's files.
+	Written []string
+	// WrittenUncarried counts the changes under the root that Written cannot hold, for an attempt that asked:
+	// the files the commands deleted, and the new or changed entries that are no regular file.
+	WrittenUncarried int
+	// WrittenUnknown reports, for an attempt that asked for the written files, that git could not list the root's files.
+	// A failed listing before the commands or after them sets it.
+	WrittenUnknown bool
 	// PrebuildSeconds and CommandSeconds are the time spent on the build and in the commands.
 	PrebuildSeconds float64
 	CommandSeconds  float64
@@ -84,10 +95,16 @@ type AttemptResult struct {
 // A failed build and a shell that could not start are reported as a Refusal.
 // When git cannot list the root's untracked files, before or after the commands, no stray file is checked for.
 // UncheckedLine's warning then goes to output.
+// An attempt that asks for them lists the files the commands wrote under the root:
+// those new after the commands, and those whose size, modification time or mode changed.
 func RunAttempt(ctx context.Context, attempt Attempt, output io.Writer) AttemptResult {
 	before, listErr := UntrackedFiles(attempt.Root)
 	if listErr != nil {
 		warnUnchecked(output, attempt, listErr)
+	}
+	var stamps map[string]fileStamp
+	if attempt.ListWritten && listErr == nil {
+		stamps = stampFiles(attempt.Root, before)
 	}
 	bounded, cancel := context.WithTimeout(ctx, attempt.Timeout)
 	defer cancel()
@@ -96,7 +113,7 @@ func RunAttempt(ctx context.Context, attempt Attempt, output io.Writer) AttemptR
 		return ctx.Err() == nil && errors.Is(bounded.Err(), context.DeadlineExceeded)
 	}
 
-	var result AttemptResult
+	result := AttemptResult{WrittenUnknown: attempt.ListWritten && listErr != nil}
 	var prebuiltBin string
 	if attempt.BuildRoot != "" {
 		buildEnv := attempt.BuildEnv
@@ -179,11 +196,16 @@ func RunAttempt(ctx context.Context, attempt Attempt, output io.Writer) AttemptR
 		result.ExitCode = 1
 	}
 	if listErr == nil {
-		line, err := StrayLine(before, attempt.Root, attempt.Tier)
+		after, err := UntrackedFiles(attempt.Root)
 		if err != nil {
 			warnUnchecked(shared, attempt, err)
+			result.WrittenUnknown = attempt.ListWritten
+			return result
 		}
-		result.StrayLine = line
+		result.StrayLine = strayLineOf(before, after, attempt.Tier)
+		if attempt.ListWritten {
+			result.Written, result.WrittenUncarried = writtenFiles(attempt.Root, stamps, after)
+		}
 	}
 	return result
 }

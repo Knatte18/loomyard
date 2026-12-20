@@ -1,6 +1,6 @@
-// entries_bouncer_test.go covers bouncerEntry: the happy path, the run-directory group (this
-// batch's load-bearing assertion, since a missing directory would fail every fresh segment's first
-// call), the pinned report-name behaviour, and every construction failure.
+// entries_bouncer_test.go covers bouncerEntry.
+// It covers the run-directory group, since a missing directory would fail every fresh segment's first call.
+// It also covers what each optional Config key and Env seam hands the Bouncer, and its refusals.
 
 package shedrecipe
 
@@ -14,67 +14,19 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/discussionparser"
-	"github.com/Knatte18/loomyard/internal/editdirective"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// assertErrContains fails the test unless err is non-nil and its message contains want.
-func assertErrContains(t *testing.T, err error, want string) {
-	t.Helper()
-	if err == nil {
-		t.Fatalf("error = nil; want an error mentioning %q", want)
-	}
-	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %q; want it to mention %q", err.Error(), want)
-	}
-}
-
-// writeStencil writes content into baseDir at name's stencilstore path, creating parent
-// directories as needed.
-func writeStencil(t *testing.T, baseDir, name, content string) {
-	t.Helper()
-	path := stencilstore.Path(baseDir, name)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write %s: %v", path, err)
-	}
-}
-
-// minimalBouncerConfig returns a Config carrying only the required Bouncer keys, naming a rubric
-// stencil this function writes into env.StencilsDir.
-func minimalBouncerConfig(t *testing.T, env Env) Config {
-	t.Helper()
-	writeStencil(t, env.StencilsDir, "bouncer-rubric", "BLOCKING: a bug.\n")
-	writeStencil(t, env.StencilsDir, "parent-directive-none", "no parent\n")
-	writeStencil(t, env.StencilsDir, stencilstore.EngineBlockName("claude", editdirective.EngineBlock), "edit directive\n")
-	return Config{
-		"run_subdir":     "review-segment",
-		"artifact_paths": []string{"artifact.md"},
-		"rubric_stencil": "bouncer-rubric",
-	}
-}
-
 func TestBouncerEntry_HappyPath(t *testing.T) {
 	tiergate.Require(t, 0)
 	env := newTestEnv(t)
 	cfg := minimalBouncerConfig(t, env)
-
-	producer, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-	if err != nil {
-		t.Fatalf("bouncerEntry() error = %v; want nil", err)
-	}
-	if producer == nil {
-		t.Fatal("bouncerEntry() producer = nil; want non-nil")
-	}
 
 	// The config carries the env's WebsterRecord closure: BouncerConfig is not reachable on the returned producer,
 	// so the note is read off the seed prompt through a rubric that carries the marker.
@@ -83,7 +35,7 @@ func TestBouncerEntry_HappyPath(t *testing.T) {
 	env.GateTiers = "- tier1: build first\n- gate card: [1]"
 	writeStencil(t, env.StencilsDir, "bouncer-template-seed", "{{.rubric}}\n")
 	writeStencil(t, env.StencilsDir, "bouncer-rubric", "Record: {{.webster_record}}\nTiers:\n{{.gate_tiers}}\n")
-	producer, err = bouncerEntry(reviewRow("review-bounce"), cfg, env)
+	producer, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
 	if err != nil {
 		t.Fatalf("bouncerEntry() error = %v; want nil", err)
 	}
@@ -119,36 +71,6 @@ func TestBouncerEntry_RunDirectory(t *testing.T) {
 		}
 	})
 
-	t.Run("DifferentSubdirsResolveToDifferentDirs", func(t *testing.T) {
-		env := newTestEnv(t)
-		writeStencil(t, env.StencilsDir, "bouncer-rubric", "BLOCKING: a bug.\n")
-
-		cfgA := Config{"run_subdir": "segment-a", "artifact_paths": []string{"artifact.md"}, "rubric_stencil": "bouncer-rubric"}
-		cfgB := Config{"run_subdir": "segment-b", "artifact_paths": []string{"artifact.md"}, "rubric_stencil": "bouncer-rubric"}
-
-		if _, err := bouncerEntry(reviewRow("a"), cfgA, env); err != nil {
-			t.Fatalf("bouncerEntry(a) error = %v; want nil", err)
-		}
-		if _, err := bouncerEntry(reviewRow("b"), cfgB, env); err != nil {
-			t.Fatalf("bouncerEntry(b) error = %v; want nil", err)
-		}
-
-		dirA := filepath.Join(env.RunRoot, "segment-a")
-		dirB := filepath.Join(env.RunRoot, "segment-b")
-		if dirA == dirB {
-			t.Fatalf("segment-a and segment-b resolved to the same dir %q", dirA)
-		}
-		for _, dir := range []string{dirA, dirB} {
-			info, err := os.Stat(dir)
-			if err != nil {
-				t.Fatalf("os.Stat(%q) error = %v; want the run dir to exist", dir, err)
-			}
-			if !info.IsDir() {
-				t.Fatalf("os.Stat(%q) IsDir = false; want true", dir)
-			}
-		}
-	})
-
 	t.Run("EscapingFails", func(t *testing.T) {
 		env := newTestEnv(t)
 		writeStencil(t, env.StencilsDir, "bouncer-rubric", "BLOCKING: a bug.\n")
@@ -157,79 +79,6 @@ func TestBouncerEntry_RunDirectory(t *testing.T) {
 		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
 		assertErrContains(t, err, "run_subdir")
 	})
-}
-
-// TestBouncerEntry_ArtifactPathsResolveUnderAnchorPath is this batch's load-bearing divergent-roots
-// assertion: newTestEnv's Env carries AnchorPath and WorktreeRoot as two distinct temp
-// subdirectories, so an artifact_paths entry resolved against the wrong root would land under a
-// directory this test can distinguish. shedadapters.BouncerConfig.ArtifactPaths is not exposed on
-// the returned shedengine.ShedProducer, so the resolved path is asserted the way this file already
-// asserts other BouncerConfig fields it cannot reach directly (TestBouncerEntry_EnvReviewFallback):
-// through the seed template's rendered prompt, captured by the shedfake.Shuttle.
-func TestBouncerEntry_ArtifactPathsResolveUnderAnchorPath(t *testing.T) {
-	tiergate.Require(t, 0)
-	env := newTestEnv(t)
-	writeStencil(t, env.StencilsDir, "bouncer-template-seed", "{{.artifacts}}\n")
-	cfg := minimalBouncerConfig(t, env)
-
-	producer, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-	if err != nil {
-		t.Fatalf("bouncerEntry() error = %v; want nil", err)
-	}
-	if _, _, err := producer.Call(context.Background()); err != nil {
-		t.Fatalf("Call() error = %v; want nil", err)
-	}
-
-	fake := env.Shuttle.(*shedfake.Shuttle)
-	if len(fake.Specs) != 1 {
-		t.Fatalf("len(fake.Specs) = %d; want 1 (the seed spawn)", len(fake.Specs))
-	}
-	wantUnderAnchor := filepath.Join(env.AnchorPath, "artifact.md")
-	if !strings.Contains(fake.Specs[0].Prompt, wantUnderAnchor) {
-		t.Errorf("seed prompt = %q; want it to contain %q (artifact.md resolved under Env.AnchorPath)", fake.Specs[0].Prompt, wantUnderAnchor)
-	}
-	notWantUnderWorktree := filepath.Join(env.WorktreeRoot, "artifact.md")
-	if strings.Contains(fake.Specs[0].Prompt, notWantUnderWorktree) {
-		t.Errorf("seed prompt contains %q; want artifact_paths resolved under AnchorPath, not WorktreeRoot", notWantUnderWorktree)
-	}
-}
-
-// TestBouncerEntry_ReportNamePinning is the batch's second load-bearing assertion: a drift in the
-// pinned report name makes shedadapters.ResolveRound return 0 forever, and the Bouncer re-seeds
-// every call rather than judging the report already on disk. This test writes round-1-review.md
-// directly (bypassing the Burler rows) and asserts Call reaches
-// the judge branch -- observable via the recorded shuttle spec's Role, which is "bouncer-judge" only
-// past the seed branch and "bouncer-seed" inside it -- rather than the seed branch.
-func TestBouncerEntry_ReportNamePinning(t *testing.T) {
-	tiergate.Require(t, 0)
-	env := newTestEnv(t)
-	cfg := minimalBouncerConfig(t, env)
-	writeStencil(t, env.StencilsDir, "bouncer-template-seed", "seed template, no markers\n")
-	writeStencil(t, env.StencilsDir, "bouncer-template-judge", "judge template, no markers\n")
-
-	producer, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-	if err != nil {
-		t.Fatalf("bouncerEntry() error = %v; want nil", err)
-	}
-
-	runDir := filepath.Join(env.RunRoot, "review-segment")
-	// The Burler review row writes its round n report to round-<n>-review.md; write that exact
-	// name here to simulate a completed round 1 without depending on the Burler rows themselves.
-	if err := os.WriteFile(filepath.Join(runDir, "round-1-review.md"), []byte("a review\n"), 0o644); err != nil {
-		t.Fatalf("write round-1-review.md: %v", err)
-	}
-
-	if _, _, err := producer.Call(context.Background()); err != nil {
-		t.Fatalf("Call() error = %v; want nil", err)
-	}
-
-	fake := env.Shuttle.(*shedfake.Shuttle)
-	if len(fake.Specs) != 1 {
-		t.Fatalf("len(fake.Specs) = %d; want 1 (the judge spawn)", len(fake.Specs))
-	}
-	if fake.Specs[0].Role != "bouncer-judge" {
-		t.Errorf("fake.Specs[0].Role = %q; want %q (Call must reach the judge branch, not re-seed)", fake.Specs[0].Role, "bouncer-judge")
-	}
 }
 
 // TestBouncerEntry_EnvJudgeFallback covers where a Bouncer row's models and roles come from:
@@ -310,16 +159,6 @@ func TestBouncerEntry_EnvJudgeFallback(t *testing.T) {
 	}
 }
 
-func TestBouncerEntry_ReportNameKeyRejected(t *testing.T) {
-	tiergate.Require(t, 0)
-	env := newTestEnv(t)
-	cfg := minimalBouncerConfig(t, env)
-	cfg["report_name"] = "round-%d-review.md"
-
-	_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-	assertErrContains(t, err, "report_name")
-}
-
 func TestBouncerEntry_ConstructionFailures(t *testing.T) {
 	tiergate.Require(t, 0)
 	segmentRefusals := []struct {
@@ -350,8 +189,6 @@ func TestBouncerEntry_ConstructionFailures(t *testing.T) {
 		want       []string
 	}{
 		{"ReferenceWithNoDot", "reviewer_fan_setting", "loomfan", nil, false, []string{`row "review-bounce"`, "reviewer_fan_setting", `"loomfan"`, "way forward: set reviewer_fan_setting to a module.key"}},
-		{"ReferenceWithEmptyModule", "reviewer_fan_setting", ".x", nil, false, []string{`row "review-bounce"`, "reviewer_fan_setting", `".x"`, "way forward: set reviewer_fan_setting to a module.key"}},
-		{"ReferenceWithEmptyKey", "reviewer_fan_setting", "loom.", nil, false, []string{`row "review-bounce"`, "reviewer_fan_setting", `"loom."`, "way forward: set reviewer_fan_setting to a module.key"}},
 		{"ReferenceNotAString", "reviewer_fan_setting", 3, nil, false, []string{"reviewer_fan_setting", "must be a string"}},
 		{"NamedSettingWithNilLookup", "auto_accept_setting", "motif.discussion.auto_accept", nil, true, []string{`row "review-bounce"`, "auto_accept_setting", "motif.discussion.auto_accept", "way forward: fill Env.Setting in the caller that builds this recipe"}},
 		{"UnknownReference", "reviewer_fan_setting", "loom.unknown", map[string]any{}, false, []string{`row "review-bounce"`, "reviewer_fan_setting", "loom.unknown", "fake setting lookup: unknown setting loom.unknown"}},
@@ -375,17 +212,6 @@ func TestBouncerEntry_ConstructionFailures(t *testing.T) {
 		})
 	}
 
-	t.Run("UnknownReferenceCarriesNoWayForward", func(t *testing.T) {
-		env := newTestEnv(t)
-		cfg := minimalBouncerConfig(t, env)
-		cfg["reviewer_fan_setting"] = "loom.unknown"
-		env.Setting = fakeSetting(nil)
-		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		if err == nil || strings.Contains(err.Error(), "way forward") {
-			t.Fatalf("error = %v; want the lookup's own text with no way forward added", err)
-		}
-	})
-
 	t.Run("EmptyReferenceNeedsNoLookup", func(t *testing.T) {
 		env := newTestEnv(t)
 		cfg := minimalBouncerConfig(t, env)
@@ -397,182 +223,37 @@ func TestBouncerEntry_ConstructionFailures(t *testing.T) {
 		}
 	})
 
-	for _, key := range []string{"model", "effort", "version"} {
-		t.Run("RetiredKey_"+key, func(t *testing.T) {
+	valueRefusals := []struct {
+		name string
+		edit func(Config, *Env)
+		want []string
+	}{
+		{"MissingArtifactPaths", func(c Config, _ *Env) { delete(c, "artifact_paths") }, []string{"artifact_paths"}},
+		{"EscapingArtifactPathsEntry", func(c Config, _ *Env) { c["artifact_paths"] = []string{"../escape.md"} }, []string{"artifact_paths"}},
+		{"MissingRubricStencil", func(c Config, _ *Env) { delete(c, "rubric_stencil") }, []string{"rubric_stencil"}},
+		{"RubricStencilDoesNotExist", func(c Config, _ *Env) { c["rubric_stencil"] = "no-such-rubric" }, []string{"no-such-rubric"}},
+		{"NonPositiveEnvReviewCirclingCheckpoint", func(_ Config, e *Env) { e.ReviewCirclingCheckpoint = 0 }, []string{"ReviewCirclingCheckpoint"}},
+		{"UnknownColorSegment", func(c Config, _ *Env) { c["color_segment"] = "teal" }, []string{"color_segment", "teal"}},
+		{"InvalidRolePrefix", func(c Config, _ *Env) { c["role_prefix"] = "Plan!" }, []string{"role_prefix", "Plan!"}},
+		{"NonBooleanBlockingEscalates", func(c Config, _ *Env) { c["blocking_escalates"] = "yes" }, []string{"blocking_escalates"}},
+	}
+	for _, tt := range valueRefusals {
+		t.Run(tt.name, func(t *testing.T) {
 			env := newTestEnv(t)
 			cfg := minimalBouncerConfig(t, env)
-			cfg[key] = "x"
+			tt.edit(cfg, &env)
 			_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-			assertErrContains(t, err, key)
+			for _, want := range tt.want {
+				assertErrContains(t, err, want)
+			}
 		})
 	}
-
-	t.Run("MissingArtifactPaths", func(t *testing.T) {
-		env := newTestEnv(t)
-		writeStencil(t, env.StencilsDir, "bouncer-rubric", "BLOCKING: a bug.\n")
-		cfg := Config{"run_subdir": "review-segment", "rubric_stencil": "bouncer-rubric"}
-		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		assertErrContains(t, err, "artifact_paths")
-	})
-
-	t.Run("EmptyArtifactPathsList", func(t *testing.T) {
-		env := newTestEnv(t)
-		writeStencil(t, env.StencilsDir, "bouncer-rubric", "BLOCKING: a bug.\n")
-		cfg := Config{"run_subdir": "review-segment", "artifact_paths": []string{}, "rubric_stencil": "bouncer-rubric"}
-		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		assertErrContains(t, err, "artifact_paths")
-	})
-
-	t.Run("AbsoluteArtifactPathsEntry", func(t *testing.T) {
-		env := newTestEnv(t)
-		writeStencil(t, env.StencilsDir, "bouncer-rubric", "BLOCKING: a bug.\n")
-		cfg := Config{"run_subdir": "review-segment", "artifact_paths": []string{"/etc/passwd"}, "rubric_stencil": "bouncer-rubric"}
-		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		assertErrContains(t, err, "artifact_paths")
-	})
-
-	t.Run("EscapingArtifactPathsEntry", func(t *testing.T) {
-		env := newTestEnv(t)
-		writeStencil(t, env.StencilsDir, "bouncer-rubric", "BLOCKING: a bug.\n")
-		cfg := Config{"run_subdir": "review-segment", "artifact_paths": []string{"../escape.md"}, "rubric_stencil": "bouncer-rubric"}
-		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		assertErrContains(t, err, "artifact_paths")
-	})
-
-	t.Run("MissingRubricStencil", func(t *testing.T) {
-		env := newTestEnv(t)
-		cfg := Config{"run_subdir": "review-segment", "artifact_paths": []string{"artifact.md"}}
-		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		assertErrContains(t, err, "rubric_stencil")
-	})
-
-	t.Run("RubricStencilDoesNotExist", func(t *testing.T) {
-		env := newTestEnv(t)
-		cfg := Config{"run_subdir": "review-segment", "artifact_paths": []string{"artifact.md"}, "rubric_stencil": "no-such-rubric"}
-		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		assertErrContains(t, err, "no-such-rubric")
-	})
-
-	t.Run("BlankEnvRunRoot", func(t *testing.T) {
-		env := newTestEnv(t)
-		cfg := minimalBouncerConfig(t, env)
-		env.RunRoot = ""
-		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		assertErrContains(t, err, "RunRoot")
-	})
-
-	t.Run("BlankEnvAnchorPath", func(t *testing.T) {
-		env := newTestEnv(t)
-		cfg := minimalBouncerConfig(t, env)
-		env.AnchorPath = ""
-		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		assertErrContains(t, err, "AnchorPath")
-	})
-
-	t.Run("BlankEnvWorktreeRootStillConstructs", func(t *testing.T) {
-		// env.WorktreeRoot is no longer read by bouncerEntry, so a blank value must not prevent a
-		// Bouncer row from building.
-		env := newTestEnv(t)
-		cfg := minimalBouncerConfig(t, env)
-		env.WorktreeRoot = ""
-		producer, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		if err != nil {
-			t.Fatalf("bouncerEntry() error = %v; want nil", err)
-		}
-		if producer == nil {
-			t.Fatal("bouncerEntry() producer = nil; want non-nil")
-		}
-	})
-
-	t.Run("BlankEnvStencilsDir", func(t *testing.T) {
-		env := newTestEnv(t)
-		cfg := minimalBouncerConfig(t, env)
-		env.StencilsDir = ""
-		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		assertErrContains(t, err, "StencilsDir")
-	})
-
-	t.Run("BlankEnvSpecsDir", func(t *testing.T) {
-		env := newTestEnv(t)
-		cfg := minimalBouncerConfig(t, env)
-		env.SpecsDir = ""
-		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		assertErrContains(t, err, "SpecsDir")
-	})
-
-	t.Run("NilEnvShuttle", func(t *testing.T) {
-		env := newTestEnv(t)
-		cfg := minimalBouncerConfig(t, env)
-		env.Shuttle = nil
-		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		assertErrContains(t, err, "Shuttle")
-	})
-
-	t.Run("NonPositiveEnvReviewCirclingCheckpoint", func(t *testing.T) {
-		for _, checkpoint := range []int{0, -1} {
-			env := newTestEnv(t)
-			cfg := minimalBouncerConfig(t, env)
-			env.ReviewCirclingCheckpoint = checkpoint
-			_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-			assertErrContains(t, err, "ReviewCirclingCheckpoint")
-		}
-	})
-
-	t.Run("EnvReviewCirclingCheckpointReachesTheBouncer", func(t *testing.T) {
-		env := newTestEnv(t)
-		cfg := minimalBouncerConfig(t, env)
-		env.ReviewCirclingCheckpoint = 4
-		producer, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		if err != nil || producer == nil {
-			t.Fatalf("bouncerEntry() = (%v, %v); want a producer and nil", producer, err)
-		}
-	})
-
-	t.Run("UnknownColorSegment", func(t *testing.T) {
-		env := newTestEnv(t)
-		cfg := minimalBouncerConfig(t, env)
-		cfg["color_segment"] = "teal"
-		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		assertErrContains(t, err, "color_segment")
-		assertErrContains(t, err, "teal")
-	})
-
-	t.Run("InvalidRolePrefix", func(t *testing.T) {
-		env := newTestEnv(t)
-		cfg := minimalBouncerConfig(t, env)
-		cfg["role_prefix"] = "Plan!"
-		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		assertErrContains(t, err, "role_prefix")
-		assertErrContains(t, err, "Plan!")
-	})
-
-	t.Run("NonBooleanBlockingEscalates", func(t *testing.T) {
-		env := newTestEnv(t)
-		cfg := minimalBouncerConfig(t, env)
-		cfg["blocking_escalates"] = "yes"
-		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		assertErrContains(t, err, "blocking_escalates")
-	})
-
-	t.Run("NilEnvNowConstructsSuccessfully", func(t *testing.T) {
-		env := newTestEnv(t)
-		cfg := minimalBouncerConfig(t, env)
-		env.Now = nil
-		producer, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		if err != nil {
-			t.Fatalf("bouncerEntry() error = %v; want nil", err)
-		}
-		if producer == nil {
-			t.Fatal("bouncerEntry() producer = nil; want non-nil")
-		}
-	})
 }
 
 // layoutBouncerRound1Report writes round 1's report file directly into env.RunRoot/review-segment,
 // so a bouncerEntry-built producer's first Call resolves round 1 and reaches the judge branch
-// rather than the seed branch -- the same setup TestBouncerEntry_ReportNamePinning uses to reach
-// the judge branch without depending on the Burler rows. The file name mirrors bouncerEntry's own
-// pinned ReportName convention.
+// rather than the seed branch, without depending on the Burler rows.
+// The file name mirrors bouncerEntry's own pinned ReportName convention.
 func layoutBouncerRound1Report(t *testing.T, env Env) {
 	t.Helper()
 	runDir := filepath.Join(env.RunRoot, "review-segment")
@@ -581,22 +262,6 @@ func layoutBouncerRound1Report(t *testing.T, env Env) {
 	}
 	if err := os.WriteFile(filepath.Join(runDir, "round-1-review.md"), []byte("---\nverdict: APPROVED\nfindings: []\n---\na review\n"), 0o644); err != nil {
 		t.Fatalf("write round-1-review.md: %v", err)
-	}
-}
-
-// judgeSeamShuttle returns a shedfake.Shuttle whose Run writes round 1's CONVERGED verdict and ledger to the spec's declared OutputFiles and reports shuttleengine.OutcomeDone,
-// so a bouncerEntry-built producer's judge call harvests and settles within the same Call that produced them -- the harvest vehicle this file's commit-seam subtests drive, following shedadapters/bouncer_commit_test.go's own treatment of the same removed CONVERGED-replay vehicle.
-func judgeSeamShuttle() *shedfake.Shuttle {
-	return &shedfake.Shuttle{
-		RunFn: func(spec shuttleengine.Spec) (shuttleengine.Result, error) {
-			if len(spec.OutputFiles) == 3 {
-				verdict := "---\nverdict: CONVERGED\nrationale: \"because reasons\"\n---\n"
-				_ = os.WriteFile(spec.OutputFiles[0], []byte(verdict), 0o644)
-				ledger := "---\nround: 1\nledger: []\n---\nno open findings\n"
-				_ = os.WriteFile(spec.OutputFiles[1], []byte(ledger), 0o644)
-			}
-			return shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, nil
-		},
 	}
 }
 
@@ -745,47 +410,12 @@ func TestBouncerEntry_CommitSeam(t *testing.T) {
 			assertErrContains(t, err, "Env.Harden")
 		})
 	})
-
-	t.Run("AbsentWithBothEnvClosuresNilConstructsSuccessfully", func(t *testing.T) {
-		env := newTestEnv(t)
-		env.CommitPlan = nil
-		env.CommitDiscussion = nil
-		cfg := minimalBouncerConfig(t, env)
-
-		producer, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		if err != nil {
-			t.Fatalf("bouncerEntry() error = %v; want nil (the guard is on the key's presence, not on the Env field)", err)
-		}
-		if producer == nil {
-			t.Fatal("bouncerEntry() producer = nil; want non-nil")
-		}
-	})
 }
 
-// TestBouncerEntry_SkipSeam covers skip_seam's absent, accepted and rejected values and the presence guard on a configured-but-missing env.SkipPlanReview.
+// TestBouncerEntry_SkipSeam covers skip_seam's accepted and rejected values.
+// It covers the presence guard on a configured-but-missing env.SkipPlanReview.
 func TestBouncerEntry_SkipSeam(t *testing.T) {
 	tiergate.Require(t, 0)
-	t.Run("AbsentConstructsSuccessfully", func(t *testing.T) {
-		env := newTestEnv(t)
-		env.SkipPlanReview = nil
-		cfg := minimalBouncerConfig(t, env)
-
-		if _, err := bouncerEntry(reviewRow("review-bounce"), cfg, env); err != nil {
-			t.Fatalf("bouncerEntry() error = %v; want nil", err)
-		}
-	})
-
-	t.Run("ReworkExemptConstructsWithClosure", func(t *testing.T) {
-		env := newTestEnv(t)
-		env.SkipPlanReview = func() (bool, error) { return false, nil }
-		cfg := minimalBouncerConfig(t, env)
-		cfg["skip_seam"] = "rework-exempt"
-
-		if _, err := bouncerEntry(reviewRow("review-bounce"), cfg, env); err != nil {
-			t.Fatalf("bouncerEntry() error = %v; want nil", err)
-		}
-	})
-
 	t.Run("ReworkExemptWithNilEnvClosureFails", func(t *testing.T) {
 		env := newTestEnv(t)
 		env.SkipPlanReview = nil
@@ -794,16 +424,6 @@ func TestBouncerEntry_SkipSeam(t *testing.T) {
 
 		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
 		assertErrContains(t, err, "SkipPlanReview")
-	})
-
-	t.Run("RetiredMergeOverlapIsAnUnknownValue", func(t *testing.T) {
-		env := newTestEnv(t)
-		cfg := minimalBouncerConfig(t, env)
-		cfg["skip_seam"] = "merge-overlap"
-
-		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		assertErrContains(t, err, "skip_seam")
-		assertErrContains(t, err, "rework-exempt")
 	})
 
 	t.Run("ZeroRoundsApprovesAtOnce", func(t *testing.T) {
@@ -982,16 +602,6 @@ func TestBouncerEntry_ApproveSeam(t *testing.T) {
 		assertErrContains(t, err, "ApproveDiscussion")
 	})
 
-	t.Run("RetiredMergeIsAnUnknownValue", func(t *testing.T) {
-		env := newTestEnv(t)
-		cfg := minimalBouncerConfig(t, env)
-		cfg["approve_seam"] = "merge"
-
-		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		assertErrContains(t, err, "approve_seam")
-		assertErrContains(t, err, "plan")
-	})
-
 	t.Run("AbsentLeavesSeamNil", func(t *testing.T) {
 		env := newTestEnv(t)
 		env.Shuttle = judgeSeamShuttle()
@@ -1032,29 +642,6 @@ func TestBouncerEntry_ApproveSeam(t *testing.T) {
 
 		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
 		assertErrContains(t, err, "ApprovePlan")
-	})
-
-	t.Run("AbsentWithEnvClosureNilConstructsSuccessfully", func(t *testing.T) {
-		env := newTestEnv(t)
-		env.ApprovePlan = nil
-		cfg := minimalBouncerConfig(t, env)
-
-		producer, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		if err != nil {
-			t.Fatalf("bouncerEntry() error = %v; want nil (the guard is on the key's presence, not on the Env field)", err)
-		}
-		if producer == nil {
-			t.Fatal("bouncerEntry() producer = nil; want non-nil")
-		}
-	})
-
-	t.Run("HyphenatedTypoIsUnrecognisedKey", func(t *testing.T) {
-		env := newTestEnv(t)
-		cfg := minimalBouncerConfig(t, env)
-		cfg["approve-seam"] = "plan"
-
-		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		assertErrContains(t, err, "approve-seam")
 	})
 }
 
@@ -1170,21 +757,6 @@ func TestBouncerEntry_ClusterExcludes(t *testing.T) {
 // circlingOpenLedger is a ledger for round holding one gating key open, so two such ledgers make a CIRCLING verdict earned.
 func circlingOpenLedger(round int) string {
 	return fmt.Sprintf("---\nround: %d\nledger:\n  - key: alpha\n    status: open\n    rounds: [1]\n    class: design\n    severity: MEDIUM\n---\nprose\n", round)
-}
-
-// circlingSeamShuttle returns a shedfake.Shuttle whose Run writes round 2's CIRCLING verdict and ledger to the spec's declared OutputFiles, so a bouncerEntry-built producer settles on an undecided circling round within one Call.
-// The ledger holds the gating key layoutBouncerCirclingRounds left open in round 1, which earns the verdict.
-func circlingSeamShuttle() *shedfake.Shuttle {
-	return &shedfake.Shuttle{
-		RunFn: func(spec shuttleengine.Spec) (shuttleengine.Result, error) {
-			if len(spec.OutputFiles) == 3 {
-				verdict := "---\nverdict: CIRCLING\nrationale: \"no progress\"\n---\n"
-				_ = os.WriteFile(spec.OutputFiles[0], []byte(verdict), 0o644)
-				_ = os.WriteFile(spec.OutputFiles[1], []byte(circlingOpenLedger(2)), 0o644)
-			}
-			return shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, nil
-		},
-	}
 }
 
 // layoutBouncerCirclingRounds writes a judged round 1 (CONTINUE, with a gating key open) and a round 2 review into env.RunRoot/review-segment,

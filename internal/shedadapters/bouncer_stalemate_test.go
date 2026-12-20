@@ -7,17 +7,12 @@
 package shedadapters
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -38,93 +33,6 @@ type stalemateRound struct {
 	target, post string
 	report       string
 	noRecord     bool
-}
-
-// stalemateHarness is a Bouncer over a run directory of rounds a fake judge settles one at a time.
-// tree is the id the Bouncer's fake target snapshot answers.
-type stalemateHarness struct {
-	b       *Bouncer
-	cfg     BouncerConfig
-	shuttle *shedfake.Shuttle
-	tree    string
-}
-
-// layOutStalemateRound writes round n's review, fixer-report and snapshot record under cfg.RunDir.
-// A round before the judged one also gets its ledger.
-func layOutStalemateRound(t *testing.T, cfg BouncerConfig, n int, round stalemateRound, judged bool) {
-	t.Helper()
-	review := decisionReviewContent(reviewFixtureFinding{"F1", "MEDIUM", "design"})
-	for _, path := range []string{filepath.Join(cfg.RunDir, cfg.ReportName(n)), roundReviewPath(cfg.RunDir, n)} {
-		if err := os.WriteFile(path, []byte(review), 0o644); err != nil {
-			t.Fatalf("WriteFile(%s) = %v; want nil", path, err)
-		}
-	}
-	report := round.report
-	if report == "" {
-		report = stalemateFixerReport
-	}
-	if err := os.WriteFile(roundFixerReportPath(cfg.RunDir, n), []byte(report), 0o644); err != nil {
-		t.Fatalf("WriteFile(fixer-report round %d) = %v; want nil", n, err)
-	}
-	if !judged {
-		if err := os.WriteFile(ledgerPath(cfg.RunDir, n), []byte(bouncerLedgerContent(n)), 0o644); err != nil {
-			t.Fatalf("WriteFile(ledger round %d) = %v; want nil", n, err)
-		}
-	}
-	if round.noRecord {
-		return
-	}
-	routed := false
-	err := updateRoundSnapshot(cfg.RunDir, n, func(rec *roundSnapshot, _ bool) {
-		*rec = roundSnapshot{FixScope: string(burlerengine.FixScopeSource), TargetID: round.target, PostFixTargetID: round.post, DecisionsRouted: &routed}
-	})
-	if err != nil {
-		t.Fatalf("updateRoundSnapshot(round %d) = %v; want nil", n, err)
-	}
-}
-
-// newStalemateHarness lays out the earlier rounds and the judged one that follows them, and builds the Bouncer.
-// The judged round's record holds lastTarget and no post-fix id; the fake judge writes verdict and ledger(round).
-func newStalemateHarness(t *testing.T, stalemateRounds int, earlier []stalemateRound, lastTarget, tree, verdict string, ledger func(round int) string, tweak func(*BouncerConfig)) *stalemateHarness {
-	t.Helper()
-	h := &stalemateHarness{tree: tree, shuttle: &shedfake.Shuttle{Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}}}
-	h.shuttle.DuringRun = func() {
-		outputs := h.shuttle.GotSpec.OutputFiles
-		if len(outputs) != 3 {
-			return
-		}
-		round, _ := strconv.Atoi(h.shuttle.GotSpec.Round)
-		_ = os.WriteFile(outputs[0], []byte(bouncerVerdictContent(verdict)), 0o644)
-		_ = os.WriteFile(outputs[1], []byte(ledger(round)), 0o644)
-		_ = os.WriteFile(outputs[2], []byte(fmt.Sprintf("---\nround: %d\nexclude_lenses: []\nfocus: []\n---\n", round+1)), 0o644)
-	}
-	h.cfg = newBouncerFixture(t, withNestedRunDir(), withShuttle(h.shuttle), withEscalationInputs()).Config
-	h.cfg.CirclingCheckpoint = 2
-	h.cfg.StalemateRounds = stalemateRounds
-	h.cfg.Snapshot = &TargetSnapshot{Scope: burlerengine.FixScopeSource, SourceTreeID: func() (string, error) { return h.tree, nil }}
-	if tweak != nil {
-		tweak(&h.cfg)
-	}
-	rounds := append(slices.Clone(earlier), stalemateRound{target: lastTarget})
-	for i, round := range rounds {
-		layOutStalemateRound(t, h.cfg, i+1, round, i == len(rounds)-1)
-	}
-	b, err := NewBouncer(h.cfg)
-	if err != nil {
-		t.Fatalf("NewBouncer(...) error = %v; want nil", err)
-	}
-	h.b = b
-	return h
-}
-
-// escalationOf returns round's escalation cause and notice, and whether the round holds a record.
-func (h *stalemateHarness) escalationOf(t *testing.T, round int) (EscalationCause, string, bool) {
-	t.Helper()
-	cause, notice, exists, err := readEscalation(h.cfg.RunDir, round)
-	if err != nil {
-		t.Fatalf("readEscalation(round %d) = %v; want nil", round, err)
-	}
-	return cause, notice, exists
 }
 
 func TestBouncer_Stalemate(t *testing.T) {
@@ -299,21 +207,6 @@ func TestBouncer_Stalemate(t *testing.T) {
 			}
 		})
 	}
-}
-
-// carriedReviewContent renders a review holding one finding F1 at severity.
-// The review's verdict is BLOCKING when that severity is BLOCKING and APPROVED otherwise.
-// The finding carries carries when it is not empty.
-func carriedReviewContent(severity, carries string) string {
-	verdict := "APPROVED"
-	if severity == "BLOCKING" {
-		verdict = "BLOCKING"
-	}
-	carriesLine := ""
-	if carries != "" {
-		carriesLine = "    carries: " + carries + "\n"
-	}
-	return fmt.Sprintf("---\nverdict: %s\nfindings:\n  - id: F1\n    severity: %s\n    class: design\n    location: plan.md:4\n    summary: question F1 is open\n    fix: settle F1\n%s---\nreview prose\n", verdict, severity, carriesLine)
 }
 
 // deferringFixerReport is a fixer-written report that defers the one finding F1 with a reason naming the parent.

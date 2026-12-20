@@ -63,12 +63,15 @@ Run it from Windows when `lym peer start` asks for it.
 It asks for administrator rights, and then:
 
 - in `%UserProfile%\.wslconfig`, under `[wsl2]`, adds `networkingMode=nat`, `vmIdleTimeout=-1` and `swap=0` where the key is missing;
+- raises `memory` there to the host's memory less 8 GB for Windows, and never under what the farm needs,
+  where the present value is smaller, a missing key counting as WSL's default of half the host's memory, see RAM root size below;
 - in `/etc/wsl.conf`, turns on systemd and adds `[automount] enabled=false` and `[interop] enabled=false` where the section is missing;
 - restarts WSL when it changed either file;
 - installs no package: the peer setup script installs them;
 - creates the farm user `lymfarm`, with a home and a bash login shell and no password;
 - creates the farm user's install directory `/var/lib/lymfarm` and toolchain directory `/var/lib/lymfarm-toolchains`;
-- adds to `/etc/fstab` the farm's RAM root: a 16 GB tmpfs at `/srv/lf`, owned by the farm user and mounted at every start of the distribution, and mounts it;
+- writes into `/etc/fstab` the farm's RAM root: a tmpfs at `/srv/lf` of the size RAM root size below names, owned by the farm user and mounted at every start of the distribution,
+  and mounts it, or mounts it again at that size when it is mounted already;
 - stops a farm server still running as root from an earlier setup, drops the RAM root it mounted, and hands its install directory to the farm user;
 - removes what earlier setups left: every scheduled task whose action runs a `lymfarm-setup.cmd`, the boot task `lymfarm SSH`
   with the keeper it ran, and the proxy and firewall rule of its ports, and names each task it removed;
@@ -411,8 +414,10 @@ A machine with no farm user can serve its peers as the operator's own user, with
 and `RestartPreventExitStatus=` naming the exit statuses of a failed start probe and of a server already running,
 so the unit restarts a crash and nothing else.
 Where an own-user server started before the unit existed still serves, `lym peer start` enables the unit without starting it and says so:
-the unit takes over at the next boot, or at the next `lym machine start` once that server has ended.
-`lym machine start` starts the farm server through its unit, and leaves one that serves already alone.
+the unit takes over at the next boot,
+or at the next `lym machine start` while this machine accepts a peer's hub, once that server has ended.
+`lym machine start` starts the farm server through its unit when an approved peer has a hub this machine accepts work for,
+and leaves one that serves already alone.
 A machine that served otherwise before needs a new offer from each peer's point of view,
 and `lym peer start` runs there first where the record holds no SSH port:
 the verb names, for each peer, `lym peer offer <peer>` on this machine and `lym peer approve <this machine> --offer <token>` on the peer.
@@ -499,7 +504,10 @@ and the old run user `lymfarm-run` stay behind; remove them as root on the farm 
 
 ## Settings the Windows script leaves alone
 
-The Windows script adds a missing setting and never changes one that is present.
+The Windows script adds a missing setting and never changes one that is present, bar a `memory` below its target,
+which RAM root size below names.
+A `memory` value it cannot read, such as one with a `G` unit or a decimal, stays as it is,
+and the script prints the value with the memory the farm needs.
 The server's start probe names a wrong one, as the last section lists.
 
 - `networkingMode=nat` is required.
@@ -513,10 +521,8 @@ The server's start probe names a wrong one, as the last section lists.
 - `[interop] enabled=false` keeps a run from starting Windows programs.
   The server refuses to start while the file lacks the setting.
 
-Two `.wslconfig` settings stay the operator's own:
-
-- `memory=24GB` is a first value: the RAM root takes up to 16 GB of it, and the runs' own memory comes from the rest.
-- `guiApplications=false` leaves out the GUI layer a farm never uses.
+`memory` is the operator's own above that target: a larger value stays, and the RAM root grows with it.
+`guiApplications=false` stays the operator's own too; it leaves out the GUI layer a farm never uses.
 
 Run `wsl --shutdown` from Windows after a change, so the next start reads the file,
 and then `schtasks /run /tn "lym farm logon"`, which holds WSL up again and points the ports at it.
@@ -784,6 +790,16 @@ A vstest tier that asks for a TRX results file, or runs more than one invocation
 So does a tier with `gate.tiers.<tier>.results` junit that runs more than one invocation.
 A `nextest` tier's JUnit file path lives in a tool config file, which the run's request carries and the farm writes beside its JUnit file.
 A JUnit file over 32 MiB leaves the farm attempt with no verdict, and the tier runs again on the hub's machine.
+The files a farm run's tests write in the tree, new or changed and not ignored, come back to the worktree,
+and a stderr line names those whose content or executable bits changed.
+A file is dropped when the files together pass 32 MiB, when the run writes more files than its result names,
+or when the worktree cannot take it.
+Deletions and entries that are no regular file never come back.
+A stderr line, also a cause of the call, names or counts what was dropped, and another says when the farm could not list the run's files.
+The way forward of both is `--host local`.
+A write to a git-ignored path neither comes back nor shows in any stderr line,
+and that covers a tracked file that an ignore pattern matches.
+A run with `--host local` leaves such a write in the worktree.
 A call whose farm runs skipped tests closes with a line of its own counting them,
 and how many of them did not run on the hub's machine either, which the call's verdict does not cover.
 A `shared_build` tier's run goes to the farm.
@@ -835,6 +851,40 @@ A pool that shrinks leaves the runs that hold slots alone, and grants nothing ne
 `lym peer approve` prints it beside the slot capacity an approval with no `--slots` takes, as `default_slots`;
 with `--slots`, a capacity that cannot be read refuses nothing, and `default_slots` is left out.
 No hub's config names a count.
+
+## RAM root size
+
+The farm's RAM root at `/srv/lf` takes the memory the farm machine has, less 2 GB per run slot for the slots' test processes
+and 4 GB for the machine's own processes, and never less than 16 GB.
+The slots are the sum of the approved peers' caps, or two per 16 hardware threads while no peer is approved.
+In WSL the memory is what WSL has, which `memory` in `.wslconfig` sets.
+The Windows script's target for it is the host's memory less 8 GB for Windows,
+and never less than the farm needs: the least or set root size beside the slots' and the machine's own memory.
+An own-user machine in WSL gets no Windows script:
+WSL's memory, which `.wslconfig` `memory` sets and which defaults to half the host's, bounds the root,
+and a larger memory there grows it.
+`lym peer ram-root` shows the size with the memory and slots it follows.
+`lym peer ram-root <MB>` sets a size of 16384 MB or more in place of that, and `lym peer ram-root auto` drops it again:
+
+```
+lym peer ram-root 32768
+```
+
+Except on a farm-user machine in WSL, it refuses a size above the machine's memory less the slots' and the machine's own,
+though never 16384 MB.
+On a farm-user machine in WSL the Windows script fails instead at a set size above the memory WSL has, 16384 MB excepted,
+and the RAM root keeps its size.
+
+An own-user farm server reads the size before each grant and mounts its RAM root again when the size changed,
+whether the set size, the slots or the memory changed it.
+A size below what the root's files hold is not taken, and the server logs it and keeps the size it has.
+A farm-user machine in WSL mounts its RAM root from the Windows script, which a farm server without root cannot redo:
+`lym peer start`, and every peer verb that names root steps, names the Windows script as lacking
+while the RAM root it mounted differs from a set size, or by more than 256 MB from the size the memory calls for.
+Run `lym peer start`, which writes the script anew, and then the script.
+
+`lym gate status` shows the farm's `ram_root`, its `size_mb` and `free_mb` as of the farm's last queue report,
+and a hold or busy refusal for low free space names the root's size beside its free space.
 
 ## Throttling a farm machine for a while
 

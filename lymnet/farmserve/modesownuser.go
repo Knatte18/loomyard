@@ -113,14 +113,34 @@ func ownUserOptions(host Host, opts Options) (Options, error) {
 		},
 		TempDir: host.TempDir,
 	}
-	if err := MountOwnUser(dirs.State, netdirs.FarmRAMRootSize); err != nil {
+	sizeRAMRoot := ownUserRAMRootSize(dirs, opts.Threads)
+	ramRootMB, err := sizeRAMRoot()
+	if err != nil {
+		return opts, err
+	}
+	if err := MountOwnUser(dirs.State, ramRootMB); err != nil {
 		return opts, err
 	}
 	own := OwnUser{Release: machine, Homes: homes, IDs: ids, Senders: ownUserSenders(dirs, account.HomeDir)}
 	opts = opts.AsOwnUser(own, dirs.RecordPath())
+	opts.SizeRAMRoot = sizeRAMRoot
 	opts.StatusDir = filepath.Join(dirs.State, netdirs.OwnFarmStatusDirName)
 	opts.BuildID, err = BuildID(opts.RunnerBinary)
 	return opts, err
+}
+
+// ownUserRAMRootSize returns the reader of the size in MB an own-user server's RAM root is to have.
+// The record at dirs and the machine's memory decide it, read anew at each call;
+// threads sizes the slots while the record approves no peer.
+func ownUserRAMRootSize(dirs peerengine.Dirs, threads int) func() (int64, error) {
+	return func() (int64, error) {
+		record, err := peerengine.ReadRecord(dirs)
+		if err != nil {
+			return 0, err
+		}
+		size, err := peerengine.SizeRAMRoot(dirs, record, threads)
+		return size.MB, err
+	}
 }
 
 // ownUserSenders returns the reader of the senders an own-user server logs in to: the peers of the record at dirs.

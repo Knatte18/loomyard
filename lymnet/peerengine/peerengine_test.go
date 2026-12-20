@@ -662,7 +662,7 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 	const distro, operator = "Ubuntu-24.04", "operator"
 	scripts, err := peerengine.WriteRootSteps(dirs, peerengine.RootSteps{
 		Port: "2222", FarmUser: true, WSL: true, Distro: distro, User: operator,
-		HubRecords: "/home/*/.lym/hubs/*.json", HubPathKey: "hub_path",
+		HubRecords: "/home/*/.lym/hubs/*.json", HubPathKey: "hub_path", Slots: 4,
 	})
 	if err != nil {
 		t.Fatalf("WriteRootSteps() failed: %v", err)
@@ -759,6 +759,15 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 		}
 		for _, want := range []string{
 			"Unregister-ScheduledTask", "lymfarm-setup.cmd", "lymfarm SSH", "-LogonType Interactive", "-RunLevel Highest",
+			// A RAM root of the least 16384 MB beside 4 slots of 2048 MB and 4096 MB for the distribution: 28 GB.
+			// Windows keeps 8192 MB of the host's memory.
+			"$gb=[Math]::Max([int64]28,[int64][Math]::Floor(($hostmb-8192)/1024))", "elseif ($have -lt $gb*1024)",
+			"'vmIdleTimeout=-1','swap=0'", "$keys+=('memory='+$gb+'GB')",
+			"case $r in ''|*[!0-9]*) echo cannot read the size of /srv/lf >&2; exit 1;; esac;",
+			"s=0; [ $s -gt 0 ] || s=$(( $(awk '/^MemTotal:/ {print $2}' /proc/meminfo) / 1024 - 12288 )); [ $s -ge 16384 ] || s=16384;",
+			"[ $s -le 16384 ] || [ $s -le $m ] || {",
+			"if mountpoint -q /srv/lf; then mount -o remount,size=${s}m /srv/lf; else mount /srv/lf; fi",
+			`\042ram_root_mb\042:%%s\175\n' $r >$f`,
 		} {
 			if !strings.Contains(windows, want) {
 				t.Errorf("the Windows script lacks %q", want)
@@ -786,7 +795,8 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 		}
 		for _, name := range []string{"hubcheck", "distro", "user", "farmuser", "port", "disc", "task", "log", "hold",
 			"minutes", "earlier", "keeper", "keeperhold", "logon", "watchtitle", "watch", "install", "toolchains",
-			"ramroot", "ramsize", "recorddir", "recordfile", "revision", "lym"} {
+			"ramroot", "ramsize", "override", "least", "runsmb", "rootmb", "slots", "wslgb", "windowsreservemb", "meminfo",
+			"recorddir", "recordfile", "revision", "lym"} {
 			if placeholder := "{" + name + "}"; strings.Contains(windows, placeholder) || strings.Contains(logon, placeholder) {
 				t.Errorf("the Windows script or its logon command still holds the placeholder %s", placeholder)
 			}

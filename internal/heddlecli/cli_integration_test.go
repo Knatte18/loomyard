@@ -411,7 +411,8 @@ func TestHeddleCLI(t *testing.T) {
 				}
 			}},
 
-			{"RenderRefusesWhileTheBoltLockIsHeld", func(t *testing.T) {
+			{"RenderRefusesWhileTheBoltLockIsHeldOverAnUndecodableStore", func(t *testing.T) {
+				writeFile(t, storePath, "{")
 				boltLockPath, err := fabricengine.BoltLockPath(boltDir, fabriclayout.BoardWriteLockFile)
 				if err != nil {
 					t.Fatalf("BoltLockPath: %v", err)
@@ -430,6 +431,10 @@ func TestHeddleCLI(t *testing.T) {
 				}
 				if err := held.Release(); err != nil {
 					t.Fatalf("Release: %v", err)
+				}
+				// Later steps run over a hub with no store.
+				if err := os.Remove(storePath); err != nil {
+					t.Fatalf("Remove: %v", err)
 				}
 			}},
 

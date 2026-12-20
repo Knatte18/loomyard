@@ -161,6 +161,11 @@
 // The farm machine's setup mounts it for the farm user at every start of the distribution.
 // Once the server holds its lock, it keeps a tmpfs it finds mounted there as it is.
 // Where none is mounted it mounts one of its own, which only a server that may mount does, as a test's server does.
+// An own-user server mounts its root at the size the peer record and the machine's memory call for.
+// Before each weighing of a grant it reads that size anew and mounts the root again at it when it changed.
+// A size the root cannot take, such as one below what its files hold, is logged, and the root keeps its size.
+// The holds and refusals that name the root's free space name its size beside it,
+// and every queue report carries both, which `lym gate status` shows.
 // It holds a directory per peer, with that peer's runs, its hubs' tree stores and kept builds, and its caches:
 // every language's and the prebuilt binaries.
 // So no two peers share a cache, and a trim's bound covers the caches of all of them.
@@ -488,6 +493,9 @@
 // The file travels in results chunks ahead of the run's end frame.
 // The file is junit.xml in the run's temporary directory, outside its tree,
 // and a file that is missing, linked, of another kind than a regular file or larger sends nothing.
+// A result that names files the commands wrote in the tree sends them back in written chunks.
+// The farm reads them as the run's identity and sends at most farmwire.MaxWrittenBytes of them.
+// A file that is missing, linked, of another kind than a regular file or past that bound sends nothing.
 // A run that has no result gets an empty one: its tree was refused, its runner did not start or gave none,
 // or the run was cancelled.
 // A cancel, a lost connection or an overdue runner kills the runner, which is the init of its PID namespace.

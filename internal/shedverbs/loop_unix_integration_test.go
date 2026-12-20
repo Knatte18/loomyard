@@ -28,8 +28,33 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestLoopIntegration_ChildTreeDiesWithLoop(t *testing.T) {
+// TestLoopIntegration_ProcessTree runs the loop and its keeper over real processes.
+// It pins that no step tree outlives its loop and that every process exit is marked.
+func TestLoopIntegration_ProcessTree(t *testing.T) {
 	tiergate.Require(t, 1)
+	tests := []struct {
+		name     string
+		parallel bool
+		run      func(t *testing.T)
+	}{
+		{"a child tree dies with its loop", false, assertChildTreeDiesWithLoop},
+		{"a panic kills the in-flight step tree", false, assertPanicKillsTheInFlightStepTree},
+		{"a signalled child stays recorded in flight", true, assertSignalledChildStaysRecorded},
+		{"the keeper waits through a terminating signal", true, assertKeeperWaitsThroughASignal},
+		{"the process exits are marked in the loop log", true, assertProcessExitsAreMarked},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.parallel {
+				t.Parallel()
+			}
+			tt.run(t)
+		})
+	}
+}
+
+// assertChildTreeDiesWithLoop signals a loop whose step never ends, from outside lym and through a lym end.
+func assertChildTreeDiesWithLoop(t *testing.T) {
 	t.Run("a signal from outside lym stops the run as loop-exited", func(t *testing.T) {
 		dir, record := killWaiterOfStuckLoop(t)
 		if err := syscall.Kill(record.Loop.PID, syscall.SIGTERM); err != nil {
@@ -189,8 +214,7 @@ func (c groupChild) Quit() error             { return nil }
 func (c groupChild) Kill() error             { return nil }
 func (c groupChild) Record() proc.TreeRecord { return c.record }
 
-func TestLoopIntegration_PanicKillsTheInFlightStepTree(t *testing.T) {
-	tiergate.Require(t, 1)
+func assertPanicKillsTheInFlightStepTree(t *testing.T) {
 	sleeper := execkit.Command("sleep", "60")
 	sleeper.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := sleeper.Start(); err != nil {
@@ -223,9 +247,7 @@ func TestLoopIntegration_PanicKillsTheInFlightStepTree(t *testing.T) {
 }
 
 // A lym end signals the loop and its step child together, and the child can be reaped first.
-func TestLoopIntegration_ASignalledChildStaysRecordedInFlight(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
+func assertSignalledChildStaysRecorded(t *testing.T) {
 	tests := []struct {
 		name         string
 		script       string
@@ -277,9 +299,7 @@ func openLoopLog(t *testing.T, spec *Spec) *os.File {
 	return log
 }
 
-func TestLoopIntegration_KeeperWaitsThroughATerminatingSignal(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
+func assertKeeperWaitsThroughASignal(t *testing.T) {
 	spec := helperSpec(t.TempDir(), "/bin/sh")
 	log := openLoopLog(t, spec)
 	gate := filepath.Join(t.TempDir(), "gate")
@@ -320,9 +340,7 @@ func TestLoopIntegration_KeeperWaitsThroughATerminatingSignal(t *testing.T) {
 	}
 }
 
-func TestLoopIntegration_ProcessExitsAreMarked(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
+func assertProcessExitsAreMarked(t *testing.T) {
 	// spawnAndReap runs script as a keeper the waiter's spawn starts and reaps.
 	spawnAndReap := func(t *testing.T, spec *Spec, script string, wantCode, wantStarts int) {
 		exited, err := spawnLoop(context.Background(), spec, "loop-x", []string{"-c", script})

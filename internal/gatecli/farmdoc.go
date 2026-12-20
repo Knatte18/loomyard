@@ -218,6 +218,16 @@
 // A `vstest` tier asks for no TRX file and runs one invocation at most.
 // A `pytest`, `vitest` or `nextest` tier runs one invocation at most, and its JUnit XML file comes back from the farm.
 // A `nextest` run's request carries the tool config file that names that JUnit file, which the farm writes.
+// The files a farm run's commands write in its tree, new or changed and not ignored, come back to the worktree.
+// A run on this machine leaves them there too, and a stderr line names those whose content or executable bits changed.
+// A file the farm drops, such as one past `farmwire.MaxWrittenBytes`, goes in a stderr line that is a cause too.
+// So is a path through a `.git` entry, and one where the worktree holds something other than a regular file.
+// The line counts the files the run deleted and the entries it wrote that are no regular file.
+// A run whose written files the farm could not list gets a line of its own.
+// Each such line's way forward is `--host local`.
+// Bound: a farm run's write to a git-ignored path neither comes back nor is named.
+// That covers a tracked file that an ignore pattern matches.
+// A run on this machine leaves such a write in the worktree.
 // The tier must not set `gate.tiers.<tier>.memory_mb`, and a `shared_build` run of the build alone stays local.
 // The hub's `gate.scoper` names the language of its farm runs through its row of the language table:
 // Go, .NET, Python, TypeScript or Rust.

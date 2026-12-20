@@ -28,7 +28,6 @@ func TestCountAtRow(t *testing.T) {
 	failedKey := StopKey{CurrentProducer: "Build", HistoryLength: 1, State: "failed"}
 	blockedKey := StopKey{CurrentProducer: "Build", HistoryLength: 2, State: "blocked"}
 	awaitingKey := StopKey{CurrentProducer: "Build", HistoryLength: 2, State: "awaiting"}
-	runningKey := StopKey{CurrentProducer: "Build", HistoryLength: 1, State: "running"}
 	record := func(key StopKey, id string, class stopclass.Class, index *int, settler, action string) SettleRecord {
 		return SettleRecord{StopKey: key, StopID: id, Class: string(class), HistoryIndex: index, Settler: settler, Action: action, At: driveTestEpoch}
 	}
@@ -77,17 +76,6 @@ func TestCountAtRow(t *testing.T) {
 			wantHalts: 1,
 		},
 		{
-			name: "network waits count nothing",
-			records: []SettleRecord{
-				record(failedKey, "s-1", "", nil, shedrun.SettlerGoRule, shedrun.SettleRestep),
-				record(failedKey, "s-2", "", nil, shedrun.SettlerGoRule, shedrun.SettleRestep),
-			},
-		},
-		{
-			name:    "an interrupted-reinvoke re-step after a driver wake counts nothing",
-			records: []SettleRecord{record(runningKey, "s-1", "", nil, shedrun.SettlerGoRule, shedrun.SettleRestep)},
-		},
-		{
 			name:    "a pause counts nothing",
 			records: []SettleRecord{record(StopKey{CurrentProducer: "Build", HistoryLength: 1, State: "paused"}, "s-1", stopclass.ClassPause, nil, shedrun.SettlerParent, shedrun.SettleHandBack)},
 		},
@@ -99,7 +87,6 @@ func TestCountAtRow(t *testing.T) {
 				record(awaitingKey, "s-1", stopclass.ClassReviewEscalation, historyIndex(1), shedrun.SettlerArbiter, shedrun.SettleRestep),
 			},
 		},
-		{name: "an escalation the arbiter accepted counts nothing", history: []shedengine.HistoryEntry{plan, awaiting, {Producer: "Build", Outcome: shedengine.Done}}},
 		{
 			name:    "an escalation the arbiter handed on counts its Awaiting entry once",
 			history: []shedengine.HistoryEntry{plan, awaiting},
@@ -107,12 +94,6 @@ func TestCountAtRow(t *testing.T) {
 				record(awaitingKey, "s-1", stopclass.ClassReviewEscalation, historyIndex(1), shedrun.SettlerArbiter, shedrun.SettleSpawn),
 				record(awaitingKey, "s-1", stopclass.ClassReviewEscalation, historyIndex(1), shedrun.SettlerParent, shedrun.SettleHandBack),
 			},
-			wantHalts: 1,
-		},
-		{
-			name:      "a handed-on budget escalation counts its Awaiting entry once",
-			history:   []shedengine.HistoryEntry{plan, awaiting},
-			records:   []SettleRecord{record(awaitingKey, "s-1", stopclass.ClassBudgetEscalation, historyIndex(1), shedrun.SettlerParent, shedrun.SettleHandBack)},
 			wantHalts: 1,
 		},
 		{

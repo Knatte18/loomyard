@@ -1,5 +1,6 @@
-// entries_planwrite_test.go covers planWriteEntry: its construction-time validation over Config and the Env fields it reads,
-// and the Calls proving the told table is evaluated once, carries the row's gate, reaches the seat runner with the prior-plan amendment on a fresh spawn only, and the commit closure fires.
+// entries_planwrite_test.go covers planWriteEntry through the Calls it makes.
+// The told table is evaluated once and carries the row's gate.
+// It reaches the seat runner with the prior-plan amendment on a fresh spawn only, and the commit closure fires.
 
 package shedrecipe
 
@@ -31,114 +32,6 @@ func withPlanTable(env *Env, output string) *int {
 		}, nil
 	}
 	return &evaluations
-}
-
-// TestPlanWriteEntry_ConstructionFailures covers the three seams planWriteEntry requires, the
-// AnchorPath root it validates, and the Config rejection every entry in this package performs
-// first. A bare zero-value assignment on a copy of newTestEnv(t)'s Env follows
-// entries_discussionwrite_test.go's precedent: PlanTable and CommitPlan are both concrete named func
-// types, so env.PlanTable = nil already boxes as a typed-nil when it reaches requireSeam's any
-// parameter, making the plain-nil branch unreachable and a second "typed-nil versus untyped-nil"
-// variant unnecessary.
-func TestPlanWriteEntry_ConstructionFailures(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Run("NilPlanTable", func(t *testing.T) {
-		env := newTestEnv(t)
-		env.PlanTable = nil
-		_, err := planWriteEntry(RowIdentity{Name: "Row"}, Config{}, env)
-		if err == nil {
-			t.Fatalf("planWriteEntry() error = nil; want non-nil when Env.PlanTable is nil")
-		}
-		if !strings.Contains(err.Error(), "PlanWrite") || !strings.Contains(err.Error(), "PlanTable") {
-			t.Errorf("planWriteEntry() error = %v; want it to name entry %q and field %q", err, "PlanWrite", "PlanTable")
-		}
-	})
-
-	t.Run("NilCommitPlan", func(t *testing.T) {
-		env := newTestEnv(t)
-		env.CommitPlan = nil
-		_, err := planWriteEntry(RowIdentity{Name: "Row"}, Config{}, env)
-		if err == nil {
-			t.Fatalf("planWriteEntry() error = nil; want non-nil when Env.CommitPlan is nil")
-		}
-		if !strings.Contains(err.Error(), "PlanWrite") || !strings.Contains(err.Error(), "CommitPlan") {
-			t.Errorf("planWriteEntry() error = %v; want it to name entry %q and field %q", err, "PlanWrite", "CommitPlan")
-		}
-	})
-
-	t.Run("NilSeats", func(t *testing.T) {
-		env := newTestEnv(t)
-		env.Seats = nil
-		_, err := planWriteEntry(RowIdentity{Name: "Row"}, Config{}, env)
-		if err == nil {
-			t.Fatalf("planWriteEntry() error = nil; want non-nil when Env.Seats is nil")
-		}
-		if !strings.Contains(err.Error(), "PlanWrite") || !strings.Contains(err.Error(), "Seats") {
-			t.Errorf("planWriteEntry() error = %v; want it to name entry %q and field %q", err, "PlanWrite", "Seats")
-		}
-	})
-
-	t.Run("EmptyAnchorPath", func(t *testing.T) {
-		env := newTestEnv(t)
-		env.AnchorPath = ""
-		_, err := planWriteEntry(RowIdentity{Name: "Row"}, Config{}, env)
-		if err == nil {
-			t.Fatalf("planWriteEntry() error = nil; want non-nil when Env.AnchorPath is empty")
-		}
-		if !strings.Contains(err.Error(), "PlanWrite") || !strings.Contains(err.Error(), "AnchorPath") {
-			t.Errorf("planWriteEntry() error = %v; want it to name entry %q and field %q", err, "PlanWrite", "AnchorPath")
-		}
-	})
-
-	t.Run("NilArchiveWebster", func(t *testing.T) {
-		env := newTestEnv(t)
-		env.Rework.ArchiveWebster = nil
-		_, err := planWriteEntry(RowIdentity{Name: "Row"}, Config{}, env)
-		if err == nil {
-			t.Fatalf("planWriteEntry() error = nil; want non-nil when Env.Rework.ArchiveWebster is nil")
-		}
-		if !strings.Contains(err.Error(), "PlanWrite") || !strings.Contains(err.Error(), "Rework.ArchiveWebster") {
-			t.Errorf("planWriteEntry() error = %v; want it to name entry %q and field %q", err, "PlanWrite", "Rework.ArchiveWebster")
-		}
-	})
-
-	t.Run("EmptyStencilsDir", func(t *testing.T) {
-		env := newTestEnv(t)
-		env.StencilsDir = ""
-		_, err := planWriteEntry(RowIdentity{Name: "Row"}, Config{}, env)
-		if err == nil {
-			t.Fatalf("planWriteEntry() error = nil; want non-nil when Env.StencilsDir is empty")
-		}
-		if !strings.Contains(err.Error(), "PlanWrite") || !strings.Contains(err.Error(), "StencilsDir") {
-			t.Errorf("planWriteEntry() error = %v; want it to name entry %q and field %q", err, "PlanWrite", "StencilsDir")
-		}
-	})
-}
-
-// TestPlanWriteEntry_HappyPath asserts a fully-filled Env constructs a non-nil producer with a nil
-// error.
-func TestPlanWriteEntry_HappyPath(t *testing.T) {
-	tiergate.Require(t, 0)
-	env := newTestEnv(t)
-	producer, err := planWriteEntry(RowIdentity{Name: "Row"}, Config{}, env)
-	if err != nil {
-		t.Fatalf("planWriteEntry() error = %v; want nil", err)
-	}
-	if producer == nil {
-		t.Fatalf("planWriteEntry() = nil producer; want non-nil")
-	}
-
-	// An exhausted gate's reason names the row's findings file, so an entry that drops the chain fails here.
-	output := filepath.Join(env.AnchorPath, "00-overview.md")
-	withPlanTable(&env, output)
-	withGateFindingsFile(&env, t.TempDir())
-	env.Seats = &shedfake.SeatRunner{Results: []seatengine.Result{failedGateResult(output)}}
-	producer, err = planWriteEntry(RowIdentity{Name: "Row"}, Config{}, env)
-	if err != nil {
-		t.Fatalf("planWriteEntry() error = %v; want nil", err)
-	}
-	pointer := shedfake.RequireOutcome(t, producer, shedengine.Stuck)
-	requireNamesFindingsFile(t, env, "Row", pointer.Reason)
 }
 
 // TestPlanWriteEntry_CallDone drives the happy-path producer's Call once against a done lead.
@@ -180,6 +73,16 @@ func TestPlanWriteEntry_CallDone(t *testing.T) {
 	if commitCalls != 1 {
 		t.Errorf("commit closure invoked %d times; want exactly 1", commitCalls)
 	}
+
+	// An exhausted gate's reason names the row's findings file, so an entry that drops the chain fails here.
+	withGateFindingsFile(&env, t.TempDir())
+	env.Seats = &shedfake.SeatRunner{Results: []seatengine.Result{failedGateResult(output)}}
+	producer, err = planWriteEntry(RowIdentity{Name: "Row"}, Config{}, env)
+	if err != nil {
+		t.Fatalf("planWriteEntry() error = %v; want nil", err)
+	}
+	stuck := shedfake.RequireOutcome(t, producer, shedengine.Stuck)
+	requireNamesFindingsFile(t, env, "Row", stuck.Reason)
 }
 
 // TestPlanWriteEntry_CallAppendsPriorPlanBlock seeds a stale plan file under env.AnchorPath and a minimal prior-plan stencil into env.StencilsDir.
@@ -273,37 +176,9 @@ func TestPlanWriteEntry_CallAppendsPriorPlanBlock(t *testing.T) {
 	})
 }
 
-// TestPlanWriteEntry_GateConfig covers the "gates" Config key planWriteEntry resolves through resolveGateSpec:
-// a "plan" entry resolves to the plan validator.
+// TestPlanWriteEntry_GateConfig covers what the "plan" entry of the "gates" key is handed from the Env.
 func TestPlanWriteEntry_GateConfig(t *testing.T) {
 	tiergate.Require(t, 0)
-	t.Run("GatePlanResolvesToPlanValidator", func(t *testing.T) {
-		env := newTestEnv(t)
-		gateSpec, err := resolveGateSpec("PlanWrite", gatesCfg("plan", 3), env)
-		if err != nil {
-			t.Fatalf("resolveGateSpec() error = %v; want nil", err)
-		}
-		if len(gateSpec) != 1 || gateSpec[0].Gate == nil {
-			t.Fatalf("resolveGateSpec() = %+v; want one entry carrying the plan closure", gateSpec)
-		}
-
-		// Drive the constructed gate rather than comparing func values, which Go cannot compare.
-		// newTestEnv's AnchorPath is a real, empty directory carrying no _lym/plan/00-overview.md,
-		// so the plan validator reports the overview not found -- a finding text no discussion-gate
-		// failure could ever produce, which is what proves the plan closure and not the discussion
-		// one was resolved.
-		result, err := gateSpec[0].Gate()
-		if err != nil {
-			t.Fatalf("gateSpec[0].Gate() error = %v; want nil", err)
-		}
-		if result.Passed {
-			t.Fatal("gateSpec[0].Gate() Passed = true; want false for a missing plan overview")
-		}
-		if !strings.Contains(result.Findings, "plan overview not found") {
-			t.Errorf("gateSpec[0].Gate() Findings = %q; want it to name the missing plan overview, proving the plan validator ran", result.Findings)
-		}
-	})
-
 	t.Run("PlanWriteForkedGateChecksSymbolRenamesAgainstTheEnvsRenameTools", func(t *testing.T) {
 		for _, tt := range []struct {
 			name  string

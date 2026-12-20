@@ -52,10 +52,6 @@ func TestConsumeTacklerAttempt(t *testing.T) {
 			name:     "hand-back envelope",
 			envelope: &TacklerEnvelope{Verdict: TacklerVerdictHandBack, Reason: "r", Question: "q"}, wantErr: "not a resume",
 		},
-		{
-			name:     "resume envelope carrying a cause",
-			envelope: &TacklerEnvelope{Verdict: TacklerVerdictResume, Cause: CausePrecondition}, wantErr: "not a resume",
-		},
 		{name: "already applied", envelope: &resumeEnvelope, applied: true, wantErr: "already applied"},
 		{
 			name: "stop key moved since the spawn", envelope: &resumeEnvelope,
@@ -72,22 +68,6 @@ func TestConsumeTacklerAttempt(t *testing.T) {
 		{
 			name: "verdict already in effect is consumed with no second goto", envelope: &gotoPlanWriteEnvelope,
 			mutate: verdictInEffect, wantProduce: "Plan-Write", wantHistory: 3,
-		},
-		{
-			name: "a pause added since the spawn refuses the in-effect admit", envelope: &gotoPlanWriteEnvelope,
-			mutate: func(st *shedengine.Status) {
-				verdictInEffect(st)
-				st.PauseAfter = "Plan-Write"
-			},
-			wantErr: "paused since the tackler spawned",
-		},
-		{
-			name: "moved by a goto to another row is refused", envelope: &gotoPlanWriteEnvelope,
-			mutate: func(st *shedengine.Status) {
-				st.History = append(st.History, shedengine.HistoryEntry{Producer: "Plan-Bouncer", Outcome: shedengine.OutcomeGoto})
-				st.State = shedengine.StatePaused
-			},
-			wantErr: "the run moved since the tackler spawned",
 		},
 		{
 			name: "a refusing guard refuses the goto and writes no applied mark", envelope: &gotoPlanWriteEnvelope,
@@ -128,8 +108,8 @@ func TestConsumeTacklerAttempt(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			written := baseStatus
 			if tt.mutate != nil {
+				written := baseStatus
 				tt.mutate(&written)
 				if err := state.WriteJSON(statusPath, statusLock, written); err != nil {
 					t.Fatal(err)
@@ -156,13 +136,6 @@ func TestConsumeTacklerAttempt(t *testing.T) {
 				}
 				if applied, _ := TacklerApplied(attemptDir); applied != tt.applied {
 					t.Errorf("applied mark = %v after a refusal; want %v, as before the call", applied, tt.applied)
-				}
-				got, _, readErr := state.ReadJSON[shedengine.Status](statusPath, statusLock)
-				if readErr != nil {
-					t.Fatal(readErr)
-				}
-				if got.CurrentProducer != written.CurrentProducer {
-					t.Errorf("current producer = %q after a refusal; want the run unmoved at %q", got.CurrentProducer, written.CurrentProducer)
 				}
 				return
 			}

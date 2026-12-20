@@ -1480,7 +1480,8 @@ User-facing modules each get one `lym <module>` namespace:
   ✅ Implemented.
   See the `internal/gatecli` package documentation.
 - **quarry** — the planner's only source of glyph spellings:
-  read-only repository queries over the current worktree's own glyph alphabet, each delegating to a `planglyph` wrapper and emitting quarry's own rendering verbatim, with no repository-path flag on any of them (`internal/quarrycli`; `lym quarry toc|glyphs|resolve|expand`).
+  read-only repository queries over the current worktree's own glyph alphabet, plus one verb that writes (`internal/quarrycli`; `lym quarry toc|glyphs|resolve|expand|move`).
+  Each query delegates to a `planglyph` wrapper and emits quarry's own rendering verbatim, with no repository-path flag on any of them.
   Beside these queries, the internal `lym quarry probe` checks that the binary parses a source file it carries and prints the build's commit;
   an install runs it on a new `lym`.
   `toc` answers a table-of-contents query for a path;
@@ -1488,11 +1489,15 @@ User-facing modules each get one `lym <module>` namespace:
   `resolve` checks that one or more copied spellings, given positionally in one call, name something real, answering each glyph separately:
   it prints every answer and exits non-zero when any glyph is negative;
   `expand` reports a type glyph's own head plus every member whose owner chain begins with it.
+  `lym quarry move` is no query:
+  it moves a declaration, named by glyph, or a `path:start-end` line span to another file or within one, byte for byte,
+  so an agent whose shell edits are refused never retypes a block to move it;
+  the pure line splicing lives in `internal/linemove`.
   `delta` and `name` are absent:
   both are pipeline-internal,
   and `name` in an agent's hands is a glyph-spelling machine, the one thing the copied-verbatim rule exists to prevent.
   `quarrycli` is a named CLI/Cobra Invariant package-naming deviation:
-  it imports `internal/planglyph`, not a `quarryengine`.
+  it imports `internal/planglyph` and `internal/linemove`, not a `quarryengine`.
   ✅ Implemented.
 - **discussionparser** (`internal/discussionparser`) — the sole reader of `_lym/discussion/`'s on-disk format;
   it reads the decision record's required sections, the support log's existence and the relevant list's format.

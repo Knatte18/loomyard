@@ -66,6 +66,9 @@ Each clause below names what holds it.
   Under the SSH transport the farm dials a port on its own loopback,
   which the reverse forward of the SSH session the hub's listener keeps carries to the listener.
 - Which of the caller's files travel: held by review alone; no test enforces it.
+- What travels back: the run's output, its result, its JUnit file and the files its commands wrote in the tree.
+  The caller copies those files into its worktree through an `os.Root` of it, so no write leaves the worktree;
+  held by review alone.
 
 ## Tented gate calls
 

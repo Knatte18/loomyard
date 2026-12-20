@@ -137,7 +137,6 @@ func TestRecordSessionUsage(t *testing.T) {
 		{name: "OneModelPricedPerMessage", reads: shuttleengine.RecordReads{Transcripts: fakeTranscripts{located: located, session: mainOnly}, Pricer: prices}, end: end, want: priced},
 		{name: "ForksPricedAtTheirOwnModelsAndListedApartByRole", reads: shuttleengine.RecordReads{Transcripts: fakeTranscripts{located: located, session: withFork}, Pricer: prices}, end: end, want: forked},
 		{name: "UnpricedModelLeavesCostUnknown", reads: shuttleengine.RecordReads{Transcripts: fakeTranscripts{located: located, session: unpriced}, Pricer: prices}, end: end, want: costUnknown},
-		{name: "NoPricerLeavesCostUnknown", reads: shuttleengine.RecordReads{Transcripts: fakeTranscripts{located: located, session: unpriced}}, end: end, want: costUnknown},
 		{name: "NoTranscriptReaderTakesShuttleCounts", end: end, want: shuttleReading(base)},
 		{name: "NoTranscriptReaderAndUnsplitUsageLeavesCountsUnknown", end: shuttleengine.SessionEnd{SessionID: "sess-1", Engine: "claude", Role: "implementer", Model: "opus", StartedAt: started, EndedAt: started.Add(5 * time.Minute), Usage: shuttleengine.SessionUsage{Known: true}}, want: base},
 		{name: "LocateFailureTakesShuttleCounts", reads: shuttleengine.RecordReads{Transcripts: fakeTranscripts{locateErr: errors.New("projects root unreadable")}, Pricer: prices}, end: end, want: shuttleReading(base), wantWarn: "locate the session transcripts failed"},

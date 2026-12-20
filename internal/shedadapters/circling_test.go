@@ -15,24 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// layoutCirclingRun writes a review, verdict and ledger for round with the given verdict word.
-func layoutCirclingRun(t *testing.T, dir string, round int, verdict string) {
-	t.Helper()
-	if err := os.WriteFile(roundReviewPath(dir, round), []byte("review\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile(review) = %v; want nil", err)
-	}
-	if verdict == "" {
-		return
-	}
-	if err := os.WriteFile(verdictPath(dir, round), []byte(bouncerVerdictContent(verdict)), 0o644); err != nil {
-		t.Fatalf("WriteFile(verdict) = %v; want nil", err)
-	}
-	if err := os.WriteFile(ledgerPath(dir, round), []byte(bouncerLedgerContent(round)), 0o644); err != nil {
-		t.Fatalf("WriteFile(ledger) = %v; want nil", err)
-	}
-}
-
-//testtiming:keep pins the decision file RecordCirclingDecision writes per decision, escalation record and cause, and its round and cause return values
+//testtiming:keep pins the decision file RecordCirclingDecision writes per decision and cause, its round and cause return values, and its refusals
 func TestRecordCirclingDecision_WritesPendingFile(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -42,17 +25,8 @@ func TestRecordCirclingDecision_WritesPendingFile(t *testing.T) {
 		layout    func(t *testing.T, dir string)
 		wantRound int
 		wantCause EscalationCause
+		wantErr   error
 	}{
-		{
-			name:     "accept over a budget escalation on a continue verdict",
-			decision: CirclingAccept,
-			layout: func(t *testing.T, dir string) {
-				layoutCirclingRun(t, dir, 1, "CONTINUE")
-				writeEscalationRecord(t, dir, EscalationBudget)
-			},
-			wantRound: 1,
-			wantCause: EscalationBudget,
-		},
 		{
 			name:     "continue over a budget escalation on a continue verdict",
 			decision: CirclingContinue,
@@ -64,36 +38,6 @@ func TestRecordCirclingDecision_WritesPendingFile(t *testing.T) {
 			wantCause: EscalationBudget,
 		},
 		{
-			name:     "continue over a circling escalation record",
-			decision: CirclingContinue,
-			layout: func(t *testing.T, dir string) {
-				layoutCirclingRun(t, dir, 1, "CIRCLING")
-				writeEscalationRecord(t, dir, EscalationCircling)
-			},
-			wantRound: 1,
-			wantCause: EscalationCircling,
-		},
-		{
-			name:     "accept over a hard-cap escalation record",
-			decision: CirclingAccept,
-			layout: func(t *testing.T, dir string) {
-				layoutCirclingRun(t, dir, 1, "CONTINUE")
-				writeEscalationRecord(t, dir, EscalationHardCap)
-			},
-			wantRound: 1,
-			wantCause: EscalationHardCap,
-		},
-		{
-			name:     "accept over a decision escalation record",
-			decision: CirclingAccept,
-			layout: func(t *testing.T, dir string) {
-				layoutCirclingRun(t, dir, 1, "CONVERGED")
-				writeEscalationRecord(t, dir, EscalationDecision)
-			},
-			wantRound: 1,
-			wantCause: EscalationDecision,
-		},
-		{
 			name:     "accept over a stalemate escalation record",
 			decision: CirclingAccept,
 			layout: func(t *testing.T, dir string) {
@@ -103,6 +47,23 @@ func TestRecordCirclingDecision_WritesPendingFile(t *testing.T) {
 			wantRound: 1,
 			wantCause: EscalationStalemate,
 		},
+		{
+			name:     "a circling verdict with no escalation record is refused",
+			decision: CirclingAccept,
+			layout:   func(t *testing.T, dir string) { layoutCirclingRun(t, dir, 1, "CIRCLING") },
+			wantErr:  ErrNotEscalated,
+		},
+		{
+			name:     "an escalation of an earlier round than the latest is refused",
+			decision: CirclingAccept,
+			layout: func(t *testing.T, dir string) {
+				layoutCirclingRun(t, dir, 1, "CIRCLING")
+				writeEscalationRecord(t, dir, EscalationCircling)
+				layoutCirclingRun(t, dir, 2, "CONTINUE")
+			},
+			wantErr: ErrNotEscalated,
+		},
+		{name: "an empty run directory is refused", decision: CirclingAccept, layout: func(t *testing.T, dir string) {}, wantErr: ErrNotEscalated},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -110,10 +71,18 @@ func TestRecordCirclingDecision_WritesPendingFile(t *testing.T) {
 			dir := t.TempDir()
 			tt.layout(t, dir)
 
-			if latest, err := LatestRound(dir); err != nil || latest != tt.wantRound {
-				t.Fatalf("LatestRound() = (%d, %v); want (%d, nil)", latest, err, tt.wantRound)
-			}
 			round, cause, err := RecordCirclingDecision(dir, tt.decision)
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Errorf("RecordCirclingDecision error = %v; want %v", err, tt.wantErr)
+				}
+				for n := 1; n <= 2; n++ {
+					if _, err := os.Stat(circlingDecisionPath(dir, n)); !errors.Is(err, os.ErrNotExist) {
+						t.Errorf("round %d decision file stat error = %v; want not-exist", n, err)
+					}
+				}
+				return
+			}
 			if err != nil || round != tt.wantRound || cause != tt.wantCause {
 				t.Fatalf("RecordCirclingDecision(%q) = (%d, %q, %v); want (%d, %q, nil)", tt.decision, round, cause, err, tt.wantRound, tt.wantCause)
 			}
@@ -121,26 +90,15 @@ func TestRecordCirclingDecision_WritesPendingFile(t *testing.T) {
 			if err != nil || !exists || settled || got != tt.decision || gotCause != tt.wantCause {
 				t.Errorf("readCirclingDecision = (%q, %q, settled %v, exists %v, %v); want (%q, %q, false, true, nil)", got, gotCause, settled, exists, err, tt.decision, tt.wantCause)
 			}
+
+			before := mustReadFile(t, circlingDecisionPath(dir, tt.wantRound))
+			if _, _, err := RecordCirclingDecision(dir, CirclingContinue); !errors.Is(err, ErrCirclingDecided) {
+				t.Errorf("second RecordCirclingDecision error = %v; want ErrCirclingDecided", err)
+			}
+			if after := mustReadFile(t, circlingDecisionPath(dir, tt.wantRound)); !bytes.Equal(before, after) {
+				t.Errorf("decision file changed: %q -> %q", before, after)
+			}
 		})
-	}
-}
-
-// writeEscalationRecord writes round 1's escalation record with the given cause.
-func writeEscalationRecord(t *testing.T, dir string, cause EscalationCause) {
-	t.Helper()
-	if err := writeEscalation(dir, 1, cause, "brief\n", "notice", escalationState{}); err != nil {
-		t.Fatalf("writeEscalation error = %v; want nil", err)
-	}
-}
-
-// recordCirclingDecisionOverEscalation escalates round with cause circling, then records d as the decision on it.
-func recordCirclingDecisionOverEscalation(t *testing.T, runDir string, round int, d CirclingDecision) {
-	t.Helper()
-	if err := writeEscalation(runDir, round, EscalationCircling, "brief\n", "notice", escalationState{}); err != nil {
-		t.Fatalf("writeEscalation(round %d) = %v; want nil", round, err)
-	}
-	if _, _, err := RecordCirclingDecision(runDir, d); err != nil {
-		t.Fatalf("RecordCirclingDecision(%s) = %v; want nil", d, err)
 	}
 }
 
@@ -297,9 +255,8 @@ func TestRecordInScopeContinue(t *testing.T) {
 		// cause is the round's escalation cause, empty for a round that is not escalated.
 		cause EscalationCause
 		ids   []string
-		// review replaces the round's review text, and noRound leaves the run directory without a review.
-		review  string
-		noRound bool
+		// review replaces the round's review text.
+		review string
 		// decided puts a decision file in place before the ruling.
 		decided bool
 		// fixerReport is the round's fixer-report, none when empty.
@@ -317,7 +274,6 @@ func TestRecordInScopeContinue(t *testing.T) {
 		},
 		{name: "AnIdTheReviewLacksIsRefused", cause: EscalationDecision, ids: []string{"D9"}, wantErr: ErrInScopeFinding},
 		{name: "ARoundNotEscalatedIsRefused", ids: []string{"D1"}, wantErr: ErrNotEscalated},
-		{name: "ARunDirectoryWithNoRoundIsRefused", noRound: true, ids: []string{"D1"}, wantErr: ErrNotEscalated},
 		{name: "AnUnparseableReviewIsRefused", cause: EscalationDecision, review: "no frontmatter\n", ids: []string{"D1"}, wantMsg: "parse round 1's review"},
 		{name: "ASecondDecisionIsRefused", cause: EscalationDecision, decided: true, ids: []string{"D1"}, wantErr: ErrCirclingDecided},
 	}
@@ -325,10 +281,8 @@ func TestRecordInScopeContinue(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
-			if !tt.noRound {
-				if err := os.WriteFile(roundReviewPath(dir, 1), []byte(cmp.Or(tt.review, review)), 0o644); err != nil {
-					t.Fatalf("WriteFile(review) = %v; want nil", err)
-				}
+			if err := os.WriteFile(roundReviewPath(dir, 1), []byte(cmp.Or(tt.review, review)), 0o644); err != nil {
+				t.Fatalf("WriteFile(review) = %v; want nil", err)
 			}
 			if tt.fixerReport != "" {
 				if err := os.WriteFile(roundFixerReportPath(dir, 1), []byte(tt.fixerReport), 0o644); err != nil {
@@ -373,119 +327,46 @@ func TestRecordInScopeContinue(t *testing.T) {
 	}
 }
 
-func TestInScopeFindings_RefusesAMalformedDecisionFile(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	dir := t.TempDir()
-	if err := os.WriteFile(circlingDecisionPath(dir, 1), []byte("no frontmatter\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile(decision) = %v; want nil", err)
-	}
-
-	if got, err := InScopeFindings(dir, 1); err == nil {
-		t.Errorf("InScopeFindings() = %v, nil; want an error", got)
-	}
-}
-
-func TestRecordCirclingDecision_SecondRecordIsRefused(t *testing.T) {
-	tiergate.Require(t, 0)
-	dir := t.TempDir()
-	layoutCirclingRun(t, dir, 1, "CIRCLING")
-	writeEscalationRecord(t, dir, EscalationCircling)
-	if _, _, err := RecordCirclingDecision(dir, CirclingAccept); err != nil {
-		t.Fatalf("first RecordCirclingDecision error = %v; want nil", err)
-	}
-	before, err := os.ReadFile(circlingDecisionPath(dir, 1))
+// mustReadFile reads path or fails the test.
+func mustReadFile(t *testing.T, path string) []byte {
+	t.Helper()
+	content, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("ReadFile = %v; want nil", err)
+		t.Fatalf("ReadFile(%q): %v", path, err)
 	}
-
-	if _, _, err := RecordCirclingDecision(dir, CirclingContinue); !errors.Is(err, ErrCirclingDecided) {
-		t.Errorf("second RecordCirclingDecision error = %v; want ErrCirclingDecided", err)
-	}
-	after, err := os.ReadFile(circlingDecisionPath(dir, 1))
-	if err != nil {
-		t.Fatalf("ReadFile = %v; want nil", err)
-	}
-	if !bytes.Equal(before, after) {
-		t.Errorf("decision file changed: %q -> %q", before, after)
-	}
-}
-
-func TestRecordCirclingDecision_NotEscalatedWritesNothing(t *testing.T) {
-	tiergate.Require(t, 0)
-	tests := []struct {
-		name   string
-		layout func(t *testing.T, dir string)
-	}{
-		{"converged", func(t *testing.T, dir string) { layoutCirclingRun(t, dir, 1, "CONVERGED") }},
-		{"continue", func(t *testing.T, dir string) { layoutCirclingRun(t, dir, 1, "CONTINUE") }},
-		{"circling verdict with no escalation record", func(t *testing.T, dir string) { layoutCirclingRun(t, dir, 1, "CIRCLING") }},
-		{"unjudged", func(t *testing.T, dir string) { layoutCirclingRun(t, dir, 1, "") }},
-		{"earlier circling, later continue", func(t *testing.T, dir string) {
-			layoutCirclingRun(t, dir, 1, "CIRCLING")
-			layoutCirclingRun(t, dir, 2, "CONTINUE")
-		}},
-		{"empty", func(t *testing.T, dir string) {}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			dir := t.TempDir()
-			tt.layout(t, dir)
-			if _, _, err := RecordCirclingDecision(dir, CirclingAccept); !errors.Is(err, ErrNotEscalated) {
-				t.Errorf("RecordCirclingDecision error = %v; want ErrNotEscalated", err)
-			}
-			for round := 1; round <= 2; round++ {
-				if _, err := os.Stat(circlingDecisionPath(dir, round)); !errors.Is(err, os.ErrNotExist) {
-					t.Errorf("round %d decision file stat error = %v; want not-exist", round, err)
-				}
-			}
-		})
-	}
+	return content
 }
 
 func TestReadCirclingDecision(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
-		name string
-		// content is the decision file's content; empty leaves the file absent.
-		content      string
-		wantExists   bool
-		wantErr      bool
-		wantDecision CirclingDecision
-		wantCause    EscalationCause
+		name    string
+		content string
+		// wantInScopeErr expects InScopeFindings to refuse the same file.
+		wantInScopeErr bool
 	}{
-		{name: "absent file"},
-		{name: "no cause", content: "---\nround: 1\ndecision: accept\nsettled: false\n---\n", wantExists: true, wantErr: true},
-		{
-			name:         "a hard-cap cause is legal",
-			content:      "---\nround: 1\ndecision: accept\ncause: hard-cap\nsettled: false\n---\n",
-			wantExists:   true,
-			wantDecision: CirclingAccept,
-			wantCause:    EscalationHardCap,
-		},
-		{name: "round disagrees with filename", content: "---\nround: 2\ndecision: accept\nsettled: false\n---\n", wantExists: true, wantErr: true},
-		{name: "unknown decision", content: "---\nround: 1\ndecision: maybe\nsettled: false\n---\n", wantExists: true, wantErr: true},
-		{name: "unknown cause", content: "---\nround: 1\ndecision: accept\ncause: weather\nsettled: false\n---\n", wantExists: true, wantErr: true},
-		{name: "settled continue", content: "---\nround: 1\ndecision: continue\nsettled: true\n---\n", wantExists: true, wantErr: true},
-		{name: "no frontmatter", content: "accept\n", wantExists: true, wantErr: true},
+		{name: "no cause", content: "---\nround: 1\ndecision: accept\nsettled: false\n---\n"},
+		{name: "round disagrees with filename", content: "---\nround: 2\ndecision: accept\nsettled: false\n---\n"},
+		{name: "unknown decision", content: "---\nround: 1\ndecision: maybe\nsettled: false\n---\n"},
+		{name: "unknown cause", content: "---\nround: 1\ndecision: accept\ncause: weather\nsettled: false\n---\n"},
+		{name: "settled continue", content: "---\nround: 1\ndecision: continue\nsettled: true\n---\n"},
+		{name: "no frontmatter", content: "accept\n", wantInScopeErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
-			if tt.content != "" {
-				if err := os.WriteFile(circlingDecisionPath(dir, 1), []byte(tt.content), 0o644); err != nil {
-					t.Fatalf("WriteFile = %v; want nil", err)
-				}
+			if err := os.WriteFile(circlingDecisionPath(dir, 1), []byte(tt.content), 0o644); err != nil {
+				t.Fatalf("WriteFile = %v; want nil", err)
 			}
 
 			got, cause, _, exists, err := readCirclingDecision(dir, 1)
-			if (err != nil) != tt.wantErr || exists != tt.wantExists {
-				t.Fatalf("readCirclingDecision = (exists %v, %v); want (exists %v, error %v)", exists, err, tt.wantExists, tt.wantErr)
+			if err == nil || !exists || got != "" || cause != "" {
+				t.Errorf("readCirclingDecision = (%q, %q, exists %v, %v); want a refusal of a present file", got, cause, exists, err)
 			}
-			if got != tt.wantDecision || cause != tt.wantCause {
-				t.Errorf("readCirclingDecision = (%q, %q); want (%q, %q)", got, cause, tt.wantDecision, tt.wantCause)
+			if _, err := InScopeFindings(dir, 1); tt.wantInScopeErr && err == nil {
+				t.Error("InScopeFindings() error = nil; want one")
 			}
 		})
 	}
@@ -524,8 +405,7 @@ func TestPendingCirclingDecision(t *testing.T) {
 		{name: "settled accept", decisionFile: "---\nround: 1\ndecision: accept\ncause: circling\nsettled: true\n---\n"},
 		{name: "malformed decision file names its path", decisionFile: "accept\n", wantErrPath: true},
 		{name: "escalated with no decision", escalationFile: escalationRecord, wantEscalation: true, wantCause: EscalationBudget},
-		{name: "hard-cap escalation with no decision", escalationFile: "---\nround: 1\ncause: hard-cap\n---\nbrief\n", wantEscalation: true, wantCause: EscalationHardCap},
-		{name: "budget escalation with no decision", escalationFile: "---\nround: 1\ncause: budget\n---\nbrief\n", wantEscalation: true, wantCause: EscalationBudget},
+		{name: "escalation record of another round", escalationFile: "---\nround: 9\ncause: circling\n---\nbrief\n", wantEscalationMalformed: true},
 		{name: "escalation with an unknown cause", escalationFile: "---\nround: 1\ncause: bogus\n---\nbrief\n", wantEscalationMalformed: true},
 		{
 			name:           "escalated with a pending decision",

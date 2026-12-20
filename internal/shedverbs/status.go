@@ -49,11 +49,6 @@ func ensureStatusLockDir(prefix, statusLockPath string) error {
 // RenderStatusLine composes st into exactly one line: the told label, then the state, then " | now
 // " and the activity's now field, then " | last " and the last field only when it is non-empty,
 // then " | wait " and the wait field only when it is non-empty.
-//
-// For label "loom" this renders byte-identically to internal/loomcli's own existing unexported
-// renderStatusLine, whose format is "loom %s | now %s" plus the two optional tails -- loomcli's own
-// step_test.go and status_test.go pin that exact rendering, and batch 4 retargets those tables onto
-// this function rather than deleting them.
 func RenderStatusLine(label string, st shedengine.Status) string {
 	line := fmt.Sprintf("%s %s | now %s", label, st.State, st.Activity.Now)
 	if st.Activity.Last != "" {

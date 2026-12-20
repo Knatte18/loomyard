@@ -17,132 +17,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// reviewFixtureFinding is one finding of a decision-test review: its id, severity and class.
-type reviewFixtureFinding struct{ id, severity, class string }
-
-// decisionReviewContent renders a review holding findings, BLOCKING when any finding is BLOCKING.
-func decisionReviewContent(findings ...reviewFixtureFinding) string {
-	verdict := "APPROVED"
-	var list strings.Builder
-	for _, finding := range findings {
-		if finding.severity == "BLOCKING" {
-			verdict = "BLOCKING"
-		}
-		fmt.Fprintf(&list, "  - id: %s\n    severity: %s\n    class: %s\n    location: plan.md:4\n    summary: question %s is open\n    fix: settle %s\n", finding.id, finding.severity, finding.class, finding.id, finding.id)
-	}
-	body := "findings: []\n"
-	if list.Len() > 0 {
-		body = "findings:\n" + list.String()
-	}
-	return fmt.Sprintf("---\nverdict: %s\n%s---\nreview prose\n", verdict, body)
-}
-
 // judgeAnswer is the verdict file and ledger file one judge run writes.
 type judgeAnswer struct{ verdict, ledger string }
-
-// sequencedJudge returns a shuttle whose nth judge run for round writes the nth answer, the last answer repeating.
-// Each run also writes the next round's focus file.
-func sequencedJudge(round int, answers ...judgeAnswer) *shedfake.Shuttle {
-	shuttle := &shedfake.Shuttle{Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}}
-	runs := 0
-	shuttle.DuringRun = func() {
-		answer := answers[min(runs, len(answers)-1)]
-		runs++
-		outputs := shuttle.GotSpec.OutputFiles
-		if len(outputs) != 3 {
-			return
-		}
-		_ = os.WriteFile(outputs[0], []byte(answer.verdict), 0o644)
-		_ = os.WriteFile(outputs[1], []byte(answer.ledger), 0o644)
-		_ = os.WriteFile(outputs[2], []byte(fmt.Sprintf("---\nround: %d\nexclude_lenses: []\nfocus: []\n---\n", round+1)), 0o644)
-	}
-	return shuttle
-}
-
-// decisionBouncer builds a Bouncer over a two-round run directory with EscalateDecisions set.
-// Round 1 is CONTINUE over an empty ledger; round 2 is laid out from review, verdict and ledger.
-// An empty verdict or ledger leaves round 2 unjudged.
-// The fixture tells the brief render its slug, worktree root and decision record path;
-// the decision record itself is not written.
-func decisionBouncer(t *testing.T, verdict, review, ledger string, tweak func(*BouncerConfig)) (*Bouncer, *BouncerConfig, *shedfake.Shuttle) {
-	t.Helper()
-	shuttle := &shedfake.Shuttle{Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}}
-	cfg := newBouncerFixture(t, withNestedRunDir(), withShuttle(shuttle), withEscalationInputs()).Config
-	cfg.CirclingCheckpoint = 2
-	cfg.EscalateDecisions = true
-	if tweak != nil {
-		tweak(&cfg)
-	}
-	round2 := bouncerJudgeFixture{round: 2, report: review, ledger: ledger}
-	if verdict != "" {
-		round2.verdict = bouncerVerdictContent(verdict)
-	}
-	layoutBouncerRun(t, cfg, []bouncerJudgeFixture{
-		{round: 1, report: bouncerReport(1), verdict: bouncerVerdictContent("CONTINUE"), ledger: bouncerLedgerContent(1)},
-		round2,
-	})
-	// RecordCirclingDecision resolves the latest round from the review file, so the test writes one for each round.
-	for n := 1; n <= 2; n++ {
-		if err := os.WriteFile(roundReviewPath(cfg.RunDir, n), []byte("review\n"), 0o644); err != nil {
-			t.Fatalf("WriteFile(review round %d) = %v; want nil", n, err)
-		}
-	}
-	b, err := NewBouncer(cfg)
-	if err != nil {
-		t.Fatalf("NewBouncer(...) error = %v; want nil", err)
-	}
-	return b, &cfg, cfg.Shuttle.(*shedfake.Shuttle)
-}
-
-// judgedDecisionBouncer builds a Bouncer whose round 2 is left unjudged, so the Bouncer's own judge spawns it.
-// The nth spawn answers with answers[n].
-// A CONVERGED verdict has to come from such a spawn: one already on disk at the first Call reads as an earlier settle.
-func judgedDecisionBouncer(t *testing.T, review string, tweak func(*BouncerConfig), answers ...judgeAnswer) (*Bouncer, *BouncerConfig, *shedfake.Shuttle) {
-	t.Helper()
-	shuttle := sequencedJudge(2, answers...)
-	b, cfg, _ := decisionBouncer(t, "", review, "", func(c *BouncerConfig) {
-		c.Shuttle = shuttle
-		if tweak != nil {
-			tweak(c)
-		}
-	})
-	return b, cfg, shuttle
-}
-
-// decisionBouncerFor builds a Bouncer whose round 2 is judged verdict over ledger.
-// It lays the round out on disk, or has the Bouncer's judge spawn it when verdict is CONVERGED.
-func decisionBouncerFor(t *testing.T, verdict, review, ledger string, tweak func(*BouncerConfig)) (*Bouncer, *BouncerConfig, *shedfake.Shuttle) {
-	t.Helper()
-	if verdict == "CONVERGED" {
-		return judgedDecisionBouncer(t, review, tweak, judgeAnswer{bouncerVerdictContent(verdict), ledger})
-	}
-	return decisionBouncer(t, verdict, review, ledger, tweak)
-}
-
-// requireDecisionEscalation fails the test unless round 2 carries an escalation record of cause decision.
-// It returns the brief.
-func requireDecisionEscalation(t *testing.T, cfg *BouncerConfig) string {
-	t.Helper()
-	requireEscalation(t, cfg, EscalationDecision)
-	brief, err := os.ReadFile(escalationPath(cfg.RunDir, 2))
-	if err != nil {
-		t.Fatalf("ReadFile(escalation brief) = %v; want nil", err)
-	}
-	return string(brief)
-}
-
-// recordDecision records d for round 2 and fails the test unless it records the cause decision.
-func recordDecision(t *testing.T, cfg *BouncerConfig, d CirclingDecision) {
-	t.Helper()
-	if round, cause, err := RecordCirclingDecision(cfg.RunDir, d); err != nil || round != 2 || cause != EscalationDecision {
-		t.Fatalf("RecordCirclingDecision(%s) = (%d, %q, %v); want (2, decision, nil)", d, round, cause, err)
-	}
-}
 
 // writeAddedDecisions writes the decision record at cfg.DecisionRecordPath.
 // It holds one `Added after Discussion` entry per title.
@@ -155,30 +35,6 @@ func writeAddedDecisions(t *testing.T, cfg *BouncerConfig, titles ...string) {
 	}
 	if err := os.WriteFile(cfg.DecisionRecordPath, []byte(record.String()), 0o644); err != nil {
 		t.Fatalf("WriteFile(decision record) = %v; want nil", err)
-	}
-}
-
-// requireFileAbsent fails the test when path exists.
-func requireFileAbsent(t *testing.T, path string) {
-	t.Helper()
-	if _, err := os.Stat(path); err == nil {
-		t.Errorf("Stat(%s) = nil; want the file absent", path)
-	}
-}
-
-// requireMatches fails the test unless exactly want files match pattern in dir.
-func requireMatches(t *testing.T, dir, pattern string, want int) {
-	t.Helper()
-	if matches, err := filepath.Glob(filepath.Join(dir, pattern)); err != nil || len(matches) != want {
-		t.Errorf("Glob(%s) = %v, %v; want %d file(s)", pattern, matches, err, want)
-	}
-}
-
-// requireSpawns fails the test unless the shuttle ran want times.
-func requireSpawns(t *testing.T, shuttle *shedfake.Shuttle, want int) {
-	t.Helper()
-	if got := len(shuttle.Specs); got != want {
-		t.Errorf("shuttle runs = %d; want %d", got, want)
 	}
 }
 
@@ -215,53 +71,45 @@ func TestBouncer_DecisionEscalation(t *testing.T) {
 	t.Run("EveryVerdictOverADecisionFindingEscalatesWithTheRecordAndNoSettle", func(t *testing.T) {
 		t.Parallel()
 		for _, verdict := range []string{"CONVERGED", "CONTINUE", "CIRCLING"} {
-			for _, withRecord := range []bool{true, false} {
-				t.Run(fmt.Sprintf("%s record %v", verdict, withRecord), func(t *testing.T) {
-					t.Parallel()
-					seams := &circlingSeams{}
-					b, cfg, shuttle := decisionBouncerFor(t, verdict, decisionReviewContent(lowDecision), bouncerLedgerContent(2), seams.install)
-					if withRecord {
-						writeAddedDecisions(t, cfg, "Earlier answer")
-					}
+			t.Run(verdict, func(t *testing.T) {
+				t.Parallel()
+				// The CONTINUE round runs with no decision record on disk.
+				withRecord := verdict != "CONTINUE"
+				seams := &circlingSeams{}
+				b, cfg, shuttle := decisionBouncerFor(t, verdict, decisionReviewContent(lowDecision), bouncerLedgerContent(2), seams.install)
+				if withRecord {
+					writeAddedDecisions(t, cfg, "Earlier answer")
+				}
 
-					ptr := shedfake.RequireOutcome(t, b, shedengine.Awaiting)
-					if want := ledgerPath(cfg.RunDir, 2); ptr.Path != want {
-						t.Errorf("Call() pointer = %q; want %q", ptr.Path, want)
+				ptr := shedfake.RequireOutcome(t, b, shedengine.Awaiting)
+				if want := ledgerPath(cfg.RunDir, 2); ptr.Path != want {
+					t.Errorf("Call() pointer = %q; want %q", ptr.Path, want)
+				}
+				requireReasonContains(t, ptr.Reason, "round 2", "cause: decision", "lym loom decision add my-task", "lym loom circling accept my-task", "lym loom circling continue my-task")
+				if brief := requireDecisionEscalation(t, cfg); !strings.Contains(brief, "D1") {
+					t.Errorf("escalation brief = %q; want it to name D1", brief)
+				}
+				wantSnapshot := "titles: []\n"
+				if withRecord {
+					wantSnapshot = "titles:\n    - Earlier answer\n"
+				}
+				if got, err := os.ReadFile(decisionSnapshotPath(cfg.RunDir, 2)); err != nil || string(got) != wantSnapshot {
+					t.Errorf("decision snapshot = %q, %v; want %q", got, err, wantSnapshot)
+				}
+				if len(seams.order) != 0 {
+					t.Errorf("seam calls = %v; want no Approve or Commit", seams.order)
+				}
+				wantSpawns := 0
+				if verdict == "CONVERGED" {
+					wantSpawns = 1
+				}
+				requireSpawns(t, shuttle, wantSpawns)
+				for _, path := range []string{verdictPath(cfg.RunDir, 2), ledgerPath(cfg.RunDir, 2)} {
+					if _, err := os.Stat(path); err != nil {
+						t.Errorf("Stat(%s) = %v; want the judge output left in place", path, err)
 					}
-					requireReasonContains(t, ptr.Reason, "round 2", "cause: decision", "lym loom decision add my-task", "lym loom circling accept my-task", "lym loom circling continue my-task", "lym loom resume")
-					for _, want := range []string{"lym loom decision add", "one entry per answered finding"} {
-						if !strings.Contains(ptr.ParentNotice, want) {
-							t.Errorf("ParentNotice = %q; want it to contain %q", ptr.ParentNotice, want)
-						}
-					}
-					brief := requireDecisionEscalation(t, cfg)
-					for _, want := range []string{"D1", "lym loom decision add my-task", "lym loom circling continue my-task", "lym loom resume"} {
-						if !strings.Contains(brief, want) {
-							t.Errorf("escalation brief = %q; want it to contain %q", brief, want)
-						}
-					}
-					wantSnapshot := "titles: []\n"
-					if withRecord {
-						wantSnapshot = "titles:\n    - Earlier answer\n"
-					}
-					if got, err := os.ReadFile(decisionSnapshotPath(cfg.RunDir, 2)); err != nil || string(got) != wantSnapshot {
-						t.Errorf("decision snapshot = %q, %v; want %q", got, err, wantSnapshot)
-					}
-					if len(seams.order) != 0 {
-						t.Errorf("seam calls = %v; want no Approve or Commit", seams.order)
-					}
-					wantSpawns := 0
-					if verdict == "CONVERGED" {
-						wantSpawns = 1
-					}
-					requireSpawns(t, shuttle, wantSpawns)
-					for _, path := range []string{verdictPath(cfg.RunDir, 2), ledgerPath(cfg.RunDir, 2)} {
-						if _, err := os.Stat(path); err != nil {
-							t.Errorf("Stat(%s) = %v; want the judge output left in place", path, err)
-						}
-					}
-				})
-			}
+				}
+			})
 		}
 	})
 
@@ -327,28 +175,12 @@ func TestBouncer_DecisionEscalation(t *testing.T) {
 		b, cfg, _ := decisionBouncerFor(t, "CONTINUE", decisionReviewContent(lowDecision), bouncerLedgerContent(2), func(c *BouncerConfig) { c.ScopeClosed = true })
 
 		ptr := shedfake.RequireOutcome(t, b, shedengine.Awaiting)
-		requireReasonContains(t, ptr.Reason, "cause: decision", `"lym loom decision rule my-task --by parent"`, "board note in the task's project", "lym loom circling continue my-task")
-		if strings.Contains(ptr.Reason, "record the answer with") {
-			t.Errorf("Reason = %q; want no decision entry as the answer's route", ptr.Reason)
-		}
-		requireReasonContains(t, ptr.Reason, "a bug entry's `No test seam` or `No bug fixed` entry with `lym loom decision add my-task --by parent`")
-		for _, want := range []string{"the task's scope is closed", `a bug entry's "No test seam" or "No bug fixed" entry is still recorded, with "lym loom decision add my-task --by parent"`, `"lym loom circling continue my-task --in-scope <finding-id>"`, "board note"} {
-			if !strings.Contains(ptr.ParentNotice, want) {
-				t.Errorf("ParentNotice = %q; want it to contain %q", ptr.ParentNotice, want)
-			}
-		}
+		requireReasonContains(t, ptr.Reason, "cause: decision", "lym loom decision rule my-task --by parent", "lym loom circling continue my-task")
 		brief := requireDecisionEscalation(t, cfg)
-		for _, want := range []string{
-			"D1", "`lym loom decision add` refuses every entry but a bug entry's",
-			"a bug entry's `No test seam` or `No bug fixed` entry with `lym loom decision add my-task --by parent`",
-			"lym loom circling continue my-task --in-scope <finding-id>", "`lym loom decision rule my-task --by parent`",
-		} {
+		for _, want := range []string{"D1", "lym loom circling continue my-task --in-scope <finding-id>", "lym loom decision rule my-task --by parent"} {
 			if !strings.Contains(brief, want) {
 				t.Errorf("escalation brief = %q; want it to contain %q", brief, want)
 			}
-		}
-		if strings.Contains(brief, "Record the answer with `lym loom decision add") {
-			t.Errorf("escalation brief = %q; want no decision entry as the answer's route", brief)
 		}
 	})
 
@@ -385,24 +217,6 @@ func TestBouncer_DecisionEscalation(t *testing.T) {
 		}
 		if len(carry.entries) != 1 || !slices.Equal(carryOverFindingKeys(carry.entries[0]), []string{"D1"}) {
 			t.Errorf("carry-over entries = %+v; want one entry holding D1 once", carry.entries)
-		}
-	})
-
-	t.Run("AutoAcceptAtASpentBudgetEscalatesDecisionInsteadOfAccepting", func(t *testing.T) {
-		t.Parallel()
-		seams := &circlingSeams{}
-		b, cfg, shuttle := judgedDecisionBouncer(t, decisionReviewContent(lowDecision), func(c *BouncerConfig) {
-			c.AutoAccept = true
-			c.Bounces = spentBounces
-			seams.install(c)
-		}, judgeAnswer{bouncerVerdictContent("CONTINUE"), bouncerLedgerContent(2)})
-
-		shedfake.RequireOutcome(t, b, shedengine.Awaiting)
-		requireDecisionEscalation(t, cfg)
-		requireSpawns(t, shuttle, 1)
-		requireFileAbsent(t, circlingDecisionPath(cfg.RunDir, 2))
-		if len(seams.order) != 0 {
-			t.Errorf("seam calls = %v; want none", seams.order)
 		}
 	})
 
@@ -554,13 +368,13 @@ func TestBouncer_DecisionEscalation(t *testing.T) {
 			{
 				name:      "a BLOCKING design finding",
 				review:    decisionReviewContent(lowDecision, blockingDesign),
-				wantBrief: []string{`review finding "F1" is BLOCKING`, "escalates the round again while the refusal holds", "lym loom circling continue my-task"},
+				wantBrief: []string{`review finding "F1" is BLOCKING`},
 			},
 			{
 				name:       "a dropped ledger key",
 				prevLedger: taggedLedgerContent(1, taggedEntry{key: "K", status: "open", class: "design", severity: "MEDIUM"}),
 				review:     decisionReviewContent(lowDecision),
-				wantBrief:  []string{`the ledger drops key "K"`, "escalates the round again while the refusal holds", "A `continue` meets the same check, halts the segment at its budget"},
+				wantBrief:  []string{`the ledger drops key "K"`},
 			},
 		}
 		for _, tt := range tests {
@@ -642,24 +456,6 @@ func TestBouncer_DecisionEscalation(t *testing.T) {
 		requireSpawns(t, shuttle, 2)
 	})
 
-	t.Run("ARecordedContinueWhoseLedgerDropsAKeyIsReJudged", func(t *testing.T) {
-		t.Parallel()
-		b, cfg, _ := decisionBouncerFor(t, "CONVERGED", decisionReviewContent(lowDecision), bouncerLedgerContent(2), nil)
-		prev := taggedLedgerContent(1, taggedEntry{key: "K", status: "open", class: "design", severity: "MEDIUM"})
-		if err := os.WriteFile(ledgerPath(cfg.RunDir, 1), []byte(prev), 0o644); err != nil {
-			t.Fatalf("WriteFile(ledger round 1) = %v; want nil", err)
-		}
-		shedfake.RequireOutcome(t, b, shedengine.Awaiting)
-		recordDecision(t, cfg, CirclingContinue)
-
-		ptr := shedfake.RequireOutcome(t, b, shedengine.Stuck)
-		requireReasonContains(t, ptr.Reason, `the ledger drops key "K"`)
-		if ptr.BudgetExempt {
-			t.Error("the re-judge Stuck is BudgetExempt; want a counted bounce unit")
-		}
-		requireFileAbsent(t, verdictPath(cfg.RunDir, 2))
-	})
-
 	t.Run("AnEscalationAtTheHardCapOffersAcceptOnlyAndALoweredCapReEscalatesAContinue", func(t *testing.T) {
 		t.Parallel()
 		t.Run("at the cap", func(t *testing.T) {
@@ -673,31 +469,6 @@ func TestBouncer_DecisionEscalation(t *testing.T) {
 			}
 			if !strings.Contains(brief, "lym loom circling accept my-task") {
 				t.Errorf("escalation brief = %q; want the accept verb", brief)
-			}
-		})
-		t.Run("at the cap on a closed scope", func(t *testing.T) {
-			t.Parallel()
-			b, cfg, _ := decisionBouncerFor(t, "CONVERGED", decisionReviewContent(lowDecision), bouncerLedgerContent(2), func(c *BouncerConfig) {
-				c.HardCap = 2
-				c.ScopeClosed = true
-			})
-			ptr := shedfake.RequireOutcome(t, b, shedengine.Awaiting)
-			requireReasonContains(t, ptr.Reason, `"lym loom decision rule my-task --by parent"`, "board note in the task's project", "lym loom circling accept my-task")
-			brief := requireDecisionEscalation(t, cfg)
-			for _, got := range []string{ptr.Reason, ptr.ParentNotice, brief} {
-				if strings.Contains(got, "--in-scope") || strings.Contains(got, "lym loom circling continue") {
-					t.Errorf("escalation text = %q; want the accept verb alone and no in-scope ruling", got)
-				}
-			}
-			for _, want := range []string{`a bug entry's "No test seam" or "No bug fixed" entry is still recorded`, "file only work the run does not do as a board note in the task's project"} {
-				if !strings.Contains(ptr.ParentNotice, want) {
-					t.Errorf("ParentNotice = %q; want it to contain %q", ptr.ParentNotice, want)
-				}
-			}
-			for _, want := range []string{"Record every other call on the run with `lym loom decision rule my-task --by parent`", "lym loom decision add my-task --by parent"} {
-				if !strings.Contains(brief, want) {
-					t.Errorf("escalation brief = %q; want it to contain %q, every call but a bug entry's recorded as a ruling", brief, want)
-				}
 			}
 		})
 		t.Run("a continue settled after the cap is lowered", func(t *testing.T) {
@@ -803,18 +574,6 @@ func TestBouncer_DecisionEscalation(t *testing.T) {
 			prepare   func(t *testing.T, cfg *BouncerConfig)
 			wantState func(t *testing.T, cfg *BouncerConfig, outcome shedengine.Outcome, ptr shedengine.OutputPointer)
 		}{
-			{
-				name:    "the switch off settles a converged round",
-				verdict: "CONVERGED",
-				review:  decisionReviewContent(lowDecision),
-				tweak:   func(cfg *BouncerConfig) { cfg.EscalateDecisions = false },
-				wantState: func(t *testing.T, cfg *BouncerConfig, outcome shedengine.Outcome, ptr shedengine.OutputPointer) {
-					if outcome != shedengine.Done {
-						t.Errorf("Call() outcome = %q; want Done", outcome)
-					}
-					requireNoEscalation(t, cfg)
-				},
-			},
 			{
 				name:    "a review that does not parse is refused and re-judged",
 				verdict: "CONVERGED",

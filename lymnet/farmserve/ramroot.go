@@ -33,11 +33,16 @@ type ramRoot struct {
 	own *ownStores
 	// log is the server's log, which its runners write to as well; nil until openLog opens it.
 	log *os.File
+	// wantMB returns the size in MB the root is to have; nil keeps the size it has.
+	wantMB func() (int64, error)
 
-	// mu guards ready.
+	// mu guards ready, unfitWarned and unfitMB.
 	mu sync.Mutex
 	// ready holds each peer whose directories this server has made, by name.
 	ready map[string]*peerRoot
+	// unfitWarned says a size the root could not take was logged, and unfitMB is that size.
+	unfitWarned bool
+	unfitMB     int64
 }
 
 // ownStores is where an own-user server keeps its peers' caches, each peer's under an identity of its own.
@@ -101,6 +106,47 @@ func openRAMRoot(dir, size string, boundMB int64) (*ramRoot, error) {
 	return &ramRoot{dir: dir, boundMB: boundMB}, nil
 }
 
+// fitSize mounts the root again at the size wantMB returns, when that differs from the size the root has.
+// A size it cannot read or take is logged, once per size, and the root keeps the size it has:
+// a tmpfs takes no size below what its files hold.
+func (r *ramRoot) fitSize() {
+	if r.wantMB == nil {
+		return
+	}
+	want, err := r.wantMB()
+	if err != nil {
+		r.warnUnfit(want, err)
+		return
+	}
+	size, err := r.sizeMB()
+	if err != nil {
+		r.warnUnfit(want, err)
+		return
+	}
+	if size == want {
+		return
+	}
+	if err := resizeTmpfs(r.dir, want); err != nil {
+		r.warnUnfit(want, err)
+		return
+	}
+	r.mu.Lock()
+	r.unfitWarned = false
+	r.mu.Unlock()
+	netlog.Info("farmserve: mounted the RAM root again at a new size", "dir", r.dir, "from_mb", size, "to_mb", want)
+}
+
+// warnUnfit logs that the root keeps its size instead of want, err saying why, unless the last such line named want.
+func (r *ramRoot) warnUnfit(want int64, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.unfitWarned && r.unfitMB == want {
+		return
+	}
+	r.unfitWarned, r.unfitMB = true, want
+	netlog.Warn("farmserve: the RAM root keeps the size it has", "dir", r.dir, "want_mb", want, "err", err)
+}
+
 // noRoot is the gauge of a server with no RAM root, which grants nothing.
 type noRoot struct {
 	// dir is the RAM root the server could not keep.
@@ -114,6 +160,8 @@ func (n noRoot) trim() {}
 func (n noRoot) trimLive(time.Time) {}
 
 func (n noRoot) freeMB() (int64, error) { return 0, n.err() }
+
+func (n noRoot) sizeMB() (int64, error) { return 0, n.err() }
 
 // err says the server has no RAM root.
 func (n noRoot) err() error { return fmt.Errorf("farmserve: no RAM root at %q", n.dir) }

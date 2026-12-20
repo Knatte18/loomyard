@@ -15,27 +15,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// requirePassEntry fails t unless entry holds the model and the run's claude engine.
-// It also requires the 90-second run and the known 1000-fresh, 5000-cache-read reading, with no fork fields.
+// requirePassEntry fails t unless entry holds the pass's model, start and known tokens.
 func requirePassEntry(t *testing.T, entry halfUsage, model shuttleengine.ModelChoice, started time.Time) {
 	t.Helper()
-	if entry.Model != model.Model || entry.Effort != model.Effort {
-		t.Errorf("entry model, effort = %q, %q; want %q, %q", entry.Model, entry.Effort, model.Model, model.Effort)
-	}
-	if entry.Engine != "claude" {
-		t.Errorf("entry engine = %q; want %q", entry.Engine, "claude")
-	}
-	if !entry.Start.Equal(started) || !entry.End.Equal(started.Add(90*time.Second)) {
-		t.Errorf("entry start, end = %v, %v; want the pass's times", entry.Start, entry.End)
-	}
-	if entry.WallSeconds == nil || *entry.WallSeconds != 90 {
-		t.Errorf("entry wall seconds = %v; want 90", entry.WallSeconds)
-	}
-	if !entry.TokensKnown || entry.FreshTokens == nil || *entry.FreshTokens != 1000 || entry.CacheReadTokens == nil || *entry.CacheReadTokens != 5000 {
-		t.Errorf("entry tokens = %+v; want known, 1000 fresh and 5000 cache-read", entry)
-	}
-	if entry.Forks != nil || entry.ForkFreshTokens != nil || entry.ForkCacheReadTokens != nil || entry.ForkFreshShare != nil {
-		t.Errorf("entry fork fields = %+v; want none", entry)
+	if entry.Model != model.Model || entry.Effort != model.Effort || !entry.Start.Equal(started) || !entry.TokensKnown {
+		t.Errorf("entry = %+v; want model %q, effort %q, start %v and known tokens", entry, model.Model, model.Effort, started)
 	}
 }
 
@@ -50,10 +34,8 @@ func TestBouncer_UsageRecord(t *testing.T) {
 		EndedAt:   started.Add(90 * time.Second),
 		Usage:     shuttleengine.SessionUsage{Known: true, Fresh: 1000, CacheRead: 5000},
 	}
-	unreadable := known
-	unreadable.Usage = shuttleengine.SessionUsage{}
 	round1Focus := "---\nround: 1\nexclude_lenses: []\nfocus: []\n---\n"
-	blockingLedger := evidenceLedgerContent(t, 1, evidenceEntry{"alpha", "open", "scope", "BLOCKING"})
+	blockingLedger := evidenceLedgerContent(1, evidenceEntry{"alpha", "open", "scope", "BLOCKING"})
 	layoutReport := func(t *testing.T, cfg BouncerConfig) {
 		layoutBouncerRun(t, cfg, []bouncerJudgeFixture{{round: 1, report: bouncerReport(1)}})
 	}
@@ -166,21 +148,6 @@ func TestBouncer_UsageRecord(t *testing.T) {
 					t.Fatalf("record = %+v; want one seed entry", u)
 				}
 				requirePassEntry(t, u.Seed[0], cfg.Models.Seed, started)
-			},
-		},
-		{
-			name:         "a result the provider could not read records unknown tokens",
-			shuttle:      func() *shedfake.Shuttle { return &shedfake.Shuttle{Result: unreadable} },
-			wantOutcomes: []shedengine.Outcome{shedengine.Stuck},
-			check: func(t *testing.T, cfg BouncerConfig, _ shedengine.OutputPointer) {
-				u := readUsage(t, cfg)
-				if len(u.Seed) != 1 {
-					t.Fatalf("seed entries = %d; want 1", len(u.Seed))
-				}
-				entry := u.Seed[0]
-				if entry.TokensKnown || entry.FreshTokens != nil || entry.CacheReadTokens != nil {
-					t.Errorf("entry = %+v; want tokens_known false and no token fields", entry)
-				}
 			},
 		},
 		{

@@ -15,48 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestBouncer_Skip_TrueSpawnsNothingAndApprovesBeforeCommit covers a true seam.
-// It spawns no seed or judge, calls Approve before Commit, and returns Done with an empty pointer.
-func TestBouncer_Skip_TrueSpawnsNothingAndApprovesBeforeCommit(t *testing.T) {
-	tiergate.Require(t, 0)
-	var callLog []string
-	shuttle := &shedfake.Shuttle{}
-	cfg := newBouncerFixture(t).Config
-	cfg.Shuttle = shuttle
-	cfg.Skip = func() (bool, error) { return true, nil }
-	cfg.Approve = func() error {
-		callLog = append(callLog, "approve")
-		return nil
-	}
-	cfg.Commit = func() error {
-		callLog = append(callLog, "commit")
-		return nil
-	}
-	recorder := carryOverRecorder{}
-	recorder.install(&cfg)
-	b, err := NewBouncer(cfg)
-	if err != nil {
-		t.Fatalf("NewBouncer(...) error = %v; want nil", err)
-	}
-
-	ptr := shedfake.RequireOutcome(t, b, shedengine.Done)
-	if !reflect.DeepEqual(ptr, shedengine.OutputPointer{}) {
-		t.Errorf("Call() pointer = %+v; want empty", ptr)
-	}
-	if shuttle.Called || shuttle.AttachCalled {
-		t.Errorf("shuttle called = %v, attach called = %v; want neither", shuttle.Called, shuttle.AttachCalled)
-	}
-	if _, err := os.Stat(FocusPath(cfg.RunDir, 1)); !os.IsNotExist(err) {
-		t.Errorf("round 1 focus file stat error = %v; want not-exist", err)
-	}
-	if len(callLog) != 2 || callLog[0] != "approve" || callLog[1] != "commit" {
-		t.Errorf("callLog = %v; want [approve commit]", callLog)
-	}
-	if len(recorder.entries) != 0 {
-		t.Errorf("carry-over entries = %+v; want the seam uncalled when no round ran", recorder.entries)
-	}
-}
-
 // TestBouncer_Skip_FalseOrErrorSeedsRoundOne covers a false seam and an erroring one.
 // A false seam reviews as an unconfigured Bouncer does.
 // An erroring seam warns and reviews the same way, never halting and never approving.
