@@ -1,5 +1,6 @@
 // parentmerge.go exports the parent merge step alone, with neither the landing gate nor the merge fixer.
-// It serves a row that merges the parent into a task branch holding no work of its own.
+// It serves a row that merges the parent into a task branch holding no work of its own,
+// and a verify site that merges it into a branch holding work.
 // It holds the parent tip choice and the pre-merge reads that this step and Finalize's merges share.
 // It also holds the merge record's aligned-tip write and the branch point rule the drift capture readers share.
 
@@ -7,12 +8,14 @@ package landingshed
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/mergeresolve"
+	"github.com/Knatte18/loomyard/internal/parentlock"
 )
 
 // mergeBefore is what a landing row reads before it merges the parent into the task, which the merge record carries.
@@ -139,12 +142,7 @@ func parentMergeTip(ctx context.Context, deps Deps, guard parentGuard, producer 
 // That reason is a refusal above, a paused parent lock wait or the merge's Stuck.
 // A paused parent lock wait's reason comes with parentlock.ErrPaused.
 func MergeParent(ctx context.Context, deps Deps, producer string) (mergedTip, stuckReason string, err error) {
-	if deps.CommitStatus != nil {
-		if err := deps.CommitStatus(); err != nil {
-			return "", "", fmt.Errorf("landingshed: %s: commit status file: %w", producer, err)
-		}
-	}
-	tip, lockReason, err := parentMergeTip(ctx, deps, newParentGuard(deps), producer, false, false)
+	tip, lockReason, err := commitStatusAndPickTip(ctx, deps, producer)
 	if err != nil || lockReason != "" {
 		return "", lockReason, err
 	}
@@ -160,7 +158,60 @@ func MergeParent(ctx context.Context, deps Deps, producer string) (mergedTip, st
 		reason, err := headAheadReason(deps, producer, tip)
 		return "", reason, err
 	}
+	return mergeTipIn(ctx, deps, producer, tip, false)
+}
 
+// MergeParentIntoWork merges the parent into a task branch that holds work of its own, for the row producer.
+// It serves a verify site whose cost findings were judged against baselines set by landings the branch lacks.
+// It commits the status file, then takes the parent's upstream tip after a fetch, never an owed local tip.
+// It clears the row's own parked merge-in and refuses a task worktree with uncommitted changes, naming the paths.
+// Otherwise it merges the tip in, clearing conflicts through a conflict-resolution session, and writes the merge record.
+// That record keeps the earlier record's aligned tip.
+// It returns the tip merged, or the reason it did not merge.
+// That reason is a refusal above, a paused parent lock wait or the merge's Stuck, which aborts the merge.
+// A paused parent lock wait comes back as its reason alone, with no error, so the caller halts on it as on a refusal.
+// Its caller spends no pause, so the reason says the pause still stands and names the step that clears it.
+func MergeParentIntoWork(ctx context.Context, deps Deps, producer string) (mergedTip, stuckReason string, err error) {
+	return mergeIntoWork(ctx, deps, producer, false)
+}
+
+// MergeParentCleanIntoWork makes a conflict-free merge of the parent into a task branch holding work of its own.
+// It serves the row producer.
+// It serves a verify site whose commit checks accept a parent merge only when it is the conflict-free one.
+// A conflicting merge is aborted and comes back as its reason, and no session runs.
+// Every other outcome is as for a merge that resolves its conflicts.
+func MergeParentCleanIntoWork(ctx context.Context, deps Deps, producer string) (mergedTip, stuckReason string, err error) {
+	return mergeIntoWork(ctx, deps, producer, true)
+}
+
+// mergeIntoWork is the merge of the parent into a task branch holding work of its own.
+func mergeIntoWork(ctx context.Context, deps Deps, producer string, refuseConflicts bool) (mergedTip, stuckReason string, err error) {
+	tip, lockReason, err := commitStatusAndPickTip(ctx, deps, producer)
+	if errors.Is(err, parentlock.ErrPaused) {
+		return "", fmt.Sprintf("halted while waiting for the parent lock on %q, as \"lym loom pause --after %s\" asked, and that pause still stands; way forward: run \"lym loom pause --clear\", then \"lym loom resume\", which waits in the queue again; --clear also removes a \"--before\" pause, so record that one again if it should stand", deps.ParentBranch, producer), nil
+	}
+	if err != nil || lockReason != "" {
+		return "", lockReason, err
+	}
+	return mergeTipIn(ctx, deps, producer, tip, refuseConflicts)
+}
+
+// commitStatusAndPickTip commits the status file, then picks the parent's upstream tip after a fetch.
+// It returns that tip, or a Stuck reason of the parent lock wait.
+func commitStatusAndPickTip(ctx context.Context, deps Deps, producer string) (tip, lockReason string, err error) {
+	if deps.CommitStatus != nil {
+		if err := deps.CommitStatus(); err != nil {
+			return "", "", fmt.Errorf("landingshed: %s: commit status file: %w", producer, err)
+		}
+	}
+	return parentMergeTip(ctx, deps, newParentGuard(deps), producer, false, false)
+}
+
+// mergeTipIn merges tip into the task for producer and writes the merge record.
+// It first clears the row's own parked merge-in, then refuses a task worktree with uncommitted changes.
+// With refuseConflicts set, a conflicting merge is aborted rather than resolved.
+// It returns tip once merged, or the reason it did not merge.
+func mergeTipIn(ctx context.Context, deps Deps, producer, tip string, refuseConflicts bool) (mergedTip, stuckReason string, err error) {
 	before, err := readMergeBefore(deps, producer)
 	if err != nil {
 		return "", "", err
@@ -173,10 +224,11 @@ func MergeParent(ctx context.Context, deps Deps, producer string) (mergedTip, st
 		return "", "", err
 	}
 	if len(dirty) > 0 {
-		// A commit would make the head hold work of its own, which is refused, so the way forward is removal.
+		// The merge guard refuses uncommitted changes, and a commit made here would mix them into the merge,
+		// so the way forward is removal.
 		return "", fmt.Sprintf("the task worktree has uncommitted changes before the merge-in: %s; way forward: remove them from the task worktree, keeping them elsewhere, then run \"lym loom resume\" in the task worktree", listShown(dirty)), nil
 	}
-	res, err := newResolver(deps, producer, producer)
+	res, err := newResolver(deps, producer, producer, refuseConflicts)
 	if err != nil {
 		return "", "", err
 	}

@@ -9,8 +9,17 @@ import (
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/runplan"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
+	"github.com/Knatte18/loomyard/internal/verifytree"
 )
+
+// NewVerifyGateRunning is the production verify gate, running command in place of the hub's `webster` gate call.
+func NewVerifyGateRunning(geom Geometry, command string, parentBranch ParentBranchFunc, mergeParent verifytree.ParentMerge) shuttleengine.Gate {
+	seams := productionVerifyGateSeams(geom, nil, parentBranch, mergeParent)
+	seams.verifyCommand = func() (string, error) { return command, nil }
+	return newVerifyGate(geom.ReportsDir, 3, &VerifyGateNotes{}, "verify-fix.md", seams)
+}
 
 // ImplementerBodyTemplate returns the shared implementer job body read from stencilsDir, worded for Claude.
 func ImplementerBodyTemplate(stencilsDir string) ([]byte, error) {

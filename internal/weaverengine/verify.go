@@ -83,6 +83,10 @@ type RunDeps struct {
 	RecordsHead func() (string, error)
 	// ParentBranch names the parent branch a clean merge-in comes from.
 	ParentBranch websterengine.ParentBranchFunc
+	// MergeParent merges the parent branch for the plan-level verify.
+	// The verify calls it when its only failures are cost findings judged against baselines the branch lacks.
+	// It takes a conflict-free merge alone, since the head checks accept no other; nil merges nothing.
+	MergeParent verifytree.ParentMerge
 	// Deliver sends a strand the decision entries recorded since it began whose headings delivered lacks.
 	// It returns the headings it sent; nil sends nothing.
 	Deliver func(strandName string, delivered []string) ([]string, error)
@@ -172,8 +176,41 @@ type verifyOutcome struct {
 // A rerun that passes halts on the first run's budget findings alone.
 // It first drops the call's verified-tree entry the pass wrote, so the verify runs again after the stop.
 // A failure writes the verify-failure record and returns its findings.
+// A budget-only result judged against baselines the branch lacks first merges the parent once,
+// and a merge that moves HEAD's tree verifies again.
 // Each run of the verify appends one gate span to spans.
 func runVerify(deps RunDeps, st *State, evaluation int, spans *[]shuttleengine.GateSpan) (verifyOutcome, error) {
+	return verifyOnce(deps, st, evaluation, spans, true)
+}
+
+// haltOnBudget settles res, a budget-only result: it halts, unless mayMerge is set and a parent merge can help.
+// flaky holds the identities already found flaky in this evaluation.
+func haltOnBudget(deps RunDeps, st *State, evaluation int, spans *[]shuttleengine.GateSpan, res verifytree.Result, mayMerge bool, flaky []string) (verifyOutcome, error) {
+	if !mayMerge || deps.MergeParent == nil || res.BudgetBaselinesBehind == "" {
+		return verifyOutcome{Halts: true, Findings: budgetFindings(res)}, nil
+	}
+	moved, note, err := verifytree.MergeForBaselines(deps.Geom.WorktreeRoot, verifySite, evaluation, deps.MergeParent)
+	if err != nil {
+		return verifyOutcome{}, fmt.Errorf("weaver: plan-level verify: %w", err)
+	}
+	note = strings.TrimSpace(note)
+	if !moved {
+		return verifyOutcome{Halts: true, Findings: budgetFindings(res) + "\n\n" + note}, nil
+	}
+	again, err := verifyOnce(deps, st, evaluation, spans, false)
+	if err != nil {
+		return verifyOutcome{}, err
+	}
+	if again.Passed {
+		again.Flaky = append(flaky, again.Flaky...)
+		return again, nil
+	}
+	again.Findings += "\n\n" + note
+	return again, nil
+}
+
+// verifyOnce is one evaluation of the plan-level verify, which merges the parent only when mayMerge is set.
+func verifyOnce(deps RunDeps, st *State, evaluation int, spans *[]shuttleengine.GateSpan, mayMerge bool) (verifyOutcome, error) {
 	if deps.Geom.GateConfig == nil {
 		return verifyOutcome{}, errors.New("weaver: the geometry carries no gate config reader; way forward: the CLI layer must set Geometry.GateConfig")
 	}
@@ -225,7 +262,7 @@ func runVerify(deps RunDeps, st *State, evaluation int, spans *[]shuttleengine.G
 		return verifyOutcome{Halts: true, Findings: unjudgedFindings(res)}, nil
 	}
 	if res.BudgetOnly() {
-		return verifyOutcome{Halts: true, Findings: budgetFindings(res)}, nil
+		return haltOnBudget(deps, st, evaluation, spans, res, mayMerge, flaky)
 	}
 	report := runplan.VerifyGateReport{Attempt: evaluation, Cap: len(deps.Ladder), Command: call, Fixer: "verify fixer"}
 	if res.Status == verifytree.StatusDirty {

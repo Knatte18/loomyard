@@ -289,6 +289,8 @@
 // a hang (classifyHang) or a run that judged no code is never rerun, since neither is flakiness.
 // Nor is a run whose only failures are test packages over their time budget, cost baseline or test count.
 // It stops the run with no fixer, since cutting tests to a time is the writer's design call.
+// Findings judged against baselines the branch lacks first get one parent merge with no conflict resolution.
+// A merge that moved HEAD's tree makes the gate arrive again.
 // A rerun that passes a failure beside budget findings stops the run on those findings alone.
 // It first drops the command's verified-tree entry, so the reentry runs the gate again.
 // Tests that fail once and pass on the rerun are reported as flaky, not failed.

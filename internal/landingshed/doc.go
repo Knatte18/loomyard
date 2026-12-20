@@ -39,6 +39,9 @@
 // It runs neither the landing gate nor the merge fixer, and it writes the merge record.
 // A task worktree with uncommitted changes before the merge is refused, naming the paths.
 // A task head that is not an ancestor of that tip is refused, naming its commits by kind, each with its way forward.
+// MergeParentIntoWork is the same step for a task branch holding work of its own:
+// it takes no ancestry check, and a conflict-resolution session clears its conflicts.
+// MergeParentCleanIntoWork takes the same step but aborts a conflicting merge.
 // BranchPoint is the one rule a drift capture's branch point is read by:
 // the merge record's merged tip when it names one, and otherwise the merge base with the local parent branch.
 //

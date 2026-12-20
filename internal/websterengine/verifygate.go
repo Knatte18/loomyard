@@ -204,6 +204,9 @@ type verifyGateSeams struct {
 	recordPreFix func(head string) error
 	// recordPass clears state.json's PreFixHead and, when fixedHead is set, records it with its fixedBase.
 	recordPass func(fixedBase, fixedHead string) error
+	// mergeForBaselines merges the parent branch once, nil when the run merges nothing.
+	// moved reports that HEAD's tree changed, and note words the outcome.
+	mergeForBaselines func(attempt int) (moved bool, note string, err error)
 }
 
 // NewVerifyGate returns the must-pass shuttleengine.Gate for Master's spec, and the notes to apply after the wait.
@@ -212,6 +215,7 @@ type verifyGateSeams struct {
 // batches is the run's execution order, which orders the card hint.
 // parentBranch lets a clean parent merge made while fixing pass the commit check.
 // It is nil in standalone mode, where no merge is accepted.
+// mergeParent is the told conflict-free merge of the parent branch, and nil merges nothing.
 // frictionDir is where the flaky note goes, empty when friction is off.
 // fixPromptPath is the absolute path of the verify-fix prompt, which the findings name in their way forward.
 //
@@ -230,6 +234,10 @@ type verifyGateSeams struct {
 // and no fixer gets it, no attempt is spent and no report is written.
 // A run whose only failures are test packages over time, cost or test count fails `Terminal` the same way.
 // Its findings name them.
+// Findings judged against baselines the branch lacks first get one parent merge.
+// A merge that moves HEAD's tree makes the gate arrive again at once on the merged tree.
+// A merge that is refused, fails or leaves HEAD's tree as it was keeps the halt.
+// The findings then close with what the merge did.
 // A failure whose budget findings stand beside other failures is rerun.
 // When the rerun passes, the gate fails `Terminal` on the first run's budget findings alone.
 // It first drops the command's verified-tree entry the pass wrote, so the reentry runs the gate again.
@@ -247,7 +255,13 @@ type verifyGateSeams struct {
 // and every commit above it passes the commit check; otherwise it starts with none.
 // A passing evaluation clears it;
 // when HEAD has moved above the pre-fix head, the pass also records the two as state.json's FixedBase and FixedHead.
-func NewVerifyGate(geom Geometry, attempts int, batches []batcher.Batch, parentBranch ParentBranchFunc, frictionDir, fixPromptPath string) (shuttleengine.Gate, *VerifyGateNotes) {
+func NewVerifyGate(geom Geometry, attempts int, batches []batcher.Batch, parentBranch ParentBranchFunc, mergeParent verifytree.ParentMerge, frictionDir, fixPromptPath string) (shuttleengine.Gate, *VerifyGateNotes) {
+	notes := &VerifyGateNotes{frictionDir: frictionDir}
+	return newVerifyGate(geom.ReportsDir, attempts, notes, fixPromptPath, productionVerifyGateSeams(geom, batches, parentBranch, mergeParent)), notes
+}
+
+// productionVerifyGateSeams returns the reads and runs of a verify gate over geom's repository and hub.
+func productionVerifyGateSeams(geom Geometry, batches []batcher.Batch, parentBranch ParentBranchFunc, mergeParent verifytree.ParentMerge) verifyGateSeams {
 	paths := verifytree.NewPaths(geom.PaneCwd, geom.VerifyDir)
 	seams := verifyGateSeams{
 		outcome: func() (string, error) {
@@ -308,8 +322,32 @@ func NewVerifyGate(geom Geometry, attempts int, batches []batcher.Batch, parentB
 			return recordGatePass(geom, parentBranch, fixedBase, fixedHead)
 		},
 	}
-	notes := &VerifyGateNotes{frictionDir: frictionDir}
-	return newVerifyGate(geom.ReportsDir, attempts, notes, fixPromptPath, seams), notes
+	if mergeParent != nil {
+		seams.mergeForBaselines = func(attempt int) (bool, string, error) {
+			return verifytree.MergeForBaselines(geom.WorktreeRoot, verifyGateSite, attempt, mergeParent)
+		}
+	}
+	return seams
+}
+
+// accumulatedCardSHAs walks batches in execution order and collects the CardSHAs of every terminal batch.
+// Each SHA gets a matching "NN-slug" label.
+// The two slices run in parallel: they let a failure name the cards that touched a failing package.
+// A batch with no persisted record contributes nothing;
+// the case should not arise once every batch is confirmed terminal-done, so it is handled rather than assumed.
+func accumulatedCardSHAs(batches []batcher.Batch, st *State) (shas, labels []string) {
+	for _, b := range batches {
+		number, slug := runplan.BatchIdentity(b)
+		bs, ok := st.Batches[number]
+		if !ok || bs == nil {
+			continue
+		}
+		for _, sha := range bs.CardSHAs {
+			shas = append(shas, sha)
+			labels = append(labels, fmt.Sprintf("%02d-%s", number, slug))
+		}
+	}
+	return shas, labels
 }
 
 // setPreFixHead sets state.json's PreFixHead to head.
@@ -550,17 +588,49 @@ func newVerifyGate(reportsDir string, attempts int, notes *VerifyGateNotes, fixP
 		return shuttleengine.GateResult{Passed: false, Terminal: true, Findings: findings}
 	}
 
-	// failBudget fails the gate terminally for res, a verify with no failure but test packages over budget.
-	// Cutting tests to meet a time is the writer's design call, so no fixer gets it and it is never rerun.
-	failBudget := func(res verifytree.Result) shuttleengine.GateResult {
+	// arrive runs one arrival; mayMerge lets a budget-only result behind its baselines merge the parent and arrive again.
+	var arrive func(mayMerge bool) (shuttleengine.GateResult, error)
+
+	// haltBudget fails the gate terminally for res, closing the findings with note.
+	// The note closes them, since the stuck reason reads their opening.
+	haltBudget := func(res verifytree.Result, note string) shuttleengine.GateResult {
 		logger.Warn("websterengine: verify gate's only failures are test packages over their time budget, cost baseline or test count, so no fixer runs", "attempt", attempt, "packages", res.BudgetFindings, "log", res.Log)
 		findings := fmt.Sprintf("%s: the verify command's %s. No rerun or fixer mends it, so the run stops here; way forward: %s; output: %s.", verifyGateBudgetFindingsPrefix, res.BudgetStop(), res.BudgetAdvice(), res.Log)
+		if note != "" {
+			findings += "\n\n" + strings.TrimSpace(note)
+		}
 		return shuttleengine.GateResult{Passed: false, Terminal: true, Findings: findings}
 	}
 
-	// arrive makes the reads due before a verify.
+	// failBudget ends the arrival for res, a verify with no failure but test packages over budget.
+	// Cutting tests to meet a time is the writer's design call, so no fixer gets it and it is never rerun.
+	// Findings judged against baselines the branch lacks first get one parent merge and one more arrival.
+	failBudget := func(res verifytree.Result, mayMerge bool) (shuttleengine.GateResult, error) {
+		if !mayMerge || s.mergeForBaselines == nil || res.BudgetBaselinesBehind == "" {
+			return haltBudget(res, ""), nil
+		}
+		moved, note, err := s.mergeForBaselines(attempt)
+		if err != nil {
+			return shuttleengine.GateResult{}, fmt.Errorf("websterengine: verify gate: %w", err)
+		}
+		if !moved {
+			return haltBudget(res, note), nil
+		}
+		// The merge commit is no fixer's, so it must not read as one the latest fixer added.
+		if preFix != "" {
+			lastFixCommits++
+		}
+		again, err := arrive(false)
+		if err != nil || again.Passed {
+			return again, err
+		}
+		again.Findings += "\n\n" + strings.TrimSpace(note)
+		return again, nil
+	}
+
+	// readArrival makes the reads due before a verify.
 	// It returns the arrival's result when the gate ends without verifying, and nil when the verify is due.
-	arrive := func() (*shuttleengine.GateResult, error) {
+	readArrival := func() (*shuttleengine.GateResult, error) {
 		outcome, err := s.outcome()
 		if err != nil {
 			// An unreadable outcome file is mapMasterDone's to report, not a verify failure to spend an attempt on.
@@ -647,7 +717,8 @@ func newVerifyGate(reportsDir string, attempts int, notes *VerifyGateNotes, fixP
 	}
 
 	// failRun fails the gate for a run whose choice names what failed it.
-	failRun := func(run judgedRun) (shuttleengine.GateResult, error) {
+	// mayMerge lets a budget-only run behind its baselines merge the parent and arrive again.
+	failRun := func(run judgedRun, mayMerge bool) (shuttleengine.GateResult, error) {
 		switch run.choice {
 		case webstercore.RunFailDirty:
 			return fail(VerifyGateReport{Dirty: run.res.Dirty})
@@ -656,18 +727,18 @@ func newVerifyGate(reportsDir string, attempts int, notes *VerifyGateNotes, fixP
 		case webstercore.RunFailUnjudged:
 			return failUnjudged(run.res), nil
 		case webstercore.RunFailBudget:
-			return failBudget(run.res), nil
+			return failBudget(run.res, mayMerge)
 		case webstercore.RunFailHung:
 			return failHung(run.res, run.output, run.hang)
 		}
 		return shuttleengine.GateResult{}, fmt.Errorf("websterengine: verify gate: no failure for run choice %d", run.choice)
 	}
 
-	return func() (shuttleengine.GateResult, error) {
+	arrive = func(mayMerge bool) (shuttleengine.GateResult, error) {
 		attempt++
 		command = ""
 
-		ended, err := arrive()
+		ended, err := readArrival()
 		if err != nil {
 			return shuttleengine.GateResult{}, err
 		}
@@ -694,7 +765,7 @@ func newVerifyGate(reportsDir string, attempts int, notes *VerifyGateNotes, fixP
 			return pass()
 		case webstercore.RunRerun:
 		default:
-			return failRun(run)
+			return failRun(run, mayMerge)
 		}
 
 		first := runplan.ParseVerifyRun(run.output, false)
@@ -721,12 +792,12 @@ func newVerifyGate(reportsDir string, attempts int, notes *VerifyGateNotes, fixP
 				if err := s.dropPass(command); err != nil {
 					return shuttleengine.GateResult{}, fmt.Errorf("websterengine: verify gate: drop the rerun's pass: %w", err)
 				}
-				return failBudget(firstRes.CarriedBudget()), nil
+				return failBudget(firstRes.CarriedBudget(), mayMerge)
 			}
 			return pass()
 		case webstercore.RunFail:
 		default:
-			return failRun(rerun)
+			return failRun(rerun, mayMerge)
 		}
 		report := VerifyGateReport{Failures: runplan.ParseVerifyRun(rerun.output, false), LogPath: res.Log, ExitCode: res.ExitCode}
 		if len(report.Failures) == 1 && report.Failures[0].Kind == FailureKindOpaque {
@@ -736,6 +807,7 @@ func newVerifyGate(reportsDir string, attempts int, notes *VerifyGateNotes, fixP
 		}
 		return fail(report)
 	}
+	return func() (shuttleengine.GateResult, error) { return arrive(true) }
 }
 
 // readVerifyGateReport reads the verify-gate report at path.

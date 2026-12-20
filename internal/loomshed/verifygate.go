@@ -108,20 +108,29 @@ const failedAloneNote = "The tests that failed the last verify run were run alon
 // That is the time budget, the cost baseline or the test count.
 // It names the packages with each finding's measured counts from the log.
 // Cutting tests to a time is a call for the run's parent to send back.
+// mergeParent is the told merge of the run's parent branch, and nil merges nothing.
+// Told one, the gate merges the parent once on a budget-only result that names packages behind their baselines.
+// Those are packages judged against cost baselines set by landings the branch lacks.
+// A merge that moves HEAD's tree makes the gate arrive again at once on the merged tree, with no further merge.
+// That arrival's failure opens with the tip merged.
+// A refused or failed merge fails terminally, opening with why the merge did not help.
+// So does a merge that leaves HEAD's tree as it was.
 // A headroom finding or a comment lint finding fails with its file and line or its bytes and the way forward.
 // A notebook finding fails with each notebook and the strip command over the merge base.
 // Comment lint findings also name the `lym loom lint-comments --base` call that checks a fix from the lint's own base.
 // A command, merge base, tree scope or comment extension read error is a returned error.
 // So is a failure to read git, a lint run error or a cancelled verify.
 // None is a defect the writer can fix.
-func NewVerifyGate(worktreeRoot, anchorPath, verifyDir, siteLabel string, command, mergeBase func() (string, error), treeScope func() (string, bool, error), hold *verifytree.PauseHold, commentExtensions func() ([]string, error), budget VerifyBudget, recordsUnrun bool) shuttleengine.Gate {
+func NewVerifyGate(worktreeRoot, anchorPath, verifyDir, siteLabel string, command, mergeBase func() (string, error), treeScope func() (string, bool, error), hold *verifytree.PauseHold, commentExtensions func() ([]string, error), budget VerifyBudget, mergeParent verifytree.ParentMerge, recordsUnrun bool) shuttleengine.Gate {
 	attempt := 0
 	darnForm := treeScope != nil
 	paths := verifytree.NewPaths(worktreeRoot, verifyDir)
 	clock := &budgetClock{budget: budget, site: siteLabel}
 	// failedBefore holds the failed tests of the darn form's latest failed run, nil when it named none.
 	var failedBefore []gateslot.FailedTest
-	return func() (shuttleengine.GateResult, error) {
+	// arrive runs one arrival; mayMerge lets a budget-only result behind its baselines merge the parent and arrive again.
+	var arrive func(mayMerge bool) (shuttleengine.GateResult, error)
+	arrive = func(mayMerge bool) (shuttleengine.GateResult, error) {
 		attempt++
 		clock.arrive(attempt)
 		told, err := command()
@@ -252,9 +261,25 @@ func NewVerifyGate(worktreeRoot, anchorPath, verifyDir, siteLabel string, comman
 			}
 			findings := verifyFailureFindings(res, res.Log)
 			logger.Warn("loomshed: verify gate failed", "gate", siteLabel, "attempt", attempt, "exitCode", res.ExitCode, "runnerCrash", res.RunnerCrash, "memoryPressure", res.MemoryPressure, "log", res.Log)
+			if mayMerge && mergeParent != nil && res.BudgetOnly() && res.BudgetBaselinesBehind != "" {
+				moved, note, err := verifytree.MergeForBaselines(worktreeRoot, siteLabel, attempt, mergeParent)
+				if err != nil {
+					return shuttleengine.GateResult{}, fmt.Errorf("loomshed: verify gate: %w", err)
+				}
+				if !moved {
+					return shuttleengine.GateResult{Passed: false, Findings: note + findings, Terminal: true}, nil
+				}
+				again, err := arrive(false)
+				if err != nil || again.Passed {
+					return again, err
+				}
+				again.Findings = note + again.Findings
+				return again, nil
+			}
 			return shuttleengine.GateResult{Passed: false, Findings: findings, Terminal: res.Unjudged() || res.BudgetOnly()}, nil
 		}
 	}
+	return func() (shuttleengine.GateResult, error) { return arrive(true) }
 }
 
 // recordUnrunTests records in verifyDir the changed tests that the passing run's log at logPath names as left unrun.

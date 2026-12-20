@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
+	"github.com/Knatte18/loomyard/internal/verifytree"
 	"github.com/Knatte18/loomyard/internal/webstercore"
 )
 
@@ -145,6 +146,12 @@ type RunDeps struct {
 	// ParentBranch names the branch the run merges its parent in from.
 	// The fix commit check's clean-parent-merge rule reads it; nil in standalone mode accepts no merge commit.
 	ParentBranch ParentBranchFunc
+
+	// MergeParent merges the parent branch for the verify gate.
+	// The gate calls it when its only failures are cost findings judged against baselines the branch lacks.
+	// It takes a conflict-free merge alone, since the fix commit check accepts no other.
+	// Nil, as in standalone mode, merges nothing.
+	MergeParent verifytree.ParentMerge
 
 	// ReentryStep is the plain step that re-enters the run after accept-audit.
 	// Empty means `lym webster run`; the shed adapter sets "re-step the <row> row", and the reset route uses it too.
@@ -754,7 +761,7 @@ func Run(deps RunDeps, opts RunOptions) (_ RunResult, err error) {
 	// The state-mutation lease acquired above is held across this call.
 	// It spans the provider's startup window, bounded by shuttle.startup_timeout_s.
 	// At run entry no batch forks exist yet, so the hold stalls nothing in practice.
-	verifyGate, gateNotes := NewVerifyGate(deps.Geom, deps.Config.VerifyGateAttempts, batches, deps.ParentBranch, deps.FrictionDir, verifyFixPromptPath)
+	verifyGate, gateNotes := NewVerifyGate(deps.Geom, deps.Config.VerifyGateAttempts, batches, deps.ParentBranch, deps.MergeParent, deps.FrictionDir, verifyFixPromptPath)
 	gate := make(shuttleengine.GateSpec, 0, len(deps.Gate)+1)
 	for _, entry := range deps.Gate {
 		gate = append(gate, wrapRunLevelEntry(entry, verifyGateReportPath, verifyFixPromptPath, gateNotes))
@@ -1435,24 +1442,4 @@ func appendRecordedSections(deps RunDeps, batches []batcher.Batch, summaryPath s
 		return err
 	}
 	return AppendBatchGateFailures(deps.Geom.WebsterDir, batches, st)
-}
-
-// accumulatedCardSHAs walks batches in execution order and collects the CardSHAs of every terminal batch.
-// Each SHA gets a matching "NN-slug" label.
-// The two slices run in parallel: they let a failure name the cards that touched a failing package.
-// A batch with no persisted record contributes nothing;
-// the case should not arise once every batch is confirmed terminal-done, so it is handled rather than assumed.
-func accumulatedCardSHAs(batches []batcher.Batch, st *State) (shas, labels []string) {
-	for _, b := range batches {
-		number, slug := runplan.BatchIdentity(b)
-		bs, ok := st.Batches[number]
-		if !ok || bs == nil {
-			continue
-		}
-		for _, sha := range bs.CardSHAs {
-			shas = append(shas, sha)
-			labels = append(labels, fmt.Sprintf("%02d-%s", number, slug))
-		}
-	}
-	return shas, labels
 }

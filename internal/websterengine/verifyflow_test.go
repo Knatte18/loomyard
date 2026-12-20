@@ -48,7 +48,7 @@ func (r *verifyRun) runs(t *testing.T) int {
 
 // gate builds the verify gate over the rig, accepting clean merges of parent; a nil parent accepts none.
 func (r *verifyRun) gate(parent websterengine.ParentBranchFunc) (shuttleengine.Gate, *websterengine.VerifyGateNotes) {
-	return websterengine.NewVerifyGate(r.geom, 3, nil, parent, "", filepath.Join(r.geom.PromptsDir, "verify-fix.md"))
+	return websterengine.NewVerifyGate(r.geom, 3, nil, parent, nil, "", filepath.Join(r.geom.PromptsDir, "verify-fix.md"))
 }
 
 // arrive evaluates gate once and requires no error.

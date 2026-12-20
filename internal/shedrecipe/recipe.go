@@ -248,7 +248,7 @@ type Env struct {
 	Models modelspec.Registry
 	// WebsterRun is the injected shedadapters.WebsterRunner seam.
 	WebsterRun shedadapters.WebsterRunner
-	// WebsterDeps is the already-resolved websterengine.RunDeps value passed through unchanged.
+	// WebsterDeps is the already-resolved websterengine.RunDeps value; the Webster entry fills the gate and parent merge.
 	// It is passed through to shedadapters.NewWebsterProducer.
 	WebsterDeps websterengine.RunDeps
 	// CommitWebster is the injected closure committing webster's run directory;
@@ -257,16 +257,16 @@ type Env struct {
 	CommitWebster func() error
 	// WeaverRun is the injected shedadapters.WeaverRunner seam.
 	WeaverRun shedadapters.WeaverRunner
-	// WeaverDeps is the already-resolved weaverengine.RunDeps value; the Weaver entry fills the gate, config and ladder.
+	// WeaverDeps is the already-resolved weaverengine.RunDeps value.
+	// The Weaver entry fills the gate, config, ladder and parent merge.
 	// Its Batcher stays nil, since the producer resolves it on every Call.
 	WeaverDeps weaverengine.RunDeps
 	// ImplementerSeam is the active-implementer seam's deps, handed to the implementer rows' guard.
 	// The guard refuses a zero AnchorRoot when the row runs.
 	ImplementerSeam weaverengine.ActiveDeps
-	// Landing is the landing rows' whole-struct passthrough: each row's entry hands a copy to its landingshed constructor.
-	// It is not flattened into fields, since landingshed.Deps is one value the caller fills as a unit.
-	// The caller of the registry fills it;
-	// no field of it is read here.
+	// Landing is the landing deps, which the caller of the registry fills as a unit, so it is not flattened into fields.
+	// Each landing row's entry hands a copy to its landingshed constructor.
+	// The verify gate entry and the implementer entries read its ParentBranch and hand a copy to their parent merge.
 	Landing landingshed.Deps
 	// Now is the injected clock.
 	// Nil is legal and defaults to time.Now inside the underlying constructors.

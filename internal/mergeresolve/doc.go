@@ -1,6 +1,8 @@
 // Package mergeresolve merges a source branch into the current pair.
 // On conflict it resolves the merge through a fresh, higher-capability LLM session in a clean context.
 // It never switches `/model` inside a polluted one.
+// A caller that accepts only a conflict-free merge sets Deps.RefuseConflicts,
+// and a conflicting merge is then aborted and reported stuck with no session.
 //
 // It is a plain package, not a shedengine.ShedProducer.
 // Finalize, in internal/landingshed, needs this merge-in step,

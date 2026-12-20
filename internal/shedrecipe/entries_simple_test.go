@@ -423,6 +423,7 @@ func TestWebsterEntry_GateKeys(t *testing.T) {
 
 	t.Run("DriftGateReachesTheRunLevelGate", func(t *testing.T) {
 		env := newTestEnv(t)
+		env.Landing = validLandingDeps(t)
 		env.ImplementerSeam = weaverengine.ActiveDeps{AnchorRoot: t.TempDir()}
 		var received []websterengine.RunDeps
 		env.WebsterRun = func(deps websterengine.RunDeps, _ websterengine.RunOptions) (websterengine.RunResult, error) {
@@ -436,6 +437,9 @@ func TestWebsterEntry_GateKeys(t *testing.T) {
 		shedfake.RequireOutcome(t, producer, shedengine.Done)
 		if len(received) != 1 || len(received[0].Gate) != 1 || received[0].Gate[0].Name != "drift" || received[0].Gate[0].Attempts != 3 || received[0].Gate[0].Gate == nil {
 			t.Errorf("Webster run was handed gates %+v; want the one drift entry with 3 attempts and its closure", received)
+		}
+		if len(received) == 1 && received[0].MergeParent == nil {
+			t.Error("Webster run was handed no parent merge; want the one over the landing deps")
 		}
 	})
 

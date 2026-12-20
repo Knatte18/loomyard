@@ -24,6 +24,7 @@ const maxConflictAttempts = 2
 
 // Resolve merges source into the current pair.
 // If the merge produces conflicts, it drives at most two conflict-resolution sessions to clear them.
+// A resolver that refuses conflicts aborts the merge instead.
 // A non-empty tip is the commit merged in place of source's own tip; an empty tip merges source by name.
 //
 // The mechanical marker re-scan (markers.go), not the session's own verdict, decides that a conflict is resolved.
@@ -73,6 +74,9 @@ func (r *Resolver) Resolve(ctx context.Context, source, tip string) (Result, err
 		return Result{Outcome: OutcomeResolved}, nil
 	}
 
+	if r.deps.RefuseConflicts {
+		return r.abortAndStuck(ctx, fmt.Sprintf("the merge-in conflicts in %s and was aborted, since this merge takes no conflict resolution; way forward: send the run back to merge the parent branch, resolving the conflicts, then resume it", strings.Join(mergeRes.Conflicts, ", ")))
+	}
 	return r.resolveConflicts(ctx, mergeRes.Conflicts)
 }
 

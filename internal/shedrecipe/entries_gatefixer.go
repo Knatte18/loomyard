@@ -188,5 +188,5 @@ func resolveGuardsGate(row, key string, env Env) (shuttleengine.Gate, error) {
 	}
 	command := func() (string, error) { return env.GuardCommand(key) }
 	// The guard pass runs marked tests alone, so it leaves the verify call's record of unrun changed tests as it is.
-	return loomshed.NewVerifyGate(env.WorktreeRoot, env.AnchorPath, env.VerifyDir, row+" guards gate", command, nil, nil, env.VerifyHold, nil, loomshed.VerifyBudget{}, false), nil
+	return loomshed.NewVerifyGate(env.WorktreeRoot, env.AnchorPath, env.VerifyDir, row+" guards gate", command, nil, nil, env.VerifyHold, nil, loomshed.VerifyBudget{}, nil, false), nil
 }

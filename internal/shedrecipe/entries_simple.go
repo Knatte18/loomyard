@@ -93,6 +93,7 @@ func stubEntry(row RowIdentity, cfg Config, _ Env) (shedengine.ShedProducer, err
 // it also validates the Starter, Stopper, Engines and RefMatcher fields of Env.WebsterDeps.
 // It returns loomshed.NewWebsterProducer over the row's name and the gated deps.
 // It also hands it Env.ConfigDirs, Env.WebsterRun, Env.CommitWebster and Env.ImplementerSeam.
+// The deps' parent merge is the conflict-free one over Env.Landing, and none when that names no parent branch.
 //
 // The gate is resolved here for the same reason the other gated rows resolve theirs here:
 // one key means one thing at every gated site,
@@ -137,5 +138,6 @@ func websterEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 	}
 	deps := env.WebsterDeps
 	deps.Gate = gate
+	deps.MergeParent = parentMergeOf(env.Landing, row.Name, landingshed.MergeParentCleanIntoWork)
 	return loomshed.NewWebsterProducer(row.Name, env.ConfigDirs, env.WebsterRun, deps, env.CommitWebster, env.ImplementerSeam), nil
 }

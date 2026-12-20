@@ -99,7 +99,7 @@ func TestGateParity_VerifyGate(t *testing.T) {
 			if got, err := finalCall(); err != nil || got != "lym gate test --wait --gate webster" {
 				t.Fatalf("webster verify call = (%q, %v); want (%q, nil)", got, err, "lym gate test --wait --gate webster")
 			}
-			burler := gateVerdict(loomshed.NewVerifyGate(geom.WorktreeRoot, geom.PaneCwd, geom.VerifyDir, "Webster-Burler gate", finalCall, nil, nil, nil, nil, loomshed.VerifyBudget{}, false)())
+			burler := gateVerdict(loomshed.NewVerifyGate(geom.WorktreeRoot, geom.PaneCwd, geom.VerifyDir, "Webster-Burler gate", finalCall, nil, nil, nil, nil, loomshed.VerifyBudget{}, nil, false)())
 
 			wgeom := prepare().cli.geom
 			if err := os.MkdirAll(wgeom.WebsterDir, 0o755); err != nil {
@@ -108,7 +108,7 @@ func TestGateParity_VerifyGate(t *testing.T) {
 			if err := os.WriteFile(websterengine.OutcomePath(wgeom.WebsterDir), []byte("outcome: done\nstuck_reason: null\nbatches_done: 1\n"), 0o644); err != nil {
 				t.Fatalf("write outcome.yaml: %v", err)
 			}
-			gate, _ := websterengine.NewVerifyGate(wgeom, 3, nil, nil, "", "/prompts/verify-fix.md")
+			gate, _ := websterengine.NewVerifyGate(wgeom, 3, nil, nil, nil, "", "/prompts/verify-fix.md")
 			webster := gateVerdict(gate())
 
 			if verb != tc.want || burler != tc.want || webster != tc.want {

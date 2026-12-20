@@ -34,23 +34,24 @@ var _ resolver = (*mergeresolve.Resolver)(nil)
 
 // newResolver builds the resolver over the task pair deps opens; its errors open with the constructor named caller.
 // The conflict session it spawns is recorded under rowName, the recipe row the resolver serves.
-func newResolver(deps Deps, caller, rowName string) (resolver, error) {
+func newResolver(deps Deps, caller, rowName string, refuseConflicts bool) (resolver, error) {
 	fabricHandle, err := deps.OpenFabric()
 	if err != nil {
 		return nil, fmt.Errorf("landingshed: %s: open pair: %w", caller, err)
 	}
 	res, err := mergeresolve.New(mergeresolve.Deps{
-		Fabric:         fabricHandle,
-		Shuttle:        deps.Shuttle,
-		WorktreeRoot:   deps.WorktreeRoot,
-		ScratchDir:     deps.ScratchDir,
-		StencilsDir:    deps.StencilsDir,
-		ParentName:     deps.ParentName,
-		LanguageSkills: deps.LanguageSkills,
-		RowName:        rowName,
-		ConflictSpec:   deps.Config.Conflict,
-		Registry:       deps.Registry,
-		Timeout:        time.Duration(deps.Config.ConflictTimeoutMin) * time.Minute,
+		RefuseConflicts: refuseConflicts,
+		Fabric:          fabricHandle,
+		Shuttle:         deps.Shuttle,
+		WorktreeRoot:    deps.WorktreeRoot,
+		ScratchDir:      deps.ScratchDir,
+		StencilsDir:     deps.StencilsDir,
+		ParentName:      deps.ParentName,
+		LanguageSkills:  deps.LanguageSkills,
+		RowName:         rowName,
+		ConflictSpec:    deps.Config.Conflict,
+		Registry:        deps.Registry,
+		Timeout:         time.Duration(deps.Config.ConflictTimeoutMin) * time.Minute,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("landingshed: %s: build resolver: %w", caller, err)

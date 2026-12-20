@@ -77,6 +77,7 @@
 // Finalize's whole run catches it for every diff touching production code.
 // In the darn form a failed run naming failed tests alone keeps them, and the next arrival runs them alone first.
 // A told VerifyBudget notices the run's parent once the gate has run past its limit, and stops nothing.
+// Told a parent merge, a budget-only result behind its cost baselines merges the parent once and arrives again.
 // Bound: the kept tests and the budget's clock live in the gate, so a restarted driver starts both afresh.
 //
 // The red-first gate (NewRedFirstGate) holds a darn writer's handoff on a bug fix until its test is shown red first.

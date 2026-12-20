@@ -6,6 +6,7 @@ package shedrecipe
 import (
 	"fmt"
 
+	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
@@ -23,6 +24,7 @@ const weaverConfigWayForward = "way forward: fix weaver.yaml with `lym config we
 // An empty ladder, a spec that does not resolve and a config that does not load each refuse when the row builds.
 // Each refusal names `lym config weaver`.
 // The returned producer wraps the row's name, Env.ConfigDirs, Env.WeaverRun, the filled deps and Env.ImplementerSeam.
+// The deps' parent merge is the conflict-free one over Env.Landing, and none when that names no parent branch.
 //
 // It checks none of WeaverDeps' other nil-able fields.
 // Batcher is overwritten by the producer on every Call.
@@ -70,5 +72,6 @@ func weaverEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer,
 	deps.DriftGate = gateDrift
 	deps.Config = weaverCfg
 	deps.Ladder = ladder
+	deps.MergeParent = parentMergeOf(env.Landing, row.Name, landingshed.MergeParentCleanIntoWork)
 	return loomshed.NewWeaverProducer(row.Name, env.ConfigDirs, env.WeaverRun, deps, env.ImplementerSeam), nil
 }

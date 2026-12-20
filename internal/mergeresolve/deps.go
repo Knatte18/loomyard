@@ -86,6 +86,9 @@ type Deps struct {
 	// LanguageSkills are the hub's language skills the conflict session loads after its own; empty for none.
 	// The caller supplies it.
 	LanguageSkills []string
+	// RefuseConflicts makes a merge that conflicts be aborted and reported stuck, with no session run.
+	// A caller that accepts only a conflict-free merge commit sets it.
+	RefuseConflicts bool
 }
 
 // Outcome is the two-value verdict of a conflict resolution.

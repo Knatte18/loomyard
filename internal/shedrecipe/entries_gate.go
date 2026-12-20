@@ -6,6 +6,7 @@
 package shedrecipe
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
 // gateEntryKeys are the keys one element of a row's "gates" list may carry.
@@ -58,6 +60,8 @@ const gateVerify = "verify"
 // env.VerifyTreeScope alone selects the darn form;
 // it requires env.VerifyMergeBase, the base of all three lints in that form;
 // otherwise env.VerifyMergeBase is the base of the headroom lint and the notebook lint;
+// its parent merge is landingshed.MergeParentIntoWork over env.Landing, with the row's name as the producer;
+// an env.Landing naming no parent branch merges nothing;
 // "drift" requires the env.Drift seams Config, Status, Head, CaptureCurrent, TrailerCommit, FileAt and Compare;
 // it returns driftengine.NewDriftGate over them;
 // "expectation" requires the env.Drift seams Config, TrailerCommit and FileAt;
@@ -308,8 +312,9 @@ func resolvePlainGateClosure(entry, row, gateKey string, index int, name string,
 		if env.VerifyTreeScope != nil {
 			treeScope = func() (string, bool, error) { return env.VerifyTreeScope(gateKey) }
 		}
+		mergeParent := parentMergeOf(env.Landing, row, landingshed.MergeParentIntoWork)
 		// The writer's and the fix rounds' verify calls record the changed tests they leave unrun, which the review reads.
-		return loomshed.NewVerifyGate(env.WorktreeRoot, env.AnchorPath, env.VerifyDir, row+" gate", command, env.VerifyMergeBase, treeScope, env.VerifyHold, env.CommentLintExtensions, env.VerifyBudget, true), nil
+		return loomshed.NewVerifyGate(env.WorktreeRoot, env.AnchorPath, env.VerifyDir, row+" gate", command, env.VerifyMergeBase, treeScope, env.VerifyHold, env.CommentLintExtensions, env.VerifyBudget, mergeParent, true), nil
 	case gateDrift:
 		d := env.Drift
 		err := requireDriftSeams(entry, driftSeams{
@@ -341,6 +346,15 @@ func resolvePlainGateClosure(entry, row, gateKey string, index int, name string,
 	default:
 		return nil, fmt.Errorf("shedrecipe: %s: config key %q element %d: config key %q must be %q, %q, %q, %q, %q, %q, %q, %q, %q, %q or %q, got %q", entry, "gates", index, "name", "clean", "discussion", "plan", "parts", "raddle", "description", "verify", "drift", "expectation", "judgement", "red-first", name)
 	}
+}
+
+// parentMergeOf binds merge to landing and to the row that serves as its producer.
+// It returns nil for a landing that names no parent branch, so the verify site merges nothing.
+func parentMergeOf(landing landingshed.Deps, row string, merge func(context.Context, landingshed.Deps, string) (string, string, error)) verifytree.ParentMerge {
+	if landing.ParentBranch == "" {
+		return nil
+	}
+	return func(ctx context.Context) (string, string, error) { return merge(ctx, landing, row) }
 }
 
 // resolveRedFirstGate checks the Env the "red-first" gate requires and returns its closures.

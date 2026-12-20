@@ -152,7 +152,7 @@ func NewFinalize(deps Deps) (*Finalize, error) {
 		return nil, fmt.Errorf("landingshed: NewFinalize: Deps.ReadParentTips must not be nil")
 	}
 
-	res, err := newResolver(deps, "NewFinalize", finalizeName)
+	res, err := newResolver(deps, "NewFinalize", finalizeName, false)
 	if err != nil {
 		return nil, err
 	}

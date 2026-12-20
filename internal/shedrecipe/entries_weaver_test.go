@@ -98,6 +98,7 @@ func TestWeaverEntry(t *testing.T) {
 	t.Run("GatesEntryReachesTheRunDeps", func(t *testing.T) {
 		t.Parallel()
 		env := newTestEnv(t)
+		env.Landing = validLandingDeps(t)
 		env.ImplementerSeam = weaverengine.ActiveDeps{AnchorRoot: t.TempDir()}
 		var received []weaverengine.RunDeps
 		env.WeaverRun = func(deps weaverengine.RunDeps) (weaverengine.RunResult, error) {
@@ -111,6 +112,9 @@ func TestWeaverEntry(t *testing.T) {
 		shedfake.RequireOutcome(t, producer, shedengine.Done)
 		if len(received) != 1 || len(received[0].Gate) != 1 || received[0].Gate[0].Name != "drift" || received[0].Gate[0].Attempts != 3 || received[0].Gate[0].Gate == nil {
 			t.Errorf("Weaver run was handed gates %+v; want the one drift entry with 3 attempts and its closure", received)
+		}
+		if len(received) == 1 && received[0].MergeParent == nil {
+			t.Error("Weaver run was handed no parent merge; want the one over the landing deps")
 		}
 		if len(received) == 1 && len(received[0].Ladder) == 0 {
 			t.Error("Weaver run was handed an empty ladder; want the resolved weaver.yaml ladder")

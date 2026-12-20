@@ -23,6 +23,8 @@
 // Their way forward is a merge of the parent branch.
 // Result.BudgetOnly reports a result whose only failures they are.
 // A site halts on such a result with no rerun, bisection or fixer, since cutting tests to a time is the writer's call.
+// A site told a ParentMerge first merges the parent once for findings behind their baselines.
+// It does so through MergeForBaselines, and verifies again when the merge moved HEAD's tree.
 // A site reruns a failed result whose budget findings stand beside other failures.
 // It judges a passing rerun as the first result's budget findings alone, Result.CarriedBudget.
 // When that rerun was the whole command, its pass recorded the tree;
