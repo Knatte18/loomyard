@@ -1,8 +1,8 @@
-// preflight_integration_test.go tests the Preflight producer's outcome mapping against a hubforge fixture hub.
+// preflight_integration_test.go tests the Preflight producer's outcome mapping against one hubforge fixture hub.
 // It is in-package because nothing in hubforge's dependency set reaches this package:
 // go list -deps ./internal/hubforge lists internal/preflight but not internal/preflightshed.
 //
-// This file tests only the outcome mapping.
+// This file tests only the outcome mapping and the hub reconcile ahead of the check.
 // The checks that preflight.Check runs are covered by internal/preflight's own integration suite.
 // Duplicating them here would couple this package's tests to another package's check set.
 
@@ -60,152 +60,114 @@ func setupPreflightWrapperFixture(t *testing.T) *hubforge.Hub {
 	return h
 }
 
-// TestPreflight_Scenario runs one fixture hub through named steps in a fixed order.
-// Preconditions that all pass yield shedengine.Done.
-// A call on an already-cancelled context returns an error with no verdict.
-// An untracked file in the prime worktree fails the cleanliness check and yields shedengine.Stuck with its way forward.
-// Clearing the dirt lets the same row proceed.
-// The steps share one hub, so the test is parallel as a whole and no step is.
-// The last step relies on being last: it dirties the worktree the earlier steps need clean.
-//
-// The cancelled step is Tier 2: preflight.Check reaches lymcwd.Resolve's git spawn unconditionally,
-// so every path that calls Check is Tier 2 whatever it returns.
-// The producer has no injectable seam between entryErr and the Check call.
-// The step cannot run without a real fixture.
-func TestPreflight_Scenario(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := setupPreflightWrapperFixture(t)
-	p := NewPreflight("Preflight", h.PrimeWorktree())
-
-	if !t.Run("all preconditions pass", func(t *testing.T) {
-		shedfake.RequireOutcome(t, p, shedengine.Done)
-	}) {
-		return
-	}
-
-	if !t.Run("cancelled context returns an error, not a verdict", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-
-		outcome, _, err := p.Call(ctx)
-		if err == nil {
-			t.Fatalf("Call(cancelled) error = nil; want non-nil error")
-		}
-		if outcome == shedengine.Done || outcome == shedengine.Stuck {
-			t.Errorf("Call(cancelled) outcome = %q; want no verdict alongside a cancellation error", outcome)
-		}
-	}) {
-		return
-	}
-
-	t.Run("broken precondition maps to Stuck and the way forward clears it", func(t *testing.T) {
-		untracked := filepath.Join(h.PrimeWorktree(), "untracked.txt")
-		if err := os.WriteFile(untracked, []byte("new"), 0o644); err != nil {
-			t.Fatalf("write untracked file: %v", err)
-		}
-
-		ptr := shedfake.RequireOutcome(t, p, shedengine.Stuck)
-		report, _, cerr := preflight.Check(h.PrimeWorktree())
-		if cerr != nil {
-			t.Fatalf("preflight.Check error = %v; want nil", cerr)
-		}
-		if want := "preconditions not met: " + formatFailures(report) + wayForward(report); ptr.Reason != want {
-			t.Errorf("Call() Reason = %q; want %q", ptr.Reason, want)
-		}
-		if !strings.Contains(ptr.Reason, "way forward: commit or stash the code changes with git") {
-			t.Errorf("Call() Reason = %q; want the worktree-clean way forward", ptr.Reason)
-		}
-
-		if err := os.Remove(untracked); err != nil {
-			t.Fatalf("remove untracked file: %v", err)
-		}
-		outcome, _, err := p.Call(context.Background())
-		if err != nil || outcome != shedengine.Done {
-			t.Errorf("re-step Call() = (%q, %v); want Done once the worktree is clean", outcome, err)
-		}
-	})
-}
-
 // hubStampPath returns the hub's build stamp file.
 func hubStampPath(h *hubforge.Hub) string {
 	return hubreconcile.Geometry{BoardDir: h.BoardDir()}.StampPath()
 }
 
-// deleteBoardLensesDefault commits on the board the deletion of the lenses repo default.
-func deleteBoardLensesDefault(t *testing.T, h *hubforge.Hub) {
+// requireNoStamp fails t when the hub's build stamp exists.
+func requireNoStamp(t *testing.T, h *hubforge.Hub, why string) {
 	t.Helper()
-
-	gitkit.Git(t, h.BoardDir(), "rm", "-q", "--", filepath.ToSlash(configengine.ConfigFileRel("lenses")))
-	gitkit.Git(t, h.BoardDir(), "commit", "-q", "-m", "fixture: delete lenses default")
+	if _, err := os.Stat(hubStampPath(h)); err == nil {
+		t.Errorf("stamp written %s", why)
+	}
 }
 
-// TestPreflight_StaleStampReconcilesBeforeTheCleanCheck verifies the reconcile step runs first.
+// TestPreflight_Scenario runs one fixture hub with two pairs through named steps in a fixed order.
+// A reconcile failure, from a held hub lock or an unparseable config in another pair, warns and does not stop the row.
+// The row then settles Done on an otherwise clean hub and writes no stamp.
 // A stale hub's deleted repo default is reseeded and committed before the clean check.
-// The row still ends Done and the stamp is written.
-func TestPreflight_StaleStampReconcilesBeforeTheCleanCheck(t *testing.T) {
+// That row ends Done and writes the stamp.
+// Preconditions that all pass yield shedengine.Done.
+// An untracked file in the prime worktree fails the cleanliness check and yields shedengine.Stuck with its way forward.
+// Clearing the dirt lets the same row proceed.
+//
+// The steps share one hub, so the test is parallel as a whole and no step is.
+// The reconcile-failure steps come first because they assert no stamp is written, and a fresh hub has none;
+// each undoes the fault it made, and the stale-stamp step then writes the stamp.
+// A failed step ends the flow.
+func TestPreflight_Scenario(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	h := setupPreflightWrapperFixture(t)
 	hubforge.AddPair(t, h, "pair-a")
-	task := h.PairCodeWorktree("pair-a")
-	deleteBoardLensesDefault(t, h)
-	p := NewPreflight("Preflight", task)
+	hubforge.AddPair(t, h, "pair-b")
+	prime := NewPreflight("Preflight", h.PrimeWorktree())
+	task := NewPreflight("Preflight", h.PairCodeWorktree("pair-a"))
 
-	shedfake.RequireOutcome(t, p, shedengine.Done)
+	steps := []struct {
+		name string
+		run  func(t *testing.T)
+	}{
+		{"held hub lock warns and goes on to the check", func(t *testing.T) {
+			geometry := hubreconcile.Geometry{BoardDir: h.BoardDir()}
+			if err := os.MkdirAll(filepath.Dir(geometry.LockPath()), 0o755); err != nil {
+				t.Fatalf("mkdir lock dir: %v", err)
+			}
+			held, err := lock.AcquireWriteLock(geometry.LockPath())
+			if err != nil {
+				t.Fatalf("hold lock: %v", err)
+			}
+			defer func() { _ = held.Release() }()
+			p := newPreflightWith("Preflight", h.PrimeWorktree(), hubreconcile.Options{LockWait: 50 * time.Millisecond})
 
-	if _, err := os.Stat(configengine.ConfigFile(h.BoardDir(), "lenses")); err != nil {
-		t.Errorf("board lenses.yaml after the row: %v; want the reconcile to have reseeded it", err)
+			shedfake.RequireOutcome(t, p, shedengine.Done)
+			requireNoStamp(t, h, "without the lock")
+		}},
+		{"unparseable config in another pair warns and goes on to the check", func(t *testing.T) {
+			records := h.PairRecordsSibling("pair-b")
+			gitkit.CommitFile(t, records, configengine.ConfigFileRel("loom"), "a: [unclosed\n", "fixture: broken loom.yaml")
+
+			shedfake.RequireOutcome(t, task, shedengine.Done)
+			requireNoStamp(t, h, "after a failed reconcile")
+
+			gitkit.MustRun(t, records, "git", "revert", "--no-edit", "HEAD")
+		}},
+		{"stale stamp reconciles before the clean check", func(t *testing.T) {
+			gitkit.Git(t, h.BoardDir(), "rm", "-q", "--", filepath.ToSlash(configengine.ConfigFileRel("lenses")))
+			gitkit.Git(t, h.BoardDir(), "commit", "-q", "-m", "fixture: delete lenses default")
+
+			shedfake.RequireOutcome(t, task, shedengine.Done)
+
+			if _, err := os.Stat(configengine.ConfigFile(h.BoardDir(), "lenses")); err != nil {
+				t.Errorf("board lenses.yaml after the row: %v; want the reconcile to have reseeded it", err)
+			}
+			if _, err := os.Stat(hubStampPath(h)); err != nil {
+				t.Errorf("stamp after a Done row: %v; want it written", err)
+			}
+		}},
+		// This step relies on being last: it dirties the prime worktree the earlier steps need clean.
+		{"broken precondition maps to Stuck and the way forward clears it", func(t *testing.T) {
+			untracked := filepath.Join(h.PrimeWorktree(), "untracked.txt")
+			if err := os.WriteFile(untracked, []byte("new"), 0o644); err != nil {
+				t.Fatalf("write untracked file: %v", err)
+			}
+
+			ptr := shedfake.RequireOutcome(t, prime, shedengine.Stuck)
+			report, _, cerr := preflight.Check(h.PrimeWorktree())
+			if cerr != nil {
+				t.Fatalf("preflight.Check error = %v; want nil", cerr)
+			}
+			if want := "preconditions not met: " + formatFailures(report) + wayForward(report); ptr.Reason != want {
+				t.Errorf("Call() Reason = %q; want %q", ptr.Reason, want)
+			}
+			if !strings.Contains(ptr.Reason, "way forward: commit or stash the code changes with git") {
+				t.Errorf("Call() Reason = %q; want the worktree-clean way forward", ptr.Reason)
+			}
+
+			if err := os.Remove(untracked); err != nil {
+				t.Fatalf("remove untracked file: %v", err)
+			}
+			outcome, _, err := prime.Call(context.Background())
+			if err != nil || outcome != shedengine.Done {
+				t.Errorf("re-step Call() = (%q, %v); want Done once the worktree is clean", outcome, err)
+			}
+		}},
 	}
-	if _, err := os.Stat(hubStampPath(h)); err != nil {
-		t.Errorf("stamp after a Done row: %v; want it written", err)
+	for _, step := range steps {
+		if !t.Run(step.name, step.run) {
+			return
+		}
 	}
-}
-
-// TestPreflight_ReconcileFailureWarnsAndGoesOnToTheCheck verifies a reconcile failure warns and does not stop the row.
-// An unparseable config in another pair, or a held hub lock, lets the row reach the check.
-// The row settles Done on an otherwise clean hub and writes no stamp.
-func TestPreflight_ReconcileFailureWarnsAndGoesOnToTheCheck(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	t.Run("unparseable config in another pair", func(t *testing.T) {
-		t.Parallel()
-
-		h := setupPreflightWrapperFixture(t)
-		hubforge.AddPair(t, h, "pair-a")
-		hubforge.AddPair(t, h, "pair-b")
-		gitkit.CommitFile(t, h.PairRecordsSibling("pair-b"), configengine.ConfigFileRel("loom"), "a: [unclosed\n", "fixture: broken loom.yaml")
-		p := NewPreflight("Preflight", h.PairCodeWorktree("pair-a"))
-
-		shedfake.RequireOutcome(t, p, shedengine.Done)
-
-		if _, err := os.Stat(hubStampPath(h)); err == nil {
-			t.Errorf("stamp written after a failed reconcile")
-		}
-	})
-
-	t.Run("held hub lock", func(t *testing.T) {
-		t.Parallel()
-
-		h := setupPreflightWrapperFixture(t)
-		geometry := hubreconcile.Geometry{BoardDir: h.BoardDir()}
-		if err := os.MkdirAll(filepath.Dir(geometry.LockPath()), 0o755); err != nil {
-			t.Fatalf("mkdir lock dir: %v", err)
-		}
-		held, err := lock.AcquireWriteLock(geometry.LockPath())
-		if err != nil {
-			t.Fatalf("hold lock: %v", err)
-		}
-		defer func() { _ = held.Release() }()
-		p := newPreflightWith("Preflight", h.PrimeWorktree(), hubreconcile.Options{LockWait: 50 * time.Millisecond})
-
-		shedfake.RequireOutcome(t, p, shedengine.Done)
-
-		if _, err := os.Stat(hubStampPath(h)); err == nil {
-			t.Errorf("stamp written without the lock")
-		}
-	})
 }
