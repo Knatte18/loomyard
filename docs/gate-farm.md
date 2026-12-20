@@ -414,8 +414,10 @@ A machine with no farm user can serve its peers as the operator's own user, with
 and `RestartPreventExitStatus=` naming the exit statuses of a failed start probe and of a server already running,
 so the unit restarts a crash and nothing else.
 Where an own-user server started before the unit existed still serves, `lym peer start` enables the unit without starting it and says so:
-the unit takes over at the next boot, or at the next `lym machine start` once that server has ended.
-`lym machine start` starts the farm server through its unit, and leaves one that serves already alone.
+the unit takes over at the next boot,
+or at the next `lym machine start` while this machine accepts a peer's hub, once that server has ended.
+`lym machine start` starts the farm server through its unit when an approved peer has a hub this machine accepts work for,
+and leaves one that serves already alone.
 A machine that served otherwise before needs a new offer from each peer's point of view,
 and `lym peer start` runs there first where the record holds no SSH port:
 the verb names, for each peer, `lym peer offer <peer>` on this machine and `lym peer approve <this machine> --offer <token>` on the peer.

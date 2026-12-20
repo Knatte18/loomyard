@@ -721,7 +721,7 @@ func TestStart_KeepsTheDesktopLaunchers(t *testing.T) {
 	}
 }
 
-func TestStart_StartsTheFarmServerOnlyWhileOwnUserServingIsOn(t *testing.T) {
+func TestStart_StartsTheFarmServerOnlyWhileItServesAPeerAsThisUser(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -729,6 +729,8 @@ func TestStart_StartsTheFarmServerOnlyWhileOwnUserServingIsOn(t *testing.T) {
 		name string
 		// setup changes the machine's record through the peer record's own verbs, and its units and state directory.
 		setup func(t *testing.T, dirs peerengine.Dirs, systemd *farmkit.Systemd)
+		// noUnits makes the machine's units fail to resolve.
+		noUnits bool
 		// wantFarmServer and wantPeerService are the outcomes of each process, "" for none.
 		wantFarmServer, wantPeerService string
 		// wantFarmDetail is a substring the farm server's detail must carry.
@@ -740,15 +742,30 @@ func TestStart_StartsTheFarmServerOnlyWhileOwnUserServingIsOn(t *testing.T) {
 		{
 			name: "AnActiveFarmServerUnitReadsRunningAndIsNotStarted",
 			setup: func(t *testing.T, dirs peerengine.Dirs, systemd *farmkit.Systemd) {
-				serveOwnUser(t, dirs)
+				serveOwnUser(t, dirs, farmkit.Origin)
 				systemd.SetState(netdirs.OwnFarmServerUnitName, "active")
 			},
 			wantFarmServer: startRunning,
 		},
 		{
-			name: "ServingTurnedOffStartsNone",
+			// A machine that only uses its peer's farm accepts no hub from it, and starts no server whose probes could fail.
+			name: "APeerWithNoAcceptedHubStartsNone",
+			setup: func(t *testing.T, dirs peerengine.Dirs, systemd *farmkit.Systemd) {
+				serveOwnUser(t, dirs)
+				systemd.SetState(netdirs.OwnFarmServerUnitName, "enabled-inactive")
+			},
+		},
+		{
+			name: "UnitsThatDoNotResolveFailNothingOnAMachineThatStartsNone",
 			setup: func(t *testing.T, dirs peerengine.Dirs, _ *farmkit.Systemd) {
 				serveOwnUser(t, dirs)
+			},
+			noUnits: true,
+		},
+		{
+			name: "ServingTurnedOffStartsNone",
+			setup: func(t *testing.T, dirs peerengine.Dirs, _ *farmkit.Systemd) {
+				serveOwnUser(t, dirs, farmkit.Origin)
 				if _, _, err := peerengine.SetServing(dirs, false, peerengine.ModeOwnUser, false); err != nil {
 					t.Fatal(err)
 				}
@@ -757,7 +774,7 @@ func TestStart_StartsTheFarmServerOnlyWhileOwnUserServingIsOn(t *testing.T) {
 		{
 			name: "AnUnreadablePidFileFailsTheFarmServerAndStartsNoUnit",
 			setup: func(t *testing.T, dirs peerengine.Dirs, systemd *farmkit.Systemd) {
-				serveOwnUser(t, dirs)
+				serveOwnUser(t, dirs, farmkit.Origin)
 				systemd.SetState(netdirs.OwnFarmServerUnitName, "enabled-inactive")
 				pidFile := filepath.Join(dirs.State, netdirs.OwnFarmInstallDirName, netdirs.FarmServerPidName)
 				if err := os.MkdirAll(pidFile, 0o755); err != nil {
@@ -796,6 +813,11 @@ func TestStart_StartsTheFarmServerOnlyWhileOwnUserServingIsOn(t *testing.T) {
 			dirs := peerengine.Dirs{State: stateDir}
 			tt.setup(t, dirs, calls.systemd)
 			d.peerRecord = func() (peerengine.Record, error) { return peerengine.ReadRecord(dirs) }
+			if tt.noUnits {
+				d.units = func() (farmserve.UserUnits, error) {
+					return farmserve.UserUnits{}, errors.New("no user unit directory")
+				}
+			}
 
 			code, result, message := runStartVerb(t, d)
 
@@ -833,8 +855,14 @@ func outcomeOf(started *startFarmServer) string {
 }
 
 // serveOwnUser turns own-user serving on in the peer record of dirs.
-func serveOwnUser(t *testing.T, dirs peerengine.Dirs) {
+// The record approves one peer, from which it accepts the work of the hubs at origins.
+func serveOwnUser(t *testing.T, dirs peerengine.Dirs, origins ...string) {
 	t.Helper()
+	peer := peerengine.Peer{Name: farmkit.Peer, Mode: peerengine.ModeNone, Slots: 1}
+	for _, origin := range origins {
+		peer.Hubs = append(peer.Hubs, peerengine.AcceptedHub{Origin: origin})
+	}
+	farmkit.WriteSenderRecord(t, dirs.State, peer)
 	if _, _, err := peerengine.SetServing(dirs, true, peerengine.ModeOwnUser, false); err != nil {
 		t.Fatal(err)
 	}
