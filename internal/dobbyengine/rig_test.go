@@ -2641,7 +2641,7 @@ func (h *tenterBudgetHarness) appendEvents(t *testing.T, lines ...string) {
 	}
 }
 
-// attribution is the part of an alert that names the start's id, the harness's events file and the reading hub.
+// attribution is the part of an unlabelled start's alert that names its id, the events file and the reading hub.
 func (h *tenterBudgetHarness) attribution(start string) string {
 	return "; tenter start " + start + ", read from " + h.eventsPath + " by the dobby of hub lym-test; " +
 		"every hub whose tenter policy names that file writes to it, so the start may be another hub's"

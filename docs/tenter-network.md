@@ -133,8 +133,12 @@ network:
 - The budgets bound a rate, not a total: at 16 MiB a day, a 25 MB compressed tree takes two days.
 - lym alerts the orchestrating session when a session's budget or the day's budget is spent,
   and when the first host budget of a kind is spent each day.
-  An alert names tenter's id of the start, the events file and the hub whose dobby read it;
-  every hub whose policy names the same events file writes to it, so the start may be another hub's.
+  Every hub whose policy names the same events file writes to it,
+  so lym labels each start `<hub>/<strand>` for a session and `<hub>/<worktree>` for a code run,
+  and each hub's prime alerts on its own hub's starts alone.
+  An alert names tenter's id of the start, the strand or worktree, the hub and the events file.
+  A start with no label, such as one an older lym made, is alerted on by every hub,
+  and its alert says the start may be another hub's.
 - `lym gate test` runs read the same `_tenter/`, so this section covers what test runs reach.
 
 A tented program:

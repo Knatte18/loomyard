@@ -726,8 +726,10 @@
 //   - They read the events file the hub's tenter policy names under network.proxy.events.
 //   - A line names the budget, its limit, the amount, the host when the event has one, whether tenter enforced it
 //     and the event's time; the host is text the tented program chose, so it is cut to 253 bytes.
-//   - A line also names tenter's id of the start, the events file and the hub whose dobby read it.
-//     Every hub whose policy names that file writes to it, so the line says the start may be another hub's.
+//   - Every hub whose policy names that file writes to it, and lym labels each start of a hub `<hub>/<run or strand>`.
+//     An event whose label names another hub is passed over, so each hub's prime alerts on its own starts alone.
+//   - A line also names tenter's id of the start and the events file, and the run or strand and hub the label names.
+//     An event with no label names the hub whose dobby read it, and the line says the start may be another hub's.
 //   - A destination gets one line for each session_bytes and daily_bytes event,
 //     and at most one line of each host_bytes and new_hosts budget a UTC day, by the event's time.
 //     The later events of that budget go to the dobby's log, and the next day's first line names their count.

@@ -30,12 +30,15 @@ func TestAlertTenterBudgets(t *testing.T) {
 	const sessionAlertHead = "[tenter] a tented program passed its session_bytes budget of 1048576 with 1048600; enforced; at 2026-12-11T12:00:01Z"
 	sessionEvent := budgetEventLine("2026-12-11T12:00:01Z", "session_bytes", "", 1048576, 1048600)
 
-	t.Run("TheFirstReadStartsAtTheEndAndEachLaterEventReachesBoth", func(t *testing.T) {
+	t.Run("TheFirstReadStartsAtTheEndAndEachLaterEventOfThisHubReachesBoth", func(t *testing.T) {
 		t.Parallel()
 		h := newTenterBudgetHarness(t)
 		h.appendEvents(t, budgetEventLine("2026-12-11T11:00:00Z", "daily_bytes", "", 16, 17))
 		h.mustRead(t)
-		h.appendEvents(t, `{"time":"2026-12-11T12:00:00Z","start":"S1","event":"connect","host":"example.com"}`, sessionEvent)
+		// A start labelled with this hub is named by its strand, and one labelled with another hub is passed over.
+		ownStart := strings.Replace(sessionEvent, `"start":"S1"`, `"start":"S3","label":"lym-test/lt:fix-x:darn"`, 1)
+		otherHubsStart := strings.Replace(sessionEvent, `"start":"S1"`, `"start":"S4","label":"other/ot:fix-y:darn"`, 1)
+		h.appendEvents(t, `{"time":"2026-12-11T12:00:00Z","start":"S1","event":"connect","host":"example.com"}`, sessionEvent, ownStart, otherHubsStart)
 		// A last line without its newline waits for the next read.
 		file, err := os.OpenFile(h.eventsPath, os.O_APPEND|os.O_WRONLY, 0o644)
 		if err != nil {
@@ -46,7 +49,10 @@ func TestAlertTenterBudgets(t *testing.T) {
 		}
 		file.Close()
 		h.mustRead(t)
-		want := []string{sessionAlertHead + h.attribution("S1")}
+		want := []string{
+			sessionAlertHead + h.attribution("S1"),
+			sessionAlertHead + "; tenter start S3 of lt:fix-x:darn in hub lym-test, read from " + h.eventsPath,
+		}
 		if !slices.Equal(h.orch, want) || !slices.Equal(h.slack, want) {
 			t.Errorf("orch = %q, slack = %q; want %q at each", h.orch, h.slack, want)
 		}

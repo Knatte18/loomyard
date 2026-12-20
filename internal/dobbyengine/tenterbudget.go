@@ -1,5 +1,6 @@
 // tenterbudget.go implements the prime dobby's alerts on tenter's budget events.
 // It reads the events file the hub's tenter policy names and sends each budget event to the orch and to Slack.
+// It passes over each event whose start's label names another hub.
 
 package dobbyengine
 
@@ -15,6 +16,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // tenterBudgetInterval is the shortest time the dobby lets pass between two reads of tenter's events file.
@@ -76,6 +79,8 @@ type tenterEvent struct {
 	Host     string `json:"host"`
 	// Start is the random id tenter gives every event of one start.
 	Start string `json:"start"`
+	// Label is the label the start's caller gave it, empty for a start that set none.
+	Label string `json:"label"`
 }
 
 // budgetDestination is one place the alerts go, named as the dobby's log names it.
@@ -88,6 +93,8 @@ type budgetDestination struct {
 
 // alertTenterBudgets reads tenter's events file at most once every tenterBudgetInterval.
 // It sends one line for each budget event to the orch and, while the orch's slack button is on, to Slack.
+// An event whose start's label names another hub is passed over, so each hub's prime alerts on its own starts alone.
+// An event of a start that set no label is sent, since its hub cannot be told.
 // The first read, and a read after the events path changes, start at the file's end and send nothing.
 // A file shorter than an offset is read from its start, and a last line without its newline waits for the next read.
 // Each destination keeps its own offset in State.TenterBudget, advanced only past what it got,
@@ -175,6 +182,12 @@ type budgetSource struct {
 	hub, eventsPath string
 }
 
+// foreign reports whether event is of a start whose label names a hub other than the reading one.
+func (s budgetSource) foreign(event tenterEvent) bool {
+	hub, _, labelled := tenting.ParseStartLabel(event.Label)
+	return labelled && hub != s.hub
+}
+
 // alertDestination sends dest each budget event past its cursor in data, the events file's bytes from offset start on.
 // source names the file and the reading hub in each line.
 // It stops at the first failed send, leaving the cursor at the event that failed.
@@ -193,7 +206,7 @@ func (d *daemon) alertDestination(ctx context.Context, now time.Time, dest budge
 		}
 		next := cursor.Offset + int64(end) + 1
 		var event tenterEvent
-		if json.Unmarshal(rest[:end], &event) != nil || event.Event != budgetEvent || dest.send == nil {
+		if json.Unmarshal(rest[:end], &event) != nil || event.Event != budgetEvent || dest.send == nil || source.foreign(event) {
 			cursor.Offset = next
 			continue
 		}
@@ -234,8 +247,10 @@ func (d *daemon) alertDestination(ctx context.Context, now time.Time, dest budge
 
 // tenterBudgetLine renders the alert of event, which tenter wrote at at into the events file source names.
 // It names the budget, its limit, the amount, the host when the event has one, and whether tenter enforced it.
-// It also names the event's time, the start's id, the events file and the hub whose dobby read it.
-// Every hub whose tenter policy names that file writes to it, so the line says the start may be another hub's.
+// It also names the event's time, the start's id and the events file.
+// A labelled start's line names the run or strand and the hub its label names.
+// A start without a label names the hub whose dobby read it.
+// Every hub whose tenter policy names that file writes to it, so that line says the start may be another hub's.
 // The host is text the tented program chose, so it loses its control characters and is cut to maxHostLength bytes.
 func tenterBudgetLine(event tenterEvent, at time.Time, source budgetSource) string {
 	host := ""
@@ -246,11 +261,18 @@ func tenterBudgetLine(event tenterEvent, at time.Time, source budgetSource) stri
 	if !event.Enforced {
 		enforced = "logged, not enforced"
 	}
-	return fmt.Sprintf("[tenter] a tented program passed its %s budget of %d with %d%s; %s; at %s; "+
-		"tenter start %s, read from %s by the dobby of hub %s; "+
+	attribution := fmt.Sprintf("tenter start %s, read from %s by the dobby of hub %s; "+
 		"every hub whose tenter policy names that file writes to it, so the start may be another hub's",
-		event.Budget, event.Limit, event.Amount, host, enforced, at.UTC().Format(time.RFC3339),
 		event.Start, source.eventsPath, source.hub)
+	if hub, run, labelled := tenting.ParseStartLabel(event.Label); labelled {
+		of := ""
+		if run != "" {
+			of = " of " + run
+		}
+		attribution = fmt.Sprintf("tenter start %s%s in hub %s, read from %s", event.Start, of, hub, source.eventsPath)
+	}
+	return fmt.Sprintf("[tenter] a tented program passed its %s budget of %d with %d%s; %s; at %s; %s",
+		event.Budget, event.Limit, event.Amount, host, enforced, at.UTC().Format(time.RFC3339), attribution)
 }
 
 // cutHost drops host's control characters and cuts it to maxHostLength bytes, ending on a whole character.
