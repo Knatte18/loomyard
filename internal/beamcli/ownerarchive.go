@@ -70,11 +70,7 @@ func ownerArchiveBeforeRefusal(target beamTarget) func() error {
 		}
 		prime := root.Location
 		worktree := target.Location.WorktreeName
-		slug := worktree
-		if worktree == prime.WorktreeName {
-			slug = ""
-		}
-		if orchcli.UnderOwnHold(prime)(slug) {
+		if orchcli.UnderOwnHold(prime)(ownerArchiveSlug(ownerArchiveFacts{worktree: worktree, prime: prime.WorktreeName})) {
 			return nil
 		}
 		return archiveOwnerTips(prime, worktree)

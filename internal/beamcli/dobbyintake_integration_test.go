@@ -7,7 +7,6 @@ package beamcli
 import (
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -42,8 +41,7 @@ import (
 // A note an older build imported from an outsider's issue carries its outsider mark.
 // A note a driver run's agent filed while that run's task holds a run status reads as filed by a run in flight.
 // The task takes the driver profile by its own field or by its recipe's default.
-// One whose run's records read halted or paused does not, though its board status still reads running.
-// One whose run has no record on this machine does.
+// One whose run has no record on this machine does too.
 // A note a done driver task's agent filed reads as filed by a run that is over.
 // One another run's agent filed, or a beam's agent, reads as filed by no run.
 // EntriesCreated names every entry.
@@ -70,9 +68,7 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 	// so the beam project and the marked note are in the board file before the writers run.
 	seeded := `{"version":1,"entries":[{"id":0,"slug":"` + beam + `","title":"Beam","kind":"project","labels":["bug"],"beam":true},` +
 		`{"id":1,"slug":"outsider-bug","title":"Outsider report","kind":"note","labels":["bug"],"issues":[7],"outsider_text":true,"created":"2026-12-02T12:00:00Z"}]}`
-	if err := os.WriteFile(filepath.Join(h.BoardDir(), "board.json"), []byte(seeded), 0o644); err != nil {
-		t.Fatalf("write the board file: %v", err)
-	}
+	writeBoardFile(t, h, seeded)
 	cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
 	if err != nil {
 		t.Fatalf("load board config: %v", err)
@@ -94,7 +90,6 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 		{"slug": "waits-on-project", "title": "Waits on project", "kind": "task", "labels": []string{"bug", "dobby"}, "depends_on": []string{"ideas"}},
 		{"slug": "beam-note", "title": "Beam note", "kind": "note", "labels": []string{"bug"}, "project": beam},
 		{"slug": "bug-task", "title": "Bug task", "kind": "task", "labels": []string{"bug", "dobby"}, "recipe": "darn", "profile": runprofile.DriverProfile},
-		{"slug": "fixed-bug", "title": "Fixed bug", "kind": "note", "labels": []string{"bug"}},
 	}
 	for _, entry := range entries {
 		if _, err := board.UpsertTask(entry); err != nil {
@@ -106,22 +101,15 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 			t.Fatalf("SetStatus(%s, released) = %v; want nil", waiter, err)
 		}
 	}
-	done := boardengine.StatusDone
-	if err := board.SetStatus("fixed-bug", &done); err != nil {
-		t.Fatalf("SetStatus(fixed-bug, done) = %v; want nil", err)
-	}
 	// Each filer run files one follow-up note.
-	// Every filer's board status reads running, so only its run records tell a halted or paused run apart.
 	const driving = `{"state":"running","current_producer":"Run-Shed"}`
-	filers := []struct{ task, recipe, profile, batten, child, note, title string }{
-		{"bug-task", "darn", runprofile.DriverProfile, driving, "", "run-followup", "Run follow-up"},
-		{"halted-task", "darn", runprofile.DriverProfile, driving, `{"state":"blocked","current_producer":"Darn-Write"}`, "halted-followup", "Halted follow-up"},
-		{"paused-task", "darn", runprofile.DriverProfile, `{"state":"running","current_producer":"Run-Shed","pause_intent":{"by":"operator","at":"2026-12-13T10:00:00Z"}}`, "", "paused-followup", "Paused follow-up"},
+	filers := []struct{ task, recipe, profile, batten, note, title string }{
+		{"bug-task", "darn", runprofile.DriverProfile, driving, "run-followup", "Run follow-up"},
 		// A run another machine drives, whose batten record this one does not hold.
 		// Its task names no profile and takes darn's default.
-		{"remote-task", "darn", "", "", "", "remote-followup", "Remote follow-up"},
+		{"remote-task", "darn", "", "", "remote-followup", "Remote follow-up"},
 		// An ordinary run, in flight, whose note does not wait for it.
-		{"plain-task", "tapestry", "", driving, "", "plain-followup", "Plain follow-up"},
+		{"plain-task", "tapestry", "", driving, "plain-followup", "Plain follow-up"},
 	}
 	for _, filer := range filers {
 		if filer.task != "bug-task" {
@@ -146,17 +134,6 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 		if err := os.WriteFile(shedrun.StatusFile(prime, filer.task), []byte(filer.batten), 0o644); err != nil {
 			t.Fatalf("write the batten status of %s: %v", filer.task, err)
 		}
-		if filer.child == "" {
-			continue
-		}
-		hubforge.AddPair(t, h, filer.task)
-		childStatus := shedrun.StatusFile(&lymcwd.Location{HubPath: h.Path, WorktreeName: filer.task, AnchorRel: "."}, shedrun.SelfRunID)
-		if err := os.MkdirAll(filepath.Dir(childStatus), 0o755); err != nil {
-			t.Fatalf("mkdir %s: %v", filepath.Dir(childStatus), err)
-		}
-		if err := os.WriteFile(childStatus, []byte(filer.child), 0o644); err != nil {
-			t.Fatalf("write the child status of %s: %v", filer.task, err)
-		}
 	}
 	// A done task's agent and a beam's agent each file a note too.
 	landed := map[string]any{"slug": "landed-task", "title": "landed-task", "kind": "task", "labels": []string{"bug"}, "recipe": "darn", "profile": runprofile.DriverProfile}
@@ -174,6 +151,7 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 			t.Fatalf("UpsertTask(%s) from %s = %v; want nil", filed.note, agent.StrandName, err)
 		}
 	}
+	done := boardengine.StatusDone
 	if err := board.SetStatus("landed-task", &done); err != nil {
 		t.Fatalf("SetStatus(landed-task, done) = %v; want nil", err)
 	}
@@ -190,8 +168,8 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 		t.Fatalf("EntriesCreated() = %v; want nil", err)
 	}
 	wantSlugs := []string{
-		"bad-level", "beam-note", "bug-task", "fixed-bug", "idea-note", "inherits-full", "on-bug", "outsider-bug", "run-followup", beam,
-		"halted-followup", "halted-task", "paused-followup", "paused-task", "remote-followup", "remote-task",
+		"bad-level", "beam-note", "bug-task", "idea-note", "inherits-full", "on-bug", "outsider-bug", "run-followup", beam,
+		"remote-followup", "remote-task",
 		"fixes", "ideas", "waits-on-note", "waits-on-project", "plain-followup", "plain-task",
 		"beam-filed", "landed-followup", "landed-task",
 	}
@@ -212,7 +190,6 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 		{Slug: "bad-level", Title: "Bad level", Labels: []string{"bug"}, Level: dobbyengine.AutonomyHalts, ChainUnread: true},
 		{Slug: "beam-filed", Title: "Beam filed", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template},
 		{Slug: "beam-note", Title: "Beam note", ParentBeam: beam, Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template},
-		{Slug: "halted-followup", Title: "Halted follow-up", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template, FiledByRun: true},
 		{
 			Slug: "idea-note", Title: "Idea note", Labels: []string{"enhancement", "dobby"}, ModuleLabels: []string{"dobby"}, ModuleWaits: []string{"bug-task"},
 			Level: dobbyengine.AutonomyFull, Triage: template,
@@ -224,7 +201,6 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 			Slug: "outsider-bug", Title: "Outsider report", Labels: []string{"bug"}, Issues: []int{7},
 			Level: dobbyengine.AutonomyFull, OutsiderText: true, Triage: template,
 		},
-		{Slug: "paused-followup", Title: "Paused follow-up", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template, FiledByRun: true},
 		{Slug: "plain-followup", Title: "Plain follow-up", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template},
 		{
 			Slug: "remote-followup", Title: "Remote follow-up", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template,

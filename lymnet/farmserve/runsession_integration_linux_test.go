@@ -1,5 +1,5 @@
 // runsession_integration_linux_test.go drives run sessions, with an installed farm server or a script as their runner,
-// and the runs of an installed farm server that a listener holds.
+// and the leases and runs of an installed farm server through its listener's socket.
 
 package farmserve
 
@@ -15,7 +15,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,19 +27,6 @@ import (
 	"github.com/Knatte18/lymnet/testkit/farmstart"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
-
-// sessionDeadline bounds a wait of a test that hangs; no passing wait comes near it.
-const sessionDeadline = time.Minute
-
-// plentiful reads a free space no bound is near.
-func plentiful() (int64, error) { return 1 << 20, nil }
-
-// atOnce is an After whose waits are over at once.
-func atOnce(time.Duration) <-chan time.Time {
-	fired := make(chan time.Time, 1)
-	fired <- time.Time{}
-	return fired
-}
 
 // leasedSession is a session whose run holds the one slot of a scheduler.
 type leasedSession struct {
@@ -64,18 +52,6 @@ func newLeasedSession(t *testing.T, runner string) leasedSession {
 // requestOf returns the request of one command with line in the tree of the session.
 func (s leasedSession) requestOf(line string) farmwire.RunRequest {
 	return commandRequest(filepath.Join(s.dir.view, netdirs.FarmRunTreeName), line)
-}
-
-// commandRequest returns the request of one command with line in tree, with short bounds.
-func commandRequest(tree, line string) farmwire.RunRequest {
-	return farmwire.RunRequest{
-		Tier:           "tier1",
-		Toolchain:      farmwire.Toolchain{Language: farmwire.LanguageGo},
-		Commands:       []farmwire.TierCommand{{Line: line, Dir: tree}},
-		PipeWaitDelay:  100 * time.Millisecond,
-		TimeoutSeconds: 1,
-		GraceSeconds:   2,
-	}
 }
 
 // ended is what one call of run returned.
@@ -191,20 +167,6 @@ func tarOf(t *testing.T, entries ...tar.Header) *bytes.Reader {
 	return bytes.NewReader(stream.Bytes())
 }
 
-// scriptRunner writes a shell script of body as a runner binary and returns its path.
-func scriptRunner(t *testing.T, body string) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "runner.sh")
-	// No process forks while the file is open for writing, or the script's start could find it busy.
-	syscall.ForkLock.RLock()
-	err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755)
-	syscall.ForkLock.RUnlock()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
 // strayingSleep returns a script piece that starts a sleep with no environment, leading a session of its own.
 // The piece waits until the sleep has added its pid, as the test's process table numbers it, to pidFile.
 // A script runner mounts no /proc of its own, so the /proc it reads is the test's.
@@ -218,59 +180,6 @@ until [ -s ` + pidFile + ` ]; do :; done
 // ownPID returns a script piece that adds the script's pid, as the test's process table numbers it, to pidFile.
 func ownPID(pidFile string) string {
 	return "read -r pid rest </proc/self/stat; echo $pid >>" + pidFile + "\n"
-}
-
-// startedAs returns a match of the processes whose first argument is argv0.
-func startedAs(argv0 string) func(argv []string) bool {
-	return func(argv []string) bool { return argv[0] == argv0 }
-}
-
-// readMarker waits for the file at path, which a command writes whole by a rename, and returns its first line.
-func readMarker(t *testing.T, path string) string {
-	t.Helper()
-	waitUntil(t, "the marker "+path, func() bool { return exists(path) })
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.TrimSpace(string(data))
-}
-
-// waitUntil polls done until it holds, failing the test past the session deadline.
-func waitUntil(t testing.TB, what string, done func() bool) {
-	t.Helper()
-	deadline := time.After(sessionDeadline)
-	tick := time.NewTicker(5 * time.Millisecond)
-	defer tick.Stop()
-	for !done() {
-		select {
-		case <-deadline:
-			t.Fatalf("%s did not happen", what)
-		case <-tick.C:
-		}
-	}
-}
-
-// checkGone checks that each process whose pid the file lists has ended.
-func checkGone(t *testing.T, pidFile string, want int) {
-	t.Helper()
-	data, err := os.ReadFile(pidFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pids := strings.Fields(string(data))
-	if len(pids) != want {
-		t.Fatalf("pids = %q; want %d", pids, want)
-	}
-	for _, field := range pids {
-		pid, err := strconv.Atoi(field)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
-			t.Errorf("signal 0 to process %d = %v; want it ended", pid, err)
-		}
-	}
 }
 
 func exists(path string) bool {
@@ -575,68 +484,299 @@ func TestRunSession(t *testing.T) {
 		t.Parallel()
 		checkLostClientsRunEndsBeforeTheNextGrant(t)
 	})
-}
 
-// leaseOn returns a lease of one slot on farm, released with the test.
-func leaseOn(t *testing.T, farm farmkit.Farm[*exec.Cmd]) *farmlisten.FarmLease {
-	t.Helper()
-	return leaseThrough(t, farm.Paths)
-}
+	// The rows below lease and run through the listener's unix socket.
+	const machine = "farm-test-machine"
+	lost := "the connection to the farm on " + machine + " was lost"
 
-// leaseThrough returns a lease of one slot through the listener of paths, released with the test.
-func leaseThrough(t *testing.T, paths farmlisten.Paths) *farmlisten.FarmLease {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), sessionDeadline)
-	defer cancel()
-	lease, err := farmlisten.RequestFarmLease(ctx, paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: "tier1"})
-	if err != nil {
-		t.Fatalf("RequestFarmLease() error = %v", err)
-	}
-	t.Cleanup(func() { _ = lease.Release() })
-	return lease
-}
+	t.Run("ARunReachesTheFarmAndItsOutputAndResultComeBack", func(t *testing.T) {
+		t.Parallel()
+		farm := startFarm(t, 1)
+		lease := grantedLease(t, farm)
+		if got := lease.Answer(); !strings.HasPrefix(got.Tree, farm.TestRoot+"/") || got.Machine != machine || got.Slots != 1 {
+			t.Errorf("Answer() = %+v; want the farm's grant", got)
+		}
+		// The tree's one file is several frames long.
+		size := 2*farmwire.MaxFrameBytes + 7
+		tree := func(w io.Writer) error {
+			writer := tar.NewWriter(w)
+			if err := writer.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: "big", Mode: 0o644, Size: int64(size)}); err != nil {
+				return err
+			}
+			if _, err := writer.Write(bytes.Repeat([]byte("x"), size)); err != nil {
+				return err
+			}
+			return writer.Close()
+		}
+		marks := t.TempDir()
+		started, release := filepath.Join(marks, "started"), filepath.Join(marks, "release")
+		var output bytes.Buffer
 
-// connectedServer starts a listener and an installed farm server with slots run slots.
-func connectedServer(t *testing.T, slots int) farmkit.Farm[*exec.Cmd] {
-	t.Helper()
-	return farmkit.ConnectFarm(t, farmstart.Install(t), slots, farmstart.StartFarm)
-}
+		outcome := runLease(lease, "wc -c < big; "+waitForRelease(started, release)+"; exit 3", tree, &output)
 
-// leaseEnded is what one call of a lease's Run returned.
-type leaseEnded struct {
-	ok  bool
-	err error
-}
+		awaitFile(t, started)
+		if record, _, err := farmlisten.ReadState(farm.Paths); err != nil || record.ActiveRuns != 1 {
+			t.Errorf("state while the run is relayed = %+v, %v; want 1 active run", record, err)
+		}
+		if err := os.WriteFile(release, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		got := outcomeOf(t, outcome)
+		if got.err != nil || !got.ok || got.result.ExitCode != 3 || strings.TrimSpace(output.String()) != strconv.Itoa(size) {
+			t.Errorf("Run() = %+v with output %q; want exit 3 after %d", got, output.String(), size)
+		}
+		waitState(t, farm.Paths, func(s farmlisten.State) bool { return s.ActiveRuns == 0 })
+	})
 
-// runOn runs request under lease over the tree that tree writes, and returns the outcome to come.
-func runOn(lease *farmlisten.FarmLease, request farmwire.RunRequest, tree func(io.Writer) error) <-chan leaseEnded {
-	returned := make(chan leaseEnded, 1)
-	go func() {
-		_, ok, err := lease.Run(context.Background(), request, tree, io.Discard)
-		returned <- leaseEnded{ok, err}
-	}()
-	return returned
-}
+	t.Run("AFollowUpRunRunsOnTheSlotsOfItsLease", func(t *testing.T) {
+		t.Parallel()
+		farm := startFarm(t, 1)
+		lease := grantedLease(t, farm)
+		var first, second bytes.Buffer
+		if got := outcomeOf(t, runLease(lease, "echo one", noTree, &first)); got.err != nil || !got.ok || strings.TrimSpace(first.String()) != "one" {
+			t.Fatalf("first Run() = %+v with output %q; want its result after one", got, first.String())
+		}
+		queued := askLease(context.Background(), farm.Paths.Socket)
+		waitState(t, farm.Paths, holds(1, 1))
 
-// outcomeOf waits for the end of a run.
-func outcomeOf(t *testing.T, returned <-chan leaseEnded) leaseEnded {
-	t.Helper()
-	select {
-	case got := <-returned:
-		return got
-	case <-time.After(sessionDeadline):
-		t.Fatal("the run never ended")
-	}
-	return leaseEnded{}
-}
+		got := outcomeOf(t, runLease(lease, "echo two; exit 4", noTree, &second))
 
-func noTree(io.Writer) error { return nil }
+		if got.err != nil || !got.ok || got.result.ExitCode != 4 || strings.TrimSpace(second.String()) != "two" {
+			t.Errorf("follow-up Run() = %+v with output %q; want exit 4 after two", got, second.String())
+		}
+		if err := lease.Release(); err != nil {
+			t.Errorf("Release() error = %v", err)
+		}
+		next := outcomeOf(t, queued)
+		if next.Err != nil {
+			t.Fatalf("queued RequestFarmLease() error = %v; want the grant once the lease is released", next.Err)
+		}
+		next.Lease.Release()
+	})
+
+	t.Run("AResultsFileReachesTheOutputAsChunksBeforeTheResult", func(t *testing.T) {
+		t.Parallel()
+		farm := startFarm(t, 1)
+		lease := grantedLease(t, farm)
+		// The file is more than two chunks long.
+		size := 2*farmwire.MaxChunkBytes + 1000
+		var asked, notAsked resultsOutput
+
+		got := outcomeOf(t, runResultsLease(lease, true, size, &asked))
+
+		if got.err != nil || !got.ok || got.result.ExitCode != 0 {
+			t.Fatalf("Run() = %+v; want its result with exit 0", got)
+		}
+		var joined []byte
+		for i, chunk := range asked.chunks {
+			if chunk.Offset != int64(len(joined)) || len(chunk.Data) > farmwire.MaxChunkBytes || chunk.Last != (i == len(asked.chunks)-1) {
+				t.Errorf("chunk %d = offset %d, %d bytes, last %v; want it to follow the %d bytes before it", i, chunk.Offset, len(chunk.Data), chunk.Last, len(joined))
+			}
+			joined = append(joined, chunk.Data...)
+		}
+		if want := bytes.Repeat([]byte("x"), size); !bytes.Equal(joined, want) {
+			t.Errorf("results file = %d bytes in %d chunks; want %d bytes of x", len(joined), len(asked.chunks), size)
+		}
+
+		if got := outcomeOf(t, runResultsLease(lease, false, size, &notAsked)); got.err != nil || !got.ok {
+			t.Fatalf("follow-up Run() = %+v; want its result", got)
+		}
+		if len(notAsked.chunks) != 0 {
+			t.Errorf("a run that did not ask for the file received %d chunks; want none", len(notAsked.chunks))
+		}
+	})
+
+	t.Run("AFailingTreeEndsTheRunWithItsError", func(t *testing.T) {
+		t.Parallel()
+		farm := startFarm(t, 1)
+		lease := grantedLease(t, farm)
+		waitState(t, farm.Paths, holds(1, 0))
+		failure := errors.New("the tree cannot be read")
+
+		got := outcomeOf(t, runLease(lease, "true", func(io.Writer) error { return failure }, io.Discard))
+
+		if !errors.Is(got.err, failure) || got.ok {
+			t.Errorf("Run() = %+v; want the tree's error and no result", got)
+		}
+		waitState(t, farm.Paths, holds(0, 0))
+	})
+
+	t.Run("AnApprovalThatRaisesTheSumGrowsThePoolAndGrantsTheLeaseThatWaited", func(t *testing.T) {
+		t.Parallel()
+		farm := startFarm(t, 1)
+		waitState(t, farm.Paths, func(s farmlisten.State) bool { return s.Queue != nil && s.Queue.Pool == 1 })
+		grantedLease(t, farm)
+		queued := askLease(context.Background(), farm.Paths.Socket)
+		waitState(t, farm.Paths, holds(1, 1))
+
+		farmkit.WritePolicy(t, farm.PolicyFile, farmkit.PeerPolicy(2))
+
+		waitState(t, farm.Paths, func(s farmlisten.State) bool { return s.Queue != nil && s.Queue.Pool == 2 && len(s.Queue.Holders) == 2 })
+		got := outcomeOf(t, queued)
+		if got.Err != nil {
+			t.Fatalf("queued RequestFarmLease() error = %v; want the grant once the pool grew", got.Err)
+		}
+		got.Lease.Release()
+	})
+
+	t.Run("AFarmLostWhileALeaseWaitsFailsTheLease", func(t *testing.T) {
+		t.Parallel()
+		farm := startFarm(t, 1)
+		grantedLease(t, farm)
+		queued := askLease(context.Background(), farm.Paths.Socket)
+		waitState(t, farm.Paths, holds(1, 1))
+
+		lose(t, farm)
+
+		requireRefusal(t, outcomeOf(t, queued).Err, "was lost while the lease waited")
+	})
+
+	t.Run("AnEndedContextCancelsAQueuedLease", func(t *testing.T) {
+		t.Parallel()
+		farm := startFarm(t, 1)
+		grantedLease(t, farm)
+		ctx, cancel := context.WithCancel(context.Background())
+		outcome := askLease(ctx, farm.Paths.Socket)
+		waitState(t, farm.Paths, holds(1, 1))
+
+		cancel()
+
+		if got := outcomeOf(t, outcome); !errors.Is(got.Err, context.Canceled) {
+			t.Errorf("RequestFarmLease() error = %v; want context.Canceled", got.Err)
+		}
+		waitState(t, farm.Paths, holds(1, 0))
+	})
+
+	t.Run("AFarmLostDuringTheUploadRefusesTheRun", func(t *testing.T) {
+		t.Parallel()
+		farm := startFarm(t, 1)
+		lease := grantedLease(t, farm)
+		uploading, dropped := make(chan struct{}), make(chan struct{})
+		outcome := runLease(lease, "true", func(w io.Writer) error {
+			if _, err := io.WriteString(w, "part of a tree"); err != nil {
+				return err
+			}
+			close(uploading)
+			<-dropped
+			_, err := io.WriteString(w, "the rest")
+			return err
+		}, io.Discard)
+		outcomeOf(t, uploading)
+		waitState(t, farm.Paths, func(s farmlisten.State) bool { return s.ActiveRuns == 1 })
+
+		lose(t, farm)
+		close(dropped)
+
+		requireRefusal(t, outcomeOf(t, outcome).err, lost)
+	})
+
+	t.Run("AFarmLostBeforeTheRunRequestRefusesTheRun", func(t *testing.T) {
+		t.Parallel()
+		farm := startFarm(t, 1)
+		lease := grantedLease(t, farm)
+
+		lose(t, farm)
+
+		requireRefusal(t, outcomeOf(t, runLease(lease, "true", noTree, io.Discard)).err, lost)
+	})
+
+	t.Run("AReleaseMidRunCancelsTheRunOnTheFarm", func(t *testing.T) {
+		t.Parallel()
+		farm := startFarm(t, 1)
+		lease := grantedLease(t, farm)
+		pidFile := filepath.Join(t.TempDir(), "pid")
+		outcome := runLease(lease, "echo up > '"+pidFile+"'; exec tail -f '"+pidFile+"'", noTree, io.Discard)
+		awaitFile(t, pidFile)
+
+		if err := lease.Release(); err != nil {
+			t.Errorf("Release() error = %v", err)
+		}
+
+		waitUntil(t, "the end of the run's command", func() bool { return len(farmkit.ProcessesNaming(t, pidFile)) == 0 })
+		waitState(t, farm.Paths, holds(0, 0))
+		if got := outcomeOf(t, outcome); got.ok {
+			t.Errorf("Run() = %+v; want no result", got)
+		}
+	})
+
+	t.Run("ASocketPathPastTheLimitIsRecordedAndTheFarmStillHeld", func(t *testing.T) {
+		t.Parallel()
+		paths := farmkit.ShortPaths(t, strings.Repeat("d", 108))
+
+		farm := startFarm(t, 1, func(opts *farmlisten.Options) { opts.Paths = paths })
+
+		record, _, err := farmlisten.ReadState(farm.Paths)
+		if err != nil || len(record.Farms) != 1 || !strings.Contains(record.SocketCause, "hub path") {
+			t.Errorf("state = %+v, %v; want the farm held and a socket cause naming the hub path", record, err)
+		}
+	})
+
+	t.Run("ADrainRefusesWhatHasNotRunAndWaitsForWhatHas", func(t *testing.T) {
+		t.Parallel()
+		const cause = "the test drains it"
+		var drain atomic.Bool
+		fired := make(chan time.Time)
+		close(fired)
+		farm := startFarm(t, 3, func(opts *farmlisten.Options) {
+			opts.Draining = func() (bool, string) { return drain.Load(), cause }
+			opts.DrainAfter = func(time.Duration) <-chan time.Time { return fired }
+		})
+		marks := t.TempDir()
+		started, release := filepath.Join(marks, "started"), filepath.Join(marks, "release")
+		active := grantedLease(t, farm)
+		activeRun := runLease(active, waitForRelease(started, release), noTree, io.Discard)
+		awaitFile(t, started)
+		uploading := grantedLease(t, farm)
+		sent, blocked := make(chan struct{}), make(chan struct{})
+		unblock := sync.OnceFunc(func() { close(blocked) })
+		t.Cleanup(unblock)
+		uploadingRun := runLease(uploading, "true", func(w io.Writer) error {
+			_, err := io.WriteString(w, "part of a tree")
+			close(sent)
+			<-blocked
+			return err
+		}, io.Discard)
+		outcomeOf(t, sent)
+		waitState(t, farm.Paths, func(s farmlisten.State) bool { return s.ActiveRuns == 2 })
+		idle := grantedLease(t, farm)
+		queued := askLease(context.Background(), farm.Paths.Socket)
+		waitState(t, farm.Paths, holds(3, 1))
+
+		drain.Store(true)
+
+		requireRefusal(t, outcomeOf(t, queued).Err, cause)
+		requireRefusal(t, outcomeOf(t, askLease(context.Background(), farm.Paths.Socket)).Err, cause)
+		requireRefusal(t, outcomeOf(t, runLease(idle, "true", noTree, io.Discard)).err, cause)
+		// The farm was told to give up all but the active run.
+		waitState(t, farm.Paths, holds(1, 0))
+
+		if err := os.WriteFile(release, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := outcomeOf(t, activeRun); got.err != nil || !got.ok {
+			t.Errorf("active Run() = %+v; want its result", got)
+		}
+		waitUntil(t, "the end of the drained listener", func() bool {
+			held, err := farmlisten.Held(farm.Paths)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return !held
+		})
+		record, _, err := farmlisten.ReadState(farm.Paths)
+		if err != nil || !record.Draining || record.DrainCause != cause {
+			t.Errorf("state = %+v, %v; want the drain and its cause", record, err)
+		}
+		unblock()
+		requireRefusal(t, outcomeOf(t, uploadingRun).err, cause)
+	})
+}
 
 // checkHeldUnpackLetsACancelThrough checks that a run whose tree is still arriving blocks no other run's cancel.
 // Both runs share one connection.
 func checkHeldUnpackLetsACancelThrough(t *testing.T) {
 	t.Helper()
-	farm := connectedServer(t, 2)
+	farm := startFarm(t, 2)
 	uploading, release := make(chan struct{}), make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	held := leaseOn(t, farm)
@@ -668,21 +808,12 @@ func checkHeldUnpackLetsACancelThrough(t *testing.T) {
 	}
 }
 
-// heldSleep returns a command piece that runs a shell sleeping in the background, under a path in the run named name.
-// The shell, not the sleep, is copied: a multicall sleep refuses to run under another name.
-// The piece writes that path to marker by a rename once the copy is made.
-// The runner's /proc is its own, so the path, not a pid, is how the test finds the sleep in its process table.
-func heldSleep(name, marker string) string {
-	return `cp "$(command -v sh)" "$TMPDIR/` + name + `" && echo "$TMPDIR/` + name + `" >'` + marker + `.part' && ` +
-		`mv '` + marker + `.part' '` + marker + `' && setsid "$TMPDIR/` + name + `" -c 'sleep 600; true' &`
-}
-
 // checkLostClientsRunEndsBeforeTheNextGrant closes a run's gate client socket, as a killed client does.
 // It checks that the run ends whole before the farm grants its slot again.
 // The runner and a process of the run that left the runner's process group are both gone by then.
 func checkLostClientsRunEndsBeforeTheNextGrant(t *testing.T) {
 	t.Helper()
-	farm := connectedServer(t, 1)
+	farm := startFarm(t, 1)
 	lost := leaseOn(t, farm)
 	runDir := filepath.Dir(lost.Answer().Tree)
 	marker := filepath.Join(t.TempDir(), "stray")

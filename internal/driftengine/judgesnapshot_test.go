@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/burlerengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -44,124 +43,6 @@ const (
 	testRecordRisksEdited = "## Goal\n\nDo it.\n\n## Decisions\n\n## Open risks\n\n<!-- lym:carry-over Plan-Review -->\n- Plan-Review, round 2: converged.\n<!-- /lym:carry-over Plan-Review -->\n\n## Constraints\n"
 	testRecordRisksEntry  = "## Goal\n\nDo it.\n\n## Decisions\n\n### Added after Discussion (parent, 2026-11-18): Retry\n\nDecision: retry.\n\nRationale: flaky.\n\n## Open risks\n\n<!-- lym:carry-over Plan-Review -->\n- Plan-Review, round 1: converged.\n<!-- /lym:carry-over Plan-Review -->\n\n## Constraints\n"
 )
-
-// judgeFixture holds the fake code and records checkouts and a scratch directory.
-// It also holds the records history a test changes between the snapshot and the comparison.
-type judgeFixture struct {
-	code, records fabriclayout.CheckoutState
-	// recordsChanged is what RecordsChangedSince answers.
-	recordsChanged []string
-	// recordsCommits is what RecordsCommitsSince answers.
-	recordsCommits []RecordsCommit
-	// sinceRevs records each revision RecordsChangedSince, RecordsCommitsSince and RecordsFileAt were asked about.
-	sinceRevs []string
-	// recordsAt maps a records path to its content at the snapshot's records head; a path it lacks is absent there.
-	recordsAt map[string]string
-	// replaced is what ReplacedDecisionRecord answers, and empty answers found false.
-	// replacedAt is the records head that replace was committed at, and the seam finds it only when asked since another head.
-	// replacedSince records each records head ReplacedDecisionRecord was asked about.
-	replaced      string
-	replacedAt    string
-	replacedSince []string
-	// lockHeld says the decision lock is held; unlockedReads counts the checkout reads made without it.
-	lockHeld      bool
-	unlockedReads int
-	scratch       string
-	deps          Deps
-}
-
-func newJudgeFixture(t *testing.T) *judgeFixture {
-	t.Helper()
-	f := &judgeFixture{
-		code:    fabriclayout.CheckoutState{Root: t.TempDir(), Head: "code-1"},
-		records: fabriclayout.CheckoutState{Root: t.TempDir(), Head: "records-1"},
-		scratch: t.TempDir(),
-	}
-	writeTestFile(t, f.code.Root, "_lym/drift/scope.json", `{"judge_session":{"open":true,"spawn_id":"spawn-1"}}`)
-	f.deps = Deps{
-		Paths:            NewPaths(f.code.Root),
-		WorktreeRoot:     f.code.Root,
-		JudgeSnapshotDir: filepath.Join(t.TempDir(), "snapshot"),
-		LoomRecordsDirs:  []string{testRunDirRel, testFrictionRel, testFrictionPrefix},
-		DecisionRecord:   filepath.Join(f.code.Root, filepath.FromSlash(testRecordRel)),
-		JudgeParent:      &JudgeParentSeat{Files: burlerengine.ParentReviewFilesOf(f.code.Root)},
-		Checkouts: func() (fabriclayout.CheckoutState, fabriclayout.CheckoutState, error) {
-			if f.deps.DecisionRecord != "" && !f.lockHeld {
-				f.unlockedReads++
-			}
-			return f.code, f.records, nil
-		},
-		RecordsChangedSince: func(rev string) ([]string, error) {
-			f.sinceRevs = append(f.sinceRevs, rev)
-			return f.recordsChanged, nil
-		},
-		RecordsCommitsSince: func(rev string) ([]RecordsCommit, error) {
-			f.sinceRevs = append(f.sinceRevs, rev)
-			return f.recordsCommits, nil
-		},
-		RecordsFileAt: func(rev, relPath string) ([]byte, bool, error) {
-			f.sinceRevs = append(f.sinceRevs, rev)
-			content, found := f.recordsAt[relPath]
-			return []byte(content), found, nil
-		},
-		LockDecisionRecord: func() (func() error, error) {
-			f.lockHeld = true
-			return func() error { f.lockHeld = false; return nil }, nil
-		},
-		ReplacedDecisionRecord: func(sinceHead string) ([]byte, bool, error) {
-			f.replacedSince = append(f.replacedSince, sinceHead)
-			return []byte(f.replaced), f.replaced != "" && sinceHead != f.replacedAt, nil
-		},
-		TrailerCommit: func(string, bool) (fabriclayout.TrailerCommit, bool, error) {
-			return fabriclayout.TrailerCommit{}, false, nil
-		},
-		FileAt: func(string, string) ([]byte, bool, error) { return nil, false, nil },
-	}
-	return f
-}
-
-// writeTestFile writes content to rel under root, creating its directory.
-func writeTestFile(t *testing.T, root, rel, content string) {
-	t.Helper()
-	path := filepath.Join(root, filepath.FromSlash(rel))
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// writeTestFileAt writes content to rel under root, creating its directory, and sets the file's modification time to at.
-// The fixture's clock stands before the real one.
-// An edit the judge session makes is dated on that clock, so the guard finds it inside the session's window.
-func writeTestFileAt(t *testing.T, root, rel, content string, at time.Time) {
-	t.Helper()
-	writeTestFile(t, root, rel, content)
-	if err := os.Chtimes(filepath.Join(root, filepath.FromSlash(rel)), at, at); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// recordTestAsk records an open ask under seed in the records checkout through the run's own ask writer.
-func recordTestAsk(t *testing.T, f *judgeFixture, seed string) burlerengine.ParentAsk {
-	t.Helper()
-	ask, err := burlerengine.RecordParentAsk(burlerengine.ParentReviewFilesOf(f.records.Root), burlerengine.ParentAsk{
-		Round: 1, Seed: seed, State: burlerengine.ParentAskOpen, AskedAt: testAskedAt, Deadline: testAskedAt.Add(time.Hour),
-	})
-	if err != nil {
-		t.Fatalf("RecordParentAsk() = _, %v; want nil error", err)
-	}
-	return ask
-}
-
-// removeTestFile removes rel under root.
-func removeTestFile(t *testing.T, root, rel string) {
-	t.Helper()
-	if err := os.Remove(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
-		t.Fatal(err)
-	}
-}
 
 // TestJudgeSnapshot covers what the snapshot names as the judge's change and what it leaves out.
 // It also covers the snapshot's record on disk.

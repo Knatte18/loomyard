@@ -1,12 +1,15 @@
-// pushnotifier_integration_test.go proves the failed-push notice route over a real hub, with creel's daemon run in process on a fake delivery.
+// pushnotifier_integration_test.go proves the program notices over a real hub:
+// failed pushes, config reinterpretations and run halts.
+// Creel's daemon runs in process on a fake delivery.
 
 package orchcli
 
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
-	"strings"
+	"slices"
 	"testing"
 	"time"
 
@@ -17,263 +20,272 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/orchengine"
-	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/orchroute"
 	"github.com/Knatte18/loomyard/internal/reedengine"
-	"github.com/Knatte18/loomyard/internal/testkit/creelfake"
+	"github.com/Knatte18/loomyard/internal/relayengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// startCreelDaemon runs creel's daemon in process for the hub.
-// It listens on a fake delivery that holds each receiver as a live strand.
-// The client NotifyPrime builds connects to it, so it spawns no daemon of its own.
-func startCreelDaemon(t *testing.T, h *hubforge.Hub, receivers ...string) {
+// heldMail is what a test reads of a mail the daemon holds: its strand, signer and first line.
+type heldMail struct{ to, from, line string }
+
+// assertHeldMails asserts the mails the hub's daemon logged as posted, in order, and returns their ids.
+func assertHeldMails(t *testing.T, h *hubforge.Hub, want ...heldMail) []int64 {
 	t.Helper()
-	root, err := lymtemp.ProcessRoot()
-	if err != nil {
-		t.Fatalf("ProcessRoot() = %v", err)
+	var got []heldMail
+	var ids []int64
+	for _, entry := range postedMails(t, h) {
+		got = append(got, heldMail{entry.To, entry.From, entry.Subject})
+		ids = append(ids, entry.ID)
 	}
-	geometry, err := hubgeom.CreelGeometry(h.Path, root.Path())
-	if err != nil {
-		t.Fatalf("CreelGeometry() = %v", err)
+	if !slices.Equal(got, want) {
+		t.Fatalf("held mail = %+v; want %+v", got, want)
 	}
-	if err := hubgeom.MakeCreelSocketDir(geometry.SocketPath); err != nil {
-		t.Fatalf("MakeCreelSocketDir() = %v", err)
-	}
-	delivery := creelfake.NewDelivery()
-	strands := make([]creelengine.Strand, 0, len(receivers))
-	for _, receiver := range receivers {
-		strands = append(strands, creelfake.LiveStrand(receiver))
-	}
-	delivery.SetStrands(strands...)
-	// Busy, so a posted mail is not carried into the pane and marked read before the test drops or supersedes it.
-	for _, receiver := range receivers {
-		delivery.SetIdle(receiver, false)
-	}
-	epoch := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
-
-	ready := make(chan struct{})
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		done <- creelengine.Run(ctx, creelengine.Options{
-			Geometry: geometry, Delivery: delivery, Clock: creelfake.NewClock(epoch), PollClock: creelfake.NewClock(epoch),
-			ParentPID: proc.ParentPID, Ready: func() { close(ready) },
-		})
-	}()
-	t.Cleanup(func() {
-		cancel()
-		<-done
-	})
-	select {
-	case <-ready:
-	case err := <-done:
-		t.Fatalf("the daemon ended before it listened: %v", err)
-	case <-time.After(10 * time.Second):
-		t.Fatal("the daemon did not listen")
-	}
+	return ids
 }
 
-// startHubOrchDaemon records a prime orch strand for the hub, runs creel's daemon in process with that strand live, and returns the strand's name.
-func startHubOrchDaemon(t *testing.T, h *hubforge.Hub, alsoLive ...string) string {
+// installPushNotifierFrom installs the push notifier from cwd and restores the earlier one at the test's end.
+func installPushNotifierFrom(t *testing.T, cwd string) {
 	t.Helper()
-	root, err := lymtemp.ProcessRoot()
-	if err != nil {
-		t.Fatalf("ProcessRoot() = %v", err)
-	}
-	geometry, err := hubgeom.CreelGeometry(h.Path, root.Path())
-	if err != nil {
-		t.Fatalf("CreelGeometry() = %v", err)
-	}
-	if err := hubgeom.MakeCreelSocketDir(geometry.SocketPath); err != nil {
-		t.Fatalf("MakeCreelSocketDir() = %v", err)
-	}
-	receiver := geometry.Shortname + ":orch-held"
-	if err := orchengine.SaveState(PrimePaths(h.Location), orchengine.State{Phase: orchengine.PhaseIdle, Strand: "g1"}); err != nil {
-		t.Fatalf("SaveState: %v", err)
-	}
-	reedState := &reedengine.ReedState{Strands: []reedengine.Strand{{GUID: "g1", Name: receiver}}}
-	if err := reedengine.SaveState(filepath.Join(h.Location.AnchorPath(), lymdirs.DotLymDirName), reedState); err != nil {
-		t.Fatalf("reedengine.SaveState: %v", err)
-	}
-	startCreelDaemon(t, h, append([]string{receiver}, alsoLive...)...)
-	return receiver
+	t.Cleanup(fabricengine.InstallPushNotifier(func(string, fabriclayout.PushNotice) (bool, error) { return false, nil }))
+	InstallPushNotifier(lymcwd.WithCwd(context.Background(), cwd))
 }
 
-// postedMails returns the mails the hub's creel daemon logged as posted.
-func postedMails(t *testing.T, h *hubforge.Hub) []creelengine.LogEntry {
+// recordRefusedPush records failure as a failed push of the hub at hubPath, which calls the installed notifier.
+func recordRefusedPush(t *testing.T, hubPath string, failure fabriclayout.FailedPush) {
 	t.Helper()
-	reader, err := creelcli.NewProgramClient(h.Location, "CHECK")
-	if err != nil {
-		t.Fatalf("NewProgramClient: %v", err)
+	if err := fabricengine.RecordPushFailure(hubPath, failure, time.Now()); err != nil {
+		t.Fatalf("RecordPushFailure: %v", err)
 	}
-	entries, err := reader.Log(creelengine.LogFilter{})
-	if err != nil {
-		t.Fatalf("Log: %v", err)
-	}
-	var posted []creelengine.LogEntry
-	for _, entry := range entries {
-		if entry.Event == "posted" {
-			posted = append(posted, entry)
-		}
-	}
-	return posted
 }
 
-// undeliveredEntries returns the log entry of each message the hub's creel daemon returned undelivered, by message id.
-func undeliveredEntries(t *testing.T, h *hubforge.Hub) map[int64]creelengine.LogEntry {
-	t.Helper()
-	reader, err := creelcli.NewProgramClient(h.Location, "CHECK")
-	if err != nil {
-		t.Fatalf("NewProgramClient: %v", err)
-	}
-	entries, err := reader.Log(creelengine.LogFilter{})
-	if err != nil {
-		t.Fatalf("Log: %v", err)
-	}
-	undelivered := map[int64]creelengine.LogEntry{}
-	for _, entry := range entries {
-		if entry.Event == "undelivered" {
-			undelivered[entry.ID] = entry
-		}
-	}
-	return undelivered
+// refusedPushLine is the line the notice of failure carries.
+func refusedPushLine(failure fabriclayout.FailedPush) string {
+	return fmt.Sprintf("a push of %s branch %s failed (%s): %s; way forward: %s", failure.Repo, failure.Branch, failure.Class, failure.Error, fabricengine.FailedPushWayForward(failure))
 }
 
-// TestCreelNoticeTags drives the tags a notice carries through a real creel client and daemon:
-// the topic supersedes the sender's earlier unread notice, and the run lets the teardown dropper drop it.
-//
-// It runs without t.Parallel: the push notifier and the strand environment variable are process-global.
-func TestCreelNoticeTags(t *testing.T) {
-	tiergate.Require(t, 1)
-
-	// failedPushNotice records a push failure of the pair branch "task" over a hub whose prime orch is live.
-	// It returns the hub, the orch's strand name and the id of the mail the notifier posted.
-	failedPushNotice := func(t *testing.T) (*hubforge.Hub, string, int64) {
-		t.Helper()
-		t.Setenv(agentname.StrandNameEnv, "")
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		receiver := startHubOrchDaemon(t, h)
-		t.Cleanup(fabricengine.InstallPushNotifier(func(string, fabriclayout.PushNotice) (bool, error) { return false, nil }))
-		InstallPushNotifier(lymcwd.WithCwd(context.Background(), fabriclayout.BoardDir(h.Path)))
-		failure := fabriclayout.FailedPush{
-			Repo: "code", RepoPath: h.PairCodeWorktree("task"), Branch: "task",
-			Class: fabriclayout.PushFailureTransport, Error: "connection refused",
-		}
-		if err := fabricengine.RecordPushFailure(h.Path, failure, time.Now()); err != nil {
-			t.Fatalf("RecordPushFailure: %v", err)
-		}
-		posted := postedMails(t, h)
-		if len(posted) != 1 {
-			t.Fatalf("posted events = %+v; want exactly one", posted)
-		}
-		return h, receiver, posted[0].ID
-	}
-
-	t.Run("FailedPushNoticeIsSupersededByANewerPostOfItsTopic", func(t *testing.T) {
-		h, receiver, first := failedPushNotice(t)
-		fabric, err := creelcli.NewProgramClient(h.Location, fabricProgram)
-		if err != nil {
-			t.Fatalf("NewProgramClient: %v", err)
-		}
-
-		if _, err := fabric.PostTagged(receiver, "newer", creelengine.PostTags{Topic: "push/code/task"}); err != nil {
-			t.Fatalf("PostTagged: %v", err)
-		}
-
-		if got := undeliveredEntries(t, h)[first].Reason; got != creelengine.SupersededReason {
-			t.Errorf("undelivered reason of the failed-push notice #%d = %q; want %q", first, got, creelengine.SupersededReason)
-		}
-	})
-
-	t.Run("FailedPushNoticeIsDroppedWithItsRun", func(t *testing.T) {
-		h, _, first := failedPushNotice(t)
-
-		dropped, err := dropRunMail(h.Location, "task")
-
-		if err != nil || dropped != 1 {
-			t.Fatalf("dropRunMail(task) = %d, %v; want 1, nil", dropped, err)
-		}
-		if got := undeliveredEntries(t, h)[first].Reason; got != creelengine.RunGoneReason {
-			t.Errorf("undelivered reason of the failed-push notice #%d = %q; want %q", first, got, creelengine.RunGoneReason)
-		}
-		if again, err := dropRunMail(h.Location, "other"); err != nil || again != 0 {
-			t.Errorf("dropRunMail(other) = %d, %v; want 0, nil", again, err)
-		}
-	})
-
-	t.Run("NotifyParentMailIsDroppedWithThePairsSlug", func(t *testing.T) {
-		t.Setenv(agentname.StrandNameEnv, "")
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		hubforge.AddPair(t, h, "task1")
-		startHubOrchDaemon(t, h)
-		pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree("task1"))
-		if err != nil {
-			t.Fatalf("ResolveWorktree: %v", err)
-		}
-
-		if posted, err := NotifyParent(pair, "CHECK", "a pair notice"); err != nil || !posted {
-			t.Fatalf("NotifyParent() = %v, %v; want posted", posted, err)
-		}
-
-		if dropped, err := dropRunMail(h.Location, "task1"); err != nil || dropped != 1 {
-			t.Errorf("dropRunMail(task1) = %d, %v; want the pair's notice dropped", dropped, err)
-		}
-	})
-}
-
-// TestInstallPushNotifier covers the install from the board worktree and from outside a hub.
+// TestInstallPushNotifier covers the mail each program notice leaves with the daemon.
+// A notice's topic tag shows as a newer post of it superseding the mail,
+// and its run tag as the run's teardown dropping it.
 //
 // It runs without t.Parallel: the push notifier and the strand environment variable are process-global.
 func TestInstallPushNotifier(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Run("InstalledFromTheBoardWorktreeAFailureMailsTheOrchAsFabric", func(t *testing.T) {
-		t.Setenv(agentname.StrandNameEnv, "")
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		receiver := startHubOrchDaemon(t, h)
-		t.Cleanup(fabricengine.InstallPushNotifier(func(string, fabriclayout.PushNotice) (bool, error) { return false, nil }))
+	t.Setenv(agentname.StrandNameEnv, "")
 
-		InstallPushNotifier(lymcwd.WithCwd(context.Background(), fabriclayout.BoardDir(h.Path)))
-		failure := fabriclayout.FailedPush{
-			Repo: "code", RepoPath: h.PrimeWorktree(), Branch: "main", Prime: true,
-			Class: fabriclayout.PushFailureTransport, Error: "connection refused",
-		}
-		if err := fabricengine.RecordPushFailure(h.Path, failure, time.Now()); err != nil {
-			t.Fatalf("RecordPushFailure: %v", err)
-		}
+	fabricSigner := hubforge.TestShortname + ":" + fabricProgram
+	tests := []struct {
+		name string
+		run  func(t *testing.T)
+	}{
+		{"ARefusedPushFromTheBoardWorktreeMailsThePrimeOrchUnderItsTopic", func(t *testing.T) {
+			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+			receiver := startHubOrchDaemon(t, h)
+			installPushNotifierFrom(t, fabriclayout.BoardDir(h.Path))
+			failure := fabriclayout.FailedPush{
+				Repo: "code", RepoPath: h.PrimeWorktree(), Branch: "main", Prime: true,
+				Class: fabriclayout.PushFailureTransport, Error: "connection refused",
+			}
 
-		wantLine := fmt.Sprintf("a push of %s branch %s failed (%s): %s; way forward: %s", failure.Repo, failure.Branch, failure.Class, failure.Error, fabricengine.FailedPushWayForward(failure))
-		posted := postedMails(t, h)
-		if len(posted) != 1 {
-			t.Fatalf("posted events = %+v; want exactly one", posted)
-		}
-		if posted[0].To != receiver || !strings.HasSuffix(posted[0].From, ":FABRIC") || posted[0].Subject != wantLine {
-			t.Errorf("posted mail = from %q to %q subject %q; want from <shortname>:FABRIC to %q subject %q", posted[0].From, posted[0].To, posted[0].Subject, receiver, wantLine)
-		}
-		records, err := fabricengine.ListFailedPushes(h.Path)
-		if err != nil || len(records) != 1 || !records[0].Notified {
-			t.Errorf("ListFailedPushes() = %+v, %v; want one notified record", records, err)
-		}
-	})
+			recordRefusedPush(t, h.Path, failure)
+			// A failure of another hub reaches no mail.
+			recordRefusedPush(t, t.TempDir(), failure)
 
-	t.Run("OutsideAHubInstallsNothing", func(t *testing.T) {
-		calls := 0
-		t.Cleanup(fabricengine.InstallPushNotifier(func(string, fabriclayout.PushNotice) (bool, error) {
-			calls++
-			return true, nil
-		}))
+			ids := assertHeldMails(t, h, heldMail{receiver, fabricSigner, refusedPushLine(failure)})
+			records, err := fabricengine.ListFailedPushes(h.Path)
+			if err != nil || len(records) != 1 || !records[0].Notified {
+				t.Errorf("ListFailedPushes() = %+v, %v; want one notified record", records, err)
+			}
+			fabric, err := creelcli.NewProgramClient(h.Location, fabricProgram)
+			if err != nil {
+				t.Fatalf("NewProgramClient: %v", err)
+			}
+			if _, err := fabric.PostTagged(receiver, "newer", creelengine.PostTags{Topic: "push/code/main"}); err != nil {
+				t.Fatalf("PostTagged: %v", err)
+			}
+			if got := undeliveredEntries(t, h)[ids[0]].Reason; got != creelengine.SupersededReason {
+				t.Errorf("undelivered reason of the failed-push notice = %q; want %q", got, creelengine.SupersededReason)
+			}
+		}},
+		{"ARefusedPushFromAPairIsDroppedWithItsRun", func(t *testing.T) {
+			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+			hubforge.AddPair(t, h, "task1")
+			receiver := startHubOrchDaemon(t, h)
+			installPushNotifierFrom(t, h.PairCodeWorktree("task1"))
+			failure := fabriclayout.FailedPush{
+				Repo: "code", RepoPath: h.PairCodeWorktree("task1"), Branch: "task1",
+				Class: fabriclayout.PushFailureTransport, Error: "connection refused",
+			}
 
-		InstallPushNotifier(lymcwd.WithCwd(context.Background(), t.TempDir()))
-		failure := fabriclayout.FailedPush{Repo: "code", Branch: "main", Class: fabriclayout.PushFailureTransport}
-		if err := fabricengine.RecordPushFailure(t.TempDir(), failure, time.Now()); err != nil {
-			t.Fatalf("RecordPushFailure: %v", err)
-		}
+			recordRefusedPush(t, h.Path, failure)
 
-		if calls != 1 {
-			t.Errorf("sentinel notifier calls = %d; want 1, so the install changed nothing", calls)
+			ids := assertHeldMails(t, h, heldMail{receiver, fabricSigner, refusedPushLine(failure)})
+			if dropped, err := dropRunMail(h.Location, "other"); err != nil || dropped != 0 {
+				t.Errorf("dropRunMail(other) = %d, %v; want 0, nil", dropped, err)
+			}
+			if dropped, err := dropRunMail(h.Location, "task1"); err != nil || dropped != 1 {
+				t.Fatalf("dropRunMail(task1) = %d, %v; want 1, nil", dropped, err)
+			}
+			if got := undeliveredEntries(t, h)[ids[0]].Reason; got != creelengine.RunGoneReason {
+				t.Errorf("undelivered reason of the failed-push notice = %q; want %q", got, creelengine.RunGoneReason)
+			}
+		}},
+		{"AReconcileNoticeOfThisHubAloneMailsThePrimeOrchAsReconcile", func(t *testing.T) {
+			const line = "[reconcile notice] lym build x changed what a value in the hub's config means: drift.yaml capture.dir"
+			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+			receiver := startHubOrchDaemon(t, h)
+			location, inHub := hubLocation(lymcwd.WithCwd(context.Background(), fabriclayout.BoardDir(h.Path)))
+			if !inHub {
+				t.Fatal("hubLocation(board worktree) found no hub")
+			}
+			notify := reconcileNotifierFor(location)
+
+			if posted, err := notify(t.TempDir(), line); err != nil || posted {
+				t.Errorf("notifier(another hub) = %v, %v; want not posted and no error", posted, err)
+			}
+			if posted, err := notify(fabriclayout.BoltDir(h.Path), line); err != nil || !posted {
+				t.Errorf("notifier(this hub) = %v, %v; want posted", posted, err)
+			}
+
+			assertHeldMails(t, h, heldMail{receiver, hubforge.TestShortname + ":" + reconcileProgram, line})
+		}},
+		{"AHaltNoticeCarriesTheRunsAutonomyAndSlug", haltNoticesCarryTheRunsAutonomy},
+		{"AnInstallFromOutsideAHubInstallsNothing", func(t *testing.T) {
+			calls := 0
+			t.Cleanup(fabricengine.InstallPushNotifier(func(string, fabriclayout.PushNotice) (bool, error) {
+				calls++
+				return true, nil
+			}))
+
+			InstallPushNotifier(lymcwd.WithCwd(context.Background(), t.TempDir()))
+			recordRefusedPush(t, t.TempDir(), fabriclayout.FailedPush{Repo: "code", Branch: "main", Class: fabriclayout.PushFailureTransport})
+
+			if calls != 1 {
+				t.Errorf("sentinel notifier calls = %d; want 1, so the install changed nothing", calls)
+			}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, tt.run)
+	}
+}
+
+// haltNoticesCarryTheRunsAutonomy asserts that a halt notice names the autonomy the run reads when the notice is built.
+// The notices are for the task's own value, a hand edit of it, and one sent from the beam for the task.
+// Once the beam's run relay tends the run's posts, each notice reaches the relay with the beam's orch as fallback.
+func haltNoticesCarryTheRunsAutonomy(t *testing.T) {
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	hubforge.AddPairWith(t, h, "halt-beam", fabricengine.AddOptions{SkipPush: true, Beam: true})
+	hubforge.AddPairWith(t, h, "halt-task", fabricengine.AddOptions{SkipPush: true, Parent: "halt-beam"})
+	beamOrch := hubforge.TestShortname + ":halt-beam:orch"
+	receiver := startHubOrchDaemon(t, h, beamOrch)
+	beam, err := lymcwd.ResolveWorktree(h.PairCodeWorktree("halt-beam"))
+	if err != nil {
+		t.Fatalf("ResolveWorktree(beam): %v", err)
+	}
+	task, err := lymcwd.ResolveWorktree(h.PairCodeWorktree("halt-task"))
+	if err != nil {
+		t.Fatalf("ResolveWorktree(task): %v", err)
+	}
+	writeBeamAutonomy(t, beam.AnchorPath(), "full")
+	writeBeamAutonomy(t, task.AnchorPath(), "halts")
+
+	if posted, err := NotifyParentHalt(task, "CHECK", "the run halted"); err != nil || !posted {
+		t.Fatalf("NotifyParentHalt() = %v, %v; want posted", posted, err)
+	}
+	writeBeamAutonomy(t, task.AnchorPath(), "full")
+	if posted, err := NotifyParentHalt(task, "CHECK", "the run halted again"); err != nil || !posted {
+		t.Fatalf("NotifyParentHalt() after the hand edit = %v, %v; want posted", posted, err)
+	}
+	tags := creelengine.PostTags{Run: "halt-task"}
+	if posted, err := NotifyRunFromHalt(beam, "halt-task", "CHECK", tags, "the run halted from the beam"); err != nil || !posted {
+		t.Fatalf("NotifyRunFromHalt() = %v, %v; want posted", posted, err)
+	}
+
+	signer := hubforge.TestShortname + ":CHECK"
+	assertHeldMails(t, h,
+		heldMail{receiver, signer, "the run halted; autonomy: halts"},
+		heldMail{receiver, signer, "the run halted again; autonomy: full"},
+		heldMail{receiver, signer, "the run halted from the beam; autonomy: full"},
+	)
+	if dropped, err := dropRunMail(h.Location, "halt-task"); err != nil || dropped != 3 {
+		t.Errorf("dropRunMail(halt-task) = %d, %v; want the three notices dropped", dropped, err)
+	}
+
+	// The beam's orch is held, its dobby is live with a fresh tick record, and its run relay has read once.
+	if err := orchengine.SaveState(orchroute.Paths(beam), orchengine.State{Phase: orchengine.PhaseIdle, Strand: "beam-guid"}); err != nil {
+		t.Fatalf("SaveState(beam): %v", err)
+	}
+	reedState := &reedengine.ReedState{Strands: []reedengine.Strand{{GUID: "beam-guid", Name: beamOrch}}}
+	if err := reedengine.SaveState(filepath.Join(beam.AnchorPath(), lymdirs.DotLymDirName), reedState); err != nil {
+		t.Fatalf("reedengine.SaveState(beam): %v", err)
+	}
+	dobby, err := hubgeom.DobbyGeometry(h.Location, "halt-beam")
+	if err != nil {
+		t.Fatalf("DobbyGeometry(halt-beam): %v", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(dobby.LockPath), 0o755); err != nil {
+		t.Fatalf("MkdirAll(%q): %v", filepath.Dir(dobby.LockPath), err)
+	}
+	held, acquired, err := lock.TryAcquireWriteLock(dobby.LockPath)
+	if err != nil || !acquired {
+		t.Fatalf("TryAcquireWriteLock(%q) = (_, %v, %v); want (_, true, nil)", dobby.LockPath, acquired, err)
+	}
+	t.Cleanup(func() { _ = held.Release() })
+	if err := relayengine.WriteTick(relayengine.PathsAt(beam.AnchorPath()), time.Now()); err != nil {
+		t.Fatalf("WriteTick(beam): %v", err)
+	}
+	module := hubforge.TestShortname + ":halt-beam:" + relayengine.ProgramName
+	moduleClient, err := creelcli.NewScopedProgramClient(beam, "halt-beam", relayengine.ProgramName)
+	if err != nil {
+		t.Fatalf("NewScopedProgramClient(module): %v", err)
+	}
+	if err := moduleClient.ReadAll(func([]creelengine.Message) error { return nil }); err != nil {
+		t.Fatalf("module ReadAll(): %v", err)
+	}
+
+	notices := []struct {
+		name string
+		post func() (bool, error)
+	}{
+		{"NotifyParentHalt", func() (bool, error) { return NotifyParentHalt(task, "CHECK", "a halt") }},
+		{"NotifyAsker", func() (bool, error) { return NotifyAsker(task, "halt-task", "CHECK", "a hold") }},
+		{"NotifyFrom", func() (bool, error) { return NotifyFrom(beam, "halt-task", "CHECK", "an absent pair") }},
+		{"NotifyAskerHalt", func() (bool, error) {
+			return NotifyAskerHalt(task, "CHECK", creelengine.PostTags{Run: "halt-task"}, "a stopped session")
+		}},
+	}
+
+	// The route asks no level: at either level every notice reaches the module, with the beam's orch as fallback.
+	for _, level := range []string{"halts", "full"} {
+		writeBeamAutonomy(t, task.AnchorPath(), level)
+		for _, notice := range notices {
+			if posted, err := notice.post(); err != nil || !posted {
+				t.Fatalf("%s() = %v, %v; want posted", notice.name, posted, err)
+			}
 		}
-	})
+		var rerouted []string
+		err = moduleClient.ReadAll(func(messages []creelengine.Message) error {
+			for _, message := range messages {
+				rerouted = append(rerouted, message.Body+" | "+message.Fallback)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("module ReadAll() after the notices at %s: %v", level, err)
+		}
+		want := []string{
+			"a halt; autonomy: " + level + " | " + beamOrch,
+			"a hold | " + beamOrch,
+			"an absent pair | " + beamOrch,
+			"a stopped session; autonomy: " + level + " | " + beamOrch,
+		}
+		if !slices.Equal(rerouted, want) {
+			t.Errorf("mail of %s at %s = %q; want %q", module, level, rerouted, want)
+		}
+	}
 }

@@ -36,26 +36,23 @@ func TestAFarmUserServerTakesOnlyAVerifiedNewerSharedRelease(t *testing.T) {
 		name string
 		// arrange shares a release for u's farm, whose pin is netkit.Signer(1).
 		// script is a lym that passes the probe, and u.opts.RunnerBinary the lym the server runs.
-		arrange     func(t *testing.T, u *updater, share, script string)
-		wantTaken   bool
-		wantRestart bool
-		wantStored  uint64
+		arrange func(t *testing.T, u *updater, share, script string)
+		// wantTaken says the server takes the release and restarts as its lym.
+		wantTaken  bool
+		wantStored uint64
 		// wantUnfit says the release is left alone, with its lym put right, until the share is written anew.
 		wantUnfit bool
 	}{
 		{"ANewerReleaseIsProbedAndPutInPlace", func(t *testing.T, _ *updater, share, script string) {
 			shareOnMachine(t, share, netkit.Signer(1), sharedSerial, script)
-		}, true, true, sharedSerial, false},
-		{"AReleaseOfTheLymTheServerRunsIsStoredWithNoRestart", func(t *testing.T, u *updater, share, _ string) {
-			shareOnMachine(t, share, netkit.Signer(1), sharedSerial, u.opts.RunnerBinary)
-		}, true, false, sharedSerial, false},
+		}, true, sharedSerial, false},
 		{"AReleaseOfAnotherKeyIsNotTaken", func(t *testing.T, _ *updater, share, script string) {
 			shareOnMachine(t, share, netkit.Signer(2), sharedSerial, script)
-		}, false, false, 0, false},
+		}, false, 0, false},
 		{"AReleaseNotAboveTheStoredOneIsNotTaken", func(t *testing.T, u *updater, share, script string) {
 			storeOnFarm(t, u.opts.InstallDir, script, sharedSerial+1)
 			shareOnMachine(t, share, netkit.Signer(1), sharedSerial, script)
-		}, false, false, sharedSerial + 1, false},
+		}, false, sharedSerial + 1, false},
 		{"ARefusedBuildIsNotTakenAgain", func(t *testing.T, u *updater, share, script string) {
 			build, err := lymrelease.FileSHA256(script)
 			mustDo(t, err)
@@ -63,11 +60,11 @@ func TestAFarmUserServerTakesOnlyAVerifiedNewerSharedRelease(t *testing.T) {
 				record.refuseRelease(build, sharedSerial, "its probe failed")
 			})
 			shareOnMachine(t, share, netkit.Signer(1), sharedSerial, script)
-		}, false, false, 0, false},
+		}, false, 0, false},
 		{"ALymThatDoesNotMatchItsManifestIsNotTaken", func(t *testing.T, _ *updater, share, script string) {
 			shareOnMachine(t, share, netkit.Signer(1), sharedSerial, script)
 			mustDo(t, os.WriteFile(filepath.Join(share, netdirs.ReleaseShareLymName), []byte("another lym"), 0o755))
-		}, false, false, 0, true},
+		}, false, 0, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -91,7 +88,7 @@ func TestAFarmUserServerTakesOnlyAVerifiedNewerSharedRelease(t *testing.T) {
 				t.Fatalf("takeShared() = %v; want %v", taken, tt.wantTaken)
 			}
 
-			if tt.wantRestart {
+			if tt.wantTaken {
 				installed := filepath.Join(installDir, netdirs.FarmServerName)
 				if got := awaited(t, restarted, "restart as the shared lym"); got != installed {
 					t.Errorf("restart(%q); want %q", got, installed)

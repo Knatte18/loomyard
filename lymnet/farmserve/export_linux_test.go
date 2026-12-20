@@ -1,5 +1,4 @@
-// export_linux_test.go exposes to the external tests how the test-only mode starts a runner,
-// and the process match and wait the run session tests use.
+// export_linux_test.go exposes to the external tests how the test-only mode starts a runner.
 
 package farmserve
 
@@ -10,8 +9,3 @@ func RunnerAttributes() *syscall.SysProcAttr { return runnerAttributes(true, run
 
 // StandInsRunnerFlag is the runner argument with which the test-only mode starts a runner.
 const StandInsRunnerFlag = "-" + runnerFlagStandIns
-
-var (
-	StartedAs = startedAs
-	WaitUntil = waitUntil
-)

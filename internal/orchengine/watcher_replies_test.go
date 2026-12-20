@@ -3,7 +3,6 @@
 package orchengine
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -11,26 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// assertRefusals checks that the note request was followed by n refusals to the orch.
-// Each must name the note and its template, and differ from the note request.
-func (e *watchEnv) assertRefusals(n int) {
-	e.t.Helper()
-	bodies := e.c.postBodies(fakeOrchStrandName)
-	if len(bodies) != n+1 {
-		e.t.Fatalf("posts to the orch = %q, want the note request and %d refusals", bodies, n)
-	}
-	for _, body := range bodies[1:] {
-		if body == bodies[0] {
-			e.t.Errorf("refusal %q repeats the note request", body)
-		}
-		for _, want := range []string{e.state().PendingHandoff, e.paths.NoteTemplatePath} {
-			if !strings.Contains(body, want) {
-				e.t.Errorf("refusal %q must contain %q", body, want)
-			}
-		}
-	}
-}
 
 // TestWatcher_DeferRefusalAndNoteGate drives a refused defer to the end of the note phase in both cycle modes.
 func TestWatcher_DeferRefusalAndNoteGate(t *testing.T) {
@@ -43,7 +22,7 @@ func TestWatcher_DeferRefusalAndNoteGate(t *testing.T) {
 		next   Phase
 	}{
 		{"Clear", newWatchEnv, PhaseClearing},
-		{"Compact", newCompactEnv, PhaseCompacting},
+		{"Compact", func(t *testing.T) *watchEnv { return newWatchEnv(t).withCompaction() }, PhaseCompacting},
 	}
 	aborts := []struct {
 		name    string

@@ -81,7 +81,7 @@ func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine
 	expectedPaths := expectedPathsReader(prime)
 	var notes []dobbyengine.NoteView
 	for _, task := range tasks {
-		if task.Kind != boardengine.KindNote || boardengine.IsDoneStatus(task.Status) || task.Recur != "" {
+		if !noteTriaged(noteFacts{kind: task.Kind, status: task.Status, recur: task.Recur}) {
 			continue
 		}
 		level := dobbyengine.AutonomyHalts
@@ -246,7 +246,7 @@ func filingRunsInFlight(prime *lymcwd.Location, tasks []boardengine.Task, isDriv
 			continue
 		}
 		if !boardengine.IsRunStatus(filer.Status) {
-			inFlight[filer.Slug] = false
+			inFlight[filer.Slug] = filingRunInFlight(filingRunFacts{})
 			continue
 		}
 		if _, read := inFlight[filer.Slug]; read {
@@ -259,12 +259,7 @@ func filingRunsInFlight(prime *lymcwd.Location, tasks []boardengine.Task, isDriv
 		}
 		reads.Recover(filer.Slug, "beamcli: the run that filed a note reads again", "run", filer.Slug)
 		reading, _ := runfsm.Judge(records, inputs, runfsm.Aside{})
-		switch reading.State {
-		case runfsm.Landed, runfsm.Cancelled, runfsm.Halted, runfsm.Paused:
-			inFlight[filer.Slug] = false
-		default:
-			inFlight[filer.Slug] = true
-		}
+		inFlight[filer.Slug] = filingRunInFlight(filingRunFacts{runStatus: true, state: reading.State})
 	}
 	return inFlight
 }

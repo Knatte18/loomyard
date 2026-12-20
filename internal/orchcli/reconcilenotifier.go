@@ -32,7 +32,7 @@ func InstallReconcileNotifier(ctx context.Context) {
 func reconcileNotifierFor(location *lymcwd.Location) hubreconcile.Notifier {
 	boardDir := filepath.Clean(fabriclayout.BoltDir(location.HubPath))
 	return func(noticeBoardDir, line string) (bool, error) {
-		if filepath.Clean(noticeBoardDir) != boardDir {
+		if !noticeForHub(noticeHubFacts{own: boardDir, named: filepath.Clean(noticeBoardDir)}) {
 			return false, nil
 		}
 		sender, err := drivableLocation(location)

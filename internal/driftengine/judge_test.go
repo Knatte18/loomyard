@@ -3,8 +3,6 @@
 package driftengine
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -36,18 +34,13 @@ func TestJudgementGate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			d := Deps{Paths: NewPaths(t.TempDir())}
+			d := newJudgeFixture(t).deps
 			request := JudgeRequest{SpawnID: "spawn-1", Mode: DiffLines, Cells: []JudgeCell{{ID: "c1", Case: "a.txt", Kind: CellChanged}}}
 			if err := WriteJudgeRequest(d.Paths, request); err != nil {
 				t.Fatalf("WriteJudgeRequest() = %v; want nil", err)
 			}
 			if tt.written {
-				if err := os.MkdirAll(filepath.Dir(d.Paths.Judgement), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(d.Paths.Judgement, []byte(tt.judgement), 0o644); err != nil {
-					t.Fatal(err)
-				}
+				writeFileString(t, d.Paths.Judgement, tt.judgement)
 			}
 
 			result, err := NewJudgementGate(d)()

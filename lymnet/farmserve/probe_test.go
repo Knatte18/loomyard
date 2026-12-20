@@ -4,6 +4,7 @@
 package farmserve_test
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -28,6 +29,11 @@ func TestProbeMachine(t *testing.T) {
 	if err := os.WriteFile(presentWSLInterop, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
 	tests := []struct {
 		name   string
 		probes farmserve.Probes
@@ -71,6 +77,9 @@ func TestProbeMachine(t *testing.T) {
 			},
 			want: []string{"lacks [interop] enabled=false"},
 		},
+		{name: "AClosedPortThatAcceptsIsRefused",
+			probes: farmserve.Probes{ClosedPort: listener.Addr().String(), EffectiveUID: func() int { return 1000 }},
+			want:   []string{"was accepted"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

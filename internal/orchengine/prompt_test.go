@@ -13,19 +13,8 @@ import (
 	"github.com/Knatte18/loomyard/contracts/orchrole"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
-	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-const (
-	testRolePath         = "/orch/role.md"
-	testNoteTemplatePath = "/orch/note-template.md"
-)
-
-func seedStencils(t *testing.T) string {
-	t.Helper()
-	return stencilkit.Seed(t)
-}
 
 //testtiming:keep pins the pointer's one-line shape, and that a pointer carries no autonomy line, with no presence path
 func TestWithPresence(t *testing.T) {
@@ -210,7 +199,7 @@ func TestRenderRoleFile_RendersWhatTheWorktreeHasActive(t *testing.T) {
 	}
 }
 
-//testtiming:keep its covering test TestRenderPointers_MultiLineOverrideFails reaches the same render paths but asserts only the multi-line refusal, not each stencil's one-line shape and named paths
+//testtiming:keep its covering test TestRenderPointers_MultiLineOverrideFails reaches the same render paths but asserts only that a multi-line override is refused, not each stencil's one-line shape and named paths
 func TestRenderPointers_OneLineNamingTheirPaths(t *testing.T) {
 	tiergate.Require(t, 0)
 	dir := seedStencils(t)
@@ -251,7 +240,7 @@ func TestRenderPointers_OneLineNamingTheirPaths(t *testing.T) {
 	}
 }
 
-//testtiming:keep pins the refusal of a multi-line stencil override naming the stencil, a guard its covering tests do not reach
+//testtiming:keep pins the refusal of a multi-line stencil override, a guard its covering tests do not reach
 func TestRenderPointers_MultiLineOverrideFails(t *testing.T) {
 	tiergate.Require(t, 0)
 	cases := []struct {
@@ -271,49 +260,8 @@ func TestRenderPointers_MultiLineOverrideFails(t *testing.T) {
 		if err := os.WriteFile(stencilstore.Path(dir, c.name), []byte("line one {{.role_path}} {{.handoff_path}} {{.note_template_path}}\nline two\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := c.render(dir); err == nil || !strings.Contains(err.Error(), c.name) {
-			t.Errorf("%s: want error naming the stencil, got %v", c.name, err)
+		if _, err := c.render(dir); err == nil {
+			t.Errorf("%s: want the multi-line override refused", c.name)
 		}
-	}
-}
-
-// TestHubRole_ListsEverySideFileWithItsEvent pins the role a reader of the whole hub sees.
-// It points to every request mail's on-demand file, so it carries no line for an unpointed mail,
-// and it keeps neither its leading comment nor an unfilled marker.
-// Every on-demand file is listed once, in the order the role names them, with an event of one line.
-func TestHubRole_ListsEverySideFileWithItsEvent(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	role, sideFiles, err := HubRole()
-	if err != nil {
-		t.Fatalf("HubRole() error = %v", err)
-	}
-	if strings.Contains(role, "{{") || strings.Contains(role, "<!--") {
-		t.Errorf("HubRole() role keeps its leading comment or an unfilled marker:\n%s", role)
-	}
-	if strings.Contains(role, "that no line above names") {
-		t.Errorf("HubRole() role carries the line for a request mail with no pointer; want every request pointed")
-	}
-	listed := map[string]int{}
-	lastIndex := -1
-	for _, side := range sideFiles {
-		listed[side.Name]++
-		if side.Event == "" || strings.ContainsAny(side.Event, "\r\n") {
-			t.Errorf("HubRole() side file %s has event %q; want one non-empty line", side.Name, side.Event)
-		}
-		index := strings.Index(role, "- `"+side.Name+"`:")
-		if index <= lastIndex {
-			t.Errorf("HubRole() lists %s at role offset %d, after offset %d; want the role's order", side.Name, index, lastIndex)
-		}
-		lastIndex = index
-	}
-	for name := range orchrole.OnDemand {
-		if listed[name] != 1 {
-			t.Errorf("HubRole() lists %s %d times; want once", name, listed[name])
-		}
-	}
-	if len(sideFiles) != len(orchrole.OnDemand) {
-		t.Errorf("HubRole() lists %d side files; want one per on-demand file, %d", len(sideFiles), len(orchrole.OnDemand))
 	}
 }

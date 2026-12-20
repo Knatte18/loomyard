@@ -11,27 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// requireOneRecordsCommit checks the store grew by exactly one commit since before, carrying Drift-Records and no seal.
-func requireOneRecordsCommit(t *testing.T, f *verifyFixture, before int) {
-	t.Helper()
-	f.store.mu.Lock()
-	defer f.store.mu.Unlock()
-	if len(f.store.commits) != before+1 {
-		t.Fatalf("%d commits after the amendment, %d before; want exactly one more", len(f.store.commits), before)
-	}
-	trailers := f.store.commits[before].trailers
-	hasKey := func(key string) bool {
-		return slices.ContainsFunc(trailers, func(trailer fabriclayout.Trailer) bool { return trailer.Key == key })
-	}
-	if !hasKey(RecordsTrailerKey) || hasKey(SealTrailerKey) {
-		t.Errorf("amendment commit trailers = %v; want %s and no %s", trailers, RecordsTrailerKey, SealTrailerKey)
-	}
-}
 
 // TestAmend covers each form of an amendment and its refusals, each refusal naming its way forward and writing nothing.
 func TestAmend(t *testing.T) {
@@ -79,7 +61,7 @@ func TestAmend(t *testing.T) {
 
 		amend(t, f, AmendRequest{By: AmendedByParent, Entries: expectsY})
 
-		requireOneRecordsCommit(t, f, before)
+		requireRecordsCommits(t, f.store, before, 1)
 		want := []Amendment{{By: AmendedByParent, At: amendedAt, Kind: amendmentKindEntries, Entries: expectsY}}
 		if got := f.scope().Amendments; !slices.Equal(got, want) {
 			t.Errorf("amendments = %+v; want %+v", got, want)
@@ -190,7 +172,7 @@ func TestAmend(t *testing.T) {
 
 		amend(t, f, AmendRequest{By: AmendedByParent, Restore: true})
 
-		requireOneRecordsCommit(t, f, before)
+		requireRecordsCommits(t, f.store, before, 1)
 		if data, err := os.ReadFile(f.paths.Expected); err != nil || string(data) != expectsY {
 			t.Errorf("expected.yaml = %q, %v; want the sealed copy %q", data, err, expectsY)
 		}
@@ -285,7 +267,7 @@ func TestAmend(t *testing.T) {
 
 		amend(t, f, AmendRequest{By: AmendedByOperator, Discard: true})
 
-		requireOneRecordsCommit(t, f, before)
+		requireRecordsCommits(t, f.store, before, 1)
 		report := check(t, f)
 		if report.SealFault != "" || len(report.Unexpected()) != 1 {
 			t.Errorf("report = seal fault %q, %d unexpected cells; want no fault and the change unexpected under an empty expectation", report.SealFault, len(report.Unexpected()))
@@ -333,7 +315,7 @@ func TestAmend(t *testing.T) {
 
 		amend(t, f, AmendRequest{By: AmendedByParent, Accept: []string{"code: u.txt"}})
 
-		requireOneRecordsCommit(t, f, before)
+		requireRecordsCommits(t, f.store, before, 1)
 		want := []Amendment{{By: AmendedByParent, At: amendedAt, Kind: amendmentKindAccept, Accepted: "code: u.txt"}}
 		if got := f.scope().Amendments; !slices.Equal(got, want) {
 			t.Errorf("amendments = %+v; want %+v", got, want)
@@ -438,7 +420,7 @@ func TestAmend(t *testing.T) {
 					if err != nil {
 						t.Fatalf("Amend() = %v; want nil", err)
 					}
-					requireOneRecordsCommit(t, f, before)
+					requireRecordsCommits(t, f.store, before, 1)
 					return
 				}
 				if err == nil {

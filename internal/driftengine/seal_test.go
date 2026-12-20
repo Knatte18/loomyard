@@ -11,30 +11,11 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // sealHead is the code head the store reports while a test seals or commits.
 const sealHead = "code-head-1"
-
-// sealDeps returns a store and its Deps with the status at row current and a recipe order that holds Drift-Expect.
-func sealDeps(t *testing.T, current string) (*commitStore, Deps) {
-	t.Helper()
-	store := newCommitStore(t)
-	store.codeHead = sealHead
-	d := store.deps(NewPaths(store.root))
-	d.Rows = []string{"Drift-Baseline", "Drift-Await", "Drift-Expect", "Darn-Write", "Drift-Verify"}
-	d.Status = func() (shedengine.Status, error) { return shedengine.Status{CurrentProducer: current}, nil }
-	return store, d
-}
-
-// seedBaseline writes the baseline directory's files.
-func seedBaseline(t *testing.T, d Deps) {
-	t.Helper()
-	writeFileString(t, filepath.Join(d.Paths.BaselineDir, "a.txt"), "one\n")
-	writeFileString(t, filepath.Join(d.Paths.BaselineDir, "sub", "b.txt"), "two\n")
-}
 
 // commitBaselineDigest commits the baseline's current digest under the baseline trailer.
 func commitBaselineDigest(t *testing.T, d Deps) {

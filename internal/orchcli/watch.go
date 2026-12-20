@@ -149,20 +149,23 @@ func ownHoldCovers(prime *lymcwd.Location, slug string) (bool, error) {
 			return false, fmt.Errorf("resolve the adopt subject of %q: %w", slug, err)
 		}
 	}
-	for subject != boardengine.RootSubject && !listed(subject) && owners.Entries[subject].Owner == "" {
+	for {
+		step := ownHoldStep(holdStepFacts{root: subject == boardengine.RootSubject, listed: listed(subject), ownOwner: owners.Entries[subject].Owner != ""})
+		if step != holdUp {
+			return step == holdCovered, nil
+		}
 		parent, err := parentOf(subject)
 		if err != nil {
 			return false, fmt.Errorf("resolve the parent of %q: %w", subject, err)
 		}
 		if parent == "" {
 			subject = boardengine.RootSubject
-			break
+			continue
 		}
 		if subject, err = owners.AdoptSubject(parent, parentOf); err != nil {
 			return false, fmt.Errorf("resolve the adopt subject of %q: %w", parent, err)
 		}
 	}
-	return listed(subject), nil
 }
 
 // underAdoptWatch returns the Bolt-hold accessor of the receiver's hub and the slug it asks about:

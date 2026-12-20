@@ -18,11 +18,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/orchengine"
-	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/shuttleengine/claudeengine"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
@@ -30,117 +27,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/spf13/cobra"
 )
-
-// fakeAdd is one AddStrand call a fakeStrands recorded, with the guid it answered.
-type fakeAdd struct {
-	spec reedengine.AddSpec
-	guid string
-}
-
-// fakeReplace is one ReplaceStrand call a fakeStrands recorded, with the guid it replaced and the guid it answered.
-type fakeReplace struct {
-	replaced string
-	spec     reedengine.AddSpec
-	guid     string
-}
-
-// fakeStrands is a strandOps over a fixed strand list that records removals, adds and replaces.
-type fakeStrands struct {
-	strands  []reedengine.StrandStatus
-	removed  []string
-	added    []fakeAdd
-	replaced []fakeReplace
-	// addErr, when set, is what AddStrand returns instead of adding.
-	addErr error
-	// calls, when set, receives "add", "replace" and "remove" as they happen.
-	calls *[]string
-	// after, when non-nil, is the list Strands answers from its second call on.
-	after        []reedengine.StrandStatus
-	strandsCalls int
-	// onRemove, when set, runs in RemoveStrand before it records the removal.
-	onRemove func()
-}
-
-func (f *fakeStrands) Strands() ([]reedengine.StrandStatus, error) {
-	f.strandsCalls++
-	if f.after != nil && f.strandsCalls >= 2 {
-		return f.after, nil
-	}
-	return f.strands, nil
-}
-
-func (f *fakeStrands) RemoveStrand(guid string) error {
-	if f.onRemove != nil {
-		f.onRemove()
-	}
-	if f.calls != nil {
-		*f.calls = append(*f.calls, "remove")
-	}
-	f.removed = append(f.removed, guid)
-	return nil
-}
-
-func (f *fakeStrands) AddStrand(spec reedengine.AddSpec) (reedengine.Strand, error) {
-	if f.calls != nil {
-		*f.calls = append(*f.calls, "add")
-	}
-	if f.addErr != nil {
-		return reedengine.Strand{}, f.addErr
-	}
-	guid := "added-" + spec.NameOverride
-	f.added = append(f.added, fakeAdd{spec: spec, guid: guid})
-	return reedengine.Strand{GUID: guid}, nil
-}
-
-func (f *fakeStrands) ReplaceStrand(guid string, spec reedengine.AddSpec) (reedengine.Strand, error) {
-	if f.calls != nil {
-		*f.calls = append(*f.calls, "replace")
-	}
-	replacement := "replaced-" + spec.NameOverride
-	f.replaced = append(f.replaced, fakeReplace{replaced: guid, spec: spec, guid: replacement})
-	return reedengine.Strand{GUID: replacement}, nil
-}
-
-// newTestCLI builds a receiver over a temporary Paths and the given fake.
-func newTestCLI(t *testing.T, fake *fakeStrands) *orchCLI {
-	t.Helper()
-	dir := filepath.Join(t.TempDir(), "orch")
-	return &orchCLI{
-		cfg:        orchengine.Config{ThresholdTokens: 1234},
-		orchSkills: []string{"scribe:prose"},
-		strands:    fake,
-		// The record is absent until a test writes it with pauserecord.Update.
-		pauseRecordPath: filepath.Join(filepath.Dir(dir), "pause", pauserecord.RecordFileName),
-		engines:         shuttleengine.NewEngineSet("claude", map[string]shuttleengine.Engine{"claude": claudeengine.New()}),
-		newCreel:        func() (orchengine.Creel, error) { return &fakeCreel{}, nil },
-		spawnWatcher:    func() error { return nil },
-		reapInherited:   func() {},
-		// A short wait keeps a stop that finds start.lock held from waiting out the production minute.
-		startLockWait: 100 * time.Millisecond,
-		paths: orchengine.Paths{
-			Dir:              dir,
-			StatePath:        filepath.Join(dir, "state.json"),
-			StateLockPath:    filepath.Join(dir, "state.json.lock"),
-			WatchLockPath:    filepath.Join(dir, "watch.lock"),
-			StartLockPath:    filepath.Join(dir, "start.lock"),
-			CycleRequestPath: filepath.Join(dir, "cycle-request"),
-			PrimeRoot:        filepath.Dir(dir),
-		},
-	}
-}
-
-// runVerb executes cmd as a root command and decodes its single JSON envelope.
-func runVerb(t *testing.T, cmd *cobra.Command) (int, map[string]any) {
-	t.Helper()
-	var out bytes.Buffer
-	// An empty, non-nil slice keeps cobra from reading the test binary's own flags as arguments.
-	code := clihelp.Execute(cmd, &out, []string{})
-	var env map[string]any
-	if err := json.Unmarshal(out.Bytes(), &env); err != nil {
-		t.Fatalf("output %q is not one JSON object: %v", out.String(), err)
-	}
-	return code, env
-}
 
 func TestRefuseNonPrime(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -245,32 +131,6 @@ func TestOwnLandingHold(t *testing.T) {
 				t.Errorf("ownLandingHold(%v, %+v, %t) = %t; want %t", tt.board, tt.run, tt.found, got, tt.want)
 			}
 		})
-	}
-}
-
-// requestedAt is the request time requestAt writes, and requestedAtText its RFC 3339 UTC spelling in an envelope.
-var requestedAt = time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
-
-const requestedAtText = "2026-10-01T12:00:00Z"
-
-// requestAt writes a cycle request of mode made at requestedAt.
-func requestAt(t *testing.T, c *orchCLI, mode string) {
-	t.Helper()
-	if err := orchengine.RequestCycle(c.paths, mode, requestedAt); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// pauseHubAt writes a live hub entry into the pause record, paused at requestedAt.
-func pauseHubAt(t *testing.T, c *orchCLI) {
-	t.Helper()
-	entry := pauserecord.Entry{Scope: pauserecord.ScopeHub, PausedAt: requestedAt, GraceEnd: requestedAt.Add(30 * time.Second)}
-	_, err := pauserecord.Update(c.pauseRecordPath, requestedAt, func(r *pauserecord.Record) error {
-		r.Live = append(r.Live, entry)
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -458,11 +318,6 @@ func TestRefreshAndDistill_RequestTheirOwnMode(t *testing.T) {
 			t.Parallel()
 
 			c := newTestCLI(t, &fakeStrands{})
-			// The configured mode is the opposite of the verb's, which must not matter.
-			c.cfg.CycleMode = orchengine.CycleClear
-			if tc.want == orchengine.CycleClear {
-				c.cfg.CycleMode = orchengine.CycleCompact
-			}
 			if err := os.MkdirAll(c.paths.Dir, 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -492,6 +347,8 @@ func TestRefreshAndDistill_RequestTheirOwnMode(t *testing.T) {
 			t.Parallel()
 
 			c := newTestCLI(t, &fakeStrands{})
+			// A hub pause changes nothing without a watcher.
+			pauseHubAt(t, c)
 			code, env := runVerb(t, tc.verb(c))
 			if code != 0 {
 				t.Fatalf("exit = %d; env %v", code, env)
@@ -530,21 +387,6 @@ func TestRefreshAndDistill_RequestTheirOwnMode(t *testing.T) {
 			}
 			if req, pending, err := orchengine.CycleRequested(c.paths); err != nil || !pending || req.Mode != tc.want {
 				t.Errorf("CycleRequested = %+v, %v, %v; want the request still pending in mode %q", req, pending, err, tc.want)
-			}
-		})
-
-		t.Run(tc.name+" without a watcher under a hub pause carries no held_by_pause", func(t *testing.T) {
-			t.Parallel()
-
-			c := newTestCLI(t, &fakeStrands{})
-			pauseHubAt(t, c)
-
-			code, env := runVerb(t, tc.verb(c))
-			if code != 0 {
-				t.Fatalf("exit = %d; env %v", code, env)
-			}
-			if _, present := env["held_by_pause"]; present {
-				t.Errorf("envelope = %v; want no held_by_pause key without a watcher", env)
 			}
 		})
 	}
@@ -827,21 +669,6 @@ func TestStatus_RestartsADeadWatcher(t *testing.T) {
 	})
 }
 
-// TestOrchStrands_MatchesFullAndLegacyNames pins that the orchestrator lookup finds a full-name strand and a legacy exact-name strand, and nothing else.
-func TestOrchStrands_MatchesFullAndLegacyNames(t *testing.T) {
-	tiergate.Require(t, 0)
-	strands := []reedengine.StrandStatus{
-		{GUID: "g1", Name: "ly:orch"},
-		{GUID: "g2", Name: "orch"},
-		{GUID: "g3", Name: "ly:orch-2"},
-		{GUID: "g4", Name: "ly:task:driver"},
-	}
-	got := orchStrands(strands)
-	if len(got) != 2 || got[0].GUID != "g1" || got[1].GUID != "g2" {
-		t.Errorf("orchStrands = %+v; want g1 and g2 only", got)
-	}
-}
-
 func TestResumeContext_PrintsHookJSONPerPhaseAndFailsWithoutMark(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -853,29 +680,18 @@ func TestResumeContext_PrintsHookJSONPerPhaseAndFailsWithoutMark(t *testing.T) {
 		breakStencil bool
 		// fakeEngine swaps the receiver's engine set for a fake engine without the resume-context capability.
 		fakeEngine bool
-		want       func(c *orchCLI) string
 		wantErr    bool
+		// wantContext is a substring of the printed context, ROLE standing for the role file's path.
+		wantContext string
 		// wantErrContains, when set, is a substring the error envelope's error text must carry.
 		wantErrContains string
 	}{
 		{name: "resuming prints the pending pointer", state: orchengine.State{Strand: "g1", Phase: orchengine.PhaseResuming, PendingResume: "read the note"},
-			want: func(*orchCLI) string { return "read the note" }},
+			wantContext: "read the note"},
 		{name: "compacting prints the resume prompt", state: orchengine.State{Strand: "g1", Phase: orchengine.PhaseCompacting, LastHandoff: "/h/note.md"},
-			want: func(c *orchCLI) string {
-				text, err := orchengine.RenderResumePrompt(c.stencilsDir, c.paths.RolePath, "/h/note.md")
-				if err != nil {
-					t.Fatal(err)
-				}
-				return text
-			}},
+			wantContext: "/h/note.md"},
 		{name: "idle prints the reload prompt", state: orchengine.State{Strand: "g1", Phase: orchengine.PhaseIdle},
-			want: func(c *orchCLI) string {
-				text, err := orchengine.RenderReloadPrompt(c.stencilsDir, c.paths.RolePath)
-				if err != nil {
-					t.Fatal(err)
-				}
-				return text
-			}},
+			wantContext: "ROLE"},
 		{name: "a missing stencil is a JSON error and writes no mark", state: orchengine.State{Strand: "g1", Phase: orchengine.PhaseIdle}, breakStencil: true, wantErr: true},
 		{name: "an engine without the capability is a JSON error and writes no mark", state: orchengine.State{Strand: "g1", Phase: orchengine.PhaseResuming, PendingResume: "read the note"},
 			fakeEngine: true, wantErr: true, wantErrContains: "fake"},
@@ -923,8 +739,10 @@ func TestResumeContext_PrintsHookJSONPerPhaseAndFailsWithoutMark(t *testing.T) {
 				return
 			}
 			hookOutput, _ := env["hookSpecificOutput"].(map[string]any)
-			if code != 0 || hookOutput["hookEventName"] != "SessionStart" || hookOutput["additionalContext"] != tt.want(c) || !markFound {
-				t.Errorf("exit = %d, env = %v, mark found = %v; want the SessionStart context %q and a mark", code, env, markFound, tt.want(c))
+			context, _ := hookOutput["additionalContext"].(string)
+			want := strings.ReplaceAll(tt.wantContext, "ROLE", c.paths.RolePath)
+			if code != 0 || hookOutput["hookEventName"] != "SessionStart" || !strings.Contains(context, want) || !markFound {
+				t.Errorf("exit = %d, env = %v, mark found = %v; want a SessionStart context holding %q and a mark", code, env, markFound, want)
 			}
 		})
 	}

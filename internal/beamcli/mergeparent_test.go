@@ -176,6 +176,9 @@ func TestMergeParent(t *testing.T) {
 			if _, set := fields["pull_request"]; set {
 				t.Errorf("mergeParent(%q) filed the board field pull_request = %v; want it in run_settings alone", tt.slug, fields["pull_request"])
 			}
+			if want := []string{"enhancement", "reed"}; tt.slug == "b" && !reflect.DeepEqual(fields["labels"], want) {
+				t.Errorf("mergeParent(%q) labels = %v; want the beam's %v", tt.slug, fields["labels"], want)
+			}
 			reviewed := w.parentConflicts
 			body, _ := fields["body"].(string)
 			if !strings.Contains(body, "lym fabric merge-in main") || strings.Contains(body, "reviews the merge alone") != reviewed {
@@ -185,20 +188,5 @@ func TestMergeParent(t *testing.T) {
 				t.Errorf("mergeParent(%q) = %v; want task %q, parent_branch main, code_review %t and a way forward naming its batten status", tt.slug, got, tt.wantTask, reviewed)
 			}
 		})
-	}
-}
-
-func TestMergeParentCarriesTheBeamsLabels(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	w := newLandWorld()
-	w.ready["b"] = false
-
-	if _, err := mergeParent(w.deps(), "b"); err != nil {
-		t.Fatalf("mergeParent(b) = %v; want the merge task filed", err)
-	}
-
-	if got, want := w.filed[0]["labels"], []string{"enhancement", "reed"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("mergeParent(b) labels = %v; want the beam's %v", got, want)
 	}
 }

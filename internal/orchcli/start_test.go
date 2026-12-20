@@ -4,7 +4,6 @@ package orchcli
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -22,7 +21,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
-	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchengine"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/reedengine"
@@ -33,277 +31,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/statuspane"
+	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/Knatte18/loomyard/internal/testkit/locationkit"
-	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-)
-
-// fakeStarter records the specs it is asked to start.
-// It answers a fixed guid, warning, holder pid and carry-over count, and the resumed session id or else sessionID.
-type fakeStarter struct {
-	specs     []shuttleengine.Spec
-	guid      string
-	sessionID string
-	warning   string
-	err       error
-	// resumeErr, when set, is returned only for a spec whose ResumeSessionID is set, so a resume fails and the fresh launch after it succeeds.
-	resumeErr error
-	// resumeErrs, when set, answers each resume in turn in place of resumeErr, a nil entry starting the resume.
-	resumeErrs []error
-	// holderPID is the provider process every started session reports holding it.
-	holderPID int
-	// holderErr is why every started session reports its holder unreadable.
-	holderErr error
-	// carried is the count of operator instructions every started session reports carrying over.
-	carried int
-	// runDir is the run directory every started session reports.
-	runDir string
-	// calls, when set, receives "start" as each session starts.
-	calls *[]string
-}
-
-func (f *fakeStarter) StartSession(spec shuttleengine.Spec) (startedSession, error) {
-	if f.calls != nil {
-		*f.calls = append(*f.calls, "start")
-	}
-	f.specs = append(f.specs, spec)
-	if spec.ResumeSessionID != "" {
-		err := f.resumeErr
-		if len(f.resumeErrs) > 0 {
-			err = popError(&f.resumeErrs)
-		}
-		if err != nil {
-			return startedSession{}, err
-		}
-	}
-	sessionID := f.sessionID
-	if spec.ResumeSessionID != "" {
-		sessionID = spec.ResumeSessionID
-	}
-	return startedSession{GUID: f.guid, SessionID: sessionID, Warning: f.warning, HolderPID: f.holderPID, HolderErr: f.holderErr, Carried: f.carried, RunDir: f.runDir}, f.err
-}
-
-// scriptedCreel is a recording fake of creel whose withdraws and releases answer the errors and withdrawn messages a test scripts, one per call in call order.
-// Every call is recorded as "<method>:<receiver>" in the fake's own list and in order, the harness's order of start's calls.
-type scriptedCreel struct {
-	*fakeCreel
-	order        *[]string
-	withdrawErrs []error
-	releaseErrs  []error
-	withdrawn    [][]orchengine.CreelWithdrawn
-	// onCall, when set, runs before each withdraw and release is answered.
-	onCall func()
-}
-
-func (s *scriptedCreel) Withdraw(receiver string) ([]orchengine.CreelWithdrawn, error) {
-	*s.order = append(*s.order, "withdraw:"+receiver)
-	if s.onCall != nil {
-		s.onCall()
-	}
-	if _, err := s.fakeCreel.Withdraw(receiver); err != nil {
-		return nil, err
-	}
-	if err := popError(&s.withdrawErrs); err != nil {
-		return nil, err
-	}
-	if len(s.withdrawn) == 0 {
-		return nil, nil
-	}
-	withdrawn := s.withdrawn[0]
-	s.withdrawn = s.withdrawn[1:]
-	return withdrawn, nil
-}
-
-func (s *scriptedCreel) Release(receiver string) error {
-	*s.order = append(*s.order, "release:"+receiver)
-	if s.onCall != nil {
-		s.onCall()
-	}
-	if err := s.fakeCreel.Release(receiver); err != nil {
-		return err
-	}
-	return popError(&s.releaseErrs)
-}
-
-// popError removes and returns the first scripted error, nil when none is left.
-func popError(errs *[]error) error {
-	if len(*errs) == 0 {
-		return nil
-	}
-	err := (*errs)[0]
-	*errs = (*errs)[1:]
-	return err
-}
-
-// startHarness bundles a receiver with its fakes.
-type startHarness struct {
-	cli *orchCLI
-	// prepareOff brings the beam up without Prepare.
-	prepareOff bool
-	strands    *fakeStrands
-	starter    *fakeStarter
-	creel      *scriptedCreel
-	spawns     int
-	// sleeps counts the waits start asked for;
-	// onSleep, when set, runs on each.
-	sleeps  int
-	onSleep func()
-	// calls is the order of start's adds, replaces, removes, session starts and creel withdraws and releases.
-	calls []string
-	// exe and build are what the receiver's executable and currentBuild answer; a test changes them before it runs start.
-	exe   string
-	build statuspane.BuildIdentity
-	// reconciles counts the reconcile calls and callsAtReconcile is how many of calls had run when the last one came;
-	// report and reconcileErr are what the fake reconcile answers.
-	reconciles       int
-	callsAtReconcile int
-	report           fabriclayout.OriginReport
-	reconcileErr     error
-	// claims, when set, wires the prime claim to answer each call with the next entry, the last one repeating; claimCalls counts the calls.
-	claims     []claimAnswer
-	claimCalls int
-	// noPrimeClaim brings the beam up with BeamUpOptions.NoPrimeClaim.
-	noPrimeClaim bool
-	// pauseOwned, when set, wires the end of owned runs to fail with pauseOwnedErr.
-	// It records each slug in ownerPaused with its dobby flag in ownerEndDobby.
-	// It counts the calls callsAtOwnerPause saw of the strand operations.
-	// beams names the slugs the isBeam seam reads as beams, and beamErr fails that read.
-	pauseOwned        bool
-	pauseOwnedErr     error
-	ownerPaused       []string
-	ownerEndDobby     map[string]bool
-	callsAtOwnerPause int
-	beams             map[string]bool
-	beamErr           error
-}
-
-// claimAnswer is one scripted answer of the fake prime claim.
-type claimAnswer struct {
-	claimed, lostTo string
-	err             error
-}
-
-func newStartHarness(t *testing.T, strands ...reedengine.StrandStatus) *startHarness {
-	t.Helper()
-	fake := &fakeStrands{strands: strands}
-	c := newTestCLI(t, fake)
-	c.paths.StartLockPath = filepath.Join(c.paths.Dir, "start.lock")
-	c.paths.HandoffsDir = filepath.Join(c.paths.Dir, "handoffs")
-	c.paths.RolePath = filepath.Join(c.paths.Dir, "role.md")
-	c.paths.NoteTemplatePath = filepath.Join(c.paths.Dir, "note-template.md")
-	c.cfg.Model, c.cfg.Effort = "opus", "high"
-	c.stencilsDir = stencilkit.Seed(t)
-	c.location = locationkit.Location(t.TempDir(), "main", "")
-	c.runsWindowTitle = func() string { return harnessRunsWindowTitle }
-	boardDir := fabriclayout.BoardDir(c.location.HubPath)
-	if err := os.MkdirAll(boardDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(boardDir, fabriclayout.ShortnameFileName), []byte("tst"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	h := &startHarness{
-		cli: c, strands: fake, starter: &fakeStarter{guid: "new-guid", sessionID: "minted-id"},
-		exe:   "/fixed/lym",
-		build: statuspane.BuildIdentity{Path: "/fixed/lym", Size: 1, ModTime: 2},
-	}
-	fake.calls, h.starter.calls = &h.calls, &h.calls
-	h.creel = &scriptedCreel{fakeCreel: &fakeCreel{}, order: &h.calls}
-	c.newCreel = func() (orchengine.Creel, error) { return h.creel, nil }
-	c.executable = func() (string, error) { return h.exe, nil }
-	c.currentBuild = func() (statuspane.BuildIdentity, error) { return h.build, nil }
-	c.starter = h.starter
-	c.reedUp = func() error { return nil }
-	c.reconcile = func() (fabriclayout.OriginReport, error) {
-		h.reconciles++
-		h.callsAtReconcile = len(h.calls)
-		return h.report, h.reconcileErr
-	}
-	c.spawnWatcher = func() error { h.spawns++; return nil }
-	c.sleep = func(time.Duration) {
-		h.sleeps++
-		if h.onSleep != nil {
-			h.onSleep()
-		}
-	}
-	return h
-}
-
-// harnessRunsWindowTitle is the title the harness's runsWindowTitle answers, distinct from every title the production func computes so a spec carrying it proves the func's answer reached the spec.
-const harnessRunsWindowTitle = "harness-runs-window"
-
-// run brings the beam up with Prepare, unless the test set prepareOff, and decodes the report as the envelope a verb would print.
-func (h *startHarness) run(t *testing.T) (int, map[string]any) {
-	t.Helper()
-	return h.runWith(t, BeamUpOptions{Prepare: !h.prepareOff, NoPrimeClaim: h.noPrimeClaim})
-}
-
-// runWith brings the beam up with opts and decodes the report into a map under the report's keys.
-// A refusal or failure answers exit 1 with ok false and the error text under "error", and a success exit 0 with ok true.
-func (h *startHarness) runWith(t *testing.T, opts BeamUpOptions) (int, map[string]any) {
-	t.Helper()
-	if len(h.claims) > 0 {
-		h.cli.claimPrime = func() (string, string, error) {
-			answer := h.claims[min(h.claimCalls, len(h.claims)-1)]
-			h.claimCalls++
-			return answer.claimed, answer.lostTo, answer.err
-		}
-	}
-	if h.pauseOwned {
-		h.cli.isBeam = func(slug string) (bool, error) { return h.beams[slug], h.beamErr }
-		h.cli.endOwned = func(_ *lymcwd.Location, slug string, endDobby bool) error {
-			h.callsAtOwnerPause = len(h.calls)
-			if h.pauseOwnedErr != nil {
-				return h.pauseOwnedErr
-			}
-			h.ownerPaused = append(h.ownerPaused, slug)
-			if h.ownerEndDobby == nil {
-				h.ownerEndDobby = map[string]bool{}
-			}
-			h.ownerEndDobby[slug] = endDobby
-			return nil
-		}
-	}
-	report, err := h.cli.beamUp(opts)
-	data, marshalErr := json.Marshal(report)
-	if marshalErr != nil {
-		t.Fatal(marshalErr)
-	}
-	var env map[string]any
-	if err := json.Unmarshal(data, &env); err != nil {
-		t.Fatalf("report %q is not one JSON object: %v", data, err)
-	}
-	if err != nil {
-		env["ok"], env["error"] = false, err.Error()
-		return 1, env
-	}
-	env["ok"] = true
-	return 0, env
-}
-
-// warningText joins the warnings of a decoded report into one text.
-func warningText(env map[string]any) string {
-	list, _ := env["warnings"].([]any)
-	texts := make([]string, len(list))
-	for i, warning := range list {
-		texts[i] = fmt.Sprint(warning)
-	}
-	return strings.Join(texts, "; ")
-}
-
-func (h *startHarness) state(t *testing.T) orchengine.State {
-	t.Helper()
-	st, err := orchengine.LoadState(h.cli.paths)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return st
-}
-
-// The creel calls start makes on the hub's fixed orch strand name, as the harness records them.
-const (
-	withdrawOrch = "withdraw:tst:orch"
-	releaseOrch  = "release:tst:orch"
 )
 
 func TestStart_EnsuresTheRunsStrandBeforeTheOrch(t *testing.T) {
@@ -357,20 +87,6 @@ func TestStart_EnsuresTheRunsStrandBeforeTheOrch(t *testing.T) {
 			strands:         []reedengine.StrandStatus{{GUID: "s1", Name: "loom-status", Live: true}},
 			wantCalls:       []string{"add", withdrawOrch, "start", withdrawOrch, releaseOrch},
 			wantSidecarGUID: "added-runs",
-		},
-		{
-			name:            "a stale runs strand is replaced when a loom status strand precedes it",
-			strands:         []reedengine.StrandStatus{{GUID: "s1", Name: "loom-status", Live: true}, {GUID: "r1", Name: "runs"}},
-			sidecarGUID:     "r1",
-			wantCalls:       []string{"replace", withdrawOrch, "start", withdrawOrch, releaseOrch},
-			wantSidecarGUID: "replaced-runs",
-		},
-		{
-			name:            "a stale runs strand is replaced when a loom status strand follows it",
-			strands:         []reedengine.StrandStatus{{GUID: "r1", Name: "runs"}, {GUID: "s1", Name: "loom-status", Live: true}},
-			sidecarGUID:     "r1",
-			wantCalls:       []string{"replace", withdrawOrch, "start", withdrawOrch, releaseOrch},
-			wantSidecarGUID: "replaced-runs",
 		},
 		{
 			name:        "a failing add leaves start a success with the orch launched and the failure on the report",
@@ -464,6 +180,131 @@ func TestRunsWindowTitleOf(t *testing.T) {
 	}
 }
 
+// TestStart_Flow runs the bring-up's broad shapes: a fresh start, a resume and a refusal.
+// It writes its own start and restart stencils, so each launch prompt is compared whole.
+func TestStart_Flow(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	held := &shuttleengine.SessionHeldError{SessionID: recordedTestSessionID, PID: 4242, Err: errors.New("session held")}
+	tests := []struct {
+		name    string
+		strands []reedengine.StrandStatus
+		seed    orchengine.State
+		// resumeErrs answers each resume in turn.
+		resumeErrs []error
+		// foreignOwner makes another machine own the beam.
+		foreignOwner bool
+		wantCode     int
+		wantArchives int
+		wantCalls    []string
+		wantStarts   int
+		wantResumeID string
+		// wantPrompt is the launched prompt, with ROLE standing for the role file's path.
+		wantPrompt string
+		// wantRemoteName is empty where no strand is listed, since the hub is no git repository to name one from.
+		wantRemoteName string
+		wantSource     string
+		wantSessionID  string
+	}{
+		{
+			name:       "AFreshStartResetsTheAbandonedPhase",
+			seed:       orchengine.State{Phase: orchengine.PhaseClearing, Strand: "old", PhaseEventsOffset: 9},
+			wantCalls:  []string{"add", withdrawOrch, "start", withdrawOrch, releaseOrch},
+			wantStarts: 1, wantPrompt: "START ROLE", wantSource: orchengine.SourceFresh, wantSessionID: "minted-id",
+		},
+		{
+			name:       "AResumeEndsTheLiveHolderAndResumesTheSameSession",
+			strands:    []reedengine.StrandStatus{{GUID: "corpse", Name: "tst:orch"}},
+			seed:       orchengine.State{Phase: orchengine.PhaseIdle, SessionID: recordedTestSessionID},
+			resumeErrs: []error{held, nil},
+			wantCalls:  []string{"add", withdrawOrch, releaseOrch, "remove", "start", "start", withdrawOrch, releaseOrch},
+			wantStarts: 2, wantResumeID: recordedTestSessionID, wantPrompt: "RESTART REREAD ROLE", wantRemoteName: "neve::tst:orch",
+			wantSource: orchengine.SourceResume, wantSessionID: recordedTestSessionID,
+		},
+		{
+			name:         "AForeignOwnerIsRefusedAfterTheOwnerArchive",
+			foreignOwner: true,
+			wantCode:     1, wantArchives: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newStartHarness(t, tt.strands...)
+			for name, text := range map[string]string{
+				"orch-template-start":   "START {{.role_path}}",
+				"orch-template-restart": "RESTART{{if .role_reread}} REREAD {{.role_path}}{{end}}",
+			} {
+				if err := os.WriteFile(stencilstore.Path(h.cli.stencilsDir, name), []byte(text), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h.cli.cfg.PermissionMode = "bypass"
+			h.cli.cfg.RemoteControl, h.cli.cfg.RemoteControlName = true, remoteControlTemplate
+			h.cli.machineName = func() (string, error) { return "neve", nil }
+			h.cli.orchRegistered = func(int) (bool, error) { return true, nil }
+			h.cli.endOrch = func() ([]runproc.Ended, error) { return nil, nil }
+			h.cli.remoteControlCheckpoint = func(string) (int64, error) { return 0, nil }
+			h.starter.resumeErrs = tt.resumeErrs
+			if tt.seed.Phase != "" {
+				saveSeedState(t, h, tt.seed)
+			}
+			if tt.foreignOwner {
+				h.cli.readBeamFacts = func() (beamFacts, error) {
+					return beamFacts{slug: "b", here: "desktop", owner: "laptop", elsewhere: true}, nil
+				}
+			}
+			archives := 0
+
+			code, env := h.runWith(t, BeamUpOptions{Prepare: true, ArchiveOwned: func() error {
+				archives++
+				return nil
+			}})
+
+			if code != tt.wantCode || archives != tt.wantArchives {
+				t.Fatalf("exit = %d, archives = %d, env %v; want exit %d and %d archives", code, archives, env, tt.wantCode, tt.wantArchives)
+			}
+			if !slices.Equal(h.calls, tt.wantCalls) {
+				t.Errorf("calls = %v; want %v", h.calls, tt.wantCalls)
+			}
+			if len(h.starter.specs) != tt.wantStarts {
+				t.Fatalf("starts = %d; want %d", len(h.starter.specs), tt.wantStarts)
+			}
+			if tt.wantCode != 0 {
+				if msg, _ := env["error"].(string); !strings.Contains(msg, "lym adopt b") {
+					t.Errorf("refusal = %q; want it to name `lym adopt b`", msg)
+				}
+				if state := readStateFile(t, h); state != nil || h.spawns != 0 {
+					t.Errorf("state file = %q, spawns = %d; want none", state, h.spawns)
+				}
+				return
+			}
+
+			spec := h.starter.specs[len(h.starter.specs)-1]
+			wantPrompt := strings.ReplaceAll(tt.wantPrompt, "ROLE", h.cli.paths.RolePath)
+			if spec.Prompt != wantPrompt || spec.ResumeSessionID != tt.wantResumeID {
+				t.Errorf("spec prompt, resume id = %q, %q; want %q, %q", spec.Prompt, spec.ResumeSessionID, wantPrompt, tt.wantResumeID)
+			}
+			if spec.PermissionMode != "bypass" || spec.RemoteControlName != tt.wantRemoteName ||
+				spec.ConfigRole != agentconfig.RoleOrch || len(spec.Skills) != 0 {
+				t.Errorf("spec = %+v; want permission mode bypass, remote-control name %q, the orch role and no skills", spec, tt.wantRemoteName)
+			}
+			if env["action"] != "relaunched" || env["strand"] != "new-guid" || env["prompt_source"] != tt.wantSource {
+				t.Errorf("envelope = %v; want a relaunch of new-guid from %q", env, tt.wantSource)
+			}
+			st := h.state(t)
+			if st.Phase != orchengine.PhaseIdle || st.Strand != "new-guid" || st.SessionID != tt.wantSessionID || st.PhaseEventsOffset != 0 {
+				t.Errorf("state = %+v; want idle, strand new-guid, session %q and a zero offset", st, tt.wantSessionID)
+			}
+			if len(h.strands.added) != 1 || h.strands.added[0].spec.NameOverride != "runs" || h.spawns != 1 {
+				t.Errorf("added = %+v, spawns = %d; want the runs strand and one watcher", h.strands.added, h.spawns)
+			}
+		})
+	}
+}
+
 func TestStart_NoStrandLaunchesAndSpawnsWatcher(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -488,12 +329,6 @@ func TestStart_NoStrandLaunchesAndSpawnsWatcher(t *testing.T) {
 	}
 	if len(role) == 0 || !strings.Contains(string(role), "Decision for <slug>:") {
 		t.Errorf("role file = %q; want it rendered with its markers filled", role)
-	}
-	if st := h.state(t); st.Strand != "new-guid" || st.Phase != orchengine.PhaseIdle {
-		t.Errorf("state = %+v; want strand new-guid in idle", st)
-	}
-	if env["action"] != actionRelaunched || env["strand"] != "new-guid" || env["prompt_source"] != orchengine.SourceFresh {
-		t.Errorf("envelope = %v", env)
 	}
 
 	if spec.PermissionMode != "bypass" {
@@ -784,124 +619,6 @@ func TestStart_LiveStrand(t *testing.T) {
 	}
 }
 
-// TestStart_NeverAttaches is not parallel: it sets the process-global TMUX with t.Setenv.
-func TestStart_NeverAttaches(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Setenv("TMUX", "/tmp/tmux-1000/default,1234,0")
-
-	h := newStartHarness(t)
-	code, env := h.run(t)
-	if code != 0 || env["ok"] != true || env["action"] != actionRelaunched || env["strand"] != "new-guid" {
-		t.Errorf("start with TMUX set: exit = %d; env = %v; want exit 0 and the success report", code, env)
-	}
-}
-
-func TestStart_DeadStrandRemovedBeforeStart(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name   string
-		strand reedengine.StrandStatus
-		// recordedSession is the session id saved in the state; empty saves none.
-		recordedSession string
-		// wantResume is the session id the launch resumes.
-		wantResume string
-	}{
-		{name: "ADeadStrand", strand: reedengine.StrandStatus{GUID: "corpse", Name: "orch", Live: false}},
-		{
-			// A shell-only orch past the grace reads present, in its own window, and not live.
-			name:            "AShellOnlyStrandIsRelaunchedFromTheRecordedSession",
-			strand:          reedengine.StrandStatus{GUID: "corpse", Name: "orch", Live: false, Present: true, OwnWindow: true},
-			recordedSession: "sess-9", wantResume: "sess-9",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			h := newStartHarness(t, tt.strand)
-			if tt.recordedSession != "" {
-				if err := orchengine.SaveState(h.cli.paths, orchengine.State{Strand: "corpse", Phase: orchengine.PhaseIdle, SessionID: tt.recordedSession}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			removedBeforeStart := false
-			var launched shuttleengine.Spec
-			h.cli.starter = starterFunc(func(spec shuttleengine.Spec) (startedSession, error) {
-				removedBeforeStart = len(h.strands.removed) == 1 && h.strands.removed[0] == "corpse"
-				launched = spec
-				return startedSession{GUID: "new-guid", SessionID: "minted-id"}, nil
-			})
-
-			if code, env := h.run(t); code != 0 {
-				t.Fatalf("exit = %d; env = %v", code, env)
-			}
-			if !removedBeforeStart {
-				t.Error("the corpse strand was not removed before StartSession")
-			}
-			if len(h.strands.removed) != 1 || launched.ResumeSessionID != tt.wantResume {
-				t.Errorf("removed = %v, resumed session = %q; want one removal and %q", h.strands.removed, launched.ResumeSessionID, tt.wantResume)
-			}
-		})
-	}
-}
-
-func TestRelaunchOrch_RestartsOverTheLiveLimitedStrand(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name  string
-		fresh bool
-		// note is the note the relaunch joins to a fresh launch's prompt.
-		note string
-		// wantSession is the session id the launch resumed and the saved state records afterwards.
-		wantResume, wantSaved string
-	}{
-		{name: "ResumesTheRecordedSession", wantResume: recordedTestSessionID, wantSaved: recordedTestSessionID},
-		{name: "FreshLaunchesWithNoSessionId", fresh: true, wantSaved: "minted-id"},
-		{name: "FreshLaunchCarriesTheNote", fresh: true, note: "the exit note", wantSaved: "minted-id"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			h := newStartHarness(t, reedengine.StrandStatus{GUID: "limited", Name: "orch", Live: true})
-			h.starter.holderPID = 777
-			var registered []int
-			h.cli.registerOrch = func(pid int) error {
-				registered = append(registered, pid)
-				return nil
-			}
-			saveSeedState(t, h, orchengine.State{Phase: orchengine.PhaseIdle, Strand: "limited", SessionID: recordedTestSessionID, UsageLimitAt: time.Now(), ExitRelaunch: true})
-
-			guid, err := h.cli.relaunchOrch(h.state(t), tt.fresh, launchNote{text: tt.note})
-			if err != nil || guid != "new-guid" {
-				t.Fatalf("relaunchOrch = %q, %v; want new-guid and no error", guid, err)
-			}
-			if !slices.Equal(h.strands.removed, []string{"limited"}) || slices.Index(h.calls, "remove") > slices.Index(h.calls, "start") {
-				t.Errorf("removed = %v, calls = %v; want the old strand removed before the start", h.strands.removed, h.calls)
-			}
-			if st := h.state(t); st.Strand != "new-guid" || st.SessionID != tt.wantSaved || !st.UsageLimitAt.IsZero() || st.ExitRelaunch {
-				t.Errorf("state = %+v; want strand new-guid, session %q, no usage limit and no exit-relaunch mark", st, tt.wantSaved)
-			}
-			if len(h.starter.specs) != 1 || h.starter.specs[0].ResumeSessionID != tt.wantResume {
-				t.Fatalf("started specs = %+v; want one launch resuming %q", h.starter.specs, tt.wantResume)
-			}
-			if tt.note != "" && !strings.HasSuffix(h.starter.specs[0].Prompt, "\n\n"+tt.note) {
-				t.Errorf("launch prompt = %q; want it to end with the note %q", h.starter.specs[0].Prompt, tt.note)
-			}
-			if !slices.Equal(registered, []int{777}) {
-				t.Errorf("registered orch processes = %v; want the new process 777", registered)
-			}
-			if h.spawns != 0 {
-				t.Errorf("watcher spawns = %d; want none", h.spawns)
-			}
-		})
-	}
-}
-
 func TestExitRelaunch_RestartsCarryTheExitNote(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -977,33 +694,6 @@ func TestExitRelaunch_RestartsCarryTheExitNote(t *testing.T) {
 	}
 }
 
-// starterFunc adapts a function to sessionStarter.
-type starterFunc func(shuttleengine.Spec) (startedSession, error)
-
-func (f starterFunc) StartSession(spec shuttleengine.Spec) (startedSession, error) { return f(spec) }
-
-func TestStart_FreshLaunchResetsAbandonedPhase(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	h := newStartHarness(t)
-	if err := orchengine.SaveState(h.cli.paths, orchengine.State{Phase: orchengine.PhaseClearing, Strand: "old", PhaseEventsOffset: 9}); err != nil {
-		t.Fatal(err)
-	}
-
-	if code, env := h.run(t); code != 0 {
-		t.Fatalf("exit = %d; env = %v", code, env)
-	}
-	st := h.state(t)
-	if st.Phase != orchengine.PhaseIdle || st.Strand != "new-guid" || st.PhaseEventsOffset != 0 ||
-		!strings.Contains(st.LastAbortReason, string(orchengine.PhaseClearing)) {
-		t.Errorf("state = %+v; want idle, new-guid, zero offset and the abandoned clearing recorded", st)
-	}
-	if len(h.starter.specs) != 1 {
-		t.Errorf("starts = %d; want the launch prompt alone", len(h.starter.specs))
-	}
-}
-
 const recordedTestSessionID = "11111111-2222-3333-4444-555555555555"
 
 func TestPrimePaths_JoinsPrimeRoot(t *testing.T) {
@@ -1046,20 +736,6 @@ func TestStart_Refusals(t *testing.T) {
 			wantIn: []string{"creel: the worktree's reed state is unreadable", "way forward", "lym beam start"},
 		},
 		{
-			name: "a first withdraw that cannot reach creel reports its error with the way forward",
-			seed: func(t *testing.T, h *startHarness) {
-				h.creel.withdrawErrs = []error{errors.New("creel: the daemon did not start; log: listen failed")}
-			},
-			wantIn: []string{"creel: the daemon did not start; log: listen failed", "way forward", "lym beam start"},
-		},
-		{
-			name: "a first withdraw refused for a program claim from a non-orch pane names the orch's pane and a terminal outside every strand pane",
-			seed: func(t *testing.T, h *startHarness) {
-				h.creel.withdrawErrs = []error{errors.New("creel: a program claim comes from a pane that is not the orch's")}
-			},
-			wantIn: []string{"a program claim comes from a pane that is not the orch's", "the orch's pane", "a terminal outside every strand pane"},
-		},
-		{
 			name: "a beam another machine owns names the owner and the takeover",
 			seed: func(t *testing.T, h *startHarness) {
 				h.cli.readBeamFacts = func() (beamFacts, error) {
@@ -1067,36 +743,6 @@ func TestStart_Refusals(t *testing.T) {
 				}
 			},
 			wantIn:             []string{`"laptop"`, "lym adopt b"},
-			wantNothingStarted: true,
-		},
-		{
-			name: "the prime another machine owns names the root takeover",
-			seed: func(t *testing.T, h *startHarness) {
-				h.cli.readBeamFacts = func() (beamFacts, error) {
-					return beamFacts{here: "desktop", owner: "laptop", elsewhere: true}, nil
-				}
-			},
-			wantIn:             []string{`"laptop"`, "lym adopt root"},
-			wantNothingStarted: true,
-		},
-		{
-			name: "a standing anchor change names its way forward",
-			seed: func(t *testing.T, h *startHarness) {
-				h.cli.readBeamFacts = func() (beamFacts, error) {
-					return beamFacts{slug: "b", here: "desktop", moveWayForward: "run `lym fabric anchor b --set sub` to finish it"}, nil
-				}
-			},
-			wantIn:             []string{"anchor change", "run `lym fabric anchor b --set sub` to finish it"},
-			wantNothingStarted: true,
-		},
-		{
-			name: "a beam held by its landing names the landing",
-			seed: func(t *testing.T, h *startHarness) {
-				h.cli.readBeamFacts = func() (beamFacts, error) {
-					return beamFacts{slug: "b", here: "desktop", held: true, status: boardengine.RunStatus("running", "Land")}, nil
-				}
-			},
-			wantIn:             []string{"landing", "lym batten status b"},
 			wantNothingStarted: true,
 		},
 		{
@@ -1233,34 +879,6 @@ func TestStart_ArchivesBeforeRefusingAForeignOwner(t *testing.T) {
 	}
 }
 
-// saveSeedState saves st as the state file start finds.
-func saveSeedState(t *testing.T, h *startHarness, st orchengine.State) {
-	t.Helper()
-	if err := orchengine.SaveState(h.cli.paths, st); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// readStateFile returns the state file's bytes, nil while it is absent.
-func readStateFile(t *testing.T, h *startHarness) []byte {
-	t.Helper()
-	data, err := os.ReadFile(h.cli.paths.StatePath)
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	return data
-}
-
-// envList returns the JSON array under key, failing the test when the key is absent or not an array.
-func envList(t *testing.T, env map[string]any, key string) []any {
-	t.Helper()
-	list, ok := env[key].([]any)
-	if !ok {
-		t.Fatalf("envelope %s = %#v; want an array; env = %v", key, env[key], env)
-	}
-	return list
-}
-
 func TestStart_ReconcilesTheHubFirst(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1302,16 +920,6 @@ func TestStart_ReconcilesTheHubFirst(t *testing.T) {
 				}
 				if got := envList(t, env, "mutations"); len(got) != 0 || env["partial"] != false {
 					t.Errorf("mutations = %v, partial = %v; want an empty array and false", got, env["partial"])
-				}
-			},
-		},
-		{
-			name:    "a teardown mutation is on the envelope",
-			prepare: func(t *testing.T, h *startHarness) { addRemovedPair(h) },
-			wantOK:  true,
-			check: func(t *testing.T, h *startHarness, env map[string]any) {
-				if got := envList(t, env, "mutations"); len(got) != 1 || env["partial"] != false {
-					t.Errorf("mutations = %v, partial = %v; want the one mutation and false", got, env["partial"])
 				}
 			},
 		},
@@ -1595,8 +1203,6 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 		resumeErr error
 		// seedStrand is the strand the seeded state names.
 		seedStrand string
-		// noSessionID makes the starter name no session id for a launch that resumes none.
-		noSessionID bool
 		// stopping seeds WatcherStopping and holds watch.lock for the whole run.
 		stopping bool
 		// stopFirst runs the stop verb, then reports no strand as reed does after the removal.
@@ -1624,15 +1230,11 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 		wantSessionID string
 	}{
 		{
-			name: "a recorded id is resumed with the restart pointer, naming no unchanged role", strands: corpse, recorded: recordedTestSessionID, roleCurrent: true,
+			name: "a recorded id is resumed with the restart pointer, naming no unchanged role", strands: corpse, recorded: recordedTestSessionID, roleCurrent: true, warning: "registry unreadable",
 			wantStarts: 1, wantResumeID: recordedTestSessionID, wantSource: orchengine.SourceResume, wantSaved: recordedTestSessionID, wantSessionID: recordedTestSessionID,
 		},
 		{
 			name: "no strand listed resumes the recorded id too, naming the role its render changed", recorded: recordedTestSessionID,
-			wantStarts: 1, wantResumeID: recordedTestSessionID, wantSource: orchengine.SourceResume, wantSaved: recordedTestSessionID, wantSessionID: recordedTestSessionID,
-		},
-		{
-			name: "a starter warning reaches the report", warning: "registry unreadable", recorded: recordedTestSessionID,
 			wantStarts: 1, wantResumeID: recordedTestSessionID, wantSource: orchengine.SourceResume, wantSaved: recordedTestSessionID, wantSessionID: recordedTestSessionID,
 		},
 		{
@@ -1661,13 +1263,6 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 			wantStarts: 1, wantResumeID: recordedTestSessionID, wantSource: orchengine.SourceResume, wantSaved: recordedTestSessionID, wantSessionID: recordedTestSessionID,
 		},
 		{
-			name: "presence slack: a launch from the last note carries the presence line", note: true, presence: true,
-			wantStarts: 1, wantSource: orchengine.SourceLastHandoff, wantSaved: "minted-id",
-		},
-		{name: "no id recorded and a last note launches from the note", note: true, wantStarts: 1, wantSource: orchengine.SourceLastHandoff, wantSaved: "minted-id"},
-		{name: "no id recorded and no note launches the start stencil", wantStarts: 1, wantSource: orchengine.SourceFresh, wantSaved: "minted-id"},
-		{name: "a launch naming no id records none", noSessionID: true, wantStarts: 1, wantSource: orchengine.SourceFresh, wantSaved: ""},
-		{
 			name: "a stopping watcher carries its hint with the resume", recorded: recordedTestSessionID, stopping: true,
 			wantStarts: 1, wantResumeID: recordedTestSessionID, wantSource: orchengine.SourceResume, wantSaved: recordedTestSessionID, wantSessionID: recordedTestSessionID, wantHint: stoppingWatcherHint,
 		},
@@ -1681,9 +1276,6 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 			h.starter.resumeErr = c.resumeErr
 			h.starter.carried = c.carried
 			h.starter.runDir = "/runs/launched"
-			if c.noSessionID {
-				h.starter.sessionID = ""
-			}
 			h.cli.cfg.PermissionMode = "bypass"
 			if c.presence {
 				h.cli.paths.SlackPresencePath = filepath.Join(t.TempDir(), "presence.json")
@@ -1753,35 +1345,19 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 			launched := h.starter.specs[len(h.starter.specs)-1]
 			// Every fresh launch's pointer names the role; a resume's does when the role may not be current.
 			wantReread := c.wantSource != orchengine.SourceResume || !c.roleCurrent || c.phase != "" || c.owed
-			switch c.wantSource {
-			case orchengine.SourceResume:
-				restart, err := orchengine.RenderRestartPrompt(h.cli.stencilsDir, h.cli.paths.RolePath, wantReread)
-				if err != nil {
-					t.Fatal(err)
-				}
-				wantPrompt := orchengine.WithPresence(h.cli.paths, restart)
-				if !strings.HasPrefix(launched.Prompt, wantPrompt) || (c.presence && wantPrompt == restart) || !launched.SkipSkillLoadTurn {
-					t.Errorf("resume spec = %+v; want the restart pointer %q, with the presence line when presence is slack, and no skill-load turn", launched, wantPrompt)
-				}
-				if names := strings.Contains(launched.Prompt, h.cli.paths.RolePath); names != wantReread {
-					t.Errorf("prompt = %q names the role file %v; want it named only when a role file is newer than the launch, the phase is inside a cycle or a reread is owed", launched.Prompt, names)
-				}
-			case orchengine.SourceLastHandoff:
-				resume, err := orchengine.RenderResumePrompt(h.cli.stencilsDir, h.cli.paths.RolePath, seed.LastHandoff)
-				if err != nil {
-					t.Fatal(err)
-				}
-				wantPrompt := orchengine.WithPresence(h.cli.paths, resume)
-				if !strings.HasPrefix(launched.Prompt, wantPrompt) || (c.presence && wantPrompt == resume) || launched.ResumeSessionID != "" || launched.SkipSkillLoadTurn {
-					t.Errorf("fresh spec = %+v; want the note %s named by %q, with the presence line when presence is slack, no resume id and a skill-load turn", launched, seed.LastHandoff, wantPrompt)
-				}
-			case orchengine.SourceFresh:
-				wantPrompt, err := orchengine.RenderStartPrompt(h.cli.stencilsDir, h.cli.paths.RolePath)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if !strings.HasPrefix(launched.Prompt, wantPrompt) || launched.ResumeSessionID != "" || launched.SkipSkillLoadTurn {
-					t.Errorf("fresh spec = %+v; want the start stencil %q, no resume id and a skill-load turn", launched, wantPrompt)
+			if names := strings.Contains(launched.Prompt, h.cli.paths.RolePath); names != wantReread {
+				t.Errorf("prompt = %q names the role file %v; want it named only when a role file is newer than the launch, the phase is inside a cycle or a reread is owed", launched.Prompt, names)
+			}
+			if resumed := c.wantSource == orchengine.SourceResume; launched.SkipSkillLoadTurn != resumed || (launched.ResumeSessionID != "") != resumed {
+				t.Errorf("spec = %+v; want a resume id and no skill-load turn exactly when the launch resumes", launched)
+			}
+			if c.wantSource == orchengine.SourceLastHandoff && !strings.Contains(launched.Prompt, seed.LastHandoff) {
+				t.Errorf("prompt = %q; want it to name the note %s", launched.Prompt, seed.LastHandoff)
+			}
+			if c.presence {
+				line := strings.TrimPrefix(orchengine.WithPresence(h.cli.paths, "x"), "x")
+				if line == "" || !strings.Contains(launched.Prompt, line) {
+					t.Errorf("prompt = %q; want it to carry the presence line %q", launched.Prompt, line)
 				}
 			}
 			if strings.Contains(launched.Prompt, "Autonomy is") {

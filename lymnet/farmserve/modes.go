@@ -348,15 +348,10 @@ func runServeMode(host Host, args []string) int {
 		return fail(exitFailure, err)
 	}
 	err := serveFromExecutable(host, opts, failStart)
-	switch {
-	case err == nil:
-		return 0
-	case errors.Is(err, ErrRunning):
-		return fail(RunningExit, err)
-	case errors.Is(err, ErrMachineProbe):
-		return fail(exitMachine, err)
+	if code := serveExitCode(serveExitFacts{err: err}); code != 0 {
+		return fail(code, err)
 	}
-	return fail(exitFailure, err)
+	return 0
 }
 
 // runProbeMode runs the probe mode over args, whose first element is the mode's flag.
@@ -372,16 +367,18 @@ func runProbeMode(host Host, args []string) int {
 	if !ok {
 		return exitUsage
 	}
-	if err := SelfCheck(context.Background(), callerToken); err != nil {
-		return fail(exitBinary, err)
+	err := SelfCheck(context.Background(), callerToken)
+	if code := probeExitCode(probeExitFacts{selfCheckErr: err}); code != 0 {
+		return fail(code, err)
 	}
 	executable, err := os.Executable()
-	if err != nil {
-		return fail(exitBinary, "find the executable:", err)
+	if code := probeExitCode(probeExitFacts{executableErr: err}); code != 0 {
+		return fail(code, "find the executable:", err)
 	}
 	opts.RunnerBinary = executable
-	if err := ProbeMachine(opts); err != nil {
-		return fail(exitMachine, err)
+	err = ProbeMachine(opts)
+	if code := probeExitCode(probeExitFacts{probeErr: err}); code != 0 {
+		return fail(code, err)
 	}
 	fmt.Println(opts.HandshakeVersion)
 	return 0

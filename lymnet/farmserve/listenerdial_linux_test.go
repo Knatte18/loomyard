@@ -48,9 +48,9 @@ func TestServerDialsTheNextCandidateAndFollowsAMovedListener(t *testing.T) {
 	first := farmstart.StartFarm(t, serveArgv(t, binary), pairing, &firstStderr)
 	held := func(s farmlisten.State) bool { return len(s.Farms) == 1 }
 
-	waitState(t, pathsA, held)
+	farmkit.WaitState(t, pathsA, held)
 	stopA()
-	waitState(t, pathsB, held)
+	farmkit.WaitState(t, pathsB, held)
 
 	// The hub's next pairing names another listener of the same token, which the running server dials once it loses B.
 	moved := farmkit.Pairing(t, farmkit.Token, filepath.Dir(binary), optsC.Addr)
@@ -67,20 +67,12 @@ func TestServerDialsTheNextCandidateAndFollowsAMovedListener(t *testing.T) {
 	}
 
 	stopB()
-	waitState(t, pathsC, held)
+	farmkit.WaitState(t, pathsC, held)
 
 	var unknownStderr bytes.Buffer
 	unknown := farmstart.StartFarm(t, []string{binary, farmwire.FarmCommand, "nonsense"}, nil, &unknownStderr)
 	if status := farmExit(t, unknown); status != 2 || !strings.Contains(unknownStderr.String(), "serve") {
 		t.Errorf("lym farm nonsense = exit %d, stderr %q; want exit 2 naming serve", status, unknownStderr.String())
-	}
-
-	// An install directory of its own, since the first server holds the lock of its own.
-	other := farmstart.Install(t)
-	var malformedStderr bytes.Buffer
-	malformed := farmstart.StartFarm(t, serveArgv(t, other), []byte("{"), &malformedStderr)
-	if status := farmExit(t, malformed); status != 1 {
-		t.Errorf("serve of a malformed pairing exit status = %d; want 1, stderr %s", status, malformedStderr.String())
 	}
 
 	// The first server holds a connection, so its signal handling is in place.

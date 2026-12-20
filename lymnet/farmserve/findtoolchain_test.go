@@ -5,6 +5,7 @@ package farmserve
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -14,7 +15,7 @@ import (
 
 func TestFindToolchain(t *testing.T) {
 	tiercheck.Require(t, 0)
-	t.Parallel()
+	// Not parallel: one subtest sets PATH, which is state of the whole process.
 	goToolchain := func(version string) farmwire.Toolchain {
 		return farmwire.Toolchain{Language: farmwire.LanguageGo, Version: version}
 	}
@@ -72,4 +73,21 @@ func TestFindToolchain(t *testing.T) {
 			}
 		})
 	}
+
+	// Not parallel: it sets PATH.
+	t.Run("NoGoVersionAndNoGoOnPATH", func(t *testing.T) {
+		empty := t.TempDir()
+		t.Setenv("PATH", empty)
+
+		lang, binary, refusal := findToolchain(t.TempDir(), goToolchain(""))
+
+		if lang != nil || binary != "" {
+			t.Errorf("findToolchain() = %T, %q; want no language and no program", lang, binary)
+		}
+		for _, want := range []string{"no go program", strconv.Quote(empty)} {
+			if !strings.Contains(refusal, want) {
+				t.Errorf("findToolchain() refusal = %q; want it to hold %q", refusal, want)
+			}
+		}
+	})
 }

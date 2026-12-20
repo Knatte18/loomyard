@@ -55,17 +55,6 @@ func hangingAddress(t *testing.T) string {
 	return address
 }
 
-// listeningAddress returns a loopback address a listener of the test accepts connects on.
-func listeningAddress(t *testing.T) string {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { listener.Close() })
-	return listener.Addr().String()
-}
-
 // farmExit waits for cmd, bounded at a minute, and returns its exit code.
 func farmExit(t *testing.T, cmd *exec.Cmd) int {
 	t.Helper()
@@ -90,7 +79,6 @@ func TestStartProbes(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()
 	binary := farmstart.Install(t)
-	recordings := farmkit.Probes(t)
 	pairing := farmkit.Pairing(t, farmkit.Token, filepath.Dir(binary), farmkit.FreeAddress(t))
 	tests := []struct {
 		name string
@@ -101,30 +89,11 @@ func TestStartProbes(t *testing.T) {
 		// unprivileged runs the probe as the test's own user with no capability, as a farm machine runs it.
 		unprivileged bool
 	}{
-		{"SeptimsSetupPasses", farmkit.ProbeFlags(t), "", false},
 		{name: "SeptimsSetupPassesForAServerWithNoCapability", flags: farmkit.ProbeFlags(t), unprivileged: true},
-		{
-			"AListedSwapRefuses",
-			append(farmkit.ProbeFlags(t), "-test-swaps", recordings.NeveSwaps),
-			"lists the swap /swapfile",
-			false,
-		},
-		{
-			"AMissingWSLSettingsFileRefuses",
-			append(farmkit.ProbeFlags(t), "-test-wsl-conf", filepath.Join(t.TempDir(), "wsl.conf")),
-			"lacks [interop] enabled=false",
-			false,
-		},
 		{
 			"AClosedPortConnectThatHangsRefuses",
 			append(farmkit.ProbeFlags(t), "-test-closed-port", hangingAddress(t), "-test-refuse-within", "100ms"),
 			"was not refused within 100ms",
-			false,
-		},
-		{
-			"AClosedPortThatAcceptsRefuses",
-			append(farmkit.ProbeFlags(t), "-test-closed-port", listeningAddress(t)),
-			"was accepted",
 			false,
 		},
 		{

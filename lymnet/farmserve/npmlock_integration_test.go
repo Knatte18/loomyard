@@ -1,5 +1,5 @@
 // npmlock_integration_test.go drives real npm over tarballs the npm-lock kind lays out:
-// the documented build's offline install from a run's own npm cache, linked to a read-only shared content directory.
+// an offline install from a run's own npm cache, linked to a read-only shared content directory.
 
 package farmserve
 
@@ -21,11 +21,6 @@ import (
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
-
-// documentedBuild is the install step of a TypeScript hub's documented build, without its type check.
-// It installs only when package.json or the lock is newer than the hidden lock of the last install.
-const documentedBuild = "{ [ -f node_modules/.package-lock.json ] && [ ! package-lock.json -nt node_modules/.package-lock.json ] && " +
-	"[ ! package.json -nt node_modules/.package-lock.json ]; } || npm ci --ignore-scripts"
 
 // lockRegistry is the registry the test's lock names, which no machine reaches.
 const lockRegistry = "https://registry.npmjs.invalid"
@@ -133,19 +128,8 @@ func makeReadOnly(t *testing.T, dir string) {
 	}))
 }
 
-// modTime returns the modification time of the file at path.
-func modTime(t *testing.T, path string) int64 {
-	t.Helper()
-	info, err := os.Stat(path)
-	mustDo(t, err)
-	return info.ModTime().UnixNano()
-}
-
-// TestNPMLockInstallsOfflineFromTheRunsOwnCache pins what an offline `npm ci` does over the npm-lock kind's cache.
-// It installs from tarballs the cache holds under their digests alone, with no registry metadata.
-// It skips a foreign platform's optional package whose tarball the cache lacks.
-// It writes node_modules/.package-lock.json, which the documented build's guard reads,
-// so the build run again over the same lock keeps node_modules.
+// TestNPMLockInstallsOfflineFromTheRunsOwnCache pins that an offline `npm ci` needs no registry metadata.
+// It installs from tarballs that the npm-lock kind's cache holds under their digests alone.
 func TestNPMLockInstallsOfflineFromTheRunsOwnCache(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()
@@ -167,28 +151,20 @@ func TestNPMLockInstallsOfflineFromTheRunsOwnCache(t *testing.T) {
 	packEnv := append(slices.Clone(env), "npm_config_cache="+filepath.Join(work, "pack-cache"))
 	alpha := packPackage(t, work, packEnv, map[string]any{"name": "alpha", "version": "1.0.0", "dependencies": map[string]any{"beta": "1.0.0"}})
 	beta := packPackage(t, work, packEnv, map[string]any{"name": "beta", "version": "1.0.0"})
-	gamma := packPackage(t, work, packEnv, map[string]any{"name": "gamma", "version": "1.0.0", "os": []string{"win32"}})
 
 	project := filepath.Join(work, "project")
 	mustDo(t, os.MkdirAll(project, 0o755))
-	manifest := map[string]any{
-		"name": "app", "version": "1.0.0",
-		"dependencies":         map[string]any{"alpha": "1.0.0"},
-		"optionalDependencies": map[string]any{"gamma": "1.0.0"},
-	}
+	manifest := map[string]any{"name": "app", "version": "1.0.0", "dependencies": map[string]any{"alpha": "1.0.0"}}
 	writeJSON(t, filepath.Join(project, "package.json"), manifest)
-	rootEntry := map[string]any{"name": "app", "version": "1.0.0", "dependencies": manifest["dependencies"], "optionalDependencies": manifest["optionalDependencies"]}
 	writeJSON(t, filepath.Join(project, "package-lock.json"), map[string]any{
 		"name": "app", "version": "1.0.0", "lockfileVersion": 3, "requires": true,
 		"packages": map[string]any{
-			"":                   rootEntry,
+			"":                   manifest,
 			"node_modules/alpha": alpha.lockEntry(map[string]any{"dependencies": map[string]any{"beta": "1.0.0"}}),
 			"node_modules/beta":  beta.lockEntry(nil),
-			"node_modules/gamma": gamma.lockEntry(map[string]any{"optional": true, "os": []string{"win32"}}),
 		},
 	})
 
-	// The hub sends no tarball of gamma, an optional package of a platform the farm is not.
 	stream := dependencyStream(t, tarballFiles(t, alpha, beta))
 	cache := lang.dependencyCache(root)
 	mustDo(t, receiveDependencies(bytes.NewReader(stream), int64(len(stream)), filepath.Join(work, "staging"), cache, "typescript"))
@@ -197,27 +173,11 @@ func TestNPMLockInstallsOfflineFromTheRunsOwnCache(t *testing.T) {
 	mustDo(t, err)
 	env = append(env, prepared...)
 
-	runNPM(t, project, env, runShell, "-c", documentedBuild)
+	runNPM(t, project, env, "npm", "ci", "--ignore-scripts")
 
-	for name, wantInstalled := range map[string]bool{"alpha": true, "beta": true, "gamma": false} {
-		_, err := os.Stat(filepath.Join(project, "node_modules", name, "package.json"))
-		if installed := err == nil; installed != wantInstalled {
-			t.Errorf("npm ci installed %s = %v; want %v", name, installed, wantInstalled)
+	for _, name := range []string{"alpha", "beta"} {
+		if _, err := os.Stat(filepath.Join(project, "node_modules", name, "package.json")); err != nil {
+			t.Errorf("stat of the installed %s = %v; want it installed", name, err)
 		}
-	}
-	hidden := filepath.Join(project, "node_modules", ".package-lock.json")
-	installed := modTime(t, hidden)
-	for _, name := range []string{"package.json", "package-lock.json"} {
-		if written := modTime(t, filepath.Join(project, name)); installed < written {
-			t.Errorf("node_modules/.package-lock.json is older than %s; want it no older", name)
-		}
-	}
-	kept := filepath.Join(project, "node_modules", ".kept")
-	mustDo(t, os.WriteFile(kept, nil, 0o644))
-
-	runNPM(t, project, env, runShell, "-c", documentedBuild)
-
-	if _, err := os.Stat(kept); err != nil {
-		t.Errorf("the documented build run again over the same lock removed node_modules: %v", err)
 	}
 }

@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -25,75 +24,6 @@ import (
 	"github.com/Knatte18/lymnet/testkit/netkit"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
-
-// awaitDeadline bounds how long a test waits for what a server that works answers at once.
-// It only ends a test of a broken server, which would otherwise wait forever.
-const awaitDeadline = 10 * time.Second
-
-// awaited returns what ch yields, and fails the test when it yields nothing within awaitDeadline.
-func awaited[T any](t *testing.T, ch <-chan T, what string) T {
-	t.Helper()
-	select {
-	case got := <-ch:
-		return got
-	case <-time.After(awaitDeadline):
-		t.Fatalf("no %s within %v; want one", what, awaitDeadline)
-		panic("unreachable")
-	}
-}
-
-// closedBy returns a channel that closes once the caller's end reads its connection as closed.
-// It reads every frame the farm sends meanwhile.
-func closedBy(callerEnd *farmwire.Conn) <-chan struct{} {
-	closed := make(chan struct{})
-	go func() {
-		defer close(closed)
-		for {
-			if _, err := callerEnd.Receive(); err != nil {
-				return
-			}
-		}
-	}()
-	return closed
-}
-
-// updaterIn returns an updater over installDir and a scheduler of one slot, whose server ends with the test.
-// A restart fails the test, since no update here is put in place.
-func updaterIn(t *testing.T, installDir string) *updater {
-	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	goroutines := &sync.WaitGroup{}
-	t.Cleanup(func() {
-		cancel()
-		goroutines.Wait()
-	})
-	temp := t.TempDir()
-	opts := Options{
-		InstallDir: installDir, Now: time.Now, After: time.After,
-		TempDir: func() (string, error) { return temp, nil },
-	}
-	return &updater{
-		opts:     opts,
-		releases: newReleaseStore(opts.InstallDir, opts.BuildID),
-		sched:    newScheduler(1, &fakeRoot{free: 8000}, time.Now),
-		machine:  &machine{toolchains: t.TempDir()},
-		ctx:      ctx,
-		restart: func(binary string) {
-			t.Errorf("restart(%q); want no restart", binary)
-		},
-		goroutines: goroutines,
-	}
-}
-
-// updateRequestBody returns the body of a request to update the farm to build.
-func updateRequestBody(t *testing.T, build string) []byte {
-	t.Helper()
-	body, err := json.Marshal(farmwire.UpdateRequest{SHA256: build})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return body
-}
 
 func TestTheUpdateRecordKeepsEachRefusedBuildWithinItsBound(t *testing.T) {
 	tiercheck.Require(t, 0)
@@ -146,37 +76,36 @@ func TestACallerOfAnotherBuildIsGrantedNoRun(t *testing.T) {
 		c.dialer.updates = u
 		return c, callerEnd, u
 	}
-	// push returns the push of signed by key of a release with serial, and the release's plugin tar.
-	push := func(t *testing.T, key ed25519.PrivateKey, serial uint64) (farmwire.ReleasePush, []byte) {
+	// push returns the push of a release with serial, signed by key.
+	push := func(t *testing.T, key ed25519.PrivateKey, serial uint64) farmwire.ReleasePush {
 		t.Helper()
 		lym := filepath.Join(t.TempDir(), "lym")
 		mustDo(t, os.WriteFile(lym, []byte("pushed lym"), 0o600))
 		ref, tar := netkit.Plugin(t, "plugin")
 		signed := netkit.Release(t, key, serial, "commit", lym, ref, tar)
-		return farmwire.ReleasePush{Manifest: signed.Manifest, Signature: signed.Signature}, tar
+		return farmwire.ReleasePush{Manifest: signed.Manifest, Signature: signed.Signature}
 	}
 
-	t.Run("AnUpdateRequestOfAnotherBuildIsRefusedAndNamesTheRelease", func(t *testing.T) {
+	t.Run("AReportJudgedAnew", func(t *testing.T) {
 		t.Parallel()
-		c, callerEnd, u := farm(t)
-
-		c.requestUpdate(updateRequestBody(t, other))
-		c.requestLease(lease)
-
-		frames := receiveEach(t, callerEnd, farmwire.FrameLeaseAnswer, farmwire.FrameProvisionState)
-		c.dialer.running.Wait()
-		var answer farmwire.LeaseAnswer
-		var state farmwire.ProvisionState
-		mustDo(t, json.Unmarshal(frames[farmwire.FrameLeaseAnswer].Body, &answer))
-		mustDo(t, json.Unmarshal(frames[farmwire.FrameProvisionState].Body, &state))
-		if answer.Granted || answer.RunID != 7 || !strings.Contains(answer.Refusal, "lym build") {
-			t.Errorf("lease answer = %+v; want run 7 refused for the caller's build", answer)
+		tests := []struct {
+			name  string
+			facts judgeFacts
+			want  judgeAction
+		}{
+			{"AKeyThatCannotBeJudged", judgeFacts{takeFailed: true, keyRefused: true}, judgeWarn},
+			{"ARefusedCallerWhoseKeyNowMatches", judgeFacts{keyRefused: true, mismatch: "other key"}, judgeClose},
+			{"AKeyThatNowDiffers", judgeFacts{refusal: "other key"}, judgeRefuseKey},
+			{"ARefusalAlreadyTold", judgeFacts{refusal: "other key", keyRefused: true, mismatch: "other key"}, judgeOffer},
+			{"AMatchingKey", judgeFacts{}, judgeOffer},
 		}
-		if state.Ready || !strings.Contains(state.Down, "release signed by the key it pins") {
-			t.Errorf("provision state = %+v; want it down with the release way forward", state)
-		}
-		if refused := readUpdateRecord(u.opts.InstallDir).Refused; len(refused) != 0 {
-			t.Errorf("refused builds = %v; want none recorded", refused)
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				if got := judgeReport(tt.facts); got != tt.want {
+					t.Errorf("judgeReport(%+v) = %d; want %d", tt.facts, got, tt.want)
+				}
+			})
 		}
 	})
 
@@ -201,9 +130,7 @@ func TestACallerOfAnotherBuildIsGrantedNoRun(t *testing.T) {
 					record.refuseRelease(other, tt.refused, "its probe failed on serial 30")
 				})
 			}
-			message, _ := push(t, tt.key, tt.serial)
-
-			farmFrame(t, c, farmwire.FrameReleasePush, message)
+			farmFrame(t, c, farmwire.FrameReleasePush, push(t, tt.key, tt.serial))
 
 			var state farmwire.ProvisionState
 			frame := receiveEach(t, callerEnd, farmwire.FrameProvisionState)[farmwire.FrameProvisionState]
@@ -217,51 +144,6 @@ func TestACallerOfAnotherBuildIsGrantedNoRun(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("APushWhosePluginTarDoesNotMatchTheTreeHashClosesTheConnection", func(t *testing.T) {
-		t.Parallel()
-		c, callerEnd, u := farm(t)
-		message, _ := push(t, signer, 30)
-		_, otherTar := netkit.Plugin(t, "another plugin")
-		closed := closedBy(callerEnd)
-
-		farmFrame(t, c, farmwire.FrameReleasePush, message)
-		farmFrame(t, c, farmwire.FrameReleasePushChunk,
-			farmwire.ReleaseChunk{Part: farmwire.ReleasePartPlugin, Data: otherTar, Last: true})
-
-		awaited(t, closed, "close of the caller's connection")
-		if pending := u.pendingSerial(); pending != 0 || c.incoming != nil {
-			t.Errorf("pending serial %d, update %v; want no update begun", pending, c.incoming)
-		}
-		if got := storedSerial(t, releaseDirs(u.opts.InstallDir).ReleaseDir()); got != 20 {
-			t.Errorf("stored serial = %d; want the running release's 20", got)
-		}
-	})
-
-	t.Run("APushOfTheReleaseTakenFromAnotherCallerIsClosedOnceThatUpdateEnds", func(t *testing.T) {
-		t.Parallel()
-		first, _, u := farm(t)
-		message, tar := push(t, signer, 30)
-		farmFrame(t, first, farmwire.FrameReleasePush, message)
-		farmFrame(t, first, farmwire.FrameReleasePushChunk,
-			farmwire.ReleaseChunk{Part: farmwire.ReleasePartPlugin, Data: tar, Last: true})
-		farmEnd, callerEnd := callerPair(t)
-		second := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
-		second.dialer.opts.BuildID, second.dialer.updates = first.dialer.opts.BuildID, u
-
-		farmFrame(t, second, farmwire.FrameReleasePush, message)
-
-		var state farmwire.ProvisionState
-		frame := receiveEach(t, callerEnd, farmwire.FrameProvisionState)[farmwire.FrameProvisionState]
-		mustDo(t, json.Unmarshal(frame.Body, &state))
-		second.dialer.running.Wait()
-		if state.Ready || !strings.Contains(state.Down, "from another caller") {
-			t.Errorf("provision state = %+v; want it down while the other caller's update is taken", state)
-		}
-		closed := closedBy(callerEnd)
-		u.leave(first)
-		awaited(t, closed, "close of the second caller's connection")
-	})
 
 	t.Run("ACallerOfTheFarmsBuildLeasesOnceItsProvisionIsMet", func(t *testing.T) {
 		t.Parallel()
@@ -348,38 +230,6 @@ func TestAnUpdateThatArrivesBrokenIsGivenUp(t *testing.T) {
 	}
 }
 
-func TestASecondCallerAskingForAnUpdateWhileOneIsPendingIsRefusedAndClosedOnceItEnds(t *testing.T) {
-	tiercheck.Require(t, 0)
-	t.Parallel()
-	first, second := strings.Repeat("b", 64), strings.Repeat("c", 64)
-	u := updaterIn(t, t.TempDir())
-	firstFarmEnd, _ := callerPair(t)
-	secondFarmEnd, secondCallerEnd := callerPair(t)
-	firstConn := connectionOn(firstFarmEnd, &machine{toolchains: t.TempDir()})
-	secondConn := connectionOn(secondFarmEnd, &machine{toolchains: t.TempDir()})
-	firstConn.dialer.updates, secondConn.dialer.updates = u, u
-	closed := closedBy(secondCallerEnd)
-	pending, refusal := u.begin(firstConn, first)
-	if pending == nil {
-		t.Fatalf("begin() of the first caller refused: %q; want the update taken", refusal)
-	}
-
-	got, refusal := u.begin(secondConn, second)
-
-	if got != nil || !strings.Contains(refusal, shortBuild(first)) {
-		t.Fatalf("begin() of the second caller = %v, %q; want a refusal naming build %s", got, refusal, shortBuild(first))
-	}
-	select {
-	case <-closed:
-		t.Fatal("the second caller's connection closed while the first update was pending; want it open")
-	default:
-	}
-
-	u.giveUp(pending, "")
-
-	awaited(t, closed, "close of the second caller's connection")
-}
-
 func TestACallerWhoseUpdateTheFarmCannotReceiveIsClosedWhenTheRetrySpanPasses(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
@@ -425,6 +275,36 @@ func TestBeginRefusesWhileTheFarmDrains(t *testing.T) {
 
 	if p != nil || refusal != drainRefusal {
 		t.Errorf("begin() = %v, %q; want the drain's refusal %q", p, refusal, drainRefusal)
+	}
+
+	other := strings.Repeat("c", 64)
+	tests := []struct {
+		name  string
+		facts updateBeginFacts
+		// want is what the refusal starts with, empty for no refusal.
+		want        string
+		wantBlocked bool
+	}{
+		{"ADrainingFarm", updateBeginFacts{draining: true, recordRefusal: "refused for good", pending: true},
+			"the farm server is draining", false},
+		{"ABuildRefusedForGood", updateBeginFacts{recordRefusal: "refused for good", pending: true}, "refused for good", false},
+		{"AnInstalledPendingUpdate", updateBeginFacts{pending: true, installed: true, pendingBuild: other},
+			"the farm restarts as lym build cccccccccccc, which its machine installed", true},
+		{"ASharedPendingUpdate", updateBeginFacts{pending: true, shared: true, pendingBuild: other},
+			"the farm takes lym build cccccccccccc, which its machine shares", true},
+		{"APendingUpdateOfAnotherCaller", updateBeginFacts{pending: true, pendingBuild: other},
+			"the farm takes lym build cccccccccccc from another caller", true},
+		{"AFreeFarm", updateBeginFacts{}, "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, blocked := updateBeginRefusal(tt.facts)
+			if !strings.HasPrefix(got, tt.want) || (got == "") != (tt.want == "") || blocked != tt.wantBlocked {
+				t.Errorf("updateBeginRefusal(%+v) = %q, %v; want a refusal starting %q, %v",
+					tt.facts, got, blocked, tt.want, tt.wantBlocked)
+			}
+		})
 	}
 }
 

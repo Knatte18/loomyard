@@ -456,39 +456,21 @@ type admission struct {
 // Caches over their bound, or free space under its floor, hold it for a live trim or a trim.
 // Right after a trim, only free space still under its floor refuses it, as busy.
 func (s *scheduler) weigh(measured measurement) admission {
-	if s.idle != nil {
-		return admission{refusal: drainRefusal}
+	answer, markConsumed, checkDue := weighRoot(weighFacts{
+		draining: s.idle != nil, trimming: s.trimming, hold: s.hold, trimmed: s.trimmed,
+		measured: measured, ownUser: s.ownUser,
+	})
+	if markConsumed {
+		s.trimmed = false
 	}
-	if s.trimming {
-		return admission{hold: s.hold}
-	}
-	trimmed := s.trimmed
-	s.trimmed = false
-	switch {
-	case measured.err != nil:
-		return admission{refusal: noRootRefusal(measured.err, s.ownUser)}
-	case measured.pressure.hold == "":
-		return admission{}
-	case !trimmed:
-		return admission{hold: "trim: " + measured.pressure.hold +
-			"; new runs wait for a trim to lift it, a live one beside the runs or a full one once the active runs end"}
+	if !checkDue {
+		return answer
 	}
 	free, err := s.root.freeMB()
 	if err != nil {
 		return admission{refusal: noRootRefusal(err, s.ownUser)}
 	}
-	if free < minFreeMB {
-		stuck := fmt.Sprintf("remove the cache directories `%s` of each peer under `%s` in the RAM root",
-			strings.Join(languageCacheDirNames(), "`, `"), netdirs.FarmPeersDirName)
-		// An own-user server's RAM root is in its own mount namespace, so its operator reaches nothing there.
-		if s.ownUser {
-			stuck = "end the farm server on that machine, then run `lym machine start` there, which starts it with an empty RAM root"
-		}
-		return admission{refusal: fmt.Sprintf("busy: the farm's RAM root has %d MB free after a trim, under %d MB; "+
-			"way forward: a later run is granted once the farm's other runs free their space; when it stays busy, %s",
-			free, minFreeMB, stuck)}
-	}
-	return admission{}
+	return busyAfterTrim(busyFacts{freeMB: free, ownUser: s.ownUser})
 }
 
 // noRootRefusal returns the refusal of a farm whose RAM root cannot be read, err saying why.

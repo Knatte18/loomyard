@@ -1,0 +1,220 @@
+// cli_integration_test.go runs "lym beam" verbs through clihelp.ExecuteIn over hubforge hubs.
+// It reaches each verb's own refusal from the worktree the verb is run in.
+
+package beamcli_test
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Knatte18/loomyard/internal/beamcli"
+	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/hubreconcile"
+	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
+	"github.com/Knatte18/loomyard/internal/testkit/envelope"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+// TestCLI_EachVerbReachesItsOwnRefusal asserts that each verb exits non-zero with its own refusal.
+func TestCLI_EachVerbReachesItsOwnRefusal(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	h := hubforge.CopyRegistered(t, beamcli.BeamHub)
+	boardkit.InstallReplay(t)
+	hubforge.AddPairWith(t, h, "task-in-b", fabricengine.AddOptions{SkipPush: true, Parent: "b"})
+	hubforge.AddPair(t, h, "task-in-root")
+	gitkit.Git(t, h.PrimeWorktree(), "push", "origin", "HEAD:refs/heads/remote-only")
+	outside := t.TempDir()
+
+	cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
+	if err != nil {
+		t.Fatalf("load board config: %v", err)
+	}
+	cfg.Path = h.BoardDir()
+	board := boardengine.New(cfg)
+	for _, entry := range []map[string]any{
+		{"slug": "b", "kind": "project", "title": "b", "labels": []string{"bug"}},
+		{"slug": "t", "kind": "task", "project": "b", "title": "t", "labels": []string{"bug"}},
+	} {
+		if _, err := board.UpsertTask(entry); err != nil {
+			t.Fatalf("seed board entry %v: %v", entry["slug"], err)
+		}
+	}
+	machine, err := machinename.Name()
+	if err != nil {
+		t.Fatalf("machine name: %v", err)
+	}
+	if _, err := boardengine.SetOwners(h.BoardDir(), boardengine.OwnerRequest{Machine: machine, Slugs: []string{"b"}, Beam: true}); err != nil {
+		t.Fatalf("flag b as a beam: %v", err)
+	}
+
+	taskHub := hubforge.CopyRegistered(t, beamcli.TaskHub)
+	loose := filepath.Join(taskHub.Path, "loose")
+	if err := os.MkdirAll(loose, 0o755); err != nil {
+		t.Fatalf("MkdirAll(%s) = %v; want nil", loose, err)
+	}
+
+	// startWroteNothing asserts that no orch state was written and the hub was left unreconciled.
+	startWroteNothing := func(t *testing.T, _ string) {
+		for _, worktree := range []string{h.PrimeWorktree(), h.PairCodeWorktree("b"), h.PairCodeWorktree("task-in-b"), h.PairCodeWorktree("task-in-root")} {
+			orchDir := filepath.Join(worktree, ".lym", "orch")
+			if _, err := os.Stat(orchDir); !os.IsNotExist(err) {
+				t.Errorf("Stat(%s) = %v; want no orch state written", orchDir, err)
+			}
+		}
+		stamp := hubreconcile.Geometry{BoardDir: h.BoardDir()}.StampPath()
+		if _, err := os.Stat(stamp); !os.IsNotExist(err) {
+			t.Errorf("Stat(%s) = %v; want the hub left unreconciled", stamp, err)
+		}
+	}
+	landReachedTheVerb := func(t *testing.T, out string) {
+		if strings.Contains(out, "neither the prime nor a beam") {
+			t.Errorf("land of b from a task pair = %q; want the verb's own refusal, not the prime-or-beam refusal", out)
+		}
+	}
+	dobbyWroteNothing := func(root string) func(*testing.T, string) {
+		return func(t *testing.T, _ string) {
+			owners, err := runproc.Owners(fabriclayout.RunProcDir(taskHub.Path))
+			if err != nil || len(owners) != 0 {
+				t.Errorf("runproc.Owners() = %v, %v; want no record written", owners, err)
+			}
+			// A refusal appends to the log only where a beam directory exists, and creates neither.
+			beamDir := filepath.Join(root, ".lym", "beam")
+			for _, path := range []string{beamDir, filepath.Join(beamDir, dobbyengine.LockFileName), filepath.Join(beamDir, dobbyengine.LogFileName)} {
+				if _, err := os.Stat(path); !os.IsNotExist(err) {
+					t.Errorf("Stat(%s) = %v; want it absent", path, err)
+				}
+			}
+		}
+	}
+	unmarkedPair := taskHub.PairCodeWorktree("task1")
+
+	// The start and stop rows come first: they assert a hub no verb has reconciled.
+	tests := []struct {
+		name  string
+		cwd   string
+		args  []string
+		want  []string
+		check func(t *testing.T, out string)
+	}{
+		{
+			name:  "StartInATaskPairOfABeamNamesTheBeamAndItsPath",
+			cwd:   h.PairCodeWorktree("task-in-b"),
+			args:  []string{"start"},
+			want:  []string{"task-in-b is a task pair", "belongs to b", h.PairCodeWorktree("b"), "lym beam start"},
+			check: startWroteNothing,
+		},
+		{
+			name:  "StartInATaskPairOfTheRootNamesRootAndThePrime",
+			cwd:   h.PairCodeWorktree("task-in-root"),
+			args:  []string{"start"},
+			want:  []string{"task-in-root is a task pair", "belongs to root", h.PrimeWorktree(), "lym beam start"},
+			check: startWroteNothing,
+		},
+		{
+			name:  "StartOfANamedTaskPairNamesItsBeam",
+			cwd:   h.PrimeWorktree(),
+			args:  []string{"start", "task-in-b"},
+			want:  []string{"task-in-b is a task pair", "belongs to b", h.PairCodeWorktree("b")},
+			check: startWroteNothing,
+		},
+		{
+			name:  "StartOfAnUnknownSlugNamesBeamCreateInItsParent",
+			cwd:   h.PrimeWorktree(),
+			args:  []string{"start", "ghost"},
+			want:  []string{"ghost has no pair on this machine", "lym beam create ghost", "parent worktree"},
+			check: startWroteNothing,
+		},
+		{
+			name:  "StartOfAnUnknownSlugOnOriginNamesAdopt",
+			cwd:   h.PrimeWorktree(),
+			args:  []string{"start", "remote-only"},
+			want:  []string{"remote-only has no pair on this machine", "lym adopt remote-only"},
+			check: startWroteNothing,
+		},
+		{
+			name:  "StartOfASlugWithAllNamesBothWaysForward",
+			cwd:   h.PrimeWorktree(),
+			args:  []string{"start", "b", "--all"},
+			want:  []string{"exclusive", "drop the slug", "drop --all"},
+			check: startWroteNothing,
+		},
+		{
+			name:  "StopOfASlugWithAllNamesBothWaysForward",
+			cwd:   h.PrimeWorktree(),
+			args:  []string{"stop", "b", "--all"},
+			want:  []string{"lym beam stop: a slug and --all are exclusive; way forward: drop the slug to stop the whole hub on this machine, or drop --all to stop b alone"},
+			check: startWroteNothing,
+		},
+		{
+			name:  "StartOutsideAHubNamesWhereToRun",
+			cwd:   outside,
+			args:  []string{"start"},
+			want:  []string{"not a git repository", "prime worktree or from a beam"},
+			check: startWroteNothing,
+		},
+		{
+			name: "CreateFromABeamReachesTheVerbsOwnRefusal",
+			cwd:  h.PairCodeWorktree("b"),
+			args: []string{"create", "t"},
+			want: []string{"is a task"},
+		},
+		{
+			name: "CreateFromThePrimeNamesTheParentWorktree",
+			cwd:  h.PrimeWorktree(),
+			args: []string{"create", "t"},
+			want: []string{"is created from its parent's worktree"},
+		},
+		{
+			name:  "LandFromATaskPairReachesTheVerbsOwnRefusal",
+			cwd:   h.PairCodeWorktree("task-in-b"),
+			args:  []string{"land", "b"},
+			want:  []string{"has no pawl run"},
+			check: landReachedTheVerb,
+		},
+		{
+			name:  "DobbyOfADirectoryThatIsNoWorktree",
+			cwd:   taskHub.Path,
+			args:  []string{"dobby", loose},
+			want:  []string{"lym beam start"},
+			check: dobbyWroteNothing(loose),
+		},
+		{
+			name:  "DobbyOfATaskPairWithNoBeamMark",
+			cwd:   taskHub.Path,
+			args:  []string{"dobby", unmarkedPair},
+			want:  []string{"lym beam start"},
+			check: dobbyWroteNothing(unmarkedPair),
+		},
+	}
+	for _, tt := range tests {
+		// The rows share their hubs, so they run in sequence.
+		t.Run(tt.name, func(t *testing.T) {
+			var out bytes.Buffer
+			exit := clihelp.ExecuteIn(beamcli.Command(), tt.cwd, &out, tt.args)
+
+			if exit == 0 {
+				t.Errorf("lym beam %v exit = 0; want non-zero", tt.args)
+			}
+			for _, fragment := range tt.want {
+				envelope.RequireErr(t, out.String(), fragment)
+			}
+			if tt.check != nil {
+				tt.check(t, out.String())
+			}
+		})
+	}
+}

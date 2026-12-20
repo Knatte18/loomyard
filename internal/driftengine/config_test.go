@@ -17,123 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
-// TestLoadConfig_ShippedJudgeKeys pins the judge keys the shipped template loads to.
-// They decide at every autonomy level, so the template alone settles them.
-func TestLoadConfig_ShippedJudgeKeys(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	baseDir := t.TempDir()
-	seedDriftConfig(t, baseDir, ConfigTemplate())
-
-	cfg, err := LoadConfig(configengine.Dirs{Board: baseDir})
-	if err != nil {
-		t.Fatalf("LoadConfig(template) = _, %v; want nil error", err)
-	}
-	if !cfg.JudgeAskParent || cfg.JudgeInteractive {
-		t.Errorf("LoadConfig(template) JudgeAskParent, JudgeInteractive = %v, %v; want true, false", cfg.JudgeAskParent, cfg.JudgeInteractive)
-	}
-}
-
-// TestConfigSpec_SetNestedKeys pins that a --set reaches one key inside capture or compare.
-// A number decodes as a number and an env value as a string, so the file still loads.
-// It also pins that a key a step lacks is refused naming it, leaving the file byte for byte.
-func TestConfigSpec_SetNestedKeys(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	baseDir := t.TempDir()
-	seedDriftConfig(t, baseDir, withKey(t, "capture", `capture: {command: "profile --out {baseline_dir}", timeout_min: 30}`))
-	dirs := configengine.Dirs{Board: baseDir}
-	pairs := []yamlengine.KV{
-		{Key: "capture.timeout_min", Value: "45"},
-		{Key: "capture.env.NAME", Value: "1"},
-		{Key: "compare.command", Value: "cmp {baseline_dir}"},
-		{Key: "compare.timeout_min", Value: "5"},
-	}
-	if _, err := configengine.Set(dirs, ConfigSpec(), configengine.LayerDefault, pairs); err != nil {
-		t.Fatalf("Set() = %v; want nil", err)
-	}
-	cfg, err := LoadConfig(dirs)
-	if err != nil {
-		t.Fatalf("LoadConfig() = %v; want nil", err)
-	}
-	wantCapture := CommandStep{Command: "profile --out {baseline_dir}", Env: map[string]string{"NAME": "1"}, TimeoutMin: 45}
-	if !reflect.DeepEqual(cfg.Capture, wantCapture) {
-		t.Errorf("LoadConfig() capture = %+v; want %+v", cfg.Capture, wantCapture)
-	}
-	wantCompare := CommandStep{Command: "cmp {baseline_dir}", TimeoutMin: 5}
-	if !reflect.DeepEqual(cfg.Compare, wantCompare) {
-		t.Errorf("LoadConfig() compare = %+v; want %+v", cfg.Compare, wantCompare)
-	}
-
-	path := configengine.ConfigFile(baseDir, ConfigModule)
-	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = configengine.Set(dirs, ConfigSpec(), configengine.LayerDefault, []yamlengine.KV{{Key: "capture.timeoutt", Value: "1"}})
-	if err == nil || !strings.Contains(err.Error(), "capture holds no key timeoutt") {
-		t.Errorf("Set(capture.timeoutt) = %v; want a refusal naming timeoutt", err)
-	}
-	if after, _ := os.ReadFile(path); string(after) != string(before) {
-		t.Errorf("drift file after the refusal = %q; want it unchanged %q", after, before)
-	}
-}
-
-// TestConfigSpec_SetWholeSteps pins that a --set writes capture and compare whole.
-// The write uses the flow mapping the template's description prescribes, so the file loads with both steps declared.
-// It also pins that a whole step holding a key a step lacks is refused naming it, leaving the file byte for byte.
-func TestConfigSpec_SetWholeSteps(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	baseDir := t.TempDir()
-	seedDriftConfig(t, baseDir, ConfigTemplate())
-	dirs := configengine.Dirs{Board: baseDir}
-	pairs := []yamlengine.KV{
-		{Key: "capture", Value: `{command: "profile --out {baseline_dir}", dir: tests, timeout_min: 30}`},
-		{Key: "compare", Value: `{command: "cmp {baseline_dir}", env: {NAME: 1}, timeout_min: 5}`},
-	}
-	if _, err := configengine.Set(dirs, ConfigSpec(), configengine.LayerDefault, pairs); err != nil {
-		t.Fatalf("Set() = %v; want nil", err)
-	}
-	cfg, err := LoadConfig(dirs)
-	if err != nil {
-		t.Fatalf("LoadConfig() = %v; want nil", err)
-	}
-	wantCapture := CommandStep{Command: "profile --out {baseline_dir}", Dir: "tests", TimeoutMin: 30}
-	if !reflect.DeepEqual(cfg.Capture, wantCapture) {
-		t.Errorf("LoadConfig() capture = %+v; want %+v", cfg.Capture, wantCapture)
-	}
-	wantCompare := CommandStep{Command: "cmp {baseline_dir}", Env: map[string]string{"NAME": "1"}, TimeoutMin: 5}
-	if !reflect.DeepEqual(cfg.Compare, wantCompare) {
-		t.Errorf("LoadConfig() compare = %+v; want %+v", cfg.Compare, wantCompare)
-	}
-
-	path := configengine.ConfigFile(baseDir, ConfigModule)
-	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = configengine.Set(dirs, ConfigSpec(), configengine.LayerDefault, []yamlengine.KV{{Key: "capture", Value: `{command: "p {baseline_dir}", timeoutt: 1}`}})
-	if err == nil || !strings.Contains(err.Error(), "capture holds no key timeoutt") {
-		t.Errorf("Set(capture={..., timeoutt: 1}) = %v; want a refusal naming timeoutt", err)
-	}
-	if after, _ := os.ReadFile(path); string(after) != string(before) {
-		t.Errorf("drift file after the refusal = %q; want it unchanged %q", after, before)
-	}
-}
-
-// seedDriftConfig creates <baseDir>/_lym/config/drift.yaml with the given contents.
-func seedDriftConfig(t *testing.T, baseDir, contents string) {
-	t.Helper()
-	configDir := filepath.Join(baseDir, "_lym", "config")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll(%q) = %v; want nil", configDir, err)
-	}
-	if err := os.WriteFile(filepath.Join(configDir, "drift.yaml"), []byte(contents), 0o644); err != nil {
-		t.Fatalf("WriteFile drift.yaml = %v; want nil", err)
-	}
-}
-
 // TestCheckDirs pins that a declared step is refused when its dir, resolved under the worktree root, does not exist.
 // The refusal names the step's key and the resolved path.
 // An existing dir, an unset dir and an undeclared step pass.
@@ -254,62 +137,9 @@ func TestCheckRetiredPlaceholders(t *testing.T) {
 	}
 }
 
-// withKey returns the template with the line of key replaced by line.
-func withKey(t *testing.T, key, line string) string {
-	t.Helper()
-	return withKeys(t, map[string]string{key: line})
-}
-
-// withKeys returns the template with the line of each key of lines replaced by its line.
-func withKeys(t *testing.T, lines map[string]string) string {
-	t.Helper()
-	var out []string
-	replaced := map[string]bool{}
-	for _, templateLine := range strings.Split(ConfigTemplate(), "\n") {
-		key, _, _ := strings.Cut(templateLine, ":")
-		if line, ok := lines[key]; ok {
-			out = append(out, line)
-			replaced[key] = true
-			continue
-		}
-		out = append(out, templateLine)
-	}
-	for key := range lines {
-		if !replaced[key] {
-			t.Fatalf("template holds no key %q", key)
-		}
-	}
-	return strings.Join(out, "\n")
-}
-
-// seedLocalDrift seeds a board holding the template and an anchor whose local drift layer holds local.
-// It returns the Dirs of both.
-func seedLocalDrift(t *testing.T, local string) configengine.Dirs {
-	t.Helper()
-	board, anchor := t.TempDir(), t.TempDir()
-	seedDriftConfig(t, board, ConfigTemplate())
-	for _, dir := range []string{configengine.ConfigDir(anchor), configengine.ScratchDir(anchor)} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatalf("MkdirAll(%q) = %v; want nil", dir, err)
-		}
-	}
-	localPath := configengine.LocalFile(anchor, "drift")
-	if err := os.WriteFile(localPath, []byte(local), 0o644); err != nil {
-		t.Fatalf("WriteFile(%q) = %v; want nil", localPath, err)
-	}
-	return configengine.Dirs{Anchor: anchor, Board: board}
-}
-
-// templateConfig returns the Config the embedded template loads as, changed by mutate.
-func templateConfig(mutate func(*Config)) Config {
-	cfg := Config{Diff: DiffLines, KeyPatterns: defaultTestKeyPatterns, Volatile: Volatile{Files: []string{}, Keys: []string{}}, ExpectModel: "sonnet[medium]", JudgeModel: "opus[high]", JudgeAskParent: true, JudgeParentTimeoutMin: 30}
-	mutate(&cfg)
-	return cfg
-}
-
 // TestLoadConfig covers the template's defaults, a declared step and its defaults, and every refusal.
 // It also covers the local layer closing both executable keys and a base directory with no drift.yaml.
-// It also covers Step and the drift paths.
+// It also covers a --set into the steps, Step and the drift paths.
 func TestLoadConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -500,6 +330,60 @@ func TestLoadConfig(t *testing.T) {
 		want := templateConfig(func(c *Config) { c.Scope = ScopeFull })
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("LoadConfig() = %+v; want %+v", got, want)
+		}
+	})
+
+	t.Run("a --set reaches one key inside a step or writes it whole, and refuses a key a step lacks", func(t *testing.T) {
+		t.Parallel()
+		baseDir := t.TempDir()
+		seedDriftConfig(t, baseDir, withKey(t, "capture", `capture: {command: "profile --out {baseline_dir}", timeout_min: 30}`))
+		dirs := configengine.Dirs{Board: baseDir}
+		set := func(pairs ...yamlengine.KV) error {
+			_, err := configengine.Set(dirs, ConfigSpec(), configengine.LayerDefault, pairs)
+			return err
+		}
+		writes := []struct {
+			pairs            []yamlengine.KV
+			capture, compare CommandStep
+		}{
+			// A number decodes as a number and an env value as a string, so the file still loads.
+			{
+				pairs:   []yamlengine.KV{{Key: "capture.timeout_min", Value: "45"}, {Key: "capture.env.NAME", Value: "1"}, {Key: "compare.command", Value: "cmp {baseline_dir}"}, {Key: "compare.timeout_min", Value: "5"}},
+				capture: CommandStep{Command: "profile --out {baseline_dir}", Env: map[string]string{"NAME": "1"}, TimeoutMin: 45},
+				compare: CommandStep{Command: "cmp {baseline_dir}", TimeoutMin: 5},
+			},
+			// The whole step is written as the flow mapping the template's description prescribes.
+			{
+				pairs:   []yamlengine.KV{{Key: "capture", Value: `{command: "p {baseline_dir}", dir: tests, timeout_min: 30}`}, {Key: "compare", Value: `{command: "c {baseline_dir}", env: {NAME: 1}, timeout_min: 7}`}},
+				capture: CommandStep{Command: "p {baseline_dir}", Dir: "tests", TimeoutMin: 30},
+				compare: CommandStep{Command: "c {baseline_dir}", Env: map[string]string{"NAME": "1"}, TimeoutMin: 7},
+			},
+		}
+		for _, tt := range writes {
+			if err := set(tt.pairs...); err != nil {
+				t.Fatalf("Set(%+v) = %v; want nil", tt.pairs, err)
+			}
+			cfg, err := LoadConfig(dirs)
+			if err != nil {
+				t.Fatalf("LoadConfig() = %v; want nil", err)
+			}
+			if !reflect.DeepEqual(cfg.Capture, tt.capture) || !reflect.DeepEqual(cfg.Compare, tt.compare) {
+				t.Errorf("LoadConfig() capture, compare = %+v, %+v; want %+v, %+v", cfg.Capture, cfg.Compare, tt.capture, tt.compare)
+			}
+		}
+
+		path := configengine.ConfigFile(baseDir, ConfigModule)
+		before, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, pair := range []yamlengine.KV{{Key: "capture.timeoutt", Value: "1"}, {Key: "capture", Value: `{command: "p {baseline_dir}", timeoutt: 1}`}} {
+			if err := set(pair); err == nil || !strings.Contains(err.Error(), "capture holds no key timeoutt") {
+				t.Errorf("Set(%+v) = %v; want a refusal naming timeoutt", pair, err)
+			}
+			if after, _ := os.ReadFile(path); string(after) != string(before) {
+				t.Errorf("drift file after the refusal of %+v = %q; want it unchanged %q", pair, after, before)
+			}
 		}
 	})
 

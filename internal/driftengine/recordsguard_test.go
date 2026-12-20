@@ -4,7 +4,6 @@ package driftengine
 
 import (
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -19,27 +18,6 @@ func setFull(scope *ScopeRecord, judged *JudgedRecord) error {
 	scope.Scope = ScopeFull
 	judged.Tuples = []JudgedTuple{{Case: "a.txt", Ruling: RulingMatches, Reason: "fits"}}
 	return nil
-}
-
-// readFileString returns a file's content as a string, failing the test when it cannot be read.
-func readFileString(t *testing.T, path string) string {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
-	return string(data)
-}
-
-// writeFileString writes content to path, creating its directory.
-func writeFileString(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("create the directory of %s: %v", path, err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write %s: %v", path, err)
-	}
 }
 
 // TestRecords covers the guard: a write's single commit and its digest, and a read of the committed copies.

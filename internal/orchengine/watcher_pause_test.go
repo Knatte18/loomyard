@@ -3,7 +3,6 @@
 package orchengine
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -19,103 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-const pauseGrace = 30 * time.Second
-
-// pauseHub writes a live hub entry paused now with the given grace and caller.
-func (e *watchEnv) pauseHub(caller string, grace time.Duration) {
-	e.t.Helper()
-	entry := pauserecord.Entry{Scope: pauserecord.ScopeHub, PausedAt: e.clock.now, GraceEnd: e.clock.now.Add(grace), Caller: caller}
-	_, err := pauserecord.Update(e.pausePath, e.clock.now, func(r *pauserecord.Record) error {
-		r.Live = append(r.Live, entry)
-		return nil
-	})
-	if err != nil {
-		e.t.Fatal(err)
-	}
-}
-
-// resumeHub moves every live entry to the resumed list as of now.
-func (e *watchEnv) resumeHub() {
-	e.t.Helper()
-	_, err := pauserecord.Update(e.pausePath, e.clock.now, func(r *pauserecord.Record) error {
-		for _, entry := range r.Live {
-			entry.ResumedAt = e.clock.now
-			r.Resumed = append(r.Resumed, entry)
-		}
-		r.Live = nil
-		return nil
-	})
-	if err != nil {
-		e.t.Fatal(err)
-	}
-}
-
-func (e *watchEnv) pauseRecord() pauserecord.Record {
-	e.t.Helper()
-	record, err := pauserecord.Read(e.pausePath)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	return record
-}
-
-// orchMarker writes a network operation marker for the orch's strand beside the record.
-func (e *watchEnv) orchMarker() {
-	e.t.Helper()
-	strand, err := agentname.Format("lym", "", agentname.RoleOrch)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	data, err := json.Marshal(pauserecord.NetOp{PID: 1, Strand: strand, Op: "fetch", StartedAt: e.clock.now})
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	dir := pauserecord.NetDir(e.pausePath)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		e.t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "1.json"), data, 0o644); err != nil {
-		e.t.Fatal(err)
-	}
-}
-
-func (e *watchEnv) callCount(call string) int {
-	n := 0
-	for _, got := range e.s.calls {
-		if got == call {
-			n++
-		}
-	}
-	return n
-}
-
-// orchSessions lists the orch sessions the record's live and resumed entries own.
-func (e *watchEnv) orchSessions() []pauserecord.Session {
-	record := e.pauseRecord()
-	var sessions []pauserecord.Session
-	for _, entry := range append(append([]pauserecord.Entry(nil), record.Live...), record.Resumed...) {
-		sessions = append(sessions, entry.Sessions...)
-	}
-	return sessions
-}
-
-// assertPauseLogs checks the pause's guard logs in logs: wantInfo counts the "no running turn" Info lines and wantPicker the "rewind picker" Warn lines, each naming s1, and the could-not-interrupt Warn is absent.
-func assertPauseLogs(t *testing.T, logs string, wantInfo, wantPicker int) {
-	t.Helper()
-	if got := strings.Count(logs, "the pause found no running turn on the orch pane"); got != wantInfo {
-		t.Errorf("no-running-turn lines = %d; want %d; logs: %s", got, wantInfo, logs)
-	}
-	if got := strings.Count(logs, "the pause found the rewind picker open on the orch pane"); got != wantPicker {
-		t.Errorf("rewind-picker lines = %d; want %d; logs: %s", got, wantPicker, logs)
-	}
-	if got := strings.Count(logs, "could not interrupt the orch"); got != 0 {
-		t.Errorf("could-not-interrupt lines = %d; want 0; logs: %s", got, logs)
-	}
-	if wantInfo+wantPicker > 0 && !strings.Contains(logs, "s1") {
-		t.Errorf("logs do not name the strand s1: %s", logs)
-	}
-}
 
 func TestWatcher_HubPauseInterruptsAtGraceEndHoldsAndQueuesTheResumeLine(t *testing.T) {
 	tiergate.Require(t, 0)

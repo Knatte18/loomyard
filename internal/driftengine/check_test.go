@@ -6,14 +6,11 @@ package driftengine
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -29,107 +26,9 @@ const expectsMetadata = "metadata:\n  files: [_source.txt]\n  keys: [captured_at
 // expectsCommandCase is an expectation under diff command for the case `a.txt`.
 const expectsCommandCase = "cases:\n  a.txt:\n    why: the compare is expected to differ\n"
 
-// checkFixture is a Check over an in-memory records store whose capture and compare seams are fakes.
-type checkFixture struct {
-	t     *testing.T
-	store *commitStore
-	deps  Deps
-	// status is the row the Status seam reports.
-	status string
-	// config is what the Config seam loads.
-	config Config
-	// current is the files the next current capture writes, and captureFails makes it fail instead.
-	current      map[string]string
-	captureFails bool
-	// compare is what the Compare seam returns.
-	compare CompareResult
-	// captures and compares count the calls of the two seams.
-	captures, compares int
-}
-
-// newCheckFixture returns a fixture at Drift-Verify, past Drift-Expect, with the lines mode and the key=value pattern.
-func newCheckFixture(t *testing.T) *checkFixture {
-	t.Helper()
-	store := newCommitStore(t)
-	f := &checkFixture{
-		t:       t,
-		store:   store,
-		status:  "Drift-Verify",
-		config:  Config{Diff: DiffLines, KeyPatterns: []string{keyValuePattern}},
-		compare: CompareResult{Passed: true},
-	}
-	f.deps = store.deps(NewPaths(store.root))
-	f.deps.Rows = []string{"Record-Write", expectRow, "Drift-Verify"}
-	f.deps.Config = func() (Config, error) { return f.config, nil }
-	f.deps.Status = func() (shedengine.Status, error) { return shedengine.Status{CurrentProducer: f.status}, nil }
-	f.deps.CaptureCurrent = func(context.Context) (CurrentCapture, error) {
-		f.captures++
-		if f.captureFails {
-			return CurrentCapture{Log: "/logs/current.log", Reason: "exit 3"}, nil
-		}
-		dir := t.TempDir()
-		writeTree(t, dir, f.current)
-		return CurrentCapture{Dir: dir, Log: "/logs/current.log", Passed: true}, nil
-	}
-	f.deps.Compare = func(context.Context) (CompareResult, error) {
-		f.compares++
-		return f.compare, nil
-	}
-	return f
-}
-
-// writeTree writes files under dir, creating it.
-func writeTree(t *testing.T, dir string, files map[string]string) {
-	t.Helper()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatalf("MkdirAll(%q) = %v; want nil", dir, err)
-	}
-	for name, content := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
-			t.Fatalf("WriteFile(%q) = %v; want nil", name, err)
-		}
-	}
-}
-
 // countedScope returns a full scope whose capture counted, recorded with the lines mode.
 func countedScope() ScopeRecord {
 	return ScopeRecord{Scope: ScopeFull, AwaitedAt: "2026-01-01T00:00:00Z", Diff: DiffLines, KeyPatterns: []string{keyValuePattern}}
-}
-
-// seed writes the baseline files and a passed capture record at the store's code head.
-// It commits the scope record with the baseline's digest as one records commit.
-func (f *checkFixture) seed(scope ScopeRecord, baseline map[string]string) {
-	f.t.Helper()
-	p := f.deps.Paths
-	writeTree(f.t, p.BaselineDir, baseline)
-	digest, err := BaselineDigest(p.BaselineDir)
-	if err != nil {
-		f.t.Fatalf("BaselineDigest() = _, %v; want nil", err)
-	}
-	if err := WriteCapture(p, CaptureRecord{State: CapturePassed, Head: f.store.codeHead}); err != nil {
-		f.t.Fatalf("WriteCapture() = %v; want nil", err)
-	}
-	change := func(s *ScopeRecord, _ *JudgedRecord) error { *s = scope; return nil }
-	if err := WriteRecords(f.deps, change, fabriclayout.Trailer{Key: BaselineTrailerKey, Value: digest}); err != nil {
-		f.t.Fatalf("WriteRecords() = %v; want nil", err)
-	}
-}
-
-// seal writes expected.yaml and commits it as the seal.
-func (f *checkFixture) seal(expected string) {
-	f.t.Helper()
-	writeTree(f.t, filepath.Dir(f.deps.Paths.Expected), map[string]string{expectedFileName: expected})
-	if err := SealExpectation(f.deps); err != nil {
-		f.t.Fatalf("SealExpectation() = %v; want nil", err)
-	}
-}
-
-// edit overwrites a file after it was committed, which the guards read as a change.
-func (f *checkFixture) edit(path, content string) {
-	f.t.Helper()
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		f.t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
-	}
 }
 
 // checkScenario is one scenario of TestCheck.

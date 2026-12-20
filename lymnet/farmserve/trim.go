@@ -5,7 +5,6 @@ package farmserve
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -122,21 +121,15 @@ func (r *ramRoot) pressure() (rootPressure, error) {
 	if err != nil {
 		return rootPressure{}, err
 	}
-	if free < minFreeMB {
-		hold := fmt.Sprintf("the RAM root has %d MB free, under its floor of %d MB", free, minFreeMB)
-		return rootPressure{hold: hold, pastMark: true}, nil
+	if pressure, under := floorPressure(pressureFacts{freeMB: free}); under {
+		return pressure, nil
 	}
 	items, err := r.cacheItems(nil)
 	if err != nil {
 		netlog.Warn("farmserve: the caches were not measured, so no trim runs", "err", err)
 		return rootPressure{}, nil
 	}
-	held := totalBytes(items) >> 20
-	pressure := rootPressure{pastMark: held*100 > r.boundMB*lowMarkPercent}
-	if held > r.boundMB {
-		pressure.hold = fmt.Sprintf("the caches hold %d MB, over their bound of %d MB", held, r.boundMB)
-	}
-	return pressure, nil
+	return cachePressure(pressureFacts{freeMB: free, heldMB: totalBytes(items) >> 20, boundMB: r.boundMB}), nil
 }
 
 // trim removes the caches' least recently used items until they hold three quarters of their bound or less.

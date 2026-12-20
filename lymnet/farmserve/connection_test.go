@@ -4,11 +4,9 @@ package farmserve
 
 import (
 	"bufio"
-	"bytes"
 	"context"
-	"crypto/rand"
 	"encoding/json"
-	"net"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -19,14 +17,6 @@ import (
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
-
-// mustDo fails the test on err.
-func mustDo(t *testing.T, err error) {
-	t.Helper()
-	if err != nil {
-		t.Fatal(err)
-	}
-}
 
 func TestALinksPairingIsTakenOnlyFromItsOwnPeerAndHub(t *testing.T) {
 	tiercheck.Require(t, 0)
@@ -66,135 +56,6 @@ func TestALinksPairingIsTakenOnlyFromItsOwnPeerAndHub(t *testing.T) {
 			}
 			if next, err := reader.ReadByte(); err != nil || next != firstHandshakeByte {
 				t.Errorf("the byte after the pairing = %#x, %v; want %#x left unread", next, err, firstHandshakeByte)
-			}
-		})
-	}
-}
-
-// callerPair returns the farm's end and the caller's end of one connection over an in-memory pipe.
-// The farm's end is read in the background, so the caller's heartbeats never block.
-func callerPair(t *testing.T) (farmEnd, callerEnd *farmwire.Conn) {
-	t.Helper()
-	token := bytes.Repeat([]byte{1}, 32)
-	farmRaw, callerRaw := net.Pipe()
-	type handshaken struct {
-		conn *farmwire.Conn
-		err  error
-	}
-	caller := make(chan handshaken, 1)
-	go func() {
-		conn, err := farmwire.Handshake(context.Background(), callerRaw, farmwire.RoleCaller, token, rand.Reader, farmwire.DefaultTiming())
-		caller <- handshaken{conn, err}
-	}()
-	farmEnd, err := farmwire.Handshake(context.Background(), farmRaw, farmwire.RoleFarm, token, rand.Reader, farmwire.DefaultTiming())
-	if err != nil {
-		t.Fatal(err)
-	}
-	answered := <-caller
-	if answered.err != nil {
-		t.Fatal(answered.err)
-	}
-	t.Cleanup(func() {
-		farmEnd.Close()
-		answered.conn.Close()
-	})
-	go func() {
-		for {
-			if _, err := farmEnd.Receive(); err != nil {
-				return
-			}
-		}
-	}()
-	return farmEnd, answered.conn
-}
-
-// connectionOn returns a connection over farmEnd whose caller's Provisions are met on m.
-// Its scheduler's pool is resized to its policy's at each admission, so a test sets the pool through the policy's caps.
-func connectionOn(farmEnd *farmwire.Conn, m *machine) *connection {
-	return &connection{
-		dialer: &dialer{
-			opts: Options{Machine: "septim"}, hub: "hub", machine: m,
-			sched: newScheduler(1, &fakeRoot{free: 1 << 20}, time.Now),
-		},
-		conn: farmEnd, ctx: context.Background(), serverCtx: context.Background(),
-		caller: "hub#1", provisioned: make(chan struct{}), runs: map[uint32]*callerRun{},
-	}
-}
-
-// kitPolicy returns a policy that approves the kit's peer with cap slots for the hubs of origins.
-func kitPolicy(slots int, origins ...string) peerengine.Policy {
-	var hubs []peerengine.AcceptedHub
-	for _, origin := range origins {
-		hubs = append(hubs, peerengine.AcceptedHub{Origin: origin})
-	}
-	return peerengine.Policy{Peers: []peerengine.PolicyPeer{{Name: farmkit.Peer, Hubs: hubs, Slots: slots}}}
-}
-
-// keptOffPolicy returns a policy that approves the kit's peer and origin and keeps the entries off.
-func keptOffPolicy(entries ...string) peerengine.Policy {
-	policy := kitPolicy(2, farmkit.Origin)
-	policy.KeptOff = entries
-	return policy
-}
-
-// admitKitPeer makes c's pairing the kit's peer and origin, and points c at a policy file approving them.
-func admitKitPeer(t *testing.T, c *connection) {
-	t.Helper()
-	c.dialer.pairing = farmwire.Pairing{Hub: "hub", Peer: farmkit.Peer, Origin: farmkit.Origin}
-	c.dialer.opts.PolicyFile = farmkit.PolicyFile(t, kitPolicy(1, farmkit.Origin))
-}
-
-func TestAdmitNamesTheShareOrTheCauseAndWayForward(t *testing.T) {
-	tiercheck.Require(t, 0)
-	t.Parallel()
-	servingOff := kitPolicy(2, farmkit.Origin)
-	servingOff.ServingOff = true
-	tests := []struct {
-		name string
-		// row is the language row the pairing names, empty for a pairing that names none.
-		row         string
-		policy      peerengine.Policy
-		wantShare   peerShare
-		wantRefusal []string
-	}{
-		{"AnApprovedPeerAndAcceptedHub", "", kitPolicy(2, farmkit.Origin), peerShare{name: farmkit.Peer, slots: 2}, nil},
-		{"ServingOff", "", servingOff, peerShare{}, []string{"serving is off", "`lym peer serve on` on septim"}},
-		{"AnUnapprovedPeer", "", peerengine.Policy{}, peerShare{}, []string{
-			"does not approve peer peer", "`lym peer offer septim` on peer", "`lym peer approve peer --offer <token>` on septim",
-			"`lym peer start` on septim", "outside any lym session"}},
-		{"AnUnacceptedHub", "", kitPolicy(2, "other"), peerShare{}, []string{
-			"`lym peer approve peer --hubs other," + farmkit.Origin + " --slots 2` on septim"}},
-		{"ARowKeptOff", "go", keptOffPolicy("go"), peerShare{}, []string{
-			"septim keeps the go language row off itself", "no run of hub " + farmkit.Origin,
-			"`lym peer keep-off --remove go` on septim", "outside any lym session"}},
-		{"EveryRowKeptOff", "dotnet", keptOffPolicy(farmcore.KeepOffAll), peerShare{}, []string{
-			"septim keeps every language row off itself", "`lym peer keep-off --remove all` on septim"}},
-		{"ARowlessPairingWhileARowIsKeptOff", "", keptOffPolicy("go"), peerShare{}, []string{
-			"septim keeps language rows off itself", "names no row", "install this build's lym on peer",
-			"`lym peer keep-off --remove <entry>` on septim for each of go"}},
-		{"ARowAndEveryRowKeptOff", "go", keptOffPolicy("go", farmcore.KeepOffAll), peerShare{}, []string{
-			"`lym peer keep-off --remove go`", "`lym peer keep-off --remove all`"}},
-		{"ARowNotKeptOff", "dotnet", keptOffPolicy("go"), peerShare{name: farmkit.Peer, slots: 2}, nil},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			c := connectionOn(nil, &machine{})
-			c.dialer.pairing = farmwire.Pairing{Hub: "hub", Peer: farmkit.Peer, Origin: farmkit.Origin, Row: tt.row}
-			c.dialer.opts.PolicyFile = farmkit.PolicyFile(t, tt.policy)
-
-			share, _, refusal := c.admit()
-
-			if share != tt.wantShare {
-				t.Errorf("admit() share = %+v; want %+v", share, tt.wantShare)
-			}
-			if (refusal == "") != (tt.wantRefusal == nil) {
-				t.Errorf("admit() refusal = %q; want a refusal only when %q are named", refusal, tt.wantRefusal)
-			}
-			for _, want := range tt.wantRefusal {
-				if !strings.Contains(refusal, want) {
-					t.Errorf("admit() refusal = %q; want it to name %q", refusal, want)
-				}
 			}
 		})
 	}
@@ -341,24 +202,6 @@ func TestAPairingThatRenamesTheFarmClosesTheHeldConnection(t *testing.T) {
 	}
 }
 
-// receiveEach reads frames from conn until it has one of each of types, and returns them by type.
-func receiveEach(t *testing.T, conn *farmwire.Conn, types ...farmwire.FrameType) map[farmwire.FrameType]farmwire.Frame {
-	t.Helper()
-	got := map[farmwire.FrameType]farmwire.Frame{}
-	for len(got) < len(types) {
-		frame, err := farmkit.Receive(t, conn)
-		if err != nil {
-			t.Fatalf("Receive() error = %v; want a frame of each of %v, got %v", err, types, got)
-		}
-		for _, want := range types {
-			if frame.Type == want {
-				got[want] = frame
-			}
-		}
-	}
-	return got
-}
-
 func TestEndRunKeepsTheLeaseOnlyWhenTheDirectoryWasEmptied(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
@@ -391,23 +234,6 @@ func TestEndRunKeepsTheLeaseOnlyWhenTheDirectoryWasEmptied(t *testing.T) {
 				t.Errorf("holders after endRun(emptied %v) = %+v; want %d", tt.emptied, held, tt.wantHolders)
 			}
 		})
-	}
-}
-
-func TestStartRunOfALeaseTheFarmNoLongerHoldsEndsWithNoResult(t *testing.T) {
-	tiercheck.Require(t, 0)
-	t.Parallel()
-	farmEnd, callerEnd := callerPair(t)
-	c := connectionOn(farmEnd, &machine{})
-	// An answer nobody reads fails the test at this bound instead of hanging it.
-	stop := time.AfterFunc(10*time.Second, func() { callerEnd.Close() })
-	defer stop.Stop()
-
-	c.startRun(7, []byte("{}"))
-
-	frame := receiveEach(t, callerEnd, farmwire.FrameRunEnd)[farmwire.FrameRunEnd]
-	if frame.RunID != 7 || len(frame.Body) != 0 {
-		t.Errorf("run end = run %d with body %q; want run 7 with an empty body", frame.RunID, frame.Body)
 	}
 }
 
@@ -456,37 +282,61 @@ func TestBeginProvisionRefusesWhatItCannotMeet(t *testing.T) {
 		})
 	}
 
-	t.Run("AKeptOffRefusalEndsTheConnectionOnceTheKeepOffIsRemoved", func(t *testing.T) {
+	t.Run("TheRefusalOfAProvisionStart", func(t *testing.T) {
 		t.Parallel()
-		farmEnd, callerEnd := callerPair(t)
-		c := connectionOn(farmEnd, &machine{})
-		ctx, cancel := context.WithCancel(context.Background())
-		t.Cleanup(cancel)
-		c.ctx = ctx
-		c.reported = make(chan struct{})
-		c.dialer.sched = newScheduler(2, &fakeRoot{free: 1 << 20}, time.Now)
-		c.dialer.pairing = farmwire.Pairing{Hub: "hub", Peer: farmkit.Peer, Origin: farmkit.Origin, Row: "go"}
-		policyFile := farmkit.PolicyFile(t, keptOffPolicy("go"))
-		c.dialer.opts.PolicyFile = policyFile
-		c.beginProvision([]byte("{}"))
-		receiveEach(t, callerEnd, farmwire.FrameProvisionState)
-		changed := make(chan struct{}, 1)
-		go c.reportQueue(changed)
-		receiveEach(t, callerEnd, farmwire.FrameQueueReport)
-		// A connection that stays open fails the test at this bound instead of hanging it.
-		stop := time.AfterFunc(10*time.Second, func() { callerEnd.Close() })
-		defer stop.Stop()
-
-		farmkit.WritePolicy(t, policyFile, kitPolicy(2, farmkit.Origin))
-		changed <- struct{}{}
-		for {
-			if _, err := callerEnd.Receive(); err != nil {
-				break
-			}
+		failed := errors.New("failed")
+		tests := []struct {
+			name  string
+			facts provisionStartFacts
+			// want is what the refusal starts with, empty for no refusal.
+			want        string
+			wantKeptOff bool
+		}{
+			{"RowKeptOff", provisionStartFacts{admission: farmcore.AdmitRowKeptOff, admissionRefusal: "kept off"}, "kept off", true},
+			{"RowUnnamed", provisionStartFacts{admission: farmcore.AdmitRowUnnamed, admissionRefusal: "no row"}, "no row", true},
+			{"ServingOff", provisionStartFacts{admission: farmcore.AdmitServingOff, admissionRefusal: "off"}, "", false},
+			{"PeerUnapproved", provisionStartFacts{admission: farmcore.AdmitPeerUnapproved, admissionRefusal: "off"}, "", false},
+			{"OriginUnaccepted", provisionStartFacts{admission: farmcore.AdmitOriginUnaccepted, admissionRefusal: "off"}, "", false},
+			{"ABodyThatDoesNotDecode", provisionStartFacts{decodeErr: failed},
+				"the caller's provision request does not decode: failed; way forward: run `lym gate farm pair`", false},
+			{"AStreamThatCannotOpen", provisionStartFacts{streamErr: failed},
+				"the farm takes no toolchain distribution from the caller: failed", false},
+			{"NoRefusingFact", provisionStartFacts{admission: farmcore.Admitted}, "", false},
 		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				got, keptOff := provisionStartRefusal(tt.facts)
+				if !strings.HasPrefix(got, tt.want) || (got == "") != (tt.want == "") || keptOff != tt.wantKeptOff {
+					t.Errorf("provisionStartRefusal(%+v) = %q, %v; want a refusal starting %q, %v",
+						tt.facts, got, keptOff, tt.want, tt.wantKeptOff)
+				}
+			})
+		}
+	})
 
-		if !stop.Stop() {
-			t.Errorf("the connection stayed open after the keep-off was removed; want it closed by the farm")
+	t.Run("WhenAKeptOffRefusalEnds", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name  string
+			facts keptOffFacts
+			want  bool
+		}{
+			{"Admitted", keptOffFacts{refused: true, admission: farmcore.Admitted}, true},
+			{"ServingOff", keptOffFacts{refused: true, admission: farmcore.AdmitServingOff}, true},
+			{"PeerUnapproved", keptOffFacts{refused: true, admission: farmcore.AdmitPeerUnapproved}, true},
+			{"OriginUnaccepted", keptOffFacts{refused: true, admission: farmcore.AdmitOriginUnaccepted}, true},
+			{"RowUnnamed", keptOffFacts{refused: true, admission: farmcore.AdmitRowUnnamed}, false},
+			{"RowKeptOff", keptOffFacts{refused: true, admission: farmcore.AdmitRowKeptOff}, false},
+			{"NoKeptOffRefusal", keptOffFacts{admission: farmcore.Admitted}, false},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				if got := keptOffEnded(tt.facts); got != tt.want {
+					t.Errorf("keptOffEnded(%+v) = %v; want %v", tt.facts, got, tt.want)
+				}
+			})
 		}
 	})
 

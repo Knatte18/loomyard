@@ -21,22 +21,6 @@ var defaultTestKeyPatterns = []string{
 	`^\s*(?P<key>[^=:]+?)\s*:\s*(?P<value>.*?)\s*$`,
 }
 
-// writeCaptureTree writes each file of files under a fresh directory and returns it.
-func writeCaptureTree(t *testing.T, files map[string]string) string {
-	t.Helper()
-	dir := t.TempDir()
-	for name, content := range files {
-		path := filepath.Join(dir, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatalf("MkdirAll: %v", err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatalf("WriteFile: %v", err)
-		}
-	}
-	return dir
-}
-
 // TestDiffCaptures pins the diff of two capture directories: the cell kinds and identity pairing.
 // It also pins line normalisation, the case leave-out, the compile refusals and the listing identities.
 func TestDiffCaptures(t *testing.T) {

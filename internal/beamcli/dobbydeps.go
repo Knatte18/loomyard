@@ -755,21 +755,7 @@ func tearDownLeftover(prime *lymcwd.Location, pair dobbyengine.LeftoverPair) err
 	if err != nil {
 		return err
 	}
-	request := pairteardown.Request{
-		Slug:    pair.Slug,
-		Remote:  true,
-		Force:   pair.Kind == dobbyengine.LeftoverCancelled,
-		Landed:  pair.Kind == dobbyengine.LeftoverLanded || pair.Kind == dobbyengine.LeftoverHaltedReview,
-		Verdict: fabriclayout.EntryEnded,
-	}
-	if pair.Kind == dobbyengine.LeftoverHaltedReview {
-		// The operator can resume a halted review after the view was read.
-		// Its entry is not ended, so no verdict skips the driver checks, and a busy driver refuses the teardown.
-		request.Verdict = ""
-		request.RefuseWhenBusy = true
-		request.DropRunRecord = true
-	}
-	result, err := teardown.Run(context.Background(), request)
+	result, err := teardown.Run(context.Background(), leftoverRequest(leftoverFacts{kind: pair.Kind, slug: pair.Slug}))
 	if err != nil {
 		return err
 	}

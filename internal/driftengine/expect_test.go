@@ -4,14 +4,11 @@
 package driftengine
 
 import (
-	"context"
 	"errors"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -19,8 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -30,137 +25,6 @@ const (
 	unknownCaseExpectation = "cases:\n  nope.txt:\n    keys:\n      - key: alpha\n        why: the task moves alpha\n"
 )
 
-// expectFixture is the fake world one DriftExpect pass runs in.
-// It holds a records store, a baseline of two cases and a seat runner whose agent writes expected.yaml.
-type expectFixture struct {
-	t     *testing.T
-	store *commitStore
-	paths Paths
-	deps  Deps
-	seats *shedfake.SeatRunner
-
-	cfg Config
-	// commits is what CommitsSince answers, and liveChair whether a probe finds the agent's chair.
-	commits   []string
-	liveChair bool
-	// agentFile is what the scripted agent writes to expected.yaml at each arrival; it writes none when empty.
-	agentFile string
-	// listings holds the listing file at each agent arrival, and listingPaths the path each ExpectTable call was handed.
-	listings     []string
-	listingPaths []string
-}
-
-// newExpectFixture returns a fixture whose baseline holds a.txt, with a repeated key, and b.txt.
-// Its drift config is diff lines with one key pattern.
-func newExpectFixture(t *testing.T) *expectFixture {
-	t.Helper()
-	store := newCommitStore(t)
-	f := &expectFixture{t: t, store: store, paths: NewPaths(store.root)}
-	f.cfg = Config{Enabled: true, Diff: DiffLines, KeyPatterns: []string{`^(?P<key>[a-z]+)=(?P<value>.*)$`}}
-	writeExpectFile(t, filepath.Join(f.paths.BaselineDir, "a.txt"), "alpha=1\nbeta=2\nfree text\nalpha=3\n")
-	writeExpectFile(t, filepath.Join(f.paths.BaselineDir, "b.txt"), "gamma=4\n")
-
-	actions := make([]func(), 12)
-	for i := range actions {
-		actions[i] = f.agentArrives
-	}
-	f.seats = gateLoopSeats(t, actions)
-	f.seats.ProbeFn = func(seatengine.Table) (seatengine.LiveTable, error) {
-		if f.liveChair {
-			return seatengine.LiveTable{Chair: fakeChair{}}, nil
-		}
-		return seatengine.LiveTable{}, nil
-	}
-
-	f.deps = store.deps(f.paths)
-	f.deps.Config = func() (Config, error) { return f.cfg, nil }
-	f.deps.CommitsSince = func(string) ([]string, error) { return f.commits, nil }
-	f.deps.ExpectTable = func(listing string) (seatengine.Table, error) {
-		f.listingPaths = append(f.listingPaths, listing)
-		return seatengine.Table{Seats: []seatengine.Seat{{Outputs: []string{f.paths.Expected}}}}, nil
-	}
-	f.deps.Seats = f.seats
-	f.deps.Now = func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
-	return f
-}
-
-// writeExpectFile writes text to path, creating its directory.
-func writeExpectFile(t *testing.T, path, text string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// agentArrives is the scripted agent's action at each arrival: it reads the listing and writes agentFile.
-func (f *expectFixture) agentArrives() {
-	if listing, err := os.ReadFile(f.paths.Listing); err == nil {
-		f.listings = append(f.listings, string(listing))
-	}
-	if f.agentFile != "" {
-		writeExpectFile(f.t, f.paths.Expected, f.agentFile)
-	}
-}
-
-// seed records a scope record that counted the baseline at the store's code head, with change applied.
-// It writes the record through the records guard.
-func (f *expectFixture) seed(change func(*ScopeRecord)) {
-	f.t.Helper()
-	scope := ScopeRecord{
-		Scope:        ScopeFull,
-		RecordedAt:   "2026-01-01T00:00:00Z",
-		AwaitedAt:    "2026-01-01T00:00:00Z",
-		BaselineHead: f.store.codeHead,
-		Diff:         f.cfg.Diff,
-		KeyPatterns:  f.cfg.KeyPatterns,
-	}
-	if change != nil {
-		change(&scope)
-	}
-	err := WriteRecords(f.deps, func(recorded *ScopeRecord, _ *JudgedRecord) error {
-		*recorded = scope
-		return nil
-	})
-	if err != nil {
-		f.t.Fatal(err)
-	}
-}
-
-// call runs one DriftExpect pass with an expectation entry of two attempts.
-func (f *expectFixture) call() (shedengine.Outcome, shedengine.OutputPointer, error) {
-	entry := shuttleengine.GateEntry{Name: "expectation", Attempts: 2, Gate: NewExpectationGate(f.deps)}
-	return NewDriftExpect("Drift-Expect", Row{}, entry, f.deps).Call(context.Background())
-}
-
-// records reads the two records as the guard returns them.
-func (f *expectFixture) records() Records {
-	f.t.Helper()
-	records, err := ReadRecords(f.deps)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	return records
-}
-
-// commitsWith returns the store's commits that carry the trailer key.
-func (f *expectFixture) commitsWith(key string) []fakeRecordsCommit {
-	f.store.mu.Lock()
-	defer f.store.mu.Unlock()
-	var found []fakeRecordsCommit
-	for _, commit := range f.store.commits {
-		for _, trailer := range commit.trailers {
-			if trailer.Key == key {
-				found = append(found, commit)
-				break
-			}
-		}
-	}
-	return found
-}
-
 // trailerOf returns the value of the trailer key on commit, and whether it carries one.
 func trailerOf(commit fakeRecordsCommit, key string) (string, bool) {
 	for _, trailer := range commit.trailers {
@@ -169,11 +33,6 @@ func trailerOf(commit fakeRecordsCommit, key string) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-// agentTouched reports whether the seat runner was asked to probe, run or resume anything.
-func (f *expectFixture) agentTouched() bool {
-	return f.seats.Calls+f.seats.ProbeCalls+f.seats.ResumeCalls > 0
 }
 
 // requireExpectDone fails t unless the pass ended Done without an error.
@@ -208,11 +67,11 @@ func TestDriftExpect(t *testing.T) {
 			}, wantFound: true, wantUnsealed: true},
 			{name: "AlreadyUnsealedOverEditedRecords", prepare: func(f *expectFixture) {
 				f.seed(func(s *ScopeRecord) { s.Scope, s.Unsealed = ScopeOff, true })
-				writeExpectFile(f.t, f.paths.Scope, `{"scope":"off"}`)
+				writeFileString(f.t, f.paths.Scope, `{"scope":"off"}`)
 			}, wantFound: true, wantUnsealed: true},
 			{name: "AlreadySealed", prepare: func(f *expectFixture) {
 				f.seed(nil)
-				writeExpectFile(f.t, f.paths.Expected, validExpectation)
+				writeFileString(f.t, f.paths.Expected, validExpectation)
 				if err := SealExpectation(f.deps); err != nil {
 					f.t.Fatal(err)
 				}
@@ -404,7 +263,7 @@ func TestDriftExpect(t *testing.T) {
 				f := newExpectFixture(t)
 				f.agentFile = validExpectation
 				f.seed(func(s *ScopeRecord) { s.ExpectSession = tt.mark })
-				writeExpectFile(t, f.paths.Expected, tt.onDisk)
+				writeFileString(t, f.paths.Expected, tt.onDisk)
 
 				outcome, _, err := f.call()
 
@@ -493,14 +352,14 @@ func TestDriftExpect(t *testing.T) {
 			},
 			{
 				name:      "TheRecordsDifferFromTheirCommit",
-				prepare:   func(f *expectFixture) { writeExpectFile(f.t, f.paths.Scope, `{"scope":"full"}`) },
+				prepare:   func(f *expectFixture) { writeFileString(f.t, f.paths.Scope, `{"scope":"full"}`) },
 				prefix:    shedadapters.DecisionHaltPrefix,
 				fragments: []string{"lym drift amend <slug> --restore", "lym loom resume"},
 			},
 			{
 				name:      "TheRecordsDifferFromTheirCommitUnderScopeOff",
 				seed:      func(s *ScopeRecord) { s.Scope = ScopeOff },
-				prepare:   func(f *expectFixture) { writeExpectFile(f.t, f.paths.Scope, `{"scope":"off"}`) },
+				prepare:   func(f *expectFixture) { writeFileString(f.t, f.paths.Scope, `{"scope":"off"}`) },
 				prefix:    shedadapters.DecisionHaltPrefix,
 				fragments: []string{"lym drift amend <slug> --restore", "lym loom resume"},
 			},
@@ -544,7 +403,7 @@ func TestDriftExpect(t *testing.T) {
 		f := newExpectFixture(t)
 		f.agentFile = validExpectation
 		f.seed(nil)
-		writeExpectFile(t, f.paths.Expected, validExpectation)
+		writeFileString(t, f.paths.Expected, validExpectation)
 		run := f.seats.RunFn
 		f.seats.RunFn = func(seatengine.Table) (seatengine.Result, error) {
 			return seatengine.Result{}, errors.New("the spawn failed")
@@ -625,7 +484,7 @@ func TestDriftExpect(t *testing.T) {
 				f := newExpectFixture(t)
 				f.seed(nil)
 				if tt.onDisk != "" {
-					writeExpectFile(t, f.paths.Expected, tt.onDisk)
+					writeFileString(t, f.paths.Expected, tt.onDisk)
 				}
 
 				result, err := NewExpectationGate(f.deps)()

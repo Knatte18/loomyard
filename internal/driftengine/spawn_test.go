@@ -12,49 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// spawnFixture is a StartCapture request over temp directories with a recording fake child.
-type spawnFixture struct {
-	req    SpawnRequest
-	spawns []childSpawn
-	// ends counts the calls that ended the run's capture children.
-	ends int
-}
-
-// newSpawnFixture returns a fixture whose fake child is the test process, so its runproc record stays alive.
-// The onSpawn callback runs inside the seam and returns the child's exit channel.
-func newSpawnFixture(t *testing.T, onSpawn func(f *spawnFixture, spec childSpawn) (<-chan struct{}, error)) *spawnFixture {
-	t.Helper()
-	f := &spawnFixture{}
-	root := t.TempDir()
-	f.req = SpawnRequest{
-		Executable:       "lym",
-		AnchorDir:        root,
-		Paths:            NewPaths(root),
-		RunProcDir:       t.TempDir(),
-		Owner:            "slug",
-		WaitDir:          filepath.Join(root, "gate-waits"),
-		RecordWait:       5 * time.Second,
-		Poll:             time.Millisecond,
-		queueWaitBase:    time.Millisecond,
-		breakawayRefused: func(err error) bool { return strings.Contains(err.Error(), "refused") },
-		spawn: func(spec childSpawn) (spawnedChild, error) {
-			f.spawns = append(f.spawns, spec)
-			exited, err := onSpawn(f, spec)
-			return spawnedChild{pid: os.Getpid(), exited: exited}, err
-		},
-		end: func(int) error {
-			f.ends++
-			return nil
-		},
-	}
-	return f
-}
 
 // startCaptureBounded runs StartCapture and fails the test when it has not returned by a deadline.
 // No passing run nears that deadline.
@@ -77,24 +38,6 @@ func startCaptureBounded(t *testing.T, req SpawnRequest, exited chan struct{}) (
 		close(exited)
 		t.Fatalf("StartCapture() had not returned after 10s")
 		return 0, nil
-	}
-}
-
-// writeQueuedWait writes the wait record a child shows while it queues for a gate slot, and returns its path.
-func writeQueuedWait(t *testing.T, waitDir string) string {
-	t.Helper()
-	path, err := gateslot.WriteWait(waitDir, gateslot.Wait{Site: "drift capture", PID: os.Getpid(), Started: time.Now()})
-	if err != nil {
-		t.Errorf("WriteWait() = %v; want nil", err)
-	}
-	return path
-}
-
-// writeRunning writes the capture record a child writes after its precondition held.
-func writeRunning(t *testing.T, p Paths, pid int) {
-	t.Helper()
-	if err := WriteCapture(p, CaptureRecord{State: CaptureRunning, Pid: pid}); err != nil {
-		t.Errorf("WriteCapture() = %v; want nil", err)
 	}
 }
 

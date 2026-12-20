@@ -234,23 +234,21 @@ type incomingUpdate struct {
 func (u *updater) begin(c *connection, build string) (*incomingUpdate, string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.sched.draining() {
-		return nil, drainRefusal
-	}
-	if refusal := readUpdateRecord(u.opts.InstallDir).refusal(build); refusal != "" {
+	facts := updateBeginFacts{draining: u.sched.draining()}
+	// A draining farm is refused before the update record is read.
+	if refusal, _ := updateBeginRefusal(facts); refusal != "" {
 		return nil, refusal
 	}
-	if u.pending != nil {
+	facts.recordRefusal = readUpdateRecord(u.opts.InstallDir).refusal(build)
+	if p := u.pending; p != nil {
+		facts.pending, facts.installed, facts.shared, facts.pendingBuild = true, p.installed, p.shared, p.build
+	}
+	refusal, blocked := updateBeginRefusal(facts)
+	if blocked {
 		u.blocked = append(u.blocked, c)
-		switch {
-		case u.pending.installed:
-			return nil, fmt.Sprintf("the farm restarts as lym build %s, which its machine installed; "+
-				"way forward: this caller asks again at its next connection, once the farm has restarted", shortBuild(u.pending.build))
-		case u.pending.shared:
-			return nil, fmt.Sprintf("the farm takes lym build %s, which its machine shares; "+
-				"way forward: this caller asks again at its next connection, once that update has ended", shortBuild(u.pending.build))
-		}
-		return nil, takenFromAnother(u.pending.build)
+	}
+	if refusal != "" {
+		return nil, refusal
 	}
 	file, err := os.CreateTemp(u.opts.InstallDir, netdirs.FarmUpdatePrefix+"*")
 	if err != nil {

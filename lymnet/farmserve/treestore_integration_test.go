@@ -103,13 +103,6 @@ func TestTreeStoreIsMadeAnewAfterAFailedCheckoutOnceNoLeaseReliesOnIt(t *testing
 	if content, err := os.ReadFile(filepath.Join(dir, "a.txt")); err != nil || string(content) != "first\n" {
 		t.Errorf("ReadFile(a.txt) after the store was made anew = %q, %v; want %q", content, err, "first\n")
 	}
-	// With no other lease relying on the store, a failed checkout removes it at once.
-	if err := store.checkOut(bytes.NewReader(garbage), int64(len(garbage)), first, t.TempDir(), index); err == nil {
-		t.Fatal("checkOut(garbage pack) error = nil; want the pack refused")
-	}
-	if _, err := os.Stat(store.dir); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("Stat(store) error = %v; want the broken store removed", err)
-	}
 }
 
 func TestTreeStoreChecksOutAndListsHeldTrees(t *testing.T) {

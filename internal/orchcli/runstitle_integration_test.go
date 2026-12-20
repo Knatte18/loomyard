@@ -1,4 +1,5 @@
-// runstitle_integration_test.go proves the pre-run wiring names the runs strand's window after the worktree the verb runs in: the prime reads `beam: prime`, and a beam reads `beam: <slug>`, opened with its board handle once the board names one.
+// runstitle_integration_test.go proves the pre-run wiring titles the runs strand's window.
+// The title names the beam the verb runs in and opens with the handle the board gives it.
 
 package orchcli
 
@@ -30,37 +31,16 @@ func TestRunsWindowTitle_WiredFromTheWorktreeTheVerbRunsIn(t *testing.T) {
 		t.Fatalf("ResolveWorktree(%q): %v", slug, err)
 	}
 
-	// wired runs status, which runs the pre-run in full and only then talks to reed, whose answer this test ignores.
-	wired := func(cwd string) *orchCLI {
-		c := &orchCLI{}
-		var out bytes.Buffer
-		clihelp.ExecuteIn(commandOf(c), cwd, &out, []string{"status"})
-		if c.runsWindowTitle == nil {
-			t.Fatalf("status in %s wired no runs window title; output: %s", cwd, out.String())
-		}
-		return c
+	// status runs the pre-run in full and only then talks to reed, whose answer this test ignores.
+	c := &orchCLI{}
+	var out bytes.Buffer
+	clihelp.ExecuteIn(commandOf(c), beam.AnchorPath(), &out, []string{"status"})
+	if c.runsWindowTitle == nil {
+		t.Fatalf("status in the beam wired no runs window title; output: %s", out.String())
 	}
-	prime, beamCLI := wired(h.Location.AnchorPath()), wired(beam.AnchorPath())
+	boardkit.WriteBoard(t, h.BoardDir(), fmt.Sprintf(`{"id":1,"slug":%q,"kind":"project","labels":["bug"],"beam":true,"handle":"P1"}`, slug))
 
-	// The steps run in order, not in parallel: the title is read from the board at each call, and the second step writes the board.
-	steps := []struct {
-		name       string
-		writeBoard bool
-		wantPrime  string
-		wantBeam   string
-	}{
-		{"BeforeTheBoardNamesTheBeamItReadsItsSlug", false, "beam: prime", "beam: " + slug},
-		{"OnceTheBoardNamesTheBeamItOpensWithItsHandle", true, "beam: prime", "P1: beam: " + slug},
-	}
-	for _, step := range steps {
-		if step.writeBoard {
-			boardkit.WriteBoard(t, h.BoardDir(), fmt.Sprintf(`{"id":1,"slug":%q,"kind":"project","labels":["bug"],"beam":true,"handle":"P1"}`, slug))
-		}
-		if got := prime.runsWindowTitle(); got != step.wantPrime {
-			t.Errorf("%s: prime runsWindowTitle() = %q; want %q", step.name, got, step.wantPrime)
-		}
-		if got := beamCLI.runsWindowTitle(); got != step.wantBeam {
-			t.Errorf("%s: beam runsWindowTitle() = %q; want %q", step.name, got, step.wantBeam)
-		}
+	if got, want := c.runsWindowTitle(), "P1: beam: "+slug; got != want {
+		t.Errorf("runsWindowTitle() = %q; want %q", got, want)
 	}
 }

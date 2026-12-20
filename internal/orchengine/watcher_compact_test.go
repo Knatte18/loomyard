@@ -2,151 +2,18 @@ package orchengine
 
 import (
 	"os"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// newCompactEnv builds a watchEnv in compact mode whose soft threshold sits above the hard cap, so only the hard cap and a request fire.
-func newCompactEnv(t *testing.T) *watchEnv {
-	t.Helper()
-	e := newWatchEnv(t)
-	e.cfg.CycleMode = CycleCompact
-	e.cfg.SoftThresholdTokens = 5000
-	e.cfg.SoftIdleS = 60
-	e.s.autoCompact = map[string]shuttleengine.CompactionBoundary{}
-	e.w = e.newWatcher()
-	return e
-}
-
-func (e *watchEnv) compactFocus() string {
-	e.t.Helper()
-	focus, err := RenderCompactFocus(e.stDir)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	return focus
-}
-
-// finishNote writes the pending note and ends a turn, which ticks: the note gate passes and the next step is sent.
-func (e *watchEnv) finishNote() {
-	e.t.Helper()
-	e.writeHandoff()
-	e.endTurn("note")
-}
-
-// reachCompacting makes one over-threshold turn end and ticks until `/compact` is sent, through the note gate.
-func (e *watchEnv) reachCompacting() {
-	e.t.Helper()
-	e.injectHandoff()
-	e.finishNote()
-	if st := e.state(); st.Phase != PhaseCompacting {
-		e.t.Fatalf("phase = %s, want compacting", st.Phase)
-	}
-}
-
-// landBoundary makes the transcript of turn end "a" hold a compaction boundary at, with no turn end after it, and reads tokens through "a".
-func (e *watchEnv) landBoundary(at time.Time, tokens int) {
-	e.landBoundaryFollowedBy(at, tokens, 0)
-}
-
-// landBoundaryFollowedBy is landBoundary with turnEndsAfter turn ends after the boundary, "a" being the newest.
-func (e *watchEnv) landBoundaryFollowedBy(at time.Time, tokens, turnEndsAfter int) {
-	e.s.autoCompact["a"] = shuttleengine.CompactionBoundary{At: at, TurnEndsAfter: turnEndsAfter, ReadTurnEndAfter: turnEndsAfter > 0}
-	e.s.usage["a"] = tokens
-}
-
-func (e *watchEnv) assertCompactCalls(n int) {
-	e.t.Helper()
-	if got := e.s.count("compact:"); got != n {
-		e.t.Fatalf("compact calls = %d, want %d: %v", got, n, e.s.calls)
-	}
-}
-
-func TestCompact_PersistsCompactingBeforeTyping(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newCompactEnv(t)
-	var stateAtCompact State
-	e.injectHandoff()
-	e.s.onSend = func() {
-		if strings.HasPrefix(e.s.calls[len(e.s.calls)-1], "compact:") {
-			stateAtCompact = e.state()
-		}
-	}
-	e.finishNote()
-	if stateAtCompact.Phase != PhaseCompacting || stateAtCompact.Pending == nil || stateAtCompact.Pending.Command != commandCompact || stateAtCompact.Pending.ID != 0 {
-		t.Errorf("state when /compact was sent = %+v, want compacting with the compact pending and no id", stateAtCompact)
-	}
-	want := "compact:" + e.compactFocus()
-	if got := e.s.calls[len(e.s.calls)-1]; got != want {
-		t.Fatalf("last call = %q, want %q", got, want)
-	}
-	st := e.state()
-	if st.Phase != PhaseCompacting || st.Pending == nil || st.Pending.ID == 0 || st.CycleTrigger != TriggerHard || st.LastHandoff == "" {
-		t.Errorf("state = %+v", st)
-	}
-	if st.ReadingTurnEnd == nil || st.ReadingTurnEnd.Message != "a" {
-		t.Errorf("ReadingTurnEnd = %+v, want the turn end a", st.ReadingTurnEnd)
-	}
-}
-
-func TestCompact_RequestedCycleClearsRequestAndCompactsAfterNote(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	for _, slack := range []bool{false, true} {
-		name := "NoPresence"
-		if slack {
-			name = "PresenceSlack"
-		}
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			e := newCompactEnv(t)
-			if slack {
-				e.paths.SlackPresencePath = presenceFileIn(t, slackengine.PresenceSlack)
-				e.w = e.newWatcher()
-			}
-			e.s.usage["a"] = 10
-			e.s.events = []shuttleengine.Event{stop("a")}
-			requestedAt := e.clock.now
-			if err := RequestCycle(e.paths, CycleCompact, requestedAt); err != nil {
-				t.Fatal(err)
-			}
-			e.tick()
-			e.clock.advance(11 * time.Second)
-			e.tick()
-			e.assertCompactCalls(0)
-			if st := e.state(); st.Phase != PhaseHandoffRequested || st.CycleTrigger != TriggerRequested || st.CycleMode != CycleCompact || !st.CycleRequestedAt.Equal(requestedAt) {
-				t.Fatalf("state = %+v, want a requested compact note request", st)
-			}
-			if _, requested, _ := CycleRequested(e.paths); requested {
-				t.Error("cycle request was not cleared")
-			}
-			e.finishNote()
-			e.assertCompactCalls(1)
-			if !slack {
-				return
-			}
-			e.landBoundary(e.state().PhaseEnteredAt.Add(time.Second), 150)
-			e.tick() // boundary read: the plugins queued
-			e.tick() // the plugins typed, the pointer queued
-			e.endTurn("resumed")
-			if last := e.s.calls[len(e.s.calls)-1]; !strings.HasPrefix(last, "send:") || strings.Count(last, presenceLine) != 1 {
-				t.Errorf("last call = %q, want the resume pointer with the presence line once", last)
-			}
-		})
-	}
-}
-
 func TestCompact_RenderFailureAfterNoteChangesNothing(t *testing.T) {
 	tiergate.Require(t, 0)
-	e := newCompactEnv(t)
+	e := newWatchEnv(t).withCompaction()
 	e.injectHandoff()
 	if err := os.WriteFile(stencilstore.Path(e.stDir, compactStencilName), []byte("one\ntwo\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -179,7 +46,7 @@ func TestCompact_CompletesOnBoundaryAfterEntryAndIdle(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			e := newCompactEnv(t)
+			e := newWatchEnv(t).withCompaction()
 			e.reachCompacting()
 			if c.unconfirmed {
 				e.setOutcome(e.lastInjectID(), CreelOutcome{State: CreelUnconfirmed})
@@ -234,7 +101,7 @@ func TestCompact_BoundaryWithdrawsAStillQueuedCompact(t *testing.T) {
 	withdrawCall := "withdraw:" + fakeOrchStrandName
 	// compactingEnv reaches compacting with the fake creel leaving every inject queued, and returns the time a boundary after the phase entry takes.
 	compactingEnv := func(t *testing.T) (*watchEnv, time.Time) {
-		e := newCompactEnv(t)
+		e := newWatchEnv(t).withCompaction()
 		e.c.autoLand = false
 		e.reachCompacting()
 		return e, e.state().PhaseEnteredAt.Add(2 * time.Second)
@@ -415,7 +282,7 @@ func TestCompact_BoundaryWithdrawsAStillQueuedCompact(t *testing.T) {
 
 	t.Run("ACompactWithNoIdIsWithdrawnWhenTheJournalLookupFails", func(t *testing.T) {
 		t.Parallel()
-		e := newCompactEnv(t)
+		e := newWatchEnv(t).withCompaction()
 		e.c.autoLand = false
 		e.injectHandoff()
 		e.c.failNext("inject", errBoom)
@@ -477,7 +344,7 @@ func TestCompact_CompletionRemovesOnlyASatisfiedCompactRequest(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			e := newCompactEnv(t)
+			e := newWatchEnv(t).withCompaction()
 			e.injectHandoff()
 			request := func(at time.Time) {
 				if err := RequestCycle(e.paths, c.mode, at); err != nil {
@@ -508,71 +375,47 @@ func TestCompact_CompletionRemovesOnlyASatisfiedCompactRequest(t *testing.T) {
 	}
 }
 
-func TestCompact_CycleReloadsPluginsSkillsThenPointerNamingTheNote(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	e := newCompactEnv(t)
-	e.withSkills()
-	e.reachCompacting()
-	e.landBoundary(e.state().PhaseEnteredAt.Add(time.Second), 150)
-	e.tick() // boundary read: the plugins queued
-	if st := e.state(); st.Phase != PhaseResuming || st.ReloadStep != ReloadStepPlugins {
-		t.Fatalf("state = %+v", st)
-	} else if !st.RoleRereadOwed {
-		t.Errorf("RoleRereadOwed = false, want the compaction to owe the role reread until the pointer is read")
-	}
-	e.tick() // the plugins typed: the skills load queued
-	if st := e.state(); st.Phase != PhaseResuming || st.ReloadStep != ReloadStepSkills {
-		t.Fatalf("state = %+v, want the skills step after the plugins", st)
-	}
-	e.endTurn("skills loaded")
-	e.endTurn("resumed")
-	if st := e.state(); st.RoleRereadOwed {
-		t.Errorf("RoleRereadOwed = true, want it settled by the pointer's turn end")
-	}
-	e.assertReload("compact:", e.state().LastHandoff)
-	if role, err := os.ReadFile(e.paths.RolePath); err != nil || !strings.Contains(string(role), "Decision for <slug>:") {
-		t.Errorf("role file = %q, %v; want it rendered", role, err)
-	}
-	if st := e.state(); st.Phase != PhaseIdle {
-		t.Errorf("phase = %s, want idle", st.Phase)
-	}
-	e.assertCompactCalls(1)
-	e.tick()
-	if e.s.count(reloadPluginsCall) != 1 {
-		t.Errorf("the compaction's own boundary reloaded again: %v", e.s.calls)
-	}
-}
-
-// TestCompact_HookDeliveredPointerIsSkippedAndAStaleMarkIsTyped pins that the pointer the session-start hook delivered during a compact cycle is not typed, although the hook stamped its mark before the provider wrote the compaction boundary,
-// and that a mark older than the compaction baseline from before the cycle does not count as that delivery.
+// TestCompact_HookDeliveredPointerIsSkippedAndAStaleMarkIsTyped pins which session-start hook marks count as delivery.
+// A pointer the hook delivered during a compact cycle is not typed.
+// That holds although the hook stamped its mark before the provider wrote the compaction boundary.
+// A mark older than the compaction baseline from before the cycle does not count, in a compact or a clear cycle.
 func TestCompact_HookDeliveredPointerIsSkippedAndAStaleMarkIsTyped(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	tests := []struct {
-		name string
-		// markAt returns the time of the mark written before the boundary lands.
+		name  string
+		clear bool
+		// markAt returns the time of the mark written before the boundary lands or the clear is typed.
 		markAt    func(baseline, boundary time.Time) time.Time
 		wantTyped bool
 	}{
-		{"a mark stamped just before the boundary skips the pointer", func(_, boundary time.Time) time.Time {
+		{"a mark stamped just before the boundary skips the pointer", false, func(_, boundary time.Time) time.Time {
 			return boundary.Add(-30 * time.Millisecond)
 		}, false},
-		{"a mark older than the previous baseline types the pointer", func(baseline, _ time.Time) time.Time {
+		{"a mark older than the previous baseline types the pointer", false, func(baseline, _ time.Time) time.Time {
+			return baseline.Add(-time.Second)
+		}, true},
+		{"a mark older than the previous baseline types a clear cycle's pointer", true, func(baseline, _ time.Time) time.Time {
 			return baseline.Add(-time.Second)
 		}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			e := newCompactEnv(t)
+			e := newWatchEnv(t)
+			if !tt.clear {
+				e.withCompaction()
+			}
 			e.withSkills()
 			baseline := e.clock.now.Add(-time.Minute)
 			e.setState(func(st *State) { st.CompactionBaseline = baseline })
 			e.w = e.newWatcher()
-			e.reachCompacting()
+			if tt.clear {
+				e.reachClearing()
+			} else {
+				e.reachCompacting()
+			}
 			boundary := e.state().PhaseEnteredAt.Add(time.Second)
 			pointer, err := RenderResumePrompt(e.stDir, e.paths.RolePath, e.state().LastHandoff)
 			if err != nil {
@@ -581,8 +424,10 @@ func TestCompact_HookDeliveredPointerIsSkippedAndAStaleMarkIsTyped(t *testing.T)
 			if err := WriteResumeMark(e.paths, ResumeMark{At: tt.markAt(baseline, boundary), Text: pointer}); err != nil {
 				t.Fatal(err)
 			}
-			e.landBoundary(boundary, 150)
-			e.tick() // boundary read: the plugins queued
+			if !tt.clear {
+				e.landBoundary(boundary, 150)
+			}
+			e.tick() // the boundary or the typed clear read: the plugins queued
 			e.tick() // the plugins typed: the skills load queued
 			e.endTurn("skills loaded")
 			if tt.wantTyped {
@@ -610,17 +455,38 @@ func TestCompact_TimeoutReturnsToIdleAndHoldsAutomaticTriggers(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// A failed compaction holds an automatic trigger for orch.soft_idle_s (60s).
 	for _, c := range []struct {
 		name        string
 		unconfirmed bool
+		// soft makes the cycle a soft one, under a hard cap the readings stay below.
+		soft bool
+		// requested follows the timeout with a cycle request, which is not held.
+		requested bool
 	}{
-		{"a compact that was typed", false},
-		{"an unconfirmed compact", true},
+		{name: "a compact that was typed"},
+		{name: "an unconfirmed compact", unconfirmed: true},
+		{name: "a soft cycle holds the soft trigger", soft: true},
+		{name: "a requested cycle is not held", requested: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			e := newCompactEnv(t)
-			e.reachCompacting()
+			e := newWatchEnv(t).withCompaction()
+			// over is the reading that fires the row's trigger.
+			over := 2000
+			if c.soft {
+				e.cfg.SoftThresholdTokens, e.cfg.ThresholdTokens = 500, 5000
+				e.w = e.newWatcher()
+				over = 600
+				e.s.usage["a"] = over
+				e.s.events = []shuttleengine.Event{stop("a")}
+				e.tick()
+				e.clock.advance(61 * time.Second)
+				e.tick()
+				e.finishNote()
+			} else {
+				e.reachCompacting()
+			}
 			if c.unconfirmed {
 				e.setOutcome(e.lastInjectID(), CreelOutcome{State: CreelUnconfirmed})
 			}
@@ -628,8 +494,8 @@ func TestCompact_TimeoutReturnsToIdleAndHoldsAutomaticTriggers(t *testing.T) {
 			e.clock.advance(100 * time.Second)
 			e.tick()
 			st := e.state()
-			if st.Phase != PhaseIdle || st.LastAbortReason != "compaction timed out" {
-				t.Fatalf("state = %+v", st)
+			if st.Phase != PhaseIdle || st.LastAbortReason != "compaction timed out" || st.CycleCount != 0 {
+				t.Fatalf("state = %+v, want idle after the timeout with no cycle counted", st)
 			}
 			if !st.LastDeferral.Equal(e.clock.Now()) {
 				t.Errorf("LastDeferral = %v, want now %v", st.LastDeferral, e.clock.Now())
@@ -637,20 +503,29 @@ func TestCompact_TimeoutReturnsToIdleAndHoldsAutomaticTriggers(t *testing.T) {
 			if st.LastContextTokens != 1500 || !st.LastContextKnown {
 				t.Errorf("reading was not re-read: %d known=%v", st.LastContextTokens, st.LastContextKnown)
 			}
-			if st.CycleCount != 0 {
-				t.Errorf("a timed-out compaction counted as a cycle: %d", st.CycleCount)
-			}
 
-			// A hard trigger is held for orch.soft_idle_s (60s) after the failure.
-			e.s.usage["b"] = 2000
+			e.s.usage["b"] = over
+			if c.requested {
+				e.s.usage["b"] = 10
+				if err := RequestCycle(e.paths, CycleCompact, e.clock.now); err != nil {
+					t.Fatal(err)
+				}
+			}
 			e.s.events = append(e.s.events, stop("b"))
 			e.tick()
 			e.clock.advance(11 * time.Second)
 			e.tick()
-			if st := e.state(); st.Phase != PhaseIdle {
-				t.Fatalf("phase = %s, want the hard trigger held in idle", st.Phase)
+			if c.requested {
+				e.finishNote()
+				e.assertCompactCalls(2)
+				return
 			}
-			e.clock.advance(50 * time.Second)
+			e.clock.advance(19 * time.Second)
+			e.tick()
+			if st := e.state(); st.Phase != PhaseIdle {
+				t.Fatalf("phase = %s, want the trigger held in idle", st.Phase)
+			}
+			e.clock.advance(31 * time.Second)
 			e.tick()
 			if st := e.state(); st.Phase != PhaseHandoffRequested {
 				t.Fatalf("phase = %s, want a note request once the hold ended", st.Phase)
@@ -686,7 +561,7 @@ func TestCompact_UnfinishedCompactAbortsAndAQueuedClearRunsNext(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			e := newCompactEnv(t)
+			e := newWatchEnv(t).withCompaction()
 			e.reachCompacting()
 			e.tick() // the compact typed
 			e.clock.advance(60 * time.Second)
@@ -713,161 +588,36 @@ func TestCompact_UnfinishedCompactAbortsAndAQueuedClearRunsNext(t *testing.T) {
 	}
 }
 
-func TestCompact_TimeoutHoldsSoftTrigger(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newCompactEnv(t)
-	e.cfg.SoftThresholdTokens = 500
-	e.cfg.ThresholdTokens = 5000
-	e.w = e.newWatcher()
-	e.s.usage["a"] = 600
-	e.s.events = []shuttleengine.Event{stop("a")}
-	e.tick()
-	e.clock.advance(61 * time.Second)
-	e.tick()
-	e.finishNote()
-	e.assertCompactCalls(1)
-
-	e.clock.advance(100 * time.Second)
-	e.tick()
-	if st := e.state(); st.Phase != PhaseIdle || st.LastAbortReason != "compaction timed out" {
-		t.Fatalf("state = %+v", st)
-	}
-
-	e.s.usage["b"] = 600
-	e.s.events = append(e.s.events, stop("b"))
-	e.tick()
-	e.clock.advance(30 * time.Second)
-	e.tick()
-	if st := e.state(); st.Phase != PhaseIdle {
-		t.Fatalf("phase = %s, want the soft trigger held in idle", st.Phase)
-	}
-	e.clock.advance(31 * time.Second)
-	e.tick()
-	if st := e.state(); st.Phase != PhaseHandoffRequested {
-		t.Fatalf("phase = %s, want a note request once the hold ended", st.Phase)
-	}
-}
-
-func TestCompact_TimeoutDoesNotHoldRequestedCycle(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newCompactEnv(t)
-	e.reachCompacting()
-	e.clock.advance(100 * time.Second)
-	e.tick()
-	if e.state().Phase != PhaseIdle {
-		t.Fatalf("phase = %s, want idle", e.state().Phase)
-	}
-
-	e.s.usage["b"] = 10
-	e.s.events = append(e.s.events, stop("b"))
-	if err := RequestCycle(e.paths, CycleCompact, e.clock.now); err != nil {
-		t.Fatal(err)
-	}
-	e.tick()
-	e.clock.advance(11 * time.Second)
-	e.tick()
-	if st := e.state(); st.Phase != PhaseHandoffRequested {
-		t.Fatalf("phase = %s, want the request to start a note request despite the hold", st.Phase)
-	}
-	e.finishNote()
-	e.assertCompactCalls(2)
-}
-
-// TestCompact_RestartRetypesOnlyOnIdleWithNoBoundary pins that a restart in compacting reads the saved compact's outcome and sends nothing again.
-// The compact is sent once more only when its id was never saved and creel journaled none.
-func TestCompact_RestartRetypesOnlyOnIdleWithNoBoundary(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	cases := []struct {
-		name string
-		// arrange leaves the compact pending as the row says and scripts the journal.
-		arrange      func(e *watchEnv)
-		wantCompacts int
-	}{
-		{"a saved id is read and not sent again", func(e *watchEnv) {}, 1},
-		{"an id never saved and none journaled sends it once more", func(e *watchEnv) { e.forgetLastSend() }, 2},
-		{"an id never saved and one journaled adopts it", func(e *watchEnv) { e.c.sent = []CreelSent{e.forgetLastSend()} }, 1},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			e := newCompactEnv(t)
-			e.reachCompacting()
-			c.arrange(e)
-			e.w = e.newWatcher()
-			e.tick()
-			e.tick()
-			e.assertCompactCalls(c.wantCompacts)
-			if st := e.state(); st.Phase != PhaseCompacting || !st.PhaseInjected && st.Pending == nil {
-				t.Errorf("state = %+v", st)
-			}
-		})
-	}
-}
-
-func TestCompact_RestartWithBoundaryReadTypesNothing(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	cases := []struct {
-		name string
-		// turnEndsAfter is the number of turn ends after the boundary in the transcript.
-		turnEndsAfter int
-	}{
-		{"completes without retyping", 0},
-		{"completes on a boundary followed by a turn end", 2},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			e := newCompactEnv(t)
-			e.reachCompacting()
-			e.landBoundaryFollowedBy(e.state().PhaseEnteredAt.Add(time.Second), 150, c.turnEndsAfter)
-
-			e.w = e.newWatcher()
-			e.tick()
-			e.assertCompactCalls(1)
-			st := e.state()
-			if st.Phase != PhaseResuming || st.CycleCount != 1 || st.LastContextTokens != 150 {
-				t.Errorf("state = %+v, want the completed compaction", st)
-			}
-		})
-	}
-}
-
+// A turn end that says DEFER is no reply, so it defers nothing.
 func TestCompact_DeferTurnEndChangesNothing(t *testing.T) {
 	tiergate.Require(t, 0)
-	e := newCompactEnv(t)
-	e.s.usage["DEFER"] = 10
-	e.s.events = []shuttleengine.Event{stop("DEFER")}
-	e.tick()
-	e.clock.advance(11 * time.Second)
-	e.tick()
-	e.assertNoCalls()
-	if st := e.state(); st.Phase != PhaseIdle || !st.LastDeferral.IsZero() || st.LastAbortReason != "" {
-		t.Errorf("idle DEFER changed state: %+v", st)
-	}
-}
+	t.Parallel()
 
-func TestCompact_DeferTurnEndWhileCompactingChangesNothing(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newCompactEnv(t)
-	e.reachCompacting()
-	e.s.events = append(e.s.events, stop("DEFER"))
-	e.clock.advance(time.Second)
-	e.tick()
-	st := e.state()
-	if st.Phase != PhaseCompacting || !st.LastDeferral.IsZero() || st.LastAbortReason != "" {
-		t.Errorf("DEFER in compacting changed state: %+v", st)
+	for _, phase := range []Phase{PhaseIdle, PhaseCompacting} {
+		t.Run(string(phase), func(t *testing.T) {
+			t.Parallel()
+			e := newWatchEnv(t).withCompaction()
+			if phase == PhaseCompacting {
+				e.reachCompacting()
+			}
+			calls := len(e.s.calls)
+			e.s.usage["DEFER"] = 10
+			e.s.events = append(e.s.events, stop("DEFER"))
+			e.clock.advance(time.Second)
+			e.tick()
+			e.clock.advance(11 * time.Second)
+			e.tick()
+			if st := e.state(); st.Phase != phase || !st.LastDeferral.IsZero() || st.LastAbortReason != "" || len(e.s.calls) != calls {
+				t.Errorf("DEFER changed state: %+v, calls = %v", st, e.s.calls)
+			}
+		})
 	}
-	e.assertCompactCalls(1)
 }
 
 func TestCycleRequest_ModeFollowsRequestNotConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("clear request in compact config clears", func(t *testing.T) {
-		e := newCompactEnv(t)
+		e := newWatchEnv(t).withCompaction()
 		e.s.usage["a"] = 10
 		e.s.events = []shuttleengine.Event{stop("a")}
 		if err := RequestCycle(e.paths, CycleClear, e.clock.now); err != nil {
@@ -901,40 +651,12 @@ func TestCycleRequest_ModeFollowsRequestNotConfig(t *testing.T) {
 			t.Errorf("clear calls = %d, want 0", got)
 		}
 	})
-	t.Run("automatic trigger follows cycle_mode", func(t *testing.T) {
-		e := newWatchEnv(t)
-		e.injectHandoff()
-		if st := e.state(); st.CycleMode != CycleClear || !st.CycleRequestedAt.IsZero() {
-			t.Errorf("state = %+v, want clear mode and no request time", st)
-		}
-	})
-}
-
-func TestCompact_SoftCycleHonoursDefer(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newCompactEnv(t)
-	e.cfg.SoftThresholdTokens, e.cfg.ThresholdTokens = 500, 5000
-	e.w = e.newWatcher()
-	e.s.usage["a"] = 600
-	e.s.events = []shuttleengine.Event{stop("a")}
-	e.tick()
-	e.clock.advance(61 * time.Second)
-	e.tick()
-	if st := e.state(); st.Phase != PhaseHandoffRequested || st.CycleTrigger != TriggerSoft {
-		t.Fatalf("state = %+v, want a soft note request", st)
-	}
-	e.reply("defer")
-	e.tick()
-	if st := e.state(); st.Phase != PhaseIdle || st.LastAbortReason != "deferred" || st.LastDeferral.IsZero() {
-		t.Errorf("state = %+v, want idle after the deferral", st)
-	}
-	e.assertCompactCalls(0)
 }
 
 func TestCycleRequest_AbandonedWithinTimeoutOfRequest(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("note never written, timed from the note request's read", func(t *testing.T) {
-		e := newCompactEnv(t)
+		e := newWatchEnv(t).withCompaction()
 		e.s.usage["a"] = 10
 		if err := RequestCycle(e.paths, CycleCompact, e.clock.now); err != nil {
 			t.Fatal(err)
@@ -960,7 +682,7 @@ func TestCycleRequest_AbandonedWithinTimeoutOfRequest(t *testing.T) {
 		e.assertCompactCalls(0)
 	})
 	t.Run("hold never granted", func(t *testing.T) {
-		e := newCompactEnv(t)
+		e := newWatchEnv(t).withCompaction()
 		e.c.failNext("hold", errBoom)
 		e.c.failNext("hold", errBoom)
 		e.s.usage["a"] = 10
@@ -1147,20 +869,9 @@ func TestCycleRequest_MarkerChangedDuringStart(t *testing.T) {
 	}
 }
 
-// assertIdleWithHoldReleased fails unless the watcher stayed idle after taking its creel hold: the hold released and no note request or inject sent.
-func assertIdleWithHoldReleased(t *testing.T, e *watchEnv) {
-	t.Helper()
-	if st := e.state(); st.Phase != PhaseIdle {
-		t.Errorf("phase = %s, want idle", st.Phase)
-	}
-	if e.c.count("release:") != 1 || len(e.c.posts) != 0 {
-		t.Errorf("releases = %d note requests = %d, want the hold released and no note requested", e.c.count("release:"), len(e.c.posts))
-	}
-}
-
 func TestCycleRequest_RestartedWatcherMeasuresFromTheRecordedReadTime(t *testing.T) {
 	tiergate.Require(t, 0)
-	e := newCompactEnv(t)
+	e := newWatchEnv(t).withCompaction()
 	e.s.usage["a"] = 10
 	e.s.events = []shuttleengine.Event{stop("a")}
 	if err := RequestCycle(e.paths, CycleCompact, e.clock.now); err != nil {

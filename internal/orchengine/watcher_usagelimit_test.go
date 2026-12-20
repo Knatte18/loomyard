@@ -81,19 +81,6 @@ func TestWatcher_UsageLimitHoldsTheOrchAndWakesItAfterTheReset(t *testing.T) {
 	}
 }
 
-// limitedWatchEnv returns an env whose orch has just stopped on a usage limit stating resetsAt, with the limit read at the returned time.
-func limitedWatchEnv(t *testing.T, resetsAt func(readAt time.Time) time.Time) (*watchEnv, time.Time) {
-	t.Helper()
-	e := newWatchEnv(t)
-	e.tick()
-	readAt := e.clock.now
-	e.s.usage["limited"] = 2000
-	e.s.limits = map[string]shuttleengine.UsageLimit{"limited": {Limited: true, ResetsAt: resetsAt(readAt)}}
-	e.s.events = append(e.s.events, stop("limited"))
-	e.tick()
-	return e, readAt
-}
-
 func TestWatcher_UsageLimitSurvivesAFailedSaveOfTheTickThatReadIt(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -118,7 +105,11 @@ func TestWatcher_UsageLimitSurvivesAFailedSaveOfTheTickThatReadIt(t *testing.T) 
 func TestWatcher_UsageLimitReadAfterItsResetWakesTheOrchAtOnce(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	e, readAt := limitedWatchEnv(t, func(readAt time.Time) time.Time { return readAt.Add(-time.Hour) })
+	e := newWatchEnv(t)
+	// A tick does not advance the clock, so the limit is read at this time.
+	readAt := e.clock.now
+	e.s.limits = map[string]shuttleengine.UsageLimit{"limited": {Limited: true, ResetsAt: readAt.Add(-time.Hour)}}
+	e.stoppedAtUsageLimit()
 	e.tick()
 	if got := e.s.count("send:"); got != 1 {
 		t.Fatalf("sends = %v; want one wake line without waiting out a retry interval", e.s.calls)
@@ -131,10 +122,10 @@ func TestWatcher_UsageLimitReadAfterItsResetWakesTheOrchAtOnce(t *testing.T) {
 func TestWatcher_UsageLimitWakeFailuresRetryTheWake(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	noReset := func(time.Time) time.Time { return time.Time{} }
 	t.Run("WakeLineThatDoesNotRender", func(t *testing.T) {
 		t.Parallel()
-		e, readAt := limitedWatchEnv(t, noReset)
+		e := newWatchEnv(t).stoppedAtUsageLimit()
+		readAt := e.clock.now
 		stencilkit.Remove(t, e.stDir, usageLimitWakeStencil)
 		e.clock.now = readAt.Add(usageLimitRetry)
 		e.tick()
@@ -147,7 +138,8 @@ func TestWatcher_UsageLimitWakeFailuresRetryTheWake(t *testing.T) {
 	})
 	t.Run("CreelInjectThatFails", func(t *testing.T) {
 		t.Parallel()
-		e, readAt := limitedWatchEnv(t, noReset)
+		e := newWatchEnv(t).stoppedAtUsageLimit()
+		readAt := e.clock.now
 		e.clock.now = readAt.Add(usageLimitRetry)
 		e.c.failNext("inject", errors.New("creel is down"))
 		e.tick()

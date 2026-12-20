@@ -20,7 +20,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/battencli"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
-	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
@@ -31,58 +30,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// commitAnchorMarker commits a .lym-anchor holding anchor, in the pair's records worktree.
-// It also commits an empty file under the anchor directory unless anchor starts with `..`.
-func commitAnchorMarker(t *testing.T, h *hubforge.Hub, slug, anchor string) {
-	t.Helper()
-
-	root := h.PairRecordsSibling(slug)
-	if err := os.WriteFile(filepath.Join(root, lymcwd.AnchorFileName), []byte(anchor+"\n"), 0o644); err != nil {
-		t.Fatalf("write the marker of %s: %v", slug, err)
-	}
-	if !strings.HasPrefix(anchor, "..") {
-		moved := filepath.Join(root, anchor)
-		if err := os.MkdirAll(moved, 0o755); err != nil {
-			t.Fatalf("mkdir %s: %v", moved, err)
-		}
-		if err := os.WriteFile(filepath.Join(moved, ".keep"), nil, 0o644); err != nil {
-			t.Fatalf("write the placeholder of %s: %v", slug, err)
-		}
-	}
-	gitkit.Git(t, root, "add", "-A")
-	gitkit.Git(t, root, "commit", "-m", "anchor "+slug+" at "+anchor)
-}
-
-// seedBattenRun gives slug a batten seed and status under the prime, so a pass reads it as a run of the prime's.
-func seedBattenRun(t *testing.T, prime *lymcwd.Location, slug string) {
-	t.Helper()
-
-	for path, content := range map[string]string{
-		shedrun.SeedFile(prime, slug):   `{"recipe":"batten","driver":"go"}`,
-		shedrun.StatusFile(prime, slug): `{}`,
-	} {
-		writeTextFile(t, path, content)
-	}
-}
-
-// writeTextFile writes content at path, making the directories above it.
-func writeTextFile(t *testing.T, path, content string) {
-	t.Helper()
-
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write %s: %v", path, err)
-	}
-}
-
-// dobbyRunFixture is one run of the shared hub: its batten status, and whether it has a pair of its own.
-type dobbyRunFixture struct {
-	status string
-	pair   bool
-}
 
 // TestDobbyRuns_ReadsEveryRunOfOneHubAndTheRelaysRunState drives dobby's run reads over one hub copy.
 // Its cases share the hub and its marker state, so they run in sequence.

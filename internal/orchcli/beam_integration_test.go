@@ -1,8 +1,11 @@
-// beam_integration_test.go proves an orch can run in a beam over one hub: a marked beam pair's orch paths lie under its own anchor, its reed geometry names the orch strand under the beam's slug, and HubOrchs lists it while skipping a pair not yet wired.
+// beam_integration_test.go drives an orch up and down in a beam over one hub.
+// It also covers the refusals of the worktrees and config that run none.
+// HubOrchs lists a wired beam and skips a pair not yet wired.
 
 package orchcli
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,53 +13,168 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/hubreconcile"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/orchengine"
+	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/statuspane"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
+	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// TestOrchInBeam runs its rows as steps over one hub, which holds the beam "b" and a task pair.
+// The permission-mode row goes last, since it writes orch.yaml into the Bolt checkout, the prime's tracked config.
+// It calls t.Parallel as a whole and no row does, since the rows share the one hub.
 func TestOrchInBeam(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	const slug = "b"
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	hubforge.AddPair(t, h, "orch-task")
 	hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{SkipPush: true})
 	if marked, err := fabricengine.MarkBeam(fabricengine.NewMutations(h.Location.HubPath), h.Location, slug); err != nil || !marked {
 		t.Fatalf("MarkBeam(%q) = (%v, %v); want (true, nil)", slug, marked, err)
 	}
-	beam, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
-	if err != nil {
-		t.Fatalf("ResolveWorktree(%q): %v", slug, err)
-	}
+	primeOrchDir := filepath.Join(h.Location.AnchorPath(), lymdirs.DotLymDirName, orchDirName)
 
-	paths := orchPaths(beam)
-	anchor := beam.AnchorPath()
-	if want := filepath.Join(anchor, lymdirs.DotLymDirName, orchDirName); paths.Dir != want {
-		t.Errorf("orch dir of the beam = %q; want %q", paths.Dir, want)
-	}
-	primeAnchor := h.Location.AnchorPath()
-	for _, got := range []string{paths.Dir, paths.StatePath} {
-		if strings.HasPrefix(got, primeAnchor+string(filepath.Separator)) && !strings.HasPrefix(got, anchor+string(filepath.Separator)) {
-			t.Errorf("beam orch path %q lies under the prime's anchor %q", got, primeAnchor)
+	upAndDown := func(t *testing.T) {
+		beam, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
+		if err != nil {
+			t.Fatalf("ResolveWorktree(%q): %v", slug, err)
+		}
+		c := &orchCLI{}
+		if err := wireCLI(c, beam); err != nil {
+			t.Fatalf("wireCLI(beam): %v", err)
+		}
+		// Every seam that starts a process or reaches reed's tmux server is a fake; the rest stays wired to the hub.
+		// The copied hub holds no stencils, so the launch prompt reads a seeded set.
+		c.stencilsDir = stencilkit.Seed(t)
+		strands := &fakeStrands{}
+		creel := &fakeCreel{}
+		c.strands = strands
+		c.starter = &fakeStarter{guid: "new-guid", sessionID: "minted-id"}
+		c.newCreel = func() (orchengine.Creel, error) { return creel, nil }
+		c.reedUp = func() error { return nil }
+		c.spawnWatcher = func() error { return nil }
+		c.executable = func() (string, error) { return "/fixed/lym", nil }
+		c.currentBuild = func() (statuspane.BuildIdentity, error) {
+			return statuspane.BuildIdentity{Path: "/fixed/lym", Size: 1, ModTime: 2}, nil
+		}
+		c.startDobby = func() (dobbyengine.StartEntry, error) {
+			return dobbyengine.StartEntry{Outcome: dobbyengine.OutcomeStarted}, nil
+		}
+		c.cfg.RemoteControl = false
+
+		up, err := c.beamUp(BeamUpOptions{})
+
+		if err != nil {
+			t.Fatalf("beamUp() error = %v; report = %+v", err, up)
+		}
+		if up.Worktree != slug || up.Dobby != dobbyengine.OutcomeStarted || up.Action != "relaunched" || up.Strand != "new-guid" || up.PromptSource != orchengine.SourceFresh {
+			t.Errorf("beamUp() report = %+v; want %q relaunched fresh as new-guid with its dobby started", up, slug)
+		}
+		geom, err := hubgeom.ReedGeometry(beam)
+		if err != nil {
+			t.Fatalf("ReedGeometry(%q): %v", slug, err)
+		}
+		orchName := hubforge.TestShortname + ":" + slug + ":orch"
+		if got, err := agentname.Format(geom.NameShortname, geom.NameSlug, agentname.RoleOrch); err != nil || got != orchName {
+			t.Errorf("orch strand name in the beam = %q, %v; want %q", got, err, orchName)
+		}
+		stateDir := filepath.Join(beam.AnchorPath(), lymdirs.DotLymDirName, orchDirName)
+		if c.paths.Dir != stateDir {
+			t.Errorf("orch dir of the beam = %q; want %q", c.paths.Dir, stateDir)
+		}
+		st, err := orchengine.LoadState(orchPaths(beam))
+		if err != nil {
+			t.Fatalf("LoadState(beam): %v", err)
+		}
+		if st.Strand != "new-guid" || st.SessionID != "minted-id" || st.Phase != orchengine.PhaseIdle {
+			t.Errorf("saved state = %+v; want idle on new-guid with session minted-id", st)
+		}
+		orchs, err := HubOrchs(h.Location)
+		if err != nil {
+			t.Fatalf("HubOrchs() error = %v", err)
+		}
+		var listed []string
+		for _, orch := range orchs {
+			listed = append(listed, orch.WorktreeName)
+		}
+		if want := []string{h.Location.WorktreeName, slug}; !slices.Equal(listed, want) {
+			t.Errorf("HubOrchs() = %v; want %v", listed, want)
+		}
+
+		strands.strands = []reedengine.StrandStatus{{GUID: "new-guid", Name: orchName, Live: true}}
+		down, err := c.beamDown()
+
+		if want := (BeamDownReport{Worktree: slug, OrchRemoved: true, Strand: "new-guid"}); err != nil || down != want {
+			t.Errorf("beamDown() = %+v, %v; want %+v", down, err, want)
+		}
+		if !slices.Equal(strands.removed, []string{"new-guid"}) {
+			t.Errorf("removed strands = %v; want the orch strand", strands.removed)
+		}
+		if _, err := os.Stat(primeOrchDir); err == nil {
+			t.Error(".lym/orch was created under the prime; the beam's orch keeps its own")
 		}
 	}
 
-	geom, err := hubgeom.ReedGeometry(beam)
-	if err != nil {
-		t.Fatalf("ReedGeometry(%q): %v", slug, err)
+	// refused asserts that BeamUp and status refuse cwd by the prime-or-beam rule.
+	refused := func(cwd string) func(t *testing.T) {
+		return func(t *testing.T) {
+			location, err := lymcwd.Resolve(cwd)
+			if err != nil {
+				t.Fatalf("resolve %s: %v", cwd, err)
+			}
+			_, err = BeamUp(location, BeamUpOptions{Prepare: true})
+			if err == nil || !strings.Contains(err.Error(), "lym orch runs from the hub's prime worktree or a beam") {
+				t.Errorf("BeamUp from %s = %v; want the prime-or-beam refusal", cwd, err)
+			}
+			refusalCase(t, cwd, "status")
+		}
 	}
-	got, err := agentname.Format(geom.NameShortname, geom.NameSlug, agentname.RoleOrch)
-	if err != nil {
-		t.Fatalf("Format the orch strand name: %v", err)
+
+	permissionMode := func(t *testing.T) {
+		hubforge.SeedBoltConfig(t, h, map[string]string{"orch": "permission_mode: prompt\n"})
+		// No orch verb reconciles the hub's config, so none writes the build stamp.
+		stampPath := hubreconcile.Geometry{BoardDir: h.BoardDir()}.StampPath()
+		if err := os.Remove(stampPath); err != nil && !os.IsNotExist(err) {
+			t.Fatalf("remove stamp: %v", err)
+		}
+
+		var out bytes.Buffer
+		code := clihelp.ExecuteIn(Command(), h.Location.AnchorPath(), &out, []string{"status"})
+
+		if code != 1 || !strings.Contains(out.String(), "set orch.permission_mode to bypass or remove the key") {
+			t.Errorf("status = exit %d, %q; want exit 1 naming the fix", code, out.String())
+		}
+		if _, err := os.Stat(primeOrchDir); err == nil {
+			t.Error(".lym/orch was created under the prime; the refusal must land first")
+		}
+		if _, err := os.Stat(stampPath); err == nil {
+			t.Error("status wrote the build stamp; no orch verb reconciles")
+		}
 	}
-	if want := hubforge.TestShortname + ":" + slug + ":orch"; got != want {
-		t.Errorf("orch strand name in the beam = %q; want %q", got, want)
+
+	tests := []struct {
+		name string
+		run  func(t *testing.T)
+	}{
+		{"ABeamsOrchComesUpAndGoesDown", upAndDown},
+		{"ATaskPairIsRefused", refused(h.PairCodeWorktree("orch-task"))},
+		{"ThePrimesRecordsSiblingIsRefused", refused(h.PrimeRecords())},
+		{"ANonBypassPermissionModeIsRefusedNamingTheFix", permissionMode},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, tt.run)
 	}
 }
 

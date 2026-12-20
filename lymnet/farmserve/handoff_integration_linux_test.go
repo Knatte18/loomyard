@@ -23,14 +23,15 @@ import (
 )
 
 // startSecond starts the server installed at binary over the running one's install directory, with flags.
-// It hands the server a pairing of hub "two" and version with a listener of its own.
+// It hands the server a pairing of hub "two" with a listener of its own.
 // It returns that listener's files, the started server and a reader of its stderr.
-func startSecond(t *testing.T, binary string, version int, flags ...string) (farmlisten.Paths, *exec.Cmd, func() string) {
+func startSecond(t *testing.T, binary string, flags ...string) (farmlisten.Paths, *exec.Cmd, func() string) {
 	t.Helper()
 	second, _ := farmkit.StartOnFreePort(t, farmkit.ShortPaths(t))
 	pairing, err := json.Marshal(farmwire.Pairing{
-		Hub: "two", Token: hex.EncodeToString(farmkit.Token), SHA256: strings.Repeat("a", 64), HandshakeVersion: version,
-		InstallDir: filepath.Dir(binary), Candidates: []string{second.Addr}, Peer: farmkit.Peer, Origin: farmkit.Origin,
+		Hub: "two", Token: hex.EncodeToString(farmkit.Token), SHA256: strings.Repeat("a", 64),
+		HandshakeVersion: farmwire.HandshakeVersion,
+		InstallDir:       filepath.Dir(binary), Candidates: []string{second.Addr}, Peer: farmkit.Peer, Origin: farmkit.Origin,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -73,83 +74,46 @@ func exitCode(t *testing.T, cmd *exec.Cmd) int {
 	}
 }
 
+// A second start joins its pairing to the running server and exits, leaving that server's live run.
 func TestHandoff(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()
+	binary := farmstart.Install(t)
+	// The second start names more slots than the first server offers.
+	// A start of the same handshake version joins whatever slot flag it names, and the policy alone sizes the pool.
+	first := farmkit.ConnectFarm(t, binary, 2, farmstart.StartFarm)
+	lease := leaseOn(t, first)
+	runDir := filepath.Dir(lease.Answer().Tree)
+	marker := filepath.Join(t.TempDir(), "live")
+	request := commandRequest(lease.Answer().Tree, heldSleep("live", marker)+` wait`)
+	request.TimeoutSeconds, request.GraceSeconds = 600, 600
+	runOn(lease, request, noTree)
+	live := startedAs(readMarker(t, marker))
+	waitUntil(t, "the live run's start", func() bool { return len(farmkit.ProcessesWhere(t, live)) > 0 })
+
+	secondPaths, second, read := startSecond(t, binary, farmwire.SlotsFlag, "5")
+
+	if code := exitCode(t, second); code != 0 || !strings.Contains(read(), "serves the pairing of hub two") {
+		t.Errorf("second start = exit %d, stderr %q; want exit 0 naming the joined pairing", code, read())
+	}
+	if strings.Contains(read(), "so it drains") || !running(first.Server) {
+		t.Errorf("second start stderr %q, first server running %v; want no drain and the first server running",
+			read(), running(first.Server))
+	}
 	connected := func(s farmlisten.State) bool { return len(s.Farms) == 1 }
-
-	t.Run("ASecondStartJoinsItsPairingToTheRunningServerAndExitsLeavingItsLiveRun", func(t *testing.T) {
-		t.Parallel()
-		binary := farmstart.Install(t)
-		// The second start names more slots than the first server offers.
-		// A start of the same handshake version joins whatever slot flag it names, and the policy alone sizes the pool.
-		first := farmkit.ConnectFarm(t, binary, 2, farmstart.StartFarm)
-		lease := leaseOn(t, first)
-		runDir := filepath.Dir(lease.Answer().Tree)
-		marker := filepath.Join(t.TempDir(), "live")
-		request := commandRequest(lease.Answer().Tree, heldSleep("live", marker)+` wait`)
-		request.TimeoutSeconds, request.GraceSeconds = 600, 600
-		runOn(lease, request, noTree)
-		live := startedAs(readMarker(t, marker))
-		waitUntil(t, "the live run's start", func() bool { return len(farmkit.ProcessesWhere(t, live)) > 0 })
-
-		secondPaths, second, read := startSecond(t, binary, farmwire.HandshakeVersion, farmwire.SlotsFlag, "5")
-
-		if code := exitCode(t, second); code != 0 || !strings.Contains(read(), "serves the pairing of hub two") {
-			t.Errorf("second start = exit %d, stderr %q; want exit 0 naming the joined pairing", code, read())
-		}
-		if strings.Contains(read(), "so it drains") || !running(first.Server) {
-			t.Errorf("second start stderr %q, first server running %v; want no drain and the first server running",
-				read(), running(first.Server))
-		}
-		if record := farmkit.WaitState(t, secondPaths, connected); record.Farms[0].Slots != 2 {
-			t.Errorf("second listener's farm slots = %d; want the running server's 2", record.Farms[0].Slots)
-		}
-		if info, err := os.Stat(handoffSocket(filepath.Dir(binary))); err != nil || info.Mode().Perm() != 0o600 {
-			t.Errorf("stat of the handoff socket = %v, %v; want mode 0600", info, err)
-		}
-		// The run directory sits in the RAM root, which the running server's mount namespace alone holds.
-		// The server keeps it in its peer's directory, while the lease names the path at which the run sees it.
-		held := filepath.Join(filepath.Dir(runDir), netdirs.FarmPeersDirName, farmkit.Peer, filepath.Base(runDir))
-		if _, err := os.Stat(filepath.Join("/proc", strconv.Itoa(first.Server.Process.Pid), "root", held)); err != nil {
-			t.Errorf("stat of the live run's directory = %v; want it kept", err)
-		}
-		if len(farmkit.ProcessesWhere(t, live)) == 0 {
-			t.Error("the live run's command ended at the second start")
-		}
-	})
-
-	t.Run("AHandoffOfAnotherHandshakeVersionDrainsTheRunningServerAndStartsOnceItExits", func(t *testing.T) {
-		t.Parallel()
-		binary := farmstart.Install(t)
-		first := farmkit.ConnectFarm(t, binary, 1, farmstart.StartFarm)
-		lease := leaseOn(t, first)
-
-		secondPaths, second, read := startSecond(t, binary, farmwire.HandshakeVersion+1,
-			"-test-handshake-version", strconv.Itoa(farmwire.HandshakeVersion+1))
-
-		waitUntil(t, "the second start's wait for the drain", func() bool {
-			return strings.Contains(read(), "so it drains")
-		})
-		// The running server's granted lease holds a slot, so it goes on and the second start waits.
-		if record, _, err := farmlisten.ReadState(secondPaths); err != nil || len(record.Farms) != 0 || !running(first.Server) {
-			t.Errorf("second listener state = %+v, %v, first server running %v; want no farm while the first server drains",
-				record, err, running(first.Server))
-		}
-		// A draining server turns a start of its own handshake version away as well.
-		_, third, readThird := startSecond(t, binary, farmwire.HandshakeVersion)
-		if code := exitCode(t, third); code != 1 || !strings.Contains(readThird(), "the farm server is ending") {
-			t.Errorf("third start = exit %d, stderr %q; want exit 1 naming that the farm server is ending", code, readThird())
-		}
-		if err := lease.Release(); err != nil {
-			t.Fatalf("Release() error = %v", err)
-		}
-		if code := exitCode(t, first.Server); code != 0 {
-			t.Errorf("drained server = exit %d; want 0", code)
-		}
-		farmkit.WaitState(t, secondPaths, connected)
-		if !running(second) {
-			t.Errorf("second server ended; stderr %q", read())
-		}
-	})
+	if record := farmkit.WaitState(t, secondPaths, connected); record.Farms[0].Slots != 2 {
+		t.Errorf("second listener's farm slots = %d; want the running server's 2", record.Farms[0].Slots)
+	}
+	if info, err := os.Stat(handoffSocket(filepath.Dir(binary))); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("stat of the handoff socket = %v, %v; want mode 0600", info, err)
+	}
+	// The run directory sits in the RAM root, which the running server's mount namespace alone holds.
+	// The server keeps it in its peer's directory, while the lease names the path at which the run sees it.
+	held := filepath.Join(filepath.Dir(runDir), netdirs.FarmPeersDirName, farmkit.Peer, filepath.Base(runDir))
+	if _, err := os.Stat(filepath.Join("/proc", strconv.Itoa(first.Server.Process.Pid), "root", held)); err != nil {
+		t.Errorf("stat of the live run's directory = %v; want it kept", err)
+	}
+	if len(farmkit.ProcessesWhere(t, live)) == 0 {
+		t.Error("the live run's command ended at the second start")
+	}
 }

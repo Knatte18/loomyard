@@ -110,12 +110,7 @@ func dobbyStatus(prime *lymcwd.Location, now time.Time, buildListing bool) (stat
 		return statusResult{MachineRefused: machineRefused}, fmt.Errorf("lym beam status: locate the pause record: %w", err)
 	}
 	cells := battencli.NewDobbyRunCells(prime, pause.RecordPath)
-	worktrees := []string{prime.WorktreeName}
-	for _, beam := range beams {
-		if !beam.RootDriven {
-			worktrees = append(worktrees, beam.Slug)
-		}
-	}
+	worktrees := statusWorktrees(statusFacts{prime: prime.WorktreeName, beams: beams})
 	result := statusResult{Dobbies: make([]statusEntry, 0, len(worktrees)), MachineRefused: machineRefused}
 	var failures []error
 	for _, worktree := range worktrees {

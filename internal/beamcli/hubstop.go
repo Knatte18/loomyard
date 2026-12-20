@@ -201,18 +201,18 @@ func hubStopWorktrees(prime *lymcwd.Location) (beams, tasks []*lymcwd.Location, 
 			unreadable = append(unreadable, fmt.Errorf("read the _lym junction of %s: %w", pair.WorktreeName, err))
 			continue
 		}
-		if !wired {
-			// No _lym link means no origin record to read through; the pair is not a beam in the hub's orch list.
-			tasks = append(tasks, pair)
-			continue
+		facts := taskPairFacts{junctionWired: wired}
+		// No _lym link means no origin record to read through; such a pair is not a beam in the hub's orch list.
+		if wired {
+			origin, found, err := fabricengine.ReadOrigin(pair)
+			if err != nil {
+				logger.Warn("beam: the hub stop skips a pair whose origin record cannot be read", "worktree", pair.WorktreeName, "error", err)
+				unreadable = append(unreadable, fmt.Errorf("read the origin record of %s: %w", pair.WorktreeName, err))
+				continue
+			}
+			facts.recordFound, facts.beamMark = found, origin.Beam
 		}
-		origin, found, err := fabricengine.ReadOrigin(pair)
-		if err != nil {
-			logger.Warn("beam: the hub stop skips a pair whose origin record cannot be read", "worktree", pair.WorktreeName, "error", err)
-			unreadable = append(unreadable, fmt.Errorf("read the origin record of %s: %w", pair.WorktreeName, err))
-			continue
-		}
-		if !found || !origin.Beam {
+		if isTaskPair(facts) {
 			tasks = append(tasks, pair)
 		}
 	}

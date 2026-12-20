@@ -162,7 +162,7 @@ func TestDriftAwait(t *testing.T) {
 				if err != nil || !found || commit.Value != digest {
 					t.Errorf("%s commit = %+v, %v, %v; want one carrying the digest %q", BaselineTrailerKey, commit, found, err, digest)
 				}
-				requireRecordsCommits(t, f, 1)
+				requireRecordsCommits(t, f.store, 0, 1)
 			},
 		},
 		{

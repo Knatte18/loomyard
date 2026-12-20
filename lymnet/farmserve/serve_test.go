@@ -1,10 +1,9 @@
-// serve_test.go covers the serve mode's lock, pairing store, dial loop and slot count.
+// serve_test.go covers the serve mode's flows with a hub, its lock, pairing store, dial loop and slot count.
 // Its callers answer over in-memory pipes.
 
-package farmserve_test
+package farmserve
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -24,225 +23,332 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/lymnet/farmserve"
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/internal/filelock"
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
+	"github.com/Knatte18/lymnet/testkit/netkit"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
 
-var (
-	tokenOne   = bytes.Repeat([]byte{1}, 32)
-	tokenTwo   = bytes.Repeat([]byte{2}, 32)
-	otherToken = bytes.Repeat([]byte{9}, 32)
-)
-
-// pairingJSON renders a pairing of hub from the kit's peer and origin as a start hands it over.
-func pairingJSON(t *testing.T, hub string, token []byte, version int, candidates ...string) io.Reader {
-	t.Helper()
-	return pairingJSONFromPeer(t, farmkit.Peer, hub, token, version, candidates...)
+// hubSession is a hub's end of one connection to a server, past the server's Hello.
+type hubSession struct {
+	conn  *farmwire.Conn
+	hello farmwire.Hello
+	// frames yields every later frame of the server and closes once the connection ends.
+	frames <-chan farmwire.Frame
 }
 
-// pairingJSONFromPeer renders a pairing of hub from peer and the kit's origin as a start hands it over.
-func pairingJSONFromPeer(t *testing.T, peer, hub string, token []byte, version int, candidates ...string) io.Reader {
-	t.Helper()
-	data, err := json.Marshal(farmwire.Pairing{
-		Hub: hub, Token: hex.EncodeToString(token), SHA256: strings.Repeat("a", 64), HandshakeVersion: version,
-		InstallDir: "/var/lib/lymfarm", Candidates: candidates, Peer: peer, Origin: farmkit.Origin,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return bytes.NewReader(data)
-}
-
-// answer is what a dial yields: nil refuses it.
-type answer func(callerEnd net.Conn)
-
-// pipeDial returns a dial function that answers the dials of each address with that address's answers in order.
-// It refuses every dial past them.
-// An answer's reads and writes fail a minute after its dial,
-// so a farm that never sends a frame, or stops reading, loses the connection.
-// Without that bound the farm's heartbeats would keep the read waiting and hang the run.
-func pipeDial(answers map[string][]answer) func(context.Context, string, string) (net.Conn, error) {
-	var mu sync.Mutex
-	return func(_ context.Context, _, address string) (net.Conn, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		queue := answers[address]
-		if len(queue) == 0 || queue[0] == nil {
-			answers[address] = queue[min(1, len(queue)):]
-			return nil, errors.New("refused")
-		}
-		answers[address] = queue[1:]
-		farmEnd, callerEnd := net.Pipe()
-		if err := callerEnd.SetDeadline(time.Now().Add(time.Minute)); err != nil {
-			return nil, err
-		}
-		go queue[0](callerEnd)
-		return farmEnd, nil
-	}
-}
-
-// awaitHello returns the Hello a caller hands to hellos.
-// It fails the test when the run whose end done yields ends first, or when no Hello comes within a minute.
-func awaitHello(t *testing.T, hellos <-chan farmwire.Hello, done <-chan error) farmwire.Hello {
-	t.Helper()
-	select {
-	case hello := <-hellos:
-		return hello
-	case err := <-done:
-		t.Fatalf("Run() ended with %v before the caller read a Hello", err)
-	case <-time.After(time.Minute):
-		t.Fatal("the caller read no Hello within a minute")
-	}
-	return farmwire.Hello{}
-}
-
-// closes ends the connection before the handshake completes.
-func closes(callerEnd net.Conn) { callerEnd.Close() }
-
-// caller handshakes as the caller with token, hands the farm's Hello to hellos and then closes unless it holds.
-// A nil hellos closes right after the handshake.
-func caller(token []byte, hellos chan<- farmwire.Hello, holds bool) answer {
+// sessionCaller answers a dial as a hub with token, which hands its session to sessions once it has read the Hello.
+func sessionCaller(token []byte, sessions chan<- *hubSession) answer {
 	return func(callerEnd net.Conn) {
 		conn, err := farmwire.Handshake(context.Background(), callerEnd, farmwire.RoleCaller, token, rand.Reader, farmwire.DefaultTiming())
 		if err != nil {
 			return
 		}
-		if hellos == nil {
-			conn.Close()
-			return
-		}
-		frame, err := conn.Receive()
+		defer conn.Close()
+		first, err := conn.Receive()
 		var hello farmwire.Hello
-		if err == nil && frame.Type == farmwire.FrameHello && json.Unmarshal(frame.Body, &hello) == nil {
-			hellos <- hello
-		}
-		for holds && err == nil {
-			_, err = conn.Receive()
-		}
-		conn.Close()
-	}
-}
-
-// sendsCandidates answers a dial as a caller with token that sends a candidates frame holding body.
-// It reads the farm's Hello before that frame and closes after it.
-func sendsCandidates(token []byte, body string) answer {
-	return func(callerEnd net.Conn) {
-		conn, err := farmwire.Handshake(context.Background(), callerEnd, farmwire.RoleCaller, token, rand.Reader, farmwire.DefaultTiming())
-		if err != nil {
+		if err != nil || first.Type != farmwire.FrameHello || json.Unmarshal(first.Body, &hello) != nil {
 			return
 		}
-		defer conn.Close()
-		if _, err := conn.Receive(); err != nil {
-			return
-		}
-		_ = conn.Send(farmwire.Frame{Type: farmwire.FrameCandidates, Body: []byte(body)})
-	}
-}
-
-// provisions answers a dial as a caller with token that sends request as its Provision once it has read the farm's Hello.
-// It then waits for the farm's answer to the Provision, hands it to states unless states is nil, and closes.
-func provisions(token []byte, request farmwire.Provision, states chan<- farmwire.ProvisionState) answer {
-	return func(callerEnd net.Conn) {
-		conn, err := farmwire.Handshake(context.Background(), callerEnd, farmwire.RoleCaller, token, rand.Reader, farmwire.DefaultTiming())
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		if _, err := conn.Receive(); err != nil {
-			return
-		}
-		body, err := json.Marshal(request)
-		if err != nil {
-			return
-		}
-		if err := conn.Send(farmwire.Frame{Type: farmwire.FrameProvision, Body: body}); err != nil {
-			return
-		}
+		// Wide enough for every frame a flow leaves unread, so the server's sends never block.
+		frames := make(chan farmwire.Frame, 64)
+		defer close(frames)
+		sessions <- &hubSession{conn: conn, hello: hello, frames: frames}
 		for {
 			frame, err := conn.Receive()
 			if err != nil {
 				return
 			}
-			if frame.Type != farmwire.FrameProvisionState {
-				continue
-			}
-			var state farmwire.ProvisionState
-			if states != nil && json.Unmarshal(frame.Body, &state) == nil {
-				states <- state
-			}
-			return
+			frames <- frame
 		}
 	}
 }
 
-// waitRecorder is an After that records each wait, ends it at once and cancels the run at the wait numbered last.
-type waitRecorder struct {
-	mu     sync.Mutex
-	waits  []time.Duration
-	last   int
-	cancel context.CancelFunc
-}
-
-func (r *waitRecorder) after(d time.Duration) <-chan time.Time {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.waits = append(r.waits, d)
-	if len(r.waits) >= r.last {
-		r.cancel()
-		return nil
-	}
-	ready := make(chan time.Time, 1)
-	ready <- time.Time{}
-	return ready
-}
-
-func (r *waitRecorder) recorded() []time.Duration {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return slices.Clone(r.waits)
-}
-
-// options returns the options of a run over installDir whose clock never advances.
-// The run is in the test-only mode, which stands in for the disk mounts of a farm machine.
-// Its toolchain parent is installDir, which holds no toolchain directory, and no git or tmux runs on its machine.
-// Its policy file approves the kit's peer for the kit's origin.
-func options(t *testing.T, installDir string, pairing io.Reader) farmserve.Options {
+// send sends message to the server as a frame of frameType for the run runID.
+func (h *hubSession) send(t *testing.T, frameType farmwire.FrameType, runID uint32, message any) {
 	t.Helper()
-	policy := peerengine.Policy{Peers: []peerengine.PolicyPeer{{
-		Name: farmkit.Peer, Hubs: []peerengine.AcceptedHub{{Origin: farmkit.Origin}}, Slots: 3,
-	}}}
-	temp := t.TempDir()
-	return farmserve.Options{
-		InstallDir: installDir, Pairing: pairing, StandIns: true, PolicyFile: farmkit.PolicyFile(t, policy),
-		ToolchainParent: installDir,
-		ToolLines:       func() (string, string) { return "", "" },
-		Floors:          farmserve.ToolFloors{Git: "2.43.0", Tmux: "3.4"},
-		TempDir:         func() (string, error) { return temp, nil },
-		BuildID:         "build-1", Machine: "septim",
-		Timing: farmwire.DefaultTiming(), Backoff: farmserve.DefaultBackoff(),
-		Now: func() time.Time { return time.Unix(0, 0) },
+	body, err := json.Marshal(message)
+	mustDo(t, err)
+	mustDo(t, h.conn.Send(farmwire.Frame{Type: frameType, RunID: runID, Body: body}))
+}
+
+// receive reads frames until it has one of each of types, and returns them by type.
+func (h *hubSession) receive(t *testing.T, types ...farmwire.FrameType) map[farmwire.FrameType]farmwire.Frame {
+	t.Helper()
+	got := map[farmwire.FrameType]farmwire.Frame{}
+	for len(got) < len(types) {
+		frame, open := h.next(t)
+		if !open {
+			t.Fatalf("the connection ended; want a frame of each of %v, got %v", types, got)
+		}
+		if slices.Contains(types, frame.Type) {
+			got[frame.Type] = frame
+		}
+	}
+	return got
+}
+
+// closed reads frames until the server ends the connection.
+func (h *hubSession) closed(t *testing.T) {
+	t.Helper()
+	for open := true; open; {
+		_, open = h.next(t)
 	}
 }
 
-// storeOnly runs a server that dials nothing and ends at its first wait, so only its pairing store changes.
-func storeOnly(t *testing.T, installDir string, pairing io.Reader) error {
+// next returns the server's next frame, and false once the connection ended.
+func (h *hubSession) next(t *testing.T) (farmwire.Frame, bool) {
+	t.Helper()
+	select {
+	case frame, open := <-h.frames:
+		return frame, open
+	case <-time.After(awaitDeadline):
+		t.Fatalf("no frame and no end of the connection within %v", awaitDeadline)
+		return farmwire.Frame{}, false
+	}
+}
+
+// bodyOf returns the message frame carries.
+func bodyOf[T any](t *testing.T, frame farmwire.Frame) T {
+	t.Helper()
+	var message T
+	mustDo(t, json.Unmarshal(frame.Body, &message))
+	return message
+}
+
+// runInBackground runs a server over opts and returns the channel that closes once it ended.
+// The test's end stops the server and fails the test when it ended with an error.
+func runInBackground(t *testing.T, opts Options) <-chan struct{} {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	opts := options(t, installDir, pairing)
-	opts.Dial = pipeDial(map[string][]answer{})
-	opts.After = (&waitRecorder{last: 1, cancel: cancel}).after
-	return farmserve.Run(ctx, opts)
+	ended := make(chan struct{})
+	var runErr error
+	go func() {
+		defer close(ended)
+		runErr = Run(ctx, opts)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-ended
+		if runErr != nil {
+			t.Errorf("Run() error = %v", runErr)
+		}
+	})
+	return ended
 }
 
 func TestRun(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
+
+	own, other := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	lease := farmwire.LeaseRequest{RunID: 7, Slots: 1, Tier: "tier1"}
+	// refusedLease reads the answer to lease and fails the test unless it refuses it for a cause naming want.
+	refusedLease := func(t *testing.T, frame farmwire.Frame, want string) {
+		t.Helper()
+		got := bodyOf[farmwire.LeaseAnswer](t, frame)
+		if got.RunID != lease.RunID || got.Granted || !strings.Contains(got.Refusal, want) {
+			t.Errorf("lease answer = %+v; want run %d refused for a cause naming %q", got, lease.RunID, want)
+		}
+	}
+
+	for _, tt := range []struct {
+		name   string
+		policy peerengine.Policy
+		// row is the language row the hub's pairing names, empty for none.
+		row   string
+		drive func(t *testing.T, hub *hubSession, policyFile string)
+	}{
+		{
+			name: "AnApprovedPeerIsAdmittedAndAnsweredItsShare", policy: kitPolicy(2, farmkit.Origin),
+			drive: func(t *testing.T, hub *hubSession, _ string) {
+				report := bodyOf[farmwire.QueueReport](t, hub.receive(t, farmwire.FrameQueueReport)[farmwire.FrameQueueReport])
+				hub.send(t, farmwire.FrameProvision, 0, farmwire.Provision{})
+				state := bodyOf[farmwire.ProvisionState](t, hub.receive(t, farmwire.FrameProvisionState)[farmwire.FrameProvisionState])
+				if hub.hello.Slots != 2 || report.Slots != 2 || !state.Ready {
+					t.Errorf("pool %d, peer's slots %d, provision %+v; want 2 of 2 and it ready", hub.hello.Slots, report.Slots, state)
+				}
+			},
+		},
+		{
+			name: "AKeptOffHubIsRefusedAtItsProvisionAndClosedOnceTheKeepOffIsRemoved", policy: keptOffPolicy("go"), row: "go",
+			drive: func(t *testing.T, hub *hubSession, policyFile string) {
+				hub.send(t, farmwire.FrameProvision, 0, farmwire.Provision{})
+				state := bodyOf[farmwire.ProvisionState](t, hub.receive(t, farmwire.FrameProvisionState)[farmwire.FrameProvisionState])
+				if state.Ready || !strings.Contains(state.Down, "keeps the go language row off itself") {
+					t.Errorf("provision state = %+v; want it down for the kept-off row", state)
+				}
+				farmkit.WritePolicy(t, policyFile, kitPolicy(2, farmkit.Origin))
+				hub.closed(t)
+			},
+		},
+		{
+			name: "ALeaseThatWaitedForItsProvisionIsRefusedWithoutARAMRoot", policy: kitPolicy(2, farmkit.Origin),
+			drive: func(t *testing.T, hub *hubSession, _ string) {
+				hub.send(t, farmwire.FrameLeaseRequest, 0, lease)
+				hub.send(t, farmwire.FrameProvision, 0, farmwire.Provision{})
+				refusedLease(t, hub.receive(t, farmwire.FrameLeaseAnswer)[farmwire.FrameLeaseAnswer], "no usable RAM root")
+			},
+		},
+		{
+			name: "ALeaseIsRefusedAsThePolicyReadsOnceServingIsOff", policy: kitPolicy(2, farmkit.Origin),
+			drive: func(t *testing.T, hub *hubSession, policyFile string) {
+				servingOff := kitPolicy(2, farmkit.Origin)
+				servingOff.ServingOff = true
+				farmkit.WritePolicy(t, policyFile, servingOff)
+				hub.send(t, farmwire.FrameLeaseRequest, 0, lease)
+				refusedLease(t, hub.receive(t, farmwire.FrameLeaseAnswer)[farmwire.FrameLeaseAnswer], "serving is off")
+			},
+		},
+		{
+			name: "ARunStartOfALeaseTheFarmDoesNotHoldEndsWithNoResult", policy: kitPolicy(2, farmkit.Origin),
+			drive: func(t *testing.T, hub *hubSession, _ string) {
+				hub.send(t, farmwire.FrameRunStart, 7, farmwire.RunRequest{})
+				got := hub.receive(t, farmwire.FrameRunEnd)[farmwire.FrameRunEnd]
+				if got.RunID != 7 || len(got.Body) != 0 {
+					t.Errorf("run end = run %d with body %q; want run 7 with an empty body", got.RunID, got.Body)
+				}
+			},
+		},
+		{
+			name: "ACallerOfAnotherBuildIsGrantedNoRun", policy: kitPolicy(2, farmkit.Origin),
+			drive: func(t *testing.T, hub *hubSession, _ string) {
+				hub.send(t, farmwire.FrameUpdateRequest, 0, farmwire.UpdateRequest{SHA256: other})
+				state := bodyOf[farmwire.ProvisionState](t, hub.receive(t, farmwire.FrameProvisionState)[farmwire.FrameProvisionState])
+				if state.Ready || !strings.Contains(state.Down, "release signed by the key it pins") {
+					t.Errorf("provision state = %+v; want it down with the release way forward", state)
+				}
+				hub.send(t, farmwire.FrameLeaseRequest, 0, lease)
+				refusedLease(t, hub.receive(t, farmwire.FrameLeaseAnswer)[farmwire.FrameLeaseAnswer], "lym build")
+			},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pairing, err := json.Marshal(farmwire.Pairing{
+				Hub: "hub", Token: hex.EncodeToString(tokenOne), SHA256: own, HandshakeVersion: 1,
+				InstallDir: "/var/lib/lymfarm", Candidates: []string{"a:1"}, Peer: farmkit.Peer, Origin: farmkit.Origin, Row: tt.row,
+			})
+			mustDo(t, err)
+			sessions := make(chan *hubSession, 1)
+			opts := options(t, t.TempDir(), strings.NewReader(string(pairing)))
+			opts.BuildID, opts.DpkgStatus, opts.PolicyRecheck = own, dpkgRecording, time.Second
+			opts.PolicyFile = farmkit.PolicyFile(t, tt.policy)
+			opts.Dial = pipeDial(map[string][]answer{"a:1": {sessionCaller(tokenOne, sessions)}})
+			runInBackground(t, opts)
+
+			tt.drive(t, awaited(t, sessions, "connection"), opts.PolicyFile)
+		})
+	}
+
+	// releasing returns the options of a run over dir whose own build is the stored release of serial 20 under a pinned key.
+	signer := netkit.Signer(1)
+	releasing := func(t *testing.T, dir string, pairing io.Reader) Options {
+		t.Helper()
+		pinRelease(t, dir, signer)
+		opts := options(t, dir, pairing)
+		opts.BuildID = storeRelease(t, releaseDirs(dir).ReleaseDir(), signer, 20, "own lym")
+		return opts
+	}
+	// push sends hub a release of serial 30 and then plugin as its plugin tar, or the release's own tar when plugin is nil.
+	push := func(t *testing.T, hub *hubSession, plugin []byte) {
+		t.Helper()
+		lym := filepath.Join(t.TempDir(), "lym")
+		mustDo(t, os.WriteFile(lym, []byte("pushed lym"), 0o600))
+		ref, tar := netkit.Plugin(t, "plugin")
+		signed := netkit.Release(t, signer, 30, "commit", lym, ref, tar)
+		if plugin == nil {
+			plugin = tar
+		}
+		hub.send(t, farmwire.FrameReleasePush, 0, farmwire.ReleasePush{Manifest: signed.Manifest, Signature: signed.Signature})
+		hub.send(t, farmwire.FrameReleasePushChunk, 0,
+			farmwire.ReleaseChunk{Part: farmwire.ReleasePartPlugin, Data: plugin, Last: true})
+	}
+
+	t.Run("AReleaseTakenFromOneHubIsRefusedToTheNextWhoseConnectionClosesOnceThatUpdateEnds", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		mustDo(t, storeOnly(t, dir, pairingJSON(t, "one", tokenOne, 1, "one:1")))
+		ones, twos := make(chan *hubSession, 1), make(chan *hubSession, 1)
+		opts := releasing(t, dir, pairingJSON(t, "two", tokenTwo, 1, "two:1"))
+		opts.Dial = pipeDial(map[string][]answer{
+			"one:1": {sessionCaller(tokenOne, ones)},
+			"two:1": {sessionCaller(tokenTwo, twos)},
+		})
+		runInBackground(t, opts)
+		one, two := awaited(t, ones, "connection of hub one"), awaited(t, twos, "connection of hub two")
+		push(t, one, nil)
+		// The answer to a later frame tells that the server has taken the pushed frames.
+		one.send(t, farmwire.FrameRunStart, 7, farmwire.RunRequest{})
+		one.receive(t, farmwire.FrameRunEnd)
+
+		push(t, two, nil)
+
+		state := bodyOf[farmwire.ProvisionState](t, two.receive(t, farmwire.FrameProvisionState)[farmwire.FrameProvisionState])
+		if state.Ready || !strings.Contains(state.Down, "from another caller") {
+			t.Errorf("provision state = %+v; want it down while the other hub's update is taken", state)
+		}
+		mustDo(t, one.conn.Close())
+		two.closed(t)
+	})
+
+	t.Run("AReleaseWhosePluginTarDoesNotMatchItsTreeHashIsGivenUp", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		sessions := make(chan *hubSession, 1)
+		opts := releasing(t, dir, pairingJSON(t, "hub", tokenOne, 1, "a:1"))
+		opts.Dial = pipeDial(map[string][]answer{"a:1": {sessionCaller(tokenOne, sessions)}})
+		runInBackground(t, opts)
+		hub := awaited(t, sessions, "connection")
+		_, otherTar := netkit.Plugin(t, "another plugin")
+
+		push(t, hub, otherTar)
+
+		hub.closed(t)
+		if got := storedSerial(t, releaseDirs(dir).ReleaseDir()); got != 20 {
+			t.Errorf("stored serial = %d; want the running release's 20", got)
+		}
+	})
+
+	t.Run("AStartOfAnotherHandshakeVersionDrainsTheRunningServer", func(t *testing.T) {
+		t.Parallel()
+		// Short, since the handoff socket's path lies in it.
+		dir := farmkit.ShortDir(t)
+		sessions := make(chan *hubSession, 1)
+		opts := options(t, dir, pairingJSON(t, "hub", tokenOne, 1, "a:1"))
+		opts.Dial = pipeDial(map[string][]answer{"a:1": {sessionCaller(tokenOne, sessions)}})
+		ended := runInBackground(t, opts)
+		hub := awaited(t, sessions, "connection")
+		var notices strings.Builder
+		ready := make(chan struct{})
+		next := options(t, dir, pairingJSON(t, "hub", tokenOne, 2, "a:1"))
+		next.HandshakeVersion, next.Notices = 2, &notices
+		next.Ready = func() { close(ready) }
+		next.Dial = pipeDial(map[string][]answer{})
+		// The running server's socket opens after its first dial, so the tries are spaced out to outlast that.
+		next.After = func(time.Duration) <-chan time.Time { return time.After(50 * time.Millisecond) }
+
+		runInBackground(t, next)
+
+		hub.closed(t)
+		awaited(t, ended, "end of the drained server")
+		awaited(t, ready, "start of the server that waited")
+		if got := notices.String(); !strings.Contains(got, "so it drains") {
+			t.Errorf("notices = %q; want them to say the running server drains", got)
+		}
+	})
+
+	t.Run("AStartIsRefusedWhileTheServerDrainsOrHasEnded", func(t *testing.T) {
+		t.Parallel()
+		for state, s := range map[string]*server{"draining": {draining: true}, "ended": {closed: true}} {
+			if err := s.join(farmwire.Pairing{}); err == nil || !strings.Contains(err.Error(), "the farm server is ending") {
+				t.Errorf("join() of a server that is %s = %v; want the ending refusal", state, err)
+			}
+		}
+	})
 
 	for _, tt := range []struct {
 		name    string
@@ -278,9 +384,9 @@ func TestRun(t *testing.T) {
 				return ready
 			}
 
-			err = farmserve.Run(context.Background(), opts)
+			err = Run(context.Background(), opts)
 
-			if !errors.Is(err, farmserve.ErrRunning) {
+			if !errors.Is(err, ErrRunning) {
 				t.Fatalf("Run() error = %v; want ErrRunning", err)
 			}
 			for _, want := range append(tt.wantErr, "handoff socket answered no try") {
@@ -370,7 +476,7 @@ func TestRun(t *testing.T) {
 			"two:1": {caller(tokenTwo, hellosTwo, true)},
 		})
 		done := make(chan error, 1)
-		go func() { done <- farmserve.Run(ctx, opts) }()
+		go func() { done <- Run(ctx, opts) }()
 
 		want := farmwire.Hello{
 			BuildID: "build-1", Protocol: farmwire.ProtocolVersion, Slots: 3, Machine: "septim",
@@ -395,7 +501,7 @@ func TestRun(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 
-		err := farmserve.Run(ctx, options(t, t.TempDir(), silent))
+		err := Run(ctx, options(t, t.TempDir(), silent))
 
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("Run() error = %v; want context.Canceled", err)
@@ -421,7 +527,7 @@ func TestRun(t *testing.T) {
 			// The first wait is the redial floor after the connection ends.
 			opts.After = (&waitRecorder{last: 1, cancel: cancel}).after
 
-			if err := farmserve.Run(ctx, opts); err != nil {
+			if err := Run(ctx, opts); err != nil {
 				t.Fatalf("Run() error = %v", err)
 			}
 
@@ -461,7 +567,7 @@ func TestRun(t *testing.T) {
 		opts := options(t, dir, pairingJSON(t, "hub", tokenOne, 1, "a:1"))
 		opts.Dial = pipeDial(map[string][]answer{"a:1": {caller(tokenOne, greeted, true)}})
 		done := make(chan error, 1)
-		go func() { done <- farmserve.Run(ctx, opts) }()
+		go func() { done <- Run(ctx, opts) }()
 
 		awaitHello(t, greeted, done)
 		cancel()
@@ -493,7 +599,7 @@ func TestRun(t *testing.T) {
 		opts := options(t, dir, pairingJSON(t, "hub", tokenOne, 1, "a:1"))
 		opts.Dial = pipeDial(map[string][]answer{"a:1": {caller(tokenOne, greeted, true)}})
 		done := make(chan error, 1)
-		go func() { done <- farmserve.Run(ctx, opts) }()
+		go func() { done <- Run(ctx, opts) }()
 
 		awaitHello(t, greeted, done)
 		liveLock := filepath.Join(dir, netdirs.FarmToolchainLiveLockName)
@@ -603,7 +709,7 @@ func TestRun(t *testing.T) {
 		// Each connection's end waits out the redial floor; the run ends at the second.
 		opts.After = (&waitRecorder{last: 2, cancel: cancel}).after
 
-		if err := farmserve.Run(ctx, opts); err != nil {
+		if err := Run(ctx, opts); err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
 
@@ -648,7 +754,7 @@ func TestRun(t *testing.T) {
 			// The connection's end waits out the redial floor, where the run ends.
 			opts.After = (&waitRecorder{last: 1, cancel: cancel}).after
 
-			if err := farmserve.Run(ctx, opts); err != nil {
+			if err := Run(ctx, opts); err != nil {
 				t.Fatalf("Run() error = %v", err)
 			}
 
@@ -700,7 +806,7 @@ func TestRun(t *testing.T) {
 				return now
 			}
 
-			if err := farmserve.Run(ctx, opts); err != nil {
+			if err := Run(ctx, opts); err != nil {
 				t.Fatalf("Run() error = %v", err)
 			}
 
@@ -723,7 +829,7 @@ func TestRun(t *testing.T) {
 		})
 		opts.After = recorder.after
 		done := make(chan error, 1)
-		go func() { done <- farmserve.Run(ctx, opts) }()
+		go func() { done <- Run(ctx, opts) }()
 
 		awaitHello(t, greeted, done)
 		cancel()
@@ -777,7 +883,7 @@ func TestRun(t *testing.T) {
 		}
 		opts.After = (&waitRecorder{last: 1, cancel: cancel}).after
 		done := make(chan error, 1)
-		go func() { done <- farmserve.Run(ctx, opts) }()
+		go func() { done <- Run(ctx, opts) }()
 
 		awaitHello(t, greeted, done)
 		cancel()
@@ -825,7 +931,7 @@ func TestRun(t *testing.T) {
 		opts := options(t, t.TempDir(), pairingJSON(t, "hub", tokenOne, 1, "localhost.:"+port))
 		opts.After = (&waitRecorder{last: 1, cancel: cancel}).after
 
-		if err := farmserve.Run(ctx, opts); err != nil {
+		if err := Run(ctx, opts); err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
 		listener.Close()
@@ -842,7 +948,7 @@ func TestDefaultSlots(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
 	for _, tt := range []struct{ threads, want int }{{1, 1}, {8, 1}, {16, 2}, {24, 3}, {32, 4}} {
-		if got := farmserve.DefaultSlots(tt.threads); got != tt.want {
+		if got := DefaultSlots(tt.threads); got != tt.want {
 			t.Errorf("DefaultSlots(%d) = %d; want %d", tt.threads, got, tt.want)
 		}
 	}

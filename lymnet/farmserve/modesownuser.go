@@ -74,19 +74,12 @@ func runOwnUserEntered(host Host, mode string, opts Options, failStart string) i
 	if err == nil {
 		err = serveOwnUser(host, mode, opts, failStart, starterGone)
 	}
-	switch {
-	case err == nil:
-		return 0
-	case errors.Is(err, ErrRestart):
-		return exitRestart
-	case errors.Is(err, ErrRunning):
-		return fail(RunningExit, err)
-	case errors.Is(err, ErrMachineProbe):
-		return fail(exitMachine, err)
-	case errors.Is(err, ErrSelfCheck):
-		return fail(exitBinary, err)
+	code := serveExitCode(serveExitFacts{err: err, ownUser: true})
+	// A server that ended to restart has its error read by no one.
+	if code == 0 || code == exitRestart {
+		return code
 	}
-	return fail(exitFailure, err)
+	return fail(code, err)
 }
 
 // ownUserOptions returns opts as own-user mode serves them for this user, with the mounts it needs made.

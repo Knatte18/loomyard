@@ -11,19 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// expectationBaseline is a baseline with a keyed case holding `Test #3` twice and an unkeyed case.
-func expectationBaseline() []CaseListing {
-	return []CaseListing{
-		{Case: "keyed.txt", Lines: []ListedLine{
-			{Identity: Identity{Key: "Test #3", N: 1}},
-			{Identity: Identity{Key: "Test #3", N: 2}},
-			{Identity: Identity{Key: "other", N: 1}},
-		}},
-		{Case: "plain.txt", Lines: []ListedLine{{Identity: Identity{Line: 1}}, {Identity: Identity{Line: 2}}}},
-		{Case: "gone.txt"},
-	}
-}
-
 // TestParseExpectation covers the shapes both modes accept and each refusal, naming the rule it must state.
 func TestParseExpectation(t *testing.T) {
 	tiergate.Require(t, 0)

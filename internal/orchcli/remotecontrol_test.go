@@ -138,6 +138,25 @@ func TestStart_LaunchPassesAndMarksRemoteControl(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("StrandChoice", func(t *testing.T) {
+		t.Parallel()
+		choices := []struct {
+			facts  remoteStrandFacts
+			want   string
+			wantOK bool
+		}{
+			{facts: remoteStrandFacts{listed: true, listedName: "tst:orch"}},
+			{facts: remoteStrandFacts{enabled: true, listed: true, listedName: "tst:orch"}, want: "tst:orch", wantOK: true},
+			{facts: remoteStrandFacts{enabled: true, fixedName: "tst:slug:orch"}, want: "tst:slug:orch", wantOK: true},
+			{facts: remoteStrandFacts{enabled: true, fixedErr: errors.New("no shortname")}},
+		}
+		for _, tt := range choices {
+			if got, ok := remoteControlStrand(tt.facts); got != tt.want || ok != tt.wantOK {
+				t.Errorf("remoteControlStrand(%+v) = (%q, %v); want (%q, %v)", tt.facts, got, ok, tt.want, tt.wantOK)
+			}
+		}
+	})
 }
 
 // TestRemoteControlOnVerb_QueuesForTheClientsPaneWithoutMarkingIt runs the rc-on verb against a fake tmux script.

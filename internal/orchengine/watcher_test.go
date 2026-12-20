@@ -3,6 +3,7 @@ package orchengine
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,13 +11,25 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
+	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+const (
+	testRolePath         = "/orch/role.md"
+	testNoteTemplatePath = "/orch/note-template.md"
+)
+
+func seedStencils(t *testing.T) string {
+	t.Helper()
+	return stencilkit.Seed(t)
+}
 
 type fakeClock struct{ now time.Time }
 
@@ -234,6 +247,11 @@ type watchEnv struct {
 	pausePath string
 
 	skills []string // The skill list the watcher reloads, set before newWatcher.
+
+	// calls lists the restarts the watcher ran, "resume", "fresh" or "exited".
+	calls []string
+	// failWith, when set, is what every restart returns instead of moving the state.
+	failWith error
 }
 
 func stop(msg string) shuttleengine.Event {
@@ -461,110 +479,1108 @@ func (e *watchEnv) assertNoCalls() {
 	}
 }
 
-func TestWatcher_BelowThresholdNoInjection(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newWatchEnv(t)
-	e.s.usage["a"] = 500
-	e.s.events = []shuttleengine.Event{stop("a")}
-	e.tick()
-	e.clock.advance(11 * time.Second)
-	e.tick()
-	e.assertNoCalls()
-	if st := e.state(); st.LastContextTokens != 500 || !st.LastContextKnown {
-		t.Errorf("reading = %d known=%v", st.LastContextTokens, st.LastContextKnown)
-	}
+// withCompaction puts the env in compact mode with the soft threshold above the hard cap.
+// Only the hard cap and a request fire.
+// It rebuilds the watcher.
+func (e *watchEnv) withCompaction() *watchEnv {
+	e.cfg.CycleMode = CycleCompact
+	e.cfg.SoftThresholdTokens = 5000
+	e.cfg.SoftIdleS = 60
+	e.s.autoCompact = map[string]shuttleengine.CompactionBoundary{}
+	e.w = e.newWatcher()
+	return e
 }
 
-func TestWatcher_AboveThresholdInjectsHandoffPersistedFirst(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newWatchEnv(t)
-	var stateAtSend State
-	e.s.onSend = func() { stateAtSend = e.state() }
+// withSoftTrigger sets soft threshold 500 and soft idle 20s, and rebuilds the watcher.
+func (e *watchEnv) withSoftTrigger() *watchEnv {
+	e.cfg.SoftThresholdTokens, e.cfg.SoftIdleS = 500, 20
+	e.w = e.newWatcher()
+	return e
+}
+
+// restartStrand is the strand the restarts that withRestarts wires move the state onto.
+const restartStrand = "s2"
+
+// withRestarts tells the watcher restarts that record their calls and move the state onto restartStrand.
+// A later rebuild of the watcher drops them.
+func (e *watchEnv) withRestarts() *watchEnv {
+	restart := func(name string) func(State) (State, error) {
+		return func(st State) (State, error) {
+			e.calls = append(e.calls, name)
+			if e.failWith != nil {
+				return st, e.failWith
+			}
+			next := ResetForFreshLaunch(st, restartStrand, e.clock.now)
+			if err := SaveState(e.paths, next); err != nil {
+				return st, err
+			}
+			return next, nil
+		}
+	}
+	e.w.WatchRestart(OrchRestart{Resume: restart("resume"), Fresh: restart("fresh"), Exited: restart("exited")})
+	return e
+}
+
+// stoppedAtUsageLimit ticks, ends a turn on a usage limit and ticks again.
+// The watcher reads the limit at the clock's time.
+// The limit states no reset time unless the fake session already scripts its limits.
+func (e *watchEnv) stoppedAtUsageLimit() *watchEnv {
+	e.t.Helper()
+	e.tick()
+	if e.s.limits == nil {
+		e.s.limits = map[string]shuttleengine.UsageLimit{"limited": {Limited: true}}
+	}
+	e.s.usage["limited"] = 2000
+	e.s.events = append(e.s.events, stop("limited"))
+	e.tick()
+	return e
+}
+
+// stopOnLimit scripts the orch's next turn end as a usage limit answered with switched, and appends it.
+func (e *watchEnv) stopOnLimit(switched bool) {
+	e.s.usage["limited"] = 2000
+	e.s.limits = map[string]shuttleengine.UsageLimit{"limited": {Limited: true}}
+	e.s.switches = map[string]bool{"limited": switched}
+	e.s.events = append(e.s.events, stop("limited"))
+}
+
+func (e *watchEnv) compactFocus() string {
+	e.t.Helper()
+	focus, err := RenderCompactFocus(e.stDir)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return focus
+}
+
+// finishNote writes the pending note and ends a turn, which ticks: the note gate passes and the next step is sent.
+func (e *watchEnv) finishNote() {
+	e.t.Helper()
+	e.writeHandoff()
+	e.endTurn("note")
+}
+
+// reachCompacting makes one over-threshold turn end and ticks until `/compact` is sent, through the note gate.
+func (e *watchEnv) reachCompacting() {
+	e.t.Helper()
 	e.injectHandoff()
-	if stateAtSend.Phase != PhaseHandoffRequested || stateAtSend.Pending == nil || !stateAtSend.Pending.Mail || stateAtSend.Pending.ID != 0 {
-		t.Errorf("state at send = %+v, want handoff-requested with the request pending and no id", stateAtSend)
-	}
-	st := e.state()
-	if len(e.s.calls) != 1 || !strings.Contains(e.s.calls[0], st.PendingHandoff) {
-		t.Fatalf("calls = %v, pending %q", e.s.calls, st.PendingHandoff)
-	}
-	if !st.PhaseInjected || st.PhaseStrand != "s1" || st.PhaseEventsOffset != 1 || st.Pending != nil || st.RequestID != e.c.posts[0].ID {
-		t.Errorf("state = %+v, want the request's id saved and nothing pending", st)
-	}
-	if e.c.posts[0].Receiver != fakeOrchStrandName {
-		t.Errorf("request posted to %q, want %q", e.c.posts[0].Receiver, fakeOrchStrandName)
+	e.finishNote()
+	if st := e.state(); st.Phase != PhaseCompacting {
+		e.t.Fatalf("phase = %s, want compacting", st.Phase)
 	}
 }
 
-func TestWatcher_AskEventBlocksInjection(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newWatchEnv(t)
-	e.s.usage["a"] = 2000
-	e.s.events = []shuttleengine.Event{stop("a"), ask("q")}
-	e.tick()
-	e.clock.advance(11 * time.Second)
-	e.tick()
-	e.assertNoCalls()
+// landBoundary makes the transcript of turn end "a" hold a compaction boundary at the given time.
+// No turn end follows the boundary, and the context read through "a" is tokens.
+func (e *watchEnv) landBoundary(at time.Time, tokens int) {
+	e.landBoundaryFollowedBy(at, tokens, 0)
 }
 
-func TestWatcher_NewerEventRestartsIdleGrace(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newWatchEnv(t)
-	e.s.usage["a"] = 2000
-	e.s.events = []shuttleengine.Event{stop("a")}
-	e.tick()
-	e.clock.advance(8 * time.Second)
-	e.s.events = append(e.s.events, stop("a"))
-	e.tick()
-	e.clock.advance(5 * time.Second)
-	e.tick()
-	e.assertNoCalls()
-	e.clock.advance(6 * time.Second)
-	e.tick()
-	if e.s.count("send:") != 1 {
-		t.Fatalf("calls = %v", e.s.calls)
+// landBoundaryFollowedBy is landBoundary with turnEndsAfter turn ends after the boundary, "a" being the newest.
+func (e *watchEnv) landBoundaryFollowedBy(at time.Time, tokens, turnEndsAfter int) {
+	e.s.autoCompact["a"] = shuttleengine.CompactionBoundary{At: at, TurnEndsAfter: turnEndsAfter, ReadTurnEndAfter: turnEndsAfter > 0}
+	e.s.usage["a"] = tokens
+}
+
+func (e *watchEnv) assertCompactCalls(n int) {
+	e.t.Helper()
+	if got := e.s.count("compact:"); got != n {
+		e.t.Fatalf("compact calls = %d, want %d: %v", got, n, e.s.calls)
 	}
 }
 
-func TestWatcher_UnknownUsageNeverTriggers(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newWatchEnv(t)
-	e.s.events = []shuttleengine.Event{stop("unreadable")}
-	e.tick()
-	e.clock.advance(11 * time.Second)
-	e.tick()
-	e.assertNoCalls()
-	if st := e.state(); st.LastContextKnown {
-		t.Errorf("reading should be unknown: %+v", st)
+// assertIdleWithHoldReleased fails unless the watcher stayed idle after taking its creel hold:
+// the hold released and no note request or inject sent.
+func assertIdleWithHoldReleased(t *testing.T, e *watchEnv) {
+	t.Helper()
+	if st := e.state(); st.Phase != PhaseIdle {
+		t.Errorf("phase = %s, want idle", st.Phase)
+	}
+	if e.c.count("release:") != 1 || len(e.c.posts) != 0 {
+		t.Errorf("releases = %d note requests = %d, want the hold released and no note requested", e.c.count("release:"), len(e.c.posts))
 	}
 }
 
-func TestWatcher_ManualRequestBelowThresholdCyclesWithoutGrace(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newWatchEnv(t)
-	e.s.usage["a"] = 10
-	e.s.events = []shuttleengine.Event{stop("a")}
-	if err := RequestCycle(e.paths, CycleClear, e.clock.now); err != nil {
-		t.Fatal(err)
-	}
-	// The turn end is read on this same tick: a requested cycle waits no idle grace.
-	e.tick()
-	if e.state().Phase != PhaseHandoffRequested {
-		t.Fatalf("phase = %s", e.state().Phase)
-	}
-	if _, requested, _ := CycleRequested(e.paths); requested {
-		t.Error("cycle request should be cleared")
+const pauseGrace = 30 * time.Second
+
+// pauseHub writes a live hub entry paused now with the given grace and caller.
+func (e *watchEnv) pauseHub(caller string, grace time.Duration) {
+	e.t.Helper()
+	entry := pauserecord.Entry{Scope: pauserecord.ScopeHub, PausedAt: e.clock.now, GraceEnd: e.clock.now.Add(grace), Caller: caller}
+	_, err := pauserecord.Update(e.pausePath, e.clock.now, func(r *pauserecord.Record) error {
+		r.Live = append(r.Live, entry)
+		return nil
+	})
+	if err != nil {
+		e.t.Fatal(err)
 	}
 }
 
-func TestWatcher_HandoffTurnEndWithoutFileNoClear(t *testing.T) {
+// resumeHub moves every live entry to the resumed list as of now.
+func (e *watchEnv) resumeHub() {
+	e.t.Helper()
+	_, err := pauserecord.Update(e.pausePath, e.clock.now, func(r *pauserecord.Record) error {
+		for _, entry := range r.Live {
+			entry.ResumedAt = e.clock.now
+			r.Resumed = append(r.Resumed, entry)
+		}
+		r.Live = nil
+		return nil
+	})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *watchEnv) pauseRecord() pauserecord.Record {
+	e.t.Helper()
+	record, err := pauserecord.Read(e.pausePath)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return record
+}
+
+// orchMarker writes a network operation marker for the orch's strand beside the record.
+func (e *watchEnv) orchMarker() {
+	e.t.Helper()
+	strand, err := agentname.Format("lym", "", agentname.RoleOrch)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	data, err := json.Marshal(pauserecord.NetOp{PID: 1, Strand: strand, Op: "fetch", StartedAt: e.clock.now})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	dir := pauserecord.NetDir(e.pausePath)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		e.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "1.json"), data, 0o644); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *watchEnv) callCount(call string) int {
+	n := 0
+	for _, got := range e.s.calls {
+		if got == call {
+			n++
+		}
+	}
+	return n
+}
+
+// orchSessions lists the orch sessions the record's live and resumed entries own.
+func (e *watchEnv) orchSessions() []pauserecord.Session {
+	record := e.pauseRecord()
+	var sessions []pauserecord.Session
+	for _, entry := range append(append([]pauserecord.Entry(nil), record.Live...), record.Resumed...) {
+		sessions = append(sessions, entry.Sessions...)
+	}
+	return sessions
+}
+
+// assertPauseLogs checks the pause's guard logs in logs.
+// wantInfo counts the "no running turn" Info lines.
+// wantPicker counts the "rewind picker" Warn lines.
+// Each of those lines must name s1, and the could-not-interrupt Warn must be absent.
+func assertPauseLogs(t *testing.T, logs string, wantInfo, wantPicker int) {
+	t.Helper()
+	if got := strings.Count(logs, "the pause found no running turn on the orch pane"); got != wantInfo {
+		t.Errorf("no-running-turn lines = %d; want %d; logs: %s", got, wantInfo, logs)
+	}
+	if got := strings.Count(logs, "the pause found the rewind picker open on the orch pane"); got != wantPicker {
+		t.Errorf("rewind-picker lines = %d; want %d; logs: %s", got, wantPicker, logs)
+	}
+	if got := strings.Count(logs, "could not interrupt the orch"); got != 0 {
+		t.Errorf("could-not-interrupt lines = %d; want 0; logs: %s", got, logs)
+	}
+	if wantInfo+wantPicker > 0 && !strings.Contains(logs, "s1") {
+		t.Errorf("logs do not name the strand s1: %s", logs)
+	}
+}
+
+// assertRefusals checks that the note request was followed by n refusals to the orch.
+// Each must name the note and its template, and differ from the note request.
+func (e *watchEnv) assertRefusals(n int) {
+	e.t.Helper()
+	bodies := e.c.postBodies(fakeOrchStrandName)
+	if len(bodies) != n+1 {
+		e.t.Fatalf("posts to the orch = %q, want the note request and %d refusals", bodies, n)
+	}
+	for _, body := range bodies[1:] {
+		if body == bodies[0] {
+			e.t.Errorf("refusal %q repeats the note request", body)
+		}
+		for _, want := range []string{e.state().PendingHandoff, e.paths.NoteTemplatePath} {
+			if !strings.Contains(body, want) {
+				e.t.Errorf("refusal %q must contain %q", body, want)
+			}
+		}
+	}
+}
+
+// TestWatcher_CycleFlow drives a whole cycle tick by tick:
+// the note request, the clear or the compaction, the reload and the resume.
+func TestWatcher_CycleFlow(t *testing.T) {
 	tiergate.Require(t, 0)
-	e := newWatchEnv(t)
-	e.injectHandoff()
-	e.s.events = append(e.s.events, stop("handoff"))
-	e.tick()
-	if e.s.count("clear") != 0 || e.state().Phase != PhaseHandoffRequested {
-		t.Fatalf("calls = %v phase = %s", e.s.calls, e.state().Phase)
+	t.Parallel()
+
+	type cycleStep struct {
+		do    func(e *watchEnv)
+		phase Phase
+		// sent holds the start of each call the step adds.
+		sent  []string
+		check func(e *watchEnv)
+	}
+	tick := func(e *watchEnv) { e.tick() }
+	overThreshold := func(e *watchEnv) {
+		e.s.usage["a"] = 2000
+		e.s.events = append(e.s.events, stop("a"))
+		e.tick()
+	}
+	pastGrace := func(e *watchEnv) {
+		e.clock.advance(11 * time.Second)
+		e.tick()
+	}
+	endTurn := func(msg string) func(e *watchEnv) {
+		return func(e *watchEnv) { e.endTurn(msg) }
+	}
+	note := func(e *watchEnv) { e.finishNote() }
+	reload := func(afterAction Phase) []cycleStep {
+		return []cycleStep{
+			{do: tick, phase: afterAction, sent: []string{"skills:" + strings.Join(reloadSkills, ",")}},
+			{do: endTurn("skills loaded"), phase: afterAction, sent: []string{"send:"}},
+			{do: endTurn("resumed"), phase: PhaseIdle},
+		}
+	}
+
+	tests := []struct {
+		name    string
+		setup   func(t *testing.T, e *watchEnv)
+		steps   []cycleStep
+		trigger string
+		// presence counts the presence lines in the pointer.
+		presence int
+	}{
+		{
+			name: "Clear",
+			setup: func(t *testing.T, e *watchEnv) {
+				e.paths.SlackPresencePath = presenceFileIn(t, slackengine.PresenceSlack)
+				e.withSkills()
+			},
+			trigger:  TriggerHard,
+			presence: 1,
+			steps: append([]cycleStep{
+				{do: overThreshold, phase: PhaseIdle},
+				{do: pastGrace, phase: PhaseHandoffRequested, sent: []string{"send:"}},
+				{do: note, phase: PhaseClearing, sent: []string{"clear"}},
+				{do: tick, phase: PhaseResuming, sent: []string{reloadPluginsCall}},
+			}, reload(PhaseResuming)...),
+		},
+		{
+			name: "Compact",
+			setup: func(t *testing.T, e *watchEnv) {
+				e.paths.SlackPresencePath = presenceFileIn(t, slackengine.PresenceSlack)
+				e.withCompaction()
+				e.withSkills()
+			},
+			trigger:  TriggerHard,
+			presence: 1,
+			steps: append([]cycleStep{
+				{do: overThreshold, phase: PhaseIdle},
+				{do: pastGrace, phase: PhaseHandoffRequested, sent: []string{"send:"}},
+				{do: note, phase: PhaseCompacting, sent: []string{"compact:"}, check: func(e *watchEnv) {
+					if got, want := e.s.calls[len(e.s.calls)-1], "compact:"+e.compactFocus(); got != want {
+						e.t.Errorf("compact call = %q, want %q", got, want)
+					}
+					if st := e.state(); st.ReadingTurnEnd == nil || st.ReadingTurnEnd.Message != "a" {
+						e.t.Errorf("ReadingTurnEnd = %+v, want the turn end a", st.ReadingTurnEnd)
+					}
+				}},
+				{do: func(e *watchEnv) {
+					e.landBoundary(e.state().PhaseEnteredAt.Add(time.Second), 150)
+					e.tick()
+				}, phase: PhaseResuming, sent: []string{reloadPluginsCall}},
+			}, reload(PhaseResuming)...),
+		},
+		{
+			name:    "Requested",
+			setup:   func(t *testing.T, e *watchEnv) {},
+			trigger: TriggerRequested,
+			steps: []cycleStep{
+				{do: func(e *watchEnv) {
+					e.s.usage["a"] = 10
+					e.s.events = append(e.s.events, stop("a"))
+					if err := RequestCycle(e.paths, CycleClear, e.clock.now); err != nil {
+						e.t.Fatal(err)
+					}
+					e.tick()
+				}, phase: PhaseHandoffRequested, sent: []string{"send:"}},
+				{do: note, phase: PhaseClearing, sent: []string{"clear"}},
+				{do: tick, phase: PhaseResuming, sent: []string{reloadPluginsCall}},
+				{do: tick, phase: PhaseResuming, sent: []string{"send:"}},
+				{do: endTurn("resumed"), phase: PhaseIdle},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newWatchEnv(t)
+			tt.setup(t, e)
+			e.s.usage["resumed"] = 300
+			// atSend holds the state saved at the moment of each call, by the call's index.
+			var atSend []State
+			e.s.onSend = func() { atSend = append(atSend, e.state()) }
+
+			var handoff string
+			for i, step := range tt.steps {
+				before, holds := len(e.s.calls), e.c.count("hold:")
+				step.do(e)
+				st := e.state()
+				if st.Phase != step.phase {
+					t.Fatalf("step %d: phase = %s, want %s", i, st.Phase, step.phase)
+				}
+				added := e.s.calls[before:]
+				if !slices.EqualFunc(added, step.sent, strings.HasPrefix) {
+					t.Fatalf("step %d: calls = %q, want ones starting %q", i, added, step.sent)
+				}
+				if step.check != nil {
+					step.check(e)
+				}
+				if st.Phase == PhaseHandoffRequested && (st.Pending != nil || st.RequestID != e.c.posts[0].ID || !st.PhaseInjected || st.PhaseStrand != "s1" || st.PhaseEventsOffset != 1) {
+					t.Errorf("step %d: state = %+v, want the request's id saved and nothing pending", i, st)
+				}
+				if st.Phase != PhaseIdle && (tt.trigger == TriggerRequested) == st.CycleRequestedAt.IsZero() {
+					t.Errorf("step %d: CycleRequestedAt = %v, want it set for a requested cycle alone", i, st.CycleRequestedAt)
+				}
+				if st.Phase == PhaseResuming && len(added) == 1 {
+					want := ReloadStepPointer
+					switch {
+					case added[0] == reloadPluginsCall:
+						want = ReloadStepPlugins
+					case strings.HasPrefix(added[0], "skills:"):
+						want = ReloadStepSkills
+					}
+					if e.w.reloadStep(st) != want || st.ReloadTypedAt.IsZero() && want != ReloadStepPointer {
+						t.Errorf("step %d: reload step = %d typed at %v, want step %d queued", i, st.ReloadStep, st.ReloadTypedAt, want)
+					}
+				}
+				if st.Phase == PhaseIdle {
+					continue
+				}
+				handoff = st.PendingHandoff
+				if st.CycleTrigger != tt.trigger {
+					t.Errorf("step %d: trigger = %q, want %q", i, st.CycleTrigger, tt.trigger)
+				}
+				if got := e.c.count("hold:"); got <= holds || e.c.count("release:") != 0 {
+					t.Errorf("step %d: holds = %d after %d, releases = %d; want the hold renewed and kept", i, got, holds, e.c.count("release:"))
+				}
+				if st.Phase != PhaseHandoffRequested && !st.RequestReadAt.IsZero() {
+					t.Errorf("step %d: RequestReadAt = %v, want it cleared past the note request", i, st.RequestReadAt)
+				}
+				if st.Phase == PhaseResuming && (st.CycleCount != 1 || st.LastHandoff != handoff || !st.RoleRereadOwed) {
+					t.Errorf("step %d: state = %+v, want the cycle counted and the role reread owed", i, st)
+				}
+			}
+
+			st := e.state()
+			if st.CycleCount != 1 || st.LastHandoff != handoff || st.RoleRereadOwed || e.c.count("release:") != 1 {
+				t.Errorf("state = %+v, releases = %d; want one cycle, no reread owed and the hold released once", st, e.c.count("release:"))
+			}
+			if _, requested, err := CycleRequested(e.paths); err != nil || requested {
+				t.Errorf("cycle request = %v, %v; want none left", requested, err)
+			}
+			if len(e.c.posts) != 1 || e.c.posts[0].Receiver != fakeOrchStrandName || !strings.Contains(e.c.posts[0].Body, handoff) {
+				t.Errorf("posts = %+v, want only the note request, naming %s", e.c.posts, handoff)
+			}
+			pointer := e.s.calls[len(e.s.calls)-1]
+			if last := e.c.injects[len(e.c.injects)-1]; last.Receiver != fakeOrchStrandName || callOf(last.Step) != pointer {
+				t.Errorf("last inject = %+v, want the pointer typed into the orch", last)
+			}
+			if !strings.Contains(pointer, handoff) || !strings.Contains(pointer, e.paths.RolePath) || strings.Count(pointer, presenceLine) != tt.presence {
+				t.Errorf("pointer = %q, want it to name %s and the role file, with the presence line %d times", pointer, handoff, tt.presence)
+			}
+			if first := atSend[0]; first.Phase != PhaseHandoffRequested || first.Pending == nil || !first.Pending.Mail || first.Pending.ID != 0 {
+				t.Errorf("state at the note request = %+v, want it persisted pending with no id", first)
+			}
+			if second := atSend[1]; second.Phase == PhaseIdle || second.Pending == nil || second.Pending.Mail || second.Pending.ID != 0 {
+				t.Errorf("state at the second call = %+v, want its step persisted pending with no id", second)
+			}
+			if _, err := os.Stat(e.paths.NoteTemplatePath); err != nil || !strings.Contains(e.c.posts[0].Body, e.paths.NoteTemplatePath) {
+				t.Errorf("note request = %q, template stat = %v; want the rendered template named", e.c.posts[0].Body, err)
+			}
+			if st.LastContextTokens != 300 || !st.LastContextKnown || st.LastInjectionOffset != int64(len(e.s.events)) {
+				t.Errorf("state = %+v, want the reading of the pointer's turn end and the events read through", st)
+			}
+			calls := len(e.s.calls)
+			e.tick()
+			if len(e.s.calls) != calls {
+				t.Errorf("calls = %q, want nothing more once idle", e.s.calls[calls:])
+			}
+		})
+	}
+}
+
+// TestWatcher_RestartFlow drives a watcher rebuilt in each cycle phase from the state it saved,
+// and each restart the watcher makes of the orch.
+// It is not parallel: its rows capture the process-global logger output.
+//
+//testtiming:keep pins the fresh restart and the refused-resume-only ask beside the restarts in each cycle phase
+func TestWatcher_RestartFlow(t *testing.T) {
+	tiergate.Require(t, 0)
+
+	type restartRow struct {
+		name string
+		// arrange drives the watcher to the point the restart happens at.
+		arrange func(e *watchEnv)
+		// act makes the restart and reports whether the last tick ended the watcher.
+		act       func(e *watchEnv) (done bool)
+		wantDone  bool
+		wantPhase Phase
+		// wantSent answers the calls act adds, from the calls made before it; nil means none.
+		wantSent     func(before []string) []string
+		wantRestarts []string
+		// holdFirst wants the creel hold as act's first creel call.
+		holdFirst bool
+		check     func(t *testing.T, e *watchEnv, logs string)
+	}
+
+	sends := func(calls ...string) func([]string) []string {
+		return func([]string) []string { return calls }
+	}
+	resendsLast := func(follows ...string) func([]string) []string {
+		return func(before []string) []string { return append([]string{before[len(before)-1]}, follows...) }
+	}
+	// rebuilt replaces the watcher with a new one over the saved state, then runs drive.
+	rebuilt := func(drive func(e *watchEnv)) func(*watchEnv) bool {
+		return func(e *watchEnv) bool {
+			e.w = e.newWatcher()
+			drive(e)
+			return false
+		}
+	}
+	tick := func(e *watchEnv) { e.tick() }
+	tickDone := func(e *watchEnv) bool {
+		e.t.Helper()
+		done, err := e.w.Tick()
+		if err != nil {
+			e.t.Fatalf("Tick: %v", err)
+		}
+		return done
+	}
+	compacting := func(e *watchEnv) {
+		e.withCompaction()
+		e.reachCompacting()
+	}
+
+	rows := []restartRow{
+		{
+			name: "IdleAfterAResumeTimeoutStartsNoCycle",
+			arrange: func(e *watchEnv) {
+				e.reachResuming()
+				e.s.usage["pre"] = 5000
+				e.clock.advance(101 * time.Second)
+				e.tick()
+			},
+			act: rebuilt(func(e *watchEnv) {
+				for range 3 {
+					e.clock.advance(time.Minute)
+					e.tick()
+				}
+			}),
+			wantPhase: PhaseIdle,
+		},
+		{
+			name:    "LandedNoteRequestIsNotSentAgain",
+			arrange: (*watchEnv).injectHandoff,
+			act: rebuilt(func(e *watchEnv) {
+				e.s.events = append(e.s.events, stop("handoff"))
+				e.tick()
+			}),
+			wantPhase: PhaseHandoffRequested, holdFirst: true,
+		},
+		{
+			name:      "LandedClearClearsOnceAndCountsOnce",
+			arrange:   (*watchEnv).reachClearing,
+			act:       rebuilt(tick),
+			wantPhase: PhaseResuming, wantSent: sends(reloadPluginsCall), holdFirst: true,
+			check: func(t *testing.T, e *watchEnv, _ string) {
+				if st := e.state(); st.CycleCount != 1 || e.s.count("clear") != 1 {
+					t.Errorf("cycles = %d, calls = %v; want one clear counted once", st.CycleCount, e.s.calls)
+				}
+			},
+		},
+		{
+			name:      "LandedResumePointerIsNotSentAgain",
+			arrange:   (*watchEnv).reachResuming,
+			act:       rebuilt(func(e *watchEnv) { e.endTurn("resumed") }),
+			wantPhase: PhaseIdle, holdFirst: true,
+		},
+		{
+			name: "SoftHandoffResendsTheSoftRequest",
+			arrange: func(e *watchEnv) {
+				e.withSoftTrigger()
+				e.injectSoft(stop("a"))
+				e.forgetLastSend()
+			},
+			act: rebuilt(func(e *watchEnv) {
+				e.tick()
+				e.tick()
+			}),
+			wantPhase: PhaseHandoffRequested, wantSent: resendsLast(), holdFirst: true,
+			check: func(t *testing.T, e *watchEnv, _ string) {
+				if last := e.s.calls[len(e.s.calls)-1]; !strings.Contains(last, "defer") {
+					t.Errorf("resent request = %q, want it to offer to defer", last)
+				}
+			},
+		},
+		{
+			name:    "CompactWithASavedIdIsNotTypedAgain",
+			arrange: compacting,
+			act: rebuilt(func(e *watchEnv) {
+				e.tick()
+				e.tick()
+			}),
+			wantPhase: PhaseCompacting, holdFirst: true,
+			check: func(t *testing.T, e *watchEnv, _ string) {
+				if st := e.state(); !st.PhaseInjected && st.Pending == nil {
+					t.Errorf("state = %+v, want the compact still tracked", st)
+				}
+			},
+		},
+	}
+
+	for _, turnEndsAfter := range []int{0, 2} {
+		rows = append(rows, restartRow{
+			name: fmt.Sprintf("CompactWithTheBoundaryReadTypesNoCompact_%dTurnEndsAfter", turnEndsAfter),
+			arrange: func(e *watchEnv) {
+				compacting(e)
+				e.landBoundaryFollowedBy(e.state().PhaseEnteredAt.Add(time.Second), 150, turnEndsAfter)
+			},
+			act:       rebuilt(tick),
+			wantPhase: PhaseResuming, wantSent: sends(reloadPluginsCall), holdFirst: true,
+			check: func(t *testing.T, e *watchEnv, _ string) {
+				if st := e.state(); st.CycleCount != 1 || st.LastContextTokens != 150 {
+					t.Errorf("state = %+v, want the completed compaction", st)
+				}
+			},
+		})
+	}
+
+	// A pending step with no saved id is sent once when creel journaled nothing, and adopted when it did.
+	unlanded := []struct {
+		name      string
+		reach     func(e *watchEnv)
+		phase     Phase
+		follows   []string
+		adoptedAt Phase
+	}{
+		{name: "NoteRequest", reach: (*watchEnv).injectHandoff, phase: PhaseHandoffRequested, adoptedAt: PhaseHandoffRequested},
+		// A resent clear is typed within the tick, so the move to resuming queues the plugins reload.
+		{name: "Clear", reach: (*watchEnv).reachClearing, phase: PhaseResuming, follows: []string{reloadPluginsCall}, adoptedAt: PhaseClearing},
+		{name: "ResumePointer", reach: (*watchEnv).reachResuming, phase: PhaseResuming, adoptedAt: PhaseResuming},
+		{name: "Compact", reach: compacting, phase: PhaseCompacting, adoptedAt: PhaseCompacting},
+	}
+	for _, u := range unlanded {
+		var entry CreelSent
+		rows = append(rows, restartRow{
+			name: "Unlanded" + u.name + "IsSentOnce",
+			arrange: func(e *watchEnv) {
+				u.reach(e)
+				e.forgetLastSend()
+			},
+			act:       rebuilt(tick),
+			wantPhase: u.phase, wantSent: resendsLast(u.follows...), holdFirst: true,
+		}, restartRow{
+			name: "Journaled" + u.name + "IsAdopted",
+			arrange: func(e *watchEnv) {
+				u.reach(e)
+				entry = e.forgetLastSend()
+				e.c.sent = []CreelSent{entry}
+			},
+			act:       rebuilt(tick),
+			wantPhase: u.adoptedAt, holdFirst: true,
+			check: func(t *testing.T, e *watchEnv, _ string) {
+				st := e.state()
+				if entry.Mail && (st.RequestID != entry.ID || st.Pending != nil) {
+					t.Errorf("state = %+v, want the adopted post's id as the request id", st)
+				}
+				if !entry.Mail && (st.Pending == nil || st.Pending.ID != entry.ID) {
+					t.Errorf("pending = %+v, want the adopted inject's id %d", st.Pending, entry.ID)
+				}
+			},
+		})
+	}
+
+	// A restart at a reload step adopts that step's own journal entry, never another step's.
+	reloadSteps := []int{ReloadStepPlugins, ReloadStepSkills, ReloadStepRetry, ReloadStepPointer}
+	for _, step := range reloadSteps {
+		var own CreelSent
+		rows = append(rows, restartRow{
+			name: "ReloadStepAdoptsItsOwnEntry_" + reloadStepName(step),
+			arrange: func(e *watchEnv) {
+				e.withSkills()
+				e.reachReloadStep(step)
+				catalog := map[int]CreelSent{
+					ReloadStepPlugins: {Step: CreelStep{Command: commandReloadPlugins}},
+					ReloadStepSkills:  {Step: CreelStep{Command: commandLoadSkills, Argument: strings.Join(reloadSkills, " ")}},
+					ReloadStepRetry:   {Step: CreelStep{Command: commandLoadSkills, Argument: "ly:board"}},
+					ReloadStepPointer: {Subject: e.state().PendingResume},
+				}
+				own = e.forgetLastSend()
+				// Every other step's entry sits in the journal at the same time, and the own entry comes last.
+				e.c.sent = nil
+				for _, other := range reloadSteps {
+					if other != step {
+						entry := catalog[other]
+						entry.ID, entry.At = int64(10+other+3), e.clock.now
+						e.c.sent = append(e.c.sent, entry)
+					}
+				}
+				e.c.sent = append(e.c.sent, own)
+			},
+			act:       rebuilt(tick),
+			wantPhase: PhaseResuming, holdFirst: true,
+			check: func(t *testing.T, e *watchEnv, _ string) {
+				st := e.state()
+				if st.Pending == nil || st.Pending.ID != own.ID || e.w.reloadStep(st) != step {
+					t.Errorf("state = %+v, want step %d kept with its entry %d adopted", st, step, own.ID)
+				}
+			},
+		})
+	}
+
+	for _, id := range []int64{0, 77} {
+		rows = append(rows, restartRow{
+			name: fmt.Sprintf("RemovedColorStepQueuesThePluginsStep_id%d", id),
+			arrange: func(e *watchEnv) {
+				e.withSkills()
+				e.reachClearing()
+				e.tick()
+				e.setState(func(st *State) {
+					st.ReloadStep, st.ReloadTypedAt = removedColorReloadStep, e.clock.now
+					st.Pending = &PendingStep{Command: "color", ID: id, PersistedAt: e.clock.now}
+				})
+			},
+			act:       rebuilt(tick),
+			wantPhase: PhaseResuming, wantSent: sends(reloadPluginsCall), holdFirst: true,
+			check: func(t *testing.T, e *watchEnv, _ string) {
+				if st := e.state(); st.ReloadStep != ReloadStepPlugins {
+					t.Errorf("reload step = %d, want the plugins step", st.ReloadStep)
+				}
+			},
+		})
+	}
+
+	rows = append(rows, restartRow{
+		name: "RetryStepRestartNeverRetriesTwice",
+		arrange: func(e *watchEnv) {
+			e.withSkills()
+			missing := shuttleengine.SkillLoadReport{Verified: true, Missing: []string{"ly:board"}}
+			e.s.skillLoads = map[string]shuttleengine.SkillLoadReport{"t1": missing, "t2": missing}
+			e.reachReloadStep(ReloadStepRetry)
+		},
+		act: rebuilt(func(e *watchEnv) {
+			e.tick()
+			e.endTurn("t2")
+			// A second restart, now in the pointer step, starts no retry either.
+			e.w = e.newWatcher()
+			e.tick()
+		}),
+		wantPhase: PhaseResuming, holdFirst: true,
+		wantSent: func([]string) []string { return []string{"send:"} },
+		check: func(t *testing.T, e *watchEnv, _ string) {
+			if st := e.state(); st.ReloadStep != ReloadStepPointer || len(st.ReloadRetry) != 0 || e.s.count("skills:ly:board") != 1 {
+				t.Errorf("state = %+v, calls = %v; want the pointer step after one retry", st, e.s.calls)
+			}
+		},
+	})
+
+	// A usage limit that switches the account resumes the orch; one that does not is waited out.
+	limitRow := func(name string, switched bool, switchErr, resumeErr error) restartRow {
+		return restartRow{
+			name: name,
+			arrange: func(e *watchEnv) {
+				e.withRestarts()
+				e.failWith = resumeErr
+				e.tick()
+				e.stopOnLimit(switched)
+				e.s.switchErr = switchErr
+			},
+			act:       tickDone,
+			wantPhase: PhaseIdle,
+		}
+	}
+	wantLimit := func(recorded bool, log string) func(*testing.T, *watchEnv, string) {
+		return func(t *testing.T, e *watchEnv, logs string) {
+			if st := e.state(); !st.UsageLimitAt.IsZero() != recorded {
+				t.Errorf("usage limit recorded = %v; want %v, state %+v", !recorded, recorded, st)
+			}
+			if !strings.Contains(logs, log) {
+				t.Errorf("logs = %q; want one naming %q", logs, log)
+			}
+		}
+	}
+	switched := limitRow("LimitWithASwitchResumesTheOrch", true, nil, nil)
+	switched.wantRestarts, switched.check = []string{"resume"}, wantLimit(false, "")
+	noSwitch := limitRow("LimitWithNoSwitchIsWaitedOut", false, nil, nil)
+	noSwitch.check = wantLimit(true, "")
+	failedSwitch := limitRow("LimitWithAFailedSwitchIsWaitedOutAndWarns", false, errors.New("account file unreadable"), nil)
+	failedSwitch.check = wantLimit(true, "account file unreadable")
+	failedResume := limitRow("LimitWithAFailedResumeEndsTheWatcher", true, nil, errBoom)
+	failedResume.wantDone, failedResume.wantRestarts, failedResume.check = true, []string{"resume"}, wantLimit(false, "lym beam start")
+	readsNewStrand := limitRow("AfterASwitchTheNewStrandIsReadAtTheSavedCursor", true, nil, nil)
+	readsNewStrand.act = func(e *watchEnv) bool {
+		e.tick()
+		// The new strand's events file starts where the saved cursor says: at its beginning.
+		e.s.events = []shuttleengine.Event{stop("answer")}
+		e.tick()
+		return false
+	}
+	readsNewStrand.wantRestarts = []string{"resume"}
+	readsNewStrand.check = func(t *testing.T, e *watchEnv, _ string) {
+		if got := e.s.readGUIDs[len(e.s.readGUIDs)-1]; got != restartStrand || !slices.Equal(e.s.switchAsks, []string{"limited"}) {
+			t.Errorf("last read guid = %q, switch asks = %v; want %q and the one ask", got, e.s.switchAsks, restartStrand)
+		}
+	}
+	rows = append(rows, switched, noSwitch, failedSwitch, failedResume, readsNewStrand)
+
+	exited := []struct {
+		name           string
+		down           bool
+		uptime         time.Duration
+		exitedErr      error
+		ownedElsewhere bool
+		wantDone       bool
+		wantRestarts   []string
+		wantExit       string
+	}{
+		{name: "AnExitedSessionIsRelaunched", uptime: time.Hour, wantRestarts: []string{"exited"}},
+		{name: "AnExitedStrandOfABeamOwnedElsewhereIsStopped", uptime: time.Hour, ownedElsewhere: true, wantDone: true, wantExit: "owned by machine there"},
+		{name: "ADownStrandEndsTheWatcher", down: true, uptime: time.Hour, wantDone: true, wantExit: "strand gone"},
+		{name: "ASessionEndedSoonAfterItsLaunchEndsTheWatcher", uptime: 10 * time.Second, wantDone: true, wantExit: "session ended 10s after its launch"},
+		{name: "AFailedRelaunchEndsTheWatcher", uptime: time.Hour, exitedErr: errBoom, wantDone: true, wantRestarts: []string{"exited"}, wantExit: "relaunch after the session ended failed"},
+	}
+	for _, x := range exited {
+		var stops []string
+		rows = append(rows, restartRow{
+			name: x.name,
+			arrange: func(e *watchEnv) {
+				e.withRestarts()
+				e.failWith = x.exitedErr
+				e.tick()
+				e.setState(func(st *State) { st.LaunchedAt = e.clock.now.Add(-x.uptime) })
+				e.s.alive, e.s.exited = false, !x.down
+				if x.ownedElsewhere {
+					e.w.WatchOwner(OwnerWatch{
+						Read: func() (string, bool, error) { return "there", true, nil },
+						Stop: func(guid string) error {
+							stops = append(stops, guid)
+							return nil
+						},
+					})
+				}
+			},
+			act:          tickDone,
+			wantDone:     x.wantDone,
+			wantPhase:    PhaseIdle,
+			wantRestarts: x.wantRestarts,
+			check: func(t *testing.T, e *watchEnv, _ string) {
+				if x.ownedElsewhere && !slices.Equal(stops, []string{"s1"}) {
+					t.Errorf("strand stops = %v; want the launched strand stopped once", stops)
+				}
+				if st := e.state(); !strings.HasPrefix(st.WatcherExit, x.wantExit) {
+					t.Errorf("WatcherExit = %q; want it to start with %q", st.WatcherExit, x.wantExit)
+				}
+			},
+		})
+	}
+
+	refused := []struct {
+		name         string
+		refused      bool
+		refusedErr   error
+		freshErr     error
+		wantDone     bool
+		wantRestarts []string
+	}{
+		{name: "ARefusedResumeStartsTheOrchFresh", refused: true, wantRestarts: []string{"fresh"}},
+		{name: "AnyOtherApiErrorStartsNothing"},
+		{name: "AFailedRefusedResumeAnswerStartsNothing", refused: true, refusedErr: errBoom},
+		{name: "AFailedFreshStartEndsTheWatcher", refused: true, freshErr: errBoom, wantDone: true, wantRestarts: []string{"fresh"}},
+	}
+	for _, x := range refused {
+		rows = append(rows, restartRow{
+			name: x.name,
+			arrange: func(e *watchEnv) {
+				e.withRestarts()
+				e.failWith = x.freshErr
+				e.tick()
+				e.s.refusals = map[string]bool{"apierror": x.refused}
+				e.s.refusedErr = x.refusedErr
+				e.s.events = append(e.s.events, stop("apierror"))
+			},
+			act:          tickDone,
+			wantDone:     x.wantDone,
+			wantPhase:    PhaseIdle,
+			wantRestarts: x.wantRestarts,
+			check: func(t *testing.T, e *watchEnv, _ string) {
+				if !slices.Equal(e.s.refusedAsks, []string{"apierror"}) || len(e.s.switchAsks) != 0 {
+					t.Errorf("refused asks = %v, switch asks = %v; want the turn end asked as a refused resume alone", e.s.refusedAsks, e.s.switchAsks)
+				}
+				if st := e.state(); x.wantDone && !strings.HasPrefix(st.WatcherExit, "restart failed") {
+					t.Errorf("WatcherExit = %q; want the failed restart recorded", st.WatcherExit)
+				}
+			},
+		})
+	}
+
+	tenting := []struct {
+		name         string
+		changed      bool
+		idle         bool
+		compareErr   error
+		resumeErr    error
+		wantDone     bool
+		wantRestarts []string
+	}{
+		{name: "ATentingChangeResumesAnIdleOrch", changed: true, idle: true, wantRestarts: []string{"resume"}},
+		{name: "ATentingChangeWaitsForABusyOrch", changed: true},
+		{name: "NoTentingChangeRestartsNothing", idle: true},
+		{name: "AFailedTentingComparisonRestartsNothing", changed: true, idle: true, compareErr: errBoom},
+		{name: "AFailedTentingResumeEndsTheWatcher", changed: true, idle: true, resumeErr: errBoom, wantDone: true, wantRestarts: []string{"resume"}},
+	}
+	for _, x := range tenting {
+		rows = append(rows, restartRow{
+			name: x.name,
+			arrange: func(e *watchEnv) {
+				e.withRestarts()
+				e.failWith = x.resumeErr
+				e.s.tentingChanged, e.s.tentingErr, e.s.idle = x.changed, x.compareErr, x.idle
+			},
+			act:          tickDone,
+			wantDone:     x.wantDone,
+			wantPhase:    PhaseIdle,
+			wantRestarts: x.wantRestarts,
+			check: func(t *testing.T, e *watchEnv, _ string) {
+				if st := e.state(); x.wantDone && !strings.HasPrefix(st.WatcherExit, "restart for the tenting switch failed") {
+					t.Errorf("WatcherExit = %q; want the failed restart recorded", st.WatcherExit)
+				}
+			},
+		})
+	}
+	rows = append(rows, restartRow{
+		name: "ABusyOrchIsComparedAgainOnlyAfterTheInterval",
+		arrange: func(e *watchEnv) {
+			e.withRestarts()
+			e.s.tentingChanged, e.s.idle = true, false
+			e.tick()
+			e.tick()
+			if e.s.tentingAsks != 1 {
+				e.t.Fatalf("comparisons within the interval = %d; want 1", e.s.tentingAsks)
+			}
+			e.s.idle = true
+			e.clock.advance(tentingCheckEvery)
+		},
+		act:          tickDone,
+		wantPhase:    PhaseIdle,
+		wantRestarts: []string{"resume"},
+		check: func(t *testing.T, e *watchEnv, _ string) {
+			if e.s.tentingAsks != 2 {
+				t.Errorf("comparisons = %d; want 2", e.s.tentingAsks)
+			}
+		},
+	})
+
+	for _, tt := range rows {
+		t.Run(tt.name, func(t *testing.T) {
+			logs := logcapture.Capture(t)
+			e := newWatchEnv(t)
+			tt.arrange(e)
+			before, creelCalls := slices.Clone(e.s.calls), len(e.c.calls)
+
+			if done := tt.act(e); done != tt.wantDone {
+				t.Fatalf("done = %v, want %v", done, tt.wantDone)
+			}
+
+			var wantSent []string
+			if tt.wantSent != nil {
+				wantSent = tt.wantSent(before)
+			}
+			if added := e.s.calls[len(before):]; !slices.EqualFunc(added, wantSent, strings.HasPrefix) {
+				t.Errorf("calls = %q, want %q", added, wantSent)
+			}
+			if st := e.state(); st.Phase != tt.wantPhase {
+				t.Errorf("phase = %s, want %s", st.Phase, tt.wantPhase)
+			}
+			if !slices.Equal(e.calls, tt.wantRestarts) {
+				t.Errorf("restarts = %v, want %v", e.calls, tt.wantRestarts)
+			}
+			if len(tt.wantRestarts) != 0 && !tt.wantDone && e.state().Strand != restartStrand {
+				t.Errorf("state strand = %q, want the restart's %q", e.state().Strand, restartStrand)
+			}
+			if tt.holdFirst {
+				if got := e.c.calls[creelCalls]; got != "hold:"+fakeOrchStrandName {
+					t.Errorf("first creel call of the rebuilt watcher = %q, want the hold taken again", got)
+				}
+			}
+			if tt.check != nil {
+				tt.check(t, e, logs.String())
+			}
+		})
+	}
+}
+
+// TestWatcher_Triggers pins which trigger one turn end fires.
+// The choice turns on the reading, the idle time, the event and a cycle request.
+// An automatic trigger reads the context again before it fires, and a requested cycle does not.
+func TestWatcher_Triggers(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	// A step advances the clock, then ticks once.
+	type triggerStep struct {
+		advance time.Duration
+		// usage replaces the context reading of the turn end; zero leaves it.
+		usage int
+		// request files a clear cycle request before the tick.
+		request bool
+		// want is the trigger of the handoff requested by the end of this tick, empty while the watcher stays idle.
+		want string
+		// reading is the saved context reading, zero for an unknown one.
+		reading int
+		// events are appended before the tick.
+		events []shuttleengine.Event
+	}
+	softReading := func(want string) []triggerStep {
+		return []triggerStep{
+			{usage: 600, reading: 600},
+			{advance: 19 * time.Second, reading: 600},
+			{advance: time.Second, want: want, reading: 600},
+		}
+	}
+	tests := []struct {
+		name  string
+		soft  bool
+		cfg   func(*Config)
+		event shuttleengine.Event
+		steps []triggerStep
+		// asks counts the context reads over all steps.
+		asks int
+	}{
+		{name: "BelowThreshold", event: stop("a"), asks: 1, steps: []triggerStep{
+			{usage: 500, reading: 500},
+			{advance: 11 * time.Second, reading: 500},
+		}},
+		{name: "UnknownUsage", event: stop("a"), asks: 1, steps: []triggerStep{
+			{},
+			{advance: 11 * time.Second},
+		}},
+		{name: "RequestBelowThresholdWaitsNoGrace", soft: true, event: stop("a"), asks: 1, steps: []triggerStep{
+			{usage: 10, request: true, want: TriggerRequested, reading: 10},
+		}},
+		{name: "RequestOnAReadTurnEndTakesNoNewReading", event: stop("a"), asks: 1, steps: []triggerStep{
+			{usage: 10, reading: 10},
+			{advance: 11 * time.Second, request: true, want: TriggerRequested, reading: 10},
+		}},
+		{name: "AskAfterTheTurnEndBlocks", event: stop("a"), asks: 1, steps: []triggerStep{
+			{usage: 2000, events: []shuttleengine.Event{ask("q")}, reading: 2000},
+			{advance: 11 * time.Second, reading: 2000},
+		}},
+		{name: "NewerEventRestartsTheIdleGrace", event: stop("a"), asks: 3, steps: []triggerStep{
+			{usage: 2000, reading: 2000},
+			{advance: 8 * time.Second, events: []shuttleengine.Event{stop("a")}, reading: 2000},
+			{advance: 5 * time.Second, reading: 2000},
+			{advance: 6 * time.Second, want: TriggerHard, reading: 2000},
+		}},
+		{name: "SoftOnStopAfterSoftIdle", soft: true, event: stop("a"), asks: 2, steps: softReading(TriggerSoft)},
+		{name: "SoftOnWaitingAfterSoftIdle", soft: true, event: waiting("a"), asks: 2, steps: softReading(TriggerSoft)},
+		{name: "HardOnWaitingAfterIdleGrace", soft: true, event: waiting("a"), asks: 2, steps: []triggerStep{
+			{usage: 2000, reading: 2000},
+			{advance: 11 * time.Second, want: TriggerHard, reading: 2000},
+		}},
+		{name: "HardKeepsAnIdleGraceLongerThanSoftIdle", soft: true, cfg: func(c *Config) { c.IdleGraceS = 30 }, event: stop("a"), asks: 2, steps: []triggerStep{
+			{usage: 1000, reading: 1000},
+			{advance: 25 * time.Second, reading: 1000},
+			{advance: 6 * time.Second, want: TriggerHard, reading: 1000},
+		}},
+		{name: "SoftThresholdAtHardNeverFires", cfg: func(c *Config) { c.SoftThresholdTokens = 1000 }, event: stop("a"), asks: 1, steps: []triggerStep{
+			{usage: 900, reading: 900},
+			{advance: time.Hour, reading: 900},
+		}},
+		{name: "SoftThresholdAboveHardNeverFires", cfg: func(c *Config) { c.SoftThresholdTokens = 1500 }, event: stop("a"), asks: 1, steps: []triggerStep{
+			{usage: 900, reading: 900},
+			{advance: time.Hour, reading: 900},
+		}},
+		// A transcript compacted without a turn end leaves the saved reading stale.
+		{name: "StaleReadingIsRereadBeforeFiring", soft: true, cfg: func(c *Config) { c.ThresholdTokens, c.SoftThresholdTokens = 400000, 300000 }, event: stop("a"), asks: 2, steps: []triggerStep{
+			{usage: 354815, reading: 354815},
+			{usage: 13673, advance: 21 * time.Second, reading: 13673},
+		}},
+		// The reread falls below the hard cap but stays at the soft threshold: soft fires on the next tick, not this one.
+		{name: "HardRereadBelowTheCapDoesNotFire", soft: true, event: stop("a"), asks: 3, steps: []triggerStep{
+			{usage: 2000, reading: 2000},
+			{usage: 600, advance: 21 * time.Second, reading: 600},
+			{want: TriggerSoft, reading: 600},
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newWatchEnv(t)
+			if tt.soft {
+				e.withSoftTrigger()
+			}
+			if tt.cfg != nil {
+				tt.cfg(&e.cfg)
+				e.w = e.newWatcher()
+			}
+			e.s.events = []shuttleengine.Event{tt.event}
+			for i, step := range tt.steps {
+				if step.usage != 0 {
+					e.s.usage["a"] = step.usage
+				}
+				e.clock.advance(step.advance)
+				e.s.events = append(e.s.events, step.events...)
+				if step.request {
+					if err := RequestCycle(e.paths, CycleClear, e.clock.now); err != nil {
+						t.Fatal(err)
+					}
+				}
+				e.tick()
+				st := e.state()
+				if st.LastContextTokens != step.reading || st.LastContextKnown != (step.reading != 0) {
+					t.Errorf("step %d: reading = %d known=%v, want %d", i, st.LastContextTokens, st.LastContextKnown, step.reading)
+				}
+				if step.want == "" {
+					if st.Phase != PhaseIdle {
+						t.Fatalf("step %d: phase = %s, want idle", i, st.Phase)
+					}
+					e.assertNoCalls()
+					continue
+				}
+				if st.Phase != PhaseHandoffRequested || st.CycleTrigger != step.want {
+					t.Fatalf("step %d: state = %+v, want a %s handoff request", i, st, step.want)
+				}
+				if len(e.s.calls) != 1 || strings.Contains(e.s.calls[0], "defer") != (step.want == TriggerSoft) {
+					t.Errorf("step %d: calls = %v, want one %s request", i, e.s.calls, step.want)
+				}
+				if _, requested, err := CycleRequested(e.paths); err != nil || requested {
+					t.Errorf("step %d: cycle request = %v, %v; want none left", i, requested, err)
+				}
+				for _, want := range []string{e.paths.NoteTemplatePath, st.PendingHandoff} {
+					if !strings.Contains(e.s.calls[0], want) {
+						t.Errorf("step %d: note request %q must name %q", i, e.s.calls[0], want)
+					}
+				}
+			}
+			if len(e.s.tokenAsks) != tt.asks {
+				t.Errorf("context reads = %d, want %d", len(e.s.tokenAsks), tt.asks)
+			}
+		})
 	}
 }
 
@@ -665,76 +1681,6 @@ func TestWatcher_HandoffTimeoutDiscountsAHubPauseAfterTheRead(t *testing.T) {
 	e.tick()
 	if st := e.state(); st.Phase != PhaseIdle || st.LastAbortReason != "handoff timed out" {
 		t.Errorf("state = %+v, want idle once 100s unpaused passed since the read", st)
-	}
-}
-
-func TestWatcher_AskDuringHandoffAborts(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newWatchEnv(t)
-	e.injectHandoff()
-	e.s.events = append(e.s.events, ask("which?"))
-	e.tick()
-	st := e.state()
-	if st.Phase != PhaseIdle || st.LastAbortReason == "" || e.s.count("clear") != 0 {
-		t.Fatalf("state = %+v calls = %v", st, e.s.calls)
-	}
-}
-
-func TestWatcher_HandoffCompleteClearsThenResumes(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	for _, slack := range []bool{false, true} {
-		name, wantLines := "NoPresence", 0
-		if slack {
-			name, wantLines = "PresenceSlack", 1
-		}
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			e := newWatchEnv(t)
-			if slack {
-				e.paths.SlackPresencePath = presenceFileIn(t, slackengine.PresenceSlack)
-			}
-			e.w = e.newWatcher()
-			e.reachClearing()
-			handoff := e.state().PendingHandoff
-			if pending := e.state().PendingResume; strings.Count(pending, presenceLine) != wantLines {
-				t.Errorf("stored resume pointer = %q, want the presence line %d times", pending, wantLines)
-			}
-			if e.s.count("clear") != 1 {
-				t.Fatalf("calls = %v", e.s.calls)
-			}
-			if st := e.state(); !st.RequestReadAt.IsZero() {
-				t.Errorf("RequestReadAt = %v, want the note request's read cleared on entering clearing", st.RequestReadAt)
-			}
-			if got := e.c.count("hold:"); got < 2 || e.c.count("release:") != 0 {
-				t.Fatalf("holds = %d releases = %d, want the hold taken at the cycle start and renewed since", got, e.c.count("release:"))
-			}
-			holds := e.c.count("hold:")
-			e.tick()
-			st := e.state()
-			if st.Phase != PhaseResuming || st.CycleCount != 1 || st.LastHandoff != handoff || !st.RoleRereadOwed {
-				t.Fatalf("state = %+v, want resuming with the role reread owed once the clear was typed", st)
-			}
-			if last := e.s.calls[len(e.s.calls)-1]; last != reloadPluginsCall {
-				t.Fatalf("last call = %q, want the plugins reload", last)
-			}
-			e.tick()
-			last := e.s.calls[len(e.s.calls)-1]
-			if !strings.HasPrefix(last, "send:") || !strings.Contains(last, handoff) || strings.Count(last, presenceLine) != wantLines {
-				t.Errorf("resume prompt = %q, want one naming %s with the presence line %d times", last, handoff, wantLines)
-			}
-			if got := e.c.count("hold:"); got != holds+2 || e.c.count("release:") != 0 {
-				t.Errorf("holds = %d releases = %d, want the hold renewed on each of the two ticks and still kept", got, e.c.count("release:"))
-			}
-			e.endTurn("resumed")
-			if st := e.state(); st.Phase != PhaseIdle || st.RoleRereadOwed {
-				t.Fatalf("state = %+v, want idle with no role reread owed once the pointer's turn ended", st)
-			}
-			if got := e.c.count("release:"); got != 1 {
-				t.Errorf("releases = %d, want the hold released once when the pointer's turn end ended the phase", got)
-			}
-		})
 	}
 }
 
@@ -891,21 +1837,6 @@ func TestWatcher_LaunchRereadSettlesOnlyWhenTheLaunchedSessionAnswers(t *testing
 	}
 }
 
-func TestWatcher_ResumeTurnEndTakesFirstPostCycleReading(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newWatchEnv(t)
-	e.reachResuming()
-	e.s.usage["resumed"] = 300
-	e.endTurn("resumed")
-	st := e.state()
-	if st.Phase != PhaseIdle || st.LastContextTokens != 300 || !st.LastContextKnown {
-		t.Fatalf("state = %+v", st)
-	}
-	if st.LastInjectionOffset != int64(len(e.s.events)) {
-		t.Errorf("LastInjectionOffset = %d, want %d", st.LastInjectionOffset, len(e.s.events))
-	}
-}
-
 func TestWatcher_PreClearTurnEndNeverReadNorCyclesAgain(t *testing.T) {
 	tiergate.Require(t, 0)
 	e := newWatchEnv(t)
@@ -992,188 +1923,13 @@ func TestWatcher_EveryAbortReturnPersistsCursor(t *testing.T) {
 			e.injectHandoff()
 			tt.abort(e)
 			st := e.state()
-			if st.Phase != PhaseIdle || st.LastAbortReason == "" {
-				t.Fatalf("state = %+v", st)
+			if st.Phase != PhaseIdle || st.LastAbortReason == "" || e.s.count("clear") != 0 {
+				t.Fatalf("state = %+v calls = %v, want idle with a reason and nothing cleared", st, e.s.calls)
 			}
 			if st.LastInjectionOffset != int64(len(e.s.events)) {
 				t.Errorf("LastInjectionOffset = %d, want %d", st.LastInjectionOffset, len(e.s.events))
 			}
 		})
-	}
-}
-
-func TestWatcher_RestartInIdleAfterResumeTimeoutStartsNoCycle(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newWatchEnv(t)
-	e.reachResuming()
-	e.s.usage["pre"] = 5000
-	e.clock.advance(101 * time.Second)
-	e.tick()
-	sends := e.s.count("send:")
-	e.w = e.newWatcher()
-	for i := 0; i < 3; i++ {
-		e.clock.advance(60 * time.Second)
-		e.tick()
-	}
-	if e.s.count("send:") != sends || e.state().Phase != PhaseIdle {
-		t.Fatalf("calls = %v phase = %s", e.s.calls, e.state().Phase)
-	}
-}
-
-// TestWatcher_RestartLandedInjectionNoDuplicateSend pins that a restart in any non-idle phase, over a pending step whose id is saved, takes the hold again before anything else.
-// The restarted watcher reads the step's outcome and posts or injects nothing again.
-func TestWatcher_RestartLandedInjectionNoDuplicateSend(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		// env builds the env and drives it into the phase.
-		env func(t *testing.T) *watchEnv
-		// after runs the restarted watcher's measured tick and returns the phase wanted afterwards.
-		after func(e *watchEnv) Phase
-	}{
-		{"handoff-requested", func(t *testing.T) *watchEnv {
-			e := newWatchEnv(t)
-			e.injectHandoff()
-			return e
-		}, func(e *watchEnv) Phase {
-			e.s.events = append(e.s.events, stop("handoff")) // no reply yet: the phase keeps waiting
-			e.tick()
-			return PhaseHandoffRequested
-		}},
-		{"clearing", func(t *testing.T) *watchEnv {
-			e := newWatchEnv(t)
-			e.reachClearing()
-			return e
-		}, func(e *watchEnv) Phase {
-			e.tick()
-			return PhaseResuming
-		}},
-		{"resuming", func(t *testing.T) *watchEnv {
-			e := newWatchEnv(t)
-			e.reachResuming()
-			return e
-		}, func(e *watchEnv) Phase {
-			e.endTurn("resumed")
-			return PhaseIdle
-		}},
-		{"compacting", func(t *testing.T) *watchEnv {
-			e := newCompactEnv(t)
-			e.reachCompacting()
-			return e
-		}, func(e *watchEnv) Phase {
-			e.tick()
-			return PhaseCompacting
-		}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			e := tt.env(t)
-			sends, creelCalls := len(e.s.calls), len(e.c.calls)
-			e.w = e.newWatcher()
-			wantPhase := tt.after(e)
-			// The move from clearing to resuming queues the plugins reload; nothing else may be posted or injected again.
-			var wantCalls []string
-			if wantPhase == PhaseResuming {
-				wantCalls = []string{reloadPluginsCall}
-			}
-			if got := e.s.calls[sends:]; !slices.Equal(got, wantCalls) {
-				t.Fatalf("calls = %v, want %v", got, wantCalls)
-			}
-			if got := e.state().Phase; got != wantPhase {
-				t.Errorf("phase = %s, want %s", got, wantPhase)
-			}
-			if first := e.c.calls[creelCalls]; first != "hold:"+fakeOrchStrandName {
-				t.Errorf("first creel call of the restarted watcher = %q, want the hold taken again", first)
-			}
-		})
-	}
-}
-
-// TestWatcher_RestartUnlandedInjectionResendsOnce pins that a restart over a pending step with no saved id adopts the step when creel journaled it.
-// It sends the step once when creel journaled nothing.
-func TestWatcher_RestartUnlandedInjectionResendsOnce(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		env  func(t *testing.T) *watchEnv
-		// follows are the calls the restarted watcher's tick makes after the resend.
-		follows []string
-	}{
-		{"note request", func(t *testing.T) *watchEnv {
-			e := newWatchEnv(t)
-			e.injectHandoff()
-			return e
-		}, nil},
-		{"clear", func(t *testing.T) *watchEnv {
-			e := newWatchEnv(t)
-			e.reachClearing()
-			return e
-			// A resent clear is typed within the tick, so the move to resuming queues the plugins reload.
-		}, []string{reloadPluginsCall}},
-		{"resume pointer", func(t *testing.T) *watchEnv {
-			e := newWatchEnv(t)
-			e.reachResuming()
-			return e
-		}, nil},
-		{"compact", func(t *testing.T) *watchEnv {
-			e := newCompactEnv(t)
-			e.reachCompacting()
-			return e
-		}, nil},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name+" absent from the journal is sent once", func(t *testing.T) {
-			t.Parallel()
-			e := tt.env(t)
-			want := e.s.calls[len(e.s.calls)-1]
-			sends := len(e.s.calls)
-			e.forgetLastSend()
-			e.w = e.newWatcher()
-			e.tick()
-			wantCalls := append([]string{want}, tt.follows...)
-			if got := e.s.calls[sends:]; !slices.Equal(got, wantCalls) {
-				t.Fatalf("calls = %v, want %v", got, wantCalls)
-			}
-		})
-		t.Run(tt.name+" in the journal is adopted", func(t *testing.T) {
-			t.Parallel()
-			e := tt.env(t)
-			sends := len(e.s.calls)
-			entry := e.forgetLastSend()
-			e.c.sent = []CreelSent{entry}
-			e.w = e.newWatcher()
-			e.tick()
-			if len(e.s.calls) != sends {
-				t.Fatalf("calls = %v, want the journaled step adopted and nothing sent", e.s.calls[sends:])
-			}
-			st := e.state()
-			if entry.Mail && (st.RequestID != entry.ID || st.Pending != nil) {
-				t.Errorf("state = %+v, want the adopted post's id as the request id", st)
-			}
-			if !entry.Mail && (st.Pending == nil || st.Pending.ID != entry.ID) && st.Phase != PhaseResuming {
-				t.Errorf("pending = %+v, want the adopted inject's id", st.Pending)
-			}
-		})
-	}
-}
-
-func TestWatcher_RestartInClearingClearsOnceAndCountsOnce(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newWatchEnv(t)
-	e.reachClearing()
-	e.w = e.newWatcher()
-	e.tick() // the saved clear is read as typed
-	st := e.state()
-	if st.Phase != PhaseResuming || st.CycleCount != 1 {
-		t.Fatalf("state = %+v", st)
-	}
-	if e.s.count("clear") != 1 {
-		t.Errorf("clear repeated: %v", e.s.calls)
 	}
 }
 
@@ -1207,41 +1963,6 @@ func TestWatcher_FailingHandoffRenderChangesNothing(t *testing.T) {
 	}
 }
 
-// TestWatcher_NoteRequestRendersTemplateFileBeforeTyping pins that the note template file is rendered before the request is posted,
-// and that the request body names the note, the template and the answers the orch gives.
-func TestWatcher_NoteRequestRendersTemplateFileBeforeTyping(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Run("hard request", func(t *testing.T) {
-		e := newWatchEnv(t)
-		e.injectHandoff()
-		if _, err := os.Stat(e.paths.NoteTemplatePath); err != nil {
-			t.Fatalf("note template file not rendered before the request: %v", err)
-		}
-		body := e.c.posts[0].Body
-		for _, want := range []string{e.paths.NoteTemplatePath, e.state().PendingHandoff} {
-			if !strings.Contains(body, want) {
-				t.Errorf("note request %q must name %q", body, want)
-			}
-		}
-		if strings.Contains(body, "defer") {
-			t.Errorf("a hard request %q must not offer to defer", body)
-		}
-	})
-	t.Run("soft request", func(t *testing.T) {
-		e := newSoftEnv(t)
-		e.injectSoft(stop("a"))
-		body := e.c.posts[0].Body
-		for _, want := range []string{e.paths.NoteTemplatePath, e.state().PendingHandoff} {
-			if !strings.Contains(body, want) {
-				t.Errorf("soft note request %q must name %q", body, want)
-			}
-		}
-		if !strings.Contains(body, "defer") {
-			t.Errorf("a soft request %q must offer to defer", body)
-		}
-	})
-}
-
 var reloadSkills = []string{"scribe:prose", "ly:board"}
 
 // withSkills makes the watcher reload reloadSkills.
@@ -1271,61 +1992,6 @@ func (e *watchEnv) endTurn(msg string) {
 
 // reloadSkillsCall is the call that loads every one of reloadSkills in one turn.
 var reloadSkillsCall = "skills:" + strings.Join(reloadSkills, ",")
-
-// assertReload checks the calls after prefix are the plugins reload, one skills load and a pointer.
-// The pointer names the role file and, when note is not empty, the note.
-func (e *watchEnv) assertReload(prefix, note string) {
-	e.t.Helper()
-	want := []string{reloadPluginsCall, reloadSkillsCall}
-	got := e.callsAfter(prefix)
-	if len(got) != len(want)+1 || !slices.Equal(got[:len(want)], want) {
-		e.t.Fatalf("calls after %q = %v, want %v and a pointer", prefix, got, want)
-	}
-	pointer := got[len(want)]
-	if !strings.HasPrefix(pointer, "send:") || !strings.Contains(pointer, e.paths.RolePath) {
-		e.t.Errorf("pointer = %q, want it to name the role file", pointer)
-	}
-	if note != "" && !strings.Contains(pointer, note) {
-		e.t.Errorf("pointer = %q, want it to name the note %s", pointer, note)
-	}
-	if note == "" && strings.Contains(pointer, "note") {
-		e.t.Errorf("pointer = %q, want no note", pointer)
-	}
-}
-
-func TestWatcher_ClearCycleReloadsSkillsThenPointer(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	e := newWatchEnv(t)
-	e.withSkills()
-	e.reachClearing()
-	e.tick() // the clear typed: resuming, the plugins reload queued and nothing else
-	if st := e.state(); st.Phase != PhaseResuming || st.ReloadStep != ReloadStepPlugins || st.ReloadTypedAt.IsZero() {
-		t.Fatalf("state = %+v, want the plugins step queued", st)
-	}
-	if got := e.callsAfter("clear"); !slices.Equal(got, []string{reloadPluginsCall}) {
-		t.Fatalf("calls after clear = %v, want only the plugins reload", got)
-	}
-	e.tick() // the plugins reload typed: the skills load queued
-	if st := e.state(); st.Phase != PhaseResuming || st.ReloadStep != ReloadStepSkills || st.ReloadTypedAt.IsZero() {
-		t.Fatalf("state = %+v", st)
-	}
-	holds := e.c.count("hold:")
-	e.endTurn("t1")
-	if st := e.state(); st.Phase != PhaseResuming || st.ReloadStep != ReloadStepPointer {
-		t.Fatalf("state = %+v, want the pointer step", st)
-	}
-	e.s.usage["resumed"] = 300
-	e.endTurn("resumed")
-	e.assertReload("clear", e.state().LastHandoff)
-	if st := e.state(); st.Phase != PhaseIdle || st.LastContextTokens != 300 || st.ReloadStep != ReloadStepSkills {
-		t.Errorf("state = %+v", st)
-	}
-	if got := e.c.count("hold:"); got != holds+2 || e.c.count("release:") != 1 {
-		t.Errorf("holds = %d releases = %d, want the hold renewed on each tick and released once at the end", got-holds, e.c.count("release:"))
-	}
-}
 
 // TestWatcher_SkillSkipCauses does not call t.Parallel: it asserts on the logger output,
 // which is process-global.
@@ -1439,125 +2105,9 @@ func TestWatcher_SkillSkipCauses(t *testing.T) {
 	}
 }
 
-// TestWatcher_ReloadRestartRetypesOnlyTheUnconfirmedStep pins that a restart at each reload step, with the step pending and no id saved, adopts that step's own journal entry.
-// It never adopts an earlier or later step's.
-// A restart over a persisted removed color step drops its pending inject and queues the plugins step.
-func TestWatcher_ReloadRestartRetypesOnlyTheUnconfirmedStep(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	steps := []int{ReloadStepPlugins, ReloadStepSkills, ReloadStepRetry, ReloadStepPointer}
-	for _, step := range steps {
-		t.Run(reloadStepName(step), func(t *testing.T) {
-			t.Parallel()
-			e := newWatchEnv(t)
-			e.withSkills()
-			e.reachReloadStep(step)
-			pointer := e.state().PendingResume
-			catalog := map[int]CreelSent{
-				ReloadStepPlugins: {Step: CreelStep{Command: commandReloadPlugins}},
-				ReloadStepSkills:  {Step: CreelStep{Command: commandLoadSkills, Argument: strings.Join(reloadSkills, " ")}},
-				ReloadStepRetry:   {Step: CreelStep{Command: commandLoadSkills, Argument: "ly:board"}},
-				ReloadStepPointer: {Subject: pointer},
-			}
-			own := e.forgetLastSend()
-			sends, injects := len(e.s.calls), len(e.c.injects)
-			// Every other step's entry sits in the journal at the same time, and the own entry comes last.
-			e.c.sent = nil
-			for _, other := range steps {
-				if other != step {
-					entry := catalog[other]
-					entry.ID, entry.At = int64(10+other+3), e.clock.now
-					e.c.sent = append(e.c.sent, entry)
-				}
-			}
-			e.c.sent = append(e.c.sent, own)
-			e.w = e.newWatcher()
-			e.tick()
-			st := e.state()
-			if st.Pending == nil || st.Pending.ID != own.ID {
-				t.Fatalf("pending = %+v, want the step's own journal entry %d adopted", st.Pending, own.ID)
-			}
-			if len(e.s.calls) != sends || len(e.c.injects) != injects {
-				t.Errorf("calls = %v, want nothing sent", e.s.calls[sends:])
-			}
-			if e.reloadStepOf(st) != step {
-				t.Errorf("reload step = %d, want it kept at %d", e.reloadStepOf(st), step)
-			}
-		})
-	}
-
-	colorSteps := []struct {
-		name string
-		id   int64
-	}{
-		{"removed color step pending with no id", 0},
-		{"removed color step pending with an id", 77},
-	}
-	for _, tt := range colorSteps {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			e := newWatchEnv(t)
-			e.withSkills()
-			e.reachClearing()
-			e.tick() // clear typed, resuming
-			e.setState(func(st *State) {
-				st.ReloadStep, st.ReloadTypedAt = removedColorReloadStep, e.clock.now
-				st.Pending = &PendingStep{Command: "color", ID: tt.id, PersistedAt: e.clock.now}
-			})
-			sends := len(e.s.calls)
-			e.w = e.newWatcher()
-			e.tick()
-			if got := e.s.calls[sends:]; !slices.Equal(got, []string{reloadPluginsCall}) {
-				t.Fatalf("calls = %v, want only the plugins reload", got)
-			}
-			if st := e.state(); st.ReloadStep != ReloadStepPlugins {
-				t.Errorf("reload step = %d, want the plugins step", st.ReloadStep)
-			}
-		})
-	}
-}
-
 // reloadStepOf returns the normalised reload step st is in.
 func (e *watchEnv) reloadStepOf(st State) int {
 	return e.w.reloadStep(st)
-}
-
-func TestWatcher_ReloadRestartAroundTheRetryStep(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	e := newWatchEnv(t)
-	e.withSkills()
-	e.s.skillLoads = map[string]shuttleengine.SkillLoadReport{
-		"t1": {Verified: true, Missing: []string{"ly:board"}},
-		"t2": {Verified: true, Missing: []string{"ly:board"}},
-	}
-	e.reachClearing()
-	e.tick()        // clear typed, plugins queued
-	e.tick()        // plugins typed, skills queued
-	e.endTurn("t1") // moves to the retry step, queued on the same tick
-	if st := e.state(); st.ReloadStep != ReloadStepRetry || len(st.ReloadRetry) != 1 || st.ReloadRetry[0] != "ly:board" {
-		t.Fatalf("state = %+v, want the retry step naming ly:board", st)
-	}
-
-	// A restart in the retry step reads the saved retry's outcome and sends nothing, and never retries a second time.
-	e.w = e.newWatcher()
-	e.tick()
-	got := e.callsAfter("clear")
-	if len(got) != 3 || got[2] != "skills:ly:board" {
-		t.Fatalf("calls after clear = %v, want the retry sent once", got)
-	}
-	e.endTurn("t2")
-	if st := e.state(); st.ReloadStep != ReloadStepPointer || len(st.ReloadRetry) != 0 {
-		t.Fatalf("state = %+v, want the pointer step", st)
-	}
-
-	// A restart in the pointer step starts no retry.
-	e.w = e.newWatcher()
-	e.tick()
-	if e.s.count("skills:ly:board") != 1 {
-		t.Fatalf("a second retry was sent: %v", e.s.calls)
-	}
 }
 
 func TestWatcher_ReloadReadsAnUnreadableStepAsThePointer(t *testing.T) {
@@ -1667,31 +2217,6 @@ func TestWatcher_HookDeliveredPointerIsSkippedAndAnythingElseIsTyped(t *testing.
 				t.Errorf("mark found = %v, %v after the reload ended; want none", found, err)
 			}
 		})
-	}
-}
-
-func TestWatcher_ClearCycleTypesThePointerWhenTheMarkPredatesTheBaseline(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	e := newWatchEnv(t)
-	baseline := e.clock.now.Add(-time.Minute)
-	e.setState(func(st *State) { st.CompactionBaseline = baseline })
-	e.w = e.newWatcher()
-	e.reachClearing()
-	pointer := e.state().PendingResume
-	if err := WriteResumeMark(e.paths, ResumeMark{At: baseline.Add(-time.Second), Text: pointer}); err != nil {
-		t.Fatal(err)
-	}
-	e.tick() // the clear typed: the plugins queued
-	e.tick() // the plugins typed, the pointer step
-
-	if got := e.s.count("send:" + pointer); got != 1 {
-		t.Errorf("pointer typed %d times, want 1; calls = %q", got, e.s.calls)
-	}
-	e.endTurn("resumed")
-	if st := e.state(); st.Phase != PhaseIdle || !st.PointerMarkSince.IsZero() {
-		t.Errorf("state = %+v, want idle with no pointer mark bound", st)
 	}
 }
 
@@ -2172,15 +2697,6 @@ func TestWatcher_RecordsTheSessionIDItReads(t *testing.T) {
 	}
 }
 
-// newSoftEnv is a watch env with soft threshold 500 and soft idle 20s under the hard cap 1000 and grace 10s.
-func newSoftEnv(t *testing.T) *watchEnv {
-	t.Helper()
-	e := newWatchEnv(t)
-	e.cfg.SoftThresholdTokens, e.cfg.SoftIdleS = 500, 20
-	e.w = e.newWatcher()
-	return e
-}
-
 func waiting(msg string) shuttleengine.Event {
 	return shuttleengine.Event{Kind: shuttleengine.EventWaiting, Message: msg}
 }
@@ -2203,85 +2719,76 @@ func (e *watchEnv) injectSoft(ev shuttleengine.Event) {
 	}
 }
 
-func TestWatcher_SoftTriggerFiresOnStopAndWaitingAfterSoftIdle(t *testing.T) {
+// TestWatcher_SoftDefer pins which reply to a soft request defers the cycle.
+// A deferral needs a fresh turn end and the soft idle before another attempt.
+func TestWatcher_SoftDefer(t *testing.T) {
 	tiergate.Require(t, 0)
-	for name, ev := range map[string]shuttleengine.Event{"stop": stop("a"), "waiting": waiting("a")} {
-		t.Run(name, func(t *testing.T) {
-			e := newSoftEnv(t)
-			e.injectSoft(ev)
-			if len(e.s.calls) != 1 || !strings.Contains(e.s.calls[0], "defer") {
-				t.Fatalf("calls = %v, want one soft request", e.s.calls)
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		// compact runs the compact mode's soft request instead of the clear mode's.
+		compact bool
+		reply   string
+		// noted writes the note and ends the turn with the reply.
+		noted     bool
+		wantPhase Phase
+	}{
+		{name: "DeferReturnsToIdle", reply: "defer", wantPhase: PhaseIdle},
+		{name: "DeferAmongOtherTextDoesNotDefer", reply: "defer, but first a note", wantPhase: PhaseHandoffRequested},
+		{name: "DeferWithTheNoteWrittenProceedsToClearing", reply: "defer", noted: true, wantPhase: PhaseClearing},
+		{name: "CompactModeHonoursDefer", compact: true, reply: "defer", wantPhase: PhaseIdle},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newWatchEnv(t).withSoftTrigger()
+			if tt.compact {
+				e.withCompaction()
+				e.cfg.SoftThresholdTokens, e.cfg.ThresholdTokens, e.cfg.SoftIdleS = 500, 5000, 20
+				e.w = e.newWatcher()
+			}
+			e.injectSoft(stop("a"))
+			if tt.noted {
+				e.writeHandoff()
+			}
+			e.reply(tt.reply)
+			if tt.noted {
+				e.endTurn("note")
+			} else {
+				e.tick()
+			}
+			st := e.state()
+			deferred := tt.wantPhase == PhaseIdle
+			if st.Phase != tt.wantPhase || st.LastDeferral.IsZero() == deferred || (st.LastAbortReason == "deferred") != deferred {
+				t.Fatalf("state = %+v, want %s with a deferral recorded = %v", st, tt.wantPhase, deferred)
+			}
+			e.assertCompactCalls(0)
+			if !deferred {
+				return
+			}
+			if !st.LastDeferral.Equal(e.clock.Now()) {
+				t.Errorf("LastDeferral = %v, want the reply's read at %v", st.LastDeferral, e.clock.Now())
+			}
+			sends := e.s.count("send:")
+			e.clock.advance(time.Hour)
+			e.tick()
+			if e.s.count("send:") != sends {
+				t.Fatalf("a soft request was re-sent with no turn end after the deferral: calls = %v", e.s.calls)
+			}
+			e.s.usage["b"] = 600
+			e.s.events = append(e.s.events, stop("b"))
+			e.tick()
+			e.clock.advance(19 * time.Second)
+			e.tick()
+			if e.s.count("send:") != sends {
+				t.Fatalf("soft attempt before soft_idle_s after the new turn end: %v", e.s.calls)
+			}
+			e.clock.advance(time.Second)
+			e.tick()
+			if e.s.count("send:") != sends+1 || e.state().CycleTrigger != TriggerSoft {
+				t.Fatalf("calls = %v state = %+v", e.s.calls, e.state())
 			}
 		})
-	}
-}
-
-func TestWatcher_SoftDeferWithoutFileReturnsIdleAndBlocksNextAttempt(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newSoftEnv(t)
-	e.injectSoft(stop("a"))
-	e.reply("defer")
-	e.tick()
-	read := e.clock.Now()
-	st := e.state()
-	if st.Phase != PhaseIdle || st.LastAbortReason != "deferred" || !st.LastDeferral.Equal(read) {
-		t.Fatalf("state = %+v", st)
-	}
-	sends := e.s.count("send:")
-	e.s.usage["b"] = 600
-	e.s.events = append(e.s.events, stop("b"))
-	e.tick()
-	e.clock.advance(19 * time.Second)
-	e.tick()
-	if e.s.count("send:") != sends {
-		t.Fatalf("soft attempt before soft_idle_s after the deferral: %v", e.s.calls)
-	}
-	e.clock.advance(time.Second)
-	e.tick()
-	if e.s.count("send:") != sends+1 || e.state().CycleTrigger != TriggerSoft {
-		t.Fatalf("calls = %v state = %+v", e.s.calls, e.state())
-	}
-}
-
-// TestWatcher_SoftDeferTurnEndAloneNeverRequalifies pins that a deferral needs a fresh turn end after it:
-// the deferral itself never starts another soft cycle, however long the session stays quiet.
-func TestWatcher_SoftDeferTurnEndAloneNeverRequalifies(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newSoftEnv(t)
-	e.injectSoft(stop("a"))
-	e.reply("defer")
-	e.tick()
-	if st := e.state(); st.Phase != PhaseIdle || st.LastAbortReason != "deferred" {
-		t.Fatalf("state = %+v, want idle after the deferral", st)
-	}
-	sends := e.s.count("send:")
-	e.clock.advance(time.Hour)
-	e.tick()
-	if e.s.count("send:") != sends || e.state().Phase != PhaseIdle {
-		t.Fatalf("a soft request was re-sent with no turn end after the deferral: calls = %v", e.s.calls)
-	}
-}
-
-func TestWatcher_SoftDeferAmongOtherTextDoesNotDefer(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newSoftEnv(t)
-	e.injectSoft(stop("a"))
-	e.reply("defer, but first a note")
-	e.tick()
-	if st := e.state(); st.Phase != PhaseHandoffRequested || !st.LastDeferral.IsZero() {
-		t.Fatalf("state = %+v", st)
-	}
-}
-
-func TestWatcher_SoftDeferWithHandoffWrittenProceedsToClearing(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newSoftEnv(t)
-	e.injectSoft(stop("a"))
-	e.writeHandoff()
-	e.reply("defer")
-	e.endTurn("note")
-	if st := e.state(); st.Phase != PhaseClearing || !st.LastDeferral.IsZero() {
-		t.Fatalf("state = %+v, want a defer ignored once the note is written and the phase moved on", st)
 	}
 }
 
@@ -2326,149 +2833,6 @@ func TestWatcher_DeferRefusedInHardAndRequestedCycles(t *testing.T) {
 			t.Fatalf("state = %+v", st)
 		}
 	})
-}
-
-func TestWatcher_HardTriggerFiresOnWaitingAfterIdleGrace(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newSoftEnv(t)
-	e.s.usage["a"] = 2000
-	e.s.events = []shuttleengine.Event{waiting("a")}
-	e.tick()
-	e.clock.advance(11 * time.Second)
-	e.tick()
-	st := e.state()
-	if st.Phase != PhaseHandoffRequested || st.CycleTrigger != TriggerHard {
-		t.Fatalf("state = %+v", st)
-	}
-	if len(e.s.calls) != 1 || strings.Contains(e.s.calls[0], "defer") {
-		t.Fatalf("calls = %v, want the plain handoff request", e.s.calls)
-	}
-}
-
-func TestWatcher_HardTriggerKeepsIdleGraceWhenLongerThanSoftIdle(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newSoftEnv(t)
-	e.cfg.IdleGraceS = 30
-	e.w = e.newWatcher()
-	e.s.usage["a"] = 1000
-	e.s.events = []shuttleengine.Event{stop("a")}
-	e.tick()
-	e.clock.advance(25 * time.Second)
-	e.tick()
-	e.assertNoCalls()
-	e.clock.advance(6 * time.Second)
-	e.tick()
-	if st := e.state(); st.Phase != PhaseHandoffRequested || st.CycleTrigger != TriggerHard {
-		t.Fatalf("state = %+v", st)
-	}
-}
-
-func TestWatcher_SoftThresholdAtOrAboveHardNeverFires(t *testing.T) {
-	tiergate.Require(t, 0)
-	for _, soft := range []int{1000, 1500} {
-		e := newWatchEnv(t)
-		e.cfg.SoftThresholdTokens = soft
-		e.w = e.newWatcher()
-		e.s.usage["a"] = 900
-		e.s.events = []shuttleengine.Event{stop("a")}
-		e.tick()
-		e.clock.advance(time.Hour)
-		e.tick()
-		e.assertNoCalls()
-	}
-}
-
-func TestWatcher_RequestedTriggerRecorded(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newSoftEnv(t)
-	e.s.usage["a"] = 10
-	e.s.events = []shuttleengine.Event{stop("a")}
-	if err := RequestCycle(e.paths, CycleClear, e.clock.now); err != nil {
-		t.Fatal(err)
-	}
-	e.tick()
-	e.clock.advance(11 * time.Second)
-	e.tick()
-	if st := e.state(); st.CycleTrigger != TriggerRequested {
-		t.Fatalf("CycleTrigger = %q", st.CycleTrigger)
-	}
-}
-
-func TestWatcher_RestartInSoftHandoffResendsSoftStencil(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newSoftEnv(t)
-	e.injectSoft(stop("a"))
-	first := e.s.calls[0]
-	e.forgetLastSend()
-	e.w = e.newWatcher()
-	e.tick()
-	e.tick()
-	if len(e.s.calls) != 2 || e.s.calls[1] != first || !strings.Contains(e.s.calls[1], "defer") {
-		t.Fatalf("calls = %v, want the soft stencil posted again", e.s.calls)
-	}
-}
-
-// TestWatcher_StaleReadingIsRereadBeforeFiring replays the 2026-10-04 incident:
-// the transcript is compacted without a turn end, so the reading saved at the last turn end is stale.
-func TestWatcher_StaleReadingIsRereadBeforeFiring(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newSoftEnv(t)
-	e.cfg.ThresholdTokens, e.cfg.SoftThresholdTokens = 400000, 300000
-	e.w = e.newWatcher()
-	e.s.usage["a"] = 354815
-	e.s.events = []shuttleengine.Event{stop("a")}
-	e.tick()
-	if st := e.state(); st.LastContextTokens != 354815 {
-		t.Fatalf("saved reading = %d, want 354815", st.LastContextTokens)
-	}
-	e.s.usage["a"] = 13673
-	e.clock.advance(21 * time.Second)
-	e.tick()
-	e.assertNoCalls()
-	if st := e.state(); st.Phase != PhaseIdle || st.LastContextTokens != 13673 || !st.LastContextKnown {
-		t.Errorf("state = %+v, want idle with the re-read 13673", st)
-	}
-}
-
-func TestWatcher_HardTriggerRereadBelowCapDoesNotFire(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newSoftEnv(t)
-	e.s.usage["a"] = 2000
-	e.s.events = []shuttleengine.Event{stop("a")}
-	e.tick()
-	// Below the hard cap but at the soft threshold: no soft firing on the same tick.
-	e.s.usage["a"] = 600
-	e.clock.advance(21 * time.Second)
-	e.tick()
-	e.assertNoCalls()
-	if st := e.state(); st.Phase != PhaseIdle || st.LastContextTokens != 600 {
-		t.Errorf("state = %+v, want idle with reading 600", st)
-	}
-	// The next tick re-evaluates from the saved reading and fires soft.
-	e.tick()
-	if st := e.state(); st.Phase != PhaseHandoffRequested || st.CycleTrigger != TriggerSoft {
-		t.Errorf("state = %+v, want a soft handoff request on the next tick", st)
-	}
-}
-
-func TestWatcher_RequestedCycleFiresOnSmallReadingWithoutReread(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newWatchEnv(t)
-	e.s.usage["a"] = 10
-	e.s.events = []shuttleengine.Event{stop("a")}
-	e.tick()
-	asks := len(e.s.tokenAsks)
-	if err := RequestCycle(e.paths, CycleClear, e.clock.now); err != nil {
-		t.Fatal(err)
-	}
-	e.clock.advance(11 * time.Second)
-	e.tick()
-	if st := e.state(); st.Phase != PhaseHandoffRequested || st.CycleTrigger != TriggerRequested {
-		t.Fatalf("state = %+v, want a requested handoff", st)
-	}
-	if len(e.s.tokenAsks) != asks {
-		t.Errorf("ContextTokens asked %d more times, want none", len(e.s.tokenAsks)-asks)
-	}
 }
 
 // TestWatcher_NoteReplyGate pins the note gate: it passes at a tick where the newest event read since the phase began is a turn end and the requested note exists and is not empty, whatever the orch replied.
@@ -2809,7 +3173,7 @@ func TestWatcher_CreelFailuresHoldTheCycle(t *testing.T) {
 	})
 
 	t.Run("a read acknowledgement that fails after the handler moved the phase keeps the phase and acts on the reply once", func(t *testing.T) {
-		e := newSoftEnv(t)
+		e := newWatchEnv(t).withSoftTrigger()
 		e.injectSoft(stop("a"))
 		e.reply("defer")
 		e.c.failNext("acknowledge", errBoom)

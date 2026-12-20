@@ -111,6 +111,92 @@ func TestScheduler(t *testing.T) {
 		}
 	}
 
+	for _, tt := range []struct {
+		name  string
+		facts pressureFacts
+		// under says floorPressure decides the pressure; cachePressure decides it otherwise.
+		under bool
+		want  rootPressure
+	}{
+		{"FreeSpaceUnderTheFloorHolds", pressureFacts{freeMB: 4095}, true,
+			rootPressure{hold: "the RAM root has 4095 MB free, under its floor of 4096 MB", pastMark: true}},
+		{"CachesOverTheirBoundHold", pressureFacts{freeMB: 4096, heldMB: 101, boundMB: 100}, false,
+			rootPressure{hold: "the caches hold 101 MB, over their bound of 100 MB", pastMark: true}},
+		{"CachesPastTheirLowMarkMarkALiveTrim", pressureFacts{freeMB: 8000, heldMB: 81, boundMB: 100}, false,
+			rootPressure{pastMark: true}},
+		{"CachesAtTheirLowMarkDoNotWeigh", pressureFacts{freeMB: 8000, heldMB: 80, boundMB: 100}, false, rootPressure{}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, under := floorPressure(tt.facts)
+			if under != tt.under {
+				t.Fatalf("floorPressure(%+v) applies = %v; want %v", tt.facts, under, tt.under)
+			}
+			if !under {
+				got = cachePressure(tt.facts)
+			}
+			if got != tt.want {
+				t.Errorf("pressure of %+v = %+v; want %+v", tt.facts, got, tt.want)
+			}
+		})
+	}
+
+	held := measurement{pressure: rootPressure{hold: "full"}, taken: true}
+	for _, tt := range []struct {
+		name  string
+		facts weighFacts
+		// wantRefusal is how the refusal starts, "" for none.
+		wantHold, wantRefusal     string
+		wantConsumed, wantChecked bool
+	}{
+		{"ADrainingSchedulerRefuses", weighFacts{draining: true, trimmed: true}, "", "the farm server is draining", false, false},
+		{"ATrimmingSchedulerKeepsItsHold", weighFacts{trimming: true, hold: "trim: x", trimmed: true}, "trim: x", "", false, false},
+		{"AnUnreadableMeasurementRefuses", weighFacts{measured: measurement{err: errors.New("gone")}}, "",
+			"the farm has no usable RAM root: gone", true, false},
+		{"NoPressureGrants", weighFacts{trimmed: true}, "", "", true, false},
+		{"PressureOnAFirstPassHoldsForATrim", weighFacts{measured: held},
+			"trim: full; new runs wait for a trim to lift it, a live one beside the runs or a full one once the active runs end",
+			"", true, false},
+		{"PressureAfterATrimIsChecked", weighFacts{measured: held, trimmed: true}, "", "", true, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, consumed, checked := weighRoot(tt.facts)
+			if got.hold != tt.wantHold || !strings.HasPrefix(got.refusal, tt.wantRefusal) || (tt.wantRefusal == "") != (got.refusal == "") {
+				t.Errorf("weighRoot() = %+v; want hold %q and a refusal starting %q", got, tt.wantHold, tt.wantRefusal)
+			}
+			if consumed != tt.wantConsumed || checked != tt.wantChecked {
+				t.Errorf("weighRoot() consumed, check due = %v, %v; want %v, %v", consumed, checked, tt.wantConsumed, tt.wantChecked)
+			}
+		})
+	}
+
+	for _, tt := range []struct {
+		name  string
+		facts busyFacts
+		// want is what the refusal holds, none for a grant.
+		want []string
+	}{
+		{"FreeSpaceBackAtTheFloorGrants", busyFacts{freeMB: 4096}, nil},
+		{"AFarmUsersBusyRefusalNamesTheCacheDirectories", busyFacts{freeMB: 4000},
+			[]string{"busy: the farm's RAM root has 4000 MB free", "remove the cache directories"}},
+		{"AnOwnUsersBusyRefusalRestartsTheServer", busyFacts{freeMB: 4000, ownUser: true},
+			[]string{"busy: the farm's RAM root has 4000 MB free", "end the farm server on that machine"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := busyAfterTrim(tt.facts)
+			if got.hold != "" || (len(tt.want) == 0) != (got.refusal == "") {
+				t.Errorf("busyAfterTrim(%+v) = %+v; want no hold and a refusal holding %q", tt.facts, got, tt.want)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(got.refusal, want) {
+					t.Errorf("busyAfterTrim(%+v) refusal = %q; want it to hold %q", tt.facts, got.refusal, want)
+				}
+			}
+		})
+	}
+
 	t.Run("ADrainRefusesTheQueueAndLaterRequestsAndIdlesOnceTheGrantedRunsEnd", func(t *testing.T) {
 		t.Parallel()
 		s, log := schedulerOf(1, 8000, nil), &answerLog{}

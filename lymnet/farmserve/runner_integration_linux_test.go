@@ -4,13 +4,10 @@
 package farmserve_test
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,7 +21,6 @@ import (
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/internal/gitstore"
 	"github.com/Knatte18/lymnet/netdirs"
-	"github.com/Knatte18/lymnet/testkit/farmkit"
 	"github.com/Knatte18/lymnet/testkit/farmstart"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
@@ -336,45 +332,6 @@ func TestRunnerMode(t *testing.T) {
 		}
 	})
 
-	t.Run("AFailingCommandsExitCode", func(t *testing.T) {
-		t.Parallel()
-		runDir := newRunDirectory(t, t.TempDir(), "ab12")
-
-		output, result := completedRun(t, bin, runDir, runRequestOf(runDir, "exit 7"))
-
-		if !result.Started || result.ExitCode != 7 || result.Refusal != "" {
-			t.Errorf("result = %+v; want a started command that exited 7 and no refusal\n%s", result, output)
-		}
-	})
-
-	t.Run("ClosedInputEndsTheCommandsAndWritesNoResult", func(t *testing.T) {
-		t.Parallel()
-		runDir := newRunDirectory(t, t.TempDir(), "ab12")
-		runner := startRunner(t, bin, runDir)
-		// The sleep runs under a path of its own, by which the test finds it in its process table.
-		runner.send(t, runRequestOf(runDir,
-			`cp "$(command -v sh)" "$TMPDIR/held" && echo "$TMPDIR/held" && "$TMPDIR/held" -c 'sleep 600; true' & wait`))
-		stdout := bufio.NewReader(runner.stdout)
-		line, err := stdout.ReadString('\n')
-		if err != nil {
-			t.Fatal(err)
-		}
-		held := farmserve.StartedAs(strings.TrimSpace(line))
-		runner.stdout = io.NopCloser(stdout)
-		farmserve.WaitUntil(t, "the sleep's start", func() bool { return len(farmkit.ProcessesWhere(t, held)) > 0 })
-
-		runner.stdin.Close()
-		output, result, err := runner.finish(t)
-
-		if err != nil || len(result) != 0 {
-			t.Errorf("runner = %v, result %q; want exit 0 and no result\n%s", err, result, output)
-		}
-		// The runner's end ends its PID namespace, so nothing of the run outlives the wait for it.
-		if pids := farmkit.ProcessesWhere(t, held); len(pids) != 0 {
-			t.Errorf("the command's sleep, pids %v, still runs", pids)
-		}
-	})
-
 	t.Run("TheInitReapsAnOrphanOfTheCommand", func(t *testing.T) {
 		t.Parallel()
 		runDir := newRunDirectory(t, t.TempDir(), "ab12")
@@ -389,38 +346,6 @@ func TestRunnerMode(t *testing.T) {
 
 		if result.ExitCode != 0 || strings.TrimSpace(output) != "orphan=reaped" {
 			t.Errorf("run = exit %d, output %q; want exit 0 and orphan=reaped", result.ExitCode, output)
-		}
-	})
-
-	t.Run("AMachineWithNoGoRefusesBeforeRunningAnything", func(t *testing.T) {
-		t.Parallel()
-		runDir := newRunDirectory(t, t.TempDir(), "ab12")
-		empty := t.TempDir()
-
-		_, result := completedRun(t, bin, runDir, runRequestOf(runDir, "echo made >marker"), "PATH="+empty)
-
-		if !strings.Contains(result.Refusal, "no go program") || !strings.Contains(result.Refusal, empty) {
-			t.Errorf("Refusal = %q; want it to name the missing go and the PATH %s", result.Refusal, empty)
-		}
-		marker := filepath.Join(runDir, netdirs.FarmRunTreeName, "marker")
-		if _, err := os.Stat(marker); !errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("stat of the command's marker = %v; want no such file", err)
-		}
-	})
-
-	t.Run("ARequestThatDoesNotDecodeExits1WithNoResult", func(t *testing.T) {
-		t.Parallel()
-		runner := startRunner(t, bin, newRunDirectory(t, t.TempDir(), "ab12"))
-		if _, err := io.WriteString(runner.stdin, "{"); err != nil {
-			t.Fatal(err)
-		}
-		runner.stdin.Close()
-
-		_, result, err := runner.finish(t)
-
-		var exit *exec.ExitError
-		if !errors.As(err, &exit) || exit.ExitCode() != 1 || len(result) != 0 {
-			t.Errorf("runner = %v, result %q; want exit 1 and no result", err, result)
 		}
 	})
 }

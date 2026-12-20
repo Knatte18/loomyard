@@ -5,20 +5,16 @@ package driftengine
 
 import (
 	"cmp"
-	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/burlerengine"
-	"github.com/Knatte18/loomyard/internal/seatengine"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -267,171 +263,6 @@ func recordJudgeAsk(t *testing.T, files burlerengine.ParentReviewFiles, prior bu
 		if _, err := burlerengine.AnswerParentAsk(files, recorded.Number, judgeParentNow.Add(-time.Minute), findings); err != nil {
 			t.Fatalf("AnswerParentAsk() error = %v; want nil", err)
 		}
-	}
-}
-
-// TestDriftVerify_ParentAgreementCarriedWhileAsking pins when the judge's table carries the parent agreement entry.
-// It does under drift.judge_ask_parent, and with the key off once the spawn holds an ask;
-// it does not with the key off and no ask, nor with no parent seat told.
-// The agreement entry follows the judgement entry in the table.
-func TestDriftVerify_ParentAgreementCarriedWhileAsking(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name   string
-		noSeat bool
-		keyOn  bool
-		held   bool
-		want   bool
-	}{
-		{name: "the key on carries it", keyOn: true, want: true},
-		{name: "the key off with a held ask carries it", held: true, want: true},
-		{name: "the key off with no ask carries none"},
-		{name: "no parent seat carries none", noSeat: true, keyOn: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			files := burlerengine.ParentReviewFilesOf(t.TempDir())
-			if tt.held {
-				recordJudgeAsk(t, files, burlerengine.ParentAsk{State: burlerengine.ParentAskOpen, Deadline: judgeParentNow.Add(time.Minute)}, nil)
-			}
-			deps := Deps{
-				Config:     func() (Config, error) { return Config{JudgeAskParent: tt.keyOn, JudgeParentTimeoutMin: 30}, nil },
-				Now:        func() time.Time { return judgeParentNow },
-				JudgeTable: func(string) (seatengine.Table, error) { return seatengine.Table{}, nil },
-			}
-			if !tt.noSeat {
-				deps.JudgeParent = &JudgeParentSeat{Files: files, Slug: judgeParentSlug}
-			}
-			verify := NewDriftVerify("Drift-Verify", Row{}, shuttleengine.GateEntry{Name: "judgement"}, deps)
-			request := JudgeRequest{Mode: DiffLines, SpawnID: "spawn-1"}
-
-			entry, carried, err := verify.parentAgreement(request)
-
-			if err != nil {
-				t.Fatalf("parentAgreement() error = %v; want nil", err)
-			}
-			if carried != tt.want || (entry.Name == ParentAgreementEntryName) != tt.want {
-				t.Errorf("parentAgreement() = entry %q, carried %v; want carried %v", entry.Name, carried, tt.want)
-			}
-			table, err := verify.tableWithParent(request)
-			if err != nil {
-				t.Fatalf("tableWithParent() error = %v; want nil", err)
-			}
-			var gotNames []string
-			for _, gateEntry := range table.Gate {
-				gotNames = append(gotNames, gateEntry.Name)
-			}
-			wantNames := []string{"judgement"}
-			if tt.want {
-				wantNames = append(wantNames, ParentAgreementEntryName)
-			}
-			if !slices.Equal(gotNames, wantNames) {
-				t.Errorf("tableWithParent() gate entries = %v; want %v", gotNames, wantNames)
-			}
-		})
-	}
-}
-
-// TestJudgeAskLimit pins a judge ask's latest deadline: the timeout less the margin, and none before a judge run.
-func TestJudgeAskLimit(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name   string
-		opened time.Time
-		want   time.Time
-	}{
-		{name: "a judge run that has not started has no limit"},
-		{name: "a started judge run ends its asks before its timeout", opened: judgeParentNow, want: judgeParentNow.Add(judgeTimeout - judgeParentMargin)},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := judgeAskLimit(tt.opened); !got.Equal(tt.want) {
-				t.Errorf("judgeAskLimit(%v) = %v; want %v", tt.opened, got, tt.want)
-			}
-		})
-	}
-}
-
-// errJudgeRunEnded is the error the capturing seat runner ends a fresh run with.
-var errJudgeRunEnded = errors.New("the judge run ended")
-
-// tableCapturingSeats is a seat runner that finds no live chair and hands the table of a fresh run to onRun.
-// Its run then ends with errJudgeRunEnded.
-type tableCapturingSeats struct {
-	onRun func(table seatengine.Table)
-}
-
-func (s tableCapturingSeats) Probe(seatengine.Table) (seatengine.LiveTable, error) {
-	return seatengine.LiveTable{}, nil
-}
-
-func (s tableCapturingSeats) Resume(seatengine.Table, seatengine.LiveTable) (seatengine.Result, error) {
-	return seatengine.Result{}, errors.New("no chair is live, so none is resumed")
-}
-
-func (s tableCapturingSeats) Run(table seatengine.Table) (seatengine.Result, error) {
-	s.onRun(table)
-	return seatengine.Result{}, errJudgeRunEnded
-}
-
-// TestDriftVerify_RunAgentCapsTheParentAskByTheRunsStart runs the judge through runAgent, which both diff modes take.
-// The parent ask that the table's agreement entry sends is capped by the run's start.
-// Its deadline is that start plus the judge's timeout less the margin.
-// drift.judge_parent_timeout_min alone would run past it.
-func TestDriftVerify_RunAgentCapsTheParentAskByTheRunsStart(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	files := burlerengine.ParentReviewFilesOf(t.TempDir())
-	judgementPath := filepath.Join(t.TempDir(), "judgement.yaml")
-	if err := os.WriteFile(judgementPath, []byte(judgeParentJudgement), 0o644); err != nil {
-		t.Fatalf("write the judgement: %v", err)
-	}
-	seats := tableCapturingSeats{onRun: func(table seatengine.Table) {
-		for _, entry := range table.Gate {
-			if entry.Name != ParentAgreementEntryName {
-				continue
-			}
-			if _, err := entry.Gate(); err != nil {
-				t.Errorf("Gate() error = %v; want nil", err)
-			}
-		}
-	}}
-	deps := Deps{
-		// A wait of two judge timeouts, so the cap is what ends the ask.
-		Config: func() (Config, error) {
-			return Config{JudgeAskParent: true, JudgeParentTimeoutMin: int(2 * judgeTimeout / time.Minute)}, nil
-		},
-		Now:        func() time.Time { return judgeParentNow },
-		Seats:      seats,
-		JudgeTable: func(string) (seatengine.Table, error) { return seatengine.Table{}, nil },
-		Paths:      Paths{Judgement: judgementPath},
-		JudgeParent: &JudgeParentSeat{
-			Files:   files,
-			Slug:    judgeParentSlug,
-			Resolve: func() (string, bool, error) { return judgeParentStrand, true, nil },
-			Post:    func(string, string) error { return nil },
-		},
-	}
-	verify := NewDriftVerify("Drift-Verify", Row{}, shuttleengine.GateEntry{Name: "judgement"}, deps)
-	request := JudgeRequest{Mode: DiffLines, SpawnID: "spawn-1", Cells: []JudgeCell{{ID: "c1"}, {ID: "c2"}}}
-
-	_, _, _, err := verify.runAgent(context.Background(), request)
-
-	if !errors.Is(err, errJudgeRunEnded) {
-		t.Fatalf("runAgent() error = %v; want the run's end", err)
-	}
-	record, _, err := burlerengine.ReadParentAsks(files)
-	if err != nil {
-		t.Fatalf("ReadParentAsks() error = %v; want nil", err)
-	}
-	ask, found := record.LatestOfSeed(judgeAskSeed("spawn-1"))
-	want := judgeParentNow.Add(judgeTimeout - judgeParentMargin)
-	if !found || !ask.Deadline.Equal(want) {
-		t.Errorf("the spawn's ask = %+v, found %v; want its deadline at %v", ask, found, want)
 	}
 }
 

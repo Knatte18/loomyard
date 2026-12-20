@@ -12,18 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// writeVerdictRecords commits scope and judged as the records of d, with trailers on the records commit.
-func writeVerdictRecords(t *testing.T, d Deps, scope ScopeRecord, judged JudgedRecord, trailers ...fabriclayout.Trailer) {
-	t.Helper()
-	err := WriteRecords(d, func(s *ScopeRecord, j *JudgedRecord) error {
-		*s, *j = scope, judged
-		return nil
-	}, trailers...)
-	if err != nil {
-		t.Fatalf("WriteRecords() error = %v; want nil", err)
-	}
-}
-
 // TestVerdict covers the section for a missing record, an off scope, a deferral and a full check's counts.
 // It also covers a command-mode check and a hand-edited scope record after a records commit.
 func TestVerdict(t *testing.T) {

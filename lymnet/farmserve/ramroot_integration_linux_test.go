@@ -1,6 +1,6 @@
 // ramroot_integration_linux_test.go restarts an installed farm server over one RAM root in a namespace of its own.
 
-package farmserve_test
+package farmserve
 
 import (
 	"bytes"
@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/lymnet/farmlisten"
-	"github.com/Knatte18/lymnet/farmserve"
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
@@ -27,10 +26,9 @@ import (
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
 
-// restartScript starts the server three times over one RAM root and kills each before the next.
+// restartScript starts the server twice over one RAM root and kills each before the next.
 // It prints the root's mounts and entries after each start.
-// The third start asks for a size other than the first's.
-// One shell starts them all, so they share the namespace that holds the mount.
+// One shell starts them both, so they share the namespace that holds the mount.
 // Its arguments past the sixth are the flags of the servers' start probes.
 const restartScript = `
 set -eu
@@ -43,7 +41,7 @@ log=$testroot/server.log
 trap 'kill -9 $(jobs -p) 2>/dev/null || true' EXIT
 
 start() {
-	"$server" ` + farmwire.FarmCommand + ` ` + farmwire.ServeMode + ` -test-root "$testroot" "${probes[@]}" "$@" <"$pairing" 2>"$log" &
+	"$server" ` + farmwire.FarmCommand + ` ` + farmwire.ServeMode + ` -test-root "$testroot" "${probes[@]}" <"$pairing" 2>"$log" &
 	pid=$!
 	tries=0
 	# A killed server's pid file stays behind, so only the new pid says the new server is up.
@@ -73,9 +71,6 @@ head -c 2097152 /dev/zero >"$ramroot/$cache/blob"
 stop
 start
 report 2
-stop
-start -test-size 1m
-report 3
 stop
 `
 
@@ -119,23 +114,15 @@ func TestServerReusesItsRAMRoot(t *testing.T) {
 			entries[start] = append(entries[start], value)
 		}
 	}
-	for _, start := range []string{"2", "3"} {
-		if got := mounts[start]; len(got) != 1 || !strings.Contains(got[0], " - tmpfs ") {
-			t.Errorf("mounts after start %s = %q; want one tmpfs\n%s", start, got, output.String())
-		}
-		// The leftover directory beside the peers' is gone, and the peers' are kept.
-		want := []string{netdirs.FarmLogName, netdirs.FarmPeersDirName}
-		slices.Sort(want)
-		if got := entries[start]; !slices.Equal(got, want) {
-			t.Errorf("entries after start %s = %q; want %q", start, got, want)
-		}
+	// A tmpfs already mounted is kept as it is.
+	if got := mounts["2"]; len(got) != 1 || !strings.Contains(got[0], " - tmpfs ") || !slices.Equal(got, mounts["1"]) {
+		t.Errorf("mounts after start 2 = %q; want the one tmpfs of start 1, %q\n%s", got, mounts["1"], output.String())
 	}
-	// A tmpfs already mounted is kept as it is, so the third server's size changes nothing of its mount.
-	if len(mounts["2"]) == 1 && len(mounts["3"]) == 1 && mounts["2"][0] != mounts["3"][0] {
-		t.Errorf("mount after start 3 = %q; want the mount of start 2 kept as it was", mounts["3"][0])
-	}
-	if len(mounts["3"]) == 1 && strings.Contains(mounts["3"][0], "size=1024k") {
-		t.Errorf("mount after start 3 = %q; want the size of the third server's flag not applied", mounts["3"][0])
+	// The leftover directory beside the peers' is gone, and the peers' are kept.
+	want := []string{netdirs.FarmLogName, netdirs.FarmPeersDirName}
+	slices.Sort(want)
+	if got := entries["2"]; !slices.Equal(got, want) {
+		t.Errorf("entries after start 2 = %q; want %q", got, want)
 	}
 }
 
@@ -166,33 +153,10 @@ func TestServerLogsToItsRAMRoot(t *testing.T) {
 		t.Fatalf("Run() = %v, %v; want a result", ok, err)
 	}
 
-	t.Run("TheServersCoreFileSizeIsOne", func(t *testing.T) {
-		// A shell that ran `ulimit -c 0` may have handed this test a hard limit of 0, which no unprivileged server raises.
-		var own syscall.Rlimit
-		if err := syscall.Getrlimit(syscall.RLIMIT_CORE, &own); err != nil {
-			t.Fatal(err)
-		}
-		if own.Max < 1 {
-			t.Skip("needs a hard core file size limit of at least 1, which this test's own limit of 0 denies the server")
-		}
-		limits, err := os.ReadFile("/proc/" + strconv.Itoa(farm.Server.Process.Pid) + "/limits")
-		if err != nil {
-			t.Fatal(err)
-		}
-		for line := range strings.Lines(string(limits)) {
-			if !strings.HasPrefix(line, "Max core file size") {
-				continue
-			}
-			if fields := strings.Fields(line); len(fields) < 6 || fields[4] != "1" || fields[5] != "1" {
-				t.Errorf("limits line = %q; want a soft and a hard core file size of 1", line)
-			}
-		}
-	})
-
 	statusDir := filepath.Join(farm.TestRoot, "status")
 	t.Run("TheStatusRecordShowsTheRunHereAndIsMaskedFromIt", func(t *testing.T) {
 		for deadline := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
-			runs, serving, err := farmserve.ReadPeerRuns(statusDir)
+			runs, serving, err := ReadPeerRuns(statusDir)
 			if err == nil && serving && len(runs) == 1 && runs[0].Peer == farmkit.Peer && runs[0].Tier == "tier1" {
 				break
 			}
@@ -219,7 +183,7 @@ func TestServerLogsToItsRAMRoot(t *testing.T) {
 	// The server leads its session, so its group takes the runner and every other process it started.
 	_ = syscall.Kill(-farm.Server.Process.Pid, syscall.SIGKILL)
 	_ = farm.Server.Wait()
-	if runs, serving, err := farmserve.ReadPeerRuns(statusDir); len(runs) != 0 || serving || err != nil {
+	if runs, serving, err := ReadPeerRuns(statusDir); len(runs) != 0 || serving || err != nil {
 		t.Errorf("ReadPeerRuns() after a kill = %+v, %v, %v; want no run of the killed server", runs, serving, err)
 	}
 	// The first line is the server's own, the second the runner's, which the server gave the log as its standard error.

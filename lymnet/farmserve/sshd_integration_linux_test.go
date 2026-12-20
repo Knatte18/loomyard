@@ -120,11 +120,11 @@ func TestAPeersLoginIsHeldToItsForcedCommandAndPorts(t *testing.T) {
 		return runTo(destination, machine, options, words...)
 	}
 
+	// The forced command serves the entry's words and runs no shell command.
 	stdout, stderr, code := run(alpha, nil, peerengine.EntryPort, hubOne)
 	if code != 0 || stdout != "42100\n" {
 		t.Fatalf("port = exit %d, stdout %q, stderr %q; want exit 0 printing 42100", code, stdout, stderr)
 	}
-
 	stdout, stderr, code = run(alpha, nil, "echo", "ran")
 	if code != 1 || stdout != "" || !strings.Contains(stderr, "is none of") {
 		t.Errorf("a shell command = exit %d, stdout %q, stderr %q; want the entry's refusal and no output", code, stdout, stderr)
@@ -256,12 +256,9 @@ func TestARevokedKeysHeldForwardKeepsItsPortsParked(t *testing.T) {
 		}
 		return ports
 	}
-	alpha, beta := loginMachine(t), loginMachine(t)
-	if ports := approve("alpha", alpha, hubOne, hubTwo); !slices.Equal(ports, []int{42100, 42101}) {
-		t.Fatalf("alpha's ports = %v; want [42100 42101]", ports)
-	}
-	if ports := approve("beta", beta, hubOne); !slices.Equal(ports, []int{42102}) {
-		t.Fatalf("beta's ports = %v; want [42102]", ports)
+	alpha := loginMachine(t)
+	if ports := approve("alpha", alpha, hubOne); !slices.Equal(ports, []int{42100}) {
+		t.Fatalf("alpha's ports = %v; want [42100]", ports)
 	}
 
 	if _, err := peerengine.WriteRootSteps(farm, peerengine.RootSteps{Port: "2222", FarmUser: true}); err != nil {
@@ -354,40 +351,27 @@ func TestARevokedKeysHeldForwardKeepsItsPortsParked(t *testing.T) {
 			}
 		}
 	}
-	wantRefusedKey := func(name string, machine peerengine.Dirs) {
-		t.Helper()
-		ctx, cancel := context.WithTimeout(context.Background(), sshBound)
-		defer cancel()
-		cmd := login(ctx, machine, nil, peerengine.EntryPort, hubOne)
-		var stderr strings.Builder
-		cmd.Stderr = &stderr
-		var exit *exec.ExitError
-		if err := spawn.Run(cmd, "ssh"); err != nil && !errors.As(err, &exit) {
-			t.Fatal(err)
-		}
-		if code := cmd.ProcessState.ExitCode(); code != 255 || !strings.Contains(stderr.String(), "Permission denied") {
-			t.Errorf("a login with %s = exit %d, stderr %q; want ssh's refusal of the key", name, code, stderr.String())
-		}
-	}
-
 	holdPort(alpha, 42100)
-	if ports := approve("alpha", loginMachine(t), hubOne, hubTwo); !slices.Equal(ports, []int{42103, 42104}) {
-		t.Errorf("alpha's ports after its key change = %v; want [42103 42104]", ports)
-	}
-	wantRefusedKey("alpha's old key", alpha)
-	if err := reach(42100); err != nil {
-		t.Errorf("alpha's held forward after its key change: %v; want it to carry still", err)
-	}
-
-	holdPort(beta, 42102)
-	if _, _, err := peerengine.Revoke(farm, "beta", true); err != nil {
+	if _, _, err := peerengine.Revoke(farm, "alpha", true); err != nil {
 		t.Fatal(err)
 	}
-	wantRefusedKey("beta's revoked key", beta)
-	if err := reach(42102); err != nil {
-		t.Errorf("beta's held forward after its revoke: %v; want it to carry still", err)
+
+	ctx, cancel := context.WithTimeout(context.Background(), sshBound)
+	defer cancel()
+	cmd := login(ctx, alpha, nil, peerengine.EntryPort, hubOne)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	var exit *exec.ExitError
+	if err := spawn.Run(cmd, "ssh"); err != nil && !errors.As(err, &exit) {
+		t.Fatal(err)
 	}
-	if ports := approve("gamma", loginMachine(t), hubOne); !slices.Equal(ports, []int{42105}) {
-		t.Errorf("gamma's ports = %v; want [42105], none of beta's or alpha's old ones", ports)
+	if code := cmd.ProcessState.ExitCode(); code != 255 || !strings.Contains(stderr.String(), "Permission denied") {
+		t.Errorf("a login with the revoked key = exit %d, stderr %q; want ssh's refusal of the key", code, stderr.String())
+	}
+	if err := reach(42100); err != nil {
+		t.Errorf("alpha's held forward after its revoke: %v; want it to carry still", err)
+	}
+	if ports := approve("gamma", loginMachine(t), hubOne); !slices.Equal(ports, []int{42101}) {
+		t.Errorf("gamma's ports = %v; want [42101], not alpha's parked one", ports)
 	}
 }

@@ -1,11 +1,12 @@
-// dobbyleftover_integration_test.go pins tearDownLeftovers over a hubforge hub.
-// It covers the teardown of a landed pair, of a cancelled pair that kept nothing and of a halted review's pair.
+// dobbyleftover_integration_test.go drives the teardown of leftover pairs and the owner archive over a hubforge hub.
+// It covers landed, cancelled and halted review pairs, and the tips archived for a worktree's new owner.
 
 package beamcli
 
 import (
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/ideengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -28,27 +30,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// readHubWorkspace regenerates the hub workspace file and returns its content.
-func readHubWorkspace(t *testing.T, h *hubforge.Hub) string {
-	t.Helper()
-	path, err := fabricengine.RegenerateHubWorkspace(fabricengine.NewMutations(h.Path), h.Location)
-	if err != nil {
-		t.Fatalf("RegenerateHubWorkspace() error = %v; want nil", err)
-	}
-	content, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read the hub workspace file: %v", err)
-	}
-	return string(content)
-}
-
 // It is not parallel: it installs the process-wide workspace builder.
-func TestTearDownLeftovers_RemovesALandedACancelledAndAHaltedReviewPairAndTheirWorkspaceFolders(t *testing.T) {
+func TestTeardownFlow(t *testing.T) {
 	tiergate.Require(t, 1)
 
 	const landed, cancelled, review, reviewed = "landed-pair", "cancelled-pair", "halted-review", "reviewed"
 	boardkit.InstallReplay(t)
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := hubforge.CopyRegistered(t, &beamHub)
 	hubforge.AddPair(t, h, landed)
 	hubforge.AddPair(t, h, cancelled)
 	gitkit.Git(t, h.CodeBare, "update-ref", "refs/heads/"+reviewed, "HEAD")
@@ -192,5 +180,61 @@ func TestTearDownLeftovers_RemovesALandedACancelledAndAHaltedReviewPairAndTheirW
 		if strings.Contains(workspace, slug) {
 			t.Errorf("hub workspace %s after the teardown = %s; want it to list no %s", fabricengine.HubWorkspacePath(prime), workspace, slug)
 		}
+	}
+
+	// The owner archive covers a run under the prime.
+	// The review pair under it holds a commit origin lacks, and no tag of that pair is pushed.
+	hubforge.AddPairWith(t, h, "r", fabricengine.AddOptions{SkipPush: true})
+	gitkit.Git(t, h.CodeBare, "update-ref", "refs/heads/"+reviewed, "HEAD")
+	hubforge.AddPairWith(t, h, "v", fabricengine.AddOptions{OriginBranch: reviewed})
+	seedBattenRun(t, prime, "r")
+	gitkit.CommitFile(t, h.PairCodeWorktree("v"), "note.txt", "a note\n", "a reviewer's commit origin never gets")
+	seedBattenRun(t, prime, "v")
+	tips := map[string]string{
+		"root": gitkit.CommitFile(t, h.PrimeWorktree(), "owner-archive.txt", "local", "local code commit"),
+		"b":    gitkit.Git(t, h.PairCodeWorktree("b"), "rev-parse", "HEAD"),
+		"r":    gitkit.Git(t, h.PairCodeWorktree("r"), "rev-parse", "HEAD"),
+	}
+	tagsOf := func(slugs ...string) []string {
+		var tags []string
+		for _, slug := range slugs {
+			tags = append(tags, fabriclayout.OwnerArchiveTagName(slug, tips[slug]))
+		}
+		slices.Sort(tags)
+		return tags
+	}
+	here, err := machinename.ReadIdentity()
+	if err != nil {
+		t.Fatalf("ReadIdentity() = %v; want nil", err)
+	}
+	archive := ownerArchiveBeforeRefusal(primeTarget(prime))
+
+	writeBoardFile(t, h, `{"version":1,`+rootHoldJSON(here.Name)+`"entries":[]}`)
+	if err := archive(); err != nil {
+		t.Fatalf("archive() under this machine's hold = %v; want nil", err)
+	}
+	if got := archiveOwnerTagsOnCodeOrigin(t, h); len(got) != 0 {
+		t.Errorf("owner archive tags under this machine's hold = %v; want none", got)
+	}
+
+	writeBoardFile(t, h, `{"version":1,"entries":[]}`)
+	if err := archive(); err != nil {
+		t.Fatalf("archive() with no hold = %v; want nil", err)
+	}
+	if got, want := archiveOwnerTagsOnCodeOrigin(t, h), tagsOf("r", "root"); !slices.Equal(got, want) {
+		t.Errorf("owner archive tags after the prime archives = %v; want its own pair named root and each run under it, %v", got, want)
+	}
+
+	// The prime's tags leave the code origin before the beam archives.
+	// A tag depends on the slug and tip alone, so a beam that also archived the prime's pairs would otherwise not show.
+	gitkit.Git(t, h.CodeBare, append([]string{"tag", "-d"}, tagsOf("r", "root")...)...)
+	if err := archiveOwnerTips(prime, "b"); err != nil {
+		t.Fatalf("archiveOwnerTips(b) = %v; want nil", err)
+	}
+	if got, want := archiveOwnerTagsOnCodeOrigin(t, h), tagsOf("b"); !slices.Equal(got, want) {
+		t.Errorf("owner archive tags after a beam archives = %v; want its own pair alone, %v", got, want)
+	}
+	if got := gitkit.Git(t, h.RecordsBare, "tag", "--list", fabriclayout.OwnerArchiveTagPrefix+"v/*"); got != "" {
+		t.Errorf("owner archive tags of the review pair on the records origin = %q; want none", got)
 	}
 }

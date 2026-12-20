@@ -334,7 +334,7 @@ func hubLandDeps(prime *lymcwd.Location) landDeps {
 			if err != nil {
 				return nil, err
 			}
-			return append(runs, branches...), nil
+			return heldSlugsOf(heldSlugFacts{runIDs: runs, taskBranches: branches}), nil
 		},
 		// The budget is the prime's loom config, the hub's own, which no run profile reaches.
 		CodeReviewCaps: func() (reviewbudget.Caps, error) {
@@ -418,8 +418,8 @@ func hubLandDeps(prime *lymcwd.Location) landDeps {
 			if err != nil {
 				return "", err
 			}
-			if len(landings) > 0 || len(unrecorded) > 0 {
-				return "", fmt.Errorf("%w: the beam %s carries a landing its parent push has not settled, so nothing was pushed; way forward: wait for the beam's parent push, or run the step its refused-push record names, then rerun `lym beam pr`", errBeamHoldsLandings, slug)
+			if err := pushBeamRefusal(pushBeamFacts{slug: slug, owedTips: len(landings), unsettledLandings: len(unrecorded)}); err != nil {
+				return "", err
 			}
 			// A beam verb may run inside the beam's pair, so a hand-over leaves the pair for the parent's dobby to remove.
 			push := pairteardown.RunPush{LockWait: fabriclayout.StatusPushLockWait, InsidePair: true}
@@ -488,16 +488,18 @@ func hubLandDeps(prime *lymcwd.Location) landDeps {
 			if err != nil {
 				return false, err
 			}
+			var read parentTipFacts
 			for _, tip := range tips {
 				held, err := pair.IsAncestor(tip, head)
 				if err != nil {
 					return false, err
 				}
+				read.held = append(read.held, held)
 				if !held {
-					return true, nil
+					break
 				}
 			}
-			return false, nil
+			return parentUnmergedOf(read), nil
 		},
 		ParentConflicts: func(slug string) (bool, error) {
 			pair, _, tips, err := beamParentTips(slug)

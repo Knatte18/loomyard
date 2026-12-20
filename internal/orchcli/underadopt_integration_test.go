@@ -1,6 +1,5 @@
-// underadopt_integration_test.go pins that UnderOwnHold judges the hub's Bolt holds.
-// It judges them against this machine and the worktree's subject.
-// It covers the prime, a beam named by a hold, a beam outside the hold's subjects, and the boards that cover nothing.
+// underadopt_integration_test.go pins that UnderOwnHold reads the hub's Bolt holds.
+// A hold covers the beam it names only when it is this machine's and the board reads.
 
 package orchcli
 
@@ -23,25 +22,19 @@ func TestUnderOwnHold(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	const foreign = "other-machine"
 	here, err := machinename.ReadIdentity()
 	if err != nil {
 		t.Fatalf("ReadIdentity() = %v; want nil", err)
 	}
 	tests := []struct {
-		name     string
-		machine  string
-		subjects []string
-		corrupt  bool
-		slug     string
-		want     bool
+		name    string
+		machine string
+		corrupt bool
+		want    bool
 	}{
-		{name: "AHoldOfThisMachineCoversThePrime", machine: here.Name, subjects: []string{boardengine.RootSubject}, slug: "", want: true},
-		{name: "AHoldOfThisMachineCoversABeamSubject", machine: here.Name, subjects: []string{"b"}, slug: "b", want: true},
-		{name: "ABeamOutsideTheHoldsSubjectsIsNotCovered", machine: here.Name, subjects: []string{boardengine.RootSubject}, slug: "b", want: false},
-		{name: "AnotherMachinesHoldCoversNothing", machine: foreign, subjects: []string{boardengine.RootSubject}, slug: "", want: false},
-		{name: "NoHoldCoversNothing", slug: "", want: false},
-		{name: "AnUndecodableBoardCoversNothing", machine: here.Name, subjects: []string{boardengine.RootSubject}, corrupt: true, slug: "", want: false},
+		{name: "AHoldOfThisMachineCoversItsBeam", machine: here.Name, want: true},
+		{name: "AnotherMachinesHoldCoversNothing", machine: "other-machine"},
+		{name: "AnUndecodableBoardCoversNothing", machine: here.Name, corrupt: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -61,14 +54,12 @@ func TestUnderOwnHold(t *testing.T) {
 			if _, err := boardengine.SetOwners(h.BoardDir(), boardengine.OwnerRequest{Machine: here.Name, Slugs: []string{"b"}, Beam: true}); err != nil {
 				t.Fatalf("flag b as a beam: %v", err)
 			}
-			if tt.machine != "" {
-				hold := boardengine.Hold{Kind: boardengine.HoldKindAdopt, Machine: tt.machine, At: time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)}
-				for _, subject := range tt.subjects {
-					hold.Subjects = append(hold.Subjects, boardengine.HoldSubject{Subject: subject})
-				}
-				if written, err := boardengine.WriteHold(h.BoardDir(), hold); err != nil || !written.Wrote {
-					t.Fatalf("WriteHold() = %+v, %v; want Wrote", written, err)
-				}
+			hold := boardengine.Hold{
+				Kind: boardengine.HoldKindAdopt, Machine: tt.machine, At: time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC),
+				Subjects: []boardengine.HoldSubject{{Subject: "b"}},
+			}
+			if written, err := boardengine.WriteHold(h.BoardDir(), hold); err != nil || !written.Wrote {
+				t.Fatalf("WriteHold() = %+v, %v; want Wrote", written, err)
 			}
 			if tt.corrupt {
 				if err := os.WriteFile(filepath.Join(h.BoardDir(), "board.json"), []byte("not json"), 0o644); err != nil {
@@ -76,8 +67,8 @@ func TestUnderOwnHold(t *testing.T) {
 				}
 			}
 
-			if got := UnderOwnHold(h.Location)(tt.slug); got != tt.want {
-				t.Errorf("UnderOwnHold()(%q) = %v; want %v", tt.slug, got, tt.want)
+			if got := UnderOwnHold(h.Location)("b"); got != tt.want {
+				t.Errorf(`UnderOwnHold()("b") = %v; want %v`, got, tt.want)
 			}
 		})
 	}

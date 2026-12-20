@@ -5,151 +5,13 @@ package driftengine
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// baselineFixture is the fake world one DriftBaseline pass runs in, with counters of what the pass did.
-type baselineFixture struct {
-	t     *testing.T
-	store *commitStore
-	paths Paths
-	deps  Deps
-
-	// head, branchPoint and dirty are what the git seams read.
-	head, branchPoint string
-	dirty             []string
-	// declared is whether drift.yaml declares a capture command.
-	declared bool
-	// disabled switches drift off, and configErr fails the config load.
-	disabled  bool
-	configErr error
-	// configScope is the drift config's scope key.
-	configScope string
-	// startErr is what StartCapture answers, and runRecord what RunCapture answers.
-	startErr  error
-	runRecord CaptureRecord
-	// onSleep runs at each Sleep with the 1-based call number.
-	onSleep func(call int)
-
-	// seats must stay untouched, since no row of the baseline spawns an agent.
-	seats   *shedfake.SeatRunner
-	starts  int
-	runs    int
-	sleeps  []time.Duration
-	commits [][]string
-	// endedRoles holds the roles of each call of EndRoles, and scopeAtEnd whether a scope was recorded when it was called.
-	endedRoles [][]string
-	scopeAtEnd []bool
-}
-
-// newBaselineFixture returns a fixture whose HEAD is on the branch point and whose capture is declared.
-// It runs over a fresh records store.
-func newBaselineFixture(t *testing.T) *baselineFixture {
-	t.Helper()
-	store := newCommitStore(t)
-	f := &baselineFixture{t: t, store: store, paths: NewPaths(store.root), head: "aaa", branchPoint: "aaa", declared: true, seats: &shedfake.SeatRunner{}}
-	f.runRecord = CaptureRecord{State: CapturePassed}
-
-	d := store.deps(f.paths)
-	d.Config = func() (Config, error) {
-		if f.configErr != nil {
-			return Config{}, f.configErr
-		}
-		cfg := Config{Enabled: !f.disabled, Scope: f.configScope, Diff: DiffLines, KeyPatterns: []string{keyValuePattern}, Volatile: Volatile{Keys: []string{"captured_at"}}}
-		if f.declared {
-			cfg.Capture = CommandStep{Command: "capture {baseline_dir}", Dir: ".", TimeoutMin: 1}
-		}
-		return cfg, nil
-	}
-	d.Status = func() (shedengine.Status, error) {
-		return shedengine.Status{CurrentProducer: "Drift-Baseline", State: shedengine.StateRunning}, nil
-	}
-	d.Head = func() (string, error) { return f.head, nil }
-	d.BranchPoint = func() (string, error) { return f.branchPoint, nil }
-	d.DirtyPaths = func() ([]string, error) { return f.dirty, nil }
-	d.Commit = func(rel []string) error {
-		f.commits = append(f.commits, slices.Clone(rel))
-		return nil
-	}
-	d.Seats = f.seats
-	d.EndRoles = func(roles []string) error {
-		f.endedRoles = append(f.endedRoles, slices.Clone(roles))
-		_, found, err := ReadScope(f.paths)
-		f.scopeAtEnd = append(f.scopeAtEnd, found)
-		return err
-	}
-	d.StartCapture = func() error {
-		f.starts++
-		return f.startErr
-	}
-	d.RunCapture = func(context.Context) (CaptureRecord, error) {
-		f.runs++
-		return f.runRecord, nil
-	}
-	d.Sleep = func(_ context.Context, delay time.Duration) error {
-		f.sleeps = append(f.sleeps, delay)
-		if f.onSleep != nil {
-			f.onSleep(len(f.sleeps))
-		}
-		return nil
-	}
-	f.deps = d
-	return f
-}
-
-// seedScopeRecord writes rec as the scope record, as a run seeded without the records guard holds it.
-func (f *baselineFixture) seedScopeRecord(rec ScopeRecord) {
-	f.t.Helper()
-	if err := UpdateScope(f.paths, func(ScopeRecord, bool) (ScopeRecord, error) { return rec, nil }); err != nil {
-		f.t.Fatal(err)
-	}
-}
-
-// seedBaseline writes a baseline directory with one file, which Drift-Await digests when it counts a capture.
-func (f *baselineFixture) seedBaseline() {
-	f.t.Helper()
-	writeTree(f.t, f.paths.BaselineDir, map[string]string{"a.txt": "x=1\n"})
-}
-
-// writeCapture writes rec as the capture record.
-func (f *baselineFixture) writeCapture(rec CaptureRecord) {
-	f.t.Helper()
-	if err := WriteCapture(f.paths, rec); err != nil {
-		f.t.Fatal(err)
-	}
-}
-
-// holdCaptureLock holds the capture lock until the returned release runs.
-func (f *baselineFixture) holdCaptureLock() (release func()) {
-	f.t.Helper()
-	if err := os.MkdirAll(filepath.Dir(f.paths.CaptureLock), 0o755); err != nil {
-		f.t.Fatal(err)
-	}
-	held, taken, err := lock.TryAcquireWriteLock(f.paths.CaptureLock)
-	if err != nil || !taken {
-		f.t.Fatalf("hold the capture lock: taken %v, err %v", taken, err)
-	}
-	released := false
-	release = func() {
-		if !released {
-			released = true
-			_ = held.Release()
-		}
-	}
-	f.t.Cleanup(release)
-	return release
-}
 
 // checkRecordedScope fails t unless the scope record matches want.
 // It compares the scope, source, diff mode, key patterns and volatile keys.
@@ -158,22 +20,6 @@ func checkRecordedScope(t *testing.T, f *baselineFixture, want ScopeRecord) {
 	got, found, err := ReadScope(f.paths)
 	if err != nil || !found || got.Scope != want.Scope || got.ScopeSource != want.ScopeSource || got.Diff != want.Diff || !slices.Equal(got.KeyPatterns, want.KeyPatterns) || !slices.Equal(got.Volatile.Keys, want.Volatile.Keys) {
 		t.Errorf("ReadScope() = %+v, %v, %v; want scope %q from %q, diff %q, patterns %q, volatile keys %q", got, found, err, want.Scope, want.ScopeSource, want.Diff, want.KeyPatterns, want.Volatile.Keys)
-	}
-}
-
-// requireRecordsCommits fails t unless the records store holds exactly n commits.
-// Each of them must carry the Drift-Records trailer.
-func requireRecordsCommits(t *testing.T, f *baselineFixture, n int) {
-	t.Helper()
-	f.store.mu.Lock()
-	defer f.store.mu.Unlock()
-	if len(f.store.commits) != n {
-		t.Errorf("%d records commits; want %d", len(f.store.commits), n)
-	}
-	for _, commit := range f.store.commits {
-		if !slices.ContainsFunc(commit.trailers, func(trailer fabriclayout.Trailer) bool { return trailer.Key == RecordsTrailerKey }) {
-			t.Errorf("commit %s carries trailers %v; want %s", commit.sha, commit.trailers, RecordsTrailerKey)
-		}
 	}
 }
 
@@ -209,7 +55,7 @@ func TestDriftBaseline(t *testing.T) {
 			want:  shedengine.Done,
 			check: func(t *testing.T, f *baselineFixture) {
 				checkRecordedScope(t, f, ScopeRecord{Scope: ScopeOff, ScopeSource: driftScopeKey})
-				requireRecordsCommits(t, f, 1)
+				requireRecordsCommits(t, f.store, 0, 1)
 			},
 		},
 		{
@@ -218,7 +64,7 @@ func TestDriftBaseline(t *testing.T) {
 			wantStarts: 1,
 			check: func(t *testing.T, f *baselineFixture) {
 				checkRecordedScope(t, f, fullFromConfig)
-				requireRecordsCommits(t, f, 1)
+				requireRecordsCommits(t, f.store, 0, 1)
 			},
 		},
 		{
@@ -231,7 +77,7 @@ func TestDriftBaseline(t *testing.T) {
 			wantStarts: 1,
 			check: func(t *testing.T, f *baselineFixture) {
 				checkRecordedScope(t, f, ScopeRecord{Scope: ScopeFull, Diff: DiffCommand, KeyPatterns: []string{"other"}})
-				requireRecordsCommits(t, f, 0)
+				requireRecordsCommits(t, f.store, 0, 0)
 			},
 		},
 		{

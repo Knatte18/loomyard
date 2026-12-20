@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -34,7 +33,7 @@ func InstallPushNotifier(ctx context.Context) {
 	}
 	hubPath := filepath.Clean(location.HubPath)
 	fabricengine.InstallPushNotifier(func(failedHubPath string, notice fabriclayout.PushNotice) (bool, error) {
-		if filepath.Clean(failedHubPath) != hubPath {
+		if !noticeForHub(noticeHubFacts{own: hubPath, named: filepath.Clean(failedHubPath)}) {
 			return false, nil
 		}
 		sender, err := drivableLocation(location)
@@ -74,7 +73,7 @@ func drivableLocation(location *lymcwd.Location) (*lymcwd.Location, error) {
 		return nil, err
 	}
 	for _, entry := range entries {
-		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || strings.HasPrefix(entry.Name(), "_") {
+		if !drivableEntry(hubEntryFacts{name: entry.Name(), isDir: entry.IsDir()}) {
 			continue
 		}
 		candidate, err := lymcwd.ResolveWorktree(filepath.Join(location.HubPath, entry.Name()))

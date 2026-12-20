@@ -83,17 +83,16 @@ func (c *orchCLI) remoteControlSessionName(strandName string) (string, error) {
 // A name that cannot be formed is logged at Warn and the session launches without remote control,
 // so the switch never stops a bring-up.
 func (c *orchCLI) launchRemoteControlName(listed reedengine.StrandStatus, hasStrand bool) string {
-	if !c.cfg.RemoteControl || !c.orchHasRemoteControl() {
-		return ""
+	facts := remoteStrandFacts{enabled: c.cfg.RemoteControl && c.orchHasRemoteControl(), listed: hasStrand, listedName: listed.Name}
+	if facts.enabled && !facts.listed {
+		facts.fixedName, facts.fixedErr = orchroute.FixedStrandName(c.location)
 	}
-	strandName := listed.Name
-	if !hasStrand {
-		fixed, err := orchroute.FixedStrandName(c.location)
-		if err != nil {
-			logger.Warn("orch: launching the orch session without remote control, since its strand name is unknown", "err", err)
-			return ""
+	strandName, ok := remoteControlStrand(facts)
+	if !ok {
+		if facts.fixedErr != nil {
+			logger.Warn("orch: launching the orch session without remote control, since its strand name is unknown", "err", facts.fixedErr)
 		}
-		strandName = fixed
+		return ""
 	}
 	name, err := c.remoteControlSessionName(strandName)
 	if err != nil {

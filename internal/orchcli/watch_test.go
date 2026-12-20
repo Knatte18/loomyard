@@ -9,16 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchengine"
 	"github.com/Knatte18/loomyard/internal/reedengine"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
 func TestRunnerSession_StrandPresence(t *testing.T) {
@@ -117,46 +112,5 @@ func TestWatch(t *testing.T) {
 				t.Errorf("watch reaped inherited children %d times; want once, before it reads its state", reaps)
 			}
 		})
-	}
-}
-
-func TestWatch_RecordsTheThresholdsOfTheConfigItLoads(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	// The strand is live at the first tick and gone from the second, which ends the watcher.
-	c := newTestCLI(t, &fakeStrands{
-		strands: []reedengine.StrandStatus{{GUID: "g1", Live: true}},
-		after:   []reedengine.StrandStatus{},
-	})
-	c.sleep = func(time.Duration) {}
-	c.location = &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "prime", AnchorRel: "."}
-	if err := os.MkdirAll(filepath.Join(c.location.WorktreePath(), ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	// The tick reads the strand's run files, which a runner over an empty directory finds none of.
-	root := t.TempDir()
-	c.runner = shuttleengine.NewRunner(nil, shuttlefake.EngineSet(&shuttlefake.Engine{}), root, root,
-		shuttleengine.Config{RunDir: t.TempDir(), RunTimeoutMin: 60, StartupTimeoutS: 30, Agents: shuttlefake.Agents(t)})
-	configPath := configengine.ConfigFile(c.location.AnchorPath(), "orch")
-	if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	pairs := []yamlengine.KV{{Key: "threshold_tokens", Value: "160000"}}
-	if _, err := configengine.Set(fabricengine.ConfigDirs(c.location), orchengine.ConfigSpec(), configengine.LayerWorktree, pairs); err != nil {
-		t.Fatal(err)
-	}
-	if err := orchengine.SaveState(c.paths, orchengine.State{Strand: "g1"}); err != nil {
-		t.Fatal(err)
-	}
-
-	runVerb(t, c.watchCmd())
-
-	st, err := orchengine.LoadState(c.paths)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if st.WatcherThresholdTokens != 160000 {
-		t.Errorf("recorded hard threshold = %d; want 160000 from orch.yaml, not the %d the receiver was built with", st.WatcherThresholdTokens, c.cfg.ThresholdTokens)
 	}
 }

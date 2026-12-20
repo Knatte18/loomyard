@@ -211,31 +211,3 @@ func TestRecapture(t *testing.T) {
 		})
 	}
 }
-
-// recaptureFixture is the Drift-Baseline fixture with the run at Dependency-Await and HEAD on the merged tip.
-// Its detached start writes childRecord as the capture record when set.
-type recaptureFixture struct {
-	*baselineFixture
-	childRecord *CaptureRecord
-}
-
-// newRecaptureFixture returns a fixture whose HEAD and branch point are tip and whose run is running at Dependency-Await.
-func newRecaptureFixture(t *testing.T, tip string) *recaptureFixture {
-	t.Helper()
-	f := &recaptureFixture{baselineFixture: newBaselineFixture(t)}
-	f.head, f.branchPoint = tip, tip
-	f.deps.Status = func() (shedengine.Status, error) {
-		return shedengine.Status{CurrentProducer: captureRowDependencyAwait, State: shedengine.StateRunning}, nil
-	}
-	f.deps.StartCapture = func() error {
-		f.starts++
-		if f.startErr != nil {
-			return f.startErr
-		}
-		if f.childRecord != nil {
-			f.writeCapture(*f.childRecord)
-		}
-		return nil
-	}
-	return f
-}

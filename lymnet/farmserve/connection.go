@@ -229,7 +229,7 @@ func (c *connection) closeOnceKeptOffEnds(admission farmcore.Admission) bool {
 	c.mu.Lock()
 	refused := c.keptOffRefused
 	c.mu.Unlock()
-	if !refused || admission == farmcore.AdmitRowKeptOff || admission == farmcore.AdmitRowUnnamed {
+	if !keptOffEnded(keptOffFacts{refused: refused, admission: admission}) {
 		return false
 	}
 	c.conn.Close()
@@ -274,14 +274,14 @@ func (c *connection) judgeAgain() {
 		return
 	}
 	refusal, err := c.dialer.updates.releases.take(*held)
-	switch {
-	case err != nil:
+	switch judgeReport(judgeFacts{takeFailed: err != nil, refusal: refusal, keyRefused: keyRefused, mismatch: mismatch}) {
+	case judgeWarn:
 		netlog.Warn("farmserve: the caller's release key is not judged", "hub", c.dialer.hub, "err", err)
-	case refusal == "" && keyRefused:
+	case judgeClose:
 		c.conn.Close()
-	case refusal != "" && refusal != mismatch:
+	case judgeRefuseKey:
 		c.refuseForKey(refusal)
-	default:
+	case judgeOffer:
 		c.offerRelease(*held)
 	}
 }
@@ -464,19 +464,19 @@ func (c *connection) beginProvision(body []byte) {
 		return
 	}
 	c.provisionSeen = true
-	if _, admission, refusal := c.admit(); admission == farmcore.AdmitRowKeptOff || admission == farmcore.AdmitRowUnnamed {
+	var facts provisionStartFacts
+	_, facts.admission, facts.admissionRefusal = c.admit()
+	if down, keptOff := provisionStartRefusal(facts); keptOff {
 		c.mu.Lock()
 		c.keptOffRefused = true
 		c.mu.Unlock()
-		c.dialer.running.Go(func() { c.finishProvision(refusal) })
+		c.dialer.running.Go(func() { c.finishProvision(down) })
 		return
 	}
 	var request farmwire.Provision
-	if err := json.Unmarshal(body, &request); err != nil {
-		c.dialer.running.Go(func() {
-			c.finishProvision(fmt.Sprintf("the caller's provision request does not decode: %v; "+
-				"way forward: run `lym gate farm pair` on the hub's machine, which hands the farm a fresh pairing over SSH", err))
-		})
+	facts.decodeErr = json.Unmarshal(body, &request)
+	if down, _ := provisionStartRefusal(facts); down != "" {
+		c.dialer.running.Go(func() { c.finishProvision(down) })
 		return
 	}
 	c.dialer.rememberPackages(provisionPackages(request))
@@ -491,9 +491,9 @@ func (c *connection) beginProvision(body []byte) {
 		if err != nil {
 			discardToolchainStreams(streams)
 			c.toolchainSpools = nil
-			c.dialer.running.Go(func() {
-				c.finishProvision(fmt.Sprintf("the farm takes no toolchain distribution from the caller: %v", err))
-			})
+			facts.streamErr = err
+			down, _ := provisionStartRefusal(facts)
+			c.dialer.running.Go(func() { c.finishProvision(down) })
 			return
 		}
 		streams = append(streams, toolchainStream{toolchain: toolchain, spool: spool, staging: staging})

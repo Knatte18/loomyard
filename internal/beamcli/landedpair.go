@@ -51,12 +51,14 @@ func haltedReviewPairStays(prime *lymcwd.Location, slug string) (string, error) 
 // or a landing it carries or holds is still owed.
 // With git or pushes off no tip is read, and a pair whose task worktree is gone has none to read.
 func landedPairStays(prime *lymcwd.Location, slug string) (string, error) {
-	reviewStands, err := reviewtask.TaskStands(context.Background(), prime, slug)
+	var facts landedPairFacts
+	var err error
+	facts.reviewStands, err = reviewtask.TaskStands(context.Background(), prime, slug)
 	if err != nil {
 		return "", err
 	}
-	if reviewStands {
-		return reviewPairStands, nil
+	if reason := landedPairReason(facts); reason != "" {
+		return reason, nil
 	}
 	pair, err := lymcwd.NamedWorktree(prime.HubPath, slug)
 	if err != nil {
@@ -69,17 +71,18 @@ func landedPairStays(prime *lymcwd.Location, slug string) (string, error) {
 	case err != nil:
 		return "", err
 	case !options.SkipGit && !options.SkipPush:
-		onOrigin, err := fabricengine.TipsOnOrigin(pair)
+		facts.onOrigin, err = fabricengine.TipsOnOrigin(pair)
 		if err != nil {
 			return "", err
 		}
-		if !onOrigin {
-			return landedPairTipMissing, nil
+		facts.tipsRead = true
+		if reason := landedPairReason(facts); reason != "" {
+			return reason, nil
 		}
 	}
-	stands, err := pairteardown.LandingStands(prime.HubPath, slug, pair)
-	if err != nil || !stands {
+	facts.landingOwed, err = pairteardown.LandingStands(prime.HubPath, slug, pair)
+	if err != nil {
 		return "", err
 	}
-	return landedPairLandingOwed, nil
+	return landedPairReason(facts), nil
 }

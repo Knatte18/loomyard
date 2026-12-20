@@ -21,11 +21,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// postedNotice is one call of the notify seam.
-type postedNotice struct {
-	worktree, slug, program, line string
-}
-
 func TestRunDobbyWith_TracesEachExitBeforeRun(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

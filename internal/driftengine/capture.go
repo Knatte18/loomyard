@@ -266,10 +266,20 @@ func nextFreeBackup(baselineDir string) string {
 		_, err := os.Lstat(path)
 		return !errors.Is(err, os.ErrNotExist)
 	}
-	for n := 1; ; n++ {
+	facts := backupFacts{base: filepath.Base(baselineDir)}
+	probed := 0
+	for {
+		n := backupNumber(facts)
 		candidate := baselineDir + "." + strconv.Itoa(n)
-		if !exists(candidate) && !exists(metaDirFor(candidate)) {
+		if n == probed {
 			return candidate
+		}
+		probed = n
+		name := filepath.Base(candidate)
+		if exists(candidate) {
+			facts.taken = append(facts.taken, name)
+		} else if exists(metaDirFor(candidate)) {
+			facts.taken = append(facts.taken, metaDirFor(name))
 		}
 	}
 }
