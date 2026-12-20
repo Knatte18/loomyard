@@ -1,4 +1,6 @@
-// parity_test.go asserts byte-identical envelopes from the same fixture across the two invocation paths -- "lym <module> <verb> [<run-id>]" and "lym shed <verb> [<run-id>]" -- for every verb/ recipe pair this table supports, plus the lightweight-wiring proof.
+// parity_test.go asserts byte-identical envelopes from the same fixture across the two invocation paths.
+// The paths are "lym <module> <verb> [<run-id>]" and "lym shed <verb> [<run-id>]", for every verb/recipe pair.
+// It also holds the lightweight-wiring proof and the config reconcile a shed verb runs before its recipe arms.
 //
 // Every case here is tier 2.
 // clihelp.ExecuteIn reaches each module's PersistentPreRunE and therefore lymcwd.Resolve.
@@ -8,7 +10,10 @@
 // internal/loomcli/parity_test.go is the precedent for the comparison shape but not for the tier.
 // Its own header states no test there calls clihelp.ExecuteIn, so it stays tier 1.
 //
-// Every case that drives a verb through "lym shed" first writes the addressed run-id's own seed via shedrun.WriteSeed: shedcli's own pre-run reads a seed before it can resolve which recipe arms the invocation, and both module paths (loomcli's own resolveRunID, battencli's own armSeed) apply their own seed-presence check too, so a missing seed would refuse before either side ever reaches the fixture behaviour a case means to compare.
+// Every run-id a case drives through "lym shed" carries its own seed, written via shedrun.WriteSeed:
+// shedcli's own pre-run reads a seed before it can resolve which recipe arms the invocation,
+// and both module paths (loomcli's own resolveRunID, battencli's own armSeed) apply their own seed-presence check too,
+// so a missing seed would refuse before either side ever reaches the fixture behaviour a case means to compare.
 //
 // The comparison itself is a plain byte-for-byte equality of the two captured stdout buffers, rather than loomcli's own three-way producer-vs-CLI verdict mapping: this suite compares two already- materialized CLI outputs against each other, not a producer's own outcome against a CLI's envelope, so there is no second vocabulary to map onto a shared verdict type -- byte equality is the direct and correct check, and it is what "byte-identical" means to a supervisor parsing the line.
 //
@@ -29,6 +34,8 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/battencli"
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -41,15 +48,25 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// parityPair is the slug of the one task pair every loom-side step of the scenario drives.
+const parityPair = "parity"
+
+// parityFixture is the hub and task pair the scenario's steps share, built once.
+type parityFixture struct {
+	hub *hubforge.Hub
+	// cwd is the task pair's code worktree root, holding a tapestry seed at shedrun.SelfRunID.
+	cwd string
+	// location is cwd resolved as a worktree.
+	location *lymcwd.Location
+}
+
 // lymcwdResolveWorktreeForTest resolves cwd -- a pair's code worktree root -- into a *lymcwd.Location via lymcwd.ResolveWorktree, which applies no cwd gate: the caller here holds a worktree root, not an acting cwd, exactly as internal/battencli's own taskWorktreeLocation does.
 func lymcwdResolveWorktreeForTest(t *testing.T, cwd string) (*lymcwd.Location, error) {
 	t.Helper()
 	return lymcwd.ResolveWorktree(cwd)
 }
 
-// seedRunForTest writes runID's seed under the pair rooted at cwd, naming recipe, t.Fatal-ing on
-// failure. Every case driving a verb through "lym shed" calls this first: shedcli's own pre-run
-// reads a seed before it can resolve which recipe arms the invocation.
+// seedRunForTest writes runID's seed under the pair rooted at cwd, naming recipe, t.Fatal-ing on failure.
 func seedRunForTest(t *testing.T, cwd, runID, recipe string) {
 	t.Helper()
 	location, err := lymcwdResolveWorktreeForTest(t, cwd)
@@ -61,14 +78,9 @@ func seedRunForTest(t *testing.T, cwd, runID, recipe string) {
 	}
 }
 
-// seedLoomStatus writes st as loom's own status file for the pair rooted at cwd, addressed at
-// shedrun.SelfRunID.
-func seedLoomStatus(t *testing.T, cwd string, st shedengine.Status) {
+// seedLoomStatus writes st as loom's own status file at location, addressed at shedrun.SelfRunID.
+func seedLoomStatus(t *testing.T, location *lymcwd.Location, st shedengine.Status) {
 	t.Helper()
-	location, err := lymcwdResolveWorktreeForTest(t, cwd)
-	if err != nil {
-		t.Fatalf("resolve worktree %s: %v", cwd, err)
-	}
 	lockPath := shedrun.StatusLock(location, shedrun.SelfRunID)
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
 		t.Fatalf("MkdirAll(%s): %v", filepath.Dir(lockPath), err)
@@ -76,6 +88,19 @@ func seedLoomStatus(t *testing.T, cwd string, st shedengine.Status) {
 	if err := state.WriteJSON(shedrun.StatusFile(location, shedrun.SelfRunID), lockPath, st); err != nil {
 		t.Fatalf("seed loom status: %v", err)
 	}
+}
+
+// holdRunLock acquires the write lock at lockPath until the calling step ends.
+func holdRunLock(t *testing.T, lockPath string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
+		t.Fatalf("MkdirAll(%s): %v", filepath.Dir(lockPath), err)
+	}
+	held, err := lock.AcquireWriteLock(lockPath)
+	if err != nil {
+		t.Fatalf("AcquireWriteLock(%s): %v", lockPath, err)
+	}
+	t.Cleanup(func() { _ = held.Release() })
 }
 
 // runBoth invokes moduleFn and shedFn, and asserts their captured stdout is byte-identical and their exit codes agree.
@@ -96,21 +121,18 @@ func runBoth(t *testing.T, label string, moduleFn, shedFn func() (exitCode int, 
 	}
 }
 
-// parityLoomRunNoStatusFile drives "lym loom run" and "lym shed run" over a fresh pair seeded at "self" for loom but with no loom status file, which refuses at the very first statement in loomPreRun -- well above reed.Up() and fabricengine.Open.
-func parityLoomRunNoStatusFile(t *testing.T, h *hubforge.Hub) {
-	hubforge.AddPair(t, h, "parity-run")
-	cwd := h.PairCodeWorktree("parity-run")
-	seedRunForTest(t, cwd, shedrun.SelfRunID, shedrun.RecipeTapestry)
-
+// parityLoomRunNoStatusFile drives "lym loom run" and "lym shed run" over the pair with no loom status file.
+// That refuses at the very first statement in loomPreRun, well above reed.Up() and fabricengine.Open.
+func parityLoomRunNoStatusFile(t *testing.T, f *parityFixture) {
 	runBoth(t, "tapestry run (no status file)",
 		func() (int, string) {
 			var out bytes.Buffer
-			code := clihelp.ExecuteIn(loomcli.Command(), cwd, &out, []string{"run"})
+			code := clihelp.ExecuteIn(loomcli.Command(), f.cwd, &out, []string{"run"})
 			return code, out.String()
 		},
 		func() (int, string) {
 			var out bytes.Buffer
-			code := clihelp.ExecuteIn(Command(), cwd, &out, []string{"run"})
+			code := clihelp.ExecuteIn(Command(), f.cwd, &out, []string{"run"})
 			return code, out.String()
 		},
 	)
@@ -131,25 +153,10 @@ func readRecordedEnvelope(t *testing.T, label string, printed map[string]any) ma
 	return envelope.Decode(t, string(data)).Raw
 }
 
-// parityLoomStepRunLockBusy drives "lym loom step" and "lym shed step" over a pair seeded at "self" for loom whose run lock is already held, which refuses at the early run-lock probe with kind: busy -- above seedAndCommitBootstrap and above reed Up.
-func parityLoomStepRunLockBusy(t *testing.T, h *hubforge.Hub) {
-	hubforge.AddPair(t, h, "parity-step")
-	cwd := h.PairCodeWorktree("parity-step")
-	seedRunForTest(t, cwd, shedrun.SelfRunID, shedrun.RecipeTapestry)
-
-	location, err := lymcwdResolveWorktreeForTest(t, cwd)
-	if err != nil {
-		t.Fatalf("resolve worktree %s: %v", cwd, err)
-	}
-	lockPath := shedrun.RunLock(location, shedrun.SelfRunID)
-	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
-		t.Fatalf("MkdirAll(%s): %v", filepath.Dir(lockPath), err)
-	}
-	fl, err := lock.AcquireWriteLock(lockPath)
-	if err != nil {
-		t.Fatalf("AcquireWriteLock(%s): %v", lockPath, err)
-	}
-	t.Cleanup(func() { _ = fl.Release() })
+// parityLoomStepRunLockBusy drives "lym loom step" and "lym shed step" over the pair while its run lock is held.
+// That refuses at the early run-lock probe with kind: busy, above seedAndCommitBootstrap and above reed Up.
+func parityLoomStepRunLockBusy(t *testing.T, f *parityFixture) {
+	holdRunLock(t, shedrun.RunLock(f.location, shedrun.SelfRunID))
 
 	traceDir := t.TempDir()
 	logger.SetDurableSinkDir(traceDir)
@@ -159,13 +166,13 @@ func parityLoomStepRunLockBusy(t *testing.T, h *hubforge.Hub) {
 	runBoth(t, "loom step (run lock busy)",
 		func() (int, string) {
 			var out bytes.Buffer
-			code := clihelp.ExecuteIn(loomcli.Command(), cwd, &out, []string{"step"})
+			code := clihelp.ExecuteIn(loomcli.Command(), f.cwd, &out, []string{"step"})
 			moduleOut = out.String()
 			return code, moduleOut
 		},
 		func() (int, string) {
 			var out bytes.Buffer
-			code := clihelp.ExecuteIn(Command(), cwd, &out, []string{"step"})
+			code := clihelp.ExecuteIn(Command(), f.cwd, &out, []string{"step"})
 			shedOut = out.String()
 			return code, shedOut
 		},
@@ -177,7 +184,7 @@ func parityLoomStepRunLockBusy(t *testing.T, h *hubforge.Hub) {
 			t.Errorf("%s: kind = %v; want busy", label, env.Raw["kind"])
 		}
 		recorded := readRecordedEnvelope(t, label, env.Raw)
-		if want := shedrun.ScratchDir(location, shedrun.SelfRunID); recorded["scratch_dir"] != want {
+		if want := shedrun.ScratchDir(f.location, shedrun.SelfRunID); recorded["scratch_dir"] != want {
 			t.Errorf("%s: recorded scratch_dir = %v; want %q", label, recorded["scratch_dir"], want)
 		}
 		traceFile, _ := env.Raw["trace_file"].(string)
@@ -208,21 +215,34 @@ func parityLoomStepRunLockBusy(t *testing.T, h *hubforge.Hub) {
 	}
 }
 
+// staleStampReconcilesBeforeALoomRecipeArms asserts "lym shed step" rewrites a moved key before loom arms.
+// The moved key sits in the hub base loom.yaml.
+// The held run lock refuses the step after loom's strict config load and before reed starts, so no tmux server runs.
+func staleStampReconcilesBeforeALoomRecipeArms(t *testing.T, f *parityFixture) {
+	gitkit.CommitFile(t, f.hub.BoardDir(), configengine.ConfigFileRel("loom"), "code_max_bounces: 2\n", "fixture: old loom key")
+	holdRunLock(t, shedrun.RunLock(f.location, shedrun.SelfRunID))
+
+	var out bytes.Buffer
+	code := clihelp.ExecuteIn(Command(), f.cwd, &out, []string{"step"})
+	if kind := envelope.Decode(t, out.String()).Raw["kind"]; code != 1 || kind != "busy" || strings.Contains(out.String(), "was moved") {
+		t.Errorf("shed step = %d, %s; want 1 and the busy refusal", code, out.String())
+	}
+	base, err := os.ReadFile(configengine.ConfigFile(f.hub.BoardDir(), "loom"))
+	if err != nil {
+		t.Fatalf("read the hub base loom.yaml: %v", err)
+	}
+	if got := string(base); !strings.Contains(got, "code:\n") || !strings.Contains(got, "max_bounces: 2") || strings.Contains(got, "code_max_bounces:") {
+		t.Errorf("hub base loom.yaml = %q; want code.max_bounces: 2 and no old key", got)
+	}
+}
+
 // parityBattenStepRunLockBusy drives "lym batten step <slug>" and "lym shed step <slug>" over a batten-seeded slug whose run lock is already held, which refuses with kind: busy, and asserts the envelope names the slug's scratch_dir and no friction_dir.
-func parityBattenStepRunLockBusy(t *testing.T, h *hubforge.Hub) {
+func parityBattenStepRunLockBusy(t *testing.T, f *parityFixture) {
+	h := f.hub
 	cwd := h.PrimeWorktree()
 	const slug = "parity-batten-step-busy"
 	seedRunForTest(t, cwd, slug, shedrun.RecipeBatten)
-
-	lockPath := battencli.RunLock(h.Location, slug)
-	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
-		t.Fatalf("MkdirAll(%s): %v", filepath.Dir(lockPath), err)
-	}
-	fl, err := lock.AcquireWriteLock(lockPath)
-	if err != nil {
-		t.Fatalf("AcquireWriteLock(%s): %v", lockPath, err)
-	}
-	t.Cleanup(func() { _ = fl.Release() })
+	holdRunLock(t, battencli.RunLock(h.Location, slug))
 
 	var moduleOut, shedOut string
 	runBoth(t, "batten step (run lock busy)",
@@ -255,13 +275,11 @@ func parityBattenStepRunLockBusy(t *testing.T, h *hubforge.Hub) {
 	}
 }
 
-// parityLoomStatusSeeded drives "lym loom status" and "lym shed status" over a pair seeded at "self" for loom with a seeded status file, exercising the success envelope: status is read-only and lightweight-wired, and never reaches the substrate on any path.
-func parityLoomStatusSeeded(t *testing.T, h *hubforge.Hub) {
-	hubforge.AddPair(t, h, "parity-status")
-	cwd := h.PairCodeWorktree("parity-status")
-	seedRunForTest(t, cwd, shedrun.SelfRunID, shedrun.RecipeTapestry)
-
-	seedLoomStatus(t, cwd, shedengine.Status{
+// parityLoomStatusSeeded drives "lym loom status" and "lym shed status" over the pair with a seeded status file.
+// It exercises the success envelope.
+// Status is read-only and lightweight-wired, and never reaches the substrate on any path.
+func parityLoomStatusSeeded(t *testing.T, f *parityFixture) {
+	seedLoomStatus(t, f.location, shedengine.Status{
 		CurrentProducer: "Discussion-Write",
 		State:           shedengine.StateRunning,
 		History:         []shedengine.HistoryEntry{},
@@ -270,24 +288,23 @@ func parityLoomStatusSeeded(t *testing.T, h *hubforge.Hub) {
 	runBoth(t, "loom status (seeded)",
 		func() (int, string) {
 			var out bytes.Buffer
-			code := clihelp.ExecuteIn(loomcli.Command(), cwd, &out, []string{"status"})
+			code := clihelp.ExecuteIn(loomcli.Command(), f.cwd, &out, []string{"status"})
 			return code, out.String()
 		},
 		func() (int, string) {
 			var out bytes.Buffer
-			code := clihelp.ExecuteIn(Command(), cwd, &out, []string{"status"})
+			code := clihelp.ExecuteIn(Command(), f.cwd, &out, []string{"status"})
 			return code, out.String()
 		},
 	)
 }
 
-// parityLoomPauseSeeded drives "lym loom pause --after" and "lym shed pause --after" over a pair seeded at "self" for loom with a seeded status file, exercising the success envelope. The envelope carries status_file and the recorded conditions; the shed call clears the loom call's condition first, so neither answers a replaced one.
-func parityLoomPauseSeeded(t *testing.T, h *hubforge.Hub) {
-	hubforge.AddPair(t, h, "parity-pause")
-	cwd := h.PairCodeWorktree("parity-pause")
-	seedRunForTest(t, cwd, shedrun.SelfRunID, shedrun.RecipeTapestry)
-
-	seedLoomStatus(t, cwd, shedengine.Status{
+// parityLoomPauseSeeded drives "lym loom pause --after" and "lym shed pause --after" over the pair.
+// A freshly seeded status file lets both exercise the success envelope.
+// The envelope carries status_file and the recorded conditions;
+// the shed call clears the loom call's condition first, so neither answers a replaced one.
+func parityLoomPauseSeeded(t *testing.T, f *parityFixture) {
+	seedLoomStatus(t, f.location, shedengine.Status{
 		CurrentProducer: "Discussion-Write",
 		State:           shedengine.StateRunning,
 		History:         []shedengine.HistoryEntry{},
@@ -296,24 +313,25 @@ func parityLoomPauseSeeded(t *testing.T, h *hubforge.Hub) {
 	runBoth(t, "loom pause (seeded)",
 		func() (int, string) {
 			var out bytes.Buffer
-			code := clihelp.ExecuteIn(loomcli.Command(), cwd, &out, []string{"pause", "--after", "Discussion-Write"})
+			code := clihelp.ExecuteIn(loomcli.Command(), f.cwd, &out, []string{"pause", "--after", "Discussion-Write"})
 			return code, out.String()
 		},
 		func() (int, string) {
 			// The loom call recorded the condition; clearing it first keeps this call from answering replaced_after.
 			var cleared bytes.Buffer
-			if code := clihelp.ExecuteIn(Command(), cwd, &cleared, []string{"pause", "--clear"}); code != 0 {
+			if code := clihelp.ExecuteIn(Command(), f.cwd, &cleared, []string{"pause", "--clear"}); code != 0 {
 				t.Fatalf("shed pause --clear exit code = %d; output: %s", code, cleared.String())
 			}
 			var out bytes.Buffer
-			code := clihelp.ExecuteIn(Command(), cwd, &out, []string{"pause", "--after", "Discussion-Write"})
+			code := clihelp.ExecuteIn(Command(), f.cwd, &out, []string{"pause", "--after", "Discussion-Write"})
 			return code, out.String()
 		},
 	)
 }
 
 // parityBattenRunStateDone drives "lym batten run <slug>" and "lym shed run <slug>" over a slug seeded for batten whose persisted status is StateDone, which refuses inside batten's own PreRun before BuildShed is ever called.
-func parityBattenRunStateDone(t *testing.T, h *hubforge.Hub) {
+func parityBattenRunStateDone(t *testing.T, f *parityFixture) {
+	h := f.hub
 	cwd := h.PrimeWorktree()
 	const slug = "parity-batten-done"
 	seedRunForTest(t, cwd, slug, shedrun.RecipeBatten)
@@ -346,18 +364,13 @@ func parityBattenRunStateDone(t *testing.T, h *hubforge.Hub) {
 	)
 }
 
-// parityLightweightWiringStatusSucceedsWhenRunRefuses is the proof "lym shed status" reaches loom's lightweight wiring rather than the full wire(): over a pair seeded at "self" for loom whose loom module config is deliberately broken in a way that refuses "lym shed run", "lym shed status" must still succeed.
+// parityLightweightWiringStatusSucceedsWhenRunRefuses proves "lym shed status" reaches loom's lightweight wiring.
+// The pair holds a seeded status file and a loom module config broken so that "lym shed run" refuses.
+// "lym shed status" must still succeed there, which the full wire() would not.
 // A verb-blind arming would silently reintroduce the exact hazard wireLightweight exists to avoid, on this path only.
-func parityLightweightWiringStatusSucceedsWhenRunRefuses(t *testing.T, h *hubforge.Hub) {
-	hubforge.AddPair(t, h, "parity-lightweight")
-	cwd := h.PairCodeWorktree("parity-lightweight")
-	seedRunForTest(t, cwd, shedrun.SelfRunID, shedrun.RecipeTapestry)
-
-	location, err := lymcwdResolveWorktreeForTest(t, cwd)
-	if err != nil {
-		t.Fatalf("resolve worktree %s: %v", cwd, err)
-	}
-	seedLoomStatus(t, cwd, shedengine.Status{
+// The broken config stays in the pair, so the scenario runs this step last.
+func parityLightweightWiringStatusSucceedsWhenRunRefuses(t *testing.T, f *parityFixture) {
+	seedLoomStatus(t, f.location, shedengine.Status{
 		CurrentProducer: "Discussion-Write",
 		State:           shedengine.StateRunning,
 		History:         []shedengine.HistoryEntry{},
@@ -367,7 +380,7 @@ func parityLightweightWiringStatusSucceedsWhenRunRefuses(t *testing.T, h *hubfor
 	// modelspec.Parse(cfg.Discussion) call fails on it, which is enough to fail the full wire()
 	// without touching YAML syntax. wireLightweight never loads this file at all, so status must
 	// still succeed.
-	cfgPath := filepath.Join(location.AnchorPath(), "_lym", "config", "loom.yaml")
+	cfgPath := filepath.Join(f.location.AnchorPath(), "_lym", "config", "loom.yaml")
 	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
 		t.Fatalf("create the pair's config dir: %v", err)
 	}
@@ -376,39 +389,59 @@ func parityLightweightWiringStatusSucceedsWhenRunRefuses(t *testing.T, h *hubfor
 	}
 
 	var runOut bytes.Buffer
-	runCode := clihelp.ExecuteIn(Command(), cwd, &runOut, []string{"run"})
+	runCode := clihelp.ExecuteIn(Command(), f.cwd, &runOut, []string{"run"})
 	if runCode == 0 {
 		t.Fatalf("ExecuteIn(shed run) over a broken loom.yaml exit code = 0; want non-zero (the config must refuse). output: %s", runOut.String())
 	}
 
 	var statusOut bytes.Buffer
-	statusCode := clihelp.ExecuteIn(Command(), cwd, &statusOut, []string{"status"})
+	statusCode := clihelp.ExecuteIn(Command(), f.cwd, &statusOut, []string{"status"})
 	if statusCode != 0 {
 		t.Fatalf("ExecuteIn(shed status) over a broken loom.yaml exit code = %d; want 0 (status must reach the lightweight wiring, not the full wire()). output: %s", statusCode, statusOut.String())
 	}
 }
 
-// TestParity_Scenario drives every module-versus-shed parity case over one hub; each step addresses its own pair or slug, so a step relies on no earlier step's state and the fixed order only lets a failing step stop the run.
+// TestParity_Scenario drives every case that needs a real hub over one hub and one task pair, built once.
+// Each step puts in place the state it asserts on, such as a status file or a held run lock,
+// and a held lock ends with its step.
+// The order matters where a step leaves state a later step would see:
+// The stale-stamp step runs first: the first verb over the hub stamps it with the running build.
+// A stamped hub skips the reconcile.
+// The run step needs the pair before any status file exists.
+// The lightweight-wiring step breaks the pair's loom config, so it runs last.
+// A failing step stops the run.
 // The scenario calls t.Parallel as a whole: its steps share the hub fixture and the process-global durable sink dir the busy step sets, so no step does.
 func TestParity_Scenario(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	hubforge.AddPair(t, h, parityPair)
+	cwd := h.PairCodeWorktree(parityPair)
+	location, err := lymcwdResolveWorktreeForTest(t, cwd)
+	if err != nil {
+		t.Fatalf("resolve worktree %s: %v", cwd, err)
+	}
+	if err := shedrun.WriteSeed(location, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeTapestry, Driver: shedrun.DriverGo}); err != nil {
+		t.Fatalf("seed run %q: %v", shedrun.SelfRunID, err)
+	}
+	f := &parityFixture{hub: h, cwd: cwd, location: location}
+
 	steps := []struct {
 		name string
-		run  func(t *testing.T, h *hubforge.Hub)
+		run  func(t *testing.T, f *parityFixture)
 	}{
+		{"stale stamp reconciles before a loom recipe arms", staleStampReconcilesBeforeALoomRecipeArms},
 		{"tapestry run without a status file", parityLoomRunNoStatusFile},
 		{"loom step with the run lock busy", parityLoomStepRunLockBusy},
 		{"batten step with the run lock busy", parityBattenStepRunLockBusy},
 		{"loom status seeded", parityLoomStatusSeeded},
 		{"loom pause seeded", parityLoomPauseSeeded},
 		{"batten run in state done", parityBattenRunStateDone},
-		{"lightweight wiring lets status succeed when run refuses", parityLightweightWiringStatusSucceedsWhenRunRefuses},
 		{"batten seed is refused outside prime", seedBattenRefusedOutsidePrime},
+		{"lightweight wiring lets status succeed when run refuses", parityLightweightWiringStatusSucceedsWhenRunRefuses},
 	}
 	for _, step := range steps {
-		if !t.Run(step.name, func(t *testing.T) { step.run(t, h) }) {
+		if !t.Run(step.name, func(t *testing.T) { step.run(t, f) }) {
 			return
 		}
 	}
