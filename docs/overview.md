@@ -1174,7 +1174,7 @@ User-facing modules each get one `lym <module>` namespace:
   While tenting is on, the prime's dobby also renews the hub's account logins from outside every tent:
   at most once a minute, the one whose access token expires first within fifteen minutes.
   An account whose renewal keeps failing is left alone for a delay that doubles from a minute up to an hour.
-  While tenting is on, the prime's dobby also sends each budget event of tenter's proxy to the orch and, with the orch's slack button on, to Slack:
+  While tenting is on, the prime's dobby also sends each budget event of its own hub's starts, and of starts with no label, to the orch and, with the orch's slack button on, to Slack:
   one line for each session or daily budget event,
   and for the budgets that name a host at most one line a UTC day for each kind, which the next day's line counts up.
   Whatever the switch, it tells the orch once per account whose login runs out within two days,
