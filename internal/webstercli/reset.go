@@ -33,6 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/strandbroker"
 	"github.com/Knatte18/loomyard/internal/tenting"
+	"github.com/Knatte18/loomyard/internal/webstercore"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 	"github.com/spf13/cobra"
 )
@@ -174,12 +175,13 @@ func (c *websterCLI) reset(cmd *cobra.Command, target websterengine.ResetTarget,
 	var fab *fabricengine.Fabric
 	branch := standaloneBranch
 	parentBranch := c.parentBranch
-	switch {
-	case host != nil:
+	mode := webstercore.ChooseResetMode(webstercore.ResetModeFacts{HostReset: c.hostReset != nil, FabricOpener: openFabric != nil})
+	switch mode {
+	case webstercore.ResetModeHost:
 		// The branch comes from the pair's slug, so it is never the parent's.
 		branch = func() (string, error) { return own.Name, nil }
 		parentBranch = nil
-	case openFabric != nil:
+	case webstercore.ResetModeFabric:
 		if fab, err = openFabric(); err != nil {
 			return fail(err.Error())
 		}
@@ -199,7 +201,7 @@ func (c *websterCLI) reset(cmd *cobra.Command, target websterengine.ResetTarget,
 	}
 
 	var parent string
-	if !plan.ArchiveOnly && fab != nil {
+	if !plan.ArchiveOnly && mode == webstercore.ResetModeFabric {
 		if parent, err = c.parentBranch(); err != nil {
 			return fail(fmt.Sprintf("webster: reset --to %s refused: the parent branch is unknown (%v); way forward: run `lym fabric reconcile` to repair the pair, then re-run `lym webster reset --to %s`; a session lym refuses the verb from reports status: FAILED and the orch runs it", target, err, target))
 		}
@@ -213,15 +215,15 @@ func (c *websterCLI) reset(cmd *cobra.Command, target websterengine.ResetTarget,
 	rec := fabricengine.NewMutations("")
 	if !plan.ArchiveOnly {
 		var moveErr error
-		switch {
-		case host != nil:
+		switch mode {
+		case webstercore.ResetModeHost:
 			moveErr = fabricengine.HostResetOwnBranch(c.hostReset, rec, host, own, plan.SHA)
 			if hook := hostResetMovedHook.Load(); moveErr == nil && hook != nil {
 				(*hook)()
 			}
-		case fab != nil:
+		case webstercore.ResetModeFabric:
 			moveErr = fab.ResetPairCode(rec, plan.SHA, parent, plan.OwnPaths, c.syncOptions)
-		default:
+		case webstercore.ResetModeStandalone:
 			if err := c.standaloneKeepReset(plan); err != nil {
 				return fail(err.Error())
 			}
@@ -283,22 +285,35 @@ func (c *websterCLI) reset(cmd *cobra.Command, target websterengine.ResetTarget,
 			logger.Warn("webstercli: the host git of the reset was not suspended", "error", err)
 		}
 	}
-	if syncErr != nil {
-		msg := fmt.Sprintf("webster: the branch was reset but the fabric sync failed: %v; %s", syncErr, fabricSyncWayForward)
-		if !committed {
-			return fail(msg)
+	syncFacts := webstercore.ResetSyncFacts{SyncFailed: syncErr != nil, Committed: committed}
+	var pushErr error
+	// A records commit that landed is pushed, whether or not the sync failed after it.
+	if syncErr == nil || committed {
+		pushErr = c.pushResetRecords()
+		switch {
+		case errors.Is(pushErr, fabricengine.ErrHandedOver):
+			syncFacts.Push = webstercore.ResetPushHandedOver
+		case pushErr != nil:
+			syncFacts.Push = webstercore.ResetPushFailed
+		default:
+			syncFacts.Push = webstercore.ResetPushed
 		}
-		// The records commit landed before the sync failed, so it is pushed as on success.
-		pushErr := c.pushResetRecords()
-		if pushErr == nil {
-			return fail(msg)
-		}
+	}
+	syncFailure := fmt.Sprintf("webster: the branch was reset but the fabric sync failed: %v; %s", syncErr, fabricSyncWayForward)
+	answer := webstercore.AnswerResetSync(syncFacts)
+	switch answer {
+	case webstercore.ResetSyncRefuseUnpushed, webstercore.ResetSyncRefusePushed:
+		return fail(syncFailure)
+	case webstercore.ResetSyncRefuseHandedOver, webstercore.ResetSyncRefusePushFailed:
+		msg := syncFailure
 		// Nothing more is pushed for a handed-over run, so the sync's way forward would mislead.
-		if errors.Is(pushErr, fabricengine.ErrHandedOver) {
+		if answer == webstercore.ResetSyncRefuseHandedOver {
 			msg = fmt.Sprintf("webster: the branch was reset, and the run was handed over: %v; the fabric sync also failed: %v; way forward: leave the run to that machine; a session reports status: FAILED to the orch", pushErr, syncErr)
 		}
 		clihelp.SetExit(cmd.Context(), output.ErrFields(out, msg, map[string]any{"push_error": pushErr.Error()}))
 		return nil
+	case webstercore.ResetSyncHandedOver:
+		return fail(fmt.Sprintf("webster: the branch was reset, and the run was handed over: %v", pushErr))
 	}
 
 	fields := map[string]any{
@@ -306,10 +321,7 @@ func (c *websterCLI) reset(cmd *cobra.Command, target websterengine.ResetTarget,
 		"mutations": rec.Entries(),
 		"partial":   false,
 	}
-	switch pushErr := c.pushResetRecords(); {
-	case errors.Is(pushErr, fabricengine.ErrHandedOver):
-		return fail(fmt.Sprintf("webster: the branch was reset, and the run was handed over: %v", pushErr))
-	case pushErr != nil:
+	if answer == webstercore.ResetSyncOKPushFailed {
 		fields["push_error"] = pushErr.Error()
 	}
 	if !plan.ArchiveOnly {
@@ -362,11 +374,9 @@ func (c *websterCLI) resetTented(cmd *cobra.Command, target websterengine.ResetT
 		return nil
 	}
 
-	if target != websterengine.ResetToReportHead {
-		return fail(fmt.Sprintf("webster: reset --to %s refused inside a tent, which cannot move the task branch; way forward: the operator runs `lym webster reset --to %s` from a host shell", target, target))
-	}
-	if c.runner == nil || !c.runner.Brokered() {
-		return fail(fmt.Sprintf("webster: reset --to %s refused: this tented session has no broker to run it on the host; way forward: the operator runs it from a host shell", target))
+	brokered := c.runner != nil && c.runner.Brokered()
+	if refusal := webstercore.TentedResetRefusal(string(target), string(websterengine.ResetToReportHead), brokered); refusal != "" {
+		return fail(refusal)
 	}
 	result, err := c.runner.RunKindWith(string(strandbroker.KindWebsterReset), c.worktreeName, shuttleengine.GatedArgs{Batch: batch})
 	if err != nil {
@@ -437,7 +447,7 @@ func ResetForTent(location *lymcwd.Location, batch int) (json.RawMessage, error)
 // It is synchronous, unlike the pusher's quiet retry, so an owed failure writes the record that holds the run.
 // A failure other than a hand-over is logged as a warning.
 func (c *websterCLI) pushResetRecords() error {
-	if c.pushRecords == nil || c.syncOptions.SkipGit || c.syncOptions.SkipPush {
+	if !webstercore.PushesRecords(c.pushRecords != nil, c.syncOptions.SkipGit, c.syncOptions.SkipPush) {
 		return nil
 	}
 	err := c.pushRecords()

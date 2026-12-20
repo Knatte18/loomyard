@@ -9,7 +9,6 @@ package websterengine_test
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -22,7 +21,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/batcher"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/planglyph"
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/planparser"
@@ -33,7 +31,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/websterengine"
-	"github.com/Knatte18/quarry/quarry"
 )
 
 // TestRecordBatch_NoBeginRecord proves the bracket-discipline check:
@@ -127,42 +124,6 @@ func TestRecordBatch_RecoveryBatchRefusedLoud(t *testing.T) {
 	}
 }
 
-// TestRecordBatch_ZeroNewTranscriptsArchivesReport proves the unfakeable-report rule:
-// zero new transcripts through the whole settle window never records the report.
-// That holds regardless of a batch-report file already sitting on disk.
-// A report with no fork behind it means Master wrote it itself.
-// The report is archived, the batch record stays begun, and begin-batch re-drives it.
-func TestRecordBatch_ZeroNewTranscriptsArchivesReport(t *testing.T) {
-	tiergate.Require(t, 0)
-	fx := newRecordFixture(t, []shuttleengine.ForkAudit{{}})
-	writeReport(t, fx.ReportsDir, validReport(fx.HeadSHA))
-
-	result, err := websterengine.RecordBatch(fx.Deps, 1)
-	if !errors.Is(err, websterengine.ErrReportArchived) || !errors.Is(err, websterengine.ErrNoForkTranscripts) {
-		t.Fatalf("RecordBatch() error = %v; want ErrReportArchived wrapping ErrNoForkTranscripts", err)
-	}
-	if !strings.Contains(err.Error(), "lym webster begin-batch 01") {
-		t.Errorf("RecordBatch() error = %q; want it to name `lym webster begin-batch 01`", err.Error())
-	}
-	// A cross-machine resume reproduces this error with no forgery, so the message keeps that diagnosis.
-	if !strings.Contains(err.Error(), "machine-local") {
-		t.Errorf("RecordBatch() error = %q; want it to name the machine-local transcript caveat", err.Error())
-	}
-	if len(fx.Sleeper.slept) == 0 {
-		t.Errorf("Sleeper.slept is empty; want the settle window's retry ticks recorded")
-	}
-	if got := archivedReports(t, fx.ReportsDir); len(got) != 1 || result == nil || result.ArchivedReport == "" {
-		t.Errorf("archived reports = %v, result = %+v; want one archived report surfaced on the result", got, result)
-	}
-	bs := fx.Deps.State.Batches[1]
-	if bs.Terminal || bs.StartSHA != fx.StartSHA {
-		t.Errorf("BatchState = %+v; want it still begun, non-terminal, with StartSHA %q kept", bs, fx.StartSHA)
-	}
-	if _, statErr := os.Stat(filepath.Join(fx.ReportsDir, websterengine.ReportFileName(1, "json-flag"))); !os.IsNotExist(statErr) {
-		t.Errorf("report path still occupied (stat err = %v); want it free for begin-batch", statErr)
-	}
-}
-
 // TestRecordBatch_MultipleNewTranscriptsWarnsNeverErrors proves a call with several new transcripts only warns.
 // Several new transcripts are legitimate retry behavior:
 // a fork's Agent call errored mid-flight, then a direct re-fork ran with no record-batch call between.
@@ -236,11 +197,6 @@ func archivedReports(t *testing.T, reportsDir string) []string {
 	return archived
 }
 
-// fabricPathMatcher matches any command that contains the fabric path it holds.
-type fabricPathMatcher string
-
-func (m fabricPathMatcher) Matches(cmd string) bool { return strings.Contains(cmd, string(m)) }
-
 // oneForkAudit is the clean audit of one fork whose report was returned.
 func oneForkAudit() shuttleengine.ForkAudit {
 	return shuttleengine.ForkAudit{Forks: []shuttleengine.ForkReport{{TranscriptPath: "subagents/f1.jsonl", ReportReturned: true}}}
@@ -256,7 +212,6 @@ func TestRecordBatch_AuditOutcomes(t *testing.T) {
 	t.Parallel()
 
 	okReport := func(fx *recordFixture) string { return validReport(fx.HeadSHA) }
-	failedReport := func(fx *recordFixture) string { return "status: FAILED\nhead_sha: " + fx.HeadSHA + "\n" }
 	archived := func(t *testing.T, fx *recordFixture, want int) {
 		t.Helper()
 		if got := archivedReports(t, fx.ReportsDir); len(got) != want {
@@ -267,13 +222,6 @@ func TestRecordBatch_AuditOutcomes(t *testing.T) {
 		t.Helper()
 		if result.Digest == nil || result.Digest.Status != websterengine.DigestStatusDone {
 			t.Fatalf("RecordResult.Digest = %+v; want a done digest", result.Digest)
-		}
-	}
-	requireUncheckableFabricReference := func(t *testing.T, fx *recordFixture) {
-		t.Helper()
-		got := fx.Deps.State.Batches[1].Uncheckable
-		if len(got) != 1 || !strings.HasPrefix(got[0], string(websterengine.ClassFabricReference)+": ") {
-			t.Errorf("Uncheckable = %v; want one fabric-reference entry", got)
 		}
 	}
 	forkWithCommand := func(cmd string) func() []shuttleengine.ForkAudit {
@@ -320,43 +268,10 @@ func TestRecordBatch_AuditOutcomes(t *testing.T) {
 		check     func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, err error)
 	}{
 		{
-			name:   "a lowercase abbreviation of HEAD records the full SHA",
-			audits: oneFork,
-			report: func(fx *recordFixture) string { return validReport(fx.HeadSHA[:9]) },
-			check:  requireFullHeadSHA,
-		},
-		{
 			name:   "an uppercase abbreviation of HEAD records the full lowercase SHA",
 			audits: oneFork,
 			report: func(fx *recordFixture) string { return validReport(strings.ToUpper(fx.HeadSHA[:9])) },
 			check:  requireFullHeadSHA,
-		},
-		{
-			name:       "a correctness finding fails with the full SHA when head_sha abbreviates HEAD",
-			audits:     forkWithCommand("cat FABRICREF/webster/state.json"),
-			prepare:    func(t *testing.T, fx *recordFixture) { fx.Deps.RefMatcher = fabricMatcher{} },
-			report:     func(fx *recordFixture) string { return validReport(fx.HeadSHA[:9]) },
-			wantFailed: true,
-			check: func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, err error) {
-				if result.Digest.HeadSHA != fx.HeadSHA {
-					t.Errorf("failed Digest.HeadSHA = %q; want the full SHA %q", result.Digest.HeadSHA, fx.HeadSHA)
-				}
-			},
-		},
-		{
-			name:       "a correctness finding wins over a head_sha naming no commit",
-			audits:     forkWithCommand("cat FABRICREF/webster/state.json"),
-			prepare:    func(t *testing.T, fx *recordFixture) { fx.Deps.RefMatcher = fabricMatcher{} },
-			report:     func(fx *recordFixture) string { return validReport("abcdef123") },
-			wantFailed: true,
-			check: func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, err error) {
-				if result.Digest.HeadSHA != "" {
-					t.Errorf("failed Digest.HeadSHA = %q; want empty", result.Digest.HeadSHA)
-				}
-				if errors.Is(err, websterengine.ErrHeadSHAUnresolved) {
-					t.Errorf("error = %v; want the correctness failure, not ErrHeadSHAUnresolved", err)
-				}
-			},
 		},
 		{
 			// A resumed run's fresh Master must be able to consume a report.
@@ -376,25 +291,6 @@ func TestRecordBatch_AuditOutcomes(t *testing.T) {
 					if session != "session-crashed" {
 						t.Errorf("AuditForksIncremental call %d keyed on session %q; want the bracket-opening \"session-crashed\"", i, session)
 					}
-				}
-			},
-		},
-		{
-			// SettleRetry treats a first miss as inconclusive, and that holds through the whole call.
-			name: "a transcript appearing on a later tick resolves clean",
-			audits: func() []shuttleengine.ForkAudit {
-				return []shuttleengine.ForkAudit{{}, {Forks: []shuttleengine.ForkReport{{TranscriptPath: "subagents/late.jsonl", ReportReturned: true}}}}
-			},
-			report: okReport,
-			check: func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, err error) {
-				if result.Digest == nil {
-					t.Fatal("RecordResult.Digest = nil; want a distilled digest")
-				}
-				if len(result.Warnings) != 0 {
-					t.Errorf("RecordResult.Warnings = %v; want none", result.Warnings)
-				}
-				if len(fx.Sleeper.slept) != 1 {
-					t.Errorf("Sleeper.slept = %v; want exactly one tick before the late transcript resolved", fx.Sleeper.slept)
 				}
 			},
 		},
@@ -441,53 +337,6 @@ func TestRecordBatch_AuditOutcomes(t *testing.T) {
 			},
 		},
 		{
-			// The report file is the fork's contract.
-			// A transcript that never ended on a final report draws no "never returned" warning if its report file landed.
-			name: "a report file present drops the never-returned warning",
-			audits: func() []shuttleengine.ForkAudit {
-				return []shuttleengine.ForkAudit{{Forks: []shuttleengine.ForkReport{{TranscriptPath: "subagents/f1.jsonl", ReportReturned: false}}}}
-			},
-			report: okReport,
-			check: func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, err error) {
-				if result.NoReport {
-					t.Fatal("RecordResult.NoReport = true; want false (report file present)")
-				}
-				if warningsContain(result.Warnings, "never returned a final report") {
-					t.Errorf("Warnings = %v; want no \"never returned a final report\" warning with the report present", result.Warnings)
-				}
-			},
-		},
-		{
-			// On the no-report path the warning explains why Master must re-fork.
-			name: "no report file keeps the never-returned warning",
-			audits: func() []shuttleengine.ForkAudit {
-				return []shuttleengine.ForkAudit{{Forks: []shuttleengine.ForkReport{{TranscriptPath: "subagents/f1.jsonl", ReportReturned: false}}}}
-			},
-			check: func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, err error) {
-				if !result.NoReport {
-					t.Fatal("RecordResult.NoReport = false; want true (no report file)")
-				}
-				if !warningsContain(result.Warnings, `fork "subagents/f1.jsonl" never returned a final report`) {
-					t.Errorf("Warnings = %v; want the \"never returned a final report\" warning naming the fork on the no-report path", result.Warnings)
-				}
-			},
-		},
-		{
-			name: "a parent write outside the worktree is a policy warning",
-			audits: func() []shuttleengine.ForkAudit {
-				audit := oneForkAudit()
-				audit.ParentWrites = []string{"/some/other/hand-written-file.go"}
-				return []shuttleengine.ForkAudit{audit}
-			},
-			report: okReport,
-			check: func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, err error) {
-				requireDone(t, result)
-				if !warningsContain(result.Warnings, "audit warning (parent-write)", "hand-written-file.go") {
-					t.Errorf("Warnings = %v; want a parent-write audit warning naming the write", result.Warnings)
-				}
-			},
-		},
-		{
 			name:    "a nested agent warns once when the card verify passes",
 			audits:  func() []shuttleengine.ForkAudit { return []shuttleengine.ForkAudit{forkNestedAgentAudit()} },
 			prepare: func(t *testing.T, fx *recordFixture) { setCardVerify(fx, "exit 0") },
@@ -506,59 +355,6 @@ func TestRecordBatch_AuditOutcomes(t *testing.T) {
 				if got := fx.Deps.State.Batches[1].AuditWarnings; len(got) != 1 {
 					t.Errorf("AuditWarnings = %v; want one entry", got)
 				}
-			},
-		},
-		{
-			// A fork that touched the fabric checkout through Bash is correctness whatever its command.
-			// The failed record names the command and is the state recover-batch proceeds from.
-			// A fabric reference has no path recovery could check.
-			name:   "a read-only fabric reference fails the batch",
-			audits: forkWithCommand("cat /fabric/sibling/webster/state.json"),
-			prepare: func(t *testing.T, fx *recordFixture) {
-				fx.Deps.RefMatcher = fabricPathMatcher("/fabric/sibling")
-				setCardVerify(fx, "exit 0")
-			},
-			report:     okReport,
-			wantFailed: true,
-			check: func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, err error) {
-				// The reason quotes the command with %q, so inner quotes come back escaped.
-				if !warningsContain(result.Digest.Reasons, fmt.Sprintf("%q", "cat /fabric/sibling/webster/state.json")) {
-					t.Errorf("Reasons = %v; want the command named", result.Digest.Reasons)
-				}
-				requireUncheckableFabricReference(t, fx)
-				archived(t, fx, 1)
-			},
-		},
-		{
-			name:   "a mutating fabric reference fails the batch",
-			audits: forkWithCommand("git -C /fabric/sibling checkout HEAD~1 -- webster/state.json"),
-			prepare: func(t *testing.T, fx *recordFixture) {
-				fx.Deps.RefMatcher = fabricPathMatcher("/fabric/sibling")
-				setCardVerify(fx, "exit 0")
-			},
-			report:     okReport,
-			wantFailed: true,
-			check: func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, err error) {
-				if !warningsContain(result.Digest.Reasons, fmt.Sprintf("%q", "git -C /fabric/sibling checkout HEAD~1 -- webster/state.json")) {
-					t.Errorf("Reasons = %v; want the command named", result.Digest.Reasons)
-				}
-				archived(t, fx, 1)
-			},
-		},
-		{
-			name:   "a writer no allowlist names fails the batch",
-			audits: forkWithCommand(`python3 -c "open('/fabric/sibling/webster/state.json','w').write('{}')"`),
-			prepare: func(t *testing.T, fx *recordFixture) {
-				fx.Deps.RefMatcher = fabricPathMatcher("/fabric/sibling")
-				setCardVerify(fx, "exit 0")
-			},
-			report:     okReport,
-			wantFailed: true,
-			check: func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, err error) {
-				if !warningsContain(result.Digest.Reasons, fmt.Sprintf("%q", `python3 -c "open('/fabric/sibling/webster/state.json','w').write('{}')"`)) {
-					t.Errorf("Reasons = %v; want the command named", result.Digest.Reasons)
-				}
-				archived(t, fx, 1)
 			},
 		},
 		{
@@ -648,28 +444,6 @@ func TestRecordBatch_AuditOutcomes(t *testing.T) {
 			},
 		},
 		{
-			name:       "a Master write to a tracked file fails the batch with no report at all",
-			audits:     oneFork,
-			prepare:    parentWrite(trackedFile),
-			wantFailed: true,
-			check: func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, err error) {
-				if !warningsContain(result.Digest.Reasons, trackedFile(fx)) {
-					t.Errorf("Reasons = %v; want the written path named", result.Digest.Reasons)
-				}
-				archived(t, fx, 0)
-			},
-		},
-		{
-			name:       "a correctness finding fails the batch even over a FAILED report",
-			audits:     oneFork,
-			prepare:    parentWrite(trackedFile),
-			report:     failedReport,
-			wantFailed: true,
-			check: func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, err error) {
-				archived(t, fx, 1)
-			},
-		},
-		{
 			name:       "a policy finding with a failing card verify fails on the same call",
 			audits:     func() []shuttleengine.ForkAudit { return []shuttleengine.ForkAudit{forkNestedAgentAudit()} },
 			prepare:    func(t *testing.T, fx *recordFixture) { setCardVerify(fx, "exit 1") },
@@ -680,61 +454,6 @@ func TestRecordBatch_AuditOutcomes(t *testing.T) {
 					t.Errorf("live report stat = %v; want it archived away", statErr)
 				}
 				archived(t, fx, 1)
-			},
-		},
-		{
-			name:   "a Master write to the run's state.json fails the batch, naming the path",
-			audits: oneFork,
-			prepare: func(t *testing.T, fx *recordFixture) {
-				fx.Deps.Geom.WebsterDir = t.TempDir()
-				fx.Audit.scripted[0].ParentWrites = []string{filepath.Join(fx.Deps.Geom.WebsterDir, "state.json")}
-			},
-			report:     okReport,
-			wantFailed: true,
-			check: func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, err error) {
-				if state := filepath.Join(fx.Deps.Geom.WebsterDir, "state.json"); !warningsContain(result.Digest.Reasons, state) {
-					t.Errorf("Reasons = %v; want the state.json path %q named", result.Digest.Reasons, state)
-				}
-			},
-		},
-		{
-			name:   "a fork writing a Master contract file fails the batch and archives its report",
-			audits: oneFork,
-			prepare: func(t *testing.T, fx *recordFixture) {
-				fx.Audit.scripted[0].Forks[0].WritePaths = []string{fx.Deps.OutcomePath}
-			},
-			report:     okReport,
-			wantFailed: true,
-			check: func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, err error) {
-				archived(t, fx, 1)
-			},
-		},
-		{
-			// The report is archived, and the card file is named as a suspect path.
-			// The failed record is the one recover-batch proceeds from.
-			name:   "a fork writing a card file under the plan directory fails the batch",
-			audits: oneFork,
-			prepare: func(t *testing.T, fx *recordFixture) {
-				card := filepath.Join(fx.Deps.Geom.PlanDir, "03-x.md")
-				fx.Audit.scripted[0].Forks[0].WritePaths = []string{card}
-				// A plan file is checkable by recovery only against recorded plan hashes.
-				fx.Deps.State.PlanFileHashes = map[string]string{"03-x.md": "recorded"}
-			},
-			report:     okReport,
-			wantFailed: true,
-			check: func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, err error) {
-				if card := filepath.Join(fx.Deps.Geom.PlanDir, "03-x.md"); !warningsContain(result.Digest.Reasons, card) {
-					t.Errorf("Reasons = %v; want the card file %q named", result.Digest.Reasons, card)
-				}
-				archived(t, fx, 1)
-
-				rfx := newRecoverFixture(t)
-				failed := *fx.Deps.State.Batches[1]
-				rfx.Deps.State.Batches[1] = &failed
-				clk := &recoverFakeClock{now: time.Unix(0, 0)}
-				if _, spawned, err := websterengine.RecoverSpawnOrAttach(rfx.Deps, 1, clk); err != nil || !spawned {
-					t.Fatalf("RecoverSpawnOrAttach() = spawned %v, err %v; want a recovery strand spawned", spawned, err)
-				}
 			},
 		},
 		{
@@ -784,19 +503,6 @@ func TestRecordBatch_AuditOutcomes(t *testing.T) {
 			},
 		},
 		{
-			name:   "a mutating fabric reference still fails the batch under a read-only classifier",
-			audits: forkWithCommand("lym fabric add FABRICREF"),
-			prepare: func(t *testing.T, fx *recordFixture) {
-				fx.Deps.RefMatcher = fabricMatcher{}
-				fx.Deps.ReadOnly = fabricengine.IsReadOnlyCommand
-			},
-			report:     okReport,
-			wantFailed: true,
-			check: func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, err error) {
-				requireUncheckableFabricReference(t, fx)
-			},
-		},
-		{
 			// record-batch after the webster.master key changed: the batch's own record decides the engine.
 			name:   "a batch records an engine other than the default and only that engine audits",
 			audits: oneFork,
@@ -823,36 +529,6 @@ func TestRecordBatch_AuditOutcomes(t *testing.T) {
 			wantErrIs: shuttleengine.ErrEngineNotRegistered,
 			check: func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, err error) {
 				archived(t, fx, 0)
-			},
-		},
-		{
-			name:   "an engine-less batch is refused with the engine: way forward when the default hides its fork audit",
-			audits: oneFork,
-			prepare: func(t *testing.T, fx *recordFixture) {
-				fx.Deps.Engines = shuttleengine.NewEngineSet(shuttlefake.EngineName, map[string]shuttleengine.Engine{shuttlefake.EngineName: struct{ shuttleengine.Engine }{fx.Audit.engine()}})
-			},
-			report:  okReport,
-			wantErr: []string{"shuttle.engine", "set shuttle.engine in shuttle.yaml back to an engine with fork audit"},
-			check: func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, err error) {
-				archived(t, fx, 0)
-			},
-		},
-		{
-			name:   "a terminal fork batch recording an engine audits through that engine",
-			audits: oneFork,
-			prepare: func(t *testing.T, fx *recordFixture) {
-				bs := fx.Deps.State.Batches[1]
-				bs.Engine = "b"
-				bs.Terminal = true
-				bs.Status = websterengine.DigestStatusDone
-				bs.Digest = &websterengine.Digest{Batch: "01-json-flag", Status: websterengine.DigestStatusDone, HeadSHA: fx.HeadSHA}
-				engineB(t, fx)
-			},
-			wantErr: []string{"already terminal"},
-			check: func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, err error) {
-				if fx.Audit.callCount == 0 {
-					t.Error("the recorded engine's audit was never reached")
-				}
 			},
 		},
 	}
@@ -902,60 +578,6 @@ func TestRecordBatch_AuditOutcomes(t *testing.T) {
 	}
 }
 
-// TestRecordBatch_OneNewTranscriptNoReport_RetrySeesExactlyOneNew proves the no_report ladder:
-// a fork transcript with no report yet returns NoReport true and leaves the batch non-terminal;
-// it still advances attribution;
-// a second record-batch call, after Master's re-fork, sees exactly its own new transcript;
-// that second call resolves clean and never re-counts the first one.
-//
-//testtiming:keep pins attribution advancing across a no-report call and the second call classifying only its own new transcript; the audit-outcome table only covers single calls
-func TestRecordBatch_OneNewTranscriptNoReport_RetrySeesExactlyOneNew(t *testing.T) {
-	tiergate.Require(t, 0)
-	fx := newRecordFixture(t, []shuttleengine.ForkAudit{
-		{Forks: []shuttleengine.ForkReport{{TranscriptPath: "subagents/f1.jsonl", ReportReturned: true}}},
-		{Forks: []shuttleengine.ForkReport{
-			{TranscriptPath: "subagents/f1.jsonl", ReportReturned: true},
-			{TranscriptPath: "subagents/f2.jsonl", ReportReturned: true},
-		}},
-	})
-
-	// First call: no report on disk yet.
-	result, err := websterengine.RecordBatch(fx.Deps, 1)
-	if err != nil {
-		t.Fatalf("RecordBatch() first call error = %v; want nil", err)
-	}
-	if !result.NoReport {
-		t.Fatal("RecordResult.NoReport = false; want true (no report file yet)")
-	}
-	bs := fx.Deps.State.Batches[1]
-	if bs.Terminal {
-		t.Error("BatchState.Terminal = true after a no_report call; want false")
-	}
-	if len(fx.Deps.State.SeenForkTranscripts) != 1 || fx.Deps.State.SeenForkTranscripts[0] != "subagents/f1.jsonl" {
-		t.Fatalf("State.SeenForkTranscripts after no_report call = %v; want attribution still advanced to [f1]", fx.Deps.State.SeenForkTranscripts)
-	}
-
-	// Second call: the re-fork's report has now landed.
-	// The fake engine's second script entry still includes f1.
-	// The defensive re-filter in SettleRetry runs against the just-updated SeenForkTranscripts;
-	// it keeps this call's classification to exactly one new transcript (f2), not two.
-	writeReport(t, fx.ReportsDir, validReport(fx.HeadSHA))
-	result, err = websterengine.RecordBatch(fx.Deps, 1)
-	if err != nil {
-		t.Fatalf("RecordBatch() second call error = %v; want nil (clean, exactly one new transcript)", err)
-	}
-	if len(result.Warnings) != 0 {
-		t.Errorf("second call Warnings = %v; want none (exactly one new transcript, not two)", result.Warnings)
-	}
-	if !bs.Terminal {
-		t.Error("BatchState.Terminal = false after the second call's valid report; want true")
-	}
-	wantTranscripts := []string{"subagents/f1.jsonl", "subagents/f2.jsonl"}
-	if len(bs.ForkTranscripts) != len(wantTranscripts) {
-		t.Errorf("BatchState.ForkTranscripts = %v; want %v", bs.ForkTranscripts, wantTranscripts)
-	}
-}
-
 // TestRecordBatch_ResumedForkAcrossNoReportCall proves a fork stopped and resumed across a no-report call:
 // the bracket's own transcript counts when it wrote the batch's report and is re-audited in full;
 // its earlier findings are not reported again;
@@ -974,7 +596,7 @@ func TestRecordBatch_ResumedForkAcrossNoReportCall(t *testing.T) {
 	cases := []struct {
 		name   string
 		audits func(fx *recordFixture) []shuttleengine.ForkAudit
-		// prepare edits the state before the first call.
+		// prepare edits the state before the call.
 		prepare func(fx *recordFixture)
 		// skipFirst starts at the second call, as after a re-begin.
 		skipFirst bool
@@ -998,42 +620,6 @@ func TestRecordBatch_ResumedForkAcrossNoReportCall(t *testing.T) {
 				}
 				if got := fx.Deps.State.SeenForkTranscripts; !slices.Equal(got, []string{f1}) {
 					t.Errorf("SeenForkTranscripts = %v; want [%s] once", got, f1)
-				}
-			},
-		},
-		{
-			name: "a later policy finding is reported and an earlier dispositioned one is not",
-			audits: func(fx *recordFixture) []shuttleengine.ForkAudit {
-				return []shuttleengine.ForkAudit{
-					{Forks: []shuttleengine.ForkReport{{TranscriptPath: f1, AgentCalls: 1}}},
-					{Forks: []shuttleengine.ForkReport{{TranscriptPath: f1, AgentCalls: 1, WritePaths: ownReportWrite(fx), ReportReturned: true}}},
-				}
-			},
-			prepare: func(fx *recordFixture) { setCardVerify(fx, "exit 0") },
-			check: func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, err error) {
-				if err != nil || result.Digest == nil {
-					t.Fatalf("RecordBatch() = %+v, %v; want the batch recorded", result, err)
-				}
-				if warningsContain(result.Warnings, "nested-agent") {
-					t.Errorf("second call Warnings = %v; want the first call's nested-agent finding not reported again", result.Warnings)
-				}
-				if got := fx.Deps.State.Batches[1].AuditWarnings; len(got) != 1 {
-					t.Errorf("AuditWarnings = %v; want the finding held once", got)
-				}
-			},
-		},
-		{
-			name: "a policy finding from the transcript's later part is reported",
-			audits: func(fx *recordFixture) []shuttleengine.ForkAudit {
-				return []shuttleengine.ForkAudit{
-					{Forks: []shuttleengine.ForkReport{{TranscriptPath: f1}}},
-					{Forks: []shuttleengine.ForkReport{{TranscriptPath: f1, AgentCalls: 1, WritePaths: ownReportWrite(fx), ReportReturned: true}}},
-				}
-			},
-			prepare: func(fx *recordFixture) { setCardVerify(fx, "exit 0") },
-			check: func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, err error) {
-				if err != nil || !warningsContain(result.Warnings, "nested-agent") {
-					t.Errorf("RecordBatch() warnings = %v, err = %v; want the later nested-agent finding reported", result.Warnings, err)
 				}
 			},
 		},
@@ -1156,41 +742,6 @@ func TestRecordBatch_RetryNeverDuplicatesWarning(t *testing.T) {
 	}
 	if _, statErr := os.Stat(marker); statErr != nil {
 		t.Errorf("verify marker missing: %v; want the card verify re-run on the OK report", statErr)
-	}
-}
-
-// TestRecordBatch_RetryFailingVerifyFailsNamingEarlierWarning proves a failing verify on the retry fails the batch,
-// and the warning recorded by the earlier call is among the reasons.
-func TestRecordBatch_RetryFailingVerifyFailsNamingEarlierWarning(t *testing.T) {
-	tiergate.Require(t, 0)
-	audit := shuttleengine.ForkAudit{
-		Forks:       []shuttleengine.ForkReport{{TranscriptPath: "subagents/f1.jsonl", ReportReturned: true}},
-		NamedSpawns: 1,
-	}
-	audit2 := audit
-	audit2.Forks = []shuttleengine.ForkReport{
-		{TranscriptPath: "subagents/f1.jsonl", ReportReturned: true},
-		{TranscriptPath: "subagents/f2.jsonl", ReportReturned: true},
-	}
-	fx := newRecordFixture(t, []shuttleengine.ForkAudit{audit, audit2})
-	setCardVerify(fx, "exit 1")
-
-	if _, err := websterengine.RecordBatch(fx.Deps, 1); err != nil {
-		t.Fatalf("first RecordBatch() error = %v; want nil", err)
-	}
-	writeReport(t, fx.ReportsDir, validReport(fx.HeadSHA))
-	result, err := websterengine.RecordBatch(fx.Deps, 1)
-	if !errors.Is(err, websterengine.ErrBatchFailed) {
-		t.Fatalf("second RecordBatch() error = %v; want ErrBatchFailed", err)
-	}
-	if !result.Failed || result.Digest.Status != websterengine.DigestStatusFailed {
-		t.Fatalf("result = %+v; want a failed digest", result)
-	}
-	if !warningsContain(result.Digest.Reasons, "audit warning (named-spawn)") {
-		t.Errorf("Reasons = %v; want the earlier warning among them", result.Digest.Reasons)
-	}
-	if !warningsContain(result.Digest.Reasons, "verify exit 1 exited 1") {
-		t.Errorf("Reasons = %v; want the verify failure among them", result.Digest.Reasons)
 	}
 }
 
@@ -1340,42 +891,6 @@ func TestRecordBatch_TerminalAuditSkipsAnotherForksTranscript(t *testing.T) {
 	}
 }
 
-// TestRecordBatch_HeadSHAMismatchErrors proves a head_sha that disagrees with the worktree's HEAD is a hard error:
-// the error names both commits.
-// The fork's report and the repo it left behind must never be trusted to agree silently.
-//
-//testtiming:keep pins the head_sha mismatch refusal naming the worktree's actual HEAD and the same call recording once the report is corrected; the parent-moved-HEAD table only refuses moved heads that match the report
-func TestRecordBatch_HeadSHAMismatchErrors(t *testing.T) {
-	tiergate.Require(t, 0)
-	fx := newRecordFixture(t, []shuttleengine.ForkAudit{
-		{Forks: []shuttleengine.ForkReport{{TranscriptPath: "subagents/f1.jsonl", ReportReturned: true}}},
-	})
-	writeReport(t, fx.ReportsDir, "status: OK\nhead_sha: 0000000000000000000000000000000000000000000000000000000000000000\n")
-	restore := snapshotRecordState(fx)
-
-	_, err := websterengine.RecordBatch(fx.Deps, 1)
-	if err == nil {
-		t.Fatal("RecordBatch() error = nil; want a hard error for a head_sha mismatch")
-	}
-	if !strings.Contains(err.Error(), fx.HeadSHA) {
-		t.Errorf("RecordBatch() error = %q; want it to name the worktree's actual HEAD %q", err.Error(), fx.HeadSHA)
-	}
-
-	// A value that is not hex is no abbreviation, so it meets the mismatch refusal too.
-	writeReport(t, fx.ReportsDir, validReport("main"))
-	restore()
-	if _, err := websterengine.RecordBatch(fx.Deps, 1); err == nil || errors.Is(err, websterengine.ErrHeadSHAUnresolved) || !strings.Contains(err.Error(), fx.HeadSHA) {
-		t.Errorf("RecordBatch() with head_sha main error = %v; want the mismatch refusal naming %q", err, fx.HeadSHA)
-	}
-
-	// Taking the way forward: the report names the worktree's actual HEAD, and the same call records.
-	writeReport(t, fx.ReportsDir, validReport(fx.HeadSHA))
-	restore()
-	if _, err := websterengine.RecordBatch(fx.Deps, 1); err != nil {
-		t.Fatalf("RecordBatch() with a corrected head_sha error = %v; want nil", err)
-	}
-}
-
 // TestRecordBatch_UnresolvableHeadSHARefused proves an abbreviated head_sha that resolves to no commit or several:
 // is refused with ErrHeadSHAUnresolved and the git rev-parse way forward, never a reset.
 // The batch stays non-terminal with the report in place,
@@ -1481,25 +996,19 @@ func TestRecordBatch_NeedsParentWaits(t *testing.T) {
 }
 
 // TestRecordBatch_SecretFileFailsBatch proves a batch whose commits add a secret file fails.
-// It fails whatever its report says, and ahead of a correctness finding the batch also tripped.
-// The failure names each path with its pattern and the run's parent's reset to the batch's start before the recovery.
-// A hub's added pattern refuses the same way, and a batch adding no secret file is recorded.
+// It fails whatever its report says, and a batch adding no secret file is recorded.
 func TestRecordBatch_SecretFileFailsBatch(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
-		name          string
-		added         []string
-		hubPatterns   []string
-		needsParent   bool
-		contractWrite bool
-		wantHit       string
+		name        string
+		added       []string
+		needsParent bool
+		wantHit     string
 	}{
-		{"ShippedPattern", []string{"internal/foo/impl.go", "config/.env"}, nil, false, false, "config/.env (pattern .env)"},
-		{"HubPattern", []string{"tls/server.key"}, []string{"*.key"}, false, false, "tls/server.key (pattern *.key)"},
-		{"NeedsParentReport", []string{"config/.env"}, nil, true, false, "config/.env (pattern .env)"},
-		{"CorrectnessFindingToo", []string{"config/.env"}, nil, false, true, "config/.env (pattern .env)"},
-		{"NoSecretFile", []string{"internal/foo/impl.go", ".env.example"}, nil, false, false, ""},
+		{"ShippedPattern", []string{"internal/foo/impl.go", "config/.env"}, false, "config/.env (pattern .env)"},
+		{"NeedsParentReport", []string{"config/.env"}, true, "config/.env (pattern .env)"},
+		{"NoSecretFile", []string{"internal/foo/impl.go", ".env.example"}, false, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1507,13 +1016,10 @@ func TestRecordBatch_SecretFileFailsBatch(t *testing.T) {
 			fx := newRecordFixture(t, []shuttleengine.ForkAudit{
 				{Forks: []shuttleengine.ForkReport{{TranscriptPath: "subagents/f1.jsonl", ReportReturned: true}}},
 			})
-			if tt.contractWrite {
-				fx.Audit.scripted[0].Forks[0].WritePaths = []string{fx.Deps.OutcomePath}
-			}
 			fx.Git.added = map[addedRange][]string{{base: fx.StartSHA, head: fx.HeadSHA}: tt.added}
-			matcher, err := secretpath.New(tt.hubPatterns)
+			matcher, err := secretpath.New(nil)
 			if err != nil {
-				t.Fatalf("secretpath.New(%q) error = %v", tt.hubPatterns, err)
+				t.Fatalf("secretpath.New(nil) error = %v", err)
 			}
 			fx.Deps.SecretPaths = matcher
 			report := validReport(fx.HeadSHA)
@@ -1552,43 +1058,6 @@ func TestRecordBatch_SecretFileFailsBatch(t *testing.T) {
 				t.Errorf("Batches[1] Terminal, Status = %v, %q; want true, %q", bs.Terminal, bs.Status, websterengine.DigestStatusFailed)
 			}
 		})
-	}
-}
-
-// TestRecordBatch_MalformedReportYAMLErrors proves an unparseable batch-report is a hard error:
-// here the status value is unrecognized, and the error never yields a guessed digest.
-func TestRecordBatch_MalformedReportYAMLErrors(t *testing.T) {
-	tiergate.Require(t, 0)
-	fx := newRecordFixture(t, []shuttleengine.ForkAudit{
-		{Forks: []shuttleengine.ForkReport{{TranscriptPath: "subagents/f1.jsonl", ReportReturned: true}}},
-	})
-	writeReport(t, fx.ReportsDir, "status: bogus\nhead_sha: "+fx.HeadSHA+"\n")
-
-	_, err := websterengine.RecordBatch(fx.Deps, 1)
-	if err == nil {
-		t.Fatal("RecordBatch() error = nil; want a hard error for an unrecognized status value")
-	}
-	if !strings.Contains(err.Error(), "way forward: `lym webster recover-batch 1` archives the malformed report") {
-		t.Errorf("RecordBatch() error = %q; want the recover-batch way forward", err.Error())
-	}
-}
-
-// TestRecordBatch_WayForward_UnknownBatch proves a batch number outside the plan names `lym webster status`,
-// and that naming a batch the run does have then reaches the ordinary begin-record refusal instead.
-func TestRecordBatch_WayForward_UnknownBatch(t *testing.T) {
-	tiergate.Require(t, 0)
-	fx := newRecordFixture(t, []shuttleengine.ForkAudit{
-		{Forks: []shuttleengine.ForkReport{{TranscriptPath: "subagents/f1.jsonl", ReportReturned: true}}},
-	})
-	writeReport(t, fx.ReportsDir, validReport(fx.HeadSHA))
-
-	_, err := websterengine.RecordBatch(fx.Deps, 99)
-	if err == nil || !strings.Contains(err.Error(), "way forward: `lym webster status` lists the run's batches") {
-		t.Fatalf("RecordBatch(99) error = %v; want the status way forward", err)
-	}
-
-	if _, err := websterengine.RecordBatch(fx.Deps, 1); err != nil {
-		t.Errorf("RecordBatch(1) error = %v; want the named batch to record", err)
 	}
 }
 
@@ -2091,59 +1560,12 @@ func TestRecordBatch_RefusesPlanEditedSinceBegin(t *testing.T) {
 	}
 }
 
-// TestRecordBatch_ScopeGuardDegradesOnDeltaUnavailable proves the scope guard's own degradation path:
-// a delta infrastructure error (an unresolvable start SHA) records the guard-could-not-run notice and never panics.
-// The batch still terminates: the done-checks use their own Resolve, which is unaffected;
-// BindHandles has nothing to block on, since this card declares no Create target.
-func TestRecordBatch_ScopeGuardDegradesOnDeltaUnavailable(t *testing.T) {
-	tiergate.Require(t, 0)
-	fx := newRecordFixture(t, []shuttleengine.ForkAudit{
-		{Forks: []shuttleengine.ForkReport{{TranscriptPath: "subagents/f1.jsonl", ReportReturned: true}}},
-	})
-	writeReport(t, fx.ReportsDir, validReport(fx.HeadSHA))
-	fx.Deps.State.Batches[1].StartSHA = "does-not-exist-rev"
-	fx.Git.ensureOnFirstParentLine("does-not-exist-rev", fx.HeadSHA)
-	fx.Index.deltaErr = fmt.Errorf("%w: delta does-not-exist-rev..%s: unknown revision", planglyph.ErrQuarryUnavailable, fx.HeadSHA)
-
-	result, err := websterengine.RecordBatch(fx.Deps, 1)
-	if err != nil {
-		t.Fatalf("RecordBatch() error = %v; want nil (the scope guard alone must degrade, not fail the run)", err)
-	}
-	if result.Digest == nil || result.Digest.Status != websterengine.DigestStatusDone {
-		t.Fatalf("RecordBatch() digest = %+v; want a terminal done digest", result.Digest)
-	}
-	found := false
-	for _, w := range result.Warnings {
-		if strings.Contains(w, "could not run") {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("RecordResult.Warnings = %v; want the guard-could-not-run notice", result.Warnings)
-	}
-	if len(result.Digest.Deviations) != 0 {
-		t.Errorf("Digest.Deviations = %v; want empty beside the could-not-run notice", result.Digest.Deviations)
-	}
-}
-
-// TestRecordBatch_NilStateIsRefusedNotPanicked pins that RecordBatch refuses a nil State with an error, not a panic.
-func TestRecordBatch_NilStateIsRefusedNotPanicked(t *testing.T) {
-	tiergate.Require(t, 0)
-	_, err := websterengine.RecordBatch(websterengine.RecordDeps{Plan: &planparser.Plan{}}, 1)
-	if err == nil {
-		t.Fatal("websterengine.RecordBatch(nil State) error = nil; want a refusal naming the missing field")
-	}
-	if !strings.Contains(err.Error(), "State is nil") {
-		t.Errorf("websterengine.RecordBatch(nil State) error = %v; want it to name RecordDeps.State", err)
-	}
-}
-
 // recordParentBranch is the branch that a parent merge-in merges from.
 const recordParentBranch = "parent1"
 
 // parentMerge simulates a clean parent merge-in on top of the current head, returning the merge commit's SHA.
 func parentMerge(fx *recordFixture) string {
-	merge, _ := fx.Git.merge("")
+	merge, _ := fx.Git.merge()
 	return merge
 }
 
@@ -2227,38 +1649,6 @@ func TestRecordBatch_ParentMovedHead(t *testing.T) {
 			},
 		},
 		{
-			name: "an abbreviation a parent merge sits above is accepted with the full SHA in the warning",
-			move: func(fx *recordFixture) []string {
-				path := filepath.Join(fx.ReportsDir, websterengine.ReportFileName(1, "json-flag"))
-				if err := os.WriteFile(path, []byte(validReport(fx.HeadSHA[:9])), 0o644); err != nil {
-					panic(err)
-				}
-				return []string{parentMerge(fx)}
-			},
-			check: func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, merges []string) {
-				if !fx.Deps.State.Batches[1].Terminal || len(result.Warnings) != 1 || !strings.Contains(result.Warnings[0], `head_sha "`+fx.HeadSHA+`"`) {
-					t.Errorf("Warnings = %v, terminal = %v; want a recorded batch with one warning naming the full SHA %s", result.Warnings, fx.Deps.State.Batches[1].Terminal, fx.HeadSHA)
-				}
-			},
-		},
-		{
-			name: "two parent merges after the fork commit name both in one warning",
-			move: func(fx *recordFixture) []string { return []string{parentMerge(fx), parentMerge(fx)} },
-			check: func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, merges []string) {
-				if !fx.Deps.State.Batches[1].Terminal {
-					t.Fatal("batch is not terminal")
-				}
-				if len(result.Warnings) != 1 {
-					t.Fatalf("Warnings = %v; want exactly one", result.Warnings)
-				}
-				for _, want := range merges {
-					if !strings.Contains(result.Warnings[0], want) {
-						t.Errorf("warning %q missing merge %q", result.Warnings[0], want)
-					}
-				}
-			},
-		},
-		{
 			// What the parent side brought in raises no scope, drift or bind finding.
 			name: "the parent merge's symbols are not the batch's own",
 			move: func(fx *recordFixture) []string {
@@ -2293,49 +1683,6 @@ func TestRecordBatch_ParentMovedHead(t *testing.T) {
 			},
 		},
 		{
-			name: "a non-merge commit after a merge is refused",
-			move: func(fx *recordFixture) []string {
-				parentMerge(fx)
-				fx.Git.commit()
-				return nil
-			},
-			wantRefusal: func(fx *recordFixture, newHead string) []string {
-				return []string{fx.HeadSHA, newHead, "only merge commits", resetWayForward(fx)}
-			},
-		},
-		{
-			name: "several non-merge commits are refused",
-			move: func(fx *recordFixture) []string {
-				fx.Git.commit()
-				fx.Git.commit()
-				return nil
-			},
-			wantRefusal: func(fx *recordFixture, newHead string) []string {
-				return []string{fx.HeadSHA, newHead, "only merge commits", resetWayForward(fx)}
-			},
-		},
-		{
-			name: "a trailer before StartSHA and one on a parent merge-in's side commit are not recorded",
-			move: func(fx *recordFixture) []string {
-				fx.Git.prependCommitWith("earlier work", "predates the batch")
-				merge, tip := fx.Git.merge("")
-				fx.Git.logs[tip] = websterengine.CommitLogEntry{SHA: tip, Subject: "parent side", Departures: []string{"from the parent branch"}}
-				return []string{merge}
-			},
-			check: func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, merges []string) {
-				if len(result.Digest.Departures) != 0 {
-					t.Errorf("Digest.Departures = %v; want none", result.Digest.Departures)
-				}
-				persisted, err := json.Marshal(fx.Deps.State.Batches[1].Digest)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if strings.Contains(string(persisted), "departures") {
-					t.Errorf("persisted digest %s holds a departures key; want none for a batch without trailers", persisted)
-				}
-			},
-		},
-		{
 			name: "a batch commit's trailers are recorded as subject and value",
 			move: func(fx *recordFixture) []string {
 				fx.Git.logs[fx.HeadSHA] = websterengine.CommitLogEntry{SHA: fx.HeadSHA, Subject: "1: json-flag", Departures: []string{"first", "second: with a colon"}}
@@ -2349,19 +1696,6 @@ func TestRecordBatch_ParentMovedHead(t *testing.T) {
 			},
 		},
 		{
-			name: "a record with an empty StartSHA records none without reading the log",
-			move: func(fx *recordFixture) []string {
-				fx.Git.logs[fx.HeadSHA] = websterengine.CommitLogEntry{SHA: fx.HeadSHA, Subject: "1: json-flag", Departures: []string{"unread"}}
-				fx.Deps.State.Batches[1].StartSHA = ""
-				return nil
-			},
-			check: func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, merges []string) {
-				if len(result.Digest.Departures) != 0 || fx.Git.commitLogCalls != 0 {
-					t.Errorf("Departures = %v after %d CommitLog calls; want none after none", result.Digest.Departures, fx.Git.commitLogCalls)
-				}
-			},
-		},
-		{
 			name: "a StartSHA the repository does not hold is a transient refusal",
 			move: func(fx *recordFixture) []string {
 				fx.Deps.State.Batches[1].StartSHA = strings.Repeat("0", 40)
@@ -2371,17 +1705,6 @@ func TestRecordBatch_ParentMovedHead(t *testing.T) {
 				return []string{"departures", "way forward: transient, re-run the verb"}
 			},
 			heal: func(fx *recordFixture) { fx.Deps.State.Batches[1].StartSHA = fx.StartSHA },
-		},
-		{
-			// Content outside the audited StartSHA..head_sha delta can never ride in on a merge commit.
-			name: "a parent merge carrying an extra edit is refused",
-			move: func(fx *recordFixture) []string {
-				fx.Git.merge("its tree differs from the clean merge of its parents, so it carries changes beyond a clean merge")
-				return nil
-			},
-			wantRefusal: func(fx *recordFixture, newHead string) []string {
-				return []string{fx.HeadSHA, "carries changes beyond a clean merge", resetWayForward(fx), "2) re-run this verb"}
-			},
 		},
 	}
 
@@ -2420,207 +1743,6 @@ func TestRecordBatch_ParentMovedHead(t *testing.T) {
 			}
 			if _, err := websterengine.RecordBatch(fx.Deps, 1); err != nil {
 				t.Fatalf("retry RecordBatch() error = %v; want nil", err)
-			}
-		})
-	}
-}
-
-// TestRecordBatch_MergeInProgressRefusedThenSucceeds proves a conflicting parent merge left in progress is refused.
-// Concluding it by hand is still refused, because a conflict resolution is not a clean parent merge.
-// The same call succeeds once HEAD is moved back to the report's head_sha, as the refusal's remedy says.
-func TestRecordBatch_MergeInProgressRefusedThenSucceeds(t *testing.T) {
-	tiergate.Require(t, 0)
-	fx := parentMergeFixture(t)
-	restore := snapshotRecordState(fx)
-
-	fx.Git.merging = true
-
-	_, err := websterengine.RecordBatch(fx.Deps, 1)
-	if err == nil {
-		t.Fatal("RecordBatch() error = nil; want a refusal while a merge is in progress")
-	}
-	if !strings.Contains(err.Error(), "merge --continue") || !strings.Contains(err.Error(), "merge --abort") {
-		t.Errorf("error %q; want the merge --continue/--abort pointer", err.Error())
-	}
-	assertBatchOpen(t, fx)
-
-	fx.Git.merging = false
-	fx.Git.merge("its parents do not merge cleanly, so it carries a hand-made conflict resolution")
-
-	restore()
-	_, err = websterengine.RecordBatch(fx.Deps, 1)
-	if err == nil {
-		t.Fatal("RecordBatch() after a hand-resolved merge: error = nil; want a refusal")
-	}
-	for _, want := range []string{"do not merge cleanly", "way forward: 1) lym webster reset --to report-head --batch 01"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error %q missing %q", err.Error(), want)
-		}
-	}
-	assertBatchOpen(t, fx)
-
-	fx.Git.head = fx.HeadSHA
-	restore()
-	if _, err := websterengine.RecordBatch(fx.Deps, 1); err != nil {
-		t.Fatalf("retry RecordBatch() error = %v; want nil", err)
-	}
-	if got := fx.Deps.State.Batches[1].CardSHAs; len(got) != 1 || got[0] != fx.HeadSHA {
-		t.Errorf("CardSHAs = %v; want [%s]", got, fx.HeadSHA)
-	}
-}
-
-// TestRecordBatch_BindTrace asserts the exact set of `webster: handle bind` lines a terminal pass writes.
-// It writes one line per plan that the batch's cards own, with the outcome and the glyph or reason.
-// It writes none when the verb fails before binding.
-// It lowers the process-global log threshold to Info, so it does not call t.Parallel.
-func TestRecordBatch_BindTrace(t *testing.T) {
-	tiergate.Require(t, 0)
-	logger.SetVerbosity(1)
-	t.Cleanup(func() { logger.SetVerbosity(0) })
-
-	handleCard := func(number int, slug string, members ...string) plankit.Card {
-		targets := make([]string, len(members))
-		for i, member := range members {
-			targets[i] = "plan:internal/foo#" + member + "` -> `func " + member + "()"
-		}
-		return plankit.Card{Number: number, Slug: slug, Groups: []plankit.Group{{Label: "Create", Targets: targets}}}
-	}
-	bound := func(card int, member string) string {
-		return fmt.Sprintf("batch=1 card=%d handle=plan:internal/foo#%s outcome=bound glyph=internal/foo#%s", card, member, member)
-	}
-	failed := func(card int, member string, reason planindex.BindReason) string {
-		return fmt.Sprintf("batch=1 card=%d handle=plan:internal/foo#%s outcome=failed reason=%s", card, member, reason)
-	}
-
-	cases := []struct {
-		name     string
-		language string
-		cards    []plankit.Card
-		// batchSize is how many leading cards batch 1 holds.
-		batchSize int
-		// created are the members the delta created.
-		created []string
-		prepare func(fx *recordFixture)
-		want    []string
-	}{
-		{
-			name:      "all handles bound",
-			cards:     []plankit.Card{handleCard(1, "json-flag", "Bar", "Baz")},
-			batchSize: 1,
-			created:   []string{"Bar", "Baz"},
-			want:      []string{bound(1, "Bar"), bound(1, "Baz")},
-		},
-		{
-			name:      "a card whose only handle is unmatched",
-			cards:     []plankit.Card{handleCard(1, "json-flag", "Bar")},
-			batchSize: 1,
-			want:      []string{failed(1, "Bar", planindex.BindNoDeltaMatch)},
-		},
-		{
-			name:      "an unmatched handle fails its matched sibling",
-			cards:     []plankit.Card{handleCard(1, "json-flag", "Bar", "Baz")},
-			batchSize: 1,
-			created:   []string{"Bar"},
-			want:      []string{failed(1, "Bar", planindex.BindSiblingUnmatched), failed(1, "Baz", planindex.BindNoDeltaMatch)},
-		},
-		{
-			name:      "a not-done card and its done batch-mate",
-			cards:     []plankit.Card{handleCard(1, "json-flag", "Bar"), handleCard(2, "second", "Missing")},
-			batchSize: 2,
-			created:   []string{"Bar"},
-			want:      []string{failed(1, "Bar", "batch-not-done"), failed(2, "Missing", "card-not-done")},
-		},
-		{
-			name:      "an unavailable delta fails every handle once",
-			cards:     []plankit.Card{handleCard(1, "json-flag", "Bar", "Baz")},
-			batchSize: 1,
-			prepare: func(fx *recordFixture) {
-				fx.Index.deltaErr = fmt.Errorf("%w: delta is unavailable", planglyph.ErrQuarryUnavailable)
-			},
-			want: []string{failed(1, "Bar", "delta-unavailable"), failed(1, "Baz", "delta-unavailable")},
-		},
-		{
-			name:      "a plan without a glyph language",
-			language:  "none",
-			cards:     []plankit.Card{handleCard(1, "json-flag", "Bar", "Baz")},
-			batchSize: 1,
-			want:      []string{failed(1, "Bar", "language-none"), failed(1, "Baz", "language-none")},
-		},
-		{
-			name:      "a card with no handles",
-			cards:     []plankit.Card{{Number: 1, Slug: "json-flag"}},
-			batchSize: 1,
-		},
-		{
-			name:      "no index wired",
-			cards:     []plankit.Card{handleCard(1, "json-flag", "Bar")},
-			batchSize: 1,
-			prepare:   func(fx *recordFixture) { fx.Deps.Geom.Index = nil },
-		},
-		{
-			name:      "a done-checks error",
-			cards:     []plankit.Card{handleCard(1, "json-flag", "Bar")},
-			batchSize: 1,
-			prepare:   func(fx *recordFixture) { fx.Index.doneErr = errors.New("done-checks exploded") },
-		},
-		{
-			name:      "a delta error that is not quarry being unavailable",
-			cards:     []plankit.Card{handleCard(1, "json-flag", "Bar")},
-			batchSize: 1,
-			prepare:   func(fx *recordFixture) { fx.Index.deltaErr = errors.New("git exploded") },
-		},
-		{
-			name:      "a bind error",
-			cards:     []plankit.Card{handleCard(1, "json-flag", "Bar")},
-			batchSize: 1,
-			created:   []string{"Bar"},
-			prepare:   func(fx *recordFixture) { fx.Index.bindErr = errors.New("bind exploded") },
-		},
-	}
-	for _, tt := range cases {
-		t.Run(tt.name, func(t *testing.T) {
-			logs := captureLogs(t)
-			fx := newRecordFixture(t, []shuttleengine.ForkAudit{oneForkAudit()})
-			writeWorktreeFile(t, fx.Worktree, "internal/foo/impl.go", "package foo\n\nfunc Bar() {}\n\nfunc Baz() {}\n")
-
-			language := tt.language
-			if language == "" {
-				language = "go"
-			}
-			planDir := t.TempDir()
-			plankit.Write(t, planDir, plankit.Plan{Approved: true, Language: language, Framing: "framing", Cards: tt.cards})
-			plan, err := planparser.ParsePlan(planDir)
-			if err != nil {
-				t.Fatalf("ParsePlan() error = %v", err)
-			}
-			fx.Deps.Geom.PlanDir = planDir
-			fx.Deps.Plan = plan
-			fx.Deps.Batches = []batcher.Batch{{Cards: plan.Cards[:tt.batchSize]}}
-			if err := websterengine.RestampPlanBaseline(fx.Deps.State, planDir, fx.Deps.Geom.WebsterDir); err != nil {
-				t.Fatalf("RestampPlanBaseline() error = %v", err)
-			}
-			for _, member := range tt.created {
-				fx.Index.delta.Created = append(fx.Index.delta.Created, quarry.Symbol{ID: "internal/foo#" + member})
-			}
-			if tt.prepare != nil {
-				tt.prepare(fx)
-			}
-			writeReport(t, fx.ReportsDir, validReport(fx.HeadSHA))
-
-			// Whether the verb records or refuses is other tests' subject; only the trace is asserted here.
-			_, _ = websterengine.RecordBatch(fx.Deps, 1)
-
-			var got []string
-			for _, line := range strings.Split(logs.String(), "\n") {
-				if _, fields, found := strings.Cut(line, `msg="webster: handle bind" `); found {
-					got = append(got, fields[strings.Index(fields, "batch="):])
-				}
-			}
-			slices.Sort(got)
-			want := slices.Clone(tt.want)
-			slices.Sort(want)
-			if !slices.Equal(got, want) {
-				t.Errorf("handle bind lines = %q; want %q", got, want)
 			}
 		})
 	}

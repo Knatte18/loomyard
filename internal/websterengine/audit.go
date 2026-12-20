@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/webstercore"
 )
 
 // RefMatcher is the seam through which the fabric-reference violation class is detected.
@@ -352,67 +353,75 @@ func fabricReferenceCommand(entry string) (string, bool) {
 // The error is only the git probe's or the link resolution's failure.
 // Every other class is policy.
 func ClassifyViolation(v AuditViolation, geom Geometry, readOnly func(cmd string) bool) (AuditSeverity, error) {
-	switch v.Class {
-	case ClassForkContractWrite, ClassForkPlanWrite, ClassForkStateWrite:
-		return AuditSeverityCorrectness, nil
-	case ClassFabricReference:
-		if readOnly != nil && readOnly(v.Command) {
+	facts := webstercore.ViolationFacts{Class: string(v.Class)}
+	if v.Class == ClassFabricReference && readOnly != nil {
+		facts.ReadOnly = readOnly(v.Command)
+	}
+	// written and worktree are link-resolved, each set by the first read that needs it.
+	var written, worktree string
+	for {
+		switch webstercore.StepClassifyViolation(facts) {
+		case webstercore.ViolationPolicy:
 			return AuditSeverityPolicy, nil
-		}
-		return AuditSeverityCorrectness, nil
-	case ClassParentWrite:
-	default:
-		return AuditSeverityPolicy, nil
-	}
-
-	written, err := runplan.CanonicalPath(runplan.ResolveWritePath(geom.PaneCwd, v.Path))
-	if err != nil {
-		return "", err
-	}
-	runDirs := []string{geom.WebsterDir, geom.ReportsDir, geom.PlanDir, filepath.Dir(geom.WebsterDir), filepath.Dir(geom.ScratchDir)}
-	for _, dir := range runDirs {
-		canon, err := runplan.CanonicalPath(dir)
-		if err != nil {
-			return "", err
-		}
-		if runplan.PathWithin(canon, written) {
+		case webstercore.ViolationCorrectness:
 			return AuditSeverityCorrectness, nil
+		case webstercore.ReadViolationRunDirs:
+			canonWritten, err := runplan.CanonicalPath(runplan.ResolveWritePath(geom.PaneCwd, v.Path))
+			if err != nil {
+				return "", err
+			}
+			written = canonWritten
+			under := false
+			runDirs := []string{geom.WebsterDir, geom.ReportsDir, geom.PlanDir, filepath.Dir(geom.WebsterDir), filepath.Dir(geom.ScratchDir)}
+			for _, dir := range runDirs {
+				canon, err := runplan.CanonicalPath(dir)
+				if err != nil {
+					return "", err
+				}
+				if runplan.PathWithin(canon, written) {
+					under = true
+					break
+				}
+			}
+			facts.UnderRunDir = &under
+		case webstercore.ReadViolationOtherWorktrees:
+			canonWorktree, err := runplan.CanonicalPath(geom.WorktreeRoot)
+			if err != nil {
+				return "", err
+			}
+			worktree = canonWorktree
+			others, err := geom.git().OtherWorktrees(worktree)
+			if err != nil {
+				return "", err
+			}
+			inOther := false
+			for _, other := range others {
+				// The innermost worktree holding a write decides its class,
+				// so an enclosing worktree never claims a write inside this one.
+				if runplan.PathWithin(other, worktree) && runplan.PathWithin(worktree, written) {
+					continue
+				}
+				lym, err := runplan.CanonicalPath(filepath.Join(other, lymdirs.LymDirName))
+				if err != nil {
+					return "", err
+				}
+				if runplan.PathWithin(other, written) || runplan.PathWithin(lym, written) {
+					inOther = true
+					break
+				}
+			}
+			facts.InOtherWorktree = &inOther
+		case webstercore.ReadViolationInWorktree:
+			inside := runplan.PathWithin(worktree, written)
+			facts.InWorktree = &inside
+		case webstercore.ReadViolationIgnored:
+			ignored, err := geom.git().IgnoredPath(geom.WorktreeRoot, written)
+			if err != nil {
+				return "", err
+			}
+			facts.Ignored = &ignored
 		}
 	}
-
-	worktree, err := runplan.CanonicalPath(geom.WorktreeRoot)
-	if err != nil {
-		return "", err
-	}
-	others, err := geom.git().OtherWorktrees(worktree)
-	if err != nil {
-		return "", err
-	}
-	for _, other := range others {
-		// The innermost worktree holding a write decides its class,
-		// so an enclosing worktree never claims a write inside this one.
-		if runplan.PathWithin(other, worktree) && runplan.PathWithin(worktree, written) {
-			continue
-		}
-		lym, err := runplan.CanonicalPath(filepath.Join(other, lymdirs.LymDirName))
-		if err != nil {
-			return "", err
-		}
-		if runplan.PathWithin(other, written) || runplan.PathWithin(lym, written) {
-			return AuditSeverityCorrectness, nil
-		}
-	}
-	if !runplan.PathWithin(worktree, written) {
-		return AuditSeverityPolicy, nil
-	}
-	ignored, err := geom.git().IgnoredPath(geom.WorktreeRoot, written)
-	if err != nil {
-		return "", err
-	}
-	if ignored {
-		return AuditSeverityPolicy, nil
-	}
-	return AuditSeverityCorrectness, nil
 }
 
 // ForkWarnings returns a warning for a fork that never returned a final report, and nil otherwise.

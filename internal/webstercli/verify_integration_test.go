@@ -1,7 +1,5 @@
-// verify_integration_test.go drives the `verify` verb against a real scratch repo and real shell processes,
+// verify_integration_test.go drives the `verify` verb over a rig hub against real shell processes,
 // so it carries the integration tag.
-// The plan, the verify directory and the webster directories all lie outside the repo,
-// so a verify run never dirties the tree it checks.
 // The verb runs the rendered `final` gate call through the `lym` built from the tree.
 // TestVerifyVerb puts that `lym` first on `PATH` once, so it is serial, and its subtests run in parallel under that.
 
@@ -9,149 +7,75 @@ package webstercli
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/gitkit"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/verifytree"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
-// verifyFixture is a one-commit repo holding a gate.yaml.
-// A plan sits under an anchor outside the repo, and the told geometry spans both.
-type verifyFixture struct {
-	CLI      *websterCLI
-	Worktree string
-	Anchor   string
-}
-
-// verifyGateConfig returns the gate.yaml a fixture worktree commits.
-// Its tier0 runs command as a shell stand-in, every gate key lists tier0, and the `webster` key lists finalTier instead.
-func verifyGateConfig(t *testing.T, command string, finalTier int) []byte {
-	t.Helper()
-	data, err := yaml.Marshal(map[string]any{
-		"slots":  1,
-		"scoper": "none",
-		"tiers": map[string]any{
-			"tier0": map[string]any{"about": "shell stand-in", "command": command, "timeout_min": 1, "counter": "go-json"},
-		},
-		"gates": map[string]any{
-			"card":            map[string]any{"tiers": []int{0}, "scope": "card"},
-			"batch":           map[string]any{"tiers": []int{0}, "scope": "card"},
-			"webster":         map[string]any{"tiers": []int{finalTier}, "scope": "all"},
-			"finalize":        map[string]any{"tiers": []int{0}, "scope": "all"},
-			"webster-fix":     map[string]any{"tiers": []int{0}, "scope": "diff"},
-			"darn-write":      map[string]any{"tiers": []int{0}, "scope": "diff"},
-			"code-burler-fix": map[string]any{"tiers": []int{0}, "scope": "diff"},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return data
-}
-
-// newVerifyFixture builds a fixture whose committed gate.yaml has tier0 run command as a shell stand-in.
-// The told GateConfig reads that file.
-// The repo excludes its .lym directory, where a standalone `lym gate test` writes its run record,
-// so the tree stays clean for the verify.
+// newVerifyRig returns a rig holding a one-card plan, whose gate's tier0 runs command as a shell stand-in.
 // The caller puts the `lym` built from the tree first on `PATH`, since the verb runs its gate call through it.
-func newVerifyFixture(t *testing.T, command string) *verifyFixture {
+func newVerifyRig(t *testing.T, command string) *cliRig {
 	t.Helper()
-
-	worktree := t.TempDir()
-	gitkit.Git(t, worktree, "init", "-b", "main")
-	gitkit.Git(t, worktree, "config", "user.name", "Test User")
-	gitkit.Git(t, worktree, "config", "user.email", "test@example.com")
-	exclude := filepath.Join(worktree, ".git", "info", "exclude")
-	if err := os.MkdirAll(filepath.Dir(exclude), 0o755); err != nil {
-		t.Fatalf("create the exclude directory: %v", err)
-	}
-	if err := os.WriteFile(exclude, []byte(lymdirs.DotLymDirName+"/\n"), 0o644); err != nil {
-		t.Fatalf("write the exclude file: %v", err)
-	}
-	configRel, err := filepath.Rel(worktree, configengine.ConfigFile(worktree, "gate"))
-	if err != nil {
-		t.Fatalf("locate gate.yaml: %v", err)
-	}
-	gitkit.CommitFile(t, worktree, filepath.ToSlash(configRel), string(verifyGateConfig(t, command, 0)), "gate config")
-	gitkit.CommitFile(t, worktree, "base.txt", "base\n", "base commit")
-
-	anchor := t.TempDir()
-	plankit.Write(t, planparser.PlanDir(anchor), onlyCreatePlan("", "internal/only/new.go"))
-
-	websterDir := filepath.Join(anchor, "webster")
-	geom := websterengine.Geometry{
-		AnchorRoot:   anchor,
-		WorktreeRoot: worktree,
-		PaneCwd:      worktree,
-		WebsterDir:   websterDir,
-		ReportsDir:   filepath.Join(websterDir, "reports"),
-		PromptsDir:   filepath.Join(websterDir, "prompts"),
-		ScratchDir:   filepath.Join(anchor, "scratch"),
-		PlanDir:      planparser.PlanDir(anchor),
-		VerifyDir:    verifytree.Dir(anchor),
-		GateConfig: func() (gateslot.Config, error) {
-			return gateslot.LoadConfig(configengine.Dirs{Anchor: worktree})
-		},
-	}
-	return &verifyFixture{CLI: &websterCLI{geom: geom}, Worktree: worktree, Anchor: anchor}
+	r := newCLIRig(t)
+	plankit.Write(t, r.cli.geom.PlanDir, onlyCreatePlan("", "internal/only/new.go"))
+	r.setConfig(t, "gate", "tiers.tier0", fmt.Sprintf("{command: %q, timeout_min: 1, counter: go-json}", command))
+	return r
 }
 
-// run drives the verb and returns its exit code and decoded envelope.
-func (fx *verifyFixture) run(t *testing.T) (int, envelope.Envelope) {
+// verifyOnRig drives the verb over r and returns its exit code and decoded envelope.
+func verifyOnRig(t *testing.T, r *cliRig) (int, envelope.Envelope) {
 	t.Helper()
 	var out bytes.Buffer
-	code := clihelp.Execute(fx.CLI.verifyCmd(), &out, nil)
+	code := clihelp.Execute(r.cli.verifyCmd(), &out, nil)
 	return code, envelope.Decode(t, out.String())
 }
 
-// TestVerifyVerb drives the verb over one fixture per subtest.
+// TestVerifyVerb drives the verb over one rig hub per subtest, since gate.yaml is hub-wide.
 // Serial: it puts `lym` first on PATH once, and its subtests run in parallel under that.
 func TestVerifyVerb(t *testing.T) {
 	tiergate.Require(t, 1)
 	lymbin.PutFirstOnPath(t)
+	// A `lym` run in a hub otherwise leaves a detached pusher writing into the test's directory while cleanup removes it.
+	t.Setenv("FABRIC_SKIP_PUSH", "1")
 
 	t.Run("PassRecordsTheTree", func(t *testing.T) {
 		t.Parallel()
-		fx := newVerifyFixture(t, "exit 0")
+		r := newVerifyRig(t, "exit 0")
 
-		code, env := fx.run(t)
+		code, env := verifyOnRig(t, r)
 
 		if code != 0 || !env.OK {
 			t.Fatalf("verify on a passing plan = %d, envelope %+v; want 0 and ok", code, env)
 		}
-		if _, err := os.Stat(verifytree.NewPaths(fx.Worktree, fx.CLI.geom.VerifyDir).Record); err != nil {
+		if _, err := os.Stat(verifytree.NewPaths(r.root, r.cli.geom.VerifyDir).Record); err != nil {
 			t.Errorf("a passing verify wrote no record: %v", err)
 		}
 	})
 
 	t.Run("SecondCallOnTheSameTreeSkips", func(t *testing.T) {
 		t.Parallel()
-		fx := newVerifyFixture(t, "exit 0")
-		if code, _ := fx.run(t); code != 0 {
+		r := newVerifyRig(t, "exit 0")
+		if code, _ := verifyOnRig(t, r); code != 0 {
 			t.Fatalf("first verify = %d; want 0", code)
 		}
-		logPattern := filepath.Join(fx.CLI.geom.VerifyDir, "verify-*.log")
+		logPattern := filepath.Join(r.cli.geom.VerifyDir, "verify-*.log")
 		logsBefore, err := filepath.Glob(logPattern)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		code, env := fx.run(t)
+		code, env := verifyOnRig(t, r)
 
 		if code != 0 || env.Raw["status"] != string(verifytree.StatusSkipped) {
 			t.Errorf("second verify = %d, envelope %+v; want 0 and status %q", code, env, verifytree.StatusSkipped)
@@ -163,9 +87,9 @@ func TestVerifyVerb(t *testing.T) {
 
 	t.Run("FailureExitsOneWithFindings", func(t *testing.T) {
 		t.Parallel()
-		fx := newVerifyFixture(t, "exit 3")
+		r := newVerifyRig(t, "exit 3")
 
-		code, env := fx.run(t)
+		code, env := verifyOnRig(t, r)
 
 		if code != 1 || env.OK {
 			t.Fatalf("verify on a failing plan = %d, envelope %+v; want 1 and not ok", code, env)
@@ -177,7 +101,7 @@ func TestVerifyVerb(t *testing.T) {
 		if findings["exit_code"] != float64(3) {
 			t.Errorf("findings exit_code = %v; want 3", findings["exit_code"])
 		}
-		if want := filepath.Join(fx.CLI.geom.VerifyDir, "verify-1.log"); findings["log"] != want {
+		if want := filepath.Join(r.cli.geom.VerifyDir, "verify-1.log"); findings["log"] != want {
 			t.Errorf("findings log = %v; want the run's own log %s", findings["log"], want)
 		}
 	})
@@ -191,9 +115,9 @@ func TestVerifyVerb(t *testing.T) {
 		if err := os.WriteFile(crashLine, []byte(gateslot.RunnerCrashLine("tier0 (exit 134, SIGABRT)")+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		fx := newVerifyFixture(t, "cat '"+crashLine+"'; exit 1")
+		r := newVerifyRig(t, "cat '"+crashLine+"'; exit 1")
 
-		code, env := fx.run(t)
+		code, env := verifyOnRig(t, r)
 
 		if code != 1 || env.OK {
 			t.Fatalf("verify on a crashing runner = %d, envelope %+v; want 1 and not ok", code, env)
@@ -212,12 +136,12 @@ func TestVerifyVerb(t *testing.T) {
 
 	t.Run("DirtyTreeExitsOneNamingPaths", func(t *testing.T) {
 		t.Parallel()
-		fx := newVerifyFixture(t, "exit 0")
-		if err := os.WriteFile(filepath.Join(fx.Worktree, "stray.txt"), []byte("x"), 0o644); err != nil {
+		r := newVerifyRig(t, "exit 0")
+		if err := os.WriteFile(filepath.Join(r.root, "stray.txt"), []byte("x"), 0o644); err != nil {
 			t.Fatalf("write stray file: %v", err)
 		}
 
-		code, env := fx.run(t)
+		code, env := verifyOnRig(t, r)
 
 		if code != 1 || env.OK {
 			t.Fatalf("verify on a dirty tree = %d, envelope %+v; want 1 and not ok", code, env)
@@ -235,27 +159,27 @@ func TestVerifyVerb(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
 			name string
-			// breakConfig turns the fixture's committed gate.yaml into the refused shape.
-			breakConfig func(t *testing.T, configFile string)
+			// breakConfig turns the rig's gate config into the refused shape.
+			breakConfig func(t *testing.T, r *cliRig)
 		}{
-			{"an absent gate.yaml", func(t *testing.T, configFile string) {
-				if err := os.Remove(configFile); err != nil {
-					t.Fatal(err)
+			{"an absent gate.yaml", func(t *testing.T, r *cliRig) {
+				// A missing file inside a hub is refused toward a reconcile, so the load is one outside every hub.
+				outside := t.TempDir()
+				r.cli.geom.GateConfig = func() (gateslot.Config, error) {
+					return gateslot.LoadConfig(configengine.Dirs{Anchor: outside})
 				}
 			}},
-			{"a final list naming an undeclared tier", func(t *testing.T, configFile string) {
-				if err := os.WriteFile(configFile, verifyGateConfig(t, "exit 0", 7), 0o644); err != nil {
-					t.Fatal(err)
-				}
+			{"a final list naming an undeclared tier", func(t *testing.T, r *cliRig) {
+				r.setConfig(t, "gate", "gates.webster.tiers", "[7]")
 			}},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				fx := newVerifyFixture(t, "exit 0")
-				tt.breakConfig(t, configengine.ConfigFile(fx.Worktree, "gate"))
+				r := newVerifyRig(t, "exit 0")
+				tt.breakConfig(t, r)
 
-				code, env := fx.run(t)
+				code, env := verifyOnRig(t, r)
 
 				if code != 1 || env.OK || !strings.Contains(env.Error, "lym config gate") {
 					t.Errorf("verify over %s = %d, envelope %+v; want 1 and an error naming lym config gate", tt.name, code, env)

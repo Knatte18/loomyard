@@ -73,4 +73,4 @@ Held by `TestDocPolicyLoads` in `internal/tenternetdoc/tenternetdoc_test.go`,
 the rows `TentedCloseTouchesNoGitHub` and `UnclosedImportReportsShortResultAndClosePayload` of `TestIntakeFlow` in `internal/boardcli/intake_test.go`,
 `TestFinalize_PullRequest` in `internal/landingshed/finalize_pr_test.go`,
 `TestCommand_RefusedBeforeTransport` in `internal/selfreportcli/cli_test.go`,
-and `TestResetForTent_MovesOnlyTheOwnBranch` in `internal/webstercli/hostreset_test.go`.
+and `TestResetVerbFlow` in `internal/webstercli/resetflow_test.go`.

@@ -9,7 +9,7 @@ A tier named in the last column is where the replacement pushes the test.
 |---|---|---|---|---|
 | `shuttlefake.Engine`, `SignalEngine`, and their `*Fn` scripts (`recordAudit`, `instructionFileEngine`, `noAuditEngines`) | `websterengine`, `webstercli`, `weaverengine`, `gatefixer`, `burlerengine`, `burlercli`, `seatengine` fixtures | The provider engine (`claudeengine`) | real | `claudeengine` over recorded events, screens and transcripts, with the one LLM stand-in below tmux |
 | `shuttlefake.Reed` | The same packages | `reedengine` | real | `reedengine` over one shared tmux stand-in; without that stand-in the test is tier2 |
-| `shuttleengine.ForkAudit`, `ForkReport`, `WriteEvent` literals, including `shuttlefake.TokencountRunReads` | `websterengine` audit and record tests, `webstercli/reset_test.go`, `burlerengine` | Audit output of `claudeengine` | real | `claudeengine.AuditForks` over recorded transcripts; recordings come from tier3 |
+| `shuttleengine.ForkAudit`, `ForkReport`, `WriteEvent` literals, including `shuttlefake.TokencountRunReads` | `websterengine` audit and record tests, `webstercli/verbs_test.go`, `burlerengine` | Audit output of `claudeengine` | real | `claudeengine.AuditForks` over recorded transcripts; recordings come from tier3 |
 | `shuttleengine.Result`, `GateOutcome`, `EndedShell` literals | Most fixtures that script a shuttle | `shuttleengine` | real | The result a real `shuttleengine.Runner` returns once the shuttle fakes above are gone |
 | `shuttleengine.Config`, `modelspec.Registry`, `gateslot.Config` (`testGateConfig`) literals | `websterengine`, `weaverengine`, `webstercli`, `samplerengine` | Those packages' loaded config | real | Each package's own loader over its template, as `shuttlefake.Agents` already does for `agentconfig` |
 | `planparser.Plan`, `Card`, `TargetGroup` literals | `websterengine`, `batcher`, `runplan`, `weavercli`, `cardverify` | `planparser` parse results | real | `plankit.Write` then `planparser.ParsePlan`; tier0 |
@@ -19,22 +19,19 @@ A tier named in the last column is where the replacement pushes the test.
 
 | Stand-in | Test files | Simulates (owner) | Verdict | What replaces it |
 |---|---|---|---|---|
-| `fakeGit`, `mergeOnlyGit`, the `newBeginFixture`, `newRecordFixture`, `newRecoverFixture`, `newRunFixture` family over them | `gitfake_test.go` and the tier0 bracket tests | git behind `websterengine.Git` | real | The module's own git wrapper over a `gitkit` repository, as the `*_git_test.go` files do; tier1 |
-| `fakeIndex`, `fakeDelta`, `laterReferencesIndex`, `dispatchFindingsIndex`, hand-built `quarry.GitDeltaAnswer` behind them | `gitfake_test.go`, `recordbatch_test.go`, `beginbatch_test.go` | `planglyph` | real | `planglyph.NewIndex` over a real tree; a delta needs git, tier1 |
+| `fakeGit` and the `newBeginFixture`, `newRecordFixture`, `newRecoverFixture`, `newRunFixture` family over it: the part that stays until the LLM stand-in exists | `gitfake_test.go`; the record, recover, plan-fixer and run-refusal tests and the other tests on those fixtures | git behind `websterengine.Git` | real | A real repository, as the broad flows of `broadrig_test.go` use; tier1 |
+| `fakeIndex`, `fakeDelta`, `laterReferencesIndex`, hand-built `quarry.GitDeltaAnswer` behind them: the part those fixtures build on | `gitfake_test.go`, `recordbatch_test.go`, `recoverbatch_test.go` | `planglyph` | real | `planglyph.NewIndex` over a real tree; a delta needs git, tier1 |
 | `fixedBatcher`, `sizeBatcher`, `beforeBatcher`, `baseBatcher`, `emptyBatcher` | `rebaseline_test.go`, `partition_test.go`, `runlevel_test.go` | `batcher` | real | `batcher.Identity` or a configured batchifier over a plan and sizes that give the wanted grouping |
 | `failingBatcher` | `runlevel_test.go` | A `batcher` failure | goes | No real batchifier is made to fail this way; the case leaves with it |
 | `linesSizes` | `partition_test.go` | `batcher`'s disk size source | real | The disk size source over files in a temp directory |
 | `runFakeStarter`, `runFakeHandle`, `erroringStarter` | `runlevel_helper_test.go`, `recoverbatch_test.go` | `shuttleengine.Runner` | real | A real runner, as `realMasterStarter` does, over the LLM and tmux stand-in |
 | `recordingStopper` | `runlevel_helper_test.go` | `shuttleengine.Runner.StopStrand` | real | A recording wrapper that passes each call to the real runner |
-| `fabricMatcher`, `everyCommandMatches` | `recordbatch_test.go`, `acceptbatch_test.go` | `fabricengine.RefScanner` | real | `fabricengine.NewRefScanner` over a temp `Location` |
-| `gateFake`'s `verify`, `readLog` and `changedPaths` seams | `verifygate_test.go` | `verifytree` results and logs, git | real | `verifytree.Verify` over a scratch repository; tier1 |
+| `fabricMatcher` | `recordbatch_test.go`, `runlevel_test.go` | `fabricengine.RefScanner` | real | `fabricengine.NewRefScanner` over a temp `Location` |
 | `seedShuttleRunState` writing `run.json` | `runlevel_helper_test.go` | `shuttleengine` run state | real | `shuttleengine.Runner.Start` writes it |
 | Hand-written batch report YAML (`writeReport`, `writeRecoverReport`, `validReport`) | Record, recover, begin and run tests | `runplan`'s report format, written by the agent | real | `runplan.WriteReport` |
-| `outcome.yaml` and `summary.md` text (`writeContractFiles`) | `runlevel_helper_test.go`, `archivereset_test.go`, `recoverbatch_test.go` | The Master agent's output | external | A recording of each, with its source line and a tier3 contract test |
+| `outcome.yaml` and `summary.md` text (`writeContractFiles`) | `runlevel_helper_test.go`, `runlevel_test.go` | The Master agent's output | external | A recording of each, with its source line and a tier3 contract test |
 | `appendClaudeHook` payloads and hand-written transcript lines | `recoverbatch_test.go` | Claude Code hook and transcript output | external | Recorded hooks from `claudeengine`'s corpus, cut and ordered, never written |
 | Hand-written card and overview markdown | `recordbatch_helper_test.go`, `rebaseline_test.go`, `recoverbatch_test.go`, `runlevel_test.go` | `planparser`'s plan format | real | `plankit.Write` of the edited plan |
-| `gateFake`'s `outcome`, `head`, `recordPreFix`, `commitLog` seams | `verifygate_test.go` | The module's own closures | own | Stays |
-
 ## webstercli and weavercli
 
 | Stand-in | Test files | Simulates (owner) | Verdict | What replaces it |
@@ -42,10 +39,9 @@ A tier named in the last column is where the replacement pushes the test.
 | `verbsFakeMasterStarter`, `verbsDiedMaster` | `webstercli/verbs_test.go` | `shuttleengine.Runner` | real | The fixture's real runner, dying through the LLM and tmux stand-in |
 | `sizeProbeBatcher` | `webstercli/verbs_test.go` | `batcher` (it passes through to `Identity`) | own | Stays as a recording wrapper |
 | `indexkit.ValidateStub` | `webstercli/cli_test.go` | `planglyph` | real | `planglyph.NewIndex` over a plan whose finding names which index ran |
-| `statusFailingGit` | `webstercli/reset_test.go` | `websterengine.Git` failure | real | A corrupted index in a scratch repository; tier1 already |
-| `failingInstructionFiles`, `reedUp` and `openFabric` error closures | `webstercli` refusal tests | Errors of `websterengine`, `reedengine`, `fabricengine` | real | Provoke each: an unknown engine in `webster.yaml`, no records sibling; a reed failure is tier2 |
-| `seedRunState`, `startedAt`, `withRecoveryStrands` state literals, `state.json` and `status.json` set to `{}` | `refusedverb_helper_test.go`, `reset_test.go`, `sync_integration_test.go` | `websterengine` and `shedengine` records | real | `websterengine` run and begin-batch verbs, and a stepped `shedengine.Shed` |
-| `seedHubGateConfig`, `verifyGateConfig`, `fabric.yaml` text | `refusedverb_helper_test.go`, `verify_integration_test.go`, `sync_integration_test.go`, `secretpaths_wiring_test.go` | `gateslot` and `fabricengine` config | real | Each config's own template and writer |
+| `failingInstructionFiles`, `reedUp` and `openFabric` error closures | `webstercli` refusal tests, standing until a broad flow provokes the error | Errors of `websterengine`, `reedengine`, `fabricengine` | real | Provoke each: an unknown engine in `webster.yaml`, no records sibling; a reed failure is tier2 |
+| `seedRunState` state literal | `refusedverb_helper_test.go` | `websterengine` records | real | `websterengine` run and begin-batch verbs |
+| `seedHubGateConfig`, `fabric.yaml` text | `refusedverb_helper_test.go`, `secretpaths_wiring_test.go` | `gateslot` and `fabricengine` config | real | Each config's own template and writer |
 | Report YAML, `outcome.yaml` and fixer reply text | `verbs_test.go`, `verify_parity_integration_test.go`, `fixplan_test.go`, `fixverify_test.go` | Agent output in `runplan` and `websterengine` formats | real | `runplan.WriteReport`; the free agent replies need recordings |
 | Undecodable pause record | `webstercli/batchpause_test.go` | A malformed `pauserecord` file | goes | The refusal is tested in `pauserecord` |
 | `claudeengine.LymBinary` replaced by `/stub/lym` | `webstercli/testmain_test.go` | The built `lym` binary's path | own | Stays: the path is only passed on |

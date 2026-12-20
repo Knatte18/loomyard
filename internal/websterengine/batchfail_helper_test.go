@@ -1,5 +1,4 @@
-// batchfail_helper_test.go holds the failed-batch fixture and the verify-fix prompt path.
-// The tier0 and tier1 tests of this package share both.
+// batchfail_helper_test.go holds the failed-batch fixture and the Git that refuses every question.
 
 package websterengine
 
@@ -9,9 +8,6 @@ import (
 	"testing"
 	"time"
 )
-
-// testFixPromptPath is the verify-fix prompt path the gate tests hand the gate.
-const testFixPromptPath = "/prompts/verify-fix.md"
 
 // unreachableGit is a Git whose every method panics, so a test holding it fails as soon as it asks git anything.
 type unreachableGit struct{ Git }

@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
+	"github.com/Knatte18/loomyard/internal/webstercore"
 )
 
 // runLockName is the exclusive-lease file name inside the webster scratch dir.
@@ -762,10 +763,7 @@ func Run(deps RunDeps, opts RunOptions) (_ RunResult, err error) {
 	handle, err := deps.Starter.StartMaster(spec, gate)
 	if err != nil {
 		err = shuttleengine.ModelKey{Module: "webster", Key: "master"}.Wrap(err)
-		if errors.Is(err, shuttleengine.ErrRequirementsUnmet) {
-			return RunResult{}, fmt.Errorf("webster: start master: %w", err)
-		}
-		return RunResult{}, fmt.Errorf("webster: start master: %w; way forward: transient, re-run `lym webster run`", err)
+		return RunResult{}, fmt.Errorf("webster: start master: %w%s", err, webstercore.StartFailureWayForward(errors.Is(err, shuttleengine.ErrRequirementsUnmet)))
 	}
 
 	// Record and persist Master's strand GUID as soon as it exists.
@@ -815,16 +813,18 @@ func Run(deps RunDeps, opts RunOptions) (_ RunResult, err error) {
 		}
 	}
 
-	// Ahead of the switch, since a rejected model's api-error stays unrecognized.
-	if shuttleengine.EndedOnAPIErrorStall(result.Outcome, result.DeathCause) {
+	// A rejected model's api-error is no stall, so it stays unrecognized.
+	switch webstercore.ClassifyMasterEnd(webstercore.MasterEndFacts{
+		Outcome:       string(result.Outcome),
+		APIErrorStall: shuttleengine.EndedOnAPIErrorStall(result.Outcome, result.DeathCause),
+	}) {
+	case webstercore.MasterEndStall:
 		err := masterStalledError(result)
 		logger.Warn("websterengine: master run ended on an API-error stall", "outcome", result.Outcome, "sessionID", result.SessionID, "runDir", result.RunDir, "error", result.APIError)
 		noteExpiredShells(errorShellOutcome(err, true))
 		return RunResult{}, err
-	}
 
-	switch result.Outcome {
-	case shuttleengine.OutcomeDone:
+	case webstercore.MasterEndDone:
 		runResult, doneErr := finishMasterDone(deps, batches, outcomePath, summaryPath, result, freshWarnings, rebaselineWarning, gateNotes)
 		if doneErr != nil {
 			noteExpiredShells(errorShellOutcome(doneErr, false))
@@ -833,13 +833,13 @@ func Run(deps RunDeps, opts RunOptions) (_ RunResult, err error) {
 		noteExpiredShells(finishedShellOutcome(runResult))
 		return runResult, nil
 
-	case shuttleengine.OutcomeDied:
+	case webstercore.MasterEndDied:
 		err := &MasterDiedError{SessionID: result.SessionID, RunDir: result.RunDir}
 		logger.Warn("websterengine: master run died", "outcome", result.Outcome, "sessionID", result.SessionID, "runDir", result.RunDir)
 		noteExpiredShells(errorShellOutcome(err, true))
 		return RunResult{}, err
 
-	case shuttleengine.OutcomeTimeout:
+	case webstercore.MasterEndTimeout:
 		err := &MasterTimeoutError{SessionID: result.SessionID, RunDir: result.RunDir}
 		logger.Warn("websterengine: master run timed out", "outcome", result.Outcome, "sessionID", result.SessionID, "runDir", result.RunDir)
 		noteExpiredShells(errorShellOutcome(err, true))
@@ -868,37 +868,37 @@ func finishMasterDone(deps RunDeps, batches []batcher.Batch, outcomePath, summar
 		return RunResult{}, mapErr
 	}
 	runResult.Gate = result.Gate
-	entryWarnings := freshWarnings
-	if rebaselineWarning != "" {
-		entryWarnings = append([]string{rebaselineWarning}, freshWarnings...)
-	}
-	runResult.Warnings = append(entryWarnings, runResult.Warnings...)
 	// The plan-level verify ran as a gate on Master's own session, so a flaky pass reaches the run here, after the wait.
 	flakyWarnings, err := gateNotes.Apply(deps.Geom.WebsterDir)
 	if err != nil {
 		return RunResult{}, err
 	}
-	runResult.Warnings = append(runResult.Warnings, flakyWarnings...)
-	// The summary section is done-only and is decided before the verify-gate demotion;
-	// mapMasterDone has already required its summary.md.
-	masterDone := runResult.Outcome == outcomeDone
-	// A done whose verify gate did not pass ends stuck;
-	// Master's own stuck keeps its own reason.
-	// outcome.yaml is never rewritten.
-	if result.Gate != nil && !result.Gate.Passed && masterDone {
-		runResult.Outcome = outcomeStuck
-		runResult.StuckReason = verifyGateStuckReason(deps.Geom.ReportsDir, result.Gate, deps.reentryStep())
+	// outcome.yaml is never rewritten by a demotion.
+	facts := webstercore.DoneFacts{
+		Outcome:           runResult.Outcome,
+		StuckReason:       runResult.StuckReason,
+		GateRan:           result.Gate != nil,
+		GatePassed:        result.Gate != nil && result.Gate.Passed,
+		RebaselineWarning: rebaselineWarning,
+		EntryWarnings:     freshWarnings,
+		RunWarnings:       runResult.Warnings,
+		FlakyWarnings:     flakyWarnings,
 	}
-	if rebaselineWarning != "" && runResult.Outcome == outcomeStuck {
-		runResult.StuckReason = rebaselineWarning + ": " + runResult.StuckReason
+	settled := webstercore.SettleDone(facts)
+	if settled.GateDemoted {
+		facts.GateStuckReason = verifyGateStuckReason(deps.Geom.ReportsDir, result.Gate, deps.reentryStep())
+		settled = webstercore.SettleDone(facts)
 	}
+	runResult.Outcome, runResult.StuckReason = settled.Outcome, settled.StuckReason
 	// Each shell the run ended over is warned on every outcome that returns a RunResult.
 	// The warning states the outcome after the demotion.
 	shellOutcome := finishedShellOutcome(runResult)
 	for _, shell := range result.EndedShells {
-		runResult.Warnings = append(runResult.Warnings, expiredShellWarning(shell, shellOutcome))
+		facts.ShellWarnings = append(facts.ShellWarnings, expiredShellWarning(shell, shellOutcome))
 	}
-	if masterDone {
+	runResult.Warnings = webstercore.SettleDone(facts).Warnings
+	// mapMasterDone has already required the summary.md of a done.
+	if settled.SummaryDue {
 		if err := AppendBackgroundShells(deps.Geom.WebsterDir, result.EndedShells); err != nil {
 			return RunResult{}, err
 		}
@@ -954,10 +954,8 @@ func mapMasterDone(deps RunDeps, batches []batcher.Batch, outcomePath, summaryPa
 		}
 		// An undispositioned correctness finding demotes Master's done to stuck;
 		// outcome.yaml is never rewritten.
-		if auditStuck != "" {
-			outcome.Outcome = outcomeStuck
-			outcome.StuckReason = auditStuck
-		}
+		settled := webstercore.SettleDone(webstercore.DoneFacts{Outcome: outcome.Outcome, StuckReason: outcome.StuckReason, AuditStuckReason: auditStuck})
+		outcome.Outcome, outcome.StuckReason = settled.Outcome, settled.StuckReason
 	} else if summary, err := summaryparser.Parse(summaryPath); err == nil {
 		// summary.md is optional on stuck: it is read best-effort and is never a hard error.
 		summaryTitle = summary.Title
@@ -1001,22 +999,17 @@ func verifyEveryBatchDone(websterDir, scratchDir string, batches []batcher.Batch
 		return fmt.Errorf("webster: run reached outcome: done but no state.json exists — no batch was ever recorded%s", runExitWayForward)
 	}
 
-	var offenders []string
-	for _, b := range batches {
+	facts := make([]webstercore.BatchDoneFacts, len(batches))
+	for i, b := range batches {
 		number, slug := runplan.BatchIdentity(b)
-		bs, ok := st.Batches[number]
-		switch {
-		case !ok || bs == nil:
-			offenders = append(offenders, fmt.Sprintf("%02d-%s (never recorded)", number, slug))
-		case waitsOnParent(bs):
-			offenders = append(offenders, fmt.Sprintf("%02d-%s (waits on its parent: %s)", number, slug, waitingNeed(bs)))
-		case !bs.Terminal:
-			offenders = append(offenders, fmt.Sprintf("%02d-%s (begun, not recorded terminal)", number, slug))
-		case bs.Status != DigestStatusDone:
-			offenders = append(offenders, fmt.Sprintf("%02d-%s (%s)", number, slug, bs.Status))
+		facts[i] = webstercore.BatchDoneFacts{Number: number, Slug: slug}
+		if bs := st.Batches[number]; bs != nil {
+			facts[i].Recorded = true
+			facts[i].WaitsOnParent, facts[i].Need = waitsOnParent(bs), waitingNeed(bs)
+			facts[i].Terminal, facts[i].Status = bs.Terminal, bs.Status
 		}
 	}
-	if len(offenders) > 0 {
+	if offenders := webstercore.BatchDoneOffenders(facts); len(offenders) > 0 {
 		return fmt.Errorf("webster: run reached outcome: done but %d batch(es) lack a terminal done record: %s — a batch was begun without being recorded done, or Master claimed done prematurely%s", len(offenders), strings.Join(offenders, ", "), runExitWayForward)
 	}
 	return nil
@@ -1095,7 +1088,7 @@ func runExitAuditCrossCheck(deps RunDeps, outcomePath, summaryPath string, resul
 
 	begun := countBegunForkBatches(st, result.SessionID)
 	audited := len(result.ForkAudit.Forks)
-	if audited < begun {
+	if webstercore.ForkAuditShortfall(audited, begun) {
 		return nil, "", fmt.Errorf("webster: run-exit audit cross-check: %d audited fork transcript(s) is fewer than %d begun fork batch(es) — a batch was recorded without its fork surviving audit%s", audited, begun, runExitWayForward)
 	}
 

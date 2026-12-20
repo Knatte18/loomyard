@@ -3,7 +3,7 @@
 // They must reach the same three-way verdict over one fixture.
 // It is integration-tagged because every side spawns git and a shell.
 // The test puts the built `lym` first on `PATH` once, so it is serial, and its cases run in parallel under that.
-// Every side runs the `final` gate call over the same seeded gate.yaml.
+// Every side runs the `final` gate call over a rig hub whose gate.yaml is set the same way.
 // The shape follows loomcli's TestGateParity_*.
 
 package webstercli
@@ -58,6 +58,8 @@ func verbVerdict(env envelope.Envelope) verifyParityVerdict {
 func TestGateParity_VerifyGate(t *testing.T) {
 	tiergate.Require(t, 1)
 	lymbin.PutFirstOnPath(t)
+	// A `lym` run in a hub otherwise leaves a detached pusher writing into the test's directory while cleanup removes it.
+	t.Setenv("FABRIC_SKIP_PUSH", "1")
 	cases := []struct {
 		name    string
 		command string
@@ -71,24 +73,22 @@ func TestGateParity_VerifyGate(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			// Each side gets its own fixture, so one side's record cannot skip another side's run.
-			prepare := func() *verifyFixture {
-				fx := newVerifyFixture(t, tc.command)
+			// Each side gets its own rig hub, so one side's record cannot skip another side's run.
+			prepare := func() *cliRig {
+				r := newVerifyRig(t, tc.command)
 				if tc.dirty {
-					if err := os.WriteFile(filepath.Join(fx.Worktree, "stray.txt"), []byte("x"), 0o644); err != nil {
+					if err := os.WriteFile(filepath.Join(r.root, "stray.txt"), []byte("x"), 0o644); err != nil {
 						t.Fatalf("write stray file: %v", err)
 					}
 				}
-				return fx
+				return r
 			}
 
-			verbFx := prepare()
-			_, env := verbFx.run(t)
+			_, env := verifyOnRig(t, prepare())
 			verb := verbVerdict(env)
 
-			burlerFx := prepare()
-			geom := burlerFx.CLI.geom
-			// The told command is the `webster` key's call over the same seeded config, so it is the call the Webster side runs.
+			geom := prepare().cli.geom
+			// The told command is the `webster` key's call over the same config, so it is the call the Webster side runs.
 			finalCall := func() (string, error) {
 				cfg, err := geom.GateConfig()
 				if err != nil {
@@ -101,8 +101,7 @@ func TestGateParity_VerifyGate(t *testing.T) {
 			}
 			burler := gateVerdict(loomshed.NewVerifyGate(geom.WorktreeRoot, geom.PaneCwd, geom.VerifyDir, "Webster-Burler gate", finalCall, nil, nil, nil, nil, loomshed.VerifyBudget{}, false)())
 
-			websterFx := prepare()
-			wgeom := websterFx.CLI.geom
+			wgeom := prepare().cli.geom
 			if err := os.MkdirAll(wgeom.WebsterDir, 0o755); err != nil {
 				t.Fatalf("mkdir webster dir: %v", err)
 			}

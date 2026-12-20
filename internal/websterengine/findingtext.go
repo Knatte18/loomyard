@@ -14,11 +14,12 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/runplan"
+	"github.com/Knatte18/loomyard/internal/webstercore"
 )
 
 const (
 	// reasonNoPath is the reason of a finding that names no path.
-	reasonNoPath = "the finding names no path"
+	reasonNoPath = webstercore.ReasonNoPath
 	// reasonNoPlanCopy is the reason of a plan path when the run recorded no plan hashes.
 	reasonNoPlanCopy = "no plan copy recorded"
 	// reasonOutsideWorktree is the reason of a path outside the task worktree.
@@ -28,27 +29,26 @@ const (
 	// reasonIgnored is the reason of a path git ignores.
 	reasonIgnored = "ignored by git"
 	// reasonNoBatchHead is the reason of a tracked path when the run recorded no batch head to compare it with.
-	reasonNoBatchHead = "no batch head recorded to compare against"
+	reasonNoBatchHead = webstercore.ReasonNoBatchHead
 
 	// noteClearedContract is the note of a contract file the evidence clears.
 	noteClearedContract = "cleared: absent, or Master wrote it last"
 	// noteClearedRecords is the note of a records-side path the evidence clears.
 	noteClearedRecords = "cleared: unchanged since Master spawned"
 	// noteChangedRecords is the note of a records-side path that differs from what it held when Master spawned.
-	noteChangedRecords = "changed since Master spawned"
+	noteChangedRecords = webstercore.NoteChangedRecords
 	// noteKeptFriction is the note of a changed records-side path that exists under the friction directory.
-	// Such a path is kept as written, never restored: the restore could delete a note the base commit lacks.
-	noteKeptFriction = "a friction note changed since Master spawned, kept as written"
+	noteKeptFriction = webstercore.NoteKeptFriction
 
 	// stepAcceptAudit is the step that accepts the pending findings.
-	stepAcceptAudit = "lym webster accept-audit"
+	stepAcceptAudit = webstercore.StepAcceptAudit
 	// stepRestorePlan is the step that restores the plan files the run recorded;
 	// its text also names rebaseline, which accepts an edit to a card no batch has begun.
 	stepRestorePlan = "lym webster restore-plan (or lym webster rebaseline --card NN for an edit to a card no batch has begun)"
 	// stepResetToStart is the step that moves the task branch back to the run's start commit.
-	stepResetToStart = "lym webster reset --to start"
+	stepResetToStart = webstercore.StepResetToStart
 	// stepRun is the plain step that runs, or starts, the run.
-	stepRun = "lym webster run"
+	stepRun = webstercore.StepRun
 )
 
 // noteWroteLast is the note of a contract file that the named writer wrote after Master's last write.
@@ -228,21 +228,19 @@ func splitRecordsSidePaths(geom Geometry, base string, paths []string) (rest, ch
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		if !onRecords {
+		keep := false
+		if onRecords && !clean {
+			if keep, err = isKeptFrictionNote(geom, p); err != nil {
+				return nil, nil, nil, err
+			}
+		}
+		switch webstercore.ClassifyRecordsSide(onRecords, clean, keep) {
+		case webstercore.RecordsSideRest:
 			rest = append(rest, p)
-			continue
-		}
-		if clean {
-			continue
-		}
-		keep, err := isKeptFrictionNote(geom, p)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		if keep {
-			kept = append(kept, p)
-		} else {
+		case webstercore.RecordsSideChanged:
 			changed = append(changed, p)
+		case webstercore.RecordsSideKept:
+			kept = append(kept, p)
 		}
 	}
 	return rest, changed, kept, nil
@@ -276,12 +274,12 @@ func isKeptFrictionNote(geom Geometry, path string) (bool, error) {
 
 // recordsRestoreStep is the step that restores records-side paths to the records side's commit base.
 func recordsRestoreStep(base string, paths []string) string {
-	return fmt.Sprintf("restore %s to records-side commit %s (rm a path that commit does not hold)", strings.Join(paths, " "), base)
+	return webstercore.RecordsRestoreStep(base, paths)
 }
 
 // restoreStep is the step that restores paths to head with git.
 func restoreStep(head string, paths []string) string {
-	return fmt.Sprintf("git checkout %s -- %s (rm a path the head does not hold)", head, strings.Join(paths, " "))
+	return webstercore.RestoreStep(head, paths)
 }
 
 // resetToStartSteps is the reset route: move the branch back to the run's start commit, then rerun.

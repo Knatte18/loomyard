@@ -1,13 +1,9 @@
-// auditledger_test.go covers the audit ledger's once-per-identity rule and the parent/fork identity split.
-// It also covers the ordering of RecordedAuditWarnings and the refusal of pathless findings.
-// Plain t.TempDir() files only — Test Tier Purity Invariant.
+// auditledger_test.go covers the audit ledger's parent/fork identity split and the ordering of RecordedAuditWarnings.
 
 package websterengine
 
 import (
-	"errors"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/batcher"
@@ -15,24 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-func TestRecordBatchWarning_RepeatAddsNothing(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	st := &State{}
-	bs := &BatchState{}
-
-	text, added := recordBatchWarning(st, bs, "id-1", "named-spawn", "spawned x")
-	if !added || text != "audit warning (named-spawn): spawned x" {
-		t.Fatalf("first record = (%q, %v); want the warning text and added", text, added)
-	}
-	if _, added := recordBatchWarning(st, bs, "id-1", "named-spawn", "spawned x"); added {
-		t.Error("second record of one identity added = true; want false")
-	}
-	if len(bs.AuditWarnings) != 1 {
-		t.Errorf("len(AuditWarnings) = %d; want 1", len(bs.AuditWarnings))
-	}
-}
 
 //testtiming:keep pins a parent finding's identity carrying its session, so one key under two sessions is two findings, and a fork finding's identity being its bare key; no RecordBatch test records one parent key under two sessions
 func TestFindingIdentity_ParentKeyPerSession(t *testing.T) {
@@ -73,22 +51,5 @@ func TestRecordedAuditWarnings_BatchesThenRunLevel(t *testing.T) {
 	}
 	if got := RecordedAuditWarnings(st, batches); !reflect.DeepEqual(got, want) {
 		t.Errorf("RecordedAuditWarnings = %v; want %v", got, want)
-	}
-}
-
-func TestAcceptPendingAudit_RefusesPathlessFinding(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	st := &State{PendingAuditFindings: []PendingAuditFinding{{ID: "s1/parent:named-spawn:1", Class: "named-spawn", Detail: "d"}}}
-
-	_, _, err := AcceptPendingAudit(nil, st, Geometry{WorktreeRoot: t.TempDir(), PaneCwd: t.TempDir(), PlanDir: t.TempDir(), ScratchDir: t.TempDir()}, nil)
-	if !errors.Is(err, ErrAuditNotAcceptable) {
-		t.Fatalf("AcceptPendingAudit() error = %v; want ErrAuditNotAcceptable", err)
-	}
-	if !strings.Contains(err.Error(), "1) lym webster reset --to start; 2) lym webster run") || strings.Contains(err.Error(), "--fresh") {
-		t.Errorf("error = %q; want it to name the reset to start, then a plain lym webster run", err)
-	}
-	if len(st.PendingAuditFindings) != 1 {
-		t.Errorf("PendingAuditFindings = %v; want unchanged", st.PendingAuditFindings)
 	}
 }

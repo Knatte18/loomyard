@@ -10,7 +10,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/hubforge"
-	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 )
@@ -20,20 +19,15 @@ func TestWebsterCLI_PairSlug(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPair(t, h, "feat-x")
-	pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree("feat-x"))
-	if err != nil {
-		t.Fatalf("ResolveWorktree(pair) = %v", err)
-	}
+	r := newCLIRig(t)
 
 	tests := []struct {
 		name string
 		cli  *websterCLI
 		want string
 	}{
-		{"PairWorktree", &websterCLI{pairSlugRead: func() string { return originPairSlug(pair) }}, "feat-x"},
-		{"Prime", &websterCLI{pairSlugRead: func() string { return originPairSlug(h.Location) }}, ""},
+		{"PairWorktree", &websterCLI{pairSlugRead: func() string { return originPairSlug(r.loc) }}, hubforge.TemplatePairSlug},
+		{"Prime", &websterCLI{pairSlugRead: func() string { return originPairSlug(r.hub.Location) }}, ""},
 		{"Standalone", &websterCLI{}, ""},
 	}
 	for _, tt := range tests {

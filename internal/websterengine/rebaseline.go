@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/runplan"
+	"github.com/Knatte18/loomyard/internal/webstercore"
 )
 
 // ErrRebaselineCardSetChanged reports an edited plan that changes the cards of a batch the run has already begun.
@@ -347,17 +348,23 @@ func Rebaseline(deps RebaselineDeps) (*RebaselineResult, error) {
 			}
 			for _, id := range recorded {
 				want, hashed := bs.CardHashes[id]
-				if !hashed || got[id] == want {
-					continue
-				}
-				switch {
-				case bs.Terminal && !editableTerminalStatus(bs.Status):
+				switch webstercore.JudgeBegunCard(webstercore.BegunCardFacts{
+					BatchHashed: true,
+					CardHashed:  hashed,
+					Recorded:    want,
+					Current:     got[id],
+					Terminal:    bs.Terminal,
+					Editable:    editableTerminalStatus(bs.Status),
+					Uncheckable: len(bs.Uncheckable) > 0,
+					Named:       slices.Contains(deps.Cards, cardNumberInt(id)),
+				}) {
+				case webstercore.BegunCardDoneChanged:
 					doneChanged = append(doneChanged, fmt.Sprintf("batch %d card %s changed since it was begun, and the batch is %s so its work has landed and --card cannot accept the edit", n, id, bs.Status))
-				case bs.Terminal && len(bs.Uncheckable) > 0:
+				case webstercore.BegunCardUncheckableChanged:
 					changed = append(changed, fmt.Sprintf("batch %d card %s changed since it was begun, and the batch failed on findings recovery cannot check so --card cannot accept the edit", n, id))
-				case !slices.Contains(deps.Cards, cardNumberInt(id)):
+				case webstercore.BegunCardUnnamed:
 					changed = append(changed, fmt.Sprintf("batch %d card %s changed since it was begun and is not named with --card", n, id))
-				default:
+				case webstercore.BegunCardRestamp:
 					if restamps[n] == nil {
 						restamps[n] = make(map[string]string)
 					}

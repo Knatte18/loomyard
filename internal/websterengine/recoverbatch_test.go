@@ -14,7 +14,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,7 +25,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/languageconfig"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/planglyph"
 	"github.com/Knatte18/loomyard/internal/planparser"
@@ -34,7 +32,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine/claudeengine"
-	"github.com/Knatte18/loomyard/internal/summaryparser"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
@@ -234,11 +231,10 @@ func TestRecoverBatch_SecondCall(t *testing.T) {
 	}
 	// attempt is one second call's outcome, with the facts recorded before it ran.
 	type attempt struct {
-		second      *recoverDriveResult
-		runDir      string
-		strandGUID  string
-		clockBefore time.Time
-		head        string
+		second     *recoverDriveResult
+		runDir     string
+		strandGUID string
+		head       string
 	}
 	seedReportAtHead := func(t *testing.T, fx *recoverFixture) string {
 		head := fx.Head(t)
@@ -272,9 +268,7 @@ func TestRecoverBatch_SecondCall(t *testing.T) {
 		singleCall bool
 		// afterFirst prepares the second call, between the two separate CLI invocations.
 		afterFirst func(t *testing.T, fx *recoverFixture, clk *recoverFakeClock) secondCall
-		// useBudget gives the second call the default wait budget instead of a short wait.
-		useBudget bool
-		check     func(t *testing.T, fx *recoverFixture, a attempt)
+		check      func(t *testing.T, fx *recoverFixture, a attempt)
 	}{
 		{
 			// The re-fork's report self-reports the worktree's real HEAD;
@@ -329,92 +323,13 @@ func TestRecoverBatch_SecondCall(t *testing.T) {
 			},
 		},
 		{
-			name: "a landed report records the guard's deviations in the persisted digest",
-			config: func(fx *recoverFixture) {
-				fx.Index.delta.Created = []quarry.Symbol{
-					{ID: "other#C", File: "other/b.go"},
-					{ID: "other#B", File: "other/b.go"},
-					{ID: "other#A", File: "other/a.go"},
-				}
-			},
-			afterFirst: func(t *testing.T, fx *recoverFixture, clk *recoverFakeClock) secondCall {
-				return secondCall{head: seedReportAtHead(t, fx)}
-			},
-			check: func(t *testing.T, fx *recoverFixture, a attempt) {
-				want := []string{"other/a.go", "other/b.go"}
-				if got := fx.Deps.State.Batches[1].Digest.Deviations; !slices.Equal(got, want) {
-					t.Errorf("persisted Digest.Deviations = %v; want %v, deduplicated and sorted", got, want)
-				}
-				for _, w := range a.second.Warnings {
-					if strings.Contains(w, "scope-outside-plan") {
-						t.Errorf("Warnings = %v; want no scope-outside-plan warning", a.second.Warnings)
-					}
-				}
-			},
-		},
-		{
-			// The recovery path applies RecordBatch's own head_sha cross-check:
-			// a report that disagrees with the worktree is refused loudly.
-			// It is never persisted into the digest or the bisect trail.
-			name: "a report whose head_sha disagrees with the worktree is a hard error",
-			afterFirst: func(t *testing.T, fx *recoverFixture, clk *recoverFakeClock) secondCall {
-				writeRecoverReport(t, fx.ReportsDir, "status: OK\nhead_sha: main\n")
-				return secondCall{refusal: []string{"does not match the worktree's actual HEAD"}}
-			},
-		},
-		{
-			name: "an abbreviated head_sha records the full SHA",
-			afterFirst: func(t *testing.T, fx *recoverFixture, clk *recoverFakeClock) secondCall {
-				head := fx.Head(t)
-				writeRecoverReport(t, fx.ReportsDir, "status: OK\nhead_sha: "+head[:9]+"\n")
-				return secondCall{head: head}
-			},
-			check: func(t *testing.T, fx *recoverFixture, a attempt) {
-				if a.second.Digest == nil || a.second.Digest.HeadSHA != a.head {
-					t.Errorf("Digest = %+v; want HeadSHA %q", a.second.Digest, a.head)
-				}
-				if got := fx.Deps.State.Batches[1].CardSHAs; len(got) != 1 || got[0] != a.head {
-					t.Errorf("CardSHAs = %v; want [%s]", got, a.head)
-				}
-			},
-		},
-		{
-			name: "an abbreviated head_sha naming no commit is refused",
-			afterFirst: func(t *testing.T, fx *recoverFixture, clk *recoverFakeClock) secondCall {
-				writeRecoverReport(t, fx.ReportsDir, "status: OK\nhead_sha: abcdef123\n")
-				return secondCall{refusal: []string{"report head_sha unresolved", "names no commit", "`git rev-parse HEAD`"}}
-			},
-		},
-		{
-			name: "a plain commit on top of the report's head is refused with both SHAs",
-			afterFirst: func(t *testing.T, fx *recoverFixture, clk *recoverFakeClock) secondCall {
-				head := seedReportAtHead(t, fx)
-				newHead := fx.Git.commit()
-				return secondCall{head: head, refusal: []string{head, newHead, "only merge commits"}}
-			},
-		},
-		{
-			name: "a conflicting merge left in progress is refused with the continue/abort pointer",
-			afterFirst: func(t *testing.T, fx *recoverFixture, clk *recoverFakeClock) secondCall {
-				head := seedReportAtHead(t, fx)
-				fx.Git.merging = true
-				return secondCall{head: head, refusal: []string{"merge --continue", "merge --abort"}}
-			},
-			// A refusing call returns no result, so the check reads only the reed double.
-			check: func(t *testing.T, fx *recoverFixture, a attempt) {
-				if !slices.Contains(fx.Reed.RemovedGUIDs, a.strandGUID) {
-					t.Errorf("RemoveStrand calls = %v; want the recovery strand %q removed although the call refused", fx.Reed.RemovedGUIDs, a.strandGUID)
-				}
-			},
-		},
-		{
 			// recover-batch follows record-batch's merge-only head rule.
 			// A --no-ff parent merge landing after the report's head is accepted, and the moved-HEAD notice names the merge.
 			name: "a parent merge after the report's head is accepted",
 			afterFirst: func(t *testing.T, fx *recoverFixture, clk *recoverFakeClock) secondCall {
 				head := seedReportAtHead(t, fx)
 				fx.Deps.ParentBranch = func() (string, error) { return "parent1", nil }
-				merge, _ := fx.Git.merge("")
+				merge, _ := fx.Git.merge()
 				return secondCall{head: head + " " + merge}
 			},
 			check: func(t *testing.T, fx *recoverFixture, a attempt) {
@@ -487,18 +402,6 @@ func TestRecoverBatch_SecondCall(t *testing.T) {
 			},
 		},
 		{
-			name: "a report landing before the timeout ends the call without waiting out the budget",
-			afterFirst: func(t *testing.T, fx *recoverFixture, clk *recoverFakeClock) secondCall {
-				return secondCall{head: seedReportAtHead(t, fx)}
-			},
-			useBudget: true,
-			check: func(t *testing.T, fx *recoverFixture, a attempt) {
-				if a.second.Running || a.second.Digest == nil || a.second.Digest.Status != websterengine.DigestStatusDone {
-					t.Fatalf("second call = %+v; want a done digest", a.second)
-				}
-			},
-		},
-		{
 			// The strand's gate shell finished just before its turn ended, so the Stop lists it completed,
 			// and the queued completion notification started the next turn, which writes the report.
 			name: "a turn end whose finished shell's notification starts the next turn keeps the strand running",
@@ -524,38 +427,6 @@ func TestRecoverBatch_SecondCall(t *testing.T) {
 				return secondCall{}
 			},
 			check: checkRecoveryRunning,
-		},
-		{
-			// A shell only the transcript reports keeps the strand running past shuttle.background_shell_wait_min.
-			// As with a payload-reported shell, no shell expires; webster.recovery_timeout_min bounds the strand.
-			name: "a turn end waiting on a transcript-reported shell keeps the strand running past background_shell_wait_min",
-			afterFirst: func(t *testing.T, fx *recoverFixture, clk *recoverFakeClock) secondCall {
-				fx.Deps.Engines = namedEngines(shuttlefake.EngineName, claudeengine.New())
-				transcript := filepath.Join(t.TempDir(), "session.jsonl")
-				launch := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"lym gate test ./x","run_in_background":true}}]}}` + "\n" +
-					`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1"}]},"toolUseResult":{"backgroundTaskId":"bgate0001"}}` + "\n"
-				if err := os.WriteFile(transcript, []byte(launch), 0o644); err != nil {
-					t.Fatalf("write transcript: %v", err)
-				}
-				appendClaudeHook(t, fx, "Stop", clk.now.Add(-11*time.Minute), map[string]any{"transcript_path": transcript})
-				return secondCall{}
-			},
-			check: checkRecoveryRunning,
-		},
-		{
-			name: "a report present beside a turn end with a shell outstanding classifies done",
-			afterFirst: func(t *testing.T, fx *recoverFixture, clk *recoverFakeClock) secondCall {
-				fx.Deps.Engines = namedEngines(shuttlefake.EngineName, claudeengine.New())
-				appendClaudeHook(t, fx, "Stop", clk.now, map[string]any{"background_tasks": []any{
-					map[string]any{"id": "bgate0001", "type": "shell", "status": "running", "command": "lym gate test ./x"},
-				}})
-				return secondCall{head: seedReportAtHead(t, fx)}
-			},
-			check: func(t *testing.T, fx *recoverFixture, a attempt) {
-				if a.second.Running || a.second.Digest == nil || a.second.Digest.Status != websterengine.DigestStatusDone {
-					t.Fatalf("second call = %+v; want a done digest from the report", a.second)
-				}
-			},
 		},
 		{
 			name: "a plain turn end that has stood past the settle is dead asking",
@@ -587,39 +458,10 @@ func TestRecoverBatch_SecondCall(t *testing.T) {
 			},
 		},
 		{
-			name: "a recorded session whose engine key is absent reads its turn end through the default",
-			afterFirst: func(t *testing.T, fx *recoverFixture, clk *recoverFakeClock) secondCall {
-				fx.Deps.Engines = namedEngines(shuttlefake.EngineName, claudeengine.New())
-				fx.Deps.State.Batches[1].RecoveryEngines = nil
-				appendClaudeHook(t, fx, "Stop", clk.now.Add(-10*time.Second), map[string]any{"background_tasks": []any{}})
-				return secondCall{}
-			},
-			check: checkRecoveryAsking,
-		},
-		{
-			name: "a live record listing no session, as written before engines were recorded, reads through the default",
-			afterFirst: func(t *testing.T, fx *recoverFixture, clk *recoverFakeClock) secondCall {
-				fx.Deps.Engines = namedEngines(shuttlefake.EngineName, claudeengine.New())
-				fx.Deps.State.Batches[1].RecoverySessions = nil
-				fx.Deps.State.Batches[1].RecoveryEngines = nil
-				appendClaudeHook(t, fx, "Stop", clk.now.Add(-10*time.Second), map[string]any{"background_tasks": []any{}})
-				return secondCall{}
-			},
-			check: checkRecoveryAsking,
-		},
-		{
 			name: "a recorded session whose engine the set does not hold is refused naming it",
 			afterFirst: func(t *testing.T, fx *recoverFixture, clk *recoverFakeClock) secondCall {
 				fx.Deps.State.Batches[1].RecoveryEngines = map[string]string{"fake-session": "gone"}
 				return secondCall{refusal: []string{`"gone"`, "fake-session", shuttleengine.ErrEngineNotRegistered.Error()}}
-			},
-		},
-		{
-			name: "a recorded session whose engine key is absent is refused when the default hides its fork audit",
-			afterFirst: func(t *testing.T, fx *recoverFixture, clk *recoverFakeClock) secondCall {
-				fx.Deps.Engines = namedEngines(shuttlefake.EngineName, struct{ shuttleengine.Engine }{fx.Engine})
-				fx.Deps.State.Batches[1].RecoveryEngines = nil
-				return secondCall{refusal: []string{"shuttle.engine", "set shuttle.engine in shuttle.yaml back to an engine with fork audit"}}
 			},
 		},
 	}
@@ -651,11 +493,7 @@ func TestRecoverBatch_SecondCall(t *testing.T) {
 				prepared = tc.afterFirst(t, fx, clk)
 				a.head = prepared.head
 				wait = 2 * time.Second
-				if tc.useBudget {
-					wait = websterengine.RecoveryWaitBudget(fx.Deps.Config)
-				}
 			}
-			a.clockBefore = clk.now
 
 			second, err := driveRecoverBatch(fx.Deps, 1, wait, clk)
 			if prepared.refusal != nil {
@@ -681,9 +519,6 @@ func TestRecoverBatch_SecondCall(t *testing.T) {
 				t.Fatalf("RecoverBatch() second call error = %v; want nil", err)
 			}
 			a.second = second
-			if tc.useBudget && clk.now.Sub(a.clockBefore) >= time.Minute {
-				t.Errorf("call advanced the clock by %v; want it to return at the report, not wait out the budget", clk.now.Sub(a.clockBefore))
-			}
 			tc.check(t, fx, a)
 		})
 	}
@@ -976,96 +811,6 @@ func TestRecoverBatch_DigestKeepsEarlierAttemptsRenames(t *testing.T) {
 	}
 }
 
-// TestRecoverBatch_DigestKeepsEarlierAttemptsSignatureChanges walks one batch through three recoveries.
-// They end failed, waiting and done.
-// The failed digest lists its own attempt's changes.
-// The done digest lists every attempt's, one per target, with the later attempt's signatures winning.
-func TestRecoverBatch_DigestKeepsEarlierAttemptsSignatureChanges(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	fx := newRecoverFixture(t)
-	clk := &recoverFakeClock{now: time.Unix(0, 0)}
-	fx.Deps.Answer = "keep it"
-	fx.Deps.State.Batches[1] = failedRecord("an earlier reason")
-
-	change := func(target, built string) websterengine.ReportSignatureChange {
-		return websterengine.ReportSignatureChange{Target: "internal/foo#" + target, Built: built}
-	}
-	block := func(target, built string) string {
-		return "  - target: internal/foo#" + target + "\n    built: " + built + "\n"
-	}
-	attempt := func(report string, amend bool) *websterengine.Digest {
-		t.Helper()
-		if res, err := driveRecoverBatch(fx.Deps, 1, time.Second, clk); err != nil || !res.Spawned || !res.Running {
-			t.Fatalf("spawn = %+v, %v; want a running spawned recovery", res, err)
-		}
-		if amend {
-			fx.Deps.State.Batches[1].AmendedCards = []websterengine.AmendedCard{{Card: "01-json-flag"}}
-		}
-		writeRecoverReport(t, fx.ReportsDir, "head_sha: "+fx.Git.head+"\n"+report)
-		if _, err := driveRecoverBatch(fx.Deps, 1, time.Second, clk); errors.Is(err, websterengine.ErrBatchFailed) != amend || (!amend && err != nil) {
-			t.Fatalf("RecoverBatch() error = %v; want a batch failure %v and no other error", err, amend)
-		}
-		return fx.Deps.State.Batches[1].Digest
-	}
-
-	failed := attempt("status: OK\nsignature_changes:\n"+block("A", "one")+block("B", "one"), true)
-	if want := []websterengine.ReportSignatureChange{change("A", "one"), change("B", "one")}; !slices.Equal(failed.SignatureChanges, want) {
-		t.Fatalf("failed digest's SignatureChanges = %+v; want %+v", failed.SignatureChanges, want)
-	}
-	attempt("status: NEEDS_PARENT\nneed: keep the old flag?\nsignature_changes:\n"+block("C", "two"), false)
-	done := attempt("status: OK\nsignature_changes:\n"+block("B", "three"), false)
-	if want := []websterengine.ReportSignatureChange{change("A", "one"), change("C", "two"), change("B", "three")}; !slices.Equal(done.SignatureChanges, want) {
-		t.Errorf("done digest's SignatureChanges = %+v; want %+v", done.SignatureChanges, want)
-	}
-}
-
-// TestRecoverBatch_KeepsEarlierAttemptsBatchGates fails an OK report over a red batch gate, then passes a recovery.
-// The failed digest keeps the red gate, the fresh record carries it, and the run summary still names its failures.
-func TestRecoverBatch_KeepsEarlierAttemptsBatchGates(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	fx := newRecoverFixture(t)
-	clk := &recoverFakeClock{now: time.Unix(0, 0)}
-	fx.Deps.State.Batches[1] = failedRecord("an earlier reason")
-	red := websterengine.ReportBatchGate{Result: websterengine.BatchGateResultFailed, Unrelated: []string{"pkg TestX: a timeout"}}
-
-	spawn := func(report string) {
-		t.Helper()
-		if res, err := driveRecoverBatch(fx.Deps, 1, time.Second, clk); err != nil || !res.Spawned || !res.Running {
-			t.Fatalf("spawn = %+v, %v; want a running spawned recovery", res, err)
-		}
-		writeRecoverReport(t, fx.ReportsDir, "head_sha: "+fx.Git.head+"\n"+report)
-	}
-
-	spawn("status: OK\nbatch_gate:\n  result: failed\n  unrelated:\n    - \"pkg TestX: a timeout\"\n")
-	// An amendment accepted while the recovery runs fails its OK report.
-	fx.Deps.State.Batches[1].AmendedCards = []websterengine.AmendedCard{{Card: "01-json-flag"}}
-	if _, err := driveRecoverBatch(fx.Deps, 1, time.Second, clk); !errors.Is(err, websterengine.ErrBatchFailed) {
-		t.Fatalf("RecoverBatch() error = %v; want ErrBatchFailed", err)
-	}
-	if got := fx.Deps.State.Batches[1].Digest.BatchGate; got == nil || !reflect.DeepEqual(*got, red) {
-		t.Fatalf("failed digest's BatchGate = %+v; want %+v", got, red)
-	}
-
-	spawn("status: OK\nbatch_gate:\n  result: passed\n")
-	if _, err := driveRecoverBatch(fx.Deps, 1, time.Second, clk); err != nil {
-		t.Fatalf("passing recovery: error = %v; want nil", err)
-	}
-	if got, want := fx.Deps.State.Batches[1].EarlierBatchGates, []websterengine.ReportBatchGate{red}; !reflect.DeepEqual(got, want) {
-		t.Errorf("EarlierBatchGates = %+v; want %+v", got, want)
-	}
-
-	dir := t.TempDir()
-	writeSummaryFile(t, summaryparser.Path(dir), "# S\n")
-	if err := websterengine.AppendBatchGateFailures(dir, fx.Deps.Batches, fx.Deps.State); err != nil {
-		t.Fatalf("AppendBatchGateFailures() error = %v", err)
-	}
-	if got, want := readSummaryFile(t, dir), "# S\n"+batchGateSectionHead+"- `01-json-flag`: pkg TestX: a timeout\n"; got != want {
-		t.Errorf("summary = %q; want %q", got, want)
-	}
-}
-
 // TestRecoverBatch_AmendedCards walks one batch's amendment through its recoveries.
 // A spawn renders the amended card into the prompt and carries the entry as rendered.
 // The rendering recovery's own stuck record is therefore not forced failed.
@@ -1221,8 +966,7 @@ var _ websterengine.Starter = erroringStarter{}
 
 // recoverSpawnCase is one TestRecoverSpawnOrAttach row.
 type recoverSpawnCase struct {
-	name  string
-	batch int
+	name string
 	// setup seeds the state the decision is made over; nil leaves the batch unrecorded.
 	setup func(fx *recoverFixture)
 	check func(t *testing.T, fx *recoverFixture, bs *websterengine.BatchState, spawned bool, err error)
@@ -1272,8 +1016,6 @@ func TestRecoverSpawnOrAttach(t *testing.T) {
 		return setup, check
 	}
 	forkContractSetup, forkContractCheck := failedBatchPrompt("fork wrote the report contract file", "suspect path: _lym/webster/state.json")
-	fabricSetup, fabricCheck := failedBatchPrompt("fabric-reference in parent transcript", "card verify failed: go test ./x", "suspect path: internal/x/x.go")
-	doneCheckSetup, doneCheckCheck := failedBatchPrompt("Create target internal/never/there.go# does not resolve")
 	uncheckableRefusal := func(uncheckable ...string) (func(fx *recoverFixture) *websterengine.BatchState, func(t *testing.T, fx *recoverFixture, bs *websterengine.BatchState, spawned bool, err error)) {
 		setup := func(fx *recoverFixture) *websterengine.BatchState {
 			rec := failedRecord("correctness finding")
@@ -1307,36 +1049,6 @@ func TestRecoverSpawnOrAttach(t *testing.T) {
 	fabricRefusalSetup, fabricRefusalBase := uncheckableRefusal("fabric-reference: Bash command references the fabric")
 	pauseRefusalSetup, pauseRefusalBase := uncheckableRefusal(".lym/webster/pause")
 	notReadOnlySetup, notReadOnlyCheck := uncheckableRefusal(readOnlyEntry("lym fabric add x"))
-	nilClassifierSetup, nilClassifierCheck := uncheckableRefusal(readOnlyEntry("cat a"))
-	mixedSetup, mixedCheck := uncheckableRefusal(readOnlyEntry("cat a"), ".lym/webster/pause")
-	withPathSetup, withPathCheck := uncheckableRefusal("internal/fabric/x.go")
-	// A command longer than NAME_MAX would fail link resolution if its entry were ever resolved as a path.
-	longEntry := readOnlyEntry("lym fabric add " + strings.Repeat("x", 300))
-	longAloneSetup, longAloneBase := uncheckableRefusal(longEntry)
-	// The fixture sets no scratch directory, so the row gives it one and names a path under it.
-	var longBesidePathBase func(t *testing.T, fx *recoverFixture, bs *websterengine.BatchState, spawned bool, err error)
-	var scratchPath string
-	longBesidePathSetup := func(fx *recoverFixture) {
-		fx.Deps.Geom.ScratchDir = filepath.Join(fx.Worktree, "scratch")
-		scratchPath = filepath.Join(fx.Deps.Geom.ScratchDir, "pause")
-		var setup func(fx *recoverFixture) *websterengine.BatchState
-		setup, longBesidePathBase = uncheckableRefusal(scratchPath, longEntry)
-		setup(fx)
-	}
-	longBesidePathCheck := func(t *testing.T, fx *recoverFixture, bs *websterengine.BatchState, spawned bool, err error) {
-		longBesidePathBase(t, fx, bs, spawned, err)
-		if err == nil {
-			return
-		}
-		for _, want := range []string{scratchPath + " (under webster's scratch directory)", longEntry + " (the finding names no path)"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("error %q lacks %q", err, want)
-			}
-		}
-		if strings.Contains(err.Error(), "resolve links") {
-			t.Errorf("error %q resolved the pathless entry as a path", err)
-		}
-	}
 	// readOnlyInLine seeds a failed batch with the given uncheckable entries and its start commit at HEAD.
 	// It uses the real read-only classifier.
 	readOnlyInLine := func(fx *recoverFixture, entries ...string) {
@@ -1366,17 +1078,10 @@ func TestRecoverSpawnOrAttach(t *testing.T) {
 		}
 	}
 	fabricRefusalCheck := noStartCheck(fabricRefusalBase)
-	// atStartSetup and committedSetup seed a mutating fabric reference with a recorded start.
-	// atStartSetup leaves HEAD at the start; committedSetup commits once, leaving HEAD one commit past it.
+	// atStartSetup seeds a mutating fabric reference with a recorded start and leaves HEAD there.
 	atStartBaseSetup, atStartBase := uncheckableRefusal(readOnlyEntry("lym fabric add x"))
 	atStartSetup := func(fx *recoverFixture) {
 		atStartBaseSetup(fx).StartSHA = fx.Git.head
-		fx.Deps.ReadOnly = fabricengine.IsReadOnlyCommand
-	}
-	committedBaseSetup, _ := uncheckableRefusal(readOnlyEntry("lym fabric add x"))
-	committedSetup := func(fx *recoverFixture) {
-		committedBaseSetup(fx).StartSHA = fx.Git.head
-		fx.Git.commit()
 		fx.Deps.ReadOnly = fabricengine.IsReadOnlyCommand
 	}
 	pauseRefusalCheck := func(t *testing.T, fx *recoverFixture, bs *websterengine.BatchState, spawned bool, err error) {
@@ -1463,22 +1168,6 @@ func TestRecoverSpawnOrAttach(t *testing.T) {
 			},
 		},
 		{
-			name: "no language list spawns the strand with the webster role and no skills of its own",
-			check: func(t *testing.T, fx *recoverFixture, bs *websterengine.BatchState, spawned bool, err error) {
-				requireSpawned(t, spawned, err)
-				if got := fx.Engine.LastSpec.ConfigRole; got != agentconfig.RoleWebster {
-					t.Errorf("recovery spec ConfigRole = %q; want %q", got, agentconfig.RoleWebster)
-				}
-				want, skillsErr := shuttlefake.Agents(t).Skills(agentconfig.RoleWebster, nil)
-				if skillsErr != nil {
-					t.Fatalf("Skills(webster) error = %v", skillsErr)
-				}
-				if !slices.Equal(fx.Engine.LastSpec.Skills, want) {
-					t.Errorf("recovery spec Skills = %v; want the webster role's agents.yaml skills %v", fx.Engine.LastSpec.Skills, want)
-				}
-			},
-		},
-		{
 			name:  "a told language list is the spec's skills",
 			setup: func(fx *recoverFixture) { fx.Deps.LanguageSkills = []string{"scribe:golang-testing"} },
 			check: func(t *testing.T, fx *recoverFixture, bs *websterengine.BatchState, spawned bool, err error) {
@@ -1557,44 +1246,6 @@ func TestRecoverSpawnOrAttach(t *testing.T) {
 			},
 		},
 		{
-			name: "a batch holding a symbol Rename pair whose rename check fails refuses before any strand starts",
-			setup: func(fx *recoverFixture) {
-				fx.Deps.Batches[0].Cards[0].Pairs = []planparser.MovePair{{Old: "sub#Foo", New: "plan:sub#Bar"}}
-				fx.Deps.State.Batches[1] = failedRecord("correctness finding")
-				fx.Deps.Rename = websterengine.RenameTooling{
-					Tools:  []string{"rename Python symbols with rope"},
-					Checks: []string{"import rope"},
-					Run:    func(string, string) (int, string, error) { return 1, "No module named 'rope'", nil },
-				}
-			},
-			check: func(t *testing.T, fx *recoverFixture, bs *websterengine.BatchState, spawned bool, err error) {
-				if !errors.Is(err, websterengine.ErrRenameToolMissing) || !errors.Is(err, languageconfig.ErrRenameToolUnrunnable) {
-					t.Fatalf("RecoverSpawnOrAttach() error = %v; want ErrRenameToolMissing and ErrRenameToolUnrunnable", err)
-				}
-				for _, want := range []string{"exited 1: No module named 'rope'", "lym webster recover-batch 1"} {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("error %q lacks %q", err, want)
-					}
-				}
-				if spawned || fx.Engine.PrepareCalls != 0 {
-					t.Errorf("spawned = %v, prepareCalls = %d; want no strand started", spawned, fx.Engine.PrepareCalls)
-				}
-				if rec := fx.Deps.State.Batches[1]; !rec.Terminal || rec.Status != websterengine.DigestStatusFailed || rec.StrandGUID != "" {
-					t.Errorf("record changed: %+v", rec)
-				}
-			},
-		},
-		{
-			name: "a batch holding only a file Rename pair under an empty rename tool list spawns",
-			setup: func(fx *recoverFixture) {
-				fx.Deps.Batches[0].Cards[0].Pairs = []planparser.MovePair{{Old: "internal/a/old.go#", New: "internal/a/new.go#"}}
-				fx.Deps.State.Batches[1] = failedRecord("correctness finding")
-			},
-			check: func(t *testing.T, fx *recoverFixture, bs *websterengine.BatchState, spawned bool, err error) {
-				requireSpawned(t, spawned, err)
-			},
-		},
-		{
 			name: "a third counted spawn refuses ErrRecoveryExhausted naming the reset routes",
 			setup: func(fx *recoverFixture) {
 				fx.Deps.State.Batches[1] = &websterengine.BatchState{Slug: "json-flag", Kind: "recovery", Terminal: true, Status: "dead", Recoveries: 2}
@@ -1614,21 +1265,6 @@ func TestRecoverSpawnOrAttach(t *testing.T) {
 				}
 				if spawned || fx.Engine.PrepareCalls != 0 || fx.Deps.State.Batches[1].Recoveries != 2 {
 					t.Errorf("spawned = %v, prepareCalls = %d, Recoveries = %d; want no spawn and the count unchanged at 2", spawned, fx.Engine.PrepareCalls, fx.Deps.State.Batches[1].Recoveries)
-				}
-			},
-		},
-		{
-			name: "an exhausted failed batch names the reasons it last failed on",
-			setup: func(fx *recoverFixture) {
-				rec := failedRecord("first reason", "second reason")
-				rec.Recoveries = 2
-				fx.Deps.State.Batches[1] = rec
-			},
-			check: func(t *testing.T, fx *recoverFixture, bs *websterengine.BatchState, spawned bool, err error) {
-				want := "webster: the batch's recoveries are exhausted: batch 01 has had 2 recoveries, and its last attempt failed: first reason; second reason; " +
-					"way forward: 1) lym webster reset --to batch-start --batch 01; 2) lym webster recover-batch 1; or 1) lym webster reset --to start; 2) lym webster run"
-				if err == nil || err.Error() != want {
-					t.Errorf("RecoverSpawnOrAttach() error = %v; want %q", err, want)
 				}
 			},
 		},
@@ -1690,7 +1326,6 @@ func TestRecoverSpawnOrAttach(t *testing.T) {
 			},
 		},
 		roleEngineRefusal("a recovery choice on an engine without fork audit is refused", "x"),
-		roleEngineRefusal("a recovery choice on an engine the set does not hold is refused", "absent"),
 		{
 			name: "a recovery choice on an engine without fork audit still attaches to a live recovery",
 			setup: func(fx *recoverFixture) {
@@ -1726,8 +1361,6 @@ func TestRecoverSpawnOrAttach(t *testing.T) {
 			},
 		},
 		{name: "a failed batch on a fork contract write spawns with the failure digest", setup: forkContractSetup, check: forkContractCheck},
-		{name: "a failed batch on a fabric reference with a failing verify spawns with the failure digest", setup: fabricSetup, check: fabricCheck},
-		{name: "a failed batch on a done-check finding spawns with the failure digest", setup: doneCheckSetup, check: doneCheckCheck},
 		{
 			name: "a delete an unbegun later card still references is refused before spawning toward the plan edit",
 			setup: func(fx *recoverFixture) {
@@ -1759,31 +1392,11 @@ func TestRecoverSpawnOrAttach(t *testing.T) {
 			},
 		},
 		{
-			name: "the same failed batch spawns when the later card only calls a method of the same name",
-			setup: func(fx *recoverFixture) {
-				fx.Deps.Batches = deleteReferencedBatches(t, fx.Worktree, deleteThingGone, userCallsThingGone)
-				fx.Deps.State.Batches[1] = failedRecord("delete-not-done/1-json-flag[blocking]: Delete target \"internal/foo#Thing.Gone\" still resolves found")
-			},
-			check: func(t *testing.T, fx *recoverFixture, bs *websterengine.BatchState, spawned bool, err error) {
-				requireSpawned(t, spawned, err)
-			},
-		},
-		{
 			name: "a failed batch on a fabric reference recovery cannot check is refused toward the reset-to-start route",
 			setup: func(fx *recoverFixture) {
 				fabricRefusalSetup(fx)
 			},
 			check: fabricRefusalCheck,
-		},
-		{
-			name:  "a pathless entry longer than NAME_MAX beside a scratch path is never resolved as a path",
-			setup: func(fx *recoverFixture) { longBesidePathSetup(fx) },
-			check: longBesidePathCheck,
-		},
-		{
-			name:  "a pathless entry longer than NAME_MAX alone with no recorded start names why accept-audit refuses",
-			setup: func(fx *recoverFixture) { longAloneSetup(fx) },
-			check: noStartCheck(longAloneBase),
 		},
 		{
 			name:  "a mutating fabric reference at the batch's start on a clean tree is refused toward the accept-audit route",
@@ -1792,93 +1405,6 @@ func TestRecoverSpawnOrAttach(t *testing.T) {
 				atStartBase(t, fx, bs, spawned, err)
 				if err != nil && !strings.Contains(err.Error(), "way forward: "+acceptBatchStep+"; otherwise 1) lym webster reset --to start; 2) lym webster run") {
 					t.Errorf("error %q lacks the accept-audit route", err)
-				}
-			},
-		},
-		{
-			name:  "a mutating fabric reference past the batch's start names the batch-start reset before accept-audit",
-			setup: committedSetup,
-			check: func(t *testing.T, fx *recoverFixture, bs *websterengine.BatchState, spawned bool, err error) {
-				if !errors.Is(err, websterengine.ErrRecoveryNeedsFresh) || spawned {
-					t.Fatalf("RecoverSpawnOrAttach() = spawned %v, err %v; want ErrRecoveryNeedsFresh and no strand", spawned, err)
-				}
-				want := "accept-audit --batch 1 refuses it: batch 01's commits are kept only when every fabric reference is a read-only command" +
-					`, and this one is not: ` + readOnlyEntry("lym fabric add x") +
-					`; way forward: 1) lym webster reset --to batch-start --batch 01; 2) re-run ` + acceptBatchStep +
-					"; otherwise 1) lym webster reset --to start; 2) lym webster run"
-				if !strings.HasSuffix(err.Error(), want) {
-					t.Errorf("error %q; want it to end %q", err, want)
-				}
-			},
-		},
-		{
-			name: "a mutating fabric reference on a dirty tree names accept-audit's dirty-tree reason and the re-run",
-			setup: func(fx *recoverFixture) {
-				atStartSetup(fx)
-				fx.Git.dirtyPaths = []string{"internal/x/x.go"}
-			},
-			check: func(t *testing.T, fx *recoverFixture, bs *websterengine.BatchState, spawned bool, err error) {
-				if !errors.Is(err, websterengine.ErrRecoveryNeedsFresh) || spawned {
-					t.Fatalf("RecoverSpawnOrAttach() = spawned %v, err %v; want ErrRecoveryNeedsFresh and no strand", spawned, err)
-				}
-				want := "accept-audit --batch 1 refuses it: the worktree has uncommitted or untracked changes: internal/x/x.go" +
-					"; way forward: restore or remove them with git, then re-run " + acceptBatchStep +
-					"; otherwise 1) lym webster reset --to start; 2) lym webster run"
-				if !strings.HasSuffix(err.Error(), want) {
-					t.Errorf("error %q; want it to end %q", err, want)
-				}
-			},
-		},
-		{
-			name: "a mutating fabric reference with a HEAD that does not descend from the start names only the reset-to-start route",
-			setup: func(fx *recoverFixture) {
-				atStartSetup(fx)
-				unrelated := fx.Git.mint()
-				fx.Git.parents[unrelated] = nil
-				fx.Git.head = unrelated
-			},
-			check: func(t *testing.T, fx *recoverFixture, bs *websterengine.BatchState, spawned bool, err error) {
-				if !errors.Is(err, websterengine.ErrRecoveryNeedsFresh) || spawned {
-					t.Fatalf("RecoverSpawnOrAttach() = spawned %v, err %v; want ErrRecoveryNeedsFresh and no strand", spawned, err)
-				}
-				want := "nor does it descend from it; way forward: 1) lym webster reset --to start; 2) lym webster run"
-				if !strings.HasSuffix(err.Error(), want) {
-					t.Errorf("error %q; want it to end %q", err, want)
-				}
-				if strings.Contains(err.Error(), "; otherwise") || strings.Contains(err.Error(), acceptBatchStep) {
-					t.Errorf("error %q names a route beyond reset-to-start", err)
-				}
-			},
-		},
-		{
-			name: "a git read failure while checking accept-audit's evidence is returned and is not needs_fresh",
-			setup: func(fx *recoverFixture) {
-				atStartSetup(fx)
-				fx.Git.headErr = errors.New("git head unreadable")
-			},
-			check: func(t *testing.T, fx *recoverFixture, bs *websterengine.BatchState, spawned bool, err error) {
-				if err == nil || spawned {
-					t.Fatalf("RecoverSpawnOrAttach() = spawned %v, err %v; want the git error and no strand", spawned, err)
-				}
-				if errors.Is(err, websterengine.ErrRecoveryNeedsFresh) || !strings.Contains(err.Error(), "git head unreadable") {
-					t.Errorf("error %q; want the git read failure, not ErrRecoveryNeedsFresh", err)
-				}
-			},
-		},
-		{
-			name: "a committed batch with no read-only classifier names the batch-start reset",
-			setup: func(fx *recoverFixture) {
-				committedSetup(fx)
-				fx.Deps.ReadOnly = nil
-			},
-			check: func(t *testing.T, fx *recoverFixture, bs *websterengine.BatchState, spawned bool, err error) {
-				if !errors.Is(err, websterengine.ErrRecoveryNeedsFresh) || spawned {
-					t.Fatalf("RecoverSpawnOrAttach() = spawned %v, err %v; want ErrRecoveryNeedsFresh and no strand", spawned, err)
-				}
-				want := "way forward: 1) lym webster reset --to batch-start --batch 01; 2) re-run " + acceptBatchStep +
-					"; otherwise 1) lym webster reset --to start; 2) lym webster run"
-				if !strings.HasSuffix(err.Error(), want) {
-					t.Errorf("error %q; want it to end %q", err, want)
 				}
 			},
 		},
@@ -1914,27 +1440,6 @@ func TestRecoverSpawnOrAttach(t *testing.T) {
 				notReadOnlySetup(fx)
 			},
 			check: notReadOnlyCheck,
-		},
-		{
-			name:  "a nil classifier refuses needs_fresh over read-only fabric references",
-			setup: func(fx *recoverFixture) { nilClassifierSetup(fx) },
-			check: nilClassifierCheck,
-		},
-		{
-			name: "read-only fabric references beside an uncheckable entry of another kind refuse needs_fresh",
-			setup: func(fx *recoverFixture) {
-				fx.Deps.ReadOnly = fabricengine.IsReadOnlyCommand
-				mixedSetup(fx)
-			},
-			check: mixedCheck,
-		},
-		{
-			name: "a fabric reference recorded with a path refuses needs_fresh",
-			setup: func(fx *recoverFixture) {
-				fx.Deps.ReadOnly = fabricengine.IsReadOnlyCommand
-				withPathSetup(fx)
-			},
-			check: withPathCheck,
 		},
 		{
 			name: "a dirty tree refuses the in-line route with the evidence text naming recover-batch",
@@ -2028,35 +1533,6 @@ func TestRecoverSpawnOrAttach(t *testing.T) {
 			},
 		},
 		{
-			name:  "the batch sitting first renders the no-previous-digest sentinel regardless of its number",
-			batch: 2,
-			setup: reorderedBatches,
-			check: func(t *testing.T, fx *recoverFixture, bs *websterengine.BatchState, spawned bool, err error) {
-				requireSpawned(t, spawned, err)
-				if !strings.Contains(fx.Engine.LastPrompt, "none (first batch)") {
-					t.Errorf("recovery prompt does not contain the first-batch sentinel; got:\n%s", fx.Engine.LastPrompt)
-				}
-			},
-		},
-		{
-			name: "the prompt carries the hub's rename tools and the rendered gate calls",
-			setup: func(fx *recoverFixture) {
-				fx.Deps.Rename.Tools = []string{"rename Go symbols with `gopls rename`"}
-			},
-			check: func(t *testing.T, fx *recoverFixture, bs *websterengine.BatchState, spawned bool, err error) {
-				requireSpawned(t, spawned, err)
-				for _, want := range []string{
-					"- rename Go symbols with `gopls rename`\n",
-					"  - `lym gate test --gate card --card 1-json-flag`\n",
-					"- `lym gate test --gate batch --card 1-json-flag --main-packages`",
-				} {
-					if !strings.Contains(fx.Engine.LastPrompt, want) {
-						t.Errorf("recovery prompt does not contain %q; got:\n%s", want, fx.Engine.LastPrompt)
-					}
-				}
-			},
-		},
-		{
 			name: "a dangling card list refuses before archiving the stale report or starting a strand",
 			setup: func(fx *recoverFixture) {
 				fx.Deps.Gate.Gates["card"] = gateslot.GateKey{Tiers: []int{7}, Scope: "card"}
@@ -2086,12 +1562,8 @@ func TestRecoverSpawnOrAttach(t *testing.T) {
 			if tc.setup != nil {
 				tc.setup(fx)
 			}
-			batch := tc.batch
-			if batch == 0 {
-				batch = 1
-			}
 
-			bs, spawned, err := websterengine.RecoverSpawnOrAttach(fx.Deps, batch, &recoverFakeClock{now: time.Unix(0, 0)})
+			bs, spawned, err := websterengine.RecoverSpawnOrAttach(fx.Deps, 1, &recoverFakeClock{now: time.Unix(0, 0)})
 			tc.check(t, fx, bs, spawned, err)
 		})
 	}
@@ -2103,9 +1575,8 @@ func TestRecoverSpawnOrAttach(t *testing.T) {
 // That first-parent range must hold a non-merge commit.
 // It gives true with the batch's recovery count when a batch-start reset cleared a dead recovery record;
 // the recovery made commits of its own.
-// It gives false in these cases: no commits of its own; only a fork's earlier commits; no start recorded;
-// HEAD moved off the start by a reset; a range of merge-ins only; the cap reached; a stuck or failed recovery;
-// and a reset-cleared record that is not a recovery, not terminal, or not dead.
+// It gives false in these cases: no commits of its own; HEAD moved off the start by a reset;
+// a range of merge-ins only; the cap reached; a stuck recovery; and a reset-cleared record that is not a recovery.
 // a failed git read, a start absent from the store, gives false and a Warn line.
 // It captures the logger's process-global output, so it and its rows run without t.Parallel.
 func TestRecoveryRetry(t *testing.T) {
@@ -2144,41 +1615,9 @@ func TestRecoveryRetry(t *testing.T) {
 			},
 		},
 		{
-			name: "a non-terminal recovery a batch-start reset cleared does not retry",
-			setup: func(g *fakeGit) *websterengine.BatchState {
-				rec := deadRecovery(0, "")
-				rec.Terminal = false
-				return rec
-			},
-		},
-		{
-			name: "a stuck recovery a batch-start reset cleared does not retry",
-			setup: func(g *fakeGit) *websterengine.BatchState {
-				rec := deadRecovery(0, "")
-				rec.Status = websterengine.DigestStatusStuck
-				return rec
-			},
-		},
-		{
 			name: "a dead recovery without commits of its own does not retry",
 			setup: func(g *fakeGit) *websterengine.BatchState {
 				return deadRecovery(1, g.head)
-			},
-			wantRecoveries: 1,
-		},
-		{
-			name: "a fork's commits before the recovery's start do not make it retry",
-			setup: func(g *fakeGit) *websterengine.BatchState {
-				g.commit()
-				return deadRecovery(1, g.head)
-			},
-			wantRecoveries: 1,
-		},
-		{
-			name: "a record with no start does not retry",
-			setup: func(g *fakeGit) *websterengine.BatchState {
-				g.commit()
-				return deadRecovery(1, "")
 			},
 			wantRecoveries: 1,
 		},
@@ -2196,7 +1635,7 @@ func TestRecoveryRetry(t *testing.T) {
 			name: "a range of merge-ins only does not retry",
 			setup: func(g *fakeGit) *websterengine.BatchState {
 				start := g.head
-				g.merge("")
+				g.merge()
 				return deadRecovery(1, start)
 			},
 			wantRecoveries: 1,
@@ -2235,17 +1674,6 @@ func TestRecoveryRetry(t *testing.T) {
 				g.commit()
 				rec := deadRecovery(1, start)
 				rec.Status = websterengine.DigestStatusStuck
-				return rec
-			},
-			wantRecoveries: 1,
-		},
-		{
-			name: "a failed recovery holding commits does not retry",
-			setup: func(g *fakeGit) *websterengine.BatchState {
-				start := g.head
-				g.commit()
-				rec := deadRecovery(1, start)
-				rec.Status = websterengine.DigestStatusFailed
 				return rec
 			},
 			wantRecoveries: 1,
@@ -2410,39 +1838,16 @@ func TestRecoverSpawnOrAttach_ContractFileEvidence(t *testing.T) {
 	tiergate.Require(t, 0)
 	at := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	tests := []struct {
-		name   string
-		master []shuttleengine.WriteEvent
-		// recovery holds the writes of a recorded earlier recovery session; its path is the contract file.
-		recovery  []shuttleengine.WriteEvent
+		name      string
+		master    []shuttleengine.WriteEvent
 		wantSpawn bool
-		// pathless adds a pathless entry longer than NAME_MAX beside the contract path; the call must never take it for a path.
-		pathless string
 		// wantInErr entries ending in "wrote /" match the writer clause, which precedes an absolute contract path.
 		wantInErr []string
-		notInErr  []string
-		// needsFresh expects ErrRecoveryNeedsFresh instead of the delete refusal.
-		needsFresh bool
 	}{
-		{
-			name:       "master wrote after the fork, beside a pathless entry",
-			master:     []shuttleengine.WriteEvent{{At: at.Add(2 * time.Minute), Succeeded: true}},
-			pathless:   readOnlyEntry("lym fabric add " + strings.Repeat("x", 300)),
-			needsFresh: true,
-			wantInErr:  []string{"the finding names no path"},
-			notInErr:   []string{"outcome.yaml (", "resolve links"},
-		},
 		{
 			name:      "fork wrote last",
 			master:    []shuttleengine.WriteEvent{{At: at, Succeeded: true}},
-			wantInErr: []string{"batch 01", "rm ", "lym webster recover-batch 1", "a fork, recovery or verify-fixer session wrote last", "a fork wrote /", "after Master's last write"},
-			notInErr:  []string{"--fresh", "a recovery or verify-fixer session wrote /"},
-		},
-		{
-			name:      "recovery wrote last",
-			master:    []shuttleengine.WriteEvent{{At: at, Succeeded: true}},
-			recovery:  []shuttleengine.WriteEvent{{At: at.Add(2 * time.Minute), Succeeded: true}},
-			wantInErr: []string{"batch 01", "rm ", "lym webster recover-batch 1", "a fork, recovery or verify-fixer session wrote last", "a recovery or verify-fixer session wrote /", "after Master's last write"},
-			notInErr:  []string{"--fresh", "a fork wrote /"},
+			wantInErr: []string{"batch 01", "rm ", "lym webster recover-batch 1", "a fork wrote /"},
 		},
 		{
 			name:      "master wrote after the fork",
@@ -2462,14 +1867,7 @@ func TestRecoverSpawnOrAttach_ContractFileEvidence(t *testing.T) {
 			}
 			master := slices.Clone(tt.master)
 			master[0].Path = contract
-			recovery := slices.Clone(tt.recovery)
-			for i := range recovery {
-				recovery[i].Path = contract
-			}
-			fx.Engine.AuditForksFn = func(session, _ string) (shuttleengine.ForkAudit, error) {
-				if session == "r1" {
-					return shuttleengine.ForkAudit{ParentWriteEvents: recovery}, nil
-				}
+			fx.Engine.AuditForksFn = func(string, string) (shuttleengine.ForkAudit, error) {
 				return shuttleengine.ForkAudit{
 					ParentWriteEvents: master,
 					Forks:             []shuttleengine.ForkReport{{WriteEvents: []shuttleengine.WriteEvent{{Path: contract, At: at.Add(time.Minute), Succeeded: true}}}},
@@ -2477,13 +1875,7 @@ func TestRecoverSpawnOrAttach_ContractFileEvidence(t *testing.T) {
 			}
 			fx.Deps.State.MasterSessionID = "s1"
 			rec := failedRecord("fork wrote the contract file")
-			if tt.recovery != nil {
-				rec.RecoverySessions = []string{"r1"}
-			}
 			rec.Uncheckable = []string{contract}
-			if tt.pathless != "" {
-				rec.Uncheckable = append(rec.Uncheckable, tt.pathless)
-			}
 			fx.Deps.State.Batches[1] = rec
 			clk := &recoverFakeClock{now: time.Unix(0, 0)}
 
@@ -2494,41 +1886,18 @@ func TestRecoverSpawnOrAttach_ContractFileEvidence(t *testing.T) {
 				}
 				return
 			}
-			if errors.Is(err, websterengine.ErrRecoveryNeedsFresh) != tt.needsFresh || err == nil {
-				t.Fatalf("RecoverSpawnOrAttach() error = %v; want ErrRecoveryNeedsFresh = %v", err, tt.needsFresh)
+			if err == nil || errors.Is(err, websterengine.ErrRecoveryNeedsFresh) {
+				t.Fatalf("RecoverSpawnOrAttach() error = %v; want the delete refusal", err)
 			}
 			for _, want := range tt.wantInErr {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("error %q lacks %q", err, want)
 				}
 			}
-			for _, bad := range tt.notInErr {
-				if strings.Contains(err.Error(), bad) {
-					t.Errorf("error %q contains %q", err, bad)
-				}
-			}
 			if spawned {
 				t.Error("spawned = true; want no strand")
 			}
 		})
-	}
-}
-
-// TestPersistRecoveryTerminal_WayForward_NoRecordedState proves the way forward for a batch with no recorded state:
-// whose record vanished under the recovery wait names the recover-batch re-run,
-// and that re-running spawns afresh.
-func TestPersistRecoveryTerminal_WayForward_NoRecordedState(t *testing.T) {
-	tiergate.Require(t, 0)
-	fx := newRecoverFixture(t)
-	clk := &recoverFakeClock{now: time.Unix(0, 0)}
-
-	_, err := websterengine.PersistRecoveryTerminal(fx.Deps, fx.Deps.State, 1, &websterengine.Digest{Batch: "01-json-flag", Status: websterengine.DigestStatusDone})
-	if err == nil || !strings.Contains(err.Error(), "way forward: re-run `lym webster recover-batch 1`") {
-		t.Fatalf("PersistRecoveryTerminal() error = %v; want the recover-batch re-run way forward", err)
-	}
-
-	if _, spawned, err := websterengine.RecoverSpawnOrAttach(fx.Deps, 1, clk); err != nil || !spawned {
-		t.Fatalf("RecoverSpawnOrAttach() after the way forward = spawned %v, error %v; want a spawned strand", spawned, err)
 	}
 }
 

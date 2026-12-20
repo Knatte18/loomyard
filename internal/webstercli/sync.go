@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/webstercore"
 )
 
 // fabricSync stages and commits the _lym pathspec under anchorRel through the fabric repo that open returns.
@@ -23,23 +24,16 @@ import (
 // opts.SkipGit makes it report (false, nil) without opening the fabric, and opts reaches the commit as is.
 // A nil open means standalone mode: fabricSync then reports (false, nil) without touching git.
 func fabricSync(open func() (*fabricengine.Fabric, error), anchorRel string, opts fabricengine.SyncOptions, label string, trailers ...fabriclayout.Trailer) (bool, error) {
-	if open == nil {
+	if webstercore.StepFabricSync(open == nil, opts.SkipGit) == webstercore.SyncSkip {
 		return false, nil
 	}
 
 	files := fabriclayout.ScopedPathspec(anchorRel, []string{lymdirs.LymDirName})
 
-	var committed bool
-	if !opts.SkipGit {
-		f, err := open()
-		if err != nil {
-			return false, err
-		}
-		res, err := f.CommitWithTrailers(files, fmt.Sprintf("webster: %s", label), trailers, opts)
-		committed = res.Committed()
-		if err != nil {
-			return committed, err
-		}
+	f, err := open()
+	if err != nil {
+		return false, err
 	}
-	return committed, nil
+	res, err := f.CommitWithTrailers(files, fmt.Sprintf("webster: %s", label), trailers, opts)
+	return res.Committed(), err
 }

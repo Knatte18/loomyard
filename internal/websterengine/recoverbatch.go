@@ -28,6 +28,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/webstercore"
 )
 
 // ErrRecoveryNeedsFresh marks a refusal to recover a failed batch whose findings recovery cannot check.
@@ -846,10 +847,10 @@ func PersistRecoveryTerminal(deps RecoverDeps, st *State, batchNumber int, diges
 	}
 
 	deviations, warnings, err := runplan.PostBatchChecks(postBatchInputs(deps.Geom, deps.Plan, deps.Batches, st, bs, batch.Cards, head, digest.Renames, false))
-	if err != nil {
-		if !errors.Is(err, ErrCardNotDone) {
-			return warnings, err
-		}
+	switch answerPostBatch(err, bs) {
+	case webstercore.PostBatchStop:
+		return warnings, err
+	case webstercore.PostBatchFailNotDone:
 		bfe, ferr := failCardNotDone(cardNotDoneInputs{
 			Plan:    deps.Plan,
 			Batches: deps.Batches,
@@ -866,11 +867,9 @@ func PersistRecoveryTerminal(deps RecoverDeps, st *State, batchNumber int, diges
 			return warnings, ferr
 		}
 		return warnings, bfe
-	}
-
 	// An amendment accepted while this recovery ran fails it whatever its report says,
 	// so the next recover-batch re-runs the batch on the amended card.
-	if len(amendedReasons(bs)) > 0 {
+	case webstercore.PostBatchFailAmended:
 		bfe, ferr := failBatch(failBatchInput{
 			State:        st,
 			Batch:        bs,

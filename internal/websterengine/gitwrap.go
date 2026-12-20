@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/runplan"
+	"github.com/Knatte18/loomyard/internal/webstercore"
 )
 
 // gitRunner runs one git command in cwd, with a non-empty stdin on its standard input.
@@ -50,11 +51,8 @@ func refuseMidMerge(git Git, worktree string) error {
 	if err != nil {
 		return fmt.Errorf("websterengine: probe merge in progress in %s: %w", worktree, err)
 	}
-	if present {
-		return fmt.Errorf("webster: worktree %s has a git merge in progress; conclude it first "+
-			"(`lym fabric merge --continue` / `lym fabric merge --abort` in a hub, "+
-			"`git merge --continue` / `git merge --abort` for a standalone run); "+
-			"a session lym refuses the verb from reports status: FAILED and the orch runs it", worktree)
+	if refusal := webstercore.MidMergeRefusal(worktree, present); refusal != "" {
+		return errors.New(refusal)
 	}
 	return nil
 }
@@ -115,6 +113,11 @@ type headRefusal struct {
 	redoMerge string
 }
 
+// wording returns r as the words a head refusal is rendered with.
+func (r headRefusal) wording() webstercore.HeadWording {
+	return webstercore.HeadWording{ResetStep: r.resetStep, Rerun: r.rerun, RedoMerge: r.redoMerge}
+}
+
 // reportHeadRefusal words the way forward for a verb that records a batch at a report's head_sha:
 // reset to the report's head with `reset --to report-head`.
 func reportHeadRefusal(batch int) headRefusal {
@@ -130,11 +133,10 @@ func reconcileHead(git Git, worktree, reportHead, subject string, parentBranch P
 		return "", err
 	}
 	merges, err := walkParentMerges(git, worktree, reportHead, head, subject, parentBranch, refusal)
-	if err != nil || len(merges) == 0 {
+	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("webster: %s: head_sha %q differs from the worktree's HEAD %q; only merge commits (%s) sit between them, so the batch is recorded at the report's head_sha %q",
-		subject, reportHead, head, strings.Join(merges, ", "), reportHead), nil
+	return webstercore.ReconcileWarning(subject, reportHead, head, merges), nil
 }
 
 // headMismatchError is a head cross-check's refusal, as opposed to a failure to read the commits.
@@ -148,13 +150,16 @@ func walkParentMerges(git Git, worktree, reportHead, tip, subject string, parent
 		if err != nil {
 			return nil, fmt.Errorf("websterengine: walk first-parent chain from %s in %s: %w", tip, worktree, err)
 		}
-		if len(parents) < 2 {
-			return nil, headMismatchError{fmt.Errorf("webster: %s: head_sha %q does not match the worktree's actual HEAD %q; "+
-				"only merge commits, such as a parent merge-in, may sit between a fork's reported head and HEAD; "+
-				"%s",
-				subject, reportHead, tip, wayForwardSteps(refusal.resetStep, refusal.rerun))}
+		var reason string
+		step := webstercore.StepParentWalk(len(parents), reason)
+		if step == webstercore.WalkOn {
+			reason = git.MergeRejection(worktree, cur, parents, parentBranch)
+			step = webstercore.StepParentWalk(len(parents), reason)
 		}
-		if reason := git.MergeRejection(worktree, cur, parents, parentBranch); reason != "" {
+		switch step {
+		case webstercore.WalkHeadMismatch:
+			return nil, headMismatchError{errors.New(webstercore.HeadMismatchText(subject, reportHead, tip, refusal.wording()))}
+		case webstercore.WalkRejectedMerge:
 			return nil, headMismatchError{parentMergeRefusal(subject, reportHead, tip, cur, reason, refusal)}
 		}
 		merges = append(merges, cur)
@@ -175,24 +180,27 @@ type mergeReader interface {
 // the local branch and its origin remote-tracking ref, whichever exist.
 // A nil parentBranch, an empty branch name, or a branch with neither ref resolving is an error, so no merge is accepted.
 func resolveParentTips(repo mergeReader, parentBranch ParentBranchFunc) ([]string, error) {
-	if parentBranch == nil {
-		return nil, fmt.Errorf("the run has no known parent branch")
+	facts := webstercore.ParentTipsFacts{Wired: parentBranch != nil}
+	if facts.Wired {
+		branch, err := parentBranch()
+		facts.Branch = branch
+		if err != nil {
+			facts.BranchError = err.Error()
+		}
 	}
-	branch, err := parentBranch()
-	if err != nil {
-		return nil, fmt.Errorf("resolve the run's parent branch: %v", err)
-	}
-	if branch == "" {
-		return nil, fmt.Errorf("the run has no known parent branch")
+	if refusal := webstercore.ParentTipsRefusal(facts); refusal != "" {
+		return nil, errors.New(refusal)
 	}
 	var tips []string
-	for _, ref := range []string{branch, "origin/" + branch} {
+	for _, ref := range []string{facts.Branch, "origin/" + facts.Branch} {
 		if sha, err := repo.ResolveSHA(ref); err == nil {
 			tips = append(tips, sha)
 		}
 	}
-	if len(tips) == 0 {
-		return nil, fmt.Errorf("the run's parent branch %q resolves neither locally nor on origin", branch)
+	resolved := len(tips)
+	facts.Resolved = &resolved
+	if refusal := webstercore.ParentTipsRefusal(facts); refusal != "" {
+		return nil, errors.New(refusal)
 	}
 	return tips, nil
 }
@@ -203,49 +211,52 @@ func resolveParentTips(repo mergeReader, parentBranch ParentBranchFunc) ([]strin
 // The first parent is not checked here; the walk that calls this continues from it.
 // Any git error is itself a rejection, so the check fails closed.
 func parentMergeRejection(repo mergeReader, sha string, parents, parentTips []string) string {
-	if len(parents) != 2 {
-		return fmt.Sprintf("it has %d parents, and only a two-parent merge qualifies", len(parents))
+	facts := webstercore.ParentMergeFacts{Parents: len(parents)}
+	if len(parents) > 1 {
+		facts.MergedParent = parents[1]
 	}
-	onParent := false
-	for _, tip := range parentTips {
-		ok, err := repo.IsAncestor(parents[1], tip)
-		if err != nil {
-			return fmt.Sprintf("checking its merged-in parent %s against the parent branch failed: %v", parents[1], err)
+	var cleanTree string
+	for {
+		verdict := webstercore.JudgeParentMerge(facts)
+		switch verdict.Read {
+		case webstercore.ReadMergedParent:
+			facts.OnParentTip = readOnAnyTip(repo, parents[1], parentTips)
+		case webstercore.ReadCleanMerge:
+			tree, clean, err := repo.MergeTree(parents[0], parents[1])
+			cleanTree = tree
+			facts.CleanMerge = boolRead(clean, err)
+		case webstercore.ReadMergeTree:
+			tree, err := repo.CommitTree(sha)
+			facts.SameTree = boolRead(tree == cleanTree, err)
+		default:
+			return verdict.Rejection
 		}
-		if ok {
-			onParent = true
-			break
+	}
+}
+
+// readOnAnyTip reads whether commit is reachable from one of tips, stopping at the first that holds it or fails.
+func readOnAnyTip(repo mergeReader, commit string, tips []string) *webstercore.BoolRead {
+	for _, tip := range tips {
+		ok, err := repo.IsAncestor(commit, tip)
+		if ok || err != nil {
+			return boolRead(ok, err)
 		}
 	}
-	if !onParent {
-		return fmt.Sprintf("it merged %s, which is not on the run's parent branch", parents[1])
-	}
-	cleanTree, clean, err := repo.MergeTree(parents[0], parents[1])
+	return boolRead(false, nil)
+}
+
+// boolRead records what a yes-or-no git read answered.
+func boolRead(yes bool, err error) *webstercore.BoolRead {
 	if err != nil {
-		return fmt.Sprintf("computing the clean merge of its parents failed: %v", err)
+		return &webstercore.BoolRead{Error: err.Error()}
 	}
-	if !clean {
-		return "its parents do not merge cleanly, so it carries a hand-made conflict resolution"
-	}
-	tree, err := repo.CommitTree(sha)
-	if err != nil {
-		return fmt.Sprintf("reading its tree failed: %v", err)
-	}
-	if tree != cleanTree {
-		return "its tree differs from the clean merge of its parents, so it carries changes beyond a clean merge"
-	}
-	return ""
+	return &webstercore.BoolRead{Yes: yes}
 }
 
 // parentMergeRefusal builds the head_sha mismatch refusal for a walked merge commit that is not a clean parent merge.
 // Its way forward is worded by refusal.
 func parentMergeRefusal(subject, reportHead, head, merge, reason string, refusal headRefusal) error {
-	return fmt.Errorf("webster: %s: head_sha %q does not match the worktree's actual HEAD %q; "+
-		"only merge commits that cleanly merge the run's parent branch may sit between a fork's reported head and HEAD, "+
-		"and merge commit %s does not qualify: %s; "+
-		"%s",
-		subject, reportHead, head, merge, reason,
-		wayForwardSteps(refusal.resetStep, refusal.rerun, "redo the parent merge-in "+refusal.redoMerge))
+	return errors.New(webstercore.ParentMergeRefusalText(subject, reportHead, head, merge, reason, refusal.wording()))
 }
 
 // ignoredPath reports whether git ignores path in worktree.
@@ -317,18 +328,20 @@ func fixCommitRejection(worktree, base string, parentBranch ParentBranchFunc) (c
 		if err != nil {
 			return "", "", fmt.Errorf("websterengine: parents of %s in %s: %w", c, worktree, err)
 		}
-		if len(parents) < 2 {
-			continue
+		var tipsText, rejection string
+		if len(parents) >= 2 {
+			if !resolved {
+				parentTips, tipsErr = resolveParentTips(repo, parentBranch)
+				resolved = true
+			}
+			if tipsErr != nil {
+				tipsText = tipsErr.Error()
+			} else {
+				rejection = parentMergeRejection(repo, c, parents, parentTips)
+			}
 		}
-		if !resolved {
-			parentTips, tipsErr = resolveParentTips(repo, parentBranch)
-			resolved = true
-		}
-		if tipsErr != nil {
-			return c, tipsErr.Error(), nil
-		}
-		if rejection := parentMergeRejection(repo, c, parents, parentTips); rejection != "" {
-			return c, rejection, nil
+		if rejected, why := webstercore.FixCommitVerdict(len(parents), tipsText, rejection); rejected {
+			return c, why, nil
 		}
 	}
 	return "", "", nil

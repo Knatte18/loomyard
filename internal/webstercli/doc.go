@@ -87,4 +87,13 @@
 // The refusal carries `run_ended: true`.
 // A call whose run.lock probe fails also refuses, with the way forward of re-running the verb and no `run_ended`.
 // Any other caller, such as manual driving from a shell, gets a warning on the envelope instead.
+//
+// # Tests
+//
+// The verbs decide through webstercore's rules and carry out what those rules answer,
+// so each corner of a decision is a table row there.
+// Here a shared rig copies a hub holding one pair from a template and wires the CLI over it as the pre-run does.
+// Broad flows over that rig drive the bracket verbs, reset on the host and in a tent, the wiring and pre-run,
+// and the verify verb against real shell processes.
+// A verb that spawns an agent is in no flow and is tested over a scratch repository with a scripted engine and reed.
 package webstercli

@@ -17,6 +17,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/batcher"
 	"github.com/Knatte18/loomyard/internal/runplan"
+	"github.com/Knatte18/loomyard/internal/webstercore"
 )
 
 // The disposition values State.AuditDispositions records.
@@ -121,6 +122,7 @@ func AcceptPendingAudit(engines AuditEngines, st *State, geom Geometry, parentBr
 			}
 		}
 	}
+
 	bases, err := runplan.RunEvidenceBases(geom.runPlan(), &st.State)
 	if err != nil {
 		return nil, false, err
@@ -153,46 +155,40 @@ func AcceptPendingAudit(engines AuditEngines, st *State, geom Geometry, parentBr
 	if err != nil {
 		return nil, false, err
 	}
-	if len(differing) == 0 && len(unverifiable) == 0 && len(recordsChanged) == 0 && len(contracts.Uncleared) == 0 && !pathless {
-		st.PendingAuditFindings = nil
-		return pending, len(contracts.Absent) > 0, nil
+	evidence := webstercore.AuditEvidence{
+		Pathless:       pathless,
+		RecordsChanged: recordsChanged,
+		KeptNotes:      keptNotes,
+		ContractAbsent: len(contracts.Absent) > 0,
+		Head:           head,
+		RecordsBase:    st.MasterRecordsBase,
+		PlanPathClause: planPathClause("\"lym webster accept-audit\""),
 	}
-	var parts []string
 	if len(contracts.Uncleared) > 0 {
-		parts = append(parts, contractDeleteClause(contracts.Uncleared, "lym webster accept-audit"))
+		evidence.ContractDeleteClause = contractDeleteClause(contracts.Uncleared, "lym webster accept-audit")
 	}
-	planDiffering, gitDiffering, err := runplan.SplitPlanPaths(geom.runPlan(), differing)
-	if err != nil {
-		return nil, false, err
-	}
-	if len(planDiffering) > 0 {
-		parts = append(parts, fmt.Sprintf("plan file(s) differ from the plan the run recorded: %s; way forward: %s", strings.Join(planDiffering, ", "), planPathClause("\"lym webster accept-audit\"")))
-	}
-	if len(gitDiffering) > 0 {
-		parts = append(parts, fmt.Sprintf("differs from the last batch head; %s", wayForwardSteps(restoreStep(head, gitDiffering), stepAcceptAudit)))
-	}
-	for _, p := range keptNotes {
-		parts = append(parts, p+": "+noteKeptFriction)
-	}
-	if len(recordsChanged) > 0 {
-		parts = append(parts, fmt.Sprintf("%s %s; %s", strings.Join(recordsChanged, ", "), noteChangedRecords, wayForwardSteps(recordsRestoreStep(st.MasterRecordsBase, recordsChanged), stepAcceptAudit)))
-	}
-	if len(unverifiable) > 0 || pathless {
-		var what []string
-		for _, p := range unverifiable {
-			reason, _, err := uncheckableReason(geom, st, p)
-			if err != nil {
-				return nil, false, err
-			}
-			if reason == "" {
-				reason = reasonNoBatchHead
-			}
-			what = append(what, fmt.Sprintf("%s cannot be checked: %s", p, reason))
+	if len(differing) > 0 {
+		evidence.DifferingPlan, evidence.DifferingGit, err = runplan.SplitPlanPaths(geom.runPlan(), differing)
+		if err != nil {
+			return nil, false, err
 		}
-		if pathless {
-			what = append(what, reasonNoPath)
+	}
+	for _, p := range unverifiable {
+		reason, _, err := uncheckableReason(geom, st, p)
+		if err != nil {
+			return nil, false, err
 		}
-		parts = append(parts, fmt.Sprintf("%s; %s", strings.Join(what, "; "), resetToStartSteps(stepRun)))
+		evidence.Unverifiable = append(evidence.Unverifiable, webstercore.UncheckablePath{Path: p, Reason: reason})
+	}
+
+	verdict := webstercore.JudgeAuditAcceptance(evidence)
+	if verdict.Accept {
+		st.PendingAuditFindings = nil
+		return pending, verdict.OnAbsentContract, nil
+	}
+	parts := make([]string, len(verdict.Parts))
+	for i, part := range verdict.Parts {
+		parts[i] = part.Text
 	}
 	return nil, false, fmt.Errorf("%w: %s", ErrAuditNotAcceptable, strings.Join(parts, "; "))
 }
@@ -204,28 +200,44 @@ func AcceptPendingAudit(engines AuditEngines, st *State, geom Geometry, parentBr
 // A failed git read is returned as it is.
 func reconcileAcceptHead(geom Geometry, st *State, lastHead string, parentBranch ParentBranchFunc) error {
 	git := geom.git()
-	_, refusal := reconcileHead(git, geom.WorktreeRoot, lastHead, "accept-audit: last batch head", parentBranch, acceptAuditHeadRefusal)
-	if refusal == nil {
-		return nil
-	}
-	var mismatch headMismatchError
-	if !errors.As(refusal, &mismatch) {
-		return refusal
-	}
 	base, fixed := st.FixedBase, st.FixedHead
-	if base != "" && fixed != lastHead && git.SHAExists(geom.WorktreeRoot, base) && git.SHAExists(geom.WorktreeRoot, fixed) {
-		_, err := walkParentMerges(git, geom.WorktreeRoot, lastHead, base, "accept-audit: verify-gate fixed base", parentBranch, acceptAuditHeadRefusal)
-		if err == nil {
-			_, err = reconcileHead(git, geom.WorktreeRoot, fixed, "accept-audit: verify-gate fixed head", parentBranch, acceptAuditHeadRefusal)
+	facts := webstercore.AcceptHeadFacts{HasFixedBase: base != "", HasFixedHead: fixed != "", FixedIsLast: fixed == lastHead}
+	// refusal is the mismatch with the last batch head, and last is what the check just made answered.
+	var refusal, last error
+	outcome := func(err error) webstercore.HeadOutcome {
+		last = err
+		var mismatch headMismatchError
+		switch {
+		case err == nil:
+			return webstercore.HeadReconciled
+		case errors.As(err, &mismatch):
+			return webstercore.HeadMismatched
+		default:
+			return webstercore.HeadReadFailed
 		}
-		if err == nil {
+	}
+	for {
+		switch webstercore.StepAcceptHead(facts) {
+		case webstercore.CheckLastHead:
+			_, refusal = reconcileHead(git, geom.WorktreeRoot, lastHead, "accept-audit: last batch head", parentBranch, acceptAuditHeadRefusal)
+			facts.Last = outcome(refusal)
+		case webstercore.ReadFixedExist:
+			exist := git.SHAExists(geom.WorktreeRoot, base) && git.SHAExists(geom.WorktreeRoot, fixed)
+			facts.FixedExist = &exist
+		case webstercore.WalkFixedBase:
+			_, err := walkParentMerges(git, geom.WorktreeRoot, lastHead, base, "accept-audit: verify-gate fixed base", parentBranch, acceptAuditHeadRefusal)
+			facts.FixedBase = outcome(err)
+		case webstercore.CheckFixedHead:
+			_, err := reconcileHead(git, geom.WorktreeRoot, fixed, "accept-audit: verify-gate fixed head", parentBranch, acceptAuditHeadRefusal)
+			facts.FixedHead = outcome(err)
+		case webstercore.RefuseAcceptHead:
+			return fmt.Errorf("%w: %v", ErrAuditNotAcceptable, refusal)
+		case webstercore.FailAcceptHead:
+			return last
+		case webstercore.AcceptHeadAccept:
 			return nil
 		}
-		if !errors.As(err, &mismatch) {
-			return err
-		}
 	}
-	return fmt.Errorf("%w: %v", ErrAuditNotAcceptable, refusal)
 }
 
 // AcceptBatchFabricReference clears the Uncheckable entries of failed batch n.
@@ -277,45 +289,64 @@ func AcceptBatchFabricReference(st *State, geom Geometry, n int, readOnly func(c
 // any other error is a git read failure.
 func batchFabricReferenceEvidence(st *State, geom Geometry, n int, readOnly func(cmd string) bool, rerun string) (basis string, err error) {
 	bs := st.Batches[n]
-	if bs == nil || !bs.Terminal || bs.Status != DigestStatusFailed || len(bs.Uncheckable) == 0 {
-		return "", fmt.Errorf("%w: batch %02d is not a failed batch with uncheckable findings; accept-audit --batch accepts only those", ErrAuditNotAcceptable, n)
+	var facts webstercore.FabricAcceptFacts
+	if bs != nil {
+		facts.FailedUncheckable = bs.Terminal && bs.Status == DigestStatusFailed && len(bs.Uncheckable) > 0
+		facts.OnlyFabric = allPathlessFabricReference(bs.Uncheckable)
+		facts.HasStart = bs.StartSHA != ""
 	}
-	if !allPathlessFabricReference(bs.Uncheckable) {
-		return "", fmt.Errorf("%w: batch %02d carries an uncheckable finding that is not a pathless fabric reference: %s; %s", ErrAuditNotAcceptable, n, strings.Join(bs.Uncheckable, ", "), resetToStartSteps(stepRun))
-	}
-	if bs.StartSHA == "" {
-		return "", fmt.Errorf("%w: batch %02d recorded no start commit, so its tree cannot be shown unchanged; %s", ErrAuditNotAcceptable, n, resetToStartSteps(stepRun))
-	}
-	head, err := geom.git().HeadSHA(geom.WorktreeRoot)
-	if err != nil {
-		return "", err
-	}
-	atStart := head == bs.StartSHA
-	if !atStart {
-		reachable, err := geom.git().IsAncestor(geom.WorktreeRoot, bs.StartSHA, head)
-		if err != nil {
-			return "", err
-		}
-		if !reachable {
+	// head, dirty and writing are what the refusals name, each set by its read.
+	var head, writing string
+	var dirty []string
+	for {
+		switch webstercore.StepFabricAccept(facts) {
+		case webstercore.FabricRefuseNotFailed:
+			return "", fmt.Errorf("%w: batch %02d is not a failed batch with uncheckable findings; accept-audit --batch accepts only those", ErrAuditNotAcceptable, n)
+		case webstercore.FabricRefuseOtherFinding:
+			return "", fmt.Errorf("%w: batch %02d carries an uncheckable finding that is not a pathless fabric reference: %s; %s", ErrAuditNotAcceptable, n, strings.Join(bs.Uncheckable, ", "), resetToStartSteps(stepRun))
+		case webstercore.FabricRefuseNoStart:
+			return "", fmt.Errorf("%w: batch %02d recorded no start commit, so its tree cannot be shown unchanged; %s", ErrAuditNotAcceptable, n, resetToStartSteps(stepRun))
+		case webstercore.FabricReadHead:
+			head, err = geom.git().HeadSHA(geom.WorktreeRoot)
+			if err != nil {
+				return "", err
+			}
+			atStart := head == bs.StartSHA
+			facts.AtStart = &atStart
+		case webstercore.FabricReadReachable:
+			reachable, err := geom.git().IsAncestor(geom.WorktreeRoot, bs.StartSHA, head)
+			if err != nil {
+				return "", err
+			}
+			facts.Reachable = &reachable
+		case webstercore.FabricRefuseUnreachable:
 			return "", fmt.Errorf("%w: HEAD %s is not batch %02d's start commit %s, nor does it descend from it; %s", ErrAuditNotAcceptable, head, n, bs.StartSHA, wayForwardSteps(stepResetToStart, "lym webster run"))
+		case webstercore.FabricReadClean:
+			dirty, err = UncommittedPaths(geom)
+			if err != nil {
+				return "", err
+			}
+			clean := len(dirty) == 0
+			facts.Clean = &clean
+		case webstercore.FabricRefuseDirty:
+			return "", fmt.Errorf("%w: the worktree has uncommitted or untracked changes: %s; way forward: restore or remove them with git, then %s", ErrAuditNotAcceptable, strings.Join(dirty, ", "), rerun)
+		case webstercore.FabricReadReadOnly:
+			all := true
+			for _, entry := range bs.Uncheckable {
+				if cmd, ok := fabricReferenceCommand(entry); !ok || readOnly == nil || !readOnly(cmd) {
+					all, writing = false, entry
+					break
+				}
+			}
+			facts.ReadOnly = &all
+		case webstercore.FabricRefuseWriting:
+			return "", fmt.Errorf("%w: batch %02d's commits are kept only when every fabric reference is a read-only command, and this one is not: %s; %s", ErrAuditNotAcceptable, n, writing, wayForwardSteps(resetVerb(ResetToBatchStart, n), rerun))
+		case webstercore.FabricAcceptAtStart:
+			return "HEAD was the batch's start commit and the tree clean", nil
+		case webstercore.FabricAcceptKeptCommits:
+			return "the batch's commits were kept as the command is read-only and the tree clean", nil
 		}
 	}
-	dirty, err := UncommittedPaths(geom)
-	if err != nil {
-		return "", err
-	}
-	if len(dirty) > 0 {
-		return "", fmt.Errorf("%w: the worktree has uncommitted or untracked changes: %s; way forward: restore or remove them with git, then %s", ErrAuditNotAcceptable, strings.Join(dirty, ", "), rerun)
-	}
-	if atStart {
-		return "HEAD was the batch's start commit and the tree clean", nil
-	}
-	for _, entry := range bs.Uncheckable {
-		if cmd, ok := fabricReferenceCommand(entry); !ok || readOnly == nil || !readOnly(cmd) {
-			return "", fmt.Errorf("%w: batch %02d's commits are kept only when every fabric reference is a read-only command, and this one is not: %s; %s", ErrAuditNotAcceptable, n, entry, wayForwardSteps(resetVerb(ResetToBatchStart, n), rerun))
-		}
-	}
-	return "the batch's commits were kept as the command is read-only and the tree clean", nil
 }
 
 // UncommittedPaths returns, sorted, the worktree-relative paths of the task's uncommitted work:

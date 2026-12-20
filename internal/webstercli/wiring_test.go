@@ -18,7 +18,7 @@
 // No (loc non-nil, ModeStandalone) row exists; preflight.ResolveMode returns a nil Location for both standalone causes.
 // The refuse case is absent too: the error aborts in resolvePersistentPreRun before c.wire is called,
 // and the real pre-run would spawn git here, breaching the Test Tier Purity Invariant.
-// The refusal is pinned in internal/webstercli/cli_integration_test.go.
+// The refusal is pinned in internal/webstercli/wiringflow_test.go.
 
 package webstercli
 
@@ -32,7 +32,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
-	"github.com/Knatte18/loomyard/internal/cliwire"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -506,40 +505,35 @@ func TestWire_RelativeFlagDirsResolveAgainstCwd(t *testing.T) {
 	})
 }
 
-// TestWireHub_AbsentStencilsDirIsRefused proves that hub mode refuses a --stencils-dir that does not exist.
-// Without the check, a typo'd directory fails only at the first prompt render, after the run lock and substrate boot.
-// The boundary stat goes through the same cliwire.Module method as standalone's prologue,
-// so the two modes cannot drift apart on it.
-func TestWireHub_AbsentStencilsDirIsRefused(t *testing.T) {
+// TestWireHub_RefusedFlags proves that hub mode refuses a --stencils-dir that does not exist and any --target-dir.
+// Each refusal is an error naming the flag.
+func TestWireHub_RefusedFlags(t *testing.T) {
 	tiergate.Require(t, 0)
-	hub := t.TempDir()
-	loc := hubLocation(t, hub, "pair", ".")
-	told := filepath.Join(t.TempDir(), "no-such-stencils")
-
-	c := &websterCLI{}
-	err := c.wire(loc, preflight.ModeHub, t.TempDir(), told, "", "")
-	if err == nil {
-		t.Fatal("wire() = nil; want the unreadable --stencils-dir refusal")
+	missing := filepath.Join(t.TempDir(), "no-such-stencils")
+	tests := []struct {
+		name                   string
+		stencilsDir, targetDir string
+		want                   []string
+	}{
+		{"an absent stencils directory", missing, "", []string{"--stencils-dir", missing}},
+		{"a target directory", "", filepath.Join(t.TempDir(), "elsewhere"), []string{"--target-dir"}},
 	}
-	if !strings.Contains(err.Error(), "--stencils-dir") || !strings.Contains(err.Error(), told) {
-		t.Errorf("wire() error = %q; want it to name --stencils-dir and the told directory %q", err.Error(), told)
-	}
-}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			loc := hubLocation(t, t.TempDir(), "pair", ".")
 
-// TestWire_TargetDirRefusedInHubMode proves that hub mode refuses --target-dir with an error naming the flag.
-// The refusal comes before any config is loaded: it holds for an empty hub with no module config on disk.
-func TestWire_TargetDirRefusedInHubMode(t *testing.T) {
-	tiergate.Require(t, 0)
-	hub := t.TempDir()
-	loc := hubLocation(t, hub, "pair", ".")
+			c := &websterCLI{}
+			err := c.wire(loc, preflight.ModeHub, t.TempDir(), tt.stencilsDir, "", tt.targetDir)
 
-	c := &websterCLI{}
-	err := c.wire(loc, preflight.ModeHub, "", "", "", filepath.Join(t.TempDir(), "elsewhere"))
-	if err == nil {
-		t.Fatal("wire() error = nil; want a refusal naming --target-dir")
-	}
-	if !strings.Contains(err.Error(), "--target-dir") {
-		t.Errorf("wire() error = %v; want it to name --target-dir", err)
+			if err == nil {
+				t.Fatal("wire() = nil; want a refusal")
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("wire() error = %q; want it to name %q", err, want)
+				}
+			}
+		})
 	}
 }
 
@@ -571,133 +565,6 @@ func TestWireHub_LeavesDurableSinkDirUntouched(t *testing.T) {
 	if len(matches) == 0 {
 		t.Errorf("no trace-*.log file under sentinel dir %s; want wireHub to have left the sink override untouched", sentinelDir)
 	}
-}
-
-// seedGitRepositoryRoot marks dir as a git repository root by creating its ".git" entry, and returns dir.
-// It writes no git objects and runs no git: the repository-root lookup it feeds reads only the marker's presence.
-// A real repository would prove nothing more, and building one would breach the Test Tier Purity Invariant.
-func seedGitRepositoryRoot(t *testing.T, dir string) string {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
-		t.Fatalf("mkdir %s/.git: %v", dir, err)
-	}
-	return dir
-}
-
-// TestWireStandalone_SubdirectoryOfRepositoryWiresLikeItsRoot wires from a repository subdirectory.
-// It proves that wiring resolves to the same derived state directory as wiring from the root;
-// the default plan directory follows from it.
-// A subdirectory must not derive a state directory of its own, one that nothing seeds.
-func TestWireStandalone_SubdirectoryOfRepositoryWiresLikeItsRoot(t *testing.T) {
-	tiergate.Require(t, 0)
-	repoRoot := seedGitRepositoryRoot(t, t.TempDir())
-	subDir := filepath.Join(repoRoot, "src")
-	if err := os.MkdirAll(subDir, 0o755); err != nil {
-		t.Fatalf("mkdir src: %v", err)
-	}
-
-	stateHome := t.TempDir()
-	t.Setenv("XDG_STATE_HOME", stateHome)
-	t.Setenv("LOCALAPPDATA", t.TempDir())
-	t.Cleanup(func() { logger.SetDurableSinkDir("") })
-
-	normalizedRoot := standalonestate.Normalize(repoRoot)
-	rootStateDir := filepath.Join(stateHome, "lym", hash8For(t, normalizedRoot))
-	seedStandalonePlanDir(t, filepath.Join(rootStateDir, "_lym", "plan"))
-
-	c := &websterCLI{}
-	if err := c.wire(nil, preflight.ModeStandalone, subDir, "", "", ""); err != nil {
-		t.Fatalf("wire() from a repository subdirectory = %v; want nil -- where the operator stands inside a repository must not change which repository webster drives", err)
-	}
-	if c.geom.WorktreeRoot != normalizedRoot {
-		t.Errorf("geom.WorktreeRoot = %q; want the repository root %q", c.geom.WorktreeRoot, normalizedRoot)
-	}
-	if want := filepath.Join(rootStateDir, "_lym", "plan"); c.geom.PlanDir != want {
-		t.Errorf("geom.PlanDir = %q; want the root's own default plan directory %q", c.geom.PlanDir, want)
-	}
-}
-
-// TestWireModule_DescriptorIsVerbatim pins the text of webster's wireModule descriptor.
-// No other test in this package or in internal/cliwire asserts that text.
-// Without this test, a reworded field would fail no test anywhere.
-func TestWireModule_DescriptorIsVerbatim(t *testing.T) {
-	tiergate.Require(t, 0)
-	if wireModule.Name != "webster" {
-		t.Errorf("wireModule.Name = %q; want %q", wireModule.Name, "webster")
-	}
-	if want := "state, locks, rendered prompts and trace logs"; wireModule.StateArtifacts != want {
-		t.Errorf("wireModule.StateArtifacts = %q; want %q", wireModule.StateArtifacts, want)
-	}
-	if want := "the repository it drives"; wireModule.TargetRole != want {
-		t.Errorf("wireModule.TargetRole = %q; want %q", wireModule.TargetRole, want)
-	}
-	if want := "Drive a target"; wireModule.TargetRecourse != want {
-		t.Errorf("wireModule.TargetRecourse = %q; want %q", wireModule.TargetRecourse, want)
-	}
-	if want := "the worktree is already the target"; wireModule.HubTargetSubject != want {
-		t.Errorf("wireModule.HubTargetSubject = %q; want %q", wireModule.HubTargetSubject, want)
-	}
-	if wireModule.Plan == nil {
-		t.Fatal("wireModule.Plan = nil; want a non-nil PlanRules -- webster parses a plan")
-	}
-	base := filepath.Join(t.TempDir(), "anchor")
-	wantPlanDefault := filepath.Join(base, "_lym", "plan")
-	if got := wireModule.Plan.DefaultPlanDir(base); got != wantPlanDefault {
-		t.Errorf("wireModule.Plan.DefaultPlanDir(%q) = %q; want %q", base, got, wantPlanDefault)
-	}
-
-	t.Run("RefuseTargetDirInHubMode", func(t *testing.T) {
-		flag := filepath.Join(t.TempDir(), "elsewhere")
-		err := wireModule.RefuseTargetDirInHubMode(flag)
-		if err == nil {
-			t.Fatal("RefuseTargetDirInHubMode() = nil; want a refusal for a non-empty flag")
-		}
-		want := "webster: --target-dir is not honoured in hub mode: the worktree is already the target, and honouring any other value would strand its artifacts outside fabric's positive-only commit pathspec"
-		if err.Error() != want {
-			t.Errorf("RefuseTargetDirInHubMode() error = %q; want %q", err.Error(), want)
-		}
-		if err := wireModule.RefuseTargetDirInHubMode(""); err != nil {
-			t.Errorf("RefuseTargetDirInHubMode(\"\") = %v; want nil", err)
-		}
-	})
-
-	t.Run("MissingPlanRefusal", func(t *testing.T) {
-		planDir := filepath.Join(t.TempDir(), "plan")
-		recourse := filepath.Join(t.TempDir(), "default-plan")
-		got := wireModule.Plan.MissingPlanRefusal(planDir, recourse)
-		want := fmt.Sprintf("webster: standalone plan directory %s does not exist or contains no plan files -- there is no bootstrap and no empty-plan fallback. Place an authored plan at %s, which is what `run` requires (Master's own in-pane verbs are flagless and resolve that default); --plan-dir points the bracket and read-only verbs at a plan elsewhere, but `run` refuses it", planDir, recourse)
-		if got != want {
-			t.Errorf("MissingPlanRefusal() = %q; want %q", got, want)
-		}
-	})
-
-	// This subtest composes Name, StateArtifacts and TargetRole into a real message
-	// rather than reading them as bare fields: it derives a state directory nested inside the target.
-	t.Run("ResolveStandalone_NestedStateDirRefusalNamesTheDescriptorFields", func(t *testing.T) {
-		target := t.TempDir()
-		t.Setenv("XDG_STATE_HOME", filepath.Join(target, ".local", "state"))
-		t.Setenv("LOCALAPPDATA", filepath.Join(target, "AppData", "Local"))
-
-		stateDir, _, err := standalonestate.Derive(target)
-		if err != nil {
-			t.Fatalf("standalonestate.Derive(%q) = %v; want nil error", target, err)
-		}
-		normalizedTarget := cliwire.NormalizeForContainment(target)
-		normalizedStateDir := cliwire.NormalizeForContainment(stateDir)
-
-		sentinelDir := t.TempDir()
-		logger.SetDurableSinkDir(sentinelDir)
-		t.Cleanup(func() { logger.SetDurableSinkDir("") })
-
-		_, err = wireModule.ResolveStandalone(cliwire.StandaloneRequest{Cwd: target})
-		if err == nil {
-			t.Fatal("ResolveStandalone() error = nil; want a refusal -- the state directory nests under the target")
-		}
-		want := fmt.Sprintf("webster: the derived state directory %s lies inside the standalone target %s: standalone mode keeps its %s strictly outside %s, so the two must be disjoint. The state home is nested under the target -- a repository rooted at your home directory is the usual cause. Point XDG_STATE_HOME (LOCALAPPDATA on Windows) at a directory outside %s and re-run", normalizedStateDir, normalizedTarget, wireModule.StateArtifacts, wireModule.TargetRole, normalizedTarget)
-		if err.Error() != want {
-			t.Errorf("ResolveStandalone() error = %q; want %q", err.Error(), want)
-		}
-	})
 }
 
 // TestWireHub_FrictionDirResolution covers the tolerant friction-directory resolution of wireHub.

@@ -345,6 +345,16 @@
 // so this package imports neither internal/planglyph nor quarry.
 // The CLI layer sets the real index, and a call that reaches a nil Index returns an error naming the missing wiring.
 //
+// # Tests
+//
+// The package's rules are decided in internal/webstercore, whose rows prove each choice.
+// Broad flows over a shared rig hub prove that reads, choices and effects wire together.
+// They run over real git and the real index.
+// The rig is broadrig_test.go, and each flow covers one family: the batch bracket, the verify gate, reset and archive.
+// A new git effect extends its family's flow, never a test of its own.
+// Some record, recover, run-refusal and contract-file tests need a scripted agent.
+// They keep their fixtures until an LLM stand-in exists, and no new test builds on those fixtures.
+//
 // # What webster shares with other loops
 //
 // websterengine imports no other batch-implementation module's plan parser, report schema, or digest contract.

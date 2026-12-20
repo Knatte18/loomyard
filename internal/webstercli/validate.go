@@ -30,6 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/planglyph"
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/loomyard/internal/webstercore"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 	"github.com/spf13/cobra"
 )
@@ -99,30 +100,32 @@ func findingsEnvelope(out io.Writer, msg string, findings []planglyph.Finding, s
 // A nil batcher with a state on disk is a wiring bug, reported as websterengine.ErrNilBatcher.
 // Reading it as "no begun cards" would silently return the whole-plan answer this function exists to avoid.
 func (c *websterCLI) scopedValidate(plan *planparser.Plan, st *websterengine.State) ([]planglyph.Finding, string, error) {
-	if st == nil {
-		if c.batcher != nil {
-			if _, err := c.executionBatches(plan, nil); err != nil {
-				return nil, "", err
-			}
+	if st == nil && c.batcher != nil {
+		if _, err := c.executionBatches(plan, nil); err != nil {
+			return nil, "", err
 		}
-		findings, err := c.geom.Index.Validate(plan, c.geom.WorktreeRoot)
-		return findings, scopeWholePlan, err
-	}
-	if c.batcher == nil {
-		return nil, "", websterengine.ErrNilBatcher
 	}
 
-	batches, err := c.executionBatches(plan, st)
-	if err != nil {
-		return nil, "", err
+	facts := webstercore.ValidateScopeFacts{StateLoaded: st != nil}
+	var begun, forthcoming []planparser.Card
+	if webstercore.ChooseValidateScope(facts) == webstercore.ValidateComputeBatches {
+		if c.batcher == nil {
+			return nil, "", websterengine.ErrNilBatcher
+		}
+		batches, err := c.executionBatches(plan, st)
+		if err != nil {
+			return nil, "", err
+		}
+		begun, forthcoming = websterengine.DispatchScope(batches, st)
+		count := len(begun)
+		facts.Begun = &count
 	}
-	begun, forthcoming := websterengine.DispatchScope(batches, st)
-	if len(begun) == 0 {
-		findings, err := c.geom.Index.Validate(plan, c.geom.WorktreeRoot)
-		return findings, scopeWholePlan, err
+	if webstercore.ChooseValidateScope(facts) == webstercore.ValidatePending {
+		findings, err := planglyph.ValidateDispatch(plan, c.geom.WorktreeRoot, begun, forthcoming)
+		return findings, scopePending, err
 	}
-	findings, err := planglyph.ValidateDispatch(plan, c.geom.WorktreeRoot, begun, forthcoming)
-	return findings, scopePending, err
+	findings, err := c.geom.Index.Validate(plan, c.geom.WorktreeRoot)
+	return findings, scopeWholePlan, err
 }
 
 // batchEntries renders batches as the array that validate's --batches output places under "batches".

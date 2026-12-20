@@ -168,7 +168,7 @@ reaches the host as a gated run, or writes none.
 
 Held by `TestSandboxedRoleGuard` in `internal/fabriccli/roleguard_test.go`,
 `TestHostMerge_StepsActOnTheOwnBranchOnly` in `internal/fabricengine/broadhostmerge_linux_test.go`,
-`TestResetForTent_MovesOnlyTheOwnBranch` in `internal/webstercli/hostreset_test.go`
+`TestResetVerbFlow` in `internal/webstercli/resetflow_test.go`
 and `TestMergeTree_InsideATentLeavesTheStoreUnchanged` in `internal/gitrepo/merge_integration_test.go`.
 
 ## The own records commits

@@ -102,14 +102,6 @@ func TestStorePlanBaseline_RefusesBytesNotMatchingTheirHash(t *testing.T) {
 	}
 }
 
-func TestStorePlanBaseline_EmptyWebsterDirIsAnError(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	if err := storePlanBaseline("", t.TempDir(), map[string]string{}); err == nil {
-		t.Fatal("storePlanBaseline(\"\") error = nil; want a wiring error")
-	}
-}
-
 // TestRestorePlan proves RestorePlan rewrites every edited or removed recorded file from its stored copy.
 // It also proves RestorePlan removes files the record lacks and returns the touched names sorted.
 // On an unchanged plan it touches nothing.

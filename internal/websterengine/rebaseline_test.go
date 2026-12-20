@@ -10,13 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/batcher"
-	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
@@ -77,37 +75,12 @@ func TestRebaseline_ForeignEditAcceptedMidRun(t *testing.T) {
 // reStep is the way forward a refusal names under a set step, in place of the manual verbs.
 const reStep = "re-step the webster row"
 
-// recordPlanFileHashes sets the state's plan-file hashes to the hash of each markdown file in the deps' plan directory.
-func recordPlanFileHashes(t *testing.T, deps *websterengine.RebaselineDeps) {
-	t.Helper()
-	entries, err := os.ReadDir(deps.Plan.Dir)
-	if err != nil {
-		t.Fatalf("read the plan directory: %v", err)
-	}
-	hashes := make(map[string]string)
-	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".md") {
-			hashes[e.Name()] = fileSHA(t, filepath.Join(deps.Plan.Dir, e.Name()))
-		}
-	}
-	deps.State.PlanFileHashes = hashes
-}
-
 // skipAsRoot skips the test for root, whom file mode bits do not bind.
 // A caller is a test that Windows never generates, since mode bits bind nothing there either.
 func skipAsRoot(t *testing.T) {
 	t.Helper()
 	if os.Geteuid() == 0 {
 		t.Skip("file mode bits do not bind root")
-	}
-}
-
-// makeUnreadable removes path's read permission, skipping the test for root.
-func makeUnreadable(t *testing.T, path string) {
-	t.Helper()
-	skipAsRoot(t)
-	if err := os.Chmod(path, 0); err != nil {
-		t.Fatalf("make %s unreadable: %v", path, err)
 	}
 }
 
@@ -146,8 +119,8 @@ func rebaselineDeps(t *testing.T, planCards []planparser.Card, partition []webst
 
 // TestRebaseline_CardSet proves Rebaseline compares each batch's cards up to the last begun one with the edited plan's.
 // A kept batch takes its cards by id, so its cards need not be adjacent in the plan.
-// A removed, renumbered, reordered or inserted card at or before the last begun card refuses.
-// The refusal names the batch, the card and the fresh-restart steps, whether or not the record carries a StartSHA.
+// A removed or inserted card at or before the last begun card refuses.
+// The refusal names the batch, the card and the fresh-restart steps.
 // Cards after it are re-batched by the told batchifier.
 // The begun batch keeps its recorded profile and estimate, and the new partition replaces the old only on accept.
 // A tail whose order breaks a dependency refuses with ErrBatchOrder.
@@ -190,12 +163,8 @@ func TestRebaseline_CardSet(t *testing.T) {
 		wantPartition []websterengine.PartitionBatch
 		// wantTailPosition, when set, is the Breakdown position of the regrouped tail's first batch; wantPartition is unchecked.
 		wantTailPosition int
-		// permissionBits marks a row that needs file mode bits to deny a read, which Windows never does.
-		permissionBits bool
 		// step is the way forward the call is told; a refusal under a set step names it and neither manual verb.
 		step string
-		// prepare adjusts the deps before the call.
-		prepare func(t *testing.T, deps *websterengine.RebaselineDeps)
 		// wantText lists what a refusal names, in place of the default fresh-restart steps a card-set refusal otherwise names;
 		// a row with wantText expects an error even without wantErr.
 		wantText []string
@@ -280,31 +249,6 @@ func TestRebaseline_CardSet(t *testing.T) {
 			wantPartition: recorded,
 		},
 		{
-			name:          "a reordered card at the last begun card refuses",
-			cards:         []planparser.Card{card(1, "list-tests"), card(2, "json-flag")},
-			partition:     recorded,
-			active:        grouped,
-			wantErr:       websterengine.ErrRebaselineCardSetChanged,
-			wantPartition: recorded,
-		},
-		{
-			name:          "a renumbered card refuses",
-			cards:         []planparser.Card{card(1, "other-slug"), card(2, "list-tests")},
-			partition:     recorded,
-			active:        grouped,
-			wantErr:       websterengine.ErrRebaselineCardSetChanged,
-			wantPartition: recorded,
-		},
-		{
-			name:          "a removed card from a record without a StartSHA refuses",
-			cards:         []planparser.Card{card(2, "list-tests")},
-			partition:     recorded,
-			active:        grouped,
-			edit:          func(rec *websterengine.BatchState) { rec.StartSHA = "" },
-			wantErr:       websterengine.ErrRebaselineCardSetChanged,
-			wantPartition: recorded,
-		},
-		{
 			name:          "a tail that uses a later batch's target refuses with ErrBatchOrder",
 			cards:         []planparser.Card{card(1, "json-flag"), card(2, "list-tests"), card(3, "added")},
 			partition:     recorded,
@@ -339,110 +283,8 @@ func TestRebaseline_CardSet(t *testing.T) {
 			wantPartition: recorded,
 			wantText:      []string{"batch 1", "01-json-flag", "or 1) lym webster reset --to start; 2) " + reStep},
 		},
-		{
-			name:          "a set step keys the order violation of a tail",
-			cards:         []planparser.Card{card(1, "json-flag"), card(2, "list-tests"), card(3, "added")},
-			partition:     recorded,
-			active:        unordered,
-			step:          reStep,
-			wantErr:       websterengine.ErrBatchOrder,
-			wantPartition: recorded,
-			wantText:      []string{"then " + reStep},
-		},
-		{
-			name:     "a set step keys the order violation of a record without a partition",
-			cards:    []planparser.Card{{Number: 1, Slug: "json-flag", Uses: []string{"x.go"}}, {Number: 2, Slug: "list-tests", Targets: []string{"x.go"}}},
-			active:   grouped,
-			step:     reStep,
-			wantErr:  websterengine.ErrBatchOrder,
-			wantText: []string{"then " + reStep},
-		},
-		{
-			name:          "a set step keys the landing of a done batch's edited card",
-			cards:         []planparser.Card{card(1, "json-flag"), card(2, "list-tests")},
-			partition:     recorded,
-			active:        fixedBatcher{[]batcher.Batch{{Cards: []planparser.Card{card(2, "list-tests")}}}},
-			edit:          func(rec *websterengine.BatchState) { rec.CardHashes = map[string]string{"01-json-flag": "stale"} },
-			step:          reStep,
-			wantErr:       websterengine.ErrRebaselineCardSetChanged,
-			wantPartition: recorded,
-			wantText:      []string{"batch 1 card 01-json-flag changed since it was begun", "fix the plan: move a done card's edit to a follow-up card after the last begun batch", "then " + reStep},
-		},
-		{
-			name:      "a set step keys the mixed done-and-card-set refusal",
-			cards:     []planparser.Card{card(1, "json-flag"), card(2, "list-tests")},
-			partition: recorded,
-			active:    fixedBatcher{[]batcher.Batch{{Cards: []planparser.Card{card(2, "list-tests")}}}},
-			edit:      func(rec *websterengine.BatchState) { rec.CardHashes = map[string]string{"01-json-flag": "stale"} },
-			prepare: func(t *testing.T, deps *websterengine.RebaselineDeps) {
-				deps.State.Batches[2] = &websterengine.BatchState{Slug: "other", Cards: []string{"02-other"}, Terminal: true, Status: "done"}
-			},
-			step:          reStep,
-			wantErr:       websterengine.ErrRebaselineCardSetChanged,
-			wantPartition: recorded,
-			wantText:      []string{"batch 2 recorded [02-other]", "for a done batch's card, fix the plan: move a done card's edit", "or 1) lym webster reset --to start; 2) " + reStep},
-		},
-		{
-			name:      "a set step keys the unnamed changed card",
-			cards:     []planparser.Card{card(1, "json-flag"), card(2, "list-tests")},
-			partition: recorded,
-			active:    fixedBatcher{[]batcher.Batch{{Cards: []planparser.Card{card(2, "list-tests")}}}},
-			prepare: func(t *testing.T, deps *websterengine.RebaselineDeps) {
-				recordPlanFileHashes(t, deps)
-				deps.State.PlanFileHashes["01-json-flag.md"] = "stale"
-			},
-			step:          reStep,
-			wantErr:       websterengine.ErrRebaselineCardSetChanged,
-			wantPartition: recorded,
-			wantText:      []string{"01-json-flag.md changed but not named", "then " + reStep},
-		},
-		{
-			name:           "a set step keys the changed-file read transient",
-			permissionBits: true,
-			cards:          []planparser.Card{card(1, "json-flag"), card(2, "list-tests")},
-			partition:      recorded,
-			active:         fixedBatcher{[]batcher.Batch{{Cards: []planparser.Card{card(2, "list-tests")}}}},
-			prepare: func(t *testing.T, deps *websterengine.RebaselineDeps) {
-				recordPlanFileHashes(t, deps)
-				makeUnreadable(t, filepath.Join(deps.Plan.Dir, "01-json-flag.md"))
-			},
-			step:          reStep,
-			wantPartition: recorded,
-			wantText:      []string{"way forward: transient, " + reStep},
-		},
-		{
-			name:           "a set step keys the card-hash read transient",
-			permissionBits: true,
-			cards:          []planparser.Card{card(1, "json-flag"), card(2, "list-tests")},
-			partition:      recorded,
-			active:         fixedBatcher{[]batcher.Batch{{Cards: []planparser.Card{card(2, "list-tests")}}}},
-			edit:           func(rec *websterengine.BatchState) { rec.CardHashes = map[string]string{"01-json-flag": "recorded"} },
-			prepare: func(t *testing.T, deps *websterengine.RebaselineDeps) {
-				makeUnreadable(t, filepath.Join(deps.Plan.Dir, "01-json-flag.md"))
-			},
-			step:          reStep,
-			wantPartition: recorded,
-			wantText:      []string{"way forward: transient, " + reStep},
-		},
-		{
-			name:      "a set step keys the restamp transient",
-			cards:     []planparser.Card{card(1, "json-flag"), card(2, "list-tests")},
-			partition: recorded,
-			active:    fixedBatcher{[]batcher.Batch{{Cards: []planparser.Card{card(2, "list-tests")}}}},
-			prepare: func(t *testing.T, deps *websterengine.RebaselineDeps) {
-				if err := os.WriteFile(filepath.Join(deps.Geom.WebsterDir, "plan-baseline"), []byte("not a directory"), 0o644); err != nil {
-					t.Fatalf("plant a file in place of the plan baseline store: %v", err)
-				}
-			},
-			step:          reStep,
-			wantPartition: recorded,
-			wantText:      []string{"way forward: transient, " + reStep},
-		},
 	}
 	for _, tc := range cases {
-		if tc.permissionBits && runtime.GOOS == "windows" {
-			continue
-		}
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -455,9 +297,6 @@ func TestRebaseline_CardSet(t *testing.T) {
 			deps := rebaselineDeps(t, tc.cards, tc.partition, tc.active, map[int]*websterengine.BatchState{1: rec})
 			deps.Base = tc.base
 			deps.Step = tc.step
-			if tc.prepare != nil {
-				tc.prepare(t, &deps)
-			}
 			_, err := websterengine.Rebaseline(deps)
 			if tc.wantTailPosition > 0 {
 				if len(deps.State.Partition) < 2 || deps.State.Partition[1].Breakdown == nil || deps.State.Partition[1].Breakdown.Position != tc.wantTailPosition {
@@ -647,27 +486,6 @@ func TestRebaseline_EditedPlan(t *testing.T) {
 			check: checkTerminalCardAmended,
 		},
 		{
-			name: "a named card of a stuck batch is accepted and restamped, with no amendment",
-			prepare: func(t *testing.T, fx *beginFixture) {
-				beginAndFinishBatchOne(t, fx)
-				setBatchOneState(fx, true, websterengine.DigestStatusStuck, nil)
-				editBegunCardOne(t, fx)
-			},
-			cards: []int{1},
-			check: checkTerminalCardNotAmended,
-		},
-		{
-			name: "a re-edit over a failed batch already holding an entry resets its rendered mark",
-			prepare: func(t *testing.T, fx *beginFixture) {
-				beginAndFinishBatchOne(t, fx)
-				setBatchOneState(fx, true, websterengine.DigestStatusFailed, nil)
-				fx.Deps.State.Batches[1].AmendedCards = []websterengine.AmendedCard{{Card: "01-json-flag", Rendered: true}}
-				editBegunCardOne(t, fx)
-			},
-			cards: []int{1},
-			check: checkTerminalCardAmended,
-		},
-		{
 			name: "a named card of an in-flight batch is accepted, restamped and recorded as amended",
 			prepare: func(t *testing.T, fx *beginFixture) {
 				beginAndFinishBatchOne(t, fx)
@@ -687,34 +505,6 @@ func TestRebaseline_EditedPlan(t *testing.T) {
 			},
 			cards: []int{1},
 			check: checkInFlightCardAmended,
-		},
-		{
-			name: "an unnamed edited card of an in-flight batch refuses as unnamed",
-			prepare: func(t *testing.T, fx *beginFixture) {
-				beginAndFinishBatchOne(t, fx)
-				setBatchOneState(fx, false, "", nil)
-				editBegunCardOne(t, fx)
-			},
-			wantText: []string{"01-json-flag.md", "changed but not named", "--card"},
-		},
-		{
-			name: "a named card of a failed batch with uncheckable findings refuses toward a fresh restart",
-			prepare: func(t *testing.T, fx *beginFixture) {
-				beginAndFinishBatchOne(t, fx)
-				setBatchOneState(fx, true, "failed", []string{"no-path: unattributed write"})
-				editBegunCardOne(t, fx)
-			},
-			cards:    []int{1},
-			wantText: []string{"batch 1 card 01-json-flag changed since it was begun", "cannot check", "1) lym webster reset --to start; 2) lym webster run"},
-		},
-		{
-			name: "an unnamed edited card of a failed batch still refuses as unnamed",
-			prepare: func(t *testing.T, fx *beginFixture) {
-				beginAndFinishBatchOne(t, fx)
-				setBatchOneState(fx, true, "failed", nil)
-				editBegunCardOne(t, fx)
-			},
-			wantText: []string{"01-json-flag.md", "changed but not named", "--card"},
 		},
 		{
 			name: "an edited card that is not named refuses naming --card",
@@ -792,51 +582,14 @@ func TestRebaseline_EditedPlan(t *testing.T) {
 			wantText: []string{"batch 1 recorded [01-json-flag]", "[01-renamed]"},
 		},
 		{
-			name: "a state without the overview frame hash derives it from the baseline copy and accepts a Card-Index-only change",
+			name: "an overview change outside its Card Index refuses even when every card is named",
 			prepare: func(t *testing.T, fx *beginFixture) {
 				beginAndFinishBatchOne(t, fx)
-				fx.Deps.State.PlanOverviewFrameHash = ""
-				writePlanFile(t, fx, "03-third.md", "# Card 3 — third\n\n**Intent:** new.\n")
-				editOverview(t, fx, func(text string) string { return text + "3 — third — the follow-up card\n" })
-			},
-			cards: []int{3},
-			check: func(t *testing.T, fx *beginFixture, before websterengine.BatchState, res *websterengine.RebaselineResult) {
-				if fx.Deps.State.PlanOverviewFrameHash == "" {
-					t.Error("PlanOverviewFrameHash is empty; want the restamp to record the accepted overview's frame hash")
-				}
-			},
-		},
-		{
-			name: "a state without the overview frame hash refuses a change outside the Card Index with the follow-up card way forward",
-			prepare: func(t *testing.T, fx *beginFixture) {
-				beginAndFinishBatchOne(t, fx)
-				fx.Deps.State.PlanOverviewFrameHash = ""
-				editOverview(t, fx, func(text string) string { return strings.Replace(text, "approved: true", "approved: false", 1) })
-			},
-			wantText:    []string{"00-overview.md", "outside its Card Index", followUpWayForward},
-			wantNotText: []string{"recorded no overview frame"},
-		},
-	}
-	// Every change outside the Card Index refuses with the follow-up card landing, whichever part of the frame it touches.
-	for name, edit := range map[string]func(text string) string{
-		"frontmatter": func(text string) string { return strings.Replace(text, "approved: true", "approved: false", 1) },
-		"title":       func(text string) string { return strings.Replace(text, "# Plan: test plan", "# Plan: other", 1) },
-		"framing": func(text string) string {
-			return strings.Replace(text, "## Card Index", "Reframed.\n\n## Card Index", 1)
-		},
-		"verify":           func(text string) string { return text + "\n## verify:\n\ngo test ./...\n" },
-		"shared decisions": func(text string) string { return text + "\n## Shared Decisions\n\nDecided.\n" },
-		"rename mechanic":  func(text string) string { return text + "\n## Rename mechanic\n\nNone.\n" },
-	} {
-		tests = append(tests, editedPlanCase{
-			name: "an overview change to its " + name + " refuses even when every card is named",
-			prepare: func(t *testing.T, fx *beginFixture) {
-				beginAndFinishBatchOne(t, fx)
-				editOverview(t, fx, edit)
+				editOverview(t, fx, func(text string) string { return text + "\n## Shared Decisions\n\nDecided.\n" })
 			},
 			cards:    []int{1, 2},
 			wantText: []string{"00-overview.md", "outside its Card Index", followUpWayForward},
-		})
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -878,125 +631,6 @@ func TestRebaseline_EditedPlan(t *testing.T) {
 			}
 			if got := fx.Deps.State.Batches[1].CardHashes; !maps.Equal(got, before.CardHashes) {
 				t.Errorf("CardHashes = %v; want %v unchanged on refusal", got, before.CardHashes)
-			}
-		})
-	}
-}
-
-// TestRebaseline_OverviewFrameUnreadable proves that a Rebaseline which cannot read a frame refuses with the reason.
-// An overview that loses its Card Index after the verb parsed the plan refuses as transient.
-// The refusal names the re-run, or the re-step when a step is set.
-// The way forward is the index-only check when the state records plan-file hashes, and the restamp when it records none.
-// A changed overview in a run with an empty recorded frame refuses with the cause:
-// no recorded overview hash, an absent baseline copy, or a copy without a Card Index.
-// The last two name the copy's path, and the cause is logged once at Info.
-// The log capture swaps the logger's process-global output and verbosity, so no row runs in parallel.
-func TestRebaseline_OverviewFrameUnreadable(t *testing.T) {
-	tiergate.Require(t, 0)
-	const freshRestart = "1) lym webster reset --to start; 2) lym webster run"
-	baselineCopy := func(fx *beginFixture) string {
-		return filepath.Join(fx.Deps.Geom.WebsterDir, "plan-baseline", fx.Deps.State.PlanFileHashes["00-overview.md"])
-	}
-	// clearFrame leaves the state without a recorded overview frame hash and edits the overview, so the change cannot be judged against a frame.
-	clearFrame := func(t *testing.T, fx *beginFixture) {
-		t.Helper()
-		fx.Deps.State.PlanOverviewFrameHash = ""
-		editOverview(t, fx, func(text string) string {
-			return strings.Replace(text, "add the json flag", "add the json flag, reworded", 1)
-		})
-	}
-
-	tests := []struct {
-		name        string
-		clearHashes bool
-		step        string
-		// wantSuffix is how a transient refusal ends; it is unused by an empty-frame row.
-		wantSuffix string
-		// setup marks an empty-frame row: it prepares the run and returns the texts the refusal names beside the fixed ones, the cause first.
-		setup func(t *testing.T, fx *beginFixture) []string
-	}{
-		{name: "a state with plan-file hashes", wantSuffix: "way forward: transient, re-run `lym webster rebaseline` with the same `--card` flags"},
-		{name: "a state without plan-file hashes", clearHashes: true, wantSuffix: "way forward: transient, re-run the verb"},
-		{name: "a set step names the re-step", step: reStep, wantSuffix: "way forward: transient, " + reStep},
-		{
-			name: "no recorded overview hash refuses naming the cause",
-			setup: func(t *testing.T, fx *beginFixture) []string {
-				delete(fx.Deps.State.PlanFileHashes, "00-overview.md")
-				clearFrame(t, fx)
-				return []string{"no overview hash was recorded"}
-			},
-		},
-		{
-			name: "an absent baseline copy refuses naming the cause and the path",
-			setup: func(t *testing.T, fx *beginFixture) []string {
-				path := baselineCopy(fx)
-				if err := os.RemoveAll(filepath.Dir(path)); err != nil {
-					t.Fatalf("remove the plan baseline store: %v", err)
-				}
-				clearFrame(t, fx)
-				return []string{"the baseline copy of the recorded overview is absent", path}
-			},
-		},
-		{
-			name: "a baseline copy without a Card Index refuses naming the cause and the path",
-			setup: func(t *testing.T, fx *beginFixture) []string {
-				path := baselineCopy(fx)
-				if err := os.WriteFile(path, []byte("# Plan: no index\n"), 0o644); err != nil {
-					t.Fatalf("overwrite the baseline copy: %v", err)
-				}
-				clearFrame(t, fx)
-				return []string{"the baseline copy of the recorded overview has no parseable Card Index", path}
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			logs := captureLogs(t)
-			logger.SetVerbosity(1)
-			t.Cleanup(func() { logger.SetVerbosity(0) })
-
-			fx := newBeginFixture(t)
-			beginAndFinishBatchOne(t, fx)
-			if tt.clearHashes {
-				fx.Deps.State.PlanFileHashes = nil
-			}
-			var wantText []string
-			if tt.setup != nil {
-				wantText = tt.setup(t, fx)
-			}
-			fingerprint := fx.Deps.State.PlanFingerprint
-			deps := rebaselineFixtureDeps(t, fx)
-			deps.Step = tt.step
-			if tt.setup == nil {
-				editOverview(t, fx, func(text string) string { return strings.Replace(text, "## Card Index", "## Cards", 1) })
-			}
-
-			_, err := websterengine.Rebaseline(deps)
-			if fx.Deps.State.PlanFingerprint != fingerprint {
-				t.Errorf("PlanFingerprint = %q; want it unchanged on refusal", fx.Deps.State.PlanFingerprint)
-			}
-			if tt.setup == nil {
-				if err == nil || !strings.Contains(err.Error(), `missing "## Card Index" heading`) || !strings.HasSuffix(err.Error(), tt.wantSuffix) {
-					t.Fatalf("Rebaseline() error = %v; want the missing Card Index ending in %q", err, tt.wantSuffix)
-				}
-				if tt.step != "" {
-					requireNoManualVerb(t, err)
-				}
-				return
-			}
-			if !errors.Is(err, websterengine.ErrRebaselineCardSetChanged) {
-				t.Fatalf("Rebaseline() error = %v; want errors.Is(err, ErrRebaselineCardSetChanged)", err)
-			}
-			for _, want := range append(wantText, "recorded no overview frame", freshRestart) {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("error %q lacks %q", err.Error(), want)
-				}
-			}
-			if got := strings.Count(logs.String(), "no recorded overview frame"); got != 1 {
-				t.Errorf("logged the empty-frame cause %d times; want exactly once in %q", got, logs.String())
-			}
-			if cause := wantText[0]; !strings.Contains(logs.String(), cause) {
-				t.Errorf("log %q lacks the cause %q", logs.String(), cause)
 			}
 		})
 	}

@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/verifytree"
+	"github.com/Knatte18/loomyard/internal/webstercore"
 )
 
 // verifyGateName names the gate entry Run adds to Master's spec; a `deps.Gate` entry may not carry this name.
@@ -328,36 +329,54 @@ func setPreFixHead(geom Geometry, head string) error {
 // A head with another merge above it would fail every later run's gate on that merge.
 func earlierPreFixHead(geom Geometry, parentBranch ParentBranchFunc) (string, error) {
 	st, err := LoadState(geom.WebsterDir, geom.ScratchDir)
-	if err != nil || st == nil || st.PreFixHead == "" {
+	if err != nil || st == nil {
 		return "", err
 	}
 	git := geom.git()
-	if !git.SHAExists(geom.WorktreeRoot, st.PreFixHead) {
-		return "", nil
-	}
-	head, err := git.HeadSHA(geom.WorktreeRoot)
-	if err != nil {
-		return "", err
-	}
-	onHead, err := git.IsAncestor(geom.WorktreeRoot, st.PreFixHead, head)
-	if err != nil || !onHead {
-		return "", err
-	}
-	bases, err := runplan.RunEvidenceBases(geom.runPlan(), &st.State)
-	if err != nil || len(bases.Missing) > 0 {
-		return "", err
-	}
-	if bases.Last != "" {
-		aboveBatches, err := git.IsAncestor(geom.WorktreeRoot, bases.Last, st.PreFixHead)
-		if err != nil || !aboveBatches {
-			return "", err
+	facts := webstercore.EarlierPreFixFacts{Recorded: st.PreFixHead != ""}
+	lastBatchHead := ""
+	for {
+		switch webstercore.StepEarlierPreFix(facts) {
+		case webstercore.EarlierReadExists:
+			exists := git.SHAExists(geom.WorktreeRoot, st.PreFixHead)
+			facts.Exists = &exists
+		case webstercore.EarlierReadOnHead:
+			head, err := git.HeadSHA(geom.WorktreeRoot)
+			if err != nil {
+				return "", err
+			}
+			onHead, err := git.IsAncestor(geom.WorktreeRoot, st.PreFixHead, head)
+			if err != nil {
+				return "", err
+			}
+			facts.OnHead = &onHead
+		case webstercore.EarlierReadBatchBases:
+			bases, err := runplan.RunEvidenceBases(geom.runPlan(), &st.State)
+			if err != nil {
+				return "", err
+			}
+			missing := len(bases.Missing) > 0
+			lastBatchHead = bases.Last
+			facts.Missing, facts.HasLastBatch = &missing, lastBatchHead != ""
+		case webstercore.EarlierReadAboveLastBatch:
+			above, err := git.IsAncestor(geom.WorktreeRoot, lastBatchHead, st.PreFixHead)
+			if err != nil {
+				return "", err
+			}
+			facts.AboveLastBatch = &above
+		case webstercore.EarlierReadRejection:
+			commit, _, err := fixCommitRejection(geom.WorktreeRoot, st.PreFixHead, parentBranch)
+			if err != nil {
+				return "", err
+			}
+			rejected := commit != ""
+			facts.Rejected = &rejected
+		case webstercore.EarlierTakeOver:
+			return st.PreFixHead, nil
+		case webstercore.EarlierStartWithNone:
+			return "", nil
 		}
 	}
-	rejected, _, err := fixCommitRejection(geom.WorktreeRoot, st.PreFixHead, parentBranch)
-	if err != nil || rejected != "" {
-		return "", err
-	}
-	return st.PreFixHead, nil
 }
 
 // recordGatePass clears state.json's PreFixHead.
@@ -366,22 +385,30 @@ func earlierPreFixHead(geom Geometry, parentBranch ParentBranchFunc) (string, er
 func recordGatePass(geom Geometry, parentBranch ParentBranchFunc, fixedBase, fixedHead string) error {
 	var walkErr error
 	err := mutateGateState(geom, func(st *State) bool {
-		changed := st.PreFixHead != ""
-		st.PreFixHead = ""
-		if fixedHead != "" && st.FixedHead != fixedHead {
+		facts := webstercore.GatePassFacts{
+			RecordedPreFixHead: st.PreFixHead,
+			RecordedFixedHead:  st.FixedHead,
+			RecordedFixedBase:  st.FixedBase,
+			FixedBase:          fixedBase,
+			FixedHead:          fixedHead,
+		}
+		record := webstercore.RecordGatePass(facts)
+		if record.WalkDue {
 			_, err := walkParentMerges(geom.git(), geom.WorktreeRoot, st.FixedHead, fixedBase, "verify gate: earlier fixed head", parentBranch, headRefusal{})
 			var mismatch headMismatchError
 			switch {
 			case errors.As(err, &mismatch):
-				st.FixedBase = fixedBase
+				facts.Walk = webstercore.GatePassWalkMismatch
 			case err != nil:
 				walkErr = err
-				return false
+				facts.Walk = webstercore.GatePassWalkFailed
+			default:
+				facts.Walk = webstercore.GatePassWalkClean
 			}
-			st.FixedHead = fixedHead
-			changed = true
+			record = webstercore.RecordGatePass(facts)
 		}
-		return changed
+		st.PreFixHead, st.FixedBase, st.FixedHead = "", record.FixedBase, record.FixedHead
+		return record.Changed
 	})
 	return errors.Join(walkErr, err)
 }
@@ -438,10 +465,7 @@ func newVerifyGate(reportsDir string, attempts int, notes *VerifyGateNotes, fixP
 		if err != nil {
 			return shuttleengine.GateResult{}, err
 		}
-		// A failure that reaches attempts goes to the cold fixer.
-		// So does one after a fixer that added no commit above the pre-fix head.
-		// Once a failure goes cold, every later one does.
-		cold = cold || failures >= attempts || (failures > 1 && len(fixCommits) == lastFixCommits)
+		cold = webstercore.RouteFailure(cold, failures, attempts, len(fixCommits), lastFixCommits)
 		lastFixCommits = len(fixCommits)
 		report.Fixer = FixerFork
 		if cold {
@@ -477,9 +501,7 @@ func newVerifyGate(reportsDir string, attempts int, notes *VerifyGateNotes, fixP
 			if err != nil {
 				return shuttleengine.GateResult{}, err
 			}
-			if head != preFix {
-				fixedHead = head
-			}
+			fixedHead = webstercore.FixedHeadOnPass(preFix, head)
 		}
 		if err := s.recordPass(preFix, fixedHead); err != nil {
 			return shuttleengine.GateResult{}, err
@@ -536,50 +558,121 @@ func newVerifyGate(reportsDir string, attempts int, notes *VerifyGateNotes, fixP
 		return shuttleengine.GateResult{Passed: false, Terminal: true, Findings: findings}
 	}
 
-	return func() (shuttleengine.GateResult, error) {
-		attempt++
-		command = ""
-
+	// arrive makes the reads due before a verify.
+	// It returns the arrival's result when the gate ends without verifying, and nil when the verify is due.
+	arrive := func() (*shuttleengine.GateResult, error) {
 		outcome, err := s.outcome()
 		if err != nil {
 			// An unreadable outcome file is mapMasterDone's to report, not a verify failure to spend an attempt on.
 			logger.Warn("websterengine: verify gate could not read outcome.yaml, passing without verifying", "cause", err)
-			return shuttleengine.GateResult{Passed: true}, nil
 		}
-		if outcome != outcomeDone {
-			return shuttleengine.GateResult{Passed: true}, nil
-		}
-
-		if !readEarlier {
-			earlier, err := s.earlierPreFix()
-			if err != nil {
-				return shuttleengine.GateResult{}, err
+		facts := webstercore.VerifyArrivalFacts{Done: err == nil && outcome == outcomeDone, EarlierRead: readEarlier}
+		rejectReason := ""
+		for {
+			facts.PreFixHead = preFix
+			switch webstercore.StepVerifyArrival(facts) {
+			case webstercore.ArrivalPassUnverified:
+				return &shuttleengine.GateResult{Passed: true}, nil
+			case webstercore.ArrivalReadEarlierPreFix:
+				earlier, err := s.earlierPreFix()
+				if err != nil {
+					return nil, err
+				}
+				preFix, readEarlier = earlier, true
+				facts.EarlierRead = true
+			case webstercore.ArrivalReadDirtyPaths:
+				dirty, err := s.dirty()
+				if err != nil {
+					return nil, err
+				}
+				facts.Dirty, facts.DirtyRead = dirty, true
+			case webstercore.ArrivalFailDirtyPaths:
+				result, err := fail(VerifyGateReport{Dirty: facts.Dirty})
+				return &result, err
+			case webstercore.ArrivalReadRejection:
+				commit, reason, err := s.fixRejection(preFix)
+				if err != nil {
+					return nil, err
+				}
+				facts.Rejected, rejectReason = &commit, reason
+			case webstercore.ArrivalFailRejectedCommit:
+				findings := fmt.Sprintf("Commit %s, made above the pre-fix head %s, is neither a non-merge commit nor a clean merge of the parent branch: %s.", *facts.Rejected, preFix, rejectReason)
+				return &shuttleengine.GateResult{Passed: false, Terminal: true, Findings: findings}, nil
+			case webstercore.ArrivalRunVerify:
+				if preFix != "" {
+					entries, err := s.commitLog(preFix)
+					if err != nil {
+						return nil, err
+					}
+					notes.addCommits(entries)
+				}
+				return nil, nil
 			}
-			preFix, readEarlier = earlier, true
 		}
+	}
 
-		dirty, err := s.dirty()
+	// judgedRun is one verify run's result with the choice over it.
+	// output and hang are set only when the choice needed the run's log.
+	type judgedRun struct {
+		res    verifytree.Result
+		choice webstercore.VerifyRunChoice
+		output string
+		hang   verifyHang
+	}
+
+	// judge chooses over res, reading its log only when the choice asks for it.
+	judge := func(res verifytree.Result, rerun, firstBudget bool) (judgedRun, error) {
+		run := judgedRun{res: res}
+		facts := webstercore.VerifyRunFacts{
+			Passed:     res.Status == verifytree.StatusPassed,
+			Skipped:    res.Status == verifytree.StatusSkipped,
+			Dirty:      res.Status == verifytree.StatusDirty,
+			TimedOut:   res.TimedOut,
+			Unjudged:   res.Unjudged(),
+			BudgetOnly: res.BudgetOnly(),
+		}
+		run.choice = webstercore.ChooseAfterVerifyRun(facts, rerun, firstBudget)
+		if run.choice != webstercore.RunReadLog {
+			return run, nil
+		}
+		output, err := readOutput(res)
+		if err != nil {
+			return judgedRun{}, err
+		}
+		hang, hung := classifyHang(res, output)
+		facts.Hung = &hung
+		run.output, run.hang = output, hang
+		run.choice = webstercore.ChooseAfterVerifyRun(facts, rerun, firstBudget)
+		return run, nil
+	}
+
+	// failRun fails the gate for a run whose choice names what failed it.
+	failRun := func(run judgedRun) (shuttleengine.GateResult, error) {
+		switch run.choice {
+		case webstercore.RunFailDirty:
+			return fail(VerifyGateReport{Dirty: run.res.Dirty})
+		case webstercore.RunFailTimedOut:
+			return failTimedOut(run.res)
+		case webstercore.RunFailUnjudged:
+			return failUnjudged(run.res), nil
+		case webstercore.RunFailBudget:
+			return failBudget(run.res), nil
+		case webstercore.RunFailHung:
+			return failHung(run.res, run.output, run.hang)
+		}
+		return shuttleengine.GateResult{}, fmt.Errorf("websterengine: verify gate: no failure for run choice %d", run.choice)
+	}
+
+	return func() (shuttleengine.GateResult, error) {
+		attempt++
+		command = ""
+
+		ended, err := arrive()
 		if err != nil {
 			return shuttleengine.GateResult{}, err
 		}
-		if len(dirty) > 0 {
-			return fail(VerifyGateReport{Dirty: dirty})
-		}
-
-		if preFix != "" {
-			commit, reason, err := s.fixRejection(preFix)
-			if err != nil {
-				return shuttleengine.GateResult{}, err
-			}
-			if commit != "" {
-				findings := fmt.Sprintf("Commit %s, made above the pre-fix head %s, is neither a non-merge commit nor a clean merge of the parent branch: %s.", commit, preFix, reason)
-				return shuttleengine.GateResult{Passed: false, Terminal: true, Findings: findings}, nil
-			}
-			entries, err := s.commitLog(preFix)
-			if err != nil {
-				return shuttleengine.GateResult{}, err
-			}
-			notes.addCommits(entries)
+		if ended != nil {
+			return *ended, nil
 		}
 
 		command, err = s.verifyCommand()
@@ -592,37 +685,30 @@ func newVerifyGate(reportsDir string, attempts int, notes *VerifyGateNotes, fixP
 		if err != nil {
 			return shuttleengine.GateResult{}, fmt.Errorf("websterengine: verify gate: %w", err)
 		}
-		switch res.Status {
-		case verifytree.StatusPassed, verifytree.StatusSkipped:
-			return pass()
-		case verifytree.StatusDirty:
-			return fail(VerifyGateReport{Dirty: res.Dirty})
-		}
-		if res.TimedOut {
-			return failTimedOut(res)
-		}
-		if res.Unjudged() {
-			return failUnjudged(res), nil
-		}
-		if res.BudgetOnly() {
-			return failBudget(res), nil
-		}
-
-		firstOutput, err := readOutput(res)
+		run, err := judge(res, false, false)
 		if err != nil {
 			return shuttleengine.GateResult{}, err
 		}
-		if hang, hung := classifyHang(res, firstOutput); hung {
-			return failHung(res, firstOutput, hang)
+		switch run.choice {
+		case webstercore.RunPass:
+			return pass()
+		case webstercore.RunRerun:
+		default:
+			return failRun(run)
 		}
-		first := runplan.ParseVerifyRun(firstOutput, false)
+
+		first := runplan.ParseVerifyRun(run.output, false)
 		firstRes := res
 		res, err = s.verify(site, command)
 		if err != nil {
 			return shuttleengine.GateResult{}, fmt.Errorf("websterengine: verify gate: %w", err)
 		}
-		switch res.Status {
-		case verifytree.StatusPassed, verifytree.StatusSkipped:
+		rerun, err := judge(res, true, firstRes.BudgetFindings != "")
+		if err != nil {
+			return shuttleengine.GateResult{}, err
+		}
+		switch rerun.choice {
+		case webstercore.RunFlakyPass, webstercore.RunFailFirstBudget:
 			notes.addFlaky(first, firstRes.Log)
 			ids, commandLogs := splitFlaky(notes.flakyFailures())
 			if len(ids) > 0 {
@@ -631,37 +717,22 @@ func newVerifyGate(reportsDir string, attempts int, notes *VerifyGateNotes, fixP
 			if len(commandLogs) > 0 {
 				logger.Warn("websterengine: verify command failure passed on rerun", "verify_command_failed", strings.Join(commandLogs, ", "))
 			}
-			if firstRes.BudgetFindings != "" {
+			if rerun.choice == webstercore.RunFailFirstBudget {
 				if err := s.dropPass(command); err != nil {
 					return shuttleengine.GateResult{}, fmt.Errorf("websterengine: verify gate: drop the rerun's pass: %w", err)
 				}
 				return failBudget(firstRes.CarriedBudget()), nil
 			}
 			return pass()
-		case verifytree.StatusDirty:
-			return fail(VerifyGateReport{Dirty: res.Dirty})
+		case webstercore.RunFail:
+		default:
+			return failRun(rerun)
 		}
-		if res.TimedOut {
-			return failTimedOut(res)
-		}
-		if res.Unjudged() {
-			return failUnjudged(res), nil
-		}
-		if res.BudgetOnly() {
-			return failBudget(res), nil
-		}
-		rerunOutput, err := readOutput(res)
-		if err != nil {
-			return shuttleengine.GateResult{}, err
-		}
-		if hang, hung := classifyHang(res, rerunOutput); hung {
-			return failHung(res, rerunOutput, hang)
-		}
-		report := VerifyGateReport{Failures: runplan.ParseVerifyRun(rerunOutput, false), LogPath: res.Log, ExitCode: res.ExitCode}
+		report := VerifyGateReport{Failures: runplan.ParseVerifyRun(rerun.output, false), LogPath: res.Log, ExitCode: res.ExitCode}
 		if len(report.Failures) == 1 && report.Failures[0].Kind == FailureKindOpaque {
 			// A failure that names no test, such as a build error or the gate tool's own error, is shown by its output alone.
 			report.Failures = nil
-			report.LogTail = runplan.LogTail(rerunOutput)
+			report.LogTail = runplan.LogTail(rerun.output)
 		}
 		return fail(report)
 	}

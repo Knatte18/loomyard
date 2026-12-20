@@ -50,8 +50,8 @@ var fileLengthRatchet = map[string]int{
 	"internal/shuttleengine/run.go":           1852,
 	"internal/shuttleengine/send.go":          1037,
 	"internal/shuttleengine/wait.go":          2127,
-	"internal/websterengine/recoverbatch.go":  1037,
-	"internal/websterengine/runlevel.go":      1465,
+	"internal/websterengine/recoverbatch.go":  1036,
+	"internal/websterengine/runlevel.go":      1458,
 }
 
 // fileLengthMinFiles is the vacuous-scan floor for the production Go files the guard counts.

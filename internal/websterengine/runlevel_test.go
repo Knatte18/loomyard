@@ -1,4 +1,4 @@
-// runlevel_test.go exercises Run end to end as a Tier 1 test, over a real plan directory and identity batcher.
+// runlevel_test.go exercises Run end to end, over a real plan directory and identity batcher.
 // The Master spawn is a scripted fake whose Wait writes outcome.yaml and summary.md before it returns.
 // Helpers are package-local;
 // seedPlanDir, mustFingerprint and writeWorktreeFile live in hub_helper_test.go and gitfake_test.go.
@@ -91,30 +91,6 @@ func addCardUses(t *testing.T, planDir string, cardNumber int, ref string) {
 	newBody := body[:idx] + usesBlock + body[idx:]
 	if err := os.WriteFile(path, []byte(newBody), 0o644); err != nil {
 		t.Fatalf("write card fixture with Uses: %v", err)
-	}
-}
-
-// addCardCreateTarget adds target as an extra bullet under the "**Create:**" group of an already-seeded card file.
-// It goes ahead of the path target seedRunPlanDir writes into every card,
-// so a test can add a glyph-shaped Create target beside the plain-path one without disturbing it.
-func addCardCreateTarget(t *testing.T, planDir string, cardNumber int, target string) {
-	t.Helper()
-	slug := fmt.Sprintf("batch%d", cardNumber)
-	path := filepath.Join(planDir, fmt.Sprintf("%02d-%s.md", cardNumber, slug))
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read card fixture %s: %v", path, err)
-	}
-	const marker = "**Create:**\n"
-	body := string(data)
-	idx := strings.Index(body, marker)
-	if idx == -1 {
-		t.Fatalf("card fixture %s carries no **Create:** marker to splice an extra target under", path)
-	}
-	insertAt := idx + len(marker)
-	newBody := body[:insertAt] + fmt.Sprintf("- `%s`\n", target) + body[insertAt:]
-	if err := os.WriteFile(path, []byte(newBody), 0o644); err != nil {
-		t.Fatalf("write card fixture with an extra Create target: %v", err)
 	}
 }
 
@@ -708,38 +684,6 @@ func TestRun_RefusesBeforeSpawn(t *testing.T) {
 	}
 }
 
-// TestRun_DeadEndRefusalSparesRecoverableBatches asserts Run reaches Master with no ErrBatchDeadEnd.
-// It covers each recorded batch that a Master or a recovery can still take.
-func TestRun_DeadEndRefusalSparesRecoverableBatches(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	unrendered := []websterengine.AmendedCard{{Card: "01-batch1", Rendered: false}}
-	tests := []struct {
-		name string
-		bs   *websterengine.BatchState
-	}{
-		{"a dead recovery with no counted recovery", &websterengine.BatchState{Slug: "batch1", Kind: "recovery", Terminal: true, Status: websterengine.DigestStatusDead}},
-		{"a stuck batch at the cap holding an unrendered amendment", &websterengine.BatchState{Slug: "batch1", Kind: "recovery", Terminal: true, Status: websterengine.DigestStatusStuck, Recoveries: 2, AmendedCards: unrendered}},
-		{"a dead recovery at the cap holding an unrendered amendment", &websterengine.BatchState{Slug: "batch1", Kind: "recovery", Terminal: true, Status: websterengine.DigestStatusDead, Recoveries: 2, AmendedCards: unrendered}},
-		{"a done batch", doneBatch("batch1", "master-session-old")},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			fx := newRunFixture(t, 1)
-			seedMatchingState(t, fx, &websterengine.State{State: runplan.State{Batches: map[int]*websterengine.BatchState{1: tt.bs}}})
-			diedMaster(t, fx, "spared")
-
-			_, err := websterengine.Run(fx.Deps, websterengine.RunOptions{})
-			if errors.Is(err, websterengine.ErrBatchDeadEnd) {
-				t.Fatalf("Run() error = %v; want no ErrBatchDeadEnd", err)
-			}
-			requireReachedMaster(t, fx, err)
-		})
-	}
-}
-
 // TestRun_AutoRebaseline drives RunOptions.AutoRebaseline over a plan edited after batch 1 began.
 // An accepted rebaseline is saved before Master starts.
 // Its warning rides the result, the summary and the log once,
@@ -1062,64 +1006,6 @@ func TestRun_AutoRebaseline(t *testing.T) {
 		}
 	})
 
-	// The zero-batch refusal is not among the rows: a plan with no card fails to load,
-	// and the batches a rebaseline records cover every card, so no plan reaches it after an accepted rebaseline.
-	t.Run("a plan refusal or quarry transient after the rebaseline blocks the row", func(t *testing.T) {
-		cases := []struct {
-			name string
-			// arrange seeds the run and changes its plan so the accepted rebaseline is followed by the refusal.
-			arrange func(t *testing.T) *runFixture
-			// wantIs is a sentinel the error also wraps.
-			wantIs error
-			want   []string
-		}{
-			{
-				name: "a blocking plan-validation finding",
-				arrange: func(t *testing.T) *runFixture {
-					fx := seed(t, 1, nil)
-					writeWorktreeFile(t, fx.Worktree, "sub/a.go", "package sub\n\nfunc Foo() {}\n")
-					addCards(t, fx, 2)
-					addCardUses(t, fx.PlanDir, 2, "sub#Missing")
-					return fx
-				},
-				want: []string{"glyph-not-found", "then " + reStep},
-			},
-			{
-				name: "quarry unable to answer",
-				arrange: func(t *testing.T) *runFixture {
-					fx := seed(t, 1, nil)
-					addCards(t, fx, 2)
-					fx.Deps.Geom.WorktreeRoot = filepath.Join(t.TempDir(), "no-such-tree")
-					return fx
-				},
-				wantIs: planglyph.ErrQuarryUnavailable,
-				want:   []string{"quarry could not answer", "way forward: transient, " + reStep + " once quarry answers"},
-			},
-		}
-		for _, tc := range cases {
-			t.Run(tc.name, func(t *testing.T) {
-				fx := tc.arrange(t)
-
-				_, err := autoRun(fx)
-				if !errors.Is(err, websterengine.ErrAutoRebaseline) || !strings.HasPrefix(err.Error(), warningLead) {
-					t.Fatalf("Run() error = %v; want ErrAutoRebaseline opening with the rebaseline warning", err)
-				}
-				if tc.wantIs != nil && !errors.Is(err, tc.wantIs) {
-					t.Errorf("Run() error = %v; want it to wrap %v too", err, tc.wantIs)
-				}
-				for _, want := range tc.want {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("Run() error = %q; want it to contain %q", err, want)
-					}
-				}
-				requireNoManualVerb(t, err)
-				if got := fx.Starter.callCount(); got != 0 {
-					t.Errorf("Starter calls = %d; want none", got)
-				}
-			})
-		}
-	})
-
 	t.Run("Fresh beside the option archives the record and runs no rebaseline", func(t *testing.T) {
 		logs := captureLogs(t)
 		fx := seed(t, 1, nil)
@@ -1192,113 +1078,6 @@ func TestRun_AutoRebaseline(t *testing.T) {
 			t.Errorf("recovery prompt lacks the amended card instruction")
 		}
 	})
-}
-
-// TestRun_EntryValidationReachesMaster asserts that a run still reaches the Master spawn exactly once:
-// its state or plan could trip the entry validation gate.
-// The cases are a completed or begun Create card whose target already landed;
-// a forthcoming Create target another card Uses; an informational-only findings set; and a first init.
-// The first init also records a hash for every plan file.
-func TestRun_EntryValidationReachesMaster(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	const startSHA = "0123456789abcdef0123456789abcdef01234567"
-	cases := []struct {
-		name  string
-		cards int
-		setup func(t *testing.T, fx *runFixture)
-		check func(t *testing.T, fx *runFixture)
-	}{
-		{
-			// A resumed run whose state records batch 1 terminal has its batch-1 Create target on disk,
-			// so it must pass the entry validation gate.
-			// A gate that re-validates the whole plan refuses such a resume on create-already-exists.
-			name:  "resume with a completed Create card",
-			cards: 2,
-			setup: func(t *testing.T, fx *runFixture) {
-				writeWorktreeFile(t, fx.Worktree, "internal/batch1/new.go", "package batch1\n\nfunc Landed() {}\n")
-				seedMatchingState(t, fx, &websterengine.State{
-					RunGUID: "resume-run",
-					State:   runplan.State{Batches: map[int]*websterengine.BatchState{1: {Slug: "batch1", Kind: "fork", Terminal: true, Status: "done"}}},
-				})
-			},
-		},
-		{
-			// State records batch 1 begun but not terminal, with its Create target already committed.
-			name:  "a begun, unrecorded batch resumes",
-			cards: 2,
-			setup: func(t *testing.T, fx *runFixture) {
-				writeWorktreeFile(t, fx.Worktree, "internal/batch1/new.go", "package batch1\n\nfunc Landed() {}\n")
-				seedMatchingState(t, fx, &websterengine.State{
-					RunGUID: "resume-run",
-					State:   runplan.State{Batches: map[int]*websterengine.BatchState{1: {Slug: "batch1", Kind: "fork", StartSHA: startSHA}}},
-				})
-			},
-		},
-		{
-			// State records batch 1 begun but not terminal with nothing landed, and card 2 Uses
-			// card 1's Create target, which does not exist yet.
-			name:  "a forthcoming Create target another card Uses",
-			cards: 2,
-			setup: func(t *testing.T, fx *runFixture) {
-				addCardUses(t, fx.PlanDir, 2, "internal/batch1/new.go")
-				seedMatchingState(t, fx, &websterengine.State{
-					RunGUID: "resume-run",
-					State:   runplan.State{Batches: map[int]*websterengine.BatchState{1: {Slug: "batch1", Kind: "fork", StartSHA: startSHA}}},
-				})
-			},
-		},
-		{
-			// An informational-only findings set is no refusal: severity decides the verdict.
-			// The set here is create-new-unit, on a Create target introducing a brand-new package.
-			name:  "an informational-only findings set",
-			cards: 1,
-			setup: func(t *testing.T, fx *runFixture) {
-				writeWorktreeFile(t, fx.Worktree, "sub/a.go", "package sub\n\nfunc Foo() {}\n")
-				addCardCreateTarget(t, fx.PlanDir, 1, "newpkg#Bar")
-			},
-		},
-		{
-			name:  "a first init records a hash for every plan file and the overview frame hash",
-			cards: 2,
-			check: func(t *testing.T, fx *runFixture) {
-				st := loadRunState(t, fx)
-				if st.PlanOverviewFrameHash == "" {
-					t.Error("PlanOverviewFrameHash is empty; want the first init to record the overview frame hash")
-				}
-				for _, name := range []string{"00-overview.md", "01-batch1.md", "02-batch2.md"} {
-					if st.PlanFileHashes[name] == "" {
-						t.Errorf("PlanFileHashes = %v; want a hash for %s", st.PlanFileHashes, name)
-					}
-				}
-			},
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			fx := newRunFixture(t, tc.cards)
-			if tc.setup != nil {
-				tc.setup(t, fx)
-			}
-			diedMaster(t, fx, "entry")
-
-			_, err := websterengine.Run(fx.Deps, websterengine.RunOptions{})
-			requireReachedMaster(t, fx, err)
-			var target *websterengine.MasterDiedError
-			if !errors.As(err, &target) {
-				t.Errorf("Run() error = %v; want a *MasterDiedError", err)
-			}
-			if fx.Starter.callCount() != 1 {
-				t.Errorf("Starter.callCount() = %d; want 1", fx.Starter.callCount())
-			}
-			if tc.check != nil {
-				tc.check(t, fx)
-			}
-		})
-	}
 }
 
 // TestRun_EntryHousekeeping asserts what Run does to stale files and recorded strands on entry,
@@ -1857,87 +1636,6 @@ func TestRun_MasterSpawn(t *testing.T) {
 	}
 }
 
-// TestRun_MasterEndedEarly asserts that a died or timeout outcome of Master's own spawn maps to its own typed error.
-// The error carries the SessionID and the kept RunDir and matches its sentinel via errors.Is.
-// It names the re-run as the way forward.
-// A fresh Master resuming from state.json then finishes.
-func TestRun_MasterEndedEarly(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		outcome shuttleengine.Outcome
-		// deathCause and apiError are the result's stall report.
-		deathCause, apiError string
-		check                func(t *testing.T, err error, wantSessionID, wantRunDir string)
-	}{
-		{
-			outcome: shuttleengine.OutcomeAPIError, deathCause: shuttleengine.SessionCauseAPIError, apiError: "overloaded",
-			check: func(t *testing.T, err error, wantSessionID, wantRunDir string) {
-				if !errors.Is(err, shuttleengine.ErrAgentDiedOnAPIError) || !strings.Contains(err.Error(), "overloaded") {
-					t.Errorf("Run() error = %v; want one wrapping ErrAgentDiedOnAPIError that names the error", err)
-				}
-			},
-		},
-		{
-			outcome: shuttleengine.OutcomeDied,
-			check: func(t *testing.T, err error, wantSessionID, wantRunDir string) {
-				var target *websterengine.MasterDiedError
-				if !errors.As(err, &target) {
-					t.Fatalf("Run() error = %v; want a *MasterDiedError", err)
-				}
-				if target.SessionID != wantSessionID || target.RunDir != wantRunDir {
-					t.Errorf("MasterDiedError = %+v; want session %q, run dir %q", target, wantSessionID, wantRunDir)
-				}
-				if !errors.Is(err, websterengine.ErrMasterDied) {
-					t.Error("errors.Is(err, ErrMasterDied) = false; want true")
-				}
-			},
-		},
-		{
-			outcome: shuttleengine.OutcomeTimeout,
-			check: func(t *testing.T, err error, wantSessionID, wantRunDir string) {
-				var target *websterengine.MasterTimeoutError
-				if !errors.As(err, &target) {
-					t.Fatalf("Run() error = %v; want a *MasterTimeoutError", err)
-				}
-				if target.SessionID != wantSessionID || target.RunDir != wantRunDir {
-					t.Errorf("MasterTimeoutError = %+v; want session %q, run dir %q", target, wantSessionID, wantRunDir)
-				}
-				if !errors.Is(err, websterengine.ErrMasterTimeout) {
-					t.Error("errors.Is(err, ErrMasterTimeout) = false; want true")
-				}
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(string(tt.outcome), func(t *testing.T) {
-			t.Parallel()
-			const (
-				strand  = "master-strand-early"
-				session = "master-session-early"
-				runDir  = "/run/dir/early"
-			)
-			fx := newRunFixture(t, 1)
-			seedMatchingState(t, fx, &websterengine.State{
-				State: runplan.State{Batches: map[int]*websterengine.BatchState{1: doneBatch("batch1", session)}},
-			})
-			fx.Starter.handle = &runFakeHandle{
-				strandGUID: strand,
-				result:     shuttleengine.Result{Outcome: tt.outcome, SessionID: session, RunDir: runDir, LastAssistantMessage: "why do you ask?", DeathCause: tt.deathCause, APIError: tt.apiError},
-			}
-			seedShuttleRunState(t, fx.ShuttleRunRoot, strand, session)
-
-			_, err := websterengine.Run(fx.Deps, websterengine.RunOptions{})
-			tt.check(t, err, session, runDir)
-			requireWayForward(t, err, "lym webster run", "re-step the Weave row", "resumes from state.json")
-
-			runToDone(t, fx, strand, session, forkReports(1), 1)
-		})
-	}
-}
-
 // TestRun_DoneOutcome asserts what Run records and reports once Master writes outcome done.
 // The whole-session fork audit is either clean or findings-bearing.
 // The assertions cover the result and the warnings.
@@ -1948,8 +1646,6 @@ func TestRun_DoneOutcome(t *testing.T) {
 	t.Parallel()
 
 	const fabricCommand = "cat FABRICREF/webster/state.json"
-	passingGate := &shuttleengine.GateOutcome{Passed: true, Attempts: 1, Entries: []shuttleengine.GateEntryOutcome{{Name: "verify", Attempts: 1, State: shuttleengine.GateEntryPassed}}}
-	failingGate := &shuttleengine.GateOutcome{Passed: false, Attempts: 2, Reason: "the verify command failed twice", Entries: []shuttleengine.GateEntryOutcome{{Name: "verify", Attempts: 2, State: shuttleengine.GateEntryFailed}}}
 	// Each of these states is the record of a run whose earlier Master was given a friction note.
 	// The prepare of the row that uses one names the note.
 	noteState := func() *websterengine.State {
@@ -1997,69 +1693,8 @@ func TestRun_DoneOutcome(t *testing.T) {
 		state       *websterengine.State
 		audit       func(fx *runFixture) shuttleengine.ForkAudit
 		batchesDone int
-		// outcome and summary replace the contract files Master writes, which otherwise report outcome done.
-		outcome, summary string
-		// gate is the gate outcome Master's shuttle result carries.
-		gate  *shuttleengine.GateOutcome
-		check func(t *testing.T, fx *runFixture, result websterengine.RunResult)
+		check       func(t *testing.T, fx *runFixture, result websterengine.RunResult)
 	}{
-		{
-			name:    "a passing verify gate is carried on the done result",
-			cards:   1,
-			session: "master-session-gate-pass",
-			state: &websterengine.State{State: runplan.State{Batches: map[int]*websterengine.BatchState{
-				1: {Slug: "batch1", Kind: "fork", Terminal: true, Status: "done"},
-			}}},
-			audit:       func(*runFixture) shuttleengine.ForkAudit { return shuttleengine.ForkAudit{Forks: forkReports(1)} },
-			batchesDone: 1,
-			gate:        passingGate,
-			check: func(t *testing.T, fx *runFixture, result websterengine.RunResult) {
-				if result.Outcome != "done" || result.Gate != passingGate {
-					t.Errorf("RunResult = outcome %q, gate %+v; want done carrying the passing gate", result.Outcome, result.Gate)
-				}
-			},
-		},
-		{
-			name:    "a failing verify gate demotes to stuck and is still carried",
-			cards:   1,
-			session: "master-session-gate-fail",
-			state: &websterengine.State{State: runplan.State{Batches: map[int]*websterengine.BatchState{
-				1: {Slug: "batch1", Kind: "fork", Terminal: true, Status: "done"},
-			}}},
-			audit:       func(*runFixture) shuttleengine.ForkAudit { return shuttleengine.ForkAudit{Forks: forkReports(1)} },
-			batchesDone: 1,
-			gate:        failingGate,
-			check: func(t *testing.T, fx *runFixture, result websterengine.RunResult) {
-				if result.Outcome != "stuck" || result.Gate != failingGate {
-					t.Errorf("RunResult = outcome %q, gate %+v; want stuck still carrying the failing gate", result.Outcome, result.Gate)
-				}
-			},
-		},
-		{
-			// The stuck path never reads as a question: nothing the run returns names one.
-			name:    "a stuck outcome reads stuck with its reason and is never reported as a question",
-			cards:   1,
-			session: "master-session-stuck",
-			state: &websterengine.State{State: runplan.State{Batches: map[int]*websterengine.BatchState{
-				1: {Slug: "batch1", Kind: "fork", Terminal: true, Status: "done"},
-			}}},
-			audit:   func(*runFixture) shuttleengine.ForkAudit { return shuttleengine.ForkAudit{Forks: forkReports(1)} },
-			outcome: "outcome: stuck\nstuck_reason: \"batch 2 red after a recovery\"\nbatches_done: 1\n",
-			summary: "# Stopped on batch 2\n\nBatch 2 stayed red.\n",
-			check: func(t *testing.T, fx *runFixture, result websterengine.RunResult) {
-				if result.Outcome != "stuck" || result.StuckReason != "batch 2 red after a recovery" {
-					t.Errorf("RunResult = outcome %q, stuck reason %q; want stuck with the reason verbatim", result.Outcome, result.StuckReason)
-				}
-				if result.SummaryTitle != "Stopped on batch 2" {
-					t.Errorf("RunResult.SummaryTitle = %q; want %q", result.SummaryTitle, "Stopped on batch 2")
-				}
-				for _, text := range append([]string{result.StuckReason, result.SummaryTitle}, result.Warnings...) {
-					if strings.Contains(strings.ToLower(text), "question") {
-						t.Errorf("%q names a question; a stuck outcome is never reported as one", text)
-					}
-				}
-			},
-		},
 		{
 			name:    "a valid summary and a clean audit populate the result",
 			cards:   1,
@@ -2390,12 +2025,7 @@ func TestRun_DoneOutcome(t *testing.T) {
 				tc.prepare(t, fx)
 			}
 			seedMatchingState(t, fx, tc.state)
-			handle := auditDoneHandle(t, fx, tc.session, tc.batchesDone, tc.audit(fx), func() {})
-			handle.result.Gate = tc.gate
-			if tc.outcome != "" {
-				handle.onWait = func() { writeContractFiles(t, fx, tc.outcome, tc.summary) }
-			}
-			fx.Starter.handle = handle
+			fx.Starter.handle = auditDoneHandle(t, fx, tc.session, tc.batchesDone, tc.audit(fx), func() {})
 			seedShuttleRunState(t, fx.ShuttleRunRoot, "master-strand-audit", tc.session)
 
 			result, err := websterengine.Run(fx.Deps, websterengine.RunOptions{})
@@ -2405,153 +2035,6 @@ func TestRun_DoneOutcome(t *testing.T) {
 			tc.check(t, fx, result)
 		})
 	}
-}
-
-// endedSleepShell is the background shell the run-end rows leave outstanding for a minute and a half.
-var endedSleepShell = shuttleengine.EndedShell{Label: "sleep 9999", ID: "sh-1", Signal: shuttleengine.SignalTranscript, Outstanding: 90 * time.Second}
-
-// expiredShellRun drives fx's Run to a shuttle-done end whose Master result lists shells as ended shells.
-// Master's last action writes outcomeYAML.
-func expiredShellRun(t *testing.T, fx *runFixture, shells []shuttleengine.EndedShell, outcomeYAML string) websterengine.RunResult {
-	t.Helper()
-	seedMatchingState(t, fx, &websterengine.State{
-		State: runplan.State{Batches: map[int]*websterengine.BatchState{
-			1: {Slug: "batch1", Kind: "fork", Terminal: true, Status: "done"},
-		}},
-	})
-	fx.Starter.handle = &runFakeHandle{
-		strandGUID: "master-strand-shells",
-		result: shuttleengine.Result{
-			Outcome:     shuttleengine.OutcomeDone,
-			SessionID:   "master-session-shells",
-			RunDir:      "/run/dir/shells",
-			ForkAudit:   &shuttleengine.ForkAudit{Forks: forkReports(1)},
-			EndedShells: shells,
-		},
-		onWait: func() {
-			writeContractFiles(t, fx, outcomeYAML, "# Shipped\n\nAll good.\n")
-		},
-	}
-	seedShuttleRunState(t, fx.ShuttleRunRoot, "master-strand-shells", "master-session-shells")
-
-	result, err := websterengine.Run(fx.Deps, websterengine.RunOptions{})
-	if err != nil {
-		t.Fatalf("Run() error = %v; want nil", err)
-	}
-	return result
-}
-
-// The sentence parts that the friction note and the warning share when a shell ends.
-const (
-	shellSentenceHead    = "background shell `sleep 9999` (reported by the transcript signal) was still running, outstanding for 1m30s, when the run ended; the run never read the shell's result, and lym did not stop the shell; "
-	shellStrandRemoved   = "shuttle removes Master's strand when the run finishes, which ends the session and the shell with it where the shell is in the pane's process tree; "
-	shellStrandReclaimed = "Master's strand stays alive until the next `lym webster run` reclaims it at entry, which ends the session and the shell with it where the shell is in the pane's process tree; "
-)
-
-// TestRun_ExpiredShells asserts that an ended shell states the run's outcome in its friction note.
-// On every outcome that returns a RunResult, the shell also states it in its warning.
-// Only a done outcome lands in summary.md.
-// An empty list adds no warning, summary section or friction note.
-func TestRun_ExpiredShells(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	t.Run("a waited-out shell warns, lands in the summary and is named in a friction note", func(t *testing.T) {
-		t.Parallel()
-		fx := newRunFixture(t, 1)
-		fx.Deps.FrictionDir = t.TempDir()
-
-		result := expiredShellRun(t, fx, []shuttleengine.EndedShell{endedSleepShell}, "outcome: done\nstuck_reason: null\nbatches_done: 1\n")
-
-		want := shellSentenceHead + shellStrandRemoved + "the run's final outcome: done"
-		if !slices.Contains(result.Warnings, want) {
-			t.Errorf("Warnings = %v; want %q", result.Warnings, want)
-		}
-		summary := readSummary(t, fx)
-		if !strings.Contains(summary, "## Background shells at the run's end") || !strings.Contains(summary, "- `sleep 9999` (transcript signal, outstanding 1m30s)") {
-			t.Errorf("summary.md = %q; want the ended-shells section naming the shell with its signal and duration", summary)
-		}
-		note, err := os.ReadFile(filepath.Join(fx.Deps.FrictionDir, "webster-background-shell.md"))
-		if err != nil {
-			t.Fatalf("read friction note: %v", err)
-		}
-		if !strings.Contains(string(note), "- "+want+"\n") {
-			t.Errorf("friction note = %q; want the same sentence as the warning", note)
-		}
-	})
-
-	t.Run("Master's own stuck states the outcome with its reason in the note and the warning", func(t *testing.T) {
-		t.Parallel()
-		fx := newRunFixture(t, 1)
-		fx.Deps.FrictionDir = t.TempDir()
-
-		result := expiredShellRun(t, fx, []shuttleengine.EndedShell{endedSleepShell}, "outcome: stuck\nstuck_reason: \"batch 1 red\"\nbatches_done: 0\n")
-
-		want := shellSentenceHead + shellStrandRemoved + "the run's final outcome: stuck (batch 1 red)"
-		if !slices.Contains(result.Warnings, want) {
-			t.Errorf("Warnings = %v; want %q", result.Warnings, want)
-		}
-		note, err := os.ReadFile(filepath.Join(fx.Deps.FrictionDir, "webster-background-shell.md"))
-		if err != nil {
-			t.Fatalf("read friction note: %v", err)
-		}
-		if !strings.Contains(string(note), "- "+want+"\n") {
-			t.Errorf("friction note = %q; want the same sentence as the warning", note)
-		}
-		if summary := readSummary(t, fx); strings.Contains(summary, "Background shells at the run's end") {
-			t.Errorf("summary.md = %q; want no ended-shells section on a stuck outcome", summary)
-		}
-	})
-
-	t.Run("a died Master states the error outcome and the reclaim in the note", func(t *testing.T) {
-		t.Parallel()
-		const (
-			strand  = "master-strand-shells-died"
-			session = "master-session-shells-died"
-		)
-		fx := newRunFixture(t, 1)
-		fx.Deps.FrictionDir = t.TempDir()
-		seedMatchingState(t, fx, &websterengine.State{
-			State: runplan.State{Batches: map[int]*websterengine.BatchState{1: doneBatch("batch1", session)}},
-		})
-		fx.Starter.handle = &runFakeHandle{
-			strandGUID: strand,
-			result:     shuttleengine.Result{Outcome: shuttleengine.OutcomeDied, SessionID: session, RunDir: "/run/dir/shells-died", EndedShells: []shuttleengine.EndedShell{endedSleepShell}},
-		}
-		seedShuttleRunState(t, fx.ShuttleRunRoot, strand, session)
-
-		_, err := websterengine.Run(fx.Deps, websterengine.RunOptions{})
-		if !errors.Is(err, websterengine.ErrMasterDied) {
-			t.Fatalf("Run() error = %v; want ErrMasterDied", err)
-		}
-
-		note, readErr := os.ReadFile(filepath.Join(fx.Deps.FrictionDir, "webster-background-shell.md"))
-		if readErr != nil {
-			t.Fatalf("read friction note: %v", readErr)
-		}
-		want := "- " + shellSentenceHead + shellStrandReclaimed + "the run's final outcome: error (" + err.Error() + ")\n"
-		if !strings.Contains(string(note), want) {
-			t.Errorf("friction note = %q; want %q", note, want)
-		}
-	})
-
-	t.Run("no expired shell writes nothing", func(t *testing.T) {
-		t.Parallel()
-		fx := newRunFixture(t, 1)
-		fx.Deps.FrictionDir = t.TempDir()
-
-		result := expiredShellRun(t, fx, nil, "outcome: done\nstuck_reason: null\nbatches_done: 1\n")
-
-		if warningsContain(result.Warnings, "background shell") {
-			t.Errorf("Warnings = %v; want no ended-shell warning", result.Warnings)
-		}
-		if summary := readSummary(t, fx); strings.Contains(summary, "Background shells at the run's end") {
-			t.Errorf("summary.md = %q; want no ended-shells section", summary)
-		}
-		if _, err := os.Stat(filepath.Join(fx.Deps.FrictionDir, "webster-background-shell.md")); !os.IsNotExist(err) {
-			t.Errorf("friction note stat error = %v; want not-exist", err)
-		}
-	})
 }
 
 // auditDoneHandle builds a done Master handle whose onWait writes outcome.yaml and a valid summary.md.
@@ -2967,76 +2450,6 @@ func TestRun_RunExitRefusals(t *testing.T) {
 			rerunBatches := max(tt.rerunBatches, 1)
 			runToDone(t, fx, strand, session, forkReports(rerunBatches), rerunBatches)
 		})
-	}
-}
-
-// TestRun_FreshRunOverNewGenerationAfterArchive proves a rework generation gets a fresh run.
-// A finished two-card run is archived with ArchiveRunRecord.
-// The plan is then replaced by a generation whose first_card is 3.
-// Run then starts over that plan with no ErrFingerprintMismatch.
-// It records and tells Master only the new generation's batches.
-func TestRun_FreshRunOverNewGenerationAfterArchive(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	fx := newRunFixture(t, 2)
-	appendIntegrationVerify(t, fx.PlanDir, "go test ./...")
-	geom := fx.Deps.Geom
-
-	seedMatchingState(t, fx, &websterengine.State{
-		State: runplan.State{Batches: map[int]*websterengine.BatchState{
-			1: {Slug: "batch1", Kind: "fork", Terminal: true, Status: "done"},
-			2: {Slug: "batch2", Kind: "fork", Terminal: true, Status: "done"},
-		}},
-	})
-	outcomePath := filepath.Join(geom.WebsterDir, "outcome.yaml")
-	if err := os.WriteFile(outcomePath, []byte("outcome: done\nstuck_reason: null\nbatches_done: 2\n"), 0o644); err != nil {
-		t.Fatalf("seed outcome: %v", err)
-	}
-
-	archiveDir := filepath.Join(t.TempDir(), "prior-generation", "webster")
-	if err := websterengine.ArchiveRunRecord(geom, archiveDir); err != nil {
-		t.Fatalf("ArchiveRunRecord() error = %v", err)
-	}
-
-	// Replace the plan with a whole new generation numbered on from the retired one.
-	entries, err := os.ReadDir(fx.PlanDir)
-	if err != nil {
-		t.Fatalf("read plan dir: %v", err)
-	}
-	for _, e := range entries {
-		if err := os.Remove(filepath.Join(fx.PlanDir, e.Name())); err != nil {
-			t.Fatalf("remove %s: %v", e.Name(), err)
-		}
-	}
-	plankit.Write(t, fx.PlanDir, runPlan(3, 2))
-	appendIntegrationVerify(t, fx.PlanDir, "go test ./...")
-
-	fx.Starter.handle = &runFakeHandle{strandGUID: "master-strand-generation", waitErr: fmt.Errorf("stop after spawn")}
-	_, err = websterengine.Run(fx.Deps, websterengine.RunOptions{})
-	if errors.Is(err, websterengine.ErrFingerprintMismatch) {
-		t.Fatalf("Run() error = %v; want no ErrFingerprintMismatch over a fresh generation", err)
-	}
-	if fx.Starter.callCount() != 1 {
-		t.Fatalf("Starter.callCount() = %d; want Master spawned once (Run error: %v)", fx.Starter.callCount(), err)
-	}
-
-	st := loadRunState(t, fx)
-	for number := range st.Batches {
-		if number != 3 && number != 4 {
-			t.Errorf("state records batch %d; want only the new generation's batches 3 and 4", number)
-		}
-	}
-
-	prompt := fx.Starter.startCalls[0].Prompt
-	for _, want := range []string{"03 — batch3", "04 — batch4"} {
-		if !strings.Contains(prompt, want) {
-			t.Errorf("Master prompt lacks %q", want)
-		}
-	}
-	for _, stale := range []string{"batch1", "batch2"} {
-		if strings.Contains(prompt, stale) {
-			t.Errorf("Master prompt names retired batch %q; want only the new generation's", stale)
-		}
 	}
 }
 

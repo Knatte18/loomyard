@@ -28,6 +28,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/secretpath"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/webstercore"
 )
 
 // ErrNoBeginRecord is the cause RecordBatch reports when a batch has no begin-batch record.
@@ -489,7 +490,7 @@ func RecordBatch(deps RecordDeps, batchNumber int) (*RecordResult, error) {
 		}
 		// A secret file in the batch's commits outranks the finding:
 		// the plain recover-batch way forward would keep the file in the branch's history.
-		if headSHA != "" {
+		if webstercore.SecretCheckDue(true, headSHA != "") {
 			bfe, serr := failOnSecretPaths(deps, bs, number, slug, headSHA, all, newPaths)
 			if serr != nil {
 				return nil, serr
@@ -570,10 +571,12 @@ func RecordBatch(deps RecordDeps, batchNumber int) (*RecordResult, error) {
 
 	// A secret file the batch committed sits in the branch's history whatever the report says,
 	// so the batch fails before any evidence re-run or post-batch pass.
-	if bfe, err := failOnSecretPaths(deps, bs, number, slug, report.HeadSHA, nil, nil); err != nil {
-		return nil, err
-	} else if bfe != nil {
-		return &RecordResult{Digest: bs.Digest, Failed: true, Warnings: warnings}, bfe
+	if webstercore.SecretCheckDue(false, report.HeadSHA != "") {
+		if bfe, err := failOnSecretPaths(deps, bs, number, slug, report.HeadSHA, nil, nil); err != nil {
+			return nil, err
+		} else if bfe != nil {
+			return &RecordResult{Digest: bs.Digest, Failed: true, Warnings: warnings}, bfe
+		}
 	}
 
 	// An OK report with policy findings, or a batch with earlier warnings, needs its cards' verify commands to pass:
@@ -608,10 +611,10 @@ func RecordBatch(deps RecordDeps, batchNumber int) (*RecordResult, error) {
 	// Only an OK report's fork is waiting to be told: a FAILED one goes to a recovery strand instead.
 	deviations, postWarnings, err := runplan.PostBatchChecks(postBatchInputs(deps.Geom, deps.Plan, deps.Batches, deps.State, bs, batch.Cards, report.HeadSHA, report.Renames, report.Status == ReportStatusOK))
 	warnings = append(warnings, postWarnings...)
-	if err != nil {
-		if !errors.Is(err, ErrCardNotDone) {
-			return nil, err
-		}
+	switch answerPostBatch(err, bs) {
+	case webstercore.PostBatchStop:
+		return nil, err
+	case webstercore.PostBatchFailNotDone:
 		// The findings concern this batch's own cards, so it fails on its merits.
 		bfe, ferr := failCardNotDone(cardNotDoneInputs{
 			Plan:    deps.Plan,
@@ -629,11 +632,9 @@ func RecordBatch(deps RecordDeps, batchNumber int) (*RecordResult, error) {
 			return nil, ferr
 		}
 		return &RecordResult{Digest: bs.Digest, Failed: true, Warnings: warnings}, bfe
-	}
-
 	// An amendment accepted while this attempt ran means the attempt built the old card,
 	// so the batch fails whatever the report says and recovery re-runs it.
-	if len(amendedReasons(bs)) > 0 {
+	case webstercore.PostBatchFailAmended:
 		bfe, ferr := failBatch(failBatchInput{
 			State:        deps.State,
 			Batch:        bs,
@@ -684,17 +685,18 @@ func failOnSecretPaths(deps RecordDeps, bs *BatchState, number int, slug, headSH
 	if err != nil {
 		return nil, err
 	}
-	hits := deps.SecretPaths.Hits(added)
-	if len(hits) == 0 {
-		return nil, nil
-	}
-	steps := wayForwardSteps(
-		resetVerb(ResetToBatchStart, number),
-		fmt.Sprintf("lym webster recover-batch %02d", number),
-	)
-	reasons := []string{SecretFileFailureReason + ": " + secretpath.Describe(hits)}
+	texts := make([]string, 0, len(findings))
 	for _, cf := range findings {
-		reasons = append(reasons, cf.Violation.Error())
+		texts = append(texts, cf.Violation.Error())
+	}
+	failure := webstercore.JudgeSecretPaths(webstercore.SecretPathFacts{
+		Batch:    number,
+		Opening:  SecretFileFailureReason,
+		Hits:     secretpath.Describe(deps.SecretPaths.Hits(added)),
+		Findings: texts,
+	})
+	if failure == nil {
+		return nil, nil
 	}
 	bfe, err := failBatch(failBatchInput{
 		State:          deps.State,
@@ -706,9 +708,9 @@ func failOnSecretPaths(deps RecordDeps, bs *BatchState, number int, slug, headSH
 		WorktreeRoot:   deps.Geom.WorktreeRoot,
 		Git:            deps.Geom.Git,
 		HeadSHA:        headSHA,
-		Reasons:        reasons,
+		Reasons:        failure.Reasons,
 		NewTranscripts: newTranscripts,
-		WayForward:     "for the run's parent, once the run has stopped: " + strings.TrimPrefix(steps, "way forward: "),
+		WayForward:     failure.WayForward,
 		Now:            time.Now,
 	})
 	if err != nil {
@@ -912,6 +914,16 @@ func failFromFindings(deps RecordDeps, bs *BatchState, number int, slug, headSHA
 		recordFailedFinding(deps.State, cf.ID)
 	}
 	return &RecordResult{Digest: bs.Digest, Failed: true, Warnings: warnings}, bfe
+}
+
+// answerPostBatch returns what batch record bs does after its post-batch pass returned err.
+func answerPostBatch(err error, bs *BatchState) webstercore.PostBatchAnswer {
+	notDone := errors.Is(err, ErrCardNotDone)
+	return webstercore.AnswerPostBatch(webstercore.PostBatchFacts{
+		CardNotDone: notDone,
+		Failed:      err != nil && !notDone,
+		Amended:     len(amendedReasons(bs)) > 0,
+	})
 }
 
 // postBatchInputs returns the shared post-batch checks' inputs for batch record bs, whichever verb takes it terminal.

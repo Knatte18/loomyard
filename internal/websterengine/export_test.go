@@ -1,5 +1,5 @@
 // export_test.go exposes the unexported done-check failure seams of record-batch to the package's external tests.
-// It also exposes the composed prompt templates.
+// It also exposes the composed prompt templates and the verify-gate report reader.
 // It gives the package's internal tests webster's names for the run-plan helpers that moved to internal/runplan.
 
 package websterengine
@@ -22,6 +22,9 @@ var ForkTemplate = composeForkTemplate
 
 // RecoveryTemplate returns the composed full cold-start recovery prompt template, read from stencilsDir.
 var RecoveryTemplate = composeRecoveryTemplate
+
+// ReadVerifyGateReport exposes readVerifyGateReport.
+var ReadVerifyGateReport = readVerifyGateReport
 
 // MaxRecoveries is how many counted recovery spawns one batch gets.
 const MaxRecoveries = maxRecoveries
@@ -49,14 +52,6 @@ var (
 	batchCardHashes     = runplan.BatchCardHashes
 	storePlanBaseline   = runplan.StorePlanBaseline
 	planBaselinePath    = runplan.PlanBaselinePath
-	distill             = runplan.Distill
-	trackedRel          = runplan.TrackedRel
-	suspectBlobs        = runplan.SuspectBlobs
-	cardGateCommand     = runplan.CardGateCommand
-	renderCardGates     = runplan.RenderCardGates
-	renderBatchGate     = runplan.RenderBatchGate
-	isLastBatch         = runplan.IsLastBatch
-	cardHint            = runplan.CardHint
 	parseVerifyFailures = runplan.ParseVerifyRun
 	canonicalPath       = runplan.CanonicalPath
 )
@@ -66,9 +61,6 @@ const planBaselineDirName = runplan.PlanBaselineDirName
 
 // opaqueFailureID is the id of the identity a verify run with nothing parseable reports.
 const opaqueFailureID = runplan.OpaqueFailureID
-
-// evidenceBases is the pair of commits the suspect-path evidence is checked against.
-type evidenceBases = runplan.EvidenceBases
 
 // completedCards returns the cards of every terminal batch in batches, counting exclude as completed too.
 func completedCards(batches []batcher.Batch, st *State, exclude int) []planparser.Card {
@@ -82,16 +74,3 @@ func completedCards(batches []batcher.Batch, st *State, exclude int) []planparse
 func restampBaseline(st *State, planDir, websterDir string) error {
 	return runplan.RestampBaseline(&st.State, planDir, websterDir)
 }
-
-// runEvidenceBases picks st's start commit and last batch head by git ancestry.
-func runEvidenceBases(geom Geometry, st *State) (evidenceBases, error) {
-	return runplan.RunEvidenceBases(geom.runPlan(), &st.State)
-}
-
-// checkSuspectPaths sorts paths into differing and unverifiable against st and base.
-func checkSuspectPaths(geom Geometry, st *State, base string, paths []string) (differing, unverifiable []string, err error) {
-	return runplan.CheckSuspectPaths(geom.runPlan(), &st.State, base, paths)
-}
-
-// checkRecoveredSuspects is the production suspect check recover-batch runs, with webster's recover-batch way forward.
-var checkRecoveredSuspects = recoveredSuspectReasons

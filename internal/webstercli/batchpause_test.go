@@ -25,6 +25,15 @@ import (
 
 const undecodableRecord = "{not json"
 
+// newPauseRig returns a rig holding a run over a one-card plan whose batch 01-only can be begun.
+func newPauseRig(t *testing.T) *cliRig {
+	t.Helper()
+	r := newCLIRig(t)
+	r.setConfig(t, "gate", "tiers.tier0", `{command: "true", timeout_min: 1, counter: go-json}`)
+	r.seedRun(t, onlyCreatePlan("", "internal/only/new.go"))
+	return r
+}
+
 // TestBatchVerbs_RefuseUnderAPause drives the batch verbs under a live hub entry with Master's strand lookup stubbed.
 // Serial: its rows capture the process-global logger, so only the subtests after those rows run in parallel.
 func TestBatchVerbs_RefuseUnderAPause(t *testing.T) {
@@ -118,12 +127,11 @@ func TestBatchVerbs_RefuseUnderAPause(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			logs := logcapture.Capture(t)
-			fx := newSkipGitVerbsFixture(t)
-			fx.initState(t)
+			r := newPauseRig(t)
 			recordPath := filepath.Join(t.TempDir(), pauserecord.RecordFileName)
-			fx.CLI.pause = pauserecord.Geometry{RecordPath: recordPath, Slug: "pair"}
-			fx.Runner.SetPause(fx.CLI.pause)
-			fx.CLI.masterStrand = tt.masterStrand(recordPath)
+			r.cli.pause = pauserecord.Geometry{RecordPath: recordPath, Slug: "pair"}
+			r.cli.runner.SetPause(r.cli.pause)
+			r.cli.masterStrand = tt.masterStrand(recordPath)
 			if tt.undecodable {
 				if err := os.WriteFile(recordPath, []byte(undecodableRecord), 0o644); err != nil {
 					t.Fatalf("WriteFile(%q) = %v", recordPath, err)
@@ -133,20 +141,20 @@ func TestBatchVerbs_RefuseUnderAPause(t *testing.T) {
 					record.Live = []pauserecord.Entry{{Scope: pauserecord.ScopeHub, PausedAt: time.Now().Add(-time.Minute)}}
 				})
 			}
-			statePath := filepath.Join(fx.CLI.geom.WebsterDir, "state.json")
+			statePath := filepath.Join(r.cli.geom.WebsterDir, "state.json")
 			stateBefore, err := os.ReadFile(statePath)
 			if err != nil {
 				t.Fatalf("ReadFile(%q) = %v", statePath, err)
 			}
 
-			cmd, args := fx.CLI.beginBatchCmd(), []string{"1"}
+			cmd, args := r.cli.beginBatchCmd(), []string{"1"}
 			switch tt.verb {
 			case "recover-batch":
-				cmd = fx.CLI.recoverBatchCmd()
+				cmd = r.cli.recoverBatchCmd()
 			case "fix-verify":
-				cmd, args = fx.CLI.fixVerifyCmd(), nil
+				cmd, args = r.cli.fixVerifyCmd(), []string{}
 			case "fix-plan":
-				cmd, args = fx.CLI.fixPlanCmd(), nil
+				cmd, args = r.cli.fixPlanCmd(), []string{}
 			}
 			var out strings.Builder
 			exitCode := clihelp.Execute(cmd, &out, args)
@@ -209,11 +217,10 @@ func TestBatchVerbs_RefuseUnderAPause(t *testing.T) {
 
 	t.Run("the other verbs are not refused by the pause", func(t *testing.T) {
 		t.Parallel()
-		fx := newSkipGitVerbsFixture(t)
-		fx.initState(t)
+		r := newPauseRig(t)
 		recordPath := filepath.Join(t.TempDir(), pauserecord.RecordFileName)
-		fx.CLI.pause = pauserecord.Geometry{RecordPath: recordPath, Slug: "pair"}
-		fx.CLI.masterStrand = func() (string, string, error) {
+		r.cli.pause = pauserecord.Geometry{RecordPath: recordPath, Slug: "pair"}
+		r.cli.masterStrand = func() (string, string, error) {
 			t.Error("masterStrand was called by a verb that takes no pause check")
 			return "", "", errors.New("unreachable")
 		}
@@ -225,9 +232,9 @@ func TestBatchVerbs_RefuseUnderAPause(t *testing.T) {
 			cmd  *cobra.Command
 			args []string
 		}{
-			{"record-batch", fx.CLI.recordBatchCmd(), []string{"1"}},
-			{"await-batch", fx.CLI.awaitBatchCmd(), []string{"1", "--wait", "1ms"}},
-			{"status", fx.CLI.statusCmd(), nil},
+			{"record-batch", r.cli.recordBatchCmd(), []string{"1"}},
+			{"await-batch", r.cli.awaitBatchCmd(), []string{"1", "--wait", "1ms"}},
+			{"status", r.cli.statusCmd(), []string{}},
 		}
 		for _, verb := range verbs {
 			var out strings.Builder

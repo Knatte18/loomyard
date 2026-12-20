@@ -1,7 +1,6 @@
 // recordbatch_git_test.go tests RecordBatch's post-batch checks over a real scratch git repository.
 // The delta of the batch's own commits drives handle binding, the scope guard and drift detection.
 // quarry computes that delta from git's blobs, so these tests need real commits.
-// Every other RecordBatch behavior is tested over a fakeGit in recordbatch_test.go.
 
 package websterengine_test
 

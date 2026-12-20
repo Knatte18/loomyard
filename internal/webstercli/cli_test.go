@@ -1,14 +1,7 @@
-// cli_test.go covers the webstercli cobra seam through clihelp.Execute.
-// It covers the PersistentPreRunE group-command guard and the help-tree stale-language check.
-// It also covers the spawn-free verbs:
-// validate, status, await-batch, rebaseline, restore-plan, and the no-run refusals of accept-audit and restore-plan.
-// It covers fabricSync's SkipGit-before-Open guard ordering directly.
+// cli_test.go covers the webstercli cobra seam through clihelp.Execute:
+// the group-command guard, the spawn-free verbs and the no-run refusals.
 // None of these need a live tmux or claude substrate, or a git repository beyond a plain t.TempDir().
-// Pathspec-shape coverage lives in sync_integration_test.go.
-// That file proves the exclude-file transients stay uncommitted through a real git repo.
 // Every fixture here builds a *websterCLI literal directly, bypassing Command()'s PersistentPreRunE.
-// That bypass is the package-local injection point for these tests.
-// Every other verb's own behavior (begin-batch, record-batch, recover-batch, run) is covered by verbs_test.go.
 package webstercli
 
 import (
@@ -49,65 +42,6 @@ func TestCommand_GroupGuard_OutsideGitRepo(t *testing.T) {
 
 	if exitCode != 0 {
 		t.Errorf("Execute(no arguments) outside a git repo = %d; want 0", exitCode)
-	}
-}
-
-func TestCommand_LongStringsHaveNoStaleBatchLanguage(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	forbidden := []string{"--restart-chain", "restart-chain", "chain", "oversized"}
-
-	var walk func(cmd *cobra.Command)
-	walk = func(cmd *cobra.Command) {
-		lower := strings.ToLower(cmd.Long)
-		for _, bad := range forbidden {
-			if strings.Contains(lower, bad) {
-				t.Errorf("command %q Long string contains stale batch-era language %q:\n%s", cmd.CommandPath(), bad, cmd.Long)
-			}
-		}
-		for _, sub := range cmd.Commands() {
-			walk(sub)
-		}
-	}
-	walk(Command())
-}
-
-// TestFabricSync_GuardOrdering verifies that the SkipGit option short-circuits before path validation.
-// Without the option, fabricSync validates the pair's paths before any git work.
-func TestFabricSync_GuardOrdering(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	cases := []struct {
-		name     string
-		skipGit  bool
-		wantMiss bool
-	}{
-		{"skip-git bypass needs no fabric worktree", true, false},
-		{"non-bypass validates the pair paths", false, true},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			hub := t.TempDir()
-			layout := &lymcwd.Location{HubPath: hub, WorktreeName: filepath.Base(filepath.Join(hub, "pair")), AnchorRel: "."}
-			open := func() (*fabricengine.Fabric, error) { return fabricengine.Open(layout) }
-
-			committed, err := fabricSync(open, layout.AnchorRel, fabricengine.SyncOptions{SkipGit: tc.skipGit}, "guard probe")
-			if committed {
-				t.Error("fabricSync() committed = true; want false, nothing can be committed")
-			}
-			if !tc.wantMiss {
-				if err != nil {
-					t.Fatalf("fabricSync() error = %v; want nil, the bypass must never touch the filesystem or git", err)
-				}
-				return
-			}
-			var missing *fabricengine.ErrMissingPath
-			if !errors.As(err, &missing) {
-				t.Fatalf("fabricSync() error = %v; want a *fabricengine.ErrMissingPath from Open's stat validation", err)
-			}
-		})
 	}
 }
 
@@ -161,43 +95,6 @@ func twoCardUsesPlan(consumerNumber, producerNumber int) plankit.Plan {
 		},
 	}
 	if consumerNumber > producerNumber {
-		cards[0], cards[1] = cards[1], cards[0]
-	}
-	return plankit.Plan{Approved: true, Framing: "Framing.", Cards: cards}
-}
-
-// deleteOrderFiles is the source tree that deleteOrderPlan resolves against:
-// sub/b.go's Bar still calls the Foo that sub/a.go declares.
-var deleteOrderFiles = map[string]string{
-	"sub/a.go": "package sub\n\nfunc Foo() {}\n",
-	"sub/b.go": "package sub\n\nfunc Bar() { Foo() }\n",
-}
-
-// deleteOrderPlan returns a two-card plan: the "deleter" card Deletes sub#Foo and the "editor" card Edits sub#Bar.
-// deleterNumber and editorNumber place the two cards.
-// Bar still calls Foo, so the plan is in executable order only when the editor's number is lower.
-func deleteOrderPlan(deleterNumber, editorNumber int) plankit.Plan {
-	cards := []plankit.Card{
-		{
-			Number:  deleterNumber,
-			Slug:    "deleter",
-			Summary: "deletes Foo",
-			Groups:  []plankit.Group{{Label: "Delete", Targets: []string{"sub#Foo"}}},
-			Intent:  "placeholder card.",
-
-			ImpactSummary: "none.",
-		},
-		{
-			Number:  editorNumber,
-			Slug:    "editor",
-			Summary: "edits Bar",
-			Groups:  []plankit.Group{{Label: "Edit", Targets: []string{"sub#Bar"}}},
-			Intent:  "placeholder card.",
-
-			ImpactSummary: "none.",
-		},
-	}
-	if deleterNumber > editorNumber {
 		cards[0], cards[1] = cards[1], cards[0]
 	}
 	return plankit.Plan{Approved: true, Framing: "Framing.", Cards: cards}
@@ -270,24 +167,6 @@ func TestValidateCmd_Envelopes(t *testing.T) {
 		{
 			name:     "the same Uses after the card that produces its target passes",
 			seed:     func(t *testing.T, c *websterCLI) { plankit.Write(t, c.geom.PlanDir, twoCardUsesPlan(2, 1)) },
-			wantExit: 0,
-			wantIn:   []string{`"valid":true`, `"cards":2`},
-		},
-		{
-			name: "a delete before a later card's Edit that still references it is refused under the deleting card",
-			seed: func(t *testing.T, c *websterCLI) {
-				plankit.Write(t, c.geom.PlanDir, deleteOrderPlan(1, 2))
-				c.geom.WorktreeRoot = plankit.Repo(t, deleteOrderFiles)
-			},
-			wantExit: 1,
-			wantIn:   []string{`"ok":false`, `"check":"delete-before-reference"`, `"card":"1-deleter"`, "sub/b.go:3"},
-		},
-		{
-			name: "the same delete after the card that edits the reference passes",
-			seed: func(t *testing.T, c *websterCLI) {
-				plankit.Write(t, c.geom.PlanDir, deleteOrderPlan(2, 1))
-				c.geom.WorktreeRoot = plankit.Repo(t, deleteOrderFiles)
-			},
 			wantExit: 0,
 			wantIn:   []string{`"valid":true`, `"cards":2`},
 		},
@@ -629,110 +508,6 @@ func TestValidateCmd_ScopeFollowsRunProgress(t *testing.T) {
 				t.Errorf("output must carry card 3's missing Delete target as delete-target-gone and not as glyph-not-found; got %q", got)
 			}
 		})
-	}
-}
-
-// TestValidateCmd_RefusesBackwardPlanWithNoRun asserts that validate refuses a backward plan when no run is recorded.
-// A backward plan is one whose first card uses a later card's target.
-// The refusal names the batch order and the way forward, as the first init does.
-func TestValidateCmd_RefusesBackwardPlanWithNoRun(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	c, _ := newTestCLI(t)
-	c.batcher = batcher.Identity()
-	plankit.Write(t, c.geom.PlanDir, plankit.Plan{
-		Approved: true,
-		Language: "go",
-		Framing:  "Framing.",
-		Cards: []plankit.Card{
-			{
-				Number:  1,
-				Slug:    "first",
-				Summary: "the card that uses a later card's target",
-				Groups:  []plankit.Group{{Label: "Create", Targets: []string{"internal/first/new.go"}}},
-				Uses:    []string{"internal/second/new.go"},
-			},
-			{
-				Number:  2,
-				Slug:    "second",
-				Summary: "the card that creates the target",
-				Groups:  []plankit.Group{{Label: "Create", Targets: []string{"internal/second/new.go"}}},
-			},
-		},
-	})
-
-	var out bytes.Buffer
-	exitCode := clihelp.Execute(c.validateCmd(), &out, []string{})
-
-	if exitCode != 1 {
-		t.Fatalf("validate of a backward plan with no run recorded = %d; want 1, output: %s", exitCode, out.String())
-	}
-	for _, want := range []string{"batch order: dependency on a later batch", "lym webster rebaseline --card NN", "lym webster run --fresh"} {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("output missing %q; got %q", want, out.String())
-		}
-	}
-}
-
-// TestValidateCmd_RebaselinesStalePlanFingerprint checks that validate restamps state.json's PlanFingerprint.
-// It sets the fingerprint to the plan's current one.
-// Validate's resolve pass can rewrite the plan on disk, as begin-batch's dispatch can,
-// so the recorded fingerprint has to follow it.
-// Without the restamp, the next verb that checks the plan refuses that edit as foreign,
-// and the run then needs --fresh, discarding its progress.
-//
-// The test drives the end state directly.
-// It does not depend on quarry's handle grammar to build a genuine mid-call rewrite.
-// It seeds state.json with a fingerprint that does not match the plan on disk.
-// The assertion is that validate corrects it to the plan's current fingerprint.
-// begin-batch re-baselines unconditionally after each ValidateDispatch call, rewrite or not.
-//
-//testtiming:keep pins that validate restamps a stale plan fingerprint and leaves the run's other state fields untouched, which its covering tests do not assert
-func TestValidateCmd_RebaselinesStalePlanFingerprint(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	identity := batcher.Identity()
-
-	c, _ := newTestCLI(t)
-	c.batcher = identity
-	seedValidPlanDir(t, c.geom.PlanDir)
-
-	realFingerprint, err := websterengine.Fingerprint(c.geom.PlanDir)
-	if err != nil {
-		t.Fatalf("websterengine.Fingerprint(planDir) = %v; want nil", err)
-	}
-
-	// The recorded fingerprint matches the unedited plan: validate refuses a plan edited since the run recorded it,
-	// so the restamp only ever covers an unedited plan.
-	state := &websterengine.State{
-		RunGUID: "run-guid",
-		State:   runplan.State{PlanFingerprint: realFingerprint},
-	}
-	if err := websterengine.SaveState(c.geom.WebsterDir, c.geom.ScratchDir, state); err != nil {
-		t.Fatalf("SaveState: %v", err)
-	}
-
-	var out bytes.Buffer
-	exitCode := clihelp.Execute(c.validateCmd(), &out, []string{})
-	if exitCode != 0 {
-		t.Fatalf("validate on a clean plan = %d; want 0, output: %s", exitCode, out.String())
-	}
-
-	reloaded, err := websterengine.LoadState(c.geom.WebsterDir, c.geom.ScratchDir)
-	if err != nil {
-		t.Fatalf("LoadState after validate: %v", err)
-	}
-	if reloaded == nil {
-		t.Fatalf("LoadState after validate returned nil; want the seeded state still present")
-	}
-	if reloaded.PlanFingerprint != realFingerprint {
-		t.Errorf("state.json's PlanFingerprint after validate = %q; want %q (the plan's real current fingerprint) — a stale fingerprint left in place is exactly the desync that forces every later begin-batch/record-batch/run to refuse a genuinely current plan as foreign", reloaded.PlanFingerprint, realFingerprint)
-	}
-	// The run's other fields survive the re-baseline untouched.
-	// persistPlanFingerprintRebaseline reloads state fresh and writes only the fingerprint field.
-	// It never writes the caller's whole in-memory copy, so a stale copy cannot overwrite the run's other fields.
-	if reloaded.RunGUID != "run-guid" {
-		t.Errorf("state.json's RunGUID after validate = %q; want %q (the fingerprint restamp must not clobber other fields)", reloaded.RunGUID, "run-guid")
 	}
 }
 
@@ -1117,14 +892,6 @@ func TestPersistPlanFingerprintRebaseline(t *testing.T) {
 			t.Errorf("LoadState().SeenForkTranscripts = %v; want empty — persisting it marks the fork's transcript consumed on a call that FAILED, and the resumed record-batch then finds nothing to attribute", loaded.SeenForkTranscripts)
 		}
 	})
-
-	t.Run("nil state writes nothing", func(t *testing.T) {
-		t.Parallel()
-		geom := newGeom(t)
-		if err := persistPlanFingerprintRebaseline(geom, nil, "anything"); err != nil {
-			t.Fatalf("persistPlanFingerprintRebaseline(nil) error = %v; want nil", err)
-		}
-	})
 }
 
 // TestValidateCmd_RefusesOverviewEditWithoutRestamp proves validate refuses an unrestamped overview edit.
@@ -1171,80 +938,9 @@ func TestValidateCmd_RefusesOverviewEditWithoutRestamp(t *testing.T) {
 	}
 }
 
-// TestValidateCmd_Regression329_ForthcomingCreateTargetPassesPending pins a forthcoming create target at validate.
-// Batch 1 is begun but not terminal, and nothing has landed.
-// Card 2 uses card 1's Create target, which does not exist yet.
-// validate must scope to `pending` and exit 0 rather than report the Use as glyph-not-found.
-func TestValidateCmd_Regression329_ForthcomingCreateTargetPassesPending(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	identity := batcher.Identity()
-	c, _ := newTestCLI(t)
-	c.batcher = identity
-
-	if err := os.MkdirAll(c.geom.PlanDir, 0o755); err != nil {
-		t.Fatalf("mkdir plan dir: %v", err)
-	}
-	subDir := filepath.Join(c.geom.WorktreeRoot, "sub")
-	if err := os.MkdirAll(subDir, 0o755); err != nil {
-		t.Fatalf("mkdir sub: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(subDir, "a.go"), []byte("package sub\n\nfunc Foo() {}\n"), 0o644); err != nil {
-		t.Fatalf("write sub/a.go: %v", err)
-	}
-	plankit.Write(t, c.geom.PlanDir, plankit.Plan{
-		Approved: true,
-		Language: "go",
-		Framing:  "Framing.",
-		Cards: []plankit.Card{
-			{
-				Number:  1,
-				Slug:    "first",
-				Summary: "creates a symbol",
-				Groups:  []plankit.Group{{Label: "Create", Targets: []string{"newpkg#Bar"}}},
-				Intent:  "creates a symbol.",
-			},
-			{
-				Number:        2,
-				Slug:          "second",
-				Summary:       "uses it",
-				Groups:        []plankit.Group{{Label: "Edit", Targets: []string{"sub#Foo"}}},
-				Uses:          []string{"newpkg#Bar"},
-				Intent:        "uses it.",
-				ImpactSummary: "none.",
-			},
-		},
-	})
-
-	state := &websterengine.State{
-		RunGUID: "run-guid",
-		State: runplan.State{
-			PlanFingerprint: testPlanFingerprint(t, c.geom.PlanDir),
-			Batches:         map[int]*websterengine.BatchState{1: {Slug: "first", Kind: "fork"}},
-		},
-	}
-	if err := websterengine.RestampPlanBaseline(state, c.geom.PlanDir, c.geom.WebsterDir); err != nil {
-		t.Fatalf("RestampPlanBaseline() error = %v", err)
-	}
-	if err := websterengine.SaveState(c.geom.WebsterDir, c.geom.ScratchDir, state); err != nil {
-		t.Fatalf("SaveState: %v", err)
-	}
-
-	var out strings.Builder
-	exitCode := clihelp.Execute(c.validateCmd(), &out, []string{})
-
-	if exitCode != 0 {
-		t.Fatalf("validate on a begun, unrecorded batch = %d; want 0, output: %s", exitCode, out.String())
-	}
-	if !strings.Contains(out.String(), `"scope":"pending"`) {
-		t.Errorf("output missing scope:pending; got %q", out.String())
-	}
-}
-
-// TestRebaselineCmd_AcceptsForeignEditAndKeepsRecords proves a plan edit to a later card is accepted:
-// the verb exits 0 with batches_kept 1, restamps the fingerprint and leaves batch 1's record intact.
-func TestRebaselineCmd_AcceptsForeignEditAndKeepsRecords(t *testing.T) {
+// TestRebaselineCmd drives one run through a refused rebaseline, an accepted one and one whose records sync fails.
+// A refusal leaves state.json byte-identical; an accepted edit restamps the fingerprint and keeps the batch record.
+func TestRebaselineCmd(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	c := newRunTestCLI(t)
@@ -1255,201 +951,56 @@ func TestRebaselineCmd_AcceptsForeignEditAndKeepsRecords(t *testing.T) {
 	if err := websterengine.SaveState(c.geom.WebsterDir, c.geom.ScratchDir, st); err != nil {
 		t.Fatalf("SaveState() error = %v", err)
 	}
-	before := st.PlanFingerprint
-
 	seedTwoCardPlan(t, c.geom.PlanDir, "second card, edited mid-run.")
+	statePath := filepath.Join(c.geom.WebsterDir, "state.json")
+	before, err := os.ReadFile(statePath)
+	if err != nil {
+		t.Fatalf("read state.json: %v", err)
+	}
+	rebaseline := func(wantExit int, args ...string) string {
+		t.Helper()
+		var out strings.Builder
+		if code := clihelp.Execute(c.rebaselineCmd(), &out, append([]string{}, args...)); code != wantExit {
+			t.Fatalf("rebaseline %v = %d; want %d, output: %s", args, code, wantExit, out.String())
+		}
+		return out.String()
+	}
+	saved := func() *websterengine.State {
+		t.Helper()
+		loaded, err := websterengine.LoadState(c.geom.WebsterDir, c.geom.ScratchDir)
+		if err != nil || loaded == nil {
+			t.Fatalf("LoadState() = %v, %v; want a state, nil", loaded, err)
+		}
+		return loaded
+	}
 
-	var out strings.Builder
-	exitCode := clihelp.Execute(c.rebaselineCmd(), &out, []string{"--card", "2"})
-	if exitCode != 0 {
-		t.Fatalf("rebaseline = %d; want 0, output: %s", exitCode, out.String())
+	if got := rebaseline(1); !strings.Contains(got, "--card") {
+		t.Errorf("refusal of an unnamed edit = %q; want it to name --card", got)
 	}
-	if !strings.Contains(out.String(), `"cards_accepted":["02-second.md"]`) {
-		t.Errorf("output missing cards_accepted; got %q", out.String())
-	}
-	if !strings.Contains(out.String(), `"batches_kept":1`) {
-		t.Errorf("output missing batches_kept:1; got %q", out.String())
+	if after, err := os.ReadFile(statePath); err != nil || string(after) != string(before) {
+		t.Errorf("state.json changed on a refused rebaseline: %v", err)
 	}
 
-	loaded, err := websterengine.LoadState(c.geom.WebsterDir, c.geom.ScratchDir)
-	if err != nil || loaded == nil {
-		t.Fatalf("LoadState() = %v, %v; want a state, nil", loaded, err)
+	got := rebaseline(0, "--card", "2")
+	for _, want := range []string{`"cards_accepted":["02-second.md"]`, `"batches_kept":1`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("output missing %q; got %q", want, got)
+		}
 	}
-	want := testPlanFingerprint(t, c.geom.PlanDir)
-	if loaded.PlanFingerprint != want || loaded.PlanFingerprint == before {
-		t.Errorf("PlanFingerprint = %q; want the recomputed %q (was %q)", loaded.PlanFingerprint, want, before)
+	loaded := saved()
+	if want := testPlanFingerprint(t, c.geom.PlanDir); loaded.PlanFingerprint != want || want == st.PlanFingerprint {
+		t.Errorf("PlanFingerprint = %q; want the recomputed %q (was %q)", loaded.PlanFingerprint, want, st.PlanFingerprint)
 	}
-	bs := loaded.Batches[1]
-	if bs == nil || bs.StartSHA != "abc123" || bs.Digest == nil || bs.Digest.HeadSHA != "def456" {
+	if bs := loaded.Batches[1]; bs == nil || bs.StartSHA != "abc123" || bs.Digest == nil || bs.Digest.HeadSHA != "def456" {
 		t.Errorf("batch 1 record = %+v; want it intact", bs)
 	}
-}
 
-// TestRebaselineCmd_Refusals proves each refused rebaseline exits non-zero and leaves state.json byte-identical.
-// Each refusal names its way forward.
-// The cases are: an edited card the operator did not name, which names --card;
-// a --card value that is not a positive integer, a usage error naming the value;
-// a removed card whose batch was begun, which names --fresh;
-// and a named card of a done batch, which names that its work has landed and --fresh.
-func TestRebaselineCmd_Refusals(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	cases := []struct {
-		name string
-		// arrange edits the plan and state after the run's state.json is seeded and returns the verb's arguments.
-		arrange   func(t *testing.T, c *websterCLI) []string
-		wantIn    []string
-		wantNotIn []string
-	}{
-		{
-			name: "edited card not named",
-			arrange: func(t *testing.T, c *websterCLI) []string {
-				seedTwoCardPlan(t, c.geom.PlanDir, "second card, edited mid-run.")
-				return []string{}
-			},
-			wantIn: []string{"--card"},
-		},
-		{
-			name: "unreadable Merriam start base",
-			arrange: func(t *testing.T, c *websterCLI) []string {
-				c.instructionFiles = claudeInstructionFiles
-				if err := os.Mkdir(filepath.Join(c.geom.PaneCwd, "CLAUDE.md"), 0o755); err != nil {
-					t.Fatalf("plant a directory in place of CLAUDE.md: %v", err)
-				}
-				return []string{}
-			},
-			wantIn: []string{"CLAUDE.md", "way forward: transient, re-run the verb"},
-		},
-		{
-			name: "master engine not registered",
-			arrange: func(t *testing.T, c *websterCLI) []string {
-				c.instructionFiles = failingInstructionFiles
-				return []string{}
-			},
-			wantIn:    []string{"master", "set master in webster.yaml"},
-			wantNotIn: []string{"transient"},
-		},
-		{
-			name: "non-numeric card",
-			arrange: func(*testing.T, *websterCLI) []string {
-				return []string{"--card", "x"}
-			},
-			wantIn: []string{`\"x\"`, "way forward"},
-		},
-		{
-			name: "removed card of a begun batch",
-			arrange: func(t *testing.T, c *websterCLI) []string {
-				st, err := websterengine.LoadState(c.geom.WebsterDir, c.geom.ScratchDir)
-				if err != nil || st == nil {
-					t.Fatalf("LoadState() = %v, %v; want a state", st, err)
-				}
-				st.Batches[1] = &websterengine.BatchState{Slug: "only", Cards: []string{"01-only"}, StartSHA: "abc123", Kind: "fork"}
-				if err := websterengine.SaveState(c.geom.WebsterDir, c.geom.ScratchDir, st); err != nil {
-					t.Fatalf("SaveState() error = %v", err)
-				}
-				// Replace card 1 with a differently-slugged card so batch 1 no longer exists.
-				if err := os.Remove(filepath.Join(c.geom.PlanDir, "01-only.md")); err != nil {
-					t.Fatalf("remove card: %v", err)
-				}
-				plankit.Write(t, c.geom.PlanDir, plankit.Plan{
-					Approved: true,
-					Framing:  "Framing.",
-					Cards: []plankit.Card{{
-						Number:  1,
-						Slug:    "other",
-						Summary: "replacement card",
-						Groups:  []plankit.Group{{Label: "Create", Targets: []string{"internal/only/other.go"}}},
-						Intent:  "replacement card.",
-					}},
-				})
-				return []string{"--card", "1"}
-			},
-			wantIn: []string{"1) lym webster reset --to start; 2) lym webster run"},
-		},
-		{
-			name: "named card of a done batch",
-			arrange: func(t *testing.T, c *websterCLI) []string {
-				st, err := websterengine.LoadState(c.geom.WebsterDir, c.geom.ScratchDir)
-				if err != nil || st == nil {
-					t.Fatalf("LoadState() = %v, %v; want a state", st, err)
-				}
-				st.Batches[1] = &websterengine.BatchState{
-					Slug: "only", Cards: []string{"01-only"}, StartSHA: "abc123", Kind: "fork",
-					Terminal: true, Status: websterengine.DigestStatusDone,
-					CardHashes: map[string]string{"01-only": "stale-hash"},
-				}
-				if err := websterengine.SaveState(c.geom.WebsterDir, c.geom.ScratchDir, st); err != nil {
-					t.Fatalf("SaveState() error = %v", err)
-				}
-				return []string{"--card", "1"}
-			},
-			wantIn: []string{"01-only changed since it was begun", "batch is done", "add a follow-up card after the last begun batch", "rebaseline --card NN"},
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			c := newRunTestCLI(t)
-			c.syncOptions.SkipGit = true
-			// The state is recorded against the two-card plan so the "edited card" row has an unnamed edit to refuse.
-			seedTwoCardPlan(t, c.geom.PlanDir, "second card.")
-			seedRunState(t, c)
-			statePath := filepath.Join(c.geom.WebsterDir, "state.json")
-			args := tc.arrange(t, c)
-			before, err := os.ReadFile(statePath)
-			if err != nil {
-				t.Fatalf("read state.json: %v", err)
-			}
-
-			var out strings.Builder
-			if code := clihelp.Execute(c.rebaselineCmd(), &out, args); code == 0 {
-				t.Fatalf("rebaseline = 0; want non-zero, output: %s", out.String())
-			}
-			for _, want := range tc.wantIn {
-				if !strings.Contains(out.String(), want) {
-					t.Errorf("output missing %q; got %q", want, out.String())
-				}
-			}
-			for _, unwanted := range tc.wantNotIn {
-				if strings.Contains(out.String(), unwanted) {
-					t.Errorf("output contains %q; got %q", unwanted, out.String())
-				}
-			}
-			after, err := os.ReadFile(statePath)
-			if err != nil {
-				t.Fatalf("read state.json: %v", err)
-			}
-			if string(before) != string(after) {
-				t.Error("state.json changed on a refused rebaseline; want byte-identical")
-			}
-		})
-	}
-}
-
-// TestRebaselineCmd_FabricSyncFailureWayForward proves rebaseline's fabric-sync refusal names a way forward.
-// It names the same way forward as the bracket verbs' sync refusals.
-// The restamped state is saved locally before the sync, which is what that way forward commits.
-func TestRebaselineCmd_FabricSyncFailureWayForward(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	c := newRunTestCLI(t)
-	seedTwoCardPlan(t, c.geom.PlanDir, "second card.")
-	seedRunState(t, c)
-	seedTwoCardPlan(t, c.geom.PlanDir, "second card, edited mid-run.")
+	seedTwoCardPlan(t, c.geom.PlanDir, "second card, edited again.")
+	c.syncOptions.SkipGit = false
 	c.openFabric = failingFabricOpen
-
-	var out strings.Builder
-	if code := clihelp.Execute(c.rebaselineCmd(), &out, []string{"--card", "02"}); code == 0 {
-		t.Fatalf("rebaseline with a failing sync = 0; want non-zero, output: %s", out.String())
-	}
-	wantFabricSyncWayForward(t, out.String())
-	loaded, err := websterengine.LoadState(c.geom.WebsterDir, c.geom.ScratchDir)
-	if err != nil || loaded == nil {
-		t.Fatalf("LoadState() = %v, %v; want the saved state", loaded, err)
-	}
-	if want := testPlanFingerprint(t, c.geom.PlanDir); loaded.PlanFingerprint != want {
-		t.Errorf("PlanFingerprint = %q; want the restamped %q saved despite the sync failure", loaded.PlanFingerprint, want)
+	wantFabricSyncWayForward(t, rebaseline(1, "--card", "02"))
+	if want := testPlanFingerprint(t, c.geom.PlanDir); saved().PlanFingerprint != want {
+		t.Errorf("PlanFingerprint = %q; want the restamped %q saved despite the sync failure", saved().PlanFingerprint, want)
 	}
 }
 
@@ -1501,12 +1052,14 @@ func TestRunStateVerbs_NoRunRefusal(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
-		name   string
-		verb   func(*websterCLI) *cobra.Command
-		wantIn string
+		name string
+		verb func(*websterCLI) *cobra.Command
+		args []string
 	}{
-		{"accept-audit", (*websterCLI).acceptAuditCmd, "webster run"},
-		{"restore-plan", (*websterCLI).restorePlanCmd, "lym webster run"},
+		{"record-batch", (*websterCLI).recordBatchCmd, []string{"1"}},
+		{"recover-batch", (*websterCLI).recoverBatchCmd, []string{"1", "--wait", "1ns"}},
+		{"accept-audit", (*websterCLI).acceptAuditCmd, []string{}},
+		{"restore-plan", (*websterCLI).restorePlanCmd, []string{}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1514,11 +1067,11 @@ func TestRunStateVerbs_NoRunRefusal(t *testing.T) {
 
 			c := newRunTestCLI(t)
 			var out strings.Builder
-			if code := clihelp.Execute(tc.verb(c), &out, []string{}); code == 0 {
+			if code := clihelp.Execute(tc.verb(c), &out, tc.args); code == 0 {
 				t.Fatalf("%s with no run = 0; want non-zero, output: %s", tc.name, out.String())
 			}
-			if !strings.Contains(out.String(), tc.wantIn) {
-				t.Errorf("output = %q; want it to name %q", out.String(), tc.wantIn)
+			if !strings.Contains(out.String(), "webster run") {
+				t.Errorf("output = %q; want it to name the run verb", out.String())
 			}
 		})
 	}

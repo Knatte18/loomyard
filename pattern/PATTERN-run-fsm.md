@@ -40,7 +40,7 @@ Until it lands, the run's last transition on origin names a code tip origin no l
 Held by `TestNew_OrdinaryPath` in `internal/statuscommit`, by `TestNewCommitStatusSeam` in `internal/battencli`,
 by `TestRun` in `internal/runpusher`,
 by `TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection` in `internal/fabricengine`
-and by `TestResetCmd_RecordsTheRunTransitionAtTheNewTip` in `internal/webstercli`.
+and by `TestResetVerbFlow` in `internal/webstercli`.
 
 ### An owed push no longer holds the run
 

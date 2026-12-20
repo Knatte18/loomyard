@@ -1,7 +1,6 @@
 // gitfake_test.go declares fakeGit, an in-memory websterengine.Git over a commit graph a test declares,
 // and writeWorktreeFile, which puts a file in a fixture worktree without a commit.
-// A fixture that sets Geometry.Git to a fakeGit runs the bracket verbs with no git process;
-// a test whose behavior is git itself builds a real scratch repository in a //go:build tier1 file instead.
+// A fixture that sets Geometry.Git to a fakeGit runs the bracket verbs with no git process.
 
 package websterengine_test
 
@@ -33,38 +32,19 @@ type fakeGit struct {
 	head string
 	// headErr, when set, is the error HeadSHA returns in place of head.
 	headErr error
-	// isDirty is what Dirty returns.
-	isDirty bool
 	// dirtyPaths is what DirtyPaths returns.
 	dirtyPaths []string
 	// dirtyPathsErr, when set, is the error DirtyPaths returns in place of dirtyPaths.
 	dirtyPathsErr error
-	// merging is what MergeInProgress returns.
-	merging bool
 	// parents maps each registered commit to its parent SHAs.
 	parents map[string][]string
-	// rejections maps a merge commit to the reason MergeRejection gives.
-	// A merge not listed qualifies.
-	rejections map[string]string
-	// others are the sibling worktrees OtherWorktrees returns.
-	others []string
-	// ignored lists the paths IgnoredPath reports as ignored.
-	ignored map[string]bool
 	// differing lists the paths PathDiffers reports as differing.
 	differing map[string]bool
-	// commitBlobs maps "<commit>:<path>" to the blob CommitBlob returns.
-	commitBlobs map[string]string
-	// treeBlobPaths maps "<commit>:<blob>" to the paths TreePathsWithBlob returns.
-	treeBlobPaths map[string][]string
 	// logs maps a registered commit to the entry CommitLog returns for it; a commit not listed has an empty subject and no departures.
 	logs map[string]websterengine.CommitLogEntry
 	// added maps a base and head commit pair to the paths AddedPaths reports for that range.
 	// A pair not listed adds none.
 	added map[addedRange][]string
-	// trackedChanges is what TrackedChangesFromHead returns.
-	trackedChanges []string
-	// commitLogCalls counts the CommitLog calls.
-	commitLogCalls int
 	// registered counts the SHAs minted so far.
 	registered int
 }
@@ -81,10 +61,6 @@ type fakeIndex struct {
 	// delta and deltaErr are what Delta returns.
 	delta    quarry.GitDeltaAnswer
 	deltaErr error
-	// doneErr, when set, is what DoneChecks returns instead of the real index's answer.
-	doneErr error
-	// bindErr, when set, is what the returned delta's BindHandles returns.
-	bindErr error
 	// deltaRanges records the commit range of every Delta call, in order.
 	deltaRanges []deltaRange
 }
@@ -103,14 +79,7 @@ func newFakeIndex() *fakeIndex {
 
 func (i *fakeIndex) Delta(_, fromSHA, toSHA string) (planindex.Delta, error) {
 	i.deltaRanges = append(i.deltaRanges, deltaRange{from: fromSHA, to: toSHA})
-	return fakeDelta{answer: i.delta, bindErr: i.bindErr}, i.deltaErr
-}
-
-func (i *fakeIndex) DoneChecks(plan *planparser.Plan, cards []planparser.Card, worktreeRoot string) ([]planindex.Finding, error) {
-	if i.doneErr != nil {
-		return nil, i.doneErr
-	}
-	return i.Index.DoneChecks(plan, cards, worktreeRoot)
+	return fakeDelta{answer: i.delta}, i.deltaErr
 }
 
 // indexOver returns the index a fixture over git runs on: a fakeIndex, returned twice so the caller can steer it, when git is a fake, and the real index, with a nil fakeIndex, when git is nil and the repository on disk answers.
@@ -125,14 +94,9 @@ func indexOver(git websterengine.Git) (*fakeIndex, planindex.Index) {
 // fakeDelta is a fixed quarry answer behind planindex.Delta, consumed by the real checks.
 type fakeDelta struct {
 	answer quarry.GitDeltaAnswer
-	// bindErr, when set, is what BindHandles returns, with no findings and no outcomes.
-	bindErr error
 }
 
 func (d fakeDelta) BindHandles(plan *planparser.Plan, planDir string, cards []planparser.Card) ([]planindex.Finding, []planindex.BindOutcome, error) {
-	if d.bindErr != nil {
-		return nil, nil, d.bindErr
-	}
 	return planglyph.BindHandles(plan, planDir, d.answer, cards)
 }
 
@@ -153,13 +117,9 @@ var _ websterengine.Git = (*fakeGit)(nil)
 // newFakeGit returns a fakeGit whose history is one root commit, which is its head.
 func newFakeGit() *fakeGit {
 	g := &fakeGit{
-		parents:       map[string][]string{},
-		rejections:    map[string]string{},
-		ignored:       map[string]bool{},
-		differing:     map[string]bool{},
-		commitBlobs:   map[string]string{},
-		treeBlobPaths: map[string][]string{},
-		logs:          map[string]websterengine.CommitLogEntry{},
+		parents:   map[string][]string{},
+		differing: map[string]bool{},
+		logs:      map[string]websterengine.CommitLogEntry{},
 	}
 	g.commit()
 	return g
@@ -195,20 +155,6 @@ func (g *fakeGit) commitWith(subject string, departures ...string) string {
 	return sha
 }
 
-// prependCommitWith registers a commit with the given subject and departures below the root of head's first-parent line.
-// It stands for history that predates every batch.
-func (g *fakeGit) prependCommitWith(subject string, departures ...string) string {
-	root := g.head
-	for len(g.parents[root]) > 0 {
-		root = g.parents[root][0]
-	}
-	sha := g.mint()
-	g.parents[sha] = nil
-	g.logs[sha] = websterengine.CommitLogEntry{SHA: sha, Subject: subject, Departures: departures}
-	g.parents[root] = []string{sha}
-	return sha
-}
-
 // ensureOnFirstParentLine makes base an ancestor on head's first-parent line.
 // A base the fake does not hold is registered as a new root and made the parent of the line's root commit.
 func (g *fakeGit) ensureOnFirstParentLine(base, head string) {
@@ -232,13 +178,12 @@ func (g *fakeGit) ensureOnFirstParentLine(base, head string) {
 
 // merge registers a merge commit of the current head with a new parent-tip commit.
 // It makes the merge the head and returns the merge's SHA and the parent tip's SHA.
-// rejection is the reason the fake gives for refusing the merge, or "" for a clean parent merge.
-func (g *fakeGit) merge(rejection string) (mergeSHA, parentTip string) {
+// The fake reports the merge as a clean parent merge.
+func (g *fakeGit) merge() (mergeSHA, parentTip string) {
 	parentTip = g.mint()
 	g.parents[parentTip] = nil
 	mergeSHA = g.mint()
 	g.parents[mergeSHA] = []string{g.head, parentTip}
-	g.rejections[mergeSHA] = rejection
 	g.head = mergeSHA
 	return mergeSHA, parentTip
 }
@@ -250,11 +195,11 @@ func (g *fakeGit) HeadSHA(string) (string, error) {
 	return g.head, nil
 }
 
-func (g *fakeGit) Dirty(string) (bool, error) { return g.isDirty, nil }
+func (g *fakeGit) Dirty(string) (bool, error) { return false, nil }
 
 func (g *fakeGit) DirtyPaths(string) ([]string, error) { return g.dirtyPaths, g.dirtyPathsErr }
 
-func (g *fakeGit) MergeInProgress(string) (bool, error) { return g.merging, nil }
+func (g *fakeGit) MergeInProgress(string) (bool, error) { return false, nil }
 
 func (g *fakeGit) CommitParents(_, commit string) ([]string, error) {
 	parents, ok := g.parents[commit]
@@ -264,11 +209,11 @@ func (g *fakeGit) CommitParents(_, commit string) ([]string, error) {
 	return parents, nil
 }
 
-func (g *fakeGit) MergeRejection(_, commit string, _ []string, parentBranch websterengine.ParentBranchFunc) string {
+func (g *fakeGit) MergeRejection(_, _ string, _ []string, parentBranch websterengine.ParentBranchFunc) string {
 	if parentBranch == nil {
 		return "the run has no known parent branch"
 	}
-	return g.rejections[commit]
+	return ""
 }
 
 func (g *fakeGit) SHAExists(_, sha string) bool {
@@ -328,7 +273,6 @@ func (g *fakeGit) NonMergeCommitsBetween(_, base, head string) (bool, error) {
 // It returns the commits it passes, oldest first.
 // A head or base the fake does not hold, or a base off the line, is an error.
 func (g *fakeGit) CommitLog(_, base, head string) ([]websterengine.CommitLogEntry, error) {
-	g.commitLogCalls++
 	if !g.SHAExists("", base) || !g.SHAExists("", head) {
 		return nil, errors.New("fakeGit: unknown commit")
 	}
@@ -347,7 +291,7 @@ func (g *fakeGit) CommitLog(_, base, head string) ([]websterengine.CommitLogEntr
 	return entries, nil
 }
 
-func (g *fakeGit) IgnoredPath(_, path string) (bool, error) { return g.ignored[path], nil }
+func (g *fakeGit) IgnoredPath(string, string) (bool, error) { return false, nil }
 
 // EnclosingCommit answers HEAD with the fake's head and a registered commit with itself.
 func (g *fakeGit) EnclosingCommit(_, rev string) (string, error) {
@@ -360,9 +304,9 @@ func (g *fakeGit) EnclosingCommit(_, rev string) (string, error) {
 	return "", nil
 }
 
-func (g *fakeGit) OtherWorktrees(string) ([]string, error) { return g.others, nil }
+func (g *fakeGit) OtherWorktrees(string) ([]string, error) { return nil, nil }
 
-func (g *fakeGit) TrackedChangesFromHead(string) ([]string, error) { return g.trackedChanges, nil }
+func (g *fakeGit) TrackedChangesFromHead(string) ([]string, error) { return nil, nil }
 
 func (g *fakeGit) AddedPaths(_, base, head string) ([]string, error) {
 	return g.added[addedRange{base: base, head: head}], nil
@@ -383,15 +327,9 @@ func (g *fakeGit) WorktreeBlob(_, path string) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-func (g *fakeGit) CommitBlob(_, commit, path string) (string, error) {
-	return g.commitBlobs[commit+":"+path], nil
-}
+func (g *fakeGit) CommitBlob(string, string, string) (string, error) { return "", nil }
 
-func (g *fakeGit) TreePathsWithBlob(_, commit, blob string) ([]string, error) {
-	paths := slices.Clone(g.treeBlobPaths[commit+":"+blob])
-	sort.Strings(paths)
-	return paths, nil
-}
+func (g *fakeGit) TreePathsWithBlob(string, string, string) ([]string, error) { return nil, nil }
 
 // writeWorktreeFile writes content at the slash-separated path rel under root, creating its directories.
 func writeWorktreeFile(t *testing.T, root, rel, content string) {

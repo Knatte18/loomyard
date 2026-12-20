@@ -1,16 +1,15 @@
-// verbs_test.go covers webstercli's git-backed and spawn-backed verbs through clihelp.Execute.
-// The verbs are begin-batch, record-batch, recover-batch, and run.
+// verbs_test.go covers, through clihelp.Execute, the verb behaviour that the broad flows do not reach:
+// the verbs that spawn an agent, the record-batch envelope, plan conflicts and the config-load refusals.
 // A real scratch git repo backs WorktreeRoot.
 // A real *shuttleengine.Runner wraps local fake shuttleengine.ReedOps and shuttleengine.Engine doubles:
 // only a real Runner.Start mints a *shuttleengine.Run's StrandGUID, so these interfaces need more than a fake struct.
 // The run verb's Master spawn is a local fake MasterStarter.
 // Most tests build a *websterCLI literal directly, bypassing Command()'s PersistentPreRunE.
 // They drive one verb's cobra.Command through clihelp.Execute, the package's injection point for these tests.
-// seedPersistentPreRunFixture and its tests are the exception.
-// They drive Command()'s real PersistentPreRunE through clihelp.ExecuteIn.
+// The config-load test is the exception: it drives Command()'s real PersistentPreRunE through clihelp.ExecuteIn.
 // A test whose verb reaches a working fabricSync builds its fixture with newSkipGitVerbsFixture.
 // That fixture's CLI skips the sync's git work through its syncOptions, so no real records sibling worktree is needed.
-// The tests of a verb's fabric-sync refusal reach fabricSync through a failing opener instead.
+// The test of the verbs' fabric-sync refusals reaches fabricSync through a failing opener instead.
 // The one test proving fabricSync was never reached (ErrRunBusy) keeps the zero syncOptions.
 // It asserts the envelope carries no fabric-sync or fabricengine error text:
 // that is the failure a reached fabricSync would stamp in this records-less geometry.
@@ -32,7 +31,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
@@ -166,48 +164,6 @@ func newSkipGitVerbsFixture(t *testing.T) *verbsFixture {
 	return fx
 }
 
-// TestPersistentPreRun_OpenFabricWiredButUninvoked proves that pre-run wiring builds the fabric-handle opener.
-// The opener is a closure stored on c, and wiring never calls it.
-// The fixture carries a hub-level board directory, so preflight.HubPresent selects hub mode.
-// It has no records sibling worktree, and fabricengine.Open stat-checks that sibling,
-// so an eager call would fail the "status" verb below with a non-nil error.
-// Reaching exit 0 is therefore the behavioural half of the proof, and c.openFabric != nil is the structural half.
-func TestPersistentPreRun_OpenFabricWiredButUninvoked(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	container := t.TempDir()
-	worktree := filepath.Join(container, "pair")
-	if err := os.MkdirAll(worktree, 0o755); err != nil {
-		t.Fatalf("mkdir worktree: %v", err)
-	}
-	gitkit.Git(t, worktree, "init")
-	gitkit.Git(t, worktree, "config", "user.name", "Test User")
-	gitkit.Git(t, worktree, "config", "user.email", "test@example.com")
-	gitkit.CommitFile(t, worktree, "base.txt", "base", "base commit")
-	// A hub-level board directory with no records sibling near it selects hub mode here.
-	// It does so without wiring a real, paired fabric hub: preflight.HubPresent only stats the Bolt checkout's _lym.
-	if err := os.MkdirAll(filepath.Join(fabriclayout.BoardDir(container), "_lym"), 0o755); err != nil {
-		t.Fatalf("mkdir hub board dir: %v", err)
-	}
-
-	c := &websterCLI{}
-	parent := &cobra.Command{
-		Use:               "webster",
-		PersistentPreRunE: c.resolvePersistentPreRun,
-	}
-	parent.AddCommand(c.statusCmd())
-
-	var out strings.Builder
-	exitCode := clihelp.ExecuteIn(parent, worktree, &out, []string{"status"})
-
-	if exitCode != 0 {
-		t.Fatalf("status = %d; want 0 (an eager fabricengine.Open would stat-fail on the records-less fixture worktree), output: %s", exitCode, out.String())
-	}
-	if c.openFabric == nil {
-		t.Fatal("c.openFabric = nil after PersistentPreRunE; want a wired opener closure")
-	}
-}
-
 // initState writes a minimal state.json for fx's webster dir, fingerprint-matched to fx's own on-disk plan.
 // It stands in for the state "lym webster run" creates before Master calls begin-batch, record-batch or recover-batch.
 func (fx *verbsFixture) initState(t *testing.T) *websterengine.State {
@@ -286,46 +242,6 @@ func TestRebaselineCmd_SizesReadFromWorktreeRoot(t *testing.T) {
 	}
 }
 
-// TestBeginBatchCmd_HappyPath proves the success envelope carries prompt_path/start_sha and no model key.
-// It also proves that begin-batch types nothing into Master's pane and persists state.json with the new BatchState.
-func TestBeginBatchCmd_HappyPath(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	fx := newSkipGitVerbsFixture(t)
-	fx.initState(t)
-
-	var out strings.Builder
-	exitCode := clihelp.Execute(fx.CLI.beginBatchCmd(), &out, []string{"1"})
-
-	if exitCode != 0 {
-		t.Fatalf("begin-batch 1 = %d; want 0, output: %s", exitCode, out.String())
-	}
-	got := out.String()
-	for _, want := range []string{`"batch":"01-only"`, `"prompt_path"`, `"start_sha"`} {
-		if !strings.Contains(got, want) {
-			t.Errorf("output missing %q; got %q", want, got)
-		}
-	}
-	if strings.Contains(got, `"model"`) {
-		t.Errorf("output = %q; want no model key", got)
-	}
-	if len(fx.Reed.SendTextCalls) != 0 || len(fx.Reed.SendKeyCalls) != 0 {
-		t.Errorf("reed received %d text and %d key inputs; want none, begin-batch types nothing into a pane", len(fx.Reed.SendTextCalls), len(fx.Reed.SendKeyCalls))
-	}
-
-	loaded, err := websterengine.LoadState(fx.CLI.geom.WebsterDir, fx.CLI.geom.ScratchDir)
-	if err != nil || loaded == nil {
-		t.Fatalf("LoadState() after begin-batch = %v, %v; want a state, nil", loaded, err)
-	}
-	bs, ok := loaded.Batches[1]
-	if !ok {
-		t.Fatal("loaded.Batches[1] missing after begin-batch; state.json was not persisted")
-	}
-	if bs.Kind != "fork" {
-		t.Errorf("loaded.Batches[1].Kind = %q; want \"fork\"", bs.Kind)
-	}
-}
-
 // TestBeginBatchCmd_PromptFollowsMasterEngine proves begin-batch words the fork prompt for Master's engine.
 // Master's engine is the one its model choice resolves to.
 // Recovery stays on the default engine, whose copies carry the Claude wording,
@@ -354,126 +270,6 @@ func TestBeginBatchCmd_PromptFollowsMasterEngine(t *testing.T) {
 
 	if !strings.Contains(string(prompt), "your developer instructions") || strings.Contains(string(prompt), "your system prompt") {
 		t.Errorf("fork prompt = %q; want Master's engine wording (your developer instructions) and not the other engine's (your system prompt)", prompt)
-	}
-}
-
-// TestBeginBatchCmd_ReportOnDisk proves begin-batch archives a report with no begin-batch record.
-// It names the archive as archived_report.
-// A report over a recorded batch is refused, with the record's state and its one remedy named.
-func TestBeginBatchCmd_ReportOnDisk(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	tests := []struct {
-		name         string
-		record       *websterengine.BatchState
-		wantExit     int
-		wantText     []string
-		wantArchived bool
-		// wantExhausted expects the recovery_exhausted envelope flag, and its absence otherwise.
-		wantExhausted bool
-	}{
-		{name: "no begin-batch record is archived", wantExit: 0, wantText: []string{`"archived_report"`, `"batch":"01-only"`}, wantArchived: true},
-		{
-			name:     "a begun non-terminal record is refused",
-			record:   &websterengine.BatchState{Slug: "only", Kind: "fork"},
-			wantExit: 1,
-			wantText: []string{"begun and not terminal", "record-batch 1"},
-		},
-		{
-			name:     "a terminal record is refused",
-			record:   &websterengine.BatchState{Slug: "only", Kind: "fork", Terminal: true, Status: "done"},
-			wantExit: 1,
-			wantText: []string{"terminal with status done", "begin the next batch"},
-		},
-		{
-			name:          "a stuck record at the cap carries recovery_exhausted",
-			record:        &websterengine.BatchState{Slug: "only", Kind: "fork", Terminal: true, Status: "stuck", Recoveries: 2},
-			wantExit:      1,
-			wantText:      []string{"terminal with status stuck", "end the run stuck naming the batch"},
-			wantExhausted: true,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			fx := newSkipGitVerbsFixture(t)
-			st := fx.initState(t)
-			if tt.record != nil {
-				st.Batches[1] = tt.record
-				if err := websterengine.SaveState(fx.CLI.geom.WebsterDir, fx.CLI.geom.ScratchDir, st); err != nil {
-					t.Fatalf("SaveState() error = %v", err)
-				}
-			}
-			if err := os.MkdirAll(fx.CLI.geom.ReportsDir, 0o755); err != nil {
-				t.Fatalf("mkdir reports dir: %v", err)
-			}
-			reportPath := filepath.Join(fx.CLI.geom.ReportsDir, websterengine.ReportFileName(1, "only"))
-			if err := os.WriteFile(reportPath, []byte("status: OK\nhead_sha: deadbeef\n"), 0o644); err != nil {
-				t.Fatalf("seed report: %v", err)
-			}
-
-			var out strings.Builder
-			exitCode := clihelp.Execute(fx.CLI.beginBatchCmd(), &out, []string{"1"})
-
-			if exitCode != tt.wantExit {
-				t.Fatalf("begin-batch 1 = %d; want %d, output: %s", exitCode, tt.wantExit, out.String())
-			}
-			for _, want := range tt.wantText {
-				if !strings.Contains(out.String(), want) {
-					t.Errorf("output missing %q; got %q", want, out.String())
-				}
-			}
-			if got := strings.Contains(out.String(), `"recovery_exhausted":true`); got != tt.wantExhausted {
-				t.Errorf("recovery_exhausted flag present = %v; want %v, output: %s", got, tt.wantExhausted, out.String())
-			}
-			_, statErr := os.Stat(reportPath)
-			if tt.wantArchived != os.IsNotExist(statErr) {
-				t.Errorf("stat(report) = %v; want the report moved away = %v", statErr, tt.wantArchived)
-			}
-		})
-	}
-}
-
-// TestBeginBatchCmd_DeleteTargetAlreadyGone proves begin-batch dispatches a card whose target is already deleted.
-// An earlier recorded batch deleted the target, and the envelope's advisories name it as already deleted.
-func TestBeginBatchCmd_DeleteTargetAlreadyGone(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	fx := newSkipGitVerbsFixture(t)
-	const target = "internal/gone/x.txt"
-	gitkit.CommitFile(t, fx.CLI.geom.WorktreeRoot, target, "x", "add the target")
-	// The fixture's own single-card plan is replaced, so its card file goes too.
-	if err := os.Remove(filepath.Join(fx.CLI.geom.PlanDir, "01-only.md")); err != nil {
-		t.Fatalf("remove the fixture's card file: %v", err)
-	}
-	plankit.Write(t, fx.CLI.geom.PlanDir, plankit.Plan{
-		Approved: true,
-		Framing:  "Framing.",
-		Cards: []plankit.Card{
-			{Number: 1, Slug: "first", Summary: "removes the target", Groups: []plankit.Group{{Label: "Delete", Targets: []string{target}}}, Intent: "remove it.", ImpactSummary: "Removes the target."},
-			{Number: 2, Slug: "second", Summary: "also lists the target", Groups: []plankit.Group{{Label: "Delete", Targets: []string{target}}}, Intent: "remove it too.", ImpactSummary: "Removes the target."},
-		},
-	})
-	st := fx.initState(t)
-	if err := os.Remove(filepath.Join(fx.CLI.geom.WorktreeRoot, target)); err != nil {
-		t.Fatalf("remove the target batch 1 deleted: %v", err)
-	}
-	st.Batches[1] = &websterengine.BatchState{Slug: "first", Kind: "fork", Terminal: true, Status: "done"}
-	if err := websterengine.SaveState(fx.CLI.geom.WebsterDir, fx.CLI.geom.ScratchDir, st); err != nil {
-		t.Fatalf("SaveState() error = %v", err)
-	}
-
-	var out strings.Builder
-	exitCode := clihelp.Execute(fx.CLI.beginBatchCmd(), &out, []string{"2"})
-
-	if exitCode != 0 {
-		t.Fatalf("begin-batch 2 = %d; want 0 -- a Delete target batch 1 already removed must not refuse the dispatch, output: %s", exitCode, out.String())
-	}
-	got := out.String()
-	for _, want := range []string{`"batch":"02-second"`, `"advisories"`, "delete-target-gone", target, "already deleted"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("output missing %q; got %q", want, got)
-		}
 	}
 }
 
@@ -671,68 +467,6 @@ func TestBeginBatchCmd_PlanConflict(t *testing.T) {
 	}
 }
 
-// TestFingerprintRefusals_CarryPlanDrifted proves that editing a card past its fingerprint makes two verbs refuse.
-// The first is record-batch over a begun, non-terminal batch.
-// The second is the terminal pass of recover-batch over a landed recovery.
-// Each refusal carries the plan_drifted flag.
-func TestFingerprintRefusals_CarryPlanDrifted(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	tests := []struct {
-		name string
-		// seed brings the fixture to the state the verb refuses from, before the card file is edited.
-		seed func(t *testing.T, fx *verbsFixture, st *websterengine.State)
-		verb func(fx *verbsFixture) *cobra.Command
-		args []string
-	}{
-		{
-			name: "record-batch over a begun batch",
-			seed: func(t *testing.T, fx *verbsFixture, st *websterengine.State) {
-				startSHA := gitkit.CommitFile(t, fx.CLI.geom.WorktreeRoot, "backend/internal/only/new.go", "package only\n", "01.1: add impl")
-				st.Batches[1] = &websterengine.BatchState{Slug: "only", StartSHA: startSHA, Kind: "fork"}
-				st.CurrentBatch = 1
-				if err := websterengine.SaveState(fx.CLI.geom.WebsterDir, fx.CLI.geom.ScratchDir, st); err != nil {
-					t.Fatalf("SaveState() error = %v", err)
-				}
-				fx.Engine.Audit = shuttleengine.ForkAudit{
-					Forks: []shuttleengine.ForkReport{{TranscriptPath: "subagents/fork1.jsonl", ReportReturned: true}},
-				}
-				writeBatchReport(t, fx.CLI.geom.ReportsDir, startSHA)
-			},
-			verb: func(fx *verbsFixture) *cobra.Command { return fx.CLI.recordBatchCmd() },
-			args: []string{"1"},
-		},
-		{
-			name: "recover-batch attaching to a recovery whose report landed",
-			seed: func(t *testing.T, fx *verbsFixture, _ *websterengine.State) {
-				var spawn strings.Builder
-				if code := clihelp.Execute(fx.CLI.recoverBatchCmd(), &spawn, []string{"1", "--wait", "1ns"}); code != 0 {
-					t.Fatalf("recover-batch 1 (spawn) = %d; want 0, output: %s", code, spawn.String())
-				}
-				head := gitkit.CommitFile(t, fx.CLI.geom.WorktreeRoot, "backend/internal/only/new.go", "package only\n", "01.1: land the card's Create target")
-				writeBatchReport(t, fx.CLI.geom.ReportsDir, head)
-			},
-			verb: func(fx *verbsFixture) *cobra.Command { return fx.CLI.recoverBatchCmd() },
-			args: []string{"1", "--wait", "1ns"},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			fx := newSkipGitVerbsFixture(t)
-			tt.seed(t, fx, fx.initState(t))
-			plankit.Write(t, fx.CLI.geom.PlanDir, onlyCreatePlan("", "internal/edited/new.go"))
-
-			var out strings.Builder
-			exitCode := clihelp.Execute(tt.verb(fx), &out, tt.args)
-
-			if exitCode != 1 || !strings.Contains(out.String(), `"plan_drifted":true`) {
-				t.Errorf("%s 1 = %d, output %q; want exit 1 carrying plan_drifted", tt.name, exitCode, out.String())
-			}
-		})
-	}
-}
-
 // TestRecordBatchCmd_Envelope proves record-batch's two envelopes over an identical fixture.
 // The fixture already holds one new fork transcript.
 // The terminal success envelope carries the digest verbatim plus warnings.
@@ -836,201 +570,6 @@ func TestRecordBatchCmd_Envelope(t *testing.T) {
 	}
 }
 
-// TestRecordBatchCmd_FailedBatchEnvelope proves that a fork writing a Master contract file fails the batch.
-// The call exits non-zero with batch_failed and names recover-batch; state.json leaves the batch terminal and failed.
-func TestRecordBatchCmd_FailedBatchEnvelope(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	fx := newSkipGitVerbsFixture(t)
-	st := fx.initState(t)
-	startSHA := gitkit.CommitFile(t, fx.CLI.geom.WorktreeRoot, "backend/internal/only/new.go", "package only\n", "01.1: add impl")
-	st.Batches[1] = &websterengine.BatchState{Slug: "only", StartSHA: startSHA, Kind: "fork", AmendedCards: []websterengine.AmendedCard{{Card: "01-only"}}}
-	st.CurrentBatch = 1
-	if err := websterengine.SaveState(fx.CLI.geom.WebsterDir, fx.CLI.geom.ScratchDir, st); err != nil {
-		t.Fatalf("SaveState() error = %v", err)
-	}
-	fx.Engine.Audit = shuttleengine.ForkAudit{
-		Forks: []shuttleengine.ForkReport{{
-			TranscriptPath: "subagents/fork1.jsonl",
-			ReportReturned: true,
-			WritePaths:     []string{websterengine.OutcomePath(fx.CLI.geom.WebsterDir)},
-		}},
-	}
-	writeBatchReport(t, fx.CLI.geom.ReportsDir, startSHA)
-
-	var out strings.Builder
-	exitCode := clihelp.Execute(fx.CLI.recordBatchCmd(), &out, []string{"1"})
-
-	if exitCode == 0 {
-		t.Fatalf("record-batch 1 = 0; want non-zero, output: %s", out.String())
-	}
-	got := out.String()
-	for _, want := range []string{`"batch_failed":true`, `"card_amended":true`, `"batch":"01-only"`, `lym webster recover-batch`} {
-		if !strings.Contains(got, want) {
-			t.Errorf("output missing %q; got %q", want, got)
-		}
-	}
-
-	loaded, err := websterengine.LoadState(fx.CLI.geom.WebsterDir, fx.CLI.geom.ScratchDir)
-	if err != nil || loaded == nil {
-		t.Fatalf("LoadState() after record-batch = %v, %v; want a state, nil", loaded, err)
-	}
-	bs := loaded.Batches[1]
-	if !bs.Terminal || bs.Digest == nil || bs.Digest.Status != websterengine.DigestStatusFailed {
-		t.Errorf("loaded.Batches[1] = %+v; want terminal with a failed digest", bs)
-	}
-}
-
-// TestRecordBatchCmd_DeleteReferencedByLaterCard proves a batch fails when a later card references its Delete target.
-// record-batch fails with batch_failed, naming that card and the plan edit.
-// recover-batch over the same batch then refuses before spawning, with the same flag and way forward.
-func TestRecordBatchCmd_DeleteReferencedByLaterCard(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	fx := newSkipGitVerbsFixture(t)
-	root := fx.CLI.geom.WorktreeRoot
-	// The fixture's own single-card plan is replaced, so its card file goes too.
-	if err := os.Remove(filepath.Join(fx.CLI.geom.PlanDir, "01-only.md")); err != nil {
-		t.Fatalf("remove the fixture's card file: %v", err)
-	}
-	plankit.Write(t, fx.CLI.geom.PlanDir, plankit.Plan{
-		Approved: true,
-		Language: "go",
-		Framing:  "Framing.",
-		Cards: []plankit.Card{
-			{Number: 1, Slug: "first", Summary: "deletes Gone", Groups: []plankit.Group{{Label: "Delete", Targets: []string{"sub#Gone"}}}, Intent: "delete it.", ImpactSummary: "Removes sub#Gone."},
-			{Number: 2, Slug: "second", Summary: "edits the user of Gone", Groups: []plankit.Group{{Label: "Edit", Targets: []string{"sub/user.go"}}}, Intent: "edit it.", ImpactSummary: "Edits the user."},
-		},
-	})
-	st := fx.initState(t)
-	startSHA := gitkit.CommitFile(t, root, "sub/a.go", "package sub\n\nfunc Gone() {}\n", "01.1: add the target")
-	headSHA := gitkit.CommitFile(t, root, "sub/user.go", "package sub\n\nfunc user() {\n\tGone()\n}\n", "01.2: add the user")
-	st.Batches[1] = &websterengine.BatchState{Slug: "first", StartSHA: startSHA, Kind: "fork"}
-	st.CurrentBatch = 1
-	if err := websterengine.SaveState(fx.CLI.geom.WebsterDir, fx.CLI.geom.ScratchDir, st); err != nil {
-		t.Fatalf("SaveState() error = %v", err)
-	}
-	fx.Engine.Audit = shuttleengine.ForkAudit{Forks: []shuttleengine.ForkReport{{TranscriptPath: "subagents/fork1.jsonl", ReportReturned: true}}}
-	if err := os.MkdirAll(fx.CLI.geom.ReportsDir, 0o755); err != nil {
-		t.Fatalf("mkdir reports dir: %v", err)
-	}
-	report := &websterengine.Report{Status: websterengine.ReportStatusOK, HeadSHA: headSHA}
-	if err := websterengine.WriteReport(filepath.Join(fx.CLI.geom.ReportsDir, websterengine.ReportFileName(1, "first")), report); err != nil {
-		t.Fatalf("write batch report: %v", err)
-	}
-	wantInOutput := []string{`"batch_failed":true`, "2-second", "sub/user.go:4", "way forward: move the delete to a card after", "lym webster rebaseline --card NN"}
-
-	var out strings.Builder
-	if code := clihelp.Execute(fx.CLI.recordBatchCmd(), &out, []string{"1"}); code == 0 {
-		t.Fatalf("record-batch 1 = 0; want non-zero, output: %s", out.String())
-	}
-	for _, want := range wantInOutput {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("record-batch output missing %q; got %q", want, out.String())
-		}
-	}
-	if strings.Contains(out.String(), "card_amended") {
-		t.Errorf("record-batch output carries card_amended without an amendment: %q", out.String())
-	}
-
-	out.Reset()
-	if code := clihelp.Execute(fx.CLI.recoverBatchCmd(), &out, []string{"1", "--wait", "1ns"}); code == 0 {
-		t.Fatalf("recover-batch 1 = 0; want non-zero, output: %s", out.String())
-	}
-	for _, want := range wantInOutput {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("recover-batch output missing %q; got %q", want, out.String())
-		}
-	}
-	if fx.Engine.PrepareCalls != 0 {
-		t.Errorf("Engine.PrepareCalls = %d; want no recovery strand started", fx.Engine.PrepareCalls)
-	}
-}
-
-// TestRecordBatchCmd_LaterTargetRemovedEnvelope proves a batch that removes a later card's symbol is rejected.
-// The call exits non-zero with later_target_removed, naming the symbol and card.
-// The open batch is saved marked handed back.
-func TestRecordBatchCmd_LaterTargetRemovedEnvelope(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	fx := newSkipGitVerbsFixture(t)
-	root := fx.CLI.geom.WorktreeRoot
-	// The fixture's own single-card plan is replaced, so its card file goes too.
-	if err := os.Remove(filepath.Join(fx.CLI.geom.PlanDir, "01-only.md")); err != nil {
-		t.Fatalf("remove the fixture's card file: %v", err)
-	}
-	plankit.Write(t, fx.CLI.geom.PlanDir, plankit.Plan{
-		Approved: true,
-		Language: "go",
-		Framing:  "Framing.",
-		Cards: []plankit.Card{
-			{Number: 1, Slug: "first", Summary: "edits a.go", Groups: []plankit.Group{{Label: "Edit", Targets: []string{"sub/a.go"}}}, Intent: "edit it.", ImpactSummary: "Edits a.go."},
-			{Number: 2, Slug: "second", Summary: "edits Gone", Groups: []plankit.Group{{Label: "Edit", Targets: []string{"sub#Gone"}}}, Intent: "edit it.", ImpactSummary: "Edits Gone."},
-		},
-	})
-	st := fx.initState(t)
-	startSHA := gitkit.CommitFile(t, root, "sub/a.go", "package sub\n\nfunc Gone() {}\n", "01.1: add the target")
-	headSHA := gitkit.CommitFile(t, root, "sub/a.go", "package sub\n", "01.2: remove the target")
-	st.Batches[1] = &websterengine.BatchState{Slug: "first", StartSHA: startSHA, Kind: "fork"}
-	st.CurrentBatch = 1
-	if err := websterengine.SaveState(fx.CLI.geom.WebsterDir, fx.CLI.geom.ScratchDir, st); err != nil {
-		t.Fatalf("SaveState() error = %v", err)
-	}
-	fx.Engine.Audit = shuttleengine.ForkAudit{Forks: []shuttleengine.ForkReport{{TranscriptPath: "subagents/fork1.jsonl", ReportReturned: true}}}
-	if err := os.MkdirAll(fx.CLI.geom.ReportsDir, 0o755); err != nil {
-		t.Fatalf("mkdir reports dir: %v", err)
-	}
-	report := &websterengine.Report{Status: websterengine.ReportStatusOK, HeadSHA: headSHA}
-	if err := websterengine.WriteReport(filepath.Join(fx.CLI.geom.ReportsDir, websterengine.ReportFileName(1, "first")), report); err != nil {
-		t.Fatalf("write batch report: %v", err)
-	}
-
-	var out strings.Builder
-	if code := clihelp.Execute(fx.CLI.recordBatchCmd(), &out, []string{"1"}); code == 0 {
-		t.Fatalf("record-batch 1 = 0; want non-zero, output: %s", out.String())
-	}
-	for _, want := range []string{`"later_target_removed":true`, `"batch":"01-first"`, "2-second", "sub#Gone", "way forward:"} {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("record-batch output missing %q; got %q", want, out.String())
-		}
-	}
-	loaded, err := websterengine.LoadState(fx.CLI.geom.WebsterDir, fx.CLI.geom.ScratchDir)
-	if err != nil {
-		t.Fatalf("LoadState() error = %v", err)
-	}
-	if bs := loaded.Batches[1]; bs.Terminal || !bs.LaterTargetsReturned {
-		t.Errorf("saved batch record: terminal %v, LaterTargetsReturned %v; want an open batch marked handed back", bs.Terminal, bs.LaterTargetsReturned)
-	}
-}
-
-// TestRecordBatchCmd_ReportArchivedEnvelope proves a report with no begin record is archived.
-// The call exits non-zero with report_archived, and the report is gone from its live path.
-func TestRecordBatchCmd_ReportArchivedEnvelope(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	fx := newSkipGitVerbsFixture(t)
-	fx.initState(t)
-	startSHA := gitkit.CommitFile(t, fx.CLI.geom.WorktreeRoot, "backend/internal/only/new.go", "package only\n", "01.1: add impl")
-	writeBatchReport(t, fx.CLI.geom.ReportsDir, startSHA)
-
-	var out strings.Builder
-	exitCode := clihelp.Execute(fx.CLI.recordBatchCmd(), &out, []string{"1"})
-
-	if exitCode == 0 {
-		t.Fatalf("record-batch 1 = 0; want non-zero, output: %s", out.String())
-	}
-	got := out.String()
-	for _, want := range []string{`"report_archived":true`, `"batch":"01-only"`, `lym webster begin-batch`} {
-		if !strings.Contains(got, want) {
-			t.Errorf("output missing %q; got %q", want, got)
-		}
-	}
-	live := filepath.Join(fx.CLI.geom.ReportsDir, websterengine.ReportFileName(1, "only"))
-	if _, err := os.Stat(live); !os.IsNotExist(err) {
-		t.Errorf("stat %s = %v; want the report gone from the live path", live, err)
-	}
-}
-
 // TestRecoverBatchCmd_NeedsFreshEnvelope proves recover-batch exits non-zero with needs_fresh.
 // The batch failed on an uncheckable finding.
 // The envelope names the reset-to-start route, and recover-batch spawns nothing.
@@ -1085,7 +624,7 @@ func TestRecoverBatchCmd_NeedsFreshEnvelope(t *testing.T) {
 
 // TestRecoverBatchCmd_RechecksADoneCheckFailure drives recover-batch over a batch record-batch failed on its done-check.
 // The card creates two targets, neither of which lands.
-// Each row records a dropping decision, or edits the plan, and checks what the call reports and saves.
+// Each row records a dropping decision and checks what the call reports and saves.
 func TestRecoverBatchCmd_RechecksADoneCheckFailure(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -1108,8 +647,7 @@ func TestRecoverBatchCmd_RechecksADoneCheckFailure(t *testing.T) {
 		recoveries int
 		// failSync makes every fabric sync after the failure fail.
 		failSync bool
-		// editPlan edits the card after the failure, and dirty leaves an untracked file in the worktree.
-		editPlan   bool
+		// dirty leaves an untracked file in the worktree.
 		dirty      bool
 		wantExit   int
 		want       []string
@@ -1119,11 +657,6 @@ func TestRecoverBatchCmd_RechecksADoneCheckFailure(t *testing.T) {
 		wantReason string
 		wantSpawns int
 	}{
-		{
-			name: "every target dropped records the batch done", drops: []string{first, second},
-			want:       []string{`"ok":true`, `"status":"done"`, `"rechecked":true`, `"recoveries":0`, "so its done-check did not run"},
-			wantStatus: websterengine.DigestStatusDone,
-		},
 		{
 			name: "a failed sync of the re-checked batch is refused after the save", drops: []string{first, second}, failSync: true,
 			wantExit: 1, want: []string{"batch 01-only re-checked done but the fabric sync failed", "lym fabric commit"},
@@ -1151,11 +684,6 @@ func TestRecoverBatchCmd_RechecksADoneCheckFailure(t *testing.T) {
 		{
 			name: "an untracked file keeps the re-check out and is named in the exhausted refusal", drops: []string{first, second}, recoveries: spent, dirty: true,
 			wantExit: 1, want: []string{`"recovery_exhausted":true`, "the worktree holds uncommitted or untracked changes"},
-			wantStatus: websterengine.DigestStatusFailed, wantReason: first,
-		},
-		{
-			name: "a plan edited since the failure refuses before any spawn", editPlan: true,
-			wantExit: 1, want: []string{`"ok":false`, "lym webster rebaseline"},
 			wantStatus: websterengine.DigestStatusFailed, wantReason: first,
 		},
 	}
@@ -1211,12 +739,6 @@ func TestRecoverBatchCmd_RechecksADoneCheckFailure(t *testing.T) {
 					t.Fatalf("write the stray file: %v", err)
 				}
 			}
-			if tt.editPlan {
-				edited := twoTargetPlan(fx)
-				edited.Cards[0].Intent = "edited."
-				plankit.Write(t, fx.CLI.geom.PlanDir, edited)
-			}
-
 			out.Reset()
 			code := clihelp.Execute(fx.CLI.recoverBatchCmd(), &out, []string{"1", "--wait", "1ns"})
 			if code != tt.wantExit {
@@ -1252,48 +774,6 @@ func TestRecoverBatchCmd_RechecksADoneCheckFailure(t *testing.T) {
 			// A re-failed batch's saved reasons no longer name the dropped target.
 			if tt.wantStatus == websterengine.DigestStatusFailed && len(tt.drops) > 0 && !tt.dirty && strings.Contains(strings.Join(bs.Digest.Reasons, "; "), first) {
 				t.Errorf("saved failure reasons = %q; want the re-check's findings alone, without the dropped %q", bs.Digest.Reasons, first)
-			}
-		})
-	}
-}
-
-// TestRenameToolMissingEnvelope proves begin-batch and recover-batch exit non-zero with rename_tool_missing.
-// The batch holds a Rename pair for a symbol, and no rename tool is listed.
-// Both verbs name the way forward and spawn nothing.
-func TestRenameToolMissingEnvelope(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	for _, verb := range []string{"begin-batch", "recover-batch"} {
-		t.Run(verb, func(t *testing.T) {
-			t.Parallel()
-			fx := newSkipGitVerbsFixture(t)
-			plan := onlyCreatePlan("", "internal/only/new.go")
-			plan.Cards[0].Groups = []plankit.Group{{Label: "Rename", Targets: []string{"`sub#Foo` -> `plan:sub#Bar`"}}}
-			plankit.Write(t, fx.CLI.geom.PlanDir, plan)
-			st := fx.initState(t)
-			st.Batches[1] = &websterengine.BatchState{
-				Slug: "only", Kind: "fork", Terminal: true, Status: websterengine.DigestStatusFailed,
-				Digest: &websterengine.Digest{Batch: "01-only", Status: websterengine.DigestStatusFailed},
-			}
-			if err := websterengine.SaveState(fx.CLI.geom.WebsterDir, fx.CLI.geom.ScratchDir, st); err != nil {
-				t.Fatalf("SaveState() error = %v", err)
-			}
-
-			cmd, args := fx.CLI.beginBatchCmd(), []string{"1"}
-			if verb == "recover-batch" {
-				cmd, args = fx.CLI.recoverBatchCmd(), []string{"1", "--wait", "1ns"}
-			}
-			var out strings.Builder
-			if code := clihelp.Execute(cmd, &out, args); code == 0 {
-				t.Fatalf("%s 1 = 0; want non-zero, output: %s", verb, out.String())
-			}
-			for _, want := range []string{`"rename_tool_missing":true`, "lym webster " + verb + " 1"} {
-				if !strings.Contains(out.String(), want) {
-					t.Errorf("output missing %q; got %q", want, out.String())
-				}
-			}
-			if fx.Engine.PrepareCalls != 0 {
-				t.Errorf("engine PrepareCalls = %d; want 0, the refusal comes before any spawn", fx.Engine.PrepareCalls)
 			}
 		})
 	}
@@ -1710,22 +1190,6 @@ func TestRunCmd_DiedMasterNotesExpiredShellOutcome(t *testing.T) {
 	}
 }
 
-// seedPersistentPreRunFixture returns a fresh real hub, built at anchor ("." or "backend").
-// It seeds shuttle, reed, webster and batcher config.
-// The batcher.yaml content is caller-supplied, so a test can override its profiles.
-// Tests that use it drive Command()'s real PersistentPreRunE, never a hand-built *websterCLI literal.
-// Load-time batcher selection is wired in PersistentPreRunE.
-// Callers pass h.PrimeWorktree() (unanchored) or h.Location.AnchorPath() (anchored) to clihelp.ExecuteIn.
-// The process cwd is never relied on.
-func seedPersistentPreRunFixture(t *testing.T, anchor, batcherConfig string) *hubforge.Hub {
-	t.Helper()
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: anchor})
-	seedPersistentPreRunConfig(t, h, batcherConfig)
-	// validate with no run state computes Merriam's start base, which reads the Master stencil.
-	seedHubStencils(t, h.Path)
-	return h
-}
-
 // seedPersistentPreRunConfig writes the shuttle/reed/webster/batcher config into h, replacing any earlier batcher.yaml.
 func seedPersistentPreRunConfig(t *testing.T, h *hubforge.Hub, batcherConfig string) {
 	t.Helper()
@@ -1745,99 +1209,20 @@ func seedWebsterBatchProfile(t *testing.T, h *hubforge.Hub, profile string) {
 	})
 }
 
-// TestPersistentPreRunE_BatcherSelection proves the load-time batcher selection.
-// PersistentPreRunE resolves the profile webster.yaml's batch_profile names under batcher.yaml's profiles.
-// It runs through the `status` verb, which never touches the batcher itself.
-// The test uses one hub whose config each step rewrites.
-// A batch_profile naming no profile is a fail-fast gate: it aborts before any verb's RunE runs,
-// and the output.Err envelope names batcher.yaml, the key and the bad name.
-// A rebaseline under a profile with a negative coefficient is refused the same way,
-// and it leaves state.json byte-identical.
-// The template's default batch_profile resolves its wide profile,
-// so the command proceeds through the rest of PersistentPreRunE into the verb's own RunE.
-// A last step drives the config-load refusals of batcher.yaml and webster.yaml.
-// Broken content, including a retired key whose way forward is the reconcile, carries `config_invalid: true`.
+// TestPersistentPreRunE_BatcherSelection proves the config-load refusals of the load-time batcher selection.
+// Each row rewrites the config of one hub and runs the `status` verb at its pair's anchor.
+// Broken content, including a retired key, carries `config_invalid: true`.
 // An unreadable file and a broken shuttle.yaml carry none, and state.json stays byte-identical.
-// The steps share one hub and each rewrites its own config, so none relies on another's result.
-// The scenario calls t.Parallel as a whole and no step does, since the steps share the one hub.
+// The rows share the one hub, so none is parallel.
 func TestPersistentPreRunE_BatcherSelection(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-
-	if !t.Run("unknown batcher fails fast", func(t *testing.T) {
-		seedPersistentPreRunConfig(t, h, batcher.ConfigTemplate())
-		seedWebsterBatchProfile(t, h, "bogus")
-
-		var out strings.Builder
-		exitCode := clihelp.ExecuteIn(Command(), h.PrimeWorktree(), &out, []string{"status"})
-
-		if exitCode != 1 {
-			t.Fatalf("status with an unknown batcher = %d; want 1, output: %s", exitCode, out.String())
-		}
-		got := out.String()
-		if !strings.Contains(got, `"ok":false`) {
-			t.Errorf("output missing ok:false; got %q", got)
-		}
-		// The message is JSON-encoded, so its literal quotes appear as \".
-		// Match the substrings separately, not the raw Go-quoted form.
-		for _, want := range []string{"batcher.yaml did not load", "webster.batch_profile", "bogus", "names no profile under batcher.profiles", "way forward: fix batcher.yaml, or webster.batch_profile where it names no profile, under _lym/config"} {
-			if !strings.Contains(got, want) {
-				t.Errorf("output missing %q; got %q", want, got)
-			}
-		}
-	}) {
-		return
-	}
-
-	t.Run("default batcher resolves", func(t *testing.T) {
-		seedPersistentPreRunConfig(t, h, batcher.ConfigTemplate())
-
-		var out strings.Builder
-		exitCode := clihelp.ExecuteIn(Command(), h.PrimeWorktree(), &out, []string{"status"})
-
-		if exitCode != 0 {
-			t.Fatalf("status with the default batcher = %d; want 0, output: %s", exitCode, out.String())
-		}
-		if !strings.Contains(out.String(), `"initialized":false`) {
-			t.Errorf("output missing initialized:false; got %q", out.String())
-		}
-	})
-
-	t.Run("rebaseline with a bad profile leaves state untouched", func(t *testing.T) {
-		seedPersistentPreRunConfig(t, h, strings.Replace(batcher.ConfigTemplate(), "fork_messages: 4", "fork_messages: -1", 1))
-		geom := hubgeom.WebsterGeometry(h.Location)
-		st := &websterengine.State{State: runplan.State{PlanFingerprint: "fp", Batches: map[int]*websterengine.BatchState{1: {Slug: "only", Kind: "fork"}}}}
-		if err := websterengine.SaveState(geom.WebsterDir, geom.ScratchDir, st); err != nil {
-			t.Fatalf("SaveState() error = %v", err)
-		}
-		statePath := filepath.Join(geom.WebsterDir, "state.json")
-		before, err := os.ReadFile(statePath)
-		if err != nil {
-			t.Fatalf("read state.json: %v", err)
-		}
-
-		var out strings.Builder
-		exitCode := clihelp.ExecuteIn(Command(), h.PrimeWorktree(), &out, []string{"rebaseline"})
-
-		if exitCode != 1 {
-			t.Fatalf("rebaseline with a negative coefficient = %d; want 1, output: %s", exitCode, out.String())
-		}
-		if !strings.Contains(out.String(), "batcher.yaml") || !strings.Contains(out.String(), "fork_messages") {
-			t.Errorf("output does not name batcher.yaml and the coefficient; got %q", out.String())
-		}
-		after, err := os.ReadFile(statePath)
-		if err != nil {
-			t.Fatalf("read state.json after: %v", err)
-		}
-		if !bytes.Equal(before, after) {
-			t.Errorf("state.json changed under a refused rebaseline:\nbefore %s\nafter  %s", before, after)
-		}
-	})
+	r := newCLIRig(t)
+	h := r.hub
 
 	t.Run("config load refusals carry config_invalid only for broken content", func(t *testing.T) {
-		geom := hubgeom.WebsterGeometry(h.Location)
+		geom := hubgeom.WebsterGeometry(r.loc)
 		st := &websterengine.State{State: runplan.State{PlanFingerprint: "fp", Batches: map[int]*websterengine.BatchState{1: {Slug: "only", Kind: "fork"}}}}
 		if err := websterengine.SaveState(geom.WebsterDir, geom.ScratchDir, st); err != nil {
 			t.Fatalf("SaveState() error = %v", err)
@@ -1853,6 +1238,15 @@ func TestPersistentPreRunE_BatcherSelection(t *testing.T) {
 			wantContains    []string
 			wantNotContains []string
 		}{
+			{
+				name: "a batch_profile naming no profile",
+				seed: func(t *testing.T) {
+					seedPersistentPreRunConfig(t, h, batcher.ConfigTemplate())
+					seedWebsterBatchProfile(t, h, "bogus")
+				},
+				wantConfig:   true,
+				wantContains: []string{"batcher.yaml did not load", "webster.batch_profile", "bogus", "names no profile under batcher.profiles"},
+			},
 			{
 				name: "a malformed batcher profile",
 				seed: func(t *testing.T) {
@@ -1913,7 +1307,7 @@ func TestPersistentPreRunE_BatcherSelection(t *testing.T) {
 			}
 
 			var out strings.Builder
-			exitCode := clihelp.ExecuteIn(Command(), h.PrimeWorktree(), &out, []string{"status"})
+			exitCode := clihelp.ExecuteIn(Command(), r.loc.AnchorPath(), &out, []string{"status"})
 
 			got := out.String()
 			if exitCode != 1 {
@@ -1972,209 +1366,87 @@ func unmakeConfigUnreadable(t *testing.T, h *hubforge.Hub, module string) {
 	}
 }
 
-// TestPersistentPreRunE_PlanDirAnchoredAtSubpath covers the production plan-dir resolution at a nested anchor.
-// The resolution is wireHub's geom.PlanDir, which feeds c.geom.PlanDir.
-// Expectations built from layout.AnchorPath() cannot catch a call site that regressed to layout.WorktreePath().
-// This test drives the real PersistentPreRunE through clihelp.ExecuteIn.
-// It asserts on planparser's own error text, which only a wrong-root c.planDir can produce.
-// The plan's `root:` names the anchor's own directory and its Edit target is a file there,
-// so a card path checked against the anchor instead of the worktree root doubles the prefix and reads as missing.
-func TestPersistentPreRunE_PlanDirAnchoredAtSubpath(t *testing.T) {
+// TestBracketVerbs_FabricSyncFailureKeepsSavedState reaches each verb's fabric-sync refusal through a failing opener.
+// The refusal names its way forward, and the state the verb wrote is saved locally, which that way forward commits.
+func TestBracketVerbs_FabricSyncFailureKeepsSavedState(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	h := seedPersistentPreRunFixture(t, "backend", batcher.ConfigTemplate())
+	tests := []struct {
+		name string
+		// seed records what the verb acts on.
+		seed func(t *testing.T, fx *verbsFixture)
+		verb func(fx *verbsFixture) *cobra.Command
+		args []string
+		// saved reports whether the state holds the verb's write.
+		saved func(st *websterengine.State) bool
+	}{
+		{
+			name:  "begin-batch",
+			seed:  func(t *testing.T, fx *verbsFixture) { fx.initState(t) },
+			verb:  func(fx *verbsFixture) *cobra.Command { return fx.CLI.beginBatchCmd() },
+			args:  []string{"1"},
+			saved: func(st *websterengine.State) bool { return st.Batches[1] != nil },
+		},
+		{
+			name: "record-batch",
+			seed: func(t *testing.T, fx *verbsFixture) {
+				st := fx.initState(t)
+				startSHA := gitkit.CommitFile(t, fx.CLI.geom.WorktreeRoot, "backend/internal/only/new.go", "package only\n", "01.1: add impl")
+				st.Batches[1] = &websterengine.BatchState{Slug: "only", StartSHA: startSHA, Kind: "fork"}
+				st.CurrentBatch = 1
+				if err := websterengine.SaveState(fx.CLI.geom.WebsterDir, fx.CLI.geom.ScratchDir, st); err != nil {
+					t.Fatalf("SaveState() error = %v", err)
+				}
+				fx.Engine.Audit = shuttleengine.ForkAudit{
+					Forks: []shuttleengine.ForkReport{{TranscriptPath: "subagents/fork1.jsonl", ReportReturned: true}},
+				}
+				writeBatchReport(t, fx.CLI.geom.ReportsDir, startSHA)
+			},
+			verb:  func(fx *verbsFixture) *cobra.Command { return fx.CLI.recordBatchCmd() },
+			args:  []string{"1"},
+			saved: func(st *websterengine.State) bool { return st.Batches[1].Terminal },
+		},
+		{
+			name:  "recover-batch",
+			seed:  func(t *testing.T, fx *verbsFixture) { fx.initState(t) },
+			verb:  func(fx *verbsFixture) *cobra.Command { return fx.CLI.recoverBatchCmd() },
+			args:  []string{"1", "--wait", "1ns"},
+			saved: func(st *websterengine.State) bool { return st.Batches[1] != nil && st.Batches[1].StrandGUID != "" },
+		},
+		{
+			// A done batch at HEAD with one pending finding naming the tracked base.txt.
+			name: "accept-audit",
+			seed: func(t *testing.T, fx *verbsFixture) {
+				fx.CLI.geom.PaneCwd = fx.Worktree
+				st := fx.initState(t)
+				head := gitkit.RevParse(t, fx.Worktree, "HEAD")
+				st.Batches[1] = &websterengine.BatchState{Slug: "only", Kind: "fork", Terminal: true, Status: "done", Digest: &websterengine.Digest{Status: "done", HeadSHA: head}}
+				st.PendingAuditFindings = []websterengine.PendingAuditFinding{{ID: "sess/parent-write-1", Class: "parent-write", Detail: "d", Paths: []string{"base.txt"}}}
+				if err := websterengine.SaveState(fx.CLI.geom.WebsterDir, fx.CLI.geom.ScratchDir, st); err != nil {
+					t.Fatalf("SaveState() error = %v", err)
+				}
+			},
+			verb:  func(fx *verbsFixture) *cobra.Command { return fx.CLI.acceptAuditCmd() },
+			args:  []string{},
+			saved: func(st *websterengine.State) bool { return len(st.PendingAuditFindings) == 0 },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fx := newVerbsFixture(t)
+			tt.seed(t, fx)
+			fx.CLI.openFabric = failingFabricOpen
 
-	if err := os.WriteFile(filepath.Join(h.PrimeWorktree(), "backend", "README.md"), []byte("# backend\n"), 0o644); err != nil {
-		t.Fatalf("write README.md under the anchor: %v", err)
-	}
-	plankit.Write(t, planparser.PlanDir(h.Location.AnchorPath()), plankit.Plan{
-		Approved: true,
-		Root:     "backend",
-		Framing:  "Framing.",
-		Cards: []plankit.Card{{
-			Number:        1,
-			Slug:          "only",
-			Summary:       "edits the anchor's README",
-			Groups:        []plankit.Group{{Label: "Edit", Targets: []string{"README.md"}}},
-			Intent:        "placeholder card.",
-			ImpactSummary: "none.",
-		}},
-	})
-
-	// lymcwd.Resolve gates cwd against the anchored directory exactly.
-	// So at a "backend" hub, clihelp.ExecuteIn must get the anchor directory, not h.PrimeWorktree(), the unanchored root.
-	var out strings.Builder
-	exitCode := clihelp.ExecuteIn(Command(), h.Location.AnchorPath(), &out, []string{"validate"})
-
-	if exitCode != 0 {
-		t.Fatalf("validate at a subpath-anchored hub = %d; want 0, output: %s", exitCode, out.String())
-	}
-	got := out.String()
-	if !strings.Contains(got, `"valid":true`) {
-		t.Errorf("output missing valid:true; got %q", got)
-	}
-	if strings.Contains(got, "plan overview not found") {
-		t.Errorf("output contains \"plan overview not found\"; got %q -- a WorktreePath()-based resolution at cli.go's c.planDir assignment would look under the un-anchored worktree root and produce exactly that error", got)
-	}
-	for _, finding := range []string{"path-missing", "glyph-not-found"} {
-		if strings.Contains(got, finding) {
-			t.Errorf("output contains %q; got %q -- the root:-joined card path was looked up under the anchor instead of the worktree root", finding, got)
-		}
-	}
-}
-
-// TestFabricSyncWayForward_NextSyncCommitsSavedState takes the fabric-sync refusals' way forward against a real hub.
-// Each refusal leaves its state saved under `_lym` with nothing committed.
-// The next bracket verb's own sync is this same fabricSync call over the scoped `_lym` pathspec,
-// so a sync after the failed one commits the state that the failure left behind.
-// The per-verb tests below reach each refusal through a failing opener, which needs no hub.
-func TestFabricSyncWayForward_NextSyncCommitsSavedState(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	geom := hubgeom.WebsterGeometry(h.Location)
-	st := &websterengine.State{State: runplan.State{PlanFingerprint: "fp", Batches: map[int]*websterengine.BatchState{1: {Slug: "only", Kind: "fork"}}}}
-	if err := websterengine.SaveState(geom.WebsterDir, geom.ScratchDir, st); err != nil {
-		t.Fatalf("SaveState() error = %v", err)
-	}
-
-	if _, err := fabricSync(failingFabricOpen, h.Location.AnchorRel, fabricengine.SyncOptions{}, "begin-batch 01-only"); err == nil {
-		t.Fatal("fabricSync with a failing opener = nil error; want the refusal's cause")
-	}
-
-	open := func() (*fabricengine.Fabric, error) { return fabricengine.Open(h.Location) }
-	committed, err := fabricSync(open, h.Location.AnchorRel, fabricengine.SyncOptions{}, "record-batch 01-only done")
-	if err != nil || !committed {
-		t.Fatalf("fabricSync after the failure = %v, %v; want the saved state committed", committed, err)
-	}
-	names, err := gitexec.Run([]string{"log", "-1", "--name-only", "--format="}, filepath.Join(h.PrimeWorktree(), h.Location.AnchorRel, "_lym"))
-	if err != nil {
-		t.Fatalf("git log in the _lym repository: %v", err)
-	}
-	if !strings.Contains(names, "webster/state.json") {
-		t.Errorf("the _lym repository HEAD commits %q; want it to carry the saved webster/state.json", names)
-	}
-}
-
-// TestBeginBatchCmd_FabricSyncFailureWayForward reaches begin-batch's fabric-sync refusal.
-// It checks the state was saved locally anyway.
-// It then re-runs the verb with no fabric opener, which skips the sync, to show the verb proceeds past the saved state.
-// TestFabricSyncWayForward_NextSyncCommitsSavedState is the proof that a working sync commits it.
-func TestBeginBatchCmd_FabricSyncFailureWayForward(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	fx := newVerbsFixture(t)
-	fx.initState(t)
-	fx.CLI.openFabric = failingFabricOpen
-
-	var out strings.Builder
-	if code := clihelp.Execute(fx.CLI.beginBatchCmd(), &out, []string{"1"}); code == 0 {
-		t.Fatalf("begin-batch 1 = 0; want non-zero, output: %s", out.String())
-	}
-	wantFabricSyncWayForward(t, out.String())
-	loaded, err := websterengine.LoadState(fx.CLI.geom.WebsterDir, fx.CLI.geom.ScratchDir)
-	if err != nil || loaded == nil || loaded.Batches[1] == nil {
-		t.Fatalf("LoadState() = %v, %v; want the saved batch record", loaded, err)
-	}
-
-	fx.CLI.openFabric = nil
-	out.Reset()
-	if code := clihelp.Execute(fx.CLI.beginBatchCmd(), &out, []string{"1"}); code != 0 {
-		t.Fatalf("begin-batch 1 after the way forward = %d; want 0, output: %s", code, out.String())
-	}
-}
-
-// TestRecordBatchCmd_FabricSyncFailureWayForward reaches record-batch's fabric-sync refusal.
-// The batch is terminal on disk despite the sync failure, which is the state the way forward commits.
-func TestRecordBatchCmd_FabricSyncFailureWayForward(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	fx := newVerbsFixture(t)
-	st := fx.initState(t)
-	startSHA := gitkit.CommitFile(t, fx.CLI.geom.WorktreeRoot, "backend/internal/only/new.go", "package only\n", "01.1: add impl")
-	st.Batches[1] = &websterengine.BatchState{Slug: "only", StartSHA: startSHA, Kind: "fork"}
-	st.CurrentBatch = 1
-	if err := websterengine.SaveState(fx.CLI.geom.WebsterDir, fx.CLI.geom.ScratchDir, st); err != nil {
-		t.Fatalf("SaveState() error = %v", err)
-	}
-	fx.Engine.Audit = shuttleengine.ForkAudit{
-		Forks: []shuttleengine.ForkReport{{TranscriptPath: "subagents/fork1.jsonl", ReportReturned: true}},
-	}
-	writeBatchReport(t, fx.CLI.geom.ReportsDir, startSHA)
-	fx.CLI.openFabric = failingFabricOpen
-
-	var out strings.Builder
-	if code := clihelp.Execute(fx.CLI.recordBatchCmd(), &out, []string{"1"}); code == 0 {
-		t.Fatalf("record-batch 1 = 0; want non-zero, output: %s", out.String())
-	}
-	wantFabricSyncWayForward(t, out.String())
-	loaded, err := websterengine.LoadState(fx.CLI.geom.WebsterDir, fx.CLI.geom.ScratchDir)
-	if err != nil || loaded == nil || !loaded.Batches[1].Terminal {
-		t.Fatalf("LoadState() = %v, %v; want batch 1 terminal on disk despite the sync failure", loaded, err)
-	}
-}
-
-// TestRecoverBatchCmd_FabricSyncAndReedBootWayForward reaches recover-batch's reed-boot refusal,
-// and it reaches the spawn-time fabric-sync refusal; it checks that each names its way forward.
-// The final re-run has no fabric opener, which skips the sync, so it shows the verb proceeds.
-// TestFabricSyncWayForward_NextSyncCommitsSavedState is the proof that a working sync commits the saved state.
-func TestRecoverBatchCmd_FabricSyncAndReedBootWayForward(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	fx := newVerbsFixture(t)
-	fx.initState(t)
-
-	fx.CLI.reedUp = func() error { return fmt.Errorf("tmux not ready (injected)") }
-	var out strings.Builder
-	if code := clihelp.Execute(fx.CLI.recoverBatchCmd(), &out, []string{"1", "--wait", "1ns"}); code == 0 {
-		t.Fatalf("recover-batch 1 with a failing reed boot = 0; want non-zero, output: %s", out.String())
-	}
-	// The named command must be one the verb parses: a bare batch number, never NN-<slug>.
-	wantWayForward(t, out.String(), "re-run `lym webster recover-batch 01`")
-
-	fx.CLI.reedUp = nil
-	fx.CLI.openFabric = failingFabricOpen
-	out.Reset()
-	if code := clihelp.Execute(fx.CLI.recoverBatchCmd(), &out, []string{"1", "--wait", "1ns"}); code == 0 {
-		t.Fatalf("recover-batch 1 with a failing sync = 0; want non-zero, output: %s", out.String())
-	}
-	wantFabricSyncWayForward(t, out.String())
-
-	fx.CLI.openFabric = nil
-	out.Reset()
-	if code := clihelp.Execute(fx.CLI.recoverBatchCmd(), &out, []string{"1", "--wait", "1ns"}); code != 0 {
-		t.Fatalf("recover-batch 1 after the way forward = %d; want 0, output: %s", code, out.String())
-	}
-}
-
-// TestBracketVerbs_NoRunInProgressWayForward reaches the "no run in progress" refusal on each bracket verb.
-// Once the run's state exists, the same verb proceeds.
-func TestBracketVerbs_NoRunInProgressWayForward(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	fx := newSkipGitVerbsFixture(t)
-	verbs := map[string]*cobra.Command{
-		"begin-batch":   fx.CLI.beginBatchCmd(),
-		"record-batch":  fx.CLI.recordBatchCmd(),
-		"recover-batch": fx.CLI.recoverBatchCmd(),
-	}
-	for name, cmd := range verbs {
-		var out strings.Builder
-		args := []string{"1"}
-		if name == "recover-batch" {
-			args = append(args, "--wait", "1ns")
-		}
-		if code := clihelp.Execute(cmd, &out, args); code == 0 {
-			t.Fatalf("%s before any run = 0; want non-zero, output: %s", name, out.String())
-		}
-		if !strings.Contains(out.String(), "no run in progress") || !strings.Contains(out.String(), "first") {
-			t.Errorf("%s refusal missing its way forward; got %q", name, out.String())
-		}
-	}
-
-	fx.initState(t)
-	var out strings.Builder
-	if code := clihelp.Execute(fx.CLI.beginBatchCmd(), &out, []string{"1"}); code != 0 {
-		t.Fatalf("begin-batch 1 once the run exists = %d; want 0, output: %s", code, out.String())
+			var out strings.Builder
+			if code := clihelp.Execute(tt.verb(fx), &out, tt.args); code == 0 {
+				t.Fatalf("%s = 0; want non-zero, output: %s", tt.name, out.String())
+			}
+			wantFabricSyncWayForward(t, out.String())
+			loaded, err := websterengine.LoadState(fx.CLI.geom.WebsterDir, fx.CLI.geom.ScratchDir)
+			if err != nil || loaded == nil || !tt.saved(loaded) {
+				t.Errorf("LoadState() = %+v, %v; want the verb's write saved despite the sync failure", loaded, err)
+			}
+		})
 	}
 }

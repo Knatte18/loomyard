@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/loomyard/internal/webstercore"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 	"github.com/spf13/cobra"
 )
@@ -283,7 +284,7 @@ Example:
 					return nil
 				}
 			}
-			if rechecked != nil {
+			if webstercore.AnswerRecover(webstercore.RecoverAnswerFacts{Rechecked: rechecked != nil}) == webstercore.RecoverRechecked {
 				_ = mutateLock.Release()
 				mutateHeld = false
 				if _, syncErr := fabricSync(c.openFabric, c.anchorRel, c.syncOptions, fmt.Sprintf("recover-batch %s rechecked %s", batchName, rechecked.Status)); syncErr != nil {
@@ -357,6 +358,9 @@ Example:
 			}
 			result.Warnings = append(append(c.renameCheckWarnings(plan, batches, batchNumber), recheckWarnings...), result.Warnings...)
 
+			var facts webstercore.RecoverAnswerFacts
+			var fresh *websterengine.State
+			var terminalErr error
 			if result.Digest != nil {
 				terminalLock, err := websterengine.AcquireStateMutation(c.geom.ScratchDir)
 				if err != nil {
@@ -371,7 +375,7 @@ Example:
 						_ = terminalLock.Release()
 					}
 				}()
-				fresh, err := websterengine.LoadState(c.geom.WebsterDir, c.geom.ScratchDir)
+				fresh, err = websterengine.LoadState(c.geom.WebsterDir, c.geom.ScratchDir)
 				if err == nil && fresh == nil {
 					err = fmt.Errorf("webster: state.json disappeared during the recovery wait for batch %s; way forward: re-run `lym webster recover-batch %02d`", batchName, batchNumber)
 				}
@@ -402,24 +406,37 @@ Example:
 				}
 				_ = terminalLock.Release()
 				terminalHeld = false
-				if batchFailed {
-					// The failed record's digest replaces the strand's, so the message is quoted here.
-					msg := batchFailedMessage(err.Error(), result.Digest.LastMessage)
-					if _, syncErr := fabricSync(c.openFabric, c.anchorRel, c.syncOptions, fmt.Sprintf("recover-batch %s failed", batchName)); syncErr != nil {
-						msg = fmt.Sprintf("%s; additionally, the fabric sync failed: %v; %s", msg, syncErr, fabricSyncWayForward)
-					}
-					clihelp.SetExit(cmd.Context(), output.ErrFields(out, msg, c.batchFailedFields(batchName, result.Warnings, err)))
-					return nil
+				terminalErr = err
+				facts = webstercore.RecoverAnswerFacts{
+					BatchFailed: batchFailed,
+					PlanDrifted: errors.Is(err, websterengine.ErrFingerprintMismatch),
+					Failed:      err != nil,
+					HasDigest:   true,
+					Status:      result.Digest.Status,
 				}
-				if errors.Is(err, websterengine.ErrFingerprintMismatch) {
-					clihelp.SetExit(cmd.Context(), output.ErrFields(out, err.Error(), map[string]any{"plan_drifted": true}))
-					return nil
-				}
-				if err != nil {
-					clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
-					return nil
-				}
+			}
 
+			answerKind := webstercore.AnswerRecover(facts)
+			switch answerKind {
+			case webstercore.RecoverBatchFailed:
+				// The failed record's digest replaces the strand's, so the message is quoted here.
+				msg := batchFailedMessage(terminalErr.Error(), result.Digest.LastMessage)
+				if _, syncErr := fabricSync(c.openFabric, c.anchorRel, c.syncOptions, fmt.Sprintf("recover-batch %s failed", batchName)); syncErr != nil {
+					msg = fmt.Sprintf("%s; additionally, the fabric sync failed: %v; %s", msg, syncErr, fabricSyncWayForward)
+				}
+				clihelp.SetExit(cmd.Context(), output.ErrFields(out, msg, c.batchFailedFields(batchName, result.Warnings, terminalErr)))
+			case webstercore.RecoverPlanDrifted:
+				clihelp.SetExit(cmd.Context(), output.ErrFields(out, terminalErr.Error(), map[string]any{"plan_drifted": true}))
+			case webstercore.RecoverError:
+				clihelp.SetExit(cmd.Context(), output.Err(out, terminalErr.Error()))
+			case webstercore.RecoverRunning:
+				clihelp.SetExit(cmd.Context(), output.Ok(out, map[string]any{
+					"batch":     batchName,
+					"status":    "running",
+					"elapsed_s": result.ElapsedS,
+					"warnings":  ownerlessRunWarnings(c.geom.ScratchDir, result.Warnings),
+				}))
+			case webstercore.RecoverDoneOrWaiting, webstercore.RecoverNotDone:
 				if _, syncErr := fabricSync(c.openFabric, c.anchorRel, c.syncOptions, fmt.Sprintf("recover-batch %s %s", batchName, result.Digest.Status)); syncErr != nil {
 					clihelp.SetExit(cmd.Context(), output.Err(out, fmt.Sprintf("webster: batch %s recovery classified %s but the fabric sync failed: %v; %s", batchName, result.Digest.Status, syncErr, fabricSyncWayForward)))
 					return nil
@@ -429,24 +446,14 @@ Example:
 				retry, recoveries := websterengine.RecoveryRetry(c.geom, fresh, batchNumber)
 				fields["recovery_retry"], fields["recoveries"] = retry, recoveries
 				fields["warnings"] = ownerlessRunWarnings(c.geom.ScratchDir, result.Warnings)
-				switch result.Digest.Status {
-				case websterengine.DigestStatusDone, websterengine.DigestStatusWaiting:
-				default:
+				if answerKind == webstercore.RecoverNotDone {
 					session := lastRecoverySession(fresh, batchNumber)
 					fields["recovery_session"] = session
 					clihelp.SetExit(cmd.Context(), output.ErrFields(out, recoveryNotDoneMessage(batchName, batchNumber, result.Digest.Status, session, result.Digest.LastMessage, retry), fields))
 					return nil
 				}
 				clihelp.SetExit(cmd.Context(), output.Ok(out, fields))
-				return nil
 			}
-
-			clihelp.SetExit(cmd.Context(), output.Ok(out, map[string]any{
-				"batch":     batchName,
-				"status":    "running",
-				"elapsed_s": result.ElapsedS,
-				"warnings":  ownerlessRunWarnings(c.geom.ScratchDir, result.Warnings),
-			}))
 			return nil
 		},
 	}

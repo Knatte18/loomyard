@@ -2,7 +2,6 @@
 // Git looks up the flagged blob a failed batch recorded.
 // It searches the recovery report's head, the start commit, and the worktree.
 // These tests need git's own object and ignore semantics.
-// Every other RecoverBatch behavior is tested over a fakeGit in recoverbatch_test.go.
 
 package websterengine_test
 

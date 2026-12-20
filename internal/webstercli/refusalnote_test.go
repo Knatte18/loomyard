@@ -25,8 +25,9 @@ func runVerbs(t *testing.T, c *websterCLI, noted bool, args ...string) (int, str
 	parent := &cobra.Command{Use: "webster", RunE: clihelp.GroupRunE}
 	if noted {
 		c.addVerbs(parent)
+		parent.AddCommand(stubRefusal(c), stubOK(c))
 	} else {
-		parent.AddCommand(c.validateCmd(), c.beginBatchCmd(), c.recoverBatchCmd(), c.rebaselineCmd())
+		parent.AddCommand(c.validateCmd(), c.beginBatchCmd(), c.recoverBatchCmd(), c.rebaselineCmd(), stubRefusal(c), stubOK(c))
 	}
 	var out bytes.Buffer
 	code := clihelp.Execute(parent, &out, args)
@@ -45,103 +46,75 @@ func stubRefusal(c *websterCLI) *cobra.Command {
 	})
 }
 
-func TestNoteRefusals_ArgumentRefusals_WriteOneNoteEach(t *testing.T) {
+// stubOK returns a verb that prints an ok envelope.
+func stubOK(c *websterCLI) *cobra.Command {
+	return c.noteRefusals(&cobra.Command{
+		Use:  "report",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			clihelp.SetExit(cmd.Context(), output.Ok(cmd.OutOrStdout(), map[string]any{"current_batch": 1}))
+			return nil
+		},
+	})
+}
+
+// TestNoteRefusals runs each call noted and raw: noting changes neither the exit code nor the envelope,
+// and a refusal of a verb other than validate writes one note.
+func TestNoteRefusals(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	cases := []struct {
+	blocker := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
+		t.Fatalf("write %s: %v", blocker, err)
+	}
+	tests := []struct {
 		name string
 		args []string
-		verb string
-		want []string
+		// frictionDir overrides the row's own temporary friction directory when set.
+		frictionDir *string
+		// wantNote lists what the single note must carry; empty means no note at all.
+		wantNote []string
 	}{
-		{"begin-batch", []string{"begin-batch", "x"}, "begin-batch", []string{"lym webster begin-batch refused", "Arguments: x", `"x" is not a valid batch number`}},
-		{"recover-batch", []string{"recover-batch", "x"}, "recover-batch", []string{"lym webster recover-batch refused", "Arguments: x", `"x" is not a valid batch number`}},
-		{"rebaseline", []string{"rebaseline", "--card", "abc"}, "rebaseline", []string{"lym webster rebaseline refused", "Arguments: --card=[abc]", `--card "abc" is not a card number`}},
+		{name: "begin-batch argument", args: []string{"begin-batch", "x"}, wantNote: []string{"lym webster begin-batch refused", "Arguments: x", `"x" is not a valid batch number`}},
+		{name: "recover-batch argument", args: []string{"recover-batch", "x"}, wantNote: []string{"lym webster recover-batch refused", "Arguments: x", `"x" is not a valid batch number`}},
+		{name: "rebaseline flag", args: []string{"rebaseline", "--card", "abc"}, wantNote: []string{"lym webster rebaseline refused", "Arguments: --card=[abc]", `--card "abc" is not a card number`}},
+		{name: "an ErrFields refusal carries its field", args: []string{"stub"}, wantNote: []string{"lym webster stub refused", "webster: the plan drifted", "plan_drifted: true"}},
+		{name: "an ok envelope", args: []string{"report"}},
+		{name: "a validate refusal", args: []string{"validate"}},
+		{name: "no friction directory", args: []string{"begin-batch", "x"}, frictionDir: new(string)},
+		{name: "an unwritable friction directory", args: []string{"begin-batch", "x"}, frictionDir: &blocker},
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			c, _ := newTestCLI(t)
+			// The stubs note themselves, so the raw run has no friction directory to write to.
+			rawCode, rawOut := runVerbs(t, c, false, tt.args...)
 			c.frictionDir = dir
-
-			rawCode, rawOut := runVerbs(t, c, false, tc.args...)
-			code, out := runVerbs(t, c, true, tc.args...)
+			if tt.frictionDir != nil {
+				c.frictionDir = *tt.frictionDir
+			}
+			code, out := runVerbs(t, c, true, tt.args...)
 
 			if code != rawCode || out != rawOut {
 				t.Errorf("noted run = (%d, %q); want the unwrapped (%d, %q)", code, out, rawCode, rawOut)
 			}
 			notes := refusalNotes(t, dir)
-			if len(notes) != 1 {
-				t.Fatalf("notes = %v; want exactly one", notes)
-			}
-			for name, body := range notes {
-				if !strings.HasPrefix(name, "webster-refusal-"+tc.verb) {
-					t.Errorf("note name %q; want the prefix webster-refusal-%s", name, tc.verb)
-				}
-				for _, want := range tc.want {
-					if !strings.Contains(body, want) {
-						t.Errorf("note missing %q; got:\n%s", want, body)
-					}
-				}
-			}
-		})
-	}
-}
-
-func TestNoteRefusals_VerbEnvelopes(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	okVerb := func(c *websterCLI) *cobra.Command {
-		return c.noteRefusals(&cobra.Command{
-			Use:  "report",
-			Args: cobra.NoArgs,
-			RunE: func(cmd *cobra.Command, args []string) error {
-				clihelp.SetExit(cmd.Context(), output.Ok(cmd.OutOrStdout(), map[string]any{"current_batch": 1}))
-				return nil
-			},
-		})
-	}
-	cases := []struct {
-		name     string
-		verb     func(*websterCLI) *cobra.Command
-		args     []string
-		wantExit int
-		// wantNote lists what the single note must carry; empty means no note at all.
-		wantNote []string
-	}{
-		{"an ErrFields refusal writes a note carrying its field", stubRefusal, []string{"stub"}, 1, []string{"lym webster stub refused", "webster: the plan drifted", "plan_drifted: true"}},
-		{"an ok envelope writes nothing", okVerb, []string{"report"}, 0, nil},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			dir := t.TempDir()
-			c, _ := newTestCLI(t)
-			c.frictionDir = dir
-			parent := &cobra.Command{Use: "webster", RunE: clihelp.GroupRunE}
-			parent.AddCommand(tc.verb(c))
-
-			var out bytes.Buffer
-			code := clihelp.Execute(parent, &out, tc.args)
-
-			if code != tc.wantExit {
-				t.Fatalf("exit code = %d; want %d, output: %s", code, tc.wantExit, out.String())
-			}
-			notes := refusalNotes(t, dir)
-			if len(tc.wantNote) == 0 {
+			if len(tt.wantNote) == 0 {
 				if len(notes) != 0 {
-					t.Errorf("an ok envelope wrote notes %v; want none", notes)
+					t.Errorf("notes = %v; want none", notes)
 				}
 				return
 			}
 			if len(notes) != 1 {
 				t.Fatalf("notes = %v; want exactly one", notes)
 			}
-			for _, body := range notes {
-				for _, want := range tc.wantNote {
+			for name, body := range notes {
+				if !strings.HasPrefix(name, "webster-refusal-"+tt.args[0]) {
+					t.Errorf("note name %q; want the prefix webster-refusal-%s", name, tt.args[0])
+				}
+				for _, want := range tt.wantNote {
 					if !strings.Contains(body, want) {
 						t.Errorf("note missing %q; got:\n%s", want, body)
 					}
@@ -149,57 +122,6 @@ func TestNoteRefusals_VerbEnvelopes(t *testing.T) {
 				if strings.Contains(body, "ok:") || strings.Contains(body, "error:") {
 					t.Errorf("note repeats a reserved key; got:\n%s", body)
 				}
-			}
-		})
-	}
-}
-
-//testtiming:keep pins that a validate refusal writes no friction note, which its covering tests do not assert
-func TestAddVerbs_ValidateRefusal_WritesNoNote(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	dir := t.TempDir()
-	c, _ := newTestCLI(t)
-	c.frictionDir = dir
-
-	code, out := runVerbs(t, c, true, "validate")
-
-	if code != 1 || !strings.Contains(out, `"ok":false`) {
-		t.Fatalf("validate on a missing plan = (%d, %q); want a refusal with exit 1", code, out)
-	}
-	if notes := refusalNotes(t, dir); len(notes) != 0 {
-		t.Errorf("validate wrote notes %v; want none", notes)
-	}
-}
-
-func TestNoteRefusals_UnusableFrictionDir_KeepsExitAndEnvelope(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	blocker := filepath.Join(t.TempDir(), "not-a-dir")
-	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
-		t.Fatalf("write %s: %v", blocker, err)
-	}
-	cases := []struct {
-		name        string
-		frictionDir string
-	}{
-		{"empty directory writes nothing", ""},
-		{"unwritable directory", blocker},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			c, _ := newTestCLI(t)
-			c.frictionDir = tc.frictionDir
-			args := []string{"begin-batch", "x"}
-
-			rawCode, rawOut := runVerbs(t, c, false, args...)
-			code, out := runVerbs(t, c, true, args...)
-
-			if code != rawCode || out != rawOut {
-				t.Errorf("noted run = (%d, %q); want the unwrapped (%d, %q)", code, out, rawCode, rawOut)
 			}
 		})
 	}

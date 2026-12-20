@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/webstercore"
 )
 
 // ResetTarget names the commit a reset moves the task branch to.
@@ -87,41 +88,25 @@ func archiveOnlyPlan(reason string) ResetPlan {
 // noStartToMoveTo returns why the recorded starts name no commit to move to, or "" when they do:
 // no batch recorded a start, or a recorded start is missing from the repository.
 func noStartToMoveTo(geom Geometry, bases runplan.EvidenceBases) string {
-	if len(bases.Starts) == 0 {
-		return "no batch recorded a start commit"
-	}
 	var missing []string
 	for _, start := range bases.Starts {
 		if !geom.git().SHAExists(geom.WorktreeRoot, start) {
 			missing = append(missing, start)
 		}
 	}
-	if len(missing) > 0 {
-		return fmt.Sprintf("recorded start commit(s) %s are not in this repository", strings.Join(missing, ", "))
-	}
-	return ""
+	return webstercore.ChooseResetTarget(webstercore.ResetTargetFacts{To: string(ResetToStart), Starts: bases.Starts, Missing: missing}).ArchiveReason
 }
 
 // wayForwardSteps renders an ordered step list as `way forward: 1) <a>; 2) <b>`, or `way forward: <a>` for one step.
-// It returns "" for no steps and is the one renderer of such lists.
+// It returns "" for no steps.
 // Each step must be a distinct action that does not restate another.
 func wayForwardSteps(steps ...string) string {
-	switch len(steps) {
-	case 0:
-		return ""
-	case 1:
-		return "way forward: " + steps[0]
-	}
-	numbered := make([]string, len(steps))
-	for i, s := range steps {
-		numbered[i] = fmt.Sprintf("%d) %s", i+1, s)
-	}
-	return "way forward: " + strings.Join(numbered, "; ")
+	return webstercore.WayForwardSteps(steps...)
 }
 
 // resetRefusal builds a refusal of the reset to target, ending in its way forward.
 func resetRefusal(to ResetTarget, reason, wayForward string) error {
-	return fmt.Errorf("webster: reset --to %s refused: %s; %s", to, reason, wayForward)
+	return &webstercore.ResetRefusal{To: string(to), Reason: reason, WayForward: wayForward}
 }
 
 // runActiveNoFollow reports whether a live `lym webster run` holds scratchDir's run.lock.
@@ -184,13 +169,9 @@ func PlanReset(deps ResetDeps, to ResetTarget, batch int) (ResetPlan, error) {
 	switch to {
 	case ResetToStart:
 		// A start that cannot be moved to archives without moving, so it has no recorded-target refusal.
-	case ResetToPreFix:
-		if deps.State.PreFixHead == "" {
-			return ResetPlan{}, resetRefusal(to, "the verify gate recorded no pre-fix head", wayForwardSteps("run `lym webster run`"))
-		}
-	case ResetToLastBatchHead:
-		if !slices.ContainsFunc(slices.Collect(maps.Values(deps.State.Batches)), recordedTerminalHead) {
-			return ResetPlan{}, resetRefusal(to, "no batch recorded a head commit", wayForwardSteps(resetToStartStep))
+	case ResetToPreFix, ResetToLastBatchHead:
+		if step := webstercore.RefuseResetRecordedTarget(resetRecordFacts(deps.State, to, batch)); step.Refusal != nil {
+			return ResetPlan{}, step.Refusal
 		}
 	case ResetToBatchStart:
 		if err := refuseBatchStart(deps.State, batch); err != nil {
@@ -213,15 +194,16 @@ func PlanReset(deps ResetDeps, to ResetTarget, batch int) (ResetPlan, error) {
 			return archiveOnlyPlan(reason), nil
 		}
 	} else {
+		facts := resetTargetFacts(deps.State, bases, to, batch)
 		missing := bases.Missing
+		facts.Missing = missing
 		if to == ResetToPreFix {
-			missing = nil
-			if !geom.git().SHAExists(geom.WorktreeRoot, deps.State.PreFixHead) {
-				missing = []string{deps.State.PreFixHead}
-			}
+			facts.PreFixExists = geom.git().SHAExists(geom.WorktreeRoot, deps.State.PreFixHead)
+			missing = []string{deps.State.PreFixHead}
 		}
-		if len(missing) > 0 {
-			return ResetPlan{}, fmt.Errorf("webster: reset --to %s refused: %s", to, runplan.MissingCommitsClause(missing))
+		facts.MissingClause = runplan.MissingCommitsClause(missing)
+		if choice := webstercore.ChooseResetTarget(facts); choice.Refusal != nil {
+			return ResetPlan{}, choice.Refusal
 		}
 	}
 
@@ -240,12 +222,12 @@ func PlanReset(deps ResetDeps, to ResetTarget, batch int) (ResetPlan, error) {
 	if err != nil {
 		return ResetPlan{}, err
 	}
-	if !reachable {
-		reason := fmt.Sprintf("the recorded commit %s is not an ancestor of HEAD %s, so the branch was rewritten under the run", sha, head)
-		if to == ResetToStart {
-			return archiveOnlyPlan(reason), nil
-		}
-		return ResetPlan{}, resetRefusal(to, reason, wayForwardSteps(resetToStartStep))
+	reach := webstercore.ResetReach(string(to), sha, head, reachable)
+	if reach.ArchiveReason != "" {
+		return archiveOnlyPlan(reach.ArchiveReason), nil
+	}
+	if reach.Refusal != nil {
+		return ResetPlan{}, reach.Refusal
 	}
 
 	own, err := ownTrackedPaths(deps)
@@ -259,15 +241,8 @@ func PlanReset(deps ResetDeps, to ResetTarget, batch int) (ResetPlan, error) {
 	if err != nil {
 		return ResetPlan{}, err
 	}
-	var foreign []string
-	for _, p := range dirty {
-		if !slices.Contains(own, p) {
-			foreign = append(foreign, p)
-		}
-	}
-	if len(foreign) > 0 {
-		return ResetPlan{}, resetRefusal(to, "tracked changes outside the run's own writes would be lost: "+strings.Join(foreign, ", "),
-			wayForwardSteps("commit them on the task branch, or restore each with `git checkout -- <path>`", rerun))
+	if refusal := webstercore.ForeignDirt(string(to), dirty, own, rerun); refusal != nil {
+		return ResetPlan{}, refusal
 	}
 	return ResetPlan{Target: to, SHA: sha, OwnPaths: own}, nil
 }
@@ -275,48 +250,35 @@ func PlanReset(deps ResetDeps, to ResetTarget, batch int) (ResetPlan, error) {
 // refuseForeignBranch refuses unless the worktree is on its task branch.
 // It refuses when the checked-out branch is unknown or cannot be read, and when it is the parent branch.
 func refuseForeignBranch(deps ResetDeps, to ResetTarget, rerun string) error {
-	steps := wayForwardSteps("check out the task worktree's own branch with `git switch <task-branch>`", rerun)
-	if deps.Branch == nil {
-		return resetRefusal(to, "the checked-out branch is unknown", steps)
-	}
-	branch, err := deps.Branch()
-	if err != nil {
-		return resetRefusal(to, fmt.Sprintf("the worktree is not on the task branch (%v)", err), steps)
-	}
-	if deps.ParentBranch != nil {
-		parent, perr := deps.ParentBranch()
-		if perr == nil && parent != "" && parent == branch {
-			return resetRefusal(to, fmt.Sprintf("the worktree is on the parent branch %q, not the task branch", branch), steps)
+	facts := webstercore.ResetBranchFacts{To: string(to), Rerun: rerun, HasReader: deps.Branch != nil}
+	if deps.Branch != nil {
+		branch, err := deps.Branch()
+		if err != nil {
+			facts.ReadError = err.Error()
+		} else if deps.ParentBranch != nil {
+			if parent, perr := deps.ParentBranch(); perr == nil {
+				facts.Parent = parent
+			}
 		}
+		facts.Branch = branch
+	}
+	if refusal := webstercore.RefuseResetBranch(facts); refusal != nil {
+		return refusal
 	}
 	return nil
 }
 
-// resetToStartStep is the way-forward step that restarts the run.
-// It is the fallback of every target that cannot move the branch.
-const resetToStartStep = "run `" + stepResetToStart + "`"
-
 // resetVerb returns the reset command for to, with --batch when batch is positive.
 func resetVerb(to ResetTarget, batch int) string {
-	if batch > 0 {
-		return fmt.Sprintf("lym webster reset --to %s --batch %02d", to, batch)
-	}
-	return "lym webster reset --to " + string(to)
+	return webstercore.ResetVerb(string(to), batch)
 }
 
 // refuseBatchPairing refuses a --batch value that does not fit the target.
 // report-head and batch-start need a batch; every other known target takes none.
 // An unknown target passes here and is refused by name later in the reset.
 func refuseBatchPairing(to ResetTarget, batch int) error {
-	switch to {
-	case ResetToReportHead, ResetToBatchStart:
-		if batch <= 0 {
-			return resetRefusal(to, "this target needs the batch to resolve against", wayForwardSteps(fmt.Sprintf("re-run `lym webster reset --to %s --batch NN`", to)))
-		}
-	case ResetToStart, ResetToPreFix, ResetToLastBatchHead:
-		if batch != 0 {
-			return resetRefusal(to, fmt.Sprintf("--batch %d does not apply to this target", batch), wayForwardSteps(fmt.Sprintf("re-run `lym webster reset --to %s` without --batch", to)))
-		}
+	if refusal := webstercore.RefuseResetBatchPairing(string(to), batch); refusal != nil {
+		return refusal
 	}
 	return nil
 }
@@ -353,40 +315,47 @@ func recordedBatchesAfter(st *State, batch int, keep func(*BatchState) bool) []i
 // refuseBatchStart refuses a batch-start reset when batch recorded no start commit.
 // It also refuses when a later batch recorded one, since the reset would discard that batch's commits.
 func refuseBatchStart(st *State, batch int) error {
-	to := ResetToBatchStart
-	if bs := st.Batches[batch]; bs == nil || bs.StartSHA == "" {
-		return resetRefusal(to, fmt.Sprintf("batch %d recorded no start commit", batch), wayForwardSteps(resetToStartStep))
-	}
-	if later := recordedBatchesAfter(st, batch, func(bs *BatchState) bool { return bs.StartSHA != "" }); len(later) > 0 {
-		return resetRefusal(to, fmt.Sprintf("batch %d is not the run's last begun batch, so its start would discard the commits of batch %d", batch, later[0]), wayForwardSteps(resetToStartStep))
+	if step := webstercore.RefuseResetRecordedTarget(resetRecordFacts(st, ResetToBatchStart, batch)); step.Refusal != nil {
+		return step.Refusal
 	}
 	return nil
+}
+
+// resetRecordFacts returns what st records about a reset to to that names batch.
+func resetRecordFacts(st *State, to ResetTarget, batch int) webstercore.ResetRecordFacts {
+	facts := webstercore.ResetRecordFacts{
+		To:             string(to),
+		Batch:          webstercore.ResetBatch{Number: batch},
+		PreFixRecorded: st.PreFixHead != "",
+		HeadRecorded:   slices.ContainsFunc(slices.Collect(maps.Values(st.Batches)), recordedTerminalHead),
+		LaterStarted:   recordedBatchesAfter(st, batch, func(bs *BatchState) bool { return bs.StartSHA != "" }),
+		LaterBegun:     recordedBatchesAfter(st, batch, func(*BatchState) bool { return true }),
+	}
+	if bs := st.Batches[batch]; bs != nil {
+		facts.Batch = webstercore.ResetBatch{
+			Number: batch, Begun: true, Terminal: bs.Terminal, Status: bs.Status,
+			StartSHA: bs.StartSHA, Kind: bs.Kind, StrandGUID: bs.StrandGUID,
+		}
+	}
+	return facts
 }
 
 // refuseReportHeadBatch refuses a report-head reset unless batch is begun and not terminal.
 // It also refuses unless batch is the last begun batch of the partition and no recovery strand of it is live.
 func refuseReportHeadBatch(deps ResetDeps, batch int) error {
-	to := ResetToReportHead
-	st := deps.State
-	bs := st.Batches[batch]
-	if bs == nil {
-		return resetRefusal(to, fmt.Sprintf("batch %d is not begun", batch), wayForwardSteps("check the batch number with `lym webster status`"))
-	}
-	if bs.Terminal {
-		return resetRefusal(to, fmt.Sprintf("batch %d already reached a terminal record (%s)", batch, bs.Status), wayForwardSteps("run `lym webster reset --to last-batch-head`"))
-	}
-	if later := recordedBatchesAfter(st, batch, func(*BatchState) bool { return true }); len(later) > 0 {
-		return resetRefusal(to, fmt.Sprintf("batch %d was begun after batch %d, so its report head is not the run's tip", later[0], batch), wayForwardSteps(resetToStartStep))
-	}
-	if deps.Reed != nil && bs.Kind == "recovery" && bs.StrandGUID != "" {
-		live, err := gatefixer.StrandLive(deps.Reed, bs.StrandGUID)
+	facts := resetRecordFacts(deps.State, ResetToReportHead, batch)
+	facts.ReedWired = deps.Reed != nil
+	step := webstercore.RefuseResetRecordedTarget(facts)
+	if step.ReadStrandLiveness {
+		live, err := gatefixer.StrandLive(deps.Reed, facts.Batch.StrandGUID)
 		if err != nil {
 			return err
 		}
-		if live {
-			return resetRefusal(to, fmt.Sprintf("a recovery strand of batch %d is live", batch),
-				wayForwardSteps(fmt.Sprintf("wait for its `lym webster recover-batch %02d` to finish, then re-run `%s`", batch, resetVerb(to, batch))))
-		}
+		facts.StrandLive = &live
+		step = webstercore.RefuseResetRecordedTarget(facts)
+	}
+	if step.Refusal != nil {
+		return step.Refusal
 	}
 	return nil
 }
@@ -395,36 +364,35 @@ func refuseReportHeadBatch(deps ResetDeps, batch int) error {
 // It refuses when the report is unreadable or its head is missing from the repository.
 // It also refuses when that head does not descend from the batch's start.
 func reportHeadSHA(geom Geometry, st *State, batch int) (string, error) {
-	to := ResetToReportHead
 	bs := st.Batches[batch]
+	facts := webstercore.ReportHeadFacts{Batch: batch, BatchStart: bs.StartSHA}
 	reportPath := filepath.Join(geom.ReportsDir, ReportFileName(batch, bs.Slug))
 	report, err := readResetReport(geom, reportPath)
 	if err != nil {
-		return "", resetRefusal(to, fmt.Sprintf("batch %d has no readable report (%v)", batch, err),
-			wayForwardSteps(fmt.Sprintf("wait for the fork's report, or run `lym webster recover-batch %02d`", batch)))
+		facts.ReadError = err.Error()
+		return "", webstercore.RefuseReportHead(facts)
 	}
+	facts.ReportRead = true
 	git := geom.git()
-	headSHA, err := resolveReportHead(git, geom.WorktreeRoot, reportPath, report.HeadSHA)
+	facts.Head, err = resolveReportHead(git, geom.WorktreeRoot, reportPath, report.HeadSHA)
 	if errors.Is(err, ErrHeadSHAUnresolved) {
-		return "", fmt.Errorf("webster: reset --to %s refused: %w", to, err)
+		return "", fmt.Errorf("webster: reset --to %s refused: %w", ResetToReportHead, err)
 	}
 	if err != nil {
 		return "", err
 	}
-	report.HeadSHA = headSHA
-	if !git.SHAExists(geom.WorktreeRoot, report.HeadSHA) {
-		return "", fmt.Errorf("webster: reset --to %s refused: %s", to, runplan.MissingCommitsClause([]string{report.HeadSHA}))
-	}
-	descends := report.HeadSHA == bs.StartSHA
-	if !descends {
-		if descends, err = git.IsAncestor(geom.WorktreeRoot, bs.StartSHA, report.HeadSHA); err != nil {
+	facts.HeadExists = git.SHAExists(geom.WorktreeRoot, facts.Head)
+	if !facts.HeadExists {
+		facts.MissingClause = runplan.MissingCommitsClause([]string{facts.Head})
+	} else if facts.Descends = facts.Head == bs.StartSHA; !facts.Descends {
+		if facts.Descends, err = git.IsAncestor(geom.WorktreeRoot, bs.StartSHA, facts.Head); err != nil {
 			return "", err
 		}
 	}
-	if !descends {
-		return "", resetRefusal(to, fmt.Sprintf("the report head %s does not descend from batch %d's start %s", report.HeadSHA, batch, bs.StartSHA), wayForwardSteps(resetToStartStep))
+	if refusal := webstercore.RefuseReportHead(facts); refusal != nil {
+		return "", refusal
 	}
-	return report.HeadSHA, nil
+	return facts.Head, nil
 }
 
 // readResetReport parses the batch report at path, following no link to it when geom says so.
@@ -445,27 +413,38 @@ func readResetReport(geom Geometry, path string) (*Report, error) {
 // The other targets read their commit from the state.
 // report-head reads it from the batch's report under the geometry's reports directory.
 func resolveResetSHA(geom Geometry, st *State, bases runplan.EvidenceBases, to ResetTarget, batch int) (string, error) {
-	switch to {
-	case ResetToPreFix:
-		return st.PreFixHead, nil
-	case ResetToBatchStart:
-		return st.Batches[batch].StartSHA, nil
-	case ResetToReportHead:
+	if to == ResetToReportHead {
 		return reportHeadSHA(geom, st, batch)
-	case ResetToLastBatchHead:
-		if bases.Last == "" {
-			return "", resetRefusal(to, "the recorded batch heads share no single latest commit", wayForwardSteps(resetToStartStep))
-		}
-		return bases.Last, nil
 	}
-	if bases.Start != "" {
-		return bases.Start, nil
+	choice := webstercore.ChooseResetTarget(resetTargetFacts(st, bases, to, batch))
+	if choice.Refusal != nil {
+		return "", choice.Refusal
+	}
+	if !choice.OctopusDue {
+		return choice.SHA, nil
 	}
 	base, err := octopusMergeBase(geom.WorktreeRoot, bases.Starts)
 	if err != nil {
 		return "", fmt.Errorf("%w: the recorded start commits %s share no single oldest commit and no common ancestor (%v)", errStartUnresolvable, strings.Join(bases.Starts, ", "), err)
 	}
 	return base, nil
+}
+
+// resetTargetFacts returns what st and bases record of the commit a reset to to moves to.
+// Every recorded commit counts as present.
+func resetTargetFacts(st *State, bases runplan.EvidenceBases, to ResetTarget, batch int) webstercore.ResetTargetFacts {
+	facts := webstercore.ResetTargetFacts{
+		To:           string(to),
+		Starts:       bases.Starts,
+		PreFixHead:   st.PreFixHead,
+		PreFixExists: true,
+		OldestStart:  bases.Start,
+		LatestHead:   bases.Last,
+	}
+	if bs := st.Batches[batch]; bs != nil {
+		facts.BatchStart = bs.StartSHA
+	}
+	return facts
 }
 
 // ownTrackedPaths returns the sorted, deduplicated worktree-relative tracked paths the run wrote successfully.
@@ -478,19 +457,19 @@ func ownTrackedPaths(deps ResetDeps) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var own []string
+	var recorded []webstercore.OwnWrite
 	for _, ev := range slices.Concat(writes.Master, writes.Forks, writes.Recoveries) {
-		if !ev.Succeeded {
-			continue
+		write := webstercore.OwnWrite{Succeeded: ev.Succeeded}
+		if ev.Succeeded {
+			rel, ok, err := runplan.TrackedRel(deps.Geom.git(), deps.Geom.PaneCwd, deps.Geom.WorktreeRoot, ev.Path)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				write.Path = rel
+			}
 		}
-		rel, ok, err := runplan.TrackedRel(deps.Geom.git(), deps.Geom.PaneCwd, deps.Geom.WorktreeRoot, ev.Path)
-		if err != nil {
-			return nil, err
-		}
-		if ok && !slices.Contains(own, rel) {
-			own = append(own, rel)
-		}
+		recorded = append(recorded, write)
 	}
-	sort.Strings(own)
-	return own, nil
+	return webstercore.OwnTrackedPaths(recorded), nil
 }

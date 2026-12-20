@@ -200,6 +200,12 @@ It also holds the autonomy levels, the action rows and the alias reader of a sta
 Imports only the standard library and does no I/O.
 It holds the loom verbs' decisions as functions from plain facts; the verb that reads the hub hands them in.
 
+## `internal/webstercore`
+
+Imports only the standard library and does no I/O: no `os`, `io/ioutil`, `io/fs`, `syscall` or `net` import, nor any under `os/` or `net/`.
+It holds the `lym webster` verbs' and the webster engine's decisions as functions from plain facts;
+`websterengine` and `webstercli` read the run, hand the facts in and act on the result.
+
 ## `lymnet/sshdest`
 
 Imports only the standard library and does no I/O.

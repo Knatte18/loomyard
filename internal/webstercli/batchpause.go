@@ -10,6 +10,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/webstercore"
 )
 
 // masterStrandLookup returns a lookup of the calling strand's name and guid:
@@ -43,33 +44,35 @@ func (c *websterCLI) refuseCoveredBatch(verb, batch string) string {
 // a Master that cannot be claimed is refused with a way forward that needs no resume line.
 // A pair with no pause geometry, an unreadable record and an entry lifted before the claim all go on.
 func (c *websterCLI) refuseCovered(call, held, running string) string {
-	if c.pause == (pauserecord.Geometry{}) {
-		return ""
+	facts := webstercore.PauseFacts{
+		GeometrySet: c.pause != (pauserecord.Geometry{}),
+		Call:        call,
+		Held:        held,
+		Running:     running,
 	}
 	now := time.Now()
-	coverage, err := pauserecord.ReadCoverage(c.pause.RecordPath, c.pause.Slug, now)
-	if err != nil {
-		logger.Warn("webstercli: the pause record could not be read, so the verb goes on", "call", call, "record", c.pause.RecordPath, "err", err)
-		return ""
+	if facts.GeometrySet {
+		coverage, err := pauserecord.ReadCoverage(c.pause.RecordPath, c.pause.Slug, now)
+		if err != nil {
+			logger.Warn("webstercli: the pause record could not be read, so the verb goes on", "call", call, "record", c.pause.RecordPath, "err", err)
+		} else {
+			facts.RecordRead = true
+			facts.Covered = coverage.Covered
+			facts.Scope = coverage.Entry.Scope
+			facts.HubWide = coverage.Entry.Scope == pauserecord.ScopeHub
+		}
 	}
-	if !coverage.Covered {
-		return ""
-	}
-	holder := "a hub-wide pause"
-	if coverage.Entry.Scope != pauserecord.ScopeHub {
-		holder = "the pause of " + coverage.Entry.Scope
+	// Master is claimed only under a covering pause.
+	if !facts.Covered {
+		return webstercore.BatchPauseRefusal(facts)
 	}
 	name, guid, err := c.masterStrand()
 	if err == nil {
-		var covered bool
-		_, covered, err = pauserecord.ClaimSession(c.pause.RecordPath, c.pause.Slug, pauserecord.Session{Strand: name, GUID: guid, Slug: c.pause.Slug}, now)
-		if err == nil && !covered {
-			return ""
-		}
-		if err == nil {
-			return fmt.Sprintf("webster: %s holds this pair, so %s; way forward: end your turn now; %sonce the resume line arrives run \"lym webster %s\" again", holder, held, running, call)
-		}
+		_, facts.StillCovered, err = pauserecord.ClaimSession(c.pause.RecordPath, c.pause.Slug, pauserecord.Session{Strand: name, GUID: guid, Slug: c.pause.Slug}, now)
 	}
-	logger.Warn("webstercli: Master could not be claimed into the pause", "strand", name, "err", err)
-	return fmt.Sprintf("webster: %s holds this pair, so %s, and no resume line will come; way forward: end your turn now, then run \"lym webster %s\" again once \"lym tender status\" shows no pause", holder, held, call)
+	facts.Claimed = err == nil
+	if err != nil {
+		logger.Warn("webstercli: Master could not be claimed into the pause", "strand", name, "err", err)
+	}
+	return webstercore.BatchPauseRefusal(facts)
 }

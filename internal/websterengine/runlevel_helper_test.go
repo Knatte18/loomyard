@@ -1,4 +1,4 @@
-// runlevel_helper_test.go holds the Run fixture the tier0 and tier1 run-level tests share.
+// runlevel_helper_test.go holds the Run fixture the tier0 run-level tests share.
 // It bundles the scripted Master starter and handle with the seeded plan directory,
 // and it builds the fully-wired RunDeps over a temp worktree.
 // The fixtures are package-local: the internal and external test packages do not share a test-helper package.
@@ -237,12 +237,6 @@ func writeContractFiles(t *testing.T, fx *runFixture, outcome, summary string) {
 	if err := os.WriteFile(filepath.Join(fx.Deps.Geom.WebsterDir, "summary.md"), []byte(summary), 0o644); err != nil {
 		t.Fatalf("write summary.md: %v", err)
 	}
-}
-
-// writeDoneContract writes the two contract files the Master writes last, with outcome done.
-func writeDoneContract(t *testing.T, fx *runFixture) {
-	t.Helper()
-	writeContractFiles(t, fx, "outcome: done\nstuck_reason: null\nbatches_done: 1\n", "# Shipped\n\nAll good.\n")
 }
 
 // seedMatchingState saves st into fx's webster dir after stamping its PlanFingerprint to match fx's own on-disk plan directory, and defaulting its Batches map when nil.

@@ -56,10 +56,15 @@ func TestFailBatch(t *testing.T) {
 
 		in, _ := failBatchFixture(t, true)
 		in.SuspectPaths = []string{"a/b.go"}
+		// A report kept for a done-check re-check must not survive a later failure of another kind.
+		in.Batch.DoneCheckReport = "kept.yaml"
 		if _, err := failBatch(in); err != nil {
 			t.Fatal(err)
 		}
 		b := in.Batch
+		if b.DoneCheckReport != "" {
+			t.Errorf("DoneCheckReport = %q; want it cleared", b.DoneCheckReport)
+		}
 		if !b.Terminal || b.Status != DigestStatusFailed {
 			t.Fatalf("batch = terminal %v status %q", b.Terminal, b.Status)
 		}

@@ -1,6 +1,5 @@
 // template_test.go pins the master template's digest-field and outcome-key lists against webster's Go definitions.
 // It also pins the marker sets through stencil.Fill/FillOptional round-trips.
-// It also pins the composition of the fork and recovery templates.
 // It also pins the rendered prompts' Go-filled values and Go-chosen fragments.
 // Every asset is read at call time via stencilstore.Read from a stencils directory this file seeds itself:
 // newTestStencilsDir seeds a t.TempDir() through `stencilkit`.
@@ -12,7 +11,6 @@
 package websterengine_test
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,14 +18,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/contracts/stencils"
 	"github.com/Knatte18/loomyard/internal/batcher"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gatefixer"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/stencil"
-	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -98,15 +94,6 @@ func mustRecoveryTemplate(t *testing.T, stencilsDir string) []byte {
 	return got
 }
 
-func mustImplementerBodyTemplate(t *testing.T, stencilsDir string) []byte {
-	t.Helper()
-	got, err := websterengine.ImplementerBodyTemplate(stencilsDir)
-	if err != nil {
-		t.Fatalf("ImplementerBodyTemplate(%q) = _, %v; want nil error", stencilsDir, err)
-	}
-	return got
-}
-
 // testLayout returns the told anchor root and stencils directory for a real t.TempDir() hub.
 // The hub is seeded with webster's stencils at fabriclayout.StencilsDir(hub).
 // Prompt renders that do not exercise pattern_directive's active branch use this fixture.
@@ -137,16 +124,6 @@ func patternActiveLayout(t *testing.T) (anchorRoot, stencilsDir string) {
 	return filepath.Join(hub, "worktree"), fabriclayout.StencilsDir(hub)
 }
 
-// frictionActiveLayout returns the told anchor root and stencils directory for a real t.TempDir() hub.
-// The hub is seeded with every registry stencil, including the friction-directive pair.
-// A non-empty notePath needs that pair to resolve a real friction.Directive.
-func frictionActiveLayout(t *testing.T) (anchorRoot, stencilsDir string) {
-	t.Helper()
-	hub := t.TempDir()
-	seedHubStencils(t, hub)
-	return filepath.Join(hub, "worktree"), fabriclayout.StencilsDir(hub)
-}
-
 // patternActiveMissingPatternStencilsLayout returns a PATTERN-active anchor root and stencils directory.
 // Its pattern-directive stencils are removed, so a call site's hoisted pattern.Directive read fails.
 func patternActiveMissingPatternStencilsLayout(t *testing.T) (anchorRoot, stencilsDir string) {
@@ -154,25 +131,6 @@ func patternActiveMissingPatternStencilsLayout(t *testing.T) (anchorRoot, stenci
 	anchorRoot, stencilsDir = patternActiveLayout(t)
 	stencilkit.Remove(t, stencilsDir, "pattern-directive-implementer", "pattern-directive-review-fix", "pattern-directive-orchestrator")
 	return anchorRoot, stencilsDir
-}
-
-// stripFrictionMarker drops the literal "{{.friction_directive}}" line from the named stencil under stencilsDir.
-// The result is the marker-free template that WarnIfMarkerAbsent exists to warn about.
-// It lets a test prove that a composer still renders, without error, when its own stencil carries no marker.
-func stripFrictionMarker(t *testing.T, stencilsDir, stencilName string) {
-	t.Helper()
-	path := stencilstore.Path(stencilsDir, stencilName)
-	content, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("ReadFile(%q) = %v; want nil", path, err)
-	}
-	stripped := strings.ReplaceAll(string(content), "{{.friction_directive}}\n", "")
-	if stripped == string(content) {
-		t.Fatalf("stripFrictionMarker(%q): marker literal not found in stencil bytes", stencilName)
-	}
-	if err := os.WriteFile(path, []byte(stripped), 0o644); err != nil {
-		t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
-	}
 }
 
 // requireContains fails the test, naming the missing needle, if text does not contain it.
@@ -485,15 +443,6 @@ func TestMasterTemplate_QuotesBulletLists(t *testing.T) {
 	}
 }
 
-// TestMasterTemplate_QuotesSecretFileFailureReason asserts the secret-file rung quotes the failure's reason text.
-// Rewording the reason in code then breaks the rung's match.
-func TestMasterTemplate_QuotesSecretFileFailureReason(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	text := string(mustMasterTemplate(t, newTestStencilsDir(t)))
-	requireContains(t, text, "`"+websterengine.SecretFileFailureReason+"`")
-}
-
 // TestTemplates_FillRequiresEveryRequiredMarker asserts that every template fills when all markers are supplied.
 // It also asserts that a fill missing any one required marker fails, naming that marker.
 // The optional markers are excluded from the deletion sweep: deleting one must not error.
@@ -558,83 +507,6 @@ func TestTemplates_FillRequiresEveryRequiredMarker(t *testing.T) {
 			}
 		})
 	}
-}
-
-// TestTemplates_Composition asserts the composed templates contain the implementer body's exact pre-Fill bytes.
-// The composed templates carry no stencil banner.
-// The stencil files are re-read on every call instead of cached.
-// A missing stencils directory is a hard error naming the stencil, not a fallback to an embedded default.
-func TestTemplates_Composition(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	t.Run("fork and recovery share the implementer body", func(t *testing.T) {
-		t.Parallel()
-		stencilsDir := newTestStencilsDir(t)
-
-		body := []byte(stencil.StripLeadingComment(string(mustImplementerBodyTemplate(t, stencilsDir))))
-		if len(body) == 0 {
-			t.Fatalf("ImplementerBodyTemplate() = empty; want non-empty shared body bytes")
-		}
-		for name, composed := range map[string][]byte{"ForkTemplate": mustForkTemplate(t, stencilsDir), "RecoveryTemplate": mustRecoveryTemplate(t, stencilsDir)} {
-			if !bytes.Contains(composed, body) {
-				t.Errorf("%s() does not contain ImplementerBodyTemplate()'s bytes", name)
-			}
-			// Every asset carries a real `lym-stencil:` banner stamp.
-			// A leak here means the composition stopped stripping the second asset's banner.
-			requireNotContains(t, string(composed), "lym-stencil:")
-			requireNotContains(t, string(composed), "<!--")
-		}
-	})
-
-	t.Run("reads reflect on-disk edits", func(t *testing.T) {
-		t.Parallel()
-		dir := newTestStencilsDir(t)
-
-		beforeFork := mustForkTemplate(t, dir)
-		beforeRecovery := mustRecoveryTemplate(t, dir)
-
-		forkPrefixPath := filepath.Join(dir, "webster", "webster-prefix-fork.md")
-		editedPrefix := append(append([]byte{}, stencils.WebsterPrefixFork...), []byte("\n\nEDITED FORK PREFIX MARKER\n")...)
-		if err := os.WriteFile(forkPrefixPath, editedPrefix, 0o644); err != nil {
-			t.Fatalf("WriteFile(%q) = %v; want nil", forkPrefixPath, err)
-		}
-
-		afterPrefixEditFork := mustForkTemplate(t, dir)
-		if bytes.Equal(afterPrefixEditFork, beforeFork) {
-			t.Errorf("ForkTemplate() unchanged after editing webster-prefix-fork.md; want the on-disk edit to reach the composed output")
-		}
-		afterPrefixEditRecovery := mustRecoveryTemplate(t, dir)
-		if !bytes.Equal(afterPrefixEditRecovery, beforeRecovery) {
-			t.Errorf("RecoveryTemplate() changed after editing webster-prefix-fork.md; want it unaffected by a fork-only prefix edit")
-		}
-
-		bodyPath := filepath.Join(dir, "webster", "webster-body-implementer.md")
-		editedBody := append(append([]byte{}, stencils.WebsterBodyImplementer...), []byte("\n\nEDITED SHARED BODY MARKER\n")...)
-		if err := os.WriteFile(bodyPath, editedBody, 0o644); err != nil {
-			t.Fatalf("WriteFile(%q) = %v; want nil", bodyPath, err)
-		}
-
-		afterBodyEditFork := mustForkTemplate(t, dir)
-		if bytes.Equal(afterBodyEditFork, afterPrefixEditFork) {
-			t.Errorf("ForkTemplate() unchanged after editing the shared webster-body-implementer.md; want the on-disk edit to reach the composed output")
-		}
-		afterBodyEditRecovery := mustRecoveryTemplate(t, dir)
-		if bytes.Equal(afterBodyEditRecovery, afterPrefixEditRecovery) {
-			t.Errorf("RecoveryTemplate() unchanged after editing the shared webster-body-implementer.md; want the on-disk edit to reach both composed prompts")
-		}
-	})
-
-	t.Run("missing stencils directory is a hard error", func(t *testing.T) {
-		t.Parallel()
-		missingDir := filepath.Join(t.TempDir(), "does-not-exist")
-
-		_, err := websterengine.MasterTemplate(missingDir, "claude")
-		if err == nil {
-			t.Fatalf("MasterTemplate(%q) error = nil; want an error naming the missing stencil", missingDir)
-		}
-		requireContains(t, err.Error(), "webster-template-master")
-	})
 }
 
 // TestRenderPrompts asserts the rendered fork, recovery, master and fixer prompts.
@@ -1021,129 +893,6 @@ func TestRenderPrompts(t *testing.T) {
 			tc.render(t).verify(t)
 		})
 	}
-}
-
-// TestRenderPrompts_FrictionDirective covers every renderer's friction_directive marker.
-// A non-empty note path injects the composed directive verbatim.
-// An empty note path composes cleanly, with no directive and no friction stencil read.
-// A marker-free stencil still composes without error.
-func TestRenderPrompts_FrictionDirective(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	alpha := batcher.Batch{Cards: []planparser.Card{cardWithSourcePath(1, "alpha", "add the flag")}}
-	seamBatches := []batcher.Batch{{Cards: []planparser.Card{cardWithSourcePath(1, "seam-extensions", "add the seam")}}}
-
-	cases := []struct {
-		name     string
-		stencil  string
-		noteFile string
-		render   func(anchorRoot, stencilsDir, notePath string) (string, error)
-	}{
-		{"fork", "webster-prefix-fork", "01-alpha.md", func(anchorRoot, stencilsDir, notePath string) (string, error) {
-			return renderFork(alpha, anchorRoot, stencilsDir, newTestSpecsDir(t), "", 2, notePath)
-		}},
-		{"recovery", "webster-prefix-recovery", "01-alpha-recovery.md", func(anchorRoot, stencilsDir, notePath string) (string, error) {
-			return renderRecovery(alpha, anchorRoot, anchorRoot, stencilsDir, newTestSpecsDir(t), "", notePath, "")
-		}},
-		{"master", "webster-template-master", "webster-master.md", func(anchorRoot, stencilsDir, notePath string) (string, error) {
-			return renderMaster(seamBatches, anchorRoot, anchorRoot, stencilsDir, notePath, "", nil)
-		}},
-		{"verify-fix", "webster-prefix-verify-fix-fork", "webster-verify-fix.md", func(anchorRoot, stencilsDir, notePath string) (string, error) {
-			return renderVerifyFix("/reports/verify-gate.yaml", anchorRoot, stencilsDir, notePath)
-		}},
-		{"verify-fix-cold", gatefixer.FrameStencil, "webster-verify-fix-cold.md", func(anchorRoot, stencilsDir, notePath string) (string, error) {
-			return renderColdFixer("/reports/verify-gate.yaml", anchorRoot, anchorRoot, stencilsDir, notePath, "", nil)
-		}},
-		{"plan-fix", "webster-template-plan-fix", "webster-plan-fix.md", func(anchorRoot, stencilsDir, notePath string) (string, error) {
-			got, err := websterengine.RenderPlanFixPrompt("/lym/webster/plan-conflict.md", testReplyPath, anchorRoot, filepath.Join(anchorRoot, "_lym", "plan"), stencilsDir, "claude", filepath.Join(anchorRoot, "specs"), notePath, "")
-			return string(got), err
-		}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			t.Run("enabled: a non-empty note path appears in the composed prompt verbatim", func(t *testing.T) {
-				t.Parallel()
-				anchorRoot, stencilsDir := frictionActiveLayout(t)
-				notePath := filepath.Join(anchorRoot, "_lym", "friction", tc.noteFile)
-				text, err := tc.render(anchorRoot, stencilsDir, notePath)
-				promptCheck{text: text, err: err, contains: []string{notePath}}.verify(t)
-			})
-
-			t.Run("disabled: an empty note path composes cleanly and reads no friction stencil", func(t *testing.T) {
-				t.Parallel()
-				// testLayout seeds no friction stencils at all, so a read attempt would fail loudly.
-				// A clean render therefore proves the empty-notePath early return in friction.Directive, not a swallowed error.
-				anchorRoot, stencilsDir := testLayout(t)
-				text, err := tc.render(anchorRoot, stencilsDir, "")
-				promptCheck{text: text, err: err, notContains: []string{"Friction note"}}.verify(t)
-			})
-
-			t.Run("marker-free template: a stencil with no {{.friction_directive}} literal still composes", func(t *testing.T) {
-				t.Parallel()
-				anchorRoot, stencilsDir := frictionActiveLayout(t)
-				stripFrictionMarker(t, stencilsDir, tc.stencil)
-				notePath := filepath.Join(anchorRoot, "_lym", "friction", tc.noteFile)
-				_, err := tc.render(anchorRoot, stencilsDir, notePath)
-				promptCheck{err: err}.verify(t)
-			})
-		})
-	}
-}
-
-// TestRenderPrompts_ParentDirective covers the parent directive in the master, recovery and cold fixer prompts.
-// A told name renders the parent variant, an empty one the no-parent variant, and the fork prompt carries neither.
-func TestRenderPrompts_ParentDirective(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	batches := []batcher.Batch{{Cards: []planparser.Card{cardWithSourcePath(1, "alpha", "add the flag")}}}
-	anchorRoot, stencilsDir := testLayout(t)
-	master := func(parent string) string {
-		got, err := renderMaster(batches, anchorRoot, anchorRoot, stencilsDir, "", parent, nil)
-		if err != nil {
-			t.Fatalf("RenderMasterPrompt() = _, %v; want nil error", err)
-		}
-		return got
-	}
-	recovery := func(parent string) string {
-		got, err := renderRecovery(batches[0], anchorRoot, anchorRoot, stencilsDir, newTestSpecsDir(t), "", "", parent)
-		if err != nil {
-			t.Fatalf("RenderRecoveryPrompt() = _, %v; want nil error", err)
-		}
-		return got
-	}
-
-	coldFixer := func(parent string) string {
-		got, err := renderColdFixer("/reports/verify-gate.yaml", anchorRoot, anchorRoot, stencilsDir, "", parent, nil)
-		if err != nil {
-			t.Fatalf("gatefixer.RenderPrompt() = _, %v; want nil error", err)
-		}
-		return got
-	}
-
-	const parent = "ab:orch"
-	for name, render := range map[string]func(string) string{"master": master, "recovery": recovery, "cold fixer": coldFixer} {
-		withParent, without := render(parent), render("")
-		if !strings.Contains(withParent, "`"+parent+"`") {
-			t.Errorf("%s prompt with a parent does not name %q", name, parent)
-		}
-		requireNotContains(t, withParent, "No parent is recorded")
-		requireContains(t, without, "No parent is recorded")
-		requireContains(t, withParent, "Edit or Write")
-		requireContains(t, without, "Edit or Write")
-		requireNotContains(t, without, "Your parent is")
-		if strings.Contains(withParent, "{{") || strings.Contains(without, "{{") {
-			t.Errorf("%s prompt contains a leftover {{ marker", name)
-		}
-	}
-
-	fork, err := renderFork(batches[0], anchorRoot, stencilsDir, newTestSpecsDir(t), "", 2, "")
-	if err != nil {
-		t.Fatalf("RenderForkPrompt() = _, %v; want nil error", err)
-	}
-	requireNotContains(t, fork, "## Your parent")
 }
 
 // TestRenderBatchLists asserts that the batch index, progress trail and remaining list keep the slice's own order.
