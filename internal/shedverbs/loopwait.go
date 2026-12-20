@@ -721,15 +721,18 @@ func awaitLoopProcessExitMark(ctx context.Context, loop LoopSpec, loopID string)
 // The envelope's loop object then carries deliberate_stop.
 // For a lym end the run's next driver resumes, the cause is ResumeStopCause and the loop object carries resume_stop.
 // It first kills what is left of the loop's step tree, then writes the run failed while the status file reads running.
-// The stop's detail names the step the pid file records in flight, with its trace id.
-// It also names the status file's step when the status file has moved to another producer since that child started.
+// The stop's detail names the step in flight in the child the pid file records, with its trace id.
+// A child moves the status file itself, when it skips gated rows and when it commits its row's verdict.
+// Once the status file has moved to another producer, that producer is the step in flight in two cases:
+// the move was the run's first write, or it was a skip that left the run neither done nor paused.
+// The detail then names it, and the step the child started at when the pid file records one.
+// After any other move the detail names no step in flight;
+// it says the child finished a row and where it moved the status file.
 // Then come how the loop ended, from the loop log after a bounded wait for the keeper's exit mark,
 // and an excerpt of the in-flight child's captured stderr;
 // and last whether its step tree was still running, which a loop killed from outside leaves behind.
 // With a child in flight under a recorded trace id, it then hands that id to LoopSpec.OnStepOrphaned.
 // It ends the detail with the note the hook returns.
-// A child moves the status file itself when it skips gated rows.
-// A moved status file therefore still names the child that was in flight.
 // For a dead loop it then writes the stop as the loop's envelope under its recorded id, delivers it and retires the pid file.
 // The teardown's mark writes no envelope and stays, so every invocation until the pair is removed stops the same way and spawns nothing.
 // Another holder of the run lock makes the stop busy: nothing is written and the pid file stays for the next invocation to retry.
@@ -744,12 +747,31 @@ func deadLoopStop(ctx context.Context, spec *Spec, rec LoopPIDRecord, out io.Wri
 		status, _ := readStatusFile(spec)
 		inFlight := rec.hasChild()
 		if inFlight {
-			detail += fmt.Sprintf("; step %s was in flight", rec.CurrentProducer)
+			moved := status.CurrentProducer != "" && status.CurrentProducer != rec.CurrentProducer
+			// The run's first write records no history entry.
+			// A skip leaves the row it routed to still to be called, unless the same write ended or paused the run.
+			// Any other move followed a finished row.
+			movedInFlight := moved && (len(status.History) == 0 ||
+				status.History[len(status.History)-1].Outcome == shedengine.OutcomeSkipped &&
+					status.State != shedengine.StateDone && status.State != shedengine.StatePaused)
+			trace := ""
 			if rec.TraceID != "" {
-				detail += " under trace " + rec.TraceID
+				trace = " under trace " + rec.TraceID
 			}
-			if status.CurrentProducer != "" && status.CurrentProducer != rec.CurrentProducer {
-				detail += ", and the status file now reads " + status.CurrentProducer
+			switch {
+			case movedInFlight:
+				detail += fmt.Sprintf("; step %s was in flight%s", status.CurrentProducer, trace)
+				if rec.CurrentProducer != "" {
+					detail += fmt.Sprintf(", in a step child that started at %s and moved the status file to %s", rec.CurrentProducer, status.CurrentProducer)
+				}
+			case moved:
+				from := ""
+				if rec.CurrentProducer != "" {
+					from = " started at " + rec.CurrentProducer
+				}
+				detail += fmt.Sprintf("; step child%s%s, finished a row and moved the status file to %s", trace, from, status.CurrentProducer)
+			default:
+				detail += fmt.Sprintf("; step %s was in flight%s", rec.CurrentProducer, trace)
 			}
 		}
 		awaitLoopProcessExitMark(ctx, spec.Loop, rec.LoopID)
