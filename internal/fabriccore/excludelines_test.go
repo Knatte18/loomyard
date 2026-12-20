@@ -55,7 +55,7 @@ func TestExcludeLines(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
 			name, anchorRel string
-			// sameAnchor is the names a sibling still links at the same anchored path.
+			// sameAnchor is the names whose line a sibling still needs at the same anchored path.
 			sameAnchor    map[string]bool
 			content, want string
 		}{
@@ -75,9 +75,9 @@ func TestExcludeLines(t *testing.T) {
 	t.Run("SiblingCensus", func(t *testing.T) {
 		t.Parallel()
 		linked := func(anchorRel string, names ...string) fabriccore.SiblingFacts {
-			sibling := fabriccore.SiblingFacts{AnchorRel: anchorRel, Linked: map[string]bool{}}
+			sibling := fabriccore.SiblingFacts{AnchorRel: anchorRel, Needed: map[string]bool{}}
 			for _, name := range names {
-				sibling.Linked[name] = true
+				sibling.Needed[name] = true
 			}
 			return sibling
 		}

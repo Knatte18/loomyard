@@ -20,6 +20,8 @@
 // and the friction directory's reflection archives.
 // Counting them would make a run refuse its own bookkeeping on every re-step.
 // Everything else under `_lym` still counts.
+// On the code side it skips the anchor's `.lym`, which git never tracks, even when no exclude line hides it.
+// lym's other links that no exclude line hides still fail the check, with a reason naming the lines to add.
 //
 // A composing orchestrator reads this doc instead of repeating the contract in its own package doc.
 //

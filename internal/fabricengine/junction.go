@@ -6,8 +6,10 @@ package fabricengine
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -442,21 +444,31 @@ func unseedGitExclude(rec *Mutations, reader *snapshotReader, l *lymcwd.Location
 	return changed, nil
 }
 
-// namesWiredInSiblingWorktrees returns the names another worktree of this repo still links, each read at its own anchor.
+// namesWiredInSiblingWorktrees returns the names whose exclude line another worktree of this repo still needs.
+// Each name is read at that worktree's own anchor.
+// A junction's line is needed while the worktree links it.
+// A never-committed structural name's line is needed while any entry stands there.
+// lym writes a real directory at that path before wiring links it.
 // It keeps one worktree's unwire from dirtying every sibling, since the exclude file is repo-wide.
 func namesWiredInSiblingWorktrees(l *lymcwd.Location, slug string, names []string) map[string]bool {
 	siblings, err := siblingWorktreePaths(l, slug)
 	census := fabriccore.SiblingCensus{ListFailed: err != nil}
 	for _, entryPath := range siblings {
-		sibling := fabriccore.SiblingFacts{Linked: map[string]bool{}}
+		sibling := fabriccore.SiblingFacts{Needed: map[string]bool{}}
 		named, err := lymcwd.NamedWorktree(l.HubPath, filepath.Base(entryPath))
 		if err != nil {
 			sibling.AnchorError = err.Error()
 		} else {
 			sibling.AnchorRel = named.AnchorRel
 			for _, name := range names {
-				isLink, linkErr := fslink.IsLink(filepath.Join(entryPath, named.AnchorRel, name))
-				sibling.Linked[name] = linkErr == nil && isLink
+				entry := filepath.Join(entryPath, named.AnchorRel, name)
+				if slices.Contains(fabriclayout.StructuralNeverCommittedDirs(), name) {
+					_, statErr := os.Lstat(entry)
+					sibling.Needed[name] = !errors.Is(statErr, fs.ErrNotExist)
+					continue
+				}
+				isLink, linkErr := fslink.IsLink(entry)
+				sibling.Needed[name] = linkErr == nil && isLink
 			}
 		}
 		census.Siblings = append(census.Siblings, sibling)

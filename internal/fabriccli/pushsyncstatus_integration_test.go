@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriccli"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -232,6 +233,7 @@ func TestCommand_PushAndSyncFlow(t *testing.T) {
 	// Both bare upstreams sit at their local checkout's HEAD, and nothing is reported as skipped.
 	// Bare "lym fabric unwire" in the pair then exits 0 with "applied":false and no mutation.
 	// "unwire --apply" then reports "applied":true, and removing the unwired pair exits 0.
+	// The unwire keeps git ignoring the prime's `.lym`, a real directory by then.
 	// The step copies a hub of its own that already holds the pair, so the later steps never see it.
 	t.Run("PushAndUnwireATaskPair", func(t *testing.T) {
 		const slug = hubforge.TemplatePairSlug
@@ -272,12 +274,26 @@ func TestCommand_PushAndSyncFlow(t *testing.T) {
 			t.Errorf("bare unwire envelope mutations = %v; want none\noutput: %s", mutations, output)
 		}
 
+		primeDotLym := filepath.Join(h.PrimeWorktree(), lymdirs.DotLymDirName)
+		if err := fslink.Remove(primeDotLym); err != nil {
+			t.Fatalf("remove link %s: %v", primeDotLym, err)
+		}
+		if err := os.Mkdir(primeDotLym, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", primeDotLym, err)
+		}
+		if err := os.WriteFile(filepath.Join(primeDotLym, "record"), []byte("record\n"), 0o644); err != nil {
+			t.Fatalf("WriteFile: %v", err)
+		}
+
 		code, output = runFabric(t, pairWarp, "unwire", "--apply")
 		if code != 0 {
 			t.Fatalf("Execute(unwire --apply) = %d; want 0\noutput: %s", code, output)
 		}
 		if applied, _ := envelope.RequireOK(t, output).Raw["applied"].(bool); !applied {
 			t.Errorf("unwire --apply envelope applied = false; want true\noutput: %s", output)
+		}
+		if status := strings.TrimSpace(gitkit.GitStatusPorcelain(t, h.PrimeWorktree())); status != "" {
+			t.Errorf("prime git status --porcelain after the pair's unwire = %q; want empty", status)
 		}
 
 		if code, output := runFabric(t, h.PrimeWorktree(), "remove", slug); code != 0 {

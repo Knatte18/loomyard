@@ -45,6 +45,10 @@ func wayForward(report preflight.Report) string {
 	for _, f := range report.Failures {
 		switch f.Check {
 		case preflight.CheckWorktreeClean:
+			// A reason that names only lym's own links carries its own fix, and committing them would be wrong.
+			if strings.Contains(f.Reason, "lym's own links") && !strings.Contains(f.Reason, "uncommitted ") {
+				continue
+			}
 			add("commit or stash the code changes with git, and commit the _lym changes with `lym fabric commit`, then re-step")
 		case preflight.CheckFabricSync:
 			add("`lym fabric checkout` re-checks out the current branch and re-syncs the _lym side, then re-step")

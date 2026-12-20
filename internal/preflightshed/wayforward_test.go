@@ -21,6 +21,7 @@ func TestWayForward(t *testing.T) {
 		want    string
 	}{
 		{"WorktreeClean", preflight.Failure{Check: preflight.CheckWorktreeClean, Reason: "dirty"}, "lym fabric commit"},
+		{"WorktreeCleanOnlyLinks", preflight.Failure{Check: preflight.CheckWorktreeClean, Reason: "lym's own links that git does not ignore: _lym"}, ""},
 		{"FabricSync", preflight.Failure{Check: preflight.CheckFabricSync, Reason: "off branch"}, "lym fabric checkout"},
 		{"FabricReady", preflight.Failure{Check: preflight.CheckFabricReady, Reason: "no _lym worktree"}, "lym fabric reconcile"},
 		{"Junction", preflight.Failure{Check: preflight.CheckJunction, Reason: "broken link"}, "lym fabric reconcile"},

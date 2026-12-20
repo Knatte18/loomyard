@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
@@ -445,6 +446,59 @@ func assertLymOwnStateIsExempt(t *testing.T, h *hubforge.Hub) {
 	}
 }
 
+// assertCodeSideLymEntriesAreJudged removes the code side's exclude lines of lym's own entries at the anchor.
+// Git then lists each of them as untracked.
+// It asserts that the worktree-clean check refuses the links with the lines to add, and never names `.lym`.
+// It restores the exclude file when the test ends, whether or not the assertions hold.
+func assertCodeSideLymEntriesAreJudged(t *testing.T, h *hubforge.Hub) {
+	t.Helper()
+	l := h.Location
+
+	excludePath := gitkit.Git(t, h.PrimeWorktree(), "rev-parse", "--git-path", "info/exclude")
+	if !filepath.IsAbs(excludePath) {
+		excludePath = filepath.Join(h.PrimeWorktree(), excludePath)
+	}
+	original, err := os.ReadFile(excludePath)
+	if err != nil {
+		t.Fatalf("read %s: %v", excludePath, err)
+	}
+	// In git status's own order.
+	names := []string{".lym", ".scratch", "_extra", lymdirs.LymDirName}
+	strip := map[string]bool{}
+	var untracked []string
+	for _, name := range names {
+		strip[fabriccore.ExcludePattern(l.AnchorRel, name)] = true
+		untracked = append(untracked, "?? "+filepath.ToSlash(filepath.Join(l.AnchorRel, name)))
+	}
+	if err := os.WriteFile(excludePath, []byte(fabriccore.WithoutExcludeLines(string(original), strip)), 0o644); err != nil {
+		t.Fatalf("write %s: %v", excludePath, err)
+	}
+	t.Cleanup(func() {
+		if err := os.WriteFile(excludePath, original, 0o644); err != nil {
+			t.Errorf("restore %s: %v", excludePath, err)
+		}
+	})
+	want := strings.Join(untracked, "\n")
+	if status := strings.TrimSpace(gitkit.GitStatusPorcelain(t, h.PrimeWorktree())); status != want {
+		t.Fatalf("git status --porcelain = %q; want %q with the exclude lines gone", status, want)
+	}
+	report, err := preflight.CheckResolved(l)
+	if err != nil {
+		t.Fatalf("CheckResolved: %v", err)
+	}
+	assertCheckSet(t, report, preflight.CheckWorktreeClean)
+	prefix := ""
+	if l.AnchorRel != "." {
+		prefix = filepath.ToSlash(l.AnchorRel) + "/"
+	}
+	wantReason := "lym's own links that git does not ignore: " + prefix + ".scratch, " + prefix + "_extra, " + prefix + "_lym; " +
+		"add the lines /" + prefix + ".scratch, /" + prefix + "_extra, /" + prefix + "_lym " +
+		"to the repository's info/exclude, neither commit nor delete the links, then re-step"
+	if len(report.Failures) == 1 && report.Failures[0].Reason != wantReason {
+		t.Errorf("Reason = %q; want %q", report.Failures[0].Reason, wantReason)
+	}
+}
+
 // writeFile writes a file at path, creating its directory.
 func writeFile(t *testing.T, path string) {
 	t.Helper()
@@ -642,7 +696,10 @@ func TestHub(t *testing.T) {
 		},
 		{
 			name: "lym's own state is exempt from worktree-clean",
-			run:  func(t *testing.T) { assertLymOwnStateIsExempt(t, h) },
+			run: func(t *testing.T) {
+				assertLymOwnStateIsExempt(t, h)
+				assertCodeSideLymEntriesAreJudged(t, h)
+			},
 		},
 		{
 			// A subpath-anchored hub is validated on its merits rather than short-circuited.
@@ -687,6 +744,7 @@ func TestCheckResolved_LymOwnStateIsExemptBelowASubpathAnchor(t *testing.T) {
 
 	h, _ := setupAnchoredFixture(t, "backend")
 	assertLymOwnStateIsExempt(t, h)
+	assertCodeSideLymEntriesAreJudged(t, h)
 }
 
 // TestOutsideAHub pins Check and ResolveMode where no hub geometry is reachable.
