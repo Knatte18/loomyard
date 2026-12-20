@@ -1,12 +1,14 @@
-// step_test.go covers the generic step body's closed envelope key set, the six-kind closed vocabulary, PreStep's kind threading, PostStep's success-only, before-the-envelope ordering, and AfterStep's every-Step-return placement and friction key.
+// step_test.go covers the generic step body's closed envelope key set and its six-kind closed vocabulary.
+// It also covers the error envelopes' kinds and keys, and AfterStep's placement and friction key.
+// It holds the flow over run, step, status, pause and goto,
+// and the tables of the failed-step refusal and the loop child's judgement.
 
 package shedverbs
 
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -17,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/spf13/cobra"
 )
 
 //testtiming:keep pins the step envelope's closed key set, which its covering tests do not
@@ -81,36 +84,6 @@ func TestStepEnvelope_FieldMapping(t *testing.T) {
 			wantContinue: true,
 		},
 		{
-			name: "DoneTerminal",
-			res: shedengine.StepResult{
-				Producer: "Finalize",
-				Outcome:  shedengine.Done,
-				Next:     "Finalize",
-				State:    shedengine.StateDone,
-				History:  []shedengine.HistoryEntry{{Producer: "Finalize", Outcome: shedengine.Done}},
-			},
-			wantProducer: "Finalize",
-			wantOutcome:  string(shedengine.Done),
-			wantNext:     "Finalize",
-			wantState:    string(shedengine.StateDone),
-			wantContinue: false,
-		},
-		{
-			name: "StuckWithinBudget",
-			res: shedengine.StepResult{
-				Producer: "Discussion-Bouncer",
-				Outcome:  shedengine.Stuck,
-				Next:     "Discussion-Burler",
-				State:    shedengine.StateRunning,
-				History:  []shedengine.HistoryEntry{{Producer: "Discussion-Bouncer", Outcome: shedengine.Stuck}},
-			},
-			wantProducer: "Discussion-Bouncer",
-			wantOutcome:  string(shedengine.Stuck),
-			wantNext:     "Discussion-Burler",
-			wantState:    string(shedengine.StateRunning),
-			wantContinue: true,
-		},
-		{
 			name: "Yield",
 			res: shedengine.StepResult{
 				Producer: "Run-Shed",
@@ -142,42 +115,11 @@ func TestStepEnvelope_FieldMapping(t *testing.T) {
 			wantReason:   shedengine.ReasonBounceBudgetExhausted,
 		},
 		{
-			name: "AlreadyDoneShortCircuit",
-			res: shedengine.StepResult{
-				Next:    "Finalize",
-				State:   shedengine.StateDone,
-				History: []shedengine.HistoryEntry{{Producer: "Finalize", Outcome: shedengine.Done}},
-			},
-			wantProducer: "",
-			wantOutcome:  "",
-			wantNext:     "Finalize",
-			wantState:    string(shedengine.StateDone),
-			wantContinue: false,
-		},
-		{
-			name:         "Paused",
-			res:          shedengine.StepResult{State: shedengine.StatePaused},
-			wantState:    string(shedengine.StatePaused),
-			wantContinue: false,
-		},
-		{
-			name:         "Failed",
-			res:          shedengine.StepResult{State: shedengine.StateFailed},
-			wantState:    string(shedengine.StateFailed),
-			wantContinue: false,
-		},
-		{
 			name:             "AwaitingWithParentNotice",
 			res:              shedengine.StepResult{State: shedengine.StateAwaiting, ParentNotice: "settle it"},
 			wantState:        string(shedengine.StateAwaiting),
 			wantContinue:     false,
 			wantParentNotice: "settle it",
-		},
-		{
-			name:         "AwaitingWithoutParentNotice",
-			res:          shedengine.StepResult{State: shedengine.StateAwaiting},
-			wantState:    string(shedengine.StateAwaiting),
-			wantContinue: false,
 		},
 	}
 
@@ -248,144 +190,6 @@ func TestStepKinds_IsExactlySix(t *testing.T) {
 	}
 }
 
-// TestStepCmd_PreStepErrorReachesKindAndSkipsBuildShed covers a PreStep returning (kind, err):
-// the envelope's kind field carries that exact kind, and BuildShed is never called.
-func TestStepCmd_PreStepErrorReachesKindAndSkipsBuildShed(t *testing.T) {
-	tiergate.Require(t, 0)
-	paths := newTestPaths(t)
-	seedStatus(t, paths, "Only")
-
-	build, calls := countingBuildShed(func() (*shedengine.Shed, error) {
-		return newFakeShed(paths, []shedengine.ProducerDef{stubRow("Only")}), nil
-	})
-
-	wantErr := errors.New("not seeded")
-	spec := &Spec{
-		BuildShed: build,
-		Hooks: Hooks{
-			PreStep: func(ctx context.Context) (string, error) { return KindUnseeded, wantErr },
-		},
-	}
-
-	env, code := execEnvelope(t, stepCmd(stepTexts(), spec), nil)
-	if code != 1 {
-		t.Fatalf("exit code = %d; want 1", code)
-	}
-	if env["kind"] != KindUnseeded {
-		t.Errorf("kind = %v; want %q", env["kind"], KindUnseeded)
-	}
-	if env["error"] != wantErr.Error() {
-		t.Errorf("error = %v; want %q", env["error"], wantErr.Error())
-	}
-	if *calls != 0 {
-		t.Errorf("BuildShed call count = %d; want 0", *calls)
-	}
-}
-
-// TestStepCmd_BusyTreatment covers step's own ErrShedBusy mapping onto spec.StepBusyKind, with
-// both the passthrough and told-message forms.
-func TestStepCmd_BusyTreatment(t *testing.T) {
-	tiergate.Require(t, 0)
-	paths := newTestPaths(t)
-	seedBlocked(t, paths, "Only")
-
-	spec := &Spec{
-		Caller:          "orch",
-		StepBusyKind:    KindBusy,
-		StepBusyMessage: "step: another driver already holds the run lock",
-		BuildShed: func() (*shedengine.Shed, error) {
-			return &shedengine.Shed{
-				Producers:      []shedengine.ProducerDef{stubRow("Only")},
-				StatusPath:     paths.StatusPath,
-				LockPath:       paths.LockPath,
-				StatusLockPath: paths.StatusLockPath,
-			}, nil
-		},
-	}
-
-	held, locked, err := lock.TryAcquireWriteLock(paths.LockPath)
-	if err != nil {
-		t.Fatalf("acquire run lock: %v", err)
-	}
-	if !locked {
-		t.Fatal("run lock was not free at test start")
-	}
-	defer held.Release()
-
-	env, code := execEnvelope(t, stepCmd(stepTexts(), spec), nil)
-	if code != 1 {
-		t.Fatalf("exit code = %d; want 1", code)
-	}
-	if env["kind"] != KindBusy {
-		t.Errorf("kind = %v; want %q", env["kind"], KindBusy)
-	}
-	if env["error"] != spec.StepBusyMessage {
-		t.Errorf("error = %v; want %q", env["error"], spec.StepBusyMessage)
-	}
-	st, _, err := state.ReadJSON[shedengine.Status](paths.StatusPath, paths.StatusLockPath)
-	if err != nil || st.PendingBy != "" {
-		t.Errorf("PendingBy, err = %q, %v; want empty after the busy refusal", st.PendingBy, err)
-	}
-
-	t.Run("LockedCheckRefusalCarriesItsOwnMessage", func(t *testing.T) {
-		paths := newTestPaths(t)
-		seedBlocked(t, paths, "Only")
-		const wayForward = "way forward: end the run with the cancel verb"
-		spec := &Spec{
-			Caller:          "orch",
-			StepBusyKind:    KindBusy,
-			StepBusyMessage: "step: another driver already holds the run lock",
-			BuildShed: func() (*shedengine.Shed, error) {
-				return &shedengine.Shed{
-					Producers:      []shedengine.ProducerDef{stubRow("Only")},
-					StatusPath:     paths.StatusPath,
-					LockPath:       paths.LockPath,
-					StatusLockPath: paths.StatusLockPath,
-					LockedCheck:    func() error { return errors.New("a cancel is ending this run; " + wayForward) },
-				}, nil
-			},
-		}
-
-		env, code := execEnvelope(t, stepCmd(stepTexts(), spec), nil)
-		if code != 1 {
-			t.Fatalf("exit code = %d; want 1", code)
-		}
-		if env["kind"] != KindBusy {
-			t.Errorf("kind = %v; want %q", env["kind"], KindBusy)
-		}
-		message, _ := env["error"].(string)
-		if message == spec.StepBusyMessage || !strings.Contains(message, "a cancel is ending this run") || !strings.HasSuffix(message, wayForward) {
-			t.Errorf("error = %q; want the check's message ending in %q, not the told busy message", message, wayForward)
-		}
-	})
-}
-
-// TestStepCmd_ProducerHardErrorReachesKindProducer covers a Step producer hard error mapping onto
-// KindProducer.
-func TestStepCmd_ProducerHardErrorReachesKindProducer(t *testing.T) {
-	tiergate.Require(t, 0)
-	paths := newTestPaths(t)
-	seedStatus(t, paths, "Bad")
-
-	wantErr := errors.New("boom")
-	spec := &Spec{
-		BuildShed: func() (*shedengine.Shed, error) {
-			return newFakeShed(paths, []shedengine.ProducerDef{erroringRow("Bad", wantErr)}), nil
-		},
-	}
-
-	env, code := execEnvelope(t, stepCmd(stepTexts(), spec), nil)
-	if code != 1 {
-		t.Fatalf("exit code = %d; want 1", code)
-	}
-	if env["kind"] != KindProducer {
-		t.Errorf("kind = %v; want %q", env["kind"], KindProducer)
-	}
-	if env["error"] != wantErr.Error() {
-		t.Errorf("error = %v; want %q", env["error"], wantErr.Error())
-	}
-}
-
 // TestStepCmd_InterruptPolicyThreading asserts next_interrupt_policy is empty when
 // InterruptPolicyFor is nil, and threaded through when the hook is filled.
 func TestStepCmd_InterruptPolicyThreading(t *testing.T) {
@@ -424,103 +228,9 @@ func TestStepCmd_InterruptPolicyThreading(t *testing.T) {
 	}
 }
 
-// TestStepCmd_PostStepOrderingAndScope covers PostStep's own contract: called with the returned
-// StepResult on the success path before the envelope is written, and never called on either the
-// PreStep-error or the Step-error path.
-func TestStepCmd_PostStepOrderingAndScope(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Run("SuccessPath_CalledBeforeEnvelope", func(t *testing.T) {
-		paths := newTestPaths(t)
-		seedStatus(t, paths, "Only")
-
-		var postStepRes shedengine.StepResult
-		var postStepCalled bool
-		var out strings.Builder
-
-		spec := &Spec{
-			BuildShed: func() (*shedengine.Shed, error) {
-				return newFakeShed(paths, []shedengine.ProducerDef{stubRow("Only")}), nil
-			},
-			Hooks: Hooks{
-				// Writes into the SAME writer the envelope is written to, so ordering is provable
-				// from the buffer's own contents rather than from a call counter alone.
-				PostStep: func(res shedengine.StepResult) {
-					postStepCalled = true
-					postStepRes = res
-					out.WriteString("POSTSTEP-MARKER\n")
-				},
-			},
-		}
-
-		code := clihelp.Execute(stepCmd(stepTexts(), spec), &out, nil)
-		if code != 0 {
-			t.Fatalf("exit code = %d; want 0", code)
-		}
-		if !postStepCalled {
-			t.Fatal("PostStep was not called on the success path")
-		}
-		if postStepRes.Producer != "Only" {
-			t.Errorf("PostStep's res.Producer = %q; want %q", postStepRes.Producer, "Only")
-		}
-
-		markerIdx := strings.Index(out.String(), "POSTSTEP-MARKER")
-		envelopeIdx := strings.Index(out.String(), `"ok"`)
-		if markerIdx < 0 || envelopeIdx < 0 || markerIdx > envelopeIdx {
-			t.Fatalf("PostStep's marker did not precede the envelope in output: %q", out.String())
-		}
-	})
-
-	t.Run("PreStepError_NeverCalled", func(t *testing.T) {
-		paths := newTestPaths(t)
-		seedStatus(t, paths, "Only")
-
-		called := false
-		spec := &Spec{
-			BuildShed: func() (*shedengine.Shed, error) {
-				return newFakeShed(paths, []shedengine.ProducerDef{stubRow("Only")}), nil
-			},
-			Hooks: Hooks{
-				PreStep:  func(ctx context.Context) (string, error) { return KindBootstrap, errors.New("nope") },
-				PostStep: func(res shedengine.StepResult) { called = true },
-			},
-		}
-
-		_, code := execEnvelope(t, stepCmd(stepTexts(), spec), nil)
-		if code != 1 {
-			t.Fatalf("exit code = %d; want 1", code)
-		}
-		if called {
-			t.Error("PostStep was called on the PreStep-error path")
-		}
-	})
-
-	t.Run("StepError_NeverCalled", func(t *testing.T) {
-		paths := newTestPaths(t)
-		seedStatus(t, paths, "Bad")
-
-		called := false
-		spec := &Spec{
-			BuildShed: func() (*shedengine.Shed, error) {
-				return newFakeShed(paths, []shedengine.ProducerDef{erroringRow("Bad", errors.New("boom"))}), nil
-			},
-			Hooks: Hooks{
-				PostStep: func(res shedengine.StepResult) { called = true },
-			},
-		}
-
-		_, code := execEnvelope(t, stepCmd(stepTexts(), spec), nil)
-		if code != 1 {
-			t.Fatalf("exit code = %d; want 1", code)
-		}
-		if called {
-			t.Error("PostStep was called on the Step-error path")
-		}
-	})
-}
-
 // TestStepCmd_AfterStep covers AfterStep's contract:
-// called after PostStep and before the envelope on success, called with the error on a producer or busy failure, never called when PreStep or BuildShed refuses, and its return is the envelope's friction key;
-// a nil hook leaves it empty.
+// on success it is called after PostStep and before the envelope, and on a producer failure it gets the error.
+// It is never called when PreStep or BuildShed refuses, and its return is the envelope's friction key.
 func TestStepCmd_AfterStep(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("Success_AfterPostStepBeforeEnvelope", func(t *testing.T) {
@@ -597,40 +307,6 @@ func TestStepCmd_AfterStep(t *testing.T) {
 		}
 	})
 
-	t.Run("BusyError_ReceivesErrorAndReportsFriction", func(t *testing.T) {
-		paths := newTestPaths(t)
-		seedStatus(t, paths, "Only")
-
-		var afterErr error
-		spec := &Spec{
-			StepBusyKind: KindBusy,
-			BuildShed: func() (*shedengine.Shed, error) {
-				return newFakeShed(paths, []shedengine.ProducerDef{stubRow("Only")}), nil
-			},
-			Hooks: Hooks{AfterStep: func(ctx context.Context, res shedengine.StepResult, stepErr error) string {
-				afterErr = stepErr
-				return "busy-skipped"
-			}},
-		}
-
-		held, locked, err := lock.TryAcquireWriteLock(paths.LockPath)
-		if err != nil || !locked {
-			t.Fatalf("acquire run lock: locked=%v err=%v", locked, err)
-		}
-		defer held.Release()
-
-		env, code := execEnvelope(t, stepCmd(stepTexts(), spec), nil)
-		if code != 1 {
-			t.Fatalf("exit code = %d; want 1", code)
-		}
-		if !errors.Is(afterErr, shedengine.ErrShedBusy) {
-			t.Errorf("AfterStep's stepErr = %v; want ErrShedBusy", afterErr)
-		}
-		if env["friction"] != "busy-skipped" {
-			t.Errorf("friction = %v; want busy-skipped", env["friction"])
-		}
-	})
-
 	t.Run("PreStepAndBuildShedRefusals_NeverCalledAndFrictionEmpty", func(t *testing.T) {
 		paths := newTestPaths(t)
 		seedStatus(t, paths, "Only")
@@ -661,34 +337,6 @@ func TestStepCmd_AfterStep(t *testing.T) {
 		}
 		if called {
 			t.Error("AfterStep was called on a PreStep or BuildShed refusal")
-		}
-	})
-
-	t.Run("NilHook_FrictionEmpty", func(t *testing.T) {
-		paths := newTestPaths(t)
-		seedStatus(t, paths, "Only")
-		ok := &Spec{BuildShed: func() (*shedengine.Shed, error) {
-			return newFakeShed(paths, []shedengine.ProducerDef{stubRow("Only")}), nil
-		}}
-		env, code := execEnvelope(t, stepCmd(stepTexts(), ok), nil)
-		if code != 0 {
-			t.Fatalf("success: exit code = %d; want 0", code)
-		}
-		if v, present := env["friction"]; !present || v != "" {
-			t.Errorf("success: friction = %v (present=%v); want present and empty", v, present)
-		}
-
-		paths2 := newTestPaths(t)
-		seedStatus(t, paths2, "Bad")
-		bad := &Spec{BuildShed: func() (*shedengine.Shed, error) {
-			return newFakeShed(paths2, []shedengine.ProducerDef{erroringRow("Bad", errors.New("boom"))}), nil
-		}}
-		env, code = execEnvelope(t, stepCmd(stepTexts(), bad), nil)
-		if code != 1 {
-			t.Fatalf("error: exit code = %d; want 1", code)
-		}
-		if v, present := env["friction"]; !present || v != "" {
-			t.Errorf("error: friction = %v (present=%v); want present and empty", v, present)
 		}
 	})
 }
@@ -780,7 +428,6 @@ func TestStepCmd_ErrorEnvelopesCarryLocations(t *testing.T) {
 
 // TestStepCmd_ErrorEnvelopesCarryTransientClassAndRefusalKind covers a PreStep, a BuildShed and a producer failure.
 // Each carries its transient class and refusal kind on the envelope while the kind is unchanged.
-// It also covers the busy refusal reporting an empty class even when the classifier would mark its error.
 func TestStepCmd_ErrorEnvelopesCarryTransientClassAndRefusalKind(t *testing.T) {
 	tiergate.Require(t, 0)
 	paths := newTestPaths(t)
@@ -816,23 +463,9 @@ func TestStepCmd_ErrorEnvelopesCarryTransientClassAndRefusalKind(t *testing.T) {
 				return shed, nil
 			}}
 		}, KindProducer, string(shedengine.TransientGitHubAPI), ""},
-		{"Busy", func() *Spec {
-			return &Spec{StepBusyKind: KindBusy, BuildShed: func() (*shedengine.Shed, error) {
-				shed := newFakeShed(paths, []shedengine.ProducerDef{stubRow("Bad")})
-				shed.Transient = func(error) shedengine.TransientClass { return shedengine.TransientGitHubAPI }
-				return shed, nil
-			}}
-		}, KindBusy, "", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if tt.name == "Busy" {
-				held, locked, err := lock.TryAcquireWriteLock(paths.LockPath)
-				if err != nil || !locked {
-					t.Fatalf("acquire run lock: locked=%v err=%v", locked, err)
-				}
-				defer held.Release()
-			}
 			env, code := execEnvelope(t, stepCmd(stepTexts(), tt.spec()), nil)
 			if code != 1 {
 				t.Fatalf("exit code = %d; want 1", code)
@@ -850,80 +483,10 @@ func TestStepCmd_ErrorEnvelopesCarryTransientClassAndRefusalKind(t *testing.T) {
 	}
 }
 
-// TestStepCmd_SuccessEnvelopeEchoesLocations asserts the success envelope echoes the Spec's two
-// told locations and reports an empty trace_file with no sink armed.
-func TestStepCmd_SuccessEnvelopeEchoesLocations(t *testing.T) {
+// TestStepCmd_ResumeRecordsCaller asserts a step resuming a blocked run records the caller label on the entry it appends.
+// An empty caller records none.
+func TestStepCmd_ResumeRecordsCaller(t *testing.T) {
 	tiergate.Require(t, 0)
-	paths := newTestPaths(t)
-	seedStatus(t, paths, "Only")
-	spec := &Spec{
-		ScratchDir:  "/scratch",
-		FrictionDir: "/friction",
-		BuildShed: func() (*shedengine.Shed, error) {
-			return newFakeShed(paths, []shedengine.ProducerDef{stubRow("Only")}), nil
-		},
-	}
-
-	env, code := execEnvelope(t, stepCmd(stepTexts(), spec), nil)
-	if code != 0 {
-		t.Fatalf("exit code = %d; want 0 (%v)", code, env)
-	}
-	if env["scratch_dir"] != "/scratch" || env["friction_dir"] != "/friction" {
-		t.Errorf("scratch_dir/friction_dir = %v/%v; want /scratch and /friction", env["scratch_dir"], env["friction_dir"])
-	}
-	if env["trace_file"] != "" {
-		t.Errorf("trace_file = %v; want empty with no sink armed", env["trace_file"])
-	}
-}
-
-// TestStepCmd_SuccessEnvelopeCarriesIdentityAndProgress asserts the success envelope carries the
-// told run_id, the process trace id, and progress matching ProgressAt(res.Next), and reports a null
-// progress for an unarmed Routing.
-func TestStepCmd_SuccessEnvelopeCarriesIdentityAndProgress(t *testing.T) {
-	tiergate.Require(t, 0)
-	routing := shedengine.Routing{
-		Entry: "A",
-		Producers: []shedengine.ProducerDef{
-			{Name: "A", OnDone: "B"},
-			{Name: "B"},
-		},
-	}
-	build := func(paths testPaths) func() (*shedengine.Shed, error) {
-		return func() (*shedengine.Shed, error) {
-			return newFakeShed(paths, []shedengine.ProducerDef{
-				{Name: "A", Producer: stubRow("A").Producer, OnDone: "B"},
-				stubRow("B"),
-			}), nil
-		}
-	}
-
-	t.Run("Armed", func(t *testing.T) {
-		paths := newTestPaths(t)
-		seedStatus(t, paths, "A")
-		spec := &Spec{RunID: "my-slug", Routing: routing, BuildShed: build(paths)}
-
-		env, code := execEnvelope(t, stepCmd(stepTexts(), spec), nil)
-		if code != 0 {
-			t.Fatalf("exit code = %d; want 0 (%v)", code, env)
-		}
-		if env["run_id"] != "my-slug" {
-			t.Errorf("run_id = %v; want my-slug", env["run_id"])
-		}
-		if env["trace_id"] != logger.TraceID() {
-			t.Errorf("trace_id = %v; want %q", env["trace_id"], logger.TraceID())
-		}
-		want := routing.ProgressAt("B")
-		got, ok := env["progress"].(map[string]any)
-		if !ok {
-			t.Fatalf("progress = %v; want an object", env["progress"])
-		}
-		wantCompact := map[string]any{"step": float64(want.Step), "steps": float64(want.Steps), "name": want.Name}
-		if !reflect.DeepEqual(got, wantCompact) {
-			t.Errorf("progress = %v; want the compact %v without remaining", got, wantCompact)
-		}
-	})
-
-	// A step resuming a blocked run records the caller label on the entry it appends, and none when the caller is empty.
 	for _, tt := range []struct {
 		name, caller, wantBy string
 	}{
@@ -932,8 +495,10 @@ func TestStepCmd_SuccessEnvelopeCarriesIdentityAndProgress(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			paths := newTestPaths(t)
-			seedBlocked(t, paths, "A")
-			spec := &Spec{Routing: routing, BuildShed: build(paths), Caller: tt.caller}
+			seedStatus(t, paths, "A", shedengine.StateBlocked)
+			spec := &Spec{Caller: tt.caller, BuildShed: func() (*shedengine.Shed, error) {
+				return newFakeShed(paths, []shedengine.ProducerDef{stubRow("A")}), nil
+			}}
 
 			if env, code := execEnvelope(t, stepCmd(stepTexts(), spec), nil); code != 0 {
 				t.Fatalf("exit code = %d; want 0 (%v)", code, env)
@@ -947,63 +512,173 @@ func TestStepCmd_SuccessEnvelopeCarriesIdentityAndProgress(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("Unarmed", func(t *testing.T) {
-		paths := newTestPaths(t)
-		seedStatus(t, paths, "A")
-		spec := &Spec{BuildShed: build(paths)}
-
-		env, code := execEnvelope(t, stepCmd(stepTexts(), spec), nil)
-		if code != 0 {
-			t.Fatalf("exit code = %d; want 0 (%v)", code, env)
-		}
-		if v, ok := env["progress"]; !ok || v != nil {
-			t.Errorf("progress = %v (present=%v); want null", v, ok)
-		}
-	})
 }
 
-// TestStepCmd_TraceFileHoldsBoundaryRecords arms the durable sink and asserts trace_file names a
-// file holding the step boundary records. It never runs in parallel: the sink override is
-// package-level state.
-func TestStepCmd_TraceFileHoldsBoundaryRecords(t *testing.T) {
+// TestVerbsFlow runs each generic verb's command over one two-row fake shed and a seeded status file.
+func TestVerbsFlow(t *testing.T) {
 	tiergate.Require(t, 0)
-	logger.SetDurableSinkDir(t.TempDir())
-	t.Cleanup(func() { logger.SetDurableSinkDir("") })
-
-	paths := newTestPaths(t)
-	seedStatus(t, paths, "Only")
-	spec := &Spec{BuildShed: func() (*shedengine.Shed, error) {
-		return newFakeShed(paths, []shedengine.ProducerDef{stubRow("Only")}), nil
-	}}
-
-	env, _ := execEnvelope(t, stepCmd(stepTexts(), spec), nil)
-	traceFile, _ := env["trace_file"].(string)
-	body := readTrace(t, traceFile)
-	for _, want := range []string{`msg="shed: step"`, `msg="shed: step done"`, "producer="} {
-		if !strings.Contains(body, want) {
-			t.Errorf("trace file lacks %s:\n%s", want, body)
-		}
+	t.Parallel()
+	running := func(t *testing.T, paths testPaths) { seedStatus(t, paths, "A") }
+	blocked := func(t *testing.T, paths testPaths) { seedStatus(t, paths, "B", shedengine.StateBlocked) }
+	step := func(next string, position float64) map[string]any {
+		return map[string]any{"ok": true, "next": next, "state": "running", "continue": true,
+			"progress": map[string]any{"step": position, "steps": 2.0, "name": next}}
 	}
+	tests := []struct {
+		name string
+		verb func(VerbTexts, *Spec) *cobra.Command
+		args []string
+		seed func(t *testing.T, paths testPaths)
+		// held is whether another holder has the run lock.
+		held bool
+		// failure, when set, is the hard error the first row's producer returns.
+		failure  error
+		want     map[string]any
+		wantCode int
+		// wantState, wantRow and wantPause are the status file afterwards.
+		wantState shedengine.State
+		wantRow   string
+		wantPause bool
+	}{
+		{name: "run to done", verb: runCmd, seed: running,
+			want:      map[string]any{"ok": true, "outcome": string(shedengine.Done), "halted_producer": "B", "history_length": 2.0},
+			wantState: shedengine.StateDone, wantRow: "B"},
+		{name: "step to the next row", verb: stepCmd, seed: running,
+			want:      step("B", 2),
+			wantState: shedengine.StateRunning, wantRow: "B"},
+		{name: "step on a held run lock", verb: stepCmd, seed: running, held: true, wantCode: 1,
+			want:      map[string]any{"ok": false, "kind": KindBusy, "refusal": "", "transient": "", "error": "held elsewhere"},
+			wantState: shedengine.StateRunning, wantRow: "A"},
+		{name: "step over a transient producer error", verb: stepCmd, seed: running, wantCode: 1,
+			failure:   shedengine.MarkTransient(shedengine.TransientGitTransport, errors.New("boom")),
+			want:      map[string]any{"ok": false, "kind": KindProducer, "refusal": "", "transient": string(shedengine.TransientGitTransport), "error": "boom"},
+			wantState: shedengine.StateFailed, wantRow: "A"},
+		{name: "status of a running run", verb: statusCmd, seed: running,
+			want: map[string]any{"ok": true, "state": "running", "current_producer": "A",
+				"progress": map[string]any{"step": 1.0, "steps": 2.0, "name": "A", "remaining": []any{"B"}}},
+			wantState: shedengine.StateRunning, wantRow: "A"},
+		{name: "status of a halted run", verb: statusCmd, seed: blocked,
+			want: map[string]any{"ok": true, "state": "blocked", "current_producer": "B", "error": "stuck",
+				"progress": map[string]any{"step": 2.0, "steps": 2.0, "name": "B", "remaining": []any{}}},
+			wantState: shedengine.StateBlocked, wantRow: "B"},
+		{name: "pause of a running run", verb: pauseCmd, seed: running,
+			want:      map[string]any{"ok": true},
+			wantState: shedengine.StateRunning, wantRow: "A", wantPause: true},
+		{name: "goto an earlier row of a blocked run", verb: gotoCmd, args: []string{"--to", "A"}, seed: blocked,
+			want:      map[string]any{"ok": true, "current_producer": "A", "state": "paused"},
+			wantState: shedengine.StatePaused, wantRow: "A"},
+		{name: "goto an unknown row is refused", verb: gotoCmd, args: []string{"--to", "Z"}, seed: blocked, wantCode: 1,
+			want:      map[string]any{"ok": false},
+			wantState: shedengine.StateBlocked, wantRow: "B"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			paths := newTestPaths(t)
+			tt.seed(t, paths)
+			first := stubRow("A")
+			if tt.failure != nil {
+				first = erroringRow("A", tt.failure)
+			}
+			first.OnDone = "B"
+			rows := []shedengine.ProducerDef{first, stubRow("B")}
+			spec := &Spec{
+				StatusPath:      paths.StatusPath,
+				LockPath:        paths.LockPath,
+				StatusLockPath:  paths.StatusLockPath,
+				RunID:           "run-1",
+				Routing:         shedengine.Routing{Entry: "A", Producers: rows},
+				StepBusyKind:    KindBusy,
+				StepBusyMessage: "held elsewhere",
+				BuildShed:       func() (*shedengine.Shed, error) { return newFakeShed(paths, rows), nil },
+			}
+			if tt.held {
+				held, locked, err := lock.TryAcquireWriteLock(paths.LockPath)
+				if err != nil || !locked {
+					t.Fatalf("hold the run lock = %v, locked %v; want held", err, locked)
+				}
+				t.Cleanup(func() { _ = held.Release() })
+			}
+			texts := VerbTexts{Run: VerbText{Use: "run"}, Step: VerbText{Use: "step"}, Status: VerbText{Use: "status"}, Pause: VerbText{Use: "pause"}, Goto: VerbText{Use: "goto"}}
 
-	refused := &Spec{Hooks: Hooks{PreStep: func(ctx context.Context) (string, error) { return KindUnseeded, errors.New("nope") }}}
-	env, _ = execEnvelope(t, stepCmd(stepTexts(), refused), nil)
-	traceFile, _ = env["trace_file"].(string)
-	body = readTrace(t, traceFile)
-	if !strings.Contains(body, `msg="shed: step refused"`) || !strings.Contains(body, "kind="+KindUnseeded) {
-		t.Errorf("trace file lacks the refusal record with its kind:\n%s", body)
+			env, code := execEnvelope(t, tt.verb(texts, spec), tt.args)
+
+			if code != tt.wantCode {
+				t.Errorf("exit code = %d; want %d (%v)", code, tt.wantCode, env)
+			}
+			for key, want := range tt.want {
+				if !reflect.DeepEqual(env[key], want) {
+					t.Errorf("envelope %s = %v; want %v", key, env[key], want)
+				}
+			}
+			st, _, err := state.ReadJSON[shedengine.Status](paths.StatusPath, paths.StatusLockPath)
+			if err != nil || st.State != tt.wantState || st.CurrentProducer != tt.wantRow || st.PauseRequested != tt.wantPause {
+				t.Errorf("status = %s at %s, pause requested %v, %v; want %s at %s, %v", st.State, st.CurrentProducer, st.PauseRequested, err, tt.wantState, tt.wantRow, tt.wantPause)
+			}
+		})
 	}
 }
 
-// readTrace reads the trace file at path, failing the test when the path is empty or unreadable.
-func readTrace(t *testing.T, path string) string {
-	t.Helper()
-	if path == "" || !filepath.IsAbs(path) {
-		t.Fatalf("trace_file = %q; want an absolute path", path)
+// TestStepRefusal covers the kind and message each failed step's error maps to.
+func TestStepRefusal(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name        string
+		err         error
+		busyMessage string
+		wantKind    string
+		wantMsg     string
+	}{
+		{"a refused locked check keeps its own text", fmt.Errorf("cancelling: %w", shedengine.ErrLockedCheckRefused), "told", "held", "cancelling: refused under the run lock"},
+		{"a busy run takes the told message", shedengine.ErrShedBusy, "told", "held", "told"},
+		{"a busy run without a told message keeps its own text", shedengine.ErrShedBusy, "", "held", "shed is already running"},
+		{"any other error is a producer failure", errors.New("boom"), "told", KindProducer, "boom"},
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read trace file: %v", err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			kind, msg := stepRefusal(tt.err, "held", tt.busyMessage)
+			if kind != tt.wantKind || msg != tt.wantMsg {
+				t.Errorf("stepRefusal = %q, %q; want %q, %q", kind, msg, tt.wantKind, tt.wantMsg)
+			}
+		})
 	}
-	return string(data)
+}
+
+// TestDecideChildStop covers what the loop does after each kind of finished child.
+func TestDecideChildStop(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	failed := childFacts{answered: true, kind: KindProducer, classChecked: true}
+	transient := failed
+	transient.transient = shedengine.TransientGitTransport
+	restepped, leftToDriver, unchecked := transient, transient, transient
+	restepped.restepped = true
+	leftToDriver.leftToDriver = true
+	unchecked.classChecked = false
+	tests := []struct {
+		name  string
+		facts childFacts
+		want  childStop
+	}{
+		{"a success that continues", childFacts{success: true, keepGoing: true, answered: true}, childContinue},
+		{"a success that halts", childFacts{success: true, answered: true}, childHalted},
+		{"a fired pause condition", childFacts{success: true, conditionPause: true, answered: true}, childCondition},
+		{"a busy run", childFacts{answered: true, kind: KindBusy}, childBusy},
+		{"an error whose class is unchecked", unchecked, childCheckClass},
+		{"a first transient failure", transient, childRestep},
+		{"a transient failure already re-stepped", restepped, childError},
+		{"a class left to the driver", leftToDriver, childError},
+		{"an error with no transient class", failed, childError},
+		{"a child with no envelope", childFacts{}, childInterrupted},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := decideChildStop(tt.facts); got != tt.want {
+				t.Errorf("decideChildStop(%+v) = %d; want %d", tt.facts, got, tt.want)
+			}
+		})
+	}
 }

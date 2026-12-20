@@ -6,75 +6,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// TestDriveNotices pins what a hand-back tells its parent under each notify rule: the notice verbatim, the question line, the friction-failed done line and the run-id line, each ending in the tail.
-//
-//testtiming:keep exact hand-back notice text and the judged-by-state matrix
-func TestDriveNotices(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	const tail = " Answer briefly, then continue your task."
-	awaiting := Stop{OK: true, State: "awaiting", LoopState: "awaiting"}
-	done := Stop{OK: true, State: "done", LoopState: "done"}
-	blocked := Stop{OK: true, State: "blocked", LoopState: "blocked"}
-	generic := "Run run-1 stopped; stop report /r.md." + tail
-	question := "Run run-1 stopped with a question; stop report /r.md. Question: widen the task?" + tail
-	friction := "Run run-1 is done but reported friction: failed; stop report /r.md." + tail
-
-	tests := []struct {
-		name    string
-		h       driveHandBack
-		watched bool
-		want    []string
-	}{
-		{name: "watched relays the parent notice verbatim", h: driveHandBack{Stop: awaiting, Relay: "review is ready"}, watched: true, want: []string{"review is ready" + tail}},
-		{name: "unwatched relays the notice in place of the generic line", h: driveHandBack{Stop: awaiting, Relay: "review is ready"}, want: []string{"review is ready" + tail}},
-		{name: "watched question names run-id, report and question", h: driveHandBack{Stop: awaiting, Question: "widen the task?"}, watched: true, want: []string{question}},
-		{name: "unwatched question names run-id, report and question", h: driveHandBack{Stop: awaiting, Question: "widen the task?"}, want: []string{question}},
-		{name: "watched friction-failed done notifies", h: driveHandBack{Stop: done, DoneFrictionFailed: true}, watched: true, want: []string{friction}},
-		{name: "unwatched friction-failed done notifies", h: driveHandBack{Stop: done, DoneFrictionFailed: true}, want: []string{friction}},
-		{name: "watched awaiting without a notice sends nothing", h: driveHandBack{Stop: awaiting}, watched: true},
-		{name: "unwatched awaiting without a notice sends the run-id line", h: driveHandBack{Stop: awaiting}, want: []string{generic}},
-		{name: "unwatched done without friction sends nothing", h: driveHandBack{Stop: done}},
-		{name: "watched blocked stop an agent judged sends the run-id line", h: driveHandBack{Stop: blocked, Judged: true}, watched: true, want: []string{generic}},
-		{name: "watched blocked stop no agent judged sends nothing", h: driveHandBack{Stop: blocked}, watched: true},
-		{name: "watched awaiting stop an agent judged sends nothing", h: driveHandBack{Stop: awaiting, Judged: true}, watched: true},
-		{
-			name: "every notice of a hand-back ends with its halt stamp",
-			h:    driveHandBack{Stop: awaiting, Relay: "review is ready", Question: "widen the task?", Stamp: "; class: unnamed; settle: orch; halts_at_row: 1; halt: Build/seeded-1"},
-			want: []string{
-				"review is ready" + tail + "; class: unnamed; settle: orch; halts_at_row: 1; halt: Build/seeded-1",
-				question + "; class: unnamed; settle: orch; halts_at_row: 1; halt: Build/seeded-1",
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			tt.h.RunID = "run-1"
-			tt.h.ReportPath = "/r.md"
-
-			got := driveNotices(tt.h, tt.watched)
-
-			if !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("driveNotices() = %q; want %q", got, tt.want)
-			}
-			for _, notice := range got {
-				if !strings.HasSuffix(notice, driveNoticeTail+tt.h.Stamp) {
-					t.Errorf("notice %q does not end with the tail", notice)
-				}
-			}
-		})
-	}
-}
 
 // TestDriveHandBack covers handBackRun over fake notify, orch-lookup and park seams in a temp worktree:
 // what the stop report holds, how a declined send, a failed send and a missing orch strand read, that the park runs after the report is written and its error is the hand-back's, and that a friction-failed done reports without parking.

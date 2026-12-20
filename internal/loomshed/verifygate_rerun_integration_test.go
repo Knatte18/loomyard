@@ -27,11 +27,7 @@ import (
 func TestVerifyGate_DarnFormRunsTheFailedTestsAloneFirst(t *testing.T) {
 	tiergate.Require(t, 1)
 
-	worktree, verifyDir, bin := t.TempDir(), t.TempDir(), t.TempDir()
-	gitkit.Git(t, worktree, "init", "-b", "main")
-	gitkit.Git(t, worktree, "config", "user.email", "test@test.com")
-	gitkit.Git(t, worktree, "config", "user.name", "Test")
-	gitkit.CommitFile(t, worktree, "a.txt", "a\n", "init")
+	worktree, verifyDir, bin := newScratchRepo(t), t.TempDir(), t.TempDir()
 	base := gitkit.Git(t, worktree, "rev-parse", "HEAD")
 
 	write := func(t *testing.T, path, content string) {

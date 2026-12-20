@@ -46,7 +46,8 @@ func helperSpec(dir, executable string) *Spec {
 	}
 }
 
-// runHelperRole runs this binary as one of the processes of TestLoopIntegration_ChildTreeDiesWithLoop and reports whether it was started as one.
+// runHelperRole runs this binary as one of the helper processes of a process-tree test.
+// It reports whether the binary was started as one.
 // A command line carrying the keeper flag is the keeper and one carrying the detached flag is the loop;
 // `step` alone is a step child, and anything else is the waiter.
 func runHelperRole() (int, bool) {

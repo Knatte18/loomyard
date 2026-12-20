@@ -36,7 +36,11 @@ func implementerGuard(this weaverengine.Implementer, active weaverengine.ActiveD
 	if err != nil {
 		return err.Error(), true, nil
 	}
-	if implementer == this || state == nil || len(state.Batches) == 0 {
+	begunBatches := 0
+	if state != nil {
+		begunBatches = len(state.Batches)
+	}
+	if !implementerBlocks(this, implementer, begunBatches) {
 		return "", false, nil
 	}
 

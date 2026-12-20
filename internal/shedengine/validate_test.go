@@ -21,19 +21,6 @@ func (stubProducer) Call(ctx context.Context) (Outcome, OutputPointer, error) {
 	return Done, OutputPointer{}, nil
 }
 
-func validShed() *Shed {
-	return &Shed{
-		Producers: []ProducerDef{
-			{Name: "Preflight", Producer: stubProducer{}},
-			{Name: "Plan-Write", Producer: stubProducer{}},
-		},
-		StatusPath:     "/tmp/status.json",
-		LockPath:       "/tmp/run.lock",
-		StatusLockPath: "/tmp/status.json.lock",
-		MaxBounces:     3,
-	}
-}
-
 func TestShed_Validate(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {

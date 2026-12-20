@@ -197,14 +197,6 @@ func TestDependencyAwaitEntry_PlanGate(t *testing.T) {
 	})
 }
 
-// dependencyAwaitTestEnv returns a filled Env with a landing env.
-func dependencyAwaitTestEnv(t *testing.T) Env {
-	t.Helper()
-	env := newTestEnv(t)
-	env.Landing = validLandingDeps(t)
-	return env
-}
-
 // TestDependencyAwaitEntry covers the refusal of an unknown and of a missing phase.
 func TestDependencyAwaitEntry(t *testing.T) {
 	tiergate.Require(t, 0)

@@ -321,24 +321,21 @@ func loopLogMark(loopID, text string) string {
 // A log with no starting mark for the loop yields the first clause alone, since its lines cannot be told from other loops' lines.
 func loopExitEvidence(loop LoopSpec, loopID, bootID string) string {
 	marks, output, started := loopLogLinesOf(loop.LogPath, loopID)
-	reconciledPrefix := loopLogMarkPrefix + loopID + " " + reconciledStepsMarkText
-	var informational []string
-	exitRecorded := false
-	for _, mark := range marks {
-		if strings.HasPrefix(mark, reconciledPrefix) {
-			informational = append(informational, mark)
-		} else {
-			exitRecorded = true
-		}
+	facts := exitFacts{marks: marks, reconciledPrefix: loopLogMarkPrefix + loopID + " " + reconciledStepsMarkText, started: started, recordedBootID: bootID}
+	kind, informational := decideExitEvidence(facts)
+	if kind == exitReadBootID {
+		facts.bootRead = true
+		facts.currentBootID, facts.bootKnown = currentBootID(loop)
+		kind, informational = decideExitEvidence(facts)
 	}
 	var evidence string
-	switch {
+	switch kind {
 	case exitRecorded:
 		evidence = "; loop exit: " + strings.Join(marks, " | ")
-	case !started:
+	case exitNoStartMark:
 		evidence = "; loop exit: not recorded, since the loop log holds no start mark of loop " + loopID
 	default:
-		evidence = "; loop exit: not recorded, since no process marked the loop's exit" + unmarkedExitCause(loop, bootID)
+		evidence = "; loop exit: not recorded, since no process marked the loop's exit" + unmarkedExitCause(kind)
 		if len(informational) > 0 {
 			evidence += "; loop marks: " + strings.Join(informational, " | ")
 		}
@@ -351,16 +348,14 @@ func loopExitEvidence(loop LoopSpec, loopID, bootID string) string {
 
 // unmarkedExitCause returns the clause naming what ended a loop whose exit no process marked.
 // No process can mark a stop of the machine, nor a kill of the loop and any keeper of it by a signal no process catches.
-// recordedBootID is the id of the boot the loop started in.
-// A machine whose boot id now differs from it has booted since, which names the stop.
-// One whose id equals it has not, which names the kill.
-// Either id unknown, the recorded one as the empty string, names both.
+// A machine that has booted since the loop started names the stop, and one that has not names the kill.
+// Any other kind names both.
 // The causes are stated as likely, since a kill followed by a boot cannot be told from a boot that killed the loop.
-func unmarkedExitCause(loop LoopSpec, recordedBootID string) string {
-	if current, known := currentBootID(loop); known && recordedBootID != "" {
-		if current != recordedBootID {
-			return ", and the machine has booted since the loop started, so a stop of the machine likely ended it"
-		}
+func unmarkedExitCause(kind exitEvidenceKind) string {
+	switch kind {
+	case exitBootedSince:
+		return ", and the machine has booted since the loop started, so a stop of the machine likely ended it"
+	case exitNotBootedSince:
 		return ", and the machine has not booted since the loop started, so a kill of the loop and any keeper of it that no process can catch likely ended it, as by SIGKILL or the out-of-memory killer"
 	}
 	return ", as after a kill of the loop and any keeper of it that no process can catch or a stop of the machine"

@@ -41,27 +41,13 @@ var citationFixtureFiles = map[string]string{
 // newCitationRepo returns a git repository holding files, all committed.
 func newCitationRepo(t *testing.T, files map[string]string) string {
 	t.Helper()
-	root := t.TempDir()
-	gitkit.Git(t, root, "init", "-b", "main")
-	gitkit.Git(t, root, "config", "user.email", "test@test.com")
-	gitkit.Git(t, root, "config", "user.name", "Test")
-	writeCitationFiles(t, root, files)
+	root := newScratchRepo(t)
+	for rel, content := range files {
+		writeTestFile(t, filepath.Join(root, filepath.FromSlash(rel)), content)
+	}
 	gitkit.Git(t, root, "add", "-A")
 	gitkit.Git(t, root, "commit", "-m", "citation fixture")
 	return root
-}
-
-func writeCitationFiles(t *testing.T, root string, files map[string]string) {
-	t.Helper()
-	for rel, content := range files {
-		full := filepath.Join(root, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatalf("MkdirAll(%q) = %v", full, err)
-		}
-		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
-			t.Fatalf("WriteFile(%q) = %v", full, err)
-		}
-	}
 }
 
 // citingRecord returns a valid decision record with body as its Decisions text.

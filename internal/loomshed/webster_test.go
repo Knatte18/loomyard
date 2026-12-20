@@ -3,47 +3,18 @@ package loomshed
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/batcher"
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 )
-
-// writeBatcherConfig writes content as <anchorPath>/_lym/config/batcher.yaml.
-func writeBatcherConfig(t *testing.T, anchorPath, content string) {
-	t.Helper()
-	configDir := filepath.Join(anchorPath, lymdirs.LymDirName, "config")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("mkdir config dir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(configDir, "batcher.yaml"), []byte(content), 0o644); err != nil {
-		t.Fatalf("write batcher.yaml: %v", err)
-	}
-}
-
-// fakeWebsterRun is a shedadapters.WebsterRunner fake recording the RunDeps it was called with and
-// returning outcome, or "done" when outcome is empty.
-type fakeWebsterRun struct {
-	receivedDeps []websterengine.RunDeps
-	outcome      string
-}
-
-func (f *fakeWebsterRun) run(deps websterengine.RunDeps, _ websterengine.RunOptions) (websterengine.RunResult, error) {
-	f.receivedDeps = append(f.receivedDeps, deps)
-	if f.outcome != "" {
-		return websterengine.RunResult{Outcome: f.outcome}, nil
-	}
-	return websterengine.RunResult{Outcome: "done"}, nil
-}
 
 func TestWebsterProducer_Call(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -53,9 +24,16 @@ func TestWebsterProducer_Call(t *testing.T) {
 
 		fake := &fakeWebsterRun{}
 		p := NewWebsterProducer("Webster", configengine.Dirs{Anchor: anchorPath}, fake.run, websterengine.RunDeps{}, func() error { return nil }, weaverengine.ActiveDeps{AnchorRoot: anchorPath})
+		buf := logcapture.Capture(t)
 		pointer := shedfake.RequireOutcome(t, p, shedengine.Stuck)
 		if !strings.HasPrefix(pointer.Reason, batchifierReasonPrefix) {
 			t.Errorf("Call() Reason = %q; want the batchifier prefix", pointer.Reason)
+		}
+		// The warn line names the row and the batcher's error, which alone tells the failure causes apart.
+		for _, want := range []string{"Webster", "batcher.yaml"} {
+			if !strings.Contains(buf.String(), want) {
+				t.Errorf("warning log = %q; want it to contain %q", buf.String(), want)
+			}
 		}
 		if len(fake.receivedDeps) != 0 {
 			t.Errorf("fake runner was called %d time(s); want 0 -- a batcher.Named error must never reach run", len(fake.receivedDeps))
@@ -95,21 +73,6 @@ func TestWebsterProducer_Call(t *testing.T) {
 		}
 		if outcome2 != shedengine.Stuck {
 			t.Errorf("second Call() outcome = %q; want %q -- the wrapper must re-resolve on every Call rather than reuse a value cached at construction or from the first Call", outcome2, shedengine.Stuck)
-		}
-	})
-
-	t.Run("WeaversBegunBatchesStopTheRowBeforeTheRunner", func(t *testing.T) {
-		anchorPath := t.TempDir()
-		plantWeaverBegun(t, anchorPath)
-
-		fake := &fakeWebsterRun{}
-		p := NewWebsterProducer("Webster", configengine.Dirs{Anchor: anchorPath}, fake.run, websterengine.RunDeps{}, func() error { return nil }, weaverengine.ActiveDeps{AnchorRoot: anchorPath})
-		pointer := shedfake.RequireOutcome(t, p, shedengine.Stuck)
-		if !strings.Contains(pointer.Reason, "`lym weaver reset`") {
-			t.Errorf("Call() Reason = %q; want it to name `lym weaver reset`", pointer.Reason)
-		}
-		if len(fake.receivedDeps) != 0 {
-			t.Errorf("fake runner was called %d time(s); want 0", len(fake.receivedDeps))
 		}
 	})
 

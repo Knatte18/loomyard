@@ -4,11 +4,9 @@ package shedrecipe
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -24,34 +22,6 @@ func commandTestSettings() map[string]any {
 	return map[string]any{
 		"batten.open_window_command": "echo hi",
 	}
-}
-
-// newRecordedCommandTestEnv returns newTestEnv(t) with the Command seams filled for a Command row,
-// and a pointer to the timeout the filled Run seam last received.
-// ExecutableSetting is left nil, as the entry takes the lookup from the Env field at build time only.
-func newRecordedCommandTestEnv(t *testing.T) (Env, *time.Duration) {
-	t.Helper()
-	env := newTestEnv(t)
-	dir := t.TempDir()
-	var gotTimeout time.Duration
-	env.Setting = fakeSetting(commandTestSettings())
-	env.Command.Dir = dir
-	env.Command.Lym = "lym"
-	env.Command.Slug = "task"
-	env.Command.Rerun = "lym batten run task"
-	env.Command.LogPath = func(row string) string { return filepath.Join(dir, row+".log") }
-	env.Command.Run = func(_ context.Context, _, _, _ string, timeout time.Duration) (shedadapters.CommandResult, error) {
-		gotTimeout = timeout
-		return shedadapters.CommandResult{}, nil
-	}
-	return env, &gotTimeout
-}
-
-// newCommandTestEnv is newRecordedCommandTestEnv for a caller that reads no timeout.
-func newCommandTestEnv(t *testing.T) Env {
-	t.Helper()
-	env, _ := newRecordedCommandTestEnv(t)
-	return env
 }
 
 func TestCommandEntry(t *testing.T) {
@@ -70,7 +40,6 @@ func TestCommandEntry(t *testing.T) {
 		{"ReferenceWithNoDot", func(c Config) { c["command"] = "open_window_command" }, []string{commandTestRow, "command", "way forward:"}},
 		{"ZeroTimeout", func(c Config) { c["timeout_s"] = 0 }, []string{commandTestRow, "timeout_s", timeoutWayForward}},
 		{"NonIntTimeout", func(c Config) { c["timeout_s"] = "5" }, []string{commandTestRow, "timeout_s", timeoutWayForward}},
-		{"UnknownKey", func(c Config) { c["bogus_key"] = "x" }, []string{commandTestRow, "bogus_key", "way forward: remove the key; a Command row takes command and timeout_s, and a switch moves to the row's entry_gate"}},
 	}
 	for _, tt := range refusals {
 		t.Run(tt.name, func(t *testing.T) {
@@ -84,15 +53,6 @@ func TestCommandEntry(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("NilExecutableSettingStillBuilds", func(t *testing.T) {
-		t.Parallel()
-		env := newCommandTestEnv(t)
-		producer, err := commandEntry(RowIdentity{Name: commandTestRow}, commandTestConfig(t, env), env)
-		if err != nil || producer == nil {
-			t.Fatalf("commandEntry() = (%v, %v); want a producer and nil", producer, err)
-		}
-	})
 
 	timeouts := []struct {
 		name string

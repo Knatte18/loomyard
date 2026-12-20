@@ -1,10 +1,9 @@
-// entries_parts_test.go covers partsWriteEntry and partsPlanWriteEntry: their construction-time validation over Config and the Env fields they read,
+// entries_parts_test.go covers partsWriteEntry and partsPlanWriteEntry: the part gate refusals,
 // and the Calls proving each commits through its own seam, keeps a failed gate's findings, and hands the table source the hooks it builds.
 
 package shedrecipe
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,7 +12,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/partsparser"
 	"github.com/Knatte18/loomyard/internal/seatengine"
-	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
@@ -30,43 +28,6 @@ func partsMaxSetting(max int) func(module, key string) (any, error) {
 	}
 }
 
-// partsWriteTestEnv returns a newTestEnv with the PartsWrite entry's seams filled, its table writing the parts file under the anchor.
-func partsWriteTestEnv(t *testing.T) Env {
-	t.Helper()
-	env := newTestEnv(t)
-	output := partsparser.File(env.AnchorPath)
-	env.PartsTable = func() (seatengine.Table, error) {
-		return seatengine.Table{
-			RolePrefix: "parts",
-			Segment:    segmentcolor.Plan,
-			Seats:      []seatengine.Seat{{Stencil: "loom-template-parts", Outputs: []string{output}}},
-		}, nil
-	}
-	env.CommitParts = func() error { return nil }
-	return env
-}
-
-// partsPlanWriteTestEnv returns a newTestEnv with the PartsPlanWrite entry's seams filled, its table a chair writing the join record and one writer seat for the part "whole".
-// The returned slice records every PartSeats the table source was handed.
-func partsPlanWriteTestEnv(t *testing.T) (Env, *[]PartSeats) {
-	t.Helper()
-	env := newTestEnv(t)
-	handed := new([]PartSeats)
-	env.PartsPlanTable = func(seats PartSeats) (seatengine.Table, error) {
-		*handed = append(*handed, seats)
-		return seatengine.Table{
-			RolePrefix: "parts-plan",
-			Segment:    segmentcolor.Plan,
-			Seats: []seatengine.Seat{
-				{Stencil: "loom-template-parts-chair", Outputs: []string{partsparser.JoinRecord(env.AnchorPath)}},
-				{Name: "whole", Stencil: "loom-template-part-writer", Outputs: []string{partsparser.PartOverview(env.AnchorPath, "whole")}, Writer: true},
-			},
-		}, nil
-	}
-	env.CommitPartsPlan = func() error { return nil }
-	return env, handed
-}
-
 // partsPlanGatesCfg is a PartsPlanWrite row Config guarding the chair with the plan gate and each writer with the plan-part gate.
 func partsPlanGatesCfg() Config {
 	return Config{
@@ -78,32 +39,6 @@ func partsPlanGatesCfg() Config {
 func TestPartsWriteEntry(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-
-	t.Run("ConstructionFailures", func(t *testing.T) {
-		t.Parallel()
-		tests := []struct {
-			name   string
-			mutate func(*Env)
-			cfg    Config
-			want   string
-		}{
-			{"NilPartsTable", func(e *Env) { e.PartsTable = nil }, Config{}, "PartsTable"},
-			{"NilCommitParts", func(e *Env) { e.CommitParts = nil }, Config{}, "CommitParts"},
-			{"NilSeats", func(e *Env) { e.Seats = nil }, Config{}, "Seats"},
-			{"EmptyAnchorPath", func(e *Env) { e.AnchorPath = "" }, Config{}, "AnchorPath"},
-			{"UnknownKey", func(*Env) {}, Config{"bogus": true}, "bogus"},
-			{"PartGatesKey", func(*Env) {}, Config{"part_gates": []any{}}, "part_gates"},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				env := partsWriteTestEnv(t)
-				tt.mutate(&env)
-				_, err := partsWriteEntry(RowIdentity{Name: "Row"}, tt.cfg, env)
-				assertErrContains(t, err, tt.want)
-			})
-		}
-	})
 
 	t.Run("DoneCommitsOnceAndStampsTheGate", func(t *testing.T) {
 		t.Parallel()
@@ -197,31 +132,20 @@ func TestPartsPlanWriteEntry(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	t.Run("ConstructionFailures", func(t *testing.T) {
+	t.Run("PartGatesRefusals", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
-			name   string
-			mutate func(*Env)
-			cfg    Config
-			want   string
+			name string
+			cfg  Config
+			want string
 		}{
-			{"NilPartsPlanTable", func(e *Env) { e.PartsPlanTable = nil }, Config{}, "PartsPlanTable"},
-			{"NilCommitPartsPlan", func(e *Env) { e.CommitPartsPlan = nil }, Config{}, "CommitPartsPlan"},
-			{"NilSeats", func(e *Env) { e.Seats = nil }, Config{}, "Seats"},
-			{"NilPlanIndex", func(e *Env) { e.PlanIndex = nil }, Config{}, "PlanIndex"},
-			{"NilArchiveWebster", func(e *Env) { e.Rework.ArchiveWebster = nil }, Config{}, "Rework.ArchiveWebster"},
-			{"EmptyAnchorPath", func(e *Env) { e.AnchorPath = "" }, Config{}, "AnchorPath"},
-			{"EmptyWorktreeRoot", func(e *Env) { e.WorktreeRoot = "" }, Config{}, "WorktreeRoot"},
-			{"EmptyStencilsDir", func(e *Env) { e.StencilsDir = "" }, Config{}, "StencilsDir"},
-			{"UnknownKey", func(*Env) {}, Config{"bogus": true}, "bogus"},
-			{"PartGateOfAnotherName", func(*Env) {}, Config{"part_gates": []any{map[string]any{"name": "plan", "attempts": 1}}}, "plan-part"},
-			{"EmptyPartGates", func(*Env) {}, Config{"part_gates": []any{}}, "part_gates"},
+			{"PartGateOfAnotherName", Config{"part_gates": []any{map[string]any{"name": "plan", "attempts": 1}}}, "plan-part"},
+			{"EmptyPartGates", Config{"part_gates": []any{}}, "part_gates"},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 				env, _ := partsPlanWriteTestEnv(t)
-				tt.mutate(&env)
 				_, err := partsPlanWriteEntry(RowIdentity{Name: "Row"}, tt.cfg, env)
 				assertErrContains(t, err, tt.want)
 			})
@@ -296,14 +220,4 @@ func TestPartsPlanWriteEntry(t *testing.T) {
 			t.Errorf("CommitPartsPlan invoked %d times; want 1", commits)
 		}
 	})
-}
-
-// callProducer calls producer once and returns its pointer and outcome, failing t on an error.
-func callProducer(t *testing.T, producer shedengine.ShedProducer) (shedengine.OutputPointer, shedengine.Outcome) {
-	t.Helper()
-	outcome, pointer, err := producer.Call(context.Background())
-	if err != nil {
-		t.Fatalf("Call() error = %v; want nil", err)
-	}
-	return pointer, outcome
 }

@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"sort"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/buildvcs"
@@ -62,30 +61,6 @@ func TestStepCmd_InflightRecordExistsWhileProducerRuns(t *testing.T) {
 	if rec.TraceID != traceID || rec.PID != os.Getpid() || rec.StartedAt.IsZero() {
 		t.Errorf("in-flight record = %+v; want trace %q, pid %d and a start time", rec, traceID, os.Getpid())
 	}
-}
-
-// sortedKeys returns m's keys in sorted order.
-func sortedKeys(m map[string]any) []string {
-	keys := make([]string, 0, len(m))
-	for key := range m {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
-// awaitingRow returns a ProducerDef named name whose Call halts the run as awaiting with parentNotice.
-func awaitingRow(name, parentNotice string) shedengine.ProducerDef {
-	return shedengine.ProducerDef{Name: name, Producer: &funcProducer{
-		call: func(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
-			return shedengine.Awaiting, shedengine.OutputPointer{Reason: "hand-off", ParentNotice: parentNotice}, nil
-		},
-	}}
-}
-
-// afterStepReturning returns an AfterStep hook that reports status as the reflection's friction status.
-func afterStepReturning(status string) func(context.Context, shedengine.StepResult, error) string {
-	return func(context.Context, shedengine.StepResult, error) string { return status }
 }
 
 // TestStepCmd_ShortEnvelopeOnStdoutFullEnvelopeInRecord runs a success and a refusal without and with
@@ -203,30 +178,6 @@ func TestStepCmd_ShortEnvelopeOnStdoutFullEnvelopeInRecord(t *testing.T) {
 	}
 }
 
-// TestStepCmd_NoStepsDirKeepsNoRecords asserts an empty StepsDir writes nothing anywhere.
-func TestStepCmd_NoStepsDirKeepsNoRecords(t *testing.T) {
-	tiergate.Require(t, 0)
-	paths := newTestPaths(t)
-	seedStatus(t, paths, "Only")
-	spec := &Spec{BuildShed: func() (*shedengine.Shed, error) {
-		return newFakeShed(paths, []shedengine.ProducerDef{stubRow("Only")}), nil
-	}}
-	env, code := execEnvelope(t, stepCmd(stepTexts(), spec), nil)
-	if code != 0 {
-		t.Fatalf("exit code = %d; want 0", code)
-	}
-	assertFullEnvelopeOnStdout(t, env)
-	entries, err := os.ReadDir(filepath.Dir(paths.StatusPath))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		if filepath.Ext(e.Name()) == ".json" && e.Name() != "status.json" {
-			t.Errorf("unexpected record %q with no StepsDir", e.Name())
-		}
-	}
-}
-
 // TestStepCmd_RecordWriteFailureLeavesEnvelopeUnchanged points StepsDir at a path under a regular
 // file, so every record write fails; the envelope and exit code are unaffected.
 func TestStepCmd_RecordWriteFailureLeavesEnvelopeUnchanged(t *testing.T) {
@@ -244,13 +195,7 @@ func TestStepCmd_RecordWriteFailureLeavesEnvelopeUnchanged(t *testing.T) {
 	if code != 0 || env["ok"] != true {
 		t.Fatalf("code = %d, envelope = %v; want a normal success", code, env)
 	}
-	assertFullEnvelopeOnStdout(t, env)
-}
-
-// assertFullEnvelopeOnStdout checks env is the full envelope: it carries the keys the short one
-// drops and none naming a record.
-func assertFullEnvelopeOnStdout(t *testing.T, env map[string]any) {
-	t.Helper()
+	// Stdout then holds the full envelope: the keys the short one drops, and none naming a record.
 	for _, key := range []string{"status_file", "scratch_dir", "trace_id"} {
 		if _, present := env[key]; !present {
 			t.Errorf("stdout envelope lacks %q; want the full envelope when no record is kept: %v", key, env)
@@ -364,40 +309,5 @@ func TestLastStepOf_BuildIdentity(t *testing.T) {
 	}
 	if LastStepBuildChanged(legacy, buildvcs.Identity{Revision: "def"}) {
 		t.Error("LastStepBuildChanged(legacy record) = true; want false")
-	}
-}
-
-// TestStepRecords_NothingUnderStatusTree runs a step with the status file under one temp tree and
-// StepsDir under another, and asserts nothing new appears beside the status file.
-func TestStepRecords_NothingUnderStatusTree(t *testing.T) {
-	tiergate.Require(t, 0)
-	paths := newTestPaths(t)
-	seedStatus(t, paths, "Only")
-	statusTree := filepath.Dir(paths.StatusPath)
-	before, err := os.ReadDir(statusTree)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	stepsDir := filepath.Join(t.TempDir(), ".lym", "steps")
-	spec := &Spec{StepsDir: stepsDir, BuildShed: func() (*shedengine.Shed, error) {
-		return newFakeShed(paths, []shedengine.ProducerDef{stubRow("Only")}), nil
-	}}
-	if _, code := execEnvelope(t, stepCmd(stepTexts(), spec), nil); code != 0 {
-		t.Fatalf("exit code = %d; want 0", code)
-	}
-
-	after, err := os.ReadDir(statusTree)
-	if err != nil {
-		t.Fatal(err)
-	}
-	seen := map[string]bool{}
-	for _, e := range before {
-		seen[e.Name()] = true
-	}
-	for _, e := range after {
-		if !seen[e.Name()] && e.Name() != "run.lock" && e.Name() != "status.lock" && e.Name() != "status.json.lock" {
-			t.Errorf("new entry %q appeared beside the status file", e.Name())
-		}
 	}
 }

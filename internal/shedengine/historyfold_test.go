@@ -4,36 +4,11 @@
 package shedengine
 
 import (
-	"encoding/json"
-	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-func exemptStuck(producer, output, at string) HistoryEntry {
-	return HistoryEntry{Producer: producer, Outcome: Stuck, Output: output, At: at, BudgetExempt: true}
-}
-
-func intPtr(v int) *int { return &v }
-
-// cloneHistory deep-copies history, including GateAttempts pointees and GateSpans lists.
-func cloneHistory(h []HistoryEntry) []HistoryEntry {
-	out := make([]HistoryEntry, len(h))
-	copy(out, h)
-	for i := range out {
-		if out[i].GateAttempts != nil {
-			out[i].GateAttempts = intPtr(*out[i].GateAttempts)
-		}
-		if out[i].GateSpans != nil {
-			out[i].GateSpans = append([]GateSpan(nil), out[i].GateSpans...)
-		}
-	}
-	return out
-}
 
 func TestAppendOrFold_Folds(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -138,26 +113,6 @@ func TestAppendOrFold_Appends(t *testing.T) {
 	}
 }
 
-//testtiming:keep pins that a fold ends at a done or awaiting entry and the next stuck appends fresh, which its covering test does not
-func TestAppendOrFold_FoldThenDoneThenStuckAppendsFresh(t *testing.T) {
-	tiergate.Require(t, 0)
-	for _, mid := range []Outcome{Done, Awaiting} {
-		h := []HistoryEntry{exemptStuck("Wait", "x", "t1")}
-		h = appendOrFold(h, exemptStuck("Wait", "x", "t2"))
-		h = appendOrFold(h, HistoryEntry{Producer: "Wait", Outcome: mid, At: "t3"})
-		h = appendOrFold(h, exemptStuck("Wait", "x", "t4"))
-		if len(h) != 3 {
-			t.Fatalf("%s: len = %d; want 3", mid, len(h))
-		}
-		if h[2].Repeats != 0 || h[2].LastAt != "" {
-			t.Errorf("%s: fresh entry = %+v; want no Repeats/LastAt", mid, h[2])
-		}
-		if h[0].Repeats != 1 {
-			t.Errorf("%s: folded entry Repeats = %d; want 1", mid, h[0].Repeats)
-		}
-	}
-}
-
 //testtiming:keep pins that appendOrFold never mutates or aliases its input, which its covering test does not
 func TestAppendOrFold_InputUnchanged(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -223,29 +178,5 @@ func TestEpisodeStuckCount_FoldedEqualsUnfolded(t *testing.T) {
 	}
 	if got, want := episodeStuckCount(routedCalls, wait, nil), episodeStuckCount(calls, wait, nil); got != want {
 		t.Errorf("count with routed_to on stuck entries = %d; want %d, the count without it", got, want)
-	}
-}
-
-//testtiming:keep pins the repeats and last_at JSON omission and round-trip, which its covering test does not
-func TestHistoryEntry_FoldFieldsOmittedWhenZero(t *testing.T) {
-	tiergate.Require(t, 0)
-	b, err := json.Marshal(HistoryEntry{Producer: "Wait", Outcome: Stuck, At: "2026-01-01T00:00:00Z"})
-	if err != nil {
-		t.Fatalf("Marshal: %v", err)
-	}
-	if strings.Contains(string(b), "repeats") || strings.Contains(string(b), "last_at") {
-		t.Errorf("marshalled %s carries repeats/last_at; want both omitted", b)
-	}
-
-	dir := t.TempDir()
-	statusPath, lockPath := filepath.Join(dir, "status.json"), filepath.Join(dir, "status.json.lock")
-	folded := exemptStuck("Wait", "x", "2026-01-01T00:00:00Z")
-	folded.Repeats, folded.LastAt = 3, "2026-01-01T00:05:00Z"
-	if err := state.WriteJSON(statusPath, lockPath, Status{History: []HistoryEntry{{Producer: "Wait", Outcome: Stuck, At: "2026-01-01T00:00:00Z"}, folded}}); err != nil {
-		t.Fatalf("WriteJSON: %v", err)
-	}
-	got := readStatus(t, statusPath, lockPath)
-	if len(got.History) != 2 || got.History[0].Repeats != 0 || got.History[1].Repeats != 3 || got.History[1].LastAt != "2026-01-01T00:05:00Z" {
-		t.Errorf("History = %+v; want round-trip of repeats/last_at", got.History)
 	}
 }

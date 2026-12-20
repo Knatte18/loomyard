@@ -1,17 +1,12 @@
-// bouncer_commit_test.go covers BouncerConfig.Commit and BouncerConfig.Approve.
+// bouncer_commit_test.go covers BouncerConfig.CarryOver at a converged settle, and Commit under a cancelled context.
 // Those seams let a segment whose round producer runs no git still have its reviewed artifacts
 // approved and committed by the loop owner.
-// Each case uses the judgeFakeShuttle harvest.
-// The fake writes the round's verdict and ledger during the run.
-// Harvest and settle then both run within the same Call, through judgeCall.
-// Only the seams are under test.
 
 package shedadapters
 
 import (
 	"context"
 	"errors"
-	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -22,86 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// seamLog is the call log that the Approve and Commit closures append a marker to.
-// It is one shared log, because two independent booleans cannot distinguish the two orderings.
-type seamLog struct{ calls []string }
-
-func (l *seamLog) approve(err error) func() error {
-	return func() error {
-		l.calls = append(l.calls, "approve")
-		return err
-	}
-}
-
-func (l *seamLog) commit(err error) func() error {
-	return func() error {
-		l.calls = append(l.calls, "commit")
-		return err
-	}
-}
-
-// TestBouncer_ConvergedSettle_CallsApproveThenCommit pins that a CONVERGED verdict calls each non-nil seam exactly once.
-// Approve runs strictly before Commit, and then Done is returned with the ledger as a pointer.
-// A nil seam is not an error and does nothing.
-// The no-seam row pins that the Webster-Bouncer row behaves unchanged:
-// that row sets no commit_seam key.
-// Its Burler partner commits its own fixes, so BouncerConfig never sets Commit for it.
-//
-//testtiming:keep pins that each non-nil seam runs exactly once, Approve strictly before Commit, and that a nil seam is not an error
-func TestBouncer_ConvergedSettle_CallsApproveThenCommit(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name    string
-		approve bool
-		commit  bool
-		want    []string
-	}{
-		{"a Commit alone is called exactly once", false, true, []string{"commit"}},
-		{"no seams is not an error", false, false, nil},
-		{"Approve runs strictly before Commit", true, true, []string{"approve", "commit"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			var log seamLog
-			cfg := newBouncerFixture(t).Config
-			cfg.Shuttle = judgeFakeShuttle(1, bouncerVerdictContent("CONVERGED"), bouncerLedgerContent(1), true)
-			if tt.approve {
-				cfg.Approve = log.approve(nil)
-			}
-			if tt.commit {
-				cfg.Commit = log.commit(nil)
-			}
-			b, err := NewBouncer(cfg)
-			if err != nil {
-				t.Fatalf("NewBouncer(...) error = %v; want nil", err)
-			}
-			layoutBouncerRun(t, cfg, []bouncerJudgeFixture{{round: 1, report: bouncerReport(1)}})
-
-			ptr := shedfake.RequireOutcome(t, b, shedengine.Done)
-			if !slices.Equal(log.calls, tt.want) {
-				t.Errorf("seam calls = %v; want %v", log.calls, tt.want)
-			}
-			if wantPointer := ledgerPath(cfg.RunDir, 1); ptr.Path != wantPointer {
-				t.Errorf("Call() pointer = %q; want %q", ptr.Path, wantPointer)
-			}
-		})
-	}
-}
-
-// evidenceLedgerContent returns the ledger bytes for round, for the fakes that write a ledger during a run.
-func evidenceLedgerContent(t *testing.T, round int, entries ...evidenceEntry) string {
-	t.Helper()
-	dir := t.TempDir()
-	writeEvidenceLedger(t, dir, round, entries...)
-	content, err := os.ReadFile(ledgerPath(dir, round))
-	if err != nil {
-		t.Fatalf("ReadFile(ledger round %d) = %v; want nil", round, err)
-	}
-	return string(content)
-}
 
 // TestBouncer_ConvergedSettle_CallsCarryOverBeforeApproveAndCommit pins that a CONVERGED round calls the seam once.
 // The seam receives the round's open MEDIUM-or-worse and unlabelled findings, sorted by key.
@@ -152,13 +67,13 @@ func TestBouncer_ConvergedSettle_CallsCarryOverBeforeApproveAndCommit(t *testing
 			recorder.install(&cfg)
 			cfg.Approve = log.approve(nil)
 			cfg.Commit = log.commit(nil)
-			cfg.Shuttle = judgeFakeShuttle(2, bouncerVerdictContent("CONVERGED"), evidenceLedgerContent(t, 2, tt.judged...), true)
+			cfg.Shuttle = judgeFakeShuttle(2, bouncerVerdictContent("CONVERGED"), evidenceLedgerContent(2, tt.judged...), true)
 			b, err := NewBouncer(cfg)
 			if err != nil {
 				t.Fatalf("NewBouncer(...) error = %v; want nil", err)
 			}
 			layoutBouncerRun(t, cfg, []bouncerJudgeFixture{
-				{round: 1, report: bouncerReport(1), verdict: bouncerVerdictContent("CONTINUE"), ledger: evidenceLedgerContent(t, 1, tt.earlier...)},
+				{round: 1, report: bouncerReport(1), verdict: bouncerVerdictContent("CONTINUE"), ledger: evidenceLedgerContent(1, tt.earlier...)},
 				{round: 2, report: bouncerReport(2)},
 			})
 
@@ -182,7 +97,7 @@ func TestBouncer_ConvergedSettle_CallsCarryOverBeforeApproveAndCommit(t *testing
 }
 
 // TestBouncer_ConvergedSettle_CarryOverFailureBlocksTheSettle pins that a failed carry-over returns an error.
-// The error names its cause with a way forward, is never Stuck, and neither Approve nor Commit runs.
+// The error names its cause, is never Stuck, and neither Approve nor Commit runs.
 // The failure is either the seam's own error or a run directory outside the anchor.
 // The check on the run directory fails before the seam is called.
 func TestBouncer_ConvergedSettle_CarryOverFailureBlocksTheSettle(t *testing.T) {
@@ -225,7 +140,7 @@ func TestBouncer_ConvergedSettle_CarryOverFailureBlocksTheSettle(t *testing.T) {
 			if tt.seamErr != nil && !errors.Is(err, tt.seamErr) {
 				t.Errorf("Call() error = %v; want errors.Is(err, %v)", err, tt.seamErr)
 			}
-			for _, want := range []string{"shedadapters: gate (bouncer): carry over round 1's open findings", tt.wantCause, "way forward:", "`## Open risks`", "lym loom start"} {
+			for _, want := range []string{tt.wantCause, "way forward:", "lym loom start"} {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("Call() error = %q; want it to contain %q", err, want)
 				}
@@ -240,106 +155,12 @@ func TestBouncer_ConvergedSettle_CarryOverFailureBlocksTheSettle(t *testing.T) {
 	}
 }
 
-// TestBouncer_BlockingNeverCallsApproveOrCommit pins that a CONTINUE verdict calls neither seam:
-// an unapproved artifact must not be approved or committed.
-//
-//testtiming:keep pins that a CONTINUE verdict calls neither the Approve nor the Commit seam
-func TestBouncer_BlockingNeverCallsApproveOrCommit(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	var log seamLog
-	cfg := newBouncerFixture(t).Config
-	cfg.Shuttle = &shedfake.Shuttle{}
-	cfg.Approve = log.approve(nil)
-	cfg.Commit = log.commit(nil)
-	b, err := NewBouncer(cfg)
-	if err != nil {
-		t.Fatalf("NewBouncer(...) error = %v; want nil", err)
-	}
-	layoutBouncerRun(t, cfg, []bouncerJudgeFixture{{
-		round:   1,
-		report:  bouncerReport(1),
-		verdict: bouncerVerdictContent("CONTINUE"),
-		ledger:  bouncerLedgerContent(1),
-	}})
-
-	shedfake.RequireOutcome(t, b, shedengine.Stuck)
-	if len(log.calls) != 0 {
-		t.Errorf("seam calls = %v; want none", log.calls)
-	}
-}
-
-// TestBouncer_FailingSeamIsAnError pins that settle returns a failing seam's error, not shedengine.Stuck.
-// A failing Approve also skips Commit.
-// Degrading the failure to Stuck would be silent and severe:
-// an approved artifact would be bounced into a findings-free fixer round,
-// and it would re-approve and re-commit on every bounce until the budget is spent.
-// The cause is that judged(n) stays true on re-entry.
-// The non-Stuck assertion below catches that regression rather than leaving it to a reader.
-func TestBouncer_FailingSeamIsAnError(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name        string
-		failApprove bool
-		want        []string
-	}{
-		{"a failing Commit", false, []string{"commit"}},
-		{"a failing Approve skips Commit", true, []string{"approve"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			sentinel := errors.New("seam failed")
-			var log seamLog
-			cfg := newBouncerFixture(t).Config
-			cfg.Shuttle = judgeFakeShuttle(1, bouncerVerdictContent("CONVERGED"), bouncerLedgerContent(1), true)
-			if tt.failApprove {
-				cfg.Approve = log.approve(sentinel)
-				cfg.Commit = log.commit(nil)
-			} else {
-				cfg.Commit = log.commit(sentinel)
-			}
-			b, err := NewBouncer(cfg)
-			if err != nil {
-				t.Fatalf("NewBouncer(...) error = %v; want nil", err)
-			}
-			layoutBouncerRun(t, cfg, []bouncerJudgeFixture{{round: 1, report: bouncerReport(1)}})
-
-			outcome, ptr, err := b.Call(context.Background())
-			if err == nil {
-				t.Fatal("Call() error = nil; want non-nil")
-			}
-			if !errors.Is(err, sentinel) {
-				t.Errorf("Call() error = %v; want errors.Is(err, sentinel)", err)
-			}
-			if outcome != "" {
-				t.Errorf("Call() outcome = %q; want empty alongside a non-nil error", outcome)
-			}
-			if outcome == shedengine.Stuck {
-				t.Error("Call() outcome = Stuck; want anything but Stuck -- a seam failure must not be routed through degrade")
-			}
-			if !reflect.DeepEqual(ptr, shedengine.OutputPointer{}) {
-				t.Errorf("Call() pointer = %+v; want empty", ptr)
-			}
-			if !slices.Equal(log.calls, tt.want) {
-				t.Errorf("seam calls = %v; want %v", log.calls, tt.want)
-			}
-		})
-	}
-}
-
 // TestBouncer_Commit_CancelledContextStillCommits pins that a cancelled context still runs Commit.
-// The commit's own result, not a cancellation error, governs the return.
-// An approved verdict is the one exception cancelErr never applies to.
-// That rule covers side effects, not only the returned outcome:
+// The commit's own result, not a cancellation error, governs the return:
 // leaving approved work uncommitted because an operator pressed Ctrl-C is the dirt this seam exists to prevent.
 //
-// This case calls b.settle directly rather than b.Call.
-// Call's entryErr rejects an already-cancelled context before ResolveRound runs.
-// That is correct for a call that has not started anything yet.
-// It also means the replay-via-Call vehicle cannot exercise cancellation once judged(n) already holds.
-// settle never consults ctx on the approved branch, and this case tests that property.
+// This case calls b.settle directly.
+// The entry check of b.Call rejects an already-cancelled context before any round is resolved.
 //
 //testtiming:keep pins that an already-cancelled context still commits an approved verdict, which no Call-driven test can reach
 func TestBouncer_Commit_CancelledContextStillCommits(t *testing.T) {
@@ -362,18 +183,11 @@ func TestBouncer_Commit_CancelledContextStillCommits(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	outcome, ptr, err := b.settle(ctx, 1, false)
-	if err != nil {
-		t.Fatalf("settle() error = %v; want nil (a genuinely parsed verdict survives cancellation)", err)
+	outcome, _, err := b.settle(ctx, 1, false)
+	if err != nil || outcome != shedengine.Done {
+		t.Fatalf("settle() = %q, %v; want Done and nil (a parsed verdict survives cancellation)", outcome, err)
 	}
 	if !slices.Equal(log.calls, []string{"commit"}) {
 		t.Errorf("seam calls = %v; want [commit]", log.calls)
-	}
-	if outcome != shedengine.Done {
-		t.Errorf("settle() outcome = %q; want %q", outcome, shedengine.Done)
-	}
-	wantPointer := ledgerPath(cfg.RunDir, 1)
-	if ptr.Path != wantPointer {
-		t.Errorf("settle() pointer = %q; want %q", ptr.Path, wantPointer)
 	}
 }

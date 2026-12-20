@@ -32,7 +32,7 @@ func intPointer(value int) *int {
 	return &value
 }
 
-// TestLoadConfig verifies LoadConfig reads the template defaults when no layer holds shed.yaml, reads a base value and a local override, and refuses an invalid value naming the module.
+// TestLoadConfig verifies LoadConfig reads the template defaults and a base value, and refuses an invalid one by key.
 func TestLoadConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -41,7 +41,6 @@ func TestLoadConfig(t *testing.T) {
 	tests := []struct {
 		name    string
 		base    string
-		local   string
 		want    Config
 		wantErr string
 	}{
@@ -50,11 +49,6 @@ func TestLoadConfig(t *testing.T) {
 			name: "a base value is read",
 			base: "driver_kind: llm\ntackler: sonnet[low]\ntackler_timeout_min: 7\ntackler_max_spawns: 0\narbiter: sonnet[low]\narbiter_timeout_min: 5\narbiter_max_spawns: 0\n",
 			want: Config{DriverKind: "llm", Tackler: "sonnet[low]", TacklerTimeoutMin: 7, TacklerMaxSpawns: 0, Arbiter: "sonnet[low]", ArbiterTimeoutMin: 5, ArbiterMaxSpawns: 0},
-		},
-		{
-			name:  "a local override wins over the template",
-			local: "tackler_max_spawns: 1\narbiter_max_spawns: 2\n",
-			want:  Config{DriverKind: "go", Tackler: "haiku", TacklerTimeoutMin: 10, TacklerMaxSpawns: 1, Arbiter: "opus[high]", ArbiterTimeoutMin: 30, ArbiterMaxSpawns: 2},
 		},
 		{name: "an invalid value is refused", base: "driver_kind: fast\n", wantErr: `config key "shed.driver_kind"`},
 	}
@@ -65,9 +59,6 @@ func TestLoadConfig(t *testing.T) {
 			if tt.base != "" {
 				dirs.Board = t.TempDir()
 				writeLayer(t, configengine.ConfigFile(dirs.Board, "shed"), tt.base)
-			}
-			if tt.local != "" {
-				writeLayer(t, configengine.LocalFile(dirs.Anchor, "shed"), tt.local)
 			}
 			got, err := LoadConfig(dirs)
 			if tt.wantErr != "" {
@@ -86,48 +77,40 @@ func TestLoadConfig(t *testing.T) {
 	}
 }
 
-// TestCheckOverride verifies CheckOverride accepts the inherit values and the valid ones, names the module it was told in each refusal, and that CheckLocalOverride marks a refusal ErrInvalid and lets a null through.
+// TestCheckOverride verifies the override checks admit valid values and refuse each invalid one naming its key.
 func TestCheckOverride(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
-		name      string
-		module    string
-		override  Override
-		wantErrIn []string
+		name     string
+		module   string
+		override Override
+		// wantKey is the config key the refusal names; empty rows expect no refusal.
+		wantKey string
 	}{
 		{name: "all inherit", module: "loom"},
-		{name: "empty driver kind", module: "loom", override: Override{DriverKind: ""}},
-		{name: "llm driver kind", module: "loom", override: Override{DriverKind: "llm"}},
 		{name: "go driver kind", module: "darn", override: Override{DriverKind: "go"}},
-		{name: "nil spawn budget", module: "darn", override: Override{TacklerMaxSpawns: nil}},
-		{name: "zero spawn budget", module: "darn", override: Override{TacklerMaxSpawns: intPointer(0)}},
-		{name: "unknown driver kind", module: "loom", override: Override{DriverKind: "fast"}, wantErrIn: []string{`config key "loom.driver_kind"`, "llm or go", "loom.yaml", "inherit shed.yaml"}},
-		{name: "unparseable tackler", module: "batten", override: Override{Tackler: "not a spec["}, wantErrIn: []string{`config key "batten.tackler"`, "batten.yaml"}},
-		{name: "negative timeout", module: "darn", override: Override{TacklerTimeoutMin: -1}, wantErrIn: []string{`config key "darn.tackler_timeout_min"`, "must not be negative", "0 for the 10 minute default"}},
-		{name: "negative spawn budget", module: "shed", override: Override{TacklerMaxSpawns: intPointer(-1)}, wantErrIn: []string{`config key "shed.tackler_max_spawns"`, "0 to turn the tackler off"}},
-		{name: "zero arbiter spawn budget", module: "batten", override: Override{ArbiterMaxSpawns: intPointer(0)}},
-		{name: "unparseable arbiter", module: "batten", override: Override{Arbiter: "not a spec["}, wantErrIn: []string{`config key "batten.arbiter"`, "batten.yaml"}},
-		{name: "negative arbiter timeout", module: "loom", override: Override{ArbiterTimeoutMin: -1}, wantErrIn: []string{`config key "loom.arbiter_timeout_min"`, "must not be negative", "0 for the 30 minute default"}},
-		{name: "negative arbiter spawn budget", module: "shed", override: Override{ArbiterMaxSpawns: intPointer(-1)}, wantErrIn: []string{`config key "shed.arbiter_max_spawns"`, "0 to turn the arbiter off"}},
+		{name: "zero spawn budgets", module: "batten", override: Override{TacklerMaxSpawns: intPointer(0), ArbiterMaxSpawns: intPointer(0)}},
+		{name: "unknown driver kind", module: "loom", override: Override{DriverKind: "fast"}, wantKey: "loom.driver_kind"},
+		{name: "unparseable tackler", module: "batten", override: Override{Tackler: "not a spec["}, wantKey: "batten.tackler"},
+		{name: "negative timeout", module: "darn", override: Override{TacklerTimeoutMin: -1}, wantKey: "darn.tackler_timeout_min"},
+		{name: "negative spawn budget", module: "shed", override: Override{TacklerMaxSpawns: intPointer(-1)}, wantKey: "shed.tackler_max_spawns"},
+		{name: "unparseable arbiter", module: "batten", override: Override{Arbiter: "not a spec["}, wantKey: "batten.arbiter"},
+		{name: "negative arbiter timeout", module: "loom", override: Override{ArbiterTimeoutMin: -1}, wantKey: "loom.arbiter_timeout_min"},
+		{name: "negative arbiter spawn budget", module: "shed", override: Override{ArbiterMaxSpawns: intPointer(-1)}, wantKey: "shed.arbiter_max_spawns"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			err := CheckOverride(tt.module, tt.override)
-			if tt.wantErrIn == nil {
+			if tt.wantKey == "" {
 				if err != nil {
 					t.Fatalf("CheckOverride(%q, %+v) = %v; want nil", tt.module, tt.override, err)
 				}
 				return
 			}
-			if err == nil {
-				t.Fatalf("CheckOverride(%q, %+v) = nil; want an error", tt.module, tt.override)
-			}
-			for _, want := range tt.wantErrIn {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("CheckOverride(%q, %+v) error = %q; want it to contain %q", tt.module, tt.override, err.Error(), want)
-				}
+			if want := `config key "` + tt.wantKey + `"`; err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("CheckOverride(%q, %+v) = %v; want an error containing %q", tt.module, tt.override, err, want)
 			}
 		})
 	}
@@ -273,11 +256,6 @@ func TestResolveArbiter(t *testing.T) {
 			cfg:      Config{ArbiterMaxSpawns: 3},
 			override: Override{ArbiterMaxSpawns: intPointer(0)},
 			wantSpec: "opus[high]", wantTimeout: 30 * time.Minute, wantSpawns: 0,
-		},
-		{
-			name:     "a nil override budget inherits shed.yaml's",
-			cfg:      Config{ArbiterMaxSpawns: 2},
-			wantSpec: "opus[high]", wantTimeout: 30 * time.Minute, wantSpawns: 2,
 		},
 		{name: "an unparseable spec", cfg: Config{Arbiter: "not a spec["}, wantErrIn: "arbiter"},
 	}

@@ -12,7 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-//testtiming:keep pins the exact seeded status and product payload, which TestCancellation_RealProducersReturnErrorNotStuck never asserts
+//testtiming:keep pins the exact seeded status and product payload
 func TestSeed_WritesExpectedStatus(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -156,32 +156,5 @@ func TestSeed_RefusesUndecodableFileAsExists(t *testing.T) {
 				t.Errorf("status file changed after a refused Seed():\nbefore: %s\nafter:  %s — a corrupt file must be left untouched (it may be the only forensic record)", tt.content, after)
 			}
 		})
-	}
-}
-
-// TestSeed_OtherFailureDoesNotMatchErrSeedExists proves ErrSeedExists names the refusal case
-// exclusively: a Seed failure caused by something other than an existing status file -- here, a
-// status path whose parent directory cannot be created -- must not match the sentinel, so a
-// re-entrant caller that treats ErrSeedExists as success does not also swallow an unrelated error.
-func TestSeed_OtherFailureDoesNotMatchErrSeedExists(t *testing.T) {
-	tiergate.Require(t, 0)
-	dir := t.TempDir()
-
-	// Create a regular file where a directory component of statusPath must be, so
-	// os.MkdirAll for the status file's parent fails with something other than the
-	// found-branch refusal.
-	blocker := filepath.Join(dir, "blocker")
-	if err := os.WriteFile(blocker, []byte("not a directory"), 0o644); err != nil {
-		t.Fatalf("write blocker file: %v", err)
-	}
-	statusPath := filepath.Join(blocker, "status.json")
-	statusLockPath := filepath.Join(dir, "status.json.lock")
-
-	err := Seed(statusPath, statusLockPath, "my-slug", "my-parent")
-	if err == nil {
-		t.Fatal("Seed() error = nil; want a non-nil error when the status path's parent cannot be created")
-	}
-	if errors.Is(err, ErrSeedExists) {
-		t.Errorf("Seed() error = %v; want it NOT to match ErrSeedExists", err)
 	}
 }

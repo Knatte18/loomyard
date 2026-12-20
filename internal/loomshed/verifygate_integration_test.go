@@ -24,28 +24,93 @@ import (
 // goComments is the comment lint's extension source of a Go hub.
 func goComments() ([]string, error) { return []string{".go"}, nil }
 
-// verifyLogs returns the per-run verify logs in verifyDir, so a step can tell whether a command ran.
-func verifyLogs(t *testing.T, verifyDir string) []string {
-	t.Helper()
-	logs, err := filepath.Glob(filepath.Join(verifyDir, "verify-*.log"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return logs
+// roundGateConfig is the gate.yaml the flow's module holds: tier0 untagged, tier1 integration, tier2 tmux.
+// Each tier runs a real `go test -json` over its targets.
+const roundGateConfig = `slots: 1
+scoper: go
+tier_parallel:
+  tier0: 2
+  tier1: 2
+  tier2: 2
+tiers:
+  tier0:
+    about: untagged tests
+    command: go test -json {targets} {args}
+    all_targets: ./...
+    counter: go-json
+    timeout_min: 5
+  tier1:
+    about: integration tests
+    command: go test -json -tags integration {targets} {args}
+    all_targets: ./...
+    counter: go-json
+    timeout_min: 5
+    covers: [0]
+  tier2:
+    about: tmux tests
+    command: go test -json -tags tmux {targets} {args}
+    all_targets: ./...
+    counter: go-json
+    timeout_min: 5
+gates:
+  card: {tiers: [0], scope: card}
+  batch: {tiers: [0, 1], scope: card}
+  webster: {tiers: [0], scope: all}
+  finalize: {tiers: [0, 1], scope: all}
+  webster-fix: {tiers: [0, 1], scope: diff}
+  darn-write: {tiers: [0, 1], scope: diff}
+  code-burler-fix: {tiers: [0, 1], scope: diff}
+`
+
+// roundCall spells the site's own call, the `code-burler-fix` key's, which the fix rows tell the gate as its verify command.
+func roundCall() string {
+	return "lym gate test --wait --gate code-burler-fix"
 }
 
-// TestVerifyGate_Scenario drives NewVerifyGate in its round form over one one-commit repo and a verify directory outside the worktree.
-// The steps run in order and each sets the told verify command; the last step dirties the worktree, so it must stay last.
-// The scenario calls no t.Parallel in its steps because they share the repo, and the top level calls it because nothing else touches that fixture.
-func TestVerifyGate_Scenario(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
+// roundGateFixture is a repo holding a two-package Go module, its own gate.yaml and a verify directory outside the worktree.
+// The told verify command is roundCall, which runs the built `lym` over the worktree's gate.yaml.
+type roundGateFixture struct {
+	worktree, verifyDir string
+	command             string
+}
 
-	worktree, verifyDir := t.TempDir(), t.TempDir()
-	gitkit.Git(t, worktree, "init", "-b", "main")
-	gitkit.Git(t, worktree, "config", "user.email", "test@test.com")
-	gitkit.Git(t, worktree, "config", "user.name", "Test")
-	gitkit.CommitFile(t, worktree, "a.txt", "a\n", "init")
+// commitFiles writes each file under the worktree, commits them all and returns the new HEAD.
+func (f roundGateFixture) commitFiles(t *testing.T, files map[string]string) string {
+	t.Helper()
+	for name, content := range files {
+		writeTestFile(t, filepath.Join(f.worktree, filepath.FromSlash(name)), content)
+	}
+	gitkit.Git(t, f.worktree, "add", "-A")
+	gitkit.Git(t, f.worktree, "commit", "-q", "-m", "change")
+	return gitkit.Git(t, f.worktree, "rev-parse", "HEAD")
+}
+
+// runGate runs the round form of the gate once, told the fixture's command and the given merge base reader, which may be nil.
+func (f roundGateFixture) runGate(t *testing.T, mergeBase func() (string, error)) (passed bool, findings string) {
+	t.Helper()
+	got, err := NewVerifyGate(f.worktree, f.worktree, f.verifyDir, "Code-Burler-Fix gate", func() (string, error) { return f.command, nil }, mergeBase, nil, nil, goComments, VerifyBudget{}, nil, false)()
+	if err != nil {
+		t.Fatalf("gate() error = %v; want nil", err)
+	}
+	return got.Passed, got.Findings
+}
+
+// diffGate runs the darn form of the gate once, told the given command source, merge base reader and tree scope reader.
+func (f roundGateFixture) diffGate(command, mergeBase func() (string, error), treeScope func() (string, bool, error)) (shuttleengine.GateResult, error) {
+	return NewVerifyGate(f.worktree, f.worktree, f.verifyDir, "Darn-Write gate", command, mergeBase, treeScope, nil, goComments, VerifyBudget{}, nil, false)()
+}
+
+// TestVerifyGate_Flow drives NewVerifyGate over one scratch repo.
+// It runs plain shell commands first.
+// It then runs a small Go module and its gate.yaml through the told command, the lints and the refusals.
+// The steps run in order against the commits the steps before left, and the last one dirties the worktree.
+// The told module command runs the built `lym`, so the test puts a copy of the built binary first on `PATH`;
+// it is not parallel because `t.Setenv` sets that process-global state.
+func TestVerifyGate_Flow(t *testing.T) {
+	tiergate.Require(t, 1)
+	lymbin.PutFirstOnPath(t)
+
+	worktree, verifyDir := newScratchRepo(t), t.TempDir()
 
 	var told string
 	setVerifyCommand := func(t *testing.T, command string) {
@@ -124,125 +189,11 @@ func TestVerifyGate_Scenario(t *testing.T) {
 		return
 	}
 
-	t.Run("fails naming the paths of a dirty tree", func(t *testing.T) {
-		setVerifyCommand(t, "true")
-		if err := os.WriteFile(filepath.Join(worktree, "stray.txt"), []byte("x"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if passed, findings := runGate(t); passed || !strings.Contains(findings, "stray.txt") {
-			t.Errorf("gate() passed = %v, findings = %q; want a failure naming stray.txt", passed, findings)
-		}
-	})
-}
-
-// roundGateConfig is the gate.yaml the round scenario's worktree holds: tier0 untagged, tier1 integration, tier2 tmux.
-// Each tier runs a real `go test -json` over its targets.
-const roundGateConfig = `slots: 1
-scoper: go
-tier_parallel:
-  tier0: 2
-  tier1: 2
-  tier2: 2
-tiers:
-  tier0:
-    about: untagged tests
-    command: go test -json {targets} {args}
-    all_targets: ./...
-    counter: go-json
-    timeout_min: 5
-  tier1:
-    about: integration tests
-    command: go test -json -tags integration {targets} {args}
-    all_targets: ./...
-    counter: go-json
-    timeout_min: 5
-    covers: [0]
-  tier2:
-    about: tmux tests
-    command: go test -json -tags tmux {targets} {args}
-    all_targets: ./...
-    counter: go-json
-    timeout_min: 5
-gates:
-  card: {tiers: [0], scope: card}
-  batch: {tiers: [0, 1], scope: card}
-  webster: {tiers: [0], scope: all}
-  finalize: {tiers: [0, 1], scope: all}
-  webster-fix: {tiers: [0, 1], scope: diff}
-  darn-write: {tiers: [0, 1], scope: diff}
-  code-burler-fix: {tiers: [0, 1], scope: diff}
-`
-
-// roundCall spells the site's own call, the `code-burler-fix` key's, which the fix rows tell the gate as its verify command.
-func roundCall() string {
-	return "lym gate test --wait --gate code-burler-fix"
-}
-
-// roundGateFixture is a repo holding a two-package Go module, its own gate.yaml and a verify directory outside the worktree.
-// The told verify command is roundCall, which runs the built `lym` over the worktree's gate.yaml.
-type roundGateFixture struct {
-	worktree, verifyDir string
-	command             string
-}
-
-// commitFiles writes each file under the worktree, commits them all and returns the new HEAD.
-func (f roundGateFixture) commitFiles(t *testing.T, files map[string]string) string {
-	t.Helper()
-	for name, content := range files {
-		full := filepath.Join(f.worktree, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	gitkit.Git(t, f.worktree, "add", "-A")
-	gitkit.Git(t, f.worktree, "commit", "-q", "-m", "change")
-	return gitkit.Git(t, f.worktree, "rev-parse", "HEAD")
-}
-
-// runGate runs the round form of the gate once, told the fixture's command and the given merge base reader, which may be nil.
-func (f roundGateFixture) runGate(t *testing.T, mergeBase func() (string, error)) (passed bool, findings string) {
-	t.Helper()
-	got, err := NewVerifyGate(f.worktree, f.worktree, f.verifyDir, "Code-Burler-Fix gate", func() (string, error) { return f.command, nil }, mergeBase, nil, nil, goComments, VerifyBudget{}, nil, false)()
-	if err != nil {
-		t.Fatalf("gate() error = %v; want nil", err)
-	}
-	return got.Passed, got.Findings
-}
-
-// diffGate runs the darn form of the gate once, told the given command source, merge base reader and tree scope reader.
-func (f roundGateFixture) diffGate(command, mergeBase func() (string, error), treeScope func() (string, bool, error)) (shuttleengine.GateResult, error) {
-	return NewVerifyGate(f.worktree, f.worktree, f.verifyDir, "Darn-Write gate", command, mergeBase, treeScope, nil, goComments, VerifyBudget{}, nil, false)()
-}
-
-// TestVerifyGate_RoundScenario drives NewVerifyGate over a repo holding a small Go module and its gate.yaml, through the told command, the lint and the refusals.
-// The steps run in order against the commits the steps before left, and the last one dirties the worktree.
-// The told command runs the built `lym`, so the test puts a copy of the built binary first on `PATH`; it is not parallel because `t.Setenv` sets that process-global state.
-func TestVerifyGate_RoundScenario(t *testing.T) {
-	tiergate.Require(t, 1)
-	lymbin.PutFirstOnPath(t)
-
-	f := roundGateFixture{worktree: t.TempDir(), verifyDir: t.TempDir(), command: roundCall()}
-	gitkit.Git(t, f.worktree, "init", "-b", "main")
-	gitkit.Git(t, f.worktree, "config", "user.email", "test@test.com")
-	gitkit.Git(t, f.worktree, "config", "user.name", "Test")
+	// The module's steps keep a verify directory of their own, so no pass recorded above is their lint base.
+	f := roundGateFixture{worktree: worktree, verifyDir: t.TempDir(), command: roundCall()}
 	// The runs the round call records under the worktree's .lym directory would otherwise dirty the tree the next call verifies.
-	exclude := filepath.Join(f.worktree, ".git", "info", "exclude")
-	if err := os.MkdirAll(filepath.Dir(exclude), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(exclude, []byte(lymdirs.DotLymDirName+"/\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	configFile := configengine.ConfigFile(f.worktree, "gate")
-	if err := os.MkdirAll(filepath.Dir(configFile), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(configFile, []byte(roundGateConfig), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeTestFile(t, filepath.Join(f.worktree, ".git", "info", "exclude"), lymdirs.DotLymDirName+"/\n")
+	writeTestFile(t, configengine.ConfigFile(f.worktree, "gate"), roundGateConfig)
 	initial := f.commitFiles(t, map[string]string{
 		"go.mod":      "module example.com/m\n\ngo 1.21\n",
 		"a/a.go":      "package a\n",
@@ -544,12 +495,14 @@ func TestVerifyGate_RoundScenario(t *testing.T) {
 		return
 	}
 
-	t.Run("refuses a dirty tree", func(t *testing.T) {
-		if err := os.WriteFile(filepath.Join(f.worktree, "stray.txt"), []byte("x"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+	t.Run("refuses a dirty tree, naming its paths", func(t *testing.T) {
+		writeTestFile(t, filepath.Join(f.worktree, "stray.txt"), "x")
 		if passed, findings := f.runGate(t, nil); passed || !strings.Contains(findings, "stray.txt") {
 			t.Errorf("gate() passed = %v, findings = %q; want a failure naming stray.txt", passed, findings)
+		}
+		setVerifyCommand(t, "true")
+		if passed, findings := runGate(t); passed || !strings.Contains(findings, "stray.txt") {
+			t.Errorf("shell gate() passed = %v, findings = %q; want a failure naming stray.txt", passed, findings)
 		}
 	})
 }

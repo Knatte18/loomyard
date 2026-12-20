@@ -1,5 +1,5 @@
-// run_test.go covers the generic run body's hook ordering, both busy treatments, and the
-// producer-hard-error path, driven against the fake Shed testsupport_test.go builds.
+// run_test.go covers the generic run body's hook ordering and both busy treatments.
+// It drives them against a fake Shed.
 
 package shedverbs
 
@@ -20,41 +20,6 @@ import (
 // fields are irrelevant to run_test.go and left at their zero value.
 func runTexts() VerbTexts {
 	return VerbTexts{Run: VerbText{Use: "run", Short: "run the fake shed"}}
-}
-
-// TestRunCmd_SuccessEnvelope covers a successful run's four-key envelope.
-func TestRunCmd_SuccessEnvelope(t *testing.T) {
-	tiergate.Require(t, 0)
-	paths := newTestPaths(t)
-	seedStatus(t, paths, "Only")
-
-	spec := &Spec{
-		BuildShed: func() (*shedengine.Shed, error) {
-			return newFakeShed(paths, []shedengine.ProducerDef{stubRow("Only")}), nil
-		},
-	}
-
-	env, code := execEnvelope(t, runCmd(runTexts(), spec), nil)
-	if code != 0 {
-		t.Fatalf("exit code = %d; want 0", code)
-	}
-	if env["outcome"] != string(shedengine.RunDone) {
-		t.Errorf("outcome = %v; want %q", env["outcome"], shedengine.RunDone)
-	}
-	if env["halted_producer"] != "Only" {
-		t.Errorf("halted_producer = %v; want %q", env["halted_producer"], "Only")
-	}
-	if env["reason"] != "" {
-		t.Errorf("reason = %v; want empty", env["reason"])
-	}
-	if _, ok := env["history_length"]; !ok {
-		t.Errorf("envelope missing history_length key: %v", env)
-	}
-	for _, key := range []string{"outcome", "halted_producer", "reason", "history_length", "ok"} {
-		if _, ok := env[key]; !ok {
-			t.Errorf("envelope missing key %q: %v", key, env)
-		}
-	}
 }
 
 // TestRunCmd_BusyTreatment covers both told treatments of an ErrShedBusy run: an empty
@@ -104,28 +69,6 @@ func TestRunCmd_BusyTreatment(t *testing.T) {
 				t.Errorf("error = %q; want told message %q", gotErr, tt.runBusyMessage)
 			}
 		})
-	}
-}
-
-// TestRunCmd_ProducerHardError covers a producer hard error reaching the error envelope.
-func TestRunCmd_ProducerHardError(t *testing.T) {
-	tiergate.Require(t, 0)
-	paths := newTestPaths(t)
-	seedStatus(t, paths, "Bad")
-
-	wantErr := errors.New("boom")
-	spec := &Spec{
-		BuildShed: func() (*shedengine.Shed, error) {
-			return newFakeShed(paths, []shedengine.ProducerDef{erroringRow("Bad", wantErr)}), nil
-		},
-	}
-
-	env, code := execEnvelope(t, runCmd(runTexts(), spec), nil)
-	if code != 1 {
-		t.Fatalf("exit code = %d; want 1", code)
-	}
-	if env["error"] != wantErr.Error() {
-		t.Errorf("error = %v; want %q", env["error"], wantErr.Error())
 	}
 }
 

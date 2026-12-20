@@ -17,23 +17,6 @@ import (
 // landingTransientKind is the one halt kind the fake transient check marks transient.
 const landingTransientKind = "budget-only"
 
-// landingEnvelope is the envelope of a step that halted blocked at Build on a landing halt the loop marks hand_back.
-func landingEnvelope(t *testing.T, historyLength int) []byte {
-	t.Helper()
-	return driveEnvelopeJSON(t, map[string]any{"ok": true, "state": "blocked", "reason": "landing stop: the gate's only failures are over budget"},
-		map[string]any{"state": "blocked", "current_producer": "Build", "history_length": historyLength, "hand_back": true})
-}
-
-// landingStatus is the run halted at Build on a landing halt of kind, over history.
-func landingStatus(kind string, history ...shedengine.HistoryEntry) shedengine.Status {
-	return shedengine.Status{State: shedengine.StateBlocked, CurrentProducer: "Build", Error: "landing stop: the gate's only failures are over budget", HaltKind: kind, History: history}
-}
-
-// landingEntry is the history entry at row with outcome, folding repeats further calls into it.
-func landingEntry(row string, outcome shedengine.Outcome, repeats int) shedengine.HistoryEntry {
-	return shedengine.HistoryEntry{Producer: row, Outcome: outcome, Repeats: repeats, At: driveTestEpoch.Format(time.RFC3339)}
-}
-
 // TestGoDriver_LandingRerun pins when lym re-runs a landing halt once and when it hands the halt back.
 // A transient kind is re-run once per visit of the row, across a driver restart;
 // a second halt in the same visit and any other kind are handed back,

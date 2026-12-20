@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -21,11 +20,7 @@ func TestVerifyGate_NoticesTheParentOnceItsBudgetIsSpent(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	worktree, verifyDir := t.TempDir(), t.TempDir()
-	gitkit.Git(t, worktree, "init", "-b", "main")
-	gitkit.Git(t, worktree, "config", "user.email", "test@test.com")
-	gitkit.Git(t, worktree, "config", "user.name", "Test")
-	gitkit.CommitFile(t, worktree, "a.txt", "a\n", "init")
+	worktree, verifyDir := newScratchRepo(t), t.TempDir()
 
 	now := time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
 	var notices []string

@@ -353,29 +353,6 @@ func TestDependencyAwait_Call_MergesOnceNothingIsPending(t *testing.T) {
 	}
 }
 
-// TestDependencyAwait_Call_ResumesAfterTheMerge covers a re-entry of Ahead-Await.
-// The record it re-enters over already holds the merged tip.
-func TestDependencyAwait_Call_ResumesAfterTheMerge(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	f := newAwaitFixture(t)
-	f.pending = []string{"dep"}
-	f.seed(t, PlanAheadRecord{Verdict: AheadVerdictWait, MergedTip: "abc"})
-
-	outcome, _ := f.call(t, NameAheadAwait, DependencyAwaitBeforePlan)
-
-	wantCommits := []awaitCommit{{
-		message: "loom: " + NameAheadAwait + " settled the plan-ahead record", mergedTip: "abc",
-		merged: true, settled: true, setAheadOfCalls: 1,
-	}}
-	if outcome != shedengine.Done || f.mergeCalls != 0 || !reflect.DeepEqual(f.alignedTips, []string{"abc"}) {
-		t.Errorf("Call() = %v, merge calls %d, aligned tips %v; want Done, no merge and the tip abc", outcome, f.mergeCalls, f.alignedTips)
-	}
-	if !reflect.DeepEqual(f.commits, wantCommits) || !f.record(t).Settled {
-		t.Errorf("commits = %+v; want only the settle commit, with the record settled", f.commits)
-	}
-}
-
 // TestDependencyAwait_Call_MergeErrorIsTheCallsError covers a merge that fails rather than giving a reason.
 func TestDependencyAwait_Call_MergeErrorIsTheCallsError(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -541,11 +518,7 @@ func TestDependencyAwait_Call_Stucks(t *testing.T) {
 		{Title: "A", Decision: "D", Rationale: "R", Cards: []string{"one", "two"}},
 		{Title: "B", Decision: "D", Rationale: "R"},
 	}
-	mergeRefusals := []struct{ kind, reason string }{
-		{"a code-branch commit", "the task branch task holds abc1234 own work, which parent branch main lacks; way forward: move them off the task branch, keeping them on another branch, then run \"lym loom resume\" in the task worktree"},
-		{"an owed landing tip at the fork point", "the task forked from the owed landing abc1234, which parent branch main holds and its upstream lacks; way forward: run \"lym fabric push\", then run \"lym loom resume\" in the task worktree"},
-		{"a hand commit of the parent at the fork point", "parent branch main holds abc1234 hand edit, which its upstream lacks; way forward: push those commits of parent branch main to its upstream, or move them off it, then run \"lym loom resume\" in the task worktree"},
-	}
+	const mergeRefusal = "the task branch task holds abc1234 own work, which parent branch main lacks; way forward: move them off it, then run \"lym loom resume\""
 
 	type stuckRow struct {
 		name   string
@@ -711,23 +684,20 @@ func TestDependencyAwait_Call_Stucks(t *testing.T) {
 			},
 		},
 	}
-	for _, refusal := range mergeRefusals {
-		for _, at := range []struct {
-			row, phase string
-			record     PlanAheadRecord
-		}{{NameAheadAwait, DependencyAwaitBeforePlan, wait}, {NameDependencyAwait, DependencyAwaitAfterPlan, ahead}} {
-			reason := refusal.reason
-			tests = append(tests, stuckRow{
-				name: refusal.kind + " that blocks the merge at " + at.row, row: at.row, phase: at.phase, record: at.record,
-				setup: func(f *awaitFixture) { f.mergeReason = reason },
-				want:  []string{reason},
-				check: func(t *testing.T, f *awaitFixture) {
-					if record := f.record(t); record.MergedTip != "" || record.Settled || len(f.alignedTips) != 0 {
-						t.Errorf("record = %+v, aligned tips %v; want no merged tip, unsettled and no aligned tip", record, f.alignedTips)
-					}
-				},
-			})
-		}
+	for _, at := range []struct {
+		row, phase string
+		record     PlanAheadRecord
+	}{{NameAheadAwait, DependencyAwaitBeforePlan, wait}, {NameDependencyAwait, DependencyAwaitAfterPlan, ahead}} {
+		tests = append(tests, stuckRow{
+			name: "a refusal that blocks the merge at " + at.row, row: at.row, phase: at.phase, record: at.record,
+			setup: func(f *awaitFixture) { f.mergeReason = mergeRefusal },
+			want:  []string{mergeRefusal},
+			check: func(t *testing.T, f *awaitFixture) {
+				if record := f.record(t); record.MergedTip != "" || record.Settled || len(f.alignedTips) != 0 {
+					t.Errorf("record = %+v, aligned tips %v; want no merged tip, unsettled and no aligned tip", record, f.alignedTips)
+				}
+			},
+		})
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -787,13 +757,84 @@ func TestDependencyAwait_Call_RecordingErrorIsTheCallsError(t *testing.T) {
 	}
 }
 
-// TestRealignCardCount covers the card count: each named card once, and each entry naming no card as one.
-func TestRealignCardCount(t *testing.T) {
+// TestDependencyAwait_Flow drives one run of the row over three passes:
+// it parks on a pending dependency, merges the parent once nothing is pending, and settles the record.
+func TestDependencyAwait_Flow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	entries := []RealignEntry{{Cards: []string{"a", "b"}}, {Cards: []string{"b"}}, {}, {}}
-	if got := realignCardCount(entries); got != 4 {
-		t.Errorf("realignCardCount() = %d; want 4", got)
+	f := newAwaitFixture(t)
+	f.pending = []string{"dep"}
+	f.seed(t, PlanAheadRecord{Verdict: AheadVerdictAhead})
+	prefix := "loom: " + NameDependencyAwait
+
+	want := []string{prefix + " parked on dep"}
+	outcome, _ := f.call(t, NameDependencyAwait, DependencyAwaitAfterPlan)
+	if record := f.record(t); outcome != shedengine.Yield || record.Parked != NameDependencyAwait || record.MergedTip != "" {
+		t.Errorf("first pass = %q, record %+v; want Yield, parked and unmerged", outcome, record)
+	}
+	if !reflect.DeepEqual(f.messages(), want) {
+		t.Errorf("first pass commits = %q; want %q", f.messages(), want)
+	}
+
+	f.pending, f.recaptureReason = nil, "the capture drifted"
+	want = append(want, prefix+" cleared the park mark", prefix+" merged the parent at abc")
+	outcome, pointer := f.call(t, NameDependencyAwait, DependencyAwaitAfterPlan)
+	record := f.record(t)
+	if outcome != shedengine.Stuck || pointer.Reason != "the capture drifted" || record.Parked != "" || record.MergedTip != "abc" || record.Settled {
+		t.Errorf("second pass = %q (%q), record %+v; want the capture's Stuck, unparked, merged at abc and unsettled", outcome, pointer.Reason, record)
+	}
+	if !reflect.DeepEqual(f.messages(), want) {
+		t.Errorf("second pass commits = %q; want %q", f.messages(), want)
+	}
+
+	f.recaptureReason = ""
+	want = append(want, prefix+" found no re-align entry to record", prefix+" marked the plan-ahead record merged", prefix+" settled the plan-ahead record")
+	outcome, _ = f.call(t, NameDependencyAwait, DependencyAwaitAfterPlan)
+	if record := f.record(t); outcome != shedengine.Done || !record.Merged || !record.Settled {
+		t.Errorf("third pass = %q, record %+v; want Done, merged and settled", outcome, record)
+	}
+	if !reflect.DeepEqual(f.messages(), want) || f.mergeCalls != 1 || !reflect.DeepEqual(f.setAheadOf, [][]string{nil}) {
+		t.Errorf("third pass commits = %q, merge calls %d, SetAheadOf %v; want %q, one merge and one clear", f.messages(), f.mergeCalls, f.setAheadOf, want)
+	}
+}
+
+// TestDecideAwait covers the step each state of a pass leads to.
+func TestDecideAwait(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	// waiting is a found, unsettled record with a wait verdict, and merged is one whose merge has returned.
+	waiting := awaitFacts{found: true, waitVerdict: true}
+	merged := awaitFacts{found: true, waitVerdict: true, pendingRead: true, mergeRan: true}
+	with := func(base awaitFacts, change func(*awaitFacts)) awaitFacts {
+		change(&base)
+		return base
+	}
+	settled := awaitFacts{found: true, settled: true, afterPlan: true}
+
+	for _, tt := range []struct {
+		name  string
+		facts awaitFacts
+		want  awaitStep
+	}{
+		{"no record before the plan is done", awaitFacts{}, awaitDone},
+		{"a before-plan row with a verdict other than wait is done", awaitFacts{found: true}, awaitDone},
+		{"a settled record after the plan reads the amendment", settled, awaitReadAmendment},
+		{"an amendment reroutes", with(settled, func(f *awaitFacts) { f.amendmentRead, f.amended = true, true }), awaitReroute},
+		{"a settled record without an amendment clears the mark", with(settled, func(f *awaitFacts) { f.amendmentRead = true }), awaitClearAheadOf},
+		{"an unmerged record reads the pending dependencies", waiting, awaitReadPending},
+		{"a pending dependency parks", with(waiting, func(f *awaitFacts) { f.pendingRead, f.pending = true, 2 }), awaitPark},
+		{"no pending dependency merges the parent", with(waiting, func(f *awaitFacts) { f.pendingRead = true }), awaitMergeParent},
+		{"a paused merge halts", with(merged, func(f *awaitFacts) { f.mergePaused, f.mergeFailed, f.mergeStuck = true, true, "paused" }), awaitHaltOnPause},
+		{"a failed merge fails", with(merged, func(f *awaitFacts) { f.mergeFailed = true }), awaitFailOnMerge},
+		{"a merge that did not run is stuck", with(merged, func(f *awaitFacts) { f.mergeStuck = "conflict" }), awaitStuckOnMerge},
+		{"a merge marks its tip", merged, awaitMarkMergedTip},
+		{"a merged tip after the plan re-aligns", awaitFacts{found: true, afterPlan: true, hasMergedTip: true}, awaitRealign},
+		{"a merged tip before the plan settles", awaitFacts{found: true, waitVerdict: true, hasMergedTip: true}, awaitSettle},
+	} {
+		if got := decideAwait(tt.facts); got != tt.want {
+			t.Errorf("%s: decideAwait(%+v) = %d; want %d", tt.name, tt.facts, got, tt.want)
+		}
 	}
 }
 

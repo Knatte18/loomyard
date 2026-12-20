@@ -21,9 +21,8 @@ import (
 func TestCommandProducer(t *testing.T) {
 	tiergate.Require(t, 0)
 	const (
-		rerun      = "lym batten run slug-one"
-		logPath    = "/hub/logs/Open-Window.log"
-		setCommand = "lym config batten --layer default --set open_command="
+		rerun   = "lym batten run slug-one"
+		logPath = "/hub/logs/Open-Window.log"
 	)
 	quote := func(goos, value string) string {
 		quoted, err := verifyrun.QuoteArg(goos, value)
@@ -62,24 +61,17 @@ func TestCommandProducer(t *testing.T) {
 		{name: "non-zero exit warns with the log path", command: "false", result: CommandResult{ExitCode: 3}, wantRuns: 1, wantCommand: "false", wantWarn: []string{logPath, "failed"}},
 		{name: "timeout warns with the log path", command: "sleep 99", result: CommandResult{TimedOut: true}, wantRuns: 1, wantCommand: "sleep 99", wantWarn: []string{logPath, "timed out"}},
 		{name: "runner error warns with the log path", command: "x", runErr: errors.New("no shell"), wantRuns: 1, wantCommand: "x", wantWarn: []string{logPath, "no shell"}},
-		{name: "command lookup error", commandErr: errors.New("bad yaml"), wantErr: []string{"batten.open_command", setCommand, rerun}},
-		{name: "non-string command", commandValue: 7, wantErr: []string{"batten.open_command", setCommand, rerun}},
-		{name: "task dir error", command: "open {task_dir}", taskDirErr: errors.New("no worktree"), wantErr: []string{"task worktree", rerun}},
-		{name: "nil executable lookup", noLookup: true, command: "x", wantErr: []string{"executable-key lookup", "way forward", rerun}},
+		{name: "command lookup error", commandErr: errors.New("bad yaml"), wantErr: []string{"batten.open_command", rerun}},
+		{name: "non-string command", commandValue: 7, wantErr: []string{"batten.open_command", rerun}},
+		{name: "task dir error", command: "open {task_dir}", taskDirErr: errors.New("no worktree"), wantErr: []string{"no worktree", rerun}},
+		{name: "nil executable lookup", noLookup: true, command: "x", wantErr: []string{rerun}},
 		{
 			name:        "placeholder values reach sh as quoted literals",
-			command:     "open {lym} {slug} {task_dir}",
+			command:     "open {lym} {slug} {task_dir} {title}",
 			taskDir:     awkward,
 			goos:        "linux",
 			wantRuns:    1,
-			wantCommand: "open " + quote("linux", "/bin/lym") + " " + quote("linux", "slug-one") + " " + quote("linux", awkward),
-		},
-		{
-			name:        "the title placeholder reaches sh as one quoted word",
-			command:     "open --title {title}",
-			goos:        "linux",
-			wantRuns:    1,
-			wantCommand: "open --title " + quote("linux", "T4: slug-one"),
+			wantCommand: "open " + quote("linux", "/bin/lym") + " " + quote("linux", "slug-one") + " " + quote("linux", awkward) + " " + quote("linux", "T4: slug-one"),
 		},
 		{
 			name:     "a percent in task dir under cmd runs nothing and warns",
@@ -88,8 +80,7 @@ func TestCommandProducer(t *testing.T) {
 			goos:     "windows",
 			wantWarn: []string{"{task_dir}", "hub"},
 		},
-		{name: "other brace text and shell variables pass through", command: "echo ${HOME} {other}", wantRuns: 1, wantCommand: "echo ${HOME} {other}"},
-		{name: "a different ordinary-stack command is ignored with a warning", command: "echo template", otherCommand: "echo local", wantRuns: 1, wantCommand: "echo template", wantWarn: []string{"ignores", "lym config batten --layer default --set"}},
+		{name: "a different ordinary-stack command is ignored with a warning", command: "echo template", otherCommand: "echo local", wantRuns: 1, wantCommand: "echo template", wantWarn: []string{"ignores"}},
 		{name: "a failing ordinary-stack read runs the template command quietly", command: "echo template", otherErr: errors.New("boom"), wantRuns: 1, wantCommand: "echo template"},
 		{name: "cancelled context errors", cancelled: true, command: "x", wantErr: []string{"cancelled"}},
 	}

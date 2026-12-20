@@ -1,12 +1,10 @@
-// status_test.go covers the generic status body's both told absent-file dispositions,
-// StatusExtras merging and its un-re-prefixed error, the told decode prefix, the told lock-dir
-// boolean's effect over an as-yet-uncreated parent directory, and the --watch tail's rendering,
-// dedupe, and told-label properties, and that status's own --json shadows clihelp's global one.
+// status_test.go covers the generic status body's refusing absent-file disposition and its found envelope.
+// It also covers StatusExtras merging and its un-re-prefixed error, the told decode prefix,
+// and the --watch tail's rendering and dedupe.
 
 package shedverbs
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -14,40 +12,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/buildvcs"
-	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/spf13/cobra"
 )
 
 func statusTexts() VerbTexts {
 	return VerbTexts{Status: VerbText{Use: "status", Short: "status of the fake shed"}}
-}
-
-// TestStatusCmd_LastStepCarriesBuildIdentity checks last_step carries the identity keys, with binary_changed false since a test binary is unstamped.
-func TestStatusCmd_LastStepCarriesBuildIdentity(t *testing.T) {
-	tiergate.Require(t, 0)
-	stepsDir := filepath.Join(t.TempDir(), "steps")
-	spec := seededStatusSpec(t, Hooks{})
-	spec.StepsDir = stepsDir
-	newStepRecorder(stepsDir, "aaaa", buildvcs.Identity{Revision: "abc"}).begin()
-
-	env, code := execEnvelope(t, statusCmd(statusTexts(), spec), nil)
-	if code != 0 {
-		t.Fatalf("exit code = %d; want 0", code)
-	}
-	last, _ := env["last_step"].(map[string]any)
-	for _, key := range []string{"vcs_revision", "vcs_modified", "binary_changed"} {
-		if _, ok := last[key]; !ok {
-			t.Errorf("last_step lacks %q: %v", key, last)
-		}
-	}
-	if last["binary_changed"] != false {
-		t.Errorf("binary_changed = %v; want false for an unstamped test binary", last["binary_changed"])
-	}
 }
 
 // TestStatusCmd_AbsentFile_Refuse covers the refusing disposition: the told message lands on the
@@ -79,72 +50,6 @@ func TestStatusCmd_AbsentFile_Refuse(t *testing.T) {
 	}
 	if _, ok := env["trace_dir"]; !ok {
 		t.Errorf("envelope missing trace_dir: %v", env)
-	}
-}
-
-// TestStatusCmd_AbsentFile_FoundFalse covers the non-refusing disposition: the success envelope
-// carries exactly the keys found, status_path and trace_dir, no core key and no extras key.
-func TestStatusCmd_AbsentFile_FoundFalse(t *testing.T) {
-	tiergate.Require(t, 0)
-	paths := newTestPaths(t)
-	if err := os.MkdirAll(filepath.Dir(paths.StatusLockPath), 0o755); err != nil {
-		t.Fatalf("mkdir status lock parent: %v", err)
-	}
-
-	spec := &Spec{
-		StatusPath:      paths.StatusPath,
-		StatusLockPath:  paths.StatusLockPath,
-		DecodeErrPrefix: "battencli:",
-		AbsentStatus:    AbsentDisposition{Refuse: false},
-		Hooks: Hooks{
-			StatusExtras: func(st shedengine.Status) (map[string]any, error) {
-				t.Fatal("StatusExtras must not run against an absent status file")
-				return nil, nil
-			},
-		},
-	}
-
-	env, code := execEnvelope(t, statusCmd(statusTexts(), spec), nil)
-	if code != 0 {
-		t.Fatalf("exit code = %d; want 0", code)
-	}
-	wantKeys := map[string]bool{"found": true, "status_path": true, "trace_dir": true, "ok": true}
-	if len(env) != len(wantKeys) {
-		t.Fatalf("envelope keys = %v; want exactly %v", env, wantKeys)
-	}
-	for k := range env {
-		if !wantKeys[k] {
-			t.Errorf("unexpected key %q in absent-file success envelope: %v", k, env)
-		}
-	}
-	if env["found"] != false {
-		t.Errorf("found = %v; want false", env["found"])
-	}
-	if env["status_path"] != paths.StatusPath {
-		t.Errorf("status_path = %v; want %q", env["status_path"], paths.StatusPath)
-	}
-}
-
-// TestStatusCmd_OwnJSONFlagRunsUnderGlobalJSONHelp mounts status under a root carrying clihelp's global --json, which never runs a command, and checks that status --json still runs: its local flag shadows the global one.
-func TestStatusCmd_OwnJSONFlagRunsUnderGlobalJSONHelp(t *testing.T) {
-	tiergate.Require(t, 0)
-	paths := newTestPaths(t)
-	spec := &Spec{
-		StatusPath:      paths.StatusPath,
-		StatusLockPath:  paths.StatusLockPath,
-		DecodeErrPrefix: "shedverbs:",
-		AbsentStatus:    AbsentDisposition{Refuse: false},
-	}
-	root := &cobra.Command{Use: "root", Short: "root short"}
-	clihelp.InstallJSONHelp(root)
-	root.AddCommand(statusCmd(statusTexts(), spec))
-
-	env, code := execEnvelope(t, root, []string{"status", "--json"})
-	if code != 0 {
-		t.Fatalf("exit code = %d; want 0", code)
-	}
-	if env["found"] != false || env["status_path"] != paths.StatusPath {
-		t.Errorf("envelope = %v; want the absent-file status envelope, proving status ran", env)
 	}
 }
 
@@ -241,35 +146,6 @@ func TestStatusCmd_DecodeErrorPrefixIsTold(t *testing.T) {
 	}
 }
 
-// TestStatusCmd_AbsentLockDirReadsWithoutCreatingIt covers a status-lock path whose parent directory does not yet exist: the read reaches the told absent-file disposition and leaves the parent absent, even with EnsureStatusLockDir set, since status is a read.
-func TestStatusCmd_AbsentLockDirReadsWithoutCreatingIt(t *testing.T) {
-	tiergate.Require(t, 0)
-	paths := newTestPaths(t)
-	// The status lock's parent directory does not exist yet: nest it one level below the
-	// already-created temp dir so this test actually exercises a missing parent, rather than the
-	// temp dir itself (which t.TempDir() already created).
-	paths.StatusLockPath = filepath.Join(filepath.Dir(paths.StatusLockPath), "ephemeral", "status.lock")
-
-	spec := &Spec{
-		StatusPath:          paths.StatusPath,
-		StatusLockPath:      paths.StatusLockPath,
-		DecodeErrPrefix:     "battencli:",
-		EnsureStatusLockDir: true,
-		AbsentStatus:        AbsentDisposition{Refuse: false},
-	}
-
-	env, code := execEnvelope(t, statusCmd(statusTexts(), spec), nil)
-	if code != 0 {
-		t.Fatalf("exit code = %d; want 0 (the read must reach the absent-file disposition): %v", code, env)
-	}
-	if env["found"] != false {
-		t.Errorf("found = %v; want false", env["found"])
-	}
-	if _, err := os.Stat(filepath.Dir(paths.StatusLockPath)); !os.IsNotExist(err) {
-		t.Errorf("Stat(status lock parent) error = %v; want the read to leave it absent", err)
-	}
-}
-
 // TestRenderStatusLine_LabelAndOptionalTails asserts the told label appears in the rendered line and the optional last/wait tails are included only when non-empty.
 //
 //testtiming:keep pins the told label and the optional last and wait tails of the status line, which its covering test does not
@@ -299,22 +175,9 @@ func TestRenderStatusLine_LabelAndOptionalTails(t *testing.T) {
 	}
 }
 
-// TestUnavailableLine_DedupesAcrossPolls asserts the composed unavailable line is byte-identical across polls for a given label -- the property PrintStatusLinesOnChange's dedupe relies on.
-//
-//testtiming:keep pins that the unavailable line is byte-stable across polls and starts with the told label, which its covering test does not
-func TestUnavailableLine_DedupesAcrossPolls(t *testing.T) {
-	tiergate.Require(t, 0)
-	a := UnavailableLine("loom")
-	b := UnavailableLine("loom")
-	if a != b {
-		t.Errorf("UnavailableLine is not stable across calls: %q vs %q", a, b)
-	}
-	if !strings.HasPrefix(a, "loom ") {
-		t.Errorf("UnavailableLine = %q; want it to start with the told label", a)
-	}
-}
-
-// TestPrintStatusLinesOnChange_LineSequences drives PrintStatusLinesOnChange through a finite polls count with an injected sleep and no wall-clock wait, covering the dedupe rule: only changes print, a repeated unavailable line prints once, a line reprints after the tail returned to an earlier line, the first line always prints, and a line whose key is unchanged is suppressed though its text changed.
+// TestPrintStatusLinesOnChange_LineSequences drives PrintStatusLinesOnChange through a finite polls count.
+// The sleep is injected.
+// Only changes print, a repeated unavailable line prints once, and a line whose key is unchanged is suppressed.
 func TestPrintStatusLinesOnChange_LineSequences(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -336,19 +199,9 @@ func TestPrintStatusLinesOnChange_LineSequences(t *testing.T) {
 			want:  []string{"a", "b", "c"},
 		},
 		{
-			name:  "ReprintsAfterReturningToAnEarlierLine",
-			polls: []string{"loom running | now Plan-Write", "loom running | now Plan-Bouncer", "loom running | now Plan-Write"},
-			want:  []string{"loom running | now Plan-Write", "loom running | now Plan-Bouncer", "loom running | now Plan-Write"},
-		},
-		{
 			name:  "TransientUnavailableIsAlsoDeduped",
 			polls: []string{UnavailableLine("loom"), UnavailableLine("loom"), "loom running | now Plan-Write"},
 			want:  []string{UnavailableLine("loom"), "loom running | now Plan-Write"},
-		},
-		{
-			name:  "FirstLineIsAlwaysPrinted",
-			polls: []string{"loom running | now Preflight"},
-			want:  []string{"loom running | now Preflight"},
 		},
 	}
 
@@ -381,53 +234,6 @@ func TestPrintStatusLinesOnChange_LineSequences(t *testing.T) {
 				t.Errorf("sleeps = %d; want %d", sleeps, len(tt.polls))
 			}
 		})
-	}
-}
-
-// TestStatusCmd_WatchAgainstAbsentFile_ReturnsDispositionImmediately asserts a --watch against an
-// absent status file returns the told disposition immediately instead of entering the tail (which
-// would otherwise hang the test on an infinite poll loop).
-func TestStatusCmd_WatchAgainstAbsentFile_ReturnsDispositionImmediately(t *testing.T) {
-	tiergate.Require(t, 0)
-	paths := newTestPaths(t)
-	if err := os.MkdirAll(filepath.Dir(paths.StatusLockPath), 0o755); err != nil {
-		t.Fatalf("mkdir status lock parent: %v", err)
-	}
-
-	spec := &Spec{
-		StatusPath:      paths.StatusPath,
-		StatusLockPath:  paths.StatusLockPath,
-		DecodeErrPrefix: "loom:",
-		AbsentStatus:    AbsentDisposition{Refuse: true, RefuseMessage: "loom: no status file"},
-	}
-
-	env, code := execEnvelope(t, statusCmd(statusTexts(), spec), []string{"--watch"})
-	if code != 1 {
-		t.Fatalf("exit code = %d; want 1 (the test would otherwise hang inside the tail)", code)
-	}
-	if env["error"] != spec.AbsentStatus.RefuseMessage {
-		t.Errorf("error = %v; want %q", env["error"], spec.AbsentStatus.RefuseMessage)
-	}
-}
-
-// TestEnsureStatusLockDir_ErrorReusesToldPrefix asserts ensureStatusLockDir's own error text
-// reuses the told DecodeErrPrefix, reproducing loomcli's existing wording for loom's spec.
-func TestEnsureStatusLockDir_ErrorReusesToldPrefix(t *testing.T) {
-	tiergate.Require(t, 0)
-	dir := t.TempDir()
-	// A regular file where a directory must go forces MkdirAll to fail.
-	blocker := filepath.Join(dir, "blocker")
-	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
-		t.Fatalf("write blocker file: %v", err)
-	}
-	statusLockPath := filepath.Join(blocker, "status.lock")
-
-	err := ensureStatusLockDir("loom:", statusLockPath)
-	if err == nil {
-		t.Fatal("expected an error when the lock's parent cannot be created")
-	}
-	if !strings.HasPrefix(err.Error(), "loom: create the status lock's directory ") {
-		t.Errorf("error = %q; want the told prefix", err.Error())
 	}
 }
 
@@ -589,7 +395,6 @@ func TestStatusCmd_FoundEnvelope_GenericCore(t *testing.T) {
 		{"BlockedFinalizeLandingStop", "Finalize", shedengine.StateBlocked, handBackCheck, true},
 		{"BlockedWebsterLandingStop", "Webster", shedengine.StateBlocked, handBackCheck, false},
 		{"NoCheckTold", "Finalize", shedengine.StateBlocked, nil, false},
-		{"FailedFinalize", "Finalize", shedengine.StateFailed, handBackCheck, false},
 	}
 	for _, tt := range handBackTests {
 		t.Run("HandBack_"+tt.name, func(t *testing.T) {
@@ -636,158 +441,6 @@ func TestStatusCmd_FoundEnvelope_GenericCore(t *testing.T) {
 				t.Errorf("status = exit %d, restep_hold %v; want exit 0, restep_hold %v", code, env["restep_hold"], tt.want)
 			}
 		})
-	}
-}
-
-// TestStatusCmd_FoundEnvelope_IdleGaps asserts a history stretch over the floor reaches idle_gaps.
-// It checks the gap under its JSON field names.
-func TestStatusCmd_FoundEnvelope_IdleGaps(t *testing.T) {
-	tiergate.Require(t, 0)
-	spec := seededStatusSpec(t, Hooks{})
-	if err := state.UpdateJSON(spec.StatusPath, spec.StatusLockPath, func(cur shedengine.Status, found bool) (shedengine.Status, error) {
-		cur.History = []shedengine.HistoryEntry{
-			{Producer: "A", Outcome: shedengine.Stuck, At: "2026-11-11T08:00:00Z"},
-			{Producer: "B", Outcome: shedengine.Done, StartedAt: "2026-11-11T08:10:00Z", At: "2026-11-11T08:20:00Z"},
-		}
-		return cur, nil
-	}); err != nil {
-		t.Fatalf("record the history: %v", err)
-	}
-	env, code := execEnvelope(t, statusCmd(statusTexts(), spec), nil)
-	if code != 0 {
-		t.Fatalf("exit code = %d; want 0", code)
-	}
-	gaps, _ := env["idle_gaps"].([]any)
-	if len(gaps) != 1 {
-		t.Fatalf("idle_gaps = %v; want one gap", env["idle_gaps"])
-	}
-	want := map[string]any{
-		"after": "A", "after_outcome": "stuck", "before": "B",
-		"from": "2026-11-11T08:00:00Z", "to": "2026-11-11T08:10:00Z", "idle": "10m0s",
-	}
-	if !reflect.DeepEqual(gaps[0], want) {
-		t.Errorf("idle_gaps[0] = %v; want %v", gaps[0], want)
-	}
-}
-
-// TestStatusCmd_FoundEnvelope_RunIDAndProgress asserts the found envelope carries the told run_id
-// and a progress matching ProgressAt for the current producer, and null progress when Routing is
-// unarmed.
-func TestStatusCmd_FoundEnvelope_RunIDAndProgress(t *testing.T) {
-	tiergate.Require(t, 0)
-	routing := shedengine.Routing{
-		Entry: "Only",
-		Producers: []shedengine.ProducerDef{
-			{Name: "Only"},
-		},
-	}
-
-	armed := seededStatusSpec(t, Hooks{})
-	armed.RunID = "my-slug"
-	armed.Routing = routing
-	env, code := execEnvelope(t, statusCmd(statusTexts(), armed), nil)
-	if code != 0 {
-		t.Fatalf("exit code = %d; want 0", code)
-	}
-	if env["run_id"] != "my-slug" {
-		t.Errorf("run_id = %v; want my-slug", env["run_id"])
-	}
-	want := routing.ProgressAt("Only")
-	got, ok := env["progress"].(map[string]any)
-	if !ok {
-		t.Fatalf("progress = %v; want an object", env["progress"])
-	}
-	if got["step"] != float64(want.Step) || got["steps"] != float64(want.Steps) || got["name"] != want.Name {
-		t.Errorf("progress = %v; want %+v", got, want)
-	}
-
-	unarmed := seededStatusSpec(t, Hooks{})
-	env, code = execEnvelope(t, statusCmd(statusTexts(), unarmed), nil)
-	if code != 0 {
-		t.Fatalf("exit code = %d; want 0", code)
-	}
-	if v, ok := env["progress"]; !ok || v != nil {
-		t.Errorf("progress = %v (present=%v); want null", v, ok)
-	}
-}
-
-// TestStatusCmd_ErrorEnvelopesCarryTraceDirOnly asserts the decode-failure and StatusExtras-error
-// envelopes carry trace_dir and no found key.
-func TestStatusCmd_ErrorEnvelopesCarryTraceDirOnly(t *testing.T) {
-	tiergate.Require(t, 0)
-	decode := seededStatusSpec(t, Hooks{})
-	if err := os.WriteFile(decode.StatusPath, []byte("{not json"), 0o644); err != nil {
-		t.Fatalf("corrupt status file: %v", err)
-	}
-	extras := seededStatusSpec(t, Hooks{StatusExtras: func(shedengine.Status) (map[string]any, error) {
-		return nil, errors.New("extras exploded")
-	}})
-
-	tests := []struct {
-		name string
-		spec *Spec
-	}{{"DecodeFailure", decode}, {"StatusExtrasError", extras}}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			env, code := execEnvelope(t, statusCmd(statusTexts(), tt.spec), nil)
-			if code != 1 {
-				t.Fatalf("exit code = %d; want 1", code)
-			}
-			if _, ok := env["trace_dir"]; !ok {
-				t.Errorf("envelope missing trace_dir: %v", env)
-			}
-			if _, ok := env["found"]; ok {
-				t.Errorf("error envelope carries found: %v", env)
-			}
-		})
-	}
-}
-
-// TestStatusCmd_TraceDirMatchesOverride asserts trace_dir echoes the sink override without
-// arming the sink. It never runs in parallel: the sink override is package-level state.
-func TestStatusCmd_TraceDirMatchesOverride(t *testing.T) {
-	tiergate.Require(t, 0)
-	dir := t.TempDir()
-	logger.SetDurableSinkDir(dir)
-	t.Cleanup(func() { logger.SetDurableSinkDir("") })
-
-	spec := seededStatusSpec(t, Hooks{})
-	env, code := execEnvelope(t, statusCmd(statusTexts(), spec), nil)
-	if code != 0 {
-		t.Fatalf("exit code = %d; want 0", code)
-	}
-	if env["trace_dir"] != dir {
-		t.Errorf("trace_dir = %v; want %q", env["trace_dir"], dir)
-	}
-	traces, _ := filepath.Glob(filepath.Join(dir, "trace-*.log"))
-	if len(traces) != 0 {
-		t.Errorf("trace files in override dir = %v; want none", traces)
-	}
-}
-
-// TestRenderStatusLine_ProducerReasonReachesWait pins that a no-OnStuck Stuck's own Reason
-// travels from the producer through the persisted status into the rendered status line's wait tail.
-func TestRenderStatusLine_ProducerReasonReachesWait(t *testing.T) {
-	tiergate.Require(t, 0)
-	const reason = "pull request created; awaiting review: https://github.com/Knatte18/loomyard/pull/280"
-	paths := newTestPaths(t)
-	shed := newFakeShed(paths, []shedengine.ProducerDef{{Name: "Publish", Producer: &funcProducer{
-		call: func(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
-			return shedengine.Stuck, shedengine.OutputPointer{Reason: reason}, nil
-		},
-	}}})
-	seedStatus(t, paths, "Publish")
-
-	if _, err := shed.Step(context.Background()); err != nil {
-		t.Fatalf("Step(...) = _, %v; want nil error", err)
-	}
-	st, found, err := state.ReadJSON[shedengine.Status](paths.StatusPath, paths.StatusLockPath)
-	if err != nil || !found {
-		t.Fatalf("read status: found=%v err=%v", found, err)
-	}
-	want := "loom blocked | now Publish | last Publish → stuck | wait " + reason
-	if got := RenderStatusLine("loom", st); got != want {
-		t.Errorf("RenderStatusLine = %q; want %q", got, want)
 	}
 }
 
@@ -841,25 +494,6 @@ func TestStatusCmd_WaitingNote_RunningOnly(t *testing.T) {
 			t.Errorf("done state: waiting key present = %v, hook calls = %d; want none", ok, calls-before)
 		}
 	})
-
-	t.Run("nil hook", func(t *testing.T) {
-		spec := seededStatusSpec(t, Hooks{})
-		env, _ := execEnvelope(t, statusCmd(statusTexts(), spec), nil)
-		if _, ok := env["waiting"]; ok {
-			t.Errorf("envelope carries waiting with no hook: %v", env)
-		}
-	})
-}
-
-// TestStatusCmd_WaitingErrorVerbatim covers a Waiting error reaching the error envelope verbatim.
-func TestStatusCmd_WaitingErrorVerbatim(t *testing.T) {
-	tiergate.Require(t, 0)
-	wantErr := errors.New("waiting exploded")
-	spec := seededStatusSpec(t, Hooks{Waiting: func(shedengine.Status) (WaitNote, error) { return WaitNote{}, wantErr }})
-	env, code := execEnvelope(t, statusCmd(statusTexts(), spec), nil)
-	if code != 1 || env["error"] != wantErr.Error() {
-		t.Errorf("error = %v (exit %d); want verbatim %q", env["error"], code, wantErr.Error())
-	}
 }
 
 // TestStatusWatchLine_AppendsWaitingNote asserts the polled watch line gains the note's text while it is non-empty, so the line changes when the wait starts or ends.

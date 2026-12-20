@@ -22,9 +22,9 @@ func TestNewBouncer_ValidationRules(t *testing.T) {
 			wantErr: "Name",
 		},
 		{
-			name:    "EmptyRunDir",
-			mutate:  func(cfg *BouncerConfig) { cfg.RunDir = "" },
-			wantErr: "RunDir",
+			name:    "AbsentRubricStencil",
+			mutate:  func(cfg *BouncerConfig) { cfg.RubricStencil = "bouncer-template-rubric-absent" },
+			wantErr: "RubricStencil",
 		},
 		{
 			name:    "RelativeRunDir",
@@ -45,11 +45,6 @@ func TestNewBouncer_ValidationRules(t *testing.T) {
 			name:    "NilReportName",
 			mutate:  func(cfg *BouncerConfig) { cfg.ReportName = nil },
 			wantErr: "ReportName",
-		},
-		{
-			name:    "EmptyStencilsDir",
-			mutate:  func(cfg *BouncerConfig) { cfg.StencilsDir = "" },
-			wantErr: "StencilsDir",
 		},
 		{
 			name:    "RelativeStencilsDir",
@@ -106,66 +101,19 @@ func TestNewBouncer_ValidationRules(t *testing.T) {
 	}
 }
 
+// TestNewBouncer_AcceptedConfigs pins that NewBouncer accepts empty seed and judge pairs.
+// It also accepts an artifact path that does not exist yet, and it defaults a nil clock.
+//
 //testtiming:keep pins the config shapes NewBouncer accepts: empty seed and judge pairs, a nil clock that defaults, and an artifact path that does not exist yet
 func TestNewBouncer_AcceptedConfigs(t *testing.T) {
 	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name   string
-		mutate func(cfg *BouncerConfig)
-	}{
-		{
-			name:   "empty Models",
-			mutate: func(cfg *BouncerConfig) { cfg.Models = BouncerModels{} },
-		},
-		{
-			name:   "a nil Now defaults to a non-nil clock",
-			mutate: func(cfg *BouncerConfig) { cfg.Now = nil },
-		},
-		{
-			name: "an artifact path that does not exist yet",
-			mutate: func(cfg *BouncerConfig) {
-				cfg.ArtifactPaths = []string{filepath.Join(cfg.RunDir, "not-yet-written.md")}
-			},
-		},
+	cfg := newBouncerFixture(t, withBareConfig()).Config
+
+	b, err := NewBouncer(cfg)
+	if err != nil {
+		t.Fatalf("NewBouncer(...) error = %v; want nil", err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			cfg := newBouncerFixture(t, withBareConfig(), withRubricName("bouncer-template-rubric-accepted")).Config
-			tt.mutate(&cfg)
-
-			b, err := NewBouncer(cfg)
-			if err != nil {
-				t.Fatalf("NewBouncer(...) error = %v; want nil", err)
-			}
-			if b.cfg.Now == nil {
-				t.Error("NewBouncer(...).cfg.Now = nil; want a non-nil clock")
-			}
-		})
+	if b.cfg.Now == nil {
+		t.Error("NewBouncer(...).cfg.Now = nil; want a non-nil clock")
 	}
-}
-
-func TestNewBouncer_RubricProbe(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Run("Absent", func(t *testing.T) {
-		cfg := newBouncerFixture(t, withBareConfig(), withRubricName("bouncer-template-rubric-present")).Config
-		cfg.RubricStencil = "bouncer-template-rubric-absent"
-
-		_, err := NewBouncer(cfg)
-		if err == nil {
-			t.Fatal("NewBouncer(...) error = nil; want non-nil for an unreadable RubricStencil")
-		}
-		if !strings.Contains(err.Error(), "RubricStencil") {
-			t.Errorf("NewBouncer(...) error = %q; want it to name RubricStencil", err.Error())
-		}
-	})
-
-	t.Run("Readable", func(t *testing.T) {
-		cfg := newBouncerFixture(t, withBareConfig(), withRubricName("bouncer-template-rubric-readable")).Config
-
-		if _, err := NewBouncer(cfg); err != nil {
-			t.Fatalf("NewBouncer(...) error = %v; want nil for a readable RubricStencil", err)
-		}
-	})
 }

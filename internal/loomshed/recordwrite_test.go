@@ -47,16 +47,6 @@ func newRecordWriteFixture(t *testing.T, body string, found bool) *recordWriteFi
 	return fixture
 }
 
-// mustRead returns the content of path.
-func mustRead(t *testing.T, path string) string {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
-	return string(data)
-}
-
 func TestRecordWrite_Call(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

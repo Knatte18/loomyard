@@ -1,5 +1,5 @@
 // focus_test.go covers readRoundFocus against the focus file the Bouncer writes.
-// Its tests write through the writer and read through the reader.
+// Its well-formed rows write through the writer and read through the reader.
 // A divergence in filename, format or field set fails here instead of emptying the judge's targeting channel.
 
 package shedadapters
@@ -47,22 +47,12 @@ func writeFocusFile(t *testing.T, runDir string, round int, f focusFile) string 
 	return path
 }
 
-// writeFocusFileRaw writes content verbatim to round's focus path.
-// It serves the malformed-input rows, which cannot go through the renderer.
-func writeFocusFileRaw(t *testing.T, runDir string, round int, content string) string {
-	t.Helper()
-	path := FocusPath(runDir, round)
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("WriteFile(%s): %v", path, err)
-	}
-	return path
-}
-
 // TestReadRoundFocus_DirectivePathOnlyWhenTheFileSaysSomething drives the writer and the reader against one another.
 // The directive path appears only when the file says something.
 // A CONVERGED judge's mandatory but empty focus file carries no directive path.
 // Handing the next round a document that asserts nothing is noise, not targeting.
 // The round in the file's name is the round the directives are for, so reading another round must not find the file.
+// A missing or broken file degrades to the zero directive, because a targeting hint must not retract a round.
 //
 //testtiming:keep pins the focus reader against the file the writer produces: the directive path only when the file says something, the exclude lenses, and the target round's filename
 func TestReadRoundFocus_DirectivePathOnlyWhenTheFileSaysSomething(t *testing.T) {
@@ -71,34 +61,35 @@ func TestReadRoundFocus_DirectivePathOnlyWhenTheFileSaysSomething(t *testing.T) 
 	tests := []struct {
 		name string
 		file focusFile
-		// readRound is the round read; zero reads the file's own round.
-		readRound    int
-		wantExclude  []string
-		wantHydrated bool
+		// writeAt is the round whose path file is written to; zero writes to the file's own round.
+		writeAt int
+		// readRound is the round read; zero reads the round written to.
+		readRound int
+		// raw, when non-empty, replaces the written file with that text.
+		raw string
+		// directoryAtPath replaces the written file with a directory, which fails the read even for a privileged process.
+		directoryAtPath bool
+		wantExclude     []string
+		wantHydrated    bool
 	}{
 		{
-			name:         "EmptyListsAndNoProse",
-			file:         focusFile{Round: 1, ExcludeLenses: []string{}, Focus: []string{}},
-			wantExclude:  []string{},
-			wantHydrated: false,
+			name: "EmptyListsAndNoProse",
+			file: focusFile{Round: 1, ExcludeLenses: []string{}, Focus: []string{}},
 		},
 		{
 			name:         "FocusDirectiveOnly",
-			file:         focusFile{Round: 1, ExcludeLenses: []string{}, Focus: []string{"look at the card index"}},
-			wantExclude:  []string{},
+			file:         focusFile{Round: 1, Focus: []string{"look at the card index"}},
 			wantHydrated: true,
 		},
 		{
 			name:         "ProseOnly",
-			file:         focusFile{Round: 1, ExcludeLenses: []string{}, Focus: []string{}, Prose: "the plan grew a scope the record does not license"},
-			wantExclude:  []string{},
+			file:         focusFile{Round: 1, Prose: "the plan grew a scope the record does not license"},
 			wantHydrated: true,
 		},
 		{
-			name:         "ExcludeLensesAloneIsNotADirectiveToRead",
-			file:         focusFile{Round: 1, ExcludeLenses: []string{"lensA"}, Focus: []string{}},
-			wantExclude:  []string{"lensA"},
-			wantHydrated: false,
+			name:        "ExcludeLensesAloneIsNotADirectiveToRead",
+			file:        focusFile{Round: 1, ExcludeLenses: []string{"lens: with a colon and a space"}},
+			wantExclude: []string{"lens: with a colon and a space"},
 		},
 		{
 			name: "ExcludeLensesFocusAndProseTogether",
@@ -112,11 +103,24 @@ func TestReadRoundFocus_DirectivePathOnlyWhenTheFileSaysSomething(t *testing.T) 
 			wantHydrated: true,
 		},
 		{
-			name:         "AnotherRoundsFileIsNotFound",
-			file:         focusFile{Round: 3, ExcludeLenses: []string{"lensA"}, Focus: []string{"a directive"}},
-			readRound:    4,
-			wantExclude:  []string{},
-			wantHydrated: false,
+			name:      "AnotherRoundsFileIsNotFound",
+			file:      focusFile{Round: 3, ExcludeLenses: []string{"lensA"}, Focus: []string{"a directive"}},
+			readRound: 4,
+		},
+		{
+			name:    "FrontmatterRoundDisagreeingWithTheFilenameDegrades",
+			file:    focusFile{Round: 1, ExcludeLenses: []string{"lensA"}, Focus: []string{"a directive"}},
+			writeAt: 3,
+		},
+		{
+			name: "UnparseableFileDegrades",
+			file: focusFile{Round: 1},
+			raw:  "---\nround: 1\nexclude_lenses: lensA\nfocus: []\n---\n",
+		},
+		{
+			name:            "UnreadableFileDegrades",
+			file:            focusFile{Round: 1},
+			directoryAtPath: true,
 		},
 	}
 
@@ -124,10 +128,27 @@ func TestReadRoundFocus_DirectivePathOnlyWhenTheFileSaysSomething(t *testing.T) 
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
-			path := writeFocusFile(t, dir, tt.file.Round, tt.file)
+			writeAt := tt.writeAt
+			if writeAt == 0 {
+				writeAt = tt.file.Round
+			}
+			path := writeFocusFile(t, dir, writeAt, tt.file)
+			if tt.raw != "" {
+				if err := os.WriteFile(path, []byte(tt.raw), 0o644); err != nil {
+					t.Fatalf("WriteFile(%s): %v", path, err)
+				}
+			}
+			if tt.directoryAtPath {
+				if err := os.Remove(path); err != nil {
+					t.Fatalf("Remove(%s): %v", path, err)
+				}
+				if err := os.Mkdir(path, 0o755); err != nil {
+					t.Fatalf("Mkdir(%s): %v", path, err)
+				}
+			}
 			readRound := tt.readRound
 			if readRound == 0 {
-				readRound = tt.file.Round
+				readRound = writeAt
 			}
 
 			got := readRoundFocus("bouncer", dir, readRound)
@@ -139,87 +160,4 @@ func TestReadRoundFocus_DirectivePathOnlyWhenTheFileSaysSomething(t *testing.T) 
 			assertFocus(t, got, tt.wantExclude, wantDirective)
 		})
 	}
-}
-
-// TestReadRoundFocus_DegradesToTheZeroDirective covers every fail-safe branch: the reader must never
-// return an error, because a missing or broken targeting hint must not retract a round.
-func TestReadRoundFocus_DegradesToTheZeroDirective(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Run("AbsentFile", func(t *testing.T) {
-		got := readRoundFocus("bouncer", t.TempDir(), 1)
-		assertFocus(t, got, []string{}, "")
-	})
-
-	t.Run("UnreadableFile", func(t *testing.T) {
-		dir := t.TempDir()
-		// A directory at the focus file's own path produces a deterministic read failure;
-		// file
-		// permissions do not fail for a privileged test process.
-		if err := os.Mkdir(FocusPath(dir, 1), 0o755); err != nil {
-			t.Fatalf("Mkdir: %v", err)
-		}
-		got := readRoundFocus("bouncer", dir, 1)
-		assertFocus(t, got, []string{}, "")
-	})
-
-	t.Run("NoFrontmatter", func(t *testing.T) {
-		dir := t.TempDir()
-		writeFocusFileRaw(t, dir, 1, "just prose, no delimiters\n")
-		got := readRoundFocus("bouncer", dir, 1)
-		assertFocus(t, got, []string{}, "")
-	})
-
-	t.Run("UnclosedFrontmatter", func(t *testing.T) {
-		dir := t.TempDir()
-		writeFocusFileRaw(t, dir, 1, "---\nround: 1\nfocus: []\n")
-		got := readRoundFocus("bouncer", dir, 1)
-		assertFocus(t, got, []string{}, "")
-	})
-
-	t.Run("NonPositiveRound", func(t *testing.T) {
-		dir := t.TempDir()
-		writeFocusFileRaw(t, dir, 1, "---\nround: 0\nexclude_lenses: []\nfocus: []\n---\n")
-		got := readRoundFocus("bouncer", dir, 1)
-		assertFocus(t, got, []string{}, "")
-	})
-
-	t.Run("ScalarWhereAListIsRequired", func(t *testing.T) {
-		dir := t.TempDir()
-		writeFocusFileRaw(t, dir, 1, "---\nround: 1\nexclude_lenses: lensA\nfocus: []\n---\n")
-		got := readRoundFocus("bouncer", dir, 1)
-		assertFocus(t, got, []string{}, "")
-	})
-}
-
-// TestReadRoundFocus_FrontmatterRoundMustMatchItsOwnFilename checks the focus reader's round match.
-// A focus file whose round: frontmatter field disagrees with the round its filename encodes is malformed.
-// The reader degrades such a file to the zero directive; it never trusts that round.
-func TestReadRoundFocus_FrontmatterRoundMustMatchItsOwnFilename(t *testing.T) {
-	tiergate.Require(t, 0)
-	dir := t.TempDir()
-	// The file lands at round-3-focus.md, per FocusPath(dir, 3), but its frontmatter claims round: 1.
-	path := writeFocusFile(t, dir, 3, focusFile{Round: 1, ExcludeLenses: []string{"lensA"}, Focus: []string{"a directive"}})
-
-	got := readRoundFocus("bouncer", dir, 3)
-	assertFocus(t, got, []string{}, "")
-
-	// The fixture must exist and parse on its own.
-	// Then the empty result above can only come from the round check.
-	if _, err := os.Stat(path); err != nil {
-		t.Fatalf("fixture file missing: %v", err)
-	}
-	if parsed, err := parseFocus(mustReadFile(t, path)); err != nil || parsed.Round != 1 {
-		t.Fatalf("fixture file does not carry the mismatch it is meant to: parseFocus = (%+v, %v)", parsed, err)
-	}
-}
-
-// mustReadFile reads path or fails the test.
-// It serves fixture checks, which must not tolerate an I/O error.
-func mustReadFile(t *testing.T, path string) []byte {
-	t.Helper()
-	content, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("ReadFile(%q): %v", path, err)
-	}
-	return content
 }

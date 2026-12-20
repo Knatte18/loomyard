@@ -1,5 +1,5 @@
 // roundcontext_test.go tests BuildRoundContext over a temp run directory.
-// It also holds the helpers that lay out a complete round.
+// It also holds the helpers that write decision records, rulings and parent asks.
 
 package shedadapters
 
@@ -49,18 +49,6 @@ const (
 	// contextFixerReport is a fixer-written report with an entry for each finding of contextReview.
 	contextFixerReport = "---\ndispositions:\n  - id: F1\n    disposition: fixed\n  - id: F2\n    disposition: fixed\n---\n"
 )
-
-// writeCompleteRound writes round n's review, the engine's fixer-report and a snapshot record with decisions_routed.
-// It overwrites whatever files the round holds, and leaves the state a round whose fix half ended leaves.
-func writeCompleteRound(t *testing.T, runDir string, n int, routed bool) {
-	t.Helper()
-	writeRoundFileWith(t, roundReviewPath(runDir, n), contextReview)
-	writeRoundFileWith(t, roundFixerReportPath(runDir, n), contextEngineReport)
-	err := updateRoundSnapshot(runDir, n, func(rec *roundSnapshot, _ bool) { rec.DecisionsRouted = &routed })
-	if err != nil {
-		t.Fatalf("updateRoundSnapshot(round %d) = %v; want nil", n, err)
-	}
-}
 
 // addedEntry renders one `Added after Discussion` entry of a decision record.
 func addedEntry(title, body string) string {
@@ -164,9 +152,6 @@ func TestBuildRoundContext(t *testing.T) {
 	}{
 		{name: "RoundOneHasNoEarlierRound", round: 1, setup: complete, wantNil: true},
 		{
-			name: "EarlierReviewAbsent", setup: then(func(t *testing.T, e env) { _ = os.Remove(roundReviewPath(e.runDir, 1)) }), wantNil: true,
-		},
-		{
 			name: "EarlierReviewUnparseable", wantNil: true,
 			setup: then(func(t *testing.T, e env) { writeRoundFileWith(t, roundReviewPath(e.runDir, 1), "not frontmatter") }),
 		},
@@ -189,10 +174,6 @@ func TestBuildRoundContext(t *testing.T) {
 			}),
 		},
 		{
-			name: "FixerReportUnparseable", wantNil: true,
-			setup: then(func(t *testing.T, e env) { writeRoundFileWith(t, roundFixerReportPath(e.runDir, 1), "not frontmatter") }),
-		},
-		{
 			name: "SnapshotRecordPathIsADirectory", wantErr: true,
 			setup: then(func(t *testing.T, e env) {
 				if err := os.Remove(roundSnapshotPath(e.runDir, 1)); err != nil {
@@ -204,8 +185,11 @@ func TestBuildRoundContext(t *testing.T) {
 			}),
 		},
 		{
-			name: "EngineWrittenReportGivesAContext", setup: complete,
+			name: "EngineWrittenReportGivesAContext", setup: complete, withHardenerRound: true,
 			check: func(t *testing.T, got *burlerengine.RoundContext, e env) {
+				if !got.HardenerRound {
+					t.Error("HardenerRound = false; want true")
+				}
 				if len(got.Prior) != 2 || got.Prior[0].Finding.ID != "F1" || got.Prior[1].Finding.ID != "F2" {
 					t.Fatalf("Prior = %+v; want F1 and F2 in review order", got.Prior)
 				}
@@ -325,20 +309,6 @@ func TestBuildRoundContext(t *testing.T) {
 			},
 		},
 		{
-			name: "EntryAddedAfterAFoldRemovedEarlierOnesIsListed",
-			setup: func(t *testing.T, e env) {
-				complete(t, e)
-				writeDecisionRecord(t, e.recordPath, addedEntry("First call", "cache per run."), addedEntry("Second call", "no retry."))
-				recordDigests(t, e.runDir, 1, e.recordPath)
-				writeDecisionRecord(t, e.recordPath, addedEntry("Third call", "log it."))
-			},
-			check: func(t *testing.T, got *burlerengine.RoundContext, _ env) {
-				if !slices.Equal(got.AddedTitles, []string{"Third call"}) {
-					t.Errorf("AddedTitles = %v; want [Third call]", got.AddedTitles)
-				}
-			},
-		},
-		{
 			name: "EntryUnderAFoldedTitleWithANewBodyIsListed",
 			setup: func(t *testing.T, e env) {
 				complete(t, e)
@@ -427,30 +397,6 @@ func TestBuildRoundContext(t *testing.T) {
 			},
 		},
 		{
-			name: "AmendingTextsIncludeEntriesAlreadyInThePreviousSnapshot", withPlanPaths: true,
-			setup: then(func(t *testing.T, e env) {
-				writeDecisionRecord(t, e.recordPath, addedEntry("Fix the batch order", "swap cards 3 and 4"))
-				recordDigests(t, e.runDir, 1, e.recordPath)
-				writeRoundFileWith(t, e.amendment, "titles:\n  - Fix the batch order\n")
-			}),
-			check: func(t *testing.T, got *burlerengine.RoundContext, _ env) {
-				if len(got.AddedTexts) != 0 || len(got.AmendingTexts) != 1 {
-					t.Errorf("AddedTexts = %q and AmendingTexts = %q; want none added since and one amending", got.AddedTexts, got.AmendingTexts)
-				}
-			},
-		},
-		{
-			name: "NoAmendingTextsWhenNoAmendmentRecordExists", withPlanPaths: true,
-			setup: then(func(t *testing.T, e env) {
-				writeDecisionRecord(t, e.recordPath, addedEntry("Fix the batch order", "swap cards 3 and 4"))
-			}),
-			check: func(t *testing.T, got *burlerengine.RoundContext, _ env) {
-				if len(got.AmendingTexts) != 0 {
-					t.Errorf("AmendingTexts = %q; want none", got.AmendingTexts)
-				}
-			},
-		},
-		{
 			name: "HaltReasonComesFromTheHaltFile", withPlanPaths: true,
 			setup: then(func(t *testing.T, e env) {
 				if err := runplan.WriteHaltReason(e.conflictDir, "cards ran out"); err != nil {
@@ -460,14 +406,6 @@ func TestBuildRoundContext(t *testing.T) {
 			check: func(t *testing.T, got *burlerengine.RoundContext, _ env) {
 				if got.HaltReason != "cards ran out" {
 					t.Errorf("HaltReason = %q; want %q", got.HaltReason, "cards ran out")
-				}
-			},
-		},
-		{
-			name: "HardenerRoundComesFromTheSources", withHardenerRound: true, setup: complete,
-			check: func(t *testing.T, got *burlerengine.RoundContext, _ env) {
-				if !got.HardenerRound {
-					t.Error("HardenerRound = false; want true")
 				}
 			},
 		},

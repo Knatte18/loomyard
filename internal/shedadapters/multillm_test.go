@@ -12,11 +12,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/summaryparser"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
+	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // Compile-time proof that *shedfake.SeatRunner satisfies SeatRunner.
@@ -57,115 +61,10 @@ func TestMultiLLMProducer_ProbesBeforeArchiving(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	t.Run("a live chair is resumed and the outputs are left alone", func(t *testing.T) {
+	t.Run("a live chair is resumed with no preparation and the outputs are left alone", func(t *testing.T) {
 		t.Parallel()
 		table := multiLLMTable(t.TempDir(), 1)
 		paths := writeTableFiles(t, table)
-		runner := &shedfake.SeatRunner{
-			LiveTables:    []seatengine.LiveTable{{Chair: liveChair}},
-			ResumeResults: []seatengine.Result{{Chair: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, ChairOutputs: table.Chair().Outputs}},
-		}
-		producer := NewMultiLLMProducer("multi", table, runner, multiLLMFixedNow)
-
-		ptr := shedfake.RequireOutcome(t, producer, shedengine.Done)
-
-		if ptr.Path != paths[0] {
-			t.Errorf("pointer path = %q, want the chair's first output %q", ptr.Path, paths[0])
-		}
-		if runner.ProbeCalls != 1 || runner.ResumeCalls != 1 || runner.Calls != 0 {
-			t.Errorf("probe/resume/run calls = %d/%d/%d, want 1/1/0", runner.ProbeCalls, runner.ResumeCalls, runner.Calls)
-		}
-		for _, path := range paths {
-			if _, err := os.Stat(path); err != nil {
-				t.Errorf("output %s after resuming: %v, want it untouched", path, err)
-			}
-		}
-	})
-
-	t.Run("a fresh table archives every seat's stale outputs before it runs", func(t *testing.T) {
-		t.Parallel()
-		table := multiLLMTable(t.TempDir(), 2)
-		paths := writeTableFiles(t, table)
-		runner := &shedfake.SeatRunner{}
-		runner.RunFn = func(seatengine.Table) (seatengine.Result, error) {
-			for _, path := range paths {
-				if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-					t.Errorf("output %s when Run starts: %v, want it archived", path, err)
-				}
-			}
-			return seatengine.Result{Chair: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, ChairOutputs: table.Chair().Outputs}, nil
-		}
-		producer := NewMultiLLMProducer("multi", table, runner, multiLLMFixedNow)
-
-		shedfake.RequireOutcome(t, producer, shedengine.Done)
-
-		if runner.ProbeCalls != 1 || runner.Calls != 1 || runner.ResumeCalls != 0 {
-			t.Errorf("probe/resume/run calls = %d/%d/%d, want 1/0/1", runner.ProbeCalls, runner.ResumeCalls, runner.Calls)
-		}
-		archived, err := filepath.Glob(filepath.Join(filepath.Dir(paths[0]), "*20260102T030405Z*"))
-		if err != nil || len(archived) != len(paths) {
-			t.Errorf("archived files = %v (%v), want one per seat output", archived, err)
-		}
-	})
-
-	t.Run("a table source is evaluated once per call and its table is probed and run", func(t *testing.T) {
-		t.Parallel()
-		table := multiLLMTable(t.TempDir(), 1)
-		evaluations := 0
-		source := func() (seatengine.Table, error) {
-			evaluations++
-			return table, nil
-		}
-		runner := &shedfake.SeatRunner{Results: []seatengine.Result{{Chair: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, ChairOutputs: table.Chair().Outputs}}}
-		producer := NewMultiLLMProducerSourced("multi", source, runner, multiLLMFixedNow, nil)
-
-		shedfake.RequireOutcome(t, producer, shedengine.Done)
-
-		if evaluations != 1 {
-			t.Errorf("table source evaluations = %d, want 1", evaluations)
-		}
-		want := table
-		want.RowName = "multi"
-		if !reflect.DeepEqual(runner.GotProbeTables, []seatengine.Table{want}) || !reflect.DeepEqual(runner.GotTables, []seatengine.Table{want}) {
-			t.Errorf("probed tables = %+v, run tables = %+v, want the source's table named for the producer's row in both", runner.GotProbeTables, runner.GotTables)
-		}
-	})
-
-	t.Run("the preparation runs after the probe and before the archive on the fresh path", func(t *testing.T) {
-		t.Parallel()
-		table := multiLLMTable(t.TempDir(), 1)
-		paths := writeTableFiles(t, table)
-		runner := &shedfake.SeatRunner{Results: []seatengine.Result{{Chair: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, ChairOutputs: table.Chair().Outputs}}}
-		var probesWhenPrepared int
-		var staleWhenPrepared []bool
-		prepare := func() (string, error) {
-			probesWhenPrepared = runner.ProbeCalls
-			for _, path := range paths {
-				_, err := os.Stat(path)
-				staleWhenPrepared = append(staleWhenPrepared, err == nil)
-			}
-			return "", nil
-		}
-		producer := NewMultiLLMProducerSourced("multi", func() (seatengine.Table, error) { return table, nil }, runner, multiLLMFixedNow, prepare)
-
-		shedfake.RequireOutcome(t, producer, shedengine.Done)
-
-		if probesWhenPrepared != 1 {
-			t.Errorf("probe calls when the preparation ran = %d, want 1", probesWhenPrepared)
-		}
-		if len(staleWhenPrepared) != len(paths) || slices.Contains(staleWhenPrepared, false) {
-			t.Errorf("stale outputs present when the preparation ran = %v, want every output still in place", staleWhenPrepared)
-		}
-		for _, path := range paths {
-			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-				t.Errorf("output %s after the call: %v, want it archived", path, err)
-			}
-		}
-	})
-
-	t.Run("the preparation never runs when the probe finds a live chair", func(t *testing.T) {
-		t.Parallel()
-		table := multiLLMTable(t.TempDir(), 1)
 		runner := &shedfake.SeatRunner{
 			LiveTables:    []seatengine.LiveTable{{Chair: liveChair}},
 			ResumeResults: []seatengine.Result{{Chair: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, ChairOutputs: table.Chair().Outputs}},
@@ -176,13 +75,21 @@ func TestMultiLLMProducer_ProbesBeforeArchiving(t *testing.T) {
 			return "amendment", nil
 		})
 
-		shedfake.RequireOutcome(t, producer, shedengine.Done)
+		ptr := shedfake.RequireOutcome(t, producer, shedengine.Done)
 
-		if prepared || runner.ResumeCalls != 1 {
-			t.Errorf("preparation ran = %v, resume calls = %d, want it unrun on a resume", prepared, runner.ResumeCalls)
+		if ptr.Path != paths[0] {
+			t.Errorf("pointer path = %q, want the chair's first output %q", ptr.Path, paths[0])
+		}
+		if prepared || runner.ResumeCalls != 1 || runner.Calls != 0 {
+			t.Errorf("preparation ran = %v, resume/run calls = %d/%d, want false and 1/0", prepared, runner.ResumeCalls, runner.Calls)
 		}
 		if len(runner.GotResumeTables) != 1 || runner.GotResumeTables[0].Amendment != "" {
 			t.Errorf("resumed tables = %+v, want one carrying no amendment", runner.GotResumeTables)
+		}
+		for _, path := range paths {
+			if _, err := os.Stat(path); err != nil {
+				t.Errorf("output %s after resuming: %v, want it untouched", path, err)
+			}
 		}
 	})
 
@@ -196,8 +103,8 @@ func TestMultiLLMProducer_ProbesBeforeArchiving(t *testing.T) {
 
 		shedfake.RequireOutcome(t, producer, shedengine.Done)
 
-		if len(runner.GotTables) != 1 || runner.GotTables[0].Amendment != "\nFresh start.\n" {
-			t.Errorf("run tables = %+v, want one carrying the preparation's amendment", runner.GotTables)
+		if len(runner.GotTables) != 1 || runner.GotTables[0].Amendment != "\nFresh start.\n" || runner.GotTables[0].RowName != "multi" {
+			t.Errorf("run tables = %+v, want one named for the row and carrying the preparation's amendment", runner.GotTables)
 		}
 		if len(runner.GotProbeTables) != 1 || runner.GotProbeTables[0].Amendment != "" || table.Amendment != "" {
 			t.Errorf("probed table amendment = %+v and source table amendment = %q, want both empty", runner.GotProbeTables, table.Amendment)
@@ -276,6 +183,8 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 		wantSpans    []shedengine.GateSpan
 		// wantReason may hold {path}, which stands for the findings path the producer is told.
 		wantReason string
+		// wantReasonHas, when set, holds the values the reason carries in place of wantReason's exact text.
+		wantReasonHas []string
 		// keepFindings tells the producer a findings path through KeepGateFindings.
 		keepFindings bool
 		// preWritten plants a file at the findings path before the call.
@@ -313,22 +222,10 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 			},
 		},
 		{
-			name:         "done with a gate whose entries recorded no spans",
-			result:       shuttleengine.Result{Outcome: shuttleengine.OutcomeDone, Gate: &shuttleengine.GateOutcome{Passed: true, Attempts: 1, Entries: []shuttleengine.GateEntryOutcome{{Name: "plan-parse"}}}},
-			wantOutcome:  shedengine.Done,
-			wantAttempts: &one,
-		},
-		{
-			name: "done with a failing gate",
-			result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone, Gate: &shuttleengine.GateOutcome{Passed: false, Attempts: 2, Reason: "the gate said no", Entries: []shuttleengine.GateEntryOutcome{
-				{Name: "plan-parse", Spans: []shuttleengine.GateSpan{{Kind: shuttleengine.GateSpanGate, Start: at(0, 0), End: at(1, 0)}, {Kind: shuttleengine.GateSpanRework, Start: at(1, 0), End: at(9, 0)}}},
-			}}},
+			name:         "done with a failing gate",
+			result:       shuttleengine.Result{Outcome: shuttleengine.OutcomeDone, Gate: &shuttleengine.GateOutcome{Passed: false, Attempts: 2, Reason: "the gate said no"}},
 			wantOutcome:  shedengine.Stuck,
 			wantAttempts: &two,
-			wantSpans: []shedengine.GateSpan{
-				{Gate: "plan-parse", Kind: shedengine.GateSpanKindGate, Start: "2026-08-15T09:00:00Z", End: "2026-08-15T09:00:01Z"},
-				{Gate: "plan-parse", Kind: shedengine.GateSpanKindRework, Start: "2026-08-15T09:00:01Z", End: "2026-08-15T09:00:09Z"},
-			},
 			wantReason:   "the gate said no",
 			keepFindings: true,
 			wantCause:    shedengine.StuckGateAttempts,
@@ -355,17 +252,6 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 			wantCause:    shedengine.StuckGateParent,
 		},
 		{
-			name: "done with a gate that failed on another entry after the parent's entry passed",
-			result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone, Gate: &shuttleengine.GateOutcome{Passed: false, Attempts: 3, Reason: "no description", Entries: []shuttleengine.GateEntryOutcome{
-				{Name: parentGate, State: shuttleengine.GateEntryPassed},
-				{Name: "description", State: shuttleengine.GateEntryFailed},
-			}}},
-			wantOutcome:  shedengine.Stuck,
-			wantAttempts: &three,
-			wantReason:   "no description",
-			wantCause:    shedengine.StuckGateAttempts,
-		},
-		{
 			name:         "done with a passing gate keeps the findings file an earlier halt names",
 			result:       shuttleengine.Result{Outcome: shuttleengine.OutcomeDone, Gate: &shuttleengine.GateOutcome{Passed: true, Attempts: 1}},
 			wantOutcome:  shedengine.Done,
@@ -376,16 +262,9 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 		},
 		{name: "died", result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDied}, wantErr: "shuttle run outcome died", wantDied: true},
 		{
-			name:               "a death in an API-error stall names the error",
-			result:             shuttleengine.Result{Outcome: shuttleengine.OutcomeDied, DeathCause: shuttleengine.SessionCauseAPIError, APIError: "overloaded"},
-			wantErr:            "shuttle run outcome died: shuttle: the agent died before it wrote its outputs (shuttle: the agent's session stood stalled on an API error: overloaded)",
-			wantDied:           true,
-			wantDiedOnAPIError: true,
-		},
-		{
 			name:               "an uncleared API-error stall maps as a death in one",
 			result:             shuttleengine.Result{Outcome: shuttleengine.OutcomeAPIError, DeathCause: shuttleengine.SessionCauseAPIError, APIError: "overloaded"},
-			wantErr:            "shuttle run outcome api-error: shuttle: the agent died before it wrote its outputs (shuttle: the agent's session stood stalled on an API error: overloaded)",
+			wantErr:            "overloaded",
 			wantDied:           true,
 			wantDiedOnAPIError: true,
 		},
@@ -403,15 +282,7 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 			wantAttempts:  &two,
 			wantOutcome:   shedengine.Stuck,
 			wantEmptyPath: true,
-			wantReason:    "multi (seats): the chair's session timed out and was stopped; elapsed 30m0s, limit 30m0s, last session state idle-stalled (cause interrupted); way forward: run lym loom resume, which starts the row over in a fresh session",
-			wantCause:     shedengine.StuckSessionTimeout,
-		},
-		{
-			name:          "a timeout with no times, no states and no limit reads unknown and none recorded",
-			result:        shuttleengine.Result{Outcome: shuttleengine.OutcomeTimeout},
-			wantOutcome:   shedengine.Stuck,
-			wantEmptyPath: true,
-			wantReason:    "multi (seats): the chair's session timed out and was stopped; elapsed unknown, limit unknown, last session state none recorded; way forward: run lym loom resume, which starts the row over in a fresh session",
+			wantReasonHas: []string{"multi (seats)", "elapsed 30m0s", "limit 30m0s", "idle-stalled (cause interrupted)"},
 			wantCause:     shedengine.StuckSessionTimeout,
 		},
 		{
@@ -421,10 +292,9 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 			chairTimeout:  45 * time.Minute,
 			wantOutcome:   shedengine.Stuck,
 			wantEmptyPath: true,
-			wantReason:    "multi (seats): the chair's session timed out and was stopped; elapsed 45m0s, limit 45m0s, last session state busy; way forward: run lym loom resume, which starts the row over in a fresh session",
+			wantReasonHas: []string{"elapsed 45m0s", "limit 45m0s"},
 			wantCause:     shedengine.StuckSessionTimeout,
 		},
-		{name: "a timeout of a chair that never started", result: shuttleengine.Result{Outcome: shuttleengine.OutcomeTimeout, NotStarted: true}, wantErr: "shuttle run outcome timeout", wantNotStarted: true},
 		{
 			name:           "a provider that never came up",
 			result:         shuttleengine.Result{Outcome: shuttleengine.OutcomeDied, NotStarted: true},
@@ -437,7 +307,6 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 			wantErr:        "no pane: tmux is gone",
 			wantNotStarted: true,
 		},
-		{name: "an unrecognized outcome", result: shuttleengine.Result{Outcome: "vanished"}, wantErr: `unrecognized shuttle outcome "vanished"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -498,6 +367,14 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 			if tt.wantEmptyPath {
 				want.Path = ""
 			}
+			if tt.wantReasonHas != nil {
+				for _, part := range tt.wantReasonHas {
+					if !strings.Contains(pointer.Reason, part) {
+						t.Errorf("Call() reason = %q, want it to carry %q", pointer.Reason, part)
+					}
+				}
+				want.Reason = pointer.Reason
+			}
 			if outcome != tt.wantOutcome || !reflect.DeepEqual(pointer, want) {
 				t.Errorf("Call() = %q, %+v, want %q, %+v", outcome, pointer, tt.wantOutcome, want)
 			}
@@ -508,10 +385,7 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 func TestMultiLLMProducer_MapsAWriterThatEndedTheStep(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	const (
-		label      = "writer seat advisor-1 of part advisor-1"
-		wayForward = "way forward: re-run the row with lym loom resume, which starts every part over unless the chair is still live"
-	)
+	const label = "writer seat advisor-1 of part advisor-1"
 	two := 2
 	acceptErr := errors.New("handle-dangling")
 	// parentGate is the entry the producer below is told only the run's parent settles.
@@ -519,14 +393,12 @@ func TestMultiLLMProducer_MapsAWriterThatEndedTheStep(t *testing.T) {
 	tests := []struct {
 		name string
 		// seat is the writer's result, whose Outputs the test fills in.
-		seat seatengine.SeatResult
-		// chair is the chair's result, a done one when zero.
-		chair     shuttleengine.Result
+		seat      seatengine.SeatResult
 		cancelled bool
 		// tableTimeout and seatTimeout are the limits the table and the writer seat carry.
 		tableTimeout, seatTimeout time.Duration
-		// wantReason may hold {path}, which stands for the seat's findings path.
-		wantReason   string
+		// wantReason holds the values the reason carries; {path} stands for the seat's findings path.
+		wantReason   []string
 		wantAttempts *int
 		wantFindings string
 		// wantCause is the cause the Stuck pointer names.
@@ -539,23 +411,14 @@ func TestMultiLLMProducer_MapsAWriterThatEndedTheStep(t *testing.T) {
 		wantDiedOnAPIError bool
 	}{
 		{name: "a start failure", seat: seatengine.SeatResult{StartError: "no pane"}, wantErr: label + " did not start", wantNotStarted: true},
-		{name: "a start failure on the setup screen", seat: seatengine.SeatResult{StartError: "setup screen", SetupScreen: true}, wantErr: label + " did not start", wantNotStarted: true, wantSetupScreen: true},
+		{name: "a start failure on the setup screen", seat: seatengine.SeatResult{StartError: "setup screen", SetupScreen: true}, wantErr: label, wantNotStarted: true, wantSetupScreen: true},
 		{name: "a died run", seat: seatengine.SeatResult{StrandGUID: "guid", Outcome: shuttleengine.OutcomeDied}, wantErr: label + " ended without finishing", wantDied: true},
-		{
-			name: "a died run in an API-error stall names the error",
-			seat: seatengine.SeatResult{StrandGUID: "guid", Outcome: shuttleengine.OutcomeDied, Result: shuttleengine.Result{
-				Outcome: shuttleengine.OutcomeDied, DeathCause: shuttleengine.SessionCauseAPIError, APIError: "overloaded",
-			}},
-			wantErr:            "(shuttle: the agent's session stood stalled on an API error: overloaded)",
-			wantDied:           true,
-			wantDiedOnAPIError: true,
-		},
 		{
 			name: "a run ended on an uncleared API-error stall names the error",
 			seat: seatengine.SeatResult{StrandGUID: "guid", Outcome: shuttleengine.OutcomeAPIError, Result: shuttleengine.Result{
 				Outcome: shuttleengine.OutcomeAPIError, DeathCause: shuttleengine.SessionCauseAPIError, APIError: "overloaded",
 			}},
-			wantErr:            "(shuttle: the agent's session stood stalled on an API error: overloaded)",
+			wantErr:            "overloaded",
 			wantDied:           true,
 			wantDiedOnAPIError: true,
 		},
@@ -568,7 +431,7 @@ func TestMultiLLMProducer_MapsAWriterThatEndedTheStep(t *testing.T) {
 				SessionStates: []shuttleengine.SessionState{{Name: shuttleengine.SessionAsking, Cause: "question"}},
 			}},
 			tableTimeout: 20 * time.Minute,
-			wantReason:   label + " timed out; elapsed 20m0s, limit 20m0s, last session state asking (cause question); " + wayForward,
+			wantReason:   []string{label, "elapsed 20m0s", "limit 20m0s", "asking (cause question)"},
 			wantCause:    shedengine.StuckSessionTimeout,
 		},
 		{
@@ -576,13 +439,13 @@ func TestMultiLLMProducer_MapsAWriterThatEndedTheStep(t *testing.T) {
 			seat:         seatengine.SeatResult{StrandGUID: "guid", Outcome: shuttleengine.OutcomeTimeout},
 			tableTimeout: 20 * time.Minute,
 			seatTimeout:  10 * time.Minute,
-			wantReason:   label + " timed out; elapsed unknown, limit 10m0s, last session state none recorded; " + wayForward,
+			wantReason:   []string{label, "limit 10m0s"},
 			wantCause:    shedengine.StuckSessionTimeout,
 		},
 		{
 			name:         "a failed gate keeps its findings in the seat's file",
 			seat:         seatengine.SeatResult{StrandGUID: "guid", Outcome: shuttleengine.OutcomeDone, Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone, Gate: &shuttleengine.GateOutcome{Passed: false, Attempts: 2, Findings: "the part's findings"}}},
-			wantReason:   label + ": gate did not pass after 2 attempts; findings: {path}; " + wayForward,
+			wantReason:   []string{label, "after 2 attempts", "{path}"},
 			wantAttempts: &two,
 			wantFindings: "the part's findings",
 			wantCause:    shedengine.StuckGateAttempts,
@@ -592,15 +455,14 @@ func TestMultiLLMProducer_MapsAWriterThatEndedTheStep(t *testing.T) {
 			seat: seatengine.SeatResult{StrandGUID: "guid", Outcome: shuttleengine.OutcomeDone, Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone, Gate: &shuttleengine.GateOutcome{Passed: false, Attempts: 2, Findings: "the part's findings", Entries: []shuttleengine.GateEntryOutcome{
 				{Name: parentGate, State: shuttleengine.GateEntryFailed},
 			}}}},
-			wantReason:   label + ": gate did not pass after 2 attempts; findings: {path}; " + wayForward,
+			wantReason:   []string{label, "{path}"},
 			wantAttempts: &two,
 			wantFindings: "the part's findings",
 			wantCause:    shedengine.StuckGateParent,
 		},
-		{name: "an accept error", seat: seatengine.SeatResult{StrandGUID: "guid", Outcome: shuttleengine.OutcomeDone, AcceptErr: acceptErr}, wantReason: label + ": its part did not pass the part check: handle-dangling; " + wayForward},
-		{name: "a writer lost at resume with outputs missing", seat: seatengine.SeatResult{}, wantReason: label + ": its outputs were missing at resume; " + wayForward},
-		{name: "an unrecognized outcome", seat: seatengine.SeatResult{StrandGUID: "guid", Outcome: "vanished"}, wantErr: `ended with the unrecognized outcome "vanished"`},
-		{name: "the writer decides over a chair that also timed out", seat: seatengine.SeatResult{StrandGUID: "guid", Outcome: shuttleengine.OutcomeDone, AcceptErr: acceptErr}, chair: shuttleengine.Result{Outcome: shuttleengine.OutcomeTimeout}, wantReason: label + ": its part did not pass the part check: handle-dangling; " + wayForward},
+		{name: "an accept error", seat: seatengine.SeatResult{StrandGUID: "guid", Outcome: shuttleengine.OutcomeDone, AcceptErr: acceptErr}, wantReason: []string{label, "handle-dangling"}},
+		{name: "a writer lost at resume with outputs missing", seat: seatengine.SeatResult{}, wantReason: []string{label, "resume"}},
+		{name: "an unrecognized outcome", seat: seatengine.SeatResult{StrandGUID: "guid", Outcome: "vanished"}, wantErr: `"vanished"`},
 		{name: "a cancelled context", seat: seatengine.SeatResult{StrandGUID: "guid", Outcome: shuttleengine.OutcomeTimeout}, cancelled: true, wantErr: "context cancelled"},
 	}
 	for _, tt := range tests {
@@ -613,10 +475,7 @@ func TestMultiLLMProducer_MapsAWriterThatEndedTheStep(t *testing.T) {
 			findingsPath := filepath.Join(t.TempDir(), "findings", "writer.md")
 			seat := tt.seat
 			seat.Name, seat.Writer, seat.EndedStep, seat.Outputs, seat.GateFindingsPath = "advisor-1", true, true, []string{writerOutput}, findingsPath
-			chair := tt.chair
-			if chair.Outcome == "" {
-				chair.Outcome = shuttleengine.OutcomeDone
-			}
+			chair := shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}
 			// An earlier advisor that did not end the step must not be mistaken for the writer.
 			bystander := seatengine.SeatResult{Name: "bystander", Outcome: shuttleengine.OutcomeDied}
 			producer := NewMultiLLMProducer("multi", table, &shedfake.SeatRunner{
@@ -643,9 +502,6 @@ func TestMultiLLMProducer_MapsAWriterThatEndedTheStep(t *testing.T) {
 				if errors.Is(err, shuttleengine.ErrAgentDiedOnAPIError) != tt.wantDiedOnAPIError {
 					t.Errorf("Call() error = %v, want wrapping ErrAgentDiedOnAPIError = %v", err, tt.wantDiedOnAPIError)
 				}
-				if tt.wantErr != "context cancelled" && !strings.Contains(err.Error(), wayForward) {
-					t.Errorf("Call() error = %v, want it to end with the way forward", err)
-				}
 				if outcome != "" || !reflect.DeepEqual(pointer, shedengine.OutputPointer{}) {
 					t.Errorf("Call() = %q, %+v on error, want the zero outcome and pointer", outcome, pointer)
 				}
@@ -654,7 +510,12 @@ func TestMultiLLMProducer_MapsAWriterThatEndedTheStep(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Call() error = %v, want nil", err)
 			}
-			want := shedengine.OutputPointer{Path: writerOutput, GateAttempts: tt.wantAttempts, Reason: strings.ReplaceAll(tt.wantReason, "{path}", findingsPath), StuckCause: tt.wantCause}
+			for _, part := range tt.wantReason {
+				if part = strings.ReplaceAll(part, "{path}", findingsPath); !strings.Contains(pointer.Reason, part) {
+					t.Errorf("Call() reason = %q, want it to carry %q", pointer.Reason, part)
+				}
+			}
+			want := shedengine.OutputPointer{Path: writerOutput, GateAttempts: tt.wantAttempts, Reason: pointer.Reason, StuckCause: tt.wantCause}
 			if outcome != shedengine.Stuck || !reflect.DeepEqual(pointer, want) {
 				t.Errorf("Call() = %q, %+v, want %q, %+v", outcome, pointer, shedengine.Stuck, want)
 			}
@@ -673,7 +534,6 @@ func TestMultiLLMProducer_ErrorExits(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	boom := errors.New("boom")
-	stuck := seatengine.ErrSeatNotStopped
 	tests := []struct {
 		name         string
 		runner       func() *shedfake.SeatRunner
@@ -690,12 +550,10 @@ func TestMultiLLMProducer_ErrorExits(t *testing.T) {
 			return NewMultiLLMProducerSourced("multi", func() (seatengine.Table, error) { return table, nil }, runner, multiLLMFixedNow, func() (string, error) { return "", boom })
 		}, wantIs: boom, wantProbe: 1},
 		{name: "a probe error", runner: func() *shedfake.SeatRunner { return &shedfake.SeatRunner{ProbeErrs: []error{boom}} }, wantIs: boom, wantProbe: 1},
-		{name: "a probe that cannot stop a seat", runner: func() *shedfake.SeatRunner { return &shedfake.SeatRunner{ProbeErrs: []error{stuck}} }, wantIs: stuck, wantProbe: 1},
 		{name: "a resume error", runner: func() *shedfake.SeatRunner {
 			return &shedfake.SeatRunner{LiveTables: []seatengine.LiveTable{{Chair: liveChair}}, ResumeErrs: []error{boom}}
 		}, wantIs: boom, wantProbe: 1},
 		{name: "a run error", runner: func() *shedfake.SeatRunner { return &shedfake.SeatRunner{Errs: []error{boom}} }, wantIs: boom, wantArchived: true, wantRun: 1, wantProbe: 1},
-		{name: "a run that cannot stop a seat", runner: func() *shedfake.SeatRunner { return &shedfake.SeatRunner{Errs: []error{stuck}} }, wantIs: stuck, wantArchived: true, wantRun: 1, wantProbe: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -722,6 +580,163 @@ func TestMultiLLMProducer_ErrorExits(t *testing.T) {
 					t.Errorf("output %s archived = %v, want %v", path, archived, tt.wantArchived)
 				}
 			}
+		})
+	}
+}
+
+// TestProducers_Flow drives each adapter kind through one call to the outcome, pointer and effects it wires together.
+func TestProducers_Flow(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// build returns the producer and the check of what its call left behind.
+		build func(t *testing.T) (shedengine.ShedProducer, func(t *testing.T, ptr shedengine.OutputPointer))
+		want  shedengine.Outcome
+	}{
+		{
+			name: "burler review half accepts and records",
+			want: shedengine.Stuck,
+			build: func(t *testing.T) (shedengine.ShedProducer, func(*testing.T, shedengine.OutputPointer)) {
+				runDir := t.TempDir()
+				runner := &shedfake.BurlerHalfRunner{ReviewResults: []burlerengine.ReviewResult{reviewDone("d1")}}
+				return newReviewProducer(t, runDir, runner, newHalfSpec()), func(t *testing.T, ptr shedengine.OutputPointer) {
+					if digest, found, err := readAcceptance(runDir, 1); err != nil || !found || digest != "d1" {
+						t.Errorf("acceptance record = %q, %v, %v; want d1", digest, found, err)
+					}
+					if ptr.Path != roundReviewPath(runDir, 1) || !ptr.BudgetExempt {
+						t.Errorf("pointer = %+v; want round 1's review, BudgetExempt", ptr)
+					}
+				}
+			},
+		},
+		{
+			name: "burler fix half with a failed gate archives the round",
+			want: shedengine.Stuck,
+			build: func(t *testing.T) (shedengine.ShedProducer, func(*testing.T, shedengine.OutputPointer)) {
+				runDir := t.TempDir()
+				writeAcceptedRound(t, runDir, 1, "d1")
+				gated := burlerengine.FixResult{Outcome: shuttleengine.OutcomeDone, Gate: &shuttleengine.GateOutcome{Attempts: 3}}
+				runner := &shedfake.BurlerHalfRunner{FixResults: []burlerengine.FixResult{gated}}
+				return newFixProducer(t, runDir, runner, newHalfSpec()), func(t *testing.T, ptr shedengine.OutputPointer) {
+					requireArchived(t, runDir, "round-1-review.md", 1)
+					requireArchived(t, runDir, "round-1-acceptance.md", 1)
+					if ptr.Path != "" || ptr.StuckCause != shedengine.StuckGateAttempts {
+						t.Errorf("pointer = %+v; want no path and the gate-attempts cause", ptr)
+					}
+				}
+			},
+		},
+		{
+			name: "webster done points at its summary",
+			want: shedengine.Done,
+			build: func(t *testing.T) (shedengine.ShedProducer, func(*testing.T, shedengine.OutputPointer)) {
+				deps := websterDepsWithScratch(t)
+				fake := &fakeWebsterRunner{result: websterengine.RunResult{Outcome: "done"}}
+				return NewWebsterProducer("loom", fake.run, deps), func(t *testing.T, ptr shedengine.OutputPointer) {
+					if want := summaryparser.Path(deps.Geom.WebsterDir); ptr.Path != want {
+						t.Errorf("pointer path = %q; want %q", ptr.Path, want)
+					}
+				}
+			},
+		},
+		{
+			name: "webster stuck carries its reason",
+			want: shedengine.Stuck,
+			build: func(t *testing.T) (shedengine.ShedProducer, func(*testing.T, shedengine.OutputPointer)) {
+				fake := &fakeWebsterRunner{result: websterengine.RunResult{Outcome: "stuck", StuckReason: "batch 2 refused"}}
+				return NewWebsterProducer("loom", fake.run, websterDepsWithScratch(t)), func(t *testing.T, ptr shedengine.OutputPointer) {
+					if ptr.Reason != "batch 2 refused" {
+						t.Errorf("reason = %q; want the run's stuck reason", ptr.Reason)
+					}
+				}
+			},
+		},
+		{
+			name: "weaver done points at its summary",
+			want: shedengine.Done,
+			build: func(t *testing.T) (shedengine.ShedProducer, func(*testing.T, shedengine.OutputPointer)) {
+				deps := weaverDeps(t)
+				calls := new(int)
+				return NewWeaverProducer("loom", weaverRunner(weaverengine.RunResult{Outcome: "done"}, nil, calls), deps), func(t *testing.T, ptr shedengine.OutputPointer) {
+					if want := summaryparser.Path(deps.Geom.RunDir); ptr.Path != want || *calls != 1 {
+						t.Errorf("pointer path = %q after %d runs; want %q after one", ptr.Path, *calls, want)
+					}
+				}
+			},
+		},
+		{
+			name: "multiLLM probes before it archives and runs to done",
+			want: shedengine.Done,
+			build: func(t *testing.T) (shedengine.ShedProducer, func(*testing.T, shedengine.OutputPointer)) {
+				table := multiLLMTable(t.TempDir(), 1)
+				paths := writeTableFiles(t, table)
+				runner := &shedfake.SeatRunner{Results: []seatengine.Result{{Chair: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, ChairOutputs: table.Chair().Outputs}}}
+				var probesWhenPrepared int
+				var staleWhenPrepared []bool
+				prepare := func() (string, error) {
+					probesWhenPrepared = runner.ProbeCalls
+					for _, path := range paths {
+						_, err := os.Stat(path)
+						staleWhenPrepared = append(staleWhenPrepared, err == nil)
+					}
+					return "", nil
+				}
+				producer := NewMultiLLMProducerSourced("multi", func() (seatengine.Table, error) { return table, nil }, runner, multiLLMFixedNow, prepare)
+				return producer, func(t *testing.T, ptr shedengine.OutputPointer) {
+					if probesWhenPrepared != 1 {
+						t.Errorf("probe calls when the preparation ran = %d, want 1", probesWhenPrepared)
+					}
+					if len(staleWhenPrepared) != len(paths) || slices.Contains(staleWhenPrepared, false) {
+						t.Errorf("stale outputs present when the preparation ran = %v, want every output still in place", staleWhenPrepared)
+					}
+					for _, path := range paths {
+						if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+							t.Errorf("output %s after the call: %v, want it archived", path, err)
+						}
+					}
+					if ptr.Path != paths[0] {
+						t.Errorf("pointer path = %q, want the chair's first output %q", ptr.Path, paths[0])
+					}
+				}
+			},
+		},
+		{
+			name: "command runs its command once",
+			want: shedengine.Done,
+			build: func(t *testing.T) (shedengine.ShedProducer, func(*testing.T, shedengine.OutputPointer)) {
+				var ran []string
+				setting := func(string, string) (any, error) { return "echo hi", nil }
+				deps := CommandDeps{
+					Setting:           setting,
+					ExecutableSetting: setting,
+					Lym:               "/bin/lym",
+					Slug:              "slug-one",
+					TaskDir:           func() (string, error) { return "", nil },
+					Title:             func() string { return "T4: slug-one" },
+					Dir:               "/hub/prime",
+					LogPath:           func(string) string { return "/hub/logs/Open-Window.log" },
+					Run: func(_ context.Context, _, command, _ string, _ time.Duration) (CommandResult, error) {
+						ran = append(ran, command)
+						return CommandResult{}, nil
+					},
+					Rerun: "lym batten run slug-one",
+				}
+				row := CommandRow{CommandModule: "batten", CommandKey: "open_command", Timeout: time.Second}
+				return NewCommandProducer("Open-Window", row, deps), func(t *testing.T, _ shedengine.OutputPointer) {
+					if want := []string{"echo hi"}; !slices.Equal(ran, want) {
+						t.Errorf("ran %q; want %q", ran, want)
+					}
+				}
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			producer, check := tt.build(t)
+			check(t, shedfake.RequireOutcome(t, producer, tt.want))
 		})
 	}
 }

@@ -188,9 +188,12 @@ func (p *MultiLLMProducer) mapOutcome(ctx context.Context, table seatengine.Tabl
 		logger.Info("shedadapters: advisor seat result", "producer", p.name, "engine", multiLLMEngineLabel, "seat", advisor.Name, "outcome", advisor.Outcome, "startError", advisor.StartError, "notified", advisor.Notified, "strandGUID", advisor.StrandGUID)
 	}
 
+	var writer seatengine.SeatResult
+	writerEnded := false
 	for _, seat := range result.Advisors {
 		if seat.Writer && seat.EndedStep {
-			return p.writerExit(ctx, table, seat)
+			writer, writerEnded = seat, true
+			break
 		}
 	}
 
@@ -199,32 +202,42 @@ func (p *MultiLLMProducer) mapOutcome(ctx context.Context, table seatengine.Tabl
 	if shuttleengine.EndedOnAPIErrorStall(ended, chair.DeathCause) {
 		ended = shuttleengine.OutcomeDied
 	}
-	switch ended {
-	case shuttleengine.OutcomeDone:
-		if len(result.ChairOutputs) == 0 {
-			return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): shuttle reported %s but the chair has no outputs", p.name, multiLLMEngineLabel, shuttleengine.OutcomeDone)
+	step := decideLead(leadFacts{
+		writerEnded: writerEnded,
+		ended:       ended,
+		outputs:     len(result.ChairOutputs),
+		gateFailed:  chair.Gate != nil && !chair.Gate.Passed,
+		notStarted:  chair.NotStarted,
+		startError:  chair.StartError != "",
+	})
+	switch step {
+	case leadExitAsWriter:
+		return p.writerExit(ctx, table, writer)
+
+	case leadFailNoOutputs:
+		return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): shuttle reported %s but the chair has no outputs", p.name, multiLLMEngineLabel, shuttleengine.OutcomeDone)
+
+	case leadStuckGate:
+		if cerr := cancelErr(ctx, p.name, multiLLMEngineLabel); cerr != nil {
+			return "", shedengine.OutputPointer{}, cerr
 		}
-		if chair.Gate != nil && !chair.Gate.Passed {
-			if cerr := cancelErr(ctx, p.name, multiLLMEngineLabel); cerr != nil {
-				return "", shedengine.OutputPointer{}, cerr
-			}
-			logger.Warn("shedadapters: chair's gate did not pass", "producer", p.name, "engine", multiLLMEngineLabel, "attempts", chair.Gate.Attempts, "findingsPath", chair.Gate.FindingsPath, "sessionID", chair.SessionID, "strandGUID", chair.StrandGUID)
-			return shedengine.Stuck, shedengine.OutputPointer{Path: result.ChairOutputs[0], GateAttempts: gateAttemptsPointer(chair.Gate), GateSpans: gateSpansOf(chair.Gate), Reason: gateFailedReason(chair.Gate, p.gateFindingsPath), StuckCause: gateStuckCause(chair.Gate, p.parentGates)}, nil
-		}
+		logger.Warn("shedadapters: chair's gate did not pass", "producer", p.name, "engine", multiLLMEngineLabel, "attempts", chair.Gate.Attempts, "findingsPath", chair.Gate.FindingsPath, "sessionID", chair.SessionID, "strandGUID", chair.StrandGUID)
+		return shedengine.Stuck, shedengine.OutputPointer{Path: result.ChairOutputs[0], GateAttempts: gateAttemptsPointer(chair.Gate), GateSpans: gateSpansOf(chair.Gate), Reason: gateFailedReason(chair.Gate, p.gateFindingsPath), StuckCause: gateStuckCause(chair.Gate, p.parentGates)}, nil
+
+	case leadPass:
 		return shedengine.Done, shedengine.OutputPointer{Path: result.ChairOutputs[0], GateAttempts: gateAttemptsPointer(chair.Gate), GateSpans: gateSpansOf(chair.Gate)}, nil
 
-	case shuttleengine.OutcomeDied, shuttleengine.OutcomeTimeout:
+	case leadFailNotStartedWithError, leadFailNotStarted, leadFailDied, leadStuckTimeout:
 		if cerr := cancelErr(ctx, p.name, multiLLMEngineLabel); cerr != nil {
 			return "", shedengine.OutputPointer{}, cerr
 		}
 		logger.Warn("shedadapters: chair died or timed out", "producer", p.name, "engine", multiLLMEngineLabel, "sessionID", chair.SessionID, "strandGUID", chair.StrandGUID, "runDir", chair.RunDir, "outcome", chair.Outcome)
-		if chair.NotStarted {
-			if chair.StartError != "" {
-				return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): shuttle run outcome %s: %w: %s", p.name, multiLLMEngineLabel, chair.Outcome, chair.NotStartedCause(), chair.StartError)
-			}
+		switch step {
+		case leadFailNotStartedWithError:
+			return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): shuttle run outcome %s: %w: %s", p.name, multiLLMEngineLabel, chair.Outcome, chair.NotStartedCause(), chair.StartError)
+		case leadFailNotStarted:
 			return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): shuttle run outcome %s: %w", p.name, multiLLMEngineLabel, chair.Outcome, chair.NotStartedCause())
-		}
-		if ended == shuttleengine.OutcomeDied {
+		case leadFailDied:
 			return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): shuttle run outcome %s: %w", p.name, multiLLMEngineLabel, chair.Outcome, diedError(chair))
 		}
 		reason := fmt.Sprintf("%s (%s): the chair's session timed out and was stopped; %s; %s", p.name, multiLLMEngineLabel, timeoutDetail(chair, table.Chair().Timeout, table.Timeout), timeoutWayForward)

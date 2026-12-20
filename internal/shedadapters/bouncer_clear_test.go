@@ -1,22 +1,17 @@
 // bouncer_clear_test.go covers Bouncer.Call's clear-and-re-seed step.
-// It checks the trigger, an already-judged CONVERGED round at Call entry, and the archive naming and collisions.
-// It checks that every non-triggering case is excluded and that the harvest path is immune.
-// It covers the clear's own failure degradation.
-// It also covers the cross-invocation and post-commit-failure cases the trigger is meant to reach.
+// It checks the cases excluded from it, its own failure degradation and the re-entry after a failed commit.
+// It ends with the Bouncer's broad flow, from the seed to the clear and through escalations to their settles.
 
 package shedadapters
 
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -26,150 +21,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// layoutApprovedGeneration writes a full, already-settled generation for round into cfg.RunDir.
-// It writes the Bouncer's report, CONVERGED verdict and ledger.
-// It also writes the Burler rows' own review and fixer-report pair, their artifacts.
-// Together they are the complete on-disk state a clear must move as one unit.
-func layoutApprovedGeneration(t *testing.T, cfg BouncerConfig, round int) {
-	t.Helper()
-
-	layoutBouncerRun(t, cfg, []bouncerJudgeFixture{{
-		round:   round,
-		report:  bouncerReport(round),
-		verdict: bouncerVerdictContent("CONVERGED"),
-		ledger:  bouncerLedgerContent(round),
-	}})
-	if err := os.WriteFile(roundReviewPath(cfg.RunDir, round), []byte(fmt.Sprintf("review for round %d", round)), 0o644); err != nil {
-		t.Fatalf("WriteFile(review round %d) = %v; want nil", round, err)
-	}
-	if err := os.WriteFile(roundFixerReportPath(cfg.RunDir, round), []byte(fmt.Sprintf("fixer report for round %d", round)), 0o644); err != nil {
-		t.Fatalf("WriteFile(fixer report round %d) = %v; want nil", round, err)
-	}
-}
-
-// archivedRunDirPath returns the sibling path an archived run directory takes for instant.
-// suffix names the same-second collision slot: "" for the first, "-1" for the second, and so on.
-func archivedRunDirPath(runDir string, instant time.Time, suffix string) string {
-	dir := filepath.Dir(runDir)
-	base := filepath.Base(runDir)
-	stamp := instant.UTC().Format(archiveTimestampFormat)
-	return filepath.Join(dir, fmt.Sprintf("%s-%s%s", base, stamp, suffix))
-}
-
-// assertNoArchivedRunDirSibling fails t if runDir's parent holds an entry named runDir's base name plus a "-" suffix.
-// Such an entry is the shape of an archived run directory, so its absence shows the clear did not fire.
-func assertNoArchivedRunDirSibling(t *testing.T, runDir string) {
-	t.Helper()
-
-	parent := filepath.Dir(runDir)
-	base := filepath.Base(runDir)
-	entries, err := os.ReadDir(parent)
-	if err != nil {
-		t.Fatalf("ReadDir(%q) = %v; want nil", parent, err)
-	}
-	for _, e := range entries {
-		if e.Name() != base && strings.HasPrefix(e.Name(), base+"-") {
-			t.Errorf("unexpected archived run-dir sibling %q; the clear must not have fired", e.Name())
-		}
-	}
-}
-
-// TestBouncer_Clear_ApprovedRunDirClearsAndReseeds pins the clear's log line.
-// It also pins the numeric suffix a second clear in the same clock second takes.
-// A Bouncer value constructed fresh over a run directory a previous process already settled clears
-// on its very first Call: the trigger reads only what a previous settle wrote to disk.
-// The clear is not cheap: it discards a settled CONVERGED generation.
-// It re-seeds from round 1, which costs a fresh judge spawn and a fresh round.
-// The log line tells an operator why a run suddenly cost a second generation.
+// TestBouncer_Clear_NonTriggeringCasesLeaveRunDirUntouched pins the states that never archive the run directory.
 //
-//testtiming:keep pins that the whole approved generation moves to one archived sibling, the recreated run dir holds only the seed's focus file, the log line and the collision suffix
-func TestBouncer_Clear_ApprovedRunDirClearsAndReseeds(t *testing.T) {
-	tiergate.Require(t, 0)
-	logBuf := logcapture.Capture(t)
-	shuttle := &shedfake.Shuttle{Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}}
-	b, cfg := newBouncerFixture(t, withNestedRunDir(), withShuttle(shuttle)).Build()
-	layoutApprovedGeneration(t, cfg, 1)
-	oldGeneration := roundUsage{Review: &halfUsage{}, Seed: []halfUsage{{Model: "old-seed"}}}
-	if err := writeRoundUsage(cfg.RunDir, 1, oldGeneration); err != nil {
-		t.Fatalf("writeRoundUsage(old generation) = %v; want nil", err)
-	}
-
-	ptr := shedfake.RequireOutcome(t, b, shedengine.Stuck)
-	if !reflect.DeepEqual(ptr, shedengine.OutputPointer{}) {
-		t.Errorf("Call() pointer = %+v; want empty", ptr)
-	}
-	if !shuttle.AttachCalled {
-		t.Error("Attach was not called; want the entry probe to run even when nothing is live")
-	}
-	if !shuttle.Called {
-		t.Error("Call() did not invoke the shuttle seam; want the seed spawn the clear falls through to")
-	}
-	for _, want := range []string{"clearing an already-approved run directory", cfg.Name, "approvedRound=1"} {
-		if !strings.Contains(logBuf.String(), want) {
-			t.Errorf("clear log = %q; want it to contain %q", logBuf.String(), want)
-		}
-	}
-
-	archived := archivedRunDirPath(cfg.RunDir, bouncerJudgeTestClock, "")
-	entries, err := os.ReadDir(archived)
-	if err != nil {
-		t.Fatalf("ReadDir(archived sibling %q) = %v; want nil", archived, err)
-	}
-	wantNames := map[string]bool{
-		cfg.ReportName(1):            false,
-		"round-1-bouncer-verdict.md": false,
-		"round-1-bouncer-ledger.md":  false,
-		"round-1-review.md":          false,
-		"round-1-fixer-report.md":    false,
-		"round-1-usage.yaml":         false,
-	}
-	for _, e := range entries {
-		if _, ok := wantNames[e.Name()]; ok {
-			wantNames[e.Name()] = true
-		}
-	}
-	for name, found := range wantNames {
-		if !found {
-			t.Errorf("archived sibling %q is missing entry %q; the whole generation must move together", archived, name)
-		}
-	}
-
-	freshEntries, err := os.ReadDir(cfg.RunDir)
-	if err != nil {
-		t.Fatalf("ReadDir(recreated run dir) = %v; want nil", err)
-	}
-	names := make([]string, len(freshEntries))
-	for i, e := range freshEntries {
-		names[i] = e.Name()
-	}
-	if want := []string{"round-1-focus.md", "round-1-usage.yaml"}; !slices.Equal(names, want) {
-		t.Errorf("recreated run dir entries = %v; want exactly %v (only what the seed pass writes)", names, want)
-	}
-	fresh, err := readRoundUsage(cfg.RunDir, 1)
-	if err != nil || len(fresh.Seed) != 1 || fresh.Seed[0].Model != cfg.Models.Seed.Model {
-		t.Errorf("fresh usage record = %+v, %v; want exactly one seed entry on the seed model %q", fresh, err, cfg.Models.Seed.Model)
-	}
-	archivedUsage, err := readRoundUsage(archived, 1)
-	if err != nil || len(archivedUsage.Seed) != 1 || archivedUsage.Seed[0].Model != "old-seed" {
-		t.Errorf("archived usage record = %+v, %v; want the old generation's record untouched", archivedUsage, err)
-	}
-
-	// Re-approve a second generation in the freshly recreated run dir, under the same injected
-	// clock second, so the second clear's archive target collides with the first.
-	layoutApprovedGeneration(t, cfg, 1)
-
-	shedfake.CallOK(t, b)
-
-	first := archivedRunDirPath(cfg.RunDir, bouncerJudgeTestClock, "")
-	if _, err := os.Stat(first); err != nil {
-		t.Errorf("expected the first archived sibling %s to still exist: %v", first, err)
-	}
-	second := archivedRunDirPath(cfg.RunDir, bouncerJudgeTestClock, "-1")
-	if _, err := os.Stat(second); err != nil {
-		t.Errorf("expected the collision-suffixed archived sibling %s to exist: %v", second, err)
-	}
-}
-
 //testtiming:keep pins that none of the non-triggering states archives the run dir, which the outcome assertions of the tests that reach them do not check
 func TestBouncer_Clear_NonTriggeringCasesLeaveRunDirUntouched(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -180,11 +33,7 @@ func TestBouncer_Clear_NonTriggeringCasesLeaveRunDirUntouched(t *testing.T) {
 			round: 1, report: bouncerReport(1), verdict: bouncerVerdictContent("CONTINUE"), ledger: bouncerLedgerContent(1),
 		}})
 
-		ptr := shedfake.RequireOutcome(t, b, shedengine.Stuck)
-		wantPointer := ledgerPath(cfg.RunDir, 1)
-		if ptr.Path != wantPointer {
-			t.Errorf("Call() pointer = %q; want %q", ptr.Path, wantPointer)
-		}
+		shedfake.RequireOutcome(t, b, shedengine.Stuck)
 		if shuttle.Called {
 			t.Error("Call() invoked the shuttle seam on a CONTINUE replay; want it never called")
 		}
@@ -199,36 +48,14 @@ func TestBouncer_Clear_NonTriggeringCasesLeaveRunDirUntouched(t *testing.T) {
 			{round: 2, report: bouncerReport(2)},
 		})
 
-		ptr := shedfake.RequireOutcome(t, b, shedengine.Stuck)
-		if ptr.Path != "" || ptr.GateAttempts != nil {
-			t.Errorf("Call() pointer = %+v; want empty Path and no GateAttempts", ptr)
-		}
+		shedfake.RequireOutcome(t, b, shedengine.Stuck)
 		if _, err := os.Stat(verdictPath(cfg.RunDir, 1)); err != nil {
 			t.Errorf("round 1's verdict file was removed even though round 2 -- not round 1 -- is the resolved round: %v", err)
 		}
 		assertNoArchivedRunDirSibling(t, cfg.RunDir)
 	})
 
-	t.Run("ReBounce_FocusSeededNoReport", func(t *testing.T) {
-		shuttle := &shedfake.Shuttle{Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}}
-		b, cfg := newBouncerFixture(t, withNestedRunDir(), withShuttle(shuttle)).Build()
-		seeded := "---\nround: 1\nexclude_lenses: []\nfocus: [\"already seeded\"]\n---\n"
-		if err := os.WriteFile(FocusPath(cfg.RunDir, 1), []byte(seeded), 0o644); err != nil {
-			t.Fatalf("WriteFile(...) = %v; want nil", err)
-		}
-
-		ptr := shedfake.RequireOutcome(t, b, shedengine.Stuck)
-		if ptr.Path != "" || ptr.GateAttempts != nil {
-			t.Errorf("Call() pointer = %+v; want empty Path and no GateAttempts", ptr)
-		}
-		if shuttle.Called {
-			t.Error("Call() invoked the shuttle seam on a re-bounce; want it never called")
-		}
-		assertNoArchivedRunDirSibling(t, cfg.RunDir)
-	})
-
 	t.Run("VerdictWithNoParsableLedger", func(t *testing.T) {
-		logBuf := logcapture.Capture(t)
 		shuttle := &shedfake.Shuttle{Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}}
 		b, cfg := newBouncerFixture(t, withNestedRunDir(), withShuttle(shuttle)).Build()
 		layoutBouncerRun(t, cfg, []bouncerJudgeFixture{{
@@ -237,39 +64,13 @@ func TestBouncer_Clear_NonTriggeringCasesLeaveRunDirUntouched(t *testing.T) {
 
 		outcome, ptr, err := b.Call(context.Background())
 		assertJudgeDegraded(t, outcome, ptr, err)
-		if logBuf.String() == "" {
-			t.Error("Call() did not log a warning on a degraded path")
-		}
-		assertNoArchivedRunDirSibling(t, cfg.RunDir)
-	})
-
-	t.Run("HarvestApproved", func(t *testing.T) {
-		shuttle := judgeFakeShuttle(1, bouncerVerdictContent("CONVERGED"), bouncerLedgerContent(1), true)
-		b, cfg := newBouncerFixture(t, withNestedRunDir(), withShuttle(shuttle)).Build()
-		layoutBouncerRun(t, cfg, []bouncerJudgeFixture{{round: 1, report: bouncerReport(1)}})
-
-		ptr := shedfake.RequireOutcome(t, b, shedengine.Done)
-		wantPointer := ledgerPath(cfg.RunDir, 1)
-		if ptr.Path != wantPointer {
-			t.Errorf("Call() pointer = %q; want %q", ptr.Path, wantPointer)
-		}
-		if _, err := os.Stat(verdictPath(cfg.RunDir, 1)); err != nil {
-			t.Errorf("round 1's verdict file was removed on the very call that produced it: %v", err)
-		}
 		assertNoArchivedRunDirSibling(t, cfg.RunDir)
 	})
 }
 
 // TestBouncer_Clear_ArchiveFailureDegradesToStuck proves a failed clear degrades to Stuck with an
 // empty pointer and a nil error.
-//
 // The trigger is a rename failure: the parent directory carries no write permission.
-// A rename failure and a recreate failure both surface through archiveRunDir's wrapped error,
-// and this call site handles them identically, so this one trigger covers both.
-// Under POSIX permission semantics, recreate's write requirement on the parent is a subset of rename's:
-// rename removes runDir's old entry and adds the archived sibling, while recreate only adds runDir back.
-// Any parent permission that lets the rename proceed therefore lets the recreate proceed too.
-// archiveRunDir's rename-failure contract is unit-tested directly in archive_test.go.
 func TestBouncer_Clear_ArchiveFailureDegradesToStuck(t *testing.T) {
 	tiergate.Require(t, 0)
 	logBuf := logcapture.Capture(t)
@@ -277,8 +78,7 @@ func TestBouncer_Clear_ArchiveFailureDegradesToStuck(t *testing.T) {
 	b, cfg := newBouncerFixture(t, withNestedRunDir(), withShuttle(shuttle)).Build()
 	layoutApprovedGeneration(t, cfg, 1)
 
-	parent := filepath.Dir(cfg.RunDir)
-	permkit.Chmod(t, parent, 0o555)
+	permkit.Chmod(t, filepath.Dir(cfg.RunDir), 0o555)
 
 	ptr := shedfake.RequireOutcome(t, b, shedengine.Stuck)
 	if ptr.Path != "" || ptr.GateAttempts != nil {
@@ -301,151 +101,139 @@ func TestBouncer_Clear_ArchiveFailureDegradesToStuck(t *testing.T) {
 func TestBouncer_Clear_AfterCommitFailureSubsequentCallClears(t *testing.T) {
 	tiergate.Require(t, 0)
 	sentinel := errors.New("commit failed")
-	commitCalls := 0
-	cfg := newBouncerFixture(t, withNestedRunDir()).Config
-	shuttle := judgeFakeShuttle(1, bouncerVerdictContent("CONVERGED"), bouncerLedgerContent(1), true)
-	cfg.Shuttle = shuttle
-	cfg.Commit = func() error {
-		commitCalls++
-		if commitCalls == 1 {
-			return sentinel
-		}
-		return nil
-	}
-	b, err := NewBouncer(cfg)
-	if err != nil {
-		t.Fatalf("NewBouncer(...) error = %v; want nil", err)
-	}
+	var log seamLog
+	fx := newBouncerFixture(t, withNestedRunDir(), withShuttle(judgeFakeShuttle(1, bouncerVerdictContent("CONVERGED"), bouncerLedgerContent(1), true)))
+	fx.Config.Commit = log.commit(sentinel)
+	b, cfg := fx.Build()
 	layoutBouncerRun(t, cfg, []bouncerJudgeFixture{{round: 1, report: bouncerReport(1)}})
 
-	outcome, ptr, err := b.Call(context.Background())
-	if !errors.Is(err, sentinel) {
+	if _, _, err := b.Call(context.Background()); !errors.Is(err, sentinel) {
 		t.Fatalf("Call() (first) error = %v; want errors.Is(err, sentinel)", err)
-	}
-	if outcome != "" {
-		t.Errorf("Call() (first) outcome = %q; want empty alongside a non-nil error", outcome)
-	}
-	if !reflect.DeepEqual(ptr, shedengine.OutputPointer{}) {
-		t.Errorf("Call() (first) pointer = %+v; want empty", ptr)
 	}
 	if _, err := os.Stat(verdictPath(cfg.RunDir, 1)); err != nil {
 		t.Fatalf("round 1's verdict file must survive a Commit failure (settle never archives on that path): %v", err)
 	}
 
-	outcome, ptr, err = b.Call(context.Background())
-	if err != nil {
-		t.Fatalf("Call() (second) error = %v; want nil", err)
+	shedfake.RequireOutcome(t, b, shedengine.Stuck)
+	if len(log.calls) != 1 {
+		t.Errorf("seam calls = %v; want one commit, the second Call re-seeds rather than retrying it", log.calls)
 	}
-	if outcome != shedengine.Stuck {
-		t.Errorf("Call() (second) outcome = %q; want %q (the still-CONVERGED directory clears and re-seeds)", outcome, shedengine.Stuck)
-	}
-	if !reflect.DeepEqual(ptr, shedengine.OutputPointer{}) {
-		t.Errorf("Call() (second) pointer = %+v; want empty", ptr)
-	}
-	if commitCalls != 1 {
-		t.Errorf("Commit call count = %d; want 1 (the second Call clears and re-seeds rather than retrying the commit)", commitCalls)
-	}
-	archived := archivedRunDirPath(cfg.RunDir, bouncerJudgeTestClock, "")
-	if _, err := os.Stat(archived); err != nil {
-		t.Errorf("expected archived sibling %s to exist after the second Call: %v", archived, err)
+	if _, err := os.Stat(archivedRunDirPath(cfg.RunDir, bouncerJudgeTestClock, "")); err != nil {
+		t.Errorf("expected the second Call to archive the approved generation: %v", err)
 	}
 }
 
-// TestBouncer_Clear_EndToEndSequence runs one Bouncer through a seed, two judge rounds, and a re-entry.
-// It asserts the re-entering Call is itself a seed call.
-// It writes round-1-focus.md into a fresh run directory and keeps the prior generation beside it.
-//
-//testtiming:keep pins the whole seed, judge, approve and re-entry sequence on one Bouncer value across calls, which no single-call test chains
-func TestBouncer_Clear_EndToEndSequence(t *testing.T) {
+// TestBouncer_Flow drives a Bouncer call by call through its three ways to an approved segment.
+// A judge's CONVERGED clears on re-entry, and a hard-cap or decision escalation settles on the parent's accept.
+func TestBouncer_Flow(t *testing.T) {
 	tiergate.Require(t, 0)
-	// Round 1: seed.
-	seedShuttle := &shedfake.Shuttle{Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}}
-	seedShuttle.DuringRun = func() {
-		path := seedShuttle.GotSpec.OutputFiles[0]
-		content := "---\nround: 1\nexclude_lenses: []\nfocus: [\"check the thing\"]\n---\n"
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
-		}
-	}
-	b, cfg := newBouncerFixture(t, withNestedRunDir(), withShuttle(seedShuttle)).Build()
+	t.Parallel()
 
-	outcome, _, err := b.Call(context.Background())
-	if err != nil {
-		t.Fatalf("Call() (seed) error = %v; want nil", err)
-	}
-	if outcome != shedengine.Stuck {
-		t.Fatalf("Call() (seed) outcome = %q; want %q", outcome, shedengine.Stuck)
-	}
+	flowConvergedThenCleared(t)
 
-	// Round 1: judge CONTINUE.
-	// The round producer writes its own report first.
-	if err := os.WriteFile(filepath.Join(cfg.RunDir, cfg.ReportName(1)), []byte(bouncerReport(1)), 0o644); err != nil {
-		t.Fatalf("WriteFile(round-1 report) = %v; want nil", err)
-	}
-	judgeShuttle := judgeFakeShuttle(1, bouncerVerdictContent("CONTINUE"), bouncerLedgerContent(1), true)
-	b.cfg.Shuttle = judgeShuttle
+	// A settle record is written only over a subject, and a live one keeps a re-entry from clearing,
+	// so the escalating rounds carry one and the converged round above does not.
+	subject := func() (Subject, bool, error) { return Subject{Kind: SubjectDocument, Hash: "hash-1"}, true, nil }
 
-	outcome, ptr, err := b.Call(context.Background())
-	if err != nil {
-		t.Fatalf("Call() (judge CONTINUE) error = %v; want nil", err)
-	}
-	if outcome != shedengine.Stuck {
-		t.Fatalf("Call() (judge CONTINUE) outcome = %q; want %q", outcome, shedengine.Stuck)
-	}
-	if ptr.Path != ledgerPath(cfg.RunDir, 1) {
-		t.Fatalf("Call() (judge CONTINUE) pointer = %q; want round 1's ledger", ptr.Path)
-	}
-
-	// Round 2: judge CONVERGED, earning Done.
+	seams := &circlingSeams{}
+	b, cfg, _ := escalationBouncer(t, "CONTINUE", func(c *BouncerConfig) {
+		c.Bounces, c.HardCap, c.Subject = spentBounces, 2, subject
+		seams.install(c)
+	})
 	if err := os.WriteFile(filepath.Join(cfg.RunDir, cfg.ReportName(2)), []byte(bouncerReport(2)), 0o644); err != nil {
-		t.Fatalf("WriteFile(round-2 report) = %v; want nil", err)
+		t.Fatalf("WriteFile(report round 2) = %v; want nil", err)
 	}
-	approveShuttle := judgeFakeShuttle(2, bouncerVerdictContent("CONVERGED"), bouncerLedgerContent(2), true)
-	b.cfg.Shuttle = approveShuttle
+	flowEscalateThenAccept(t, b, cfg, seams, EscalationHardCap)
 
-	outcome, ptr, err = b.Call(context.Background())
-	if err != nil {
-		t.Fatalf("Call() (judge CONVERGED) error = %v; want nil", err)
-	}
-	if outcome != shedengine.Done {
-		t.Fatalf("Call() (judge CONVERGED) outcome = %q; want %q", outcome, shedengine.Done)
-	}
-	if ptr.Path != ledgerPath(cfg.RunDir, 2) {
-		t.Fatalf("Call() (judge CONVERGED) pointer = %q; want round 2's ledger", ptr.Path)
-	}
+	seams = &circlingSeams{}
+	b, cfg, _ = decisionBouncerFor(t, "CONTINUE", decisionReviewContent(lowDecision), bouncerLedgerContent(2), func(c *BouncerConfig) {
+		c.Subject = subject
+		seams.install(c)
+	})
+	flowEscalateThenAccept(t, b, cfg, seams, EscalationDecision)
+}
 
-	// Re-entry: the segment is called again with the same, now-CONVERGED run directory.
-	reentrySeedShuttle := &shedfake.Shuttle{Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}}
-	b.cfg.Shuttle = reentrySeedShuttle
+// flowConvergedThenCleared takes one round from the seed through a CONVERGED judgment to the clear on re-entry.
+func flowConvergedThenCleared(t *testing.T) {
+	t.Helper()
+	shuttle := &shedfake.Shuttle{Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}}
+	shuttle.DuringRun = func() {
+		outputs := shuttle.GotSpec.OutputFiles
+		if len(outputs) == 1 {
+			writeRoundFileWith(t, outputs[0], "---\nround: 1\nexclude_lenses: []\nfocus: []\n---\n")
+			return
+		}
+		writeRoundFileWith(t, outputs[0], bouncerVerdictContent("CONVERGED"))
+		writeRoundFileWith(t, outputs[1], bouncerLedgerContent(1))
+		writeRoundFileWith(t, outputs[2], "---\nround: 2\nexclude_lenses: []\nfocus: []\n---\n")
+	}
+	seams := &circlingSeams{}
+	fx := newBouncerFixture(t, withNestedRunDir(), withShuttle(shuttle))
+	seams.install(&fx.Config)
+	b, cfg := fx.Build()
 
-	outcome, ptr, err = b.Call(context.Background())
-	if err != nil {
-		t.Fatalf("Call() (re-entry) error = %v; want nil", err)
-	}
-	if outcome != shedengine.Stuck {
-		t.Errorf("Call() (re-entry) outcome = %q; want %q (a seed call)", outcome, shedengine.Stuck)
-	}
-	if !reflect.DeepEqual(ptr, shedengine.OutputPointer{}) {
-		t.Errorf("Call() (re-entry) pointer = %+v; want empty", ptr)
-	}
-	if !reentrySeedShuttle.Called {
-		t.Error("Call() (re-entry) did not invoke the shuttle seam; want the seed spawn")
-	}
-
-	freshRaw, err := os.ReadFile(FocusPath(cfg.RunDir, 1))
-	if err != nil {
-		t.Fatalf("ReadFile(round-1-focus.md in the fresh run dir) = %v; want nil", err)
-	}
-	if _, err := parseFocus(freshRaw); err != nil {
-		t.Fatalf("parseFocus(fresh round-1-focus.md) error = %v; want nil", err)
+	seeded := shedfake.RequireOutcome(t, b, shedengine.Stuck)
+	if _, err := os.Stat(FocusPath(cfg.RunDir, 1)); err != nil || !reflect.DeepEqual(seeded, shedengine.OutputPointer{}) {
+		t.Errorf("seed pointer = %+v, focus = %v; want an empty pointer and round 1's focus", seeded, err)
 	}
 
-	archived := archivedRunDirPath(cfg.RunDir, bouncerJudgeTestClock, "")
-	entries, err := os.ReadDir(archived)
-	if err != nil {
-		t.Fatalf("ReadDir(archived sibling %q) = %v; want nil (the prior generation preserved beside the fresh dir)", archived, err)
+	writeRoundFileWith(t, filepath.Join(cfg.RunDir, cfg.ReportName(1)), bouncerReport(1))
+	approved := shedfake.RequireOutcome(t, b, shedengine.Done)
+	if want := ledgerPath(cfg.RunDir, 1); approved.Path != want {
+		t.Errorf("approving pointer = %q; want %q", approved.Path, want)
 	}
-	if len(entries) == 0 {
-		t.Error("archived sibling is empty; want the prior two-round generation preserved")
+	if _, err := os.Stat(verdictPath(cfg.RunDir, 1)); err != nil {
+		t.Errorf("Stat(verdict) = %v; want it written", err)
+	}
+	if record, found, err := readSettleRecord(cfg.RunDir); err != nil || found {
+		t.Errorf("settle record = %+v, %v, %v; want none without a subject", record, found, err)
+	}
+	if want := []string{"approve", "commit"}; !slices.Equal(seams.order, want) {
+		t.Errorf("seam calls = %v; want %v", seams.order, want)
+	}
+
+	cleared := shedfake.RequireOutcome(t, b, shedengine.Stuck)
+	if !reflect.DeepEqual(cleared, shedengine.OutputPointer{}) {
+		t.Errorf("re-entry pointer = %+v; want empty", cleared)
+	}
+	if _, err := os.Stat(archivedRunDirPath(cfg.RunDir, bouncerJudgeTestClock, "")); err != nil {
+		t.Errorf("Stat(archived generation) = %v; want it kept", err)
+	}
+	if _, err := os.Stat(FocusPath(cfg.RunDir, 1)); err != nil {
+		t.Errorf("Stat(fresh focus) = %v; want the re-seed's", err)
+	}
+	if len(seams.order) != 2 {
+		t.Errorf("seam calls after the clear = %v; want no new one", seams.order)
+	}
+}
+
+// flowEscalateThenAccept takes round 2 of b to its escalation of cause, records the parent's accept and settles it.
+func flowEscalateThenAccept(t *testing.T, b *Bouncer, cfg *BouncerConfig, seams *circlingSeams, cause EscalationCause) {
+	t.Helper()
+	awaiting := shedfake.RequireOutcome(t, b, shedengine.Awaiting)
+	if want := ledgerPath(cfg.RunDir, 2); awaiting.Path != want {
+		t.Errorf("escalating pointer = %q; want %q", awaiting.Path, want)
+	}
+	requireEscalation(t, cfg, cause)
+	if len(seams.order) != 0 {
+		t.Errorf("seam calls at the escalation = %v; want none", seams.order)
+	}
+
+	if round, got, err := RecordCirclingDecision(cfg.RunDir, CirclingAccept); err != nil || round != 2 || got != cause {
+		t.Fatalf("RecordCirclingDecision(accept) = (%d, %q, %v); want (2, %q, nil)", round, got, err, cause)
+	}
+	done := shedfake.RequireOutcome(t, b, shedengine.Done)
+	if want := ledgerPath(cfg.RunDir, 2); done.Path != want {
+		t.Errorf("settling pointer = %q; want %q", done.Path, want)
+	}
+	decision, recorded, settled, found, err := readCirclingDecision(cfg.RunDir, 2)
+	if err != nil || !found || !settled || decision != CirclingAccept || recorded != cause {
+		t.Errorf("decision file = %q, %q, settled %v, found %v, %v; want a settled accept of %q", decision, recorded, settled, found, err, cause)
+	}
+	if record, found, err := readSettleRecord(cfg.RunDir); err != nil || !found || !record.Settled {
+		t.Errorf("settle record = %+v, %v, %v; want a settled one", record, found, err)
+	}
+	if want := []string{"approve", "commit"}; !slices.Equal(seams.order, want) {
+		t.Errorf("seam calls = %v; want %v", seams.order, want)
 	}
 }

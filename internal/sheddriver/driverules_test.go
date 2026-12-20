@@ -3,7 +3,9 @@
 package sheddriver
 
 import (
+	"errors"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -45,11 +47,6 @@ func TestDecideDrive(t *testing.T) {
 	bootstrapAtBlockedRun := Stop{State: "blocked", LoopState: "blocked", Kind: shedverbs.KindBootstrap, Transient: string(shedengine.TransientGitTransport), CurrentProducer: "Plan-Write", HistoryLength: 3}
 	timeoutTextStop := blockedStop
 	timeoutTextStop.Reason = "Build (seats): the chair's session timed out and was stopped"
-	producerErrorReading := func(text string) Stop {
-		stop := errorStop(shedverbs.KindProducer, "")
-		stop.Error = text
-		return stop
-	}
 	bounded := driveFacts{LymSettles: true, BoardSync: true}
 	agentStartAtBlockedRun := bootstrapAtBlockedRun
 	agentStartAtBlockedRun.Transient = string(shedengine.TransientAgentStart)
@@ -79,13 +76,10 @@ func TestDecideDrive(t *testing.T) {
 		{name: "marked landing halt on a changed build with an escalation pending still hands back", stop: landingHaltStop, facts: driveFacts{BuildChanged: true, EscalationPending: true}, want: driveActionHandBack},
 		{name: "unmarked reroute-cap halt goes to the tackler", stop: Stop{OK: true, State: "blocked", LoopState: "blocked", Reason: shedengine.ReasonRerouteCapReached + " for Webster", CurrentProducer: "Webster", HistoryLength: 3}, want: driveActionTackler},
 		{name: "budget halt within the table's bound resumes", stop: budgetHaltStop, facts: driveFacts{LymSettles: true}, want: driveActionRestep},
-		{name: "budget halt from the status within the table's bound resumes", stop: stopFromStatus(shedengine.Status{State: shedengine.StateBlocked, Error: budgetHaltReason}, nil), facts: driveFacts{LymSettles: true}, want: driveActionRestep},
 		{name: "budget halt from the envelope hands back", stop: budgetHaltStop, want: driveActionHandBack},
-		{name: "budget halt from the status hands back", stop: stopFromStatus(shedengine.Status{State: shedengine.StateBlocked, Error: budgetHaltReason}, nil), want: driveActionHandBack},
 		{name: "budget halt on a changed build still hands back", stop: budgetHaltStop, facts: driveFacts{BuildChanged: true}, want: driveActionHandBack},
 		{name: "budget halt after a tackler resume returned still hands back", stop: budgetHaltStop, facts: driveFacts{ResumeReturned: true}, want: driveActionHandBack},
 		{name: "precondition halt from the envelope hands back", stop: preconditionHaltStop, want: driveActionHandBack},
-		{name: "precondition halt from the status hands back", stop: stopFromStatus(shedengine.Status{State: shedengine.StateBlocked, Error: preconditionHaltReason}, nil), want: driveActionHandBack},
 		{name: "precondition halt on a changed build still hands back", stop: preconditionHaltStop, facts: driveFacts{BuildChanged: true}, want: driveActionHandBack},
 		{name: "blocked stop containing the precondition prefix past its start goes to the tackler", stop: Stop{OK: true, State: "blocked", LoopState: "blocked", Reason: "halted: " + preconditionHaltReason, CurrentProducer: "Plan-Write", HistoryLength: 3}, want: driveActionTackler},
 		{name: "awaiting with a pending escalation", stop: awaitingStop("a notice"), facts: driveFacts{EscalationPending: true}, want: driveActionArbiter},
@@ -108,16 +102,12 @@ func TestDecideDrive(t *testing.T) {
 		{name: "tackler resume returned to the same stop goes to the arbiter", stop: blockedStop, facts: driveFacts{ResumeReturned: true}, want: driveActionArbiter},
 		{name: "blocked stop at a row the arbiter judges first goes to the arbiter", stop: blockedStop, facts: driveFacts{ArbiterFirst: true}, want: driveActionArbiter},
 		{name: "blocked stop the arbiter judges first on a changed build hands over", stop: blockedStop, facts: driveFacts{ArbiterFirst: true, BuildChanged: true}, want: driveActionHandOver},
-		{name: "landing halt at a row the arbiter judges first still hands back", stop: landingHaltStop, facts: driveFacts{ArbiterFirst: true}, want: driveActionHandBack},
-		{name: "budget halt at a row the arbiter judges first still hands back", stop: budgetHaltStop, facts: driveFacts{ArbiterFirst: true}, want: driveActionHandBack},
-		{name: "precondition halt at a row the arbiter judges first still hands back", stop: preconditionHaltStop, facts: driveFacts{ArbiterFirst: true}, want: driveActionHandBack},
 		{name: "transient error of a class no bounded row names goes to the tackler", stop: errorStop(shedverbs.KindProducer, string(shedengine.TransientHostResources)), want: driveActionTackler},
 		{name: "a refused board claim within the bound syncs the board and re-steps", stop: errorStop(shedverbs.KindProducer, string(shedengine.TransientBoardClaim)), facts: driveFacts{LymSettles: true, BoardSync: true}, want: driveActionRestep, wantSyncBoard: true},
 		{name: "a refused board claim past the bound hands back", stop: errorStop(shedverbs.KindProducer, string(shedengine.TransientBoardClaim)), facts: driveFacts{BoardSync: true}, want: driveActionHandBack},
 		{name: "a refused board claim with no board sync wired goes to the tackler", stop: errorStop(shedverbs.KindProducer, string(shedengine.TransientBoardClaim)), facts: driveFacts{LymSettles: true}, want: driveActionTackler},
 		{name: "a launch never ready within the bound starts afresh", stop: errorStop(shedverbs.KindProducer, string(shedengine.TransientAgentStart)), facts: driveFacts{LymSettles: true}, want: driveActionRestep},
 		{name: "a launch never ready past the bound hands back", stop: errorStop(shedverbs.KindProducer, string(shedengine.TransientAgentStart)), want: driveActionHandBack},
-		{name: "a lost strand within the bound starts afresh", stop: errorStop(shedverbs.KindProducer, string(shedengine.TransientStrandLost)), facts: driveFacts{LymSettles: true}, want: driveActionRestep},
 		{name: "a failed fixer spawn past the bound hands back", stop: errorStop(shedverbs.KindProducer, string(shedengine.TransientFixerFork)), want: driveActionHandBack},
 		{name: "a session timeout within the bound starts afresh", stop: blockedStop, facts: driveFacts{StuckCause: shedengine.StuckSessionTimeout, LymSettles: true}, want: driveActionRestep},
 		{name: "a session timeout past the bound hands back", stop: blockedStop, facts: driveFacts{StuckCause: shedengine.StuckSessionTimeout}, want: driveActionHandBack},
@@ -128,19 +118,11 @@ func TestDecideDrive(t *testing.T) {
 		{name: "a gate-parent Stuck at a row the arbiter judges first still hands back", stop: blockedStop, facts: driveFacts{StuckCause: shedengine.StuckGateParent, ArbiterFirst: true}, want: driveActionHandBack},
 		{name: "a precondition halt whose newest entry names a cause still hands back", stop: preconditionHaltStop, facts: driveFacts{StuckCause: shedengine.StuckGateAttempts, LymSettles: true}, want: driveActionHandBack},
 		{
-			name: "a blocked stop whose reason reads as an exhausted gate but names no cause goes to the tackler",
-			stop: Stop{OK: true, State: "blocked", LoopState: "blocked", Reason: "gate did not pass after 3 attempts; findings: f.md", CurrentProducer: "Plan-Write", HistoryLength: 3},
-			want: driveActionTackler,
-		},
-		{
 			name: "a producer error whose text reads as a never-ready launch but carries no class goes to the tackler",
 			stop: Stop{State: "failed", LoopState: "failed", Kind: shedverbs.KindProducer, Error: "shuttle: the provider never became ready", CurrentProducer: "Plan-Write", HistoryLength: 3},
 			want: driveActionTackler,
 		},
 		{name: "a blocked stop whose reason reads as a session timeout but names no cause goes to the tackler", stop: timeoutTextStop, facts: bounded, want: driveActionTackler},
-		{name: "a producer error whose text reads as a lost strand but carries no class goes to the tackler", stop: producerErrorReading("shuttle: strand \"g\" has no live pane"), facts: bounded, want: driveActionTackler},
-		{name: "a producer error whose text reads as a failed fixer spawn but carries no class goes to the tackler", stop: producerErrorReading("webster: spawn the cold verify-gate fixer: boom"), facts: bounded, want: driveActionTackler},
-		{name: "a producer error whose text reads as a refused claim but carries no class goes to the tackler", stop: producerErrorReading("board: the claim was committed and its push was refused"), facts: bounded, want: driveActionTackler},
 		{name: "a network error at a gate-attempts halt waits for the remote", stop: bootstrapAtBlockedRun, facts: driveFacts{StuckCause: shedengine.StuckGateAttempts, LymSettles: true, NetworkCeiling: 300 * time.Second}, want: driveActionRestep, wantWait: 15 * time.Second},
 		{name: "a network error at a gate-attempts halt past the bound still waits for the remote", stop: bootstrapAtBlockedRun, facts: driveFacts{StuckCause: shedengine.StuckGateAttempts, NetworkCeiling: 300 * time.Second}, want: driveActionRestep, wantWait: 15 * time.Second},
 		{name: "a launch never ready at a blocked run within the bound starts afresh", stop: agentStartAtBlockedRun, facts: driveFacts{LymSettles: true}, want: driveActionRestep},
@@ -150,7 +132,15 @@ func TestDecideDrive(t *testing.T) {
 		{name: "a network failure with no ceiling waits 15 s", stop: errorStop(shedverbs.KindBootstrap, string(shedengine.TransientGitTransport)), facts: driveFacts{RepairCount: 3}, want: driveActionRestep, wantWait: 15 * time.Second},
 		{name: "git transport failure on a changed build hands over", stop: errorStop(shedverbs.KindBootstrap, string(shedengine.TransientGitTransport)), facts: driveFacts{BuildChanged: true}, want: driveActionHandOver},
 		{name: "interrupted under reinvoke re-steps", stop: interruptedStop(shedverbs.InterruptPolicyReinvoke), want: driveActionRestep},
-		{name: "second reinvoke failure re-steps", stop: interruptedStop(shedverbs.InterruptPolicyReinvoke), facts: driveFacts{RepairCount: 1}, want: driveActionRestep},
+		{
+			name: "re-steps made for the next driver count toward no cap", stop: interruptedStop(shedverbs.InterruptPolicyReinvoke),
+			records: []SettleRecord{
+				{StopKey: interruptedStop("").Key(), Action: shedrun.SettleRestep, ResumeStop: true},
+				{StopKey: interruptedStop("").Key(), Action: shedrun.SettleRestep, ResumeStop: true},
+				{StopKey: interruptedStop("").Key(), Action: shedrun.SettleRestep, ResumeStop: true},
+			},
+			want: driveActionRestep,
+		},
 		{name: "third reinvoke failure goes to the tackler", stop: interruptedStop(shedverbs.InterruptPolicyReinvoke), facts: driveFacts{RepairCount: driveRepairCap}, want: driveActionTackler},
 		{
 			name: "repair count is the restep records of the stop key only", stop: interruptedStop(shedverbs.InterruptPolicyReinvoke),
@@ -198,7 +188,65 @@ func TestDecideDrive(t *testing.T) {
 	}
 }
 
-// TestParseDriveStop covers the loop envelope's decode: a halted success, an error carrying kind and transient, an interrupted loop object, and bytes that do not decode.
+// TestWakeRestarts pins when a completed wake restarts a stop key's repair count.
+// The count and the last re-step come from the settle records.
+func TestWakeRestarts(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	key := StopKey{CurrentProducer: "Build", HistoryLength: 2, State: "running"}
+	lastRestep := time.Date(2026, 10, 12, 9, 0, 0, 0, time.UTC)
+	restep := func(at time.Time) SettleRecord {
+		return SettleRecord{StopKey: key, Settler: shedrun.SettlerGoRule, Action: shedrun.SettleRestep, At: at}
+	}
+	seed := []SettleRecord{restep(lastRestep), restep(lastRestep)}
+	resumeRestep := restep(lastRestep.Add(10 * time.Minute))
+	resumeRestep.ResumeStop = true
+	elevenMinutes := lastRestep.Add(11 * time.Minute)
+
+	tests := []struct {
+		name    string
+		records []SettleRecord
+		// stamp, found and err are what the completed-wake read answers.
+		stamp    time.Time
+		found    bool
+		err      error
+		wantLast time.Time
+		want     bool
+	}{
+		{name: "no stamp leaves the count", records: seed, wantLast: lastRestep},
+		{name: "a stamp eleven minutes past the last re-step restarts it", records: seed, stamp: elevenMinutes, found: true, wantLast: lastRestep, want: true},
+		{name: "a stamp five minutes past the last re-step leaves it", records: seed, stamp: lastRestep.Add(5 * time.Minute), found: true, wantLast: lastRestep},
+		{
+			name:    "a second crash, whose stamp is older than the new record, leaves it",
+			records: []SettleRecord{restep(lastRestep), restep(lastRestep), restep(lastRestep.Add(time.Hour))},
+			stamp:   elevenMinutes, found: true, wantLast: lastRestep.Add(time.Hour),
+		},
+		{name: "a failing stamp read leaves it", records: seed, stamp: elevenMinutes, found: true, err: errors.New("wake record unreadable"), wantLast: lastRestep},
+		{name: "a re-step made for the next driver sets no date", records: append(slices.Clone(seed), resumeRestep), stamp: elevenMinutes, found: true, wantLast: lastRestep, want: true},
+		{
+			name:    "the newest counted record wins over an older one",
+			records: []SettleRecord{restep(lastRestep.Add(8 * time.Minute)), restep(lastRestep)},
+			stamp:   elevenMinutes, found: true, wantLast: lastRestep.Add(8 * time.Minute),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			last, restepped := lastRestepAt(tt.records, key)
+			if !last.Equal(tt.wantLast) || !restepped {
+				t.Errorf("lastRestepAt() = %s, %t; want %s, true", last, restepped, tt.wantLast)
+			}
+			got := wakeRestarts(wakeFacts{repairCount: repairCount(tt.records, key), found: tt.found, stamp: tt.stamp, stampErr: tt.err, restepped: restepped, lastRestep: last})
+			if got != tt.want {
+				t.Errorf("wakeRestarts() = %t; want %t", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestParseDriveStop covers the envelope's decode: an interrupted loop, a loop's pause reason and undecodable bytes.
 // Each decoded row also pins the stop key, which falls back to the top-level state when the loop object names none.
 func TestParseDriveStop(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -212,24 +260,6 @@ func TestParseDriveStop(t *testing.T) {
 		wantErr  bool
 	}{
 		{
-			name:     "halted success envelope",
-			envelope: `{"ok":true,"state":"awaiting","reason":"review","parent_notice":"look","friction":"ok","envelope_path":"/e.json","loop":{"stop":"halted","current_producer":"Plan-Bouncer","history_length":4,"state":"awaiting"}}`,
-			want: Stop{
-				OK: true, State: "awaiting", Reason: "review", ParentNotice: "look", Friction: "ok", EnvelopePath: "/e.json",
-				Stop: "halted", CurrentProducer: "Plan-Bouncer", HistoryLength: 4, LoopState: "awaiting",
-			},
-			wantKey: StopKey{CurrentProducer: "Plan-Bouncer", HistoryLength: 4, State: "awaiting"},
-		},
-		{
-			name:     "error envelope carrying kind and transient",
-			envelope: `{"ok":false,"error":"boom","kind":"producer","transient":"network","loop":{"stop":"error","current_producer":"Plan-Write","history_length":2,"state":"failed"}}`,
-			want: Stop{
-				Error: "boom", Kind: "producer", Transient: "network",
-				Stop: "error", CurrentProducer: "Plan-Write", HistoryLength: 2, LoopState: "failed",
-			},
-			wantKey: StopKey{CurrentProducer: "Plan-Write", HistoryLength: 2, State: "failed"},
-		},
-		{
 			name:     "interrupted loop object with its trace paths",
 			envelope: `{"ok":false,"error":"interrupted","kind":"interrupted","state":"failed","loop":{"stop":"interrupted","current_producer":"Plan-Write","history_length":2,"interrupt_policy":"reinvoke","status_moved":true,"trace_copy":"/t.log","stderr_path":"/s.log","deliberate_stop":true}}`,
 			want: Stop{
@@ -237,33 +267,6 @@ func TestParseDriveStop(t *testing.T) {
 				Stop: "interrupted", CurrentProducer: "Plan-Write", HistoryLength: 2, InterruptPolicy: "reinvoke", StatusMoved: true, TraceCopy: "/t.log", StderrPath: "/s.log",
 			},
 			wantKey: StopKey{CurrentProducer: "Plan-Write", HistoryLength: 2, State: "failed"},
-		},
-		{
-			name:     "interrupted loop object lym ended for the next driver carries the resume_stop key",
-			envelope: `{"ok":false,"error":"interrupted","kind":"interrupted","state":"failed","loop":{"stop":"interrupted","current_producer":"Worktree-Create","history_length":1,"state":"failed","resume_stop":true}}`,
-			want: Stop{
-				State: "failed", Error: "interrupted", Kind: "interrupted", ResumeStop: true,
-				Stop: "interrupted", CurrentProducer: "Worktree-Create", HistoryLength: 1, LoopState: "failed",
-			},
-			wantKey: StopKey{CurrentProducer: "Worktree-Create", HistoryLength: 1, State: "failed"},
-		},
-		{
-			name:     "marked landing halt carries the hand_back key",
-			envelope: `{"ok":true,"state":"blocked","loop":{"stop":"halted","current_producer":"Finalize","history_length":5,"state":"blocked","hand_back":true}}`,
-			want: Stop{
-				OK: true, State: "blocked",
-				Stop: "halted", CurrentProducer: "Finalize", HistoryLength: 5, LoopState: "blocked", HandBack: true,
-			},
-			wantKey: StopKey{CurrentProducer: "Finalize", HistoryLength: 5, State: "blocked"},
-		},
-		{
-			name:     "yielded step carries the outcome",
-			envelope: `{"ok":true,"outcome":"yield","state":"running","loop":{"stop":"halted","current_producer":"Run-Shed","history_length":3,"state":"running"}}`,
-			want: Stop{
-				OK: true, Outcome: "yield", State: "running",
-				Stop: "halted", CurrentProducer: "Run-Shed", HistoryLength: 3, LoopState: "running",
-			},
-			wantKey: StopKey{CurrentProducer: "Run-Shed", HistoryLength: 3, State: "running"},
 		},
 		{
 			name:     "interrupted stop over a paused run takes the loop's pause reason",

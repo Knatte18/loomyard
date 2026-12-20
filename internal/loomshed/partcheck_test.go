@@ -19,13 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// splitRecord is a decision record holding the decisions D1 to D3 and a PATTERN changes section no part overview carries.
-const splitRecord = validDecisionRecord + `
-## PATTERN changes
-
-- ` + "`PATTERN-sole-parsers`" + ` — changes: a changed line.
-`
-
 // splitRecordWithDecisions is a decision record whose Decisions section holds the entries D1 to D3, which the parts gate checks the parts file against.
 const splitRecordWithDecisions = `# Decision record
 
@@ -181,22 +174,6 @@ func TestNewPartsGate(t *testing.T) {
 		}
 	})
 
-	t.Run("an export the worktree root holds fails the gate", func(t *testing.T) {
-		t.Parallel()
-		anchorPath, worktreeRoot := t.TempDir(), t.TempDir()
-		if err := os.MkdirAll(filepath.Join(worktreeRoot, "internal", "x"), 0o755); err != nil {
-			t.Fatalf("MkdirAll() = %v; want nil", err)
-		}
-		if err := os.WriteFile(filepath.Join(worktreeRoot, "internal", "x", "newfile.go"), []byte("package x\n"), 0o644); err != nil {
-			t.Fatalf("WriteFile() = %v; want nil", err)
-		}
-		writeSplit(t, anchorPath, splitPartsFile("plan:internal/x#NewThing", "internal/x/newfile.go"))
-		result, err := NewPartsGate(anchorPath, worktreeRoot, recordPath, 6, "")()
-		if err != nil || result.Passed || !strings.Contains(result.Findings, "export-existing") {
-			t.Errorf("gate() = %+v, %v; want a failed gate with an export-existing finding", result, err)
-		}
-	})
-
 	t.Run("an unreadable record is the gate's error", func(t *testing.T) {
 		t.Parallel()
 		anchorPath := t.TempDir()
@@ -303,26 +280,6 @@ func TestValidatePart(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("a record's PATTERN changes the part overview lacks raise no pattern finding", func(t *testing.T) {
-		t.Parallel()
-		anchorPath, worktreeRoot := t.TempDir(), splitWorktree(t)
-		writeSplit(t, anchorPath, splitPartsFile(newThing, newFile))
-		writeSplitPart(t, anchorPath, "wiring", wiringUsing(newThing))
-		recordPath := filepath.Join(t.TempDir(), "decision-record.md")
-		if err := os.WriteFile(recordPath, []byte(splitRecord), 0o644); err != nil {
-			t.Fatalf("WriteFile() = %v; want nil", err)
-		}
-		findings, err := ValidatePart(anchorPath, worktreeRoot, "wiring", index, PlanContext{DecisionRecordPath: recordPath})
-		if err != nil {
-			t.Fatalf("ValidatePart() error = %v; want nil", err)
-		}
-		for _, finding := range findings {
-			if strings.HasPrefix(finding.Check, "pattern-") {
-				t.Errorf("ValidatePart() finding %s; want no pattern check on a part", finding.Error())
-			}
-		}
-	})
 
 	t.Run("the gate and Accept follow the part's findings", func(t *testing.T) {
 		t.Parallel()

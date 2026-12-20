@@ -161,58 +161,70 @@ func (p *dependencyAwait) Call(ctx context.Context) (shedengine.Outcome, shedeng
 	if err != nil {
 		return "", shedengine.OutputPointer{}, fmt.Errorf("loomshed: %s: read the plan-ahead record: %w", p.name, err)
 	}
-	if !found || record.Settled {
-		if p.phase != DependencyAwaitAfterPlan {
+	facts := awaitFacts{
+		found:        found,
+		settled:      record.Settled,
+		afterPlan:    p.phase == DependencyAwaitAfterPlan,
+		waitVerdict:  record.Verdict == AheadVerdictWait,
+		hasMergedTip: record.MergedTip != "",
+	}
+	var pending []string
+	var tip string
+	var mergeErr error
+	for {
+		switch decideAwait(facts) {
+		case awaitDone:
 			return shedengine.Done, shedengine.OutputPointer{}, nil
-		}
-		if found {
-			amended, err := p.amended()
+		case awaitReadAmendment:
+			facts.amended, err = p.amended()
 			if err != nil {
 				return "", shedengine.OutputPointer{}, err
 			}
-			if amended {
-				return p.reroute()
+			facts.amendmentRead = true
+		case awaitReroute:
+			return p.reroute()
+		case awaitClearAheadOf:
+			return p.clearAheadOf()
+		case awaitReadPending:
+			pending, err = p.deps.Pending()
+			if err != nil {
+				return "", shedengine.OutputPointer{}, fmt.Errorf("loomshed: %s: read the pending dependencies: %w", p.name, err)
 			}
-		}
-		return p.clearAheadOf()
-	}
-	if p.phase == DependencyAwaitBeforePlan && record.Verdict != AheadVerdictWait {
-		return shedengine.Done, shedengine.OutputPointer{}, nil
-	}
-
-	if record.MergedTip == "" {
-		pending, err := p.deps.Pending()
-		if err != nil {
-			return "", shedengine.OutputPointer{}, fmt.Errorf("loomshed: %s: read the pending dependencies: %w", p.name, err)
-		}
-		if len(pending) > 0 {
+			facts.pendingRead, facts.pending = true, len(pending)
+		case awaitPark:
 			return p.park(pending)
-		}
-		if err := p.unpark(record); err != nil {
-			return "", shedengine.OutputPointer{}, err
-		}
-		tip, reason, err := p.deps.MergeParent(ctx)
-		if errors.Is(err, parentlock.ErrPaused) {
+		case awaitMergeParent:
+			if err := p.unpark(record); err != nil {
+				return "", shedengine.OutputPointer{}, err
+			}
+			tip, facts.mergeStuck, mergeErr = p.deps.MergeParent(ctx)
+			facts.mergeRan = true
+			facts.mergePaused = errors.Is(mergeErr, parentlock.ErrPaused)
+			facts.mergeFailed = mergeErr != nil
+		case awaitHaltOnPause:
 			// The halt blocks at this row, and the write recording it spends the pause that ended the wait.
-			outcome, pointer, err := p.stuck(ctx, reason)
+			outcome, pointer, err := p.stuck(ctx, facts.mergeStuck)
 			pointer.Halt, pointer.ClearPauseAfter = err == nil, err == nil
 			return outcome, pointer, err
+		case awaitFailOnMerge:
+			return "", shedengine.OutputPointer{}, fmt.Errorf("loomshed: %s: merge the parent: %w", p.name, mergeErr)
+		case awaitStuckOnMerge:
+			return p.stuck(ctx, facts.mergeStuck)
+		case awaitMarkMergedTip:
+			if err := p.mark(fmt.Sprintf("loom: %s merged the parent at %s", p.name, tip), func(current *PlanAheadRecord) { current.MergedTip = tip }); err != nil {
+				return "", shedengine.OutputPointer{}, err
+			}
+			record.MergedTip, facts.hasMergedTip = tip, true
+		case awaitRealign:
+			return p.realign(ctx, record)
+		case awaitSettle:
+			return p.settle(record)
 		}
-		if err != nil {
-			return "", shedengine.OutputPointer{}, fmt.Errorf("loomshed: %s: merge the parent: %w", p.name, err)
-		}
-		if reason != "" {
-			return p.stuck(ctx, reason)
-		}
-		if err := p.mark(fmt.Sprintf("loom: %s merged the parent at %s", p.name, tip), func(current *PlanAheadRecord) { current.MergedTip = tip }); err != nil {
-			return "", shedengine.OutputPointer{}, err
-		}
-		record.MergedTip = tip
 	}
+}
 
-	if p.phase == DependencyAwaitAfterPlan {
-		return p.realign(ctx, record)
-	}
+// settle settles a before-plan row's record once the parent is merged, and is Done.
+func (p *dependencyAwait) settle(record PlanAheadRecord) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := p.deps.AlignTip(record.MergedTip); err != nil {
 		return "", shedengine.OutputPointer{}, fmt.Errorf("loomshed: %s: set the aligned tip: %w", p.name, err)
 	}

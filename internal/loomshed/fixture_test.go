@@ -1,19 +1,189 @@
-// fixture_test.go holds the shared fixtures for the decision record and the plan:
-// validDecisionRecord, writeDiscussionFixture, and the seed helpers that write a plan under an anchor path.
+// fixture_test.go is the package's shared test rig.
+// It holds decision record and plan fixtures, run state plants and runner and producer fakes.
+// It also holds file helpers and the scratch git repository builder.
 
 package loomshed
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/loomyard/internal/runplan"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
+	"github.com/Knatte18/loomyard/internal/websterengine"
 )
+
+// newScratchRepo returns a temp directory holding a git repository on main, with a test identity and one commit of a.txt.
+func newScratchRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	gitkit.Git(t, dir, "init", "-b", "main")
+	gitkit.Git(t, dir, "config", "user.email", "test@test.com")
+	gitkit.Git(t, dir, "config", "user.name", "Test")
+	gitkit.CommitFile(t, dir, "a.txt", "a\n", "init")
+	return dir
+}
+
+// writeTestFile writes content at path, creating its directory.
+func writeTestFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// mustRead returns the content of path.
+func mustRead(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	return string(data)
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// verifyLogs returns the per-run verify logs in verifyDir, so a step can tell whether a command ran.
+func verifyLogs(t *testing.T, verifyDir string) []string {
+	t.Helper()
+	logs, err := filepath.Glob(filepath.Join(verifyDir, "verify-*.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return logs
+}
+
+// writeBatcherConfig writes content as <anchorPath>/_lym/config/batcher.yaml.
+func writeBatcherConfig(t *testing.T, anchorPath, content string) {
+	t.Helper()
+	configDir := filepath.Join(anchorPath, lymdirs.LymDirName, "config")
+	if err := os.MkdirAll(configDir, 0o755); err != nil {
+		t.Fatalf("mkdir config dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(configDir, "batcher.yaml"), []byte(content), 0o644); err != nil {
+		t.Fatalf("write batcher.yaml: %v", err)
+	}
+}
+
+// plantWebsterBegun writes a Webster state file holding one begun batch under anchorPath.
+func plantWebsterBegun(t *testing.T, anchorPath string) {
+	t.Helper()
+	st := &websterengine.State{State: runplan.State{Batches: map[int]*runplan.BatchState{1: {Slug: "first"}}}}
+	if err := websterengine.SaveState(websterengine.Dir(anchorPath), websterengine.ScratchDir(anchorPath), st); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// plantWeaverBegun writes a Weaver state file holding one begun batch under anchorPath.
+func plantWeaverBegun(t *testing.T, anchorPath string) {
+	t.Helper()
+	st := &weaverengine.State{State: runplan.State{Batches: map[int]*runplan.BatchState{1: {Slug: "first"}}}}
+	if err := weaverengine.SaveState(weaverengine.Dir(anchorPath), weaverengine.ScratchDir(anchorPath), st); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// archiveWebsterRecord archives Webster's record in place, as `lym webster reset --to start` leaves it.
+func archiveWebsterRecord(t *testing.T, anchorPath string) {
+	t.Helper()
+	geom := websterengine.Geometry{
+		WebsterDir:   websterengine.Dir(anchorPath),
+		ReportsDir:   websterengine.ReportsDir(anchorPath),
+		PromptsDir:   websterengine.PromptsDir(anchorPath),
+		ScratchDir:   websterengine.ScratchDir(anchorPath),
+		AnchorRoot:   anchorPath,
+		WorktreeRoot: anchorPath,
+	}
+	if _, err := websterengine.ArchiveRunAfterReset(nil, geom, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// archiveWeaverRecord moves Weaver's record out of its run directory, as `lym weaver reset` leaves it.
+func archiveWeaverRecord(t *testing.T, anchorPath string) {
+	t.Helper()
+	geom := weaverengine.Geometry{RunDir: weaverengine.Dir(anchorPath), ScratchDir: weaverengine.ScratchDir(anchorPath)}
+	if err := weaverengine.ArchiveRunRecord(geom, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// plantCorruptState writes unparsable bytes as the state file in runDir.
+func plantCorruptState(t *testing.T, runDir string) {
+	t.Helper()
+	if err := os.MkdirAll(runDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(runDir, "state.json"), []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// fakeWebsterRun is a shedadapters.WebsterRunner fake recording the RunDeps it was called with.
+// It returns outcome, or "done" when outcome is empty.
+type fakeWebsterRun struct {
+	receivedDeps []websterengine.RunDeps
+	outcome      string
+}
+
+func (f *fakeWebsterRun) run(deps websterengine.RunDeps, _ websterengine.RunOptions) (websterengine.RunResult, error) {
+	f.receivedDeps = append(f.receivedDeps, deps)
+	if f.outcome != "" {
+		return websterengine.RunResult{Outcome: f.outcome}, nil
+	}
+	return websterengine.RunResult{Outcome: "done"}, nil
+}
+
+// fakeWeaverRun is a shedadapters.WeaverRunner fake recording the RunDeps it was called with.
+type fakeWeaverRun struct {
+	receivedDeps []weaverengine.RunDeps
+}
+
+func (f *fakeWeaverRun) run(deps weaverengine.RunDeps) (weaverengine.RunResult, error) {
+	f.receivedDeps = append(f.receivedDeps, deps)
+	return weaverengine.RunResult{Outcome: "done"}, nil
+}
+
+// planInnerProducer is a caller-settable shedengine.ShedProducer stand-in recording its call count.
+type planInnerProducer struct {
+	outcome shedengine.Outcome
+	pointer shedengine.OutputPointer
+	err     error
+	calls   int
+}
+
+func (f *planInnerProducer) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
+	f.calls++
+	return f.outcome, f.pointer, f.err
+}
+
+// planCommitRecorder is a caller-settable commit closure stand-in.
+// Commit returns commitErr and records how many times it was invoked.
+type planCommitRecorder struct {
+	commitErr error
+	calls     int
+}
+
+func (c *planCommitRecorder) Commit() error {
+	c.calls++
+	return c.commitErr
+}
 
 // validDecisionRecord is a complete decision record: the seven required sections in order, plus the optional eighth.
 // It is a literal here rather than an export of internal/discussionparser:

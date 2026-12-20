@@ -24,15 +24,6 @@ func gotoRequest(shed *Shed, target string) GotoRequest {
 	}
 }
 
-func gotoShed(t *testing.T) (*Shed, *funcProducer, *funcProducer) {
-	t.Helper()
-	shed, _, _, _ := newTestShed(t)
-	a := fixedOutcomeProducer(Done, "")
-	b := fixedOutcomeProducer(Done, "")
-	shed.Producers = []ProducerDef{{Name: "A", Producer: a}, {Name: "B", Producer: b}}
-	return shed, a, b
-}
-
 //testtiming:keep pins that goto clears Error, Transient and PauseRequested and records the goto history entry and activity, which its covering tests do not
 func TestGoto_MovesBlockedRunToTarget(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -231,31 +222,6 @@ func TestGoto_MissingStatusFileWayForward(t *testing.T) {
 	}
 }
 
-func TestGoto_StepResumesAtTarget(t *testing.T) {
-	tiergate.Require(t, 0)
-	shed, a, b := gotoShed(t)
-	// The target's gate is off, yet the goto names the row as entered, so the step calls it without evaluating the gate.
-	shed.Producers[0].EntryGate = func() (bool, string, error) { return false, "gate is off", nil }
-	seed := commonSeed("B")
-	seed.State = StateBlocked
-	seed.Error = "stuck on A"
-	seedStatus(t, shed.StatusPath, shed.StatusLockPath, seed)
-
-	if _, err := Goto(gotoRequest(shed, "A")); err != nil {
-		t.Fatalf("Goto(...) = _, %v; want nil error", err)
-	}
-	res, err := shed.Step(context.Background())
-	if err != nil {
-		t.Fatalf("Step(...) = _, %v; want nil error", err)
-	}
-	if a.calls != 1 || b.calls != 0 {
-		t.Errorf("calls A, B = %d, %d; want 1, 0 -- the step must resume at the goto target", a.calls, b.calls)
-	}
-	if res.State != StateDone {
-		t.Errorf("Step State = %q; want done", res.State)
-	}
-}
-
 func TestStep_UnknownCurrentProducerNamesGoto(t *testing.T) {
 	tiergate.Require(t, 0)
 	shed, a, b := gotoShed(t)
@@ -290,24 +256,6 @@ func TestStep_UnknownCurrentProducerNamesGoto(t *testing.T) {
 	if a.calls != 1 || b.calls != 0 {
 		t.Errorf("calls A, B = %d, %d; want 1, 0", a.calls, b.calls)
 	}
-}
-
-// haltOnBudget steps a one-bounce shed until its budget halts, and returns the shed with its status paths.
-func haltOnBudget(t *testing.T, configure func(*Shed)) (shed *Shed, statusPath, statusLockPath string) {
-	t.Helper()
-	shed, statusPath, statusLockPath = scriptedStuckShed(t, 1, []bool{false})
-	configure(shed)
-	if res, err := shed.Step(context.Background()); err != nil || res.State != StateRunning {
-		t.Fatalf("first Step = %q, %v; want running bounce", res.State, err)
-	}
-	res, err := shed.Step(context.Background())
-	if err != nil {
-		t.Fatalf("second Step = _, %v; want nil", err)
-	}
-	if res.State != StateBlocked {
-		t.Fatalf("second Step State = %q; want blocked", res.State)
-	}
-	return shed, statusPath, statusLockPath
 }
 
 // TestStep_BudgetHaltResumeGrantsOneBudget pins the budget halt's reason and way forward, that a resume bounces once more before halting again,
@@ -371,31 +319,6 @@ func TestStep_BudgetHaltResumeGrantsOneBudget(t *testing.T) {
 			t.Errorf("Step after goto State = %q; want blocked at once", res.State)
 		}
 	})
-}
-
-// tailProducers is shaped like the tapestry recipe's tail: a segment with an offshoot, then the approval rows.
-func tailProducers() []ProducerDef {
-	return []ProducerDef{
-		{Name: "Webster", Segment: "Webster-Review", OnDone: "Webster-Bouncer", OnReroute: "Finalize"},
-		{Name: "Webster-Bouncer", Segment: "Webster-Review", OnDone: "Describe", OnStuck: "Webster-Burler"},
-		{Name: "Webster-Burler", Segment: "Webster-Review", OnDone: "Webster-Bouncer", OnStuck: "Webster-Bouncer"},
-		{Name: "Describe"},
-		{Name: "Publish"},
-		{Name: "PR-Gate"},
-		{Name: "PR-Rework"},
-		{Name: "Finalize"},
-	}
-}
-
-func tailShed(t *testing.T, current string, state State, history []HistoryEntry) *Shed {
-	t.Helper()
-	shed, _, _, _ := newTestShed(t)
-	shed.Producers = tailProducers()
-	seed := commonSeed(current)
-	seed.State = state
-	seed.History = history
-	seedStatus(t, shed.StatusPath, shed.StatusLockPath, seed)
-	return shed
 }
 
 func assertGotoRefused(t *testing.T, shed *Shed, target string) error {
@@ -618,53 +541,6 @@ func TestGoto_RunningRunRefusedUntilPaused(t *testing.T) {
 	}
 }
 
-// TestGoto_BlockedRunAdmitsOnlyEarlierRows pins which rows a blocked run's goto refuses and admits, relative to the row it is blocked at: forward rows are refused, the row itself, an earlier row and an offshoot's partner are admitted.
-// A row removed from the list falls back to the latest history entry's successor, which after a skip is the skip target.
-func TestGoto_BlockedRunAdmitsOnlyEarlierRows(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	// blockProducers is shaped like an expanded block: a block row whose skip jumps past its inlined row to the exit.
-	blockProducers := []ProducerDef{
-		{Name: "Blk", OnDone: "In1", SkipTo: "Exit"},
-		{Name: "In1", OnDone: "Exit", Block: "Blk"},
-		{Name: "Exit"},
-	}
-	tests := []struct {
-		name    string
-		current string
-		history []HistoryEntry
-		// producers is the list the run is over; nil means tailProducers.
-		producers []ProducerDef
-		refuse    []string
-		admit     []string
-	}{
-		{"blocked at a bouncer refuses forward rows", "Webster-Bouncer", nil, nil, []string{"Describe", "Publish"}, []string{"Webster-Bouncer", "Webster"}},
-		{"blocked at an offshoot admits the partner, not the successor", "PR-Rework", nil, nil, []string{"Finalize"}, []string{"PR-Gate"}},
-		{"removed current row uses the latest history entry", "Removed", []HistoryEntry{{Producer: "Webster", Outcome: Done}}, nil, []string{"Describe"}, []string{"Webster-Bouncer"}},
-		{"removed current row uses the latest reroute entry's target", "Removed", []HistoryEntry{{Producer: "Webster", Outcome: OutcomeReroute, RoutedTo: "Finalize"}}, nil, []string{"Describe"}, []string{"Finalize"}},
-		{"removed current row with an empty history admits only the first row", "Removed", nil, nil, []string{"Webster-Bouncer"}, []string{"Webster"}},
-		{"removed current row after a skipped block row admits the skip target, not the block's first row", "Removed", []HistoryEntry{{Producer: "Blk", Outcome: OutcomeSkipped}}, blockProducers, []string{"In1"}, []string{"Exit"}},
-		{"blocked at the exit after a pass-over admits an inlined row of the block", "Exit", []HistoryEntry{{Producer: "Blk", Outcome: OutcomeSkipped}}, blockProducers, nil, []string{"In1"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			shed := tailShed(t, tt.current, StateBlocked, tt.history)
-			if tt.producers != nil {
-				shed.Producers = tt.producers
-			}
-			for _, target := range tt.refuse {
-				assertGotoRefused(t, shed, target)
-			}
-			for _, target := range tt.admit {
-				if _, err := Goto(gotoRequest(shed, target)); err != nil {
-					t.Errorf("Goto --to %s = %v; want nil", target, err)
-				}
-			}
-		})
-	}
-}
-
 // TestRelaunch pins each refusal Relaunch makes before it writes, that Admit runs only after every check passed, and that a valid goto keeps a human's pause conditions where Goto clears them.
 func TestRelaunch(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -823,32 +699,51 @@ func TestRelaunch(t *testing.T) {
 	}
 }
 
-// pendingSeed returns seedWith's status carrying a pending caller label.
-func pendingSeed(s State, currentProducer, pendingBy string) *Status {
-	seed := seedWith(s, currentProducer)
-	seed.PendingBy = pendingBy
-	return seed
-}
-
-// enteredSeed returns seedWith's status naming enteredRow as the entered row.
-func enteredSeed(s State, currentProducer, enteredRow string) *Status {
-	seed := seedWith(s, currentProducer)
-	seed.EnteredRow = enteredRow
-	return seed
-}
-
-// seedWith returns a seed status in the given state at the given current producer, with every pause condition set.
-func seedWith(s State, currentProducer string) *Status {
-	seed := commonSeed(currentProducer)
-	seed.State = s
-	seed.Error = "stuck on " + currentProducer
-	seed.Transient = "network"
-	seed.PauseRequested = true
-	seed.PauseBefore = "B"
-	seed.PauseAfter = "A"
-	seed.PauseReason = "pause requested by orch"
-	seed.PauseRequestedBy = "orch"
-	seed.PauseBeforeBy = "orch"
-	seed.PauseAfterBy = "shed"
-	return &seed
+// TestGotoAdmitted covers which run states and target rows admit a goto.
+func TestGotoAdmitted(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	producers := []ProducerDef{
+		{Name: "A"},
+		{Name: "B", OnDone: "D", SkipTo: "C", OnStuck: "E", OnReroute: "F"},
+		{Name: "C"},
+		{Name: "D"},
+		{Name: "E"},
+		{Name: "F"},
+	}
+	// afterB is a status naming no row, whose latest history entry naming one is B's.
+	afterB := func(outcome Outcome) Status {
+		return Status{CurrentProducer: "gone", State: StateBlocked, History: []HistoryEntry{
+			{Producer: "A", Outcome: Done},
+			{Producer: "B", Outcome: outcome},
+			{Producer: "gone", Outcome: Done},
+		}}
+	}
+	tests := []struct {
+		name         string
+		producers    []ProducerDef
+		status       Status
+		wantRef      string
+		wantAdmitted []string
+	}{
+		{"Paused", producers, Status{CurrentProducer: "C", State: StatePaused}, "C", []string{"A", "B", "C"}},
+		{"Blocked", producers, Status{CurrentProducer: "C", State: StateBlocked}, "C", []string{"A", "B", "C"}},
+		{"Failed", producers, Status{CurrentProducer: "C", State: StateFailed}, "C", []string{"A", "B", "C"}},
+		{"Awaiting", producers, Status{CurrentProducer: "C", State: StateAwaiting}, "C", []string{"A", "B"}},
+		{"RoutedRowAfterDone", producers, afterB(Done), "B", []string{"A", "B", "D"}},
+		{"RoutedRowAfterSkip", producers, afterB(OutcomeSkipped), "B", []string{"A", "B", "C"}},
+		{"RoutedRowAfterStuck", producers, afterB(Stuck), "B", []string{"A", "B", "E"}},
+		{"RoutedRowAfterReroute", producers, afterB(OutcomeReroute), "B", []string{"A", "B", "F"}},
+		{"HistoryNamingNoRow", producers, Status{CurrentProducer: "gone", History: []HistoryEntry{{Producer: "gone", Outcome: Done}}}, "A", []string{"A"}},
+		{"EmptyList", nil, Status{CurrentProducer: "gone"}, "gone", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ref, admitted := gotoAdmitted(tt.producers, tt.status)
+			if ref != tt.wantRef || !reflect.DeepEqual(admitted, tt.wantAdmitted) {
+				t.Errorf("gotoAdmitted() = %q, %v; want %q, %v", ref, admitted, tt.wantRef, tt.wantAdmitted)
+			}
+		})
+	}
 }

@@ -39,14 +39,14 @@ func (s *Shed) rerouteCapWayForward() string {
 	return fmt.Sprintf("%s resumes the row and grants it %d more reroutes", runVerb("run", s.RunID), rerouteCap)
 }
 
-// rerouteStuck handles a Stuck verdict of def that carries OutputPointer.Reroute.
+// rerouteStuck carries out the chosen arm of a Stuck verdict of def that carries OutputPointer.Reroute.
 // st is the status read at the start of the step, and startedAt the time the producer call began.
-// Below rerouteCap it moves the run to def.OnReroute with a reroute history entry and spends no bounce budget.
-// At the cap it blocks the run at def with a RerouteCapped entry.
-// A row with no OnReroute is a wiring fault that fails the run.
-func (s *Shed) rerouteStuck(st Status, def ProducerDef, output OutputPointer, startedAt string) (StepResult, error) {
+// armReroute moves the run to def.OnReroute with a reroute history entry and spends no bounce budget.
+// armRerouteCapped blocks the run at def with a RerouteCapped entry.
+// armRerouteUnwired fails the run, since a row with no OnReroute is a wiring fault.
+func (s *Shed) rerouteStuck(st Status, def ProducerDef, output OutputPointer, startedAt string, arm outcomeArm) (StepResult, error) {
 	at := nowRFC3339()
-	if def.OnReroute == "" {
+	if arm == armRerouteUnwired {
 		nextHistory := appendOrFold(st.History, HistoryEntry{Producer: def.Name, Outcome: Stuck, Output: output.Path, At: at, StartedAt: startedAt, GateAttempts: output.GateAttempts, GateSpans: output.GateSpans, BudgetExempt: output.BudgetExempt, Machine: s.Machine, Block: def.Block})
 		failErr := fmt.Errorf("shedengine: producer %q returned a reroute verdict but has no OnReroute", def.Name)
 		if persistErr := s.persist(st.CurrentProducer, StateFailed, failErr.Error(), nextHistory, false, ""); persistErr != nil {
@@ -55,8 +55,7 @@ func (s *Shed) rerouteStuck(st Status, def ProducerDef, output OutputPointer, st
 		return StepResult{}, failErr
 	}
 
-	count := rerouteCount(st.History, def.Name)
-	if count < rerouteCap {
+	if arm == armReroute {
 		nextHistory := appendOrFold(st.History, HistoryEntry{Producer: def.Name, Outcome: OutcomeReroute, Output: output.Path, At: at, StartedAt: startedAt, GateAttempts: output.GateAttempts, GateSpans: output.GateSpans, RoutedTo: def.OnReroute, Machine: s.Machine, Block: def.Block})
 		next, reason, err := s.routedState(def)
 		if err != nil {
@@ -68,6 +67,7 @@ func (s *Shed) rerouteStuck(st Status, def ProducerDef, output OutputPointer, st
 		return StepResult{Producer: def.Name, Outcome: Stuck, Output: output.Path, Next: def.OnReroute, State: next, Reason: reason, History: nextHistory}, nil
 	}
 
+	count := rerouteCount(st.History, def.Name)
 	nextHistory := appendOrFold(st.History, HistoryEntry{Producer: def.Name, Outcome: Stuck, Output: output.Path, At: at, StartedAt: startedAt, GateAttempts: output.GateAttempts, GateSpans: output.GateSpans, BudgetExempt: true, RerouteCapped: true, Machine: s.Machine, Block: def.Block})
 	reason := fmt.Sprintf("%s: %s rerouted to %s %d times since its last done; %s; way forward: %s", ReasonRerouteCapReached, def.Name, def.OnReroute, count, stuckReason(output.Reason), s.rerouteCapWayForward())
 	if err := s.persist(st.CurrentProducer, StateBlocked, reason, nextHistory, false, ""); err != nil {

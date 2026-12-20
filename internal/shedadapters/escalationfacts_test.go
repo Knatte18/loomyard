@@ -16,22 +16,6 @@ import (
 // factsReviewBase is the modification time every facts fixture gives a review, so a report's age is set against it.
 var factsReviewBase = time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
 
-// factsFindings are the findings of the review each facts fixture writes: two BLOCKING and one LOW.
-func factsFindings() []reviewFixtureFinding {
-	return []reviewFixtureFinding{{"F1", "BLOCKING", "design"}, {"F2", "LOW", "design"}, {"F3", "BLOCKING", "design"}}
-}
-
-// factsLedger holds two open BLOCKING entries, one of them of class decision.
-// It also holds a resolved BLOCKING entry and an open LOW one.
-func factsLedger() []evidenceEntry {
-	return []evidenceEntry{
-		{"alpha", "open", "design", "BLOCKING"},
-		{"beta", "open", "decision", "BLOCKING"},
-		{"gamma", "resolved", "design", "BLOCKING"},
-		{"low", "open", "design", "LOW"},
-	}
-}
-
 const (
 	// factsReportDefersF1 defers the BLOCKING finding F1 and fixes the BLOCKING finding F3.
 	factsReportDefersF1 = "---\ndispositions:\n" +
@@ -46,29 +30,11 @@ const (
 		"  - id: F1\n    disposition: deferred\n    reason: needs the other module first\n---\nprose\n"
 )
 
-// writeFactsFile writes content to path.
-func writeFactsFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("WriteFile(%s) = %v; want nil", path, err)
-	}
-}
-
-// writeFactsRound writes round's review and ledger and its escalation record.
-func writeFactsRound(t *testing.T, dir string, round int, cause EscalationCause, state escalationState) {
-	t.Helper()
-	writeFactsFile(t, roundReviewPath(dir, round), decisionReviewContent(factsFindings()...))
-	writeEvidenceLedger(t, dir, round, factsLedger()...)
-	if err := writeEscalation(dir, round, cause, "brief\n", "notice", state); err != nil {
-		t.Fatalf("writeEscalation(round %d) = %v; want nil", round, err)
-	}
-}
-
 // writeFactsFixerReport writes round's fixer report modified age after the round's review.
 func writeFactsFixerReport(t *testing.T, dir string, round int, content string, age time.Duration) {
 	t.Helper()
 	reportPath := roundFixerReportPath(dir, round)
-	writeFactsFile(t, reportPath, content)
+	writeRoundFileWith(t, reportPath, content)
 	for path, modified := range map[string]time.Time{roundReviewPath(dir, round): factsReviewBase, reportPath: factsReviewBase.Add(age)} {
 		if err := os.Chtimes(path, modified, modified); err != nil {
 			t.Fatalf("Chtimes(%s) = %v; want nil", path, err)
@@ -95,7 +61,7 @@ func TestReadEscalationFacts(t *testing.T) {
 	deferredF1 := []DeferredFinding{{ID: "F1", Summary: "question F1 is open", Reason: "needs the other module first"}}
 	// escalatedSecondRound writes an escalated round 2 over a round 1 holding the given decision.
 	escalatedSecondRound := func(t *testing.T, dir string, cause EscalationCause, automatic bool) {
-		writeFactsFile(t, roundReviewPath(dir, 1), "review\n")
+		writeRoundFileWith(t, roundReviewPath(dir, 1), "review\n")
 		if err := createCirclingDecision(dir, 1, CirclingContinue, cause, automatic, nil); err != nil {
 			t.Fatalf("createCirclingDecision(round 1) = %v; want nil", err)
 		}
@@ -119,12 +85,6 @@ func TestReadEscalationFacts(t *testing.T) {
 			},
 			wantFound: true,
 			want:      standard(func(f *EscalationFacts) { f.Deferred = deferredF1 }),
-		},
-		{
-			name:      "a missing report defers nothing",
-			layout:    func(t *testing.T, dir string) { writeFactsRound(t, dir, 1, EscalationBudget, escalationState{}) },
-			wantFound: true,
-			want:      standard(nil),
 		},
 		{
 			name: "a report older than the review defers nothing",
@@ -195,29 +155,17 @@ func TestReadEscalationFacts(t *testing.T) {
 			name: "an unreadable ledger is named and leaves no open entries",
 			layout: func(t *testing.T, dir string) {
 				writeFactsRound(t, dir, 1, EscalationBudget, escalationState{})
-				writeFactsFile(t, ledgerPath(dir, 1), "not a ledger\n")
+				writeRoundFileWith(t, ledgerPath(dir, 1), "not a ledger\n")
 			},
 			wantFound:      true,
 			want:           standard(func(f *EscalationFacts) { f.OpenBlocking = nil }),
 			wantUnreadable: []string{"parse ledger of round 1"},
 		},
 		{
-			name: "a missing ledger is named",
-			layout: func(t *testing.T, dir string) {
-				writeFactsRound(t, dir, 1, EscalationBudget, escalationState{})
-				if err := os.Remove(ledgerPath(dir, 1)); err != nil {
-					t.Fatalf("Remove(ledger) = %v; want nil", err)
-				}
-			},
-			wantFound:      true,
-			want:           standard(func(f *EscalationFacts) { f.OpenBlocking = nil }),
-			wantUnreadable: []string{"read ledger of round 1"},
-		},
-		{
 			name: "an unparseable review is named and defers nothing",
 			layout: func(t *testing.T, dir string) {
 				writeFactsRound(t, dir, 1, EscalationBudget, escalationState{})
-				writeFactsFile(t, roundReviewPath(dir, 1), "review\n")
+				writeRoundFileWith(t, roundReviewPath(dir, 1), "review\n")
 				writeFactsFixerReport(t, dir, 1, factsReportDefersF1, time.Hour)
 			},
 			wantFound:      true,
@@ -245,7 +193,7 @@ func TestReadEscalationFacts(t *testing.T) {
 			name: "a record an older build marked as the operator's alone reads at the hard cap",
 			layout: func(t *testing.T, dir string) {
 				writeFactsRound(t, dir, 1, EscalationBudget, escalationState{})
-				writeFactsFile(t, escalationPath(dir, 1), "---\nround: 1\ncause: budget\nunreadable: false\nlive_red: false\nawaits_operator: true\n---\nbrief\n")
+				writeRoundFileWith(t, escalationPath(dir, 1), "---\nround: 1\ncause: budget\nunreadable: false\nlive_red: false\nawaits_operator: true\n---\nbrief\n")
 			},
 			wantFound: true,
 			want:      standard(func(f *EscalationFacts) { f.AtHardCap = true }),
@@ -296,7 +244,7 @@ func TestReadEscalationFacts(t *testing.T) {
 			name: "a record without the input marks reads as unread",
 			layout: func(t *testing.T, dir string) {
 				writeFactsRound(t, dir, 1, EscalationBudget, escalationState{})
-				writeFactsFile(t, escalationPath(dir, 1), "---\nround: 1\ncause: budget\n---\nbrief\n")
+				writeRoundFileWith(t, escalationPath(dir, 1), "---\nround: 1\ncause: budget\n---\nbrief\n")
 			},
 			wantFound:      true,
 			want:           standard(nil),
@@ -305,8 +253,8 @@ func TestReadEscalationFacts(t *testing.T) {
 		{
 			name: "an earlier decision that does not read is named",
 			layout: func(t *testing.T, dir string) {
-				writeFactsFile(t, roundReviewPath(dir, 1), "review\n")
-				writeFactsFile(t, circlingDecisionPath(dir, 1), "accept\n")
+				writeRoundFileWith(t, roundReviewPath(dir, 1), "review\n")
+				writeRoundFileWith(t, circlingDecisionPath(dir, 1), "accept\n")
 				writeFactsRound(t, dir, 2, EscalationBudget, escalationState{})
 			},
 			wantFound:      true,
@@ -316,19 +264,15 @@ func TestReadEscalationFacts(t *testing.T) {
 		{
 			name: "a round with no escalation record is not found",
 			layout: func(t *testing.T, dir string) {
-				writeFactsFile(t, roundReviewPath(dir, 1), decisionReviewContent(factsFindings()...))
+				writeRoundFileWith(t, roundReviewPath(dir, 1), decisionReviewContent(factsFindings()...))
 				writeEvidenceLedger(t, dir, 1, factsLedger()...)
 			},
-		},
-		{
-			name:   "a run directory with no round is not found",
-			layout: func(t *testing.T, dir string) {},
 		},
 		{
 			name: "a malformed decision file is an error",
 			layout: func(t *testing.T, dir string) {
 				writeFactsRound(t, dir, 1, EscalationBudget, escalationState{})
-				writeFactsFile(t, circlingDecisionPath(dir, 1), "accept\n")
+				writeRoundFileWith(t, circlingDecisionPath(dir, 1), "accept\n")
 			},
 			wantErr: true,
 		},

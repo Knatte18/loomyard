@@ -19,40 +19,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func gotoTexts() VerbTexts {
-	return VerbTexts{Goto: VerbText{Use: "goto", Short: "move the fake shed onto a row", Audience: clihelp.AudienceOperator}}
-}
-
-func gotoSpec(paths testPaths) *Spec {
-	return &Spec{
-		StatusPath:     paths.StatusPath,
-		LockPath:       paths.LockPath,
-		StatusLockPath: paths.StatusLockPath,
-		RunID:          "run-1",
-		Routing: shedengine.Routing{
-			Entry:     "A",
-			Producers: []shedengine.ProducerDef{stubRow("A"), stubRow("B")},
-		},
-	}
-}
-
-func seedBlocked(t *testing.T, paths testPaths, current string) {
-	t.Helper()
-	if err := state.WriteJSON(paths.StatusPath, paths.StatusLockPath, shedengine.Status{
-		CurrentProducer: current,
-		State:           shedengine.StateBlocked,
-		Error:           "stuck",
-		History:         []shedengine.HistoryEntry{},
-	}); err != nil {
-		t.Fatalf("seed blocked status: %v", err)
-	}
-}
-
 // TestGotoCmd_MovesBlockedRunOntoRow asserts a blocked run lands paused on the target and the file is updated.
 func TestGotoCmd_MovesBlockedRunOntoRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	paths := newTestPaths(t)
-	seedBlocked(t, paths, "B")
+	seedStatus(t, paths, "B", shedengine.StateBlocked)
 	// A goto leaves the run's scratch directory alone, so a gate findings file kept there survives it.
 	findings := filepath.Join(filepath.Dir(paths.LockPath), "gate-findings", "B.md")
 	if err := os.MkdirAll(filepath.Dir(findings), 0o755); err != nil {
@@ -96,7 +67,7 @@ func TestGotoCmd_MovesBlockedRunOntoRow(t *testing.T) {
 
 	t.Run("ByShedOverridesTheCaller", func(t *testing.T) {
 		paths := newTestPaths(t)
-		seedBlocked(t, paths, "B")
+		seedStatus(t, paths, "B", shedengine.StateBlocked)
 		spec := gotoSpec(paths)
 		spec.Caller = "orch"
 
@@ -125,7 +96,7 @@ func TestGotoCmd_RefusesMissingOrUnknownTarget(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			paths := newTestPaths(t)
-			seedBlocked(t, paths, "B")
+			seedStatus(t, paths, "B", shedengine.StateBlocked)
 			before, err := os.ReadFile(paths.StatusPath)
 			if err != nil {
 				t.Fatalf("read status: %v", err)
@@ -153,7 +124,7 @@ func TestGotoCmd_RefusesMissingOrUnknownTarget(t *testing.T) {
 func TestGotoCmd_RefusesHeldRunLock(t *testing.T) {
 	tiergate.Require(t, 0)
 	paths := newTestPaths(t)
-	seedBlocked(t, paths, "B")
+	seedStatus(t, paths, "B", shedengine.StateBlocked)
 	held, locked, err := lock.TryAcquireWriteLock(paths.LockPath)
 	if err != nil || !locked {
 		t.Fatalf("acquire run lock: locked=%v err=%v", locked, err)
@@ -172,45 +143,23 @@ func TestGotoCmd_RefusesHeldRunLock(t *testing.T) {
 	}
 }
 
-// TestGotoCmd_PassesToldWayForwardTexts asserts the verb hands the spec's run-id, missing-status clause, pause command and goto guard to the engine, seen in a refusal.
-func TestGotoCmd_PassesToldWayForwardTexts(t *testing.T) {
+// TestGotoCmd_PassesToldGuard asserts a told GotoGuard sees the target.
+// Its refusal leaves the status file unchanged.
+func TestGotoCmd_PassesToldGuard(t *testing.T) {
 	tiergate.Require(t, 0)
 	paths := newTestPaths(t)
-	spec := gotoSpec(paths)
-	spec.MissingStatusWayForward = "way forward: told clause"
-	spec.PauseWayForward = "lym batten pause run-1"
-
-	env, code := execEnvelope(t, gotoCmd(gotoTexts(), spec), []string{"--to", "A"})
-	if code == 0 {
-		t.Fatalf("exit code = 0 over a missing status file; want a refusal (env %v)", env)
-	}
-	if msg, _ := env["error"].(string); !strings.Contains(msg, "way forward: told clause") {
-		t.Errorf("message = %q; want the spec's missing-status clause", msg)
-	}
-
-	seedRunning(t, paths)
-	env, code = execEnvelope(t, gotoCmd(gotoTexts(), spec), []string{"--to", "A"})
-	if code == 0 {
-		t.Fatalf("exit code = 0 over a running run; want a refusal (env %v)", env)
-	}
-	if msg, _ := env["error"].(string); !strings.Contains(msg, `"lym batten pause run-1"`) || !strings.Contains(msg, `"lym shed step run-1"`) {
-		t.Errorf("message = %q; want the running refusal to name the spec's told pause command and run-id", msg)
-	}
-
-	// A told GotoGuard reaches the request: it sees the target, and its refusal leaves the file unchanged.
-	paths = newTestPaths(t)
-	seedBlocked(t, paths, "B")
+	seedStatus(t, paths, "B", shedengine.StateBlocked)
 	before, err := os.ReadFile(paths.StatusPath)
 	if err != nil {
 		t.Fatalf("read seeded status: %v", err)
 	}
 	var guardTarget string
-	spec = gotoSpec(paths)
+	spec := gotoSpec(paths)
 	spec.GotoGuard = func(target string) (string, error) {
 		guardTarget = target
 		return "guard refuses; way forward: told guard clause", nil
 	}
-	env, code = execEnvelope(t, gotoCmd(gotoTexts(), spec), []string{"--to", "A"})
+	env, code := execEnvelope(t, gotoCmd(gotoTexts(), spec), []string{"--to", "A"})
 	if code == 0 {
 		t.Fatalf("exit code = 0 under a refusing guard; want a refusal (env %v)", env)
 	}
@@ -225,22 +174,11 @@ func TestGotoCmd_PassesToldWayForwardTexts(t *testing.T) {
 	}
 }
 
-func seedRunning(t *testing.T, paths testPaths) {
-	t.Helper()
-	if err := state.WriteJSON(paths.StatusPath, paths.StatusLockPath, shedengine.Status{
-		CurrentProducer: "B",
-		State:           shedengine.StateRunning,
-		History:         []shedengine.HistoryEntry{},
-	}); err != nil {
-		t.Fatalf("seed running status: %v", err)
-	}
-}
-
 // TestGotoCmd_PreGotoRefusalLeavesStatusUntouched asserts a refusing PreGoto hook puts its message on the envelope and leaves the status file byte-identical.
 func TestGotoCmd_PreGotoRefusalLeavesStatusUntouched(t *testing.T) {
 	tiergate.Require(t, 0)
 	paths := newTestPaths(t)
-	seedBlocked(t, paths, "B")
+	seedStatus(t, paths, "B", shedengine.StateBlocked)
 	before, err := os.ReadFile(paths.StatusPath)
 	if err != nil {
 		t.Fatalf("read status: %v", err)
@@ -263,19 +201,5 @@ func TestGotoCmd_PreGotoRefusalLeavesStatusUntouched(t *testing.T) {
 	}
 	if !bytes.Equal(before, after) {
 		t.Errorf("status file changed under a refusing hook")
-	}
-}
-
-// TestGotoCmd_PassingPreGotoMoves asserts a passing hook still lets the move through;
-// the nil-hook case is TestGotoCmd_MovesBlockedRunOntoRow.
-func TestGotoCmd_PassingPreGotoMoves(t *testing.T) {
-	tiergate.Require(t, 0)
-	paths := newTestPaths(t)
-	seedBlocked(t, paths, "B")
-	spec := gotoSpec(paths)
-	spec.Hooks.PreGoto = func(context.Context, string) error { return nil }
-	env, code := execEnvelope(t, gotoCmd(gotoTexts(), spec), []string{"--to", "A"})
-	if code != 0 || env["current_producer"] != "A" {
-		t.Errorf("code=%d env=%v; want a move onto A", code, env)
 	}
 }

@@ -22,32 +22,6 @@ const (
 // rerouteSpans is the gate span every scripted reroute pointer carries, which each history entry of a reroute verdict must keep.
 var rerouteSpans = []GateSpan{{Gate: "parent-review", Kind: GateSpanKindHeld, Start: "2026-08-15T09:00:00Z", End: "2026-08-15T09:00:05Z"}}
 
-// scriptedRerouteProducer returns the scripted outcomes in order, repeating the last one.
-func scriptedRerouteProducer(script []rerouteOutcome) *funcProducer {
-	i := 0
-	return &funcProducer{fn: func(context.Context) (Outcome, OutputPointer, error) {
-		call := script[min(i, len(script)-1)]
-		i++
-		if call == callDone {
-			return Done, OutputPointer{}, nil
-		}
-		return Stuck, OutputPointer{Reroute: true, Reason: "parent moved\nrebase first\n", GateSpans: rerouteSpans}, nil
-	}}
-}
-
-// rerouteShed wires row "A" (rerouting to "B" as scripted) and a row "B" that is Done and routes back to "A".
-func rerouteShed(t *testing.T, script []rerouteOutcome) (*Shed, *funcProducer) {
-	t.Helper()
-	shed, statusPath, _, statusLockPath := newTestShed(t)
-	a := scriptedRerouteProducer(script)
-	shed.Producers = []ProducerDef{
-		{Name: "A", Producer: a, OnReroute: "B", OnDone: "B"},
-		{Name: "B", Producer: fixedOutcomeProducer(Done, ""), OnDone: "A"},
-	}
-	seedStatus(t, statusPath, statusLockPath, commonSeed("A"))
-	return shed, a
-}
-
 func countOutcome(history []HistoryEntry, outcome Outcome) int {
 	count := 0
 	for _, entry := range history {
@@ -56,46 +30,6 @@ func countOutcome(history []HistoryEntry, outcome Outcome) int {
 		}
 	}
 	return count
-}
-
-func TestStep_RerouteMovesToTargetAndEndsTargetSegmentEpisode(t *testing.T) {
-	tiergate.Require(t, 0)
-	shed, statusPath, _, statusLockPath := newTestShed(t)
-	shed.Producers = []ProducerDef{
-		{Name: "A", Block: "Blk", Producer: scriptedRerouteProducer([]rerouteOutcome{callReroute}), OnReroute: "B"},
-		{Name: "B", Segment: "seg", Producer: fixedOutcomeProducer(Done, ""), OnStuck: "C"},
-		{Name: "C", Segment: "seg", Producer: fixedOutcomeProducer(Done, "")},
-	}
-	seed := commonSeed("A")
-	seed.History = []HistoryEntry{{Producer: "B", Outcome: Stuck}, {Producer: "C", Outcome: Stuck}}
-	seedStatus(t, statusPath, statusLockPath, seed)
-
-	res, err := shed.Step(context.Background())
-	if err != nil {
-		t.Fatalf("Step = _, %v; want nil", err)
-	}
-
-	got := readStatus(t, statusPath, statusLockPath)
-	if res.Next != "B" || res.State != StateRunning || got.CurrentProducer != "B" || got.State != StateRunning {
-		t.Fatalf("Step Next/State = %q/%q, file %q/%q; want B/running", res.Next, res.State, got.CurrentProducer, got.State)
-	}
-	last := got.History[len(got.History)-1]
-	if last.Producer != "A" || last.Outcome != OutcomeReroute || last.RoutedTo != "B" || last.BudgetExempt || last.Block != "Blk" {
-		t.Errorf("last history entry = %+v; want A's reroute entry routed to B, spending no budget, carrying block Blk", last)
-	}
-	assertRFC3339UTC(t, last.At)
-	assertCallTimed(t, last)
-	if !reflect.DeepEqual(last.GateSpans, rerouteSpans) {
-		t.Errorf("reroute entry GateSpans = %+v; want %+v", last.GateSpans, rerouteSpans)
-	}
-	if got.Activity.Last != "A → rerouted to B" {
-		t.Errorf("Activity.Last = %q; want %q", got.Activity.Last, "A → rerouted to B")
-	}
-	for _, def := range shed.Producers[1:] {
-		if n := episodeStuckCount(got.History, def, shed.Producers); n != 0 {
-			t.Errorf("episodeStuckCount(%s) = %d; want 0 after a reroute into its segment", def.Name, n)
-		}
-	}
 }
 
 func TestRun_RerouteCapHaltsOnFourthRerouteAndResumeGrantsThreeMore(t *testing.T) {

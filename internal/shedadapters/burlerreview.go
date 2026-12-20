@@ -472,15 +472,8 @@ func (p *BurlerReviewProducer) Call(ctx context.Context) (shedengine.Outcome, sh
 		if errors.Is(runErr, burlerengine.ErrHalfNotStopped) {
 			return p.unstoppedExit(ctx, fmt.Errorf("shedadapters: %s (%s): round %d attempt %s: review: %w", p.name, burlerReviewEngineLabel, round, attemptToken, runErr))
 		}
-		if errors.Is(runErr, burlerengine.ErrClusterForksMissing) {
-			if attempt == 1 {
-				logger.Warn("shedadapters: burler review attempt's chair spawned the wrong fork count, retrying", "producer", p.name, "engine", burlerReviewEngineLabel, "round", round, "attempt", attemptToken, "error", runErr, "strand", result.Review.StrandGUID)
-				priorResult, priorErr = result, runErr
-				continue
-			}
-			return failureExit(forkMismatchError(p.name, round, priorResult, result, priorErr, runErr))
-		}
-		if runErr != nil {
+		forkMismatch := errors.Is(runErr, burlerengine.ErrClusterForksMissing)
+		if runErr != nil && !forkMismatch {
 			return failureExit(fmt.Errorf("shedadapters: %s (%s): round %d attempt %s: review: %w", p.name, burlerReviewEngineLabel, round, attemptToken, runErr))
 		}
 
@@ -488,23 +481,31 @@ func (p *BurlerReviewProducer) Call(ctx context.Context) (shedengine.Outcome, sh
 		if shuttleengine.EndedOnAPIErrorStall(ended, result.Review.DeathCause) {
 			ended = shuttleengine.OutcomeDied
 		}
-		switch ended {
-		case shuttleengine.OutcomeDone:
+		switch decideHalf(halfFacts{ended: ended, attempt: attempt, forkMismatch: forkMismatch, priorForkFail: priorErr != nil}) {
+		case halfAccept:
 			return p.acceptedExit(ctx, round, result, parentAsk, archiveRound)
 
-		case shuttleengine.OutcomeDied, shuttleengine.OutcomeTimeout:
-			if attempt == 1 {
-				logger.Warn("shedadapters: burler review attempt died or timed out, retrying", "producer", p.name, "engine", burlerReviewEngineLabel, "round", round, "attempt", attemptToken, "outcome", result.Outcome, "review", describeHalf("review", result.Review))
-				priorResult, priorToken = result, attemptToken
+		case halfRetry:
+			if forkMismatch {
+				logger.Warn("shedadapters: burler review attempt's chair spawned the wrong fork count, retrying", "producer", p.name, "engine", burlerReviewEngineLabel, "round", round, "attempt", attemptToken, "error", runErr, "strand", result.Review.StrandGUID)
+				priorResult, priorErr = result, runErr
 				continue
 			}
-			if priorErr != nil {
-				failed := forkMismatchError(p.name, round, priorResult, result, priorErr, nil)
-				if result.NotStarted {
-					failed = fmt.Errorf("%w: %w", failed, shuttleengine.ErrNotStarted)
-				}
-				return failureExit(wrapAPIErrorStall(failed, result.Review))
+			logger.Warn("shedadapters: burler review attempt died or timed out, retrying", "producer", p.name, "engine", burlerReviewEngineLabel, "round", round, "attempt", attemptToken, "outcome", result.Outcome, "review", describeHalf("review", result.Review))
+			priorResult, priorToken = result, attemptToken
+			continue
+
+		case halfFailForkRun:
+			return failureExit(forkMismatchError(p.name, round, priorResult, result, priorErr, runErr))
+
+		case halfFailAfterFork:
+			failed := forkMismatchError(p.name, round, priorResult, result, priorErr, nil)
+			if result.NotStarted {
+				failed = fmt.Errorf("%w: %w", failed, shuttleengine.ErrNotStarted)
 			}
+			return failureExit(wrapAPIErrorStall(failed, result.Review))
+
+		case halfFailTwice:
 			twice := fmt.Errorf("shedadapters: %s (%s): round %d: two consecutive died/timeout outcomes (attempt %s outcome %s %s; attempt %s outcome %s %s)", p.name, burlerReviewEngineLabel, round, priorToken, priorResult.Outcome, describeHalf("review", priorResult.Review), attemptToken, result.Outcome, describeHalf("review", result.Review))
 			if result.NotStarted {
 				twice = fmt.Errorf("%w: %w", twice, shuttleengine.ErrNotStarted)
@@ -669,11 +670,8 @@ func (p *BurlerReviewProducer) probeLiveReview(ctx context.Context, round int, p
 	}
 
 	result, err := p.runner.ResumeReview(profile, opts, live)
-	if err != nil {
-		if errors.Is(err, burlerengine.ErrClusterForksMissing) {
-			logger.Warn("shedadapters: resumed burler reviewer's chair spawned the wrong fork count; respawning", "producer", p.name, "engine", burlerReviewEngineLabel, "round", round, "error", err)
-			return "", shedengine.OutputPointer{}, nil, false
-		}
+	forkMismatch := errors.Is(err, burlerengine.ErrClusterForksMissing)
+	if err != nil && !forkMismatch {
 		wrapped := fmt.Errorf("shedadapters: %s (%s): round %d: resume: %w", p.name, burlerReviewEngineLabel, round, err)
 		if errors.Is(err, burlerengine.ErrHalfNotStopped) {
 			outcome, ptr, exitErr := p.unstoppedExit(ctx, wrapped)
@@ -686,19 +684,25 @@ func (p *BurlerReviewProducer) probeLiveReview(ctx context.Context, round int, p
 		return "", shedengine.OutputPointer{}, wrapped, true
 	}
 
-	logger.Info("shedadapters: resumed a live burler reviewer instead of respawning", "producer", p.name, "engine", burlerReviewEngineLabel, "round", round, "review", describeHalf("review", result.Review))
+	if !forkMismatch {
+		logger.Info("shedadapters: resumed a live burler reviewer instead of respawning", "producer", p.name, "engine", burlerReviewEngineLabel, "round", round, "review", describeHalf("review", result.Review))
+	}
 
 	ended := result.Outcome
 	if shuttleengine.EndedOnAPIErrorStall(ended, result.Review.DeathCause) {
 		ended = shuttleengine.OutcomeDied
 	}
-	switch ended {
-	case shuttleengine.OutcomeDone:
+	switch decideHalf(halfFacts{ended: ended, forkMismatch: forkMismatch, resumeProbe: true}) {
+	case halfAccept:
 		outcome, ptr, exitErr := p.acceptedExit(ctx, round, result, parentAsk, archiveRound)
 		return outcome, ptr, exitErr, true
 
-	case shuttleengine.OutcomeDied, shuttleengine.OutcomeTimeout:
-		logger.Warn("shedadapters: resumed burler reviewer had already died or timed out; respawning", "producer", p.name, "engine", burlerReviewEngineLabel, "round", round, "outcome", result.Outcome)
+	case halfRespawn:
+		if forkMismatch {
+			logger.Warn("shedadapters: resumed burler reviewer's chair spawned the wrong fork count; respawning", "producer", p.name, "engine", burlerReviewEngineLabel, "round", round, "error", err)
+		} else {
+			logger.Warn("shedadapters: resumed burler reviewer had already died or timed out; respawning", "producer", p.name, "engine", burlerReviewEngineLabel, "round", round, "outcome", result.Outcome)
+		}
 		return "", shedengine.OutputPointer{}, nil, false
 
 	default:

@@ -783,7 +783,7 @@ func (d *goDriver) facts(stop Stop) (driveFacts, error) {
 		stamp, found, err := d.deps.CompletedWake(key.CurrentProducer)
 		if err != nil {
 			logger.Warn("sheddriver: drive: the completed-wake stamp is unreadable; the re-step count stands", "run", d.deps.RunID, "row", key.CurrentProducer, "error", err)
-		} else if last, restepped := lastRestepAt(records, key); found && restepped && stamp.Sub(last) >= wakeRestartGap {
+		} else if last, restepped := lastRestepAt(records, key); wakeRestarts(wakeFacts{repairCount: facts.RepairCount, found: found, stamp: stamp, stampErr: err, restepped: restepped, lastRestep: last}) {
 			facts.RepairCount = 0
 		}
 	}

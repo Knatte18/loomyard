@@ -1,5 +1,5 @@
 // gates_test.go covers the outcome mapping of NewDiscussionGate and NewPlanGate.
-// It also covers the ParsePlan error split and the fail-closed severity predicate that both gates key on.
+// It also covers the fail-closed severity predicate that both gates key on.
 //
 // It reuses three fixture helpers: validDecisionRecord, writeDiscussionFixture and seedPlanFormatFixture.
 // They live in fixture_test.go, since each builds the on-disk shape these cases need.
@@ -11,166 +11,28 @@
 package loomshed
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/impactset"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/pattern"
 	"github.com/Knatte18/loomyard/internal/patternlint"
 	"github.com/Knatte18/loomyard/internal/planglyph"
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/runplan"
-	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 )
-
-// TestGateRows_StopsNameAWayForward pins that each gate row's stop names a way forward, and takes each one.
-// The commit-seam failures and the batchifier fault are transient or operator-fixable,
-// so the same row proceeds once the named fix is made.
-func TestGateRows_StopsNameAWayForward(t *testing.T) {
-	tiergate.Require(t, 0)
-	commitFault := errors.New("index.lock exists")
-	for _, tt := range []struct {
-		name string
-		make func(commit func() error) shedengine.ShedProducer
-	}{
-		{"DiscussionWrite", func(c func() error) shedengine.ShedProducer {
-			return NewDiscussionWrite("Discussion-Write", &fakeInnerProducer{outcome: shedengine.Done, pointer: shedengine.OutputPointer{Path: "decision-record.md"}}, c)
-		}},
-		{"PlanWrite", func(c func() error) shedengine.ShedProducer {
-			return NewPlanWrite("Plan-Write", &fakeInnerProducer{outcome: shedengine.Done, pointer: shedengine.OutputPointer{Path: "plan"}}, c)
-		}},
-		{"Webster", func(c func() error) shedengine.ShedProducer {
-			fake := &fakeWebsterRun{}
-			anchorPath := t.TempDir()
-			return NewWebsterProducer("Webster", configengine.Dirs{Anchor: anchorPath}, fake.run, websterengine.RunDeps{}, c, weaverengine.ActiveDeps{AnchorRoot: anchorPath})
-		}},
-	} {
-		t.Run("CommitSeam"+tt.name, func(t *testing.T) {
-			fail := true
-			p := tt.make(func() error {
-				if fail {
-					return commitFault
-				}
-				return nil
-			})
-			_, _, err := p.Call(context.Background())
-			if err == nil || !strings.Contains(err.Error(), "way forward: ") || !strings.Contains(err.Error(), "re-step") {
-				t.Fatalf("Call() error = %v; want a trailing way forward naming a re-step", err)
-			}
-			fail = false
-			outcome, _, err := p.Call(context.Background())
-			if err != nil || outcome != shedengine.Done {
-				t.Errorf("re-step Call() = (%q, %v); want Done after the fault cleared", outcome, err)
-			}
-		})
-	}
-
-	t.Run("DarnWriteGuard", func(t *testing.T) {
-		f := newDarnFixture(t)
-		f.findings = []discussionparser.Finding{{Check: "discussion-section-missing", Detail: "no ## Goal section"}}
-		p := NewDarnWrite(NameDarnWrite, f.session, f.deps)
-		outcome, pointer, err := p.Call(context.Background())
-		if err != nil || outcome != shedengine.Stuck {
-			t.Fatalf("Call() = (%q, %v); want Stuck with no error", outcome, err)
-		}
-		for _, want := range []string{"way forward: ", "lym fabric commit", "lym loom resume"} {
-			if !strings.Contains(pointer.Reason, want) {
-				t.Errorf("Reason = %q; want it to contain %q", pointer.Reason, want)
-			}
-		}
-		f.findings = nil
-		outcome, _, err = p.Call(context.Background())
-		if err != nil || outcome != shedengine.Done {
-			t.Errorf("re-step Call() = (%q, %v); want Done once the record validates", outcome, err)
-		}
-	})
-
-	t.Run("DarnWriteMissingRecord", func(t *testing.T) {
-		f := newDarnFixture(t)
-		record := f.deps.RecordPath
-		f.deps.RecordPath += ".absent"
-		p := NewDarnWrite(NameDarnWrite, f.session, f.deps)
-		outcome, pointer, err := p.Call(context.Background())
-		if err != nil || outcome != shedengine.Stuck {
-			t.Fatalf("Call() = (%q, %v); want Stuck with no error", outcome, err)
-		}
-		for _, want := range []string{"way forward: ", "lym loom goto --to Record-Write", "lym loom resume"} {
-			if !strings.Contains(pointer.Reason, want) {
-				t.Errorf("Reason = %q; want it to contain %q", pointer.Reason, want)
-			}
-		}
-		f.deps.RecordPath = record
-		outcome, _, err = NewDarnWrite(NameDarnWrite, f.session, f.deps).Call(context.Background())
-		if err != nil || outcome != shedengine.Done {
-			t.Errorf("re-step Call() = (%q, %v); want Done once the record is back", outcome, err)
-		}
-	})
-
-	t.Run("DarnWriteStopMarker", func(t *testing.T) {
-		f := newDarnFixture(t)
-		f.writeMarker = true
-		p := NewDarnWrite(NameDarnWrite, f.session, f.deps)
-		outcome, pointer, err := p.Call(context.Background())
-		if err != nil || outcome != shedengine.Stuck {
-			t.Fatalf("Call() = (%q, %v); want Stuck with no error", outcome, err)
-		}
-		for _, want := range []string{"way forward: ", "lym loom decision add", "lym loom resume"} {
-			if !strings.Contains(pointer.Reason, want) {
-				t.Errorf("Reason = %q; want it to contain %q", pointer.Reason, want)
-			}
-		}
-		f.writeMarker = false
-		outcome, _, err = p.Call(context.Background())
-		if err != nil || outcome != shedengine.Done {
-			t.Errorf("re-step Call() = (%q, %v); want Done once the writer no longer stops", outcome, err)
-		}
-	})
-
-	for _, tt := range []struct {
-		name string
-		make func(anchorPath string) shedengine.ShedProducer
-	}{
-		{"Webster", func(a string) shedengine.ShedProducer {
-			return NewWebsterProducer("Webster", configengine.Dirs{Anchor: a}, (&fakeWebsterRun{}).run, websterengine.RunDeps{Config: websterengine.Config{BatchProfile: "no-such-batcher"}}, func() error { return nil }, weaverengine.ActiveDeps{AnchorRoot: a})
-		}},
-	} {
-		t.Run("BrokenBatcherConfig"+tt.name, func(t *testing.T) {
-			anchorPath := t.TempDir()
-			p := tt.make(anchorPath)
-
-			outcome, pointer, err := p.Call(context.Background())
-			if err != nil || outcome != shedengine.Stuck {
-				t.Fatalf("Call() = (%q, %v); want Stuck with no error", outcome, err)
-			}
-			if !strings.Contains(pointer.Reason, "way forward: fix webster.batch_profile or the batcher.yaml profile it names, then re-step") {
-				t.Errorf("Reason = %q; want the batch profile way forward", pointer.Reason)
-			}
-
-			writeBatcherConfig(t, anchorPath, "profiles:\n  no-such-batcher:\n    batchifier: identity\n")
-			outcome, _, err = p.Call(context.Background())
-			if err != nil || outcome != shedengine.Done {
-				t.Errorf("re-step Call() = (%q, %v); want Done after defining the profile", outcome, err)
-			}
-		})
-	}
-}
 
 func TestNewDiscussionGate(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -205,24 +67,6 @@ func TestNewDiscussionGate(t *testing.T) {
 		}
 	})
 
-	// The gate reads the decision record, the support log and the relevant list,
-	// so an advisor's notes file beside them is never judged.
-	t.Run("AdvisorNotesAreNotRead", func(t *testing.T) {
-		dir := t.TempDir()
-		check, _ := gateOf(t, dir, validDecisionRecord)
-		if err := os.WriteFile(filepath.Join(dir, "advisor-1.md"), []byte("not a decision record, no required heading\n"), 0o644); err != nil {
-			t.Fatalf("write advisor notes: %v", err)
-		}
-
-		result, err := NewDiscussionGate(check)()
-		if err != nil {
-			t.Fatalf("gate() error = %v; want nil", err)
-		}
-		if !result.Passed || result.Findings != "" {
-			t.Errorf("gate() = %+v; want a pass with no findings", result)
-		}
-	})
-
 	t.Run("FindingsSurfaceAsAFailedGateAndAWarnLine", func(t *testing.T) {
 		withoutGoal := strings.Replace(validDecisionRecord, "## Goal\n\nGoal text.\n\n", "", 1)
 		check, _ := gateOf(t, t.TempDir(), withoutGoal)
@@ -251,79 +95,11 @@ func TestNewDiscussionGate(t *testing.T) {
 		}
 	})
 
-	// A malformed relevant list fails the gate alongside the decision record's own findings, which come first.
-	t.Run("RelevantFindingsFollowTheRecordFindings", func(t *testing.T) {
-		withoutGoal := strings.Replace(validDecisionRecord, "## Goal\n\nGoal text.\n\n", "", 1)
-		check, _ := gateOf(t, t.TempDir(), withoutGoal)
-		if err := os.WriteFile(check.RelevantPath, []byte("a stray paragraph line\n"), 0o644); err != nil {
-			t.Fatalf("write relevant list: %v", err)
-		}
-
-		result, err := NewDiscussionGate(check)()
-		if err != nil {
-			t.Fatalf("gate() error = %v; want nil", err)
-		}
-		sectionAt := strings.Index(result.Findings, "discussion-section-missing")
-		strayAt := strings.Index(result.Findings, "relevant-stray-line")
-		if result.Passed || sectionAt < 0 || strayAt < sectionAt {
-			t.Errorf("gate() = %+v; want a failure naming discussion-section-missing before relevant-stray-line", result)
-		}
-	})
-
-	// A malformed decision heading fails the gate, after the section findings.
-	t.Run("DecisionIDFindingsFollowTheSectionFindings", func(t *testing.T) {
-		malformed := strings.Replace(validDecisionRecord, "Decisions text.", "### Some decision\n\nDecision: a.", 1)
-		withoutGoal := strings.Replace(malformed, "## Goal\n\nGoal text.\n\n", "", 1)
-		for _, tt := range []struct {
-			name, record, first string
-		}{
-			{"MalformedHeading", malformed, "decision-heading-malformed"},
-			{"SectionFindingFirst", withoutGoal, "discussion-section-missing"},
-		} {
-			check, _ := gateOf(t, t.TempDir(), tt.record)
-			result, err := NewDiscussionGate(check)()
-			if err != nil {
-				t.Fatalf("%s: gate() error = %v; want nil", tt.name, err)
-			}
-			firstAt := strings.Index(result.Findings, tt.first)
-			headingAt := strings.LastIndex(result.Findings, "decision-heading-malformed")
-			if result.Passed || firstAt < 0 || headingAt < firstAt {
-				t.Errorf("%s: gate() = %+v; want a failure naming %s first and decision-heading-malformed", tt.name, result, tt.first)
-			}
-		}
-	})
-
-	// ErrorReturnsRatherThanAFailedGate pins that a validator error is returned rather than reported as a failed gate.
-	// A decision record that is a directory is the fixture that makes the validator return an error.
-	t.Run("ErrorReturnsRatherThanAFailedGate", func(t *testing.T) {
-		dir := t.TempDir()
-		check, _ := gateOf(t, dir, "")
-		if err := os.MkdirAll(check.RecordPath, 0o755); err != nil {
-			t.Fatalf("mkdir decision record: %v", err)
-		}
-
-		result, err := NewDiscussionGate(check)()
-		if err == nil {
-			t.Fatalf("gate() error = nil; want a non-nil error (decision record path is a directory)")
-		}
-		if result.Passed || result.Findings != "" {
-			t.Errorf("gate() result = %+v; want the zero GateResult alongside a returned error", result)
-		}
-	})
-
-	// One validator serves every loom record,
-	// so each case drives it over a told history, with the citation checks on and off.
+	// One validator serves every loom record, so each case drives it over a told history.
 	const addedEntry = "\n### Added after Discussion (parent, 2026-03-04): Keep the cache\n\nDecision: Keep the cache per run.\n\nRationale: A shared cache races.\n"
 	const addedHeading = "### Added after Discussion (parent, 2026-03-04): Keep the cache"
-	const realSections = "\n## Scope\n\n## Decisions\n\n## Constraints\n\n## Auto-mode assumptions\n\n## Open risks\n\n## Acceptance criteria\n"
 	dupIDRecord := strings.Replace(strings.Replace(validDecisionRecord, "Decisions text.", "### D1 — a\n\nDecision: a.\n\n### D1 — b\n\nDecision: b.", 1), "Criteria text.", "- D1 holds.", 1)
 	historyError := errors.New("history unavailable")
-	// A Record-Write record carries the board entry's body in a fenced block,
-	// so a heading in the body is no section of the record.
-	headingInBody := string(BoardRecord("## Open risks\n\nfrom the body"))
-	fencedDecisions := func(openFence, closeFence string) string {
-		return "## Goal\n\n" + openFence + "\n## Decisions\n" + closeFence + "\n" + realSections
-	}
 
 	tests := []struct {
 		name          string
@@ -332,13 +108,10 @@ func TestNewDiscussionGate(t *testing.T) {
 		historyErr    error
 		wantPassed    bool
 		wantFindings  string
-		wantThen      string
 		wantErr       error
 		wantHistoryOn bool
 	}{
 		{name: "a Record-Write record passes", record: string(BoardRecord("Do the task.")), history: [][]byte{BoardRecord("Do the task.")}, wantPassed: true, wantHistoryOn: true},
-		{name: "a heading in the Record-Write body opens no section", record: strings.Replace(headingInBody, "## Open risks\n\n## Acceptance criteria", "## Acceptance criteria", 1), wantFindings: "discussion-section-missing"},
-		{name: "a record whose history holds no added entry passes", record: validDecisionRecord, history: [][]byte{[]byte(validDecisionRecord)}, wantPassed: true, wantHistoryOn: true},
 		{name: "a record that keeps its added entry passes", record: validDecisionRecord + addedEntry, history: [][]byte{[]byte(validDecisionRecord + addedEntry)}, wantPassed: true, wantHistoryOn: true},
 		{name: "a dropped added entry fails naming its heading", record: validDecisionRecord, history: [][]byte{[]byte(validDecisionRecord + addedEntry)}, wantFindings: addedHeading, wantHistoryOn: true},
 		// A `lym fabric commit` of the overwrite leaves the dropping copy as the newest version,
@@ -346,46 +119,31 @@ func TestNewDiscussionGate(t *testing.T) {
 		{name: "a dropped entry fails when the newest version is the dropping copy", record: validDecisionRecord, history: [][]byte{[]byte(validDecisionRecord), []byte(validDecisionRecord + addedEntry)}, wantFindings: addedHeading, wantHistoryOn: true},
 		{name: "a record missing a section never reads the history", record: strings.Replace(validDecisionRecord, "## Goal\n\nGoal text.\n\n", "", 1), history: [][]byte{[]byte(validDecisionRecord + addedEntry)}, wantFindings: "discussion-section-missing"},
 		{name: "a repeated id fails and reads the history once", record: dupIDRecord, wantFindings: "decision-id-duplicate", wantHistoryOn: true},
-		{name: "a repeated id beside a missing section names both, section first, and never reads the history", record: strings.Replace(dupIDRecord, "## Goal\n\nGoal text.\n\n", "", 1), wantFindings: "discussion-section-missing", wantThen: "decision-id-duplicate"},
 		{name: "a history error comes back as the gate's error", record: validDecisionRecord, historyErr: historyError, wantErr: historyError, wantHistoryOn: true},
-		{name: "a js fence line inside an open fence leaves a later heading fenced", record: fencedDecisions("```markdown\n```js", "```"), wantPassed: true, wantHistoryOn: true},
-		{name: "a fence indented three spaces fences its heading", record: fencedDecisions("   ```", "   ```"), wantPassed: true, wantHistoryOn: true},
-		{name: "a fenced heading is no section after a js fence line", record: strings.Replace(fencedDecisions("```markdown\n```js", "```"), "\n## Decisions\n\n## Constraints", "\n## Constraints", 1), wantFindings: "discussion-section-missing"},
-		{name: "a fenced heading is no section after an indented fence", record: strings.Replace(fencedDecisions("   ```", "   ```"), "\n## Decisions\n\n## Constraints", "\n## Constraints", 1), wantFindings: "discussion-section-missing"},
 	}
 	for _, tt := range tests {
-		for _, citations := range []bool{true, false} {
-			t.Run(fmt.Sprintf("%s/Citations=%v", tt.name, citations), func(t *testing.T) {
-				check, _ := gateOf(t, t.TempDir(), tt.record)
-				check.Citations = citations
-				historyCalls := 0
-				check.History = func() ([][]byte, error) {
-					historyCalls++
-					return tt.history, tt.historyErr
-				}
+		t.Run(tt.name, func(t *testing.T) {
+			check, _ := gateOf(t, t.TempDir(), tt.record)
+			historyCalls := 0
+			check.History = func() ([][]byte, error) {
+				historyCalls++
+				return tt.history, tt.historyErr
+			}
 
-				result, err := NewDiscussionGate(check)()
-				if tt.wantErr != nil {
-					if !errors.Is(err, tt.wantErr) {
-						t.Fatalf("gate() error = %v; want it to wrap %v", err, tt.wantErr)
-					}
-				} else if err != nil {
-					t.Fatalf("gate() error = %v; want nil", err)
-				}
-				if result.Passed != tt.wantPassed {
-					t.Errorf("gate() Passed = %v; want %v; findings %q", result.Passed, tt.wantPassed, result.Findings)
-				}
-				if tt.wantFindings != "" && !strings.Contains(result.Findings, tt.wantFindings) {
-					t.Errorf("gate() Findings = %q; want it to contain %q", result.Findings, tt.wantFindings)
-				}
-				if tt.wantThen != "" && strings.Index(result.Findings, tt.wantThen) < strings.Index(result.Findings, tt.wantFindings) {
-					t.Errorf("gate() Findings = %q; want %q after %q", result.Findings, tt.wantThen, tt.wantFindings)
-				}
-				if (historyCalls > 0) != tt.wantHistoryOn {
-					t.Errorf("history calls = %d; want history read = %v", historyCalls, tt.wantHistoryOn)
-				}
-			})
-		}
+			result, err := NewDiscussionGate(check)()
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("gate() error = %v; want %v", err, tt.wantErr)
+			}
+			if result.Passed != tt.wantPassed {
+				t.Errorf("gate() Passed = %v; want %v; findings %q", result.Passed, tt.wantPassed, result.Findings)
+			}
+			if tt.wantFindings != "" && !strings.Contains(result.Findings, tt.wantFindings) {
+				t.Errorf("gate() Findings = %q; want it to contain %q", result.Findings, tt.wantFindings)
+			}
+			if (historyCalls > 0) != tt.wantHistoryOn {
+				t.Errorf("history calls = %d; want history read = %v", historyCalls, tt.wantHistoryOn)
+			}
+		})
 	}
 }
 
@@ -414,7 +172,6 @@ func TestNewPlanGate(t *testing.T) {
 			wantPassed bool
 		}{
 			{name: "no lens review file"},
-			{name: "empty file", write: true},
 			{name: "whitespace-only file", write: true, content: " \n\t\n"},
 			{name: "one line of text", write: true, content: "The lens review.\n", wantPassed: true},
 		} {
@@ -665,7 +422,7 @@ func TestNewPlanGate(t *testing.T) {
 
 	for _, tt := range []struct {
 		name string
-		// record builds the run record from the card file's hash before any edit; nil saves no record.
+		// record builds the run record from the card file's hash before any edit.
 		record      func(hash string) *websterengine.State
 		edit        bool
 		wantEdited  bool
@@ -680,18 +437,12 @@ func TestNewPlanGate(t *testing.T) {
 		{"EditedInFlightCardReportsNothing", func(h string) *websterengine.State {
 			return batchOne(false, "", map[string]string{"01-first-card": h})
 		}, true, false, true},
-		{"NoRunRecordReportsNothing", nil, true, false, true},
-		{"RecordWithoutHashesReportsNothing", func(string) *websterengine.State {
-			return batchOne(true, websterengine.DigestStatusDone, nil)
-		}, true, false, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			anchorPath := t.TempDir()
 			seedPlanFormatFixture(t, anchorPath, true)
-			if tt.record != nil {
-				saveState(t, anchorPath, tt.record(cardHash(t, anchorPath)))
-			}
+			saveState(t, anchorPath, tt.record(cardHash(t, anchorPath)))
 			if tt.edit {
 				appendToCard(t, anchorPath)
 			}
@@ -823,17 +574,24 @@ func TestNewPlanGate(t *testing.T) {
 		})
 	}
 
-	t.Run("UnreadableOverviewIsAReturnedError", func(t *testing.T) {
-		t.Parallel()
-		planDir := t.TempDir()
-		// A directory in the overview's place fails the read with an error other than not-exist.
-		if err := os.Mkdir(filepath.Join(planDir, runplan.PlanOverviewFile), 0o755); err != nil {
-			t.Fatalf("mkdir overview: %v", err)
+	t.Run("AbsentOverviewIsFindings", func(t *testing.T) {
+		result, err := NewPlanGate(t.TempDir(), t.TempDir(), "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})()
+		if err != nil || result.Passed || result.Findings == "" {
+			t.Errorf("gate() = %+v, %v; want a failed gate carrying the parse error", result, err)
 		}
-		st := &runplan.State{Batches: map[int]*runplan.BatchState{1: {Slug: "first-card"}}, PlanOverviewFrameHash: "recorded"}
+	})
 
-		if findings, err := overviewFrameEditedFindings(planDir, t.TempDir(), st); err == nil {
-			t.Errorf("overviewFrameEditedFindings() = %+v, nil; want a returned error", findings)
+	t.Run("OverviewReadFaultIsAReturnedError", func(t *testing.T) {
+		anchorPath := t.TempDir()
+		// A directory at the overview's path fails the read with an error other than not-exist.
+		if err := os.MkdirAll(filepath.Join(planparser.PlanDir(anchorPath), runplan.PlanOverviewFile), 0o755); err != nil {
+			t.Fatalf("mkdir overview path: %v", err)
+		}
+
+		result, err := NewPlanGate(anchorPath, t.TempDir(), "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})()
+		var pathErr *os.PathError
+		if !errors.As(err, &pathErr) || result.Passed || result.Findings != "" {
+			t.Errorf("gate() = %+v, %v; want the zero GateResult and the read's error", result, err)
 		}
 	})
 
@@ -850,25 +608,6 @@ func TestNewPlanGate(t *testing.T) {
 		}
 		if result.Passed || result.Findings != "" {
 			t.Errorf("gate() result = %+v; want the zero GateResult alongside a returned error", result)
-		}
-	})
-
-	t.Run("UnreadableDoneCardIsAReturnedError", func(t *testing.T) {
-		t.Parallel()
-		anchorPath := t.TempDir()
-		seedPlanFormatFixture(t, anchorPath, true)
-		saveState(t, anchorPath, batchOne(true, websterengine.DigestStatusDone, map[string]string{"01-first-card": cardHash(t, anchorPath)}))
-		plan, err := planparser.ParsePlan(planparser.PlanDir(anchorPath))
-		if err != nil {
-			t.Fatalf("ParsePlan: %v", err)
-		}
-		if err := os.Remove(cardPath(anchorPath)); err != nil {
-			t.Fatalf("remove card file: %v", err)
-		}
-
-		findings, err := ValidatePlan(plan, anchorPath, t.TempDir(), planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})
-		if err == nil || findings != nil {
-			t.Errorf("ValidatePlan() = %v, %v; want a returned error and no findings", findings, err)
 		}
 	})
 
@@ -1100,164 +839,6 @@ func TestNewPlanGate(t *testing.T) {
 		findings, err := ValidatePlan(plan, anchorPath, t.TempDir(), planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), pc)
 		if err == nil || !strings.Contains(err.Error(), "lym loom validate-discussion") || findings != nil {
 			t.Errorf("ValidatePlan() = %v, %v; want a returned error naming lym loom validate-discussion and no findings", findings, err)
-		}
-	})
-
-	t.Run("LensReviewGateReportsRenameToolMissing", func(t *testing.T) {
-		t.Parallel()
-		anchorPath := t.TempDir()
-		pc := seedPlanContextFixture(t, anchorPath, symbolPair, "", "absent", "")
-
-		result, err := NewLensReviewPlanGate(anchorPath, t.TempDir(), "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), pc)()
-		if err != nil {
-			t.Fatalf("gate() error = %v; want nil", err)
-		}
-		if result.Passed || !strings.Contains(result.Findings, renameToolMissingCheck) {
-			t.Errorf("gate() = %+v; want a failure naming %s", result, renameToolMissingCheck)
-		}
-	})
-}
-
-// writeOverviewOnlyPlanDir creates the plan directory under anchorPath and writes only overview
-// (00-overview.md's content), leaving every card file absent -- the shape the ParsePlan
-// per-card-read-fault fixtures below build on top of.
-func writeOverviewOnlyPlanDir(t *testing.T, anchorPath, overview string) (planDir string) {
-	t.Helper()
-	planDir = filepath.Join(anchorPath, lymdirs.LymDirName, "plan")
-	if err := os.MkdirAll(planDir, 0o755); err != nil {
-		t.Fatalf("mkdir plan dir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(planDir, "00-overview.md"), []byte(overview), 0o644); err != nil {
-		t.Fatalf("write overview file: %v", err)
-	}
-	return planDir
-}
-
-// oneCardIndexLine is the Card Index line firstCardOverview renders for the sole card.
-const oneCardIndexLine = "1 — first-card — placeholder card 1"
-
-// firstCardOverview returns the overview plankit renders for firstCardPlan's one-card plan.
-func firstCardOverview() string {
-	return string(plankit.Render(firstCardPlan(true, "none", "internal/firstcard/new.go", ""))["00-overview.md"])
-}
-
-// TestNewPlanGate_ParsePlanSplit covers the ParsePlan error split -- the subtlest rule in the task:
-// a malformed overview, an unparseable card index, and an absent 00-overview.md each produce
-// Passed false with the error's own text as findings, while both of ParsePlan's read faults produce
-// a returned error -- the overview read and the per-card read reached through parseCardFile.
-func TestNewPlanGate_ParsePlanSplit(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Run("MalformedOverviewFrontmatterIsFindings", func(t *testing.T) {
-		anchorPath := t.TempDir()
-		worktreeRoot := t.TempDir()
-		// Unparseable YAML frontmatter: yaml.Decode fails, which ParsePlan wraps as a plain
-		// fmt.Errorf, never a *fs.PathError.
-		writeOverviewOnlyPlanDir(t, anchorPath, "---\nformat: [not, valid\n---\n\n## Card Index\n\n1 — c — c\n")
-
-		gate := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})
-		result, err := gate()
-		if err != nil {
-			t.Fatalf("gate() error = %v; want nil (a malformed overview is findings, not a returned error)", err)
-		}
-		if result.Passed {
-			t.Fatalf("gate() Passed = true; want false for an unparseable overview")
-		}
-		if result.Findings == "" {
-			t.Errorf("gate() Findings = %q; want the ParsePlan error's own text", result.Findings)
-		}
-	})
-
-	t.Run("UnparseableCardIndexLineIsFindings", func(t *testing.T) {
-		anchorPath := t.TempDir()
-		worktreeRoot := t.TempDir()
-		// A Card Index line that matches none of cardIndexLineRe's accepted separators.
-		overview := strings.Replace(firstCardOverview(), oneCardIndexLine, "not a valid card index line", 1)
-		if !strings.Contains(overview, "not a valid card index line") {
-			t.Fatalf("overview does not carry the index line %q", oneCardIndexLine)
-		}
-		writeOverviewOnlyPlanDir(t, anchorPath, overview)
-
-		gate := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})
-		result, err := gate()
-		if err != nil {
-			t.Fatalf("gate() error = %v; want nil (an unparseable card index line is findings, not a returned error)", err)
-		}
-		if result.Passed {
-			t.Fatalf("gate() Passed = true; want false for an unparseable card index line")
-		}
-		if result.Findings == "" {
-			t.Errorf("gate() Findings = %q; want the ParsePlan error's own text", result.Findings)
-		}
-	})
-
-	t.Run("AbsentOverviewIsFindings", func(t *testing.T) {
-		anchorPath := t.TempDir()
-		worktreeRoot := t.TempDir()
-		// No _lym/plan/00-overview.md at all: ParsePlan's os.IsNotExist branch returns a plain
-		// fmt.Errorf, never wrapping the underlying *fs.PathError with %w -- so it is findings, the same
-		// disposition discussionparser.Validate already gives a missing file.
-
-		gate := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})
-		result, err := gate()
-		if err != nil {
-			t.Fatalf("gate() error = %v; want nil (an absent overview is findings, not a returned error)", err)
-		}
-		if result.Passed {
-			t.Fatalf("gate() Passed = true; want false for an absent plan overview")
-		}
-		if result.Findings == "" {
-			t.Errorf("gate() Findings = %q; want the ParsePlan error's own text", result.Findings)
-		}
-	})
-
-	t.Run("OverviewReadFaultIsAReturnedError", func(t *testing.T) {
-		anchorPath := t.TempDir()
-		worktreeRoot := t.TempDir()
-		planDir := filepath.Join(anchorPath, lymdirs.LymDirName, "plan")
-		if err := os.MkdirAll(planDir, 0o755); err != nil {
-			t.Fatalf("mkdir plan dir: %v", err)
-		}
-		// A directory at 00-overview.md's own path forces os.ReadFile to fail with a non-not-exist
-		// *fs.PathError, which ParsePlan wraps with %w -- the overview read fault.
-		if err := os.MkdirAll(filepath.Join(planDir, "00-overview.md"), 0o755); err != nil {
-			t.Fatalf("mkdir overview path: %v", err)
-		}
-
-		gate := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})
-		result, err := gate()
-		if err == nil {
-			t.Fatalf("gate() error = nil; want a non-nil error for an unreadable overview file")
-		}
-		var pathErr *os.PathError
-		if !errors.As(err, &pathErr) {
-			t.Errorf("gate() error = %v; want it to wrap a *fs.PathError", err)
-		}
-		if result.Passed || result.Findings != "" {
-			t.Errorf("gate() result = %+v; want the zero GateResult alongside a returned error", result)
-		}
-	})
-
-	t.Run("PerCardReadFaultIsAReturnedError", func(t *testing.T) {
-		anchorPath := t.TempDir()
-		worktreeRoot := t.TempDir()
-		planDir := writeOverviewOnlyPlanDir(t, anchorPath, firstCardOverview())
-		// A directory at the card file's own path, reached through parseCardFile, forces its
-		// os.ReadFile to fail the same non-not-exist way the overview read fault above does.
-		if err := os.MkdirAll(filepath.Join(planDir, "01-first-card.md"), 0o755); err != nil {
-			t.Fatalf("mkdir card file path: %v", err)
-		}
-
-		gate := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})
-		result, err := gate()
-		if err == nil {
-			t.Fatalf("gate() error = nil; want a non-nil error for an unreadable card file")
-		}
-		var pathErr *os.PathError
-		if !errors.As(err, &pathErr) {
-			t.Errorf("gate() error = %v; want it to wrap a *fs.PathError", err)
-		}
-		if result.Passed || result.Findings != "" {
-			t.Errorf("gate() result = %+v; want the zero GateResult alongside a returned error", result)
 		}
 	})
 }

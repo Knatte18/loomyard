@@ -813,54 +813,51 @@ func (b *Bouncer) resettle(record settleRecord) (shedengine.Outcome, shedengine.
 
 // settledEntry decides what a call does over a settled verdict that the entry check did not re-settle:
 // entryClear, entryHarvest, entryReplay or entryNewGeneration.
-// A Bouncer with no Subject always clears.
-// A live settle record starts a new generation from that record.
-// A settle record that is not live replays through the round-by-round path.
-// With no settle record, a generation record whose judge subject equals the live subject harvests.
-// One whose judge subject differs starts a new generation from the record's judge base and judge time.
-// Anything else clears, including a Subject that yields no live subject.
 // settled and base are set only for entryNewGeneration; they are zero for the other actions.
 func (b *Bouncer) settledEntry() (action int, settled settleRecord, base string, err error) {
-	if b.cfg.Subject == nil {
-		return entryClear, settleRecord{}, "", nil
-	}
-	record, found, err := readSettleRecord(b.cfg.RunDir)
-	if err != nil {
-		return 0, settleRecord{}, "", fmt.Errorf("shedadapters: %s (%s): read the settle record: %w", b.cfg.Name, bouncerEngineLabel, err)
-	}
-	if found {
-		_, live, err := liveSettleRecord(b.cfg.RunDir)
-		if err != nil {
-			return 0, settleRecord{}, "", fmt.Errorf("shedadapters: %s (%s): read the settle record: %w", b.cfg.Name, bouncerEngineLabel, err)
-		}
-		if live {
+	facts := entryFacts{hasSubject: b.cfg.Subject != nil}
+	var record settleRecord
+	var generation generationRecord
+	var subject Subject
+	for {
+		switch decideEntry(facts) {
+		case entryReadSettle:
+			record, facts.settleFound, facts.settleErr = readSettleRecord(b.cfg.RunDir)
+			facts.settleRead = true
+		case entryReadLive:
+			_, facts.live, facts.settleErr = liveSettleRecord(b.cfg.RunDir)
+			facts.liveRead = true
+		case entryFailSettle:
+			return 0, settleRecord{}, "", fmt.Errorf("shedadapters: %s (%s): read the settle record: %w", b.cfg.Name, bouncerEngineLabel, facts.settleErr)
+		case entryReadGeneration:
+			var found bool
+			generation, found, facts.generationErr = readGenerationRecord(b.cfg.RunDir)
+			facts.generationRead, facts.judged = true, found && generation.JudgeSubject.Kind != ""
+		case entryFailGeneration:
+			return 0, settleRecord{}, "", fmt.Errorf("shedadapters: %s (%s): read the generation record: %w", b.cfg.Name, bouncerEngineLabel, facts.generationErr)
+		case entryReadSubject:
+			subject, facts.subjectFound, facts.subjectErr = b.liveSubject()
+			facts.subjectRead = true
+		case entryFailSubject:
+			return 0, settleRecord{}, "", facts.subjectErr
+		case entryCompareSubject:
+			facts.unchanged, facts.compareErr = subject.Unchanged(generation.JudgeSubject, b.cfg.MergeInOnly)
+			facts.compared = true
+		case entryFailCompare:
+			return 0, settleRecord{}, "", fmt.Errorf("shedadapters: %s (%s): compare the live subject with the judged one: %w", b.cfg.Name, bouncerEngineLabel, facts.compareErr)
+		case entryTakeClear:
+			return entryClear, settleRecord{}, "", nil
+		case entryTakeHarvest:
+			return entryHarvest, settleRecord{}, "", nil
+		case entryTakeReplay:
+			return entryReplay, settleRecord{}, "", nil
+		case entryTakeLiveGeneration:
 			return entryNewGeneration, record, record.Base, nil
+		case entryTakeChangedGeneration:
+			number := max(generation.Number, 1)
+			return entryNewGeneration, settleRecord{Generation: number, SettledAt: generation.JudgeAt}, generation.JudgeBase, nil
 		}
-		return entryReplay, settleRecord{}, "", nil
 	}
-	generation, found, err := readGenerationRecord(b.cfg.RunDir)
-	if err != nil {
-		return 0, settleRecord{}, "", fmt.Errorf("shedadapters: %s (%s): read the generation record: %w", b.cfg.Name, bouncerEngineLabel, err)
-	}
-	if !found || generation.JudgeSubject.Kind == "" {
-		return entryClear, settleRecord{}, "", nil
-	}
-	subject, ok, err := b.liveSubject()
-	if err != nil {
-		return 0, settleRecord{}, "", err
-	}
-	if !ok {
-		return entryClear, settleRecord{}, "", nil
-	}
-	unchanged, err := subject.Unchanged(generation.JudgeSubject, b.cfg.MergeInOnly)
-	if err != nil {
-		return 0, settleRecord{}, "", fmt.Errorf("shedadapters: %s (%s): compare the live subject with the judged one: %w", b.cfg.Name, bouncerEngineLabel, err)
-	}
-	if unchanged {
-		return entryHarvest, settleRecord{}, "", nil
-	}
-	number := max(generation.Number, 1)
-	return entryNewGeneration, settleRecord{Generation: number, SettledAt: generation.JudgeAt}, generation.JudgeBase, nil
 }
 
 // round1FocusSeeded reports whether round 1's focus file exists and parses.
@@ -1221,13 +1218,8 @@ func (b *Bouncer) rejudge(ctx context.Context, round int, verdict bouncerVerdict
 // so a seam failure sent through it would silently turn an approval into a rejection.
 // Approve runs before Commit, and a failing Approve skips Commit.
 //
-// On verdictContinue and verdictCircling, settle acts on the recorded decision for the round.
-// It then acts on the bounce budget (see settleUnconverged).
-// A CONTINUE that reaches neither calls ensureFocus(round + 1);
-// it returns shedengine.Stuck with the same ledger pointer.
-// It commits nothing: an unapproved artifact must not be committed,
+// A round that has not converged commits nothing: an unapproved artifact must not be committed,
 // and a blocked run has already escalated to a human, who is the right party to judge the partial fixes.
-// An undecided round is settled by the soft-cap rule, not a budget escalation.
 // An escalation spawns nothing, and a re-call over the same on-disk state returns the same Awaiting.
 //
 // All three returns survive cancellation: a parsed verdict is the one case cancelErr never applies to.
@@ -1249,15 +1241,8 @@ func (b *Bouncer) settle(ctx context.Context, round int, spawned bool) (shedengi
 
 	ptr := shedengine.OutputPointer{Path: ledgerPath(b.cfg.RunDir, round)}
 
-	if verdict == verdictCircling {
-		if reason := b.unearnedCircling(round); reason != "" {
-			logger.Warn("shedadapters: bouncer read an unearned CIRCLING verdict as CONTINUE", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "reason", reason)
-			verdict = verdictContinue
-		}
-	}
-
-	switch verdict {
-	case verdictConverged:
+	switch decideSettleVerdict(settleVerdictFacts{verdict: verdict}) {
+	case settleVerdictDone:
 		recorded, err := b.beginSettle(round)
 		if err != nil {
 			return "", shedengine.OutputPointer{}, err
@@ -1272,7 +1257,14 @@ func (b *Bouncer) settle(ctx context.Context, round int, spawned bool) (shedengi
 			return "", shedengine.OutputPointer{}, err
 		}
 		return shedengine.Done, ptr, nil
-	case verdictContinue, verdictCircling:
+	case settleVerdictReadDecision:
+		// The step of a CIRCLING verdict, which may yet be read as CONTINUE.
+		if reason := b.unearnedCircling(round); reason != "" {
+			logger.Warn("shedadapters: bouncer read an unearned CIRCLING verdict as CONTINUE", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "reason", reason)
+			verdict = verdictContinue
+		}
+		return b.settleUnconverged(ctx, round, verdict, spawned, ptr)
+	case settleVerdictUnconverged:
 		return b.settleUnconverged(ctx, round, verdict, spawned, ptr)
 	default:
 		// Unreachable: parseVerdict only ever returns one of the three verdict constants.
@@ -1281,63 +1273,54 @@ func (b *Bouncer) settle(ctx context.Context, round int, spawned bool) (shedengi
 }
 
 // unearnedCircling returns why a CIRCLING verdict for round does not stand, or "" when it does.
-// It narrows CIRCLING to CONTINUE and nothing else.
-// A round that already has a decision file stands as recorded.
-// An unreadable decision file is left for settleUnconverged to degrade on.
-// Otherwise the verdict stands only from CirclingCheckpoint on.
-// It also needs a gating key open in this round and an earlier one.
-// It reads only on-disk state, so a harvest and a later replay of the same round agree.
 func (b *Bouncer) unearnedCircling(round int) string {
-	_, _, _, exists, err := readCirclingDecision(b.cfg.RunDir, round)
-	if err != nil || exists {
-		return ""
+	facts := settleVerdictFacts{verdict: verdictCircling, round: round, checkpoint: b.cfg.CirclingCheckpoint}
+	for {
+		switch decideSettleVerdict(facts) {
+		case settleVerdictReadDecision:
+			_, _, _, facts.decisionExists, facts.decisionErr = readCirclingDecision(b.cfg.RunDir, round)
+			facts.decisionRead = true
+		case settleVerdictReadEvidence:
+			facts.evidenceRead, facts.evidenced = true, len(circlingEvidence(b.cfg.RunDir, round)) > 0
+		case settleVerdictNarrowEarly:
+			return fmt.Sprintf("round %d is below the circling checkpoint %d", round, b.cfg.CirclingCheckpoint)
+		case settleVerdictNarrowUnevidenced:
+			return "no gating finding is open in this round and an earlier one"
+		default:
+			return ""
+		}
 	}
-	if round < b.cfg.CirclingCheckpoint {
-		return fmt.Sprintf("round %d is below the circling checkpoint %d", round, b.cfg.CirclingCheckpoint)
-	}
-	if len(circlingEvidence(b.cfg.RunDir, round)) == 0 {
-		return "no gating finding is open in this round and an earlier one"
-	}
-	return ""
 }
 
-// settleUnconverged maps a CONTINUE or CIRCLING round onto the recorded decision, then onto the bounce budget.
-// A decision file for the round is acted on first, whatever the budget.
-// A continue below the hard cap returns Stuck.
-// It is marked BudgetExempt when the decision's cause is budget or the budget is reached.
-// A continue at or past the hard cap is moved aside (retireContinue), and the round re-escalates with cause hard-cap.
-// A pending accept calls the CarryOver seam, settles its record, then approves and commits through approveAndCommit.
-// A failed carry-over leaves the accept pending, so its re-call retries the write.
-// A failed settle write is returned before Approve runs, so an accept never passes without its settled record.
-// A settled accept is reachable here only through the entry-time attach branch.
-// It degrades rather than settling twice.
+// settleUnconverged settles a CONTINUE or CIRCLING round on its recorded decision, or on the undecided path.
+// A Stuck over a recorded continue is BudgetExempt when the decision's cause is budget or the budget is reached.
 // A malformed decision file degrades with the read error as the Reason.
-// With no decision, the round takes the undecided path.
-// That is the soft-cap rule, not a budget escalation (see settleUndecided).
-// Below its window a CIRCLING verdict escalates with cause circling, and a CONTINUE returns Stuck.
 func (b *Bouncer) settleUnconverged(ctx context.Context, round int, verdict bouncerVerdict, spawned bool, ptr shedengine.OutputPointer) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	decision, cause, settled, exists, err := readCirclingDecision(b.cfg.RunDir, round)
-	if err != nil {
-		return b.degrade(ctx, fmt.Sprintf("shedadapters: bouncer circling decision for round %d is unreadable: %v; way forward: fix or delete %s, then run `lym loom start` to resume the round", round, err, circlingDecisionPath(b.cfg.RunDir, round)), "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "cause", err)
-	}
-	switch {
-	case !exists:
-		return b.settleUndecided(round, verdict, spawned, ptr)
-	case decision == CirclingContinue:
-		if b.atHardCap(round) {
+	facts := unconvergedFacts{exists: exists, decision: decision, settled: settled, decisionErr: err}
+	for {
+		switch decideUnconverged(facts) {
+		case unconvergedDegradeUnreadable:
+			return b.degrade(ctx, fmt.Sprintf("shedadapters: bouncer circling decision for round %d is unreadable: %v; way forward: fix or delete %s, then run `lym loom start` to resume the round", round, err, circlingDecisionPath(b.cfg.RunDir, round)), "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "cause", err)
+		case unconvergedUndecided:
+			return b.settleUndecided(round, verdict, spawned, ptr)
+		case unconvergedReadHardCap:
+			facts.capRead, facts.atHardCap = true, b.atHardCap(round)
+		case unconvergedRetire:
 			if err := b.retireContinue(round); err != nil {
 				return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): retire the continue decision of round %d at the hard cap: %w; way forward: make the named path writable, then run `lym loom start`, which re-escalates the round", b.cfg.Name, bouncerEngineLabel, round, err)
 			}
 			return b.escalate(round, EscalationHardCap, ptr)
+		case unconvergedStuck:
+			b.ensureFocus(round + 1)
+			ptr.BudgetExempt = cause == EscalationBudget || b.budgetReached(round)
+			return shedengine.Stuck, ptr, nil
+		case unconvergedDegradeSettled:
+			return b.degrade(ctx, fmt.Sprintf("shedadapters: bouncer circling accept for round %d is already settled; way forward: run `lym loom start`, which re-enters the segment and archives the settled round", round), "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round)
+		case unconvergedAccept:
+			return b.acceptRound(round, ptr)
 		}
-		b.ensureFocus(round + 1)
-		ptr.BudgetExempt = cause == EscalationBudget || b.budgetReached(round)
-		return shedengine.Stuck, ptr, nil
-	case settled:
-		return b.degrade(ctx, fmt.Sprintf("shedadapters: bouncer circling accept for round %d is already settled; way forward: run `lym loom start`, which re-enters the segment and archives the settled round", round), "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round)
 	}
-
-	return b.acceptRound(round, ptr)
 }
 
 // retireContinue moves round's escalation record, parent notice and decision file aside, in that order.
@@ -1398,146 +1381,108 @@ func (b *Bouncer) acceptRound(round int, ptr shedengine.OutputPointer) (shedengi
 
 // settleUndecided settles a CONTINUE or CIRCLING round that has no decision file.
 // It maps the round onto an accept, an escalation, a rule-made continue or a plain Stuck.
-// The soft-cap window is open when the budget is reached by Shed's count.
-// It is also open when the round is at or past the hard cap by its number,
-// so a round past a new generation that reset Shed's count is still settled by the rule.
-// In order:
-// first, in an open window, BlockingEscalates applies.
-// A round escalates with cause budget when its ledger cannot be read.
-// It does so too when the ledger holds an open BLOCKING entry that the fix verification leaves open.
-// The detail names the open keys, and an escalation already recorded for the round is returned as recorded.
-// Second, AutoAccept applies with the soft cap reached, a harvest (spawned) and no escalation record.
-// The round then records an automatic accept and passes through acceptRound.
-// Third, a stalemate escalates with cause stalemate, which the round's own stalemate record always answers again.
-// In an open window a stalemate yields to softCapRule when its ledger holds no design-wrong entry.
-// Outside the window, a fixer may defer a carried finding again in a round with no escalation record.
-// Such a round escalates with cause stalemate too.
-// The detail names each such finding and the fixer's reason.
-// Fourth, an open window or a CIRCLING verdict over a round whose escalation record exists or cannot be read escalates:
-// the escalation returns the recorded Awaiting, or the unreadable-record Stuck.
-// Fifth, an open window runs softCapRule.
-// Sixth, a CIRCLING verdict escalates with cause circling,
-// and a CONTINUE calls ensureFocus(round + 1) and returns Stuck.
-// A round whose live gate is red, or whose live state cannot be read, skips the automatic accept at the second step.
-// It escalates with cause budget instead.
-//
-// Bound: the rule accepts fixes no reviewer saw only when no open BLOCKING or MEDIUM entry is tagged design-wrong.
-// It buys rounds past the soft cap one at a time and never at or past the hard cap.
 func (b *Bouncer) settleUndecided(round int, verdict bouncerVerdict, spawned bool, ptr shedengine.OutputPointer) (shedengine.Outcome, shedengine.OutputPointer, error) {
-	softCapReached := b.budgetReached(round)
-	windowOpen := softCapReached || b.atHardCap(round)
-	_, _, escalated, readErr := readEscalation(b.cfg.RunDir, round)
-
-	if windowOpen {
-		if detail, unreadable := b.blockingEscalationDetail(round, ""); detail != "" {
-			return b.escalateWith(round, EscalationBudget, detail, unreadable, ptr)
+	facts := undecidedFacts{verdict: verdict, spawned: spawned, autoAccept: b.cfg.AutoAccept, softCapReached: b.budgetReached(round)}
+	facts.atHardCap = !facts.softCapReached && b.atHardCap(round)
+	_, _, facts.escalated, facts.escalationErr = readEscalation(b.cfg.RunDir, round)
+	var blockingUnreadable bool
+	var liveState escalationState
+	for {
+		switch decideUndecided(facts) {
+		case undecidedReadBlocking:
+			facts.blockingRead = true
+			facts.blockingDetail, blockingUnreadable = b.blockingEscalationDetail(round, "")
+		case undecidedEscalateBlocking:
+			return b.escalateWith(round, EscalationBudget, facts.blockingDetail, blockingUnreadable, ptr)
+		case undecidedReadLiveRed:
+			facts.liveRead = true
+			facts.liveDetail, liveState = b.liveRedDetail(round)
+		case undecidedEscalateLiveRed:
+			return b.escalateRecording(round, EscalationBudget, facts.liveDetail, func() escalationState { return liveState }, ptr)
+		case undecidedAutoAccept:
+			if err := recordAutoAccept(b.cfg.RunDir, round); err != nil {
+				return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): record automatic accept: %w", b.cfg.Name, bouncerEngineLabel, err)
+			}
+			return b.acceptRound(round, ptr)
+		case undecidedReadStalemate:
+			facts.stalemateRead, facts.stalemated = true, b.stalemated(round, facts.softCapReached || facts.atHardCap)
+		case undecidedEscalateStalemate:
+			return b.escalate(round, EscalationStalemate, ptr)
+		case undecidedReadRedeferred:
+			facts.redeferredRead, facts.redeferredDetail = true, redeferredCarriedDetail(b.cfg.RunDir, round)
+		case undecidedEscalateRedeferred:
+			return b.escalateWith(round, EscalationStalemate, facts.redeferredDetail, false, ptr)
+		case undecidedEscalateRecorded:
+			return b.escalate(round, EscalationBudget, ptr)
+		case undecidedSoftCap:
+			return b.softCapRule(round, verdict, ptr)
+		case undecidedEscalateCircling:
+			return b.escalate(round, EscalationCircling, ptr)
+		case undecidedContinue:
+			b.ensureFocus(round + 1)
+			if !spawned {
+				// A CONTINUE replay means the round producer handed control back without producing a new report.
+				logger.Warn("shedadapters: bouncer replayed a CONTINUE verdict with no new spawn", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round)
+			}
+			return shedengine.Stuck, ptr, nil
 		}
 	}
-	if softCapReached && b.cfg.AutoAccept && spawned && readErr == nil && !escalated {
-		if detail, state := b.liveRedDetail(round); detail != "" {
-			return b.escalateRecording(round, EscalationBudget, detail, func() escalationState { return state }, ptr)
-		}
-		if err := recordAutoAccept(b.cfg.RunDir, round); err != nil {
-			return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): record automatic accept: %w", b.cfg.Name, bouncerEngineLabel, err)
-		}
-		return b.acceptRound(round, ptr)
-	}
-	if b.stalemated(round, windowOpen) {
-		return b.escalate(round, EscalationStalemate, ptr)
-	}
-	if !windowOpen && !escalated && readErr == nil {
-		if detail := redeferredCarriedDetail(b.cfg.RunDir, round); detail != "" {
-			return b.escalateWith(round, EscalationStalemate, detail, false, ptr)
-		}
-	}
-	if (windowOpen || verdict == verdictCircling) && (escalated || readErr != nil) {
-		return b.escalate(round, EscalationBudget, ptr)
-	}
-	if windowOpen {
-		return b.softCapRule(round, verdict, ptr)
-	}
-	if verdict == verdictCircling {
-		return b.escalate(round, EscalationCircling, ptr)
-	}
-	b.ensureFocus(round + 1)
-	if !spawned {
-		// A CONTINUE replay means the round producer handed control back without producing a new report.
-		logger.Warn("shedadapters: bouncer replayed a CONTINUE verdict with no new spawn", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round)
-	}
-	return shedengine.Stuck, ptr, nil
 }
 
-// softCapRule settles a round in the soft-cap window from the judge's fix tags, in order:
-// first, a review that does not parse or a ledger that cannot be read escalates with cause budget:
-// every caller reaches this rule through a verdict that already parsed the ledger, so this is a fail-loud guard;
-// second, a ledger with no design-wrong entry records an automatic accept and passes through acceptRound;
-// acceptRound carries the open findings into `## Open risks`, where the recipe sets carry_over.
-// It writes no escalation record or parent notice.
-// a round whose live gate is red, or whose live state cannot be read, escalates with cause budget instead of accepting;
-// third, a round at or past the hard cap escalates with cause hard-cap;
-// fourth, a CIRCLING verdict escalates with cause circling, as does a design-wrong key open in both ledgers:
-// this round's and the previous round's, when that round's decision is a recorded continue;
-// an unreadable previous decision or ledger escalates with cause budget;
-// fifth, an automatic continue is recorded, round + 1 gets its focus file, and the round returns a budget-exempt Stuck.
-// Only the immediately previous round is consulted, so a key that was LOW, NIT or mechanical there does not return.
-// It reads only files in the run directory, so a harvest and a replay settle alike.
-//
-// Bound: the rule accepts fixes no reviewer saw only when no open BLOCKING or MEDIUM entry is tagged design-wrong.
-// A finding the judge mis-tags as mechanical lets an unreviewed design change through.
-// The soft-cap window bounds that, and so does the carry-over into `## Open risks`, which the recipe sets.
-// The decision file's automatic flag bounds it too.
+// softCapRule settles a round in the soft-cap window from the judge's fix tags.
+// An automatic accept carries the open findings into `## Open risks`, where the recipe sets carry_over.
+// An automatic continue returns a budget-exempt Stuck.
 func (b *Bouncer) softCapRule(round int, verdict bouncerVerdict, ptr shedengine.OutputPointer) (shedengine.Outcome, shedengine.OutputPointer, error) {
-	if row := reviewFactsRow(b.cfg.RunDir, round, b.cfg.ReportName); row.Err != "" {
-		logger.Warn("shedadapters: soft-cap rule could not read the round's review, escalating", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "cause", row.Err)
-		return b.escalate(round, EscalationBudget, ptr)
-	}
-	ledger, err := readLedger(b.cfg.RunDir, round)
-	if err != nil {
-		logger.Warn("shedadapters: soft-cap rule could not read the round's ledger, escalating", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "cause", err)
-		return b.escalate(round, EscalationBudget, ptr)
-	}
-	current := designWrongKeys(ledger)
-	if len(current) == 0 {
-		if detail, state := b.liveRedDetail(round); detail != "" {
-			return b.escalateRecording(round, EscalationBudget, detail, func() escalationState { return state }, ptr)
-		}
-		if err := recordAutoAccept(b.cfg.RunDir, round); err != nil {
-			return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): record automatic accept: %w", b.cfg.Name, bouncerEngineLabel, err)
-		}
-		return b.acceptRound(round, ptr)
-	}
-	if b.atHardCap(round) {
-		return b.escalate(round, EscalationHardCap, ptr)
-	}
-	if verdict == verdictCircling {
-		return b.escalate(round, EscalationCircling, ptr)
-	}
-	if round >= 2 {
-		previousDecision, _, _, previousExists, err := readCirclingDecision(b.cfg.RunDir, round-1)
-		if err != nil {
-			logger.Warn("shedadapters: soft-cap rule could not read the previous round's decision, escalating", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "cause", err)
+	facts := softCapFacts{round: round, verdict: verdict}
+	var liveState escalationState
+	// unread and unreadCause name the latest input read, for the warning of a failed one.
+	var unread string
+	var unreadCause any
+	for {
+		switch decideSoftCap(facts) {
+		case softCapReadReview:
+			facts.reviewRead, facts.reviewErr = true, reviewFactsRow(b.cfg.RunDir, round, b.cfg.ReportName).Err
+			unread, unreadCause = "the round's review", facts.reviewErr
+		case softCapReadLedger:
+			ledger, err := readLedger(b.cfg.RunDir, round)
+			facts.ledgerRead, facts.keys, facts.ledgerErr = true, designWrongKeys(ledger), err
+			unread, unreadCause = "the round's ledger", err
+		case softCapEscalateUnreadable:
+			logger.Warn("shedadapters: soft-cap rule could not read "+unread+", escalating", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "cause", unreadCause)
 			return b.escalate(round, EscalationBudget, ptr)
-		}
-		if previousExists && previousDecision == CirclingContinue {
-			previousLedger, err := readLedger(b.cfg.RunDir, round-1)
-			if err != nil {
-				logger.Warn("shedadapters: soft-cap rule could not read the previous round's ledger, escalating", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "cause", err)
-				return b.escalate(round, EscalationBudget, ptr)
+		case softCapReadLiveRed:
+			facts.liveRead = true
+			facts.liveDetail, liveState = b.liveRedDetail(round)
+		case softCapEscalateLiveRed:
+			return b.escalateRecording(round, EscalationBudget, facts.liveDetail, func() escalationState { return liveState }, ptr)
+		case softCapAutoAccept:
+			if err := recordAutoAccept(b.cfg.RunDir, round); err != nil {
+				return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): record automatic accept: %w", b.cfg.Name, bouncerEngineLabel, err)
 			}
-			previous := designWrongKeys(previousLedger)
-			for key := range current {
-				if previous[key] {
-					return b.escalate(round, EscalationCircling, ptr)
-				}
+			return b.acceptRound(round, ptr)
+		case softCapReadHardCap:
+			facts.capRead, facts.atHardCap = true, b.atHardCap(round)
+		case softCapEscalateHardCap:
+			return b.escalate(round, EscalationHardCap, ptr)
+		case softCapEscalateCircling:
+			return b.escalate(round, EscalationCircling, ptr)
+		case softCapReadPreviousDecision:
+			facts.previousDecisionRead = true
+			facts.previousDecision, _, _, facts.previousExists, facts.previousDecisionErr = readCirclingDecision(b.cfg.RunDir, round-1)
+			unread, unreadCause = "the previous round's decision", facts.previousDecisionErr
+		case softCapReadPreviousLedger:
+			ledger, err := readLedger(b.cfg.RunDir, round-1)
+			facts.previousLedgerRead, facts.previousKeys, facts.previousLedgerErr = true, designWrongKeys(ledger), err
+			unread, unreadCause = "the previous round's ledger", err
+		case softCapAutoContinue:
+			if err := recordAutoContinue(b.cfg.RunDir, round); err != nil {
+				return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): record automatic continue: %w", b.cfg.Name, bouncerEngineLabel, err)
 			}
+			b.ensureFocus(round + 1)
+			ptr.BudgetExempt = true
+			return shedengine.Stuck, ptr, nil
 		}
 	}
-	if err := recordAutoContinue(b.cfg.RunDir, round); err != nil {
-		return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): record automatic continue: %w", b.cfg.Name, bouncerEngineLabel, err)
-	}
-	b.ensureFocus(round + 1)
-	ptr.BudgetExempt = true
-	return shedengine.Stuck, ptr, nil
 }
 
 // blockingEscalationDetail returns the budget escalation detail of a round that BlockingEscalates escalates.
@@ -2156,12 +2101,7 @@ func (b *Bouncer) renderParentReviewBlock(engine string) (string, error) {
 // When its seat asks before the judge, it sends the round's ask to the parent.
 // The judge's prompt then tells the judge to wait for the answer.
 // It then runs the judge spawn and harvests whatever the spawn produced.
-// A judgment that provably happened after the run returns is acted on whatever the run reported.
-// Without such a judgment, a judge run that died or ended api-error fails the call with the error judgeDiedError builds,
-// so a judge that never gave a verdict spends no bounce budget.
-// A run error without such a judgment fails the call the same way, with an error wrapping it.
-// The call degrades on any other non-done outcome.
-// It also degrades on an unreadable or unparseable verdict or ledger.
+// A judge that never gave a verdict spends no bounce budget.
 func (b *Bouncer) judgeCall(ctx context.Context, n int) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	reportPath := filepath.Join(b.cfg.RunDir, b.cfg.ReportName(n))
 	reportRaw, err := os.ReadFile(reportPath)
@@ -2244,28 +2184,24 @@ func (b *Bouncer) judgeCall(ctx context.Context, n int) (shedengine.Outcome, she
 
 	// Harvest: evaluate judged(n) against what is now on disk before classifying the run's own outcome.
 	// When it holds, act on a judgment that provably happened regardless of what the run reported.
-	if verdict, ledger, ok := recordedVerdict(b.cfg.RunDir, n); ok {
+	verdict, ledger, recorded := recordedVerdict(b.cfg.RunDir, n)
+	switch decideJudgeEnd(judgeEndFacts{recorded: recorded, runErr: runErr, outcome: result.Outcome}) {
+	case judgeEndSettle:
 		return b.settleUnlessRefused(ctx, n, verdict, ledger, true)
-	}
-
-	if runErr != nil {
+	case judgeEndRunFailed:
 		if cerr := cancelErr(ctx, b.cfg.Name, bouncerEngineLabel); cerr != nil {
 			return "", shedengine.OutputPointer{}, cerr
 		}
 		logger.Warn("shedadapters: bouncer judge shuttle run failed", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", n, "cause", runErr)
 		// Wrapped so the driver can still class the start failure, such as a spawn the host refused for now.
 		return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): judge run: %w", b.cfg.Name, bouncerEngineLabel, runErr)
-	}
-	if result.Outcome == shuttleengine.OutcomeDied || result.Outcome == shuttleengine.OutcomeAPIError {
-		// A judge that died before its verdict judged nothing, so its round is no bounce:
-		// the call fails as an infrastructure failure, which spends none of the row's bounce budget.
+	case judgeEndDied:
 		if cerr := cancelErr(ctx, b.cfg.Name, bouncerEngineLabel); cerr != nil {
 			return "", shedengine.OutputPointer{}, cerr
 		}
 		logger.Warn("shedadapters: bouncer judge run died before giving a verdict", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", n, "notStarted", result.NotStarted)
 		return "", shedengine.OutputPointer{}, judgeDiedError(b.cfg.Name, result)
-	}
-	if result.Outcome != shuttleengine.OutcomeDone {
+	case judgeEndIncomplete:
 		return b.degrade(ctx, "shedadapters: bouncer judge run did not complete", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", n, "outcome", result.Outcome)
 	}
 	return b.degrade(ctx, "shedadapters: bouncer judge run completed but its verdict/ledger did not parse", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", n)

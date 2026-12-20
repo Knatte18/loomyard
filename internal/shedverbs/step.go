@@ -415,19 +415,11 @@ func stepCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 				if spec.Hooks.AfterStep != nil {
 					friction = spec.Hooks.AfterStep(ctx, res, err)
 				}
-				if errors.Is(err, shedengine.ErrLockedCheckRefused) {
-					refuse(spec.StepBusyKind, "", "", friction, err.Error())
-					return nil
+				if kind, msg := stepRefusal(err, spec.StepBusyKind, spec.StepBusyMessage); kind == KindProducer {
+					fail(kind, friction, err)
+				} else {
+					refuse(kind, "", "", friction, msg)
 				}
-				if errors.Is(err, shedengine.ErrShedBusy) {
-					msg := err.Error()
-					if spec.StepBusyMessage != "" {
-						msg = spec.StepBusyMessage
-					}
-					refuse(spec.StepBusyKind, "", "", friction, msg)
-					return nil
-				}
-				fail(KindProducer, friction, err)
 				return nil
 			}
 			logger.Info("shed: step done", "producer", res.Producer, "outcome", string(res.Outcome), "state", string(res.State), "next", res.Next, "reason", res.Reason)

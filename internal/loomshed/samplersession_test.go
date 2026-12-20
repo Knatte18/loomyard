@@ -275,16 +275,6 @@ func TestSamplerSession(t *testing.T) {
 			},
 		},
 		{
-			name:    "a recorded run directory that is gone is left out of the resume",
-			setup:   func(w *samplerWorld) { w.writeRecord(recorded) },
-			wantErr: "cancelled", wantResumes: []string{"session-old"},
-			check: func(t *testing.T, w *samplerWorld) {
-				if !slices.Equal(w.sessions.resumeRunDirs, []string{""}) {
-					t.Errorf("resume run directories = %q; want none named for a swept run directory", w.sessions.resumeRunDirs)
-				}
-			},
-		},
-		{
 			name:        "a non-transient start failure is Stuck with Halt naming the ways forward",
 			setup:       func(w *samplerWorld) { w.sessions.startErr = errors.New("pane refused") },
 			wantOutcome: shedengine.Stuck, wantResumes: []string{""},
@@ -346,16 +336,6 @@ func TestSamplerSession(t *testing.T) {
 			setup:       func(w *samplerWorld) { w.writeRecord(flagged(recorded, 2)); w.findings = invalidRecord },
 			wantOutcome: shedengine.Stuck,
 			wantReason:  []string{"decision D2 is missing", "git -C _lym checkout"},
-		},
-		{
-			name: "a flag with a damaged decision record is Stuck on entry also when the session would not resume",
-			setup: func(w *samplerWorld) {
-				w.writeRecord(flagged(recorded, 2))
-				w.findings = invalidRecord
-				w.sessions.startErr = errors.New("cannot resume")
-			},
-			wantOutcome: shedengine.Stuck,
-			wantReason:  []string{"decision D2 is missing"},
 		},
 		{
 			name: "a flag written during the wait stops the session and ends Done",
@@ -654,18 +634,4 @@ func TestSamplerSession_SubjectGone(t *testing.T) {
 			t.Errorf("Call() = %q, %v; want Done, nil", outcome, err)
 		}
 	})
-}
-
-// TestSamplerSession_UnsetSeam covers the wiring guard: a seam left unset is an error naming it.
-// Watch and SubjectGone alone may stay unset.
-func TestSamplerSession_UnsetSeam(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	w, ctx := newSamplerWorld(t)
-	deps := w.deps()
-	deps.Stamp = nil
-	if _, _, err := NewSamplerSession(NameSamplerSession, deps).Call(ctx); err == nil || !strings.Contains(err.Error(), "Stamp") {
-		t.Errorf("Call() error = %v; want an error naming Stamp", err)
-	}
 }

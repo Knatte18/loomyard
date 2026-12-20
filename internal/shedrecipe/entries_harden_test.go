@@ -59,14 +59,6 @@ func newTestCampaign(t *testing.T, env Env) (*hardenshed.Campaign, *campaignReco
 	}, recorder
 }
 
-// hardenTestEnv returns newTestEnv's Env with a test campaign set.
-func hardenTestEnv(t *testing.T) Env {
-	t.Helper()
-	env := newTestEnv(t)
-	env.Harden, _ = newTestCampaign(t, env)
-	return env
-}
-
 // captureHardenFixGates builds a HardenFix row from cfg and env and drives one Call over an accepted round 1.
 // It returns the gate spec env.Burler's fake recorded for the fix.
 func captureHardenFixGates(t *testing.T, cfg Config, env Env) shuttleengine.GateSpec {
@@ -393,20 +385,4 @@ func TestHardenRoundKey(t *testing.T) {
 			t.Errorf("reaps = %v; want %v, the campaign's reap at the halt point", recorder.reaps, want)
 		}
 	})
-}
-
-// continueSeamShuttle returns a shedfake.Shuttle whose Run writes round 2's CONTINUE verdict.
-// The verdict goes to the spec's declared OutputFiles.
-// It also writes the open ledger that layoutBouncerCirclingRounds expects.
-// A bouncerEntry-built producer then settles on a judged CONTINUE within one Call.
-func continueSeamShuttle() *shedfake.Shuttle {
-	return &shedfake.Shuttle{
-		RunFn: func(spec shuttleengine.Spec) (shuttleengine.Result, error) {
-			if len(spec.OutputFiles) == 3 {
-				_ = os.WriteFile(spec.OutputFiles[0], []byte("---\nverdict: CONTINUE\nrationale: \"findings remain\"\n---\n"), 0o644)
-				_ = os.WriteFile(spec.OutputFiles[1], []byte(circlingOpenLedger(2)), 0o644)
-			}
-			return shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, nil
-		},
-	}
 }

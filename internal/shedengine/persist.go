@@ -5,7 +5,6 @@ package shedengine
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/Knatte18/loomyard/internal/state"
 )
@@ -128,14 +127,7 @@ func (s *Shed) persistMarked(markResume bool, nextCurrentProducer string, nextSt
 		if !found {
 			return Status{}, fmt.Errorf("shedengine: status file %q vanished mid-run; Shed refuses to create one", s.StatusPath)
 		}
-		if len(nextHistory) > len(cur.History) && cur.PendingBy != "" && nextHistory[len(nextHistory)-1].Outcome != OutcomeSkipped {
-			nextHistory = slices.Clone(nextHistory)
-			nextHistory[len(nextHistory)-1].By = cur.PendingBy
-			cur.PendingBy = ""
-		}
-		if markResume && s.ResumedBy != "" && cur.PendingBy == "" && resumableHalt(cur.State) {
-			cur.PendingBy = s.ResumedBy
-		}
+		cur, nextHistory = resumeMarks(cur, nextHistory, markResume, s.ResumedBy)
 		prevLast := cur.Activity.Last
 		recorded := recordedVerdict(cur.History, nextHistory)
 		cur.CurrentProducer = nextCurrentProducer

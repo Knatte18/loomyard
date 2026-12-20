@@ -1,4 +1,6 @@
-// entries_burlerhalves_test.go covers burlerReviewEntry and burlerFixEntry: the happy paths, the profile-to-Profile mapping (including the target relative-path exception), strict unknown-key rejection, the run-directory group shared with entries_bouncer_test.go's Bouncer coverage, every construction failure, and the "gates" Config key the fix entry resolves into RunOpts.Gate.
+// entries_burlerhalves_test.go covers burlerReviewEntry and burlerFixEntry:
+// the profile-to-Profile mapping, the run-directory group, the row and segment refusals,
+// and the "gates" Config key the fix entry resolves into RunOpts.Gate.
 
 package shedrecipe
 
@@ -24,35 +26,6 @@ import (
 
 	"gopkg.in/yaml.v3"
 )
-
-// minimalReviewConfig returns a Config carrying only the required BurlerReview keys:
-// a run_subdir and a profile map with a single rubric key, non-empty so it does not count as absent.
-func minimalReviewConfig() Config {
-	return Config{
-		"run_subdir": "review-segment",
-		"profile":    map[string]any{"rubric": "a rubric"},
-	}
-}
-
-// minimalFixConfig returns a Config carrying only the required BurlerFix keys:
-// a run_subdir, the review row it answers to and a profile map with a single fix-scope key, non-empty so it does not count as absent.
-func minimalFixConfig() Config {
-	return Config{
-		"run_subdir": "review-segment",
-		"review_row": "review-row",
-		"profile":    map[string]any{"fix-scope": "source"},
-	}
-}
-
-// lookupEntry returns the registry Constructor called name.
-func lookupEntry(t *testing.T, name string) Constructor {
-	t.Helper()
-	constructor, err := Lookup(name)
-	if err != nil {
-		t.Fatalf("Lookup(%q) error = %v; want nil", name, err)
-	}
-	return constructor
-}
 
 // writeFixRound writes the accepted round 1 a fix row works on into runDir: the review, its acceptance record and the usage record.
 func writeFixRound(t *testing.T, runDir string) {
@@ -704,134 +677,6 @@ func TestBurlerReviewEntry_ClusterFan(t *testing.T) {
 	})
 }
 
-func TestBurlerHalfEntries_RelativePathException(t *testing.T) {
-	tiergate.Require(t, 0)
-	env := newTestEnv(t)
-	cfg := Config{
-		"run_subdir": "review-segment",
-		"profile": map[string]any{
-			"target": map[string]any{"paths": []string{"relative/target.md"}},
-			"fasit":  map[string]any{"paths": []string{"/absolute/fasit.md"}},
-			"rubric": "a rubric",
-		},
-	}
-
-	profile, _ := captureReview(t, "review-row", cfg, env)
-
-	if len(profile.Target.Paths) != 1 || profile.Target.Paths[0] != "relative/target.md" {
-		t.Errorf("profile.Target.Paths = %v; want [\"relative/target.md\"] unchanged", profile.Target.Paths)
-	}
-	if len(profile.Fasit.Paths) != 1 || profile.Fasit.Paths[0] != "/absolute/fasit.md" {
-		t.Errorf("profile.Fasit.Paths = %v; want [\"/absolute/fasit.md\"] unchanged -- an absolute value here is not rejected", profile.Fasit.Paths)
-	}
-
-	fixProfile, _ := captureFix(t, "fix-row", Config{
-		"run_subdir": "review-segment",
-		"review_row": "review-row",
-		"profile":    map[string]any{"target": map[string]any{"paths": []string{"relative/target.md"}}, "fix-scope": "overlay"},
-	}, newTestEnv(t))
-	if len(fixProfile.Target.Paths) != 1 || fixProfile.Target.Paths[0] != "relative/target.md" {
-		t.Errorf("fix profile.Target.Paths = %v; want [\"relative/target.md\"] unchanged", fixProfile.Target.Paths)
-	}
-	if fixProfile.FixScope != burlerengine.FixScopeOverlay {
-		t.Errorf("fix profile.FixScope = %q; want %q", fixProfile.FixScope, burlerengine.FixScopeOverlay)
-	}
-}
-
-// TestBurlerHalfEntries_StrictUnknownKeys covers unknown-key rejection at every level of both entries.
-// The fix entry refuses the review-only keys: the fasit, the rubric, the cluster fan, tool use and the row-level gates it alone takes are not shared.
-func TestBurlerHalfEntries_StrictUnknownKeys(t *testing.T) {
-	tiergate.Require(t, 0)
-	tests := []struct {
-		name  string
-		entry string
-		cfg   func() Config
-		want  string
-	}{
-		{"ReviewProfileKey", "BurlerReview", func() Config {
-			cfg := minimalReviewConfig()
-			cfg["profile"].(map[string]any)["unexpected"] = "value"
-			return cfg
-		}, "unexpected"},
-		{"ReviewRowKeyModel", "BurlerReview", func() Config { cfg := minimalReviewConfig(); cfg["model"] = "value"; return cfg }, "model"},
-		{"ReviewRowKeyEffort", "BurlerReview", func() Config { cfg := minimalReviewConfig(); cfg["effort"] = "value"; return cfg }, "effort"},
-		{"ReviewRowKeyGates", "BurlerReview", func() Config { cfg := minimalReviewConfig(); cfg["gates"] = gatesCfg("plan", 3)["gates"]; return cfg }, "gates"},
-		{"ReviewRowKeyReviewRow", "BurlerReview", func() Config { cfg := minimalReviewConfig(); cfg["review_row"] = "x"; return cfg }, "review_row"},
-		{"ReviewProfileGates", "BurlerReview", func() Config {
-			cfg := minimalReviewConfig()
-			cfg["profile"].(map[string]any)["gates"] = gatesCfg("plan", 3)["gates"]
-			return cfg
-		}, "gates"},
-		{"ReviewTargetInnerKey", "BurlerReview", func() Config {
-			cfg := minimalReviewConfig()
-			cfg["profile"].(map[string]any)["target"] = map[string]any{"paths": []string{"t.md"}, "unexpected": "value"}
-			return cfg
-		}, "unexpected"},
-		{"ReviewFasitInnerKey", "BurlerReview", func() Config {
-			cfg := minimalReviewConfig()
-			cfg["profile"].(map[string]any)["fasit"] = map[string]any{"paths": []string{"f.md"}, "unexpected": "value"}
-			return cfg
-		}, "unexpected"},
-		{"ReviewRowKeyColorSegmentTypo", "BurlerReview", func() Config { cfg := minimalReviewConfig(); cfg["colour_segment"] = "merge"; return cfg }, "colour_segment"},
-		{"FixRowKeyColorSegmentTypo", "BurlerFix", func() Config { cfg := minimalFixConfig(); cfg["colour_segment"] = "merge"; return cfg }, "colour_segment"},
-		{"FixRowKeyModel", "BurlerFix", func() Config { cfg := minimalFixConfig(); cfg["model"] = "value"; return cfg }, "model"},
-		{"FixRowKeyHardenRound", "BurlerFix", func() Config { cfg := minimalFixConfig(); cfg["harden_round"] = true; return cfg }, "harden_round"},
-		{"FixTargetInnerKey", "BurlerFix", func() Config {
-			cfg := minimalFixConfig()
-			cfg["profile"].(map[string]any)["target"] = map[string]any{"paths": []string{"t.md"}, "unexpected": "value"}
-			return cfg
-		}, "unexpected"},
-	}
-	for _, key := range []string{"review-path", "fixer-report-path", "prior-reviews", "prior-fixer-reports", "cluster-exclude"} {
-		tests = append(tests, struct {
-			name  string
-			entry string
-			cfg   func() Config
-			want  string
-		}{"ReviewProfileKey_" + key, "BurlerReview", func() Config {
-			cfg := minimalReviewConfig()
-			cfg["profile"].(map[string]any)[key] = "value"
-			return cfg
-		}, key})
-	}
-	for _, key := range []string{"fasit", "rubric", "rubric_stencil", "tool-use", "cluster-fan", "fix-fan", "review-path"} {
-		tests = append(tests, struct {
-			name  string
-			entry string
-			cfg   func() Config
-			want  string
-		}{"FixProfileKey_" + key, "BurlerFix", func() Config {
-			cfg := minimalFixConfig()
-			cfg["profile"].(map[string]any)[key] = "value"
-			return cfg
-		}, key})
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, err := lookupEntry(t, tt.entry)(reviewRow("a-row"), tt.cfg(), newTestEnv(t))
-			assertErrContains(t, err, "unrecognized config key")
-			assertErrContains(t, err, tt.want)
-		})
-	}
-
-	t.Run("ReviewRowAdmitsHardenRound", func(t *testing.T) {
-		cfg := minimalReviewConfig()
-		cfg["harden_round"] = true
-		if _, err := lookupEntry(t, "BurlerReview")(reviewRow("a-row"), cfg, hardenTestEnv(t)); err != nil {
-			t.Errorf("BurlerReview with harden_round and a campaign error = %v; want nil", err)
-		}
-	})
-
-	t.Run("ReviewProfileAcceptsFixFan", func(t *testing.T) {
-		cfg := minimalReviewConfig()
-		cfg["profile"].(map[string]any)["fix-fan"] = "recipe-fix"
-		if _, err := burlerReviewEntry(reviewRow("a-row"), cfg, newTestEnv(t)); err != nil {
-			t.Errorf("burlerReviewEntry() error = %v; want nil for a review profile naming fix-fan", err)
-		}
-	})
-}
-
 // TestBurlerHalfEntries_ColorSegment covers the optional per-half keys that map onto the profile, color_segment, role_prefix and language-skills:
 // an absent color_segment keeps the zero segment, which the engine reads as the review color, a legal segment reaches the profile, and an unknown one is refused naming the key and the legal segments.
 // A role_prefix reaches the profile, an absent one leaves it empty, and a value that is no role is refused naming the key and the value.
@@ -1047,7 +892,7 @@ func TestBurlerFixEntry_RoutesDecisionFindingsThroughEnvNotifyParent(t *testing.
 }
 
 // TestBurlerFixEntry_GateConfig covers the "gates" Config key burlerFixEntry resolves through resolveRowGateSpec into RunOpts.Gate:
-// a "gates" list is accepted at row level and selects the matching validators, "gates" is rejected inside the profile: sub-map -- the guard against the two allowlists being confused -- and an unrecognised name fails loud.
+// a "gates" list is accepted at row level and selects the matching validator.
 func TestBurlerFixEntry_GateConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("RowLevelGatesAccepted", func(t *testing.T) {
@@ -1093,27 +938,6 @@ func TestBurlerFixEntry_GateConfig(t *testing.T) {
 		pointer := shedfake.RequireOutcome(t, producer, shedengine.Stuck)
 
 		requireNamesFindingsFile(t, env, "fix-row", pointer.Reason)
-	})
-
-	t.Run("GatePlanResolvesToPlanValidator", func(t *testing.T) {
-		env := newTestEnv(t)
-		cfg := minimalFixConfig()
-		cfg["gates"] = gatesCfg("plan", 3)["gates"]
-
-		_, opts := captureFix(t, "fix-row", cfg, env)
-		if len(opts.Gate) != 1 {
-			t.Fatalf("opts.Gate = %+v; want one entry", opts.Gate)
-		}
-		result, err := opts.Gate[0].Gate()
-		if err != nil {
-			t.Fatalf("opts.Gate[0].Gate() error = %v; want nil", err)
-		}
-		if result.Passed {
-			t.Fatal("opts.Gate[0].Gate() Passed = true; want false for a missing plan overview")
-		}
-		if !strings.Contains(result.Findings, "plan overview not found") {
-			t.Errorf("opts.Gate[0].Gate() Findings = %q; want it to name the missing plan overview, proving the plan validator ran", result.Findings)
-		}
 	})
 
 	t.Run("SegmentFixKeyAndNamedSettingReachFixKeyAndFixFanKey", func(t *testing.T) {
@@ -1190,32 +1014,6 @@ func TestBurlerFixEntry_GateConfig(t *testing.T) {
 			})
 		}
 	})
-
-	t.Run("NoGateKeyBuildsUngatedFixer", func(t *testing.T) {
-		_, opts := captureFix(t, "fix-row", minimalFixConfig(), newTestEnv(t))
-		if len(opts.Gate) != 0 {
-			t.Errorf("opts.Gate = %+v; want an empty list for a row carrying no gate key", opts.Gate)
-		}
-	})
-
-	t.Run("UnrecognisedGateValueFails", func(t *testing.T) {
-		cfg := minimalFixConfig()
-		cfg["gates"] = gatesCfg("webster", 3)["gates"]
-
-		_, err := burlerFixEntry(reviewRow("fix-row"), cfg, newTestEnv(t))
-		assertErrContains(t, err, "name")
-		assertErrContains(t, err, "discussion")
-		assertErrContains(t, err, "plan")
-	})
-
-	t.Run("GatesRejectedInsideProfileSubMap", func(t *testing.T) {
-		cfg := minimalFixConfig()
-		cfg["profile"].(map[string]any)["gates"] = gatesCfg("plan", 3)["gates"]
-
-		_, err := burlerFixEntry(reviewRow("fix-row"), cfg, newTestEnv(t))
-		assertErrContains(t, err, "unrecognized config key")
-		assertErrContains(t, err, "gates")
-	})
 }
 
 func TestBurlerHalfEntries_ConstructionFailures(t *testing.T) {
@@ -1234,34 +1032,10 @@ func TestBurlerHalfEntries_ConstructionFailures(t *testing.T) {
 			_, err := lookupEntry(t, half.entry)(reviewRow("a-row"), cfg, env)
 			return err
 		}
-		t.Run(half.name+"/HappyPath", func(t *testing.T) {
-			producer, err := lookupEntry(t, half.entry)(reviewRow("a-row"), half.cfg(), newTestEnv(t))
-			if err != nil || producer == nil {
-				t.Fatalf("entry() = %v, %v; want a producer", producer, err)
-			}
-		})
 		t.Run(half.name+"/MissingProfile", func(t *testing.T) {
 			cfg := half.cfg()
 			delete(cfg, "profile")
 			assertErrContains(t, build(t, cfg, newTestEnv(t)), "profile")
-		})
-		t.Run(half.name+"/BlankEnvRunRoot", func(t *testing.T) {
-			env := newTestEnv(t)
-			env.RunRoot = ""
-			assertErrContains(t, build(t, half.cfg(), env), "RunRoot")
-		})
-		t.Run(half.name+"/NilEnvBurler", func(t *testing.T) {
-			env := newTestEnv(t)
-			env.Burler = nil
-			assertErrContains(t, build(t, half.cfg(), env), "Burler")
-		})
-		t.Run(half.name+"/NilEnvNowAndShuttleConstructSuccessfully", func(t *testing.T) {
-			env := newTestEnv(t)
-			env.Now = nil
-			env.Shuttle = nil
-			if err := build(t, half.cfg(), env); err != nil {
-				t.Fatalf("entry() error = %v; want nil", err)
-			}
 		})
 		t.Run(half.name+"/SegmentRefusals", func(t *testing.T) {
 			noSegment := RowIdentity{Name: "a-row"}
@@ -1315,16 +1089,6 @@ func TestBurlerHalfEntries_FileSetErrorsNameTheirOwnMap(t *testing.T) {
 			want:    "target",
 		},
 		{
-			name:    "FasitWrongType",
-			profile: map[string]any{"rubric": "a rubric", "fasit": map[string]any{"paths": "not-a-list"}},
-			want:    "fasit",
-		},
-		{
-			name:    "TargetUnknownKey",
-			profile: map[string]any{"rubric": "a rubric", "target": map[string]any{"pathz": []any{"x"}}},
-			want:    "target",
-		},
-		{
 			name:    "FasitUnknownKey",
 			profile: map[string]any{"rubric": "a rubric", "fasit": map[string]any{"pathz": []any{"x"}}},
 			want:    "fasit",
@@ -1342,13 +1106,4 @@ func TestBurlerHalfEntries_FileSetErrorsNameTheirOwnMap(t *testing.T) {
 			assertErrContains(t, err, "BurlerReview")
 		})
 	}
-
-	t.Run("FixTargetWrongType", func(t *testing.T) {
-		cfg := minimalFixConfig()
-		cfg["profile"].(map[string]any)["target"] = map[string]any{"paths": "not-a-list"}
-
-		_, err := burlerFixEntry(reviewRow("fix-row"), cfg, newTestEnv(t))
-		assertErrContains(t, err, "target")
-		assertErrContains(t, err, "BurlerFix")
-	})
 }

@@ -441,16 +441,16 @@ func (p *BurlerFixProducer) Call(ctx context.Context) (shedengine.Outcome, shede
 		if shuttleengine.EndedOnAPIErrorStall(ended, result.Fix.DeathCause) {
 			ended = shuttleengine.OutcomeDied
 		}
-		switch ended {
-		case shuttleengine.OutcomeDone:
+		switch decideHalf(halfFacts{ended: ended, attempt: attempt}) {
+		case halfAccept:
 			return p.fixedExit(ctx, round, result, archiveRound)
 
-		case shuttleengine.OutcomeDied, shuttleengine.OutcomeTimeout:
-			if attempt == 1 {
-				logger.Warn("shedadapters: burler fix attempt died or timed out, retrying", "producer", p.name, "engine", burlerFixEngineLabel, "round", round, "attempt", attemptToken, "outcome", result.Outcome, "fix", describeHalf("fix", result.Fix))
-				priorResult, priorToken = result, attemptToken
-				continue
-			}
+		case halfRetry:
+			logger.Warn("shedadapters: burler fix attempt died or timed out, retrying", "producer", p.name, "engine", burlerFixEngineLabel, "round", round, "attempt", attemptToken, "outcome", result.Outcome, "fix", describeHalf("fix", result.Fix))
+			priorResult, priorToken = result, attemptToken
+			continue
+
+		case halfFailTwice:
 			twice := fmt.Errorf("shedadapters: %s (%s): round %d: two consecutive died/timeout outcomes (attempt %s outcome %s %s; attempt %s outcome %s %s)", p.name, burlerFixEngineLabel, round, priorToken, priorResult.Outcome, describeHalf("fix", priorResult.Fix), attemptToken, result.Outcome, describeHalf("fix", result.Fix))
 			if result.NotStarted {
 				twice = fmt.Errorf("%w: %w", twice, shuttleengine.ErrNotStarted)
@@ -641,12 +641,12 @@ func (p *BurlerFixProducer) probeLiveFix(ctx context.Context, round int, profile
 	if shuttleengine.EndedOnAPIErrorStall(ended, result.Fix.DeathCause) {
 		ended = shuttleengine.OutcomeDied
 	}
-	switch ended {
-	case shuttleengine.OutcomeDone:
+	switch decideHalf(halfFacts{ended: ended, resumeProbe: true}) {
+	case halfAccept:
 		outcome, ptr, exitErr := p.fixedExit(ctx, round, result, archiveRound)
 		return outcome, ptr, exitErr, true
 
-	case shuttleengine.OutcomeDied, shuttleengine.OutcomeTimeout:
+	case halfRespawn:
 		logger.Warn("shedadapters: resumed burler fixer had already died or timed out; respawning", "producer", p.name, "engine", burlerFixEngineLabel, "round", round, "outcome", result.Outcome)
 		return "", shedengine.OutputPointer{}, nil, false
 

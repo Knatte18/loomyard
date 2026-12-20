@@ -4,32 +4,6 @@ import "testing"
 
 import "github.com/Knatte18/loomyard/internal/testkit/tiergate"
 
-func gotoTestProducers() []ProducerDef {
-	return []ProducerDef{
-		{Name: "A1", Segment: "Seg"},
-		{Name: "A2", Segment: "Seg"},
-		{Name: "B", Segment: "Other"},
-		{Name: "Solo"},
-	}
-}
-
-func stuckHistory(names ...string) []HistoryEntry {
-	var h []HistoryEntry
-	for _, n := range names {
-		h = append(h, HistoryEntry{Producer: n, Outcome: Stuck})
-	}
-	return h
-}
-
-// historyOf concatenates entry groups into one history, so a table row reads as the sequence it pins.
-func historyOf(groups ...[]HistoryEntry) []HistoryEntry {
-	var history []HistoryEntry
-	for _, group := range groups {
-		history = append(history, group...)
-	}
-	return history
-}
-
 // TestEpisodeStuckCount_Boundaries pins what bounds a row's stuck episode:
 // a goto keeps every count, a reroute ends its target segment's episode, a budget-capped entry ends the scan unless a goto directly follows it,
 // and a generation-start entry is counted and ends the scan right after itself.
@@ -55,6 +29,8 @@ func TestEpisodeStuckCount_Boundaries(t *testing.T) {
 		// want maps a producer's index in gotoTestProducers to its expected stuck count.
 		want map[int]int
 	}{
+		{"a row's own done ends its episode", historyOf(stuckHistory("A1", "A1"), []HistoryEntry{{Producer: "A1", Outcome: Done}}, stuckHistory("A1")), map[int]int{0: 1}},
+		{"another row's done and an awaiting entry neither count nor end it", historyOf(stuckHistory("Solo"), []HistoryEntry{{Producer: "B", Outcome: Done}, {Producer: "Solo", Outcome: Awaiting}}, stuckHistory("Solo")), map[int]int{3: 2}},
 		{"goto into a segment keeps every row's count", historyOf(stuckHistory("A1", "A2", "A1", "A2"), gotoTo("A1")), map[int]int{0: 2, 1: 2}},
 		{"goto an unsegmented row keeps its count", historyOf(stuckHistory("Solo", "A1"), gotoTo("Solo")), map[int]int{3: 1, 0: 1}},
 		{"goto an absent target keeps every count", historyOf(stuckHistory("A1", "Solo"), gotoTo("Gone")), map[int]int{0: 1, 3: 1}},

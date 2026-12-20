@@ -178,43 +178,40 @@ func carriedHandedReason(runDir string, round int, carried string) (string, bool
 // A refused accept is re-judged while budget is left;
 // at the budget it is retired and escalated again below the hard cap, and it halts the run at or past the hard cap.
 func (b *Bouncer) routeDecisions(ctx context.Context, round int, verdict bouncerVerdict, ledger ledgerFile, spawned bool) (shedengine.Outcome, shedengine.OutputPointer, error, bool) {
-	if !b.cfg.EscalateDecisions {
-		return "", shedengine.OutputPointer{}, nil, false
-	}
-	findings, handed, err := b.parentFindings(round)
-	if err != nil || len(findings) == 0 {
-		return "", shedengine.OutputPointer{}, nil, false
-	}
-	cause, _, escalated, err := readEscalation(b.cfg.RunDir, round)
-	if err != nil || (escalated && cause != EscalationDecision) {
-		return "", shedengine.OutputPointer{}, nil, false
-	}
-	decision, decisionCause, settled, decided, err := readCirclingDecision(b.cfg.RunDir, round)
-	if err != nil {
-		if !escalated {
-			return "", shedengine.OutputPointer{}, nil, false
-		}
-		outcome, ptr, derr := b.degrade(ctx, fmt.Sprintf("shedadapters: bouncer circling decision for round %d is unreadable: %v; way forward: fix or delete %s, then run `lym loom start` to resume the round", round, err, circlingDecisionPath(b.cfg.RunDir, round)), "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "cause", err)
-		return outcome, ptr, derr, true
-	}
-	if decided && (decisionCause != EscalationDecision || (decision == CirclingAccept && settled)) {
-		return "", shedengine.OutputPointer{}, nil, false
-	}
-
+	facts := decisionRouteFacts{escalateDecisions: b.cfg.EscalateDecisions}
+	var findings []burlerengine.Finding
+	var handed map[string]string
 	ptr := shedengine.OutputPointer{Path: ledgerPath(b.cfg.RunDir, round)}
-	var outcome shedengine.Outcome
-	switch {
-	case !decided:
-		if !escalated {
-			logger.Info("shedadapters: bouncer escalating a decision-class finding to the parent", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "verdict", verdict, "spawned", spawned)
+	for {
+		switch decideDecisionRoute(facts) {
+		case decisionRoutePass:
+			return "", shedengine.OutputPointer{}, nil, false
+		case decisionRouteReadFindings:
+			findings, handed, facts.findingsErr = b.parentFindings(round)
+			facts.findingsRead, facts.findingCount = true, len(findings)
+		case decisionRouteReadEscalation:
+			facts.escalationRead = true
+			facts.cause, _, facts.escalated, facts.escalationErr = readEscalation(b.cfg.RunDir, round)
+		case decisionRouteReadDecision:
+			facts.decisionRead = true
+			facts.decision, facts.decisionCause, facts.settled, facts.decided, facts.decisionErr = readCirclingDecision(b.cfg.RunDir, round)
+		case decisionRouteDegradeUnreadable:
+			outcome, degraded, err := b.degrade(ctx, fmt.Sprintf("shedadapters: bouncer circling decision for round %d is unreadable: %v; way forward: fix or delete %s, then run `lym loom start` to resume the round", round, facts.decisionErr, circlingDecisionPath(b.cfg.RunDir, round)), "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "cause", facts.decisionErr)
+			return outcome, degraded, err, true
+		case decisionRouteEscalate:
+			if !facts.escalated {
+				logger.Info("shedadapters: bouncer escalating a decision-class finding to the parent", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "verdict", verdict, "spawned", spawned)
+			}
+			outcome, escalatedPtr, err := b.escalateUndecided(round, verdict, ledger, findings, handed, ptr)
+			return outcome, escalatedPtr, err, true
+		case decisionRouteContinue:
+			outcome, continued, err := b.settleDecisionContinue(ctx, round, verdict, ledger, ptr)
+			return outcome, continued, err, true
+		case decisionRouteAccept:
+			outcome, accepted, err := b.settleDecisionAccept(ctx, round, verdict, ledger, ptr)
+			return outcome, accepted, err, true
 		}
-		outcome, ptr, err = b.escalateUndecided(round, verdict, ledger, findings, handed, ptr)
-	case decision == CirclingContinue:
-		outcome, ptr, err = b.settleDecisionContinue(ctx, round, verdict, ledger, ptr)
-	default:
-		outcome, ptr, err = b.settleDecisionAccept(ctx, round, verdict, ledger, ptr)
 	}
-	return outcome, ptr, err, true
 }
 
 // escalateUndecided escalates round with cause decision after writing its snapshot.
@@ -247,18 +244,24 @@ func (b *Bouncer) escalateUndecided(round int, verdict bouncerVerdict, ledger le
 // Otherwise a continue at or past the hard cap is retired and the round escalates again;
 // below it the next round starts.
 func (b *Bouncer) settleDecisionContinue(ctx context.Context, round int, verdict bouncerVerdict, ledger ledgerFile, ptr shedengine.OutputPointer) (shedengine.Outcome, shedengine.OutputPointer, error) {
-	if refusal := b.decisionRefusal(round, verdict, ledger, CirclingContinue); refusal != "" {
-		return b.rejudge(ctx, round, verdict, refusal)
-	}
-	if b.atHardCap(round) {
-		if err := b.retireContinue(round); err != nil {
-			return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): retire the continue decision of round %d at the hard cap: %w; way forward: make the named path writable, then run `lym loom start`, which re-escalates the round", b.cfg.Name, bouncerEngineLabel, round, err)
+	facts := decisionContinueFacts{refusal: b.decisionRefusal(round, verdict, ledger, CirclingContinue)}
+	for {
+		switch decideDecisionContinue(facts) {
+		case decisionContinueRejudge:
+			return b.rejudge(ctx, round, verdict, facts.refusal)
+		case decisionContinueReadHardCap:
+			facts.capRead, facts.atHardCap = true, b.atHardCap(round)
+		case decisionContinueRetire:
+			if err := b.retireContinue(round); err != nil {
+				return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): retire the continue decision of round %d at the hard cap: %w; way forward: make the named path writable, then run `lym loom start`, which re-escalates the round", b.cfg.Name, bouncerEngineLabel, round, err)
+			}
+			return b.escalateDecision(round, b.decisionRefusal(round, verdict, ledger, CirclingAccept), false, ptr)
+		case decisionContinueNextRound:
+			b.ensureFocus(round + 1)
+			ptr.BudgetExempt = b.budgetReached(round)
+			return shedengine.Stuck, ptr, nil
 		}
-		return b.escalateDecision(round, b.decisionRefusal(round, verdict, ledger, CirclingAccept), false, ptr)
 	}
-	b.ensureFocus(round + 1)
-	ptr.BudgetExempt = b.budgetReached(round)
-	return shedengine.Stuck, ptr, nil
 }
 
 // settleDecisionAccept acts on a pending accept recorded for a decision escalation.
@@ -272,23 +275,37 @@ func (b *Bouncer) settleDecisionContinue(ctx context.Context, round int, verdict
 // At the budget at or past the hard cap the judge outputs and the round's fix verification are archived,
 // and the run halts, so a resume re-judges the round under the recorded accept.
 func (b *Bouncer) settleDecisionAccept(ctx context.Context, round int, verdict bouncerVerdict, ledger ledgerFile, ptr shedengine.OutputPointer) (shedengine.Outcome, shedengine.OutputPointer, error) {
-	refusal := b.decisionRefusal(round, verdict, ledger, CirclingAccept)
-	if refusal == "" && verdict != verdictConverged {
-		if keys := openBlockingKeysOf(ledger, burlerengine.ClassDecision); len(keys) > 0 {
-			return b.holdAcceptOverOpenEntries(round, keys, ptr)
+	facts := decisionAcceptFacts{
+		refusal:  b.decisionRefusal(round, verdict, ledger, CirclingAccept),
+		verdict:  verdict,
+		openKeys: openBlockingKeysOf(ledger, burlerengine.ClassDecision),
+	}
+	for {
+		switch decideDecisionAccept(facts) {
+		case decisionAcceptHold:
+			return b.holdAcceptOverOpenEntries(round, facts.openKeys, ptr)
+		case decisionAcceptPass:
+			return b.acceptRound(round, ptr)
+		case decisionAcceptReadBudget:
+			facts.budgetRead, facts.budgetReached = true, b.budgetReached(round)
+		case decisionAcceptRejudge:
+			return b.rejudge(ctx, round, verdict, facts.refusal)
+		case decisionAcceptReadHardCap:
+			facts.capRead, facts.atHardCap = true, b.atHardCap(round)
+		case decisionAcceptRetire:
+			if err := b.retireContinue(round); err != nil {
+				return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): retire the accept decision of round %d held by a refusal: %w; way forward: make the named path writable, then run `lym loom start`, which re-escalates the round", b.cfg.Name, bouncerEngineLabel, round, err)
+			}
+			return b.escalateDecision(round, facts.refusal, true, ptr)
+		case decisionAcceptHalt:
+			return b.haltHeldAccept(ctx, round, facts.refusal)
 		}
 	}
-	switch {
-	case refusal == "":
-		return b.acceptRound(round, ptr)
-	case !b.budgetReached(round):
-		return b.rejudge(ctx, round, verdict, refusal)
-	case !b.atHardCap(round):
-		if err := b.retireContinue(round); err != nil {
-			return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): retire the accept decision of round %d held by a refusal: %w; way forward: make the named path writable, then run `lym loom start`, which re-escalates the round", b.cfg.Name, bouncerEngineLabel, round, err)
-		}
-		return b.escalateDecision(round, refusal, true, ptr)
-	}
+}
+
+// haltHeldAccept halts the run over a recorded accept that refusal holds at the budget and the hard cap.
+// It archives the round's judge outputs and fix verification first, so the next call judges the round again.
+func (b *Bouncer) haltHeldAccept(ctx context.Context, round int, refusal string) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	retired := append(judgeOutputs(b.cfg.RunDir, round), verificationPath(b.cfg.RunDir, round))
 	if err := archiveStaleOutputs(retired, b.cfg.Now); err != nil {
 		return b.degrade(ctx, "shedadapters: bouncer failed to archive a held accept's judge outputs", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "cause", err)

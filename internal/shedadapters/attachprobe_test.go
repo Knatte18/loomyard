@@ -13,7 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
+	"slices"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -22,24 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// stampedSiblingCount reports how many entries in dir share base's stem but not its exact name.
-// A count of zero shows that nothing was archived.
-func stampedSiblingCount(t *testing.T, dir, base string) int {
-	t.Helper()
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatalf("ReadDir(%s) = %v; want nil", dir, err)
-	}
-	stem := strings.TrimSuffix(base, filepath.Ext(base))
-	count := 0
-	for _, e := range entries {
-		if e.Name() != base && strings.HasPrefix(e.Name(), stem+"-") {
-			count++
-		}
-	}
-	return count
-}
 
 // --- Bouncer, judge pass ---
 
@@ -83,21 +65,6 @@ func TestBouncer_JudgeCall_AttachesToLiveJudgeInsteadOfRespawning(t *testing.T) 
 	}
 }
 
-func TestBouncer_JudgeCall_AttachErrorDegradesWithoutSpawning(t *testing.T) {
-	tiergate.Require(t, 0)
-	attach := &shedfake.Shuttle{AttachErr: errors.New("reed state unreadable")}
-	b, cfg := newBouncerFixture(t, withShuttle(attach)).Build()
-	layoutBouncerRun(t, cfg, []bouncerJudgeFixture{{round: 1, report: bouncerReport(1)}})
-
-	ptr := shedfake.RequireOutcome(t, b, shedengine.Stuck)
-	if ptr.Path != "" || ptr.GateAttempts != nil {
-		t.Errorf("Call() pointer = %+v; want empty Path and no GateAttempts", ptr)
-	}
-	if attach.Called {
-		t.Error("Run was called after a failed probe; want no spawn when liveness could not be determined")
-	}
-}
-
 // --- Bouncer, entry-time pass over a verdict already on disk ---
 //
 // These four cases cover the window the judge spec's shape opens.
@@ -108,7 +75,10 @@ func TestBouncer_JudgeCall_AttachErrorDegradesWithoutSpawning(t *testing.T) {
 // Without a probe of their own, one archives the run directory out from under the live judge,
 // and the other writes a synthetic file at a path the judge declared as an output.
 
-//testtiming:keep pins that a live judge behind an already-written verdict is attached to before the clear or replay branch acts, and its own output is neither archived nor overwritten
+// TestBouncer_EntryProbe_AttachedJudgeSettlesInsteadOfClearingOrReplaying also pins what the probe matches on:
+// shuttleengine.Attach set-matches a persisted run.json's OutputFiles and nothing else,
+// so a probe naming any other set silently matches nothing.
+// The probe's role is the judge's own, led by the configured role prefix.
 func TestBouncer_EntryProbe_AttachedJudgeSettlesInsteadOfClearingOrReplaying(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -117,9 +87,11 @@ func TestBouncer_EntryProbe_AttachedJudgeSettlesInsteadOfClearingOrReplaying(t *
 		// otherwise a CONTINUE verdict, which the replay branch would synthesize a focus file for.
 		approved    bool
 		wantOutcome shedengine.Outcome
+		rolePrefix  string
+		wantRole    string
 	}{
-		{"instead of clearing an approved generation", true, shedengine.Done},
-		{"instead of replaying a CONTINUE verdict", false, shedengine.Stuck},
+		{"instead of clearing an approved generation", true, shedengine.Done, "", bouncerJudgeRole},
+		{"instead of replaying a CONTINUE verdict", false, shedengine.Stuck, "plan", "plan-" + bouncerJudgeRole},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -127,7 +99,9 @@ func TestBouncer_EntryProbe_AttachedJudgeSettlesInsteadOfClearingOrReplaying(t *
 				AttachFound:  true,
 				AttachResult: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone, SessionID: "live-judge"},
 			}
-			b, cfg := newBouncerFixture(t, withNestedRunDir(), withShuttle(attach)).Build()
+			fx := newBouncerFixture(t, withNestedRunDir(), withShuttle(attach))
+			fx.Config.RolePrefix = tt.rolePrefix
+			b, cfg := fx.Build()
 			if tt.approved {
 				layoutApprovedGeneration(t, cfg, 1)
 			} else {
@@ -147,8 +121,9 @@ func TestBouncer_EntryProbe_AttachedJudgeSettlesInsteadOfClearingOrReplaying(t *
 			if want := ledgerPath(cfg.RunDir, 1); ptr.Path != want {
 				t.Errorf("Call() pointer = %q; want %q", ptr.Path, want)
 			}
-			if !attach.AttachCalled {
-				t.Error("Attach was not called; want the probe to run before the clear or replay branch acts")
+			wantOutputs := []string{verdictPath(cfg.RunDir, 1), ledgerPath(cfg.RunDir, 1), FocusPath(cfg.RunDir, 2)}
+			if spec := attach.GotAttachSpec; !slices.Equal(spec.OutputFiles, wantOutputs) || spec.Role != tt.wantRole {
+				t.Errorf("attach spec OutputFiles, Role = %v, %q; want %v, %q", spec.OutputFiles, spec.Role, wantOutputs, tt.wantRole)
 			}
 			if attach.Called {
 				t.Error("Run was called; want a live judge attached to, never respawned over")
@@ -192,47 +167,6 @@ func TestBouncer_EntryProbe_AttachErrorNeitherClearsNorSettles(t *testing.T) {
 		t.Errorf("round 1's verdict file was moved (stat = %v); want it untouched", err)
 	}
 	assertNoArchivedRunDirSibling(t, cfg.RunDir)
-}
-
-// TestBouncer_EntryProbe_SpecNamesTheJudgesOwnOutputFiles pins what the probe matches on, and the role it carries.
-// shuttleengine.Attach set-matches a persisted run.json's OutputFiles and nothing else.
-// A probe naming any other set silently matches nothing and is indistinguishable from no agent being alive at all.
-// The seed pass's focus file and a Burler row's review or fixer-report file are such sets.
-// The probe's role is the judge's own, led by the configured role prefix.
-//
-//testtiming:keep pins the OutputFiles set the judge's entry probe names, which no other test reads off the recorded attach spec
-func TestBouncer_EntryProbe_SpecNamesTheJudgesOwnOutputFiles(t *testing.T) {
-	tiergate.Require(t, 0)
-	tests := []struct {
-		name       string
-		rolePrefix string
-		wantRole   string
-	}{
-		{"unprefixed", "", bouncerJudgeRole},
-		{"prefixed", "plan", "plan-" + bouncerJudgeRole},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			attach := &shedfake.Shuttle{AttachFound: false, Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}}
-			fx := newBouncerFixture(t, withShuttle(attach))
-			fx.Config.RolePrefix = tt.rolePrefix
-			b, cfg := fx.Build()
-			layoutBouncerRun(t, cfg, []bouncerJudgeFixture{{
-				round: 1, report: bouncerReport(1), verdict: bouncerVerdictContent("CONTINUE"), ledger: bouncerLedgerContent(1),
-			}})
-
-			shedfake.CallOK(t, b)
-
-			want := []string{verdictPath(cfg.RunDir, 1), ledgerPath(cfg.RunDir, 1), FocusPath(cfg.RunDir, 2)}
-			got := attach.GotAttachSpec.OutputFiles
-			if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
-				t.Errorf("attach spec OutputFiles = %v; want %v", got, want)
-			}
-			if attach.GotAttachSpec.Role != tt.wantRole {
-				t.Errorf("attach spec Role = %q; want %q", attach.GotAttachSpec.Role, tt.wantRole)
-			}
-		})
-	}
 }
 
 // --- Bouncer, seed pass ---

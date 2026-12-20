@@ -108,14 +108,7 @@ func PlanReviewSkippable(deps PRReworkDeps) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("loomshed: plan-review skip: %w", err)
 	}
-	first := max(plan.FirstCard, 1)
-	live, found := 0, false
-	var rec roundRecord
-	for _, r := range rounds {
-		if r.record.FirstCard == first && r.number > live {
-			live, rec, found = r.number, r.record, true
-		}
-	}
+	rec, found := liveRound(rounds, plan.FirstCard)
 	if !found || rec.Class != ReworkClassExempt || !planparser.ReviewExempt(plan) {
 		return false, nil
 	}

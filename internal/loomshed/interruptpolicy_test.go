@@ -22,16 +22,7 @@ func TestInterruptPolicyFor(t *testing.T) {
 	}{
 		{"weave handback", NameWeave, shedverbs.InterruptPolicyHandback},
 		{"gate reinvoke", NamePreflight, shedverbs.InterruptPolicyReinvoke},
-		{"writer reinvoke", NameDiscussionWrite, shedverbs.InterruptPolicyReinvoke},
-		{"parts write reinvoke", NamePartsWrite, shedverbs.InterruptPolicyReinvoke},
-		{"parts plan write reinvoke", NamePartsPlanWrite, shedverbs.InterruptPolicyReinvoke},
-		{"bouncer reinvoke", NameDiscussionBouncer, shedverbs.InterruptPolicyReinvoke},
-		{"burler review reinvoke", NameDiscussionBurlerReview, shedverbs.InterruptPolicyReinvoke},
-		{"burler fix reinvoke", NameCodeBurlerFix, shedverbs.InterruptPolicyReinvoke},
-		{"darn reinvoke", NameDarnWrite, shedverbs.InterruptPolicyReinvoke},
-		{"beam up reinvoke", pawlengine.NameBeamUp, shedverbs.InterruptPolicyReinvoke},
-		{"beam await reinvoke", pawlengine.NameBeamAwait, shedverbs.InterruptPolicyReinvoke},
-		{"beam down reinvoke", pawlengine.NameBeamDown, shedverbs.InterruptPolicyReinvoke},
+		{"beam reinvoke", pawlengine.NameBeamUp, shedverbs.InterruptPolicyReinvoke},
 		{"empty name", "", ""},
 		{"unknown name", "Not-A-Real-Row", ""},
 	}

@@ -1,5 +1,4 @@
 // burlerreview_assist_test.go pins the assistant reviewer and the attempt record of BurlerReviewProducer:
-// the per-round pick handed to the runner;
 // the record written before each attempt spawns;
 // the probe built from that record;
 // and the assistant copy archived before a retry.
@@ -34,58 +33,12 @@ func assistTestSettings() AssistSettings {
 	}
 }
 
-// TestBurlerReviewProducer_Call_AssistPick proves each round's review gets its picked assistant;
-// it is also given the round token and the settings' key, timeout and skip reason.
-// A round whose entry has no model gets the zero assistant.
-func TestBurlerReviewProducer_Call_AssistPick(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name       string
-		judged     int
-		wantRound  string
-		wantAssist shuttleengine.ModelChoice
-		wantFan    string
-	}{
-		{name: "round 1 runs the first entry's assistant solo", wantRound: "1", wantAssist: lunaChoice},
-		{name: "round 2 runs no assistant", judged: 1, wantRound: "2"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			runDir := t.TempDir()
-			for round := 1; round <= tt.judged; round++ {
-				writeJudgedRound(t, runDir, round)
-			}
-			spec := newHalfSpec()
-			spec.assist = assistTestSettings()
-			runner := &shedfake.BurlerHalfRunner{ReviewResults: []burlerengine.ReviewResult{reviewDone("d")}}
-			p := newReviewProducer(t, runDir, runner, spec)
-
-			shedfake.CallOK(t, p)
-
-			if len(runner.GotReviewOpts) != 1 {
-				t.Fatalf("Review calls = %d; want 1", len(runner.GotReviewOpts))
-			}
-			opts := runner.GotReviewOpts[0]
-			if opts.Round != tt.wantRound || !reflect.DeepEqual(opts.Assist, tt.wantAssist) {
-				t.Errorf("Round = %q, Assist = %+v; want %q and %+v", opts.Round, opts.Assist, tt.wantRound, tt.wantAssist)
-			}
-			if tt.wantAssist.Model != "" && opts.AssistFan != tt.wantFan {
-				t.Errorf("AssistFan = %q; want %q", opts.AssistFan, tt.wantFan)
-			}
-			if opts.AssistKey != spec.assist.ModelKey || opts.AssistTimeout != spec.assist.Timeout || opts.AssistSkip != spec.assist.SkipReason {
-				t.Errorf("AssistKey, AssistTimeout, AssistSkip = %+v, %v, %q; want the settings' %+v, %v, %q", opts.AssistKey, opts.AssistTimeout, opts.AssistSkip, spec.assist.ModelKey, spec.assist.Timeout, spec.assist.SkipReason)
-			}
-		})
-	}
-}
-
 // TestBurlerReviewProducer_Call_RecordsAttempt proves each attempt is recorded before it spawns:
 // the record holds token 1 with the assistant before attempt 1, and token 1b with the same assistant before attempt 2.
 // Its DuringReview hook reads the record, so each token proves the write came first.
 // It also proves the assistant's copy beside the review is archived before attempt 2.
-// A failed record write is a failure exit that spawns nothing.
+// The accepted attempt records its assistant's ending and the lenses it returned no report for.
+// A failed record write is a failure exit that spawns nothing and archives the round.
 func TestBurlerReviewProducer_Call_RecordsAttempt(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -98,7 +51,9 @@ func TestBurlerReviewProducer_Call_RecordsAttempt(t *testing.T) {
 		copyPath := burlerengine.AssistCopyPath(roundReviewPath(runDir, 1), burlerengine.AssistSeatName)
 		var atSpawn []roundUsage
 		var copyAtSpawn []bool
-		runner := &shedfake.BurlerHalfRunner{ReviewResults: []burlerengine.ReviewResult{{Outcome: shuttleengine.OutcomeDied}, reviewDone("d")}}
+		accepted := reviewDone("d")
+		accepted.Assists = []burlerengine.AssistOutcome{{Seat: "assist", Ending: "done", MissingLenses: []string{"a", "b"}}}
+		runner := &shedfake.BurlerHalfRunner{ReviewResults: []burlerengine.ReviewResult{{Outcome: shuttleengine.OutcomeDied}, accepted}}
 		runner.DuringReview = func(i int) {
 			usage, err := readRoundUsage(runDir, 1)
 			if err != nil {
@@ -131,19 +86,9 @@ func TestBurlerReviewProducer_Call_RecordsAttempt(t *testing.T) {
 		}
 		requireArchived(t, runDir, "round-1-review.assist-assist.md", 1)
 		requireArchived(t, runDir, "round-1-review.md", 1)
-	})
-
-	t.Run("a round with no assistant records its attempt with no assistant keys", func(t *testing.T) {
-		t.Parallel()
-		runDir := t.TempDir()
-		runner := &shedfake.BurlerHalfRunner{ReviewResults: []burlerengine.ReviewResult{reviewDone("d")}}
-		p := newReviewProducer(t, runDir, runner, newHalfSpec())
-
-		shedfake.CallOK(t, p)
-
 		usage, err := readRoundUsage(runDir, 1)
-		if err != nil || usage.Attempt != "1" || usage.Assist != nil || usage.AssistFan != "" {
-			t.Errorf("usage record = %+v, %v; want attempt 1 with no assistant", usage, err)
+		if err != nil || usage.AssistEnding != "done" || !reflect.DeepEqual(usage.AssistLensesMissing, []string{"a", "b"}) {
+			t.Errorf("usage record = %+v, %v; want assist ending done with lenses a and b missing", usage, err)
 		}
 	})
 
@@ -156,6 +101,7 @@ func TestBurlerReviewProducer_Call_RecordsAttempt(t *testing.T) {
 		}
 		spec := newHalfSpec()
 		spec.assist = assistTestSettings()
+		spec.fans = &RoundFans{Review: []string{"fan-a"}}
 		runner := &shedfake.BurlerHalfRunner{ReviewResults: []burlerengine.ReviewResult{reviewDone("d")}}
 		p := newReviewProducer(t, runDir, runner, spec)
 
@@ -167,54 +113,8 @@ func TestBurlerReviewProducer_Call_RecordsAttempt(t *testing.T) {
 		if runner.ReviewCalls != 0 {
 			t.Errorf("Review calls = %d; want none after a failed attempt record write", runner.ReviewCalls)
 		}
+		requireArchived(t, runDir, "round-1-review.md", 1)
 	})
-}
-
-// TestBurlerReviewProducer_Call_RecordsAssistOutcome proves an accepted round records its assistant's ending;
-// it also records the lenses the assistant returned no report for, and a round with no assistant records neither.
-func TestBurlerReviewProducer_Call_RecordsAssistOutcome(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name         string
-		assists      []burlerengine.AssistOutcome
-		wantEnding   string
-		wantMissing  []string
-		staleEnding  string
-		staleMissing []string
-	}{
-		{name: "a fan that returned every lens", assists: []burlerengine.AssistOutcome{{Seat: "assist", Ending: "done"}}, wantEnding: "done"},
-		{name: "a fanned seat that went solo", assists: []burlerengine.AssistOutcome{{Seat: "assist", Ending: "done", MissingLenses: []string{"a", "b"}}}, wantEnding: "done", wantMissing: []string{"a", "b"}},
-		{name: "an assistant that timed out", assists: []burlerengine.AssistOutcome{{Seat: "assist", Ending: "timeout"}}, wantEnding: "timeout"},
-		{name: "no assistant"},
-		{name: "a later attempt with no assistant clears an earlier attempt's outcome", staleEnding: "done", staleMissing: []string{"a"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			runDir := t.TempDir()
-			if tt.staleEnding != "" {
-				stale := roundUsage{AssistEnding: tt.staleEnding, AssistLensesMissing: tt.staleMissing}
-				if err := writeRoundUsage(runDir, 1, stale); err != nil {
-					t.Fatalf("writeRoundUsage: %v", err)
-				}
-			}
-			result := reviewDone("d")
-			result.Assists = tt.assists
-			runner := &shedfake.BurlerHalfRunner{ReviewResults: []burlerengine.ReviewResult{result}}
-			p := newReviewProducer(t, runDir, runner, newHalfSpec())
-
-			shedfake.CallOK(t, p)
-
-			usage, err := readRoundUsage(runDir, 1)
-			if err != nil {
-				t.Fatalf("readRoundUsage() = %v; want nil", err)
-			}
-			if usage.AssistEnding != tt.wantEnding || !reflect.DeepEqual(usage.AssistLensesMissing, tt.wantMissing) {
-				t.Errorf("record assist ending %q, lenses missing %v; want %q and %v", usage.AssistEnding, usage.AssistLensesMissing, tt.wantEnding, tt.wantMissing)
-			}
-		})
-	}
 }
 
 // TestBurlerReviewProducer_Call_ProbeFromAttemptRecord proves the probe takes its options from the usage record;

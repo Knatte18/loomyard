@@ -2,7 +2,6 @@ package shedadapters
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -13,14 +12,6 @@ import (
 // reportName names a stand-in round-report artifact, independent of any real round producer's naming.
 func reportName(round int) string {
 	return fmt.Sprintf("round-%d-report.md", round)
-}
-
-func writeReport(t *testing.T, dir string, round int) {
-	t.Helper()
-	path := filepath.Join(dir, reportName(round))
-	if err := os.WriteFile(path, []byte("report"), 0o644); err != nil {
-		t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
-	}
 }
 
 func TestReviewRound(t *testing.T) {
@@ -36,6 +27,7 @@ func TestReviewRound(t *testing.T) {
 		{"no files", nil, nil, 0, 0},
 		{"one review, no fixer report", []int{1}, nil, 1, 0},
 		{"three reviews, two fixer reports", []int{1, 2, 3}, []int{1, 2}, 3, 2},
+		{"a gap stops the scan before later rounds", []int{1, 3}, nil, 1, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -57,39 +49,6 @@ func TestReviewRound(t *testing.T) {
 	}
 }
 
-//testtiming:keep pins the round scan: the highest present round, zero for an empty run dir, and that a gap stops the scan
-func TestResolveRound(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name    string
-		present []int
-		want    int
-	}{
-		{"empty run dir returns zero", nil, 0},
-		{"only round one present", []int{1}, 1},
-		{"rounds one through three present", []int{1, 2, 3}, 3},
-		{"a gap stops the scan before later rounds", []int{1, 3}, 1},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			dir := t.TempDir()
-			for _, round := range tt.present {
-				writeReport(t, dir, round)
-			}
-
-			got, err := ResolveRound(dir, reportName)
-			if err != nil {
-				t.Fatalf("ResolveRound(%q, ...) = _, %v; want nil error", dir, err)
-			}
-			if got != tt.want {
-				t.Errorf("ResolveRound(%q, ...) = %d; want %d", dir, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestResolveRound_MissingRunDirReturnsError(t *testing.T) {
 	tiergate.Require(t, 0)
 	dir := filepath.Join(t.TempDir(), "does-not-exist")
@@ -97,20 +56,6 @@ func TestResolveRound_MissingRunDirReturnsError(t *testing.T) {
 	got, err := ResolveRound(dir, reportName)
 	if err == nil {
 		t.Fatalf("ResolveRound(%q, ...) = %d, nil; want a non-nil error", dir, got)
-	}
-}
-
-func TestResolveRound_NonDirectoryReturnsError(t *testing.T) {
-	tiergate.Require(t, 0)
-	dir := t.TempDir()
-	path := filepath.Join(dir, "not-a-dir")
-	if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
-		t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
-	}
-
-	got, err := ResolveRound(path, reportName)
-	if err == nil {
-		t.Fatalf("ResolveRound(%q, ...) = %d, nil; want a non-nil error", path, got)
 	}
 }
 

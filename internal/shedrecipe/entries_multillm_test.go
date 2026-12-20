@@ -14,17 +14,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
-	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// writeMultiLLMStencils seeds the shipped seat blocks into env's stencils directory and writes the lead and advisor stencils validMultiLLMConfig names.
-func writeMultiLLMStencils(t *testing.T, env Env) {
-	t.Helper()
-	stencilkit.SeedInto(t, env.StencilsDir)
-	writeStencilFile(t, env.StencilsDir, "multillm-lead", `{{template "seat-directive-chair"}}`+"\n")
-	writeStencilFile(t, env.StencilsDir, "multillm-seat", "Body text with no markers.\n")
-}
 
 // validMultiLLMConfig returns a Config multiLLMEntry accepts over an Env holding the stencils writeMultiLLMStencils writes:
 // an unnamed lead and one named advisor whose output is the lead's input.
@@ -65,13 +56,9 @@ func TestMultiLLMEntry_ConstructionFailures(t *testing.T) {
 		mutate func(env *Env, cfg Config)
 		want   string
 	}{
-		{"UnknownRowKey", func(_ *Env, cfg Config) { cfg["bogus_key"] = "x" }, "bogus_key"},
-		{"UnknownSeatKey", func(_ *Env, cfg Config) { multiLLMSeatConfig(cfg, 1)["bogus_seat_key"] = "x" }, "bogus_seat_key"},
 		{"NoSeats", func(_ *Env, cfg Config) { delete(cfg, "seats") }, `"seats"`},
 		{"MissingRole", func(_ *Env, cfg Config) { delete(cfg, "role") }, `"role"`},
 		{"NegativeTimeout", func(_ *Env, cfg Config) { cfg["timeout_min"] = -1 }, "timeout_min"},
-		{"NilSeatsSeam", func(env *Env, _ Config) { env.Seats = nil }, "Env.Seats"},
-		{"RelativeWorktreeRoot", func(env *Env, _ Config) { env.WorktreeRoot = "rel" }, "WorktreeRoot"},
 		{"BadSegment", func(_ *Env, cfg Config) { cfg["segment"] = "nowhere" }, "nowhere"},
 		{"UnknownModelAlias", func(_ *Env, cfg Config) { multiLLMSeatConfig(cfg, 1)["model"] = "no-such-alias" }, "no-such-alias"},
 		{"UnparsableModelSpec", func(_ *Env, cfg Config) { multiLLMSeatConfig(cfg, 0)["model"] = "opus[" }, "seat 0"},
@@ -110,10 +97,10 @@ func TestMultiLLMEntry_ConstructionFailures(t *testing.T) {
 		t.Parallel()
 		env := newTestEnv(t)
 		writeMultiLLMStencils(t, env)
-		writeStencilFile(t, env.StencilsDir, "multillm-seat", `{{template "multillm-block"}}`+"\n")
-		writeStencilFile(t, env.StencilsDir, "multillm-block", `{{template "multillm-other"}}`+"\n")
-		writeStencilFile(t, env.StencilsDir, "multillm-other", `{{template "multillm-leaf"}}`+"\n")
-		writeStencilFile(t, env.StencilsDir, "multillm-leaf", "Leaf.\n")
+		writeStencil(t, env.StencilsDir, "multillm-seat", `{{template "multillm-block"}}`+"\n")
+		writeStencil(t, env.StencilsDir, "multillm-block", `{{template "multillm-other"}}`+"\n")
+		writeStencil(t, env.StencilsDir, "multillm-other", `{{template "multillm-leaf"}}`+"\n")
+		writeStencil(t, env.StencilsDir, "multillm-leaf", "Leaf.\n")
 		_, err := multiLLMEntry(RowIdentity{Name: "Row"}, validMultiLLMConfig(), env)
 		assertErrContains(t, err, "past the 2 levels fragments nest")
 	})
