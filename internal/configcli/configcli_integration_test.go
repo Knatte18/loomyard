@@ -33,6 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/runprofile"
 	"github.com/Knatte18/loomyard/internal/tenting"
@@ -44,8 +45,10 @@ import (
 // A per-worktree module edit syncs into the pair's fabric worktree and leaves the code side unchanged.
 // A hub-wide module `--set` changes the hub file and commits it in the Bolt checkout.
 // It leaves the push to the board's pusher, and no per-worktree copy is written.
+// A config write from the prime re-renders the board's README only for a key the board's settings show.
 // Its steps run in order on one hub and pair, so the hub is built once.
-// It does not call t.Parallel: it changes FABRIC_SKIP_GIT and FABRIC_SKIP_PUSH, and t.Setenv panics under t.Parallel.
+// It does not call t.Parallel: it changes FABRIC_SKIP_GIT and FABRIC_SKIP_PUSH, and t.Setenv panics under t.Parallel;
+// one step also installs the process-global beam mode reader, which a nil reader replaces on that step's cleanup.
 func TestConfigOverRealHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	const slug = "config-hub-test"
@@ -694,8 +697,18 @@ func TestConfigOverRealHub(t *testing.T) {
 		appendPlanted("loom", "webster_max_bounces: 2\nmerge_max_bounces: 1\nalignment_pr_approve: true\nrework: true\nnewer_loom_key: 1\n")
 		appendPlanted("landing", "require_pr_to_base: []\nnewer_landing_key: 1\n")
 		appendPlanted("gate", "go_parallel: 8\n")
-		appendPlanted("profiles", "retired-keys:\n  tapestry:\n    loom: {webster_max_bounces: 3, merge_max_bounces: 1}\n")
 		profilesFile := configengine.ConfigFile(boardDir, "profiles")
+		// A profiles write checks every profile, so the retired one leaves with this step and a later write still loads.
+		profilesOriginal, err := os.ReadFile(profilesFile)
+		if err != nil {
+			t.Fatalf("read the board profiles.yaml: %v", err)
+		}
+		t.Cleanup(func() {
+			if err := os.WriteFile(profilesFile, profilesOriginal, 0o644); err != nil {
+				t.Errorf("restore the board profiles.yaml: %v", err)
+			}
+		})
+		appendPlanted("profiles", "retired-keys:\n  tapestry:\n    loom: {webster_max_bounces: 3, merge_max_bounces: 1}\n")
 		profilesBefore, err := os.ReadFile(profilesFile)
 		if err != nil {
 			t.Fatalf("read the board profiles.yaml: %v", err)
@@ -817,6 +830,66 @@ func TestConfigOverRealHub(t *testing.T) {
 		}
 		if !strings.Contains(string(arras), "max_bounces: 2") {
 			t.Errorf("hub arras.yaml = %q; want it to hold the moved plan.max_bounces", arras)
+		}
+	})
+
+	// The step leaves the rendered board files untracked in the Bolt checkout.
+	// With FABRIC_SKIP_GIT set, its default-layer writes stay uncommitted there too.
+	// It therefore runs after every step that wants that checkout clean.
+	t.Run("a config write from the prime re-renders the board only for a key the board shows", func(t *testing.T) {
+		boardengine.InstallBeamModeReader(hubgeom.BeamModes)
+		t.Cleanup(func() { boardengine.InstallBeamModeReader(nil) })
+		t.Setenv(agentname.StrandNameEnv, "")
+		t.Setenv("FABRIC_SKIP_GIT", "1")
+		t.Setenv("FABRIC_SKIP_PUSH", "1")
+		cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: fabriclayout.BoltDir(h.Location.HubPath)}, "board")
+		if err != nil {
+			t.Fatalf("boardengine.LoadConfig() = %v; want nil", err)
+		}
+		readme := filepath.Join(boardDir, cfg.Readme)
+		page := filepath.Join(filepath.Dir(readme), boardengine.AutonomyPageFile)
+		for _, tt := range []struct {
+			name       string
+			args       []string
+			wantRender bool
+			// wantPage is text the re-rendered autonomy page must hold; empty when the case checks no page.
+			wantPage string
+		}{
+			{name: "a shown key", args: []string{"desktop", "--layer", "machine", "--set", "window_placement=next"}, wantRender: true},
+			{name: "a key the board does not show", args: []string{"desktop", "--layer", "machine", "--set", "window_wait_ms=10"}},
+			{name: "the gate slots", args: []string{"gate", "--layer", "machine", "--set", "slots=3"}, wantRender: true},
+			{name: "an unset of a shown key", args: []string{"gate", "--layer", "machine", "--unset", "slots"}, wantRender: true},
+			{name: "a shown beam key", args: []string{"beam", "--layer", "local", "--set", "max_runs=2"}, wantRender: true},
+			{name: "the hub's max runs", args: []string{"beam", "--layer", "machine", "--set", "hub_max_runs=2"}, wantRender: true},
+			{name: "a beam key the board does not show", args: []string{"beam", "--layer", "local", "--set", "board_tidy_every=5"}},
+			{name: "a dotted key below a shown entry", args: []string{"profiles", "--layer", "default", "--set", "defaults.darn=solid"}, wantRender: true},
+			{name: "the default recipe", args: []string{"board", "--layer", "default", "--set", "default_recipe=darn"}, wantRender: true},
+			{
+				name:       "an autonomy override, which also renders the autonomy page",
+				args:       []string{"beam", "--set", "autonomy_cells.queue-move@halts=operator"},
+				wantRender: true,
+				wantPage:   "operator (set in ",
+			},
+		} {
+			for _, path := range []string{readme, page} {
+				if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+					t.Fatalf("remove %s: %v", path, err)
+				}
+			}
+			var out bytes.Buffer
+			if code := clihelp.ExecuteIn(Command(), h.Location.WorktreePath(), &out, tt.args); code != 0 {
+				t.Fatalf("lym config %v (%s) = %d; want 0; output: %s", tt.args, tt.name, code, out.String())
+			}
+			_, statErr := os.Stat(readme)
+			if rendered := statErr == nil; rendered != tt.wantRender {
+				t.Errorf("after lym config %v (%s), %s rendered = %v; want %v (stat: %v)", tt.args, tt.name, cfg.Readme, rendered, tt.wantRender, statErr)
+			}
+			if tt.wantPage == "" {
+				continue
+			}
+			if data, err := os.ReadFile(page); err != nil || !strings.Contains(string(data), tt.wantPage) {
+				t.Errorf("after lym config %v (%s), %s = %q (read error %v); want it to hold %q", tt.args, tt.name, boardengine.AutonomyPageFile, data, err, tt.wantPage)
+			}
 		}
 	})
 
