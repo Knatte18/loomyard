@@ -9,7 +9,6 @@ import (
 	"bytes"
 	"context"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
@@ -19,89 +18,98 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestCardDependents_UnlistableModuleKeepsTheCardsPackagesAndSaysSo(t *testing.T) {
+func TestCardPackageReach(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	module := planparser.ModulePackages{Dir: ".", Packages: []string{"./lib"}}
-	root := t.TempDir()
-	plankit.WriteTree(t, root, map[string]string{"lib/lib.go": "package lib\n"})
-	var stderr bytes.Buffer
-
-	if got, want := cardDependents(context.Background(), root, module, &stderr), []string{"./lib"}; !slices.Equal(got, want) {
-		t.Errorf("cardDependents() = %q; want %q", got, want)
+	// guardsOf returns the guard tests scanGuards reads for sc at root.
+	guardsOf := func(sc scope) func(*testing.T, string, *bytes.Buffer) any {
+		return func(t *testing.T, root string, _ *bytes.Buffer) any {
+			t.Helper()
+			got, err := scanGuards(sc, root)
+			if err != nil {
+				t.Fatalf("scanGuards() error = %v", err)
+			}
+			return got.guards
+		}
 	}
-	want := "gate test: the card scope holds the cards' packages alone: cannot list the packages that depend on them in .: "
-	if got := stderr.String(); !strings.HasPrefix(got, want) {
-		t.Errorf("cardDependents() stderr = %q; want it to open with %q", got, want)
+
+	tests := []struct {
+		name   string
+		module map[string]string
+		// call reads the module at root and returns what it read.
+		call func(t *testing.T, root string, stderr *bytes.Buffer) any
+		want any
+		// wantStderr is the whole of stderr, unless wantStderrPrefix is set.
+		wantStderr, wantStderrPrefix string
+	}{
+		{
+			name:   "cardDependents keeps the cards' packages of an unlistable module and says so",
+			module: map[string]string{"lib/lib.go": "package lib\n"},
+			call: func(_ *testing.T, root string, stderr *bytes.Buffer) any {
+				return cardDependents(context.Background(), root, planparser.ModulePackages{Dir: ".", Packages: []string{"./lib"}}, stderr)
+			},
+			want:             []string{"./lib"},
+			wantStderrPrefix: "gate test: the card scope holds the cards' packages alone: cannot list the packages that depend on them in .: ",
+		},
+		{
+			name: "importersOf names the packages whose build or tests import the change",
+			module: map[string]string{
+				"go.mod":              "module example.com/m\n\ngo 1.22\n\nrequire example.com/n v0.0.0\n\nreplace example.com/n => ./nested\n",
+				"nested/go.mod":       "module example.com/n\n\ngo 1.22\n",
+				"nested/dep/dep.go":   "package dep\n\nconst X = 1\n",
+				"usesdep/usesdep.go":  "package usesdep\n\nimport \"example.com/n/dep\"\n\nvar Y = dep.X\n",
+				"lib/lib.go":          "package lib\n\nconst X = 1\n",
+				"user/user.go":        "package user\n\nimport \"example.com/m/lib\"\n\nvar Y = lib.X\n",
+				"other/other.go":      "package other\n",
+				"other/other_test.go": "package other\n\nimport (\n\t\"testing\"\n\n\t\"example.com/m/lib\"\n)\n\nfunc TestX(t *testing.T) { _ = lib.X }\n",
+				"alone/alone.go":      "package alone\n",
+			},
+			call: func(_ *testing.T, root string, stderr *bytes.Buffer) any {
+				own := []moduleTargets{{dir: ".", targets: []string{"./lib"}}, {dir: "nested", targets: []string{"./dep"}}}
+				return importersOf(context.Background(), root, own, stderr)
+			},
+			want:       []moduleTargets{{dir: ".", targets: []string{"./other", "./user", "./usesdep"}}},
+			wantStderr: "gate test: go vet compiles other, user, usesdep, whose build or tests import the change's packages, with their tests\n",
+		},
+		{
+			name: "scanGuards keeps the watched guard tests of a whole scope whose changes leave them alone",
+			module: map[string]string{
+				"go.mod":      "module example.com/m\n\ngo 1.22\n",
+				"w/w_test.go": "package w\n\nimport \"testing\"\n\n//lym:guard\n//lym:watch *_linux.go\nfunc TestWatchedGuard(t *testing.T) {}\n",
+			},
+			call: guardsOf(scope{form: scopeComputed, whole: true, guardDir: ".", changed: []string{"README.md"}, changesRead: true}),
+			want: map[int]map[string][]string{0: {"w": {"TestWatchedGuard"}}},
+		},
+		{
+			name: "scanGuards runs the recording tests beside the guard tests",
+			module: map[string]string{
+				"go.mod":      "module example.com/m\n\ngo 1.22\n",
+				"a/a_test.go": "package a\n\nimport \"testing\"\n\n//lym:guard\nfunc TestGuard(t *testing.T) {}\n",
+				"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestReplay(t *testing.T) {}\n",
+			},
+			call: guardsOf(scope{form: scopeTargets, guardDir: ".", recordings: map[string][]gatecore.GuardTest{"b": {{Name: "TestReplay", Tier: 0}}}}),
+			want: map[int]map[string][]string{0: {"a": {"TestGuard"}, "b": {"TestReplay"}}},
+		},
 	}
-}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			plankit.WriteTree(t, root, tt.module)
+			var stderr bytes.Buffer
 
-func TestImportersOf_NamesThePackagesWhoseBuildOrTestsImportTheChange(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	root := t.TempDir()
-	plankit.WriteTree(t, root, map[string]string{
-		"go.mod":              "module example.com/m\n\ngo 1.22\n\nrequire example.com/n v0.0.0\n\nreplace example.com/n => ./nested\n",
-		"nested/go.mod":       "module example.com/n\n\ngo 1.22\n",
-		"nested/dep/dep.go":   "package dep\n\nconst X = 1\n",
-		"usesdep/usesdep.go":  "package usesdep\n\nimport \"example.com/n/dep\"\n\nvar Y = dep.X\n",
-		"lib/lib.go":          "package lib\n\nconst X = 1\n",
-		"user/user.go":        "package user\n\nimport \"example.com/m/lib\"\n\nvar Y = lib.X\n",
-		"other/other.go":      "package other\n",
-		"other/other_test.go": "package other\n\nimport (\n\t\"testing\"\n\n\t\"example.com/m/lib\"\n)\n\nfunc TestX(t *testing.T) { _ = lib.X }\n",
-		"alone/alone.go":      "package alone\n",
-	})
-	var stderr bytes.Buffer
-
-	own := []moduleTargets{{dir: ".", targets: []string{"./lib"}}, {dir: "nested", targets: []string{"./dep"}}}
-	got := importersOf(context.Background(), root, own, &stderr)
-	if want := []moduleTargets{{dir: ".", targets: []string{"./other", "./user", "./usesdep"}}}; !reflect.DeepEqual(got, want) {
-		t.Errorf("importersOf() = %+v; want %+v", got, want)
-	}
-	if got, want := stderr.String(), "gate test: go vet compiles other, user, usesdep, whose build or tests import the change's packages, with their tests\n"; got != want {
-		t.Errorf("importersOf() stderr = %q; want %q", got, want)
-	}
-}
-
-func TestScanGuards_AWholeScopeKeepsTheWatchedGuardTestsItsChangesLeaveAlone(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	root := t.TempDir()
-	plankit.WriteTree(t, root, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.22\n",
-		"w/w_test.go": "package w\n\nimport \"testing\"\n\n//lym:guard\n//lym:watch *_linux.go\nfunc TestWatchedGuard(t *testing.T) {}\n",
-	})
-	sc := scope{form: scopeComputed, whole: true, guardDir: ".", changed: []string{"README.md"}, changesRead: true}
-
-	got, err := scanGuards(sc, root)
-	if err != nil {
-		t.Fatalf("scanGuards() error = %v", err)
-	}
-	if want := map[int]map[string][]string{0: {"w": {"TestWatchedGuard"}}}; !reflect.DeepEqual(got.guards, want) {
-		t.Errorf("scanGuards() guards = %v; want %v", got.guards, want)
-	}
-}
-
-func TestScanGuards_RunsTheRecordingTestsBesideTheGuardTests(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	root := t.TempDir()
-	plankit.WriteTree(t, root, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.22\n",
-		"a/a_test.go": "package a\n\nimport \"testing\"\n\n//lym:guard\nfunc TestGuard(t *testing.T) {}\n",
-		"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestReplay(t *testing.T) {}\n",
-	})
-	sc := scope{form: scopeTargets, guardDir: ".", recordings: map[string][]gatecore.GuardTest{"b": {{Name: "TestReplay", Tier: 0}}}}
-
-	got, err := scanGuards(sc, root)
-	if err != nil {
-		t.Fatalf("scanGuards() error = %v", err)
-	}
-	if want := map[int]map[string][]string{0: {"a": {"TestGuard"}, "b": {"TestReplay"}}}; !reflect.DeepEqual(got.guards, want) {
-		t.Errorf("scanGuards() guards = %v; want %v", got.guards, want)
+			if got := tt.call(t, root, &stderr); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("read = %+v; want %+v", got, tt.want)
+			}
+			switch {
+			case tt.wantStderrPrefix != "":
+				if !strings.HasPrefix(stderr.String(), tt.wantStderrPrefix) {
+					t.Errorf("stderr = %q; want it to open with %q", stderr.String(), tt.wantStderrPrefix)
+				}
+			case stderr.String() != tt.wantStderr:
+				t.Errorf("stderr = %q; want %q", stderr.String(), tt.wantStderr)
+			}
+		})
 	}
 }

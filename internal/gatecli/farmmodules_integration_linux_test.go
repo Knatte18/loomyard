@@ -4,18 +4,14 @@
 package gatecli
 
 import (
-	"archive/zip"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-
-	"golang.org/x/mod/sumdb/dirhash"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -24,63 +20,6 @@ import (
 
 // proxyVersion is the one version of each module the test's proxy serves.
 const proxyVersion = "v1.0.0"
-
-// writeProxyModule lays out the module at path, whose one package returns value, in the module proxy directory proxy.
-// It returns the module's two go.sum lines.
-func writeProxyModule(t *testing.T, proxy, path, value string) string {
-	t.Helper()
-	dir := filepath.Join(proxy, filepath.FromSlash(path), "@v")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	name := filepath.Base(path)
-	goMod := "module " + path + "\n\ngo 1.24\n"
-	files := map[string]string{
-		"go.mod":     goMod,
-		name + ".go": "package " + name + "\n\nfunc Value() string { return \"" + value + "\" }\n",
-	}
-	archivePath := filepath.Join(dir, proxyVersion+".zip")
-	archiveFile, err := os.Create(archivePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	archive := zip.NewWriter(archiveFile)
-	for file, content := range files {
-		entry, err := archive.Create(path + "@" + proxyVersion + "/" + file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := io.WriteString(entry, content); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := archive.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := archiveFile.Close(); err != nil {
-		t.Fatal(err)
-	}
-	for file, content := range map[string]string{
-		"list":                 proxyVersion + "\n",
-		proxyVersion + ".info": `{"Version":"` + proxyVersion + `","Time":"2026-01-01T00:00:00Z"}`,
-		proxyVersion + ".mod":  goMod,
-	} {
-		if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	zipHash, err := dirhash.HashZip(archivePath, dirhash.Hash1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	modHash, err := dirhash.Hash1([]string{"go.mod"}, func(string) (io.ReadCloser, error) {
-		return io.NopCloser(strings.NewReader(goMod)), nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return path + " " + proxyVersion + " " + zipHash + "\n" + path + " " + proxyVersion + "/go.mod " + modHash + "\n"
-}
 
 // moduleCacheDir returns a new module cache directory, removed with the test once its read-only modules are opened.
 func moduleCacheDir(t *testing.T) string {

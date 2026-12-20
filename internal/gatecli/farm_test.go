@@ -223,106 +223,207 @@ func TestFarmStatusNamesTheHoldOfTheFarmsQueue(t *testing.T) {
 }
 
 // A listener's record is read as the listener wrote it, at a clock the row sets, with a start stamp where a row says so.
-func TestListenerLeaserFarm_ACallThatAsksForTheFarmAwaitsAnExpectedDial(t *testing.T) {
+// A row sets the fields of the one call it makes.
+func TestListener(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	const (
+		callFarm   = "listenerLeaser.Farm"
+		callReread = "rereadListenerConfig"
+		callDrain  = "listenerDrainCause"
+	)
+	const bound = "0.0.0.0:7"
+	last := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true, Listen: bound}}
+	template := gateslot.FarmConfig{
+		Enabled: false, Listen: "", Transport: gateslot.FarmTransportDirect, Packages: []string{"gcc", "git", "tmux", "jq"}, Toolchains: []string{}, TierParallel: map[string]map[string]int{}, Peers: []string{},
+	}
+	paired := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true, Listen: bound, SSH: "ssh://lymfarm@farm.lan:2222", Transport: gateslot.FarmTransportDirect}}
+	disabled, moved := paired, paired
+	disabled.Farm.Enabled = false
+	moved.Farm.Listen = "0.0.0.0:8"
+	current := farmwire.Toolchain{Language: "python", Version: "3.12.7+uv0.13.9"}
+	unread := farmwire.Toolchain{}
+	dialing := farmcore.PeerLink{Peer: "farm-a"}
+	overSSH := farmcore.PeerLink{Peer: "farm-a", Destination: "ssh://lymfarm@farm.lan:2222"}
+
 	tests := []struct {
-		name        string
-		asksForFarm bool
-		// chosen says the leaser asks the hub's chosen peer, whose server a gate call starts over SSH.
+		name string
+		call string
+
+		// noListener starts no listener, draining marks its record draining, and connected is the farm its record holds.
+		noListener, draining bool
+		connected            *farmlisten.Farm
+		asksForFarm          bool
+		// chosen says the leaser asks the hub's chosen peer, whose server a gate call starts over SSH, and peer names that peer.
 		chosen bool
+		peer   string
 		// readAfter is how long after the listener started the reading is taken.
 		readAfter time.Duration
 		// startAgo is how long before the reading a gate call started the farm's server over SSH; 0 means none did.
 		startAgo time.Duration
-		// want is what the error holds, and wantExpected says it wraps errFarmExpected.
-		want         string
-		wantExpected bool
+		// wantErr is what the error holds.
+		// wantPending says it wraps errListenerPending, and otherwise wantExpected says it wraps errFarmExpected.
+		wantErr                   []string
+		wantExpected, wantPending bool
+
+		// hubFile is the hub layer's file, and machineFile the machine layer's; an empty machineFile leaves it absent.
+		hubFile, machineFile string
+		wantFarm             gateslot.FarmConfig
+
+		replaced bool
+		cfg      gateslot.Config
+		digest   string
+		// provisioned is the toolchain the listener read as it started; one of no language was not read.
+		provisioned farmwire.Toolchain
+		// anchor is the toolchain the anchor worktree resolves to now; one of no language is not read yet.
+		anchor            farmwire.Toolchain
+		links, boundLinks []farmcore.PeerLink
+		// wantCause is what the drain cause names; empty means no drain.
+		wantCause string
 	}{
-		{"AFreshListenerAwaitsItsFirstDialOfAnyPeer", true, false, 0, 0, "the farm listener started at", true},
-		{"ACallThatDoesNotAskForTheFarmFindsNoFarm", false, true, 0, time.Second, "no farm is connected", false},
-		{"ARecentStartOverSSHIsAwaitedByTheChosenPeer", true, true, farmlisten.FirstDialGrace, time.Second, "a start of the farm's server over SSH began at", true},
-		{"ARecentStartOverSSHIsNotAwaitedByAPeerItNeverStarted", true, false, farmlisten.FirstDialGrace, time.Second, "no farm is connected", false},
-		{"AStartARetryAgoIsNotAwaited", true, true, farmlisten.FirstDialGrace, farmcore.StartRetry, "no farm is connected", false},
+		{name: "AFreshListenerAwaitsItsFirstDialOfAnyPeer", call: callFarm, asksForFarm: true,
+			wantErr: []string{"the farm listener started at"}, wantExpected: true},
+		{name: "ACallThatDoesNotAskForTheFarmFindsNoFarm", call: callFarm, chosen: true, startAgo: time.Second,
+			wantErr: []string{"no farm is connected"}},
+		{name: "ARecentStartOverSSHIsAwaitedByTheChosenPeer", call: callFarm, asksForFarm: true, chosen: true,
+			readAfter: farmlisten.FirstDialGrace, startAgo: time.Second,
+			wantErr: []string{"a start of the farm's server over SSH began at"}, wantExpected: true},
+		{name: "ARecentStartOverSSHIsNotAwaitedByAPeerItNeverStarted", call: callFarm, asksForFarm: true,
+			readAfter: farmlisten.FirstDialGrace, startAgo: time.Second, wantErr: []string{"no farm is connected"}},
+		{name: "AStartARetryAgoIsNotAwaited", call: callFarm, asksForFarm: true, chosen: true,
+			readAfter: farmlisten.FirstDialGrace, startAgo: farmcore.StartRetry, wantErr: []string{"no farm is connected"}},
+		{name: "AListenerThatDrains", call: callFarm, draining: true, wantPending: true},
+		{name: "NoListenerAtAll", call: callFarm, noListener: true, wantPending: true},
+		{name: "AFarmOfAnotherPeerThanTheChosenOneIsRefused", call: callFarm, peer: "farm-b",
+			connected: &farmlisten.Farm{Machine: "farm-one", Peer: "farm-a", Slots: 2},
+			wantErr:   []string{`started as peer "farm-a", and the run asks the peer farm-b`}},
+		{name: "AFarmThatNamesNoPeerIsRefusedNamingTheStart", call: callFarm, peer: "farm-b",
+			connected: &farmlisten.Farm{Machine: "farm-one", Slots: 2},
+			wantErr:   []string{"names no peer", "lym gate farm start"}},
+
+		{name: "AReadableFileIsRead", call: callReread, hubFile: gateslot.ConfigTemplate(), wantFarm: template},
+		{name: "AnEmptyFileKeepsTheLast", call: callReread, wantFarm: last.Farm},
+		{name: "AWhitespaceFileKeepsTheLast", call: callReread, hubFile: "\n  \n", wantFarm: last.Farm},
+		{name: "AnUnparseableFileKeepsTheLast", call: callReread, hubFile: "farm: [\n", wantFarm: last.Farm},
+		{name: "AnEmptyMachineFileKeepsTheLast", call: callReread, hubFile: gateslot.ConfigTemplate(), machineFile: "\n", wantFarm: last.Farm},
+		{name: "ACommentOnlyMachineFileIsRead", call: callReread, hubFile: gateslot.ConfigTemplate(), machineFile: "# no key\n", wantFarm: template},
+
+		{name: "AReplacedBinary", call: callDrain, replaced: true, cfg: paired, digest: "a", provisioned: current, anchor: unread,
+			wantCause: "binary was replaced"},
+		{name: "TheFarmTurnedOff", call: callDrain, cfg: disabled, digest: "a", provisioned: current, anchor: unread,
+			wantCause: "gate.farm.enabled"},
+		{name: "AnotherListenAddress", call: callDrain, cfg: moved, digest: "a", provisioned: current, anchor: unread,
+			wantCause: "gate.farm.listen"},
+		{name: "AnotherToken", call: callDrain, cfg: paired, digest: "b", provisioned: current, anchor: unread,
+			wantCause: filepath.Join(".lym", "farm", "token")},
+		{name: "ARebuiltAnchorToolchain", call: callDrain, cfg: paired, digest: "a", provisioned: current,
+			anchor:    farmwire.Toolchain{Language: "python", Version: "3.13.1+uv0.13.9"},
+			wantCause: `resolves its python toolchain to 3.13.1+uv0.13.9, not to the "3.12.7+uv0.13.9" the listener provisions`},
+		{name: "TheProvisionedAnchorToolchain", call: callDrain, cfg: paired, digest: "a", provisioned: current, anchor: current},
+		{name: "NothingChanged", call: callDrain, cfg: paired, digest: "a", provisioned: current, anchor: unread},
+		{name: "AnAnchorToolchainTheListenerDidNotReadAtStart", call: callDrain, cfg: paired, digest: "a", provisioned: unread, anchor: current,
+			wantCause: "the hub's anchor worktree now resolves its python toolchain to 3.12.7+uv0.13.9, which the listener did not read as it started"},
+		{name: "AnotherLivePeer", call: callDrain, cfg: paired, digest: "a", provisioned: current, anchor: unread,
+			links: []farmcore.PeerLink{{Peer: "farm-b"}}, boundLinks: []farmcore.PeerLink{dialing}, wantCause: "live peers are now farm-b"},
+		{name: "AFurtherLivePeer", call: callDrain, cfg: paired, digest: "a", provisioned: current, anchor: unread,
+			links: []farmcore.PeerLink{dialing, {Peer: "farm-b"}}, boundLinks: []farmcore.PeerLink{dialing}, wantCause: "live peers are now farm-a, farm-b"},
+		{name: "AnotherSSHSession", call: callDrain, cfg: paired, digest: "a", provisioned: current, anchor: unread,
+			links: []farmcore.PeerLink{overSSH}, boundLinks: []farmcore.PeerLink{dialing}, wantCause: "another SSH session"},
+		{name: "NoLivePeerNow", call: callDrain, cfg: paired, digest: "a", provisioned: current, anchor: unread,
+			boundLinks: []farmcore.PeerLink{dialing}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			dir, err := lymtemp.MkdirTemp("h")
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() {
-				if err := os.RemoveAll(dir); err != nil {
-					t.Errorf("remove the hub directory: %v", err)
-				}
-			})
-			location := &lymcwd.Location{HubPath: filepath.Join(dir, "h")}
-			paths := farmPaths(location)
-			farmkit.StartOnFreePort(t, paths)
-			readAt := time.Now().Add(tt.readAfter)
-			if tt.startAgo != 0 {
-				stamp := farmStartStamp(paths)
-				if err := os.WriteFile(stamp, nil, 0o600); err != nil {
+			switch tt.call {
+			case callFarm:
+				dir, err := lymtemp.MkdirTemp("h")
+				if err != nil {
 					t.Fatal(err)
 				}
-				at := readAt.Add(-tt.startAgo)
-				if err := os.Chtimes(stamp, at, at); err != nil {
+				t.Cleanup(func() {
+					if err := os.RemoveAll(dir); err != nil {
+						t.Errorf("remove the hub directory: %v", err)
+					}
+				})
+				location := &lymcwd.Location{HubPath: filepath.Join(dir, "h")}
+				paths := farmPaths(location)
+				if !tt.noListener {
+					farmkit.StartOnFreePort(t, paths)
+				}
+				if tt.draining || tt.connected != nil {
+					record, found, err := farmlisten.ReadState(paths)
+					if err != nil || !found {
+						t.Fatalf("ReadState() = %v, %v; want the listener's record", found, err)
+					}
+					if tt.draining {
+						record.Draining, record.DrainCause = true, "the live peers changed"
+					}
+					// The listener rewrites its record only when a farm connects or its queue changes, which no farm does here.
+					if tt.connected != nil {
+						record.Farms = []farmlisten.Farm{*tt.connected}
+					}
+					if err := state.WriteJSON(paths.State, paths.State+".lock", record); err != nil {
+						t.Fatal(err)
+					}
+				}
+				readAt := time.Now().Add(tt.readAfter)
+				if tt.startAgo != 0 {
+					stamp := farmStartStamp(paths)
+					if err := os.WriteFile(stamp, nil, 0o600); err != nil {
+						t.Fatal(err)
+					}
+					at := readAt.Add(-tt.startAgo)
+					if err := os.Chtimes(stamp, at, at); err != nil {
+						t.Fatal(err)
+					}
+				}
+
+				leaser := listenerLeaser{location: location, asksForFarm: tt.asksForFarm, chosen: tt.chosen, peer: tt.peer,
+					now: func() time.Time { return readAt }}
+				_, err = leaser.Farm()
+
+				if err == nil {
+					t.Fatal("Farm() error = nil; want one")
+				}
+				for _, want := range tt.wantErr {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("Farm() error = %v; want it to hold %q", err, want)
+					}
+				}
+				if tt.wantPending && !errors.Is(err, errListenerPending) {
+					t.Errorf("Farm() error = %v; want one wrapping errListenerPending", err)
+				}
+				if !tt.wantPending && errors.Is(err, errFarmExpected) != tt.wantExpected {
+					t.Errorf("Farm() error = %v; want it to wrap errFarmExpected: %v", err, tt.wantExpected)
+				}
+			case callReread:
+				dirs := configengine.Dirs{Anchor: t.TempDir(), Board: t.TempDir()}
+				hubFile := configengine.ConfigFile(dirs.Board, configModule)
+				if err := os.MkdirAll(filepath.Dir(hubFile), 0o755); err != nil {
 					t.Fatal(err)
 				}
-			}
-
-			leaser := listenerLeaser{location: location, asksForFarm: tt.asksForFarm, chosen: tt.chosen, now: func() time.Time { return readAt }}
-			_, err = leaser.Farm()
-
-			if err == nil || !strings.Contains(err.Error(), tt.want) || errors.Is(err, errFarmExpected) != tt.wantExpected {
-				t.Errorf("Farm() error = %v; want one holding %q that wraps errFarmExpected: %v", err, tt.want, tt.wantExpected)
-			}
-		})
-	}
-}
-
-func TestListenerLeaserFarm_ADrainingOrAbsentListenerIsPending(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name string
-		// draining starts a listener and marks its record draining; otherwise no listener runs.
-		draining bool
-	}{
-		{"AListenerThatDrains", true},
-		{"NoListenerAtAll", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			dir, err := lymtemp.MkdirTemp("h")
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() {
-				if err := os.RemoveAll(dir); err != nil {
-					t.Errorf("remove the hub directory: %v", err)
-				}
-			})
-			location := &lymcwd.Location{HubPath: filepath.Join(dir, "h")}
-			paths := farmPaths(location)
-			if tt.draining {
-				farmkit.StartOnFreePort(t, paths)
-				record, found, err := farmlisten.ReadState(paths)
-				if err != nil || !found {
-					t.Fatalf("ReadState() = %v, %v; want the listener's record", found, err)
-				}
-				record.Draining, record.DrainCause = true, "the live peers changed"
-				if err := state.WriteJSON(paths.State, paths.State+".lock", record); err != nil {
+				if err := os.WriteFile(hubFile, []byte(tt.hubFile), 0o644); err != nil {
 					t.Fatal(err)
 				}
-			}
+				if tt.machineFile != "" {
+					machineFile := configengine.MachineFile(dirs.Board, configModule)
+					if err := os.MkdirAll(filepath.Dir(machineFile), 0o755); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(machineFile, []byte(tt.machineFile), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
 
-			_, err = listenerLeaser{location: location, now: time.Now}.Farm()
-
-			if !errors.Is(err, errListenerPending) {
-				t.Errorf("Farm() error = %v; want one wrapping errListenerPending", err)
+				if got := rereadListenerConfig(dirs, last).Farm; !reflect.DeepEqual(got, tt.wantFarm) {
+					t.Errorf("rereadListenerConfig().Farm = %+v; want %+v", got, tt.wantFarm)
+				}
+			case callDrain:
+				drains, cause := listenerDrainCause(tt.replaced, tt.cfg, bound, tt.boundLinks, tt.links, "a", tt.digest, tt.provisioned, tt.anchor)
+				if drains != (tt.wantCause != "") || !strings.Contains(cause, tt.wantCause) || (tt.wantCause == "" && cause != "") {
+					t.Errorf("listenerDrainCause() = %v, %q; want a cause naming %q", drains, cause, tt.wantCause)
+				}
 			}
 		})
 	}
@@ -402,122 +503,6 @@ func TestFarmStatusOfARecord(t *testing.T) {
 				holders[0]["host"] != "farm-one" || holders[0]["worktree"] != "/hub/prime" || holders[0]["tier"] != "tier0" ||
 				holders[0]["expected_seconds"] != 100 || holders[0]["started"] != at.Format(time.RFC3339) {
 				t.Errorf("farmStatusOf() = %v; want its slots, the one holder on farm-one and %d queued", got, tt.wantQueue)
-			}
-		})
-	}
-}
-
-func TestRereadListenerConfig(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	last := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true, Listen: "0.0.0.0:7"}}
-	template := gateslot.FarmConfig{
-		Enabled: false, Listen: "", Transport: gateslot.FarmTransportDirect, Packages: []string{"gcc", "git", "tmux", "jq"}, Toolchains: []string{}, TierParallel: map[string]map[string]int{}, Peers: []string{},
-	}
-	tests := []struct {
-		name    string
-		hubFile string
-		// machineFile is the machine layer's file; empty leaves it absent.
-		machineFile string
-		want        gateslot.FarmConfig
-	}{
-		{"AReadableFileIsRead", gateslot.ConfigTemplate(), "", template},
-		{"AnEmptyFileKeepsTheLast", "", "", last.Farm},
-		{"AWhitespaceFileKeepsTheLast", "\n  \n", "", last.Farm},
-		{"AnUnparseableFileKeepsTheLast", "farm: [\n", "", last.Farm},
-		{"AnEmptyMachineFileKeepsTheLast", gateslot.ConfigTemplate(), "\n", last.Farm},
-		{"ACommentOnlyMachineFileIsRead", gateslot.ConfigTemplate(), "# no key\n", template},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			dirs := configengine.Dirs{Anchor: t.TempDir(), Board: t.TempDir()}
-			hubFile := configengine.ConfigFile(dirs.Board, configModule)
-			if err := os.MkdirAll(filepath.Dir(hubFile), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(hubFile, []byte(tt.hubFile), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			if tt.machineFile != "" {
-				machineFile := configengine.MachineFile(dirs.Board, configModule)
-				if err := os.MkdirAll(filepath.Dir(machineFile), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(machineFile, []byte(tt.machineFile), 0o644); err != nil {
-					t.Fatal(err)
-				}
-			}
-
-			if got := rereadListenerConfig(dirs, last).Farm; !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("rereadListenerConfig().Farm = %+v; want %+v", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestListenerDrainCause(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	const bound = "0.0.0.0:7"
-	paired := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true, Listen: bound, SSH: "ssh://lymfarm@farm.lan:2222", Transport: gateslot.FarmTransportDirect}}
-	disabled, moved := paired, paired
-	disabled.Farm.Enabled = false
-	moved.Farm.Listen = "0.0.0.0:8"
-	current := farmwire.Toolchain{Language: "python", Version: "3.12.7+uv0.13.9"}
-	unread := farmwire.Toolchain{}
-	tests := []struct {
-		name     string
-		replaced bool
-		cfg      gateslot.Config
-		digest   string
-		// provisioned is the toolchain the listener read as it started; one of no language was not read.
-		provisioned farmwire.Toolchain
-		// anchor is the toolchain the anchor worktree resolves to now; one of no language is not read yet.
-		anchor farmwire.Toolchain
-		// want is what the cause names; empty means no drain.
-		want string
-	}{
-		{"AReplacedBinary", true, paired, "a", current, unread, "binary was replaced"},
-		{"TheFarmTurnedOff", false, disabled, "a", current, unread, "gate.farm.enabled"},
-		{"AnotherListenAddress", false, moved, "a", current, unread, "gate.farm.listen"},
-		{"AnotherToken", false, paired, "b", current, unread, filepath.Join(".lym", "farm", "token")},
-		{"ARebuiltAnchorToolchain", false, paired, "a", current, farmwire.Toolchain{Language: "python", Version: "3.13.1+uv0.13.9"},
-			`resolves its python toolchain to 3.13.1+uv0.13.9, not to the "3.12.7+uv0.13.9" the listener provisions`},
-		{"TheProvisionedAnchorToolchain", false, paired, "a", current, current, ""},
-		{"NothingChanged", false, paired, "a", current, unread, ""},
-		{"AnAnchorToolchainTheListenerDidNotReadAtStart", false, paired, "a", unread, current,
-			"the hub's anchor worktree now resolves its python toolchain to 3.12.7+uv0.13.9, which the listener did not read as it started"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			drains, cause := listenerDrainCause(tt.replaced, tt.cfg, bound, nil, nil, "a", tt.digest, tt.provisioned, tt.anchor)
-			if drains != (tt.want != "") || !strings.Contains(cause, tt.want) || (tt.want == "" && cause != "") {
-				t.Errorf("listenerDrainCause() = %v, %q; want a cause naming %q", drains, cause, tt.want)
-			}
-		})
-	}
-	dialing := farmcore.PeerLink{Peer: "farm-a"}
-	overSSH := farmcore.PeerLink{Peer: "farm-a", Destination: "ssh://lymfarm@farm.lan:2222"}
-	linkTests := []struct {
-		name       string
-		links      []farmcore.PeerLink
-		boundLinks []farmcore.PeerLink
-		// want is what the cause names; empty means no drain.
-		want string
-	}{
-		{"AnotherLivePeer", []farmcore.PeerLink{{Peer: "farm-b"}}, []farmcore.PeerLink{dialing}, "live peers are now farm-b"},
-		{"AFurtherLivePeer", []farmcore.PeerLink{dialing, {Peer: "farm-b"}}, []farmcore.PeerLink{dialing}, "live peers are now farm-a, farm-b"},
-		{"AnotherSSHSession", []farmcore.PeerLink{overSSH}, []farmcore.PeerLink{dialing}, "another SSH session"},
-		{"NoLivePeerNow", nil, []farmcore.PeerLink{dialing}, ""},
-	}
-	for _, tt := range linkTests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			drains, cause := listenerDrainCause(false, paired, bound, tt.boundLinks, tt.links, "a", "a", current, unread)
-			if drains != (tt.want != "") || !strings.Contains(cause, tt.want) || (tt.want == "" && cause != "") {
-				t.Errorf("listenerDrainCause() = %v, %q; want a cause naming %q", drains, cause, tt.want)
 			}
 		})
 	}
@@ -677,7 +662,7 @@ func writeSenderRecord(t *testing.T, stateHome string, peers ...peerengine.Peer)
 	farmkit.WriteSenderRecord(t, filepath.Join(stateHome, "lym"), peers...)
 }
 
-func TestListenerLeaserFarm_AConnectedFarmThatTakesNoRunIsRefused(t *testing.T) {
+func TestAConnectedFarmThatTakesNoRun(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	dir, err := lymtemp.MkdirTemp("h")
@@ -696,35 +681,16 @@ func TestListenerLeaserFarm_AConnectedFarmThatTakesNoRunIsRefused(t *testing.T) 
 	if err != nil || !found {
 		t.Fatalf("ReadState() = %v, %v; want the listener's record", found, err)
 	}
+
 	// The listener rewrites its record only when a farm connects or its queue changes, which no farm does here.
-	record.Farms = []farmlisten.Farm{{Machine: "farm-one", Peer: "farm-a", Slots: 2}}
-	if err := state.WriteJSON(paths.State, paths.State+".lock", record); err != nil {
-		t.Fatal(err)
-	}
-
-	_, err = listenerLeaser{location: location, peer: "farm-b", now: time.Now}.Farm()
-
-	if err == nil || !strings.Contains(err.Error(), `started as peer "farm-a", and the run asks the peer farm-b`) {
-		t.Errorf("Farm() error = %v; want one naming the connected peer and the chosen one", err)
-	}
-
-	record.Farms[0].Peer = ""
-	if err := state.WriteJSON(paths.State, paths.State+".lock", record); err != nil {
-		t.Fatal(err)
-	}
-	_, err = listenerLeaser{location: location, peer: "farm-b", now: time.Now}.Farm()
-	if err == nil || !strings.Contains(err.Error(), "names no peer") || !strings.Contains(err.Error(), "lym gate farm start") {
-		t.Errorf("Farm() error of a farm that names no peer = %v; want it refused naming the start", err)
-	}
-
 	// A farm-first run waits out a cause set lately on an old connection, and an update's cause for longer than any other.
 	e := &execution{placeOn: beamsetting.GateHostFarmFirst}
 	for _, down := range []struct {
 		age      time.Duration
 		updating bool
 	}{{0, false}, {2 * farmlisten.RedialGrace, true}} {
-		record.Farms[0] = farmlisten.Farm{Machine: "farm-one", Peer: "farm-b", Slots: 2, Since: time.Now().Add(-time.Hour),
-			Down: "the farm takes a release", DownSince: time.Now().Add(-down.age), Updating: down.updating}
+		record.Farms = []farmlisten.Farm{{Machine: "farm-one", Peer: "farm-b", Slots: 2, Since: time.Now().Add(-time.Hour),
+			Down: "the farm takes a release", DownSince: time.Now().Add(-down.age), Updating: down.updating}}
 		if err := state.WriteJSON(paths.State, paths.State+".lock", record); err != nil {
 			t.Fatal(err)
 		}

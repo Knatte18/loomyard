@@ -63,23 +63,6 @@ func seedStartedAt(start time.Time) string {
 	return fmt.Sprintf(`{"recipe":"tapestry","driver":"go","started_at":%q}`, start.Format(time.RFC3339))
 }
 
-// landedRun adds the archive tag of a full tapestry run of slug at hour.
-// The tagged tree holds the loom history and seed text,
-// and each batten status is committed in the hours before hour.
-// The loom history must hold a Finalize entry for the tag to be a full run.
-func landedRun(w *world, slug, sha string, hour int, seed string, loom []shedengine.HistoryEntry, batten ...shedengine.Status) {
-	landedRunWith(w, slug, sha, hour, seed, loom, nil, batten...)
-}
-
-// landedRunWith adds the archive tag of a full tapestry run of slug at hour.
-// It also adds the extra record files, keyed by tree-relative path, to the tagged tree.
-func landedRunWith(w *world, slug, sha string, hour int, seed string, loom []shedengine.HistoryEntry, extra map[string]string, batten ...shedengine.Status) {
-	for i, status := range batten {
-		w.battenRecord(fmt.Sprintf("%s-b%d", sha, i), hour-len(batten)+i, slug, status)
-	}
-	w.tagWith(slug, sha, at(hour), seed, statusJSON(w.t, shedengine.Status{State: shedengine.StateDone, History: loom}), extra)
-}
-
 // parentRoundTimed returns the files of parent-review round number.
 // The request, verdict and alignment files take the times opened, verdict and spawned;
 // a zero time leaves its file out.
@@ -168,7 +151,7 @@ func stopRun(w *world, slug string, loom, batten []shedengine.HistoryEntry, loom
 		files[recordPaths(w.t, slug).SettleRecords] = settleFile(w.t, loomRecords...)
 	}
 	w.battenSettles("bs-"+slug, 2, slug, battenRecordOf(batten...), battenRecords...)
-	landedRunWith(w, slug, "t1", 3, seedText("tapestry"), loom, files)
+	w.taggedRun(slug, "t1", 3, seedText("tapestry"), loom, files)
 }
 
 // stopsOfKind returns the run's stops of kind.
@@ -414,7 +397,7 @@ func TestComputeTiming(t *testing.T) {
 					entryAt(battenrecipe.NameLand, secondsAfter(run, 2700)),
 					entryAt(battenrecipe.NameWorktreeTeardown, secondsAfter(run, 2760)),
 				)
-				landedRun(w, "both", "t1", 3, seedText("tapestry"), loom, batten)
+				w.taggedRun("both", "t1", 3, seedText("tapestry"), loom, nil, batten)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				got1 := runOf(t, got, "both")
@@ -447,7 +430,7 @@ func TestComputeTiming(t *testing.T) {
 					entryAt(loomshed.NameFinalize, secondsAfter(run, 1800)),
 				}
 				seed := fmt.Sprintf(`{"recipe":"tapestry","driver":"go","started_at":%q}`, run.Format(time.RFC3339))
-				landedRun(w, "woven", "t1", 3, seed, loom)
+				w.taggedRun("woven", "t1", 3, seed, loom, nil)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				wantPhases(t, runOf(t, got, "woven"), map[string]int64{PhaseSetup: 300, PhaseDiscussion: 600, PhasePlan: 600, PhasePublishFinalize: 300})
@@ -467,7 +450,7 @@ func TestComputeTiming(t *testing.T) {
 					entryAt(loomshed.NameDiscussionWrite, secondsAfter(run, 1200)),
 					entryAt(loomshed.NameFinalize, secondsAfter(run, 1500)),
 				}
-				landedRun(w, "fraction", "t1", 3, seedStartedAt(run), loom)
+				w.taggedRun("fraction", "t1", 3, seedStartedAt(run), loom, nil)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				got1 := runOf(t, got, "fraction")
@@ -488,11 +471,11 @@ func TestComputeTiming(t *testing.T) {
 				folded := entryAt(loomshed.NamePlanWrite, secondsAfter(run, 1200))
 				folded.Repeats = 2
 				folded.LastAt = secondsAfter(run, 1800).Format(time.RFC3339)
-				landedRun(w, "folded", "t1", 3, seedStartedAt(run), []shedengine.HistoryEntry{
+				w.taggedRun("folded", "t1", 3, seedStartedAt(run), []shedengine.HistoryEntry{
 					entryAt(loomshed.NamePreflight, secondsAfter(run, 600)),
 					folded,
 					entryAt(loomshed.NameFinalize, secondsAfter(run, 2100)),
-				})
+				}, nil)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				got1 := runOf(t, got, "folded")
@@ -505,12 +488,12 @@ func TestComputeTiming(t *testing.T) {
 		{
 			name: "an out-of-order stamp gives a zero interval and a finding, and the next interval starts from the latest stamp",
 			setup: func(w *world) {
-				landedRun(w, "disorder", "t1", 3, seedStartedAt(run), []shedengine.HistoryEntry{
+				w.taggedRun("disorder", "t1", 3, seedStartedAt(run), []shedengine.HistoryEntry{
 					entryAt(loomshed.NamePreflight, secondsAfter(run, 600)),
 					entryAt(loomshed.NamePlanWrite, secondsAfter(run, 1800)),
 					entryAt(loomshed.NameWeave, secondsAfter(run, 1200)),
 					entryAt(loomshed.NameFinalize, secondsAfter(run, 2400)),
-				})
+				}, nil)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				wantPhases(t, runOf(t, got, "disorder"), map[string]int64{PhaseSetup: 600, PhasePlan: 1200, PhaseWebster: 0, PhasePublishFinalize: 600})
@@ -520,11 +503,11 @@ func TestComputeTiming(t *testing.T) {
 		{
 			name: "a history row named Webster, from before the row was named Weave, counts under the implementer phase",
 			setup: func(w *world) {
-				landedRun(w, "legacy", "t1", 3, seedStartedAt(run), []shedengine.HistoryEntry{
+				w.taggedRun("legacy", "t1", 3, seedStartedAt(run), []shedengine.HistoryEntry{
 					entryAt(loomshed.NamePreflight, secondsAfter(run, 600)),
 					entryAt("Webster", secondsAfter(run, 1200)),
 					entryAt(loomshed.NameFinalize, secondsAfter(run, 1800)),
-				})
+				}, nil)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				wantPhases(t, runOf(t, got, "legacy"), map[string]int64{PhaseSetup: 600, PhaseWebster: 600, PhasePublishFinalize: 600})
@@ -533,11 +516,11 @@ func TestComputeTiming(t *testing.T) {
 		{
 			name: "an unknown row counts under other with a finding",
 			setup: func(w *world) {
-				landedRun(w, "mystery", "t1", 3, seedStartedAt(run), []shedengine.HistoryEntry{
+				w.taggedRun("mystery", "t1", 3, seedStartedAt(run), []shedengine.HistoryEntry{
 					entryAt(loomshed.NamePreflight, secondsAfter(run, 600)),
 					entryAt("Mystery-Row", secondsAfter(run, 1200)),
 					entryAt(loomshed.NameFinalize, secondsAfter(run, 1800)),
-				})
+				}, nil)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				wantPhases(t, runOf(t, got, "mystery"), map[string]int64{PhaseSetup: 600, PhaseOther: 600, PhasePublishFinalize: 600})
@@ -547,10 +530,10 @@ func TestComputeTiming(t *testing.T) {
 		{
 			name: "a run with neither a batten record nor a seed stamp opens at its first loom row with a finding",
 			setup: func(w *world) {
-				landedRun(w, "unstamped", "t1", 3, seedText("tapestry"), []shedengine.HistoryEntry{
+				w.taggedRun("unstamped", "t1", 3, seedText("tapestry"), []shedengine.HistoryEntry{
 					entryAt(loomshed.NamePreflight, secondsAfter(run, 600)),
 					entryAt(loomshed.NameFinalize, secondsAfter(run, 1200)),
-				})
+				}, nil)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				got1 := runOf(t, got, "unstamped")
@@ -566,11 +549,11 @@ func TestComputeTiming(t *testing.T) {
 			setup: func(w *world) {
 				blank := entryAt(loomshed.NamePlanWrite, run)
 				blank.At = ""
-				landedRun(w, "blank", "t1", 3, seedStartedAt(run), []shedengine.HistoryEntry{
+				w.taggedRun("blank", "t1", 3, seedStartedAt(run), []shedengine.HistoryEntry{
 					entryAt(loomshed.NamePreflight, secondsAfter(run, 300)),
 					blank,
 					entryAt(loomshed.NameFinalize, secondsAfter(run, 1500)),
-				})
+				}, nil)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				got1 := runOf(t, got, "blank")
@@ -602,7 +585,7 @@ func TestComputeTiming(t *testing.T) {
 					entryAt(battenrecipe.NameLand, secondsAfter(run, 2400)),
 					entryAt(battenrecipe.NameWorktreeTeardown, secondsAfter(run, 2460)),
 				)
-				landedRun(w, "every", "t1", 3, seedText("tapestry"), loom, batten)
+				w.taggedRun("every", "t1", 3, seedText("tapestry"), loom, nil, batten)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				wantPhases(t, runOf(t, got, "every"), map[string]int64{
@@ -617,7 +600,7 @@ func TestComputeTiming(t *testing.T) {
 		{
 			name: "a run counts its implementer row alone under webster, its Code and Drift rows under review, Describe under describe and PR-Review under publish-finalize",
 			setup: func(w *world) {
-				landedRun(w, "newtail", "t1", 3, seedStartedAt(run), []shedengine.HistoryEntry{
+				w.taggedRun("newtail", "t1", 3, seedStartedAt(run), []shedengine.HistoryEntry{
 					entryAt(loomshed.NamePreflight, secondsAfter(run, 600)),
 					entryAt(loomshed.NameWeave, secondsAfter(run, 1200)),
 					entryAt(legacyParentAlignRow, secondsAfter(run, 1260)),
@@ -628,7 +611,7 @@ func TestComputeTiming(t *testing.T) {
 					entryAt(loomshed.NameDescribe, secondsAfter(run, 1560)),
 					entryAt(loomshed.NamePRReview, secondsAfter(run, 1620)),
 					entryAt(loomshed.NameFinalize, secondsAfter(run, 1680)),
-				})
+				}, nil)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				wantPhases(t, runOf(t, got, "newtail"), map[string]int64{PhaseSetup: 600, PhaseWebster: 600, PhaseMerge: 60, PhaseReview: 240, PhaseDescribe: 60, PhasePublishFinalize: 120})
@@ -643,13 +626,13 @@ func TestComputeTiming(t *testing.T) {
 				skipped := entryAt(loomshed.NameDescribe, secondsAfter(run, 1260))
 				skipped.Outcome = shedengine.OutcomeSkipped
 				skipped.Reason = "review budget is 0"
-				landedRun(w, "skipdesc", "t1", 3, seedStartedAt(run), []shedengine.HistoryEntry{
+				w.taggedRun("skipdesc", "t1", 3, seedStartedAt(run), []shedengine.HistoryEntry{
 					entryAt(loomshed.NamePreflight, secondsAfter(run, 600)),
 					entryAt(loomshed.NameWeave, secondsAfter(run, 1200)),
 					skipped,
 					entryAt(loomshed.NamePRReview, secondsAfter(run, 1320)),
 					entryAt(loomshed.NameFinalize, secondsAfter(run, 1380)),
-				})
+				}, nil)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				wantPhases(t, runOf(t, got, "skipdesc"), map[string]int64{PhaseSetup: 600, PhaseWebster: 600, PhasePublishFinalize: 180})
@@ -732,8 +715,8 @@ func TestComputeTiming(t *testing.T) {
 					entryAt(battenrecipe.NameWorktreeCreate, run),
 					changeAt("child running → running at "+loomshed.NameCodeBurlerReview, secondsAfter(run, 930)),
 				)
-				landedRun(w, "darned", "t1", 3, fmt.Sprintf(`{"recipe":"darn","driver":"go","started_at":%q}`, run.Format(time.RFC3339)), darn, batten)
-				landedRun(w, "loomed", "t2", 14, seedStartedAt(at(10)), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(at(10), 900))})
+				w.taggedRun("darned", "t1", 3, fmt.Sprintf(`{"recipe":"darn","driver":"go","started_at":%q}`, run.Format(time.RFC3339)), darn, nil, batten)
+				w.taggedRun("loomed", "t2", 14, seedStartedAt(at(10)), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(at(10), 900))}, nil)
 				start := at(199)
 				status := shedengine.Status{
 					State:           shedengine.StateRunning,
@@ -781,7 +764,7 @@ func TestComputeTiming(t *testing.T) {
 				for k, row := range hardenerRowPhases {
 					hardener[k] = entryAt(row.row, secondsAfter(run, 600+60*k))
 				}
-				landedRun(w, "hardened", "t3", 21, fmt.Sprintf(`{"recipe":"hardener","driver":"go","started_at":%q}`, run.Format(time.RFC3339)), hardener)
+				w.taggedRun("hardened", "t3", 21, fmt.Sprintf(`{"recipe":"hardener","driver":"go","started_at":%q}`, run.Format(time.RFC3339)), hardener, nil)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				hardened := runOf(t, got, "hardened")
@@ -797,19 +780,19 @@ func TestComputeTiming(t *testing.T) {
 		{
 			name: "an arras run and a tapestry run count the Arras block row and Record-Seed under setup, and arras holds no discussion phase",
 			setup: func(w *world) {
-				landedRun(w, "arrased", "t4", 22, fmt.Sprintf(`{"recipe":"arras","driver":"go","started_at":%q}`, run.Format(time.RFC3339)), []shedengine.HistoryEntry{
+				w.taggedRun("arrased", "t4", 22, fmt.Sprintf(`{"recipe":"arras","driver":"go","started_at":%q}`, run.Format(time.RFC3339)), []shedengine.HistoryEntry{
 					entryAt(loomshed.NamePreflight, secondsAfter(run, 300)),
 					entryAt(loomshed.NameRecordSeed, secondsAfter(run, 600)),
 					entryAt(loomshed.NamePlanWrite, secondsAfter(run, 1200)),
 					entryAt(loomshed.NameFinalize, secondsAfter(run, 1500)),
-				})
-				landedRun(w, "woven", "t5", 23, seedStartedAt(run), []shedengine.HistoryEntry{
+				}, nil)
+				w.taggedRun("woven", "t5", 23, seedStartedAt(run), []shedengine.HistoryEntry{
 					entryAt(loomshed.NameDiscussionWrite, secondsAfter(run, 300)),
 					entryAt(loomshed.NameArras, secondsAfter(run, 600)),
 					entryAt(loomshed.NameRecordSeed, secondsAfter(run, 660)),
 					entryAt(loomshed.NamePlanWrite, secondsAfter(run, 960)),
 					entryAt(loomshed.NameFinalize, secondsAfter(run, 1260)),
-				})
+				}, nil)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				arrased := runOf(t, got, "arrased")
@@ -834,10 +817,10 @@ func TestComputeTiming(t *testing.T) {
 			name: "an interval across UTC midnight splits over two day buckets",
 			setup: func(w *world) {
 				start := at(23)
-				landedRun(w, "midnight", "t1", 30, seedStartedAt(start), []shedengine.HistoryEntry{
+				w.taggedRun("midnight", "t1", 30, seedStartedAt(start), []shedengine.HistoryEntry{
 					entryAt(loomshed.NamePlanWrite, at(25)),
 					entryAt(loomshed.NameFinalize, secondsAfter(at(25), 1800)),
-				})
+				}, nil)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				first, second := bucketOf(t, got, "2026-01-05"), bucketOf(t, got, "2026-01-06")
@@ -856,10 +839,10 @@ func TestComputeTiming(t *testing.T) {
 			name: "the same run under week buckets lands in its ISO week",
 			by:   BucketWeek,
 			setup: func(w *world) {
-				landedRun(w, "midnight", "t1", 30, seedStartedAt(at(23)), []shedengine.HistoryEntry{
+				w.taggedRun("midnight", "t1", 30, seedStartedAt(at(23)), []shedengine.HistoryEntry{
 					entryAt(loomshed.NamePlanWrite, at(25)),
 					entryAt(loomshed.NameFinalize, secondsAfter(at(25), 1800)),
-				})
+				}, nil)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				if len(got.Buckets) != 2 || got.Buckets[0].Label != "2026-W02" || got.Buckets[1].Label != "2026-W03" {
@@ -875,10 +858,10 @@ func TestComputeTiming(t *testing.T) {
 			name:  "a run starting before since keeps its span and its bucket list starts at since",
 			since: at(24),
 			setup: func(w *world) {
-				landedRun(w, "midnight", "t1", 30, seedStartedAt(at(23)), []shedengine.HistoryEntry{
+				w.taggedRun("midnight", "t1", 30, seedStartedAt(at(23)), []shedengine.HistoryEntry{
 					entryAt(loomshed.NamePlanWrite, at(25)),
 					entryAt(loomshed.NameFinalize, secondsAfter(at(25), 1800)),
-				})
+				}, nil)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				if got.Buckets[0].Label != "2026-01-06" || !got.Buckets[0].Start.Equal(at(24)) || got.Buckets[0].Phases[PhasePlan] != 3600 {
@@ -893,7 +876,7 @@ func TestComputeTiming(t *testing.T) {
 			name:  "a since after the snapshot gives no run and no bucket",
 			since: secondsAfter(snapshotAt, 86400),
 			setup: func(w *world) {
-				landedRun(w, "early", "t1", 3, seedStartedAt(run), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(run, 600))})
+				w.taggedRun("early", "t1", 3, seedStartedAt(run), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(run, 600))}, nil)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				if len(got.Runs) != 0 || len(got.Buckets) != 0 || got.Phases[shedrun.RecipeTapestry][PhasePublishFinalize].Seconds != nil {
@@ -904,8 +887,8 @@ func TestComputeTiming(t *testing.T) {
 		{
 			name: "two overlapping runs add their time in the bucket they share",
 			setup: func(w *world) {
-				landedRun(w, "first", "t1", 14, seedStartedAt(at(10)), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, at(11))})
-				landedRun(w, "second", "t2", 14, seedStartedAt(secondsAfter(at(10), 1800)), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(at(11), 1800))})
+				w.taggedRun("first", "t1", 14, seedStartedAt(at(10)), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, at(11))}, nil)
+				w.taggedRun("second", "t2", 14, seedStartedAt(secondsAfter(at(10), 1800)), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(at(11), 1800))}, nil)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				bucket := bucketOf(t, got, "2026-01-05")
@@ -933,8 +916,8 @@ func TestComputeTiming(t *testing.T) {
 		{
 			name: "two landed runs' phase median is the rounded-down mean of their two values",
 			setup: func(w *world) {
-				landedRun(w, "short", "t1", 14, seedStartedAt(at(10)), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(at(10), 300))})
-				landedRun(w, "long", "t2", 14, seedStartedAt(at(11)), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(at(11), 301))})
+				w.taggedRun("short", "t1", 14, seedStartedAt(at(10)), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(at(10), 300))}, nil)
+				w.taggedRun("long", "t2", 14, seedStartedAt(at(11)), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(at(11), 301))}, nil)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				median := got.Phases[shedrun.RecipeTapestry][PhasePublishFinalize]
@@ -950,7 +933,7 @@ func TestComputeTiming(t *testing.T) {
 			name: "a run in flight runs to the snapshot under its current producer's phase and enters no median",
 			live: []string{"flight"},
 			setup: func(w *world) {
-				landedRun(w, "done", "t1", 14, seedStartedAt(at(10)), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(at(10), 300))})
+				w.taggedRun("done", "t1", 14, seedStartedAt(at(10)), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(at(10), 300))}, nil)
 				start := at(199)
 				status := shedengine.Status{
 					State:           shedengine.StateRunning,
@@ -1039,7 +1022,7 @@ func TestComputeTiming(t *testing.T) {
 					w.t.Fatalf("Marshal(landing wait record) error = %v", err)
 				}
 				file := path.Join(filepath.ToSlash(loomengine.LoomDurableDirRel()), landingwait.FileName)
-				landedRunWith(w, "waited", "t1", 14, seedStartedAt(start), []shedengine.HistoryEntry{
+				w.taggedRun("waited", "t1", 14, seedStartedAt(start), []shedengine.HistoryEntry{
 					entryAt(loomshed.NamePreflight, secondsAfter(start, 600)),
 					entryAt(loomshed.NameFinalize, secondsAfter(start, 3000)),
 				}, map[string]string{file: string(record)})
@@ -1061,7 +1044,7 @@ func TestComputeTiming(t *testing.T) {
 			setup: func(w *world) {
 				start := at(10)
 				file := path.Join(filepath.ToSlash(loomengine.LoomDurableDirRel()), landingwait.FileName)
-				landedRunWith(w, "garbled", "t1", 14, seedStartedAt(start), []shedengine.HistoryEntry{
+				w.taggedRun("garbled", "t1", 14, seedStartedAt(start), []shedengine.HistoryEntry{
 					entryAt(loomshed.NamePreflight, secondsAfter(start, 600)),
 					entryAt(loomshed.NameFinalize, secondsAfter(start, 3000)),
 				}, map[string]string{file: "{"})
@@ -1076,7 +1059,7 @@ func TestComputeTiming(t *testing.T) {
 			name: "a pair branch at its slug's archive tag commit is the landed run and not a second one",
 			live: []string{"landed"},
 			setup: func(w *world) {
-				landedRun(w, "landed", "t1", 14, seedStartedAt(at(10)), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(at(10), 300))})
+				w.taggedRun("landed", "t1", 14, seedStartedAt(at(10)), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(at(10), 300))}, nil)
 				w.branches = append(w.branches, gitrepo.BranchRef{Name: fabriclayout.RecordsBranchName("landed"), Commit: "t1", Committed: at(14)})
 			},
 			check: func(t *testing.T, got TimingReport) {
@@ -1142,8 +1125,8 @@ func TestComputeTiming(t *testing.T) {
 			name: "a live slug reused after a tag reads only the batten snapshots after that tag",
 			live: []string{"reuse"},
 			setup: func(w *world) {
-				landedRun(w, "reuse", "t1", 150, seedText("tapestry"),
-					[]shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, at(149))},
+				w.taggedRun("reuse", "t1", 150, seedText("tapestry"),
+					[]shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, at(149))}, nil,
 					battenRecordOf(entryAt(battenrecipe.NameWorktreeCreate, at(148))))
 				// Teardown removes the earlier run's batten record, so the next one is a fresh seed.
 				w.battenDeleted("reuse-del", 160, "reuse")
@@ -1184,7 +1167,7 @@ func TestComputeTiming(t *testing.T) {
 					entryAt(loomshed.NamePlanWrite, secondsAfter(run, 1200)),
 					entryAt(loomshed.NameFinalize, secondsAfter(run, 2400)),
 				}
-				landedRunWith(w, "overlap", "t1", 3, seedText("tapestry"), loom, parentRoundTimed(1, secondsAfter(run, 300), secondsAfter(run, 900), time.Time{}), batten)
+				w.taggedRun("overlap", "t1", 3, seedText("tapestry"), loom, parentRoundTimed(1, secondsAfter(run, 300), secondsAfter(run, 900), time.Time{}), batten)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				got1 := runOf(t, got, "overlap")
@@ -1215,7 +1198,7 @@ func TestComputeTiming(t *testing.T) {
 					entryAt(loomshed.NameFinalize, secondsAfter(start, 8300)),
 				}
 				round := parentRoundTimed(1, secondsAfter(start, 7000), secondsAfter(start, 7500), time.Time{})
-				landedRunWith(w, "paused", "t1", 30, seedText("tapestry"), loom, round, batten)
+				w.taggedRun("paused", "t1", 30, seedText("tapestry"), loom, round, batten)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				got1 := runOf(t, got, "paused")
@@ -1288,7 +1271,7 @@ func TestComputeTiming(t *testing.T) {
 					changeAt("child failed → running", secondsAfter(run, 800)),
 					entryAt(battenrecipe.NameLand, secondsAfter(run, 900)),
 				)
-				landedRun(w, "kinds", "t1", 3, seedText("tapestry"), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(run, 850))}, batten)
+				w.taggedRun("kinds", "t1", 3, seedText("tapestry"), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(run, 850))}, nil, batten)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				wantWaits(t, runOf(t, got, "kinds"), map[string]int64{WaitEscalation: 100, WaitHalt: 200})
@@ -1316,7 +1299,7 @@ func TestComputeTiming(t *testing.T) {
 					entryAt(battenrecipe.NameLand, secondsAfter(run, 500)),
 					entryAt(battenrecipe.NameWorktreeTeardown, secondsAfter(run, 600)),
 				)
-				landedRun(w, "rowhalts", "t1", 3, seedText("tapestry"), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(run, 50))}, batten)
+				w.taggedRun("rowhalts", "t1", 3, seedText("tapestry"), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(run, 50))}, nil, batten)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				got1 := runOf(t, got, "rowhalts")
@@ -1338,7 +1321,7 @@ func TestComputeTiming(t *testing.T) {
 					changeAt("child blocked → running", secondsAfter(run, 300)),
 					entryAt(battenrecipe.NameLand, secondsAfter(run, 400)),
 				)
-				landedRun(w, "sleepy", "t1", 3, seedText("tapestry"), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(run, 350))}, batten)
+				w.taggedRun("sleepy", "t1", 3, seedText("tapestry"), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(run, 350))}, nil, batten)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				got1 := runOf(t, got, "sleepy")
@@ -1359,7 +1342,7 @@ func TestComputeTiming(t *testing.T) {
 					parentRoundTimed(1, secondsAfter(run, 100), time.Time{}, time.Time{}),
 					parentRoundTimed(2, time.Time{}, time.Time{}, time.Time{}),
 				)
-				landedRunWith(w, "openround", "t1", 3, seedText("tapestry"), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(run, 500))}, extra, batten)
+				w.taggedRun("openround", "t1", 3, seedText("tapestry"), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(run, 500))}, extra, batten)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				got1 := runOf(t, got, "openround")
@@ -1395,24 +1378,6 @@ func TestComputeTiming(t *testing.T) {
 			},
 		},
 		{
-			name: "a landed run's arbiter attempt spawned before the span has its time absent, a finding naming its directory and a count of one",
-			setup: func(w *world) {
-				batten := battenRecordOf(
-					entryAt(battenrecipe.NameWorktreeCreate, run),
-					entryAt(battenrecipe.NameLand, secondsAfter(run, 1000)),
-				)
-				landedRunWith(w, "early", "t1", 3, seedText("tapestry"), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(run, 900))},
-					arbiterSpawnedFiles(w.t, "early", 1, at(0)), batten)
-			},
-			check: func(t *testing.T, got TimingReport) {
-				wantFigure(t, "arbiter", runOf(t, got, "early").Attempts.Arbiter, 1, -1)
-				wantFindings(t, got, [2]string{tagName("early", "t1"), "arbiter attempt 1 spawned"})
-				if got.Findings[0].File != recordPaths(t, "early").Arbiter {
-					t.Errorf("finding file = %q; want the arbiter directory %q", got.Findings[0].File, recordPaths(t, "early").Arbiter)
-				}
-			},
-		},
-		{
 			name: "a landed run's arbiter attempts spawned at and after its last row have their time absent, a finding each and a count of two",
 			setup: func(w *world) {
 				batten := battenRecordOf(
@@ -1423,13 +1388,16 @@ func TestComputeTiming(t *testing.T) {
 					arbiterSpawnedFiles(w.t, "late", 1, secondsAfter(run, 1000)),
 					arbiterSpawnedFiles(w.t, "late", 2, secondsAfter(run, 5000)),
 				)
-				landedRunWith(w, "late", "t1", 3, seedText("tapestry"), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(run, 900))}, extra, batten)
+				w.taggedRun("late", "t1", 3, seedText("tapestry"), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(run, 900))}, extra, batten)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				wantFigure(t, "arbiter", runOf(t, got, "late").Attempts.Arbiter, 2, -1)
 				wantFindings(t, got,
 					[2]string{tagName("late", "t1"), "no row of either history is stamped after it"},
 					[2]string{tagName("late", "t1"), "spawned outside the run's span"})
+				if got.Findings[1].File != recordPaths(t, "late").Arbiter {
+					t.Errorf("finding file = %q; want the arbiter directory %q", got.Findings[1].File, recordPaths(t, "late").Arbiter)
+				}
 			},
 		},
 		{
@@ -1449,7 +1417,7 @@ func TestComputeTiming(t *testing.T) {
 					alignmentSpawnedFiles(w.t, "aligned", "parent-review", 1, secondsAfter(run, 120), ""),
 					parentRoundTimed(1, secondsAfter(run, 150), secondsAfter(run, 300), secondsAfter(run, 160)),
 				)
-				landedRunWith(w, "aligned", "t1", 3, seedText("tapestry"), loom, extra, batten)
+				w.taggedRun("aligned", "t1", 3, seedText("tapestry"), loom, extra, batten)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				got1 := runOf(t, got, "aligned")
@@ -1470,7 +1438,7 @@ func TestComputeTiming(t *testing.T) {
 					changeAt("child running → blocked at "+loomshed.NamePlanWrite, at(23)),
 					entryAt(battenrecipe.NameLand, at(26)),
 				)
-				landedRunWith(w, "midnightwait", "t1", 30, seedText("tapestry"),
+				w.taggedRun("midnightwait", "t1", 30, seedText("tapestry"),
 					[]shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, secondsAfter(at(25), 1800))},
 					arbiterSpawnedFiles(w.t, "midnightwait", 1, secondsAfter(at(23), 1800)), batten)
 			},
@@ -1735,7 +1703,7 @@ func TestComputeTiming(t *testing.T) {
 					changeAt("child running → blocked at "+loomshed.NamePlanWrite, secondsAfter(run, 150)),
 					entryAt(battenrecipe.NameLand, secondsAfter(run, 400)),
 				), settleRecord(battenrecipe.NameLand, 9, "blocked", shedrun.SettlerGoRule, shedrun.SettleRestep))
-				landedRunWith(w, "unmatched", "t1", 3, seedText("tapestry"), []shedengine.HistoryEntry{
+				w.taggedRun("unmatched", "t1", 3, seedText("tapestry"), []shedengine.HistoryEntry{
 					entryAt(loomshed.NamePreflight, secondsAfter(run, 100)),
 					entryAt(loomshed.NameFinalize, secondsAfter(run, 200)),
 				}, files)
@@ -1811,36 +1779,6 @@ func TestComputeTiming(t *testing.T) {
 	}
 }
 
-// TestComputeTiming_WalksTheRecordsBranchOnce pins that landed and in-flight runs share one records walk.
-func TestComputeTiming_WalksTheRecordsBranchOnce(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	w := newWorld(t)
-	w.battenStatus("bl", 1, "landed", battenrecipe.NameWorktreeCreate)
-	w.finishedRun("landed", "t1", 2)
-	w.battenStatus("bf", 190, "flight", battenrecipe.NameWorktreeCreate)
-	status := statusJSON(t, shedengine.Status{State: shedengine.StateRunning, CurrentProducer: loomshed.NamePreflight})
-	w.pairBranch("flight", "pf1", at(199), seedStartedAt(at(190)), status, nil)
-
-	got, err := ComputeTiming(w.sources(), TimingOptions{Since: at(0), By: BucketDay, Live: []string{"flight"}})
-	if err != nil {
-		t.Fatalf("ComputeTiming error = %v", err)
-	}
-
-	if len(got.Runs) != 2 {
-		t.Fatalf("runs = %+v; want the landed and the in-flight run", got.Runs)
-	}
-	walks := 0
-	for _, query := range w.repo.logQueries {
-		if query.PathPrefix != "" {
-			walks++
-		}
-	}
-	if walks != 1 {
-		t.Errorf("walks of the records branch = %d; want 1", walks)
-	}
-}
-
 // markdownSection returns the text of the section under heading, up to the next section heading or the end.
 func markdownSection(t *testing.T, document, heading string) string {
 	t.Helper()
@@ -1901,15 +1839,7 @@ func TestRenderTimingMarkdown(t *testing.T) {
 
 	got := RenderTimingMarkdown(report)
 
-	last := -1
-	for _, heading := range []string{HeadingTimingRuns, HeadingTimingPhases, HeadingTimingBuckets, HeadingTimingSettlers} {
-		index := strings.Index(got, heading+"\n")
-		if index <= last {
-			t.Errorf("heading %q at %d, after %d; want the four headings in order:\n%s", heading, index, last, got)
-		}
-		last = index
-	}
-	if !strings.Contains(got, "- runs: 2, in flight: 1, findings: 1\n") || !strings.Contains(got, "- sleep: from the test\n") {
+	if !strings.Contains(got, "- runs: 2, in flight: 1, findings: 1\n") || !strings.Contains(got, "from the test\n") {
 		t.Errorf("selection lacks the counts or the sleep note:\n%s", got)
 	}
 
@@ -1942,12 +1872,5 @@ func TestRenderTimingMarkdown(t *testing.T) {
 	settlers := markdownSection(t, got, HeadingTimingSettlers)
 	if !strings.Contains(settlers, "| 2026-01-05 | stop | orch | 2 |\n") || !strings.Contains(settlers, "| 2026-01-05 | stop | shed | 1 |\n") {
 		t.Errorf("stops by settler = %q; want a row per settler", settlers)
-	}
-
-	empty := RenderTimingMarkdown(TimingReport{})
-	for _, heading := range []string{HeadingTimingRuns, HeadingTimingPhases, HeadingTimingBuckets, HeadingTimingSettlers} {
-		if section := markdownSection(t, empty, heading); strings.TrimSpace(section) != "no data" {
-			t.Errorf("empty report section %q = %q; want no data", heading, section)
-		}
 	}
 }

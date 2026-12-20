@@ -1,4 +1,6 @@
-// testtargets_test.go covers how a tier's {test_targets} narrows its targets to the packages holding a test of the tier.
+// testtargets_test.go covers a call's targets.
+// It covers the directory an explicit path is read from and how a stderr line names a list.
+// It also covers how a tier's {test_targets} narrows them to the packages holding a test of the tier.
 
 package gatecli
 
@@ -8,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -16,24 +19,144 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// writeTierModule writes a module with package a, whose test requires tier 1, and package b, whose test requires tier 0.
-func writeTierModule(t *testing.T) string {
-	t.Helper()
-	moduleDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(moduleDir, "go.mod"), []byte("module example.com/m\n\ngo 1.22\n"), 0o644); err != nil {
+func TestRenderTargetList(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name      string
+		targets   []string
+		separator string
+		want      string
+	}{
+		{
+			name:      "ShortList_JoinedWhole",
+			targets:   []string{"./a", "./b/..."},
+			separator: ", ",
+			want:      "./a, ./b/...",
+		},
+		{
+			name:      "LimitReached_JoinedWhole",
+			targets:   []string{"./a", "./b", "./c", "./d", "./e", "./f", "./g", "./h"},
+			separator: " ",
+			want:      "./a ./b ./c ./d ./e ./f ./g ./h",
+		},
+		{
+			name: "LongList_CountedPerDirectoryBelowTheCommonOne",
+			targets: []string{
+				"./internal/a", "./internal/b/...", "./cmd/lym", "./internal/c", "./internal/d",
+				"./internal/e/f", "./cmd/lymfarm", "./internal/g", "./internal/h",
+			},
+			separator: " ",
+			want:      "9 targets (2 under ./cmd, 7 under ./internal)",
+		},
+		{
+			name: "ImportPaths_CountedBelowTheirModule",
+			targets: []string{
+				"example.com/m/internal/a", "example.com/m/internal/b", "example.com/m/internal/c",
+				"example.com/m/internal/d", "example.com/m/internal/e", "example.com/m/internal/f",
+				"example.com/m/internal/g", "example.com/m/cmd/x", "example.com/m",
+			},
+			separator: ", ",
+			want:      "9 targets (1 under example.com/m, 1 under example.com/m/cmd, 7 under example.com/m/internal)",
+		},
+		{
+			name: "TooManyDirectories_CountedUnderTheCommonOne",
+			targets: []string{
+				"./internal/a", "./internal/b", "./internal/c", "./internal/d", "./internal/e",
+				"./internal/f", "./internal/g", "./internal/h", "./internal/i",
+			},
+			separator: " ",
+			want:      "9 targets under ./internal",
+		},
+		{
+			name:      "NoCommonDirectory_CountAlone",
+			targets:   []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"},
+			separator: " ",
+			want:      "9 targets",
+		},
+		{
+			name: "AbsoluteTargetsInManyTopDirectories_CountAlone",
+			targets: []string{
+				"/a/x", "/b/x", "/c/x", "/d/x", "/e/x", "/f/x", "/g/x", "/h/x", "/i/x",
+			},
+			separator: " ",
+			want:      "9 targets",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := renderTargetList(tt.targets, tt.separator, "targets"); got != tt.want {
+				t.Errorf("renderTargetList(%q, %q) = %q; want %q", tt.targets, tt.separator, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestTargetsIn(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	root := t.TempDir()
+	for _, dir := range []string{"services/api/handlers", "services/api/both", "both", "services/web"} {
+		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	absolute := filepath.Join(root, "services", "api")
+	tests := []struct {
+		name   string
+		dir    string
+		target string
+		want   string
+	}{
+		{name: "RunDirFromRoot", target: "./services/api", want: "."},
+		{name: "RunDirFromRoot_Wildcard", target: "./services/api/...", want: "./..."},
+		{name: "BelowRunDirFromRoot", target: "./services/api/handlers", want: "./handlers"},
+		{name: "BelowRunDirFromRoot_Wildcard", target: "./services/api/handlers/...", want: "./handlers/..."},
+		{name: "BelowRunDirFromRoot_NoDotSlash", target: "services/api/handlers", want: "handlers"},
+		{name: "RelativeToRunDir", target: "./handlers", want: "./handlers"},
+		{name: "InBoth_RunDirWins", target: "./both", want: "./both"},
+		{name: "WholeRunDir", target: "./...", want: "./..."},
+		{name: "OutsideRunDir", target: "./services/web", want: "./services/web"},
+		{name: "Missing", target: "./services/api/gone", want: "./services/api/gone"},
+		{name: "Absolute", target: absolute, want: absolute},
+		{name: "DirFlag", dir: absolute, target: "./services/api", want: "./services/api"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			request := testRequest{root: root, dir: tt.dir, targets: []string{tt.target}}
+			if got := request.targetsIn(absolute); !slices.Equal(got, []string{tt.want}) {
+				t.Errorf("targetsIn(%q) of %q = %q; want %q", absolute, tt.target, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMarkedScope_TakesATargetFromTheWorktreeRoot(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "sub", "held"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	const header = "package p\n\nimport (\n\t\"testing\"\n\n\t\"github.com/Knatte18/loomyard/internal/testkit/tiergate\"\n)\n\n"
-	for dir, tier := range map[string]string{"a": "1", "b": "0"} {
-		if err := os.MkdirAll(filepath.Join(moduleDir, dir), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		content := header + "func TestP(t *testing.T) {\n\ttiergate.Require(t, " + tier + ")\n}\n"
-		if err := os.WriteFile(filepath.Join(moduleDir, dir, "p_test.go"), []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
+	cfg := planConfig()
+	tier0 := cfg.Tiers["tier0"]
+	tier0.Dir = "sub"
+	cfg.Tiers["tier0"] = tier0
+	cfg.Gates = map[string]gateslot.GateKey{"upkeep": {Tiers: []int{0}, Scope: gateslot.ScopeMarked}}
+	sc, err := markedScope(cfg, testRequest{
+		root: root, gate: "upkeep", targets: []string{"./sub/held"},
+		marked: map[int]map[string][]string{0: {"held": {"TestHeld"}, "other": {"TestOther"}}},
+	})
+	if err != nil {
+		t.Fatalf("markedScope() error = %v", err)
 	}
-	return moduleDir
+	if want := map[int]map[string][]string{0: {"held": {"TestHeld"}}}; !reflect.DeepEqual(sc.guards, want) {
+		t.Errorf("markedScope() guards = %v; want %v", sc.guards, want)
+	}
 }
 
 func TestTierTestTargets(t *testing.T) {

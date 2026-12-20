@@ -536,6 +536,80 @@ func TestFoldGoScope(t *testing.T) {
 	}
 }
 
+func TestDecideFilteredShare(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	narrowed := func(change func(*gatecore.FilteredShareFacts)) gatecore.FilteredShare {
+		facts := gatecore.FilteredShareFacts{Modules: 1, FilterHeld: true, Filters: 1}
+		change(&facts)
+		return gatecore.DecideFilteredShare(facts)
+	}
+	spread := func(wholeAcrossProjects bool, projects int) gatecore.ProjectSpread {
+		return gatecore.DecideSharedType(gatecore.SharedTypeFacts{WholeAcrossProjects: wholeAcrossProjects, Projects: projects})
+	}
+	tests := []struct {
+		name      string
+		got, want any
+	}{
+		{"DecideSharedType_ACountingKindOverOneProject", spread(true, 1), gatecore.SpreadOneProject},
+		{"DecideSharedType_ACountingKindOverTwoProjects", spread(true, 2), gatecore.SpreadSharedType},
+		{"DecideSharedType_ANonCountingKindOverTwoProjects", spread(false, 2), gatecore.SpreadOneProject},
+		{
+			"DecideFilteredShare_AWholeShareIsKept",
+			narrowed(func(f *gatecore.FilteredShareFacts) { f.Whole = true }),
+			gatecore.FilteredShareKept,
+		},
+		{
+			"DecideFilteredShare_NoTestsWithASharedBuildIsKept",
+			narrowed(func(f *gatecore.FilteredShareFacts) { f.NoTests, f.Modules, f.SharedBuild = true, 0, true }),
+			gatecore.FilteredShareKept,
+		},
+		{
+			"DecideFilteredShare_NoTestsWithNoSharedBuildIsEmpty",
+			narrowed(func(f *gatecore.FilteredShareFacts) { f.NoTests, f.Modules = true, 0 }),
+			gatecore.FilteredShareEmpty,
+		},
+		{
+			"DecideFilteredShare_NoModuleIsKept",
+			narrowed(func(f *gatecore.FilteredShareFacts) { f.Modules = 0 }),
+			gatecore.FilteredShareKept,
+		},
+		{
+			"DecideFilteredShare_ACommandWithNoFilterIsKept",
+			narrowed(func(f *gatecore.FilteredShareFacts) { f.FilterHeld = false }),
+			gatecore.FilteredShareKept,
+		},
+		{
+			"DecideFilteredShare_NoFilterExpressionIsKept",
+			narrowed(func(f *gatecore.FilteredShareFacts) { f.Filters = 0 }),
+			gatecore.FilteredShareKept,
+		},
+		{
+			"DecideFilteredShare_ASelectedClassIsKept",
+			narrowed(func(f *gatecore.FilteredShareFacts) { f.AnySelected = true }),
+			gatecore.FilteredShareKept,
+		},
+		{
+			"DecideFilteredShare_NoSelectedClassWithASharedBuildRunsNoTest",
+			narrowed(func(f *gatecore.FilteredShareFacts) { f.SharedBuild = true }),
+			gatecore.FilteredShareNoTest,
+		},
+		{
+			"DecideFilteredShare_NoSelectedClassWithNoSharedBuildIsEmpty",
+			narrowed(func(*gatecore.FilteredShareFacts) {}),
+			gatecore.FilteredShareNoTestEmpty,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if tt.got != tt.want {
+				t.Errorf("decision = %v; want %v", tt.got, tt.want)
+			}
+		})
+	}
+}
+
 func TestRiskDecisions(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

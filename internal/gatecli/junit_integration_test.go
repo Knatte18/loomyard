@@ -5,8 +5,6 @@
 package gatecli
 
 import (
-	"bytes"
-	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -19,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -307,26 +304,6 @@ func recordedExitCodes(t *testing.T) map[string]int {
 		codes[fields[0]] = code
 	}
 	return codes
-}
-
-// runPytest runs `python -m pytest args` in dir and returns its combined output.
-func runPytest(t *testing.T, python, dir string, args ...string) (string, error) {
-	t.Helper()
-	return runInDir(t, dir, python, append([]string{"-m", "pytest"}, args...)...)
-}
-
-// runInDir runs name with args in dir, with no Python bytecode written, and returns its combined output.
-func runInDir(t *testing.T, dir, name string, args ...string) (string, error) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	cmd := execkit.CommandContext(ctx, name, args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
-	var output bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &output, &output
-	err := cmd.Run()
-	return output.String(), err
 }
 
 // copySuite copies the fixture suite at source into dir, so its runner leaves nothing in the tree.

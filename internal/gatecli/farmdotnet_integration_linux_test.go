@@ -6,7 +6,6 @@ package gatecli
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -15,13 +14,9 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/proc"
-	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
 
@@ -157,19 +152,6 @@ func lowerSorted(names []string) []string {
 	return lowered
 }
 
-// dotnetFarmRig is a farm rig whose prime holds the C# fixture, with the calls that restore and gate it.
-type dotnetFarmRig struct {
-	*farmRig
-	// hubCache is this machine's global packages folder for every dotnet the rig runs, so the operator's stays untouched.
-	hubCache string
-	// restore restores the fixture from the feed and the test packages into hubCache, which writes its lock files.
-	restore func(t *testing.T)
-	// gate runs tier0 with args, wants it to exit with want, and returns its output and the run records of the call.
-	// The records are those sharing the call id of the hub's latest, in the order they were written.
-	// There are none while the hub holds no record, as after a call refused before any run.
-	gate func(t *testing.T, want int, args ...string) (string, []gateslot.RunRecord)
-}
-
 // farmRunOf returns the record of the farm attempt among call, one gate call's run records,
 // and the record that holds the tier's verdict.
 // The verdict is the farm attempt's, unless that attempt crashed its test runner with no failing test.
@@ -195,72 +177,6 @@ func (r *dotnetFarmRig) farmRunOf(t *testing.T, call []gateslot.RunRecord, out s
 	t.Logf("the farm attempt crashed its test runner (%s), which judges no code; the rerun on this machine holds the verdict",
 		attempt.RunnerCrash)
 	return attempt, call[len(call)-1]
-}
-
-// newDotnetFarmRig builds a farm rig holding the C# fixture and a tier0 over its test project, with no farm started.
-// It skips the test when dotnet is not on PATH.
-func newDotnetFarmRig(t *testing.T) *dotnetFarmRig {
-	t.Helper()
-	dotnet, err := exec.LookPath("dotnet")
-	if err != nil {
-		t.Skip("dotnet is not on PATH")
-	}
-	framework, machinePackages := requireDotnetTestPackages(t, dotnet)
-	feed, err := filepath.Abs(filepath.Join("testdata", "nugetfeed"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	rig := newFarmRig(t)
-	for name, content := range farmDotnetFixture(framework, filepath.Join(t.TempDir(), "absent")) {
-		rig.write(t, farmDotnetDir+"/"+name, content)
-	}
-	setGateKey(t, rig.hub, configengine.LayerDefault, "scoper", "dotnet")
-	setGateKey(t, rig.hub, configengine.LayerDefault, "tiers.tier0",
-		`{command: "dotnet test {targets}", all_targets: `+farmDotnetTestProject+`, dir: `+farmDotnetDir+`, counter: vstest, timeout_min: 5}`)
-	hubCache := t.TempDir()
-	dotnetCallEnv := append(dotnetEnv(), "NUGET_PACKAGES="+hubCache)
-	for _, off := range proc.BuildServerOffEnv {
-		dotnetCallEnv = append(dotnetCallEnv, off.Name+"="+off.Value)
-	}
-	return &dotnetFarmRig{
-		farmRig:  rig,
-		hubCache: hubCache,
-		restore: func(t *testing.T) {
-			t.Helper()
-			cmd := execkit.Command(dotnet, "restore", farmDotnetTestProject, "--source", feed, "--source", machinePackages)
-			cmd.Dir, cmd.Env = filepath.Join(rig.prime, farmDotnetDir), append(os.Environ(), dotnetCallEnv...)
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("dotnet restore of the fixture: %v\n%s", err, out)
-			}
-		},
-		gate: func(t *testing.T, want int, args ...string) (string, []gateslot.RunRecord) {
-			t.Helper()
-			out, code, err := rig.gate(callEnv(dotnetCallEnv...), append([]string{"--tier", "0"}, args...)...)
-			if err != nil || code != want {
-				t.Fatalf("gate test %q = exit %d, %v, %s; want exit %d; the run records are %+v", args, code, err, out, want, rig.records(t))
-			}
-			records := rig.records(t)
-			if len(records) == 0 {
-				return out, nil
-			}
-			callID := records[len(records)-1].CallID
-			return out, slices.DeleteFunc(records, func(record gateslot.RunRecord) bool { return record.CallID != callID })
-		},
-	}
-}
-
-// awaitProvisioned waits until the farm the listener holds has met the hub's provisioning or refused it.
-// A refusal fails the test at once, naming the farm's cause,
-// so no gate call waits out its timeout on a farm that is down.
-func (r *farmRig) awaitProvisioned(t *testing.T) {
-	t.Helper()
-	state := awaitListenerState(t, "the farm to meet or refuse the hub's provisioning", r.paths, farmProvisionBound,
-		func(s farmlisten.State) bool {
-			return len(s.Farms) == 1 && (s.Farms[0].Down != "" || s.Farms[0].Provisioned)
-		})
-	if down := state.Farms[0].Down; down != "" {
-		t.Fatalf("the farm refused the hub's provisioning: %s", down)
-	}
 }
 
 // TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks runs the fixture's tier on a farm whose caches are its own.

@@ -19,19 +19,6 @@ import (
 	"github.com/Knatte18/lymnet/farmwire"
 )
 
-// TestFarmLanguage_ShippedRowsNameAFarmLanguage pins each shipped row's farm language as empty or a farm language.
-func TestFarmLanguage_ShippedRowsNameAFarmLanguage(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	for _, row := range langtable.Shipped().Rows() {
-		cfg := gateslot.Config{Scoper: row.Name, Languages: langtable.Shipped()}
-		farmLanguages := langtable.Shipped().FarmLanguages()
-		if got := farmLanguage(cfg); got != "" && !slices.Contains(farmLanguages, string(got)) {
-			t.Errorf("farmLanguage(Config{Scoper: %q}) = %q; want empty or one of %v", row.Name, got, farmLanguages)
-		}
-	}
-}
-
 func TestFarmBar(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -134,7 +121,11 @@ func TestFarmBar(t *testing.T) {
 		{"a hub whose switch is on and whose record approves no peer stays local naming the approval", on, nil, "", false, goJSON, 1, false, "", "", "", false, 0, nil,
 			farmcore.PeerChoice{Bar: farmcore.PeerNoneApproved}, "holds:`lym peer approve <machine>`", false},
 		{"a hub whose gate.farm.ssh matches no approved peer stays local naming gate.farm.peers", on, nil, "", false, goJSON, 1, false, "", "", "", false, 0, nil,
-			farmcore.PeerChoice{Bar: farmcore.PeerSSHUnmatched, SSHMatches: 2}, "holds:matches 2 of the peers this machine approves by user, host and port", false},
+			farmcore.PeerChoice{Bar: farmcore.PeerSSHUnmatched, SSHMatches: 2},
+			"holds:matches 2 of the peers this machine approves by user, host and port, and gate.farm.peers is unset", false},
+		{"a hub whose gate.farm.peers names only unapproved machines stays local naming each", on, nil, "", false, goJSON, 1, false, "", "", "", false, 0, nil,
+			farmcore.PeerChoice{Bar: farmcore.PeerUnlisted, Unapproved: []string{"rig-a", "rig-b"}},
+			"holds:gate.farm.peers names rig-a, rig-b, which this machine approves no peer of", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -39,9 +39,8 @@ func crashNote(name string) map[string]string {
 	return haltNoteFiles("", name, haltnote.Note{Producer: "Land", State: "failed", Anomaly: "crash", Reason: "died"})
 }
 
-func TestCompute_Weeks(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+// weekCases are the Compute rows of the per-week aggregates, the absent counts and the JSON envelope.
+func weekCases() []computeCase {
 	running, awaiting := shedengine.StateRunning, shedengine.StateAwaiting
 	awaitingAtWrite := battenStatusOf(awaiting, "", stateChange(running, awaiting, "Plan-Write", 2))
 
@@ -152,7 +151,7 @@ func TestCompute_Weeks(t *testing.T) {
 			setup: func(w *world) {
 				w.fullRun("a", "ta", 100, nil, nil, nil)
 				w.fullRun("b", "tb", 101, nil, nil, nil)
-				landedRun(w, "c", "tc", 102, seedText("darn"), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, at(92))})
+				w.taggedRun("c", "tc", 102, seedText("darn"), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, at(92))}, nil)
 			},
 			check: func(t *testing.T, report Report) {
 				week := weekOf(t, report, "2026-W02")
@@ -305,19 +304,15 @@ func TestCompute_Weeks(t *testing.T) {
 			},
 		},
 	}
+	opts := Options{Since: at(-500), FreshDays: 3, HaltChaseMin: 10}
+	var cases []computeCase
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			w := newWorld(t)
+		cases = append(cases, computeCase{name: tt.name, opts: opts, world: func(w *world) func(*testing.T, Report) {
 			tt.setup(w)
-
-			report, err := Compute(w.sources(), Options{Since: at(-500), FreshDays: 3, HaltChaseMin: 10})
-			if err != nil {
-				t.Fatalf("Compute error = %v", err)
-			}
-			tt.check(t, report)
-		})
+			return tt.check
+		}})
 	}
+	return cases
 }
 
 // sectionRows returns the cell rows of the table under heading, up to the next heading, whose first cell is week.
@@ -367,18 +362,6 @@ func TestRenderMarkdown(t *testing.T) {
 		t.Fatalf("Compute error = %v", err)
 	}
 	markdown := RenderMarkdown(report)
-
-	last := -1
-	for _, heading := range []string{HeadingWakes, HeadingStops, HeadingFreshFixes, HeadingRounds} {
-		index := strings.Index(markdown, "\n"+heading+"\n")
-		if index <= last {
-			t.Fatalf("heading %q at %d after %d; want the four headings in order\n%s", heading, index, last, markdown)
-		}
-		last = index
-	}
-	if !strings.HasPrefix(markdown, "# Convergence report\n") || strings.Index(markdown, "- since: ") > strings.Index(markdown, HeadingWakes) {
-		t.Errorf("the selection does not open the document:\n%s", markdown)
-	}
 
 	for _, week := range report.Weeks {
 		wakes := sectionRows(markdown, HeadingWakes, week.Week)

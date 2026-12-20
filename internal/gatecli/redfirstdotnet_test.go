@@ -347,15 +347,3 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 		})
 	}
 }
-
-// writeFixtureFile writes text to the slash path rel under root, creating its directory.
-func writeFixtureFile(t *testing.T, root, rel, text string) {
-	t.Helper()
-	target := filepath.Join(root, filepath.FromSlash(rel))
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(target, []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}

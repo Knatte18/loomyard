@@ -12,7 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // roundFigures are the repair and review figures of one run.
@@ -33,9 +32,8 @@ func arbiterAt(producer, state string, hour int) loomengine.ArbiterAttempt {
 	return loomengine.ArbiterAttempt{StopKey: sheddriver.StopKey{CurrentProducer: producer, State: state}, SpawnedAt: at(hour)}
 }
 
-func TestCompute_RepairsAndRounds(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+// repairCases are the Compute rows of the repair split, review rounds and parent decisions.
+func repairCases() []computeCase {
 	running, blocked, failed := shedengine.StateRunning, shedengine.StateBlocked, shedengine.StateFailed
 	hourAt := func(hour int) string { return at(hour).Format(time.RFC3339) }
 
@@ -164,6 +162,16 @@ func TestCompute_RepairsAndRounds(t *testing.T) {
 			},
 		},
 		{
+			name: "the code segment counts its archived generation beside the run's kept files",
+			setup: func(w *world) map[string]roundFigures {
+				w.fullRun("new", "tn", 100, nil, nil, mergeFiles(
+					reviewFiles("code", "round-1-review.md", "round-2-review.md"),
+					reviewFiles("code-20261012T101500Z", "round-1-review.md"),
+					keptFiles()))
+				return map[string]roundFigures{"new": {llm: map[string]int{"loom": 0, "landing": 0}, segments: map[string]*SegmentRounds{"code": {Rounds: 3, Outcome: "accepted"}}}}
+			},
+		},
+		{
 			name: "a parent-review round takes its outcome from its verdict record, the last round's, and none when it has no verdict",
 			setup: func(w *world) map[string]roundFigures {
 				w.fullRun("a", "ta", 100, nil, nil, mergeFiles(
@@ -177,93 +185,62 @@ func TestCompute_RepairsAndRounds(t *testing.T) {
 			},
 		},
 	}
+	var cases []computeCase
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			w := newWorld(t)
+		cases = append(cases, computeCase{name: tt.name, world: func(w *world) func(*testing.T, Report) {
 			want := tt.setup(w)
-
-			report, err := Compute(w.sources(), Options{})
-			if err != nil {
-				t.Fatalf("Compute error = %v", err)
-			}
-
-			if len(report.Runs) != len(want) {
-				t.Fatalf("runs = %d; want %d (partial %+v, findings %+v)", len(report.Runs), len(want), report.Partial, report.Findings)
-			}
-			for _, run := range report.Runs {
-				if got := roundFiguresOf(run); !reflect.DeepEqual(got, want[run.Slug]) {
-					t.Errorf("run %s figures = %+v\nwant %+v", run.Slug, got, want[run.Slug])
+			return func(t *testing.T, report Report) {
+				if len(report.Runs) != len(want) {
+					t.Fatalf("runs = %d; want %d (partial %+v, findings %+v)", len(report.Runs), len(want), report.Partial, report.Findings)
+				}
+				for _, run := range report.Runs {
+					if got := roundFiguresOf(run); !reflect.DeepEqual(got, want[run.Slug]) {
+						t.Errorf("run %s figures = %+v\nwant %+v", run.Slug, got, want[run.Slug])
+					}
+				}
+				if len(report.Findings) != len(tt.findings) {
+					t.Fatalf("findings = %+v; want %d", report.Findings, len(tt.findings))
+				}
+				for i, wantFinding := range tt.findings {
+					if got := report.Findings[i]; got.Tag != wantFinding.Tag || got.File != wantFinding.File || got.Error == "" {
+						t.Errorf("finding %d = %+v; want tag %q, file %q and an error", i, got, wantFinding.Tag, wantFinding.File)
+					}
 				}
 			}
-			if len(report.Findings) != len(tt.findings) {
-				t.Fatalf("findings = %+v; want %d", report.Findings, len(tt.findings))
-			}
-			for i, wantFinding := range tt.findings {
-				if got := report.Findings[i]; got.Tag != wantFinding.Tag || got.File != wantFinding.File || got.Error == "" {
-					t.Errorf("finding %d = %+v; want tag %q, file %q and an error", i, got, wantFinding.Tag, wantFinding.File)
-				}
-			}
-		})
+		}})
 	}
+	return cases
 }
 
-func TestReadSegments_CodeSubdirAndItsArchivedGeneration(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	w := newWorld(t)
-	w.fullRun("new", "tn", 100, nil, nil, mergeFiles(
-		reviewFiles("code", "round-1-review.md", "round-2-review.md"),
-		reviewFiles("code-20261012T101500Z", "round-1-review.md"),
-		keptFiles()))
-
-	report, err := Compute(w.sources(), Options{})
-	if err != nil {
-		t.Fatalf("Compute error = %v", err)
-	}
-
-	want := map[string]map[string]*SegmentRounds{
-		"new": {"code": {Rounds: 3, Outcome: "accepted"}},
-	}
-	if len(report.Runs) != len(want) {
-		t.Fatalf("runs = %d; want %d (findings %+v)", len(report.Runs), len(want), report.Findings)
-	}
-	for _, run := range report.Runs {
-		if !reflect.DeepEqual(run.Segments, want[run.Slug]) {
-			t.Errorf("run %s segments = %+v\nwant %+v", run.Slug, run.Segments, want[run.Slug])
-		}
-	}
-}
-
-func TestCompute_FullRunCounts(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+// fullRunCases is the Compute row of one run holding every source.
+func fullRunCases() []computeCase {
 	running, awaiting, failed := shedengine.StateRunning, shedengine.StateAwaiting, shedengine.StateFailed
 
-	w := newWorld(t)
-	w.fullRun("full", "tfull", 100,
-		[]shedengine.Status{battenStatusOf(awaiting, "",
-			stateChange(running, awaiting, "Plan-Bouncer", 2),
-			stateChange(running, failed, "Publish", 3),
-			stateChange(failed, running, "Publish", 4),
-			stateChange(running, awaiting, "PR-Gate", 5))},
-		[]shedengine.HistoryEntry{
-			{Producer: "Plan-Write", Outcome: shedengine.OutcomeGoto, At: at(30).Format(time.RFC3339)},
-			{Producer: "Plan-Review", Outcome: shedengine.OutcomeGoto, At: at(31).Format(time.RFC3339)},
-		},
-		mergeFiles(
-			arbiterAttemptFiles(t, "full", 1, arbiterAt("Publish", "failed", 3), "verdict: resume\nreason: r\ngoto: Plan-Write\n", true),
-			driveReportFiles(t, "full", 2),
-			alignmentAttemptFiles(t, "full", "pr-gate", 1, "approve", "approve", "alpha"),
-			parentRoundFiles(1, true, 1, "fallback", "approve"),
-			reviewFiles("plan", "round-1-review.md", "round-1-escalation.md"),
-			decisionRecordFiles(addedDecision("alice", "one")),
-			haltNoteFiles("", "loom-halt.md", haltnote.Note{Producer: "Publish", State: "failed", Anomaly: "crash", Reason: "died"})))
+	return []computeCase{{name: "a run holding every source shows each of its counts", world: func(w *world) func(*testing.T, Report) {
+		w.fullRun("full", "tfull", 100,
+			[]shedengine.Status{battenStatusOf(awaiting, "",
+				stateChange(running, awaiting, "Plan-Bouncer", 2),
+				stateChange(running, failed, "Publish", 3),
+				stateChange(failed, running, "Publish", 4),
+				stateChange(running, awaiting, "PR-Gate", 5))},
+			[]shedengine.HistoryEntry{
+				{Producer: "Plan-Write", Outcome: shedengine.OutcomeGoto, At: at(30).Format(time.RFC3339)},
+				{Producer: "Plan-Review", Outcome: shedengine.OutcomeGoto, At: at(31).Format(time.RFC3339)},
+			},
+			mergeFiles(
+				arbiterAttemptFiles(w.t, "full", 1, arbiterAt("Publish", "failed", 3), "verdict: resume\nreason: r\ngoto: Plan-Write\n", true),
+				driveReportFiles(w.t, "full", 2),
+				alignmentAttemptFiles(w.t, "full", "pr-gate", 1, "approve", "approve", "alpha"),
+				parentRoundFiles(1, true, 1, "fallback", "approve"),
+				reviewFiles("plan", "round-1-review.md", "round-1-escalation.md"),
+				decisionRecordFiles(addedDecision("alice", "one")),
+				haltNoteFiles("", "loom-halt.md", haltnote.Note{Producer: "Publish", State: "failed", Anomaly: "crash", Reason: "died"})))
+		return checkFullRunCounts
+	}}}
+}
 
-	report, err := Compute(w.sources(), Options{})
-	if err != nil {
-		t.Fatalf("Compute error = %v", err)
-	}
+// checkFullRunCounts checks every count of the one run holding every source.
+func checkFullRunCounts(t *testing.T, report Report) {
 	if len(report.Runs) != 1 || len(report.Findings) != 0 {
 		t.Fatalf("runs = %d, findings = %+v; want 1 run and no finding", len(report.Runs), report.Findings)
 	}

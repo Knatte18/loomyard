@@ -88,48 +88,6 @@ func outputEvents(test string, lines []string) []string {
 	return events
 }
 
-// TestVSTestCounterInvocationClosesAnOpenSummary pins that an invocation boundary closes a `Total tests:` summary.
-// An outcome line after the boundary then adds nothing, whether the invocation starts or its results file replaces it.
-func TestVSTestCounterInvocationClosesAnOpenSummary(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		// boundary is the counter step taken between the opening line and the outcome line.
-		boundary   func(c *vstestCounter)
-		wantCounts tierCounts
-	}{
-		{name: "AStartedInvocation", boundary: func(c *vstestCounter) { c.startInvocation() }, wantCounts: tierCounts{discovered: 9}},
-		{
-			name:       "AResultsFileThatReplacesTheInvocation",
-			boundary:   func(c *vstestCounter) { c.replaceInvocation(trxResults{counts: tierCounts{discovered: 1, passed: 1}}) },
-			wantCounts: tierCounts{discovered: 1, passed: 1},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			c, err := newCounter(counterVSTest, &bytes.Buffer{})
-			if err != nil {
-				t.Fatalf("newCounter(vstest) error = %v", err)
-			}
-			vstest := c.(*vstestCounter)
-			vstest.startInvocation()
-			if _, err := c.Write([]byte("Total tests: 9\n")); err != nil {
-				t.Fatal(err)
-			}
-			tt.boundary(vstest)
-			if _, err := c.Write([]byte("     Passed: 4\n")); err != nil {
-				t.Fatal(err)
-			}
-			if got := c.Counts(); got != tt.wantCounts {
-				t.Errorf("Counts() = %+v; want %+v", got, tt.wantCounts)
-			}
-		})
-	}
-}
-
 func TestCounters(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -150,6 +108,10 @@ func TestCounters(t *testing.T) {
 	tests := []struct {
 		name string
 		kind string
+		// opening are the chunks written after an invocation starts and before the boundary step.
+		opening []string
+		// boundary, when set, is a vstest invocation step taken between the opening chunks and writes.
+		boundary func(c *vstestCounter)
 		// writes are the chunks written in order.
 		writes []string
 		// held is the suffix of wantOut that only Flush emits.
@@ -519,6 +481,24 @@ func TestCounters(t *testing.T) {
 				{test: "Ns.Tests.One", lines: []string{"boom"}},
 			},
 		},
+		{
+			name:       "a started VSTest invocation closes an open Total tests summary",
+			kind:       "vstest",
+			opening:    []string{"Total tests: 9\n"},
+			boundary:   func(c *vstestCounter) { c.startInvocation() },
+			writes:     []string{"     Passed: 4\n"},
+			wantOut:    "Total tests: 9\n     Passed: 4\n",
+			wantCounts: tierCounts{discovered: 9},
+		},
+		{
+			name:       "a results file that replaces a VSTest invocation closes its open Total tests summary",
+			kind:       "vstest",
+			opening:    []string{"Total tests: 9\n"},
+			boundary:   func(c *vstestCounter) { c.replaceInvocation(trxResults{counts: tierCounts{discovered: 1, passed: 1}}) },
+			writes:     []string{"     Passed: 4\n"},
+			wantOut:    "Total tests: 9\n     Passed: 4\n",
+			wantCounts: tierCounts{discovered: 1, passed: 1},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -529,11 +509,21 @@ func TestCounters(t *testing.T) {
 			if err != nil {
 				t.Fatalf("newCounter(%q) error = %v; want nil", tt.kind, err)
 			}
-			for _, chunk := range tt.writes {
-				if n, err := c.Write([]byte(chunk)); n != len(chunk) || err != nil {
-					t.Fatalf("Write(%q) = %d, %v; want %d, nil", chunk, n, err, len(chunk))
+			write := func(chunks []string) {
+				t.Helper()
+				for _, chunk := range chunks {
+					if n, err := c.Write([]byte(chunk)); n != len(chunk) || err != nil {
+						t.Fatalf("Write(%q) = %d, %v; want %d, nil", chunk, n, err, len(chunk))
+					}
 				}
 			}
+			if tt.boundary != nil {
+				vstest := c.(*vstestCounter)
+				vstest.startInvocation()
+				write(tt.opening)
+				tt.boundary(vstest)
+			}
+			write(tt.writes)
 			if want := strings.TrimSuffix(tt.wantOut, tt.held); out.String() != want {
 				t.Errorf("output before Flush = %q; want %q", out.String(), want)
 			}

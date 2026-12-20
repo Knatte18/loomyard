@@ -404,6 +404,36 @@ func addedDecision(author, title string) string {
 	return fmt.Sprintf("### Added after Discussion (%s, 2026-01-05): %s", author, title)
 }
 
+// taggedRun adds the archive tag of a full tapestry run of slug at hour.
+// The tagged tree holds the seed text, a done status over the loom history and the extra files.
+// The extra files are keyed by tree-relative path.
+// Each batten status is committed in the hours before hour.
+// The loom history must hold a Finalize entry for the tag to be a full run.
+func (w *world) taggedRun(slug, sha string, hour int, seed string, loom []shedengine.HistoryEntry, extra map[string]string, batten ...shedengine.Status) {
+	for i, status := range batten {
+		w.battenRecord(fmt.Sprintf("%s-b%d", sha, i), hour-len(batten)+i, slug, status)
+	}
+	w.tagWith(slug, sha, at(hour), seed, statusJSON(w.t, shedengine.Status{State: shedengine.StateDone, History: loom}), extra)
+}
+
+// wakeRun adds the one full run of slug wakeSlug that a wakes row builds.
+func (w *world) wakeRun(snapshots []shedengine.Status, entries []shedengine.HistoryEntry, extra map[string]string) {
+	w.fullRun(wakeSlug, "t1", 100, snapshots, entries, extra)
+}
+
+// motifRun adds a done motif run of slug at hour holding the usage extra files, with no landed-size record.
+func motifRun(w *world, slug string, hour int, extra map[string]string) {
+	status := statusJSON(w.t, shedengine.Status{State: shedengine.StateDone, History: historyOf("Discussion-Write")})
+	w.tagWith(slug, "sha-"+slug, at(hour), seedText("motif"), status, extra)
+}
+
+// exactRun adds a full tapestry run of slug tagged sha at hour.
+// Its records history ends in a commit naming task in its trailer, and its loom history is the given history.
+func (w *world) exactRun(slug, sha string, hour int, task string, history []shedengine.HistoryEntry) {
+	w.recordsCommit("r-"+sha, hour-1, task)
+	w.tagOver(slug, sha, "r-"+sha, at(hour), seedText("tapestry"), statusJSON(w.t, shedengine.Status{State: shedengine.StateDone, History: history}), nil)
+}
+
 // fullRun adds the archive tag of a full tapestry run of slug at hour, holding extra files.
 // It commits the batten snapshots before that tag.
 // Its loom history is entries followed by a Finalize entry ten hours before hour.
@@ -412,8 +442,7 @@ func (w *world) fullRun(slug, sha string, hour int, snapshots []shedengine.Statu
 		w.battenRecord(fmt.Sprintf("%s-b%d", slug, i), hour-len(snapshots)+i, slug, snapshot)
 	}
 	history := append(entries, shedengine.HistoryEntry{Producer: loomshed.NameFinalize, Outcome: shedengine.Done, At: at(hour - 10).Format(time.RFC3339)})
-	status := statusJSON(w.t, shedengine.Status{State: shedengine.StateDone, History: history})
-	w.tagWith(slug, sha, at(hour), seedText("tapestry"), status, extra)
+	w.taggedRun(slug, sha, hour, seedText("tapestry"), history, extra)
 }
 
 // alignmentAttemptFiles returns the files of attempt number of slug's alignment agent at point.

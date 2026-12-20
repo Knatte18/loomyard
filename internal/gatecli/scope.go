@@ -798,19 +798,14 @@ func narrowTiersByDir(ctx context.Context, cfg gateslot.Config, root string, req
 			return scope{}, fmt.Errorf("gate test: cannot derive the scope of the diff from %s: %w; way forward: re-run the same command", base, err)
 		}
 		printLine(request.stderr, fmt.Sprintf("gate test: diff scope from %s for %s", base, tierNames(group.tiers)))
-		if kind.wholeAcrossProjects && len(derived.share.modules) > 1 {
+		spread := gatecore.SharedTypeFacts{WholeAcrossProjects: kind.wholeAcrossProjects, Projects: len(derived.share.modules)}
+		if gatecore.DecideSharedType(spread) == gatecore.SpreadSharedType {
 			derived = sharedTypeShare(derived.share.modules)
 		}
 		assignShare(tiers, group, derived, request)
 		for _, number := range group.tiers {
 			tier, _ := cfg.Tier(number)
-			share := shareUnderTierFilter(number, tier, request, tiers[number])
-			// The run planning runs a tier without a shared build whole over a share that selects no test,
-			// so such a tier takes the empty share, which runs nothing.
-			if share.noTests && !tier.SharedBuild {
-				share = tierScope{}
-			}
-			tiers[number] = share
+			tiers[number] = shareUnderTierFilter(number, tier, request, tiers[number])
 		}
 		narrowed = narrowed || !derived.share.whole
 	}

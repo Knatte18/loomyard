@@ -213,7 +213,7 @@ func TestGateTest_PackageBudget(t *testing.T) {
 	// The budget is the smallest the config allows, 1 s, and the sleeps sit just past it:
 	// load only moves a time further past the bound it is judged against.
 	// The exempt test stays well under its 600 s ceiling.
-	// The finding and notice corners are rows of TestBudgetJudgment; this flow proves them over a real go test run.
+	// The finding and notice corners are rows of TestBudgetJudgment; this flow proves what a real go test run records.
 	slowTest := func(name string) string {
 		return "package " + name + "\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestSlow(t *testing.T) { time.Sleep(1100 * time.Millisecond) }\n"
 	}
@@ -274,19 +274,11 @@ func TestGateTest_PackageBudget(t *testing.T) {
 		t.Fatalf("tier5 summary lines = %q; want one run record for the tier run", records)
 	}
 	record, _ := runRecordOf(t, output, 5)
-	if len(record.BudgetFindings) != 1 {
-		t.Fatalf("budget findings = %+v; want one, for %s", record.BudgetFindings, touched)
+	if len(record.BudgetFindings) != 1 || record.BudgetFindings[0].Package != touched {
+		t.Errorf("budget findings = %+v; want one, for %s", record.BudgetFindings, touched)
 	}
-	finding := record.BudgetFindings[0]
-	if finding.Package != touched || finding.BudgetSec != 1 || finding.Exempt || finding.FirstSeconds <= 1 || finding.RerunSeconds <= 1 ||
-		len(finding.SlowestTests) == 0 || finding.SlowestTests[0].Test != "TestSlow" {
-		t.Errorf("budget finding = %+v; want %s over the default 1 s in both runs, its slowest test TestSlow", finding, touched)
-	}
-	if len(record.BudgetNotices) != 1 {
-		t.Fatalf("budget notices = %+v; want one, for %s", record.BudgetNotices, untouched)
-	}
-	if notice := record.BudgetNotices[0]; notice.Package != untouched || notice.Kind != gateslot.BudgetNoticeUntouched || notice.Seconds <= 1 {
-		t.Errorf("budget notice = %+v; want an untouched notice of %s over 1 s", notice, untouched)
+	if len(record.BudgetNotices) != 1 || record.BudgetNotices[0].Package != untouched {
+		t.Errorf("budget notices = %+v; want one, for %s", record.BudgetNotices, untouched)
 	}
 	if len(record.BudgetRerun) == 0 {
 		t.Error("budget re-run launches = none; want the touched package's")

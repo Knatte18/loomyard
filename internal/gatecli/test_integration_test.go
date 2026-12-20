@@ -3,7 +3,9 @@
 // The tests are broad live flows over a shared rig, which show what only a live hub shows:
 // slots, processes, signals, records on disk and the real go test tier.
 // The decisions behind a flow, such as whether a tier carries or how a run's exit is forced, are table rows in gatecore.
-// It is Tier 1: it builds a real hub and spawns git, the stand-in and a few real go test runs.
+// Further flows cover `lym gate card-verify`, the detached runner and real exit codes.
+// They also cover the failure report's repository reads, stray files, covered-tier shares and BuildWorktree.
+// It is Tier 1: it builds a real hub and spawns git, the stand-in, a shell and a few real go test runs.
 // A flow's steps run one after another, since they share a hub, its slots and its green record.
 
 package gatecli
@@ -14,9 +16,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -27,13 +29,14 @@ import (
 	"testing"
 	"time"
 
-	"gopkg.in/yaml.v3"
+	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fswatch"
+	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -42,14 +45,19 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
+	"github.com/Knatte18/loomyard/internal/pattern"
+	"github.com/Knatte18/loomyard/internal/patternlint"
+	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
+	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/tierlint"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
@@ -390,140 +398,6 @@ func startDescendantGate(record string) error {
 // strandEnvEntry is the strand-name entry a gate run is started with, which the gate must not hand to its tier commands.
 var strandEnvEntry = agentname.StrandNameEnv + "=gate-test-strand"
 
-// gateRun is one `lym gate test` process to start.
-type gateRun struct {
-	cwd  string
-	args []string
-	// env holds extra KEY=VALUE entries for the gate process, and so for its tier commands.
-	env []string
-	// realGo makes the prebuild and the vet step run the real go command instead of the stand-in.
-	realGo bool
-}
-
-// runningGate is a started gate process and the files and buffers its run leaves.
-type runningGate struct {
-	cmd    *exec.Cmd
-	stdout bytes.Buffer
-	stderr bytes.Buffer
-	record string
-	// exit is the exit code of a gate a helper has waited for.
-	exit int
-}
-
-// startGate starts the test binary in the gate role and returns it running.
-func startGate(t *testing.T, run gateRun) *runningGate {
-	t.Helper()
-	holdHeavyTree(t, gateTreeUnits)
-
-	g := &runningGate{record: filepath.Join(t.TempDir(), "standin.json")}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	t.Cleanup(cancel)
-	g.cmd = execkit.CommandContext(ctx, os.Args[0], run.args...)
-	// The outer environment's slot, enclosing gate or strand, must not make the gate think it is nested or an agent's.
-	// Its GOFLAGS is dropped too: a session value differing from the tier's would add an env line to every run.
-	g.cmd.Env = slices.DeleteFunc(os.Environ(), func(entry string) bool {
-		return strings.HasPrefix(entry, gateslot.InheritEnv+"=") || strings.HasPrefix(entry, enclosingGateEnv+"=") || strings.HasPrefix(entry, agentname.StrandNameEnv+"=") || strings.HasPrefix(entry, "GOFLAGS=")
-	})
-	g.cmd.Env = append(g.cmd.Env, helperEnv+"="+helperRoleGate, helperCwdEnv+"="+run.cwd, helperRecordEnv+"="+g.record)
-	if !run.realGo {
-		g.cmd.Env = append(g.cmd.Env, helperGoEnv+"="+os.Args[0])
-	}
-	g.cmd.Env = append(g.cmd.Env, run.env...)
-	// A child that outlives its gate keeps the output pipe open,
-	// and the delay lets Wait return so the test reports that instead of hanging.
-	g.cmd.WaitDelay = 5 * time.Second
-	g.cmd.Stdout = &g.stdout
-	g.cmd.Stderr = &g.stderr
-	if err := g.cmd.Start(); err != nil {
-		t.Fatalf("start gate: %v", err)
-	}
-	t.Cleanup(func() { _ = g.cmd.Process.Kill() })
-	return g
-}
-
-// wait waits for the gate to end and returns its exit code.
-func (g *runningGate) wait(t *testing.T) int {
-	t.Helper()
-
-	err := g.cmd.Wait()
-	if err == nil {
-		return 0
-	}
-	exitErr, ok := err.(*exec.ExitError)
-	if !ok {
-		t.Fatalf("wait gate: %v", err)
-	}
-	return exitErr.ExitCode()
-}
-
-// stop ends a gate that holds its tier, and waits for it.
-// Where the platform has a catchable signal, it sends that, so the gate kills its tier's whole tree.
-func (g *runningGate) stop(t *testing.T) {
-	t.Helper()
-
-	if runtime.GOOS == "windows" {
-		_ = g.cmd.Process.Kill()
-	} else if err := g.cmd.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatal(err)
-	}
-	g.wait(t)
-}
-
-// records returns every complete record the stand-in has appended so far, in invocation order.
-func (g *runningGate) records(t *testing.T) []standInRecord {
-	t.Helper()
-
-	data, err := os.ReadFile(g.record)
-	if err != nil {
-		return nil
-	}
-	var records []standInRecord
-	for _, line := range strings.SplitAfter(string(data), "\n") {
-		if !strings.HasSuffix(line, "\n") {
-			break
-		}
-		var record standInRecord
-		if err := json.Unmarshal([]byte(line), &record); err != nil {
-			t.Fatalf("stand-in record %q: %v", line, err)
-		}
-		records = append(records, record)
-	}
-	return records
-}
-
-// tierRecords returns the stand-in's tier invocations so far, in order, leaving out a build.
-func (g *runningGate) tierRecords(t *testing.T) []standInRecord {
-	t.Helper()
-
-	return slices.DeleteFunc(g.records(t), func(record standInRecord) bool { return record.Build })
-}
-
-// standIn waits for the stand-in to record its first tier invocation and returns the record.
-func (g *runningGate) standIn(t *testing.T) standInRecord {
-	t.Helper()
-
-	var record standInRecord
-	eventuallyAt(t, "the stand-in's tier record", g.record, func() bool {
-		if records := g.tierRecords(t); len(records) > 0 {
-			record = records[0]
-			return true
-		}
-		return false
-	})
-	return record
-}
-
-// tierArgs returns the arguments of each tier invocation the stand-in recorded, in order.
-func (g *runningGate) tierArgs(t *testing.T) [][]string {
-	t.Helper()
-
-	var invocations [][]string
-	for _, record := range g.tierRecords(t) {
-		invocations = append(invocations, record.Args)
-	}
-	return invocations
-}
-
 const (
 	// eventualBound is how long a test waits for what it awaits before it fails.
 	eventualBound = 30 * time.Second
@@ -531,18 +405,6 @@ const (
 	// It covers a change no file event shows, such as a lock its holder's exit released.
 	fileWaitBackstop = time.Second
 )
-
-// eventually polls ok until it holds, failing the test after a generous bound.
-// It suits a state no file change shows, such as a process's end, a released lock or an in-memory buffer.
-func eventually(t *testing.T, what string, ok func() bool) {
-	t.Helper()
-
-	for deadline := time.Now().Add(eventualBound); !ok(); time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-	}
-}
 
 // eventuallyAt waits until ok holds, and fails the test after a generous bound.
 // It reads ok again on each change to the file at path.
@@ -623,15 +485,6 @@ func watchNearest(dir string, names []string) (*fswatch.Watcher, string) {
 		}
 		watched, entries = parent, []string{filepath.Base(watched)}
 	}
-}
-
-// runGate runs the gate to its end and returns its exit code and stdout.
-func runGate(t *testing.T, run gateRun) (int, string) {
-	t.Helper()
-
-	g := startGate(t, run)
-	code := g.wait(t)
-	return code, g.stdout.String()
 }
 
 // processGone reports whether pid has ended; a zombie nobody reaped counts as ended.
@@ -732,226 +585,12 @@ func runRecordAt(t *testing.T, logPath string, tier int) (record gateslot.RunRec
 	return record, string(logData)
 }
 
-// scenarioConfig returns the gate.yaml the scenario's hub holds, after mutate has changed it.
-// tier0 runs the stand-in over targets and args with a GOFLAGS of its own;
-// tier1 holds every slot; tier2 holds no placeholder; tier3 prebuilds lym;
-// tier5 runs a real go test; tier6 runs the stand-in over targets and args;
-// tier7 replaces its shell with the stand-in.
-func scenarioConfig(t *testing.T, mutate func(cfg map[string]any)) []byte {
-	t.Helper()
-
-	standIn := "'" + os.Args[0] + "'"
-	tier := func(command string, extra map[string]any) map[string]any {
-		tier := map[string]any{"command": command, "all_targets": "./pkg", "timeout_min": 1, "counter": "go-json"}
-		for key, value := range extra {
-			tier[key] = value
-		}
-		return tier
-	}
-	cfg := map[string]any{
-		"slots":  2,
-		"scoper": "go",
-		"tiers": map[string]any{
-			"tier0": tier(standIn+" {targets} {args}", map[string]any{"parallel": 3, "env": map[string]string{"GOFLAGS": "-trimpath -p={parallel}"}}),
-			"tier1": tier(standIn+" {targets} {args}", map[string]any{"slots": "all"}),
-			"tier2": tier(standIn+" whole", nil),
-			"tier3": tier(standIn+" {targets} {args}", map[string]any{"parallel": 3, "prebuilt_lym": true}),
-			"tier5": tier("go test -json {targets} {args}", map[string]any{"all_targets": "./..."}),
-			"tier6": tier(standIn+" {targets} {args}", nil),
-			"tier7": tier("exec "+standIn+" {targets} {args}", nil),
-		},
-	}
-	if mutate != nil {
-		mutate(cfg)
-	}
-	data, err := yaml.Marshal(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return data
-}
-
-// standaloneWorktree returns a git worktree outside every hub, holding gate.yaml when withConfig is set.
-func standaloneWorktree(t *testing.T, withConfig bool) string {
-	t.Helper()
-	dir := t.TempDir()
-	gitkit.Git(t, dir, "init", "-q")
-	if withConfig {
-		file := configengine.ConfigFile(dir, "gate")
-		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(file, scenarioConfig(t, func(cfg map[string]any) { cfg["scoper"] = "none" }), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return dir
-}
-
-// scenarioHub is one hubforge hub the flows run `lym gate test` over, with a gate config written into it.
-// A flow builds one and runs its steps over it one after another, rewriting the gate config where a step needs another.
-type scenarioHub struct {
-	hub *hubforge.Hub
-	// configPath is the hub's gate.yaml.
-	configPath string
-	// defaultConfig is the gate.yaml the hub starts with, which a step that breaks the config rewrites to repair it.
-	defaultConfig []byte
-	prime         string
-	pool          *gateslot.Pool
-	waitDir       string
-	// buildDir is a directory under the prime for a shared build step to run in.
-	buildDir string
-	// dirt is a file in the prime that keeps its worktree dirty.
-	// The prime starts dirty, so the green record neither carries nor records;
-	// a flow that tests the carry cleans it first and makes it dirty again after.
-	dirt string
-}
-
-// newScenarioHub copies a hub anchored at its root and writes the default gate config into it.
-// It also writes the dirt file into the prime and creates the build dir.
-func newScenarioHub(t *testing.T) *scenarioHub {
-	t.Helper()
-
-	// The flow's steps start gate calls one after another, so the flow holds their units throughout.
-	holdHeavyTree(t, gateTreeUnits)
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	f := &scenarioHub{
-		hub:           h,
-		configPath:    configengine.ConfigFile(h.BoardDir(), "gate"),
-		defaultConfig: scenarioConfig(t, nil),
-		prime:         h.PrimeWorktree(),
-		pool:          hubgeom.GateSlots(h.Location),
-		waitDir:       gateslot.WaitDir(h.Location.AnchorPath()),
-	}
-	f.buildDir = filepath.Join(f.prime, "sub")
-	f.dirt = filepath.Join(f.prime, "dirt.txt")
-	f.writeConfig(t, f.defaultConfig)
-	f.makeDirty(t)
-	if err := os.MkdirAll(f.buildDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return f
-}
-
-// writeConfig replaces the hub's gate.yaml with data.
-func (f *scenarioHub) writeConfig(t *testing.T, data []byte) {
-	t.Helper()
-
-	if err := os.WriteFile(f.configPath, data, 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// writeEnvFile writes an env module file with content at path, creating its directory.
-func (f *scenarioHub) writeEnvFile(t *testing.T, path, content string) {
-	t.Helper()
-
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// requireFree fails the test unless every gate slot of the hub ends up free with no wait record left.
-func (f *scenarioHub) requireFree(t *testing.T) {
-	t.Helper()
-
-	eventually(t, "the slots to be free", func() bool {
-		holders, err := f.pool.Holders()
-		return err == nil && len(holders) == 0
-	})
-	if waits, err := gateslot.ReadWaits(f.waitDir); err != nil || len(waits) != 0 {
-		t.Errorf("ReadWaits = (%+v, %v); want no wait record left", waits, err)
-	}
-}
-
-// acquire takes one slot of the hub's pool for site and releases it when the test ends.
-func (f *scenarioHub) acquire(t *testing.T, site string) *gateslot.Lease {
-	t.Helper()
-
-	lease, err := f.pool.Acquire(context.Background(), gateslot.Holder{Worktree: "/other/worktree", Site: site})
-	if err != nil {
-		t.Fatalf("Acquire: %v", err)
-	}
-	t.Cleanup(func() { _ = lease.Release() })
-	return lease
-}
-
-// writeModule writes a nested module named name under the prime holding files, and returns its directory.
-func (f *scenarioHub) writeModule(t *testing.T, name string, files map[string]string) string {
-	t.Helper()
-
-	root := filepath.Join(f.prime, name)
-	files["go.mod"] = "module example.com/" + name + "\n\ngo 1.21\n"
-	for rel, content := range files {
-		full := filepath.Join(root, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return root
-}
-
-// clean removes the dirt file, so the prime's worktree is clean and the green record carries and records.
-func (f *scenarioHub) clean(t *testing.T) {
-	t.Helper()
-
-	if err := os.Remove(f.dirt); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// makeDirty writes the dirt file, so the prime's worktree is dirty and the green record neither carries nor records.
-func (f *scenarioHub) makeDirty(t *testing.T) {
-	t.Helper()
-
-	if err := os.WriteFile(f.dirt, []byte("dirt\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// withSharedBuild returns a change to a gate config that declares a build step over the stand-in, run in dir.
-// It also sets shared_build on tier0 and tier6.
-func withSharedBuild(dir string) func(cfg map[string]any) {
-	return func(cfg map[string]any) {
-		cfg["build"] = map[string]any{"command": "'" + os.Args[0] + "' sharedbuild", "dir": dir, "env": map[string]string{"BUILD_MARK": "1"}, "timeout_min": 1}
-		tiers := cfg["tiers"].(map[string]any)
-		for _, name := range []string{"tier0", "tier6"} {
-			tiers[name].(map[string]any)["shared_build"] = true
-		}
-	}
-}
-
 // buildRecords returns the stand-in records of the build steps the gate g ran, in invocation order.
 // It leaves out the tier invocations.
 func buildRecords(t *testing.T, g *runningGate) []standInRecord {
 	t.Helper()
 
 	return slices.DeleteFunc(g.records(t), func(record standInRecord) bool { return !record.Build })
-}
-
-// callGate starts a gate over run, waits for it to end and returns it with its exit code.
-func callGate(t *testing.T, run gateRun) (*runningGate, int) {
-	t.Helper()
-
-	g := startGate(t, run)
-	return g, g.wait(t)
-}
-
-// passGate runs a gate over run and fails the test unless it exits 0.
-func passGate(t *testing.T, run gateRun) *runningGate {
-	t.Helper()
-
-	g, code := callGate(t, run)
-	if code != 0 {
-		t.Fatalf("gate %q = exit %d, stdout %q, stderr %q; want 0", run.args, code, g.stdout.String(), g.stderr.String())
-	}
-	return g
 }
 
 // lastEnvelope returns the ok flag and the error text of the JSON envelope the last line of output holds.
@@ -982,7 +621,8 @@ func requireNoRecord(t *testing.T, g *runningGate, why string) {
 // TestGateTest_LiveFlowsOverOneHub runs each family of `lym gate test` effects once over one hub, one flow after another.
 // The decisions a flow rests on are table rows in gatecore.
 // A flow shows what a live hub adds: slots, processes, signals and records on disk.
-// Every flow starts from its own gate config and leaves the slots free.
+// Every flow over the shared hub starts from its own gate config and leaves the slots free.
+// The last flows each build the hub or repository of their own that they need.
 func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -1739,88 +1379,661 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 			t.Errorf("the build directory %s survived the gate (stat err=%v); want it removed", filepath.Dir(bin), err)
 		}
 	})
-}
 
-// TestGateTest_UnsetDirFollowsTheAnchor runs a shared build and three tiers over a hub anchored below its root.
-// It shows the build and each tier start their shell in the directory their dir resolves to.
-// It does so in the hub's worktree and in a plain git worktree of the hub's repository.
-// A target typed from the worktree root reaches each tier relative to that directory.
-// The hub's language is Go, so each tier run prints its started line.
-func TestGateTest_UnsetDirFollowsTheAnchor(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend"})
-	prime := h.PrimeWorktree()
-	anchor := h.Location.AnchorPath()
-	if err := os.MkdirAll(filepath.Join(prime, "sub"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	gateConfig := scenarioConfig(t, func(cfg map[string]any) {
-		cfg["build"] = map[string]any{"command": "'" + os.Args[0] + "' sharedbuild", "timeout_min": 1}
-		tiers := cfg["tiers"].(map[string]any)
-		tiers["tier0"].(map[string]any)["shared_build"] = true
-		tiers["tier6"].(map[string]any)["dir"] = "."
-		tiers["tier2"].(map[string]any)["dir"] = "sub"
-	})
-	if err := os.WriteFile(configengine.ConfigFile(h.BoardDir(), "gate"), gateConfig, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	cwdsOf := func(g *runningGate) []string {
-		var cwds []string
-		for _, record := range g.records(t) {
-			cwds = append(cwds, record.Cwd)
-		}
-		return cwds
-	}
-
-	g := passGate(t, gateRun{cwd: anchor, args: []string{"test", "--tier", "0", "--tier", "2", "--tier", "6", "./pkg"}})
-	if want := []string{anchor, anchor, filepath.Join(prime, "sub"), prime}; !slices.Equal(cwdsOf(g), want) {
-		t.Errorf("build, tier0, tier2 and tier6 ran in %q; want the build and tier0, which set no dir, in the anchor, tier2, whose dir is sub, in sub under the worktree root, and tier6, whose dir is ., in the worktree root: %q", cwdsOf(g), want)
-	}
-	var startedRuns []string
-	// The helper process writes the call's stdout and stderr to the one stdout.
-	for _, started := range gateslot.ParseStartedLines(g.stdout.String()) {
-		startedRuns = append(startedRuns, started.Run)
-	}
-	if want := []string{"tier0", "tier2", "tier6"}; !slices.Equal(startedRuns, want) {
-		t.Errorf("started lines name the runs %q; want one per tier run: %q", startedRuns, want)
-	}
-
-	// A plain git worktree of the hub's repository, outside the hub, runs the same tiers under the hub's config.
-	// Each tier runs in its dir under the plain worktree's root.
-	plain := filepath.Join(t.TempDir(), "plain")
-	gitkit.Git(t, prime, "worktree", "add", "-q", "--detach", plain)
-	plain, err := filepath.EvalSymlinks(plain)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, dir := range []string{"backend", "sub"} {
-		if err := os.MkdirAll(filepath.Join(plain, dir), 0o755); err != nil {
+	// The hub's language is Go, so each tier run prints its started line.
+	t.Run("the shared build and each tier start in the directory their dir resolves to, in the hub's worktree and in a plain one", func(t *testing.T) {
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend"})
+		prime := h.PrimeWorktree()
+		anchor := h.Location.AnchorPath()
+		if err := os.MkdirAll(filepath.Join(prime, "sub"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-	}
-	g = passGate(t, gateRun{cwd: plain, args: []string{"test", "--tier", "0", "--tier", "2", "--tier", "6", "./pkg"}})
-	plainAnchor := filepath.Join(plain, "backend")
-	if want := []string{plainAnchor, plainAnchor, filepath.Join(plain, "sub"), plain}; !slices.Equal(cwdsOf(g), want) {
-		t.Errorf("in a plain worktree, build, tier0, tier2 and tier6 ran in %q; want the same dirs under the plain worktree's root: %q", cwdsOf(g), want)
-	}
+		gateConfig := scenarioConfig(t, func(cfg map[string]any) {
+			cfg["build"] = map[string]any{"command": "'" + os.Args[0] + "' sharedbuild", "timeout_min": 1}
+			tiers := cfg["tiers"].(map[string]any)
+			tiers["tier0"].(map[string]any)["shared_build"] = true
+			tiers["tier6"].(map[string]any)["dir"] = "."
+			tiers["tier2"].(map[string]any)["dir"] = "sub"
+		})
+		if err := os.WriteFile(configengine.ConfigFile(h.BoardDir(), "gate"), gateConfig, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cwdsOf := func(g *runningGate) []string {
+			var cwds []string
+			for _, record := range g.records(t) {
+				cwds = append(cwds, record.Cwd)
+			}
+			return cwds
+		}
 
-	// A target typed from the worktree root names the same package to a tier that runs below the root.
-	// The untracked file keeps the green record of the first call out of this one.
-	if err := os.MkdirAll(filepath.Join(anchor, "pkg"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(anchor, "pkg", "new.txt"), []byte("new\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	g = passGate(t, gateRun{cwd: anchor, args: []string{"test", "--tier", "0", "--tier", "6", "./backend/pkg"}})
-	if want := [][]string{{"./pkg"}, {"./backend/pkg"}}; !reflect.DeepEqual(g.tierArgs(t), want) {
-		t.Errorf("tier0 in backend and tier6 in the root got the targets %q; want %q", g.tierArgs(t), want)
-	}
-	if want := "gate test: tier0 runs in backend, where ./backend/pkg names nothing, so the paths from the worktree root are read as ./pkg\n"; !strings.Contains(g.stdout.String(), want) {
-		t.Errorf("stdout = %q; want it to hold %q", g.stdout.String(), want)
-	}
+		g := passGate(t, gateRun{cwd: anchor, args: []string{"test", "--tier", "0", "--tier", "2", "--tier", "6", "./pkg"}})
+		if want := []string{anchor, anchor, filepath.Join(prime, "sub"), prime}; !slices.Equal(cwdsOf(g), want) {
+			t.Errorf("build, tier0, tier2 and tier6 ran in %q; want the build and tier0, which set no dir, in the anchor, tier2, whose dir is sub, in sub under the worktree root, and tier6, whose dir is ., in the worktree root: %q", cwdsOf(g), want)
+		}
+		var startedRuns []string
+		// The helper process writes the call's stdout and stderr to the one stdout.
+		for _, started := range gateslot.ParseStartedLines(g.stdout.String()) {
+			startedRuns = append(startedRuns, started.Run)
+		}
+		if want := []string{"tier0", "tier2", "tier6"}; !slices.Equal(startedRuns, want) {
+			t.Errorf("started lines name the runs %q; want one per tier run: %q", startedRuns, want)
+		}
+
+		// A plain git worktree of the hub's repository, outside the hub, runs the same tiers under the hub's config.
+		// Each tier runs in its dir under the plain worktree's root.
+		plain := filepath.Join(t.TempDir(), "plain")
+		gitkit.Git(t, prime, "worktree", "add", "-q", "--detach", plain)
+		plain, err := filepath.EvalSymlinks(plain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, dir := range []string{"backend", "sub"} {
+			if err := os.MkdirAll(filepath.Join(plain, dir), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		g = passGate(t, gateRun{cwd: plain, args: []string{"test", "--tier", "0", "--tier", "2", "--tier", "6", "./pkg"}})
+		plainAnchor := filepath.Join(plain, "backend")
+		if want := []string{plainAnchor, plainAnchor, filepath.Join(plain, "sub"), plain}; !slices.Equal(cwdsOf(g), want) {
+			t.Errorf("in a plain worktree, build, tier0, tier2 and tier6 ran in %q; want the same dirs under the plain worktree's root: %q", cwdsOf(g), want)
+		}
+
+		// A target typed from the worktree root names the same package to a tier that runs below the root.
+		// The untracked file keeps the green record of the first call out of this one.
+		if err := os.MkdirAll(filepath.Join(anchor, "pkg"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(anchor, "pkg", "new.txt"), []byte("new\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		g = passGate(t, gateRun{cwd: anchor, args: []string{"test", "--tier", "0", "--tier", "6", "./backend/pkg"}})
+		if want := [][]string{{"./pkg"}, {"./backend/pkg"}}; !reflect.DeepEqual(g.tierArgs(t), want) {
+			t.Errorf("tier0 in backend and tier6 in the root got the targets %q; want %q", g.tierArgs(t), want)
+		}
+		if want := "gate test: tier0 runs in backend, where ./backend/pkg names nothing, so the paths from the worktree root are read as ./pkg\n"; !strings.Contains(g.stdout.String(), want) {
+			t.Errorf("stdout = %q; want it to hold %q", g.stdout.String(), want)
+		}
+	})
+
+	// The runner reads its lease and polls for a slot at the short periods of runnerEnv.
+	t.Run("a run-detached runner abandons its run when its lease passes or it takes a SIGTERM", func(t *testing.T) {
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		if err := os.WriteFile(configengine.ConfigFile(h.BoardDir(), "gate"), scenarioConfig(t, nil), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		prime := h.PrimeWorktree()
+		pool := hubgeom.GateSlots(h.Location)
+		waitDir := gateslot.WaitDir(h.Location.AnchorPath())
+
+		// A lease step starts the runner under an hour's lease and expires it once the runner reached the step's phase.
+		// A slow start under load therefore cannot spend the lease early.
+		runnerEnv := []string{helperLeaseReadEnv + "=50ms", helperSlotPollEnv + "=50ms"}
+
+		// startRunner writes a run directory holding a request for tier0 over ./pkg and a lease of length.
+		// It starts the runner over that directory.
+		startRunner := func(t *testing.T, length time.Duration, env ...string) (*runningGate, detachRun) {
+			t.Helper()
+			run := detachRun{dir: t.TempDir()}
+			data, err := json.Marshal(detachRequest{Verb: verbTest, Args: []string{"./pkg"}, Cwd: prime})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(run.dir, requestFile), data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := run.writeLease(time.Now().Add(length)); err != nil {
+				t.Fatal(err)
+			}
+			return startGate(t, gateRun{cwd: prime, args: []string{"run-detached", run.dir}, env: slices.Concat(runnerEnv, env)}), run
+		}
+		readExit := func(t *testing.T, run detachRun) detachExit {
+			t.Helper()
+			data, err := os.ReadFile(filepath.Join(run.dir, exitFile))
+			if err != nil {
+				t.Fatalf("run %s holds no exit file: %v", run.dir, err)
+			}
+			var exit detachExit
+			if err := json.Unmarshal(data, &exit); err != nil {
+				t.Fatalf("%s: %v", exitFile, err)
+			}
+			return exit
+		}
+		requireFree := func(t *testing.T) {
+			t.Helper()
+			eventually(t, "the slots to be free", func() bool {
+				holders, err := pool.Holders()
+				return err == nil && len(holders) == 0
+			})
+			if waits, err := gateslot.ReadWaits(waitDir); err != nil || len(waits) != 0 {
+				t.Errorf("ReadWaits = (%+v, %v); want no wait record left", waits, err)
+			}
+		}
+
+		t.Run("a lease that passes while the tier runs kills it, frees the slot and abandons the run", func(t *testing.T) {
+			g, run := startRunner(t, time.Hour, helperHoldEnv+"=1")
+			record := g.standIn(t)
+			if err := run.expireLease(time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			g.wait(t)
+			if exit := readExit(t, run); exit != (detachExit{Code: 1, Abandoned: true}) {
+				t.Errorf("exit file = %+v; want code 1, abandoned", exit)
+			}
+			stderr, err := os.ReadFile(filepath.Join(run.dir, stderrFile))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(stderr), abandonedLine(verbTest)) {
+				t.Errorf("stderr file = %q; want the abandoned line", stderr)
+			}
+			eventually(t, "the tier's command and its sleeper to end", func() bool { return processGone(record.PID) && processGone(record.Grandchild) })
+			requireFree(t)
+			records, err := gateslot.ReadRunRecords(runLogDirOf(h.Location, true))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.ContainsFunc(records, func(record gateslot.RunRecord) bool { return record.Abandoned && record.CallID != "" && !record.Build }) {
+				t.Errorf("run records = %+v; want an abandoned tier record with a call id", records)
+			}
+		})
+
+		if runtime.GOOS != "windows" {
+			t.Run("a SIGTERM to the runner abandons the run and frees the slot", func(t *testing.T) {
+				g, run := startRunner(t, time.Hour, helperHoldEnv+"=1")
+				record := g.standIn(t)
+				if err := g.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+					t.Fatal(err)
+				}
+				g.wait(t)
+				if exit := readExit(t, run); exit != (detachExit{Code: 128 + int(syscall.SIGTERM), Abandoned: true}) {
+					t.Errorf("exit file = %+v; want 143, abandoned", exit)
+				}
+				eventually(t, "the tier's command and its sleeper to end", func() bool { return processGone(record.PID) && processGone(record.Grandchild) })
+				requireFree(t)
+			})
+		}
+	})
+
+	t.Run("card-verify refuses what names no card and runs a card's line with its output and exit code", func(t *testing.T) {
+		// worktree returns a git worktree outside every hub holding a plan of cards, or no plan when cards is empty.
+		worktree := func(t *testing.T, cards ...plankit.Card) string {
+			t.Helper()
+			dir := t.TempDir()
+			gitkit.Git(t, dir, "init", "-q")
+			if len(cards) > 0 {
+				plankit.Write(t, planparser.PlanDir(dir), plankit.Plan{Approved: true, Cards: cards})
+			}
+			return dir
+		}
+		// The rows only read the two worktrees, so they share them and run in parallel.
+		planned := worktree(t, verifyCard(1, "alpha", "true"), verifyCard(2, "beta", ""), verifyCard(3, "gamma", "echo from-the-line; exit 3"))
+		unplanned := worktree(t)
+
+		tests := []struct {
+			name      string
+			dir       string
+			id        string
+			wantExit  int
+			wantParts []string
+		}{
+			{
+				name:      "an unknown id is refused naming the plan's ids",
+				dir:       planned,
+				id:        "9",
+				wantExit:  1,
+				wantParts: []string{"names no card", "1-alpha, 2-beta, 3-gamma", "way forward"},
+			},
+			{
+				name:      "a worktree with no plan is refused naming the task worktree",
+				dir:       unplanned,
+				id:        "1",
+				wantExit:  1,
+				wantParts: []string{"holds no plan", "run it from the task worktree whose _lym/plan holds the card"},
+			},
+			{
+				name:      "a card with no verify line passes saying so",
+				dir:       planned,
+				id:        "2",
+				wantParts: []string{"card 2-beta has no **Verify:** line"},
+			},
+			{
+				name:      "a line's output reaches the verb's output with its exit code",
+				dir:       planned,
+				id:        "3-gamma",
+				wantExit:  3,
+				wantParts: []string{"from-the-line", "exited 3"},
+			},
+			{
+				name:     "a worktree outside every hub runs the line unslotted and passes",
+				dir:      planned,
+				id:       "01",
+				wantExit: 0,
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				var out bytes.Buffer
+				if got := clihelp.ExecuteIn(Command(), tt.dir, &out, []string{"card-verify", tt.id}); got != tt.wantExit {
+					t.Errorf("card-verify %s exit = %d, output %q; want %d", tt.id, got, out.String(), tt.wantExit)
+				}
+				for _, part := range tt.wantParts {
+					if !strings.Contains(out.String(), part) {
+						t.Errorf("card-verify %s output = %q; want it to hold %q", tt.id, out.String(), part)
+					}
+				}
+			})
+		}
+
+		t.Run("the verb is annotated for the role audience", func(t *testing.T) {
+			t.Parallel()
+			if got := cardVerifyCmd(defaultDetachSeams()).Annotations[clihelp.AudienceAnnotation]; got != clihelp.AudienceRole {
+				t.Errorf("audience annotation = %q; want %q", got, clihelp.AudienceRole)
+			}
+		})
+	})
+
+	t.Run("the exit codes read from real children that exit, take a signal or never start", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("the commands run a POSIX shell")
+		}
+		tests := []struct {
+			name   string
+			script string
+			// wantTier is the code of a tier command, which reads a crash signal as 128 plus its number;
+			// wantPlain is the code of any other child, which reads every signal as 1.
+			wantTier  int
+			wantPlain int
+		}{
+			{"Exited", "exit 7", 7, 7},
+			{"Passed", "exit 0", 0, 0},
+			{"SegmentationFault", "kill -SEGV $$", 128 + int(syscall.SIGSEGV), 1},
+			{"Aborted", "kill -ABRT $$", 128 + int(syscall.SIGABRT), 1},
+			{"KilledIsNoCrash", "kill -KILL $$", 1, 1},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				err := execkit.Command("sh", "-c", tt.script).Run()
+				if got := gaterun.TierExitCode(err); got != tt.wantTier {
+					t.Errorf("TierExitCode(%q) = %d; want %d", tt.script, got, tt.wantTier)
+				}
+				if got := exitCodeOf(err); got != tt.wantPlain {
+					t.Errorf("exitCodeOf(%q) = %d; want %d", tt.script, got, tt.wantPlain)
+				}
+			})
+		}
+
+		t.Run("NeverStarted", func(t *testing.T) {
+			t.Parallel()
+			err := execkit.Command("/nonexistent/lym-gate-test-shell").Run()
+			if got := gaterun.TierExitCode(err); got != 1 {
+				t.Errorf("TierExitCode(a command that cannot start) = %d; want 1", got)
+			}
+			if got := exitCodeOf(err); got != 1 {
+				t.Errorf("exitCodeOf(a command that cannot start) = %d; want 1", got)
+			}
+		})
+	})
+
+	// The steps of this one run one after another: each changes the one hub's repository that the next step reads.
+	t.Run("the failure report reads the changed files and the lint findings of a real repository", func(t *testing.T) {
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
+		prime := h.PrimeWorktree()
+		pair := h.PairCodeWorktree(hubforge.TemplatePairSlug)
+
+		t.Run("PatternHeadroomLintNamesAnOverviewGrownPastTheHeadroom", func(t *testing.T) {
+			from, err := patternlint.BaseAt(prime, prime, "HEAD")
+			if err != nil {
+				t.Fatal(err)
+			}
+			base := from.Overview
+			head := bytes.Repeat([]byte("x"), len(base)+pattern.HeadroomBytes+500)
+			if err := os.WriteFile(filepath.Join(prime, "PATTERN.md"), head, 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			got := runLints(prime, prime, []string{gateslot.LintPattern}, "", nil)
+			message := fmt.Sprintf("PATTERN.md: overview grew to %d bytes from %d, past the %d-byte headroom line; cut %d bytes", len(head), len(base), pattern.HeadroomBytes, len(head)-max(len(base), pattern.HeadroomBytes))
+			want := []failedRun{{
+				label: "lint pattern", outcome: "1 finding", wayForward: patternlint.WayForward,
+				failures: []runFailure{{lines: []string{message}}},
+			}}
+			if diff := cmp.Diff(want, got, cmp.AllowUnexported(failedRun{}, runFailure{})); diff != "" {
+				t.Errorf("runLints() mismatch (-want +got):\n%s", diff)
+			}
+		})
+
+		t.Run("TheMergeBaseWithTheParentListsCommittedAndUntrackedFiles", func(t *testing.T) {
+			for rel, content := range map[string]string{"committed/c.go": "package committed\n", "untracked/u.go": "package untracked\n"} {
+				full := filepath.Join(pair, filepath.FromSlash(rel))
+				if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			gitkit.Git(t, pair, "add", "committed")
+			gitkit.Git(t, pair, "commit", "-q", "-m", "commit one file after the merge base")
+			location, err := lymcwd.ResolveWorktree(pair)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			got := touchedFiles(context.Background(), location, pair, true)
+			if diff := cmp.Diff([]string{"committed/c.go", "untracked/u.go"}, got); diff != "" {
+				t.Errorf("touchedFiles() mismatch (-want +got):\n%s", diff)
+			}
+		})
+
+		t.Run("AnUnreadableMergeBaseFallsBackToTheFilesChangedSinceHEAD", func(t *testing.T) {
+			// Renaming the parent branch the pair's origin record names leaves the merge base unreadable.
+			gitkit.Git(t, prime, "branch", "-m", "main", "main-renamed")
+			location, err := lymcwd.ResolveWorktree(pair)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			got := touchedFiles(context.Background(), location, pair, true)
+			if diff := cmp.Diff([]string{"untracked/u.go"}, got); diff != "" {
+				t.Errorf("touchedFiles() mismatch (-want +got):\n%s", diff)
+			}
+		})
+
+		t.Run("TierRuleLintNamesATestThatDoesNotOpenWithRequire", func(t *testing.T) {
+			if err := os.WriteFile(filepath.Join(pair, "bare_test.go"), []byte("package p\n\nimport \"testing\"\n\nfunc TestBare(t *testing.T) {}\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			got := runLints(pair, pair, []string{gateslot.LintTiers}, "", nil)
+			want := []failedRun{{
+				label: "lint tiers", outcome: "1 finding", wayForward: tierlint.WayForward,
+				failures: []runFailure{{lines: []string{"bare_test.go: TestBare does not open with tiergate.Require(t, N) naming its tier"}}},
+			}}
+			if diff := cmp.Diff(want, got, cmp.AllowUnexported(failedRun{}, runFailure{})); diff != "" {
+				t.Errorf("runLints() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	})
+
+	// The wording of the stray-file line is covered where it is built, in internal/gaterun.
+	t.Run("a tier run that leaves new untracked files in its git worktree fails naming them", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("the tier command is a POSIX shell")
+		}
+		root := newStrayRepo(t)
+		if err := os.WriteFile(filepath.Join(root, "before.txt"), []byte("untracked\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		env := []string{"PATH=" + os.Getenv("PATH")}
+
+		// The steps run one after another: each leaves files in the one repository that the next step's listing starts from,
+		// so each names files of its own.
+		runs := []struct {
+			name    string
+			command string
+			// wantExit is the tier's exit code.
+			wantExit int
+			// wantNamed are the files the stray-file line names, in order; nil means no line.
+			wantNamed []string
+		}{
+			{name: "ANewFileFailsAPassingTier", command: "mkdir -p internal/p && touch internal/p/.lock", wantExit: 1, wantNamed: []string{"internal/p/.lock"}},
+			{name: "AFailingTierKeepsItsExitCode", command: "touch z.lock a.lock; exit 3", wantExit: 3, wantNamed: []string{"a.lock", "z.lock"}},
+			{name: "AFileUntrackedBeforeTheRunIsNotNamed", command: "touch before.txt"},
+			{name: "AnIgnoredFileIsNotNamed", command: "touch out.ignored"},
+			{name: "AFileTheRunRemovesIsNotNamed", command: "touch gone.lock && rm gone.lock"},
+		}
+		for _, tt := range runs {
+			t.Run(tt.name, func(t *testing.T) {
+				var stderr bytes.Buffer
+
+				result := runTier(context.Background(), io.Discard, strayRun(tt.command, root), env, strayRequest(root, &stderr))
+
+				if result.refusal != "" || result.record.ExitCode != tt.wantExit {
+					t.Fatalf("runTier() = refusal %q, exit %d; want exit %d and no refusal", result.refusal, result.record.ExitCode, tt.wantExit)
+				}
+				wantOutcome := "failed"
+				if tt.wantExit == 0 {
+					wantOutcome = "passed"
+				}
+				if result.record.Outcome != wantOutcome {
+					t.Errorf("runTier() outcome = %q; want %q", result.record.Outcome, wantOutcome)
+				}
+				if tt.wantNamed == nil {
+					if stderr.Len() != 0 || len(result.causes) != 0 {
+						t.Errorf("runTier() stderr = %q, causes = %q; want neither", stderr.String(), result.causes)
+					}
+					return
+				}
+				wantPrefix := strayLinePrefix(tt.wantNamed...)
+				line, oneLine := strings.CutSuffix(stderr.String(), "\n")
+				if !oneLine || strings.Contains(line, "\n") || !strings.HasPrefix(line, wantPrefix) || !strings.Contains(line, "; way forward: ") {
+					t.Fatalf("runTier() stderr = %q; want one line opening %q with a way forward", stderr.String(), wantPrefix)
+				}
+				if !slices.Contains(result.causes, line) || !strings.Contains(string(result.log), line+"\n") {
+					t.Errorf("runTier() causes = %q, log = %q; want the line in both", result.causes, result.log)
+				}
+			})
+		}
+
+		t.Run("ADirectoryOutsideEveryRepositoryIsNotCheckedAndSaysSo", func(t *testing.T) {
+			outside := t.TempDir()
+			var stderr bytes.Buffer
+
+			result := runTier(context.Background(), io.Discard, strayRun("touch new.lock", outside), env, strayRequest(outside, &stderr))
+
+			if result.refusal != "" || result.record.ExitCode != 0 || len(result.causes) != 0 {
+				t.Errorf("runTier() = refusal %q, exit %d, causes %q; want a pass with no cause",
+					result.refusal, result.record.ExitCode, result.causes)
+			}
+			wantPrefix := "gate test: tier1 is not checked for files it leaves in the worktree " + outside + ", "
+			line, oneLine := strings.CutSuffix(stderr.String(), "\n")
+			if !oneLine || strings.Contains(line, "\n") || !strings.HasPrefix(line, wantPrefix) || !strings.Contains(line, "; way forward: ") {
+				t.Errorf("runTier() stderr = %q; want one line opening %q with a way forward", stderr.String(), wantPrefix)
+			}
+		})
+
+		t.Run("ARefusedRunNamesNoStrayFile", func(t *testing.T) {
+			var stderr bytes.Buffer
+			// The first invocation leaves a file; the second starts in a directory that does not exist, which refuses the run.
+			run := strayRun("touch r.lock", root, filepath.Join(root, "missing"))
+
+			result := runTier(context.Background(), io.Discard, run, env, strayRequest(root, &stderr))
+
+			if result.refusal == "" {
+				t.Fatalf("runTier() refusal = %q; want one for a shell that cannot start", result.refusal)
+			}
+			if strings.Contains(stderr.String(), "untracked files") || len(result.causes) != 0 {
+				t.Errorf("runTier() stderr = %q, causes = %q; want no stray-file line for a refused run", stderr.String(), result.causes)
+			}
+		})
+
+		t.Run("EveryAttemptIsHeldToTheFirstListing", func(t *testing.T) {
+			before, err := gaterun.UntrackedFiles(root)
+			if err != nil {
+				t.Fatalf("UntrackedFiles() = %v; want the repository listed", err)
+			}
+
+			first := runTierChecked(context.Background(), io.Discard, strayRun("touch a1.lock; exit 1", root), env, strayRequest(root, io.Discard), before, true)
+			var stderr bytes.Buffer
+			second := runTierChecked(context.Background(), io.Discard, strayRun("true", root), env, strayRequest(root, &stderr), before, true)
+
+			if first.record.ExitCode != 1 {
+				t.Fatalf("first attempt exit = %d; want 1", first.record.ExitCode)
+			}
+			if second.record.ExitCode != 1 || !strings.Contains(stderr.String(), `"a1.lock"`) {
+				t.Errorf("second attempt = exit %d, stderr %q; want exit 1 naming the file the first attempt left", second.record.ExitCode, stderr.String())
+			}
+		})
+
+		t.Run("ACopiesRunNamesTheStrayFileOnceAndRecordsItAsFailedRunCause", func(t *testing.T) {
+			var stderr bytes.Buffer
+			request := strayRequest(root, &stderr)
+			request.copiesRun = 2
+			run := strayRun("touch c.lock", root)
+
+			result := runTier(context.Background(), io.Discard, run, env, request)
+
+			line, _ := strings.CutSuffix(stderr.String(), "\n")
+			if result.record.ExitCode != 1 || len(result.causes) != 1 || result.causes[0] != line || !strings.Contains(line, `"c.lock"`) {
+				t.Fatalf("runTier() = exit %d, causes %q, stderr %q; want exit 1 and the stray-file line once", result.record.ExitCode, result.causes, stderr.String())
+			}
+			exe := &execution{request: request}
+
+			exe.addFailedRuns(run, result, "run.log")
+
+			if len(exe.failed) != 1 || exe.failed[0].label != runLabel(run) || !slices.Equal(exe.failed[0].causes, []string{line}) {
+				t.Errorf("addFailedRuns() failed = %+v; want one run labelled %q holding the stray-file line", exe.failed, runLabel(run))
+			}
+		})
+
+		t.Run("TheGreenAwarePathFailsATierThatLeavesAStrayFile", func(t *testing.T) {
+			var out, stderr bytes.Buffer
+			exe := &execution{
+				ctx:       context.Background(),
+				out:       &out,
+				request:   strayRequest(root, &stderr),
+				env:       env,
+				runLogDir: t.TempDir(),
+				callID:    "stray",
+			}
+
+			end := exe.runGreenAware(strayRun("touch s.lock", root))
+
+			if end.code != 1 || end.halt || !strings.Contains(stderr.String(), `"s.lock"`) {
+				t.Fatalf("runGreenAware() = %+v, stderr %q; want exit 1 and no halt, naming s.lock", end, stderr.String())
+			}
+			if len(exe.failed) != 1 || !slices.ContainsFunc(exe.failed[0].causes, func(cause string) bool { return strings.Contains(cause, `"s.lock"`) }) {
+				t.Errorf("runGreenAware() failed = %+v; want one failed run holding the stray-file line", exe.failed)
+			}
+		})
+	})
+
+	// Each package of a covered caching tier runs under that tier's command with its cache flag,
+	// and the rest under the tier's own.
+	t.Run("a tier run hands the packages of a covered caching tier to that tier's command", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("the commands echo a POSIX shell variable")
+		}
+
+		moduleDir := writeTierModule(t)
+		mixed := "package p\n\nimport (\n\t\"testing\"\n\n\t\"github.com/Knatte18/loomyard/internal/testkit/tiergate\"\n)\n\n" +
+			"func TestZero(t *testing.T) {\n\ttiergate.Require(t, 0)\n}\n\nfunc TestOne(t *testing.T) {\n\ttiergate.Require(t, 1)\n}\n"
+		if err := os.MkdirAll(filepath.Join(moduleDir, "c"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(moduleDir, "c", "p_test.go"), []byte(mixed), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		env := slices.DeleteFunc(os.Environ(), func(entry string) bool { return strings.HasPrefix(entry, "GOFLAGS=") })
+		cachedTier0 := gateslot.Tier{Command: "echo zero {test_targets} {args} $GOFLAGS", Counter: counterGoJSON, TestCache: true}
+		uncachedTier0 := cachedTier0
+		uncachedTier0.TestCache = false
+		argslessTier0 := cachedTier0
+		argslessTier0.Command = "echo zero {test_targets} $GOFLAGS"
+		unsplit := "narrowed ./a ./b ./c -count=1\nwhole ./a ./b ./c\n"
+
+		tests := []struct {
+			name       string
+			covered    gateslot.Tier
+			targets    []string
+			runsLive   bool
+			wantOutput string
+			wantStderr string
+		}{
+			{
+				name:       "a package with tests of a cached covered tier alone runs under that tier's command and cache flag",
+				covered:    cachedTier0,
+				targets:    []string{"./a", "./b", "./c"},
+				wantOutput: "zero ./b -skip=^tier0$\nnarrowed ./a ./c -count=1\nwhole ./a ./b ./c\n",
+			},
+			{
+				name:       "a covered tier without test_cache runs inside the tier's own command",
+				covered:    uncachedTier0,
+				targets:    []string{"./a", "./b", "./c"},
+				wantOutput: unsplit,
+			},
+			{
+				name:       "a call whose runs must start their tests hands no package to a covered tier",
+				covered:    cachedTier0,
+				targets:    []string{"./a", "./b", "./c"},
+				runsLive:   true,
+				wantOutput: unsplit,
+			},
+			{
+				name:       "a covered tier whose command lacks {args} runs inside the tier's own command",
+				covered:    argslessTier0,
+				targets:    []string{"./a", "./b", "./c"},
+				wantOutput: unsplit,
+			},
+			{
+				name:       "an invocation whose packages would all go to a covered tier runs unsplit under the tier's own command",
+				covered:    cachedTier0,
+				targets:    []string{"./b"},
+				wantOutput: "narrowed ./b -count=1\nwhole ./b\n",
+				wantStderr: "",
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				var output, stderr bytes.Buffer
+				counter, err := newCounter(counterGoJSON, &output)
+				if err != nil {
+					t.Fatal(err)
+				}
+				run := tierRun{
+					number:       1,
+					tier:         gateslot.Tier{Command: "echo narrowed {test_targets} $GOFLAGS && echo whole {targets}", Counter: counterGoJSON, Covers: []int{0}},
+					invocations:  []invocation{{dir: moduleDir, targets: tt.targets}},
+					coveredTiers: map[int]gateslot.Tier{0: tt.covered},
+				}
+				request := testRequest{goBinary: defaultGoBinary, root: moduleDir, stderr: &stderr, pipeWaitDelay: defaultPipeWaitDelay, runsLive: tt.runsLive}
+
+				exit, _, _, refusal := runInvocations(context.Background(), run, counter, env, request, func(string) {})
+				if err := counter.Flush(); err != nil {
+					t.Fatal(err)
+				}
+				if exit != 0 || refusal != "" {
+					t.Errorf("runInvocations() = exit %d, refusal %q; want exit 0 and no refusal", exit, refusal)
+				}
+				if output.String() != tt.wantOutput {
+					t.Errorf("command output = %q; want %q", output.String(), tt.wantOutput)
+				}
+				if stderr.String() != tt.wantStderr {
+					t.Errorf("stderr = %q; want %q", stderr.String(), tt.wantStderr)
+				}
+			})
+		}
+	})
+
+	t.Run("BuildWorktree answers whether the worktree as it stands builds", func(t *testing.T) {
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		cfg := gateslot.Config{Slots: 1, Build: gateslot.BuildStep{
+			Command: "cat source.txt && grep -q \"$WANTED\" source.txt", Env: map[string]string{"WANTED": "builds"}, TimeoutMin: 1,
+		}}
+		for _, tt := range []struct {
+			source  string
+			wantErr string
+		}{
+			{"builds\n", ""},
+			{"broken\n", "gate.build exited 1"},
+		} {
+			// The file is never committed, as a caller's rewrite is not when it asks.
+			plankit.WriteTree(t, h.PrimeWorktree(), map[string]string{"source.txt": tt.source})
+			var out bytes.Buffer
+
+			err := BuildWorktree(context.Background(), h.Location, cfg, "test build", &out)
+
+			if (err == nil) != (tt.wantErr == "") || (err != nil && err.Error() != tt.wantErr) {
+				t.Errorf("BuildWorktree() over %q = %v; want error %q", tt.source, err, tt.wantErr)
+			}
+			if out.String() != tt.source {
+				t.Errorf("BuildWorktree() over %q wrote %q; want the build's output %q", tt.source, out.String(), tt.source)
+			}
+		}
+	})
 }
 
 // TestGateTest_CheckoutRootMovesTheBuildAndTierDirs pins that a request's checkout root moves the shared build's dir.
@@ -1947,113 +2160,6 @@ func TestGate_ARefusedTenterStartRunsNothing(t *testing.T) {
 	}
 	if ran := ranStandIn(); ran != 0 {
 		t.Errorf("the stand-in ran %d times; want no tier command run", ran)
-	}
-}
-
-// TestGateRunner starts the gate helper as `run-detached` over run directories the test writes itself.
-// The stand-in is the tier command.
-// The runner reads its lease and polls for a slot at the short periods of runnerEnv.
-func TestGateRunner(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	// The steps start runners of a stand-in tier one after another, so the test holds their light units throughout.
-	// It takes them before any step's lease starts counting, so a wait for units cannot spend a lease.
-	holdHeavyTree(t, lightTreeUnits)
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	if err := os.WriteFile(configengine.ConfigFile(h.BoardDir(), "gate"), scenarioConfig(t, nil), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	prime := h.PrimeWorktree()
-	pool := hubgeom.GateSlots(h.Location)
-	waitDir := gateslot.WaitDir(h.Location.AnchorPath())
-
-	// A lease step starts the runner under an hour's lease and expires it once the runner reached the step's phase.
-	// A slow start under load therefore cannot spend the lease early.
-	runnerEnv := []string{helperLeaseReadEnv + "=50ms", helperSlotPollEnv + "=50ms"}
-
-	// startRunner writes a run directory holding a request for tier0 over ./pkg and a lease of length.
-	// It starts the runner over that directory.
-	startRunner := func(t *testing.T, length time.Duration, env ...string) (*runningGate, detachRun) {
-		t.Helper()
-		run := detachRun{dir: t.TempDir()}
-		data, err := json.Marshal(detachRequest{Verb: verbTest, Args: []string{"./pkg"}, Cwd: prime})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(run.dir, requestFile), data, 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if err := run.writeLease(time.Now().Add(length)); err != nil {
-			t.Fatal(err)
-		}
-		return startGate(t, gateRun{cwd: prime, args: []string{"run-detached", run.dir}, env: slices.Concat(runnerEnv, env)}), run
-	}
-	readExit := func(t *testing.T, run detachRun) detachExit {
-		t.Helper()
-		data, err := os.ReadFile(filepath.Join(run.dir, exitFile))
-		if err != nil {
-			t.Fatalf("run %s holds no exit file: %v", run.dir, err)
-		}
-		var exit detachExit
-		if err := json.Unmarshal(data, &exit); err != nil {
-			t.Fatalf("%s: %v", exitFile, err)
-		}
-		return exit
-	}
-	requireFree := func(t *testing.T) {
-		t.Helper()
-		eventually(t, "the slots to be free", func() bool {
-			holders, err := pool.Holders()
-			return err == nil && len(holders) == 0
-		})
-		if waits, err := gateslot.ReadWaits(waitDir); err != nil || len(waits) != 0 {
-			t.Errorf("ReadWaits = (%+v, %v); want no wait record left", waits, err)
-		}
-	}
-
-	t.Run("a lease that passes while the tier runs kills it, frees the slot and abandons the run", func(t *testing.T) {
-		g, run := startRunner(t, time.Hour, helperHoldEnv+"=1")
-		record := g.standIn(t)
-		if err := run.expireLease(time.Now()); err != nil {
-			t.Fatal(err)
-		}
-		g.wait(t)
-		if exit := readExit(t, run); exit != (detachExit{Code: 1, Abandoned: true}) {
-			t.Errorf("exit file = %+v; want code 1, abandoned", exit)
-		}
-		stderr, err := os.ReadFile(filepath.Join(run.dir, stderrFile))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(string(stderr), abandonedLine(verbTest)) {
-			t.Errorf("stderr file = %q; want the abandoned line", stderr)
-		}
-		eventually(t, "the tier's command and its sleeper to end", func() bool { return processGone(record.PID) && processGone(record.Grandchild) })
-		requireFree(t)
-		records, err := gateslot.ReadRunRecords(runLogDirOf(h.Location, true))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !slices.ContainsFunc(records, func(record gateslot.RunRecord) bool { return record.Abandoned && record.CallID != "" && !record.Build }) {
-			t.Errorf("run records = %+v; want an abandoned tier record with a call id", records)
-		}
-	})
-
-	if runtime.GOOS != "windows" {
-		t.Run("a SIGTERM to the runner abandons the run and frees the slot", func(t *testing.T) {
-			g, run := startRunner(t, time.Hour, helperHoldEnv+"=1")
-			record := g.standIn(t)
-			if err := g.cmd.Process.Signal(syscall.SIGTERM); err != nil {
-				t.Fatal(err)
-			}
-			g.wait(t)
-			if exit := readExit(t, run); exit != (detachExit{Code: 128 + int(syscall.SIGTERM), Abandoned: true}) {
-				t.Errorf("exit file = %+v; want 143, abandoned", exit)
-			}
-			eventually(t, "the tier's command and its sleeper to end", func() bool { return processGone(record.PID) && processGone(record.Grandchild) })
-			requireFree(t)
-		})
 	}
 }
 

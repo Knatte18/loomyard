@@ -200,28 +200,6 @@ func TestAShellWhoseScopeCannotStartIsRefusedOnlyUnderACarriedCap(t *testing.T) 
 // passed reports a shell that ran and exited 0.
 type shellRunner func(t *testing.T, dir, command string, env []string, stderr io.Writer) (result tierResult, passed bool)
 
-// runTierShell runs command as the shell of a tier with no `gate.tiers.<tier>.memory_mb`.
-func runTierShell(t *testing.T, dir, command string, env []string, stderr io.Writer) (tierResult, bool) {
-	t.Helper()
-	request := testRequest{root: dir, stderr: stderr, timeoutUnit: 30 * time.Second, pipeWaitDelay: defaultPipeWaitDelay}
-	run := tierRun{number: 1, tier: gateslot.Tier{Command: command, Counter: counterGoJSON, TimeoutMin: 1}, invocations: []invocation{{dir: dir}}}
-	result := runTier(context.Background(), io.Discard, run, env, request)
-	return result, result.refusal == "" && result.record.ExitCode == 0
-}
-
-// runBuildShell runs command as the shell of the hub's build step.
-func runBuildShell(t *testing.T, dir, command string, env []string, stderr io.Writer) (tierResult, bool) {
-	t.Helper()
-	e := &execution{
-		ctx:       context.Background(),
-		out:       io.Discard,
-		request:   testRequest{root: dir, stderr: stderr, timeoutUnit: 30 * time.Second, pipeWaitDelay: defaultPipeWaitDelay},
-		cfg:       gateslot.Config{Build: gateslot.BuildStep{Command: command, Dir: dir, TimeoutMin: 1}},
-		runLogDir: t.TempDir(),
-	}
-	return e.runBuild(tierRun{number: 0}, env)
-}
-
 // inScopeEnv names, in a test process inScope started, the test it was started for.
 const inScopeEnv = "GATECLI_TEST_IN_SCOPE"
 

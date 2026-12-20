@@ -35,56 +35,6 @@ const (
 	typescriptInstalled     = "{}\n"
 )
 
-// typescriptCallFixture is the worktree of a typescript call test.
-// It holds a module and a test file under web/src, and a test helper under web/test.
-// The diff changes the module and the helper, and the test file when it names one.
-type typescriptCallFixture struct {
-	// testFile is the base name of the changed test file under web/src; empty for a diff that changes none.
-	testFile string
-}
-
-func (f typescriptCallFixture) testPath() string {
-	return "web/src/" + f.testFile
-}
-
-// changed returns the worktree-relative slash paths that differ between the base and the working tree.
-func (f typescriptCallFixture) changed() []string {
-	changed := []string{"web/src/halve.ts", "web/test/helpers.ts"}
-	if f.testFile != "" {
-		changed = append(changed, f.testPath())
-	}
-	return changed
-}
-
-// baseFiles returns the files of the base's commit.
-func (f typescriptCallFixture) baseFiles() map[string]string {
-	files := map[string]string{"web/src/halve.ts": "base halve\n", "web/test/helpers.ts": "base helpers\n"}
-	if f.testFile != "" {
-		files[f.testPath()] = "base test\n"
-	}
-	return files
-}
-
-// headFiles returns the files of the working tree; installed adds its installed packages at the root.
-func (f typescriptCallFixture) headFiles(installed bool) map[string]string {
-	files := map[string]string{"web/src/halve.ts": "head halve\n", "web/test/helpers.ts": "head helpers\n"}
-	if f.testFile != "" {
-		files[f.testPath()] = "head test\n"
-	}
-	if installed {
-		files[typescriptInstallMarker] = typescriptInstalled
-	}
-	return files
-}
-
-// checkoutFiles returns the files a checkout of the base holds when a tier runs.
-// They are the base's module, the working tree's test file and helper, and the linked packages.
-func (f typescriptCallFixture) checkoutFiles() map[string]string {
-	return map[string]string{
-		"web/src/halve.ts": "base halve\n", "web/test/helpers.ts": "head helpers\n", f.testPath(): "head test\n", typescriptInstallMarker: typescriptInstalled,
-	}
-}
-
 // typescriptTierRuns stands in for the tier runs of a typescript call.
 // A run of a tier writes a copy of the recording the test names, and checks the request and the checkout it gets.
 type typescriptTierRuns struct {

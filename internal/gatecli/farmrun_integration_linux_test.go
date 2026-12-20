@@ -7,10 +7,12 @@
 // The other takes the flows that check a run against the worktree:
 // a run that matches a local one, the worktree's files and the modules a farm lacks.
 // The prime of each hub holds a fixture Go module.
+// It also holds the rig the package's Linux farm tests build on.
 
 package gatecli
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -27,9 +29,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/mod/sumdb/dirhash"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/beamsetting"
@@ -43,6 +48,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -226,6 +232,465 @@ func newFarmTestRoot(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return testRoot
+}
+
+// farmStatusDoc is the farm object of `lym gate status`.
+type farmStatusDoc struct {
+	Address   string `json:"address"`
+	Live      bool   `json:"live"`
+	BindCause string `json:"bind_cause"`
+	Farms     []struct {
+		Machine string `json:"machine"`
+		Slots   int    `json:"slots"`
+		BuildID string `json:"build_id"`
+	} `json:"farms"`
+	Up      bool   `json:"up"`
+	Reason  string `json:"reason"`
+	Slots   int    `json:"slots"`
+	Holders []struct {
+		Host            string `json:"host"`
+		Worktree        string `json:"worktree"`
+		Tier            string `json:"tier"`
+		Started         string `json:"started"`
+		ExpectedSeconds int    `json:"expected_seconds"`
+	} `json:"holders"`
+	Queue   int `json:"queue"`
+	Refused *struct {
+		Machine    string `json:"machine"`
+		At         string `json:"at"`
+		WayForward string `json:"way_forward"`
+	} `json:"refused"`
+}
+
+// requireRefusal runs the `lym gate farm <leaf>` of bin in dir and checks that it refuses naming want.
+func requireRefusal(t *testing.T, bin, dir, leaf, want string) {
+	t.Helper()
+	out, code, err := lymbin.Run(bin, dir, time.Minute, "gate", "farm", leaf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code == 0 || !strings.Contains(out, want) {
+		t.Errorf("gate farm %s in %s = exit %d, %s; want a refusal naming %q", leaf, dir, code, out, want)
+	}
+}
+
+// farmStatusBound is how long a test waits for the listener's record or status to show what it waits for.
+const farmStatusBound = 30 * time.Second
+
+// waitFarmStatus runs `lym gate status` in dir until its farm object satisfies holds, and returns it.
+// It runs the status again on each change to the state record or socket at paths, and once a second without one.
+func waitFarmStatus(t *testing.T, bin, dir string, paths farmlisten.Paths, holds func(farmStatusDoc) bool) farmStatusDoc {
+	t.Helper()
+	var last string
+	var status farmStatusDoc
+	satisfied := func() bool {
+		out, code, err := lymbin.Run(bin, dir, time.Minute, "gate", "status")
+		if err != nil || code != 0 {
+			t.Fatalf("gate status = exit %d, %v, %s", code, err, out)
+		}
+		last = out
+		for line := range strings.Lines(out) {
+			var envelope struct {
+				Farm *farmStatusDoc `json:"farm"`
+			}
+			if json.Unmarshal([]byte(line), &envelope) == nil && envelope.Farm != nil {
+				status = *envelope.Farm
+				return holds(status)
+			}
+		}
+		t.Logf("gate status output with no farm object: %s", last)
+		return false
+	}
+	names := []string{filepath.Base(paths.State), filepath.Base(paths.Socket)}
+	if !awaitChange(filepath.Dir(paths.State), names, farmStatusBound, satisfied) {
+		t.Fatalf("timed out waiting for gate status to show what the test waits for; last output: %s", last)
+	}
+	return status
+}
+
+// freePort returns a port nothing listens on.
+func freePort(t *testing.T) int {
+	t.Helper()
+	listener, err := net.Listen("tcp", "0.0.0.0:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	return listener.Addr().(*net.TCPAddr).Port
+}
+
+// captureStderr returns a file a started process's stderr goes to, and a reader of what it holds so far.
+func captureStderr(t *testing.T) (*os.File, func() string) {
+	t.Helper()
+	file, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { file.Close() })
+	return file, func() string {
+		data, err := os.ReadFile(file.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+}
+
+// endProcess sends cmd the signal and waits for it to exit.
+func endProcess(t *testing.T, cmd *exec.Cmd, signal syscall.Signal) {
+	t.Helper()
+	if cmd.ProcessState != nil {
+		return
+	}
+	if err := cmd.Process.Signal(signal); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		t.Errorf("signal %d: %v", cmd.Process.Pid, err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = cmd.Wait()
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Minute):
+		t.Errorf("process %d did not exit", cmd.Process.Pid)
+		_ = cmd.Process.Kill()
+		<-done
+	}
+}
+
+// reflectingClient sends the listener at address a challenge of its own and answers with the listener's own proof.
+// The listener sends its challenge only once a peer's opening bytes have told it from a bootstrap request.
+// It returns the error of the read that follows them.
+func reflectingClient(t *testing.T, address string) error {
+	t.Helper()
+	conn, err := net.Dial("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Write(make([]byte, farmwire.ChallengeBytes)); err != nil {
+		t.Fatalf("write to the listener: %v", err)
+	}
+	if _, err := io.ReadFull(conn, make([]byte, farmwire.ChallengeBytes)); err != nil {
+		t.Fatalf("read the listener's challenge: %v", err)
+	}
+	// The proof is as long as a challenge.
+	proof := make([]byte, farmwire.ChallengeBytes)
+	if _, err := io.ReadFull(conn, proof); err != nil {
+		t.Fatalf("read the listener's proof: %v", err)
+	}
+	if _, err := conn.Write(proof); err != nil {
+		t.Fatalf("write to the listener: %v", err)
+	}
+	n, err := conn.Read(make([]byte, 1))
+	if n != 0 {
+		t.Errorf("the listener sent a frame to a client that reflected its proof")
+	}
+	return err
+}
+
+// flipConn is a net.Conn that, once armed, flips one byte of the next thing written to it.
+type flipConn struct {
+	net.Conn
+	armed atomic.Bool
+}
+
+// Write implements net.Conn.
+func (c *flipConn) Write(p []byte) (int, error) {
+	if c.armed.CompareAndSwap(true, false) {
+		p = bytes.Clone(p)
+		p[len(p)-1] ^= 1
+	}
+	return c.Conn.Write(p)
+}
+
+// dotnetFarmRig is a farm rig whose prime holds the C# fixture, with the calls that restore and gate it.
+type dotnetFarmRig struct {
+	*farmRig
+	// hubCache is this machine's global packages folder for every dotnet the rig runs, so the operator's stays untouched.
+	hubCache string
+	// restore restores the fixture from the feed and the test packages into hubCache, which writes its lock files.
+	restore func(t *testing.T)
+	// gate runs tier0 with args, wants it to exit with want, and returns its output and the run records of the call.
+	// The records are those sharing the call id of the hub's latest, in the order they were written.
+	// There are none while the hub holds no record, as after a call refused before any run.
+	gate func(t *testing.T, want int, args ...string) (string, []gateslot.RunRecord)
+}
+
+// newDotnetFarmRig builds a farm rig holding the C# fixture and a tier0 over its test project, with no farm started.
+// It skips the test when dotnet is not on PATH.
+func newDotnetFarmRig(t *testing.T) *dotnetFarmRig {
+	t.Helper()
+	dotnet, err := exec.LookPath("dotnet")
+	if err != nil {
+		t.Skip("dotnet is not on PATH")
+	}
+	framework, machinePackages := requireDotnetTestPackages(t, dotnet)
+	feed, err := filepath.Abs(filepath.Join("testdata", "nugetfeed"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rig := newFarmRig(t)
+	for name, content := range farmDotnetFixture(framework, filepath.Join(t.TempDir(), "absent")) {
+		rig.write(t, farmDotnetDir+"/"+name, content)
+	}
+	setGateKey(t, rig.hub, configengine.LayerDefault, "scoper", "dotnet")
+	setGateKey(t, rig.hub, configengine.LayerDefault, "tiers.tier0",
+		`{command: "dotnet test {targets}", all_targets: `+farmDotnetTestProject+`, dir: `+farmDotnetDir+`, counter: vstest, timeout_min: 5}`)
+	hubCache := t.TempDir()
+	dotnetCallEnv := append(dotnetEnv(), "NUGET_PACKAGES="+hubCache)
+	for _, off := range proc.BuildServerOffEnv {
+		dotnetCallEnv = append(dotnetCallEnv, off.Name+"="+off.Value)
+	}
+	return &dotnetFarmRig{
+		farmRig:  rig,
+		hubCache: hubCache,
+		restore: func(t *testing.T) {
+			t.Helper()
+			cmd := execkit.Command(dotnet, "restore", farmDotnetTestProject, "--source", feed, "--source", machinePackages)
+			cmd.Dir, cmd.Env = filepath.Join(rig.prime, farmDotnetDir), append(os.Environ(), dotnetCallEnv...)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("dotnet restore of the fixture: %v\n%s", err, out)
+			}
+		},
+		gate: func(t *testing.T, want int, args ...string) (string, []gateslot.RunRecord) {
+			t.Helper()
+			out, code, err := rig.gate(callEnv(dotnetCallEnv...), append([]string{"--tier", "0"}, args...)...)
+			if err != nil || code != want {
+				t.Fatalf("gate test %q = exit %d, %v, %s; want exit %d; the run records are %+v", args, code, err, out, want, rig.records(t))
+			}
+			records := rig.records(t)
+			if len(records) == 0 {
+				return out, nil
+			}
+			callID := records[len(records)-1].CallID
+			return out, slices.DeleteFunc(records, func(record gateslot.RunRecord) bool { return record.CallID != callID })
+		},
+	}
+}
+
+// awaitProvisioned waits until the farm the listener holds has met the hub's provisioning or refused it.
+// A refusal fails the test at once, naming the farm's cause,
+// so no gate call waits out its timeout on a farm that is down.
+func (r *farmRig) awaitProvisioned(t *testing.T) {
+	t.Helper()
+	state := awaitListenerState(t, "the farm to meet or refuse the hub's provisioning", r.paths, farmProvisionBound,
+		func(s farmlisten.State) bool {
+			return len(s.Farms) == 1 && (s.Farms[0].Down != "" || s.Farms[0].Provisioned)
+		})
+	if down := state.Farms[0].Down; down != "" {
+		t.Fatalf("the farm refused the hub's provisioning: %s", down)
+	}
+}
+
+// writeProxyModule lays out the module at path, whose one package returns value, in the module proxy directory proxy.
+// It returns the module's two go.sum lines.
+func writeProxyModule(t *testing.T, proxy, path, value string) string {
+	t.Helper()
+	dir := filepath.Join(proxy, filepath.FromSlash(path), "@v")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Base(path)
+	goMod := "module " + path + "\n\ngo 1.24\n"
+	files := map[string]string{
+		"go.mod":     goMod,
+		name + ".go": "package " + name + "\n\nfunc Value() string { return \"" + value + "\" }\n",
+	}
+	archivePath := filepath.Join(dir, proxyVersion+".zip")
+	archiveFile, err := os.Create(archivePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := zip.NewWriter(archiveFile)
+	for file, content := range files {
+		entry, err := archive.Create(path + "@" + proxyVersion + "/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(entry, content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := archiveFile.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for file, content := range map[string]string{
+		"list":                 proxyVersion + "\n",
+		proxyVersion + ".info": `{"Version":"` + proxyVersion + `","Time":"2026-01-01T00:00:00Z"}`,
+		proxyVersion + ".mod":  goMod,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	zipHash, err := dirhash.HashZip(archivePath, dirhash.Hash1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	modHash, err := dirhash.Hash1([]string{"go.mod"}, func(string) (io.ReadCloser, error) {
+		return io.NopCloser(strings.NewReader(goMod)), nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path + " " + proxyVersion + " " + zipHash + "\n" + path + " " + proxyVersion + "/go.mod " + modHash + "\n"
+}
+
+// approve rewrites the sender's record to approve peers.
+func (l *peerLink) approve(t *testing.T, peers ...peerengine.Peer) {
+	t.Helper()
+	writeSenderRecord(t, l.rig.stateHome, peers...)
+}
+
+// setKeys sets the hub's gate.farm.enabled, gate.farm.ssh and gate.farm.peers.
+// An empty ssh leaves gate.farm.ssh as it is, and peers is a YAML list.
+func (l *peerLink) setKeys(t *testing.T, enabled, ssh, peers string) {
+	t.Helper()
+	setGateKey(t, l.rig.hub, configengine.LayerDefault, gateslot.FarmEnabledKey, enabled)
+	if ssh != "" {
+		setGateKey(t, l.rig.hub, configengine.LayerMachine, gateslot.FarmSSHKey, ssh)
+	}
+	setGateKey(t, l.rig.hub, configengine.LayerMachine, gateslot.FarmPeersKey, peers)
+}
+
+// callOn runs a gate call of tier with args and returns its output and the machine its one run went to.
+// The machine is empty for a run on this machine.
+func (l *peerLink) callOn(t *testing.T, tier string, args ...string) (output, machine string) {
+	t.Helper()
+	before := len(l.rig.records(t))
+	output = l.rig.mustGate(t, 0, append([]string{"--tier", tier, "--no-carry"}, args...)...)
+	records := l.rig.records(t)
+	if len(records) != before+1 {
+		t.Fatalf("gate call = %d run records; want one more than %d, output %s", len(records), before, output)
+	}
+	return output, records[before].Host
+}
+
+// writeHoldingFixture writes the package hold, whose one test holds a run on a farm until the release file exists.
+// A run on this machine passes at once.
+// The tier that runs it counts nothing from a cache, so every call runs the test.
+func (l *peerLink) writeHoldingFixture(t *testing.T) {
+	t.Helper()
+	marks := t.TempDir()
+	l.holdMarker, l.holdRelease = filepath.Join(marks, "running"), filepath.Join(marks, "release")
+	l.rig.write(t, "hold/hold_test.go", `package hold
+
+import (
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestHoldsOnTheFarm(t *testing.T) {
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(dir, `+"`"+l.rig.testRoot+"`"+`) {
+		return
+	}
+	if err := os.WriteFile(`+"`"+l.holdMarker+"`"+`, []byte("running"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Minute); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if _, err := os.Stat(`+"`"+l.holdRelease+"`"+`); err == nil {
+			return
+		}
+	}
+	t.Fatal("the run was never released")
+}
+`)
+	l.rig.declareTier(t, "tier1", `command: "go test -count=1 -json {targets}", all_targets: ./hold`)
+}
+
+// startFarm pairs the hub and starts the farm server on a policy that accepts the kit's peer for one slot.
+// It then waits for the server's report.
+// The server's pool is the sum of the policy's caps, so the peer's cap of one is the slot count the listener records.
+func (l *peerLink) startFarm(t *testing.T) {
+	t.Helper()
+	l.policyPath = farmkit.PolicyFile(t, peerPolicy(farmkit.Origin, 1))
+	l.serverFlags = []string{"-test-policy", l.policyPath, "-test-policy-recheck", "1s"}
+	l.setKeys(t, "true", "", "[]")
+	l.rig.startFarm(t, l.serverFlags...)
+	l.awaitAdmitted(t)
+}
+
+// setPolicy rewrites the policy the running server reads.
+func (l *peerLink) setPolicy(t *testing.T, policy peerengine.Policy) {
+	t.Helper()
+	farmkit.WritePolicy(t, l.policyPath, policy)
+}
+
+// onFarm returns a shell piece that runs then on the farm alone, whose runs lie under the rig's test root.
+func (r *farmRig) onFarm(then string) string {
+	return fmt.Sprintf(`case "$PWD" in %s/*) %s ;; esac`, r.testRoot, then)
+}
+
+// makeUnreadable writes a file into the worktree that nothing can read, so the worktree cannot be sent.
+func (r *farmRig) makeUnreadable(t *testing.T) {
+	t.Helper()
+	r.write(t, "unreadable.txt", "secret\n")
+	path := filepath.Join(r.prime, "unreadable.txt")
+	t.Cleanup(func() {
+		if err := os.Remove(path); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// sshPairing returns the environment entries and the arguments after `lym gate farm pair` that pair h's farm over SSH.
+// The destination is a loopback port where nothing listens, so pair's start over SSH finds the farm machine unreachable.
+// A start stamp dated a day ahead keeps the hub's gate calls from starting the farm in the background.
+func sshPairing(t *testing.T, h *hubforge.Hub) (env, args []string) {
+	t.Helper()
+	destination := "ssh://lymfarm@127.0.0.1:" + strconv.Itoa(freePort(t))
+	env = sshHome(t)
+	stamp := filepath.Join(filepath.Dir(farmPaths(h.Location).Lock), lymdirs.FarmStartStampName)
+	if err := os.MkdirAll(filepath.Dir(stamp), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stamp, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ahead := time.Now().Add(24 * time.Hour)
+	if err := os.Chtimes(stamp, ahead, ahead); err != nil {
+		t.Fatal(err)
+	}
+	return env, []string{"--ssh", destination}
+}
+
+// runTierShell runs command as the shell of a tier with no `gate.tiers.<tier>.memory_mb`.
+func runTierShell(t *testing.T, dir, command string, env []string, stderr io.Writer) (tierResult, bool) {
+	t.Helper()
+	request := testRequest{root: dir, stderr: stderr, timeoutUnit: 30 * time.Second, pipeWaitDelay: defaultPipeWaitDelay}
+	run := tierRun{number: 1, tier: gateslot.Tier{Command: command, Counter: counterGoJSON, TimeoutMin: 1}, invocations: []invocation{{dir: dir}}}
+	result := runTier(context.Background(), io.Discard, run, env, request)
+	return result, result.refusal == "" && result.record.ExitCode == 0
+}
+
+// runBuildShell runs command as the shell of the hub's build step.
+func runBuildShell(t *testing.T, dir, command string, env []string, stderr io.Writer) (tierResult, bool) {
+	t.Helper()
+	e := &execution{
+		ctx:       context.Background(),
+		out:       io.Discard,
+		request:   testRequest{root: dir, stderr: stderr, timeoutUnit: 30 * time.Second, pipeWaitDelay: defaultPipeWaitDelay},
+		cfg:       gateslot.Config{Build: gateslot.BuildStep{Command: command, Dir: dir, TimeoutMin: 1}},
+		runLogDir: t.TempDir(),
+	}
+	return e.runBuild(tierRun{number: 0}, env)
 }
 
 // declareTier writes the tier named name with the keys of fields beside its counter and timeout.

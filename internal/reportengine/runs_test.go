@@ -1,4 +1,4 @@
-// runs_test.go tests run selection and the batten span over a fake records repository.
+// runs_test.go tests run selection and the reads each report makes over fake repositories.
 
 package reportengine
 
@@ -10,6 +10,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/loomshed"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -35,9 +37,8 @@ func tagName(slug, sha string) string {
 	return fabriclayout.ArchiveTagPrefix + slug + "/" + sha
 }
 
-func TestCompute_SelectsRuns(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+// selectionCases are the Compute rows of which tags become runs, partial runs and findings.
+func selectionCases() []computeCase {
 	create, runShed, land := battenrecipe.NameWorktreeCreate, battenrecipe.NameRunShed, battenrecipe.NameLand
 
 	tests := []struct {
@@ -177,55 +178,96 @@ func TestCompute_SelectsRuns(t *testing.T) {
 			},
 		},
 	}
+	var cases []computeCase
 	for _, tt := range tests {
+		cases = append(cases, computeCase{name: tt.name, opts: Options{Since: tt.since}, world: func(w *world) func(*testing.T, Report) {
+			want := tt.setup(w)
+			return func(t *testing.T, report Report) {
+				if len(report.Runs) != len(want.runs) {
+					t.Fatalf("runs = %+v; want %d", report.Runs, len(want.runs))
+				}
+				for i, wantRun := range want.runs {
+					run := report.Runs[i]
+					var snapshots []int
+					for _, snapshot := range run.battenSnapshots {
+						snapshots = append(snapshots, len(snapshot.History))
+					}
+					recipe := wantRun.recipe
+					if recipe == "" {
+						recipe = "tapestry"
+					}
+					if run.Tag != wantRun.tag || run.Week != wantRun.week || run.Recipe != recipe || run.Sources[SourceBatten] != wantRun.batten || !slices.Equal(snapshots, wantRun.snapshots) {
+						t.Errorf("run %d = (%s, %s, %s, batten %v, snapshots %v); want (%s, %s, %s, batten %v, snapshots %v)",
+							i, run.Tag, run.Week, run.Recipe, run.Sources[SourceBatten], snapshots, wantRun.tag, wantRun.week, recipe, wantRun.batten, wantRun.snapshots)
+					}
+				}
+
+				var partial []string
+				for _, p := range report.Partial {
+					partial = append(partial, p.Tag)
+					if p.Reason == "" {
+						t.Errorf("partial run %s has no reason", p.Tag)
+					}
+				}
+				if !slices.Equal(partial, want.partial) {
+					t.Errorf("partial runs = %v; want %v", partial, want.partial)
+				}
+
+				if len(report.Findings) != len(want.findings) {
+					t.Fatalf("findings = %+v; want %d", report.Findings, len(want.findings))
+				}
+				for i, wantFinding := range want.findings {
+					if got := report.Findings[i]; got.Tag != wantFinding.Tag || got.File != wantFinding.File || got.Error == "" {
+						t.Errorf("finding %d = %+v; want tag %q, file %q and an error", i, got, wantFinding.Tag, wantFinding.File)
+					}
+				}
+			}
+		}})
+	}
+	return cases
+}
+
+// readCase is one row of the reads a report makes.
+// Its world builds the row's world and returns the row's check, which computes the report and reads the fakes' counters.
+type readCase struct {
+	name  string
+	world func(w *world) func(t *testing.T)
+}
+
+func TestReportReads(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	timing := readCase{name: "the timing report times landed and in-flight runs over one walk of the records branch", world: func(w *world) func(*testing.T) {
+		w.battenStatus("bl", 1, "landed", battenrecipe.NameWorktreeCreate)
+		w.finishedRun("landed", "t1", 2)
+		w.battenStatus("bf", 190, "flight", battenrecipe.NameWorktreeCreate)
+		status := statusJSON(w.t, shedengine.Status{State: shedengine.StateRunning, CurrentProducer: loomshed.NamePreflight})
+		w.pairBranch("flight", "pf1", at(199), seedStartedAt(at(190)), status, nil)
+
+		return func(t *testing.T) {
+			got, err := ComputeTiming(w.sources(), TimingOptions{Since: at(0), By: BucketDay, Live: []string{"flight"}})
+			if err != nil {
+				t.Fatalf("ComputeTiming error = %v", err)
+			}
+
+			if len(got.Runs) != 2 {
+				t.Fatalf("runs = %+v; want the landed and the in-flight run", got.Runs)
+			}
+			walks := 0
+			for _, query := range w.repo.logQueries {
+				if query.PathPrefix != "" {
+					walks++
+				}
+			}
+			if walks != 1 {
+				t.Errorf("walks of the records branch = %d; want 1", walks)
+			}
+		}
+	}}
+	for _, tt := range append(append(battenReadCases(), boardReadCases()...), timing) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			w := newWorld(t)
-			want := tt.setup(w)
-
-			report, err := Compute(w.sources(), Options{Since: tt.since})
-			if err != nil {
-				t.Fatalf("Compute error = %v", err)
-			}
-
-			if len(report.Runs) != len(want.runs) {
-				t.Fatalf("runs = %+v; want %d", report.Runs, len(want.runs))
-			}
-			for i, wantRun := range want.runs {
-				run := report.Runs[i]
-				var snapshots []int
-				for _, snapshot := range run.battenSnapshots {
-					snapshots = append(snapshots, len(snapshot.History))
-				}
-				recipe := wantRun.recipe
-				if recipe == "" {
-					recipe = "tapestry"
-				}
-				if run.Tag != wantRun.tag || run.Week != wantRun.week || run.Recipe != recipe || run.Sources[SourceBatten] != wantRun.batten || !slices.Equal(snapshots, wantRun.snapshots) {
-					t.Errorf("run %d = (%s, %s, %s, batten %v, snapshots %v); want (%s, %s, %s, batten %v, snapshots %v)",
-						i, run.Tag, run.Week, run.Recipe, run.Sources[SourceBatten], snapshots, wantRun.tag, wantRun.week, recipe, wantRun.batten, wantRun.snapshots)
-				}
-			}
-
-			var partial []string
-			for _, p := range report.Partial {
-				partial = append(partial, p.Tag)
-				if p.Reason == "" {
-					t.Errorf("partial run %s has no reason", p.Tag)
-				}
-			}
-			if !slices.Equal(partial, want.partial) {
-				t.Errorf("partial runs = %v; want %v", partial, want.partial)
-			}
-
-			if len(report.Findings) != len(want.findings) {
-				t.Fatalf("findings = %+v; want %d", report.Findings, len(want.findings))
-			}
-			for i, wantFinding := range want.findings {
-				if got := report.Findings[i]; got.Tag != wantFinding.Tag || got.File != wantFinding.File || got.Error == "" {
-					t.Errorf("finding %d = %+v; want tag %q, file %q and an error", i, got, wantFinding.Tag, wantFinding.File)
-				}
-			}
+			tt.world(newWorld(t))(t)
 		})
 	}
 }
@@ -241,14 +283,12 @@ type battenReadExpectation struct {
 	walks     []time.Time
 }
 
-// TestCompute_ReadsBattenStatusesOnlyOverEachRunsSpan pins the bound of the batten source's read:
+// battenReadCases pin the bound of the batten source's read:
 // a run's status file is read once at each commit of its span and at the commit before its seed.
 // It is read nowhere else, however far back the walk of the records branch has to reach for the seed.
 // The walks double their lookback and stop at the run's earlier tag or seed stamp.
 // None walks the whole history unless the run offers no stop.
-func TestCompute_ReadsBattenStatusesOnlyOverEachRunsSpan(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+func battenReadCases() []readCase {
 	create, runShed, land := battenrecipe.NameWorktreeCreate, battenrecipe.NameRunShed, battenrecipe.NameLand
 
 	tests := []struct {
@@ -306,46 +346,47 @@ func TestCompute_ReadsBattenStatusesOnlyOverEachRunsSpan(t *testing.T) {
 			},
 		},
 	}
+	var cases []readCase
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			w := newWorld(t)
+		cases = append(cases, readCase{name: tt.name, world: func(w *world) func(*testing.T) {
 			want := tt.setup(w)
+			return func(t *testing.T) {
+				report, err := Compute(w.sources(), Options{Since: at(250)})
+				if err != nil {
+					t.Fatalf("Compute error = %v", err)
+				}
 
-			report, err := Compute(w.sources(), Options{Since: at(250)})
-			if err != nil {
-				t.Fatalf("Compute error = %v", err)
-			}
+				if len(report.Runs) != 1 {
+					t.Fatalf("runs = %+v; want the one run in the window", report.Runs)
+				}
+				var snapshots []int
+				for _, snapshot := range report.Runs[0].battenSnapshots {
+					snapshots = append(snapshots, len(snapshot.History))
+				}
+				if !slices.Equal(snapshots, want.snapshots) {
+					t.Errorf("snapshots = %v; want %v", snapshots, want.snapshots)
+				}
+				for sha, wantReads := range want.reads {
+					if got := w.repo.pathReads[sha+":"+recordPaths(t, want.slug).Status]; got != wantReads {
+						t.Errorf("status reads at %s = %d; want %d", sha, got, wantReads)
+					}
+				}
 
-			if len(report.Runs) != 1 {
-				t.Fatalf("runs = %+v; want the one run in the window", report.Runs)
-			}
-			var snapshots []int
-			for _, snapshot := range report.Runs[0].battenSnapshots {
-				snapshots = append(snapshots, len(snapshot.History))
-			}
-			if !slices.Equal(snapshots, want.snapshots) {
-				t.Errorf("snapshots = %v; want %v", snapshots, want.snapshots)
-			}
-			for sha, wantReads := range want.reads {
-				if got := w.repo.pathReads[sha+":"+recordPaths(t, want.slug).Status]; got != wantReads {
-					t.Errorf("status reads at %s = %d; want %d", sha, got, wantReads)
+				var walks []time.Time
+				for _, query := range w.repo.logQueries {
+					if query.PathPrefix == "" {
+						continue
+					}
+					if !query.FirstParent {
+						t.Errorf("records walk %+v; want a first-parent walk, which stops at the first commit before its floor", query)
+					}
+					walks = append(walks, query.Since)
+				}
+				if !slices.EqualFunc(walks, want.walks, time.Time.Equal) {
+					t.Errorf("records walks from %v; want from %v", walks, want.walks)
 				}
 			}
-
-			var walks []time.Time
-			for _, query := range w.repo.logQueries {
-				if query.PathPrefix == "" {
-					continue
-				}
-				if !query.FirstParent {
-					t.Errorf("records walk %+v; want a first-parent walk, which stops at the first commit before its floor", query)
-				}
-				walks = append(walks, query.Since)
-			}
-			if !slices.EqualFunc(walks, want.walks, time.Time.Equal) {
-				t.Errorf("records walks from %v; want from %v", walks, want.walks)
-			}
-		})
+		}})
 	}
+	return cases
 }

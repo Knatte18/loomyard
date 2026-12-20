@@ -14,7 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/haltnote"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // wakeSlug is the slug of the one run each wakes row builds.
@@ -59,16 +58,10 @@ func wakesOf(batten, parentReview, alignment *WakeSource) map[string]*WakeSource
 
 func intPtr(n int) *int { return &n }
 
-// wakeRun adds the one full run of slug wakeSlug that a wakes row builds.
-func (w *world) wakeRun(snapshots []shedengine.Status, entries []shedengine.HistoryEntry, extra map[string]string) {
-	w.fullRun(wakeSlug, "t1", 100, snapshots, entries, extra)
-}
-
 func frictionDirRel() string { return filepath.ToSlash(loomengine.LoomFrictionDirRel()) }
 
-func TestCompute_WakesAndStops(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+// wakeCases are the Compute rows of the wake sources, automatic steps, alignment outcomes, stops and failure classes.
+func wakeCases() []computeCase {
 	running, awaiting, blocked, failed := shedengine.StateRunning, shedengine.StateAwaiting, shedengine.StateBlocked, shedengine.StateFailed
 	archiveDir := filepath.Base(frictionDirRel()) + "-20261012T101500Z"
 
@@ -282,34 +275,30 @@ func TestCompute_WakesAndStops(t *testing.T) {
 			findings: []Finding{{Tag: tagName(wakeSlug, "t1"), File: path.Join(frictionDirRel(), "loom-halt.md")}},
 		},
 	}
+	var cases []computeCase
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			w := newWorld(t)
+		if tt.want.wakes == nil {
+			tt.want.wakes = wakesOf(nil, nil, nil)
+		}
+		cases = append(cases, computeCase{name: tt.name, world: func(w *world) func(*testing.T, Report) {
 			tt.setup(w)
-			if tt.want.wakes == nil {
-				tt.want.wakes = wakesOf(nil, nil, nil)
-			}
-
-			report, err := Compute(w.sources(), Options{})
-			if err != nil {
-				t.Fatalf("Compute error = %v", err)
-			}
-
-			if len(report.Runs) != 1 {
-				t.Fatalf("runs = %d; want 1 (partial %+v, findings %+v)", len(report.Runs), report.Partial, report.Findings)
-			}
-			if got := figuresOf(report.Runs[0]); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("figures =\n%s\nwant\n%s", got, tt.want)
-			}
-			if len(report.Findings) != len(tt.findings) {
-				t.Fatalf("findings = %+v; want %d", report.Findings, len(tt.findings))
-			}
-			for i, want := range tt.findings {
-				if got := report.Findings[i]; got.Tag != want.Tag || got.File != want.File || got.Error == "" {
-					t.Errorf("finding %d = %+v; want tag %q, file %q and an error", i, got, want.Tag, want.File)
+			return func(t *testing.T, report Report) {
+				if len(report.Runs) != 1 {
+					t.Fatalf("runs = %d; want 1 (partial %+v, findings %+v)", len(report.Runs), report.Partial, report.Findings)
+				}
+				if got := figuresOf(report.Runs[0]); !reflect.DeepEqual(got, tt.want) {
+					t.Errorf("figures =\n%s\nwant\n%s", got, tt.want)
+				}
+				if len(report.Findings) != len(tt.findings) {
+					t.Fatalf("findings = %+v; want %d", report.Findings, len(tt.findings))
+				}
+				for i, want := range tt.findings {
+					if got := report.Findings[i]; got.Tag != want.Tag || got.File != want.File || got.Error == "" {
+						t.Errorf("finding %d = %+v; want tag %q, file %q and an error", i, got, want.Tag, want.File)
+					}
 				}
 			}
-		})
+		}})
 	}
+	return cases
 }

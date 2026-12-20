@@ -2,7 +2,7 @@
 // Each call runs in a process of its own, against a stand-in tier command and the runners the front starts.
 // One flow test shares one hub across a sequence of subtests.
 // They cover the life cycle of a run, the slots, the card lines and the pair's runner.
-// One more test drives a worktree outside every hub.
+// Its last subtest drives a worktree outside every hub instead.
 // The decisions behind each answer are table rows in gatecore.
 // A call that must not end is held on a release file, so no test races a timer;
 // the periods are a few tens of milliseconds.
@@ -23,17 +23,13 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
-	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
-	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -132,15 +128,6 @@ type goingAnswer struct {
 	Holders     []map[string]string `json:"holders"`
 	TreeChanged bool                `json:"tree_changed"`
 	Message     string              `json:"message"`
-}
-
-// startCappedGate starts a capped call from cwd, with the gate helper given a strand.
-// The stand-in record is at record, the keep-warm cap is capWait, and env follows them in the environment.
-func startCappedGate(t *testing.T, cwd, record, capWait string, env []string, args ...string) *runningGate {
-	t.Helper()
-
-	all := slices.Concat([]string{capStrandEntry, helperRecordEnv + "=" + record, helperCapEnv + "=" + capWait}, pollEnv, env)
-	return startGate(t, gateRun{cwd: cwd, args: append([]string{"test"}, args...), env: all})
 }
 
 // requireGoing waits for g and fails unless it answered that its run goes on.
@@ -293,109 +280,6 @@ func settleRunners(t *testing.T, anchor string, observed *runningGate) {
 	}
 }
 
-// detachRig is one hubforge hub holding the gate.yaml every call shares, and the stand-in record each call appends to.
-type detachRig struct {
-	t        *testing.T
-	h        *hubforge.Hub
-	prime    string
-	anchor   string
-	pool     *gateslot.Pool
-	observed *runningGate
-}
-
-// newDetachRig builds a hub whose gate.yaml declares the scenario tiers and a `finalize` key over tier0.
-// Its tier0 is never carried, so a step's call over a tree an earlier step passed on still starts a runner.
-// It settles every runner its calls started when the test ends.
-func newDetachRig(t *testing.T) *detachRig {
-	t.Helper()
-
-	// The flow's steps start gate calls of a stand-in tier one after another, so the flow holds their light units throughout.
-	holdHeavyTree(t, lightTreeUnits)
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	config := scenarioConfig(t, func(cfg map[string]any) {
-		cfg["gates"] = map[string]any{"finalize": map[string]any{"tiers": []int{0}, "scope": "all"}}
-		cfg["tiers"].(map[string]any)["tier0"].(map[string]any)["carry"] = false
-	})
-	if err := os.WriteFile(configengine.ConfigFile(h.BoardDir(), "gate"), config, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rig := &detachRig{
-		t: t, h: h, prime: h.PrimeWorktree(), anchor: h.Location.AnchorPath(), pool: hubgeom.GateSlots(h.Location),
-		observed: &runningGate{record: filepath.Join(t.TempDir(), "standin.json")},
-	}
-	t.Cleanup(func() { settleRunners(t, rig.anchor, rig.observed) })
-	return rig
-}
-
-// step runs fn as a subtest of the rig's test, one after the other with the steps before it.
-// The rig's helpers report to the subtest while fn runs.
-func (r *detachRig) step(name string, fn func(t *testing.T)) {
-	r.t.Helper()
-
-	parent := r.t
-	parent.Run(name, func(t *testing.T) {
-		r.t = t
-		defer func() { r.t = parent }()
-		fn(t)
-	})
-}
-
-// call starts a capped call from the prime over the targets args name.
-func (r *detachRig) call(capWait string, env []string, args ...string) *runningGate {
-	r.t.Helper()
-
-	return startCappedGate(r.t, r.prime, r.observed.record, capWait, env, args...)
-}
-
-// currentRun returns the run the prime's key for the targets names as current.
-func (r *detachRig) currentRun(targets ...string) detachRun {
-	r.t.Helper()
-
-	return currentRunOf(r.t, r.anchor, r.prime, targets...)
-}
-
-// invocations returns the tier invocations the stand-in recorded over every call of the rig.
-func (r *detachRig) invocations() []standInRecord {
-	r.t.Helper()
-
-	return r.observed.tierRecords(r.t)
-}
-
-// waitInvocations waits for the stand-in to have recorded count tier invocations and returns the latest.
-func (r *detachRig) waitInvocations(count int) standInRecord {
-	r.t.Helper()
-
-	eventuallyAt(r.t, "the stand-in's tier invocations", r.observed.record, func() bool { return len(r.invocations()) >= count })
-	records := r.invocations()
-	return records[count-1]
-}
-
-// holdRun starts a capped call over targets whose stand-in holds its tier, and waits for its going answer.
-// env follows the hold in the call's environment.
-// It returns the run the call started or joined and the stand-in's record of it.
-// Every earlier stand-in of the rig has recorded by the time of the call, so the next record is this run's.
-func (r *detachRig) holdRun(capWait string, env []string, targets ...string) (detachRun, standInRecord) {
-	r.t.Helper()
-
-	before := len(r.invocations())
-	requireGoing(r.t, r.call(capWait, slices.Concat(holdEnv, env), targets...), "")
-	held := r.waitInvocations(before + 1)
-	return r.currentRun(targets...), held
-}
-
-// requireFree fails unless every gate slot is free and no wait record is left.
-func (r *detachRig) requireFree() {
-	r.t.Helper()
-
-	eventually(r.t, "the slots to be free", func() bool {
-		holders, err := r.pool.Holders()
-		return err == nil && len(holders) == 0
-	})
-	if waits, err := gateslot.ReadWaits(gateslot.WaitDir(r.anchor)); err != nil || len(waits) != 0 {
-		r.t.Errorf("ReadWaits = (%+v, %v); want no wait record left", waits, err)
-	}
-}
-
 // requireEnded fails unless the stand-in invocation record and its sleeper end.
 func requireEnded(t *testing.T, record standInRecord) {
 	t.Helper()
@@ -403,36 +287,6 @@ func requireEnded(t *testing.T, record standInRecord) {
 	eventually(t, "the tier's command and its sleeper to end", func() bool {
 		return processGone(record.PID) && (record.Grandchild == 0 || processGone(record.Grandchild))
 	})
-}
-
-// writePlan replaces the plan of the rig's prime with one of cards.
-func (r *detachRig) writePlan(cards ...plankit.Card) {
-	r.t.Helper()
-
-	planDir := planparser.PlanDir(r.anchor)
-	if err := os.RemoveAll(planDir); err != nil {
-		r.t.Fatal(err)
-	}
-	plankit.Write(r.t, planDir, plankit.Plan{Approved: true, Cards: cards})
-}
-
-// cardCall starts a capped `card-verify` call for the card id from the prime.
-func (r *detachRig) cardCall(capWait string, env []string, id string) *runningGate {
-	r.t.Helper()
-
-	all := slices.Concat([]string{capStrandEntry, helperRecordEnv + "=" + r.observed.record, helperCapEnv + "=" + capWait}, pollEnv, env)
-	return startGate(r.t, gateRun{cwd: r.prime, args: []string{"card-verify", id}, env: all})
-}
-
-// cardRun returns the current run of the key of a `card-verify` call that names the card id, once there is one.
-func (r *detachRig) cardRun(id string) detachRun {
-	r.t.Helper()
-
-	location, inHub, err := resolveHub(r.prime)
-	if err != nil || !inHub {
-		r.t.Fatalf("resolveHub(%s) = (%v, %v); want a hub", r.prime, inHub, err)
-	}
-	return currentRunIn(r.t, detachKeyDir(r.anchor, verbCardVerify, location.WorktreePath(), []string{id}))
 }
 
 // readPIDFile returns the pid the file at path holds, once it holds one.
@@ -454,6 +308,7 @@ func readPIDFile(t *testing.T, path string) int {
 // TestGateTest_DetachedRun_FrontLifeCycle drives the live parts of a capped front over one hub.
 // It runs one subtest after another.
 // The steps share the hub's slots, stand-in record and key directories, so none runs in parallel.
+// The last one drives a worktree of its own outside every hub.
 func TestGateTest_DetachedRun_FrontLifeCycle(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -719,38 +574,31 @@ func TestGateTest_DetachedRun_FrontLifeCycle(t *testing.T) {
 		}
 		eventually(t, "the pair's runner to end", func() bool { return processGone(pairRunner) })
 	})
-}
 
-// TestGateTest_DetachedRun_OutsideAHub drives a capped call from a worktree outside every hub:
-// it runs unslotted in a runner and registers nothing.
-func TestGateTest_DetachedRun_OutsideAHub(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	// The call's tier is a stand-in, so its processes build nothing.
-	holdHeavyTree(t, lightTreeUnits)
+	t.Run("a capped call from a worktree outside every hub runs unslotted in a runner and registers nothing", func(t *testing.T) {
+		worktree := standaloneWorktree(t, true)
+		gitkit.CommitFile(t, worktree, "README.md", "standalone\n", "init")
+		location, err := lymcwd.ResolveWorktree(worktree)
+		if err != nil {
+			t.Fatal(err)
+		}
+		observed := &runningGate{record: filepath.Join(t.TempDir(), "standin.json")}
+		t.Cleanup(func() { settleRunners(t, location.AnchorPath(), observed) })
+		path, release := newRelease(t)
+		env := []string{releaseEnv(path), helperDelayEnv + "=0s", helperExitEnv + "=4"}
 
-	worktree := standaloneWorktree(t, true)
-	gitkit.CommitFile(t, worktree, "README.md", "standalone\n", "init")
-	location, err := lymcwd.ResolveWorktree(worktree)
-	if err != nil {
-		t.Fatal(err)
-	}
-	observed := &runningGate{record: filepath.Join(t.TempDir(), "standin.json")}
-	t.Cleanup(func() { settleRunners(t, location.AnchorPath(), observed) })
-	path, release := newRelease(t)
-	env := []string{releaseEnv(path), helperDelayEnv + "=0s", helperExitEnv + "=4"}
-
-	requireGoing(t, startCappedGate(t, worktree, observed.record, shortCap, env, "./pkg"), "")
-	release()
-	waitExitOf(t, currentRunOf(t, location.AnchorPath(), worktree, "./pkg"))
-	replay := startCappedGate(t, worktree, observed.record, longCap, env, "./pkg")
-	if code := replay.wait(t); code != 4 {
-		t.Errorf("second call = exit %d, stdout %q; want the stand-in's 4", code, replay.stdout.String())
-	}
-	if record := observed.tierRecords(t)[0]; record.Slot != "" {
-		t.Errorf("stand-in slot = %q; want an unslotted run", record.Slot)
-	}
-	if _, err := os.Stat(fabriclayout.RunProcDir(location.HubPath)); !os.IsNotExist(err) {
-		t.Errorf("run-process directory stat error = %v; want nothing registered", err)
-	}
+		requireGoing(t, startCappedGate(t, worktree, observed.record, shortCap, env, "./pkg"), "")
+		release()
+		waitExitOf(t, currentRunOf(t, location.AnchorPath(), worktree, "./pkg"))
+		replay := startCappedGate(t, worktree, observed.record, longCap, env, "./pkg")
+		if code := replay.wait(t); code != 4 {
+			t.Errorf("second call = exit %d, stdout %q; want the stand-in's 4", code, replay.stdout.String())
+		}
+		if record := observed.tierRecords(t)[0]; record.Slot != "" {
+			t.Errorf("stand-in slot = %q; want an unslotted run", record.Slot)
+		}
+		if _, err := os.Stat(fabriclayout.RunProcDir(location.HubPath)); !os.IsNotExist(err) {
+			t.Errorf("run-process directory stat error = %v; want nothing registered", err)
+		}
+	})
 }

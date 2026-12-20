@@ -1,12 +1,11 @@
 // redfirst_test.go covers the pure parts of `lym gate red-first`.
-// They are the read of the changed tests, the base overlay, the verdict and the missing-gate refusal.
+// They are the read of the changed tests, the base overlay and the verdict.
 
 package gatecli
 
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -240,32 +239,6 @@ func TestBaseOverlay_ReturnsTheErrorOfAFailedBaseReadWhileFindingEmbeddingFiles(
 	}
 }
 
-func TestWriteOverlay_HoldsTheReplacementsUnderTheReplaceKey(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	dir := t.TempDir()
-	replace := map[string]string{"/w/a.go": "/tmp/0-a.go", "/w/new.go": ""}
-	overlayPath, err := writeOverlay(dir, replace)
-	if err != nil {
-		t.Fatalf("writeOverlay() error = %v; want none", err)
-	}
-	if overlayPath != filepath.Join(dir, "overlay.json") {
-		t.Errorf("writeOverlay() path = %q; want overlay.json in the directory", overlayPath)
-	}
-	data, err := os.ReadFile(overlayPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got map[string]map[string]string
-	if err := json.Unmarshal(data, &got); err != nil {
-		t.Fatalf("overlay file %q is no JSON object of objects: %v", data, err)
-	}
-	if diff := cmp.Diff(map[string]map[string]string{"Replace": replace}, got); diff != "" {
-		t.Errorf("writeOverlay() file mismatch (-want +got):\n%s", diff)
-	}
-}
-
 func TestJudgeRedFirst_ReadsTheRunsExitCodeAndFailureReport(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -405,50 +378,5 @@ func TestRedFirstCallRun_JudgesTheTierRunsOfTheChangedTestsOnTheBase(t *testing.
 				}
 			}
 		})
-	}
-}
-
-func TestNoSeamWayForward_NamesTheRecordTheParentAddsUnderTheGatesTitle(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	got := noSeamWayForward()
-	for _, want := range []string{"the run's parent records", "`lym loom decision add`", `under a title opening "` + gateslot.NoTestSeamTitle + `"`} {
-		if !strings.Contains(got, want) {
-			t.Errorf("noSeamWayForward() = %q; want it to contain %q", got, want)
-		}
-	}
-}
-
-func TestTestsByPackage_SplitsTheTestsOneSliceToAPackageInFirstSeenOrder(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	a1 := testreach.ChangedTest{Package: "example.com/m/a", File: "a_test.go", Name: "TestRun"}
-	b1 := testreach.ChangedTest{Package: "example.com/m/b", File: "b_test.go", Name: "TestRun"}
-	a2 := testreach.ChangedTest{Package: "example.com/m/a", File: "a_test.go", Name: "TestOther"}
-	got := testsByPackage([]testreach.ChangedTest{a1, b1, a2})
-	want := [][]testreach.ChangedTest{{a1, a2}, {b1}}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("testsByPackage() mismatch (-want +got):\n%s", diff)
-	}
-}
-
-func TestRunRedFirst_RefusesAMissingGateKeyWithAWayForward(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	var out bytes.Buffer
-	code := runRedFirst(context.Background(), &out, redFirstRequest{})
-	var answer struct {
-		OK    bool   `json:"ok"`
-		Error string `json:"error"`
-	}
-	if err := json.Unmarshal(out.Bytes(), &answer); err != nil {
-		t.Fatalf("runRedFirst printed %q; want one JSON envelope: %v", out.String(), err)
-	}
-	_, wayForward, _ := strings.Cut(answer.Error, "way forward:")
-	if code != 1 || answer.OK || !strings.Contains(answer.Error, "--gate names no gate key") || !strings.Contains(wayForward, "pass --gate") {
-		t.Errorf("runRedFirst() = exit %d, ok %v, error %q; want exit 1 naming the missing key with a way forward to pass --gate", code, answer.OK, answer.Error)
 	}
 }

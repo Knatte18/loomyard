@@ -21,63 +21,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
-	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // pythonVenvConfig is the text of the fixture's virtual environment marker file.
 const pythonVenvConfig = "home = /usr/bin\n"
-
-// pythonCallFixture is the worktree of a python call test.
-// It holds a module calc.py and a test file with its data under app, the tier's directory.
-// The diff changes calc.py and data.json, and changes the test file from baseTests to headTests.
-// The working tree also holds a virtual environment the base's commit lacks.
-type pythonCallFixture struct {
-	// testFile is the base name of the test file under app/tests.
-	testFile             string
-	baseTests, headTests string
-}
-
-func (f pythonCallFixture) testPath() string {
-	return "app/tests/" + f.testFile
-}
-
-// changed returns the worktree-relative slash paths that differ between the base and the working tree.
-func (f pythonCallFixture) changed() []string {
-	return []string{"app/calc.py", f.testPath(), "app/tests/data.json"}
-}
-
-// baseFiles returns the files of the base's commit.
-func (f pythonCallFixture) baseFiles() map[string]string {
-	return map[string]string{"app/calc.py": "base calc\n", f.testPath(): f.baseTests, "app/tests/data.json": "base data\n"}
-}
-
-// headFiles returns the files of the working tree; withVenv adds its virtual environment.
-func (f pythonCallFixture) headFiles(withVenv bool) map[string]string {
-	files := map[string]string{"app/calc.py": "head calc\n", f.testPath(): f.headTests, "app/tests/data.json": "head data\n"}
-	if withVenv {
-		files["app/.venv/pyvenv.cfg"] = pythonVenvConfig
-	}
-	return files
-}
-
-// checkoutFiles returns the files a checkout of the base holds when a tier runs.
-// They are the base's code, the working tree's tests and data and the linked environment.
-func (f pythonCallFixture) checkoutFiles() map[string]string {
-	return map[string]string{
-		"app/calc.py": "base calc\n", f.testPath(): f.headTests, "app/tests/data.json": "head data\n", "app/.venv/pyvenv.cfg": pythonVenvConfig,
-	}
-}
-
-// pythonCallConfig returns the gate config of a key whose tiers all run pytest in app and set results.
-func pythonCallConfig(tiers []int, results string) gateslot.Config {
-	declared := map[string]gateslot.Tier{}
-	for _, number := range tiers {
-		declared[tierName(number)] = gateslot.Tier{Command: "pytest {targets} {args}", Dir: "app", Results: results}
-	}
-	return gateslot.Config{Scoper: "python", Languages: langtable.Shipped(), Tiers: declared}
-}
 
 // pythonTierRuns stands in for the tier runs of a python call.
 // A run of a tier writes a copy of the recording the test names for it, and checks the request and the checkout it gets.

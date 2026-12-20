@@ -76,13 +76,7 @@ func tapestryRun(w *world, slug string, startHour int, hours, usd float64, lines
 		runText("tapestry", profile, storedRecord),
 		landedText(lines-40, 40),
 	)
-	landedRunWith(w, slug, "sha-"+slug, startHour+5, seedStartedAt(start), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, finalized)}, extra)
-}
-
-// motifRun adds a done motif run of slug at hour holding the usage extra files, with no landed-size record.
-func motifRun(w *world, slug string, hour int, extra map[string]string) {
-	status := statusJSON(w.t, shedengine.Status{State: shedengine.StateDone, History: historyOf("Discussion-Write")})
-	w.tagWith(slug, "sha-"+slug, at(hour), seedText("motif"), status, extra)
+	w.taggedRun(slug, "sha-"+slug, startHour+5, seedStartedAt(start), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, finalized)}, extra)
 }
 
 // motifUsage is the usage files of a motif run, with one session costing usd.
@@ -115,7 +109,7 @@ func sameFit(got, want *CostFit) bool {
 }
 
 // TestComputeCost covers the cell grouping, the landed test per recipe and the dollar and hour sources.
-// It also covers the fits and the minimum.
+// It also covers the fits, the minimum, the spend splits, the spend by day and the per-run rows.
 func TestComputeCost(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -128,6 +122,9 @@ func TestComputeCost(t *testing.T) {
 		build        func(w *world)
 		want         []CostCell
 		wantFindings []string
+		live         []string
+		// check, when set, replaces the cells and findings assertions.
+		check func(t *testing.T, got CostReport)
 	}{
 		{
 			name:    "SizedRunsGiveTheFixedAndPer100LineFit",
@@ -247,6 +244,15 @@ func TestComputeCost(t *testing.T) {
 			},
 			want: []CostCell{{Recipe: "motif", Profile: "p", Runs: 1, MeanUSD: figure(2), MeanHours: figure(1)}},
 		},
+		{name: "SpendSplitsByRoleAndModel", minRuns: 1, build: buildRoleAndModelSpend, check: checkRoleAndModelSpend},
+		{
+			name: "SpendByDayAndModel", since: at(24), minRuns: 1, live: []string{"live1", "ghost"},
+			build: buildSpendByDay, check: checkSpendByDay,
+		},
+		{
+			name: "RowsPerRunOfLandedAndLiveRuns", minRuns: 1, live: []string{"ghost", "p2", "lv1"},
+			build: buildRunRows, check: checkRunRows,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -258,10 +264,14 @@ func TestComputeCost(t *testing.T) {
 				since = at(0)
 			}
 
-			got, err := ComputeCost(w.sources(), CostOptions{Since: since, MinRuns: tt.minRuns})
+			got, err := ComputeCost(w.sources(), CostOptions{Since: since, MinRuns: tt.minRuns, Live: tt.live})
 
 			if err != nil {
 				t.Fatalf("ComputeCost() error = %v; want nil", err)
+			}
+			if tt.check != nil {
+				tt.check(t, got)
+				return
 			}
 			if len(got.Cells) != len(tt.want) {
 				t.Fatalf("ComputeCost() cells = %+v; want %d cells", got.Cells, len(tt.want))
@@ -299,15 +309,12 @@ func roleSessionText(role, model, cost, models string) string {
 	return text + "}"
 }
 
-// TestComputeCostSplitsSpendByRoleAndModel covers the three splits over the landed runs:
-// a multi-model session's per-model costs, an unpriced session, the shares, the means and the order.
-// It also covers listed forks counted under their own roles:
+// buildRoleAndModelSpend builds the landed runs of the three spend splits:
+// a multi-model session's per-model costs, an unpriced session, and a cancelled run that enters no split.
+// Its listed forks count under their own roles:
 // the session's role keeps what its forks leave, nothing on a model only forks ran on,
 // and an unknown cost on a model the forks ran on leaves the session's part unknown.
-func TestComputeCostSplitsSpendByRoleAndModel(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	w := newWorld(t)
+func buildRoleAndModelSpend(w *world) {
 	motifRun(w, "r1", 40, usageFiles(map[string]string{
 		"a": roleSessionText("writer", "opus", "3", ""),
 		"b": roleSessionText("reviewer", "opus", "1", `[{"model":"opus","cost_usd":0.5},{"model":"sonnet","cost_usd":0.5}]`),
@@ -327,13 +334,11 @@ func TestComputeCostSplitsSpendByRoleAndModel(t *testing.T) {
 	status := statusJSON(w.t, shedengine.Status{State: shedengine.StateFailed, History: historyOf("Plan-Write")})
 	cancelled := usageFiles(map[string]string{"a": roleSessionText("writer", "opus", "100", "")}, runText("tapestry", "p", false), "")
 	w.tagWith("g1", "sha-g1", at(42), seedText("tapestry"), status, cancelled)
+}
 
-	got, err := ComputeCost(w.sources(), CostOptions{Since: at(0), MinRuns: 1})
-
-	if err != nil {
-		t.Fatalf("ComputeCost() error = %v; want nil", err)
-	}
-	tests := []struct {
+// checkRoleAndModelSpend checks the shares, means and order of the three spend splits.
+func checkRoleAndModelSpend(t *testing.T, got CostReport) {
+	splits := []struct {
 		name string
 		got  []CostShare
 		want []CostShare
@@ -359,24 +364,22 @@ func TestComputeCostSplitsSpendByRoleAndModel(t *testing.T) {
 			{Role: "reviewer-fork", Model: "sonnet", Runs: 1, CostUSD: 0.5, Share: figure(0.5 / 10.5), MeanUSD: 0.5},
 		}},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if len(tt.got) != len(tt.want) {
-				t.Fatalf("ComputeCost() %s = %+v; want %d groups", tt.name, tt.got, len(tt.want))
+	for _, split := range splits {
+		if len(split.got) != len(split.want) {
+			t.Errorf("ComputeCost() %s = %+v; want %d groups", split.name, split.got, len(split.want))
+			continue
+		}
+		for i, want := range split.want {
+			share := split.got[i]
+			same := share.Role == want.Role && share.Model == want.Model && share.Runs == want.Runs &&
+				share.UnpricedSessions == want.UnpricedSessions &&
+				math.Abs(share.CostUSD-want.CostUSD) < costTolerance &&
+				math.Abs(share.MeanUSD-want.MeanUSD) < costTolerance &&
+				sameFigure(share.Share, want.Share)
+			if !same {
+				t.Errorf("%s[%d] = %+v (share %s); want %+v (share %s)", split.name, i, share, deref(share.Share), want, deref(want.Share))
 			}
-			for i, want := range tt.want {
-				share := tt.got[i]
-				same := share.Role == want.Role && share.Model == want.Model && share.Runs == want.Runs &&
-					share.UnpricedSessions == want.UnpricedSessions &&
-					math.Abs(share.CostUSD-want.CostUSD) < costTolerance &&
-					math.Abs(share.MeanUSD-want.MeanUSD) < costTolerance &&
-					sameFigure(share.Share, want.Share)
-				if !same {
-					t.Errorf("%s[%d] = %+v (share %s); want %+v (share %s)", tt.name, i, share, deref(share.Share), want, deref(want.Share))
-				}
-			}
-		})
+		}
 	}
 }
 
@@ -390,33 +393,32 @@ func sessionRecordText(t *testing.T, record shedrun.SessionUsageRecord) string {
 	return string(data)
 }
 
-// TestComputeCostByDayAndModel covers the by-day aggregate over every run whose usage reads:
-// landed runs, a cancelled run and a live branch that repeats one session id.
-// It also covers a session of unknown cost, one dated before the window and one with no stamp.
-func TestComputeCostByDayAndModel(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	stamp := func(hours int) string {
-		if hours == 0 {
-			return ""
-		}
-		return at(hours).Format(time.RFC3339)
+// stampAt is the usage stamp of the time hours, and empty for hour zero.
+func stampAt(hours int) string {
+	if hours == 0 {
+		return ""
 	}
+	return at(hours).Format(time.RFC3339)
+}
+
+// buildSpendByDay builds every kind of run whose usage reads: landed runs, a cancelled run and a live branch.
+// The branch repeats one session id.
+// The sessions include one of unknown cost, one dated before the window and one with no stamp.
+func buildSpendByDay(w *world) {
 	record := func(id, model string, cost *float64, started, ended int) shedrun.SessionUsageRecord {
 		return shedrun.SessionUsageRecord{
 			SessionID: id, Row: "r", Role: "writer", Model: model, Engine: "claude",
-			CostUSD: cost, Started: stamp(started), Ended: stamp(ended),
+			CostUSD: cost, Started: stampAt(started), Ended: stampAt(ended),
 		}
 	}
 	files := func(recipe string, records ...shedrun.SessionUsageRecord) map[string]string {
 		sessions := map[string]string{}
 		for _, session := range records {
-			sessions[session.SessionID] = sessionRecordText(t, session)
+			sessions[session.SessionID] = sessionRecordText(w.t, session)
 		}
 		return usageFiles(sessions, runText(recipe, "p", false), "")
 	}
 	repeated := record("a", "opus", figure(2), 0, 30)
-	w := newWorld(t)
 	motifRun(w, "l1", 60, files("motif",
 		repeated,
 		func() shedrun.SessionUsageRecord {
@@ -434,12 +436,10 @@ func TestComputeCostByDayAndModel(t *testing.T) {
 	cancelled := statusJSON(w.t, shedengine.Status{State: shedengine.StateFailed, History: historyOf("Plan-Write")})
 	w.tagWith("x1", "sha-x1", at(62), seedText("tapestry"), cancelled, files("tapestry", record("g", "opus", figure(1), 55, 0)))
 	w.pairBranch("live1", "pb-live1", at(63), "", "", files("tapestry", repeated, record("h", "sonnet", figure(0.25), 0, 70)))
+}
 
-	got, err := ComputeCost(w.sources(), CostOptions{Since: at(24), MinRuns: 1, Live: []string{"live1", "ghost"}})
-
-	if err != nil {
-		t.Fatalf("ComputeCost() error = %v; want nil", err)
-	}
+// checkSpendByDay checks the spend per day and model, the unpriced session and the undated count.
+func checkSpendByDay(t *testing.T, got CostReport) {
 	wantDays := []CostDay{
 		{Date: "2026-01-06", CostUSD: 2, Models: []CostDayModel{{Model: "opus", CostUSD: 2}}, UnpricedSessions: 1},
 		{Date: "2026-01-07", CostUSD: 5.75, Models: []CostDayModel{{Model: "sonnet", CostUSD: 3.75}, {Model: "opus", CostUSD: 2}}},
@@ -460,20 +460,16 @@ func TestComputeCostByDayAndModel(t *testing.T) {
 	}
 }
 
-// TestComputeCostPerRun covers the per-run rows over two landed runs and the runs in flight:
-// the latest landed run first, and a run with an unknown session cost.
-// It covers the rows ordered by their first session start, and a session with no row or no start.
-// It covers a live slug equal to a landed run's, which Live leaves out.
-// It also covers a live run with a branch, and one with none.
-func TestComputeCostPerRun(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	count := func(n int64) *int64 { return &n }
-	stamp := func(hours int) string { return at(hours).Format(time.RFC3339) }
+// countOf returns a pointer to the token count n.
+func countOf(n int64) *int64 { return &n }
+
+// buildRunRows builds two landed runs and a live run with a branch.
+// The landed runs hold a session of unknown cost and one with no row or no start.
+func buildRunRows(w *world) {
 	usage := func(recipeText, landed string, records ...shedrun.SessionUsageRecord) map[string]string {
 		sessions := map[string]string{}
 		for _, session := range records {
-			sessions[session.SessionID] = sessionRecordText(t, session)
+			sessions[session.SessionID] = sessionRecordText(w.t, session)
 		}
 		return usageFiles(sessions, recipeText, landed)
 	}
@@ -481,35 +477,33 @@ func TestComputeCostPerRun(t *testing.T) {
 		return []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, at(startHour).Add(time.Duration(hours)*time.Hour))}
 	}
 
-	w := newWorld(t)
 	first := usage(runText("tapestry", "p", false), landedText(120, 30),
-		shedrun.SessionUsageRecord{SessionID: "a", Row: "Code-Write", Started: stamp(12), InputTokens: count(7)},
-		shedrun.SessionUsageRecord{SessionID: "b", Row: "Plan-Write", Started: stamp(11), CostUSD: figure(1.5),
-			InputTokens: count(100), CacheWriteTokens: count(10), CacheReadTokens: count(20), OutputTokens: count(5)},
-		shedrun.SessionUsageRecord{SessionID: "c", Row: "Plan-Write", Started: stamp(10), CostUSD: figure(0.5),
-			InputTokens: count(50), OutputTokens: count(15)},
+		shedrun.SessionUsageRecord{SessionID: "a", Row: "Code-Write", Started: stampAt(12), InputTokens: countOf(7)},
+		shedrun.SessionUsageRecord{SessionID: "b", Row: "Plan-Write", Started: stampAt(11), CostUSD: figure(1.5),
+			InputTokens: countOf(100), CacheWriteTokens: countOf(10), CacheReadTokens: countOf(20), OutputTokens: countOf(5)},
+		shedrun.SessionUsageRecord{SessionID: "c", Row: "Plan-Write", Started: stampAt(10), CostUSD: figure(0.5),
+			InputTokens: countOf(50), OutputTokens: countOf(15)},
 	)
-	landedRunWith(w, "p1", "sha-p1", 15, seedStartedAt(at(10)), finalizedAfter(10, 2), first)
+	w.taggedRun("p1", "sha-p1", 15, seedStartedAt(at(10)), finalizedAfter(10, 2), first)
 	second := usage(runText("tapestry", "p", false), landedText(10, 5),
-		shedrun.SessionUsageRecord{SessionID: "d", Row: "Finalize", Started: stamp(20), CostUSD: figure(3), InputTokens: count(1)},
+		shedrun.SessionUsageRecord{SessionID: "d", Row: "Finalize", Started: stampAt(20), CostUSD: figure(3), InputTokens: countOf(1)},
 		shedrun.SessionUsageRecord{SessionID: "e", CostUSD: figure(1)},
 	)
-	landedRunWith(w, "p2", "sha-p2", 25, seedStartedAt(at(20)), finalizedAfter(20, 1), second)
+	w.taggedRun("p2", "sha-p2", 25, seedStartedAt(at(20)), finalizedAfter(20, 1), second)
 	w.pairBranch("lv1", "pb-lv1", at(63), "", "", usage(runText("tapestry", "q", false), "",
-		shedrun.SessionUsageRecord{SessionID: "f", Row: "Plan-Write", Started: stamp(60), CostUSD: figure(0.25), OutputTokens: count(9)}))
+		shedrun.SessionUsageRecord{SessionID: "f", Row: "Plan-Write", Started: stampAt(60), CostUSD: figure(0.25), OutputTokens: countOf(9)}))
+}
 
-	got, err := ComputeCost(w.sources(), CostOptions{Since: at(0), MinRuns: 1, Live: []string{"ghost", "p2", "lv1"}})
-
-	if err != nil {
-		t.Fatalf("ComputeCost() error = %v; want nil", err)
-	}
+// checkRunRows checks the per-run rows: the latest landed run first, rows ordered by their first session start,
+// and the live runs, which leave out a slug equal to a landed run's and keep one with no branch.
+func checkRunRows(t *testing.T, got CostReport) {
 	wantRuns := []RunCost{
 		{
 			Slug: "p2", Tag: fabriclayout.ArchiveTagPrefix + "p2/sha-p2", Recipe: "tapestry", Profile: "p",
 			CostUSD: figure(4), KnownUSD: 4, Hours: figure(1), Sized: true, LinesAdded: 10, LinesDeleted: 5,
 			Rows: []RunCostRow{
 				{Row: "Finalize", KnownUSD: 3, InputTokens: 1, Sessions: []shedrun.SessionUsageRecord{
-					{SessionID: "d", Row: "Finalize", Started: stamp(20), CostUSD: figure(3), InputTokens: count(1)}}},
+					{SessionID: "d", Row: "Finalize", Started: stampAt(20), CostUSD: figure(3), InputTokens: countOf(1)}}},
 				{Row: "", KnownUSD: 1, Sessions: []shedrun.SessionUsageRecord{{SessionID: "e", CostUSD: figure(1)}}},
 			},
 		},
@@ -519,12 +513,12 @@ func TestComputeCostPerRun(t *testing.T) {
 			Rows: []RunCostRow{
 				{Row: "Plan-Write", KnownUSD: 2, InputTokens: 150, CacheWriteTokens: 10, CacheReadTokens: 20, OutputTokens: 20,
 					Sessions: []shedrun.SessionUsageRecord{
-						{SessionID: "c", Row: "Plan-Write", Started: stamp(10), CostUSD: figure(0.5), InputTokens: count(50), OutputTokens: count(15)},
-						{SessionID: "b", Row: "Plan-Write", Started: stamp(11), CostUSD: figure(1.5), InputTokens: count(100),
-							CacheWriteTokens: count(10), CacheReadTokens: count(20), OutputTokens: count(5)},
+						{SessionID: "c", Row: "Plan-Write", Started: stampAt(10), CostUSD: figure(0.5), InputTokens: countOf(50), OutputTokens: countOf(15)},
+						{SessionID: "b", Row: "Plan-Write", Started: stampAt(11), CostUSD: figure(1.5), InputTokens: countOf(100),
+							CacheWriteTokens: countOf(10), CacheReadTokens: countOf(20), OutputTokens: countOf(5)},
 					}},
 				{Row: "Code-Write", UnpricedSessions: 1, InputTokens: 7, Sessions: []shedrun.SessionUsageRecord{
-					{SessionID: "a", Row: "Code-Write", Started: stamp(12), InputTokens: count(7)}}},
+					{SessionID: "a", Row: "Code-Write", Started: stampAt(12), InputTokens: countOf(7)}}},
 			},
 		},
 	}
@@ -547,7 +541,7 @@ func TestComputeCostPerRun(t *testing.T) {
 		{
 			Slug: "lv1", Recipe: "tapestry", Profile: "q", CostUSD: figure(0.25), KnownUSD: 0.25,
 			Rows: []RunCostRow{{Row: "Plan-Write", KnownUSD: 0.25, OutputTokens: 9, Sessions: []shedrun.SessionUsageRecord{
-				{SessionID: "f", Row: "Plan-Write", Started: stamp(60), CostUSD: figure(0.25), OutputTokens: count(9)}}}},
+				{SessionID: "f", Row: "Plan-Write", Started: stampAt(60), CostUSD: figure(0.25), OutputTokens: countOf(9)}}}},
 		},
 		{Slug: "ghost", Rows: []RunCostRow{}},
 	}

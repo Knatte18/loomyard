@@ -12,7 +12,6 @@ package gatecli
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,18 +20,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
-	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pattern"
-	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -53,323 +49,6 @@ const scopesReplacingGoMod = "module example.com/scopes\n\ngo 1.21\n\nreplace ex
 // reset removes untracked files under them.
 var scopesTreeDirs = []string{"lib", "user", "other", "guardpkg", "watched", "nested", "docs", "cs", "consumer", "tool", "heldpkg", "samename", "deep"}
 
-// scopesConfig returns the gate.yaml of the scopes hub: tier0 over ./..., tier1 covering it, and the given scoper.
-func scopesConfig(t *testing.T, scoper string) []byte {
-	t.Helper()
-
-	return scopesConfigWith(t, scoper, nil)
-}
-
-// scopesConfigWith returns the gate.yaml of the scopes hub with the given scoper, then lets mutate change the config.
-func scopesConfigWith(t *testing.T, scoper string, mutate func(cfg map[string]any)) []byte {
-	t.Helper()
-
-	return scenarioConfig(t, func(cfg map[string]any) {
-		cfg["scoper"] = scoper
-		tiers := cfg["tiers"].(map[string]any)
-		for _, name := range []string{"tier0", "tier1"} {
-			tiers[name].(map[string]any)["all_targets"] = "./..."
-		}
-		tiers["tier1"].(map[string]any)["covers"] = []int{0}
-		if mutate != nil {
-			mutate(cfg)
-		}
-	})
-}
-
-// scopesHub is one hubforge hub seeded with the scopes module and a card plan, shared by the steps of one flow.
-// The module lives on the prime's branch and the pair is fast-forwarded onto it,
-// so the merge base the pair diffs from holds the module,
-// and a computed scope sees only the edits a step makes.
-type scopesHub struct {
-	hub        *hubforge.Hub
-	prime      string
-	pair       string
-	configPath string
-	pool       *gateslot.Pool
-	// plan is the one-card plan written under the pair's plan directory, which its code repository excludes.
-	plan plankit.Plan
-	// greenPath is the pair's green record.
-	greenPath string
-	// seed is the commit the prime and the pair stood on once the module was seeded.
-	seed string
-	// mergeBase is the commit the prime stands on, since the pair was fast-forwarded onto it.
-	mergeBase string
-}
-
-// newScopesHub forges a hub with a task pair and writes the go-scoper config.
-// It commits the seed module on the prime, fast-forwards the pair onto it and writes the card plan into the pair.
-func newScopesHub(t *testing.T) *scopesHub {
-	t.Helper()
-
-	// The flow's steps start gate calls one after another, so the flow holds their units throughout.
-	holdHeavyTree(t, gateTreeUnits)
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
-	f := &scopesHub{
-		hub:        h,
-		prime:      h.PrimeWorktree(),
-		pair:       h.PairCodeWorktree(hubforge.TemplatePairSlug),
-		configPath: configengine.ConfigFile(h.BoardDir(), "gate"),
-		pool:       hubgeom.GateSlots(h.Location),
-		plan: plankit.Plan{Approved: true, Cards: []plankit.Card{{
-			Number: 1,
-			Slug:   "span",
-			Groups: []plankit.Group{{Label: "Edit", Targets: []string{"lib/lib.go", "nested/n.go"}}},
-		}}},
-	}
-	f.writeScoper(t, "go")
-
-	files := map[string]string{
-		"go.mod":             "module example.com/scopes\n\ngo 1.21\n",
-		"lib/lib.go":         "package lib\n\nfunc One() int { return 1 }\n",
-		"user/user.go":       "package user\n\nimport \"example.com/scopes/lib\"\n\nfunc Two() int { return lib.One() + 1 }\n",
-		"other/other.go":     "package other\n",
-		"guardpkg/g.go":      "package guardpkg\n",
-		"guardpkg/g_test.go": "package guardpkg\n\nimport \"testing\"\n\n//lym:guard\nfunc TestGuard(t *testing.T) {}\n",
-		"watched/w.go":       "package watched\n",
-		"watched/w_test.go":  "package watched\n\nimport \"testing\"\n\n//lym:watch *_linux.go\nfunc TestWatched(t *testing.T) {}\n",
-		"nested/go.mod":      "module example.com/scopes/nested\n\ngo 1.21\n",
-		"nested/n.go":        "package nested\n",
-		"docs/note.md":       "note\n",
-
-		"cs/Lib/Lib.csproj":             "<Project />\n",
-		"cs/Lib/Circle.cs":              "namespace Lib;\n\npublic class Circle { }\n",
-		"cs/Lib/Unused.cs":              "namespace Lib;\n\npublic class Unused { }\n",
-		"cs/Lib.Tests/Lib.Tests.csproj": "<Project />\n",
-		"cs/Lib.Tests/CircleTests.cs":   "namespace Lib.Tests;\n\n[TestFixture]\npublic class CircleTests\n{\n    [Test]\n    public void Area() { var circle = new Circle(); }\n}\n",
-		"cs/Lib.Tests/OtherTests.cs":    "namespace Lib.Tests;\n\n[TestFixture]\npublic class OtherTests\n{\n    [Test]\n    public void Run() { }\n}\n",
-	}
-	plankit.WriteTree(t, f.prime, files)
-	gitkit.Git(t, f.prime, "add", "go.mod", "lib", "user", "other", "guardpkg", "watched", "nested", "docs", "cs")
-	gitkit.Git(t, f.prime, "commit", "-q", "-m", "seed the scopes module")
-	gitkit.Git(t, f.pair, "merge", "--ff-only", "-q", "main")
-	f.seed = gitkit.RevParse(t, f.prime, "HEAD")
-	f.mergeBase = f.seed
-	f.greenPath = filepath.Join(gateslot.WaitDir(f.pair), greenFileName)
-	plankit.Write(t, planparser.PlanDir(f.pair), f.plan)
-	return f
-}
-
-// step runs body as a step of the flow, from the seed state reset restores.
-func (f *scopesHub) step(t *testing.T, name string, body func(t *testing.T)) {
-	t.Helper()
-	t.Run(name, func(t *testing.T) {
-		f.reset(t)
-		body(t)
-	})
-}
-
-// reset returns the hub to its seed state.
-// Both worktrees are at the seed commit and clean, with no green record and the go-scoper config.
-// The card plan is in the pair and none is in the prime.
-func (f *scopesHub) reset(t *testing.T) {
-	t.Helper()
-	for _, tree := range []string{f.pair, f.prime} {
-		gitkit.Git(t, tree, "reset", "-q", "--hard", f.seed)
-		gitkit.Git(t, tree, append([]string{"clean", "-fdq", "--"}, scopesTreeDirs...)...)
-	}
-	f.mergeBase = f.seed
-	f.removeGreen(t)
-	f.writeScoper(t, "go")
-	if err := os.RemoveAll(planparser.PlanDir(f.prime)); err != nil {
-		t.Fatal(err)
-	}
-	plankit.Write(t, planparser.PlanDir(f.pair), f.plan)
-}
-
-// writeConfig writes the hub config with the given scoper, then lets mutate change the config.
-func (f *scopesHub) writeConfig(t *testing.T, scoper string, mutate func(cfg map[string]any)) {
-	t.Helper()
-	if err := os.WriteFile(f.configPath, scopesConfigWith(t, scoper, mutate), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// writeScoper writes the hub config with the given scoper.
-func (f *scopesHub) writeScoper(t *testing.T, scoper string) {
-	t.Helper()
-	if err := os.WriteFile(f.configPath, scopesConfig(t, scoper), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// writeGates writes the hub config with the given scoper and one gate key of each scope form over tier0.
-// It then lets mutate change the config.
-func (f *scopesHub) writeGates(t *testing.T, scoper string, mutate func(cfg map[string]any)) {
-	t.Helper()
-	f.writeConfig(t, scoper, func(cfg map[string]any) {
-		cfg["gates"] = map[string]any{
-			"finalize":   map[string]any{"tiers": []int{0}, "scope": "all"},
-			"adopt":      map[string]any{"tiers": []int{0}, "scope": "all"},
-			"pr-review":  map[string]any{"tiers": []int{0}, "scope": "diff"},
-			"darn-write": map[string]any{"tiers": []int{0}, "scope": "own"},
-			"card":       map[string]any{"tiers": []int{0}, "scope": "card"},
-		}
-		if mutate != nil {
-			mutate(cfg)
-		}
-	})
-}
-
-// writeDotnet writes the hub config with the dotnet scoper and Markdown files inert.
-// The stand-in command `{targets} {filter}` runs on both tiers, and mutate, when not nil, changes the config last.
-func (f *scopesHub) writeDotnet(t *testing.T, mutate func(cfg map[string]any)) {
-	t.Helper()
-	f.writeConfig(t, "dotnet", func(cfg map[string]any) {
-		cfg["inert_paths"] = []string{"*.md"}
-		tiers := cfg["tiers"].(map[string]any)
-		for _, name := range []string{"tier0", "tier1"} {
-			tiers[name].(map[string]any)["command"] = "'" + os.Args[0] + "' {targets} {filter}"
-		}
-		if mutate != nil {
-			mutate(cfg)
-		}
-	})
-}
-
-// writeInert writes the hub config with scoper and Markdown files inert, then lets mutate change the config.
-func (f *scopesHub) writeInert(t *testing.T, scoper string, mutate func(cfg map[string]any)) {
-	t.Helper()
-	f.writeConfig(t, scoper, func(cfg map[string]any) {
-		cfg["inert_paths"] = []string{"*.md"}
-		if mutate != nil {
-			mutate(cfg)
-		}
-	})
-}
-
-// writeCardPlan replaces the pair's plan with one of language whose one card targets the member Lib#Circle.Area.
-func (f *scopesHub) writeCardPlan(t *testing.T, language string) {
-	t.Helper()
-	plan := f.plan
-	plan.Language = language
-	plan.Cards = []plankit.Card{{Number: 1, Slug: "span", Groups: []plankit.Group{{Label: "Edit", Targets: []string{"Lib#Circle.Area"}}}}}
-	plankit.Write(t, planparser.PlanDir(f.pair), plan)
-}
-
-// edit replaces the pair's file rel with content.
-func (f *scopesHub) edit(t *testing.T, rel, content string) {
-	t.Helper()
-	if err := os.WriteFile(filepath.Join(f.pair, filepath.FromSlash(rel)), []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// commitOnPrime commits content to rel on the prime and fast-forwards the pair onto it,
-// so the merge base the pair diffs from holds the file.
-func (f *scopesHub) commitOnPrime(t *testing.T, rel, content, message string) {
-	t.Helper()
-	gitkit.CommitFile(t, f.prime, rel, content, message)
-	gitkit.Git(t, f.pair, "merge", "--ff-only", "-q", "main")
-	f.mergeBase = gitkit.RevParse(t, f.prime, "HEAD")
-}
-
-// gate runs `lym gate test args...` from cwd and returns the finished gate.
-func (f *scopesHub) gate(t *testing.T, cwd string, env []string, args ...string) *runningGate {
-	t.Helper()
-	g := startGate(t, gateRun{cwd: cwd, args: append([]string{"test"}, args...), env: env})
-	g.exit = g.wait(t)
-	return g
-}
-
-// requireFree waits until no gate slot of the hub has a holder.
-func (f *scopesHub) requireFree(t *testing.T) {
-	t.Helper()
-	eventually(t, "the slots to be free", func() bool {
-		holders, err := f.pool.Holders()
-		return err == nil && len(holders) == 0
-	})
-}
-
-// wantArgs checks that g exited 0 and that the tier command ran with exactly the invocations in want.
-func (f *scopesHub) wantArgs(t *testing.T, g *runningGate, want ...[]string) {
-	t.Helper()
-	if g.exit != 0 {
-		t.Errorf("exit code = %d, stdout %q; want 0", g.exit, g.stdout.String())
-	}
-	if got := g.tierArgs(t); !reflect.DeepEqual(got, want) {
-		t.Errorf("tier invocations = %q; want %q", got, want)
-	}
-}
-
-// wantRefusal checks that the gate refused before any slot or tier command with text holding each of wants.
-func (f *scopesHub) wantRefusal(t *testing.T, g *runningGate, wants ...string) {
-	t.Helper()
-	var envelope struct {
-		OK    bool   `json:"ok"`
-		Error string `json:"error"`
-	}
-	if err := json.Unmarshal(g.stdout.Bytes(), &envelope); err != nil {
-		t.Fatalf("stdout %q is not a JSON envelope: %v", g.stdout.String(), err)
-	}
-	if g.exit != 1 || envelope.OK {
-		t.Errorf("gate = exit %d, %+v; want exit 1 and ok false", g.exit, envelope)
-	}
-	for _, want := range wants {
-		if !strings.Contains(envelope.Error, want) {
-			t.Errorf("gate error = %q; want it to hold %q", envelope.Error, want)
-		}
-	}
-	if _, err := os.Stat(g.record); err == nil {
-		t.Error("a tier command ran although the gate refused")
-	}
-	f.requireFree(t)
-}
-
-// real runs `lym gate test args...` from the pair with the real go command, which the green record lists packages with.
-func (f *scopesHub) real(t *testing.T, args ...string) *runningGate {
-	t.Helper()
-	g := startGate(t, gateRun{cwd: f.pair, realGo: true, args: append([]string{"test"}, args...)})
-	g.exit = g.wait(t)
-	return g
-}
-
-// wantCarried checks that g passed with every tier carried and ran no tier command.
-// Its output must name --no-carry, so a caller learns how to run the tests again.
-func (f *scopesHub) wantCarried(t *testing.T, g *runningGate) {
-	t.Helper()
-	out := g.stdout.String()
-	if g.exit != 0 || len(g.tierArgs(t)) != 0 || !strings.Contains(out, " all carried ") || !strings.Contains(out, "--no-carry") {
-		t.Errorf("gate = exit %d, tier invocations %q, stdout %q; want every tier carried and --no-carry named", g.exit, g.tierArgs(t), out)
-	}
-}
-
-// commitChange commits content to rel on the pair and returns the new commit.
-func (f *scopesHub) commitChange(t *testing.T, rel, content string) string {
-	t.Helper()
-	gitkit.CommitFile(t, f.pair, rel, content, "change "+rel)
-	return gitkit.RevParse(t, f.pair, "HEAD")
-}
-
-// removeGreen deletes the pair's green record and the hub's green record when there are any.
-// The hub record is shared by every worktree, so a step that left it would carry its passes into the next step.
-func (f *scopesHub) removeGreen(t *testing.T) {
-	t.Helper()
-	hubGreenPath := filepath.Join(hubgeom.GateDir(f.hub.Location), hubGreenFileName)
-	for _, path := range []string{f.greenPath, hubGreenPath} {
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			t.Fatal(err)
-		}
-	}
-}
-
-// wantDerivation checks that g printed the diff scope derivation line for base and tiers.
-func (f *scopesHub) wantDerivation(t *testing.T, g *runningGate, base, tiers string) {
-	t.Helper()
-	if line := "gate test: diff scope from " + base + " for " + tiers; !strings.Contains(g.stdout.String(), line) {
-		t.Errorf("stdout = %q; want it to hold %q", g.stdout.String(), line)
-	}
-}
-
-// scopesSharedBuild declares the hub's build step over the stand-in and sets shared_build on tier0.
-// It also clears the covers of tier1.
-func scopesSharedBuild(cfg map[string]any) {
-	cfg["build"] = map[string]any{"command": "'" + os.Args[0] + "' sharedbuild", "timeout_min": 1}
-	tiers := cfg["tiers"].(map[string]any)
-	tiers["tier0"].(map[string]any)["shared_build"] = true
-	delete(tiers["tier1"].(map[string]any), "covers")
-}
-
 // vetSummary returns the summary line of tier1's vet run in output, failing the test when there is none.
 func vetSummary(t *testing.T, output string) string {
 	t.Helper()
@@ -380,17 +59,6 @@ func vetSummary(t *testing.T, output string) string {
 	}
 	t.Fatalf("output %q holds no summary line of tier1's vet run", output)
 	return ""
-}
-
-// writeHeldTests writes the //lym:only tests of the held package and the nested module into the pair.
-func (f *scopesHub) writeHeldTests(t *testing.T) {
-	t.Helper()
-	plankit.WriteTree(t, f.pair, map[string]string{
-		"heldpkg/h.go": "package heldpkg\n",
-		"heldpkg/h_test.go": "package heldpkg\n\nimport \"testing\"\n\n//lym:only upkeep\nfunc TestHeld(t *testing.T) {}\n\n" +
-			"//lym:guard\n//lym:only finalize\nfunc TestLandingGuard(t *testing.T) {}\n",
-		"nested/n_test.go": "package nested\n\nimport \"testing\"\n\n//lym:only upkeep\nfunc TestNestedHeld(t *testing.T) {}\n",
-	})
 }
 
 // TestGateTest_ScopeFlows runs the scope forms of a gate call over the live rig, one step per family of effects.
@@ -498,20 +166,6 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		}
 	})
 
-	f.step(t, "a --tier0-base that is no ancestor of HEAD runs every tier whole and says so", func(t *testing.T) {
-		f.writeConfig(t, "go", func(cfg map[string]any) {
-			cfg["inert_paths"] = []string{"*.md"}
-			delete(cfg["tiers"].(map[string]any)["tier1"].(map[string]any), "covers")
-			cfg["gates"] = map[string]any{"finalize": map[string]any{"tiers": []int{0, 1}, "scope": "all"}}
-		})
-		unrelated := gitkit.Git(t, f.pair, "commit-tree", "HEAD^{tree}", "-m", "unrelated")
-		g := f.gate(t, f.pair, nil, "--gate", "finalize", "--tier0-base", unrelated)
-		f.wantArgs(t, g, []string{"./..."}, []string{"./..."})
-		if line := fmt.Sprintf("the scope falls back to whole: base %s is not an ancestor of HEAD", unrelated); !strings.Contains(g.stdout.String(), line) {
-			t.Errorf("stdout = %q; want it to hold %q", g.stdout.String(), line)
-		}
-	})
-
 	f.step(t, "a corrupt go.mod fails `go list`: a call holds no test back, a marked key and a card with main packages are refused", func(t *testing.T) {
 		f.edit(t, "go.mod", "this is not a go.mod\n")
 		unlistable := f.gate(t, f.pair, nil, "--gate", "finalize")
@@ -543,17 +197,6 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		// tier1's slots: all records as 0, where tier0 records 1.
 		if run, _ := guardRunRecordOf(t, upkeep.stdout.String(), 1); !run.GuardStep || run.Tier != 1 || run.Slots != 0 {
 			t.Errorf("tier1 guard run record = %+v; want a guard step of tier1 under its slots: all", run)
-		}
-	})
-
-	f.step(t, "explicit targets narrow a marked key's call, which names what it keeps and drops and says it replaces the caller's -run", func(t *testing.T) {
-		f.writeHeldTests(t)
-		oneTest := "lym gate test --tier <its tier> <its package> -- -run '^<its name>$'"
-		narrowed := `gate test: --gate "upkeep" has scope marked, so these targets narrow it to TestHeld; no package that ./lib names holds a test marked //lym:only upkeep`
-		running := f.gate(t, f.pair, nil, "--gate", "upkeep", "./heldpkg", "./lib", "--", "-run", "TestOther")
-		f.wantArgs(t, running, []string{"./heldpkg", "-run", "TestOther", "-run", "^(TestHeld)$"})
-		if want := narrowed + "; the guard step's -run over those names replaces the caller's -run; way forward for any other test: " + oneTest + "\n"; !strings.Contains(running.stdout.String(), want) {
-			t.Errorf("stdout = %q; want the line %q", running.stdout.String(), want)
 		}
 	})
 
@@ -941,6 +584,19 @@ func (f *scopesHub) greenCarrySteps(t *testing.T) {
 		}
 		if entries := readGreen(f.greenPath).Entries; len(entries) != 0 {
 			t.Errorf("green record = %+v; want nothing recorded for a tier that changed HEAD's tree", entries)
+		}
+	})
+
+	f.step(t, "a tier whose command edits a tracked file without committing it records nothing", func(t *testing.T) {
+		f.writeConfig(t, "go", func(cfg map[string]any) {
+			tier0 := cfg["tiers"].(map[string]any)["tier0"].(map[string]any)
+			tier0["command"] = tier0["command"].(string) + " && echo more >> docs/note.md"
+		})
+		if g := f.real(t, "--all"); g.exit != 0 {
+			t.Fatalf("editing tier = exit %d, stdout %q; want a pass", g.exit, g.stdout.String())
+		}
+		if entries := readGreen(f.greenPath).Entries; len(entries) != 0 {
+			t.Errorf("green record = %+v; want nothing recorded for a tier that left the worktree dirty", entries)
 		}
 	})
 

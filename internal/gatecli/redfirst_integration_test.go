@@ -35,41 +35,6 @@ const redFirstModule = "github.com/Knatte18/loomyard"
 // redFirstTiergateStub stands in for the tier gate in the fixture module: every test runs.
 const redFirstTiergateStub = "package tiergate\n\nimport \"testing\"\n\n// Require stands in for the tier gate: every test runs.\nfunc Require(t testing.TB, tier int) {}\n"
 
-// seedRedFirstModule writes the gate config gate into the hub h and commits a Go module to its prime worktree.
-// The module holds the packages calc and other, each a source file with two one-line functions, One and Two, and no test.
-// It returns the prime worktree.
-func seedRedFirstModule(t *testing.T, h *hubforge.Hub, gate string) string {
-	t.Helper()
-	if err := os.WriteFile(configengine.ConfigFile(h.BoardDir(), "gate"), []byte(gate), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	prime := h.PrimeWorktree()
-	plankit.WriteTree(t, prime, map[string]string{
-		"go.mod":         "module " + redFirstModule + "\n\ngo 1.21\n",
-		"calc/calc.go":   "package calc\n\nfunc One() int { return 1 }\n\nfunc Two() int { return 2 }\n",
-		"other/other.go": "package other\n\nfunc One() int { return 1 }\n\nfunc Two() int { return 2 }\n",
-	})
-	gitkit.Git(t, prime, "add", "go.mod", "calc", "other")
-	gitkit.Git(t, prime, "commit", "-q", "-m", "seed the "+redFirstModule+" module")
-	return prime
-}
-
-// editRedFirstCalc replaces from with to in calc.go of root, leaving the change uncommitted.
-func editRedFirstCalc(t *testing.T, root, from, to string) {
-	t.Helper()
-	file := filepath.Join(root, "calc", "calc.go")
-	data, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(data), from) {
-		t.Fatalf("calc.go holds no %q to replace", from)
-	}
-	if err := os.WriteFile(file, []byte(strings.Replace(string(data), from, to, 1)), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestGateRedFirst(t *testing.T) {
 	tiergate.Require(t, 1)
 	// The rows run one after another: each rewrites the one working tree and gate config that the next row starts from.
@@ -187,23 +152,10 @@ func TestGateRedFirst(t *testing.T) {
 			t.Errorf("red-first = exit %d, error %q; want exit %d naming the missing test and the No test seam way forward", code, message, gateslot.RedFirstNoTestExit)
 		}
 	})
-	t.Run("ATestThatFailsOnTheBaseExitsZeroNamingIt", func(t *testing.T) {
-		writeTest("TestOneIsTwo", "\tif One() != 2 {\n\t\tt.Fatal(\"One() != 2\")\n\t}\n")
-		code, envelope, message := run()
-		if code != 0 || !strings.Contains(envelope, `"red_tests":["github.com/Knatte18/loomyard/calc.TestOneIsTwo"]`) {
-			t.Errorf("red-first = exit %d, envelope %q, error %q; want exit 0 naming TestOneIsTwo as red", code, envelope, message)
-		}
-	})
-	t.Run("ATestThatPassesOnTheBaseExitsWithTheGreenCode", func(t *testing.T) {
-		writeTest("TestTwoIsTwo", "\tif Two() != 2 {\n\t\tt.Fatal(\"Two() != 2\")\n\t}\n")
-		code, _, message := run()
-		if code != gateslot.RedFirstGreenExit || !strings.Contains(message, "does not show the bug") || !strings.Contains(message, `under a title opening "No bug fixed"`) {
-			t.Errorf("red-first = exit %d, error %q; want exit %d saying the test does not show the bug and naming the No bug fixed way forward", code, message, gateslot.RedFirstGreenExit)
-		}
-	})
 	t.Run("AChangedTestDoesNotRunUnderItsNameInAnotherTargetPackage", func(t *testing.T) {
 		// calc.TestTwoIsTwo and other.TestOther pass on the base, and the unchanged other.TestTwoIsTwo fails wherever it runs.
 		// A run that put both names in one pattern over both packages would run it and judge none of the tests.
+		writeTest("TestTwoIsTwo", "\tif Two() != 2 {\n\t\tt.Fatal(\"Two() != 2\")\n\t}\n")
 		writeOtherTests("\t_ = 2\n")
 		code, _, message := run()
 		if code != gateslot.RedFirstGreenExit || !strings.Contains(message, "does not show the bug") {

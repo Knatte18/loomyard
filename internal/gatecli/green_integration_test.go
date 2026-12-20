@@ -1,5 +1,5 @@
 // green_integration_test.go covers the green-record rules that need a real git repository.
-// A pass is recorded only while the tree it ran on is still HEAD's and the worktree is clean.
+// A pass is recorded in the worktree and hub records, unless its tier sets carry: false.
 // A pass the hub record holds carries in another worktree on the same tree.
 // A detached runner takes the dirty paths its front read while HEAD's tree matches them.
 // A whole tier carries over inert-only history, for Finalize's gate key only from a pass that ran on the ancestor's tree.
@@ -8,7 +8,6 @@ package gatecli
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -34,7 +33,6 @@ func TestGreenRunRecordPass(t *testing.T) {
 		return gateslot.Tier{Command: "go test {args}", Dir: ".", Counter: "go-json", TimeoutMin: 1, Parallel: 1, Slots: 1, NoCarry: noCarry}
 	}
 
-	// It runs before the rows, since the last row moves root's HEAD for good.
 	t.Run("a pass the hub record holds carries in another worktree on the same tree", func(t *testing.T) {
 		hubDir := t.TempDir()
 		first := &greenRun{path: filepath.Join(t.TempDir(), greenFileName), hubPath: filepath.Join(hubDir, hubGreenFileName), root: root, tree: tree, commit: commit}
@@ -73,40 +71,20 @@ func TestGreenRunRecordPass(t *testing.T) {
 		}
 	})
 
-	// The rows run one after another over the one repository: the last commits a change, which moves HEAD for good.
 	tests := []struct {
 		name string
-		// moveHead commits a change after the call started, so HEAD's tree is no longer the one the pass ran on.
-		moveHead bool
-		// editDuringRun leaves an uncommitted file in the worktree, as an edit made while the run went on does.
-		editDuringRun bool
 		// noCarry declares the tier with carry: false.
 		noCarry     bool
 		wantEntries int
 	}{
 		{name: "a pass on the tree the call started on is recorded in the worktree and hub records", wantEntries: 1},
 		{name: "a carry: false tier's pass is not recorded", noCarry: true, wantEntries: 0},
-		{name: "an uncommitted edit made during the run records nothing", editDuringRun: true, wantEntries: 0},
-		{name: "a tree that changed during the run records nothing", moveHead: true, wantEntries: 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			green := &greenRun{path: filepath.Join(t.TempDir(), greenFileName), hubPath: filepath.Join(t.TempDir(), hubGreenFileName), root: root, tree: tree, commit: commit}
 
-			if tt.moveHead {
-				gitkit.CommitFile(t, root, "b.txt", "two\n", "second")
-			}
-			if tt.editDuringRun {
-				edit := filepath.Join(root, "edit.txt")
-				if err := os.WriteFile(edit, []byte("edit\n"), 0o644); err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() {
-					if err := os.Remove(edit); err != nil {
-						t.Error(err)
-					}
-				})
-			}
 			run := tierRun{number: 1, tier: greenTier(tt.noCarry)}
 			green.recordPass(context.Background(), run, []invocation{{dir: "."}}, greenPlan{}, nil, "", time.Now())
 

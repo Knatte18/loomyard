@@ -8,19 +8,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
-	"github.com/Knatte18/loomyard/internal/testkit/execkit"
-	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
 
 // dotnetPackageReferences are the test packages a .NET fixture's test project references.
@@ -89,93 +83,6 @@ func dotnetEnv() []string {
 		"DOTNET_CLI_TELEMETRY_OPTOUT=1", "DOTNET_NOLOGO=1", "DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1",
 		"DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true",
 	}
-}
-
-// writeDotnetFixture commits the files of dotnetFixtureFiles in a fresh git repository outside every hub.
-// It returns the repository root and the NuGet global-packages folder the restores read.
-// It fails the test when dotnet has no SDK or the test packages are not in the global-packages folder.
-func writeDotnetFixture(t *testing.T, dotnet string) (repo, packages string) {
-	t.Helper()
-	files, packages := dotnetFixtureFiles(t, dotnet)
-	repo = plankit.Repo(t, files)
-	gitkit.Git(t, repo, "init", "-q")
-	gitkit.Git(t, repo, "add", "-A")
-	gitkit.Git(t, repo, "commit", "-q", "-m", "the .NET fixture")
-	return repo, packages
-}
-
-// dotnetFixtureFiles returns the files of a .NET solution by worktree-relative path,
-// and the NuGet global-packages folder the restores read.
-// The solution holds two production projects, Circles with a Circle type and Squares with a Square type.
-// One NUnit test project references both, with a test class naming each type.
-// The fixture is shaped so MSBuild builds two projects in parallel and starts an out-of-process node.
-// The worktree's own gate.yaml, at `_lym/config/gate.yaml`, selects the dotnet scoper.
-// It names a shared build of the solution and a vstest tier that runs the test project without building.
-// It fails the test when dotnet has no SDK or the test packages are not in the global-packages folder.
-func dotnetFixtureFiles(t *testing.T, dotnet string) (files map[string]string, packages string) {
-	t.Helper()
-
-	framework, packages := requireDotnetTestPackages(t, dotnet)
-	testProject := `<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>` + framework + `</TargetFramework>
-    <IsPackable>false</IsPackable>
-  </PropertyGroup>
-  <ItemGroup>
-` + dotnetPackageReferences + `  </ItemGroup>
-  <ItemGroup>
-    <ProjectReference Include="..\Circles\Circles.csproj" />
-    <ProjectReference Include="..\Squares\Squares.csproj" />
-  </ItemGroup>
-</Project>
-`
-	library := func(typeName, member string) string {
-		return "namespace " + typeName + "s;\n\npublic class " + typeName + "\n{\n    public double " + member + " = 1;\n\n    public double Area() => 3.14 * " + member + " * " + member + ";\n}\n"
-	}
-	libraryProject := `<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>` + framework + `</TargetFramework>
-  </PropertyGroup>
-</Project>
-`
-	tests := func(typeName string) string {
-		return "using NUnit.Framework;\nusing " + typeName + "s;\n\nnamespace Fixture.Tests;\n\n[TestFixture]\npublic class " + typeName + "Tests\n{\n    [Test]\n    public void AreaIsPositive() { Assert.That(new " + typeName + "().Area(), Is.GreaterThan(0)); }\n\n    [Test]\n    public void AreaGrowsWithSize() { Assert.That(new " + typeName + "().Area(), Is.LessThan(100)); }\n}\n"
-	}
-
-	quotedPackages, err := verifyrun.QuoteArg(runtime.GOOS, packages)
-	if err != nil {
-		t.Fatalf("quote %s for the shell: %v", packages, err)
-	}
-	gateYAML, err := yaml.Marshal(map[string]any{
-		"slots":  1,
-		"scoper": "dotnet",
-		"build":  map[string]any{"command": "dotnet build Fixture.sln -m --source " + quotedPackages, "timeout_min": 5},
-		"tiers": map[string]any{
-			"tier0": map[string]any{
-				"command":      "dotnet test {targets} --no-build {filter}",
-				"all_targets":  "Fixture.Tests/Fixture.Tests.csproj",
-				"counter":      "vstest",
-				"shared_build": true,
-				"timeout_min":  5,
-			},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return map[string]string{
-		".gitignore":                         "bin/\nobj/\n.lym/\n",
-		"_lym/config/gate.yaml":              string(gateYAML),
-		"Fixture.sln":                        dotnetSolution,
-		"Circles/Circles.csproj":             libraryProject,
-		"Circles/Circle.cs":                  library("Circle", "Radius"),
-		"Squares/Squares.csproj":             libraryProject,
-		"Squares/Square.cs":                  library("Square", "Side"),
-		"Fixture.Tests/Fixture.Tests.csproj": testProject,
-		"Fixture.Tests/CircleTests.cs":       tests("Circle"),
-		"Fixture.Tests/SquareTests.cs":       tests("Square"),
-	}, packages
 }
 
 // dotnetProbe is this test binary's one probe of the .NET SDK and its NuGet global-packages folder.
@@ -281,12 +188,3 @@ Global
 	EndGlobalSection
 EndGlobal
 `
-
-// runDotnetProbe runs dotnet with args in dir and returns its combined output.
-// The run has telemetry, the banner and the first-run setup off.
-func runDotnetProbe(dotnet, dir string, args ...string) ([]byte, error) {
-	cmd := execkit.Command(dotnet, args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), dotnetEnv()...)
-	return cmd.CombinedOutput()
-}

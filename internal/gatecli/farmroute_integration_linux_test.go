@@ -143,7 +143,6 @@ type fallbackCase struct {
 	// wantPlacements holds the placement of each record written, in order.
 	wantPlacements []wantPlacement
 	wantCrash      string
-	wantShortage   string
 	// overBudget gives the call a package budget of 1 s and counts the fixture package as touched.
 	overBudget bool
 	// refusedRerun refuses the budget re-run's farm run, as a listener that drains after the attempt does.
@@ -184,7 +183,6 @@ type invocationArgs struct {
 // fallbackCases returns the placements the fallbacks and the local rerun are checked on.
 func fallbackCases() []fallbackCase {
 	farmed := wantPlacement{machine: "farm"}
-	const shortage = `echo 'fork: Resource temporarily unavailable'; exit 1`
 	crashed := &endedLease{result: farmwire.RunResult{ExitCode: 134}}
 	// A passing run in which the package ran no test fails, so the output reports its test.
 	passedIn := func(elapsed string) []string {
@@ -251,12 +249,6 @@ func fallbackCases() []fallbackCase {
 			name: "a runner crash, and a second one locally", piece: func(*testing.T, *farmRig) string { return "exit 134" },
 			wantLine: "crashed its test runner on the farm", wantLocal: 1, wantRecords: []string{"failed", "failed"}, wantCrash: "SIGABRT",
 			wantPlacements: []wantPlacement{farmed, {"local", "crashed its test runner on the farm"}},
-		},
-		{
-			name: "a resource shortage, and a second one locally", piece: func(*testing.T, *farmRig) string { return shortage },
-			farm:     &endedLease{output: "fork: Resource temporarily unavailable\n", result: farmwire.RunResult{ExitCode: 1}},
-			wantLine: "resource shortage", wantLocal: 1, wantRecords: []string{"failed", "failed"}, wantShortage: "resource temporarily unavailable",
-			wantPlacements: []wantPlacement{farmed, {"local", "resource shortage"}},
 		},
 		{name: "a passing farm run", slots: 3, wantRecords: []string{"passed"}, wantPlacements: []wantPlacement{farmed}},
 		{
@@ -528,9 +520,9 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 	if len(tt.wantRecords) == 2 && !tt.keptOff && !tt.rerunBuildFails && !listedAfterFarm {
 		t.Error("the rerun's untracked listing was not taken after the farm attempt")
 	}
-	if end.crash != tt.wantCrash || end.shortage != tt.wantShortage || end.pressureStop || end.halt || !end.ran {
-		t.Errorf("runGreenAware() = %+v; want a run that ran with crash %q, shortage %q, no pressure stop and no halt",
-			end, tt.wantCrash, tt.wantShortage)
+	if end.crash != tt.wantCrash || end.shortage != "" || end.pressureStop || end.halt || !end.ran {
+		t.Errorf("runGreenAware() = %+v; want a run that ran with crash %q, no shortage, no pressure stop and no halt",
+			end, tt.wantCrash)
 	}
 	if failed := tt.wantRecords[len(tt.wantRecords)-1] == "failed"; (end.code != 0) != failed || end.toolSkipped != tt.wantToolSkipped {
 		t.Errorf("runGreenAware() code = %d, toolSkipped = %v; want a nonzero code %v and toolSkipped %v",

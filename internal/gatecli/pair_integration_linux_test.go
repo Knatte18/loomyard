@@ -102,27 +102,6 @@ func sshHome(t *testing.T) []string {
 	return []string{"HOME=" + t.TempDir(), pathEntry}
 }
 
-// sshPairing returns the environment entries and the arguments after `lym gate farm pair` that pair h's farm over SSH.
-// The destination is a loopback port where nothing listens, so pair's start over SSH finds the farm machine unreachable.
-// A start stamp dated a day ahead keeps the hub's gate calls from starting the farm in the background.
-func sshPairing(t *testing.T, h *hubforge.Hub) (env, args []string) {
-	t.Helper()
-	destination := "ssh://lymfarm@127.0.0.1:" + strconv.Itoa(freePort(t))
-	env = sshHome(t)
-	stamp := filepath.Join(filepath.Dir(farmPaths(h.Location).Lock), lymdirs.FarmStartStampName)
-	if err := os.MkdirAll(filepath.Dir(stamp), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(stamp, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	ahead := time.Now().Add(24 * time.Hour)
-	if err := os.Chtimes(stamp, ahead, ahead); err != nil {
-		t.Fatal(err)
-	}
-	return env, []string{"--ssh", destination}
-}
-
 func TestFarmPair(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -166,6 +145,14 @@ func TestFarmPair(t *testing.T) {
 	}
 	if rootCode == 0 || !strings.Contains(rootOut, "logs in as \\\"root\\\", and the farm's server runs as the farm user lymfarm, never as root") {
 		t.Errorf("gate farm pair --ssh ssh://root@... = exit %d, %s; want a refusal that the farm's server never runs as root", rootCode, rootOut)
+	}
+	// A destination that logs in as any other user than the farm user is refused too.
+	aliceOut, aliceCode, aliceErr := lymbin.RunWithEnv(lym, prime, []string{rootPathEntry}, time.Minute, "gate", "farm", "pair", "--ssh", "ssh://alice@127.0.0.1:1")
+	if aliceErr != nil {
+		t.Fatal(aliceErr)
+	}
+	if aliceCode == 0 || !strings.Contains(aliceOut, "logs in as \\\"alice\\\", and the farm's server runs as the farm user lymfarm") {
+		t.Errorf("gate farm pair --ssh ssh://alice@... = exit %d, %s; want a refusal naming the farm user", aliceCode, aliceOut)
 	}
 	if _, err := os.Stat(tokenPath); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("stat of the token after a refusal = %v; want no token file", err)

@@ -1,6 +1,6 @@
-// trx_test.go covers reading the TRX results files of a vstest invocation and folding them into the vstest counter.
+// trx_test.go covers reading the TRX results files of a vstest invocation and the JUnit XML results files of a test run.
 // It also covers the call words the gate refuses for a tier that reads a results file, of each kind that owns some.
-// It reads fixture files from a temporary directory and starts no process.
+// It reads recordings and fixture files from a temporary directory and starts no process.
 
 package gatecli
 
@@ -23,7 +23,7 @@ func writeTRX(t *testing.T, dir, name, content string) {
 	}
 }
 
-func TestReadTRXResults(t *testing.T) {
+func TestReadResultFiles(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -42,86 +42,151 @@ running: A</Text></RunInfo>
   </RunInfos></ResultSummary>
 </TestRun>
 `
-	t.Run("sums the files, maps the outcomes and keeps only error run messages", func(t *testing.T) {
-		t.Parallel()
-		dir := t.TempDir()
-		writeTRX(t, dir, "a.trx", file)
-		writeTRX(t, dir, "b.trx", file)
-		writeTRX(t, dir, "ignored.txt", "not a results file")
+	trxRun := func(results string) string {
+		return `<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results>` + results + `</Results></TestRun>`
+	}
+	long := numberedLines(failureKeptLines + 3)
+	failureOfB := runFailure{test: "B", lines: []string{"boom", "second", "at B()"}}
 
-		got, read := readTRXResults(dir)
-
-		if !read {
-			t.Fatal("readTRXResults() read = false; want true")
-		}
-		if want := (tierCounts{discovered: 6, passed: 2, failed: 2, skipped: 2}); got.counts != want {
-			t.Errorf("readTRXResults() counts = %+v; want %+v", got.counts, want)
-		}
-		wantFailure := runFailure{test: "B", lines: []string{"boom", "second", "at B()"}}
-		if diff := cmp.Diff([]runFailure{wantFailure, wantFailure}, got.failures, cmp.AllowUnexported(runFailure{})); diff != "" {
-			t.Errorf("readTRXResults() failures mismatch (-want +got):\n%s", diff)
-		}
-		wantMessage := "host crashed; running: A"
-		if diff := cmp.Diff([]string{wantMessage, wantMessage}, got.runMessages); diff != "" {
-			t.Errorf("readTRXResults() run messages mismatch (-want +got):\n%s", diff)
-		}
-	})
-
-	t.Run("keeps the first failureKeptLines lines of a long failure and counts the rest", func(t *testing.T) {
-		t.Parallel()
-		dir := t.TempDir()
-		long := numberedLines(failureKeptLines + 3)
-		writeTRX(t, dir, "long.trx", `<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results>`+
-			`<UnitTestResult testName="L" outcome="Failed"><Output><ErrorInfo><Message>`+strings.Join(long, "\n")+
-			`</Message></ErrorInfo></Output></UnitTestResult></Results></TestRun>`)
-
-		got, read := readTRXResults(dir)
-
-		if !read || len(got.failures) != 1 {
-			t.Fatalf("readTRXResults() read = %v, failures = %d; want true, 1", read, len(got.failures))
-		}
-		if diff := cmp.Diff(long[:failureKeptLines], got.failures[0].lines); diff != "" {
-			t.Errorf("readTRXResults() kept lines mismatch (-want +got):\n%s", diff)
-		}
-		if got.failures[0].dropped != 3 {
-			t.Errorf("readTRXResults() dropped = %d; want 3", got.failures[0].dropped)
-		}
-	})
-
-	t.Run("counts Error, Timeout and Aborted as failed and every other outcome as skipped", func(t *testing.T) {
-		t.Parallel()
-		dir := t.TempDir()
-		writeTRX(t, dir, "outcomes.trx", `<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results>`+
-			`<UnitTestResult testName="Errored" outcome="Error" />`+
-			`<UnitTestResult testName="TimedOut" outcome="Timeout" />`+
-			`<UnitTestResult testName="Aborted" outcome="Aborted" />`+
-			`<UnitTestResult testName="NotRun" outcome="NotExecuted" />`+
-			`</Results></TestRun>`)
-
-		got, read := readTRXResults(dir)
-
-		if !read {
-			t.Fatal("readTRXResults() read = false; want true")
-		}
-		if want := (tierCounts{discovered: 4, failed: 3, skipped: 1}); got.counts != want {
-			t.Errorf("readTRXResults() counts = %+v; want %+v", got.counts, want)
-		}
-		wantFailures := []runFailure{{test: "Errored"}, {test: "TimedOut"}, {test: "Aborted"}}
-		if diff := cmp.Diff(wantFailures, got.failures, cmp.AllowUnexported(runFailure{})); diff != "" {
-			t.Errorf("readTRXResults() failures mismatch (-want +got):\n%s", diff)
-		}
-	})
-
-	t.Run("reports nothing read for a malformed file, a missing directory and an empty one", func(t *testing.T) {
-		t.Parallel()
-		malformed := t.TempDir()
-		writeTRX(t, malformed, "bad.trx", "<TestRun")
-		for name, dir := range map[string]string{"malformed": malformed, "missing": filepath.Join(t.TempDir(), "none"), "empty": t.TempDir()} {
-			if _, read := readTRXResults(dir); read {
-				t.Errorf("readTRXResults(%s) read = true; want false", name)
+	tests := []struct {
+		name string
+		// reader is `trx` or `junit`.
+		reader string
+		// files are written into a fresh temporary directory.
+		files map[string]string
+		// recording is the results file read instead of one in the temporary directory.
+		recording string
+		// path is the name read inside the temporary directory; an empty one reads the directory itself.
+		path         string
+		wantCounts   tierCounts
+		wantFailures []runFailure
+		// wantMessages and wantRead are what the TRX reader alone reports.
+		wantMessages []string
+		wantRead     bool
+		// wantErr is what the JUnit reader alone reports.
+		wantErr bool
+	}{
+		{
+			name: "TRX files are summed, their outcomes mapped and only error run messages kept", reader: "trx",
+			files:        map[string]string{"a.trx": file, "b.trx": file, "ignored.txt": "not a results file"},
+			wantCounts:   tierCounts{discovered: 6, passed: 2, failed: 2, skipped: 2},
+			wantFailures: []runFailure{failureOfB, failureOfB},
+			wantMessages: []string{"host crashed; running: A", "host crashed; running: A"},
+			wantRead:     true,
+		},
+		{
+			name: "a long TRX failure keeps its first failureKeptLines lines and counts the rest", reader: "trx",
+			files: map[string]string{"long.trx": trxRun(`<UnitTestResult testName="L" outcome="Failed"><Output><ErrorInfo><Message>` +
+				strings.Join(long, "\n") + `</Message></ErrorInfo></Output></UnitTestResult>`)},
+			wantCounts:   tierCounts{discovered: 1, failed: 1},
+			wantFailures: []runFailure{{test: "L", lines: long[:failureKeptLines], dropped: 3}},
+			wantRead:     true,
+		},
+		{
+			name: "TRX Error, Timeout and Aborted count as failed and every other outcome as skipped", reader: "trx",
+			files: map[string]string{"outcomes.trx": trxRun(`<UnitTestResult testName="Errored" outcome="Error" />` +
+				`<UnitTestResult testName="TimedOut" outcome="Timeout" />` +
+				`<UnitTestResult testName="Aborted" outcome="Aborted" />` +
+				`<UnitTestResult testName="NotRun" outcome="NotExecuted" />`)},
+			wantCounts:   tierCounts{discovered: 4, failed: 3, skipped: 1},
+			wantFailures: []runFailure{{test: "Errored"}, {test: "TimedOut"}, {test: "Aborted"}},
+			wantRead:     true,
+		},
+		{name: "a malformed TRX file reads nothing", reader: "trx", files: map[string]string{"bad.trx": "<TestRun"}},
+		{name: "a missing TRX directory reads nothing", reader: "trx", path: "none"},
+		{name: "an empty TRX directory reads nothing", reader: "trx"},
+		{name: "JUnit passed", reader: "junit", recording: "testdata/junit/passed.xml", wantCounts: tierCounts{discovered: 3, passed: 2, skipped: 1}},
+		{
+			name: "JUnit failed", reader: "junit", recording: "testdata/junit/failed.xml", wantCounts: tierCounts{discovered: 2, passed: 1, failed: 1},
+			wantFailures: []runFailure{{test: "test_failing.test_breaks", lines: []string{
+				"AssertionError: first line of the message",
+				"second line of the message",
+				"assert False",
+				"def test_breaks():",
+				">       assert False, \"first line of the message\\nsecond line of the message\"",
+				"E       AssertionError: first line of the message",
+				"E         second line of the message",
+				"E       assert False",
+				"test_failing.py:6: AssertionError",
+			}}},
+		},
+		{
+			name: "JUnit collection error", reader: "junit", recording: "testdata/junit/collection-error.xml", wantCounts: tierCounts{discovered: 1, failed: 1},
+			wantFailures: []runFailure{{test: "test_broken", lines: []string{
+				"collection failure",
+				"ImportError while importing test module '/tmp/lym-1000/rwlgr/TestPytestJUnitContract4240755965/002/test_broken.py'.",
+				"Hint: make sure your test modules/packages have valid Python names.",
+				"Traceback:",
+				"/home/knatte/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/importlib/__init__.py:90: in import_module",
+				"return _bootstrap._gcd_import(name[level:], package, level)",
+				strings.Repeat("^", 52),
+				"test_broken.py:1: in <module>",
+				"import module_that_does_not_exist",
+				"E   ModuleNotFoundError: No module named 'module_that_does_not_exist'",
+			}}},
+		},
+		{
+			name: "JUnit parametrized test of a class", reader: "junit", recording: "testdata/junit/class-parametrized.xml", wantCounts: tierCounts{discovered: 3, passed: 2, failed: 1},
+			wantFailures: []runFailure{{test: "tests.test_halves.TestHalves.test_halves_evenly[3]", lines: []string{
+				"assert (3 % 2) == 0",
+				"self = <test_halves.TestHalves object at 0x7b48edfaab70>, value = 3",
+				"@pytest.mark.parametrize(\"value\", [2, 3])",
+				"def test_halves_evenly(self, value):",
+				">       assert value % 2 == 0",
+				"E       assert (3 % 2) == 0",
+				"app/tests/test_halves.py:7: AssertionError",
+			}}},
+		},
+		{name: "JUnit no tests", reader: "junit", recording: "testdata/junit/no-tests.xml"},
+		{
+			name: "JUnit bare testsuite root", reader: "junit", path: "bare-suite.xml",
+			files:        map[string]string{"bare-suite.xml": `<testsuite name="pytest"><testcase classname="a" name="b"><failure message="boom" /></testcase></testsuite>`},
+			wantCounts:   tierCounts{discovered: 1, failed: 1},
+			wantFailures: []runFailure{{test: "a.b", lines: []string{"boom"}}},
+		},
+		{name: "JUnit file that is no XML", reader: "junit", path: "not-xml.xml", files: map[string]string{"not-xml.xml": "this is not xml"}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			for name, content := range tt.files {
+				writeTRX(t, dir, name, content)
 			}
-		}
-	})
+			path := tt.recording
+			if path == "" {
+				path = filepath.Join(dir, tt.path)
+			}
+
+			var counts tierCounts
+			var failures []runFailure
+			switch tt.reader {
+			case "trx":
+				got, read := readTRXResults(path)
+				if read != tt.wantRead {
+					t.Errorf("readTRXResults() read = %v; want %v", read, tt.wantRead)
+				}
+				if diff := cmp.Diff(tt.wantMessages, got.runMessages); diff != "" {
+					t.Errorf("readTRXResults() run messages mismatch (-want +got):\n%s", diff)
+				}
+				counts, failures = got.counts, got.failures
+			case "junit":
+				got, err := readJUnitResults(path)
+				if (err != nil) != tt.wantErr {
+					t.Fatalf("readJUnitResults(%s) error = %v; want error %v", path, err, tt.wantErr)
+				}
+				counts, failures = got.counts, got.failures
+			default:
+				t.Fatalf("unknown reader %q", tt.reader)
+			}
+			if counts != tt.wantCounts {
+				t.Errorf("%s counts = %+v; want %+v", tt.reader, counts, tt.wantCounts)
+			}
+			if diff := cmp.Diff(tt.wantFailures, failures, cmp.AllowUnexported(runFailure{})); diff != "" {
+				t.Errorf("%s failures mismatch (-want +got):\n%s", tt.reader, diff)
+			}
+		})
+	}
 }
 
 func TestResultsArgsRefusal(t *testing.T) {

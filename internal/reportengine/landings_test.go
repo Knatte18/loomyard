@@ -39,16 +39,8 @@ var (
 	finalizeStuck = []shedengine.HistoryEntry{{Producer: loomshed.NameFinalize, Outcome: shedengine.Stuck}}
 )
 
-// exactRun adds a full tapestry run of slug tagged sha at hour.
-// Its records history ends in a commit naming task in its trailer, and its loom history is the given history.
-func (w *world) exactRun(slug, sha string, hour int, task string, history []shedengine.HistoryEntry) {
-	w.recordsCommit("r-"+sha, hour-1, task)
-	w.tagOver(slug, sha, "r-"+sha, at(hour), seedText("tapestry"), statusJSON(w.t, shedengine.Status{State: shedengine.StateDone, History: history}), nil)
-}
-
-func TestCompute_Landings(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+// landingCases are the Compute rows of the landing joins, kinds and fresh-code rule.
+func landingCases() []computeCase {
 	opts := Options{Since: at(-500), FreshDays: 3}
 
 	tests := []struct {
@@ -405,71 +397,64 @@ func TestCompute_Landings(t *testing.T) {
 			},
 		},
 	}
+	var cases []computeCase
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			w := newWorld(t)
+		cases = append(cases, computeCase{name: tt.name, opts: opts, world: func(w *world) func(*testing.T, Report) {
 			want := tt.setup(w)
+			return func(t *testing.T, report Report) {
+				var got []wantLanding
+				for _, landing := range report.Landings {
+					got = append(got, wantLanding{
+						commit: landing.Commit, kind: landing.Kind, slug: landing.Slug, tag: landing.Tag, join: landing.Join,
+						fresh: landing.Fresh, hand: landing.Hand, incomplete: landing.LandIncomplete,
+					})
+				}
+				if !reflect.DeepEqual(got, want.landings) {
+					t.Errorf("landings = %+v\nwant %+v", got, want.landings)
+				}
 
-			report, err := Compute(w.sources(), opts)
-			if err != nil {
-				t.Fatalf("Compute error = %v", err)
-			}
-
-			var got []wantLanding
-			for _, landing := range report.Landings {
-				got = append(got, wantLanding{
-					commit: landing.Commit, kind: landing.Kind, slug: landing.Slug, tag: landing.Tag, join: landing.Join,
-					fresh: landing.Fresh, hand: landing.Hand, incomplete: landing.LandIncomplete,
-				})
-			}
-			if !reflect.DeepEqual(got, want.landings) {
-				t.Errorf("landings = %+v\nwant %+v", got, want.landings)
-			}
-
-			for _, run := range report.Runs {
-				wantCommit, listed := want.runLandings[run.Tag]
-				if listed {
-					gotCommit := ""
-					if run.Landing != nil {
-						gotCommit = run.Landing.Commit
+				for _, run := range report.Runs {
+					wantCommit, listed := want.runLandings[run.Tag]
+					if listed {
+						gotCommit := ""
+						if run.Landing != nil {
+							gotCommit = run.Landing.Commit
+						}
+						if gotCommit != wantCommit {
+							t.Errorf("run %s landing = %q; want %q", run.Tag, gotCommit, wantCommit)
+						}
 					}
-					if gotCommit != wantCommit {
-						t.Errorf("run %s landing = %q; want %q", run.Tag, gotCommit, wantCommit)
+					if steps := run.LLMSteps[LLMStepsLanding]; steps != want.landingSteps[run.Tag] {
+						t.Errorf("run %s landing LLM steps = %d; want %d", run.Tag, steps, want.landingSteps[run.Tag])
 					}
 				}
-				if steps := run.LLMSteps[LLMStepsLanding]; steps != want.landingSteps[run.Tag] {
-					t.Errorf("run %s landing LLM steps = %d; want %d", run.Tag, steps, want.landingSteps[run.Tag])
+				if len(report.Runs) != len(want.runLandings) && want.runLandings != nil {
+					t.Errorf("runs = %d; want %d", len(report.Runs), len(want.runLandings))
+				}
+
+				if len(report.Findings) != len(want.findings) {
+					t.Fatalf("findings = %+v; want %d", report.Findings, len(want.findings))
+				}
+				for i, text := range want.findings {
+					if finding := report.Findings[i]; finding.Tag != text && !strings.Contains(finding.Error, text) {
+						t.Errorf("finding %d = %+v; want it to name %q", i, finding, text)
+					}
+				}
+
+				if len(w.code.blameCalls) != len(want.blames) || (len(want.blames) > 0 && !reflect.DeepEqual(w.code.blameCalls, want.blames)) {
+					t.Errorf("blame calls = %+v; want %+v", w.code.blameCalls, want.blames)
 				}
 			}
-			if len(report.Runs) != len(want.runLandings) && want.runLandings != nil {
-				t.Errorf("runs = %d; want %d", len(report.Runs), len(want.runLandings))
-			}
-
-			if len(report.Findings) != len(want.findings) {
-				t.Fatalf("findings = %+v; want %d", report.Findings, len(want.findings))
-			}
-			for i, text := range want.findings {
-				if finding := report.Findings[i]; finding.Tag != text && !strings.Contains(finding.Error, text) {
-					t.Errorf("finding %d = %+v; want it to name %q", i, finding, text)
-				}
-			}
-
-			if len(w.code.blameCalls) != len(want.blames) || (len(want.blames) > 0 && !reflect.DeepEqual(w.code.blameCalls, want.blames)) {
-				t.Errorf("blame calls = %+v; want %+v", w.code.blameCalls, want.blames)
-			}
-		})
+		}})
 	}
+	return cases
 }
 
-// TestCompute_ReadsEachBoardCommitOnceFromTheWindowOn pins the bound of the landing joins' board read:
+// boardReadCases pin the bound of the landing joins' board read:
 // each board commit from the window's floor on is read once, with the board in effect at the floor,
 // and a commit older than that is read only to find the labels of a slug the board in effect lacks.
 // The floor moves back to the opening of a time-join window that lies before it.
-func TestCompute_ReadsEachBoardCommitOnceFromTheWindowOn(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
+func boardReadCases() []readCase {
 	tests := []struct {
 		name string
 		opts Options
@@ -540,40 +525,41 @@ func TestCompute_ReadsEachBoardCommitOnceFromTheWindowOn(t *testing.T) {
 			},
 		},
 	}
+	var cases []readCase
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			w := newWorld(t)
+		cases = append(cases, readCase{name: tt.name, world: func(w *world) func(*testing.T) {
 			wantLandings, wantReads := tt.setup(w)
+			return func(t *testing.T) {
+				report, err := Compute(w.sources(), tt.opts)
+				if err != nil {
+					t.Fatalf("Compute error = %v", err)
+				}
 
-			report, err := Compute(w.sources(), tt.opts)
-			if err != nil {
-				t.Fatalf("Compute error = %v", err)
-			}
-
-			var got []wantLanding
-			for _, landing := range report.Landings {
-				got = append(got, wantLanding{commit: landing.Commit, kind: landing.Kind, slug: landing.Slug, tag: landing.Tag, join: landing.Join, fresh: landing.Fresh})
-			}
-			if !reflect.DeepEqual(got, wantLandings) {
-				t.Errorf("landings = %+v\nwant %+v", got, wantLandings)
-			}
-			if !reflect.DeepEqual(w.board.fileReads, wantReads) {
-				t.Errorf("board reads per commit = %v; want %v", w.board.fileReads, wantReads)
-			}
-			for _, query := range w.board.logQueries {
-				if !query.Since.IsZero() && !query.FirstParent {
-					t.Errorf("board walk %+v; want a first-parent walk, which stops at the first commit before the floor", query)
+				var got []wantLanding
+				for _, landing := range report.Landings {
+					got = append(got, wantLanding{commit: landing.Commit, kind: landing.Kind, slug: landing.Slug, tag: landing.Tag, join: landing.Join, fresh: landing.Fresh})
+				}
+				if !reflect.DeepEqual(got, wantLandings) {
+					t.Errorf("landings = %+v\nwant %+v", got, wantLandings)
+				}
+				if !reflect.DeepEqual(w.board.fileReads, wantReads) {
+					t.Errorf("board reads per commit = %v; want %v", w.board.fileReads, wantReads)
+				}
+				for _, query := range w.board.logQueries {
+					if !query.Since.IsZero() && !query.FirstParent {
+						t.Errorf("board walk %+v; want a first-parent walk, which stops at the first commit before the floor", query)
+					}
 				}
 			}
-		})
+		}})
 	}
+	return cases
 }
 
 // TestLandingJoiner_HoldsNoParsedBoard pins that the landing joins keep no board past its commit's read:
 // no type the joiner holds, apart from the sources, options and report it reads, holds a board entry.
 //
-//testtiming:keep pins that no type the landing joiner reaches holds a parsed board entry, which TestComputeTiming_WalksTheRecordsBranchOnce never asserts
+//testtiming:keep pins that no type the landing joiner reaches holds a parsed board entry, which TestReportReads never asserts
 //lym:seam internal/reportengine#landingJoiner
 //lym:seam internal/reportengine#landingClaim
 //lym:seam internal/reportengine#boardHistory

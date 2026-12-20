@@ -11,7 +11,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -125,26 +124,6 @@ func TestRunFarmAttemptSendsTheDependencyStreamsAheadOfTheTree(t *testing.T) {
 	}
 	if rest := string(sent[own+extras[0].Bytes:]); rest != "tree" {
 		t.Errorf("the data after the streams = %q; want the tree", rest)
-	}
-}
-
-// onFarm returns a shell piece that runs then on the farm alone, whose runs lie under the rig's test root.
-func (r *farmRig) onFarm(then string) string {
-	return fmt.Sprintf(`case "$PWD" in %s/*) %s ;; esac`, r.testRoot, then)
-}
-
-// makeUnreadable writes a file into the worktree that nothing can read, so the worktree cannot be sent.
-func (r *farmRig) makeUnreadable(t *testing.T) {
-	t.Helper()
-	r.write(t, "unreadable.txt", "secret\n")
-	path := filepath.Join(r.prime, "unreadable.txt")
-	t.Cleanup(func() {
-		if err := os.Remove(path); err != nil {
-			t.Error(err)
-		}
-	})
-	if err := os.Chmod(path, 0); err != nil {
-		t.Fatal(err)
 	}
 }
 
