@@ -1,7 +1,8 @@
-// preflight_integration_test.go drives Check, CheckResolved, Wired and HubPresent end-to-end against real git fixtures.
+// preflight_integration_test.go drives the package's checks and predicates end-to-end against real git fixtures.
 // The fixtures are a paired code+fabric worktree with a wired _lym junction.
-// The tests cover every pass/fail scenario across the tier-1/tier-2 preconditions this package validates.
-// They also cover the predicate split.
+// One ordered flow builds a hub once and checks the tier-1/tier-2 pass/fail scenarios of a root-anchored hub on it.
+// It undoes each corruption before the next step.
+// A second hub covers a subpath anchor.
 // It is integration-tagged because it spawns git via hubforge fixtures (Test Tier Purity Invariant).
 //
 // It is a package preflight_test file, not an in-package test.
@@ -31,13 +32,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// setupFixture builds a fully-configured real hub with fabric and junction setup.
-// It returns the hub and the slug for WireJunctionsWith.
-func setupFixture(t *testing.T) (*hubforge.Hub, string) {
-	t.Helper()
-	return setupAnchoredFixture(t, ".")
-}
 
 // setupAnchoredFixture builds a fully-configured real hub anchored at anchor.
 // It returns the hub and the slug for WireJunctionsWith.
@@ -104,144 +98,121 @@ func assertCheckSet(t *testing.T, got preflight.Report, want ...preflight.CheckI
 	}
 }
 
-// TestHealthyHub runs one healthy paired code+fabric worktree through named steps in one fixed order.
-// The steps check that CheckResolved reports the pair OK.
-// Both predicates hold at the worktree.
-// Only HubPresent holds at the board.
-// ResolveMode selects hub mode at the anchor.
-// A subpath-anchored hub is validated on its merits rather than short-circuited.
-// The steps share one fixture hub, so the test is parallel as a whole and no step is.
-// The last step must run last: it writes the anchor marker, so every step after it would see a subpath-anchored hub.
-func TestHealthyHub(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h, _ := setupFixture(t)
-
-	if !t.Run("CheckResolved reports the pair OK", func(t *testing.T) {
-		report, err := preflight.CheckResolved(h.Location)
-		if err != nil {
-			t.Fatalf("CheckResolved: %v", err)
-		}
-		assertCheckSet(t, report)
-	}) {
-		return
-	}
-
-	// Wired's true branch would otherwise be reached only through fabricengine.Ready inside CheckResolved.
-	if !t.Run("both predicates hold at the worktree", func(t *testing.T) {
-		cwd := h.PrimeWorktree()
-
-		loc, ok := preflight.Wired(cwd)
-		if !ok || loc == nil {
-			t.Errorf("Wired(%s) = (%v, %v); want (non-nil, true)", cwd, loc, ok)
-		}
-
-		loc, ok = preflight.HubPresent(cwd)
-		if !ok || loc == nil {
-			t.Errorf("HubPresent(%s) = (%v, %v); want (non-nil, true)", cwd, loc, ok)
-		}
-	}) {
-		return
-	}
-
-	// Pins why both predicates ship.
-	// At the hub's Bolt checkout, HubPresent reports true: the hub-level lym directory exists there.
-	// Wired reports false: fabricengine.Ready probes the paired sibling of the current worktree, not the hub.
-	// The Bolt checkout has no paired sibling.
-	if !t.Run("only HubPresent holds at the board", func(t *testing.T) {
-		board := h.BoardDir()
-
-		if _, ok := preflight.Wired(board); ok {
-			t.Errorf("Wired(%s) = true; want false", board)
-		}
-
-		loc, ok := preflight.HubPresent(board)
-		if !ok || loc == nil {
-			t.Errorf("HubPresent(%s) = (%v, %v); want (non-nil, true)", board, loc, ok)
-		}
-	}) {
-		return
-	}
-
-	if !t.Run("ResolveMode selects hub mode at the anchor", func(t *testing.T) {
-		cwd := h.PrimeWorktree()
-
-		loc, mode, err := preflight.ResolveMode(cwd)
-		if err != nil {
-			t.Fatalf("ResolveMode(%s) error = %v; want nil", cwd, err)
-		}
-		if mode != preflight.ModeHub {
-			t.Errorf("ResolveMode(%s) mode = %v; want ModeHub", cwd, mode)
-		}
-		if loc == nil {
-			t.Errorf("ResolveMode(%s) Location = nil; want non-nil", cwd)
-		}
-	}) {
-		return
-	}
-
-	t.Run("a subpath-anchored hub is not rejected", func(t *testing.T) {
-		sub := filepath.Join(h.PrimeWorktree(), "sub")
-		if err := os.Mkdir(sub, 0o755); err != nil {
-			t.Fatalf("mkdir %s: %v", sub, err)
-		}
-
-		gitkit.CommitFile(t, h.PrimeRecords(), lymcwd.AnchorFileName, "sub\n", "test fixture: re-anchor the prime at sub")
-
-		report, loc, err := preflight.Check(sub)
-		if err != nil {
-			t.Fatalf("Check: %v", err)
-		}
-		if loc == nil {
-			t.Fatalf("Check() *lymcwd.Location = nil; want non-nil")
-		}
-		for _, failure := range report.Failures {
-			if failure.Check == preflight.CheckGeometry {
-				t.Errorf("Check() on a subpath-anchored hub reported %q: %s; want the anchor treated as legal geometry",
-					failure.Check, failure.Reason)
-			}
-		}
-	})
-}
-
-// TestCheck_NotAGitRepo asserts that Check() invoked outside any git repository reports one geometry failure.
-// It returns no error.
-func TestCheck_NotAGitRepo(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	dir := t.TempDir()
-
-	report, loc, err := preflight.Check(dir)
-	if err != nil {
-		t.Fatalf("Check: %v", err)
-	}
-	if loc != nil {
-		t.Errorf("Check() *lymcwd.Location = %+v; want nil", loc)
-	}
-	assertCheckSet(t, report, preflight.CheckGeometry)
-}
-
-// writeUntracked writes an untracked file into dir, dirtying that worktree.
-func writeUntracked(t *testing.T, dir string) {
+// assertCheckResolved runs CheckResolved on l and asserts its exact CheckID set.
+func assertCheckResolved(t *testing.T, l *lymcwd.Location, want ...preflight.CheckID) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, "untracked.txt"), []byte("new"), 0o644); err != nil {
+	report, err := preflight.CheckResolved(l)
+	if err != nil {
+		t.Fatalf("CheckResolved: %v", err)
+	}
+	assertCheckSet(t, report, want...)
+}
+
+// corruption breaks a healthy hub one way and returns the function that undoes it.
+type corruption func(t *testing.T, h *hubforge.Hub, slug string) (restore func(t *testing.T))
+
+// rename moves from to to and returns the function that moves it back.
+func rename(t *testing.T, from, to string) func(t *testing.T) {
+	t.Helper()
+	if err := os.Rename(from, to); err != nil {
+		t.Fatalf("rename %s to %s: %v", from, to, err)
+	}
+	return func(t *testing.T) {
+		t.Helper()
+		if err := os.Rename(to, from); err != nil {
+			t.Fatalf("rename %s back to %s: %v", to, from, err)
+		}
+	}
+}
+
+// writeUntracked writes an untracked file into dir, dirtying that worktree, and returns the function that removes it.
+func writeUntracked(t *testing.T, dir string) func(t *testing.T) {
+	t.Helper()
+	path := filepath.Join(dir, "untracked.txt")
+	if err := os.WriteFile(path, []byte("new"), 0o644); err != nil {
 		t.Fatalf("write untracked file in %s: %v", dir, err)
 	}
-}
-
-// replaceJunction removes the junction at codeLink and puts replace in its place.
-func replaceJunction(t *testing.T, codeLink string, replace func()) {
-	t.Helper()
-	if err := fslink.Remove(codeLink); err != nil {
-		t.Fatalf("remove junction %s: %v", codeLink, err)
+	return func(t *testing.T) {
+		t.Helper()
+		if err := os.Remove(path); err != nil {
+			t.Fatalf("remove %s: %v", path, err)
+		}
 	}
-	replace()
 }
 
-// TestCheckResolved_Failures table-drives CheckResolved over a healthy hub corrupted one way per row.
-// Each row builds its own hub and asserts the exact CheckID set its corruption classifies as.
+// modifyReadme overwrites the prime worktree's tracked README and stages it when stage is set.
+// It returns the function that restores README from HEAD in both the index and the worktree.
+func modifyReadme(t *testing.T, h *hubforge.Hub, stage bool) func(t *testing.T) {
+	t.Helper()
+	readme := filepath.Join(h.PrimeWorktree(), "README")
+	if err := os.WriteFile(readme, []byte("modified"), 0o644); err != nil {
+		t.Fatalf("modify README: %v", err)
+	}
+	if stage {
+		gitkit.MustRun(t, h.PrimeWorktree(), "git", "add", "README")
+	}
+	return func(t *testing.T) {
+		t.Helper()
+		gitkit.MustRun(t, h.PrimeWorktree(), "git", "checkout", "HEAD", "--", "README")
+	}
+}
+
+// divergeCodeBranch moves the prime worktree onto a new branch its paired sibling lacks.
+// It returns the function that moves the worktree back and deletes the branch.
+func divergeCodeBranch(t *testing.T, h *hubforge.Hub) func(t *testing.T) {
+	t.Helper()
+	original := gitkit.CurrentBranch(t, h.PrimeWorktree())
+	gitkit.MustRun(t, h.PrimeWorktree(), "git", "checkout", "-q", "-b", "code-only")
+	return func(t *testing.T) {
+		t.Helper()
+		gitkit.MustRun(t, h.PrimeWorktree(), "git", "checkout", "-q", original)
+		gitkit.MustRun(t, h.PrimeWorktree(), "git", "branch", "-D", "code-only")
+	}
+}
+
+// breakJunction replaces the junction at link with what replace puts there.
+// It returns the function that recreates the junction with its original target.
+// replace returns any directory it created away from link, for the restore to remove too.
+func breakJunction(t *testing.T, link string, replace func(t *testing.T, link string) (elsewhere string)) func(t *testing.T) {
+	t.Helper()
+	target, err := fslink.RawTarget(link)
+	if err != nil {
+		t.Fatalf("read junction %s: %v", link, err)
+	}
+	if err := fslink.Remove(link); err != nil {
+		t.Fatalf("remove junction %s: %v", link, err)
+	}
+	elsewhere := replace(t, link)
+	return func(t *testing.T) {
+		t.Helper()
+		for _, path := range []string{link, elsewhere} {
+			if path == "" {
+				continue
+			}
+			if err := os.RemoveAll(path); err != nil {
+				t.Fatalf("remove %s: %v", path, err)
+			}
+		}
+		if err := fslink.CreateDirLink(link, target); err != nil {
+			t.Fatalf("recreate junction %s -> %s: %v", link, target, err)
+		}
+	}
+}
+
+// step is one named step of an ordered flow over a shared fixture.
+type step struct {
+	name string
+	run  func(t *testing.T)
+}
+
+// failureRow is a corruption of a healthy hub and the exact CheckID set CheckResolved classifies it as.
+type failureRow struct {
+	name    string
+	corrupt corruption
+	want    []preflight.CheckID
+}
+
+// failureRows returns CheckResolved's failure rows.
 //
 // A fabricengine.PrimeName failure short-circuits to a geometry failure alone.
 // The three dirty-repo shapes classify as worktree-clean on both sides of the pair:
@@ -249,103 +220,104 @@ func replaceJunction(t *testing.T, codeLink string, replace func()) {
 // A removed paired-sibling worktree reports fabric-ready, and a branch mismatch classifies as fabric-sync, not junction.
 // Healthy's junction-drift shapes classify as junction through its typed Cause, not a substring match:
 // missing, not-a-link and points-elsewhere, each checked on both junctions, _lym and a second, non-_lym one.
-// A repo-wide fabric.yaml that fails to load classifies as junction as well (the CauseConfigLoadFailed/CheckJunction equivalence pinned by healthy-typed-reason), not as a distinct CheckID of its own.
+// A repo-wide fabric.yaml that fails to load classifies as junction as well, not as a distinct CheckID of its own.
 // Independently tripped checks, a dirty code side and a branch-diverged pair, are both collected into one Report.
 // The first tripped check does not short-circuit the rest.
-func TestCheckResolved_Failures(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	type row struct {
-		name    string
-		corrupt func(t *testing.T, h *hubforge.Hub, slug string)
-		want    []preflight.CheckID
-	}
-
-	rows := []row{
+func failureRows() []failureRow {
+	rows := []failureRow{
 		{
-			// Break `git worktree list --porcelain` at the anchor path, but keep `git rev-parse --show-toplevel` working.
-			// The failure then comes from PrimeName, not from lymcwd.Resolve.
-			// CheckResolved starts from an already-resolved Location and never re-resolves it.
+			// Break `git worktree list --porcelain` at the anchor path.
+			// CheckResolved starts from an already-resolved Location and never re-resolves it,
+			// so the failure comes from PrimeName, not from lymcwd.Resolve.
 			name: "PrimeNameFailure",
-			corrupt: func(t *testing.T, h *hubforge.Hub, slug string) {
+			corrupt: func(t *testing.T, h *hubforge.Hub, slug string) func(t *testing.T) {
 				dotGit := filepath.Join(h.Location.WorktreePath(), ".git")
-				if err := os.RemoveAll(dotGit); err != nil {
-					t.Fatalf("remove %s: %v", dotGit, err)
-				}
+				return rename(t, dotGit, dotGit+".aside")
 			},
 			want: []preflight.CheckID{preflight.CheckGeometry},
 		},
 		{
-			name:    "DirtyCodeSide",
-			corrupt: func(t *testing.T, h *hubforge.Hub, slug string) { writeUntracked(t, h.PrimeWorktree()) },
-			want:    []preflight.CheckID{preflight.CheckWorktreeClean},
+			name: "DirtyCodeSide",
+			corrupt: func(t *testing.T, h *hubforge.Hub, slug string) func(t *testing.T) {
+				return writeUntracked(t, h.PrimeWorktree())
+			},
+			want: []preflight.CheckID{preflight.CheckWorktreeClean},
 		},
 		{
-			name:    "DirtyPairedSide",
-			corrupt: func(t *testing.T, h *hubforge.Hub, slug string) { writeUntracked(t, h.PrimeRecords()) },
-			want:    []preflight.CheckID{preflight.CheckWorktreeClean},
+			name: "DirtyPairedSide",
+			corrupt: func(t *testing.T, h *hubforge.Hub, slug string) func(t *testing.T) {
+				return writeUntracked(t, h.PrimeRecords())
+			},
+			want: []preflight.CheckID{preflight.CheckWorktreeClean},
 		},
 		{
 			name: "DirtyCodeSideTrackedModified",
-			corrupt: func(t *testing.T, h *hubforge.Hub, slug string) {
-				readme := filepath.Join(h.PrimeWorktree(), "README")
-				if err := os.WriteFile(readme, []byte("modified"), 0o644); err != nil {
-					t.Fatalf("modify README: %v", err)
-				}
+			corrupt: func(t *testing.T, h *hubforge.Hub, slug string) func(t *testing.T) {
+				return modifyReadme(t, h, false)
 			},
 			want: []preflight.CheckID{preflight.CheckWorktreeClean},
 		},
 		{
 			name: "DirtyCodeSideStaged",
-			corrupt: func(t *testing.T, h *hubforge.Hub, slug string) {
-				readme := filepath.Join(h.PrimeWorktree(), "README")
-				if err := os.WriteFile(readme, []byte("staged"), 0o644); err != nil {
-					t.Fatalf("modify README: %v", err)
-				}
-				gitkit.MustRun(t, h.PrimeWorktree(), "git", "add", "README")
+			corrupt: func(t *testing.T, h *hubforge.Hub, slug string) func(t *testing.T) {
+				return modifyReadme(t, h, true)
 			},
 			want: []preflight.CheckID{preflight.CheckWorktreeClean},
 		},
 		{
 			name: "DirtyBothSides",
-			corrupt: func(t *testing.T, h *hubforge.Hub, slug string) {
-				writeUntracked(t, h.PrimeWorktree())
-				writeUntracked(t, h.PrimeRecords())
+			corrupt: func(t *testing.T, h *hubforge.Hub, slug string) func(t *testing.T) {
+				restoreCode := writeUntracked(t, h.PrimeWorktree())
+				restoreRecords := writeUntracked(t, h.PrimeRecords())
+				return func(t *testing.T) {
+					restoreCode(t)
+					restoreRecords(t)
+				}
 			},
 			want: []preflight.CheckID{preflight.CheckWorktreeClean},
 		},
 		{
 			name: "FabricNotReady",
-			corrupt: func(t *testing.T, h *hubforge.Hub, slug string) {
-				if err := os.RemoveAll(h.PrimeRecords()); err != nil {
-					t.Fatalf("remove paired-sibling worktree: %v", err)
-				}
+			corrupt: func(t *testing.T, h *hubforge.Hub, slug string) func(t *testing.T) {
+				return rename(t, h.PrimeRecords(), h.PrimeRecords()+".aside")
 			},
 			want: []preflight.CheckID{preflight.CheckFabricReady},
 		},
 		{
 			name: "BranchMismatch",
-			corrupt: func(t *testing.T, h *hubforge.Hub, slug string) {
-				gitkit.MustRun(t, h.PrimeWorktree(), "git", "checkout", "-b", "code-only")
+			corrupt: func(t *testing.T, h *hubforge.Hub, slug string) func(t *testing.T) {
+				return divergeCodeBranch(t, h)
 			},
 			want: []preflight.CheckID{preflight.CheckFabricSync},
 		},
 		{
 			name: "ConfigLoadFailed",
-			corrupt: func(t *testing.T, h *hubforge.Hub, slug string) {
+			corrupt: func(t *testing.T, h *hubforge.Hub, slug string) func(t *testing.T) {
 				configPath := configengine.ConfigFile(fabriclayout.BoardDir(h.Location.HubPath), "fabric")
+				original, err := os.ReadFile(configPath)
+				if err != nil {
+					t.Fatalf("read repo-wide fabric config: %v", err)
+				}
 				if err := os.WriteFile(configPath, []byte("not: [valid: yaml"), 0o644); err != nil {
 					t.Fatalf("corrupt repo-wide fabric config: %v", err)
+				}
+				return func(t *testing.T) {
+					if err := os.WriteFile(configPath, original, 0o644); err != nil {
+						t.Fatalf("restore repo-wide fabric config: %v", err)
+					}
 				}
 			},
 			want: []preflight.CheckID{preflight.CheckJunction},
 		},
 		{
 			name: "DirtyAndBranchDiverged",
-			corrupt: func(t *testing.T, h *hubforge.Hub, slug string) {
-				writeUntracked(t, h.PrimeWorktree())
-				gitkit.MustRun(t, h.PrimeWorktree(), "git", "checkout", "-b", "code-only")
+			corrupt: func(t *testing.T, h *hubforge.Hub, slug string) func(t *testing.T) {
+				restoreDirty := writeUntracked(t, h.PrimeWorktree())
+				restoreBranch := divergeCodeBranch(t, h)
+				return func(t *testing.T) {
+					restoreBranch(t)
+					restoreDirty(t)
+				}
 			},
 			want: []preflight.CheckID{preflight.CheckWorktreeClean, preflight.CheckFabricSync},
 		},
@@ -353,34 +325,32 @@ func TestCheckResolved_Failures(t *testing.T) {
 
 	shapes := []struct {
 		name    string
-		corrupt func(t *testing.T, codeLink string)
+		replace func(t *testing.T, link string) (elsewhere string)
 	}{
 		{
 			name:    "Missing",
-			corrupt: func(t *testing.T, codeLink string) { replaceJunction(t, codeLink, func() {}) },
+			replace: func(t *testing.T, link string) string { return "" },
 		},
 		{
 			name: "NotALink",
-			corrupt: func(t *testing.T, codeLink string) {
-				replaceJunction(t, codeLink, func() {
-					if err := os.Mkdir(codeLink, 0o755); err != nil {
-						t.Fatalf("mkdir real dir in junction's place %s: %v", codeLink, err)
-					}
-				})
+			replace: func(t *testing.T, link string) string {
+				if err := os.Mkdir(link, 0o755); err != nil {
+					t.Fatalf("mkdir real dir in junction's place %s: %v", link, err)
+				}
+				return ""
 			},
 		},
 		{
 			name: "PointsElsewhere",
-			corrupt: func(t *testing.T, codeLink string) {
-				replaceJunction(t, codeLink, func() {
-					wrongTarget := filepath.Join(filepath.Dir(codeLink), "not-the-fabric-junction-dir")
-					if err := os.MkdirAll(wrongTarget, 0o755); err != nil {
-						t.Fatalf("mkdir wrong target %s: %v", wrongTarget, err)
-					}
-					if err := fslink.CreateDirLink(codeLink, wrongTarget); err != nil {
-						t.Fatalf("CreateDirLink(%s, %s): %v", codeLink, wrongTarget, err)
-					}
-				})
+			replace: func(t *testing.T, link string) string {
+				wrongTarget := filepath.Join(filepath.Dir(link), "not-the-fabric-junction-dir")
+				if err := os.MkdirAll(wrongTarget, 0o755); err != nil {
+					t.Fatalf("mkdir wrong target %s: %v", wrongTarget, err)
+				}
+				if err := fslink.CreateDirLink(link, wrongTarget); err != nil {
+					t.Fatalf("CreateDirLink(%s, %s): %v", link, wrongTarget, err)
+				}
+				return wrongTarget
 			},
 		},
 	}
@@ -403,33 +373,19 @@ func TestCheckResolved_Failures(t *testing.T) {
 	}
 	for _, j := range junctions {
 		for _, shape := range shapes {
-			rows = append(rows, row{
+			rows = append(rows, failureRow{
 				name: "BrokenJunction_" + j.name + "_" + shape.name,
-				corrupt: func(t *testing.T, h *hubforge.Hub, slug string) {
-					shape.corrupt(t, j.linkFor(h, slug))
+				corrupt: func(t *testing.T, h *hubforge.Hub, slug string) func(t *testing.T) {
+					return breakJunction(t, j.linkFor(h, slug), shape.replace)
 				},
 				want: []preflight.CheckID{preflight.CheckJunction},
 			})
 		}
 	}
-
-	for _, tt := range rows {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			h, slug := setupFixture(t)
-			tt.corrupt(t, h, slug)
-
-			report, err := preflight.CheckResolved(h.Location)
-			if err != nil {
-				t.Fatalf("CheckResolved: %v", err)
-			}
-			assertCheckSet(t, report, tt.want...)
-		})
-	}
+	return rows
 }
 
-// TestCheckResolved_LymOwnStateIsExempt leaves lym's own state under `_lym` uncommitted.
+// assertLymOwnStateIsExempt leaves lym's own state under `_lym` uncommitted.
 // It asserts that the worktree-clean check passes over that state.
 // The state is the files that lym's stop and settle paths write into a run's directory.
 // It also holds a new friction note.
@@ -437,69 +393,55 @@ func TestCheckResolved_Failures(t *testing.T) {
 // It holds an agent session's usage record and a kept landing report.
 // Fabric's own unscoped Clean must see the changes first, so the pass is never a gitignore's doing.
 // A file under `_lym` outside the exempt state then still refuses.
-// Each anchor builds its own hub, since a subpath anchor moves `_lym` below the worktree's root.
-func TestCheckResolved_LymOwnStateIsExempt(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
+// The state stays in place afterwards.
+func assertLymOwnStateIsExempt(t *testing.T, h *hubforge.Hub) {
+	t.Helper()
+	l := h.Location
 
-	for _, anchor := range []string{".", "backend"} {
-		t.Run("Anchor_"+anchor, func(t *testing.T) {
-			t.Parallel()
+	frictionDir := loomengine.LoomFrictionDir(l)
+	haltNote := filepath.Join(frictionDir, "loom-halt.md")
+	writeFile(t, haltNote)
+	gitkit.MustRun(t, h.PrimeRecords(), "git", "add", "-A")
+	gitkit.MustRun(t, h.PrimeRecords(), "git", "commit", "-m", "commit a halt note")
+	if err := os.Remove(haltNote); err != nil {
+		t.Fatalf("remove %s: %v", haltNote, err)
+	}
+	writeFile(t, filepath.Join(loomengine.LoomFrictionDir(l)+"-20261103-120000", "loom-halt.md"))
+	writeFile(t, filepath.Join(frictionDir, "Darn-Write.md"))
 
-			h, _ := setupAnchoredFixture(t, anchor)
-			l := h.Location
+	runID := shedrun.SelfRunID
+	runState := []string{
+		shedrun.SettleRecords(l, runID),
+		filepath.Join(shedrun.TacklerAttemptDir(l, runID, 1), "verdict.md"),
+		filepath.Join(shedrun.ArbiterAttemptDir(l, runID, 1), "verdict.md"),
+		filepath.Join(shedrun.DriveReportsDir(l, runID), "report.md"),
+		shedrun.StopMarker(l, runID),
+		shedrun.ConditionStopMarker(l, runID),
+		shedrun.NoticeEpisodeFile(l, runID),
+		shedrun.StatusFile(l, runID),
+		shedrun.SeedFile(l, runID),
+	}
+	for _, path := range runState {
+		writeFile(t, path)
+	}
+	sessionUsage := shedrun.SessionUsageRecord{SessionID: "db065ed3-54e1-4008-bacd-df683191b516"}
+	if err := shedrun.WriteSessionUsage(shedrun.UsageDir(l), sessionUsage); err != nil {
+		t.Fatalf("WriteSessionUsage: %v", err)
+	}
+	if _, err := shedrun.KeepLandingReport(shedrun.KeptDir(l), "row", 1, shedrun.LandingReportFixer, []byte("{}\n")); err != nil {
+		t.Fatalf("KeepLandingReport: %v", err)
+	}
 
-			frictionDir := loomengine.LoomFrictionDir(l)
-			haltNote := filepath.Join(frictionDir, "loom-halt.md")
-			writeFile(t, haltNote)
-			gitkit.MustRun(t, h.PrimeRecords(), "git", "add", "-A")
-			gitkit.MustRun(t, h.PrimeRecords(), "git", "commit", "-m", "commit a halt note")
-			if err := os.Remove(haltNote); err != nil {
-				t.Fatalf("remove %s: %v", haltNote, err)
-			}
-			writeFile(t, filepath.Join(loomengine.LoomFrictionDir(l)+"-20261103-120000", "loom-halt.md"))
-			writeFile(t, filepath.Join(frictionDir, "Darn-Write.md"))
+	if clean, _, err := fabricengine.Clean(l); err != nil || clean {
+		t.Fatalf("fabricengine.Clean() = (%v, %v); want (false, nil) with the run state written", clean, err)
+	}
+	assertCheckResolved(t, l)
 
-			runID := shedrun.SelfRunID
-			runState := []string{
-				shedrun.SettleRecords(l, runID),
-				filepath.Join(shedrun.TacklerAttemptDir(l, runID, 1), "verdict.md"),
-				filepath.Join(shedrun.ArbiterAttemptDir(l, runID, 1), "verdict.md"),
-				filepath.Join(shedrun.DriveReportsDir(l, runID), "report.md"),
-				shedrun.StopMarker(l, runID),
-				shedrun.ConditionStopMarker(l, runID),
-				shedrun.NoticeEpisodeFile(l, runID),
-				shedrun.StatusFile(l, runID),
-				shedrun.SeedFile(l, runID),
-			}
-			for _, path := range runState {
-				writeFile(t, path)
-			}
-			sessionUsage := shedrun.SessionUsageRecord{SessionID: "db065ed3-54e1-4008-bacd-df683191b516"}
-			if err := shedrun.WriteSessionUsage(shedrun.UsageDir(l), sessionUsage); err != nil {
-				t.Fatalf("WriteSessionUsage: %v", err)
-			}
-			if _, err := shedrun.KeepLandingReport(shedrun.KeptDir(l), "row", 1, shedrun.LandingReportFixer, []byte("{}\n")); err != nil {
-				t.Fatalf("KeepLandingReport: %v", err)
-			}
-
-			if clean, _, err := fabricengine.Clean(l); err != nil || clean {
-				t.Fatalf("fabricengine.Clean() = (%v, %v); want (false, nil) with the run state written", clean, err)
-			}
-
-			report, err := preflight.CheckResolved(l)
-			if err != nil {
-				t.Fatalf("CheckResolved: %v", err)
-			}
-			assertCheckSet(t, report)
-
-			writeFile(t, filepath.Join(l.AnchorPath(), lymdirs.LymDirName, "plan", "plan.md"))
-			report, err = preflight.CheckResolved(l)
-			if err != nil {
-				t.Fatalf("CheckResolved: %v", err)
-			}
-			assertCheckSet(t, report, preflight.CheckWorktreeClean)
-		})
+	plan := filepath.Join(l.AnchorPath(), lymdirs.LymDirName, "plan", "plan.md")
+	writeFile(t, plan)
+	assertCheckResolved(t, l, preflight.CheckWorktreeClean)
+	if err := os.Remove(plan); err != nil {
+		t.Fatalf("remove %s: %v", plan, err)
 	}
 }
 
@@ -514,186 +456,305 @@ func writeFile(t *testing.T, path string) {
 	}
 }
 
-// TestCheckResolved_MissingOptionalJunctionIsAJunctionFault covers a worktree missing its second, non-`_lym` junction.
-// `_lym` is healthy; the test removes the junction from an otherwise healthy fixture to simulate that state.
-// CheckResolved must classify this as CheckJunction, never CheckFabricSync.
-// It blocks the run: report.OK is false.
-// A single Reconcile call repairs the missing junction: it adds the junction and materialises its fabric-side target.
-func TestCheckResolved_MissingOptionalJunctionIsAJunctionFault(t *testing.T) {
+// TestHub runs one paired code+fabric worktree, anchored at the repository root, through named steps in one fixed order.
+// The healthy steps check that CheckResolved reports the pair OK.
+// Both predicates hold at the worktree and only HubPresent at the board.
+// ResolveMode selects hub mode at the anchor.
+// Each failure row then corrupts the hub, asserts its CheckID set and undoes the corruption,
+// so the next step starts from a healthy hub again.
+// The later steps leave state behind, so they run after every row that needs a clean pair.
+// The steps share one fixture hub, so the test is parallel as a whole and no step is,
+// and a failed step ends the flow.
+// The last step must run last: it writes the anchor marker, so every step after it would see a subpath-anchored hub.
+func TestHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h, slug := setupFixture(t)
+	h, slug := setupAnchoredFixture(t, ".")
 
-	extraLink := filepath.Join(fabricengine.WorktreePath(h.Location, slug), h.Location.AnchorRel, "_extra")
-	if err := fslink.Remove(extraLink); err != nil {
-		t.Fatalf("remove the optional junction to simulate a worktree missing it: %v", err)
+	steps := []step{
+		{
+			name: "CheckResolved reports the pair OK",
+			run:  func(t *testing.T) { assertCheckResolved(t, h.Location) },
+		},
+		{
+			// Wired's true branch would otherwise be reached only through fabricengine.Ready inside CheckResolved.
+			name: "both predicates hold at the worktree",
+			run: func(t *testing.T) {
+				cwd := h.PrimeWorktree()
+
+				loc, ok := preflight.Wired(cwd)
+				if !ok || loc == nil {
+					t.Errorf("Wired(%s) = (%v, %v); want (non-nil, true)", cwd, loc, ok)
+				}
+
+				loc, ok = preflight.HubPresent(cwd)
+				if !ok || loc == nil {
+					t.Errorf("HubPresent(%s) = (%v, %v); want (non-nil, true)", cwd, loc, ok)
+				}
+			},
+		},
+		{
+			// Pins why both predicates ship.
+			// At the hub's Bolt checkout, HubPresent reports true: the hub-level lym directory exists there.
+			// Wired reports false: fabricengine.Ready probes the paired sibling of the current worktree, not the hub.
+			// The Bolt checkout has no paired sibling.
+			name: "only HubPresent holds at the board",
+			run: func(t *testing.T) {
+				board := h.BoardDir()
+
+				if _, ok := preflight.Wired(board); ok {
+					t.Errorf("Wired(%s) = true; want false", board)
+				}
+
+				loc, ok := preflight.HubPresent(board)
+				if !ok || loc == nil {
+					t.Errorf("HubPresent(%s) = (%v, %v); want (non-nil, true)", board, loc, ok)
+				}
+			},
+		},
+		{
+			name: "ResolveMode selects hub mode at the anchor",
+			run: func(t *testing.T) {
+				cwd := h.PrimeWorktree()
+
+				loc, mode, err := preflight.ResolveMode(cwd)
+				if err != nil {
+					t.Fatalf("ResolveMode(%s) error = %v; want nil", cwd, err)
+				}
+				if mode != preflight.ModeHub {
+					t.Errorf("ResolveMode(%s) mode = %v; want ModeHub", cwd, mode)
+				}
+				if loc == nil {
+					t.Errorf("ResolveMode(%s) Location = nil; want non-nil", cwd)
+				}
+			},
+		},
 	}
 
-	report, err := preflight.CheckResolved(h.Location)
-	if err != nil {
-		t.Fatalf("CheckResolved: %v", err)
+	for _, tt := range failureRows() {
+		steps = append(steps, step{
+			name: tt.name,
+			run: func(t *testing.T) {
+				restore := tt.corrupt(t, h, slug)
+				assertCheckResolved(t, h.Location, tt.want...)
+				restore(t)
+			},
+		})
 	}
-	assertCheckSet(t, report, preflight.CheckJunction)
 
-	// Reconcile must report JunctionRepointed for the repair, never AlreadyHealthy.
-	topology := fabricengine.NewTopology(fabricengine.Config{})
-	result, err := topology.Reconcile(h.Location)
-	if err != nil {
-		t.Fatalf("Reconcile: %v", err)
-	}
-	var found bool
-	for _, pair := range result.Pairs {
-		if pair.CodeWorktree != filepath.ToSlash(h.Location.WorktreePath()) {
-			continue
+	steps = append(steps, []step{
+		{
+			// The second, non-`_lym` junction is missing while `_lym` is healthy.
+			// CheckResolved must classify this as CheckJunction, never CheckFabricSync, and it blocks the run.
+			// A single Reconcile call repairs the missing junction: it adds the junction and materialises its fabric-side target.
+			name: "Reconcile repairs a missing optional junction",
+			run: func(t *testing.T) {
+				extraLink := filepath.Join(fabricengine.WorktreePath(h.Location, slug), h.Location.AnchorRel, "_extra")
+				if err := fslink.Remove(extraLink); err != nil {
+					t.Fatalf("remove the optional junction to simulate a worktree missing it: %v", err)
+				}
+				assertCheckResolved(t, h.Location, preflight.CheckJunction)
+
+				// Reconcile must report JunctionRepointed for the repair, never AlreadyHealthy.
+				topology := fabricengine.NewTopology(fabricengine.Config{})
+				result, err := topology.Reconcile(h.Location)
+				if err != nil {
+					t.Fatalf("Reconcile: %v", err)
+				}
+				var found bool
+				for _, pair := range result.Pairs {
+					if pair.CodeWorktree != filepath.ToSlash(h.Location.WorktreePath()) {
+						continue
+					}
+					found = true
+					if pair.Action != fabriclayout.ReconcileActionJunctionRepointed {
+						t.Errorf("Reconcile Action = %q; want %q", pair.Action, fabriclayout.ReconcileActionJunctionRepointed)
+					}
+					if pair.Error != "" {
+						t.Errorf("Reconcile Error = %q; want empty", pair.Error)
+					}
+				}
+				if !found {
+					t.Fatalf("Reconcile result has no pair for the worktree %s: %+v", h.Location.WorktreePath(), result.Pairs)
+				}
+
+				if isLink, err := fslink.IsLink(extraLink); err != nil || !isLink {
+					t.Fatalf("optional junction %s not restored by Reconcile: isLink=%v err=%v", extraLink, isLink, err)
+				}
+				assertCheckResolved(t, h.Location)
+			},
+		},
+		{
+			// A wired hub worktree's subdirectory arrives as lymcwd.ErrCwdOutsideAnchor, as a plain repo's subdirectory does.
+			// ResolveMode therefore re-probes for hub geometry via lymcwd.ResolveWorktree.
+			// The error class alone cannot decide the mode.
+			name: "ResolveMode refuses a wired worktree's subdirectory",
+			run: func(t *testing.T) {
+				sub := filepath.Join(h.PrimeWorktree(), "mode-probe")
+				if err := os.Mkdir(sub, 0o755); err != nil {
+					t.Fatalf("mkdir %s: %v", sub, err)
+				}
+
+				loc, mode, err := preflight.ResolveMode(sub)
+				if err == nil {
+					t.Fatalf("ResolveMode(%s) error = nil; want non-nil", sub)
+				}
+				if !errors.Is(err, lymcwd.ErrCwdOutsideAnchor) {
+					t.Errorf("ResolveMode(%s) error = %v; want wrapped ErrCwdOutsideAnchor", sub, err)
+				}
+				// The gated error, not the second probe's, must reach the operator.
+				// The message must name the anchor marker file, so a substitution of the second probe's error fails here.
+				if !strings.Contains(err.Error(), lymcwd.AnchorFileName) {
+					t.Errorf("ResolveMode(%s) error = %v; want message naming %s", sub, err, lymcwd.AnchorFileName)
+				}
+				if mode != preflight.Mode(0) {
+					t.Errorf("ResolveMode(%s) mode = %v; want the zero Mode value", sub, mode)
+				}
+				if loc != nil {
+					t.Errorf("ResolveMode(%s) Location = %+v; want nil", sub, loc)
+				}
+			},
+		},
+		{
+			// A hub whose Bolt checkout has no _lym is a known residual of the design, not a bug.
+			// Nothing on disk distinguishes it from a plain git repo at that point,
+			// so it degrades to standalone rather than refusing.
+			name: "ResolveMode degrades a hub missing its board _lym to standalone",
+			run: func(t *testing.T) {
+				cwd := h.PrimeWorktree()
+
+				boardLym := filepath.Join(h.BoardDir(), lymdirs.LymDirName)
+				restore := rename(t, boardLym, boardLym+".aside")
+
+				loc, mode, err := preflight.ResolveMode(cwd)
+				if err != nil {
+					t.Fatalf("ResolveMode(%s) error = %v; want nil", cwd, err)
+				}
+				if mode != preflight.ModeStandalone {
+					t.Errorf("ResolveMode(%s) mode = %v; want ModeStandalone", cwd, mode)
+				}
+				if loc != nil {
+					t.Errorf("ResolveMode(%s) Location = %+v; want nil", cwd, loc)
+				}
+				restore(t)
+			},
+		},
+		{
+			name: "lym's own state is exempt from worktree-clean",
+			run:  func(t *testing.T) { assertLymOwnStateIsExempt(t, h) },
+		},
+		{
+			// A subpath-anchored hub is validated on its merits rather than short-circuited.
+			name: "a subpath-anchored hub is not rejected",
+			run: func(t *testing.T) {
+				sub := filepath.Join(h.PrimeWorktree(), "sub")
+				if err := os.Mkdir(sub, 0o755); err != nil {
+					t.Fatalf("mkdir %s: %v", sub, err)
+				}
+
+				gitkit.CommitFile(t, h.PrimeRecords(), lymcwd.AnchorFileName, "sub\n", "test fixture: re-anchor the prime at sub")
+
+				report, loc, err := preflight.Check(sub)
+				if err != nil {
+					t.Fatalf("Check: %v", err)
+				}
+				if loc == nil {
+					t.Fatalf("Check() *lymcwd.Location = nil; want non-nil")
+				}
+				for _, failure := range report.Failures {
+					if failure.Check == preflight.CheckGeometry {
+						t.Errorf("Check() on a subpath-anchored hub reported %q: %s; want the anchor treated as legal geometry",
+							failure.Check, failure.Reason)
+					}
+				}
+			},
+		},
+	}...)
+
+	for _, s := range steps {
+		if !t.Run(s.name, s.run) {
+			return
 		}
-		found = true
-		if pair.Action != fabriclayout.ReconcileActionJunctionRepointed {
-			t.Errorf("Reconcile Action = %q; want %q", pair.Action, fabriclayout.ReconcileActionJunctionRepointed)
-		}
-		if pair.Error != "" {
-			t.Errorf("Reconcile Error = %q; want empty", pair.Error)
-		}
 	}
-	if !found {
-		t.Fatalf("Reconcile result has no pair for the worktree %s: %+v", h.Location.WorktreePath(), result.Pairs)
-	}
-
-	// The junction now resolves.
-	if isLink, err := fslink.IsLink(extraLink); err != nil || !isLink {
-		t.Fatalf("optional junction %s not restored by Reconcile: isLink=%v err=%v", extraLink, isLink, err)
-	}
-
-	// A fresh CheckResolved now reports OK.
-	report, err = preflight.CheckResolved(h.Location)
-	if err != nil {
-		t.Fatalf("CheckResolved after Reconcile: %v", err)
-	}
-	assertCheckSet(t, report)
 }
 
-// TestResolveMode pins ResolveMode's standalone and refuse rows (its hub row is a step of TestHealthyHub).
-// Both PlainRepoSubdirectory and RefuseWiredWorktreeSubdirectory arrive as lymcwd.ErrCwdOutsideAnchor.
-// ResolveMode must still tell them apart.
-func TestResolveMode(t *testing.T) {
+// TestCheckResolved_LymOwnStateIsExemptBelowASubpathAnchor checks lym's own state on a hub anchored at a subdirectory.
+// A subpath anchor moves `_lym` below the worktree's root, so the exempt pathspecs must follow it there.
+func TestCheckResolved_LymOwnStateIsExemptBelowASubpathAnchor(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	t.Run("NotAGitRepoAtAll", func(t *testing.T) {
+	h, _ := setupAnchoredFixture(t, "backend")
+	assertLymOwnStateIsExempt(t, h)
+}
+
+// TestOutsideAHub pins Check and ResolveMode where no hub geometry is reachable.
+// Check outside any git repository reports one geometry failure and returns no error.
+// ResolveMode selects standalone mode outside any repository and in a plain repo, at its root or in a subdirectory.
+// A plain repo's subdirectory arrives as lymcwd.ErrCwdOutsideAnchor from lymcwd.Resolve;
+// ResolveMode tells it from a wired hub worktree's subdirectory by re-probing hub geometry.
+func TestOutsideAHub(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	t.Run("Check reports geometry outside any repository", func(t *testing.T) {
 		t.Parallel()
 
-		cwd := t.TempDir()
-
-		loc, mode, err := preflight.ResolveMode(cwd)
+		report, loc, err := preflight.Check(t.TempDir())
 		if err != nil {
-			t.Fatalf("ResolveMode(%s) error = %v; want nil", cwd, err)
-		}
-		if mode != preflight.ModeStandalone {
-			t.Errorf("ResolveMode(%s) mode = %v; want ModeStandalone", cwd, mode)
+			t.Fatalf("Check: %v", err)
 		}
 		if loc != nil {
-			t.Errorf("ResolveMode(%s) Location = %+v; want nil", cwd, loc)
+			t.Errorf("Check() *lymcwd.Location = %+v; want nil", loc)
 		}
+		assertCheckSet(t, report, preflight.CheckGeometry)
 	})
 
-	t.Run("PlainRepoAtRoot", func(t *testing.T) {
-		t.Parallel()
+	tests := []struct {
+		name string
+		cwd  func(t *testing.T) string
+	}{
+		{
+			name: "NotAGitRepoAtAll",
+			cwd:  func(t *testing.T) string { return t.TempDir() },
+		},
+		{
+			name: "PlainRepoAtRoot",
+			cwd: func(t *testing.T) string {
+				root := t.TempDir()
+				gitkit.MustRun(t, root, "git", "init", "-b", "main")
+				return root
+			},
+		},
+		{
+			name: "PlainRepoSubdirectory",
+			cwd: func(t *testing.T) string {
+				root := t.TempDir()
+				gitkit.MustRun(t, root, "git", "init", "-b", "main")
+				sub := filepath.Join(root, "sub")
+				if err := os.Mkdir(sub, 0o755); err != nil {
+					t.Fatalf("mkdir %s: %v", sub, err)
+				}
+				return sub
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-		cwd := t.TempDir()
-		gitkit.MustRun(t, cwd, "git", "init", "-b", "main")
-
-		loc, mode, err := preflight.ResolveMode(cwd)
-		if err != nil {
-			t.Fatalf("ResolveMode(%s) error = %v; want nil", cwd, err)
-		}
-		if mode != preflight.ModeStandalone {
-			t.Errorf("ResolveMode(%s) mode = %v; want ModeStandalone", cwd, mode)
-		}
-		if loc != nil {
-			t.Errorf("ResolveMode(%s) Location = %+v; want nil", cwd, loc)
-		}
-	})
-
-	// A plain repo's subdirectory arrives as lymcwd.ErrCwdOutsideAnchor from lymcwd.Resolve.
-	// ResolveMode tells it from a wired hub worktree's subdirectory by re-probing hub geometry.
-	// This row pins the standalone result.
-	t.Run("PlainRepoSubdirectory", func(t *testing.T) {
-		t.Parallel()
-
-		root := t.TempDir()
-		gitkit.MustRun(t, root, "git", "init", "-b", "main")
-		sub := filepath.Join(root, "sub")
-		if err := os.Mkdir(sub, 0o755); err != nil {
-			t.Fatalf("mkdir %s: %v", sub, err)
-		}
-
-		loc, mode, err := preflight.ResolveMode(sub)
-		if err != nil {
-			t.Fatalf("ResolveMode(%s) error = %v; want nil", sub, err)
-		}
-		if mode != preflight.ModeStandalone {
-			t.Errorf("ResolveMode(%s) mode = %v; want ModeStandalone", sub, mode)
-		}
-		if loc != nil {
-			t.Errorf("ResolveMode(%s) Location = %+v; want nil", sub, loc)
-		}
-	})
-
-	// A wired hub worktree's subdirectory arrives as lymcwd.ErrCwdOutsideAnchor, as a plain repo's subdirectory does.
-	// ResolveMode therefore re-probes for hub geometry via lymcwd.ResolveWorktree.
-	// The error class alone cannot decide the mode.
-	t.Run("RefuseWiredWorktreeSubdirectory", func(t *testing.T) {
-		t.Parallel()
-
-		h, _ := setupFixture(t)
-		sub := filepath.Join(h.PrimeWorktree(), "sub")
-		if err := os.Mkdir(sub, 0o755); err != nil {
-			t.Fatalf("mkdir %s: %v", sub, err)
-		}
-
-		loc, mode, err := preflight.ResolveMode(sub)
-		if err == nil {
-			t.Fatalf("ResolveMode(%s) error = nil; want non-nil", sub)
-		}
-		if !errors.Is(err, lymcwd.ErrCwdOutsideAnchor) {
-			t.Errorf("ResolveMode(%s) error = %v; want wrapped ErrCwdOutsideAnchor", sub, err)
-		}
-		// The gated error, not the second probe's, must reach the operator.
-		// The message must name the anchor marker file, so a substitution of the second probe's error fails here.
-		if !strings.Contains(err.Error(), lymcwd.AnchorFileName) {
-			t.Errorf("ResolveMode(%s) error = %v; want message naming %s", sub, err, lymcwd.AnchorFileName)
-		}
-		if mode != preflight.Mode(0) {
-			t.Errorf("ResolveMode(%s) mode = %v; want the zero Mode value", sub, mode)
-		}
-		if loc != nil {
-			t.Errorf("ResolveMode(%s) Location = %+v; want nil", sub, loc)
-		}
-	})
-
-	// A hub whose Bolt checkout has no _lym is a known residual of the design, not a bug.
-	// Nothing on disk distinguishes it from a plain git repo at that point,
-	// so it degrades to standalone rather than refusing.
-	t.Run("HubMissingBoardLym", func(t *testing.T) {
-		t.Parallel()
-
-		h, _ := setupFixture(t)
-		cwd := h.PrimeWorktree()
-
-		boardLym := filepath.Join(h.BoardDir(), lymdirs.LymDirName)
-		if err := os.RemoveAll(boardLym); err != nil {
-			t.Fatalf("remove %s: %v", boardLym, err)
-		}
-
-		loc, mode, err := preflight.ResolveMode(cwd)
-		if err != nil {
-			t.Fatalf("ResolveMode(%s) error = %v; want nil", cwd, err)
-		}
-		if mode != preflight.ModeStandalone {
-			t.Errorf("ResolveMode(%s) mode = %v; want ModeStandalone", cwd, mode)
-		}
-		if loc != nil {
-			t.Errorf("ResolveMode(%s) Location = %+v; want nil", cwd, loc)
-		}
-	})
+			cwd := tt.cwd(t)
+			loc, mode, err := preflight.ResolveMode(cwd)
+			if err != nil {
+				t.Fatalf("ResolveMode(%s) error = %v; want nil", cwd, err)
+			}
+			if mode != preflight.ModeStandalone {
+				t.Errorf("ResolveMode(%s) mode = %v; want ModeStandalone", cwd, mode)
+			}
+			if loc != nil {
+				t.Errorf("ResolveMode(%s) Location = %+v; want nil", cwd, loc)
+			}
+		})
+	}
 }
