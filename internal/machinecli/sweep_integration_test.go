@@ -23,8 +23,10 @@ import (
 // Hub a is in the machine record; hub b only holds the working directory.
 type sweepFixture struct {
 	a, b *hubforge.Hub
-	d    deps
-	file string
+	// second is a second clone of hub a, which pushes beams that only origin then holds.
+	second *hubforge.Hub
+	d      deps
+	file   string
 	// cwd is a subdirectory of hub b's prime worktree.
 	cwd string
 }
@@ -61,11 +63,11 @@ func recordPrime(t *testing.T, boardDir, machine string) {
 	}
 }
 
-// newSweepFixture builds the hubs, the registry and the machine file's directory of one subtest.
+// newSweepFixture builds the hubs, the registry and the machine file's directory of the sweep flow.
 // Hub a holds an open beam, a done beam and a beam owned by far, and the prime.
 // All but the far beam are under osl-1046.
 // Hub b holds the prime under osl-1046.
-// A second clone of hub a pushes a beam under osl-1046 and one under neve to origin only.
+// A second clone of hub a pushes a beam under neve to origin only.
 func newSweepFixture(t *testing.T) sweepFixture {
 	t.Helper()
 	boardkit.InstallReplay(t)
@@ -84,9 +86,7 @@ func newSweepFixture(t *testing.T) sweepFixture {
 	recordPrime(t, b.BoardDir(), "osl-1046")
 
 	second := hubforge.CloneSecond(t, a)
-	boardSecond := openBoard(t, second.BoardDir())
-	seedBeams(t, boardSecond, second.BoardDir(), "osl-1046", "o-old")
-	seedBeams(t, boardSecond, second.BoardDir(), "neve", "o-neve")
+	seedBeams(t, openBoard(t, second.BoardDir()), second.BoardDir(), "neve", "o-neve")
 
 	registryDir := t.TempDir()
 	records := hubregistry.Records{StateDir: registryDir}
@@ -103,17 +103,18 @@ func newSweepFixture(t *testing.T) sweepFixture {
 	d.locate = func() (string, string, bool, error) { return file, file + ".lock", true, nil }
 	d.hostName = hostNamed("osl-1046")
 	d.hubs = func() ([]string, error) { return liveHubs(registryDir) }
-	return sweepFixture{a: a, b: b, d: d, file: file, cwd: cwd}
+	return sweepFixture{a: a, b: b, second: second, d: d, file: file, cwd: cwd}
 }
 
+// TestName_SweepsHubs runs one ordered flow over one fixture:
+// a refused collision, a rename, then a forget of the former name.
+// Each step starts from what the step before left, so a failed step ends the flow.
 func TestName_SweepsHubs(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
+	f := newSweepFixture(t)
 
-	t.Run("CollisionWithAnOriginOnlyOwnerIsRefused", func(t *testing.T) {
-		t.Parallel()
-		f := newSweepFixture(t)
-
+	if !t.Run("CollisionWithAnOriginOnlyOwnerIsRefused", func(t *testing.T) {
 		code, envelope := runName(t, f.d, f.cwd, "neve")
 
 		message, _ := envelope["error"].(string)
@@ -121,13 +122,15 @@ func TestName_SweepsHubs(t *testing.T) {
 			t.Errorf("set exit %d, envelope %v; want a refusal naming o-neve and neve, held only by origin before the verb ran", code, envelope)
 		}
 		if state := fileState(t, f.file); state != "absent" {
-			t.Errorf("machine file after the refusal = %q; want none written", state)
+			t.Fatalf("machine file after the refusal = %q; want none written", state)
 		}
-	})
+	}) {
+		return
+	}
 
-	t.Run("RenameSweepsEveryHub", func(t *testing.T) {
-		t.Parallel()
-		f := newSweepFixture(t)
+	if !t.Run("RenameSweepsEveryHub", func(t *testing.T) {
+		// Pushed after the refusal's pull, so only origin holds this beam when the rename runs.
+		seedBeams(t, openBoard(t, f.second.BoardDir()), f.second.BoardDir(), "osl-1046", "o-old")
 
 		code, envelope := runName(t, f.d, f.cwd, "osl46")
 
@@ -169,14 +172,11 @@ func TestName_SweepsHubs(t *testing.T) {
 		if !registered {
 			t.Errorf("origin's registry = %+v; want this machine's entry as osl46 with osl-1046 among its former names", originOwners.Registry)
 		}
-	})
+	}) {
+		return
+	}
 
 	t.Run("ForgetFormerListsTheBeamsStillRecordedUnderTheDroppedName", func(t *testing.T) {
-		t.Parallel()
-		f := newSweepFixture(t)
-		if code, envelope := runName(t, f.d, f.cwd, "osl46"); code != 0 {
-			t.Fatalf("set exit %d, envelope %v; want ok", code, envelope)
-		}
 		seedBeams(t, openBoard(t, f.a.BoardDir()), f.a.BoardDir(), "osl-1046", "late")
 
 		code, envelope := runName(t, f.d, f.cwd, "--forget-former", "osl-1046")

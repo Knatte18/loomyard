@@ -91,6 +91,8 @@ func recordedSessionOpener(t *testing.T, konsole string) func(dir, title, lymPat
 
 // TestStart_HandsEachPlacedWindowToThePlacementChild checks that each placed window reaches the placement child.
 // The hand-off runs through a wrapper that records the call and passes it to kwinplace.Spawn.
+// Its rows run in order over one hub, and a failed row ends the run.
+// The failed hand-off goes first: it places nothing, so the hub's places file is empty for the row after it.
 // It is not parallel: PATH and the run mark of the environment are process-global.
 func TestStart_HandsEachPlacedWindowToThePlacementChild(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -111,20 +113,20 @@ func TestStart_HandsEachPlacedWindowToThePlacementChild(t *testing.T) {
 	}
 	t.Setenv("PATH", bin)
 	t.Setenv(pauserecord.RunProcessEnv, "")
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	hubforge.AddPair(t, h, "pay")
+	hubPath, primeName := h.Location.HubPath, h.Location.WorktreeName
 
 	tests := []struct {
 		name string
 		// missingLym hands the child a lym path that does not exist, so no child starts.
 		missingLym bool
 	}{
-		{name: "EachPlacedWindowReachesTheChild"},
 		{name: "AFailedHandOffWarnsAndTheWorktreeStaysStarted", missingLym: true},
+		{name: "EachPlacedWindowReachesTheChild"},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-			hubforge.AddPair(t, h, "pay")
-			hubPath, primeName := h.Location.HubPath, h.Location.WorktreeName
+		if !t.Run(tt.name, func(t *testing.T) {
 			d, _, _ := newStartDeps(t, t.TempDir(), hubFixture{
 				shortname:  hubforge.TestShortname,
 				path:       hubPath,
@@ -196,6 +198,8 @@ func TestStart_HandsEachPlacedWindowToThePlacementChild(t *testing.T) {
 				}
 			}
 			awaitNoProcessIn(t, hubPath)
-		})
+		}) {
+			return
+		}
 	}
 }
