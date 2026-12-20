@@ -420,30 +420,8 @@ func TestVerify_Scenario(t *testing.T) {
 	})
 }
 
-// TestVerify_DropsStrandName proves a verify command never sees the strand name or an inherited prebuilt-lym path.
-// It sets both variables with t.Setenv, which is process-global state, so it is not parallel.
-func TestVerify_DropsStrandName(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Setenv(agentname.StrandNameEnv, "verify-test-strand")
-	t.Setenv(gateslot.PrebuiltLymEnv, "/stale/lym")
-
-	p := newScratch(t)
-	seen := filepath.Join(t.TempDir(), "env")
-	command := "printf '%s|%s' \"$" + agentname.StrandNameEnv + "\" \"$" + gateslot.PrebuiltLymEnv + "\" > " + seen
-	res, err := Verify(context.Background(), p, Site{Label: "webster verify"}, command)
-	if err != nil || res.Status != StatusPassed {
-		t.Fatalf("Verify = (%+v, %v); want a pass", res, err)
-	}
-	data, err := os.ReadFile(seen)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(data) != "|" {
-		t.Errorf("command saw %s and %s as %q; want both dropped", agentname.StrandNameEnv, gateslot.PrebuiltLymEnv, data)
-	}
-}
-
-// pauseEnv is one TestVerify_PauseHold row's scratch repo, pause record, hold and the files its commands write outside the worktree.
+// pauseEnv is one TestVerify_CommandEnvAndPauseHold row's verify directory, pause record and hold.
+// It also names the files the row's commands write outside the worktree.
 type pauseEnv struct {
 	t       *testing.T
 	p       Paths
@@ -455,11 +433,12 @@ type pauseEnv struct {
 	release string
 }
 
-// newPauseEnv returns an env whose hold judges slug over a fresh record, with a short Poll and a fast Sleep.
-func newPauseEnv(t *testing.T, slug string, slugEntryExempt func() bool) *pauseEnv {
+// newPauseEnv returns an env over worktree and a fresh verify directory.
+// Its hold judges slug over a fresh record, with a short Poll and a fast Sleep.
+func newPauseEnv(t *testing.T, worktree, slug string, slugEntryExempt func() bool) *pauseEnv {
 	t.Helper()
 	files := t.TempDir()
-	e := &pauseEnv{t: t, p: newScratch(t), record: filepath.Join(files, "record.json"), counter: filepath.Join(files, "ran"), term: filepath.Join(files, "term"), release: filepath.Join(files, "release")}
+	e := &pauseEnv{t: t, p: NewPaths(worktree, t.TempDir()), record: filepath.Join(files, "record.json"), counter: filepath.Join(files, "ran"), term: filepath.Join(files, "term"), release: filepath.Join(files, "release")}
 	e.useHold(NewPauseHold(pauserecord.Geometry{RecordPath: e.record, Slug: slug}, slugEntryExempt))
 	// A command still looping on the release file when a row fails must not outlive the row.
 	t.Cleanup(func() { _ = os.WriteFile(e.release, nil, 0o644) })
@@ -568,6 +547,17 @@ func lines(t *testing.T, path string) int {
 	return strings.Count(string(data), "\n")
 }
 
+// dirty writes an untracked file into the shared worktree and removes it when the row ends,
+// so the next row starts on a clean tree.
+func (e *pauseEnv) dirty() {
+	e.t.Helper()
+	stray := filepath.Join(e.p.Worktree, "stray.txt")
+	if err := os.WriteFile(stray, []byte("x"), 0o644); err != nil {
+		e.t.Fatal(err)
+	}
+	e.t.Cleanup(func() { _ = os.Remove(stray) })
+}
+
 func (e *pauseEnv) assertNoMarker() {
 	e.t.Helper()
 	if state := e.markerState(); state != "" {
@@ -599,12 +589,19 @@ func (e *pauseEnv) stoppableCommand() string {
 	return "trap 'echo term >> " + e.term + "; exit 0' TERM; echo ran >> " + e.counter + `; [ "$(wc -l < ` + e.counter + `)" -ge 2 ] && exit 0; while :; do sleep 0.05; done`
 }
 
-// TestVerify_PauseHold table-drives Verify under a pause hold over a scratch repo and a temp pause record.
-// Its rows cover the hold at entry, the stop at the grace end and the start over after each.
+// TestVerify_CommandEnvAndPauseHold table-drives Verify over one scratch repo.
+// Each row has its own verify directory and temp pause record.
+// Its first row proves a verify command never sees the strand name or an inherited prebuilt-lym path.
+// The pause rows cover the hold at entry, the stop at the grace end and the start over after each.
 // They also cover a caller's cancel, the parent-lock exemption and the readings that never stop a verify.
-// It is not parallel as a whole because one row captures the process-global logger; its other rows are.
-func TestVerify_PauseHold(t *testing.T) {
+// The rows share the worktree, so they run in order, and a failed row ends the test.
+// The test is not parallel: it sets both variables with t.Setenv, and one row captures the process-global logger.
+func TestVerify_CommandEnvAndPauseHold(t *testing.T) {
 	tiergate.Require(t, 1)
+	t.Setenv(agentname.StrandNameEnv, "verify-test-strand")
+	t.Setenv(gateslot.PrebuiltLymEnv, "/stale/lym")
+	worktree := newScratch(t).Worktree
+
 	stopAndWait := func(t *testing.T, e *pauseEnv) <-chan pauseOutcome {
 		t.Helper()
 		out := e.verifyAsync(context.Background(), e.stoppableCommand())
@@ -631,11 +628,25 @@ func TestVerify_PauseHold(t *testing.T) {
 	}
 
 	tests := []struct {
-		name   string
-		serial bool
-		run    func(t *testing.T, e *pauseEnv)
+		name string
+		run  func(t *testing.T, e *pauseEnv)
 	}{
-		{"a Verify entered under a live pause waits with a paused marker, then runs the command once and passes after the resume", false, func(t *testing.T, e *pauseEnv) {
+		{"a verify command never sees the strand name or an inherited prebuilt-lym path", func(t *testing.T, e *pauseEnv) {
+			seen := filepath.Join(t.TempDir(), "env")
+			command := "printf '%s|%s' \"$" + agentname.StrandNameEnv + "\" \"$" + gateslot.PrebuiltLymEnv + "\" > " + seen
+			res, err := Verify(context.Background(), e.p, Site{Label: "webster verify"}, command)
+			if err != nil || res.Status != StatusPassed {
+				t.Fatalf("Verify = (%+v, %v); want a pass", res, err)
+			}
+			data, err := os.ReadFile(seen)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(data) != "|" {
+				t.Errorf("command saw %s and %s as %q; want both dropped", agentname.StrandNameEnv, gateslot.PrebuiltLymEnv, data)
+			}
+		}},
+		{"a Verify entered under a live pause waits with a paused marker, then runs the command once and passes after the resume", func(t *testing.T, e *pauseEnv) {
 			out := heldAtEntry(t, e, e.quickCommand())
 			e.resume()
 			got := <-out
@@ -647,11 +658,9 @@ func TestVerify_PauseHold(t *testing.T) {
 			}
 			e.assertNoMarker()
 		}},
-		{"a tree dirtied while held returns dirty after the resume and runs nothing", false, func(t *testing.T, e *pauseEnv) {
+		{"a tree dirtied while held returns dirty after the resume and runs nothing", func(t *testing.T, e *pauseEnv) {
 			out := heldAtEntry(t, e, e.quickCommand())
-			if err := os.WriteFile(filepath.Join(e.p.Worktree, "stray.txt"), []byte("x"), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			e.dirty()
 			e.resume()
 			got := <-out
 			if got.err != nil || got.result.Status != StatusDirty {
@@ -662,7 +671,7 @@ func TestVerify_PauseHold(t *testing.T) {
 			}
 			e.assertNoMarker()
 		}},
-		{"a command running past a pause's grace end gets SIGTERM, keeps its log, and runs again from the dirty check after the resume", false, func(t *testing.T, e *pauseEnv) {
+		{"a command running past a pause's grace end gets SIGTERM, keeps its log, and runs again from the dirty check after the resume", func(t *testing.T, e *pauseEnv) {
 			out := stopAndWait(t, e)
 			e.resume()
 			got := <-out
@@ -677,11 +686,9 @@ func TestVerify_PauseHold(t *testing.T) {
 			}
 			e.assertNoMarker()
 		}},
-		{"a tree dirtied during the stop's pause returns dirty after the resume and runs no second command", false, func(t *testing.T, e *pauseEnv) {
+		{"a tree dirtied during the stop's pause returns dirty after the resume and runs no second command", func(t *testing.T, e *pauseEnv) {
 			out := stopAndWait(t, e)
-			if err := os.WriteFile(filepath.Join(e.p.Worktree, "stray.txt"), []byte("x"), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			e.dirty()
 			e.resume()
 			got := <-out
 			if got.err != nil || got.result.Status != StatusDirty {
@@ -692,7 +699,7 @@ func TestVerify_PauseHold(t *testing.T) {
 			}
 			e.assertNoMarker()
 		}},
-		{"a record naming HEAD's tree written during the stop's pause skips after the resume", false, func(t *testing.T, e *pauseEnv) {
+		{"a record naming HEAD's tree written during the stop's pause skips after the resume", func(t *testing.T, e *pauseEnv) {
 			out := stopAndWait(t, e)
 			tree, err := HeadTree(e.p.Worktree)
 			if err != nil {
@@ -716,7 +723,7 @@ func TestVerify_PauseHold(t *testing.T) {
 			}
 			e.assertNoMarker()
 		}},
-		{"a pause resumed before its grace end lets the running command finish and record its result", false, func(t *testing.T, e *pauseEnv) {
+		{"a pause resumed before its grace end lets the running command finish and record its result", func(t *testing.T, e *pauseEnv) {
 			out := e.verifyAsync(context.Background(), e.holdOpenCommand())
 			e.waitFor("the command to start", func() bool { return lines(t, e.counter) == 1 })
 			e.pause(pauserecord.ScopeHub, time.Now().Add(time.Hour))
@@ -737,7 +744,7 @@ func TestVerify_PauseHold(t *testing.T) {
 				t.Errorf("no pass recorded for the finished command")
 			}
 		}},
-		{"a caller's cancel while held returns the cancel, runs no command and leaves no marker", false, func(t *testing.T, e *pauseEnv) {
+		{"a caller's cancel while held returns the cancel, runs no command and leaves no marker", func(t *testing.T, e *pauseEnv) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			e.pause(pauserecord.ScopeHub, time.Now().Add(time.Hour))
@@ -753,7 +760,7 @@ func TestVerify_PauseHold(t *testing.T) {
 			}
 			e.assertNoMarker()
 		}},
-		{"a slug entry under an exempt hold neither holds the command nor stops it past its grace end", false, func(t *testing.T, e *pauseEnv) {
+		{"a slug entry under an exempt hold neither holds the command nor stops it past its grace end", func(t *testing.T, e *pauseEnv) {
 			e.useHold(NewPauseHold(pauserecord.Geometry{RecordPath: e.record, Slug: "alpha"}, func() bool { return true }))
 			e.pause("alpha", time.Now())
 			out := e.verifyAsync(context.Background(), e.holdOpenCommand())
@@ -773,7 +780,7 @@ func TestVerify_PauseHold(t *testing.T) {
 				t.Errorf("command runs = %d; want 1, never stopped", n)
 			}
 		}},
-		{"a hold over no pause geometry runs the command at once and never stops it", false, func(t *testing.T, e *pauseEnv) {
+		{"a hold over no pause geometry runs the command at once and never stops it", func(t *testing.T, e *pauseEnv) {
 			e.useHold(NewPauseHold(pauserecord.Geometry{}, nil))
 			out := e.verifyAsync(context.Background(), e.holdOpenCommand())
 			e.waitFor("the command to start", func() bool { return lines(t, e.counter) == 1 })
@@ -786,7 +793,7 @@ func TestVerify_PauseHold(t *testing.T) {
 				t.Fatalf("Verify = (%+v, %v); want a pass", got.result, got.err)
 			}
 		}},
-		{"an undecodable pause record runs the command at once with a running marker and logs one Warn across the polls", true, func(t *testing.T, e *pauseEnv) {
+		{"an undecodable pause record runs the command at once with a running marker and logs one Warn across the polls", func(t *testing.T, e *pauseEnv) {
 			logs := logcapture.CaptureVerbose(t)
 			if err := os.WriteFile(e.record, []byte("{not json"), 0o644); err != nil {
 				t.Fatal(err)
@@ -810,11 +817,10 @@ func TestVerify_PauseHold(t *testing.T) {
 		}},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if !tt.serial {
-				t.Parallel()
-			}
-			tt.run(t, newPauseEnv(t, "", nil))
-		})
+		if !t.Run(tt.name, func(t *testing.T) {
+			tt.run(t, newPauseEnv(t, worktree, "", nil))
+		}) {
+			return
+		}
 	}
 }
