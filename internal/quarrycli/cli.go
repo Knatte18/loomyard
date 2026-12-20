@@ -1,4 +1,4 @@
-// cli.go builds the cobra command tree for the quarry module: toc, glyphs, resolve, expand and probe.
+// cli.go builds the cobra command tree for the quarry module: toc, glyphs, resolve, expand, move and probe.
 // The quarry group resolves the repository root once, in its PersistentPreRunE, through preflight.ResolveMode(cwd).
 // It skips that resolution for a bare "lym quarry" listing and for the probe, so neither needs a git repository.
 //
@@ -32,6 +32,9 @@ rendering, emitted verbatim -- these verbs never re-shape, filter, or re-key an
 answer, and none of them takes a repository-path flag, so a copied spelling is
 always from the tree the plan validator resolves against.
 
+move is no query: it moves a declaration or a span of lines to another file, or
+within one, byte for byte, so a block is never retyped to move it.
+
 The internal verb probe is no query: it checks the binary and answers with a JSON
 envelope.
 
@@ -39,7 +42,8 @@ Examples:
   lym quarry glyphs internal/planglyph
   lym quarry resolve internal/planglyph#Validate
   lym quarry toc internal/planglyph
-  lym quarry expand internal/planglyph#Repo`,
+  lym quarry expand internal/planglyph#Repo
+  lym quarry move internal/planglyph#Validate internal/planglyph/validate.go`,
 		RunE: clihelp.GroupRunE,
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Name() == lymrelease.ProbeGroup || cmd.Name() == lymrelease.ProbeVerb {
@@ -75,6 +79,6 @@ Examples:
 
 	rootFn := func() string { return root }
 
-	cmd.AddCommand(newTOCCmd(rootFn), newGlyphsCmd(rootFn), newResolveCmd(rootFn), newExpandCmd(rootFn), newProbeCmd())
+	cmd.AddCommand(newTOCCmd(rootFn), newGlyphsCmd(rootFn), newResolveCmd(rootFn), newExpandCmd(rootFn), newMoveCmd(rootFn), newProbeCmd())
 	return cmd
 }

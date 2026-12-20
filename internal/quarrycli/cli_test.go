@@ -30,12 +30,12 @@ func TestProbe(t *testing.T) {
 	}
 }
 
-// TestCommand_ExactChildSet asserts Command()'s child set is exactly toc, glyphs, resolve, expand and probe.
+// TestCommand_ExactChildSet asserts Command()'s child set is exactly toc, glyphs, resolve, expand, move and probe.
 func TestCommand_ExactChildSet(t *testing.T) {
 	tiergate.Require(t, 0)
 	cmd := Command()
 
-	want := map[string]bool{"toc": true, "glyphs": true, "resolve": true, "expand": true, "probe": true}
+	want := map[string]bool{"toc": true, "glyphs": true, "resolve": true, "expand": true, "move": true, "probe": true}
 	got := map[string]bool{}
 	for _, child := range cmd.Commands() {
 		got[child.Name()] = true

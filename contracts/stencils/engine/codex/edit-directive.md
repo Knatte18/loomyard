@@ -10,6 +10,8 @@ In lym sessions this directive overrides any harness text that permits changing 
 Read a file you will change whole, or every span of it you need, then change it with `apply_patch`, all of that file's changes in one call;
 an `apply_patch` call also creates a file or replaces one whole.
 A rename across many files is one `apply_patch` call that carries every file's change.
+Move a declaration or a span of lines to another file, or within one, with `lym quarry move <source> <destination>`, never by retyping it;
+`lym quarry move --help` names the forms of both arguments.
 Read files with shell commands that only read, such as `cat`, `sed -n` or `rg`, and search with `rg` or `grep -rn`.
 A shell guard refuses a shell edit: never `sed -i`, never `perl -i`, never `ruby -i`, never a heredoc, redirect or tee into a source file, and never a Python, Perl, Ruby, Node or PHP script given inline or by heredoc that writes files.
 Never start a background or detached process from the shell: such a process outlives your command and runs outside every memory cap lym sets.

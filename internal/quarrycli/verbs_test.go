@@ -1,7 +1,9 @@
-// verbs_test.go covers the four verbs' answer paths against a fixture repository under t.TempDir().
+// verbs_test.go covers the four queries' answer paths against a fixture repository under t.TempDir().
+// It also covers move's file rewrites there.
 // Its golden tests check glyphs' JSON and --text output byte for byte against the facade's own rendering.
-// All four reach quarry.TOC, Glyphs, Resolve and Expand, which read files and spawn no process,
-// so this file stays in tier 0.
+// The queries reach quarry.TOC, Glyphs, Resolve or Expand, which read files.
+// The move verb writes only under the fixture's t.TempDir().
+// Nothing here spawns a process, so this file stays in tier 0.
 
 package quarrycli
 
@@ -301,6 +303,213 @@ func TestCommand_GlyphsText_TestFileFilter(t *testing.T) {
 	}
 	if len(kept) != 1 || kept[0] != prodLines[0] {
 		t.Errorf("lines left after dropping _test.go = %q; want exactly the sub#Prod line %q", kept, prodLines[0])
+	}
+}
+
+// TestCommand_Move_RewritesFiles asserts each file's bytes after a move by glyph or by line span.
+// It also asserts that a refused move changes no file.
+func TestCommand_Move_RewritesFiles(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const twoFuncs = "package sub\n\n// Foo does.\nfunc Foo() {}\n\nfunc Bar() {}\n"
+	const oneFunc = "package sub\n\nfunc Baz() {}\n"
+	const grouped = "package sub\n\nconst (\n\tA = 1\n\tB = 2\n)\n\nvar x, y = 1, 2\n\ntype R interface {\n\tRead()\n}\n"
+
+	tests := []struct {
+		name string
+		// source replaces sub/a.go's content when set.
+		source string
+		// link, when set, is a symbolic link made in the fixture and the file beside it that it names.
+		link [2]string
+		// hard makes link a hard link to the named file instead.
+		hard      bool
+		args      []string
+		wantFiles map[string]string
+		wantExit  int
+		// wantAbsent is a path the move must not create.
+		wantAbsent string
+	}{
+		{
+			name: "GlyphToNewFile",
+			args: []string{"move", "sub#Foo", "sub/foo.go"},
+			wantFiles: map[string]string{
+				"sub/a.go":   "package sub\n\nfunc Bar() {}\n",
+				"sub/c.go":   oneFunc,
+				"sub/foo.go": "// Foo does.\nfunc Foo() {}\n",
+			},
+		},
+		{
+			name: "SpanBeforeLine",
+			args: []string{"move", "sub/a.go:6-6", "sub/c.go:3"},
+			wantFiles: map[string]string{
+				"sub/a.go": "package sub\n\n// Foo does.\nfunc Foo() {}\n",
+				"sub/c.go": "package sub\n\nfunc Bar() {}\n\nfunc Baz() {}\n",
+			},
+		},
+		{
+			name: "SpanWithinFile",
+			args: []string{"move", "sub/a.go:3-4", "sub/a.go"},
+			wantFiles: map[string]string{
+				"sub/a.go": "package sub\n\nfunc Bar() {}\n\n// Foo does.\nfunc Foo() {}\n",
+				"sub/c.go": oneFunc,
+			},
+		},
+		{
+			name:      "MissingGlyphRefused",
+			args:      []string{"move", "sub#Missing", "sub/c.go"},
+			wantFiles: map[string]string{"sub/a.go": twoFuncs, "sub/c.go": oneFunc},
+			wantExit:  1,
+		},
+		{
+			name:      "DestinationOutsideRepositoryRefused",
+			args:      []string{"move", "sub/a.go:3-4", "../escape.go"},
+			wantFiles: map[string]string{"sub/a.go": twoFuncs, "sub/c.go": oneFunc},
+			wantExit:  1,
+		},
+		{
+			name: "SpanToLinkOfItsOwnFile",
+			link: [2]string{"sub/link.go", "a.go"},
+			args: []string{"move", "sub/a.go:3-4", "sub/link.go"},
+			wantFiles: map[string]string{
+				"sub/a.go": "package sub\n\nfunc Bar() {}\n\n// Foo does.\nfunc Foo() {}\n",
+			},
+		},
+		{
+			name: "SpanToLinkOfAnotherFile",
+			link: [2]string{"sub/link.go", "c.go"},
+			args: []string{"move", "sub/a.go:3-4", "sub/link.go"},
+			wantFiles: map[string]string{
+				"sub/a.go": "package sub\n\nfunc Bar() {}\n",
+				"sub/c.go": "package sub\n\nfunc Baz() {}\n\n// Foo does.\nfunc Foo() {}\n",
+			},
+		},
+		{
+			name: "SpanToHardLinkOfItsOwnFile",
+			link: [2]string{"sub/link.go", "a.go"},
+			hard: true,
+			args: []string{"move", "sub/a.go:3-4", "sub/link.go"},
+			wantFiles: map[string]string{
+				"sub/a.go":    "package sub\n\nfunc Bar() {}\n\n// Foo does.\nfunc Foo() {}\n",
+				"sub/link.go": "package sub\n\nfunc Bar() {}\n\n// Foo does.\nfunc Foo() {}\n",
+			},
+		},
+		{
+			name:       "LinkToMissingFileRefused",
+			link:       [2]string{"sub/link.go", "new.go"},
+			args:       []string{"move", "sub/a.go:3-4", "sub/link.go"},
+			wantFiles:  map[string]string{"sub/a.go": twoFuncs, "sub/c.go": oneFunc},
+			wantExit:   1,
+			wantAbsent: "sub/new.go",
+		},
+		{
+			name:      "SelfGlyphRefused",
+			args:      []string{"move", "sub#", "sub/c.go"},
+			wantFiles: map[string]string{"sub/a.go": twoFuncs, "sub/c.go": oneFunc},
+			wantExit:  1,
+		},
+		{
+			name:      "GroupedMemberRefused",
+			source:    grouped,
+			args:      []string{"move", "sub#B", "sub/c.go"},
+			wantFiles: map[string]string{"sub/a.go": grouped, "sub/c.go": oneFunc},
+			wantExit:  1,
+		},
+		{
+			name:      "OneNameOfMultiNameSpecRefused",
+			source:    grouped,
+			args:      []string{"move", "sub#y", "sub/c.go"},
+			wantFiles: map[string]string{"sub/a.go": grouped, "sub/c.go": oneFunc},
+			wantExit:  1,
+		},
+		{
+			name:   "GlyphWithMembers",
+			source: grouped,
+			args:   []string{"move", "sub#R", "sub/r.go"},
+			wantFiles: map[string]string{
+				"sub/r.go": "type R interface {\n\tRead()\n}\n",
+			},
+		},
+		{
+			name:       "RefusedSpanCreatesNoDirectory",
+			args:       []string{"move", "sub/a.go:9-12", "new/dir/x.go"},
+			wantFiles:  map[string]string{"sub/a.go": twoFuncs, "sub/c.go": oneFunc},
+			wantExit:   1,
+			wantAbsent: "new",
+		},
+		{
+			name:       "DestinationSpanRefused",
+			args:       []string{"move", "sub/a.go:3-4", "sub/c.go:3-5"},
+			wantFiles:  map[string]string{"sub/a.go": twoFuncs, "sub/c.go": oneFunc},
+			wantExit:   1,
+			wantAbsent: "sub/c.go:3-5",
+		},
+		{
+			name:      "DestinationLineZeroRefused",
+			args:      []string{"move", "sub/a.go:3-4", "sub/c.go:0"},
+			wantFiles: map[string]string{"sub/a.go": twoFuncs, "sub/c.go": oneFunc},
+			wantExit:  1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			source := tt.source
+			if source == "" {
+				source = twoFuncs
+			}
+			root := writeFixtureRepo(t, map[string]string{"sub/a.go": source, "sub/c.go": oneFunc})
+			if tt.link[0] != "" {
+				link := filepath.Join(root, tt.link[0])
+				var err error
+				if tt.hard {
+					err = os.Link(filepath.Join(filepath.Dir(link), tt.link[1]), link)
+				} else {
+					err = os.Symlink(tt.link[1], link)
+				}
+				if err != nil {
+					t.Fatalf("linking %q to %q failed: %v", tt.link[0], tt.link[1], err)
+				}
+			}
+
+			var out bytes.Buffer
+			if exitCode := clihelp.ExecuteIn(Command(), root, &out, tt.args); exitCode != tt.wantExit {
+				t.Fatalf("ExecuteIn(%v) = %d; want %d; output: %s", tt.args, exitCode, tt.wantExit, out.String())
+			}
+			var payload map[string]any
+			if err := json.Unmarshal(out.Bytes(), &payload); err != nil {
+				t.Fatalf("ExecuteIn(%v) output is not a JSON document: %v; got: %q", tt.args, err, out.String())
+			}
+			if wantOK := tt.wantExit == 0; payload["ok"] != wantOK {
+				t.Errorf("ExecuteIn(%v) ok = %v; want %v; output: %s", tt.args, payload["ok"], wantOK, out.String())
+			}
+
+			for rel, want := range tt.wantFiles {
+				got, err := os.ReadFile(filepath.Join(root, rel))
+				if err != nil {
+					t.Errorf("ReadFile(%q) failed: %v", rel, err)
+					continue
+				}
+				if string(got) != want {
+					t.Errorf("after ExecuteIn(%v), %s = %q; want %q", tt.args, rel, got, want)
+				}
+			}
+			if _, err := os.Stat(filepath.Join(filepath.Dir(root), "escape.go")); err == nil {
+				t.Errorf("ExecuteIn(%v) wrote a file outside the repository", tt.args)
+			}
+			if tt.wantAbsent != "" {
+				if _, err := os.Stat(filepath.Join(root, tt.wantAbsent)); err == nil {
+					t.Errorf("ExecuteIn(%v) created %s", tt.args, tt.wantAbsent)
+				}
+			}
+			if tt.link[0] != "" && !tt.hard {
+				info, err := os.Lstat(filepath.Join(root, tt.link[0]))
+				if err != nil || info.Mode()&os.ModeSymlink == 0 {
+					t.Errorf("after ExecuteIn(%v), %s is no symbolic link; Lstat error: %v", tt.args, tt.link[0], err)
+				}
+			}
+		})
 	}
 }
 

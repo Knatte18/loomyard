@@ -23,6 +23,7 @@ const lymConfigReadFlag = "--resolved"
 // lymReadOnlyAllowed maps each lym module the read-only lym row lets through to the subcommands it lets through.
 // A nil list lets through every subcommand.
 // They read the board, the hub's instruction entries, the glyph alphabet, the peers and the pause state.
+// The quarry probe writes nothing either.
 // The loom verbs also read the caller's output paths.
 // The one gate verb prints the rule on the host of timed gate calls, which a session quotes and runs nothing by.
 // Every other module and subcommand is refused.
@@ -35,7 +36,7 @@ var lymReadOnlyAllowed = map[string][]string{
 	"heddle":        {"get", "glossary", "list", "show"},
 	"help":          nil,
 	"loom":          {"output-paths", "peers"},
-	"quarry":        nil,
+	"quarry":        {"expand", "glyphs", "probe", "resolve", "toc"},
 	"tender":        {"status"},
 }
 
