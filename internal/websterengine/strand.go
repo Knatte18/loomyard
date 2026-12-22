@@ -23,14 +23,13 @@ type OrchestratorStarter interface {
 	StartOrchestrator(shuttleengine.Spec) (OrchestratorHandle, error)
 }
 
-// listedStopper treats a stop of a strand the broker no longer lists as done.
-// A stop of a removed strand in process is done the same way.
-type listedStopper struct {
+// endedStopper stops each strand as one of a run nothing waits on any more.
+type endedStopper struct {
 	stopper StrandStopper
 }
 
 // StopStrand implements StrandStopper.
-func (s listedStopper) StopStrand(guid string) error {
+func (s endedStopper) StopStrand(guid string) error {
 	return gatefixer.StopEnded(s.stopper, guid)
 }
 
@@ -44,7 +43,7 @@ func RemoveRecoveryStrands(stopper StrandStopper, st *State) error {
 	if st == nil {
 		return nil
 	}
-	stopper = listedStopper{stopper}
+	stopper = endedStopper{stopper}
 	if err := runplan.StopRecoveryStrands(stopper, st.Batches); err != nil {
 		return err
 	}

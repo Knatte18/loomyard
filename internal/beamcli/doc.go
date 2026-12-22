@@ -239,7 +239,6 @@
 // That would make these refusals and `BeamUp`'s hold refusal unreachable.
 // A slug and `--all` together are refused.
 //
-// Inside a tent `start` refuses before the reconcile, naming the host shell.
 // `hubreconcile.Ensure` runs once over the first target.
 // `--all` names the prime and every local self-driven beam this machine owns.
 // A beam that fails to come up records its error on its entry, the others still start, and the verb exits non-zero.
@@ -257,7 +256,6 @@
 //
 // `stop --all` takes the hub down on this machine, every worktree whoever owns it, and writes no tracked record.
 // A slug beside `--all` is refused.
-// Inside a tent `stop --all` refuses, naming the host shell, before it starts the detached stop.
 // The caller's process re-starts the verb detached through `selfexec`,
 // so the end of the session it ran from does not cut it.
 // The detached process goes past every failed step and names each in its report, which goes to lym's log.
@@ -354,7 +352,7 @@
 // `hubDobbyDeps` fills every seam of the engine from told paths.
 // The dobby's working directory is the hub root and never a worktree.
 // Only the prime's dobby carries the hub's hibernate request and Slack relay.
-// Its tick also starts creel's daemon when none answers, while tenting is on or at shim,
+// Its tick also starts creel's daemon when none answers, while tenting is on,
 // so a daemon that exited on a binary replace comes back with no creel verb run by hand.
 // It alone also trims the build cache of the scoper the hub's gate config names.
 // It alone watches the hub's tenter policy while tenting is on.

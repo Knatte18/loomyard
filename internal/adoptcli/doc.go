@@ -76,7 +76,4 @@
 // Adopt stops no driver live elsewhere; such a driver pauses at its next owner check.
 // A run a machine took over is owned only once its takeover entry reached origin;
 // a push cut short leaves it with its old owner until the re-run.
-//
-// A step that reaches reed's tmux server refuses inside a tent, naming the host shell as the way forward.
-// The check's read of the prime's session and a beam's bring-up are such steps.
 package adoptcli

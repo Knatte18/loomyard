@@ -37,24 +37,8 @@ func NewBolt(repoPath string) *Bolt {
 // Commit stages and commits every change in the Bolt's repo under message.
 // It adds no warp trailer and records no correspondence.
 // It first seeds the repo's git excludes, so machine-local scratch under a .lym directory is never staged.
-// Inside a tent, a commit of the hub's own Bolt checkout goes to the host as a board commit of every uncommitted file.
-// That commit seeds no excludes.
 func (b *Bolt) Commit(message string, opts SyncOptions) (sha string, committed bool, err error) {
-	if opts.SkipGit {
-		return "", false, nil
-	}
-	route, err := tentBoardRoute(b.path)
-	if err != nil {
-		return "", false, err
-	}
-	if route == nil {
-		return commitWeftAt(newSnapshotReader("", nil).repo(b.path), b.path, message, opts)
-	}
-	changed, err := b.UncommittedFiles()
-	if err != nil {
-		return "", false, err
-	}
-	return commitBoardPaths(route, nil, message, changed)
+	return commitWeftAt(newSnapshotReader("", nil).repo(b.path), b.path, message, opts)
 }
 
 // CommitWritten runs write under the board write lock and commits exactly the repo-relative paths write returns,
@@ -63,13 +47,8 @@ func (b *Bolt) Commit(message string, opts SyncOptions) (sha string, committed b
 // A write error is returned unwrapped and nothing is committed.
 // A path that no longer exists stages its deletion, and one HEAD does not hold either is left out.
 // With opts.SkipGit, write still runs under the lock but nothing is committed.
-// Inside a tent, the commit of the hub's own Bolt checkout goes to the host as a board commit, under this lock.
 // It never pushes.
 func (b *Bolt) CommitWritten(message string, write func() ([]string, error), opts SyncOptions) (sha string, committed bool, err error) {
-	route, err := tentBoardRoute(b.path)
-	if err != nil {
-		return "", false, err
-	}
 	l, err := b.acquireWriteLock()
 	if err != nil {
 		return "", false, err
@@ -88,20 +67,20 @@ func (b *Bolt) CommitWritten(message string, write func() ([]string, error), opt
 	if err != nil {
 		return "", false, err
 	}
-	return commitBoardPaths(route, repo, message, verdict.Stage)
+	return commitBoardPaths(repo, message, verdict.Stage)
+}
+
+// commitBoardPaths commits exactly the repo-relative paths in repo under message, stages included.
+func commitBoardPaths(repo *gitrepo.Repo, message string, paths []string) (sha string, committed bool, err error) {
+	return repo.StageAndCommit(message, fabriclayout.ScopedPathspec(".", paths))
 }
 
 // CommitPathsHeld commits exactly the repo-relative paths under message, for a caller that holds the board write lock.
 // It takes no lock of its own, so it never waits on its caller's hold, and unrelated dirty files stay for the next sync.
 // A path that no longer exists stages its deletion, and one HEAD does not hold either is left out;
 // with nothing left to stage it commits nothing.
-// Inside a tent, the commit of the hub's own Bolt checkout goes to the host as a board commit, which takes no lock.
 // It never pushes.
 func (b *Bolt) CommitPathsHeld(message string, paths []string) (sha string, committed bool, err error) {
-	route, err := tentBoardRoute(b.path)
-	if err != nil {
-		return "", false, err
-	}
 	repo := newSnapshotReader("", nil).repo(b.path)
 	verdict, err := judgeWrittenPaths(repo, b.path, paths)
 	if err != nil {
@@ -110,7 +89,7 @@ func (b *Bolt) CommitPathsHeld(message string, paths []string) (sha string, comm
 	if len(verdict.Stage) == 0 {
 		return "", false, nil
 	}
-	return commitBoardPaths(route, repo, message, verdict.Stage)
+	return commitBoardPaths(repo, message, verdict.Stage)
 }
 
 func (b *Bolt) acquireWriteLock() (*lock.FileLock, error) {
@@ -173,8 +152,6 @@ func (b *Bolt) Push(opts SyncOptions) ([]ReplayLoss, error) {
 // and it releases the board write lock before it pushes again.
 // A held board write lock defers the push to the next one and returns nil,
 // but the replay's fetch runs before that lock is tried, so a fetch that keeps failing is a failed push even then.
-// Inside a tent, for the hub's own Bolt checkout, the host runs the fetch and the replay under its own locks,
-// and a pull it skips defers the push to the next one.
 // A failed push is recorded and returned as a *PushFailedError.
 // A push honoring SkipGit or SkipPush does nothing.
 // Before it pushes, it passes the pause gate opts.Context carries, else the process's.
@@ -261,11 +238,6 @@ type BoltWrite struct {
 // A write or commit error stops the sequence and is returned with the commits already landed kept in the result.
 // A path that no longer exists stages its deletion and is not recorded as a written file;
 // a path HEAD does not hold either is left out of the commit.
-//
-// Inside a tent, for the hub's own Bolt checkout, the host runs the pull holding the board's locks itself,
-// so the process asks for it holding neither and records nothing of what the pull moved.
-// The board write lock is then taken and held across every write, and each commit goes to the host as a board commit.
-// A write can then follow a commit that another writer landed after the pull.
 // It never pushes.
 func (b *Bolt) PullThenCommitWritten(ctx context.Context, writes []BoltWrite, rec *Mutations) (res fabriclayout.BoltWriteResult, err error) {
 	leaveGate, err := pauserecord.AdmitContext(ctx, pushLockGateOp)
@@ -275,13 +247,6 @@ func (b *Bolt) PullThenCommitWritten(ctx context.Context, writes []BoltWrite, re
 	defer leaveGate()
 	defer func() { res.Mutations = rec.Snapshot() }()
 
-	route, err := tentBoardRoute(b.path)
-	if err != nil {
-		return fabriclayout.BoltWriteResult{}, err
-	}
-	if route != nil {
-		return b.pullOnHostThenCommitWritten(route, writes, rec)
-	}
 	reader := newSnapshotReader("", nil)
 	fetchErr, err := b.fetchForPull(reader)
 	if err != nil {
@@ -295,32 +260,13 @@ func (b *Bolt) PullThenCommitWritten(ctx context.Context, writes []BoltWrite, re
 	if skip != "" {
 		return fabriclayout.BoltWriteResult{Skipped: skip, SkipDetail: detail}, nil
 	}
-	return b.commitWrites(nil, reader.repo(b.path), writes, rec)
+	return b.commitWrites(reader.repo(b.path), writes, rec)
 }
 
-// pullOnHostThenCommitWritten has the host pull the board through route.
-// It then runs and commits writes under the board write lock.
-func (b *Bolt) pullOnHostThenCommitWritten(route *tentBoard, writes []BoltWrite, rec *Mutations) (fabriclayout.BoltWriteResult, error) {
-	skip, detail, err := route.pull()
-	if err != nil {
-		return fabriclayout.BoltWriteResult{}, err
-	}
-	if skip != "" {
-		return fabriclayout.BoltWriteResult{Skipped: skip, SkipDetail: detail}, nil
-	}
-	l, err := b.acquireWriteLock()
-	if err != nil {
-		return fabriclayout.BoltWriteResult{}, err
-	}
-	defer func() { _ = l.Release() }()
-	return b.commitWrites(route, newSnapshotReader("", nil).repo(b.path), writes, rec)
-}
-
-// commitWrites runs each write in order and commits its paths as its own commit.
-// It commits through route, or in repo when route is nil.
+// commitWrites runs each write in order and commits its paths in repo as its own commit.
 // The caller holds the board write lock.
 // A write or commit error stops the sequence and is returned with the commits already landed kept in the result.
-func (b *Bolt) commitWrites(route *tentBoard, repo *gitrepo.Repo, writes []BoltWrite, rec *Mutations) (res fabriclayout.BoltWriteResult, err error) {
+func (b *Bolt) commitWrites(repo *gitrepo.Repo, writes []BoltWrite, rec *Mutations) (res fabriclayout.BoltWriteResult, err error) {
 	for _, write := range writes {
 		paths, err := write.Write()
 		if err != nil {
@@ -336,7 +282,7 @@ func (b *Bolt) commitWrites(route *tentBoard, repo *gitrepo.Repo, writes []BoltW
 		if len(verdict.Stage) == 0 {
 			continue
 		}
-		sha, committed, err := commitBoardPaths(route, repo, write.Message, verdict.Stage)
+		sha, committed, err := commitBoardPaths(repo, write.Message, verdict.Stage)
 		if err != nil {
 			return res, err
 		}
@@ -359,8 +305,6 @@ func (b *Bolt) commitWrites(route *tentBoard, repo *gitrepo.Repo, writes []BoltW
 // It stays admitted until it returns.
 // A wait there that the carried gate's context ends returns that context's error, with nothing fetched.
 // It fetches holding no lock and never holds the board write lock while it waits on the push lock.
-// Inside a tent, the host runs the pull of the hub's own Bolt checkout and takes those locks itself.
-// rec then records nothing of what the pull moved.
 func (b *Bolt) Pull(opts SyncOptions, rec *Mutations) (fabriclayout.BoltSkip, string, error) {
 	if opts.SkipGit {
 		return "", "", nil
@@ -370,13 +314,6 @@ func (b *Bolt) Pull(opts SyncOptions, rec *Mutations) (fabriclayout.BoltSkip, st
 		return "", "", fmt.Errorf("fabricengine: pull the board at %s: %w", b.path, err)
 	}
 	defer leaveGate()
-	route, err := tentBoardRoute(b.path)
-	if err != nil {
-		return "", "", err
-	}
-	if route != nil {
-		return route.pull()
-	}
 	reader := newSnapshotReader("", nil)
 	fetchErr, err := b.fetchForPull(reader)
 	if err != nil {

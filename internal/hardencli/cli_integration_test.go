@@ -28,8 +28,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSandboxVerbs drives every sandbox verb in order over one hub fixture and two of its pair worktrees:
-// a hardener run's worktree, and one that holds no hardener seed.
+// TestSandboxVerbs drives every sandbox verb in order over one hub fixture and one of its pair worktrees.
+// The worktree holds no seed at first, then a darn seed, then a hardener seed, and at the end a darn seed again.
 func TestSandboxVerbs(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -40,18 +40,6 @@ func TestSandboxVerbs(t *testing.T) {
 		deploys++
 		return nil
 	}}
-	pairOf := func(t *testing.T, slug, recipe string) *lymcwd.Location {
-		t.Helper()
-		hubforge.AddPair(t, hub, slug)
-		location, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree(slug))
-		if err != nil {
-			t.Fatalf("ResolveWorktree(%s) = %v; want nil", hub.PairCodeWorktree(slug), err)
-		}
-		if recipe != "" {
-			writeSeed(t, location, recipe)
-		}
-		return location
-	}
 	// run runs `lym harden sandbox <verb> <flags>` in the worktree and returns the exit code and the last JSON line.
 	run := func(t *testing.T, location *lymcwd.Location, verb string, flags ...string) (int, map[string]any) {
 		t.Helper()
@@ -72,7 +60,24 @@ func TestSandboxVerbs(t *testing.T) {
 		}
 	}
 
-	hardener := pairOf(t, "hardened", shedrun.RecipeHardener)
+	hubforge.AddPair(t, hub, "hardened")
+	hardener, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree("hardened"))
+	if err != nil {
+		t.Fatalf("ResolveWorktree(%s) = %v; want nil", hub.PairCodeWorktree("hardened"), err)
+	}
+	if !t.Run("every verb is refused in a worktree with no seed and in a darn worktree", func(t *testing.T) {
+		for _, verb := range []string{"new", "list", "clear"} {
+			requireRefused(t, hardener, verb)
+		}
+		writeSeed(t, hardener, shedrun.RecipeDarn)
+		for _, verb := range []string{"new", "list", "clear"} {
+			requireRefused(t, hardener, verb)
+		}
+	}) {
+		return
+	}
+
+	writeSeed(t, hardener, shedrun.RecipeHardener)
 	root := hardenshed.SandboxRoot(hardener.AnchorPath())
 	beside := filepath.Join(filepath.Dir(root), "beside-the-root")
 	if err := os.MkdirAll(beside, 0o755); err != nil {
@@ -209,35 +214,25 @@ func TestSandboxVerbs(t *testing.T) {
 		return
 	}
 
-	// The second worktree first holds no seed, then a darn seed, then a sandbox root as well.
-	other := pairOf(t, "other", "")
-	if !t.Run("every verb is refused in a worktree with no seed and in a darn worktree", func(t *testing.T) {
-		for _, verb := range []string{"new", "list", "clear"} {
-			requireRefused(t, other, verb)
-		}
-		writeSeed(t, other, shedrun.RecipeDarn)
-		for _, verb := range []string{"new", "list", "clear"} {
-			requireRefused(t, other, verb)
-		}
-	}) {
-		return
-	}
-
 	t.Run("a worktree holding a root but no hardener seed may clear it and may not make or list", func(t *testing.T) {
-		if err := os.MkdirAll(hardenshed.SandboxRoot(other.AnchorPath()), 0o755); err != nil {
+		writeSeed(t, hardener, shedrun.RecipeDarn)
+		if err := os.MkdirAll(root, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if code, answer := run(t, other, "clear"); code != 0 {
+		if code, answer := run(t, hardener, "clear"); code != 0 {
 			t.Errorf("`harden sandbox clear` = exit %d, %v; want 0 over an existing root", code, answer)
 		}
-		requireRefused(t, other, "new")
-		requireRefused(t, other, "list")
+		requireRefused(t, hardener, "new")
+		requireRefused(t, hardener, "list")
 	})
 }
 
-// writeSeed writes the self run's seed of recipe into the worktree at location.
+// writeSeed makes a seed of recipe the self run's seed in the worktree at location, in place of any it holds.
 func writeSeed(t *testing.T, location *lymcwd.Location, recipe string) {
 	t.Helper()
+	if err := os.Remove(shedrun.SeedFile(location, shedrun.SelfRunID)); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
 	if err := shedrun.WriteSeed(location, shedrun.SelfRunID, shedrun.Seed{Recipe: recipe, Driver: shedrun.DriverGo}); err != nil {
 		t.Fatalf("WriteSeed(%s) = %v; want nil", recipe, err)
 	}

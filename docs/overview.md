@@ -326,7 +326,7 @@ github.com/Knatte18/loomyard/
 ├── internal/agentconfig/         the hub-wide `agents.yaml` config: the skills each role lym starts loads, and the effort of its Claude sessions and their subagents by role and model, a leaf
 ├── internal/agentname/           the sole former, parser and validator of agent names (`<shortname>:<slug>:<role>`), a stdlib-only leaf
 ├── internal/autonomyengine/      the autonomy module each dobby runs at `full`, acting through `lym` verbs as children: the triage agent's start over the triage lines its dobby hands it, the timed intake, the board tidy's note removals and the draft offers
-├── internal/beamcli/             the beam CLI command (`lym beam`, the making and starting of beams from board project entries, and the wiring of their dobby, the prime's carrying the hibernate request, bringing back the Slack relay and restarting creel's daemon while tenting is on or at shim)
+├── internal/beamcli/             the beam CLI command (`lym beam`, the making and starting of beams from board project entries, and the wiring of their dobby, the prime's carrying the hibernate request, bringing back the Slack relay and restarting creel's daemon while tenting is on)
 ├── internal/dobbyengine/         dobby, the daemon of a self-driven beam worktree: it starts released tasks, its own and those of each root-driven beam it drives, drives their batten runs in passes, asks those beams' landings and spawns the board-tidy agent and a beam's describer agent, and one dobby of the machine at a time reflects over the friction notes several runs handed on; the prime's also concludes the intake agent and trims the hub scoper's build cache and squashes the board branch's history daily behind `fabric.bolt_squash`, expires the records store's archive tags on origin daily behind `fabric.origin_archive_tag_retention_days`, and tells the orch when the hub's tenter policy changes and which of its keys lag the agent policy lym ships, renews the hub's account logins near their token's expiry while tenting is on and tells the orch of an account whose login runs out within two days, alerts the orch and Slack on tenter's budget events, and every dobby sends its own orch triage lines for the covered notes under its beam, or at full hands each line, and its intake and tidy lines, to the autonomy module
 ├── internal/boardcli/            the board CLI command, whose `intake close` refuses inside a tent
 ├── internal/specverb/            the read-only verb that prints one deployed spec, the one text of a job several roles share, such as `lym board entry-types` and `lym beam triage-rules`
@@ -353,7 +353,7 @@ github.com/Knatte18/loomyard/
 ├── internal/ideengine/           the ide domain kernel
 ├── internal/ideconfig/           the hub-wide `ide.yaml` config: the files a VS Code window lym opens shows on start, per place, and whether a markdown file opens rendered
 ├── internal/pairteardown/        the one sequence that ends a pair: quiet wait or the skip's run-lock wait, refusal probe, owned-process end, loop and reed session end, then fabric removal
-├── internal/reedcli/             the reed CLI command; inside a tent its `list`, `status` and `remove` answer through the strand broker and its other verbs refuse, naming the host shell
+├── internal/reedcli/             the reed CLI command
 ├── internal/reedengine/          the reed domain kernel (overlay + strand bookkeeping); a tented verb never reaches it, since a tent that can reach reed's socket or the user's tmux sockets is refused
 ├── internal/reedengine/render/   pure display-vocabulary leaf (Anchor, Display, ValidateDisplay)
 ├── internal/relayengine/         the run relay each dobby runs at every level: run posts and dobby lines to the orch, the answerer, holds and user notes
@@ -368,7 +368,7 @@ github.com/Knatte18/loomyard/
 ├── internal/ghissuesengine/      the ghissues domain kernel
 ├── internal/selfreportcli/       the selfreport CLI command, which refuses inside a tent
 ├── internal/selfreportengine/    the selfreport domain kernel, filing LoomYard bugs to LoomYard's own repository only
-├── internal/shuttleengines/      the engine registry: the named engines a shuttle config builds into a set, and the only production importer of a concrete engine, and the reed-access seam, which gives a verb in-process reed outside a tent and the strand broker's client inside one
+├── internal/shuttleengines/      the engine registry: the named engines a shuttle config builds into a set, and the only production importer of a concrete engine, and the wiring that gives a verb its reed engine and the runner over it
 ├── internal/operatoragent/       the spec and opening prompt of the agent session a status-bar agent button starts through `lym shuttle agent`
 ├── internal/shuttleparity/       the per-seat comparison of the engines' launch manifests: the seat catalog, the manifest report behind `lym shuttle manifest`, and the parity tests over every seat and launch-spec producer
 ├── internal/hardenshed/          the Hardener campaign's engine: live gate, sandbox hubs, sandbox reaper and round rows
@@ -376,7 +376,7 @@ github.com/Knatte18/loomyard/
 ├── internal/shedtransient/       the one translation from lower-level failure classifications into the shed engine's transient mark
 ├── internal/seatengine/          the seat runner: starts, joins, probes, resumes and stops a chair and its advisors over shuttle, each seat in its own strand
 ├── internal/shedadapters/        the Shed engine adapters (Webster, Weaver, the Burler review and fix row producers, MultiLLMProducer, and the Bouncer) over shuttle/websterengine/burlerengine/seatengine
-├── internal/loomcli/             loom's cobra module: the session bootstrap, arming `internal/shedverbs`' generic status and pause verb bodies, and mounting `internal/sheddriver` for `lym loom drive`, with `lym loom broker-run` the other hidden verb, the host runner of a brokered strand start or relaunch
+├── internal/loomcli/             loom's cobra module: the session bootstrap, arming `internal/shedverbs`' generic status and pause verb bodies, and mounting `internal/sheddriver` for `lym loom drive`
 ├── internal/loomcore/            the `lym loom` verbs' decisions as functions from plain facts, with no git, process or file I/O, tested as table rows at tier0
 ├── internal/webstercore/         the `lym webster` verbs' and the webster engine's decisions as functions from plain facts, with no git, process or file I/O, tested as table rows at tier0
 ├── internal/loomshed/            loom's own row-name constants and producer constructors over `shedengine`
@@ -438,15 +438,13 @@ github.com/Knatte18/loomyard/
 ├── internal/fswatch/             the one file-change event source over fsnotify, a leaf
 ├── internal/configengine/        shared config resolution
 ├── internal/gitexec/             shared git operations
-├── internal/gitshim/             the git that a tented session, or one started with the shim, finds first on PATH: it passes each call to the real git, forwards a write of the session's repository to the strand broker after running the commit hooks, or refuses it
-├── internal/gitshimcli/          the hidden `lym gitshim` verb, which the session's git script runs
 ├── internal/toolfloor/           the git and tmux version floor and its version-line parser, a stdlib-only leaf
 ├── internal/gocmdenv/            the `GOTOOLCHAIN=local` and `-mod=readonly` pins of a go command run on a worktree's module, a stdlib-only leaf
 ├── internal/gitrepo/             typed Repo over one local git checkout: go-git for local reads, gitexec for remote-auth/mutation
 ├── internal/githubclient/        GitHub token resolution, caching, and authenticated *github.Client construction, the token's own login, the credential directory outside every tent and the proxy route a tented call takes — no other per-operation wrappers
 ├── internal/lock/                shared file locking, refusing a lock file in a tracked tree
 ├── internal/lock/oslock/         the plain OS file locks `internal/lock` builds on, for a lock file that never sits in a checkout
-├── internal/lymtemp/             lym's per-user temp root in the system temp directory, one locked run directory per process and the sweep of dead owners' run directories, a session directory for a process that outlives its starter, swept once the owner path it names is gone, a leaf over the standard library and `internal/lock/oslock`
+├── internal/lymtemp/             lym's per-user temp root in the system temp directory, one locked run directory per process and the sweep of dead owners' run directories and of session directories whose owner path is gone, a leaf over the standard library and `internal/lock/oslock`
 ├── internal/gateslot/            the hub-wide pool of gate slots: file-lock slots, holder records, the inherited-slot environment and wait records, the test packages' cost baselines and the run record's test count findings
 ├── internal/cardverify/          the runner of a plan card's `**Verify:**` lines, shared by webster's record-batch re-run and `lym gate card-verify`: a gate call runs unslotted, any other line takes one slot under a timeout
 ├── internal/parentlock/          the per-branch parent lock: one record valid while its owner process lives, a ticket queue and compare-and-release
@@ -461,12 +459,11 @@ github.com/Knatte18/loomyard/
 ├── internal/reportconfig/        the hub-wide `report.yaml` config: the run count a cell of `lym report cost` needs before it shows figures, and the days the hub's event record keeps a line
 ├── internal/hubregistry/         the machine record of hubs in the hub directory under the per-user state directory, which maps a hub's shortname to its path, creel socket and repository, over `internal/state` and the Bolt shortname record
 ├── internal/sandboxhub/          whether a run session of one hub may write another hub's hub-wide config, create tasks and set a task's profile on its board, pause, resume and revive its runs (a piecer excepted for runs) or defer a run's drift baseline, the deferral also admitted to the owning hub's orch, from the owning hub's `creel.sandbox_hubs`, bar a write of the other hub's `creel` config, over `internal/hubregistry` and the Bolt shortname record; the closed table of verbs `lym sandbox` runs on such a hub, the judge that admits a typed request of a row and its config write rules, the host runner of a row's lym child and the in-process reader of a sandbox task's records
-├── internal/sandboxcli/          the `lym sandbox` command, which reads its command line into a request of `internal/sandboxhub`'s table and runs the admitted row, or inside a tent sends the request to its hub's strand broker
-├── internal/tenting/             finding the lym binary that runs tenter as its `lym tenter` verb, resolving an agent's config directory and placeholder values, checking a start, creating the hub's agent cache, writing the git shim directory, and rendering the shell line or argument list that runs a program under `lym tenter run`
+├── internal/sandboxcli/          the `lym sandbox` command, which reads its command line into a request of `internal/sandboxhub`'s table and runs the admitted row
+├── internal/tenting/             finding the lym binary that runs tenter as its `lym tenter` verb, resolving an agent's config directory and placeholder values, checking a start, creating the hub's agent cache, and rendering the shell line or argument list that runs a program under `lym tenter run`
 ├── internal/creelconfig/         the hub-wide `creel.yaml` config: the shortnames of the hubs whose orch this hub obeys, the daily Slack byte budget of the hub's tented senders, and the shortnames of the hubs of the machine this hub owns as sandboxes
-├── internal/creelcli/            the `lym creel` commands (`post`, `inject`, `interrupt`, `forward`, `read`, `inbox`, `log`, `hold`, `release`, `hubs` and the hidden `daemon`, `hook-read` and `hook-wait`), their hub wiring, the delivery adapter over reed and shuttle, the seam the daemon's broker verbs go to, the dial through which a tented verb reaches reed only through the daemon's strand broker, the Go client with its reply probe, and the peer service's machine mail over the hubs' daemons
-├── internal/creelengine/         the per-hub message daemon: the journal-folded pool of mail and queued injects, sender identity, reminders for a strand without hook delivery, the per-strand mail flags, the tool-boundary and Stop claim, the idle waiter and bell, injects, holds, the removed-holder sweep, the refusal of a tented sender's mail to an untented strand, the tented Slack byte budget and the socket protocol, whose broker verbs `broker-start`, `broker-list`, `broker-end`, `broker-relaunch`, `broker-git` and `broker-sandbox` go to a broker seam with the connecting peer, the client's retry of those verbs under a keep-warm cap while no daemon answers, and the resolve of a tented post's parent, over a delivery seam
-├── internal/strandbroker/        the strand broker's rules as functions from plain facts with no I/O, and a handler shell that gathers the facts and carries out the effects: the placement of a tented caller by its pane and identity record, the scope of the six requests (start, list, end, relaunch, git, sandbox), the typed start spec with the fields it refuses, the typed git request with the rules on what a stage, commit, reset, records commit or pull, or board commit or pull may reach, the typed sandbox request judged by `internal/sandboxhub` on the placed caller and run on the host, and the run directory's request, prompt and result files
+├── internal/creelcli/            the `lym creel` commands (`post`, `inject`, `interrupt`, `forward`, `read`, `inbox`, `log`, `hold`, `release`, `hubs` and the hidden `daemon`, `hook-read` and `hook-wait`), their hub wiring, the delivery adapter over reed and shuttle, the Go client with its reply probe, and the peer service's machine mail over the hubs' daemons
+├── internal/creelengine/         the per-hub message daemon: the journal-folded pool of mail and queued injects, sender identity, reminders for a strand without hook delivery, the per-strand mail flags, the tool-boundary and Stop claim, the idle waiter and bell, injects, holds, the removed-holder sweep, the refusal of a tented sender's mail to an untented strand, the tented Slack byte budget, the socket protocol and the resolve of a tented post's parent, over a delivery seam
 ├── internal/slackcli/            the `lym slack` commands (`login`, `setup`, `start`, `stop`, `away`, `back`, `status` and the hidden `relay`, `hook`, `bar` and `toggle`), their pane check and hub wiring
 ├── internal/slackengine/         the per-hub Slack relay: the Web API client, the Socket Mode connection, the machine's credential and presence files and the hub's setup, forwarding, channel-map and relay-state files, the push-woken inbound read of each orch's channel with its presence commands, the outbound read of mail for SLACK, and the relay's run loop and double-fork start
 ├── internal/output/              shared JSON output
@@ -823,19 +820,10 @@ User-facing modules each get one `lym <module>` namespace:
   `add` and `attach` boot this worktree's session when none is up, instead of refusing.
   The boot has `up`'s own semantics: a bare substrate, with no persisted strand relaunched.
   Every other reed verb still refuses on a cold worktree.
-  A tented verb reaches reed only through creel's daemon and its strand broker, never through reed's socket or a tmux socket,
-  and a tent that can reach the user's tmux sockets or reed's socket is refused at its start.
-  Inside a tent `lym reed list`, `status` and `remove` answer from the broker's listing and end a strand through it,
-  while `attach`, `window`, `follow` and the server verbs refuse, naming the host shell.
+  A tented verb reaches no reed: a tent that can reach the user's tmux sockets or reed's socket is refused at its start.
   ✅ Implemented.
   See the `internal/reedengine` package documentation.
-- **shuttle** — run **one** LLM agent as an interactive tmux strand over the file contract (`internal/shuttleengine` + `internal/shuttleengine/claudeengine` + `internal/shuttleengine/codexengine` + `internal/shuttleengine/bashlookup` + `internal/shuttleengines` + `internal/shuttlecli` + `internal/shuttleparity`; `lym shuttle run|open|agent|join|manifest|state|await|await-forks`).
-  Every verb that reaches reed takes its access through the `internal/shuttleengines` seam, which is in-process reed outside a tent and the strand broker's client inside one.
-  A caller whose reed work no broker request covers, and that does not check the tent mark itself,
-  builds the in-process engine through `shuttleengines.InProcessReed`, which refuses inside a tent, naming the host shell.
-  Inside a tent a run's start and attach join a host runner's run by its output files, and the run's verdict is the result the host runner records;
-  a call past its keep-warm cap exits naming the run, and `lym shuttle join <id>` joins that run by its id, running or finished.
-  A gated start refuses inside a tent, naming the host shell.
+- **shuttle** — run **one** LLM agent as an interactive tmux strand over the file contract (`internal/shuttleengine` + `internal/shuttleengine/claudeengine` + `internal/shuttleengine/codexengine` + `internal/shuttleengine/bashlookup` + `internal/shuttleengines` + `internal/shuttlecli` + `internal/shuttleparity`; `lym shuttle run|open|agent|manifest|state|await|await-forks`).
   `lym shuttle agent --name <name>` starts the agent session a status-bar agent button opens: an unawaited interactive run session whose opening prompt names its hub, its worktree and the board entry it serves or the prime, with the agents.yaml skills of the agent role and the hub's language skills;
   its window closes when the session exits, it is refused under a pause, and it carries no operator instructions over from an earlier session;
   it and `lym shuttle open --role` join a typed name's words with dashes and lower them, and refuse a name still outside the role grammar, naming the rule.
@@ -853,14 +841,13 @@ User-facing modules each get one `lym <module>` namespace:
   While tenting is on, every such session but the orch's starts inside `lym tenter run` on Linux.
   The orch starts outside tenter whatever the switch says, since no session starts under tenter in the prime,
   and its run record keeps it outside through every resume, restart and revival.
-  Tenting has four states: `on`, `shuttle.tenting` on (it is off by default) and a kernel that enforces tenter;
-  `shim`, the switch at `shim` on such a kernel, where sessions start outside tenter with the git shim first on PATH;
+  Tenting has three states: `on`, `shuttle.tenting` on (it is off by default) and a kernel that enforces tenter;
   `off`, the switch off;
   and `n/a`, a kernel without the Landlock ABI tenter needs, older than Linux 7.1, or a host tenter does not run on.
   lym asks the kernel once per process, and in state `n/a` every session starts untented whatever the switch says,
   with no check start, guard, refusal or warning.
   Reed's status bar shows the state after the autonomy buttons:
-  an `on`, a `shim` and an `off` button, the current one lit, or a plain `n/a`;
+  an `on` and an `off` button, the current one lit, or a plain `n/a`;
   a click on a button runs the hidden `lym shuttle tenting-set`, which writes `shuttle.tenting` in the hub's default layer, and does nothing in state `n/a`.
   The hub view's tenting switch writes the same layer and shows `n/a` the same way.
   tenter is part of the lym binary: `main` runs tenter's own command for a first argument `tenter`, before lym's root is built,
@@ -874,19 +861,13 @@ User-facing modules each get one `lym <module>` namespace:
   the worktree, its records worktree and the Bolt checkout, their git directories,
   the hub directory that holds those checkouts, granted `[read]` alone,
   the lym binary's directory,
-  `git_shim_dir`, the lym binary's shim directory, granted `[read, exec]`,
   and lym's temp root with creel's socket root under it.
   The policy's private `/tmp` and private home give the session a temporary directory and a home of its own,
   each empty at the start and holding only what the grants name beneath it.
   Through the hub directory's grant a session reads the prime's and every other worktree's files.
   lym creates each of those temp directories, and the Bolt directories a policy names read-only, before the start.
-  Before a start it also makes the shim directory, holding one script `git` that runs that lym binary's `gitshim` verb,
-  and a tent writes nothing there.
-  That directory goes first on a tented session's PATH, so the `git` the session finds is the shim,
-  and it is off the PATH of every code run lym starts.
-  The rest of a launch's PATH is lym's own, with every link resolved and missing entries dropped;
+  A launch's PATH is lym's own, with every link resolved and missing entries dropped;
   a revival keeps the pane shell's.
-  A start at `shim` makes the directory too and puts it first on that session's PATH.
   A tented start also sets `SHLVL`, so no non-interactive bash inside on a socket reads `~/.bashrc`, which the shipped policy does not grant.
   lym fills `${agent_cache}` with one directory per hub under `~/.cache/lym-agent/`, apart from the host's caches,
   and creates it before each start.
@@ -906,11 +887,7 @@ User-facing modules each get one `lym <module>` namespace:
   and names the layers on the strand's status bar button.
   A start refused for a missing layer, under a policy that sets `required: true` or one whose approval had the layer,
   names the layer and `shuttle.tenting` off as the way forward, and both refusals halt the run for the operator.
-  A launch or revival in a hub is also refused while the hub's host git policy, which the host runs a tented session's commits under,
-  is missing or not approved, and the refusal names its directory and how the operator installs and approves it.
   An approved policy whose approval had a layer the machine lacks now is refused under a text of its own, naming the layer and its repair.
-  So is a launch or revival at `shim`, whose forwarded writes run under that policy.
-  A worktree root that holds no git checkout has no host git, so a start from it is not refused for that policy.
   The prime's dobby also tells the orch when the policy's content changes.
   With the switch on and no lym binary to run tenter, the session starts without tenter and the launch logs a warning;
   with it off, every session starts as before.
@@ -1305,7 +1282,6 @@ User-facing modules each get one `lym <module>` namespace:
   as `internal/sandboxhub` decides, while every other hub refuses them those writes.
   The listed hub still refuses them a write of its `creel` config, whose hub lists would let them reach their own hub.
   A run drives such a hub with `lym sandbox <shortname> <verb path>`, through one row of a closed verb table.
-  A tented run sends it through this daemon's strand broker, which places the caller by its pane and runs the row on the host.
   Every Claude session shuttle launches gets the sentence that tells it to follow `[creel]` mail and how to reply through one `append-system-prompt.txt` file;
   it names the session's own hub and the stamps of mail from another hub.
   The first verb of a hub starts its daemon, which folds its pool from an append-only journal, names a sender from the connecting process's ancestry, and delivers through shuttle only into a pane that reads idle.
@@ -1317,11 +1293,7 @@ User-facing modules each get one `lym <module>` namespace:
   A post that expects a reply (`post --expect-reply`, or `--wait-reply`) is chased when its holder read it and did not answer:
   two content-free `CREEL` chases a quarter of an hour of the holder's running time apart, then a journaled `unanswered` outcome that answers a waiting `--wait-reply` and, for a sender that will read it, a notice.
   Notices and the orch's typed lines go through creel: batten, loom, burler, webster and hibernate post their notices as mail to the orch strand, signed as their own program.
-  The daemon's socket also carries the broker verbs `broker-start`, `broker-list`, `broker-end`, `broker-relaunch`, `broker-git` and `broker-sandbox`:
-  it hands each, with the connecting peer's pid and program claim, to a broker seam over opaque request and answer bytes,
-  and resolves no sender for them.
-  A tented verb reaches reed only through this daemon's strand broker, so `lym creel post --parent` inside a tent sends the post marked for the parent and the daemon resolves the receiver;
-  a tented verb that finds no daemon answering, or one that answers a broker verb as unknown, retries under its keep-warm cap and then fails naming the dobby and the host shell's creel start.
+  A tented verb reaches no reed, so `lym creel post --parent` inside a tent sends the post marked for the parent and the daemon resolves the receiver.
   A tent that can reach the user's tmux sockets or reed's socket is refused.
   ✅ Implemented. See the `internal/creelengine` and `internal/creelcli` package documentation.
 - **slack** — the per-hub relay between the operator's Slack channels and the hub's orchs (`internal/slackcli` + `internal/slackengine`; `lym slack login`, `setup`, `start`, `stop`, `away`, `back` and `status`, and the hidden `lym slack relay`, `hook`, `bar` and `toggle`).

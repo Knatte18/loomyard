@@ -102,10 +102,10 @@ type BeamUpReport struct {
 
 // BeamUp brings up the worktree at location: its dobby, its runs strand and its orch with the watcher bound to it.
 // A refusal or failure returns its error with the report gathered so far.
-// It refuses a worktree that is neither the prime nor a beam, and refuses inside a tent, naming the host shell.
+// It refuses a worktree that is neither the prime nor a beam.
 func BeamUp(location *lymcwd.Location, opts BeamUpOptions) (BeamUpReport, error) {
 	c := &orchCLI{}
-	if err := wireHostCLI(c, location, "bringing a worktree's orch up"); err != nil {
+	if err := wireCLI(c, location); err != nil {
 		return BeamUpReport{}, err
 	}
 	return c.beamUp(opts)

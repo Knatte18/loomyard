@@ -1,5 +1,5 @@
-// tentingstate.go reads the tenting switch, which is off, on or shim.
-// It resolves the tenting state the sessions of a hub start in on this machine: on, shim, off or n/a.
+// tentingstate.go reads the tenting switch, which is off or on.
+// It resolves the tenting state the sessions of a hub start in on this machine: on, off or n/a.
 
 package shuttleengine
 
@@ -12,26 +12,28 @@ import (
 )
 
 // TentingSwitch is the value of the shuttle config's tenting switch.
-// The config file holds it as false, true or the word shim; the zero value reads as off.
+// The config file holds it as false or true; the zero value reads as off.
 type TentingSwitch string
 
 const (
-	// TentingSwitchOff starts every session outside tenter, with no git shim.
+	// TentingSwitchOff starts every session outside tenter.
 	TentingSwitchOff TentingSwitch = "off"
-	// TentingSwitchOn starts every session inside tenter, with lym's git shim first on its PATH.
+	// TentingSwitchOn starts every session inside tenter.
 	TentingSwitchOn TentingSwitch = "on"
-	// TentingSwitchShim starts every session outside tenter with lym's git shim first on its PATH.
-	// A hub runs its agents on the shim's git rules this way before it takes on tenter's file and network confinement.
-	TentingSwitchShim TentingSwitch = "shim"
 )
 
-// UnmarshalYAML reads the switch as the config file holds it: false is off, true is on and the word shim is shim.
+// retiredTentingValue is a value of the switch that a config file may still hold, though nothing writes it.
+// Sessions started outside tenter under it, so it reads as off.
+const retiredTentingValue = "shim"
+
+// UnmarshalYAML reads the switch as the config file holds it: false is off and true is on.
 // Every spelling yaml decodes into a bool, such as off, on, no and yes, counts as that bool.
-// Any other value is an error naming the three.
+// A retired value reads as off.
+// Any other value is an error naming the two.
 func (s *TentingSwitch) UnmarshalYAML(node *yaml.Node) error {
 	if node.Kind == yaml.ScalarNode {
-		if node.Value == string(TentingSwitchShim) {
-			*s = TentingSwitchShim
+		if node.Value == retiredTentingValue {
+			*s = TentingSwitchOff
 			return nil
 		}
 		var on bool
@@ -43,35 +45,28 @@ func (s *TentingSwitch) UnmarshalYAML(node *yaml.Node) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("%s must be true, false or %s, got %q; way forward: set it with lym config shuttle --layer default --set %s=<value>",
-		keyName(TentingKey), TentingSwitchShim, node.Value, TentingKey)
+	return fmt.Errorf("%s must be true or false, got %q; way forward: set it with lym config shuttle --layer default --set %s=<value>",
+		keyName(TentingKey), node.Value, TentingKey)
 }
 
-// ConfigValue returns the switch as the config file holds it: false, true or shim.
+// ConfigValue returns the switch as the config file holds it: false or true.
 func (s TentingSwitch) ConfigValue() string {
-	switch s {
-	case TentingSwitchOn:
+	if s == TentingSwitchOn {
 		return "true"
-	case TentingSwitchShim:
-		return string(TentingSwitchShim)
 	}
 	return "false"
 }
 
-// TentingState is whether sessions start inside tenter, with the git shim alone or with neither, on this machine.
+// TentingState is whether sessions start inside tenter on this machine.
 type TentingState string
 
 const (
 	// TentingOn is the tenting switch on, on a kernel that enforces tenter's file grants: sessions start inside tenter.
 	TentingOn TentingState = "on"
-	// TentingShim is the tenting switch at shim, on a kernel that enforces tenter's file grants.
-	// Sessions start outside tenter with lym's git shim first on their PATH.
-	// The host's git that the shim's forwarded writes run through runs inside tenter, so this state needs that kernel too.
-	TentingShim TentingState = "shim"
 	// TentingOff is the tenting switch off, on a kernel that could enforce it: sessions start outside tenter.
 	TentingOff TentingState = "off"
 	// TentingNotApplicable is a kernel that cannot enforce tenter's file grants, or a host tenter does not run on.
-	// Sessions start outside tenter, with no git shim, whatever the switch says.
+	// Sessions start outside tenter, whatever the switch says.
 	// No check start, guard or refusal of tenter's applies.
 	TentingNotApplicable TentingState = "n/a"
 )
@@ -93,8 +88,6 @@ func (s tenterSeams) state(value TentingSwitch) TentingState {
 		return TentingNotApplicable
 	case value == TentingSwitchOn:
 		return TentingOn
-	case value == TentingSwitchShim:
-		return TentingShim
 	}
 	return TentingOff
 }

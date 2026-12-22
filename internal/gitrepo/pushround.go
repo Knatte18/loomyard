@@ -61,15 +61,6 @@ func SetPushRoundWindow(window time.Duration) {
 	pushRoundWindow.Store(int64(window))
 }
 
-// TryHoldPushRound takes the push round lock of the repository this checkout belongs to, without waiting for it.
-// While it is held, no push round of any process transfers.
-// It reports held false, with nothing taken, while another holder has the lock.
-// Before it takes the lock, it passes the pause gate the handle's context carries, else the process's.
-// It stays admitted until the release.
-func (r *Repo) TryHoldPushRound() (release func() error, held bool, err error) {
-	return r.tryHoldCommonDirLock(pushRoundLockFileName, pushRoundGateOp)
-}
-
 // roundRequest is one queued push: the refspec it sends and the URL or remote name it sends it to.
 type roundRequest struct {
 	URL     string `json:"url"`

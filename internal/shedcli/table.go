@@ -12,7 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
-	"github.com/spf13/cobra"
 )
 
 // entry is one recipe's arming contract.
@@ -25,9 +24,6 @@ type entry struct {
 	// resolvePersistentPreRun resolves cwd once, ahead of the seed read that picks the recipe.
 	// That same Location is passed on to Arm.
 	Arm func(location *lymcwd.Location, verb string, runID string) (shedverbs.Spec, error)
-	// TentedStep serves the recipe's step inside a tent and returns the exit code.
-	// Nil steps the run in process.
-	TentedStep func(cmd *cobra.Command, args []string) int
 	// Verbs names the shedverbs verbs this recipe supports.
 	// This table is the sole authority on which verb and recipe pairs exist.
 	// The generic verbs are registered once for every recipe, but a recipe need not support every one of them.
@@ -52,19 +48,16 @@ type entry struct {
 var recipes = map[string]entry{
 	"tapestry": {
 		Arm:           loomcli.ArmAt,
-		TentedStep:    loomcli.TentedStep,
 		Verbs:         []string{"run", "step", "status", "pause", "goto"},
 		BootstrapVerb: loomcli.BootstrapVerb,
 	},
 	"motif": {
 		Arm:           loomcli.ArmAt,
-		TentedStep:    loomcli.TentedStep,
 		Verbs:         []string{"run", "step", "status", "pause", "goto"},
 		BootstrapVerb: loomcli.BootstrapVerb,
 	},
 	shedrun.RecipeArras: {
 		Arm:           loomcli.ArmAt,
-		TentedStep:    loomcli.TentedStep,
 		Verbs:         []string{"run", "step", "status", "pause", "goto"},
 		BootstrapVerb: loomcli.BootstrapVerb,
 	},
@@ -76,31 +69,26 @@ var recipes = map[string]entry{
 	},
 	"darn": {
 		Arm:           loomcli.ArmAt,
-		TentedStep:    loomcli.TentedStep,
 		Verbs:         []string{"run", "step", "status", "pause", "goto"},
 		BootstrapVerb: loomcli.BootstrapVerb,
 	},
 	"pawl": {
 		Arm:           loomcli.ArmAt,
-		TentedStep:    loomcli.TentedStep,
 		Verbs:         []string{"run", "step", "status", "pause", "goto"},
 		BootstrapVerb: loomcli.BootstrapVerb,
 	},
 	"sampler": {
 		Arm:           loomcli.ArmAt,
-		TentedStep:    loomcli.TentedStep,
 		Verbs:         []string{"run", "step", "status", "pause", "goto"},
 		BootstrapVerb: loomcli.BootstrapVerb,
 	},
 	shedrun.RecipeRaddle: {
 		Arm:           loomcli.ArmAt,
-		TentedStep:    loomcli.TentedStep,
 		Verbs:         []string{"run", "step", "status", "pause", "goto"},
 		BootstrapVerb: loomcli.BootstrapVerb,
 	},
 	shedrun.RecipeHardener: {
 		Arm:           loomcli.ArmAt,
-		TentedStep:    loomcli.TentedStep,
 		Verbs:         []string{"run", "step", "status", "pause", "goto"},
 		BootstrapVerb: loomcli.BootstrapVerb,
 	},

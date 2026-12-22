@@ -111,17 +111,6 @@
 // A prime's git dir is the code store's common dir, where no session starts under tenter,
 // so a tented orch could not restart there; the orch's run record keeps it outside through every resume and revival.
 //
-// # Inside a tent
-//
-// Inside a tent (`tenting.Inside`) `status` and `stop` take their reed access through the strand broker.
-// They list the caller's scope and end the orch strand through the broker's end.
-// `stop` records the run interrupted first.
-// A strand that is not live reads as `pane-dead` in `strand_down`.
-// A dead watcher is not restarted there: `status` still answers, with a hint naming `lym beam start` from a host shell.
-// `watch`, `move-account` and `rc-on` reach reed's tmux server and refuse, naming the host shell as the way forward.
-// `refresh`, `distill`, `withdraw`, `rules` and `resume-context` reach no reed server and run as outside a tent.
-// `BeamUp` and `BeamDown` refuse, naming the host shell, since they bring an orch up or down on reed's tmux server.
-//
 // # The orch rules
 //
 // A repository's orch rules are the heddle entry `repo-orch-rules`, aimed at heddle's `orch-prompt` target.

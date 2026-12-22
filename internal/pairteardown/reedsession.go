@@ -63,7 +63,7 @@ func sessionsOfOtherPairs(live, pairSessions []string) []string {
 	return others
 }
 
-// reedEngine builds the reed engine for the present task worktree, and refuses inside a tent, naming the host shell.
+// reedEngine builds the reed engine for the present task worktree.
 func (t *Teardown) reedEngine(task *lymcwd.Location) (*reedengine.Engine, error) {
 	cfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(task), "reed")
 	if err != nil {
@@ -73,7 +73,7 @@ func (t *Teardown) reedEngine(task *lymcwd.Location) (*reedengine.Engine, error)
 	if err != nil {
 		return nil, err
 	}
-	return shuttleengines.InProcessReed(cfg, geom, "a pair's teardown")
+	return reedengine.New(cfg, geom, shuttleengines.EnvScrub()), nil
 }
 
 // endReedSession ends the pair's session:

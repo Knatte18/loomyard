@@ -146,7 +146,7 @@ func testStrandIdentityRecords(t *testing.T) {
 	// recordPaneEngine returns an engine over a fake tmux whose server lists pane %2 and pane %9 in own windows.
 	// Pane %2 is the one the strand's identity record binds, and pane %9 is the one its reed.json names.
 	// The fake drops a pane from every listing once a kill-pane call targeted it.
-	recordPaneEngine := func(t *testing.T, recordMode bool) (*Engine, *fakeTmux) {
+	recordPaneEngine := func(t *testing.T) (*Engine, *fakeTmux) {
 		t.Helper()
 		pe := newTestEngine(t)
 		fake := installFakeTmux(t, pe)
@@ -187,9 +187,6 @@ func testStrandIdentityRecords(t *testing.T) {
 		}
 		writeIdentity(t, pe, StrandIdentity{GUID: "g-rec", Name: "tc:rec", Worktree: pe.geom.AnchorPath,
 			Socket: ServerSocketPath(pe.Socket()), Binding: &PaneBinding{PaneID: "%2", PanePID: recordPanePID}})
-		if recordMode {
-			pe.TakePanesFromRecords()
-		}
 		return pe, fake
 	}
 	killedPanes := func(fake *fakeTmux) []string {
@@ -200,47 +197,18 @@ func testStrandIdentityRecords(t *testing.T) {
 		return panes
 	}
 
-	t.Run("RecordPaneModeKillsOnlyTheRecordsPane", func(t *testing.T) {
-		tests := []struct {
-			name       string
-			recordMode bool
-			end        bool
-			wantKilled []string
-		}{
-			{"RemoveInRecordMode", true, false, []string{"%2"}},
-			{"RemoveByDefault", false, false, []string{"%9"}},
-			{"EndInRecordMode", true, true, []string{"%2"}},
+	t.Run("RemoveKillsThePaneReedJSONNames", func(t *testing.T) {
+		pe, fake := recordPaneEngine(t)
+		if _, err := pe.RemoveStrand("g-rec", false); err != nil {
+			t.Fatalf("RemoveStrand() error = %v", err)
 		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				pe, fake := recordPaneEngine(t, tt.recordMode)
-				var err error
-				if tt.end {
-					err = pe.EndStrandProcess("g-rec")
-				} else {
-					_, err = pe.RemoveStrand("g-rec", false)
-				}
-				if err != nil {
-					t.Fatalf("op error = %v", err)
-				}
-				if got := killedPanes(fake); !reflect.DeepEqual(got, tt.wantKilled) {
-					t.Errorf("kill-pane targets = %v; want %v", got, tt.wantKilled)
-				}
-			})
-		}
-	})
-
-	t.Run("RecordPaneOfAHeldStrandIsEmpty", func(t *testing.T) {
-		pe, _ := recordPaneEngine(t, true)
-		pe.clearIdentityBindingsLocked([]string{"g-rec"})
-		live := []LivePane{{ID: "%2", PID: recordPanePID}, {ID: "%9", PID: namedPanePID}}
-		if got := pe.recordPaneLocked(Strand{GUID: "g-rec", PaneID: "%9"}, live); got != "" {
-			t.Errorf("recordPaneLocked(held strand, reed.json names %%9) = %q; want none", got)
+		if got, want := killedPanes(fake), []string{"%9"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("kill-pane targets = %v; want %v", got, want)
 		}
 	})
 
 	t.Run("ServerPanesBindingsListLivePanesAlone", func(t *testing.T) {
-		pe, fake := recordPaneEngine(t, false)
+		pe, fake := recordPaneEngine(t)
 		fake.answer(serverListVerb,
 			"s\t$0 4321 1787000000 @0 1 0 0 %5 0 100\ns\t$0 4321 1787000000 @0 1 0 0 %6 1 101\n", nil)
 		panes, err := pe.ListServerPanes()

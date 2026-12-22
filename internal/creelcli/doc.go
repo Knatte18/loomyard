@@ -11,13 +11,6 @@
 // A Go caller with no request to send starts the daemon through `StartHubDaemon`.
 // `PeerMail` is the peer service's machine mail over the daemons of this machine's live hubs.
 // It signs as each hub's `<shortname>:PEER` program and calls only a daemon that runs, starting none.
-// A tented verb reaches the strand broker through the dial `BrokerDial` returns.
-// The dial's client claims nothing and starts no daemon.
-// `BrokerClient` returns the same client directly, for its git and sandbox requests.
-// `TentHost` answers the routes a tented verb's writes of the records store's git take to the host.
-// `CommitRecordsOnHost` and `PullRecordsOnHost` send its commit and pull of its own pair's records worktree.
-// `CommitBoardOnHost` and `PullBoardOnHost` send its commit and pull of its hub's board.
-// Each sends the strand broker's git request of the same name.
 // Under go test the spawn starts nothing and returns `ErrDaemonNotSpawnedUnderTest`.
 //
 // `read` prints plain text by default and one JSON envelope line with `--envelope`, for programs.
@@ -42,7 +35,6 @@
 // it is refused with a receiver argument or with `--reply`, and when the resolved orch records no strand.
 // A post from a run goes to the run relay of the run's dobby while the relay tends the run's posts.
 // The orch is the post's fallback, and the answer's `receiver` names the relay.
-// Inside a tent `HubStrands` refuses, naming the host shell, since its listing reads reed's tmux server.
 // Inside a tent `post --parent` reads no reed:
 // it sends the post marked for the parent, and the daemon resolves the receiver from the sender it placed.
 // The daemon's resolver, `daemonParentReceiver`, reads a strand sender's worktree from the hub's strand listing.
@@ -111,13 +103,4 @@
 // The daemon places a tented sender by them.
 // It places an untented strand sender by them too,
 // and a program or EXTERNAL sender it finds in no strand pane, while the hub's tenting is on or cannot be read.
-//
-// The daemon also mounts the strand broker, built over each worktree's reed and shuttle read per call.
-// The broker places a caller by its kernel credentials and its pane's strand identity record, never by a name it sends.
-// A task strand lists the strands of its own slug and starts strands only in its own worktree.
-// It ends or relaunches only strands it started.
-// An orchestrator lists, ends and relaunches the strands of its own worktree and of every worktree it parents.
-// No caller starts a strand in the orchestrator role.
-// The broker also runs a confined strand's typed git operation in its own worktree,
-// so the daemon turns reflog creation off for every git it starts.
 package creelcli

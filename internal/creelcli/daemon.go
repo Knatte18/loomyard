@@ -17,21 +17,15 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/creelengine"
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchroute"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/relayengine"
 	"github.com/Knatte18/loomyard/internal/selfexec"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/shuttleengines"
-	"github.com/Knatte18/loomyard/internal/strandbroker"
 )
 
 // pidLineWriter writes lines to dst, each opened with the creel daemon log's pid prefix of this process.
@@ -88,38 +82,19 @@ func serveDaemon(ctx context.Context, hubPath string) error {
 	if err := hubgeom.MakeCreelSocketDir(geometry.SocketPath); err != nil {
 		return err
 	}
-	// A leftover stage directory holds only a copy of an index a session writes anyway, so a failed sweep stops nothing.
-	if err := fabricengine.SweepHostStageDirs(hubPath); err != nil {
-		logger.Warn("creel: leftover host stage directories could not be removed", "error", err)
-	}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	// git follows a symlink when it appends a reflog, and a confined session can plant one where a new log would go,
-	// so no git the daemon starts creates a reflog; one that exists is still appended to.
-	defer gitexec.StopReflogs()()
 	return creelengine.Run(ctx, daemonOptions(geometry, hubPath, tempRoot))
-}
-
-// wireBroker builds the reed engine and the shuttle runner over it for the worktree at location, with the real outside.
-// The strand broker reads each worktree's configs per call through it.
-func wireBroker(location *lymcwd.Location) (*reedengine.Engine, *shuttleengine.Runner, error) {
-	ops, err := wireShuttle(location, shuttleengines.New, reedengine.Outside{})
-	if err != nil {
-		return nil, nil, err
-	}
-	return ops.reed, ops.runner, nil
 }
 
 // daemonOptions builds the engine options of the daemon of the hub at hubPath.
 // A post a run relay holds falls back to its orch once the relay's tick record would count as stale.
-// The strand broker is filled here, over each worktree's reed and shuttle.
 func daemonOptions(geometry creelengine.Geometry, hubPath, tempRoot string) creelengine.Options {
 	return creelengine.Options{
 		Geometry: geometry,
 		Delivery: NewHubDelivery(hubPath, reedengine.Outside{}),
 		Hubs:     daemonHubs(geometry, tempRoot),
 		Bridge:   newSlackBridge(hubPath),
-		Broker:   strandbroker.New(strandbroker.Deps{HubPath: hubPath, Wire: wireBroker, ParentPID: proc.ParentPID}),
 		Tenting:  newHubTenting(geometry, hubPath),
 		// The daemon runs outside every tent, so its liveness reading is the host's.
 		ParentReceiver: daemonParentReceiver(hubPath, orchroute.Live),

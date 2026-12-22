@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	pathpkg "path"
@@ -19,10 +18,8 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
-	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
@@ -1605,201 +1602,6 @@ func updateRemoteBranch(rec *Mutations, req remoteBranchUpdateRequest) error {
 		return fmt.Errorf("moving the remote task branch %s to %s failed: %w; way forward: re-run this reset once the remote is reachable", req.branch, req.sha, err)
 	}
 	rec.AppendRef(fabriclayout.KindRemoteBranchUpdated, req.remote+"/"+req.branch, req.sha)
-	return nil
-}
-
-// moveOwnRef moves own's branch from own.Tip to target by compare-and-swap, with reason in its reflog.
-// The ref lies in the common git dir that store names.
-// It refuses a ref or a reflog of the branch that is a link.
-// A branch that no longer holds own.Tip is gitrepo.ErrRefMoved, with nothing changed.
-func moveOwnRef(rec *Mutations, store *gitrepo.Repo, own OwnBranch, target, reason string) error {
-	commonDir, err := store.CommonDir()
-	if err != nil {
-		return err
-	}
-	if err := refuseLinkedGitFiles(commonDir, "refs/heads/"+own.Name, "logs/refs/heads/"+own.Name); err != nil {
-		return err
-	}
-	if err := store.UpdateRefFrom(own.Ref, target, own.Tip, reason); err != nil {
-		return err
-	}
-	rec.AppendRef(fabriclayout.KindRepoAdvanced, own.Ref, target)
-	return nil
-}
-
-// resetIndexAndWorktree makes the index of the worktree at worktreePath hold tree.
-// With worktree set, the worktree holds it too.
-// Its guard is confined, that worktree's handle, whose git writes only what the host git policy grants.
-func resetIndexAndWorktree(rec *Mutations, confined *gitrepo.Repo, worktreePath, tree string, worktree bool) error {
-	if err := confined.ReadTreeReset(tree, worktree); err != nil {
-		return err
-	}
-	rec.Append(fabriclayout.KindWorktreeReset, worktreePath, tree)
-	return nil
-}
-
-// removeMergeState removes the merge state files of gitDir, which the host resolved, following no symlink below it.
-func removeMergeState(rec *Mutations, gitDir string) error {
-	for _, name := range mergeStateFiles {
-		if err := removeTentFile(rec, gitDir, name); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// removeTentFile removes the file name, if present, below dir, a directory the host resolved, following no symlink.
-func removeTentFile(rec *Mutations, dir, name string) error {
-	file, err := fsx.OpenBelow(dir, name, os.O_RDONLY, 0)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return fmt.Errorf("remove %s: %w", file.Name(), err)
-	}
-	if err := fsx.RemoveBelow(dir, name); err != nil {
-		return err
-	}
-	rec.Append(fabriclayout.KindPathRemoved, filepath.Join(dir, name), "single")
-	return nil
-}
-
-// WriteTentFile replaces the file name below dir, a directory the host resolved itself, with data.
-// It writes a sibling and renames it over name, so it follows no symlink and a reader never sees a partial file.
-func WriteTentFile(dir, name string, data []byte) error {
-	var random [8]byte
-	if _, err := rand.Read(random[:]); err != nil {
-		return fmt.Errorf("write %s: %w", filepath.Join(dir, name), err)
-	}
-	sibling := name + ".tmp-" + hex.EncodeToString(random[:])
-	file, err := fsx.OpenBelow(dir, sibling, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err != nil {
-		return fmt.Errorf("write %s: %w", filepath.Join(dir, name), err)
-	}
-	_, err = file.Write(data)
-	if err == nil {
-		err = file.Sync()
-	}
-	err = errors.Join(err, file.Close())
-	if err == nil {
-		err = fsx.RenameBelow(dir, sibling, name)
-	}
-	if err != nil {
-		return errors.Join(fmt.Errorf("write %s: %w", filepath.Join(dir, name), err), fsx.RemoveBelow(dir, sibling))
-	}
-	return nil
-}
-
-// writeDetachedHead writes sha as the detached HEAD of gitDir, which the host resolved, following no symlink below it.
-func writeDetachedHead(rec *Mutations, gitDir, sha string) error {
-	if err := WriteTentFile(gitDir, headFileName, []byte(sha+"\n")); err != nil {
-		return err
-	}
-	rec.Append(fabriclayout.KindFileWritten, filepath.Join(gitDir, headFileName), sha)
-	return nil
-}
-
-// replaceIndex writes the index copy at copyPath into lock and renames it over the index of gitDir.
-// The caller created lock as the index.lock of gitDir.
-// The index keeps the copy's modification time.
-func replaceIndex(rec *Mutations, gitDir string, lock *os.File, copyPath string) error {
-	indexCopy, err := fsx.OpenBelow(filepath.Dir(copyPath), filepath.Base(copyPath), os.O_RDONLY, 0)
-	if err != nil {
-		return fmt.Errorf("replace the index of %s: %w", gitDir, err)
-	}
-	defer indexCopy.Close()
-	info, err := indexCopy.Stat()
-	if err != nil {
-		return fmt.Errorf("replace the index of %s: %w", gitDir, err)
-	}
-	if _, err := io.Copy(lock, indexCopy); err != nil {
-		return fmt.Errorf("replace the index of %s: %w", gitDir, err)
-	}
-	if err := fsx.SetModTime(lock, info.ModTime()); err != nil {
-		return fmt.Errorf("replace the index of %s: %w", gitDir, err)
-	}
-	if err := lock.Sync(); err != nil {
-		return fmt.Errorf("replace the index of %s: %w", gitDir, err)
-	}
-	if err := fsx.RenameBelow(gitDir, indexLockFileName, indexFileName); err != nil {
-		return fmt.Errorf("replace the index of %s: %w", gitDir, err)
-	}
-	rec.Append(fabriclayout.KindFileWritten, filepath.Join(gitDir, indexFileName), "")
-	return nil
-}
-
-// removeStageIndex removes the index's name, a link included, from stage directory dir, whose lock its caller holds.
-func removeStageIndex(dir string) error {
-	return fsx.RemoveBelow(dir, indexFileName)
-}
-
-// releaseIndexLock closes and removes lock, the index.lock of gitDir that the caller created and did not rename.
-func releaseIndexLock(gitDir string, lock *os.File) error {
-	return errors.Join(lock.Close(), fsx.RemoveBelow(gitDir, indexLockFileName))
-}
-
-// removeStageDir removes stage directory dir and its lock; the caller holds that lock, or made dir and failed to take it.
-func removeStageDir(rec *Mutations, dir string) error {
-	_, statErr := os.Lstat(dir)
-	if err := os.RemoveAll(dir); err != nil {
-		return fmt.Errorf("remove %s: %w", dir, err)
-	}
-	if statErr == nil {
-		rec.Append(fabriclayout.KindPathRemoved, dir, "recursive")
-	}
-	if err := os.Remove(dir + hostStageLockSuffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("remove the lock of %s: %w", dir, err)
-	}
-	return nil
-}
-
-// SweepHostStageDirs removes the stage directories of the hub at hubPath that no live host git run holds.
-func SweepHostStageDirs(hubPath string) error {
-	root, err := hostStageRoot(hubPath)
-	if err != nil {
-		return err
-	}
-	entries, err := os.ReadDir(root)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("sweep %s: %w", root, err)
-	}
-	var failures []error
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		dir := filepath.Join(root, entry.Name())
-		stageLock, free, err := lock.TryAcquireWriteLock(dir + hostStageLockSuffix)
-		if err != nil {
-			failures = append(failures, err)
-			continue
-		}
-		if !free {
-			continue
-		}
-		failures = append(failures, removeStageDir(nil, dir), stageLock.Release())
-	}
-	return errors.Join(failures...)
-}
-
-// pushOwnBranchLeased moves origin's branch of own to target, leased on leaseSHA, from the common git dir store names.
-// The caller holds the repository's push round lock and remote-refs lock.
-// A lease that no longer holds returns a *leaseLostError.
-func pushOwnBranchLeased(rec *Mutations, store *gitrepo.Repo, own OwnBranch, target, leaseSHA string) error {
-	err := store.UpdateRemoteBranchLeasedUnderHeldLocks(originRemoteName, own.Name, target, leaseSHA, gitrepo.RefNamespace{})
-	switch {
-	case errors.Is(err, gitrepo.ErrLeaseRejected):
-		return &leaseLostError{message: fmt.Sprintf("the remote task branch %s moved while this reset ran, so it may now hold commits this checkout lacks; %s", own.Name, fabriccore.RemoteDivergenceWayForward(originRemoteName, own.Name))}
-	case err != nil:
-		return fmt.Errorf("moving the remote task branch %s to %s failed: %w; way forward: re-run this reset once the remote is reachable", own.Name, target, err)
-	}
-	rec.AppendRef(fabriclayout.KindRemoteBranchUpdated, originRemoteName+"/"+own.Name, target)
 	return nil
 }
 

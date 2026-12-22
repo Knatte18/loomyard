@@ -79,7 +79,7 @@ var runCountPattern = regexp.MustCompile(`\b(\d+)\s+runs?\b`)
 // A part that can be cut into at most four chained darn parts runs as darns.
 var arrasReasonPattern = regexp.MustCompile(`\bnot four darns:\s*\S`)
 
-// boundaryPattern matches the trust or process boundary a cost_line names, such as `crosses the broker boundary`.
+// boundaryPattern matches the trust or process boundary a cost_line names, such as `crosses the farm boundary`.
 var boundaryPattern = regexp.MustCompile(`\bcrosses the \S[^;.]*? boundary\b`)
 
 // The board entry kinds the checks count as work another proposal could collide with.
@@ -673,7 +673,7 @@ func (c *checker) sketchProfiles() []Finding {
 		case part.Profile == sketch:
 		case arras && part.Profile == boundary:
 			if !boundaryPattern.MatchString(part.CostLine) {
-				findings = append(findings, Finding{Check: CheckProfileBoundaryUnnamed, Part: part.Slug, Detail: fmt.Sprintf("the arras part takes the %s profile, and its cost_line names no trust or process boundary its change crosses; way forward: name it in the cost_line as \"crosses the <name> boundary\", such as the tenting, broker, release or farm boundary, or set the part's profile to %s, then run lym loom raddle-propose again", boundary, sketch)})
+				findings = append(findings, Finding{Check: CheckProfileBoundaryUnnamed, Part: part.Slug, Detail: fmt.Sprintf("the arras part takes the %s profile, and its cost_line names no trust or process boundary its change crosses; way forward: name it in the cost_line as \"crosses the <name> boundary\", such as the tenting, release or farm boundary, or set the part's profile to %s, then run lym loom raddle-propose again", boundary, sketch)})
 			}
 		case arras:
 			findings = append(findings, Finding{Check: CheckProfileNotAllowed, Part: part.Slug, Detail: fmt.Sprintf("profile %q is neither %s nor %s; a part filed from a Sketch takes %s, since the Sketch's Discussion already reviewed its design, and an arras part takes %s only when its change crosses a trust or process boundary; way forward: set the part's profile to %s, then run lym loom raddle-propose again", part.Profile, sketch, boundary, sketch, boundary, sketch)})

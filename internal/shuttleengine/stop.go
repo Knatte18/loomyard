@@ -66,9 +66,6 @@ func (run *Run) updateState(change func(rs *RunState)) error {
 // A Wait on this handle that sees the strand go finalizes with the stop mark,
 // so it records stopped unless the run's files show it done.
 func (run *Run) Stop() error {
-	if run.brokered != nil {
-		return run.runner.stopBrokeredStrand(run.state.StrandGUID)
-	}
 	run.recordMu.Lock()
 	previousState, previousMark := run.state, run.stopMarked
 	err := updateRunState(run.runDir, func(rs RunState, found bool) (RunState, error) {
@@ -186,9 +183,6 @@ func (r *Runner) StopStrand(guid string) error {
 	if r.toldErr != nil {
 		return r.toldErr
 	}
-	if r.broker != nil {
-		return r.stopBrokeredStrand(guid)
-	}
 	_, runDir, err := FindRun(r.cfg, r.anchorPath, guid)
 	if err != nil {
 		err = removeStrandIfPresent(r.reed, guid)
@@ -202,17 +196,14 @@ func (r *Runner) StopStrand(guid string) error {
 // A record still reading running whose output files all exist reads done,
 // and its session is reported once to the session-end hook.
 // Any other record, and a guid with none, is stopped as an unfinished run.
-// A brokered runner only stops the strand.
 func (r *Runner) StopFinishedStrand(guid string) error {
 	if r.toldErr != nil {
 		return r.toldErr
 	}
-	if r.broker == nil {
-		// A guid whose run is not found has no record to finish.
-		if _, runDir, err := FindRun(r.cfg, r.anchorPath, guid); err == nil {
-			if err := r.recordFinish(runDir, guid); err != nil {
-				return err
-			}
+	// A guid whose run is not found has no record to finish.
+	if _, runDir, err := FindRun(r.cfg, r.anchorPath, guid); err == nil {
+		if err := r.recordFinish(runDir, guid); err != nil {
+			return err
 		}
 	}
 	return r.StopStrand(guid)
@@ -265,14 +256,10 @@ func (r *Runner) RecordInterruptedStop(guid string) error {
 // stopRecorded writes the stop into the record at runDir, then removes the strand guid names.
 // It removes the strand only when it is removable: live, held for a relaunch, or an own-window strand with a dead pane.
 // A failed read or write of the record returns its error with the strand untouched.
-// A brokered runner ends the strand through its broker, when the broker lists it.
-// Otherwise, once the strand is gone, each shared account link a tented session changed is put back.
+// Once the strand is gone, each shared account link a tented session changed is put back.
 func (r *Runner) stopRecorded(runDir, guid string, interrupted bool) error {
 	if err := r.recordStop(runDir, guid, interrupted); err != nil {
 		return err
-	}
-	if r.broker != nil {
-		return IgnoreStrandNotListed(r.stopBrokeredStrand(guid))
 	}
 	err := removeStrandIfPresent(r.reed, guid)
 	r.repairRecordedLinks(runDir)

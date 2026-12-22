@@ -324,30 +324,6 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 			},
 		},
 		{
-			name: "ATentingSwitchTurnedToShimWithNoHostGitPolicyKeepsTheSessionRunningAndNoticesItOnce", timeout: 2 * time.Minute,
-			events: "START\nSTOP:held\n",
-			setup: func(h *waitRelaunchHarness) {
-				h.reed.Screen = "IDLE"
-				h.run.state.Tented = true
-				h.fx.Runner.cfg.Tenting = TentingSwitchShim
-				h.fx.Runner.cfg.BoltDir = boltWithNoHostGitPolicy(h.t, "grants: {}\n")
-				h.fx.Runner.tenter.find = func() string { return "/opt/bin/lym" }
-				linkedCheckout(h.t, h.fx.Worktree)
-			},
-			check: func(t *testing.T, h *waitRelaunchHarness) {
-				if h.err != nil || h.result.Outcome != OutcomeTimeout {
-					t.Errorf("Wait() = outcome %q, error %v; want the run left waiting until it timed out", h.result.Outcome, h.err)
-				}
-				if got := callsOf(h.reed.CallLog, "EndStrandProcess") + callsOf(h.reed.CallLog, "RelaunchStrand"); got != 0 {
-					t.Errorf("reed calls = %v; want the session neither ended nor relaunched", h.reed.CallLog)
-				}
-				refusals := slices.DeleteFunc(slices.Clone(h.notices), func(notice string) bool { return !strings.HasPrefix(notice, "[tenter]") })
-				if len(refusals) != 1 || !strings.Contains(refusals[0], "lym tenter approve") {
-					t.Errorf("tenter notices = %q; want one naming lym tenter approve", refusals)
-				}
-			},
-		},
-		{
 			name: "AFailedLoginOfASessionInsideTenterRenewsTheLoginAndResumesTheSession", finishes: true,
 			events: "START\nAUTHERR:authentication_failed\n",
 			setup:  func(h *waitRelaunchHarness) { h.run.state.Tented = true },

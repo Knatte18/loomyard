@@ -51,7 +51,7 @@ A part holds:
 - `recipe` — `arras` or `darn`.
   A part is filed with its decision record, so a part that needs a plan names `arras`, which builds from that record, and never `tapestry`.
 - `profile` — a profile of `profiles.yaml` that holds a block for that recipe: `light`, since the Sketch's Discussion already reviewed the design.
-  An `arras` part whose change crosses a trust or process boundary, such as tenting, the broker, release or the farm, takes `solid` instead,
+  An `arras` part whose change crosses a trust or process boundary, such as tenting, release or the farm, takes `solid` instead,
   and its `cost_line` names the boundary as `crosses the <name> boundary`.
 - `decisions` — the Sketch decision ids the part builds, such as `D3`.
 - `packages` — a list of `{path, size}`, `size` the rough number of changed lines.

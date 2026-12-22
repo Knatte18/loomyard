@@ -148,7 +148,7 @@ func TestCheck(t *testing.T) {
 		{"DarnPartTakingTheBoundaryProfile", func(p *Proposal, _ *BoardContext) {
 			p.Parts[0].Recipe = RecipeDarn
 			p.Parts[0].Profile = "solid"
-			p.Parts[0].CostLine = "10 changed lines; crosses the broker boundary"
+			p.Parts[0].CostLine = "10 changed lines; crosses the farm boundary"
 		}, []string{CheckProfileNotAllowed}},
 		{"ArrasPartTakingTheBoundaryProfileAcrossANamedBoundaryPasses", func(p *Proposal, _ *BoardContext) {
 			p.Parts[0].Profile = "solid"

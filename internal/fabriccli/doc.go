@@ -7,8 +7,6 @@
 //
 // `InstallRequiredSeams` installs the run-records paths, the run locks and the status codec the engine requires.
 // The lym binary calls it at start, and a test binary through the hub fixture builder.
-// `InstallHostMergeRunner` installs how a tented merge step runs on the host, which the lym binary passes in.
-// The runner reaches the host through modules above fabric, so it lives outside this package.
 //
 // # Clone
 //
@@ -203,12 +201,9 @@
 //
 // A tented session does not write its worktree's code store.
 // In a repository of that store, a verb is refused before any git call, for every role, naming the host shell.
-// The exceptions are the readers, `commit` and the merge task's steps.
+// The exceptions are the readers and `commit`.
 // The readers are `list`, `pairs`, `status`, `diff` and `shortname` with no argument.
 // `prune` without `--apply` is one too, and so is `cleanup` without `--apply` or `--remote`.
-// `merge-in`, `merge-stage`, `merge --continue` and `merge --abort` run on the host through the strand broker.
-// Each prints the envelope it prints in process, with an empty mutation record.
-// A tented `merge-in` merges the task's parent branch, and a tented `merge --continue` takes no `-m`.
 // In any other repository, such as a sandbox hub, every verb runs as outside a tent.
 //
 // # Tests

@@ -56,8 +56,6 @@ func (r *Runner) SetStepTie(tie StepTie) {
 // So a step stop ends the window of a run whose own-window agent died.
 // A run of the step whose strand is dead but not removable has its record stopped.
 // No strand is removed, since no process waits on it.
-// A brokered runner instead asks its broker to end every strand it lists for a stopped run.
-// Its listing tells nothing of a dead pane.
 // A run whose record carries a relaunching mark, within its bound or past it, is stopped whatever its pane state.
 // Its session holder is not looked up, since the relaunch ended the session's process on purpose.
 // A run whose strand reed does not track, or tracks with no pane bound, may have a live agent.

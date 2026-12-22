@@ -333,13 +333,13 @@ func TestLoadConfig_TentingOnlyFromTheHubDefault(t *testing.T) {
 		wantErrText []string
 	}{
 		{name: "the default layer turns it on", defaultBody: "tenting: true\n", worktreeBody: "# none\n", wantTenting: shuttleengine.TentingSwitchOn},
-		{name: "the default layer sets the shim alone", defaultBody: "tenting: shim\n", worktreeBody: "# none\n", wantTenting: shuttleengine.TentingSwitchShim},
+		{name: "a retired value reads as off", defaultBody: "tenting: shim\n", worktreeBody: "# none\n", wantTenting: shuttleengine.TentingSwitchOff},
 		{name: "another spelling of true turns it on", defaultBody: "tenting: on\n", worktreeBody: "# none\n", wantTenting: shuttleengine.TentingSwitchOn},
 		{
-			name:         "a value other than a boolean or shim is refused",
+			name:         "a value other than a boolean is refused",
 			defaultBody:  "tenting: tent\n",
 			worktreeBody: "# none\n",
-			wantErrText:  []string{`shuttle.tenting must be true, false or shim, got "tent"`, "--set tenting=<value>"},
+			wantErrText:  []string{`shuttle.tenting must be true or false, got "tent"`, "--set tenting=<value>"},
 		},
 		{name: "a worktree file turning it off is refused", defaultBody: "tenting: true\n", worktreeBody: "tenting: false\n", wantErr: true},
 		{name: "a local file turning it on is refused", defaultBody: "# none\n", worktreeBody: "# none\n", localBody: "tenting: true\n", wantErr: true},

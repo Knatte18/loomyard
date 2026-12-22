@@ -16,7 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/cliwire"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 )
@@ -156,12 +155,6 @@ the config default.`,
 			// Checking --profile first would write a second envelope.
 			// That envelope would name a missing flag, but the real failure was the refusal above it.
 			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
-
-			// A profile file is read by the caller, so no broker request carries a run of it.
-			if tenting.Inside() {
-				clihelp.SetExit(cmd.Context(), output.Err(out, shuttleengine.NoBrokerRequest("lym burler run reads a profile file its caller names").Error()))
 				return nil
 			}
 

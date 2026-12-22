@@ -4,17 +4,11 @@
 package claudeengine
 
 import (
-	"os"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// forEachTranscriptLine walks the transcript at path as the audit does, over the plain file.
-func forEachTranscriptLine(path string, visit func(transcriptLine)) error {
-	return forEachTranscriptLineThrough(os.Open, path, visit)
-}
 
 // TestForEachTranscriptLine_EdgeCases pins the two shapes a naive streaming port silently breaks.
 //

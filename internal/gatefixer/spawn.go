@@ -57,12 +57,11 @@ var _ FinishedStopper = (*shuttleengine.Runner)(nil)
 
 // StopEnded stops the strand guid names of a run nothing waits on any more.
 // A stopper with the FinishedStopper capability records that run done when its output files all exist.
-// A strand no longer listed is stopped already.
 func StopEnded(stopper Stopper, guid string) error {
 	if finished, ok := stopper.(FinishedStopper); ok {
-		return shuttleengine.IgnoreStrandNotListed(finished.StopFinishedStrand(guid))
+		return finished.StopFinishedStrand(guid)
 	}
-	return shuttleengine.IgnoreStrandNotListed(stopper.StopStrand(guid))
+	return stopper.StopStrand(guid)
 }
 
 // Engines is the engine lookup a fixer's recorded engine name is resolved through.
@@ -186,7 +185,7 @@ func SpawnOrAttach(deps Deps, store Store, spec Spec) (*Record, bool, error) {
 // abandon stops the strand a failed spawn left live.
 // It returns cause joined with the stop's own error, wrapped as transient.
 func abandon(deps Deps, guid string, cause error) error {
-	return markTransient(errors.Join(cause, shuttleengine.IgnoreStrandNotListed(deps.Stopper.StopStrand(guid))))
+	return markTransient(errors.Join(cause, deps.Stopper.StopStrand(guid)))
 }
 
 // markTransient marks err as an agent start failure a single re-run may clear.

@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -45,7 +44,6 @@ func resetDepsFor(loc *lymcwd.Location) (weaverengine.ResetDeps, error) {
 		ReedGeometry:  reedGeom,
 		ShuttleConfig: shuttleCfg,
 		Dirs:          fabricengine.ConfigDirs(loc),
-		Broker:        creelcli.BrokerDial(loc),
 	})
 	if err != nil {
 		return weaverengine.ResetDeps{}, err

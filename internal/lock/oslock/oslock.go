@@ -22,10 +22,7 @@ const boundedWaitRetryDelay = 10 * time.Millisecond
 // Lock is a held file-based advisory lock, exclusive or shared.
 // Being an OS file lock, it coordinates across processes, since each lym command runs as one short-lived process.
 type Lock struct {
-	// fl holds a lock taken by path; it is nil for a lock taken on an open file.
 	fl *flock.Flock
-	// release gives up a lock taken on an open file, and is nil otherwise.
-	release func() error
 }
 
 // AcquireWrite acquires an exclusive lock on the file at lockPath, blocking until available.
@@ -94,11 +91,7 @@ func TryAcquireRead(lockPath string) (*Lock, bool, error) {
 
 // Release gives up the lock, so that another holder can acquire it.
 func (l *Lock) Release() error {
-	release := l.release
-	if release == nil {
-		release = l.fl.Unlock
-	}
-	if err := release(); err != nil {
+	if err := l.fl.Unlock(); err != nil {
 		return fmt.Errorf("release lock: %w", err)
 	}
 	return nil

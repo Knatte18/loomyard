@@ -67,7 +67,6 @@ import (
 )
 
 // taskReed builds the in-process reed engine of the task worktree at taskLocation, and answers its geometry with it.
-// Inside a tent it refuses, naming the host shell, since batten's arm reaches reed's tmux server.
 func taskReed(taskLocation *lymcwd.Location) (*reedengine.Engine, reedengine.Geometry, error) {
 	reedCfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(taskLocation), "reed")
 	if err != nil {
@@ -77,8 +76,7 @@ func taskReed(taskLocation *lymcwd.Location) (*reedengine.Engine, reedengine.Geo
 	if err != nil {
 		return nil, reedengine.Geometry{}, err
 	}
-	reed, err := shuttleengines.InProcessReed(reedCfg, reedGeom, "batten's arm")
-	return reed, reedGeom, err
+	return reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub()), reedGeom, nil
 }
 
 // spawnPairPush launches the detached push of a task pair.

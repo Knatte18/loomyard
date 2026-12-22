@@ -9,7 +9,6 @@
 // The policy lets a start write that cache.
 // It sets in the start the variables of the hub's language that place build and package caches there.
 // It refuses a policy that does not declare that cache, and a link in it, until the operator acts.
-// It writes the directory whose `git` script stands in for git in the agent's session.
 // It checks a start before it is made, so a refusal or a missing layer is known before the session starts.
 // It asks the kernel whether it offers the Landlock ABI tenter needs to enforce file grants at all.
 // The check also probes, from inside tenter, which of the paths it is given the started program can write or read.
@@ -27,8 +26,6 @@
 // An operator copies that grants file into a hub's `_tenter/`.
 // A test holds it to tenter's lym-agent test data at the tenter version go.mod requires.
 // tenter's escape tests then prove the policy lym ships.
-// Its hostgitpolicy directory holds lym's policy for a git it runs outside every session on a worktree a session writes.
-// A host git Confinement reads that policy's env.keep, so a process inside its start can pass on only what a start would.
 package tenting
 
 import (
@@ -107,8 +104,6 @@ const (
 	PlaceholderLymBinDir = "lym_bin_dir"
 	// PlaceholderTenterBinDir is the directory of the binary that runs tenter, which is the lym binary.
 	PlaceholderTenterBinDir = "tenter_bin_dir"
-	// PlaceholderGitShimDir is the directory holding the `git` script that runs the lym binary of the agent's start.
-	PlaceholderGitShimDir = "git_shim_dir"
 	// PlaceholderLymTemp is lym's per-user temp root, which holds every lym process's run directory.
 	PlaceholderLymTemp = "lym_temp"
 	// PlaceholderCreelDir is creel's socket root under the temp root, which holds one directory per hub.
@@ -185,21 +180,12 @@ type Confinement struct {
 	// Env holds the variables the program inside the confinement gets, by name, whatever tenter's policy passes on;
 	// an empty value removes its variable.
 	Env map[string]string
-	// PathPrefix is a directory the program inside a line's confinement gets first on PATH.
-	// It goes ahead of OuterPath, or ahead of the PATH of the line's shell when OuterPath is empty.
-	// Argv ignores it, since an argument list has no shell whose PATH it would go ahead of.
-	PathPrefix string
-	// OuterPath is a literal PATH that replaces the PATH of the line's shell after PathPrefix.
-	// A line reads it only beside a PathPrefix, and Argv ignores it.
-	OuterPath string
 	// GitCheck reports that the policy holds a `git_check` section.
 	// tenter then runs the program in a child cgroup of its own cgroup, which it freezes and kills,
 	// so the start needs a cgroup it may make children in.
 	GitCheck bool
 	// checkLimit bounds a check start and the wait for the probe's lock; zero takes checkTimeout.
 	checkLimit time.Duration
-	// envKeep is the policy's env.keep, read for a host git child alone.
-	envKeep []string
 }
 
 // Inside reports whether this process runs inside a tent an agent session was started in.
@@ -313,7 +299,6 @@ func PolicyFingerprint(configDir string) (string, error) {
 // The agent cache placeholder takes the hub's own directory under the cache root in the user's home directory.
 // home answers that home directory, and a nil home takes the process's own.
 // The cache directory is created when absent, and so is each directory in it that a tent setting names.
-// The git shim placeholder takes the shim directory of the binary at tenterPath, whose `git` script is written first.
 // The account placeholders take the config directory and the real login file account answers.
 // account is called only when the policy declares either; a nil account names none.
 // A policy that declares the account's config directory and not its login file is older than the shipped one:
@@ -412,13 +397,6 @@ func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot string, account fun
 			values[PlaceholderAccountDir] = resolved.ConfigDir
 		}
 		values[PlaceholderLoginFile] = resolved.LoginFile
-	}
-	if declared[PlaceholderGitShimDir] {
-		dir, err := EnsureGitShimDir(tenterPath)
-		if err != nil {
-			return Confinement{}, err
-		}
-		values[PlaceholderGitShimDir] = dir
 	}
 	gitDirs := []struct {
 		placeholder, checkout string
@@ -718,11 +696,6 @@ func (c Confinement) Check(dir string, guarded, readGuarded []string) (Check, er
 func (c Confinement) CheckLine(dir, line string) (Check, error) {
 	report, _, err := c.runCheck(dir, innerShell, []string{innerFlag, line})
 	return report, err
-}
-
-// StartLimit answers the bound of a start under c that a caller waits on.
-func (c Confinement) StartLimit() time.Duration {
-	return c.timeLimit()
 }
 
 // timeLimit answers the bound of a check start under c and of its wait for the probe's lock.

@@ -82,8 +82,8 @@ served as plain files with no Node build step.
 - Autonomy: a switch in the top row between `halts` and `full`, the root orch's `beam.autonomy`.
   A click writes the level as reed's status-bar buttons do, then redraws the switch from the setting.
   A beam's own level is set in the beam list.
-- Tenting: a switch in the top row with four states.
-  `on`, `shim` and `off` each set the hub's tenting with one click,
+- Tenting: a switch in the top row with three states.
+  `on` and `off` each set the hub's tenting with one click,
   which posts the change and redraws the switch from the setting.
   `n/a` shows where the kernel cannot enforce tenting, as on a machine without Landlock:
   the switch is greyed, does nothing, and its tooltip names the reason.

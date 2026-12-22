@@ -95,7 +95,7 @@ func (e *Engine) launchStrandLocked(st *ReedState, s *Strand, launchCmd string) 
 		return fmt.Errorf("reconcile: %w", err)
 	}
 
-	previousPaneID := e.killablePaneLocked(*s)
+	previousPaneID := s.PaneID
 	paneID, err := e.createOwnWindowPaneLocked(st, s)
 	if err != nil {
 		return err

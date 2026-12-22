@@ -63,14 +63,13 @@ const (
 )
 
 // The words of the tenting state line the tenting switch reads.
-// TentingButtonOn, TentingButtonShim and TentingButtonOff are each the word that lights its button,
+// TentingButtonOn and TentingButtonOff are each the word that lights its button,
 // and the name of its button's user range.
 // TentingNotApplicableWord draws a plain unlit n/a and no range.
 // A state line with none of them draws no tenting switch.
 // The state line is what the hub's watchdog pushes into @lym_tenting_state.
 const (
 	TentingButtonOn          = "tenting-on"
-	TentingButtonShim        = "tenting-shim"
 	TentingButtonOff         = "tenting-off"
 	TentingNotApplicableWord = "tenting-n/a"
 )
@@ -306,26 +305,24 @@ const (
 
 	// Each tenting word's condition is true while the state line holds that word.
 	tentingOnCondition            = "#{m:*" + TentingButtonOn + "*," + tentingState + "}"
-	tentingShimCondition          = "#{m:*" + TentingButtonShim + "*," + tentingState + "}"
 	tentingOffCondition           = "#{m:*" + TentingButtonOff + "*," + tentingState + "}"
 	tentingNotApplicableCondition = "#{m:*" + TentingNotApplicableWord + "*," + tentingState + "}"
 
 	// tentingSwitchShownCondition is true while the state line holds any button word: tenting can be on here.
-	tentingSwitchShownCondition = "#{||:" + tentingOnCondition + ",#{||:" + tentingShimCondition + "," + tentingOffCondition + "}}"
+	tentingSwitchShownCondition = "#{||:" + tentingOnCondition + "," + tentingOffCondition + "}"
 
-	// tentingOnButtonFormat, tentingShimButtonFormat and tentingOffButtonFormat are the tenting buttons:
+	// tentingOnButtonFormat and tentingOffButtonFormat are the tenting buttons:
 	// each a user range named by its word and labelled with its state.
-	// Only the button of the current state is lit: on green, shim yellow and off white.
-	tentingOnButtonFormat   = "#[range=user|" + TentingButtonOn + " #{?" + tentingOnCondition + ",bg=green fg=black bold," + unlitButtonStyle + "}] on #[norange list=on default] "
-	tentingShimButtonFormat = "#[range=user|" + TentingButtonShim + " #{?" + tentingShimCondition + ",bg=yellow fg=black bold," + unlitButtonStyle + "}] shim #[norange list=on default] "
-	tentingOffButtonFormat  = "#[range=user|" + TentingButtonOff + " #{?" + tentingOffCondition + ",bg=white fg=black bold," + unlitButtonStyle + "}] off #[norange list=on default] "
+	// Only the button of the current state is lit: on green and off white.
+	tentingOnButtonFormat  = "#[range=user|" + TentingButtonOn + " #{?" + tentingOnCondition + ",bg=green fg=black bold," + unlitButtonStyle + "}] on #[norange list=on default] "
+	tentingOffButtonFormat = "#[range=user|" + TentingButtonOff + " #{?" + tentingOffCondition + ",bg=white fg=black bold," + unlitButtonStyle + "}] off #[norange list=on default] "
 
 	// tentingFormat is the tenting switch, after the plain label tenting.
-	// While tentingSwitchShownCondition holds it is the on, shim and off buttons.
+	// While tentingSwitchShownCondition holds it is the on and off buttons.
 	// While the state line holds TentingNotApplicableWord it is a plain unlit n/a with no range.
 	// A click on it then dispatches nothing.
 	// It draws nothing while the state line is unset or empty.
-	tentingFormat = "#{?" + tentingSwitchShownCondition + ",tenting " + tentingOnButtonFormat + tentingShimButtonFormat + tentingOffButtonFormat + ",#{?" + tentingNotApplicableCondition + ",tenting n/a ,}}"
+	tentingFormat = "#{?" + tentingSwitchShownCondition + ",tenting " + tentingOnButtonFormat + tentingOffButtonFormat + ",#{?" + tentingNotApplicableCondition + ",tenting n/a ,}}"
 
 	// statusFormatToggles is status-format[2].
 	// It holds the follow button, the slack toggle, the RC button and the away toggle.

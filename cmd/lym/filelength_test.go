@@ -26,7 +26,7 @@ var fileLengthRoots = scankit.SourceRoots()
 // and the entry goes once the file is at or under the cap, or the file is gone.
 var fileLengthRatchet = map[string]int{
 	"internal/battencli/arm.go":               1105,
-	"internal/battencli/wire.go":              1689,
+	"internal/battencli/wire.go":              1687,
 	"internal/battenshed/innerrun.go":         1222,
 	"internal/beamcli/dobbydeps.go":           1123,
 	"internal/boardcli/cli.go":                1442,
@@ -34,8 +34,8 @@ var fileLengthRatchet = map[string]int{
 	"internal/boardengine/store.go":           1148,
 	"internal/creelengine/verbs.go":           1337,
 	"internal/driftengine/verify.go":          1314,
-	"internal/fabricengine/destroy.go":        2822,
-	"internal/fabricengine/pushclassified.go": 1041,
+	"internal/fabricengine/destroy.go":        2624,
+	"internal/fabricengine/pushclassified.go": 1038,
 	"internal/landingshed/finalize.go":        1313,
 	"internal/loomcli/checklist.go":           1032,
 	"internal/loomcli/decision.go":            1953,
@@ -47,9 +47,9 @@ var fileLengthRatchet = map[string]int{
 	"internal/reedengine/lifecycle.go":        1063,
 	"internal/shedadapters/bouncer.go":        2208,
 	"internal/sheddriver/drive.go":            1035,
-	"internal/shuttleengine/run.go":           1852,
+	"internal/shuttleengine/run.go":           1842,
 	"internal/shuttleengine/send.go":          1037,
-	"internal/shuttleengine/wait.go":          2127,
+	"internal/shuttleengine/wait.go":          2124,
 	"internal/websterengine/recoverbatch.go":  1036,
 	"internal/websterengine/runlevel.go":      1445,
 }

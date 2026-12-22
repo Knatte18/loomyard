@@ -69,7 +69,6 @@ Narrow and per-command, covering:
 `<module>cli` imports `<module>engine`; an engine never imports cli or cobra.
 Deviations:
 - `stencilcli` uses `internal/stencilstore`.
-- `gitshimcli` uses `internal/gitshim`.
 - `quarrycli` uses `internal/planglyph`, `internal/linemove`, `lymnet/lymrelease`, `internal/lymtemp` and `internal/buildvcs`.
 - `battencli` uses `internal/battenshed` and `internal/battenrecipe`, with no engine package of its own.
 - `shedcli` uses `internal/shedverbs`, `internal/loomcli` and `internal/battencli`, with no engine package of its own.

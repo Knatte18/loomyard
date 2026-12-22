@@ -12,7 +12,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/tenting"
-	"github.com/Knatte18/loomyard/internal/testkit/hostrunkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -66,9 +65,7 @@ func TestRunner_TentingChanged(t *testing.T) {
 				t.Fatalf("LoadConfig() error = %v", err)
 			}
 			fx := newFixture(t, &fakeReed{}, &fakeEngine{}, withConfig(cfg), withTenter(tt.tenter), withTenterCheck(tenting.Check{}, tt.checkErr), withStrand("strand-1"))
-			// With a linked worktree, a check start into tenter in a hub needs the hub's host git policy.
 			linkedCheckout(t, fx.Worktree)
-			hostrunkit.InstallHostGitPolicy(t, hubOfBolt(board))
 			if err := os.WriteFile(defaultFile, []byte(tt.defaultNow), 0o644); err != nil {
 				t.Fatalf("rewrite the default layer: %v", err)
 			}

@@ -26,7 +26,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/state"
-	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 const (
@@ -113,7 +112,7 @@ func handsOff(request detachRequest, cfg gateslot.Config, slug string) (string, 
 // It is built over one worktree's geometry.
 type strandRig struct {
 	runner     *shuttleengine.Runner
-	reed       shuttleengines.Reed
+	reed       *reedengine.Engine
 	engines    shuttleengine.EngineSet
 	shuttleCfg shuttleengine.Config
 	anchorRoot string
@@ -144,7 +143,6 @@ func newStrandRig(location *lymcwd.Location) (strandRig, error) {
 		ShuttleConfig: shuttleCfg,
 		Dirs:          dirs,
 		Worktree:      hubgeom.EngineWorktree(location),
-		Broker:        creelcli.BrokerDial(location),
 	})
 	if err != nil {
 		return strandRig{}, err
@@ -206,11 +204,6 @@ func newCardFixer(request detachRequest) (cardFixerKit, bool, error) {
 	if err != nil {
 		return cardFixerKit{}, false, err
 	}
-	owner := slug
-	if tenting.Inside() {
-		// The broker registers the host runner under the run's slug, and its listing carries no pane pid to register.
-		owner = ""
-	}
 	fixer := gatefixer.NewStrandFixer(gatefixer.Deps{
 		Starter:    rig.runner,
 		Stopper:    rig.runner,
@@ -219,7 +212,7 @@ func newCardFixer(request detachRequest) (cardFixerKit, bool, error) {
 		ShuttleCfg: rig.shuttleCfg,
 		AnchorRoot: rig.anchorRoot,
 		Clock:      wallClock{},
-		Register:   gatefixer.Registrar(rig.reed, fabriclayout.RunProcDir(location.HubPath), owner, gatefixer.RoleGateFixer),
+		Register:   gatefixer.Registrar(rig.reed, fabriclayout.RunProcDir(location.HubPath), slug, gatefixer.RoleGateFixer),
 	})
 	model := shuttleengine.NewModelChoice(resolved)
 	return cardFixerKit{

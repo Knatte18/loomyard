@@ -297,8 +297,6 @@
 // So are the rules of what proves a destructive action's target is the verb's.
 // One answers for a path and one for a branch, each refusing a target that no proof covers.
 //
-// So are the rules of which host git operations run and where a records write goes.
-//
 // So are the rules of which local commits are rescued before a branch moves, and of which config files changed.
 //
 // So are the rules of what a removal leaves behind, of when a pair is complete and of which code worktrees are skipped.

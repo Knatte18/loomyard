@@ -289,6 +289,10 @@ func TestSandboxedRoleGuard(t *testing.T) {
 			{orch, code, []string{"push"}},
 			{orch, code, []string{"sync"}},
 			{orch, code, []string{"merge", "branch"}},
+			{darn, code, []string{"merge-in", "main"}},
+			{darn, code, []string{"merge-stage", "path"}},
+			{darn, code, []string{"merge", "--continue"}},
+			{darn, code, []string{"merge", "--abort"}},
 		}
 		for _, tt := range refused {
 			t.Setenv(agentname.StrandNameEnv, tt.strand)

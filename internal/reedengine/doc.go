@@ -107,14 +107,6 @@
 // Resume, the add's `--if-absent` branch and the dead-name reclaim first restore a binding into reed.json.
 // They restore the binding of each strand of this worktree whose record binds a live pane.
 // So a strand a record binds live is never relaunched over its own pane whatever reed.json says.
-// An engine set by TakePanesFromRecords is in record-pane mode.
-// Every pane it kills is the binding of the strand's own record.
-// That holds in a remove, a replace, a name reclaim and EndStrandProcess.
-// So is every previous pane a launch replaces.
-// That pane counts once it is live with the bound pid, and the PaneID of reed.json decides none of them.
-// A PaneID that differs is logged and refuses nothing.
-// ReplayStrand relaunches one held or unbound strand alone with its stored line through the revival rewrite.
-// It refuses a strand whose record binds a live pane, and its replaced pane is empty.
 // ServerPanes.Bindings lists the live panes of a server listing with their pids, which place a caller by its pane.
 //
 // Strand liveness (StrandStatus.Live) holds only for a pane that is listed in this session and is not dead.
@@ -228,9 +220,9 @@
 // The bar only draws those options and runs no `#()` job, so a redraw starts no process.
 // The farm field says whether the hub's farm is up, the prime's beam.gate_host and the farm machine's throttle;
 // a click on it runs `lym gate farm throttle on`, or `off` while the field shows the throttle.
-// The tenting switch says whether the hub's sessions start inside tenter: on, shim, off, or n/a.
-// At shim they start outside tenter with the git shim alone, and n/a is a machine where tenting cannot be on.
-// While it holds on, shim or off it is a row of buttons, and a click on one runs the hidden `lym shuttle tenting-set`.
+// The tenting switch says whether the hub's sessions start inside tenter: on, off, or n/a.
+// n/a is a machine where tenting cannot be on.
+// While it holds on or off it is a row of buttons, and a click on one runs the hidden `lym shuttle tenting-set`.
 // While it holds n/a it draws a plain n/a with no click range.
 // A click on a toggle, an autonomy button or a tenting button writes the bar signal BarSignalFileName.
 // So does a change of a farm machine's throttle, in every hub paired with the machine.

@@ -301,7 +301,6 @@ func (e *Engine) reclaimDeadNameLocked(st *ReedState, spec AddSpec, explicitName
 	if err != nil {
 		return nil, err
 	}
-	paneIDs = e.removedPaneIDsLocked(paneIDs, removed.guids())
 	reapPIDs, _, _ := e.killStrandPanes(st, paneIDs, false)
 	reapPaneChildren(reapPIDs, e.reapTimeout)
 	logger.Info("reed: reclaimed a dead strand's name", "socket", e.Socket(), "session", e.SessionName(), "name", name, "guid", holder.GUID)
@@ -915,7 +914,6 @@ func (e *Engine) RemoveStrand(guid string, recursive bool) (Removed, error) {
 			return err
 		}
 
-		paneIDs = e.removedPaneIDsLocked(paneIDs, removed.guids())
 		reapPIDs, leftWindows, _ := e.killStrandPanes(st, paneIDs, true)
 		removed.ConfigWarning = e.relayoutSharedWindowsLocked(leftWindows)
 

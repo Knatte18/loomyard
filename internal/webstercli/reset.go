@@ -2,7 +2,6 @@
 // the guarded way to move the task branch back to a commit the run recorded.
 // It plans the reset with websterengine.PlanReset and performs it through fabricengine's pair-checkout reset.
 // In standalone mode it performs it through gitrepo's keep-reset instead.
-// Inside a tent it asks the broker for a host run, which ResetForTent performs on the pair's own branch.
 // It then clears the persisted pre-fix head and fabric-syncs state.json.
 // That records commit marks the run's transition at the new tip.
 // The verb pushes it before it returns, even when the sync fails after the commit landed.
@@ -11,14 +10,10 @@
 package webstercli
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
@@ -29,10 +24,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
-	"github.com/Knatte18/loomyard/internal/preflight"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/strandbroker"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/webstercore"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 	"github.com/spf13/cobra"
@@ -85,13 +76,7 @@ Example:
 			if clihelp.ShouldAbort(cmd.Context()) {
 				return nil
 			}
-			target := websterengine.ResetTarget(to)
-			// A tented session cannot write the code store, so the host runs its reset.
-			// The test comes before any webster lock, which the host run takes itself.
-			if tenting.InCodeStore(c.geom.WorktreeRoot) {
-				return c.resetTented(cmd, target, batch)
-			}
-			return c.reset(cmd, target, batch)
+			return c.reset(cmd, websterengine.ResetTarget(to), batch)
 		},
 	}
 	cmd.Flags().StringVar(&to, "to", "", "the recorded commit to reset to: start, pre-fix, report-head, last-batch-head or batch-start (required); report-head and batch-start take --batch")
@@ -99,9 +84,7 @@ Example:
 	return cmd
 }
 
-// reset runs the reset to target in this process and prints its envelope on cmd's output.
-// With hostReset set, it moves the pair's own branch for a confined session:
-// every git read of the worktree runs confined, and no file that session writes is opened through a link.
+// reset runs the reset to target and prints its envelope on cmd's output.
 func (c *websterCLI) reset(cmd *cobra.Command, target websterengine.ResetTarget, batch int) error {
 	out := cmd.OutOrStdout()
 	fail := func(msg string) error {
@@ -118,12 +101,7 @@ func (c *websterCLI) reset(cmd *cobra.Command, target websterengine.ResetTarget,
 			target, strings.Join(names, ", "), websterengine.ResetToReportHead, websterengine.ResetToBatchStart))
 	}
 
-	// The lease is taken before the host git opens, since that git's start may hold the lease's holder frozen.
-	acquireLease := websterengine.AcquireStateMutation
-	if c.hostReset != nil {
-		acquireLease = websterengine.AcquireStateMutationNoFollow
-	}
-	mutateLock, err := acquireLease(c.geom.ScratchDir)
+	mutateLock, err := websterengine.AcquireStateMutation(c.geom.ScratchDir)
 	if err != nil {
 		return fail(err.Error())
 	}
@@ -134,55 +112,16 @@ func (c *websterCLI) reset(cmd *cobra.Command, target websterengine.ResetTarget,
 		}
 	}()
 
-	var host *fabricengine.HostGit
-	var own fabricengine.OwnBranch
-	openFabric := c.openFabric
-	if c.hostReset != nil {
-		if own, err = fabricengine.HostHeadOnOwn(c.hostReset); err != nil {
-			return fail(err.Error())
-		}
-		if host, err = fabricengine.OpenHostGit(c.hostReset); err != nil {
-			return fail(err.Error())
-		}
-		defer func() {
-			if err := host.Close(); err != nil {
-				logger.Warn("webstercli: the host git of the reset was not closed", "error", err)
-			}
-		}()
-		// The records worktree is named directly, so no link in the code worktree leads to the run's files.
-		recordsAnchor := filepath.Join(fabricengine.RecordsWorktree(c.hostReset), c.hostReset.AnchorRel)
-		c.geom.WebsterDir = websterengine.Dir(recordsAnchor)
-		c.geom.ReportsDir = websterengine.ReportsDir(recordsAnchor)
-		c.geom.Git = websterengine.NewWrappedGit(host.Runner())
-		c.geom.NoFollow = true
-		openFabric = func() (*fabricengine.Fabric, error) {
-			f, err := c.openFabric()
-			if err != nil {
-				return nil, err
-			}
-			if err := f.UseHostRecords(host, own); err != nil {
-				return nil, err
-			}
-			return f, nil
-		}
-	}
-
-	st, err := c.loadResetState()
+	st, err := websterengine.LoadState(c.geom.WebsterDir, c.geom.ScratchDir)
 	if err != nil {
 		return fail(err.Error())
 	}
 
 	var fab *fabricengine.Fabric
 	branch := standaloneBranch
-	parentBranch := c.parentBranch
-	mode := webstercore.ChooseResetMode(webstercore.ResetModeFacts{HostReset: c.hostReset != nil, FabricOpener: openFabric != nil})
-	switch mode {
-	case webstercore.ResetModeHost:
-		// The branch comes from the pair's slug, so it is never the parent's.
-		branch = func() (string, error) { return own.Name, nil }
-		parentBranch = nil
-	case webstercore.ResetModeFabric:
-		if fab, err = openFabric(); err != nil {
+	mode := webstercore.ChooseResetMode(webstercore.ResetModeFacts{FabricOpener: c.openFabric != nil})
+	if mode == webstercore.ResetModeFabric {
+		if fab, err = c.openFabric(); err != nil {
 			return fail(err.Error())
 		}
 		branch = fab.CurrentBranch
@@ -192,9 +131,9 @@ func (c *websterCLI) reset(cmd *cobra.Command, target websterengine.ResetTarget,
 		State:        st,
 		Engines:      c.engines,
 		Reed:         c.reed,
-		ParentBranch: parentBranch,
+		ParentBranch: c.parentBranch,
 		Branch:       branch,
-		Standalone:   openFabric == nil,
+		Standalone:   c.openFabric == nil,
 	}, target, batch)
 	if err != nil {
 		return fail(err.Error())
@@ -216,11 +155,6 @@ func (c *websterCLI) reset(cmd *cobra.Command, target websterengine.ResetTarget,
 	if !plan.ArchiveOnly {
 		var moveErr error
 		switch mode {
-		case webstercore.ResetModeHost:
-			moveErr = fabricengine.HostResetOwnBranch(c.hostReset, rec, host, own, plan.SHA)
-			if hook := hostResetMovedHook.Load(); moveErr == nil && hook != nil {
-				(*hook)()
-			}
 		case webstercore.ResetModeFabric:
 			moveErr = fab.ResetPairCode(rec, plan.SHA, parent, plan.OwnPaths, c.syncOptions)
 		case webstercore.ResetModeStandalone:
@@ -253,7 +187,7 @@ func (c *websterCLI) reset(cmd *cobra.Command, target websterengine.ResetTarget,
 				}
 			}
 		}
-		if err := c.saveResetState(st); err != nil {
+		if err := websterengine.SaveState(c.geom.WebsterDir, c.geom.ScratchDir, st); err != nil {
 			return fail(fmt.Sprintf("webster: the branch was reset to %s but state.json could not be saved: %v; way forward: re-run `lym webster reset --to %s`", plan.SHA, err, target))
 		}
 	}
@@ -278,13 +212,7 @@ func (c *websterCLI) reset(cmd *cobra.Command, target websterengine.ResetTarget,
 	if c.runID != "" {
 		transition = append(transition, fabriclayout.Trailer{Key: fabriclayout.TransitionTrailerKey, Value: c.runID})
 	}
-	committed, syncErr := fabricSync(openFabric, c.anchorRel, c.syncOptions, "reset", transition...)
-	// The push below waits without bound for a push of the pair, whose holder the host git's start may hold frozen.
-	if host != nil {
-		if err := host.Runner().Suspend(); err != nil {
-			logger.Warn("webstercli: the host git of the reset was not suspended", "error", err)
-		}
-	}
+	committed, syncErr := fabricSync(c.openFabric, c.anchorRel, c.syncOptions, "reset", transition...)
 	syncFacts := webstercore.ResetSyncFacts{SyncFailed: syncErr != nil, Committed: committed}
 	var pushErr error
 	// A records commit that landed is pushed, whether or not the sync failed after it.
@@ -328,7 +256,7 @@ func (c *websterCLI) reset(cmd *cobra.Command, target websterengine.ResetTarget,
 		fields["sha"] = plan.SHA
 	}
 	// A standalone reset keeps every change git carries across, so it lists what it left whatever the target.
-	if target == websterengine.ResetToStart || openFabric == nil {
+	if target == websterengine.ResetToStart || c.openFabric == nil {
 		// The reset is done by now, so a failed listing is reported beside it rather than as a refusal.
 		if uncommitted, err := websterengine.UncommittedPaths(c.geom); err != nil {
 			warnings = append(warnings, fmt.Sprintf("the uncommitted paths could not be read: %v; `git status` in the task worktree lists them", err))
@@ -345,101 +273,6 @@ func (c *websterCLI) reset(cmd *cobra.Command, target websterengine.ResetTarget,
 	}
 	clihelp.SetExit(cmd.Context(), output.Ok(out, fields))
 	return nil
-}
-
-// loadResetState loads state.json for the reset, following no link to it when the geometry says so.
-func (c *websterCLI) loadResetState() (*websterengine.State, error) {
-	if c.geom.NoFollow {
-		return websterengine.LoadStateNoFollow(c.geom.WebsterDir)
-	}
-	return websterengine.LoadState(c.geom.WebsterDir, c.geom.ScratchDir)
-}
-
-// saveResetState saves st, as loadResetState loads it.
-func (c *websterCLI) saveResetState(st *websterengine.State) error {
-	if c.geom.NoFollow {
-		return websterengine.SaveStateNoFollow(c.geom.WebsterDir, st)
-	}
-	return websterengine.SaveState(c.geom.WebsterDir, c.geom.ScratchDir, st)
-}
-
-// resetTented runs the reset of a tented session on the host through the broker.
-// It prints the host's envelope as its own.
-// Only the report-head target, which Master runs inside its run, is run so; every other target is refused.
-// It reads and writes no webster state.
-func (c *websterCLI) resetTented(cmd *cobra.Command, target websterengine.ResetTarget, batch int) error {
-	out := cmd.OutOrStdout()
-	fail := func(msg string) error {
-		clihelp.SetExit(cmd.Context(), output.Err(out, msg))
-		return nil
-	}
-
-	brokered := c.runner != nil && c.runner.Brokered()
-	if refusal := webstercore.TentedResetRefusal(string(target), string(websterengine.ResetToReportHead), brokered); refusal != "" {
-		return fail(refusal)
-	}
-	result, err := c.runner.RunKindWith(string(strandbroker.KindWebsterReset), c.worktreeName, shuttleengine.GatedArgs{Batch: batch})
-	if err != nil {
-		return fail(err.Error())
-	}
-	if len(result.Answer) == 0 {
-		if result.Error != "" {
-			return fail(result.Error)
-		}
-		return fail("webster: the host run of the reset recorded no answer; way forward: the operator runs `lym webster reset --to report-head` from a host shell")
-	}
-	var envelope map[string]any
-	if err := json.Unmarshal(result.Answer, &envelope); err != nil {
-		return fail(fmt.Sprintf("webster: the recorded answer of the host's reset is unreadable: %v; way forward: the operator runs `lym webster reset --to report-head` from a host shell", err))
-	}
-	succeeded, _ := envelope["ok"].(bool)
-	message, _ := envelope["error"].(string)
-	delete(envelope, "ok")
-	delete(envelope, "error")
-	if succeeded {
-		clihelp.SetExit(cmd.Context(), output.Ok(out, envelope))
-		return nil
-	}
-	clihelp.SetExit(cmd.Context(), output.ErrFields(out, message, envelope))
-	return nil
-}
-
-// hostResetMovedHook is a test seam, nil in production, called once a host run's reset has moved the branch.
-var hostResetMovedHook atomic.Pointer[func()]
-
-// ResetForTent runs the report-head reset of batch in the hub worktree at location for a confined session.
-// The host runs it on that session's behalf.
-// It answers the verb's envelope.
-// A reset that failed also answers an error carrying the envelope's message.
-func ResetForTent(location *lymcwd.Location, batch int) (json.RawMessage, error) {
-	c := &websterCLI{}
-	if err := c.wire(location, preflight.ModeHub, location.AnchorPath(), "", "", ""); err != nil {
-		return nil, err
-	}
-	c.hostReset = location
-	c.engines = websterengine.NoFollowEngines(c.engines)
-	c.pushRecords = pushHostResetRecords(location, c.runID)
-
-	verb := &cobra.Command{
-		Use:  "reset",
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return c.reset(cmd, websterengine.ResetToReportHead, batch)
-		},
-	}
-	var out bytes.Buffer
-	code := clihelp.Execute(verb, &out, []string{})
-	envelope := json.RawMessage(bytes.TrimSpace(out.Bytes()))
-	if code == 0 {
-		return envelope, nil
-	}
-	var failed struct {
-		Error string `json:"error"`
-	}
-	if err := json.Unmarshal(envelope, &failed); err != nil || failed.Error == "" {
-		return envelope, fmt.Errorf("webster: the reset run on the host failed: %s", envelope)
-	}
-	return envelope, errors.New(failed.Error)
 }
 
 // pushResetRecords pushes the run's records once and returns the push's failure.
@@ -463,42 +296,22 @@ func (c *websterCLI) pushResetRecords() error {
 // sleep sleeps one delay of the push backoff; nil sleeps for real.
 func pushPairRecords(loc *lymcwd.Location, runID string, sleep func(time.Duration)) func() error {
 	return func() error {
-		return pushRecordsOfRun(loc, runID, pairteardown.RunPush{BackoffSleep: sleep})
-	}
-}
-
-// pushHostResetRecords returns the push of the records of the pair at loc for a reset run on the host.
-// It sends the records branch of the pair's own branch alone, whatever either worktree's HEAD names.
-func pushHostResetRecords(loc *lymcwd.Location, runID string) func() error {
-	return func() error {
-		cfg, err := fabricengine.LoadConfig(fabricengine.ConfigDirs(loc))
+		name, err := fabricengine.PrimeName(loc)
 		if err != nil {
 			return err
 		}
-		own, err := fabricengine.NewTopology(cfg).PairOwnBranch(loc, loc.WorktreeName)
+		prime, err := lymcwd.NamedWorktree(loc.HubPath, name)
 		if err != nil {
 			return err
 		}
-		return pushRecordsOfRun(loc, runID, pairteardown.RunPush{RecordsBranch: fabriclayout.RecordsBranchName(own.Name)})
-	}
-}
-
-// pushRecordsOfRun runs push of the pair at loc for the run runID, from inside that pair.
-// It waits without bound for a push of the pair already running.
-func pushRecordsOfRun(loc *lymcwd.Location, runID string, push pairteardown.RunPush) error {
-	name, err := fabricengine.PrimeName(loc)
-	if err != nil {
+		_, err = pairteardown.PushRun(prime, loc, runID, pairteardown.RunPush{
+			BackoffSleep: sleep,
+			LockWait:     fabriclayout.LockWaitUnbounded,
+			TeardownWait: fabriclayout.StatusPushLockWait,
+			InsidePair:   true,
+		})
 		return err
 	}
-	prime, err := lymcwd.NamedWorktree(loc.HubPath, name)
-	if err != nil {
-		return err
-	}
-	push.LockWait = fabriclayout.LockWaitUnbounded
-	push.TeardownWait = fabriclayout.StatusPushLockWait
-	push.InsidePair = true
-	_, err = pairteardown.PushRun(prime, loc, runID, push)
-	return err
 }
 
 // remoteBranchMoved reports whether rec holds a remote task branch update.

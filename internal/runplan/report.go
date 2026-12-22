@@ -179,12 +179,7 @@ func ParseReport(path string) (*Report, error) {
 	if err != nil {
 		return nil, fmt.Errorf("runplan: read report %s: %w", path, err)
 	}
-	return ParseReportData(path, data)
-}
 
-// ParseReportData decodes and validates data, the bytes of the batch report file at path, as ParseReport does.
-// It serves a caller that reads the file itself; path only names the report in errors.
-func ParseReportData(path string, data []byte) (*Report, error) {
 	r, err := decodeReport(data)
 	if err != nil {
 		quoted, changed := quotePlainFreeText(data)

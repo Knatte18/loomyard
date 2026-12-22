@@ -24,7 +24,6 @@ package shuttlecli
 import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -143,7 +142,6 @@ provider specifics.`,
 				ShuttleConfig: shuttleCfg,
 				Dirs:          fabricengine.ConfigDirs(layout),
 				Worktree:      hubgeom.EngineWorktree(layout),
-				Broker:        creelcli.BrokerDial(layout),
 			})
 			if err != nil {
 				output.Err(out, err.Error())
@@ -167,7 +165,7 @@ provider specifics.`,
 		},
 	}
 
-	parent.AddCommand(c.runCmd(), c.joinCmd(), c.openCmd(), c.agentCmd(), c.manifestCmd(), c.stateCmd(), c.awaitCmd(), c.awaitForksCmd(), hookBatchingCmd(), hookEditCmd(), hookPythonAllowedCmd(), hookWebCmd(), tentingSetCmd())
+	parent.AddCommand(c.runCmd(), c.openCmd(), c.agentCmd(), c.manifestCmd(), c.stateCmd(), c.awaitCmd(), c.awaitForksCmd(), hookBatchingCmd(), hookEditCmd(), hookPythonAllowedCmd(), hookWebCmd(), tentingSetCmd())
 
 	return parent
 }

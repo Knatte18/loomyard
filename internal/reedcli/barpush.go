@@ -66,7 +66,6 @@ func productionBarSources() barSources {
 // tentingStateWords maps each tenting state to the word of the tenting state line that draws it.
 var tentingStateWords = map[shuttleengine.TentingState]string{
 	shuttleengine.TentingOn:            reedengine.TentingButtonOn,
-	shuttleengine.TentingShim:          reedengine.TentingButtonShim,
 	shuttleengine.TentingOff:           reedengine.TentingButtonOff,
 	shuttleengine.TentingNotApplicable: reedengine.TentingNotApplicableWord,
 }

@@ -16,14 +16,12 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
 
 	"golang.org/x/sys/unix"
 
-	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
@@ -72,11 +70,10 @@ func dialAndHandOver(path string) error {
 	}
 }
 
-// dialFromTent returns a connection to the socket at path that a process in a network namespace of its own dialled,
-// and that process's pid.
+// dialFromTent returns a connection to the socket at path that a process in a network namespace of its own dialled.
 // That process runs in a user namespace of its own too, as a tented session does, and lives until the test ends.
 // It skips t on a host that refuses such a namespace.
-func dialFromTent(t *testing.T, path string) (net.Conn, int) {
+func dialFromTent(t *testing.T, path string) net.Conn {
 	t.Helper()
 	pair, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
 	if err != nil {
@@ -131,7 +128,7 @@ func dialFromTent(t *testing.T, path string) (net.Conn, int) {
 		t.Fatalf("FileConn: %v", err)
 	}
 	t.Cleanup(func() { conn.Close() })
-	return conn, peer.Process.Pid
+	return conn
 }
 
 // jsonLine returns message as the JSON line a gate call sends the socket.
@@ -146,80 +143,36 @@ func jsonLine(message farmwire.SocketMessage) []byte {
 func TestSocket_TentedPeer(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()
-	const ownWorktree = "/hub/own"
-	// placed holds every pid the placing listener was asked to place.
-	var placed sync.Map
-	placing := farmkit.ShortPaths(t)
-	startOnFreePort(t, placing, func(opts *farmlisten.Options) {
-		opts.PeerWorktree = func(pid int) (string, error) {
-			placed.Store(pid, true)
-			return ownWorktree, nil
-		}
-	})
-	unplaced := farmkit.ShortPaths(t)
-	startOnFreePort(t, unplaced, func(opts *farmlisten.Options) {
-		opts.PeerWorktree = func(int) (string, error) {
-			return "", errors.New("the caller's process is in no pane of the hub's reed server")
-		}
-	})
+	paths := farmkit.ShortPaths(t)
+	startOnFreePort(t, paths)
 	tests := []struct {
-		name   string
-		socket string
-		sent   []byte
+		name string
+		sent []byte
 		// wantRefusal are what the lease answer's refusal names; nil wants the connection closed with no answer.
 		wantRefusal []string
-		// wantPlaced says the listener asked to place the peer's own pid.
-		wantPlaced bool
 	}{
 		{
-			"ALeaseRequestOfItsOwnWorktreeIsAnswered",
-			placing.Socket,
+			"ALeaseRequestIsRefused",
 			jsonLine(farmwire.SocketMessage{
 				Kind: farmwire.FrameLeaseRequest, Protocol: farmwire.ProtocolVersion,
-				LeaseRequest: &farmwire.LeaseRequest{Slots: 1, Tier: "unit", Worktree: ownWorktree},
+				LeaseRequest: &farmwire.LeaseRequest{Slots: 1, Tier: "unit", Worktree: "/hub/own"},
 			}),
-			[]string{"no farm is connected"},
-			true,
-		},
-		{
-			"ALeaseRequestOfAnotherWorktreeIsRefused",
-			placing.Socket,
-			jsonLine(farmwire.SocketMessage{
-				Kind: farmwire.FrameLeaseRequest, Protocol: farmwire.ProtocolVersion,
-				LeaseRequest: &farmwire.LeaseRequest{Slots: 1, Tier: "unit", Worktree: "/hub/other"},
-			}),
-			[]string{"inside a tent of the worktree " + ownWorktree, `"/hub/other"`, "way forward"},
-			true,
-		},
-		{
-			"ALeaseRequestOfAPeerPlacedNowhereIsRefused",
-			unplaced.Socket,
-			jsonLine(farmwire.SocketMessage{
-				Kind: farmwire.FrameLeaseRequest, Protocol: farmwire.ProtocolVersion,
-				LeaseRequest: &farmwire.LeaseRequest{Slots: 1, Tier: "unit", Worktree: ownWorktree},
-			}),
-			[]string{"cannot be placed", "no pane of the hub's reed server"},
-			false,
+			[]string{"inside a tent", "way forward", "outside the tent"},
 		},
 		{
 			"ALeaseOfAnotherProtocolIsRefused",
-			placing.Socket,
 			jsonLine(farmwire.SocketMessage{
 				Kind: farmwire.FrameLeaseRequest, Protocol: 1, LeaseRequest: &farmwire.LeaseRequest{},
 			}),
 			[]string{"protocol 1", "protocol " + strconv.Itoa(farmwire.ProtocolVersion)},
-			false,
 		},
 		{
 			"ARepinRequestIsRefused",
-			placing.Socket,
 			jsonLine(farmwire.SocketMessage{Kind: farmwire.FrameRepin, Protocol: farmwire.ProtocolVersion}),
 			[]string{"inside a tent", "lym gate farm start --repin", "host shell"},
-			false,
 		},
 		{
 			"ARunRequestWithNoLeaseIsClosed",
-			placing.Socket,
 			jsonLine(farmwire.SocketMessage{
 				Kind: farmwire.FrameRunStart, Protocol: farmwire.ProtocolVersion,
 				RunRequest: &farmwire.RunRequest{
@@ -227,48 +180,37 @@ func TestSocket_TentedPeer(t *testing.T) {
 				},
 			}),
 			nil,
-			false,
 		},
 		{
 			"AProvisionIsClosed",
-			placing.Socket,
 			jsonLine(farmwire.SocketMessage{Kind: farmwire.FrameProvision, Protocol: farmwire.ProtocolVersion}),
 			nil,
-			false,
 		},
 		{
 			"AnUpdateRequestIsClosed",
-			placing.Socket,
 			jsonLine(farmwire.SocketMessage{Kind: farmwire.FrameUpdateRequest, Protocol: farmwire.ProtocolVersion}),
 			nil,
-			false,
 		},
 		{
 			"ALeaseRequestWithNoRequestIsClosed",
-			placing.Socket,
 			jsonLine(farmwire.SocketMessage{Kind: farmwire.FrameLeaseRequest, Protocol: farmwire.ProtocolVersion}),
 			nil,
-			false,
 		},
 		{
 			"AnUnknownKindIsClosed",
-			placing.Socket,
 			jsonLine(farmwire.SocketMessage{Kind: farmwire.FrameType(99), Protocol: farmwire.ProtocolVersion}),
 			nil,
-			false,
 		},
 		{
 			"ALineThatIsNoJSONIsClosed",
-			placing.Socket,
 			[]byte("set gate.farm.listen 0.0.0.0:1\n"),
 			nil,
-			false,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			conn, pid := dialFromTent(t, tt.socket)
+			conn := dialFromTent(t, paths.Socket)
 			if err := conn.SetDeadline(time.Now().Add(time.Minute)); err != nil {
 				t.Fatal(err)
 			}
@@ -279,9 +221,6 @@ func TestSocket_TentedPeer(t *testing.T) {
 			var message farmwire.SocketMessage
 			err := json.NewDecoder(conn).Decode(&message)
 
-			if _, asked := placed.Load(pid); asked != tt.wantPlaced {
-				t.Errorf("the listener asked to place the peer's pid %d: %v; want %v", pid, asked, tt.wantPlaced)
-			}
 			if tt.wantRefusal == nil {
 				if !errors.Is(err, io.EOF) {
 					t.Errorf("Decode() = %+v, %v; want the connection closed with no answer", message, err)

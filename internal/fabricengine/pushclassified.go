@@ -250,12 +250,9 @@ func (j *pushJob) readSide() {
 		SingleAttempt: j.opts.SingleAttempt,
 	}
 
-	branch := j.opts.branch
-	if branch == "" {
-		var err error
-		if branch, err = j.repo.CurrentBranch(); err != nil {
-			return
-		}
+	branch, err := j.repo.CurrentBranch()
+	if err != nil {
+		return
 	}
 	j.branch, j.facts.Branch = branch, branch
 	if j.side == fabriclayout.RepoCode {
@@ -269,7 +266,7 @@ func (j *pushJob) readSide() {
 	if _, j.facts.NamespaceErr = originNamespaceAt(j.repo, j.path); j.facts.NamespaceErr != nil {
 		return
 	}
-	_, err := j.repo.UpstreamSHA()
+	_, err = j.repo.UpstreamSHA()
 	j.facts.Upstream, j.facts.UpstreamErr = upstreamStateOf(err)
 }
 

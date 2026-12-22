@@ -1,7 +1,7 @@
 # PATTERN-tent-exits
 
 A tented program reaches outside only through tenter's proxy, holds no lym credential, spends a budget on what it posts to Slack,
-and writes to no GitHub repository, with one exception: the host's push of the caller's own branch for a `webster-reset` run.
+and writes to no GitHub repository.
 
 ## Network
 
@@ -56,13 +56,9 @@ and the tests `PATTERN-agent-addressing` names for mail to an untented strand.
 
 ## GitHub writes
 
-Rule: Writing to GitHub from a tent: none but the host's `webster-reset` push;
+Rule: Writing to GitHub from a tent: none;
 a `github` route a hub's policy adds allows no `git-receive-pack`, and a `github-api` route it adds allows only `GET`;
 and the verbs that would push or write refuse inside a tent: `lym board intake close`, the close of `lym board intake import`, Finalize's push and pull-request writes, and `lym selfreport create`.
-
-The one exception is the host's leased push of the caller's own branch in a `webster-reset` run, which `lym webster reset --to report-head` asks for inside a tent.
-It is the one push a tent requests and the one that can rewind origin's branch.
-The host refuses it while origin's branch holds commits that the local branch lacks.
 
 - `lym board intake close` refuses before any GitHub call; `import` writes the board and leaves the comment and close to a host shell, with the `close` payload in its error.
 - Finalize halts the run `blocked` before it pushes or writes a pull request; a local landing with no GitHub call still lands.
@@ -71,7 +67,6 @@ The host refuses it while origin's branch holds commits that the local branch la
   a `github` route a hub's policy adds refuses their push, and their REST calls do not go through a `github-api` route.
 
 Held by the rows `TentedCloseTouchesNoGitHub` and `UnclosedImportReportsShortResultAndClosePayload` of `TestIntakeFlow` in `internal/boardcli/intake_test.go`,
-`TestFinalize_PullRequest` in `internal/landingshed/finalize_pr_test.go`,
-`TestCommand_RefusedBeforeTransport` in `internal/selfreportcli/cli_test.go`,
-and `TestResetVerbFlow` in `internal/webstercli/resetflow_test.go`.
+`TestFinalize_PullRequest` in `internal/landingshed/finalize_pr_test.go`
+and `TestCommand_RefusedBeforeTransport` in `internal/selfreportcli/cli_test.go`.
 No test holds the two routes' `allow` lists, since the shipped policy declares neither route.

@@ -80,32 +80,21 @@ func writeJSONUnlocked[T any](path string, v T) error {
 		return fmt.Errorf("read state to keep its unknown keys: %w", err)
 	}
 
-	data, err := EncodeOver(replaced, v)
-	if err != nil {
-		return err
-	}
-
-	return fsx.AtomicWriteBytes(path, data)
-}
-
-// EncodeOver returns v as the indented JSON that replaces a file holding replaced.
-// It keeps every key of replaced that T does not declare.
-// A nil replaced, or one that does not parse, adds nothing.
-// It serves a writer that reads and writes the file by its own means.
-func EncodeOver[T any](replaced []byte, v T) ([]byte, error) {
 	data, err := json.Marshal(v)
 	if err != nil {
-		return nil, fmt.Errorf("marshal state: %w", err)
+		return fmt.Errorf("marshal state: %w", err)
 	}
+	// A file that does not parse, or an absent one, adds nothing: v is written alone.
 	if json.Valid(replaced) {
 		data = keepUnknown(reflect.TypeFor[T](), replaced, data)
 	}
 
 	var indented bytes.Buffer
 	if err := json.Indent(&indented, data, "", "  "); err != nil {
-		return nil, fmt.Errorf("indent state: %w", err)
+		return fmt.Errorf("indent state: %w", err)
 	}
-	return indented.Bytes(), nil
+
+	return fsx.AtomicWriteBytes(path, indented.Bytes())
 }
 
 // ReadJSON reads a JSON value from path under a shared lock at lockPath, accepting fields T does not declare.

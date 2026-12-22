@@ -86,12 +86,8 @@ func (r *Repo) resolvePushDestination(remote, branch string, ns RefNamespace) (p
 	if dest.url != "" {
 		return dest, nil
 	}
-	// A handle that runs git through a wrapper always asks it, since the wrapper may give git another environment.
-	var url string
-	if r.wrapped == nil {
-		url, err = gitexec.ConfiguredRemoteURL(r.gitDirArgs, r.path, dest.remote, true)
-	}
-	if r.wrapped != nil || errors.Is(err, gitexec.ErrRemoteURLNeedsGit) {
+	url, err := gitexec.ConfiguredRemoteURL(r.gitDirArgs, r.path, dest.remote, true)
+	if errors.Is(err, gitexec.ErrRemoteURLNeedsGit) {
 		url, err = r.runChecked("remote", "get-url", "--push", dest.remote)
 		url = strings.TrimSpace(url)
 	}

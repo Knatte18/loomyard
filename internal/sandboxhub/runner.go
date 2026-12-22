@@ -54,9 +54,6 @@ type Result struct {
 	// Stdout and Stderr are the child's outputs, each ending with the cut mark when it passed the output cap.
 	Stdout []byte
 	Stderr []byte
-	// StdoutCut and StderrCut mark an output cut at that cap.
-	StdoutCut bool
-	StderrCut bool
 }
 
 // ChildEnv builds the environment of a sandbox child from environ, the runner's own.
@@ -168,8 +165,6 @@ func answer(status int, stdout, stderr *cappedBuffer) Result {
 		ExitStatus: status,
 		Stdout:     stdout.bytes(),
 		Stderr:     stderr.bytes(),
-		StdoutCut:  stdout.cut,
-		StderrCut:  stderr.cut,
 	}
 }
 

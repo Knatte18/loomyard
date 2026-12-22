@@ -1,6 +1,6 @@
 // tentaccount.go resolves the account a start inside tenter runs on, which fills the policy's account placeholder.
 // It also resolves the variables the started program gets inside tenter for its engine and that account,
-// and the PATH it gets there, with the git shim directory ahead of it.
+// and the PATH it gets there.
 
 package shuttleengine
 
@@ -122,50 +122,13 @@ func revivalTentAccount(reader TentAccountReader, root, anchorPath, strandGUID s
 	}
 }
 
-// tentPath is how a program inside tenter gets its PATH.
-type tentPath struct {
-	// Path is the literal PATH after ShimDir, where empty stands for the pane shell's own.
-	Path string
-	// ShimDir is the git shim directory that goes first on PATH.
-	ShimDir string
-}
-
-// sessionPath returns the PATH of a session launched in the tenter at tenterPath:
-// the git shim directory, then this process's PATH without any shim directory.
-// Every link on that PATH is resolved, and its missing entries are dropped.
-// It fails when no shim directory can be named for the binary.
-func sessionPath(seams tenterSeams, tenterPath string) (tentPath, error) {
-	path, err := revivalPath(seams, tenterPath)
-	if err != nil {
-		return tentPath{}, err
-	}
+// resolvedProcessPath returns this process's PATH with every link resolved and missing entries dropped.
+func resolvedProcessPath(seams tenterSeams) string {
 	processPath := os.Getenv("PATH")
 	if seams.path != nil {
 		processPath = seams.path()
 	}
-	root, err := tenting.GitShimRoot()
-	if err != nil {
-		// With no root, a shim directory is still known by its script.
-		root = ""
-	}
-	path.Path = tenting.ResolvedPath(tenting.StripGitShimDirs(processPath, root))
-	return path, nil
-}
-
-// revivalPath returns the PATH of a session revived in the tenter at tenterPath:
-// the git shim directory, then the pane shell's own PATH.
-// A revival thereby takes nothing of the reviving process's PATH.
-// It fails when no shim directory can be named for the binary.
-func revivalPath(seams tenterSeams, tenterPath string) (tentPath, error) {
-	shimDirOf := seams.gitShimDir
-	if shimDirOf == nil {
-		shimDirOf = tenting.GitShimDir
-	}
-	shimDir, err := shimDirOf(tenterPath)
-	if err != nil {
-		return tentPath{}, err
-	}
-	return tentPath{ShimDir: shimDir}, nil
+	return tenting.ResolvedPath(processPath)
 }
 
 // tentConfinement returns AgentConfinement's answer under tenterPath for a start from worktreeRoot in cfg's hub.
@@ -174,10 +137,10 @@ func revivalPath(seams tenterSeams, tenterPath string) (tentPath, error) {
 // The program inside tenter gets the variables AgentConfinement's answer holds.
 // To them come those reader's engine gives every start, then those of the account resolved;
 // a nil reader adds none of the engine's.
-// It also gets the worktree root and, when the worktree's git data resolves, the git common dir it belongs to.
-// Its PATH and shim variable are those of path.
+// It also gets, when the worktree's git data resolves, the git common dir the worktree belongs to.
+// Its PATH is path, and an empty path leaves it the PATH of the shell that starts tenter.
 // home answers the user's home directory, which holds the hub's agent cache; nil takes the process's own.
-func tentConfinement(tenterPath string, cfg Config, worktreeRoot string, reader TentAccountReader, resolve func() (TentAccount, error), path tentPath, home func() (string, error)) (tenting.Confinement, error) {
+func tentConfinement(tenterPath string, cfg Config, worktreeRoot string, reader TentAccountReader, resolve func() (TentAccount, error), path string, home func() (string, error)) (tenting.Confinement, error) {
 	var account TentAccount
 	var placeholders func() (tenting.Account, error)
 	if resolve != nil {
@@ -196,10 +159,9 @@ func tentConfinement(tenterPath string, cfg Config, worktreeRoot string, reader 
 		maps.Copy(env, reader.TentEnv())
 	}
 	maps.Copy(env, account.Env)
-	env[tenting.WorktreeEnv] = worktreeRoot
-	confinement.OuterPath = path.Path
-	confinement.PathPrefix = path.ShimDir
-	env[tenting.GitShimDirEnv] = path.ShimDir
+	if path != "" {
+		env["PATH"] = path
+	}
 	if geometry, err := dotgit.Read(worktreeRoot); err == nil {
 		env[tenting.CodeStoreEnv] = filepath.Clean(geometry.CommonDir)
 	}

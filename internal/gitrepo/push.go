@@ -2,8 +2,6 @@
 // Each push sends to the remote's push URL outside the remote-refs lock.
 // Every push goes out in the repository's push round, with the other pushes queued for the same URL.
 // That covers a tag push, a remote-branch delete and a leased update.
-// The one exception is UpdateRemoteBranchLeasedUnderHeldLocks, for a caller that holds both locks.
-// It transfers under the remote-refs lock and outside the push round.
 // Git writes no remote-tracking ref while the transfer runs.
 // Once the transfer succeeded, the push records the result in the tracking ref under the lock.
 // The tracking-ref drop runs wholly under the lock.

@@ -41,9 +41,6 @@ type HeaderFacts struct {
 	Autonomy stopclass.Level
 	// Tenting reports that sessions start inside tenter: the switch is on, on a kernel that enforces tenter.
 	Tenting bool
-	// TentingShim reports that sessions start outside tenter with the git shim alone:
-	// the switch is at shim, on a kernel that enforces tenter.
-	TentingShim bool
 	// TentingNotApplicable reports that the kernel cannot enforce tenter.
 	// Sessions then start outside it whatever the switch says, and the tenting switch shows n/a and offers no write.
 	TentingNotApplicable bool

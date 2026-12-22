@@ -92,7 +92,7 @@ func TestBindingArgvs_BindsTheFiveAltKeysAndTheStatusClickInTheRootTableOnly(t *
 
 		click := clickArgv(t, bindingArgvs(prev, next, true, true, true, true, true, true, true))
 		joined := strings.Join(click, " ")
-		for _, rangeType := range []string{"shell", "window", "session", "follow", "rc", "farm", "tenting-on", "tenting-shim", "tenting-off"} {
+		for _, rangeType := range []string{"shell", "window", "session", "follow", "rc", "farm", "tenting-on", "tenting-off"} {
 			if !strings.Contains(joined, "#{==:#{mouse_status_range},"+rangeType+"}") {
 				t.Errorf("status click binding %q does not dispatch on range %q", joined, rangeType)
 			}
@@ -122,7 +122,7 @@ func TestBindingArgvs_BindsTheFiveAltKeysAndTheStatusClickInTheRootTableOnly(t *
 		rcBranch := []string{`\;`, "if-shell", "-F", "#{==:#{mouse_status_range},rc}", `run-shell -b "#{E:@lym_rc_click_command}"`}
 		autonomyBranch := []string{`\;`, "if-shell", "-F", "#{m:autonomy-*,#{mouse_status_range}}", `run-shell -b "#{E:@lym_autonomy_click_command}"`}
 		farmBranch := []string{`\;`, "if-shell", "-F", "#{==:#{mouse_status_range},farm}", `run-shell -b "#{E:@lym_farm_click_command}"`}
-		tentingBranch := []string{`\;`, "if-shell", "-F", "#{||:#{==:#{mouse_status_range},tenting-on},#{||:#{==:#{mouse_status_range},tenting-shim},#{==:#{mouse_status_range},tenting-off}}}", `run-shell -b "#{E:@lym_tenting_click_command}"`}
+		tentingBranch := []string{`\;`, "if-shell", "-F", "#{||:#{==:#{mouse_status_range},tenting-on},#{==:#{mouse_status_range},tenting-off}}", `run-shell -b "#{E:@lym_tenting_click_command}"`}
 		tests := []struct {
 			name                                                                     string
 			buttonClick, slackClick, rcClick, autonomyClick, farmClick, tentingClick bool

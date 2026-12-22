@@ -92,7 +92,6 @@ type Config struct {
 
 	// Tenting is the tenting switch.
 	// On starts every session inside tenter, the confinement the lym binary runs as `lym tenter`.
-	// Shim starts every session outside tenter with lym's git shim first on its PATH.
 	// It is off by default, and only the hub's default layer sets it, so no worktree turns its own confinement off or on.
 	Tenting TentingSwitch `yaml:"tenting"`
 

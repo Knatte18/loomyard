@@ -48,7 +48,7 @@ func (e RefEntry) Commit() (string, bool) {
 // No pattern lists every ref.
 // The refs are read in process.
 // git answers for a pattern with a glob character and for a ref whose object is missing.
-// It also answers for a wrapped handle and for a linked worktree with per-worktree refs.
+// It also answers for a linked worktree with per-worktree refs.
 // It also answers for a repository whose ref storage is not the files backend.
 // So it does where the environment redirects what git reads, as GIT_INDEX_FILE does.
 func (r *Repo) ForEachRef(patterns ...string) ([]RefEntry, error) {
@@ -137,7 +137,7 @@ type BranchCheckout struct {
 
 // BranchCheckouts lists every local branch, sorted by name, with the worktree that has it checked out.
 // The branches and worktrees are read in process.
-// git answers for a bare repository, a wrapped handle and a branch several worktrees have checked out.
+// git answers for a bare repository and for a branch several worktrees have checked out.
 // It also answers for a repository whose ref storage is not the files backend.
 // So it does where the environment redirects what git reads, as GIT_INDEX_FILE does.
 func (r *Repo) BranchCheckouts() ([]BranchCheckout, error) {
@@ -270,8 +270,8 @@ type ConfigEntry struct {
 // A setting written with no value has an empty value.
 // A pattern that matches no key yields none.
 // The settings are read in process, from every scope.
-// `git config --get-regexp` answers instead for a handle that runs git through a wrapper.
-// It also answers a pattern that is no Go regular expression, or that has a leading `!` or an upper-case letter.
+// `git config --get-regexp` answers instead for a pattern that is no Go regular expression,
+// or that has a leading `!` or an upper-case letter.
 // It also answers where the in-process read cannot answer as git would.
 func (r *Repo) ConfigEntries(pattern string) ([]ConfigEntry, error) {
 	if entries, answered := r.configEntriesInProcess(pattern); answered {
@@ -299,7 +299,7 @@ func (r *Repo) ConfigEntries(pattern string) ([]ConfigEntry, error) {
 // configEntriesInProcess returns the settings whose key matches pattern, read in process, and answered set.
 // answered is unset when the read cannot answer as git would, and no settings are returned then.
 func (r *Repo) configEntriesInProcess(pattern string) (entries []ConfigEntry, answered bool) {
-	if r.wrapped != nil || strings.HasPrefix(pattern, "!") || pattern != strings.ToLower(pattern) {
+	if strings.HasPrefix(pattern, "!") || pattern != strings.ToLower(pattern) {
 		return nil, false
 	}
 	matcher, err := regexp.Compile(pattern)
@@ -319,11 +319,8 @@ func (r *Repo) configEntriesInProcess(pattern string) (entries []ConfigEntry, an
 }
 
 // configListingInProcess returns every config setting of the checkout, from every scope, read in process.
-// answered is unset for a handle that runs git through a wrapper, and where the read cannot answer as git would.
+// answered is unset where the read cannot answer as git would.
 func (r *Repo) configListingInProcess() (listing []dotgit.ConfigEntry, answered bool) {
-	if r.wrapped != nil {
-		return nil, false
-	}
 	listing, err := gitexec.RepositoryConfig(r.gitDirArgs, r.path)
 	return listing, err == nil
 }

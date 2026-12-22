@@ -21,7 +21,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
@@ -45,7 +44,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/tendercli"
 	"github.com/Knatte18/loomyard/internal/tenderengine"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/spf13/cobra"
 )
 
@@ -574,11 +572,7 @@ func commitCancelRecord(deps commitStatusDeps, slug string) (committed bool, err
 }
 
 // pairSessionLive reports whether the pair's reed session of slug is live on the hub's tmux server; a hub with no server has none.
-// Inside a tent it refuses, naming the host shell, since the listing reaches that server.
 func pairSessionLive(location *lymcwd.Location, slug string) (bool, error) {
-	if tenting.Inside() {
-		return false, shuttleengine.NoBrokerRequest("lym batten cancel reaches reed's tmux server")
-	}
 	cfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(location), "reed")
 	if err != nil {
 		return false, err
@@ -593,8 +587,7 @@ func pairSessionLive(location *lymcwd.Location, slug string) (bool, error) {
 	return slices.Contains(live, reedengine.SessionName(fabricengine.WorktreePath(location, slug))), nil
 }
 
-// primeAccess builds the reed access over the reed geometry of the worktree location names, through the seam:
-// the in-process reed engine outside a tent, the broker inside one.
+// primeAccess builds the reed access over the reed geometry of the worktree location names.
 func primeAccess(location *lymcwd.Location, dirs configengine.Dirs) (shuttleengines.ReedAccess, error) {
 	reedConfig, err := reedengine.LoadConfig(dirs, "reed")
 	if err != nil {
@@ -614,7 +607,6 @@ func primeAccess(location *lymcwd.Location, dirs configengine.Dirs) (shuttleengi
 		ShuttleConfig: shuttleConfig,
 		Dirs:          dirs,
 		Worktree:      hubgeom.EngineWorktree(location),
-		Broker:        creelcli.BrokerDial(location),
 	})
 }
 

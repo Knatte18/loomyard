@@ -12,8 +12,8 @@
 // A process whose system temp directory is itself a run directory under a lym root takes that root as its own,
 // so a child works beside its parent and never inside it.
 //
-// A session directory is `s` plus the first four bytes of the SHA-256 of an owner path, hex-encoded, created 0700.
-// SessionDir makes it, for a process that outlives its starter and so holds no run directory's lock.
+// A session directory is `s` plus the first four bytes of the SHA-256 of an owner path, hex-encoded.
+// The package makes none, and only handles those already under the root.
 // The file `<directory>.owner` beside it names the owner path, whose life bounds the directory's.
 // A process whose system temp directory is a session directory takes the root above it as its own.
 //
@@ -24,8 +24,6 @@
 // A session directory whose owner file is missing is never a candidate;
 // one whose owner is a run directory the same sweep found dead is.
 // An owner file, or a temporary one a crash left, whose session directory is gone is a candidate too.
-// Two owners whose paths hash to one name are refused, so no directory is shared.
-// An owner that does not exist is refused at SessionDir, since the sweep would take the directory at once.
 // A run directory within the creation grace of its modification time is skipped.
 // The grace covers the window between a run directory's creation and its owner's lock.
 // The OS releases a dead owner's lock, so the next start's sweep removes a killed process's run directory.

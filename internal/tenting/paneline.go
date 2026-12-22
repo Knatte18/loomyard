@@ -1,11 +1,9 @@
-// paneline.go renders the pane line that runs a shell line inside tenter, or with the git shim and no tenter.
-// It reads either line back to the line it runs.
+// paneline.go renders the pane line that runs a shell line inside tenter, and reads it back to the line it runs.
 
 package tenting
 
 import (
 	"maps"
-	"os"
 	"slices"
 	"strings"
 
@@ -15,9 +13,7 @@ import (
 // Line returns the line, in sh's dialect, that runs line through a POSIX shell inside c.
 // A Session start sets InsideEnv inside the confinement.
 // c's Env is applied there with its values, each removal ahead of every assignment.
-// A non-empty PathPrefix sets PATH there to that directory followed by another PATH.
-// That other PATH is OuterPath, or the outer shell's PATH when OuterPath is empty.
-// A non-empty ConfigDir is set for tenter alone, as a command-scoped assignment.
+// A non-empty ConfigDir is set for tenter alone.
 // The zero Confinement returns line unchanged.
 func (c Confinement) Line(sh shell.Shell, line string) string {
 	if c.Tenter == "" {
@@ -28,7 +24,7 @@ func (c Confinement) Line(sh shell.Shell, line string) string {
 		words = append(words, setFlag, sh.Quote(name+"="+c.Values[name]))
 	}
 	words = append(words, "--")
-	if c.Session || len(c.Env) > 0 || c.PathPrefix != "" {
+	if c.Session || len(c.Env) > 0 {
 		words = append(words, sh.Quote(envProgram))
 		names := slices.Sorted(maps.Keys(c.Env))
 		// env reads its options before its assignments, so every removal comes first.
@@ -45,13 +41,6 @@ func (c Confinement) Line(sh shell.Shell, line string) string {
 				words = append(words, sh.Quote(name+"="+c.Env[name]))
 			}
 		}
-		switch {
-		case c.PathPrefix == "":
-		case c.OuterPath == "":
-			words = append(words, sh.Quote("PATH="+c.PathPrefix)+outerPathTail)
-		default:
-			words = append(words, sh.Quote("PATH="+c.PathPrefix+string(os.PathListSeparator)+c.OuterPath))
-		}
 	}
 	words = append(words, sh.Quote(innerShell), innerFlag, sh.Quote(line))
 	wrapped := strings.Join(words, " ")
@@ -61,41 +50,23 @@ func (c Confinement) Line(sh shell.Shell, line string) string {
 	return sh.WithEnv(ConfigDirEnv, c.ConfigDir, wrapped)
 }
 
-// outerPathTail ends a PATH word with the PATH of the shell that runs the line, which that shell expands.
+// outerPathTail ends a PATH word of a stored line with the PATH of the shell that runs the line.
 const outerPathTail = `:"$PATH"`
 
-// ShimLine returns the line, in sh's dialect, that runs line through a POSIX shell outside every tent.
-// That shell gets env's variables, set in name order with their values.
-// Its PATH is shimDir followed by the PATH of the shell that runs the returned line.
-// It is the pane line of a session that finds lym's git shim first on its PATH and runs under no confinement.
-func ShimLine(sh shell.Shell, env map[string]string, shimDir, line string) string {
-	words := []string{sh.Quote(envProgram)}
-	for _, name := range slices.Sorted(maps.Keys(env)) {
-		words = append(words, sh.Quote(name+"="+env[name]))
-	}
-	words = append(words, sh.Quote("PATH="+shimDir)+outerPathTail, sh.Quote(innerShell), innerFlag, sh.Quote(line))
-	return strings.Join(words, " ")
-}
-
 // Unwrap answers the line that line, a POSIX pane line, runs inside its wrap, followed by what line runs after the wrap.
-// It also reports whether line opens with a wrap: a tenter start, or the shape ShimLine writes.
+// It also reports whether line opens with a wrap, which is a tenter start.
 // It reads the start in the shape Line writes in the POSIX dialect.
 // It also reads that shape without the Program verb, as a line stored when tenter was a program of its own holds it.
 // Any binary path, config directory and placeholders are read past.
-// So are the quoted variables set or removed inside the confinement, a PATH that ends in the shell's own included.
-// A ShimLine shape's quoted variables are read past the same way.
+// So are the quoted variables set or removed inside the confinement.
+// A stored line may hold a PATH among them that ends in the outer shell's own, which is read past too.
 // A line that opens with none of these shapes comes back unchanged, with false.
-// The answer starts no tenter and puts no shim on PATH: a caller that must keep either wraps it again.
+// The answer starts no tenter: a caller that must keep the wrap wraps it again.
 func Unwrap(line string) (string, bool) {
 	posix := shell.Posix()
-	envWord := posix.Quote(envProgram) + " "
-	rest, ok := line, true
-	// A ShimLine shape opens with the env program, where a tenter start opens with tenter's binary.
-	if !strings.HasPrefix(line, envWord) {
-		rest, ok = cutTenterStart(line)
-	}
+	rest, ok := cutTenterStart(line)
 	shellWords := posix.Quote(innerShell) + " " + innerFlag + " "
-	if after, found := strings.CutPrefix(rest, envWord); ok && found {
+	if after, found := strings.CutPrefix(rest, posix.Quote(envProgram)+" "); ok && found {
 		rest = after
 		for ok && !strings.HasPrefix(rest, shellWords) {
 			rest, ok = skipQuoted(rest, "")

@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
@@ -30,7 +31,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/state"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
@@ -184,26 +184,41 @@ func (c *loomCLI) stopOrphanedStepRuns(stepsDir string) (shuttleengine.StepStopR
 	return runner.StopOrphanedStepRuns(stepsDir)
 }
 
-// stepStopRunner returns the shuttle runner a step stop goes through.
-// The receiver's runner is used when `wire` built one.
-// Inside a tent a step's runs are stopped as a broker end through the pair's brokered runner.
-// A receiver wired lightly gets the pair's runner built the way `wire` builds it.
+// stepStopRunner returns the shuttle runner a step stop goes through:
+// the receiver's own, or the pair's runner for a receiver that holds none.
 func (c *loomCLI) stepStopRunner() (*shuttleengine.Runner, error) {
-	if c.runner != nil && !tenting.Inside() {
+	if c.runner != nil {
 		return c.runner, nil
 	}
 	return pairShuttleRunner(c.location)
 }
 
 // pairShuttleRunner builds the shuttle runner of the pair at location from its reed and shuttle config.
-// Inside a tent the runner is brokered, and outside it runs over the in-process reed engine.
 // It wires no pause and no notifier.
 func pairShuttleRunner(location *lymcwd.Location) (*shuttleengine.Runner, error) {
-	access, err := pairAccess(location)
+	configDirs := fabricengine.ConfigDirs(location)
+	reedCfg, err := reedengine.LoadConfig(configDirs, "reed")
 	if err != nil {
 		return nil, err
 	}
-	shedadapters.TrackSessionUsage(access.Runner, location, hubgeom.UsageHistoryPath(location), shuttleengines.RecordReaders(fabricengine.ConfigDirs(location)))
+	shuttleCfg, err := shuttleengine.LoadConfig(configDirs, "shuttle")
+	if err != nil {
+		return nil, err
+	}
+	reedGeom, err := hubgeom.ReedGeometry(location)
+	if err != nil {
+		return nil, err
+	}
+	access, err := shuttleengines.Access(shuttleengines.AccessSpec{
+		ReedConfig:    reedCfg,
+		ReedGeometry:  reedGeom,
+		ShuttleConfig: shuttleCfg,
+		Dirs:          configDirs,
+	})
+	if err != nil {
+		return nil, err
+	}
+	shedadapters.TrackSessionUsage(access.Runner, location, hubgeom.UsageHistoryPath(location), shuttleengines.RecordReaders(configDirs))
 	return access.Runner, nil
 }
 

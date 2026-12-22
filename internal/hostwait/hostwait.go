@@ -210,7 +210,7 @@ func (g Gate) NoteSuccess(host string) error {
 // HostOf returns the network host a git remote URL reaches, lower-cased and without its port.
 // It reads a URL with a scheme and the scp-like form "[user@]host:path".
 // A local path, a file URL, a loopback host and a remote-helper address "<helper>::<address>" return empty:
-// no network lies between this machine and the first three, and a helper's address names no host git can read.
+// no network lies between this machine and the first three, and only its helper reads a helper's address.
 func HostOf(remoteURL string) string {
 	var host string
 	if strings.Contains(remoteURL, "://") {

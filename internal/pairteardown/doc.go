@@ -73,7 +73,6 @@
 // RemovePair closes the run's recorded pull request before the archive and the removal; EndForCancel does too.
 // A merged or closed pull request is left as it is.
 // A task worktree already gone has no record to read, so a Warn says a pull request may stay open.
-// The session end and the cancel refuse inside a tent before they end anything, naming the host shell as the way forward.
 // A failure logs a Warn and never stops the teardown.
 //
 // # Run mail

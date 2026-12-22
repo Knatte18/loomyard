@@ -6,7 +6,7 @@
 // A non-nil ResolveMode error means refuse.
 // The pre-run aborts there, before c.wire is called, since refusal is a resolution verdict, not a wiring choice.
 //
-// The module holds no *lymcwd.Location, except for a reset run on the host, whose git verbs are told one.
+// The module holds no *lymcwd.Location.
 // Every path it touches, including every _lym/plan and _lym/webster path, arrives as a websterengine.Geometry.
 // hubgeom.WebsterGeometry(loc) supplies it in hub mode.
 // standalonegeom.WebsterGeometry(target, stateDir) supplies it in standalone.
@@ -98,8 +98,6 @@ type websterCLI struct {
 	anchorRel string
 	// runID is the worktree's own run, whose transition a reset's records commit marks; it is empty in standalone.
 	runID string
-	// worktreeName is the hub worktree's name, which a tented run names to the broker as its target; empty in standalone.
-	worktreeName string
 
 	// geom is the websterengine.Geometry that every verb's Deps construction reads.
 	// It is hubgeom.WebsterGeometry(loc) in hub mode and standalonegeom.WebsterGeometry(target, stateDir) in standalone.
@@ -116,8 +114,6 @@ type websterCLI struct {
 	openFabric func() (*fabricengine.Fabric, error)
 	// pushRecords pushes the pair's records synchronously; wireHub sets it, and standalone leaves it nil.
 	pushRecords func() error
-	// hostReset is the location a reset runs at on the host for a confined session, nil for every other run.
-	hostReset *lymcwd.Location
 	// syncOptions are the skip switches every fabric sync and reset of the pair's code runs under.
 	// wireHub and wireStandalone read them from the environment once per process; the zero value skips nothing.
 	syncOptions fabricengine.SyncOptions

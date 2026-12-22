@@ -1,14 +1,10 @@
-// clireset.go decides how the reset verb moves the branch and what a tented session is refused.
+// clireset.go decides how the reset verb moves the branch.
 // It also decides whether the run's records are pushed and what the verb answers after its fabric sync.
 
 package webstercore
 
-import "fmt"
-
 // ResetModeFacts is what decides how a reset reaches the worktree.
 type ResetModeFacts struct {
-	// HostReset reports whether the reset runs on the host for a confined session.
-	HostReset bool
 	// FabricOpener reports whether a fabric opener is wired.
 	FabricOpener bool
 }
@@ -17,39 +13,18 @@ type ResetModeFacts struct {
 type ResetMode int
 
 const (
-	// ResetModeHost moves the pair's own branch on the host.
-	ResetModeHost ResetMode = iota
 	// ResetModeFabric moves the branch in process through fabric.
-	ResetModeFabric
+	ResetModeFabric ResetMode = iota
 	// ResetModeStandalone keeps uncommitted changes and touches no remote.
 	ResetModeStandalone
 )
 
-// ChooseResetMode returns the mode a reset runs in, a host run ahead of a wired fabric.
+// ChooseResetMode returns the mode a reset runs in.
 func ChooseResetMode(f ResetModeFacts) ResetMode {
-	switch {
-	case f.HostReset:
-		return ResetModeHost
-	case f.FabricOpener:
+	if f.FabricOpener {
 		return ResetModeFabric
-	default:
-		return ResetModeStandalone
 	}
-}
-
-// TentedResetRefusal returns why a tented session's reset to target is not run on the host, or "" when it is.
-// reportHead is the one target such a session may name, and brokered reports whether it has a broker.
-func TentedResetRefusal(target, reportHead string, brokered bool) string {
-	switch {
-	case target != reportHead:
-		return fmt.Sprintf("webster: reset --to %s refused inside a tent, which cannot move the task branch; %s",
-			target, WayForwardSteps(fmt.Sprintf("the operator runs `lym webster reset --to %s` from a host shell", target)))
-	case !brokered:
-		return fmt.Sprintf("webster: reset --to %s refused: this tented session has no broker to run it on the host; %s",
-			target, WayForwardSteps("the operator runs it from a host shell"))
-	default:
-		return ""
-	}
+	return ResetModeStandalone
 }
 
 // PushesRecords reports whether a reset pushes the run's records:

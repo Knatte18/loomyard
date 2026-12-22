@@ -60,8 +60,6 @@ type Options struct {
 	// Tenting tells the daemon the hub's tenting switch, each launch's tenting and the tented senders' Slack budget.
 	// When nil, every launch is untented and no Slack budget is spent.
 	Tenting Tenting
-	// Broker serves the strand broker's verbs; nil means a daemon that carries no broker, which refuses them.
-	Broker Broker
 	// ParentReceiver resolves the receiver and fallback of a post to its sender's parent.
 	// A nil one refuses such a post, since the daemon's wiring always fills it.
 	ParentReceiver func(sender Sender) (receiver, fallback string, err error)
@@ -128,7 +126,6 @@ func Run(ctx context.Context, opts Options) error {
 
 	runCtx, stop := context.WithCancel(ctx)
 	defer stop()
-	srv.ctx = runCtx
 	scheduler := NewScheduler(store, opts.Delivery, opts.Clock)
 	scheduler.Start()
 	srv.wg.Add(2)
@@ -220,9 +217,7 @@ type daemon struct {
 	store *Store
 	// done is closed when the daemon shuts down, which ends every waiting connection.
 	done chan struct{}
-	// ctx ends when the daemon starts to shut down; the broker ends the children it waits on by it.
-	ctx context.Context
-	wg  sync.WaitGroup
+	wg   sync.WaitGroup
 	// hubRecord is what the daemon remembers of recording its hub.
 	// The daemon records its hub at startup and again on each request that resolves a sender.
 	hubRecord hubRecordState
@@ -286,14 +281,6 @@ func (d *daemon) serve(conn *net.UnixConn) {
 	}
 	if req.Verb == VerbDeliver || req.Verb == VerbConfirm {
 		if err := d.serveHubCall(conn, req); err != nil {
-			d.fail(conn, err)
-		}
-		return
-	}
-	// A broker verb is routed ahead of resolve:
-	// the broker places the caller itself, and the peer's pidfd must stay open for it.
-	if IsBrokerVerb(req.Verb) {
-		if err := d.serveBroker(conn, req); err != nil {
 			d.fail(conn, err)
 		}
 		return
@@ -606,7 +593,7 @@ func (d *daemon) dispatch(conn *net.UnixConn, reader *bufio.Reader, sender Sende
 		}
 		ok.ID = id
 	default:
-		return fmt.Errorf("%s %q", unknownVerbText, req.Verb)
+		return fmt.Errorf("creel: unknown verb %q", req.Verb)
 	}
 	return d.write(conn, ok)
 }

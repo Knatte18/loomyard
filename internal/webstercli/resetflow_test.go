@@ -1,10 +1,8 @@
-// resetflow_test.go drives the reset verb over real git and both origins:
-// through its cobra command, and through ResetForTent for a tented session's run on the host.
+// resetflow_test.go drives the reset verb's cobra command over real git and both origins.
 
 package webstercli
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,10 +11,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gitkit"
-	"github.com/Knatte18/loomyard/internal/runplan"
-	"github.com/Knatte18/loomyard/internal/tenting"
-	"github.com/Knatte18/loomyard/internal/testkit/hostrunkit"
-	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 )
@@ -57,47 +51,10 @@ func (r *cliRig) wantNoRun(t *testing.T) {
 	}
 }
 
-// plantLink replaces path with a link to a copy of its content outside every worktree.
-// It returns the copy's path and a func that puts the file back.
-func plantLink(t *testing.T, path string) (string, func()) {
-	t.Helper()
-	content, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	target := filepath.Join(t.TempDir(), "target")
-	if err := os.WriteFile(target, content, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(target, path); err != nil {
-		t.Fatal(err)
-	}
-	return target, func() {
-		t.Helper()
-		if err := os.Remove(path); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, content, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-// afterHostMove runs hook once a host run's reset has moved the branch, until the test ends.
-func afterHostMove(t *testing.T, hook func()) {
-	t.Helper()
-	hostResetMovedHook.Store(&hook)
-	t.Cleanup(func() { hostResetMovedHook.Store(nil) })
-}
-
-// Its host-run step sets PATH, HOME, XDG_STATE_HOME and CLAUDE_CONFIG_DIR.
-// Its tented step sets tenting.InsideEnv and tenting.CodeStoreEnv.
-// All of them are process-wide, so neither it nor those steps run in parallel.
+// TestResetVerbFlow drives the reset verb's moves and refusals over a hub holding one pair.
 func TestResetVerbFlow(t *testing.T) {
 	tiergate.Require(t, 1)
+	t.Parallel()
 
 	t.Run("start moves both branches back, archives the run and pushes the records", func(t *testing.T) {
 		t.Parallel()
@@ -325,194 +282,5 @@ func TestResetVerbFlow(t *testing.T) {
 			t.Errorf("records HEAD subject = %q; want the reset's commit", got)
 		}
 		r.wantRecordsPushed(t)
-	})
-
-	// Not parallel: it sets PATH, HOME, XDG_STATE_HOME and CLAUDE_CONFIG_DIR.
-	t.Run("the host run moves the pair's own branch alone", func(t *testing.T) {
-		const second, secondRecords, session = "second", "second-records", "master-session"
-		// The build of tenter needs the real HOME, so it comes before the step replaces it.
-		tenter := lymbin.InstallTenter(t)
-		r := newCLIRig(t)
-		records := fabricengine.RecordsWorktree(r.loc)
-		branch := gitkit.CurrentBranch(t, r.root)
-
-		start := gitkit.RevParse(t, r.root, "HEAD")
-		head := r.commit(t, "work.txt", "work", "batch work")
-		r.commit(t, "later.txt", "later", "later commit")
-		gitkit.Git(t, r.root, "push", "-q", "origin", branch)
-
-		gitkit.Git(t, r.root, "switch", "-q", "-c", second)
-		pushed := r.commit(t, "second.txt", "pushed", "second branch")
-		gitkit.Git(t, r.root, "push", "-q", "origin", second)
-		r.commit(t, "second.txt", "unpushed", "unpushed on the second branch")
-		gitkit.Git(t, r.root, "switch", "-q", branch)
-		gitkit.Git(t, records, "branch", "-q", secondRecords)
-		gitkit.Git(t, records, "push", "-q", "origin", secondRecords)
-		secondRecordsTip := originTip(t, r.hub.RecordsBare, secondRecords)
-
-		r.save(t, &websterengine.State{
-			MasterSessionID: session,
-			State:           runplan.State{Batches: map[int]*websterengine.BatchState{1: {Slug: "only", Kind: "fork", StartSHA: start}}},
-		})
-		if err := os.MkdirAll(r.cli.geom.ReportsDir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		report := &runplan.Report{Status: runplan.ReportStatusOK, HeadSHA: head}
-		if err := runplan.WriteReport(filepath.Join(r.cli.geom.ReportsDir, websterengine.ReportFileName(1, "only")), report); err != nil {
-			t.Fatalf("WriteReport: %v", err)
-		}
-
-		home := t.TempDir()
-		t.Setenv("HOME", home)
-		t.Setenv("XDG_STATE_HOME", filepath.Join(home, ".local", "state"))
-		t.Setenv("CLAUDE_CONFIG_DIR", "")
-		for _, dir := range []string{filepath.Join(home, ".local", "state", "lym"), filepath.Join(home, ".local", "state", "tenter"), filepath.Join(home, ".config", "git")} {
-			if err := os.MkdirAll(dir, 0o700); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[user]\n\tname = Test\n\temail = test@test.com\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		hostrunkit.WriteMasterTranscript(t, home, r.loc.AnchorPath(), session)
-		t.Setenv(tenting.InsideEnv, "")
-		lymbin.ApproveTenter(t, tenter, hostrunkit.InstallHostGitPolicy(t, r.loc.HubPath))
-
-		reset := func() (map[string]any, error) {
-			t.Helper()
-			answer, runErr := ResetForTent(r.loc, 1)
-			var envelope map[string]any
-			if err := json.Unmarshal(answer, &envelope); err != nil {
-				t.Fatalf("ResetForTent() = %q, %v; want one JSON envelope", answer, runErr)
-			}
-			return envelope, runErr
-		}
-
-		// A link planted where the run would write its state is refused before anything moves.
-		refused := func(part string) {
-			t.Helper()
-			own, origin := gitkit.RevParse(t, r.root, "refs/heads/"+branch), originTip(t, r.hub.CodeBare, branch)
-			envelope, err := reset()
-			if err == nil || envelope["ok"] != false || !strings.Contains(err.Error(), part) {
-				t.Errorf("ResetForTent() = %v, %v; want a refusal containing %q", envelope, err, part)
-			}
-			if got := gitkit.RevParse(t, r.root, "refs/heads/"+branch); got != own {
-				t.Errorf("a refused reset moved the own branch from %s to %s", own, got)
-			}
-			if got := originTip(t, r.hub.CodeBare, branch); got != origin {
-				t.Errorf("a refused reset moved origin's branch from %s to %s", origin, got)
-			}
-		}
-		moved := func() map[string]any {
-			t.Helper()
-			envelope, err := reset()
-			if err != nil {
-				t.Fatalf("ResetForTent() error = %v; want nil", err)
-			}
-			return envelope
-		}
-		_, restore := plantLink(t, filepath.Join(r.cli.geom.WebsterDir, "state.json"))
-		refused("state.json")
-		restore()
-
-		envelope := moved()
-
-		requireKeys(t, envelope, true, "target", "sha")
-		if envelope["target"] != "report-head" || envelope["sha"] != head || envelope["push_error"] != nil {
-			t.Errorf("envelope = %v; want report-head at %s with no push_error", envelope, head)
-		}
-		if got := gitkit.RevParse(t, r.root, "HEAD"); got != head {
-			t.Errorf("HEAD = %s; want %s", got, head)
-		}
-		if got := originTip(t, r.hub.CodeBare, branch); got != head {
-			t.Errorf("origin's branch = %s; want %s", got, head)
-		}
-		if got := originTip(t, r.hub.CodeBare, second); got != pushed {
-			t.Errorf("origin's second branch = %s; want %s", got, pushed)
-		}
-		if got := originTip(t, r.hub.RecordsBare, secondRecords); got != secondRecordsTip {
-			t.Errorf("records origin's second branch = %s; want %s", got, secondRecordsTip)
-		}
-		r.wantRecordsPushed(t)
-
-		// HEAD switched after the move: the run pushes neither worktree's other branch.
-		recordsBranch := gitkit.CurrentBranch(t, records)
-		afterHostMove(t, func() { gitkit.Git(t, r.root, "switch", "-q", second) })
-		moved()
-		if got := originTip(t, r.hub.CodeBare, second); got != pushed {
-			t.Errorf("origin's second branch = %s after HEAD switched to it; want %s", got, pushed)
-		}
-		gitkit.Git(t, r.root, "switch", "-q", branch)
-		afterHostMove(t, func() { gitkit.Git(t, records, "switch", "-q", secondRecords) })
-		envelope = moved()
-		if pushErr, _ := envelope["push_error"].(string); !strings.Contains(pushErr, recordsBranch) {
-			t.Errorf("push_error = %q; want it to name the records branch %s", pushErr, recordsBranch)
-		}
-		if got := originTip(t, r.hub.RecordsBare, secondRecords); got != secondRecordsTip {
-			t.Errorf("records origin's second branch = %s after records HEAD switched to it; want %s", got, secondRecordsTip)
-		}
-		gitkit.Git(t, records, "switch", "-q", recordsBranch)
-		hostResetMovedHook.Store(nil)
-
-		// A link planted at FETCH_HEAD is not written through.
-		fetchHead := filepath.Join(gitkit.Git(t, r.root, "rev-parse", "--absolute-git-dir"), "FETCH_HEAD")
-		if err := os.WriteFile(fetchHead, []byte("untouched\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		linked, restore := plantLink(t, fetchHead)
-		moved()
-		if got, err := os.ReadFile(linked); err != nil || string(got) != "untouched\n" {
-			t.Errorf("the target of the FETCH_HEAD link = %q, %v; want it unchanged", got, err)
-		}
-		restore()
-
-		theirs := gitkit.Git(t, r.root, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "theirs")
-		gitkit.Git(t, r.root, "push", "-q", "origin", theirs+":refs/heads/"+branch)
-		refused(theirs)
-		gitkit.Git(t, r.root, "push", "-q", "--force", "origin", head+":refs/heads/"+branch)
-
-		secondTip := gitkit.RevParse(t, r.root, "refs/heads/"+second)
-		gitkit.Git(t, r.root, "switch", "-q", second)
-		refused("git switch " + branch)
-		if got := gitkit.RevParse(t, r.root, "refs/heads/"+second); got != secondTip {
-			t.Errorf("the second branch = %s; want %s", got, secondTip)
-		}
-		gitkit.Git(t, r.root, "switch", "-q", branch)
-
-		_, restore = plantLink(t, filepath.Join(r.cli.geom.ReportsDir, websterengine.ReportFileName(1, "only")))
-		refused("no readable report")
-		restore()
-		transcript := hostrunkit.TranscriptPath(home, r.loc.AnchorPath(), session)
-		_, restore = plantLink(t, transcript)
-		refused(filepath.Base(transcript))
-		restore()
-	})
-
-	// Not parallel: it sets tenting.InsideEnv and tenting.CodeStoreEnv.
-	t.Run("a tented session is refused before any lock", func(t *testing.T) {
-		r := newCLIRig(t)
-		r.seedResetRun(t)
-		head := gitkit.RevParse(t, r.root, "HEAD")
-		t.Setenv(tenting.InsideEnv, "1")
-		t.Setenv(tenting.CodeStoreEnv, gitkit.Git(t, r.root, "rev-parse", "--path-format=absolute", "--git-common-dir"))
-		lockPath := filepath.Join(r.cli.geom.ScratchDir, "mutate.lock")
-		if err := os.Remove(lockPath); err != nil && !os.IsNotExist(err) {
-			t.Fatal(err)
-		}
-
-		requireKeys(t, r.run(t, "reset", "--to", "start"), false)
-
-		if _, err := os.Stat(lockPath); !os.IsNotExist(err) {
-			t.Errorf("stat(mutate.lock) = %v; want the refused target to take no lock", err)
-		}
-		// The rig's runner has no broker, so the report-head reset has no host to ask.
-		envelope := r.run(t, "reset", "--to", "report-head", "--batch", "1")
-		requireKeys(t, envelope, false)
-		if message, _ := envelope["error"].(string); !strings.Contains(message, "no broker") {
-			t.Errorf("error = %q; want it to name the missing broker", message)
-		}
-		if got := gitkit.RevParse(t, r.root, "HEAD"); got != head {
-			t.Errorf("a refused reset moved HEAD from %s to %s", head, got)
-		}
 	})
 }

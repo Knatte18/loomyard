@@ -141,7 +141,6 @@ func (c *burlerCLI) wireHub(loc *lymcwd.Location, stencilsDirOverride, targetDir
 		ShuttleConfig: shuttleCfg,
 		Dirs:          fabricengine.ConfigDirs(loc),
 		Worktree:      hubgeom.EngineWorktree(loc),
-		Broker:        creelcli.BrokerDial(loc),
 	})
 	if err != nil {
 		return err

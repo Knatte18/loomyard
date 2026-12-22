@@ -1,6 +1,6 @@
 # PATTERN-lym-files
 
-Placing a file, temp dir, lock or link: tracked under `_lym`; cache under `.lym`; machine-wide and session-unreachable worktree state under the user state dir; named only by `lymdirs`; temp via `lymtemp` bar host stage dirs in `lym-host`; locks via `lock`, links via `fslink`.
+Placing a file, temp dir, lock or link: tracked under `_lym`; cache under `.lym`; machine-wide and session-unreachable worktree state under the user state dir; named only by `lymdirs`; temp via `lymtemp`, locks via `lock`, links via `fslink`.
 
 ## Durable and ephemeral state
 
@@ -113,20 +113,12 @@ and its start is refused when a write grant covers the directory that holds that
 - The reed identity directory `lymdirs.ReedIdentityDirName` holds the strand identity records of each anchor, one per strand.
   They place a strand for a process outside every tent, so a confined session must not forge them.
   Reed rewrites a record under its op lock and the record's own lock, and a reader reads it with no lock.
-- The broker run directory `lymdirs.BrokerRunDirName` holds one directory per run the strand broker starts:
-  the run's prompt and its recorded result, which a confined session must neither swap nor forge.
-  It is no worktree's state, so it holds no directory per anchor, and `shuttleengine` guards it like the others.
-- The git shim directory `lymdirs.GitShimDirName` holds one directory per lym binary, each with that binary's `git` script.
-  A tent reads and executes the script and never writes it.
 - The autorun approval directory `lymdirs.AutorunApprovalDirName` holds each anchor's approval record and its lock.
   The record names the task head whose editor and direnv autorun files the operator approved for landing,
   so a confined session must not forge it.
   No teardown deletes it: it approves only files as the operator saw them, so a later task in the same anchor gains nothing.
 - The test timing directory `lymdirs.TestTimingDirName` holds the lock `lymdirs.TestTimingRedundancyLockName`,
   which one redundancy measurement of the machine holds at a time, whichever hub or checkout it runs from.
-- The host-private directory `lymdirs.LymHostDirName` holds one directory per hub, named by `standalonestate.Hash8` of the hub's path,
-  and in it one private directory per host git operation, such as the index copy of a stage.
-  A confined session does not write it.
 - The release directory `netdirs.ReleaseDirName` holds one release:
   the manifest, its signature, the plugin tar and the machine-wide install lock.
   A confined session does not write it.
@@ -161,9 +153,6 @@ and its start is refused when a write grant covers the directory that holds that
   since the farm user writes it and the operator's user reads it.
   The server is its one writer and replaces it whole through a rename,
   since a reader of another user may make no lock file there.
-- The host git policy's directory `lymdirs.TenterGitDirName` holds one config directory per hub.
-  A confined session writes neither a config directory nor its parent,
-  so it cannot put another approved policy in its place.
 - What lives there is still a cache a fresh machine starts without, and an absent file reads as empty.
   Each record there is Go-written JSON read and rewritten through `internal/state`, so an unknown key survives a rewrite.
   The farm server's status record above is the one exception.
@@ -175,15 +164,11 @@ and its start is refused when a write grant covers the directory that holds that
 
 ## Temp root
 
-Rule: Creating temp file or dir: under `internal/lymtemp`'s run dir, or its session dir for a process that outlives its starter; never `os.TempDir()`, bar the exception below. (test)
+Rule: Creating temp file or dir: under `internal/lymtemp`'s run dir; never `os.TempDir()`. (test)
 
-A temp file or directory that lym or its tests create lives in the process run directory of `internal/lymtemp`,
-or in a session directory when its process outlives its starter.
+A temp file or directory that lym or its tests create lives in the process run directory of `internal/lymtemp`.
 It never lives directly in the system temp directory.
 
-- The one exception is the per-operation directories of host git runs under `lymdirs.LymHostDirName`,
-  since the run directories lie under the temp root that a confined session writes.
-  Creel's daemon removes its hub's leftover stage directories at its start.
 - The root is `<system temp>/lym-<uid>` off Windows and `<system temp>\lym` on Windows.
   On Windows the system temp directory is already per user.
   The root is created 0700 and refused unless it is a real directory owned by the user; a refused root creates nothing.
@@ -194,9 +179,7 @@ It never lives directly in the system temp directory.
   the root never lies in a checkout, and the temp package then reaches no `lymdirs` name.
   `lymtemp.MkdirTemp` and `lymtemp.CreateTemp` create below it.
 - A session directory is named `s` plus the first four bytes of the SHA-256 of an owner path, hex-encoded.
-  `lymtemp.SessionDir` makes it below the root, created 0700 and refused unless it is the user's private directory.
-  It refuses an owner path that does not exist, since the sweep would remove the directory at once.
-  It is for a process that outlives its starter and so holds no run directory's lock.
+  No code makes one; the sweep handles those already under the root.
   The file `<directory>.owner` beside it names the owner path, whose life bounds the directory's.
 - A process takes a lym root as its own when its system temp directory is already a run or session directory under it.
   It makes its run directory beside the parent's, so nesting never pushes a tmux socket path past the `sun_path` limit.
@@ -218,7 +201,7 @@ It never lives directly in the system temp directory.
   It fails an `os.MkdirTemp` or `os.CreateTemp` call whose first argument is `""` or `os.TempDir()`.
   `t.TempDir()` and a dir naming any other directory stay allowed.
 - The scan's allowlist is keyed `<file>:<call>` and admits one call with a reason naming the obstacle.
-  An admitted site removes what it creates on normal exit, unless an exception above says what else does.
+  An admitted site removes what it creates on normal exit, unless its reason says what else does.
   Such an entry lets through only that site's directory left in the system temp directory after a kill.
 - Bound: the scan sees the static shape only.
   A directory held in a variable that holds `""` or the system temp directory passes.

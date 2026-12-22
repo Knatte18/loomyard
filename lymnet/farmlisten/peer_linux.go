@@ -17,7 +17,7 @@ import (
 
 // readPeer returns the process that connected to conn, as the kernel recorded it at connect time.
 // The peer is tented when its network namespace is not the listener's.
-// A peer already reaped is tented and has no pid, so no pid of another process stands for it.
+// A peer already reaped is tented.
 // A kernel that hands out no SO_PEERPIDFD leaves the peer with no pidfd, and its exit cannot be told.
 // An error leaves the peer's tenting unknown; the peer returned with it still holds what was read and must be closed.
 func readPeer(conn net.Conn) (socketPeer, error) {
@@ -47,7 +47,7 @@ func readPeer(conn net.Conn) (socketPeer, error) {
 		}
 		return socketPeer{}, fmt.Errorf("farmlisten: read the peer credentials of the gate call: %w", credErr)
 	}
-	found := socketPeer{pid: int(cred.Pid)}
+	var found socketPeer
 	switch {
 	case pidfdErr == nil:
 		found.pidfd = os.NewFile(uintptr(pidfd), "gate-call-pidfd")
@@ -61,9 +61,9 @@ func readPeer(conn net.Conn) (socketPeer, error) {
 	if err != nil {
 		return found, fmt.Errorf("farmlisten: read the listener's network namespace: %w", err)
 	}
-	peer, err := os.Readlink(netNamespaceLink(strconv.Itoa(found.pid)))
+	peer, err := os.Readlink(netNamespaceLink(strconv.Itoa(int(cred.Pid))))
 	if err != nil {
-		return found, fmt.Errorf("farmlisten: read the network namespace of process %d: %w", found.pid, err)
+		return found, fmt.Errorf("farmlisten: read the network namespace of process %d: %w", cred.Pid, err)
 	}
 	found.tented = peer != own
 	return found, nil

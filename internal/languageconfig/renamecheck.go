@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/proc"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
 
@@ -51,7 +50,7 @@ func RenameCheckRunnerWithEnv(vars func() ([]string, error)) RenameCheckRunner {
 		if err != nil {
 			return -1, "", fmt.Errorf("load the check's environment: %w", err)
 		}
-		env := slices.Concat(tenting.StripGitShimEnv(os.Environ()), entries)
+		env := slices.Concat(os.Environ(), entries)
 		for _, v := range proc.BuildServerOffEnv {
 			env = append(env, v.Name+"="+v.Value)
 		}

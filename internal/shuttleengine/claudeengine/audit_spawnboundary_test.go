@@ -7,7 +7,6 @@
 package claudeengine
 
 import (
-	"os"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -23,7 +22,7 @@ func TestAuditForkTranscript_SpawnBoundaryAgentCallExcluded(t *testing.T) {
 	transcript := writeSpawnBoundaryFixture(t, forkMeta)
 	meta, metaFound := readSubagentMeta(transcript)
 
-	report, err := auditForkTranscript(os.Open, transcript, meta, metaFound, nil)
+	report, err := auditForkTranscript(transcript, meta, metaFound, nil)
 	if err != nil {
 		t.Fatalf("auditForkTranscript() error: %v", err)
 	}
@@ -55,7 +54,7 @@ func TestAuditForkTranscript_MissingMetaFallsBackToCountingEverything(t *testing
 	t.Parallel()
 	transcript := writeSpawnBoundaryFixture(t, "")
 
-	report, err := auditForkTranscript(os.Open, transcript, subagentMeta{}, false, nil)
+	report, err := auditForkTranscript(transcript, subagentMeta{}, false, nil)
 	if err != nil {
 		t.Fatalf("auditForkTranscript() error: %v", err)
 	}

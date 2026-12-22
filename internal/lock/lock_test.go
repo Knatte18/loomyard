@@ -6,7 +6,6 @@ package lock_test
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 
@@ -73,27 +72,6 @@ func TestTryAcquireWriteLock(t *testing.T) {
 	t.Parallel()
 
 	tmpDir := t.TempDir()
-
-	// The no-follow acquire is built for Linux only.
-	if runtime.GOOS == "linux" {
-		t.Run("a no-follow acquire refuses a symlink and creates nothing at its target", func(t *testing.T) {
-			dir := t.TempDir()
-			target := filepath.Join(t.TempDir(), "planted")
-			if err := os.Symlink(target, filepath.Join(dir, "linked.lock")); err != nil {
-				t.Fatalf("Symlink() = %v", err)
-			}
-
-			held, err := lock.AcquireWriteLockNoFollow(dir, "linked.lock")
-
-			if err == nil {
-				held.Release()
-				t.Fatalf("AcquireWriteLockNoFollow() over a symlink = nil error; want a refusal")
-			}
-			if _, statErr := os.Lstat(target); !os.IsNotExist(statErr) {
-				t.Errorf("the link's target stands after the refusal (Lstat error = %v); want it absent", statErr)
-			}
-		})
-	}
 
 	t.Run("succeeds and creates the lock file", func(t *testing.T) {
 		lockPath := filepath.Join(tmpDir, "try1.lock")

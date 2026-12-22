@@ -203,11 +203,6 @@ func pushLockBusyError(lockDir string, lockWait time.Duration) error {
 // A code side rejected by an origin tip that no transition of the run names resets that tip.
 // It never resets past a commit this machine did not make: the push is then refused, naming that commit.
 //
-// A non-empty push.RecordsBranch pushes that records branch alone, for a caller acting for a confined session.
-// The code worktree's HEAD is not read and nothing of the code side is pushed.
-// Before any lock, it refuses a records HEAD that names another branch, and a linked file among the records git files.
-// A rejected push is not replayed, and is recorded as a failed push.
-//
 // Returns (PushResult{}, nil) with no lock taken when opts.SkipGit or opts.SkipPush is true.
 // It returns the same for a review pair, whose branches carry another author's name.
 // A process is refused before anything else, with no record, when it has not supplied the run-records paths.
@@ -243,19 +238,6 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 	reads := newSnapshotReader(l.HubPath, nil)
 	weft := reads.repo(weftPath)
 
-	recordsOnly := push.RecordsBranch != ""
-	if recordsOnly {
-		// A detached HEAD reads as no branch.
-		head, _ := weft.CurrentBranch()
-		if refusal := fabriccore.HostRecordsPushRefusal(head, push.RecordsBranch); refusal != "" {
-			return fabriclayout.PushResult{}, errors.New(refusal)
-		}
-		if err := refuseLinkedRecordsGitFiles(weftPath); err != nil {
-			return fabriclayout.PushResult{}, err
-		}
-		opts.branch = push.RecordsBranch
-	}
-
 	// A pair's push is held and teardown-guarded under its own slug; the prime's records push is neither.
 	slug := ""
 	if !isPrime {
@@ -284,7 +266,7 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 		return fabriclayout.PushResult{}, err
 	}
 	owed := map[string]fabriclayout.PushSpawn{pushSideRecords: {WeftPath: weftPath, PauseSlug: slug, TeardownSlug: slug}}
-	if !isPrime && !recordsOnly {
+	if !isPrime {
 		owed[pushSideCode] = fabriclayout.PushSpawn{WarpPath: warpPath, PauseSlug: slug, TeardownSlug: slug}
 	}
 
@@ -324,10 +306,6 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 		var retryRecords func(reader *snapshotReader, path string) (bool, error)
 		if side == pushSideRecords {
 			retryRecords = func(reader *snapshotReader, path string) (bool, error) {
-				// A replay and its push follow HEAD, so a push of a named branch replays nothing.
-				if recordsOnly {
-					return false, errOriginAhead
-				}
 				return retryWeftPush(rec, reader, l.HubPath, path, opts.RunSlug, push.Here, sideOpts.ceiling)
 			}
 		}
@@ -404,9 +382,6 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 		codePushSkipped = ""
 		if isPrime {
 			codePushSkipped = unpushedCodeBranchNote(reads, warpPath)
-			return false, pushRecordsSide()
-		}
-		if recordsOnly {
 			return false, pushRecordsSide()
 		}
 		if err := pushRecordsSide(); err != nil {

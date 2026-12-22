@@ -45,7 +45,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gatecli"
 	"github.com/Knatte18/loomyard/internal/gitexec"
-	"github.com/Knatte18/loomyard/internal/gitshimcli"
 	"github.com/Knatte18/loomyard/internal/hardencli"
 	"github.com/Knatte18/loomyard/internal/heddlecli"
 	"github.com/Knatte18/loomyard/internal/heddleengine"
@@ -284,10 +283,6 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 				orchcli.InstallReconcileNotifier(cmd.Context())
 				// Fabric takes the run records' paths, the run locks and the status codec only through these seams.
 				fabriccli.InstallRequiredSeams()
-				// A tented merge step runs on the host through the strand broker, which fabric's command does not import.
-				fabriccli.InstallHostMergeRunner(creelcli.RunHostMerge)
-				// A tented verb's commits and pulls of its own records and its hub's board reach the host the same way.
-				fabricengine.InstallTentHost(creelcli.TentHost())
 				// A pair's teardown drops the unread creel mail about its run, so no orch reads it as live.
 				orchcli.InstallRunMailDropper()
 				// A shared account link a tented session changed is mailed to an orch even by a runner with no notifier of its own.
@@ -368,7 +363,6 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 		hardencli.Command(),
 		viewcli.Command(),
 		reviewcli.Command(),
-		gitshimcli.Command(),
 		sandboxcli.Command(),
 	)
 

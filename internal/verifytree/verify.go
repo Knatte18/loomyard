@@ -20,12 +20,10 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
-	"github.com/Knatte18/loomyard/internal/cardverify"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
 
@@ -538,11 +536,6 @@ func runAndRecord(ctx context.Context, p Paths, site Site, command, tree, commit
 	// so a test driving `lym fabric` never meets a role guard that reads it.
 	// It never inherits the prebuilt-lym variable either: its own go test builds lym once per test binary.
 	env := slices.DeleteFunc(gateslot.StripPrebuilt(os.Environ()), func(entry string) bool { return strings.HasPrefix(entry, agentname.StrandNameEnv+"=") })
-	// A gate call is lym's own program: inside a tent it reaches the host through the shim's variables,
-	// and it takes them off what it runs itself.
-	if !cardverify.IsGateCall(command) {
-		env = tenting.StripGitShimEnv(env)
-	}
 
 	logPath, err := nextLogPath(p.Dir)
 	if err != nil {

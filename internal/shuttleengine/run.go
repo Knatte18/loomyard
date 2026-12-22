@@ -67,10 +67,6 @@ type Runner struct {
 	gateWaits gateWaitReader
 	// step is the shed step the runner's process runs, nil when it was told none; start copies it into each run's record.
 	step *StepTie
-	// broker is the strand broker a tented runner reaches its runs through; nil, the default, keeps the in-process runner.
-	broker Broker
-	// joinCap bounds one join of a brokered run; a non-positive value never gives up.
-	joinCap time.Duration
 	// holdsMu guards holds.
 	holdsMu sync.Mutex
 	// holds keeps one turn-start hold per strand guid, so repeated probes of a strand share one hold.
@@ -347,9 +343,6 @@ type Run struct {
 	attachPromptTried bool
 	// attached reports that Attach rebuilt this handle over a persisted record, so Wait first sends an unsent prompt.
 	attached bool
-	// brokered is set for a handle over a run a broker's host runner holds.
-	// Wait joins that run and Stop ends it through the broker.
-	brokered *brokeredHandle
 	// promptSentAt is the run clock's time the deferred prompt line was last typed through this handle, zero when it was not;
 	// sendMu guards it.
 	promptSentAt time.Time
@@ -622,9 +615,6 @@ func (r *Runner) StartSession(spec Spec) (OpenResult, error) {
 func (r *Runner) start(spec Spec, gate GateSpec) (*Run, Result, error) {
 	if r.toldErr != nil {
 		return nil, Result{}, r.toldErr
-	}
-	if r.broker != nil {
-		return r.startBrokered(spec, gate)
 	}
 	if err := spec.validate(r.worktreeRoot, r.cfg); err != nil {
 		return nil, Result{}, err

@@ -48,7 +48,7 @@ func (e *Engine) EndStrandProcess(guid string) error {
 		}
 
 		var paneIDs []string
-		if paneID := e.killablePaneLocked(st.Strands[idx]); paneID != "" {
+		if paneID := st.Strands[idx].PaneID; paneID != "" {
 			paneIDs = []string{paneID}
 		}
 		reapPIDs, leftWindows, _ := e.killStrandPanes(st, paneIDs, true)

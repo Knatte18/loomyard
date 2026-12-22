@@ -265,28 +265,6 @@ const ReedLaunchDirName = "reed-launch"
 // A confined session can write its own worktree, so the records sit outside every worktree.
 const ReedIdentityDirName = "reed-identity"
 
-// BrokerRunDirName is the directory under the per-user lym state directory that holds the strand broker's runs.
-// It holds one directory per run the broker starts for a confined caller: the run's prompt and its recorded result.
-// A confined session must neither swap a prompt nor forge a result, so the runs sit outside every worktree.
-const BrokerRunDirName = "broker-runs"
-
-// GitShimDirName is the directory under the per-user lym state directory that roots the git shims.
-// It holds one directory per lym binary, each with one script `git` that runs that binary's `gitshim` verb.
-// A tent reads and executes the scripts and never writes them.
-const GitShimDirName = "git-shim"
-
-// LymHostDirName is the host-private directory under the per-user lym state directory for host git runs.
-// It holds one directory per hub, named by the hash of the hub's path.
-// Each holds one private directory per host git operation: a stage's index copy and the lock git takes beside it.
-// A confined session writes nothing there.
-const LymHostDirName = "lym-host"
-
-// TenterGitDirName is the directory under the per-user lym state directory for the host git policy.
-// It holds one tenter config directory per hub, named by the hash of the hub's path.
-// A confined session writes neither it nor its parent,
-// so no session can delete a config directory or plant a link to another approved one in its place.
-const TenterGitDirName = "tenter-git"
-
 // AutorunApprovalDirName is the directory under the per-user lym state directory that holds the autorun approvals.
 // It holds one directory per anchor, named by the anchor's hash, and each holds the task's approval record and its lock.
 // A record names the task head whose editor and direnv autorun files the operator approved for landing.

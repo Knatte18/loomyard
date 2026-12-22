@@ -5,7 +5,6 @@ package websterengine
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
@@ -25,61 +24,6 @@ type AuditEngines interface {
 	Lookup(name string) (shuttleengine.Engine, error)
 	DefaultName() string
 	shuttleengine.EngineNamer
-}
-
-// noFollowAuditor is an engine that can audit a session without following a link on the way to a transcript.
-type noFollowAuditor interface {
-	AuditForksNoFollow(sessionID, workdir string) (shuttleengine.ForkAudit, error)
-}
-
-// noFollowEngines is an engine lookup whose every engine audits without following a link.
-type noFollowEngines struct {
-	AuditEngines
-}
-
-// NoFollowEngines returns engines with every looked-up engine auditing its sessions without following a link.
-// It serves a caller reading transcripts another process writes.
-// Looking up an engine that cannot audit so is refused.
-func NoFollowEngines(engines AuditEngines) AuditEngines {
-	return noFollowEngines{AuditEngines: engines}
-}
-
-// Lookup returns the engine registered under name, auditing without following a link.
-func (e noFollowEngines) Lookup(name string) (shuttleengine.Engine, error) {
-	engine, err := e.AuditEngines.Lookup(name)
-	if err != nil {
-		return nil, err
-	}
-	audit, isAudit := engine.(AuditEngine)
-	noFollow, isNoFollow := engine.(noFollowAuditor)
-	if !isAudit || !isNoFollow {
-		if name == "" {
-			name = e.DefaultName()
-		}
-		return nil, fmt.Errorf("webster: engine %q cannot read a session's transcripts without following a link; way forward: the operator runs `lym webster reset --to report-head` from a host shell", name)
-	}
-	return noFollowEngine{AuditEngine: audit, auditor: noFollow}, nil
-}
-
-// noFollowEngine is one engine whose audits follow no link.
-type noFollowEngine struct {
-	AuditEngine
-	auditor noFollowAuditor
-}
-
-// AuditForks audits the session without following a link.
-func (e noFollowEngine) AuditForks(sessionID, workdir string) (shuttleengine.ForkAudit, error) {
-	return e.auditor.AuditForksNoFollow(sessionID, workdir)
-}
-
-// AuditForksIncremental audits the session without following a link and leaves out the transcripts in seen.
-func (e noFollowEngine) AuditForksIncremental(sessionID, workdir string, seen map[string]bool) (shuttleengine.ForkAudit, error) {
-	audit, err := e.auditor.AuditForksNoFollow(sessionID, workdir)
-	if err != nil {
-		return shuttleengine.ForkAudit{}, err
-	}
-	audit.Forks = slices.DeleteFunc(audit.Forks, func(fork shuttleengine.ForkReport) bool { return seen[fork.TranscriptPath] })
-	return audit, nil
 }
 
 // roleAuditEngine checks that the engine a role's choice resolves to can audit forks.

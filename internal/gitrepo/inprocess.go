@@ -53,8 +53,7 @@ const inProcessWalkLimit = 500
 var errAskGit = errors.New("gitrepo: the read needs git")
 
 // readsInProcess reports whether this handle's reads may go through go-git instead of git.
-// A handle that runs git through a wrapper reads through git.
-// So does a repository whose refs are in a backend other than files, which go-git cannot read.
+// A repository whose refs are in a backend other than files, which go-git cannot read, reads through git.
 // So does a process whose environment redirects what git reads, as GIT_INDEX_FILE does.
 // A config that does not read in process answers false as well.
 func (r *Repo) readsInProcess() bool {
@@ -62,7 +61,7 @@ func (r *Repo) readsInProcess() bool {
 		_, set := os.LookupEnv(name)
 		return set
 	})
-	if r.wrapped != nil || redirected {
+	if redirected {
 		return false
 	}
 	listing, err := gitexec.RepositoryConfig(r.gitDirArgs, r.path)

@@ -553,72 +553,32 @@ func TestLocalWritesFlow(t *testing.T) {
 		}
 	})
 
-	t.Run("OwnBranchPlumbing", func(t *testing.T) {
-		dir := gitrepo.NewRigRepo(t)
-		repo := gitrepo.New(dir)
-		first := gitrepo.RigRefSHA(t, dir, "HEAD")
-		second := gitrepo.RigCommit(t, dir, "seed.txt", "second")
-
-		gitkit.Git(t, dir, "branch", "topic", first)
-		if err := repo.UpdateRefFrom("refs/heads/topic", second, first, "move"); err != nil || gitrepo.RigRefSHA(t, dir, "topic") != second {
-			t.Errorf("UpdateRefFrom() error = %v; want topic moved", err)
-		}
-		if err := repo.UpdateRefFrom("refs/heads/topic", first, first, "stale"); !errors.Is(err, gitrepo.ErrRefMoved) {
-			t.Errorf("UpdateRefFrom(stale) error = %v; want ErrRefMoved", err)
-		}
-
-		flowWrite(t, dir, "seed.txt", "mine")
-		var gitErr *gitexec.GitError
-		if err := repo.ReadTreeMove(second, first); !errors.As(err, &gitErr) || flowFile(t, dir, "seed.txt") != "mine" {
-			t.Errorf("ReadTreeMove() over a change error = %v; want a refusal that keeps the change", err)
-		}
-		if err := repo.ReadTreeReset(first, true); err != nil || flowFile(t, dir, "seed.txt") != "seed" {
-			t.Errorf("ReadTreeReset() error = %v; want the first commit's content", err)
-		}
-		if err := repo.ReadTreeReset(second, true); err != nil {
-			t.Fatalf("ReadTreeReset(second) error = %v", err)
-		}
-
+	t.Run("AnIndexBuildLeavesTheCheckoutsIndexAlone", func(t *testing.T) {
+		tip := head(t)
+		seedBlob := gitkit.RevParse(t, dir, tip+":seed.txt")
 		ownIndex := flowFile(t, dir, ".git/index")
-		indexCopy := filepath.Join(t.TempDir(), "index")
-		if err := os.WriteFile(indexCopy, []byte(ownIndex), 0o644); err != nil {
-			t.Fatalf("write the index copy: %v", err)
+		buildIndex := filepath.Join(t.TempDir(), "index")
+		if err := repo.ReadTreeIntoIndex(buildIndex, tip); err != nil {
+			t.Fatalf("ReadTreeIntoIndex() error = %v", err)
 		}
-		flowWrite(t, dir, "seed.txt", "changed")
-		flowWrite(t, dir, "added", "new")
-		if err := repo.StageUpdateIntoIndex(indexCopy, nil); err != nil {
-			t.Fatalf("StageUpdateIntoIndex() error = %v", err)
+		if err := repo.SetIndexEntry(buildIndex, "added", "100644", seedBlob); err != nil {
+			t.Fatalf("SetIndexEntry(added) error = %v", err)
 		}
-		if err := repo.StageIntoIndex(indexCopy, []string{"added"}); err != nil {
-			t.Fatalf("StageIntoIndex() error = %v", err)
+		if err := repo.SetIndexEntry(buildIndex, "seed.txt", "", ""); err != nil {
+			t.Fatalf("SetIndexEntry(seed.txt, no blob) error = %v", err)
 		}
-		if err := repo.SetIndexEntry(indexCopy, "sub", "160000", first); err != nil {
-			t.Fatalf("SetIndexEntry() error = %v", err)
+		tree, err := repo.WriteIndexTree(buildIndex)
+		if err != nil {
+			t.Fatalf("WriteIndexTree() error = %v", err)
 		}
-		if got, err := repo.IndexGitlinks(indexCopy, []string{"."}); err != nil || !slices.Equal(got, []string{"sub"}) {
-			t.Errorf("IndexGitlinks() = (%q, %v); want sub", got, err)
+		if got := gitkit.RevParse(t, dir, tree+":added"); got != seedBlob {
+			t.Errorf("added in the written tree = %s; want %s", got, seedBlob)
 		}
-		tree, err := repo.WriteIndexTree(indexCopy)
-		if err != nil || gitkit.Git(t, dir, "show", tree+":seed.txt") != "changed" || gitkit.Git(t, dir, "show", tree+":added") != "new" {
-			t.Errorf("WriteIndexTree() = (%q, %v); want the staged contents", tree, err)
+		if got := gitkit.Git(t, dir, "ls-tree", "--name-only", tree, "seed.txt"); got != "" {
+			t.Errorf("seed.txt in the written tree = %q; want it left out", got)
 		}
 		if flowFile(t, dir, ".git/index") != ownIndex {
 			t.Errorf("the checkout's own index changed")
-		}
-
-		theirs := flowCommitAll(t, dir, "ours")
-		gitkit.Git(t, dir, "checkout", "-q", "-b", "side", second)
-		other := gitrepo.RigCommit(t, dir, "seed.txt", "theirs")
-		gitkit.Git(t, dir, "checkout", "-q", "main")
-		result, err := repo.MergeTreeStages(theirs, other)
-		if err != nil || result.Clean || len(result.Stages) != 3 {
-			t.Fatalf("MergeTreeStages() = (%+v, %v); want a conflict of three stages", result, err)
-		}
-		if err := repo.UpdateIndexInfo(result.Stages); err != nil {
-			t.Fatalf("UpdateIndexInfo() error = %v", err)
-		}
-		if unmerged, err := repo.HasUnmergedEntries(); err != nil || !unmerged {
-			t.Errorf("HasUnmergedEntries() = (%v, %v); want true", unmerged, err)
 		}
 	})
 }
@@ -752,7 +712,6 @@ func TestPushAndFetchFlow(t *testing.T) {
 	t.Run("QueuedBranchPushesShareOneRoundAndADeclinedRefHoldsBackNoOther", func(t *testing.T) {
 		t.Parallel()
 		remote, dir := gitrepo.NewRigRemote(t)
-		repo := gitrepo.New(dir)
 		branches := []string{"one", "declined", "two"}
 		tips := map[string]string{}
 		for _, branch := range branches {
@@ -762,9 +721,9 @@ func TestPushAndFetchFlow(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(remote, "hooks", "pre-receive"), []byte(hook), 0o755); err != nil {
 			t.Fatalf("write the hook: %v", err)
 		}
-		release, held, err := repo.TryHoldPushRound()
-		if err != nil || !held {
-			t.Fatalf("TryHoldPushRound() = (%v, %v); want held", held, err)
+		held, err := lock.AcquireWriteLock(filepath.Join(dir, ".git", gitrepo.PushRoundLockFileName))
+		if err != nil {
+			t.Fatalf("take the round lock: %v", err)
 		}
 		errs := make([]error, len(branches))
 		var pushes sync.WaitGroup
@@ -772,8 +731,8 @@ func TestPushAndFetchFlow(t *testing.T) {
 			pushes.Go(func() { errs[i] = gitrepo.New(dir).PushBranch("origin", branch, gitrepo.RefNamespace{}) })
 		}
 		awaitQueuedPushes(t, filepath.Join(dir, ".git", gitrepo.PushRoundDirName), len(branches))
-		if err := release(); err != nil {
-			t.Fatalf("release() error = %v", err)
+		if err := held.Release(); err != nil {
+			t.Fatalf("release the round lock: %v", err)
 		}
 		pushes.Wait()
 
@@ -949,9 +908,6 @@ func TestRemoteRefsLockFlow(t *testing.T) {
 		}
 		releaseOnce := sync.OnceValue(release)
 		t.Cleanup(func() { _ = releaseOnce() })
-		if _, held, err := repo.TryHoldRemoteRefs(); err != nil || held {
-			t.Errorf("TryHoldRemoteRefs() while held = (%v, %v); want not held", held, err)
-		}
 		fetched := make(chan error, 1)
 		go func() { fetched <- repo.Fetch() }()
 		select {

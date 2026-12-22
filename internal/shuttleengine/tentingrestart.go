@@ -1,8 +1,7 @@
 // tentingrestart.go restarts a running session when the tenting switch changed since its launch.
 // A session that runs without tenter is resumed inside it once the switch turns on, and the other way once it turns off.
-// A change between off and shim restarts no session: the git shim reaches a session at its next launch or revival.
 // A session is restarted only while it is idle, so a turn in progress ends first.
-// A restart for the switch first passes the check of the launch it would get, so that check's refusal ends no session.
+// A restart into tenter first passes the check of the launch it would get, so that check's refusal ends no session.
 
 package shuttleengine
 
@@ -54,7 +53,6 @@ func (r *Runner) tentingTenter() (string, error) {
 // A launch of a run whose record keeps it outside tenter would run outside, whatever the switch says.
 // A session that would move inside tenter first gets a check start of tenter.
 // It probes the paths lym guards, with the engine's paths the session's latest launch recorded.
-// A session inside tenter that a launch at shim would move out first gets that launch's check, of the host git policy.
 // A refusal, or a guarded path the session could write or redirect, is returned as the error.
 // Nothing is stopped for it.
 // An account the record does not name is first probed at the restart's launch:
@@ -83,26 +81,8 @@ func (r *Runner) TentingChanged(guid string) (bool, error) {
 		if _, _, err := r.checkSessionStart(tenterPath, Launch{GuardedPaths: state.GuardedPaths, GuardedLinks: state.GuardedLinks}, engine, runDir); err != nil {
 			return false, err
 		}
-	} else if !state.OutsideTenter && r.tentingStateNow(false) == TentingShim {
-		if err := r.checkShimStart(); err != nil {
-			return false, err
-		}
 	}
 	return true, nil
-}
-
-// checkShimStart makes the check a launch with the git shim makes now.
-// A runner that finds no lym binary has no check to make, unless it requires one, which is the error.
-func (r *Runner) checkShimStart() error {
-	lymBinary := r.tenter.look()
-	if lymBinary == "" {
-		if r.tenter.required {
-			return tenterRequiredError(TentingSwitchShim, "the session is not restarted")
-		}
-		return nil
-	}
-	_, err := shimWrapper(r.cfg, r.worktreeRoot, lymBinary, r.tenter)
-	return err
 }
 
 // restartOnTentingChange resumes the run's session in its strand when the tenting switch changed since its launch.
@@ -110,8 +90,7 @@ func (r *Runner) checkShimStart() error {
 // It restarts only an idle session, so a session in a turn is compared again once the turn ended.
 // A session the run cannot resume, with no recorded session or on an engine that resumes none, is never restarted.
 // A failed read of the switch or of the session's idleness restarts nothing; the read failure is logged once per episode.
-// A restart into tenter first gets a check start of tenter, before anything is stopped,
-// and a restart out of tenter at shim gets the check of a launch with the git shim.
+// A restart into tenter first gets a check start of tenter, before anything is stopped.
 // A refusal, or a guarded path the session could write or redirect, leaves the session running as it is,
 // and the comparison runs again after tentingCheckEvery.
 // The restart's first turn tells the session that nothing else changed.
@@ -133,8 +112,7 @@ func (run *Run) restartOnTentingChange() (Result, bool, error) {
 	tented, sessionID, outside := run.state.Tented, run.state.SessionID, run.state.OutsideTenter
 	run.recordMu.Unlock()
 	want := tenterPath != "" && !outside
-	toShim := tented && !outside && run.runner.tentingStateNow(false) == TentingShim
-	if (!want || tented) && !toShim {
+	if !want || tented {
 		// No restart that a check can refuse is wanted now, so a refusal episode under way is over.
 		watch.refusals.Recover("shuttle: no restart a check refused is wanted any more", "strandGUID", run.state.StrandGUID)
 		watch.refusalNoticed = false
@@ -148,9 +126,6 @@ func (run *Run) restartOnTentingChange() (Result, bool, error) {
 		return Result{}, false, nil
 	}
 	if want && !run.tenterAcceptsRestart(tenterPath) {
-		return Result{}, false, nil
-	}
-	if toShim && !run.shimAcceptsRestart() {
 		return Result{}, false, nil
 	}
 	logger.Info("shuttle: restarting the session to apply a change of the tenting switch", "strandGUID", run.state.StrandGUID, "sessionID", sessionID, "tented", want)
@@ -188,32 +163,19 @@ func (run *Run) tenterAcceptsRestart(tenterPath string) bool {
 	run.recordMu.Lock()
 	guarded := Launch{GuardedPaths: run.state.GuardedPaths, GuardedLinks: run.state.GuardedLinks}
 	run.recordMu.Unlock()
-	_, _, err := run.runner.checkSessionStart(tenterPath, guarded, run.engine, run.runDir)
-	return run.acceptsRestart(err, "outside", "into tenter")
-}
-
-// shimAcceptsRestart reports whether a launch with the git shim would start the session a restart takes out of tenter.
-// A refusal is logged and noticed once per episode.
-func (run *Run) shimAcceptsRestart() bool {
-	return run.acceptsRestart(run.runner.checkShimStart(), "inside", "out of tenter at shim")
-}
-
-// acceptsRestart reports whether checkErr, the outcome of the check of a restart, lets the restart go on.
-// A refusal is logged once per episode and noticed through the runner's notifier once per episode too.
-// runs says where the session keeps running, and restart names the restart held.
-func (run *Run) acceptsRestart(checkErr error, runs, restart string) bool {
+	_, _, checkErr := run.runner.checkSessionStart(tenterPath, guarded, run.engine, run.runDir)
 	watch := &run.tentingWatch
 	if checkErr == nil {
 		watch.refusals.Recover("shuttle: the check accepts the restart of the session again", "strandGUID", run.state.StrandGUID)
 		watch.refusalNoticed = false
 		return true
 	}
-	watch.refusals.Fail("shuttle: the restart of the session is held", "strandGUID", run.state.StrandGUID, "restart", restart, "error", checkErr)
+	watch.refusals.Fail("shuttle: the restart of the session is held", "strandGUID", run.state.StrandGUID, "error", checkErr)
 	if watch.refusalNoticed || run.runner.notifier == nil {
 		return false
 	}
 	watch.refusalNoticed = true
-	line := fmt.Sprintf("[tenter] the session of strand %q keeps running %s tenter, since its restart %s is refused: %v", run.state.StrandGUID, runs, restart, checkErr)
+	line := fmt.Sprintf("[tenter] the session of strand %q keeps running outside tenter, since its restart into tenter is refused: %v", run.state.StrandGUID, checkErr)
 	if notifyErr := run.runner.notifier(line); notifyErr != nil {
 		logger.Warn("shuttle: the notice of a refused restart failed to send", "strandGUID", run.state.StrandGUID, "error", notifyErr)
 	}

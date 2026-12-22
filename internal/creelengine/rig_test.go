@@ -143,8 +143,6 @@ type rig struct {
 	goos string
 	// tenting, when set before start, is the daemon's seam to the hub's tenting; nil judges every launch untented.
 	tenting creelengine.Tenting
-	// broker, when set before start, is the daemon's seam to the strand broker; nil leaves a daemon that carries none.
-	broker creelengine.Broker
 }
 
 // newRig returns a rig over a socket in the process run directory.
@@ -201,9 +199,6 @@ func (r *rig) options(ready func()) creelengine.Options {
 	}
 	if r.tenting != nil {
 		opts.Tenting = r.tenting
-	}
-	if r.broker != nil {
-		opts.Broker = r.broker
 	}
 	return opts
 }

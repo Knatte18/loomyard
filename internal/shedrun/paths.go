@@ -656,7 +656,7 @@ func LoopEnvelope(l *lymcwd.Location, runID string) string {
 
 // DriverBeat returns the path to driver.beat under StepsDir(l, runID), the beat the run's --until-stop waiter rewrites.
 // A fresh beat shows, to a reader that spawns no process, that a process ran the waiter within the stale window.
-// For an llm driver that process is its session, or the strand broker when the driver is tented.
+// For an llm driver that process is its session.
 // A Go driver runs the waiter in its own process.
 func DriverBeat(l *lymcwd.Location, runID string) string {
 	return filepath.Join(StepsDir(l, runID), "driver.beat")

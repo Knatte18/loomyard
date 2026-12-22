@@ -11,12 +11,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
-	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // gateEnv returns the environment a gate call's children start from.
-// It is base without the strand name, this process's trace id, an inherited prebuilt `lym` and the session's git shim.
-// The shim goes because those children run the worktree's code.
+// It is base without the strand name, this process's trace id and an inherited prebuilt `lym`.
 // The hub env module's variables follow, then the build-server switches.
 // Without the strand name a test driving `lym fabric` never meets a role guard that reads it.
 // The trace id is new at every run, and it would change the test cache key of every package that reads it.
@@ -27,8 +25,7 @@ func gateEnv(base []string, hubEnv envconfig.Config) []string {
 	env := slices.DeleteFunc(slices.Clone(base), func(entry string) bool {
 		return strings.HasPrefix(entry, agentname.StrandNameEnv+"=") || strings.HasPrefix(entry, logger.TraceIDEnv+"=")
 	})
-	env = tenting.StripGitShimEnv(gateslot.StripPrebuilt(env))
-	env = append(env, hubEnv.Entries()...)
+	env = append(gateslot.StripPrebuilt(env), hubEnv.Entries()...)
 	return withBuildServerOff(env)
 }
 

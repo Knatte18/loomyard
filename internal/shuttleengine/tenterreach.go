@@ -1,7 +1,6 @@
 // tenterreach.go names what a check start of tenter probes a start for.
 // A start must not write or redirect a path lym runs or trusts outside every tent.
 // Nor may it reach the socket of a tmux server of the user's, or bind a socket in a directory lym guards.
-// It also checks, for a session's start, that the host can run the git the session commits through.
 
 package shuttleengine
 
@@ -19,7 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/reedengine"
-	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/tenting"
 )
@@ -29,7 +27,7 @@ type tentGuard struct {
 	// paths are the paths the start must not write or redirect, sorted.
 	paths []string
 	// gitWrites are the paths among paths that only an agent policy older than the read-only stores writes:
-	// the objects, refs and logs of the code store and the records store, the git shim root and the host git policies' root.
+	// the objects, refs and logs of the code store and the records store.
 	gitWrites []string
 	// primeGitDir is the git dir of a worktree that is its repository's prime checkout, which is the common dir;
 	// "" for a linked worktree or a directory that holds no git checkout.
@@ -49,7 +47,7 @@ type reachFunc func(confinement tenting.Confinement, dir string, probe tenting.S
 // The paths hold extra, such as an engine's own account files, and lym's install directory, which the daemons run again.
 // lym's install directory holds tenterPath, the lym binary that runs tenter.
 // They hold lym's per-user state directory, whose git hooks and launch scripts lym's unconfined programs run.
-// In it they name the strand identity directory and the broker run directory.
+// In it they name the strand identity directory.
 // They hold the user's tmux socket directories and reed's socket directory.
 // In a hub that records a shortname they hold creel's socket directory of the hub.
 // In a hub they hold Bolt's tracked and untracked config directories, and the gate's prebuilt lym binaries.
@@ -59,9 +57,8 @@ type reachFunc func(confinement tenting.Confinement, dir string, probe tenting.S
 // and that store's objects, refs and logs.
 // A missing worktree config counts only where its repository's config turns worktree configs on.
 // A directory that holds no git checkout adds no git path.
-// They hold the git shim root and the root of the host git policies.
 // A linked worktree at the worktree root adds its common dir's objects, refs and logs;
-// these, the records store's and the two roots are the guard's git writes.
+// these and the records store's are the guard's git writes.
 // A prime checkout at the worktree root, whose git dir is the common dir, adds none and is named as the guard's prime.
 // The socket check makes a canary in each tmux socket directory and in reed's, and lists the sockets each holds.
 // It connects to each of them and to reed's server socket, and binds a socket in each socket and state directory named.
@@ -93,18 +90,9 @@ func tentGuards(cfg Config, worktreeRoot, tenterPath string, extra []string, sea
 	if creelDir != "" {
 		bindDirs = append(bindDirs, creelDir)
 	}
-	bindDirs = append(bindDirs, filepath.Join(userStateDir, lymdirs.ReedIdentityDirName), filepath.Join(userStateDir, lymdirs.BrokerRunDirName))
+	bindDirs = append(bindDirs, filepath.Join(userStateDir, lymdirs.ReedIdentityDirName))
 
-	shimRoot, err := tenting.GitShimRoot()
-	if err != nil {
-		return tentGuard{}, fmt.Errorf("shuttle: resolve the git shim root, which a session inside %s must not write: %w", tenting.Program, err)
-	}
-	hostGitRoot, err := tenting.HostGitConfigRoot()
-	if err != nil {
-		return tentGuard{}, fmt.Errorf("shuttle: resolve the root of the host git policies, which a session inside %s must not write: %w", tenting.Program, err)
-	}
-	guard := tentGuard{gitWrites: []string{shimRoot, hostGitRoot}}
-
+	var guard tentGuard
 	paths := append(slices.Clone(extra), filepath.Dir(seams.lymPath(tenterPath)), userStateDir)
 	paths = append(paths, bindDirs...)
 	checkouts := []string{worktreeRoot}
@@ -155,41 +143,6 @@ func outsideTentGuards(cfg Config, worktreeRoot, tenterPath string, seams tenter
 		return tentGuard{}, nil
 	}
 	return tentGuards(cfg, worktreeRoot, tenterPath, nil, seams)
-}
-
-// checkHostGit refuses a session's start in the worktree at worktreeRoot while the host can run no git for it.
-// A session inside tenter or at shim commits through git the host runs under the hub's host git policy.
-// With that policy missing or not approved, the session would do its work and then fail at its first commit.
-// A failed check is an error.
-// For a missing or unapproved policy it names the policy's directory and how the operator installs and approves it,
-// and it carries the mark of a refusal that waits for the operator's approval.
-// Outside a hub, and for a worktree root that holds no git checkout, no host git runs, so neither is checked.
-// Inside a tent the outer start passed this check, so it is not made again.
-// The check start runs through seams' check under the tenter at tenterPath, nil meaning the real one.
-func checkHostGit(cfg Config, worktreeRoot, tenterPath string, seams tenterSeams) error {
-	if cfg.BoltDir == "" || seams.insideTent() {
-		return nil
-	}
-	// Any other failure to read the git data is left to the check, which reports it.
-	if _, err := dotgit.Read(worktreeRoot); errors.Is(err, dotgit.ErrNotRepository) {
-		return nil
-	}
-	var check fabricengine.HostGitCheck
-	if seams.check != nil {
-		check = func(confinement tenting.Confinement, dir string) error {
-			_, err := seams.check(confinement, dir, nil, nil)
-			return err
-		}
-	}
-	err := fabricengine.CheckHostGit(tenterPath, hubOfBolt(cfg.BoltDir), worktreeRoot, check)
-	if err == nil {
-		return nil
-	}
-	refused := fmt.Errorf("shuttle: no session starts, since the check that the host can run the git its commits go through failed: %w", err)
-	if errors.Is(err, tenting.ErrHostGitNotApproved) {
-		return shedengine.MarkRefusal(shedengine.RefusalOperatorApproval, refused)
-	}
-	return refused
 }
 
 // hubOfBolt answers the hub whose Bolt checkout is boltDir, which lies directly inside the hub.

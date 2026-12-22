@@ -89,7 +89,7 @@
 // so an untented orch signing as a program without a record posts on.
 // The sender is refused when reed's state gives its pane another strand than the records do, or no strand.
 // It is also refused when no record binds the pane reed's state gives a strand.
-// The refusal covers every verb but deliver, confirm and the broker's, its own inbox reads included,
+// The refusal covers every verb but deliver and confirm, its own inbox reads included,
 // so a tented strand with no record reads no mail until it has one.
 // A receiver strand is tented when the record of its session's last launch says so, an orch by its orch state's run.
 // A receiver whose record cannot be read counts as untented.
@@ -320,40 +320,6 @@
 // EXTERNAL senders, programs and orch strands may inject, interrupt and hold on any strand, an orch strand included;
 // any other strand may do so on its own strand only.
 // A hold on an orch strand is the exception: only a program may hold one.
-//
-// # Broker
-//
-// The strand broker's requests travel on the same socket.
-// They use the verbs broker-start, broker-list, broker-end, broker-relaunch, broker-git and broker-sandbox.
-// The daemon hands each to Options.Broker with the request bytes unread, and returns the answer bytes unread.
-// A nil Broker refuses the verbs, since the daemon's wiring always fills it.
-// The Broker is handed a BrokerPeer: the connecting process's pid, its validated program claim, the platform,
-// and a poll of the peer's pidfd that stays valid until the call returns.
-// It is also handed a context that ends when the daemon starts to stop.
-// The daemon waits for every call in flight before it exits,
-// so a child the Broker runs for a call is ended at the stop and waited on.
-// The daemon resolves no sender and lists no strands for a broker verb,
-// so no worktree's unreadable state blocks a broker request, and the broker places the caller itself.
-// The request line stays under the same byte limit as every other verb.
-// The engine still reaches no pane: it imports neither reed nor shuttle, and the broker's rules live behind the seam.
-// The creel CLI package fills the seam with the strand broker over each worktree's reed and shuttle.
-//
-// Client.Broker sends one broker verb with its body and returns the answer bytes, reading neither.
-// A client built with no spawn starts no daemon, and the call retries in two cases, up to the cap its caller passes:
-// no daemon answers on the socket, and the daemon refuses the verb with the unknown-verb text.
-// A daemon still on an older binary does so until its binary check exits it.
-// It sleeps from one second, doubling to the connect ceiling and never past the cap.
-// Past the cap it returns an error matching ErrBrokerUnreachable.
-// For no daemon it names the prime dobby's next tick and any `lym creel` verb from a host shell as the daemon's start;
-// for an old daemon it names the older binary and the dobby's restart of it.
-// Any other refusal returns at once as a daemon refusal.
-// A connection that drops after the request was written returns at once, naming the request as possibly served.
-// A daemon that exited mid-request may already have acted on it, and a second send could act twice.
-// The way forward goes by the verb.
-// For broker-git it is a check with `git log` and `git status` before a retry, since the operation may have landed.
-// For broker-sandbox it is a check with the row's read before a retry, such as `board get` or `tender status`.
-// The row's child runs on to its end, so its write may land after the connection is lost.
-// For every other verb it is the run's id from a list of the runs, or `lym shuttle join <id>`.
 //
 // # Post to the parent
 //

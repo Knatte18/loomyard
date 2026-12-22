@@ -21,11 +21,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -48,55 +46,8 @@ func (c *Claude) AuditForksIncremental(sessionID, workdir string, seenTranscript
 	if err != nil {
 		return shuttleengine.ForkAudit{}, err
 	}
-	return auditSession(os.Open, os.Open, projectDir, sessionID, seenTranscripts)
-}
-
-// AuditForksNoFollow is AuditForks for a caller that does not trust what a session left in its config directory.
-// It opens every transcript, meta file and subagents directory below that directory without following a link.
-func (c *Claude) AuditForksNoFollow(sessionID, workdir string) (shuttleengine.ForkAudit, error) {
-	projectDir, err := c.sessionProjectDir(sessionID, workdir)
-	if err != nil {
-		return shuttleengine.ForkAudit{}, err
-	}
-	// The config directory holds the projects directory and each project directory in it.
-	configDir := filepath.Dir(filepath.Dir(projectDir))
-	resolved, err := filepath.EvalSymlinks(configDir)
-	if err != nil {
-		return shuttleengine.ForkAudit{}, fmt.Errorf("claudeengine: resolve config directory %q: %w", configDir, err)
-	}
-	below := func(path string) (string, error) {
-		rel, err := filepath.Rel(configDir, path)
-		if err != nil {
-			return "", fmt.Errorf("claudeengine: relate %q to %q: %w", path, configDir, err)
-		}
-		return rel, nil
-	}
-	open := func(path string) (*os.File, error) {
-		rel, err := below(path)
-		if err != nil {
-			return nil, err
-		}
-		return fsx.OpenBelow(resolved, rel, os.O_RDONLY, 0)
-	}
-	openDir := func(path string) (*os.File, error) {
-		rel, err := below(path)
-		if err != nil {
-			return nil, err
-		}
-		return fsx.OpenDirBelow(resolved, rel)
-	}
-	return auditSession(open, openDir, projectDir, sessionID, nil)
-}
-
-// openFunc opens a transcript, a meta file or a subagents directory for reading.
-type openFunc func(path string) (*os.File, error)
-
-// auditSession reads the session sessionID inside projectDir into its audit.
-// It opens every file through open and the subagents directory through openDir.
-// It leaves out the subagent transcripts in seenTranscripts.
-func auditSession(open, openDir openFunc, projectDir, sessionID string, seenTranscripts map[string]bool) (shuttleengine.ForkAudit, error) {
 	parentPath := filepath.Join(projectDir, sessionID+".jsonl")
-	parent, err := auditParentTranscript(open, parentPath)
+	parent, err := auditParentTranscript(parentPath)
 	if err != nil {
 		return shuttleengine.ForkAudit{}, err
 	}
@@ -112,7 +63,7 @@ func auditSession(open, openDir openFunc, projectDir, sessionID string, seenTran
 	}
 
 	subagentsDir := filepath.Join(projectDir, sessionID, subagentsDirName)
-	entries, err := readDirThrough(openDir, subagentsDir)
+	entries, err := os.ReadDir(subagentsDir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			// The run never actually spawned a fork (or Claude has not yet
@@ -135,17 +86,17 @@ func auditSession(open, openDir openFunc, projectDir, sessionID string, seenTran
 			// already acted on.
 			continue
 		}
-		meta, metaFound := readSubagentMetaThrough(open, transcriptPath)
+		meta, metaFound := readSubagentMeta(transcriptPath)
 		spawnerPath := ""
 		inherited := parent.toolUseIDs
 		if meta.ParentAgentID != "" {
 			spawnerPath = filepath.Join(subagentsDir, subagentTranscriptPrefix+meta.ParentAgentID+".jsonl")
-			inherited, err = subagentToolUseIDs(open, spawnerPath, spawnerToolUseIDs)
+			inherited, err = subagentToolUseIDs(spawnerPath, spawnerToolUseIDs)
 			if err != nil {
 				return shuttleengine.ForkAudit{}, err
 			}
 		}
-		report, err := auditForkTranscript(open, transcriptPath, meta, metaFound, inherited)
+		report, err := auditForkTranscript(transcriptPath, meta, metaFound, inherited)
 		if err != nil {
 			return shuttleengine.ForkAudit{}, err
 		}
@@ -155,27 +106,15 @@ func auditSession(open, openDir openFunc, projectDir, sessionID string, seenTran
 	return audit, nil
 }
 
-// readDirThrough lists the directory at path, opened through open, sorted by name.
-func readDirThrough(open openFunc, path string) ([]os.DirEntry, error) {
-	dir, err := open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer dir.Close()
-	entries, err := dir.ReadDir(-1)
-	slices.SortFunc(entries, func(a, b os.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
-	return entries, err
-}
-
 // subagentToolUseIDs returns the tool_use ids in the subagent transcript at path.
 // It reads each transcript once, keeping its ids in cache by path.
 // Its error never matches fs.ErrNotExist.
-func subagentToolUseIDs(open openFunc, path string, cache map[string]map[string]bool) (map[string]bool, error) {
+func subagentToolUseIDs(path string, cache map[string]map[string]bool) (map[string]bool, error) {
 	if ids, ok := cache[path]; ok {
 		return ids, nil
 	}
 	ids := map[string]bool{}
-	err := forEachTranscriptLineThrough(open, path, func(line transcriptLine) {
+	err := forEachTranscriptLine(path, func(line transcriptLine) {
 		if line.Type == "assistant" {
 			collectToolUseIDs(line, ids)
 		}
@@ -235,8 +174,7 @@ type transcriptLine struct {
 	} `json:"message"`
 }
 
-// forEachTranscriptLineThrough leniently decodes a transcript one JSONL line at a time.
-// It reads the file open answers for path.
+// forEachTranscriptLine leniently decodes the transcript at path one JSONL line at a time.
 // It calls visit with each decoded line, skipping blank lines and JSON errors.
 // File open and read errors are not tolerated (the caller's job to classify).
 //
@@ -248,8 +186,8 @@ type transcriptLine struct {
 // was buying that. This runs inside finalize, i.e. inside whatever long-lived process owns the
 // run — webster's Master audits once per batch for the whole life of a plan — where a several-
 // hundred-MiB spike is a real availability risk.
-func forEachTranscriptLineThrough(open openFunc, path string, visit func(transcriptLine)) error {
-	file, err := open(path)
+func forEachTranscriptLine(path string, visit func(transcriptLine)) error {
+	file, err := os.Open(path)
 	if err != nil {
 		return err
 	}
@@ -366,10 +304,10 @@ type parentTranscriptFacts struct {
 }
 
 // auditParentTranscript reads the parent session's transcript at path into its facts.
-func auditParentTranscript(open openFunc, path string) (parentTranscriptFacts, error) {
+func auditParentTranscript(path string) (parentTranscriptFacts, error) {
 	facts := parentTranscriptFacts{toolUseIDs: map[string]bool{}}
 	var tracker writeTracker
-	err := forEachTranscriptLineThrough(open, path, func(line transcriptLine) {
+	err := forEachTranscriptLine(path, func(line transcriptLine) {
 		if line.Type != "assistant" {
 			tracker.resolveResults(line)
 			return
@@ -424,17 +362,7 @@ type subagentMeta struct {
 // readSubagentMeta reads the .meta.json beside the subagent transcript at transcriptPath.
 // It reports false when the file is missing or unparseable.
 func readSubagentMeta(transcriptPath string) (subagentMeta, bool) {
-	return readSubagentMetaThrough(os.Open, transcriptPath)
-}
-
-// readSubagentMetaThrough is readSubagentMeta over the file open answers.
-func readSubagentMetaThrough(open openFunc, transcriptPath string) (subagentMeta, bool) {
-	file, err := open(strings.TrimSuffix(transcriptPath, ".jsonl") + ".meta.json")
-	if err != nil {
-		return subagentMeta{}, false
-	}
-	defer file.Close()
-	data, err := io.ReadAll(file)
+	data, err := os.ReadFile(strings.TrimSuffix(transcriptPath, ".jsonl") + ".meta.json")
 	if err != nil {
 		return subagentMeta{}, false
 	}
@@ -461,7 +389,7 @@ func isFreshSubagent(meta subagentMeta, metaFound bool) bool {
 // A transcript reads as a fresh subagent only on positive evidence:
 // a parsed .meta.json that names a subagent type other than the fork type and does not flag a fork.
 // A transcript whose .meta.json is missing, unparseable or records no kind reads as a fork.
-func auditForkTranscript(open openFunc, path string, meta subagentMeta, metaFound bool, inherited map[string]bool) (shuttleengine.ForkReport, error) {
+func auditForkTranscript(path string, meta subagentMeta, metaFound bool, inherited map[string]bool) (shuttleengine.ForkReport, error) {
 	// The parent's own spawning Agent call is replayed as the fork
 	// transcript's inherited-context boundary entry; counting it would flag
 	// every legitimate fork as a nested-Agent violation, so it is excluded by
@@ -475,7 +403,7 @@ func auditForkTranscript(open openFunc, path string, meta subagentMeta, metaFoun
 	}
 	reportReturned := false
 	var tracker writeTracker
-	err := forEachTranscriptLineThrough(open, path, func(line transcriptLine) {
+	err := forEachTranscriptLine(path, func(line transcriptLine) {
 		if line.Type != "assistant" {
 			tracker.resolveResults(line)
 			return

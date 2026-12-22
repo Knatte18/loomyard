@@ -15,19 +15,6 @@
 // Each launch takes its expected session time from that history.
 // Standalone mode belongs to no hub, so it records no session and expects no time.
 //
-// # Tents
-//
-// Hub wiring takes its reed, runner and engine set from `shuttleengines.Access`.
-// The hub's strand broker is the dial.
-// Inside a tent, run does not drive Master in the process.
-// It asks the broker for the `webster` kind for its own worktree.
-// It prints the answer's `outcome`, `stuck_reason`, `batches_done` and `summary_title`.
-// It prints neither the fabric commit flag nor warnings.
-// A join past its keep-warm cap prints the run id and exits 1, and calling run again joins the same run.
-// Run refuses `--fresh` inside a tent, since the kind carries no option.
-// Standalone mode refuses inside a tent, since a directory outside any hub has no broker.
-// Inside a tent the verify fixer is registered under no owner, since the broker registers the host runner itself.
-//
 // # Validate
 //
 // validate is not read-only.
@@ -79,11 +66,6 @@
 // fix-plan runs the cold plan fixer after begin-batch refuses with `plan_conflict`.
 // A dead fixer exits non-zero with a message naming the way forward.
 //
-// # Run as a library call
-//
-// RunAndSync runs the hub worktree's webster run and its records' fabric commit, as `lym webster run` does.
-// Its one production caller is the host runner that runs a brokered webster run for a confined session.
-//
 // # Run ownership
 //
 // A bracket verb, begin, await, record and recover-batch, fix-verify and fix-plan, is Master's own call under a live run.
@@ -97,7 +79,7 @@
 // The verbs decide through webstercore's rules and carry out what those rules answer,
 // so each corner of a decision is a table row there.
 // Here a shared rig copies a hub holding one pair from a template and wires the CLI over it as the pre-run does.
-// Broad flows over that rig drive the bracket verbs, reset on the host and in a tent, the wiring and pre-run,
+// Broad flows over that rig drive the bracket verbs, reset, the wiring and pre-run,
 // and the verify verb against real shell processes.
 // A verb that spawns an agent is in no flow and is tested over a scratch repository with a scripted engine and reed.
 package webstercli

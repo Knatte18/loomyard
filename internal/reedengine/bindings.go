@@ -82,8 +82,8 @@ const farmClickCommandOption = "@lym_farm_click_command"
 const tentingClickCommandOption = "@lym_tenting_click_command"
 
 // tentingButtonCondition is true for a click on any tenting button, and false for one on the n/a word.
-const tentingButtonCondition = "#{||:#{==:#{mouse_status_range}," + TentingButtonOn + "},#{||:#{==:#{mouse_status_range}," +
-	TentingButtonShim + "},#{==:#{mouse_status_range}," + TentingButtonOff + "}}}"
+const tentingButtonCondition = "#{||:#{==:#{mouse_status_range}," + TentingButtonOn + "},#{==:#{mouse_status_range}," +
+	TentingButtonOff + "}}"
 
 // bindingsBuildOption is the server-global user option naming the build whose bindings the server holds.
 // Its value is the build's VCS commit time in RFC 3339 UTC, a space, then its revision label.

@@ -49,7 +49,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/shedworktree"
-	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // driveRefusal is the refusal of a second Go driver for a run one already drives.
@@ -262,15 +261,6 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 		boardengine.RecordEvents(fabriclayout.BoardDir(location.HubPath), loomengine.SettlementEventDraft(runID, record))
 	}
 
-	tacklerShuttle := sheddriver.RunnerShuttle{Runner: c.runner}
-	if tenting.Inside() {
-		brokered, err := pairShuttleRunner(location)
-		if err != nil {
-			return sheddriver.Deps{}, err
-		}
-		tacklerShuttle = sheddriver.RunnerShuttle{Runner: brokered}
-	}
-
 	tacklerDeps := sheddriver.TacklerDeps{
 		Closed: func(key sheddriver.StopKey, spawned time.Time) (bool, error) {
 			records, err := sheddriver.ReadSettleRecords(settlePath)
@@ -307,7 +297,7 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 		GotoGuard:      gotoGuard,
 		Prompt:         c.tacklerPrompt(),
 		StencilsDir:    c.runDeps.Geom.StencilsDir,
-		Shuttle:        tacklerShuttle,
+		Shuttle:        sheddriver.RunnerShuttle{Runner: c.runner},
 		Now:            time.Now,
 	}
 

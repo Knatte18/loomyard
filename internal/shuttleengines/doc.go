@@ -50,16 +50,6 @@
 // When the strand does not parse, it answers a fallback.
 // It answers the same fallback when the shuttle config, the engine set or the engine's caps cannot be resolved.
 // The fallback is shuttleengine.DefaultAwaitCap for both caps, no break-even and the cause.
-// Access is the one seam through which a verb takes its reed, runner and engine set, chosen once by the tent mark.
-// Outside a tent it answers the in-process reed engine and a runner over it.
-// Outside a tent it never calls the AccessSpec's Broker dial.
-// Inside a tent it dials once and answers a brokered runner and reed over the broker.
-// Inside a tent the Engine is nil, so no tmux socket is resolved.
-// A tented call with no Broker dial is refused as a wiring defect, and a dial error is returned as is.
-// The mark is an environment variable a process can clear;
-// such a process takes the in-process path and fails on the socket grant a tent refuses,
-// so the mark chooses a path and grants none.
-// InProcessReed builds the in-process reed engine alone, for a caller whose reed work no broker request covers.
-// Inside a tent it refuses, naming the host shell as the way forward, so such a caller never reaches for the socket.
+// Access is the one seam through which a verb takes its reed, runner and engine set.
 // The package is told its Config and never imports internal/lymcwd.
 package shuttleengines

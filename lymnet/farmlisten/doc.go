@@ -184,8 +184,7 @@
 // The listener reads the connecting process with SO_PEERCRED and holds it by its SO_PEERPIDFD.
 // Where the kernel hands out that pidfd, a lease request of a process that has exited is refused.
 // A process in another network namespace than the listener's is tented, as is one it cannot read.
-// A tented call's lease request must name the worktree of the strand whose pane holds the process.
-// Options.PeerWorktree places the process by records no tent writes, and a call it places nowhere is refused.
+// A tented process is refused a lease.
 // Any other call's worktree goes unchecked.
 // A process of the user outside every tent can already do what a lease does.
 // The listener relays a run's commands as the call sent them, checking only the toolchain they name.

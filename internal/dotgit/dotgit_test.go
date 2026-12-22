@@ -44,7 +44,7 @@ func linkedWorktree(t *testing.T, dir, gitdirLine, adminDir, commondirLine strin
 	writeFile(t, filepath.Join(adminDir, "commondir"), commondirLine+"\n")
 }
 
-func TestParseHeadAndMergeHead(t *testing.T) {
+func TestParseHead(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -67,9 +67,6 @@ func TestParseHeadAndMergeHead(t *testing.T) {
 				t.Errorf("ParseHead(%q) = %q, %v; want %q, %v", tt.content, branch, detached, tt.branch, tt.detached)
 			}
 		})
-	}
-	if got := ParseMergeHead([]byte("aaa\nbbb\n")); !slices.Equal(got, []string{"aaa", "bbb"}) {
-		t.Errorf("ParseMergeHead() = %v; want aaa and bbb", got)
 	}
 }
 

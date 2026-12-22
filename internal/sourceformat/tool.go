@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
 
@@ -43,7 +42,7 @@ func (t Tool) Run(ctx context.Context) (int, error) {
 		}
 		quoted = append(quoted, q)
 	}
-	env := slices.Concat(tenting.StripGitShimEnv(os.Environ()), t.Env)
+	env := slices.Concat(os.Environ(), t.Env)
 	ctx, cancel := context.WithTimeout(ctx, t.Timeout)
 	defer cancel()
 	program := t.Words[0]

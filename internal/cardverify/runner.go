@@ -17,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/proc"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
 
@@ -74,8 +73,6 @@ func (r Runner) runLine(ctx context.Context, line, site string, out io.Writer) s
 		r.phase(false)
 		return r.execute(ctx, line, env, out, 0)
 	}
-	// Any other line runs the worktree's code, which reaches the real git.
-	env = tenting.StripGitShimEnv(env)
 	if r.Slots == nil {
 		r.phase(false)
 		return r.execute(ctx, line, env, out, r.timeout())

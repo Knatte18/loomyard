@@ -5,8 +5,8 @@
 # The approval is an ordinary one, never --standing: a nested start mounts no read-only path,
 # so tenter refuses it while the bolt grant covers a directory approved as standing.
 # It parses to the same policy as tenter's cli/testdata/lym-agent/grants.yaml at the tenter version go.mod requires,
-# which tenter's escape tests run against, and a test fails when the two differ:
-# a change here goes with the same change in tenter's copy.
+# which tenter's escape tests run against, but for a `git` script's directory that only tenter's copy grants.
+# A test fails when the two differ in anything else: a change here goes with the same change in tenter's copy.
 # lym fills every placeholder at a start, creates each directory under its temp root that a placeholder names,
 # and creates the hub's ${agent_cache}; the tools create their caches inside it.
 # lym sets no TMPDIR and creates no session temp directory: the session's programs use the private /tmp.
@@ -18,8 +18,7 @@
 # it holds no real token, and an expiry far enough ahead that Claude Code never tries a refresh of its own.
 # lym also creates ${account_dir}/rm-guard before each start, since tenter gives a grant on a missing path no rule.
 #
-# The code store is read-only to a linked worktree's session, which runs git through lym's git shim on the host.
-# The records store under Bolt's common dir is read-only too: lym's commits and pulls of it run on the host.
+# The code store is read-only to a linked worktree's session, and so is the records store under Bolt's common dir.
 # No grant reaches the user's git config, so a session's git finds no global config in the private home.
 #
 # What a session can still reach, beyond what each grant's comment says:
@@ -82,8 +81,6 @@ placeholders:
   # The dir lym runs from, and the dir lym finds tenter in on PATH.
   lym_bin_dir: {kind: dir}
   tenter_bin_dir: {kind: dir}
-  # The dir that holds the git script of the lym binary that started the session; the session writes nothing there.
-  git_shim_dir: {kind: dir}
   # lym's temp root, /tmp/lym-<uid>, which holds every hub's run dirs.
   lym_temp: {kind: dir}
   # The creel root under lym_temp, which holds one dir per hub with that hub's creel socket.
@@ -173,7 +170,7 @@ grants:
     kind: path
     path: ~/.nuget/packages
     access: [read]
-  # The code store is read-only to a linked worktree's session, which runs git through lym's git shim:
+  # The code store is read-only to a linked worktree's session:
   # its grants write the worktree's own admin dir alone, so the common dir's objects, refs and logs,
   # every other worktree's admin dir and the name commondir at the common dir's root stay read-only.
   # A main checkout's git dir is the common dir, which its grant writes outside the read_only entries.
@@ -240,12 +237,6 @@ grants:
     kind: path
     path: "${tenter_bin_dir}"
     access: [exec]
-  # The git script of the lym binary that started the session, which the session runs in place of git.
-  # The session writes nothing there.
-  git-shim-dir:
-    kind: path
-    path: "${git_shim_dir}"
-    access: [read, exec]
   # The plugins the account dir links to, whose hooks and servers Claude Code runs.
   # No grant writes them, so plugin and marketplace updates fail inside a session.
   claude-plugins:

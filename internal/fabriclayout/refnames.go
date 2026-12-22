@@ -215,18 +215,6 @@ const (
 	MergeVerbMerge = "merge"
 )
 
-// The steps of a merge run on the host for a confined session.
-const (
-	// MergeStepIn starts the merge of the parent branch.
-	MergeStepIn = "merge-in"
-	// MergeStepStage stages resolved paths.
-	MergeStepStage = "merge-stage"
-	// MergeStepContinue concludes the merge.
-	MergeStepContinue = "continue"
-	// MergeStepAbort gives the merge up.
-	MergeStepAbort = "abort"
-)
-
 // The kinds of anchor change a move record stands for.
 const (
 	// MoveKindMove re-roots the weft's content at the new anchor.

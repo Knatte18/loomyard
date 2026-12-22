@@ -14,10 +14,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
-	"github.com/Knatte18/loomyard/internal/preflight"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 	"github.com/spf13/cobra"
 )
@@ -41,23 +38,6 @@ func (c *websterCLI) runDeps() websterengine.RunDeps {
 		LanguageSkills:   c.languageSkills,
 		InstructionFiles: c.instructionFiles,
 	}
-}
-
-// RunAndSync runs webster's run of the hub worktree at location, as `lym webster run` does in a fresh process.
-// It then commits the run's records through fabric once the run ends.
-// It wires the engine stack for location's anchor with no flag set and runs it.
-// It syncs under the label `run <outcome>`, or `run ERROR` when the run failed.
-// A run refused as busy touched nothing, so it skips the sync and returns the refusal.
-// It answers the run's result and an error: the run's own error or the sync's, each carrying a way forward.
-// When both fail, the run's error names the sync failure additionally.
-// A wiring error is returned as is.
-func RunAndSync(location *lymcwd.Location) (websterengine.RunResult, error) {
-	c := &websterCLI{}
-	if err := c.wire(location, preflight.ModeHub, location.AnchorPath(), "", "", ""); err != nil {
-		return websterengine.RunResult{}, err
-	}
-	result, _, err := c.runAndSync(websterengine.RunOptions{})
-	return result, err
 }
 
 // runAndSync runs webster's run with options over the wired receiver, then commits the run's records through fabric.
@@ -134,10 +114,6 @@ Example:
 			if c.planDirOverridden {
 				clihelp.SetExit(cmd.Context(), output.Err(out, fmt.Sprintf("webster: run cannot spawn Master over a --plan-dir override: Master's own in-pane verbs are flagless and resolve the default plan directory; place the plan at %s and re-run without --plan-dir", c.planDirDefault)))
 				return nil
-			}
-
-			if tenting.Inside() && c.runner != nil && c.runner.Brokered() {
-				return c.runTented(cmd, fresh)
 			}
 
 			// Standalone mode boots its own reed session here, idempotently.

@@ -2,9 +2,6 @@
 // The group's pre-run resolves the Engine once per invocation, and the verbs that need it read it from reedCLI.
 // These verbs skip it: watchdog, switch, follow, button, window, detach, arm-window, place-window and retile.
 // The hidden socket probe skips it too.
-// Inside a tent the pre-run refuses first every verb that reaches a tmux server with no broker request behind it:
-// the verbs named above, attach, up, down, add and resume.
-// Only list, status and remove run there, and they take their reed access through wireTented, not wireLocation.
 // None of them but retile resolves anything from the cwd;
 // arm-window and place-window resolve their worktrees from their flags.
 
@@ -53,18 +50,13 @@ type reedCLI struct {
 	// An in-package test clears it to drive the real spawn path.
 	suppressWatchdogSpawn bool
 
-	// strands is the strand verbs' operations: a test seam, and the broker adapter wireTented sets inside a tent.
-	// nil means the in-process engine.
+	// strands is the test seam for the strand verbs' operations; nil means the in-process engine.
 	strands strandOps
 	// spawnRemove is the test seam for the detached spawn; nil means the real spawn.
 	spawnRemove func(guid string, recursive bool) error
 	// repairLinks puts back the shared account links that the tented session of a removed strand changed.
-	// It is nil inside a tent, where the broker's host runner does it.
+	// Nil repairs nothing.
 	repairLinks func(guid string)
-
-	// tentedRunner and tentedReed are the brokered runner and reed wireTented sets; both are nil outside a tent.
-	tentedRunner *shuttleengine.Runner
-	tentedReed   shuttleengines.Reed
 
 	// endProcesses is the test seam for the pre-step `down` runs in a pair; nil means endPairProcesses.
 	endProcesses func(ctx context.Context) ([]runproc.Ended, error)
@@ -140,10 +132,7 @@ func (c *reedCLI) wireLocation(location *lymcwd.Location) error {
 	if err != nil {
 		return err
 	}
-	c.eng, err = shuttleengines.InProcessReed(cfg, reedGeom, "taking a worktree's reed session down")
-	if err != nil {
-		return err
-	}
+	c.eng = reedengine.New(cfg, reedGeom, shuttleengines.EnvScrub())
 	dirs := fabricengine.ConfigDirs(location)
 	c.eng.SetRevival(shuttleengine.RevivalWrap(dirs, reedGeom.WorktreeRoot, reedGeom.AnchorPath, orchengine.RevivalFilter(dirs), hubgeom.TentAccounts(location)))
 	c.repairLinks = func(guid string) { shuttleengine.RepairRemovedStrandLinks(dirs, reedGeom.AnchorPath, guid) }
@@ -203,12 +192,6 @@ rather than booting substrate it cannot reach.`,
 			// retile resolves its own location and moves windows only, so a reed.yaml that fails to load cannot stop it.
 			// detach is told a worktree directory and resolves its own location from it.
 			// The socket probe runs inside a tent from any directory and is told every path it probes.
-			// Inside a tent, every verb that reaches a tmux server with no broker request behind it is refused first.
-			if tenting.Inside() && tentedRefusedVerbs[cmd.Name()] {
-				output.Err(cmd.OutOrStdout(), tentedRefusal(cmd.Name()).Error())
-				clihelp.Abort(cmd.Context(), 1)
-				return nil
-			}
 			if cmd.Name() == "reed" || cmd.Name() == "watchdog" || cmd.Name() == "switch" || cmd.Name() == "follow" || cmd.Name() == "button" || cmd.Name() == "window" || cmd.Name() == "detach" || cmd.Name() == kwinplace.ArmVerbName || cmd.Name() == kwinplace.ChildVerbName || cmd.Name() == retileVerbName || cmd.Name() == tenting.SocketProbeVerb {
 				return nil
 			}
@@ -242,11 +225,7 @@ rather than booting substrate it cannot reach.`,
 				}
 			}
 
-			wire := c.wireLocation
-			if tenting.Inside() {
-				wire = c.wireTented
-			}
-			if err := wire(location); err != nil {
+			if err := c.wireLocation(location); err != nil {
 				output.Err(out, err.Error())
 				clihelp.Abort(ctx, 1)
 				return nil

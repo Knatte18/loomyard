@@ -74,13 +74,11 @@ Each clause below names what holds it.
 
 A tented session reaches the listener's unix socket like any other process of the user.
 
-- A tented call's lease names its own worktree: the listener reads the connecting process with SO_PEERCRED,
-  holds it by its SO_PEERPIDFD, where the kernel hands one out, and then refuses one that has exited,
-  counts one in another network namespace as tented, and places it in its strand through `strandbroker.Placer`.
-  The placement reads the reed server's panes and the strand identity records, which no tent writes.
-  `TestSocket_TentedPeer` in `lymnet/farmlisten` holds the refusals given a placement.
-  The refusal of an exited process, the placement through `strandbroker.Placer` and the records it reads
-  are held by review alone.
+- A tented call gets no lease: the listener reads the connecting process with SO_PEERCRED,
+  holds it by its SO_PEERPIDFD, where the kernel hands one out, and then refuses one that has exited
+  and one in another network namespace, which it counts as tented.
+  `TestSocket_TentedPeer` in `lymnet/farmlisten` holds the refusal of a tented process;
+  the refusal of an exited one is held by review alone.
   An untented call's worktree goes unchecked, since such a process can already do whatever a lease does.
 - The listener relays a run's commands as the call sent them, checking only their toolchain.
   Rendering them in the listener from the hub's config would bound nothing:

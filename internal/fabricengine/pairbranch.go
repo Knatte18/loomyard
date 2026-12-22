@@ -117,18 +117,6 @@ func (t *Topology) pairBranchReader(l *lymcwd.Location, slug string, facts *fabr
 	register(fabriccore.FieldPairOtherPrefix, func() error {
 		return readPairOtherPrefix(reader, l, slug, facts)
 	})
-	register(fabriccore.FieldPairOwnNames, func() error {
-		for _, name := range names {
-			exists, err := localBranchExists(reader, l.WorktreePath(), name)
-			if err != nil {
-				return err
-			}
-			if exists {
-				facts.OwnNames = append(facts.OwnNames, name)
-			}
-		}
-		return nil
-	})
 	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.PairBranch = *facts })
 	return reader
 }

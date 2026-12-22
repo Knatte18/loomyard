@@ -63,8 +63,6 @@ var sessionEnvNames = []string{
 	logger.TraceIDEnv,
 	pauserecord.RunProcessEnv,
 	tenting.InsideEnv,
-	tenting.WorktreeEnv,
-	tenting.GitShimDirEnv,
 	tenting.CodeStoreEnv,
 	tenting.ConfigDirEnv,
 	gateslot.InheritEnv,
@@ -221,8 +219,8 @@ func checkTentingApplies(hub Hub) error {
 // tentingArgs takes the value the tenting switch is set to.
 func tentingArgs(_ InboxItem, form url.Values) (actionArgs, error) {
 	value := form.Get("tenting")
-	if value != "true" && value != "shim" && value != "false" {
-		return actionArgs{}, errors.New("pick on, shim or off")
+	if value != "true" && value != "false" {
+		return actionArgs{}, errors.New("pick on or off")
 	}
 	return actionArgs{words: []string{"tenting=" + value, "--why", ViewWhy}}, nil
 }

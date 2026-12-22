@@ -121,33 +121,12 @@
 // ConfiguredRemoteURL is the in-process half alone: it starts no git.
 // It fails with ErrRemoteURLNeedsGit where RemoteURL runs git.
 // It fails so too while only git has named the system config file, which RemoteURL asks once.
-// A caller with its own runner asks git through that runner.
 // Bound: a key git refuses only where a command reads it, such as a core key written with no value, fails no read.
 // Bound: git's check of a repository's owner, and its stop at a mount point, are not followed.
 // A repository either would make git refuse or miss is read.
 // Bound: a file rewritten in place within one tick of the file system's clock, at its old size, keeps the kept answer.
 // Bound: under git's own listing, a global config file created after a read is missed.
 // It is read once a file the read depends on changes.
-//
-// # Wrapped runs
-//
-// A Runner runs many local git commands through one start of a program its caller's Wrap answers, such as a confinement.
-// That program runs a POSIX shell, and the wrapper's variables are added to the shell's environment.
-// The shell runs each git it is handed, with git's whole argument list, so lym's hooks directory and overrides reach git.
-// It takes each command through files in a spool directory, and answers its exit status on a pipe.
-// Each request and answer line carries a secret of that shell's start, against a line forged by a git's child.
-// The secret holds while the kernel refuses that child the shell's memory.
-// Yama's ptrace_scope of 1 or more refuses it.
-// It also takes a PID namespace of the wrapper's own, in which the shell ends the child before the next request.
-// A remote subcommand is refused there.
-// Tenter's freeze verb goes around the wrapper, since tenter refuses a hold from inside a confinement,
-// and the verb hands the wrapper its own environment.
-// Under the verb, the wrapper's own refusal with the verb's refusal status reads as the verb's.
-// Each git gets the extra variables that the Runner's filter keeps, such as those a start of the wrapper would pass on.
-// The freeze verb goes around that one start, so it holds a matching start for as long as the shell runs.
-// A shell started outside the verb is replaced by one under it at the first run after a start registers.
-// Inside a PID namespace of the wrapper's own, the shell ends every process a git left once that git has ended.
-// StopReflogs makes every git child, wrapped or not, create no reflog while it is on.
 //
 // # Tented starts
 //
@@ -162,9 +141,7 @@
 // It refuses while the start holds a git lock, and when its hold of at most 10 s times out.
 // It also refuses while a matching start is orphaned or unsettled, or its registration lock stays held,
 // and its line names the way forward.
-// A process inside a tent runs the real git itself: its git is confined with it, and tenter refuses a hold from a tent.
-// The real git is the first git on PATH that is no git shim.
-// Every unwrapped spawn of the package resolves it through RealGit, so none of them reaches the shim.
+// A process inside a tent runs git itself: its git is confined with it, and tenter refuses a hold from a tent.
 // Off Linux, and under go test, git runs itself too.
 // So does every git of a process that called SkipFreeze, one that runs git only on trees no start can write.
 // The check reads the call's directory alone, not a --git-dir the call names.

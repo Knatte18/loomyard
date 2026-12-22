@@ -4,7 +4,6 @@ package tendercli
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -87,10 +86,6 @@ func HubDeps(location *lymcwd.Location, strand string) (tenderengine.Deps, []str
 	var primePair tenderengine.Pair
 	if prime != nil {
 		wired, err := newShuttlePair(prime)
-		// A tent's refusal is no broken prime: going on would treat the prime as having no sessions.
-		if errors.Is(err, shuttleengine.ErrNoBrokerRequest) {
-			return tenderengine.Deps{}, nil, err
-		}
 		if err != nil {
 			logger.Warn("tendercli: the prime does not wire, so its sessions are not listed", "worktree", prime.WorktreePath(), "error", err)
 		} else {
@@ -417,10 +412,7 @@ func newShuttlePair(location *lymcwd.Location) (shuttlePair, error) {
 	if err != nil {
 		return shuttlePair{}, err
 	}
-	reed, err := shuttleengines.InProcessReed(reedCfg, reedGeom, "tender's strand access")
-	if err != nil {
-		return shuttlePair{}, err
-	}
+	reed := reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub())
 	engines, err := shuttleengines.New(shuttleCfg, configDirs)
 	if err != nil {
 		return shuttlePair{}, err

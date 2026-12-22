@@ -78,8 +78,7 @@ const (
 
 // skippedPlaces are the directories and files whose literals the scan leaves out.
 // The orch spec names the Claude engine, `lym shuttle run` is hand-written and `lym shuttle open` carries no role.
-// The broker runner's file forwards a spec a caller produced and produces none itself.
-var skippedPlaces = []string{"internal/orchcli/", "internal/orchengine/", "internal/shuttlecli/", "internal/testkit/", "internal/loomcli/brokerrun.go"}
+var skippedPlaces = []string{"internal/orchcli/", "internal/orchengine/", "internal/shuttlecli/", "internal/testkit/"}
 
 // producer is one production function that holds a launch-spec literal outside the seat tables.
 type producer struct {

@@ -34,7 +34,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 	"gopkg.in/yaml.v3"
 )
@@ -590,10 +589,6 @@ func ArmAt(location *lymcwd.Location, verb string, runID string) (shedverbs.Spec
 // loomPreRun implements the PreRun hook for loom's spec: it runs run's whole pre-flight in order.
 // Each step's error is returned, and the generic body reports it on the error envelope.
 func (c *loomCLI) loomPreRun(ctx context.Context) error {
-	// run drives its rows over the in-process reed engine and runner, which no broker request stands in for.
-	if tenting.Inside() {
-		return shuttleengine.NoBrokerRequest("lym loom run reaches reed's tmux server")
-	}
 	// The shared bootstrap of "lym loom start" and "lym loom step" seeds the status file.
 	// It owns the commit-before-precondition ordering that seeding needs.
 	if _, err := os.Stat(c.shedPaths.StatusPath); err != nil {

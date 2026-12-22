@@ -1,4 +1,5 @@
-// root_unix_test.go — tests for MkdirPrivate and SessionDir, whose 0700 mode and owner check Windows does not carry.
+// root_unix_test.go — tests for MkdirPrivate, whose 0700 mode and owner check Windows does not carry,
+// and for the sweep of session directories.
 
 //go:build !windows
 
@@ -76,51 +77,26 @@ func TestMkdirPrivate(t *testing.T) {
 	})
 }
 
-func TestSessionDir(t *testing.T) {
+// makeSessionDirectory makes a session directory called name under root, with an owner file naming owner.
+// It returns the directory's path.
+func makeSessionDirectory(t *testing.T, root *Root, name, owner string) string {
+	t.Helper()
+	dir := filepath.Join(root.Path(), name)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir+".owner", []byte(owner), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestSweep_SessionDirectories(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	root := newTestRoot(t)
-	// The owner exists while SessionDir runs and is removed before the sweep.
-	goneOwner := filepath.Join(t.TempDir(), "task")
-	if err := os.Mkdir(goneOwner, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	gone, err := SessionDir(root.Path(), goneOwner)
-	if err != nil || filepath.Dir(gone) != root.Path() || !strings.HasPrefix(filepath.Base(gone), "s") {
-		t.Fatalf("SessionDir(%q) = %q, %v; want a directory named s... under %s", goneOwner, gone, err, root.Path())
-	}
-	if again, err := SessionDir(root.Path(), goneOwner); err != nil || again != gone {
-		t.Fatalf("SessionDir(%q) again = %q, %v; want %q", goneOwner, again, err, gone)
-	}
-	info, err := os.Lstat(gone)
-	if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
-		t.Errorf("Lstat(%q) = (%v, %v); want a directory of mode 0700", gone, info, err)
-	}
-	if owner, err := os.ReadFile(gone + ".owner"); err != nil || string(owner) != goneOwner {
-		t.Errorf("owner file of %s = %q, %v; want %q", gone, owner, err, goneOwner)
-	}
-	liveOwner := t.TempDir()
-	live, err := SessionDir(root.Path(), liveOwner)
-	if err != nil || live == gone || filepath.Dir(live) != root.Path() {
-		t.Errorf("SessionDir(%q) = %q, %v; want another directory under %s", liveOwner, live, err, root.Path())
-	}
-	if _, err := SessionDir(root.Path(), "relative/owner"); err == nil {
-		t.Errorf("SessionDir(%q) error = nil; want a refusal of a relative owner", "relative/owner")
-	}
-	missingOwner := filepath.Join(t.TempDir(), "missing")
-	if _, err := SessionDir(root.Path(), missingOwner); err == nil || !strings.Contains(err.Error(), missingOwner) {
-		t.Errorf("SessionDir(%q) = %v; want an error naming the missing owner", missingOwner, err)
-	}
-	// An owner file naming another owner stands for a hash collision, which must not share the directory.
-	if err := os.WriteFile(live+".owner", []byte("/another/owner"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := SessionDir(root.Path(), liveOwner); err == nil || !strings.Contains(err.Error(), "/another/owner") {
-		t.Errorf("SessionDir(%q) = %v; want an error naming the other owner", liveOwner, err)
-	}
-	if err := os.WriteFile(live+".owner", []byte(liveOwner), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	gone := makeSessionDirectory(t, root, "s0a1b2c3d", filepath.Join(t.TempDir(), "gone"))
+	live := makeSessionDirectory(t, root, "s1a2b3c4d", t.TempDir())
 	// A session directory with no owner file names nothing that bounds its life.
 	unowned := filepath.Join(root.Path(), "s00000000")
 	if err := os.Mkdir(unowned, 0o700); err != nil {
@@ -135,9 +111,6 @@ func TestSessionDir(t *testing.T) {
 		if err := os.WriteFile(orphan, []byte("/some/owner"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := os.RemoveAll(goneOwner); err != nil {
-		t.Fatal(err)
 	}
 
 	want := append([]string{gone}, orphans...)
@@ -172,16 +145,13 @@ func TestSessionDir(t *testing.T) {
 	}
 }
 
-func TestSessionDir_OwnedByADeadRunDirectory(t *testing.T) {
+func TestSweep_SessionDirectoryOwnedByADeadRunDirectory(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	root := newTestRoot(t)
 	deadRun := filepath.Join(root.Path(), "rdead")
 	makeRunDirectory(t, deadRun, true, creationGrace+time.Minute)
-	session, err := SessionDir(root.Path(), deadRun)
-	if err != nil {
-		t.Fatalf("SessionDir(%q) = %v", deadRun, err)
-	}
+	session := makeSessionDirectory(t, root, "s0a1b2c3d", deadRun)
 
 	want := []string{deadRun, session}
 	slices.Sort(want)

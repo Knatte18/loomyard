@@ -23,7 +23,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
 
@@ -125,7 +124,7 @@ func runStep(ctx context.Context, run stepRun) (stepOutcome, error) {
 	}
 	defer logFile.Close()
 
-	environ := slices.Concat(tenting.StripGitShimEnv(os.Environ()), renderEnv(run.Step.Env))
+	environ := slices.Concat(os.Environ(), renderEnv(run.Step.Env))
 	if run.Slot.inherited != "" {
 		environ = append(environ, gateslot.InheritEnv+"="+run.Slot.inherited)
 	}

@@ -101,7 +101,6 @@ func spawnOrder(l *lymcwd.Location) func() ([]reedengine.ReviveEntry, error) {
 }
 
 // reviveWorktree revives l's recorded session with a reed engine built from its own reed.yaml and geometry.
-// Inside a tent it refuses, naming the host shell.
 func reviveWorktree(l *lymcwd.Location) (bool, error) {
 	cfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(l), "reed")
 	if err != nil {
@@ -111,9 +110,5 @@ func reviveWorktree(l *lymcwd.Location) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	engine, err := shuttleengines.InProcessReed(cfg, geom, "reviving a worktree's session")
-	if err != nil {
-		return false, err
-	}
-	return engine.Revive()
+	return reedengine.New(cfg, geom, shuttleengines.EnvScrub()).Revive()
 }

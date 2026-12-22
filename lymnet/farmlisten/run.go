@@ -73,11 +73,6 @@ type Options struct {
 	// DrainWait, when positive, replaces the drain wait's one-second first period and its eight-second ceiling.
 	// One below a second counts as a second.
 	DrainWait time.Duration
-	// PeerWorktree returns the root of the worktree of the strand whose pane holds the process pid.
-	// It places the process by records no tented session can write.
-	// An error says why the process places nowhere.
-	// Nil places no process, so every tented gate call is refused.
-	PeerWorktree func(pid int) (string, error)
 	// BinarySHA256 is the SHA-256 in hex of the lym binary the listener runs, which the state record keeps.
 	BinarySHA256 string
 	// Release holds this machine's facts about releases, the one it holds and those a farm offers.

@@ -13,9 +13,7 @@
 //
 // # Fixer rig
 //
-// The cold fixer's runner and reed come from `shuttleengines.Access`, with the hub's strand broker as the dial.
-// Inside a tent the fixer's start, stop and liveness reach the broker.
-// The fixer is registered under no owner, since the broker registers the host runner itself.
+// The cold fixer's runner and reed come from `shuttleengines.Access`.
 //
 // # Verb
 //

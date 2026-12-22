@@ -21,7 +21,7 @@ import (
 // Such a beat shows that a process ran the child's --until-stop waiter in that window.
 // The beat is the file that waiter rewrites while it waits.
 // Reading it costs no process and no multiplexer round trip.
-// For an llm driver the process running the waiter is its session, or the strand broker when the driver is tented.
+// For an llm driver the process running the waiter is its session.
 // A Go driver runs the waiter in its own process.
 // A missing beat, or one as old as that window or as far ahead of now, reads as not live.
 // That says only that the beat cannot vouch for a driver.

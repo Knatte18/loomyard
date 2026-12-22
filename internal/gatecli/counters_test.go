@@ -191,7 +191,7 @@ func TestCounters(t *testing.T) {
 				goEvent("run", "TestE", ""), goEvent("output", "TestE", "    e_test.go:6: tmux not found: exec: \"tmux\": executable file not found in $PATH\n"), goEvent("skip", "TestE", ""),
 				goEvent("run", "TestF", ""), goEvent("output", "TestF", "    f_test.go:7: an area needs Landlock ABI 9, and this kernel answers ABI 3 (<nil>)\n"), goEvent("skip", "TestF", ""),
 				goEvent("run", "TestG", ""), goEvent("output", "TestG", "    g_test.go:8: an area needs the user bus, which busctl --user cannot reach: exit status 1\n"), goEvent("skip", "TestG", ""),
-				goEvent("run", "TestH", ""), goEvent("output", "TestH", "    h_test.go:9: no directory outside lym's temp root to hold the home, the state directory and the approval store: mkdir /var/tmp/lym-broker-1: read-only file system\n"), goEvent("skip", "TestH", ""),
+				goEvent("run", "TestH", ""), goEvent("output", "TestH", "    h_test.go:9: no directory outside lym's temp root to hold the home, the state directory and the approval store: mkdir /var/tmp/lym-home-1: read-only file system\n"), goEvent("skip", "TestH", ""),
 				goEvent("run", "TestI", ""), goEvent("output", "TestI", "    i_test.go:10: skipped inside a farm run: the farm run's own namespaces stand between this test and the host\n"), goEvent("skip", "TestI", ""),
 				goEvent("run", "TestJ", ""), goEvent("output", "TestJ", "    j_test.go:11: tenter does not enforce here: namespaces (user namespaces are restricted)\n"), goEvent("skip", "TestJ", ""),
 				goEvent("run", "TestK", ""), goEvent("output", "TestK", "    k_test.go:12: this host has no systemd user manager that caps a scope's memory\n"), goEvent("skip", "TestK", ""),
@@ -217,7 +217,7 @@ func TestCounters(t *testing.T) {
 				"    e_test.go:6: tmux not found: exec: \"tmux\": executable file not found in $PATH\n" +
 				"    f_test.go:7: an area needs Landlock ABI 9, and this kernel answers ABI 3 (<nil>)\n" +
 				"    g_test.go:8: an area needs the user bus, which busctl --user cannot reach: exit status 1\n" +
-				"    h_test.go:9: no directory outside lym's temp root to hold the home, the state directory and the approval store: mkdir /var/tmp/lym-broker-1: read-only file system\n" +
+				"    h_test.go:9: no directory outside lym's temp root to hold the home, the state directory and the approval store: mkdir /var/tmp/lym-home-1: read-only file system\n" +
 				"    i_test.go:10: skipped inside a farm run: the farm run's own namespaces stand between this test and the host\n" +
 				"    j_test.go:11: tenter does not enforce here: namespaces (user namespaces are restricted)\n" +
 				"    k_test.go:12: this host has no systemd user manager that caps a scope's memory\n" +
@@ -244,7 +244,7 @@ func TestCounters(t *testing.T) {
 				{pkg: "example.com/p", test: "TestE", reason: "e_test.go:6: tmux not found: exec: \"tmux\": executable file not found in $PATH"},
 				{pkg: "example.com/p", test: "TestF", reason: "f_test.go:7: an area needs Landlock ABI 9, and this kernel answers ABI 3 (<nil>)"},
 				{pkg: "example.com/p", test: "TestG", reason: "g_test.go:8: an area needs the user bus, which busctl --user cannot reach: exit status 1"},
-				{pkg: "example.com/p", test: "TestH", reason: "h_test.go:9: no directory outside lym's temp root to hold the home, the state directory and the approval store: mkdir /var/tmp/lym-broker-1: read-only file system"},
+				{pkg: "example.com/p", test: "TestH", reason: "h_test.go:9: no directory outside lym's temp root to hold the home, the state directory and the approval store: mkdir /var/tmp/lym-home-1: read-only file system"},
 				{pkg: "example.com/p", test: "TestI", reason: "i_test.go:10: skipped inside a farm run: the farm run's own namespaces stand between this test and the host"},
 				{pkg: "example.com/p", test: "TestJ", reason: "j_test.go:11: tenter does not enforce here: namespaces (user namespaces are restricted)"},
 				{pkg: "example.com/p", test: "TestK", reason: "k_test.go:12: this host has no systemd user manager that caps a scope's memory"},

@@ -27,7 +27,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
-	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // RemoveQuietWait is the quiet-wait bound `lym fabric remove` passes.
@@ -320,13 +319,8 @@ func New(prime *lymcwd.Location) (*Teardown, error) {
 // and the teardown's mark stays in the loop's pid file after it,
 // so no step starts once the session end begins.
 // A failure before the session end puts the pid file back.
-// Inside a tent it refuses before it ends anything, naming the host shell.
 func (t *Teardown) EndSession(ctx context.Context, req Request) (SessionResult, error) {
 	var res SessionResult
-	if tenting.Inside() {
-		return res, shuttleengine.NoBrokerRequest("a pair's teardown reaches reed's tmux server")
-	}
-
 	gone, err := t.gone(req.Slug)
 	if err != nil {
 		return res, err

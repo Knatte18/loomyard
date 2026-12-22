@@ -34,7 +34,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/statuspane"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/spf13/cobra"
 )
 
@@ -218,10 +217,6 @@ Every verb runs from the hub's prime worktree or from a beam.`,
 				clihelp.Abort(ctx, 1)
 				return nil
 			}
-			if tenting.Inside() && tentedRefusedVerbs[cmd.Name()] {
-				return fail(shuttleengine.NoBrokerRequest("lym orch " + cmd.Name() + " reaches reed's tmux server"))
-			}
-
 			cwd, err := lymcwd.CwdFrom(ctx)
 			if err != nil {
 				return fail(err)
@@ -233,11 +228,6 @@ Every verb runs from the hub's prime worktree or from a beam.`,
 			if err := wireCLI(c, location); err != nil {
 				return fail(err)
 			}
-			if tenting.Inside() {
-				if err := wireTented(c, location); err != nil {
-					return fail(err)
-				}
-			}
 			return nil
 		},
 	}
@@ -245,16 +235,6 @@ Every verb runs from the hub's prime worktree or from a beam.`,
 	parent.AddCommand(c.statusCmd(), c.refreshCmd(), c.distillCmd(), c.withdrawCmd(), c.stopCmd(), c.rulesCmd(), c.watchCmd(), c.resumeContextCmd(),
 		c.remoteControlOnCmd(), c.moveAccountCmd())
 	return parent
-}
-
-// wireHostCLI fills c for the worktree at location, for a verb whose reed work no broker request covers.
-// Inside a tent it refuses before it reads anything.
-// The refusal says that what reaches reed's tmux server, and it names the host shell as the way forward.
-func wireHostCLI(c *orchCLI, location *lymcwd.Location, what string) error {
-	if tenting.Inside() {
-		return shuttleengine.NoBrokerRequest(what + " reaches reed's tmux server")
-	}
-	return wireCLI(c, location)
 }
 
 // wireCLI fills c for the worktree at location: the config, the reed engine, the runner, the paths and every seam.

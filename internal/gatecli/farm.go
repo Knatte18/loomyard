@@ -41,7 +41,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
-	"github.com/Knatte18/loomyard/internal/strandbroker"
 	"github.com/Knatte18/lymnet/farmcaller"
 	"github.com/Knatte18/lymnet/farmcore"
 	"github.com/Knatte18/lymnet/farmlang"
@@ -466,12 +465,10 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 		Register: func() error {
 			return runproc.Register(fabriclayout.RunProcDir(location.HubPath), runproc.HubOwner, runproc.SelfRecord(runproc.RoleFarmListener))
 		},
-		Timing:     farmwire.DefaultTiming(),
-		Draining:   draining,
-		DrainFiles: append(gateslot.ConfigFiles(dirs), tokenPath),
-		DrainWait:  farmlisten.TestWait(),
-		// The listener runs outside every tent, so its reading of the process table is the host's.
-		PeerWorktree: strandbroker.Placer{HubPath: location.HubPath, ParentPID: proc.ParentPID}.Worktree,
+		Timing:       farmwire.DefaultTiming(),
+		Draining:     draining,
+		DrainFiles:   append(gateslot.ConfigFiles(dirs), tokenPath),
+		DrainWait:    farmlisten.TestWait(),
 		BinarySHA256: binaryDigest,
 		Release:      release,
 		RecordEvent:  farmReleaseRecorder(location),

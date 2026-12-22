@@ -37,7 +37,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/standalonegeom"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 )
@@ -201,7 +200,6 @@ func (c *websterCLI) wireHub(loc *lymcwd.Location, stencilsDir, planDir, targetD
 		ShuttleConfig: shuttleCfg,
 		Dirs:          fabricengine.ConfigDirs(loc),
 		Worktree:      hubgeom.EngineWorktree(loc),
-		Broker:        creelcli.BrokerDial(loc),
 	})
 	if err != nil {
 		return err
@@ -231,7 +229,6 @@ func (c *websterCLI) wireHub(loc *lymcwd.Location, stencilsDir, planDir, targetD
 	c.syncOptions = fabricengine.EnvSyncOptions()
 	geom.VerifyHold = verifytree.NewPauseHold(pauseGeom, nil)
 	c.geom = geom
-	c.worktreeName = loc.WorktreeName
 	c.anchorRel = loc.AnchorRel
 	c.runID = shedrun.ResolveRunID(loc, shedrun.SelfRunID)
 	// The matcher is built eagerly because NewRefScanner only compiles a regexp and cannot fail.
@@ -287,9 +284,6 @@ func gateTiersValue(read func() (gateslot.Config, error)) (string, error) {
 // The standalone prologue resolves them again, which is idempotent on an absolute value.
 // That repeat is deliberate, not an oversight to hoist out.
 func (c *websterCLI) wireStandalone(cwd, stencilsDir, planDir, targetDirFlag string) error {
-	if tenting.Inside() {
-		return shuttleengine.NoBrokerRequest("webster's standalone mode runs over a directory that belongs to no hub, so no broker serves it")
-	}
 	// c.frictionDir is left at its zero value: a standalone webster run is not a tapestry run and has no
 	// friction directory.
 	res, err := wireModule.ResolveStandalone(cliwire.StandaloneRequest{

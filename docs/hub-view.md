@@ -168,7 +168,7 @@ A write that outlasts the request's wait shows as still running with the process
 That child has no end action, so end the process if it hangs.
 While it runs, a second write of the hub answers 422 naming the process id.
 
-The tenting switch shows `shuttle.tenting`, `on`, `shim` or `off`, and writes it in the hub's default layer,
+The tenting switch shows `shuttle.tenting`, `on` or `off`, and writes it in the hub's default layer,
 so it is the whole hub's.
 On a machine whose kernel cannot enforce tenter it shows a plain `n/a` and offers no write,
 and a write posted from a page drawn earlier is refused.

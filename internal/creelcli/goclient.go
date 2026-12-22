@@ -13,8 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/reedengine"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // goCallTimeout bounds every request a GoClient makes except a wait for mail;
@@ -188,11 +186,7 @@ func (c *GoClient) ReadWait(timeout time.Duration, handle func([]creelengine.Mes
 
 // HubStrands lists the strands of the hub at hubPath, live or not.
 // It follows the creel daemon's listing, so a caller reads the same strand set the daemon does.
-// The listing reads reed's tmux server, so inside a tent it refuses, naming the host shell.
 func HubStrands(hubPath string) ([]creelengine.Strand, error) {
-	if tenting.Inside() {
-		return nil, shuttleengine.NoBrokerRequest("listing the hub's strands reaches reed's tmux server")
-	}
 	return NewHubDelivery(hubPath, reedengine.Outside{}).Strands()
 }
 

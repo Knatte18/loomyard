@@ -3,7 +3,6 @@
 package fabriccore
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 )
@@ -55,8 +54,6 @@ const (
 	PairBranchTaskOnOrigin PairBranchMode = "task_on_origin"
 	// PairBranchOriginOnly reads which pair origin holds, by its task branch or its records branch.
 	PairBranchOriginOnly PairBranchMode = "origin_only"
-	// PairBranchOwn reads which of the slug's own pair names exist as local code branches, and no worktree's HEAD.
-	PairBranchOwn PairBranchMode = "own"
 )
 
 // The parts of a snapshot that a read of a pair's task branch asks for.
@@ -73,8 +70,6 @@ const (
 	FieldPairOriginRecords Field = "pair_origin_records"
 	// FieldPairOtherPrefix is the origin branches another prefix names for the slug.
 	FieldPairOtherPrefix Field = "pair_other_prefix"
-	// FieldPairOwnNames is the pair's names whose local code branch exists.
-	FieldPairOwnNames Field = "pair_own_names"
 )
 
 // PairBranchFacts is what is read for finding the task branch of one pair.
@@ -101,8 +96,6 @@ type PairBranchFacts struct {
 	RecordsHasOrigin bool
 	// OtherPrefix maps each origin branch ending in "/" and the slug to whether the records origin holds its records branch.
 	OtherPrefix map[string]bool
-	// OwnNames holds the pair's names (PairBranchNames) whose local code branch exists, in that order.
-	OwnNames []string
 }
 
 // PairBranchRule is the flow that finds which code branch a pair stands on.
@@ -110,13 +103,6 @@ type PairBranchFacts struct {
 // It lists no action.
 func PairBranchRule(snapshot Snapshot) Answer {
 	facts := snapshot.PairBranch
-	// The own mode answers before the verdict below, which would take a worktree's branch.
-	if facts.Mode == PairBranchOwn {
-		if facts.Read[FieldPairOwnNames] {
-			return Answer{}
-		}
-		return Answer{Phase: PhasePreLock, Read: []Field{FieldPairOwnNames}}
-	}
 	if _, found, ambiguous := PairBranchVerdict(snapshot); found || len(ambiguous) > 0 {
 		return Answer{}
 	}
@@ -144,22 +130,6 @@ func PairBranchRule(snapshot Snapshot) Answer {
 		return Answer{Phase: phase, Read: []Field{field}}
 	}
 	return Answer{}
-}
-
-// OwnBranchVerdict returns the pair's own code branch once the local pair names are read:
-// the one name that exists, or a refusal when none or several do.
-// Exactly one of branch and refusal is empty.
-func OwnBranchVerdict(snapshot Snapshot) (branch string, refusal string) {
-	facts := snapshot.PairBranch
-	const wayForward = "way forward: run the operation from a host shell"
-	switch len(facts.OwnNames) {
-	case 0:
-		return "", fmt.Sprintf("the pair %q has no local branch; %s", facts.Slug, wayForward)
-	case 1:
-		return facts.OwnNames[0], ""
-	}
-	return "", fmt.Sprintf("the pair %q has the local branches %s, and which one is the pair's cannot be told; %s",
-		facts.Slug, strings.Join(facts.OwnNames, " and "), wayForward)
 }
 
 // PairBranchVerdict returns the pair's task branch as far as the fields read so far name it, and whether one did.

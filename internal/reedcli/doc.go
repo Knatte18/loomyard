@@ -35,14 +35,6 @@
 // `attach` takes no positional word and refuses one before it boots or attaches anything.
 // It execs tmux over the lym process on Unix, so a shortcut that runs it runs it as its last argv.
 //
-// Inside a tent (`tenting.Inside`) no verb reaches reed's tmux server.
-// `list`, `status` and `remove` take their reed access from `shuttleengines.Access` through the strand broker.
-// They answer from the broker's listing of the caller's scope, and `remove` ends one strand through the broker's end.
-// A tented `remove` refuses `--recursive` and `--detach`, which the broker's end does not serve.
-// A tented `list` leaves worktree, pane_id and title empty and reports no drift.
-// The pre-run refuses every other verb there, bar the socket probe, naming the host shell as the way forward.
-// `DownWorktree` refuses there in the same way.
-//
 // `detach` takes a worktree directory and detaches every client of that worktree's reed session, ending nothing.
 //
 // `window`, `follow` and `button` are run by launchers and tmux bindings, not by hand.

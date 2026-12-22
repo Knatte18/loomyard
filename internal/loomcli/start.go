@@ -32,7 +32,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/spf13/cobra"
 )
 
@@ -677,13 +676,6 @@ Example:
 			// and it is released only once the run lock is observed held.
 			// A plain defer would release it at RunE return, far too early.
 			// The steps below release it themselves, at the points where it is no longer needed.
-
-			if tenting.Inside() {
-				if proceeded, joined, guid := c.tentedStart(ctx, out, driver, bootstrapLock); proceeded {
-					output.Ok(out, c.tentedStartFields(driver, slug, joined, guid))
-				}
-				return nil
-			}
 
 			if _, err := c.reed.Up(); err != nil {
 				_ = bootstrapLock.Release()

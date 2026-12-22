@@ -14,7 +14,6 @@ import (
 
 // CommitRecordsPaths stages and commits exactly relPaths, scoped under anchorRel, in the weft worktree at weftPath.
 // It takes the weft write lock itself, since independent callers would otherwise race on the git index lock.
-// Inside a tent, the host makes the commit when weftPath is the records worktree of the session's own pair.
 // It never pushes.
 // opts.SkipGit or an empty relPaths commits nothing, takes no lock and records nothing.
 // A landed commit is appended to rec; a caller with no verb outcome of its own passes a throwaway recorder.
@@ -46,12 +45,7 @@ func commitRecordsPaths(rec *Mutations, weft *gitrepo.Repo, weftPath, anchorRel 
 // commitRecordsPathsHeld stages and commits relPaths for a caller that already holds the weft write lock of weftPath.
 // It expects non-empty relPaths and a caller that has already honoured opts.SkipGit; opts is not read here.
 func commitRecordsPathsHeld(rec *Mutations, weft *gitrepo.Repo, weftPath, anchorRel string, relPaths []string, msg string, opts SyncOptions) (sha string, committed bool, err error) {
-	pathspecs := fabriclayout.ScopedPathspec(anchorRel, relPaths)
-	sha, routed, err := commitOwnRecordsOnHost(weftPath, TentRecordsCommit{Pathspecs: pathspecs, Message: msg})
-	committed = sha != ""
-	if !routed {
-		sha, committed, err = weft.StageAndCommit(msg, pathspecs)
-	}
+	sha, committed, err = weft.StageAndCommit(msg, fabriclayout.ScopedPathspec(anchorRel, relPaths))
 	if err != nil {
 		return "", false, err
 	}

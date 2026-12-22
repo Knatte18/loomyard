@@ -58,7 +58,6 @@
 // `hub_dir`, the hub directory that holds the Bolt checkout, the prime and every task worktree;
 // `git_dir` and `records_git_dir`, the git directories of the worktree and the records worktree;
 // `git_common_dir` and `bolt_git_common_dir`; `lym_bin_dir` and `tenter_bin_dir`, both the lym binary's directory;
-// `git_shim_dir`, the directory holding the lym binary's `git` script;
 // `lym_temp`, lym's per-user temp root; `creel_dir`, creel's socket root under it;
 // `account_dir`, the confined config directory of the account the start runs on, which holds a stand-in login;
 // `agent_cache`, the hub's agent cache;
@@ -78,17 +77,13 @@
 // where the layer was enforced at the approval, the approval stays beside them for a policy that does not require it.
 // A policy not approved, or approved on a layer missing now, is refused.
 // A policy changed by a pull therefore stops the next launch until the operator approves it.
-// The host runs a session's commits under the hub's host git policy.
-// While that policy is missing or not approved, a launch, revival or restart into tenter in the hub is refused.
-// A worktree root that holds no git checkout has no host git, so a start from it is not refused for the policy.
-// The refusal names that policy's directory and how the operator installs and approves it; lym does neither itself.
 // The check start also probes, from inside tenter, the paths lym runs or trusts outside every tent.
 // They are the files of the engine's account, such as a Claude account's plugin tree and settings;
 // Bolt's `_lym/config/` and `.lym/config/`; lym's install directory, which the daemons execute again;
 // the gate's prebuilt `lym` binaries, which other sessions' gate runs execute;
 // lym's per-user state directory, whose git hooks and launch scripts lym's unconfined programs and a pane's shell run;
 // and the git config and hooks of the worktree's repository and of the records store, which Bolt is a checkout of.
-// They also include the strand identity directory and the broker run directory under lym's per-user state directory.
+// They also include the strand identity directory under lym's per-user state directory.
 // The user's tmux socket directories and reed's socket directory are included too.
 // In a hub that records a shortname they include creel's hub socket directory.
 // So are the worktree configs of the worktree's checkout and of every checkout of the records store.
@@ -96,8 +91,7 @@
 // A path the session could write or redirect fails the launch, and no session starts.
 // It can redirect a path reached through a symbolic link in a directory it could write.
 // The error names each such path and the grants file to change.
-// The probed paths also hold the git shim root and the root of the host git policies.
-// For a linked worktree they hold its code store's `objects`, `refs` and `logs` too.
+// For a linked worktree the probed paths hold its code store's `objects`, `refs` and `logs` too.
 // In a hub they hold the records store's, which Bolt is a checkout of.
 // Only the host writes these for a tented session.
 // The shipped agent policy lets a session write none of them, so a policy that does differs from it.
@@ -135,7 +129,7 @@
 // A trailing exit of the pane's shell, and the lines that end an opened session's strand, stay outside tenter.
 // With the switch on and no lym binary to run tenter, the session starts without tenter after a warning.
 // With the switch off, every session starts unconfined.
-// Tenting has four states, which Config.TentingState answers: on, shim, off and n/a.
+// Tenting has three states, which Config.TentingState answers: on, off and n/a.
 // State n/a is a kernel that cannot enforce tenter's file grants, one without Landlock at the ABI tenter needs,
 // or a host tenter does not run on.
 // There every session and revival starts unconfined whatever the switch says.
@@ -148,8 +142,6 @@
 // It probes the engine's paths the session's latest launch recorded beside lym's own.
 // A refusal leaves the session running as it is.
 // So does a guarded path the session could write or redirect, or a socket it could reach.
-// A restart out of tenter at shim likewise gets the check of a launch with the git shim first,
-// so a missing or unapproved host git policy leaves the session running inside tenter.
 // Any of these is noticed through the runner's notifier.
 // An account the worktree resolves to since that launch is first probed at the restart's launch.
 // A session opened with no run record is not compared.
@@ -180,7 +172,6 @@
 // Inside tenter, the line includes the steps that end an opened session's strand.
 // Only a trailing exit of the pane's shell stays outside.
 // A shuttle config that does not load, or a check start tenter refuses, replays nothing.
-// Nor does a revival the hub's host git policy refuses.
 // A shared account link that cannot be put back replays nothing while tenting is on.
 // The rewrite also answers whether the strand's pane must run in a scope of its own, from the policy read at that moment.
 // A revival that starts a session also records in the strand's run record whether that session runs inside tenter.
@@ -188,13 +179,6 @@
 // A record that cannot be found is logged at Warn and the revival goes on.
 // A record that cannot be written fails the revival when the session starts without tenter.
 // It is logged at Warn when the session starts inside tenter.
-//
-// Runner.RequireTenter and RevivalWrapRequiringTenter are the required-tenter mode.
-// With the switch on or at shim and no lym binary, a launch or revival then fails.
-// The error names the way forward, and no session starts without tenter or the git shim the switch asks for.
-// With the switch off, sessions still start unconfined.
-// Runner.RelaunchUnderAccount relaunches a held strand's session under the account its worktree resolves to now.
-// It finds the strand's run from its run record and waits the run to its end.
 //
 // A policy may declare the `account_dir` and `login_file` placeholders, and one that declares the first declares both.
 // A start inside tenter then fills them with the confined config directory and the real login file of its account.
@@ -212,20 +196,8 @@
 // It gets the tent settings of the hub's language, which place build and package caches in the hub's agent cache.
 // It also gets a shell level, so no non-interactive bash it starts on a socket reads the user's ~/.bashrc.
 //
-// A session's program also gets the lym binary's git shim directory first on PATH.
-// `tenting.GitShimDirEnv` names that directory.
-// So the `git` that the program and those its shells start find is the shim.
-// The rest of a launch's PATH is lym's own, with every link resolved and missing entries dropped;
+// A launch's PATH inside tenter is lym's own, with every link resolved and missing entries dropped;
 // a revival keeps the pane's.
-//
-// The switch's third value, shim, starts a session outside tenter with that same shim directory first on its PATH.
-// The session gets the shim, worktree and code store variables a tented session gets, through `tenting.ShimLine`,
-// so the shim sends its git writes to the code store through the strand broker as it does inside tenter.
-// Nothing confines the session: a call of the real git by its path skips the shim.
-// A start at shim checks the hub's host git policy as a tented start does, since the broker's git runs under it.
-// A session of the prime's checkout gets no shim, since the broker runs no git there.
-// Neither does a run whose Spec keeps it outside tenter.
-// Every rule that asks whether tenting is on takes shim as off.
 //
 // # Structure
 //
@@ -491,21 +463,6 @@
 // Runner.AcceptStartupGate dismisses the gate of a strand already live, such as one added by hand.
 // `TestProviderSeamImportRule` pins that no production file outside this package calls it.
 // A production caller is a new decision.
-//
-// # Brokered runs
-//
-// A runner built with NewBrokeredRunner runs inside a tent, where no reed socket is reachable.
-// It starts, joins and stops runs through a Broker, whose host runner holds each run and records its result.
-// Its reed is a BrokerReed, which answers Status and ResolveStrandGUID from the broker's listing.
-// It refuses every pane operation with an error wrapping ErrNoBrokerRequest and naming the host shell.
-// A start with gate entries is refused the same way, since a gate is a Go value no request carries;
-// RunKind starts a named gated kind instead.
-// A start or an attach joins a running run whose output-file set equals the spec's, compared as absolute paths.
-// It never joins a run with a recorded result or one listed ended, so a later start of the same files starts a fresh run.
-// Wait joins a run by its id until the listing holds its result, which alone says the run finished.
-// A join past the runner's cap fails wrapping ErrJoinCapPassed and naming the run id.
-// JoinRun of that id reads the run, running or finished.
-// A run listed ended with no result, or absent from the listing, fails naming the run id.
 //
 // # Carried operator instructions
 //

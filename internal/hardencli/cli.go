@@ -26,7 +26,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
@@ -66,7 +65,6 @@ func Command() *cobra.Command {
 func deployDevBin(worktreeRoot string) error {
 	cmd := exec.Command(devDeployProgram, devDeployArgs...)
 	cmd.Dir = worktreeRoot
-	cmd.Env = tenting.StripGitShimEnv(os.Environ())
 	logger.Info("hardencli: deploying the .dev-bin lym", "dir", worktreeRoot, "exe", devDeployProgram, "args", devDeployArgs)
 	if combined, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("go run ./tools/deploy -dev: %w: %s", err, combined)

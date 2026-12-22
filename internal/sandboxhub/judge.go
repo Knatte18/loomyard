@@ -68,7 +68,7 @@ type Admission struct {
 	RecordsPath string
 }
 
-// Admit reads the host facts for req on this machine and judges req from caller, the placed strand name, on them.
+// Admit reads the host facts for req on this machine and judges req from caller, a strand name, on them.
 func Admit(caller string, req Request) (Admission, error) {
 	return Judge(caller, req, ReadFacts(caller, req))
 }

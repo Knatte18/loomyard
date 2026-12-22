@@ -1,8 +1,7 @@
 // gitwrap.go holds webster's git queries: HEAD, merge-state, parent-merge and suspect-path checks.
 // Helpers here go through gitrepo.Repo, except dirty and the probes gitrepo has no method for.
-// Those take a gitRunner, and they stay in this file so no other webster file runs git.
+// Those wrap the checked gitexec calls directly, and they stay in this file so no other webster file runs git.
 // The worktree list is read through dotgit, and through git only for a repository whose refs are not files.
-// It also holds wrappedGit, the Git whose every read is made by a git process started through a wrapper.
 
 package websterengine
 
@@ -20,18 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/webstercore"
 )
-
-// gitRunner runs one git command in cwd, with a non-empty stdin on its standard input.
-// It answers git's stdout and fails as gitexec.Run does.
-type gitRunner func(args []string, cwd, stdin string) (string, error)
-
-// directGit is the gitRunner that starts git as it is.
-func directGit(args []string, cwd, stdin string) (string, error) {
-	if stdin == "" {
-		return gitexec.Run(args, cwd)
-	}
-	return gitexec.RunStdin(args, cwd, stdin)
-}
 
 // headSHA returns the SHA of worktree's HEAD commit.
 // An unborn HEAD returns an error that wraps gitrepo.ErrNoCommits.
@@ -168,18 +155,10 @@ func walkParentMerges(git Git, worktree, reportHead, tip, subject string, parent
 	return merges, nil
 }
 
-// mergeReader is what judging a parent merge reads of a repository.
-type mergeReader interface {
-	ResolveSHA(ref string) (string, error)
-	IsAncestor(sha, ref string) (bool, error)
-	MergeTree(ours, theirs string) (tree string, clean bool, err error)
-	CommitTree(sha string) (string, error)
-}
-
 // resolveParentTips returns every tip a parent merge-in may merge from:
 // the local branch and its origin remote-tracking ref, whichever exist.
 // A nil parentBranch, an empty branch name, or a branch with neither ref resolving is an error, so no merge is accepted.
-func resolveParentTips(repo mergeReader, parentBranch ParentBranchFunc) ([]string, error) {
+func resolveParentTips(repo *gitrepo.Repo, parentBranch ParentBranchFunc) ([]string, error) {
 	facts := webstercore.ParentTipsFacts{Wired: parentBranch != nil}
 	if facts.Wired {
 		branch, err := parentBranch()
@@ -210,7 +189,7 @@ func resolveParentTips(repo mergeReader, parentBranch ParentBranchFunc) ([]strin
 // and its tree equals the conflict-free merge of its two parents.
 // The first parent is not checked here; the walk that calls this continues from it.
 // Any git error is itself a rejection, so the check fails closed.
-func parentMergeRejection(repo mergeReader, sha string, parents, parentTips []string) string {
+func parentMergeRejection(repo *gitrepo.Repo, sha string, parents, parentTips []string) string {
 	facts := webstercore.ParentMergeFacts{Parents: len(parents)}
 	if len(parents) > 1 {
 		facts.MergedParent = parents[1]
@@ -235,7 +214,7 @@ func parentMergeRejection(repo mergeReader, sha string, parents, parentTips []st
 }
 
 // readOnAnyTip reads whether commit is reachable from one of tips, stopping at the first that holds it or fails.
-func readOnAnyTip(repo mergeReader, commit string, tips []string) *webstercore.BoolRead {
+func readOnAnyTip(repo *gitrepo.Repo, commit string, tips []string) *webstercore.BoolRead {
 	for _, tip := range tips {
 		ok, err := repo.IsAncestor(commit, tip)
 		if ok || err != nil {
@@ -261,9 +240,9 @@ func parentMergeRefusal(subject, reportHead, head, merge, reason string, refusal
 
 // ignoredPath reports whether git ignores path in worktree.
 // A path that does not exist and is not ignored reads as not ignored, the conservative answer.
-// It runs git directly, since gitrepo.Repo exposes no porcelain status method.
-func ignoredPath(run gitRunner, worktree, path string) (bool, error) {
-	stdout, err := run([]string{"status", "--porcelain", "--ignored", "--", path}, worktree, "")
+// It calls gitexec.Run directly, since gitrepo.Repo exposes no porcelain status method.
+func ignoredPath(worktree, path string) (bool, error) {
+	stdout, err := gitexec.Run([]string{"status", "--porcelain", "--ignored", "--", path}, worktree)
 	if err != nil {
 		return false, fmt.Errorf("websterengine: git status --ignored %s in %s: %w", path, worktree, err)
 	}
@@ -276,9 +255,9 @@ func ignoredPath(run gitRunner, worktree, path string) (bool, error) {
 }
 
 // dirty reports whether worktree has any uncommitted or untracked changes.
-// It runs git directly since gitrepo.Repo exposes no porcelain/status method.
-func dirty(run gitRunner, worktree string) (bool, error) {
-	stdout, err := run([]string{"status", "--porcelain"}, worktree, "")
+// It wraps gitexec.Run directly since gitrepo.Repo exposes no porcelain/status method.
+func dirty(worktree string) (bool, error) {
+	stdout, err := gitexec.Run([]string{"status", "--porcelain"}, worktree)
 	if err != nil {
 		return false, fmt.Errorf("websterengine: git status --porcelain in %s: %w", worktree, err)
 	}
@@ -365,16 +344,11 @@ func commitChangedPaths(worktree, commit string) ([]string, error) {
 // otherWorktrees returns the canonical root of every worktree of worktree's repository except worktree itself.
 // It reads the repository's own worktree list, so websterengine derives no hub path.
 func otherWorktrees(worktree string) ([]string, error) {
-	roots, err := worktreeRoots(worktree)
+	self, err := runplan.CanonicalPath(worktree)
 	if err != nil {
 		return nil, err
 	}
-	return rootsBesides(worktree, roots)
-}
-
-// rootsBesides returns the canonical form of every root in roots except worktree's own.
-func rootsBesides(worktree string, roots []string) ([]string, error) {
-	self, err := runplan.CanonicalPath(worktree)
+	roots, err := worktreeRoots(worktree)
 	if err != nil {
 		return nil, err
 	}
@@ -396,7 +370,7 @@ func rootsBesides(worktree string, roots []string) ([]string, error) {
 func worktreeRoots(worktree string) ([]string, error) {
 	worktrees, err := dotgit.ListWorktrees(worktree)
 	if errors.Is(err, dotgit.ErrRefStorage) {
-		return porcelainWorktreeRoots(directGit, worktree)
+		return porcelainWorktreeRoots(worktree)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("websterengine: list worktrees of %s: %w", worktree, err)
@@ -409,8 +383,8 @@ func worktreeRoots(worktree string) ([]string, error) {
 }
 
 // porcelainWorktreeRoots returns the path of each `worktree` line of `git worktree list --porcelain` run in worktree.
-func porcelainWorktreeRoots(run gitRunner, worktree string) ([]string, error) {
-	stdout, err := run([]string{"worktree", "list", "--porcelain"}, worktree, "")
+func porcelainWorktreeRoots(worktree string) ([]string, error) {
+	stdout, err := gitexec.Run([]string{"worktree", "list", "--porcelain"}, worktree)
 	if err != nil {
 		return nil, fmt.Errorf("websterengine: list worktrees of %s: %w", worktree, err)
 	}
@@ -426,15 +400,15 @@ func porcelainWorktreeRoots(run gitRunner, worktree string) ([]string, error) {
 // worktreePathDiffers reports whether path differs from base in worktree: a changed tracked file or an untracked new one.
 // `git diff --quiet` exits 1 to answer "differs", so that exit is the answer rather than an error;
 // any other nonzero exit is a failure.
-func worktreePathDiffers(run gitRunner, worktree, base, path string) (bool, error) {
-	_, err := run([]string{"diff", "--quiet", base, "--", path}, worktree, "")
+func worktreePathDiffers(worktree, base, path string) (bool, error) {
+	_, err := gitexec.Run([]string{"diff", "--quiet", base, "--", path}, worktree)
 	if code, ok := gitExitCode(err); ok && code == 1 {
 		return true, nil
 	}
 	if err != nil {
 		return false, fmt.Errorf("websterengine: git diff %s in %s: %w", path, worktree, err)
 	}
-	stdout, err := run([]string{"ls-files", "--others", "--exclude-standard", "--", path}, worktree, "")
+	stdout, err := gitexec.Run([]string{"ls-files", "--others", "--exclude-standard", "--", path}, worktree)
 	if err != nil {
 		return false, fmt.Errorf("websterengine: git ls-files %s in %s: %w", path, worktree, err)
 	}
@@ -442,13 +416,13 @@ func worktreePathDiffers(run gitRunner, worktree, base, path string) (bool, erro
 }
 
 // worktreeBlob returns the git blob id of path's content in the worktree, or "" when the file is absent.
-func worktreeBlob(run gitRunner, worktree, path string) (string, error) {
+func worktreeBlob(worktree, path string) (string, error) {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	} else if err != nil {
 		return "", fmt.Errorf("websterengine: stat %s: %w", path, err)
 	}
-	stdout, err := run([]string{"hash-object", "--", path}, worktree, "")
+	stdout, err := gitexec.Run([]string{"hash-object", "--", path}, worktree)
 	if err != nil {
 		return "", fmt.Errorf("websterengine: git hash-object %s in %s: %w", path, worktree, err)
 	}
@@ -459,8 +433,8 @@ func worktreeBlob(run gitRunner, worktree, path string) (string, error) {
 // `git rev-parse --verify --quiet` exits 1 with no output for a name that does not resolve,
 // so that exit is the empty answer;
 // any other nonzero exit is a failure.
-func commitBlob(run gitRunner, worktree, commit, path string) (string, error) {
-	stdout, err := run([]string{"rev-parse", "--verify", "--quiet", commit + ":" + path}, worktree, "")
+func commitBlob(worktree, commit, path string) (string, error) {
+	stdout, err := gitexec.Run([]string{"rev-parse", "--verify", "--quiet", commit + ":" + path}, worktree)
 	if code, ok := gitExitCode(err); ok && code == 1 {
 		return "", nil
 	}
@@ -473,8 +447,8 @@ func commitBlob(run gitRunner, worktree, commit, path string) (string, error) {
 // enclosingCommit returns the commit rev names in the repository holding dir, or "" when git rejects the question:
 // dir lies in no repository, or rev names no commit there.
 // A git that could not be run is an error.
-func enclosingCommit(run gitRunner, dir, rev string) (string, error) {
-	stdout, err := run([]string{"rev-parse", "--verify", "--quiet", rev + "^{commit}"}, dir, "")
+func enclosingCommit(dir, rev string) (string, error) {
+	stdout, err := gitexec.Run([]string{"rev-parse", "--verify", "--quiet", rev + "^{commit}"}, dir)
 	if _, rejected := gitExitCode(err); rejected {
 		return "", nil
 	}
@@ -485,8 +459,8 @@ func enclosingCommit(run gitRunner, dir, rev string) (string, error) {
 }
 
 // treePathsWithBlob returns, sorted, every path in commit's whole tree whose object id is blob.
-func treePathsWithBlob(run gitRunner, worktree, commit, blob string) ([]string, error) {
-	stdout, err := run([]string{"ls-tree", "-r", commit}, worktree, "")
+func treePathsWithBlob(worktree, commit, blob string) ([]string, error) {
+	stdout, err := gitexec.Run([]string{"ls-tree", "-r", commit}, worktree)
 	if err != nil {
 		return nil, fmt.Errorf("websterengine: git ls-tree -r %s in %s: %w", commit, worktree, err)
 	}
@@ -526,9 +500,9 @@ func isAncestor(worktree, sha, ref string) (bool, error) {
 
 // nonMergeCommitsBetween reports whether the first-parent range base..head holds a commit that is not a merge.
 // A base the repository does not hold is an error, as is any other failed git call.
-// It runs git directly since gitrepo.Repo exposes no first-parent range walk.
-func nonMergeCommitsBetween(run gitRunner, worktree, base, head string) (bool, error) {
-	stdout, err := run([]string{"rev-list", "--first-parent", "--no-merges", "--max-count=1", base + ".." + head}, worktree, "")
+// It wraps gitexec.Run directly since gitrepo.Repo exposes no first-parent range walk.
+func nonMergeCommitsBetween(worktree, base, head string) (bool, error) {
+	stdout, err := gitexec.Run([]string{"rev-list", "--first-parent", "--no-merges", "--max-count=1", base + ".." + head}, worktree)
 	if err != nil {
 		return false, fmt.Errorf("websterengine: git rev-list --first-parent --no-merges %s..%s in %s: %w", base, head, worktree, err)
 	}
@@ -546,12 +520,6 @@ func commitLog(worktree, base, head string) ([]CommitLogEntry, error) {
 	if err != nil {
 		return nil, fmt.Errorf("websterengine: log of %s in %s: %w", head, worktree, err)
 	}
-	return commitLogEntries(walked, worktree, base, head)
-}
-
-// commitLogEntries returns, oldest first, the entries of the non-merge commits of walked after base.
-// walked is head's first-parent line.
-func commitLogEntries(walked []gitrepo.LogCommit, worktree, base, head string) ([]CommitLogEntry, error) {
 	var entries []CommitLogEntry
 	metBase := false
 	for _, commit := range walked {
@@ -595,16 +563,12 @@ func departureTrailers(message string) []string {
 	return values
 }
 
-// dirtyTrackedPaths returns the sorted worktree-relative paths of tracked files whose content differs from HEAD.
+// trackedChangesFromHead returns the sorted worktree-relative paths of tracked files whose content differs from HEAD.
 // The paths use slashes, and a change counts whether staged or not.
 // Untracked files are not listed.
-func dirtyTrackedPaths(git Git, worktree string) ([]string, error) {
-	return git.TrackedChangesFromHead(worktree)
-}
-
-// trackedChangesFromHead answers dirtyTrackedPaths through run.
-func trackedChangesFromHead(run gitRunner, worktree string) ([]string, error) {
-	stdout, err := run([]string{"diff", "--name-only", "-z", "HEAD", "--"}, worktree, "")
+// It calls gitexec.Run directly.
+func trackedChangesFromHead(worktree string) ([]string, error) {
+	stdout, err := gitexec.Run([]string{"diff", "--name-only", "-z", "HEAD", "--"}, worktree)
 	if err != nil {
 		return nil, fmt.Errorf("websterengine: git diff --name-only HEAD in %s: %w", worktree, err)
 	}
@@ -648,8 +612,8 @@ var ErrHeadSHAUnresolved = errors.New("webster: report head_sha unresolved")
 // `git rev-parse --disambiguate` lists every object the prefix names,
 // and it prints nothing, exiting 0, for a prefix that names none.
 // The listed objects are classified in one `git cat-file --batch-check` run, and only the commits are kept.
-func commitsNamedBy(run gitRunner, worktree, prefix string) ([]string, error) {
-	stdout, err := run([]string{"rev-parse", "--disambiguate=" + prefix}, worktree, "")
+func commitsNamedBy(worktree, prefix string) ([]string, error) {
+	stdout, err := gitexec.Run([]string{"rev-parse", "--disambiguate=" + prefix}, worktree)
 	if err != nil {
 		return nil, fmt.Errorf("websterengine: git rev-parse --disambiguate=%s in %s: %w", prefix, worktree, err)
 	}
@@ -657,7 +621,7 @@ func commitsNamedBy(run gitRunner, worktree, prefix string) ([]string, error) {
 	if len(named) == 0 {
 		return nil, nil
 	}
-	checked, err := run([]string{"cat-file", "--batch-check"}, worktree, strings.Join(named, "\n")+"\n")
+	checked, err := gitexec.RunStdin([]string{"cat-file", "--batch-check"}, worktree, strings.Join(named, "\n")+"\n")
 	if err != nil {
 		return nil, fmt.Errorf("websterengine: git cat-file --batch-check in %s: %w", worktree, err)
 	}
@@ -733,193 +697,4 @@ func isHex(s string) bool {
 		}
 	}
 	return s != ""
-}
-
-// wrappedGit implements Git over the repository on disk with every git process run through runner.
-// No read is answered in process from the git dirs, where a link planted by another writer would be followed.
-type wrappedGit struct {
-	runner *gitexec.Runner
-}
-
-var _ Git = wrappedGit{}
-
-// NewWrappedGit returns the Git over the repository on disk whose every git process runs through runner.
-// The runner's one wrapper start, such as a confinement, runs them all.
-func NewWrappedGit(runner *gitexec.Runner) Git {
-	return wrappedGit{runner: runner}
-}
-
-func (g wrappedGit) run(args []string, cwd, stdin string) (string, error) {
-	return g.runner.Run(args, cwd, stdin, nil)
-}
-
-func (g wrappedGit) repo(worktree string) *gitrepo.Repo {
-	return gitrepo.NewThroughRunner(worktree, g.runner)
-}
-
-// resolve returns the object rev names in worktree, and "" when git resolves none.
-func (g wrappedGit) resolve(worktree, rev string) (string, error) {
-	stdout, err := g.run([]string{"rev-parse", "--verify", "--quiet", "--end-of-options", rev}, worktree, "")
-	if code, ok := gitExitCode(err); ok && code == 1 {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("websterengine: git rev-parse %s in %s: %w", rev, worktree, err)
-	}
-	return strings.TrimSpace(stdout), nil
-}
-
-func (g wrappedGit) HeadSHA(worktree string) (string, error) {
-	sha, err := g.resolve(worktree, "HEAD^{commit}")
-	if err == nil && sha == "" {
-		err = gitrepo.ErrNoCommits
-	}
-	if err != nil {
-		return "", fmt.Errorf("websterengine: head sha in %s: %w", worktree, err)
-	}
-	return sha, nil
-}
-
-func (g wrappedGit) SHAExists(worktree, sha string) bool {
-	if len(sha) < minAbbreviatedSHA || !isHex(sha) {
-		return false
-	}
-	found, err := g.resolve(worktree, sha+"^{commit}")
-	return err == nil && found != ""
-}
-
-func (g wrappedGit) CommitParents(worktree, commit string) ([]string, error) {
-	if !isHex(commit) {
-		return nil, gitrepo.ErrInvalidSHA
-	}
-	stdout, err := g.run([]string{"rev-list", "--parents", "--max-count=1", commit, "--"}, worktree, "")
-	if err != nil {
-		return nil, fmt.Errorf("websterengine: parents of %s in %s: %w", commit, worktree, err)
-	}
-	fields := strings.Fields(stdout)
-	if len(fields) == 0 {
-		return nil, fmt.Errorf("websterengine: git listed no commit %s in %s", commit, worktree)
-	}
-	return fields[1:], nil
-}
-
-// wrappedMergeReader answers a parent merge's reads through git processes alone.
-type wrappedMergeReader struct {
-	*gitrepo.Repo
-	git      wrappedGit
-	worktree string
-}
-
-// ResolveSHA resolves ref to the commit it names.
-func (r wrappedMergeReader) ResolveSHA(ref string) (string, error) {
-	sha, err := r.git.resolve(r.worktree, ref+"^{commit}")
-	if err == nil && sha == "" {
-		err = fmt.Errorf("websterengine: %s resolves to no commit in %s", ref, r.worktree)
-	}
-	return sha, err
-}
-
-// CommitTree returns the tree commit sha records.
-func (r wrappedMergeReader) CommitTree(sha string) (string, error) {
-	tree, err := r.git.resolve(r.worktree, sha+"^{tree}")
-	if err == nil && tree == "" {
-		err = fmt.Errorf("websterengine: %s names no tree in %s", sha, r.worktree)
-	}
-	return tree, err
-}
-
-func (g wrappedGit) MergeRejection(worktree, commit string, parents []string, parentBranch ParentBranchFunc) string {
-	repo := wrappedMergeReader{Repo: g.repo(worktree), git: g, worktree: worktree}
-	tips, err := resolveParentTips(repo, parentBranch)
-	if err != nil {
-		return err.Error()
-	}
-	return parentMergeRejection(repo, commit, parents, tips)
-}
-
-func (g wrappedGit) CommitLog(worktree, base, head string) ([]CommitLogEntry, error) {
-	stdout, err := g.run([]string{"log", "--first-parent", "-z", "--format=%H%x00%P%x00%B", head, "--"}, worktree, "")
-	if err != nil {
-		return nil, fmt.Errorf("websterengine: log of %s in %s: %w", head, worktree, err)
-	}
-	fields := strings.Split(stdout, "\x00")
-	var walked []gitrepo.LogCommit
-	for i := 0; i+2 < len(fields); i += 3 {
-		walked = append(walked, gitrepo.LogCommit{SHA: fields[i], Parents: strings.Fields(fields[i+1]), Message: fields[i+2]})
-	}
-	return commitLogEntries(walked, worktree, base, head)
-}
-
-func (g wrappedGit) OtherWorktrees(worktree string) ([]string, error) {
-	roots, err := porcelainWorktreeRoots(g.run, worktree)
-	if err != nil {
-		return nil, err
-	}
-	return rootsBesides(worktree, roots)
-}
-
-func (g wrappedGit) DirtyPaths(worktree string) ([]string, error) {
-	entries, err := g.repo(worktree).Status(gitrepo.StatusQuery{})
-	if err != nil {
-		return nil, fmt.Errorf("websterengine: status of %s: %w", worktree, err)
-	}
-	var paths []string
-	for _, entry := range entries {
-		paths = append(paths, entry.Path)
-	}
-	return paths, nil
-}
-
-func (g wrappedGit) Dirty(worktree string) (bool, error) { return dirty(g.run, worktree) }
-
-func (g wrappedGit) MergeInProgress(worktree string) (bool, error) {
-	return g.repo(worktree).MergeHeadPresent()
-}
-
-func (g wrappedGit) CommitsNamedBy(worktree, prefix string) ([]string, error) {
-	return commitsNamedBy(g.run, worktree, prefix)
-}
-
-func (g wrappedGit) IsAncestor(worktree, sha, ref string) (bool, error) {
-	return g.repo(worktree).IsAncestor(sha, ref)
-}
-
-func (g wrappedGit) NonMergeCommitsBetween(worktree, base, head string) (bool, error) {
-	return nonMergeCommitsBetween(g.run, worktree, base, head)
-}
-
-func (g wrappedGit) IgnoredPath(worktree, path string) (bool, error) {
-	return ignoredPath(g.run, worktree, path)
-}
-
-func (g wrappedGit) AddedPaths(worktree, base, head string) ([]string, error) {
-	paths, err := g.repo(worktree).AddedFilesInCommits(base, head)
-	if err != nil {
-		return nil, fmt.Errorf("websterengine: paths added between %s and %s in %s: %w", base, head, worktree, err)
-	}
-	return paths, nil
-}
-
-func (g wrappedGit) EnclosingCommit(dir, rev string) (string, error) {
-	return enclosingCommit(g.run, dir, rev)
-}
-
-func (g wrappedGit) PathDiffers(worktree, base, path string) (bool, error) {
-	return worktreePathDiffers(g.run, worktree, base, path)
-}
-
-func (g wrappedGit) WorktreeBlob(worktree, path string) (string, error) {
-	return worktreeBlob(g.run, worktree, path)
-}
-
-func (g wrappedGit) CommitBlob(worktree, commit, path string) (string, error) {
-	return commitBlob(g.run, worktree, commit, path)
-}
-
-func (g wrappedGit) TreePathsWithBlob(worktree, commit, blob string) ([]string, error) {
-	return treePathsWithBlob(g.run, worktree, commit, blob)
-}
-
-func (g wrappedGit) TrackedChangesFromHead(worktree string) ([]string, error) {
-	return trackedChangesFromHead(g.run, worktree)
 }

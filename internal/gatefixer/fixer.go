@@ -3,11 +3,7 @@
 
 package gatefixer
 
-import (
-	"time"
-
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
-)
+import "time"
 
 // Fixer is the seam a caller spawns, waits on and stops one cold fixer through.
 // It lets a test drive the caller over a scripted fixer.
@@ -43,5 +39,5 @@ func (f strandFixer) Await(rec *Record, timeout, wait time.Duration) (*Result, e
 }
 
 func (f strandFixer) Stop(rec *Record) error {
-	return shuttleengine.IgnoreStrandNotListed(f.deps.Stopper.StopStrand(rec.StrandGUID))
+	return f.deps.Stopper.StopStrand(rec.StrandGUID)
 }

@@ -17,20 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
-// SetHostStageHook sets the function a host stage calls with its directory once its add has run; nil clears it.
-func SetHostStageHook(hook func(stageDir string)) {
-	if hook == nil {
-		hostStageHook.Store(nil)
-		return
-	}
-	hostStageHook.Store(&hook)
-}
-
-// AsHostGitRefusalForTest returns what h answers for err, the error of one of its confined git runs.
-func AsHostGitRefusalForTest(h *HostGit, err error) error {
-	return h.asRefusal(err)
-}
-
 // SnapshotReaderForTest is a snapshot reader of no hub and no store, with its ref and HEAD reads exposed.
 type SnapshotReaderForTest struct{ reader *snapshotReader }
 

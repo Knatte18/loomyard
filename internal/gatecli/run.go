@@ -30,7 +30,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/proc"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/lymnet/farmcore"
 	"github.com/Knatte18/lymnet/farmwire"
 )
@@ -121,8 +120,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	request.memoryQuit = cfg.MemoryQuit()
 	request.goNotices = cfg.GoExtras()
 	request.hubEnv = hubEnv
-	// The children's environment holds no git shim, so a comparison that did would read PATH as the call's own change.
-	request.sessionEnv = tenting.StripGitShimEnv(os.Environ())
+	request.sessionEnv = os.Environ()
 	request.tierTestsUnread = !scopeKindOf(cfg).readsTierTests
 
 	// The green record lives in the wait dir of location, the hub's worktree, beside the hub's record in its gate dir.

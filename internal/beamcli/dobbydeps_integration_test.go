@@ -405,18 +405,16 @@ func TestHubDobbyDeps_TickFlow(t *testing.T) {
 			t.Errorf("prime Tick() with presence terminal = %v, %v; want false, nil", inFlight, err)
 		}
 
-		// With tenting on or at shim and no creel daemon answering, the tick reaches the daemon's spawn.
-		// On a kernel that cannot enforce tenter's grants neither value starts one.
-		for _, value := range []string{"shim", "true"} {
-			setTenting(t, value)
-			_, err := primeDeps.Tick(t.Context(), dobbyengine.TickInput{})
-			if tenting.KernelEnforces() {
-				if !errors.Is(err, creelcli.ErrDaemonNotSpawnedUnderTest) {
-					t.Errorf("prime Tick() with tenting %s and no creel daemon = %v; want an error matching ErrDaemonNotSpawnedUnderTest", value, err)
-				}
-			} else if err != nil {
-				t.Errorf("prime Tick() in tenting state n/a and no creel daemon = %v; want nil, since it starts no daemon", err)
+		// With tenting on and no creel daemon answering, the tick reaches the daemon's spawn.
+		// On a kernel that cannot enforce tenter's grants it starts none.
+		setTenting(t, "true")
+		_, err := primeDeps.Tick(t.Context(), dobbyengine.TickInput{})
+		if tenting.KernelEnforces() {
+			if !errors.Is(err, creelcli.ErrDaemonNotSpawnedUnderTest) {
+				t.Errorf("prime Tick() with tenting on and no creel daemon = %v; want an error matching ErrDaemonNotSpawnedUnderTest", err)
 			}
+		} else if err != nil {
+			t.Errorf("prime Tick() in tenting state n/a and no creel daemon = %v; want nil, since it starts no daemon", err)
 		}
 	})
 

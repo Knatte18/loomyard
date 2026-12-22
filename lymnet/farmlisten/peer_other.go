@@ -6,7 +6,7 @@ package farmlisten
 
 import "net"
 
-// readPeer returns an untented peer with no pid, since no tent runs off Linux.
+// readPeer returns an untented peer, since no tent runs off Linux.
 func readPeer(net.Conn) (socketPeer, error) { return socketPeer{}, nil }
 
 // gone answers false, since the platform cannot tell whether the peer's process has exited.

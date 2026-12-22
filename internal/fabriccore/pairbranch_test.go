@@ -76,27 +76,6 @@ func TestPairBranchFlow(t *testing.T) {
 		{"TheTaskOnOriginModeAsksNoRecordsBranch", at(taskOnly, allFields[3:4], nil), askOrigin(fabriccore.FieldPairOtherPrefix)},
 		{"TheOriginOnlyModeAsksNoLocalField", at(originly, nil, nil), askOrigin(fabriccore.FieldPairOriginTask)},
 		{"TheOriginOnlyModeAsksTheRecordsBranch", at(originly, allFields[3:4], nil), askOrigin(fabriccore.FieldPairOriginRecords)},
-		// A task worktree on a pair name would end the other modes' flow.
-		{"TheOwnModeReadsNoWorktree", at(fabriccore.PairBranchOwn, nil, func(f *fabriccore.PairBranchFacts) {
-			f.TaskWorktreeBranch = slug
-		}), askLocal(fabriccore.FieldPairOwnNames)},
-		{"TheOwnModeEndsOnceTheNamesAreRead",
-			at(fabriccore.PairBranchOwn, []fabriccore.Field{fabriccore.FieldPairOwnNames}, nil), done},
-	})
-
-	type own struct{ branch, refusal string }
-	ownNames := func(names ...string) fabriccore.Snapshot {
-		return at(fabriccore.PairBranchOwn, []fabriccore.Field{fabriccore.FieldPairOwnNames},
-			func(f *fabriccore.PairBranchFacts) { f.OwnNames = names })
-	}
-	checkVerdicts(t, "Own_", func(s fabriccore.Snapshot) own {
-		branch, refusal := fabriccore.OwnBranchVerdict(s)
-		return own{branch, refusal}
-	}, []flowVerdictRow[own]{
-		{"NoLocalName", ownNames(), own{refusal: `the pair "pt" has no local branch; way forward: run the operation from a host shell`}},
-		{"OneLocalName", ownNames(prefixed), own{branch: prefixed}},
-		{"TwoLocalNames", ownNames(prefixed, slug), own{refusal: `the pair "pt" has the local branches me/pt and pt, ` +
-			"and which one is the pair's cannot be told; way forward: run the operation from a host shell"}},
 	})
 
 	type verdict struct {

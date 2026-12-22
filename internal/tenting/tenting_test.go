@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -164,12 +163,6 @@ func TestConfinement_Line(t *testing.T) {
 			"claude",
 			`'/opt/bin/lym' tenter run -- 'env' '-u' 'HOME_DIR' 'LYM_TENTED=1' 'QUIET=1' 'sh' -c 'claude'`,
 		},
-		{
-			"WritesALiteralPathInPlaceOfTheShells",
-			tenting.Confinement{Tenter: "/opt/bin/lym", PathPrefix: "/shim/x", OuterPath: "/usr/bin"},
-			"claude",
-			`'/opt/bin/lym' tenter run -- 'env' 'PATH=/shim/x:/usr/bin' 'sh' -c 'claude'`,
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -178,21 +171,6 @@ func TestConfinement_Line(t *testing.T) {
 				t.Errorf("Line(%q) = %q; want %q", tt.line, got, tt.want)
 			}
 		})
-	}
-}
-
-// TestShimLine pins the pane line of a session with the git shim and no tenter.
-func TestShimLine(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	env := map[string]string{"LYM_WORKTREE": "/w/it's", "LYM_GIT_SHIM_DIR": "/shim/x"}
-	const line = "claude --resume 's1'"
-	const want = `'env' 'LYM_GIT_SHIM_DIR=/shim/x' 'LYM_WORKTREE=/w/it'\''s' 'PATH=/shim/x':"$PATH" 'sh' -c 'claude --resume '\''s1'\'''`
-
-	got := tenting.ShimLine(shell.Posix(), env, "/shim/x", line)
-
-	if got != want {
-		t.Errorf("ShimLine(%q) = %q; want %q", line, got, want)
 	}
 }
 
@@ -239,9 +217,9 @@ func TestUnwrap(t *testing.T) {
 			true,
 		},
 		{
-			"ReadsTheShimShapeAndKeepsWhatRunsAfterIt",
-			`'env' 'LYM_GIT_SHIM_DIR=/shim/x' 'LYM_WORKTREE=/w/it'\''s' 'PATH=/shim/x':"$PATH" 'sh' -c 'claude --resume '\''s1'\'''; exit`,
-			`claude --resume 's1'; exit`,
+			"ReadsPastAStoredPathThatEndsInTheOuterShells",
+			`'/opt/bin/lym' tenter run -- 'env' 'LYM_TENTED=1' 'PATH=/old/bin':"$PATH" 'sh' -c 'claude'`,
+			"claude",
 			true,
 		},
 		{"AnEnvLineWithNoInnerShellIsNoStart", `'env' 'A=1' claude`, `'env' 'A=1' claude`, false},
@@ -693,75 +671,6 @@ func agentCacheUnder(t *testing.T, hub, home string) string {
 		t.Fatalf("Hash8(%s): %v", hub, err)
 	}
 	return filepath.Join(home, ".cache", "lym-agent", hash)
-}
-
-// TestForAgent_FillsTheGitShimDir is not parallel.
-// It sets environment variables, and its subtests share one state directory in order.
-func TestForAgent_FillsTheGitShimDir(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	t.Setenv("LYM_STATE_HOME", "")
-	root, err := tenting.GitShimRoot()
-	if err != nil {
-		t.Fatalf("GitShimRoot() error = %v", err)
-	}
-	worktree := t.TempDir()
-	bolt := t.TempDir()
-	configDir := filepath.Join(bolt, lymdirs.TenterConfigDirName)
-	if err := os.Mkdir(configDir, 0o755); err != nil {
-		t.Fatalf("create the config directory: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(configDir, "grants.yaml"), []byte("placeholders:\n  agent_cache: {kind: dir}\n  git_shim_dir: {kind: dir}\n"), 0o644); err != nil {
-		t.Fatalf("write the grants file: %v", err)
-	}
-	fill := func(t *testing.T, lymBinary string) string {
-		t.Helper()
-		got, err := tenting.ForAgentUnder(lymBinary, bolt, worktree, "", nil, t.TempDir(), t.TempDir())
-		if err != nil {
-			t.Fatalf("ForAgent() error = %v", err)
-		}
-		return got.Values["git_shim_dir"]
-	}
-
-	const binary = "/opt/lym/a/lym"
-	const wantScript = "#!/bin/sh\n# lym git shim\nexec '/opt/lym/a/lym' gitshim \"$@\"\n"
-	// The directory's name is the hash of the literal binary path.
-	shimDir := filepath.Join(root, "eedba050")
-	script := filepath.Join(shimDir, "git")
-	wantTheScript := func(t *testing.T) {
-		t.Helper()
-		content, err := os.ReadFile(script)
-		if err != nil || string(content) != wantScript {
-			t.Errorf("the shim script = %q, %v; want %q", content, err, wantScript)
-		}
-		if info, err := os.Stat(script); err != nil || info.Mode().Perm() != 0o755 {
-			t.Errorf("stat of the shim script = %v, %v; want mode 0755", info, err)
-		}
-	}
-
-	t.Run("WritesTheScriptOfTheStartsBinary", func(t *testing.T) {
-		if got := fill(t, binary); got != shimDir {
-			t.Errorf("git_shim_dir = %q; want %q", got, shimDir)
-		}
-		wantTheScript(t)
-	})
-	t.Run("LeavesAnEqualScript", func(t *testing.T) {
-		written := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
-		if err := os.Chtimes(script, written, written); err != nil {
-			t.Fatalf("date the script: %v", err)
-		}
-		fill(t, binary)
-		if info, err := os.Stat(script); err != nil || !info.ModTime().Equal(written) {
-			t.Errorf("stat of the shim script = %v, %v; want the modification time %v", info, err, written)
-		}
-	})
-	t.Run("RestoresADifferingScript", func(t *testing.T) {
-		if err := os.WriteFile(script, []byte("#!/bin/sh\nexec git\n"), 0o755); err != nil {
-			t.Fatalf("rewrite the script: %v", err)
-		}
-		fill(t, binary)
-		wantTheScript(t)
-	})
 }
 
 func TestEventsPath(t *testing.T) {

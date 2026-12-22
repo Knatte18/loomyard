@@ -85,7 +85,7 @@
 // Printing an envelope retires it by renaming it onto the delivered record of its loop id:
 // the next invocation spawns a fresh loop, and a second waiter on the same loop still prints the envelope.
 // A waiter rewrites the beat at Spec.Loop.BeatPath at its start and at every wake, at least once per poll ceiling.
-// The process running an llm driver's waiter is the driver's session, or the strand broker for a tented driver.
+// The process running an llm driver's waiter is the driver's session.
 // A Go driver runs its waiter in its own process.
 // ReadDriverBeat and DriverBeatStale let a reader see from a file that a process ran the waiter within DriverBeatStale.
 //

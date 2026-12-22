@@ -29,7 +29,7 @@
 // The classification family decides how severe an audit finding is.
 // It also decides what a rebaseline makes of a begun card.
 //
-// The reset verb family decides how a reset reaches the worktree and what a tented session is refused.
+// The reset verb family decides how a reset reaches the worktree.
 // It also decides whether the run's records are pushed and what the verb answers after its fabric sync.
 //
 // The verb outcome family decides whether a records sync commits and what a recovery call answers.

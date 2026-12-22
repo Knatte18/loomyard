@@ -38,13 +38,6 @@ type Fabric struct {
 
 	warpPath string
 	weftPath string
-
-	// own and host are set for a run on the host for a confined session, and nil otherwise.
-	own  *OwnBranch
-	host *HostGit
-	// hostRecords marks that the confined session can write the records files, so none is opened through a link.
-	hostRecords bool
-	hostMerge   hostMergeState
 }
 
 // newPaired returns a Fabric over the checkouts at warpPath and weftPath.
@@ -103,8 +96,6 @@ type SyncOptions struct {
 	Context context.Context
 	// ceiling is the newest commit a push of one side may send, empty for the branch's tip.
 	ceiling string
-	// branch is the branch a push of one side sends, empty for the branch its worktree's HEAD names.
-	branch string
 	// landings are the landing commits a push of a parent branch carries, which its refusal names.
 	landings []string
 }

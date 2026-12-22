@@ -65,16 +65,12 @@ func TestAgentPolicy_ATaskSessionInAHub(t *testing.T) {
 	// A missing path in the task worktree is written on the host, so the check counts it.
 	// lym's state directory lies in the private home and holds the account directory's write grant beneath it.
 	// The walk beneath skips that directory, so the check does not count the state directory.
-	// The git shim root lies in the private home too, and holds only the read-only grant on the shim directory,
-	// so the start's writes there land in the private home and the check does not count it.
-	// The real git runs by its full path, past any shim, so the grants alone decide what that git writes.
 	if !t.Run("ReadsTheHubAndWritesItsWorktreeAndIndexAlone", func(t *testing.T) {
 		paths := []string{primeSettings, siblingFile}
 		privateTmpPath := filepath.Join("/tmp", fmt.Sprintf("tmux-%d", os.Getuid()))
 		stateDir := filepath.Join(os.Getenv("HOME"), ".local", "state", "lym")
-		shimRoot := filepath.Join(stateDir, lymdirs.GitShimDirName)
 		ownPath := filepath.Join(worktree, "absent.txt")
-		got, err := session.Check(worktree, append(slices.Clone(paths), privateTmpPath, stateDir, shimRoot, ownPath), paths)
+		got, err := session.Check(worktree, append(slices.Clone(paths), privateTmpPath, stateDir, ownPath), paths)
 		if err != nil {
 			t.Fatalf("Check() = %v", err)
 		}
@@ -183,7 +179,6 @@ func confineTaskStart(t *testing.T, h *hubforge.Hub, task string) tenting.Confin
 	t.Setenv("XDG_STATE_HOME", filepath.Join(home, ".local", "state"))
 	t.Setenv("LYM_STATE_HOME", "")
 	t.Setenv(tenting.InsideEnv, "")
-	t.Setenv(tenting.GitShimDirEnv, "")
 	// The session's config directory holds a stand-in login, and the real one lies outside every grant.
 	account := tenting.Account{
 		ConfigDir: filepath.Join(home, ".local", "state", "lym", "claude-tent", "1"),

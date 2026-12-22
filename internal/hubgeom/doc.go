@@ -22,7 +22,6 @@
 //
 // A process inside a tent starts no hub daemon, since the daemon would end with the tent's session.
 // RefuseHubDaemonInTent refuses that start, and DobbyStart's spawn runs it.
-// A worktree's revival in the spawn order refuses inside a tent too, naming the host shell as the way forward.
 //
 // The tellers do I/O only for Board and run state that no Location carries, and spawn nothing.
 // The package's spawns are the hub reconcile, DobbyStart and SetAutonomy.

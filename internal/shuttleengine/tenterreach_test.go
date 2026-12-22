@@ -23,9 +23,9 @@ import (
 
 // TestTentReach pins that a launch and a replayed line outside every tent pass a socket check.
 // Under a policy granting the user's tmux socket directory, or one socket file in it, the start is refused naming it.
-// So is a start under a write grant over the strand identity or broker run directory.
-// So is one that can write either store's refs, the git shim root or the host git policies' root.
-// Those refusals name the shipped agent policy and its approval.
+// So is a start under a write grant over the strand identity directory.
+// So is one that can write either store's refs.
+// That refusal names the shipped agent policy and its approval.
 // A launch or replay in the prime is refused, naming the switch, also when tenter refuses the check start.
 // A launch or resume whose spec keeps it outside tenter starts in the prime with no check start,
 // and its run is recorded untented.
@@ -52,9 +52,6 @@ func TestTentReach(t *testing.T) {
 		t.Fatalf("UserStateDir() error = %v", err)
 	}
 	identityDir := filepath.Join(userStateDir, lymdirs.ReedIdentityDirName)
-	brokerDir := filepath.Join(userStateDir, lymdirs.BrokerRunDirName)
-	shimRoot := filepath.Join(userStateDir, lymdirs.GitShimDirName)
-	hostGitRoot := filepath.Join(userStateDir, lymdirs.TenterGitDirName)
 	// The keys below and the state directories stand for the paths the fake policy grants or the refusal names.
 	const (
 		grantedTmuxDir   = "tmux directory"
@@ -91,8 +88,6 @@ func TestTentReach(t *testing.T) {
 		wantTexts []string
 	}{
 		{name: "ALaunchThatCanWriteTheCodeStoresRefsIsRefused", start: launch, checkout: linked, grants: codeStoreRefs, wantRefused: codeStoreRefs, wantTexts: outdatedPolicy},
-		{name: "AReplayThatCanWriteTheGitShimRootIsRefused", start: revival, grants: shimRoot, wantRefused: shimRoot, wantTexts: outdatedPolicy},
-		{name: "AReplayThatCanWriteTheHostGitPoliciesIsRefused", start: revival, grants: hostGitRoot, wantRefused: hostGitRoot, wantTexts: outdatedPolicy},
 		{name: "AReplayThatCanWriteTheRecordsStoresRefsIsRefused", start: revival, checkout: linkedBolt, grants: recordsStoreRefs, wantRefused: recordsStoreRefs, wantTexts: outdatedHubPolicy},
 		{name: "ALaunchThatCanWriteTheCodeStoresRefsInStateNotApplicableStarts", start: launch, checkout: linked, grants: codeStoreRefs, notApplicable: true},
 		{name: "ALaunchUnderAWriteGrantOverTheIdentityDirectoryInStateNotApplicableStarts", start: launch, grants: identityDir, notApplicable: true},
@@ -111,7 +106,6 @@ func TestTentReach(t *testing.T) {
 		{name: "ALaunchUnderAGrantOnOneSocketFileIsRefused", start: launch, grants: grantedSocket, wantRefused: grantedSocket},
 		{name: "AReplayInsideATentMakesNoCanary", start: revival, grants: grantedTmuxDir, inside: true},
 		{name: "ALaunchUnderAWriteGrantOverTheIdentityDirectoryIsRefused", start: launch, grants: identityDir, wantRefused: identityDir},
-		{name: "ALaunchUnderAWriteGrantOverTheBrokerRunDirectoryIsRefused", start: launch, grants: brokerDir, wantRefused: brokerDir},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -243,7 +237,7 @@ func TestTentReach(t *testing.T) {
 			if probed == nil || !slices.Contains(probed.Canaries, tmuxDir) || !slices.Contains(probed.Listed, tmuxDir) {
 				t.Fatalf("%s start's socket check = %+v; want a canary in and a listing of %s", tt.start, probed, tmuxDir)
 			}
-			for _, dir := range []string{tmuxDir, otherTmuxDir, identityDir, brokerDir} {
+			for _, dir := range []string{tmuxDir, otherTmuxDir, identityDir} {
 				if !slices.Contains(probed.Bind, dir) {
 					t.Errorf("%s start's socket check binds in %q; want %s among them", tt.start, probed.Bind, dir)
 				}

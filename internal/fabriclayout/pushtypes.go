@@ -166,7 +166,6 @@ func (n MachineNames) IsZero() bool {
 // OwedUnrecorded returns an owed push's error with no failed-push record, for a caller that retries the owed push itself.
 // SingleAttempt makes a push that cannot reach origin fail after one transport attempt, with no backoff of its own.
 // CodeCeiling is the newest code commit the push may send, empty for the code branch's tip.
-// RecordsBranch, when set, pushes that records branch alone and leaves the code side out.
 type PairPush struct {
 	LockWait       time.Duration
 	TeardownWait   time.Duration
@@ -175,7 +174,6 @@ type PairPush struct {
 	OwedUnrecorded bool
 	SingleAttempt  bool
 	CodeCeiling    string
-	RecordsBranch  string
 }
 
 // PushSpawn is one detached push request.

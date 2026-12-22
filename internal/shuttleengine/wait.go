@@ -281,9 +281,6 @@ var ErrAgentDiedOnAPIError = errors.New("shuttle: the agent's session stood stal
 // so a status without it ends the run as OutcomeDied.
 // finalize records that as stopped unless the files show the run done.
 func (run *Run) Wait() (Result, error) {
-	if run.brokered != nil {
-		return run.waitBrokered()
-	}
 	cfg := run.runner.cfg
 	interval := pollInterval(cfg)
 	livenessEvery := cfg.LivenessEveryNPolls

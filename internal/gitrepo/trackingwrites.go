@@ -292,7 +292,7 @@ func appendReflogEntry(commonDir, trackingRef, move string, create bool, now tim
 // It reports false too while another process holds the lock.
 // That covers a name or value git would quote or escape, and a file that may already hold a section for the branch.
 func (r *Repo) setUpstreamInProcess(branch, remote, mergeRef string) bool {
-	if r.wrapped != nil || len(r.gitDirArgs) > 0 || !plainConfigWord(branch) || !plainConfigWord(remote) || !plainConfigWord(mergeRef) {
+	if len(r.gitDirArgs) > 0 || !plainConfigWord(branch) || !plainConfigWord(remote) || !plainConfigWord(mergeRef) {
 		return false
 	}
 	// A config that does not list in process may come from where the environment points git, so git writes it.

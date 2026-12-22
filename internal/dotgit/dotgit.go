@@ -186,11 +186,6 @@ func ParseHead(content []byte) (branch string, detached bool) {
 	return name, false
 }
 
-// ParseMergeHead returns the commits the content of a MERGE_HEAD file names, in its order.
-func ParseMergeHead(content []byte) []string {
-	return strings.Fields(string(content))
-}
-
 // ReadGitFile returns the path on the `gitdir:` line of the gitfile at path, as written.
 // A file that cannot be read or has no such line is ErrNotRepository.
 func ReadGitFile(path string) (string, error) {

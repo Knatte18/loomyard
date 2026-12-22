@@ -350,7 +350,7 @@ func stopAttempt(runner StrandRunner, guid string) error {
 	if guid == "" {
 		return nil
 	}
-	if err := shuttleengine.IgnoreStrandNotListed(runner.StopStrand(guid)); err != nil {
+	if err := runner.StopStrand(guid); err != nil {
 		return &StrandStopError{GUID: guid, Err: err}
 	}
 	return nil

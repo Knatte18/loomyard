@@ -79,50 +79,6 @@
 // A run keeps the ownership token of each path and branch it creates in `createdTokens`.
 // An inverse action that undoes a creation presents that token to the gate.
 //
-// # Host git
-//
-// A pair's own branch is the one name of the pair with a local code branch, found without reading any HEAD.
-// `HostGit` commits, resets and stages on it for a confined session, whose worktree, index and admin dir it writes.
-// What reads or writes the worktree or its index runs confined under the hub's host git policy.
-// `CheckHostGit` tells ahead of any operation whether that policy is installed and approved.
-// An approved policy gets a refusal of its own while the machine lacks a layer it enforced at the approval.
-// Ref moves and commit objects are made outside it, on the common git dir.
-// Each move is a compare-and-swap from the tip read.
-// Every file the session can write is opened without following a symlink, and a linked git file of the branch refuses.
-//
-// `ReadHostGitFacts` reads what an admission rule judges one such stage, commit or reset by, running no filter.
-// `RunHostGitOperation` runs the admitted operation and answers as git would, with an exit status and two streams.
-// A tenter start costs far more than the git it runs,
-// so the confined git runs of one `HostGit` share a tenter start, which runs them one after another.
-// The exception is a stage's add, in the index stage and in the records commit, which has a start of its own.
-// That start has exited before the gitlink check that follows the add, so the add cannot answer for the check.
-// A later start otherwise follows only a wait on a lock another process holds,
-// or a registering start that checks git trees.
-// Inside tenter's PID namespace, no process a git leaves behind outlives that git.
-// `OpenHostGitFor` makes that start as it opens for any kind but a stage or a commit.
-// A refused policy so changes nothing.
-// A stage or a commit makes it at its first confined run, whose refusal is the same, and a commit writes its tree once.
-//
-// `OpenHostRecordsGit` and `ReadHostRecordsFacts` do the same for the pair's records worktree.
-// Its own branch is the records branch of the own code branch.
-// There a records commit commits the worktree content of its pathspecs alone.
-// A records pull fast-forwards the branch, its index and its worktree to its upstream.
-// `ReadHostBoltFacts` and `RunHostBoltOperation` serve a board commit and a board pull in the hub's Bolt checkout.
-// That checkout is the records store's main checkout, where no confined host git opens.
-// Their git therefore runs in process, as every host verb's git there does.
-// A board commit takes no board write lock, which the asking verb holds; a board pull takes the board's locks itself.
-// Inside a tent, a process hands each commit and pull of its own pair's records worktree to the host.
-// It does the same with each commit and pull of its hub's Bolt checkout.
-// Both go through the routes `InstallTentHost` installs.
-// The process writes every other records worktree and Bolt checkout itself.
-//
-// `HostMergeIn`, `HostMergeStage`, `HostMergeContinue` and `HostMergeAbort` run the merge flows for such a session.
-// The code side acts on the own branch as above, and checks the merge record against what the host reads itself.
-// The records side runs its git as any merge does, with these differences.
-// It fetches nothing and opens its files without following a link.
-// It refuses a linked git file when the run takes up the pair, and again before its write lock.
-// Bound: the objects directories are not checked for links, so git writes loose objects through a planted one.
-//
 // # Locks
 //
 // The engine takes and holds every lock a verb needs; the core never does.

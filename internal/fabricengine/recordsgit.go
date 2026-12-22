@@ -164,10 +164,7 @@ func CommitEmptyWithTrailers(rec *Mutations, l *lymcwd.Location, relPath, msg st
 	defer func() { _ = writeLock.Release() }()
 
 	scoped := fabriclayout.ScopedPathspec(l.AnchorRel, []string{relPath})
-	sha, routed, err := commitOwnRecordsOnHost(weftPath, TentRecordsCommit{Pathspecs: scoped, Message: message, AllowEmpty: true})
-	if !routed {
-		sha, err = weft.CommitPathAllowEmpty(message, scoped[0])
-	}
+	sha, err = weft.CommitPathAllowEmpty(message, scoped[0])
 	if err != nil {
 		return "", false, err
 	}
@@ -178,16 +175,12 @@ func CommitEmptyWithTrailers(rec *Mutations, l *lymcwd.Location, relPath, msg st
 // commitWeftLocked stages and commits pathspec-scoped changes in the weft worktree under message.
 // The weft write lock must already be held.
 // With allowEmpty, an empty commit lands when there is nothing to commit.
-// Inside a tent, the host makes the commit when the weft worktree is the records worktree of the session's own pair.
 func (f *Fabric) commitWeftLocked(pathspec []string, message string, allowEmpty bool) (sha string, committed bool, err error) {
 	nothingStaged := func() (string, bool, error) {
 		if !allowEmpty {
 			return "", false, nil
 		}
-		sha, routed, err := commitOwnRecordsOnHost(f.weftPath, TentRecordsCommit{Message: message, AllowEmpty: true})
-		if !routed {
-			sha, err = f.records.CommitEmpty(message)
-		}
+		sha, err := f.records.CommitEmpty(message)
 		if err != nil {
 			return "", false, err
 		}
@@ -202,11 +195,7 @@ func (f *Fabric) commitWeftLocked(pathspec []string, message string, allowEmpty 
 		return nothingStaged()
 	}
 
-	sha, routed, err := commitOwnRecordsOnHost(f.weftPath, TentRecordsCommit{Pathspecs: filteredPathspec, Message: message})
-	committed = sha != ""
-	if !routed {
-		sha, committed, err = f.records.StageAndCommit(message, filteredPathspec)
-	}
+	sha, committed, err = f.records.StageAndCommit(message, filteredPathspec)
 	if err != nil {
 		if strings.Contains(err.Error(), "did not match any files") {
 			return nothingStaged()
@@ -252,13 +241,9 @@ func appendBranchPushed(rec *Mutations, repo *gitrepo.Repo, side, repoPath strin
 
 // PullWeft fast-forwards the weft worktree from its upstream.
 // It does nothing when opts.SkipGit is set.
-// Inside a tent, the host runs the pull of the session's own pair's records worktree.
 func (f *Fabric) PullWeft(opts SyncOptions) error {
 	if opts.SkipGit {
 		return nil
-	}
-	if routed, err := pullOwnRecordsOnHost(f.weftPath); routed {
-		return err
 	}
 	return f.records.Pull()
 }

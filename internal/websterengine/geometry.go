@@ -82,10 +82,6 @@ type Geometry struct {
 	// It derives no path.
 	// It is a field here because every function that reads git already receives the Geometry.
 	Git Git
-	// NoFollow is set when another process writes the worktree and must not steer the caller through a link.
-	// A reset then opens its run lock, batch report and state lease without following one.
-	// Every constructor leaves it false.
-	NoFollow bool
 	// Index is the code index the plan gates and the batch delta checks call.
 	// The CLI layer sets it.
 	// hubgeom and standalonegeom leave it empty, because they sit below cliwire and must not link the index.

@@ -32,7 +32,6 @@
 - `PATTERN-fabric-core` — Deciding a fabric verb: rules only in `fabriccore`, snapshot to action list, no git or I/O, tier0 tests; `fabricengine` runs the actions, one runner per kind, under the verb's locks. — [background](pattern/PATTERN-fabric-core.md)
 - `PATTERN-single-repo-hub` — A one-repository hub: code and records stores of one origin, records and board under its `refs/lym/`; only fabric reads the layout. — [background](pattern/PATTERN-single-repo-hub.md)
 - `PATTERN-gitrepo-client-boundary` — Running git or writing remote-tracking refs: via gitexec/gitrepo; lym hooks only; only gitrepo/dotgit parse git output; fetch/pull/push under the remote-refs lock; a git-dir write in process only where git writes the same bytes, a ref or config write under git's lock file. (test) — [background](pattern/PATTERN-gitrepo-client-boundary.md)
-- `PATTERN-tent-git-writes` — A tent's code-store git writes: only a git shim op via the strand broker or a gated lym run; no tent write grant on either store. (test) — [background](pattern/PATTERN-tent-git-writes.md)
 - `PATTERN-pair-remote` — Record pushes, pair teardown, tag deletion: one hub-round background push per repo on milestone or max age, records first; teardown only by locked `pairteardown`; archive tags expire only in housekeeping. (test) — [background](pattern/PATTERN-pair-remote.md)
 - `PATTERN-owner-machine` — Starting, resuming, pushing or landing a run, or picking a pair's parent: only on the entry's owner machine, read via hubgeom's `ParentOf`; after absence, a catch-up from origin first. — [background](pattern/PATTERN-owner-machine.md)
 - `PATTERN-landing` — Landing or deciding a pull request: only in Finalize under `internal/parentlock`'s lock, decided by landingshed's one resolver; a PR review ends only on the operator's word. — [background](pattern/PATTERN-landing.md)
@@ -70,8 +69,7 @@
 ## Processes and waits
 
 - `PATTERN-child-processes` — Starting or ending a process: logged via `internal/logger`; its starter waits on it, bar a double fork's middle; a run's processes register and end only via `internal/runproc`. — [background](pattern/PATTERN-child-processes.md)
-- `PATTERN-tent-exits` — Reaching out of a tent: network only via tenter's proxy; no lym credential readable; Slack within creel's daily budget; mail to an untented strand only to its hub's orch; no GitHub write but the host's `webster-reset` push. (test) — [background](pattern/PATTERN-tent-exits.md)
-- `PATTERN-strand-broker` — A tent reaching reed's tmux server, either store's git writes or a sandbox hub: only via creel's broker, for the caller its pane's identity record names. (test) — [background](pattern/PATTERN-strand-broker.md)
+- `PATTERN-tent-exits` — Reaching out of a tent: network only via tenter's proxy; no lym credential readable; Slack within creel's daily budget; mail to an untented strand only to its hub's orch; no GitHub write. (test) — [background](pattern/PATTERN-tent-exits.md)
 - `PATTERN-daemon-wakeups` — Waiting: an unbounded wait wakes at most once a second and backs off while idle; a wait an agent blocks on takes its cap from the keep-warm resolver. (test) — [background](pattern/PATTERN-daemon-wakeups.md)
 - `PATTERN-lym-release` — Another machine's lym installs only as a verified, newer release, probed before it runs. — [background](pattern/PATTERN-lym-release.md)
 

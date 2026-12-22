@@ -25,7 +25,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -836,7 +835,7 @@ func pluginHookRows() []hookRow {
 // envFileRows covers the env file content, run as `bash -c '<content>eval <command>'`.
 // The shell's stdin is an open pipe that nothing ever writes to or closes.
 // The content closes that default stdin without touching one a command supplies itself.
-// It also puts LYM_BIN's directory ahead of a decoy `lym` on PATH, with the git shim directory ahead of that.
+// It also puts LYM_BIN's directory ahead of a decoy `lym` on PATH.
 // It writes the shared stubs, so call it before the test goes parallel.
 func envFileRows(t *testing.T) []hookRow {
 	t.Helper()
@@ -855,7 +854,7 @@ func envFileRows(t *testing.T) []hookRow {
 
 	var baseEnv []string
 	for _, entry := range os.Environ() {
-		if strings.HasPrefix(entry, "PATH=") || strings.HasPrefix(entry, agentname.LymBinEnv+"=") || strings.HasPrefix(entry, tenting.GitShimDirEnv+"=") {
+		if strings.HasPrefix(entry, "PATH=") || strings.HasPrefix(entry, agentname.LymBinEnv+"=") {
 			continue
 		}
 		baseEnv = append(baseEnv, entry)
@@ -863,9 +862,6 @@ func envFileRows(t *testing.T) []hookRow {
 
 	lymBinSet := agentname.LymBinEnv + "=" + realLym
 	lymBinEmpty := agentname.LymBinEnv + "="
-	shimDir := filepath.Join(root, "shim dir")
-	shimDirSet := tenting.GitShimDirEnv + "=" + shimDir
-	shimDirEmpty := tenting.GitShimDirEnv + "="
 	lymPath := realDir + string(os.PathListSeparator) + decoyPath
 	tests := []struct {
 		name     string
@@ -881,9 +877,7 @@ func envFileRows(t *testing.T) []hookRow {
 		{"LymBinDirectoryShadowsTheDecoy", "linux", "command -v lym", decoyPath, []string{lymBinSet}, realLym + "\n"},
 		{"LymBinUnsetLeavesPath", "linux", `printf %s "$PATH"`, decoyPath, nil, decoyPath},
 		{"LymBinEmptyLeavesPath", "linux", `printf %s "$PATH"`, decoyPath, []string{lymBinEmpty}, decoyPath},
-		{"ShimDirectoryLeadsLymBinDirectory", "linux", `printf %s "$PATH"`, decoyPath, []string{lymBinSet, shimDirSet}, shimDir + string(os.PathListSeparator) + lymPath},
-		{"ShimDirectoryUnsetAddsNothing", "linux", `printf %s "$PATH"`, decoyPath, []string{lymBinSet}, lymPath},
-		{"ShimDirectoryEmptyAddsNothing", "linux", `printf %s "$PATH"`, decoyPath, []string{lymBinSet, shimDirEmpty}, lymPath},
+		{"LymBinDirectoryLeadsPath", "linux", `printf %s "$PATH"`, decoyPath, []string{lymBinSet}, lymPath},
 		{"WindowsWithoutCygpathLeavesPath", "windows", `printf %s "$PATH"`, decoyPath, []string{lymBinSet}, decoyPath},
 		{"WindowsLymBinUnsetLeavesPath", "windows", `printf %s "$PATH"`, stubPath, nil, stubPath},
 		{"WindowsConvertsAndUnsetsTheScratchVariable", "windows", `command -v lym; printf %s "${__lym_bin_dir-unset}"`, stubPath, []string{lymBinSet}, realLym + "\nunset"},
