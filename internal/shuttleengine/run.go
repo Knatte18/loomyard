@@ -716,8 +716,7 @@ func (r *Runner) start(spec Spec, gate GateSpec) (*Run, Result, error) {
 const startRetryDelay = 5 * time.Second
 
 // launch makes one attempt to start a run.
-// It creates a run directory, prepares the engine's launch, and registers the strand with reed.
-// It then persists run.json.
+// It creates a run directory, prepares the engine's launch, registers the strand with reed and persists run.json.
 // It then blocks on the new *Run's awaitStartup and, for a deferred prompt, its skill loading and prompt delivery.
 // carried holds the operator instructions the run carries over from a predecessor; run.json records them.
 // transcriptCopied is whether the resume check copied the resumed session's transcript; run.json records it.
@@ -788,6 +787,7 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 		SettingsPath:         filepath.Join(runDir, settingsFileName),
 		EventsPath:           filepath.Join(runDir, eventsFileName),
 		CreatedAt:            time.Now().UTC().Format(time.RFC3339),
+		SessionStartedAt:     resumedSessionStart(spec),
 		Outcome:              runOutcomeRunning,
 		PID:                  os.Getpid(),
 		RecordsSessionStarts: launch.RecordsSessionStarts,

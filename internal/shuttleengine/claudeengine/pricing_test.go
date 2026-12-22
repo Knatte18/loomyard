@@ -24,6 +24,17 @@ func TestPriceMessage(t *testing.T) {
 			4 + 2*5 + 8 + 0.2 + 20, true,
 		},
 		{
+			"Opus56", "claude-opus-5-6",
+			shuttleengine.MessageUsage{Input: 1e6, CacheWrite: 3e6, CacheWriteOneHour: 1e6, CacheRead: 1e6, Output: 1e6},
+			4 + 2*5 + 8 + 0.2 + 20, true,
+		},
+		{
+			"Sonnet56", "claude-sonnet-5-6",
+			shuttleengine.MessageUsage{Input: 1e6, CacheWrite: 3e6, CacheWriteOneHour: 1e6, CacheRead: 1e6, Output: 1e6},
+			2 + 2*2.5 + 4 + 0.1 + 10, true,
+		},
+		{"Sonnet55CacheRead", "claude-sonnet-5-5", shuttleengine.MessageUsage{CacheRead: 1e6}, 0.1, true},
+		{
 			"PromptAtLongPromptThreshold_LowerCard", "claude-haiku-5-5",
 			shuttleengine.MessageUsage{Input: 10_000, CacheRead: 90_000, Output: 1e6},
 			(10_000*0.10 + 90_000*0.01 + 1e6*0.50) / 1e6, true,

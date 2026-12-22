@@ -1218,6 +1218,7 @@ User-facing modules each get one `lym <module>` namespace:
   The cost report says, per recipe, profile and stored-record flag, what landed runs cost in dollars and hours, read from the usage records each run keeps, with a fixed cost and a cost per 100 changed lines fitted over the runs that landed code;
   a cell under `report.cost_min_runs` reads "too few runs".
   It also splits the same runs' spend by session role, by model and by role and model together.
+  Each model with sessions of unknown cost gives a warning.
   Each fork or subagent a session's usage record lists counts there under its own role, the session's role with `-fork` or `-subagent`.
   A session with no role gives them the roles `fork` and `subagent`.
   The digest summarizes a span of the hub's event record, grouped by entry.

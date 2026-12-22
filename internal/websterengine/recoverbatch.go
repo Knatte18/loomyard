@@ -992,7 +992,7 @@ func awaitTerminal(deps RecoverDeps, batch batcher.Batch, bs *BatchState, wait t
 
 	// The strand is removed before the refusals below,
 	// so a terminal digest that then refuses leaves no live strand.
-	if err := shuttleengine.IgnoreStrandNotListed(deps.Stopper.StopStrand(bs.StrandGUID)); err != nil {
+	if err := gatefixer.StopEnded(deps.Stopper, bs.StrandGUID); err != nil {
 		warnings = append(warnings, fmt.Sprintf("recover-batch: stop strand %s: %v", bs.StrandGUID, err))
 	}
 

@@ -5,6 +5,7 @@
 package reportengine
 
 import (
+	"fmt"
 	"sort"
 
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -197,6 +198,24 @@ func tallyOf(tallies map[costShareKey]*costShareTally, key costShareKey) *costSh
 		tallies[key] = tally
 	}
 	return tally
+}
+
+// unpricedModelWarnings returns one line per share of byModel that holds sessions of unknown cost, in byModel's order.
+// Each line names the model and its number of such sessions.
+// It returns an empty list, never nil, when every session is priced.
+func unpricedModelWarnings(byModel []CostShare) []string {
+	warnings := []string{}
+	for _, share := range byModel {
+		if share.UnpricedSessions == 0 {
+			continue
+		}
+		model := share.Model
+		if model == "" {
+			model = "(none recorded)"
+		}
+		warnings = append(warnings, fmt.Sprintf("model %s: sessions of unknown cost, left out of the dollar figures: %d; the price table lacks the model, its engine prices no message or a transcript was not read", model, share.UnpricedSessions))
+	}
+	return warnings
 }
 
 // shares returns the groups of tallies as CostShares over the window's known spend.

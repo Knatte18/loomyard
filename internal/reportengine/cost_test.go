@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -337,7 +338,11 @@ func buildRoleAndModelSpend(w *world) {
 }
 
 // checkRoleAndModelSpend checks the shares, means and order of the three spend splits.
+// It also checks that the one model with sessions of unknown cost, and no other, gives a warning naming it.
 func checkRoleAndModelSpend(t *testing.T, got CostReport) {
+	if len(got.Warnings) != 1 || !strings.Contains(got.Warnings[0], "model sonnet:") {
+		t.Errorf("ComputeCost() Warnings = %q; want one, naming sonnet", got.Warnings)
+	}
 	splits := []struct {
 		name string
 		got  []CostShare

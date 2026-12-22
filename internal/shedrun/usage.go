@@ -1,6 +1,7 @@
 // usage.go declares the usage records a run keeps under its worktree's _lym/usage.
 // They are one file per agent session, the run's identity and its landed diff size.
-// It holds each record's writer, the one parser of the directory and a reader of the run's identity.
+// It holds each record's writer and the one parser of the directory.
+// It also reads one session record, or the run's identity, on its own.
 
 package shedrun
 
@@ -177,6 +178,24 @@ func ReadRunUsageRecord(dir string) (RunUsageRecord, bool, error) {
 		return RunUsageRecord{}, false, err
 	}
 	return usage.Run, true, nil
+}
+
+// ReadSessionUsage reads the record session-<sessionID>.json in dir and reports whether it was found.
+// A record that does not decode is an error naming it.
+func ReadSessionUsage(dir, sessionID string) (SessionUsageRecord, bool, error) {
+	name := sessionUsageFilePrefix + sessionID + usageFileSuffix
+	data, err := os.ReadFile(filepath.Join(dir, name))
+	if errors.Is(err, fs.ErrNotExist) {
+		return SessionUsageRecord{}, false, nil
+	}
+	if err != nil {
+		return SessionUsageRecord{}, false, fmt.Errorf("shedrun: read usage record %s: %w", name, err)
+	}
+	usage, err := ParseRunUsage(map[string][]byte{name: data})
+	if err != nil {
+		return SessionUsageRecord{}, false, err
+	}
+	return usage.Sessions[0], true, nil
 }
 
 // ParseRunUsage reads a usage directory's files, given as a map from file name to bytes the way a git tree read hands them.

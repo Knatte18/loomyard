@@ -32,6 +32,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/preflight"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/secretpath"
+	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
@@ -217,6 +218,7 @@ func (c *websterCLI) wireHub(loc *lymcwd.Location, stencilsDir, planDir, targetD
 		return err
 	})
 	runner.SetReplyProbe(creelcli.AwaitsReplyProbe(loc, websterProgram))
+	shedadapters.TrackSessionUsage(runner, loc, hubgeom.UsageHistoryPath(loc), shuttleengines.RecordReaders(fabricengine.ConfigDirs(loc)))
 
 	c.setRunner(runner, engines, access.Reed)
 	c.shuttleCfg = shuttleCfg

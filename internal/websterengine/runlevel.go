@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/batcher"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/friction"
+	"github.com/Knatte18/loomyard/internal/gatefixer"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/planindex"
@@ -264,8 +265,7 @@ func clearRenderedPrompts(promptsDir string) error {
 }
 
 // reclaimEntryTimeStrands stops the only strands a crashed or killed `run` process can leave live.
-// It stops Master's recorded strand and every recorded, non-terminal recovery-batch strand.
-// It also stops every non-terminal cold verify-gate fixer or plan fixer strand.
+// It stops Master's strand and every non-terminal recovery-batch, cold verify-gate fixer and plan fixer strand.
 // Forks die with Master, in the same process, so there is never an orphaned fork implementer to reclaim.
 // A nil st (no run has ever started) is a no-op.
 // A stopped cold fixer or plan fixer record turns terminal, with status dead and reason died,
@@ -284,7 +284,7 @@ func reclaimEntryTimeStrands(stopper StrandStopper, st *State) (stateChanged boo
 
 	for _, bs := range st.Batches {
 		if bs != nil && bs.Kind == "recovery" && !bs.Terminal && bs.StrandGUID != "" {
-			if err := stopper.StopStrand(bs.StrandGUID); err != nil {
+			if err := gatefixer.StopEnded(stopper, bs.StrandGUID); err != nil {
 				return false, fmt.Errorf("websterengine: stop leftover recovery strand %s before respawn: %w", bs.StrandGUID, err)
 			}
 		}
@@ -292,7 +292,7 @@ func reclaimEntryTimeStrands(stopper StrandStopper, st *State) (stateChanged boo
 
 	for _, rec := range st.VerifyFixers {
 		if rec.Status == "" {
-			if err := stopper.StopStrand(rec.StrandGUID); err != nil {
+			if err := gatefixer.StopEnded(stopper, rec.StrandGUID); err != nil {
 				return stateChanged, fmt.Errorf("websterengine: stop leftover cold verify-gate fixer strand %s before respawn: %w", rec.StrandGUID, err)
 			}
 			rec.Status = DigestStatusDead
@@ -303,7 +303,7 @@ func reclaimEntryTimeStrands(stopper StrandStopper, st *State) (stateChanged boo
 
 	for _, rec := range st.PlanFixers {
 		if rec.Status == "" {
-			if err := stopper.StopStrand(rec.StrandGUID); err != nil {
+			if err := gatefixer.StopEnded(stopper, rec.StrandGUID); err != nil {
 				return stateChanged, fmt.Errorf("websterengine: stop leftover plan fixer strand %s before respawn: %w", rec.StrandGUID, err)
 			}
 			rec.Status = DigestStatusDead

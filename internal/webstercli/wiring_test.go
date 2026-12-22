@@ -23,6 +23,7 @@
 package webstercli
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -38,7 +39,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/preflight"
+	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
+	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 )
@@ -103,6 +107,7 @@ func seedStandalonePlanDir(t *testing.T, dir string) {
 // Keying mode on whether a location is wired would send every one of these to standalone mode.
 // None of them may be refused, and none of them may land in standalone.
 // Each wired CLI also holds the sync skips and the strand name of the environment it was wired in.
+// Its runner records a session that ends in the run's usage directory.
 // It sets those variables, so it is not parallel.
 func TestWire_ModeHubSelectsHubMode(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -196,7 +201,39 @@ func TestWire_ModeHubSelectsHubMode(t *testing.T) {
 			} else if !strings.Contains(err.Error(), "fabricengine:") {
 				t.Errorf("c.openFabric() error = %v; want a fabricengine error naming the missing path", err)
 			}
+
+			checkEndedSessionIsRecorded(t, c, loc)
 		})
+	}
+}
+
+// checkEndedSessionIsRecorded ends a seeded run of c's runner and fails unless its session has a usage record in loc.
+// The run names an engine the runner does not hold, so ending it reads no transcript.
+func checkEndedSessionIsRecorded(t *testing.T, c *websterCLI, loc *lymcwd.Location) {
+	t.Helper()
+	runRecord := filepath.Join(shuttleengine.RunDirRoot(c.shuttleCfg, loc.AnchorPath()), "run-1", "run.json")
+	seeded := shuttleengine.RunState{
+		RunID: "run-1", StrandGUID: "strand-1", SessionID: "wired", Engine: "unregistered", Role: "master",
+		Outcome: "running", CreatedAt: "2026-12-01T08:00:00Z",
+	}
+	if err := state.WriteJSON(runRecord, runRecord+".lock", seeded); err != nil {
+		t.Fatalf("seed the run record: %v", err)
+	}
+
+	if err := c.runner.RecordInterruptedStop("strand-1"); err != nil {
+		t.Fatalf("RecordInterruptedStop() = %v; want nil", err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(shedrun.UsageDir(loc), "session-wired.json"))
+	if err != nil {
+		t.Fatalf("read the session's usage record: %v; want one written as the session ended", err)
+	}
+	var recorded shedrun.SessionUsageRecord
+	if err := json.Unmarshal(data, &recorded); err != nil {
+		t.Fatalf("decode the session's usage record: %v", err)
+	}
+	if recorded.SessionID != "wired" || recorded.Role != "master" || recorded.Started != "2026-12-01T08:00:00Z" {
+		t.Errorf("usage record = %+v; want session wired of role master, started 2026-12-01T08:00:00Z", recorded)
 	}
 }
 

@@ -200,6 +200,8 @@
 // That mean is the group's known cost over every run it appears in, unpriced sessions included.
 // Each model part of a session adds its own known cost, and a part of unknown cost adds no dollars.
 // A group holding such a part counts its session among its unpriced sessions.
+// Each model with unpriced sessions also gives the report a warning, so a model the price table lacks shows up.
+// A model of an engine that prices no message warns too, as does a session whose transcript was not read.
 // The split's window total can therefore include dollars of runs the cells give no dollar figure.
 // No minimum run count hides a group.
 //

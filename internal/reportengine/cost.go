@@ -79,6 +79,7 @@ type CostCell struct {
 // CostReport is the result of ComputeCost.
 // ByRole, ByModel and ByRoleModel split the landed runs' spend by session role, by model and by both.
 // Each lists the highest cost first.
+// Warnings holds one line per model of ByModel with sessions of unknown cost, in ByModel's order, and is never nil.
 // Days is the cost of every session of every run read, landed or not, by UTC day and model, oldest day first.
 // Unpriced lists the sessions of unknown cost the days count, and Undated counts the sessions with no day.
 // Runs is the cost of each landed run, the latest landed first.
@@ -89,6 +90,7 @@ type CostReport struct {
 	ByRole      []CostShare       `json:"by_role"`
 	ByModel     []CostShare       `json:"by_model"`
 	ByRoleModel []CostShare       `json:"by_role_model"`
+	Warnings    []string          `json:"warnings"`
 	Findings    []Finding         `json:"findings"`
 	Days        []CostDay         `json:"days"`
 	Unpriced    []UnpricedSession `json:"unpriced"`
@@ -217,6 +219,7 @@ func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 	report.ByRole = split.shares(split.byRole)
 	report.ByModel = split.shares(split.byModel)
 	report.ByRoleModel = split.shares(split.byRoleModel)
+	report.Warnings = unpricedModelWarnings(report.ByModel)
 
 	keys := make([]costCellKey, 0, len(groups))
 	for key := range groups {

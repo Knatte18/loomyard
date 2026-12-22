@@ -219,6 +219,7 @@ With a known time it is judged afresh as the paragraph below describes: a refusa
 Such a launch is also judged by how long its session is expected to run.
 Each session of a run that ends done adds its span to the hub's session history,
 under the run's recipe and profile, the row it ran in and its role.
+A resumed session's span starts at its first start, not at the resume.
 A launch's expected time is the median span of the newest sessions of its recipe, profile, row and role, ten at most;
 with fewer than three such sessions it is unknown, and the launch is judged by the forecast alone.
 With a known time an account also needs room for the session to its end:

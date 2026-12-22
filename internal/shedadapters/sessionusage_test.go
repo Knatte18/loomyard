@@ -187,6 +187,7 @@ func TestRecordSessionUsage(t *testing.T) {
 // TestUsageRecorder pins the session-end hook of a run.
 // A session end writes the record under the status file's current row; an absent status gives an empty row.
 // An engine with no readers entry is recorded unpriced.
+// A session recorded before keeps its earlier start.
 func TestUsageRecorder(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -203,10 +204,14 @@ func TestUsageRecorder(t *testing.T) {
 		engine     string
 		wantRow    string
 		wantCost   *float64
+		// seedStarted is the start of an earlier record of the session, none when empty.
+		seedStarted string
+		wantStarted string
 	}{
-		{name: "StatusRowNamesTheRecord", seedStatus: true, engine: "claude", wantRow: "Implement", wantCost: floatPointer(115)},
-		{name: "AbsentStatusWritesAnEmptyRow", engine: "claude", wantRow: "", wantCost: floatPointer(115)},
-		{name: "EngineWithoutReadersIsUnpriced", seedStatus: true, engine: "codex", wantRow: "Implement"},
+		{name: "StatusRowNamesTheRecord", seedStatus: true, engine: "claude", wantRow: "Implement", wantCost: floatPointer(115), wantStarted: "2026-11-05T09:00:00Z"},
+		{name: "AbsentStatusWritesAnEmptyRow", engine: "claude", wantRow: "", wantCost: floatPointer(115), wantStarted: "2026-11-05T09:00:00Z"},
+		{name: "EngineWithoutReadersIsUnpriced", seedStatus: true, engine: "codex", wantRow: "Implement", wantStarted: "2026-11-05T09:00:00Z"},
+		{name: "EarlierRecordedStartIsKept", seedStatus: true, engine: "claude", wantRow: "Implement", wantCost: floatPointer(115), seedStarted: "2026-11-05T08:00:00Z", wantStarted: "2026-11-05T08:00:00Z"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -216,6 +221,11 @@ func TestUsageRecorder(t *testing.T) {
 				status := shedengine.Status{CurrentProducer: "Implement"}
 				if err := state.WriteJSON(shedrun.StatusFile(location, shedrun.SelfRunID), shedrun.StatusLock(location, shedrun.SelfRunID), status); err != nil {
 					t.Fatalf("seed the status file: %v", err)
+				}
+			}
+			if tt.seedStarted != "" {
+				if err := shedrun.WriteSessionUsage(shedrun.UsageDir(location), shedrun.SessionUsageRecord{SessionID: "sess-1", Started: tt.seedStarted}); err != nil {
+					t.Fatalf("seed the earlier record: %v", err)
 				}
 			}
 			end := shuttleengine.SessionEnd{
@@ -235,6 +245,9 @@ func TestUsageRecorder(t *testing.T) {
 				t.Fatalf("ParseRunUsage() = %+v, %v; want one session", usage, err)
 			}
 			got := usage.Sessions[0]
+			if got.Started != tt.wantStarted {
+				t.Errorf("record start = %q; want %q", got.Started, tt.wantStarted)
+			}
 			if got.Row != tt.wantRow {
 				t.Errorf("record row = %q; want %q", got.Row, tt.wantRow)
 			}

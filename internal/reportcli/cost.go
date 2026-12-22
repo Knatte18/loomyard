@@ -39,7 +39,9 @@ with no role); a record with no forks list counts wholly under its role. A
 known cost adds its dollars even when another cost of the same run is unknown,
 while such a run gives the cells no dollar figure, so the split can total more
 than the cells over the same window. A part of unknown cost adds no dollars
-and counts its session as unpriced.
+and counts its session as unpriced. Each model with unpriced sessions gives a
+warning: the price table lacks the model, its engine prices no message or a
+transcript was not read.
 
   --since <date>      UTC date (YYYY-MM-DD) the window opens at
                       (default: seven days ago)
@@ -99,6 +101,7 @@ Example:
 				"by_role":       report.ByRole,
 				"by_model":      report.ByModel,
 				"by_role_model": report.ByRoleModel,
+				"warnings":      report.Warnings,
 				"findings":      report.Findings,
 			}))
 			return nil

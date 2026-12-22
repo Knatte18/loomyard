@@ -132,7 +132,7 @@ func Await(deps Deps, rec *Record, timeout, wait time.Duration) (*Result, error)
 	}
 	result.EndedAt = now
 
-	if err := shuttleengine.IgnoreStrandNotListed(deps.Stopper.StopStrand(rec.StrandGUID)); err != nil {
+	if err := StopEnded(deps.Stopper, rec.StrandGUID); err != nil {
 		result.Warnings = append(result.Warnings, fmt.Sprintf("stop strand %s: %v", rec.StrandGUID, err))
 	}
 	if status == StatusDone {

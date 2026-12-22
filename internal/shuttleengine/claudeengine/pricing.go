@@ -27,6 +27,8 @@ type modelPrice struct {
 // Cache reads come from shared/models.md where it names a price, and are 0.1x input elsewhere.
 // Cache writes come from shared/prompt-caching.md's "Economics":
 // 1.25x input for the five-minute lifetime and 2x for the one-hour one.
+// The Opus 5.6, Sonnet 5.6 and Sonnet 5.5 rows come from Anthropic's own price page instead, read 2026-12-22:
+// https://platform.claude.com/docs/en/about-claude/pricing.
 // Haiku 5.5 is the one model with a long-prompt rate card.
 // Its source is shared/model-migration.md, "Migrating to Claude Haiku 5.5".
 // The long-prompt card applies to prompts over 100K tokens and keeps the same cache multipliers.
@@ -35,10 +37,12 @@ type modelPrice struct {
 var prices = map[string]modelPrice{
 	"claude-fable-5-1":  {Input: 10, CacheWrite5m: 12.5, CacheWrite1h: 20, CacheRead: 0.25, Output: 50},
 	"claude-fable-5":    {Input: 10, CacheWrite5m: 12.5, CacheWrite1h: 20, CacheRead: 1, Output: 50},
+	"claude-opus-5-6":   {Input: 4, CacheWrite5m: 5, CacheWrite1h: 8, CacheRead: 0.20, Output: 20},
 	"claude-opus-5-5":   {Input: 4, CacheWrite5m: 5, CacheWrite1h: 8, CacheRead: 0.20, Output: 20},
 	"claude-opus-5":     {Input: 5, CacheWrite5m: 6.25, CacheWrite1h: 10, CacheRead: 0.50, Output: 25},
 	"claude-opus-4-8":   {Input: 5, CacheWrite5m: 6.25, CacheWrite1h: 10, CacheRead: 0.50, Output: 25},
-	"claude-sonnet-5-5": {Input: 2, CacheWrite5m: 2.5, CacheWrite1h: 4, CacheRead: 0.20, Output: 10},
+	"claude-sonnet-5-6": {Input: 2, CacheWrite5m: 2.5, CacheWrite1h: 4, CacheRead: 0.10, Output: 10},
+	"claude-sonnet-5-5": {Input: 2, CacheWrite5m: 2.5, CacheWrite1h: 4, CacheRead: 0.10, Output: 10},
 	"claude-sonnet-5":   {Input: 2, CacheWrite5m: 2.5, CacheWrite1h: 4, CacheRead: 0.20, Output: 10},
 	"claude-haiku-5-5": {Input: 0.10, CacheWrite5m: 0.125, CacheWrite1h: 0.20, CacheRead: 0.01, Output: 0.50,
 		LongPromptAbove: 100_000, LongPrompt: &modelPrice{Input: 0.50, CacheWrite5m: 0.625, CacheWrite1h: 1, CacheRead: 0.05, Output: 2.50}},

@@ -359,6 +359,8 @@
 // Its ResumeRunDir names the run directory whose record holds the account the session ran under.
 // The resume stays on that account, and the start's orphan sweep keeps that directory.
 // Once the resumed session is up, the run that directory holds is set aside.
+// The new run's record keeps the session's first start, so the session's end reports its whole span.
+// That span includes the time between the interruption and the resume.
 //
 // # Stop verb
 //
@@ -367,6 +369,8 @@
 // A record already terminal keeps its outcome,
 // and a record still reading running whose output files all exist keeps running, so a stop never hides finished work.
 // The record is written first; a failed write leaves the strand untouched.
+// Runner.StopFinishedStrand is for a run no Wait finalizes.
+// In process it records such a run done when its output files all exist, and reports the session's end.
 // Runner.StopStepRuns and Runner.StopOrphanedStepRuns apply the same record-then-remove order to every run of a step.
 // They record each stop as interrupted, since the step ended before the run's work did.
 // Runner.RecordInterruptedStop records such a stop and leaves the strand to its caller.

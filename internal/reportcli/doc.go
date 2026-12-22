@@ -70,7 +70,7 @@
 //   - `convergence` holds `selection`, `runs`, `partial`, `landings`, `weeks`, `orch_settles`, `absent` and `findings`.
 //     `convergence` reads `beam.halt_chase_min` from the prime worktree as the threshold of a slow orch settle.
 //   - `timing` holds `selection`, `runs`, `phases`, `buckets`, `sleep_note` and `findings`.
-//   - `cost` holds `selection`, `cells`, `by_role`, `by_model`, `by_role_model` and `findings`.
+//   - `cost` holds `selection`, `cells`, `by_role`, `by_model`, `by_role_model`, `warnings` and `findings`.
 //   - `raddle` holds `selection`, `rows` and `findings`.
 //   - `fixers` holds `selection`, `runs`, `total` and `findings`.
 //   - `digest` holds `since`, `record_start`, `predates_record`, `deliveries`, `entries` and `no_entry`.

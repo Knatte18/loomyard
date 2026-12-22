@@ -56,6 +56,9 @@ func TestWait_RefusedResumeStartsFresh(t *testing.T) {
 		if got := h.reed.RelaunchStrandCalls[0].Spec.SessionID; got != "session-fresh" || h.record.SessionID != "session-fresh" || h.record.TranscriptCopied {
 			t.Errorf("relaunched session %q, record %q, copied %v; want session-fresh in both and no copy", got, h.record.SessionID, h.record.TranscriptCopied)
 		}
+		if h.record.SessionStartedAt != "" {
+			t.Errorf("record SessionStartedAt = %q; want none, since the fresh session started in this run", h.record.SessionStartedAt)
+		}
 		if slices.ContainsFunc(h.reed.SendTextCalls, func(call struct {
 			GUID   string
 			Text   string
@@ -68,7 +71,10 @@ func TestWait_RefusedResumeStartsFresh(t *testing.T) {
 	}
 
 	tests := []refusedRow{
-		{waitRelaunchRow: waitRelaunchRow{name: "ACopiedResumesFirstTurnEndOnAnAPIErrorStartsFreshInTheSameRun", events: firstAPIError, copied: true, retries: 2, finishes: true, check: startedFresh}},
+		{waitRelaunchRow: waitRelaunchRow{
+			name: "ACopiedResumesFirstTurnEndOnAnAPIErrorStartsFreshInTheSameRun", events: firstAPIError, copied: true, retries: 2, finishes: true,
+			setup: func(h *waitRelaunchHarness) { h.run.state.SessionStartedAt = "2026-11-22T20:00:00Z" }, check: startedFresh,
+		}},
 		{waitRelaunchRow: waitRelaunchRow{name: "AResumeThatCopiedNothingReSendsAsToday", events: "START\nAPIERR:a\nAPIERR:b\n", retries: 1, check: notRelaunched}},
 		{waitRelaunchRow: waitRelaunchRow{
 			name: "ACopiedResumesFirstTurnEndOnTheUsageLimitIsNotRefused", events: "START\n" + limitAPIError + "\nAPIERR:b\n", copied: true, retries: 1,

@@ -2031,7 +2031,7 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 		Role:      role,
 		Model:     model,
 		Worktree:  run.runner.paneCwd,
-		StartedAt: result.StartedAt,
+		StartedAt: run.state.sessionStart(),
 		EndedAt:   result.EndedAt,
 		Outcome:   outcome,
 		Usage:     result.Usage,

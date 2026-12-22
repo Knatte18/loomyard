@@ -47,6 +47,24 @@ type Stopper interface {
 	StopStrand(guid string) error
 }
 
+// FinishedStopper is an optional capability of a Stopper.
+// It stops the strand of a run no one waited on, and records that run done when its output files all exist.
+type FinishedStopper interface {
+	StopFinishedStrand(guid string) error
+}
+
+var _ FinishedStopper = (*shuttleengine.Runner)(nil)
+
+// StopEnded stops the strand guid names of a run nothing waits on any more.
+// A stopper with the FinishedStopper capability records that run done when its output files all exist.
+// A strand no longer listed is stopped already.
+func StopEnded(stopper Stopper, guid string) error {
+	if finished, ok := stopper.(FinishedStopper); ok {
+		return shuttleengine.IgnoreStrandNotListed(finished.StopFinishedStrand(guid))
+	}
+	return shuttleengine.IgnoreStrandNotListed(stopper.StopStrand(guid))
+}
+
 // Engines is the engine lookup a fixer's recorded engine name is resolved through.
 // An empty name resolves the default engine, and DefaultName names that engine.
 // EngineName names the engine a model choice launches on, which a caller renders the fixer's prompt for.

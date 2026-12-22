@@ -24,6 +24,7 @@ const interruptedSession = "11111111-2222-3333-4444-555555555555"
 // A resumed start prepares that session with the continue preamble and no skill-load turn;
 // any other start prepares a fresh session with the prompt as given.
 // The earlier run is set aside once a start of its output files is up, resumed or fresh.
+// The end of a resumed session reports its first start, over every run that resumed it.
 func TestStart_ResumesAnInterruptedRunsSession(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -42,6 +43,7 @@ func TestStart_ResumesAnInterruptedRunsSession(t *testing.T) {
 	}{
 		{name: "a run that died is resumed", predecessor: died, wantResumed: true},
 		{name: "a resumed run keeps its carried instructions out of the prompt and tells no one", predecessor: died, wantResumed: true, carried: []string{"keep the branch"}},
+		{name: "a run that itself resumed the session is resumed", predecessor: RunState{Outcome: string(OutcomeDied), SessionID: interruptedSession, SessionStartedAt: "2026-11-22T20:00:00Z"}, wantResumed: true},
 		{name: "a run whose stop was recorded as interrupted is resumed", predecessor: RunState{Outcome: runOutcomeStopped, Interrupted: true, SessionID: interruptedSession}, wantResumed: true},
 		{name: "a run reading running with its waiter gone is resumed", predecessor: RunState{Outcome: runOutcomeRunning, PID: deadPID, SessionID: interruptedSession}, wantResumed: true},
 		{name: "a run stopped on purpose starts fresh", predecessor: RunState{Outcome: runOutcomeStopped, SessionID: interruptedSession}},
@@ -69,6 +71,8 @@ func TestStart_ResumesAnInterruptedRunsSession(t *testing.T) {
 				notices = append(notices, line)
 				return nil
 			})
+			var ends []SessionEnd
+			fx.Runner.SetSessionEnd(func(end SessionEnd) { ends = append(ends, end) })
 			outputFile := filepath.Join(t.TempDir(), "out.md")
 			predecessor := tt.predecessor
 			predecessor.CarriedInstructions = tt.carried
@@ -110,12 +114,25 @@ func TestStart_ResumesAnInterruptedRunsSession(t *testing.T) {
 			if wantSetAside := !tt.otherOutputs; record.NoResume != wantSetAside {
 				t.Errorf("earlier run NoResume = %v; want %v", record.NoResume, wantSetAside)
 			}
-			if !tt.wantResumed {
-				return
-			}
 			started, _, err := loadRunState(run.RunDir())
 			if err != nil {
 				t.Fatal(err)
+			}
+			if _, err := run.finalize(OutcomeDied); err != nil {
+				t.Fatalf("finalize(died) error = %v; want nil", err)
+			}
+			wantStart := started.CreatedAt
+			if tt.wantResumed {
+				wantStart = "2026-11-23T08:00:00Z"
+				if tt.predecessor.SessionStartedAt != "" {
+					wantStart = tt.predecessor.SessionStartedAt
+				}
+			}
+			if len(ends) != 1 || ends[0].StartedAt.Format(time.RFC3339) != wantStart {
+				t.Errorf("session ends = %+v; want one, started %s", ends, wantStart)
+			}
+			if !tt.wantResumed {
+				return
 			}
 			if !slices.Equal(started.CarriedInstructions, tt.carried) {
 				t.Errorf("new record CarriedInstructions = %q; want %q", started.CarriedInstructions, tt.carried)

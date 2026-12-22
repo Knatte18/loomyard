@@ -99,6 +99,8 @@ var negativeVerdictMarkers = map[string]bool{
 //     stop, not a verdict on whether the run finished; the write itself goes through stopOutcome.
 //   - recordStop [Errorf] — the failed locked read-modify-write of the record, returned before
 //     any strand removal. It is a refusal to stop, with the write behind stopOutcome.
+//   - recordFinish [Errorf] — the failed locked read-modify-write of a finished run's record, returned before
+//     any strand removal. Its write is done, behind the allOutputFilesExist call in the same hold.
 //   - RecordInterruptedStop [Errorf] — the failed search for the strand's run record, returned with nothing written.
 //     It is a refusal to record a stop, not a verdict on whether the run finished.
 //   - removeStrandIfPresent [Errorf] — the failed reed probe and the failed removal, after the record was
@@ -173,6 +175,7 @@ var auditedNegativeVerdictReturns = map[string]int{
 	"Stop [Errorf]":                                   1,
 	"stopOutcome [runOutcomeStopped]":                 1,
 	"recordStop [Errorf]":                             1,
+	"recordFinish [Errorf]":                           1,
 	"RecordInterruptedStop [Errorf]":                  1,
 	"stopForRelaunch [Errorf]":                        2,
 	"relaunchUnderAccount [Errorf]":                   3,
@@ -204,6 +207,7 @@ var auditedNegativeVerdictReturns = map[string]int{
 //   - pollEventsTick, third site: a gated waiting turn end on a non-awaited shell waits while an output file is missing;
 //     otherwise the Done goes to expiredTurnEnd, which consults the files.
 //   - stopOutcome, whose stopped answer consults the files first.
+//   - recordFinish, which records done only for a run whose files are all there.
 //
 // checkLivenessTick holds a third site, its gone-session branch, which consults the files before answering died.
 // attach holds a site that skips the requirements check for a run whose files are all on disk.
@@ -220,6 +224,7 @@ var auditedFileContractCallSites = map[string]int{
 	"pollEventsTick":                  3,
 	"soleFinishedCandidate":           1,
 	"stopOutcome":                     1,
+	"recordFinish":                    1,
 }
 
 // TestCompletionSignal_NegativeVerdictReturnSites trips when a negative-verdict return is added or removed.

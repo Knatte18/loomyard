@@ -11,6 +11,10 @@
 // `--target-dir` is standalone-only; hub mode refuses it, since the worktree is the target.
 // In standalone mode run boots its own private reed session, since `lym reed up` is a hub verb.
 //
+// In hub mode each session that ends is recorded in the run's usage, and one that ends done in the hub's session history.
+// Each launch takes its expected session time from that history.
+// Standalone mode belongs to no hub, so it records no session and expects no time.
+//
 // # Tents
 //
 // Hub wiring takes its reed, runner and engine set from `shuttleengines.Access`.

@@ -1,5 +1,6 @@
 // stop.go is shuttle's stop verb: it ends a run's strand after recording the stop in run.json.
-// It has two forms, the handle form (Run.Stop) and the guid form (Runner.StopStrand).
+// It has two forms, the handle form (Run.Stop) and the guid form (Runner.StopStrand),
+// and a third for a finished run no Wait finalizes (Runner.StopFinishedStrand).
 
 package shuttleengine
 
@@ -197,6 +198,49 @@ func (r *Runner) StopStrand(guid string) error {
 	return r.stopRecorded(runDir, guid, false)
 }
 
+// StopFinishedStrand stops the strand guid names of a run that no Wait finalizes.
+// A record still reading running whose output files all exist reads done,
+// and its session is reported once to the session-end hook.
+// Any other record, and a guid with none, is stopped as an unfinished run.
+// A brokered runner only stops the strand.
+func (r *Runner) StopFinishedStrand(guid string) error {
+	if r.toldErr != nil {
+		return r.toldErr
+	}
+	if r.broker == nil {
+		// A guid whose run is not found has no record to finish.
+		if _, runDir, err := FindRun(r.cfg, r.anchorPath, guid); err == nil {
+			if err := r.recordFinish(runDir, guid); err != nil {
+				return err
+			}
+		}
+	}
+	return r.StopStrand(guid)
+}
+
+// recordFinish moves the record at runDir of the strand guid names from running to done.
+// It does so only when the run's output files all exist, and it then reports the run's session as ended.
+// Any other record is left as it is.
+func (r *Runner) recordFinish(runDir, guid string) error {
+	var finished RunState
+	recorded := false
+	err := updateRunState(runDir, func(rs RunState, found bool) (RunState, error) {
+		if !found || rs.Outcome != runOutcomeRunning || !allOutputFilesExist(rs.OutputFiles) {
+			return rs, errLeaveRunRecord
+		}
+		rs.Outcome = string(OutcomeDone)
+		finished, recorded = rs, true
+		return rs, nil
+	})
+	if err != nil {
+		return fmt.Errorf("shuttle: stop strand %s: record the finished run in %s: %w", guid, runDir, err)
+	}
+	if recorded {
+		r.reportRecordedSession(finished, OutcomeDone)
+	}
+	return nil
+}
+
 // RecordInterruptedStop records the run of the strand guid names as stopped and interrupted, and leaves the strand alone.
 // It serves a caller that removes the strand itself and resumes the run's session later:
 // the record keeps the run's directory, and the account its session ran under, until that resume.
@@ -256,15 +300,15 @@ func (r *Runner) recordStop(runDir, guid string, interrupted bool) error {
 		return fmt.Errorf("shuttle: stop strand %s: record the stop in %s: %w", guid, runDir, err)
 	}
 	if recorded {
-		r.reportStoppedSession(stopped)
+		r.reportRecordedSession(stopped, Outcome(runOutcomeStopped))
 	}
 	return nil
 }
 
-// reportStoppedSession reports the session of rs, a record the stop verb moved to stopped, to the session-end hook.
+// reportRecordedSession reports the session of the run record rs, ended with outcome, to the session-end hook.
 // The usage is what the record's engine reads for the session.
 // It is the unknown reading when the set no longer holds the engine, or the engine has no UsageReader.
-func (r *Runner) reportStoppedSession(rs RunState) {
+func (r *Runner) reportRecordedSession(rs RunState, outcome Outcome) {
 	engine, engineName, err := r.engineFor(rs)
 	usage := SessionUsage{}
 	if err != nil {
@@ -272,19 +316,15 @@ func (r *Runner) reportStoppedSession(rs RunState) {
 	} else if reader, ok := engine.(UsageReader); ok {
 		usage = reader.SessionUsage(rs.SessionID, r.paneCwd)
 	}
-	var startedAt time.Time
-	if createdAt, err := time.Parse(time.RFC3339, rs.CreatedAt); err == nil {
-		startedAt = createdAt
-	}
 	r.reportSessionEnd(SessionEnd{
 		SessionID: rs.SessionID,
 		Engine:    engineName,
 		Role:      rs.Role,
 		Model:     rs.Model,
 		Worktree:  r.paneCwd,
-		StartedAt: startedAt,
+		StartedAt: rs.sessionStart(),
 		EndedAt:   r.clock.Now(),
-		Outcome:   Outcome(runOutcomeStopped),
+		Outcome:   outcome,
 		Usage:     usage,
 	})
 }

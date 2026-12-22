@@ -5,6 +5,7 @@
 package shuttleengine
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -123,6 +124,25 @@ func (r *Runner) resumeInterrupted(spec Spec, engine Engine, pred predecessor, f
 	}
 	logger.Info("shuttle: resuming an interrupted session", "runDir", pred.runDir, "sessionID", pred.state.SessionID, "role", pred.state.RoleKey)
 	return interruptedResume{spec: resumed, warning: warning, copied: copied}, true
+}
+
+// resumedSessionStart returns the RFC 3339 time the session spec resumes first started.
+// It takes the time from the record in spec.ResumeRunDir.
+// It is empty for a spec that resumes no session or names no run directory.
+// It is also empty when the record is absent, cannot be read, which is logged, or names another session.
+func resumedSessionStart(spec Spec) string {
+	if spec.ResumeSessionID == "" || spec.ResumeRunDir == "" {
+		return ""
+	}
+	rs, _, err := loadRunState(spec.ResumeRunDir)
+	if err != nil {
+		logger.Warn("shuttle: could not read when the resumed session started, so its span starts at the resume", "runDir", spec.ResumeRunDir, "sessionID", spec.ResumeSessionID, "error", err)
+		return ""
+	}
+	if rs.SessionID != spec.ResumeSessionID {
+		return ""
+	}
+	return cmp.Or(rs.SessionStartedAt, rs.CreatedAt)
 }
 
 // setAside marks the run in runDir so that no later start resumes its session.

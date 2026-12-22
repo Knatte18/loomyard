@@ -16,7 +16,8 @@ type SessionEnd struct {
 	Model string
 	// Worktree is the pane cwd the provider's transcripts derive from.
 	Worktree string
-	// StartedAt is when the session's run was created, zero when its record's time does not parse.
+	// StartedAt is when the session's first run was created, zero when the recorded time does not parse.
+	// A session resumed in a later run keeps the start of the run it was resumed from.
 	StartedAt time.Time
 	// EndedAt is when the session ended.
 	EndedAt time.Time
@@ -27,7 +28,8 @@ type SessionEnd struct {
 }
 
 // SetSessionEnd sets the function called once for each session that ends.
-// The hook runs at every terminal outcome of a run, and when the stop verb ends an unfinished run's record.
+// The hook runs at every terminal outcome of a run.
+// It also runs when a stop ends an unfinished run's record and when StopFinishedStrand records a run done.
 // A session that never started, with no session id, is not reported.
 // A nil fn, the default, reports nothing.
 // fn runs synchronously and its panics are not recovered, so it must never block and must report its own failures.

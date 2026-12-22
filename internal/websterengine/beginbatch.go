@@ -18,10 +18,10 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/batcher"
 	"github.com/Knatte18/loomyard/internal/friction"
+	"github.com/Knatte18/loomyard/internal/gatefixer"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/runplan"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 )
 
@@ -386,7 +386,7 @@ func BeginBatch(deps BeginDeps, batchNumber int) (*BeginResult, error) {
 	// so the respawn path reclaims the kept strand first.
 	// A plain fork batch's record has an empty StrandGUID, which the reclaim skips.
 	if prior, ok := deps.State.Batches[number]; ok && prior != nil && prior.StrandGUID != "" {
-		if err := shuttleengine.IgnoreStrandNotListed(deps.Stopper.StopStrand(prior.StrandGUID)); err != nil {
+		if err := gatefixer.StopEnded(deps.Stopper, prior.StrandGUID); err != nil {
 			return nil, fmt.Errorf("websterengine: stop prior recovery strand %s before respawn: %w", prior.StrandGUID, err)
 		}
 	}

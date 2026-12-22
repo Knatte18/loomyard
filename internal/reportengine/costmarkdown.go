@@ -17,6 +17,7 @@ const (
 )
 
 // RenderCostMarkdown renders report as one document: the selection it was computed over, then one table row per cell.
+// Each of the report's warnings stands on a line of its own between the two.
 // Tables of the spend by role, by model and by both follow, one row per group.
 // A figure the report holds as nil renders as no data, and a cell under the minimum shows its note in place of every figure.
 func RenderCostMarkdown(report CostReport) string {
@@ -28,6 +29,9 @@ func RenderCostMarkdown(report CostReport) string {
 	fmt.Fprintf(&b, "- minimum runs per cell: %d\n", s.MinRuns)
 	fmt.Fprintf(&b, "- snapshot: %s\n", s.SnapshotAt.UTC().Format(time.RFC3339))
 	fmt.Fprintf(&b, "- cells: %d, findings: %d\n", len(report.Cells), len(report.Findings))
+	for _, warning := range report.Warnings {
+		fmt.Fprintf(&b, "\n**Warning:** %s\n", warning)
+	}
 
 	b.WriteString("\n" + HeadingCostCells + "\n\n")
 	header := []string{"Recipe", "Profile", "Stored record", "Runs", "Mean USD", "Mean hours", "USD fixed", "USD per 100 lines", "USD correlation", "Hours fixed", "Hours per 100 lines", "Hours correlation", "Note"}

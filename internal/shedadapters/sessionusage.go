@@ -68,12 +68,34 @@ func RecordSessionUsage(dir, row string, end shuttleengine.SessionEnd, reads shu
 // A session's transcripts are read with the capabilities readers holds for its engine;
 // an engine with no entry is recorded from the counts shuttle read, its cost unknown.
 // A session that ended done also adds its span to the hub's session history at historyPath.
+// A session already recorded in the usage directory keeps the earlier of its two starts, in the record and in the span.
 func UsageRecorder(l *lymcwd.Location, historyPath string, readers map[string]shuttleengine.RecordReads) func(shuttleengine.SessionEnd) {
 	return func(end shuttleengine.SessionEnd) {
 		row := currentRunRow(l)
-		RecordSessionUsage(shedrun.UsageDir(l), row, end, readers[end.Engine])
+		dir := shedrun.UsageDir(l)
+		end.StartedAt = firstStart(dir, end)
+		RecordSessionUsage(dir, row, end, readers[end.Engine])
 		recordSessionSpan(l, historyPath, row, end)
 	}
+}
+
+// firstStart returns the earlier of end's start and the start that dir's usage record of end's session holds.
+// A recorded start that is absent or does not parse counts as none.
+// A failed read is logged at Warn and gives end's start.
+func firstStart(dir string, end shuttleengine.SessionEnd) time.Time {
+	record, found, err := shedrun.ReadSessionUsage(dir, end.SessionID)
+	if err != nil {
+		logger.Warn("shedadapters: read the session's earlier usage record failed; its start is not kept", "sessionID", end.SessionID, "error", err)
+		return end.StartedAt
+	}
+	if !found {
+		return end.StartedAt
+	}
+	recorded, err := time.Parse(time.RFC3339, record.Started)
+	if err != nil || (!end.StartedAt.IsZero() && !recorded.Before(end.StartedAt)) {
+		return end.StartedAt
+	}
+	return recorded
 }
 
 // recordSessionSpan adds the span of the session end describes to the session history at historyPath.

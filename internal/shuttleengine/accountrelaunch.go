@@ -318,6 +318,9 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 	eventsOffset := eventsSize(run.state.EventsPath)
 	stopped, err = run.updateRelaunchRecord(func(rs *RunState) {
 		rs.SessionID = launched.SessionID
+		if spec.ResumeSessionID == "" {
+			rs.SessionStartedAt = ""
+		}
 		rs.PromptLine = launched.PromptLine
 		rs.Started = false
 		rs.RecordsSessionStarts = launched.RecordsSessionStarts

@@ -56,10 +56,19 @@ func (s *recordingStarter) WaitedWithin(run shuttleengine.RunState, from, to tim
 }
 
 // recordingStopper records every guid it was asked to stop and fails with err when set.
+// finished holds those it was asked to stop as ended runs.
 type recordingStopper struct {
-	mu    sync.Mutex
-	guids []string
-	err   error
+	mu       sync.Mutex
+	guids    []string
+	finished []string
+	err      error
+}
+
+func (s *recordingStopper) StopFinishedStrand(guid string) error {
+	s.mu.Lock()
+	s.finished = append(s.finished, guid)
+	s.mu.Unlock()
+	return s.StopStrand(guid)
 }
 
 func (s *recordingStopper) StopStrand(guid string) error {

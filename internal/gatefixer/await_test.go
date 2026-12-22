@@ -285,6 +285,9 @@ func TestAwait(t *testing.T) {
 			if !slices.Equal(fx.stopper.guids, wantStops) {
 				t.Errorf("stopped = %v; want %v", fx.stopper.guids, wantStops)
 			}
+			if !slices.Equal(fx.stopper.finished, wantStops) {
+				t.Errorf("stopped as ended runs = %v; want %v", fx.stopper.finished, wantStops)
+			}
 			_, statErr := os.Stat(rec.ShuttleRunDir)
 			if removed := os.IsNotExist(statErr); removed != (tt.wantStatus == StatusDone) {
 				t.Errorf("run dir removed = %v; want removed only on done", removed)

@@ -260,6 +260,9 @@ func TestRecoverBatch_SecondCall(t *testing.T) {
 		}
 	}
 
+	// ended holds the session ends the runner of the landed-report case reports.
+	var ended []shuttleengine.SessionEnd
+
 	cases := []struct {
 		name string
 		// config edits the deps before the first call.
@@ -275,6 +278,7 @@ func TestRecoverBatch_SecondCall(t *testing.T) {
 			// the head_sha cross-check refuses a report whose SHA disagrees with the worktree it left behind.
 			name: "a landed report attaches and persists the done digest",
 			afterFirst: func(t *testing.T, fx *recoverFixture, clk *recoverFakeClock) secondCall {
+				fx.Deps.Starter.(*shuttleengine.Runner).SetSessionEnd(func(end shuttleengine.SessionEnd) { ended = append(ended, end) })
 				return secondCall{head: seedReportAtHead(t, fx)}
 			},
 			check: func(t *testing.T, fx *recoverFixture, a attempt) {
@@ -311,6 +315,10 @@ func TestRecoverBatch_SecondCall(t *testing.T) {
 				}
 				if fx.Deps.State.CurrentBatch != 0 {
 					t.Errorf("State.CurrentBatch = %d; want 0 (cleared)", fx.Deps.State.CurrentBatch)
+				}
+
+				if len(ended) != 1 || ended[0].Outcome != shuttleengine.OutcomeDone {
+					t.Errorf("session ends = %+v; want one, ended done", ended)
 				}
 
 				// done-substrate release: strand removed, run dir removed.

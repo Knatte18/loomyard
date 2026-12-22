@@ -4,6 +4,7 @@
 package websterengine
 
 import (
+	"github.com/Knatte18/loomyard/internal/gatefixer"
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
@@ -30,7 +31,7 @@ type listedStopper struct {
 
 // StopStrand implements StrandStopper.
 func (s listedStopper) StopStrand(guid string) error {
-	return shuttleengine.IgnoreStrandNotListed(s.stopper.StopStrand(guid))
+	return gatefixer.StopEnded(s.stopper, guid)
 }
 
 // RemoveRecoveryStrands stops every recovery strand the state records.

@@ -12,6 +12,17 @@ import (
 	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
+// finishingStopper is a recordingStopper that also records in Finished the guids it is asked to stop as ended runs.
+type finishingStopper struct {
+	recordingStopper
+	Finished []string
+}
+
+func (s *finishingStopper) StopFinishedStrand(guid string) error {
+	s.Finished = append(s.Finished, guid)
+	return s.StopStrand(guid)
+}
+
 // TestRemoveRecoveryStrands pins which recorded strands are stopped, in batch-number order.
 // It also pins that the first stop failure is reported with its guid.
 func TestRemoveRecoveryStrands(t *testing.T) {
@@ -32,12 +43,16 @@ func TestRemoveRecoveryStrands(t *testing.T) {
 
 	t.Run("stops every recorded recovery strand in batch order, then every cold fixer and plan fixer strand", func(t *testing.T) {
 		t.Parallel()
-		stopper := &recordingStopper{}
+		stopper := &finishingStopper{}
 		if err := websterengine.RemoveRecoveryStrands(stopper, st); err != nil {
 			t.Fatalf("RemoveRecoveryStrands() error = %v; want nil", err)
 		}
-		if want := []string{"recovery-1", "recovery-3", "fixer-1", "fixer-2", "plan-fixer-1"}; !reflect.DeepEqual(stopper.Stopped, want) {
+		want := []string{"recovery-1", "recovery-3", "fixer-1", "fixer-2", "plan-fixer-1"}
+		if !reflect.DeepEqual(stopper.Stopped, want) {
 			t.Errorf("stopped = %v; want %v", stopper.Stopped, want)
+		}
+		if !reflect.DeepEqual(stopper.Finished, want) {
+			t.Errorf("stopped as ended runs = %v; want %v", stopper.Finished, want)
 		}
 	})
 

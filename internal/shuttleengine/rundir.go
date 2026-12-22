@@ -7,6 +7,7 @@
 package shuttleengine
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -106,6 +107,9 @@ type RunState struct {
 	SettingsPath string   `json:"settingsPath"`
 	EventsPath   string   `json:"eventsPath"`
 	CreatedAt    string   `json:"createdAt"`
+	// SessionStartedAt is the RFC 3339 time the run's session first started, in the earlier run this one resumed it from.
+	// Empty means the session started with the run, at CreatedAt.
+	SessionStartedAt string `json:"sessionStartedAt,omitempty"`
 	// Outcome holds one of two kinds of value.
 	// Start writes the sentinel runOutcomeRunning ("running") when it first persists the record.
 	// Run.finalize overwrites it with the classification (done, died, timeout, api-error) for every terminal outcome.
@@ -232,6 +236,16 @@ type APIErrorResend struct {
 	At time.Time `json:"at"`
 	// Excluded is the time the run's deadline had excluded by then.
 	Excluded time.Duration `json:"excluded,omitempty"`
+}
+
+// sessionStart returns when rs's session first started, over every run that resumed it.
+// It is zero when the recorded time does not parse.
+func (rs RunState) sessionStart() time.Time {
+	startedAt, err := time.Parse(time.RFC3339, cmp.Or(rs.SessionStartedAt, rs.CreatedAt))
+	if err != nil {
+		return time.Time{}
+	}
+	return startedAt
 }
 
 // relaunchBound is how long a record's relaunching mark holds its run live: twice the startup timeout.
