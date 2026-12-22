@@ -119,6 +119,8 @@ and leaves the rest of the report as it was.
   Outcome: declined; Code Mode was not adopted for the darn writer, whose output quality under it is unmeasured. The deciding bench the report describes has not run.
 - [code-mode-web-research-2026-11-16](claude/code-mode-web-research-2026-11-16/report.md) — how Anthropic and users say to use Code Mode, each tip judged for lym's writers, and a correction to the bench's reading of `Poll`.
   Outcome: its guard check and darn-writer bench ran (`654879db8`); Code Mode was not adopted, and the Plan-writer arm that filters inside scripts has not run.
+- [model-bench-sonnet-5-6](model-bench-sonnet-5-6.md) — Sonnet 5.6 against Sonnet 5.5 as darn writer and as Code-Review reviewer with a lens fan, one session each: speed, cost, quality by blind judges, and a model per role.
+  Outcome: open; nothing has yet acted on the study.
 - [token-refresh-margin-2026-12-11](claude/token-refresh-margin-2026-12-11.md) — the margin before expiry inside which Claude Code refreshes its OAuth access token, and whether `claude auth status` refreshes it, read from the installed program.
   Outcome: open; the margin was not found, since the program's logic is compiled bytecode, and `loginRenewAhead` stays at 15 minutes.
 
