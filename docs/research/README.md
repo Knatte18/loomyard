@@ -658,6 +658,8 @@ and leaves the rest of the report as it was.
   Outcome: open; nothing has yet acted on the study.
 - [review-spend-after-cuts](review-spend-after-cuts.md) — Code-Review cost per run and role over 35 runs after the same three cuts, per hub, against the week before: reviewer sessions per run, fork starts that miss the cache and the bouncer's setup share.
   Outcome: open; nothing has yet acted on the study.
+- [model-bench-opus-5-6](model-bench-opus-5-6.md) — Opus 5.6 against Opus 5.5 at medium effort on one landed task, once as darn writer and once as Code-Review reviewer with a lens fan: speed, tokens, cost, blind-judged quality and how each ran the fan, with a model per role.
+  Outcome: open; nothing has yet acted on the study.
 
 ### model-downgrade — cheaper models per role
 
