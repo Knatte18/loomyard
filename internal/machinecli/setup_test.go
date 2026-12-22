@@ -35,12 +35,10 @@ func setupMachine(missing ...string) machinesetup.Deps {
 		Accounts: func() ([]machinesetup.Account, error) {
 			return []machinesetup.Account{{Number: 1, LoggedIn: true}}, nil
 		},
-		LandlockABI:   func() (int, error) { return 9, nil },
-		LegacyTIOCSTI: func() (string, error) { return "0", nil },
-		Terminal:      func() bool { return false },
-		Confirm:       func([]string) (string, error) { return "", nil },
-		Install:       func([]string, string, ...string) (string, error) { return "", errors.New("no install in this test") },
-		Getenv:        func(string) string { return "" },
+		Terminal: func() bool { return false },
+		Confirm:  func([]string) (string, error) { return "", nil },
+		Install:  func([]string, string, ...string) (string, error) { return "", errors.New("no install in this test") },
+		Getenv:   func(string) string { return "" },
 	}
 }
 

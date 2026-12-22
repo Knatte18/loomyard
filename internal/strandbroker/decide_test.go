@@ -14,7 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/sandboxhub"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/strandbroker"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -192,10 +191,10 @@ func TestDecide(t *testing.T) {
 	servedGit := func(git *strandbroker.GitRequest) wantAction {
 		return wantAction{worktree: "a", starter: "ly:a:impl", owner: "a", git: git}
 	}
-	// sandboxHost holds the host facts of a caller hub listing the sandbox sb, whose tented prime holds the task t1.
+	// sandboxHost holds the host facts of a caller hub listing the sandbox sb, which holds the task t1.
 	sandboxHost := func(f *strandbroker.Facts) {
 		f.Sandbox = sandboxhub.Facts{
-			Sandboxes: []string{"sb"}, HubPath: "/hubs/sb.lym", TaskWorktrees: []string{"t1"}, Tenting: shuttleengine.TentingOn,
+			Sandboxes: []string{"sb"}, HubPath: "/hubs/sb.lym", TaskWorktrees: []string{"t1"},
 		}
 	}
 	sandboxReq := func(target, row, slug, payload string, flags ...strandbroker.SandboxFlag) strandbroker.Request {

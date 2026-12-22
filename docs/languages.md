@@ -128,11 +128,6 @@ and it is set only when that path exists at the start.
 A tent setting wins over a session setting of the same name in a tented start alone;
 an untented session keeps the session setting.
 
-`tent.restore` is the argument list that fetches the dependencies a project of the language declares,
-run from the project's root in a checkout that holds no restored output, such as `[go, mod, download]`.
-`lym machine restore-bytes` runs it with the row's tent settings and an empty agent cache
-to measure what a first restore sends; a row without one cannot be measured.
-
 ## The preset
 
 A row's `preset` is the hub config a new hub of the language starts from, which `lym config preset <language>` writes.

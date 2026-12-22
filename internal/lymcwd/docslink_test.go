@@ -406,11 +406,15 @@ func docsLinkScan(t *testing.T, base string, roots []string, allow []scankit.Ent
 	return breaks, allowlist.Stale(), scanned
 }
 
-// docsLinkAllowlist is the self-expiring allowlist of known-broken links this task leaves for other
-// tasks to fix, per _mill/discussion.md's allowlist-is-keyed-and-self-expiring decision. It is keyed
-// by (file, target) and never by line number; every entry names its owning task; and an entry whose
-// key is not matched by any break in a scan is reported by docsLinkScan as deletable.
-var docsLinkAllowlist = []scankit.Entry{}
+// docsLinkAllowlist holds the broken links the scan admits, such as a kept record's link to a deleted page.
+// Each entry states its reason and is keyed by file and target, never by line number.
+// An entry that matches no break is reported as deletable.
+var docsLinkAllowlist = []scankit.Entry{
+	{
+		Key: docsLinkKey("docs/benchmarks/cold-restore-bytes.md", "../tenter-network.md"),
+		Why: "the benchmark record keeps its text as measured, and the page it links to stays readable at the tag before-tenting-removal",
+	},
+}
 
 // TestEnforcement_MarkdownLinks is the permanent guard behind the Markdown Link Integrity invariant:
 // every inline markdown link in a .md file under docs/ must resolve, both its file part

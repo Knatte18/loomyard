@@ -180,20 +180,19 @@ func TestShipped_PlanFactsResolveEachPlanLanguage(t *testing.T) {
 	}
 }
 
-// TestShipped_SessionSettingsOfEachRow pins each shipped row's session variables, tent settings and restore command.
+// TestShipped_SessionSettingsOfEachRow pins each shipped row's session variables and tent settings.
 func TestShipped_SessionSettingsOfEachRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
-		row         string
-		want        map[string]string
-		wantTent    map[string]string
-		wantRestore []string
+		row      string
+		want     map[string]string
+		wantTent map[string]string
 	}{
 		{"go", nil, map[string]string{
 			"GOCACHE": "{agent_cache}/go-build", "GOMODCACHE": "{agent_cache}/go-mod", "GOTOOLCHAIN": "local",
-		}, []string{"go", "mod", "download"}},
-		{"none", nil, nil, nil},
+		}},
+		{"none", nil, nil},
 		{"dotnet", nil, map[string]string{
 			"NUGET_PACKAGES":                            "{agent_cache}/nuget-packages",
 			"NUGET_HTTP_CACHE_PATH":                     "{agent_cache}/nuget-http",
@@ -208,11 +207,11 @@ func TestShipped_SessionSettingsOfEachRow(t *testing.T) {
 			"DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE": "true",
 			"DOTNET_MULTILEVEL_LOOKUP":                  "0",
 			"MSBUILDDISABLENODEREUSE":                   "1",
-		}, []string{"dotnet", "restore", "-m:1"}},
-		{"python", nil, map[string]string{"UV_CACHE_DIR": "{agent_cache}/uv"}, nil},
+		}},
+		{"python", nil, map[string]string{"UV_CACHE_DIR": "{agent_cache}/uv"}},
 		{"typescript", map[string]string{"npm_config_yes": "false", "npm_config_cache": "~/.npm/agent-sessions"},
-			map[string]string{"npm_config_cache": "{agent_cache}/npm"}, []string{"npm", "ci", "--ignore-scripts"}},
-		{"rust", nil, map[string]string{"CARGO_HOME": "{agent_cache}/cargo"}, nil},
+			map[string]string{"npm_config_cache": "{agent_cache}/npm"}},
+		{"rust", nil, map[string]string{"CARGO_HOME": "{agent_cache}/cargo"}},
 	}
 	for _, tt := range tests {
 		row, ok := langtable.Shipped().Lookup(tt.row)
@@ -225,9 +224,6 @@ func TestShipped_SessionSettingsOfEachRow(t *testing.T) {
 		}
 		if diff := cmp.Diff(tt.wantTent, row.Tent.Settings); diff != "" {
 			t.Errorf("Shipped().Lookup(%q).Tent.Settings mismatch (-want +got):\n%s", tt.row, diff)
-		}
-		if diff := cmp.Diff(tt.wantRestore, row.Tent.Restore); diff != "" {
-			t.Errorf("Shipped().Lookup(%q).Tent.Restore mismatch (-want +got):\n%s", tt.row, diff)
 		}
 	}
 }
@@ -494,8 +490,6 @@ func TestParse_RefusesAMalformedTable(t *testing.T) {
 			`its tent setting "A=/x{agent_cache}"; want {agent_cache} only at the value's start`},
 		{"ATentSettingLeavingTheCache", "languages:\n" + validRow + "    tent: {settings: [\"A={agent_cache}/../x\"]}\n",
 			`its tent setting "A={agent_cache}/../x" holds a .. path component`},
-		{"ATentRestoreWithAnEmptyArgument", "languages:\n" + validRow + "    tent: {restore: [tool, \"\"]}\n",
-			`its tent restore ["tool" ""] holds an empty argument`},
 		{"TwoYAMLDocuments", "languages:\n" + validRow + "---\nlanguages:\n" + validRow, "more than one YAML document"},
 		{"AnUndeclaredPlanKind", "languages:\n" + validRow + "    plan: {kind: rust}\n", `its plan kind "rust"`},
 		{"AnUndeclaredFormatterKind", "languages:\n" + validRow + "    plan: {formatter: clang-format}\n", `its formatter kind "clang-format"`},

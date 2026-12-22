@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -77,7 +78,12 @@ func TestPrebuildLymKeyedBySource(t *testing.T) {
 					"touch '" + marker + "'\nprintf '\\nvar unused int\\n' >> '" + filepath.Join(root, "cmd", "lym", "main.go") + "'\nfi\n"
 			}
 			script += "exec '" + goBinary + "' \"$@\"\n"
-			if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
+			// No process forks while the wrapper is open for writing:
+			// a child forked then holds the write until it execs, and a start of the wrapper fails with "text file busy".
+			syscall.ForkLock.RLock()
+			err := os.WriteFile(wrapper, []byte(script), 0o755)
+			syscall.ForkLock.RUnlock()
+			if err != nil {
 				t.Fatal(err)
 			}
 			build := LymBuild{GoBinary: wrapper, Root: root, Parallel: 1, StoreDir: filepath.Join(t.TempDir(), "store"), PipeWait: DefaultPipeWaitDelay, Stamp: firstStamp}

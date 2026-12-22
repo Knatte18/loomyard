@@ -50,17 +50,12 @@ func pollUntil(t *testing.T, what string, done func() bool) {
 func checkHeaderSwitches(t *testing.T, hub *hubforge.Hub) {
 	t.Helper()
 
-	built, err := os.ReadFile(lymbin.Build(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	built := lymbin.Build(t)
 	bin := filepath.Join(t.TempDir(), "lym")
 	// A running binary takes no write, so a fresh copy is renamed over it.
 	replaceBinary := func() {
 		t.Helper()
-		if err := os.WriteFile(bin+".new", built, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		lymbin.CopyExecutable(t, built, bin+".new")
 		if err := os.Rename(bin+".new", bin); err != nil {
 			t.Fatal(err)
 		}

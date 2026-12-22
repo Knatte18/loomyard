@@ -1,5 +1,5 @@
 // configrules.go judges a config write row's request on a sandbox before its child runs:
-// the modules and keys it refuses, read from each module's spec, and the one write that turns the sandbox's tenting on.
+// the modules and keys it refuses, read from each module's spec.
 
 package sandboxhub
 
@@ -15,20 +15,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/configreg"
 	"github.com/Knatte18/loomyard/internal/creelconfig"
 	"github.com/Knatte18/loomyard/internal/envconfig"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
-// tentingKey is the shuttle key of the tenting switch.
-const tentingKey = shuttleengine.TentingKey
-
 // envMarkerOpening opens a marker that a config load expands from the environment, such as `${env:NAME}`.
 const envMarkerOpening = "${env:"
-
-// shuttleModule is the name of the module holding the tenting switch.
-func shuttleModule() string {
-	return shuttleengine.ConfigSpec().Name
-}
 
 // envModule is the name of the module whose variables lym exports to every process it starts.
 func envModule() string {
@@ -233,25 +224,4 @@ func confinesMost(value string) bool {
 	}
 	on, isBool := decoded.(bool)
 	return isBool && on
-}
-
-// isTentingOnRequest reports whether a config write request only turns the sandbox's tenting on:
-// one set of the tenting switch to on, the default layer and a reason, and no other flag.
-func isTentingOnRequest(req Request) bool {
-	if req.Row != configRowID || req.Payload != shuttleModule() || len(req.Flags) != 3 {
-		return false
-	}
-	var set, layer, why bool
-	for _, flag := range req.Flags {
-		switch flag.Name {
-		case flagSet:
-			key, value, _ := strings.Cut(flag.Value, "=")
-			set = key == tentingKey && confinesMost(value)
-		case flagLayer:
-			layer = flag.Value == string(configengine.LayerDefault)
-		case flagWhy:
-			why = strings.TrimSpace(flag.Value) != ""
-		}
-	}
-	return set && layer && why
 }

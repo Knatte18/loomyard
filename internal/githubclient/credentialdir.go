@@ -99,24 +99,6 @@ func GHHostsFile() (string, bool) {
 	return "", false
 }
 
-// DefaultTokenPaths returns each token path under home as it lies when no environment variable moves it.
-// They are lym's credential directory, the token files at the old place and gh's hosts file, existing or not.
-// It reads no environment and creates nothing, and fails on a home that is not absolute and on Windows.
-func DefaultTokenPaths(home string) ([]string, error) {
-	stateDir, err := standalonestate.StateDirUnder(home)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrNoCredentialDir, err)
-	}
-	paths := []string{
-		filepath.Join(stateDir, lymdirs.CredentialDirName),
-		filepath.Join(home, ".config", ghConfigDirName, ghHostsFileName),
-	}
-	if oldDir, ok := standalonestate.ConfigDirUnder(home); ok {
-		paths = append(paths, filepath.Join(oldDir, credentialFileName), filepath.Join(oldDir, lymdirs.SlackTokenFileName))
-	}
-	return paths, nil
-}
-
 // migrateCredentials moves each token file at the old place into dir, under the migration lock in dir.
 // A file that does not move stays at the old place, and the others still move.
 // With no token file at the old place it creates nothing and takes no lock.

@@ -18,11 +18,8 @@ const (
 	StateMissing = "missing"
 	// StateBelowFloor is a program older than the oldest version lym runs on.
 	StateBelowFloor = "below floor"
-	// StateRefused is a setting or check its owner refuses, with the way forward the owner names.
+	// StateRefused is a check its owner refuses, with the way forward the owner names.
 	StateRefused = "refused"
-	// StateNotApplicable is a kernel item on a kernel that cannot enforce tenter.
-	// Sessions there start outside tenter whatever the hubs' switches say, so lym needs nothing more of it.
-	StateNotApplicable = "n/a"
 )
 
 // LanguageFlag is the name of the flag that adds a language row's programs to the report.
@@ -45,9 +42,6 @@ type HubNeeds struct {
 	Scoper string
 	// Toolchains name the rows whose toolchains a tier run of the hub needs besides its own.
 	Toolchains []string
-	// Tenting reports whether the hub starts its sessions inside tenter or with the git shim.
-	// Either needs the kernel items, since the shim's writes run through the host's git, which runs inside tenter.
-	Tenting bool
 }
 
 // Account is one Claude account the machine-wide registry holds.
@@ -81,10 +75,6 @@ type Deps struct {
 	CheckToken func() error
 	// Accounts returns the Claude accounts the machine-wide registry holds.
 	Accounts func() ([]Account, error)
-	// LandlockABI returns the kernel's Landlock ABI, or the error the kernel answered.
-	LandlockABI func() (int, error)
-	// LegacyTIOCSTI returns the trimmed content of the kernel's legacy TIOCSTI setting.
-	LegacyTIOCSTI func() (string, error)
 	// Terminal reports whether both stdin and stdout are a terminal, which an install needs.
 	Terminal func() bool
 	// Confirm shows the operator the commands an install would run, asks whether to install them and returns the answer.
@@ -106,9 +96,9 @@ type Request struct {
 
 // Item is one need of lym or a hub, as the report judged it on this machine.
 type Item struct {
-	// Name names the program, credential or setting.
+	// Name names the program or credential.
 	Name string `json:"name"`
-	// State is one of StatePresent, StateMissing, StateBelowFloor, StateRefused and StateNotApplicable.
+	// State is one of StatePresent, StateMissing, StateBelowFloor and StateRefused.
 	State string `json:"state"`
 	// NeededBy names lym, each hub by its shortname, or the --language flag that adds the item.
 	NeededBy []string `json:"needed_by"`
@@ -158,7 +148,7 @@ func (i *Item) summarize() {
 type Result struct {
 	// Items are lym's own items, the hubs' programs, then the report-only items.
 	Items []Item `json:"items"`
-	// UncheckedHubs name the live hubs whose config did not load, so their programs and kernel items went unchecked.
+	// UncheckedHubs name the live hubs whose config did not load, so their programs went unchecked.
 	UncheckedHubs []string `json:"unchecked_hubs,omitempty"`
 	// Warnings are the needs the report could not check, each with its way forward.
 	Warnings []string `json:"warnings,omitempty"`
@@ -173,11 +163,9 @@ type Result struct {
 	InstallProblems []InstallProblem `json:"install_problems,omitempty"`
 }
 
-// Complete reports whether every item is present or not applicable, and every live hub's config loaded.
+// Complete reports whether every item is present and every live hub's config loaded.
 func (r Result) Complete() bool {
-	return len(r.UncheckedHubs) == 0 && !slices.ContainsFunc(r.Items, func(item Item) bool {
-		return item.State != StatePresent && item.State != StateNotApplicable
-	})
+	return len(r.UncheckedHubs) == 0 && !slices.ContainsFunc(r.Items, func(item Item) bool { return item.State != StatePresent })
 }
 
 // programNeed is one program of a row's machine block with everyone who needs it.
@@ -232,12 +220,11 @@ func Report(d Deps, req Request) (Result, error) {
 	}
 	result := Result{Items: []Item{}}
 	var needs programNeeds
-	var tented []string
 	for _, hub := range hubs {
 		hubNeeds, err := d.HubNeeds(hub.Path)
 		if err != nil {
 			result.UncheckedHubs = append(result.UncheckedHubs, hub.Shortname)
-			result.Warnings = append(result.Warnings, fmt.Sprintf("hub %s: its config does not load, so its programs and kernel items went unchecked: %v", hub.Shortname, err))
+			result.Warnings = append(result.Warnings, fmt.Sprintf("hub %s: its config does not load, so its programs went unchecked: %v", hub.Shortname, err))
 			continue
 		}
 		for _, name := range append([]string{hubNeeds.Scoper}, hubNeeds.Toolchains...) {
@@ -247,9 +234,6 @@ func Report(d Deps, req Request) (Result, error) {
 				continue
 			}
 			needs.add(row, hub.Shortname)
-		}
-		if hubNeeds.Tenting {
-			tented = append(tented, hub.Shortname)
 		}
 	}
 	for _, name := range req.Languages {
@@ -264,9 +248,6 @@ func Report(d Deps, req Request) (Result, error) {
 	}
 	items = append(items, check.claudeItem(), check.tokenItem())
 	items = append(items, check.accountItems()...)
-	if len(tented) > 0 {
-		items = append(items, check.kernelItems(tented)...)
-	}
 	for i := range items {
 		items[i].summarize()
 	}

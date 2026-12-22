@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Knatte18/tenter/tenter"
 	"golang.org/x/term"
 
 	"github.com/Knatte18/loomyard/internal/gitexec"
@@ -36,16 +35,13 @@ const probeWaitDelay = time.Second
 // A probe run where the caller stands could therefore install a toolchain, or fail for one that project names.
 const probeDir = "/"
 
-// legacyTIOCSTIPath is the file the kernel shows its legacy TIOCSTI setting in.
-const legacyTIOCSTIPath = "/proc/sys/dev/tty/legacy_tiocsti"
-
 // installOutputTail bounds the output an install step returns to its last bytes, which hold its error.
 const installOutputTail = 4096
 
 // installQuestion is the question the operator answers before an install.
 const installQuestion = "Install? [y/N] "
 
-// HostDeps returns the seams that reach this host: PATH, the home directory, the programs a check runs and the kernel.
+// HostDeps returns the seams that reach this host: PATH, the home directory and the programs a check runs.
 // It also fills the terminal, the prompt and the install steps.
 // The caller sets LiveHubs, HubNeeds, CheckToken and Accounts.
 func HostDeps() Deps {
@@ -55,8 +51,6 @@ func HostDeps() Deps {
 		IsExecutable:   isExecutableFile,
 		Run:            RunProbe,
 		GitVersionLine: gitexec.VersionLine,
-		LandlockABI:    tenter.LandlockABI,
-		LegacyTIOCSTI:  readLegacyTIOCSTI,
 		Terminal:       stdioIsTerminal,
 		Confirm:        confirmAtTerminal,
 		Install:        RunInstall,
@@ -144,13 +138,4 @@ func RunProbe(env []string, program string, args ...string) (string, error) {
 func isExecutableFile(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0
-}
-
-// readLegacyTIOCSTI returns the trimmed content of the kernel's legacy TIOCSTI setting.
-func readLegacyTIOCSTI() (string, error) {
-	data, err := os.ReadFile(legacyTIOCSTIPath)
-	if err != nil {
-		return "", fmt.Errorf("read the kernel's dev.tty.legacy_tiocsti setting: %w", err)
-	}
-	return strings.TrimSpace(string(data)), nil
 }

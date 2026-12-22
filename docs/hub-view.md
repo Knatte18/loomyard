@@ -53,8 +53,7 @@ So a process of the same user that reads the state file, and a loopback listener
 can act as the operator.
 A run's agent outside a tent is such a process.
 Only tenting keeps a run's agent from the server, since a tented program reaches no host loopback address:
-its own `lo` lies in a network namespace of its own
-(see [the tent's network](tenter-network.md)).
+its own `lo` lies in a network namespace of its own.
 The token also reaches the browser's history through the `/auth` URL.
 A web page of another site cannot act as the operator.
 

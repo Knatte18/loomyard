@@ -29,8 +29,6 @@
 // It admits a slug only as the plain name of a task worktree that the sandbox's fabric lists on this machine.
 // A config row with none of its print, resolved, set and unset flags is refused, so no editor opens.
 //
-// A write row is admitted only while the tenting of the sandbox's prime is on.
-// The one write admitted otherwise turns that tenting on.
 // A config write is refused for the creel and env modules and for codex.home and codex.operator_home.
 // It is refused for a value holding an environment marker.
 // It is refused for a key whose longest covering category entry is not CategoryNone.

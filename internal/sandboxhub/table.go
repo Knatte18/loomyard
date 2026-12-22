@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-
-	"github.com/Knatte18/loomyard/internal/configengine"
 )
 
 // Place says where a row runs.
@@ -225,10 +223,8 @@ func HelpText() string {
 			}
 		}
 	}
-	section("Reads, admitted whatever the sandbox's tenting:", false)
-	section("Writes, admitted only while the tenting of the sandbox's prime is on:", true)
-	fmt.Fprintf(&text, "  The one write admitted otherwise: config %s --%s %s=true --%s %s --%s <reason>\n",
-		shuttleModule(), flagSet, tentingKey, flagLayer, configengine.LayerDefault, flagWhy)
+	section("Reads:", false)
+	section("Writes:", true)
 	fmt.Fprintf(&text, "\nA config row with none of --%s, --%s, --%s and --%s is refused, so no editor opens.\n",
 		flagPrint, flagResolved, flagSet, flagUnset)
 	text.WriteString("\nRefused config writes, judged before the child runs:\n")

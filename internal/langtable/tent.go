@@ -1,5 +1,5 @@
 // tent.go declares a row's tent block and parses it.
-// The block holds the variables a tented start of a hub of the row sets, and the row's restore command.
+// The block holds the variables a tented start of a hub of the row sets.
 
 package langtable
 
@@ -17,10 +17,6 @@ type Tent struct {
 	// It may instead open with ~/, which names a path under the home directory of the start's user.
 	// It is nil for a language whose tented starts set none.
 	Settings map[string]string
-	// Restore is the argument list that fetches the dependencies a project of the language declares.
-	// It runs from the project's root in a checkout that holds no restored output.
-	// It is nil for a language whose row names none.
-	Restore []string
 }
 
 // AgentCachePlaceholder stands in a tent setting's value for the hub's agent cache directory.
@@ -29,20 +25,15 @@ const AgentCachePlaceholder = "{agent_cache}"
 // tentFile is a row's tent block as it is spelled, each setting a NAME=value entry.
 type tentFile struct {
 	Settings []string `yaml:"settings"`
-	Restore  []string `yaml:"restore"`
 }
 
-// parseTent resolves a row's tent settings into variable names and values, and takes its restore command.
+// parseTent resolves a row's tent settings into variable names and values.
 // It refuses an entry that is not NAME=value and a name given twice.
 // It refuses a placeholder other than AgentCachePlaceholder, and that one anywhere but as a value's first path component.
 // It refuses a value with a .. path component, so a value under the agent cache never leaves it.
-// It refuses a restore command holding an empty argument.
 func parseTent(spelled tentFile) (Tent, error) {
-	if slices.Contains(spelled.Restore, "") {
-		return Tent{}, fmt.Errorf("its tent restore %q holds an empty argument; want every argument spelled", spelled.Restore)
-	}
 	if len(spelled.Settings) == 0 {
-		return Tent{Restore: spelled.Restore}, nil
+		return Tent{}, nil
 	}
 	settings := make(map[string]string, len(spelled.Settings))
 	for _, setting := range spelled.Settings {
@@ -70,5 +61,5 @@ func parseTent(spelled tentFile) (Tent, error) {
 		}
 		settings[name] = value
 	}
-	return Tent{Settings: settings, Restore: spelled.Restore}, nil
+	return Tent{Settings: settings}, nil
 }

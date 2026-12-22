@@ -23,13 +23,11 @@ import (
 // the policy's GitHub API route, which adds the credential on the way.
 const APIURLEnv = "LYM_GITHUB_API_URL"
 
-// tenterNetworkDoc is the repository document that describes the policy's network routes, GitHub's API route among them.
-const tenterNetworkDoc = "docs/tenter-network.md"
-
 // ErrNoTentRoute is returned for a GitHub call from inside a tent while APIURLEnv is unset.
 // A process there holds no GitHub token, so the call has no way to GitHub.
 var ErrNoTentRoute = errors.New("githubclient: this process runs inside a tent, which holds no GitHub token, and " + APIURLEnv +
-	" is unset; way forward: set " + APIURLEnv + " to the policy's GitHub API route, as " + tenterNetworkDoc + " describes")
+	" is unset; way forward: run the command from a host shell, or have the operator add a trusted route to api.github.com that allows only GET to the hub's tenter policy, " +
+	"set " + APIURLEnv + " to that route in the policy's env.set, and approve the policy with `lym tenter approve`")
 
 // authRT owns the Authorization header on every request.
 // It resolves a token per request and replays once with a fresh token on a 401 response.

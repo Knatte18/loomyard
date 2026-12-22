@@ -12,7 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/machinesetup"
 	"github.com/Knatte18/loomyard/internal/output"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
 // runSetup runs `lym machine setup` over d, adding the programs of the rows languages names, and returns the exit code.
@@ -69,21 +68,15 @@ func setupDeps() machinesetup.Deps {
 	return d
 }
 
-// hubSetupNeeds loads the gate and shuttle config of the prime of the hub at hub, from the prime's own config dirs.
+// hubSetupNeeds loads the gate config of the prime of the hub at hub, from the prime's own config dirs.
 func hubSetupNeeds(hub string) (machinesetup.HubNeeds, error) {
 	prime, err := hubgeom.PrimeOfHub(hub)
 	if err != nil {
 		return machinesetup.HubNeeds{}, err
 	}
-	dirs := hubgeom.OwnSettingDirs(prime)
-	gate, err := gateslot.LoadConfig(dirs)
+	gate, err := gateslot.LoadConfig(hubgeom.OwnSettingDirs(prime))
 	if err != nil {
 		return machinesetup.HubNeeds{}, err
 	}
-	shuttle, err := shuttleengine.LoadConfig(dirs, shuttleengine.ConfigSpec().Name)
-	if err != nil {
-		return machinesetup.HubNeeds{}, shuttleengine.TentingUnreadable(err)
-	}
-	tenting := shuttle.Tenting != shuttleengine.TentingSwitchOff
-	return machinesetup.HubNeeds{Scoper: gate.Scoper, Toolchains: gate.Farm.Toolchains, Tenting: tenting}, nil
+	return machinesetup.HubNeeds{Scoper: gate.Scoper, Toolchains: gate.Farm.Toolchains}, nil
 }

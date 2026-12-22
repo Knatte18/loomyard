@@ -31,10 +31,8 @@ func Command() *cobra.Command {
 session of that hub may call it, never on its own hub; an orch of that hub,
 numbered or not, may send the drift defer row alone.
 
-Reads are admitted whatever the sandbox's tenting. Writes are admitted only
-while the tenting of the sandbox's prime is on, bar the one write that turns it
-on. A flag the row does not declare, a flag naming a file, and a slug that is
-no started task's worktree are refused. Config writes of the creel and env
+A flag the row does not declare, a flag naming a file, and a slug that is no
+started task's worktree are refused. Config writes of the creel and env
 modules, of the engines' launch-prepared homes, of a value holding an
 environment marker, and of any key a module classifies outside none are refused.
 

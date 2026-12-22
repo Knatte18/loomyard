@@ -1,4 +1,4 @@
-// cli.go builds the `lym machine` cobra group with its `name`, `start`, `setup`, `release` and `restore-bytes` verbs.
+// cli.go builds the `lym machine` cobra group with its `name`, `start`, `setup` and `release` verbs.
 
 package machinecli
 
@@ -207,7 +207,7 @@ func pullBoard(boardDir string) (fabriclayout.BoltSkip, string, error) {
 }
 
 // Command returns the cobra command for `lym machine`: the bare group and its verbs.
-// They are name, start, setup, release and restore-bytes.
+// They are name, start, setup and release.
 func Command() *cobra.Command {
 	return newCommand(productionDeps())
 }
@@ -220,12 +220,11 @@ func newCommand(d deps) *cobra.Command {
 		Long: `machine shows or sets this machine's name, the name lym records as the owner of
 its runs, projects and the hub's prime, brings back the hubs this machine owns
 after a crash or a stop, reports and installs what this machine lacks for lym
-and its hubs, holds this machine's release key and the release key it trusts,
-and measures what a language's first dependency restore sends.`,
+and its hubs, and holds this machine's release key and the release key it
+trusts.`,
 		RunE: clihelp.GroupRunE,
 	}
 	machine.AddCommand(newReleaseCommand(d))
-	machine.AddCommand(newRestoreBytesCommands()...)
 	start := &cobra.Command{
 		Use:         "start [<shortname>]",
 		Short:       "bring back every hub this machine owns, or the hub shortname names",
@@ -283,8 +282,8 @@ Example:
 		Use:         "setup",
 		Short:       "report what this machine lacks for lym and its live hubs, and install it after a yes at a terminal",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `setup checks every program, credential and kernel setting that lym and the hubs
-the machine record lists as live need on this machine, from any directory. It
+		Long: `setup checks every program and credential that lym and the hubs the machine
+record lists as live need on this machine, from any directory. It
 prints one line per item: present, missing, below its floor or refused, the hubs
 that need it and its fix. A hub needs the programs of the language rows its gate
 scoper and farm toolchains name; --language adds a row's programs for a hub not

@@ -1,7 +1,7 @@
 // Package machinesetup checks what this machine lacks for lym and for the live hubs on it.
 // It reports one item per need with its state, the hubs that need it and its fix.
 //
-// An item is a program, a credential or a kernel setting.
+// An item is a program or a credential.
 // lym's own programs are one named list: git and tmux, each judged against its version floor, a C compiler and gh.
 // curl, the downloader of the install commands, joins them while a checked program installs through a command.
 // A hub needs the programs of the machine blocks of the language rows its gate scoper and farm toolchains name.
@@ -14,13 +14,9 @@
 // The report-only items are the claude program, the GitHub token and the Claude accounts the machine-wide registry holds.
 // A token that no source yields is missing.
 // A token check that refuses to look reads refused, with the way forward the refusal names.
-// While a live hub's switch is on or shim, the kernel's Landlock ABI and its legacy TIOCSTI setting are items too.
-// tenter judges both, and a refusal carries the way forward its owner names.
-// A kernel whose Landlock tenter refuses puts tenting in state n/a: sessions start outside tenter there.
-// Both kernel items then read n/a, which leaves the report complete.
-// A hub whose config does not load is reported with its load error, and its programs and kernel items go unchecked.
+// A hub whose config does not load is reported with its load error, and its programs go unchecked.
 // The other hubs go on.
-// The report is complete only while every item is present or n/a and every live hub's config loads.
+// The report is complete only while every item is present and every live hub's config loads.
 //
 // # Install
 //

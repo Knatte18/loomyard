@@ -66,8 +66,6 @@ type fakeMachine struct {
 	tmuxLine   string
 	tokenErr   error
 	accounts   []machinesetup.Account
-	abi        int
-	tiocsti    string
 	// terminal and answer are what the install's question meets.
 	terminal bool
 	answer   string
@@ -83,7 +81,7 @@ type fakeMachine struct {
 	calls []string
 }
 
-// healthyMachine returns a machine that holds every item: hub ly runs alpha and hub pyt beta, neither tented.
+// healthyMachine returns a machine that holds every item: hub ly runs alpha and hub pyt beta.
 func healthyMachine() *fakeMachine {
 	return &fakeMachine{
 		hubs: []machinesetup.Hub{{Shortname: "ly", Path: "/hubs/ly"}, {Shortname: "pyt", Path: "/hubs/pyt"}},
@@ -95,8 +93,6 @@ func healthyMachine() *fakeMachine {
 		gitLine:  "git version 2.43.0",
 		tmuxLine: "tmux 3.4",
 		accounts: []machinesetup.Account{{Number: 1, LoggedIn: true}},
-		abi:      9,
-		tiocsti:  "0",
 		candidates: map[string]string{
 			"git": "1:2.43.0-1ubuntu7.3", "tmux": "3.4-1ubuntu0.1", "gh": "2.45.0-1ubuntu0.3",
 		},
@@ -140,8 +136,6 @@ func (f *fakeMachine) deps() machinesetup.Deps {
 		GitVersionLine: func() (string, error) { return f.gitLine, nil },
 		CheckToken:     func() error { return f.tokenErr },
 		Accounts:       func() ([]machinesetup.Account, error) { return f.accounts, nil },
-		LandlockABI:    func() (int, error) { return f.abi, nil },
-		LegacyTIOCSTI:  func() (string, error) { return f.tiocsti, nil },
 		Terminal:       func() bool { return f.terminal },
 		Confirm:        func([]string) (string, error) { return f.answer, nil },
 		Install:        f.install,
@@ -202,7 +196,7 @@ func TestReport(t *testing.T) {
 				"alpha-tool":  {state: machinesetup.StatePresent, neededBy: []string{"ly"}},
 			},
 			wantAbsent:   []string{"beta-tool"},
-			wantWarnings: []string{"hub pyt: its config does not load, so its programs and kernel items went unchecked: gate.yaml does not parse"},
+			wantWarnings: []string{"hub pyt: its config does not load, so its programs went unchecked: gate.yaml does not parse"},
 		},
 		{
 			name: "AFarmToolchainThatIsNoRowIsAWarning",
@@ -302,39 +296,6 @@ func TestReport(t *testing.T) {
 				"claude accounts": {state: machinesetup.StateMissing, neededBy: []string{"lym"},
 					lineHas: []string{"fix: run `lym claude account register 1`, then `lym claude login 1`"}},
 			},
-		},
-		{
-			name: "KernelItemsAppearForATentedHub",
-			machine: func(f *fakeMachine) {
-				f.needs["/hubs/pyt"] = machinesetup.HubNeeds{Scoper: "beta", Tenting: true}
-				f.tiocsti = "1"
-			},
-			wantItems: map[string]wantItem{
-				"landlock": {state: machinesetup.StatePresent, neededBy: []string{"pyt"}, lineHas: []string{"ABI 9"}},
-				"dev.tty.legacy_tiocsti": {state: machinesetup.StateRefused, neededBy: []string{"pyt"},
-					lineHas: []string{"way forward: set `dev.tty.legacy_tiocsti` to `0` as root"}},
-			},
-		},
-		{
-			name: "AKernelBelowTentersLandlockABIReadsNotApplicable",
-			machine: func(f *fakeMachine) {
-				f.needs["/hubs/pyt"] = machinesetup.HubNeeds{Scoper: "beta", Tenting: true}
-				f.abi, f.tiocsti = 8, "1"
-			},
-			wantItems: map[string]wantItem{
-				"landlock": {state: machinesetup.StateNotApplicable, neededBy: []string{"pyt"},
-					lineHas: []string{"Landlock ABI 8", "tenting reads n/a"}},
-				"dev.tty.legacy_tiocsti": {state: machinesetup.StateNotApplicable, neededBy: []string{"pyt"},
-					lineHas: []string{"goes unjudged"}, lineLacks: "way forward"},
-			},
-			wantComplete: true,
-		},
-		{
-			// The kernel's answers would refuse the terminal setting, so a report that checked it would be incomplete.
-			name:         "NoKernelItemsWithoutATentedHub",
-			machine:      func(f *fakeMachine) { f.tiocsti = "1" },
-			wantAbsent:   []string{"landlock", "dev.tty.legacy_tiocsti"},
-			wantComplete: true,
 		},
 	}
 	for _, tt := range tests {

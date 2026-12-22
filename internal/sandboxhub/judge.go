@@ -11,13 +11,11 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelconfig"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
 // Request is one call of a row of the table, as its caller sends it.
@@ -53,9 +51,6 @@ type Facts struct {
 	// TaskWorktrees names the task worktrees the target hub's fabric lists on this machine.
 	TaskWorktrees    []string
 	TaskWorktreesErr error
-	// Tenting is the tenting state of the target hub's prime.
-	Tenting    shuttleengine.TentingState
-	TentingErr error
 }
 
 // Admission is a request the judge admitted, with what the runner needs to answer it.
@@ -102,7 +97,6 @@ func Judge(caller string, req Request, facts Facts) (Admission, error) {
 		func() error { return judgeSlug(row, req, facts) },
 		func() error { return judgeRecordsPath(row, req.Payload) },
 		func() error { return judgeConfigRead(row, req.Flags) },
-		func() error { return judgeTenting(row, req, facts) },
 	}
 	for _, check := range checks {
 		if err := check(); err != nil {
@@ -257,19 +251,6 @@ func judgeConfigRead(row Row, flags []FlagValue) error {
 		flagPrint, flagResolved, flagSet, flagUnset, flagPrint, flagResolved, flagSet, flagUnset)
 }
 
-// judgeTenting refuses a write row unless the tenting of the sandbox's prime is on, bar the request that turns it on.
-func judgeTenting(row Row, req Request, facts Facts) error {
-	if !row.Writes || (facts.TentingErr == nil && facts.Tenting == shuttleengine.TentingOn) || isTentingOnRequest(req) {
-		return nil
-	}
-	state := string(facts.Tenting)
-	if facts.TentingErr != nil {
-		state = "unreadable: " + facts.TentingErr.Error()
-	}
-	return fmt.Errorf("sandbox: the row %s writes, and a write reaches %s only while the tenting of its prime is on, which it is not (%s); way forward: turn it on with `lym sandbox %s config %s --%s %s=true --%s %s --%s <reason>`, then re-run",
-		row.ID, req.Target, state, req.Target, shuttleModule(), flagSet, tentingKey, flagLayer, configengine.LayerDefault, flagWhy)
-}
-
 // childArgs builds the child's argv after the lym binary.
 // It is the row's verb path and the request's flags, then `--`, then the positionals the row's verb takes.
 // So no caller text parses as a flag.
@@ -290,7 +271,7 @@ func childArgs(row Row, req Request) []string {
 
 // ReadFacts reads on this machine what Judge needs for req from caller, a strand name.
 // It reads the caller's sandbox list only for a run session, or for an orch on a row an orch sends.
-// It reads the target's worktrees and tenting only once that list permits the target.
+// It reads the target's worktrees only once that list permits the target.
 // It checks that the Bolt record of the hub the machine records under the target reads that shortname.
 // A read that fails is kept as its fact's error, for Judge to refuse with.
 func ReadFacts(caller string, req Request) Facts {
@@ -316,11 +297,10 @@ func ReadFacts(caller string, req Request) Facts {
 	}
 	prime, err := primeOf(facts.HubPath)
 	if err != nil {
-		facts.TaskWorktreesErr, facts.TentingErr = err, err
+		facts.TaskWorktreesErr = err
 		return facts
 	}
 	facts.TaskWorktrees, facts.TaskWorktreesErr = taskWorktrees(prime)
-	facts.Tenting, facts.TentingErr = tentingState(prime)
 	return facts
 }
 
@@ -342,13 +322,4 @@ func taskWorktrees(prime *lymcwd.Location) ([]string, error) {
 		}
 	}
 	return names, nil
-}
-
-// tentingState answers the tenting state the shuttle config of prime resolves to on this machine.
-func tentingState(prime *lymcwd.Location) (shuttleengine.TentingState, error) {
-	cfg, err := shuttleengine.LoadConfig(fabricengine.ConfigDirs(prime), shuttleModule())
-	if err != nil {
-		return "", shuttleengine.TentingUnreadable(err)
-	}
-	return cfg.TentingState(), nil
 }

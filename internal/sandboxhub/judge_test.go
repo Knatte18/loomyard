@@ -15,7 +15,6 @@ import (
 	"github.com/Knatte18/tenter/tenter"
 
 	"github.com/Knatte18/loomyard/internal/sandboxhub"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -43,19 +42,12 @@ func TestJudge(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	tented := sandboxhub.Facts{
+	recorded := sandboxhub.Facts{
 		Sandboxes:     []string{"lyt", "ly"},
 		HubPath:       "/hubs/lyt",
 		TaskWorktrees: []string{"some-task"},
-		Tenting:       shuttleengine.TentingOn,
 	}
-	untented := tented
-	untented.Tenting = shuttleengine.TentingOff
-	notApplicable := tented
-	notApplicable.Tenting = shuttleengine.TentingNotApplicable
-	unreadable := tented
-	unreadable.Tenting, unreadable.TentingErr = "", errors.New("shuttle.yaml does not parse")
-	unrecorded := tented
+	unrecorded := recorded
 	unrecorded.HubPathErr = errors.New("the hub at that path records another shortname")
 
 	deferRequest := sandboxhub.Request{Target: "lyt", Row: "drift defer", Slug: "some-task"}
@@ -69,97 +61,86 @@ func TestJudge(t *testing.T) {
 		wantArgs    []string
 		wantRefusal string
 	}{
-		{name: "DeferFromThePrimeOrchOfTheListingHub", caller: "ly:orch", facts: tented, req: deferRequest,
+		{name: "DeferFromThePrimeOrchOfTheListingHub", caller: "ly:orch", facts: recorded, req: deferRequest,
 			wantArgs: []string{"drift", "defer", "--", "some-task"}},
-		{name: "DeferFromANumberedPrimeOrchOfTheListingHub", caller: "ly:orch-2", facts: tented, req: deferRequest,
+		{name: "DeferFromANumberedPrimeOrchOfTheListingHub", caller: "ly:orch-2", facts: recorded, req: deferRequest,
 			wantArgs: []string{"drift", "defer", "--", "some-task"}},
-		{name: "WriteOfAnotherRowFromThePrimeOrch", caller: "ly:orch", facts: tented,
+		{name: "WriteOfAnotherRowFromThePrimeOrch", caller: "ly:orch", facts: recorded,
 			req:         sandboxhub.Request{Target: "lyt", Row: "board upsert", Payload: `{"slug":"trial"}`},
 			wantRefusal: "which sends drift defer alone"},
-		{name: "DeferFromAPrimeStrandThatIsNoOrch", caller: "ly:planner", facts: tented, req: deferRequest,
+		{name: "DeferFromAPrimeStrandThatIsNoOrch", caller: "ly:planner", facts: recorded, req: deferRequest,
 			wantRefusal: "is no run session of a hub"},
-		{name: "DeferFromThePrimeOrchOnAHubTheListLacks", caller: "ly:orch", facts: tented,
+		{name: "DeferFromThePrimeOrchOnAHubTheListLacks", caller: "ly:orch", facts: recorded,
 			req:         sandboxhub.Request{Target: "other", Row: "drift defer", Slug: "some-task"},
 			wantRefusal: "does not list other"},
-		{name: "ReadOnUntentedSandbox", facts: untented,
+		{name: "BoardRead", facts: recorded,
 			req:      sandboxhub.Request{Target: "lyt", Row: "board list"},
 			wantArgs: []string{"board", "list", "--"}},
-		{name: "WriteOnTentedSandbox", facts: tented,
+		{name: "BoardWrite", facts: recorded,
 			req:      sandboxhub.Request{Target: "lyt", Row: "board upsert", Payload: `{"slug":"trial"}`},
 			wantArgs: []string{"board", "upsert", "--", `{"slug":"trial"}`}},
-		{name: "PayloadOpeningWithDashAfterSeparator", facts: tented,
+		{name: "PayloadOpeningWithDashAfterSeparator", facts: recorded,
 			req:      sandboxhub.Request{Target: "lyt", Row: "board find", Payload: "--record-file=/etc/passwd"},
 			wantArgs: []string{"board", "find", "--", "--record-file=/etc/passwd"}},
-		{name: "LoomResumeSlugOnlySelectsWorktree", facts: tented,
+		{name: "LoomResumeSlugOnlySelectsWorktree", facts: recorded,
 			req:      sandboxhub.Request{Target: "lyt", Row: "loom resume", Slug: "some-task", Flags: []sandboxhub.FlagValue{{Name: "no-wait", Value: "true"}, why}},
 			wantArgs: []string{"loom", "resume", "--no-wait=true", "--why=trial", "--"}},
-		{name: "TenderPauseSlugIsPositional", facts: tented,
+		{name: "TenderPauseSlugIsPositional", facts: recorded,
 			req:      sandboxhub.Request{Target: "lyt", Row: "tender pause", Slug: "some-task", Flags: []sandboxhub.FlagValue{{Name: "grace", Value: "5"}}},
 			wantArgs: []string{"tender", "pause", "--grace=5", "--", "some-task"}},
-		{name: "ConfigRead", facts: untented,
+		{name: "ConfigRead", facts: recorded,
 			req:      config("codex", sandboxhub.FlagValue{Name: "resolved", Value: "true"}),
 			wantArgs: []string{"config", "--resolved=true", "--", "codex"}},
-		{name: "CategoryNoneKeyOnTentedSandbox", facts: tented,
+		{name: "CategoryNoneKey", facts: recorded,
 			req:      config("codex", set("max_subagent_threads=4"), set("max_subagent_threads=8"), layerDefault, why),
 			wantArgs: []string{"config", "--set=max_subagent_threads=4", "--set=max_subagent_threads=8", "--layer=default", "--why=trial", "--", "codex"}},
-		{name: "TentingOnAloneOnUntentedSandbox", facts: untented,
+		{name: "ConfinementKeySetOn", facts: recorded,
 			req:      config("shuttle", set("tenting=true"), layerDefault, why),
 			wantArgs: []string{"config", "--set=tenting=true", "--layer=default", "--why=trial", "--", "shuttle"}},
 
-		{name: "UnknownRow", facts: tented, req: sandboxhub.Request{Target: "lyt", Row: "board destroy"}, wantRefusal: "no row of the table"},
-		{name: "UndeclaredFlag", facts: tented,
+		{name: "UnknownRow", facts: recorded, req: sandboxhub.Request{Target: "lyt", Row: "board destroy"}, wantRefusal: "no row of the table"},
+		{name: "UndeclaredFlag", facts: recorded,
 			req:         sandboxhub.Request{Target: "lyt", Row: "board promote", Payload: `{"slug":"trial"}`, Flags: []sandboxhub.FlagValue{{Name: "account", Value: "a"}}},
 			wantRefusal: "admits no --account"},
-		{name: "FileFlag", facts: tented,
+		{name: "FileFlag", facts: recorded,
 			req:         sandboxhub.Request{Target: "lyt", Row: "board upsert", Payload: `{"slug":"trial"}`, Flags: []sandboxhub.FlagValue{{Name: "body-file", Value: "-"}}},
 			wantRefusal: "names a file"},
-		{name: "FileFlagInPlaceOfThePayload", facts: tented,
+		{name: "FileFlagInPlaceOfThePayload", facts: recorded,
 			req:         sandboxhub.Request{Target: "lyt", Row: "board upsert", Flags: []sandboxhub.FlagValue{{Name: "body-file", Value: "x"}}},
 			wantRefusal: "names a file"},
-		{name: "SlugWithNoWorktree", facts: tented, req: sandboxhub.Request{Target: "lyt", Row: "loom status", Slug: "never-started"},
+		{name: "SlugWithNoWorktree", facts: recorded, req: sandboxhub.Request{Target: "lyt", Row: "loom status", Slug: "never-started"},
 			wantRefusal: "lym sandbox lyt board list"},
-		{name: "SlugWithPathStep", facts: tented, req: sandboxhub.Request{Target: "lyt", Row: "drift status", Slug: "../some-task"},
+		{name: "SlugWithPathStep", facts: recorded, req: sandboxhub.Request{Target: "lyt", Row: "drift status", Slug: "../some-task"},
 			wantRefusal: "no plain name"},
-		{name: "ConfigNamingNoMode", facts: tented, req: config("codex", layerDefault), wantRefusal: "open an editor"},
-		{name: "ConfigWriteToAnotherLayer", facts: tented,
+		{name: "ConfigNamingNoMode", facts: recorded, req: config("codex", layerDefault), wantRefusal: "open an editor"},
+		{name: "ConfigWriteToAnotherLayer", facts: recorded,
 			req:         config("codex", set("max_subagent_threads=4"), sandboxhub.FlagValue{Name: "layer", Value: "local"}),
 			wantRefusal: "goes to the default layer alone"},
-		{name: "RecordsUnderDotLymOutsideItsRoots", facts: tented,
+		{name: "RecordsUnderDotLymOutsideItsRoots", facts: recorded,
 			req:         sandboxhub.Request{Target: "lyt", Row: "records", Slug: "some-task", Payload: ".lym/reed.json"},
 			wantRefusal: "opens with none of"},
-		{name: "ExecutableKey", facts: tented, req: config("codex", set("binary=/bin/sh")), wantRefusal: "codex.binary, of the executable category"},
-		{name: "PathUnderExecutableKey", facts: tented, req: config("gate", set("tiers.tier0.command=sh")), wantRefusal: "of the executable category"},
-		{name: "SourcedFileKey", facts: tented, req: config("reed", set("tmux_conf=/tmp/x.conf")), wantRefusal: "of the sourced-file category"},
-		{name: "GuardKey", facts: tented, req: config("codex", set("writable_roots=[/]")), wantRefusal: "of the guard category"},
-		{name: "MachineKey", facts: tented, req: config("desktop", set("window_command=sh")), wantRefusal: "desktop.window_command, of the machine category"},
-		{name: "CrossPairKey", facts: tented, req: config("landing", set("finalize_fix_max_lines=100000")), wantRefusal: "of the cross-pair category"},
-		{name: "UnsetOfParentOfGuardKey", facts: tented, req: config("loom", unset("code")), wantRefusal: "loom.code.auto_accept under it is of the guard category"},
-		{name: "KeyNoEntryCovers", facts: tented, req: config("codex", set("no_such_key=1")), wantRefusal: "classifies no key codex.no_such_key"},
-		{name: "CodexHome", facts: tented, req: config("codex", set("home=/tmp/elsewhere")), wantRefusal: "no write of codex.home"},
-		{name: "EnvModule", facts: tented, req: config("env", set("vars.X=1")), wantRefusal: "no write of the env module"},
-		{name: "CreelModule", facts: tented, req: config("creel", set("sandbox_hubs=[]")), wantRefusal: "no write of the creel module"},
-		{name: "EnvMarkerSpelledPlainly", facts: tented, req: config("codex", set("max_subagent_threads=${env:GITHUB_TOKEN}")),
+		{name: "ExecutableKey", facts: recorded, req: config("codex", set("binary=/bin/sh")), wantRefusal: "codex.binary, of the executable category"},
+		{name: "PathUnderExecutableKey", facts: recorded, req: config("gate", set("tiers.tier0.command=sh")), wantRefusal: "of the executable category"},
+		{name: "SourcedFileKey", facts: recorded, req: config("reed", set("tmux_conf=/tmp/x.conf")), wantRefusal: "of the sourced-file category"},
+		{name: "GuardKey", facts: recorded, req: config("codex", set("writable_roots=[/]")), wantRefusal: "of the guard category"},
+		{name: "MachineKey", facts: recorded, req: config("desktop", set("window_command=sh")), wantRefusal: "desktop.window_command, of the machine category"},
+		{name: "CrossPairKey", facts: recorded, req: config("landing", set("finalize_fix_max_lines=100000")), wantRefusal: "of the cross-pair category"},
+		{name: "UnsetOfParentOfGuardKey", facts: recorded, req: config("loom", unset("code")), wantRefusal: "loom.code.auto_accept under it is of the guard category"},
+		{name: "KeyNoEntryCovers", facts: recorded, req: config("codex", set("no_such_key=1")), wantRefusal: "classifies no key codex.no_such_key"},
+		{name: "CodexHome", facts: recorded, req: config("codex", set("home=/tmp/elsewhere")), wantRefusal: "no write of codex.home"},
+		{name: "EnvModule", facts: recorded, req: config("env", set("vars.X=1")), wantRefusal: "no write of the env module"},
+		{name: "CreelModule", facts: recorded, req: config("creel", set("sandbox_hubs=[]")), wantRefusal: "no write of the creel module"},
+		{name: "EnvMarkerSpelledPlainly", facts: recorded, req: config("codex", set("max_subagent_threads=${env:GITHUB_TOKEN}")),
 			wantRefusal: "marker"},
-		{name: "EnvMarkerWithEscapedDollarInQuotedListEntry", facts: tented, req: config("codex", set(`skill_roots=["\x24{env:GITHUB_TOKEN}"]`)),
+		{name: "EnvMarkerWithEscapedDollarInQuotedListEntry", facts: recorded, req: config("codex", set(`skill_roots=["\x24{env:GITHUB_TOKEN}"]`)),
 			wantRefusal: "marker"},
-		{name: "TentingSetOff", facts: tented, req: config("shuttle", set("tenting=false"), layerDefault, why), wantRefusal: "most confining value"},
-		{name: "TentingUnset", facts: tented, req: config("shuttle", unset("tenting")), wantRefusal: "most confining value"},
-		{name: "TentingOnWithSecondSetOnUntentedSandbox", facts: untented,
-			req:         config("shuttle", set("tenting=true"), set("poll_interval_ms=500"), layerDefault, why),
-			wantRefusal: "only while the tenting of its prime is on"},
-		{name: "OtherWriteOnUntentedSandbox", facts: untented, req: sandboxhub.Request{Target: "lyt", Row: "tender revive"},
-			wantRefusal: "only while the tenting of its prime is on"},
-		{name: "WriteOnSwitchOnInStateNotApplicable", facts: notApplicable,
-			req:         sandboxhub.Request{Target: "lyt", Row: "board upsert", Payload: `{"slug":"trial"}`},
-			wantRefusal: "(n/a)"},
-		{name: "WriteOnUnreadableTenting", facts: unreadable,
-			req:         sandboxhub.Request{Target: "lyt", Row: "board upsert", Payload: `{"slug":"trial"}`},
-			wantRefusal: "unreadable: shuttle.yaml does not parse"},
-		{name: "TargetTheCallersHubDoesNotList", facts: tented, req: sandboxhub.Request{Target: "other", Row: "board list"},
+		{name: "TentingSetOff", facts: recorded, req: config("shuttle", set("tenting=false"), layerDefault, why), wantRefusal: "most confining value"},
+		{name: "TentingUnset", facts: recorded, req: config("shuttle", unset("tenting")), wantRefusal: "most confining value"},
+		{name: "TargetTheCallersHubDoesNotList", facts: recorded, req: sandboxhub.Request{Target: "other", Row: "board list"},
 			wantRefusal: "does not list other"},
 		{name: "TargetNotRecordedAtItsPath", facts: unrecorded, req: sandboxhub.Request{Target: "lyt", Row: "board list"},
 			wantRefusal: "find the hub lyt on this machine"},
-		{name: "TargetIsTheCallersOwnHub", facts: tented, req: sandboxhub.Request{Target: "ly", Row: "board list"},
+		{name: "TargetIsTheCallersOwnHub", facts: recorded, req: sandboxhub.Request{Target: "ly", Row: "board list"},
 			wantRefusal: "the caller's own hub"},
 	}
 	for _, tt := range tests {

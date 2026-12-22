@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelconfig"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -26,7 +25,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/accountkit"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
-	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
 const (
@@ -40,7 +38,7 @@ const (
 
 // newSandboxHub builds the sandbox hub with one task pair outside lym's temp root.
 // The fitted policy grants no read there, while the broker hub lies inside that root, readable from the tent.
-// Its Bolt checkout records sandboxShortname and its prime's tenting is on.
+// Its Bolt checkout records sandboxShortname.
 // The machine record holds it and the broker hub.
 // The broker hub's creel.sandbox_hubs lists it.
 // The hub lives as long as t, whose first temp directory it must make.
@@ -65,10 +63,6 @@ func (h *brokerHub) newSandboxHub(t *testing.T) *hubforge.Hub {
 	hubforge.AddPair(t, sandbox, sandboxTaskSlug)
 	if err := fabricengine.WriteShortname(sandbox.BoardDir(), sandboxShortname); err != nil {
 		t.Fatalf("WriteShortname(%s) = %v", sandboxShortname, err)
-	}
-	tentingOn := []yamlengine.KV{{Key: "tenting", Value: "true"}}
-	if _, err := configengine.Set(fabricengine.ConfigDirs(sandbox.Location), shuttleengine.ConfigSpec(), configengine.LayerDefault, tentingOn); err != nil {
-		t.Fatalf("Set(sandbox shuttle.tenting) = %v", err)
 	}
 	// The commit leaves the sandbox's Bolt checkout clean, as the board verbs the flow runs there expect.
 	hubforge.SeedBoltConfig(t, sandbox, nil)

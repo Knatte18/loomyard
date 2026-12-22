@@ -1,14 +1,13 @@
 // Package machinecli builds the `lym machine` group with its verbs:
-// `lym machine name`, `start`, `setup`, `release` and `restore-bytes`.
+// `lym machine name`, `start`, `setup` and `release`.
 // With no argument `name` shows this machine's name, where it comes from and the former names the machine file records.
 // The package writes the machine file's names, and boardengine.EnsureIdentity writes its id; both keep the other's keys.
 //
 // The module is not standalone-capable.
 // It resolves no `--target-dir`, repository root or mode-derived state, so internal/cliwire does not serve it.
-// Every verb carries the operator audience, bar the hidden stage of `restore-bytes`.
+// Every verb carries the operator audience.
 // The envelope carries the result of `name` under `machine`.
 // That of `start` goes under `start`, that of `setup` under `setup`, and those of the release verbs under `release`.
-// That of `restore-bytes` goes under `restore_bytes`.
 // A refusal goes through output.ErrFields with a message that names its way forward.
 //
 // # Seams
@@ -79,7 +78,7 @@
 // The install runs only while stdin and stdout are a terminal and the operator answers yes to the commands shown.
 // No flag skips the question, so a call without a terminal, such as an agent's, lists the commands and installs nothing.
 // The hubs are those the records of hubs list as live.
-// Each hub's needs come from the gate and shuttle config of its prime, loaded from the prime's own config dirs.
+// Each hub's needs come from the gate config of its prime, loaded from the prime's own config dirs.
 // The token check runs through githubclient.CheckToken.
 // It may run `gh auth token` and write githubclient's token cache.
 // The accounts are read through shuttleengines.AccountKeeper.
@@ -97,29 +96,6 @@
 // and `trust --clear` removes the pin; both forget the refused release.
 // Both verbs refuse inside a tent before any read, since the pin and key are the machine's trust root.
 // lymnet/lymrelease keeps the key and the pin.
-//
-// # Restore bytes
-//
-// `lym machine restore-bytes --language <row> <dir>` measures what the row's restore command sends from dir.
-// dir is a fresh checkout, and the agent cache starts empty; internal/restorebytes takes the measurement.
-// The row comes from the shipped language table, and a row with no restore command is refused, naming those with one.
-// The verb refuses on a kernel that cannot confine the restore.
-// The agent cache lies in a new directory under lym's temp root, and the events file in a second one.
-// Both go with the process.
-// The restore's temp directory is the first one's session directory.
-// The restore may read none of the token files a tent's start check probes, under HOME or the account's home.
-// Inside a tent the verb withholds none itself, since the outer tent already does.
-// The tent settings of the row place their caches in that agent cache,
-// and the policy is the agent policy the binary ships.
-// The confining stage is the hidden `lym machine restore-bytes-stage`, the same binary started again.
-// Its flags give the proxy's port, the directories the restore may write and the paths it may not read.
-// The restore command follows `--`.
-// It exits with the restore's status.
-// The result carries the bytes sent per host and in all and the number of requests refused.
-// It also carries the session_bytes budget and each budget passed.
-// A failed restore exits non-zero with the same fields.
-// The verb reads no hub.
-// It writes dir and its own temp directories, and moves old token files as resolving the credential directory does.
 //
 // # Show
 //
