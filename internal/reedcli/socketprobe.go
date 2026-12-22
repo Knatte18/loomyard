@@ -22,7 +22,7 @@ func (c *reedCLI) socketProbeCmd() *cobra.Command {
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
 		Long: `tent-socket-probe connects to each --connect socket and binds a socket in each --bind directory,
 removing each socket it binds at once, and prints one line for each that succeeded: "connect <path>" or "bind <dir>".
-lym's check of a tenter start runs it inside the tent before a session, a revival or a worktree's code starts there;
+lym's check of a tenter start runs it inside the tent before a session starts or is revived there;
 it is not a verb to run by hand.
 It fails when a bind fails for a reason other than a closed, read-only or missing directory.`,
 		Args: cobra.NoArgs,

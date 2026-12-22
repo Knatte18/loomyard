@@ -22,7 +22,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -338,28 +337,20 @@ func TestRunBuild(t *testing.T) {
 	}
 }
 
-// TestConfinedShellsGetTheGatesVariables pins that a confined tier command and build step see the gate's variables.
-// The stand-in tenter passes on none of its own environment but PATH.
-func TestConfinedShellsGetTheGatesVariables(t *testing.T) {
+// TestLocalShellsGetTheGatesVariables pins that a tier command and a build step see the gate's variables and their own.
+func TestLocalShellsGetTheGatesVariables(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	if runtime.GOOS == "windows" {
-		t.Skip("tenter runs on Linux alone")
+		t.Skip("the check is a POSIX shell command")
 	}
 
 	dir := t.TempDir()
-	scrubbing := filepath.Join(dir, "tenter")
-	if err := os.WriteFile(scrubbing, []byte("#!/bin/sh\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec env -i PATH=\"$PATH\" \"$@\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	// check exits 0 only when the shell holds the Go flags, the run marker, the slot and the command's own variable.
 	check := `[ -n "$GOFLAGS" ] && [ "$` + enclosingGateEnv + `" = 1 ] && [ "$` + gateslot.InheritEnv + `" = slot ] && [ "$OWN" = own ]`
 	env := []string{"PATH=" + os.Getenv("PATH"), "GOFLAGS=-trimpath", enclosingGateEnv + "=1", gateslot.InheritEnv + "=slot"}
 	own := map[string]string{"OWN": "own"}
-	request := testRequest{
-		root: dir, stderr: io.Discard, timeoutUnit: time.Minute, pipeWaitDelay: defaultPipeWaitDelay,
-		confinement: tenting.Confinement{Tenter: scrubbing},
-	}
+	request := testRequest{root: dir, stderr: io.Discard, timeoutUnit: time.Minute, pipeWaitDelay: defaultPipeWaitDelay}
 
 	run := tierRun{
 		number:      0,
@@ -367,7 +358,7 @@ func TestConfinedShellsGetTheGatesVariables(t *testing.T) {
 		invocations: []invocation{{dir: dir}},
 	}
 	if result := runTier(context.Background(), io.Discard, run, env, request); result.record.ExitCode != 0 {
-		t.Errorf("runTier() inside tenter exit = %d, log %q; want 0", result.record.ExitCode, result.log)
+		t.Errorf("runTier() exit = %d, log %q; want 0", result.record.ExitCode, result.log)
 	}
 
 	e := &execution{
@@ -375,7 +366,7 @@ func TestConfinedShellsGetTheGatesVariables(t *testing.T) {
 		cfg: gateslot.Config{Build: gateslot.BuildStep{Command: check, Env: own, Dir: dir, TimeoutMin: 1}},
 	}
 	if _, ok := e.runBuild(tierRun{number: 0}, env); !ok {
-		t.Errorf("runBuild() inside tenter = not ok, exit %d; want ok", e.buildExit)
+		t.Errorf("runBuild() = not ok, exit %d; want ok", e.buildExit)
 	}
 }
 

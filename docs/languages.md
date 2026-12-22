@@ -105,10 +105,9 @@ The `plan` group, each key absent for a language whose plans have none:
 each name once.
 A value that opens with `~/` is exported as a path under the user's home directory.
 A strand pane exports them ahead of its launch command, under the hub's `env.vars`, so a hub value of the same name wins.
-They reach the commands a session runs, and the children of a gate call that runs unconfined on this machine,
+They reach the commands a session runs, and the children of a gate call on this machine,
 which start from the session's environment.
-A gate shell run inside tenter gets only the names the gate sets itself,
-and a farm run drops an entry the session holds unchanged.
+A farm run drops an entry the session holds unchanged.
 Inside a tented start, a tent setting of the same name takes a session setting's place.
 
 The `typescript` row sets `npm_config_yes=false` and `npm_config_cache=~/.npm/agent-sessions`.

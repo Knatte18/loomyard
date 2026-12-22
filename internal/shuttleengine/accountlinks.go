@@ -83,15 +83,15 @@ func (l GuardedLink) remakeStep() string {
 	return "run `" + l.Remake + "`"
 }
 
-// checkGuardedLinks refuses a start while a link of links does not name its target; stopped names what that stops.
+// checkGuardedLinks refuses a start while a link of links does not name its target.
 // The refusal names each such link, what stands there and the commands that make the links again.
 // A link whose path cannot be read is refused too.
-func checkGuardedLinks(links []GuardedLink, stopped string) error {
+func checkGuardedLinks(links []GuardedLink) error {
 	var wrong, remakes []string
 	for _, link := range links {
 		standing, err := link.standingAt()
 		if err != nil {
-			return fmt.Errorf("shuttle: read the account link %s: %w, so %s; way forward: fix what the error names, then start it again", link.Link, err, stopped)
+			return fmt.Errorf("shuttle: read the account link %s: %w, so %s; way forward: fix what the error names, then start it again", link.Link, err, sessionStartRefused)
 		}
 		if standing == "" {
 			continue
@@ -108,7 +108,7 @@ func checkGuardedLinks(links []GuardedLink, stopped string) error {
 	if len(remakes) > 0 {
 		remake = "run `" + strings.Join(remakes, "` and `") + "` to make the links again"
 	}
-	return fmt.Errorf("shuttle: %s, and a session that loads it runs what a tent could have planted, so %s; way forward: look at what stands there, remove it, then %s", strings.Join(wrong, "; "), stopped, remake)
+	return fmt.Errorf("shuttle: %s, and a session that loads it runs what a tent could have planted, so %s; way forward: look at what stands there, remove it, then %s", strings.Join(wrong, "; "), sessionStartRefused, remake)
 }
 
 // pathsBehindLinks answers paths with each path that is the Link of one of links replaced by that link's Target.

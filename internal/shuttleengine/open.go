@@ -245,7 +245,7 @@ func (r *Runner) Open(spec OpenSpec) (OpenResult, error) {
 	}
 	record := openRecord{StrandGUID: strand.GUID, StrandName: strand.Name, SessionID: launch.SessionID, Tented: launch.Tented, GuardedLinks: launch.GuardedLinks}
 	if err := saveOpenRecord(sessionDir, record); err != nil {
-		logger.Warn("shuttle: the opened session's strand was not recorded, so its revival and code runs take the account a fresh launch takes, and its account links are not put back", "strandGUID", strand.GUID, "dir", sessionDir, "error", err)
+		logger.Warn("shuttle: the opened session's strand was not recorded, so its revival takes the account a fresh launch takes, and its account links are not put back", "strandGUID", strand.GUID, "dir", sessionDir, "error", err)
 	}
 
 	logger.Info("shuttle: opened session", "strandGUID", strand.GUID, "strandName", strand.Name, "role", spec.Role, "sessionID", launch.SessionID, "marker", marker, "engine", engineName, "permissionMode", spec.PermissionMode, "skills", spec.Skills, "creelHooks", launch.CreelHooks)

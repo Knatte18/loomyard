@@ -18,7 +18,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // toolTimeout bounds one formatting program's run, so a hung formatter cannot hold a row.
@@ -88,8 +87,6 @@ type Request struct {
 	Files []string
 	// Languages is the table whose rows' source extensions pick each file's formatter.
 	Languages langtable.Table
-	// Confinement is the tenter each formatting program runs inside; the zero Confinement runs it unconfined.
-	Confinement tenting.Confinement
 }
 
 // Outcome is what one Format call did.
@@ -198,7 +195,7 @@ func formatInProcess(root string, files []string, before map[string][]byte, form
 	return notes
 }
 
-// runTool makes the program runs code answers for group's files from request's root, inside request's tenter.
+// runTool makes the program runs code answers for group's files from request's root.
 // It returns the notes that name a skip or a failure, none when every run was clean or no program was declared.
 func runTool(ctx context.Context, request Request, group *languageFiles, code formatter) []string {
 	language := group.row.Name
@@ -223,7 +220,7 @@ func runTool(ctx context.Context, request Request, group *languageFiles, code fo
 // runProgram runs words, a formatting program and its arguments over files of language.
 // It returns the note that names a failure, empty when the program ran clean.
 func runProgram(ctx context.Context, request Request, language string, words []string) string {
-	code, err := Tool{Root: request.Root, Confinement: request.Confinement, Words: words, Timeout: toolTimeout}.Run(ctx)
+	code, err := Tool{Root: request.Root, Words: words, Timeout: toolTimeout}.Run(ctx)
 	switch {
 	case err != nil:
 		return fmt.Sprintf("%s: %s did not run to an end: %v", language, words[0], err)

@@ -14,7 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
@@ -29,8 +28,6 @@ type Step struct {
 	GateDir string
 	// Languages is the table whose rows pick each file's formatter.
 	Languages langtable.Table
-	// Confine answers the tenter each formatting program runs inside, read at each run; nil runs them unconfined.
-	Confine func() (tenting.Confinement, error)
 }
 
 // Report is what one run of the step did.
@@ -46,7 +43,6 @@ type Report struct {
 
 // Run formats the files that differ between base and HEAD, then commits the rewritten ones.
 // A dirty worktree formats nothing, since a commit would take in edits the step did not make.
-// A Confine error formats nothing and becomes the report's one note.
 // A commit records the tree before it and the tree it made in the formatted-trees record;
 // a failed record write is logged and costs only a re-run of a carried pass.
 // Every note is logged.
@@ -68,16 +64,7 @@ func (s Step) Run(ctx context.Context, base string) (Report, error) {
 	if err != nil {
 		return Report{}, fmt.Errorf("sourceformat: list the files changed since %s: %w", base, err)
 	}
-	var confinement tenting.Confinement
-	if s.Confine != nil {
-		confinement, err = s.Confine()
-		if err != nil {
-			note := fmt.Sprintf("no file was formatted, since the formatters could not be confined: %v", err)
-			logger.Warn("sourceformat: the format step skipped a language", "note", note)
-			return Report{Notes: []string{note}}, nil
-		}
-	}
-	outcome := Format(ctx, Request{Root: s.Root, Files: files, Languages: s.Languages, Confinement: confinement})
+	outcome := Format(ctx, Request{Root: s.Root, Files: files, Languages: s.Languages})
 	for _, note := range outcome.Notes {
 		logger.Warn("sourceformat: the format step skipped a language", "note", note)
 	}

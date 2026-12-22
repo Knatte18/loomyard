@@ -128,7 +128,7 @@ func (e *execution) attemptBuild(run tierRun, env []string, preface []byte) (bui
 	var logBuffer bytes.Buffer
 	logBuffer.Write(preface)
 	buildEnv := slices.Concat(env, renderBuildEnv(step))
-	cmd := gaterun.NewShellChild(buildCtx, step.Command, e.request.confinement, confinedEnv(buildEnv, e.request.hubEnv.Entries(), renderBuildEnv(step)))
+	cmd := gaterun.NewShellChild(buildCtx, step.Command)
 	cmd.Dir = dir
 	cmd.Env = buildEnv
 	cmd.Stdout = io.MultiWriter(e.out, &logBuffer)

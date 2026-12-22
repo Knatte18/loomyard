@@ -13,26 +13,13 @@ import (
 )
 
 // Line returns the line, in sh's dialect, that runs line through a POSIX shell inside c.
-// A non-empty ConfigDir is set for tenter alone, as a command-scoped assignment.
-// The zero Confinement returns line unchanged.
-func (c Confinement) Line(sh shell.Shell, line string) string {
-	return c.LineWithEnv(sh, line, nil)
-}
-
-// LineWithEnv returns the line, in sh's dialect, that runs line through a POSIX shell inside c.
-// The variable each NAME=value entry of env names is set for that shell.
-// tenter passes on only the variables its policy keeps, so they are set inside the confinement, through env.
-// The returned line holds each name alone, so a log of it shows no value:
-// the value is the one the outer shell holds, which the caller sets in that shell's environment.
-// A name the shell cannot expand is left out.
-// So is a name c's TentNames holds: the entries are set after c's Env, so one of them would replace c's value.
-// A Session start also sets InsideEnv inside the confinement.
+// A Session start sets InsideEnv inside the confinement.
 // c's Env is applied there with its values, each removal ahead of every assignment.
 // A non-empty PathPrefix sets PATH there to that directory followed by another PATH.
 // That other PATH is OuterPath, or the outer shell's PATH when OuterPath is empty.
-// A non-empty ConfigDir is set for tenter alone.
+// A non-empty ConfigDir is set for tenter alone, as a command-scoped assignment.
 // The zero Confinement returns line unchanged.
-func (c Confinement) LineWithEnv(sh shell.Shell, line string, env []string) string {
+func (c Confinement) Line(sh shell.Shell, line string) string {
 	if c.Tenter == "" {
 		return line
 	}
@@ -41,7 +28,7 @@ func (c Confinement) LineWithEnv(sh shell.Shell, line string, env []string) stri
 		words = append(words, setFlag, sh.Quote(name+"="+c.Values[name]))
 	}
 	words = append(words, "--")
-	if len(env) > 0 || c.Session || len(c.Env) > 0 || c.PathPrefix != "" {
+	if c.Session || len(c.Env) > 0 || c.PathPrefix != "" {
 		words = append(words, sh.Quote(envProgram))
 		names := slices.Sorted(maps.Keys(c.Env))
 		// env reads its options before its assignments, so every removal comes first.
@@ -64,12 +51,6 @@ func (c Confinement) LineWithEnv(sh shell.Shell, line string, env []string) stri
 			words = append(words, sh.Quote("PATH="+c.PathPrefix)+outerPathTail)
 		default:
 			words = append(words, sh.Quote("PATH="+c.PathPrefix+string(os.PathListSeparator)+c.OuterPath))
-		}
-		for _, entry := range env {
-			// The name is checked before it goes into the line unquoted.
-			if name, _, _ := strings.Cut(entry, "="); shellName.MatchString(name) && !slices.Contains(c.TentNames, name) {
-				words = append(words, name+`="$`+name+`"`)
-			}
 		}
 	}
 	words = append(words, sh.Quote(innerShell), innerFlag, sh.Quote(line))

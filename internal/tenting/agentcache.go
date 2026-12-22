@@ -62,7 +62,7 @@ func CreateAgentCache(boltDir string, home func() (string, error)) error {
 	if err != nil {
 		return err
 	}
-	_, _, err = tentSettings(boltDir, dir, homeDir)
+	_, err = tentSettings(boltDir, dir, homeDir)
 	return err
 }
 
@@ -84,44 +84,42 @@ func createHubAgentCache(boltDir string, home func() (string, error)) (dir, home
 }
 
 // tentSettings answers the variables every tented start of the hub at boltDir sets for the hub's language.
-// It also answers their names in order.
 // cache is the hub's agent cache under the home directory home.
 // A setting placed in the cache has its directory created there.
 // A setting that names a path under the home is left out while that path does not exist.
 // A hub whose gate config is not written has no language, so it answers none.
 // It fails when the gate config does not load or a directory in the cache cannot be created.
 // A link there is an error matching ErrNeedsOperator, and nothing is created beneath it.
-func tentSettings(boltDir, cache, home string) (map[string]string, []string, error) {
+func tentSettings(boltDir, cache, home string) (map[string]string, error) {
 	cfg, err := gateslot.LoadConfig(configengine.Dirs{Board: boltDir})
 	if errors.Is(err, gateslot.ErrConfigAbsent) {
-		return nil, nil, nil
+		return nil, nil
 	}
 	if err != nil {
 		wayForward := ""
 		if !strings.Contains(err.Error(), "way forward:") {
 			wayForward = "; way forward: fix the gate config file the error names from a host shell, then start again"
 		}
-		return nil, nil, fmt.Errorf("tenting: read the tent settings from the gate config of the hub at %s: %w%s", boltDir, err, wayForward)
+		return nil, fmt.Errorf("tenting: read the tent settings from the gate config of the hub at %s: %w%s", boltDir, err, wayForward)
 	}
 	return RowTentSettings(cfg.Language(), lymdirs.AgentCacheRoot(home), cache, home)
 }
 
-// RowTentSettings answers the variables every tented start of a hub of row sets, and their names in order.
+// RowTentSettings answers the variables every tented start of a hub of row sets.
 // cache is the agent cache the settings place their directories in; it lies beneath cacheRoot.
 // A setting placed in the cache has its directory created there, and each missing directory from cacheRoot down.
 // A setting that names a path under the home directory home is left out while that path does not exist.
 // It fails when a directory in the cache cannot be created.
 // A link beneath cacheRoot is an error matching ErrNeedsOperator, and nothing is created beneath it.
-func RowTentSettings(row langtable.Row, cacheRoot, cache, home string) (map[string]string, []string, error) {
+func RowTentSettings(row langtable.Row, cacheRoot, cache, home string) (map[string]string, error) {
 	settings := row.Tent.Settings
 	env := map[string]string{}
-	var names []string
 	for _, name := range slices.Sorted(maps.Keys(settings)) {
 		value := settings[name]
 		if rest, ok := strings.CutPrefix(value, langtable.AgentCachePlaceholder); ok {
 			value = filepath.Join(cache, rest)
 			if err := ensureBeneath(cacheRoot, value); err != nil {
-				return nil, nil, fmt.Errorf("tenting: create the directory of the tent setting %s: %w", name, err)
+				return nil, fmt.Errorf("tenting: create the directory of the tent setting %s: %w", name, err)
 			}
 		} else if below, ok := strings.CutPrefix(value, "~/"); ok {
 			value = filepath.Join(home, below)
@@ -130,9 +128,8 @@ func RowTentSettings(row langtable.Row, cacheRoot, cache, home string) (map[stri
 			}
 		}
 		env[name] = value
-		names = append(names, name)
 	}
-	return env, names, nil
+	return env, nil
 }
 
 // ensureBeneath creates dir, which lies beneath root, and each missing directory between the two.

@@ -19,7 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // worktreeBuild is one run of the hub's build step in a worktree, outside every tier run.
@@ -32,8 +31,6 @@ type worktreeBuild struct {
 	cfg gateslot.Config
 	// hubEnv holds the hub env module's variables, which the build gets.
 	hubEnv envconfig.Config
-	// confinement is the tenter the build runs inside.
-	confinement tenting.Confinement
 	// site labels the build in the log, the slot's holder record and the wait record.
 	site string
 	// gate is the gate key whose priority the slot is taken with, empty for none.
@@ -80,7 +77,7 @@ func (b worktreeBuild) run(ctx context.Context, out io.Writer) worktreeBuildEnd 
 	buildCtx, cancel := withTimeoutMin(ctx, end.timeout, elapsedSinceNow(), time.After)
 	defer cancel()
 	buildEnv := gateslot.HolderEnv(slices.Concat(gateEnv(os.Environ(), b.hubEnv), renderBuildEnv(step)), lease, tier0Parallel)
-	cmd := gaterun.NewShellChild(buildCtx, step.Command, b.confinement, confinedEnv(buildEnv, b.hubEnv.Entries(), renderBuildEnv(step)))
+	cmd := gaterun.NewShellChild(buildCtx, step.Command)
 	cmd.Dir = end.dir
 	cmd.Env = buildEnv
 	cmd.Stdout = out
@@ -136,12 +133,8 @@ func BuildWorktree(ctx context.Context, location *lymcwd.Location, cfg gateslot.
 	if err != nil {
 		return fmt.Errorf("read the env config: %w", err)
 	}
-	confinement, err := codeRunConfinement(location, true, root)
-	if err != nil {
-		return err
-	}
 	end := worktreeBuild{
-		location: location, root: root, cfg: cfg.WithDefaultDir(location.AnchorRel), hubEnv: hubEnv, confinement: confinement,
+		location: location, root: root, cfg: cfg.WithDefaultDir(location.AnchorRel), hubEnv: hubEnv,
 		site: site, timeoutUnit: time.Minute, pipeWaitDelay: defaultPipeWaitDelay,
 	}.run(ctx, out)
 	buildKeyName := keyName(buildKey)

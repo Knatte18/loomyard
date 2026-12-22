@@ -17,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/proc"
-	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
@@ -51,10 +50,6 @@ type Runner struct {
 	// Tied, when set, makes a line run tied to the calling process.
 	// It is called with the line's process tree once the line runs, so a caller can record the tree.
 	Tied func(proc.TreeRecord)
-	// Confine, when set, returns the tenter a line other than a gate call runs inside.
-	// It is called once per such line, before the line takes a slot, and its error fails the line unrun.
-	// Nil runs every line outside tenter.
-	Confine func() (tenting.Confinement, error)
 }
 
 // RunLine runs one `**Verify:**` line through verifyrun in the worktree, writing its output to out.
@@ -81,13 +76,9 @@ func (r Runner) runLine(ctx context.Context, line, site string, out io.Writer) s
 	}
 	// Any other line runs the worktree's code, which reaches the real git.
 	env = tenting.StripGitShimEnv(env)
-	confinement, err := r.confinement()
-	if err != nil {
-		return fmt.Sprintf("failed to start: %v", err)
-	}
 	if r.Slots == nil {
 		r.phase(false)
-		return r.execute(ctx, confinement.Line(shell.Posix(), line), env, out, r.timeout())
+		return r.execute(ctx, line, env, out, r.timeout())
 	}
 	r.phase(true)
 	lease, err := r.acquire(ctx, site)
@@ -105,15 +96,7 @@ func (r Runner) runLine(ctx context.Context, line, site string, out io.Writer) s
 	}
 	r.phase(false)
 	env = gateslot.HolderEnv(env, lease, limits.Tier0Parallel)
-	return r.execute(ctx, confinement.LineWithEnv(shell.Posix(), line, gateslot.HolderVars(env)), env, out, r.timeout())
-}
-
-// confinement returns the tenter Confine returns, and the zero Confinement when Confine is nil.
-func (r Runner) confinement() (tenting.Confinement, error) {
-	if r.Confine == nil {
-		return tenting.Confinement{}, nil
-	}
-	return r.Confine()
+	return r.execute(ctx, line, env, out, r.timeout())
 }
 
 func (r Runner) phase(slotWait bool) {

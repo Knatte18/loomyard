@@ -179,7 +179,7 @@ A Codex session asks for no approval either, and its writes are bounded only whe
 `lym` belongs on a machine you will hand to its agents.
 
 One confinement is under construction.
-The `shuttle.tenting` setting runs each agent session, and the code `lym` runs in a worktree, inside tenter,
+The `shuttle.tenting` setting runs each agent session inside tenter,
 under a policy you install in the hub and approve with `lym tenter approve`.
 It is off by default, is for Linux, and is applied by tenter, a module of its own that lym is built with.
 

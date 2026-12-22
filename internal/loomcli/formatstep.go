@@ -12,7 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gatecli"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/sourceformat"
@@ -24,7 +23,7 @@ const importBuildSite = "unused imports build"
 
 // formatStepOf returns the format step over the files the task branch changed since base.
 // The step answers one note per thing it left undone, such as a language or file left unformatted.
-// It works with every row of the shipped table, and its programs run inside the tenter the worktree's code runs inside.
+// It works with every row of the shipped table.
 // It records the trees it makes in the gate directory the worktree's green record lives in.
 // A gate's pass therefore carries over to them.
 // It removes unused imports only while the hub's `gate.unused_imports.remove` is true,
@@ -35,7 +34,6 @@ func formatStepOf(location *lymcwd.Location) func(ctx context.Context, base stri
 		Root:      location.WorktreePath(),
 		GateDir:   gateDir,
 		Languages: langtable.Shipped(),
-		Confine:   hubgeom.CodeRunConfiner(location),
 	}
 	format := func(ctx context.Context, base string) ([]string, error) {
 		report, err := formatting.Run(ctx, base)
@@ -46,7 +44,6 @@ func formatStepOf(location *lymcwd.Location) func(ctx context.Context, base stri
 			Root:      location.WorktreePath(),
 			GateDir:   gateDir,
 			Languages: langtable.Shipped(),
-			Confine:   hubgeom.CodeRunConfiner(location),
 			Leave:     cfg.UnusedImports.Leaves,
 		}
 		if cfg.Build.Command != "" {

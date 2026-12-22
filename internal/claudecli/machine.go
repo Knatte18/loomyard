@@ -25,7 +25,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -331,7 +330,6 @@ func stdinIsTerminal(in io.Reader) bool {
 // its confined config directory and real login file fill the policy's account placeholders,
 // and its own variables, which point Claude at the confined directory, win over the launch's.
 // The launch is marked as a session, so a lym verb it runs knows it runs inside the tent.
-// lym waits on the session, so its temp directory lasts as long as this process's own run directory.
 // With the switch on and no tenter to run, it prints a warning to stderr.
 // It then returns launch unchanged, so the session starts without tenter.
 // A switch that cannot be read is an error naming the way forward, and no session starts, since the switch may be on.
@@ -370,11 +368,7 @@ func operatorLaunchInTenter(launch shuttleengine.OperatorLaunch, location *lymcw
 		account, err = launch.Tent()
 		return tenting.Account{ConfigDir: account.Dir, LoginFile: account.LoginFile}, err
 	}
-	sessionOwner, err := lymtemp.Dir()
-	if err != nil {
-		return shuttleengine.OperatorLaunch{}, fmt.Errorf("%s is on but this process's run directory, whose life bounds the session's temp directory, cannot be created, so the session does not start: %w; way forward: fix what it names", switchName, err)
-	}
-	confinement, err := shuttleengine.AgentConfinement(tenterPath, cfg.BoltDir, location.WorktreePath(), cfg.RecordsDir, sessionOwner, placeholders, nil)
+	confinement, err := shuttleengine.AgentConfinement(tenterPath, cfg.BoltDir, location.WorktreePath(), cfg.RecordsDir, placeholders, nil)
 	if err != nil {
 		return shuttleengine.OperatorLaunch{}, fmt.Errorf("%s is on but the policy the session starts under cannot be resolved, so the session does not start: %w; way forward: fix what it names, or turn %s off", switchName, err, switchName)
 	}

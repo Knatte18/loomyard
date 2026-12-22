@@ -211,7 +211,7 @@
 // The run's parent is told each language or file the step left unformatted.
 // `internal/sourceformat` formats the files the task branch changed since its merge base.
 // Every row of the shipped table takes part.
-// It runs inside the tenter the worktree's code runs inside, then commits the rewrite.
+// The step commits the rewrite.
 // While `gate.unused_imports.remove` is true, `internal/unusedimports` first removes those files' unused imports.
 // It commits the removal once the hub's build step passes without them, and else puts the files back and notes it.
 //

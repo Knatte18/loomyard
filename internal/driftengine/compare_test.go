@@ -6,7 +6,6 @@ package driftengine
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,7 +13,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -98,34 +96,10 @@ func TestRunCompare(t *testing.T) {
 			},
 		},
 		{
-			name:    "a tenter that cannot start the command refuses it unrun",
-			command: "touch ran",
-			setup: func(_ *testing.T, req *CompareRequest) {
-				req.Confine = func() (tenting.Confinement, error) {
-					return tenting.Confinement{}, errors.New("no lym binary runs tenter")
-				}
-			},
-			check: func(t *testing.T, req CompareRequest, _ CompareResult, err error) {
-				var refusal *stepRefusal
-				if want := "drift: the drift compare command cannot start: no lym binary runs tenter"; !errors.As(err, &refusal) || err.Error() != want {
-					t.Errorf("RunCompare() error = %v; want the refusal %q", err, want)
-				}
-				if _, statErr := os.Stat(filepath.Join(req.AnchorDir, "ran")); !errors.Is(statErr, os.ErrNotExist) {
-					t.Errorf("the command ran (stat ran: %v); want it not run", statErr)
-				}
-			},
-		},
-		{
-			name:    "the step's env and the slot variable reach the command inside tenter",
+			name:    "the step's env and the slot variable reach the command",
 			command: `test "$DRIFT_PROBE" = set && test -n "$` + gateslot.InheritEnv + `"`,
-			setup: func(t *testing.T, req *CompareRequest) {
-				// As tenter does under a policy that keeps PATH alone, this stub passes the program no other variable.
-				scrubbing := filepath.Join(t.TempDir(), "tenter")
-				if err := os.WriteFile(scrubbing, []byte("#!/bin/sh\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec env -i PATH=\"$PATH\" \"$@\"\n"), 0o755); err != nil {
-					t.Fatal(err)
-				}
+			setup: func(_ *testing.T, req *CompareRequest) {
 				req.Step.Env = map[string]string{"DRIFT_PROBE": "set"}
-				req.Confine = func() (tenting.Confinement, error) { return tenting.Confinement{Tenter: scrubbing}, nil }
 			},
 			check: func(t *testing.T, _ CompareRequest, got CompareResult, err error) {
 				passed(t, got, err)

@@ -83,10 +83,9 @@ func (c tentCredentials) paths() []string {
 }
 
 // refusal answers the error that refuses a start whose tent under confinement can read each path of readable.
-// stopped names what the refusal stops.
 // A token file at the old place has an older lym on the machine to blame, and the rest a grant of the policy.
 // A token file at the old place that is a link stays there, since lym moves no link, until it is replaced by the file.
-func (c tentCredentials) refusal(confinement tenting.Confinement, readable []string, stopped string) error {
+func (c tentCredentials) refusal(confinement tenting.Confinement, readable []string) error {
 	var oldPlace, linked, granted []string
 	for _, path := range readable {
 		if !slices.Contains(c.oldPlace, path) {
@@ -107,5 +106,5 @@ func (c tentCredentials) refusal(confinement tenting.Confinement, readable []str
 	if len(granted) > 0 {
 		ways = append(ways, fmt.Sprintf("for %s, grant no path that covers it in %s, then approve the policy with %s from your own terminal, outside %s", strings.Join(granted, ", "), confinement.GrantsFile(), confinement.ApproveLine(), tenting.Program))
 	}
-	return fmt.Errorf("shuttle: the %s policy lets the tent read %s, where lym or gh keeps GitHub or Slack tokens, so %s; way forward: %s", tenting.Program, strings.Join(readable, ", "), stopped, strings.Join(ways, "; "))
+	return fmt.Errorf("shuttle: the %s policy lets the tent read %s, where lym or gh keeps GitHub or Slack tokens, so %s; way forward: %s", tenting.Program, strings.Join(readable, ", "), sessionStartRefused, strings.Join(ways, "; "))
 }

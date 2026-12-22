@@ -34,7 +34,6 @@ const ShedDirName = "shed"
 const BoltDirName = "_bolt"
 
 // TenterConfigDirName is the directory in the hub's Bolt checkout that holds the policy every agent's tenter reads.
-// The tenter lym's own programs run a worktree's code inside reads it too.
 // The operator writes it from outside tenter; lym and its agents only read it.
 const TenterConfigDirName = "_tenter"
 

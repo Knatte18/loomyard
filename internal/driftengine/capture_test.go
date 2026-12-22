@@ -20,7 +20,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/proc"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -346,26 +345,6 @@ func TestRunCapture(t *testing.T) {
 					t.Errorf("RunCapture() record = %+v; want none for a refused command", rec)
 				}
 				requireNoRecord(t, f.req.Paths)
-				requireUntouchedBaseline(t, f.req.Paths)
-			},
-		},
-		{
-			name:    "a tenter that cannot start the command records the refusal and leaves the baseline untouched",
-			command: "echo x > {baseline_dir}/p.json",
-			setup: func(t *testing.T, f *captureFixture) {
-				writeTree(t, f.req.Paths.BaselineDir, map[string]string{"old.json": "old"})
-				f.req.Confine = func() (tenting.Confinement, error) {
-					return tenting.Confinement{}, errors.New("no lym binary runs tenter")
-				}
-			},
-			check: func(t *testing.T, f *captureFixture, _ CaptureRecord, _ CurrentCapture, err error) {
-				var cannotStart *stepRefusal
-				if want := "drift: the drift capture command cannot start: no lym binary runs tenter"; !errors.As(err, &cannotStart) || err.Error() != want {
-					t.Errorf("RunCapture() error = %v; want the refusal %q", err, want)
-				}
-				if rec, found, _ := ReadCapture(f.req.Paths); !found || rec.State != CaptureFailed || rec.Pid != os.Getpid() || err == nil || rec.Reason != err.Error() {
-					t.Errorf("ReadCapture() = %+v, %v; want a failed record of this process holding the refusal", rec, found)
-				}
 				requireUntouchedBaseline(t, f.req.Paths)
 			},
 		},

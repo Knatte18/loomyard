@@ -20,7 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/sourceformat"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
@@ -41,8 +40,6 @@ type Step struct {
 	GateDir string
 	// Languages is the table whose rows pick each file's import remover.
 	Languages langtable.Table
-	// Confine answers the tenter each import remover runs inside, read at each run; nil runs them unconfined.
-	Confine func() (tenting.Confinement, error)
 	// Leave reports whether the step leaves a file, by worktree-relative slash path, as it is; nil leaves none.
 	Leave func(file string) bool
 	// Build builds the worktree as it stands, uncommitted edits included, and writes the build's output to out.
@@ -91,15 +88,9 @@ func (s Step) Run(ctx context.Context, base string) (notes []string, err error) 
 	if s.Build == nil {
 		return []string{fmt.Sprintf("no unused import was removed, since the hub declares no %s to check the removal with", gateslot.BuildKeyName())}, nil
 	}
-	var confinement tenting.Confinement
-	if s.Confine != nil {
-		if confinement, err = s.Confine(); err != nil {
-			return []string{fmt.Sprintf("no unused import was removed, since the import removers could not be confined: %v", err)}, nil
-		}
-	}
 
 	for _, group := range groups {
-		notes = append(notes, s.remove(ctx, group, confinement)...)
+		notes = append(notes, s.remove(ctx, group)...)
 	}
 	removed, err := s.rewritten(groups)
 	if err != nil {
@@ -151,14 +142,14 @@ func (s Step) languageGroups(changed []string) []*languageFiles {
 
 // remove makes the program runs that remove the unused imports of group's files.
 // It returns a note per skip and per run that failed; what a failed run removed stands, for the build to judge.
-func (s Step) remove(ctx context.Context, group *languageFiles, confinement tenting.Confinement) []string {
+func (s Step) remove(ctx context.Context, group *languageFiles) []string {
 	runs, skips := removers[group.row.Plan.ImportRemover].removals(s.Root, group.files)
 	var notes []string
 	for _, skip := range skips {
 		notes = append(notes, fmt.Sprintf("%s: %s, so unused imports were left", group.row.Name, skip))
 	}
 	for _, run := range runs {
-		code, err := sourceformat.Tool{Root: s.Root, Confinement: confinement, Words: run.words, Env: run.env, Timeout: removalTimeout}.Run(ctx)
+		code, err := sourceformat.Tool{Root: s.Root, Words: run.words, Env: run.env, Timeout: removalTimeout}.Run(ctx)
 		switch {
 		case err != nil:
 			notes = append(notes, fmt.Sprintf("%s: %s did not run to an end: %v", group.row.Name, run.about, err))

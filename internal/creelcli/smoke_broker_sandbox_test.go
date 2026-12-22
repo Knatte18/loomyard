@@ -102,7 +102,7 @@ func (h *brokerHub) confined(t *testing.T, pane, line string) (int, string) {
 		return tenting.Account{ConfigDir: accountDir, LoginFile: filepath.Join(home, accountkit.AccountDirName, accountkit.CredentialsFileName)}, nil
 	}
 	confinement, err := shuttleengine.AgentConfinement(h.lym, fabriclayout.BoltDir(h.hub.Path),
-		h.hub.PairCodeWorktree(brokerPairSlug), h.hub.PairRecordsSibling(brokerPairSlug), t.TempDir(), account, nil)
+		h.hub.PairCodeWorktree(brokerPairSlug), h.hub.PairRecordsSibling(brokerPairSlug), account, nil)
 	if err != nil {
 		t.Fatalf("AgentConfinement() = %v", err)
 	}

@@ -864,8 +864,8 @@ func runCommandStep(ctx context.Context, run tierRun, step commandStep, inv invo
 	discoveredBefore := counter.Counts().discovered
 
 	outcome := gaterun.RunCommand(ctx, gaterun.Command{
-		Tier: tierName(run.number), Line: command, Dir: dir, Env: step.env, Output: counter, Confinement: request.confinement,
-		Inside: confinedEnv(step.env, request.hubEnv.Entries(), renderTierEnv(step.tier)), MemoryLimit: run.tier.MemoryLimit(), MemoryMB: run.tier.MemoryMB,
+		Tier: tierName(run.number), Line: command, Dir: dir, Env: step.env, Output: counter,
+		MemoryLimit: run.tier.MemoryLimit(), MemoryMB: run.tier.MemoryMB,
 		SessionCapKey: configengine.KeyName(reedengine.ConfigSpec().Name, reedengine.PaneMemoryMaxKey),
 	}, guards)
 	stops = outcome.Stops

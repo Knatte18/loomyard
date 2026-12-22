@@ -121,9 +121,6 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	request.memoryQuit = cfg.MemoryQuit()
 	request.goNotices = cfg.GoExtras()
 	request.hubEnv = hubEnv
-	if refusal := request.resolveConfinement("gate test", location, inHub, root); refusal != "" {
-		return output.Err(out, refusal)
-	}
 	// The children's environment holds no git shim, so a comparison that did would read PATH as the call's own change.
 	request.sessionEnv = tenting.StripGitShimEnv(os.Environ())
 	request.tierTestsUnread = !scopeKindOf(cfg).readsTierTests

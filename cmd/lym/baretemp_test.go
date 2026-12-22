@@ -24,13 +24,7 @@ import (
 // An entry admits one creation call in one file,
 // and its reason names the obstacle to creating it through lymtemp.
 // An admitted site removes what it creates on normal exit, unless its reason says what else does.
-var allowedBareTemp = []scankit.Entry{
-	{
-		Key: "internal/tenting/tenting.go:os.CreateTemp",
-		Why: "the stand-in login file of a start made inside a tent: the agent policy grants lym's temp root, " +
-			"and tenter refuses a login file a grant reaches. The file goes with the session's private /tmp",
-	},
-}
+var allowedBareTemp = []scankit.Entry{}
 
 // lymtempDir is the temp package's own directory, whose files create the run directories and so call the bare forms.
 const lymtempDir = "internal/lymtemp/"

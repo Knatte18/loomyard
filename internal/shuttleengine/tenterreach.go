@@ -147,7 +147,7 @@ func tentGuards(cfg Config, worktreeRoot, tenterPath string, extra []string, sea
 	return guard, nil
 }
 
-// outsideTentGuards answers tentGuards' guard for a revival or a code run in the worktree at worktreeRoot under cfg.
+// outsideTentGuards answers tentGuards' guard for a revival in the worktree at worktreeRoot under cfg.
 // tenterPath is the lym binary that runs tenter.
 // Inside a tent it answers the empty guard: the start reaches no more than the outer tent, whose start passed its check.
 func outsideTentGuards(cfg Config, worktreeRoot, tenterPath string, seams tenterSeams) (tentGuard, error) {

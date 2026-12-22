@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
@@ -24,8 +23,6 @@ const toolOutputTailBytes = 2048
 type Tool struct {
 	// Root is the worktree's absolute root, which the program runs from.
 	Root string
-	// Confinement is the tenter the program runs inside; the zero Confinement runs it unconfined.
-	Confinement tenting.Confinement
 	// Words are the program and its arguments, each passed on as one literal argument.
 	Words []string
 	// Env are NAME=value entries added to this process's environment for the program.
@@ -47,13 +44,12 @@ func (t Tool) Run(ctx context.Context) (int, error) {
 		quoted = append(quoted, q)
 	}
 	env := slices.Concat(tenting.StripGitShimEnv(os.Environ()), t.Env)
-	line := t.Confinement.LineWithEnv(shell.Posix(), strings.Join(quoted, " "), t.Env)
 	ctx, cancel := context.WithTimeout(ctx, t.Timeout)
 	defer cancel()
 	program := t.Words[0]
 	var out bytes.Buffer
 	logger.Info("sourceformat: running a program over source files", "program", program, "words", len(t.Words))
-	code, err := verifyrun.Run(ctx, line, t.Root, env, &out)
+	code, err := verifyrun.Run(ctx, strings.Join(quoted, " "), t.Root, env, &out)
 	logger.Info("sourceformat: the program ended", "program", program, "exitCode", code)
 	if err == nil && code != 0 {
 		logger.Warn("sourceformat: a program over source files failed", "program", program, "output", outputTail(out.Bytes()))

@@ -64,9 +64,6 @@
 // `agent_cache`, the hub's agent cache;
 // and `login_file`, that account's real login file, which the policy's trusted route reads and no grant reaches.
 // The policy's private `/tmp` and home give a session its temporary files.
-// Code started from inside a tent runs in a nested start, which tenter gives a directory of its own under that `/tmp`.
-// Such code takes an empty directory under the temp root in place of the account's config directory.
-// That directory lasts as long as the starting process's own run directory.
 // Each directory under the temp root is created when absent.
 // So are Bolt's `.lym/config/`, the gate's prebuilt binaries and the farm listener's directory.
 // A policy names those read-only, and tenter refuses a start without them.
@@ -85,7 +82,6 @@
 // While that policy is missing or not approved, a launch, revival or restart into tenter in the hub is refused.
 // A worktree root that holds no git checkout has no host git, so a start from it is not refused for the policy.
 // The refusal names that policy's directory and how the operator installs and approves it; lym does neither itself.
-// A code run starts no session and does not need it.
 // The check start also probes, from inside tenter, the paths lym runs or trusts outside every tent.
 // They are the files of the engine's account, such as a Claude account's plugin tree and settings;
 // Bolt's `_lym/config/` and `.lym/config/`; lym's install directory, which the daemons execute again;
@@ -130,7 +126,7 @@
 // It connects too to each socket listed there and to reed's server socket,
 // and it binds a socket in each guarded socket and state directory.
 // A start that reaches any of them is refused, naming it and the grants file to narrow.
-// A revival and a code run resolved outside a tent are checked and refused the same way;
+// A revival resolved outside a tent is checked and refused the same way;
 // one resolved inside a tent makes no such check, since it reaches no more than the outer tent.
 // A start tenter lets go on without some layers is logged at Warn and noticed through the runner's notifier.
 // A launch under a policy that holds a `git_check` section asks reed for a pane that runs in a scope of its own.
@@ -142,7 +138,7 @@
 // Tenting has four states, which Config.TentingState answers: on, shim, off and n/a.
 // State n/a is a kernel that cannot enforce tenter's file grants, one without Landlock at the ABI tenter needs,
 // or a host tenter does not run on.
-// There every session, revival and code run starts unconfined whatever the switch says.
+// There every session and revival starts unconfined whatever the switch says.
 // No check start, guard, prime refusal or warning applies, and a change of the switch restarts no session.
 // The switch is read again at each launch, and the run record keeps whether the session's launch ran inside tenter.
 // A waiting run compares that with the switch at most once per half minute.
@@ -208,10 +204,9 @@
 // An engine's TentAccountReader reads that account, and makes its confined directory ready for the start.
 // A launch runs on the account its own launch record names.
 // A revival runs on the account of the shuttle run its strand's guid finds.
-// A code run runs on the account of the run of the strand that its session's name finds in reed's state.
-// With no run, a revival or code run of an opened session runs on the account that session launched on.
+// With no run, a revival of an opened session runs on the account that session launched on.
 // An open records its strand's guid beside the session's launch files, which is how it is found.
-// A strand or code run shuttle neither ran nor opened runs on the account a fresh launch takes now.
+// A strand shuttle neither ran nor opened runs on the account a fresh launch takes now.
 // A start that needs the account and names none, or names one the machine does not register, refuses.
 // The program inside tenter gets the variables the engine gives every start there, and the account's own.
 // It gets the tent settings of the hub's language, which place build and package caches in the hub's agent cache.
@@ -222,7 +217,6 @@
 // So the `git` that the program and those its shells start find is the shim.
 // The rest of a launch's PATH is lym's own, with every link resolved and missing entries dropped;
 // a revival keeps the pane's.
-// Code lym runs gets lym's PATH resolved the same way with every shim directory removed, and no such variable.
 //
 // The switch's third value, shim, starts a session outside tenter with that same shim directory first on its PATH.
 // The session gets the shim, worktree and code store variables a tented session gets, through `tenting.ShimLine`,
@@ -231,26 +225,7 @@
 // A start at shim checks the hub's host git policy as a tented start does, since the broker's git runs under it.
 // A session of the prime's checkout gets no shim, since the broker runs no git there.
 // Neither does a run whose Spec keeps it outside tenter.
-// Code lym runs, and every rule that asks whether tenting is on, take shim as off.
-//
-// CodeRunConfinement answers the tenter that lym's own programs run a worktree's code inside, under the same switch.
-// That code is an LLM's even when a program outside every tent starts it.
-// The code reads the same `_tenter/` policy with the same placeholder values, after a check start from the worktree root.
-// A session can start code inside its own tent, and that code runs in a nested start.
-// The nested start reads and writes nothing of the session account's config directory.
-// An empty directory fills `account_dir` there and an empty file `login_file`,
-// and the code gets none of the account's variables.
-// It still reaches the provider through the outer start's proxy, whose trusted route spends the account.
-// The account's confined directory is then read by name alone, since no grant there reaches the real login.
-// With the switch on and no lym binary to run tenter, or a check start tenter refuses, it is an error.
-// The error names the way forward, and the caller runs nothing: such code never falls back to running outside tenter.
-// Without tenter's namespaces layer, tenter starts the program in a process group of its own,
-// so a timeout or cancel that kills the caller's shell leaves that group running.
-// tenter passes on only the variables its policy keeps.
-// The variables lym sets for the code it runs are set again inside tenter.
-// The tent settings are set there too, and their values win over the caller's variables of the same name.
-// That holds for a card's line, a drift step, a rename check, a gate's tier command and a build step.
-// Any other variable the code needs, one a gate call inherited included, is one the policy keeps.
+// Every rule that asks whether tenting is on takes shim as off.
 //
 // # Structure
 //

@@ -16,8 +16,8 @@ code lym runs gets a PATH without it.
   Its one script `git` runs that binary's hidden `gitshim` verb.
   lym writes the script by rename before each tented start, and leaves an equal one in place.
 - The agent policy grants the directory `[read, exec]` through its `git_shim_dir` placeholder, and no grant writes it.
-- Gate tiers, `lym gate test` and `lym gate card-verify` children, verify lines and every other code-run confinement
-  run with each shim directory taken off PATH.
+- Gate tiers, `lym gate test` and `lym gate card-verify` children, verify lines and every other run of a worktree's code
+  have each shim directory taken off PATH.
   A verify or card line that is one `lym gate test --wait` call keeps the session's environment,
   and that call takes the shim off what it runs.
 - The shim is a convenience, never the boundary:
@@ -133,7 +133,7 @@ and `TestAgentPolicy_ATaskSessionInAHub` in `internal/tenting/agentpolicy_hub_li
 
 ## The start check
 
-Rule: A tented launch, revival or code run is refused while its tent can write the `objects`, `refs` or `logs`
+Rule: A tented launch or revival is refused while its tent can write the `objects`, `refs` or `logs`
 of the code store or, in a hub, of the records store, the git shim root or the root of the host git policies;
 the refusal names the shipped agent policy's copy over the start's grants file and `lym tenter approve` as the way forward.
 A tented launch or revival in the prime is refused whatever the probes find, and however tenter's check start fails,
@@ -148,7 +148,6 @@ The prime gets no shim and no such check.
 
 - In tenting state n/a, on a kernel that cannot enforce tenter's file grants, no start makes a check start,
   so none of these refusals applies.
-- A code run starts no session, so it is refused neither in the prime nor for the host git policy.
 - A worktree root that holds no git checkout has no host git, so a start from it is not refused for the host git policy.
 
 Held by `TestTentReach` in `internal/shuttleengine/tenterreach_test.go`,

@@ -132,7 +132,7 @@ Held by the tmux-tier test below, which drives `lym reed attach` from a tented p
 
 ## The tent check
 
-Rule: A tent that can reach a tmux socket, reed's socket, or write the broker's guard directories is refused at each launch, revival and code-run confinement.
+Rule: A tent that can reach a tmux socket, reed's socket, or write the broker's guard directories is refused at each launch and revival.
 
 - The guard directories are creel's hub socket directory, reed's strand identity records and the broker's run directories.
 - The same check refuses a tent that can write the code store, as `PATTERN-tent-git-writes`'s start check states.

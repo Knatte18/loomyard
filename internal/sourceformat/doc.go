@@ -24,7 +24,7 @@
 // A file of any language under a `testdata` directory is a fixture a test reads, so it is never rewritten.
 // A missing program skips the files it would format, and the outcome names the skip.
 // A program that fails leaves its files as it left them and adds a note; formatting never fails its caller.
-// Each program runs from the worktree root inside the tenter the caller names, bounded by a timeout.
+// Each program runs from the worktree root, bounded by a timeout.
 //
 // # The format step
 //

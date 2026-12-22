@@ -21,7 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestTentReach pins that a launch, a replayed line and a code run outside every tent pass a socket check.
+// TestTentReach pins that a launch and a replayed line outside every tent pass a socket check.
 // Under a policy granting the user's tmux socket directory, or one socket file in it, the start is refused naming it.
 // So is a start under a write grant over the strand identity or broker run directory.
 // So is one that can write either store's refs, the git shim root or the host git policies' root.
@@ -31,7 +31,7 @@ import (
 // and its run is recorded untented.
 // In tenting state n/a, on a kernel that cannot enforce tenter's grants, every start goes on outside tenter:
 // no check start or socket check runs, and neither the prime nor a grant refuses it.
-// The same starts without such a grant go on, and a code run resolved inside a tent makes no socket check.
+// The same starts without such a grant go on, and a replay resolved inside a tent makes no socket check.
 func TestTentReach(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -39,7 +39,6 @@ func TestTentReach(t *testing.T) {
 		tenter  = "/opt/bin/lym"
 		launch  = "launch"
 		revival = "revival"
-		codeRun = "code run"
 		// The checkouts a start's worktree holds; none holds no git data.
 		linked = "linked"
 		prime  = "prime"
@@ -93,8 +92,8 @@ func TestTentReach(t *testing.T) {
 	}{
 		{name: "ALaunchThatCanWriteTheCodeStoresRefsIsRefused", start: launch, checkout: linked, grants: codeStoreRefs, wantRefused: codeStoreRefs, wantTexts: outdatedPolicy},
 		{name: "AReplayThatCanWriteTheGitShimRootIsRefused", start: revival, grants: shimRoot, wantRefused: shimRoot, wantTexts: outdatedPolicy},
-		{name: "ACodeRunThatCanWriteTheHostGitPoliciesIsRefused", start: codeRun, grants: hostGitRoot, wantRefused: hostGitRoot, wantTexts: outdatedPolicy},
-		{name: "ACodeRunThatCanWriteTheRecordsStoresRefsIsRefused", start: codeRun, checkout: linkedBolt, grants: recordsStoreRefs, wantRefused: recordsStoreRefs, wantTexts: outdatedHubPolicy},
+		{name: "AReplayThatCanWriteTheHostGitPoliciesIsRefused", start: revival, grants: hostGitRoot, wantRefused: hostGitRoot, wantTexts: outdatedPolicy},
+		{name: "AReplayThatCanWriteTheRecordsStoresRefsIsRefused", start: revival, checkout: linkedBolt, grants: recordsStoreRefs, wantRefused: recordsStoreRefs, wantTexts: outdatedHubPolicy},
 		{name: "ALaunchThatCanWriteTheCodeStoresRefsInStateNotApplicableStarts", start: launch, checkout: linked, grants: codeStoreRefs, notApplicable: true},
 		{name: "ALaunchUnderAWriteGrantOverTheIdentityDirectoryInStateNotApplicableStarts", start: launch, grants: identityDir, notApplicable: true},
 		{name: "ALaunchInThePrimeIsRefused", start: launch, checkout: prime, wantRefused: primeGitDir, wantTexts: primeWayForward},
@@ -103,18 +102,14 @@ func TestTentReach(t *testing.T) {
 		{name: "ALaunchInThePrimeThatTenterRefusesNamesThePrime", start: launch, checkout: prime, checkErr: notApproved, wantRefused: primeGitDir, wantTexts: primeWayForward},
 		{name: "AReplayInThePrimeWithoutNamespacesIsRefused", start: revival, checkout: prime, notEnforced: noNamespaces, wantRefused: primeGitDir, wantTexts: primeWayForward},
 		{name: "AReplayInThePrimeInStateNotApplicableStarts", start: revival, checkout: prime, notApplicable: true},
-		{name: "ACodeRunThatCanWriteTheHostGitPoliciesInStateNotApplicableStarts", start: codeRun, grants: hostGitRoot, notApplicable: true},
-		{name: "ACodeRunInThePrimeStarts", start: codeRun, checkout: prime},
 		{name: "ALaunchInALinkedWorktreeStarts", start: launch, checkout: linked},
 		{name: "ALaunchUnderAGrantOnTheTmuxDirectoryIsRefused", start: launch, grants: grantedTmuxDir, wantRefused: grantedTmuxDir},
 		{name: "AReplayUnderAGrantOnTheTmuxDirectoryIsRefused", start: revival, grants: grantedTmuxDir, wantRefused: grantedTmuxDir},
-		{name: "ACodeRunUnderAGrantOnTheTmuxDirectoryIsRefused", start: codeRun, grants: grantedTmuxDir, wantRefused: grantedTmuxDir},
 		{name: "ALaunchWithoutTheGrantStarts", start: launch},
 		{name: "AReplayWithoutTheGrantStarts", start: revival},
-		{name: "ACodeRunWithoutTheGrantStarts", start: codeRun},
 		{name: "AReplayUnderAWriteGrantOverTheIdentityDirectoryIsRefused", start: revival, grants: identityDir, wantRefused: identityDir},
 		{name: "ALaunchUnderAGrantOnOneSocketFileIsRefused", start: launch, grants: grantedSocket, wantRefused: grantedSocket},
-		{name: "ACodeRunInsideATentMakesNoCanary", start: codeRun, grants: grantedTmuxDir, inside: true},
+		{name: "AReplayInsideATentMakesNoCanary", start: revival, grants: grantedTmuxDir, inside: true},
 		{name: "ALaunchUnderAWriteGrantOverTheIdentityDirectoryIsRefused", start: launch, grants: identityDir, wantRefused: identityDir},
 		{name: "ALaunchUnderAWriteGrantOverTheBrokerRunDirectoryIsRefused", start: launch, grants: brokerDir, wantRefused: brokerDir},
 	}
@@ -219,10 +214,7 @@ func TestTentReach(t *testing.T) {
 				run, err = fx.Runner.Start(spec)
 			case revival:
 				checkoutIn(root)
-				_, _, _, err = reviveLine(shell.Posix(), Config{Tenting: TentingSwitchOn}, root, root, root, "claude --resume s1", nil, nil, nil, seams)
-			case codeRun:
-				checkoutIn(root)
-				_, err = codeRunConfinement(Config{Tenting: TentingSwitchOn, BoltDir: boltDir}, root, root, nil, nil, seams)
+				_, _, _, err = reviveLine(shell.Posix(), Config{Tenting: TentingSwitchOn, BoltDir: boltDir}, root, root, "claude --resume s1", nil, nil, nil, seams)
 			}
 
 			if tt.wantRefused != "" {

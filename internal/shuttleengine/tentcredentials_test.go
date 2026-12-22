@@ -135,7 +135,7 @@ func TestCheckStart_RefusesATentThatCanReadCredentials(t *testing.T) {
 			if tt.revive {
 				paneDir := t.TempDir()
 				seams := quietTentSockets(t, tenterSeams{find: func() string { return tenter }, check: probeWithOwnReach, home: home})
-				line, _, _, err = reviveLine(shell.Posix(), Config{Tenting: TentingSwitchOn}, paneDir, paneDir, paneDir, "claude --resume s1", nil, nil, nil, seams)
+				line, _, _, err = reviveLine(shell.Posix(), Config{Tenting: TentingSwitchOn}, paneDir, paneDir, "claude --resume s1", nil, nil, nil, seams)
 			} else {
 				engine := &fakeEngine{PrepareLaunch: Launch{Cmd: "launch-cmd", ResumeCmd: "resume-cmd", SessionID: "s1"}}
 				fx := newFixture(t, reed, engine, withConfig(tentingCfg), withTenter(tenter))

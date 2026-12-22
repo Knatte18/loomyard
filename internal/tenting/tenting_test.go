@@ -141,67 +141,41 @@ func TestConfinement_Line(t *testing.T) {
 		name        string
 		confinement tenting.Confinement
 		line        string
-		env         []string
 		want        string
 	}{
-		{"ZeroLeavesTheLineAlone", tenting.Confinement{}, "go test ./x", []string{"A=1"}, "go test ./x"},
-		{"RunsTheLineThroughShInsideTenter", tenting.Confinement{Tenter: "/opt/bin/lym"}, "A=1 claude 'go'", nil, `'/opt/bin/lym' tenter run -- 'sh' -c 'A=1 claude '\''go'\'''`},
-		{
-			"SetsTheEntriesInsideTenterByNameAlone",
-			tenting.Confinement{Tenter: "/opt/bin/lym"},
-			"go test ./x",
-			[]string{"FEED_TOKEN=secret", "EMPTY=", "a;b=1"},
-			`'/opt/bin/lym' tenter run -- 'env' FEED_TOKEN="$FEED_TOKEN" EMPTY="$EMPTY" 'sh' -c 'go test ./x'`,
-		},
+		{"ZeroLeavesTheLineAlone", tenting.Confinement{}, "claude", "claude"},
+		{"RunsTheLineThroughShInsideTenter", tenting.Confinement{Tenter: "/opt/bin/lym"}, "A=1 claude 'go'", `'/opt/bin/lym' tenter run -- 'sh' -c 'A=1 claude '\''go'\'''`},
 		{
 			"SetsTheConfigDirForTenterAlone",
-			tenting.Confinement{Tenter: "/opt/bin/lym", ConfigDir: "/srv/policy/gate"},
-			"go test ./x",
-			nil,
-			`TENTER_CONFIG_DIR='/srv/policy/gate' '/opt/bin/lym' tenter run -- 'sh' -c 'go test ./x'`,
+			tenting.Confinement{Tenter: "/opt/bin/lym", ConfigDir: "/srv/policy/agent"},
+			"claude",
+			`TENTER_CONFIG_DIR='/srv/policy/agent' '/opt/bin/lym' tenter run -- 'sh' -c 'claude'`,
 		},
 		{
 			"SetsEachPlaceholderInNameOrder",
 			tenting.Confinement{Tenter: "/opt/bin/lym", Values: map[string]string{"worktree": "/w/it's", "bolt": "/h/checkout"}},
 			"claude",
-			nil,
 			`'/opt/bin/lym' tenter run --set 'bolt=/h/checkout' --set 'worktree=/w/it'\''s' -- 'sh' -c 'claude'`,
 		},
-		{"MarksASessionInsideTenter", tenting.Confinement{Tenter: "/opt/bin/lym", Session: true}, "claude", nil, `'/opt/bin/lym' tenter run -- 'env' 'LYM_TENTED=1' 'sh' -c 'claude'`},
-		{
-			"MarksASessionBeforeItsEntries",
-			tenting.Confinement{Tenter: "/opt/bin/lym", Session: true},
-			"claude",
-			[]string{"FEED_TOKEN=secret"},
-			`'/opt/bin/lym' tenter run -- 'env' 'LYM_TENTED=1' FEED_TOKEN="$FEED_TOKEN" 'sh' -c 'claude'`,
-		},
+		{"MarksASessionInsideTenter", tenting.Confinement{Tenter: "/opt/bin/lym", Session: true}, "claude", `'/opt/bin/lym' tenter run -- 'env' 'LYM_TENTED=1' 'sh' -c 'claude'`},
 		{
 			"SetsItsOwnVariablesWithTheirValuesAndRemovesEmptyOnesFirst",
 			tenting.Confinement{Tenter: "/opt/bin/lym", Session: true, Env: map[string]string{"QUIET": "1", "HOME_DIR": ""}},
 			"claude",
-			[]string{"FEED_TOKEN=secret"},
-			`'/opt/bin/lym' tenter run -- 'env' '-u' 'HOME_DIR' 'LYM_TENTED=1' 'QUIET=1' FEED_TOKEN="$FEED_TOKEN" 'sh' -c 'claude'`,
-		},
-		{
-			"DropsAnEntryATentSettingSets",
-			tenting.Confinement{Tenter: "/opt/bin/lym", Env: map[string]string{"GOCACHE": "/c"}, TentNames: []string{"GOCACHE"}},
-			"go test ./x",
-			[]string{"GOCACHE=/host", "A=1"},
-			`'/opt/bin/lym' tenter run -- 'env' 'GOCACHE=/c' A="$A" 'sh' -c 'go test ./x'`,
+			`'/opt/bin/lym' tenter run -- 'env' '-u' 'HOME_DIR' 'LYM_TENTED=1' 'QUIET=1' 'sh' -c 'claude'`,
 		},
 		{
 			"WritesALiteralPathInPlaceOfTheShells",
 			tenting.Confinement{Tenter: "/opt/bin/lym", PathPrefix: "/shim/x", OuterPath: "/usr/bin"},
-			"go test ./x",
-			nil,
-			`'/opt/bin/lym' tenter run -- 'env' 'PATH=/shim/x:/usr/bin' 'sh' -c 'go test ./x'`,
+			"claude",
+			`'/opt/bin/lym' tenter run -- 'env' 'PATH=/shim/x:/usr/bin' 'sh' -c 'claude'`,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tt.confinement.LineWithEnv(shell.Posix(), tt.line, tt.env); got != tt.want {
-				t.Errorf("LineWithEnv(%q, %q) = %q; want %q", tt.line, tt.env, got, tt.want)
+			if got := tt.confinement.Line(shell.Posix(), tt.line); got != tt.want {
+				t.Errorf("Line(%q) = %q; want %q", tt.line, got, tt.want)
 			}
 		})
 	}
@@ -566,7 +540,7 @@ func TestForAgent(t *testing.T) {
 				}
 			}
 			agentCache := agentCacheUnder(t, hub, home)
-			got, err := tenting.ForAgentUnder("/opt/bin/lym", bolt, worktree, recordsRoot, worktree, account, tempRoot, home)
+			got, err := tenting.ForAgentUnder("/opt/bin/lym", bolt, worktree, recordsRoot, account, tempRoot, home)
 			wantConfigDir := ""
 			if bolt != "" {
 				wantConfigDir = filepath.Join(bolt, lymdirs.TenterConfigDirName)
@@ -635,8 +609,8 @@ func TestForAgent(t *testing.T) {
 			}
 			gotEnv := maps.Clone(got.Env)
 			delete(gotEnv, "SHLVL")
-			if wantNames := slices.Sorted(maps.Keys(wantEnv)); !maps.Equal(gotEnv, wantEnv) || !slices.Equal(got.TentNames, wantNames) {
-				t.Errorf("ForAgent() env = %v, tent names %q; want %v, named %q", gotEnv, got.TentNames, wantEnv, wantNames)
+			if !maps.Equal(gotEnv, wantEnv) {
+				t.Errorf("ForAgent() env = %v; want %v", gotEnv, wantEnv)
 			}
 			if got.GitCheck != tt.wantGitCheck {
 				t.Errorf("ForAgent() GitCheck = %v; want %v", got.GitCheck, tt.wantGitCheck)
@@ -673,7 +647,7 @@ func TestForAgent(t *testing.T) {
 				return
 			}
 			otherHub, otherBolt := boltWith(t, tt.grants)
-			other, err := tenting.ForAgentUnder("/opt/bin/lym", otherBolt, worktree, recordsRoot, worktree, account, tempRoot, home)
+			other, err := tenting.ForAgentUnder("/opt/bin/lym", otherBolt, worktree, recordsRoot, account, tempRoot, home)
 			want := agentCacheUnder(t, otherHub, home)
 			if err != nil || other.Values["agent_cache"] != want || want == agentCache {
 				t.Errorf("ForAgent() of a second hub = %v, %v; want its own agent cache %s, not %s", other.Values, err, want, agentCache)
@@ -727,8 +701,6 @@ func TestForAgent_FillsTheGitShimDir(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("LYM_STATE_HOME", "")
-	t.Setenv(tenting.InsideEnv, "")
-	t.Setenv(tenting.GitShimDirEnv, "")
 	root, err := tenting.GitShimRoot()
 	if err != nil {
 		t.Fatalf("GitShimRoot() error = %v", err)
@@ -744,7 +716,7 @@ func TestForAgent_FillsTheGitShimDir(t *testing.T) {
 	}
 	fill := func(t *testing.T, lymBinary string) string {
 		t.Helper()
-		got, err := tenting.ForAgentUnder(lymBinary, bolt, worktree, "", worktree, nil, t.TempDir(), t.TempDir())
+		got, err := tenting.ForAgentUnder(lymBinary, bolt, worktree, "", nil, t.TempDir(), t.TempDir())
 		if err != nil {
 			t.Fatalf("ForAgent() error = %v", err)
 		}
@@ -790,26 +762,6 @@ func TestForAgent_FillsTheGitShimDir(t *testing.T) {
 		fill(t, binary)
 		wantTheScript(t)
 	})
-
-	sessionDir := t.TempDir()
-	tented := []struct {
-		name, shimDirEnv, want string
-	}{
-		{name: "ATentedStartTakesTheSessionsOwnDirectory", shimDirEnv: sessionDir, want: sessionDir},
-		{name: "ATentedStartWithNoDirectoryTakesTheRoot", want: root},
-	}
-	for _, tt := range tented {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv(tenting.InsideEnv, "1")
-			t.Setenv(tenting.GitShimDirEnv, tt.shimDirEnv)
-			if got := fill(t, "/opt/lym/b/lym"); got != tt.want {
-				t.Errorf("git_shim_dir = %q; want %q", got, tt.want)
-			}
-			if entries, err := os.ReadDir(root); err != nil || len(entries) != 1 {
-				t.Errorf("the shim root holds %v, %v; want the first binary's directory alone", entries, err)
-			}
-		})
-	}
 }
 
 func TestEventsPath(t *testing.T) {

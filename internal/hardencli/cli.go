@@ -20,7 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriccli"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hardenshed"
-	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomcli"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -54,8 +53,8 @@ var (
 
 // cliDeps holds the seams a test replaces.
 type cliDeps struct {
-	// Deploy rebuilds the `.dev-bin` lym from the worktree at worktreeRoot, inside confinement.
-	Deploy func(worktreeRoot string, confinement tenting.Confinement) error
+	// Deploy rebuilds the `.dev-bin` lym from the worktree at worktreeRoot.
+	Deploy func(worktreeRoot string) error
 }
 
 // Command returns the cobra command tree for the harden module.
@@ -64,25 +63,11 @@ func Command() *cobra.Command {
 }
 
 // deployDevBin rebuilds the `.dev-bin` lym with `go run ./tools/deploy -dev` in the worktree, and waits for it.
-// It runs inside confinement, since the deploy tool it builds and runs is the worktree's code;
-// the zero confinement runs it outside tenter.
-func deployDevBin(worktreeRoot string, confinement tenting.Confinement) error {
-	program := devDeployProgram
-	if confinement.Tenter != "" {
-		// Inside tenter a bare name is looked up on the PATH the policy keeps, so it is resolved on this process's PATH first.
-		if resolved, err := exec.LookPath(program); err == nil {
-			program = resolved
-		}
-	}
-	program, args := confinement.Argv(program, devDeployArgs, nil)
-	cmd := exec.Command(program, args...)
+func deployDevBin(worktreeRoot string) error {
+	cmd := exec.Command(devDeployProgram, devDeployArgs...)
 	cmd.Dir = worktreeRoot
 	cmd.Env = tenting.StripGitShimEnv(os.Environ())
-	if confinement.ConfigDir != "" {
-		// The config directory is tenter's own variable, set on the process the deploy starts, which is tenter.
-		cmd.Env = append(cmd.Env, tenting.ConfigDirEnv+"="+confinement.ConfigDir)
-	}
-	logger.Info("hardencli: deploying the .dev-bin lym", "dir", worktreeRoot, "exe", program, "args", args)
+	logger.Info("hardencli: deploying the .dev-bin lym", "dir", worktreeRoot, "exe", devDeployProgram, "args", devDeployArgs)
 	if combined, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("go run ./tools/deploy -dev: %w: %s", err, combined)
 	}
@@ -290,13 +275,7 @@ func sandboxDeps(target sandboxTarget, deps cliDeps, singleRepo bool) hardenshed
 			}
 			return identity, err
 		},
-		Deploy: func() error {
-			confinement, err := hubgeom.CodeRunConfiner(target.location)()
-			if err != nil {
-				return fmt.Errorf("deploy the .dev-bin lym: %w", err)
-			}
-			return deps.Deploy(worktreeRoot, confinement)
-		},
+		Deploy: func() error { return deps.Deploy(worktreeRoot) },
 	}
 	if singleRepo {
 		sandbox.Seed = func(dir string) (string, string, error) {

@@ -65,13 +65,13 @@ const (
 	// TentingOn is the tenting switch on, on a kernel that enforces tenter's file grants: sessions start inside tenter.
 	TentingOn TentingState = "on"
 	// TentingShim is the tenting switch at shim, on a kernel that enforces tenter's file grants.
-	// Sessions start outside tenter with lym's git shim first on their PATH, and the code lym runs for them outside it.
+	// Sessions start outside tenter with lym's git shim first on their PATH.
 	// The host's git that the shim's forwarded writes run through runs inside tenter, so this state needs that kernel too.
 	TentingShim TentingState = "shim"
 	// TentingOff is the tenting switch off, on a kernel that could enforce it: sessions start outside tenter.
 	TentingOff TentingState = "off"
 	// TentingNotApplicable is a kernel that cannot enforce tenter's file grants, or a host tenter does not run on.
-	// Sessions and the code lym runs for them start outside tenter, with no git shim, whatever the switch says.
+	// Sessions start outside tenter, with no git shim, whatever the switch says.
 	// No check start, guard or refusal of tenter's applies.
 	TentingNotApplicable TentingState = "n/a"
 )

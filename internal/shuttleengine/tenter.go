@@ -1,13 +1,12 @@
 // tenter.go starts every session a runner launches inside tenter, which the lym binary runs as its `lym tenter` verb.
-// It refuses a launch, a code run or a revival whose tent could write a path lym runs or trusts outside every tent.
+// It refuses a launch or a revival whose tent could write a path lym runs or trusts outside every tent.
 // It refuses one whose tent could reach a tmux server's socket of the user's, or bind a socket in a directory lym guards.
-// It refuses a launch, a code run or a revival whose tent could read lym's or gh's credentials.
+// It refuses a launch or a revival whose tent could read lym's or gh's credentials.
 // It refuses one whose tent could write the code store's objects, refs or logs, and a session's start in the prime.
 // It refuses a session's start from a git checkout in a hub whose host git policy is missing or not approved.
-// It also resolves the tenter lym's own programs run a worktree's code inside.
 // Every start creates the hub directories a policy names read-only before tenter reads the policy.
-// The shuttle config's tenting switch turns the sessions' tenter and the code's tenter on alike.
-// At shim it starts neither: a session then starts outside tenter with lym's git shim alone.
+// The shuttle config's tenting switch turns the sessions' tenter on.
+// At shim a session starts outside tenter with lym's git shim alone.
 
 package shuttleengine
 
@@ -20,69 +19,23 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
-// TentingKey is the shuttle.yaml key that switches starting LLM sessions, and the code lym runs for them, inside tenter.
+// TentingKey is the shuttle.yaml key that switches starting LLM sessions inside tenter.
 const TentingKey = "tenting"
 
 // sessionStartRefused names what a refused check start stops for a session launch.
 const sessionStartRefused = "no session starts under it"
 
-// codeRunRefused names what a refused check start stops for code lym runs in a worktree.
-const codeRunRefused = "lym runs no code of the worktree under it"
-
-// CodeRunConfinement returns the tenter that code an LLM may have written runs inside when lym's own program starts it.
-// Such code runs in the worktree at worktreeRoot, as a gate's tier commands do.
-// dirs names the records worktree paired with it, and anchorPath is the anchor whose run directory root holds its runs.
-// The tenting switch is read through the config layers under dirs.
-// With it off or at shim the zero Confinement comes back, and the code runs outside tenter.
-// So it does in tenting state n/a, on a kernel that cannot enforce tenter's file grants, whatever the switch says.
-// With it on the code reads the policy every session of the hub reads, in the Bolt checkout dirs names,
-// and a check start of tenter from worktreeRoot comes first.
-// Resolved outside every tent, the check refuses a tent that could write a path lym guards or reach a guarded socket.
-// Resolved inside a tent it checks neither, since the code reaches no more than the outer tent.
-// accounts reads the account the code runs on, nil when no engine keeps accounts.
-// Code started from a session runs on the account that session runs on, whatever account variables it inherits.
-// agentname.StrandNameEnv names that session's strand, and the reed state under anchorPath gives that strand's guid.
-// The account is the one the strand's shuttle run launched on, or else the one its opened session launched on.
-// Code started outside every session, or from one shuttle neither ran nor opened, takes a fresh launch's account.
-// The code gets that account's variables inside tenter, beside those the accounts' engine gives every start.
-// Resolved inside a tent, the code gets neither the account's config directory nor its variables:
-// the policy's account grant then names an empty directory.
-// That empty directory lasts as long as this process's own run directory under lym's temp root, which it waits in.
-// With it on and no tenter to run, or a check start tenter refuses, it fails with the way forward;
-// the code then does not run, and never runs outside tenter in its place.
-// A switch that cannot be read fails the same way, as does an account the policy needs that does not resolve.
-// A start tenter lets go on without some layers is logged at Warn.
-// Without tenter's namespaces layer, tenter starts the program in a process group of its own,
-// so a timeout or cancel that kills the caller's shell leaves that group running.
-func CodeRunConfinement(dirs configengine.Dirs, worktreeRoot, anchorPath string, accounts TentAccountReader) (tenting.Confinement, error) {
-	cfg, err := loadTentingConfig(dirs)
-	if err != nil {
-		return tenting.Confinement{}, err
-	}
-	sessionOwner := ""
-	if cfg.TentingState() == TentingOn {
-		sessionOwner, err = lymtemp.Dir()
-		if err != nil {
-			return tenting.Confinement{}, fmt.Errorf("shuttle: create this process's run directory, whose life bounds the directories the start of the worktree's code makes under lym's temp root: %w, so %s; way forward: fix what the error names", err, codeRunRefused)
-		}
-	}
-	account := codeRunTentAccount(accounts, runDirRoot(cfg, anchorPath), anchorPath, os.Getenv(agentname.StrandNameEnv))
-	return codeRunConfinement(cfg, worktreeRoot, sessionOwner, accounts, account, tenterSeams{})
-}
-
-// AgentConfinement returns the Confinement an agent of a hub, or code lym runs for it, starts in under tenterPath.
+// AgentConfinement returns the Confinement an agent of a hub starts in under tenterPath.
 // tenterPath is the lym binary, which runs tenter.
 // The agent works in the worktree at worktreeRoot, and recordsRoot is the records worktree beside it.
 // It reads the policy in the hub's Bolt checkout at boltDir, with this machine's paths as its placeholders' values.
@@ -91,12 +44,9 @@ func CodeRunConfinement(dirs configengine.Dirs, worktreeRoot, anchorPath string,
 // tenter refuses a start whose read-only path is missing, so no such start fails on a hub that has not made one yet.
 // account answers the account the start runs on: the config directory it runs on and its real login file.
 // It is called only when the policy declares either; nil names no account.
-// A start inside a tent takes an empty file in the real login file's place.
-// sessionOwner is the absolute path whose life bounds the empty directory a start inside a tent takes for the account's:
-// the temp root's sweep removes that directory once the path is gone.
 // home answers the user's home directory, which holds the hub's agent cache; nil takes the process's own.
 // It fails when a directory cannot be created, or the policy or a placeholder's value cannot be resolved.
-func AgentConfinement(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner string, account func() (tenting.Account, error), home func() (string, error)) (tenting.Confinement, error) {
+func AgentConfinement(tenterPath, boltDir, worktreeRoot, recordsRoot string, account func() (tenting.Account, error), home func() (string, error)) (tenting.Confinement, error) {
 	if boltDir != "" {
 		gatePool := gateslot.Pool{Dir: gateslot.Dir(boltDir)}
 		hubDirs := []struct {
@@ -114,7 +64,7 @@ func AgentConfinement(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwn
 			}
 		}
 	}
-	return tenting.ForAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner, account, home)
+	return tenting.ForAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, account, home)
 }
 
 // loadTentingConfig loads the shuttle config under dirs for a read of the tenting switch.
@@ -140,50 +90,13 @@ func TentingUnreadable(err error) error {
 	return fmt.Errorf("shuttle: read %s: %w%s", keyName(TentingKey), err, wayForward)
 }
 
-// codeRunConfinement resolves CodeRunConfinement's answer from cfg: its switch, Bolt checkout and records worktree.
-// The code runs on the account account names, nil for none, with the variables reader's engine gives every start.
-// Inside a tent the empty directory it takes for the account's lasts as long as sessionOwner.
-// Its PATH holds no git shim directory.
-// seams replace how tenter is found, the kernel checked and a start checked; a nil field keeps the real one.
-func codeRunConfinement(cfg Config, worktreeRoot, sessionOwner string, reader TentAccountReader, account func() (TentAccount, error), seams tenterSeams) (tenting.Confinement, error) {
-	if seams.state(cfg.Tenting) != TentingOn {
-		return tenting.Confinement{}, nil
-	}
-	tenterPath := seams.look()
-	if tenterPath == "" {
-		return tenting.Confinement{}, fmt.Errorf("shuttle: %s is on but %s, so lym runs no code of the worktree; way forward: run lym from its installed binary on Linux, or turn %s off", keyName(TentingKey), tenting.Absence(), keyName(TentingKey))
-	}
-	if seams.insideTent() {
-		account = withoutAccountVariables(account)
-	}
-	confinement, err := tentConfinement(tenterPath, cfg, worktreeRoot, sessionOwner, reader, account, codeRunPath(seams), seams.userHome)
-	if err != nil {
-		return tenting.Confinement{}, markOperatorStep(fmt.Errorf("shuttle: resolve the tenter a worktree's code runs in: %w", err))
-	}
-	guard, err := outsideTentGuards(cfg, worktreeRoot, tenterPath, seams)
-	if err != nil {
-		return tenting.Confinement{}, err
-	}
-	// Only a session refuses the prime: code lym runs there, such as a gate's tier commands, starts no session.
-	guard.primeGitDir = ""
-	report, err := checkStart(confinement, worktreeRoot, guard, seams, codeRunRefused)
-	if err != nil {
-		return tenting.Confinement{}, err
-	}
-	if report.NotEnforced != "" {
-		logger.Warn("shuttle: a worktree's code runs under "+tenting.Program+", which does not enforce: "+report.NotEnforced, "worktree", worktreeRoot, "layers", report.NotEnforced)
-	}
-	return confinement, nil
-}
-
 // checkStart makes a check start of tenter under confinement from dir through seams' check, nil meaning the real one.
 // The start probes guard's paths from inside, and its report names each of them it could write or redirect.
 // It also probes lym's credential directory and everything under it for reading.
 // It probes each token file an older lym left in lym's config directory, and gh's hosts file, the same way.
 // Resolving the credential directory first moves those token files into it.
 // With guard's socket check set, a second start then probes which sockets the start reaches through seams' reach.
-// A start tenter refuses is an error matching tenting.ErrRefused that names the way forward its refusal calls for;
-// stopped names what the refusal stops.
+// A start tenter refuses is an error matching tenting.ErrRefused that names the way forward its refusal calls for.
 // A socket probe that fails inside tenter, the first start having passed, is an error matching it too.
 // That error names no approval: its way forward is to fix what the wrapped tenter output names.
 // A start whose tent could read a credential path is an error naming each such path and its way forward.
@@ -197,7 +110,7 @@ func codeRunConfinement(cfg Config, worktreeRoot, sessionOwner string, reader Te
 // So is one whose tent could read the npm config of a Node install under the user's home.
 // A readable credential is refused ahead of such a config.
 // A check that cannot start tenter, or cannot resolve the credential paths or the user's home, is an error too.
-func checkStart(confinement tenting.Confinement, dir string, guard tentGuard, seams tenterSeams, stopped string) (tenting.Check, error) {
+func checkStart(confinement tenting.Confinement, dir string, guard tentGuard, seams tenterSeams) (tenting.Check, error) {
 	check := seams.check
 	if check == nil {
 		check = tenting.Confinement.Check
@@ -214,19 +127,19 @@ func checkStart(confinement tenting.Confinement, dir string, guard tentGuard, se
 	report, err := check(confinement, dir, guard.paths, append(credentials.paths(), nodeConfigs...))
 	// A start in the prime names the prime's way forward however the check ends, since that way clears it on every host.
 	if err != nil && guard.primeGitDir != "" {
-		return tenting.Check{}, fmt.Errorf("shuttle: %w; %s", err, primeRefusal(guard.primeGitDir, stopped))
+		return tenting.Check{}, fmt.Errorf("shuttle: %w; %s", err, primeRefusal(guard.primeGitDir))
 	}
 	if errors.Is(err, tenting.ErrRefused) {
-		return tenting.Check{}, refusedStart(confinement, err, stopped)
+		return tenting.Check{}, refusedStart(confinement, err)
 	}
 	if errors.Is(err, tenting.ErrCheckTimedOut) {
-		return tenting.Check{}, fmt.Errorf("shuttle: check the tenter start: %w, so %s; way forward: start it again once the machine is less busy", err, stopped)
+		return tenting.Check{}, fmt.Errorf("shuttle: check the tenter start: %w, so %s; way forward: start it again once the machine is less busy", err, sessionStartRefused)
 	}
 	if err != nil {
 		return tenting.Check{}, fmt.Errorf("shuttle: check the tenter start: %w; way forward: make the lym binary %s runnable", err, confinement.Tenter)
 	}
 	if guard.primeGitDir != "" {
-		return tenting.Check{}, fmt.Errorf("shuttle: %s", primeRefusal(guard.primeGitDir, stopped))
+		return tenting.Check{}, fmt.Errorf("shuttle: %s", primeRefusal(guard.primeGitDir))
 	}
 	var readableCredentials, readableNodeConfigs []string
 	for _, path := range report.Readable {
@@ -237,59 +150,57 @@ func checkStart(confinement tenting.Confinement, dir string, guard tentGuard, se
 		}
 	}
 	if len(readableCredentials) > 0 {
-		return tenting.Check{}, credentials.refusal(confinement, readableCredentials, stopped)
+		return tenting.Check{}, credentials.refusal(confinement, readableCredentials)
 	}
 	if len(readableNodeConfigs) > 0 {
-		return tenting.Check{}, nodeConfigRefusal(readableNodeConfigs, stopped)
+		return tenting.Check{}, nodeConfigRefusal(readableNodeConfigs)
 	}
 	writable := report.Writable
 	gitWritable := slices.DeleteFunc(slices.Clone(writable), func(path string) bool { return !slices.Contains(guard.gitWrites, path) })
 	if len(gitWritable) > 0 {
-		return tenting.Check{}, fmt.Errorf("shuttle: the %s policy lets a start write %s, which only the host writes for a session inside %s, so %s; the shipped agent policy grants no such write, so the approved policy differs from it; way forward: %s; where the approved policy already is the shipped one, report this error with lym selfreport create from a host shell", tenting.Program, strings.Join(gitWritable, ", "), tenting.Program, stopped, confinement.OutdatedAgentPolicyWayForward())
+		return tenting.Check{}, fmt.Errorf("shuttle: the %s policy lets a start write %s, which only the host writes for a session inside %s, so %s; the shipped agent policy grants no such write, so the approved policy differs from it; way forward: %s; where the approved policy already is the shipped one, report this error with lym selfreport create from a host shell", tenting.Program, strings.Join(gitWritable, ", "), tenting.Program, sessionStartRefused, confinement.OutdatedAgentPolicyWayForward())
 	}
 	if len(writable) > 0 {
-		return tenting.Check{}, fmt.Errorf("shuttle: the %s policy lets a start write or redirect %s, or a file or directory beneath, which lym runs or trusts outside every tent, so %s; way forward: list each under read_only in %s, creating first any that does not exist, or narrow the grant that reaches it; a link in a directory the policy writes cannot be made read-only, so narrow the write grant over that directory, or replace the link with the file or directory it names and list that under read_only; then approve the policy with %s from your own terminal, outside tenter", tenting.Program, strings.Join(writable, ", "), stopped, confinement.GrantsFile(), confinement.ApproveLine())
+		return tenting.Check{}, fmt.Errorf("shuttle: the %s policy lets a start write or redirect %s, or a file or directory beneath, which lym runs or trusts outside every tent, so %s; way forward: list each under read_only in %s, creating first any that does not exist, or narrow the grant that reaches it; a link in a directory the policy writes cannot be made read-only, so narrow the write grant over that directory, or replace the link with the file or directory it names and list that under read_only; then approve the policy with %s from your own terminal, outside tenter", tenting.Program, strings.Join(writable, ", "), sessionStartRefused, confinement.GrantsFile(), confinement.ApproveLine())
 	}
 	if guard.sockets == nil {
 		return report, nil
 	}
 	reached, err := seams.reachSockets(confinement, dir, *guard.sockets)
 	if errors.Is(err, tenting.ErrRefused) {
-		return tenting.Check{}, fmt.Errorf("shuttle: the socket probe inside %s failed: %w, so %s; way forward: fix what the tenter output above names, then start it again", tenting.Program, err, stopped)
+		return tenting.Check{}, fmt.Errorf("shuttle: the socket probe inside %s failed: %w, so %s; way forward: fix what the tenter output above names, then start it again", tenting.Program, err, sessionStartRefused)
 	}
 	if errors.Is(err, tenting.ErrCheckTimedOut) {
-		return tenting.Check{}, fmt.Errorf("shuttle: check which sockets a start under %s reaches: %w, so %s; way forward: start it again once the machine is less busy", tenting.Program, err, stopped)
+		return tenting.Check{}, fmt.Errorf("shuttle: check which sockets a start under %s reaches: %w, so %s; way forward: start it again once the machine is less busy", tenting.Program, err, sessionStartRefused)
 	}
 	if err != nil {
-		return tenting.Check{}, fmt.Errorf("shuttle: check which sockets a start under %s reaches: %w, so %s; way forward: fix what the error names, then start it again", tenting.Program, err, stopped)
+		return tenting.Check{}, fmt.Errorf("shuttle: check which sockets a start under %s reaches: %w, so %s; way forward: fix what the error names, then start it again", tenting.Program, err, sessionStartRefused)
 	}
 	if len(reached) > 0 {
-		return tenting.Check{}, fmt.Errorf("shuttle: the %s policy lets a start connect to or bind a socket in %s, which reaches a tmux server or lym's guarded state outside every tent, so %s; way forward: narrow the grant in %s that reaches each, since a read-only grant does not stop a connect; then approve the policy with %s from your own terminal, outside tenter", tenting.Program, strings.Join(reached, ", "), stopped, confinement.GrantsFile(), confinement.ApproveLine())
+		return tenting.Check{}, fmt.Errorf("shuttle: the %s policy lets a start connect to or bind a socket in %s, which reaches a tmux server or lym's guarded state outside every tent, so %s; way forward: narrow the grant in %s that reaches each, since a read-only grant does not stop a connect; then approve the policy with %s from your own terminal, outside tenter", tenting.Program, strings.Join(reached, ", "), sessionStartRefused, confinement.GrantsFile(), confinement.ApproveLine())
 	}
 	return report, nil
 }
 
 // primeRefusal says why a session's start in the prime, whose git dir is gitDir, is refused, and the way forward.
-// stopped names what the refusal stops.
-func primeRefusal(gitDir, stopped string) string {
-	return fmt.Sprintf("the git dir %s of this checkout is the code store's common dir, whose objects, refs and logs the %s policy's grant on a checkout's git dir writes, so %s; way forward: do the prime's work from a host shell, or turn %s off", gitDir, tenting.Program, stopped, keyName(TentingKey))
+func primeRefusal(gitDir string) string {
+	return fmt.Sprintf("the git dir %s of this checkout is the code store's common dir, whose objects, refs and logs the %s policy's grant on a checkout's git dir writes, so %s; way forward: do the prime's work from a host shell, or turn %s off", gitDir, tenting.Program, sessionStartRefused, keyName(TentingKey))
 }
 
 // nodeConfigRefusal answers the error that refuses a start whose tent can read each npm config file of readable.
-// stopped names what the refusal stops.
 // It carries the mark of a refusal that waits for the operator, who alone can clear it.
-func nodeConfigRefusal(readable []string, stopped string) error {
-	return shedengine.MarkRefusal(shedengine.RefusalOperatorApproval, fmt.Errorf("shuttle: the %s policy lets the tent read %s, and a Node install's npm config can hold a registry token, so %s; way forward: remove the file from a host shell, or turn %s off for the hub", tenting.Program, strings.Join(readable, ", "), stopped, keyName(TentingKey)))
+func nodeConfigRefusal(readable []string) error {
+	return shedengine.MarkRefusal(shedengine.RefusalOperatorApproval, fmt.Errorf("shuttle: the %s policy lets the tent read %s, and a Node install's npm config can hold a registry token, so %s; way forward: remove the file from a host shell, or turn %s off for the hub", tenting.Program, strings.Join(readable, ", "), sessionStartRefused, keyName(TentingKey)))
 }
 
-// refusedStart returns the error of a check start tenter refused with err; stopped names what the refusal stops.
+// refusedStart returns the error of a check start tenter refused with err.
 // The way forward depends on the refusal's text.
 // For layers the grants file requires and the machine lacks, it names restoring them or turning tenting off.
 // For a layer enforced at the approval and missing now, it names the same,
 // and the approval for a copy that does not require every layer.
 // Any other refusal names the approval, or fixing what tenter names.
 // Every refusal carries the mark of one that waits for the operator, so the run it fails halts for the operator.
-func refusedStart(confinement tenting.Confinement, err error, stopped string) error {
+func refusedStart(confinement tenting.Confinement, err error) error {
 	required := tenting.LayerNames(tenting.RequiredLayerMissing(err.Error()))
 	missing := tenting.MissingLayer(err.Error())
 	turnOff := fmt.Sprintf("or turn %s off for the hub from a host shell", keyName(TentingKey))
@@ -302,7 +213,7 @@ func refusedStart(confinement tenting.Confinement, err error, stopped string) er
 	default:
 		wayForward = fmt.Sprintf("for a config not approved or a layer missing since its approval, review and approve it with %s from your own terminal, outside tenter; for any other refusal, fix what tenter names", confinement.ApproveLine())
 	}
-	return shedengine.MarkRefusal(shedengine.RefusalOperatorApproval, fmt.Errorf("shuttle: %w, so %s; way forward: %s", err, stopped, wayForward))
+	return shedengine.MarkRefusal(shedengine.RefusalOperatorApproval, fmt.Errorf("shuttle: %w, so %s; way forward: %s", err, sessionStartRefused, wayForward))
 }
 
 // markOperatorStep marks a confinement resolution error that only the operator clears,
@@ -452,11 +363,7 @@ func reviveRecordingTented(sh shell.Shell, cfg Config, worktreeRoot, paneDir, li
 	if strandKeptOutsideTenter(runRoot, strandGUID) {
 		cfg.Tenting = TentingSwitchOff
 	}
-	sessionOwner := worktreeRoot
 	on := seams.state(cfg.Tenting) == TentingOn
-	if on {
-		sessionOwner = strandSessionOwner(runRoot, paneDir, strandGUID, worktreeRoot)
-	}
 	// The repair reads the ended session's tenting, so it comes before this revival's record write.
 	linkDir := strandLinkDir(runRoot, paneDir, strandGUID)
 	if linkDir != "" {
@@ -466,12 +373,12 @@ func reviveRecordingTented(sh shell.Shell, cfg Config, worktreeRoot, paneDir, li
 			if err != nil {
 				return "", false, fmt.Errorf("shuttle: read the account links of the revived session: %w; way forward: fix the record the error names, then revive the strand again", err)
 			}
-			if err := checkGuardedLinks(record.GuardedLinks, sessionStartRefused); err != nil {
+			if err := checkGuardedLinks(record.GuardedLinks); err != nil {
 				return "", false, err
 			}
 		}
 	}
-	revived, outcome, scopeRequired, err := reviveLine(sh, cfg, worktreeRoot, paneDir, sessionOwner, line, filter, reader, account, seams)
+	revived, outcome, scopeRequired, err := reviveLine(sh, cfg, worktreeRoot, paneDir, line, filter, reader, account, seams)
 	if err != nil || outcome == revivalStartsNothing {
 		return revived, scopeRequired, err
 	}
@@ -534,28 +441,6 @@ func strandLinkDir(runRoot, anchorPath, strandGUID string) string {
 	return dir
 }
 
-// strandSessionOwner answers the path whose life bounds what the strand strandGUID's start makes in lym's temp root.
-// It is the strand's run directory, found among the run records under runRoot.
-// With none, it is the directory of the session opened under anchorPath for the strand.
-// A strand shuttle neither ran nor opened takes worktreeRoot, and so does one whose lookup fails, logged at Warn.
-func strandSessionOwner(runRoot, anchorPath, strandGUID, worktreeRoot string) string {
-	_, runDir, err := findRunByStrand(runRoot, strandGUID)
-	if err == nil {
-		return runDir
-	}
-	if errors.Is(err, ErrNoRunRecord) {
-		var openDir string
-		openDir, err = findOpenSession(anchorPath, strandGUID)
-		if err == nil {
-			return openDir
-		}
-	}
-	if !errors.Is(err, ErrNoRunRecord) {
-		logger.Warn("shuttle: the record of the revived strand could not be found, so what its start makes under lym's temp root lasts as long as its worktree", "strand", strandGUID, "worktree", worktreeRoot, "error", err)
-	}
-	return worktreeRoot
-}
-
 // recordRevivalTented sets Tented in the run record of the strand strandGUID, found among the run records under runRoot.
 // A strand with no run record records nothing and is no error.
 // So is a lookup that fails, such as one that meets an unreadable record, which is logged at Warn:
@@ -595,11 +480,10 @@ const (
 // That holds for a start inside tenter under a policy that holds a `git_check` section.
 // cfg holds the switch's value, the Bolt checkout that holds the policy and the records worktree.
 // The session runs on the account account names, nil for none, with the variables reader's engine gives every start.
-// What its start makes under lym's temp root lasts as long as sessionOwner.
 // seams replace how tenter is found, the kernel checked and a start checked; a nil field keeps the real one.
 // With seams.required set, a switch on that finds no tenter is an error and the line starts nothing.
 // At shim the line runs outside tenter with lym's git shim first on its PATH, as reviveWithShim rewrites it.
-func reviveLine(sh shell.Shell, cfg Config, worktreeRoot, paneDir, sessionOwner, line string, filter func(string) string, reader TentAccountReader, account func() (TentAccount, error), seams tenterSeams) (string, revivalOutcome, bool, error) {
+func reviveLine(sh shell.Shell, cfg Config, worktreeRoot, paneDir, line string, filter func(string) string, reader TentAccountReader, account func() (TentAccount, error), seams tenterSeams) (string, revivalOutcome, bool, error) {
 	unwrapped, _ := tenting.Unwrap(line)
 	// The filter reads the unwrapped line: inside a wrap the line is quoted, and an edit there can break the quoting.
 	if filter != nil {
@@ -627,7 +511,7 @@ func reviveLine(sh shell.Shell, cfg Config, worktreeRoot, paneDir, sessionOwner,
 	if err != nil {
 		return "", revivalStartsNothing, false, fmt.Errorf("shuttle: resolve the tenter a revived session starts in: %w", err)
 	}
-	confinement, err := tentConfinement(tenterPath, cfg, worktreeRoot, sessionOwner, reader, account, path, seams.userHome)
+	confinement, err := tentConfinement(tenterPath, cfg, worktreeRoot, reader, account, path, seams.userHome)
 	if err != nil {
 		return "", revivalStartsNothing, false, markOperatorStep(fmt.Errorf("shuttle: resolve the tenter a revived session starts in: %w", err))
 	}
@@ -635,7 +519,7 @@ func reviveLine(sh shell.Shell, cfg Config, worktreeRoot, paneDir, sessionOwner,
 	if err != nil {
 		return "", revivalStartsNothing, false, err
 	}
-	report, err := checkStart(confinement, paneDir, guard, seams, sessionStartRefused)
+	report, err := checkStart(confinement, paneDir, guard, seams)
 	if err != nil {
 		return "", revivalStartsNothing, false, err
 	}
@@ -791,7 +675,7 @@ func (r *Runner) launchWithTenter(role string, launch Launch, engine Engine, rec
 // A path the session could write or redirect, or a socket it could reach, is an error, as is every error of checkStart.
 // The former names each such path or socket, the grants file to change and the operator's approval.
 func (r *Runner) checkSessionStart(tenterPath string, launch Launch, engine Engine, recordDir string) (tenting.Confinement, tenting.Check, error) {
-	if err := checkGuardedLinks(launch.GuardedLinks, sessionStartRefused); err != nil {
+	if err := checkGuardedLinks(launch.GuardedLinks); err != nil {
 		return tenting.Confinement{}, tenting.Check{}, err
 	}
 	guard, err := tentGuards(r.cfg, r.worktreeRoot, tenterPath, pathsBehindLinks(launch.GuardedPaths, launch.GuardedLinks), r.tenter)
@@ -803,8 +687,6 @@ func (r *Runner) checkSessionStart(tenterPath string, launch Launch, engine Engi
 
 // checkTenterStart resolves the confinement a session started now runs in under the tenter at tenterPath.
 // The session runs on the account engine's launch recorded in recordDir.
-// What its start makes under lym's temp root lasts as long as recordDir.
-// The temp root's sweep removes it once the run's record is gone.
 // The confinement marks the session, so a lym verb it runs knows it runs inside the tent.
 // It then makes a check start of tenter under it from the pane's working directory, probing guard from inside.
 // It answers the confinement and what the check reported.
@@ -819,12 +701,12 @@ func (r *Runner) checkTenterStart(tenterPath string, guard tentGuard, engine Eng
 	if err != nil {
 		return tenting.Confinement{}, tenting.Check{}, fmt.Errorf("shuttle: resolve the tenter the session starts in: %w", err)
 	}
-	confinement, err := tentConfinement(tenterPath, r.cfg, r.worktreeRoot, recordDir, reader, launchedTentAccount(reader, recordDir), path, r.tenter.userHome)
+	confinement, err := tentConfinement(tenterPath, r.cfg, r.worktreeRoot, reader, launchedTentAccount(reader, recordDir), path, r.tenter.userHome)
 	if err != nil {
 		return tenting.Confinement{}, tenting.Check{}, markOperatorStep(fmt.Errorf("shuttle: resolve the tenter the session starts in: %w", err))
 	}
 	confinement.Session = true
-	report, err := checkStart(confinement, r.paneCwd, guard, r.tenter, sessionStartRefused)
+	report, err := checkStart(confinement, r.paneCwd, guard, r.tenter)
 	if err != nil {
 		return tenting.Confinement{}, tenting.Check{}, err
 	}

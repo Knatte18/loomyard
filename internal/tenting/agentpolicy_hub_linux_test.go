@@ -1,7 +1,6 @@
 // agentpolicy_hub_linux_test.go starts a tented process under lym's shipped agent policy in a real hub's task worktree.
 // It pins what that start reads and writes in the hub's other worktrees, and in the code store and the records store.
 // It pins which writes in the start's private /tmp and home a check counts as writes of the host's path.
-// It also pins that code the process starts in a nested start writes the worktree and not the session's account.
 // It pins that the process runs the rm wrapper Claude Code writes into the account's config directory.
 // The last pin is that a bash the process starts on a socket reads no startup file of the user's.
 
@@ -28,7 +27,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
@@ -107,66 +105,6 @@ func TestAgentPolicy_ATaskSessionInAHub(t *testing.T) {
 		}
 		if staged := gitkit.Git(t, worktree, "diff", "--cached", "--name-status"); !strings.Contains(staged, tracked) {
 			t.Errorf("the staged changes after a tented git rm --cached = %q; want %s among them", staged, tracked)
-		}
-	}) {
-		return
-	}
-
-	// The code runs in a start nested in the session's own, as a test run the session asks for does.
-	// Like a test run, it writes a program in the TMPDIR the nested start names and runs it.
-	// It writes its build cache in the hub's agent cache, where the nested start points it again.
-	if !t.Run("CodeItStartsWritesTheWorktreeAndNotTheAccount", func(t *testing.T) {
-		const built = "built.txt"
-		account := tenting.Account{
-			ConfigDir: session.Values[tenting.PlaceholderAccountDir], LoginFile: session.Values[tenting.PlaceholderLoginFile],
-		}
-		writeAccount := "echo probe >>" + filepath.Join(account.ConfigDir, "probe")
-		if _, err := session.CheckLine(worktree, writeAccount); err != nil {
-			t.Fatalf("CheckLine(%s) in the session = %v; want its account directory written", writeAccount, err)
-		}
-		// The process that starts the code owns its start, not the session, so the two have different owners.
-		runDir := t.TempDir()
-		t.Setenv(tenting.InsideEnv, "1")
-		// A session's processes take /tmp as their temp directory.
-		t.Setenv("TMPDIR", "/tmp")
-
-		code, err := tenting.ForAgentUnder(session.Tenter, h.BoardDir(), worktree, records, runDir,
-			func() (tenting.Account, error) { return account, nil }, session.Values[tenting.PlaceholderLymTemp], os.Getenv("HOME"))
-
-		if err != nil {
-			t.Fatalf("ForAgent() inside a tent = %v", err)
-		}
-		// This process runs outside the session, whose private /tmp hides the empty login file it made,
-		// so each start of the session makes that file again before it nests one.
-		loginStandIn := code.Values[tenting.PlaceholderLoginFile]
-		if loginStandIn == account.LoginFile {
-			t.Fatalf("ForAgent() inside a tent fills %s with the real login file %s; want an empty file in its place", tenting.PlaceholderLoginFile, account.LoginFile)
-		}
-		t.Cleanup(func() { _ = os.Remove(loginStandIn) })
-		if info, err := os.Stat(loginStandIn); err != nil || info.Size() != 0 {
-			t.Errorf("Stat(%s) = %v, %v; want the empty file ForAgent() made", loginStandIn, info, err)
-		}
-		nest := func(line string) string {
-			return ": >" + loginStandIn + " && " + code.Line(shell.Posix(), line)
-		}
-		build := `printf '#!/bin/sh\necho built >` + built + `\n' >"$TMPDIR/build" && chmod 700 "$TMPDIR/build" && "$TMPDIR/build"`
-		if _, err := session.CheckLine(worktree, nest(build)); err != nil {
-			t.Errorf("the code's run of a program it wrote in its TMPDIR = %v; want it to run", err)
-		}
-		if _, err := os.Stat(filepath.Join(worktree, built)); err != nil {
-			t.Errorf("Stat(%s) = %v; want the file the code wrote", built, err)
-		}
-		probeCaches := `case "$TMPDIR" in /tmp/?*) ;; *) exit 1;; esac && echo probe >"$GOCACHE/probe"`
-		if _, err := session.CheckLine(worktree, nest(probeCaches)); err != nil {
-			t.Errorf("the code's write in its build cache, with its TMPDIR beneath /tmp = %v; want both", err)
-		}
-		cacheProbe := filepath.Join(agentCacheUnder(t, h.Path, os.Getenv("HOME")), "go-build", "probe")
-		if _, err := os.Stat(cacheProbe); err != nil {
-			t.Errorf("Stat(%s) = %v; want the file the code wrote in the hub's agent cache", cacheProbe, err)
-		}
-		_, err = session.CheckLine(worktree, nest(writeAccount))
-		if !errors.Is(err, tenting.ErrRefused) || !strings.Contains(err.Error(), "Permission denied") {
-			t.Errorf("the code's write in the session's account directory = %v; want permission denied", err)
 		}
 	}) {
 		return
@@ -273,7 +211,7 @@ func confineTaskStart(t *testing.T, h *hubforge.Hub, task string) tenting.Confin
 	writeTestFile(t, filepath.Join(configDir, tenting.GrantsFileName), string(shipped))
 	lymbin.ApproveTenter(t, tenterPath, configDir)
 
-	confinement, err := tenting.ForAgentUnder(tenterPath, bolt, worktree, records, worktree, func() (tenting.Account, error) { return account, nil }, t.TempDir(), home)
+	confinement, err := tenting.ForAgentUnder(tenterPath, bolt, worktree, records, func() (tenting.Account, error) { return account, nil }, t.TempDir(), home)
 	if err != nil {
 		t.Fatalf("ForAgent() = %v", err)
 	}

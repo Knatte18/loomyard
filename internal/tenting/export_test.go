@@ -25,7 +25,7 @@ func WithCheckLimit(c Confinement, limit time.Duration) Confinement {
 var CheckOf = checkOf
 
 // ForAgentUnder answers ForAgent's Confinement with lym's per-user temp root at tempRoot and the user's home at home.
-func ForAgentUnder(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner string, account func() (Account, error), tempRoot, home string) (Confinement, error) {
-	return forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner, account,
+func ForAgentUnder(tenterPath, boltDir, worktreeRoot, recordsRoot string, account func() (Account, error), tempRoot, home string) (Confinement, error) {
+	return forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, account,
 		func() (string, error) { return tempRoot, nil }, func() (string, error) { return home, nil })
 }

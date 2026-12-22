@@ -856,7 +856,7 @@ User-facing modules each get one `lym <module>` namespace:
   `shim`, the switch at `shim` on such a kernel, where sessions start outside tenter with the git shim first on PATH;
   `off`, the switch off;
   and `n/a`, a kernel without the Landlock ABI tenter needs, older than Linux 7.1, or a host tenter does not run on.
-  lym asks the kernel once per process, and in state `n/a` every session and code run starts untented whatever the switch says,
+  lym asks the kernel once per process, and in state `n/a` every session starts untented whatever the switch says,
   with no check start, guard, refusal or warning.
   Reed's status bar shows the state after the autonomy buttons:
   an `on`, a `shim` and an `off` button, the current one lit, or a plain `n/a`;
@@ -883,7 +883,7 @@ User-facing modules each get one `lym <module>` namespace:
   and a tent writes nothing there.
   That directory goes first on a tented session's PATH, so the `git` the session finds is the shim,
   and it is off the PATH of every code run lym starts.
-  The rest of a launch's or code run's PATH is lym's own, with every link resolved and missing entries dropped;
+  The rest of a launch's PATH is lym's own, with every link resolved and missing entries dropped;
   a revival keeps the pane shell's.
   A start at `shim` makes the directory too and puts it first on that session's PATH.
   A tented start also sets `SHLVL`, so no non-interactive bash inside on a socket reads `~/.bashrc`, which the shipped policy does not grant.
@@ -891,7 +891,6 @@ User-facing modules each get one `lym <module>` namespace:
   and creates it before each start.
   A tented start also sets the tent block of the hub's language row, placing that language's build and package caches beneath that directory;
   a setting that names a host path is set only where the path exists.
-  A nested start's tools write their temporary files beneath the `TMPDIR` tenter names and their caches beneath the agent cache.
   A policy without that placeholder, or a cache directory that is a link, is refused until the operator acts.
   The shipped policy sets `required: true`, an `except` list on `/etc` and a size on each private place.
   The shipped policy keeps the editor and direnv files at the worktree's root that run on open, as `internal/autorunfiles` lists them, read-only,
@@ -921,16 +920,6 @@ User-facing modules each get one `lym <module>` namespace:
   The same switch starts the operator's own session from `lym claude run` under `lym tenter run`, on the account's confined config directory.
   `lym claude run` then refuses to start from inside a tent.
   `lym claude login` always starts outside tenter, since the login it stores belongs in the account's own directory.
-  It also runs, under the same `_tenter/` policy, the code lym's own programs start in a worktree, since an LLM wrote it:
-  gate tier commands and build steps, a plan card's Verify line that is not one gate call, Drift's capture and compare,
-  the hardener's dev deploy and the language rename checks, each after a check start of tenter.
-  A step an agent starts from inside its tent runs in a nested start, with a temp directory tenter makes for it under the session's private `/tmp`
-  and an empty directory in place of the account's config directory.
-  The worktree's code so reads and writes nothing of that config directory and gets none of the account's variables.
-  It still reaches the provider through the outer start's proxy, whose trusted route spends the account.
-  With the switch on and no lym binary to run tenter, or a start tenter refuses,
-  such a step fails with its way forward and never runs outside tenter;
-  a farm run is never wrapped, since the farm isolates it.
   A tent reaches the network through tenter's proxy alone.
   The proxy's trusted routes hold the credentials, and none allows a GitHub write.
   lym's tokens live in `lym-credentials` under its per-user state directory, which no tent may read, and a start whose tent can read it is refused.
@@ -1361,9 +1350,6 @@ User-facing modules each get one `lym <module>` namespace:
   ✅ Implemented. See the `internal/slackengine` and `internal/slackcli` package documentation.
 - **gate** — the tier runner:
   `lym gate test` runs the numbered tiers the hub declares in `gate.tiers` over explicit targets or `--all`, each tier taking the hub-wide gate slots it asks for, bounded by its `gate.tiers.<tier>.timeout_min`, counted by its counter, of a counter kind `internal/langtable` declares, and logged with a summary line and a run record under the board;
-  while tenting is on, each tier command and build step that runs on this machine runs inside tenter, reading the one policy every session reads, `_tenter/` in the Bolt checkout,
-  so the llm tier's sessions get the network that policy grants;
-  with no tenter to run, or a check start tenter refuses, the call refuses with the way forward and runs no tier, and a farm run is never wrapped;
   a `--card` scope under the `go` scoper takes the cards' packages and every package whose build or tests reach one of them,
   and it also vets those packages under each other tier tag that adds a file to one of them,
   so a tag-set compile break fails at the card;

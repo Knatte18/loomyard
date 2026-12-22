@@ -1,6 +1,6 @@
 // tentaccount.go resolves the account a start inside tenter runs on, which fills the policy's account placeholder.
 // It also resolves the variables the started program gets inside tenter for its engine and that account,
-// and the PATH it gets there, with the git shim directory ahead of it for a session and absent for a code run.
+// and the PATH it gets there, with the git shim directory ahead of it.
 
 package shuttleengine
 
@@ -12,8 +12,6 @@ import (
 	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/dotgit"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
@@ -124,79 +122,33 @@ func revivalTentAccount(reader TentAccountReader, root, anchorPath, strandGUID s
 	}
 }
 
-// codeRunTentAccount returns the resolver of the account the code lym runs runs on, as reader reads it.
-// Code started from the session of the strand named strandName runs on the account that strand's session runs on.
-// The strand is the one of that name in the reed state under anchorPath,
-// so a record that a dead strand of the same name left behind is never read.
-// Its session's account is the one its shuttle run launched on, found among the run records under root.
-// With no such run it is the one its session opened under anchorPath launched on.
-// Code started outside every session, with strandName empty, runs on the account a fresh launch takes now.
-// So does code started from a strand reed does not hold, or from one shuttle neither ran nor opened.
-// An unreadable reed state or record is an error, as is a run that names no account.
-// A nil reader names no account.
-func codeRunTentAccount(reader TentAccountReader, root, anchorPath, strandName string) func() (TentAccount, error) {
-	if reader == nil {
-		return nil
-	}
-	return func() (TentAccount, error) {
-		if strandName == "" {
-			return reader.NextTentAccount()
-		}
-		reedState, err := reedengine.LoadState(filepath.Join(anchorPath, lymdirs.DotLymDirName))
-		if err != nil {
-			return TentAccount{}, err
-		}
-		if reedState == nil {
-			return reader.NextTentAccount()
-		}
-		for _, strand := range reedState.Strands {
-			if strand.Name == strandName {
-				return strandTentAccount(reader, root, anchorPath, strand.GUID)
-			}
-		}
-		return reader.NextTentAccount()
-	}
-}
-
-// withoutAccountVariables returns the resolver of resolve's account with each of its variables removed from the program.
-// The code a session starts inside its tent may not reach the account, so a variable naming it would mislead that code.
-// A nil resolve names no account, and so does the nil resolver it returns.
-func withoutAccountVariables(resolve func() (TentAccount, error)) func() (TentAccount, error) {
-	if resolve == nil {
-		return nil
-	}
-	return func() (TentAccount, error) {
-		account, err := resolve()
-		if err != nil {
-			return TentAccount{}, err
-		}
-		removed := make(map[string]string, len(account.Env))
-		for name := range account.Env {
-			removed[name] = ""
-		}
-		account.Env = removed
-		return account, nil
-	}
-}
-
 // tentPath is how a program inside tenter gets its PATH.
 type tentPath struct {
-	// Path is the literal PATH of a program with no shim directory, where empty removes the variable.
-	// Beside a shim directory it is the literal PATH after that directory, where empty stands for the pane shell's own.
+	// Path is the literal PATH after ShimDir, where empty stands for the pane shell's own.
 	Path string
-	// ShimDir is the git shim directory that goes first on PATH, empty for a program that gets none.
+	// ShimDir is the git shim directory that goes first on PATH.
 	ShimDir string
 }
 
 // sessionPath returns the PATH of a session launched in the tenter at tenterPath:
-// the git shim directory, then this process's PATH without any shim directory and with every link resolved.
+// the git shim directory, then this process's PATH without any shim directory.
+// Every link on that PATH is resolved, and its missing entries are dropped.
 // It fails when no shim directory can be named for the binary.
 func sessionPath(seams tenterSeams, tenterPath string) (tentPath, error) {
 	path, err := revivalPath(seams, tenterPath)
 	if err != nil {
 		return tentPath{}, err
 	}
-	path.Path = codeRunPath(seams).Path
+	processPath := os.Getenv("PATH")
+	if seams.path != nil {
+		processPath = seams.path()
+	}
+	root, err := tenting.GitShimRoot()
+	if err != nil {
+		// With no root, a shim directory is still known by its script.
+		root = ""
+	}
+	path.Path = tenting.ResolvedPath(tenting.StripGitShimDirs(processPath, root))
 	return path, nil
 }
 
@@ -216,21 +168,6 @@ func revivalPath(seams tenterSeams, tenterPath string) (tentPath, error) {
 	return tentPath{ShimDir: shimDir}, nil
 }
 
-// codeRunPath returns the PATH of code lym runs:
-// this process's PATH without any git shim directory, with every link resolved and missing entries dropped.
-func codeRunPath(seams tenterSeams) tentPath {
-	processPath := os.Getenv("PATH")
-	if seams.path != nil {
-		processPath = seams.path()
-	}
-	root, err := tenting.GitShimRoot()
-	if err != nil {
-		// With no root, a shim directory is still known by its script.
-		root = ""
-	}
-	return tentPath{Path: tenting.ResolvedPath(tenting.StripGitShimDirs(processPath, root))}
-}
-
 // tentConfinement returns AgentConfinement's answer under tenterPath for a start from worktreeRoot in cfg's hub.
 // The start runs on the account resolve names, nil for none; resolve is called only when the policy declares the account.
 // The account's confined config directory and real login file fill the policy's account placeholders.
@@ -239,9 +176,8 @@ func codeRunPath(seams tenterSeams) tentPath {
 // a nil reader adds none of the engine's.
 // It also gets the worktree root and, when the worktree's git data resolves, the git common dir it belongs to.
 // Its PATH and shim variable are those of path.
-// Inside a tent the empty directory it takes for the account's lasts as long as sessionOwner.
 // home answers the user's home directory, which holds the hub's agent cache; nil takes the process's own.
-func tentConfinement(tenterPath string, cfg Config, worktreeRoot, sessionOwner string, reader TentAccountReader, resolve func() (TentAccount, error), path tentPath, home func() (string, error)) (tenting.Confinement, error) {
+func tentConfinement(tenterPath string, cfg Config, worktreeRoot string, reader TentAccountReader, resolve func() (TentAccount, error), path tentPath, home func() (string, error)) (tenting.Confinement, error) {
 	var account TentAccount
 	var placeholders func() (tenting.Account, error)
 	if resolve != nil {
@@ -251,7 +187,7 @@ func tentConfinement(tenterPath string, cfg Config, worktreeRoot, sessionOwner s
 			return tenting.Account{ConfigDir: account.Dir, LoginFile: account.LoginFile}, err
 		}
 	}
-	confinement, err := AgentConfinement(tenterPath, cfg.BoltDir, worktreeRoot, cfg.RecordsDir, sessionOwner, placeholders, home)
+	confinement, err := AgentConfinement(tenterPath, cfg.BoltDir, worktreeRoot, cfg.RecordsDir, placeholders, home)
 	if err != nil {
 		return tenting.Confinement{}, err
 	}
@@ -261,11 +197,7 @@ func tentConfinement(tenterPath string, cfg Config, worktreeRoot, sessionOwner s
 	}
 	maps.Copy(env, account.Env)
 	env[tenting.WorktreeEnv] = worktreeRoot
-	if path.ShimDir == "" {
-		env["PATH"] = path.Path
-	} else {
-		confinement.OuterPath = path.Path
-	}
+	confinement.OuterPath = path.Path
 	confinement.PathPrefix = path.ShimDir
 	env[tenting.GitShimDirEnv] = path.ShimDir
 	if geometry, err := dotgit.Read(worktreeRoot); err == nil {

@@ -13,9 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -23,7 +21,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/hostrunkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
 func TestLaunchInTenter(t *testing.T) {
@@ -389,149 +386,6 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 	})
 }
 
-func TestStrandSessionOwner(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	const worktree = "/hubs/one/task"
-	tests := []struct {
-		name string
-		// runs maps a run directory's name to the strand its record names.
-		runs map[string]string
-		// damaged adds a run directory whose record does not parse.
-		damaged bool
-		// opened maps an opened session's token to the strand its record names.
-		opened map[string]string
-		// want is "run:<run directory's name>", "open:<token>" or "worktree".
-		want string
-	}{
-		{name: "TheStrandsRunDirectoryOwnsIt", runs: map[string]string{"run-a": "g1"}, opened: map[string]string{"tok": "g1"}, want: "run:run-a"},
-		{name: "TheStrandsOpenedSessionOwnsIt", runs: map[string]string{"run-a": "g2"}, opened: map[string]string{"tok": "g1"}, want: "open:tok"},
-		{name: "AStrandShuttleNeitherRanNorOpenedTakesTheWorktree", runs: map[string]string{"run-a": "g2"}, want: "worktree"},
-		{name: "AnUnreadableRunRecordTakesTheWorktree", damaged: true, opened: map[string]string{"tok": "g1"}, want: "worktree"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			runRoot := t.TempDir()
-			for name, guid := range tt.runs {
-				runDir := filepath.Join(runRoot, name)
-				if err := os.Mkdir(runDir, 0o755); err != nil {
-					t.Fatalf("create %s: %v", runDir, err)
-				}
-				if err := saveRunState(runDir, RunState{StrandGUID: guid}); err != nil {
-					t.Fatalf("save the run record in %s: %v", runDir, err)
-				}
-			}
-			if tt.damaged {
-				damaged := filepath.Join(runRoot, "run-b")
-				if err := os.Mkdir(damaged, 0o755); err != nil {
-					t.Fatalf("create %s: %v", damaged, err)
-				}
-				if err := os.WriteFile(filepath.Join(damaged, runStateFileName), []byte("{"), 0o644); err != nil {
-					t.Fatalf("write the damaged run record: %v", err)
-				}
-			}
-			anchor := t.TempDir()
-			for token, guid := range tt.opened {
-				if err := saveOpenRecord(openSessionDir(anchor, token), openRecord{StrandGUID: guid}); err != nil {
-					t.Fatalf("save the record of the opened session %s: %v", token, err)
-				}
-			}
-			want := worktree
-			if kind, name, found := strings.Cut(tt.want, ":"); found {
-				want = filepath.Join(runRoot, name)
-				if kind == "open" {
-					want = openSessionDir(anchor, name)
-				}
-			}
-			if got := strandSessionOwner(runRoot, anchor, "g1", worktree); got != want {
-				t.Errorf("strandSessionOwner(%q) = %q; want %q", "g1", got, want)
-			}
-		})
-	}
-}
-
-func TestCodeRunConfinement(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	const tenter = "/opt/bin/lym"
-	bolt := boltDeclaringRecords(t)
-	if err := os.Mkdir(filepath.Join(bolt, lymdirs.LymDirName), 0o755); err != nil {
-		t.Fatalf("create the Bolt checkout's config directory: %v", err)
-	}
-	if _, err := configengine.Set(configengine.Dirs{Board: bolt}, gateslot.ConfigSpec(), configengine.LayerDefault, []yamlengine.KV{{Key: gateslot.ScoperKey, Value: "go"}}); err != nil {
-		t.Fatalf("write the gate config: %v", err)
-	}
-	records := t.TempDir()
-	worktree := t.TempDir()
-	refusal := errors.Join(tenting.ErrRefused, errors.New("tenter: config directory not approved"))
-	tests := []struct {
-		name     string
-		tenting  TentingSwitch
-		tenter   string
-		checkErr error
-		// wantConfigDir is the confinement's config directory; empty wants the zero Confinement.
-		wantConfigDir string
-		// wantErr is a part of the error's text, which names its way forward; empty wants no error.
-		wantErr string
-	}{
-		{name: "SwitchOffRunsOutsideAnInstalledTenter", tenting: TentingSwitchOff, tenter: tenter},
-		{name: "SwitchAtShimRunsOutsideAnInstalledTenter", tenting: TentingSwitchShim, tenter: tenter},
-		{name: "SwitchOnRunsUnderTheHubsOnePolicy", tenting: TentingSwitchOn, tenter: tenter, wantConfigDir: filepath.Join(bolt, lymdirs.TenterConfigDirName)},
-		{name: "SwitchOnWithNoTenterRunsNothing", tenting: TentingSwitchOn, wantErr: "way forward: run lym from its installed binary on Linux, or turn shuttle.tenting off"},
-		{name: "ARefusedStartRunsNothing", tenting: TentingSwitchOn, tenter: tenter, checkErr: refusal, wantErr: "so lym runs no code of the worktree under it; way forward: for a config not approved"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			checkedFrom := ""
-			seams := quietTentSockets(t, tenterSeams{
-				find: func() string { return tt.tenter },
-				check: func(_ tenting.Confinement, dir string, _, _ []string) (tenting.Check, error) {
-					checkedFrom = dir
-					return tenting.Check{}, tt.checkErr
-				},
-			})
-
-			got, err := codeRunConfinement(Config{Tenting: tt.tenting, BoltDir: bolt, RecordsDir: records}, worktree, worktree, nil, nil, seams)
-
-			if tt.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || got.Tenter != "" {
-					t.Errorf("codeRunConfinement() = %+v, %v; want no confinement and an error holding %q", got, err, tt.wantErr)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("codeRunConfinement() error = %v", err)
-			}
-			if tt.wantConfigDir == "" {
-				if got.Tenter != "" || checkedFrom != "" {
-					t.Errorf("codeRunConfinement() = %+v, checked from %q; want the zero Confinement and no check", got, checkedFrom)
-				}
-				return
-			}
-			if got.Tenter != tt.tenter || got.ConfigDir != tt.wantConfigDir || checkedFrom != worktree {
-				t.Errorf("codeRunConfinement() = %+v, checked from %q; want tenter %s, config dir %s, checked from %s", got, checkedFrom, tt.tenter, tt.wantConfigDir, worktree)
-			}
-			if got.Values["records"] != records {
-				t.Errorf("codeRunConfinement() records = %q; want %q", got.Values["records"], records)
-			}
-			home, err := seams.userHome()
-			if err != nil {
-				t.Fatalf("userHome() error = %v", err)
-			}
-			cache := agentCacheOf(t, home)
-			want := map[string]string{
-				tenting.WorktreeEnv: worktree, "PATH": "/usr/bin", "SHLVL": "1", tenting.GitShimDirEnv: "",
-				"GOCACHE": filepath.Join(cache, "go-build"), "GOMODCACHE": filepath.Join(cache, "go-mod"), "GOTOOLCHAIN": "local",
-			}
-			if !reflect.DeepEqual(got.Env, want) {
-				t.Errorf("codeRunConfinement() env = %v; want %v", got.Env, want)
-			}
-		})
-	}
-}
-
 // TestRevivalLine pins that a replayed line runs inside the tenter rebuilt from the switch, or with the shim at shim.
 // That holds whatever wrap the stored line holds or lacks.
 // The filter reads the line inside that wrap, and a line that starts nothing gets no check start.
@@ -748,12 +602,12 @@ func TestRevivalLine(t *testing.T) {
 	}
 }
 
-// TestTentAccount pins the account a start inside tenter runs on, for a session's launch, a revival and a code run.
+// TestTentAccount pins the account a start inside tenter runs on, for a session's launch and a revival.
 // Under a policy that declares account_dir and login_file, the account's confined config directory and login fill them.
 // The program gets the account's variables and the engine's own inside tenter.
 // Each tented start also names its worktree and that worktree's code store.
-// A session and a revival get the git shim directory first on PATH, and a code run gets a PATH without it.
-// A launch and a code run get the starting process's PATH with its links resolved, and a revival keeps the pane shell's.
+// Each gets the git shim directory first on PATH.
+// A launch gets the starting process's PATH after it with its links resolved, and a revival keeps the pane shell's.
 func TestTentAccount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -765,15 +619,14 @@ func TestTentAccount(t *testing.T) {
 		declares = cacheOnly + "  account_dir: {kind: dir}\n  login_file: {kind: file}\n"
 		session  = "session"
 		revival  = "revival"
-		codeRun  = "code run"
 	)
 	numbered := TentAccount{Dir: "/h/.claude-account2", LoginFile: "/h/login2", Env: map[string]string{"ACCOUNT_HOME": "/h/.claude-account2"}}
 	onDefault := TentAccount{Dir: "/h/.claude", LoginFile: "/h/login", Env: map[string]string{"ACCOUNT_HOME": ""}}
 	notRegistered := errors.New("account 5 is not registered on this machine; way forward: register it with `lym claude account register 5`")
-	inner := map[string]string{session: "launch-cmd", revival: "claude --resume s1", codeRun: "go test ./x"}
+	inner := map[string]string{session: "launch-cmd", revival: "claude --resume s1"}
 	tests := []struct {
 		name string
-		// start is the start under test: session, revival or code run.
+		// start is the start under test: session or revival.
 		start  string
 		grants string
 		off    bool
@@ -785,19 +638,13 @@ func TestTentAccount(t *testing.T) {
 		damaged string
 		// opened are the records of opened sessions, by session token.
 		opened map[string]openRecord
-		// strands are the live strands in reed's state under the anchor; nil writes no state.
-		strands []reedengine.Strand
-		// damagedReed writes a reed state that does not parse.
-		damagedReed bool
-		// strand is the guid a revival names, or the name of the session a code run starts from.
+		// strand is the guid a revival names.
 		strand string
 		// shimOnPath opens the starting process's PATH with a shim directory.
-		// A code run strips it, and a revival never reads that PATH.
+		// A launch strips it, and a revival never reads that PATH.
 		shimOnPath bool
 		// linkedPath gives the starting process a PATH of a link to a directory, a missing directory and /usr/bin.
 		linkedPath bool
-		// inside starts from inside a tent.
-		inside bool
 		// wantSet is the account whose directory and login file fill account_dir and login_file; nil wants no --set.
 		wantSet *TentAccount
 		// wantEnv is the words that set the program's environment inside tenter; empty wants the line itself.
@@ -816,17 +663,13 @@ func TestTentAccount(t *testing.T) {
 			wantSet:  &onDefault, wantEnv: `'env' '-u' 'ACCOUNT_HOME' 'LYM_TENTED=1' 'ENGINE_QUIET=1'`,
 		},
 		{
-			name: "ACodeRunStartedWithTheShimDirectoryOnPathGetsAPathWithoutIt", start: codeRun, grants: cacheOnly + "grants: {}\n",
-			shimOnPath: true, wantEnv: `'env' '-u' 'LYM_GIT_SHIM_DIR' 'ENGINE_QUIET=1'`,
+			name: "ASessionLaunchedWithAShimDirectoryOnPathGetsItsOwnAlone", start: session, grants: cacheOnly + "grants: {}\n",
+			shimOnPath: true, wantEnv: `'env' 'LYM_TENTED=1' 'ENGINE_QUIET=1'`,
 			accounts: &scriptedTentAccounts{next: onDefault},
 		},
 		{
 			name: "ASessionLaunchGetsItsPathWithEachLinkResolved", start: session, grants: cacheOnly + "grants: {}\n",
 			linkedPath: true, wantEnv: `'env' 'LYM_TENTED=1'`,
-		},
-		{
-			name: "ACodeRunGetsItsPathWithEachLinkResolved", start: codeRun, grants: cacheOnly + "grants: {}\n",
-			linkedPath: true, wantEnv: `'env' '-u' 'LYM_GIT_SHIM_DIR'`,
 		},
 		{
 			name: "ARevivalTakesNothingFromTheStartingProcesssPath", start: revival, grants: cacheOnly + "grants: {}\n",
@@ -846,34 +689,6 @@ func TestTentAccount(t *testing.T) {
 		{
 			name: "AnAccountTheEngineRefusesStartsNothing", start: session, grants: declares,
 			accounts: &scriptedTentAccounts{launchedErr: notRegistered}, wantErr: []string{"lym claude account register 5"},
-		},
-		{
-			// A dead strand of the same name left a newer record at running.
-			name: "ACodeRunFromASessionRunsOnTheAccountOfItsLiveStrandsRunNotANewerStaleOne", start: codeRun, grants: declares,
-			accounts: &scriptedTentAccounts{launched: map[string]TentAccount{"run-a": onDefault, "run-b": numbered}, next: onDefault},
-			runs: map[string]RunState{
-				"run-a": {StrandGUID: "g-dead", StrandName: "ly:writer", Outcome: runOutcomeRunning, CreatedAt: "2026-01-02T00:00:00Z"},
-				"run-b": {StrandGUID: "g1", StrandName: "ly:writer", Outcome: runOutcomeRunning, CreatedAt: "2026-01-01T00:00:00Z"},
-			},
-			strands: []reedengine.Strand{{GUID: "g1", Name: "ly:writer"}},
-			strand:  "ly:writer",
-			wantSet: &numbered, wantEnv: `'env' '-u' 'LYM_GIT_SHIM_DIR' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
-		},
-		{
-			name: "ACodeRunWhoseStrandsCannotBeReadRefuses", start: codeRun, grants: declares,
-			accounts: &scriptedTentAccounts{next: onDefault}, damagedReed: true, strand: "ly:writer",
-			wantErr: []string{"reed state file", "lym reed down"},
-		},
-		{
-			name: "ACodeRunOutsideEverySessionOnTheDefaultAccountRemovesItsVariable", start: codeRun, grants: declares,
-			accounts: &scriptedTentAccounts{next: onDefault},
-			wantSet:  &onDefault, wantEnv: `'env' '-u' 'ACCOUNT_HOME' '-u' 'LYM_GIT_SHIM_DIR' 'ENGINE_QUIET=1'`,
-		},
-		{
-			// The account directory stays the reader's here: the process's own tent mark decides what fills the placeholder.
-			name: "ACodeRunInsideATentGetsNoVariableOfItsAccount", start: codeRun, grants: declares, inside: true,
-			accounts: &scriptedTentAccounts{next: numbered},
-			wantSet:  &numbered, wantEnv: `'env' '-u' 'ACCOUNT_HOME' '-u' 'LYM_GIT_SHIM_DIR' 'ENGINE_QUIET=1'`,
 		},
 		{
 			name: "ARevivalRunsOnTheAccountOfTheRunItsStrandsGUIDFinds", start: revival, grants: declares,
@@ -906,18 +721,6 @@ func TestTentAccount(t *testing.T) {
 			accounts: &scriptedTentAccounts{next: numbered},
 			opened:   map[string]openRecord{"tok": {StrandGUID: "g2"}}, strand: "g2",
 			wantSet: &numbered, wantEnv: `'env' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
-		},
-		{
-			// Dead strands of the same name left a session record and a run record at running.
-			name: "ACodeRunFromAnOpenedSessionRunsOnTheAccountItsLiveStrandOpenedOn", start: codeRun, grants: declares,
-			accounts: &scriptedTentAccounts{launched: map[string]TentAccount{"run-a": onDefault, "tok-a": onDefault, "tok-b": numbered}, next: onDefault},
-			runs: map[string]RunState{
-				"run-a": {StrandGUID: "g-old", StrandName: "ly:explore", Outcome: runOutcomeRunning, CreatedAt: "2026-01-02T00:00:00Z"},
-			},
-			opened:  map[string]openRecord{"tok-a": {StrandGUID: "g-dead"}, "tok-b": {StrandGUID: "g2"}},
-			strands: []reedengine.Strand{{GUID: "g2", Name: "ly:explore"}},
-			strand:  "ly:explore",
-			wantSet: &numbered, wantEnv: `'env' '-u' 'LYM_GIT_SHIM_DIR' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
 		},
 	}
 	for _, tt := range tests {
@@ -952,20 +755,6 @@ func TestTentAccount(t *testing.T) {
 					t.Fatalf("save the record of the opened session %s: %v", token, err)
 				}
 			}
-			dotLym := filepath.Join(anchor, lymdirs.DotLymDirName)
-			if tt.strands != nil {
-				if err := reedengine.SaveState(dotLym, &reedengine.ReedState{Strands: tt.strands}); err != nil {
-					t.Fatalf("save the reed state: %v", err)
-				}
-			}
-			if tt.damagedReed {
-				if err := os.MkdirAll(dotLym, 0o755); err != nil {
-					t.Fatalf("create %s: %v", dotLym, err)
-				}
-				if err := os.WriteFile(filepath.Join(dotLym, "reed.json"), []byte("{"), 0o644); err != nil {
-					t.Fatalf("write the damaged reed state: %v", err)
-				}
-			}
 			var reader TentAccountReader
 			if tt.accounts != nil {
 				reader = *tt.accounts
@@ -975,7 +764,6 @@ func TestTentAccount(t *testing.T) {
 				check: func(tenting.Confinement, string, []string, []string) (tenting.Check, error) {
 					return tenting.Check{}, nil
 				},
-				inside: func() bool { return tt.inside },
 			})
 			if tt.shimOnPath {
 				shimDir, err := tenting.EnsureGitShimDir(tenter)
@@ -1007,11 +795,7 @@ func TestTentAccount(t *testing.T) {
 			case session:
 				got, worktree, codeStore, err = startTentSession(t, cfg, tenter, tt.accounts, seams.home, seams.path)
 			case revival:
-				got, _, _, err = reviveLine(shell.Posix(), cfg, worktree, worktree, root, inner[revival], nil, reader, revivalTentAccount(reader, root, anchor, tt.strand), seams)
-			case codeRun:
-				var confinement tenting.Confinement
-				confinement, err = codeRunConfinement(cfg, worktree, root, reader, codeRunTentAccount(reader, root, anchor, tt.strand), seams)
-				got = confinement.Line(shell.Posix(), inner[codeRun])
+				got, _, _, err = reviveLine(shell.Posix(), cfg, worktree, worktree, inner[revival], nil, reader, revivalTentAccount(reader, root, anchor, tt.strand), seams)
 			}
 
 			if len(tt.wantErr) > 0 {
@@ -1035,11 +819,8 @@ func TestTentAccount(t *testing.T) {
 					set = " --set 'account_dir=" + tt.wantSet.Dir + "'" + set + " --set 'login_file=" + tt.wantSet.LoginFile + "'"
 				}
 				vars := tentVars(worktree, codeStore)
-				switch tt.start {
-				case session:
+				if tt.start == session {
 					vars = launchVars(worktree, codeStore)
-				case codeRun:
-					vars = codeRunVars(worktree, codeStore)
 				}
 				if linkedDir != "" {
 					vars = strings.Replace(vars, "/usr/bin'", linkedDir+":/usr/bin'", 1)
@@ -1074,12 +855,6 @@ func tentVars(worktree, codeStore string) string {
 // The session runs outside tenter, with every lym binary's git shim directory, /shim/x, first on its PATH.
 func shimLine(worktree, codeStore, line string) string {
 	return "'env' 'LYM_CODE_STORE=" + codeStore + "' 'LYM_GIT_SHIM_DIR=/shim/x' 'LYM_WORKTREE=" + worktree + "' 'PATH=/shim/x':\"$PATH\" 'sh' -c '" + line + "'"
-}
-
-// codeRunVars returns the words a tented code run gets for its worktree, code store, PATH and shell level.
-// Each word is followed by a space.
-func codeRunVars(worktree, codeStore string) string {
-	return "'LYM_CODE_STORE=" + codeStore + "' 'LYM_WORKTREE=" + worktree + "' 'PATH=/usr/bin' 'SHLVL=1' "
 }
 
 // startTentSession starts a session through a Runner under cfg, in a linked worktree.

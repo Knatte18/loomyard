@@ -11,31 +11,6 @@
 // The module is not standalone-capable and does not go through internal/cliwire.
 // It has no target directory, state, plan or stencils to wire, and it resolves hub membership itself.
 //
-// # Confinement
-//
-// While tenting is on, each tier command and build step a call runs on this machine runs inside tenter.
-// So does a `card-verify` line that is not one gate call.
-// `test` and `red-first` alike resolve the confinement once per call, through `shuttleengine.CodeRunConfinement`.
-// tenter reads the one policy every session of the hub reads, `_tenter/` in the hub's Bolt checkout,
-// so the policy that confines an agent's code lies outside every worktree,
-// and the llm tier's sessions get the network that policy grants.
-// The policy's `worktree` placeholder holds the root the call's shells run under, a plain git worktree's own included.
-// A red-first run in a checkout of the base keeps the worktree's root there.
-// The checkout holds no `.git` for a `read_only` entry to name.
-// A Python or TypeScript checkout also links its installed packages from the worktree.
-// The policy therefore needs a grant of its own for the checkout under lym's temp root.
-// A check start of tenter comes first.
-// The call refuses, with the way forward, when tenting is on and no tenter runs.
-// It refuses the same way when tenter refuses the check start, and it never runs a shell outside tenter in its place.
-// A red-first run in a checkout of the base makes a second check start there before its first tier.
-// That start lists the checkout and writes beside it, and a failure refuses the call, naming the grant to add.
-// tenter passes on only the variables its policy keeps.
-// The variables the gate sets for a tier command or a build step are therefore set again inside tenter.
-// They are the hub env module's variables and the tier's or the build's own env.
-// They are also `GOFLAGS`, the run marker, the slot, the prebuilt binary and the build-server switches.
-// Any other variable the call inherited reaches the code only when the policy keeps it.
-// A farm run is never wrapped: the farm runs it in a namespace of its own.
-//
 // # Fixer rig
 //
 // The cold fixer's runner and reed come from `shuttleengines.Access`, with the hub's strand broker as the dial.
@@ -723,9 +698,6 @@
 // A leftover in a session of its own, such as a test host, therefore dies too.
 // Bound: a process that cleared its environment, or runs where no environment is readable by pid, escapes that kill;
 // on Windows the shell's kill-on-close job ends its tree instead.
-// A shell run inside tenter passes the entry on to nothing it starts.
-// That kill then sees none of its processes.
-// With tenter's namespaces layer, tenter ends its PID namespace when the shell ends.
 //
 // The `go list` that expands a tier's package pattern sets `GOTOOLCHAIN=local` and appends `-mod=readonly` to GOFLAGS,
 // so the worktree's go.mod picks no other Go release and the listing rewrites neither go.mod nor go.sum.
