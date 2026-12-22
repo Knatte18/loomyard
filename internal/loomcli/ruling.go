@@ -1,7 +1,7 @@
-// ruling.go implements `lym loom decision rule`, which records a call made on a run once its task's scope closed.
+// ruling.go implements `lym loom decision rule`, which records a ruling on how a run goes on.
 // It also holds the recorder the arbiter call writes its rulings through, and the landing's section that lists them.
 // Every write goes into the decision record's `## Rulings` section under the run's decision lock.
-// A `decision rule` call also sends the run's live agents a notice quoting the ruling.
+// A `decision rule` call also sends the run's live agents a notice quoting the ruling, except at the Describe row.
 
 package loomcli
 
@@ -20,17 +20,21 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/loomcore"
+	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
 // rulingInput holds the flag values of one `decision rule` call.
+// noChange says the call asks for no change to the work.
 type rulingInput struct {
 	by       string
 	call     string
 	finding  string
 	followUp string
+	noChange bool
 }
 
 // decisionWayRuleOpenScope is the way forward of a ruling on a run whose scope is still open.
@@ -101,7 +105,8 @@ func rulingID(by, finding, call string) string {
 // It then sends the run's live agents a notice quoting the ruling, and reports who got it on the envelope.
 // It refuses a --by other than parent or operator, an empty call and a caller the decision verbs refuse.
 // It also refuses a call too long for the notice.
-// It refuses a run whose scope is still open, where the call is a decision instead.
+// At the Describe row it refuses a call without in.noChange, and records one with it without a notice.
+// At every other row it refuses a run whose scope is still open, where the call is a decision instead.
 func decisionRuleVerb(out io.Writer, slug string, deps decisionDeps, in rulingInput) int {
 	refuse := func(format string, args ...any) int {
 		return output.Err(out, fmt.Sprintf("loom: %s rule: ", decisionGroup)+fmt.Sprintf(format, args...))
@@ -131,11 +136,15 @@ func decisionRuleVerb(out io.Writer, slug string, deps decisionDeps, in rulingIn
 	if found {
 		currentRow = st.CurrentProducer
 	}
+	row := loomcore.JudgeRulingRow(currentRow, loomshed.NameDescribe, in.noChange)
+	if row.Refusal != "" {
+		return refuse("%s", row.Refusal)
+	}
 	closed, err := deps.scopeClosed(currentRow)
 	if err != nil {
 		return refuse("read where the run's scope closes: %s; %s", err, decisionWayLock)
 	}
-	if !closed {
+	if !closed && row.Notify {
 		return refuse("the run stands at %s, where the task's scope is open; %s", cmp.Or(currentRow, "no row"), decisionWayRuleOpenScope)
 	}
 
@@ -149,7 +158,7 @@ func decisionRuleVerb(out io.Writer, slug string, deps decisionDeps, in rulingIn
 		FollowUp: strings.TrimSpace(in.followUp),
 	}
 	line := decisionRuleNoticeLine(deps.recordPath, ruling)
-	if !noticeFits(deps, line) {
+	if row.Notify && !noticeFits(deps, line) {
 		return refuse("the ruling notice would pass the line creel delivers in one hook field; %s", decisionWayRuleTooLong)
 	}
 	if err := writeRulings(deps.recordPath, []discussionparser.Ruling{ruling}, deps.commit); err != nil {
@@ -161,14 +170,17 @@ func decisionRuleVerb(out io.Writer, slug string, deps decisionDeps, in rulingIn
 		}
 		return refuse("%s; %s", err, decisionWayRuleWrite)
 	}
-	var halted shedengine.State
-	if found && st.State != shedengine.StateRunning {
-		halted = st.State
-	}
-	notified, heldBack, noticeErrors := notifyLiveRuns(deps, halted, nil, func(string, bool) []string { return []string{line} })
-	// The shared reasons promise that a re-entry delivers added entries, which no re-entry does for a ruling.
-	for i := range heldBack {
-		heldBack[i].Reason = fmt.Sprintf("the run is %s, so this strand's run has ended and waking it would start work no run owns", halted)
+	notified, heldBack, noticeErrors := []string{}, []decisionNoticeHeldBack{}, []decisionNoticeError{}
+	if row.Notify {
+		var halted shedengine.State
+		if found && st.State != shedengine.StateRunning {
+			halted = st.State
+		}
+		notified, heldBack, noticeErrors = notifyLiveRuns(deps, halted, nil, func(string, bool) []string { return []string{line} })
+		// The shared reasons promise that a re-entry delivers added entries, which no re-entry does for a ruling.
+		for i := range heldBack {
+			heldBack[i].Reason = fmt.Sprintf("the run is %s, so this strand's run has ended and waking it would start work no run owns", halted)
+		}
 	}
 	return output.Ok(out, noticeOutcome(map[string]any{
 		"slug":          slug,
@@ -184,11 +196,12 @@ func decisionRuleCmd(st *decisionState) *cobra.Command {
 	var in rulingInput
 	cmd := &cobra.Command{
 		Use:         "rule [<slug>]",
-		Short:       "record a call made on the run once its task's scope closed",
+		Short:       "record a ruling on how the run goes on",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `rule records a call on how the run goes on once its task's scope closed, from
-its first Code-Review round on, such as keeping a change, reverting one or
-accepting a gap. It writes the call as a block of the decision record's
+		Long: `rule records a call on how the run goes on, such as keeping a change,
+reverting one or accepting a gap, once its task's scope closed at its first
+Code-Review round, or with --no-change at the Describe row.
+It writes the call as a block of the decision record's
 "## Rulings" section, which the run's agents and reviewers read, and commits
 the record. It then sends the run's live agents a notice quoting the ruling,
 and refuses a --call too long for that notice.
@@ -198,8 +211,14 @@ task's project, titled by the work, with the module labels of what it changes;
 --follow-up names that note in the ruling. A second call with the same --by,
 --finding and --call rewrites the first.
 
+At the Describe row no agent can change the work any more, so the call is
+refused: a change to the work is a board note for a new task. --no-change says
+the call asks for no change, such as accepting a gap; at Describe it is then
+recorded and no agent is notified. At every other row the flag changes nothing.
+
 It refuses while the scope is open, where "decision add" records the call,
-and takes the callers "add" takes, with --by parent or operator.
+except at the Describe row, which answers as above whether or not the scope
+is open. It takes the callers "add" takes, with --by parent or operator.
 
 Example:
   lym loom decision rule <slug> --by parent --finding D2 --call "keep the guard the diff adds"`,
@@ -216,6 +235,7 @@ Example:
 	cmd.Flags().StringVar(&in.call, "call", "", "the ruling, in one line")
 	cmd.Flags().StringVar(&in.finding, "finding", "", "the id of the review finding the ruling settles, when it settles one")
 	cmd.Flags().StringVar(&in.followUp, "follow-up", "", "the slug and title of the board note that carries the work the ruling leaves outside the run")
+	cmd.Flags().BoolVar(&in.noChange, "no-change", false, "the ruling asks for no change to the work, which the Describe row requires")
 	return cmd
 }
 
@@ -234,6 +254,6 @@ func rulingsSection(recordPath string) func() (string, error) {
 		if err != nil || len(lines) == 0 {
 			return "", err
 		}
-		return "## Rulings\n\nThe calls made on the run once its scope closed:\n\n" + strings.Join(lines, "\n"), nil
+		return "## Rulings\n\nThe rulings made on the run:\n\n" + strings.Join(lines, "\n"), nil
 	}
 }

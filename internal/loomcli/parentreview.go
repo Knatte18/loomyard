@@ -156,7 +156,7 @@ func parentReviewWayDecision(slug string, parent hubgeom.Parent, parentErr error
 	if parentErr == nil && parent.Name != "" {
 		who = "the run's parent orch " + parent.Name
 	}
-	return fmt.Sprintf(`way forward: a call the parent still wants made goes in with "lym loom decision add %s --by parent", run by %s; once the task's scope is closed, as from Code-Review on, record it instead as a ruling with "lym loom decision rule %[1]s --by parent", and file only work the run does not do as a board note in the task's project`, slug, who)
+	return fmt.Sprintf(`way forward: a call the parent still wants made goes in with "lym loom decision add %s --by parent", run by %s; once the task's scope is closed, as from Code-Review on, record it instead as a ruling with "lym loom decision rule %[1]s --by parent", and file only work the run does not do as a board note in the task's project; at the Describe row "lym loom decision rule" takes only a call that asks for no change, with --no-change, and a change to the work is a board note for a new task`, slug, who)
 }
 
 // parentAnswerRefusalText returns the refusal text of an answer to the ask numbered number that refusal turned down.
@@ -369,7 +369,8 @@ answer refused. A call the parent still wants made after a refusal goes in with
 "lym loom decision add <slug> --by parent"; once the task's scope is closed, as
 from Code-Review on, it is recorded instead as a ruling with "lym loom decision
 rule <slug> --by parent", and only work the run does not do is filed as a board
-note in the task's project.
+note in the task's project. At the Describe row "decision rule" takes only a
+call with --no-change, and a change to the work is a board note for a new task.
 
 The callers are every orch on the run's beam chain, read at call time, the
 orch strand the ask went to, and the operator's own unnamed shell; the strand

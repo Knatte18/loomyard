@@ -1755,6 +1755,7 @@ User-facing modules each get one `lym <module>` namespace:
   or once that segment has run, until its Finalize row; a later call on how the run goes on becomes a ruling recorded with `decision rule`,
   and work outside the run becomes a board note in the task's project.
   `decision rule` sends each live agent one notice quoting the ruling.
+  At the Describe row, where no agent can change the work any more, it takes only a call with `--no-change`, and sends no notice.
   `decision add` still takes a `bug` entry's record titled `No test seam` or `No bug fixed` that changes nothing else.
   At a Code-Review decision escalation, `lym loom circling continue --in-scope <finding-id>` rules a finding the record already asks for in scope,
   and the next round's fixer takes it.

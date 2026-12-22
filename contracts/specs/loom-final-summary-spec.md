@@ -123,7 +123,7 @@ The artifact never holds that section itself,
 so it reaches the pull request and the landing commit whichever producer wrote the artifact last.
 After the regression check both consumers append the run's rulings, when it received any:
 a `## Rulings` section listing each ruling block of the decision record's `## Rulings` section, which `internal/loomcli` renders.
-The landing so keeps every call made on the run once its scope closed.
+The landing so keeps every ruling the run received.
 `Finalize` also appends, after those sections, a `## Flaky test failures` section to its landing commit and its GitHub merge.
 It lists each failure of its landing gate that passed when run once more on the same head, and it is absent when there was none.
 

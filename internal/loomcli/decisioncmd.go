@@ -17,8 +17,8 @@ func (c *loomCLI) decisionCmd() *cobra.Command {
 		Long: `decision holds the verbs through which a design call made after the Discussion
 ended is recorded in the decision record. "decision add" records it,
 "decision replace" folds, changes or withdraws earlier calls, "decision rule"
-records a call made once the task's scope closed, and "decision store"
-re-copies the committed record onto the run's board entry.
+records a ruling on how the run goes on, and "decision store" re-copies the
+committed record onto the run's board entry.
 
 The verb takes an optional slug naming the task worktree. A task worktree
 addresses itself; from the prime the slug is required. On a beam,
@@ -54,7 +54,7 @@ a failed copy is "record_store_error" and never fails the verb.
 It then notifies the run's other live agents.
 
 --by is parent, operator, arbiter (only from the run's arbiter strand) or
-answerer (only from the run relay of an orch on the run's beam chain).
+answerer (only from the run relay).
 --title, --decision and --rationale are required without --from.
 Callers other than an orch on the run's beam chain, the arbiter, the run relay
 or the sampler session (--by operator only) are refused, as is any call while Discussion-Write
@@ -70,8 +70,8 @@ name that narrower run.
 
 From the first Code-Review round until Finalize only a bug's "No test seam" or
 "No bug fixed" entry that changes nothing else is taken: record any other call
-with "decision rule", or rule an asked-for finding in with
-"lym loom circling continue --in-scope <id>".
+with "decision rule" (at Describe only with --no-change), or rule an asked-for
+finding in with "lym loom circling continue --in-scope <id>".
 
 --amends-plan also records the title in the plan amendment record; it needs an
 approved plan. Then run "lym loom goto --to Plan-Burler-Review", then resume.

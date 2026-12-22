@@ -82,6 +82,11 @@ While the scope is closed:
   The run's parent records it with `lym loom decision rule <slug> --by parent` before it accepts the round,
   and no `Decision for <slug>:` note records it.
   The arbiter lists its rulings in its verdict, and lym records them.
+- Once the run stands at Describe, nothing in the work can be changed, and feedback from there on is a new task.
+  `lym loom decision rule` refuses there, and a change to the work is filed as the next bullet says.
+  A call that asks for no change, such as accepting a gap, is recorded with `--no-change`, and no agent is notified of it.
+  PR-Review has fixers that can act on a ruling, so that row takes rulings as before.
+  On a recipe whose scope never closes, such as the hardener's, the same holds at Describe.
 - Work the run does not do is filed as a board note in the task's project with `lym board upsert` and kind note,
   titled by the work and with the module labels of what it changes, never as a change to this task.
   That holds for the operator's feedback after the scope closed, and for a folded call a send-back would have recorded again.

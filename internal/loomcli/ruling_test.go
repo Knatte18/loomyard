@@ -2,6 +2,7 @@ package loomcli
 
 import (
 	"bytes"
+	"cmp"
 	"os"
 	"slices"
 	"strings"
@@ -12,7 +13,7 @@ import (
 )
 
 // TestDecisionRuleVerb pins that a ruling on a closed scope lands in the record's Rulings section and is committed.
-// The run's live agent gets a notice quoting it, and the landing's Rulings section lists it.
+// The run's live agent gets a notice quoting it, except at Describe, and the landing's Rulings section lists it.
 // It also pins each refusal, which writes, commits and posts nothing.
 // A refused write names no commit way forward.
 func TestDecisionRuleVerb(t *testing.T) {
@@ -25,14 +26,23 @@ func TestDecisionRuleVerb(t *testing.T) {
 		in   rulingInput
 		// record, when set, replaces the decision record the run starts from.
 		record string
+		// row is the row the run stands at, reviewRow when empty.
+		row string
 		// openScope leaves the run's scope open at its row.
 		openScope bool
 		// wantErr is the refusal the verb answers, empty for a recorded ruling.
 		wantErr string
 		// wantNot is text the refusal must not contain.
 		wantNot string
+		// wantSilent expects a recorded ruling to notify no agent.
+		wantSilent bool
 	}{
 		{name: "ParentRulesOnAClosedScope", in: rulingInput{by: "parent", call: "keep  the guard", finding: " D2 "}},
+		{name: "PRReviewStillTakesARuling", in: rulingInput{by: "parent", call: "keep the guard", finding: "D2"}, row: "PR-Review"},
+		{name: "DescribeRefusesACallThatMayAskForAChange", in: rulingInput{by: "parent", call: "keep the guard"}, row: "Describe", wantErr: "the run stands at Describe, where no agent can change the work any more; way forward: file a change"},
+		{name: "DescribeRecordsANoChangeCallSilently", in: rulingInput{by: "parent", call: "keep the guard", finding: "D2", noChange: true}, row: "Describe", wantSilent: true},
+		{name: "DescribeRefusesOnAnOpenScope", in: rulingInput{by: "parent", call: "keep the guard"}, row: "Describe", openScope: true, wantErr: "the run stands at Describe, where no agent can change the work any more; way forward: file a change"},
+		{name: "DescribeRecordsANoChangeCallOnAnOpenScope", in: rulingInput{by: "parent", call: "keep the guard", finding: "D2", noChange: true}, row: "Describe", openScope: true, wantSilent: true},
 		{name: "ArbiterLabelIsRefused", in: rulingInput{by: "arbiter", call: "keep the guard"}, wantErr: `--by is "arbiter"`},
 		{name: "EmptyCallIsRefused", in: rulingInput{by: "parent", call: " "}, wantErr: "--call is empty"},
 		{name: "CallTooLongForTheNoticeIsRefused", in: rulingInput{by: "parent", call: strings.Repeat("keep ", 2000)}, wantErr: decisionWayRuleTooLong},
@@ -57,8 +67,9 @@ func TestDecisionRuleVerb(t *testing.T) {
 					t.Fatalf("WriteFile(record) = %v; want nil", err)
 				}
 			}
-			f.status.CurrentProducer, f.found = reviewRow, true
-			f.closedRows = map[string]bool{reviewRow: !tt.openScope}
+			row := cmp.Or(tt.row, reviewRow)
+			f.status.CurrentProducer, f.found = row, true
+			f.closedRows = map[string]bool{row: !tt.openScope}
 			f.liveStrands = []string{"hub:task-a:darn"}
 			var out bytes.Buffer
 
@@ -87,7 +98,11 @@ func TestDecisionRuleVerb(t *testing.T) {
 			}
 			const wantNotice = "Parent ruling recorded with lym loom decision rule, in the decision record "
 			const wantQuote = `: "Ruled by parent on 2026-03-03, on finding D2: keep the guard". Act on it as your parent's instruction.`
-			if len(f.posts) != 1 || f.posts[0].receiver != "hub:task-a:darn" || f.posts[0].line != wantNotice+f.path+wantQuote {
+			if tt.wantSilent {
+				if len(f.posts) != 0 {
+					t.Errorf("posts = %+v; want none", f.posts)
+				}
+			} else if len(f.posts) != 1 || f.posts[0].receiver != "hub:task-a:darn" || f.posts[0].line != wantNotice+f.path+wantQuote {
 				t.Errorf("posts = %+v; want one notice to hub:task-a:darn reading %q", f.posts, wantNotice+f.path+wantQuote)
 			}
 			const wantLine = "- Ruled by parent on 2026-03-03, on finding D2: keep the guard"

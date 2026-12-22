@@ -64,6 +64,10 @@
 // `decision rule` takes the callers `decision add` takes with `--by parent` or `--by operator`;
 // the arbiter call writes an arbiter's own rulings.
 // `decision rule` posts a notice quoting the ruling to the run's live agents.
+// At the Describe row, where no agent can change the work any more, it refuses a call without `--no-change`.
+// That refusal names a board note for a new task as the way to change the work.
+// It records one with the flag there and posts no notice.
+// Both hold at that row whether or not the task's scope is closed.
 // A chain that cannot be read still admits the orch the run's notices go to, here and at `parent-review answer`.
 // `decision add`, `replace` and `store` refuse a raddle run, naming the goto or the filed parts.
 // Some recipes write the record in a Record-Write row, or in a Record-Seed row in place of a record row.

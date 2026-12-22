@@ -101,7 +101,7 @@ const (
 	decisionWayNoticeTooLong   = "way forward: shorten the decision or rationale, put the detail in a file and name that file in the entry"
 	decisionWayLock            = `way forward: re-run the verb; nothing was written`
 	decisionWayJudgeOpen       = `way forward: re-run the call once Drift-Verify has ended its judge session: wait for a running judge, or run "lym loom resume" when the row is halted; or record the decision now without --amends-plan and without a PATTERN change; nothing was written`
-	decisionWayScopeClosed     = `way forward: record a call on how the run goes on with "lym loom decision rule", and file only work the run does not do as a board note in the task's project with "lym board upsert" and kind note; at a Code-Review decision escalation, rule a finding the record already asks for in scope with "lym loom circling continue --in-scope <finding-id>"; nothing was written`
+	decisionWayScopeClosed     = `way forward: record a call on how the run goes on with "lym loom decision rule", and file only work the run does not do as a board note in the task's project with "lym board upsert" and kind note; at a Code-Review decision escalation, rule a finding the record already asks for in scope with "lym loom circling continue --in-scope <finding-id>"; at the Describe row "lym loom decision rule" takes only a call that asks for no change, with --no-change, and a change to the work is a board note for a new task; nothing was written`
 
 	replaceWayRebuild   = `way forward: re-read the record, rebuild the --from file from it and re-run "lym loom decision replace" with the sha256 of the record you read as --base-sha256`
 	replaceWayAdd       = `way forward: record the call with "lym loom decision add"`
