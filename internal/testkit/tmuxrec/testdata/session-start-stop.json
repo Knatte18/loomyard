@@ -209,7 +209,7 @@
         "set-option",
         "-g",
         "status-format[0]",
-        "#[list=on align=left]#[list=left-marker]\u003c#[list=right-marker]\u003e#[list=on]#{W:#{?#{@lym_strands},#[range=user|shell #{?window_active,list=focus bg=white fg=black bold,bg=colour236 fg=white}] shell #[norange list=on default] ,#{?#{\u0026\u0026:#{@lym_own},#{!=:#{@lym_hidden},1}},#[range=window|#{window_index} #{?window_active,list=focus bg=#{?#{@strand_color},#{@strand_color},white} fg=black bold,bg=colour236 fg=#{?#{@strand_color},#{@strand_color},white}#{?#{@lym_unseen}, underscore,}}] #{window_name}#{P:#{?#{@lym_wait}, ⏳#{@lym_wait} #{e|/:#{e|-:%s,#{@lym_wait_start}},60}m,}#{?#{@lym_warn}, ⚠#{@lym_warn},}} #[norange list=on default] ,#{?#{\u0026\u0026:#{\u003e:#{session_windows},1},#{!=:#{@lym_hidden},1}},#[range=window|#{window_index} #{?window_active,list=focus bg=white fg=black bold,bg=colour236 fg=white}] #{window_name} #[norange list=on default] ,}}}}"
+        "#[list=on align=left]#[list=left-marker]\u003c#[list=right-marker]\u003e#[list=on]#{W:#{?#{@lym_strands},#[range=user|shell #{?window_active,list=focus bg=white fg=black bold,bg=colour236 fg=white}] shell #[norange list=on default] ,#{?#{\u0026\u0026:#{@lym_own},#{!=:#{@lym_hidden},1}},#[range=window|#{window_index} #{?window_active,list=focus bg=#{?#{@strand_color},#{@strand_color},white} fg=black bold,bg=colour236 fg=#{?#{@strand_color},#{@strand_color},white}#{?#{@lym_unseen}, underscore,}}] #{window_name}#{P:#{?#{@lym_wait}, ⏳#{@lym_wait} #{e|/:#{e|-:%s,#{@lym_wait_start}},60}m,}} #[norange list=on default] ,#{?#{\u0026\u0026:#{\u003e:#{session_windows},1},#{!=:#{@lym_hidden},1}},#[range=window|#{window_index} #{?window_active,list=focus bg=white fg=black bold,bg=colour236 fg=white}] #{window_name} #[norange list=on default] ,}}}}"
       ]
     },
     {
@@ -227,7 +227,7 @@
         "set-option",
         "-g",
         "status-format[2]",
-        "#[list=on align=left]#[list=left-marker]\u003c#[list=right-marker]\u003e#[list=on]#[range=user|follow #{?#{!=:#{@lym_follow},off},bg=green fg=black bold,bg=colour236 fg=white}] follow #[norange list=on default] #{?#{||:#{m:*slack-on*,#{@lym_slack_state}},#{m:*slack-off*,#{@lym_slack_state}}},#[range=user|slack #{?#{m:*slack-on*,#{@lym_slack_state}},bg=green fg=black bold,bg=colour236 fg=white}] slack #[norange list=on default] ,}#{?#{\u0026\u0026:#{@lym_strand_name},#{\u0026\u0026:#{@lym_rc_click_command},#{@lym_button_dir}}},#[range=user|rc #{?#{@lym_rc},bg=green fg=black bold,bg=colour236 fg=white}] RC #[norange list=on default] ,}#[range=user|away #{?#{m:*away-on*,#{@lym_slack_state}},bg=green fg=black bold,bg=colour236 fg=white}] away #[norange list=on default] #{?#{||:#{m:*autonomy-halts*,#{@lym_autonomy_state}},#{m:*autonomy-full*,#{@lym_autonomy_state}}},auto #[range=user|autonomy-halts #{?#{m:*autonomy-halts*,#{@lym_autonomy_state}},bg=green fg=black bold,bg=colour236 fg=white}] halts #[norange list=on default] #[range=user|autonomy-full #{?#{m:*autonomy-full*,#{@lym_autonomy_state}},bg=red fg=white bold,bg=colour236 fg=white}] full #[norange list=on default] ,}#{?#{||:#{m:*tenting-on*,#{@lym_tenting_state}},#{m:*tenting-off*,#{@lym_tenting_state}}},tenting #[range=user|tenting-on #{?#{m:*tenting-on*,#{@lym_tenting_state}},bg=green fg=black bold,bg=colour236 fg=white}] on #[norange list=on default] #[range=user|tenting-off #{?#{m:*tenting-off*,#{@lym_tenting_state}},bg=white fg=black bold,bg=colour236 fg=white}] off #[norange list=on default] ,#{?#{m:*tenting-n/a*,#{@lym_tenting_state}},tenting n/a ,}}"
+        "#[list=on align=left]#[list=left-marker]\u003c#[list=right-marker]\u003e#[list=on]#[range=user|follow #{?#{!=:#{@lym_follow},off},bg=green fg=black bold,bg=colour236 fg=white}] follow #[norange list=on default] #{?#{||:#{m:*slack-on*,#{@lym_slack_state}},#{m:*slack-off*,#{@lym_slack_state}}},#[range=user|slack #{?#{m:*slack-on*,#{@lym_slack_state}},bg=green fg=black bold,bg=colour236 fg=white}] slack #[norange list=on default] ,}#{?#{\u0026\u0026:#{@lym_strand_name},#{\u0026\u0026:#{@lym_rc_click_command},#{@lym_button_dir}}},#[range=user|rc #{?#{@lym_rc},bg=green fg=black bold,bg=colour236 fg=white}] RC #[norange list=on default] ,}#[range=user|away #{?#{m:*away-on*,#{@lym_slack_state}},bg=green fg=black bold,bg=colour236 fg=white}] away #[norange list=on default] #{?#{||:#{m:*autonomy-halts*,#{@lym_autonomy_state}},#{m:*autonomy-full*,#{@lym_autonomy_state}}},auto #[range=user|autonomy-halts #{?#{m:*autonomy-halts*,#{@lym_autonomy_state}},bg=green fg=black bold,bg=colour236 fg=white}] halts #[norange list=on default] #[range=user|autonomy-full #{?#{m:*autonomy-full*,#{@lym_autonomy_state}},bg=red fg=white bold,bg=colour236 fg=white}] full #[norange list=on default] ,}"
       ]
     },
     {
@@ -398,14 +398,6 @@
         "set-option",
         "-gu",
         "@lym_farm_click_command"
-      ]
-    },
-    {
-      "kind": "tmux",
-      "args": [
-        "set-option",
-        "-gu",
-        "@lym_tenting_click_command"
       ]
     },
     {
@@ -918,17 +910,6 @@
         "%2",
         "@lym_strand_name",
         "tr:pr-reviewer"
-      ]
-    },
-    {
-      "kind": "tmux",
-      "args": [
-        "set-option",
-        "-p",
-        "-u",
-        "-t",
-        "%2",
-        "@lym_warn"
       ]
     },
     {
@@ -1737,17 +1718,6 @@
         "%3",
         "@lym_strand_name",
         "tr:pr-reviewer"
-      ]
-    },
-    {
-      "kind": "tmux",
-      "args": [
-        "set-option",
-        "-p",
-        "-u",
-        "-t",
-        "%3",
-        "@lym_warn"
       ]
     },
     {

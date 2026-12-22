@@ -43,7 +43,7 @@ type fakeSession struct {
 	exited  bool
 	events  []shuttleengine.Event
 	usage   map[string]int // Turn-end message to tokens; a missing message is unknown.
-	idle    bool           // Answered by SessionIdle, which the hub pause and the restart for the tenting switch read.
+	idle    bool           // Answered by SessionIdle, which the hub pause reads.
 	idleSeq []bool         // Consumed before idle.
 	// calls lists the steps the fake creel accepted in order, "send:<text>" for a post or a text inject, "clear", "reload-plugins", "skills:<list>" and "compact:<focus>", then every interrupt.
 	calls        []string
@@ -85,16 +85,6 @@ type fakeSession struct {
 	refusedErr error
 	// readGUIDs lists the strand guid each ReadEvents call named.
 	readGUIDs []string
-	// tentingChanged is the answer TentingChanged gives, and tentingErr its error while set.
-	tentingChanged bool
-	tentingErr     error
-	// tentingAsks counts the TentingChanged calls.
-	tentingAsks int
-}
-
-func (f *fakeSession) TentingChanged(string) (bool, error) {
-	f.tentingAsks++
-	return f.tentingChanged, f.tentingErr
 }
 
 func (f *fakeSession) SessionState(string) (shuttleengine.RunSessionState, error) {
@@ -1337,63 +1327,6 @@ func TestWatcher_RestartFlow(t *testing.T) {
 			},
 		})
 	}
-
-	tenting := []struct {
-		name         string
-		changed      bool
-		idle         bool
-		compareErr   error
-		resumeErr    error
-		wantDone     bool
-		wantRestarts []string
-	}{
-		{name: "ATentingChangeResumesAnIdleOrch", changed: true, idle: true, wantRestarts: []string{"resume"}},
-		{name: "ATentingChangeWaitsForABusyOrch", changed: true},
-		{name: "NoTentingChangeRestartsNothing", idle: true},
-		{name: "AFailedTentingComparisonRestartsNothing", changed: true, idle: true, compareErr: errBoom},
-		{name: "AFailedTentingResumeEndsTheWatcher", changed: true, idle: true, resumeErr: errBoom, wantDone: true, wantRestarts: []string{"resume"}},
-	}
-	for _, x := range tenting {
-		rows = append(rows, restartRow{
-			name: x.name,
-			arrange: func(e *watchEnv) {
-				e.withRestarts()
-				e.failWith = x.resumeErr
-				e.s.tentingChanged, e.s.tentingErr, e.s.idle = x.changed, x.compareErr, x.idle
-			},
-			act:          tickDone,
-			wantDone:     x.wantDone,
-			wantPhase:    PhaseIdle,
-			wantRestarts: x.wantRestarts,
-			check: func(t *testing.T, e *watchEnv, _ string) {
-				if st := e.state(); x.wantDone && !strings.HasPrefix(st.WatcherExit, "restart for the tenting switch failed") {
-					t.Errorf("WatcherExit = %q; want the failed restart recorded", st.WatcherExit)
-				}
-			},
-		})
-	}
-	rows = append(rows, restartRow{
-		name: "ABusyOrchIsComparedAgainOnlyAfterTheInterval",
-		arrange: func(e *watchEnv) {
-			e.withRestarts()
-			e.s.tentingChanged, e.s.idle = true, false
-			e.tick()
-			e.tick()
-			if e.s.tentingAsks != 1 {
-				e.t.Fatalf("comparisons within the interval = %d; want 1", e.s.tentingAsks)
-			}
-			e.s.idle = true
-			e.clock.advance(tentingCheckEvery)
-		},
-		act:          tickDone,
-		wantPhase:    PhaseIdle,
-		wantRestarts: []string{"resume"},
-		check: func(t *testing.T, e *watchEnv, _ string) {
-			if e.s.tentingAsks != 2 {
-				t.Errorf("comparisons = %d; want 2", e.s.tentingAsks)
-			}
-		},
-	})
 
 	for _, tt := range rows {
 		t.Run(tt.name, func(t *testing.T) {

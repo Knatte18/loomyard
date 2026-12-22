@@ -26,8 +26,7 @@ func TestTentingRules(t *testing.T) {
 			{name: "UntentedSender", facts: tentedSendFacts{}},
 			{name: "TentedSenderAsksForTheReceiver", facts: tentedSendFacts{senderTented: true}, wantRead: true},
 			{name: "ReceiverIsNoStrand", facts: tentedSendFacts{senderTented: true, receiverRead: true}},
-			{name: "ReceiverTented", facts: tentedSendFacts{senderTented: true, receiverRead: true, isStrand: true, tented: true}},
-			{name: "ReceiverUntented", facts: tentedSendFacts{senderTented: true, receiverRead: true, isStrand: true}, wantErr: refused},
+			{name: "ReceiverIsAStrand", facts: tentedSendFacts{senderTented: true, receiverRead: true, isStrand: true}, wantErr: refused},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -106,22 +105,12 @@ func TestTentingRules(t *testing.T) {
 
 	t.Run("Sender", func(t *testing.T) {
 		t.Parallel()
-		namespaced := senderTentFacts{linux: true, tentingSeam: true, namespaceRead: true}
-		inNoPane := func(unreadable string) senderTentFacts {
+		namespaced := senderTentFacts{linux: true, namespaceRead: true}
+		paneRead := func(unreadable string) senderTentFacts {
 			facts := namespaced
 			facts.paneRead, facts.unreadable = true, unreadable
 			return facts
 		}
-		inPane := namespaced
-		inPane.paneRead, inPane.paneFound = true, true
-		noSeam := inPane
-		noSeam.tentingSeam = false
-		unreadableRecord := inPane
-		unreadableRecord.recordRead, unreadableRecord.recordUnreadable = true, true
-		tentedRecord := inPane
-		tentedRecord.recordRead, tentedRecord.recordTented = true, true
-		untentedRecord := inPane
-		untentedRecord.recordRead = true
 
 		tests := []struct {
 			name       string
@@ -134,14 +123,9 @@ func TestTentingRules(t *testing.T) {
 			{name: "UnreadableNamespace", facts: senderTentFacts{linux: true, namespaceRead: true, namespaceUnreadable: true}, wantTented: true},
 			{name: "OtherNamespace", facts: senderTentFacts{linux: true, namespaceRead: true, otherNamespace: true}, wantTented: true},
 			{name: "PaneDue", facts: namespaced, wantNext: senderTentReadPane},
-			{name: "InNoPane", facts: inNoPane("")},
-			{name: "FailedStrandListing", facts: inNoPane("the hub's strands could not be read (boom)"), wantTented: true},
-			{name: "LiveStrandWithNoPanePID", facts: inNoPane("the pane process of ly:impl is unknown"), wantTented: true},
-			{name: "NoTentingSeam", facts: noSeam},
-			{name: "RecordDue", facts: inPane, wantNext: senderTentReadRecord},
-			{name: "UnreadableRecord", facts: unreadableRecord, wantTented: true},
-			{name: "TentedRecord", facts: tentedRecord, wantTented: true},
-			{name: "UntentedRecord", facts: untentedRecord},
+			{name: "PaneToldOrNone", facts: paneRead("")},
+			{name: "FailedStrandListing", facts: paneRead("the hub's strands could not be read (boom)"), wantTented: true},
+			{name: "LiveStrandWithNoPanePID", facts: paneRead("the pane process of ly:impl is unknown"), wantTented: true},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {

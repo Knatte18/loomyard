@@ -141,7 +141,7 @@ type rig struct {
 	hubs *creelfake.Hubs
 	// goos, when set before start, is the platform the daemon runs on in place of the host's.
 	goos string
-	// tenting, when set before start, is the daemon's seam to the hub's tenting; nil judges every launch untented.
+	// tenting, when set before start, is the daemon's seam to the hub's tenting; nil places no sender by the records.
 	tenting creelengine.Tenting
 }
 

@@ -55,7 +55,6 @@ func (c *Claude) userStateDir() (string, error) {
 
 // machineDir returns the machine-wide Claude account directory under the per-user lym state directory.
 // It holds the account registry, the usage records, the session ledger, the sample logs and the cached status lines.
-// It also holds the login renewals' records.
 func (c *Claude) machineDir() (string, error) {
 	stateDir, err := c.userStateDir()
 	if err != nil {
@@ -259,43 +258,6 @@ func linkSharedEntries(dir, defaultDir string) error {
 	return nil
 }
 
-// accountGuardedLinks answers the links shared into the account directory of launched, which a tented session may write.
-// It names a link for each shared entry `~/.claude` holds, whatever stands at it in the account directory.
-// A tented session could have put a file of its own where the link belongs.
-// Each names the verb that registers the account as the way to make it again.
-// One in a confined config directory names none, since the next confined start makes a missing link again.
-// An entry whose stat fails otherwise is named too, so it never fails a launch outside tenter.
-// The default config directory, and a launch that names none, answer none.
-func (c *Claude) accountGuardedLinks(launched launchedAccount) ([]shuttleengine.GuardedLink, error) {
-	if launched.ConfigDir == "" {
-		return nil, nil
-	}
-	home, err := c.homeDir()
-	if err != nil {
-		return nil, fmt.Errorf("claudeengine: resolve the home directory of the shared account entries: %w", err)
-	}
-	defaultDir := filepath.Join(home, claudeConfigDirName)
-	if canonicalConfigDir(launched.ConfigDir) == canonicalConfigDir(defaultDir) {
-		return nil, nil
-	}
-	remake := accountRegisterAnyCommand
-	if number, numbered := parseAccountNumber(launched.Account); numbered {
-		remake = fmt.Sprintf(accountRegisterCommand, number)
-	}
-	if launched.LoginDir != "" {
-		remake = ""
-	}
-	var links []shuttleengine.GuardedLink
-	for _, name := range sharedAccountEntries {
-		target := filepath.Join(defaultDir, name)
-		if _, err := os.Stat(target); errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		links = append(links, shuttleengine.GuardedLink{Link: filepath.Join(launched.ConfigDir, name), Target: target, Remake: remake})
-	}
-	return links, nil
-}
-
 // UnregisterAccount implements shuttleengine.AccountKeeper.
 func (c *Claude) UnregisterAccount(number int) error {
 	return c.updateRegistry(func(numbers []int) []int {
@@ -326,8 +288,6 @@ func (c *Claude) RegisteredAccounts() ([]shuttleengine.RegisteredAccount, error)
 // OperatorLaunch implements shuttleengine.AccountKeeper.
 // It refuses a number this machine does not register, naming the verb that registers it.
 // The session exports the account's directory as CLAUDE_CONFIG_DIR.
-// Inside tenter it runs on the account's confined config directory instead, as every start there does.
-// It gets there the variables every start there gets.
 // Its arguments open with the settings that run lym's status line as an `operator` session, ahead of args.
 // The executable is claude.binary when the engine is told a hub's directories, and `claude` on PATH otherwise.
 func (c *Claude) OperatorLaunch(number int, requireLogin bool, args []string) (shuttleengine.OperatorLaunch, error) {
@@ -363,7 +323,5 @@ func (c *Claude) OperatorLaunch(number int, requireLogin bool, args []string) (s
 	}
 	return shuttleengine.OperatorLaunch{
 		Binary: binary, Args: append(launchArgs, args...), Env: map[string]string{claudeConfigDirEnv: env.dir},
-		Tent:    func() (shuttleengine.TentAccount, error) { return c.numberedTentAccount(number) },
-		TentEnv: c.TentEnv(),
 	}, nil
 }

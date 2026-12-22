@@ -278,7 +278,6 @@ or the hub's peers are not approved, or each approved one takes no connection as
 a tier run stays on this machine, and its line names the cause and the operator's way forward.
 A hub whose prime has no origin remote cannot start the farm, since the pairing names its origin;
 the refusal names `git -C <prime> remote add origin <url>`.
-A gate call inside a tent reads the record through a read-only grant of the state directory that holds it.
 
 The server keeps each peer's pairings, runs and caches in directories of that peer's own.
 A run sees its own directory and its peer's caches, and no other run or peer.

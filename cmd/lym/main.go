@@ -285,8 +285,6 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 				fabriccli.InstallRequiredSeams()
 				// A pair's teardown drops the unread creel mail about its run, so no orch reads it as live.
 				orchcli.InstallRunMailDropper()
-				// A shared account link a tented session changed is mailed to an orch even by a runner with no notifier of its own.
-				orchcli.InstallLinkNotifier()
 				// A records replay merges the board by entry through boardengine's Bolt replayer, in the detached push child and in a pull-first Bolt write.
 				fabricengine.RegisterBoltReplayer(boardengine.FabricReplay{})
 				// Every event append commits the hub's event record,

@@ -178,16 +178,8 @@ Every Claude Code session `lym` starts runs with bypass permissions.
 A Codex session asks for no approval either, and its writes are bounded only where Codex's own sandbox can start.
 `lym` belongs on a machine you will hand to its agents.
 
-One confinement is under construction.
-The `shuttle.tenting` setting runs each agent session inside tenter,
-under a policy you install in the hub and approve with `lym tenter approve`.
-It is off by default, is for Linux, and is applied by tenter, a module of its own that lym is built with.
-
-It is not supported yet, and tenter has not been proven on a live hub.
-Leave `shuttle.tenting` off until this section says otherwise.
-
 On a Linux that restricts user namespaces through AppArmor,
-boot such a hub from a Konsole window, not a VS Code terminal,
+boot a hub from a Konsole window, not a VS Code terminal,
 whose AppArmor label grants agents user namespaces.
 Codex's sandbox then cannot start there.
 

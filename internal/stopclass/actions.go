@@ -284,7 +284,7 @@ var actionTable = map[Action]actionRow{
 		text: "pick among the options the orch would put to the operator, such as the design of a fix for a finding of its own " +
 			"or the task to file for it, where an option another row covers keeps that row's cell, " +
 			"and take a step no other row covers; never a step that needs the operator's terminal or hands, " +
-			"such as `lym tenter approve`, the release of a task that runs in the operator's own pane, " +
+			"such as `lym peer approve`, the release of a task that runs in the operator's own pane, " +
 			"or a choice that widens what an agent may reach, such as a grant or a weaker start guard",
 		halts: VerdictOperator, full: VerdictOrch, reports: true,
 		enforcedBy: enforcedByOrchRole,

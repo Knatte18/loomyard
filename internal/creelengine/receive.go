@@ -139,7 +139,7 @@ func (s *Store) Confirm(mail HubMail) bool {
 // A sending hub that does not know the field confirms without it;
 // there only its rule that the replier holds the message bounds the holder.
 // Mail it does not confirm is journaled as a drop.
-// Confirmed mail a tented sender sent to an untented strand is journaled as a drop too, a confirm that answers no.
+// Confirmed mail a tented sender sent to a strand is journaled as a drop too, a confirm that answers no.
 // Its refusal answers codeTentedReceiver, from which the sending daemon tells its sender the way forward.
 // A refusal is an answer; an error is transient, so the sending daemon retries.
 func (s *Store) Deliver(mail HubMail) (DeliverAnswer, error) {
@@ -190,11 +190,7 @@ func (s *Store) Deliver(mail HubMail) (DeliverAnswer, error) {
 	if err != nil {
 		return DeliverAnswer{}, err
 	}
-	refuseTented := false
-	if mail.Tented {
-		isStrand, tented := s.judgeReceiver(strands, mail.Receiver)
-		refuseTented = isStrand && !tented
-	}
+	refuseTented := mail.Tented && s.judgeReceiver(strands, mail.Receiver)
 	var repository string
 	if confirmed {
 		repository = s.sendingRepository(sendingHub)

@@ -169,18 +169,6 @@ type RunState struct {
 	// RecordsSessionStarts is the launch's declaration that it writes a session-start line, copied from the launch.
 	// Startup needs that line beside the ready pane; a false value keeps pane-only startup.
 	RecordsSessionStarts bool `json:"recordsSessionStarts,omitempty"`
-	// Tented records that the session's latest launch ran inside tenter.
-	// A session whose record no longer matches the tenting switch is restarted under it once idle.
-	Tented bool `json:"tented,omitempty"`
-	// GuardedPaths names the provider account's files that the session's latest launch said it must not write.
-	// A restart into tenter probes them before anything is stopped.
-	GuardedPaths []string `json:"guardedPaths,omitempty"`
-	// GuardedLinks names the shared links of the provider account's directory that the session's latest launch named.
-	// A restart into tenter checks them, and the end of a session inside tenter puts back each one it changed.
-	GuardedLinks []GuardedLink `json:"guardedLinks,omitempty"`
-	// OutsideTenter records that the spawning Spec keeps every launch of the run outside tenter, copied at spawn.
-	// No change of the switch restarts its session, and a revival of its strand replays its line outside tenter.
-	OutsideTenter bool `json:"outsideTenter,omitempty"`
 	// ForkSubagents records whether the spawning Spec authorized forking subagents, copied at spawn.
 	ForkSubagents bool `json:"forkSubagents,omitempty"`
 	// Engine is the name of the engine the run was started with.
@@ -206,13 +194,6 @@ type RunState struct {
 	// The record's Outcome stays running, so every reader that compares the outcome reads a relaunching run as running.
 	// RunState.relaunching reads the mark against its bound.
 	RelaunchingAt string `json:"relaunchingAt,omitempty"`
-	// LoginRestartedAt is the RFC 3339 time the run's tented session was restarted after a login renewal.
-	// It is cleared once the session ends a turn without an error.
-	// While it is set, a failed login is one the provider refused on the renewed login.
-	LoginRestartedAt string `json:"loginRestartedAt,omitempty"`
-	// LoginNoticedAt is the RFC 3339 time the run's parent was noticed that its tented session's login was not renewed.
-	// It is cleared by the next renewal, and no second notice is sent while it is set.
-	LoginNoticedAt string `json:"loginNoticedAt,omitempty"`
 	// Interrupted is true on a stopped record when lym stopped the run because its session had ended.
 	// It is also true when the run's step was gone, and false when the stop was on purpose.
 	// A later start of the run's role may then resume its session.
@@ -308,13 +289,6 @@ func updateRunState(runDir string, mutate func(rs RunState, found bool) (RunStat
 		return nil
 	}
 	return err
-}
-
-// LaunchTented reports whether the run record in runDir says its session's latest launch ran inside tenter.
-// A directory with no record reads untented; a record that cannot be read is an error.
-func LaunchTented(runDir string) (bool, error) {
-	rs, _, err := loadRunState(runDir)
-	return rs.Tented, err
 }
 
 // loadRunState reads the RunState persisted at <runDir>/run.json.

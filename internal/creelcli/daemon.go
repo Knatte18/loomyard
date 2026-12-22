@@ -95,7 +95,7 @@ func daemonOptions(geometry creelengine.Geometry, hubPath, tempRoot string) cree
 		Delivery: NewHubDelivery(hubPath, reedengine.Outside{}),
 		Hubs:     daemonHubs(geometry, tempRoot),
 		Bridge:   newSlackBridge(hubPath),
-		Tenting:  newHubTenting(geometry, hubPath),
+		Tenting:  newTentingSeam(geometry, hubPath),
 		// The daemon runs outside every tent, so its liveness reading is the host's.
 		ParentReceiver: daemonParentReceiver(hubPath, orchroute.Live),
 		RecordEvent: func(draft hubevents.Draft) {

@@ -47,27 +47,8 @@ type registryEntry struct {
 // The directory is the one the worktree's next launch settles its row to, without writing.
 // A launch that would refuse reads as the row as it stands.
 // An engine told no hub board directory takes the first known directory.
-// A confined resume runs under the confined config directory of the account that directory belongs to;
-// a directory that is no account's refuses it, naming the verb that registers one.
 // An account file that does not read is an error.
-func (c *Claude) resumeConfigDir(runDir string, confined bool) (string, error) {
-	dir, err := c.unconfinedResumeConfigDir(runDir)
-	if err != nil || !confined {
-		return dir, err
-	}
-	launched, err := c.accountOfConfigDir(dir)
-	if err != nil {
-		return "", fmt.Errorf("claudeengine: resolve the account a confined resume runs under: %w", err)
-	}
-	_, confinedLaunched, err := c.confinedLaunch(launched)
-	if err != nil {
-		return "", err
-	}
-	return confinedLaunched.ConfigDir, nil
-}
-
-// unconfinedResumeConfigDir returns the config directory resumeConfigDir names for a resume outside tenter.
-func (c *Claude) unconfinedResumeConfigDir(runDir string) (string, error) {
+func (c *Claude) resumeConfigDir(runDir string) (string, error) {
 	if runDir != "" {
 		_, recorded, found, err := c.recordedAccountLaunch(runDir)
 		if err != nil {
@@ -94,7 +75,7 @@ func (c *Claude) unconfinedResumeConfigDir(runDir string) (string, error) {
 		}
 		return fresh.ConfigDir, nil
 	}
-	dir, err := c.launchConfigDir(true)
+	dir, err := c.launchConfigDir()
 	if err != nil {
 		return "", fmt.Errorf("claudeengine: resolve the account the resumed session runs under: %w", err)
 	}
@@ -103,17 +84,17 @@ func (c *Claude) unconfinedResumeConfigDir(runDir string) (string, error) {
 
 // CarryTranscript implements shuttleengine.TranscriptCarrier.
 // It finds the newest transcript of sessionID for workdir in every known config directory.
-// The directory the resume runs under is the one resumeConfigDir names for runDir and confined.
+// The directory the resume runs under is the one resumeConfigDir names for runDir.
 // runDir is the run directory of the session.
 // When that directory already holds the transcript, nothing is copied and it reports false.
 // Otherwise it copies the transcript there with its session directory, leaves the source in place, and reports true.
 // A session no known directory holds is copied nowhere and reports false.
 // A malformed session id is refused before any file is touched.
-func (c *Claude) CarryTranscript(sessionID, workdir, runDir string, confined bool) (bool, error) {
+func (c *Claude) CarryTranscript(sessionID, workdir, runDir string) (bool, error) {
 	if err := validateSessionID(sessionID); err != nil {
 		return false, fmt.Errorf("%w; Claude's /status shows the session id", err)
 	}
-	resolved, err := c.resumeConfigDir(runDir, confined)
+	resolved, err := c.resumeConfigDir(runDir)
 	if err != nil {
 		return false, err
 	}
@@ -181,10 +162,10 @@ func copyFile(source, target string) error {
 
 // CheckResume implements shuttleengine.SessionResumer.
 // It checks that the session has a transcript for workdir under the directory the resume runs under.
-// That is the directory resumeConfigDir names for runDir's session and confined.
+// That is the directory resumeConfigDir names for runDir's session.
 // It also checks that no live process holds the session according to the registries of every known config directory.
-func (c *Claude) CheckResume(sessionID, workdir, runDir string, confined bool) (string, error) {
-	resolved, err := c.resumeConfigDir(runDir, confined)
+func (c *Claude) CheckResume(sessionID, workdir, runDir string) (string, error) {
+	resolved, err := c.resumeConfigDir(runDir)
 	if err != nil {
 		return "", err
 	}

@@ -39,11 +39,6 @@ type HeaderFacts struct {
 	AccountsKept bool
 	// Autonomy is the prime's autonomy level.
 	Autonomy stopclass.Level
-	// Tenting reports that sessions start inside tenter: the switch is on, on a kernel that enforces tenter.
-	Tenting bool
-	// TentingNotApplicable reports that the kernel cannot enforce tenter.
-	// Sessions then start outside it whatever the switch says, and the tenting switch shows n/a and offers no write.
-	TentingNotApplicable bool
 }
 
 // AccountWindow is one usage window of one account.
@@ -136,9 +131,7 @@ type headerPage struct {
 	Accounts    []accountBar
 	Levels      []stopclass.Level
 	Autonomy    autonomyStatus
-	Tenting     actionStatus
 	AutonomyURL string
-	TentingURL  string
 	// Dev marks the page as a dev-mode server's.
 	Dev bool
 }
@@ -154,7 +147,6 @@ func (s *Server) serveHeader(w http.ResponseWriter, r *http.Request) {
 		Block:       readHubBlock(hub),
 		Levels:      stopclass.Levels(),
 		AutonomyURL: hubURL(hub.Shortname) + "/" + autonomyAction,
-		TentingURL:  hubURL(hub.Shortname) + "/a/" + actionTenting,
 		Dev:         s.dev != nil,
 	}
 	// Without a Runs layout the counts have no page to link to.
@@ -189,9 +181,6 @@ func (s *Server) serveHeader(w http.ResponseWriter, r *http.Request) {
 	page.Accounts = accountBars(page.Facts.Accounts, now)
 	if write, found := s.flight(hub.Shortname + "/" + autonomyAction); found {
 		page.Autonomy = autonomyStatus{actionStatus: statusOf(write, now, hub.Shortname, autonomyAction), PID: write.pid}
-	}
-	if run, found := s.flight(hub.Shortname + "/" + actionTenting); found {
-		page.Tenting = statusOf(run, now, hub.Shortname, actionTenting)
 	}
 	markup, err := PanelRequest{dev: s.dev}.template("header.html", headerTemplate())
 	if err != nil {

@@ -7,7 +7,6 @@
 // It runs the `go build` of ./cmd/lym.
 // That build stamps no VCS information, so it starts no git and costs the same processes on every host.
 // It runs the built `lym` under group kill.
-// It approves a tenter config directory with a copy of `lym` named `tenter`, on a pseudo-terminal and under group kill.
 // It starts an installed farm server and ends it at cleanup.
 // That start runs in an unprivileged user and mount namespace, or as the test's own user with no capability.
 // Every process it starts counts as one through costkit.

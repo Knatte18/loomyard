@@ -1,7 +1,6 @@
 // cli.go builds the cobra command tree for the reed module.
 // The group's pre-run resolves the Engine once per invocation, and the verbs that need it read it from reedCLI.
 // These verbs skip it: watchdog, switch, follow, button, window, detach, arm-window, place-window and retile.
-// The hidden socket probe skips it too.
 // None of them but retile resolves anything from the cwd;
 // arm-window and place-window resolve their worktrees from their flags.
 
@@ -25,7 +24,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/spf13/cobra"
 )
 
@@ -54,9 +52,6 @@ type reedCLI struct {
 	strands strandOps
 	// spawnRemove is the test seam for the detached spawn; nil means the real spawn.
 	spawnRemove func(guid string, recursive bool) error
-	// repairLinks puts back the shared account links that the tented session of a removed strand changed.
-	// Nil repairs nothing.
-	repairLinks func(guid string)
 
 	// endProcesses is the test seam for the pre-step `down` runs in a pair; nil means endPairProcesses.
 	endProcesses func(ctx context.Context) ([]runproc.Ended, error)
@@ -133,19 +128,10 @@ func (c *reedCLI) wireLocation(location *lymcwd.Location) error {
 		return err
 	}
 	c.eng = reedengine.New(cfg, reedGeom, shuttleengines.EnvScrub())
-	dirs := fabricengine.ConfigDirs(location)
-	c.eng.SetRevival(shuttleengine.RevivalWrap(dirs, reedGeom.WorktreeRoot, reedGeom.AnchorPath, orchengine.RevivalFilter(dirs), hubgeom.TentAccounts(location)))
-	c.repairLinks = func(guid string) { shuttleengine.RepairRemovedStrandLinks(dirs, reedGeom.AnchorPath, guid) }
+	c.eng.SetRevival(shuttleengine.Revival(orchengine.RevivalFilter(fabricengine.ConfigDirs(location))))
 	c.hubPath = location.HubPath
 	c.anchorPath = location.AnchorPath()
 	return nil
-}
-
-// repairRemovedLinks runs repairLinks for the removed strand guid, when this reedCLI holds one.
-func (c *reedCLI) repairRemovedLinks(guid string) {
-	if c.repairLinks != nil {
-		c.repairLinks(guid)
-	}
 }
 
 // strandEngine returns the set strands seam, else the resolved engine.
@@ -191,8 +177,7 @@ rather than booting substrate it cannot reach.`,
 			// window is told a worktree directory that may lie outside the hub's worktrees, so a location lookup would refuse it.
 			// retile resolves its own location and moves windows only, so a reed.yaml that fails to load cannot stop it.
 			// detach is told a worktree directory and resolves its own location from it.
-			// The socket probe runs inside a tent from any directory and is told every path it probes.
-			if cmd.Name() == "reed" || cmd.Name() == "watchdog" || cmd.Name() == "switch" || cmd.Name() == "follow" || cmd.Name() == "button" || cmd.Name() == "window" || cmd.Name() == "detach" || cmd.Name() == kwinplace.ArmVerbName || cmd.Name() == kwinplace.ChildVerbName || cmd.Name() == retileVerbName || cmd.Name() == tenting.SocketProbeVerb {
+			if cmd.Name() == "reed" || cmd.Name() == "watchdog" || cmd.Name() == "switch" || cmd.Name() == "follow" || cmd.Name() == "button" || cmd.Name() == "window" || cmd.Name() == "detach" || cmd.Name() == kwinplace.ArmVerbName || cmd.Name() == kwinplace.ChildVerbName || cmd.Name() == retileVerbName {
 				return nil
 			}
 
@@ -234,7 +219,7 @@ rather than booting substrate it cannot reach.`,
 		},
 	}
 
-	parent.AddCommand(c.upCmd(), c.downCmd(), c.addCmd(), c.removeCmd(), c.statusCmd(), c.resumeCmd(), c.attachCmd(), c.windowCmd(), c.detachCmd(), c.watchdogCmd(), c.listCmd(), c.switchCmd(), c.followCmd(), c.buttonCmd(), c.armWindowCmd(), c.placeWindowCmd(), c.retileCmd(), c.socketProbeCmd())
+	parent.AddCommand(c.upCmd(), c.downCmd(), c.addCmd(), c.removeCmd(), c.statusCmd(), c.resumeCmd(), c.attachCmd(), c.windowCmd(), c.detachCmd(), c.watchdogCmd(), c.listCmd(), c.switchCmd(), c.followCmd(), c.buttonCmd(), c.armWindowCmd(), c.placeWindowCmd(), c.retileCmd())
 
 	return parent
 }

@@ -37,7 +37,6 @@ const (
 	actionAnswer           = "answer"
 	actionPRContinue       = "pr-continue"
 	actionOpenPane         = "open-pane"
-	actionTenting          = "tenting"
 	actionThrottleOn       = "throttle-on"
 	actionThrottleOff      = "throttle-off"
 	actionFarm             = "farm"
@@ -138,10 +137,6 @@ func actionTable() map[string]actionSpec {
 			kind: KindAsking, verb: []string{"reed", "window", "."},
 			args: func(InboxItem, url.Values) (actionArgs, error) { return actionArgs{}, nil },
 		},
-		// The key is a confinement key, which only the hub's default layer takes.
-		actionTenting: {
-			verb: []string{"config", "shuttle", "--layer", "default", "--set"}, inPrime: true, args: tentingArgs,
-		},
 		actionThrottleOn: {
 			verb: []string{"gate", "farm", "throttle", "on"}, inPrime: true, onMachine: true, args: throttleArgs,
 		},
@@ -199,30 +194,6 @@ func checkMachine(hub Hub, machine string) error {
 		return fmt.Errorf("no farm machine %q is paired with this hub; refresh the page for the ones that are", machine)
 	}
 	return nil
-}
-
-// checkTentingApplies refuses a write of the tenting switch of hub while its tenting state is n/a.
-// The switch is read by every machine of the hub, so a write from here would reach the machines that enforce tenter.
-func checkTentingApplies(hub Hub) error {
-	facts, err := hub.ReadHeader()
-	if err != nil {
-		return fmt.Errorf("the tenting state of this hub cannot be read, so nothing was written; "+
-			"way forward: clear this cause, then reload: %w", err)
-	}
-	if facts.TentingNotApplicable {
-		return errors.New("tenting is n/a on this machine, whose kernel cannot enforce tenter, so nothing was written; " +
-			"way forward: set the switch from a machine whose kernel enforces tenter")
-	}
-	return nil
-}
-
-// tentingArgs takes the value the tenting switch is set to.
-func tentingArgs(_ InboxItem, form url.Values) (actionArgs, error) {
-	value := form.Get("tenting")
-	if value != "true" && value != "false" {
-		return actionArgs{}, errors.New("pick on or off")
-	}
-	return actionArgs{words: []string{"tenting=" + value, "--why", ViewWhy}}, nil
 }
 
 // gotoArgs takes the row a run is sent to, which is one of its recipe's.
@@ -333,11 +304,6 @@ func checkAction(name string, hub Hub, form url.Values) (actionRequest, error) {
 			return actionRequest{}, err
 		}
 		key, words := name, args.words
-		if name == actionTenting {
-			if err := checkTentingApplies(hub); err != nil {
-				return actionRequest{}, err
-			}
-		}
 		if spec.onMachine {
 			machine := form.Get("machine")
 			if err := checkMachine(hub, machine); err != nil {

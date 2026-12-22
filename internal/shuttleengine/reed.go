@@ -45,19 +45,17 @@ type ReedOps interface {
 // doneWhen is the strand's done-when list, nil for a strand reed must never drop as finished.
 func strandAddSpec(spec Spec, engineName string, launch Launch, doneWhen []string) reedengine.AddSpec {
 	return reedengine.AddSpec{
-		Role:          spec.Role,
-		NameOverride:  spec.NameOverride,
-		Segment:       string(spec.Segment),
-		Provider:      engineName,
-		CreelHooks:    launch.CreelHooks,
-		Warning:       launch.Warning,
-		ScopeRequired: launch.ScopeRequired,
-		Parent:        spec.Parent,
-		Cmd:           launch.Cmd,
-		ResumeCmd:     launch.ResumeCmd,
-		SessionID:     launch.SessionID,
-		Display:       spec.Display,
-		DoneWhen:      doneWhen,
+		Role:         spec.Role,
+		NameOverride: spec.NameOverride,
+		Segment:      string(spec.Segment),
+		Provider:     engineName,
+		CreelHooks:   launch.CreelHooks,
+		Parent:       spec.Parent,
+		Cmd:          launch.Cmd,
+		ResumeCmd:    launch.ResumeCmd,
+		SessionID:    launch.SessionID,
+		Display:      spec.Display,
+		DoneWhen:     doneWhen,
 	}
 }
 

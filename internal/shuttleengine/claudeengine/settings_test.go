@@ -1082,18 +1082,6 @@ func TestPrepare_WritesArtifactsAndReturnsConsistentLaunch(t *testing.T) {
 	if !launch.RecordsSessionStarts {
 		t.Error("Launch.RecordsSessionStarts = false; want true, since the settings record every session start")
 	}
-	wantGuarded := []string{filepath.Join(accountDir, "plugins"), filepath.Join(accountDir, "settings.json"), filepath.Join(accountDir, ".credentials.json")}
-	if !reflect.DeepEqual(launch.GuardedPaths, wantGuarded) {
-		t.Errorf("Launch.GuardedPaths = %q; want the account's plugin tree, settings and credentials %q", launch.GuardedPaths, wantGuarded)
-	}
-	wantLinks := []shuttleengine.GuardedLink{
-		{Link: filepath.Join(accountDir, "settings.json"), Target: filepath.Join(defaultDir, "settings.json"), Remake: "lym claude account register 1"},
-		{Link: filepath.Join(accountDir, "plugins"), Target: filepath.Join(defaultDir, "plugins"), Remake: "lym claude account register 1"},
-		{Link: filepath.Join(accountDir, "CLAUDE.md"), Target: filepath.Join(defaultDir, "CLAUDE.md"), Remake: "lym claude account register 1"},
-	}
-	if !reflect.DeepEqual(launch.GuardedLinks, wantLinks) {
-		t.Errorf("Launch.GuardedLinks = %+v; want the account's own settings, the linked plugin tree and the missing instructions %+v", launch.GuardedLinks, wantLinks)
-	}
 	if !strings.Contains(launch.Cmd, launch.SessionID) {
 		t.Errorf("Launch.Cmd = %q; want it to embed SessionID %q", launch.Cmd, launch.SessionID)
 	}

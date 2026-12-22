@@ -4,7 +4,7 @@
 // and a left click on the shell button returns to the strands' window.
 // The click dispatches on the shell, window and session ranges.
 // It also dispatches on the follow button, the Slack toggles, the RC button and the autonomy buttons.
-// So it does on the farm field, the tenting buttons and the button ranges.
+// So it does on the farm field and the button ranges.
 // The builder is pure.
 // pinBindingsLocked issues its argvs, each non-fatal.
 // Its caller is the geometry pin path that boot and the attach pre-flight run.
@@ -76,14 +76,6 @@ const autonomyButtonCondition = "#{m:" + autonomyButtonPrefix + "*,#{mouse_statu
 // farmClickCommandOption is the server-global user option holding the shell line a click on the farm field runs.
 // The click reads it through `#{E:...}` inside run-shell, like followCommandOption.
 const farmClickCommandOption = "@lym_farm_click_command"
-
-// tentingClickCommandOption is the server-global user option holding the shell line a click on a tenting button runs.
-// The click reads it through `#{E:...}` inside run-shell, like followCommandOption.
-const tentingClickCommandOption = "@lym_tenting_click_command"
-
-// tentingButtonCondition is true for a click on any tenting button, and false for one on the n/a word.
-const tentingButtonCondition = "#{||:#{==:#{mouse_status_range}," + TentingButtonOn + "},#{==:#{mouse_status_range}," +
-	TentingButtonOff + "}}"
 
 // bindingsBuildOption is the server-global user option naming the build whose bindings the server holds.
 // Its value is the build's VCS commit time in RFC 3339 UTC, a space, then its revision label.
@@ -172,9 +164,8 @@ func followClickCommand(followJump bool) string {
 // When remoteControlClick holds, a click on the RC button then runs the line pinned in remoteControlClickCommandOption.
 // When autonomyClick holds, a click on an autonomy button then runs the line pinned in autonomyClickCommandOption.
 // When farmClick holds, a click on the farm field then runs the line pinned in farmClickCommandOption.
-// When tentingClick holds, a click on any tenting button then runs the line pinned in tentingClickCommandOption.
 // Each reports that its line is pinned; when false its branch is not bound.
-func bindingArgvs(switchPrev, switchNext string, followJump, buttonClick, slackClick, remoteControlClick, autonomyClick, farmClick, tentingClick bool) [][]string {
+func bindingArgvs(switchPrev, switchNext string, followJump, buttonClick, slackClick, remoteControlClick, autonomyClick, farmClick bool) [][]string {
 	argvs := [][]string{
 		{"bind-key", "-n", "M-Up", "set-option", followSessionOption, "off", `\;`, "previous-window", `\;`, "if-shell", "-F", "-t", ":", hiddenWindowCondition, selectStrandsWindowCommand},
 		{"bind-key", "-n", "M-Down", "set-option", followSessionOption, "off", `\;`, "next-window", `\;`, "if-shell", "-F", "-t", ":", hiddenWindowCondition, "select-window -t :^"},
@@ -209,9 +200,6 @@ func bindingArgvs(switchPrev, switchNext string, followJump, buttonClick, slackC
 	if farmClick {
 		click = append(click, `\;`, "if-shell", "-F", "#{==:#{mouse_status_range},"+farmFieldRange+"}", `run-shell -b "#{E:`+farmClickCommandOption+`}"`)
 	}
-	if tentingClick {
-		click = append(click, `\;`, "if-shell", "-F", tentingButtonCondition, `run-shell -b "#{E:`+tentingClickCommandOption+`}"`)
-	}
 	return append(argvs, click)
 }
 
@@ -242,7 +230,6 @@ func (e *Engine) pinGlobalLineLocked(option, line, what string) {
 // The Slack toggle click line in slackToggleCommandOption is set and unset the same way.
 // The RC click line in remoteControlClickCommandOption is too, and the RC button is not drawn while it is unset.
 // So are the autonomy buttons' click line in autonomyClickCommandOption and the farm field's in farmClickCommandOption.
-// So is the tenting buttons' in tentingClickCommandOption.
 // This binary's build stamp is then set in bindingsBuildOption, ahead of the bindings themselves.
 // It is unset for a binary with no VCS stamp.
 // Assumes the op lock is already held.
@@ -254,7 +241,6 @@ func (e *Engine) pinBindingsLocked() {
 	e.pinGlobalLineLocked(remoteControlClickCommandOption, lines.remoteControlClick, "the RC click line")
 	e.pinGlobalLineLocked(autonomyClickCommandOption, lines.autonomyClick, "the autonomy click line")
 	e.pinGlobalLineLocked(farmClickCommandOption, lines.farmClick, "the farm field's click line")
-	e.pinGlobalLineLocked(tentingClickCommandOption, lines.tentingClick, "the tenting click line")
 	if stamp := bindingsBuildStamp(e.build); stamp != "" {
 		if err := e.tmux.run("set-option", "-g", bindingsBuildOption, stamp); err != nil {
 			logger.Warn("reed: failed to stamp the bindings' build", "socket", e.Socket(), "session", e.SessionName(), "err", err)
@@ -262,7 +248,7 @@ func (e *Engine) pinBindingsLocked() {
 	} else if err := e.tmux.run("set-option", "-gu", bindingsBuildOption); err != nil {
 		logger.Warn("reed: failed to unset the bindings' build stamp", "socket", e.Socket(), "session", e.SessionName(), "err", err)
 	}
-	for _, argv := range bindingArgvs(lines.switchPrev, lines.switchNext, lines.follow != "", lines.button != "", lines.slackToggle != "", lines.remoteControlClick != "", lines.autonomyClick != "", lines.farmClick != "", lines.tentingClick != "") {
+	for _, argv := range bindingArgvs(lines.switchPrev, lines.switchNext, lines.follow != "", lines.button != "", lines.slackToggle != "", lines.remoteControlClick != "", lines.autonomyClick != "", lines.farmClick != "") {
 		if err := e.tmux.run(argv...); err != nil {
 			logger.Warn("reed: failed to pin a key binding", "socket", e.Socket(), "session", e.SessionName(), "binding", argv[2], "err", err)
 		}
@@ -339,14 +325,12 @@ type bindingLines struct {
 	autonomyClick string
 	// farmClick is the line of a click on the farm field.
 	farmClick string
-	// tentingClick is the line of a click on a tenting button.
-	tentingClick string
 }
 
 // bindingLinesLocked returns the shell lines of the bindings.
 // Every line is empty when the socket path or the tmux path cannot be resolved.
 // The switch, follow and button lines are empty together when this binary cannot be resolved.
-// The Slack toggle, RC, autonomy, farm and tenting click lines are each empty when it cannot be composed.
+// The Slack toggle, RC, autonomy and farm click lines are each empty when it cannot be composed.
 // That holds under a test binary, and the other lines are still returned then.
 func (e *Engine) bindingLinesLocked() bindingLines {
 	socketPath, err := e.tmux.output("display-message", "-p", "#{socket_path}")
@@ -376,9 +360,6 @@ func (e *Engine) bindingLinesLocked() bindingLines {
 	}
 	if farmClick, ok := composeFarmClickCommand(sh, e.executablePath, socketPath, tmuxPath); ok {
 		lines.farmClick = farmClick
-	}
-	if tentingClick, ok := composeTentingClickCommand(sh, e.executablePath, socketPath, tmuxPath); ok {
-		lines.tentingClick = tentingClick
 	}
 	prev, prevOK := composeSwitchCommand(sh, e.executablePath, false, socketPath, tmuxPath)
 	next, nextOK := composeSwitchCommand(sh, e.executablePath, true, socketPath, tmuxPath)

@@ -10,9 +10,8 @@
 // The notice names the strand, the pane and the killed process from the kernel journal.
 // A daemon that starts afresh counts a pane's earlier kills as new and tells them again.
 // The daemon also runs the bar push (barpush.go).
-// It computes the status bar's sync field and the hub's tenting state line in its own process.
+// It computes the status bar's sync field in its own process.
 // So it does each session's Slack and autonomy state lines.
-// The tenting line is read from the prime's shuttle config, and a config that cannot be read draws no tenting switch.
 // It reads them from the hub's records and sets each in the hub's tmux server.
 // A field is set when it changes, and again when a fresh session may lack it.
 // The bar draws only those options, so a redraw starts no process.

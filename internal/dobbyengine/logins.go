@@ -1,12 +1,10 @@
 // logins.go implements the prime dobby's keep of the hub's account logins.
-// It renews, one per keep, the login whose access token runs out first, for the tented sessions that cannot.
 // It posts the orch once per account whose login runs out within loginNoticeWithin, so the operator logs it in again.
 
 package dobbyengine
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
@@ -17,9 +15,6 @@ import (
 const (
 	// loginKeepInterval is the shortest time the dobby lets pass between two keeps of the hub's logins.
 	loginKeepInterval = time.Minute
-	// loginRenewAhead is how long before an access token expires the keep renews its login.
-	// tenter reads the real login at each request of a tented session, so a login renewed in time never lapses under one.
-	loginRenewAhead = 15 * time.Minute
 	// loginNoticeWithin is how long before an account's login runs out the orch is told to have the operator log it in.
 	loginNoticeWithin = 48 * time.Hour
 )
@@ -28,9 +23,6 @@ const (
 type LoginDeps struct {
 	// Accounts reads the hub's accounts, each with when its login runs out and the step that logs it in again.
 	Accounts func() ([]shuttleengine.AccountUsage, error)
-	// Renew renews the login of the hub's account whose access token expires first before due, one account per call.
-	// It renews nothing while sessions start outside tenter, since they store the logins they renew.
-	Renew func(due time.Time) error
 }
 
 // LoginsState is the memory of the login notices the dobby posted, which a restarted dobby reads.
@@ -41,32 +33,26 @@ type LoginsState struct {
 	Noticed map[string]time.Time `json:"noticed,omitempty"`
 }
 
-// keepLogins renews the hub's login that runs out first and posts the orch the accounts that need a new login.
+// keepLogins posts the orch the accounts that need a new login.
 // It runs at most once every loginKeepInterval, and only on the dobby wired with Deps.Logins.Accounts.
-// Renew renews the login whose access token expires first within loginRenewAhead.
 // Each account whose login runs out within loginNoticeWithin, or ran out, gets one line.
 // The line names the step that logs the account in again.
 // An account whose login end is not known gets none.
 // It keeps the notice it got, so it is not posted again once its end reads.
-// A failed post records nothing, so the next keep posts again; a failed renewal still lets the notices go out.
-// It returns the renewal's and the reads' errors joined.
+// A failed post records nothing, so the next keep posts again.
 func (d *daemon) keepLogins(ctx context.Context, now time.Time) error {
 	keep := d.deps.Logins
 	if keep.Accounts == nil || (!d.lastLoginKeep.IsZero() && now.Sub(d.lastLoginKeep) < loginKeepInterval) {
 		return nil
 	}
 	d.lastLoginKeep = now
-	var renewErr error
-	if keep.Renew != nil {
-		renewErr = keep.Renew(now.Add(loginRenewAhead))
-	}
 	accounts, err := keep.Accounts()
 	if err != nil {
-		return errors.Join(renewErr, err)
+		return err
 	}
 	current, _, err := ReadState(d.geom.StatePath)
 	if err != nil {
-		return errors.Join(renewErr, err)
+		return err
 	}
 	noticed := map[string]time.Time{}
 	for _, account := range accounts {
@@ -90,10 +76,10 @@ func (d *daemon) keepLogins(ctx context.Context, now time.Time) error {
 			noticed[account.Name] = ends
 		}
 	}
-	return errors.Join(renewErr, UpdateState(d.geom.StatePath, func(s *State) error {
+	return UpdateState(d.geom.StatePath, func(s *State) error {
 		s.Logins.Noticed = noticed
 		return nil
-	}))
+	})
 }
 
 // loginNoticeLine is the orch's line for account, whose login runs out soon or ran out, as of now.

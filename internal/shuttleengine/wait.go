@@ -318,7 +318,7 @@ func (run *Run) Wait() (Result, error) {
 	// The dialog latch reads asks from the larger of the prompt offset and the last dialog-notified offset,
 	// so a reattach never re-notifies a dialog it already did.
 	run.dialog = dialogLatch{cursor: max(run.state.PromptOffset, run.state.DialogNotifiedOffset)}
-	run.apiErrors = apiErrorWatch{cursor: run.state.PromptOffset, login: loginWatch{restarted: run.state.LoginRestartedAt != "", noticed: run.state.LoginNoticedAt != ""}}
+	run.apiErrors = apiErrorWatch{cursor: run.state.PromptOffset}
 	run.restoreUsageLimitWait()
 	// The edit-loop watch reads the edit records file from the last edit-loop-notified offset,
 	// so a reattach never repeats a notice it already sent.
@@ -443,9 +443,6 @@ func (run *Run) Wait() (Result, error) {
 			}
 		}
 
-		if result, finished, terr := run.restartOnTentingChange(); finished {
-			return result, terr
-		}
 		run.advanceUsageLimitWait()
 		if result, finished, ferr := run.retryAPIError(); finished {
 			return result, ferr
@@ -1958,7 +1955,6 @@ func (run *Run) evaluateGate(final bool) (*GateOutcome, error) {
 // The cleanup failures go to logger.Warn for the same reason:
 // a teardown that did not confirm clean is what that level is for.
 func (run *Run) finalize(outcome Outcome) (Result, error) {
-	defer run.runner.repairGuardedLinks(run.state)
 	run.logSessionState(outcome, true)
 	result := Result{
 		Outcome:     outcome,

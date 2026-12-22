@@ -57,8 +57,8 @@ type Options struct {
 	Bridge MachineBridge
 	// RecordEvent receives one hub event draft for each post stored to the hub's Slack relay program; nil records none.
 	RecordEvent func(hubevents.Draft)
-	// Tenting tells the daemon the hub's tenting switch, each launch's tenting and the tented senders' Slack budget.
-	// When nil, every launch is untented and no Slack budget is spent.
+	// Tenting tells the daemon the panes the strand identity records bind and the tented senders' Slack budget.
+	// When nil, no sender is placed by the records and no Slack budget is spent.
 	Tenting Tenting
 	// ParentReceiver resolves the receiver and fallback of a post to its sender's parent.
 	// A nil one refuses such a post, since the daemon's wiring always fills it.
@@ -296,36 +296,10 @@ func (d *daemon) serve(conn *net.UnixConn) {
 	}
 }
 
-// placementChecked reports whether sender's pane is checked against the strand identity records.
-// A tented sender is checked.
-// So is a strand sender judged untented.
-// So is a program or EXTERNAL sender judged untented that reed's state finds in no strand pane.
-// Both hold while the hub's tenting is on or cannot be read.
-// A tented session can rename its own strand in reed's state, and so take the launch record of an untented strand.
-// It can also strip its own strand from reed's state and sign as a program.
-// No pane is then found for it, so only the records tell where it runs.
-// A program or EXTERNAL sender in a strand's pane is judged by that strand's launch record,
-// so an untented orch signing as a program without a record posts on.
-// A daemon with no tenting seam checks nobody.
-func (d *daemon) placementChecked(peer peerProcess, sender Sender, strands []Strand, strandsErr error) bool {
-	if d.opts.Tenting == nil {
-		return false
-	}
-	if sender.Tented {
-		return true
-	}
-	if sender.Kind != KindStrand {
-		if pane, _ := paneOfPeer(peer.pid, strands, strandsErr, d.opts.ParentPID); pane != nil {
-			return false
-		}
-	}
-	on, err := d.opts.Tenting.HubTenting()
-	return on || err != nil
-}
-
 // resolve decides who sent the request from the connecting peer and its claim, and whether it runs inside a tent.
-// It refuses a placementChecked peer whose pane reed's state places otherwise than the strand identity records.
-// It refuses such a peer whose records cannot be read too.
+// It refuses a tented peer whose pane reed's state places otherwise than the strand identity records.
+// It refuses a tented peer whose records cannot be read too.
+// A daemon with no tenting seam places nobody by the records.
 // The placement refusal covers every verb that resolve serves, reads included.
 // It also refuses one whose process exited before the daemon read it, reaped or not.
 // The exit is polled after every read of the peer's process, so a pid reused since never stands for the peer.
@@ -341,7 +315,7 @@ func (d *daemon) resolve(conn *net.UnixConn, req Request) (Sender, error) {
 		return Sender{}, err
 	}
 	sender.Tented = d.senderTented(peer, sender, strands, strandsErr)
-	if d.placementChecked(peer, sender, strands, strandsErr) {
+	if d.opts.Tenting != nil && sender.Tented {
 		placed, err := d.opts.Tenting.PlacedPanes()
 		if err != nil {
 			return Sender{}, fmt.Errorf("creel: the strand identity records that place the calling process cannot be read (%w); nothing was done", err)

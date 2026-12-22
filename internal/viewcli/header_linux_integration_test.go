@@ -1,6 +1,6 @@
 //go:build linux
 
-// header_linux_integration_test.go drives the header and its switches of the built `lym view serve`.
+// header_linux_integration_test.go drives the header and its autonomy switch of the built `lym view serve`.
 
 package viewcli
 
@@ -15,9 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubevents"
@@ -25,11 +22,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/hubview"
 	"github.com/Knatte18/loomyard/internal/lock"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
-	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 )
 
@@ -41,12 +35,10 @@ func pollUntil(t *testing.T, what string, done func() bool) {
 	}
 }
 
-// checkHeaderSwitches flips both switches of the header of a server of its own, handed hub.
-// It then replaces the server's binary while each switch's write waits on the hub's board lock.
-// On a kernel that cannot enforce tenter's grants the header shows tenting n/a with no button to write it,
-// and a posted write of the tenting switch is refused.
+// checkHeaderSwitches flips the autonomy switch of the header of a server of its own, handed hub.
+// It then replaces the server's binary while the switch's write waits on the hub's board lock.
 // hub's shortname is halts, its autonomy level halts, and it holds one halt the operator settles and one others do.
-// It leaves the level at halts and the tenting switch off.
+// It leaves the level at halts.
 func checkHeaderSwitches(t *testing.T, hub *hubforge.Hub) {
 	t.Helper()
 
@@ -62,11 +54,6 @@ func checkHeaderSwitches(t *testing.T, hub *hubforge.Hub) {
 	}
 	replaceBinary()
 
-	shuttleFile, found := configengine.LayerFile(
-		fabricengine.ConfigDirs(hub.Location), shuttleengine.ConfigSpec(), configengine.LayerDefault)
-	if !found {
-		t.Fatal("LayerFile() found no default-layer shuttle file")
-	}
 	lockPath, err := fabricengine.BoltLockPath(fabriclayout.BoardDir(hub.Path), fabriclayout.BoardWriteLockFile)
 	if err != nil {
 		t.Fatal(err)
@@ -117,10 +104,6 @@ func checkHeaderSwitches(t *testing.T, hub *hubforge.Hub) {
 		t.Helper()
 		return postAction(t, st, "/h/halts/autonomy", url.Values{"level": {level}})
 	}
-	setTenting := func(value string) (int, string) {
-		t.Helper()
-		return postAction(t, st, "/h/halts/a/tenting", url.Values{"tenting": {value}})
-	}
 	// settled waits for a header that holds want with no write running.
 	settled := func(want string) {
 		t.Helper()
@@ -152,37 +135,6 @@ func checkHeaderSwitches(t *testing.T, hub *hubforge.Hub) {
 		t.Errorf("events = %+v; want the autonomy write with the why the hub view", span.Events)
 	}
 
-	for _, value := range []string{"true", "false"} {
-		status, body := setTenting(value)
-		if !tenting.KernelEnforces() {
-			if status != http.StatusUnprocessableEntity || !strings.Contains(body, "n/a") {
-				t.Errorf("tenting %s in state n/a = %d, %s; want 422 naming n/a", value, status, body)
-			}
-			settled("tenting n/a")
-			if body := header(); strings.Contains(body, `name="tenting"`) {
-				t.Errorf("header in tenting state n/a = %s; want no tenting button", body)
-			}
-			continue
-		}
-		if status != http.StatusOK {
-			t.Fatalf("tenting %s = %d, %s", value, status, body)
-		}
-		settled(`value="` + value + `" class="current"`)
-		contents, err := os.ReadFile(shuttleFile)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var written struct {
-			Tenting *bool `yaml:"tenting"`
-		}
-		if err := yaml.Unmarshal(contents, &written); err != nil {
-			t.Fatal(err)
-		}
-		if written.Tenting == nil || *written.Tenting != (value == "true") {
-			t.Errorf("default-layer shuttle file = %s; want tenting: %s", contents, value)
-		}
-	}
-
 	// sameServer waits for the replaced server's start line, and checks that it kept the port and token.
 	sameServer := func(count int) {
 		t.Helper()
@@ -200,36 +152,6 @@ func checkHeaderSwitches(t *testing.T, hub *hubforge.Hub) {
 		}
 		if got := serves(); got != count {
 			t.Fatalf("serve lines while a write is in flight = %d; want %d", got, count)
-		}
-	}
-
-	// A tenting write runs only where tenting applies.
-	if tenting.KernelEnforces() {
-		release := holdBoardLock()
-		if status, body := setTenting("true"); status != http.StatusOK || !strings.Contains(body, "running tenting since") {
-			t.Fatalf("tenting under the held lock = %d, %s; want 200, still running", status, body)
-		}
-		replaceBinary()
-		pollUntil(t, "closing refusal", func() bool {
-			status, body := setTenting("true")
-			return status == http.StatusConflict && strings.Contains(body, "restart")
-		})
-		heldAcrossWakes(1)
-		if body := header(); !strings.Contains(body, "running since") || !strings.Contains(body, `hx-post="/h/halts/end"`) {
-			t.Errorf("header while the switch runs = %s; want it running with its end action", body)
-		}
-		permkit.Chmod(t, shuttleFile, 0)
-		release()
-		sameServer(2)
-		header()
-		permkit.Chmod(t, shuttleFile, 0o644)
-		outcomes := record().Outcomes
-		at := slices.IndexFunc(outcomes, func(outcome hubview.ActionOutcome) bool { return outcome.Key == "tenting" })
-		if at < 0 || outcomes[at].Refusal == "" {
-			t.Fatalf("outcomes = %+v; want the tenting child's refusal", outcomes)
-		}
-		if body := header(); !strings.Contains(body, outcomes[at].Refusal) {
-			t.Errorf("header after the re-exec = %s; want %q under the switch", body, outcomes[at].Refusal)
 		}
 	}
 

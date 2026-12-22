@@ -27,9 +27,9 @@ func TestReadCommandLine(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "ConfigSetWithValuesAsNextWords",
-			words: []string{"lyt", "config", "shuttle", "--set", "tenting=true", "--layer", "default", "--why", "trial"},
+			words: []string{"lyt", "config", "shuttle", "--set", "deny_python=true", "--layer", "default", "--why", "trial"},
 			want: commandLine{request: sandboxhub.Request{Target: "lyt", Row: "config", Payload: "shuttle", Flags: []sandboxhub.FlagValue{
-				{Name: "set", Value: "tenting=true"}, {Name: "layer", Value: "default"}, {Name: "why", Value: "trial"}}}}},
+				{Name: "set", Value: "deny_python=true"}, {Name: "layer", Value: "default"}, {Name: "why", Value: "trial"}}}}},
 		{name: "SwitchTakesNoValueAndSlugFillsFirst",
 			words: []string{"lyt", "loom", "resume", "some-task", "--no-wait"},
 			want: commandLine{request: sandboxhub.Request{Target: "lyt", Row: "loom resume", Slug: "some-task",

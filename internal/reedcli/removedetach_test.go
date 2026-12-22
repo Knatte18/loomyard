@@ -103,12 +103,10 @@ func TestRemove_ForegroundRemoval(t *testing.T) {
 		removeErr error
 		// wantRemoved is the length of the ok envelope's removed list; a negative one wants the "unknown strand" error.
 		wantRemoved int
-		// wantRepaired names the strands whose account links the removal checks.
-		wantRepaired []string
 	}{
-		{name: "WaitPIDIsACleanNoOp", args: []string{"gone", "--wait-pid", "4242"}, removeErr: unknown, wantRepaired: []string{"gone"}},
+		{name: "WaitPIDIsACleanNoOp", args: []string{"gone", "--wait-pid", "4242"}, removeErr: unknown},
 		{name: "PositionalStillErrors", args: []string{"gone"}, removeErr: unknown, wantRemoved: -1},
-		{name: "EachRemovedStrandsLinksAreChecked", args: []string{"gone"}, removed: cascade, wantRemoved: 2, wantRepaired: []string{"gone", "child"}},
+		{name: "EachRemovedStrandIsReported", args: []string{"gone"}, removed: cascade, wantRemoved: 2},
 	}
 	// --wait-pid is the detached child's own flag, so the help must not offer it.
 	if !(&reedCLI{}).removeCmd().Flags().Lookup("wait-pid").Hidden {
@@ -121,8 +119,6 @@ func TestRemove_ForegroundRemoval(t *testing.T) {
 			pidAlive = func(int) bool { return false }
 
 			c, _ := newFakeCLI(t, &fakeStrandOps{removed: tt.removed, removeErr: tt.removeErr})
-			var repaired []string
-			c.repairLinks = func(guid string) { repaired = append(repaired, guid) }
 			cmd := c.removeCmd()
 			var out bytes.Buffer
 			cmd.SetOut(&out)
@@ -130,9 +126,6 @@ func TestRemove_ForegroundRemoval(t *testing.T) {
 
 			if err := cmd.Execute(); err != nil {
 				t.Fatalf("Execute: %v", err)
-			}
-			if got, want := strings.Join(repaired, "|"), strings.Join(tt.wantRepaired, "|"); got != want {
-				t.Errorf("strands whose links were checked = %v; want %v", repaired, tt.wantRepaired)
 			}
 			if tt.wantRemoved < 0 {
 				envelope.RequireErr(t, out.String(), "unknown strand")

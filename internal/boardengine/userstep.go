@@ -8,13 +8,13 @@ import (
 )
 
 // UserType is the built-in type label of an operator step:
-// a note naming one step only the operator can take, such as approving a tenter policy or running a trial by hand.
+// a note naming one step only the operator can take, such as approving a peer machine or running a trial by hand.
 // It never runs and is never made a task; an entry waits on it through depends_on, and closing it done ends the wait.
 // Every board's vocabulary carries it, whatever board.yaml lists, and its handle letter is U.
 const UserType = "user"
 
 // userTypeDescription is the description of the built-in user type label when board.yaml does not list it.
-const userTypeDescription = "a step only the operator can take, such as approving a tenter policy or running a trial by hand; closing it done ends every wait on it"
+const userTypeDescription = "a step only the operator can take, such as approving a peer machine or running a trial by hand; closing it done ends every wait on it"
 
 // withUserType returns types followed by the built-in user type label, unless board.yaml already lists it.
 func withUserType(types []Label) []Label {

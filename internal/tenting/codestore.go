@@ -9,8 +9,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/dotgit"
 )
 
-// CodeStoreEnv names the git common dir of the worktree of an agent session started inside tenter.
-// A worktree with no git data sets none.
+// CodeStoreEnv names the git common dir of the worktree a tent was started for.
+// lym sets it for no session, so a tent carries it only when its policy sets it.
 const CodeStoreEnv = "LYM_CODE_STORE"
 
 // InCodeStore reports whether this process runs inside a tent, in a checkout of the store CodeStoreEnv names.

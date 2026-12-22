@@ -40,7 +40,7 @@ func TestBindingArgvs_BindsTheFiveAltKeysAndTheStatusClickInTheRootTableOnly(t *
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			argvs := bindingArgvs(tt.prev, tt.next, false, true, true, true, true, true, true)
+			argvs := bindingArgvs(tt.prev, tt.next, false, true, true, true, true, true)
 			var keys []string
 			for _, argv := range argvs {
 				if len(argv) < 4 || argv[0] != "bind-key" || argv[1] != "-n" {
@@ -58,7 +58,7 @@ func TestBindingArgvs_BindsTheFiveAltKeysAndTheStatusClickInTheRootTableOnly(t *
 		t.Parallel()
 
 		got := map[string][]string{}
-		for _, argv := range bindingArgvs(prev, next, true, true, true, true, true, true, true) {
+		for _, argv := range bindingArgvs(prev, next, true, true, true, true, true, true) {
 			got[argv[2]] = argv
 		}
 		if want := []string{"bind-key", "-n", "M-Left", "run-shell", "-b", prev}; !slices.Equal(got["M-Left"], want) {
@@ -73,7 +73,7 @@ func TestBindingArgvs_BindsTheFiveAltKeysAndTheStatusClickInTheRootTableOnly(t *
 		t.Parallel()
 
 		got := map[string][]string{}
-		for _, argv := range bindingArgvs(prev, next, true, true, true, true, true, true, true) {
+		for _, argv := range bindingArgvs(prev, next, true, true, true, true, true, true) {
 			got[argv[2]] = argv
 		}
 		want := map[string][]string{
@@ -90,9 +90,9 @@ func TestBindingArgvs_BindsTheFiveAltKeysAndTheStatusClickInTheRootTableOnly(t *
 	t.Run("the status click dispatches on every range type", func(t *testing.T) {
 		t.Parallel()
 
-		click := clickArgv(t, bindingArgvs(prev, next, true, true, true, true, true, true, true))
+		click := clickArgv(t, bindingArgvs(prev, next, true, true, true, true, true, true))
 		joined := strings.Join(click, " ")
-		for _, rangeType := range []string{"shell", "window", "session", "follow", "rc", "farm", "tenting-on", "tenting-off"} {
+		for _, rangeType := range []string{"shell", "window", "session", "follow", "rc", "farm"} {
 			if !strings.Contains(joined, "#{==:#{mouse_status_range},"+rangeType+"}") {
 				t.Errorf("status click binding %q does not dispatch on range %q", joined, rangeType)
 			}
@@ -104,17 +104,14 @@ func TestBindingArgvs_BindsTheFiveAltKeysAndTheStatusClickInTheRootTableOnly(t *
 		if strings.Contains(joined, "mouse_status_range},pane}") {
 			t.Errorf("status click binding %q dispatches on the retired pane range", joined)
 		}
-		if strings.Contains(joined, "#{==:#{mouse_status_range},tenting-n/a}") {
-			t.Errorf("status click binding %q dispatches on the n/a word", joined)
-		}
-		// Separators join the listed, follow, button, Slack toggle, RC, autonomy, farm and tenting branches.
+		// Separators join the listed, follow, button, Slack toggle, RC, autonomy and farm branches.
 		// There is one separator fewer than there are branches.
-		if got := strings.Count(joined, `\;`); got != len(statusClickBranches)+6 {
-			t.Errorf("status click binding joins its branches with %d escaped separators, want %d", got, len(statusClickBranches)+6)
+		if got := strings.Count(joined, `\;`); got != len(statusClickBranches)+5 {
+			t.Errorf("status click binding joins its branches with %d escaped separators, want %d", got, len(statusClickBranches)+5)
 		}
 	})
 
-	t.Run("the button, Slack toggle, RC, autonomy, farm and tenting branches each end the click only when its line is pinned", func(t *testing.T) {
+	t.Run("the button, Slack toggle, RC, autonomy and farm branches each end the click only when its line is pinned", func(t *testing.T) {
 		t.Parallel()
 
 		buttonBranch := []string{`\;`, "if-shell", "-F", "#{m:lymbtn*,#{mouse_status_range}}", `run-shell -b "#{E:@lym_button_command}"`}
@@ -122,26 +119,24 @@ func TestBindingArgvs_BindsTheFiveAltKeysAndTheStatusClickInTheRootTableOnly(t *
 		rcBranch := []string{`\;`, "if-shell", "-F", "#{==:#{mouse_status_range},rc}", `run-shell -b "#{E:@lym_rc_click_command}"`}
 		autonomyBranch := []string{`\;`, "if-shell", "-F", "#{m:autonomy-*,#{mouse_status_range}}", `run-shell -b "#{E:@lym_autonomy_click_command}"`}
 		farmBranch := []string{`\;`, "if-shell", "-F", "#{==:#{mouse_status_range},farm}", `run-shell -b "#{E:@lym_farm_click_command}"`}
-		tentingBranch := []string{`\;`, "if-shell", "-F", "#{||:#{==:#{mouse_status_range},tenting-on},#{==:#{mouse_status_range},tenting-off}}", `run-shell -b "#{E:@lym_tenting_click_command}"`}
 		tests := []struct {
-			name                                                                     string
-			buttonClick, slackClick, rcClick, autonomyClick, farmClick, tentingClick bool
-			wantTail                                                                 []string
+			name                                                       string
+			buttonClick, slackClick, rcClick, autonomyClick, farmClick bool
+			wantTail                                                   []string
 		}{
-			{"All", true, true, true, true, true, true, slices.Concat(buttonBranch, slackBranch, rcBranch, autonomyBranch, farmBranch, tentingBranch)},
-			{"ButtonOnly", true, false, false, false, false, false, buttonBranch},
-			{"SlackOnly", false, true, false, false, false, false, slackBranch},
-			{"RCOnly", false, false, true, false, false, false, rcBranch},
-			{"AutonomyOnly", false, false, false, true, false, false, autonomyBranch},
-			{"FarmOnly", false, false, false, false, true, false, farmBranch},
-			{"TentingOnly", false, false, false, false, false, true, tentingBranch},
-			{"None", false, false, false, false, false, false, nil},
+			{"All", true, true, true, true, true, slices.Concat(buttonBranch, slackBranch, rcBranch, autonomyBranch, farmBranch)},
+			{"ButtonOnly", true, false, false, false, false, buttonBranch},
+			{"SlackOnly", false, true, false, false, false, slackBranch},
+			{"RCOnly", false, false, true, false, false, rcBranch},
+			{"AutonomyOnly", false, false, false, true, false, autonomyBranch},
+			{"FarmOnly", false, false, false, false, true, farmBranch},
+			{"None", false, false, false, false, false, nil},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 
-				click := clickArgv(t, bindingArgvs(prev, next, true, tt.buttonClick, tt.slackClick, tt.rcClick, tt.autonomyClick, tt.farmClick, tt.tentingClick))
+				click := clickArgv(t, bindingArgvs(prev, next, true, tt.buttonClick, tt.slackClick, tt.rcClick, tt.autonomyClick, tt.farmClick))
 				followAt := slices.Index(click, followClickCommand(true))
 				if followAt < 0 {
 					t.Fatalf("click binding %q holds no follow branch", click)
@@ -156,7 +151,7 @@ func TestBindingArgvs_BindsTheFiveAltKeysAndTheStatusClickInTheRootTableOnly(t *
 	t.Run("the shell and window clicks write follow off first and the session click does not", func(t *testing.T) {
 		t.Parallel()
 
-		click := clickArgv(t, bindingArgvs(prev, next, true, true, true, true, true, true, true))
+		click := clickArgv(t, bindingArgvs(prev, next, true, true, true, true, true, true))
 		for _, rangeType := range []string{"shell", "window"} {
 			if got := clickBranchCommand(t, click, rangeType); !strings.HasPrefix(got, "set-option @lym_follow off ; ") {
 				t.Errorf("%s click command = %q, want it to start with the follow-off write", rangeType, got)
@@ -170,13 +165,13 @@ func TestBindingArgvs_BindsTheFiveAltKeysAndTheStatusClickInTheRootTableOnly(t *
 	t.Run("the follow click toggles the state and runs the jump line only when it is pinned", func(t *testing.T) {
 		t.Parallel()
 
-		withJump := clickBranchCommand(t, clickArgv(t, bindingArgvs(prev, next, true, true, true, true, true, true, true)), "follow")
+		withJump := clickBranchCommand(t, clickArgv(t, bindingArgvs(prev, next, true, true, true, true, true, true)), "follow")
 		wantWithJump := `if-shell -F '#{==:#{@lym_follow},off}' 'set-option @lym_follow on ; run-shell -b "#{E:@lym_follow_command}"' 'set-option @lym_follow off'`
 		if withJump != wantWithJump {
 			t.Errorf("follow click command with the jump pinned = %q, want %q", withJump, wantWithJump)
 		}
 
-		withoutJump := clickBranchCommand(t, clickArgv(t, bindingArgvs(prev, next, false, true, true, true, true, true, true)), "follow")
+		withoutJump := clickBranchCommand(t, clickArgv(t, bindingArgvs(prev, next, false, true, true, true, true, true)), "follow")
 		wantWithoutJump := `if-shell -F '#{==:#{@lym_follow},off}' 'set-option @lym_follow on' 'set-option @lym_follow off'`
 		if withoutJump != wantWithoutJump {
 			t.Errorf("follow click command without the jump = %q, want %q", withoutJump, wantWithoutJump)
@@ -251,7 +246,7 @@ func testPinGlobalLineLocked(t *testing.T) {
 }
 
 // testPinBindingsLockedToggleLines pins the click options of the four toggles.
-// They are the Slack toggle's, the RC button's, the autonomy buttons', the farm field's and the tenting buttons'.
+// They are the Slack toggle's, the RC button's, the autonomy buttons' and the farm field's.
 // It also pins the click's toggle branches.
 // A resolved socket, tmux binary and executable pin each toggle's lines and bind its branch.
 // Any one failing to resolve unsets every toggle line and binds no toggle branch.
@@ -290,13 +285,11 @@ func testPinBindingsLockedToggleLines(t *testing.T) {
 			wantRCClick, _ := composeRemoteControlClickCommand(sh, tt.executable, socketPath, tmuxPath)
 			wantAutonomyClick, _ := composeAutonomyClickCommand(sh, tt.executable, socketPath, tmuxPath)
 			wantFarmClick, _ := composeFarmClickCommand(sh, tt.executable, socketPath, tmuxPath)
-			wantTentingClick, _ := composeTentingClickCommand(sh, tt.executable, socketPath, tmuxPath)
 			lines := []struct{ option, line string }{
 				{slackToggleCommandOption, wantToggle},
 				{remoteControlClickCommandOption, wantRCClick},
 				{autonomyClickCommandOption, wantAutonomyClick},
 				{farmClickCommandOption, wantFarmClick},
-				{tentingClickCommandOption, wantTentingClick},
 			}
 			var wantCalls [][]string
 			for _, line := range lines {
@@ -334,7 +327,7 @@ func testPinBindingsLockedToggleLines(t *testing.T) {
 				}
 			}
 			joinedClick := strings.Join(clickArgv(t, fake.ArgvFor("bind-key")), " ")
-			for _, option := range []string{slackToggleCommandOption, remoteControlClickCommandOption, autonomyClickCommandOption, farmClickCommandOption, tentingClickCommandOption} {
+			for _, option := range []string{slackToggleCommandOption, remoteControlClickCommandOption, autonomyClickCommandOption, farmClickCommandOption} {
 				if got := strings.Contains(joinedClick, "#{E:"+option+"}"); got != tt.wantResolved {
 					t.Errorf("click binding %q holds the branch running %s = %v; want %v", joinedClick, option, got, tt.wantResolved)
 				}

@@ -1,5 +1,5 @@
 // logins_test.go pins the prime dobby's keep of the hub's logins over fake account reads and a temp state record.
-// It pins the due time the renewal is asked for, which accounts post a notice, and that each posts once.
+// It pins which accounts post a notice, and that each posts once.
 
 package dobbyengine
 
@@ -30,20 +30,13 @@ func TestKeepLogins(t *testing.T) {
 
 	t.Run("AnAccountNearItsReloginIsNoticedOnceAndAgainAfterANewLogin", func(t *testing.T) {
 		t.Parallel()
-		var renewedFor []time.Time
 		accounts := []shuttleengine.AccountUsage{account("A", 47*time.Hour), account("B", 49*time.Hour), account("C", 0), account("D", -time.Hour)}
 		var posted []string
 		postErr := errors.New("creel down")
 		d := &daemon{
 			geom: Geometry{WorktreeName: "prime", StatePath: filepath.Join(t.TempDir(), StateFileName)},
 			deps: Deps{
-				Logins: LoginDeps{
-					Accounts: func() ([]shuttleengine.AccountUsage, error) { return accounts, nil },
-					Renew: func(due time.Time) error {
-						renewedFor = append(renewedFor, due)
-						return errors.New("account A was not renewed")
-					},
-				},
+				Logins: LoginDeps{Accounts: func() ([]shuttleengine.AccountUsage, error) { return accounts, nil }},
 				Notice: func(_ context.Context, line string) error {
 					posted = append(posted, line)
 					if strings.Contains(line, "account D") {
@@ -55,15 +48,12 @@ func TestKeepLogins(t *testing.T) {
 		}
 		keep := func(at time.Time) {
 			t.Helper()
-			if err := d.keepLogins(context.Background(), at); err == nil || !strings.Contains(err.Error(), "account A was not renewed") {
-				t.Errorf("keepLogins() at %v = %v; want the renewal's failure", at, err)
+			if err := d.keepLogins(context.Background(), at); err != nil {
+				t.Errorf("keepLogins() at %v = %v; want nil", at, err)
 			}
 		}
 
 		keep(now)
-		if want := []time.Time{now.Add(15 * time.Minute)}; !slices.Equal(renewedFor, want) {
-			t.Errorf("Renew due times = %v; want %v", renewedFor, want)
-		}
 		want := []string{
 			"[login] the login of account A runs out in 1d 23h, at 2026-12-13T11:00:00Z; way forward: ask the operator to log it in again with `lym claude login A` before then",
 			"[login] the login of account D ran out at 2026-12-11T11:00:00Z, so no session runs on it; way forward: ask the operator to log it in again with `lym claude login D`",
@@ -74,8 +64,8 @@ func TestKeepLogins(t *testing.T) {
 
 		// Within the interval nothing runs; past it, A's notice stands and D's failed post is tried again.
 		keep(now.Add(time.Minute))
-		if len(renewedFor) != 2 || len(posted) != 3 || !strings.Contains(posted[2], "account D") {
-			t.Errorf("after a second keep: renewals %v, posted %q; want a second renewal and only D posted again", renewedFor, posted)
+		if len(posted) != 3 || !strings.Contains(posted[2], "account D") {
+			t.Errorf("after a second keep: posted %q; want only D posted again", posted)
 		}
 
 		// A new login of A moves its end; once that nears, A is noticed again.

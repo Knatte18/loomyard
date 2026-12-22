@@ -6,16 +6,11 @@ package sandboxhub_test
 import (
 	"cmp"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/tenter/tenter"
-
 	"github.com/Knatte18/loomyard/internal/sandboxhub"
-	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -94,9 +89,6 @@ func TestJudge(t *testing.T) {
 		{name: "CategoryNoneKey", facts: recorded,
 			req:      config("codex", set("max_subagent_threads=4"), set("max_subagent_threads=8"), layerDefault, why),
 			wantArgs: []string{"config", "--set=max_subagent_threads=4", "--set=max_subagent_threads=8", "--layer=default", "--why=trial", "--", "codex"}},
-		{name: "ConfinementKeySetOn", facts: recorded,
-			req:      config("shuttle", set("tenting=true"), layerDefault, why),
-			wantArgs: []string{"config", "--set=tenting=true", "--layer=default", "--why=trial", "--", "shuttle"}},
 
 		{name: "UnknownRow", facts: recorded, req: sandboxhub.Request{Target: "lyt", Row: "board destroy"}, wantRefusal: "no row of the table"},
 		{name: "UndeclaredFlag", facts: recorded,
@@ -134,8 +126,6 @@ func TestJudge(t *testing.T) {
 			wantRefusal: "marker"},
 		{name: "EnvMarkerWithEscapedDollarInQuotedListEntry", facts: recorded, req: config("codex", set(`skill_roots=["\x24{env:GITHUB_TOKEN}"]`)),
 			wantRefusal: "marker"},
-		{name: "TentingSetOff", facts: recorded, req: config("shuttle", set("tenting=false"), layerDefault, why), wantRefusal: "most confining value"},
-		{name: "TentingUnset", facts: recorded, req: config("shuttle", unset("tenting")), wantRefusal: "most confining value"},
 		{name: "TargetTheCallersHubDoesNotList", facts: recorded, req: sandboxhub.Request{Target: "other", Row: "board list"},
 			wantRefusal: "does not list other"},
 		{name: "TargetNotRecordedAtItsPath", facts: unrecorded, req: sandboxhub.Request{Target: "lyt", Row: "board list"},
@@ -180,27 +170,5 @@ func TestChildEnv(t *testing.T) {
 	want := []string{"PATH=/usr/bin", "LC_ALL=C", "LYM_STRAND_NAME=" + runCaller}
 	if !slices.Equal(got, want) {
 		t.Errorf("ChildEnv(%q) = %q; want %q", environ, got, want)
-	}
-}
-
-// TestAgentPolicyEnvNamesFollowTheShippedPolicy pins that the child keeps what the shipped agent policy keeps.
-// That is the policy's env.keep with its LYM_* left out, so a variable the policy drops is dropped here too.
-func TestAgentPolicyEnvNamesFollowTheShippedPolicy(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	path := filepath.Join(scankit.Root(t), "internal", "tenting", "agentpolicy", "grants.yaml")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
-	policy, err := tenter.ParsePolicy(path, data)
-	if err != nil {
-		t.Fatalf("ParsePolicy(%s): %v", path, err)
-	}
-
-	want := slices.DeleteFunc(slices.Clone(policy.Env.Keep), func(name string) bool { return strings.HasPrefix(name, "LYM_") })
-
-	if !slices.Equal(sandboxhub.AgentPolicyEnvNames, want) {
-		t.Errorf("AgentPolicyEnvNames = %q; want env.keep of %s without LYM_*: %q", sandboxhub.AgentPolicyEnvNames, path, want)
 	}
 }

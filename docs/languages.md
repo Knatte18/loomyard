@@ -8,7 +8,7 @@ A hub neither overrides a row nor adds one: only a lym release changes the table
 ## What a row holds
 
 A row has a `name`, a `files` group, a `gate` group, an optional `plan` group, an optional `session` group,
-an optional `tent` group, an optional `preset` and a `machine` block,
+an optional `preset` and a `machine` block,
 and either a `farm` block of its own, a `farm_from` naming the row whose block it uses, or neither.
 `internal/langtable` parses it and refuses an unknown key, so a misspelt fact never reads as its zero value.
 Every extension is a dot followed by lowercase letters and digits.
@@ -108,24 +108,12 @@ A strand pane exports them ahead of its launch command, under the hub's `env.var
 They reach the commands a session runs, and the children of a gate call on this machine,
 which start from the session's environment.
 A farm run drops an entry the session holds unchanged.
-Inside a tented start, a tent setting of the same name takes a session setting's place.
 
 The `typescript` row sets `npm_config_yes=false` and `npm_config_cache=~/.npm/agent-sessions`.
 A fresh task worktree holds no `node_modules` until the gate's build installs the lock,
 and npx there would otherwise run whatever registry package bears the name.
 With `yes` off npx fetches none unasked, and the sessions' own cache starts with none.
 [typescript-hub.md](typescript-hub.md) states the bounds.
-
-## The tent group
-
-`tent.settings` are the `NAME=value` environment entries every tented start of a hub of the row sets, each name once.
-They point a build or package tool's writes at a place a confined process may write.
-A value may open with `{agent_cache}`, the hub's agent cache directory, followed by its end or a `/`.
-No other placeholder is allowed, and no value holds a `..` path component.
-A value that opens with `~/` names a path under the user's home directory,
-and it is set only when that path exists at the start.
-A tent setting wins over a session setting of the same name in a tented start alone;
-an untented session keeps the session setting.
 
 ## The preset
 

@@ -220,7 +220,6 @@ func (c *orchCLI) orchSpec(prompt string, now time.Time, remoteControlName strin
 		Interactive:    true,
 		PermissionMode: c.cfg.PermissionMode,
 		ForkSubagents:  true,
-		OutsideTenter:  true,
 		Role:           orchStrandName,
 		NameOverride:   orchStrandName,
 		Segment:        segmentcolor.Coordinator,

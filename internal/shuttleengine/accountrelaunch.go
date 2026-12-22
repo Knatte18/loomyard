@@ -25,10 +25,6 @@ const (
 	relaunchFresh
 	// relaunchRepeat launches the run's own spec again unchanged.
 	relaunchRepeat
-	// relaunchTenting resumes the run's session, with the tenting restart line as its first turn.
-	relaunchTenting
-	// relaunchLogin resumes the run's session, with the login restart line as its first turn.
-	relaunchLogin
 )
 
 // errRelaunchDeclined marks a relaunch that never began, so the caller handles the usage limit as it would without one.
@@ -193,7 +189,7 @@ func (run *Run) reseedAfterRelaunch() {
 	run.offset = offset
 	run.shadow.cursor = offset
 	run.dialog = dialogLatch{cursor: max(offset, dialogNotified)}
-	run.apiErrors = apiErrorWatch{cursor: offset, handledOffset: run.apiErrors.handledOffset, login: run.apiErrors.login}
+	run.apiErrors = apiErrorWatch{cursor: offset, handledOffset: run.apiErrors.handledOffset}
 	run.waitingTasks, run.waitingTurnEnd = nil, nil
 	run.pendingHold = nil
 	run.endHeldWait()
@@ -233,7 +229,7 @@ func (run *Run) relaunchAfterLoadHold(launch relaunchLaunch) (Result, error) {
 }
 
 // relaunchUnderAccount relaunches the run's session in its strand, under the account the worktree now resolves to.
-// It serves an account switch, a refused resume, a change of the tenting switch and a renewed login.
+// It serves an account switch and a refused resume.
 // launch selects the launch the session gets, and startPath says the caller is a start that holds no handle yet.
 //
 // It marks the record relaunching and ends the strand's process, keeping the strand, through stopForRelaunch.
@@ -259,9 +255,6 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 	if stopped {
 		return run.endStoppedRelaunch(startPath)
 	}
-	// The record still holds the ended session's links and tenting, which the new launch's record write replaces.
-	run.runner.repairGuardedLinks(run.state)
-
 	spec, copied, err := run.relaunchSpec(launch)
 	if errors.Is(err, ErrNoTranscript) && launch != relaunchFresh {
 		logger.Warn("shuttle: the session's transcript is in no known directory; relaunching it fresh", "strandGUID", run.state.StrandGUID, "sessionID", run.state.SessionID, "error", err)
@@ -284,9 +277,6 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 		rs.PromptLine = launched.PromptLine
 		rs.Started = false
 		rs.RecordsSessionStarts = launched.RecordsSessionStarts
-		rs.Tented = launched.Tented
-		rs.GuardedPaths = launched.GuardedPaths
-		rs.GuardedLinks = launched.GuardedLinks
 		rs.TranscriptCopied = copied
 		rs.PromptOffset, rs.LaunchOffset = eventsOffset, eventsOffset
 	})
@@ -302,7 +292,7 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 	if err := copyManifest(runDirRoot(run.runner.cfg, run.runner.anchorPath), run.state.RunID, run.runDir); err != nil {
 		logger.Warn("shuttle: keep the relaunched launch's manifest copy failed (non-fatal)", "runDir", run.runDir, "error", err)
 	}
-	reedSpec := reedengine.RelaunchSpec{Cmd: launched.Cmd, ResumeCmd: launched.ResumeCmd, SessionID: launched.SessionID, Warning: launched.Warning, ScopeRequired: launched.ScopeRequired}
+	reedSpec := reedengine.RelaunchSpec{Cmd: launched.Cmd, ResumeCmd: launched.ResumeCmd, SessionID: launched.SessionID}
 	if err := run.runner.reed.RelaunchStrand(run.state.StrandGUID, reedSpec); err != nil {
 		return run.endFailedRelaunch(fmt.Errorf("relaunch the strand: %w", err), startPath)
 	}
@@ -346,20 +336,13 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 func (run *Run) relaunchSpec(launch relaunchLaunch) (Spec, bool, error) {
 	spec := run.spec
 	switch launch {
-	case relaunchContinue, relaunchTenting, relaunchLogin:
+	case relaunchContinue:
 		if run.state.SessionID == "" {
 			return Spec{}, false, errors.New("the run records no session to resume")
 		}
 		spec.ResumeSessionID = run.state.SessionID
 		spec.ResumeRunDir = run.runDir
-		switch launch {
-		case relaunchTenting:
-			spec.Prompt = tentingRestartLine()
-		case relaunchLogin:
-			spec.Prompt = loginRestartLine
-		default:
-			spec.Prompt = accountSwitchContinueLine
-		}
+		spec.Prompt = accountSwitchContinueLine
 		spec.SkipSkillLoadTurn = true
 		spec.TranscriptCopied = false
 	case relaunchFresh:

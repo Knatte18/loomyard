@@ -146,13 +146,13 @@ func TestKnockOffs_OperatorVerdictIsPosted(t *testing.T) {
 			name: "AnOperatorStepsPostNamesItsWholeStepTheNoteCloseTheHoldLiftAndResume",
 			act: func(h *passHarness, f *noticeFake, _ *knockOffFake) {
 				f.child.State, f.child.Halt.Class, f.child.Halt.HaltsAtRow = "failed", "operator-step", 1
-				f.child.Error = "way forward: none yet; " + strings.Repeat("x", runNoticeErrorMax) + "; way forward: approve it with `lym tenter approve`\nfrom your own terminal"
+				f.child.Error = "way forward: none yet; " + strings.Repeat("x", runNoticeErrorMax) + "; way forward: approve it with `lym claude login A`\nfrom your own terminal"
 				h.probeAfter(time.Minute)
 			},
 			want: []string{"[operator] knock-off task Code-Review/k1: failed at Code-Review, class operator-step, halt 1 at this row; " +
 				"lym settled what its bounds allow and handed the halt back; " +
 				"waiting: way forward: none yet; " + strings.Repeat("x", runNoticeErrorMax-len("way forward: none yet; ")) + "; " +
-				"way forward: approve it with `lym tenter approve` from your own terminal; " +
+				"way forward: approve it with `lym claude login A` from your own terminal; " +
 				"then close the user note with `lym board set-status '{\"slug\":\"step-task-code-review-k1\",\"status\":\"done\"}'`, " +
 				"lift the run's hold with `lym tender resume task` and resume it with `lym loom resume` in /wt/task"},
 		},

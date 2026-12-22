@@ -59,7 +59,7 @@ Hand the question on to the orch, with your reason, when any of these holds:
 - The question asks a design choice the record leaves open.
 - The answer would widen the run's scope.
 - It needs a view across runs, such as a checkout of another commit, another run's state, an account or the start queue.
-- It asks for a step only the operator can take, one that needs the operator's terminal or hands, such as `lym tenter approve`.
+- It asks for a step only the operator can take, one that needs the operator's terminal or hands, such as a peer approval.
   Never answer such a question, not even by telling the asker to wait for the step:
   an answer reaches no one who can take it.
 - You are in doubt.

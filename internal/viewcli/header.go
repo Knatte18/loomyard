@@ -6,14 +6,12 @@ import (
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/hubview"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/selfexec"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
@@ -22,7 +20,7 @@ func headerOf(prime *lymcwd.Location) func() (hubview.HeaderFacts, error) {
 	return func() (hubview.HeaderFacts, error) { return readHeader(prime) }
 }
 
-// readHeader reads the dobbies and orchs, the accounts and the two switches' settings of the hub whose prime is prime.
+// readHeader reads the dobbies and orchs, the accounts and the autonomy level of the hub whose prime is prime.
 // A root-driven beam runs no dobby or orch of its own, so it is counted and has no entry.
 func readHeader(prime *lymcwd.Location) (hubview.HeaderFacts, error) {
 	start := hubgeom.DobbyStart(prime)
@@ -62,13 +60,6 @@ func readHeader(prime *lymcwd.Location) (hubview.HeaderFacts, error) {
 	}
 
 	facts.Autonomy, _ = hubgeom.AutonomyQuietly(prime, prime.WorktreeName)
-	shuttle, err := shuttleengine.LoadConfig(fabricengine.ConfigDirs(prime), shuttleModule)
-	if err != nil {
-		return hubview.HeaderFacts{}, fmt.Errorf("read the shuttle config: %w", err)
-	}
-	state := shuttle.TentingState()
-	facts.Tenting = state == shuttleengine.TentingOn
-	facts.TentingNotApplicable = state == shuttleengine.TentingNotApplicable
 	return facts, nil
 }
 

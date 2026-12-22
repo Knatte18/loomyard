@@ -318,13 +318,12 @@ func parsePackedRefs(path string) (map[string]string, error) {
 }
 
 // repositoryConfig holds the settings of a repository's `config` file that bear on its worktrees.
-// They decide how the worktrees are read and which config files git reads for them.
+// They decide how the worktrees are read.
 type repositoryConfig struct {
-	bare           bool
-	ignoreCase     bool
-	refStorage     string
-	objectFormat   string
-	worktreeConfig bool
+	bare         bool
+	ignoreCase   bool
+	refStorage   string
+	objectFormat string
 }
 
 // zeroSHA returns the all-zero commit of the repository's object format.
@@ -354,8 +353,6 @@ func readRepositoryConfig(commonDir string) (repositoryConfig, error) {
 			flag = &config.bare
 		case "core.ignorecase":
 			flag = &config.ignoreCase
-		case "extensions.worktreeconfig":
-			flag = &config.worktreeConfig
 		case "extensions.refstorage":
 			config.refStorage = strings.ToLower(line.value)
 		case "extensions.objectformat":

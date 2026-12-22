@@ -61,17 +61,9 @@ func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, 
 		return Result{}, false, fmt.Errorf("a live process holding session %q could not be ruled out: %s", run.state.SessionID, warning)
 	}
 	startupEventsOffset := eventsSize(run.state.EventsPath)
-	// The record still holds the ended session's links and tenting, which the resumed launch's record write replaces.
-	runner.repairGuardedLinks(run.state)
-	runner.createGoCachesAhead()
-	spec.Confined = runner.specConfined(spec)
 	launch, err := run.engine.Prepare(run.runDir, spec, runner.cfg)
 	if err != nil {
 		return Result{}, false, fmt.Errorf("prepare the resumed session: %w", err)
-	}
-	launch, err = runner.launchWithTenter(spec.Role, launch, run.engine, run.runDir, spec.Confined)
-	if err != nil {
-		return Result{}, false, err
 	}
 	// A gated run's outputs existing does not mean the gate passed, so the strand carries no done-when list.
 	strand, err := runner.reed.AddStrand(strandAddSpec(spec, run.engineName, launch, nil))
@@ -87,9 +79,6 @@ func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, 
 		rs.Started = false
 		rs.PromptLine = ""
 		rs.RecordsSessionStarts = launch.RecordsSessionStarts
-		rs.Tented = launch.Tented
-		rs.GuardedPaths = launch.GuardedPaths
-		rs.GuardedLinks = launch.GuardedLinks
 		rs.TranscriptCopied = transcriptCopied
 		rs.LaunchOffset = startupEventsOffset
 	})

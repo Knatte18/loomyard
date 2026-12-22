@@ -627,7 +627,7 @@ type resumeFakeEngine struct {
 	Order []string
 }
 
-func (e *resumeFakeEngine) CarryTranscript(sessionID, workdir, runDir string, _ bool) (bool, error) {
+func (e *resumeFakeEngine) CarryTranscript(sessionID, workdir, runDir string) (bool, error) {
 	e.Order = append(e.Order, "CarryTranscript")
 	e.CarryCalls = append(e.CarryCalls, struct {
 		SessionID string
@@ -636,7 +636,7 @@ func (e *resumeFakeEngine) CarryTranscript(sessionID, workdir, runDir string, _ 
 	return e.Copied, e.CarryErr
 }
 
-func (e *resumeFakeEngine) CheckResume(sessionID, workdir, runDir string, _ bool) (string, error) {
+func (e *resumeFakeEngine) CheckResume(sessionID, workdir, runDir string) (string, error) {
 	e.Order = append(e.Order, "CheckResume")
 	e.CheckResumeCalls = append(e.CheckResumeCalls, struct {
 		SessionID string
@@ -967,7 +967,7 @@ var _ ReedOps = (*skillReed)(nil)
 // sessionFakeEngine is a test engine that parses session signals and answers liveness, interrupts, activity, progress.
 // ParseSessionSignals reads "START" as a turn start and "START:<text>" as one carrying <text> as its instruction.
 // "APIERR" and "APIERR:<text>" are API-error turn ends, the second carrying <text> as its error.
-// "REJECT:<text>" is such a turn end marked ModelRejected, and "AUTHERR:<text>" one marked AuthFailed.
+// "REJECT:<text>" is such a turn end marked ModelRejected.
 // "STOP:<message>" is a turn end, and "WAIT:<message>" is a turn end carrying outstanding.
 // "ASK" is an ask, and "SESSIONSTART" or "SESSIONSTART:<source>" is a session start with that source.
 // "SESSIONEND:<reason>" is a session end that ends the process unless its reason is "clear".
@@ -1046,10 +1046,6 @@ func (e *sessionFakeEngine) ParseSessionSignals(data []byte) ([]SessionSignal, i
 			signal.Kind = SessionSignalAPIErrorTurnEnd
 			signal.ErrorText = strings.TrimPrefix(trimmed, "REJECT:")
 			signal.ModelRejected = true
-		case strings.HasPrefix(trimmed, "AUTHERR:"):
-			signal.Kind = SessionSignalAPIErrorTurnEnd
-			signal.ErrorText = strings.TrimPrefix(trimmed, "AUTHERR:")
-			signal.AuthFailed = true
 		case trimmed == "ASK":
 			signal.Kind = SessionSignalAsk
 		case strings.HasPrefix(trimmed, "EDIT:"):
@@ -1785,7 +1781,7 @@ type auditlessForkEngine struct {
 func (auditlessForkEngine) Supports(req Requirement) bool { return req == RequirementForks }
 
 // switchFakeEngine is a hookStateSkillEngine that also resumes sessions and reads the usage limit.
-// It also switches accounts and renews logins.
+// It also switches accounts.
 // A turn end whose events line is limitLine reads as the provider's usage limit.
 // Prepare records every spec and launch it was given.
 // A Prepare of a spec that resumes a session returns that session's id, and a later fresh one returns freshSessionID.
@@ -1813,10 +1809,6 @@ type switchFakeEngine struct {
 	switchErr error
 	// carried is what CarryTranscript reports: whether it copied the transcript.
 	carried bool
-	// renewErr is what RenewLogin fails with once its call is recorded.
-	renewErr error
-	// onRenew runs inside every RenewLogin call.
-	onRenew func()
 
 	mu             sync.Mutex
 	checks         int
@@ -1824,7 +1816,6 @@ type switchFakeEngine struct {
 	launches       []Launch
 	switchRunDirs  []string
 	switchTurnEnds []string
-	renewals       []renewalCall
 }
 
 // newSwitchFakeEngine returns an engine whose first launch is prepareLaunch and whose startup reads ready.
@@ -1866,11 +1857,11 @@ func (e *switchFakeEngine) Prepare(runDir string, spec Spec, cfg Config) (Launch
 	return launch, nil
 }
 
-func (e *switchFakeEngine) CarryTranscript(string, string, string, bool) (bool, error) {
+func (e *switchFakeEngine) CarryTranscript(string, string, string) (bool, error) {
 	return e.carried, nil
 }
 
-func (e *switchFakeEngine) CheckResume(string, string, string, bool) (string, error) {
+func (e *switchFakeEngine) CheckResume(string, string, string) (string, error) {
 	e.mu.Lock()
 	e.checks++
 	call := e.checks
@@ -1913,19 +1904,7 @@ func (e *switchFakeEngine) SwitchAccount(runDir string, turnEnd Event) (bool, er
 	return e.switchAnswers[min(call-1, len(e.switchAnswers)-1)], nil
 }
 
-func (e *switchFakeEngine) RenewLogin(runDir string, again bool) error {
-	e.mu.Lock()
-	e.renewals = append(e.renewals, renewalCall{runDir: runDir, again: again})
-	onRenew := e.onRenew
-	e.mu.Unlock()
-	if onRenew != nil {
-		onRenew()
-	}
-	return e.renewErr
-}
-
 var (
-	_ LoginRenewer        = (*switchFakeEngine)(nil)
 	_ AccountSwitcher     = (*switchFakeEngine)(nil)
 	_ UsageLimitReader    = (*switchFakeEngine)(nil)
 	_ SessionResumer      = (*switchFakeEngine)(nil)
@@ -2208,7 +2187,7 @@ type resumableFakeEngine struct {
 	checkErr     error
 }
 
-func (e *resumableFakeEngine) CheckResume(string, string, string, bool) (string, error) {
+func (e *resumableFakeEngine) CheckResume(string, string, string) (string, error) {
 	return e.checkWarning, e.checkErr
 }
 
@@ -2670,43 +2649,6 @@ type styledStartSendEngine struct {
 func (e *styledStartSendEngine) PlainBoxCapture(styled string) string { return styled }
 
 var _ StyledBoxReader = (*styledStartSendEngine)(nil)
-
-// tentAccountsEngine is a fakeEngine with the opt-in TentAccountReader capability.
-type tentAccountsEngine struct {
-	*fakeEngine
-	scriptedTentAccounts
-}
-
-// scriptedTentAccounts answers a TentAccountReader's calls from fixed accounts.
-// Every start of its engine inside tenter gets ENGINE_QUIET=1.
-type scriptedTentAccounts struct {
-	// launched maps a record directory's base name to the account its launch ran on; "" answers any other directory.
-	// A directory with neither names no account.
-	launched map[string]TentAccount
-	// launchedErr refuses every launched account.
-	launchedErr error
-	// next is the account a fresh launch takes.
-	next TentAccount
-}
-
-func (s scriptedTentAccounts) TentEnv() map[string]string {
-	return map[string]string{"ENGINE_QUIET": "1"}
-}
-
-func (s scriptedTentAccounts) LaunchedTentAccount(dir string) (TentAccount, bool, error) {
-	if s.launchedErr != nil {
-		return TentAccount{}, false, s.launchedErr
-	}
-	if account, found := s.launched[filepath.Base(dir)]; found {
-		return account, true, nil
-	}
-	account, found := s.launched[""]
-	return account, found, nil
-}
-
-func (s scriptedTentAccounts) NextTentAccount() (TentAccount, error) {
-	return s.next, nil
-}
 
 // limitWaitEngine is a sessionFakeEngine whose usage-limit line is both an API-error turn end and a Stop event.
 // A provider's usage limit is both.

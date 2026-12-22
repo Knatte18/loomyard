@@ -10,35 +10,23 @@ the credentials sit in the proxy's trusted routes, never in the tent's files or 
 
 - The section's trusted routes are `anthropic` and, where a hub's policy adds them, `github` and `github-api`; the tent's `ANTHROPIC_BASE_URL`, git rewrite and `LYM_GITHUB_API_URL` point at them.
 - A tented `githubclient` sends its calls to the base URL `LYM_GITHUB_API_URL` names, sets no `Authorization` header and never runs `gh`.
-- The shipped policy's `anthropic` route refuses, through its `deny_body`,
-  `mcp_servers` and the `web_fetch` and `web_search` tools.
 
-Held by `TestNew_InsideATentUsesThePolicyRoute` in `internal/githubclient/githubclient_test.go`
-and, for the shipped policy, `TestAgentPolicy_MatchesTenterLymAgentTestData` in `internal/tenting/agentpolicy_test.go`.
-
-## Routes and the older lym's write
-
-Rule: The proxy's trusted routes hold the tokens; the one exception to no lym credential readable is an older lym on the machine writing a token file into the config directory mid-session, until the next start's check moves it or refuses.
-
-The routes are the Network section's, and the window is the Credentials section's.
+Held by `TestNew_InsideATentUsesThePolicyRoute` in `internal/githubclient/githubclient_test.go`.
 
 ## Credentials
 
 Rule: lym's credentials in a tent: none readable;
-GitHub's token cache and the Slack token file live only in `lym-credentials` under lym's per-user state directory, which a start refuses a tent able to read;
-the one window is an older lym on the machine writing a token file into the config directory mid-session,
-which a tent granted that directory reads until the next start's check moves it or refuses.
+GitHub's token cache and the Slack token file live only in `lym-credentials` under lym's per-user state directory, which no policy grants;
+the one window is an older lym on the machine writing a token file into the config directory,
+which a tent granted that directory reads until lym next resolves the credential directory outside a tent.
 
 - Outside a tent, resolving the credential directory moves the token files an older lym left in the config directory:
   a file the new place lacks moves, a newer old-place file replaces the new one, and an older one is removed.
 - Inside a tent, resolving it reads neither place and creates nothing.
-- Each start's check probes the credential directory, the token files still at the old place and gh's `hosts.yml` for reading, and any readable path refuses the start.
-  A file a failed move leaves at the old place is probed at every start.
-- Each start's check also probes for reading the `etc/npmrc` and `lib/node_modules/npm/npmrc` of every Node install fnm keeps, which can hold a registry token, and a readable one refuses the start.
+- No code of lym checks what a policy grants.
 
 Held by `TestCredentialDir_MovesOldPlaceTokens`, `TestCredentialDir_UnreadableOldPlace` and `TestCredentialDir_LinkedOldPlaceTokens`
-in `internal/githubclient/credentialdir_test.go`,
-and `TestCheckStart_RefusesATentThatCanReadCredentials` in `internal/shuttleengine/tentcredentials_test.go`.
+in `internal/githubclient/credentialdir_test.go` for where the files lie, and by review for a policy's grants.
 
 ## Slack and mail
 
@@ -47,11 +35,9 @@ and no mail reaches an untented strand but an orch of the tented sender's own hu
 
 - A post that would pass the budget is refused, naming the key; the orch's reply hook warns once a day.
 - A post signed as a program, or from EXTERNAL, counts as a tented strand's when its sender is tented; a program sender outside every tent counts for nothing.
-- The prime's dobby sends each tenter budget event to the orch and, with its slack button on, to Slack, and cuts the host a line names to 253 bytes.
 - The rule for mail to an untented strand, and how tented is judged, is in `PATTERN-agent-addressing`.
 
-Held by `TestStore_TentedSlackBudget` in `internal/creelengine/tenting_test.go`,
-`TestAlertTenterBudgets` in `internal/dobbyengine/tenterbudget_test.go`,
+Held by `TestStore_TentedSlackBudget` in `internal/creelengine/tenting_test.go`
 and the tests `PATTERN-agent-addressing` names for mail to an untented strand.
 
 ## GitHub writes
@@ -69,4 +55,4 @@ and the verbs that would push or write refuse inside a tent: `lym board intake c
 Held by the rows `TentedCloseTouchesNoGitHub` and `UnclosedImportReportsShortResultAndClosePayload` of `TestIntakeFlow` in `internal/boardcli/intake_test.go`,
 `TestFinalize_PullRequest` in `internal/landingshed/finalize_pr_test.go`
 and `TestCommand_RefusedBeforeTransport` in `internal/selfreportcli/cli_test.go`.
-No test holds the two routes' `allow` lists, since the shipped policy declares neither route.
+No test holds the two routes' `allow` lists, since lym ships no policy.

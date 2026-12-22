@@ -151,13 +151,13 @@ type homeDirs struct {
 }
 
 // The keys of the two Codex homes.
-// The untented launch preparation writes and links into lym's own, and those links point into the operator's.
+// The launch preparation writes and links into lym's own, and those links point into the operator's.
 const (
 	homeKey         = "home"
 	operatorHomeKey = "operator_home"
 )
 
-// LaunchPreparedKeys returns the codex.yaml keys naming where lym's untented launch preparation writes and links.
+// LaunchPreparedKeys returns the codex.yaml keys naming where lym's launch preparation writes and links.
 func LaunchPreparedKeys() []string {
 	return []string{homeKey, operatorHomeKey}
 }

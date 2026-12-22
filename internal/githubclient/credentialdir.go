@@ -1,6 +1,5 @@
 // credentialdir.go resolves lym's per-user credential directory, which no tent may read.
 // It moves into it the token files an older lym kept in the per-user config directory, the old place.
-// It also names the token files left at the old place and gh's hosts file, which a tent must not read either.
 
 package githubclient
 
@@ -17,15 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/tenting"
 )
-
-// ghConfigDirEnv names the variable gh takes its config directory from ahead of every other.
-const ghConfigDirEnv = "GH_CONFIG_DIR"
-
-// ghConfigDirName is gh's config directory under the user's config base.
-const ghConfigDirName = "gh"
-
-// ghHostsFileName is the file in gh's config directory that holds the token of each host gh is logged in to.
-const ghHostsFileName = "hosts.yml"
 
 // ErrNoCredentialDir is returned when no environment variable resolves lym's per-user credential directory.
 var ErrNoCredentialDir = errors.New("githubclient: no per-user directory for lym's credentials; way forward: set HOME, XDG_STATE_HOME or LOCALAPPDATA to an absolute path")
@@ -56,47 +46,6 @@ func CredentialDir() (string, error) {
 		return dir, fmt.Errorf("%w: %w", ErrCredentialMigration, err)
 	}
 	return dir, nil
-}
-
-// OldPlaceTokenFiles returns the path of each token file at the old place that exists now.
-// The old place is lym's per-user config directory, where a lym older than the credential directory writes them.
-// Inside a tent it reads nothing and returns none.
-// A config directory that does not resolve holds none.
-// An unlistable directory is an error, since it can hide a token file.
-func OldPlaceTokenFiles() ([]string, error) {
-	if tenting.Inside() {
-		return nil, nil
-	}
-	oldDir, ok := standalonestate.UserConfigDir()
-	if !ok {
-		return nil, nil
-	}
-	names, err := oldPlaceTokenNames(oldDir)
-	if err != nil {
-		return nil, err
-	}
-	paths := make([]string, 0, len(names))
-	for _, name := range names {
-		paths = append(paths, filepath.Join(oldDir, name))
-	}
-	return paths, nil
-}
-
-// GHHostsFile returns the path of gh's hosts file, which holds the token of each host gh is logged in to.
-// It resolves gh's config directory as gh does on Linux:
-// GH_CONFIG_DIR, else gh under XDG_CONFIG_HOME, else `~/.config/gh`.
-// It returns ("", false) when none of those variables is set.
-func GHHostsFile() (string, bool) {
-	if dir := os.Getenv(ghConfigDirEnv); dir != "" {
-		return filepath.Join(dir, ghHostsFileName), true
-	}
-	if base := os.Getenv("XDG_CONFIG_HOME"); base != "" {
-		return filepath.Join(base, ghConfigDirName, ghHostsFileName), true
-	}
-	if home := os.Getenv("HOME"); home != "" {
-		return filepath.Join(home, ".config", ghConfigDirName, ghHostsFileName), true
-	}
-	return "", false
 }
 
 // migrateCredentials moves each token file at the old place into dir, under the migration lock in dir.
@@ -156,7 +105,7 @@ func oldPlaceTokenNames(oldDir string) ([]string, error) {
 // migrateTokenFile moves the token file at oldPath to newPath when newPath holds none or an older one;
 // otherwise it removes the file at oldPath.
 // A file at oldPath that is not a regular file is an error and stays:
-// a link would move as a link and leave the token at its target, where no tent check looks.
+// a link would move as a link and leave the token at its target.
 // Across filesystems the file is copied, then removed.
 func migrateTokenFile(oldPath, newPath string) error {
 	oldInfo, err := os.Lstat(oldPath)
@@ -167,7 +116,7 @@ func migrateTokenFile(oldPath, newPath string) error {
 		return err
 	}
 	if !oldInfo.Mode().IsRegular() {
-		return fmt.Errorf("%s is not a regular file, so it stays where a tent check probes it; way forward: replace it with the file it stands for", oldPath)
+		return fmt.Errorf("%s is not a regular file, so it stays where it is; way forward: replace it with the file it stands for", oldPath)
 	}
 	newInfo, err := os.Lstat(newPath)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

@@ -77,9 +77,8 @@ Rule: Placing state that is a fact of the machine rather than of one hub, or a w
 Held by review alone; no test enforces it.
 
 A fact every hub on the machine shares lives once, outside every hub, so no hub reads a stale or missing copy of it.
-A worktree's state that lym runs or trusts outside every confinement lives there too:
-a confined session is granted its worktree's `.lym`,
-and its start is refused when a write grant covers the directory that holds that state.
+A worktree's state that lym runs or trusts outside every confinement lives there too,
+since a confined session is granted its worktree's `.lym`.
 
 - The per-user lym state directory is `standalonestate.UserStateDir`.
   Its subdirectories are named only by `internal/lymdirs`, beside the worktree and hub names,
@@ -94,9 +93,8 @@ and its start is refused when a write grant covers the directory that holds that
   An account's usage, its window readings and its usage-limit block, is the machine's:
   every hub's status line and usage-limit switch write the one record, and every hub's pick reads it.
 - The Claude tent directory `lymdirs.ClaudeTentConfigDirName` holds one Claude config directory per account,
-  which a confined session on that account runs on and writes.
-  Each holds a stand-in login and links to `~/.claude`'s shared entries, never the account's real login.
-  No unconfined session runs on it, and its name matches no grant on a hub's directory pattern.
+  on which an older build ran its confined sessions.
+  lym still reads the transcripts there, and writes nothing there.
 - The deploy directory `lymdirs.DeployDirName` holds the lock `lymdirs.DeployLockName`,
   which a production deploy that signs releases holds shared while it runs.
   A gate call probes it to learn whether a release is still coming.
@@ -104,8 +102,7 @@ and its start is refused when a write grant covers the directory that holds that
   A network failure against the host starts its wait, which every hub's git network calls to that host wait out.
 - Each directory of a worktree's state a confined session must not reach holds one directory per anchor.
   Each is named by `standalonestate.Hash8` of the anchor's path.
-  Its path is added to `shuttleengine`'s guarded paths, which a confined session's start refuses a write grant to,
-  and the worktree's teardown in `pairteardown` and reed's `Down` delete its anchor's directory.
+  The worktree's teardown in `pairteardown` and reed's `Down` delete its anchor's directory.
 - The reed launch directory `lymdirs.ReedLaunchDirName` holds the launch scripts of each anchor.
   They are a worktree's state a confined session must not reach, since a pane shell sources them outside any confinement.
   A launch script is no record: it is a plain-text script replaced atomically by rename.

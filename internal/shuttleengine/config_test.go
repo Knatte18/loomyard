@@ -95,9 +95,6 @@ func TestLoadConfig_TemplateDefaultsResolve(t *testing.T) {
 	if !cfg.DenyPython {
 		t.Error("DenyPython = false, want true")
 	}
-	if cfg.Tenting != shuttleengine.TentingSwitchOff {
-		t.Errorf("Tenting = %q, want %q", cfg.Tenting, shuttleengine.TentingSwitchOff)
-	}
 	for _, line := range strings.Split(shuttleengine.ConfigTemplate(), "\n") {
 		if strings.HasPrefix(line, "claude") {
 			t.Errorf("template holds a top-level key starting with claude: %q", line)
@@ -109,13 +106,9 @@ func TestLoadConfig_TemplateDefaultsResolve(t *testing.T) {
 		seedLymConfig(t, board, "shuttle", strings.Replace(shuttleengine.ConfigTemplate(), "run_timeout_min: 30", "run_timeout_min: 45", 1))
 		seedLymConfig(t, anchor, "shuttle", "startup_timeout_s: 120\n")
 
-		records := t.TempDir()
-		cfg, err := shuttleengine.LoadConfig(configengine.Dirs{Anchor: anchor, Board: board, Records: records}, "shuttle")
+		cfg, err := shuttleengine.LoadConfig(configengine.Dirs{Anchor: anchor, Board: board}, "shuttle")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
-		}
-		if cfg.RecordsDir != records {
-			t.Errorf("RecordsDir = %q, want %q (the records checkout of the dirs)", cfg.RecordsDir, records)
 		}
 		if cfg.RunTimeoutMin != 45 {
 			t.Errorf("RunTimeoutMin = %d, want 45 (repo default)", cfg.RunTimeoutMin)
@@ -317,40 +310,29 @@ func TestLoadConfig_RetiredClaudeKeys(t *testing.T) {
 	}
 }
 
-// TestLoadConfig_TentingOnlyFromTheHubDefault pins that only the hub's default layer sets shuttle.tenting:
-// a hub worktree's tracked file or local file that sets it fails the load, naming the key and the default-layer set.
-func TestLoadConfig_TentingOnlyFromTheHubDefault(t *testing.T) {
+// TestLoadConfig_RetiredTentingKeyLoads pins that a file of any layer loads with any value of the retired key.
+func TestLoadConfig_RetiredTentingKeyLoads(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	tests := []struct {
-		name                      string
-		defaultBody, worktreeBody string
-		localBody                 string
-		wantTenting               shuttleengine.TentingSwitch
-		// wantErr is set for a layer the key is refused in; wantErrText holds the texts of any other refusal.
-		wantErr     bool
-		wantErrText []string
+		name                                 string
+		defaultBody, worktreeBody, localBody string
 	}{
-		{name: "the default layer turns it on", defaultBody: "tenting: true\n", worktreeBody: "# none\n", wantTenting: shuttleengine.TentingSwitchOn},
-		{name: "a retired value reads as off", defaultBody: "tenting: shim\n", worktreeBody: "# none\n", wantTenting: shuttleengine.TentingSwitchOff},
-		{name: "another spelling of true turns it on", defaultBody: "tenting: on\n", worktreeBody: "# none\n", wantTenting: shuttleengine.TentingSwitchOn},
-		{
-			name:         "a value other than a boolean is refused",
-			defaultBody:  "tenting: tent\n",
-			worktreeBody: "# none\n",
-			wantErrText:  []string{`shuttle.tenting must be true or false, got "tent"`, "--set tenting=<value>"},
-		},
-		{name: "a worktree file turning it off is refused", defaultBody: "tenting: true\n", worktreeBody: "tenting: false\n", wantErr: true},
-		{name: "a local file turning it on is refused", defaultBody: "# none\n", worktreeBody: "# none\n", localBody: "tenting: true\n", wantErr: true},
+		{name: "true in the default layer", defaultBody: "tenting: true\n"},
+		{name: "false in the default layer", defaultBody: "tenting: false\n"},
+		{name: "no boolean in the default layer", defaultBody: "tenting: shim\n"},
+		{name: "a map in the default layer", defaultBody: "tenting: {mode: tent}\n"},
+		{name: "true in the worktree file", worktreeBody: "tenting: true\n"},
+		{name: "true in the local file", localBody: "tenting: true\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			board, anchor := t.TempDir(), t.TempDir()
-			seedLymConfig(t, board, "shuttle", tt.defaultBody)
-			seedLymConfig(t, anchor, "shuttle", tt.worktreeBody)
+			seedLymConfig(t, board, "shuttle", tt.defaultBody+"run_timeout_min: 45\n")
+			seedLymConfig(t, anchor, "shuttle", tt.worktreeBody+"startup_timeout_s: 120\n")
 			if tt.localBody != "" {
 				localFile := configengine.LocalFile(anchor, "shuttle")
 				if err := os.MkdirAll(filepath.Dir(localFile), 0o755); err != nil {
@@ -362,27 +344,11 @@ func TestLoadConfig_TentingOnlyFromTheHubDefault(t *testing.T) {
 			}
 
 			cfg, err := shuttleengine.LoadConfig(configengine.Dirs{Anchor: anchor, Board: board}, "shuttle")
-			if tt.wantErr {
-				for _, want := range []string{`"shuttle.tenting"`, `"lym config shuttle --layer default --set tenting=<value>"`} {
-					if !errors.Is(err, configengine.ErrInvalid) || !strings.Contains(err.Error(), want) {
-						t.Errorf("LoadConfig err = %v; want ErrInvalid holding %s", err, want)
-					}
-				}
-				return
-			}
-			if len(tt.wantErrText) > 0 {
-				for _, want := range tt.wantErrText {
-					if err == nil || !strings.Contains(err.Error(), want) {
-						t.Errorf("LoadConfig err = %v; want it to hold %q", err, want)
-					}
-				}
-				return
-			}
 			if err != nil {
 				t.Fatalf("LoadConfig: %v", err)
 			}
-			if cfg.Tenting != tt.wantTenting {
-				t.Errorf("LoadConfig Tenting = %q; want %q", cfg.Tenting, tt.wantTenting)
+			if cfg.RunTimeoutMin != 45 || cfg.StartupTimeoutS != 120 {
+				t.Errorf("RunTimeoutMin, StartupTimeoutS = %d, %d; want the files' other keys read, 45, 120", cfg.RunTimeoutMin, cfg.StartupTimeoutS)
 			}
 		})
 	}

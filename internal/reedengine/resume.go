@@ -5,7 +5,6 @@
 package reedengine
 
 import (
-	"errors"
 	"fmt"
 	"os"
 
@@ -113,8 +112,6 @@ func pathExists(path string) bool {
 // Resume boots the server and session if they are absent, then reconciles stale bindings.
 // It drops the non-live strands whose done-when paths all exist and relaunches the other non-live strands.
 // It re-applies the layout.
-// A strand whose required pane scope does not start is refused alone and logged at Warn, and the others still launch.
-// Resume then answers the refusals joined as its error, beside the result of the strands it did launch.
 func (e *Engine) Resume() (ResumeResult, error) {
 	var result ResumeResult
 	err := e.withRevivalFirst(e.withBootOpLock, func() error {
@@ -177,7 +174,7 @@ func (e *Engine) Resume() (ResumeResult, error) {
 			}
 		}
 
-		launched, refused, err := e.launchPlannedStrandsLocked(st, toLaunch)
+		launched, err := e.launchPlannedStrandsLocked(st, toLaunch)
 		if err != nil {
 			return err
 		}
@@ -191,7 +188,7 @@ func (e *Engine) Resume() (ResumeResult, error) {
 			held = append(held, s.Name)
 		}
 		result = ResumeResult{Session: e.SessionName(), Resumed: launched, Dropped: dropped, Held: held}
-		return errors.Join(refused...)
+		return nil
 	})
 	return result, err
 }

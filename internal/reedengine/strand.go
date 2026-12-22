@@ -47,10 +47,6 @@ type AddSpec struct {
 	Provider string
 	// CreelHooks is stamped verbatim onto the new strand's CreelHooks.
 	CreelHooks bool
-	// Warning is stamped verbatim onto the new strand's Warning.
-	Warning string
-	// ScopeRequired is stamped verbatim onto the new strand's ScopeRequired.
-	ScopeRequired bool
 }
 
 // Removed reports every strand a removal deleted: the target plus its whole descendant subtree.
@@ -420,20 +416,18 @@ func (e *Engine) addStrandLocked(st *ReedState, spec AddSpec) (Strand, error) {
 	}
 
 	st.Strands = append(st.Strands, Strand{
-		GUID:          guid,
-		Name:          name,
-		Worktree:      e.geom.WorktreeRoot,
-		Parent:        spec.Parent,
-		Cmd:           spec.Cmd,
-		ResumeCmd:     spec.ResumeCmd,
-		SessionID:     spec.SessionID,
-		Display:       spec.Display,
-		DoneWhen:      spec.DoneWhen,
-		Segment:       spec.Segment,
-		Provider:      spec.Provider,
-		CreelHooks:    spec.CreelHooks,
-		Warning:       spec.Warning,
-		ScopeRequired: spec.ScopeRequired,
+		GUID:       guid,
+		Name:       name,
+		Worktree:   e.geom.WorktreeRoot,
+		Parent:     spec.Parent,
+		Cmd:        spec.Cmd,
+		ResumeCmd:  spec.ResumeCmd,
+		SessionID:  spec.SessionID,
+		Display:    spec.Display,
+		DoneWhen:   spec.DoneWhen,
+		Segment:    spec.Segment,
+		Provider:   spec.Provider,
+		CreelHooks: spec.CreelHooks,
 	})
 	strand := &st.Strands[len(st.Strands)-1]
 	// The identity record exists before the launch, which binds it to the pane.
@@ -645,7 +639,7 @@ func (e *Engine) AddStrandUnless(spec AddSpec, unlessName string) (Strand, bool,
 				strand := &st.Strands[idx]
 				// Launch with the stored ResumeCmd, falling back to Cmd: the same line a resume replays.
 				// A relaunch matched by name therefore does what resuming that strand does.
-				if err := e.launchRevivedLocked(st, strand); err != nil {
+				if err := e.launchStrandLocked(st, strand, e.revivalCmd(*strand)); err != nil {
 					return fmt.Errorf("launch strand: %w", err)
 				}
 				// Persist after the launch succeeds and before the layout apply.

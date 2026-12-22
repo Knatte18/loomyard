@@ -361,7 +361,7 @@ func TestClaude_ReadersOfTheRowWriteNothing(t *testing.T) {
 				t.Errorf("resolvedConfigDir() = %q, %v; want %q, true", got, ok, wantDir)
 			}
 			wantResume := numberedConfigDir(engine.home, tt.wantResumeDir)
-			if got, err := engine.resumeConfigDir("", false); err != nil || got != wantResume {
+			if got, err := engine.resumeConfigDir(""); err != nil || got != wantResume {
 				t.Errorf("resumeConfigDir() = %q, %v; want %q, nil", got, err, wantResume)
 			}
 			engine.knownConfigDirs()

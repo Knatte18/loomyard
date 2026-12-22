@@ -711,35 +711,10 @@
 //     It records one event when its outcome differs from the last attempt's or that one started on another UTC day.
 //     The event names the outcome and the counts of tags deleted, kept and refused.
 //
-// The tenter policy watch:
-//
-//   - Only the dobby wired with Deps.TenterPolicy.Fingerprint, the prime's, runs it, right after the archive tag expiry.
-//   - Sessions already running keep the policy approved at their start; the line names the operator's approval.
-//     Without it the next launch or restart stops, unless this machine already approved that content.
-//   - While the policy differs from the agent policy lym ships, a line names the policy's file and the keys that differ.
-//     The orch writes the policy and the operator approves it, so the orch gets the line, and the watch edits no policy.
-//     The orch gets it each time the lag line changes, so a binary that rewords the line names the keys again.
-//
-// The tenter budget alerts:
-//
-//   - Only the dobby wired with Deps.TenterBudget.EventsPath, the prime's, runs them, right after the tenter policy watch.
-//   - They read the events file the hub's tenter policy names under network.proxy.events.
-//   - A line names the budget, its limit, the amount, the host when the event has one, whether tenter enforced it
-//     and the event's time; the host is text the tented program chose, so it is cut to 253 bytes.
-//   - A line also names tenter's id of the start, the events file and the hub whose dobby read it.
-//     Every hub whose policy names that file writes to it, so the line says the start may be another hub's.
-//   - A destination gets one line for each session_bytes and daily_bytes event,
-//     and at most one line of each host_bytes and new_hosts budget a UTC day, by the event's time.
-//     The later events of that budget go to the dobby's log, and the next day's first line names their count.
-//
 // The login keep:
 //
-//   - Only the dobby wired with Deps.Logins.Accounts, the prime's, runs it, right after the tenter budget alerts,
+//   - Only the dobby wired with Deps.Logins.Accounts, the prime's, runs it, right after the archive tag expiry,
 //     at most once a minute.
-//   - Deps.Logins.Renew renews, from the dobby outside every tent, the login whose access token expires first.
-//     It renews one account per keep, and only one whose token expires within fifteen minutes.
-//     It renews nothing while sessions start outside tenter, and backs off an account whose renewal keeps failing.
-//     tenter reads the real login at each request, so a running tented session goes on with the token the keep stored.
 //   - An account whose login runs out within two days, or ran out, posts one line to the orch through Deps.Notice,
 //     naming the step that logs it in again.
 //     State.Logins keeps the login end each notice named, so a restarted dobby posts no account twice;

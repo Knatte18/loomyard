@@ -91,10 +91,6 @@ type State struct {
 	BoltSquash BoltSquashState `json:"bolt_squash,omitzero"`
 	// ArchiveTagExpiry is the prime's dobby's memory of its daily expiry attempts of the records store's archive tags.
 	ArchiveTagExpiry ArchiveTagExpiryState `json:"archive_tag_expiry,omitzero"`
-	// TenterPolicy is the prime's dobby's memory of the hub's tenter policy it last saw.
-	TenterPolicy TenterPolicyState `json:"tenter_policy,omitzero"`
-	// TenterBudget is the prime's dobby's memory of its reads of tenter's events file.
-	TenterBudget TenterBudgetState `json:"tenter_budget,omitzero"`
 	// Logins is the prime's dobby's memory of the login notices it posted.
 	Logins LoginsState `json:"logins,omitzero"`
 	// ForeignWaits is the state, done or gone, each wait on another hub's entry last told the orch of.

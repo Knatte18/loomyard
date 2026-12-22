@@ -105,12 +105,6 @@
 // `watch.lock` keeps one watcher, and `stop` and the restart serialize on `start.lock`,
 // so a restart never binds a watcher to a strand `stop` removes.
 //
-// # Outside tenter
-//
-// The orch session runs outside tenter whatever `shuttle.tenting` says, in the prime and in a beam alike.
-// A prime's git dir is the code store's common dir, where no session starts under tenter,
-// so a tented orch could not restart there; the orch's run record keeps it outside through every resume and revival.
-//
 // # The orch rules
 //
 // A repository's orch rules are the heddle entry `repo-orch-rules`, aimed at heddle's `orch-prompt` target.
@@ -183,7 +177,7 @@
 // `PostAsProgram` signs a post as a lym program alone.
 // `HubOrchs` lists every worktree an orch may run in, skipping a pair still being created.
 // The root pre-run's installers wire notices to those routes:
-// `InstallPushNotifier`, `InstallReconcileNotifier`, `InstallRunMailDropper` and `InstallLinkNotifier`.
-// They serve fabric, the hub config reconcile, pairteardown and shuttle's account-link repair.
+// `InstallPushNotifier`, `InstallReconcileNotifier` and `InstallRunMailDropper`.
+// They serve fabric, the hub config reconcile and pairteardown.
 // The root pre-run installs them for every lym process.
 package orchcli

@@ -39,8 +39,8 @@ func sessionLoopTwoFormats(format string, loopStart int) int {
 	return -1
 }
 
-// TestStatusFormatToggles_TogglesFollowTheFollowButton pins line 3's toggles, autonomy buttons and tenting switch.
-// They are the slack toggle, the RC button, the away toggle, the autonomy buttons and the tenting switch.
+// TestStatusFormatToggles_TogglesFollowTheFollowButton pins line 3's toggles and autonomy buttons.
+// They are the slack toggle, the RC button, the away toggle and the autonomy buttons.
 // They come after the follow button, and the action row is line 4 alone.
 // Each is a user range with its own label.
 // The slack and away toggles light green only on their own word of the session's pushed Slack state line.
@@ -54,10 +54,6 @@ func sessionLoopTwoFormats(format string, loopStart int) int {
 // The autonomy buttons read their own pushed state line.
 // They are drawn only while that line holds an autonomy word, after the label auto, one button per level.
 // Only the current level's button is lit: halts green and full red.
-// The tenting switch ends the line and reads the server-global tenting state line.
-// While that line holds tenting-on or tenting-off it draws the on and off buttons.
-// The button that matches the line is lit.
-// While it holds tenting-n/a it draws a plain n/a with no range, and while it is empty nothing.
 func TestStatusFormatToggles_TogglesFollowTheFollowButton(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -69,12 +65,7 @@ func TestStatusFormatToggles_TogglesFollowTheFollowButton(t *testing.T) {
 	const autonomyHalts = "#{m:*autonomy-halts*," + autonomyJob + "}"
 	const autonomyFull = "#{m:*autonomy-full*," + autonomyJob + "}"
 	const autonomyShownWhen = "#{?#{||:" + autonomyHalts + "," + autonomyFull + "},"
-	const tentingJob = "#{@lym_tenting_state}"
-	const tentingOn = "#{m:*tenting-on*," + tentingJob + "}"
-	const tentingOff = "#{m:*tenting-off*," + tentingJob + "}"
-	const tentingNotApplicable = "#{m:*tenting-n/a*," + tentingJob + "}"
-	const tentingShownWhen = "#{?#{||:" + tentingOn + "," + tentingOff + "},"
-	markers := []string{"#[range=user|follow ", "#[range=user|slack ", rcShownWhen, "#[range=user|rc ", "#[range=user|away ", autonomyShownWhen, tentingShownWhen}
+	markers := []string{"#[range=user|follow ", "#[range=user|slack ", rcShownWhen, "#[range=user|rc ", "#[range=user|away ", autonomyShownWhen}
 	at := make([]int, len(markers))
 	for i, marker := range markers {
 		at[i] = strings.Index(statusFormatToggles, marker)
@@ -82,40 +73,17 @@ func TestStatusFormatToggles_TogglesFollowTheFollowButton(t *testing.T) {
 			t.Fatalf("statusFormatToggles = %q, want it to hold %q", statusFormatToggles, marker)
 		}
 		if i > 0 && at[i] <= at[i-1] {
-			t.Fatalf("%q at %d, %q at %d, want line 3 in the order follow, slack, RC, away, autonomy, tenting", markers[i-1], at[i-1], marker, at[i])
+			t.Fatalf("%q at %d, %q at %d, want line 3 in the order follow, slack, RC, away, autonomy", markers[i-1], at[i-1], marker, at[i])
 		}
 	}
 
 	wantAutonomy := autonomyShownWhen + "auto " +
 		"#[range=user|autonomy-halts #{?" + autonomyHalts + ",bg=green fg=black bold,bg=colour236 fg=white}] halts #[norange list=on default] " +
 		"#[range=user|autonomy-full #{?" + autonomyFull + ",bg=red fg=white bold,bg=colour236 fg=white}] full #[norange list=on default] ,}"
-	if got := statusFormatToggles[at[5]:at[6]]; got != wantAutonomy {
+	if got := statusFormatToggles[at[5]:]; got != wantAutonomy {
 		t.Errorf("autonomy buttons = %q; want %q", got, wantAutonomy)
 	}
 
-	wantTenting := tentingShownWhen + "tenting " +
-		"#[range=user|tenting-on #{?" + tentingOn + ",bg=green fg=black bold,bg=colour236 fg=white}] on #[norange list=on default] " +
-		"#[range=user|tenting-off #{?" + tentingOff + ",bg=white fg=black bold,bg=colour236 fg=white}] off #[norange list=on default] " +
-		",#{?" + tentingNotApplicable + ",tenting n/a ,}}"
-	if got := statusFormatToggles[at[6]:]; got != wantTenting {
-		t.Errorf("tenting switch = %q; want %q", got, wantTenting)
-	}
-	// Each word of the tenting state line draws its own part of the switch.
-	tentingWords := []struct {
-		name, condition, wantDrawn string
-	}{
-		{"On", tentingOn, "#[range=user|tenting-on #{?" + tentingOn + ",bg=green"},
-		{"Off", tentingOff, "#[range=user|tenting-off #{?" + tentingOff + ",bg=white"},
-		{"NotApplicable", tentingNotApplicable, ",tenting n/a ,}}"},
-	}
-	for _, word := range tentingWords {
-		if !strings.Contains(statusFormatToggles[at[6]:], word.condition) || !strings.Contains(statusFormatToggles[at[6]:], word.wantDrawn) {
-			t.Errorf("tenting switch = %q; want the %s word to match %q and draw %q", statusFormatToggles[at[6]:], word.name, word.condition, word.wantDrawn)
-		}
-	}
-	if strings.Contains(statusFormatToggles[at[6]:], "range=user|tenting-n/a") {
-		t.Errorf("tenting switch = %q; want no range for the n/a word", statusFormatToggles[at[6]:])
-	}
 	const wantActions = "#[list=on align=left]#[list=left-marker]<#[list=right-marker]>#[list=on]#{?#{@strand},#{E:@lym_buttons_agent},#{E:@lym_buttons_plain}}"
 	if statusFormatActions != wantActions {
 		t.Errorf("statusFormatActions = %q; want the action row alone, %q", statusFormatActions, wantActions)

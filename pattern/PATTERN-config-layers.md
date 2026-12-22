@@ -44,7 +44,8 @@ A standalone worktree's file is its base and takes no such check.
   Examples are the command run after lym opens a window, an `env.vars` variable naming a path on its disk,
   and `fabric.branch_prefix`.
   It opens the key to the machine layer and keeps it closed to the local layer.
-- **Confinement**: the key decides whether lym confines the programs it starts, such as `shuttle.tenting`.
+- **Confinement**: the key decides whether lym confines the programs it starts, or bounds what a confined one may send out,
+  such as `creel.tented_slack_daily_bytes`.
   Only the hub's default layer sets it, so no worktree turns its own confinement off or on.
 
 The test asks what a key's value can do to a guard, not what kind of key it is.

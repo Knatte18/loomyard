@@ -518,7 +518,6 @@ func testLaunchScriptDoesNotSurviveFailedLaunch(t *testing.T) {
 // The two title commands run in order between the window creation and the send-keys; they carry the strand's full name.
 // A tmux whose version predates allow-set-title runs only the select-pane, with no log naming the option.
 // The strand's full name follows in @lym_strand_name, unset for an empty name.
-// Its warning follows in @lym_warn, unset for none.
 // A failure of that option leaves the rest of the sequence unchanged.
 // It captures the process-global logger, so it does not run in parallel.
 func testLaunchStrandSplitWindowAndTitleCalls(t *testing.T) {
@@ -537,12 +536,6 @@ func testLaunchStrandSplitWindowAndTitleCalls(t *testing.T) {
 		// skipsAllowSetTitle is whether the launch runs no allow-set-title set-option.
 		skipsAllowSetTitle bool
 	}{
-		{
-			name:          "AWarningSetsTheWarningOption",
-			strand:        Strand{GUID: "new", Name: "tst:slug:worker", Segment: "review", Warning: "tenter lacks terminal"},
-			wantLabel:     "worker",
-			wantColorCall: "set-option -p -t %new @strand_color colour208",
-		},
 		{
 			name:               "TmuxWithoutAllowSetTitleSkipsItSilently",
 			strand:             Strand{GUID: "new", Name: "tst:slug:worker", Segment: "review"},
@@ -667,11 +660,7 @@ func testLaunchStrandSplitWindowAndTitleCalls(t *testing.T) {
 			if tt.strand.Name == "" {
 				wantNameCall = "set-option -p -u -t %new @lym_strand_name"
 			}
-			wantWarningCall := "set-option -p -t %new @lym_warn " + tt.strand.Warning
-			if tt.strand.Warning == "" {
-				wantWarningCall = "set-option -p -u -t %new @lym_warn"
-			}
-			want = append(want, "select-pane -t %new -T "+tt.strand.Name, "set-option -p -t %new @strand "+tt.wantLabel, wantNameCall, wantWarningCall, tt.wantColorCall)
+			want = append(want, "select-pane -t %new -T "+tt.strand.Name, "set-option -p -t %new @strand "+tt.wantLabel, wantNameCall, tt.wantColorCall)
 			if len(order) <= len(want) {
 				t.Fatalf("recorded calls = %v, want %v then send-keys", order, want)
 			}

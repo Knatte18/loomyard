@@ -97,17 +97,6 @@ type AccountKeeper interface {
 	ExplainPicks() (string, error)
 }
 
-// LoginKeeper is the optional capability of an account keeper whose accounts hold provider logins with expiring tokens.
-// A session that cannot store a login it renews, such as one inside tenter, then needs a process outside to renew it.
-type LoginKeeper interface {
-	// RenewDueLogins renews the login of the hub's account whose access token expires first before due, one account per call.
-	// It leaves alone for a while an account whose renewals keep failing, so such an account does not hold up every call.
-	// It renews only from a process outside every tent, and refuses inside one.
-	// An account whose login ran out is left alone, since only the operator's new login renews it.
-	// A failure names its account.
-	RenewDueLogins(due time.Time) error
-}
-
 // AccountAdmission is whether an account admits one more session.
 type AccountAdmission struct {
 	// Number is the account's number.
@@ -220,11 +209,6 @@ type OperatorLaunch struct {
 	Args []string
 	// Env maps each environment variable the session needs to its value; an empty value unsets the variable.
 	Env map[string]string
-	// Tent resolves the account as a session inside tenter runs on it, its confined config directory made ready.
-	// It is called only for a session that starts inside tenter.
-	Tent func() (TentAccount, error)
-	// TentEnv maps each variable the session gets inside tenter, beside Env and the account's own, to its value.
-	TentEnv map[string]string
 }
 
 // AccountOverview is the accounts an engine keeps for a hub on one machine, as a view outside the engine shows them.

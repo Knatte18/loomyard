@@ -1,5 +1,4 @@
 // panememory.go moves a fresh strand pane into a memory-capped scope of the systemd user manager.
-// It also decides the launch of a pane that scope could not take: uncapped, or refused when its strand requires it.
 
 package reedengine
 
@@ -18,10 +17,6 @@ const defaultPaneMemoryMaxMiB = 8192
 
 // PaneScopeUnitPrefix starts the name of the scope a strand pane runs in; the pane's shell pid and ".scope" end it.
 const PaneScopeUnitPrefix = "lym-pane-"
-
-// ErrPaneScopeRequired is what a launch wraps when its strand requires the pane's scope and the scope did not start.
-// The fresh pane is killed and nothing is typed into it.
-var ErrPaneScopeRequired = errors.New("required pane scope not started")
 
 // paneMemoryMax returns cfg's pane memory cap in bytes, floored to the default for a zero or negative value.
 func paneMemoryMax(cfg Config) int64 {
@@ -58,25 +53,14 @@ func (e *Engine) capPaneMemoryLocked(paneID string, s *Strand) (int, error) {
 	return pid, nil
 }
 
-// settleUncappedPaneLocked decides the launch of paneID, the fresh pane of s, kept out of its scope by cause.
+// logUncappedPane logs that paneID, the fresh pane of s, runs with no memory cap, for the reason cause.
 // pid is the pane's shell, 0 when tmux named none.
-// A strand that requires its scope is refused: the pane is killed, s loses its binding to it,
-// and the error wraps ErrPaneScopeRequired and cause, and names the way forward.
-// Any other pane launches uncapped, and the cause is logged at Warn.
-// On a host with no user bus the cause is logged at Info, since such a host never caps a pane,
-// and a warning on stderr would land in the output of a verb whose caller reads it as JSON.
-func (e *Engine) settleUncappedPaneLocked(paneID string, pid int, s *Strand, cause error) error {
-	if !s.ScopeRequired {
-		logUncapped := logger.Warn
-		if errors.Is(cause, proc.ErrNoUserBus) {
-			logUncapped = logger.Info
-		}
-		logUncapped("reed: the pane runs with no memory cap", "strand", s.GUID, "name", s.Name, "pane", paneID, "pid", pid, "cause", cause)
-		return nil
+// The line is a Warn, or an Info when cause is a host with no user bus.
+func logUncappedPane(paneID string, pid int, s *Strand, cause error) {
+	logUncapped := logger.Warn
+	if errors.Is(cause, proc.ErrNoUserBus) {
+		// Such a host never caps a pane, and a warning on stderr would land in output that is read as JSON.
+		logUncapped = logger.Info
 	}
-	if err := e.tmux.run("kill-pane", "-t", paneID); err != nil {
-		logger.Warn("reed: could not kill the pane whose required scope was not started", "strand", s.GUID, "pane", paneID, "err", err)
-	}
-	s.PaneID = ""
-	return fmt.Errorf("%w: strand %q requires its pane to run in a scope of its own: %w; way forward: fix what the cause names, so the systemd user manager can start the pane's scope, then launch the strand again", ErrPaneScopeRequired, s.GUID, cause)
+	logUncapped("reed: the pane runs with no memory cap", "strand", s.GUID, "name", s.Name, "pane", paneID, "pid", pid, "cause", cause)
 }

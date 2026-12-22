@@ -75,7 +75,7 @@ type Store struct {
 	// It tells the store this machine's names and whether an orch may post to another machine.
 	// It is nil in a daemon started without the machine bridge.
 	bridge MachineBridge
-	// tenting tells the store what it cannot read itself about tenting; nil judges every launch untented.
+	// tenting tells the store what it cannot read itself about tenting; nil spends no Slack budget.
 	tenting Tenting
 	// machineHook is called when a message to another machine was journaled; machineWake holds that signal until it runs.
 	machineHook func()

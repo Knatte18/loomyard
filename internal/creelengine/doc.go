@@ -70,43 +70,29 @@
 // # Tented senders
 //
 // The daemon judges at each request whether its sender runs inside a tent, and stamps Sender.Tented.
-// Options.Tenting tells it whether the hub's tenting is on and each launch's record; creelcli wires it.
 // A sender whose process lives in another network namespace than the daemon is tented, read beside SO_PEERCRED.
-// A sender in a strand's pane is tented when that strand's last launch was.
-// That holds for the strand itself and for a program or EXTERNAL sender in its pane.
-// So a session the hub starts outside tenter, such as its orch, posts untented while the hub's tenting is on:
-// the switch on, on a kernel that enforces tenter.
-// A sender in no pane is judged by its namespace alone, so a program claim exempts nothing.
+// The pane it sits in adds nothing to that, so a program claim exempts nothing.
 // What cannot be read counts as tented, and off Linux no sender is.
 // A tented session can rewrite its worktree's reed state.
 // So a tented sender is also placed by the strand identity records, which lie where no tent writes.
-// Options.Tenting lists the live panes they bind.
-// A strand sender judged untented is placed the same way.
-// So is a program or EXTERNAL sender judged untented that reed's state finds in no strand pane.
-// Both hold while the hub's tenting is on or cannot be read.
-// A tented session that renames its own strand in reed's state, or strips it, is caught there.
-// A program or EXTERNAL sender in a strand's pane is judged by that strand's launch record,
-// so an untented orch signing as a program without a record posts on.
+// Options.Tenting lists the live panes they bind; creelcli wires it.
 // The sender is refused when reed's state gives its pane another strand than the records do, or no strand.
 // It is also refused when no record binds the pane reed's state gives a strand.
 // The refusal covers every verb but deliver and confirm, its own inbox reads included,
 // so a tented strand with no record reads no mail until it has one.
-// A receiver strand is tented when the record of its session's last launch says so, an orch by its orch state's run.
-// A receiver whose record cannot be read counts as untented.
 //
-// creel carries no mail from a tented sender to an untented strand.
-// In one hub a post, reply, inject or forward is refused at once, naming the relaunch under tenter as the way forward.
-// A post, reply or forward to an orch of the hub is outside the rule, since the orch runs unconfined by design;
-// an inject into it is not.
-// No orch starts under tenter, so the refusal of an inject into an orch names a post to it instead.
+// creel carries no mail from a tented sender to a strand, and judges every receiving strand untented.
+// In one hub a post, reply, inject or forward is refused at once.
+// A post, reply or forward to an orch of the hub is outside the rule, since a tented run agent asks and answers its orch;
+// an inject into it is not, and the refusal of one names a post to the orch instead.
 // A strand's remote-control command into its own session is outside the rule.
 // Mail to one of the hub's programs is outside the rule.
 // Across hubs the outbound message carries the sender's tenting, which the confirm checks with the rest of the tuple.
 // The receiving daemon journals such mail as a drop and answers codeTentedReceiver,
 // and the sending daemon posts the refusal back to its sender from the CREEL program.
 // Across machines the envelope carries the tenting, and the receiving creel drops the mail and journals the drop.
-// Across hubs and machines the way forward for mail to an orch goes through the orch of the sender's hub;
-// for mail to any other strand it is that strand's relaunch under tenter.
+// Every other way forward goes through the orch of the sender's hub;
+// when the sender is that orch, it is the orch's relaunch outside tenter.
 //
 // A tented sender's posts to the hub's Slack relay program and to another machine spend a daily byte budget.
 // The budget is creel.tented_slack_daily_bytes, counted per hub and UTC day in a record outside every tent.

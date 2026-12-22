@@ -90,9 +90,6 @@
   <rect x="998" y="16" width="30" height="20" rx="3" fill="none" stroke="#52606d"/><text x="1013" y="30" text-anchor="middle" style="font-size:11.5px;fill:#cbd2d9">off</text>
   <rect x="1028" y="16" width="40" height="20" rx="3" fill="#e4e7eb" stroke="#e4e7eb"/><text x="1048" y="30" text-anchor="middle" style="font-size:11.5px;font-weight:700;fill:#1f2933">halts</text>
   <rect x="1068" y="16" width="32" height="20" rx="3" fill="none" stroke="#52606d"/><text x="1084" y="30" text-anchor="middle" style="font-size:11.5px;fill:#cbd2d9">full</text>
-  <text x="1110" y="30" class="hl">tenting</text>
-  <g><title>tenting on: click to turn it off</title><rect x="1160" y="17" width="34" height="18" rx="9" fill="#48bb78"/><circle cx="1185" cy="26" r="7" fill="#ffffff"/></g>
-  <text x="1200" y="30" class="hb">on</text>
   <rect x="1268" y="12" width="124" height="28" rx="14" fill="#e53e3e"/>
   <text x="1330" y="31" text-anchor="middle" class="hb">Attention 7</text>
   <circle cx="42" cy="60" r="5" fill="#4299e1"/><text x="51" y="64" class="hv">running <tspan class="hb">5</tspan></text>

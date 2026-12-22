@@ -274,14 +274,6 @@
 // A refused resume calls OrchRestart.Fresh; a failed restart ends the watcher.
 // A restart whose strand was replaced or removed meanwhile launches nothing.
 //
-// An idle watcher told a `WatchRestart` also asks Session.TentingChanged, at most once per half minute.
-// It calls OrchRestart.Resume when the orch's session runs inside tenter where a launch now would not, or the other way.
-// A session whose run record keeps it outside tenter never reads as such, so the switch restarts nothing for it.
-// It waits until Session.SessionIdle reads the session idle, so a turn in progress ends first.
-// A move into tenter can fail: tenter refuses it, or its session could write or redirect a guarded path.
-// Such a move comes back as a failed comparison.
-// That is logged and restarts nothing.
-//
 // # A session ended in its pane
 //
 // Leaving the orch session, as with Ctrl+C twice, ends it in its pane and leaves the strand tracked: StrandExited.

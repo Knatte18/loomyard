@@ -21,33 +21,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// configSource is the directories and the module name a config was loaded from.
-type configSource struct {
-	dirs   configengine.Dirs
-	module string
-}
-
-// tentingNow reads the tenting switch as the config's layers hold it now, so a change reaches a runner already running.
-// A config built in code, with no source, answers the value it holds.
-func (c Config) tentingNow() (TentingSwitch, error) {
-	if c.source.module == "" {
-		return c.Tenting, nil
-	}
-	spec := ConfigSpec()
-	spec.Name = c.source.module
-	resolved, err := configengine.LoadOrTemplate(c.source.dirs, spec)
-	if err != nil {
-		return "", err
-	}
-	var read struct {
-		Tenting TentingSwitch `yaml:"tenting"`
-	}
-	if err := yaml.Unmarshal(resolved, &read); err != nil {
-		return "", fmt.Errorf("unmarshal shuttle config: %w", err)
-	}
-	return read.Tenting, nil
-}
-
 // Config represents the resolved shuttle.yaml configuration.
 // It holds run directories, timeouts, poll knobs, and the python guard switch.
 type Config struct {
@@ -90,11 +63,6 @@ type Config struct {
 	// Leave it off for a hub whose work needs Python.
 	DenyPython bool `yaml:"deny_python"`
 
-	// Tenting is the tenting switch.
-	// On starts every session inside tenter, the confinement the lym binary runs as `lym tenter`.
-	// It is off by default, and only the hub's default layer sets it, so no worktree turns its own confinement off or on.
-	Tenting TentingSwitch `yaml:"tenting"`
-
 	// EditLoopEdits is how many repeat edits of one file by one agent within EditLoopWindowS make an edit loop.
 	// A repeat is an edit that redoes content an earlier edit of the file in the window undid.
 	// An edit back to content the file held earlier undoes the edits since, and is no repeat itself,
@@ -126,20 +94,6 @@ type Config struct {
 	// It answers the skills of a spec's config role and the efforts an engine gives a launch and its subagents.
 	// No shuttle.yaml key sets it.
 	Agents agentconfig.Config `yaml:"-"`
-
-	// BoltDir is the hub's Bolt checkout the config was loaded from, empty outside a hub.
-	// A session under tenter reads its policy from the config directory there.
-	// No shuttle.yaml key sets it.
-	BoltDir string `yaml:"-"`
-
-	// RecordsDir is the records checkout paired with the worktree the config was loaded for, empty outside a hub.
-	// A session under tenter takes it as the value of its policy's records placeholders.
-	// No shuttle.yaml key sets it.
-	RecordsDir string `yaml:"-"`
-
-	// source is where the config was loaded from, the zero value for a config built in code.
-	// A long-lived runner reads the tenting switch from it again at each launch.
-	source configSource
 }
 
 // withStrayLymDirs returns the config with StrayLymDirs naming worktreeRoot when anchorPath is another directory.
@@ -187,7 +141,6 @@ func ConfigSpec() configengine.Spec {
 			"submit_redraw_settle_ms":   configengine.CategoryNone,
 			"engine":                    configengine.CategoryNone,
 			"deny_python":               configengine.CategoryGuard,
-			"tenting":                   configengine.CategoryConfinement,
 			"edit_loop_edits":           configengine.CategoryNone,
 			"edit_loop_window_s":        configengine.CategoryNone,
 		},
@@ -197,6 +150,7 @@ func ConfigSpec() configengine.Spec {
 			"claude_deny_ask_user_question": configengine.CategoryGuard,
 			"claude_prompt_cache_ttl":       configengine.CategoryNone,
 			"claude_prompt_cache_ttl_roles": configengine.CategoryNone,
+			"tenting":                       configengine.CategoryNone,
 		},
 	}
 }
@@ -269,9 +223,6 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		return Config{}, err
 	}
 	cfg.Agents = agents
-	cfg.BoltDir = dirs.Board
-	cfg.RecordsDir = dirs.Records
-	cfg.source = configSource{dirs: dirs, module: module}
 
 	return cfg, nil
 }

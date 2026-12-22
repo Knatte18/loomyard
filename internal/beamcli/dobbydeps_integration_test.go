@@ -34,10 +34,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/state"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -324,13 +322,6 @@ func TestHubDobbyDeps_TickFlow(t *testing.T) {
 			t.Fatalf("WritePresence(%s) = %v", presence, err)
 		}
 	}
-	setTenting := func(t *testing.T, value string) {
-		t.Helper()
-		set := []yamlengine.KV{{Key: shuttleengine.TentingKey, Value: value}}
-		if _, err := configengine.Set(fabricengine.ConfigDirs(prime), shuttleengine.ConfigSpec(), configengine.LayerDefault, set); err != nil {
-			t.Fatalf("set the tenting switch to %s: %v", value, err)
-		}
-	}
 
 	t.Run("WaitReminderSeams", func(t *testing.T) {
 		if beamDeps.WaitReminders.Post == nil || primeDeps.WaitReminders.Post == nil {
@@ -404,25 +395,9 @@ func TestHubDobbyDeps_TickFlow(t *testing.T) {
 		if inFlight, err := primeDeps.Tick(t.Context(), dobbyengine.TickInput{}); inFlight || err != nil {
 			t.Errorf("prime Tick() with presence terminal = %v, %v; want false, nil", inFlight, err)
 		}
-
-		// With tenting on and no creel daemon answering, the tick reaches the daemon's spawn.
-		// On a kernel that cannot enforce tenter's grants it starts none.
-		setTenting(t, "true")
-		_, err := primeDeps.Tick(t.Context(), dobbyengine.TickInput{})
-		if tenting.KernelEnforces() {
-			if !errors.Is(err, creelcli.ErrDaemonNotSpawnedUnderTest) {
-				t.Errorf("prime Tick() with tenting on and no creel daemon = %v; want an error matching ErrDaemonNotSpawnedUnderTest", err)
-			}
-		} else if err != nil {
-			t.Errorf("prime Tick() in tenting state n/a and no creel daemon = %v; want nil, since it starts no daemon", err)
-		}
 	})
 
 	shortname := startPrimeOrch(t, h)
-	if _, err := primeDeps.Tick(t.Context(), dobbyengine.TickInput{}); errors.Is(err, creelcli.ErrDaemonNotSpawnedUnderTest) {
-		t.Errorf("prime Tick() with tenting on and a creel daemon answering = %v; want no creel error", err)
-	}
-	setTenting(t, "false")
 
 	// The prime's tick asks for the pushers of the hub's own targets, and its run read for each owned pair's.
 	// A beam's tick asks for none, and every dobby's tick runs its run relay, which leaves its tick record.

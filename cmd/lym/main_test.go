@@ -249,8 +249,7 @@ func checkRunCommandMarks(t *testing.T) {
 }
 
 // checkTenterMount pins that `lym tenter` runs tenter's own command, mounted under lym's name.
-// tenter opens its lines with that command path, which a check start reads,
-// and the processes it starts of this binary reach it again through it.
+// tenter opens its lines with that command path, and the processes it starts of this binary reach it again through it.
 // A run that names no program is a usage error, so the command starts nothing.
 func checkTenterMount(t *testing.T) {
 	var stderr bytes.Buffer

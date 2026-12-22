@@ -84,7 +84,7 @@ func TestClaude_HolderInAnotherPIDNamespace(t *testing.T) {
 				t.Errorf("SessionHolder() = %d, %v, %v; want %d, %v, no error", pid, found, err, tt.wantPID, tt.wantPID != 0)
 			}
 
-			_, err = engine.CheckResume(resumeTestID, workdir, "", false)
+			_, err = engine.CheckResume(resumeTestID, workdir, "")
 			if tt.wantPID == 0 {
 				if err != nil {
 					t.Errorf("CheckResume() error = %v; want the resume let through", err)

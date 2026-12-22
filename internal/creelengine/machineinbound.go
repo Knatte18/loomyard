@@ -61,7 +61,7 @@ type MachineMail struct {
 // So an orch the other machine forwarded the message to may answer it.
 // A reply then ends the wait on that message.
 // The mail is stamped trusted when the sender is an orch.
-// Mail a tented sender sent to an orch whose last launch was untented is dropped:
+// Mail a tented sender sent is dropped:
 // the drop is journaled and the refusal names the orch of the sender's hub as the route that carries it.
 func (s *Store) DeliverMachine(sender Sender, mail MachineMail) (int64, error) {
 	if err := s.requireMachineCarrier(sender, "deliver"); err != nil {
@@ -92,8 +92,7 @@ func (s *Store) DeliverMachine(sender Sender, mail MachineMail) (int64, error) {
 		if err != nil {
 			return 0, err
 		}
-		isStrand, tented := s.judgeReceiver(strands, mail.Receiver)
-		refuseTented = isStrand && !tented
+		refuseTented = s.judgeReceiver(strands, mail.Receiver)
 	}
 	var (
 		id      int64
@@ -154,7 +153,7 @@ func (s *Store) DeliverMachine(sender Sender, mail MachineMail) (int64, error) {
 	}
 	if dropped {
 		return 0, fmt.Errorf("creel: %s sent this message from inside a tent and %s runs outside one, so creel dropped it and journaled the drop; way forward: %s",
-			mail.Sender, mail.Receiver, s.tentedReceiverWayForward(address.Name.Shortname, address.Name.String(), mail.Receiver))
+			mail.Sender, mail.Receiver, tentedReceiverWayForward(address.Name.Shortname, address.Name.String(), mail.Receiver))
 	}
 	return id, nil
 }

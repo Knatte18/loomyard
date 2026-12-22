@@ -51,9 +51,6 @@ type apiErrorWatch struct {
 	pending bool
 	// rejected is true when the pending turn end is one the provider marked ModelRejected.
 	rejected bool
-	// authFailed is true when the pending turn end is one the provider marked AuthFailed,
-	// and no login renewal restarted the session for it yet.
-	authFailed bool
 	// raw is the pending turn end's events line, which the usage-limit reading is taken from.
 	// limited is true once that reading found the provider's usage limit, and limitRead once the reading was taken.
 	raw       []byte
@@ -76,10 +73,6 @@ type apiErrorWatch struct {
 	stallResentAt  time.Time
 	resentOffset   int64
 	resentExcluded time.Duration
-	// login is the state for restarting a tented session whose login failed.
-	// It starts from the run's record, so a reattach neither notices nor restarts again for a failed login an earlier wait handled,
-	// and a relaunch of the session keeps it.
-	login loginWatch
 }
 
 // retryAPIError acts on an API-error turn end of a run, and reports whether Wait finishes with the returned Result and error.
@@ -102,12 +95,6 @@ type apiErrorWatch struct {
 // The launch must have resumed a session whose transcript it copied.
 // Such a turn end is neither counted nor re-sent, whatever the spec's APIErrorRetries.
 // The session starts fresh in the same run, and a finished relaunch ends Wait with its result.
-// A failed login of a tented session is the third exception, and no refused resume.
-// It is a turn end the engine marks AuthFailed, pending while no pause covers the run.
-// The session's login is then renewed and the session resumed.
-// That turn end is neither counted nor re-sent, and a finished restart ends Wait with its result.
-// A login that is not renewed leaves the turn end to be handled as any other API error.
-// While it stays pending, the renewal is tried again at most once per tentingCheckEvery.
 // An engine without SessionSignalParser and an unreadable events file change nothing.
 func (run *Run) retryAPIError() (Result, bool, error) {
 	parser, ok := run.engine.(SessionSignalParser)
@@ -154,7 +141,6 @@ func (run *Run) retryAPIError() (Result, bool, error) {
 				}
 				watch.pending, watch.rejected, watch.text = true, signal.ModelRejected, signal.ErrorText
 				watch.readAt, watch.readExcluded = run.clock.Now(), run.deadlineExcluded
-				watch.authFailed = signal.AuthFailed
 				watch.raw, watch.offset, watch.limited, watch.limitRead = signal.Raw, ends[i], false, false
 				if resent := run.state.APIErrorResend; resent != nil && resent.Offset == ends[i] {
 					// The recorded excluded time may hold sleeps only the earlier wait saw;
@@ -162,25 +148,15 @@ func (run *Run) retryAPIError() (Result, bool, error) {
 					watch.stallResentAt, watch.resentOffset, watch.resentExcluded = resent.At, resent.Offset, min(resent.Excluded, run.deadlineExcluded)
 				}
 			case SessionSignalTurnStart:
-				watch.pending, watch.rejected, watch.authFailed = false, false, false
+				watch.pending, watch.rejected = false, false
 			case SessionSignalTurnEnd, SessionSignalSessionStart:
-				watch.pending, watch.rejected, watch.authFailed = false, false, false
+				watch.pending, watch.rejected = false, false
 				run.clearAPIErrorResend()
-			}
-			if signal.Kind == SessionSignalTurnEnd && watch.login.restarted {
-				watch.login.restarted = false
-				run.recordLoginWatch()
 			}
 		}
 	}
 	if !watch.pending || run.covered {
 		return Result{}, false, nil
-	}
-	if watch.authFailed && watch.login.renewalDue(run.clock.Now()) {
-		if result, finished, handled, err := run.restartAfterLoginFailure(); handled {
-			watch.authFailed = false
-			return result, finished, err
-		}
 	}
 	outcome := run.classifyDeadlineExpiry(OutcomeAPIError)
 	if watch.rejected {
@@ -342,10 +318,8 @@ func (run *Run) turnEndsBetween(parser SessionSignalParser, start, end int64) in
 // It also needs signal to be an API-error turn end that is the first past the record's launch offset,
 // and no usage limit to have caused it.
 // firstTurnEnd and usageLimited are the caller's readings of those two facts.
-// A turn end the provider marked AuthFailed is never a tented session's refused resume.
-// A fresh session would hold the same login.
 func refusedResume(rs RunState, signal SessionSignal, firstTurnEnd, usageLimited bool) bool {
-	return rs.TranscriptCopied && signal.Kind == SessionSignalAPIErrorTurnEnd && !(signal.AuthFailed && rs.Tented) && firstTurnEnd && !usageLimited
+	return rs.TranscriptCopied && signal.Kind == SessionSignalAPIErrorTurnEnd && firstTurnEnd && !usageLimited
 }
 
 // signalEndOffsets returns the events-file offset just past the line of each of signals, in order.

@@ -55,12 +55,12 @@
 //
 // Every layout's page has a header with the hub's run counts, gate slots and farm, dobbies and orchs.
 // Each run count links to the run list filtered to its state.
-// It also shows the account windows, the inbox count and the autonomy and tenting switches.
+// It also shows the account windows, the inbox count and the autonomy switch.
 // A Hub carries a reader of the header's facts of its prime and a setter of its autonomy level.
 // The CLI layer builds both.
 // The autonomy switch is the one write the server makes by calling its Hub rather than the action table.
 //
-// The inbox's items, the selected run, the tenting switch and the farm panel's switches offer actions from a fixed table.
+// The inbox's items, the selected run and the farm panel's switches offer actions from a fixed table.
 // Each action runs one lym verb as a child process, in the run's task worktree or the hub's prime.
 // Every argument is checked against the hub's records,
 // and every session variable is dropped from the child's environment.

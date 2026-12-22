@@ -57,10 +57,6 @@
 // Each link is made only when `~/.claude` holds the entry and the directory lacks it.
 // On Windows a file cannot be linked, so it refuses while the directory lacks a shared file `~/.claude` holds;
 // copying that file into the directory by hand and registering again passes.
-// A launch on a numbered account names a link for each shared entry `~/.claude` holds.
-// shuttle guards those links around a tent.
-// So a file or directory of the account's own in such a link's place refuses a start inside tenter.
-// Each names that account's register verb as the way to make it again.
 // UnregisterAccount removes a number and leaves its directory and login untouched.
 // RegisteredAccounts lists the numbers with their directories and whether each holds a login.
 // OperatorLaunch builds the operator's own session on a registered number, exporting its directory.
@@ -135,25 +131,6 @@
 // It also names `lym claude account register`, `lym claude login` and `claude.account_numbers`.
 // A number whose directory holds no login refuses the launch naming the directory, and `auto` with no candidate refuses;
 // no path falls back to `~/.claude` or to another number.
-// TentEnv, LaunchedTentAccount and NextTentAccount implement shuttleengine.TentAccountReader.
-// A start inside tenter runs with Claude Code's nonessential traffic off.
-// It runs on the account's confined config directory, `claude-tent/<n>` under the per-user lym state directory.
-// The default account's is `claude-tent/default`.
-// It never runs on the account's own directory, which keeps the real login.
-// The directory is made ready before each start made outside a tent,
-// and a start resolved inside one leaves it as the outer start made it.
-// It gets a link to each entry `~/.claude` shares with every account, and a copy of the account's `.claude.json`.
-// The copy is taken only when the directory holds none.
-// It also gets the directory Claude Code writes its rm wrapper into, with any link or file there replaced.
-// It also gets a stand-in `.credentials.json` written from the real login.
-// The stand-in keeps the real login's OAuth fields but its tokens, which read `stand-in`, and expires a year ahead.
-// Claude Code so never refreshes it; the policy's trusted route sets the real token on each request.
-// A spec or open spec marked Confined launches on that directory.
-// Its `account.json` records that directory beside the account's own one.
-// The login renewal, the login file and the guarded credentials read the account's own directory.
-// It runs on the account a launch record names, or the one a fresh launch takes now.
-// Asking for the latter judges the stored usage readings and takes none.
-// It refuses an account number the machine does not register.
 // CheckAccount, ReserveAccount, HeldAccount and DropAccount implement shuttleengine.AccountKeeper.
 // SwitchAccount implements shuttleengine.AccountSwitcher.
 // CheckAccount refuses a new or taken-over worktree whose setting resolves to no account this machine can run on.
@@ -190,7 +167,6 @@
 // A reading that lacks a window drops the stored one once its reset has passed,
 // so an account whose plan drops a window stops showing the old figure.
 // A judgment of the accounts takes a usage reading itself of each account whose reading is stale.
-// The question of the account a start inside tenter would take takes none.
 // A reading is stale when none of its windows was read in the last ten minutes and no such reading was tried in them.
 // A running session's status line reads its account each minute, so only an account with no session goes stale.
 // The reading comes from Claude's account usage endpoint, with the access token of the account's own login.
@@ -261,23 +237,6 @@
 // Checking usability rather than the pick keeps an `auto` run in place when the pick's order shifts.
 // A run that recorded no number, `default` among such records, always fails the check.
 // Only a run that moves records an auto pick, and its renewal can put the record and the row back.
-// A StopFailure whose error is `authentication_failed` marks its turn end AuthFailed.
-// RenewLogin then renews the login of the run's `account.json` account.
-// It serves a tented session, which cannot store a renewed login.
-// It runs `claude auth status` on the account's config directory, and only when this process runs outside every tent.
-// Claude Code so stays the only program that renews a token.
-// The login counts as renewed when the credentials file then holds a token that is not expired;
-// one already unexpired counts without the command, unless the session failed its login again since its restart.
-// After such a repeat failure, an unexpired token other than the one the restart resumed on counts without the command.
-// The command's own output is never read.
-// Each launch records in the run directory the digest of the real token the session runs on.
-// RenewDueLogins runs that command, outside every tent, on one account per call.
-// It picks the hub's account whose access token expires first before the time it is given.
-// An account whose renewal keeps failing is left alone for a back-off that doubles up to an hour.
-// Every renewal of one config directory holds that directory's lock and reads the credentials file again under it.
-// Two renewals so never spend one refresh token.
-// It leaves alone a login whose refreshTokenExpiresAt has passed, which only the operator's new login renews.
-// A tented session's waiting process inside a tent then finds the renewed token and resumes on it.
 // SetAccount, ShowAccounts and RecordStatusLine are the verbs of `lym claude`.
 // AccountOverview gives a view outside the engine each of the hub's registered accounts by letters and number.
 // Those are every registered account, except while the hub sets `claude.account_letters`.
@@ -392,7 +351,8 @@
 // A worktree's project directory is `projects/<dir>` under every known config directory;
 // `<dir>` is the worktree path with every non-alphanumeric byte as a hyphen.
 // The known directories are each registered account's directory and each retired account's,
-// and the confined config directory of each registered account and of the default account.
+// and `claude-tent/<n>` and `claude-tent/default` under the per-user lym state directory.
+// An older build ran its tented sessions on those, so a session it recorded there is still found.
 // They include the `config_dir` that each kept run directory's `account.json` records.
 // That finds a session launched on a named account's directory after the retired list is unset.
 // They also include the env module's `CLAUDE_CONFIG_DIR` and `~/.claude`.
@@ -496,7 +456,6 @@
 // CarryTranscript runs ahead of the resume check, and both are told the run directory of the session they resume.
 // It copies the session's newest transcript into the account directory the run directory's record names.
 // When the record names no registered account, it copies into the directory of the account resolved afresh.
-// A resume inside tenter copies into that account's confined config directory, and its check reads that directory.
 // The source stays in place, so a resume finds its transcript after the run's account changed.
 // The resume check refuses a session whose registry entry names a live pid, with a `shuttleengine.SessionHeldError`.
 // The refusal is lifted when the process's start time differs from the entry's `procStart`.

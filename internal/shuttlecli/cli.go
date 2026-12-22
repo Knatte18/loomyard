@@ -16,8 +16,6 @@
 // It skips the resolution too and writes only the edit records file it is told.
 // The hidden hook-python-allowed, which a session's python guard hook runs, is implemented in hookpython.go.
 // It skips the shared resolution and resolves only the shuttle config, so its exit code alone answers the hook.
-// The hidden tenting-set, which a click on reed's tenting switch runs, is implemented in tentingset.go.
-// It skips the shared resolution too and resolves only its hub's prime and that prime's shuttle config.
 
 package shuttlecli
 
@@ -65,7 +63,6 @@ type shuttleCLI struct {
 // The await verb skips it too and needs no hub, reading only the keep-warm config inside a git worktree.
 // So do the hidden hook-batching and hook-edit verbs.
 // So do hook-python-allowed, which resolves its own config, and hook-web, which resolves its own hub.
-// So does tenting-set, which resolves its own hub's prime.
 // The manifest verb takes the strict cwd gate like run and open.
 func Command() *cobra.Command {
 	c := &shuttleCLI{}
@@ -85,7 +82,7 @@ provider specifics.`,
 			// listing or unknown-subcommand error path via GroupRunE), skip
 			// cwd/layout/config/engine resolution so that neither path
 			// requires a git repository to be present.
-			if cmd.Name() == "shuttle" || cmd.Name() == awaitVerb || cmd.Name() == shuttleengine.BatchingHookVerb || cmd.Name() == shuttleengine.EditHookVerb || cmd.Name() == shuttleengine.PythonAllowedHookVerb || cmd.Name() == shuttleengine.WebHookVerb || cmd.Name() == reedengine.TentingSetVerb {
+			if cmd.Name() == "shuttle" || cmd.Name() == awaitVerb || cmd.Name() == shuttleengine.BatchingHookVerb || cmd.Name() == shuttleengine.EditHookVerb || cmd.Name() == shuttleengine.PythonAllowedHookVerb || cmd.Name() == shuttleengine.WebHookVerb {
 				return nil
 			}
 
@@ -165,7 +162,7 @@ provider specifics.`,
 		},
 	}
 
-	parent.AddCommand(c.runCmd(), c.openCmd(), c.agentCmd(), c.manifestCmd(), c.stateCmd(), c.awaitCmd(), c.awaitForksCmd(), hookBatchingCmd(), hookEditCmd(), hookPythonAllowedCmd(), hookWebCmd(), tentingSetCmd())
+	parent.AddCommand(c.runCmd(), c.openCmd(), c.agentCmd(), c.manifestCmd(), c.stateCmd(), c.awaitCmd(), c.awaitForksCmd(), hookBatchingCmd(), hookEditCmd(), hookPythonAllowedCmd(), hookWebCmd())
 
 	return parent
 }

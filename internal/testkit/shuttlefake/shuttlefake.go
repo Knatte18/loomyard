@@ -136,7 +136,7 @@ type ResumeEngine struct {
 var _ shuttleengine.SessionResumer = (*ResumeEngine)(nil)
 
 // CheckResume confirms every session as resumable.
-func (e *ResumeEngine) CheckResume(sessionID, workdir, runDir string, confined bool) (string, error) {
+func (e *ResumeEngine) CheckResume(sessionID, workdir, runDir string) (string, error) {
 	return "", nil
 }
 

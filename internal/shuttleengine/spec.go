@@ -100,16 +100,6 @@ type Spec struct {
 	// It holds the engine's record of the account that session ran under.
 	// Empty when the session was not run by a run of this machine.
 	ResumeRunDir string
-	// Confined reports that the launch runs inside tenter.
-	// The runner sets it before the engine prepares the launch, over any value the caller gave.
-	// An engine whose sessions run on accounts then starts the session on the account's confined config directory.
-	// That directory holds a stand-in login in place of the real one.
-	Confined bool
-	// OutsideTenter starts every launch of the run outside tenter, whatever the tenting switch says.
-	// It is for a session that runs unconfined by design, such as one in a prime checkout.
-	// A prime's git dir is the code store's common dir, so a session there takes no start under tenter.
-	// The run record keeps it, so neither a change of the switch nor a revival of the strand moves the session inside.
-	OutsideTenter bool
 	// Interactive encodes !Autonomous.
 	// The Go zero value, false, means autonomous.
 	// Autonomous runs add the AskUserQuestion PreToolUse deny.

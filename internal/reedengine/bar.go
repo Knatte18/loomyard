@@ -14,16 +14,13 @@
 // A click on the farm field turns the throttle of the hub's farm machine on, or off while the field shows it.
 // The check mark is read from the session user options @lym_check, @lym_check_state and @lym_check_start.
 // Line 3 is the follow button, the slack toggle, the RC button and the away toggle.
-// The autonomy buttons and the tenting switch end it.
+// The autonomy buttons end it.
 // Line 4 is the action row alone, so a long row never crowds the toggles off the bar.
 // The slack toggle is the button of the orch whose session it is, drawn only in a prime's or a beam's session.
 // The toggles read the Slack state from the session option @lym_slack_state.
 // A task's session has no orch, so its state line holds no slack word and the bar draws the away toggle alone.
 // The autonomy buttons are one per beam.autonomy level, halts and full, the orch's current level lit.
 // They read it from the session option @lym_autonomy_state, so they too are drawn only in a prime's or a beam's session.
-// The tenting switch is the hub's own: it reads the server-global @lym_tenting_state, whatever the session.
-// It is an on and an off button, one of them lit, while the state line holds either word.
-// It is a plain n/a with no click while the line holds the n/a word.
 // The hub's watchdog computes the sync field and every state line and pushes each when it changes or may be missing,
 // so the bar runs no `#()` job and a redraw starts no process.
 // The RC button belongs to the agent of the window's active pane.
@@ -61,22 +58,6 @@ const (
 	AutonomyButtonHalts = autonomyButtonPrefix + "halts"
 	AutonomyButtonFull  = autonomyButtonPrefix + "full"
 )
-
-// The words of the tenting state line the tenting switch reads.
-// TentingButtonOn and TentingButtonOff are each the word that lights its button,
-// and the name of its button's user range.
-// TentingNotApplicableWord draws a plain unlit n/a and no range.
-// A state line with none of them draws no tenting switch.
-// The state line is what the hub's watchdog pushes into @lym_tenting_state.
-const (
-	TentingButtonOn          = "tenting-on"
-	TentingButtonOff         = "tenting-off"
-	TentingNotApplicableWord = "tenting-n/a"
-)
-
-// TentingSetVerb is the name of the hidden `shuttle` verb a click on a tenting button runs.
-// The click hands it the clicked button's word.
-const TentingSetVerb = "tenting-set"
 
 // RemoteControlOnVerb is the name of the `orch` verb a click on the RC button runs.
 const RemoteControlOnVerb = "rc-on"
@@ -122,12 +103,9 @@ const (
 	// windowButtonFormat is one window button, a window range labelled with the window name and lit while that window is current.
 	windowButtonFormat = "#[range=window|#{window_index} #{?window_active,list=focus bg=white fg=black bold," + unlitButtonStyle + "}] #{window_name} #[norange list=on default] "
 
-	// strandWarningFormat expands to " ⚠<warning>" while the pane's @lym_warn is set, and to nothing otherwise.
-	strandWarningFormat = "#{?#{@lym_warn}, ⚠#{@lym_warn},}"
-
-	// windowWaitFormat expands each pane's strandWaitFormat and strandWarningFormat for the window the #{W:} loop is on.
-	// Every waiting or warned strand of an own window shows on its button.
-	windowWaitFormat = "#{P:" + strandWaitFormat + strandWarningFormat + "}"
+	// windowWaitFormat expands each pane's strandWaitFormat for the window the #{W:} loop is on.
+	// Every waiting strand of an own window shows on its button.
+	windowWaitFormat = "#{P:" + strandWaitFormat + "}"
 
 	// ownWindowButtonFormat is one own-window button, a window range labelled with the window name and its panes' wait marks.
 	// It is lit in the window's @strand_color while the window is current;
@@ -294,40 +272,10 @@ const (
 	// It is drawn only while remoteControlShownCondition holds.
 	remoteControlToggleFormat = "#{?" + remoteControlShownCondition + "," + remoteControlButtonFormat + ",}"
 
-	// tentingStateOption is the server-global user option holding the hub's tenting state line.
-	// The hub's watchdog pushes it.
-	// Like the bar's other options it is display only, and no Go decision reads it.
-	tentingStateOption = "@lym_tenting_state"
-
-	// tentingState expands to the hub's tenting state line.
-	// It is only matched, never drawn.
-	tentingState = "#{" + tentingStateOption + "}"
-
-	// Each tenting word's condition is true while the state line holds that word.
-	tentingOnCondition            = "#{m:*" + TentingButtonOn + "*," + tentingState + "}"
-	tentingOffCondition           = "#{m:*" + TentingButtonOff + "*," + tentingState + "}"
-	tentingNotApplicableCondition = "#{m:*" + TentingNotApplicableWord + "*," + tentingState + "}"
-
-	// tentingSwitchShownCondition is true while the state line holds any button word: tenting can be on here.
-	tentingSwitchShownCondition = "#{||:" + tentingOnCondition + "," + tentingOffCondition + "}"
-
-	// tentingOnButtonFormat and tentingOffButtonFormat are the tenting buttons:
-	// each a user range named by its word and labelled with its state.
-	// Only the button of the current state is lit: on green and off white.
-	tentingOnButtonFormat  = "#[range=user|" + TentingButtonOn + " #{?" + tentingOnCondition + ",bg=green fg=black bold," + unlitButtonStyle + "}] on #[norange list=on default] "
-	tentingOffButtonFormat = "#[range=user|" + TentingButtonOff + " #{?" + tentingOffCondition + ",bg=white fg=black bold," + unlitButtonStyle + "}] off #[norange list=on default] "
-
-	// tentingFormat is the tenting switch, after the plain label tenting.
-	// While tentingSwitchShownCondition holds it is the on and off buttons.
-	// While the state line holds TentingNotApplicableWord it is a plain unlit n/a with no range.
-	// A click on it then dispatches nothing.
-	// It draws nothing while the state line is unset or empty.
-	tentingFormat = "#{?" + tentingSwitchShownCondition + ",tenting " + tentingOnButtonFormat + tentingOffButtonFormat + ",#{?" + tentingNotApplicableCondition + ",tenting n/a ,}}"
-
 	// statusFormatToggles is status-format[2].
 	// It holds the follow button, the slack toggle, the RC button and the away toggle.
-	// The autonomy buttons and the tenting switch end it.
-	statusFormatToggles = listPrologueFormat + followButtonFormat + slackToggleFormat + remoteControlToggleFormat + awayToggleFormat + autonomyButtonsFormat + tentingFormat
+	// The autonomy buttons end it.
+	statusFormatToggles = listPrologueFormat + followButtonFormat + slackToggleFormat + remoteControlToggleFormat + awayToggleFormat + autonomyButtonsFormat
 
 	// statusFormatActions is status-format[3], the action row.
 	// A window whose active pane carries @strand draws the row in buttonRowAgentOption;

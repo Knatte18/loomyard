@@ -27,7 +27,7 @@ func envModule() string {
 }
 
 // launchPreparedKey reports whether key of the module named module is, lies under or lies above a launch-prepared key.
-// Such a key names where a registered engine's untented launch preparation writes files and makes links.
+// Such a key names where a registered engine's launch preparation writes files and makes links.
 func launchPreparedKey(module, key string) bool {
 	for _, engine := range shuttleengines.ConfigModules() {
 		if engine.Name != module {
@@ -61,10 +61,10 @@ func ruleEnv() string {
 	return "no write of the " + envModule() + " module, whose variables lym exports to every process it starts for the sandbox"
 }
 
-// ruleLaunchPrepared is the rule refusing a write of a key naming where an engine's untented launch preparation writes.
+// ruleLaunchPrepared is the rule refusing a write of a key naming where an engine's launch preparation writes.
 func ruleLaunchPrepared() string {
 	return "no write of " + strings.Join(launchPreparedNames(), " or ") +
-		", where lym's untented launch preparation writes files and makes links"
+		", where lym's launch preparation writes files and makes links"
 }
 
 // ruleEnvMarker is the rule refusing a set value that a config load would expand from the environment.
@@ -78,14 +78,9 @@ func ruleCategory() string {
 		"with no entry of another category under it"
 }
 
-// ruleConfinement is the rule refusing a write that would confine the sandbox's programs less.
-func ruleConfinement() string {
-	return "a " + string(configengine.CategoryConfinement) + " key only set to its most confining value, on, and never unset"
-}
-
 // configRules lists the rules of the refused config writes, for the help text.
 func configRules() []string {
-	return []string{ruleCreel(), ruleEnv(), ruleCategory(), ruleConfinement(), ruleLaunchPrepared(), ruleEnvMarker()}
+	return []string{ruleCreel(), ruleEnv(), ruleCategory(), ruleLaunchPrepared(), ruleEnvMarker()}
 }
 
 // configWayForward is the way forward of a refused config write on the sandbox target.
@@ -140,13 +135,6 @@ func judgeKey(target string, spec configengine.Spec, key, value string, set bool
 		return fmt.Errorf("sandbox: the value set for %s is refused by the rule %s; %s", name, ruleEnvMarker(), configWayForward(target))
 	}
 	category, covered := configengine.CoveringCategory(spec, key)
-	if covered && category == configengine.CategoryConfinement {
-		if !set || !confinesMost(value) {
-			return fmt.Errorf("sandbox: the write of %s, of the %s category, is refused by the rule %s; %s",
-				name, category, ruleConfinement(), configWayForward(target))
-		}
-		return nil
-	}
 	if covered && category != configengine.CategoryNone {
 		return fmt.Errorf("sandbox: the write of %s, of the %s category, is refused by the rule %s; %s", name, category, ruleCategory(), configWayForward(target))
 	}
@@ -213,15 +201,4 @@ func scalarHolds(node *yaml.Node, text string) bool {
 		return true
 	}
 	return slices.ContainsFunc(node.Content, func(child *yaml.Node) bool { return scalarHolds(child, text) })
-}
-
-// confinesMost reports whether a confinement key's value is its most confining one, on.
-// Confinement values rank on, above any partial state, above off; only on decodes to the boolean true.
-func confinesMost(value string) bool {
-	var decoded any
-	if err := yaml.Unmarshal([]byte(value), &decoded); err != nil {
-		return false
-	}
-	on, isBool := decoded.(bool)
-	return isBool && on
 }

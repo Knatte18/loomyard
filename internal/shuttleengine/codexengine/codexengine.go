@@ -18,7 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // LymBinary resolves the absolute path of the lym binary that Prepare names in the python guard hook.
@@ -168,7 +167,6 @@ func validateChoice(choice shuttleengine.ModelChoice, permissionMode string, cod
 // Last, it writes the launch manifest into runDir, read back from the launch line it built.
 // It returns the prompt pointer as Launch.PromptLine, for shuttle to send once the skills load.
 // The launch records session starts and names no session id, since Codex mints its own at the first turn.
-// It names the user's Claude plugin tree, whose session-start hooks the setup ran, as a path its session must not write.
 func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengine.Config) (shuttleengine.Launch, error) {
 	if err := shuttleengine.CheckPromptEngine(spec, engineName); err != nil {
 		return shuttleengine.Launch{}, err
@@ -212,7 +210,7 @@ func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengin
 		})
 	}
 	items = append(items, passageItems(standing.Passages)...)
-	home, writableRoots, found, err := c.readyHome(codex, spec.Confined)
+	home, writableRoots, found, err := c.readyHome(codex)
 	if err != nil {
 		return shuttleengine.Launch{}, err
 	}
@@ -327,17 +325,12 @@ func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengin
 	if err != nil {
 		return shuttleengine.Launch{}, err
 	}
-	var guarded []string
-	if setup.PluginTree != "" {
-		guarded = []string{setup.PluginTree}
-	}
 	return shuttleengine.Launch{
 		Cmd:                  launchCmd,
 		ResumeCmd:            buildResumeCmd(sh),
 		PromptLine:           promptLine,
 		RecordsSessionStarts: true,
 		CreelHooks:           creel.flagDir != "",
-		GuardedPaths:         guarded,
 	}, nil
 }
 
@@ -361,7 +354,7 @@ func (c *Codex) OpenLaunch(_ string, spec shuttleengine.OpenSpec, _ shuttleengin
 	if err := validateChoice(spec.ModelChoice, spec.PermissionMode, codex); err != nil {
 		return shuttleengine.Launch{}, err
 	}
-	home, writableRoots, _, err := c.readyHome(codex, spec.Confined)
+	home, writableRoots, _, err := c.readyHome(codex)
 	if err != nil {
 		return shuttleengine.Launch{}, err
 	}
@@ -390,13 +383,11 @@ func (c *Codex) OpenLaunch(_ string, spec shuttleengine.OpenSpec, _ shuttleengin
 // The roots are each symlink-resolved, in this order:
 // the records checkout the engine is told, or none outside a hub;
 // the checkout's git dir and the common git dir it links to;
-// then codex.writable_roots that exist;
-// then, for a confined launch in a hub, the hub's agent cache once it exists.
+// then codex.writable_roots that exist.
 // A records checkout that cannot be resolved is kept as told, with a warning logged.
 // The git dirs are listed because a linked worktree's git dirs lie under the main checkout, outside the workspace,
 // and a commit writes its index lock, objects and refs there.
-// A confined launch in a hub with no home directory to be found is refused before anything is written.
-func (c *Codex) readyHome(codex Config, confined bool) (home string, writableRoots []string, found checkout, err error) {
+func (c *Codex) readyHome(codex Config) (home string, writableRoots []string, found checkout, err error) {
 	homes, err := resolveHomes(codex)
 	if err != nil {
 		return "", nil, checkout{}, err
@@ -416,17 +407,6 @@ func (c *Codex) readyHome(codex Config, confined bool) (home string, writableRoo
 	if err != nil {
 		return "", nil, checkout{}, err
 	}
-	var agentCache string
-	if confined && c.dirs.Board != "" {
-		userHome, err := os.UserHomeDir()
-		if err != nil {
-			return "", nil, checkout{}, fmt.Errorf("codexengine: find the home directory the hub's agent cache lies under: %w; way forward: set HOME", err)
-		}
-		agentCache, err = tenting.AgentCacheDir(c.dirs.Board, userHome)
-		if err != nil {
-			return "", nil, checkout{}, fmt.Errorf("codexengine: %w", err)
-		}
-	}
 	if err := c.prepareHome(homes, found.trustRoots()); err != nil {
 		return "", nil, checkout{}, err
 	}
@@ -441,13 +421,6 @@ func (c *Codex) readyHome(codex Config, confined bool) (home string, writableRoo
 	}
 	writableRoots = append(writableRoots, found.gitDirs()...)
 	writableRoots = append(writableRoots, configured...)
-	if agentCache != "" {
-		// A cache that cannot be resolved is left out, not refused here:
-		// the start checks the same path, and its refusal halts the run for the operator.
-		if resolved, err := filepath.EvalSymlinks(agentCache); err == nil {
-			writableRoots = append(writableRoots, resolved)
-		}
-	}
 	return homes.lym, writableRoots, found, nil
 }
 

@@ -33,9 +33,9 @@ const childStopGrace = 10 * time.Second
 // cutMark ends an output cut at the cap.
 var cutMark = fmt.Sprintf("\n[output cut at %d bytes]\n", OutputCap)
 
-// agentPolicyEnvNames are the variables the shipped agent policy keeps for a tented session, its LYM_* left out.
+// toolEnvNames are the variables that describe the user and place and set the tools a command runs; none holds a secret.
 // A name ending in `*` keeps every variable whose name opens with the text before it.
-var agentPolicyEnvNames = []string{
+var toolEnvNames = []string{
 	"PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "COLORTERM", "LANG", "LC_*", "TZ",
 	"XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "MSBUILDDISABLENODEREUSE", "DOTNET_CLI_USE_MSBUILD_SERVER",
 	"GOPATH", "GOFLAGS", "GOTOOLCHAIN",
@@ -45,7 +45,7 @@ var agentPolicyEnvNames = []string{
 var sessionEnvNames = []string{"SSH_AUTH_SOCK", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "TMUX_TMPDIR", "DISPLAY", "WAYLAND_DISPLAY"}
 
 // keptEnvNames are the variables a sandbox child keeps from the runner's environment.
-var keptEnvNames = append(slices.Clone(agentPolicyEnvNames), sessionEnvNames...)
+var keptEnvNames = append(slices.Clone(toolEnvNames), sessionEnvNames...)
 
 // Result is the answer to an admitted request.
 type Result struct {
@@ -57,7 +57,7 @@ type Result struct {
 }
 
 // ChildEnv builds the environment of a sandbox child from environ, the runner's own.
-// It keeps the variables the shipped agent policy keeps, its LYM_* left out, and those that locate the user's session.
+// It keeps the variables that describe the user, that place and set the tools, and that locate the user's session.
 // It sets the strand name to caller, so the child's own sandbox guards see the caller.
 // No other variable passes, so no token of the runner and no variable a config marker could expand reaches the child.
 func ChildEnv(environ []string, caller string) []string {

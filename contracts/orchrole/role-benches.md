@@ -4,7 +4,6 @@
 
 - Never run a bench, spike or other exploration as a background agent of your own.
 - A bench's worktree is made from its task's worktree with `lym fabric add`, and the task's agent runs the bench there.
-- Inside a tent the bench pair's `lym fabric add` and `lym fabric remove` refuse, and the operator runs them from a host shell.
 - Never pass `--adopt-local` to `lym fabric add`.
 - A Codex run gets `high` effort at most.
 - A Codex reviewer gets the same context a Claude reviewer of the same round gets,

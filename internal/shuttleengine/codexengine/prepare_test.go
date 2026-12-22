@@ -22,11 +22,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/langtable"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -316,11 +314,10 @@ func TestPrepare_SandboxMode(t *testing.T) {
 }
 
 // TestPrepare_ExpandsHomeInWritableRoots pins that a leading ~/ expands to the user's home.
-// It does so in codex.writable_roots and in codex.skill_roots.
-// It also pins that a confined launch in a hub adds the hub's agent cache once it exists.
+// It does so in codex.writable_roots and in codex.skill_roots, for a run and for an opened session.
 // It sets the home environment variables, so it does not run in parallel.
 //
-//testtiming:keep pins the leading tilde expansion in the launch line and the skill lookup, the only test that sets a tilde root, and the agent cache root
+//testtiming:keep pins the leading tilde expansion in the launch line and the skill lookup, the only test that sets a tilde root
 func TestPrepare_ExpandsHomeInWritableRoots(t *testing.T) {
 	tiergate.Require(t, 0)
 
@@ -362,40 +359,14 @@ func TestPrepare_ExpandsHomeInWritableRoots(t *testing.T) {
 		t.Errorf("Prepare() launch line = %q; want %q", launch.Cmd, want)
 	}
 
-	hubDir := filepath.Join(repo.base, "hub")
-	engine.dirs.Board = filepath.Join(hubDir, lymdirs.BoltDirName)
-	hash, err := standalonestate.Hash8(hubDir)
+	opened, err := engine.OpenLaunch(t.TempDir(), shuttleengine.OpenSpec{}, shuttleengine.Config{})
 	if err != nil {
-		t.Fatalf("Hash8() error: %v", err)
+		t.Fatalf("OpenLaunch() error: %v", err)
 	}
-	agentCache := filepath.Join(userHome, ".cache", "lym-agent", hash)
 	openedRoots := append(repo.wantGitDirs(anchor), cache)
-	for _, wantRoots := range [][]string{openedRoots, append(openedRoots, agentCache)} {
-		opened, err := engine.OpenLaunch(t.TempDir(), shuttleengine.OpenSpec{Confined: true}, shuttleengine.Config{})
-		if err != nil {
-			t.Fatalf("OpenLaunch() error: %v", err)
-		}
-		wantOpened := codexCommand(shell.ForGOOS(), launchLine{bin: "codex", home: repo.lymHome, sandboxMode: sandboxWorkspaceWrite, writableRoots: wantRoots})
-		if opened.Cmd != wantOpened {
-			t.Errorf("OpenLaunch() launch line = %q; want %q", opened.Cmd, wantOpened)
-		}
-		mkdirAll(t, agentCache)
-	}
-
-	// A cache that cannot be resolved is left out, so the start's own check is the one that refuses it.
-	if err := os.Remove(agentCache); err != nil {
-		t.Fatalf("Remove(%s) error: %v", agentCache, err)
-	}
-	if err := os.Symlink(agentCache, agentCache); err != nil {
-		t.Fatalf("Symlink(%s) error: %v", agentCache, err)
-	}
-	opened, err := engine.OpenLaunch(t.TempDir(), shuttleengine.OpenSpec{Confined: true}, shuttleengine.Config{})
-	if err != nil {
-		t.Fatalf("OpenLaunch() over a self-link agent cache error: %v", err)
-	}
 	wantOpened := codexCommand(shell.ForGOOS(), launchLine{bin: "codex", home: repo.lymHome, sandboxMode: sandboxWorkspaceWrite, writableRoots: openedRoots})
 	if opened.Cmd != wantOpened {
-		t.Errorf("OpenLaunch() over a self-link agent cache launch line = %q; want %q", opened.Cmd, wantOpened)
+		t.Errorf("OpenLaunch() launch line = %q; want %q", opened.Cmd, wantOpened)
 	}
 }
 

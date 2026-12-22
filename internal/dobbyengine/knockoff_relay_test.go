@@ -36,11 +36,11 @@ func TestOperatorStepHalt_HoldsTheRunAndNotesTheStepOnce(t *testing.T) {
 
 	const (
 		haltKey  = "Code-Review/k1"
-		step     = "approve it with `lym tenter approve` from your own terminal"
+		step     = "approve it with `lym claude login A` from your own terminal"
 		noteSlug = "step-task-code-review-k1"
 		handBack = "task halted; class: operator-step; settle: operator; halts_at_row: 1; halt: " + haltKey
 	)
-	stepError := "the session's command is refused; way forward: approve it with `lym tenter approve`\nfrom your own terminal"
+	stepError := "the session's command is refused; way forward: approve it with `lym claude login A`\nfrom your own terminal"
 
 	root := t.TempDir()
 	stencilkit.SeedInto(t, root)

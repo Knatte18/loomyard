@@ -8,7 +8,6 @@
 // Every creel command skips the root pre-run's stencil-seed pass, so a verb's stderr carries only creel's own lines.
 // The first verb of a hub starts its daemon detached, and `daemon` is what that spawn runs.
 // A process inside a tent starts none, so a verb that finds no daemon there is refused with the way forward.
-// A Go caller with no request to send starts the daemon through `StartHubDaemon`.
 // `PeerMail` is the peer service's machine mail over the daemons of this machine's live hubs.
 // It signs as each hub's `<shortname>:PEER` program and calls only a daemon that runs, starting none.
 // Under go test the spawn starts nothing and returns `ErrDaemonNotSpawnedUnderTest`.
@@ -95,12 +94,9 @@
 // It lists no server when no worktree persists a strand.
 // The strand listing skips a worktree that no longer resolves, so its strands get no delivery until it does.
 //
-// The daemon is also wired with the engine's tenting seam, which reads the hub's shuttle.tenting switch at each call.
-// It reads whether a strand's last launch ran inside tenter from its shuttle run record.
-// For an orch it reads the run directory its orch state names.
+// The daemon is also wired with the engine's tenting seam.
+// The seam reads the tented senders' Slack budget from the hub's creel config at each call.
 // It places the hub's Slack budget file under the per-user state directory, outside every tent.
 // It lists the live panes of the hub's reed server that a strand identity record binds by pane id and pid.
 // The daemon places a tented sender by them.
-// It places an untented strand sender by them too,
-// and a program or EXTERNAL sender it finds in no strand pane, while the hub's tenting is on or cannot be read.
 package creelcli

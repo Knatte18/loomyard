@@ -82,11 +82,6 @@ served as plain files with no Node build step.
 - Autonomy: a switch in the top row between `halts` and `full`, the root orch's `beam.autonomy`.
   A click writes the level as reed's status-bar buttons do, then redraws the switch from the setting.
   A beam's own level is set in the beam list.
-- Tenting: a switch in the top row with three states.
-  `on` and `off` each set the hub's tenting with one click,
-  which posts the change and redraws the switch from the setting.
-  `n/a` shows where the kernel cannot enforce tenting, as on a machine without Landlock:
-  the switch is greyed, does nothing, and its tooltip names the reason.
 - H4: per Claude account, a bar for the five-hour and the seven-day window.
   The bar turns amber past 80 % and red at 100 % or while the account is blocked.
   Hovering a bar shows its percentage, `resets_at` and `blocked_until`.
@@ -118,7 +113,7 @@ a line opens the item in the full inbox.
 ## Farm
 
 The farm panel shows the gate farm and holds its switches.
-Each switch posts its change and redraws from the setting it wrote, as the tenting switch does.
+Each switch posts its change and redraws from the setting it wrote.
 
 - The farm switch writes `gate.farm.enabled`:
   while it is off every tier run is placed on this machine, and on returns to the placement the picker shows.

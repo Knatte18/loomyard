@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"testing"
 	"time"
 
@@ -103,18 +102,11 @@ func TestCredentialDir_MovesOldPlaceTokens(t *testing.T) {
 	}
 	assertFileContent(t, filepath.Join(newDir, "credentials.json"), "old-credentials")
 	assertAbsent(t, filepath.Join(oldDir, "credentials.json"))
-
-	files, err := OldPlaceTokenFiles()
-	if err != nil || len(files) != 0 {
-		t.Errorf("OldPlaceTokenFiles() = (%q, %v) after the move; want none", files, err)
-	}
 }
 
 // TestCredentialDir_UnreadableOldPlace pins what an old place that cannot be read does.
-// Inside a tent CredentialDir touches neither place.
-// It returns the directory with no error, creates nothing, and OldPlaceTokenFiles lists none.
+// Inside a tent CredentialDir touches neither place: it returns the directory with no error and creates nothing.
 // Outside a tent CredentialDir moves nothing from it and returns no error.
-// OldPlaceTokenFiles then fails.
 func TestCredentialDir_UnreadableOldPlace(t *testing.T) {
 	tiergate.Require(t, 0)
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
@@ -130,24 +122,16 @@ func TestCredentialDir_UnreadableOldPlace(t *testing.T) {
 		t.Fatalf("CredentialDir() inside a tent = (%q, %v); want (%q, nil)", got, err, newDir)
 	}
 	assertAbsent(t, newDir)
-	files, err := OldPlaceTokenFiles()
-	if err != nil || len(files) != 0 {
-		t.Errorf("OldPlaceTokenFiles() inside a tent = (%q, %v); want none", files, err)
-	}
 
 	t.Setenv(tenting.InsideEnv, "")
 	got, err = CredentialDir()
 	if err != nil || got != newDir {
 		t.Errorf("CredentialDir() outside a tent = (%q, %v); want (%q, nil)", got, err, newDir)
 	}
-	files, err = OldPlaceTokenFiles()
-	if !errors.Is(err, fs.ErrPermission) {
-		t.Errorf("OldPlaceTokenFiles() outside a tent = (%q, %v); want an error matching fs.ErrPermission", files, err)
-	}
 }
 
 // TestCredentialDir_LinkedOldPlaceTokens pins what links at the old place do.
-// A token file that is a link stays, listed among the old-place files, and the move reports ErrCredentialMigration;
+// A token file that is a link stays, and the move reports ErrCredentialMigration;
 // the other token files still move.
 func TestCredentialDir_LinkedOldPlaceTokens(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -172,8 +156,5 @@ func TestCredentialDir_LinkedOldPlaceTokens(t *testing.T) {
 
 	assertFileContent(t, filepath.Join(newDir, "slack.json"), "old-slack")
 	assertAbsent(t, filepath.Join(newDir, "credentials.json"))
-	files, err := OldPlaceTokenFiles()
-	if want := []string{linkedCredentials}; err != nil || !slices.Equal(files, want) {
-		t.Errorf("OldPlaceTokenFiles() = (%q, %v); want (%q, nil)", files, err, want)
-	}
+	assertFileContent(t, linkedCredentials, "linked-credentials")
 }

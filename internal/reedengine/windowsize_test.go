@@ -62,7 +62,7 @@ func TestPinArgvs(t *testing.T) {
 // With no session-switch command and no follow jump, that is every binding argv.
 func bindKeyArgvCount() int {
 	count := 0
-	for _, argv := range bindingArgvs("", "", false, false, false, false, false, false, false) {
+	for _, argv := range bindingArgvs("", "", false, false, false, false, false, false) {
 		if argv[0] == "bind-key" {
 			count++
 		}

@@ -39,9 +39,7 @@ Frontmatter rules, all strict:
     since a narrowing that rests on a state no writer produces removes behaviour that is reachable,
     and a test row the fix proposes builds only a state such a writer produces;
   - for a fix that puts a file or directory in a new place, every check that refuses a place for it and the `PATTERN` entry that places it,
-    since a place such a check refuses fails only once the code runs:
-    tenter, for one, refuses a start whose policy grants reach a login file,
-    so a file that stands in for a login file never lies under a root the agent policy grants, such as lym's temp root.
+    since a place such a check refuses fails only once the code runs.
 - Never write a `fix` that rests on a fact the code disproves.
   Propose a fix that holds without that fact, and name what is missing in the `fix`;
   when no such fix exists, raise the finding as class `decision`, with a `fix` that offers the two choices: accept the gap, or build what is missing.

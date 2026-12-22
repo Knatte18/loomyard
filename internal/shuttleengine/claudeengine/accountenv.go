@@ -55,21 +55,9 @@ func (e accountEnv) wrap(sh shell.Shell, cmd string) string {
 type launchedAccount struct {
 	// ConfigDir is the config directory the launch's session reads.
 	ConfigDir string `json:"config_dir"`
-	// LoginDir is the account's own config directory, which holds its real login.
-	// It is set for a session inside tenter, whose ConfigDir is the account's confined one.
-	// It is empty when ConfigDir holds the login.
-	LoginDir string `json:"login_dir,omitempty"`
 	// Account names the account whose directory ConfigDir is: a registered number in decimal.
 	// A record written by an older build may name `default`, another account or none.
 	Account string `json:"account"`
-}
-
-// loginDir returns the config directory that holds the account's real login.
-func (l launchedAccount) loginDir() string {
-	if l.LoginDir != "" {
-		return l.LoginDir
-	}
-	return l.ConfigDir
 }
 
 // known reports whether the record names an account number, or the `default` an older build recorded.
@@ -141,7 +129,7 @@ func (c *Claude) resolveLaunchAccount(launch launchRequest) (accountEnv, launche
 		launch.session = activeLaunch{}
 	}
 	if c.worktree.Name == "" || c.worktree.AccountDir == "" {
-		account, picked, err := c.unboundAccount(launch.session, true)
+		account, picked, err := c.unboundAccount(launch.session)
 		if err != nil {
 			return accountEnv{}, launchedAccount{}, "", err
 		}
@@ -208,18 +196,14 @@ func (c *Claude) recordedAccountLaunch(dir string) (accountEnv, launchedAccount,
 // unboundAccount returns the account a launch with no worktree row runs under, auto over every registered account.
 // It also returns the record of that pick for session, without writing it.
 // The pick judges the machine-wide usage records, sample logs and session ledger.
-// takeReadings first takes the stale usage readings of the accounts; without it the stored ones are judged.
+// Stale usage readings of the accounts are taken anew first.
 // With no registered account holding a login it refuses, naming the verbs that register and log in one.
-func (c *Claude) unboundAccount(session activeLaunch, takeReadings bool) (numberedAccount, pickRecord, error) {
+func (c *Claude) unboundAccount(session activeLaunch) (numberedAccount, pickRecord, error) {
 	accounts, err := c.registeredAccounts()
 	if err != nil {
 		return numberedAccount{}, pickRecord{}, err
 	}
-	judge := c.judgeStoredAccounts
-	if takeReadings {
-		judge = c.judgeAccounts
-	}
-	forecasts, pacing, err := judge(accounts)
+	forecasts, pacing, err := c.judgeAccounts(accounts)
 	if err != nil {
 		return numberedAccount{}, pickRecord{}, err
 	}
@@ -292,15 +276,15 @@ func (c *Claude) rowConfigDir() (string, error) {
 
 // launchConfigDir returns the config directory the told worktree's next launch runs under.
 // It writes no account file.
-// takeReadings first takes the stale usage readings of the hub's accounts, which sends requests and writes records.
+// Stale usage readings of the hub's accounts are taken anew first, which sends requests and writes records.
 // It decides the row the launch would settle from the account file and the account setting.
 // An engine told no worktree decides the account a launch with no row would take.
 // A launch that would refuse reads as the row as it stands, since the launch refuses itself.
 // So does a registry or a config that does not read.
 // An auto pick may differ at the launch when the usage records change in between, or the launch takes a reading anew.
-func (c *Claude) launchConfigDir(takeReadings bool) (string, error) {
+func (c *Claude) launchConfigDir() (string, error) {
 	if c.worktree.Name == "" || c.worktree.AccountDir == "" {
-		account, _, err := c.unboundAccount(activeLaunch{}, takeReadings)
+		account, _, err := c.unboundAccount(activeLaunch{})
 		if err != nil {
 			return c.rowConfigDir()
 		}
@@ -314,10 +298,8 @@ func (c *Claude) launchConfigDir(takeReadings bool) (string, error) {
 	if err != nil {
 		return c.rowConfigDir()
 	}
-	if takeReadings {
-		candidates, _ := letters.hubCandidates(accounts)
-		c.refreshStaleReadings(candidates)
-	}
+	candidates, _ := letters.hubCandidates(accounts)
+	c.refreshStaleReadings(candidates)
 	file, err := readAccountFile(c.worktree.AccountDir)
 	if err != nil {
 		return "", fmt.Errorf("read the Claude account file: %w", err)

@@ -66,8 +66,6 @@ A dropped event stays recoverable: the run's records archive keeps its notes, st
 For each issue, invoke `lym selfreport create` yourself, following its own guidance for the fields it expects, including the label.
 This prompt does not restate that contract.
 File only through `lym selfreport create`, never through `gh`.
-Inside a tent `lym selfreport create` refuses: do not retry it, and take the way forward its refusal names,
-with the issue body you wrote.
 
 Each issue body states what happened, why it is abnormal and what to do.
 Its last line is a provenance line naming every run slug and note file the issue came from, each as `<slug>/<note file>`.
@@ -90,9 +88,9 @@ Write the report file at exactly this path:
 {{.report_path}}
 
 Write it only after every issue you decided on was created, or after you decided nothing is worth filing.
-Record the issue URL(s) you filed, the slug of each issue filed as a board note, or the reason nothing was filed.
+Record the issue URL(s) you filed, or the reason nothing was filed.
 
-If a `lym selfreport create` call fails for any reason but the tent refusal, end your turn without writing the report.
+If a `lym selfreport create` call fails, end your turn without writing the report.
 A missing report classifies this reflection as failed, and the notes stay for the next reflection.
 
 ## The notes you are reading

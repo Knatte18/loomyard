@@ -43,161 +43,10 @@
 // Construction validates the pair, and every public method refuses on an unusable one,
 // so a swapped or relative pair fails loudly instead of succeeding against the wrong tree.
 //
-// # Confinement
+// # Revival
 //
-// While tenting is on, every session a Runner launches, started, relaunched or opened, runs inside tenter.
-// A run whose Spec sets OutsideTenter is the exception, since its record keeps that:
-// its launches, its restarts on a change of the switch and its strand's revivals stay outside tenter.
-// tenter runs as the lym binary's own `lym tenter` verb, on Linux alone.
-// The session's launch and resume lines run as `lym tenter run -- sh -c '<line>'` from the pane's working directory.
-// In a hub every session reads the one policy in `_tenter/` in the hub's Bolt checkout, named by `TENTER_CONFIG_DIR`,
-// so a `_tenter/` in a worktree is never read.
-// The paths a policy names by placeholder differ between machines.
-// So each is passed by `--set` as the value of its placeholder, for the placeholders the policy declares alone:
-// `worktree`, `records` (the records worktree paired with it) and `bolt`;
-// `hub_dir`, the hub directory that holds the Bolt checkout, the prime and every task worktree;
-// `git_dir` and `records_git_dir`, the git directories of the worktree and the records worktree;
-// `git_common_dir` and `bolt_git_common_dir`; `lym_bin_dir` and `tenter_bin_dir`, both the lym binary's directory;
-// `lym_temp`, lym's per-user temp root; `creel_dir`, creel's socket root under it;
-// `account_dir`, the confined config directory of the account the start runs on, which holds a stand-in login;
-// `agent_cache`, the hub's agent cache;
-// and `login_file`, that account's real login file, which the policy's trusted route reads and no grant reaches.
-// The policy's private `/tmp` and home give a session its temporary files.
-// Each directory under the temp root is created when absent.
-// So are Bolt's `.lym/config/`, the gate's prebuilt binaries and the farm listener's directory.
-// A policy names those read-only, and tenter refuses a start without them.
-// The hub's agent cache, one directory per hub under `~/.cache/lym-agent/`, is created when absent too.
-// A policy that does not declare `agent_cache` refuses the start until the operator acts.
-// So does a link where that directory belongs.
-// Both refusals halt the run for the operator.
-// A check start of tenter from the same directory comes before each launch.
-// A start tenter refuses fails the launch with `lym tenter approve` as the operator's way forward, and no session starts.
-// A refusal for a missing layer names that layer and `shuttle.tenting` off as the way forward.
-// Where the policy requires every layer, those replace the approval;
-// where the layer was enforced at the approval, the approval stays beside them for a policy that does not require it.
-// A policy not approved, or approved on a layer missing now, is refused.
-// A policy changed by a pull therefore stops the next launch until the operator approves it.
-// The check start also probes, from inside tenter, the paths lym runs or trusts outside every tent.
-// They are the files of the engine's account, such as a Claude account's plugin tree and settings;
-// Bolt's `_lym/config/` and `.lym/config/`; lym's install directory, which the daemons execute again;
-// the gate's prebuilt `lym` binaries, which other sessions' gate runs execute;
-// lym's per-user state directory, whose git hooks and launch scripts lym's unconfined programs and a pane's shell run;
-// and the git config and hooks of the worktree's repository and of the records store, which Bolt is a checkout of.
-// They also include the strand identity directory under lym's per-user state directory.
-// The user's tmux socket directories and reed's socket directory are included too.
-// In a hub that records a shortname they include creel's hub socket directory.
-// So are the worktree configs of the worktree's checkout and of every checkout of the records store.
-// A missing worktree config is probed only where its repository's config turns `extensions.worktreeConfig` on.
-// A path the session could write or redirect fails the launch, and no session starts.
-// It can redirect a path reached through a symbolic link in a directory it could write.
-// The error names each such path and the grants file to change.
-// For a linked worktree the probed paths hold its code store's `objects`, `refs` and `logs` too.
-// In a hub they hold the records store's, which Bolt is a checkout of.
-// Only the host writes these for a tented session.
-// The shipped agent policy lets a session write none of them, so a policy that does differs from it.
-// The error names that policy's copy over the start's grants file and `lym tenter approve` as the way forward,
-// and a report of the error where the approved policy already is the shipped one.
-// The check start also probes for reading the npm config files of each Node install fnm keeps under the user's home.
-// They are the install's `etc/npmrc` and `lib/node_modules/npm/npmrc`, and such a file can hold a registry token.
-// A readable one refuses the start, naming the file, for the operator to remove it or turn `shuttle.tenting` off.
-// A launch or revival in the prime is refused whatever the probes find, and however tenter's check start fails:
-// the prime's git dir is the code store's common dir, which the policy's grant on a checkout's git dir writes.
-// That error names the host shell or `shuttle.tenting` off as the way forward.
-// A directory also counts when a directory or regular file at any depth beneath it could be written,
-// so a write grant on one plugin's install directory or on `hooks/pre-commit` fails the launch too.
-// A link the engine shares into the account's directory, such as a Claude account's plugin tree, is no such path:
-// the tent may write that directory, so lym guards the link itself.
-// The launch refuses while such a link does not name its shared entry, and probes the shared entry in place of the link.
-// A revival puts them back too, and with the switch on refuses on one that still names something else.
-// The links are checked again when a run finalizes and when it relaunches its session.
-// They are checked too when the stop verb or `lym reed remove` removes a strand.
-// Then each link a session inside tenter removed, replaced or retargeted is linked to its shared entry again.
-// That is logged and noticed, naming the session, the link and what stood there.
-// The notice goes through the runner's notifier, or the one InstallLinkNotifier installed for a runner with none.
-// A host session started on the same account while a tented one has a link replaced is not guarded.
-// A check start made outside every tent then runs a second start from inside tenter.
-// It connects to a canary socket it makes in each tmux socket directory and in reed's.
-// It connects too to each socket listed there and to reed's server socket,
-// and it binds a socket in each guarded socket and state directory.
-// A start that reaches any of them is refused, naming it and the grants file to narrow.
-// A revival resolved outside a tent is checked and refused the same way;
-// one resolved inside a tent makes no such check, since it reaches no more than the outer tent.
-// A start tenter lets go on without some layers is logged at Warn and noticed through the runner's notifier.
-// A launch under a policy that holds a `git_check` section asks reed for a pane that runs in a scope of its own.
-// tenter freezes and kills such a session through a child cgroup of that scope;
-// reed refuses the launch when the scope cannot be started, and the session never starts uncapped.
-// A trailing exit of the pane's shell, and the lines that end an opened session's strand, stay outside tenter.
-// With the switch on and no lym binary to run tenter, the session starts without tenter after a warning.
-// With the switch off, every session starts unconfined.
-// Tenting has three states, which Config.TentingState answers: on, off and n/a.
-// State n/a is a kernel that cannot enforce tenter's file grants, one without Landlock at the ABI tenter needs,
-// or a host tenter does not run on.
-// There every session and revival starts unconfined whatever the switch says.
-// No check start, guard, prime refusal or warning applies, and a change of the switch restarts no session.
-// The switch is read again at each launch, and the run record keeps whether the session's launch ran inside tenter.
-// A waiting run compares that with the switch at most once per half minute.
-// When they differ, it resumes the session in its strand once the session is idle, under the switch's new value;
-// Runner.TentingChanged answers the same comparison for the orch's watcher.
-// A restart into tenter gets a check start of tenter before anything is stopped.
-// It probes the engine's paths the session's latest launch recorded beside lym's own.
-// A refusal leaves the session running as it is.
-// So does a guarded path the session could write or redirect, or a socket it could reach.
-// Any of these is noticed through the runner's notifier.
-// An account the worktree resolves to since that launch is first probed at the restart's launch.
-// A session opened with no run record is not compared.
-// A session whose record names no session, or whose engine resumes none, is never restarted.
-// A tented session holds a stand-in login, so its turns end on a failed login once its account's real login lapses.
-// When the engine marks such a turn end AuthFailed and is a LoginRenewer, the run renews the login.
-// The renewal runs only when the waiting process is outside every tent.
-// A login renewed inside one cannot be stored.
-// It then resumes the session in its strand, the way a change of the switch does.
-// A login that is not renewed leaves the session running, and the turn end is handled as any other API error.
-// The renewal is tried again at most once per tentingCheckEvery while that turn end stays pending.
-// That is noticed through the runner's notifier once, until a renewal succeeds.
-// A session may fail its login again before it ends a turn.
-// It is then restarted again only when the login holds a token other than the one the restart resumed on.
-// The run's record keeps the restart and the notice, so a Wait that attaches anew repeats neither.
-// A tented session that fails its login during a start's load turn is noticed the same way and not renewed;
-// the start retries the turn as it does on any API error.
-// No run renews a login ahead of its expiry: the prime's dobby does that for the real login of each account.
-//
-// RevivalWrap is the rewrite of a stored pane line that a resume or relaunch outside a Runner replays.
-// The stored line lies where the session can edit it, so a tenter wrap read from it is never trusted:
-// a wrap it opens with is removed, and the line is wrapped again under the switch and the policy read at that moment.
-// The caller's filter edits the line between the two, where no wrap's quoting holds it.
-// An empty line, or one that only exits the pane's shell, is replayed with no check start and no wrap.
-// While tenting is on, the whole replayed line runs inside tenter.
-// The exception is a strand whose run record keeps its session outside tenter.
-// Its line is replayed as with the switch off.
-// Inside tenter, the line includes the steps that end an opened session's strand.
-// Only a trailing exit of the pane's shell stays outside.
-// A shuttle config that does not load, or a check start tenter refuses, replays nothing.
-// A shared account link that cannot be put back replays nothing while tenting is on.
-// The rewrite also answers whether the strand's pane must run in a scope of its own, from the policy read at that moment.
-// A revival that starts a session also records in the strand's run record whether that session runs inside tenter.
-// A strand with no run record records it in its opened session's record, when it has one.
-// A record that cannot be found is logged at Warn and the revival goes on.
-// A record that cannot be written fails the revival when the session starts without tenter.
-// It is logged at Warn when the session starts inside tenter.
-//
-// A policy may declare the `account_dir` and `login_file` placeholders, and one that declares the first declares both.
-// A start inside tenter then fills them with the confined config directory and the real login file of its account.
-// The session there holds a stand-in login, so it holds no real token; the policy's trusted route reads the real one.
-// The runner tells the engine through Spec.Confined that a launch runs inside tenter,
-// so the engine starts the session on the confined directory, and its resume checks read the same directory.
-// An engine's TentAccountReader reads that account, and makes its confined directory ready for the start.
-// A launch runs on the account its own launch record names.
-// A revival runs on the account of the shuttle run its strand's guid finds.
-// With no run, a revival of an opened session runs on the account that session launched on.
-// An open records its strand's guid beside the session's launch files, which is how it is found.
-// A strand shuttle neither ran nor opened runs on the account a fresh launch takes now.
-// A start that needs the account and names none, or names one the machine does not register, refuses.
-// The program inside tenter gets the variables the engine gives every start there, and the account's own.
-// It gets the tent settings of the hub's language, which place build and package caches in the hub's agent cache.
-// It also gets a shell level, so no non-interactive bash it starts on a socket reads the user's ~/.bashrc.
-//
-// A launch's PATH inside tenter is lym's own, with every link resolved and missing entries dropped;
-// a revival keeps the pane's.
+// Revival is the rewrite of a stored pane line that a resume or relaunch outside a Runner replays.
+// A tenter wrap the stored line opens with is removed, so no revived session starts inside a tent.
 //
 // # Structure
 //
@@ -236,7 +85,6 @@
 // a second for a permission or input dialog lym cannot answer, and a third for an edit loop.
 // HeldNoticeAgent reads the held agent's strand name back from a held turn end's notice.
 // A start whose prompt is still held busy after its last send notices the parent once, naming the strand.
-// A tented session that changed a shared account link sends one notice per link, once it has ended.
 // An interactive run, a runner with no notifier and Spec.QuietHold hold the turn end silently.
 // Agent-written text in a notice is delimited, cut, and stripped of control characters.
 // A notice is never typed into a pane.

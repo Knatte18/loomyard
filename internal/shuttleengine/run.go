@@ -50,8 +50,8 @@ type Runner struct {
 	clock Clock
 	// notifier receives the notice line of each held turn end of an autonomous run.
 	// It also receives the notice of a start held at its skill-load turn.
-	// It receives one more when a start prompt stays held busy past its retries, and one per account link put back.
-	// Nil, the default, holds silently, an account link's notice aside.
+	// It receives one more when a start prompt stays held busy past its retries.
+	// Nil, the default, holds silently.
 	notifier func(line string) error
 	// sessionEnd receives the report of each ended session; nil, the default, calls nothing.
 	sessionEnd func(SessionEnd)
@@ -59,8 +59,6 @@ type Runner struct {
 	launchEstimate func(Spec) time.Duration
 	// replyProbe reports whether a strand awaits the reply to a question it asked; nil, the default, holds no turn end.
 	replyProbe func(strand string) (bool, error)
-	// tenter replaces how the runner finds tenter and checks a start in it; the zero value, the default, uses the real ones.
-	tenter tenterSeams
 	// pause is the pause geometry the runner was told, the zero value when it was told none and reads no record.
 	pause pauserecord.Geometry
 	// gateWaits reads the spans in which a run's session waited on a gate call of its own; nil, the default, reads none.
@@ -99,9 +97,7 @@ func (r *Runner) holdFor(guid string) *turnStartHold {
 // SetNotifier sets the function Wait calls once with a notice line for each held turn end of an autonomous run,
 // and a start calls once when its skill-load turn is held on a lasting API error.
 // A start also calls it once when its prompt is still held busy after its last send.
-// A start under tenter calls it once when tenter does not enforce every layer.
-// A tented session's end calls it once for each shared account link the session changed.
-// A nil notify, the default, holds silently, those links aside; a notify error is logged and never ends the run.
+// A nil notify, the default, holds silently; a notify error is logged and never ends the run.
 func (r *Runner) SetNotifier(notify func(line string) error) {
 	r.notifier = notify
 }
@@ -331,8 +327,6 @@ type Run struct {
 	recordMu sync.Mutex
 	// stopMarked reports a recorded stop on this handle, so finalize stores the stop outcome over the classified one.
 	stopMarked bool
-	// tentingWatch is Wait's comparison of the session's confinement with the tenting switch.
-	tentingWatch tentingWatch
 	// sendMu orders in-process sends on this run; Send and sendWithin hold it through the idle wait and the delivery check.
 	sendMu sync.Mutex
 	// promptDelivered reports the deferred prompt typed through this handle.
@@ -781,10 +775,6 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 		Outcome:              runOutcomeRunning,
 		PID:                  os.Getpid(),
 		RecordsSessionStarts: launch.RecordsSessionStarts,
-		Tented:               launch.Tented,
-		OutsideTenter:        spec.OutsideTenter,
-		GuardedPaths:         launch.GuardedPaths,
-		GuardedLinks:         launch.GuardedLinks,
 		PromptLine:           launch.PromptLine,
 		Step:                 r.step,
 		ForkSubagents:        spec.ForkSubagents,

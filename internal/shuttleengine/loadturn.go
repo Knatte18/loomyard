@@ -319,9 +319,6 @@ func (run *Run) readLoadTurn(watch *loadTurnWatch, skills []string) (Event, bool
 					}
 					continue
 				}
-				if signal.AuthFailed && run.state.Tented {
-					run.noticeLoginNotRenewed(errLoginFailedAtStart)
-				}
 				if refusedResume(run.state, signal, run.loadTurnEnds == 1, run.usageLimited(&heldTurnEnd{raw: signal.Raw})) {
 					watch.refused = true
 					return Event{}, false

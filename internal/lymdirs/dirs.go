@@ -7,11 +7,7 @@
 
 package lymdirs
 
-import (
-	"path/filepath"
-
-	"github.com/Knatte18/lymnet/netdirs"
-)
+import "github.com/Knatte18/lymnet/netdirs"
 
 // LymDirName is the durable, fabric-synced, git-tracked lym directory within a worktree.
 const LymDirName = "_lym"
@@ -32,18 +28,6 @@ const ShedDirName = "shed"
 
 // BoltDirName is the name of the Bolt checkout inside a hub.
 const BoltDirName = "_bolt"
-
-// TenterConfigDirName is the directory in the hub's Bolt checkout that holds the policy every agent's tenter reads.
-// The operator writes it from outside tenter; lym and its agents only read it.
-const TenterConfigDirName = "_tenter"
-
-// AgentCacheDirName is the directory under the user's `.cache` that holds the agent caches, one directory per hub.
-const AgentCacheDirName = "lym-agent"
-
-// AgentCacheRoot returns the directory under the user's home directory home that holds every hub's agent cache.
-func AgentCacheRoot(home string) string {
-	return filepath.Join(home, ".cache", AgentCacheDirName)
-}
 
 // CredentialDirName is the directory under the per-user lym state directory that holds lym's secrets.
 // These are GitHub's token cache, the Slack token file, the release private key and this machine's SSH key for each peer.
@@ -280,7 +264,7 @@ const AutorunApprovalLockName = "approval.lock"
 // ClaudeRegistryDirName is the machine-wide Claude account directory under the per-user lym state directory.
 // It is a sibling of the hub directory.
 // It holds the registry of Claude account numbers, the usage records, the session ledger and the sample logs.
-// It also holds the cached status lines and the login renewals' records.
+// It also holds the cached status lines.
 // It holds their locks too.
 const ClaudeRegistryDirName = "claude-accounts"
 
@@ -299,17 +283,9 @@ const ClaudeSamplesDirName = "samples"
 // It sits under the machine-wide Claude account directory.
 const ClaudeStatusLineDirName = "statusline"
 
-// ClaudeLoginRenewalDirName is the directory that holds the login renewals' records, two per account config directory.
-// One is the lock every renewal of that directory's login holds while it runs Claude Code.
-// Two renewals so never spend one refresh token.
-// The other is the back-off of an account whose renewal keeps failing.
-// It sits under the machine-wide Claude account directory, which no tented session writes.
-const ClaudeLoginRenewalDirName = "login-renewal"
-
 // ClaudeTentConfigDirName is a directory under the per-user lym state directory, a sibling of the hub directories.
-// It holds one Claude config directory per account for the sessions lym starts inside tenter.
-// Each holds a stand-in login in place of the account's real one, so the sessions on it, which write it, hold no token.
-// Its name opens with no eight hex characters, so no grant on a hub's directory pattern covers it.
+// It holds one Claude config directory per account, on which an older build ran its tented sessions.
+// Their transcripts are still read there, and nothing writes it.
 const ClaudeTentConfigDirName = "claude-tent"
 
 // CreelSlackBudgetDirName is the directory under the per-user lym state directory that holds creel's Slack budgets.

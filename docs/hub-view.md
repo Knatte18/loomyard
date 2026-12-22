@@ -51,9 +51,7 @@ The hubs listed are those of the machine's record of hubs and those handed to th
 Bound: browsers send a cookie for `127.0.0.1` to every port of that host.
 So a process of the same user that reads the state file, and a loopback listener the operator's browser visits,
 can act as the operator.
-A run's agent outside a tent is such a process.
-Only tenting keeps a run's agent from the server, since a tented program reaches no host loopback address:
-its own `lo` lies in a network namespace of its own.
+A run's agent is such a process.
 The token also reaches the browser's history through the `/auth` URL.
 A web page of another site cannot act as the operator.
 
@@ -109,7 +107,7 @@ An open without `--dev` ends a dev-mode server the same way.
 A named agent session waits only as long as its keep-warm cap, and `open` then refuses.
 The old pages show the line naming `lym view open`.
 
-Bound: whoever can write the directory, such as a run's agent editing its own worktree, tented or not,
+Bound: whoever can write the directory, such as a run's agent editing its own worktree,
 serves script on the dev-mode server's origin, which the operator's browser runs with the cookie.
 So a dev-mode server answers every POST but `/hubs` 403, and no action and no board write runs.
 That script can still read every panel and carry it off by navigating the page, which the policy does not block.
@@ -156,7 +154,7 @@ Every layout's page shows its hub's header above the tiles, read again every 5 s
 - a bar for each usage window of each account, with its used share and reset time, and no bar when no engine keeps accounts;
   a bar turns amber past 80 % and red at 100 % or while the account is blocked, and its tooltip then names the block's end;
 - the count of inbox items the operator settles, linked to the hub's `Now` layout;
-- the autonomy switch and the tenting switch.
+- the autonomy switch.
 
 When the facts of the prime cannot be read, the header shows why in place of the dots, the bars and the switches.
 
@@ -168,13 +166,7 @@ A write that outlasts the request's wait shows as still running with the process
 That child has no end action, so end the process if it hangs.
 While it runs, a second write of the hub answers 422 naming the process id.
 
-The tenting switch shows `shuttle.tenting`, `on` or `off`, and writes it in the hub's default layer,
-so it is the whole hub's.
-On a machine whose kernel cannot enforce tenter it shows a plain `n/a` and offers no write,
-and a write posted from a page drawn earlier is refused.
-While its write runs, the switch is disabled and offers the end action.
-
-Both switches redraw from the setting, and a refusal shows under the switch.
+The switch redraws from the setting, and a refusal shows under it.
 Every setting the view writes carries a why naming the hub view.
 
 ## Panels

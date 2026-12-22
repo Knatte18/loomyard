@@ -53,15 +53,6 @@ type Strand struct {
 	// Reed stores it and never reads what it means.
 	// A strand recorded before the field existed, or added outside shuttle, decodes with none.
 	CreelHooks bool `json:"creelHooks,omitempty"`
-	// Warning is a short note its spawner or its latest relaunch set for the status bar to show on the strand's button.
-	// It is empty for none.
-	// Reed stores it and never reads what it means.
-	Warning string `json:"warning,omitempty"`
-	// ScopeRequired records that its spawner requires the pane to run in the memory-capped scope of its own.
-	// A launch whose scope cannot be started is refused and its fresh pane killed, instead of running uncapped.
-	// A resume or relaunch through the caller's revival rewrite replaces it with the mark that rewrite answers.
-	// A strand recorded before the field existed decodes with none.
-	ScopeRequired bool `json:"scopeRequired,omitempty"`
 	// LymBin is the absolute `lym` path the strand's pane prelude exported as LYM_BIN at its latest launch.
 	// It is empty when no prelude was composed.
 	// A strand recorded before the field existed decodes with none.

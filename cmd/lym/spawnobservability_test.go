@@ -88,10 +88,6 @@ var spawnObservabilityAllowedSpawners = []scankit.Entry{
 		Why: "not governed: a test-fixture builder, not a code path reachable from a lym command",
 	},
 	{
-		Key: "internal/testkit/lymbin/tenter_linux.go",
-		Why: "not governed: a test fixture that installs and approves tenter, not a code path reachable from a lym command",
-	},
-	{
 		Key: "internal/testkit/execkit/execkit.go",
 		Why: "not governed: a test kit that builds the commands a test starts itself, not a code path reachable from a lym command",
 	},

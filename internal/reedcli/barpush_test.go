@@ -17,12 +17,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fswatch"
 	"github.com/Knatte18/loomyard/internal/reedengine"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // TestAutonomyButtonWords_DrawsEachLevel pins the word the bar draws for each beam.autonomy level.
-// It also pins the word the bar draws for each tenting state.
 func TestAutonomyButtonWords_DrawsEachLevel(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -40,24 +38,6 @@ func TestAutonomyButtonWords_DrawsEachLevel(t *testing.T) {
 			t.Parallel()
 			if got := autonomyButtonWords[tt.level]; got != tt.want {
 				t.Errorf("autonomyButtonWords[%v] = %q; want %q", tt.level, got, tt.want)
-			}
-		})
-	}
-
-	tentingTests := []struct {
-		name  string
-		state shuttleengine.TentingState
-		want  string
-	}{
-		{"TentingOn", shuttleengine.TentingOn, "tenting-on"},
-		{"TentingOff", shuttleengine.TentingOff, "tenting-off"},
-		{"TentingNotApplicable", shuttleengine.TentingNotApplicable, "tenting-n/a"},
-	}
-	for _, tt := range tentingTests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := tentingStateWords[tt.state]; got != tt.want {
-				t.Errorf("tentingStateWords[%q] = %q; want %q", tt.state, got, tt.want)
 			}
 		})
 	}
@@ -80,9 +60,8 @@ func TestRunBarPush_PushesOnItsCadenceAndAtOnceOnASignal(t *testing.T) {
 		var mu sync.Mutex
 		autonomy := reedengine.AutonomyButtonHalts
 		sources := barSources{
-			sync:    func(hubPath string, _ time.Time) string { return "sync of " + hubPath },
-			farm:    func(hubPath string, _ time.Time) string { return "farm of " + hubPath },
-			tenting: func(hubPath string) string { return "tenting of " + hubPath },
+			sync: func(hubPath string, _ time.Time) string { return "sync of " + hubPath },
+			farm: func(hubPath string, _ time.Time) string { return "farm of " + hubPath },
 			slack: func(orchDir string) string {
 				if orchDir == "" {
 					return "away-off"
@@ -171,15 +150,15 @@ func TestRunBarPush_PushesOnItsCadenceAndAtOnceOnASignal(t *testing.T) {
 		cancel()
 		<-done
 
-		halts := reedengine.BarState{Sync: "sync of /hub", Farm: "farm of /hub", Tenting: "tenting of /hub", Sessions: map[string]reedengine.SessionBarState{
+		halts := reedengine.BarState{Sync: "sync of /hub", Farm: "farm of /hub", Sessions: map[string]reedengine.SessionBarState{
 			"loomyard": {Slack: "slack-on away-off", Autonomy: reedengine.AutonomyButtonHalts},
 			"task-a":   {Slack: "away-off"},
 		}}
-		full := reedengine.BarState{Sync: "sync of /hub", Farm: "farm of /hub", Tenting: "tenting of /hub", Sessions: map[string]reedengine.SessionBarState{
+		full := reedengine.BarState{Sync: "sync of /hub", Farm: "farm of /hub", Sessions: map[string]reedengine.SessionBarState{
 			"loomyard": {Slack: "slack-on away-off", Autonomy: reedengine.AutonomyButtonFull},
 			"task-a":   {Slack: "away-off"},
 		}}
-		withBeam := reedengine.BarState{Sync: "sync of /hub", Farm: "farm of /hub", Tenting: "tenting of /hub", Sessions: map[string]reedengine.SessionBarState{
+		withBeam := reedengine.BarState{Sync: "sync of /hub", Farm: "farm of /hub", Sessions: map[string]reedengine.SessionBarState{
 			"beam-b":   {Slack: "slack-on away-off", Autonomy: reedengine.AutonomyButtonFull},
 			"loomyard": {Slack: "slack-on away-off", Autonomy: reedengine.AutonomyButtonFull},
 			"task-a":   {Slack: "away-off"},

@@ -8,7 +8,6 @@
 // it stores every field a caller writes into a strand and reads none of them semantically.
 // A strand has no domain `type` field:
 // `cmd`, `resumeCmd`, `Provider` and `CreelHooks` are opaque values that reedengine never parses or branches on.
-// `ScopeRequired` is the one spawner mark it acts on, at the pane's memory cap.
 // `--role` and `--round` are formatting-only inputs, consumed at add-time to fill the strand-name template.
 //
 // reedengine imports internal/reedengine/render (the pure display-vocabulary leaf) and render never imports it back.
@@ -68,7 +67,6 @@
 // A pane the cap cannot reach launches uncapped, with a Warn naming the cause.
 // Such a pane runs on a host whose user manager holds no memory controller, or on Windows.
 // On a host whose environment names no user bus the cause is logged at Info instead, since such a host never caps a pane.
-// A strand marked `ScopeRequired` never launches uncapped: its launch is refused and the fresh pane killed.
 //
 // A strand's full name is formed once, in AddStrand under the state lock, from the told prefix and the role.
 // The name is a birth attribute and the only lookup key; a lookup matches the full name or its role segment.
@@ -97,7 +95,7 @@
 // The removal of the strand deletes the record once the removal is saved.
 // Down deletes the anchor's whole record directory.
 // Reed touches only a record whose worktree is its own anchor and whose socket is its own server,
-// so a GUID a confined session writes into reed.json reaches no record of another worktree.
+// so a GUID a session writes into reed.json reaches no record of another worktree.
 // The repair of a conflicting binding in reed.json leaves the record as it is.
 // A record is rewritten atomically under the op lock and its own lock beside it; a reader reads it with no lock.
 // ScanStrandIdentities lists the records of one server's strands across every anchor.
@@ -129,16 +127,9 @@
 // An entry whose Revive fails is logged and skipped.
 //
 // A resume or an absent-pane relaunch replays a strand's stored resume command, else its command.
-// The caller's revival rewrite, installed by SetRevival, rewrites that line first, told the strand's guid,
-// and its error launches nothing.
-// The rewrite also answers whether the strand requires its pane's scope, and the strand takes that mark for the launch.
-// A resume that meets a strand whose required scope did not start refuses that strand alone and launches the others.
-// It answers the refusals joined as its error.
-// The stored line lies in a file the strand's own session can edit,
-// so a caller that confines its sessions rebuilds the confinement in the rewrite instead of replaying it.
+// The caller's revival rewrite, installed by SetRevival, rewrites that line first.
 // A launch writes the composed line to a script and types a statement that sources it.
 // The script lies under the per-user lym state directory, outside every worktree.
-// A confined session therefore cannot rewrite it before the pane shell, which runs outside the confinement, sources it.
 // A launch whose script cannot be written types the composed line into the pane.
 // A line that holds a control character fails the launch instead.
 //
@@ -195,9 +186,8 @@
 //
 // # Display-only options
 //
-// The wait, check, @strand, @strand_color, @lym_warn, @lym_unseen and @lym_orch_dir options are display only.
+// The wait, check, @strand, @strand_color, @lym_unseen and @lym_orch_dir options are display only.
 // PATTERN-reed-panes states the rule.
-// @lym_warn holds the warning a strand's spawner or its latest relaunch set, which the strand's button shows.
 // A Go decision reads only these options:
 //
 //   - pane options: @lym_strand_name and @lym_rc
@@ -215,16 +205,12 @@
 // The discover signal DiscoverSignalFileName, at Geometry.DiscoverSignalPath, is touched by every cold session boot.
 // `Down` writes DiscoverStopMarker into it before kill-server to ask the daemon to stop.
 // The daemon also pushes the status bar's computed fields through PushBarState (barstate.go).
-// They are the server-global @lym_sync_status, @lym_farm_status and @lym_tenting_state.
+// They are the server-global @lym_sync_status and @lym_farm_status.
 // They are also each session's @lym_slack_state and @lym_autonomy_state.
 // The bar only draws those options and runs no `#()` job, so a redraw starts no process.
 // The farm field says whether the hub's farm is up, the prime's beam.gate_host and the farm machine's throttle;
 // a click on it runs `lym gate farm throttle on`, or `off` while the field shows the throttle.
-// The tenting switch says whether the hub's sessions start inside tenter: on, off, or n/a.
-// n/a is a machine where tenting cannot be on.
-// While it holds on or off it is a row of buttons, and a click on one runs the hidden `lym shuttle tenting-set`.
-// While it holds n/a it draws a plain n/a with no click range.
-// A click on a toggle, an autonomy button or a tenting button writes the bar signal BarSignalFileName.
+// A click on a toggle or an autonomy button writes the bar signal BarSignalFileName.
 // So does a change of a farm machine's throttle, in every hub paired with the machine.
 // Each writes it through RequestBarRefresh, and the push wakes on it.
 // The push also wakes on the discover signal, after which it sets every field again.

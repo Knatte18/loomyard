@@ -33,7 +33,6 @@
 // It is refused for a value holding an environment marker.
 // It is refused for a key whose longest covering category entry is not CategoryNone.
 // It is refused for a key with an entry of another category under it.
-// A confinement key is admitted only set to its most confining value: on, above any partial state, above off.
 // Every refusal names its way forward.
 //
 // # The runner

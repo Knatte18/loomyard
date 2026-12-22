@@ -38,17 +38,6 @@
 // It takes that terminal itself as its standard output, never the readable summary's writer.
 // Claude takes an output that is no terminal for its print mode.
 // login starts an account with no login; run refuses one, and passes the words after `--` to claude.
-// While tenting is on for the working directory's worktree, run's session starts under `lym tenter run`.
-// It runs there on the account's confined config directory, which holds a stand-in login.
-// A run asked for from inside a tent is then refused, since that login is out of reach there.
-// With no tenter to run it starts without tenter after a warning.
-// login always starts outside tenter, since the login it stores belongs in the account's own directory.
-// In a hub it reads the policy in `_tenter/` in the Bolt checkout that every agent of the hub reads.
-// This machine's paths fill the placeholders that policy declares.
-// A policy lym cannot read or resolve refuses the start.
-// So does a shuttle config that does not load, since the switch may be on in the hub's default layer.
-// Under tenter, Claude is looked up on the operator's PATH,
-// and its account's variables are set through `env`, which the policy must let the session run.
 // Given no account, either verb lists the registered accounts and their hub letters on standard error.
 // It then reads a letter or a number from standard input.
 // It refuses a standard input that is no terminal, naming the forms that pass an account.
