@@ -58,6 +58,62 @@ func init() {
 // cloneFlowShortname is the shortname the clone flow records on its new hub.
 const cloneFlowShortname = "tst"
 
+// makeCLICloneWarpBare creates a bare warp remote at <dir>/<name>.git.
+// It is seeded with a README and a committed "backend" subdirectory.
+// A clone with --subpath backend anchors at that subdirectory.
+// The subdirectory also holds a directory where the Claude instructions file is rendered,
+// so the worktree seam fails on every worktree made from it.
+func makeCLICloneWarpBare(t *testing.T, dir, name string) string {
+	t.Helper()
+
+	bare := filepath.Join(dir, name+".git")
+	if err := os.Mkdir(bare, 0o755); err != nil {
+		t.Fatalf("mkdir bare: %v", err)
+	}
+	gitkit.MustRun(t, bare, "git", "init", "--bare")
+
+	scratch := filepath.Join(dir, "scratch-"+name)
+	if err := os.Mkdir(scratch, 0o755); err != nil {
+		t.Fatalf("mkdir scratch: %v", err)
+	}
+	gitkit.MustRun(t, scratch, "git", "init", "-b", "main")
+	gitkit.MustRun(t, scratch, "git", "config", "user.email", "test@test.com")
+	gitkit.MustRun(t, scratch, "git", "config", "user.name", "Test")
+	gitkit.MustRun(t, scratch, "git", "remote", "add", "origin", filepath.ToSlash(bare))
+
+	if err := os.WriteFile(filepath.Join(scratch, "README.md"), []byte("# "+name), 0o644); err != nil {
+		t.Fatalf("write README: %v", err)
+	}
+	backendDir := filepath.Join(scratch, "backend")
+	blocker := filepath.Join(backendDir, heddleengine.ClaudeLocalInstructionsFile)
+	if err := os.MkdirAll(blocker, 0o755); err != nil {
+		t.Fatalf("mkdir backend: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(backendDir, "marker.txt"), []byte("backend content"), 0o644); err != nil {
+		t.Fatalf("write backend marker: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(blocker, "keep"), []byte("tracked"), 0o644); err != nil {
+		t.Fatalf("write the rendered file's blocker: %v", err)
+	}
+
+	gitkit.MustRun(t, scratch, "git", "add", "README.md", "backend")
+	gitkit.MustRun(t, scratch, "git", "commit", "-m", "init")
+	gitkit.MustRun(t, scratch, "git", "push", "-u", "origin", "main")
+
+	return bare
+}
+
+// makeCLICloneWeftBare creates a bare weft remote at <dir>/<name>.git with no commits.
+// That is the state of a new weft repo before its first clone.
+// Cloning it through the CLI exercises the orphan Bolt checkout path.
+func makeCLICloneWeftBare(t *testing.T, dir, name string) string {
+	t.Helper()
+
+	bare := filepath.Join(dir, name+".git")
+	gitkit.MustRun(t, dir, "git", "init", "--bare", "-b", "main", bare)
+	return bare
+}
+
 // TestCommand_CloneFlow clones a new hub from a local two-repo fixture through the CLI, then reconciles it.
 // The steps run in order over the one pair of bares:
 // a one-URL clone of the unbound weft is refused with the engine's text;

@@ -1,7 +1,5 @@
 // Package landingshed owns landing's general producers: the PR-Review row and Finalize.
 // Any producer list may name them, and the engine that drives them special-cases none.
-// internal/landingcore decides the rules this package reads the facts for.
-// This package reads the hub and acts on the answer.
 //
 // ResolvePullRequest is the one decision of whether a landing goes through a pull request.
 // PR-Review and Finalize therefore cannot disagree.
@@ -151,7 +149,6 @@
 // A template, a skill, a config file or testdata may be read by a test the import graph does not reach.
 // Nor does it apply when that diff touches a `gate.risk.high_paths` path.
 // Otherwise it runs the key's call as it is.
-// internal/landingcore decides this trust over the facts this package reads.
 // Bound: no such landing runs a test the import graph cannot reach from the change in tier0.
 // A test that reads another package's source files is one example.
 // Finalize holds the lock until every way out of its locked pass.
@@ -189,7 +186,6 @@
 // A failure whose tests cannot run alone, such as one of a test that is not Go, takes no rerun:
 // a test failure never runs the whole verify twice on one head.
 // A failure beside budget findings takes the flaky rerun, and a rerun that passes halts on the findings alone.
-// internal/landingcore decides these reruns over the facts this package reads.
 // The queue batch gives up its batch on budget findings alone, in its chain gate or its bisection,
 // so each run lands alone and its own Finalize judges its own touched set.
 // A failing gate spawns the merge fixer, whose whole change is judged against the size and kind caps.
@@ -266,15 +262,6 @@
 //
 // DraftBeamDescription writes a starting point for a beam's change description and starts no agent.
 // RecordBeamDescription validates the orch's text with the check the Describe gate runs, and commits it.
-//
-// A rule Finalize, PR-Review or the fixer decides is tested as a table row in internal/landingcore.
-// The package's tests build their hubs through one rig, broadrig_test.go.
-// The local-landing flow lands a task over the rig's template and production Deps.
-// Hand-written fakes stay for what only an agent session or GitHub can answer.
-// Those are the fixer seats, the merge conflict's shuttle and the pull request client.
-// Some tests cover wiring the flow does not reach.
-// Only they keep stand-ins for the git reads, the parent-side merge, the merge resolution, the verify and lock liveness.
-// A new test uses none of those stand-ins.
 //
 // This package takes told absolute paths.
 // It has no direct production import of internal/lymcwd, per the Told-Geometry Invariant:

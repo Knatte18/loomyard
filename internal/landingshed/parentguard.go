@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/landingcore"
 	"github.com/Knatte18/loomyard/internal/landingwait"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/parentlock"
@@ -109,34 +108,29 @@ func (g parentGuard) ensure(ctx context.Context, producer string, front bool) (s
 		g.markWait("", time.Time{})
 	}
 
-	facts := landingcore.LockWaitFacts{Producer: producer, Branch: g.parentBranch, HolderSlug: holderSlug}
 	switch {
 	case err == nil:
+		return "", nil
 	case errors.Is(err, parentlock.ErrPaused):
-		facts.AcquirePaused = true
+		// An empty holder is a wait whose last attempt found the lock free and another run's turn first.
+		if holderSlug == "" {
+			return fmt.Sprintf("halted while waiting in the parent lock queue on %q behind other runs, as \"lym loom pause --after %s\" asked, and that pause is now cleared; way forward: run \"lym loom resume\", which waits in the queue again until its turn comes", g.parentBranch, producer), parentlock.ErrPaused
+		}
+		return fmt.Sprintf("halted while waiting for the parent lock on %q held by %s, as \"lym loom pause --after %s\" asked, and that pause is now cleared; way forward: run \"lym loom resume\", which waits in the queue again until %s frees the lock", g.parentBranch, holderSlug, producer, holderSlug), parentlock.ErrPaused
 	case errors.Is(err, parentlock.ErrUnreadable):
-		facts.UnreadableError = err
+		return fmt.Sprintf("the parent lock record of %q is unreadable: %v; way forward: run \"lym batten lock release %s\" from the prime, then \"lym loom resume\" in the task worktree", g.parentBranch, err, g.parentBranch), nil
 	default:
-		facts.AcquireFailed = true
-	}
-	stop := landingcore.LockWait(facts).Stop
-	switch {
-	case stop.Kind == landingcore.StopFail:
 		return "", fmt.Errorf("landingshed: %s: take the parent lock on %q: %w", producer, g.parentBranch, err)
-	case facts.AcquirePaused:
-		return stop.Reason, parentlock.ErrPaused
 	}
-	return stop.Reason, nil
 }
 
 // lockWaitKind returns the landing wait kind of a lock wait stretch whose attempt found holder.
 // An attempt that found the lock free but another run's turn first carries the zero record.
 func lockWaitKind(holder parentlock.Record) string {
-	return landingcore.LockWait(landingcore.LockWaitFacts{
-		LockFree:       holder.Owner == (parentlock.Owner{}),
-		LockQueueKind:  landingwait.KindLockQueue,
-		ParentLockKind: landingwait.KindParentLock,
-	}).WaitKind
+	if holder.Owner == (parentlock.Owner{}) {
+		return landingwait.KindLockQueue
+	}
+	return landingwait.KindParentLock
 }
 
 // release frees the run's own parent lock record, leaving a record another process owns alone.
@@ -172,22 +166,15 @@ func (g parentGuard) stillHeld(producer string) (HaltKind, string, error) {
 		return "", "", fmt.Errorf("landingshed: %s: resolve the parent lock owner: %w", producer, err)
 	}
 	record, found, err := g.lock.Store.Read(g.parentBranch)
-	facts := landingcore.LockRecheckFacts{
-		Branch:         g.parentBranch,
-		Prefix:         LandingStopPrefix,
-		UnreadableKind: string(HaltLockUnreadable),
-		NotOwnedKind:   string(HaltLockNotOwned),
-	}
 	switch {
 	case errors.Is(err, parentlock.ErrUnreadable):
-		facts.ReadError = err
+		return HaltLockUnreadable, fmt.Sprintf("%sthe parent lock record of %q is unreadable before the landing: %v; nothing was landed; way forward: run \"lym batten lock release %s\" from the prime, then \"lym loom resume\" in the task worktree", LandingStopPrefix, g.parentBranch, err, g.parentBranch), nil
 	case err != nil:
 		return "", "", fmt.Errorf("landingshed: %s: re-read the parent lock on %q: %w", producer, g.parentBranch, err)
-	default:
-		facts.Found, facts.SameRun = found, found && record.Owner.SameRun(owner)
+	case found && record.Owner.SameRun(owner):
+		return "", "", nil
 	}
-	verdict := landingcore.LockRecheck(facts)
-	return HaltKind(verdict.HaltKind), verdict.Reason, nil
+	return HaltLockNotOwned, fmt.Sprintf("%sthe parent lock on %q no longer names this run, so something released it before the landing: another machine's ownership of the run, whose hand-over releases it, or an operator's `lym batten lock release`; nothing was landed; way forward: `lym loom resume` once the run is this machine's, which after an operator's release holds already", LandingStopPrefix, g.parentBranch), nil
 }
 
 // pauseRequested reads the told pause seam, which reports a `--after` naming the waiting row.
@@ -201,10 +188,10 @@ func (g parentGuard) pauseRequested(failures *logger.Episode) bool {
 	paused, err := g.lock.PauseRequested()
 	if err != nil {
 		failures.Fail("landingshed: could not read the pause flag during the parent lock wait", "cause", err)
-	} else {
-		failures.Recover("landingshed: the pause flag reads again during the parent lock wait")
+		return false
 	}
-	return landingcore.LockWait(landingcore.LockWaitFacts{PauseSet: paused, PauseError: err}).Paused
+	failures.Recover("landingshed: the pause flag reads again during the parent lock wait")
+	return paused
 }
 
 // markWait sets the driver strand's pane mark to label, started at start, and clears it when label is empty.

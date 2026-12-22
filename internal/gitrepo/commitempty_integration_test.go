@@ -1,5 +1,5 @@
 // commitempty_integration_test.go tests Repo.CommitEmpty against a real git repository.
-// It uses the fixture helpers of gitrepo_test.go: headFilesOf, requireCurrentSHA and runGit.
+// It uses the fixture helpers of gitrepo_test.go: newRepo, headFilesOf, requireCurrentSHA and runGit.
 
 package gitrepo_test
 
@@ -36,7 +36,7 @@ func TestCommitEmpty(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	dir, repo := gitrepo.NewRigEmptyRepo(t)
+	dir, repo := newRepo(t)
 
 	// This case is the only exercise of the git ls-files --cached branch.
 	// The pre-check must hold for an unborn HEAD too, where diff --cached has no HEAD tree to compare against.

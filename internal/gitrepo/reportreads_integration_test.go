@@ -1,7 +1,7 @@
 // reportreads_integration_test.go covers the reads that a report over finished runs builds on:
 // TagRefs, Log, SubdirsAtRevision, PreImageLines and BlameLines.
 // It runs them against one real git repository whose commits carry fixed committer dates.
-// It reuses blobread_integration_test.go's commitAllAt and gitrepo_test.go's writeFile fixture helpers.
+// It reuses blobread_integration_test.go's commitAllAt and gitrepo_test.go's newRepo and writeFile fixture helpers.
 
 package gitrepo_test
 
@@ -73,7 +73,7 @@ func TestReportReads(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	dir, repo := gitrepo.NewRigEmptyRepo(t)
+	dir, repo := newRepo(t)
 	if err := os.MkdirAll(filepath.Join(dir, "runs", "a"), 0o755); err != nil {
 		t.Fatalf("mkdir runs/a: %v", err)
 	}

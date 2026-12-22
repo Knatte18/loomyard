@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -153,30 +152,25 @@ func RequireDrivableWorktree(l *lymcwd.Location) error {
 // The record is written last in the pair's creation, so it tells a finished pair from one a SIGKILL interrupted.
 // ok is true only when every check passes; reason names the first one that did not, in fabric's own vocabulary.
 func PairComplete(l *lymcwd.Location) (ok bool, reason string, err error) {
-	var facts fabriccore.PairCompleteFacts
 	siblingPath := RecordsWorktree(l)
 	if _, statErr := os.Stat(siblingPath); statErr != nil {
-		if !os.IsNotExist(statErr) {
-			return false, "", statErr
+		if os.IsNotExist(statErr) {
+			return false, "the pair's other-side worktree is missing", nil
 		}
-		facts.SiblingMissing = true
-		return false, fabriccore.PairIncompleteReason(facts), nil
+		return false, "", statErr
 	}
 	healthy, unhealthyReason := checkJunctionHealth(l)
 	if !healthy {
-		facts.JunctionReason = unhealthyReason
-		return false, fabriccore.PairIncompleteReason(facts), nil
+		return false, unhealthyReason, nil
 	}
 	origin, found, err := ReadOrigin(l)
 	if err != nil {
 		return false, "", err
 	}
-	facts.OriginRead = true
-	if found {
-		facts.ParentBranch = origin.ParentBranch
+	if !found || origin.ParentBranch == "" {
+		return false, "the pair's origin record is missing", nil
 	}
-	reason = fabriccore.PairIncompleteReason(facts)
-	return reason == "", reason, nil
+	return true, "", nil
 }
 
 // OriginURL returns the URL of the warp side's configured "origin" remote.

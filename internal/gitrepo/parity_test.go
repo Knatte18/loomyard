@@ -22,6 +22,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// newEmptyRepoFixture builds a repo with an unborn HEAD via `git init -b main`.
+func newEmptyRepoFixture(t *testing.T) (dir string) {
+	t.Helper()
+
+	dir = t.TempDir()
+	gitkit.MustRun(t, dir, "git", "init", "-b", "main")
+	return dir
+}
+
 // assertParitySHA fails the test unless the CLI oracle and gitrepo return the same SHA.
 func assertParitySHA(t *testing.T, oracle, impl string) {
 	t.Helper()
@@ -149,7 +158,7 @@ func TestParity(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	dir, repo := gitrepo.NewRigEmptyRepo(t)
+	dir, repo := newRepo(t)
 	writeFile(t, dir, "a.txt", "initial")
 	commitAll(t, dir, "init")
 
@@ -505,7 +514,7 @@ func TestParity(t *testing.T) {
 		// Each answer, in order, must equal git's own, whichever side gave it.
 		// The repository is this step's own, so the steps after it see the shared one as it was.
 		{"ChangedPaths agrees with git on commits, trees, filters and pathspecs", func(t *testing.T) {
-			diffDir, diffRepo := gitrepo.NewRigEmptyRepo(t)
+			diffDir, diffRepo := newRepo(t)
 			for _, name := range []string{"keep.txt", "edit.txt", "gone.txt", "run.sh", "becomes-dir", "nested/deep/old.txt"} {
 				writeFile(t, diffDir, name, name)
 			}
@@ -682,7 +691,8 @@ func TestParity_UnbornHEAD(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	dir, repo := gitrepo.NewRigEmptyRepo(t)
+	dir := newEmptyRepoFixture(t)
+	repo := gitrepo.New(dir)
 
 	_, oracleErr := gitoracle.CurrentSHA(t, dir)
 	_, implErr := repo.CurrentSHA()
@@ -754,7 +764,7 @@ func TestMixedBackend_PreWarmedHandleSeesCLICommit(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	dir, repo := gitrepo.NewRigEmptyRepo(t)
+	dir, repo := newRepo(t)
 	writeFile(t, dir, "a.txt", "initial")
 	commitAll(t, dir, "init")
 
@@ -859,7 +869,7 @@ func TestMixedBackend_RepackBetweenCommitAndRead(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			dir, repo := gitrepo.NewRigEmptyRepo(t)
+			dir, repo := newRepo(t)
 			writeFile(t, dir, "a.txt", "initial")
 			commitAll(t, dir, "init")
 			initSHA := resolveRevOrFatal(t, dir, "HEAD")
@@ -886,7 +896,7 @@ func TestSHAExists_MixedBackend_CrossInstanceReindexSeesWriteFromOtherRepo(t *te
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	dir, repoA := gitrepo.NewRigEmptyRepo(t)
+	dir, repoA := newRepo(t)
 	writeFile(t, dir, "a.txt", "initial")
 	commitAll(t, dir, "init")
 

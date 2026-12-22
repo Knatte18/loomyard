@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -24,8 +23,7 @@ func (t *Teardown) clearWorktreeSandbox(slug string) (bool, error) {
 		return false, err
 	}
 	anchor := pair.AnchorPath()
-	stands := fileExists(filepath.Join(anchor, lymdirs.DotLymDirName, lymdirs.HardenSandboxDirName))
-	if !slices.Contains(removeSteps(removeFacts{stage: removeStageSandbox, sandboxStands: stands}), removeClearSandbox) {
+	if !fileExists(filepath.Join(anchor, lymdirs.DotLymDirName, lymdirs.HardenSandboxDirName)) {
 		return false, nil
 	}
 	exe, err := t.lymBinary()

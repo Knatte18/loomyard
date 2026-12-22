@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"time"
 
@@ -128,7 +127,7 @@ type quietState struct {
 }
 
 // Teardown runs the pair-teardown sequence.
-// Each substrate sits behind an unexported function field, which New fills from the hub.
+// Each substrate sits behind an unexported function field so the untagged tests drive the sequence with fakes.
 type Teardown struct {
 	prime    *lymcwd.Location
 	interval time.Duration
@@ -325,26 +324,24 @@ func (t *Teardown) EndSession(ctx context.Context, req Request) (SessionResult, 
 	if err != nil {
 		return res, err
 	}
-	wait := quietWaitFacts{gone: gone}
 	if !gone {
-		wait.skipped, err = t.driverChecksSkipped(req)
+		skipped, err := t.driverChecksSkipped(req)
 		if err != nil {
 			return res, err
 		}
-	}
-	switch nextQuietWaitStep(wait) {
-	case quietWaitAwaitRunLock:
-		covered, hubEntry, err := t.paused(req.Slug)
-		if err != nil {
-			return res, err
-		}
-		if err := t.awaitOrPass(ctx, req.Slug, covered, hubEntry, req.QuietAtQuestion, "the removal"); err != nil {
-			return res, err
-		}
-	case quietWaitProbe:
-		res.DriverWasLive, err = t.waitQuiet(ctx, req)
-		if err != nil {
-			return res, err
+		if skipped {
+			covered, hubEntry, err := t.paused(req.Slug)
+			if err != nil {
+				return res, err
+			}
+			if err := t.awaitOrPass(ctx, req.Slug, covered, hubEntry, req.QuietAtQuestion, "the removal"); err != nil {
+				return res, err
+			}
+		} else {
+			res.DriverWasLive, err = t.waitQuiet(ctx, req)
+			if err != nil {
+				return res, err
+			}
 		}
 	}
 
@@ -386,6 +383,42 @@ func (t *Teardown) EndSession(ctx context.Context, req Request) (SessionResult, 
 	}
 	logger.Info("pairteardown: session ended", "slug", req.Slug, "ended", ended, "task_worktree_gone", gone, "driver_was_live", res.DriverWasLive)
 	return res, nil
+}
+
+// endOwnedBeforeSession ends the pair's registered processes.
+// With the task worktree present, it re-checks the driver lock they should have released.
+// The lock still held means a process the owner record could not reach, such as one an older binary started.
+func (t *Teardown) endOwnedBeforeSession(res *SessionResult, req Request, gone bool) error {
+	ended, err := t.endOwned(req.Slug)
+	res.EndedProcesses = ended
+	var survivors *runproc.SurvivorsError
+	switch {
+	case errors.As(err, &survivors):
+		res.Survivors = survivors.Survivors
+		if req.RefuseWhenBusy {
+			return survivorsBusyError(req.Slug, survivors.Survivors)
+		}
+		logger.Warn("pairteardown: processes of the pair survived the end", "slug", req.Slug, "survivors", survivorNames(survivors.Survivors))
+	case err != nil:
+		return fmt.Errorf("end the pair's registered processes: %w", err)
+	}
+	if gone {
+		return nil
+	}
+
+	held, err := t.driverLockHeld(req.Slug)
+	if err != nil {
+		return err
+	}
+	if !held {
+		return nil
+	}
+	if req.RefuseWhenBusy {
+		return t.driverLockBusyError(req.Slug, "the removal")
+	}
+	logger.Warn("pairteardown: ending a pair whose driver lock is still held", "slug", req.Slug)
+	res.DriverWasLive = true
+	return nil
 }
 
 // RemovePair closes the run's open pull request, archives the pair's logs, and removes the pair.
@@ -451,26 +484,25 @@ func (t *Teardown) RemovePair(req Request) (fabriclayout.RemoveResult, error) {
 
 	t.closePR(req.Slug)
 
-	landed := req.Landed
-	claim := removeFacts{stage: removeStageLanded, local: req.Local, leaveClaim: req.LeaveClaim, landed: req.Landed}
-	if slices.Contains(removeSteps(claim), removeReadGone) {
+	settles := !req.Local && !req.LeaveClaim
+	landed, landedKnown := req.Landed, settles
+	if !landed && settles {
 		gone, err := t.gone(req.Slug)
-		claim.goneRead, claim.gone, claim.readFailed = true, gone, err != nil
-		if err != nil {
+		switch {
+		case err != nil:
 			logger.Warn("pairteardown: could not tell whether the task worktree is gone, so the board claim is left alone", "slug", req.Slug, "cause", err)
-		}
-		if slices.Contains(removeSteps(claim), removeReadLanded) {
+			landedKnown = false
+		case !gone:
 			landed, err = t.landed(req.Slug)
-			claim.landedRead, claim.readFailed = true, err != nil
 			if err != nil {
 				logger.Warn("pairteardown: could not read whether the run landed, so the board claim is left alone", "slug", req.Slug, "cause", err)
+				landedKnown = false
 			}
 		}
 	}
 
 	t.archive(req.Slug)
-	_, err = t.clearSandbox(req.Slug)
-	if slices.Contains(removeSteps(removeFacts{stage: removeStageCleared, clearFailed: err != nil}), removeRefuseClear) {
+	if _, err := t.clearSandbox(req.Slug); err != nil {
 		dir := fabricengine.WorktreePath(t.prime, req.Slug)
 		if pair, anchorErr := lymcwd.NamedWorktree(t.prime.HubPath, req.Slug); anchorErr == nil {
 			dir = pair.AnchorPath()
@@ -484,21 +516,16 @@ func (t *Teardown) RemovePair(req Request) (fabriclayout.RemoveResult, error) {
 	if req.ClearStray {
 		res, err = t.clearStray(req.Slug, res, err)
 	}
-	removed := claim
-	removed.stage, removed.removalFailed = removeStageRemoved, err != nil
-	for _, step := range removeSteps(removed) {
-		switch step {
-		case removeDropRunMail:
-			t.dropRunMail(req.Slug)
-		case removeDropLedger:
-			t.dropPairLedgerEntry(req.Slug)
-		case removeDropAccount:
-			t.dropAccountRow(req.Slug)
-		case removeSettleClaim:
-			t.settleBoardClaim(req.Slug, landed)
-		}
+	if err != nil {
+		return res, err
 	}
-	return res, err
+	t.dropRunMail(req.Slug)
+	t.dropPairLedgerEntry(req.Slug)
+	t.dropAccountRow(req.Slug)
+	if landedKnown {
+		t.settleBoardClaim(req.Slug, landed)
+	}
+	return res, nil
 }
 
 // dropAccountRow removes the removed pair slug's Claude account row from the hub's machine-local account file.
@@ -518,13 +545,7 @@ func (t *Teardown) dropAccountRow(slug string) {
 // Any other removal error is returned as it is, since the pair may still stand.
 // When the removal kept the stray path, the call reports success instead of the kept-path error.
 func (t *Teardown) clearStray(slug string, res fabriclayout.RemoveResult, err error) (fabriclayout.RemoveResult, error) {
-	steps := removeSteps(removeFacts{
-		stage:         removeStageStray,
-		removalFailed: err != nil,
-		pairNotFound:  errors.Is(err, fabricengine.ErrPairNotFound),
-		strayKept:     errors.Is(err, fabricengine.ErrStrayPathKept),
-	})
-	if !slices.Contains(steps, removeDeleteStray) {
+	if err != nil && !errors.Is(err, fabricengine.ErrPairNotFound) && !errors.Is(err, fabricengine.ErrStrayPathKept) {
 		return res, err
 	}
 	removed, strayErr := t.removeStray(slug)
@@ -536,7 +557,7 @@ func (t *Teardown) clearStray(slug string, res fabriclayout.RemoveResult, err er
 	}
 	res.StrayPathDeleted = removed
 	res.StrayPath = ""
-	if slices.Contains(steps, removeForgiveStrayKept) {
+	if errors.Is(err, fabricengine.ErrStrayPathKept) {
 		return res, nil
 	}
 	return res, err
@@ -621,20 +642,19 @@ func (t *Teardown) Run(ctx context.Context, req Request) (Result, error) {
 // waitQuiet probes until the driver is quiet or the bound is spent.
 // It reports whether a busy driver was left to the caller's policy.
 func (t *Teardown) waitQuiet(ctx context.Context, req Request) (driverWasLive bool, err error) {
+	attempts := int(req.QuietWait / t.interval)
 	for i := 0; ; i++ {
 		st, err := t.quiet(req.Slug)
 		if err != nil {
 			return false, err
 		}
-		switch nextQuietWaitStep(quietWaitFacts{
-			probed: true, quiet: st.quiet, attempt: i,
-			quietWait: req.QuietWait, interval: t.interval, refuseWhenBusy: req.RefuseWhenBusy,
-		}) {
-		case quietWaitProceed:
+		if st.quiet {
 			return false, nil
-		case quietWaitRefuse:
-			return false, t.busyError(req.Slug, st)
-		case quietWaitEndDriver:
+		}
+		if i >= attempts {
+			if req.RefuseWhenBusy {
+				return false, t.busyError(req.Slug, st)
+			}
 			logger.Warn("pairteardown: ending a driver that is not quiet", "slug", req.Slug, "driver", st.driver)
 			return true, nil
 		}
@@ -736,17 +756,12 @@ func (t *Teardown) registeredBattenAlive(slug string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	facts := battenFacts{registeredBatten: hasRole(records, runproc.RoleBatten)}
-	if battenAliveFrom(facts) {
+	if hasRole(records, runproc.RoleBatten) {
 		return true, nil
 	}
-	_, facts.state, err = t.battenRun(slug)
-	if err != nil {
+	_, state, err := t.battenRun(slug)
+	if err != nil || state != string(shedengine.StateRunning) || t.cancelling(slug) {
 		return false, err
-	}
-	facts.cancelling = facts.running() && t.cancelling(slug)
-	if !facts.dobbyDecides() {
-		return false, nil
 	}
 	parent, err := t.parentOf(slug)
 	if err != nil {
@@ -759,8 +774,7 @@ func (t *Teardown) registeredBattenAlive(slug string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	facts.liveDobby = hasRole(dobbies, runproc.RoleDobby)
-	return battenAliveFrom(facts), nil
+	return hasRole(dobbies, runproc.RoleDobby), nil
 }
 
 // cancelUnderWay reports whether a batten cancel of slug is under way or was interrupted.
@@ -862,7 +876,7 @@ func (t *Teardown) probeQuiet(slug string) (quietState, error) {
 		return quietState{}, err
 	}
 
-	facts := probeFacts{runLockFree: lockFree, loopLockFree: loopFree, driverLockFree: driverLockFree}
+	var driver string
 	if !fileExists(shedrun.ParkMarker(task, shedrun.SelfRunID)) {
 		eng, err := t.reedEngine(task)
 		if err != nil {
@@ -873,11 +887,13 @@ func (t *Teardown) probeQuiet(slug string) (quietState, error) {
 			return quietState{}, err
 		}
 		for _, s := range status.Strands {
-			facts.strands = append(facts.strands, probeStrand{name: s.Name, driver: loomengine.IsDriverStrand(s.Name), live: s.Live, retiring: s.Retiring})
+			if loomengine.IsDriverStrand(s.Name) && s.Live && !s.Retiring {
+				driver = s.Name
+				break
+			}
 		}
 	}
-	quiet, driver := quietFrom(facts)
-	return quietState{quiet: quiet, driver: driver, loop: !loopFree, goDriver: !driverLockFree}, nil
+	return quietState{quiet: lockFree && loopFree && driverLockFree && driver == "", driver: driver, loop: !loopFree, goDriver: !driverLockFree}, nil
 }
 
 // killPairCapture terminates the pair's drift capture job and reports whether one existed.

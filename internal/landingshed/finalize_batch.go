@@ -12,7 +12,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/landingcore"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pullrequest"
@@ -153,11 +152,6 @@ func (fz *Finalize) takeBatch(ctx context.Context) ([]batchMember, error) {
 		members = append(members, batchMember{entry: entry, deps: memberDeps[entry.Slug]})
 	}
 	return members, nil
-}
-
-// prefixVerdictFacts returns the facts of a bisection's choice on the gate verdict v of one prefix.
-func prefixVerdictFacts(v batchGateVerdict) landingcore.BisectionFacts {
-	return landingcore.BisectionFacts{Passed: v == batchGatePassed, Unjudged: v == batchGateUnjudged, BudgetOnly: v == batchGateBudgetOnly}
 }
 
 // chainBisection narrows a chain of landing commits down to the first commit whose prefix fails the batch gate.
@@ -532,19 +526,17 @@ func (fz *Finalize) bisectBatch(ctx context.Context, parent parentMerger, base s
 		if end != nil {
 			return end, false
 		}
-		verdict := judgeBatchGate(result, reason, failedWithNoFailingRun(result))
-		if verdict == batchGateNoFailingRun {
-			return fz.haltNoFailingRun(ctx, noFailingRunReason(chainSlugs(chain), result)), false
-		}
-		switch landingcore.BisectionStep(prefixVerdictFacts(verdict)).Action {
-		case landingcore.BisectPassed:
+		switch judgeBatchGate(result, reason, failedWithNoFailingRun(result)) {
+		case batchGatePassed:
 			bisection.record(prefix, true)
-		case landingcore.BisectHaltUnjudged:
+		case batchGateNoFailingRun:
+			return fz.haltNoFailingRun(ctx, noFailingRunReason(chainSlugs(chain), result)), false
+		case batchGateUnjudged:
 			return landingHalt(ctx, finalizeName, gateHaltKind(result), reason), false
-		case landingcore.BisectGiveUp:
+		case batchGateBudgetOnly:
 			logBatchGivenUp(result)
 			return nil, true
-		case landingcore.BisectFailed:
+		case batchGateBlames:
 			bisection.record(prefix, false)
 			failed = result
 		}
@@ -563,8 +555,7 @@ func (fz *Finalize) bisectBatch(ctx context.Context, parent parentMerger, base s
 			}
 		}
 	}
-	settled := landingcore.BisectionFacts{Stage: landingcore.BisectionSettled, Passing: passing}
-	if landingcore.BisectionStep(settled).Action == landingcore.BisectFailLeader {
+	if passing == 0 {
 		fz.removeDetachMarker()
 		return fz.failAsCulprit(ctx, base, failed), false
 	}
@@ -597,11 +588,9 @@ func (fz *Finalize) failAsCulprit(ctx context.Context, base string, result verif
 	if rec, err = fz.rebaseAfterParentMerge(rec); err != nil {
 		return fail(ctx, finalizeName, err)
 	}
-	culprit := landingcore.BisectionFacts{Stage: landingcore.BisectionCulprit, Spent: rec.Spent, FixAttempts: fz.deps.Config.FinalizeFixAttempts}
-	if landingcore.BisectionStep(culprit).Action == landingcore.BisectEndSpent {
+	if rec.Spent >= fz.deps.Config.FinalizeFixAttempts {
 		gate := spentGateOf(result, "")
-		gate.repairedEarlier = landingcore.NextFixStep(landingcore.FixFacts{Last: landingcore.FixGate, Spent: rec.Spent, Cap: fz.deps.Config.FinalizeFixAttempts,
-			Judged: rec.Judged != "", ChargedSinceJudged: rec.Spent != rec.JudgedSpent}) == landingcore.FixEndSpentRepaired
+		gate.repairedEarlier = rec.Judged != "" && rec.Spent == rec.JudgedSpent
 		return fz.endSpent(ctx, rec, gate)
 	}
 	return fz.runFixer(ctx, rec)
@@ -902,17 +891,16 @@ func (fz *Finalize) landPrefix(ctx context.Context, parent parentMerger, base st
 	}
 	leftOut := false
 	for i, at := range index {
-		member := landingcore.PrefixFacts{Stage: landingcore.PrefixMember, Leader: i == 0, LeftOut: members[at].leftOut}
-		switch landingcore.PrefixLanding(member).Action {
-		case landingcore.PrefixReadAtHead:
-			member.StandsRead, member.Stands = true, members[at].atEntryHead()
-		case landingcore.PrefixReadStands:
-			member.StandsRead, member.Stands = true, members[at].stands(fz.deps.Queue)
+		if i == 0 {
+			if !members[at].atEntryHead() {
+				members[at].leftOut = true
+			}
+		} else if !members[at].leftOut && !members[at].stands(fz.deps.Queue) {
+			members[at].leftOut = true
 		}
-		members[at].leftOut = landingcore.PrefixLanding(member).Action == landingcore.PrefixLeaveOut
 		leftOut = leftOut || members[at].leftOut
 	}
-	if landingcore.PrefixLanding(landingcore.PrefixFacts{Stage: landingcore.PrefixMembers, AnyLeftOut: leftOut}).Action == landingcore.PrefixRebuild {
+	if leftOut {
 		return false, nil
 	}
 
@@ -924,7 +912,7 @@ func (fz *Finalize) landPrefix(ctx context.Context, parent parentMerger, base st
 	if err != nil {
 		return failed("read the parent head", err)
 	}
-	if landingcore.PrefixLanding(landingcore.PrefixFacts{Stage: landingcore.PrefixHead, Head: head, Base: base}).Action == landingcore.PrefixRebuild {
+	if head != base {
 		return false, nil
 	}
 
@@ -952,23 +940,20 @@ func (fz *Finalize) landPrefix(ctx context.Context, parent parentMerger, base st
 	fz.removeDetachMarker()
 	moved, err := parent.MoveCodeTo(base, prefix[len(prefix)-1].Commit)
 	var guardErr *fabricengine.MergeGuardError
-	refused := errors.As(err, &guardErr)
-	move := landingcore.PrefixLanding(landingcore.PrefixFacts{Stage: landingcore.PrefixMove, Refused: refused, Failed: err != nil, Moved: moved}).Action
-	if move != landingcore.PrefixProceed {
+	switch {
+	case errors.As(err, &guardErr):
 		removeMark()
-	}
-	switch move {
-	case landingcore.PrefixStuckDirtyParent:
 		return true, stuck(ctx, finalizeName, fz.dirtyParentReason(parent, guardErr))
-	case landingcore.PrefixFail:
+	case err != nil:
+		removeMark()
 		return failed("move the parent onto the chain", err)
-	case landingcore.PrefixRebuild:
+	case !moved:
+		removeMark()
 		return false, nil
 	}
 
 	// A hub with pushes skipped records no landing: each run's own call commits its records and marks its task done.
-	handOff := landingcore.PrefixFacts{Stage: landingcore.PrefixLedger, HandOffLedger: decideHandOff(fz.deps.PushSkipped, true).ledger}
-	ledger := landingcore.PrefixLanding(handOff).Action == landingcore.PrefixWriteLedger
+	ledger := decideHandOff(fz.deps.PushSkipped, true).ledger
 	for _, member := range mark.Members {
 		if ledger {
 			if err := fz.deps.WriteLedgerLanding(member.Slug, member.Commit, member.Records); err != nil {

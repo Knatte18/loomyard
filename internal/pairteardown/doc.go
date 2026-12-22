@@ -275,14 +275,4 @@
 // ErrPairNotFound is the done post-condition of both phases:
 // a teardown re-entered after a completed removal reports done;
 // one re-entered after an interruption relies on Remove finishing a half-removed pair.
-//
-// # Tests
-//
-// A choice the sequence makes is a pure function over plain facts, and its cases are rows of one rule table.
-// The hub tests build on one rig, broadrig_test.go.
-// The ended-pair flow drives the exported removals, the hand-over and the run read over one hub with an origin,
-// so a new hub behaviour is a step of that flow or a row of the rule table.
-// Fakes of the substrates remain where no hub test reaches the wiring:
-// the order of substrate calls, the cancel phase, the session-down end, the origin seams and the run read's inputs.
-// The GitHub client's fake stands for the pull request close.
 package pairteardown

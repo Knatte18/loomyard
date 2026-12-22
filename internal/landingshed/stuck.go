@@ -1,5 +1,5 @@
 // stuck.go holds the ending every landing step returns and the helpers that build it.
-// It also reads the origin reconcile and acts on its verdict.
+// It also holds the reconcile mapping built on them.
 // The engine persists a producer's Reason as the blocked error when the row has no `OnStuck` target,
 // and every landingshed row has none; the logged warning stays in the trace after that error is overwritten.
 
@@ -9,9 +9,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/landingcore"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -100,21 +100,6 @@ func gateEnding(ctx context.Context, producer, reason string, err error) *ending
 	return nil
 }
 
-// stopEnding maps a rule's answer onto producer's ending, and returns nil for one that ends nothing.
-func stopEnding(ctx context.Context, producer string, s landingcore.Stop) *ending {
-	switch s.Kind {
-	case landingcore.StopHalt:
-		return landingHalt(ctx, producer, HaltKind(s.HaltKind), s.Reason)
-	case landingcore.StopStuck:
-		return stuck(ctx, producer, s.Reason)
-	case landingcore.StopTransient:
-		return fail(ctx, producer, shedengine.MarkTransient(shedengine.TransientGitTransport, errors.New(s.Reason)))
-	case landingcore.StopFail:
-		return fail(ctx, producer, errors.New(s.Reason))
-	}
-	return nil
-}
-
 // reconcileVerdict runs the run-scope origin reconcile and maps the run's own entry onto the producer's ending.
 // It returns nil when the run is active, when no reconcile is wired, or when origin was unreachable.
 // An unreachable origin logs one Warn; the run is not judged against it, so the row fails on its own remote steps.
@@ -125,16 +110,14 @@ func stopEnding(ctx context.Context, producer string, s landingcore.Stop) *endin
 // Each entry of the report's mutation record is logged at Info, since a row has no envelope to carry it.
 // followUp, when non-nil, ends a stopped reason whose way forward names the pair's removal.
 func reconcileVerdict(ctx context.Context, producer string, reconcile func() (fabriclayout.OriginReport, error), followUp func() string) *ending {
-	facts := landingcore.ReconcileFacts{Wired: reconcile != nil}
-	if landingcore.ReconcileStop(facts).Next != landingcore.StepRunReconcile {
+	if reconcile == nil {
 		return nil
 	}
 	report, err := reconcileReport(ctx, producer, reconcile)
 	if err != nil {
 		return &ending{err: err}
 	}
-	facts.Last, facts.Unreachable = landingcore.StepRunReconcile, report.Unreachable
-	if landingcore.ReconcileStop(facts).Next == landingcore.StepWarnOriginUnreachable {
+	if report.Unreachable {
 		logger.Warn("landingshed: origin was unreachable, proceeding without judging the run against it", "producer", producer)
 		return nil
 	}
@@ -164,27 +147,55 @@ func reconcileReport(ctx context.Context, producer string, reconcile func() (fab
 // A stopped entry gives a Stuck naming the branch, its state and its way forward, then the row's re-entry.
 // followUp, when non-nil, ends a stopped reason whose way forward names the pair's removal.
 func reportVerdict(ctx context.Context, producer string, report fabriclayout.OriginReport, followUp func() string) *ending {
-	return stopEnding(ctx, producer, reportStop(report, followUp))
+	for _, entry := range report.Entries {
+		switch entry.State {
+		case fabriclayout.EntryEnded:
+			return halt(ctx, producer, endedReason(entry.How))
+		case fabriclayout.EntryStopped:
+			return stuck(ctx, producer, stoppedReason(entry, report.Branches, followUp))
+		}
+	}
+	return nil
 }
 
-// reportStop judges the entries of a reached origin's report, reading followUp where the verdict asks for it.
-func reportStop(report fabriclayout.OriginReport, followUp func() string) landingcore.Stop {
-	facts := landingcore.ReconcileFacts{Last: landingcore.StepRunReconcile, Wired: true, FollowUpWired: followUp != nil}
-	for _, entry := range report.Entries {
-		facts.Entries = append(facts.Entries, landingcore.OriginEntry{
-			Ended:      entry.State == fabriclayout.EntryEnded,
-			How:        entry.How,
-			Stopped:    entry.State == fabriclayout.EntryStopped,
-			WayForward: entry.WayForward,
-		})
+// endedReason words the Stuck reason for a run whose origin ended, given how it ended.
+// The way forward is the end of the run from the prime.
+func endedReason(how string) string {
+	ended := "its board entry was removed from the board"
+	if how == "done" {
+		ended = "its landing is done and its board entry is done"
 	}
-	for _, branch := range report.Branches {
-		facts.Branches = append(facts.Branches, landingcore.OriginEntry{Branch: branch.Branch, BranchState: fmt.Sprint(branch.State), WayForward: branch.WayForward})
+	return fmt.Sprintf(`origin ended this run: %s; way forward: pause the run, then run "lym cleanup --apply" from the prime, whose hub reconcile tears this pair down`, ended)
+}
+
+// stoppedReason words the Stuck reason for a run whose origin judgment stopped.
+// The reason names the stopping branch, its state and its way forward, then the row's re-entry.
+// The stopping branch is the one whose way forward equals the entry's; without one, no branch is named.
+// A way forward that names the pair's removal ends in followUp instead, when followUp returns non-empty text.
+// That removal deletes the task worktree the resume runs in.
+func stoppedReason(entry fabriclayout.EntryOutcome, branches []fabriclayout.BranchOutcome, followUp func() string) string {
+	for _, branch := range branches {
+		if branch.WayForward != "" && branch.WayForward == entry.WayForward {
+			return fmt.Sprintf("origin reconcile stopped this run: branch %s is %s against origin; way forward: %s; %s", branch.Branch, branch.State, branch.WayForward, reentryAfter(branch.WayForward, followUp))
+		}
 	}
-	verdict := landingcore.ReconcileStop(facts)
-	if verdict.Next == landingcore.StepReadRemoveFollowUp {
-		facts.Last, facts.FollowUpRead, facts.FollowUp = verdict.Next, true, followUp()
-		verdict = landingcore.ReconcileStop(facts)
+	return fmt.Sprintf("origin reconcile stopped this run; way forward: %s; %s", entry.WayForward, reentryAfter(entry.WayForward, followUp))
+}
+
+// resumeReentry is the step that ends a stopped reason: the resume in the task worktree.
+const resumeReentry = `then run "lym loom resume" in the task worktree`
+
+// fabricRemoveCommand is the removal a way forward names for a branch that only the removal clears.
+const fabricRemoveCommand = "lym fabric remove"
+
+// reentryAfter returns the step that ends a stopped reason, given that reason's way forward.
+// It is followUp's text when wayForward names the pair's removal and followUp returns non-empty text;
+// otherwise it is the resume.
+func reentryAfter(wayForward string, followUp func() string) string {
+	if followUp != nil && strings.Contains(wayForward, fabricRemoveCommand) {
+		if text := followUp(); text != "" {
+			return text
+		}
 	}
-	return verdict
+	return resumeReentry
 }

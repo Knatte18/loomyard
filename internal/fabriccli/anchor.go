@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -223,8 +223,7 @@ func refuseAnchorChange(deps anchorDeps, location *lymcwd.Location, target strin
 	if err != nil {
 		return err
 	}
-	facts := fabriccore.AnchorOwnerFacts{Slug: slug, Target: target, Owner: owner, Standing: standing}
-	if step, _ := fabriccore.AnchorOwnerRefusal(facts); step == fabriccore.AnchorCheckForeignOwner {
+	if owner != "" && !standing {
 		if err := refuseForeignOwner(deps, location, owner, target); err != nil {
 			return err
 		}
@@ -235,12 +234,10 @@ func refuseAnchorChange(deps anchorDeps, location *lymcwd.Location, target strin
 	} else if reedHeld {
 		return fmt.Errorf("the reed state of %s holds a session or a strand; run `lym reed down` in that worktree, %s", slug, again)
 	}
-	facts.Last = fabriccore.AnchorCheckDriverLock
-	if facts.DriverLocked, err = deps.DriverLockHeld(location); err != nil {
+	if locked, err := deps.DriverLockHeld(location); err != nil {
 		return err
-	}
-	if _, refusal := fabriccore.AnchorOwnerRefusal(facts); refusal != "" {
-		return errors.New(refusal)
+	} else if locked {
+		return fmt.Errorf("the run driver of %s is live, its driver lock being held; wait for it, or run `lym batten cancel %s`, %s", slug, slug, again)
 	}
 	if live, err := deps.BattenLive(location); err != nil {
 		return err
@@ -263,22 +260,24 @@ func refuseForeignOwner(deps anchorDeps, location *lymcwd.Location, owner, targe
 	if err != nil {
 		return err
 	}
-	facts := fabriccore.AnchorOwnerFacts{
-		Last: fabriccore.AnchorCheckForeignOwner, Slug: slug, Prime: slug == deps.Prime,
-		Target: target, Anchor: location.AnchorRel, Owner: owner, Upstream: upstream, HasUpstream: hasUpstream,
+	if hasUpstream && filepath.Clean(upstream) == filepath.Clean(target) {
+		return nil
 	}
-	step, refusal := fabriccore.AnchorOwnerRefusal(facts)
-	if step == fabriccore.AnchorCheckAdoptSubject {
-		facts.Last = step
-		if facts.AdoptSubject, err = deps.AdoptSubject(slug); err != nil {
+	subject := boardengine.RootSubject
+	if slug != deps.Prime {
+		if subject, err = deps.AdoptSubject(slug); err != nil {
 			return err
 		}
-		_, refusal = fabriccore.AnchorOwnerRefusal(facts)
 	}
-	if refusal != "" {
-		return errors.New(refusal)
+	adopt := fmt.Sprintf("`lym adopt %s` here, which records this machine as the owner and resets a weft stopped by an anchor change to origin's tip", subject)
+	if slug == deps.Prime {
+		adopt = "`lym adopt root` here, which records this machine as the owner, and whose refusal over a prime weft stopped by an anchor change names the `--set` to its upstream tip's marker"
 	}
-	return nil
+	message := fmt.Sprintf("the board names %s as the owner of %s, so this machine does not change its anchor; run %s; or run `lym fabric anchor %s --set %s` on %s", owner, slug, adopt, slug, target, owner)
+	if hasUpstream && filepath.Clean(upstream) != filepath.Clean(location.AnchorRel) {
+		message += fmt.Sprintf("; or run `lym fabric anchor %s --set %s`, the marker at the fetched upstream tip of its weft, which this refusal lets through", slug, upstream)
+	}
+	return errors.New(message)
 }
 
 // refuseUnfinishedRun refuses a worktree whose run status names an unfinished run.
@@ -287,31 +286,35 @@ func refuseForeignOwner(deps anchorDeps, location *lymcwd.Location, owner, targe
 // A pair's batten status in the prime counts too.
 func refuseUnfinishedRun(deps anchorDeps, location *lymcwd.Location, owner, target string) error {
 	slug := location.WorktreeName
-	facts := fabriccore.AnchorOwnerFacts{
-		Last: fabriccore.AnchorCheckBatten, Slug: slug, Prime: slug == deps.Prime, Target: target, Owner: owner,
-	}
+	again := fmt.Sprintf("`lym fabric anchor %s --set %s`", slug, target)
 
-	step, _ := fabriccore.AnchorOwnerRefusal(facts)
-	readRun := deps.RunUnfinished
-	if step == fabriccore.AnchorCheckUpstreamRunStatus {
-		readRun = deps.UpstreamRunUnfinished
+	if owner != "" {
+		unfinished, err := deps.UpstreamRunUnfinished(location)
+		if err != nil {
+			return err
+		}
+		if unfinished {
+			return fmt.Errorf("the run of %s reads unfinished at the fetched upstream tip of its weft, and %s owns it; run `lym batten cancel %s` on %s, which accepts it, then, once the cancel's push has reached origin, run `lym fabric pull` in the worktree, which fetches before it stops and so moves the fetched tip, then run %s with the marker at that tip",
+				slug, owner, slug, owner, again)
+		}
+	} else {
+		unfinished, err := deps.RunUnfinished(location)
+		if err != nil {
+			return err
+		}
+		if unfinished {
+			return fmt.Errorf("%s has an unfinished run; wait for it to finish, or run `lym batten cancel %s`, which an entry stopped only by this change lets through, then run %s again", slug, slug, again)
+		}
 	}
-	unfinished, err := readRun(location)
+	if slug == deps.Prime {
+		return nil
+	}
+	unfinished, err := deps.PrimeRunUnfinished(slug)
 	if err != nil {
 		return err
 	}
-	facts.Last, facts.RunUnfinished = step, unfinished
-
-	step, refusal := fabriccore.AnchorOwnerRefusal(facts)
-	if step == fabriccore.AnchorCheckPrimeRun {
-		facts.Last = step
-		if facts.PrimeRunUnfinished, err = deps.PrimeRunUnfinished(slug); err != nil {
-			return err
-		}
-		_, refusal = fabriccore.AnchorOwnerRefusal(facts)
-	}
-	if refusal != "" {
-		return errors.New(refusal)
+	if unfinished {
+		return fmt.Errorf("the batten run of %s reads unfinished in the prime; wait for it to finish, or run `lym batten cancel %s`, then run %s again", slug, slug, again)
 	}
 	return nil
 }
@@ -429,12 +432,12 @@ func moveAnchor(ctx context.Context, deps anchorDeps, location *lymcwd.Location,
 		_, standing, readErr := deps.MoveRecord(location)
 		rerun := fmt.Sprintf("`lym fabric anchor %s --set %s`", slug, target)
 		failure := cause
-		switch fabriccore.AnchorFailChoice(fabriccore.AnchorFailFacts{Unreadable: readErr != nil, Standing: standing}) {
-		case fabriccore.AnchorFailUnreadRecord:
+		switch {
+		case readErr != nil:
 			failure = fmt.Errorf("%w; whether the change record stands could not be read (%v), so no dobby is started: run %s again", cause, readErr, rerun)
-		case fabriccore.AnchorFailStandingRecord:
+		case standing:
 			failure = fmt.Errorf("%w; the change record stands, so no dobby is started: run %s again, which recovers it and starts the dobby", cause, rerun)
-		case fabriccore.AnchorFailRestartDobbies:
+		default:
 			if startErr := startDobbies(deps, ended); startErr != nil {
 				failure = errors.Join(cause, fmt.Errorf("start the dobby again: %w; run `%s`", startErr, beamStartWayForward))
 			}
@@ -505,7 +508,7 @@ func moveAnchor(ctx context.Context, deps anchorDeps, location *lymcwd.Location,
 
 	if finishErr := change.Finish(rec); finishErr != nil {
 		_, standing, readErr := deps.MoveRecord(location)
-		if fabriccore.AnchorFailChoice(fabriccore.AnchorFailFacts{Finishing: true, Unreadable: readErr != nil, Standing: standing}) != fabriccore.AnchorFailPushError {
+		if readErr != nil || standing {
 			return fail(finishErr)
 		}
 		result.PushError = finishErr.Error()

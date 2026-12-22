@@ -142,14 +142,14 @@ func (t *Teardown) OriginSeams(opts SeamOptions) fabricengine.OriginSeams {
 					return false, err
 				}
 				if paused {
-					return endedRequest(endedFacts{hubPaused: true}).live, nil
+					return false, nil
 				}
 			}
 			state, err := t.quiet(slug)
 			if err != nil {
 				return false, err
 			}
-			return endedRequest(endedFacts{quiet: state.quiet}).live, nil
+			return !state.quiet, nil
 		},
 		PrimeParentLockFree: opts.PrimeParentLockFree,
 		Teardown: func(request fabriclayout.EndedTeardown) (fabriclayout.TeardownReport, error) {
@@ -168,12 +168,13 @@ func (t *Teardown) teardownEnded(opts SeamOptions, ended fabriclayout.EndedTeard
 		}
 	}
 
-	removal := endedRequest(endedFacts{wakeHeld: wakeHeld, earlierSnapshot: ended.EarlierSnapshot, canLiftWakeHold: opts.LiftWakeHold != nil})
-	request := Request{
-		Slug: ended.Slug, Local: removal.local, RefuseWhenBusy: removal.refuseWhenBusy,
-		Force: removal.force, Snapshot: removal.snapshot, Verdict: removal.verdict,
+	request := Request{Slug: ended.Slug, Local: true, RefuseWhenBusy: true, Verdict: fabriclayout.EntryEnded}
+	if wakeHeld || ended.EarlierSnapshot {
+		request.RefuseWhenBusy = false
+		request.Force = true
+		request.Snapshot = true
 	}
-	if removal.liftWakeHold {
+	if wakeHeld && opts.LiftWakeHold != nil {
 		request.AfterSnapshot = func() error { return opts.LiftWakeHold(ended.Slug) }
 	}
 
@@ -188,16 +189,19 @@ func (t *Teardown) teardownEnded(opts SeamOptions, ended fabriclayout.EndedTeard
 	if result.Removal.SetAsideTag != "" {
 		report.Tags = append(report.Tags, result.Removal.SetAsideTag)
 	}
-	removed := result.Removal
-	for _, reason := range []string{removed.CodeBranchKeptReason, removed.OwnBranchKeptReason, removed.OwnSiblingBranchKeptReason} {
+	removal := result.Removal
+	for _, reason := range []string{removal.CodeBranchKeptReason, removal.OwnBranchKeptReason, removal.OwnSiblingBranchKeptReason} {
 		if reason != "" {
 			report.Kept = append(report.Kept, reason)
 		}
 	}
 
-	refusal := endedRequest(endedFacts{driverBusy: errors.Is(err, ErrDriverBusy), pairBusy: errors.Is(err, fabricengine.ErrPairBusy)})
-	if refusal.busy {
-		report.Busy, report.BusyOn = true, refusal.busyOn
+	switch {
+	case errors.Is(err, ErrDriverBusy):
+		report.Busy, report.BusyOn = true, fabriclayout.BusyOnDriver
+		return report, nil
+	case errors.Is(err, fabricengine.ErrPairBusy):
+		report.Busy, report.BusyOn = true, fabriclayout.BusyOnLock
 		return report, nil
 	}
 	return report, err

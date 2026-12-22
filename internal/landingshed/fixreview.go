@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
-	"github.com/Knatte18/loomyard/internal/landingcore"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/seatengine"
@@ -246,32 +245,23 @@ func runFixReview(deps Deps, gate verifyGate, row string, entry int, baseline, h
 	if err != nil {
 		return fixReviewOutcome{}, fmt.Errorf("landingshed: %s: read the task head: %w", row, err)
 	}
-	facts := landingcore.FixReviewFacts{Dirty: dirty != "", HeadMoved: after != head, TimedOut: result.Chair.Outcome == shuttleengine.OutcomeTimeout}
-	end := landingcore.JudgeFixReview(facts)
-	var report FixReviewReport
-	var parseErr error
-	if end == landingcore.ReviewReadReport {
-		report, parseErr = ParseFixReviewReport(reportPath)
-		facts.ReportRead, facts.ParseFailed = true, parseErr != nil
-		facts.Approved = parseErr == nil && report.Verdict == FixReviewApproved
-		end = landingcore.JudgeFixReview(facts)
-	}
-	switch end {
-	case landingcore.ReviewChanged:
-		outcome.end = fixReviewEndChanged
+	switch {
+	case dirty != "":
 		// The halt names its own way forward: a commit would move the head past the range the review judged.
-		outcome.cause = strings.TrimSuffix(dirty, dirtyWayForward)
-		if !facts.Dirty {
-			outcome.cause = fmt.Sprintf("the task head moved from %s to %s", head, after)
-		}
-	case landingcore.ReviewNoVerdict:
-		outcome.end = fixReviewEndNoVerdict
-		if facts.TimedOut {
-			outcome.cause = "the session ran past " + keyName(fixerTimeoutMinKey)
-		} else {
-			outcome.cause = singleLine(parseErr.Error())
-		}
-	case landingcore.ReviewApproved:
+		outcome.end, outcome.cause = fixReviewEndChanged, strings.TrimSuffix(dirty, dirtyWayForward)
+		return outcome, nil
+	case after != head:
+		outcome.end, outcome.cause = fixReviewEndChanged, fmt.Sprintf("the task head moved from %s to %s", head, after)
+		return outcome, nil
+	case result.Chair.Outcome == shuttleengine.OutcomeTimeout:
+		outcome.end, outcome.cause = fixReviewEndNoVerdict, "the session ran past "+keyName(fixerTimeoutMinKey)
+		return outcome, nil
+	}
+	report, err := ParseFixReviewReport(reportPath)
+	switch {
+	case err != nil:
+		outcome.end, outcome.cause = fixReviewEndNoVerdict, singleLine(err.Error())
+	case report.Verdict == FixReviewApproved:
 		outcome.end = fixReviewEndApproved
 	default:
 		outcome.end, outcome.findings = fixReviewEndRejected, report.Findings

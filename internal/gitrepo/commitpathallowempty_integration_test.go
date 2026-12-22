@@ -1,6 +1,6 @@
 // commitpathallowempty_integration_test.go tests Repo.CommitPathAllowEmpty against a real git repository.
 // It uses these fixture helpers of gitrepo_test.go and commitempty_integration_test.go:
-// writeFile, requireCurrentSHA and treeSHA.
+// newRepo, writeFile, requireCurrentSHA and treeSHA.
 
 package gitrepo_test
 
@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
-	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -30,7 +29,7 @@ func TestCommitPathAllowEmpty(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			dir, repo := gitrepo.NewRigEmptyRepo(t)
+			dir, repo := newRepo(t)
 			gitkit.CommitFile(t, dir, "target.txt", "initial", "init")
 			parent := requireCurrentSHA(t, repo)
 
@@ -77,7 +76,7 @@ func TestCommitPathAllowEmpty(t *testing.T) {
 	t.Run("PathMatchingNothingIsRefused", func(t *testing.T) {
 		t.Parallel()
 
-		dir, repo := gitrepo.NewRigEmptyRepo(t)
+		dir, repo := newRepo(t)
 		gitkit.CommitFile(t, dir, "target.txt", "initial", "init")
 		parent := requireCurrentSHA(t, repo)
 

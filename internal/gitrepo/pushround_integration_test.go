@@ -95,7 +95,7 @@ func TestPushRound_SendsTheQueuedBranchesOfARepositoryInOnePush(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			container, bareRemote, clonePath, _ := gitrepo.NewPushedMainClone(t)
+			container, bareRemote, clonePath, _ := newPushedMainClone(t)
 			tips := make([]string, len(tt.branches))
 			for i, branch := range tt.branches {
 				tips[i] = commitOnUncheckedBranch(t, clonePath, branch)

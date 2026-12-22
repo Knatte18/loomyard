@@ -10,14 +10,17 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 
-	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
+
+// ignoreFileName is git's per-directory ignore file.
+const ignoreFileName = ".gitignore"
 
 // RemoveIgnoredLeftovers removes the leftover files of the directories a merge emptied in l's worktree.
 // It removes only an untracked file that the per-directory ignore files of the commit base ignore.
@@ -71,7 +74,30 @@ func emptiedDirs(repo *gitrepo.Repo, worktree, base string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: list the tracked files of %s: %w", worktree, err)
 	}
-	return fabriccore.EmptiedDirs(deleted, tracked), nil
+	holdsTracked := map[string]bool{}
+	for _, file := range tracked {
+		for dir := path.Dir(file); dir != "."; dir = path.Dir(dir) {
+			holdsTracked[dir] = true
+		}
+	}
+
+	var emptied []string
+	for _, file := range deleted {
+		dir := path.Dir(file)
+		if dir == "." {
+			continue
+		}
+		prefix := ""
+		for _, segment := range strings.Split(dir, "/") {
+			prefix = path.Join(prefix, segment)
+			if !holdsTracked[prefix] {
+				emptied = append(emptied, prefix)
+				break
+			}
+		}
+	}
+	slices.Sort(emptied)
+	return slices.Compact(emptied), nil
 }
 
 // leftoverFiles returns the regular files under each of dirs, as slash-separated worktree-relative paths.
@@ -200,7 +226,15 @@ func writeIgnoreFilesAt(repo *os.Root, source *gitrepo.Repo, base string, dirs [
 	}
 	for _, entry := range listed {
 		file := entry.Path
-		if !fabriccore.LeftoverIgnoreFile(file, entry.Mode, dirs) {
+		// A symlinked ignore file has mode 120000, and git reads no rule through it.
+		if !strings.HasPrefix(entry.Mode, "100") || path.Base(file) != ignoreFileName {
+			continue
+		}
+		holder := path.Dir(file)
+		onChain := holder == "." || slices.ContainsFunc(dirs, func(dir string) bool {
+			return holder == dir || strings.HasPrefix(dir, holder+"/") || strings.HasPrefix(holder, dir+"/")
+		})
+		if !onChain {
 			continue
 		}
 		content, err := source.Blob(entry.Object)

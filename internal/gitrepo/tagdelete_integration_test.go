@@ -25,7 +25,7 @@ func TestDeleteRemoteTagsLeased(t *testing.T) {
 	t.Run("each tag in one call is answered its own outcome", func(t *testing.T) {
 		t.Parallel()
 
-		container, bareRemote, clonePath, repo := gitrepo.NewPushedMainClone(t)
+		container, bareRemote, clonePath, repo := newPushedMainClone(t)
 		first := gitkit.RevParse(t, clonePath, "HEAD")
 		second := gitkit.CommitFile(t, clonePath, "second.txt", "second", "second commit")
 		gitkit.Git(t, clonePath, "push", "origin", first+":"+namespace.Tag("a"), first+":"+namespace.Tag("b"))
@@ -57,7 +57,7 @@ func TestDeleteRemoteTagsLeased(t *testing.T) {
 	t.Run("a call past the per-push cap deletes every tag in several pushes", func(t *testing.T) {
 		t.Parallel()
 
-		container, bareRemote, clonePath, repo := gitrepo.NewPushedMainClone(t)
+		container, bareRemote, clonePath, repo := newPushedMainClone(t)
 		tip := gitkit.RevParse(t, clonePath, "HEAD")
 		pushArgs := []string{"push", "origin"}
 		var tags []gitrepo.TagLease

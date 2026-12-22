@@ -19,7 +19,7 @@ Rule: A one-repository hub keeps a two-repository hub's local geometry, with bot
   `--no-tags` keeps a code tag out of the store, while the tag refspec still brings the namespaced tags.
 - A namespaced records branch keeps `branch.<b>.merge` at its `refs/lym/heads/<b>`, so git's own `@{u}` reads it.
   `gitrepo` reads repository config through one tolerant decode, because go-git refuses a merge setting outside `refs/heads/`.
-  `TestUpstreamSHA` and the `TheSettingsAndNamespacePickWhereAPushLands` step of `TestPushAndFetchFlow` hold the refspec-following upstream reads.
+  `TestUpstreamSHA` and `TestRemoteFetchRefspecs` hold the refspec-following upstream reads.
 
 ## The layout is the refspec, read only by fabric
 

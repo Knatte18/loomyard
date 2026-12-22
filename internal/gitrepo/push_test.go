@@ -1,10 +1,12 @@
-// push_test.go covers Push and PushRebaseFree against real git repositories, and HasUnpulled.
+// push_test.go covers Push, PushRebaseFree and PushCoalesced against real git repositories.
 // A bare remote with several clones exercises rebase-retry recovery across clones.
-// It also holds the child-process bodies that push or hold the push lock from a re-executed test binary.
+// The single-pusher lock cannot be exercised across clones, since two clones have two distinct lock files.
+// A single clone with concurrent goroutines and processes exercises the lock-blocking and coalescing of PushCoalesced.
 
 package gitrepo_test
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,21 +16,53 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// The builders of a bare remote and of the repositories that push to it.
-var (
-	newBareRemote     = gitrepo.NewBareRemote
-	newRepoWithRemote = gitrepo.NewRepoWithRemote
-	cloneFromBare     = gitrepo.CloneFromBare
-)
+// newBareRemote creates a bare git repository at <dir>/remote.git.
+func newBareRemote(t *testing.T, dir string) string {
+	t.Helper()
+
+	bare := filepath.Join(dir, "remote.git")
+	if err := os.Mkdir(bare, 0o755); err != nil {
+		t.Fatalf("mkdir bare remote: %v", err)
+	}
+	gitkit.MustRun(t, bare, "git", "init", "--bare", "-b", "main")
+	return bare
+}
+
+// newRepoWithRemote creates a fresh git repository on main with bareRemote configured as "origin".
+// The repository has no upstream tracking configured.
+func newRepoWithRemote(t *testing.T, dir, name, bareRemote string) (path string, repo *gitrepo.Repo) {
+	t.Helper()
+
+	path = filepath.Join(dir, name)
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", name, err)
+	}
+	gitkit.MustRun(t, path, "git", "init", "-b", "main")
+	gitkit.MustRun(t, path, "git", "remote", "add", "origin", bareRemote)
+	return path, gitrepo.New(path)
+}
+
+// cloneFromBare clones bareRemote into dir/name on branch main.
+// The bare remote must already have history on main to check out.
+// The clone starts with its upstream tracking for main already set.
+func cloneFromBare(t *testing.T, dir, name, bareRemote string) (path string, repo *gitrepo.Repo) {
+	t.Helper()
+
+	path = filepath.Join(dir, name)
+	gitkit.MustRun(t, dir, "git", "clone", "-b", "main", bareRemote, path)
+	return path, gitrepo.New(path)
+}
 
 // upstreamRef returns the upstream ref name of the checkout, such as "origin/main", or "" if none is configured.
 // Tests use it to check that a first push establishes tracking.
@@ -470,7 +504,7 @@ func TestPush_NoRemoteConfigured_SurfacesGitError(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	dir, repo := gitrepo.NewRigEmptyRepo(t)
+	dir, repo := newRepo(t)
 	writeFile(t, dir, "a.txt", "content")
 	commitAll(t, dir, "init")
 
@@ -539,6 +573,197 @@ func lockHolderChild(dir string) int {
 		time.Sleep(time.Hour)
 		runtime.KeepAlive(held)
 	}
+}
+
+// TestPushCoalesced drives PushCoalesced's push lock with goroutines, separate OS processes and a crashed lock holder.
+// Several commits land locally before any push runs.
+// Concurrent PushCoalesced calls must coalesce them rather than each pushing its own subset.
+// The second call to get the lock finds nothing unpushed and returns immediately.
+// The cross-process step proves the lock holds across real OS processes, not just goroutines sharing one process.
+// Several re-exec'd child processes call PushCoalesced against the same clone concurrently,
+// and every commit must land on the bare remote with all children succeeding.
+// Synchronization is the lock itself, with no timing assumptions.
+// The crash step proves the push lock does not wedge the repo when its holder dies without releasing.
+// A child process acquires the push lock; a failed `lock.TryAcquireWriteLock` then confirms it is held cross-process.
+// The test then SIGKILLs that child mid-hold.
+// A fresh PushCoalesced must complete and push the pending commit, because the OS releases a flock on process death.
+// The steps run serially in that order, sharing the clone and the remote.
+// Each commits locally and leaves everything pushed for the next.
+// The top-level test calls t.Parallel; no step does, because the steps share the fixture.
+func TestPushCoalesced(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	container := t.TempDir()
+	bareRemote := newBareRemote(t, container)
+
+	repoPath, repo := newRepoWithRemote(t, container, "clone", bareRemote)
+	writeFile(t, repoPath, "a.txt", "initial")
+	commitAll(t, repoPath, "init")
+	if err := repo.Push(gitrepo.RefNamespace{}); err != nil {
+		t.Fatalf("Push() (establish upstream) error = %v; want nil", err)
+	}
+
+	commitFiles := func(prefix string) {
+		for i := 0; i < 3; i++ {
+			writeFile(t, repoPath, fmt.Sprintf("%s%d.txt", prefix, i), "content")
+			commitAll(t, repoPath, fmt.Sprintf("%s commit %d", prefix, i))
+		}
+	}
+
+	if !t.Run("goroutines serialize on the lock", func(t *testing.T) {
+		commitFiles("goroutine")
+		localHead := requireCurrentSHA(t, repo)
+
+		var wg sync.WaitGroup
+		errs := make([]error, 2)
+		for i := range errs {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				errs[i] = repo.PushCoalesced(gitrepo.RefNamespace{})
+			}(i)
+		}
+		wg.Wait()
+
+		for i, err := range errs {
+			if err != nil {
+				t.Errorf("PushCoalesced() goroutine %d error = %v; want nil", i, err)
+			}
+		}
+
+		// Nothing should remain unpushed once both goroutines have returned.
+		stdout, stderr, code, err := runGit(t, repoPath, "rev-list", "--count", "@{u}..HEAD")
+		if err != nil {
+			t.Fatalf("git rev-list --count error = %v", err)
+		}
+		if code != 0 {
+			t.Fatalf("git rev-list --count exited %d: %s", code, stderr)
+		}
+		if got := strings.TrimSpace(stdout); got != "0" {
+			t.Errorf("rev-list --count @{u}..HEAD = %q; want \"0\" after both PushCoalesced calls complete", got)
+		}
+
+		// The bare remote must have received every commit.
+		// Its main lands exactly at the local HEAD captured before the concurrent pushes ran.
+		if got := remoteBranchSHA(t, bareRemote, "main"); got != localHead {
+			t.Errorf("bare remote main = %q; want it to match local HEAD %q", got, localHead)
+		}
+	}) {
+		return
+	}
+
+	if !t.Run("separate processes serialize on the lock", func(t *testing.T) {
+		commitFiles("process")
+		localHead := requireCurrentSHA(t, repo)
+
+		testBin, err := os.Executable()
+		if err != nil {
+			t.Fatalf("os.Executable() error = %v", err)
+		}
+
+		const procs = 4
+		var wg sync.WaitGroup
+		outputs := make([]string, procs)
+		errs := make([]error, procs)
+		for i := 0; i < procs; i++ {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				cmd := execkit.Command(testBin, "-test.run=^$")
+				cmd.Env = append(os.Environ(), pushChildEnv+"="+repoPath)
+				out, err := cmd.CombinedOutput()
+				outputs[i], errs[i] = string(out), err
+			}(i)
+		}
+		wg.Wait()
+
+		for i := 0; i < procs; i++ {
+			if errs[i] != nil {
+				t.Errorf("child process %d failed: %v\noutput:\n%s", i, errs[i], outputs[i])
+			}
+		}
+		if got := remoteBranchSHA(t, bareRemote, "main"); got != localHead {
+			t.Errorf("bare remote main = %q; want local HEAD %q after all child processes pushed", got, localHead)
+		}
+	}) {
+		return
+	}
+
+	t.Run("a crashed lock holder does not wedge the repo", func(t *testing.T) {
+		writeFile(t, repoPath, "b.txt", "unpushed")
+		commitAll(t, repoPath, "unpushed commit")
+
+		testBin, err := os.Executable()
+		if err != nil {
+			t.Fatalf("os.Executable() error = %v", err)
+		}
+		cmd := execkit.Command(testBin, "-test.run=^$")
+		cmd.Env = append(os.Environ(), lockHolderChildEnv+"="+repoPath)
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatalf("StdoutPipe() error = %v", err)
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatalf("starting lock-holder child: %v", err)
+		}
+		t.Cleanup(func() {
+			cmd.Process.Kill()
+			cmd.Wait()
+		})
+
+		// Wait on the child's explicit marker before trusting that the lock is held.
+		// The marker is a state transition, not a timing guess.
+		markerSeen := make(chan struct{})
+		go func() {
+			scanner := bufio.NewScanner(stdout)
+			for scanner.Scan() {
+				if strings.Contains(scanner.Text(), "LOCK-HELD") {
+					close(markerSeen)
+					return
+				}
+			}
+		}()
+		select {
+		case <-markerSeen:
+		case <-time.After(30 * time.Second):
+			t.Fatal("lock-holder child never reported LOCK-HELD")
+		}
+
+		// The lock must be held by the other process before the kill, or the recovery below would prove nothing.
+		pushLockPath, err := repo.PushLockPath()
+		if err != nil {
+			t.Fatalf("PushLockPath() error = %v", err)
+		}
+		if _, ok, err := lock.TryAcquireWriteLock(pushLockPath); err != nil {
+			t.Fatalf("TryAcquireWriteLock() error = %v", err)
+		} else if ok {
+			t.Fatal("TryAcquireWriteLock() ok = true while the child holds the lock; want contention")
+		}
+
+		if err := cmd.Process.Kill(); err != nil { // SIGKILL — no graceful release
+			t.Fatalf("killing lock-holder child: %v", err)
+		}
+		cmd.Wait()
+
+		// A fresh PushCoalesced must neither wedge nor fail:
+		// the OS released the dead holder's flock, and the pending commit gets pushed.
+		done := make(chan error, 1)
+		go func() { done <- repo.PushCoalesced(gitrepo.RefNamespace{}) }()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("PushCoalesced() after lock-holder crash error = %v; want nil", err)
+			}
+		case <-time.After(30 * time.Second):
+			t.Fatal("PushCoalesced() wedged after lock-holder crash; want the dead process's lock released")
+		}
+
+		localHead := requireCurrentSHA(t, repo)
+		if got := remoteBranchSHA(t, bareRemote, "main"); got != localHead {
+			t.Errorf("bare remote main = %q; want local HEAD %q after crash recovery", got, localHead)
+		}
+	})
 }
 
 // TestHasUnpulled drives HasUnpulled through a bare remote and a clone of it.

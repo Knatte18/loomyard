@@ -18,7 +18,7 @@ import (
 // The batten row names the follow-up wording and ReadRun read.
 // They are held here, not imported: batten's recipe package reaches a package whose tests import this one.
 // Importing it would make an import cycle in those tests.
-// TestReadRun_RowNamesMatchTheBattenRecipe pins runShedRow against the recipe package's value.
+// TestReadRun pins runShedRow against the recipe package's value.
 // It pins the rows ReadRun counts as started against the recipe too.
 const (
 	runShedRow          = "Run-Shed"

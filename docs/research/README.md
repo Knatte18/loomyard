@@ -623,7 +623,7 @@ and leaves the rest of the report as it was.
 ## testing — test practice
 
 - [no-fake-other-modules](no-fake-other-modules.md) — the rule against faking another module in tests, and every stand-in found, with a verdict for each.
-  Outcome: the rule became a PATTERN (`6cd2546f7`) and the sweep began with tmux and GitHub stand-ins (`c17e0a5f8`, `9cf62a05e`); the GitHub issue reads gained a test against real GitHub beside their hand-written servers; the landing, teardown and fabric CLI packages gained flows over real hubs, and the stand-ins their narrow tests build on remain; the webster engine's git and code-index fakes went, bar the standing fakes; the webster CLI's failing-git fake and hand-built hub and state fixtures went, bar the standing fakes; kits such as `shedfake` and `shuttlefake` are still open;
+  Outcome: the rule became a PATTERN (`6cd2546f7`) and the sweep began with tmux and GitHub stand-ins (`c17e0a5f8`, `9cf62a05e`); the GitHub issue reads gained a test against real GitHub beside their hand-written servers; the webster engine's git and code-index fakes went, bar the standing fakes; the webster CLI's failing-git fake and hand-built hub and state fixtures went, bar the standing fakes; kits such as `shedfake` and `shuttlefake` are still open;
   the test cut of `internal/dobbyengine`, `internal/battencli` and `internal/battenshed`
   removed the fakes its deleted tests used,
   while their kept `tier0` flows still use standing fakes, so the sweep of these packages is not finished.

@@ -15,7 +15,7 @@ import (
 func TestMergeTreeStages(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	dir, repo := gitrepo.NewRigEmptyRepo(t)
+	dir, repo := newRepo(t)
 	writeFile(t, dir, "f", "one\n")
 	commitAll(t, dir, "one")
 	base := requireCurrentSHA(t, repo)

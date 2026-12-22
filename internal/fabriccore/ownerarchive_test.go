@@ -54,57 +54,6 @@ func TestOwnerArchiveRules(t *testing.T) {
 		}
 	})
 
-	t.Run("ATagIsCreatedUnlessItStands", func(t *testing.T) {
-		t.Parallel()
-
-		tests := []struct {
-			name    string
-			facts   fabriccore.ArchiveTagFacts
-			want    fabriccore.ArchiveTagAction
-			refusal string
-		}{
-			{"Absent", fabriccore.ArchiveTagFacts{Tag: "t", Tip: "tip", Side: "code"}, fabriccore.ArchiveTagCreate, ""},
-			{"AtTheTip", fabriccore.ArchiveTagFacts{Tag: "t", Tip: "tip", Side: "code", Found: true, Existing: "tip"},
-				fabriccore.ArchiveTagKeep, ""},
-			{"Elsewhere", fabriccore.ArchiveTagFacts{Tag: "t", Tip: "tip", Side: "code", Found: true, Existing: "other"},
-				fabriccore.ArchiveTagRefuse, `archive tag "t" already exists at other, not the code tip tip`},
-		}
-		for _, tt := range tests {
-			if got, refusal := fabriccore.ArchiveTagChoice(tt.facts); got != tt.want || refusal != tt.refusal {
-				t.Errorf("ArchiveTagChoice(%s) = %d, %q; want %d, %q", tt.name, got, refusal, tt.want, tt.refusal)
-			}
-		}
-	})
-
-	t.Run("TheTagNamespaceFollowsTheStores", func(t *testing.T) {
-		t.Parallel()
-
-		yes, no := true, false
-		tests := []struct {
-			name  string
-			facts fabriccore.ArchiveTagNamespaceFacts
-			want  fabriccore.ArchiveTagNamespaceSource
-		}{
-			{"StoreNamespaced", fabriccore.ArchiveTagNamespaceFacts{StoreNamespaced: true}, fabriccore.ArchiveNamespaceStore},
-			{"RepositoryUnread", fabriccore.ArchiveTagNamespaceFacts{}, fabriccore.ArchiveNamespaceReadRepository},
-			{"NoRepository", fabriccore.ArchiveTagNamespaceFacts{HasRepository: &no}, fabriccore.ArchiveNamespaceIdentity},
-			{"CommonDirUnread", fabriccore.ArchiveTagNamespaceFacts{HasRepository: &yes}, fabriccore.ArchiveNamespaceReadCommonDir},
-			{"BareCommonDir", fabriccore.ArchiveTagNamespaceFacts{HasRepository: &yes, CommonDirName: "repo.git"},
-				fabriccore.ArchiveNamespaceIdentity},
-			{"RecordsUnread", fabriccore.ArchiveTagNamespaceFacts{HasRepository: &yes, CommonDirName: ".git"},
-				fabriccore.ArchiveNamespaceReadRecords},
-			{"PlainRecords", fabriccore.ArchiveTagNamespaceFacts{HasRepository: &yes, CommonDirName: ".git", RecordsNamespaced: &no},
-				fabriccore.ArchiveNamespaceIdentity},
-			{"NamespacedRecords", fabriccore.ArchiveTagNamespaceFacts{HasRepository: &yes, CommonDirName: ".git", RecordsNamespaced: &yes},
-				fabriccore.ArchiveNamespaceCodeTags},
-		}
-		for _, tt := range tests {
-			if got := fabriccore.ArchiveTagNamespace(tt.facts); got != tt.want {
-				t.Errorf("ArchiveTagNamespace(%s) = %d; want %d", tt.name, got, tt.want)
-			}
-		}
-	})
-
 	t.Run("ATagIsListedUnlessTheBranchOnOriginContainsIt", func(t *testing.T) {
 		t.Parallel()
 

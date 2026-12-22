@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-
-	"github.com/Knatte18/loomyard/internal/landingcore"
 )
 
 // ErrNoFixReviewHalt reports a Finalize entry that is not halted at its fix review round cap.
@@ -34,11 +32,10 @@ func AcceptFixReview(recordsDir string, entry int, descriptionPath string, taskH
 	if err != nil {
 		return err
 	}
-	facts := landingcore.AcceptFacts{ReviewCapped: rec.Halt == fixerHaltReviewCapped, Accepted: rec.AcceptedHead != "", NotHalted: ErrNoFixReviewHalt.Error()}
-	switch landingcore.FixReviewAcceptance(facts).Step {
-	case landingcore.AcceptRefused:
+	if rec.Halt != fixerHaltReviewCapped {
 		return ErrNoFixReviewHalt
-	case landingcore.AcceptNothing:
+	}
+	if rec.AcceptedHead != "" {
 		return nil
 	}
 	head, err := taskHead()
@@ -49,9 +46,7 @@ func AcceptFixReview(recordsDir string, entry int, descriptionPath string, taskH
 	if err != nil {
 		return fmt.Errorf("landingshed: read the change description %s: %w", descriptionPath, err)
 	}
-	facts.DescriptionRead = true
-	facts.SectionPresent = strings.Contains(string(description), "\n"+fixAcceptHeading+"\n")
-	if landingcore.FixReviewAcceptance(facts).Step == landingcore.AcceptAppend {
+	if !strings.Contains(string(description), "\n"+fixAcceptHeading+"\n") {
 		appended := strings.TrimRight(string(description), "\n") + "\n\n" + fixAcceptSection(rec)
 		if err := writeBytesAtomic(descriptionPath, "change description", []byte(appended)); err != nil {
 			return err

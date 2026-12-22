@@ -15,7 +15,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
-	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -34,7 +33,7 @@ func TestWorktreeTarAndExcludePatterns(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	dir, repo := gitrepo.NewRigEmptyRepo(t)
+	dir, repo := newRepo(t)
 	writeFile(t, dir, ".gitignore", "ignored.txt\n")
 	writeFile(t, dir, "edited.txt", "committed\n")
 	writeFile(t, dir, "deleted.txt", "committed\n")
@@ -125,7 +124,7 @@ func TestWorktreeTarAndExcludePatterns(t *testing.T) {
 		t.Errorf("ExcludePatterns() = (%q, %q); want ([info.log], [global.log])", info, global)
 	}
 
-	unsetDir, unset := gitrepo.NewRigEmptyRepo(t)
+	unsetDir, unset := newRepo(t)
 	writeExcludes(t, unsetDir)
 	info, global, err = unset.ExcludePatterns()
 	if err != nil {
@@ -135,7 +134,7 @@ func TestWorktreeTarAndExcludePatterns(t *testing.T) {
 		t.Errorf("ExcludePatterns() with core.excludesFile unset = (%q, %q); want ([info.log], [])", info, global)
 	}
 
-	cleanDir, clean := gitrepo.NewRigEmptyRepo(t)
+	cleanDir, clean := newRepo(t)
 	writeFile(t, cleanDir, "base.txt", "committed\n")
 	commitAll(t, cleanDir, "base")
 	gitkit.Git(t, cleanDir, "config", "core.excludesFile", filepath.Join(outside, "excludes"))

@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/landingcore"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -235,18 +234,12 @@ func (f fixerRun) run(ctx context.Context, mode FixerMode, rec FixerAttempts, ca
 
 	outcome := session.outcome
 	outcome.session = sessionRef(result.Chair)
-	ended := landingcore.FixerTurnFacts{
-		Stage:    landingcore.SessionEnded,
-		Halted:   session.end != "",
-		Passed:   session.decided != nil && session.decided.Passed,
-		TimedOut: result.Chair.Outcome == shuttleengine.OutcomeTimeout,
-	}
-	switch landingcore.FixerTurn(ended).Step {
-	case landingcore.SessionHalted:
+	switch {
+	case session.end != "":
 		outcome.end = session.end
-	case landingcore.SessionFixed:
+	case session.decided != nil && session.decided.Passed:
 		outcome.end = fixerEndFixed
-	case landingcore.SessionTimedOut:
+	case result.Chair.Outcome == shuttleengine.OutcomeTimeout:
 		outcome.end = fixerEndTimeout
 	default:
 		outcome.end = fixerEndNoReport
@@ -256,26 +249,24 @@ func (f fixerRun) run(ctx context.Context, mode FixerMode, rec FixerAttempts, ca
 	if err != nil {
 		return fixerOutcome{}, session.rec, fmt.Errorf("landingshed: %s: read the task branch's remote tip: %w", f.row, err)
 	}
-	remoteRef := "origin/" + f.deps.TaskBranch
-	var taskHead string
-	remote := landingcore.FixerTurnFacts{Stage: landingcore.SessionRemoteRead, Moved: remoteAfter != remoteBefore, Deleted: remoteAfter == ""}
-	step := landingcore.FixerTurn(remote).Step
-	if step == landingcore.SessionReadHeld {
-		if taskHead, err = f.deps.TaskHead(); err != nil {
-			return fixerOutcome{}, session.rec, fmt.Errorf("landingshed: %s: read the task head: %w", f.row, err)
+	if remoteAfter != remoteBefore {
+		remoteRef := "origin/" + f.deps.TaskBranch
+		var taskHead string
+		held := false
+		if remoteAfter != "" {
+			if taskHead, err = f.deps.TaskHead(); err != nil {
+				return fixerOutcome{}, session.rec, fmt.Errorf("landingshed: %s: read the task head: %w", f.row, err)
+			}
+			if held, err = f.deps.IsAncestor(remoteAfter, taskHead); err != nil {
+				return fixerOutcome{}, session.rec, fmt.Errorf("landingshed: %s: test whether the task head holds %s at %s: %w", f.row, remoteRef, remoteAfter, err)
+			}
 		}
-		held, err := f.deps.IsAncestor(remoteAfter, taskHead)
-		if err != nil {
-			return fixerOutcome{}, session.rec, fmt.Errorf("landingshed: %s: test whether the task head holds %s at %s: %w", f.row, remoteRef, remoteAfter, err)
+		if held {
+			logger.Info("landingshed: the task branch's remote ref moved during the fixer session to a commit the task head holds", "row", f.row, "ref", remoteRef, "tip", remoteAfter, "taskHead", taskHead)
+		} else {
+			outcome.end = fixerEndPushed
+			outcome.remoteRef, outcome.remoteTip, outcome.taskHead = remoteRef, remoteAfter, taskHead
 		}
-		step = landingcore.FixerTurn(landingcore.FixerTurnFacts{Stage: landingcore.SessionHeldRead, HeadHolds: held}).Step
-	}
-	switch step {
-	case landingcore.SessionRemoteHeld:
-		logger.Info("landingshed: the task branch's remote ref moved during the fixer session to a commit the task head holds", "row", f.row, "ref", remoteRef, "tip", remoteAfter, "taskHead", taskHead)
-	case landingcore.SessionPushed:
-		outcome.end = fixerEndPushed
-		outcome.remoteRef, outcome.remoteTip, outcome.taskHead = remoteRef, remoteAfter, taskHead
 	}
 	logger.Info("landingshed: fixer run ended", "row", f.row, "mode", string(mode), "end", string(outcome.end), "spent", session.rec.Spent, "cap", cap)
 	return outcome, session.rec, nil
@@ -443,38 +434,29 @@ func (s *fixerSession) judge() (shuttleengine.GateResult, error) {
 	}
 	s.lastReport = keepLandingReport(s.run.deps, s.run.row, s.rec.Entry, shedrun.LandingReportFixer, s.outcome.reportPath, s.lastReport)
 	gate := s.run.gate
-	turn := landingcore.FixerTurnFacts{
-		Stage:      landingcore.TurnEnded,
-		Cap:        s.cap,
-		OverTime:   gate.now().Sub(s.turnStart) > s.turnLimit,
-		TimeoutKey: keyName(fixerTimeoutMinKey),
-	}
-	if answer := landingcore.FixerTurn(turn); answer.Step == landingcore.TurnHaltTimeout {
-		return s.halt(fixerEndTimeout, answer.Findings)
+	if gate.now().Sub(s.turnStart) > s.turnLimit {
+		return s.halt(fixerEndTimeout, "the fixer's turn ran past "+keyName(fixerTimeoutMinKey))
 	}
 	const point = "after the fixer's turn"
 	dirty, err := gate.dirtyPaths(s.run.row, point)
 	if err != nil {
 		return shuttleengine.GateResult{}, err
 	}
-	turn.Stage, turn.Dirty, turn.Spent = landingcore.TurnTreeRead, len(dirty) > 0, s.rec.Spent
-	switch landingcore.FixerTurn(turn).Step {
-	case landingcore.TurnHaltDirty:
-		s.outcome.dirty = dirty
-		return s.halt(fixerEndDirty, dirtyReason(point, dirty))
-	case landingcore.TurnRepromptDirty:
+	if len(dirty) > 0 {
+		if s.rec.Spent >= s.cap {
+			s.outcome.dirty = dirty
+			return s.halt(fixerEndDirty, dirtyReason(point, dirty))
+		}
 		if err := s.chargeTurn(); err != nil {
 			return shuttleengine.GateResult{}, err
 		}
 		return shuttleengine.GateResult{Findings: verifytree.UncommittedFindings(dirty)}, nil
 	}
-	report, parseErr := ParseFixerReport(s.outcome.reportPath)
-	turn.Stage, turn.NoReport = landingcore.TurnReportRead, parseErr != nil
-	turn.Escalate = parseErr == nil && report.Verdict == FixerEscalate
-	switch landingcore.FixerTurn(turn).Step {
-	case landingcore.TurnHaltNoReport:
-		return s.halt(fixerEndNoReport, parseErr.Error())
-	case landingcore.TurnHaltEscalate:
+	report, err := ParseFixerReport(s.outcome.reportPath)
+	if err != nil {
+		return s.halt(fixerEndNoReport, err.Error())
+	}
+	if report.Verdict == FixerEscalate {
 		s.rec.Spent--
 		if err := WriteFixerAttempts(s.attemptsPath, s.rec); err != nil {
 			return shuttleengine.GateResult{}, err
@@ -487,17 +469,16 @@ func (s *fixerSession) judge() (shuttleengine.GateResult, error) {
 	if err != nil {
 		return shuttleengine.GateResult{}, err
 	}
-	turn.Stage, turn.GateHalts, turn.GatePassed = landingcore.TurnGateRan, halting, reason == ""
-	turn.Spent = s.rec.Spent
-	switch landingcore.FixerTurn(turn).Step {
-	case landingcore.TurnHaltGate:
+	if halting {
 		s.outcome.gateHalt, s.outcome.gateHaltKind = reason, gateHaltKind(result)
 		return s.halt(fixerEndGateHalt, reason)
-	case landingcore.TurnPass:
+	}
+	if reason == "" {
 		passed := shuttleengine.GateResult{Passed: true}
 		s.decided = &passed
 		return passed, nil
-	case landingcore.TurnHaltSpent:
+	}
+	if s.rec.Spent >= s.cap {
 		s.outcome.spent = spentGateOf(result, reason)
 		return s.halt(fixerEndSpent, reason)
 	}

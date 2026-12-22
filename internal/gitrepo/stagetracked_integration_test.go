@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
-	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -27,7 +26,7 @@ func TestStageTrackedAndUntracked(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	dir, repo := gitrepo.NewRigEmptyRepo(t)
+	dir, repo := newRepo(t)
 	writeFile(t, dir, "modified.txt", "base\n")
 	writeFile(t, dir, "deleted.txt", "base\n")
 	commitAll(t, dir, "base")

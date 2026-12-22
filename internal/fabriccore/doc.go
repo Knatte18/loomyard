@@ -294,20 +294,6 @@
 // They say whether its parent branch is known and which commits only record state.
 // They also say which commits a merged pull request lacks.
 //
-// So are the rules of what proves a destructive action's target is the verb's.
-// One answers for a path and one for a branch, each refusing a target that no proof covers.
-//
-// So are the rules of which local commits are rescued before a branch moves, and of which config files changed.
-//
-// So are the rules of what a removal leaves behind, of when a pair is complete and of which code worktrees are skipped.
-//
-// So are the rules of an archive tag and its namespace.
-//
-// So are the rules of who may move a worktree's anchor and of what a failed move leaves to do.
-//
-// So are the rules of removing a pair by the verdict on its run's entry.
-// They give the verdict, the removal it asks for and the settling of a pair already gone.
-//
 // It imports only the standard library and internal/fabriclayout.
 // It runs no git, starts no process, touches no filesystem and takes no lock.
 // What reads a snapshot's facts and runs an action list lives in internal/fabricengine.

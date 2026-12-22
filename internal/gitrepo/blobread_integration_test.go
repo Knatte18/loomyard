@@ -1,5 +1,5 @@
 // blobread_integration_test.go covers the gitrepo history reads over one real git repository of three commits;
-// the repository is built under t.TempDir() with the writeFile and commitAll helpers of gitrepo_test.go.
+// the repository is built under t.TempDir() with the newRepo, writeFile and commitAll helpers of gitrepo_test.go.
 // The argument-validation guard of IsAncestor lives in the untagged ancestry_test.go;
 // a //go:build constraint applies per file, not per function.
 
@@ -44,7 +44,7 @@ func TestHistoryReads(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	dir, repo := gitrepo.NewRigEmptyRepo(t)
+	dir, repo := newRepo(t)
 	writeFile(t, dir, "a.txt", "version one")
 	commitAll(t, dir, "commit A")
 	shaA := requireCurrentSHA(t, repo)
@@ -223,7 +223,7 @@ func TestHistoryReads(t *testing.T) {
 		// It includes the symlink and submodule entries the file lists leave out.
 		// An absent directory is empty and a malformed revision is ErrInvalidSHA.
 		{"TreeEntriesUnderDirAtRevision lists every entry with its kind", func(t *testing.T) {
-			kindDir, kindRepo := gitrepo.NewRigEmptyRepo(t)
+			kindDir, kindRepo := newRepo(t)
 			if err := os.MkdirAll(filepath.Join(kindDir, "pkg", "sub"), 0o755); err != nil {
 				t.Fatalf("mkdir pkg/sub: %v", err)
 			}
@@ -285,7 +285,7 @@ func TestHistoryReads(t *testing.T) {
 		// HeadContains reports whether HEAD's history holds a commit;
 		// it returns ErrInvalidSHA for a malformed sha.
 		{"HeadContains answers whether HEAD's history holds a commit", func(t *testing.T) {
-			sideDir, sideRepo := gitrepo.NewRigEmptyRepo(t)
+			sideDir, sideRepo := newRepo(t)
 			writeFile(t, sideDir, "x.txt", "base")
 			commitAll(t, sideDir, "base")
 			gitkit.Git(t, sideDir, "checkout", "-b", "side")
@@ -294,7 +294,7 @@ func TestHistoryReads(t *testing.T) {
 			shaSide := requireCurrentSHA(t, sideRepo)
 			gitkit.Git(t, sideDir, "checkout", "main")
 
-			_, unbornRepo := gitrepo.NewRigEmptyRepo(t)
+			_, unbornRepo := newRepo(t)
 
 			const absentSHA = "0123456789abcdef0123456789abcdef01234567"
 			tests := []struct {
@@ -322,7 +322,7 @@ func TestHistoryReads(t *testing.T) {
 		// deleting the oldest old commit's object means only a walk that stops at the bound can answer.
 		// A second target under skewed descendants pins that the bound lets a walk through commits within the slack.
 		{"HeadContains stops walking at the committer-time bound", func(t *testing.T) {
-			boundDir, boundRepo := gitrepo.NewRigEmptyRepo(t)
+			boundDir, boundRepo := newRepo(t)
 			commitAllAt(t, boundDir, "old one", "2024-01-01T12:00:00Z")
 			oldestSHA := requireCurrentSHA(t, boundRepo)
 			commitAllAt(t, boundDir, "old two", "2024-01-02T12:00:00Z")
@@ -376,7 +376,7 @@ func TestHistoryReads(t *testing.T) {
 
 			// Windows stores no executable bit and needs a privilege for a symbolic link, so this part runs elsewhere.
 			if runtime.GOOS != "windows" {
-				modesDir, modesRepo := gitrepo.NewRigEmptyRepo(t)
+				modesDir, modesRepo := newRepo(t)
 				writeFile(t, modesDir, "run.sh", "#!/bin/sh\n")
 				if err := os.Chmod(filepath.Join(modesDir, "run.sh"), 0o755); err != nil {
 					t.Fatalf("chmod run.sh: %v", err)

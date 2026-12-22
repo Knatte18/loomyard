@@ -78,17 +78,14 @@ func (t *Teardown) EndForCancel(ctx context.Context, req CancelRequest) (CancelR
 		if err := t.endOwnedUnderWriteLocks(req.Slug, &res); err != nil {
 			return err
 		}
-		// A cancel always refuses a busy holder.
-		facts := ownedEndFacts{refuseWhenBusy: true, gone: gone}
-		if ownedEndAnswer(facts) != ownedEndReadDriverLock {
+		if gone {
 			return nil
 		}
 		held, err := t.driverLockHeld(req.Slug)
 		if err != nil {
 			return err
 		}
-		facts.lockRead, facts.lockHeld = true, held
-		if ownedEndAnswer(facts) == ownedEndRefuseDriverLock {
+		if held {
 			return t.driverLockBusyError(req.Slug, retry)
 		}
 		return nil
@@ -102,7 +99,7 @@ func (t *Teardown) EndForCancel(ctx context.Context, req CancelRequest) (CancelR
 		if err != nil {
 			return res, err
 		}
-		if nextCancelStep(cancelFacts{gone: gone, hookBusy: busy != ""}) == cancelEndAndHookAgain {
+		if busy != "" {
 			if err := endOwnedAndProbe(); err != nil {
 				return res, err
 			}
@@ -110,7 +107,7 @@ func (t *Teardown) EndForCancel(ctx context.Context, req CancelRequest) (CancelR
 			if err != nil {
 				return res, err
 			}
-			if nextCancelStep(cancelFacts{gone: gone, hookBusy: busy != "", retried: true}) == cancelRefuseBusy {
+			if busy != "" {
 				return res, fmt.Errorf("%w: %s is still held after the run's processes were ended: a batten of %s or \"lym batten cleanup\" may hold it; see the holder with \"lym tender status\" or \"ps\", or in Task Manager on Windows, and run \"lym batten cancel %s\" again once it is free",
 					ErrDriverBusy, busy, req.Slug, req.Slug)
 			}
@@ -122,7 +119,7 @@ func (t *Teardown) EndForCancel(ctx context.Context, req CancelRequest) (CancelR
 	}
 
 	var releaseLoopLock func(sessionEnded bool) error
-	if nextCancelStep(cancelFacts{gone: gone}) == cancelStopPairAndLoop {
+	if !gone {
 		res.StrandsStopped, err = t.stopStrands(req.Slug)
 		if err != nil {
 			return res, fmt.Errorf("stop the pair's strands: %w; for this cancel, run %s again", err, retry)
@@ -145,8 +142,7 @@ func (t *Teardown) EndForCancel(ctx context.Context, req CancelRequest) (CancelR
 		logger.Warn("pairteardown: a foreign session was left alone by the cancel's session end", "slug", req.Slug, "session", abandoned)
 	}
 	if releaseLoopLock != nil {
-		release := nextCancelStep(cancelFacts{sessionRan: true, sessionFailed: err != nil, keep: req.Keep})
-		err = errors.Join(err, releaseLoopLock(release == cancelReleaseLoopEnded))
+		err = errors.Join(err, releaseLoopLock(err == nil && !req.Keep))
 	}
 	if err != nil {
 		return res, err
@@ -177,13 +173,10 @@ func (t *Teardown) endOwnedUnderWriteLocks(slug string, res *CancelResult) error
 	res.Ended = append(res.Ended, ended...)
 
 	var survivors *runproc.SurvivorsError
-	facts := ownedEndFacts{refuseWhenBusy: true}
-	facts.survivors = errors.As(endErr, &survivors)
-	facts.endFailed = endErr != nil && !facts.survivors
-	switch ownedEndAnswer(facts) {
-	case ownedEndRefuseSurvivors:
+	switch {
+	case errors.As(endErr, &survivors):
 		return errors.Join(cancelSurvivorsError(slug, survivors.Survivors, t.goos), releaseErr)
-	case ownedEndFail:
+	case endErr != nil:
 		return errors.Join(fmt.Errorf("end the pair's registered processes: %w", endErr), releaseErr)
 	}
 	return releaseErr
@@ -205,8 +198,7 @@ func cancelSurvivorsError(slug string, survivors []runproc.Ended, goos string) e
 // A lock still held at the bound releases what was taken and refuses with an ErrDriverBusy that names the lock's path.
 func (t *Teardown) holdRecordsWriteLocks(slug string) (release func() error, err error) {
 	worktrees := []string{fabricengine.RecordsWorktree(t.prime)}
-	pair := fabricengine.RecordsWorktreePath(t.prime, slug)
-	if ownedEndAnswer(ownedEndFacts{takingRecordsLocks: true, pairRecordsExist: fileExists(pair)}) == ownedEndLockPrimeAndPair {
+	if pair := fabricengine.RecordsWorktreePath(t.prime, slug); fileExists(pair) {
 		worktrees = append(worktrees, pair)
 	}
 
@@ -223,7 +215,7 @@ func (t *Teardown) holdRecordsWriteLocks(slug string) (release func() error, err
 		if err != nil {
 			return nil, errors.Join(err, releaseAll())
 		}
-		if ownedEndAnswer(ownedEndFacts{recordsLockRefused: !held}) == ownedEndRefuseRecordsLock {
+		if !held {
 			return nil, errors.Join(writeLockBusyError(slug, fabriclayout.RecordsLockDirPath(worktree)), releaseAll())
 		}
 		releases = append(releases, releaseOne)

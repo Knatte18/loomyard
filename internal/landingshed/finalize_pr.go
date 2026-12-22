@@ -15,9 +15,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/githubclient"
-	"github.com/Knatte18/loomyard/internal/landingcore"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pullrequest"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 )
 
@@ -195,11 +195,14 @@ func (fz *Finalize) parentPushBlocks(ctx context.Context) *ending {
 	if err != nil {
 		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the push state of parent branch %q: %w", finalizeName, fz.deps.ParentBranch, err))
 	}
-	answer := landingcore.MergeRetry(landingcore.MergeRetryFacts{
-		Ask: landingcore.MergeAskParentPush, Refused: state.Refused, Owed: state.Owed, WayForward: state.WayForward, Branch: fz.deps.ParentBranch,
-		Producer: finalizeName, Prefix: LandingStopPrefix, RefusedKind: string(HaltParentPushRefused),
-	})
-	return stopEnding(ctx, finalizeName, answer.Stop)
+	switch {
+	case state.Refused:
+		return landingHalt(ctx, finalizeName, HaltParentPushRefused, fmt.Sprintf("%sthe push of parent branch %q is refused, so GitHub would merge into a base that lacks its landings; way forward: %s; then, once that cleared the refusal, run `lym loom resume` in the task worktree", LandingStopPrefix, fz.deps.ParentBranch, state.WayForward))
+	case state.Owed:
+		return fail(ctx, finalizeName, shedengine.MarkTransient(shedengine.TransientGitTransport,
+			fmt.Errorf("landingshed: %s: parent branch %q still owes the push of a landing, so GitHub would merge into a stale base; the landing's re-step goes on once origin holds it", finalizeName, fz.deps.ParentBranch)))
+	}
+	return nil
 }
 
 // githubFailure judges Finalize's failed GitHub call named by action; each halt opens with LandingStopPrefix.
@@ -287,36 +290,35 @@ func removePRRecord(pr PullRequestDeps, producer string) error {
 // A failed read is returned as the error, with false.
 func (fz *Finalize) needsGitHubOnDisk() (bool, error) {
 	pr := fz.deps.PullRequest
-	facts := landingcore.PRLandingFacts{
-		Last: landingcore.PRNeedStart, ModeWired: pr.Mode != nil, BeamWired: pr.BeamRecord != nil,
-		TrailMode: beamsetting.PullRequestTrail, ReviewMode: beamsetting.PullRequestReview,
+	if pr.Mode == nil {
+		return false, nil
 	}
-	next := landingcore.PRLanding(facts).Step
-	if next == landingcore.PRNeedReadRecord {
-		_, found, err := pullrequest.ReadRecord(pr.RecordPath, pr.RecordLockPath)
-		if err != nil {
-			return false, err
-		}
-		facts.Last, facts.Found = next, found
-		next = landingcore.PRLanding(facts).Step
+	_, found, err := pullrequest.ReadRecord(pr.RecordPath, pr.RecordLockPath)
+	if err != nil {
+		return false, err
 	}
-	if next == landingcore.PRNeedReadBeam {
+	if found {
+		return true, nil
+	}
+	beam := NotABeam
+	if pr.BeamRecord != nil {
 		_, recorded, err := pr.BeamRecord()
 		if err != nil {
 			return false, err
 		}
-		facts.Last, facts.Recorded = next, recorded
-		next = landingcore.PRLanding(facts).Step
-	}
-	if next == landingcore.PRNeedReadMode {
-		mode, err := pr.Mode()
-		if err != nil {
-			return false, err
+		if recorded {
+			return true, nil
 		}
-		facts.Last, facts.Mode = next, mode
-		next = landingcore.PRLanding(facts).Step
+		beam = BeamWithoutPullRequest
 	}
-	if next == landingcore.PRNeedResolve {
+	mode, err := pr.Mode()
+	if err != nil {
+		return false, err
+	}
+	switch mode {
+	case beamsetting.PullRequestTrail:
+		return true, nil
+	case beamsetting.PullRequestReview:
 		origin, err := pr.Origin()
 		if err != nil {
 			return false, err
@@ -325,27 +327,9 @@ func (fz *Finalize) needsGitHubOnDisk() (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		beam := NotABeam
-		if pr.BeamRecord != nil {
-			beam = BeamWithoutPullRequest
-		}
-		facts.Last, facts.Open = next, ResolvePullRequest(facts.Mode, beam, false, origin, hasCommits).Open
-		next = landingcore.PRLanding(facts).Step
+		return ResolvePullRequest(mode, beam, false, origin, hasCommits).Open, nil
 	}
-	return next == landingcore.PRNeedYes, nil
-}
-
-// settledLanding is the landing a settling answer describes.
-// api merges it, and rec is the recorded pull request it merges.
-func settledLanding(answer landingcore.PRLandingAnswer, api pullrequest.API, rec pullrequest.Record) prLanding {
-	landing := prLanding{merge: answer.Merge, open: answer.Opens, atOnce: answer.AtOnce, reopen: answer.Reopens, dropBeamRecord: answer.DropBeamRecord}
-	if answer.Merge {
-		landing.api = api
-		if !answer.Opens {
-			landing.record = rec
-		}
-	}
-	return landing
+	return false, nil
 }
 
 // pullRequestLanding decides, under the parent lock, how the landing relates to the run's pull request.
@@ -367,11 +351,7 @@ func settledLanding(answer landingcore.PRLandingAnswer, api pullrequest.API, rec
 // A non-nil ending ends the call at once.
 func (fz *Finalize) pullRequestLanding(ctx context.Context) (prLanding, *ending) {
 	pr := fz.deps.PullRequest
-	facts := landingcore.PRLandingFacts{
-		Last: landingcore.PRLandStart, ModeWired: pr.Mode != nil, BeamWired: pr.BeamRecord != nil,
-		Prefix: LandingStopPrefix, Slug: fz.deps.Slug,
-	}
-	if landingcore.PRLanding(facts).Step == landingcore.PRLandSettle {
+	if pr.Mode == nil {
 		return prLanding{}, nil
 	}
 	failed := func(what string, err error) (prLanding, *ending) {
@@ -407,8 +387,7 @@ func (fz *Finalize) pullRequestLanding(ctx context.Context) (prLanding, *ending)
 		}
 	}
 
-	facts.Last, facts.Found, facts.Recorded = landingcore.PRLandEntry, found, beam == BeamWithPullRequest
-	if landingcore.PRLanding(facts).Step == landingcore.PRLandReadStanding {
+	if beam == BeamWithoutPullRequest && found {
 		// In a beam with no pull request recorded, an open pull request in the run's record is merged as it stands;
 		// it was opened before a halt, or left by PR-Review, and the parent rule is not consulted for it.
 		// A closed or merged one is decided below as any other record is.
@@ -416,20 +395,18 @@ func (fz *Finalize) pullRequestLanding(ctx context.Context) (prLanding, *ending)
 		if err != nil {
 			return prLanding{}, fz.githubFailure(ctx, action, err)
 		}
-		facts.Last, facts.Status = landingcore.PRLandReadStanding, prStatusOf(status)
-		if answer := landingcore.PRLanding(facts); answer.Step == landingcore.PRLandSettle {
-			return settledLanding(answer, api, rec), nil
+		if status.State == pullrequest.StateOpen {
+			return prLanding{merge: true, atOnce: true, api: api, record: rec}, nil
 		}
 	}
 	decision, err := resolveWithParentRule(ctx, finalizeName, fz.deps, mode, beam, origin, hasCommits, found)
 	if err != nil {
 		return prLanding{}, fail(ctx, finalizeName, err)
 	}
-	facts.Last, facts.Halt = landingcore.PRLandResolve, decision.Halt != ""
-	switch landingcore.PRLanding(facts).Step {
-	case landingcore.PRLandHaltResolver:
+	if decision.Halt != "" {
 		return prLanding{}, landingHalt(ctx, finalizeName, HaltPullRequest, LandingStopPrefix+decision.Halt)
-	case landingcore.PRLandRecordedBeam:
+	}
+	if beam == BeamWithPullRequest {
 		return fz.recordedBeamLanding(ctx, mode, beamPullRequest, origin, hasCommits, decision, rec, found)
 	}
 	landing, end := fz.landingForDecision(ctx, decision, origin, rec, found)
@@ -447,46 +424,47 @@ func (fz *Finalize) pullRequestLanding(ctx context.Context) (prLanding, *ending)
 // A non-nil ending ends the call at once.
 func (fz *Finalize) landingForDecision(ctx context.Context, decision PullRequestDecision, origin Origin, rec pullrequest.Record, found bool) (prLanding, *ending) {
 	pr := fz.deps.PullRequest
-	facts := landingcore.PRLandingFacts{
-		Last: landingcore.PRLandDecision, Open: decision.Open, Found: found, MergeAtOnce: decision.MergeAtOnce, Why: decision.Reason,
-		ReviewEnded: rec.ReviewEnded, URL: rec.URL, Prefix: LandingStopPrefix, Slug: fz.deps.Slug,
-	}
-	answer := landingcore.PRLanding(facts)
-	switch answer.Step {
-	case landingcore.PRLandSettle:
-		return settledLanding(answer, nil, rec), nil
-	case landingcore.PRLandDropRecorded:
+	if !decision.Open {
+		if !found {
+			return prLanding{}, nil
+		}
 		return prLanding{}, fz.dropRecordedPullRequest(ctx, origin, rec, decision.Reason)
-	case landingcore.PRLandHalt:
-		return prLanding{}, landingHalt(ctx, finalizeName, HaltPullRequest, answer.Reason)
+	}
+	if !found && !decision.MergeAtOnce {
+		return prLanding{}, landingHalt(ctx, finalizeName, HaltPullRequest, LandingStopPrefix+fmt.Sprintf("this landing goes through a pull request (%s) but the run has no pull request recorded; way forward: lym loom goto PR-Review, which opens it", decision.Reason))
 	}
 
 	api, err := pr.API(origin.URL)
 	if err != nil {
 		return prLanding{}, fz.githubFailure(ctx, "open the GitHub client", err)
 	}
-	facts.Last = landingcore.PRLandOpenClient
-	answer = landingcore.PRLanding(facts)
-	if answer.Step == landingcore.PRLandReadStatus {
-		status, err := api.Status(ctx, rec.Number)
-		if err != nil {
-			return prLanding{}, fz.githubFailure(ctx, "read the pull request's status", err)
-		}
-		facts.Last, facts.Status = answer.Step, prStatusOf(status)
-		answer = landingcore.PRLanding(facts)
+	if !found {
+		return prLanding{merge: true, open: true, atOnce: true, api: api}, nil
 	}
-	switch answer.Step {
-	case landingcore.PRLandHalt:
-		return prLanding{}, landingHalt(ctx, finalizeName, HaltPullRequest, answer.Reason)
-	case landingcore.PRLandReopen:
+	status, err := api.Status(ctx, rec.Number)
+	if err != nil {
+		return prLanding{}, fz.githubFailure(ctx, "read the pull request's status", err)
+	}
+	switch status.State {
+	case pullrequest.StateOpen:
+		return prLanding{merge: true, atOnce: decision.MergeAtOnce, api: api, record: rec}, nil
+	case pullrequest.StateClosed:
+		if !rec.ReviewEnded && !decision.MergeAtOnce {
+			return prLanding{}, landingHalt(ctx, finalizeName, HaltPullRequest, LandingStopPrefix+fmt.Sprintf("the run's pull request %s was closed without a merge; way forward: reopen it on GitHub, then lym loom goto PR-Review, or lym batten cancel %s", rec.URL, fz.deps.Slug))
+		}
+		if decision.MergeAtOnce {
+			return prLanding{merge: true, atOnce: true, reopen: true, api: api, record: rec}, nil
+		}
 		if end := tentedHalt(ctx, fz.deps, finalizeName, LandingStopPrefix); end != nil {
 			return prLanding{}, end
 		}
 		if err := api.Reopen(ctx, rec.Number); err != nil {
 			return prLanding{}, fz.githubFailure(ctx, "reopen the pull request", err)
 		}
+		return prLanding{merge: true, api: api, record: rec}, nil
 	}
-	return settledLanding(answer, api, rec), nil
+	// A merged pull request has no GitHub merge left, yet the parent-side merge still follows the parent's mode.
+	return prLanding{atOnce: decision.MergeAtOnce}, nil
 }
 
 // recordedBeamLanding decides the landing of a beam whose landing record holds a pull request.
@@ -500,53 +478,44 @@ func (fz *Finalize) landingForDecision(ctx context.Context, decision PullRequest
 // A non-nil ending ends the call at once.
 func (fz *Finalize) recordedBeamLanding(ctx context.Context, mode string, recorded BeamPullRequest, origin Origin, hasCommits bool, decision PullRequestDecision, rec pullrequest.Record, found bool) (prLanding, *ending) {
 	pr := fz.deps.PullRequest
-	facts := landingcore.PRLandingFacts{
-		Last: landingcore.PRLandBeam, Open: decision.Open, URL: recorded.URL, Prefix: LandingStopPrefix, Slug: fz.deps.Slug,
-	}
-	answer := landingcore.PRLanding(facts)
-	if answer.Step == landingcore.PRLandSettle {
-		return settledLanding(answer, nil, rec), nil
+	if !decision.Open {
+		return prLanding{dropBeamRecord: true}, nil
 	}
 	api, status, action, err := pullRequestStatus(ctx, pr, origin.URL, recorded.Number)
 	if err != nil {
 		return prLanding{}, fz.githubFailure(ctx, action, err)
 	}
-	facts.Last, facts.Status = landingcore.PRLandReadBeamStatus, prStatusOf(status)
-	answer = landingcore.PRLanding(facts)
-	switch answer.Step {
-	case landingcore.PRLandSettle:
-		return settledLanding(answer, api, pullrequest.Record{Number: recorded.Number, URL: recorded.URL}), nil
-	case landingcore.PRLandHalt:
-		return prLanding{}, landingHalt(ctx, finalizeName, HaltPullRequest, answer.Reason)
+	switch status.State {
+	case pullrequest.StateOpen:
+		beamRecord := pullrequest.Record{Number: recorded.Number, URL: recorded.URL}
+		return prLanding{merge: true, atOnce: true, dropBeamRecord: true, api: api, record: beamRecord}, nil
+	case pullrequest.StateClosed:
+		return prLanding{}, landingHalt(ctx, finalizeName, HaltPullRequest, LandingStopPrefix+fmt.Sprintf("the beam's pull request %s was closed without a merge; way forward: the operator reopens it on GitHub, then runs lym loom resume", recorded.URL))
 	}
 
 	head, err := fz.deps.TaskHead()
 	if err != nil {
 		return prLanding{}, fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the task head: %w", finalizeName, err))
 	}
-	facts.Last, facts.Head = landingcore.PRLandReadHead, head
-	answer = landingcore.PRLanding(facts)
-	if answer.Step == landingcore.PRLandReadLacked {
+	if status.HeadSHA != head {
 		missing, err := pr.CommitsMissing(status.HeadSHA, head)
 		if err != nil {
 			return prLanding{}, fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: list the task commits the merged pull request lacks: %w", finalizeName, err))
 		}
-		facts.Last, facts.Lacked = answer.Step, len(missing) > 0
-		answer = landingcore.PRLanding(facts)
+		if len(missing) > 0 {
+			again, err := resolveWithParentRule(ctx, finalizeName, fz.deps, mode, BeamWithoutPullRequest, origin, hasCommits, found)
+			if err != nil {
+				return prLanding{}, fail(ctx, finalizeName, err)
+			}
+			if again.Halt != "" {
+				return prLanding{}, landingHalt(ctx, finalizeName, HaltPullRequest, LandingStopPrefix+again.Halt)
+			}
+			landing, end := fz.landingForDecision(ctx, again, origin, rec, found)
+			landing.dropBeamRecord = true
+			return landing, end
+		}
 	}
-	if answer.Step != landingcore.PRLandAsNone {
-		return settledLanding(answer, nil, rec), nil
-	}
-	again, err := resolveWithParentRule(ctx, finalizeName, fz.deps, mode, BeamWithoutPullRequest, origin, hasCommits, found)
-	if err != nil {
-		return prLanding{}, fail(ctx, finalizeName, err)
-	}
-	if again.Halt != "" {
-		return prLanding{}, landingHalt(ctx, finalizeName, HaltPullRequest, LandingStopPrefix+again.Halt)
-	}
-	landing, end := fz.landingForDecision(ctx, again, origin, rec, found)
-	landing.dropBeamRecord = true
-	return landing, end
+	return prLanding{atOnce: true, dropBeamRecord: true}, nil
 }
 
 // dropBeamRecord drops the spent pull request from the beam's landing record once the landing completed.
@@ -628,7 +597,7 @@ func (fz *Finalize) mergeOnGitHub(ctx context.Context, parentHandle parentMerger
 		}
 	}
 
-	squash := landingcore.MergeRetry(landingcore.MergeRetryFacts{Ask: landingcore.MergeAskSquash, SquashSet: fz.deps.Config.Squash, AtOnce: landing.atOnce}).Squash
+	squash := fz.deps.Config.Squash || landing.atOnce
 	deadline := pr.Now().Add(prMergeRetryWindow)
 	wait := prWaitFloor
 	mergedSHA := ""
@@ -642,10 +611,9 @@ func (fz *Finalize) mergeOnGitHub(ctx context.Context, parentHandle parentMerger
 		if !errors.As(err, &refusal) {
 			return fz.githubFailure(ctx, "merge the pull request", err)
 		}
-		facts := landingcore.MergeRetryFacts{Ask: landingcore.MergeAskRefused, Kind: mergeRefusalKind(refusal.Kind)}
+		retry := refusal.Kind == pullrequest.RefusalPending
 		var state *pullrequest.MergeState
-		answer := landingcore.MergeRetry(facts)
-		if answer.Step == landingcore.MergeReadState {
+		if refusal.Kind == pullrequest.RefusalOther {
 			// GitHub refuses a merge as not mergeable while it has not yet computed mergeability,
 			// so its own reading of the pull request decides whether the refusal lasts.
 			read, err := pullrequest.ReadMergeState(ctx, landing.api, landing.record.Number, head, fz.deps.ParentBranch, pr.Now, pr.Sleep)
@@ -653,14 +621,9 @@ func (fz *Finalize) mergeOnGitHub(ctx context.Context, parentHandle parentMerger
 				return fz.githubFailure(ctx, "read whether the pull request can merge", err)
 			}
 			state = &read
-			facts.StateRead, facts.MergeableNow = true, read.MergeableNow
-			answer = landingcore.MergeRetry(facts)
+			retry = read.MergeableNow
 		}
-		if answer.Step == landingcore.MergeCheckDeadline {
-			facts.DeadlineRead, facts.BeforeDeadline = true, pr.Now().Before(deadline)
-			answer = landingcore.MergeRetry(facts)
-		}
-		if answer.Step == landingcore.MergeAgain {
+		if retry && pr.Now().Before(deadline) {
 			if err := pr.Sleep(ctx, wait); err != nil {
 				return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: sleep before retrying the merge: %w", finalizeName, err))
 			}
@@ -757,27 +720,35 @@ func (fz *Finalize) openAtOnce(ctx context.Context, api pullrequest.API, head, t
 // A state that can merge names the resume alone;
 // a state whose only cause is a mergeability GitHub has not computed names waiting for it, with no approval or cancel.
 func (fz *Finalize) mergeRefusalReason(landing prLanding, refusal *pullrequest.MergeRefusal, state *pullrequest.MergeState) string {
-	facts := landingcore.MergeRetryFacts{
-		Ask: landingcore.MergeAskReason, Kind: mergeRefusalKind(refusal.Kind), Message: refusal.Message, AtOnce: landing.atOnce,
-		URL: landing.record.URL, Slug: fz.deps.Slug, Beam: fz.deps.PullRequest.BeamRecord != nil,
-		ModeKey: beamPullRequestName(), SquashKey: keyName(squashKey),
-	}
+	rec := landing.record
+	reported := ""
 	if state != nil {
-		facts.StateRead, facts.MergeableNow = true, state.MergeableNow
-		facts.Uncomputed, facts.Causes = state.MergeabilityUncomputed(), strings.Join(state.Causes, ", ")
+		if state.MergeableNow {
+			return fmt.Sprintf("GitHub refused to merge pull request %s: %s, yet GitHub now reports it can merge; way forward: run lym loom resume, which retries the merge", rec.URL, refusal.Message)
+		}
+		reported = "; GitHub reports: " + strings.Join(state.Causes, ", ")
+		if state.MergeabilityUncomputed() {
+			wait := "wait until GitHub computes whether the pull request can merge"
+			if fz.deps.PullRequest.BeamRecord != nil {
+				wait += fmt.Sprintf(", which lym beam pr status %s shows", fz.deps.Slug)
+			}
+			return fmt.Sprintf("GitHub refused to merge pull request %s: %s%s; way forward: %s, then run lym loom resume", rec.URL, refusal.Message, reported, wait)
+		}
 	}
-	return landingcore.MergeRetry(facts).Reason
-}
-
-// mergeRefusalKind is the refusal kind the retry rule judges.
-func mergeRefusalKind(kind pullrequest.RefusalKind) landingcore.MergeRefusalKind {
-	switch kind {
-	case pullrequest.RefusalMethod:
-		return landingcore.MergeRefusedMethod
-	case pullrequest.RefusalPending:
-		return landingcore.MergeRefusedPending
+	if fz.deps.PullRequest.BeamRecord != nil {
+		check := fmt.Sprintf("check the pull request with lym beam pr status %s, then run lym loom resume", fz.deps.Slug)
+		if refusal.Kind == pullrequest.RefusalMethod {
+			return fmt.Sprintf("GitHub refused the squash merge of pull request %s: %s; way forward: allow squash merging in the repository's settings on GitHub, since a beam always lands by squash, then %s", rec.URL, refusal.Message, check)
+		}
+		return fmt.Sprintf("GitHub refused to merge pull request %s: %s%s; way forward: settle on GitHub what the message names, then %s", rec.URL, refusal.Message, reported, check)
 	}
-	return landingcore.MergeRefusedOther
+	if refusal.Kind == pullrequest.RefusalMethod && landing.atOnce {
+		return fmt.Sprintf("GitHub refused the squash merge of pull request %s: %s; way forward: allow squash merging in the repository's settings on GitHub, since a landing whose %s is trail always squashes, then run lym loom resume", rec.URL, refusal.Message, beamPullRequestName())
+	}
+	if refusal.Kind == pullrequest.RefusalMethod {
+		return fmt.Sprintf("GitHub refused the merge method for pull request %s: %s; way forward: set %s to the method the repository allows with lym config landing --set squash=<true|false> in the prime worktree, or allow the method in the repository's settings, then run lym loom resume", rec.URL, refusal.Message, keyName(squashKey))
+	}
+	return fmt.Sprintf("GitHub refused to merge pull request %s: %s%s; way forward: a second person approves the pull request again or settles the required check or conflict on GitHub, then runs lym loom resume; or the operator runs lym batten cancel %s", rec.URL, refusal.Message, reported, fz.deps.Slug)
 }
 
 // mergedButNotPulledReason is the Stuck reason for a pull request GitHub merged that the parent pair could not take in.

@@ -200,12 +200,6 @@ It also holds the autonomy levels, the action rows and the alias reader of a sta
 Imports only the standard library and does no I/O.
 It holds the loom verbs' decisions as functions from plain facts; the verb that reads the hub hands them in.
 
-## `internal/landingcore`
-
-Imports only the standard library and does no I/O.
-It holds Finalize's, PR review's, the fixer's and ahead-align's decisions as functions from plain facts;
-`internal/landingshed` reads the hub, hands the facts in and acts on the result.
-
 ## `internal/webstercore`
 
 Imports only the standard library and does no I/O: no `os`, `io/ioutil`, `io/fs`, `syscall` or `net` import, nor any under `os/` or `net/`.

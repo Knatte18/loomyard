@@ -390,8 +390,7 @@ github.com/Knatte18/loomyard/
 ├── internal/pushledger/          the machine-local ledger of owed pushes and unpushed landings, one entry per push target
 ├── internal/statuscommit/        the shared per-transition status commit core (skip while mid-merge, commit hard-errors, start the worktree's pusher) that `loomcli` and `battencli` wrap
 ├── internal/statuspane/          the pane mechanics the runs overview and the gate checklist share: a redraw-in-place pane loop and a lock-free status-file reader
-├── internal/landingcore/         landing's decisions as functions from plain facts, with no git, process or file I/O, tested as table rows at tier0
-├── internal/landingshed/         landing's general ShedProducers, the PR-Review row and Finalize, which halts inside a tent before a push or pull-request write, shared by reference across producer lists; `internal/landingcore` decides and it reads and acts
+├── internal/landingshed/         landing's general ShedProducers, the PR-Review row and Finalize, which halts inside a tent before a push or pull-request write, shared by reference across producer lists
 ├── internal/landingqueue/        the landing queue of one parent branch: its entries, their outcomes, the move mark and the gate mark
 ├── internal/landingwait/         a run's landing wait record: each batch wait and parent lock wait stretch its Finalize spent on other runs, by kind
 ├── internal/pawlengine/          the pawl recipe's own producers, Beam-Up, Beam-Await and Beam-Down, the land request Beam-Await consumes and the beam's ready record, told their geometry and seams by their caller

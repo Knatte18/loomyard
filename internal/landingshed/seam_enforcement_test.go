@@ -28,7 +28,6 @@ var landingshedAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/fabricengine",
 	"github.com/Knatte18/loomyard/internal/fabriclayout",
 	"github.com/Knatte18/loomyard/internal/gateslot",
-	"github.com/Knatte18/loomyard/internal/landingcore",
 	"github.com/Knatte18/loomyard/internal/githubclient",
 	"github.com/Knatte18/loomyard/internal/landingqueue",
 	"github.com/Knatte18/loomyard/internal/langtable",

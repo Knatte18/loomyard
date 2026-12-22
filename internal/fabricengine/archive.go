@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/weftname"
@@ -34,44 +33,35 @@ func archiveTagPushDelays() []time.Duration {
 var ErrArchiveFailed = errors.New("archiving the pair's records before teardown failed")
 
 // archiveTagNamespaceAt returns the origin namespace the archive tags of the repository at dir live under.
+// A store that reads the one-repository namespace keeps its tags there.
+// A code store whose hub's records store reads that namespace has a prefix of its own below the namespace root,
+// so no archive tag of a one-repository hub lands under origin's plain refs/tags/.
+// Any other repository, and a dir that holds no repository, keeps its tags under refs/tags/.
 // A records store whose layout cannot be read is an error, so no tag is pushed to a namespace guessed past it.
 func archiveTagNamespaceAt(reader *snapshotReader, dir string) (gitrepo.RefNamespace, error) {
 	identity := gitrepo.RefNamespace{}
 	repo := reader.repo(dir)
 	ns, err := originNamespaceAt(repo, dir)
-	if err != nil {
+	if err != nil || ns != identity {
 		return ns, err
 	}
-	facts := fabriccore.ArchiveTagNamespaceFacts{StoreNamespaced: ns != identity}
-	var commonDir string
-	for {
-		switch fabriccore.ArchiveTagNamespace(facts) {
-		case fabriccore.ArchiveNamespaceStore:
-			return ns, nil
-		case fabriccore.ArchiveNamespaceIdentity:
-			return identity, nil
-		case fabriccore.ArchiveNamespaceCodeTags:
-			return gitrepo.RefNamespace{Tags: fabriclayout.RecordsNamespaceRoot + fabriclayout.RecordsNamespaceCodeTags}, nil
-		case fabriccore.ArchiveNamespaceReadRepository:
-			_, statErr := os.Lstat(filepath.Join(dir, ".git"))
-			held := statErr == nil
-			facts.HasRepository = &held
-		case fabriccore.ArchiveNamespaceReadCommonDir:
-			if commonDir, err = repo.CommonDir(); err != nil {
-				return identity, fmt.Errorf("fabricengine: find the hub of the repository at %s: %w", dir, err)
-			}
-			facts.CommonDirName = filepath.Base(commonDir)
-		case fabriccore.ArchiveNamespaceReadRecords:
-			prime := filepath.Dir(commonDir)
-			recordsRoot := weftname.SiblingPath(filepath.Dir(prime), filepath.Base(prime))
-			recordsNamespace, err := originNamespaceAt(reader.repo(recordsRoot), recordsRoot)
-			if err != nil {
-				return identity, err
-			}
-			namespaced := recordsNamespace != identity
-			facts.RecordsNamespaced = &namespaced
-		}
+	if _, err := os.Lstat(filepath.Join(dir, ".git")); err != nil {
+		return identity, nil
 	}
+	commonDir, err := repo.CommonDir()
+	if err != nil {
+		return identity, fmt.Errorf("fabricengine: find the hub of the repository at %s: %w", dir, err)
+	}
+	if filepath.Base(commonDir) != ".git" {
+		return identity, nil
+	}
+	prime := filepath.Dir(commonDir)
+	recordsRoot := weftname.SiblingPath(filepath.Dir(prime), filepath.Base(prime))
+	recordsNamespace, err := originNamespaceAt(reader.repo(recordsRoot), recordsRoot)
+	if err != nil || recordsNamespace == identity {
+		return identity, err
+	}
+	return gitrepo.RefNamespace{Tags: fabriclayout.RecordsNamespaceRoot + fabriclayout.RecordsNamespaceCodeTags}, nil
 }
 
 // pushArchiveTag pushes the tag named tag in the repo at repoDir to origin, under the store's own archive prefix.
@@ -109,14 +99,13 @@ func createTagAt(repo *gitrepo.Repo, tag, tip, side string) error {
 	if err != nil {
 		return fmt.Errorf("look up archive tag %q: %w", tag, err)
 	}
-	action, refusal := fabriccore.ArchiveTagChoice(fabriccore.ArchiveTagFacts{Tag: tag, Tip: tip, Side: side, Found: found, Existing: existing})
-	switch action {
-	case fabriccore.ArchiveTagCreate:
+	switch {
+	case !found:
 		if err := repo.CreateTag(tag, tip); err != nil {
 			return fmt.Errorf("create archive tag %q at %s: %w", tag, tip, err)
 		}
-	case fabriccore.ArchiveTagRefuse:
-		return errors.New(refusal)
+	case existing != tip:
+		return fmt.Errorf("archive tag %q already exists at %s, not the %s tip %s", tag, existing, side, tip)
 	}
 	return nil
 }

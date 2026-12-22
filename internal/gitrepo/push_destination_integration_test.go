@@ -1,5 +1,6 @@
-// push_destination_integration_test.go covers the pushes whose record step writes nothing or fails.
-// It runs them against real git repositories.
+// push_destination_integration_test.go covers where a push lands against real git repositories.
+// It covers the remote a default push picks from the branch's and repository's settings.
+// It also covers the pushes that record no remote-tracking ref.
 
 package gitrepo_test
 
@@ -7,12 +8,98 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// featureClone returns a clone of a published bare remote and that remote's path.
+// The clone is checked out on a new branch "feature" with one unpushed commit, and featureClone returns that commit.
+func featureClone(t *testing.T) (clone, origin, commit string) {
+	t.Helper()
+	clone, origin = publishedClone(t)
+	gitkit.Git(t, clone, "checkout", "-b", "feature")
+	return clone, origin, gitkit.CommitFile(t, clone, "feature.txt", "feature", "feature commit")
+}
+
+func TestPushRebaseFree_ADefaultPushGoesToTheRemoteTheSettingsPick(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	tests := []struct {
+		name string
+		// config is the `git config` arguments run in the clone before the push.
+		config     [][]string
+		wantRemote string
+	}{
+		{"BranchPushRemote", [][]string{{"branch.feature.pushRemote", "second"}}, "second"},
+		{"BranchPushRemoteOverPushDefault", [][]string{{"branch.feature.pushRemote", "second"}, {"remote.pushDefault", "origin"}}, "second"},
+		{"PushDefault", [][]string{{"remote.pushDefault", "second"}}, "second"},
+		{"PushDefaultOverUpstreamRemote", [][]string{{"remote.pushDefault", "second"}, {"branch.feature.remote", "origin"}, {"branch.feature.merge", "refs/heads/feature"}}, "second"},
+		{"UpstreamRemote", [][]string{{"branch.feature.remote", "second"}, {"branch.feature.merge", "refs/heads/feature"}}, "second"},
+		{"OriginWhenNothingIsSet", nil, "origin"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			clone, origin, commit := featureClone(t)
+			second := newBareRemote(t, t.TempDir())
+			gitkit.Git(t, clone, "remote", "add", "second", second)
+			for _, setting := range tt.config {
+				gitkit.Git(t, clone, append([]string{"config"}, setting...)...)
+			}
+
+			if err := gitrepo.New(clone).PushRebaseFree(gitrepo.RefNamespace{}); err != nil {
+				t.Fatalf("PushRebaseFree() error = %v; want nil", err)
+			}
+
+			bares := map[string]string{"origin": origin, "second": second}
+			for remote, bare := range bares {
+				wantCommit := ""
+				if remote == tt.wantRemote {
+					wantCommit = commit
+				}
+				if got := bareBranchSHA(t, bare, "refs/heads/feature"); got != wantCommit {
+					t.Errorf("%s's feature = %q; want %q", remote, got, wantCommit)
+				}
+				if got := branchSHA(t, clone, "refs/remotes/"+remote+"/feature"); got != wantCommit {
+					t.Errorf("refs/remotes/%s/feature = %q; want %q", remote, got, wantCommit)
+				}
+			}
+		})
+	}
+
+	t.Run("NamespacedFetchRefspecs", func(t *testing.T) {
+		t.Parallel()
+		clone, origin, commit := featureClone(t)
+		gitkit.Git(t, clone, "config", "--replace-all", "remote.origin.fetch", "+refs/lym/heads/*:refs/remotes/origin/*")
+		namespace := gitrepo.RefNamespace{Heads: "refs/lym/heads/", Tags: "refs/lym/tags/"}
+		repo := gitrepo.New(clone)
+
+		if err := repo.PushRebaseFree(namespace); err != nil {
+			t.Fatalf("PushRebaseFree() error = %v; want nil", err)
+		}
+
+		if got := bareBranchSHA(t, origin, "refs/lym/heads/feature"); got != commit {
+			t.Errorf("origin's refs/lym/heads/feature = %q; want %q", got, commit)
+		}
+		if got := bareBranchSHA(t, origin, "refs/heads/feature"); got != "" {
+			t.Errorf("origin's refs/heads/feature = %q; want none", got)
+		}
+		if got := strings.TrimSpace(gitkit.Git(t, clone, "config", "branch.feature.merge")); got != "refs/lym/heads/feature" {
+			t.Errorf("branch.feature.merge = %q; want %q", got, "refs/lym/heads/feature")
+		}
+		if got := branchSHA(t, clone, "refs/remotes/origin/feature"); got != commit {
+			t.Errorf("refs/remotes/origin/feature = %q; want %q", got, commit)
+		}
+		unpushed, err := repo.HasUnpushed()
+		if err != nil || unpushed {
+			t.Errorf("HasUnpushed() = %v, %v; want false, nil", unpushed, err)
+		}
+	})
+}
 
 func TestPush_AFailedRecordAfterALandedTransferStillSucceeds(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -43,7 +130,7 @@ func TestPush_AFailedRecordAfterALandedTransferStillSucceeds(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			clone, origin := gitrepo.NewPublishedClone(t)
+			clone, origin := publishedClone(t)
 			repo := gitrepo.New(clone)
 			call, want := tt.prepare(t, clone, repo)
 			commonDir, err := repo.CommonDir()
@@ -92,7 +179,7 @@ func TestPushBranch_APushWithNoTrackingRefToWriteLandsAndRecordsNothing(t *testi
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			clone, _, commit := gitrepo.NewFeatureClone(t)
+			clone, _, commit := featureClone(t)
 			second := newBareRemote(t, t.TempDir())
 			remote := tt.remoteFor(t, clone, second)
 			trackingBefore := gitkit.Git(t, clone, "for-each-ref", "refs/remotes")

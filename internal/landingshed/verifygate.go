@@ -6,7 +6,6 @@ package landingshed
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"runtime"
@@ -15,7 +14,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/landingcore"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
@@ -356,76 +354,23 @@ func (g verifyGate) checkResult(ctx context.Context, producer, parentBranch stri
 	if err != nil {
 		return "", false, result, fmt.Errorf("landingshed: %s: %w", producer, err)
 	}
-	if landingcore.RerunChoice(resultFacts(result, landingcore.StageFirstRun)) == landingcore.RerunWhole {
+	if result.Status == verifytree.StatusFailed && (result.ConfigRefused || result.PrebuiltLost) {
 		logger.Warn("landingshed: the verify judged no code, as its gate config did not load or its prebuilt lym binary vanished; it runs once more before the row is judged", "producer", producer, "detail", result.Detail, "log", result.Log)
 		if result, err = g.runMarked(ctx, producer, site, command); err != nil {
 			return "", false, result, fmt.Errorf("landingshed: %s: %w", producer, err)
 		}
 	}
-	if result, err = g.rerunTestFailure(ctx, producer, site, result); err != nil {
-		return "", false, result, fmt.Errorf("landingshed: %s: %w", producer, err)
+	if g.onFlakyPass != nil {
+		if result, err = g.rerunTestFailure(ctx, producer, site, result); err != nil {
+			return "", false, result, fmt.Errorf("landingshed: %s: %w", producer, err)
+		}
 	}
 	g.recordFailure(result)
 	reason, err = g.verdict(result, "landing gate", producer, parentBranch)
 	if reason == "" && err == nil {
 		g.clearFailure()
 	}
-	return reason, landingcore.JudgeGate(resultFacts(result, landingcore.StageFailedRun)).Halting, result, err
-}
-
-// resultFacts returns the facts result itself holds, at stage.
-func resultFacts(result verifytree.Result, stage landingcore.RerunStage) landingcore.GateResultFacts {
-	status := landingcore.GateStatusUnknown
-	switch result.Status {
-	case verifytree.StatusPassed:
-		status = landingcore.GatePassed
-	case verifytree.StatusSkipped:
-		status = landingcore.GateSkipped
-	case verifytree.StatusDirty:
-		status = landingcore.GateDirty
-	case verifytree.StatusFailed:
-		status = landingcore.GateFailed
-	}
-	return landingcore.GateResultFacts{
-		Stage:         stage,
-		Status:        status,
-		StatusName:    string(result.Status),
-		TimedOut:      result.TimedOut,
-		BuildTimeout:  strings.HasPrefix(result.Detail, "gate build "),
-		Unjudged:      result.Unjudged(),
-		BudgetOnly:    result.BudgetOnly(),
-		ExitCode:      result.ExitCode,
-		ConfigRefused: result.ConfigRefused,
-		PrebuiltLost:  result.PrebuiltLost,
-		HasLog:        result.Log != "",
-	}
-}
-
-// judge returns the verdict of facts, making each read the verdict asks for.
-func (g verifyGate) judge(facts landingcore.GateResultFacts) landingcore.GateVerdict {
-	for {
-		verdict := landingcore.JudgeGate(facts)
-		switch verdict.Need {
-		case landingcore.GateReadLog:
-			var log string
-			if content, err := os.ReadFile(facts.Log); err == nil {
-				log = string(content)
-			}
-			facts.LogRead = true
-			facts.FailedTier, facts.Build, facts.TierFound = gateslot.FailedTier(log)
-		case landingcore.GateReadTiers:
-			facts.TiersRead = true
-			if g.tiers != nil {
-				if list, err := g.tiers(g.key); err == nil && len(list) > 0 {
-					facts.TiersListed, facts.TopTier = true, slices.Max(list)
-				}
-			}
-		case landingcore.GateReadWatchdog:
-			facts.WatchdogRead, facts.Watchdog = true, watchdogClause(facts.Log)
-		default:
-			return verdict
-		}
-	}
+	return reason, result.Status == verifytree.StatusFailed && (result.Unjudged() || result.BudgetOnly()), result, err
 }
 
 // rerunTestFailure runs the failed tests of the failed verify first once more on the same head.
@@ -441,9 +386,7 @@ func (g verifyGate) judge(facts landingcore.GateResultFacts) landingcore.GateVer
 // When first also carries budget findings, it returns first's budget findings alone on first's log instead, which halts.
 // Any other rerun result comes back, so a failure the rerun repeats is judged on the rerun's log.
 func (g verifyGate) rerunTestFailure(ctx context.Context, producer string, site verifytree.Site, first verifytree.Result) (verifytree.Result, error) {
-	facts := resultFacts(first, landingcore.StageFailedRun)
-	facts.FlakyPassWired = g.onFlakyPass != nil
-	if landingcore.RerunChoice(facts) != landingcore.RerunReadLog {
+	if first.Status != verifytree.StatusFailed || first.TimedOut || first.Unjudged() || first.BudgetOnly() || first.ExitCode < 0 || first.Log == "" {
 		return first, nil
 	}
 	content, err := os.ReadFile(first.Log)
@@ -452,13 +395,11 @@ func (g verifyGate) rerunTestFailure(ctx context.Context, producer string, site 
 		return first, nil
 	}
 	failures, testRuns := gateslot.TierRunFailures(string(content))
-	facts.Stage, facts.TierRunsOnly = landingcore.StageLogRead, testRuns
-	if landingcore.RerunChoice(facts) != landingcore.RerunNameTests {
+	if !testRuns {
 		return first, nil
 	}
 	rerun, tests, named := failedTestsRun(producer, string(content))
-	facts.Stage, facts.TestsNamed = landingcore.StageTestsNamed, named
-	if landingcore.RerunChoice(facts) != landingcore.RerunFailedTests {
+	if !named {
 		logger.Info("landingshed: the verify's failed tests cannot run alone, so it is judged without a rerun", "producer", producer, "failures", strings.Join(failures, "; "), "log", first.Log)
 		return first, nil
 	}
@@ -470,19 +411,16 @@ func (g verifyGate) rerunTestFailure(ctx context.Context, producer string, site 
 	if err != nil {
 		return verifytree.Result{}, err
 	}
-	ended := resultFacts(second, landingcore.StageRerunEnded)
-	ended.CarriesBudget = first.BudgetFindings != ""
-	choice := landingcore.RerunChoice(ended)
-	if choice == landingcore.RerunNone {
-		return second, nil
+	if second.Status == verifytree.StatusPassed || second.Status == verifytree.StatusSkipped {
+		logger.Warn("landingshed: the failed verify passed when run once more on the same head, so its failures are flaky", "producer", producer, "failures", strings.Join(failures, "; "), "log", first.Log)
+		g.onFlakyPass(flakyPass{failures: failures, log: first.Log})
+		if first.BudgetFindings == "" {
+			return second, nil
+		}
+		logger.Warn("landingshed: the verify's other failures passed when run once more, so its budget findings stand alone and the row halts", "producer", producer, "packages", first.BudgetFindings, "log", first.Log)
+		return first.CarriedBudget(), nil
 	}
-	logger.Warn("landingshed: the failed verify passed when run once more on the same head, so its failures are flaky", "producer", producer, "failures", strings.Join(failures, "; "), "log", first.Log)
-	g.onFlakyPass(flakyPass{failures: failures, log: first.Log})
-	if choice == landingcore.RerunFlaky {
-		return second, nil
-	}
-	logger.Warn("landingshed: the verify's other failures passed when run once more, so its budget findings stand alone and the row halts", "producer", producer, "packages", first.BudgetFindings, "log", first.Log)
-	return first.CarriedBudget(), nil
+	return second, nil
 }
 
 // failedTestsRun returns the call that runs the failed tests the failure report in log names alone,
@@ -530,17 +468,11 @@ func failedTestsProbe(producer string, failed verifytree.Result, firstRun gateFa
 		return testsProbe{}
 	}
 	call, tests, named := failedTestsRun(producer, string(content))
-	choice := landingcore.RerunChoice(landingcore.GateResultFacts{
-		Stage:              landingcore.StageProbeBuild,
-		TestsNamed:         named,
-		WholePackage:       slices.ContainsFunc(tests, func(test gateslot.FailedTest) bool { return test.Test == "" }),
-		FirstRunMissed:     slices.ContainsFunc(firstRun.tests, func(test gateslot.FailedTest) bool { return !slices.Contains(tests, test) }),
-		FirstRunOverBudget: firstRun.overBudget,
-	})
-	if choice == landingcore.RerunNone {
+	if !named || slices.ContainsFunc(tests, func(test gateslot.FailedTest) bool { return test.Test == "" }) {
 		return testsProbe{}
 	}
-	return testsProbe{call: call, tests: tests, coversGate: choice == landingcore.RerunProbeCovers}
+	missed := slices.ContainsFunc(firstRun.tests, func(test gateslot.FailedTest) bool { return !slices.Contains(tests, test) })
+	return testsProbe{call: call, tests: tests, coversGate: !missed && !firstRun.overBudget}
 }
 
 // repeatsFailure runs probe for producer at the site of the row's gate key.
@@ -560,8 +492,7 @@ func (g verifyGate) repeatsFailure(ctx context.Context, producer string, probe t
 	if err != nil {
 		return result, false, fmt.Errorf("landingshed: %s: %w", producer, err)
 	}
-	facts := resultFacts(result, landingcore.StageProbeRan)
-	if landingcore.RerunChoice(facts) != landingcore.RerunReadLog {
+	if result.Status != verifytree.StatusFailed || result.TimedOut || result.Unjudged() || result.BudgetOnly() || result.ExitCode <= 0 {
 		return result, false, nil
 	}
 	content, err := os.ReadFile(result.Log)
@@ -570,9 +501,8 @@ func (g verifyGate) repeatsFailure(ctx context.Context, producer string, probe t
 		return result, false, nil
 	}
 	failed, named := gateslot.RerunTargets(string(content))
-	facts.Stage, facts.TestsNamed = landingcore.StageProbeRead, named
-	facts.ProbedNamed = slices.ContainsFunc(failed, func(test gateslot.FailedTest) bool { return slices.Contains(probe.tests, test) })
-	return result, landingcore.RerunChoice(facts) == landingcore.RerunRepeated, nil
+	repeated := named && slices.ContainsFunc(failed, func(test gateslot.FailedTest) bool { return slices.Contains(probe.tests, test) })
+	return result, repeated, nil
 }
 
 // checkHead runs the pr-review gate over the commits made in the task worktree while the review waits:
@@ -603,18 +533,52 @@ func (g verifyGate) checkHead(ctx context.Context, producer string) (reason stri
 		logger.Info("landingshed: the pr-review gate passed", "producer", producer)
 	case verifytree.StatusSkipped:
 		logger.Info("landingshed: the pr-review gate skipped because the tree is already verified", "producer", producer, "tree", result.Tree)
+	case verifytree.StatusDirty:
+		return dirtyReason("when the pr-review gate was about to run", result.Dirty), false, nil
+	case verifytree.StatusFailed:
+		return g.headFailureReason(result), result.Unjudged() || result.BudgetOnly(), nil
+	default:
+		return "", false, fmt.Errorf("landingshed: %s: unknown pr-review gate status %q", producer, result.Status)
 	}
-	facts := resultFacts(result, landingcore.StageFailedRun)
-	facts.Head, facts.What, facts.Producer = true, "pr-review gate", producer
-	facts.Detail, facts.Log, facts.HaltPrefix = result.Detail, result.Log, LandingStopPrefix
-	facts.UnjudgedStop, facts.UnjudgedAdvice = result.UnjudgedStop(), result.UnjudgedAdvice()
-	facts.BudgetStop, facts.BudgetAdvice = result.BudgetStop(), result.BudgetAdvice()
-	facts.DirtyReason = dirtyReason("when the pr-review gate was about to run", result.Dirty)
-	verdict := g.judge(facts)
-	if verdict.Error != "" {
-		return "", false, errors.New(verdict.Error)
+	return "", false, nil
+}
+
+// headFailureReason is the reason a failed run of the pr-review gate gives:
+// the failing tier or the build, the log and the instruction to fix it in a new commit.
+// A timeout, an unjudged run, a budget-only run and a shell that could not start name no tier.
+// None of them names a failing test.
+// An unjudged run is a halt reason opening with `LandingStopPrefix`:
+// no change to the code mends it, and there is no commit to make.
+// A budget-only run is one too, naming the packages and the way forward.
+// That is a merge of the parent branch for a package whose baseline's landing the branch lacks.
+// Otherwise it is cutting their tests or stating a rise.
+func (g verifyGate) headFailureReason(result verifytree.Result) string {
+	switch {
+	case result.TimedOut:
+		return fmt.Sprintf("the pr-review gate timed out: %s; output: %s; fix the hanging test or build in a new commit", result.Detail, result.Log)
+	case result.Unjudged():
+		return fmt.Sprintf("%sthe pr-review gate's %s (%s), so no test judged the head and no change to the code mends it; output: %s; way forward: `lym loom resume`, which runs the gate again, and %s", LandingStopPrefix, result.UnjudgedStop(), result.Detail, result.Log, result.UnjudgedAdvice())
+	case result.BudgetOnly():
+		return fmt.Sprintf("%sthe pr-review gate's %s, so no fixer gets it; output: %s; way forward: %s", LandingStopPrefix, result.BudgetStop(), result.Log, result.BudgetAdvice())
+	case result.ExitCode < 0:
+		return fmt.Sprintf("the pr-review gate could not start: %s; output: %s", result.Detail, result.Log)
 	}
-	return verdict.Reason, verdict.Halting, nil
+	var log string
+	if content, err := os.ReadFile(result.Log); err == nil {
+		log = string(content)
+	}
+	if tier, build, found := gateslot.FailedTier(log); found {
+		if build {
+			return fmt.Sprintf("the pr-review gate build failed; output: %s; fix it in a new commit", result.Log)
+		}
+		return fmt.Sprintf("the pr-review gate failed at tier %d; output: %s; fix it in a new commit", tier, result.Log)
+	}
+	if g.tiers != nil {
+		if list, err := g.tiers(g.key); err == nil && len(list) > 0 {
+			return fmt.Sprintf("the pr-review gate failed at tier %d; output: %s; fix it in a new commit", slices.Max(list), result.Log)
+		}
+	}
+	return fmt.Sprintf("the pr-review gate failed; output: %s; fix it in a new commit", result.Log)
 }
 
 // watchdogClause returns the clause a failed verify's reason carries when its log holds the CPU watchdog's line.
@@ -651,20 +615,30 @@ func (g verifyGate) verdict(result verifytree.Result, what, producer, parentBran
 		logger.Info("landingshed: post-merge "+what+" passed", "producer", producer, "parentBranch", parentBranch)
 	case verifytree.StatusSkipped:
 		logger.Info("landingshed: post-merge "+what+" skipped because the tree is already verified", "producer", producer, "parentBranch", parentBranch, "tree", result.Tree)
+	case verifytree.StatusDirty:
+		return dirtyReason("when the "+what+" was about to run", result.Dirty), nil
+	case verifytree.StatusFailed:
+		if result.TimedOut && strings.HasPrefix(result.Detail, "gate build ") {
+			return fmt.Sprintf("%s timed out after merging parent branch %q: %s; output: %s; fix the hanging build, such as a stalled restore or compile, on the task branch, or, for a build that is slow but healthy, rewrite the build whole from the prime with `lym config gate --set 'build={...}'`, carrying every key of the build and the raised %s, since a dotted key under the build writes an entry the loader refuses; a session that is not the prime reports status: FAILED and the orch runs it; then resume", what, parentBranch, result.Detail, result.Log, gateKeyName("build.timeout_min")), nil
+		}
+		if result.TimedOut {
+			return fmt.Sprintf("%s timed out after merging parent branch %q: %s; output: %s; fix the hanging test on the task branch, or, for a tier that is slow but healthy, rewrite the tier whole from the prime with `lym config gate --set 'tiers.tier<N>={...}'`, carrying every key of the tier and the raised %s, since a dotted key under the tier writes an entry the loader refuses; a session that is not the prime reports status: FAILED and the orch runs it; then resume", what, parentBranch, result.Detail, result.Log, gateKeyName("tiers.tier<N>.timeout_min")), nil
+		}
+		if result.ExitCode < 0 {
+			return fmt.Sprintf("%s could not start after merging parent branch %q: %s; output: %s", what, parentBranch, result.Detail, result.Log), nil
+		}
+		if result.Unjudged() {
+			return fmt.Sprintf("%s%s's %s after merging parent branch %q (%s), so no test judged the code and no fixer runs; output: %s; way forward: `lym loom resume`, which runs the gate again, and %s", LandingStopPrefix, what, result.UnjudgedStop(), parentBranch, result.Detail, result.Log, result.UnjudgedAdvice()), nil
+		}
+		if result.BudgetOnly() {
+			return fmt.Sprintf("%s%s's %s, after merging parent branch %q, so no rerun or fixer runs; output: %s; way forward: %s", LandingStopPrefix, what, result.BudgetStop(), parentBranch, result.Log, result.BudgetAdviceReturning("run "+gotoResumeStep(producer))), nil
+		}
+		watchdog := watchdogClause(result.Log)
+		return fmt.Sprintf("%s failed after merging parent branch %q (exit code %d); output: %s%s; fix forward on the task branch, then resume", what, parentBranch, result.ExitCode, result.Log, watchdog), nil
+	default:
+		return "", fmt.Errorf("landingshed: %s: unknown %s status %q", producer, what, result.Status)
 	}
-	facts := resultFacts(result, landingcore.StageFailedRun)
-	facts.What, facts.Producer, facts.ParentBranch = what, producer, parentBranch
-	facts.Detail, facts.Log, facts.HaltPrefix = result.Detail, result.Log, LandingStopPrefix
-	facts.UnjudgedStop, facts.UnjudgedAdvice = result.UnjudgedStop(), result.UnjudgedAdvice()
-	facts.BudgetStop, facts.BudgetAdvice = result.BudgetStop(), result.BudgetAdviceReturning("run "+gotoResumeStep(producer))
-	facts.DirtyReason = dirtyReason("when the "+what+" was about to run", result.Dirty)
-	facts.BuildTimeoutKey = gateKeyName("build.timeout_min")
-	facts.TierTimeoutKey = gateKeyName("tiers.tier<N>.timeout_min")
-	verdict := g.judge(facts)
-	if verdict.Error != "" {
-		return "", errors.New(verdict.Error)
-	}
-	return verdict.Reason, nil
+	return "", nil
 }
 
 // gotoResumeStep renders the closing step that sends the run to row and resumes it there, from the task worktree.

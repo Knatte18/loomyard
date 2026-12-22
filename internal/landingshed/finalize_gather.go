@@ -10,11 +10,17 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/landingcore"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/landingwait"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shedengine"
+)
+
+// The batch wait's poll spacing starts at gatherPollBase.
+// It doubles to gatherPollCeiling while the set of runs waited for is unchanged.
+const (
+	gatherPollBase    = 5 * time.Second
+	gatherPollCeiling = 30 * time.Second
 )
 
 // gatherBatch waits, with no lock held, for the other runs a landing batch of the caller's could take.
@@ -34,15 +40,7 @@ import (
 func (fz *Finalize) gatherBatch(ctx context.Context) *ending {
 	window := fz.deps.Config.BatchWait()
 	gather := fz.deps.Gather
-	begin := landingcore.GatherFacts{
-		Stage:       landingcore.GatherStart,
-		Window:      window,
-		RunsWired:   gather.Runs != nil,
-		QueueWired:  fz.deps.Queue != nil,
-		MemberSeams: fz.deps.MemberDeps != nil,
-		BatchSize:   fz.deps.Config.BatchSize(),
-	}
-	if landingcore.GatherStep(begin).Action == landingcore.GatherEnd {
+	if window <= 0 || gather.Runs == nil || fz.deps.Queue == nil || fz.deps.MemberDeps == nil || fz.deps.Config.BatchSize() < 2 {
 		return nil
 	}
 	stop := func(reason string, err error) *ending {
@@ -58,13 +56,10 @@ func (fz *Finalize) gatherBatch(ctx context.Context) *ending {
 		}
 	}()
 	deadline := start.Add(window)
-	var pause time.Duration
-	ends := func(facts landingcore.GatherFacts) bool {
-		return landingcore.GatherStep(facts).Action == landingcore.GatherEnd
-	}
+	pause := gatherPollBase
 	for {
 		now := gather.Now()
-		if ends(landingcore.GatherFacts{Stage: landingcore.GatherClock, Now: now, Deadline: deadline}) {
+		if !now.Before(deadline) {
 			logger.Info("landingshed: the batch wait reached its end", "producer", finalizeName, "waited", now.Sub(start), "waitedFor", waitedFor)
 			return nil
 		}
@@ -72,7 +67,7 @@ func (fz *Finalize) gatherBatch(ctx context.Context) *ending {
 		if err != nil {
 			return stop("the queue entry", err)
 		}
-		if ends(landingcore.GatherFacts{Stage: landingcore.GatherOwnEntry, Found: found, HasOutcome: own.Outcome != ""}) {
+		if !found || own.Outcome != "" {
 			return nil
 		}
 		full, err := fz.queueHoldsFullBatch()
@@ -86,29 +81,29 @@ func (fz *Finalize) gatherBatch(ctx context.Context) *ending {
 		if err != nil {
 			return stop("the in-flight runs", err)
 		}
-		if ends(landingcore.GatherFacts{Stage: landingcore.GatherDue, Due: due}) {
+		if len(due) == 0 {
 			if waitedFor != nil {
 				logger.Info("landingshed: the batch wait ends with no run due", "producer", finalizeName, "waited", now.Sub(start))
 			}
 			return nil
 		}
-		facts := landingcore.GatherFacts{Stage: landingcore.GatherPause, Due: due, WaitedFor: waitedFor, PriorPause: pause, Now: now, Deadline: deadline}
 		if covered := fz.deps.PullRequest.PauseCovered; covered != nil {
 			paused, err := covered()
 			if err != nil {
 				return stop("the pause record", err)
 			}
-			facts.Paused = paused
+			if paused {
+				return nil
+			}
 		}
-		next := landingcore.GatherStep(facts)
-		if next.Action == landingcore.GatherEnd {
-			return nil
-		}
-		if next.DueChanged {
+		if slices.Equal(due, waitedFor) {
+			pause = min(2*pause, gatherPollCeiling)
+		} else {
 			logger.Info("landingshed: the run waits for others to join its landing batch", "producer", finalizeName, "due", due, "until", deadline)
+			pause = gatherPollBase
 		}
-		pause, waitedFor = next.Pause, due
-		if err := gather.Sleep(ctx, next.Sleep); err != nil {
+		waitedFor = due
+		if err := gather.Sleep(ctx, min(pause, deadline.Sub(now))); err != nil {
 			if cerr := cancelErr(ctx, finalizeName); cerr != nil {
 				return &ending{err: cerr}
 			}
@@ -125,13 +120,11 @@ func (fz *Finalize) queueHoldsFullBatch() (bool, error) {
 	}
 	queued := 1
 	for _, entry := range entries {
-		other := landingcore.GatherFacts{Stage: landingcore.GatherOtherEntry, Own: entry.Slug == fz.deps.Slug, HasOutcome: entry.Outcome != ""}
-		if landingcore.GatherStep(other).Action == landingcore.GatherProceed && fz.deps.Queue.Live(entry) {
+		if entry.Slug != fz.deps.Slug && entry.Outcome == "" && fz.deps.Queue.Live(entry) {
 			queued++
 		}
 	}
-	count := landingcore.GatherFacts{Stage: landingcore.GatherCount, Queued: queued, BatchSize: fz.deps.Config.BatchSize()}
-	return landingcore.GatherStep(count).Action == landingcore.GatherEnd, nil
+	return queued >= fz.deps.Config.BatchSize(), nil
 }
 
 // runsDue returns, sorted, the slugs of the runs the batch wait waits for at now.
@@ -149,21 +142,15 @@ func (fz *Finalize) runsDue(now, deadline time.Time, window time.Duration) ([]st
 	medians := rowMedians(runs)
 	var due []string
 	for _, run := range runs {
-		left, known := timeToFinalize(run, medians, window, now)
-		facts := landingcore.GatherFacts{
-			Stage:      landingcore.GatherRunCheck,
-			Own:        run.Slug == fz.deps.Slug,
-			SameParent: run.ParentBranch == fz.deps.ParentBranch,
-			Running:    run.Running,
-			PastReview: pastLastReview(run),
-			// A held entry is a halted run's, so a resumed run that has not joined again is still waited for.
-			HasEntry: slices.ContainsFunc(entries, func(entry landingqueue.Entry) bool { return entry.Slug == run.Slug && !entry.Held }),
-			Left:     left,
-			Known:    known,
-			Now:      now,
-			Deadline: deadline,
+		if run.Slug == fz.deps.Slug || run.ParentBranch != fz.deps.ParentBranch || !run.Running || !pastLastReview(run) {
+			continue
 		}
-		if landingcore.GatherStep(facts).Action == landingcore.GatherProceed {
+		// A held entry is a halted run's, so a resumed run that has not joined again is still waited for.
+		if slices.ContainsFunc(entries, func(entry landingqueue.Entry) bool { return entry.Slug == run.Slug && !entry.Held }) {
+			continue
+		}
+		left, known := timeToFinalize(run, medians, window, now)
+		if known && !now.Add(left).After(deadline) {
 			due = append(due, run.Slug)
 		}
 	}

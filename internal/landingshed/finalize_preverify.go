@@ -9,7 +9,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Knatte18/loomyard/internal/landingcore"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/verifytree"
@@ -63,7 +62,7 @@ func (fz *Finalize) preVerify(ctx context.Context) (end *ending, again bool) {
 		return nil, false
 	}
 	parentTip, gates := fz.preVerifyTip(before)
-	if !gates || landingcore.NextPreVerifyStep(landingcore.PreVerifyFacts{Last: landingcore.PreReadLeader, LeftToLeader: fz.leftToLeader(holder)}) != landingcore.PreGate {
+	if !gates || fz.leftToLeader(holder) {
 		return nil, false
 	}
 	logger.Info("landingshed: another run holds the parent lock, so the run gates its merge with the parent before it waits",
@@ -72,20 +71,19 @@ func (fz *Finalize) preVerify(ctx context.Context) (end *ending, again bool) {
 	end = fz.gateAndFix(ctx)
 	dropped := fz.preVerifyDropped
 	fz.preVerifying, fz.preVerifyDropped = false, false
-	switch landingcore.NextPreVerifyStep(landingcore.PreVerifyFacts{Last: landingcore.PreGate, Ended: end != nil, Overtaken: fz.preVerifyOvertaken}) {
-	case landingcore.PreEnd:
+	switch {
+	case end != nil:
 		return end, false
-	case landingcore.PreAgain:
+	case fz.preVerifyOvertaken:
 		return nil, true
-	}
-	if dropped {
+	case dropped:
 		return nil, false
 	}
 	after, err := fz.deps.TaskHead()
 	if err != nil {
 		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the task head after the pre-verify: %w", finalizeName, err)), false
 	}
-	if landingcore.NextPreVerifyStep(landingcore.PreVerifyFacts{Last: landingcore.PreReadHeadAfter, HeadUnchanged: after == before}) == landingcore.PreAgain {
+	if after != before {
 		logger.Info("landingshed: the pre-verify's fixer changed the task branch, so the run merges the parent again", "producer", finalizeName, "from", before, "to", after)
 		return nil, true
 	}
@@ -99,13 +97,11 @@ func (fz *Finalize) preVerify(ctx context.Context) (end *ending, again bool) {
 // On true it also clears the failed gate's landing failure record, which judges nothing once the run is landed.
 // A held lock or no queue answers false, and so does a failed read, which the caller's own read then reports.
 func (fz *Finalize) landedWhilePreVerifying() bool {
-	start := landingcore.PreVerifyFacts{Last: landingcore.PreStartOvertaken, LockHeld: fz.lockHeld, QueueWired: fz.deps.Queue != nil}
-	if landingcore.NextPreVerifyStep(start) != landingcore.PreReadOvertaken {
+	if fz.lockHeld || fz.deps.Queue == nil {
 		return false
 	}
 	entry, found, err := fz.deps.Queue.Read(fz.deps.Slug)
-	read := landingcore.PreVerifyFacts{Last: landingcore.PreReadOvertaken, EntryReadFailed: err != nil, EntryFound: found, EntryLanded: entry.Outcome == landingqueue.OutcomeLanded}
-	if landingcore.NextPreVerifyStep(read) != landingcore.PreOvertaken {
+	if err != nil || !found || entry.Outcome != landingqueue.OutcomeLanded {
 		return false
 	}
 	logger.Info("landingshed: a batch landed the run while its pre-verify gated, so no fixer runs and the run finishes its landing",
@@ -120,8 +116,7 @@ func (fz *Finalize) landedWhilePreVerifying() bool {
 // A failed read returns false too, and is logged.
 func (fz *Finalize) otherLockHolder() (string, bool) {
 	lock := fz.guard.lock
-	start := landingcore.PreVerifyFacts{LockWired: lock.Store != nil && lock.Owner != nil}
-	if landingcore.NextPreVerifyStep(start) != landingcore.PreReadLocks {
+	if lock.Store == nil || lock.Owner == nil {
 		return "", false
 	}
 	owner, err := lock.Owner()
@@ -135,14 +130,7 @@ func (fz *Finalize) otherLockHolder() (string, bool) {
 		return "", false
 	}
 	for _, entry := range entries {
-		judged := landingcore.PreVerifyFacts{
-			Last:          landingcore.PreJudgeLock,
-			EntryErrored:  entry.Err != "",
-			EntryAlive:    entry.Alive,
-			EntryOnParent: entry.Record.Branch == fz.deps.ParentBranch,
-			EntrySameRun:  entry.Record.Owner.SameRun(owner),
-		}
-		if landingcore.NextPreVerifyStep(judged) == landingcore.PreHolder {
+		if entry.Err == "" && entry.Alive && entry.Record.Branch == fz.deps.ParentBranch && !entry.Record.Owner.SameRun(owner) {
 			return entry.Record.Owner.Slug, true
 		}
 	}
@@ -162,27 +150,23 @@ func (fz *Finalize) preVerifyTip(head string) (string, bool) {
 	if err != nil {
 		return skip("whether the parent holds the run's work", err)
 	}
-	step := landingcore.NextPreVerifyStep(landingcore.PreVerifyFacts{Last: landingcore.PreReadHeld, Held: held, QueueWired: fz.deps.Queue != nil})
-	if step == landingcore.PreReadEntry {
+	if held {
+		return "", false
+	}
+	if fz.deps.Queue != nil {
 		entry, found, err := fz.deps.Queue.Read(fz.deps.Slug)
 		if err != nil {
 			return skip("the queue entry", err)
 		}
-		step = landingcore.NextPreVerifyStep(landingcore.PreVerifyFacts{
-			Last:          step,
-			EntryFound:    found,
-			EntryLanded:   entry.Outcome == landingqueue.OutcomeLanded,
-			HeadUnchanged: entry.TaskHead == head,
-		})
-	}
-	if step != landingcore.PreReadMergeRecord {
-		return "", false
+		if found && entry.Outcome == landingqueue.OutcomeLanded && entry.TaskHead == head {
+			return "", false
+		}
 	}
 	record, found, err := ReadMergeRecord(fz.deps.MergeRecordPath)
 	if err != nil {
 		return skip("the merge record", err)
 	}
-	if landingcore.NextPreVerifyStep(landingcore.PreVerifyFacts{Last: step, MergeFound: found, MergedTip: record.MergedTip}) != landingcore.PreReadLeader {
+	if !found || record.MergedTip == "" {
 		return "", false
 	}
 	return record.MergedTip, true
@@ -192,18 +176,15 @@ func (fz *Finalize) preVerifyTip(head string) (string, bool) {
 // the task head is the one it gated, and the parent pair's head is the tip merged into it.
 // A failed read reports false, so the locked pass gates as it would with no pre-verify.
 func (fz *Finalize) preVerifiedStands(parent parentMerger) bool {
-	passed := fz.preVerified.taskHead != ""
-	if landingcore.NextPreVerifyStep(landingcore.PreVerifyFacts{Last: landingcore.PreStartStands, Passed: passed}) != landingcore.PreReadStandsHead {
+	if fz.preVerified.taskHead == "" {
 		return false
 	}
 	head, err := fz.deps.TaskHead()
-	unchanged := err == nil && head == fz.preVerified.taskHead
-	if landingcore.NextPreVerifyStep(landingcore.PreVerifyFacts{Last: landingcore.PreReadStandsHead, HeadUnchanged: unchanged}) != landingcore.PreReadParentHead {
+	if err != nil || head != fz.preVerified.taskHead {
 		return false
 	}
 	parentHead, err := parent.HeadSHA()
-	unmoved := err == nil && parentHead == fz.preVerified.parentTip
-	if landingcore.NextPreVerifyStep(landingcore.PreVerifyFacts{Last: landingcore.PreReadParentHead, ParentUnchanged: unmoved}) != landingcore.PreStands {
+	if err != nil || parentHead != fz.preVerified.parentTip {
 		return false
 	}
 	logger.Info("landingshed: the task head and the parent are those the run's pre-verify passed, so it lands on that pass unless other runs wait in the queue",
@@ -214,16 +195,14 @@ func (fz *Finalize) preVerifiedStands(parent parentMerger) bool {
 // preVerifiedAtTaskHead reports whether this pass's pre-verify passed at the task head as it stands.
 // That gate pass judged every fixer change the head holds.
 func (fz *Finalize) preVerifiedAtTaskHead() (bool, error) {
-	passed := fz.preVerified.taskHead != ""
-	if landingcore.NextPreVerifyStep(landingcore.PreVerifyFacts{Last: landingcore.PreStartAtHead, Passed: passed}) != landingcore.PreReadAtHead {
+	if fz.preVerified.taskHead == "" {
 		return false, nil
 	}
 	head, err := fz.deps.TaskHead()
 	if err != nil {
 		return false, fmt.Errorf("landingshed: %s: read the task head: %w", finalizeName, err)
 	}
-	read := landingcore.PreVerifyFacts{Last: landingcore.PreReadAtHead, HeadUnchanged: head == fz.preVerified.taskHead}
-	return landingcore.NextPreVerifyStep(read) == landingcore.PreAtHead, nil
+	return head == fz.preVerified.taskHead, nil
 }
 
 // checkGate runs gate over the merged tree and returns its verdict.
@@ -231,11 +210,8 @@ func (fz *Finalize) preVerifiedAtTaskHead() (bool, error) {
 // That pass then stands for the gate.
 // A run that joins while a watched gate is young stops it, and it then returns no verdict.
 func (fz *Finalize) checkGate(ctx context.Context, gate verifyGate) (reason string, halting bool, result verifytree.Result, err error) {
-	start := landingcore.PreVerifyFacts{Last: landingcore.PreStartGate, MergedUpToDate: fz.mergedUpToDate, Passed: fz.preVerified.taskHead != ""}
-	if landingcore.NextPreVerifyStep(start) == landingcore.PreReadGateHead {
-		head, headErr := fz.deps.TaskHead()
-		read := landingcore.PreVerifyFacts{Last: landingcore.PreReadGateHead, HeadUnchanged: headErr == nil && head == fz.preVerified.taskHead}
-		if landingcore.NextPreVerifyStep(read) == landingcore.PreGatePassed {
+	if fz.mergedUpToDate && fz.preVerified.taskHead != "" {
+		if head, err := fz.deps.TaskHead(); err == nil && head == fz.preVerified.taskHead {
 			logger.Info("landingshed: the merge-in brought no parent commits onto the head the pre-verify passed, so the gate stands on that pass", "producer", finalizeName, "head", head)
 			return "", false, verifytree.Result{}, nil
 		}

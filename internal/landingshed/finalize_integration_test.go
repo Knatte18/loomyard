@@ -336,6 +336,46 @@ func TestFinalize_OverRealHub(t *testing.T) {
 	})
 }
 
+// trackedFile is a path and its content, committed on a hub's prime.
+type trackedFile struct{ path, content string }
+
+// plainTrackedFiles give the directory proj its own ignore rules and one tracked file.
+// One more tracked file stands at the top.
+var plainTrackedFiles = []trackedFile{{"proj/.gitignore", "bin/\nobj/\n"}, {"proj/src.txt", "source\n"}, {"top.txt", "top\n"}}
+
+// plainTrackedHub is a hub whose prime commits plainTrackedFiles before the pairs task and parent are added.
+var plainTrackedHub = &hubforge.Registration{
+	Key:  "landingshed-plain-tracked",
+	Base: hubforge.Shape{Anchor: "."},
+	Build: func(tb testing.TB, h *hubforge.Hub) {
+		commitTrackedFilesAndAddPairs(tb, h, plainTrackedFiles)
+	},
+}
+
+// commitTrackedFilesAndAddPairs commits tracked on h's prime in order, then adds the pairs task and parent.
+// The pairs fork after the commits, so both carry the files.
+func commitTrackedFilesAndAddPairs(tb testing.TB, h *hubforge.Hub, tracked []trackedFile) {
+	tb.Helper()
+	for _, f := range tracked {
+		writeWithParents(tb, filepath.Join(h.PrimeWorktree(), f.path), f.content)
+		gitkit.Git(tb, h.PrimeWorktree(), "add", "-f", f.path)
+		gitkit.Git(tb, h.PrimeWorktree(), "commit", "-q", "-m", "add "+f.path)
+	}
+	hubforge.AddPair(tb, h, "task")
+	hubforge.AddPair(tb, h, "parent")
+}
+
+// writeWithParents writes content to path, making its parent directories first.
+func writeWithParents(tb testing.TB, path, content string) {
+	tb.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		tb.Fatalf("MkdirAll(%s): %v", filepath.Dir(path), err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		tb.Fatalf("WriteFile(%s): %v", path, err)
+	}
+}
+
 // TestFinalize_RemovesIgnoredLeftoversOfADeletedDirectory lands a task whose parent deleted the directory proj.
 // The task worktree holds files that only proj's own ignore rules ignored.
 func TestFinalize_RemovesIgnoredLeftoversOfADeletedDirectory(t *testing.T) {

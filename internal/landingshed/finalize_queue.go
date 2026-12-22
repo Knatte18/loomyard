@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
-	"github.com/Knatte18/loomyard/internal/landingcore"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
@@ -75,13 +74,10 @@ const (
 // A run whose landing needs GitHub writes no entry, and so does one whose need cannot be read.
 // It returns nil when the call goes on, with an entry written or none, and how the call ends otherwise.
 func (fz *Finalize) joinQueue(ctx context.Context, summary summaryparser.Summary, credit string) *ending {
-	facts := landingcore.JoinFacts{QueueWired: fz.deps.Queue != nil, Squash: fz.deps.Config.Squash, MergeInMode: beamsetting.PullRequestMergeIn}
-	if !landingcore.JoinChoice(facts).Writes {
+	if fz.deps.Queue == nil {
 		return nil
 	}
-	needsGitHub, err := fz.needsGitHubOnDisk()
-	facts.NeedsGitHub, facts.NeedsGitHubFailed = needsGitHub, err != nil
-	if !landingcore.JoinChoice(facts).Writes {
+	if needsGitHub, err := fz.needsGitHubOnDisk(); err != nil || needsGitHub {
 		return nil
 	}
 	if end := fz.pushRecords(); end != nil {
@@ -90,12 +86,13 @@ func (fz *Finalize) joinQueue(ctx context.Context, summary summaryparser.Summary
 	failed := func(what string, err error) *ending {
 		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: %s: %w", finalizeName, what, err))
 	}
+	trueMerge := !fz.deps.Config.Squash
 	if readMode := fz.deps.PullRequest.Mode; readMode != nil {
 		mode, err := readMode()
 		if err != nil {
 			return failed("read the pull request mode", err)
 		}
-		facts.Mode = mode
+		trueMerge = trueMerge || mode == beamsetting.PullRequestMergeIn
 	}
 	owner, err := fz.deps.Lock.Owner()
 	if err != nil {
@@ -119,7 +116,7 @@ func (fz *Finalize) joinQueue(ctx context.Context, summary summaryparser.Summary
 		TaskHead:    taskHead,
 		RecordsHead: recordsHead,
 		Message:     message,
-		TrueMerge:   landingcore.JoinChoice(facts).TrueMerge,
+		TrueMerge:   trueMerge,
 		JoinedAt:    time.Now().UTC(),
 	})
 	if err != nil {
@@ -225,7 +222,10 @@ func (fz *Finalize) landHeld(ctx context.Context, notice string) *ending {
 	}
 	// The landed diff of the run's own landing commit starts at its first parent.
 	// A head that is not that commit has no known base.
-	base := landingcore.HeldLandingBase(commit, own)
+	base := ""
+	if own {
+		base = commit + "^1"
+	}
 	made, err := fz.ownCommitToSettle(commit, own)
 	if err == nil {
 		err = fz.settleLanding(made)
@@ -242,7 +242,6 @@ func (fz *Finalize) landHeld(ctx context.Context, notice string) *ending {
 // Otherwise it is the newest parent commit naming the run.
 // With neither it returns the parent's head and false.
 func (fz *Finalize) ownLandingCommit() (string, bool, error) {
-	var facts landingcore.HeldLandingFacts
 	if fz.deps.Queue != nil {
 		entry, found, err := fz.deps.Queue.Read(fz.deps.Slug)
 		if err != nil {
@@ -253,21 +252,19 @@ func (fz *Finalize) ownLandingCommit() (string, bool, error) {
 			if err != nil {
 				return "", false, fmt.Errorf("landingshed: %s: test whether the parent holds the landing commit: %w", finalizeName, err)
 			}
-			facts.EntryCommit, facts.EntryOnParent = entry.Commit, onParent
+			if onParent {
+				return entry.Commit, true, nil
+			}
 		}
-	}
-	if commit, own := landingcore.HeldLandingCommit(facts); own {
-		return commit, true, nil
 	}
 	if fz.deps.NewestLanding != nil {
 		commit, found, err := fz.deps.NewestLanding()
 		if err != nil {
 			return "", false, fmt.Errorf("landingshed: %s: find the run's landing on the parent branch: %w", finalizeName, err)
 		}
-		facts.Newest, facts.NewestFound = commit, found
-	}
-	if commit, own := landingcore.HeldLandingCommit(facts); own {
-		return commit, true, nil
+		if found {
+			return commit, true, nil
+		}
 	}
 	parent, err := fz.parentOpener()
 	if err != nil {
@@ -277,9 +274,7 @@ func (fz *Finalize) ownLandingCommit() (string, bool, error) {
 	if err != nil {
 		return "", false, fmt.Errorf("landingshed: %s: read the head of parent branch %q: %w", finalizeName, fz.deps.ParentBranch, err)
 	}
-	facts.ParentHead = head
-	commit, own := landingcore.HeldLandingCommit(facts)
-	return commit, own, nil
+	return head, false, nil
 }
 
 // holdsFixerChange reports whether the run's attempt record holds a fixer change in the current row entry.
@@ -289,8 +284,7 @@ func (fz *Finalize) holdsFixerChange() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	facts := landingcore.LeadFacts{Last: landingcore.LeadReadAttempts, AttemptUndecoded: reason != "", FixerBaseline: rec.Baseline != ""}
-	return landingcore.NextLeadStep(facts) == landingcore.LeadChangeHeld, nil
+	return reason != "" || rec.Baseline != "", nil
 }
 
 // keepOutOfBatches gives the run's queue entry the failed outcome at the task head when it has none,
@@ -307,8 +301,7 @@ func (fz *Finalize) keepOutOfBatches(ctx context.Context) *ending {
 	if err != nil {
 		return failed("read the queue entry", err)
 	}
-	facts := landingcore.LeadFacts{Last: landingcore.LeadReadEntry, EntryFound: found, EntryHasOutcome: entry.Outcome != ""}
-	if landingcore.NextLeadStep(facts) != landingcore.LeadKeepOut {
+	if !found || entry.Outcome != "" {
 		return nil
 	}
 	head, err := fz.deps.TaskHead()
@@ -351,14 +344,12 @@ func (fz *Finalize) othersQueued() bool {
 
 // mergeNeedsSession reports whether merging the parent branch into the task branch would stop on a conflict.
 func (fz *Finalize) mergeNeedsSession() (bool, error) {
-	facts := landingcore.LeadFacts{Last: landingcore.LeadCheckMerge, MergeSeam: fz.deps.MergesClean != nil}
-	if landingcore.NextLeadStep(facts) != landingcore.LeadReadMergeClean {
+	if fz.deps.MergesClean == nil {
 		return false, nil
 	}
 	clean, err := fz.deps.MergesClean(fz.deps.ParentBranch)
 	if err != nil {
 		return false, fmt.Errorf("landingshed: %s: test whether parent branch %q merges cleanly: %w", finalizeName, fz.deps.ParentBranch, err)
 	}
-	facts.Last, facts.Clean = landingcore.LeadReadMergeClean, clean
-	return landingcore.NextLeadStep(facts) == landingcore.LeadFreeLock, nil
+	return !clean, nil
 }

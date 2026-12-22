@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
-	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -20,7 +19,7 @@ func TestHistoryRewrites(t *testing.T) {
 
 	t.Run("ImportChainReusesEachTreeAndIdentityAndLeavesNoRef", func(t *testing.T) {
 		t.Parallel()
-		dir, repo := gitrepo.NewRigEmptyRepo(t)
+		dir, repo := newRepo(t)
 		base := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)
 		for i, content := range []string{"one", "two", "three"} {
 			writeFile(t, dir, "file"+content+".txt", content)
@@ -62,7 +61,7 @@ func TestHistoryRewrites(t *testing.T) {
 
 	t.Run("ExpireUnreachableReflogDropsOnlyWhatTheTipNoLongerReaches", func(t *testing.T) {
 		t.Parallel()
-		dir, repo := gitrepo.NewRigEmptyRepo(t)
+		dir, repo := newRepo(t)
 		writeFile(t, dir, "a.txt", "first")
 		commitAll(t, dir, "first")
 		first := resolveRevOrFatal(t, dir, "HEAD")

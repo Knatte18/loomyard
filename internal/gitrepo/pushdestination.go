@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
 
 	"github.com/Knatte18/loomyard/internal/gitexec"
@@ -53,30 +52,34 @@ func (r *Repo) resolvePushDestination(remote, branch string, ns RefNamespace) (p
 		if err != nil {
 			return pushDestination{}, err
 		}
-		facts := pushDestinationFacts{
-			remote:           remote,
-			branchRef:        plumbing.ReferenceName(ns.Branch(branch)),
-			branchPushRemote: cfg.Raw.Section("branch").Subsection(branch).Option("pushRemote"),
-			pushDefault:      cfg.Raw.Section("remote").Option("pushDefault"),
-			remoteFetch:      map[string][]config.RefSpec{},
+		dest := pushDestination{remote: remote, branch: branch, namespace: ns}
+		if remote == "" {
+			upstream := cfg.Branches[branch]
+			candidates := []string{cfg.Raw.Section("branch").Subsection(branch).Option("pushRemote"), cfg.Raw.Section("remote").Option("pushDefault")}
+			if upstream != nil {
+				candidates = append(candidates, upstream.Remote)
+			}
+			dest.remote = defaultPushRemote
+			for _, candidate := range candidates {
+				if candidate != "" {
+					dest.remote = candidate
+					break
+				}
+			}
+			dest.setUpstream = upstream == nil || upstream.Remote == "" || upstream.Merge == ""
 		}
-		if upstream := cfg.Branches[branch]; upstream != nil {
-			facts.upstreamRemote = upstream.Remote
-			facts.upstreamMerge = upstream.Merge.String()
-		}
-		for name, remoteConfig := range cfg.Remotes {
-			facts.remoteFetch[name] = remoteConfig.Fetch
-		}
-		answer := choosePushDestination(facts)
-		dest := pushDestination{
-			remote:      answer.remote,
-			branch:      branch,
-			trackingRef: answer.trackingRef,
-			setUpstream: answer.setUpstream,
-			namespace:   ns,
-		}
-		if !answer.configured {
+		remoteConfig, configured := cfg.Remotes[dest.remote]
+		if !configured {
 			dest.url = dest.remote
+			dest.setUpstream = false
+			return dest, nil
+		}
+		branchRef := plumbing.ReferenceName(ns.Branch(branch))
+		for _, spec := range remoteConfig.Fetch {
+			if spec.Match(branchRef) {
+				dest.trackingRef = spec.Dst(branchRef).String()
+				break
+			}
 		}
 		return dest, nil
 	})
@@ -106,7 +109,7 @@ func (r *Repo) resolvePushDestination(remote, branch string, ns RefNamespace) (p
 // A destination with nothing to record takes no lock.
 // Its callers log a failure and never return it, since the transfer it records has already landed.
 func (r *Repo) recordPush(dest pushDestination, sha string, keepNewer bool) error {
-	if !recordsPush(dest.trackingRef, dest.setUpstream) {
+	if dest.trackingRef == "" && !dest.setUpstream {
 		return nil
 	}
 	return r.withRemoteRefs(func() error {
@@ -131,22 +134,18 @@ func (r *Repo) moveTrackingRef(trackingRef, sha string, keepNewer bool) error {
 	if err != nil && !absent {
 		return err
 	}
-	facts := trackingRefFacts{sha: sha, current: current, absent: absent, keepNewer: keepNewer}
-	move := chooseTrackingRefMove(facts)
-	if move == trackingRefReadAncestry {
-		facts.currentDescends, err = r.IsAncestor(sha, current)
-		if err != nil {
-			return err
-		}
-		facts.ancestryRead = true
-		move = chooseTrackingRefMove(facts)
-	}
-	switch move {
-	case trackingRefNothing, trackingRefKeep:
+	switch {
+	case sha == "" && absent, current == sha:
 		return nil
-	case trackingRefDelete:
+	case sha == "":
 		_, err := r.runChecked("update-ref", "-m", PushReflogSubject, "-d", trackingRef)
 		return err
+	}
+	if keepNewer && !absent {
+		newer, err := r.IsAncestor(sha, current)
+		if err != nil || newer {
+			return err
+		}
 	}
 	if written, err := r.updateTrackingRefInProcess(trackingRef, sha); written || err != nil {
 		return err

@@ -26,8 +26,8 @@ Paths in the tables are relative to the package named in the heading, or to `int
 
 | Stand-in | Test files | Simulates (owner) | Verdict | What replaces it |
 |---|---|---|---|---|
-| `anchorFake` seams for hub, anchor, owner, lock and move-record reads, and `fakeChange` | `anchor_test.go` | `fabricengine`, `lymcwd`, `boardengine`, `parentlock` | `real` | Removed elsewhere, replaced by `fabriccore` rows and `TestCommand_Anchor`'s steps; kept, answering benignly unless a row's check needs a failure or standing record, only for `TestChangeAnchor`'s rows over reed, dobbies, hibernation, relay and gates |
-| `anchorFake` seams for reed, dobbies, hibernation, relay and gates | `anchor_test.go` | `reedengine`, `dobbyengine`, `hibernatecli`, `gateslot`, Slack relay | `goes` | Kept for `TestChangeAnchor`; live-session answers cannot be produced below tier2 |
+| `anchorFake` seams for hub, anchor, owner, lock and move-record reads, and `fakeChange` | `anchor_test.go` | `fabricengine`, `lymcwd`, `boardengine`, `parentlock` | `real` | `anchorDeps` over a `hubforge` hub and the real `AnchorChange`; tier1 |
+| `anchorFake` seams for reed, dobbies, hibernation, relay and gates | `anchor_test.go` | `reedengine`, `dobbyengine`, `hibernatecli`, `gateslot`, Slack relay | `goes` | Live-session answers cannot be produced below tier2; those cases move to the owners or go to tier2 |
 | `fabriclayout.RemoveResult` and `pairteardown.SessionResult` literals | `removefields_test.go` | Removal results | `real` | Results of a real removal; tier1, tier2 for ended sessions |
 | Hand-written webster `state.json` and `outcome.yaml` | `mergescenario_integration_test.go` | Webster state (`websterengine`) | `real` | `websterengine.SaveState` and the outcome writer; already tier1 |
 | Marshalled `hibernateengine.Request` file | `hibernatedaemon_test.go` | Hibernate request (`hibernateengine`) | `real` | The request writer, exported; the file stays tier0 |
@@ -39,7 +39,7 @@ Paths in the tables are relative to the package named in the heading, or to `int
 
 | Stand-in | Test files | Simulates (owner) | Verdict | What replaces it |
 |---|---|---|---|---|
-| Transport and push-rejection stderr texts | `gitexec/transport_test.go`, `gitrepo/pushretry_test.go`, `gitrepo/pushrules_test.go` | git output | `external` | Recorded stderr with source lines; `transport_integration_test.go` is the start of the contract test |
+| Transport and push-rejection stderr texts | `gitexec/transport_test.go`, `gitrepo/pushretry_test.go` | git output | `external` | Recorded stderr with source lines; `transport_integration_test.go` is the start of the contract test |
 | Version probe answers | `gitexec/gitexec_test.go` (`TestCheckFloor`) | `git --version` | `external` | Recorded version lines and a contract test |
 | Start seam returning `os.PathError` | `gitexec/startretry_test.go` | OS refusing to start git | `external` | A recorded failure in the one home, `gitexec` |
 | Shell scripts as `ext::` remotes that hang or print | `gitexec/gitexec_unix_test.go` | A remote that real git talks to | `external` | Stays under real git; `gitexec` is its single home |

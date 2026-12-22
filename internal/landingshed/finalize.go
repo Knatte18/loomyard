@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -31,7 +32,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/landingcore"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/landingwait"
 	"github.com/Knatte18/loomyard/internal/langtable"
@@ -372,30 +372,34 @@ func (fz *Finalize) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 	if err != nil {
 		return "", shedengine.OutputPointer{}, err
 	}
-	// A parent that moves during the gather makes the run lead, and it then lands with no gather wait.
-	at, again := landingcore.StepStart, false
-	for {
-		step := landingcore.NextPassStep(landingcore.PassFacts{Last: at, Front: front, Again: again, PreVerified: fz.preVerified.taskHead != ""})
-		var end *ending
-		switch step {
-		case landingcore.StepMergeUnlocked:
-			front = front || at != landingcore.StepStart
-			end = fz.mergeUnlocked(ctx, front)
-		case landingcore.StepChangeStop:
-			end = fz.changeStop(ctx)
-		case landingcore.StepJoinQueue:
-			end = fz.joinQueue(ctx, *summary, credit)
-		case landingcore.StepPreVerify:
-			end, again = fz.preVerify(ctx)
-		case landingcore.StepGather:
-			end = fz.gatherBatch(ctx)
-		case landingcore.StepLandUnderLock:
-			end = fz.landUnderLock(ctx, front, *summary, credit)
+	for ; ; front = true {
+		if end := fz.mergeUnlocked(ctx, front); end != nil {
+			return end.result()
 		}
+		if end := fz.changeStop(ctx); end != nil {
+			return end.result()
+		}
+		if end := fz.joinQueue(ctx, *summary, credit); end != nil {
+			return end.result()
+		}
+		end, again := fz.preVerify(ctx)
 		if end != nil {
 			return end.result()
 		}
-		at = step
+		if again {
+			continue
+		}
+		// A pass back from a fixer lands at the front of the queue, so only a first pass waits for a batch.
+		// A pass whose pre-verify stands leads only the runs already queued, so it waits for none.
+		// A parent that moves meanwhile makes the run lead, and it then lands with no gather wait.
+		if !front && fz.preVerified.taskHead == "" {
+			if end := fz.gatherBatch(ctx); end != nil {
+				return end.result()
+			}
+		}
+		if end := fz.landUnderLock(ctx, front, *summary, credit); end != nil {
+			return end.result()
+		}
 	}
 }
 
@@ -411,12 +415,12 @@ func (fz *Finalize) detachedStop(ctx context.Context) *ending {
 	if err != nil {
 		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read whether the task worktree is detached: %w", finalizeName, err))
 	}
-	switch landingcore.NextPassStep(landingcore.PassFacts{Last: landingcore.StepReadDetach, Detached: detach.Detached, DetachedDirty: len(detach.Dirty) > 0, DetachMarker: detach.Marker}) {
-	case landingcore.StepMergeUnlocked:
+	switch {
+	case !detach.Detached:
 		return nil
-	case landingcore.StepHaltDetachedDirty:
+	case len(detach.Dirty) > 0:
 		return halt(ctx, finalizeName, fmt.Sprintf("the task worktree is detached with uncommitted paths: %s; way forward: clean them in the task worktree, then `lym loom resume`", dirtyPathList(detach.Dirty)))
-	case landingcore.StepHaltDetachedUnmarked:
+	case !detach.Marker:
 		return halt(ctx, finalizeName, fmt.Sprintf("the task worktree is detached at %s with no detach marker; way forward: check the task branch out in the task worktree, then `lym loom resume`", detach.Commit))
 	}
 	return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: the task worktree is detached at %s with a detach marker, which Shed.Restore restores before any row runs", finalizeName, detach.Commit))
@@ -436,37 +440,21 @@ func (fz *Finalize) detachedStop(ctx context.Context) *ending {
 // It returns nil when the caller goes on to the parent lock, and how the call ends otherwise.
 func (fz *Finalize) mergeUnlocked(ctx context.Context, front bool) *ending {
 	// A landed run's work is not merged back into its branch while the task head is unchanged.
-	landedOnParent := func(tipRead bool) (bool, error) {
-		facts := landingcore.PassFacts{Last: landingcore.StepStartUnlockedMerge, QueueWired: fz.deps.Queue != nil, TipRead: tipRead}
-		var entry landingqueue.Entry
-		for {
-			step := landingcore.NextPassStep(facts)
-			switch step {
-			case landingcore.StepReadEntry:
-				read, found, err := fz.deps.Queue.Read(fz.deps.Slug)
-				if err != nil {
-					return false, err
-				}
-				entry, facts.EntryLanded = read, found && read.Outcome == landingqueue.OutcomeLanded
-			case landingcore.StepReadTaskHead:
-				head, err := fz.deps.TaskHead()
-				if err != nil {
-					return false, err
-				}
-				facts.TaskHeadIsEntry = head == entry.TaskHead
-			case landingcore.StepReadEntryOnParent:
-				onParent, err := fz.deps.IsAncestor(entry.Commit, "refs/heads/"+fz.deps.ParentBranch)
-				if err != nil {
-					return false, err
-				}
-				facts.OnParent = onParent
-			default:
-				return step == landingcore.StepSkipUnlockedMerge, nil
-			}
-			facts.Last = step
+	landedOnParent := func() (bool, error) {
+		if fz.deps.Queue == nil {
+			return false, nil
 		}
+		entry, found, err := fz.deps.Queue.Read(fz.deps.Slug)
+		if err != nil || !found || entry.Outcome != landingqueue.OutcomeLanded {
+			return false, err
+		}
+		head, err := fz.deps.TaskHead()
+		if err != nil || head != entry.TaskHead {
+			return false, err
+		}
+		return fz.deps.IsAncestor(entry.Commit, "refs/heads/"+fz.deps.ParentBranch)
 	}
-	landed, err := landedOnParent(false)
+	landed, err := landedOnParent()
 	if err != nil {
 		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read whether the run already landed: %w", finalizeName, err))
 	}
@@ -478,7 +466,7 @@ func (fz *Finalize) mergeUnlocked(ctx context.Context, front bool) *ending {
 	if err != nil {
 		return halt(ctx, finalizeName, ownerHoldsReadReason(err))
 	}
-	if landingcore.NextPassStep(landingcore.PassFacts{Last: landingcore.StepReadHeld, Held: held}) == landingcore.StepSkipUnlockedMerge {
+	if held {
 		return nil
 	}
 	// The pre-push check leaves a run at this row alone,
@@ -488,18 +476,18 @@ func (fz *Finalize) mergeUnlocked(ctx context.Context, front bool) *ending {
 	}
 	fz.readConfigBeforeMerge()
 	needsGitHub, readErr := fz.needsGitHubOnDisk()
-	takeOwedLocal := landingcore.NextPassStep(landingcore.PassFacts{Last: landingcore.StepReadNeedsGitHub, NeedsGitHub: needsGitHub, NeedsGitHubFailed: readErr != nil}) == landingcore.StepMergeTipTakingOwed
+	// The decision under the lock ends the call on a failed read, so the read's error only keeps the owed tips out here.
+	takeOwedLocal := readErr == nil && !needsGitHub
 	tip, lockReason, err := parentMergeTip(ctx, fz.deps, fz.guard, finalizeName, front, takeOwedLocal)
 	// This is the call's first fetch of the parent, so an unreachable origin is waited out from here.
-	transport := err != nil && shedtransient.Class(err) == shedengine.TransientGitTransport
-	if landingcore.NextPassStep(landingcore.PassFacts{Last: landingcore.StepReadMergeTip, TransportError: transport}) == landingcore.StepMarkTransient {
+	if err != nil && shedtransient.Class(err) == shedengine.TransientGitTransport {
 		err = shedengine.MarkTransient(shedengine.TransientGitTransport, err)
 	}
 	if end := lockEnding(ctx, finalizeName, lockReason, err); end != nil {
 		return end
 	}
 	// The tip read under the lock finishes an earlier move's records, which can mark this run landed.
-	if landed, err = landedOnParent(true); err != nil {
+	if landed, err = landedOnParent(); err != nil {
 		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read whether the run already landed: %w", finalizeName, err))
 	}
 	if landed {
@@ -512,7 +500,7 @@ func (fz *Finalize) mergeUnlocked(ctx context.Context, front bool) *ending {
 	// so parent commits this merge brought onto a fixer's let-through change are taken out of that change now.
 	// A record that does not decode is left for the gate, which halts naming it.
 	rec, reason, err := fz.readAttempts(FixerAttemptsPath(fz.deps.RecordsDir, finalizeName))
-	if landingcore.NextPassStep(landingcore.PassFacts{Last: landingcore.StepReadAttempts, AttemptsRead: err == nil && reason == ""}) == landingcore.StepRebaseBaseline {
+	if err == nil && reason == "" {
 		_, err = fz.rebaseAfterParentMerge(rec)
 	}
 	if err != nil {
@@ -548,10 +536,9 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 	fz.lockFreed, fz.join = false, joinState{}
 
 	// A landing already known to need GitHub waits for the parent's push without holding the lock.
-	if landingcore.NextPassStep(landingcore.PassFacts{Last: landingcore.StepStartLock, PushStateWired: fz.deps.ParentPushState != nil}) == landingcore.StepReadNeedsGitHubForPush {
+	if fz.deps.ParentPushState != nil {
 		// A failed read answers false here, since the decision under the lock makes the same read and ends the call on it.
-		needsGitHub, _ := fz.needsGitHubOnDisk()
-		if landingcore.NextPassStep(landingcore.PassFacts{Last: landingcore.StepReadNeedsGitHubForPush, NeedsGitHub: needsGitHub}) == landingcore.StepWaitParentPush {
+		if needsGitHub, _ := fz.needsGitHubOnDisk(); needsGitHub {
 			if end := fz.parentPushBlocks(ctx); end != nil {
 				return end
 			}
@@ -585,8 +572,7 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 	}
 	// Inside a tent a landing through GitHub halts here, before the landing gate whose work the host-shell rerun repeats.
 	// A landing another run recorded while this one waited for the lock is seen here.
-	route := landingcore.NextPassStep(landingcore.PassFacts{Last: landingcore.StepPullRequestLanding, GitHubLanding: landing.merge})
-	if route == landingcore.StepTentedHalt {
+	if landing.merge {
 		if end := tentedHalt(ctx, fz.deps, finalizeName, LandingStopPrefix); end != nil {
 			return end
 		}
@@ -597,18 +583,19 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 
 	// Step 1b2c: a landing that does not go through GitHub acts on the run's queue entry.
 	action := queueOff
-	if route == landingcore.StepActOnEntry {
+	if !landing.merge {
 		if action, end = fz.actOnOutcome(ctx); end != nil {
 			return end
 		}
-		switch landingcore.NextPassStep(landingcore.PassFacts{Last: landingcore.StepActOnEntry, EntryHeld: action == queueHeld, EntryMergeFirst: action == queueMergeFirst, MergedForConflict: fz.mergedForConflict, LockHeld: fz.lockHeld}) {
-		case landingcore.StepLandHeld:
+		switch {
+		case action == queueHeld:
 			end := fz.landHeld(ctx, fz.configChangeNotice())
 			if end.err == nil && end.outcome == shedengine.Done && landing.dropBeamRecord {
 				fz.dropBeamRecord()
 			}
 			return end
-		case landingcore.StepFreeForConflict:
+		case action == queueMergeFirst && !fz.mergedForConflict && fz.lockHeld:
+			// The conflict session never runs under the lock, so the caller merges unlocked and queues again.
 			fz.mergedForConflict = true
 			fz.freeLock()
 			return nil
@@ -704,56 +691,45 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 		}
 		title, body, landingMessage := fz.landingTexts(summary, credit)
 
-		for at := landingcore.StepGatedTree; ; {
-			step := landingcore.NextPassStep(landingcore.PassFacts{Last: at, GitHubLanding: landing.merge, Retried: retried})
-			if step == landingcore.StepMergeParentSide {
-				break
-			}
-			var end *ending
-			switch step {
-			// Step 2b: commit the parent pair's own run records,
-			// so a sibling run's uncommitted status record does not trip the parent-side merge guard.
-			case landingcore.StepCommitParentRecords:
-				end = fz.commitParentRecords(ctx)
-			// Step 5: re-check the lock immediately before the landing, so a release since the acquire lands nothing.
-			case landingcore.StepRecheckLock:
-				end = fz.recheckLock(ctx)
-			// Step 5b: a landing through an open pull request merges it on GitHub first, once,
-			// so the parent-side merge below finds the parent holding the task's work.
-			case landingcore.StepMergeOnGitHub:
-				end = fz.mergeOnGitHub(ctx, parentHandle, landing, title, body)
-			}
-			if end != nil {
+		// Step 2b: commit the parent pair's own run records,
+		// so a sibling run's uncommitted status record does not trip the parent-side merge guard.
+		if end := fz.commitParentRecords(ctx); end != nil {
+			return end
+		}
+
+		// Step 5: re-check the lock immediately before the landing, so a release since the acquire lands nothing.
+		if end := fz.recheckLock(ctx); end != nil {
+			return end
+		}
+
+		// Step 5b: a landing through an open pull request merges it on GitHub first, once,
+		// so the parent-side merge below finds the parent holding the task's work.
+		// The retry never comes back here, since the GitHub merge is done.
+		if landing.merge && !retried {
+			if end := fz.mergeOnGitHub(ctx, parentHandle, landing, title, body); end != nil {
 				return end
 			}
-			at = step
 		}
 
 		// Step 6: the parent-side merge, this producer's own merge critical section.
 		// `MergeOptions.Message` is set whether or not `Config.Squash` is true.
 		// It is the conclude-commit message for both merge shapes.
 		// Gating it on Squash would leave the non-squash landing commit with an unset message.
+		// A parent that takes its pull request at once always squashes on GitHub,
+		// so the parent-side merge squashes too, whatever landing.yaml says.
+		// A true merge never squashes, since a squash would drop the merged commit from the parent's history.
 		// A merge that does not squash never fast-forwards, so it leaves a commit that carries the landing message.
-		squash := landingcore.ParentMergeOutcome(landingcore.ParentMergeFacts{ConfigSquash: fz.deps.Config.Squash, AtOnce: landing.atOnce, TrueMerge: landing.trueMerge}).Squash
-		mergeOpts := fabriclayout.MergeOptions{Squash: squash, NoFastForward: true, Message: landingMessage}
+		mergeOpts := fabriclayout.MergeOptions{Squash: (fz.deps.Config.Squash || landing.atOnce) && !landing.trueMerge, NoFastForward: true, Message: landingMessage}
 		mergeResult, mergeErr := parentHandle.Merge(fz.deps.TaskBranch, mergeOpts)
-		var mergeInRequired *fabricengine.ErrMergeInRequired
-		var guardErr *fabricengine.MergeGuardError
-		choice := landingcore.ParentMergeOutcome(landingcore.ParentMergeFacts{
-			Last:            landingcore.StepMergeParentSide,
-			MergeError:      mergeErr,
-			MergeInRequired: errors.As(mergeErr, &mergeInRequired),
-			Retried:         retried,
-			GuardDirty:      errors.As(mergeErr, &guardErr) && guardErr.WorktreeDirty(),
-		})
-		if choice.Next == landingcore.StepSettleLanding {
+		if mergeErr == nil {
 			// The landing has happened on the local parent, and its push is handed to the parent's pusher.
 			// A beam's spent pull request record is dropped once that hand-off answers Done.
 			// The parent's head right after the merge goes to both landing records.
 			// On a pass whose merge commits, it is the run's own landing commit.
 			landed, headErr := parentHandle.HeadSHA()
+			// A merge that reports it was up to date made no commit, so its landing commit is found in the parent's history.
 			made := ""
-			if landingcore.ParentMergeOutcome(landingcore.ParentMergeFacts{Last: landingcore.StepReadLandedHead, UpToDate: mergeResult.AlreadyUpToDate, HeadFailed: headErr != nil}).MadeCommit {
+			if !mergeResult.AlreadyUpToDate && headErr == nil {
 				made = landed
 			}
 			if err := fz.settleLanding(made); err != nil {
@@ -766,16 +742,20 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 			}
 			return end
 		}
-		// Steps 6-7: a guard error carrying the dirty-worktree reason is recognized by its accessor, not a matched string.
-		// The error is surfaced verbatim: never stash, never reset, never retry.
-		switch choice.Next {
-		case landingcore.StepRetryMerge:
+		var mergeInRequired *fabricengine.ErrMergeInRequired
+		if !retried && errors.As(mergeErr, &mergeInRequired) {
 			retried = true
 			continue
-		case landingcore.StepReasonDirtyParent:
+		}
+
+		// Steps 6-7: a guard error carrying the dirty-worktree reason is recognized by its accessor, not a matched string.
+		// The error is surfaced verbatim: never stash, never reset, never retry.
+		// Any other merge error is stuck with the error surfaced.
+		var guardErr *fabricengine.MergeGuardError
+		if errors.As(mergeErr, &guardErr) && guardErr.WorktreeDirty() {
 			return stuck(ctx, finalizeName, fz.dirtyParentReason(parentHandle, guardErr))
 		}
-		return stuck(ctx, finalizeName, choice.Stop.Reason, "error", mergeErr)
+		return stuck(ctx, finalizeName, fmt.Sprintf("parent-side merge failed: %v", mergeErr), "error", mergeErr)
 	}
 }
 
@@ -806,6 +786,90 @@ func (fz *Finalize) recordWait(kind string, from, to time.Time) {
 	}
 }
 
+// syncParent probes the opened parent pair and, with a push, brings its local branch level with its upstream;
+// it returns a Stuck reason, or "" when Finalize may go on.
+// A pair mid-merge or holding tracked dirt in its code checkout is Stuck.
+// That holds whether the parent is behind, equal, without an upstream, or under the push skip.
+// Under the push skip, syncParent then neither fetches nor fast-forwards.
+// A parent ahead of its upstream by landing tips whose push is owed reads as level, so the landing adds its own on top.
+// Any other parent branch ahead of or diverged from its upstream is Stuck, since Finalize never rewrites the parent.
+// A fetch that fails on transport is a transient error.
+// A parent behind its upstream is fast-forwarded in its own pair.
+// The fast-forward moves it to the upstream tip and touches no local commit.
+// An upstream that is no longer a fast-forward of the pair is Stuck.
+// A parent already holding the task's work, as held reports, is past its parent-side merge and is left as it is.
+func (fz *Finalize) syncParent(parent parentMerger, held bool) (string, error) {
+	branch := fz.deps.ParentBranch
+	const resume = `then run "lym loom resume"`
+	if held {
+		return "", nil
+	}
+
+	state, err := parent.MidMerge()
+	if err != nil {
+		return "", fmt.Errorf("landingshed: %s: read the merge state of the parent pair of %q: %w", finalizeName, branch, err)
+	}
+	if state.Kind != fabriclayout.MidMergeNone {
+		return fmt.Sprintf("a merge is in progress in the parent pair of %q; way forward: finish or abort that merge in the parent pair, %s", branch, resume), nil
+	}
+	checkout, dirty, err := parent.CodeDirtyPaths()
+	if err != nil {
+		return "", fmt.Errorf("landingshed: %s: read the dirty paths of the parent pair of %q: %w", finalizeName, branch, err)
+	}
+	if len(dirty) > 0 {
+		return DirtyParentRefusal(checkout, dirty), nil
+	}
+	if fz.deps.PushSkipped {
+		return "", nil
+	}
+
+	tips, err := fz.deps.ReadParentTips(true)
+	if err != nil {
+		err = fmt.Errorf("landingshed: %s: read the tips of parent branch %q: %w", finalizeName, branch, err)
+		if shedtransient.Class(err) == shedengine.TransientGitTransport {
+			err = shedengine.MarkTransient(shedengine.TransientGitTransport, err)
+		}
+		return "", err
+	}
+	switch tips.Relation {
+	case fabriclayout.ParentNoUpstream, fabriclayout.ParentEqual:
+		return "", nil
+	case fabriclayout.ParentAhead:
+		if fz.deps.ParentAheadByOwed != nil {
+			owed, err := fz.deps.ParentAheadByOwed()
+			if err != nil {
+				return "", fmt.Errorf("landingshed: %s: read whether parent branch %q is ahead by owed landings alone: %w", finalizeName, branch, err)
+			}
+			if owed {
+				return "", nil
+			}
+		}
+		return fmt.Sprintf("the local parent branch %q is ahead of its upstream; way forward: push or reconcile %q in its own pair, %s", branch, branch, resume), nil
+	case fabriclayout.ParentDiverged:
+		return fmt.Sprintf("the local parent branch %q has diverged from its upstream; way forward: push or reconcile %q in its own pair, %s", branch, branch, resume), nil
+	case fabriclayout.ParentBehind:
+	default:
+		return "", fmt.Errorf("landingshed: %s: unknown relation %q of parent branch %q to its upstream", finalizeName, tips.Relation, branch)
+	}
+
+	result, err := parent.FastForwardPair(fabricengine.SyncOptions{SkipPush: fz.deps.PushSkipped})
+	if err != nil {
+		return "", fmt.Errorf("landingshed: %s: fast-forward the parent pair of %q: %w", finalizeName, branch, err)
+	}
+	switch result.Refusal {
+	case "":
+		return "", nil
+	case fabriclayout.FastForwardDirty:
+		return fmt.Sprintf("the parent pair of %q has uncommitted changes; way forward: commit or stash them in the parent pair, %s", branch, resume), nil
+	case fabriclayout.FastForwardMergeInProgress:
+		return fmt.Sprintf("a merge is in progress in the parent pair of %q; way forward: finish or abort that merge in the parent pair, %s", branch, resume), nil
+	case fabriclayout.FastForwardNotFastForward:
+		return fmt.Sprintf("the upstream of %q is no longer a fast-forward of the parent pair; way forward: reconcile %q with its upstream in its own pair, %s", branch, branch, resume), nil
+	default:
+		return "", fmt.Errorf("landingshed: %s: unknown fast-forward refusal %q for parent branch %q", finalizeName, result.Refusal, branch)
+	}
+}
+
 // readConfigBeforeMerge reads the task's per-worktree config changes, once per call.
 // A merge of the parent moves the base the changes are measured from, so the read precedes the call's first one.
 func (fz *Finalize) readConfigBeforeMerge() {
@@ -819,10 +883,14 @@ func (fz *Finalize) readConfigBeforeMerge() {
 // configChangeNotice composes the one-line notice about the task's per-worktree config changes, key by key.
 // It returns "" when there is nothing to report or no seam is wired.
 // The changes and their base are read before the call's first merge of the parent, the parent values again here.
+// It names each key whose tip value differs from both the fork point and the parent, with all three values.
 // A file the parent came to hold, a comments-only change and a key the parent already holds are not named.
-// The keys left out as a worktree's own setting are beam.autonomy, beam.orch_wake_batched and beam.report_batch_min.
-// Also left out are any beam.autonomy_cells entry and the beam.triage_, beam.piecer and beam.answerer keys.
-// A beam's landing also leaves out beam.account and beam.task_account, which a new beam drops before its first mark.
+// Nor are beam.autonomy, beam.orch_wake_batched, beam.report_batch_min and any beam.autonomy_cells entry.
+// Nor are the beam.triage_, beam.piecer and beam.answerer keys.
+// Each is the worktree's own setting, so a child's value is never meant for its parent.
+// A beam's landing also leaves out beam.account and beam.task_account, which a new beam drops before its first mark,
+// and every key neither the fork point nor the parent holds, such as beam.pull_request:
+// the beam's own worktree set each, so none is meant for the parent.
 // Finalize never carries those files, so the notice tells the orchestrator to re-apply each change meant for the parent.
 // A read or parse failure is logged and reported in the notice instead of stopping the landing.
 func (fz *Finalize) configChangeNotice() string {
@@ -835,22 +903,20 @@ func (fz *Finalize) configChangeNotice() string {
 	if err == nil {
 		current, err = fz.deps.ConfigChanges()
 	}
-	facts := landingcore.ConfigNoticeFacts{
-		TaskBranch:   fz.deps.TaskBranch,
-		ParentBranch: fz.deps.ParentBranch,
-		ReadError:    err,
-		BeamLanding:  fz.deps.PullRequest.BeamRecord != nil,
-		BeamModule:   beamsetting.Module,
-		OwnKeys:      []string{beamsetting.AutonomyKey, beamsetting.TriageCadenceKey, beamsetting.TriageTypesKey, beamsetting.TriageQuietMinKey, beamsetting.TriageBatchMinKey, beamsetting.TriageBatchCountKey, beamsetting.OrchWakeBatchedKey, beamsetting.ReportBatchMinKey, beamsetting.PiecerKey, beamsetting.PiecerTimeoutMinKey, beamsetting.TriageAgentKey, beamsetting.TriageAgentTimeoutMinKey, beamsetting.AnswererKey, beamsetting.AnswererTimeoutMinKey},
-		AccountKeys:  []string{beamsetting.AccountKey, beamsetting.TaskAccountKey},
-		CellsKey:     beamsetting.AutonomyCellsKey,
-		Absent:       configengine.AbsentValue,
-	}
 	if err != nil {
 		logger.Warn("landingshed: read config changes failed", "producer", finalizeName, "cause", err)
-		return landingcore.ConfigChangeNotice(facts)
+		line := fmt.Sprintf("loom: the config changes of task branch %q could not be read: %v; diff its config files against the parent branch %q by hand",
+			fz.deps.TaskBranch, err, fz.deps.ParentBranch)
+		return strings.Join(strings.Fields(line), " ")
 	}
 
+	unnamedBeamKeys := []string{beamsetting.AutonomyKey, beamsetting.TriageCadenceKey, beamsetting.TriageTypesKey, beamsetting.TriageQuietMinKey, beamsetting.TriageBatchMinKey, beamsetting.TriageBatchCountKey, beamsetting.OrchWakeBatchedKey, beamsetting.ReportBatchMinKey, beamsetting.PiecerKey, beamsetting.PiecerTimeoutMinKey, beamsetting.TriageAgentKey, beamsetting.TriageAgentTimeoutMinKey, beamsetting.AnswererKey, beamsetting.AnswererTimeoutMinKey}
+	beamLanding := fz.deps.PullRequest.BeamRecord != nil
+	if beamLanding {
+		unnamedBeamKeys = append(unnamedBeamKeys, beamsetting.AccountKey, beamsetting.TaskAccountKey)
+	}
+
+	var keyed, unread []string
 	for _, file := range changes.Files {
 		now, differs := current.Contents[file]
 		if !differs {
@@ -858,17 +924,39 @@ func (fz *Finalize) configChangeNotice() string {
 		}
 		contents := changes.Contents[file]
 		contents.Parent = now.Parent
+		module := strings.TrimSuffix(path.Base(file), path.Ext(file))
 		keys, err := configengine.ChangedKeys(contents.Base, contents.Tip, contents.Parent)
 		if err != nil {
 			logger.Warn("landingshed: compare config keys failed", "producer", finalizeName, "file", file, "cause", err)
+			unread = append(unread, fmt.Sprintf("%s (module %s): %v", file, module, err))
+			continue
 		}
-		compared := landingcore.ConfigFile{Path: file, CompareError: err}
+		var named []string
 		for _, key := range keys {
-			compared.Keys = append(compared.Keys, landingcore.ConfigKey(key))
+			ownKey := module == beamsetting.Module && (slices.Contains(unnamedBeamKeys, key.Key) || key.Key == beamsetting.AutonomyCellsKey || strings.HasPrefix(key.Key, beamsetting.AutonomyCellsKey+"."))
+			if ownKey || beamLanding && key.Base == configengine.AbsentValue && key.Parent == configengine.AbsentValue {
+				continue
+			}
+			named = append(named, fmt.Sprintf("%s.%s: base %s, tip %s, parent %s", module, key.Key, key.Base, key.Tip, key.Parent))
 		}
-		facts.Files = append(facts.Files, compared)
+		if len(named) > 0 {
+			keyed = append(keyed, fmt.Sprintf("%s (module %s): %s", file, module, strings.Join(named, "; ")))
+		}
 	}
-	return landingcore.ConfigChangeNotice(facts)
+
+	var parts []string
+	if len(keyed) > 0 {
+		parts = append(parts, fmt.Sprintf("task branch %q changed per-worktree config keys since it forked from %q: %s; landing does not carry them to the parent branch, so re-apply each change meant for the parent on the parent's copy of the same file",
+			fz.deps.TaskBranch, fz.deps.ParentBranch, strings.Join(keyed, "; ")))
+	}
+	if len(unread) > 0 {
+		parts = append(parts, fmt.Sprintf("the config files of task branch %q changed since it forked from %q could not be compared key by key: %s; diff them against the parent branch by hand",
+			fz.deps.TaskBranch, fz.deps.ParentBranch, strings.Join(unread, "; ")))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.Join(strings.Fields("loom: "+strings.Join(parts, "; also, ")), " ")
 }
 
 // recordLandedSize hands `Deps.RecordLandedSize` base, where the landed diff starts, and the landing commit.
@@ -897,6 +985,63 @@ func (fz *Finalize) keepParentHead(parentHandle parentMerger) {
 		head = ""
 	}
 	fz.parentHeadMerged = head
+}
+
+// pushParent hands the push of the parent branch the merge just landed on to that parent's pusher, and reports Done,
+// so no failed push fails a landing.
+// It first reads whether another machine owns the run now, and one that does takes the run over and halts.
+// It records landed as the landing's tip through `Deps.LandLocally`.
+// landed is the parent's head after the parent-side merge, the run's landing commit on a pass whose merge commits.
+// A non-nil headErr is the failed read of landed, which fails the call only when that seam is reached.
+// It writes no board `done`, since that write is made once origin holds the landing.
+// With no `Deps.LandLocally` or under `Deps.PushSkipped` it records no landing and commits the run's records;
+// the latter also writes `done`.
+// The hand-off is the same whether the landing went through a pull request merged on GitHub or not.
+// The declared changes of local PATTERN entries are applied before the hand-off, so a re-stepped landing repeats them.
+// On its Done return only, the run's queue entry is removed and a non-empty notice is queued through `Deps.Notify`;
+// a failure of either is a logged warning that never changes the verdict.
+func (fz *Finalize) pushParent(ctx context.Context, landed string, headErr error, notice string) *ending {
+	if end := fz.handedOverStop(ctx); end != nil {
+		return end
+	}
+	// The row is written before the records commit that carries it to the run's records and its archive tag.
+	if err := fz.writeIndexRow(); err != nil {
+		return fz.keptRecordFailure(ctx, "write the index row", err)
+	}
+	notice = joinNotices(notice, fz.applyLocalPattern())
+	handOff := decideHandOff(fz.deps.PushSkipped, fz.deps.LandLocally != nil)
+	if !handOff.ledger {
+		if end := fz.pushRecords(); end != nil {
+			return end
+		}
+		if handOff.writesDone {
+			if err := fz.markTaskDone(); err != nil {
+				return &ending{err: err}
+			}
+		}
+	} else {
+		if headErr != nil {
+			return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the head of parent branch %q: %w", finalizeName, fz.deps.ParentBranch, headErr))
+		}
+		if err := fz.deps.LandLocally(landed); err != nil {
+			return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: record the landing on parent branch %q: %w", finalizeName, fz.deps.ParentBranch, err))
+		}
+	}
+	// The landing is done, so a failed removal of the attempt record changes no verdict.
+	if err := RemoveFixerAttempts(FixerAttemptsPath(fz.deps.RecordsDir, finalizeName)); err != nil {
+		logger.Warn("landingshed: remove the fixer attempt record failed", "producer", finalizeName, "cause", err)
+	}
+	if fz.deps.Queue != nil {
+		if err := fz.deps.Queue.Remove(fz.deps.Slug); err != nil {
+			logger.Warn("landingshed: remove the landing queue entry failed", "producer", finalizeName, "cause", err)
+		}
+	}
+	if notice != "" && fz.deps.Notify != nil {
+		if err := fz.deps.Notify(notice); err != nil {
+			logger.Warn("landingshed: queue config-change notice failed", "producer", finalizeName, "cause", err)
+		}
+	}
+	return done()
 }
 
 // recheckLock re-reads the parent lock record immediately before a landing attempt.
@@ -970,13 +1115,12 @@ func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 	if err != nil {
 		return fail(ctx, finalizeName, err)
 	}
-	if landingcore.NextFixStep(landingcore.FixFacts{Last: landingcore.FixReadRecord, Undecodable: reason != ""}) == landingcore.FixHaltRecord {
+	if reason != "" {
 		return landingHalt(ctx, finalizeName, HaltAttemptRecord, reason)
 	}
-	step := landingcore.NextFixStep(landingcore.FixFacts{Last: landingcore.FixReadRecord, ReviewCapped: rec.Halt == fixerHaltReviewCapped, Accepted: rec.AcceptedHead != ""})
-	if step != landingcore.FixGate {
+	if rec.Halt == fixerHaltReviewCapped {
 		rec.Halt = ""
-		if step == landingcore.FixClearReviews {
+		if rec.AcceptedHead == "" {
 			rec.ReviewRounds, rec.FixReview, rec.Findings = 0, "", nil
 		}
 		if err := WriteFixerAttempts(attemptsPath, rec); err != nil {
@@ -991,39 +1135,28 @@ func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 	if err != nil {
 		return fail(ctx, finalizeName, err)
 	}
-	facts := landingcore.FixFacts{
-		Last:               landingcore.FixGate,
-		Joined:             fz.join.joined,
-		Halting:            halting,
-		GatePassed:         gateReason == "",
-		Spent:              rec.Spent,
-		Cap:                fz.deps.Config.FinalizeFixAttempts,
-		PendingReview:      rec.FixReview != "",
-		Judged:             rec.Judged != "",
-		ChargedSinceJudged: rec.Spent != rec.JudgedSpent,
+	if fz.join.joined {
+		return nil
 	}
 	if end := fz.gateStop(ctx, halting, gateReason, gateResult); end != nil || fz.preVerifyDropped {
 		return end
 	}
-	step = landingcore.NextFixStep(facts)
-	if step == landingcore.FixCleanTree {
+	passed := gateReason == ""
+	if passed {
 		fz.gate.clearFailure()
 		reason, err = fz.gate.clean(finalizeName, "after the verify")
 		if end := gateEnding(ctx, finalizeName, reason, err); end != nil {
 			return end
 		}
-		facts.Last = landingcore.FixCleanTree
-		step = landingcore.NextFixStep(facts)
 	}
 
-	switch step {
-	case landingcore.FixStandDown:
-		return nil
-	case landingcore.FixJudge:
+	spent := rec.Spent >= fz.deps.Config.FinalizeFixAttempts
+	switch {
+	case passed && (rec.FixReview == "" || spent):
 		return fz.judgeFixerChange(ctx, rec)
-	case landingcore.FixEndSpent, landingcore.FixEndSpentRepaired:
+	case spent:
 		gate := spentGateOf(gateResult, gateReason)
-		gate.repairedEarlier = step == landingcore.FixEndSpentRepaired
+		gate.repairedEarlier = rec.Judged != "" && rec.Spent == rec.JudgedSpent
 		return fz.endSpent(ctx, rec, gate)
 	}
 	return fz.runFixer(ctx, rec)
@@ -1035,15 +1168,14 @@ func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 // and a fixer change after the merge is judged from that head.
 // Any other record comes back as it is.
 func (fz *Finalize) rebaseAfterParentMerge(rec FixerAttempts) (FixerAttempts, error) {
-	if landingcore.NextPassStep(landingcore.PassFacts{Last: landingcore.StepRebaseBaseline, Judged: rec.Judged != ""}) != landingcore.StepReadMergeRecord {
+	if rec.Judged == "" {
 		return rec, nil
 	}
 	merge, found, err := ReadMergeRecord(fz.deps.MergeRecordPath)
 	if err != nil {
 		return rec, fmt.Errorf("landingshed: %s: read the merge record: %w", finalizeName, err)
 	}
-	facts := landingcore.PassFacts{Last: landingcore.StepReadMergeRecord, MergeFound: found, MergeUpToDate: merge.UpToDate, MergeAtJudged: merge.TaskHead == rec.Judged}
-	if landingcore.NextPassStep(facts) != landingcore.StepMoveBaseline {
+	if !found || merge.UpToDate || merge.TaskHead != rec.Judged {
 		return rec, nil
 	}
 	head, err := fz.deps.TaskHead()
@@ -1075,7 +1207,7 @@ func (fz *Finalize) readAttempts(path string) (FixerAttempts, string, error) {
 // a spent end ends as a spent cap, and every other end halts with its reason.
 // A run a lock holder's batch landed during the pre-verify's gate runs no fixer, and it returns nil.
 func (fz *Finalize) runFixer(ctx context.Context, rec FixerAttempts) *ending {
-	if landingcore.NextFixStep(landingcore.FixFacts{Last: landingcore.FixRun, Landed: fz.landedWhilePreVerifying()}) == landingcore.FixStandDown {
+	if fz.landedWhilePreVerifying() {
 		return nil
 	}
 	if end := fz.keepOutOfBatches(ctx); end != nil {
@@ -1086,7 +1218,7 @@ func (fz *Finalize) runFixer(ctx context.Context, rec FixerAttempts) *ending {
 	if err != nil {
 		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the merge record the fixer reads: %w", finalizeName, err))
 	}
-	if landingcore.NextFixStep(landingcore.FixFacts{Last: landingcore.FixSpawn, NoBaseline: rec.Baseline == ""}) == landingcore.FixReadBaseline {
+	if rec.Baseline == "" {
 		head, err := fz.deps.TaskHead()
 		if err != nil {
 			return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the task head: %w", finalizeName, err))
@@ -1097,26 +1229,136 @@ func (fz *Finalize) runFixer(ctx context.Context, rec FixerAttempts) *ending {
 	if err != nil {
 		return fail(ctx, finalizeName, err)
 	}
-	step := landingcore.NextFixStep(landingcore.FixFacts{
-		Last:          landingcore.FixRan,
-		Fixed:         outcome.end == fixerEndFixed,
-		TurnsSpent:    outcome.end == fixerEndSpent,
-		PendingReview: updated.FixReview != "",
-	})
-	switch step {
-	case landingcore.FixDropFindings, landingcore.FixJudge:
+	switch outcome.end {
+	case fixerEndFixed:
 		fz.gate.clearFailure()
-		if step == landingcore.FixDropFindings {
+		if updated.FixReview != "" {
 			updated.FixReview = ""
 			if err := WriteFixerAttempts(FixerAttemptsPath(fz.deps.RecordsDir, finalizeName), updated); err != nil {
 				return fail(ctx, finalizeName, err)
 			}
 		}
 		return fz.judgeFixerChange(ctx, updated)
-	case landingcore.FixEndSpent:
+	case fixerEndSpent:
 		return fz.endSpent(ctx, updated, outcome.spent)
 	}
 	return outcome.haltRow(ctx, finalizeName, fz.deps.EscalateJudgedFirst)
+}
+
+// judgeFixerChange judges the fixer's change, from the record's Baseline to HEAD, against the size and kind caps.
+// It returns nil when the change is let through and the landing goes on.
+// An entry whose fixer never ran has no Baseline and no change, and it goes on.
+// An entry whose Baseline is HEAD has no change, and it goes on with HEAD kept as Judged.
+// A change within the caps goes on the same way.
+// So does a change a fix review approved at this HEAD, and one the operator accepted at this HEAD.
+// A change over the caps goes to the fix review, which reads only the fixer's commits,
+// and each review spends one of landing.finalize_fix_review_rounds:
+// an approval lets the landing go on, and the attempt record keeps the HEAD it approved,
+// so a later pass at that HEAD lands without a second review;
+// a rejection hands its findings to the fixer, on a fresh turn cap, and the fixer's fixed change is judged again;
+// a review that gives no verdict runs again;
+// a review that changed the task branch halts with LandingStopPrefix;
+// and a review that does not approve on the last round halts for the operator with its open findings.
+func (fz *Finalize) judgeFixerChange(ctx context.Context, rec FixerAttempts) *ending {
+	if rec.Baseline == "" {
+		return nil
+	}
+	head, err := fz.deps.TaskHead()
+	if err != nil {
+		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the task head: %w", finalizeName, err))
+	}
+	attemptsPath := FixerAttemptsPath(fz.deps.RecordsDir, finalizeName)
+	letThrough := func(rec FixerAttempts) *ending {
+		rec.Judged, rec.JudgedSpent = head, rec.Spent
+		if err := WriteFixerAttempts(attemptsPath, rec); err != nil {
+			return fail(ctx, finalizeName, err)
+		}
+		return nil
+	}
+	if rec.Baseline == head {
+		return letThrough(rec)
+	}
+	change, err := fz.deps.LineChange(rec.Baseline, head)
+	if err != nil {
+		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the fixer's change: %w", finalizeName, err))
+	}
+	capReason := FixCap{MaxLines: fz.deps.Config.FinalizeFixMaxLines, IsTestFile: fz.deps.IsTestFile, Languages: langtable.Shipped()}.Exceeded(change)
+	if capReason == "" || rec.Reviewed == head || rec.AcceptedHead == head {
+		return letThrough(rec)
+	}
+	// An acceptance covers only the HEAD it was given at, so a change past it starts the fix reviews afresh.
+	if rec.AcceptedHead != "" {
+		rec.AcceptedHead, rec.ReviewRounds, rec.Findings = "", 0, nil
+	}
+
+	if fz.landedWhilePreVerifying() {
+		return nil
+	}
+	if end := fz.keepOutOfBatches(ctx); end != nil {
+		return end
+	}
+	fz.freeLock()
+	for {
+		review, err := runFixReview(fz.deps, fz.gate, finalizeName, rec.Entry, rec.Baseline, head, capReason)
+		if err != nil {
+			return fail(ctx, finalizeName, err)
+		}
+		rec.ReviewRounds++
+		rec.FixReview = ""
+		switch review.end {
+		case fixReviewEndApproved:
+			rec.Reviewed = head
+			return letThrough(rec)
+		case fixReviewEndChanged:
+			if err := WriteFixerAttempts(attemptsPath, rec); err != nil {
+				return fail(ctx, finalizeName, err)
+			}
+			return landingHalt(ctx, finalizeName, HaltFixReviewChanged, fmt.Sprintf("%sthe fix review session of %s changed the task branch: %s; session: %s; way forward: restore the task branch to the fixer's commits %s..%s with a clean tree, then `lym loom resume`", LandingStopPrefix, finalizeName, review.cause, review.session, rec.Baseline, head))
+		}
+		if rec.ReviewRounds >= fz.deps.Config.FinalizeFixReviewRounds {
+			return fz.haltReviewCapped(ctx, rec, head, capReason, review)
+		}
+		if review.end == fixReviewEndRejected {
+			rec.FixReview, rec.Spent, rec.JudgedSpent = review.reportPath, 0, 0
+			if err := WriteFixerAttempts(attemptsPath, rec); err != nil {
+				return fail(ctx, finalizeName, err)
+			}
+			return fz.runFixer(ctx, rec)
+		}
+		if err := WriteFixerAttempts(attemptsPath, rec); err != nil {
+			return fail(ctx, finalizeName, err)
+		}
+	}
+}
+
+// haltReviewCapped halts the entry for the operator when its fix reviews run out of rounds without an approval.
+// It keeps the fixer's commits.
+// The attempt record notes the halt and the findings the last review left open.
+// An acceptance writes those findings into the change description.
+func (fz *Finalize) haltReviewCapped(ctx context.Context, rec FixerAttempts, head, capReason string, review fixReviewOutcome) *ending {
+	rec.Halt, rec.Findings, rec.AcceptedHead = fixerHaltReviewCapped, review.openFindings(), ""
+	if err := WriteFixerAttempts(FixerAttemptsPath(fz.deps.RecordsDir, finalizeName), rec); err != nil {
+		return fail(ctx, finalizeName, err)
+	}
+	return landingHalt(ctx, finalizeName, HaltFixReviewRounds, fmt.Sprintf("%sthe fix review of %s did not approve the fixer's change over the caps (%s) in %d rounds: %s; fixer commits: %s..%s; way forward: run `lym loom circling accept %s` to land the change as it stands with the open findings in the change description, or fix the findings on the task branch; then `lym loom resume`",
+		LandingStopPrefix, finalizeName, capReason, rec.ReviewRounds, review.verdictSummary(), rec.Baseline, head, fz.deps.Slug))
+}
+
+// endSpent ends an entry whose attempts are spent over a gate that still fails, naming the failed gate's log.
+// It keeps the fixer's commits, notes `spent` in the attempt record's Halt and halts with LandingStopPrefix.
+// The halt names the fixer's commits, from the record's Baseline to the HEAD its last turn ended at.
+// It leaves that clause out when the range is empty or no turn ended, so it never names a later commit or parent merge.
+func (fz *Finalize) endSpent(ctx context.Context, rec FixerAttempts, gate spentGate) *ending {
+	var commits string
+	if rec.Baseline != "" && rec.FixerHead != "" && rec.Baseline != rec.FixerHead {
+		commits = "; fixer commits: " + rec.Baseline + ".." + rec.FixerHead
+	}
+	rec.Halt = fixerHaltSpent
+	if err := WriteFixerAttempts(FixerAttemptsPath(fz.deps.RecordsDir, finalizeName), rec); err != nil {
+		return fail(ctx, finalizeName, err)
+	}
+	cause, wayForward := gate.causeAndWayForward(finalizeName)
+	return landingHalt(ctx, finalizeName, HaltFixerSpent, fmt.Sprintf("%s%s%s; way forward: %s", LandingStopPrefix, cause, commits, wayForward))
 }
 
 // mergeParent merges the parent branch into the task worktree, and judges the merge.
@@ -1162,9 +1404,8 @@ func (fz *Finalize) mergeParent(ctx context.Context, tip string) *ending {
 	if err != nil {
 		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: merge-in against parent branch %q: %w", finalizeName, fz.deps.ParentBranch, err))
 	}
-	resolved := landingcore.ParentMergeOutcome(landingcore.ParentMergeFacts{Last: landingcore.StepResolveMergeIn, ResolverStuck: merge.Outcome == mergeresolve.OutcomeStuck, ResolverReason: merge.Reason})
-	if end := stopEnding(ctx, finalizeName, resolved.Stop); end != nil {
-		return end
+	if merge.Outcome == mergeresolve.OutcomeStuck {
+		return stuck(ctx, finalizeName, merge.Reason)
 	}
 	fz.mergedUpToDate, fz.mergeInBase = merge.AlreadyUpToDate, before.taskBase
 	if end := fz.removeLeftovers(ctx); end != nil {
@@ -1180,7 +1421,7 @@ func (fz *Finalize) mergeParent(ctx context.Context, tip string) *ending {
 		return &ending{err: err}
 	}
 	mergeCommit := ""
-	if landingcore.ParentMergeOutcome(landingcore.ParentMergeFacts{Last: landingcore.StepJudgedMergeIn, UpToDate: merge.AlreadyUpToDate}).Next == landingcore.StepReadMergeCommit {
+	if !merge.AlreadyUpToDate {
 		if mergeCommit, err = fz.deps.TaskHead(); err != nil {
 			return &ending{err: fmt.Errorf("landingshed: %s: read the merge commit: %w", finalizeName, err)}
 		}
@@ -1268,22 +1509,14 @@ func (fz *Finalize) judgeParentMerge(before mergeBefore, upToDate bool, tip stri
 	if parentFrom == "" {
 		parentFrom = before.taskBase
 	}
-	facts := landingcore.PassFacts{
-		Last:            landingcore.StepJudgeMerge,
-		UpToDate:        upToDate,
-		PathsWired:      fz.deps.ChangedPaths != nil,
-		TaskBaseKnown:   before.taskBase != "",
-		ParentFromKnown: parentFrom != "",
-		ParentUnchanged: parentFrom == tip,
-	}
-	if landingcore.NextPassStep(facts) != landingcore.StepReadOverlapHeld {
+	if upToDate || fz.deps.ChangedPaths == nil || before.taskBase == "" || parentFrom == "" || parentFrom == tip {
 		return tip, Overlap{}, nil
 	}
 	held, err := fz.parentHoldsWork()
 	if err != nil {
 		return "", Overlap{}, fmt.Errorf("landingshed: %s: read whether the parent branch already holds the task's work: %w", finalizeName, err)
 	}
-	if landingcore.NextPassStep(landingcore.PassFacts{Last: landingcore.StepReadOverlapHeld, Held: held}) != landingcore.StepReadOverlapPaths {
+	if held {
 		return tip, Overlap{}, nil
 	}
 	parentPaths, err := fz.deps.ChangedPaths(parentFrom, tip)

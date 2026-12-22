@@ -1,6 +1,6 @@
-// anchor_test.go covers the live-session side of `lym fabric anchor` over a fake anchorDeps:
-// the reed, batten, dobby, hibernation and gate refusals, the order of the move's steps,
-// and the restart or re-run each failure calls for.
+// anchor_test.go covers `lym fabric anchor` over a fake anchorDeps.
+// It tests the print path, every refusal, and the order of the move's steps.
+// It also tests the restart or re-run each failure calls for.
 
 package fabriccli
 
@@ -33,14 +33,23 @@ type anchorFake struct {
 	beams   map[string]bool
 	goos    string
 
-	recordFound bool
-	reed        map[string]bool
-	battenLive  bool
-	dobbyPIDs   map[string]int
-	hubReed     []string
-	hubBatten   []string
-	gates       []string
-	hibernating bool
+	owners map[string]string
+	// subjects is what `lym adopt` takes to move each worktree.
+	subjects     map[string]string
+	upstream     string
+	hasUpstream  bool
+	recordFound  bool
+	reed         map[string]bool
+	driverLocked bool
+	battenLive   bool
+	runOpen      bool
+	upstreamOpen bool
+	primeRunOpen bool
+	dobbyPIDs    map[string]int
+	hubReed      []string
+	hubBatten    []string
+	gates        []string
+	hibernating  bool
 
 	// passPolls is how many readings report a pass in flight before one reports none.
 	passPolls int
@@ -79,6 +88,8 @@ func newAnchorFake() *anchorFake {
 		anchors:   map[string]string{"prime": ".", "beam1": ".", "beam2": ".", "pair1": "."},
 		beams:     map[string]bool{"beam1": true, "beam2": true},
 		goos:      "linux",
+		owners:    map[string]string{},
+		subjects:  map[string]string{},
 		reed:      map[string]bool{},
 		dobbyPIDs: map[string]int{},
 	}
@@ -156,19 +167,20 @@ func (f *anchorFake) deps() anchorDeps {
 			slices.Sort(beams)
 			return beams, nil
 		},
-		// The board, upstream, driver lock and run status seams answer that nothing stands in the way.
-		ForeignOwner:   func(string) (string, error) { return "", nil },
-		AdoptSubject:   func(string) (string, error) { return "", nil },
-		UpstreamAnchor: func(*lymcwd.Location) (string, bool, error) { return "", false, nil },
+		ForeignOwner: func(slug string) (string, error) { return f.owners[slug], nil },
+		AdoptSubject: func(slug string) (string, error) { return f.subjects[slug], nil },
+		UpstreamAnchor: func(*lymcwd.Location) (string, bool, error) {
+			return f.upstream, f.hasUpstream, nil
+		},
 		MoveRecord: func(*lymcwd.Location) (fabriclayout.MoveRecord, bool, error) {
 			return fabriclayout.MoveRecord{A: ".", B: "sub", Kind: fabriclayout.MoveKindMove}, f.recordFound, nil
 		},
 		ReedHeld:              func(l *lymcwd.Location) (bool, error) { return f.reed[l.WorktreeName], nil },
-		DriverLockHeld:        func(*lymcwd.Location) (bool, error) { return false, nil },
+		DriverLockHeld:        func(*lymcwd.Location) (bool, error) { return f.driverLocked, nil },
 		BattenLive:            func(*lymcwd.Location) (bool, error) { return f.battenLive, nil },
-		RunUnfinished:         func(*lymcwd.Location) (bool, error) { return false, nil },
-		UpstreamRunUnfinished: func(*lymcwd.Location) (bool, error) { return false, nil },
-		PrimeRunUnfinished:    func(string) (bool, error) { return false, nil },
+		RunUnfinished:         func(*lymcwd.Location) (bool, error) { return f.runOpen, nil },
+		UpstreamRunUnfinished: func(*lymcwd.Location) (bool, error) { return f.upstreamOpen, nil },
+		PrimeRunUnfinished:    func(string) (bool, error) { return f.primeRunOpen, nil },
 		DobbyPID: func(worktree string) (int, bool, error) {
 			pid, live := f.dobbyPIDs[worktree]
 			return pid, live, nil
@@ -267,6 +279,38 @@ func TestChangeAnchor(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	t.Run("Without --set it prints the anchor of the named or the acting worktree and changes nothing", func(t *testing.T) {
+		t.Parallel()
+		f := newAnchorFake()
+		f.anchors["pair1"] = "backend"
+
+		acting, err := runAnchorFake(t, f, anchorRequest{})
+		if err != nil || acting.Slug != "beam1" || acting.Anchor != "." || acting.Changed {
+			t.Errorf("changeAnchor() = (%+v, %v); want the acting worktree's anchor . and no change", acting, err)
+		}
+		named, err := runAnchorFake(t, f, anchorRequest{Slug: "pair1"})
+		if err != nil || named.Slug != "pair1" || named.Anchor != "backend" {
+			t.Errorf("changeAnchor(pair1) = (%+v, %v); want the anchor backend", named, err)
+		}
+		if len(f.calls) != 0 {
+			t.Errorf("calls = %v; want none, since a print touches nothing", f.calls)
+		}
+	})
+
+	t.Run("A slug this machine does not hold is refused naming lym fabric pairs", func(t *testing.T) {
+		t.Parallel()
+		f := newAnchorFake()
+
+		_, err := runAnchorFake(t, f, anchorRequest{Slug: "nobody", Set: "sub"})
+
+		if err == nil || !strings.Contains(err.Error(), "lym fabric pairs") {
+			t.Errorf("changeAnchor() error = %v; want a refusal naming `lym fabric pairs`", err)
+		}
+		if len(f.calls) != 0 {
+			t.Errorf("calls = %v; want none", f.calls)
+		}
+	})
+
 	t.Run("Each refusal names its way forward and calls no engine step, ends no dobby and takes no lock", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
@@ -274,7 +318,46 @@ func TestChangeAnchor(t *testing.T) {
 			slug   string
 			mutate func(f *anchorFake)
 			want   []string
+			absent []string
 		}{
+			{
+				name: "AnotherMachineOwnsIt",
+				slug: "pair1",
+				mutate: func(f *anchorFake) {
+					f.owners["pair1"] = "elsewhere"
+					f.subjects["pair1"] = "beam1"
+				},
+				want:   []string{"elsewhere", "`lym adopt beam1` here", "resets a weft stopped by an anchor change to origin's tip", "lym fabric anchor pair1 --set sub` on elsewhere"},
+				absent: []string{"the marker at the fetched upstream tip", "lym adopt pair1"},
+			},
+			{
+				name: "AnotherMachineOwnsItAndItsUpstreamTipRecordsAnotherAnchor",
+				slug: "pair1",
+				mutate: func(f *anchorFake) {
+					f.owners["pair1"] = "elsewhere"
+					f.upstream, f.hasUpstream = "backend", true
+				},
+				want: []string{"lym fabric anchor pair1 --set backend`, the marker at the fetched upstream tip"},
+			},
+			{
+				name: "AnotherMachineOwnsItAndItsUpstreamTipRecordsTheCheckedOutAnchor",
+				slug: "pair1",
+				mutate: func(f *anchorFake) {
+					f.owners["pair1"] = "elsewhere"
+					f.upstream, f.hasUpstream = ".", true
+				},
+				want:   []string{"elsewhere"},
+				absent: []string{"the marker at the fetched upstream tip"},
+			},
+			{
+				name: "AnotherMachineOwnsThePrime",
+				slug: "prime",
+				mutate: func(f *anchorFake) {
+					f.owners["prime"] = "elsewhere"
+				},
+				want:   []string{"lym adopt root", "elsewhere"},
+				absent: []string{"--prime"},
+			},
 			{
 				name:   "ReedHoldsAStrand",
 				slug:   "pair1",
@@ -282,10 +365,40 @@ func TestChangeAnchor(t *testing.T) {
 				want:   []string{"lym reed down", "pair1"},
 			},
 			{
+				name:   "TheDriverLockIsHeld",
+				slug:   "pair1",
+				mutate: func(f *anchorFake) { f.driverLocked = true },
+				want:   []string{"driver lock", "lym batten cancel pair1"},
+			},
+			{
 				name:   "ABattenRunIsLive",
 				slug:   "pair1",
 				mutate: func(f *anchorFake) { f.battenLive = true },
 				want:   []string{"batten run", "lym batten cancel pair1"},
+			},
+			{
+				name:   "TheRunStatusIsUnfinished",
+				slug:   "pair1",
+				mutate: func(f *anchorFake) { f.runOpen = true },
+				want:   []string{"unfinished run", "lym batten cancel pair1", "an entry stopped only by this change"},
+			},
+			{
+				name:   "ThePrimesBattenStatusOfThePairIsUnfinished",
+				slug:   "pair1",
+				mutate: func(f *anchorFake) { f.primeRunOpen = true },
+				want:   []string{"unfinished in the prime", "lym batten cancel pair1"},
+			},
+			{
+				name: "ARunThatReadsUnfinishedAtTheFetchedUpstreamTipOfAWorktreeAnotherMachineOwns",
+				slug: "pair1",
+				mutate: func(f *anchorFake) {
+					f.owners["pair1"] = "elsewhere"
+					f.upstream, f.hasUpstream = "sub", true
+					f.upstreamOpen = true
+					f.runOpen = false
+				},
+				want:   []string{"fetched upstream tip", "lym batten cancel pair1` on elsewhere", "lym fabric pull", "the marker at that tip"},
+				absent: []string{"lym batten cancel pair1`, which an entry stopped only by this change"},
 			},
 			{
 				name:   "ALiveDobbyOnWindows",
@@ -334,10 +447,60 @@ func TestChangeAnchor(t *testing.T) {
 						t.Errorf("changeAnchor() error = %q; want it to contain %q", err, want)
 					}
 				}
+				for _, absent := range tt.absent {
+					if strings.Contains(err.Error(), absent) {
+						t.Errorf("changeAnchor() error = %q; want it to omit %q", err, absent)
+					}
+				}
 				for _, work := range []string{"begin", "parent-lock", "end-dobbies", "apply", "reopen-log"} {
 					if f.did(work) {
 						t.Errorf("calls = %v; want no %s after a refusal", f.calls, work)
 					}
+				}
+			})
+		}
+	})
+
+	t.Run("A worktree another machine owns is not refused for the anchor its fetched upstream tip records or for a standing move record", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name   string
+			mutate func(f *anchorFake)
+		}{
+			{
+				name: "TheUpstreamTipRecordsTheRequestedAnchor",
+				mutate: func(f *anchorFake) {
+					f.owners["pair1"] = "elsewhere"
+					f.upstream, f.hasUpstream = "sub", true
+				},
+			},
+			{
+				name: "AMoveRecordStandsAndTheUpstreamRecordsAnother",
+				mutate: func(f *anchorFake) {
+					f.owners["pair1"] = "elsewhere"
+					f.upstream, f.hasUpstream = "backend", true
+					f.recordFound = true
+				},
+			},
+			{
+				name: "TheCheckedOutRunReadsUnfinishedAndTheUpstreamTipsFinished",
+				mutate: func(f *anchorFake) {
+					f.owners["pair1"] = "elsewhere"
+					f.upstream, f.hasUpstream = "sub", true
+					f.runOpen, f.upstreamOpen = true, false
+				},
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				f := newAnchorFake()
+				tt.mutate(f)
+
+				result, err := runAnchorFake(t, f, anchorRequest{Slug: "pair1", Set: "sub"})
+
+				if err != nil || !result.Changed {
+					t.Errorf("changeAnchor() = (%+v, %v); want the move to go through", result, err)
 				}
 			})
 		}

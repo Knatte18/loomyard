@@ -5,6 +5,7 @@
 package gitrepo_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +17,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// newRepo creates a fresh git repository on branch main and returns the raw directory and a gitrepo.Repo wrapping it.
+func newRepo(t *testing.T) (dir string, repo *gitrepo.Repo) {
+	t.Helper()
+
+	dir = t.TempDir()
+	gitkit.MustRun(t, dir, "git", "init", "-b", "main")
+	return dir, gitrepo.New(dir)
+}
 
 // writeFile creates or overwrites a file with the given content, making its parent directories.
 func writeFile(t *testing.T, dir, name, content string) {
@@ -116,6 +126,34 @@ func requireSameFiles(t *testing.T, call string, got []string, want ...string) {
 	}
 }
 
+// TestCurrentSHA covers an unborn HEAD and a committed one in a single repository.
+// The steps run serially against shared repository state:
+// the second step relies on the commit it makes itself, after the first has seen the repository empty.
+// The top-level test calls t.Parallel; no step does.
+func TestCurrentSHA(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	dir, repo := newRepo(t)
+
+	if !t.Run("empty repository returns ErrNoCommits", func(t *testing.T) {
+		if _, err := repo.CurrentSHA(); !errors.Is(err, gitrepo.ErrNoCommits) {
+			t.Fatalf("CurrentSHA() error = %v; want errors.Is(err, ErrNoCommits)", err)
+		}
+	}) {
+		return
+	}
+
+	t.Run("returns HEAD", func(t *testing.T) {
+		writeFile(t, dir, "a.txt", "hello")
+		commitAll(t, dir, "init")
+
+		if got := requireCurrentSHA(t, repo); got == "" {
+			t.Fatal("CurrentSHA() = \"\"; want a non-empty SHA")
+		}
+	})
+}
+
 // TestCommitAndReadPrimitives drives the commit and read primitives through one repository.
 // It also covers the mid-merge refusal.
 // The steps run serially in one order and share the repository's state.
@@ -127,7 +165,7 @@ func TestCommitAndReadPrimitives(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	dir, repo := gitrepo.NewRigEmptyRepo(t)
+	dir, repo := newRepo(t)
 	writeFile(t, dir, "a.txt", "initial")
 	writeFile(t, dir, "b.txt", "initial")
 	commitAll(t, dir, "init")
