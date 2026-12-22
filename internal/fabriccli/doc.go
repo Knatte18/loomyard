@@ -210,4 +210,13 @@
 // Each prints the envelope it prints in process, with an empty mutation record.
 // A tented `merge-in` merges the task's parent branch, and a tented `merge --continue` takes no `-m`.
 // In any other repository, such as a sandbox hub, every verb runs as outside a tent.
+//
+// # Tests
+//
+// The rules of a removal and of an anchor refusal are table rows in `internal/fabriccore`.
+// The hub tests build on one rig, broadrig_test.go, and their flows run the verbs over its hubs,
+// so a new hub behaviour is a step of a flow.
+// The anchor verb's `anchorFake` remains for the reed, batten, dobby, hibernation, relay and gate answers.
+// A test below a live session cannot produce those answers.
+// The fake's other seams answer that nothing stands in the way.
 package fabriccli

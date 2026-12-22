@@ -34,34 +34,42 @@ import (
 // The batten condition holds because batten still runs Land and deploy after Finalize Done.
 // A read error is returned.
 func (t *Teardown) driverChecksSkipped(req Request) (bool, error) {
-	if req.Verdict == fabriclayout.EntryEnded || req.Verdict == fabriclayout.EntryOwnedElsewhere {
+	facts := skipFacts{verdict: req.Verdict}
+	if skipDriverChecks(facts) {
 		return true, nil
 	}
-	covered, _, err := t.paused(req.Slug)
+	var err error
+	facts.paused, _, err = t.paused(req.Slug)
 	if err != nil {
 		return false, err
 	}
-	if covered {
+	if skipDriverChecks(facts) {
 		return true, nil
 	}
-	status, found, err := t.readClaim(req.Slug)
+	facts.claimStatus, facts.claimFound, err = t.readClaim(req.Slug)
 	if err != nil {
 		return false, err
 	}
-	if found && status != nil && *status == "done" {
+	if skipDriverChecks(facts) {
 		return true, nil
 	}
-	landed, err := t.landed(req.Slug)
+	facts.landed, err = t.landed(req.Slug)
 	if err != nil {
 		return false, err
 	}
-	if landed {
-		alive, err := t.battenAlive(req.Slug)
-		if err != nil || !alive {
-			return !alive && err == nil, err
+	if facts.landed {
+		facts.battenAlive, err = t.battenAlive(req.Slug)
+		if err != nil {
+			return false, err
+		}
+		facts.battenRead = true
+		if skipDriverChecks(facts) {
+			return true, nil
 		}
 	}
-	return req.QuietAtQuestion && t.atQuestion(req.Slug), nil
+	facts.quietAtQuestion = req.QuietAtQuestion
+	facts.atQuestion = facts.quietAtQuestion && t.atQuestion(req.Slug)
+	return skipDriverChecks(facts), nil
 }
 
 // ErrRunRunning marks a refusal to end a pair's processes because its run is running and no pause covers it.
@@ -121,43 +129,46 @@ func (t *Teardown) EndBeforeSessionDown(ctx context.Context, slug string) ([]run
 // For a parked run, only a registered batten process therefore counts as a batten alive.
 // A driver strand that wrote its park marker is not live work; one without the marker is.
 func (t *Teardown) settledForSessionDown(slug string) (bool, error) {
-	status, found, err := t.readClaim(slug)
+	var facts sessionDownFacts
+	var err error
+	facts.claimStatus, facts.claimFound, err = t.readClaim(slug)
 	if err != nil {
 		return false, err
 	}
-	if found && status != nil && *status == "done" {
+	if sessionDownSettled(facts) {
 		return true, nil
 	}
-	landed, err := t.landed(slug)
+	facts.landed, err = t.landed(slug)
 	if err != nil {
 		return false, err
 	}
-	parked, err := t.parked(slug)
+	facts.parked, err = t.parked(slug)
 	if err != nil {
 		return false, err
 	}
-	if parked {
+	if facts.parked {
 		records, err := t.ownedProcesses(slug)
-		if err != nil || hasRole(records, runproc.RoleBatten) {
-			return false, err
-		}
-	} else {
-		alive, err := t.battenAlive(slug)
 		if err != nil {
 			return false, err
 		}
-		if alive {
-			return false, nil
+		facts.battenAlive = hasRole(records, runproc.RoleBatten)
+	} else {
+		facts.battenAlive, err = t.battenAlive(slug)
+		if err != nil {
+			return false, err
 		}
-		if landed {
-			return true, nil
-		}
+	}
+	facts.battenRead = true
+	// A live batten leaves the run unsettled whatever the driver reads, so the driver is not read for it.
+	if settled := sessionDownSettled(facts); settled || facts.battenAlive {
+		return settled, nil
 	}
 	state, err := t.quiet(slug)
 	if err != nil {
 		return false, err
 	}
-	return !state.goDriver && !state.loop && state.driver == "", nil
+	facts.quietRead, facts.goDriver, facts.loop, facts.driver = true, state.goDriver, state.loop, state.driver
+	return sessionDownSettled(facts), nil
 }
 
 // pausedIn reads the hub's pause record.
@@ -230,7 +241,11 @@ func (t *Teardown) judgeRunLockHolder(task *lymcwd.Location, slug, lockPath stri
 	if err != nil {
 		return err
 	}
-	stopped := paused || (quietAtQuestion && !parentLocked && t.atQuestion(slug))
+	// The agents are stopped by what would skip the driver checks too: a pause,
+	// or a question that counts as quiet, which it does not while a parent lock record names the pair.
+	agents := skipFacts{paused: paused, quietAtQuestion: quietAtQuestion && !parentLocked}
+	agents.atQuestion = !paused && agents.quietAtQuestion && t.atQuestion(slug)
+	stopped := skipDriverChecks(agents)
 	if runLockHolderPasses(holder, holderKnown, waiting, slug, stopped, parentLocked) {
 		return nil
 	}

@@ -3,6 +3,7 @@
 package fabriccore_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -31,6 +32,20 @@ func TestHostRunRules(t *testing.T) {
 		}
 		change(&facts)
 		return fabriccore.ResetFloorRefusal(facts)
+	}
+	ownBranch := func(prime bool, ownBranchErr string) string {
+		refusal, _ := fabriccore.HostOwnBranchRefusal(prime, ownBranchErr)
+		return refusal
+	}
+	pull := func(change func(*fabriccore.HostRecordsPullFacts)) string {
+		no := false
+		facts := fabriccore.HostRecordsPullFacts{
+			OwnName: "records/pt", OwnTip: tip, UpstreamRef: "refs/remotes/origin/records/pt",
+			UpstreamRead: true, UpstreamTip: source, OwnHoldsUpstream: &no, UpstreamHoldsOwn: &no,
+		}
+		change(&facts)
+		_, refusal := fabriccore.HostRecordsPull(facts)
+		return refusal
 	}
 
 	// A row with no want expects no refusal; otherwise the refusal holds every wanted part.
@@ -84,6 +99,23 @@ func TestHostRunRules(t *testing.T) {
 		{"RecordsOnAnotherBranch", fabriccore.HostRecordsPushRefusal("other", "records"), []string{"other", "records", "host shell"}},
 		{"RecordsDetached", fabriccore.HostRecordsPushRefusal("", "records"), []string{"detached", "records"}},
 		{"RecordsOnItsBranch", fabriccore.HostRecordsPushRefusal("records", "records"), nil},
+		{"EmptyCommit", fabriccore.HostCommitRefusal(true, false),
+			[]string{"nothing to commit", "way forward", "--allow-empty"}},
+		{"EmptyCommitAdmitted", fabriccore.HostCommitRefusal(true, true), nil},
+		{"OwnBranchOfThePrime", ownBranch(true, ""), []string{"prime worktree", "no own branch"}},
+		{"OwnBranchNotFound", ownBranch(false, "no pair here"), []string{"no pair here"}},
+		{"NoRecordsBranch", fabriccore.HostRecordsBranchRefusal("records/pt", false),
+			[]string{"records/pt", "does not exist"}},
+		{"RecordsBranchFound", fabriccore.HostRecordsBranchRefusal("records/pt", true), nil},
+		{"BoltHeadDetached", fabriccore.HostBoltHeadRefusal("/hub/bolt", "", tip), []string{"/hub/bolt", "no branch"}},
+		{"BoltHeadUnborn", fabriccore.HostBoltHeadRefusal("/hub/bolt", "main", ""), []string{"/hub/bolt", "no branch"}},
+		{"BoltHeadOnABranch", fabriccore.HostBoltHeadRefusal("/hub/bolt", "main", tip), nil},
+		{"PullWithNoUpstream", pull(func(f *fabriccore.HostRecordsPullFacts) { f.UpstreamRef = "" }),
+			[]string{"records/pt tracks no upstream", "way forward: push the records branch"}},
+		{"PullWithAMissingUpstream", pull(func(f *fabriccore.HostRecordsPullFacts) { f.UpstreamTip = "" }),
+			[]string{"refs/remotes/origin/records/pt", "does not exist", "way forward: pull from a host shell"}},
+		{"PullOfADivergedBranch", pull(func(*fabriccore.HostRecordsPullFacts) {}),
+			[]string{"diverged", "way forward: push or replay"}},
 	}
 	for _, tt := range refusals {
 		t.Run(tt.name, func(t *testing.T) {
@@ -119,6 +151,83 @@ func TestHostRunRules(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			if tt.got != tt.want {
+				t.Errorf("choice = %v; want %v", tt.got, tt.want)
+			}
+		})
+	}
+}
+
+func TestHostGitChoices(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	floor := func(parent string, missing ...string) string {
+		return fabriccore.HostGitFloorSource(fabriccore.HostGitFloorFacts{
+			Remote: "origin", OwnName: "me/pt", ParentBranch: parent, Missing: missing,
+		})
+	}
+	yes, no := true, false
+	pull := func(change func(*fabriccore.HostRecordsPullFacts)) fabriccore.HostPullStep {
+		facts := fabriccore.HostRecordsPullFacts{OwnTip: "aaa111", UpstreamRef: "refs/remotes/origin/records/pt"}
+		change(&facts)
+		step, _ := fabriccore.HostRecordsPull(facts)
+		return step
+	}
+	read := func(tip string, ownHolds, upstreamHolds *bool) fabriccore.HostPullStep {
+		return pull(func(f *fabriccore.HostRecordsPullFacts) {
+			f.UpstreamRead, f.UpstreamTip, f.OwnHoldsUpstream, f.UpstreamHoldsOwn = true, tip, ownHolds, upstreamHolds
+		})
+	}
+	routes := func(inTent, worktreeSet bool, path, ownDir string) bool {
+		return fabriccore.HostRoutes(fabriccore.HostRouteFacts{
+			InTent: inTent, WorktreeSet: worktreeSet, Path: path, OwnDir: ownDir,
+		})
+	}
+	hard := func(prime bool) bool {
+		_, isHard := fabriccore.HostOwnBranchRefusal(prime, "no pair here")
+		return isHard
+	}
+
+	tests := []struct {
+		name      string
+		got, want any
+	}{
+		{"AResetBelowTheTipMoves", fabriccore.HostResetMoves("t1", "tip", "head"), true},
+		{"AResetToTheOwnTip", fabriccore.HostResetMoves("tip", "tip", "head"), false},
+		{"AResetToTheHead", fabriccore.HostResetMoves("head", "tip", "head"), false},
+		{"ThePrimeIsAHardError", hard(true), true},
+		{"AMissingOwnBranchIsARefusal", hard(false), false},
+		{"AnUnchangedRecordsTreeSkips", fabriccore.HostRecordsCommitSkips(true, false), true},
+		{"AnEmptyRecordsCommitAdmitted", fabriccore.HostRecordsCommitSkips(true, true), false},
+		{"AChangedRecordsTree", fabriccore.HostRecordsCommitSkips(false, false), false},
+
+		{"FloorFromOriginsTip", floor(""), "refs/remotes/origin/me/pt"},
+		{"ThenFromTheLocalParent", floor("main", "refs/remotes/origin/me/pt"), "refs/heads/main"},
+		{"ThenFromOriginsParent", floor("main", "refs/remotes/origin/me/pt", "refs/heads/main"),
+			"refs/remotes/origin/main"},
+		{"NoParentBranchLeavesNoFloor", floor("", "refs/remotes/origin/me/pt"), ""},
+		{"NoParentRefLeavesNoFloor",
+			floor("main", "refs/remotes/origin/me/pt", "refs/heads/main", "refs/remotes/origin/main"), ""},
+
+		{"PullReadsTheUpstream", pull(func(*fabriccore.HostRecordsPullFacts) {}), fabriccore.HostPullReadUpstream},
+		{"PullRefusesAMissingUpstream", read("", nil, nil), fabriccore.HostPullRefuse},
+		{"PullOfALevelBranch", read("aaa111", nil, nil), fabriccore.HostPullNothing},
+		{"PullAsksWhatTheOwnTipHolds", read("bbb222", nil, nil), fabriccore.HostPullReadOwnHolds},
+		{"PullOfABranchAhead", read("bbb222", &yes, nil), fabriccore.HostPullNothing},
+		{"PullAsksWhatTheUpstreamHolds", read("bbb222", &no, nil), fabriccore.HostPullReadUpstreamHolds},
+		{"PullFastForwards", read("bbb222", &no, &yes), fabriccore.HostPullFastForward},
+		{"PullRefusesADivergedBranch", read("bbb222", &no, &no), fabriccore.HostPullRefuse},
+
+		{"RoutesTheOwnDirectory", routes(true, true, "/hub/own/", "/hub/own"), true},
+		{"RoutesNoOtherDirectory", routes(true, true, "/hub/other", "/hub/own"), false},
+		{"RoutesNothingOutsideATent", routes(false, true, "/hub/own", "/hub/own"), false},
+		{"RoutesNothingWithNoWorktreeSet", routes(true, false, "/hub/own", "/hub/own"), false},
+		{"MayRouteBeforeTheOwnDirectoryIsRead", routes(true, true, "", ""), true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if !reflect.DeepEqual(tt.got, tt.want) {
 				t.Errorf("choice = %v; want %v", tt.got, tt.want)
 			}
 		})

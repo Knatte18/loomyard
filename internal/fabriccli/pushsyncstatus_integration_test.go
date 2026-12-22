@@ -137,11 +137,10 @@ func TestCommand_PushAndSyncFlow(t *testing.T) {
 	// A real forked push child cannot be observed from a test binary, since it would re-exec the test binary.
 	// The synchronous bypass handler that the child runs is the deterministic proof that a supplied path is pushed.
 	t.Run("BypassPushAdvancesBothUpstreamsAndPointsTheTraceSinkAtItsHub", func(t *testing.T) {
-		gitkit.CommitFile(t, h.PrimeRecords(), filepath.Join(lymdirs.LymDirName, "placeholder"), "bypass push test", "weft bypass push")
+		wantWeftSHA := gitkit.CommitFile(t, h.PrimeRecords(), filepath.Join(lymdirs.LymDirName, "placeholder"), "bypass push test", "weft bypass push")
 		// The prime pair's weft branch: a real hub's weft bare also carries the board's own "main" branch,
 		// and its default HEAD may not name the prime pair's branch.
 		weftBranch := gitkit.CurrentBranch(t, h.PrimeRecords())
-		wantWeftSHA := gitkit.RevParse(t, h.PrimeRecords(), "HEAD")
 		wantWarpSHA := gitkit.RevParse(t, prime, "HEAD")
 
 		var out bytes.Buffer

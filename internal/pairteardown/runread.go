@@ -17,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
@@ -278,15 +277,11 @@ func (r runReader) read(slug string) (runfsm.Records, runfsm.Inputs, error) {
 	if err != nil {
 		return fail("batten's run record", err)
 	}
-	battenAtLanding := false
-	if records.BattenFound {
-		row := records.Batten.CurrentProducer
-		battenAtLanding = row == landRow || row == worktreeTeardownRow
-		records.BattenStarted = row == runShedRow || row == closeWindowRow || battenAtLanding
-		if records.Batten.State == shedengine.StateCancelled {
-			if records.TaskBranchOnOrigin, err = r.taskBranchOnOrigin(slug); err != nil {
-				return fail("the task branch on origin", err)
-			}
+	facts := runReadFacts{at: runReadAtBatten, battenFound: records.BattenFound, batten: records.Batten, skipPush: r.skipPush}
+	records.BattenStarted = facts.battenStarted()
+	if nextRunReadStep(facts) == runReadTaskBranch {
+		if records.TaskBranchOnOrigin, err = r.taskBranchOnOrigin(slug); err != nil {
+			return fail("the task branch on origin", err)
 		}
 	}
 
@@ -294,21 +289,21 @@ func (r runReader) read(slug string) (runfsm.Records, runfsm.Inputs, error) {
 	if err != nil {
 		return fail("whether the task worktree stands here", err)
 	}
-	if pairHere {
-		records.Child, records.ChildFound, err = r.childHere(slug)
-	} else {
-		records.Child, records.ChildFound, err = r.childOnOrigin(slug)
+	facts.at, facts.pairHere = runReadAtPair, pairHere
+	child := r.childOnOrigin
+	if nextRunReadStep(facts) == runReadChildHere {
+		child = r.childHere
 	}
+	records.Child, records.ChildFound, err = child(slug)
 	if err != nil {
 		return fail("the child run record", err)
 	}
-	records.ChildLanding = battenAtLanding ||
-		(records.ChildFound && (records.Child.CurrentProducer == loomshed.NameFinalize || records.Child.State == shedengine.StateDone))
+	facts.at, facts.childFound, facts.child = runReadAtChild, records.ChildFound, records.Child
+	records.ChildLanding = facts.childLanding()
 
-	// A park leaves the child running, so only a running child's park mark is read.
-	if records.ChildFound && records.Child.State == shedengine.StateRunning {
+	if step := nextRunReadStep(facts); step != runReadNothing {
 		parked := r.parkedOnOrigin
-		if pairHere {
+		if step == runReadParkHere {
 			parked = r.parkedHere
 		}
 		records.ParkedAt, err = parked(slug)
@@ -343,40 +338,44 @@ func (r runReader) read(slug string) (runfsm.Records, runfsm.Inputs, error) {
 	if err != nil {
 		return fail("the code tip", err)
 	}
-	if tip.Missing {
-		// A pair here whose code branch holds the tip owes it to origin.
-		// Its own pusher pushes the code side after the records side.
-		heldHere := false
-		if pairHere {
-			if heldHere, err = r.localHoldsTip(slug, tip.Tip); err != nil {
-				return fail("whether the local code branch holds the code tip", err)
-			}
+	facts.at, facts.tipMissing = runReadAtTip, tip.Missing
+	step := nextRunReadStep(facts)
+	if step == runReadLocalTip {
+		if facts.tipHeld, err = r.localHoldsTip(slug, tip.Tip); err != nil {
+			return fail("whether the local code branch holds the code tip", err)
 		}
-		if !heldHere {
-			inputs.CodeTipMissing = true
-			inputs.CodeTip = tip.Tip
-			inputs.CodeTipMachine = tip.Machine
-			inputs.CodeTipPairAbsent = !pairHere
-		}
+		facts.tipRead = true
+		step = nextRunReadStep(facts)
+	}
+	if step == runReadTipMissing {
+		inputs.CodeTipMissing = true
+		inputs.CodeTip = tip.Tip
+		inputs.CodeTipMachine = tip.Machine
+		inputs.CodeTipPairAbsent = !pairHere
 	}
 
-	// A local landing reaches the local parent first, and origin's only once the parent's push is made.
-	// Either one holding the work puts the run past its merge, so a resume never drives the merge again.
 	parentHolds := func() (bool, error) {
-		if !r.skipPush {
-			if held, err := r.originParentHolds(slug); err != nil || held {
+		parents := facts
+		parents.at = runReadAtParent
+		if nextRunReadStep(parents) == runReadOriginParent {
+			held, err := r.originParentHolds(slug)
+			if err != nil {
 				return held, err
 			}
+			parents.originRead, parents.originHolds = true, held
 		}
-		return r.localParentHolds(slug)
+		if nextRunReadStep(parents) == runReadLocalParent {
+			return r.localParentHolds(slug)
+		}
+		return parents.originHolds, nil
 	}
-	switch {
-	case battenAtLanding && !pairHere:
-		// A pair is removed only once origin holds the work, so there is no parent read left to make.
+	facts.at = runReadAtMerge
+	switch nextRunReadStep(facts) {
+	case runReadMergePast:
 		inputs.PastParentMerge = true
-	case battenAtLanding:
+	case runReadMergeParents:
 		inputs.PastParentMerge, err = parentHolds()
-	case records.ChildFound && pairHere:
+	case runReadMergeFinalize:
 		inputs.PastParentMerge, err = battenshed.FinalizePastMerge(
 			records.Child,
 			func(status shedengine.Status) (bool, error) { return r.restepped(slug, status) },

@@ -1,8 +1,8 @@
 //go:build !windows
 
-// leftover_integration_test.go drives RemoveOrphanPair, RemoveBenchPairs and a review pair's removals over hub pairs.
+// leftover_integration_test.go drives the refusals of RemoveOrphanPair and RemoveBenchPairs over hub pairs.
 // The orphan steps each take a copy of the primed pair hub and give its pair more local work.
-// The other tests are one flow over a hub that holds a pair for each of its steps, so the steps run one after another.
+// The bench test is one flow over a hub that holds a pair for each of its steps, so the steps run one after another.
 // Its steps pin the archive-then-remove order and the checks that run first.
 
 package pairteardown_test
@@ -13,20 +13,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
-	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
-	"github.com/Knatte18/loomyard/internal/runproc"
-	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -39,91 +32,6 @@ func requirePairStanding(t *testing.T, h *hubforge.Hub, slug string) {
 			t.Errorf("stat %s error = %v; want the pair standing", path, err)
 		}
 	}
-}
-
-// requirePairGone fails the test unless neither the code worktree nor the records sibling of slug is on disk.
-func requirePairGone(t *testing.T, h *hubforge.Hub, slug string) {
-	t.Helper()
-
-	for _, path := range []string{h.PairCodeWorktree(slug), h.PairRecordsSibling(slug)} {
-		if _, err := os.Stat(path); !os.IsNotExist(err) {
-			t.Errorf("stat %s error = %v; want the pair gone", path, err)
-		}
-	}
-}
-
-// ownerArchiveTags returns the owner archive tags of slug on the bare repository bare.
-func ownerArchiveTags(t *testing.T, bare, slug string) []string {
-	t.Helper()
-
-	return strings.Fields(gitkit.Git(t, bare, "tag", "--list", fabriclayout.OwnerArchiveTagPrefix+slug+"/*"))
-}
-
-// addLocalWork gives the pair slug of h a local commit origin lacks and an uncommitted file.
-func addLocalWork(t *testing.T, h *hubforge.Hub, slug string) {
-	t.Helper()
-
-	code := h.PairCodeWorktree(slug)
-	gitkit.CommitFile(t, code, "local.txt", "local\n", "a commit origin lacks")
-	if err := os.WriteFile(filepath.Join(code, "uncommitted.txt"), []byte("uncommitted\n"), 0o644); err != nil {
-		t.Fatalf("write the uncommitted file: %v", err)
-	}
-}
-
-// orphanHub copies the primed hub and gives its template pair a local commit origin lacks and an uncommitted file.
-func orphanHub(t *testing.T) *hubforge.Hub {
-	t.Helper()
-
-	h := hubforge.CopyRegistered(t, primedPair)
-	addLocalWork(t, h, hubforge.TemplatePairSlug)
-	return h
-}
-
-// registerLiveProcess starts a sleeping process and registers it under slug in the hub's process registry.
-// The process inherits the open files in inherited.
-// The process group is killed when the test ends.
-func registerLiveProcess(t *testing.T, h *hubforge.Hub, slug string, inherited ...*os.File) {
-	t.Helper()
-
-	sleeper := execkit.Command("sleep", "300")
-	sleeper.ExtraFiles = inherited
-	sleeper.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := sleeper.Start(); err != nil {
-		t.Fatalf("start the sleeping process: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = syscall.Kill(-sleeper.Process.Pid, syscall.SIGKILL)
-		_ = sleeper.Wait()
-	})
-	record := runproc.ChildRecord(sleeper.Process.Pid, runproc.RoleBatten, []string{"sleep", "300"})
-	if err := runproc.Register(fabriclayout.RunProcDir(h.Path), slug, record); err != nil {
-		t.Fatalf("register the sleeping process: %v", err)
-	}
-}
-
-// holdRunLockFromLiveProcess takes the run lock of the pair slug.
-// It leaves the lock held by a registered sleeping process alone.
-func holdRunLockFromLiveProcess(t *testing.T, h *hubforge.Hub, slug string) {
-	t.Helper()
-
-	pair, err := lymcwd.NamedWorktree(h.Path, slug)
-	if err != nil {
-		t.Fatalf("locate the pair %s: %v", slug, err)
-	}
-	lockPath := shedrun.RunLock(pair, shedrun.SelfRunID)
-	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
-		t.Fatalf("create the run lock's directory: %v", err)
-	}
-	file, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o644)
-	if err != nil {
-		t.Fatalf("open the run lock: %v", err)
-	}
-	// The flock belongs to the open file, so it stays with the child that inherits it once this handle is closed.
-	defer file.Close()
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		t.Fatalf("take the run lock: %v", err)
-	}
-	registerLiveProcess(t, h, slug, file)
 }
 
 // refuseCodePushesNaming installs a pre-receive hook on the code origin that refuses every ref whose name holds part.
@@ -141,7 +49,7 @@ func refuseCodePushesNaming(t *testing.T, h *hubforge.Hub, part string) {
 	}
 }
 
-// TestRemoveOrphanPair drives RemoveOrphanPair over an orphan pair, each step over a hub copy of its own.
+// TestRemoveOrphanPair drives the refusals of RemoveOrphanPair over an orphan pair, each step over a hub copy of its own.
 // The pair holds commits origin lacks on both sides and an uncommitted file.
 func TestRemoveOrphanPair(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -161,42 +69,12 @@ func TestRemoveOrphanPair(t *testing.T) {
 		}
 	}
 
-	t.Run("AnOrphanPairIsArchivedAndRemoved", func(t *testing.T) {
-		t.Parallel()
-		h := orphanHub(t)
-
-		if _, err := pairteardown.RemoveOrphanPair(context.Background(), h.Location, slug); err != nil {
-			t.Fatalf("RemoveOrphanPair() error = %v; want nil", err)
-		}
-
-		requirePairGone(t, h, slug)
-		tags := ownerArchiveTags(t, h.CodeBare, slug)
-		if len(tags) != 1 {
-			t.Fatalf("owner archive tags on the code origin = %q; want exactly one", tags)
-		}
-		for file, want := range map[string]string{"uncommitted.txt": "uncommitted", "local.txt": "local"} {
-			if got := gitkit.Git(t, h.CodeBare, "show", tags[0]+":"+file); got != want {
-				t.Errorf("%s at the archive tag = %q; want %q", file, got, want)
-			}
-		}
-	})
-
 	t.Run("ABoardEntryNamingThePairRefusesTheRemoval", func(t *testing.T) {
 		t.Parallel()
 		h := orphanHub(t)
 		holdBoardEntry(t, h, slug)
 
 		requireRefused(t, h, "a board entry names it")
-	})
-
-	t.Run("ABattenRunDirectoryNamingThePairRefusesTheRemoval", func(t *testing.T) {
-		t.Parallel()
-		h := orphanHub(t)
-		if err := os.MkdirAll(shedrun.RunDir(h.Location, slug), 0o755); err != nil {
-			t.Fatalf("create the batten run directory: %v", err)
-		}
-
-		requireRefused(t, h, "a batten run directory names it")
 	})
 
 	t.Run("ALiveRegisteredProcessRefusesTheRemoval", func(t *testing.T) {
@@ -214,67 +92,6 @@ func TestRemoveOrphanPair(t *testing.T) {
 
 		requireRefused(t, h, "archive the tips")
 	})
-}
-
-// TestRemovalsOfAReviewPair drives each removal a review pair can meet, one pair for each step of a flow over one hub.
-// The requests ask for origin steps, as a landed run's teardown and a cancel do, and no removal takes one.
-// Each slug is the last segment of its branch's name, and the records origin holds the author's branch of that name.
-// The steps run one after another, since each compares the origins' refs from before its removal.
-func TestRemovalsOfAReviewPair(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := hubforge.CopyHub(t, plainPairShape)
-	run := func(request pairteardown.Request) error {
-		teardown, err := pairteardown.New(h.Location)
-		if err != nil {
-			return err
-		}
-		_, err = teardown.Run(context.Background(), request)
-		return err
-	}
-	tests := []struct {
-		name   string
-		slug   string
-		remove func(slug string) error
-	}{
-		{"ALandedRunsTeardown", "landed", func(slug string) error {
-			return run(pairteardown.Request{Slug: slug, Remote: true, Landed: true, Verdict: fabriclayout.EntryEnded})
-		}},
-		{"ACancelsTeardown", "cancelled", func(slug string) error {
-			return run(pairteardown.Request{Slug: slug, Remote: true, Force: true, Snapshot: true, LeaveClaim: true, Verdict: fabriclayout.EntryEnded})
-		}},
-		{"AnOrphansRemoval", "orphaned", func(slug string) error {
-			_, err := pairteardown.RemoveOrphanPair(context.Background(), h.Location, slug)
-			return err
-		}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			gitkit.Git(t, h.CodeBare, "update-ref", "refs/heads/"+tt.slug, "HEAD")
-			gitkit.Git(t, h.PrimeRecords(), "push", "--quiet", "origin", fabriclayout.RecordsBranchName("main")+":refs/heads/"+fabriclayout.RecordsBranchName(tt.slug))
-			hubforge.AddPairWith(t, h, tt.slug, fabricengine.AddOptions{OriginBranch: tt.slug})
-			code := h.PairCodeWorktree(tt.slug)
-			gitkit.CommitFile(t, code, "local.txt", "local\n", "a commit origin lacks")
-			if err := os.WriteFile(filepath.Join(code, "uncommitted.txt"), []byte("uncommitted\n"), 0o644); err != nil {
-				t.Fatalf("write the uncommitted file: %v", err)
-			}
-			codeBefore := gitkit.Git(t, h.CodeBare, "for-each-ref")
-			recordsBefore := gitkit.Git(t, h.RecordsBare, "for-each-ref")
-
-			if err := tt.remove(tt.slug); err != nil {
-				t.Fatalf("removal error = %v; want nil", err)
-			}
-
-			requirePairGone(t, h, tt.slug)
-			if got := gitkit.Git(t, h.CodeBare, "for-each-ref"); got != codeBefore {
-				t.Errorf("the code origin's refs after the removal = %q; want them as before, %q", got, codeBefore)
-			}
-			if got := gitkit.Git(t, h.RecordsBare, "for-each-ref"); got != recordsBefore {
-				t.Errorf("the records origin's refs after the removal = %q; want them as before, %q", got, recordsBefore)
-			}
-		})
-	}
 }
 
 // heldNetworkContext returns a context whose network gate reads a live pause of slug, and whether a call waited there.

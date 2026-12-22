@@ -36,21 +36,6 @@ func forceGoGitFinalizersOnCleanup(t *testing.T) {
 	})
 }
 
-// newStandaloneRepo creates a fresh git repository on main with one commit.
-func newStandaloneRepo(t *testing.T) (dir string, repo *Repo) {
-	t.Helper()
-
-	dir = t.TempDir()
-	gitkit.MustRun(t, dir, "git", "init", "-b", "main")
-	gitkit.CommitFile(t, dir, "a.txt", "hello", "init")
-	return dir, New(dir)
-}
-
-// commonDirProbeRef is the ref that newLinkedParityFixture writes from the main worktree.
-// The common-dir step reads it back through the linked worktree.
-// Any ref in the common directory shows the shared-common-dir read, so its name carries no significance.
-const commonDirProbeRef = "refs/gitrepo-test/common-dir-probe"
-
 // TestGoGit_NonRepoPath_ErrorsWithoutRetargetingParent asserts goGit fails on a path that is not itself a repository.
 // It must not silently open an ancestor repository, the DetectDotGit hazard.
 // DetectDotGit can let a fixture directory escape and open the enclosing loomyard checkout.
@@ -118,7 +103,7 @@ func TestGoGit_StandaloneRepo(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	dir, repo := newStandaloneRepo(t)
+	dir, repo := NewRigRepoHandle(t)
 
 	if !t.Run("concurrent callers", func(t *testing.T) {
 		head := gitkit.RevParse(t, dir, "HEAD")
@@ -180,12 +165,11 @@ func TestGoGit_StandaloneRepo(t *testing.T) {
 	}
 
 	if !t.Run("two readers over a stale pack index share one reindex", func(t *testing.T) {
-		dir, staleRepo := newStandaloneRepo(t)
+		dir, staleRepo := NewRigRepoHandle(t)
 		if staleRepo.SHAExists("deadbeefdeadbeefdeadbeefdeadbeefdeadbeef") {
 			t.Fatal("SHAExists(fabricated sha) = true; want false")
 		}
-		gitkit.CommitFile(t, dir, "b.txt", "second", "second commit")
-		sha := gitkit.RevParse(t, dir, "HEAD")
+		sha := gitkit.CommitFile(t, dir, "b.txt", "second", "second commit")
 		gitkit.MustRun(t, dir, "git", "repack", "-d")
 		gitkit.MustRun(t, dir, "git", "prune-packed")
 
@@ -214,7 +198,7 @@ func TestGoGit_StandaloneRepo(t *testing.T) {
 	}
 
 	if !t.Run("repeated reads of an absent sha reindex nothing", func(t *testing.T) {
-		dir, absentRepo := newStandaloneRepo(t)
+		dir, absentRepo := NewRigRepoHandle(t)
 		gitkit.MustRun(t, dir, "git", "repack", "-d")
 		gitkit.MustRun(t, dir, "git", "prune-packed")
 
@@ -233,7 +217,7 @@ func TestGoGit_StandaloneRepo(t *testing.T) {
 	// The shared index was built over a pack that `git repack -a -d` then deleted,
 	// so a read through it fails unless the index is rebuilt from the packs on disk.
 	if !t.Run("a fresh handle reads after a repack deleted the indexed pack", func(t *testing.T) {
-		dir, first := newStandaloneRepo(t)
+		dir, first := NewRigRepoHandle(t)
 		gitkit.MustRun(t, dir, "git", "repack", "-d")
 		initSHA := gitkit.RevParse(t, dir, "HEAD")
 		if !first.SHAExists(initSHA) {
@@ -252,7 +236,7 @@ func TestGoGit_StandaloneRepo(t *testing.T) {
 	}
 
 	if !t.Run("a read is retried when its object was packed while it ran", func(t *testing.T) {
-		dir, midReadRepo := newStandaloneRepo(t)
+		dir, midReadRepo := NewRigRepoHandle(t)
 		if !midReadRepo.SHAExists(gitkit.RevParse(t, dir, "HEAD")) {
 			t.Fatal("SHAExists(HEAD) = false; want true")
 		}
@@ -280,7 +264,7 @@ func TestGoGit_StandaloneRepo(t *testing.T) {
 	// A waiting process must not keep the objects its last read decoded, so an idle store drops them.
 	// A waiter that polls a ref reads no object, so its polls must not hold the drop off.
 	synctest.Test(t, func(t *testing.T) {
-		dir, idleRepo := newStandaloneRepo(t)
+		dir, idleRepo := NewRigRepoHandle(t)
 		head := gitkit.RevParse(t, dir, "HEAD")
 		if _, err := idleRepo.CommitParents(head); err != nil {
 			t.Fatalf("CommitParents(%s) error = %v; want nil", head, err)
@@ -309,7 +293,7 @@ func TestGoGit_StandaloneRepo(t *testing.T) {
 	}
 
 	t.Run("a broken pack index fails object reads and is not kept", func(t *testing.T) {
-		dir, brokenRepo := newStandaloneRepo(t)
+		dir, brokenRepo := NewRigRepoHandle(t)
 		gitkit.MustRun(t, dir, "git", "tag", "v1")
 		gitkit.MustRun(t, dir, "git", "repack", "-a", "-d")
 		gitkit.MustRun(t, dir, "git", "prune-packed")
@@ -364,74 +348,6 @@ func containsString(haystack []string, needle string) bool {
 		}
 	}
 	return false
-}
-
-// linkedParityFixture holds the paths and fixed SHAs that newLinkedParityFixture builds.
-// The fixture has a bare remote; its main worktree's common dir carries commonDirProbeRef at sharedSHA.
-// Its linked worktree is on branch "feature", whose upstream another clone advances past its tip.
-// Production runs only in linked worktrees,
-// so the parity reads run against one rather than against a standalone `git init` repository.
-type linkedParityFixture struct {
-	mainDir   string
-	linkedDir string // the worktree's real path — never the junction
-	// sharedSHA is the commit before main and feature diverge, in the history of both worktrees.
-	sharedSHA string
-	// linkedSHA is the linked worktree's own HEAD commit on branch "feature".
-	// It is strictly ahead of sharedSHA, and after the fixture's final fetch it is strictly behind its upstream.
-	linkedSHA string
-}
-
-// newLinkedParityFixture builds the linked-worktree fixture that the parity checks run against:
-// the main worktree has one commit, pushed to a bare remote with tracking;
-// a linked worktree on branch "feature" has its own commit, also pushed with tracking;
-// then a second clone advances "feature" on the remote,
-// and the linked worktree fetches it without merging.
-// Its own branch therefore never gains a commit the upstream lacks.
-// That gives the "strictly behind" state that HasUnpushed must report.
-func newLinkedParityFixture(t *testing.T) *linkedParityFixture {
-	t.Helper()
-
-	container := t.TempDir()
-	bare := filepath.Join(container, "remote.git")
-	gitkit.MustRun(t, container, "git", "init", "--bare", "-b", "main", bare)
-
-	mainDir := filepath.Join(container, "main")
-	if err := os.Mkdir(mainDir, 0o755); err != nil {
-		t.Fatalf("mkdir main: %v", err)
-	}
-	gitkit.MustRun(t, mainDir, "git", "init", "-b", "main")
-	gitkit.CommitFile(t, mainDir, "base.txt", "base", "base commit")
-	mainRepo := New(mainDir)
-	sharedSHA, err := mainRepo.CurrentSHA()
-	if err != nil {
-		t.Fatalf("CurrentSHA() (shared) error = %v", err)
-	}
-	gitkit.MustRun(t, mainDir, "git", "update-ref", commonDirProbeRef, sharedSHA)
-	gitkit.MustRun(t, mainDir, "git", "remote", "add", "origin", bare)
-	gitkit.MustRun(t, mainDir, "git", "push", "-u", "origin", "main")
-
-	linkedDir := filepath.Join(container, "linked")
-	gitkit.MustRun(t, mainDir, "git", "worktree", "add", "-b", "feature", linkedDir)
-	gitkit.CommitFile(t, linkedDir, "feature-only.txt", "feature advances", "feature commit")
-	linkedRepo := New(linkedDir)
-	linkedSHA, err := linkedRepo.CurrentSHA()
-	if err != nil {
-		t.Fatalf("CurrentSHA() (linked) error = %v", err)
-	}
-	gitkit.MustRun(t, linkedDir, "git", "push", "-u", "origin", "feature")
-
-	otherClone := filepath.Join(container, "other-clone")
-	gitkit.MustRun(t, container, "git", "clone", "-b", "feature", bare, otherClone)
-	gitkit.CommitFile(t, otherClone, "elsewhere.txt", "elsewhere advances", "elsewhere commit")
-	gitkit.MustRun(t, otherClone, "git", "push")
-	gitkit.MustRun(t, linkedDir, "git", "fetch", "origin")
-
-	return &linkedParityFixture{
-		mainDir:   mainDir,
-		linkedDir: linkedDir,
-		sharedSHA: sharedSHA,
-		linkedSHA: linkedSHA,
-	}
 }
 
 // runLinkedWorktreeParityChecks runs the read-side parity checks against the linked worktree fixture.
@@ -533,7 +449,7 @@ func TestLinkedWorktree_Parity(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	fx := newLinkedParityFixture(t)
+	fx := NewLinkedParityFixture(t)
 	forceGoGitFinalizersOnCleanup(t)
 
 	// This step is the sharpest smoke test.

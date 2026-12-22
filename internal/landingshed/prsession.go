@@ -12,6 +12,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/editdirective"
+	"github.com/Knatte18/loomyard/internal/landingcore"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
 	"github.com/Knatte18/loomyard/internal/pullrequest"
@@ -60,28 +61,36 @@ func (h *sessionStartHalt) haltReason() string {
 // A failed registration is logged, since the registration only lets a teardown end the pane process.
 func (p *PRReview) ensureSession(ctx context.Context, rec pullrequest.Record) (pullrequest.Record, error) {
 	pr := p.deps.PullRequest
-	if rec.StrandGUID != "" {
+	facts := landingcore.PRSessionFacts{Last: landingcore.PRSessionEnsure, Strand: rec.StrandGUID != "", SessionID: rec.SessionID != ""}
+	next := landingcore.NextPRSessionStep(facts)
+	if next == landingcore.PRSessionReadRecorded {
 		live, err := pr.SessionLive(rec.StrandGUID)
 		if err != nil {
 			return rec, fmt.Errorf("landingshed: %s: read whether the PR-Review session is live: %w", p.name, err)
 		}
-		if live {
-			return rec, nil
-		}
+		facts.Last, facts.Live = next, live
+		next = landingcore.NextPRSessionStep(facts)
+	}
+	if next == landingcore.PRSessionReuse {
+		return rec, nil
 	}
 
 	spec, err := p.sessionSpec(rec)
 	if err != nil {
 		return rec, err
 	}
-	spec.ResumeSessionID = rec.SessionID
+	if next == landingcore.PRSessionResume {
+		spec.ResumeSessionID = rec.SessionID
+	}
 	// The record travels with the pair's push, so its run directory may belong to another machine or be swept.
 	if _, statErr := os.Stat(rec.RunDir); statErr == nil {
 		spec.ResumeRunDir = rec.RunDir
 	}
 	result, err := pr.Sessions.StartSession(spec)
 	if err != nil {
-		if terr := transientFailure(ctx, p.name, "start the PR-Review session", err); terr != nil {
+		terr := transientFailure(ctx, p.name, "start the PR-Review session", err)
+		facts.Last, facts.Transient = landingcore.PRSessionStartFailed, terr != nil
+		if landingcore.NextPRSessionStep(facts) == landingcore.PRSessionError {
 			return rec, terr
 		}
 		return rec, &sessionStartHalt{cause: err}
@@ -243,7 +252,10 @@ func (p *PRReview) resumeSession(ctx context.Context) error {
 // so the re-call after an interrupt or the driver's re-step finds it live.
 // A failed stop is logged, since the verdict stands whatever it says.
 func (p *PRReview) endSession(ctx context.Context, err error) {
-	if ctx.Err() != nil || errors.Is(err, context.Canceled) || shedtransient.Class(err) != "" {
+	facts := landingcore.PRSessionFacts{
+		Last: landingcore.PRSessionCallEnd, Cancelled: ctx.Err() != nil || errors.Is(err, context.Canceled), Transient: shedtransient.Class(err) != "",
+	}
+	if landingcore.NextPRSessionStep(facts) == landingcore.PRSessionLeave {
 		return
 	}
 	if _, stopErr := p.stopRecordedSession(); stopErr != nil {

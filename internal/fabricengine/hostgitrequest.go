@@ -15,6 +15,7 @@ import (
 	"syscall"
 
 	"github.com/Knatte18/loomyard/internal/dotgit"
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -177,8 +178,8 @@ func readOwnBranch(l *lymcwd.Location) (own OwnBranch, refusal string, err error
 	if err != nil {
 		return OwnBranch{}, "", err
 	}
-	if prime {
-		return OwnBranch{}, "", fmt.Errorf("fabricengine: %s is the prime worktree, which has no own branch", l.WorktreeName)
+	if text, hard := fabriccore.HostOwnBranchRefusal(prime, ""); hard {
+		return OwnBranch{}, "", fmt.Errorf("fabricengine: %s %s", l.WorktreeName, text)
 	}
 	cfg, err := LoadConfig(ConfigDirs(l))
 	if err != nil {
@@ -186,7 +187,8 @@ func readOwnBranch(l *lymcwd.Location) (own OwnBranch, refusal string, err error
 	}
 	own, err = NewTopology(cfg).PairOwnBranch(l, l.WorktreeName)
 	if err != nil {
-		return OwnBranch{}, err.Error(), nil
+		refusal, _ = fabriccore.HostOwnBranchRefusal(false, err.Error())
+		return OwnBranch{}, refusal, nil
 	}
 	return own, "", nil
 }
@@ -285,16 +287,19 @@ func readTargetFacts(host *HostGit, l *lymcwd.Location, own OwnBranch, target st
 // With none, it is the merge base of own's tip with the parent branch the pair's origin record names.
 // It answers empty when neither is found.
 func hostGitFloor(host *HostGit, l *lymcwd.Location, own OwnBranch) (string, error) {
-	tracked, found, err := refTip(host.store, "refs/remotes/"+originRemoteName+"/"+own.Name)
+	facts := fabriccore.HostGitFloorFacts{Remote: originRemoteName, OwnName: own.Name}
+	tracking := fabriccore.HostGitFloorSource(facts)
+	tracked, found, err := refTip(host.store, tracking)
 	if err != nil || found {
 		return tracked, err
 	}
 	// The records worktree is one a confined session writes, so the record is read without following a link.
 	origin, err := readTentOrigin(l, l.WorktreeName)
-	if err != nil || origin.ParentBranch == "" {
+	if err != nil {
 		return "", err
 	}
-	for _, ref := range []string{"refs/heads/" + origin.ParentBranch, "refs/remotes/" + originRemoteName + "/" + origin.ParentBranch} {
+	facts.ParentBranch, facts.Missing = origin.ParentBranch, []string{tracking}
+	for ref := fabriccore.HostGitFloorSource(facts); ref != ""; ref = fabriccore.HostGitFloorSource(facts) {
 		parent, found, err := refTip(host.store, ref)
 		if err != nil {
 			return "", err
@@ -302,6 +307,7 @@ func hostGitFloor(host *HostGit, l *lymcwd.Location, own OwnBranch) (string, err
 		if found {
 			return host.store.MergeBase(own.Tip, parent)
 		}
+		facts.Missing = append(facts.Missing, ref)
 	}
 	return "", nil
 }
@@ -501,8 +507,8 @@ func runHostCommit(rec *Mutations, host *HostGit, own OwnBranch, op HostGitOp) (
 	if err != nil {
 		return "", err
 	}
-	if tree == tipTree && !op.AllowEmpty {
-		return "", errors.New("nothing to commit; way forward: stage a change first, or pass --allow-empty")
+	if refusal := fabriccore.HostCommitRefusal(tree == tipTree, op.AllowEmpty); refusal != "" {
+		return "", errors.New(refusal)
 	}
 	sha, err := host.commitTree(rec, own, tree, nil, op.Message)
 	if err != nil {
@@ -519,7 +525,7 @@ func runHostCommit(rec *Mutations, host *HostGit, own OwnBranch, op HostGitOp) (
 // A target that is neither own's tip nor HEAD's commit moves own; any other moves no branch.
 func runHostReset(rec *Mutations, host *HostGit, l *lymcwd.Location, own OwnBranch, op HostGitOp, facts HostGitFacts) (string, error) {
 	var err error
-	if op.Target != facts.OwnTip && op.Target != facts.HeadCommit {
+	if fabriccore.HostResetMoves(op.Target, facts.OwnTip, facts.HeadCommit) {
 		readFloor := func() (string, error) { return hostGitFloor(host, l, own) }
 		err = host.ResetMoving(rec, own, op.Target, op.Mode, ResetMoveOptions{ReadFloor: readFloor})
 	} else {

@@ -11,6 +11,7 @@ import (
 	"slices"
 
 	"github.com/Knatte18/loomyard/internal/dotgit"
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 )
@@ -28,8 +29,8 @@ func ReadHostBoltFacts(hubPath string, op HostGitOp) (HostGitFacts, error) {
 	if err := readHeadFacts(boltDir, geometry.GitDir, gitrepo.NewAtGitDir(geometry.CommonDir), &facts); err != nil {
 		return HostGitFacts{}, err
 	}
-	if facts.HeadRef == "" || facts.HeadCommit == "" {
-		return HostGitFacts{OwnRefusal: fmt.Sprintf("the HEAD of the Bolt checkout %s names no branch with a commit", boltDir)}, nil
+	if refusal := fabriccore.HostBoltHeadRefusal(boltDir, facts.HeadRef, facts.HeadCommit); refusal != "" {
+		return HostGitFacts{OwnRefusal: refusal}, nil
 	}
 	facts.OwnName, facts.OwnTip = facts.HeadRef, facts.HeadCommit
 	unfinished, err := ReadUnfinishedOperations(geometry.GitDir)

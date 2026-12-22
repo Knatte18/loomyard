@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/landingcore"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -36,39 +37,40 @@ func newPreMerge(deps Deps) preMerge {
 // A failed stop leaves the merge untouched.
 // Any other parked merge, and git merge state fabric did not start, is never stopped over or touched.
 func (m preMerge) clear(producer, parentBranch string) (string, error) {
-	if m.mergeState == nil {
-		return "", nil
+	facts := landingcore.PreMergeFacts{
+		ProbeWired:   m.mergeState != nil,
+		StopWired:    m.stopConflictSession != nil,
+		AbortWired:   m.abortMerge != nil,
+		ParentBranch: parentBranch,
+		MergeInVerb:  fabriclayout.MergeVerbMergeIn,
 	}
-	state, err := m.mergeState()
-	if err != nil {
-		return "", fmt.Errorf("landingshed: %s: probe merge state: %w", producer, err)
-	}
-	const mergeWayForward = `conclude it with "lym fabric merge --continue" or discard it with "lym fabric merge --abort", then resume; a session lym refuses the verb from reports status: FAILED and the orch runs it`
-	switch state.Kind {
-	case fabriclayout.MidMergeNone:
-		return "", nil
-	case fabriclayout.MidMergeParked:
-		if state.Verb != fabriclayout.MergeVerbMergeIn || state.Source != parentBranch {
-			return fmt.Sprintf("a fabric merge (%s of %s) is in progress in the task worktree; way forward: %s", state.Verb, state.Source, mergeWayForward), nil
+	var state fabriclayout.MidMergeState
+	var probeErr error
+	for {
+		step := landingcore.NextPreMergeStep(facts)
+		switch step {
+		case landingcore.PreMergeReadState:
+			state, probeErr = m.mergeState()
+			facts.ProbeFailed = probeErr != nil
+			facts.NoMerge = state.Kind == fabriclayout.MidMergeNone
+			facts.Parked = state.Kind == fabriclayout.MidMergeParked
+			facts.Verb, facts.Source = state.Verb, state.Source
+		case landingcore.PreMergeStopSession:
+			facts.StopGUID, facts.StopError = m.stopConflictSession()
+		case landingcore.PreMergeAbort:
+			facts.AbortError = m.abortMerge()
+		case landingcore.PreMergeFree:
+			return "", nil
+		case landingcore.PreMergeCleared:
+			logger.Info("landingshed: aborted the parked merge-in before merging afresh", "producer", producer, "source", state.Source, "source_sha", state.SourceSHA, "start_sha", state.StartSHA)
+			return "", nil
+		case landingcore.PreMergeFailProbe:
+			return "", fmt.Errorf("landingshed: %s: probe merge state: %w", producer, probeErr)
+		case landingcore.PreMergeFailStop:
+			return "", fmt.Errorf("landingshed: %s: stop the conflict session: %w", producer, facts.StopError)
+		default:
+			return landingcore.PreMergeRefusal(step, facts), nil
 		}
-	default:
-		return "a git merge, cherry-pick or squash that fabric did not start is in progress in the task worktree; way forward: conclude or abort it with git, then resume", nil
+		facts.Last = step
 	}
-
-	if m.stopConflictSession != nil {
-		guid, err := m.stopConflictSession()
-		if err != nil {
-			if guid == "" {
-				return "", fmt.Errorf("landingshed: %s: stop the conflict session: %w", producer, err)
-			}
-			return fmt.Sprintf("a conflict session of this run (strand %s) is still live and could not be stopped: %v; way forward: run \"lym reed remove %s\", then \"lym loom resume\"", guid, err, guid), nil
-		}
-	}
-	if m.abortMerge != nil {
-		if err := m.abortMerge(); err != nil {
-			return fmt.Sprintf("the parked merge-in of parent branch %q could not be aborted: %v; way forward: %s", parentBranch, err, mergeWayForward), nil
-		}
-	}
-	logger.Info("landingshed: aborted the parked merge-in before merging afresh", "producer", producer, "source", state.Source, "source_sha", state.SourceSHA, "start_sha", state.StartSHA)
-	return "", nil
 }

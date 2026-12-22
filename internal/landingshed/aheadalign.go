@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
+	"github.com/Knatte18/loomyard/internal/landingcore"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
@@ -250,7 +251,7 @@ type AheadAlignOutcome struct {
 // A session that did not start is a transient error, with its first turn's charge taken back.
 // A record that does not decode is a Halt naming how to remove it.
 func RunAheadAlign(ctx context.Context, deps Deps, in AheadAlignInputs) (AheadAlignOutcome, error) {
-	if deps.FixerSeats == nil {
+	if landingcore.NextAheadAlignStep(landingcore.AheadAlignFacts{SeatsWired: deps.FixerSeats != nil}) == landingcore.AheadAlignFailNoSeats {
 		return AheadAlignOutcome{}, fmt.Errorf("landingshed: %s: no seat runner is wired for the ahead-align fixer", in.Row)
 	}
 	reportPath := filepath.Join(deps.ScratchDir, in.Row+"-ahead-align-report.yaml")
@@ -262,10 +263,13 @@ func RunAheadAlign(ctx context.Context, deps Deps, in AheadAlignInputs) (AheadAl
 		return AheadAlignOutcome{}, fmt.Errorf("landingshed: %s: read the row entry: %w", in.Row, err)
 	}
 	rec, reason, err := readRowAttempts(in.Row, attemptsPath, entry)
-	if err != nil || reason != "" {
-		return AheadAlignOutcome{ReportPath: reportPath, Halt: reason}, err
+	if err != nil {
+		return AheadAlignOutcome{ReportPath: reportPath}, err
 	}
-	if rec.Spent >= aheadAlignTurns {
+	switch landingcore.NextAheadAlignStep(landingcore.AheadAlignFacts{Last: landingcore.AheadAlignReadRecord, Undecodable: reason != "", Spent: rec.Spent, Turns: aheadAlignTurns}) {
+	case landingcore.AheadAlignHalt:
+		return AheadAlignOutcome{ReportPath: reportPath, Halt: reason}, nil
+	case landingcore.AheadAlignStartFresh:
 		rec = FixerAttempts{Entry: entry}
 	}
 
@@ -309,31 +313,35 @@ func RunAheadAlign(ctx context.Context, deps Deps, in AheadAlignInputs) (AheadAl
 	table.RowName = in.Row
 
 	result, runErr := deps.FixerSeats.Run(table)
-	if session.err != nil {
-		return AheadAlignOutcome{}, session.err
+	cause := startFailure(result, runErr)
+	facts := landingcore.AheadAlignFacts{
+		Last:        landingcore.AheadAlignRun,
+		GateFailed:  session.err != nil,
+		StartFailed: cause != nil,
+		RunFailed:   runErr != nil,
+		Passed:      session.passed,
+		Problems:    session.problems,
+		Row:         in.Row,
+		ReportPath:  reportPath,
 	}
-	if cause := startFailure(result, runErr); cause != nil {
+	switch landingcore.NextAheadAlignStep(facts) {
+	case landingcore.AheadAlignFailGate:
+		return AheadAlignOutcome{}, session.err
+	case landingcore.AheadAlignRestoreRecord:
 		if err := WriteFixerAttempts(attemptsPath, original); err != nil {
 			return AheadAlignOutcome{}, err
 		}
 		return AheadAlignOutcome{}, markStartFailure(cause, fmt.Errorf("landingshed: %s: the ahead-align fixer session did not start: %w", in.Row, cause))
-	}
-	if runErr != nil {
+	case landingcore.AheadAlignFailRun:
 		return AheadAlignOutcome{}, fmt.Errorf("landingshed: %s: run the ahead-align fixer session: %w", in.Row, runErr)
-	}
-	if session.passed {
+	case landingcore.AheadAlignRemoveRecord:
 		if err := RemoveFixerAttempts(attemptsPath); err != nil {
 			return AheadAlignOutcome{}, err
 		}
 		return AheadAlignOutcome{Report: session.report, ReportPath: reportPath}, nil
 	}
-	last := "the session ended before its report was checked"
-	if len(session.problems) > 0 {
-		last = strings.Join(session.problems, "; ")
-	}
-	failure := fmt.Sprintf("the ahead-align fixer of %s gave no re-align report that passes Go's check (%s); session: %s; report: %s",
-		in.Row, singleLine(last), sessionRef(result.Chair), reportPath)
-	return AheadAlignOutcome{ReportPath: reportPath, Failure: failure}, nil
+	facts.SessionRef = sessionRef(result.Chair)
+	return AheadAlignOutcome{ReportPath: reportPath, Failure: landingcore.AheadAlignFailure(facts)}, nil
 }
 
 // archiveStaleRealignReport renames a re-align report an earlier session of row left at reportPath, stamped with now.
@@ -375,21 +383,26 @@ func (s *aheadAlignSession) chargeTurn() error {
 // Otherwise a turn left is charged and the session is re-prompted with what is wrong;
 // with none left the result is terminal.
 func (s *aheadAlignSession) check() (shuttleengine.GateResult, error) {
-	if s.passed {
-		return shuttleengine.GateResult{Passed: true}, nil
+	facts := landingcore.AheadAlignFacts{Last: landingcore.AheadAlignCheckTurn, Passed: s.passed, Spent: s.rec.Spent, Turns: aheadAlignTurns}
+	step := landingcore.NextAheadAlignStep(facts)
+	if step == landingcore.AheadAlignReadReport {
+		report, err := ParseRealignReport(s.reportPath)
+		if err != nil {
+			s.problems = []string{err.Error()}
+		} else {
+			s.problems = CheckRealignReport(report, s.findings)
+		}
+		facts.Last, facts.Problems = step, s.problems
+		step = landingcore.NextAheadAlignStep(facts)
+		if step == landingcore.AheadAlignPassTurn {
+			s.passed, s.report = true, report
+		}
 	}
-	report, err := ParseRealignReport(s.reportPath)
-	if err != nil {
-		s.problems = []string{err.Error()}
-	} else {
-		s.problems = CheckRealignReport(report, s.findings)
-	}
-	if len(s.problems) == 0 {
-		s.passed, s.report = true, report
+	if step == landingcore.AheadAlignPassTurn {
 		return shuttleengine.GateResult{Passed: true}, nil
 	}
 	findings := strings.Join(s.problems, "\n")
-	if s.rec.Spent >= aheadAlignTurns {
+	if step == landingcore.AheadAlignEndTerminal {
 		return shuttleengine.GateResult{Findings: findings, Terminal: true}, nil
 	}
 	if err := s.chargeTurn(); err != nil {

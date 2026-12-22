@@ -55,7 +55,7 @@ func TestTreePackCarriesACommitsTreeToAStore(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	source, repo := newRepo(t)
+	source, repo := gitrepo.NewRigEmptyRepo(t)
 	writeFile(t, source, "a.txt", "a\n")
 	if err := os.Mkdir(filepath.Join(source, "d"), 0o755); err != nil {
 		t.Fatalf("Mkdir(d): %v", err)
@@ -124,7 +124,7 @@ func TestWorktreeChangesCountsTheExecutableBitOnlyWhileFileModeIsOn(t *testing.T
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	dir, repo := newRepo(t)
+	dir, repo := gitrepo.NewRigEmptyRepo(t)
 	writeFile(t, dir, "run.sh", "#!/bin/sh\n")
 	commitAll(t, dir, "base")
 	tree, err := repo.HeadTree()
@@ -152,7 +152,7 @@ func TestWorktreeChangesAndWriteFilesTar(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	dir, repo := newRepo(t)
+	dir, repo := gitrepo.NewRigEmptyRepo(t)
 	writeFile(t, dir, ".gitignore", "ignored.txt\n")
 	writeFile(t, dir, "edited.txt", "committed\n")
 	writeFile(t, dir, "deleted.txt", "committed\n")

@@ -1,5 +1,5 @@
 // reset_test.go covers Repo.ResetHard and Repo.ResetKeep against real git repositories.
-// It reuses gitrepo_test.go's fixture helpers (newRepo, writeFile, commitAll, runGit).
+// It reuses gitrepo_test.go's fixture helpers (writeFile, commitAll, runGit).
 
 package gitrepo_test
 
@@ -23,7 +23,7 @@ func TestResetHard(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	dir, repo := newRepo(t)
+	dir, repo := gitrepo.NewRigEmptyRepo(t)
 	writeFile(t, dir, "a.txt", "v1")
 	commitAll(t, dir, "v1")
 	earlier := requireCurrentSHA(t, repo)
@@ -101,7 +101,7 @@ func TestResetKeep(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	dir, repo := newRepo(t)
+	dir, repo := gitrepo.NewRigEmptyRepo(t)
 	writeFile(t, dir, "a.txt", "v1")
 	writeFile(t, dir, "b.txt", "b1")
 	commitAll(t, dir, "v1")

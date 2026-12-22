@@ -73,43 +73,43 @@ func (t *Teardown) settleBoardClaim(slug string, landed bool) {
 		logger.Warn("pairteardown: could not read the board entry, so its claim is left alone", "slug", slug, "cause", err)
 		return
 	}
-	if !found {
-		return
-	}
-	var battenSeeded bool
-	var battenState string
-	var battenAlive bool
-	if !landed && boardengine.IsRunStatus(status) {
-		battenSeeded, battenState, err = t.battenRun(slug)
+	facts := claimFacts{found: found, status: status, landed: landed}
+	outcome := chooseClaimWrite(facts)
+	if outcome == claimOutcomeReadBatten {
+		facts.seeded, facts.battenState, err = t.battenRun(slug)
 		if err != nil {
 			logger.Warn("pairteardown: could not read batten's run, so the board claim is left alone", "slug", slug, "cause", err)
 			return
 		}
-		if battenState == string(shedengine.StateRunning) {
-			battenAlive, err = t.battenAlive(slug)
-			if err != nil {
-				logger.Warn("pairteardown: could not read the registered batten processes, so the board claim is left alone", "slug", slug, "cause", err)
-				return
-			}
+		facts.battenRead = true
+		outcome = chooseClaimWrite(facts)
+	}
+	if outcome == claimOutcomeReadAlive {
+		facts.battenAlive, err = t.battenAlive(slug)
+		if err != nil {
+			logger.Warn("pairteardown: could not read the registered batten processes, so the board claim is left alone", "slug", slug, "cause", err)
+			return
 		}
+		facts.aliveRead = true
+		outcome = chooseClaimWrite(facts)
 	}
 
 	var settled *string
-	switch settlement := settleClaim(status, landed, battenSeeded, battenState, battenAlive); settlement {
-	case claimKeep:
+	switch outcome {
+	case claimOutcomeNothing:
 		return
-	case claimHeldGone:
+	case claimOutcomeWarnHeldGone:
 		logger.Warn("pairteardown: batten's run for the slug reads running but its process is gone, so the board claim is kept", "slug", slug,
 			"wayForward", fmt.Sprintf("check it with `lym batten status %s`, and end the run and release the claim with `lym batten cancel %s`", slug, slug))
 		return
-	case claimHeld:
+	case claimOutcomeWarnHeld:
 		logger.Warn("pairteardown: batten's run for the slug is still running, so the board claim is kept", "slug", slug,
 			"wayForward", fmt.Sprintf("check it with `lym batten status %s`, and turn a running run into an abandon with `lym batten pause %s`", slug, slug))
 		return
-	case claimDone:
+	case claimOutcomeWriteDone:
 		done := "done"
 		settled = &done
-	case claimClear:
+	case claimOutcomeWriteDraft:
 		draft := boardengine.StatusDraft
 		settled = &draft
 	}

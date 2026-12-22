@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/landingcore"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pullrequest"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -102,7 +103,8 @@ func (p *PRReview) decide(ctx context.Context) *ending {
 	pr := p.deps.PullRequest
 
 	mode, err := pr.Mode()
-	if err != nil {
+	facts := landingcore.PROpenFacts{Last: landingcore.PROpenStart, ModeUnreadable: err != nil}
+	if landingcore.NextPROpenStep(facts) == landingcore.PROpenHaltMode {
 		return halt(ctx, p.name, beamModeUnreadableReason(err))
 	}
 	origin, err := pr.Origin()
@@ -122,17 +124,32 @@ func (p *PRReview) decide(ctx context.Context) *ending {
 	if err != nil {
 		return &ending{err: err}
 	}
-	if decision.Halt != "" {
+	facts.Last, facts.ResolverHalt = landingcore.PROpenResolve, decision.Halt != ""
+	facts.Open, facts.MergeAtOnce = decision.Open, decision.MergeAtOnce
+	switch landingcore.NextPROpenStep(facts) {
+	case landingcore.PROpenHaltResolver:
 		return halt(ctx, p.name, decision.Halt)
-	}
-	if !decision.Open {
+	case landingcore.PROpenCloseRecorded:
 		return p.closeRecordedPullRequest(ctx, origin, decision.Reason)
-	}
-	if decision.MergeAtOnce {
+	case landingcore.PROpenDone:
 		logger.Info("landingshed: this landing merges its pull request at once, so Finalize opens and merges it with no review", "row", p.name, "reason", decision.Reason)
 		return done()
 	}
 	return p.openPullRequest(ctx, origin)
+}
+
+// prStatusOf is the pull request status the landing's rules judge.
+func prStatusOf(status pullrequest.Status) landingcore.PRStatus {
+	state := landingcore.PRUnknown
+	switch status.State {
+	case pullrequest.StateOpen:
+		state = landingcore.PROpen
+	case pullrequest.StateClosed:
+		state = landingcore.PRClosed
+	case pullrequest.StateMerged:
+		state = landingcore.PRMerged
+	}
+	return landingcore.PRStatus{State: state, Draft: status.Draft, Approved: status.Approved, ChangesRequested: status.ChangesRequested, HeadSHA: status.HeadSHA}
 }
 
 // optionalPullRequestSeams names the PullRequestDeps fields the row runs without.
@@ -166,7 +183,8 @@ func (p *PRReview) closeRecordedPullRequest(ctx context.Context, origin Origin, 
 	if err != nil {
 		return &ending{err: fmt.Errorf("landingshed: %s: read the pull request record: %w", p.name, err)}
 	}
-	if !found {
+	facts := landingcore.PROpenFacts{Last: landingcore.PROpenCloseRecorded, Found: found}
+	if landingcore.NextPROpenStep(facts) == landingcore.PROpenDone {
 		return done()
 	}
 
@@ -174,7 +192,8 @@ func (p *PRReview) closeRecordedPullRequest(ctx context.Context, origin Origin, 
 	if err != nil {
 		return p.githubFailure(ctx, action, err)
 	}
-	if status.State == pullrequest.StateOpen {
+	facts.Last, facts.Status = landingcore.PROpenReadToClose, prStatusOf(status)
+	if landingcore.NextPROpenStep(facts) == landingcore.PROpenClose {
 		if end := tentedHalt(ctx, p.deps, p.name, ""); end != nil {
 			return end
 		}
@@ -222,15 +241,21 @@ func (p *PRReview) openPullRequest(ctx context.Context, origin Origin) *ending {
 	if err != nil {
 		return &ending{err: fmt.Errorf("landingshed: %s: read the pull request record: %w", p.name, err)}
 	}
+	facts := landingcore.PROpenFacts{Found: found, ReviewEnded: rec.ReviewEnded, Continue: rec.Continue, Head: head, GatedHead: rec.GatedHead}
+	nextAfter := func(last landingcore.PROpenStep) landingcore.PROpenStep {
+		facts.Last = last
+		return landingcore.NextPROpenStep(facts)
+	}
+	next := nextAfter(landingcore.PROpenHold)
 	// A head past an ended review's gated head starts the review afresh with that head recorded as gated,
 	// so the gate runs over it before anything pushes it.
-	if found && rec.ReviewEnded && head != rec.GatedHead {
+	if next == landingcore.PROpenGate {
 		if end := p.gateBeforeRestart(ctx, head, rec); end != nil {
 			return end
 		}
+		next = landingcore.PROpenPush
 	}
-	// A recorded review not yet ended is pushed only further down, once GitHub's head has been judged.
-	if !found || rec.ReviewEnded {
+	if next == landingcore.PROpenPush {
 		if end := pushTask(ctx, p.deps, p.name, "", ""); end != nil {
 			return end
 		}
@@ -239,16 +264,14 @@ func (p *PRReview) openPullRequest(ctx context.Context, origin Origin) *ending {
 	if err != nil {
 		return p.githubFailure(ctx, "open the GitHub client", err)
 	}
-	if found && rec.ReviewEnded {
-		// The operator already ended this review.
-		// A head other than the gated head means commits were added that need review, so the review starts afresh.
-		if head == rec.GatedHead {
-			return p.wait(ctx, api, rec, nil, time.Time{}, false)
-		}
+	switch nextAfter(landingcore.PROpenClient) {
+	case landingcore.PROpenWaitEnded:
+		return p.wait(ctx, api, rec, nil, time.Time{}, false)
+	case landingcore.PROpenDropEnded:
 		if err := removePRRecord(pr, p.name); err != nil {
 			return &ending{err: err}
 		}
-		found = false
+		found, facts.Found = false, false
 	}
 
 	text, err := p.pullRequestText()
@@ -261,46 +284,52 @@ func (p *PRReview) openPullRequest(ctx context.Context, origin Origin) *ending {
 	var entryStatus *pullrequest.Status
 	var entryReadAt time.Time
 	editTitleAndBody := true
-	if found {
+	if nextAfter(landingcore.PROpenText) == landingcore.PROpenReadStatus {
 		entryReadAt = pr.Now()
 		status, err := api.Status(ctx, rec.Number)
 		if err != nil {
 			return p.githubFailure(ctx, "read the pull request's status", err)
 		}
 		entryStatus = &status
+		facts.Status = prStatusOf(status)
+		next = nextAfter(landingcore.PROpenReadStatus)
 		// A push can drop a hand commit from the branch on GitHub, so that commit is judged first.
-		if status.State == pullrequest.StateOpen {
+		if next == landingcore.PROpenJudgeForeign {
 			if end := p.foreignHeadHalt(ctx, status, rec, head); end != nil {
 				return end
 			}
+			next = nextAfter(landingcore.PROpenJudgeForeign)
 		}
 		// The row does not itself push a head the gate refused or never ran.
-		if rec.GatedHead == "" || head == rec.GatedHead {
+		if next == landingcore.PROpenPushFound {
 			if end := pushTask(ctx, p.deps, p.name, "", ""); end != nil {
 				return end
 			}
+			next = nextAfter(landingcore.PROpenPushFound)
 		}
 		// GitHub refuses to merge a draft pull request, so the review starts by marking a found draft ready.
-		if status.State == pullrequest.StateOpen && status.Draft {
+		if next == landingcore.PROpenMarkReady {
 			if err := api.SetDraft(ctx, rec.Number, false); err != nil {
 				return p.githubFailure(ctx, "mark the pull request ready for review", err)
 			}
+			next = nextAfter(landingcore.PROpenMarkReady)
 		}
-		if status.State != pullrequest.StateOpen {
-			keepsSession := status.State == pullrequest.StateClosed && rec.Continue
-			if keepsSession {
-				if rec, err = p.ensureSession(ctx, rec); err != nil {
-					return &ending{err: err}
-				}
+		switch next {
+		case landingcore.PROpenSessionClosed:
+			if rec, err = p.ensureSession(ctx, rec); err != nil {
+				return &ending{err: err}
 			}
-			return p.wait(ctx, api, rec, entryStatus, entryReadAt, keepsSession)
+			return p.wait(ctx, api, rec, entryStatus, entryReadAt, true)
+		case landingcore.PROpenWaitClosed:
+			return p.wait(ctx, api, rec, entryStatus, entryReadAt, false)
 		}
 		ref = pullrequest.Ref{Number: rec.Number, URL: rec.URL}
 	} else {
 		var action string
-		if ref, editTitleAndBody, action, err = findOrOpenPullRequest(ctx, api, p.deps.TaskBranch, p.deps.ParentBranch, text); err != nil {
+		if ref, facts.FoundOpen, action, err = findOrOpenPullRequest(ctx, api, p.deps.TaskBranch, p.deps.ParentBranch, text); err != nil {
 			return p.githubFailure(ctx, action, err)
 		}
+		editTitleAndBody = nextAfter(landingcore.PROpenFindOrOpen) == landingcore.PROpenEdit
 	}
 	if editTitleAndBody {
 		if err := api.Edit(ctx, ref.Number, text.title, text.body); err != nil {
@@ -328,13 +357,14 @@ func (p *PRReview) openPullRequest(ctx context.Context, origin Origin) *ending {
 // It returns nil when the gate passes, and otherwise how the call ends.
 func (p *PRReview) gateBeforeRestart(ctx context.Context, head string, rec pullrequest.Record) *ending {
 	reason, halting, err := p.gate.checkHead(ctx, p.name)
-	switch {
-	case err != nil:
+	if err != nil {
 		return &ending{err: err}
-	case halting:
+	}
+	switch landingcore.NextPROpenStep(landingcore.PROpenFacts{Last: landingcore.PROpenGate, GateHalting: halting, GateRefused: reason != ""}) {
+	case landingcore.PROpenHaltGate:
 		return halt(ctx, p.name, reason)
-	case reason != "":
-		return halt(ctx, p.name, gateRefusalReason(rec.Number, head, reason))
+	case landingcore.PROpenHaltRefused:
+		return halt(ctx, p.name, landingcore.GateRefusalReason(rec.Number, head, reason))
 	}
 	return nil
 }
@@ -382,18 +412,22 @@ func (p *PRReview) pullRequestText() (prText, error) {
 // It returns nil when the wait goes on.
 func (p *PRReview) syncText(ctx context.Context, api pullrequest.API, state *prWaitState, number int, status pullrequest.Status) *ending {
 	text, err := p.pullRequestText()
-	if err != nil {
-		if !state.textWarned {
-			logger.Warn("landingshed: no pull request text could be built, so the review stays open and the pull request keeps its title and body; "+
-				"way forward: fix what the cause names, for the change description until lym loom validate-description passes, "+
-				"and a later poll sets the text and lets an approval or lym loom pr-continue end the review", "row", p.name, "cause", err)
-			state.textWarned = true
-		}
+	facts := landingcore.PROpenFacts{Last: landingcore.PROpenSync, TextFailed: err != nil, TextWarned: state.textWarned}
+	facts.TextCurrent = err == nil && text.matches(status.Title, status.Body)
+	next := landingcore.NextPROpenStep(facts)
+	switch next {
+	case landingcore.PROpenSyncWarnText:
+		logger.Warn("landingshed: no pull request text could be built, so the review stays open and the pull request keeps its title and body; "+
+			"way forward: fix what the cause names, for the change description until lym loom validate-description passes, "+
+			"and a later poll sets the text and lets an approval or lym loom pr-continue end the review", "row", p.name, "cause", err)
+		state.textWarned, state.textStale = true, true
+		return nil
+	case landingcore.PROpenSyncUnbuilt:
 		state.textStale = true
 		return nil
 	}
 	state.textWarned = false
-	if text.matches(status.Title, status.Body) {
+	if next == landingcore.PROpenSyncCurrent {
 		state.editWarned, state.textStale = false, false
 		return nil
 	}
@@ -439,10 +473,7 @@ func (p *PRReview) recordPullRequest(ref pullrequest.Ref, head string, hadRecord
 // nextPRWait returns the wait that follows current.
 // It is a second once the task head moved; otherwise it doubles current, up to a minute and never under a second.
 func nextPRWait(current time.Duration, moved bool) time.Duration {
-	if moved {
-		return prWaitFloor
-	}
-	return min(max(current*2, prWaitFloor), prWaitCeiling)
+	return landingcore.PRWake(landingcore.PRWakeFacts{Ask: landingcore.PRAskNextWait, Current: current, Floor: prWaitFloor, Ceiling: prWaitCeiling, Moved: moved}).Wait
 }
 
 // holdWhileCovered returns once no pause covers the run, sleeping with a growing interval while one does.
@@ -601,23 +632,24 @@ func (p *PRReview) wake(ctx context.Context, api pullrequest.API, state *prWaitS
 
 	// The status is read before the gate, and forced when a gate is due,
 	// so a pull request merged at a head the row never gated is not gated, pushed and recorded as if it had been.
-	gateDue := len(dirty) == 0 && head != rec.GatedHead && head != rec.MailedHead
+	gateDue := landingcore.PRWake(landingcore.PRWakeFacts{Ask: landingcore.PRAskGateDue, Head: head, Dirty: len(dirty) > 0, GatedHead: rec.GatedHead, MailedHead: rec.MailedHead}).GateDue
 	status, polled, end := p.pollStatus(ctx, api, state, rec, gateDue)
 	if end != nil {
 		return end
 	}
 
+	due := landingcore.PRWake(landingcore.PRWakeFacts{
+		Ask: landingcore.PRAskAfterPoll, GateDue: gateDue, Polled: polled, State: prStatusOf(status).State,
+		ReviewEnded: rec.ReviewEnded, Continue: rec.Continue, KeepsSession: state.keepsSession,
+	})
 	// The gate's push can drop a hand commit from the branch on GitHub, so that commit is judged first.
-	if gateDue && polled && status.State == pullrequest.StateOpen && !rec.ReviewEnded {
+	if due.CheckForeign {
 		if end := p.foreignHeadHalt(ctx, status, rec, head); end != nil {
 			return end
 		}
 	}
-	if gateDue && polled && status.State != pullrequest.StateMerged {
-		// A failure is mailed only while the call keeps a session and the review goes on with it.
-		// A pull request closed with no continue flag halts at this wake, and a mailed head would not be gated again.
-		mailable := state.keepsSession && !rec.ReviewEnded && (status.State != pullrequest.StateClosed || rec.Continue)
-		if end := p.gateHead(ctx, head, rec, label, mailable); end != nil {
+	if due.Gate {
+		if end := p.gateHead(ctx, head, rec, label, due.Mailable); end != nil {
 			return end
 		}
 		moved = true
@@ -666,22 +698,23 @@ func (p *PRReview) wake(ctx context.Context, api pullrequest.API, state *prWaitS
 // A failed read of whether the session is live logs one Warn per episode and lets the wait go on.
 // It returns nil while the wait goes on.
 func (p *PRReview) haltOnEndedSession(ctx context.Context, state *prWaitState, rec pullrequest.Record) *ending {
-	if !state.keepsSession {
+	facts := landingcore.PRSessionFacts{Last: landingcore.PRSessionCheck, Keeps: state.keepsSession}
+	if landingcore.NextPRSessionStep(facts) != landingcore.PRSessionReadKept {
 		return nil
 	}
 	live, err := p.deps.PullRequest.SessionLive(rec.StrandGUID)
-	if err != nil {
-		if !state.liveWarned {
-			logger.Warn("landingshed: could not read whether the PR-Review session is live, the wait goes on", "row", p.name, "cause", err)
-			state.liveWarned = true
-		}
-		return nil
+	facts.Last, facts.Live, facts.ReadFailed, facts.Warned = landingcore.PRSessionReadKept, live, err != nil, state.liveWarned
+	if err == nil {
+		state.liveWarned = false
 	}
-	state.liveWarned = false
-	if live {
-		return nil
+	switch landingcore.NextPRSessionStep(facts) {
+	case landingcore.PRSessionWarnUnread:
+		logger.Warn("landingshed: could not read whether the PR-Review session is live, the wait goes on", "row", p.name, "cause", err)
+		state.liveWarned = true
+	case landingcore.PRSessionHaltEnded:
+		return halt(ctx, p.name, fmt.Sprintf("the PR-Review session of pull request #%d ended while the review was open; way forward: run lym loom resume, which resumes the recorded session", rec.Number))
 	}
-	return halt(ctx, p.name, fmt.Sprintf("the PR-Review session of pull request #%d ended while the review was open; way forward: run lym loom resume, which resumes the recorded session", rec.Number))
+	return nil
 }
 
 // sessionStopWanted reports whether the read of status against rec may end the review or act on its ending,
@@ -693,17 +726,10 @@ func (p *PRReview) haltOnEndedSession(ctx context.Context, state *prWaitState, r
 // A stale text holds back an open pull request's ending.
 // A wake that can only keep waiting leaves the session at work instead of stopping and resuming it at every poll.
 func sessionStopWanted(status pullrequest.Status, rec pullrequest.Record, head string, dirty []string, staleText bool) bool {
-	ready := len(dirty) == 0 && head == rec.GatedHead
-	switch {
-	case status.State == pullrequest.StateMerged, rec.ReviewEnded:
-		return true
-	case status.State == pullrequest.StateClosed:
-		return rec.Continue && ready
-	case staleText:
-		return false
-	}
-	approved := status.Approved && !status.ChangesRequested && status.HeadSHA == rec.GatedHead
-	return ready && (rec.Continue || approved)
+	return landingcore.JudgePR(landingcore.PRFacts{
+		Status: prStatusOf(status), ReviewEnded: rec.ReviewEnded, Continue: rec.Continue, GatedHead: rec.GatedHead,
+		Head: head, DirtyList: listShown(dirty), StaleText: staleText,
+	}).StopSession
 }
 
 // readTree reads the task head and the task worktree's uncommitted paths.
@@ -717,17 +743,6 @@ func (p *PRReview) readTree() (string, []string, error) {
 		return "", nil, fmt.Errorf("landingshed: %s: read the task worktree's uncommitted paths: %w", p.name, err)
 	}
 	return head, dirty, nil
-}
-
-// gateRetryHint closes the mail of a gate failure, naming the way to gate the same head again and what else it does.
-const gateRetryHint = "; when the failure lies outside the change, such as a file another process held open, lym loom pr-continue gates this head again, " +
-	"but it also ends the review once a head passes the gate, so run it only on the operator's word"
-
-// gateRefusalReason is the Stuck reason for a head the gate refused that the row does not mail to a session.
-func gateRefusalReason(number int, head, reason string) string {
-	return fmt.Sprintf("the pr-review gate refused task head %s of pull request #%d, committed in the task worktree while the review waited: %s; "+
-		"way forward: commit a fix in the task worktree, or leave the head as it is when the failure lies outside the change, "+
-		"then run lym loom resume, which gates the task head again before the row pushes it", head, number, reason)
 }
 
 // gateHead runs the pr-review gate over head, a clean tree whose head the record has not gated.
@@ -752,32 +767,29 @@ func (p *PRReview) gateHead(ctx context.Context, head string, rec pullrequest.Re
 	if err != nil {
 		return &ending{err: err}
 	}
-	if after != head || len(dirty) > 0 {
-		return nil
+	facts := landingcore.PRWakeFacts{
+		Ask: landingcore.PRAskGate, Head: head, HeadAfter: after, Dirty: len(dirty) > 0, Halting: halting, GateReason: reason,
+		MailedHead: rec.MailedHead, Mailable: mailable, Number: rec.Number,
 	}
-
-	if halting {
-		return halt(ctx, p.name, reason)
+	answer := landingcore.PRWake(facts)
+	if answer.GateStep == landingcore.PRGateMail {
+		facts.MailTried, facts.MailPosted = true, p.mailFailure(rec.StrandName, answer.Mail)
+		answer = landingcore.PRWake(facts)
 	}
-	if reason == "" {
+	switch answer.GateStep {
+	case landingcore.PRGateHalt:
+		return halt(ctx, p.name, answer.Reason)
+	case landingcore.PRGatePass:
 		if end := pushTask(ctx, p.deps, p.name, "", ""); end != nil {
 			return end
 		}
 		if err := p.updateRecord(func(r *pullrequest.Record) { r.GatedHead = head }); err != nil {
 			return &ending{err: err}
 		}
-		return nil
-	}
-
-	if rec.MailedHead == head {
-		return nil
-	}
-	// Judging an ended review would pass the refused head.
-	if !mailable || !p.mailFailure(rec.StrandName, fmt.Sprintf("the pr-review gate refused task head %s of pull request #%d, so it is not pushed: %s%s", head, rec.Number, reason, gateRetryHint)) {
-		return halt(ctx, p.name, gateRefusalReason(rec.Number, head, reason))
-	}
-	if err := p.updateRecord(func(r *pullrequest.Record) { r.MailedHead = head }); err != nil {
-		return &ending{err: err}
+	case landingcore.PRGateRecordMailed:
+		if err := p.updateRecord(func(r *pullrequest.Record) { r.MailedHead = head }); err != nil {
+			return &ending{err: err}
+		}
 	}
 	return nil
 }
@@ -815,13 +827,15 @@ func (p *PRReview) updateRecord(mutate func(rec *pullrequest.Record)) error {
 // A non-nil ending ends the call at once.
 func (p *PRReview) pollStatus(ctx context.Context, api pullrequest.API, state *prWaitState, rec pullrequest.Record, force bool) (pullrequest.Status, bool, *ending) {
 	now := p.deps.PullRequest.Now()
-	due := state.lastPoll.IsZero() || now.Sub(state.lastPoll) >= prPollInterval
 	pending := state.pending
 	state.pending = nil
-	switch {
-	case pending != nil && !due:
+	switch landingcore.PRWake(landingcore.PRWakeFacts{
+		Ask: landingcore.PRAskPoll, Now: now, LastPoll: state.lastPoll, PollInterval: prPollInterval,
+		Pending: pending != nil, Force: force, Continue: rec.Continue, ContinueSeen: state.continueSeen,
+	}).Poll {
+	case landingcore.PRPollPending:
 		return *pending, true, nil
-	case !due && !force && !(rec.Continue && !state.continueSeen):
+	case landingcore.PRPollSkip:
 		return pullrequest.Status{}, false, nil
 	}
 
@@ -842,14 +856,30 @@ func (p *PRReview) pollFailure(ctx context.Context, warned *bool, action string,
 	if cerr := cancelErr(ctx, p.name); cerr != nil {
 		return &ending{err: cerr}
 	}
-	if !tokenFailure(err) && shedtransient.Class(err) != "" {
-		if !*warned {
-			logger.Warn("landingshed: a GitHub call failed transiently, the wait goes on", "row", p.name, "action", action, "cause", err)
-			*warned = true
-		}
-		return nil
+	switch landingcore.PRWake(landingcore.PRWakeFacts{
+		Ask: landingcore.PRAskPollFailure, TokenFailure: tokenFailure(err), Transient: shedtransient.Class(err) != "", Warned: *warned,
+	}).Failure {
+	case landingcore.PRFailureEnd:
+		return p.githubFailure(ctx, action, err)
+	case landingcore.PRFailureWarn:
+		logger.Warn("landingshed: a GitHub call failed transiently, the wait goes on", "row", p.name, "action", action, "cause", err)
+		*warned = true
 	}
-	return p.githubFailure(ctx, action, err)
+	return nil
+}
+
+// prFacts is what a status read is judged from, against rec, the task head and the uncommitted paths.
+func (p *PRReview) prFacts(status pullrequest.Status, rec pullrequest.Record, head string, dirty []string, staleText bool) landingcore.PRFacts {
+	return landingcore.PRFacts{
+		Status: prStatusOf(status), ReviewEnded: rec.ReviewEnded, Continue: rec.Continue, GatedHead: rec.GatedHead, Number: rec.Number,
+		Head: head, DirtyList: listShown(dirty), StaleText: staleText, Slug: p.deps.Slug, TaskBranch: p.deps.TaskBranch,
+	}
+}
+
+// readForeignCommits adds to facts the commits of GitHub's head the task worktree lacks at head.
+func (p *PRReview) readForeignCommits(facts *landingcore.PRFacts, head string) {
+	foreign, err := p.deps.PullRequest.CommitsMissing(head, facts.Status.HeadSHA)
+	facts.CommitsRead, facts.Commits, facts.CommitsError = true, listShown(foreign), err
 }
 
 // judge reads the pull request's status against the record and the task worktree.
@@ -860,60 +890,27 @@ func (p *PRReview) pollFailure(ctx context.Context, warned *bool, action string,
 // An open pull request whose branch on GitHub holds a commit the task worktree lacks halts before any ending.
 // While staleText says an open pull request's text could not be built or set, its review goes on.
 func (p *PRReview) judge(ctx context.Context, status pullrequest.Status, rec pullrequest.Record, head string, dirty []string, staleText bool) *ending {
-	clean := len(dirty) == 0
-	gated := head == rec.GatedHead
-
-	switch status.State {
-	case pullrequest.StateMerged:
+	facts := p.prFacts(status, rec, head, dirty, staleText)
+	answer := landingcore.JudgePR(facts)
+	switch answer.Verdict {
+	case landingcore.PRReadLackedCommits:
 		missing, err := p.deps.PullRequest.CommitsMissing(status.HeadSHA, head)
 		if err != nil {
 			return &ending{err: fmt.Errorf("landingshed: %s: list the task commits the merged pull request lacks: %w", p.name, err)}
 		}
-		switch {
-		case len(missing) > 0:
-			return halt(ctx, p.name, fmt.Sprintf("pull request #%d was merged on GitHub without these task commits: %s; way forward: file them as a board note, then run lym batten cancel %s, then lym board set-status %s done, since the pull request's work is on the parent and the cancel leaves the entry cleared", rec.Number, listShown(missing), p.deps.Slug, p.deps.Slug))
-		case status.HeadSHA != rec.GatedHead:
-			return halt(ctx, p.name, fmt.Sprintf("pull request #%d was merged on GitHub at %s, but the head this row gated is %s; way forward: run lym loom goto Finalize, which fast-forwards the local parent to the merge under the lock and lands through the already-landed path, marking the task done, then run the gate over the parent branch in its worktree and file a board note for any fix it needs", rec.Number, status.HeadSHA, rec.GatedHead))
-		case !clean:
-			return halt(ctx, p.name, p.dirtyEndReason(rec.Number, dirty))
-		}
+		facts.CommitsRead, facts.Commits = true, listShown(missing)
+		answer = landingcore.JudgePR(facts)
+	case landingcore.PRReadForeignCommits:
+		p.readForeignCommits(&facts, head)
+		answer = landingcore.JudgePR(facts)
+	}
+	switch answer.Verdict {
+	case landingcore.PRDone:
 		return done()
-
-	case pullrequest.StateClosed:
-		switch {
-		case rec.ReviewEnded && clean:
-			return done()
-		case rec.ReviewEnded:
-			return halt(ctx, p.name, p.dirtyEndReason(rec.Number, dirty))
-		case rec.Continue && clean && gated:
-			return p.endReview(rec)
-		case rec.Continue:
-			return nil
-		}
-		return halt(ctx, p.name, fmt.Sprintf("pull request #%d was closed on GitHub without being merged; way forward: reopen it on GitHub and run lym loom resume, or run lym batten cancel %s", rec.Number, p.deps.Slug))
-
-	case pullrequest.StateOpen:
-		if rec.ReviewEnded {
-			if clean {
-				return done()
-			}
-			return halt(ctx, p.name, p.dirtyEndReason(rec.Number, dirty))
-		}
-		if end := p.foreignHeadHalt(ctx, status, rec, head); end != nil {
-			return end
-		}
-		if staleText {
-			return nil
-		}
-		if rec.Continue {
-			if !clean || !gated {
-				return nil
-			}
-			return p.endReview(rec)
-		}
-		if status.Approved && !status.ChangesRequested && status.HeadSHA == rec.GatedHead && status.HeadSHA == head && clean {
-			return done()
-		}
+	case landingcore.PREndReview:
+		return p.endReview(rec)
+	case landingcore.PRHalt:
+		return halt(ctx, p.name, answer.Reason)
 	}
 	return nil
 }
@@ -924,18 +921,17 @@ func (p *PRReview) judge(ctx context.Context, status pullrequest.Status, rec pul
 // A head the task worktree cannot read is foreign too, since every commit the run pushes is in that worktree.
 // It returns nil when it does not halt.
 func (p *PRReview) foreignHeadHalt(ctx context.Context, status pullrequest.Status, rec pullrequest.Record, head string) *ending {
-	if status.HeadSHA == "" || status.HeadSHA == rec.GatedHead || status.HeadSHA == head {
-		return nil
+	facts := p.prFacts(status, rec, head, nil, false)
+	facts.ForeignOnly = true
+	answer := landingcore.JudgePR(facts)
+	if answer.Verdict == landingcore.PRReadForeignCommits {
+		p.readForeignCommits(&facts, head)
+		answer = landingcore.JudgePR(facts)
 	}
-	foreign, err := p.deps.PullRequest.CommitsMissing(head, status.HeadSHA)
-	if err == nil && len(foreign) == 0 {
-		return nil
+	if answer.Verdict == landingcore.PRHalt {
+		return halt(ctx, p.name, answer.Reason)
 	}
-	held := "these commits the task worktree lacks: " + listShown(foreign)
-	if err != nil {
-		held = fmt.Sprintf("commits the task worktree cannot read (%v)", err)
-	}
-	return halt(ctx, p.name, fmt.Sprintf("pull request #%d's branch %s on GitHub is at %s and holds %s, pushed there by hand, so the run never gated them; way forward: bring them into the task branch in the task worktree, or drop them from the branch on GitHub, then run lym loom resume, which gates a task head not yet gated before it pushes it", rec.Number, p.deps.TaskBranch, status.HeadSHA, held))
+	return nil
 }
 
 // endReview records the operator's ending in the record, unless rec already carries it, and ends the call Done.
@@ -946,11 +942,6 @@ func (p *PRReview) endReview(rec pullrequest.Record) *ending {
 		}
 	}
 	return done()
-}
-
-// dirtyEndReason is the Stuck reason for a review that ended with uncommitted changes in the task worktree.
-func (p *PRReview) dirtyEndReason(number int, dirty []string) string {
-	return fmt.Sprintf("pull request #%d ended the review, but the task worktree has uncommitted changes: %s; way forward: discard them in the task worktree, after filing any worth keeping as a board note, then run lym loom resume", number, listShown(dirty))
 }
 
 // githubFailure judges the row's failed GitHub call named by action.

@@ -204,4 +204,12 @@
 // PresentTrees finds which of a store's trees the checkout holds too.
 // TreePack packs the objects of the tree that those trees do not reach.
 // WorktreeChanges lists the worktree's files that differ from the tree, which travel as a tar stream beside the pack.
+//
+// # Tests
+//
+// broadrig_test.go builds the package's shared scratch repositories and remotes.
+// The broad flows of flows_integration_test.go run one family of operations each:
+// reads, local writes, push and fetch, the remote-refs lock and the tree stream.
+// A new git effect extends its family's flow.
+// The choices of where a push lands and what it records are table rows in pushrules_test.go.
 package gitrepo

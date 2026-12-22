@@ -28,27 +28,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// landedPairSlug is the slug of the pair a landed-pair hub holds.
-const landedPairSlug = hubforge.TemplatePairSlug
-
-// landedPair holds the commits of a landed-pair hub:
-// held is the records commit origin lacks, and tip is the landing commit left unpushed on the prime.
-type landedPair struct {
-	held string
-	tip  string
-}
-
-// copyLandedPairHub copies the one-pair hub and lands its pair:
-// the pair's records sibling gets a commit origin lacks, and the prime the pair's landing commit, unpushed.
-func copyLandedPairHub(t *testing.T) (*hubforge.Hub, landedPair) {
-	t.Helper()
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{landedPairSlug}})
-	held := gitkit.CommitFile(t, h.PairRecordsSibling(landedPairSlug), "held.txt", "held\n", "held records of "+landedPairSlug)
-	landing := "land " + landedPairSlug + "\n\n" + fabriclayout.LandingTrailerKey + ": " + landedPairSlug
-	tip := gitkit.CommitFile(t, h.PrimeWorktree(), landedPairSlug+".txt", "landed\n", landing)
-	return h, landedPair{held: held, tip: tip}
-}
-
 // seedLandedEntry gives h's board the task entry of the landed pair with status, and returns the board.
 func seedLandedEntry(t *testing.T, h *hubforge.Hub, status string) *boardengine.Board {
 	t.Helper()

@@ -3,12 +3,11 @@
 package fabricengine
 
 import (
-	"fmt"
 	"os"
-	pathpkg "path"
 	"path/filepath"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -18,161 +17,120 @@ import (
 // resolvePathOwnership reports whether target satisfies own.
 // Every predicate answers false when an enumeration fails, the conservative direction.
 func resolvePathOwnership(own pathOwnership, target string) (ok bool, reason string) {
-	switch own.kind {
-	case pathOwnershipRegisteredLinkedWorktree:
-		if !isRegisteredLinkedWorktreeIn(own.repoDir, target) {
-			return false, fmt.Sprintf("%s is not a registered linked worktree of %s", target, own.repoDir)
-		}
-		return true, ""
-
-	case pathOwnershipWarpCheckout:
-		if !isAnyWorktreeOf(own.repoDir, target) {
-			return false, fmt.Sprintf("%s is not a worktree of the warp repo at %s", target, own.repoDir)
-		}
-		return true, ""
-
-	case pathOwnershipPairWarpCheckout:
-		return resolvePairWarpCheckout(own, target)
-
-	case pathOwnershipBoardWorktree:
-		if !isHubBoardWorktree(target) {
-			return false, fmt.Sprintf("%s is not the %s worktree of a weft repo in its hub", target, fabriclayout.BoltDirName)
-		}
-		return true, ""
-
-	case pathOwnershipMovePathspecs:
-		rel, err := filepath.Rel(filepath.Clean(own.root), filepath.Clean(target))
-		if err != nil {
-			return false, fmt.Sprintf("relate %s to the weft worktree %s: %v", target, own.root, err)
-		}
-		rel = filepath.ToSlash(rel)
-		for _, spec := range own.pathspecs {
-			spec = pathpkg.Clean(spec)
-			if rel == spec || strings.HasPrefix(rel, spec+"/") {
-				return true, ""
-			}
-		}
-		return false, fmt.Sprintf("%s lies under none of the paths the anchor move rewrites", target)
-
-	case pathOwnershipUntrackedTrackedAt:
-		rel, err := filepath.Rel(filepath.Clean(own.root), filepath.Clean(target))
-		if err != nil {
-			return false, fmt.Sprintf("relate %s to the worktree %s: %v", target, own.root, err)
-		}
-		rel = filepath.ToSlash(rel)
-		tracked, err := pathTracked(own.repo, own.root, rel)
-		if err != nil {
-			return false, err.Error()
-		}
-		if tracked {
-			return false, fmt.Sprintf("%s is tracked in %s", target, own.root)
-		}
-		if _, err := own.repo.FileAtRevision(own.sha, rel); err != nil {
-			return false, fmt.Sprintf("%s is not tracked at %s: %v", rel, own.sha, err)
-		}
-		return true, ""
-
-	case pathOwnershipIgnoredLeftover:
-		if !containsCleanPath(own.ignored, target) {
-			return false, fmt.Sprintf("%s is not a path git reported ignored", target)
-		}
-		rel, err := filepath.Rel(filepath.Clean(own.root), filepath.Clean(target))
-		if err != nil {
-			return false, fmt.Sprintf("relate %s to the worktree %s: %v", target, own.root, err)
-		}
-		tracked, err := pathTracked(own.repo, own.root, filepath.ToSlash(rel))
-		if err != nil {
-			return false, err.Error()
-		}
-		if tracked {
-			return false, fmt.Sprintf("%s is tracked in %s", target, own.root)
-		}
-		return true, ""
-
-	case pathOwnershipHubScratch:
-		// The base-name test runs against the resolved root, so a link standing where the scratch directory belongs refuses.
-		resolvedRoot := resolveAncestorSymlinks(own.root)
-		if base := filepath.Base(resolvedRoot); base != lymdirs.DotLymDirName {
-			return false, fmt.Sprintf("%s is not a hub scratch directory", own.root)
-		}
-		if !pathAtOrBelow(own.root, target) {
-			return false, fmt.Sprintf("%s does not resolve at or below the hub scratch directory %s", target, own.root)
-		}
-		return true, ""
-
-	case pathOwnershipFabricHub:
-		if !looksLikeHub(target) {
-			return false, fmt.Sprintf("%s does not look like a fabric hub (no %s entry and no weft sibling)", target, fabriclayout.BoltDirName)
-		}
-		return true, ""
-
-	case pathOwnershipFreshlyCreatedPath:
-		if own.tok.worktree || filepath.Clean(target) != own.tok.path {
-			return false, "target does not match a token createExclusiveDir minted for it"
-		}
-		return true, ""
-
-	case pathOwnershipFreshlyCreatedWorktree:
-		if !own.tok.worktree || filepath.Clean(target) != own.tok.path {
-			return false, "target does not match a token createGitWorktree minted for it"
-		}
-		return true, ""
-
-	case pathOwnershipWiredJunction:
-		if !containsCleanPath(own.wiredLinks, target) {
-			return false, fmt.Sprintf("%s is not one of fabric's wired junction paths", target)
-		}
-		isLink, err := fslink.IsLink(target)
-		if err != nil || !isLink {
-			return false, fmt.Sprintf("%s is not a link", target)
-		}
-		// RawTarget compares the one hop a wiring call recorded.
-		// PointsTo resolves the whole chain, which fails when a later segment is gone and walks past symlinked targets.
-		rawTarget, err := fslink.RawTarget(target)
-		if err != nil {
-			return false, fmt.Sprintf("read link target of %s: %v", target, err)
-		}
-		if filepath.Clean(rawTarget) != filepath.Clean(own.expectedTarget) {
-			return false, fmt.Sprintf("%s points to %s, not the expected %s", target, rawTarget, own.expectedTarget)
-		}
-		return true, ""
-
-	case pathOwnershipDriftedWiredJunction:
-		if !containsCleanPath(own.wiredLinks, target) {
-			return false, fmt.Sprintf("%s is not one of fabric's wired junction paths", target)
-		}
-		isLink, err := fslink.IsLink(target)
-		if err != nil || !isLink {
-			return false, fmt.Sprintf("%s is not a link", target)
-		}
-		return true, ""
-
-	default:
-		return false, "no ownership kind declared"
-	}
+	return fabriccore.PathOwnership(readPathOwnershipFacts(own, target))
 }
 
-// resolvePairWarpCheckout reports whether target is the pair's own warp checkout, with a reason when it is not.
-// A failed branch read, a detached HEAD included, refuses.
-func resolvePairWarpCheckout(own pathOwnership, target string) (bool, string) {
-	if !isRegisteredLinkedWorktreeIn(own.repoDir, target) {
-		return false, fmt.Sprintf("%s is not a registered linked worktree of %s", target, own.repoDir)
+// readPathOwnershipFacts reads what own's kind asks about target, stopping at the first read that settles a refusal.
+func readPathOwnershipFacts(own pathOwnership, target string) fabriccore.PathOwnershipFacts {
+	facts := fabriccore.PathOwnershipFacts{Target: target, RepoDir: own.repoDir, Root: own.root}
+	switch own.kind {
+	case pathOwnershipRegisteredLinkedWorktree:
+		facts.Proof = fabriccore.PathProofLinkedWorktree
+		facts.LinkedWorktree = isRegisteredLinkedWorktreeIn(own.repoDir, target)
+
+	case pathOwnershipWarpCheckout:
+		facts.Proof = fabriccore.PathProofCodeWorktree
+		facts.Worktree = isAnyWorktreeOf(own.repoDir, target)
+
+	case pathOwnershipPairWarpCheckout:
+		facts.Proof = fabriccore.PathProofPairCodeWorktree
+		facts.ParentBranch, facts.RecordsDir = own.parentBranch, own.weftDir
+		facts.LinkedWorktree = isRegisteredLinkedWorktreeIn(own.repoDir, target)
+		if !facts.LinkedWorktree {
+			break
+		}
+		facts.CodeBranch, facts.CodeBranchErr = own.repo.CurrentBranch()
+		if facts.CodeBranchErr != nil {
+			break
+		}
+		if ok, _ := resolvePairWarpBranch(facts.CodeBranch, own.parentBranch, facts.CodeBranch); ok {
+			facts.RecordsBranch, facts.RecordsBranchErr = own.weftRepo.CurrentBranch()
+		}
+
+	case pathOwnershipBoardWorktree:
+		facts.Proof = fabriccore.PathProofBoardWorktree
+		facts.BoardWorktree = isHubBoardWorktree(target)
+
+	case pathOwnershipMovePathspecs:
+		facts.Proof = fabriccore.PathProofMovePathspecs
+		facts.Pathspecs = own.pathspecs
+		facts.Rel, facts.RelErr = slashRel(own.root, target)
+
+	case pathOwnershipUntrackedTrackedAt:
+		facts.Proof = fabriccore.PathProofUntrackedTrackedAt
+		facts.Commit = own.sha
+		facts.Rel, facts.RelErr = slashRel(own.root, target)
+		if facts.RelErr != nil {
+			break
+		}
+		facts.Tracked, facts.TrackedErr = pathTracked(own.repo, own.root, facts.Rel)
+		if facts.TrackedErr == nil && !facts.Tracked {
+			_, facts.AtCommitErr = own.repo.FileAtRevision(own.sha, facts.Rel)
+		}
+
+	case pathOwnershipIgnoredLeftover:
+		facts.Proof = fabriccore.PathProofIgnoredLeftover
+		facts.ListedIgnored = containsCleanPath(own.ignored, target)
+		if !facts.ListedIgnored {
+			break
+		}
+		facts.Rel, facts.RelErr = slashRel(own.root, target)
+		if facts.RelErr == nil {
+			facts.Tracked, facts.TrackedErr = pathTracked(own.repo, own.root, facts.Rel)
+		}
+
+	case pathOwnershipHubScratch:
+		facts.Proof = fabriccore.PathProofHubScratch
+		// The base name is read off the resolved root, so a link standing where the scratch directory belongs refuses.
+		facts.ResolvedRootBase = filepath.Base(resolveAncestorSymlinks(own.root))
+		facts.ScratchDirName = lymdirs.DotLymDirName
+		if facts.ResolvedRootBase == facts.ScratchDirName {
+			facts.AtOrBelowRoot = pathAtOrBelow(own.root, target)
+		}
+
+	case pathOwnershipFabricHub:
+		facts.Proof = fabriccore.PathProofHub
+		facts.LooksLikeHub = looksLikeHub(target)
+
+	case pathOwnershipFreshlyCreatedPath:
+		facts.Proof = fabriccore.PathProofCreatedPath
+		facts.CreatedPath, facts.CreatedIsWorktree = own.tok.path, own.tok.worktree
+
+	case pathOwnershipFreshlyCreatedWorktree:
+		facts.Proof = fabriccore.PathProofCreatedWorktree
+		facts.CreatedPath, facts.CreatedIsWorktree = own.tok.path, own.tok.worktree
+
+	case pathOwnershipWiredJunction:
+		facts.Proof = fabriccore.PathProofWiredJunction
+		facts.ExpectedTarget = own.expectedTarget
+		readWiredLinkFacts(&facts, own.wiredLinks)
+		if facts.IsLink {
+			// RawTarget compares the one hop a wiring call recorded.
+			// PointsTo resolves the whole chain, which fails when a later segment is gone and walks past symlinked targets.
+			facts.RawTarget, facts.RawTargetErr = fslink.RawTarget(target)
+		}
+
+	case pathOwnershipDriftedWiredJunction:
+		facts.Proof = fabriccore.PathProofDriftedJunction
+		readWiredLinkFacts(&facts, own.wiredLinks)
 	}
-	branch, err := own.repo.CurrentBranch()
-	if err != nil {
-		return false, fmt.Sprintf("cannot read the branch checked out at %s: %v", target, err)
+	return facts
+}
+
+// readWiredLinkFacts reads whether the facts' target is a wired junction path and a link.
+func readWiredLinkFacts(facts *fabriccore.PathOwnershipFacts, wiredLinks []string) {
+	facts.Wired = containsCleanPath(wiredLinks, facts.Target)
+	if !facts.Wired {
+		return
 	}
-	if ok, reason := resolvePairWarpBranch(branch, own.parentBranch, branch); !ok {
-		return false, reason
-	}
-	weftBranch, err := own.weftRepo.CurrentBranch()
-	if err != nil {
-		return false, fmt.Sprintf("cannot read the branch checked out at the pair's weft %s: %v", own.weftDir, err)
-	}
-	if weftBranch != fabriclayout.RecordsBranchName(branch) {
-		return false, fmt.Sprintf("the pair's weft %s has %q checked out, not %q, so %s is not the pair's own warp branch", own.weftDir, weftBranch, fabriclayout.RecordsBranchName(branch), branch)
-	}
-	return true, ""
+	isLink, err := fslink.IsLink(facts.Target)
+	facts.IsLink = err == nil && isLink
+}
+
+// slashRel returns target relative to root, slash-separated.
+func slashRel(root, target string) (string, error) {
+	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(target))
+	return filepath.ToSlash(rel), err
 }
 
 // isHubBoardWorktree reports whether target is the board worktree of a weft repo in its hub.
@@ -249,69 +207,40 @@ func resolveBranchOwnership(own branchOwnership, branch string) (ok bool, reason
 	case branchOwnershipPairWeft:
 		return resolvePairWeftBranch(own.reads, own.location, own.warpBranch, branch)
 	case branchOwnershipCreatedBranch:
-		if own.createdBranch == "" || branch != own.createdBranch {
-			return false, fmt.Sprintf("%s is not the branch this call created (%q)", branch, own.createdBranch)
-		}
-		return true, ""
+		return fabriccore.BranchOwnership(fabriccore.BranchOwnershipFacts{Proof: fabriccore.BranchProofCreated, Branch: branch, CreatedBranch: own.createdBranch})
 	default:
-		return false, "no ownership kind declared"
+		return fabriccore.BranchOwnership(fabriccore.BranchOwnershipFacts{Branch: branch})
 	}
 }
 
 func resolvePairWarpBranch(warpBranch, parentBranch, branch string) (bool, string) {
-	if warpBranch == "" || branch != warpBranch {
-		return false, fmt.Sprintf("%s is not the pair's own warp branch %q", branch, warpBranch)
-	}
-	if parentBranch != "" && warpBranch == parentBranch {
-		return false, fmt.Sprintf("%s is the branch the pair lands on", branch)
-	}
-	return true, ""
+	return fabriccore.BranchOwnership(fabriccore.BranchOwnershipFacts{
+		Proof: fabriccore.BranchProofPairCode, Branch: branch, CodeBranch: warpBranch, ParentBranch: parentBranch,
+	})
 }
 
-// resolvePairWeftBranch runs the pure name checks first, so a mismatched name refuses without spawning git.
-// An unreadable primary weft branch refuses, since a branch deletion is irreversible.
+// resolvePairWeftBranch asks the name checks first, so a mismatched name refuses without spawning git.
 func resolvePairWeftBranch(reader *snapshotReader, l *lymcwd.Location, warpBranch, branch string) (bool, string) {
-	if warpBranch == "" || branch != fabriclayout.RecordsBranchName(warpBranch) {
-		return false, fmt.Sprintf("%s is not the pair's own weft branch for %q", branch, warpBranch)
+	facts := fabriccore.BranchOwnershipFacts{Proof: fabriccore.BranchProofPairRecords, Branch: branch, CodeBranch: warpBranch}
+	if ok, reason := fabriccore.BranchOwnership(facts); !ok {
+		return false, reason
 	}
-	if _, ok := fabriclayout.WeftWarpSlug(branch); !ok {
-		return false, fmt.Sprintf("%s is not a name fabric's own scheme constructs", branch)
-	}
-	primary, err := primaryWeftBranch(reader, l)
-	if err != nil {
-		return false, fmt.Sprintf("cannot determine the repo's primary weft branch: %v", err)
-	}
-	if branch == primary {
-		return false, fmt.Sprintf("%s is the repo's primary weft branch", branch)
-	}
-	return true, ""
+	facts.PrimaryBranch, facts.PrimaryErr = primaryWeftBranch(reader, l)
+	return fabriccore.BranchOwnership(facts)
 }
 
 // resolveManagedBranch reports whether branch may be deleted as a fabric-managed weft branch.
-// An unreadable primary refuses rather than proceeds, since every branch deletion is irreversible.
 func resolveManagedBranch(reader *snapshotReader, l *lymcwd.Location, branch string) (bool, string) {
-	if _, weftManaged := fabriclayout.WeftWarpSlug(branch); !weftManaged {
-		return false, fmt.Sprintf("%s is not a name fabric's own scheme constructs", branch)
+	facts := fabriccore.BranchOwnershipFacts{Proof: fabriccore.BranchProofManaged, Branch: branch}
+	if ok, reason := fabriccore.BranchOwnership(facts); !ok {
+		return false, reason
 	}
-
-	primary, err := primaryWeftBranch(reader, l)
-	if err != nil {
-		return false, fmt.Sprintf("cannot determine the repo's primary weft branch: %v", err)
+	facts.PrimaryBranch, facts.PrimaryErr = primaryWeftBranch(reader, l)
+	if ok, reason := fabriccore.BranchOwnership(facts); !ok {
+		return false, reason
 	}
-	if branch == primary {
-		return false, fmt.Sprintf("%s is the repo's primary weft branch", branch)
-	}
-
-	branches, err := listWeftBranches(reader, l)
-	if err != nil {
-		return false, fmt.Sprintf("cannot enumerate weft branches: %v", err)
-	}
-	for _, b := range branches {
-		if b.Name == branch && b.WorktreePath != "" {
-			return false, fmt.Sprintf("%s is checked out at %s", branch, b.WorktreePath)
-		}
-	}
-	return true, ""
+	facts.Branches, facts.BranchesErr = listWeftBranches(reader, l)
+	return fabriccore.BranchOwnership(facts)
 }
 
 // describeCommits renders each commit as an indented `<short sha> <subject>` line.

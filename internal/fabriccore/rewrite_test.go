@@ -55,78 +55,75 @@ func TestClassifyRewrite(t *testing.T) {
 	t.Parallel()
 
 	linear := fakeHistory{"base": nil, "first": {"base"}, "second": {"first"}, "local": {"second"}}
+	failure := errors.New("ancestry unreadable")
 	tests := []struct {
 		name        string
 		history     fakeHistory
 		localTip    string
 		originHead  string
 		earlier     []string
+		ancestryErr error
 		want        fabriccore.RewriteKind
 		wantDropped []string
 	}{
-		{"NoEarlierValueIsNone", linear, "local", "base", nil, fabriccore.RewriteNone, nil},
-		{"OnlyOriginHeadAsEarlierValueIsNone", linear, "local", "base", []string{"base"}, fabriccore.RewriteNone, nil},
+		{"NoEarlierValueIsNone", linear, "local", "base", nil, nil, fabriccore.RewriteNone, nil},
+		{"OnlyOriginHeadAsEarlierValueIsNone", linear, "local", "base", []string{"base"}, nil, fabriccore.RewriteNone, nil},
 		{
 			"OriginResetBelowPushedCommitsHeldLocallyIsRewound",
-			linear, "local", "base", []string{"base", "second"},
+			linear, "local", "base", []string{"base", "second"}, nil,
 			fabriccore.RewriteRewound, []string{"second", "first"},
 		},
 		{
 			"OriginResetBelowPushedCommitsNotHeldLocallyIsNone",
 			fakeHistory{"parent": nil, "kept": {"parent"}, "earlier": {"kept"}, "local": {"parent"}},
-			"local", "kept", []string{"earlier", "kept"},
+			"local", "kept", []string{"earlier", "kept"}, nil,
 			fabriccore.RewriteNone, nil,
 		},
 		{
 			"OnlyTheDroppedCommitsTheTipHoldsAreReturned",
 			fakeHistory{"base": nil, "first": {"base"}, "second": {"first"}, "local": {"first"}},
-			"local", "base", []string{"base", "second"},
+			"local", "base", []string{"base", "second"}, nil,
 			fabriccore.RewriteRewound, []string{"first"},
 		},
 		{
 			"OriginHistoryReplacedByOneSharingNothingIsRewritten",
 			fakeHistory{"root": nil, "moved": {"root"}, "replaced": nil},
-			"root", "replaced", []string{"root", "moved"},
+			"root", "replaced", []string{"root", "moved"}, nil,
 			fabriccore.RewriteRewritten, nil,
 		},
 		{
 			"ALocalCommitNoEarlierValueReachesIsNone",
 			fakeHistory{"root": nil, "moved": {"root"}, "replaced": nil, "local": {"root"}},
-			"local", "replaced", []string{"root", "moved"},
+			"local", "replaced", []string{"root", "moved"}, nil,
 			fabriccore.RewriteNone, nil,
 		},
 		{
 			"OriginHeadContainingTheLocalTipIsNone",
-			linear, "second", "local", []string{"first", "second"},
+			linear, "second", "local", []string{"first", "second"}, nil,
+			fabriccore.RewriteNone, nil,
+		},
+		{
+			"AnAncestryErrorIsReturned",
+			fakeHistory{"base": nil, "first": {"base"}},
+			"first", "base", []string{"first"}, failure,
 			fabriccore.RewriteNone, nil,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, dropped, err := fabriccore.ClassifyRewrite(tt.localTip, tt.originHead, tt.earlier, tt.history.ancestry, tt.history.isAncestor, tt.history.commitsNotIn)
-			if err != nil {
-				t.Fatalf("ClassifyRewrite() error = %v; want nil", err)
+			ancestry := tt.history.ancestry
+			if tt.ancestryErr != nil {
+				ancestry = func(string, string) (bool, bool, error) { return false, false, tt.ancestryErr }
+			}
+			got, dropped, err := fabriccore.ClassifyRewrite(tt.localTip, tt.originHead, tt.earlier, ancestry, tt.history.isAncestor, tt.history.commitsNotIn)
+			if !errors.Is(err, tt.ancestryErr) {
+				t.Fatalf("ClassifyRewrite() error = %v; want %v", err, tt.ancestryErr)
 			}
 			if got != tt.want || !slices.Equal(dropped, tt.wantDropped) {
 				t.Errorf("ClassifyRewrite() = %v, %v; want %v, %v", got, dropped, tt.want, tt.wantDropped)
 			}
 		})
-	}
-}
-
-func TestClassifyRewrite_ReturnsAnAncestryError(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	failure := errors.New("ancestry unreadable")
-	history := fakeHistory{"base": nil, "first": {"base"}}
-	failing := func(string, string) (bool, bool, error) { return false, false, failure }
-
-	_, _, err := fabriccore.ClassifyRewrite("first", "base", []string{"first"}, failing, history.isAncestor, history.commitsNotIn)
-
-	if !errors.Is(err, failure) {
-		t.Errorf("ClassifyRewrite() error = %v; want %v", err, failure)
 	}
 }
 

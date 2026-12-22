@@ -1,5 +1,5 @@
 // worktree_test.go covers WorktreeChangedFiles against a real git repository built under t.TempDir().
-// It reuses gitrepo_test.go's newRepo, writeFile and commitAll fixture helpers rather than redeclaring them:
+// It reuses gitrepo_test.go's writeFile and commitAll fixture helpers rather than redeclaring them:
 // both files are in the external package gitrepo_test, so a same-named helper here would collide at compile time.
 
 package gitrepo_test
@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -23,7 +24,7 @@ func TestWorktreeChangedFiles(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	dir, repo := newRepo(t)
+	dir, repo := gitrepo.NewRigEmptyRepo(t)
 	writeFile(t, dir, "a.txt", "initial")
 	writeFile(t, dir, "b.txt", "initial")
 	commitAll(t, dir, "init")
@@ -63,7 +64,7 @@ func TestTrackedRootEntries(t *testing.T) {
 
 	t.Run("committed and staged roots are tracked and an untracked one is not", func(t *testing.T) {
 		t.Parallel()
-		dir, repo := newRepo(t)
+		dir, repo := gitrepo.NewRigEmptyRepo(t)
 		writeFile(t, dir, "top.md", "x")
 		if err := os.MkdirAll(filepath.Join(dir, "a"), 0o755); err != nil {
 			t.Fatal(err)
@@ -89,7 +90,7 @@ func TestTrackedRootEntries(t *testing.T) {
 
 	t.Run("an empty index is an empty result", func(t *testing.T) {
 		t.Parallel()
-		_, repo := newRepo(t)
+		_, repo := gitrepo.NewRigEmptyRepo(t)
 		got, err := repo.TrackedRootEntries()
 		if err != nil || got == nil || len(got) != 0 {
 			t.Errorf("TrackedRootEntries() = %#v, %v; want an empty non-nil result and no error", got, err)

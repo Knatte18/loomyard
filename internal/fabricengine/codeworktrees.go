@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -25,16 +26,16 @@ func CodeWorktrees(worktreePath string) ([]fabriclayout.CodeWorktree, error) {
 	}
 	var worktrees []fabriclayout.CodeWorktree
 	for _, entry := range entries {
-		if entry.Prunable {
-			continue
-		}
 		path := filepath.Clean(filepath.FromSlash(entry.Path))
-		if requireDir(path) != nil {
+		dirGone := !entry.Prunable && requireDir(path) != nil
+		if skip, _ := fabriccore.CodeWorktreeSkip(entry.Prunable, dirGone, false); skip {
 			continue
 		}
 		l, err := lymcwd.ResolveWorktree(path)
-		if errors.Is(err, lymcwd.ErrRecordsSiblingMissing) {
-			logger.Warn("fabricengine: a pair with no records sibling is left out of the code worktrees", "worktree", path, "error", err)
+		if skip, warn := fabriccore.CodeWorktreeSkip(false, false, errors.Is(err, lymcwd.ErrRecordsSiblingMissing)); skip {
+			if warn {
+				logger.Warn("fabricengine: a pair with no records sibling is left out of the code worktrees", "worktree", path, "error", err)
+			}
 			continue
 		}
 		if err != nil {
@@ -66,7 +67,7 @@ func PairCompleteAt(path string) (ok bool, reason string, err error) {
 	}
 	l, err := lymcwd.ResolveWorktree(path)
 	if errors.Is(err, lymcwd.ErrRecordsSiblingMissing) {
-		return false, "the pair's other-side worktree is missing", nil
+		return false, fabriccore.PairIncompleteReason(fabriccore.PairCompleteFacts{SiblingMissing: true}), nil
 	}
 	if err != nil {
 		return false, "", fmt.Errorf("fabricengine: resolve code worktree %s: %w", path, err)

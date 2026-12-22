@@ -1,16 +1,20 @@
-// finalize_dirtyparent.go words Finalize's refusals of a parent pair whose code checkout holds uncommitted paths,
-// or a merge left parked there.
+// finalize_dirtyparent.go reads the parent pair Finalize is about to merge into, and syncs it.
+// It also reads what the refusals of a parent with uncommitted paths or a parked merge are worded from.
 
 package landingshed
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/landingcore"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shedtransient"
 )
 
 // maxListedDirtyPaths caps how many dirty paths a refusal lists before it counts the rest.
@@ -35,54 +39,115 @@ func dirtyPathList(paths []string) string {
 	return list
 }
 
-// dirtyParentSubject names the parent's code checkout and the tracked paths dirty in it.
-func dirtyParentSubject(checkout string, paths []string) string {
-	return fmt.Sprintf("the parent's code checkout %s has uncommitted tracked paths: %s", checkout, dirtyPathList(paths))
-}
-
 // DirtyParentRefusal words the refusal for a parent whose code checkout holds uncommitted tracked paths.
 // It names the checkout, the paths (capped and quoted), and the way forward when the dirt is the only obstacle.
 func DirtyParentRefusal(checkout string, paths []string) string {
-	return fmt.Sprintf("%s; way forward: commit or discard them in %s with plain git, then %s",
-		dirtyParentSubject(checkout, paths), checkout, gotoResumeStep(finalizeName))
+	return landingcore.DirtyParentReason(landingcore.DirtyParentFacts{Checkout: checkout, PathList: dirtyPathList(paths), ResumeStep: gotoResumeStep(finalizeName)})
 }
 
 // dirtyParentReason words the Stuck reason for a parent-side merge that the dirty guard refused.
-// The reason takes one of four forms, set by the other reasons the guard error carries:
-// a merge already in progress, a detached HEAD, a branch not synced to its upstream, or dirt alone.
+// A merge already in progress is described by the parked merge read from the parent pair.
 func (fz *Finalize) dirtyParentReason(parentHandle parentMerger, guardErr *fabricengine.MergeGuardError) string {
-	checkout := guardErr.Checkout
-	text := guardErr.Error()
-	switch {
-	case guardErr.AlreadyInProgress():
-		reason := fmt.Sprintf("%s; the parent's code checkout is %s", text, checkout)
-		wayForward := gotoResumeStep(finalizeName)
+	facts := landingcore.DirtyParentFacts{
+		Checkout:     guardErr.Checkout,
+		PathList:     dirtyPathList(guardErr.DirtyPaths),
+		ResumeStep:   gotoResumeStep(finalizeName),
+		Branch:       fz.deps.ParentBranch,
+		GuardText:    guardErr.Error(),
+		InProgress:   guardErr.AlreadyInProgress(),
+		DetachedHead: guardErr.DetachedHead(),
+		NotSynced:    guardErr.NotSynced(),
+	}
+	if facts.InProgress {
 		state, err := parentHandle.MidMerge()
 		switch {
 		case err != nil:
 			logger.Warn("landingshed: read the parent pair's parked merge failed", "producer", finalizeName, "cause", err)
-			wayForward = fz.parkedMergeWayForward(checkout)
+			facts.MergeReadFailed = true
 		case state.Kind == fabriclayout.MidMergeParked:
-			reason += fmt.Sprintf("; the parked fabric merge is a %s of %s in the parent pair", state.Verb, state.Source)
-			wayForward = fz.parkedMergeWayForward(checkout)
+			facts.Parked, facts.ParkedVerb, facts.ParkedSource = true, state.Verb, state.Source
 		}
-		return reason + "; way forward: " + wayForward
-	case guardErr.DetachedHead():
-		return fmt.Sprintf("%s: %s; way forward: check out the parent branch %q in %s with plain git, and when the checkout refuses to carry the changes, set them aside first with plain git and restore them on the branch after it; then commit them on the parent branch or discard them in %s with plain git; then %s",
-			text, dirtyParentSubject(checkout, guardErr.DirtyPaths), fz.deps.ParentBranch, checkout, checkout, gotoResumeStep(finalizeName))
-	case guardErr.NotSynced():
-		return fmt.Sprintf("%s: %s; way forward: commit them on the parent branch or discard them in %s with plain git; then push or reconcile the parent branch %q in its own pair; then %s",
-			text, dirtyParentSubject(checkout, guardErr.DirtyPaths), checkout, fz.deps.ParentBranch, gotoResumeStep(finalizeName))
-	default:
-		return text + ": " + DirtyParentRefusal(checkout, guardErr.DirtyPaths)
 	}
+	return landingcore.DirtyParentReason(facts)
 }
 
-// parkedMergeWayForward words the way forward out of a fabric merge parked in the parent pair.
-// "--abort" hard-resets the parent's code checkout,
-// and a plain git commit or stash there would take the staged merge with it,
-// so the operator saves a copy of their own change outside the checkout first.
-func (fz *Finalize) parkedMergeWayForward(checkout string) string {
-	return fmt.Sprintf(`the party that started that merge, or the orch or the operator when that party is gone, concludes it with "lym fabric merge --continue" or discards it with "lym fabric merge --abort" in the parent pair, then %s; "--abort" hard-resets the parent's code checkout to the merge's start, so the operator first saves a copy of any change of their own in %s outside it, since a plain git commit or stash there would take the staged merge with it; a session lym refuses the verb from reports status: FAILED and the orch runs it`,
-		gotoResumeStep(finalizeName), checkout)
+// syncParent probes the opened parent pair and, with a push, brings its local branch level with its upstream;
+// it returns a Stuck reason, or "" when Finalize may go on.
+// A pair mid-merge or holding tracked dirt in its code checkout is Stuck.
+// That holds whether the parent is behind, equal, without an upstream, or under the push skip.
+// Under the push skip, syncParent then neither fetches nor fast-forwards.
+// A parent ahead of its upstream by landing tips whose push is owed reads as level, so the landing adds its own on top.
+// Any other parent branch ahead of or diverged from its upstream is Stuck, since Finalize never rewrites the parent.
+// A fetch that fails on transport is a transient error.
+// A parent behind its upstream is fast-forwarded in its own pair.
+// The fast-forward moves it to the upstream tip and touches no local commit.
+// An upstream that is no longer a fast-forward of the pair is Stuck.
+// A parent already holding the task's work, as held reports, is past its parent-side merge and is left as it is.
+func (fz *Finalize) syncParent(parent parentMerger, held bool) (string, error) {
+	branch := fz.deps.ParentBranch
+	facts := landingcore.ParentSyncFacts{
+		Producer:         finalizeName,
+		Branch:           branch,
+		ResumeStep:       gotoResumeStep(finalizeName),
+		Held:             held,
+		PushSkipped:      fz.deps.PushSkipped,
+		AheadByOwedWired: fz.deps.ParentAheadByOwed != nil,
+	}
+	for {
+		verdict := landingcore.ParentSync(facts)
+		switch verdict.Kind {
+		case landingcore.StopStuck:
+			return verdict.Reason, nil
+		case landingcore.StopFail:
+			return "", errors.New(verdict.Reason)
+		}
+
+		switch verdict.Next {
+		case landingcore.StepReadParentMidMerge:
+			state, err := parent.MidMerge()
+			if err != nil {
+				return "", fmt.Errorf("landingshed: %s: read the merge state of the parent pair of %q: %w", finalizeName, branch, err)
+			}
+			facts.MidMerge = state.Kind != fabriclayout.MidMergeNone
+		case landingcore.StepReadParentDirty:
+			checkout, dirty, err := parent.CodeDirtyPaths()
+			if err != nil {
+				return "", fmt.Errorf("landingshed: %s: read the dirty paths of the parent pair of %q: %w", finalizeName, branch, err)
+			}
+			facts.Checkout, facts.PathList = checkout, dirtyPathList(dirty)
+		case landingcore.StepReadParentTips:
+			tips, err := fz.deps.ReadParentTips(true)
+			if err != nil {
+				err = fmt.Errorf("landingshed: %s: read the tips of parent branch %q: %w", finalizeName, branch, err)
+				if shedtransient.Class(err) == shedengine.TransientGitTransport {
+					err = shedengine.MarkTransient(shedengine.TransientGitTransport, err)
+				}
+				return "", err
+			}
+			facts.NoUpstream = tips.Relation == fabriclayout.ParentNoUpstream
+			facts.Equal = tips.Relation == fabriclayout.ParentEqual
+			facts.Ahead = tips.Relation == fabriclayout.ParentAhead
+			facts.Behind = tips.Relation == fabriclayout.ParentBehind
+			facts.Diverged = tips.Relation == fabriclayout.ParentDiverged
+			facts.Relation = string(tips.Relation)
+		case landingcore.StepReadAheadByOwed:
+			owed, err := fz.deps.ParentAheadByOwed()
+			if err != nil {
+				return "", fmt.Errorf("landingshed: %s: read whether parent branch %q is ahead by owed landings alone: %w", finalizeName, branch, err)
+			}
+			facts.AheadByOwed = owed
+		case landingcore.StepFastForwardParent:
+			result, err := parent.FastForwardPair(fabricengine.SyncOptions{SkipPush: fz.deps.PushSkipped})
+			if err != nil {
+				return "", fmt.Errorf("landingshed: %s: fast-forward the parent pair of %q: %w", finalizeName, branch, err)
+			}
+			facts.Refusal = string(result.Refusal)
+			facts.RefusedDirty = result.Refusal == fabriclayout.FastForwardDirty
+			facts.RefusedMerge = result.Refusal == fabriclayout.FastForwardMergeInProgress
+			facts.RefusedNotFastForward = result.Refusal == fabriclayout.FastForwardNotFastForward
+		default:
+			return "", nil
+		}
+		facts.Last = verdict.Next
+	}
 }

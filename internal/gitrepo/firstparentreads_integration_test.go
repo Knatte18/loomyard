@@ -46,7 +46,7 @@ func TestFirstParentReads(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	dir, repo := newRepo(t)
+	dir, repo := gitrepo.NewRigEmptyRepo(t)
 	writeFile(t, dir, "a.txt", "root")
 	commitAll(t, dir, "root")
 	root := resolveRevOrFatal(t, dir, "HEAD")
@@ -172,7 +172,7 @@ func TestFirstParentReads(t *testing.T) {
 	// log.showSignature makes git log print its signature check on stdout, ahead of the formatted commit.
 	t.Run("ASignedCommitParsesUnderLogShowSignature", func(t *testing.T) {
 		t.Parallel()
-		signedDir, signedRepo := newRepo(t)
+		signedDir, signedRepo := gitrepo.NewRigEmptyRepo(t)
 		key := filepath.Join(t.TempDir(), "signing-key")
 		gitkit.MustRun(t, signedDir, "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key)
 		gitkit.Git(t, signedDir, "config", "gpg.format", "ssh")

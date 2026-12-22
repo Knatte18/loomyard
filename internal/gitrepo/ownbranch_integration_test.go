@@ -28,7 +28,7 @@ func TestOwnBranchPlumbing(t *testing.T) {
 	// twoCommits returns a repository whose main holds file f at "one" and then at "two".
 	twoCommits := func(t *testing.T) (dir string, repo *gitrepo.Repo, first, second string) {
 		t.Helper()
-		dir, repo = newRepo(t)
+		dir, repo = gitrepo.NewRigEmptyRepo(t)
 		writeFile(t, dir, "f", "one\n")
 		commitAll(t, dir, "one")
 		first = requireCurrentSHA(t, repo)

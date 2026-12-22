@@ -1,6 +1,6 @@
 // replay_integration_test.go covers the primitives that replay one commit onto another history:
 // UpstreamSHA, CommitDetail, CherryPick and CherryPickAbort, against real git repositories built under t.TempDir().
-// It reuses the package's newRepo, newBareRemote, writeFile and commitAll fixture helpers.
+// It reuses the package's newBareRemote, writeFile and commitAll fixture helpers.
 
 package gitrepo_test
 
@@ -115,7 +115,7 @@ func TestCommitDetail(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	dir, repo := newRepo(t)
+	dir, repo := gitrepo.NewRigEmptyRepo(t)
 	writeFile(t, dir, "a.txt", "one")
 	if err := os.MkdirAll(filepath.Join(dir, "dir"), 0o755); err != nil {
 		t.Fatalf("mkdir dir: %v", err)
@@ -175,7 +175,7 @@ func TestCherryPick(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	dir, repo := newRepo(t)
+	dir, repo := gitrepo.NewRigEmptyRepo(t)
 	writeFile(t, dir, "a.txt", "base")
 	commitAll(t, dir, "base")
 	gitkit.Git(t, dir, "checkout", "-b", "side")

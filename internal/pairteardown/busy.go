@@ -1,16 +1,60 @@
-// busy.go builds the ErrDriverBusy refusals for what outlives the end of a pair's owned processes:
-// surviving processes and a driver lock still held.
+// busy.go ends a pair's owned processes ahead of its session end.
+// It builds the ErrDriverBusy refusals for surviving processes and for a driver lock still held.
 
 package pairteardown
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
+
+// endOwnedBeforeSession ends the pair's registered processes.
+// With the task worktree present, it then re-checks the driver lock those processes should have released.
+// The lock still held means a process the owner record could not reach, such as one an older binary started.
+func (t *Teardown) endOwnedBeforeSession(res *SessionResult, req Request, gone bool) error {
+	ended, err := t.endOwned(req.Slug)
+	res.EndedProcesses = ended
+	var survivors *runproc.SurvivorsError
+	facts := ownedEndFacts{refuseWhenBusy: req.RefuseWhenBusy, gone: gone}
+	facts.survivors = errors.As(err, &survivors)
+	facts.endFailed = err != nil && !facts.survivors
+	if facts.survivors {
+		res.Survivors = survivors.Survivors
+	}
+	step := ownedEndAnswer(facts)
+	switch step {
+	case ownedEndRefuseSurvivors:
+		return survivorsBusyError(req.Slug, survivors.Survivors)
+	case ownedEndFail:
+		return fmt.Errorf("end the pair's registered processes: %w", err)
+	}
+	if facts.survivors {
+		logger.Warn("pairteardown: processes of the pair survived the end", "slug", req.Slug, "survivors", survivorNames(survivors.Survivors))
+	}
+	if step != ownedEndReadDriverLock {
+		return nil
+	}
+
+	facts.lockHeld, err = t.driverLockHeld(req.Slug)
+	if err != nil {
+		return err
+	}
+	facts.lockRead = true
+	switch ownedEndAnswer(facts) {
+	case ownedEndRefuseDriverLock:
+		return t.driverLockBusyError(req.Slug, "the removal")
+	case ownedEndPastDriverLock:
+		logger.Warn("pairteardown: ending a pair whose driver lock is still held", "slug", req.Slug)
+		res.DriverWasLive = true
+	}
+	return nil
+}
 
 // survivorNames renders each survivor as "pid (role)".
 func survivorNames(survivors []runproc.Ended) string {

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -38,8 +39,8 @@ func ReadHostRecordsFacts(host *HostGit, l *lymcwd.Location, op HostGitOp) (Host
 	if err != nil {
 		return HostGitFacts{}, err
 	}
-	if !found {
-		return HostGitFacts{OwnRefusal: fmt.Sprintf("the pair's records branch %s does not exist", name)}, nil
+	if refusal := fabriccore.HostRecordsBranchRefusal(name, found); refusal != "" {
+		return HostGitFacts{OwnRefusal: refusal}, nil
 	}
 	return host.readWorktreeFacts(HostGitFacts{OwnName: name, OwnTip: tip}, op)
 }
@@ -64,7 +65,7 @@ func runHostRecordsCommit(rec *Mutations, host *HostGit, own OwnBranch, op HostG
 	if err != nil {
 		return "", err
 	}
-	if tree == tipTree && !op.AllowEmpty {
+	if fabriccore.HostRecordsCommitSkips(tree == tipTree, op.AllowEmpty) {
 		return "", nil
 	}
 	sha, err := host.store.WriteCommitTree(tree, []string{own.Tip}, op.Message)
@@ -105,38 +106,9 @@ func runHostRecordsPull(rec *Mutations, host *HostGit, own OwnBranch) error {
 	if err := host.store.Fetch(); err != nil {
 		return fmt.Errorf("fabricengine: fetch the records store for %s: %w", own.Name, err)
 	}
-	upstreamRef, err := host.store.BranchUpstreamRef(own.Name)
-	if err != nil {
+	upstream, err := recordsPullTarget(host.store, own)
+	if err != nil || upstream == "" {
 		return err
-	}
-	if upstreamRef == "" {
-		return fmt.Errorf("fabricengine: %s tracks no upstream, so there is nothing to pull; "+
-			"way forward: push the records branch from a host shell first", own.Name)
-	}
-	upstream, found, err := refTip(host.store, upstreamRef)
-	if err != nil {
-		return err
-	}
-	if !found {
-		return fmt.Errorf("fabricengine: %s, the upstream of %s, does not exist; way forward: pull from a host shell", upstreamRef, own.Name)
-	}
-	if upstream == own.Tip {
-		return nil
-	}
-	upToDate, err := host.store.IsAncestor(upstream, own.Tip)
-	if err != nil {
-		return err
-	}
-	if upToDate {
-		return nil
-	}
-	fastForward, err := host.store.IsAncestor(own.Tip, upstream)
-	if err != nil {
-		return err
-	}
-	if !fastForward {
-		return fmt.Errorf("fabricengine: %s has diverged from its upstream %s, so it does not fast-forward; "+
-			"way forward: push or replay its commits from a host shell", own.Name, upstreamRef)
 	}
 	if err := host.refuseHeldIndex(); err != nil {
 		return err
@@ -154,6 +126,41 @@ func runHostRecordsPull(rec *Mutations, host *HostGit, own OwnBranch) error {
 			own.Name, host.asRefusal(err))
 	}
 	return nil
+}
+
+// recordsPullTarget returns the commit a pull of own fast-forwards to, empty when own holds it already.
+// It reads the upstream and its ancestry only as far as the pull's rule asks, and answers the rule's refusal as an error.
+func recordsPullTarget(store *gitrepo.Repo, own OwnBranch) (string, error) {
+	upstreamRef, err := store.BranchUpstreamRef(own.Name)
+	if err != nil {
+		return "", err
+	}
+	facts := fabriccore.HostRecordsPullFacts{OwnName: own.Name, OwnTip: own.Tip, UpstreamRef: upstreamRef}
+	for {
+		step, refusal := fabriccore.HostRecordsPull(facts)
+		switch step {
+		case fabriccore.HostPullRefuse:
+			return "", errors.New("fabricengine: " + refusal)
+		case fabriccore.HostPullNothing:
+			return "", nil
+		case fabriccore.HostPullFastForward:
+			return facts.UpstreamTip, nil
+		case fabriccore.HostPullReadUpstream:
+			facts.UpstreamRead = true
+			facts.UpstreamTip, _, err = refTip(store, upstreamRef)
+		case fabriccore.HostPullReadOwnHolds:
+			var holds bool
+			holds, err = store.IsAncestor(facts.UpstreamTip, own.Tip)
+			facts.OwnHoldsUpstream = &holds
+		case fabriccore.HostPullReadUpstreamHolds:
+			var holds bool
+			holds, err = store.IsAncestor(own.Tip, facts.UpstreamTip)
+			facts.UpstreamHoldsOwn = &holds
+		}
+		if err != nil {
+			return "", err
+		}
+	}
 }
 
 // treeOverTip writes the tree tipTree with the worktree content of pathspecs over it, and returns the tree.

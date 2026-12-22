@@ -8,16 +8,13 @@
 package pairteardown_test
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -30,144 +27,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/pushledger"
-	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
-	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// handOverFixture is a hub pair with local transitions on both sides and a registered sleeping process.
-// Another machine's takeover entry for the pair's run may sit on origin's records branch.
-type handOverFixture struct {
-	h        *hubforge.Hub
-	slug     string
-	pair     *lymcwd.Location
-	entry    shedengine.Takeover
-	sleeper  *exec.Cmd
-	sleeperG chan struct{}
-}
-
-// plainPairShape is the start hub of a test that needs one plain pair under the template's slug.
-var plainPairShape = hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}}
-
-// primedPair is a hub holding the template pair, pushed once, with a code and a records commit origin lacks.
-// A step that hands a run over takes a copy of it, so no step adds a pair or pushes one of its own.
-var primedPair = &hubforge.Registration{
-	Key:  "pairteardown-primed-pair",
-	Base: plainPairShape,
-	Build: func(tb testing.TB, h *hubforge.Hub) {
-		const slug = hubforge.TemplatePairSlug
-		pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
-		if err != nil {
-			tb.Fatalf("ResolveWorktree: %v", err)
-		}
-		if _, err := fabricengine.PushPairAnchored(pair, fabricengine.EnvSyncOptions(), fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded}); err != nil {
-			tb.Fatalf("priming push error = %v", err)
-		}
-		gitkit.CommitFile(tb, h.PairCodeWorktree(slug), "code-file.txt", "code\n", "code transition")
-		gitkit.CommitFile(tb, h.PairRecordsSibling(slug), "records-file.txt", "records\n", "records transition")
-	},
-}
-
-// newHandOverFixture copies the primed hub.
-// It builds the fixture around the hub's pair and registers a sleeping process under the pair's slug.
-// The takeover entry is on the pair's records branch only when plantTakeover is set.
-func newHandOverFixture(t *testing.T, plantTakeover bool) *handOverFixture {
-	t.Helper()
-
-	h := hubforge.CopyRegistered(t, primedPair)
-	const slug = hubforge.TemplatePairSlug
-	pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
-	if err != nil {
-		t.Fatalf("ResolveWorktree: %v", err)
-	}
-	f := &handOverFixture{h: h, slug: slug, pair: pair, entry: shedengine.Takeover{Machine: "oslo-takeover-test", Subject: "sub", At: "2026-11-16T10:00:00Z"}}
-
-	if plantTakeover {
-		f.plantRunRecord(t, fabriclayout.RecordsBranchName(gitkit.CurrentBranch(t, h.PairCodeWorktree(slug))), slug, shedengine.Status{State: shedengine.StateRunning}, &f.entry)
-	}
-
-	sleeper := execkit.Command("sleep", "300")
-	sleeper.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := sleeper.Start(); err != nil {
-		t.Fatalf("start the sleeping process: %v", err)
-	}
-	f.sleeper, f.sleeperG = sleeper, make(chan struct{})
-	go func() {
-		_ = sleeper.Wait()
-		close(f.sleeperG)
-	}()
-	t.Cleanup(func() { _ = syscall.Kill(-sleeper.Process.Pid, syscall.SIGKILL) })
-	if err := runproc.Register(fabriclayout.RunProcDir(h.Path), slug, runproc.ChildRecord(sleeper.Process.Pid, runproc.RoleBatten, []string{"sleep", "300"})); err != nil {
-		t.Fatalf("register the sleeping process: %v", err)
-	}
-	return f
-}
-
-// plantRunRecord commits the status file of the run slug on branch from a second clone of the records origin.
-// It then pushes the commit.
-// A non-nil takeover is written as the record's takeover entry.
-func (f *handOverFixture) plantRunRecord(t *testing.T, branch, slug string, status shedengine.Status, takeover *shedengine.Takeover) {
-	t.Helper()
-
-	_, statusRel, err := shedrun.TreeRunFileRels(slug)
-	if err != nil {
-		t.Fatalf("TreeRunFileRels(%q): %v", slug, err)
-	}
-	status.Takeover = takeover
-	content, err := json.Marshal(status)
-	if err != nil {
-		t.Fatalf("marshal the status: %v", err)
-	}
-	other := filepath.Join(t.TempDir(), "other")
-	gitkit.Git(t, filepath.Dir(other), "clone", "--branch", branch, f.h.RecordsBare, other)
-	gitkit.CommitFile(t, other, statusRel, string(content), "run record of "+slug)
-	gitkit.Git(t, other, "push", "origin", branch)
-}
-
-// writeLocalBattenRecord writes the local batten record of the fixture's run, held at Land and holding a pause intent.
-func (f *handOverFixture) writeLocalBattenRecord(t *testing.T) shedengine.Status {
-	t.Helper()
-
-	status := shedengine.Status{State: shedengine.StatePaused, CurrentProducer: "Land", PauseIntent: &shedengine.PauseIntent{By: "test", At: "2026-11-16T09:00:00Z"}}
-	if err := state.WriteJSON(shedrun.StatusFile(f.h.Location, f.slug), shedrun.StatusLock(f.h.Location, f.slug), status); err != nil {
-		t.Fatalf("write the local batten record: %v", err)
-	}
-	return status
-}
-
-// requireProcessEnded fails the test unless the sleeping process exits.
-func (f *handOverFixture) requireProcessEnded(t *testing.T) {
-	t.Helper()
-
-	select {
-	case <-f.sleeperG:
-	case <-time.After(30 * time.Second):
-		t.Fatalf("the registered process %d is still running; want it ended by the hand-over", f.sleeper.Process.Pid)
-	}
-}
-
-// requireHandedOver fails the test unless err wraps ErrHandedOver and names the entry's machine.
-func (f *handOverFixture) requireHandedOver(t *testing.T, err error) {
-	t.Helper()
-
-	if !errors.Is(err, fabricengine.ErrHandedOver) || !strings.Contains(err.Error(), f.entry.Machine) {
-		t.Fatalf("PushRun() error = %v; want one wrapping ErrHandedOver and naming %q", err, f.entry.Machine)
-	}
-}
-
-// requireMark fails the test unless the hub holds this machine's hand-over mark naming the entry's machine.
-func (f *handOverFixture) requireMark(t *testing.T) {
-	t.Helper()
-
-	mark, found, err := fabricengine.ReadHandOverMark(f.h.Path, f.slug)
-	if err != nil || !found || mark.Machine != f.entry.Machine {
-		t.Errorf("ReadHandOverMark() = %+v, %v, %v; want a mark naming %q", mark, found, err, f.entry.Machine)
-	}
-}
 
 // recordNotices returns a push notifier that records each notice line and reports it posted, and the recorded lines.
 func recordNotices() (fabricengine.PushNotifier, *[]string) {
@@ -180,6 +44,7 @@ func recordNotices() (fabricengine.PushNotifier, *[]string) {
 }
 
 // skipBackoff is a backoff sleep that returns at once.
+// It keeps a refused push's retries from waiting.
 func skipBackoff(time.Duration) {}
 
 // refuseRecordsPushes installs a pre-receive hook on the records origin that refuses every push.

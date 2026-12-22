@@ -15,18 +15,21 @@ func TestDecideRemoteReset(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	failure := errors.New("remote unreachable")
 	tests := []struct {
 		name     string
 		skipPush bool
 		facts    fabriccore.RemoteResetFacts
+		readErr  error
 		want     fabriccore.RemoteResetAction
 		wantRead bool
 	}{
-		{"SkipPushLeavesTheRemoteAlone", true, fabriccore.RemoteResetFacts{OriginTip: "tip", PastTip: []string{"a"}}, fabriccore.RemoteResetSkip, false},
-		{"NoRemoteTipLeavesTheRemoteAlone", false, fabriccore.RemoteResetFacts{}, fabriccore.RemoteResetSkip, true},
-		{"RemoteOnlyCommitRefuses", false, fabriccore.RemoteResetFacts{OriginTip: "tip", OriginOnly: []string{"x"}}, fabriccore.RemoteResetRefuse, true},
-		{"TargetBehindTheTipLeavesTheRemoteAlone", false, fabriccore.RemoteResetFacts{OriginTip: "tip"}, fabriccore.RemoteResetSkip, true},
-		{"TargetPastTheTipUpdates", false, fabriccore.RemoteResetFacts{OriginTip: "tip", PastTip: []string{"a"}}, fabriccore.RemoteResetUpdate, true},
+		{"SkipPushLeavesTheRemoteAlone", true, fabriccore.RemoteResetFacts{OriginTip: "tip", PastTip: []string{"a"}}, nil, fabriccore.RemoteResetSkip, false},
+		{"NoRemoteTipLeavesTheRemoteAlone", false, fabriccore.RemoteResetFacts{}, nil, fabriccore.RemoteResetSkip, true},
+		{"RemoteOnlyCommitRefuses", false, fabriccore.RemoteResetFacts{OriginTip: "tip", OriginOnly: []string{"x"}}, nil, fabriccore.RemoteResetRefuse, true},
+		{"TargetBehindTheTipLeavesTheRemoteAlone", false, fabriccore.RemoteResetFacts{OriginTip: "tip"}, nil, fabriccore.RemoteResetSkip, true},
+		{"TargetPastTheTipUpdates", false, fabriccore.RemoteResetFacts{OriginTip: "tip", PastTip: []string{"a"}}, nil, fabriccore.RemoteResetUpdate, true},
+		{"ReadErrorIsReturned", false, fabriccore.RemoteResetFacts{}, failure, fabriccore.RemoteResetSkip, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -34,10 +37,10 @@ func TestDecideRemoteReset(t *testing.T) {
 			read := false
 			got, err := fabriccore.DecideRemoteReset(tt.skipPush, func() (fabriccore.RemoteResetFacts, error) {
 				read = true
-				return tt.facts, nil
+				return tt.facts, tt.readErr
 			})
-			if err != nil {
-				t.Fatalf("DecideRemoteReset() error = %v; want nil", err)
+			if !errors.Is(err, tt.readErr) {
+				t.Fatalf("DecideRemoteReset() error = %v; want %v", err, tt.readErr)
 			}
 			if got != tt.want {
 				t.Errorf("DecideRemoteReset() = %v; want %v", got, tt.want)
@@ -46,22 +49,6 @@ func TestDecideRemoteReset(t *testing.T) {
 				t.Errorf("DecideRemoteReset() read the remote = %v; want %v", read, tt.wantRead)
 			}
 		})
-	}
-}
-
-func TestDecideRemoteReset_ReadErrorIsReturned(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	failure := errors.New("remote unreachable")
-	got, err := fabriccore.DecideRemoteReset(false, func() (fabriccore.RemoteResetFacts, error) {
-		return fabriccore.RemoteResetFacts{}, failure
-	})
-	if !errors.Is(err, failure) {
-		t.Errorf("DecideRemoteReset() error = %v; want %v", err, failure)
-	}
-	if got != fabriccore.RemoteResetSkip {
-		t.Errorf("DecideRemoteReset() = %v; want RemoteResetSkip", got)
 	}
 }
 

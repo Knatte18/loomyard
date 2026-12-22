@@ -1,5 +1,4 @@
-// claim_test.go pins the board-claim settlement of a removed pair for the entry statuses a finished run leaves behind,
-// and the reads of the run files the settlement is decided from.
+// claim_test.go pins the reads of the run files a removed pair's board-claim settlement is decided from.
 
 package pairteardown
 
@@ -8,7 +7,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -17,32 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/locationkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// TestSettleClaim_DraftEntryOfFinalizeLessRun asserts an entry a Finalize-less run released as draft is kept whatever batten's run reads,
-// so a teardown after such a run neither clears nor marks done the entry the run left for its next release.
-func TestSettleClaim_DraftEntryOfFinalizeLessRun(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	draft := boardengine.StatusDraft
-	tests := []struct {
-		name         string
-		battenSeeded bool
-		battenState  string
-	}{
-		{"BattenNeverSeeded", false, ""},
-		{"BattenRunDone", true, "done"},
-		{"BattenRunPaused", true, "paused"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := settleClaim(&draft, false, tt.battenSeeded, tt.battenState, false); got != claimKeep {
-				t.Errorf("settleClaim(draft, landed=false, seeded=%v, %q) = %q; want %q", tt.battenSeeded, tt.battenState, got, claimKeep)
-			}
-		})
-	}
-}
 
 // TestClaimReads pins the two run-file reads the settlement takes its inputs from.
 // The task worktree's status history answers whether its run landed.

@@ -8,6 +8,10 @@
 // A verb's rules live in `internal/fabriccore`.
 // This package reads the facts a rule asks for and runs the actions it lists.
 // It also holds what a rule cannot: the locks, the guards, the mutation record and the seams.
+// The same split holds for the rules outside a verb's snapshot.
+// Those include the rules of a rescue push, a merge's leftovers and the changed config files.
+// They also include the rules of an archive tag and its namespace, a pair's completeness and the listed code worktrees.
+// `internal/fabriccore` decides each, and this package reads the facts and acts.
 //
 // # The reader
 //

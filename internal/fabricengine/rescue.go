@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -33,7 +34,7 @@ func PushRescue(l *lymcwd.Location, slug, repo, name string, now time.Time) (fab
 	if err != nil {
 		return fabriclayout.Rescue{}, err
 	}
-	if !acquired {
+	if fabriccore.RescueChoice(fabriccore.RescueFacts{LockTaken: acquired}).Defer {
 		return fabriclayout.Rescue{}, fmt.Errorf("%w: the pair %q: %w", ErrRescueDeferred, slug, ErrPairPushRunning)
 	}
 	defer release()
@@ -55,40 +56,46 @@ func PushRescue(l *lymcwd.Location, slug, repo, name string, now time.Time) (fab
 	if err != nil {
 		return fabriclayout.Rescue{}, err
 	}
-	if name == "" {
-		name = fabriclayout.RescueBranchName(branch, now)
-	}
+	name = fabriccore.RescueChoice(fabriccore.RescueFacts{LockTaken: true, Name: name, Branch: branch, Now: now}).Name
 	if err := store.PushCommit(originRemoteName, tip, name, ns); err != nil {
-		if errors.Is(err, gitrepo.ErrPushRejected) {
+		answer := fabriccore.RescueChoice(fabriccore.RescueFacts{
+			LockTaken:        true,
+			PushRejected:     errors.Is(err, gitrepo.ErrPushRejected),
+			TransportFailure: gitexec.IsTransportFailure(err),
+		})
+		if answer.Moved {
 			return fabriclayout.Rescue{}, fmt.Errorf("%w: %s: %w", ErrRescueMoved, name, err)
 		}
-		if gitexec.IsTransportFailure(err) {
+		if answer.Defer {
 			err = fmt.Errorf("%w: %w", ErrRescueDeferred, err)
 		}
 		return fabriclayout.Rescue{}, fmt.Errorf("fabricengine: push the tip of %s to the rescue branch %s: %w", branch, name, err)
 	}
-	rescue := fabriclayout.Rescue{Repo: repo, Branch: branch, Name: name, Tip: tip}
-	if ref := ns.Branch(name); ref != (gitrepo.RefNamespace{}).Branch(name) {
-		rescue.Ref = ref
-	}
-	return rescue, nil
+	ref := fabriccore.RescueChoice(fabriccore.RescueFacts{
+		LockTaken:     true,
+		NamespacedRef: ns.Branch(name),
+		PlainRef:      (gitrepo.RefNamespace{}).Branch(name),
+	}).Ref
+	return fabriclayout.Rescue{Repo: repo, Branch: branch, Name: name, Tip: tip, Ref: ref}, nil
 }
 
 // rescuedBranch returns the name of the branch of the pair l on the side repo, checked out at dir.
 // The code side answers the branch a detach marker holds, when one stands.
 func rescuedBranch(reader *snapshotReader, l *lymcwd.Location, repo, dir string) (string, error) {
-	if repo == fabriclayout.RepoCode {
-		marked, stands, err := ReadDetachMarker(l)
-		if err != nil {
+	codeSide := repo == fabriclayout.RepoCode
+	var marker, checkedOut string
+	var marked, stands bool
+	var err error
+	if codeSide {
+		if marker, stands, err = ReadDetachMarker(l); err != nil {
 			return "", err
 		}
-		if stands {
-			return marked, nil
+		marked = true
+	}
+	if !stands {
+		if checkedOut, err = reader.checkedOutBranch(dir); err != nil {
+			return "", fmt.Errorf("fabricengine: read the branch of %s: %w", dir, err)
 		}
 	}
-	branch, err := reader.checkedOutBranch(dir)
-	if err != nil {
-		return "", fmt.Errorf("fabricengine: read the branch of %s: %w", dir, err)
-	}
-	return branch, nil
+	return fabriccore.RescuedBranch(codeSide, marked, stands, marker, checkedOut), nil
 }

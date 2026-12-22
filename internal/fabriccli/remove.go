@@ -6,21 +6,15 @@ package fabriccli
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
-)
-
-// The repository sides a branch outcome names, as the reconcile fills them.
-const (
-	sideRecords = "records"
-	sideBolt    = "bolt"
 )
 
 // localReading is what the local board says about a slug's run, read when origin cannot judge it.
@@ -69,52 +63,48 @@ func (r remover) run(ctx context.Context, slug string, force, remote bool) (pair
 		return pairteardown.Result{}, err
 	}
 
-	var report fabriclayout.OriginReport
-	if gone {
-		report.Unreachable = true
-	} else {
+	facts := fabriccore.RemoveRequestFacts{Slug: slug, Remote: remote, QuietWait: pairteardown.RemoveQuietWait, Gone: gone}
+	choice := fabriccore.RemoveRequest(facts)
+	// A gone worktree is reconciled with nothing, which reads as an unreachable origin.
+	report := fabriclayout.OriginReport{Unreachable: true}
+	if choice.Step == fabriccore.RemoveRequestReconcile {
 		report, err = r.reconcile(slug)
-		if err != nil {
-			return pairteardown.Result{}, fmt.Errorf("origin reconcile of %q failed: %w; fix the cause it names, then run lym fabric remove %s again", slug, err, slug)
-		}
+		facts.Last, facts.Unreachable, facts.ReadErr = choice.Step, report.Unreachable, err
+		choice = fabriccore.RemoveRequest(facts)
 	}
 
 	var local localReading
-	if report.Unreachable {
+	if choice.Step == fabriccore.RemoveRequestLocalReading {
 		local, err = r.local(slug)
-		if err != nil {
-			return pairteardown.Result{}, fmt.Errorf("read the local board for %q: %w; fix the cause it names, then run lym fabric remove %s again", slug, err, slug)
-		}
+		facts.Last, facts.ReadErr = choice.Step, err
+		choice = fabriccore.RemoveRequest(facts)
+	}
+	if choice.Refusal != nil {
+		return pairteardown.Result{}, choice.Refusal
 	}
 
 	verdict, err := removeVerdict(report, slug, local)
 	if err != nil {
 		return pairteardown.Result{}, err
 	}
+	facts.Last, facts.Verdict = choice.Step, verdict
+	choice = fabriccore.RemoveRequest(facts)
 
-	var res pairteardown.Result
-	if verdict != fabriclayout.EntryEnded && verdict != fabriclayout.EntryOwnedElsewhere {
-		res, err = r.teardown(ctx, pairteardown.Request{
-			Slug:            slug,
-			Force:           force,
-			Remote:          remote,
-			QuietWait:       pairteardown.RemoveQuietWait,
-			RefuseWhenBusy:  true,
-			QuietAtQuestion: true,
-		})
-	} else {
-		res, err = r.teardown(ctx, pairteardown.Request{
-			Slug:           slug,
-			Force:          force,
-			Local:          true,
-			Verdict:        verdict,
-			RefuseWhenBusy: true,
-		})
-		if remote {
-			res.Removal.RemoteSkippedReason = fmt.Sprintf("the origin reconcile read the entry %s, so the removal was local and --remote was dropped", verdict)
-		}
+	res, err := r.teardown(ctx, pairteardown.Request{
+		Slug:            slug,
+		Force:           force,
+		Remote:          choice.Remote,
+		Local:           choice.Local,
+		Verdict:         choice.Verdict,
+		QuietWait:       choice.QuietWait,
+		RefuseWhenBusy:  choice.RefuseWhenBusy,
+		QuietAtQuestion: choice.QuietAtQuestion,
+	})
+	if choice.RemoteSkippedReason != "" {
+		res.Removal.RemoteSkippedReason = choice.RemoteSkippedReason
 	}
-	if remote && errors.Is(err, fabricengine.ErrPairNotFound) {
+	facts.Last, facts.PairNotFound = choice.Step, errors.Is(err, fabricengine.ErrPairNotFound)
+	if fabriccore.RemoveRequest(facts).Step == fabriccore.RemoveRequestSettle {
 		return r.settleGonePair(slug, err)
 	}
 	return res, err
@@ -124,85 +114,31 @@ func (r remover) run(ctx context.Context, slug string, force, remote bool) (pair
 // A pending record names this removal as its re-run while nothing is left for the removal itself to do.
 // notFound is the removal's refusal, returned unchanged when no record is settled.
 func (r remover) settleGonePair(slug string, notFound error) (pairteardown.Result, error) {
-	rerun := "lym fabric remove " + slug + " --remote"
-	removal, settled, err := r.settle(slug, rerun)
-	if err != nil {
+	facts := fabriccore.RemoveRequestFacts{Last: fabriccore.RemoveRequestTeardown, Slug: slug, Remote: true, PairNotFound: true}
+	choice := fabriccore.RemoveRequest(facts)
+	removal, settled, err := r.settle(slug, choice.Rerun)
+	facts.Last, facts.Settled, facts.ReadErr = choice.Step, settled, err
+	choice = fabriccore.RemoveRequest(facts)
+	if choice.Refusal != nil {
 		// The result still carries what the failed settling changed.
-		return pairteardown.Result{Removal: removal}, fmt.Errorf("settle the unfinished teardown of %q: %w; fix the cause it names, then run %s again", slug, err, rerun)
+		return pairteardown.Result{Removal: removal}, choice.Refusal
 	}
-	if !settled {
+	if choice.Step == fabriccore.RemoveRequestReturn {
 		return pairteardown.Result{}, notFound
 	}
 	return pairteardown.Result{Removal: removal}, nil
 }
 
-// removeVerdict turns a reconcile report into the verdict on the slug's entry.
-// An ended or owned_elsewhere entry is returned as it is.
-// An active entry, or none, gives the empty verdict, which is the ordinary removal.
-// A stopped entry is refused with the way forward of the first branch that stops it, then the re-run of the removal.
-// A stop that no branch refuses gives the empty verdict.
-// A gone branch of the slug is one such stop, since the removal clears it.
-// With an unreachable origin the local reading decides.
-// Ownership by another machine gives owned_elsewhere, a done entry gives ended, and otherwise the verdict is empty.
+// removeVerdict returns the verdict on the slug's entry from a reconcile report and the local reading, or the refusal.
+// The empty verdict is the ordinary removal.
 func removeVerdict(report fabriclayout.OriginReport, slug string, local localReading) (verdict fabriclayout.EntryState, refusal error) {
-	if report.Unreachable {
-		switch {
-		case local.ownedElsewhere:
-			return fabriclayout.EntryOwnedElsewhere, nil
-		case local.done:
-			return fabriclayout.EntryEnded, nil
-		}
-		return "", nil
+	state, text := fabriccore.RemoveVerdict(fabriccore.RemoveVerdictFacts{
+		Slug: slug, Report: report, OwnedElsewhere: local.ownedElsewhere, Done: local.done,
+	})
+	if text != "" {
+		return "", errors.New(text)
 	}
-
-	for _, entry := range report.Entries {
-		if entry.Slug != slug {
-			continue
-		}
-		switch entry.State {
-		case fabriclayout.EntryEnded, fabriclayout.EntryOwnedElsewhere:
-			return entry.State, nil
-		case fabriclayout.EntryStopped:
-			return "", stoppedRemoveRefusal(slug, report.Branches)
-		}
-		return "", nil
-	}
-	return "", nil
-}
-
-// stoppedRemoveRefusal builds the refusal for a stopped entry from the first branch that stops it.
-// It returns nil when no branch refuses the removal.
-// The entry's own way forward is never used: it can hold the gone branch's text, which names the refused verb.
-// A busy records branch of the slug and a busy shared branch stop nothing here, as the reconcile judges them.
-func stoppedRemoveRefusal(slug string, branches []fabriclayout.BranchOutcome) error {
-	for _, branch := range branches {
-		if !stopsRemoval(branch.State) {
-			continue
-		}
-		own := branch.Slug == slug
-		shared := branch.Repo == sideBolt || (branch.Repo == sideRecords && branch.Prime)
-		if !own && !shared {
-			continue
-		}
-		if branch.State == fabriclayout.BranchBusy && ((own && branch.Repo == sideRecords) || shared) {
-			continue
-		}
-		if branch.State == fabriclayout.BranchGone && own {
-			continue
-		}
-		return fmt.Errorf("cannot remove %q: branch %s is %s against origin; %s; then run lym fabric remove %s again", slug, branch.Branch, branch.State, branch.WayForward, slug)
-	}
-	return nil
-}
-
-// stopsRemoval reports whether a branch in this state stops its entry.
-func stopsRemoval(state fabriclayout.BranchState) bool {
-	switch state {
-	case fabriclayout.BranchRewound, fabriclayout.BranchRewritten, fabriclayout.BranchDiverged, fabriclayout.BranchGone,
-		fabriclayout.BranchDirty, fabriclayout.BranchBusy, fabriclayout.BranchLive, fabriclayout.BranchAnchorStopped:
-		return true
-	}
-	return false
+	return fabriclayout.EntryState(state), nil
 }
 
 // readLocalReading reads the local board for slug.
@@ -248,13 +184,16 @@ func reconcileForRemove(prime *lymcwd.Location, td *pairteardown.Teardown, slug 
 		return fabriclayout.OriginReport{}, err
 	}
 	for _, repoPath := range []string{prime.WorktreePath(), recordsRoot} {
-		_, err := gitrepo.New(repoPath).RemoteURL("origin")
-		if errors.Is(err, gitrepo.ErrRemoteNotConfigured) {
-			logger.Info("fabriccli: no origin remote to reconcile against", "slug", slug, "repo", repoPath, "cause", err)
-			return fabriclayout.OriginReport{Unreachable: true}, nil
+		_, readErr := gitrepo.New(repoPath).RemoteURL("origin")
+		unreachable, refusal := fabriccore.RemoveOrigin(fabriccore.RemoveOriginFacts{
+			Slug: slug, RepoPath: repoPath, ReadErr: readErr, NotConfigured: errors.Is(readErr, gitrepo.ErrRemoteNotConfigured),
+		})
+		if refusal != nil {
+			return fabriclayout.OriginReport{}, refusal
 		}
-		if err != nil {
-			return fabriclayout.OriginReport{}, fmt.Errorf("read the origin remote of %s to reconcile %s against origin: %w", repoPath, slug, err)
+		if unreachable {
+			logger.Info("fabriccli: no origin remote to reconcile against", "slug", slug, "repo", repoPath, "cause", readErr)
+			return fabriclayout.OriginReport{Unreachable: true}, nil
 		}
 	}
 

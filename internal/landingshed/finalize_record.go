@@ -2,7 +2,10 @@
 
 package landingshed
 
-import "github.com/Knatte18/loomyard/internal/logger"
+import (
+	"github.com/Knatte18/loomyard/internal/landingcore"
+	"github.com/Knatte18/loomyard/internal/logger"
+)
 
 // recordLanding hands commit, the landing commit on the parent, to `Deps.RecordLanding`.
 // base is the commit the landed diff is read from, empty when none is known.
@@ -41,17 +44,17 @@ func (fz *Finalize) recordLanding(commit, base string, headErr error, members ..
 // Such a landing put none of the run's work on the parent branch, which is logged at Warn.
 // It reports false when base is empty or the path read fails, which is logged too.
 func (fz *Finalize) landedDiffEmpty(base, landing string) bool {
-	if base == "" || fz.deps.ChangedPaths == nil {
+	facts := landingcore.PassFacts{Last: landingcore.StepRecordLanding, LandedBaseKnown: base != "", PathsWired: fz.deps.ChangedPaths != nil}
+	if landingcore.NextPassStep(facts) != landingcore.StepReadLandedPaths {
 		return false
 	}
 	paths, err := fz.deps.ChangedPaths(base, landing)
-	if err != nil {
+	switch landingcore.NextPassStep(landingcore.PassFacts{Last: landingcore.StepReadLandedPaths, PathsFailed: err != nil, PathsEmpty: len(paths) == 0}) {
+	case landingcore.StepWarnPathsFailed:
 		logger.Warn("landingshed: read the landed diff's paths failed, so the landing is recorded as not empty", "producer", finalizeName, "cause", err)
-		return false
+	case landingcore.StepLandedEmpty:
+		logger.Warn("landingshed: the landing changed no code path on the parent branch", "producer", finalizeName, "landing", landing)
+		return true
 	}
-	if len(paths) > 0 {
-		return false
-	}
-	logger.Warn("landingshed: the landing changed no code path on the parent branch", "producer", finalizeName, "landing", landing)
-	return true
+	return false
 }

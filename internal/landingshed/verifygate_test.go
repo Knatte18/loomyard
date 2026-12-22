@@ -197,6 +197,9 @@ func TestVerifyGate_WaitMark(t *testing.T) {
 			if tc.wantErr == "" && err != nil || tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
 				t.Errorf("err = %v, want one containing %q", err, tc.wantErr)
 			}
+			if errors.Is(tc.verifyErr, context.Canceled) && !errors.Is(err, context.Canceled) {
+				t.Errorf("err = %v, want one wrapping context.Canceled", err)
+			}
 			if tc.noCallback {
 				return
 			}
@@ -793,20 +796,6 @@ func TestVerifyGate_ClosureError(t *testing.T) {
 	}
 	if f.fake.verifyCalls != 0 {
 		t.Fatal("verify called")
-	}
-}
-
-func TestVerifyGate_Cancellation(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	f := newGateFixture(t, "finalize", "true", nil)
-	ctx, cancel := context.WithCancel(context.Background())
-	f.fake.onVerify = cancel
-	f.fake.verifyErr = context.Canceled
-	reason, _, _, err := f.gate.checkResult(ctx, "Publish", "main")
-	if reason != "" || !errors.Is(err, context.Canceled) {
-		t.Fatalf("got (%q, %v), want a context.Canceled error", reason, err)
 	}
 }
 

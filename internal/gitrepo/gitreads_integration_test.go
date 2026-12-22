@@ -22,7 +22,7 @@ func TestGitReads(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	clone, _ := publishedClone(t)
+	clone, _ := gitrepo.NewPublishedClone(t)
 	repo := gitrepo.New(clone)
 	seed := gitkit.RevParse(t, clone, "HEAD")
 
@@ -359,7 +359,7 @@ func TestGitReads(t *testing.T) {
 
 	t.Run("WorktreeTreeLeavesTheIndexAlone", func(t *testing.T) {
 		t.Parallel()
-		dir, own := newRepo(t)
+		dir, own := gitrepo.NewRigEmptyRepo(t)
 		writeFile(t, dir, "a.txt", "a\n")
 		commitAll(t, dir, "a")
 		writeFile(t, dir, "a.txt", "changed\n")
@@ -384,7 +384,7 @@ func TestHeadBranchThroughGit(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	clone, _ := publishedClone(t)
+	clone, _ := gitrepo.NewPublishedClone(t)
 	repo := gitrepo.New(clone)
 
 	tests := []struct {

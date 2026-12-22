@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/landingcore"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
@@ -41,7 +42,7 @@ func (fz *Finalize) leadQueued(ctx context.Context, parent parentMerger, notice 
 		if err != nil {
 			return true, halt(ctx, finalizeName, ownerHoldsReadReason(err))
 		}
-		if held {
+		if landingcore.NextLeadStep(landingcore.LeadFacts{Last: landingcore.LeadReadHeld, Held: held}) == landingcore.LeadLandHeld {
 			return true, fz.landHeld(ctx, notice)
 		}
 		needsSession, err := fz.mergeNeedsSession()
@@ -56,11 +57,11 @@ func (fz *Finalize) leadQueued(ctx context.Context, parent parentMerger, notice 
 			return true, fail(ctx, finalizeName, err)
 		}
 		fz.join.watch = memberSlugs(members)
-		if len(members) < 2 {
+		if landingcore.NextLeadStep(landingcore.LeadFacts{Last: landingcore.LeadTakeBatch, Members: len(members)}) == landingcore.LeadAlone {
 			return false, nil
 		}
 		settled, end := fz.leadBatch(ctx, parent, members, notice)
-		if fz.join.joined {
+		if landingcore.NextLeadStep(landingcore.LeadFacts{Last: landingcore.LeadBatch, Joined: fz.join.joined}) == landingcore.LeadReadHeld {
 			continue
 		}
 		fz.join.watch = nil
@@ -92,7 +93,8 @@ func memberSlugs(members []batchMember) []string {
 func (fz *Finalize) gateWatched(ctx context.Context, gate func(context.Context) error) bool {
 	members := fz.join.watch
 	fz.join.watch, fz.join.joined = nil, false
-	if members == nil || fz.deps.Queue == nil {
+	facts := landingcore.GateWatchFacts{QueueWired: fz.deps.Queue != nil, Members: len(members)}
+	if !landingcore.GateWatch(facts).Marks {
 		_ = gate(ctx)
 		return false
 	}
@@ -104,8 +106,10 @@ func (fz *Finalize) gateWatched(ctx context.Context, gate func(context.Context) 
 		logger.Warn("landingshed: could not resolve the parent lock owner, so the gate's mark names no process", "producer", finalizeName, "cause", err)
 	}
 	window := fz.deps.Config.BatchRestart()
-	watches := window > 0 && fz.deps.Gather.Sleep != nil && len(members) < fz.deps.Config.BatchSize()
-	if watches && len(members) == 1 {
+	facts.Window, facts.SleepWired, facts.BatchSize = window, fz.deps.Gather.Sleep != nil, fz.deps.Config.BatchSize()
+	answer := landingcore.GateWatch(facts)
+	watches := answer.Watches
+	if answer.FollowsHead {
 		watches = fz.followTaskHead()
 	}
 	if watches {
@@ -131,7 +135,8 @@ func (fz *Finalize) gateWatched(ctx context.Context, gate func(context.Context) 
 	gateErr := gate(gateCtx)
 	stop()
 	slug := <-joiner
-	if slug == "" || gateErr == nil || ctx.Err() != nil {
+	facts.Joiner, facts.GateFailed, facts.ContextDone = slug != "", gateErr != nil, ctx.Err() != nil
+	if !landingcore.GateWatch(facts).Stops {
 		return false
 	}
 	fz.join.seen = append(fz.join.seen, slug)
@@ -158,10 +163,11 @@ func (fz *Finalize) followTaskHead() bool {
 	if err != nil {
 		return skip("read the queue entry", err)
 	}
-	if !found {
+	answer := landingcore.GateWatch(landingcore.GateWatchFacts{EntryFound: found, HeadIsEntry: entry.TaskHead == head})
+	if !answer.Follows {
 		return false
 	}
-	if entry.TaskHead == head {
+	if !answer.MovesEntry {
 		return true
 	}
 	entry.TaskHead = head

@@ -8,9 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sync/atomic"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -55,7 +55,7 @@ func InstallTentHost(routes TentHost) (restore func()) {
 // It answers nil with no error outside a tent, and inside one whose worktree variable is unset.
 func tentOwnPair() (*lymcwd.Location, error) {
 	worktree := os.Getenv(tenting.WorktreeEnv)
-	if !tenting.Inside() || worktree == "" {
+	if !fabriccore.HostRoutes(fabriccore.HostRouteFacts{InTent: tenting.Inside(), WorktreeSet: worktree != ""}) {
 		return nil, nil
 	}
 	own, err := lymcwd.ResolveWorktree(worktree)
@@ -83,7 +83,9 @@ func ownRecordsRoute(weftPath string) (own *lymcwd.Location, routes *TentHost, e
 	if err != nil || own == nil {
 		return nil, nil, err
 	}
-	if filepath.Clean(RecordsWorktree(own)) != filepath.Clean(weftPath) {
+	// A resolved own pair means a tented process that is told its worktree.
+	facts := fabriccore.HostRouteFacts{InTent: true, WorktreeSet: true, Path: weftPath, OwnDir: RecordsWorktree(own)}
+	if !fabriccore.HostRoutes(facts) {
 		return nil, nil, nil
 	}
 	routes, err = installedRoutes()
@@ -134,7 +136,8 @@ func tentBoardRoute(boltPath string) (*tentBoard, error) {
 	if err != nil || own == nil {
 		return nil, err
 	}
-	if filepath.Clean(fabriclayout.BoltDir(own.HubPath)) != filepath.Clean(boltPath) {
+	facts := fabriccore.HostRouteFacts{InTent: true, WorktreeSet: true, Path: boltPath, OwnDir: fabriclayout.BoltDir(own.HubPath)}
+	if !fabriccore.HostRoutes(facts) {
 		return nil, nil
 	}
 	routes, err := installedRoutes()

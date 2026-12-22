@@ -1,5 +1,6 @@
 // anchor_integration_test.go drives `lym fabric anchor` through clihelp.ExecuteIn over hubforge hubs.
 // It covers the print and the move of a pair and the refusal of a verb from the moved pair's records sibling.
+// It covers the refusals of a move and the landings a standing queue mark owes.
 // It covers a child forked before its parent's move, the wait of a prime's move for hub view actions,
 // and the integration of a prime's move on a second clone.
 // A prime-move hub's prime warp tracks sub/ and is pushed before any second clone is made.
@@ -12,73 +13,31 @@ package fabriccli_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
-	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/landingqueue"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
+	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// newAnchorCLIHub builds a "." hub whose prime warp tracks sub/.
-// It pushes the prime's warp and records branches to the hub's remotes.
-func newAnchorCLIHub(t *testing.T) *hubforge.Hub {
-	t.Helper()
-
-	traceSinkMu.RLock()
-	t.Cleanup(traceSinkMu.RUnlock)
-	return trackSubOnPrime(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
-}
-
-// newAnchorPairHub copies the "." hub that holds the pair hubforge.TemplatePairSlug.
-// It makes sub/ a tracked directory of that pair's warp, left unpushed.
-func newAnchorPairHub(t *testing.T) *hubforge.Hub {
-	t.Helper()
-
-	traceSinkMu.RLock()
-	t.Cleanup(traceSinkMu.RUnlock)
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
-	// Registered after the copy, so the sink is reset before the hub's directories are removed.
-	t.Cleanup(func() { logger.SetDurableSinkDir("") })
-	gitkit.CommitFile(t, h.PairCodeWorktree(hubforge.TemplatePairSlug), "sub/.keep", "", "track sub")
-	return h
-}
-
-// newAnchorCLIBeamHub builds the same hub as newAnchorCLIHub, with the local beam of beamHub made before sub/ is tracked.
-func newAnchorCLIBeamHub(t *testing.T) *hubforge.Hub {
-	t.Helper()
-
-	traceSinkMu.RLock()
-	t.Cleanup(traceSinkMu.RUnlock)
-	return trackSubOnPrime(t, hubforge.CopyRegistered(t, &beamHub))
-}
-
-// trackSubOnPrime makes sub/ a tracked directory of h's prime warp and pushes the prime's warp and records branches.
-// It returns h.
-func trackSubOnPrime(t *testing.T, h *hubforge.Hub) *hubforge.Hub {
-	t.Helper()
-
-	// The verb points the process-wide trace sink into the hub it moves,
-	// so the sink is reset before the hub's directories are removed:
-	// a parallel test's record would otherwise recreate a logs directory inside them while they go.
-	t.Cleanup(func() { logger.SetDurableSinkDir("") })
-	gitkit.CommitFile(t, h.PrimeWorktree(), "sub/.keep", "", "track sub")
-	if _, err := fabricengine.CoalescePushBothAt(h.PrimeWorktree(), h.PrimeRecords(), fabricengine.SyncOptions{}); err != nil {
-		t.Fatalf("push the prime: %v", err)
-	}
-	return h
-}
 
 // requireAnchorOK runs the verb from cwd, requires exit 0 and returns the decoded envelope.
 func requireAnchorOK(t *testing.T, cwd string, args ...string) envelope.Envelope {
@@ -191,6 +150,128 @@ func TestCommand_Anchor(t *testing.T) {
 			t.Fatalf("Execute(pairs) from the moved pair's records sibling = 0; want a refusal\noutput: %s", output)
 		}
 		envelope.RequireErr(t, output, "records sibling of a pair")
+
+		code, output = runFabric(t, h.PrimeWorktree(), "anchor", "nobody", "--set", "sub")
+		if code == 0 {
+			t.Fatalf("Execute(anchor nobody) = 0; want a refusal\noutput: %s", output)
+		}
+		envelope.RequireErr(t, output, "lym fabric pairs")
+	})
+
+	// Each refusal's cause is undone before the next, and the moves at the end show none of them lingers.
+	t.Run("A move is refused while its cause stands and writes the landings a standing queue mark owes", func(t *testing.T) {
+		t.Parallel()
+		const slug = hubforge.TemplatePairSlug
+		h := newAnchorPairHub(t)
+		pair, records := h.PairCodeWorktree(slug), h.PairRecordsSibling(slug)
+		location, err := lymcwd.NamedWorktree(h.Path, slug)
+		if err != nil {
+			t.Fatalf("NamedWorktree(%s): %v", slug, err)
+		}
+		requireRefused := func(cause string) {
+			t.Helper()
+			if code, output := runFabric(t, h.PrimeWorktree(), "anchor", slug, "--set", "sub"); code == 0 {
+				t.Fatalf("anchor --set sub with %s = 0; want a refusal\noutput: %s", cause, output)
+			}
+			if at, err := lymcwd.NamedWorktree(h.Path, slug); err != nil || at.AnchorRel != "." {
+				t.Fatalf("anchor after the refusal for %s = (%v, %v); want . kept", cause, at, err)
+			}
+		}
+		writeFile := func(path, content string) {
+			t.Helper()
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatalf("mkdir for %s: %v", path, err)
+			}
+			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+				t.Fatalf("write %s: %v", path, err)
+			}
+		}
+		remove := func(path string) {
+			t.Helper()
+			if err := os.Remove(path); err != nil {
+				t.Fatalf("remove %s: %v", path, err)
+			}
+		}
+
+		boardFile := filepath.Join(h.BoardDir(), boardengine.BoardFileRel())
+		boardkit.WriteBoard(t, h.BoardDir(), `{"slug":"`+slug+`","title":"Owned","kind":"project","beam":true,"owner_machine":"another-machine"}`)
+		requireRefused("a foreign owner")
+		remove(boardFile)
+
+		lockPath := shedrun.DriverLock(location, shedrun.SelfRunID)
+		if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
+			t.Fatalf("mkdir the driver lock's directory: %v", err)
+		}
+		held, err := lock.AcquireWriteLock(lockPath)
+		if err != nil {
+			t.Fatalf("hold the driver lock: %v", err)
+		}
+		requireRefused("a held driver lock")
+		if err := held.Release(); err != nil {
+			t.Fatalf("release the driver lock: %v", err)
+		}
+
+		for cause, status := range map[string]string{
+			"an unfinished run of its own":     shedrun.StatusFile(location, shedrun.SelfRunID),
+			"an unfinished run from the prime": shedrun.StatusFile(h.Location, slug),
+		} {
+			writeFile(status, `{"state":"running"}`)
+			requireRefused(cause)
+			remove(status)
+		}
+
+		boltDir := fabriclayout.BoltDir(h.Path)
+		branch := gitkit.CurrentBranch(t, pair)
+		queue := &landingqueue.Store{Dir: landingqueue.Dir(boltDir), Branch: branch}
+		ledger := filepath.Dir(pushledger.EntryPath(h.Path, pushledger.LandingKey))
+		mark := landingqueue.MoveMark{Base: gitkit.RevParse(t, pair, "HEAD")}
+		for _, member := range []string{"one", "two"} {
+			commit := gitkit.CommitFile(t, pair, member+".txt", member, "land "+member)
+			mark.Members = append(mark.Members, landingqueue.MarkMember{Slug: member, Commit: commit, Records: gitkit.RevParse(t, records, "HEAD")})
+		}
+		requireLandings := func(shape string) {
+			t.Helper()
+			if _, marked, err := queue.ReadMark(); err != nil || marked {
+				t.Errorf("%s: the move mark = %v, %v; want it removed", shape, marked, err)
+			}
+			// The pair is the parent of these landings, so its own ledger entry holds them.
+			entry, _, err := pushledger.Read(h.Path, pushledger.RecordsKey(records))
+			if err != nil {
+				t.Fatalf("%s: read the push ledger: %v", shape, err)
+			}
+			var runs []string
+			for _, landing := range entry.Landings {
+				runs = append(runs, landing.Run)
+			}
+			if !slices.Equal(runs, []string{"one", "two"}) {
+				t.Errorf("%s: landed runs = %v; want one and two", shape, runs)
+			}
+		}
+
+		if err := queue.WriteMark(mark); err != nil {
+			t.Fatalf("WriteMark: %v", err)
+		}
+		if err := os.MkdirAll(ledger, 0o755); err != nil {
+			t.Fatalf("create the push ledger: %v", err)
+		}
+		permkit.Chmod(t, ledger, 0o500)
+		requireRefused("an unwritable ledger")
+		if _, marked, err := queue.ReadMark(); err != nil || !marked {
+			t.Fatalf("UnwritableLedgerKeepsTheMark: the move mark = %v, %v; want it kept", marked, err)
+		}
+		permkit.Chmod(t, ledger, 0o755)
+
+		requireAnchorOK(t, h.PrimeWorktree(), slug, "--set", "sub")
+		requireLandings("OneLandingPerOwedCommit")
+
+		for member := range mark.Members {
+			mark.Members[member].Commit = strings.Repeat("1", 40)
+		}
+		if err := queue.WriteMark(mark); err != nil {
+			t.Fatalf("WriteMark: %v", err)
+		}
+		requireAnchorOK(t, h.PrimeWorktree(), slug, "--set", ".")
+		requireLandings("CommitsTheRepositoryLacks")
 	})
 
 	t.Run("A child forked before its parent's move keeps its anchor, and merging it into the parent leaves the parent's", func(t *testing.T) {

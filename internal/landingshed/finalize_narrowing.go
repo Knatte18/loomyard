@@ -5,6 +5,7 @@ package landingshed
 
 import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/landingcore"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -19,7 +20,10 @@ import (
 // The fixer and the fix review verify with the key's call as it is.
 func (fz *Finalize) narrowedGate() verifyGate {
 	gate := fz.gate
-	if fz.mergeInBase != "" && gate.keyRunsWhole(finalizeName) && fz.changeTrustsNarrowing() {
+	// Each read is asked about before the next is made.
+	if landingcore.NarrowingTrusted(landingcore.NarrowingFacts{NoMergeBase: fz.mergeInBase == ""}) &&
+		landingcore.NarrowingTrusted(landingcore.NarrowingFacts{KeyNotWhole: !gate.keyRunsWhole(finalizeName)}) &&
+		fz.changeTrustsNarrowing() {
 		gate.tier0Base = fz.mergeInBase
 		logger.Info("landingshed: the gate's call names the task's merge base with the parent before the merge-in for tier0 to diff from; a call with explicit targets keeps them", "producer", finalizeName, "base", fz.mergeInBase)
 	}
@@ -34,30 +38,35 @@ func (fz *Finalize) narrowedGate() verifyGate {
 // A high-risk change is one the config does not trust so.
 // A failed read is logged, and the gate then runs its call as it is.
 func (fz *Finalize) changeTrustsNarrowing() bool {
-	switch {
-	case fz.deps.PullRequest.BeamRecord != nil:
+	facts := landingcore.NarrowingFacts{Beam: fz.deps.PullRequest.BeamRecord != nil}
+	if !landingcore.NarrowingTrusted(facts) {
 		logger.Info("landingshed: a beam's landing on its parent runs the gate's call as it is", "producer", finalizeName)
 		return false
-	case fz.mergeInBase == "" || fz.deps.ChangedPaths == nil || fz.deps.TaskHead == nil || fz.deps.GateNarrowingTrusted == nil:
+	}
+	facts.NoMergeBase = fz.mergeInBase == ""
+	facts.Unwired = fz.deps.ChangedPaths == nil || fz.deps.TaskHead == nil || fz.deps.GateNarrowingTrusted == nil
+	if !landingcore.NarrowingTrusted(facts) {
 		return false
 	}
+	failedRead := landingcore.NarrowingFacts{ReadFailed: true}
 	head, err := fz.deps.TaskHead()
 	if err != nil {
 		logger.Warn("landingshed: could not read the task head, so the gate runs its call as it is", "producer", finalizeName, "cause", err)
-		return false
+		return landingcore.NarrowingTrusted(failedRead)
 	}
 	paths, err := fz.deps.ChangedPaths(fz.mergeInBase, head)
 	if err != nil {
 		logger.Warn("landingshed: could not read the landed change's files, so the gate runs its call as it is", "producer", finalizeName, "base", fz.mergeInBase, "cause", err)
-		return false
+		return landingcore.NarrowingTrusted(failedRead)
 	}
 	trusted, err := fz.deps.GateNarrowingTrusted(paths)
 	if err != nil {
 		logger.Warn("landingshed: could not read whether the gate config trusts a narrowed gate, so the gate runs its call as it is", "producer", finalizeName, "cause", err)
-		return false
+		return landingcore.NarrowingTrusted(failedRead)
 	}
-	if !trusted {
+	facts.Untrusted = !trusted
+	if facts.Untrusted {
 		logger.Info("landingshed: the landed change touches a file a narrowed gate may miss or a path "+gateslot.RiskHighPathsKeyName()+" names, so the gate runs its call as it is", "producer", finalizeName, "base", fz.mergeInBase)
 	}
-	return trusted
+	return landingcore.NarrowingTrusted(facts)
 }

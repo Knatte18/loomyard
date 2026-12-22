@@ -5,6 +5,7 @@ package pairteardown
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -67,8 +68,11 @@ func (t *Teardown) removalOf(req Request) (Request, error) {
 	if err != nil || !review {
 		return req, err
 	}
-	req.Local, req.Remote = true, false
-	if req.Landed || req.Force {
+	steps := removeSteps(removeFacts{stage: removeStageRequest, review: true, landed: req.Landed, force: req.Force})
+	if slices.Contains(steps, removeLocally) {
+		req.Local, req.Remote = true, false
+	}
+	if slices.Contains(steps, removeOverUncommitted) {
 		req.Force, req.Snapshot = true, true
 	}
 	return req, nil

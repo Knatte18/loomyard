@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -63,12 +64,7 @@ func ReadConfigChanges(l *lymcwd.Location, taskBranch, parentBranch string, conf
 		return fail("diff against the parent tip", err)
 	}
 
-	var files []string
-	for _, name := range sinceFork {
-		if slices.Contains(fromParent, name) {
-			files = append(files, name)
-		}
-	}
+	files := fabriccore.ChangedConfigFiles(configRels, sinceFork, fromParent)
 
 	contents := make(map[string]fabriclayout.ConfigFileContents, len(files))
 	for _, name := range files {
