@@ -1,6 +1,6 @@
 # Board entry types — what each type of entry becomes
 
-> **Status: Contract — pinned.** This doc is the one statement of what a board entry of each type becomes as a task, with which recipe and profile, and of how notes bundle into tasks.
+> **Status: Contract — pinned.** This doc is the one statement of what a board entry of each type becomes as a task, with which recipe and profile, of how notes bundle into tasks, and of when one task waits on another over the paths both change.
 > `lym board entry-types` prints it. Every session that makes, promotes, bundles or changes a task follows it; every other text points here and restates none of it.
 
 ## By type
@@ -14,9 +14,13 @@
   or whose design needs a Discussion with the operator; otherwise a `darn` task.
   Making a task of a `feature` note is the `feature-note` row's, which `lym beam autonomy` prints.
 - `research`: a `darn` task with profile `research`, or profile `driver` for a trial against a real hub.
-- `sketch`: only its raddle task, made by promoting the Sketch with `lym board promote`.
+- `sketch`: only its raddle task, made by promoting the Sketch with `lym board promote`,
+  which splits the Sketch's decision record into tasks or a project.
 - `user`: never a task.
 - Any other type the hub adds: a `darn` task, unless the type's description, which `lym board labels` prints, says otherwise.
+
+A `motif` task runs Discussion alone:
+it stores the approved decision record on its entry, lands no code and makes the entry a Sketch.
 
 Never set recipe `arras`: arras runs only on a part a raddle run files from a motif's stored record.
 Never set recipe `tapestry`.
@@ -44,3 +48,13 @@ Hand-write `run_settings` review bounds only when no profile fits.
 
 Fewer, larger tasks: one task for notes whose fixes touch the same packages.
 Notes about different packages stay apart, whatever theme they share.
+
+## Paths and waits
+
+- Give a task `touches` when you make or release it:
+  the repository-relative directories or files its change is expected to touch, read from its body and the code.
+- Two tasks overlap when a path of one is equal to or under a path of the other.
+  A task whose run has started is judged by the paths its branch changed and its plan targets, over its `touches`.
+- When two overlapping tasks wait on the same entry, chain one after the other through `depends_on`.
+  Whenever you set a `depends_on`, check every other task waiting on the same entry for overlap, not only running ones.
+  Where a role's own instructions say which waits to set or leave out, they decide.

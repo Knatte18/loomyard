@@ -640,7 +640,8 @@ User-facing modules each get one `lym <module>` namespace:
   The priority orders the entry first or last within its section.
   A task may name a run profile in its `profile` field,
   and `lym board profiles` prints the hub's profiles with their settings and each recipe's default profile.
-  `lym board entry-types` prints the rule set for what each entry type becomes, with which recipe and profile.
+  `lym board entry-types` prints the rule set for what each entry type becomes, with which recipe and profile,
+  and for when one task waits on another over the paths both change.
   The board refuses a `bug` or `enhancement` task on recipe `motif` with no `motif_reason`.
   Agents use the board through the `ly:board` skill.
   A session keeping it for the operator follows the `board-policy` skill:

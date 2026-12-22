@@ -1,7 +1,7 @@
 # Triage — how the notes of a triage line become tasks
 
 > **Status: Contract — pinned.** This doc is the one triage instruction, for every reader that settles a `[dobby triage]` line or sweep line: the triage agent and the orch alike.
-> `lym beam triage-rules` prints it. What each entry type becomes, with which recipe and profile, and how notes bundle, is the rule set `lym board entry-types` prints; this doc restates none of it.
+> `lym beam triage-rules` prints it. What each entry type becomes, with which recipe and profile, how notes bundle, and when two tasks overlap, is the rule set `lym board entry-types` prints; this doc restates none of it.
 
 ## The line
 
@@ -35,9 +35,7 @@ Never take a note the line does not list.
   a group of one note keeps its note, and a bundle keeps one note and folds the others into it.
 - Name no status in the write that makes a task, so the board drafts it.
 - Give the task the recipe and profile `lym board entry-types` gives its notes' types.
-- Give the task `touches` in the same write:
-  the repository-relative directories or files its change is expected to touch.
-  Read them from its notes' bodies and the code.
+- Give the task its `touches` in the same write, read from its notes' bodies and the code.
 - Keep the task in its note's project, for a bundle the kept note's or a merged note's project,
   or in the project `board.bundled_fixes_project` names for bundled fixes, which `lym config board --print` shows.
 - Give every write a `"why"` naming the task's notes and the rule that made it.
@@ -60,8 +58,7 @@ each task comes back to the orch as the autonomy module's draft offer, whose rul
   every wait its notes' items name,
   less a task it bundles itself, with each entry its body says must land first,
   and each still open task released since the line was sent, from another line or a draft offer, that overlaps it.
-  Two tasks overlap when a path in one's `touches` is equal to or under a path in the other's.
-  Where either records no `touches`, a wait rests on a shared module label alone.
+  Where either of the two records no `touches`, a wait rests on a shared module label alone.
   Set the missing `touches` of your own task.
   Where the other task records none, keep the wait, since a write to a task outside your listing is refused
   (`triageOutsideRefusal`, reached from `judgeTriageChange` in `internal/boardengine/triageguard.go`).
@@ -115,7 +112,7 @@ Its prompt lists its notes and the board writes open to it, and the board refuse
 - A `[dobby triage-agent]` line asks nothing: it reports the tasks the agent made and, where it held the release write,
   the tasks it released, their `depends_on` set.
   Every other draft task the agent made comes back to you as the draft offer, and so does each of yours left a draft.
-- For a task of the triage agent, count every still open released task that overlaps it by the rule above,
+- For a task of the triage agent, count every still open released task that overlaps it by the rule of `lym board entry-types`,
   whenever it was released, since the line's waits were read when the agent started.
 - `digest.md` in the Bolt root, or `lym report digest --important`, lists the calls the triage agent took.
   Override one you disagree with: clear a `triage_skip` with an empty reason, or change, hold or fold back a task it made.

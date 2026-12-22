@@ -1,8 +1,7 @@
 A draft offer: one line per draft that stands under no park and could be released,
 a draft task or a project with its draft member tasks.
 Each line names what each task depends on, and the tasks that overlap it and run or stand released.
-Two tasks overlap when a path of one is equal to or under a path of the other:
-a task's `touches`, or a started run's own changed paths and plan targets.
+`lym board entry-types` says when two tasks overlap.
 Where either records no paths, the line names the other task on a shared module label alone.
 Take each draft the offer lists on its own by the rules below.
 A draft stands as a draft for a reason, so release it only when your reading finds no operator hold.

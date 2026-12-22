@@ -41,6 +41,9 @@
 // `list` names the machine that owns the hub's prime as `prime_owner`.
 // `list` carries each released task's place in its parent's release queue as `queue`, and `queue` moves a task in it.
 // The release queue is the order its parent starts tasks in.
+// Without `--label` or `--project`, `list --text` shows the root project, the prime, as a P0 row with slug root.
+// The row stands before the first project, note or done entry, and last under `--sort`.
+// The JSON `tasks` array holds no root row.
 // `get` on a project carries its `members`, open apart from done, read from each entry's `project` field.
 // `list --project <slug>` keeps only that project's members, `root` naming the entries under no project,
 // and those whose project names no project on the board.

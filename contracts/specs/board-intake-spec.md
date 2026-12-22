@@ -2,7 +2,7 @@
 
 > **Status: Contract — pinned.** This doc is the one statement of which issues intake takes in, who runs it, and how an issue from an account the hub does not trust is vetted.
 > `lym board intake rules` prints it. The orch, the intake agent and every session with the `ly:board` skill follow it;
-> the skill keeps the verbs' payloads, and every other text points here and restates none of it.
+> each verb's `--help` keeps its payload, and every other text points here and restates none of it.
 
 ## For every reader
 

@@ -1,13 +1,16 @@
 # Board policy — notes
 
-> **Status: Contract — pinned.** This doc is the one statement of how a session keeping the board for the operator files, writes and curates a note.
+> **Status: Contract — pinned.** This doc is the one statement of how a session keeping the board for the operator files, writes and curates a note, and of what the labels, waits and body of any entry hold.
 > `lym board policy notes` prints it. Every other text points here and restates none of it.
 
 - File a proposal as a note at once.
 - One finding per note, as what was seen plus the idea.
   A finding that repeats an existing note, or corrects its subject, goes into that note;
   any other is its own note, even when its work overlaps another entry.
-- A note waiting for another entry, such as a running task, names it in `depends_on`.
+- Beside its type label, an entry carries the label of each module its work touches;
+  one that spans the whole tool takes the modules its work would change first.
+- An entry waiting for another, a note as well as a task, names it in `depends_on` and never in its brief or body,
+  since a wait written as prose goes stale once the other entry lands.
   An entry of a hub `lym creel hubs` lists is named `<hub shortname>:<slug>`, such as `ten:standing-approval`.
   A wait on something that is no board entry, such as a release tag, names the entry that makes it.
 - A note of type `user` is a task for the operator: a step only they can take and can take now,
@@ -23,6 +26,7 @@
   A rebuilt stand-in stays, marked as rebuilt with its source, until its kind's contract test records it again.
 - A body holds only the current design, and must work without the hub's config.
   When something newer replaces part of it, rewrite the body in one write, dropping what was replaced.
+  It renders as markdown, where a single newline is a soft break, so lay it out with headings and lists.
 - Set a priority only when the operator names one.
 - Where the `note-to-task` or `note-remove-merge` row of `lym beam autonomy` reads `operator`,
   keep triage drafts off the board: show a curation proposal in chat, its draft in `.scratch/`,

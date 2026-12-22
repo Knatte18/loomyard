@@ -16,8 +16,9 @@ Any other session follows the rules at every level.
 Each step's rules stand in one text that other sessions and agents read too.
 Print it with its command before you take the step, and follow it:
 
-- Filing, writing or curating a note: `lym board policy notes`.
-- Making, promoting, bundling or releasing a task: `lym board policy tasks`, and `lym board entry-types` for its recipe and profile.
+- Filing, writing or curating a note, or writing the labels, waits or body of any entry: `lym board policy notes`.
+- Making, promoting, bundling or releasing a task: `lym board policy tasks`,
+  and `lym board entry-types` for its recipe, its profile and the tasks it waits on over shared paths.
 - Filing a bench, spike, trial or measurement: `lym board policy benches`.
 - Acting on the operator's word, or writing down a decision made in chat: `lym board policy operator-word`.
 - Taking in the hub repository's issues: `lym board intake rules`.

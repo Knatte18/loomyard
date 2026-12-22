@@ -1,7 +1,8 @@
 # Board policy — tasks
 
 > **Status: Contract — pinned.** This doc is the one statement of when a session keeping the board for the operator makes, promotes, bundles or releases a task.
-> `lym board policy tasks` prints it. What each entry type becomes as a task, with which recipe and profile, is `lym board entry-types`'s.
+> `lym board policy tasks` prints it. What each entry type becomes as a task, with which recipe and profile, and which tasks wait on each other over shared paths, is `lym board entry-types`'s.
+> What a task's labels, waits and body hold is `lym board policy notes`'s.
 > Every other text points here and restates none of it.
 
 - Where the `note-to-task` row of `lym beam autonomy` reads `module`, bundle, promote or skip a note of a step that row covers

@@ -86,7 +86,7 @@ var TwillLensReportSpec []byte
 var RaddleProposalSpec []byte
 
 // BoardEntryTypesSpec is the shipped-default rule set for what each board entry type becomes as a task.
-// It names the recipe and profile of each type and the bundling rule,
+// It names the recipe and profile of each type, the bundling rule and the rules on paths and waits,
 // and every session that makes, promotes, bundles or changes a task reads it through `lym board entry-types`.
 //
 //go:embed board-entry-types-spec.md
@@ -98,7 +98,7 @@ const BoardEntryTypesSpecName = "board-entry-types-spec"
 // The board policy's topics: the rules a session keeping the board for the operator follows, one spec per step.
 // The board-policy skill names each topic's verb, and any other reader prints a topic through `lym board policy <topic>`.
 var (
-	// BoardPolicyNotesSpec is how a note is filed, written and curated.
+	// BoardPolicyNotesSpec is how a note is filed, written and curated, and what any entry's labels, waits and body hold.
 	//
 	//go:embed board-policy-notes-spec.md
 	BoardPolicyNotesSpec []byte

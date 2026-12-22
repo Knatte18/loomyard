@@ -27,7 +27,7 @@ type boardPolicyTopic struct {
 
 // boardPolicyTopics lists the board policy's topics, in the order the group's help lists them.
 var boardPolicyTopics = []boardPolicyTopic{
-	{"notes", "filing, writing and curating a note", specs.BoardPolicyNotesSpecName},
+	{"notes", "filing, writing and curating a note, and what any entry's labels, waits and body hold", specs.BoardPolicyNotesSpecName},
 	{"tasks", "making, promoting, bundling and releasing a task", specs.BoardPolicyTasksSpecName},
 	{"benches", "the entry of a bench, spike, trial or measurement", specs.BoardPolicyBenchesSpecName},
 	{"operator-word", "what counts as the operator's go-ahead, and where a decision made in chat is written", specs.BoardPolicyOperatorWordSpecName},

@@ -291,7 +291,7 @@ new slug in place of the old one. No entry's revised date changes.
 Refused, with nothing written, for an absent entry, an entry held by a run, and a target that is
 empty, too long or already an entry's slug.
 Body and brief text is never rewritten: "mentions" lists the entries whose body or brief still name
-the old slug as a whole word, the renamed entry included, and is [] when none does.
+the old slug as a whole word, the renamed entry included, to fix by hand, and is [] when none does.
 A discussed entry's decision record file moves with it. When that step fails after the write, the entry
 is renamed and the verb reports the error beside "task" and "mentions": "rename moved the entry but not its decision record" names the
 record file left at the old slug's name, which the entry's next Discussion approval stores again under the
@@ -347,7 +347,7 @@ Example:
 		Short:       "remove the done tasks, clearing finished work off the board",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Without --apply, prune is a read-only dry run: it prints the slugs it would remove and changes nothing.
-With --apply it removes every task whose status is done, strips the removed slugs from the remaining tasks' depends_on, and prints the removed slugs.
+With --apply it removes every task whose status is done, which a task's landing sets, strips the removed slugs from the remaining tasks' depends_on, and prints the removed slugs.
 It also removes the raddle store of every Sketch whose own entry and filed entries are all off the board, and prints those Sketches as "raddle_stores".
 Takes no payload. The output carries "applied": true or false.
 
@@ -467,7 +467,7 @@ Example:
 		Short:       "move a released task to another place in the queue its worktree starts tasks in",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Move a released task, a task with no status, to another place in its parent's release queue.
-A parent's dobby starts its released tasks in queue order: its front task first, then the oldest release first.
+A parent's dobby starts its released tasks in queue order: its front task first, then the oldest release first. A fast-lane project with no run going has its ready tasks start ahead of the rest, after an open front task and never past the cap on runs.
 "lym board list" shows each released task's place as "queue", counted within its parent_beam.
 A task a dependency, an owner or a hold keeps waiting keeps its place, and starts ahead of later releases once nothing holds it.
 "before" or "after" names the task to stand next to, by slug, handle or id, from the same queue; "to" is "first" or "last".
@@ -654,7 +654,7 @@ Optional fields:
   "status"     string — lifecycle status
   "kind"       string — "task", "note" or "project", default "note"
   "labels"     array  — replaces the list; a task needs a type label, a note exactly one
-  "recipe"    string — "darn", "tapestry", "hardener" or "motif", or ` + boardKeyName("default_recipe") + `
+  "recipe"    string — "darn", "tapestry", "hardener" or "motif"; default ` + boardKeyName("default_recipe") + `
   "priority"   string — a note's "high", "normal" or "low"; "normal" clears it
   "short_name" string — display label; default the slug
   "issues"     array  — hub issue numbers
@@ -1005,10 +1005,8 @@ then the compact one-line-per-task listing (handle, kind, priority, age, time si
 "project <slug>" for an entry under a project, the account, "after <names>" of unmet dependencies (ten:T3 is another hub's),
 "q<n>" for a released task's place in its release queue, [status]) instead of JSON; errors stay JSON.
 A released task's "queue" is its 1-based place in its parent's release queue; "lym board queue" moves it.
-An entry's "pending" lists its dependencies not yet met, a note's included.
-An entry's "project" is the slug of its project, absent when it has none.
-Without --label or --project, the --text listing shows the root project, the prime, as a P0 row with slug root
-before the first project, note or done entry, and last under --sort; the JSON "tasks" array holds no root row.
+An entry's "pending" lists its dependencies not yet met, a note's included, and its "project" is the slug of its project, absent when it has none.
+Its "parked" is the reason of the park it stands under, its own or its project's, and "parked_by" the entry carrying that park; a --text row ends with either.
 An entry's "parent_beam" is the slug of the beam above it, "root" when the prime is its parent.
 --project <slug> keeps only that project's members, open and done, and refuses a slug that names no project;
 --project root keeps the entries under no project or a project not on the board.
@@ -1060,7 +1058,7 @@ Examples:
 			return 0
 		}),
 	}
-	listCmd.Flags().BoolVar(&listText, "text", false, "print the compact one-line-per-task listing instead of JSON")
+	listCmd.Flags().BoolVar(&listText, "text", false, "print the compact one-line-per-task listing instead of JSON; its P0 row, shown without --label or --project, is the root project, the prime, and is absent from the JSON")
 	listCmd.Flags().StringVar(&listSort, "sort", "", "order by date instead of README order: age (oldest first) or revised (longest unrevised first)")
 	listCmd.Flags().StringArrayVar(&listLabels, "label", nil, "keep only entries carrying this label; repeatable, all must match")
 	listCmd.Flags().StringVar(&listProject, "project", "", "keep only the members of this project, or with root the entries under no project or a project not on the board")
@@ -1098,7 +1096,7 @@ Fields:
     "handle" string      — task handle, such as T4 (one of slug, id or handle)
     "status" string|null — new status; null releases a draft task
 
-A task the merge creates is "draft", and a "set_status" of null releases it.
+A task the merge creates is "draft", and a "set_status" of null releases it. The upserted entry takes over the removed entries' issues, after its own, whether or not the payload names "issues".
 
 Flag:
   --body-file <path>  read the upsert's "body" from the file, or from stdin when the path is "-"; every other field still comes from the payload.
@@ -1211,7 +1209,7 @@ Example:
 		Short:       "replace a task's or note's depends_on list",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Replace the full depends_on list for a task or a note wholesale.
-A note's depends_on names what it waits for on the board; promote keeps it.
+A note's depends_on names what it waits for on the board; promote keeps it. An entry that waits on a note waits until the note becomes a task and lands, or is removed; a note of type user also meets the wait once its status is done.
 An absent "depends_on" is an error; an explicit [] clears the list.
 The "notice" names siblings sharing a new depends_on and paths, or labels where touches are missing.
 

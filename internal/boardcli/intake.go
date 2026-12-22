@@ -124,13 +124,13 @@ A new note carries the issue's configured labels and needs exactly one type labe
 issue to the entry's body and issues list. Either way the issue's comments, oldest first and without
 lym's own import pointers, are carried in the body. An issue an entry already records is a no-op that prints the
 recording entries and touches nothing on GitHub. A success prints slug, issue, labels and dropped.
-The board is written before GitHub; when the comment or close then fails, the error carries the
-printout and the "close" payload to run.
+The board is written before GitHub; when the comment or close then fails, or the call runs inside a tent,
+the error carries the printout and the "close" payload to run.
 An issue whose body is blank adds "empty_body": true, and one that names files under ` + lymdirs.DotLymDirName + `/ adds
 "local_paths"; the entry body carries an import note for each.
 An issue or comment by an account neither the hub's own nor in ` + boardKeyName(boardengine.IntakeTrustedLoginsKey) + ` is refused until the
-operator vets it: then "vetted_comments", the number of comments the operator read, imports it. Only the operator
-passes it, or an orch on the operator's word. Another number of comments on the issue refuses the import.
+operator vets it: then "vetted_comments", the number of comments the operator read, imports it. Only the operator,
+or an orch on their word, passes it. Another number of comments on the issue refuses the import.
 From the intake agent's strand only an issue of the strand's listing is imported, into a note.
 
 Examples:

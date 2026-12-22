@@ -27,6 +27,8 @@ func pickListCommands(config *boardengine.Config, profiles func() (runprofile.Pr
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Print the type labels and the other labels configured in board.yaml, each list in file order
 with its descriptions. An empty list prints as []. Takes no payload.
+Every board also has the types user, for a step only the operator can take, and sketch, which only lym writes.
+Add a label with "lym config board --set labels.<name>=<description>", or edit both maps with "lym config board".
 
 Output:
   {"ok":true,"types":[{"label":"bug","description":"..."}],"labels":[{"label":"quarry","description":"..."}]}
@@ -72,9 +74,10 @@ Example:
 	}
 
 	entryTypesCmd := specverb.Command("entry-types",
-		"print the rule set for what each entry type becomes as a task, with which recipe and profile",
+		"print the rule set for each entry type's task, recipe and profile, and for paths and waits",
 		`Print the hub's copy of the rule set for what a board entry of each type becomes as a task:
-its recipe and profile, the profiles to choose from, and how notes bundle into tasks.
+its recipe and profile, the profiles to choose from, how notes bundle into tasks,
+and when one task waits on another over the paths both change.
 Every session that makes, promotes, bundles or changes a task follows it.
 The rule set is the spec `+specs.BoardEntryTypesSpecName+`, read at call time from the hub's specs directory.
 It prints as markdown, not JSON; an error prints as JSON. Takes no payload.
