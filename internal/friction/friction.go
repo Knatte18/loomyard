@@ -26,14 +26,12 @@ const notePathToken = "{{.note_path}}"
 // Role identifies which agent-facing friction directive variant Directive should render.
 type Role int
 
-// The four directive variants Directive knows how to render, one per agent shape.
+// The directive variants Directive knows how to render, one per agent shape.
 const (
 	// RoleImplementer selects the directive for any agent that edits code.
 	RoleImplementer Role = iota + 1
 	// RoleReviewFix selects the directive for the Burler fix half's fixer, the round's only note writer.
 	RoleReviewFix
-	// RoleOrchestrator selects the directive for webster's Master session, which forks rather than edits.
-	RoleOrchestrator
 	// RoleInterview selects the directive for the Discussion-Write interview agent.
 	// That agent neither edits code nor reviews it.
 	RoleInterview
@@ -42,10 +40,9 @@ const (
 // The stencil names Directive reads for each Role.
 // Each is its own constant, so each name is written exactly once.
 const (
-	implementerDirectiveStencil  = "friction-directive-implementer"
-	reviewFixDirectiveStencil    = "friction-directive-review-fix"
-	orchestratorDirectiveStencil = "friction-directive-orchestrator"
-	interviewDirectiveStencil    = "friction-directive-interview"
+	implementerDirectiveStencil = "friction-directive-implementer"
+	reviewFixDirectiveStencil   = "friction-directive-review-fix"
+	interviewDirectiveStencil   = "friction-directive-interview"
 )
 
 // MarkerName is the stencil marker name that composers pass to stencil.FillOptional's optional-names slice.
@@ -75,8 +72,6 @@ func Directive(notePath, stencilsDir string, role Role) (string, error) {
 		name = implementerDirectiveStencil
 	case RoleReviewFix:
 		name = reviewFixDirectiveStencil
-	case RoleOrchestrator:
-		name = orchestratorDirectiveStencil
 	case RoleInterview:
 		name = interviewDirectiveStencil
 	default:

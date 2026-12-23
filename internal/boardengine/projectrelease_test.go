@@ -109,7 +109,7 @@ func TestSetStatusReleasingProject_Refusals(t *testing.T) {
 		},
 		{
 			name:    "RunStatusProjectNamesEveryMember",
-			project: `{"id":0,"slug":"p","title":"P","kind":"project","labels":["bug"],"beam":true,"status":"running · Webster"}`,
+			project: `{"id":0,"slug":"p","title":"P","kind":"project","labels":["bug"],"beam":true,"status":"running · Weave"}`,
 			members: []string{"d1", "d2"},
 			wantHas: []string{`"p"`, `lym board set-status '{"slug":"d1","status":null}'; lym board set-status '{"slug":"d2","status":null}'`},
 		},

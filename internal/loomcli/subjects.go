@@ -203,9 +203,9 @@ func committedCodeDiff(location *lymcwd.Location) func() (string, error) {
 // They are each of the run's own state directories under the worktree, as `/`-ended entries, then harnessOwnFiles.
 // A standalone run keeps those directories inside the worktree, which is where they would show as untracked.
 func patchSkipEntries(location *lymcwd.Location, runID string) []string {
-	geometry := hubgeom.WebsterGeometry(location)
+	geometry := hubgeom.WeaverGeometry(location)
 	var skip []string
-	for _, dir := range []string{geometry.WebsterDir, geometry.PlanDir, geometry.ScratchDir, shedrun.ScratchDir(location, runID)} {
+	for _, dir := range []string{geometry.RunDir, geometry.PlanDir, geometry.ScratchDir, shedrun.ScratchDir(location, runID)} {
 		rel, err := filepath.Rel(location.WorktreePath(), dir)
 		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			continue

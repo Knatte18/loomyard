@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -17,6 +18,8 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shedbuild"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrecipe"
@@ -24,7 +27,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/envkit"
 	"github.com/Knatte18/loomyard/internal/testkit/shedcheckkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // TestNew_StatusPathCoherence protects the split: ShedPaths holds duplicates of Env.StatusPath and Env.StatusLockPath.
@@ -621,6 +623,8 @@ func renameSettingRefs(value any) any {
 // Motif enters Discussion-Write and Discussion-Bouncer exits to Arras.
 // Arras enters Preflight, whose Done enters Record-Seed, then Ahead-Check and Ahead-Await ahead of Drift-Baseline.
 // Plan-Bouncer's Done enters Dependency-Await ahead of Drift-Await.
+// Two rows' configs also differ from the recording: Weave's holds no implementer_setting,
+// and the fasit instructions of Plan-Burler-Review name the edits Weaver accepts.
 // The top-level keys match the pre-block recipe's but for the entry, and arras's but for the entry equal tapestry's.
 func assertTapestryBlocksMatchPreBlockRows(t *testing.T) {
 	t.Helper()
@@ -662,6 +666,13 @@ func assertTapestryBlocksMatchPreBlockRows(t *testing.T) {
 			want = append(want, row)
 		default:
 			row.BlockPath = loomshed.NameArras
+			if row.Name == loomshed.NameWeave {
+				delete(row.Config, "implementer_setting")
+			}
+			if row.Name == loomshed.NamePlanBurlerReview {
+				fasit := row.Config["profile"].(map[string]any)["fasit"].(map[string]any)
+				fasit["instructions"] = strings.ReplaceAll(fasit["instructions"].(string), "Webster's auto-rebaseline accepts", "Weaver accepts")
+			}
 			if row.Name == loomshed.NamePlanBouncer {
 				row.OnDone = loomshed.NameDependencyAwait
 			}
@@ -867,7 +878,7 @@ type shippedRule struct {
 
 // TestShippedRecipeRules asserts that no embedded recipe has a row that breaks a consistency rule.
 //
-//testtiming:keep pins what the recipe files set, such as no forking gated row and the Webster round's one drift gate
+//testtiming:keep pins what the recipe files set, such as no forking gated row and the Weave round's one drift gate
 func TestShippedRecipeRules(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -884,7 +895,7 @@ func TestShippedRecipeRules(t *testing.T) {
 	for _, rule := range []shippedRule{
 		{"no structural finding", structuralFindings},
 		{"Finalize and PR-Review declare no reroute", landingReroutes},
-		{"Webster reroutes to the plan review", websterRerouteBreaks},
+		{"Weave reroutes to the plan review", weaveRerouteBreaks},
 		{"cluster excludes agree with the partner's fan", func(_ *testing.T, _ string, parsed shedbuild.Recipe) []string {
 			return clusterExcludesMismatches(parsed)
 		}},
@@ -892,7 +903,7 @@ func TestShippedRecipeRules(t *testing.T) {
 		{"code rounds carry the language skills", languageSkillBreaks},
 		{"the rows that ask the parent set the decision switches", decisionSwitchBreaks},
 		{"no gated row authorizes fork subagents", gatedForkBreaks},
-		{"the Webster round carries no gate key", websterGateBreaks},
+		{"the Weave round carries no gate key", weaveGateBreaks},
 		{"Bouncer rows carry over their own segment", carryOverBreaks},
 		{"review rows take their perch's name as role prefix", rolePrefixBreaks},
 	} {
@@ -975,9 +986,10 @@ func landingReroutes(_ *testing.T, _ string, parsed shedbuild.Recipe) []string {
 	return broken
 }
 
-// websterRerouteBreaks returns the rows that break the path a Webster plan conflict travels.
+// weaveRerouteBreaks returns the rows that break the path a Weaver plan conflict travels.
 // The Weave row reroutes to the plan review, whose fasit instructions name the conflict record.
-func websterRerouteBreaks(_ *testing.T, _ string, parsed shedbuild.Recipe) []string {
+func weaveRerouteBreaks(_ *testing.T, _ string, parsed shedbuild.Recipe) []string {
+	record := path.Join(lymdirs.DotLymDirName, lymdirs.ImplementerDirName, runplan.ConflictRecordName)
 	var broken []string
 	for _, row := range parsed.Producers {
 		switch row.Name {
@@ -989,8 +1001,8 @@ func websterRerouteBreaks(_ *testing.T, _ string, parsed shedbuild.Recipe) []str
 			profile, _ := row.Config["profile"].(map[string]any)
 			fasit, _ := profile["fasit"].(map[string]any)
 			instructions, _ := fasit["instructions"].(string)
-			if !strings.Contains(instructions, websterengine.ConflictRecordRel()) {
-				broken = append(broken, fmt.Sprintf("row %q fasit instructions do not name %q", row.Name, websterengine.ConflictRecordRel()))
+			if !strings.Contains(instructions, record) {
+				broken = append(broken, fmt.Sprintf("row %q fasit instructions do not name %q", row.Name, record))
 			}
 		}
 	}
@@ -1158,9 +1170,9 @@ func gatedForkBreaks(_ *testing.T, recipe string, parsed shedbuild.Recipe) []str
 	return broken
 }
 
-// websterGateBreaks returns the Implementer rows whose gates are other than the drift entry.
-// The guards element is left out: the row takes it out before it builds the implementer, so it never runs at a turn end.
-func websterGateBreaks(_ *testing.T, recipe string, parsed shedbuild.Recipe) []string {
+// weaveGateBreaks returns the Implementer rows whose gates are other than the drift entry.
+// The guards element is left out: the row takes it out before it builds Weaver, so it never runs at a turn end.
+func weaveGateBreaks(_ *testing.T, recipe string, parsed shedbuild.Recipe) []string {
 	var broken []string
 	implementers := 0
 	for _, row := range parsed.Producers {

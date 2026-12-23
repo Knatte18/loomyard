@@ -108,7 +108,7 @@ func newMembershipBoard(t *testing.T) *boardengine.Board {
 		`{"id":0,"slug":"p1","title":"P1","kind":"project","labels":["bug"]}`,
 		`{"id":1,"slug":"p2","title":"P2","kind":"project","labels":["bug"],"project":"p1"}`,
 		`{"id":2,"slug":"pd","title":"Pd","kind":"project","labels":["bug"],"status":"done"}`,
-		`{"id":3,"slug":"ph","title":"Ph","kind":"project","labels":["bug"],"beam":true,"status":"running · Webster"}`,
+		`{"id":3,"slug":"ph","title":"Ph","kind":"project","labels":["bug"],"beam":true,"status":"running · Weave"}`,
 		`{"id":4,"slug":"a","title":"A","kind":"task","labels":["bug"]}`,
 		`{"id":5,"slug":"b","title":"B","kind":"task","labels":["bug"]}`,
 		`{"id":6,"slug":"m","title":"M","kind":"task","labels":["bug"],"project":"p1"}`,

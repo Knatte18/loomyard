@@ -24,7 +24,7 @@ func gateCapableEntries() map[string]Constructor {
 		"PartsPlanWrite":  partsPlanWriteEntry,
 		"Describe":        describeEntry,
 		"DarnWrite":       darnWriteEntry,
-		"Webster":         websterEntry,
+		"Weaver":          weaverEntry,
 	}
 }
 

@@ -43,9 +43,6 @@ A bespoke, single-consumer `Engine` is as valid a registry entry as a widely sha
   This is what lets one `Engine` (e.g. `MultiLLMProducer`) serve many rows:
   the row-to-row difference lives entirely in `Config`.
   No row field picks a row's engine from a setting.
-  The `Implementer` engine does it inside the registry:
-  it builds the row with the implementer its `implementer_setting` key's `module.key` setting names from a closed table.
-  Every choice builds the same row with the same edges.
 - **`OnDone` / `OnStuck`** — the routing fields of `ProducerDef`, carried over with the same semantics.
 - **`OnReroute`** — the one row a Stuck verdict that asks for a reroute goes to; empty means the row cannot reroute.
   Its target may sit in another segment,

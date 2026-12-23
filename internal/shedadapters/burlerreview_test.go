@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/burlerengine"
-	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
@@ -55,8 +54,6 @@ type halfProducerSpec struct {
 	diff func() (string, error)
 	// rubric is the deps' rubric reader; nil keeps the profile's rubric.
 	rubric func(review shuttleengine.ModelChoice) (string, error)
-	// haltConflictDir is the deps' conflict directory holding the plan executor's halt reason; empty reads none.
-	haltConflictDir string
 	// gotoVerb and resumeVerb are the deps' told goto and resume commands; empty names the loom verbs.
 	gotoVerb, resumeVerb string
 }
@@ -69,7 +66,7 @@ func newHalfSpec() halfProducerSpec {
 // newReviewProducer builds a BurlerReviewProducer over runDir, failing the test on constructor error.
 func newReviewProducer(t *testing.T, runDir string, runner *shedfake.BurlerHalfRunner, spec halfProducerSpec) *BurlerReviewProducer {
 	t.Helper()
-	p, err := NewBurlerReviewProducer("burler-review", BurlerHalfDeps{Runner: runner, Models: spec.models, Fans: spec.fans, RequiresFans: spec.requiresFans, GateFindingsPath: spec.gateFindingsPath, NotifyParent: spec.notifyParent, DecisionsEscalated: spec.decisionsEscalated, Assist: spec.assist, Parent: spec.parent, Snapshot: spec.snapshot, DecisionRecordPath: spec.decisionRecordPath, Diff: spec.diff, Rubric: spec.rubric, HaltConflictDir: spec.haltConflictDir}, spec.profile, spec.opts, runDir, spec.now)
+	p, err := NewBurlerReviewProducer("burler-review", BurlerHalfDeps{Runner: runner, Models: spec.models, Fans: spec.fans, RequiresFans: spec.requiresFans, GateFindingsPath: spec.gateFindingsPath, NotifyParent: spec.notifyParent, DecisionsEscalated: spec.decisionsEscalated, Assist: spec.assist, Parent: spec.parent, Snapshot: spec.snapshot, DecisionRecordPath: spec.decisionRecordPath, Diff: spec.diff, Rubric: spec.rubric}, spec.profile, spec.opts, runDir, spec.now)
 	if err != nil {
 		t.Fatalf("NewBurlerReviewProducer() error = %v; want nil", err)
 	}
@@ -102,7 +99,7 @@ func TestBurlerReviewProducer_Call_RoundScan(t *testing.T) {
 	}{
 		{name: "an absent run directory starts at round 1", wantRound: 1},
 		{
-			name: "the successor of a converged round, as a Webster reroute after an approved episode, is reviewed",
+			name: "the successor of a converged round, as a reroute after an approved episode, is reviewed",
 			setup: func(t *testing.T, runDir string) {
 				writeRoundPair(t, runDir, 2)
 				if err := os.WriteFile(verdictPath(runDir, 2), []byte(bouncerVerdictContent("CONVERGED")), 0o644); err != nil {
@@ -231,7 +228,6 @@ func TestBurlerReviewProducer_Call_RoundScan(t *testing.T) {
 // the template priors followed by the earlier complete rounds in order.
 // It also proves the cluster exclusions of an eligible focus file;
 // the round token, the picked models and the opts template.
-// It proves the plan executor's halt reason reaches the spawned reviewer.
 // A row with fan lists records the round's names before the spawn.
 func TestBurlerReviewProducer_Call_ProfileAndOpts(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -244,12 +240,7 @@ func TestBurlerReviewProducer_Call_ProfileAndOpts(t *testing.T) {
 	}
 	focus := writeFocusFile(t, runDir, 3, focusFile{Round: 3, ExcludeLenses: []string{"a"}, Focus: []string{"look at the seam"}})
 
-	const haltReason = "card 14 misses the retry"
 	spec := newHalfSpec()
-	spec.haltConflictDir = t.TempDir()
-	if err := runplan.WriteHaltReason(spec.haltConflictDir, haltReason); err != nil {
-		t.Fatalf("WriteHaltReason() error = %v; want nil", err)
-	}
 	spec.profile.ClusterFan = "fanX"
 	spec.profile.PriorReviews = []string{"template-review.md"}
 	spec.opts = burlerengine.RunOpts{Timeout: 7 * time.Minute}
@@ -281,9 +272,6 @@ func TestBurlerReviewProducer_Call_ProfileAndOpts(t *testing.T) {
 	}
 	if len(spec.profile.PriorReviews) != 1 {
 		t.Errorf("the stored template's PriorReviews = %v; want it untouched", spec.profile.PriorReviews)
-	}
-	if got.HaltReason != haltReason {
-		t.Errorf("spawned reviewer's HaltReason = %q; want %q", got.HaltReason, haltReason)
 	}
 
 	picks := []struct {
@@ -807,12 +795,6 @@ func TestBurlerReviewProducer_Call_ProbeAndResume(t *testing.T) {
 	}
 
 	// The round recorded fan-a when its reviewer was spawned; the list now says fan-b.
-	// The plan executor's halt reason reaches the probed and the resumed reviewer under either.
-	const haltReason = "card 14 misses the retry"
-	conflictDir := t.TempDir()
-	if err := runplan.WriteHaltReason(conflictDir, haltReason); err != nil {
-		t.Fatalf("WriteHaltReason() error = %v; want nil", err)
-	}
 	fansRows := []struct {
 		name        string
 		resume      burlerengine.ReviewResult
@@ -829,7 +811,6 @@ func TestBurlerReviewProducer_Call_ProbeAndResume(t *testing.T) {
 			runDir := t.TempDir()
 			spec := newHalfSpec()
 			spec.fans = &RoundFans{Review: []string{"fan-b"}}
-			spec.haltConflictDir = conflictDir
 			if err := recordRoundFans(runDir, 1, spec.now, "fan-a", ""); err != nil {
 				t.Fatalf("recordRoundFans() = %v; want nil", err)
 			}
@@ -851,9 +832,6 @@ func TestBurlerReviewProducer_Call_ProbeAndResume(t *testing.T) {
 			}
 			if got := runner.GotResumeReviewProfiles[0].ClusterFan; got != "fan-a" {
 				t.Errorf("resume ran under fan %q; want the recorded fan-a", got)
-			}
-			if probed, resumed := runner.GotProbeReviewProfiles[0].HaltReason, runner.GotResumeReviewProfiles[0].HaltReason; probed != haltReason || resumed != haltReason {
-				t.Errorf("probed and resumed reviewers' HaltReason = %q and %q; want %q for both", probed, resumed, haltReason)
 			}
 			if tt.wantSpawns > 0 {
 				if got := runner.GotReviewProfiles[0].ClusterFan; got != tt.wantFan {

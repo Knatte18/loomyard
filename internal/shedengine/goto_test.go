@@ -426,8 +426,8 @@ func TestGoto_AwaitingRefusesFinalizeAndAdmitsEarlierRow(t *testing.T) {
 
 	err := assertGotoRefused(t, shed, "Finalize")
 	msg := err.Error()
-	if !strings.Contains(msg, "way forward: re-run goto with --to naming one of: Webster, Webster-Bouncer, Webster-Burler, Describe, Publish") {
-		t.Errorf("error %q does not list Webster through Publish in list order", msg)
+	if !strings.Contains(msg, "way forward: re-run goto with --to naming one of: Weaver, Code-Bouncer, Code-Burler, Describe, Publish") {
+		t.Errorf("error %q does not list Weaver through Publish in list order", msg)
 	}
 	list := msg[strings.LastIndex(msg, "one of: "):]
 	for _, bad := range []string{"PR-Gate", "Finalize"} {
@@ -456,7 +456,7 @@ func TestGoto_AwaitingRefusesFinalizeAndAdmitsEarlierRow(t *testing.T) {
 func TestGoto_RunningRunRefusedUntilPaused(t *testing.T) {
 	tiergate.Require(t, 0)
 	shed := tailShed(t, "Describe", StateRunning, nil)
-	err := assertGotoRefused(t, shed, "Webster")
+	err := assertGotoRefused(t, shed, "Weaver")
 	for _, want := range []string{"lym shed pause --after Describe", "lym shed step"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q does not name %q", err, want)
@@ -475,8 +475,8 @@ func TestGoto_RunningRunRefusedUntilPaused(t *testing.T) {
 	if got := readStatus(t, shed.StatusPath, shed.StatusLockPath); got.State != StatePaused {
 		t.Fatalf("State after the step = %q; want paused", got.State)
 	}
-	if _, err := Goto(gotoRequest(shed, "Webster")); err != nil {
-		t.Errorf("Goto --to Webster once paused = %v; want nil", err)
+	if _, err := Goto(gotoRequest(shed, "Weaver")); err != nil {
+		t.Errorf("Goto --to Weaver once paused = %v; want nil", err)
 	}
 
 	admitTests := []struct {
@@ -495,7 +495,7 @@ func TestGoto_RunningRunRefusedUntilPaused(t *testing.T) {
 			shed := tailShed(t, "Describe", StateRunning, nil)
 			before := readStatus(t, shed.StatusPath, shed.StatusLockPath)
 			admitted, released := 0, 0
-			req := gotoRequest(shed, "Webster")
+			req := gotoRequest(shed, "Weaver")
 			req.AdmitRunning = func() (bool, func(), error) {
 				return tt.admit, func() { released++ }, tt.admitErr
 			}
@@ -504,8 +504,8 @@ func TestGoto_RunningRunRefusedUntilPaused(t *testing.T) {
 				if released != 0 {
 					t.Error("release ran before Admitted; want what the admission holds kept until the move is done")
 				}
-				if target != "Webster" {
-					t.Errorf("Admitted target = %q; want Webster", target)
+				if target != "Weaver" {
+					t.Errorf("Admitted target = %q; want Weaver", target)
 				}
 				return nil
 			}
@@ -534,8 +534,8 @@ func TestGoto_RunningRunRefusedUntilPaused(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Goto(...) = _, %v; want nil error", err)
 			}
-			if got.CurrentProducer != "Webster" || after.CurrentProducer != "Webster" || after.State != StatePaused {
-				t.Errorf("CurrentProducer, persisted State = %q, %q; want Webster, paused", got.CurrentProducer, after.State)
+			if got.CurrentProducer != "Weaver" || after.CurrentProducer != "Weaver" || after.State != StatePaused {
+				t.Errorf("CurrentProducer, persisted State = %q, %q; want Weaver, paused", got.CurrentProducer, after.State)
 			}
 		})
 	}

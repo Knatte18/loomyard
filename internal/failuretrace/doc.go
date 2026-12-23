@@ -25,9 +25,9 @@
 //   - A rejected location is untraced.
 //   - A not_found location no card matches is untraced, and so is a found location no card's targets hold.
 //
-// Each matched card carries its implementer batch and that batch's commit range.
+// Each matched card carries its batch and that batch's commit range.
 // The later range runs from the last card commit of the highest-numbered matched batch to the head.
-// A card the implementer holds no record of reads as batch 0 with an empty range.
+// A card the run state holds no record of reads as batch 0 with an empty range.
 //
 // The trace often names no card:
 // a failure in code no card touched, or in a location the log does not print, lands in untraced,

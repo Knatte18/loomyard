@@ -94,7 +94,8 @@ type Index interface {
 	// Validate resolves the whole plan's refs against the tree at worktreeRoot, as ValidateFormat with a nil done does, and also reports a plan not yet approved.
 	Validate(plan *planparser.Plan, worktreeRoot string) ([]Finding, error)
 	// ValidateFormat resolves the plan's refs against the tree at worktreeRoot, as a freshly written plan is checked.
-	// done names the cards whose batch webster already recorded done: their work is in the tree, so they are history, and the tree-dependent checks skip them.
+	// done names the cards whose batch the run already recorded done.
+	// Their work is in the tree, so the tree-dependent checks skip them.
 	// A nil done checks the whole plan.
 	ValidateFormat(plan *planparser.Plan, worktreeRoot string, done []planparser.Card) ([]Finding, error)
 	// ValidateRework resolves the plan's refs for a rework round that told the given number of completed cards.

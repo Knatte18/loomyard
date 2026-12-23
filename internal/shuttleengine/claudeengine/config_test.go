@@ -44,7 +44,7 @@ func TestLoadConfig(t *testing.T) {
 		Binary:              "",
 		DenyAskUserQuestion: true,
 		PromptCacheTTL:      "5m",
-		PromptCacheTTLRoles: map[string]string{"driver": "5m", "webster": "1h", "orch": "1h"},
+		PromptCacheTTLRoles: map[string]string{"driver": "5m", "orch": "1h"},
 		KeepWarmCap:         "250s",
 		KeepWarmCapRoles:    map[string]string{},
 		AccountLetters:      []string{},

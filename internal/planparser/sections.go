@@ -53,7 +53,7 @@ func joinSectionBody(section []string) string {
 // so the first failing command fails the whole check.
 const verifyCommandJoiner = " && "
 
-// joinVerifyCommands chains section's command lines into the single command line webster runs.
+// joinVerifyCommands chains section's command lines into the single command line the plan's verify runs.
 // Each line is trimmed and joined with verifyCommandJoiner.
 // It returns "" when section is nil or holds only blank, fence, and comment lines.
 // Two kinds of line are skipped, judged on the trimmed line:

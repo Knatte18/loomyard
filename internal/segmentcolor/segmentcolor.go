@@ -14,7 +14,7 @@ const (
 	Coordinator Segment = "coordinator"
 	Discussion  Segment = "discussion"
 	Plan        Segment = "plan"
-	Webster     Segment = "webster"
+	Weaver      Segment = "weaver"
 	Review      Segment = "review"
 	Describe    Segment = "describe"
 	Landing     Segment = "landing"
@@ -24,7 +24,7 @@ const (
 
 // Segments returns every segment in declaration order.
 func Segments() []Segment {
-	return []Segment{Coordinator, Discussion, Plan, Webster, Review, Describe, Landing, Darn, Merge}
+	return []Segment{Coordinator, Discussion, Plan, Weaver, Review, Describe, Landing, Darn, Merge}
 }
 
 // Color is one entry of lym's palette.

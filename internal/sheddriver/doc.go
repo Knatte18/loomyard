@@ -52,7 +52,7 @@
 //     hand over to a fresh driver of the on-disk build, once per build;
 //   - a refused board claim, when `Deps.BoardSync` is wired:
 //     sync the board and re-step within the table's bound, and hand back past it;
-//   - an agent that never became ready, a lost strand, a failed fixer spawn or a timed-out session:
+//   - an agent that never became ready, a lost strand or a timed-out session:
 //     start the row's producer afresh within the table's bound, and hand back past it;
 //   - a Stuck after the row's gate attempts ran out on an entry only the run's parent settles:
 //     hand back, so the run stays blocked at the halt the parent's settling verb is admitted at;

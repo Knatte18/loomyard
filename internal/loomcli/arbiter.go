@@ -16,7 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -164,10 +163,6 @@ func (c *loomCLI) arbiterDepsFor() (shedarbiter.Deps, error) {
 	location := c.location
 	runID := shedrun.ResolveRunID(location, c.runID)
 	record := runRecordOf(location, c.recipe)
-	implementer, _, fallbackReason := weaverengine.ActiveOrSetting(anchorImplementerSeam(location))
-	if fallbackReason != "" {
-		logger.Warn("loomcli: arbiter: active implementer unreadable, naming the setting's implementer", "reason", fallbackReason)
-	}
 	planApproved := planApprovedReader(location.AnchorPath())
 	reviewsDir := loomengine.LoomReviewsDir(location)
 	bouncerRunDir := func(producer string) (string, bool, error) {
@@ -206,7 +201,7 @@ func (c *loomCLI) arbiterDepsFor() (shedarbiter.Deps, error) {
 		},
 		RecordRulings: arbiterRulingRecorder(location, record),
 		Prompt: shedarbiter.PromptInput{
-			Recipe:             arbiterRecipeDescription(c.recipe, weaverengine.ArbiterNote(implementer, location.AnchorPath())),
+			Recipe:             arbiterRecipeDescription(c.recipe, weaverengine.ArbiterNote(location.AnchorPath())),
 			ParentName:         c.parentName,
 			Slug:               seedSlug(location.WorktreeName),
 			Worktree:           location.WorktreePath(),

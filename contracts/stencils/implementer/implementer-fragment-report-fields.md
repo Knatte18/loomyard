@@ -1,6 +1,6 @@
 <!-- This is the report fields every implementer's batch report holds, and what each means.
-     The Webster implementer body and the Weaver batch prompt each include it where they name their report, with no pipeline,
-     and follow it with the fields only their own implementer reads.
+     The Weaver batch prompt includes it where it names its report, with no pipeline,
+     and follows it with the fields only Weaver reads.
      It declares no marker and no engine block. -->
 
 ```yaml

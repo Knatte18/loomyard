@@ -79,7 +79,8 @@ func ConfigSpec() configengine.Spec {
 			"segment_colors":   configengine.CategoryNone,
 			"buttons":          configengine.CategoryExecutable,
 		},
-		OpenMaps: ConfigOpenMaps(),
+		OpenMaps:  ConfigOpenMaps(),
+		MovedKeys: map[string]string{"segment_colors.webster": "segment_colors.weaver"},
 		RetiredKeys: map[string]configengine.Category{
 			"collapsed_rows": configengine.CategoryNone,
 			"min_full_rows":  configengine.CategoryNone,

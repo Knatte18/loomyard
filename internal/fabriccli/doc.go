@@ -177,7 +177,7 @@
 // `merge-in`, `merge-stage`, `merge --continue` and `merge --abort`.
 // `merge <branch>` stays refused.
 // A sampler session may run the same four in its own worktree.
-// The in-flight warning on `merge-in` names the active implementer's run.
+// The in-flight warning on `merge-in` names the Weaver run.
 // An already-up-to-date `merge-in` and a hard failure carry no `warnings` key.
 //
 // # Sandboxed-role guard

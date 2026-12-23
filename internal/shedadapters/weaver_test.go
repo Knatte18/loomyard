@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -32,6 +34,143 @@ func weaverRunner(result weaverengine.RunResult, err error, calls *int) WeaverRu
 	return func(weaverengine.RunDeps) (weaverengine.RunResult, error) {
 		*calls++
 		return result, err
+	}
+}
+
+// seedConflictRecord writes a conflict record naming findings into the conflict directory dir.
+func seedConflictRecord(t *testing.T, dir string, findings ...string) {
+	t.Helper()
+	conflict := &runplan.PlanConflictError{Batch: 1, Cause: runplan.ConflictCausePlanDefect, Findings: findings}
+	if err := runplan.WriteConflictRecord(dir, conflict); err != nil {
+		t.Fatalf("WriteConflictRecord() error = %v", err)
+	}
+}
+
+// writeConflictFile writes content to path, failing the test on error.
+func writeConflictFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+}
+
+// occupyPath makes path a non-empty directory.
+func occupyPath(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(path, "occupant"), 0o755); err != nil {
+		t.Fatalf("occupy %s: %v", path, err)
+	}
+}
+
+func TestWeaverProducerClaimsThePlanConflict(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const stuckReason = "batch 01-a refused"
+	tests := []struct {
+		name string
+		// seed shapes the conflict directory before the run.
+		seed func(t *testing.T, dir string)
+		// cancelled cancels the context while the run is under way.
+		cancelled bool
+		// wantReroute is whether the pointer asks for a reroute.
+		wantReroute bool
+		// wantRepeat marks the reason of a conflict that recurred.
+		wantRepeat bool
+		// wantRouted is the routed file's content afterwards, "" meaning it must be absent.
+		wantRouted string
+	}{
+		{
+			name:        "a new record reroutes and leaves the routed file holding its findings",
+			seed:        func(t *testing.T, dir string) { seedConflictRecord(t, dir, "finding-a", "finding-b") },
+			wantReroute: true,
+			wantRouted:  "- finding-a\n- finding-b\n",
+		},
+		{
+			name: "a record with the routed findings reordered is a repeat",
+			seed: func(t *testing.T, dir string) {
+				seedConflictRecord(t, dir, "finding-b", "finding-a")
+				writeConflictFile(t, runplan.RoutedConflictPath(dir), "- finding-a\n- finding-b\n")
+			},
+			wantRepeat: true,
+			wantRouted: "- finding-a\n- finding-b\n",
+		},
+		{
+			name: "a record differing from the routed findings reroutes and rewrites the routed file",
+			seed: func(t *testing.T, dir string) {
+				seedConflictRecord(t, dir, "finding-c")
+				writeConflictFile(t, runplan.RoutedConflictPath(dir), "- finding-a\n")
+			},
+			wantReroute: true,
+			wantRouted:  "- finding-c\n",
+		},
+		{
+			name: "a record with a heading and no finding line is a plain stuck",
+			seed: func(t *testing.T, dir string) {
+				writeConflictFile(t, runplan.ConflictRecordPath(dir), "# Plan conflict at the start of batch 01\ncause: plan_defect\n\n")
+			},
+		},
+		{
+			name: "a record path that is a directory is a plain stuck",
+			seed: func(t *testing.T, dir string) { occupyPath(t, runplan.ConflictRecordPath(dir)) },
+		},
+		{
+			name: "a new record whose routed path is a non-empty directory is a plain stuck",
+			seed: func(t *testing.T, dir string) {
+				seedConflictRecord(t, dir, "finding-a")
+				occupyPath(t, runplan.RoutedConflictPath(dir))
+			},
+		},
+		{
+			name:      "a run cancelled under way claims nothing",
+			seed:      func(t *testing.T, dir string) { seedConflictRecord(t, dir, "finding-a") },
+			cancelled: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			deps := weaverDeps(t)
+			dir := runplan.ConflictDir(deps.Geom.AnchorRoot)
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatalf("mkdir conflict dir: %v", err)
+			}
+			tt.seed(t, dir)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			p := NewWeaverProducer("loom", func(weaverengine.RunDeps) (weaverengine.RunResult, error) {
+				if tt.cancelled {
+					cancel()
+				}
+				return weaverengine.RunResult{Outcome: "stuck", StuckReason: stuckReason}, nil
+			}, deps)
+
+			outcome, ptr, err := p.Call(ctx)
+
+			if tt.cancelled {
+				if !errors.Is(err, context.Canceled) || outcome != "" || !reflect.DeepEqual(ptr, shedengine.OutputPointer{}) {
+					t.Errorf("Call() = %q, %+v, %v; want only the context error", outcome, ptr, err)
+				}
+			} else {
+				if err != nil || outcome != shedengine.Stuck || ptr.Path != "" || ptr.Reroute != tt.wantReroute {
+					t.Errorf("Call() = %q, %+v, %v; want Stuck with an empty Path and Reroute %v", outcome, ptr, err, tt.wantReroute)
+				}
+				if !strings.Contains(ptr.Reason, stuckReason) || strings.Contains(ptr.Reason, "recurred") != tt.wantRepeat {
+					t.Errorf("Call() Reason = %q; want it to carry %q and report a recurrence: %v", ptr.Reason, stuckReason, tt.wantRepeat)
+				}
+				if want := tt.wantReroute || tt.wantRepeat; strings.HasSuffix(ptr.Reason, planConflictWayForward) != want {
+					t.Errorf("Call() Reason = %q; want it to end in the way forward: %v", ptr.Reason, want)
+				}
+			}
+			routedPath := runplan.RoutedConflictPath(dir)
+			if tt.wantRouted != "" {
+				if got, err := os.ReadFile(routedPath); err != nil || string(got) != tt.wantRouted {
+					t.Errorf("routed file = %q, %v; want %q", got, err, tt.wantRouted)
+				}
+			} else if info, err := os.Stat(routedPath); err == nil && !info.IsDir() {
+				t.Errorf("routed file %s exists; want it absent", routedPath)
+			}
+		})
 	}
 }
 

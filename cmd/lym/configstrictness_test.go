@@ -47,7 +47,6 @@ var configStrictnessDegradingSet = map[string]bool{
 	"internal/shuttleengine/claudeengine": true,
 	"internal/shuttleengine/codexengine":  true,
 	"internal/reedengine":                 true,
-	"internal/websterengine":              true,
 	"internal/weaverengine":               true,
 	"internal/batcher":                    true,
 	"internal/orchengine":                 true,

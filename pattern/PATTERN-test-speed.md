@@ -51,16 +51,15 @@ The hub declares its tiers in `gate.yaml`, numbered `tier0` through `tier5`, and
 
 A gate key in `gate.yaml` names a site's tiers and its scope.
 A Go site runs `lym gate test --wait --gate <key>`,
-and an agent's card, batch and `webster-fix` calls carry no `--wait`.
+and an agent's card and batch calls carry no `--wait`.
 No site spells a tier list, a scope or a test command.
 `internal/gateslot`'s doc holds the tier plan, which recipe row reads which key.
 
 | Key | Site | Template scope |
 |---|---|---|
-| `card` | each Webster or Weaver card, through `--card`, then the comment lint, the headroom lint and any lint the hub adds, such as the tier lint | `card` |
-| `batch` | each Webster or Weaver batch, each tier run failing on a tmux server socket its end-of-package check finds | `card` |
-| `webster-fix` | Webster-Burler-Fix's verify fixers, after the headroom and comment lints | `diff` |
-| `webster` | Webster's end gate, and Weaver's plan-level verify | `all` |
+| `card` | each Weaver card, through `--card`, then the comment lint, the headroom lint and any lint the hub adds, such as the tier lint | `card` |
+| `batch` | each Weaver batch, each tier run failing on a tmux server socket its end-of-package check finds | `card` |
+| `weave` | Weaver's plan-level verify | `all` |
 | `finalize` | Finalize | `all` |
 | `adopt` | `lym adopt check <subject>`, in-process through `gatecli.RunGate` in the subject's worktree | `all` |
 | `darn-write`, `code-burler-fix` | darn's writer and the Code-Burler-Fix rows | `own` |

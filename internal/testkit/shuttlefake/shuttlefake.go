@@ -47,23 +47,22 @@ type Engine struct {
 	// Events and EventsErr are what ParseEvents answers when ParseEventsFn is nil.
 	Events    []shuttleengine.Event
 	EventsErr error
-	// Audit and AuditErr are what AuditForks and AuditForksIncremental answer when their func is nil.
+	// Audit and AuditErr are what AuditForks answers when AuditForksFn is nil.
 	Audit    shuttleengine.ForkAudit
 	AuditErr error
 
-	PrepareFn               func(runDir string, spec shuttleengine.Spec, cfg shuttleengine.Config) (shuttleengine.Launch, error)
-	ParseEventsFn           func(data []byte) ([]shuttleengine.Event, error)
-	StartupFn               func(capture string) shuttleengine.StartupState
-	InterruptSequenceFn     func() []shuttleengine.PaneInput
-	TrustDismissSequenceFn  func(capture string) []shuttleengine.PaneInput
-	ComposeSendFn           func(text string) []shuttleengine.PaneInput
-	SkillLoadMessageFn      func(skills []string) string
-	ClassifySkillLoadFn     func(turnEnd shuttleengine.Event, skills []string) shuttleengine.SkillLoadReport
-	AuditForksFn            func(sessionID, workdir string) (shuttleengine.ForkAudit, error)
-	AuditForksIncrementalFn func(sessionID, workdir string, seenTranscripts map[string]bool) (shuttleengine.ForkAudit, error)
-	RunningTurnFn           func(capture string) bool
-	RewindPickerFn          func(capture string) bool
-	InterruptSettleFn       func() time.Duration
+	PrepareFn              func(runDir string, spec shuttleengine.Spec, cfg shuttleengine.Config) (shuttleengine.Launch, error)
+	ParseEventsFn          func(data []byte) ([]shuttleengine.Event, error)
+	StartupFn              func(capture string) shuttleengine.StartupState
+	InterruptSequenceFn    func() []shuttleengine.PaneInput
+	TrustDismissSequenceFn func(capture string) []shuttleengine.PaneInput
+	ComposeSendFn          func(text string) []shuttleengine.PaneInput
+	SkillLoadMessageFn     func(skills []string) string
+	ClassifySkillLoadFn    func(turnEnd shuttleengine.Event, skills []string) shuttleengine.SkillLoadReport
+	AuditForksFn           func(sessionID, workdir string) (shuttleengine.ForkAudit, error)
+	RunningTurnFn          func(capture string) bool
+	RewindPickerFn         func(capture string) bool
+	InterruptSettleFn      func() time.Duration
 }
 
 var (
@@ -296,14 +295,6 @@ func (e *Engine) KeepWarmCaps(role string) (time.Duration, time.Duration, error)
 func (e *Engine) AuditForks(sessionID, workdir string) (shuttleengine.ForkAudit, error) {
 	if e.AuditForksFn != nil {
 		return e.AuditForksFn(sessionID, workdir)
-	}
-	return e.Audit, e.AuditErr
-}
-
-// AuditForksIncremental answers AuditForksIncrementalFn, else AuditErr, else Audit.
-func (e *Engine) AuditForksIncremental(sessionID, workdir string, seenTranscripts map[string]bool) (shuttleengine.ForkAudit, error) {
-	if e.AuditForksIncrementalFn != nil {
-		return e.AuditForksIncrementalFn(sessionID, workdir, seenTranscripts)
 	}
 	return e.Audit, e.AuditErr
 }

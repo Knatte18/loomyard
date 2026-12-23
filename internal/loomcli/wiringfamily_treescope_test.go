@@ -16,7 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
 // wiringTreeScope pins the tree-scope answer of the template pair's wiring over its committed diff.
@@ -43,7 +43,7 @@ func wiringTreeScope(t *testing.T, hub *hubforge.Hub, location *lymcwd.Location)
 	landing := landingDeps(
 		location,
 		shedrun.RecipeDarn,
-		websterengine.Geometry{WebsterDir: "/webster", StencilsDir: "/stencils"},
+		weaverengine.Geometry{RunDir: "/weaver", StencilsDir: "/stencils"},
 		"task/"+slug,
 		"main",
 		true,

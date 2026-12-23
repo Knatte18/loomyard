@@ -1,5 +1,5 @@
 // Package shedfake fakes the shed-layer seams and the producer Call helpers.
-// The seams are the shuttle, the burler half runner, the seat runner, the merge shuttle and the webster run seams.
+// The seams are the shuttle, the burler half runner, the seat runner, the merge shuttle and the Weaver run seams.
 //
 // Shuttle satisfies shedadapters.Shuttle.
 // BurlerHalfRunner satisfies shedadapters.BurlerHalfRunner, and SeatRunner satisfies shedadapters.SeatRunner.
@@ -23,11 +23,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/seatengine"
+	"github.com/Knatte18/loomyard/internal/secretpath"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // Shuttle is a fake shuttle seam.
@@ -470,20 +470,16 @@ func (f *MergeShuttle) Run(spec shuttleengine.Spec) (shuttleengine.Result, error
 }
 
 type (
-	masterStarter  struct{ websterengine.MasterStarter }
-	strandStopper  struct{ websterengine.StrandStopper }
-	auditEngines   struct{ websterengine.AuditEngines }
-	refMatcherSeam struct{ websterengine.RefMatcher }
-	indexSeam      struct{ planindex.Index }
-	weaverRunner   struct{ weaverengine.StrandRunner }
-	verifyFixer    struct{ gatefixer.Fixer }
-	reedOps        struct{ shuttleengine.ReedOps }
+	indexSeam    struct{ planindex.Index }
+	weaverRunner struct{ weaverengine.StrandRunner }
+	verifyFixer  struct{ gatefixer.Fixer }
+	reedOps      struct{ shuttleengine.ReedOps }
 )
 
 // WeaverSeams returns a weaverengine.RunDeps of placeholder seams for constructor checks.
 // Runner, Fixer, Reed and Geom.Index are placeholders that embed their interface,
 // so each is non-nil for a constructor check and panics if called.
-// CommitRecords and RecordsHead are no-op closures.
+// CommitRecords and RecordsHead are no-op closures, and SecretPaths answers an empty matcher.
 // Geom.VerifyHold is a verify pause hold over an empty pause record.
 func WeaverSeams() weaverengine.RunDeps {
 	return weaverengine.RunDeps{
@@ -493,25 +489,8 @@ func WeaverSeams() weaverengine.RunDeps {
 		CommitRecords: func(string) error { return nil },
 		RecordsHead:   func() (string, error) { return "records-head", nil },
 		Deliver:       func(string, []string) ([]string, error) { return nil, nil },
+		SecretPaths:   func() (secretpath.Matcher, error) { return secretpath.Matcher{}, nil },
 		Geom: weaverengine.Geometry{
-			Index:      indexSeam{},
-			VerifyHold: verifytree.NewPauseHold(pauserecord.Geometry{}, nil),
-		},
-	}
-}
-
-// WebsterSeams returns a RunDeps of placeholder seams for constructor checks.
-// Starter, Stopper, Engines, RefMatcher and Geom.Index are placeholders.
-// Geom.VerifyHold is a verify pause hold over an empty pause record.
-// Each placeholder embeds its interface, so it is non-nil for a constructor check and panics if called.
-func WebsterSeams() websterengine.RunDeps {
-	return websterengine.RunDeps{
-		Starter:    masterStarter{},
-		Stopper:    strandStopper{},
-		Engines:    auditEngines{},
-		RefMatcher: refMatcherSeam{},
-		ReadOnly:   func(string) bool { return false },
-		Geom: websterengine.Geometry{
 			Index:      indexSeam{},
 			VerifyHold: verifytree.NewPauseHold(pauserecord.Geometry{}, nil),
 		},

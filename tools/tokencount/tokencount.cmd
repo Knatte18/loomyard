@@ -14,7 +14,7 @@ REM reached Finalize (-last, default 6), or every such run active since a date (
 REM tokencount.cmd
 REM tokencount.cmd -last 10
 REM tokencount.cmd -since 2026-10-31
-REM tokencount.cmd -detail bugfix-sessions bugfix-webster
+REM tokencount.cmd -detail bugfix-sessions bugfix-weaver
 pushd "%~dp0..\.."
 go run ./tools/tokencount -out .scratch/token-usage-by-role.md %*
 set EXITCODE=%ERRORLEVEL%

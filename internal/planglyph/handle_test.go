@@ -699,7 +699,7 @@ func TestBindHandles_MatchedHandleRewritesDeclaringAndReferencingCard(t *testing
 	// The declaring card's own bullet collapses to a plain ref rather than keeping the arrow.
 	// Substituting in place would leave "`sub#New` -> `func New() {}`", a bullet with an arrow but no handle declaration.
 	// The card would then parse with a blocking handle-malformed finding and an empty Create target list,
-	// and every later begin-batch would refuse the plan.
+	// and the plan would be refused when any later batch begins.
 	if !strings.Contains(got1, "- `sub#New`\n") {
 		t.Errorf("card 1's declaration bullet did not collapse to a plain ref: %s", got1)
 	}

@@ -426,17 +426,22 @@ func (r *Repo) ChangedFilesSince(sha string) ([]string, error) {
 }
 
 // AddedFilesInCommits returns, sorted and without duplicates, every repo-relative path that a commit in base..head adds.
-// The range is the commits reachable from head and not from base.
+// The range is the commits reachable from head and not from base or any commit in exclude.
 // A commit adds the paths its tree holds over its first parent's, and a root commit adds every path it holds.
 // A path a later commit in the range deletes still counts, because the commit that added it keeps it in history.
 // A path a commit renames counts as added under its new name, and a merge commit adds none.
-// It returns ErrInvalidSHA if either SHA is invalid.
-func (r *Repo) AddedFilesInCommits(base, head string) ([]string, error) {
-	if !validSHA(base) || !validSHA(head) {
+// It returns ErrInvalidSHA if any SHA is invalid.
+func (r *Repo) AddedFilesInCommits(base, head string, exclude ...string) ([]string, error) {
+	invalid := func(sha string) bool { return !validSHA(sha) }
+	if invalid(base) || invalid(head) || slices.ContainsFunc(exclude, invalid) {
 		return nil, ErrInvalidSHA
 	}
 
-	out, err := r.runChecked("log", "--no-renames", "--diff-filter=A", "--name-only", "--format=", "-z", base+".."+head, "--")
+	args := []string{"log", "--no-renames", "--diff-filter=A", "--name-only", "--format=", "-z", base + ".." + head}
+	for _, sha := range exclude {
+		args = append(args, "^"+sha)
+	}
+	out, err := r.runChecked(append(args, "--")...)
 	if err != nil {
 		return nil, fmt.Errorf("gitrepo: git log %s..%s: %w", base, head, err)
 	}

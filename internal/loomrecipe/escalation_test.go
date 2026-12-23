@@ -44,7 +44,7 @@ func TestEscalationAndReviewBudgetFlow(t *testing.T) {
 		check func(t *testing.T)
 	}{
 		{"a Stuck Discussion-Bouncer goes on at its declared target", stuckBouncerContinuesAtDeclaredTarget},
-		{"a Stuck Webster with no on_stuck blocks the run", stuckWebsterBlocks},
+		{"a Stuck Weave with no on_stuck blocks the run", stuckWeaveBlocks},
 		{"a spent Bouncer budget blocks", spentBouncerBudgetBlocks},
 		{"the tapestry perch escalates at the hard cap and settles on an accept", tapestryPerchEscalatesThenAccepts},
 		{"the darn perch escalates at the hard cap and settles on an accept", darnPerchEscalatesThenAccepts},
@@ -125,9 +125,9 @@ func stuckBouncerContinuesAtDeclaredTarget(t *testing.T) {
 	}
 }
 
-// stuckWebsterBlocks makes Webster, a real producer, Stuck with a malformed on-disk batcher config.
+// stuckWeaveBlocks makes Weave, a real producer, Stuck with a malformed on-disk batcher config.
 // Its row declares no on_stuck, so the run blocks with the batcher fault's own cause.
-func stuckWebsterBlocks(t *testing.T) {
+func stuckWeaveBlocks(t *testing.T) {
 	_, env, paths := buildSequenceFixture(t)
 	writeBatcherConfig(t, env.AnchorPath, "profiles: [not valid yaml\n")
 

@@ -59,20 +59,17 @@ func TestBuildSettings_LeavesWorktreeSettingsOut(t *testing.T) {
 	tests := []struct {
 		name        string
 		interactive bool
-		fork        bool
 		flagDir     string
 	}{
-		{"interactive", true, false, ""},
-		{"autonomous", false, false, ""},
-		{"fork", false, true, ""},
-		{"interactive_in_a_hub", true, false, "/c/hub/flags"},
-		{"autonomous_in_a_hub", false, false, "/c/hub/flags"},
-		{"fork_in_a_hub", false, true, "/c/hub/flags"},
+		{"interactive", true, ""},
+		{"autonomous", false, ""},
+		{"interactive_in_a_hub", true, "/c/hub/flags"},
+		{"autonomous_in_a_hub", false, "/c/hub/flags"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			data, err := buildSettings("/c/run/events.jsonl", tt.interactive, shuttleengine.Config{}, Config{}, tt.fork, false, false, false, "", "", tt.flagDir, "", 0, testLymPath, sessionScope{})
+			data, err := buildSettings("/c/run/events.jsonl", tt.interactive, shuttleengine.Config{}, Config{}, false, false, false, "", "", tt.flagDir, "", 0, testLymPath, sessionScope{})
 			if err != nil {
 				t.Fatalf("buildSettings() error: %v", err)
 			}
@@ -121,7 +118,7 @@ func TestBuildSettings_RecordingHooks(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			data, err := buildSettings(tt.eventsPath, false, shuttleengine.Config{}, Config{}, false, false, false, false, "", "", "", "", 0, testLymPath, sessionScope{})
+			data, err := buildSettings(tt.eventsPath, false, shuttleengine.Config{}, Config{}, false, false, false, "", "", "", "", 0, testLymPath, sessionScope{})
 			if err != nil {
 				t.Fatalf("buildSettings() error: %v", err)
 			}
@@ -194,7 +191,7 @@ func TestBuildSettings_SessionStartHook(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			data, err := buildSettings("/c/run/events.jsonl", false, shuttleengine.Config{}, Config{}, false, false, false, false, tt.command, "", "", "", 0, testLymPath, sessionScope{})
+			data, err := buildSettings("/c/run/events.jsonl", false, shuttleengine.Config{}, Config{}, false, false, false, tt.command, "", "", "", 0, testLymPath, sessionScope{})
 			if err != nil {
 				t.Fatalf("buildSettings() error: %v", err)
 			}
@@ -295,7 +292,7 @@ func TestBuildSettings_CreelMailHook(t *testing.T) {
 		{"Standalone", "", []string{"touch '/c/run/activity-stamp'; true"}, []stopHook{{command: recordingCommand(hookEventStop, quotedEventsPath)}}},
 	}
 	for _, tt := range tests {
-		data, err := buildSettings(eventsPath, false, shuttleengine.Config{}, Config{}, false, false, false, false, "", "", tt.flagDir, "", 0, testLymPath, sessionScope{})
+		data, err := buildSettings(eventsPath, false, shuttleengine.Config{}, Config{}, false, false, false, "", "", tt.flagDir, "", 0, testLymPath, sessionScope{})
 		if err != nil {
 			t.Fatalf("buildSettings(%s) error: %v", tt.name, err)
 		}
@@ -386,7 +383,7 @@ func TestBuildSettings_TurnHookCommand(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			data, err := buildSettings(eventsPath, false, shuttleengine.Config{}, Config{}, false, false, false, false, "", "lym slack hook", tt.flagDir, "", 0, testLymPath, sessionScope{})
+			data, err := buildSettings(eventsPath, false, shuttleengine.Config{}, Config{}, false, false, false, "", "lym slack hook", tt.flagDir, "", 0, testLymPath, sessionScope{})
 			if err != nil {
 				t.Fatalf("buildSettings() error: %v", err)
 			}
@@ -403,7 +400,7 @@ func TestBuildSettings_TurnHookCommand(t *testing.T) {
 
 // TestBuildSettings_DenyToggleMatrix proves each Bash deny's presence and the PreToolUse count follow the deny inputs.
 //
-//testtiming:keep pins each Bash deny's presence and the PreToolUse count across every interactive, fork and publish combination, which TestPrepare_WritesTheManifest checks for one autonomous spec
+//testtiming:keep pins each Bash deny's presence and the PreToolUse count across every interactive and publish combination, which TestPrepare_WritesTheManifest checks for one autonomous spec
 func TestBuildSettings_DenyToggleMatrix(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -411,24 +408,22 @@ func TestBuildSettings_DenyToggleMatrix(t *testing.T) {
 		askUserDeny      bool
 		interactive      bool
 		wantAskUserEntry bool
-		fork             bool
 		denyPublish      bool
 	}{
-		{"all_off_autonomous", false, false, false, false, false},
-		{"askuser_on_autonomous", true, false, true, false, false},
+		{"all_off_autonomous", false, false, false, false},
+		{"askuser_on_autonomous", true, false, true, false},
 		// Interactive runs always carry the non-denying AskUserQuestion marker entry, regardless of DenyAskUserQuestion.
 		// The deny is autonomous-only, and the marker and the deny are mutually exclusive.
-		{"askuser_on_interactive_marker_not_deny", true, true, true, false, false},
-		{"askuser_off_interactive_marker_still_present", false, true, true, false, false},
-		{"askuser_on_fork", true, false, true, true, false},
+		{"askuser_on_interactive_marker_not_deny", true, true, true, false},
+		{"askuser_off_interactive_marker_still_present", false, true, true, false},
 		// The publish deny is installed only on the launch-spec switch, in every run mode.
-		{"publish_on", false, false, false, false, true},
+		{"publish_on", false, false, false, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := shuttleengine.Config{}
 			claude := Config{DenyAskUserQuestion: tt.askUserDeny}
-			data, err := buildSettings("/c/run/events.jsonl", tt.interactive, cfg, claude, tt.fork, tt.denyPublish, false, false, "", "", "", "", 0, testLymPath, sessionScope{})
+			data, err := buildSettings("/c/run/events.jsonl", tt.interactive, cfg, claude, tt.denyPublish, false, false, "", "", "", "", 0, testLymPath, sessionScope{})
 			if err != nil {
 				t.Fatalf("buildSettings() error: %v", err)
 			}
@@ -518,7 +513,7 @@ func TestBuildSettings_DenyToggleMatrix(t *testing.T) {
 			if publishInstalled != tt.denyPublish {
 				t.Errorf("publish Bash PreToolUse entry present = %v; want %v (preToolUse: %v)", publishInstalled, tt.denyPublish, preToolUse)
 			}
-			if !tt.wantAskUserEntry && !tt.denyPublish && !tt.fork && len(preToolUse) != 15 {
+			if !tt.wantAskUserEntry && !tt.denyPublish && len(preToolUse) != 15 {
 				t.Errorf("PreToolUse = %v with no denies/marker configured; want only the Agent worktree, python, raw go, shell-edit, computed-rm, sleep, headless claude, adopt takeover, peer grant, tmux and script, session bus, hub tmux server, amend and LLM credit denies and the web hook", preToolUse)
 			}
 		})
@@ -595,42 +590,34 @@ func matcherCommands(doc map[string]any, matcher string) []string {
 	return commands
 }
 
-// TestBuildSettings_AgentWorktreeGuardAndForkGuard covers the PreToolUse entries across fork and AskUserQuestion modes.
+// TestBuildSettings_AgentWorktreeGuard covers the PreToolUse entries across the AskUserQuestion modes.
 // It also checks that every input installs one Agent entry, the deny on a subagent's own git worktree.
 // Every document carries the raw go, shell-edit, computed-rm, sleep, headless claude and adopt takeover Bash entries.
-// The fork-loop-deadlock guard is the only other Bash entry, so no run mode installs a Bash stdin rewrite.
-// A fork-mode run emits a PreToolUse(Bash) hook that denies a call with steerWebsterForkDeny.
-// It matches only a fork-context agent_id together with a `lym webster` command.
-// The hook always exits 0 through the trailing `; true`.
-// The guard is absent entirely when fork mode is off (no Master, so no fork could reach the loop).
+// There is no other Bash entry, so no run mode installs a Bash stdin rewrite.
 //
-//testtiming:keep pins the Agent and Bash PreToolUse entries for every fork and AskUserQuestion combination, which its covering test does not assert
-func TestBuildSettings_AgentWorktreeGuardAndForkGuard(t *testing.T) {
+//testtiming:keep pins the Agent and Bash PreToolUse entries for every AskUserQuestion combination, which its covering test does not assert
+func TestBuildSettings_AgentWorktreeGuard(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	askDeny := Config{DenyAskUserQuestion: true}
 	tests := []struct {
-		name          string
-		claude        Config
-		interactive   bool
-		fork          bool
-		allowRawTmux  bool
-		wantBashGuard bool
-		wantAskDeny   bool
+		name         string
+		claude       Config
+		interactive  bool
+		allowRawTmux bool
+		wantAskDeny  bool
 	}{
-		{name: "fork_on_installs_the_bash_guard", claude: Config{}, fork: true, wantBashGuard: true},
-		{name: "fork_off_installs_no_bash_guard", claude: Config{}},
+		{name: "autonomous_without_the_ask_deny", claude: Config{}},
 		{name: "autonomous", claude: askDeny, wantAskDeny: true},
 		{name: "interactive", claude: askDeny, interactive: true},
 		{name: "interactive_with_the_tmux_exemption", claude: askDeny, interactive: true, allowRawTmux: true},
-		{name: "fork_with_ask_deny", claude: askDeny, fork: true, wantBashGuard: true, wantAskDeny: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			data, err := buildSettings("/c/run/events.jsonl", tt.interactive, shuttleengine.Config{}, tt.claude, tt.fork, false, false, tt.allowRawTmux, "", "", "", "", 0, testLymPath, sessionScope{})
+			data, err := buildSettings("/c/run/events.jsonl", tt.interactive, shuttleengine.Config{}, tt.claude, false, false, tt.allowRawTmux, "", "", "", "", 0, testLymPath, sessionScope{})
 			if err != nil {
 				t.Fatalf("buildSettings() error: %v", err)
 			}
@@ -643,7 +630,7 @@ func TestBuildSettings_AgentWorktreeGuardAndForkGuard(t *testing.T) {
 			// Every input installs the python, raw go, shell-edit, computed-rm, sleep and headless claude denies.
 			// It also installs the adopt takeover, session bus and hub tmux server denies,
 			// and every input but one that sets the exemption the tmux and script deny.
-			// The rest of the Bash entries are the fork guard.
+			// No Bash entry is left beyond these.
 			var bashCommands, pythonCommands, rawGoCommands, shellEditCommands, computedRmCommands, sleepCommands, headlessClaudeCommands, adoptTakeHoldCommands, peerGrantCommands, tmuxScriptCommands, sessionBusCommands, hubTmuxServerCommands, amendCommands, llmCreditCommands []string
 			for _, command := range matcherCommands(doc, "Bash") {
 				switch {
@@ -720,30 +707,12 @@ func TestBuildSettings_AgentWorktreeGuardAndForkGuard(t *testing.T) {
 			if len(hubTmuxServerCommands) != 1 {
 				t.Errorf("hub tmux server Bash PreToolUse entries = %q; want exactly one (data: %s)", hubTmuxServerCommands, data)
 			}
-			if !tt.wantBashGuard {
-				if len(bashCommands) != 0 {
-					t.Errorf("Bash PreToolUse entries = %q; want none (data: %s)", bashCommands, data)
-				}
-			} else {
-				if len(bashCommands) != 1 {
-					t.Fatalf("Bash PreToolUse entries = %q; want exactly the webster fork guard (data: %s)", bashCommands, data)
-				}
-				command := bashCommands[0]
-				// The two AND-ed detection predicates: fork context (agent_id) and a lym webster command.
-				for _, want := range []string{`"agent_id"`, `lym[[:space:]]+webster`, steerWebsterForkDeny} {
-					if !strings.Contains(command, want) {
-						t.Errorf("Bash guard command = %q; want it to contain %q", command, want)
-					}
-				}
-				// A non-matching grep exits non-zero, and the trailing `; true` keeps the hook's exit code 0.
-				// A non-fork or non-webster call is therefore allowed rather than reported as a hook error.
-				if !strings.HasSuffix(command, "; true") {
-					t.Errorf("Bash guard command = %q; want it to end with `; true` so a non-deny path exits 0", command)
-				}
+			if len(bashCommands) != 0 {
+				t.Errorf("Bash PreToolUse entries = %q; want none (data: %s)", bashCommands, data)
 			}
 
 			askCommands := matcherCommands(doc, "AskUserQuestion")
-			notice := buildDenyNotice(tt.interactive, shuttleengine.Config{}, tt.claude, tt.fork, false, false, tt.allowRawTmux)
+			notice := buildDenyNotice(tt.interactive, shuttleengine.Config{}, tt.claude, false, false, tt.allowRawTmux)
 			if got, want := strings.Contains(notice, shellRow(t, "tmux-script").Notice), !tt.allowRawTmux; got != want {
 				t.Errorf("notice announces the tmux and script deny = %v; want %v (notice: %q)", got, want, notice)
 			}
@@ -1077,7 +1046,7 @@ func TestPrepare_WritesArtifactsAndReturnsConsistentLaunch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read append-system-prompt.txt: %v", err)
 	}
-	if want := buildDenyNotice(false, shuttleengine.Config{}, claude, false, false, false, false) + " " + shuttleengine.CreelTrustSentence + "\n\n" + subagentEffortText(agents.Agents, spec.ConfigRole, spec.Skills) + " " + subagentShellDirectoryBrief() + " " + subagentGateRule; string(appendPromptBytes) != want {
+	if want := buildDenyNotice(false, shuttleengine.Config{}, claude, false, false, false) + " " + shuttleengine.CreelTrustSentence + "\n\n" + subagentEffortText(agents.Agents, spec.ConfigRole, spec.Skills) + " " + subagentShellDirectoryBrief() + " " + subagentGateRule; string(appendPromptBytes) != want {
 		t.Errorf("append-system-prompt.txt = %q; want the deny notice, the trust sentence and the subagent passage %q", appendPromptBytes, want)
 	}
 
@@ -1218,39 +1187,34 @@ func TestBuildDenyNotice_MatchesInstalledDenies(t *testing.T) {
 	for _, askUserDeny := range []bool{false, true} {
 		for _, pythonDeny := range []bool{false, true} {
 			for _, interactive := range []bool{false, true} {
-				for _, fork := range []bool{false, true} {
-					cfg := shuttleengine.Config{DenyPython: pythonDeny, RefuseRaw: sampleRefuseRaw, Language: goLanguage}
-					claude := Config{DenyAskUserQuestion: askUserDeny}
-					data, err := buildSettings("/c/run/events.jsonl", interactive, cfg, claude, fork, false, false, false, "", "", "", "", 0, testLymPath, sessionScope{})
-					if err != nil {
-						t.Fatalf("buildSettings() error: %v", err)
-					}
-					var wantSentences []string
-					for _, e := range hooksFor(parseSettings(t, data), "PreToolUse") {
-						entry, _ := e.(map[string]any)
-						hooks, _ := entry["hooks"].([]any)
-						cmd, _ := hooks[0].(map[string]any)
-						command, _ := cmd["command"].(string)
-						for _, deny := range standingDeniesFor(cfg.RefuseRaw, cfg.StrayLymDirs, langtable.Shipped(), cfg.Language, testLymPath) {
-							if deny.command == command && deny.notice != "" && (pythonDeny || deny.notice != shellRow(t, "python").Notice) {
-								wantSentences = append(wantSentences, deny.notice)
-							}
+				cfg := shuttleengine.Config{DenyPython: pythonDeny, RefuseRaw: sampleRefuseRaw, Language: goLanguage}
+				claude := Config{DenyAskUserQuestion: askUserDeny}
+				data, err := buildSettings("/c/run/events.jsonl", interactive, cfg, claude, false, false, false, "", "", "", "", 0, testLymPath, sessionScope{})
+				if err != nil {
+					t.Fatalf("buildSettings() error: %v", err)
+				}
+				var wantSentences []string
+				for _, e := range hooksFor(parseSettings(t, data), "PreToolUse") {
+					entry, _ := e.(map[string]any)
+					hooks, _ := entry["hooks"].([]any)
+					cmd, _ := hooks[0].(map[string]any)
+					command, _ := cmd["command"].(string)
+					for _, deny := range standingDeniesFor(cfg.RefuseRaw, cfg.StrayLymDirs, langtable.Shipped(), cfg.Language, testLymPath) {
+						if deny.command == command && deny.notice != "" && (pythonDeny || deny.notice != shellRow(t, "python").Notice) {
+							wantSentences = append(wantSentences, deny.notice)
 						}
 					}
-					if installed := slices.Contains(wantSentences, foreign.Notice); installed == interactive {
-						t.Errorf("interactive=%v: foreign-script installed = %v; want %v", interactive, installed, !interactive)
-					}
-					want := strings.Join(wantSentences, " ")
-					notice := buildDenyNotice(interactive, cfg, claude, fork, false, false, false)
-					if notice != want {
-						t.Errorf("ask=%v python=%v interactive=%v fork=%v: notice = %q; want the sentences of the installed denies %q", askUserDeny, pythonDeny, interactive, fork, notice, want)
-					}
-					if strings.ContainsAny(notice, noticeTextForbiddenChars) {
-						t.Errorf("notice contains a forbidden character: %q", notice)
-					}
-					if strings.Contains(notice, "lym"+" webster") {
-						t.Errorf("notice mentions the webster verbs: %q", notice)
-					}
+				}
+				if installed := slices.Contains(wantSentences, foreign.Notice); installed == interactive {
+					t.Errorf("interactive=%v: foreign-script installed = %v; want %v", interactive, installed, !interactive)
+				}
+				want := strings.Join(wantSentences, " ")
+				notice := buildDenyNotice(interactive, cfg, claude, false, false, false)
+				if notice != want {
+					t.Errorf("ask=%v python=%v interactive=%v: notice = %q; want the sentences of the installed denies %q", askUserDeny, pythonDeny, interactive, notice, want)
+				}
+				if strings.ContainsAny(notice, noticeTextForbiddenChars) {
+					t.Errorf("notice contains a forbidden character: %q", notice)
 				}
 			}
 		}

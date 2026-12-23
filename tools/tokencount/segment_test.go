@@ -26,11 +26,8 @@ func TestPartOf(t *testing.T) {
 		{"plan-burler-review", "Plan", "reviewer"},
 		{"plan-burler-fix+sub", "Plan", "fixer forks"},
 		{"plan-extra", "Plan", "extra"},
-		{"webster", "Webster", "Master"},
-		{"webster+sub", "Webster", "forks"},
-		{"webster-bouncer-judge", "Webster", "judge"},
-		{"recovery", "Webster", "recovery"},
-		{"recovery+sub", "Webster", "recovery forks"},
+		{"weaver", "Other", "weaver"},
+		{"weaver+sub", "Other", "weaver forks"},
 		{"merge-bouncer-seed", "Merge", "seed"},
 		{"alignment", "Alignment", "session"},
 		{"darn", "Darn", "writer"},
@@ -67,7 +64,7 @@ func TestSegmentReport(t *testing.T) {
 		main, fork float64
 	}
 	one := []role{
-		{"webster", 0.3, 5},
+		{"weaver", 0.3, 5},
 		{"plan", 3, 2},
 		{"plan-burler-review", 1.5, 1.25},
 		{"discussion", 1, 0},
@@ -75,10 +72,10 @@ func TestSegmentReport(t *testing.T) {
 		{"discussion-bouncer-seed", 0.8, 0},
 		{"merge-bouncer-judge", 0.7, 0},
 		{"alignment", 0.6, 0},
-		{"recovery", 0.5, 0},
+		{"verify-fixer", 0.5, 0},
 		{"describe", 0.4, 0},
 	}
-	two := []role{{"webster", 0, 5}}
+	two := []role{{"weaver", 0, 5}}
 	fake := newFakeTranscripts()
 	var runs []RunTally
 	for _, r := range []struct {
@@ -111,9 +108,9 @@ func TestSegmentReport(t *testing.T) {
 	}
 	report := buf.String()
 	// The costliest parts of both runs, each with its cost per run.
-	// Webster recovery, Landing describe and Webster Master fall below the listed ones.
+	// The verify fixer, Landing describe and the weaver session fall below the listed ones.
 	wantParts := "## Most expensive parts\n\n| part | cost | share | per run |\n|---|---|---|---|\n" +
-		"| Webster forks | $200.00 | 43.6% | $100.00 |\n" +
+		"| Other weaver forks | $200.00 | 43.6% | $100.00 |\n" +
 		"| Plan writer | $60.00 | 13.1% | $30.00 |\n" +
 		"| Plan writer forks | $40.00 | 8.7% | $20.00 |\n" +
 		"| Plan reviewer | $30.00 | 6.5% | $15.00 |\n" +
@@ -123,11 +120,11 @@ func TestSegmentReport(t *testing.T) {
 		"| Discussion seed | $16.00 | 3.5% | $8.00 |\n" +
 		"| Merge judge | $14.00 | 3.1% | $7.00 |\n" +
 		"| Alignment session | $12.00 | 2.6% | $6.00 |\n\n"
-	// Only the segments some run holds get a column, so no Orch or Other column shows.
-	wantPerRun := "## Cost per run\n\n| run | recipe | Discussion | Plan | Webster | Merge | Alignment | Landing | Total |\n|---|---|---|---|---|---|---|---|---|\n" +
-		"| one | unknown | $54.00 | $155.00 | $116.00 | $14.00 | $12.00 | $8.00 | $359.00 |\n" +
-		"| two | unknown | $0.00 | $0.00 | $100.00 | $0.00 | $0.00 | $0.00 | $100.00 |\n" +
-		"| average |  | $27.00 | $77.50 | $108.00 | $7.00 | $6.00 | $4.00 | $229.50 |\n\n## Recipes\n"
+	// Only the segments some run holds get a column, so no Darn or Orch column shows.
+	wantPerRun := "## Cost per run\n\n| run | recipe | Discussion | Plan | Merge | Alignment | Landing | Other | Total |\n|---|---|---|---|---|---|---|---|---|\n" +
+		"| one | unknown | $54.00 | $155.00 | $14.00 | $12.00 | $8.00 | $116.00 | $359.00 |\n" +
+		"| two | unknown | $0.00 | $0.00 | $0.00 | $0.00 | $0.00 | $100.00 | $100.00 |\n" +
+		"| average |  | $27.00 | $77.50 | $7.00 | $6.00 | $4.00 | $108.00 | $229.50 |\n\n## Recipes\n"
 	if !strings.HasPrefix(report, wantParts+wantPerRun) {
 		t.Errorf("report does not open with the most expensive parts, the cost per run and the recipes:\n%s", report)
 	}
@@ -137,8 +134,8 @@ func TestSegmentReport(t *testing.T) {
 	rest := all
 	for _, want := range []string{
 		"| segment | cost | share | time | time share | models (messages) |\n|---|---|---|---|---|---|\n",
-		"| **Webster** | $216.00 | 47.1% |",
-		"| └ forks | $200.00 | 43.6% |", "| └ recovery | $10.00 | 2.2% |", "| └ Master | $6.00 | 1.3% |",
+		"| **Other** | $216.00 | 47.1% |",
+		"| └ weaver forks | $200.00 | 43.6% |", "| └ verify-fixer | $10.00 | 2.2% |", "| └ weaver | $6.00 | 1.3% |",
 		"| **Plan** | $155.00 | 33.8% |",
 		"| └ writer | $60.00 | 13.1% |", "| └ writer forks | $40.00 | 8.7% |", "| └ reviewer | $30.00 | 6.5% |", "| └ reviewer forks | $25.00 | 5.4% |",
 		"| **Discussion** | $54.00 | 11.8% |",

@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/burlerengine"
-	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -151,30 +150,6 @@ func TestBurlerReviewEntry_ProfileMapping(t *testing.T) {
 	if len(opts.Gate) != 0 {
 		t.Errorf("opts.Gate = %+v; want none, the review row's only gate is the engine's review parse", opts.Gate)
 	}
-
-	// Only the plan segment's review row reads the plan executor's halt reason.
-	t.Run("HaltReasonReachesOnlyThePlanReviewRow", func(t *testing.T) {
-		const reason = "card 14 misses the retry"
-		tests := []struct{ row, want string }{
-			{"Plan-Burler-Review", reason},
-			{"review-row", ""},
-		}
-		for _, tt := range tests {
-			t.Run(tt.row, func(t *testing.T) {
-				env := newTestEnv(t)
-				env.HaltConflictDir = t.TempDir()
-				if err := runplan.WriteHaltReason(env.HaltConflictDir, reason); err != nil {
-					t.Fatalf("WriteHaltReason() error = %v; want nil", err)
-				}
-
-				profile, _ := captureReview(t, tt.row, minimalReviewConfig(), env)
-
-				if profile.HaltReason != tt.want {
-					t.Errorf("%s: profile.HaltReason = %q; want %q", tt.row, profile.HaltReason, tt.want)
-				}
-			})
-		}
-	})
 
 	// Only the plan segment's review row reads the plan amendment record.
 	t.Run("AmendmentReaderReachesOnlyThePlanReviewRow", func(t *testing.T) {
@@ -369,14 +344,14 @@ func TestBurlerReviewEntry_RubricStencil(t *testing.T) {
 		}
 	})
 
-	t.Run("FillsTheWebsterRecordNote", func(t *testing.T) {
+	t.Run("FillsTheRunRecordNote", func(t *testing.T) {
 		env := newTestEnv(t)
-		env.WebsterRecord = func() string { return "A known note." }
-		writeStencil(t, env.StencilsDir, "round-rubric", "Record: {{.webster_record}}\n")
+		env.RunRecord = func() string { return "A known note." }
+		writeStencil(t, env.StencilsDir, "round-rubric", "Record: {{.run_record}}\n")
 
 		profile, _ := captureReview(t, "review-row", stencilCfg, env)
 		if profile.Rubric != "Record: A known note.\n" {
-			t.Errorf("profile.Rubric = %q; want the env's webster record note filled into the marker", profile.Rubric)
+			t.Errorf("profile.Rubric = %q; want the env's run record note filled into the marker", profile.Rubric)
 		}
 	})
 

@@ -154,8 +154,8 @@ func TestApplyPreset(t *testing.T) {
 			if got := gate.Tiers["tier0"].Command; got != tt.wantTier0 {
 				t.Errorf("gate tier0 command = %q; want %q", got, tt.wantTier0)
 			}
-			if got := gate.Gates["webster"].Scope; got != "diff" {
-				t.Errorf("gate webster scope = %q; want diff", got)
+			if got := gate.Gates["weave"].Scope; got != "diff" {
+				t.Errorf("gate weave scope = %q; want diff", got)
 			}
 			lensConfig, err := lenses.Load(board)
 			if err != nil {

@@ -49,7 +49,7 @@ func TestRunVerify_MergesTheParentForItsCostBaselines(t *testing.T) {
 				PaneCwd: task, WorktreeRoot: task, ReportsDir: reports,
 				GateConfig: func() (gateslot.Config, error) { return testGateConfig(), nil },
 			},
-			Config: weaverengine.Config{VerifyGate: "webster"},
+			Config: weaverengine.Config{VerifyGate: "weave"},
 			Verify: func(site verifytree.Site, _ string) (verifytree.Result, error) {
 				return verifytree.Verify(context.Background(), paths, site, command)
 			},

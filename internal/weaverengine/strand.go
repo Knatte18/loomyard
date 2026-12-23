@@ -89,11 +89,11 @@ func attemptSpec(in attemptLaunch) shuttleengine.Spec {
 		PromptEngine: in.Engine,
 		OutputFiles:  []string{in.ReportPath},
 		ModelChoice:  in.Choice,
-		ConfigRole:   agentconfig.RoleWebster,
+		ConfigRole:   agentconfig.RoleWeaver,
 		Skills:       in.Skills,
 		Role:         BatchStrandRole,
 		RowName:      in.RowName,
-		Segment:      segmentcolor.Webster,
+		Segment:      segmentcolor.Weaver,
 		Round:        in.Label,
 	}
 }

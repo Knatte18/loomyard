@@ -22,9 +22,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/notebooklint"
 	"github.com/Knatte18/loomyard/internal/pattern"
 	"github.com/Knatte18/loomyard/internal/patternlint"
+	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/verifytree"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // verifyLogTailBytes bounds how much of the verify log a failing verdict quotes.
@@ -475,12 +475,12 @@ func logTail(log []byte) string {
 func failuresSection(log []byte) string {
 	lines := strings.Split(strings.ReplaceAll(string(log), "\r\n", "\n"), "\n")
 	var b strings.Builder
-	for _, failure := range websterengine.ParseVerifyFailures(string(log)) {
-		if failure.Kind == websterengine.FailureKindOpaque {
+	for _, failure := range runplan.ParseVerifyFailures(string(log)) {
+		if failure.Kind == runplan.FailureKindOpaque {
 			continue
 		}
 		output := strings.TrimSpace(failure.Tail)
-		if output == "" && failure.Kind == websterengine.FailureKindTest {
+		if output == "" && failure.Kind == runplan.FailureKindTest {
 			output = outputAboveHeader(lines, failure.Package, strings.TrimPrefix(failure.ID, failure.Package+"."))
 		}
 		entry := fmt.Sprintf("%s:\n%s\n\n", failure.ID, output)

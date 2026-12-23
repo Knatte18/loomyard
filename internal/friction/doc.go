@@ -5,7 +5,7 @@
 // # Why the leaf exists
 //
 // An agent that files an issue only when it decides to misses the run that never reaches that reflective moment.
-// Tier 2 asks every code-touching or orchestrating agent to jot a short note whenever something felt like friction.
+// Tier 2 asks every code-touching or interviewing agent to jot a short note whenever something felt like friction.
 // It asks for this throughout the run rather than only at the end.
 // A later reflection pass in internal/frictionengine then has raw material even when the agent never finished.
 // This package is the leaf every prompt composer imports to turn a told note path and a role into the directive text.
@@ -20,9 +20,9 @@
 //
 // # Go-authored notes
 //
-// Besides the agent-written notes, internal/loomcli and webster code write Go-authored notes through NotePath,
+// Besides the agent-written notes, internal/loomcli writes Go-authored notes through NotePath,
 // which keeps this package free of feature imports.
-// They are the loom halt note, the loom crash-resume note, and the webster refusal note.
+// Among them are the loom halt note and the loom crash-resume note.
 // PATTERN-run-records holds the rule for when each is written.
 // A note-write failure never changes the verb's exit or envelope.
 // No code path archives or deletes a note before a reflection has covered it.
@@ -36,12 +36,11 @@
 // so a reader of the destination skips a copy an interrupted call left partial.
 // It does file work alone: a lock over the destination is its callers' to hold.
 //
-// # Why four roles
+// # Why three roles
 //
 // Role selects one directive-text variant per agent shape, because each shape needs its own wording:
-// RoleImplementer for any agent editing code, such as the webster fork or loom's Plan-Write;
+// RoleImplementer for any agent editing code, such as a Weaver batch strand or loom's Plan-Write;
 // RoleReviewFix for the Burler fix half's fixer;
-// RoleOrchestrator for webster's Master session, which forks rather than edits;
 // and RoleInterview for the Discussion-Write interview agent, whose job is neither editing nor reviewing.
 //
 // # Why the marker-absent helper logs rather than returning a bool

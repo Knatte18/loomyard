@@ -682,10 +682,10 @@ var shedOnlyKeys = []string{
 // shedOnlyKeyWayForward is the way forward a refusal of a shedOnlyKeys key ends with.
 const shedOnlyKeyWayForward = "remove the key from the refused local file, profile block or run_settings object, and set it under the shed module instead: in a local file, in the pair's local shed.yaml; in a profile block or run_settings, in the shed object"
 
-// tapestryPlanKeys are the plan perch keys and the arras.implementer key that live in arras.yaml alone.
+// tapestryPlanKeys are the plan perch keys that live in arras.yaml alone.
 // loom.yaml does not read them, and a local file, profile block or run_settings object that sets one is refused.
 var tapestryPlanKeys = []string{
-	"plan", "plan_timeout_min", "implementer", "plan_lenses",
+	"plan", "plan_timeout_min", "plan_lenses",
 	"plan_reviewer_model", "plan_fixer_model", "plan_reviewer_fan", "plan_fixer_fan",
 	"plan_judge", "plan_seed", "plan_max_bounces", "plan_hard_max_bounces", "plan_auto_accept",
 }

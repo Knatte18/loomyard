@@ -67,7 +67,7 @@
 // The orch run's spec carries `permission_mode: bypass`, the only accepted value.
 // LoadConfig resolves an empty value to `bypass` and refuses any other, so each verb refuses before any pane is touched.
 // Under `bypass`, the orch session and every subagent and fork it spawns run every tool with no permission prompt.
-// The spec also allows the Agent tool and forks, with the fork-context `lym webster` guard still installed.
+// The spec also allows the Agent tool and forks.
 //
 // # Cycle mode
 //

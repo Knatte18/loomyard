@@ -26,7 +26,7 @@ const (
 	ClassBounceBudget Class = "bounce-budget"
 	// ClassGateAttempts is a Stuck after a row's gate attempts ran out.
 	ClassGateAttempts Class = "gate-attempts"
-	// ClassRowDefect is a Webster failure, a run-exit audit finding, or a defect or hub config fault at a row.
+	// ClassRowDefect is a defect or hub config fault at a row.
 	ClassRowDefect Class = "row-defect"
 	// ClassLanding is a landing stop or a deploy failure at Land.
 	ClassLanding Class = "landing"

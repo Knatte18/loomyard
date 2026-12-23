@@ -182,7 +182,7 @@ six modes, reporting one JSON envelope that carries informational findings
 under their own key even on success. It takes no arguments.
 
 No flag: the format-only check set Plan-Write's and Plan-Burler-Fix's own gate
-runs, which the plan writer calls before handoff. Cards of batches webster's
+runs, which the plan writer calls before handoff. Cards of batches Weaver's
 run record holds done are history, and their tree-dependent checks are skipped.
 --require-approved: the same set plus the plan-unapproved check no gate runs.
 --rework: the format-only checks over the whole new plan plus a check that

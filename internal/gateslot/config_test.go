@@ -79,10 +79,9 @@ var templateDefaults = Config{
 	Gates: map[string]GateKey{
 		"card":            {Tiers: []int{0}, Scope: "card", Lints: []string{"comments", "pattern"}, Fixer: "sonnet[medium]"},
 		"batch":           {Tiers: []int{0}, Scope: "card"},
-		"webster":         {Tiers: []int{0}, Scope: "all"},
+		"weave":           {Tiers: []int{0}, Scope: "all"},
 		"finalize":        {Tiers: []int{0}, Scope: "all"},
 		"adopt":           {Tiers: []int{0}, Scope: "all"},
-		"webster-fix":     {Tiers: []int{0}, Scope: "diff"},
 		"darn-write":      {Tiers: []int{0}, Scope: "own"},
 		"code-burler-fix": {Tiers: []int{0}, Scope: "own", Lints: []string{"comments"}},
 		"pr-review":       {Tiers: []int{0}, Scope: "diff"},
@@ -420,8 +419,8 @@ func TestLoadConfig(t *testing.T) {
 			}), "",
 		},
 		{
-			"a fixer on a key but card", baseKeys + "gates:\n  webster: {tiers: [0], scope: all, fixer: \"sonnet[medium]\"}\n", Config{},
-			`config key "gate.gates.webster.fixer": a fixer is only for the card key, since only its agent call hands a red verdict to a fixer; remove fixer from that key with "lym config gate" from the prime` + roleClause,
+			"a fixer on a key but card", baseKeys + "gates:\n  weave: {tiers: [0], scope: all, fixer: \"sonnet[medium]\"}\n", Config{},
+			`config key "gate.gates.weave.fixer": a fixer is only for the card key, since only its agent call hands a red verdict to a fixer; remove fixer from that key with "lym config gate" from the prime` + roleClause,
 		},
 		{"an unparsable fixer on the card key", baseKeys + "gates:\n  card: {fixer: \"???\"}\n", Config{}, unparsableFixerRefusal("???")},
 		{"fixer_timeout_min zero", baseKeys + "fixer_timeout_min: 0\n", Config{}, `config key "gate.fixer_timeout_min": 0; want at least 1` + fixIt},
@@ -459,8 +458,8 @@ func TestLoadConfig(t *testing.T) {
 		{"scope card on a key but card and batch", baseKeys + "gates:\n  finalize: {tiers: [0], scope: card}\n", Config{}, `config key "gate.gates.finalize": scope card is only for the card and batch keys` + fixIt},
 		{"an unknown scope", baseKeys + "gates:\n  finalize: {tiers: [0], scope: some}\n", Config{}, `config key "gate.gates.finalize": scope "some"; want card, diff, own, all or marked` + fixIt},
 		{
-			"the retired scope coverage names the migrating way forward", baseKeys + "gates:\n  webster-fix: {tiers: [0], scope: coverage}\n", Config{},
-			`config key "gate.gates.webster-fix": scope coverage is retired, since the gate no longer selects tests from the coverage maps; set gate.gates.webster-fix.scope to diff with "lym config gate" from the prime` + roleClause,
+			"the retired scope coverage names the migrating way forward", baseKeys + "gates:\n  pr-review: {tiers: [0], scope: coverage}\n", Config{},
+			`config key "gate.gates.pr-review": scope coverage is retired, since the gate no longer selects tests from the coverage maps; set gate.gates.pr-review.scope to diff with "lym config gate" from the prime` + roleClause,
 		},
 		{"an unknown lint", baseKeys + "gates:\n  finalize: {tiers: [0], scope: all, lints: [spelling]}\n", Config{}, `config key "gate.gates.finalize": lint "spelling"; want comments, pattern or tiers` + fixIt},
 		{
@@ -1103,7 +1102,7 @@ func TestConfig_TierUse(t *testing.T) {
 		Tiers: map[string]Tier{"tier0": {About: "unit tests"}, "tier1": {About: "integration tests"}},
 		Gates: map[string]GateKey{
 			"card": {Tiers: []int{0}, Scope: "card"}, "batch": {Tiers: []int{0, 1}, Scope: "card"},
-			"webster-fix": {Tiers: []int{0, 1}, Scope: "diff"}, "webster": {Tiers: []int{0, 1}, Scope: "all"}, "finalize": {Tiers: []int{0, 1}, Scope: "all"},
+			"pr-review": {Tiers: []int{0, 1}, Scope: "diff"}, "weave": {Tiers: []int{0, 1}, Scope: "all"}, "finalize": {Tiers: []int{0, 1}, Scope: "all"},
 			"push": {Tiers: []int{0, 1}, Scope: "diff"}, "dangling": {Tiers: []int{0, 2}, Scope: "diff"}, "empty": {Scope: "diff"},
 		},
 	}
@@ -1114,7 +1113,7 @@ func TestConfig_TierUse(t *testing.T) {
 		if err != nil || !slices.Equal(got.Tiers, []int{0, 1}) || got.Scope != "diff" {
 			t.Errorf("Gate(push) = (%+v, %v); want tiers [0 1] and scope diff", got, err)
 		}
-		wantHeld := `gates holds no key "nope"; the keys it holds are batch, card, dangling, empty, finalize, push, webster, webster-fix`
+		wantHeld := `gates holds no key "nope"; the keys it holds are batch, card, dangling, empty, finalize, pr-review, push, weave`
 		if _, err := twoTier.Gate("nope"); err == nil || !strings.Contains(err.Error(), wantHeld) {
 			t.Errorf("Gate(nope) error = %v; want the no-such-key refusal naming the keys the config holds, %q", err, wantHeld)
 		}
@@ -1190,7 +1189,7 @@ func TestConfig_TierUse(t *testing.T) {
 			{"a gate the config holds no list for", twoTier, "nope", nil, `gates holds no key "nope"`},
 			{"a list naming an undeclared tier", twoTier, "dangling", nil, "gates.dangling lists tier2, which the hub does not declare"},
 			{"an empty list for any gate", twoTier, "empty", nil, "gates.empty is empty, and every gate verifies at least one tier"},
-			{"an empty list for a gate lym reads", Config{Tiers: twoTier.Tiers, Gates: map[string]GateKey{"webster-fix": {Scope: "diff"}}}, "webster-fix", nil, "gates.webster-fix is empty, and every gate verifies at least one tier"},
+			{"an empty list for a gate lym reads", Config{Tiers: twoTier.Tiers, Gates: map[string]GateKey{"pr-review": {Scope: "diff"}}}, "pr-review", nil, "gates.pr-review is empty, and every gate verifies at least one tier"},
 			{"a hub with no tier0", Config{Tiers: map[string]Tier{"tier1": {}}, Gates: twoTier.Gates}, "batch", nil, "the hub declares tiers but no tier0"},
 			{"a hub that declares no tier", Config{Gates: twoTier.Gates}, "batch", nil, ""},
 			{"a hub that declares no tier and a gate the config holds no list for", Config{Gates: twoTier.Gates}, "nope", nil, `gates holds no key "nope"`},
@@ -1269,7 +1268,7 @@ func TestConfig_TierUse(t *testing.T) {
 		}{
 			{"batch", []string{"01", "02"}, "lym gate test --wait --gate batch --card 01 --card 02", "lym gate test --gate batch --card 01 --card 02"},
 			{"card", []string{"03"}, "lym gate test --wait --gate card --card 03", "lym gate test --gate card --card 03"},
-			{"webster", nil, "lym gate test --wait --gate webster", "lym gate test --gate webster"},
+			{"weave", nil, "lym gate test --wait --gate weave", "lym gate test --gate weave"},
 		}
 		for _, tt := range tests {
 			got, err := twoTier.GateCall(tt.gate, tt.cards...)
@@ -1292,7 +1291,7 @@ func TestConfig_TierUse(t *testing.T) {
 	t.Run("TiersValue", func(t *testing.T) {
 		t.Parallel()
 		want := "- tier0: unit tests\n- tier1: integration tests\n" +
-			"- gate card: [0] card\n- gate batch: [0, 1] card\n- gate webster: [0, 1] all\n- gate finalize: [0, 1] all\n- gate webster-fix: [0, 1] diff"
+			"- gate card: [0] card\n- gate batch: [0, 1] card\n- gate weave: [0, 1] all\n- gate finalize: [0, 1] all\n- gate pr-review: [0, 1] diff"
 		if got := twoTier.TiersValue(); got != want {
 			t.Errorf("TiersValue() = %q; want %q", got, want)
 		}

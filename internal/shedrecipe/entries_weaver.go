@@ -1,5 +1,4 @@
-// entries_weaver.go implements weaverEntry, the Constructor of the weaver implementer.
-// The "Implementer" registry row builds it when its setting names weaver.
+// entries_weaver.go implements weaverEntry, which builds the Weaver row of the "Implementer" registry entry.
 
 package shedrecipe
 
@@ -15,15 +14,15 @@ import (
 // weaverConfigWayForward closes every refusal about weaver.yaml with the command that edits it.
 const weaverConfigWayForward = "way forward: fix weaver.yaml with `lym config weaver`"
 
-// weaverEntry is the Constructor of the weaver implementer.
+// weaverEntry is the Constructor of the Weaver row.
 // It resolves the row's "gates" Config key through resolveGateSpec onto the gate field of Env.WeaverDeps.
 // It names the drift entry, whose failure goes to the run's parent under a report asking for a drift amendment.
 // It validates Env.ConfigDirs.Anchor and Env.WeaverRun.
-// It also validates the Runner, Fixer, Reed, CommitRecords and RecordsHead seams of Env.WeaverDeps.
+// It also validates the Runner, Fixer, Reed, CommitRecords, RecordsHead and SecretPaths seams of Env.WeaverDeps.
 // It loads weaver.yaml under Env.ConfigDirs and resolves its ladder against Env.Models.
 // An empty ladder, a spec that does not resolve and a config that does not load each refuse when the row builds.
 // Each refusal names `lym config weaver`.
-// The returned producer wraps the row's name, Env.ConfigDirs, Env.WeaverRun, the filled deps and Env.ImplementerSeam.
+// The returned producer wraps the row's name, Env.ConfigDirs, Env.WeaverRun, the filled deps and Env.RunState.
 // The deps' parent merge is the conflict-free one over Env.Landing, and none when that names no parent branch.
 //
 // It checks none of WeaverDeps' other nil-able fields.
@@ -51,6 +50,7 @@ func weaverEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer,
 		{"WeaverDeps.Reed", env.WeaverDeps.Reed},
 		{"WeaverDeps.CommitRecords", env.WeaverDeps.CommitRecords},
 		{"WeaverDeps.RecordsHead", env.WeaverDeps.RecordsHead},
+		{"WeaverDeps.SecretPaths", env.WeaverDeps.SecretPaths},
 	}
 	for _, r := range required {
 		if err := requireSeam("Weaver", r.field, r.seam); err != nil {
@@ -73,5 +73,5 @@ func weaverEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer,
 	deps.Config = weaverCfg
 	deps.Ladder = ladder
 	deps.MergeParent = parentMergeOf(env.Landing, row.Name, landingshed.MergeParentCleanIntoWork)
-	return loomshed.NewWeaverProducer(row.Name, env.ConfigDirs, env.WeaverRun, deps, env.ImplementerSeam), nil
+	return loomshed.NewWeaverProducer(row.Name, env.ConfigDirs, env.WeaverRun, deps, env.RunState), nil
 }

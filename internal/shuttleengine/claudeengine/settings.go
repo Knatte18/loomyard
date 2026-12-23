@@ -26,12 +26,6 @@ import (
 // steerAskUserQuestionDeny denies AskUserQuestion in autonomous runs, where no operator is present to answer.
 const steerAskUserQuestionDeny = "you cannot open an interactive dialog here. If you are blocked or need operator input, state the question as your final message and end your turn WITHOUT writing the result file. The run then waits for the answer, which arrives as your next turn."
 
-// steerWebsterForkDeny guards against fork-context deadlock:
-// a fork inherits Master's await-batch loop and polling it would livelock the run.
-// It refuses `lym webster` commands inside forks (detected by top-level agent_id in the payload).
-// Its text must contain no single/double quote or backslash (checked at init).
-const steerWebsterForkDeny = "lym webster verbs belong to the Master session, never a fork. You are an implementer fork: do your batch work and write your report, and do NOT run any lym webster command (not await-batch, not anything) — polling for the report you must write only deadlocks the run. This call is refused."
-
 // steerAgentWorktreeDeny denies an Agent call that asks for a git worktree of its own.
 // Claude Code would make that worktree inside the session's worktree.
 // There it dirties the tree and reads as part of the repository to every walk of it.
@@ -319,13 +313,12 @@ func denyJSON(steer string) string {
 
 // denyInputs are the run inputs that decide which standing denies a run installs and announces.
 type denyInputs struct {
-	interactive   bool
-	cfg           shuttleengine.Config
-	claude        Config
-	forkSubagents bool
-	denyPublish   bool
-	readOnly      bool
-	allowRawTmux  bool
+	interactive  bool
+	cfg          shuttleengine.Config
+	claude       Config
+	denyPublish  bool
+	readOnly     bool
+	allowRawTmux bool
 }
 
 // standingDeny is one PreToolUse deny lym installs, with the system-prompt sentence announcing it.
@@ -349,14 +342,6 @@ type standingDeny struct {
 // claudeDenies returns the denies keyed on Claude's own tools and payload fields, in the order their PreToolUse entries appear.
 func claudeDenies() []standingDeny {
 	return []standingDeny{
-		{
-			// Denies `lym webster` inside a fork, detected by a top-level agent_id in the payload.
-			// The command ends with `; true`, so it exits 0 and every other call is allowed.
-			matcher:   "Bash",
-			command:   "in=$(cat); { printf '%s' \"$in\" | grep -q '\"agent_id\"'; } && { printf '%s' \"$in\" | grep -Eq 'lym[[:space:]]+webster'; } && echo '" + denyJSON(steerWebsterForkDeny) + "'; true",
-			steer:     steerWebsterForkDeny,
-			installed: func(in denyInputs) bool { return in.forkSubagents },
-		},
 		{
 			matcher:   "AskUserQuestion",
 			command:   "echo '" + denyJSON(steerAskUserQuestionDeny) + "'",
@@ -490,8 +475,8 @@ func renderShellGuard(row shellguard.Row, lymPath string) standingDeny {
 // buildDenyNotice returns the one-line system-prompt notice that announces each deny the given inputs announce.
 // The notice is "" when they announce none.
 // readOnly adds the sentence announcing the read-only edit deny after the shell guard rows' sentences.
-func buildDenyNotice(interactive bool, cfg shuttleengine.Config, claude Config, forkSubagents, denyPublish, readOnly, allowRawTmux bool) string {
-	in := denyInputs{interactive: interactive, cfg: cfg, claude: claude, forkSubagents: forkSubagents, denyPublish: denyPublish, readOnly: readOnly, allowRawTmux: allowRawTmux}
+func buildDenyNotice(interactive bool, cfg shuttleengine.Config, claude Config, denyPublish, readOnly, allowRawTmux bool) string {
+	in := denyInputs{interactive: interactive, cfg: cfg, claude: claude, denyPublish: denyPublish, readOnly: readOnly, allowRawTmux: allowRawTmux}
 	var sentences []string
 	// The notice reads no command, so the denies are rendered over no lym path.
 	for _, deny := range standingDeniesFor(cfg.RefuseRaw, cfg.StrayLymDirs, langtable.Shipped(), cfg.Language, "") {
@@ -530,7 +515,7 @@ func activityStampHook(eventsPathPosix string) []hookEntry {
 // buildSettings marshals settings.json:
 // a Stop hook and the other recording hooks append their events to eventsPathPosix.
 // That path must be a git-bash POSIX path, and it is shell-quoted, so an apostrophe in it cannot break the command.
-// The PreToolUse guardrails follow from interactive, cfg, claude and forkSubagents.
+// The PreToolUse guardrails follow from interactive, cfg and claude.
 // PreToolUse ends with the web hook, bar the edit deny addReadOnlyEditDeny appends after it for a read-only run.
 // The web hook logs each web search and page fetch in the background.
 // denyPublish adds a deny of git push and of gh calls beyond reads, comments, and title and body edits.
@@ -565,7 +550,7 @@ func activityStampHook(eventsPathPosix string) []hookEntry {
 // A contextCap above zero is written as `autoCompactWindow`; zero leaves the key out.
 // lymPath is the lym binary the python row's live check runs, shell-quoted into its command.
 // scope is the session's scope, carried as the document's last keys; the zero scope adds none.
-func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.Config, claude Config, forkSubagents, denyPublish, readOnly, allowRawTmux bool, contextAfterCompaction, turnHookCommand, creelFlagDirPosix, advisorModel string, contextCap int, lymPath string, scope sessionScope) ([]byte, error) {
+func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.Config, claude Config, denyPublish, readOnly, allowRawTmux bool, contextAfterCompaction, turnHookCommand, creelFlagDirPosix, advisorModel string, contextCap int, lymPath string, scope sessionScope) ([]byte, error) {
 	quotedEventsPath := shQuote(eventsPathPosix)
 	recordingHook := func(hookEventName string, alwaysSucceeds bool) []hookEntry {
 		command := recordingCommand(hookEventName, quotedEventsPath)
@@ -611,7 +596,7 @@ func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.C
 		}
 	}
 
-	in := denyInputs{interactive: interactive, cfg: cfg, claude: claude, forkSubagents: forkSubagents, denyPublish: denyPublish, readOnly: readOnly, allowRawTmux: allowRawTmux}
+	in := denyInputs{interactive: interactive, cfg: cfg, claude: claude, denyPublish: denyPublish, readOnly: readOnly, allowRawTmux: allowRawTmux}
 	for _, deny := range standingDeniesFor(cfg.RefuseRaw, cfg.StrayLymDirs, langtable.Shipped(), cfg.Language, lymPath) {
 		if deny.installed(in) {
 			doc.Hooks.PreToolUse = append(doc.Hooks.PreToolUse, hookEntry{

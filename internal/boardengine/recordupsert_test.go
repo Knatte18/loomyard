@@ -93,7 +93,7 @@ func TestUpsertTaskWithRecord_Refusals(t *testing.T) {
 		wantErr  []string
 	}{
 		{
-			name: "RunAgentSession", strandName: "ly:some-task:webster",
+			name: "RunAgentSession", strandName: "ly:some-task:weaver",
 			setup:   func(t *testing.T, b *Board, _ string) { seedDiscussedSketch(t, b, "idea") },
 			wantErr: []string{"lym loom decision replace"},
 		},
@@ -133,7 +133,7 @@ func TestUpsertTaskWithRecord_Refusals(t *testing.T) {
 			name: "RunHeldEntry",
 			setup: func(t *testing.T, b *Board, _ string) {
 				seedDiscussedTask(t, b, "idea")
-				if err := b.SetRunStatus("idea", RunStatus("running", "Webster")); err != nil {
+				if err := b.SetRunStatus("idea", RunStatus("running", "Weave")); err != nil {
 					t.Fatalf("SetRunStatus() error = %v; want nil", err)
 				}
 			},

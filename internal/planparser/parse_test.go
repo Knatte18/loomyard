@@ -1146,7 +1146,7 @@ func TestParsePlan_FirstCard(t *testing.T) {
 	}
 }
 
-// TestOverviewWithoutCardIndex covers the overview comparison form that webster hashes.
+// TestOverviewWithoutCardIndex covers the overview comparison form that a run hashes.
 // An index change leaves the output equal, and a change anywhere else changes it.
 // An index at the end of the file is cut to the end.
 // A missing heading or an unterminated frontmatter fence errors.

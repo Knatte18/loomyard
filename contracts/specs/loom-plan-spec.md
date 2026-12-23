@@ -1,6 +1,6 @@
 # Loom plan-spec — flat card list
 
-> **Status: Contract — pinned.** This doc pins **plan-format**: the flat card-list plan `Plan-Write` writes and webster reads through its sole parser, `internal/planparser`. It is the parser's as-built contract, kept under `contracts/specs/`. The plan writer's prompt carries the LLM-facing subset in the plan-format blocks `contracts/stencils/loom/loom-block-plan-*.md`, which `contracts/stencils/loom/loom-template-plan.md` includes.
+> **Status: Contract — pinned.** This doc pins **plan-format**: the flat card-list plan `Plan-Write` writes and Weaver reads through its sole parser, `internal/planparser`. It is the parser's as-built contract, kept under `contracts/specs/`. The plan writer's prompt carries the LLM-facing subset in the plan-format blocks `contracts/stencils/loom/loom-block-plan-*.md`, which `contracts/stencils/loom/loom-template-plan.md` includes.
 
 ## Files of this contract
 
@@ -28,12 +28,12 @@ That block is deployed as `loom/loom-block-plan-format.md` under the hub's stenc
 This spec does not restate it.
 
 The card is the plan's unit.
-How webster groups cards into batches is no card property; `internal/batcher`'s package doc describes it.
+How Weaver groups cards into batches is no card property; `internal/batcher`'s package doc describes it.
 
 ## Plan vs. schedule
 
 A valid plan is executable strictly in card-number order: a card never depends on anything a later card does.
-Webster runs the cards in that order and never sorts them,
+Weaver takes a card out of that order only where no dependency the plan shows forbids it,
 so a card that needs a symbol, file or fixture a later card creates is a defect of the plan.
 `uses-later-target` and `delete-before-reference` refuse the cases a card's own refs show;
 every other dependency on a later card is the writer's to avoid and the plan reviewer's to flag.
@@ -165,9 +165,9 @@ survive a delete or a rename without failing the build.
 A rename also rewrites the symbol's own doc-comment opening to the new name, and the same grep pass verifies it.
 
 A `Create` target under the worktree root's git-ignored `.scratch/` is a transient draft:
-the card may remove it once read, and Webster's `create-not-done` check skips it.
+the card may remove it once read, and Weaver's `create-not-done` check skips it.
 A target no glyph spells, such as a path whose directory holds a space, stays a plain path,
-and Webster's done-checks judge it by whether the path exists.
+and Weaver's done-checks judge it by whether the path exists.
 A card that renames or deletes what an earlier card targets never shares that card's batch.
 
 ## The shape classifier
@@ -323,15 +323,13 @@ and a half-done card restarts from a clean tree.
 
 ## Pattern-Departure trailer
 
-A Webster fork, the recovery strand or a verify-gate fixer records each departure from a card as one trailer line.
+Weaver's implementer or a gate fixer records each departure from a card as one trailer line.
 A departure is a change of the card's way because a PATTERN entry forbids it.
 The line goes in the departing commit's body, in the commit message's last paragraph, where git reads trailers:
 `Pattern-Departure: <PATTERN-entry-id> — <what differs from the card and why>`.
 The overview's `## PATTERN changes` can declare an entry changed.
 A departure from such an entry cites the declared new text, never the old.
-`record-batch` and `recover-batch` fill the digest's `departures` from trailers.
-They read the trailers of the batch's own non-merge first-parent commits.
-The verify gate reads the verify-gate fixers' trailers.
+When Weaver records a batch, it fills the digest's `departures` from the trailers of the batch's own non-merge first-parent commits.
 Code-Review reads them in the commit messages of its range.
 
 ## verify model
@@ -339,30 +337,26 @@ Code-Review reads them in the commit messages of its range.
 The hub's tests run through `lym gate test`.
 It runs the numbered tiers `gate.yaml` declares over a scope lym computes.
 A gate key names a site's tiers and scope, `card`, `diff` or `all`.
-A Go site runs `lym gate test --wait --gate <key>`; an agent's card, batch and `webster-fix` calls carry no `--wait`.
-The `card` key runs per card over the cards' packages alone,
-and the `batch` key per batch, scoped as its bullet below states;
-`webster-fix` in Webster's verify fixers;
-`webster` once for the whole plan;
+A Go site runs `lym gate test --wait --gate <key>`; an agent's card and batch calls carry no `--wait`.
+The `card` key runs per card and once per batch, over the cards' packages alone;
+`weave` once for the whole plan;
 `finalize` at Finalize.
 The plan writer and reviewer get the hub's tiers and gate keys in their prompts,
 so a plan names no gate, tier list or target list.
 
-- **Per card.** The fork runs `lym gate test --gate card --card <card id>`.
+- **Per card.** The implementer runs `lym gate test --gate card --card <card id>`.
   The call computes the card's packages from the plan and runs every tier the key lists over them alone.
   It also runs tier1 over the packages where the change edits a test file and that hold tier1 tests, unless the key lists tier1 or a tier that covers it.
   It then runs the `//lym:guard` tests of the tiers the key lists, and the lints the key lists.
-  A higher tier's `//lym:guard` tests wait for the batch gate.
+  A higher tier's `//lym:guard` tests wait for the plan's gate.
   It does not test the rest of the module,
   or the tiers the key leaves out, tier1 aside over those packages,
   and a passing call names the declared tiers it did not run.
-- **Per batch.** The fork runs `lym gate test --gate batch` after its last card.
-  The call carries one `--card <card id>` per card of the batch.
-  Its tier0 run holds the packages that depend on the cards' packages;
-  each tier above tier0 that does not cover tier0 runs the cards' packages alone.
-  A tier that runs whole is not narrowed.
-  It then runs every `//lym:guard` test its listed runs leave out.
-- **Per plan.** The `webster` gate runs once, a must-pass gate on Merriam that sends a failure back to Merriam.
+- **Per batch.** The implementer runs `lym gate test --gate card` again after its last card.
+  The call carries one `--card <card id>` per card of the batch, so it runs every card's packages together.
+- **Per plan.** The gate `weaver.verify_gate` names, `weave` by default, runs after the last batch.
+  It runs the packages that depend on the cards' packages and every `//lym:guard` test.
+  Weaver sends a failure that survives a rerun to a cold verify fixer and runs the gate again.
 - Tier 3 tests drive a real LLM or a real desktop session; no gate runs them.
 
 Finalize runs its own gate key whenever the tree differs from the last verified tree.
@@ -552,6 +546,6 @@ Card 5's `New` side is a handle, because the renamed symbol does not exist until
 
 ## Related
 
-- [webster-spec.md](webster-spec.md) and `internal/websterengine`'s package documentation:
+- [implementer-spec.md](implementer-spec.md) and `internal/weaverengine`'s package documentation:
   the module that executes this format.
 - `contracts/stencils/loom/loom-template-plan.md` and the plan-format blocks it includes — what `Plan-Write` reads.

@@ -128,7 +128,7 @@ const (
 )
 
 // fixedGateTierLists holds the tier list for each fixture gate; one gate's highest tier differs from its first.
-var fixedGateTierLists = map[string][]int{"finalize": {0, 1}, "webster": {0}}
+var fixedGateTierLists = map[string][]int{"finalize": {0, 1}, "weave": {0}}
 
 // fixedGateTiers returns a copy of the tier list for a named gate, or an error for an unknown gate.
 func fixedGateTiers(gate string) ([]int, error) {

@@ -12,7 +12,7 @@ Run it before you settle an escalation or record a call on a run, and settle by 
 
 ## Escalations from a child
 
-The driver, webster or a review loop that cannot go on escalates to you.
+The driver or a review loop that cannot go on escalates to you.
 The driver hands a stop it cannot settle to an arbiter first,
 so its stop report carries the arbiter's verdict path and question:
 read the verdict first and act on its question instead of re-deriving the stop.
@@ -114,8 +114,7 @@ An instruction outside a role's limits goes to the party in the right column, ne
 
 | Role | Limits its stencil sets | Who carries out an instruction outside them |
 |---|---|---|
-| Webster master | runs no git, edits only its two contract files and its friction note, spawns only forks | you, through the run's own verbs |
-| Implementer fork | no `lym webster` command, writes only its batch report | webster's recovery, then you |
+| Weaver's implementer | builds its batch's cards, never pushes, writes only its report under `_lym/weaver` | you, once it reports `NEEDS_PARENT` |
 | Driver | drives one run through `lym shed step`, edits no source | you, by message |
 | Review judge | reads and judges, edits no target | the producer it sent back |
 | Discussion, Plan, Rework | write their own output files only | you, through a decision or a goto |

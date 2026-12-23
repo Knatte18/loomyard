@@ -37,7 +37,7 @@ func recordingHookCommands(t *testing.T, eventsPath string) map[string]string {
 	t.Helper()
 	commands := map[string]string{}
 	for _, interactive := range []bool{false, true} {
-		data, err := buildSettings(eventsPath, interactive, shuttleengine.Config{}, Config{}, false, false, false, false, "", "", "", "", 0, testLymPath, sessionScope{})
+		data, err := buildSettings(eventsPath, interactive, shuttleengine.Config{}, Config{}, false, false, false, "", "", "", "", 0, testLymPath, sessionScope{})
 		if err != nil {
 			t.Fatalf("buildSettings() error: %v", err)
 		}
@@ -224,7 +224,7 @@ func (fx turnHookFixture) commands(t *testing.T, inHub bool) (prompt, stop strin
 	if inHub {
 		flagDir = fx.flagDir
 	}
-	data, err := buildSettings(fx.eventsPath, false, shuttleengine.Config{}, Config{}, false, false, false, false, "", fx.turnHookCommand, flagDir, "", 0, testLymPath, sessionScope{})
+	data, err := buildSettings(fx.eventsPath, false, shuttleengine.Config{}, Config{}, false, false, false, "", fx.turnHookCommand, flagDir, "", 0, testLymPath, sessionScope{})
 	if err != nil {
 		t.Fatalf("buildSettings() error: %v", err)
 	}

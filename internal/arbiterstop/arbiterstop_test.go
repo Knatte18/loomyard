@@ -20,7 +20,7 @@ import (
 )
 
 // TestCheck_RefusesLandingHalts pins Check's refusal of a blocked landing halt, ending in HandBackWayForward.
-// It also pins that Check admits a Webster reroute-cap halt and an ordinary blocked halt.
+// It also pins that Check admits a Weave reroute-cap halt and an ordinary blocked halt.
 func TestCheck_RefusesLandingHalts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -35,7 +35,7 @@ func TestCheck_RefusesLandingHalts(t *testing.T) {
 		{name: "landing halt at Finalize", producer: "Finalize", reason: landingshed.LandingStopPrefix + "the fixer escalated; way forward: resolve it, then `lym loom resume`", wantErr: true, wantHandsBack: true},
 		{name: "decision halt at Discussion-Bouncer", producer: "Discussion-Bouncer", reason: shedadapters.DecisionHaltPrefix + "bouncer Discussion-Bouncer: round 2's recorded accept is held by a refusal; way forward: x", wantErr: true, wantHandsBack: true},
 		{name: "blocked halt at Discussion-Bouncer without the prefix", producer: "Discussion-Bouncer", reason: "a plain halt"},
-		{name: "reroute-cap halt at Webster", producer: "Webster", reason: shedengine.ReasonRerouteCapReached + ": Webster rerouted to Plan-Write 3 times; way forward: x"},
+		{name: "reroute-cap halt at Weave", producer: "Weave", reason: shedengine.ReasonRerouteCapReached + ": Weave rerouted to Plan-Write 3 times; way forward: x"},
 		{name: "ordinary blocked halt", producer: "Plan-Write", reason: "a plain halt"},
 		{name: "escalate halt at Finalize", producer: "Finalize", reason: landingshed.EscalateStopPrefix + "the fixer of Finalize found a parent change that conflicts with a decision of the record; way forward: record the deciding decision, then `lym loom resume`"},
 	}

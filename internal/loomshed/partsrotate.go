@@ -37,10 +37,10 @@ func NewPartsDirRotator(anchorPath string, now func() time.Time) func() (string,
 // On a retry, the parts archive finds nothing left to move,
 // and the plan rotation still announces the prior plan.
 // The closure returns the plan rotation's prompt amendment, which the producer sets as the chair's prior-plan block.
-// stencilsDir and archiveWebster are passed on to the plan rotation.
+// stencilsDir and archiveRunRecord are passed on to the plan rotation.
 // A nil now defaults to time.Now.
-func NewPartsPlanRotator(anchorPath, stencilsDir string, archiveWebster func(dest string) error, now func() time.Time) func() (string, error) {
-	rotatePlan := NewPlanDirRotator(anchorPath, stencilsDir, archiveWebster, now)
+func NewPartsPlanRotator(anchorPath, stencilsDir string, archiveRunRecord func(dest string) error, now func() time.Time) func() (string, error) {
+	rotatePlan := NewPlanDirRotator(anchorPath, stencilsDir, archiveRunRecord, now)
 	partsFileName := filepath.Base(partsparser.File(anchorPath))
 	return func() (string, error) {
 		if err := archivePartsEntries(anchorPath, func(name string) bool { return name == partsFileName }, now); err != nil {

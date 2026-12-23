@@ -195,7 +195,7 @@ func TestFinalizeVerify_FailureRecord(t *testing.T) {
 			name: "a trace error writes the record without the trace",
 			log:  tierLog,
 			trace: func(string, string) (verifytree.FailureTrace, error) {
-				return traced, errors.New("no webster state")
+				return traced, errors.New("no weaver state")
 			},
 			wantTests: 1, wantCalled: true,
 		},

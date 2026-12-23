@@ -15,7 +15,7 @@
 # tokencount.sh
 # tokencount.sh -last 10
 # tokencount.sh -since 2026-10-31
-# tokencount.sh -detail bugfix-sessions bugfix-webster
+# tokencount.sh -detail bugfix-sessions bugfix-weaver
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 (cd "$REPO_ROOT" && go run ./tools/tokencount -out .scratch/token-usage-by-role.md "$@")

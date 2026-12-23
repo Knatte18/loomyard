@@ -14,7 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/websterengine"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
 // setupPlanDir creates a plan directory (_lym/plan) under a fresh t.TempDir() anchor, writes the
@@ -38,11 +38,12 @@ func fixedPlanClock() time.Time {
 	return time.Date(2026, 8, 24, 17, 0, 0, 0, time.UTC)
 }
 
-// noWebsterArchive is the archiveWebster seam of a rotation with no webster run record.
-func noWebsterArchive(string) error { return nil }
+// noRunRecordArchive is the archiveRunRecord seam of a rotation with no run record.
+func noRunRecordArchive(string) error { return nil }
 
-// websterArchiveRecorder is an archiveWebster seam recording each destination it is handed, and what the plan directory held at the time.
-type websterArchiveRecorder struct {
+// runRecordArchiveRecorder is an archiveRunRecord seam that records each destination it is handed.
+// It also records what the plan directory held at the time.
+type runRecordArchiveRecorder struct {
 	planDir string
 	err     error
 	dests   []string
@@ -50,7 +51,7 @@ type websterArchiveRecorder struct {
 	planFilesAtCall []int
 }
 
-func (r *websterArchiveRecorder) archive(dest string) error {
+func (r *runRecordArchiveRecorder) archive(dest string) error {
 	entries, _ := os.ReadDir(r.planDir)
 	n := 0
 	for _, e := range entries {
@@ -71,9 +72,9 @@ func TestNewPlanDirRotator(t *testing.T) {
 		const lensReport = "lens-review.lens-generic.md"
 		names := []string{"00-overview.md", "01-card-one.md", planparser.LensReviewFileName, lensReport}
 		anchorPath, planDir := setupPlanDir(t, names...)
-		webster := &websterArchiveRecorder{planDir: planDir}
+		recorder := &runRecordArchiveRecorder{planDir: planDir}
 
-		amendment, err := NewPlanDirRotator(anchorPath, stencilkit.Seed(t), webster.archive, fixedPlanClock)()
+		amendment, err := NewPlanDirRotator(anchorPath, stencilkit.Seed(t), recorder.archive, fixedPlanClock)()
 		if err != nil {
 			t.Fatalf("rotate() error = %v; want nil", err)
 		}
@@ -97,17 +98,17 @@ func TestNewPlanDirRotator(t *testing.T) {
 			}
 		}
 
-		// The record is archived once, into the archive's webster subdirectory, before the plan files move.
-		wantDest := filepath.Join(archiveDir, "webster")
-		if len(webster.dests) != 1 || webster.dests[0] != wantDest || webster.planFilesAtCall[0] != len(names) {
-			t.Errorf("webster archive calls = %v with %v plan files at call; want one call to %q with every plan file still in place", webster.dests, webster.planFilesAtCall, wantDest)
+		// The record is archived once, into the archive's weaver subdirectory, before the plan files move.
+		wantDest := filepath.Join(archiveDir, "weaver")
+		if len(recorder.dests) != 1 || recorder.dests[0] != wantDest || recorder.planFilesAtCall[0] != len(names) {
+			t.Errorf("run record archive calls = %v with %v plan files at call; want one call to %q with every plan file still in place", recorder.dests, recorder.planFilesAtCall, wantDest)
 		}
 	})
 
 	t.Run("LensReviewAloneMovesWithAnEmptyAmendment", func(t *testing.T) {
 		anchorPath, planDir := setupPlanDir(t, planparser.LensReviewFileName)
 
-		amendment, err := NewPlanDirRotator(anchorPath, stencilkit.Seed(t), noWebsterArchive, fixedPlanClock)()
+		amendment, err := NewPlanDirRotator(anchorPath, stencilkit.Seed(t), noRunRecordArchive, fixedPlanClock)()
 		if err != nil || amendment != "" {
 			t.Fatalf("rotate() = %q, %v; want an empty amendment, since no plan is left to carry forward", amendment, err)
 		}
@@ -116,14 +117,14 @@ func TestNewPlanDirRotator(t *testing.T) {
 		}
 	})
 
-	t.Run("NothingToRotateNeverArchivesTheWebsterRecord", func(t *testing.T) {
+	t.Run("NothingToRotateNeverArchivesTheRunRecord", func(t *testing.T) {
 		emptyAnchor, emptyPlanDir := setupPlanDir(t)
 		absentAnchor := t.TempDir()
 		for name, anchorPath := range map[string]string{"empty plan directory": emptyAnchor, "absent plan directory": absentAnchor} {
-			webster := &websterArchiveRecorder{planDir: planparser.PlanDir(anchorPath)}
-			amendment, err := NewPlanDirRotator(anchorPath, stencilkit.Seed(t), webster.archive, fixedPlanClock)()
-			if err != nil || amendment != "" || len(webster.dests) != 0 {
-				t.Errorf("%s: rotate() = %q, %v with webster calls %v; want a no-op", name, amendment, err, webster.dests)
+			recorder := &runRecordArchiveRecorder{planDir: planparser.PlanDir(anchorPath)}
+			amendment, err := NewPlanDirRotator(anchorPath, stencilkit.Seed(t), recorder.archive, fixedPlanClock)()
+			if err != nil || amendment != "" || len(recorder.dests) != 0 {
+				t.Errorf("%s: rotate() = %q, %v with archive calls %v; want a no-op", name, amendment, err, recorder.dests)
 			}
 		}
 		if entries, err := os.ReadDir(emptyPlanDir); err != nil || len(entries) != 0 {
@@ -134,14 +135,14 @@ func TestNewPlanDirRotator(t *testing.T) {
 		}
 	})
 
-	t.Run("AWebsterArchiveFailureLeavesEveryPlanFileInPlaceAndARetryRotates", func(t *testing.T) {
+	t.Run("AnArchiveFailureLeavesEveryPlanFileInPlaceAndARetryRotates", func(t *testing.T) {
 		anchorPath, planDir := setupPlanDir(t, "00-overview.md", "01-card-one.md")
-		busy := fmt.Errorf("%w: %q (run.lock held); way forward: wait for the run to finish, then retry", websterengine.ErrRunBusy, "scratch")
-		webster := &websterArchiveRecorder{planDir: planDir, err: busy}
-		rotate := NewPlanDirRotator(anchorPath, stencilkit.Seed(t), webster.archive, fixedPlanClock)
+		busy := fmt.Errorf("%w: %q (run.lock held); way forward: wait for the run to finish, then retry", weaverengine.ErrRunBusy, "scratch")
+		recorder := &runRecordArchiveRecorder{planDir: planDir, err: busy}
+		rotate := NewPlanDirRotator(anchorPath, stencilkit.Seed(t), recorder.archive, fixedPlanClock)
 
 		_, err := rotate()
-		if !errors.Is(err, websterengine.ErrRunBusy) || !strings.Contains(err.Error(), "wait for the run to finish") {
+		if !errors.Is(err, weaverengine.ErrRunBusy) || !strings.Contains(err.Error(), "wait for the run to finish") {
 			t.Fatalf("rotate() error = %v; want the busy refusal with its way forward", err)
 		}
 		for _, name := range []string{"00-overview.md", "01-card-one.md"} {
@@ -150,7 +151,7 @@ func TestNewPlanDirRotator(t *testing.T) {
 			}
 		}
 
-		webster.err = nil
+		recorder.err = nil
 		if amendment, err := rotate(); err != nil || !strings.Contains(amendment, "00-overview.md") {
 			t.Fatalf("retry rotate() = %q, %v; want the plan rotated and announced", amendment, err)
 		}
@@ -161,7 +162,7 @@ func TestNewPlanDirRotator(t *testing.T) {
 		colliding := filepath.Join(planDir, planparser.ArchiveDirName(stamp, ""))
 		writeTestFile(t, filepath.Join(colliding, "00-overview.md"), "old")
 
-		amendment, err := NewPlanDirRotator(anchorPath, stencilkit.Seed(t), noWebsterArchive, fixedPlanClock)()
+		amendment, err := NewPlanDirRotator(anchorPath, stencilkit.Seed(t), noRunRecordArchive, fixedPlanClock)()
 		if err != nil {
 			t.Fatalf("rotate() error = %v; want nil", err)
 		}
@@ -177,7 +178,7 @@ func TestNewPlanDirRotator(t *testing.T) {
 	t.Run("MissingStencilWithPriorFilesIsAnErrorAndMovesNothing", func(t *testing.T) {
 		anchorPath, planDir := setupPlanDir(t, "00-overview.md")
 
-		if _, err := NewPlanDirRotator(anchorPath, t.TempDir(), noWebsterArchive, fixedPlanClock)(); err == nil {
+		if _, err := NewPlanDirRotator(anchorPath, t.TempDir(), noRunRecordArchive, fixedPlanClock)(); err == nil {
 			t.Fatalf("rotate() error = nil; want a render error when the stencil is missing")
 		}
 		// The render runs before any move,

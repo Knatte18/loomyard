@@ -304,14 +304,13 @@ func TestKeepWarmCaps(t *testing.T) {
 		wantErrContains []string
 	}{
 		{name: "template_driver", role: "driver", claude: templateConfig(t), wantCap: 250 * time.Second},
-		{name: "template_webster", role: "webster", claude: templateConfig(t), wantCap: 250 * time.Second},
 		{name: "template_orch", role: "orch", claude: templateConfig(t), wantCap: 250 * time.Second},
 		{name: "template_unmapped_role", role: "implementer", claude: templateConfig(t), wantCap: 250 * time.Second},
-		{name: "role_entry_replaces_default", role: "webster", claude: keepWarmConfig(t, "250s", map[string]string{"webster": "20m"}), wantCap: 20 * time.Minute},
-		{name: "role_entry_leaves_other_roles", role: "driver", claude: keepWarmConfig(t, "250s", map[string]string{"webster": "20m"}), wantCap: 250 * time.Second},
+		{name: "role_entry_replaces_default", role: "orch", claude: keepWarmConfig(t, "250s", map[string]string{"orch": "20m"}), wantCap: 20 * time.Minute},
+		{name: "role_entry_leaves_other_roles", role: "driver", claude: keepWarmConfig(t, "250s", map[string]string{"orch": "20m"}), wantCap: 250 * time.Second},
 		{name: "default_below_floor", role: "driver", claude: keepWarmConfig(t, "59s", nil), wantErrContains: []string{"keep_warm_cap", "59s", "lym config claude"}},
 		{name: "default_at_default_lifetime", role: "driver", claude: keepWarmConfig(t, "5m", nil), wantErrContains: []string{"keep_warm_cap", "5m", "lym config claude"}},
-		{name: "role_entry_above_long_cap", role: "webster", claude: keepWarmConfig(t, "250s", map[string]string{"webster": "56m"}), wantErrContains: []string{"keep_warm_cap_roles[webster]", "56m", "lym config claude"}},
+		{name: "role_entry_above_long_cap", role: "orch", claude: keepWarmConfig(t, "250s", map[string]string{"orch": "56m"}), wantErrContains: []string{"keep_warm_cap_roles[orch]", "56m", "lym config claude"}},
 		{name: "role_entry_at_role_lifetime", role: "driver", claude: keepWarmConfig(t, "250s", map[string]string{"driver": "6m"}), wantErrContains: []string{"keep_warm_cap_roles[driver]", "6m", "lym config claude"}},
 		{name: "default_not_a_duration", role: "driver", claude: keepWarmConfig(t, "abc", nil), wantErrContains: []string{"keep_warm_cap", "abc", "lym config claude"}},
 		{name: "invalid_claude_config", role: "driver", invalidConfig: true, wantErrContains: invalidConfigWant},
@@ -386,12 +385,11 @@ func TestPrepare_ThreadsSpecIntoLaunchCmds(t *testing.T) {
 		{name: "permission_interactive_prompt", spec: shuttleengine.Spec{PermissionMode: "prompt", Interactive: true}, claude: templateConfig(t), onBothLines: flagExpectation{absent: []string{skipPermissions}}},
 		{name: "ttl_driver_gets_five_minutes", spec: shuttleengine.Spec{Role: "driver"}, claude: templateConfig(t), onBothLines: flagExpectation{present: []string{promptCacheTTLAssignment("5m")}}},
 		{name: "ttl_orch_gets_one_hour", spec: shuttleengine.Spec{Role: "orch"}, claude: templateConfig(t), onBothLines: flagExpectation{present: []string{promptCacheTTLAssignment("1h")}}},
-		{name: "ttl_webster_gets_one_hour", spec: shuttleengine.Spec{Role: "webster"}, claude: templateConfig(t), onBothLines: flagExpectation{present: []string{promptCacheTTLAssignment("1h")}}},
 		{name: "ttl_unmapped_role_gets_default", spec: shuttleengine.Spec{Role: "implementer"}, claude: templateConfig(t), onBothLines: flagExpectation{present: []string{promptCacheTTLAssignment("5m")}}},
 		{name: "ttl_empty_role_gets_default", spec: shuttleengine.Spec{}, claude: templateConfig(t), onBothLines: flagExpectation{present: []string{promptCacheTTLAssignment("5m")}}},
 		{name: "ttl_empty_role_ignores_empty_map_key", spec: shuttleengine.Spec{}, claude: ttlConfig(t, "", map[string]string{"": "1h"}), onBothLines: flagExpectation{present: []string{promptCacheTTLAssignment("5m")}}},
 		{name: "ttl_map_entry_overrides_default", spec: shuttleengine.Spec{Role: "orch"}, claude: ttlConfig(t, "", map[string]string{"orch": "1h"}), onBothLines: flagExpectation{present: []string{promptCacheTTLAssignment("1h")}}},
-		{name: "ttl_role_missing_from_map_gets_default", spec: shuttleengine.Spec{Role: "driver"}, claude: ttlConfig(t, "", map[string]string{"webster": "1h"}), onBothLines: flagExpectation{present: []string{promptCacheTTLAssignment("5m")}}},
+		{name: "ttl_role_missing_from_map_gets_default", spec: shuttleengine.Spec{Role: "driver"}, claude: ttlConfig(t, "", map[string]string{"orch": "1h"}), onBothLines: flagExpectation{present: []string{promptCacheTTLAssignment("5m")}}},
 		{name: "ttl_default_one_hour_reaches_unmapped_role", spec: shuttleengine.Spec{Role: "orch"}, claude: ttlConfig(t, "1h", nil), onBothLines: flagExpectation{present: []string{promptCacheTTLAssignment("1h")}}},
 	}
 	check := func(t *testing.T, label, line string, want flagExpectation) {
@@ -440,7 +438,7 @@ func TestPrepare_AppendSystemPromptMatchesDenyNotice(t *testing.T) {
 					claude.DenyAskUserQuestion = denyAsk
 					cfg := shuttleengine.Config{DenyPython: denyPython}
 					spec := shuttleengine.Spec{Prompt: "do the thing", PromptEngine: engineName, Interactive: interactive, ForkSubagents: fork}
-					notice := buildDenyNotice(interactive, cfg, claude, fork, false, false, false)
+					notice := buildDenyNotice(interactive, cfg, claude, false, false, false)
 
 					runDir := t.TempDir()
 					launch, err := engineWith(t, claude).Prepare(runDir, spec, cfg)
@@ -673,7 +671,7 @@ func TestPrepare_AppendsStandingPassages(t *testing.T) {
 			runDir := t.TempDir()
 			claude := templateConfig(t)
 			spec := shuttleengine.Spec{Prompt: "do the thing", PromptEngine: engineName, Role: tt.role}
-			notice := buildDenyNotice(spec.Interactive, shuttleengine.Config{}, claude, false, false, false, false)
+			notice := buildDenyNotice(spec.Interactive, shuttleengine.Config{}, claude, false, false, false)
 			if _, err := engine.Prepare(runDir, spec, shuttleengine.Config{}); err != nil {
 				t.Fatalf("Prepare() error: %v; want nil", err)
 			}

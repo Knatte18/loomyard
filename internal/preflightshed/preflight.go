@@ -69,7 +69,7 @@ func wayForward(report preflight.Report) string {
 // Checks holds the optional checks the Preflight row runs after the hub reconcile and before preflight.Check.
 // They run in field order, and a nil field runs no check.
 type Checks struct {
-	// Batcher loads batcher.yaml and resolves each implementer's batch profile in it.
+	// Batcher loads batcher.yaml and resolves Weaver's batch profile in it.
 	// A failure makes the row stuck, with the batchifier reason and the way forward its error calls for.
 	Batcher func() error
 	// Stencils composes the recipe's seat tables.
@@ -102,9 +102,9 @@ var _ shedengine.ShedProducer = (*preflightProducer)(nil)
 const batchifierReasonPrefix = "batchifier did not resolve: "
 
 // batchifierWayForward closes the batchifier reason;
-// the fault is in batcher.yaml or in an implementer's profile choice, so the step names both.
+// the fault is in batcher.yaml or in the implementer's profile choice, so the step names both.
 var batchifierWayForward = "; way forward: fix batcher.yaml, or the implementer key (" +
-	strings.Join(batcher.ChoiceKeyNames(), " or ") + ") whose profile the error names, then re-step"
+	batcher.ChoiceKeyName() + ") whose profile the error names, then re-step"
 
 // retiredKeyWayForward completes the way forward that a retired-key error already ends with.
 // The error's own text names the reconcile that removes the key from a worktree or local file,

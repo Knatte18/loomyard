@@ -13,7 +13,7 @@ Held by review alone; no test enforces it.
 
 ## Friction capture
 
-Rule: Halting or crash-resuming a run, or refusing in webster:
+Rule: Halting or crash-resuming a run:
 Go writes a note via `internal/friction`; none is deleted before a reflection covers it. (test)
 
 A copy of a run's notes is written only by `internal/friction`'s `CopyNotes`, so the notes keep their one writer.

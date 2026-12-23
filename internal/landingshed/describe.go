@@ -62,7 +62,7 @@ type DescribeInputs struct {
 	StencilsDir string
 	// DecisionRecordPath is the run's decision record, which the agent reads.
 	DecisionRecordPath string
-	// RunRecordPath is the live generation's webster summary.md, read only for manual-check items.
+	// RunRecordPath is the live generation's run summary.md, read only for manual-check items.
 	// Optional: a run with no such record passes a path that does not exist, or an empty string.
 	RunRecordPath string
 	// PriorRunRecordPaths are the summary.md files of the generations a rework round retired, oldest first.

@@ -10,6 +10,8 @@ import (
 	"reflect"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -38,8 +40,12 @@ func TestReport_JournalAndReadsAreOptional(t *testing.T) {
 			t.Parallel()
 			path := filepath.Join(t.TempDir(), runplan.ReportFileName(1, "journal"))
 			want := &runplan.Report{Status: runplan.ReportStatusOK, HeadSHA: "abc123", Journal: tt.journal, Reads: tt.reads}
-			if err := runplan.WriteReport(path, want); err != nil {
-				t.Fatalf("WriteReport() error = %v; want nil", err)
+			data, err := yaml.Marshal(want)
+			if err != nil {
+				t.Fatalf("marshal report: %v", err)
+			}
+			if err := os.WriteFile(path, data, 0o644); err != nil {
+				t.Fatalf("write report: %v", err)
 			}
 			got, err := runplan.ParseReport(path)
 			if err != nil {

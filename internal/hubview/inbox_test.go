@@ -28,10 +28,10 @@ func inboxTestRuns() []HubRun {
 		{Slug: "alpha", Handle: "T1", Title: "Alpha", State: runfsm.Halted, Row: "Code-Review", Halt: &Halt{
 			Class: stopclass.ClassOperatorStep, HaltsAtRow: 1, StuckCause: "needs a key", Since: at(time.Hour),
 		}},
-		{Slug: "bravo", State: runfsm.Halted, Row: "Webster", Halt: &Halt{
+		{Slug: "bravo", State: runfsm.Halted, Row: "Weave", Halt: &Halt{
 			Class: stopclass.ClassRowDefect, HaltsAtRow: 1, Since: at(2 * time.Hour), ChaseAfter: 30 * time.Minute,
 		}},
-		{Slug: "charlie", State: runfsm.Halted, Row: "Webster", Halt: &Halt{
+		{Slug: "charlie", State: runfsm.Halted, Row: "Weave", Halt: &Halt{
 			Class: stopclass.ClassRowDefect, HaltsAtRow: 3, Since: at(30 * time.Minute),
 		}},
 		{
@@ -39,7 +39,7 @@ func inboxTestRuns() []HubRun {
 			PullRequest: &PullRequest{Number: 7, URL: testPullRequestURL},
 			Asks:        []ParentAsk{{Number: 1, Round: 2, AskedAt: at(10 * time.Minute), Deadline: inboxTestNow.Add(5 * time.Minute)}},
 			Notices:     []Notice{{Condition: "quiet", Since: at(20 * time.Minute)}},
-			Asking:      []AskingSession{{Strand: "ly:delta:webster", Since: at(5 * time.Minute)}},
+			Asking:      []AskingSession{{Strand: "ly:delta:weaver", Since: at(5 * time.Minute)}},
 		},
 		{Slug: "echo", State: runfsm.Halted, Row: "Plan", Halt: &Halt{
 			Since: at(4 * time.Hour), ChaseAfter: 30 * time.Minute, Awaiting: true,
@@ -53,7 +53,7 @@ func inboxTestRuns() []HubRun {
 			PullRequest: &PullRequest{Number: 8, URL: testPullRequestURL},
 			Asks:        []ParentAsk{{Number: 1, Round: 1, AskedAt: at(time.Minute), Deadline: inboxTestNow}},
 			Notices:     []Notice{{Condition: "driver-dead", Since: at(time.Minute)}},
-			Asking:      []AskingSession{{Strand: "ly:hotel:webster", Since: at(time.Minute)}},
+			Asking:      []AskingSession{{Strand: "ly:hotel:weaver", Since: at(time.Minute)}},
 		},
 	}
 }
@@ -165,14 +165,14 @@ func TestInboxPanel(t *testing.T) {
 			`<textarea name="change"`:             1,
 			`<select name="severity"`:             1,
 			"<option>BLOCKING</option><option>MEDIUM</option><option>LOW</option><option>NIT</option>": 1,
-			`class="add-finding"`:                    1,
-			`hx-post="/h/aa/a/pr-continue"`:          1,
-			`hx-post="/h/aa/a/open-pane"`:            1,
-			`name="strand" value="ly:delta:webster"`: 1,
-			`<option>Code-Review</option>`:           1,
-			"<fieldset disabled>":                    0,
-			`hx-post="/h/aa/end"`:                    0,
-			`<input type="hidden" name="key"`:        0,
+			`class="add-finding"`:                   1,
+			`hx-post="/h/aa/a/pr-continue"`:         1,
+			`hx-post="/h/aa/a/open-pane"`:           1,
+			`name="strand" value="ly:delta:weaver"`: 1,
+			`<option>Code-Review</option>`:          1,
+			"<fieldset disabled>":                   0,
+			`hx-post="/h/aa/end"`:                   0,
+			`<input type="hidden" name="key"`:       0,
 		} {
 			if got := strings.Count(page, want); got != n {
 				t.Errorf("Render() holds %q %d times; want %d: %s", want, got, n, page)

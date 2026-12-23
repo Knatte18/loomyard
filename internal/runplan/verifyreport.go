@@ -31,7 +31,6 @@ type VerifyGateReport struct {
 	// Cap is the gate entry's re-prompt budget, so a failed evaluation's number can run one past it.
 	Cap int `yaml:"cap"`
 	// Command is the verify command the failed evaluation ran.
-	// It is empty for a run-level entry's failure and for a dirty tree found before the command was rendered.
 	Command string `yaml:"command,omitempty"`
 	// ExitCode is the failed verify command's exit code, zero for a failure that ran no command.
 	ExitCode int `yaml:"exit_code,omitempty"`
@@ -56,15 +55,8 @@ type VerifyGateReport struct {
 	LogPath string `yaml:"log_path,omitempty"`
 	// Hint lists the NN-slug labels of the cards whose commits touched a failing package, in trail order.
 	Hint []string `yaml:"hint,omitempty"`
-	// FixCommits lists the fixers' commits above the pre-fix head, oldest first.
-	FixCommits []string `yaml:"fix_commits,omitempty"`
 	// Fixer names the fixer this failure goes to, in the implementer's own vocabulary.
 	Fixer string `yaml:"fixer,omitempty"`
-	// Entry names the run-level gate entry, other than the verify entry, whose failure this report records.
-	// It is empty for a verify failure.
-	Entry string `yaml:"entry,omitempty"`
-	// Findings is the failed Entry's own findings text, and is empty for a verify failure.
-	Findings string `yaml:"findings,omitempty"`
 }
 
 // WriteVerifyGateReport serializes r to path, replacing any earlier file atomically.
@@ -160,8 +152,7 @@ func RenderVerifyGateFindings(r VerifyGateReport, wayForward string) string {
 
 // RenderVerifyGateFailure returns what failed in r.
 // The text omits the evaluation number, the re-prompt limit and the way forward to a fixer.
-// It gives the named entry's findings.
-// Otherwise it gives the dirty paths, the timeout sentence, a hang or the failing identities.
+// It gives the dirty paths, the timeout sentence, a hang or the failing identities.
 // A failure that named no test gives the exit code, the log path and the log tail.
 // It has no identity list and no card hint.
 // A timeout carries the log path and tail.
@@ -171,11 +162,6 @@ func RenderVerifyGateFindings(r VerifyGateReport, wayForward string) string {
 // A watchdog quit also names the window and the operator's way forward.
 func RenderVerifyGateFailure(r VerifyGateReport) string {
 	var b strings.Builder
-	if r.Entry != "" {
-		fmt.Fprintf(&b, "The run-level %q entry failed:\n%s\n", r.Entry, r.Findings)
-		return b.String()
-	}
-
 	if len(r.Dirty) > 0 {
 		b.WriteString("The worktree is not clean, so no verify ran. Commit or remove these paths:\n")
 		for _, p := range r.Dirty {

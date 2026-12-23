@@ -137,7 +137,7 @@ func TestClassifyHalt(t *testing.T) {
 		{
 			name:        "BlockedInterruptedDeliberate_Escalation",
 			state:       shedengine.StateBlocked,
-			reason:      "webster stuck on batch 3",
+			reason:      "weaver stuck on batch 3",
 			interrupted: true,
 			deliberate:  true,
 			wantKind:    AnomalyEscalation,
@@ -245,7 +245,7 @@ func TestClassifyHalt(t *testing.T) {
 		{
 			name:        "BlockedInterrupted_Escalation",
 			state:       shedengine.StateBlocked,
-			reason:      "webster stuck on batch 3",
+			reason:      "weaver stuck on batch 3",
 			interrupted: true,
 			wantKind:    AnomalyEscalation,
 			wantOK:      true,

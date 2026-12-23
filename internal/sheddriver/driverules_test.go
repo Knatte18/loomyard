@@ -74,7 +74,7 @@ func TestDecideDrive(t *testing.T) {
 		{name: "status-derived paused stop without a pause reason carries a friction note", stop: stopFromStatus(shedengine.Status{State: shedengine.StatePaused}, nil), want: driveActionHandBack, wantFrictionNote: true},
 		{name: "marked landing halt hands back", stop: landingHaltStop, want: driveActionHandBack},
 		{name: "marked landing halt on a changed build with an escalation pending still hands back", stop: landingHaltStop, facts: driveFacts{BuildChanged: true, EscalationPending: true}, want: driveActionHandBack},
-		{name: "unmarked reroute-cap halt goes to the tackler", stop: Stop{OK: true, State: "blocked", LoopState: "blocked", Reason: shedengine.ReasonRerouteCapReached + " for Webster", CurrentProducer: "Webster", HistoryLength: 3}, want: driveActionTackler},
+		{name: "unmarked reroute-cap halt goes to the tackler", stop: Stop{OK: true, State: "blocked", LoopState: "blocked", Reason: shedengine.ReasonRerouteCapReached + " for Weaver", CurrentProducer: "Weaver", HistoryLength: 3}, want: driveActionTackler},
 		{name: "budget halt within the table's bound resumes", stop: budgetHaltStop, facts: driveFacts{LymSettles: true}, want: driveActionRestep},
 		{name: "budget halt from the envelope hands back", stop: budgetHaltStop, want: driveActionHandBack},
 		{name: "budget halt on a changed build still hands back", stop: budgetHaltStop, facts: driveFacts{BuildChanged: true}, want: driveActionHandBack},
@@ -89,7 +89,7 @@ func TestDecideDrive(t *testing.T) {
 		{
 			name: "a start refused for the operator's approval hands back on a changed build, within a class's bound",
 			stop: func() Stop {
-				stop := errorStop(shedverbs.KindProducer, string(shedengine.TransientFixerFork))
+				stop := errorStop(shedverbs.KindProducer, string(shedengine.TransientAgentStart))
 				stop.Refusal = string(shedengine.RefusalOperatorApproval)
 				return stop
 			}(),
@@ -108,7 +108,6 @@ func TestDecideDrive(t *testing.T) {
 		{name: "a refused board claim with no board sync wired goes to the tackler", stop: errorStop(shedverbs.KindProducer, string(shedengine.TransientBoardClaim)), facts: driveFacts{LymSettles: true}, want: driveActionTackler},
 		{name: "a launch never ready within the bound starts afresh", stop: errorStop(shedverbs.KindProducer, string(shedengine.TransientAgentStart)), facts: driveFacts{LymSettles: true}, want: driveActionRestep},
 		{name: "a launch never ready past the bound hands back", stop: errorStop(shedverbs.KindProducer, string(shedengine.TransientAgentStart)), want: driveActionHandBack},
-		{name: "a failed fixer spawn past the bound hands back", stop: errorStop(shedverbs.KindProducer, string(shedengine.TransientFixerFork)), want: driveActionHandBack},
 		{name: "a session timeout within the bound starts afresh", stop: blockedStop, facts: driveFacts{StuckCause: shedengine.StuckSessionTimeout, LymSettles: true}, want: driveActionRestep},
 		{name: "a session timeout past the bound hands back", stop: blockedStop, facts: driveFacts{StuckCause: shedengine.StuckSessionTimeout}, want: driveActionHandBack},
 		{name: "a gate-attempts Stuck within the bound re-steps", stop: blockedStop, facts: driveFacts{StuckCause: shedengine.StuckGateAttempts, LymSettles: true}, want: driveActionRestep},

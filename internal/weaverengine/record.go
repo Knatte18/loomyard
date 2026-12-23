@@ -14,7 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/runplan"
-	"github.com/Knatte18/loomyard/internal/websterengine"
+	"github.com/Knatte18/loomyard/internal/secretpath"
 )
 
 // The outcomes an attempt record takes once it ends.
@@ -25,6 +25,8 @@ const (
 	outcomeNeedsParent = "needs_parent"
 	// outcomeFault marks an attempt whose end Weaver could not judge, since a check or a write of its own failed.
 	outcomeFault = "fault"
+	// outcomeSecretFile marks an attempt that left a batch whose commits add a secret file, which only the parent can mend.
+	outcomeSecretFile = "secret_file"
 )
 
 // defaultReentryStep is the step that re-enters the run when the told one is empty.
@@ -54,7 +56,9 @@ type recordInputs struct {
 	// Verdict is how the attempt ended, and carries its parsed report when one parsed.
 	Verdict attemptVerdict
 	// ParentBranch names the branch a clean parent merge-in comes from; nil accepts no merge.
-	ParentBranch websterengine.ParentBranchFunc
+	ParentBranch ParentBranchFunc
+	// Secrets matches the secret files the batch's commits must not add.
+	Secrets secretpath.Matcher
 	// CommitRecords commits Weaver's run directory and the plan directory.
 	CommitRecords func(msg string) error
 	// ReentryStep is the step that re-enters the run, and an empty one means defaultReentryStep.
@@ -67,7 +71,7 @@ type recordInputs struct {
 type recordOutcome struct {
 	// Outcome is the attempt's recorded outcome, one of the outcome constants.
 	Outcome string
-	// Cause says why a failed, lost or fault attempt ended so.
+	// Cause says why an attempt that did not record done ended so.
 	Cause string
 	// Uncommitted holds the tracked paths a failed attempt left uncommitted.
 	Uncommitted []string
@@ -75,9 +79,10 @@ type recordOutcome struct {
 
 // endAttempt ends one attempt, whatever its verdict.
 // A failed, lost or needs-parent attempt keeps its journal entry and its commit, as a done one does.
-// A recordable verdict first passes the clean-tree check, the head check and the shared post-batch checks.
+// A recordable verdict first passes the secret file check, the clean-tree check and the head check.
+// It then passes the shared post-batch checks.
 // A pass takes the batch's record terminal done and clears the run's stop record.
-// Any other finding fails the attempt.
+// A secret file ends the attempt with an outcome of its own, and any other finding fails it.
 // Every verdict then records the attempt's outcome and cause and the batch's end commit.
 // It appends the report's journal when a report parsed, saves the state and commits.
 // The journal append precedes the state save, so a crash between them re-appends nothing.
@@ -140,10 +145,25 @@ func endAttempt(in recordInputs) (recordOutcome, error) {
 }
 
 // checkRecordable runs the checks a recordable attempt owes before its batch is recorded done.
-// A finding about the attempt's work is returned as a failed outcome, and a check that cannot run as an error.
+// A finding about the attempt's work is returned as a failed outcome, a secret file as a secret file outcome,
+// and a check that cannot run as an error.
 func checkRecordable(in recordInputs) (recordOutcome, error) {
 	git := in.Geom.git()
 	report := in.Verdict.Report
+
+	// The secret file check runs before every other check.
+	// Their findings would start another attempt over a secret no attempt can take back.
+	current, err := git.HeadSHA(in.Geom.WorktreeRoot)
+	if err != nil {
+		return recordOutcome{}, err
+	}
+	secret, err := secretFileCause(git, in.Geom.WorktreeRoot, in.Record.StartSHA, current, in.ParentBranch, in.Secrets)
+	if err != nil {
+		return recordOutcome{}, err
+	}
+	if secret != "" {
+		return recordOutcome{Outcome: outcomeSecretFile, Cause: secret}, nil
+	}
 
 	dirty, err := checkCleanTree(git, in.Geom.WorktreeRoot)
 	if err != nil {
@@ -212,13 +232,31 @@ func checkRecordable(in recordInputs) (recordOutcome, error) {
 	return recordOutcome{Outcome: outcomeDone}, nil
 }
 
+// secretFileCause returns why a batch built by the commits after start up to head must not be recorded.
+// It returns "" when none of them adds a path secrets matches.
+// A file a later commit deletes still counts, since the branch's history keeps it.
+// The commits of the parent branch that a merge brought in do not count.
+func secretFileCause(git Git, worktree, start, head string, parentBranch ParentBranchFunc, secrets secretpath.Matcher) (string, error) {
+	added, err := git.AddedPaths(worktree, start, head, parentBranch)
+	if err != nil {
+		return "", err
+	}
+	hits := secrets.Hits(added)
+	if len(hits) == 0 {
+		return "", nil
+	}
+	return "the batch's commits add a secret file: " + secretpath.Describe(hits) +
+		"; way forward: the run's parent takes every commit that holds it out of the task branch's history," +
+		" or starts the run over with `lym weaver reset`, and replaces a secret that was already pushed", nil
+}
+
 // reconcileReportHead resolves a report's head_sha and cross-checks it against the worktree's HEAD.
 // It returns the full SHA the batch is recorded at, or a problem naming why the head cannot be accepted.
 // HEAD equal to the head is accepted.
 // Otherwise HEAD's first-parent chain is walked down to the head, and each commit on it must be a clean parent merge.
 // A merge is clean when Git.MergeRejection accepts it against the told parent branch.
 // A git failure is returned as an error.
-func reconcileReportHead(git websterengine.Git, worktree, reportHead string, parentBranch websterengine.ParentBranchFunc) (head, problem string, err error) {
+func reconcileReportHead(git Git, worktree, reportHead string, parentBranch ParentBranchFunc) (head, problem string, err error) {
 	head = reportHead
 	if len(reportHead) >= minAbbreviatedSHA && len(reportHead) < fullSHALength && isHex(reportHead) {
 		commits, err := git.CommitsNamedBy(worktree, strings.ToLower(reportHead))
@@ -285,7 +323,7 @@ func recordBatchWarning(bs *runplan.BatchState, id, class, detail string) (strin
 }
 
 // checkCleanTree returns the worktree's uncommitted paths through Git.DirtyPaths, empty for a clean tree.
-func checkCleanTree(git websterengine.Git, worktree string) ([]string, error) {
+func checkCleanTree(git Git, worktree string) ([]string, error) {
 	paths, err := git.DirtyPaths(worktree)
 	if err != nil {
 		return nil, fmt.Errorf("weaver: read the worktree's uncommitted paths: %w", err)

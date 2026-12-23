@@ -1,6 +1,6 @@
 # LLM model-spec — provider/model/parameter notation
 
-> **Status: Contract — pinned.** The notation every agent-spawning config in the stack uses to say *which* LLM runs a role: webster's roles, burler reviewers and Bouncer judges, loom's producers. The plan itself is model-agnostic (see `contracts/stencils/loom/loom-template-plan.md`), so the config side needs a precise notation of its own. The registry loader and spec parser implement this spec.
+> **Status: Contract — pinned.** The notation every agent-spawning config in the stack uses to say *which* LLM runs a role: Weaver's ladder, burler reviewers and Bouncer judges, loom's producers. The plan itself is model-agnostic (see `contracts/stencils/loom/loom-template-plan.md`), so the config side needs a precise notation of its own. The registry loader and spec parser implement this spec.
 
 ## Grammar
 
@@ -90,28 +90,28 @@ Any historical run can then be reconstructed and, if needed, re-pinned.
 The most specific config layer that sets a role wins **as a unit**:
 
 ```
-loom's config section  >  the module's own config (e.g. webster.yaml)  >  (unset)
+a segment's own key (e.g. loom.code.judge)  >  the shared key (loom.review.judge)  >  (unset)
 ```
 
 There is **no per-parameter merging across layers** — a losing spec contributes nothing.
 Within the winning spec: **bracket param > registry default**.
 
-Example — which effort does the `webster.master` role run at?
+Example — which effort does the Code-Review judge run at?
 
 ```yaml
-# models.yaml:    sonnet defaults effort=medium
-# webster.yaml:   master: sonnet[high]
-# loom config:    webster: { master: sonnet }
+# models.yaml:         sonnet defaults effort=medium
+# loom.review.judge:   sonnet[high]
+# loom.code.judge:     sonnet
 ```
 
-Loom set the role, so loom's spec wins whole.
+The segment set the role, so its spec wins whole.
 `sonnet` has no bracket, so no effort is set and the effort comes from the registry default → **medium**.
-webster.yaml's `[high]` is irrelevant because its entire spec lost.
+The shared key's `[high]` is irrelevant because its entire spec lost.
 Per-param merge is not done: a reader would need three files to know one param's value,
 and a stale bracket in an old layer would leak in invisibly.
 
 Sharp edge, by design: overriding a role in a higher layer **silently discards** the lower layer's bracket params.
-In the example above, webster.yaml's `[high]` vanished.
+In the example above, the shared key's `[high]` vanished.
 If a param must survive your override, restate it in the winning spec.
 
 ## Fail loud
@@ -136,13 +136,10 @@ For Claude, that engine is `internal/shuttleengine/claudeengine`.
 
 ## Roles that use this notation
 
-webster.yaml holds one model-spec per role.
-`webster.master` is the long-lived Master session.
-Its in-session forks always inherit Master's current model, so there are no per-fork roles.
-The cold plan fixer `fix-plan` spawns runs on `webster.master` too.
-`webster.recovery` is the cold recovery strand `recover-batch` spawns, and the cold verify-gate fixer `fix-verify` spawns.
-Stack-wide roles elsewhere (burler reviewers, Bouncer judges, loom producers) use the same notation.
-Each lives in its own config section, and loom's config section overrides per role when loom drives the module.
+`weaver.ladder` in weaver.yaml holds one model-spec per rung.
+A batch's first attempt runs on the first rung, each failed attempt climbs one, and a verify fixer runs on the next.
+Stack-wide roles elsewhere (burler reviewers, Bouncer judges, loom producers) use the same notation,
+each in its own config section.
 
 loom.yaml and motif.yaml give the Bouncer judge and seed passes keys of their own, each a model-spec validated only when non-empty:
 

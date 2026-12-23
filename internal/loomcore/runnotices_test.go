@@ -22,7 +22,6 @@ func TestRunCommitSubject(t *testing.T) {
 		{"Discussion", loomcore.RunCommitDiscussion, "loom: discussion artifacts for s1"},
 		{"Description", loomcore.RunCommitDescription, "loom: change description for s1"},
 		{"CarryOver", loomcore.RunCommitCarryOver, "loom: review carry-over for s1"},
-		{"Webster", loomcore.RunCommitWebster, "loom: webster run record for s1"},
 		{"Plan", loomcore.RunCommitPlan, "loom: plan artifacts for s1"},
 		{"Parts", loomcore.RunCommitParts, "loom: parts artifacts for s1"},
 		{"Status", loomcore.RunCommitStatus, "loom: status checkpoint for s1"},

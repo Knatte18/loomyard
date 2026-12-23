@@ -668,7 +668,7 @@ func TestScheduler_Reminders(t *testing.T) {
 			e.start(t)
 			seen := len(e.probeWaits(0))
 			e.post(t, strand(alpha), beta, "muted")
-			e.post(t, program(webster), beta, "muted notice")
+			e.post(t, program(weaver), beta, "muted notice")
 			mark := e.del.PausedCalls(beta)
 			if advanced, _ := e.awaitMarkedProbe(t, beta, mark, seen); advanced >= 30*time.Minute {
 				t.Fatalf("the marked probe took %v of clock; want less than the 30-minute hold", advanced)
@@ -686,7 +686,7 @@ func TestScheduler_Reminders(t *testing.T) {
 			e.clock.Advance(31 * time.Minute)
 			mark = e.del.PausedCalls(beta)
 			e.awaitMarkedProbe(t, beta, mark, seen)
-			want = append(want, "[creel] #2 from \""+webster+"\": muted notice", reminderFor(2, "", "#1 from \""+alpha+"\"", "#4 from \""+batten+"\""))
+			want = append(want, "[creel] #2 from \""+weaver+"\": muted notice", reminderFor(2, "", "#1 from \""+alpha+"\"", "#4 from \""+batten+"\""))
 			awaitTyped(t, e, beta, want...)
 		}},
 		{"LogByIDListsTheRemindedEventsThatHoldTheID", func(t *testing.T, e *env) {

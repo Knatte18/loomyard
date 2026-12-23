@@ -39,17 +39,12 @@ func TestPaths(t *testing.T) {
 
 	g := weaverengine.Geometry{
 		WorktreeRoot: "worktree",
-		PaneCwd:      "pane",
 		PlanDir:      "plan",
 		RunDir:       runDir,
-		ReportsDir:   weaverengine.ReportsDir(anchor),
-		PromptsDir:   weaverengine.PromptsDir(anchor),
-		ScratchDir:   scratch,
 	}
 	rp := weaverengine.RunPlanOf(g)
-	if rp.WorktreeRoot != g.WorktreeRoot || rp.PaneCwd != g.PaneCwd || rp.PlanDir != g.PlanDir ||
-		rp.RunDir != g.RunDir || rp.ReportsDir != g.ReportsDir || rp.PromptsDir != g.PromptsDir || rp.ScratchDir != g.ScratchDir {
-		t.Errorf("runPlan() = %+v; want every path of %+v", rp, g)
+	if rp.WorktreeRoot != g.WorktreeRoot || rp.PlanDir != g.PlanDir || rp.RunDir != g.RunDir {
+		t.Errorf("runPlan() = %+v; want the worktree, plan and run paths of %+v", rp, g)
 	}
 	if rp.Git == nil {
 		t.Error("runPlan().Git = nil; want the real Git when the geometry carries none")

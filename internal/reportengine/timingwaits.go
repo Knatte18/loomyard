@@ -1,7 +1,7 @@
 // timingwaits.go times a run's waits on someone else and the arbiter and alignment attempts that served them.
 // A wait is an interval of one kind, netted so overlapping waits and machine sleep count once;
 // an attempt is one spawn with the time it ran.
-// The file also reads, from the history of the implementer's state file, the stretches a batch waited on the parent.
+// The file also reads, from the history of Weaver's state file, the stretches a batch waited on the parent.
 
 package reportengine
 
@@ -21,7 +21,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // The kinds of wait a run's time is counted under, listed in the order an overlap is credited to them.
@@ -69,12 +68,6 @@ type batchWait struct {
 	open     bool
 }
 
-// implementerStateRels lists the tree-relative state files of the implementers.
-// Their batches can wait on the run's parent.
-func implementerStateRels() []string {
-	return []string{websterengine.StateRel(), weaverengine.StateRel()}
-}
-
 // holdsWaitingBatch reports whether a batch of st waits on the run's parent.
 func holdsWaitingBatch(st runplan.State) bool {
 	for _, batch := range st.Batches {
@@ -83,17 +76,6 @@ func holdsWaitingBatch(st runplan.State) bool {
 		}
 	}
 	return false
-}
-
-// parseImplementerCopy decodes a committed copy of the implementer state file rel from data.
-// It returns the run-plan state, and the attempts the copy records when rel is Weaver's file.
-func parseImplementerCopy(rel string, data []byte) (runplan.State, []*weaverengine.AttemptState, error) {
-	if rel == weaverengine.StateRel() {
-		st, err := weaverengine.ParseState(data)
-		return st.State, st.Attempts, err
-	}
-	st, err := runplan.ParseState(data)
-	return st, nil, err
 }
 
 // waitEnd returns the end of a wait opened at from by the state waiting, whose file was next committed at next.
@@ -109,24 +91,9 @@ func waitEnd(waiting runplan.State, attempts []*weaverengine.AttemptState, from,
 	return end
 }
 
-// holdsImplementerState reports whether the tree at tip holds the state file of any implementer.
-func holdsImplementerState(records Reader, tip gitrepo.TagRef) (bool, error) {
-	for _, rel := range implementerStateRels() {
-		_, err := records.FileAtRevision(tip.Commit, rel)
-		if errors.Is(err, gitrepo.ErrPathNotAtRevision) {
-			continue
-		}
-		if err != nil {
-			return false, fmt.Errorf("reportengine: read %s at %s: %w", rel, tip.Name, err)
-		}
-		return true, nil
-	}
-	return false, nil
-}
-
 // readBatchWaits reads into row.batchWaits the stretches in which a batch of the run's implementer waited on its parent.
-// A tip that holds no implementer's state file has none.
-// Otherwise each implementer's state file is read at every commit that changed it, a file the tip lacks included.
+// A tip that holds no Weaver state file has none.
+// Otherwise the state file is read at every commit that changed it, one that removed it included.
 // Those commits are taken from the tip's first-parent history, from the run's seed stamp on.
 // A commit whose state holds a batch recorded waiting opens a wait that the file's next commit closes.
 // The next copy may record an attempt of a waiting batch begun after the wait opened.
@@ -135,51 +102,51 @@ func holdsImplementerState(records Reader, tip gitrepo.TagRef) (bool, error) {
 // An open wait therefore covers any resumed attempt that no commit of the file records yet.
 // A state that does not decode is a finding and opens no wait.
 func (row *RunRow) readBatchWaits(records Reader, tip gitrepo.TagRef) ([]Finding, error) {
-	if held, err := holdsImplementerState(records, tip); err != nil || !held {
-		return nil, err
+	rel := weaverengine.StateRel()
+	if _, err := records.FileAtRevision(tip.Commit, rel); errors.Is(err, gitrepo.ErrPathNotAtRevision) {
+		return nil, nil
+	} else if err != nil {
+		return nil, fmt.Errorf("reportengine: read %s at %s: %w", rel, tip.Name, err)
 	}
 	var since time.Time
 	if started, err := time.Parse(time.RFC3339, row.startedAt); err == nil {
 		since = started.UTC()
 	}
+	commits, err := records.Log(tip.Commit, gitrepo.LogQuery{FirstParent: true, PathPrefix: rel, Since: since})
+	if err != nil {
+		return nil, fmt.Errorf("reportengine: walk the history of %s at %s: %w", rel, tip.Name, err)
+	}
+	slices.Reverse(commits)
 	var findings []Finding
-	for _, rel := range implementerStateRels() {
-		commits, err := records.Log(tip.Commit, gitrepo.LogQuery{FirstParent: true, PathPrefix: rel, Since: since})
-		if err != nil {
-			return nil, fmt.Errorf("reportengine: walk the history of %s at %s: %w", rel, tip.Name, err)
-		}
-		slices.Reverse(commits)
-		// pending is the wait the previous copy opened, and waiting is that copy's state.
-		var pending *batchWait
-		var waiting runplan.State
-		for _, commit := range commits {
-			// A commit that removed the file, like a copy that does not decode, holds no batch and no attempt.
-			var st runplan.State
-			var attempts []*weaverengine.AttemptState
-			data, err := records.FileAtRevision(commit.SHA, rel)
-			switch {
-			case errors.Is(err, gitrepo.ErrPathNotAtRevision):
-			case err != nil:
-				return nil, fmt.Errorf("reportengine: read %s at %s: %w", rel, commit.SHA, err)
-			default:
-				if st, attempts, err = parseImplementerCopy(rel, data); err != nil {
-					findings = append(findings, Finding{Tag: tip.Name, File: rel, Error: fmt.Sprintf("the state file at %s does not decode: %v", commit.SHA, err)})
-					st, attempts = runplan.State{}, nil
-				}
-			}
-			at := commit.Committed.UTC().Truncate(time.Second)
-			if pending != nil {
-				pending.to, pending.open = waitEnd(waiting, attempts, pending.from, at), false
-				row.batchWaits = append(row.batchWaits, *pending)
-				pending = nil
-			}
-			if holdsWaitingBatch(st) {
-				pending, waiting = &batchWait{from: at, open: true}, st
+	// pending is the wait the previous copy opened, and waiting is that copy's state.
+	var pending *batchWait
+	var waiting runplan.State
+	for _, commit := range commits {
+		// A commit that removed the file, like a copy that does not decode, holds no batch and no attempt.
+		var st weaverengine.State
+		data, err := records.FileAtRevision(commit.SHA, rel)
+		switch {
+		case errors.Is(err, gitrepo.ErrPathNotAtRevision):
+		case err != nil:
+			return nil, fmt.Errorf("reportengine: read %s at %s: %w", rel, commit.SHA, err)
+		default:
+			if st, err = weaverengine.ParseState(data); err != nil {
+				findings = append(findings, Finding{Tag: tip.Name, File: rel, Error: fmt.Sprintf("the state file at %s does not decode: %v", commit.SHA, err)})
+				st = weaverengine.State{}
 			}
 		}
+		at := commit.Committed.UTC().Truncate(time.Second)
 		if pending != nil {
+			pending.to, pending.open = waitEnd(waiting, st.Attempts, pending.from, at), false
 			row.batchWaits = append(row.batchWaits, *pending)
+			pending = nil
 		}
+		if holdsWaitingBatch(st.State) {
+			pending, waiting = &batchWait{from: at, open: true}, st.State
+		}
+	}
+	if pending != nil {
+		row.batchWaits = append(row.batchWaits, *pending)
 	}
 	return findings, nil
 }

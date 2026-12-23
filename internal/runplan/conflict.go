@@ -1,5 +1,5 @@
 // conflict.go holds the plan re-resolution at dispatch and its refusal, the plan conflict.
-// It also holds the never-tracked plan-conflict record that refusal leaves in the implementer-neutral conflict directory.
+// It also holds the never-tracked plan-conflict record that refusal leaves in the conflict directory.
 // The record has its writers, readers and removers here too.
 
 package runplan
@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/batcher"
@@ -39,7 +38,7 @@ const (
 // Batch is the batch whose dispatch was refused.
 // Cause is ConflictCausePlanDefect, ConflictCauseTreeMoved or ConflictCausePlanOrder.
 // Findings is every blocking finding as an error string, in the order the re-resolution reported them.
-// WayForward is the implementer's way forward for Cause, which Error renders last.
+// WayForward is the caller's way forward for Cause, which Error renders last.
 type PlanConflictError struct {
 	Batch      int
 	Cause      string
@@ -124,14 +123,11 @@ const (
 	ConflictRecordName = "plan-conflict.md"
 	// routedConflictName is the file holding the findings of the conflict last routed to plan review.
 	routedConflictName = "plan-conflict-routed.md"
-	// HaltReasonName is the file in the conflict directory holding the stuck reason of the latest stuck Webster call.
-	// A plan review the parent routes the run back to raises it as a finding; Webster removes it when a call ends done.
-	HaltReasonName = "webster-halt.md"
 )
 
 // ConflictDir returns the never-tracked directory under anchorRoot that holds the plan-conflict record.
 // It also holds the last-routed conflict.
-// It belongs to no implementer, so a reroute to plan review finds a conflict whichever implementer refused.
+// It lies outside the run directory, where a reroute to plan review finds the conflict.
 func ConflictDir(anchorRoot string) string {
 	return filepath.Join(anchorRoot, lymdirs.DotLymDirName, lymdirs.ImplementerDirName)
 }
@@ -147,13 +143,13 @@ func RoutedConflictPath(dir string) string {
 }
 
 // WriteConflictRecord writes the conflict record naming conflict's batch, cause and blocking findings.
-// It creates dir first, since no lock file of either implementer sits in it.
+// It creates dir first, since no lock file sits in it.
 func WriteConflictRecord(dir string, conflict *PlanConflictError) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("runplan: create plan-conflict directory: %w", err)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Plan conflict at begin-batch %02d\ncause: %s\n\n", conflict.Batch, conflict.Cause)
+	fmt.Fprintf(&b, "# Plan conflict at the start of batch %02d\ncause: %s\n\n", conflict.Batch, conflict.Cause)
 	for _, finding := range conflict.Findings {
 		b.WriteString("- " + finding + "\n")
 	}
@@ -163,75 +159,9 @@ func WriteConflictRecord(dir string, conflict *PlanConflictError) error {
 	return nil
 }
 
-// ConflictRecord is the conflict record as read back from disk.
-// Batch is 0 when the header names none.
-type ConflictRecord struct {
-	Batch    int
-	Findings []string
-}
-
-// ReadConflictRecord reads the conflict record under scratchDir.
-// An absent record reads as a ConflictRecord with no findings.
-func ReadConflictRecord(scratchDir string) (ConflictRecord, error) {
-	recordPath := ConflictRecordPath(scratchDir)
-	data, err := os.ReadFile(recordPath)
-	if os.IsNotExist(err) {
-		return ConflictRecord{}, nil
-	}
-	if err != nil {
-		return ConflictRecord{}, fmt.Errorf("runplan: read %s: %w", recordPath, err)
-	}
-	record := ConflictRecord{Findings: findingLines(string(data))}
-	for _, line := range strings.Split(string(data), "\n") {
-		if number, ok := strings.CutPrefix(line, "# Plan conflict at begin-batch "); ok {
-			record.Batch, _ = strconv.Atoi(number)
-		}
-	}
-	return record, nil
-}
-
 // RemoveConflictRecord removes the conflict record, and is a no-op when it is absent.
 func RemoveConflictRecord(scratchDir string) error {
 	return removeIfPresent(ConflictRecordPath(scratchDir))
-}
-
-// RemoveRoutedConflict removes the last-routed conflict, and is a no-op when it is absent.
-func RemoveRoutedConflict(scratchDir string) error {
-	return removeIfPresent(RoutedConflictPath(scratchDir))
-}
-
-// HaltReasonPath returns the Webster halt reason's path under dir.
-func HaltReasonPath(dir string) string {
-	return filepath.Join(dir, HaltReasonName)
-}
-
-// WriteHaltReason writes reason, newline-terminated, as the Webster halt reason under dir.
-// It creates dir first, since no lock file sits in it.
-func WriteHaltReason(dir, reason string) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("runplan: create halt-reason directory: %w", err)
-	}
-	if err := os.WriteFile(HaltReasonPath(dir), []byte(reason+"\n"), 0o644); err != nil {
-		return fmt.Errorf("runplan: write halt reason: %w", err)
-	}
-	return nil
-}
-
-// ReadHaltReason returns the trimmed Webster halt reason under dir, or "" when there is none.
-func ReadHaltReason(dir string) (string, error) {
-	data, err := os.ReadFile(HaltReasonPath(dir))
-	if os.IsNotExist(err) {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("runplan: read %s: %w", HaltReasonPath(dir), err)
-	}
-	return strings.TrimSpace(string(data)), nil
-}
-
-// RemoveHaltReason removes the Webster halt reason under dir, and is a no-op when it is absent.
-func RemoveHaltReason(dir string) error {
-	return removeIfPresent(HaltReasonPath(dir))
 }
 
 // removeIfPresent removes the file at filePath and returns nil when there is none.
@@ -296,18 +226,13 @@ func readFindingLines(filePath string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("runplan: read %s: %w", filePath, err)
 	}
-	return findingLines(string(data)), nil
-}
-
-// findingLines returns the text after "- " of every finding line in a conflict record's or routed file's text.
-func findingLines(text string) []string {
 	var findings []string
-	for _, line := range strings.Split(text, "\n") {
+	for _, line := range strings.Split(string(data), "\n") {
 		if finding, ok := strings.CutPrefix(line, "- "); ok {
 			findings = append(findings, finding)
 		}
 	}
-	return findings
+	return findings, nil
 }
 
 // SameFindingSet reports whether a and b hold the same conflict findings, order ignored.

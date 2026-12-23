@@ -5,9 +5,14 @@
 package hubgeom
 
 import (
+	"context"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -18,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
+//testtiming:keep pins every WeaverGeometry directory against the accessors of the packages that own them, which the integration test covering its blocks never reads
 func TestWeaverGeometry(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -75,9 +81,59 @@ func TestWeaverGeometry(t *testing.T) {
 			if want := gateslot.Dir(fabriclayout.BoardDir(hub)); got.GateSlots.Dir != want {
 				t.Errorf("WeaverGeometry(l).GateSlots.Dir = %q; want %q", got.GateSlots.Dir, want)
 			}
-			if got.GateConfig == nil {
-				t.Error("WeaverGeometry(l).GateConfig = nil; want the hub's gate config reader")
+			boardDir := fabriclayout.BoardDir(hub)
+			gateConfig := configengine.ConfigFile(boardDir, "gate")
+			// No board directory exists yet, so fabricengine.ConfigDirs tells no board and the standalone way forward applies.
+			if _, err := got.GateSlots.Limits(); err == nil || !strings.Contains(err.Error(), gateConfig) || !strings.Contains(err.Error(), `run "lym config gate"`) || !strings.Contains(err.Error(), "_lym directory") {
+				t.Errorf("GateSlots.Limits() before gate.yaml exists = %v; want an error naming %q, lym config gate and the _lym directory", err, gateConfig)
 			}
+			if err := os.MkdirAll(filepath.Dir(gateConfig), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(gateConfig, []byte("slots: 0\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := got.GateSlots.Limits(); err == nil || !strings.Contains(err.Error(), gateConfig) || !strings.Contains(err.Error(), `fix it with "lym config gate" from the prime`) {
+				t.Errorf("GateSlots.Limits() over slots: 0 = %v; want an error naming %q and lym config gate", err, gateConfig)
+			}
+			if err := os.WriteFile(gateConfig, []byte("slots: 3\nbusy_quit_sec: 9\ntiers: {tier0: {command: x, timeout_min: 5, counter: vstest, parallel: 5}}\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			wantLimits := gateslot.Limits{Slots: 3, Tier0Parallel: 5, BusyQuit: 9 * time.Second}
+			if limits, err := got.GateSlots.Limits(); err != nil || limits != wantLimits {
+				t.Errorf("GateSlots.Limits() = (%+v, %v); want the board dir's gate.yaml as %+v", limits, err, wantLimits)
+			}
+
+			// The fixture anchor has no _lym/, so this also pins that the machine layer loads from such an anchor.
+			machineConfig := configengine.MachineFile(boardDir, "gate")
+			if err := os.MkdirAll(filepath.Dir(machineConfig), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(machineConfig, []byte("tier_parallel: {tier0: 0}\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			wantNamed := "load " + gateConfig + " and " + machineConfig
+			if _, err := got.GateSlots.Limits(); err == nil || !strings.Contains(err.Error(), wantNamed) {
+				t.Errorf("GateSlots.Limits() over a machine tier_parallel.tier0: 0 = %v; want an error holding %q", err, wantNamed)
+			}
+			if err := os.WriteFile(machineConfig, []byte("slots: 1\ntier_parallel: {tier0: 8}\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			wantLimits = gateslot.Limits{Slots: 1, Tier0Parallel: 8, BusyQuit: 9 * time.Second}
+			if limits, err := got.GateSlots.Limits(); err != nil || limits != wantLimits {
+				t.Errorf("GateSlots.Limits() with a machine override = (%+v, %v); want %+v", limits, err, wantLimits)
+			}
+			if got.GateConfig == nil {
+				t.Fatal("WeaverGeometry(l).GateConfig = nil; want the hub's gate config reader")
+			}
+			if cfg, err := got.GateConfig(); err != nil || cfg.Slots != 1 || cfg.TierParallel["tier0"] != 8 {
+				t.Errorf("GateConfig() = (slots %d, tier_parallel %v, %v); want the hub file under this machine's override, slots 1 and tier0 parallel 8", cfg.Slots, cfg.TierParallel, err)
+			}
+			lease, err := got.GateSlots.Acquire(context.Background(), gateslot.Holder{Worktree: worktreeName, Site: "weavergeom_test"})
+			if err != nil {
+				t.Fatalf("GateSlots.Acquire() = %v; want a lease", err)
+			}
+			t.Cleanup(func() { _ = lease.Release() })
 		})
 	}
 }

@@ -29,7 +29,7 @@ import (
 const burlerProgram = "BURLER"
 
 // wireModule holds burler's per-CLI data for internal/cliwire's shared wiring prologue.
-// cliwire names no caller: no production file in that package may name webster or burler.
+// cliwire names no caller: no production file in that package may name burler.
 // The message-bearing data that varies by caller therefore lives here, with the caller.
 //
 // Plan is nil because burler parses no plan.

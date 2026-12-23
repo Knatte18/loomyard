@@ -20,7 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // Compile-time proof that *shedfake.SeatRunner satisfies SeatRunner.
@@ -629,24 +628,11 @@ func TestProducers_Flow(t *testing.T) {
 			},
 		},
 		{
-			name: "webster done points at its summary",
-			want: shedengine.Done,
-			build: func(t *testing.T) (shedengine.ShedProducer, func(*testing.T, shedengine.OutputPointer)) {
-				deps := websterDepsWithScratch(t)
-				fake := &fakeWebsterRunner{result: websterengine.RunResult{Outcome: "done"}}
-				return NewWebsterProducer("loom", fake.run, deps), func(t *testing.T, ptr shedengine.OutputPointer) {
-					if want := summaryparser.Path(deps.Geom.WebsterDir); ptr.Path != want {
-						t.Errorf("pointer path = %q; want %q", ptr.Path, want)
-					}
-				}
-			},
-		},
-		{
-			name: "webster stuck carries its reason",
+			name: "weaver stuck carries its reason",
 			want: shedengine.Stuck,
 			build: func(t *testing.T) (shedengine.ShedProducer, func(*testing.T, shedengine.OutputPointer)) {
-				fake := &fakeWebsterRunner{result: websterengine.RunResult{Outcome: "stuck", StuckReason: "batch 2 refused"}}
-				return NewWebsterProducer("loom", fake.run, websterDepsWithScratch(t)), func(t *testing.T, ptr shedengine.OutputPointer) {
+				run := weaverRunner(weaverengine.RunResult{Outcome: "stuck", StuckReason: "batch 2 refused"}, nil, new(int))
+				return NewWeaverProducer("loom", run, weaverDeps(t)), func(t *testing.T, ptr shedengine.OutputPointer) {
 					if ptr.Reason != "batch 2 refused" {
 						t.Errorf("reason = %q; want the run's stuck reason", ptr.Reason)
 					}

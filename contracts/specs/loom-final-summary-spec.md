@@ -1,7 +1,7 @@
 # Final-summary spec — the producer-agnostic final-summary artifact
 
 > **Status: Contract — pinned.** This doc pins the final-summary artifact's read contract: what any last-content-producing step writes, and what any consumer may rely on.
-> Durable reference doc — kept, not deleted on landing — the read-side counterpart to [webster-spec.md](webster-spec.md), whose own writer-side additions for its own producer stay there rather than here.
+> Durable reference doc — kept, not deleted on landing.
 
 ## What it is
 
@@ -40,7 +40,7 @@ Every writer of a change description follows these rules, and its reviewers chec
   the design decisions a reviewer needs to know;
   anything to check or run by hand that was not run;
   and last, the `## Merge danger` section below, its door and blast radius called from the diff as it stands now.
-- **The way there** is never described: no batches, cards, forks, the Master, verify gates, glyph deviations or review rounds.
+- **The way there** is never described: no batches, cards, forks, verify gates, glyph deviations or review rounds.
   Naming a module the change touches is fine.
 - **The tooling's names.**
   The reader knows nothing of the tooling that wrote the change.
@@ -141,7 +141,3 @@ A read that fails there is logged and retried at the next poll, never an error.
 
 A producer may append its own sections to the body after writing it, and any such section rides into both consumers unchanged.
 The contract makes no distinction between the heading-adjacent prose and anything appended after it.
-
-## See also
-
-- [webster-spec.md](webster-spec.md) — webster's own writer-side additions: when the artifact is required, its archive-never-refuse discipline, the flaky-failure section the verify gate appends for identities, and verify command failures, that passed on rerun, and the "Verify gate fixes" section Merriam writes after a verify-gate fixer.

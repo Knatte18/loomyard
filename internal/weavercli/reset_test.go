@@ -18,11 +18,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // stubGit answers the one git question Reset asks; every other method of the embedded interface is nil.
-type stubGit struct{ websterengine.Git }
+type stubGit struct{ weaverengine.Git }
 
 func (stubGit) MergeInProgress(string) (bool, error) { return false, nil }
 

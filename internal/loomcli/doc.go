@@ -21,7 +21,7 @@
 // The driver hands such a run to a fresh driver when a newer build is on disk.
 // A failed halt whose status records a transient class carries `transient-stop`:
 // an infrastructure failure classed transient, which a re-step can clear and which is no producer defect.
-// A step loop re-steps it once, except a board-claim, agent-start, strand-lost or fixer-fork failure of a Go-driven run.
+// A step loop re-steps it once, except a board-claim, agent-start or strand-lost failure of a Go-driven run.
 // The Go driver settles those within its bound.
 // It re-steps a git-transport or GitHub API stop with waits, for as long as it stays network-class.
 // It sends every other class to the tackler;
@@ -40,7 +40,7 @@
 // a recipe with a Beam-Await row keeps the beam's project record under the beam's slug,
 // and every other recipe keeps the discussion record.
 // Each status transition writes `<FSM state> · <producer>` on the run's board entry.
-// At the implementer row the status also shows the run's active implementer: `running · Weave · Weaver`.
+// At the implementer row the status also shows the implementer:`running · Weave · Weaver`.
 // A finished run writes nothing when its recipe has a Finalize row, whose landing marked the entry done;
 // it writes nothing with a RaddleFile row, whose filing ended the entry or turned it into its project.
 // A finished motif run makes its entry a Sketch, a note of the built-in type `sketch`, with its record stored.
@@ -407,7 +407,7 @@
 // `--by` and `--amends-plan` apply to every entry.
 // All entries land in one write and one commit, or none does.
 // Two entries may not share a title or a PATTERN entry.
-// A run that is not running wakes no Webster Master session or Weaver strand;
+// A run that is not running wakes no Weaver strand;
 // the envelope names each such strand and why under `notice_held_back`.
 //
 // # Decision drops-create
@@ -415,7 +415,7 @@
 // `lym loom decision add --drops-create <target>` (repeatable) records that the decision drops a Create target.
 // The target is spelled as the card spells it.
 // The entry gets one `Drops Create: `<target>“ line per target after its Rationale paragraph.
-// Webster's done-check skips a dropped target.
+// Weaver's done-check skips a dropped target.
 // The flag applies to one entry: a call that records several is refused, naming a separate call as the way forward.
 // An empty target, or one holding a backtick or a line break, is refused.
 // So is a target no card of the run's plan spells, since such a drop would skip no done-check.

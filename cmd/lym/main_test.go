@@ -687,7 +687,7 @@ func checkNoLoggingAheadOfSeedStencils(t *testing.T) {
 		if name, ok := stmtCallsLoggerInfoOrWarn(stmt); ok {
 			t.Fatalf("root's PersistentPreRunE calls logger.%s before seedStencils(cmd): "+
 				"cobra.EnableTraverseRunHooks runs every module's own PersistentPreRunE (including "+
-				"webstercli's and burlercli's standalone sink redirect, owned by "+
+				"burlercli's standalone sink redirect, owned by "+
 				"internal/cliwire.ResolveStandalone) AFTER root's, so any Info-or-above "+
 				"record logged here arms the durable sink at the wrong (non-standalone) directory before "+
 				"the redirect ever runs", name)

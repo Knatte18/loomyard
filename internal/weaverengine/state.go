@@ -64,9 +64,9 @@ type AttemptState struct {
 	StrandName string `json:"strandName,omitempty"`
 	// InFlight reports whether the attempt's strand may still be running.
 	InFlight bool `json:"inFlight,omitempty"`
-	// Outcome is empty while the attempt is in flight, then done, failed, lost, needs_parent or fault.
+	// Outcome is empty while the attempt is in flight, then done, failed, lost, needs_parent, fault or secret_file.
 	Outcome string `json:"outcome,omitempty"`
-	// Cause says why a failed, lost or fault attempt ended so.
+	// Cause says why an attempt that did not record done ended so.
 	Cause string `json:"cause,omitempty"`
 	// Uncommitted holds the tracked paths the attempt left uncommitted, which a reset counts as the run's own.
 	Uncommitted []string `json:"uncommitted,omitempty"`

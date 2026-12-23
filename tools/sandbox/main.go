@@ -219,22 +219,6 @@ func run(argv []string) int {
 			return 1
 		}
 
-	case "webster-suite":
-		wsf := flag.NewFlagSet("sandbox webster-suite", flag.ContinueOnError)
-		wsf.SetOutput(os.Stderr)
-		claudeFlag := wsf.String("claude", "", "path to the claude binary (default: resolve from PATH)")
-		promptFlag := wsf.String("prompt", "", "instruction string passed to the agent (default: built-in)")
-
-		remaining := fs.Args()[1:]
-		if err := wsf.Parse(remaining); err != nil {
-			return 1
-		}
-
-		if err := runSuite(absParent, *claudeFlag, *promptFlag, websterSuite); err != nil {
-			fmt.Fprintf(os.Stderr, "sandbox: %v\n", err)
-			return 1
-		}
-
 	case "fabric-suite":
 		ffsf := flag.NewFlagSet("sandbox fabric-suite", flag.ContinueOnError)
 		ffsf.SetOutput(os.Stderr)

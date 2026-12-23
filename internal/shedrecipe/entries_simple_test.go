@@ -1,5 +1,5 @@
 // entries_simple_test.go covers what the value-only entries of entries_simple.go hand their producers:
-// the block row's outcome, the preflight checks, the landing gate key and Webster's drift gate.
+// the block row's outcome, the preflight checks and the landing gate key.
 
 package shedrecipe
 
@@ -13,10 +13,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // nilFabricOpener is a landingshed pair-opener closure fake. It returns a typed-nil
@@ -36,10 +33,6 @@ func zeroEnvField(env Env, field string) Env {
 		env.Cwd = ""
 	case "ConfigDirs.Anchor":
 		env.ConfigDirs.Anchor = ""
-	case "WebsterRun":
-		env.WebsterRun = nil
-	case "CommitWebster":
-		env.CommitWebster = nil
 	case "WeaverRun":
 		env.WeaverRun = nil
 	case "WeaverDeps.Runner":
@@ -52,14 +45,8 @@ func zeroEnvField(env Env, field string) Env {
 		env.WeaverDeps.CommitRecords = nil
 	case "WeaverDeps.RecordsHead":
 		env.WeaverDeps.RecordsHead = nil
-	case "WebsterDeps.Starter":
-		env.WebsterDeps.Starter = nil
-	case "WebsterDeps.Stopper":
-		env.WebsterDeps.Stopper = nil
-	case "WebsterDeps.Engines":
-		env.WebsterDeps.Engines = nil
-	case "WebsterDeps.RefMatcher":
-		env.WebsterDeps.RefMatcher = nil
+	case "WeaverDeps.SecretPaths":
+		env.WeaverDeps.SecretPaths = nil
 	case "Pawl.Slug":
 		env.Pawl.Slug = ""
 	case "Pawl.RunID":
@@ -197,31 +184,5 @@ func TestSimpleEntries_HappyPath(t *testing.T) {
 				t.Errorf("producer gate key = %q; want %q", got, tt.wantKey)
 			}
 		})
-	}
-}
-
-// TestWebsterEntry_GateKeys covers the "gates" key of websterEntry:
-// a `drift` entry reaches the run-level gate Merriam's run is handed,
-// and the run is handed the parent merge over the landing deps.
-func TestWebsterEntry_GateKeys(t *testing.T) {
-	tiergate.Require(t, 0)
-	env := newTestEnv(t)
-	env.Landing = validLandingDeps(t)
-	env.ImplementerSeam = weaverengine.ActiveDeps{AnchorRoot: t.TempDir()}
-	var received []websterengine.RunDeps
-	env.WebsterRun = func(deps websterengine.RunDeps, _ websterengine.RunOptions) (websterengine.RunResult, error) {
-		received = append(received, deps)
-		return websterengine.RunResult{Outcome: "done"}, nil
-	}
-	producer, err := websterEntry(RowIdentity{Name: "Webster"}, gatesCfg("drift", 3), env)
-	if err != nil {
-		t.Fatalf("websterEntry() error = %v; want nil", err)
-	}
-	shedfake.RequireOutcome(t, producer, shedengine.Done)
-	if len(received) != 1 || len(received[0].Gate) != 1 || received[0].Gate[0].Name != "drift" || received[0].Gate[0].Attempts != 3 || received[0].Gate[0].Gate == nil {
-		t.Errorf("Webster run was handed gates %+v; want the one drift entry with 3 attempts and its closure", received)
-	}
-	if len(received) == 1 && received[0].MergeParent == nil {
-		t.Error("Webster run was handed no parent merge; want the one over the landing deps")
 	}
 }

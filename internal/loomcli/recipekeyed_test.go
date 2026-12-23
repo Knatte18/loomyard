@@ -17,7 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/websterengine"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
 // TestRecipeKeyedWiring asserts that each recipe-keyed branch picks the answer the recipe's rows and keys give.
@@ -88,7 +88,7 @@ func TestRecipeKeyedWiring(t *testing.T) {
 				t.Errorf("commitStatusDeps(%s).Finish set = %t; want %t", tt.recipe, got, tt.wantSketch)
 			}
 
-			deps := landingDeps(loc, tt.recipe, websterengine.Geometry{}, "task", "main",
+			deps := landingDeps(loc, tt.recipe, weaverengine.Geometry{}, "task", "main",
 				true, modelspec.Registry{}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, nil, planVerifySource(loc), parentLockDeps(loc, shedrun.SelfRunID, "", ""))
 			if (deps.TraceFailure != nil) != tt.hasPlan {
 				t.Errorf("landingDeps(%s).TraceFailure set = %t; want %t, set exactly when the recipe has a Plan-Write row", tt.recipe, deps.TraceFailure != nil, tt.hasPlan)

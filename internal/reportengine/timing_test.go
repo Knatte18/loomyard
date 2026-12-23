@@ -26,7 +26,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 func secondsAfter(base time.Time, seconds int) time.Time {
@@ -286,7 +285,7 @@ var loomRowPhases = []struct{ row, phase string }{
 	{loomshed.NamePlanWrite, PhasePlan},
 	{loomshed.NamePlanBouncer, PhasePlan},
 	{loomshed.NameDriftVerify, PhaseReview},
-	{loomshed.NameWeave, PhaseWebster},
+	{loomshed.NameWeave, PhaseWeave},
 	{loomshed.NameDriftRecheck, PhaseReview},
 	{loomshed.NameDescribe, PhaseDescribe},
 	{legacyParentAlignRow, PhaseMerge},
@@ -404,10 +403,10 @@ func TestComputeTiming(t *testing.T) {
 				if got1.State != RunStateLanded || got1.Tag != tagName("both", "t1") || !got1.Start.Equal(run) || !got1.End.Equal(secondsAfter(run, 2760)) {
 					t.Errorf("run = %s %s %v-%v; want landed under its archive tag over the batten record's span", got1.State, got1.Tag, got1.Start, got1.End)
 				}
-				// The Plan-Write row's gap to Webster is split by the Run-Shed row at 1500.
+				// The Plan-Write row's gap to Weave is split by the Run-Shed row at 1500.
 				// That row counts under the producer its change names.
 				wantPhases(t, got1, map[string]int64{
-					PhaseSetup: 300, PhaseDiscussion: 300, PhasePlan: 660, PhaseWebster: 300,
+					PhaseSetup: 300, PhaseDiscussion: 300, PhasePlan: 660, PhaseWeave: 300,
 					PhaseMerge: 240, PhasePublishFinalize: 360, PhaseLand: 360,
 				})
 				// The blocked change at 1500 waits until the Weave row at 1800.
@@ -496,21 +495,8 @@ func TestComputeTiming(t *testing.T) {
 				}, nil)
 			},
 			check: func(t *testing.T, got TimingReport) {
-				wantPhases(t, runOf(t, got, "disorder"), map[string]int64{PhaseSetup: 600, PhasePlan: 1200, PhaseWebster: 0, PhasePublishFinalize: 600})
+				wantPhases(t, runOf(t, got, "disorder"), map[string]int64{PhaseSetup: 600, PhasePlan: 1200, PhaseWeave: 0, PhasePublishFinalize: 600})
 				wantFindings(t, got, [2]string{tagName("disorder", "t1"), "row Weave is stamped"})
-			},
-		},
-		{
-			name: "a history row named Webster, from before the row was named Weave, counts under the implementer phase",
-			setup: func(w *world) {
-				w.taggedRun("legacy", "t1", 3, seedStartedAt(run), []shedengine.HistoryEntry{
-					entryAt(loomshed.NamePreflight, secondsAfter(run, 600)),
-					entryAt("Webster", secondsAfter(run, 1200)),
-					entryAt(loomshed.NameFinalize, secondsAfter(run, 1800)),
-				}, nil)
-			},
-			check: func(t *testing.T, got TimingReport) {
-				wantPhases(t, runOf(t, got, "legacy"), map[string]int64{PhaseSetup: 600, PhaseWebster: 600, PhasePublishFinalize: 600})
 			},
 		},
 		{
@@ -589,7 +575,7 @@ func TestComputeTiming(t *testing.T) {
 			},
 			check: func(t *testing.T, got TimingReport) {
 				wantPhases(t, runOf(t, got, "every"), map[string]int64{
-					PhaseSetup: 660, PhaseDiscussion: 240, PhasePlan: 375, PhaseWebster: 60, PhaseReview: 420, PhaseDescribe: 60,
+					PhaseSetup: 660, PhaseDiscussion: 240, PhasePlan: 375, PhaseWeave: 60, PhaseReview: 420, PhaseDescribe: 60,
 					PhaseMerge: 300, PhasePublishFinalize: 405, PhaseLand: 60,
 				})
 				if len(got.Findings) != 0 {
@@ -598,7 +584,7 @@ func TestComputeTiming(t *testing.T) {
 			},
 		},
 		{
-			name: "a run counts its implementer row alone under webster, its Code and Drift rows under review, Describe under describe and PR-Review under publish-finalize",
+			name: "a run counts its implementer row alone under weave, its Code and Drift rows under review, Describe under describe and PR-Review under publish-finalize",
 			setup: func(w *world) {
 				w.taggedRun("newtail", "t1", 3, seedStartedAt(run), []shedengine.HistoryEntry{
 					entryAt(loomshed.NamePreflight, secondsAfter(run, 600)),
@@ -614,7 +600,7 @@ func TestComputeTiming(t *testing.T) {
 				}, nil)
 			},
 			check: func(t *testing.T, got TimingReport) {
-				wantPhases(t, runOf(t, got, "newtail"), map[string]int64{PhaseSetup: 600, PhaseWebster: 600, PhaseMerge: 60, PhaseReview: 240, PhaseDescribe: 60, PhasePublishFinalize: 120})
+				wantPhases(t, runOf(t, got, "newtail"), map[string]int64{PhaseSetup: 600, PhaseWeave: 600, PhaseMerge: 60, PhaseReview: 240, PhaseDescribe: 60, PhasePublishFinalize: 120})
 				if len(got.Findings) != 0 {
 					t.Errorf("findings = %+v; want none, since every row names a phase", got.Findings)
 				}
@@ -635,7 +621,7 @@ func TestComputeTiming(t *testing.T) {
 				}, nil)
 			},
 			check: func(t *testing.T, got TimingReport) {
-				wantPhases(t, runOf(t, got, "skipdesc"), map[string]int64{PhaseSetup: 600, PhaseWebster: 600, PhasePublishFinalize: 180})
+				wantPhases(t, runOf(t, got, "skipdesc"), map[string]int64{PhaseSetup: 600, PhaseWeave: 600, PhasePublishFinalize: 180})
 				if len(got.Findings) != 0 {
 					t.Errorf("findings = %+v; want none", got.Findings)
 				}
@@ -645,21 +631,20 @@ func TestComputeTiming(t *testing.T) {
 			name: "a batch its implementer recorded waiting is a wait until the state file's next commit or a resumed Weaver attempt's start before it, or to the snapshot when none follows, and a state that does not decode is a finding",
 			live: []string{"weaving"},
 			setup: func(w *world) {
-				webster := websterengine.StateRel()
-				w.repo.commitOnChain("ws0", secondsAfter(run, 300), map[string]string{webster: "{bad"})
-				w.repo.commitOnChain("ws1", secondsAfter(run, 600), map[string]string{webster: batchStateJSON(w.t, "")})
-				w.repo.commitOnChain("ws2", secondsAfter(run, 900), map[string]string{webster: batchStateJSON(w.t, runplan.DigestStatusWaiting)})
-				w.repo.commitOnChain("ws3", secondsAfter(run, 2100), map[string]string{webster: batchStateJSON(w.t, "")})
+				stateRel := weaverengine.StateRel()
+				w.repo.commitOnChain("ws0", secondsAfter(run, 300), map[string]string{stateRel: "{bad"})
+				w.repo.commitOnChain("ws1", secondsAfter(run, 600), map[string]string{stateRel: batchStateJSON(w.t, "")})
+				w.repo.commitOnChain("ws2", secondsAfter(run, 900), map[string]string{stateRel: batchStateJSON(w.t, runplan.DigestStatusWaiting)})
+				w.repo.commitOnChain("ws3", secondsAfter(run, 2100), map[string]string{stateRel: batchStateJSON(w.t, "")})
 				loom := []shedengine.HistoryEntry{
 					entryAt(loomshed.NamePreflight, secondsAfter(run, 300)),
 					entryAt(loomshed.NameWeave, secondsAfter(run, 3000)),
 					entryAt(loomshed.NameFinalize, secondsAfter(run, 3600)),
 				}
-				done := map[string]string{webster: batchStateJSON(w.t, runplan.DigestStatusDone)}
+				done := map[string]string{stateRel: batchStateJSON(w.t, runplan.DigestStatusDone)}
 				w.tagOver("waited", "t1", "ws3", at(3), seedStartedAt(run), statusJSON(w.t, shedengine.Status{State: shedengine.StateDone, History: loom}), done)
 
 				// Weaver commits the waiting batch, then next commits it at the end of the resumed attempt.
-				// The tag holds only Webster's state file, as after Weaver's run directory is moved away and Webster runs next.
 				rewoven := at(50)
 				w.repo.commitOnChain("wv1", secondsAfter(rewoven, 900), map[string]string{weaverengine.StateRel(): batchStateJSON(w.t, runplan.DigestStatusWaiting)})
 				resumed, err := json.Marshal(weaverengine.State{

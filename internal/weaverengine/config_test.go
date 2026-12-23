@@ -39,7 +39,7 @@ func TestLoadConfig(t *testing.T) {
 		Ladder:            []string{"sonnet[medium]", "opus[medium]"},
 		AttemptTimeoutMin: 90,
 		FixerTimeoutMin:   60,
-		VerifyGate:        "webster",
+		VerifyGate:        "weave",
 		BatchProfile:      "dag",
 	}
 	tests := []struct {
@@ -52,12 +52,13 @@ func TestLoadConfig(t *testing.T) {
 		{
 			name: "an absent key loads the template default",
 			body: "fixer_timeout_min: 30\n",
-			want: weaverengine.Config{Ladder: templateDefaults.Ladder, AttemptTimeoutMin: 90, FixerTimeoutMin: 30, VerifyGate: "webster", BatchProfile: "dag"},
+			want: weaverengine.Config{Ladder: templateDefaults.Ladder, AttemptTimeoutMin: 90, FixerTimeoutMin: 30, VerifyGate: "weave", BatchProfile: "dag"},
 		},
 		{name: "an unparseable ladder spec names the key", body: "ladder:\n  - \"opus \"\n", wantErrKey: "ladder"},
 		{name: "a zero attempt_timeout_min names the key", body: "attempt_timeout_min: 0\n", wantErrKey: "attempt_timeout_min"},
 		{name: "a zero fixer_timeout_min names the key", body: "fixer_timeout_min: 0\n", wantErrKey: "fixer_timeout_min"},
 		{name: "an empty verify_gate names the key", body: "verify_gate: \"\"\n", wantErrKey: "verify_gate"},
+		{name: "a gate key's old name is refused naming the new one", body: "verify_gate: webster\n", wantErrKey: "is now named weave"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

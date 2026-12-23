@@ -20,8 +20,7 @@ var repeatedLineList = map[string]int{
 	"burler-template-reviewer + burler-template-reviewer-assisted":                                                                            4,
 	"darn-fragment-make-change + darn-fragment-make-change-gated":                                                                             1,
 	"darn-template-write + drift-template-expect + loom-template-ahead-check":                                                                 1,
-	"friction-directive-implementer + friction-directive-interview + friction-directive-orchestrator":                                         2,
-	"friction-directive-implementer + friction-directive-orchestrator":                                                                        1,
+	"friction-directive-implementer + friction-directive-interview":                                                                           2,
 	"gatefix-body-darn + gatefix-body-guards":                                                                                                 1,
 	"gatefix-body-discussion + gatefix-body-plan":                                                                                             2,
 	"loom-block-plan-cards + loom-plan-spec":                                                                                                  2,
@@ -43,6 +42,4 @@ var repeatedLineList = map[string]int{
 	"seat-directive-chair + seat-directive-writer-chair":                                                                                      1,
 	"shed-template-driver-notify + shed-template-driver-notify-watched":                                                                       2,
 	"twill-writer-fork + twill-writer-fork-gated":                                                                                             8,
-	"weaver-body-verify-fix + webster-body-verify-fix":                                                                                        3,
-	"weaver-template-batch + webster-body-implementer":                                                                                        1,
 }

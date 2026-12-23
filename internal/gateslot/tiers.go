@@ -191,6 +191,12 @@ const CardGateKey = "card"
 // BatchGateKey is the name of the gate.yaml key that runs an implementer batch's gate over the batch's cards.
 const BatchGateKey = "batch"
 
+// WeaveGateKey is the name of the gate.yaml key that runs the verify over the whole built plan.
+const WeaveGateKey = "weave"
+
+// RetiredWeaveGateKey is the name WeaveGateKey had before; the reconcile renames it in a gate.yaml that holds it.
+const RetiredWeaveGateKey = "webster"
+
 // FinalizeGateKey is the name of the gate.yaml key that runs Finalize's gate after its merge-in,
 // and the landing queue's gate over a batch's chain commit, unless the Finalize row names another key.
 const FinalizeGateKey = "finalize"
@@ -239,7 +245,7 @@ const (
 )
 
 // goReadGates are the gate keys the Go verify sites read, in the order TiersValue lists them.
-var goReadGates = []string{CardGateKey, BatchGateKey, "webster", FinalizeGateKey, AdoptGateKey, "webster-fix", "darn-write", "code-burler-fix", "harden-burler-fix", "harden-live", "pr-review"}
+var goReadGates = []string{CardGateKey, BatchGateKey, WeaveGateKey, FinalizeGateKey, AdoptGateKey, "darn-write", "code-burler-fix", "harden-burler-fix", "harden-live", "pr-review"}
 
 var (
 	tierKeyPattern   = regexp.MustCompile(`^tier(0|[1-9][0-9]*)$`)
@@ -645,17 +651,6 @@ func (c Config) tiersRunBy(numbers []int) []int {
 
 // MainPackagesFlag is the `lym gate test` flag, without its dashes, that adds the main packages to a --card scope.
 const MainPackagesFlag = "main-packages"
-
-// AgentGateCallWithMainPackages renders the call an agent runs for the named gate key, as AgentGateCall does.
-// The call ends with MainPackagesFlag, so it also runs the module's main packages.
-// It refuses, with the refusals Gate gives, a key the config cannot run.
-func (c Config) AgentGateCallWithMainPackages(key string, cards ...string) (string, error) {
-	call, err := c.renderGateCall(key, false, cards)
-	if err != nil {
-		return "", err
-	}
-	return call + " --" + MainPackagesFlag, nil
-}
 
 // NoCarryFlag is the `lym gate test` flag, without its dashes, that keeps a green run from being carried for one call.
 // A call with it runs its tests even over an unchanged tree.

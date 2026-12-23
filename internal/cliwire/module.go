@@ -1,5 +1,5 @@
-// module.go declares Module and PlanRules, the descriptor types that carry each CLI's own variance,
-// and the message builders that read them.
+// module.go declares Module, the descriptor type that carries each CLI's own variance,
+// and the message builders that read it.
 
 package cliwire
 
@@ -30,40 +30,6 @@ type Module struct {
 	// HubTargetSubject is the subject clause of the hub --target-dir refusal.
 	// It fills the sentence that explains what is already the target in hub mode.
 	HubTargetSubject string
-
-	// Plan carries this CLI's plan-directory rules, or nil when the CLI parses no plan.
-	// A nil Plan makes ResolveStandalone skip plan-dir resolution entirely.
-	Plan *PlanRules
-}
-
-// PlanRules carries a CLI's plan-directory behaviour.
-// It gives the default plan directory for a told base path,
-// and the refusal text for a plan directory that does not exist or holds no plan files.
-type PlanRules struct {
-	// DefaultPlanDir returns the default plan directory for a told base path.
-	// It is a function because the default depends on the state directory ResolveStandalone derives,
-	// so a caller cannot hand over a finished string.
-	// The field is not an import of internal/planparser:
-	// that would put one CLI's plan layout inside a module that other CLIs share.
-	//
-	// The hub wiring does not call this field.
-	// Hub mode checks its override against the geometry's own PlanDir, the value internal/hubgeom builds.
-	// The two are the same string today.
-	// Comparing against the geometry's field keeps the check correct if internal/hubgeom changes its computation.
-	// Do not route that check through this field.
-	DefaultPlanDir func(base string) string
-
-	// MissingPlanRefusal produces the whole refusal text for a plan directory that is missing or holds no plan files.
-	//
-	// It is a function rather than a string because the refusal interpolates two distinct paths in a fixed order;
-	// a function makes that order a compile-time fact rather than a comment.
-	//
-	// The second parameter, recourse, is the location the refusal tells the operator to place the plan at.
-	// That is the mode's default only when --plan-dir moved the plan off it;
-	// otherwise it is the resolved plan directory itself.
-	//
-	// ResolveStandalone's plan step computes it.
-	MissingPlanRefusal func(planDir, recourse string) string
 }
 
 // RefuseTargetDirInHubMode returns nil when flag is empty.

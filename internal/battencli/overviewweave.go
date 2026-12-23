@@ -8,8 +8,6 @@ package battencli
 import (
 	"fmt"
 	"maps"
-	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -18,22 +16,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 const (
 	// weaveRefresh is how long the overview draws one read of a task worktree's transcripts before it reads them again.
 	weaveRefresh = 30 * time.Second
-	// weaveMasterLabel names webster's long-lived master session on its own line.
-	weaveMasterLabel = "master"
 	// weaveAttemptFormat labels a Weaver batch attempt; it takes the attempt number and its ladder rung.
 	weaveAttemptFormat = "attempt %d, rung %d"
-	// weaveForkFormat labels a fork of webster's master session that built a batch; it takes the fork's number in the batch.
-	weaveForkFormat = "fork %d"
-	// weaveRecoveryFormat labels a cold recovery session of a webster batch; it takes the recovery's number in the batch.
-	weaveRecoveryFormat = "recovery %d"
-	// websterRecoveryKind is the batch record kind of a batch whose latest attempt is a cold recovery strand.
-	websterRecoveryKind = "recovery"
 )
 
 // weaveTokens is what one or more sessions used: fresh tokens, the input, cache writes and output, and cache reads.
@@ -54,8 +43,6 @@ func (t weaveTokens) plus(other weaveTokens) weaveTokens {
 
 // transcriptFigures is what the overview takes from one transcript: its name, its span and its tokens.
 type transcriptFigures struct {
-	// ID is the transcript's stable name: the session id for a session's own transcript, the file name for a fork's.
-	ID string
 	// Name is the strand name lym last set on the session, empty when none.
 	Name string
 	// Started and Last are the transcript's first and newest recorded times, zero when none reads.
@@ -78,10 +65,9 @@ func (s sessionFigures) all() weaveTokens {
 	return tokens
 }
 
-// sessionFiguresOf reads the figures of a session read: the session id is its transcript's name without the extension.
+// sessionFiguresOf reads the figures of a session read.
 func sessionFiguresOf(read shuttleengine.SessionRead) sessionFigures {
 	figures := sessionFigures{Main: transcriptFiguresOf(read.Main)}
-	figures.Main.ID = strings.TrimSuffix(read.Main.ID, path.Ext(read.Main.ID))
 	for _, fork := range read.Forks {
 		figures.Forks = append(figures.Forks, transcriptFiguresOf(fork))
 	}
@@ -91,7 +77,7 @@ func sessionFiguresOf(read shuttleengine.SessionRead) sessionFigures {
 // transcriptFiguresOf sums the usage of every message of read, and spans it from its start to its newest entry.
 // A transcript with no message carrying usage has unknown tokens.
 func transcriptFiguresOf(read shuttleengine.TranscriptRead) transcriptFigures {
-	figures := transcriptFigures{ID: read.ID, Name: read.Name, Started: read.Started, Last: read.Started}
+	figures := transcriptFigures{Name: read.Name, Started: read.Started, Last: read.Started}
 	for _, entry := range read.Entries {
 		if entry.At.After(figures.Last) {
 			figures.Last = entry.At
@@ -119,12 +105,10 @@ type weaveAgent struct {
 
 // childWeave is what the overview draws of a child at the implementer row.
 type childWeave struct {
-	// Batches is the progress of the active implementer's batches, empty before it records any.
+	// Batches is the progress of the implementer's batches, empty before it records any.
 	Batches []runplan.BatchProgress
 	// Agents holds each batch's agents by batch number, in the order they began.
 	Agents map[int][]weaveAgent
-	// Master is webster's master session, nil under Weaver and before the session's transcript is found.
-	Master *weaveAgent
 }
 
 // weaverAgents returns the agents of each batch of a Weaver run: one per attempt, in attempt order.
@@ -190,150 +174,6 @@ func weaverLive(attempts []*weaverengine.AttemptState) []string {
 	return live
 }
 
-// websterAgents returns the agents of each batch of a webster run and its master session.
-// A batch's forks are the master forks its record attributes to it.
-// A fork no batch holds yet belongs to the current batch.
-// A batch's recoveries are the sessions its record lists.
-// The master's tokens are its own and those of each earlier master of the run.
-// Its forks are left out, since each fork counts under its batch.
-// The master is nil when its session's transcript is not found.
-func websterAgents(st *websterengine.State, sessions []sessionFigures) (map[int][]weaveAgent, *weaveAgent) {
-	byID := map[string]sessionFigures{}
-	for _, session := range sessions {
-		byID[session.Main.ID] = session
-	}
-	agents := map[int][]weaveAgent{}
-	for _, number := range slices.Sorted(maps.Keys(st.Batches)) {
-		batch := st.Batches[number]
-		if batch == nil {
-			continue
-		}
-		if batchAgents := agentsOfBatch(batch, sessions, byID); len(batchAgents) > 0 {
-			agents[number] = batchAgents
-		}
-	}
-
-	master, ok := byID[st.MasterSessionID]
-	if !ok || st.MasterSessionID == "" {
-		return agents, nil
-	}
-	if current := st.Batches[st.CurrentBatch]; current != nil && !current.Terminal {
-		seen := map[string]bool{}
-		for _, transcript := range st.SeenForkTranscripts {
-			seen[filepath.Base(transcript)] = true
-		}
-		number := len(current.ForkTranscripts)
-		for _, fork := range master.Forks {
-			if seen[fork.ID] {
-				continue
-			}
-			number++
-			agents[st.CurrentBatch] = append(agents[st.CurrentBatch], weaveAgent{
-				Label: fmt.Sprintf(weaveForkFormat, number), Start: fork.Started, Last: fork.Last, Tokens: fork.Tokens,
-			})
-		}
-	}
-	return agents, masterAgent(st, master, byID)
-}
-
-// websterLive returns the ids of the sessions that may still be growing: the master and each running recovery.
-func websterLive(st *websterengine.State) []string {
-	live := []string{st.MasterSessionID}
-	for _, batch := range st.Batches {
-		if batch != nil && batch.Kind == websterRecoveryKind && !batch.Terminal && len(batch.RecoverySessions) > 0 {
-			live = append(live, batch.RecoverySessions[len(batch.RecoverySessions)-1])
-		}
-	}
-	return live
-}
-
-// agentsOfBatch returns the agents of batch in the order they began.
-// They are its fork transcripts, each found by file name among the forks of every session, and its recovery sessions.
-// When any agent's start is unknown the batch keeps record order, its forks before its recoveries.
-// The agent that began last carries the batch's terminal status, and runs on while a recovery batch is not terminal.
-// Every other agent has ended.
-func agentsOfBatch(batch *runplan.BatchState, sessions []sessionFigures, byID map[string]sessionFigures) []weaveAgent {
-	var agents []weaveAgent
-	for i, transcript := range batch.ForkTranscripts {
-		agent := weaveAgent{Label: fmt.Sprintf(weaveForkFormat, i+1)}
-		for _, session := range sessions {
-			if fork, ok := forkNamed(session.Forks, filepath.Base(transcript)); ok {
-				agent.Start, agent.Last, agent.Tokens = fork.Started, fork.Last, fork.Tokens
-				break
-			}
-		}
-		agents = append(agents, agent)
-	}
-	for i, id := range batch.RecoverySessions {
-		agent := weaveAgent{Label: fmt.Sprintf(weaveRecoveryFormat, i+1)}
-		if session, ok := byID[id]; ok {
-			agent.Start, agent.Last, agent.Tokens = session.Main.Started, session.Main.Last, session.all()
-		}
-		agents = append(agents, agent)
-	}
-	if len(agents) == 0 {
-		return nil
-	}
-	if !slices.ContainsFunc(agents, func(agent weaveAgent) bool { return agent.Start.IsZero() }) {
-		slices.SortStableFunc(agents, func(a, b weaveAgent) int { return a.Start.Compare(b.Start) })
-	}
-	for i := range agents {
-		agents[i].Outcome = weaveAgentEnded
-	}
-	last := &agents[len(agents)-1]
-	switch {
-	case batch.Terminal:
-		last.Outcome = batch.Status
-	case batch.Kind == websterRecoveryKind:
-		last.Outcome = ""
-	}
-	return agents
-}
-
-// masterAgent returns the master session's line: master's figures plus each earlier master of the run.
-// An earlier master is a session some batch record names as the one that opened it, other than master and a recovery.
-// Each counts its own tokens, and the line starts at the earliest start among them.
-func masterAgent(st *websterengine.State, master sessionFigures, byID map[string]sessionFigures) *weaveAgent {
-	recovery := map[string]bool{}
-	for _, batch := range st.Batches {
-		if batch != nil {
-			for _, id := range batch.RecoverySessions {
-				recovery[id] = true
-			}
-		}
-	}
-	agent := &weaveAgent{Label: weaveMasterLabel, Start: master.Main.Started, Last: master.Main.Last, Tokens: master.Main.Tokens}
-	counted := map[string]bool{}
-	for _, batch := range st.Batches {
-		if batch == nil || batch.SessionID == "" || batch.SessionID == st.MasterSessionID || recovery[batch.SessionID] || counted[batch.SessionID] {
-			continue
-		}
-		earlier, ok := byID[batch.SessionID]
-		if !ok {
-			continue
-		}
-		counted[batch.SessionID] = true
-		agent.Tokens = agent.Tokens.plus(earlier.Main.Tokens)
-		if started := earlier.Main.Started; !started.IsZero() && (agent.Start.IsZero() || started.Before(agent.Start)) {
-			agent.Start = started
-		}
-	}
-	return agent
-}
-
-// forkNamed returns the fork whose file name is name.
-func forkNamed(forks []transcriptFigures, name string) (transcriptFigures, bool) {
-	for _, fork := range forks {
-		if fork.ID == name {
-			return fork, true
-		}
-	}
-	return transcriptFigures{}, false
-}
-
-// weaveAgentEnded is the outcome of an agent that ended with no outcome of its own recorded.
-const weaveAgentEnded = "ended"
-
 // parseOverviewStamp parses an RFC 3339 stamp, and returns the zero time for an empty or malformed one.
 func parseOverviewStamp(stamp string) time.Time {
 	parsed, err := time.Parse(time.RFC3339, stamp)
@@ -384,7 +224,7 @@ func newWeaveSessions(reads map[string]shuttleengine.RecordReads) *weaveSessions
 }
 
 // read returns the figures of every session recorded under dirs, at now.
-// A session live names, by its id or by its strand name, is parsed again at every read.
+// A session whose strand name live holds is parsed again at every read.
 // Its forks and subagents grow while its own transcript stays put.
 // A locate or read that fails is logged and leaves that session, or that engine's sessions, out.
 func (s *weaveSessions) read(dirs, live []string, now time.Time) []sessionFigures {
@@ -440,10 +280,8 @@ func (s *weaveSessions) parse(reader shuttleengine.TranscriptReader, session shu
 	return parsedSession{modified: session.Modified, forks: len(session.Forks), figures: figures, live: isLive(live, figures.Main)}, true
 }
 
-// isLive reports whether live names the session whose own transcript is main, by its id or its strand name.
-// An empty entry names nothing.
+// isLive reports whether live holds the strand name of the session whose own transcript is main.
+// A session with no strand name is never live.
 func isLive(live []string, main transcriptFigures) bool {
-	return slices.ContainsFunc(live, func(name string) bool {
-		return name != "" && (name == main.ID || name == main.Name)
-	})
+	return main.Name != "" && slices.Contains(live, main.Name)
 }

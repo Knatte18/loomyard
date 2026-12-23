@@ -18,7 +18,6 @@ var shedtransientAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/proc",
 	"github.com/Knatte18/loomyard/internal/shedengine",
 	"github.com/Knatte18/loomyard/internal/shuttleengine",
-	"github.com/Knatte18/loomyard/internal/websterengine",
 }
 
 // TestImportAllowlistOnly verifies that every non-test .go file imports only stdlib or an entry in shedtransientAllowedImports.

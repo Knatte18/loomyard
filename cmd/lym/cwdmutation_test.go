@@ -27,11 +27,6 @@ import (
 var cwdMutationSubjectFiles = []scankit.Entry{
 	{Key: "internal/fabriccli/cli_test.go", Why: "migrated onto the clihelp.ExecuteIn seam"},
 	{Key: "internal/configcli/configcli_integration_test.go", Why: "migrated onto the clihelp.ExecuteIn seam"},
-	{Key: "internal/webstercli/verbs_test.go", Why: "migrated onto the clihelp.ExecuteIn seam"},
-	{Key: "internal/webstercli/broadrig_test.go", Why: "drives the webster verbs through clihelp.ExecuteIn"},
-	{Key: "internal/webstercli/bracketflow_test.go", Why: "drives the webster verbs over the rig"},
-	{Key: "internal/webstercli/resetflow_test.go", Why: "drives the reset verb over the rig"},
-	{Key: "internal/webstercli/wiringflow_test.go", Why: "drives the webster command through clihelp.ExecuteIn"},
 	{Key: "internal/idecli/cli_test.go", Why: "migrated onto the clihelp.ExecuteIn seam"},
 	{Key: "internal/reedcli/cli_integration_test.go", Why: "migrated onto the clihelp.ExecuteIn seam"},
 }
@@ -51,9 +46,7 @@ var cwdMutationAllowlist = []scankit.Entry{}
 //
 //lym:guard
 //lym:watch internal/fabriccli/cli_test.go internal/configcli/configcli_integration_test.go
-//lym:watch internal/webstercli/verbs_test.go internal/idecli/cli_test.go internal/reedcli/cli_integration_test.go
-//lym:watch internal/webstercli/broadrig_test.go internal/webstercli/bracketflow_test.go
-//lym:watch internal/webstercli/resetflow_test.go internal/webstercli/wiringflow_test.go
+//lym:watch internal/idecli/cli_test.go internal/reedcli/cli_integration_test.go
 //lym:watch internal/testkit/scankit/*.go
 func TestCwdMutation_MigratedFilesStayChdirFree(t *testing.T) {
 	tiergate.Require(t, 0)

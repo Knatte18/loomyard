@@ -34,7 +34,7 @@ func newScratch(t *testing.T) Paths {
 
 func mustVerify(t *testing.T, p Paths, command string) Result {
 	t.Helper()
-	res, err := Verify(context.Background(), p, Site{Label: "webster verify"}, command)
+	res, err := Verify(context.Background(), p, Site{Label: "weave gate"}, command)
 	if err != nil {
 		t.Fatalf("Verify(%q): %v", command, err)
 	}
@@ -61,7 +61,7 @@ func TestVerify_PerCommandRecord(t *testing.T) {
 	const plan, roundA, roundB = "true", ": round a", ": round b"
 	verifyWithBase := func(command string) Result {
 		t.Helper()
-		res, err := Verify(context.Background(), p, Site{Label: "Webster-Burler gate", BaseCommand: plan}, command)
+		res, err := Verify(context.Background(), p, Site{Label: "Code-Burler-Fix gate", BaseCommand: plan}, command)
 		if err != nil {
 			t.Fatalf("Verify(%q): %v", command, err)
 		}
@@ -300,8 +300,8 @@ func TestVerify_Scenario(t *testing.T) {
 		if err != nil || !ok {
 			t.Fatalf("ReadMarker of the copy = (_, %v, %v); want (_, true, nil)", ok, err)
 		}
-		if m.Site != "webster verify" {
-			t.Errorf("marker site = %q; want %q", m.Site, "webster verify")
+		if m.Site != "weave gate" {
+			t.Errorf("marker site = %q; want %q", m.Site, "weave gate")
 		}
 		if want := "cp " + p.Marker + " " + seen; m.Command != want {
 			t.Errorf("marker command = %q; want %q", m.Command, want)
@@ -504,7 +504,7 @@ type pauseOutcome struct {
 func (e *pauseEnv) verifyAsync(ctx context.Context, command string) <-chan pauseOutcome {
 	out := make(chan pauseOutcome, 1)
 	go func() {
-		result, err := Verify(ctx, e.p, Site{Label: "webster verify", Hold: e.hold}, command)
+		result, err := Verify(ctx, e.p, Site{Label: "weave gate", Hold: e.hold}, command)
 		out <- pauseOutcome{result, err}
 	}()
 	return out
@@ -634,7 +634,7 @@ func TestVerify_CommandEnvAndPauseHold(t *testing.T) {
 		{"a verify command never sees the strand name or an inherited prebuilt-lym path", func(t *testing.T, e *pauseEnv) {
 			seen := filepath.Join(t.TempDir(), "env")
 			command := "printf '%s|%s' \"$" + agentname.StrandNameEnv + "\" \"$" + gateslot.PrebuiltLymEnv + "\" > " + seen
-			res, err := Verify(context.Background(), e.p, Site{Label: "webster verify"}, command)
+			res, err := Verify(context.Background(), e.p, Site{Label: "weave gate"}, command)
 			if err != nil || res.Status != StatusPassed {
 				t.Fatalf("Verify = (%+v, %v); want a pass", res, err)
 			}

@@ -40,7 +40,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // noopSamplerSessions is a loomshed.SamplerSessions that starts and stops nothing.
@@ -170,12 +169,6 @@ func validRaddleFileDeps(dir string) loomshed.RaddleFileDeps {
 	}
 }
 
-// fakeWebsterRun is a shedadapters.WebsterRunner func value returning a zero
-// websterengine.RunResult and a nil error.
-var fakeWebsterRun shedadapters.WebsterRunner = func(websterengine.RunDeps, websterengine.RunOptions) (websterengine.RunResult, error) {
-	return websterengine.RunResult{}, nil
-}
-
 // fakeWeaverRun is a shedadapters.WeaverRunner func value returning a zero weaverengine.RunResult and a nil error.
 var fakeWeaverRun shedadapters.WeaverRunner = func(weaverengine.RunDeps) (weaverengine.RunResult, error) {
 	return weaverengine.RunResult{}, nil
@@ -243,7 +236,11 @@ func reviewRow(name string) RowIdentity {
 
 // newTestEnv builds an Env whose every path field is an absolute path derived from a single t.TempDir(), one subdirectory per field: a directory field (Cwd, WorktreeRoot, StencilsDir, SpecsDir, RunRoot, AnchorPath, ScratchDir) is created with os.MkdirAll, while a file field (StatusPath, StatusLockPath, DecisionRecordPath, SupportLogPath, RelevantPath, PrimeLock.Path) is left as a joined path nobody creates.
 // It fills the Drift seams the `drift` gate reads (Config, Status, CaptureCurrent, TrailerCommit, FileAt and Compare) with no-ops.
-// It fills Shuttle and Burler with shedfake's fakes and WebsterRun with this file's fake, fills WebsterDeps with shedfake.WebsterSeams, fills DiscussionTable with a closure returning a one-chair seatengine.Table over one absolute output path under the same temp root, fills CommitDiscussion with a closure returning nil, fills DiscussionHistory with an empty history, sets RecordEngine to DiscussionWrite, fills PlanTable with a closure returning a one-lead seatengine.Table over one absolute output path under the same temp root, fills CommitPlan with a closure returning nil, leaves Landing zero, and leaves Now nil.
+// It fills Shuttle and Burler with shedfake's fakes, and WeaverDeps with shedfake.WeaverSeams.
+// WeaverRun is this file's fake.
+// DiscussionTable and PlanTable each return a one-seat seatengine.Table over one output path under the temp root.
+// CommitDiscussion and CommitPlan return nil, DiscussionHistory is empty, and RecordEngine is DiscussionWrite.
+// Landing stays zero and Now stays nil.
 //
 // It also fills the six batten fields: a non-empty Slug, CreateWorktree returning nil, InnerRun
 // and Teardown whose own closures return nil or zero values, and a PrimeLock whose Path sits under
@@ -291,13 +288,10 @@ func newTestEnv(t *testing.T) Env {
 			"opus":   {Engine: "claude", Model: "claude-opus-test"},
 			"sonnet": {Engine: "claude", Model: "claude-sonnet-test"},
 		},
-		Segments:      map[string]SegmentSettings{testReviewSegment: {}},
-		WebsterRun:    fakeWebsterRun,
-		WeaverRun:     fakeWeaverRun,
-		WeaverDeps:    shedfake.WeaverSeams(),
-		CommitWebster: func() error { return nil },
-		WebsterDeps:   shedfake.WebsterSeams(),
-		PlanIndex:     placeholderIndex{},
+		Segments:   map[string]SegmentSettings{testReviewSegment: {}},
+		WeaverRun:  fakeWeaverRun,
+		WeaverDeps: shedfake.WeaverSeams(),
+		PlanIndex:  placeholderIndex{},
 		Drift: driftengine.Deps{
 			Config: func() (driftengine.Config, error) { return driftengine.Config{}, nil },
 			Status: func() (shedengine.Status, error) { return shedengine.Status{}, nil },
@@ -339,7 +333,7 @@ func newTestEnv(t *testing.T) Env {
 			}, nil
 		},
 		CommitPlan: func() error { return nil },
-		Rework:     loomshed.PRReworkDeps{ArchiveWebster: func(string) error { return nil }},
+		Rework:     loomshed.PRReworkDeps{ArchiveRunRecord: func(string) error { return nil }},
 		RecordWrite: loomshed.RecordWriteDeps{
 			RecordPath:     filepath.Join(dir, "decision-record.md"),
 			SupportLogPath: filepath.Join(dir, "support-log.md"),
@@ -755,12 +749,12 @@ func reworkTestEnv(t *testing.T) Env {
 	env := newTestEnv(t)
 	dir := t.TempDir()
 	env.Rework = loomshed.PRReworkDeps{
-		PlanDir:        filepath.Join(dir, "plan"),
-		ReworkDir:      filepath.Join(dir, "rework"),
-		ReworkDirRel:   "_lym/loom/rework",
-		ReviewsDir:     filepath.Join(dir, "reviews"),
-		ReadCommitted:  func(string) ([]byte, bool, error) { return nil, false, nil },
-		ArchiveWebster: func(string) error { return nil },
+		PlanDir:          filepath.Join(dir, "plan"),
+		ReworkDir:        filepath.Join(dir, "rework"),
+		ReworkDirRel:     "_lym/loom/rework",
+		ReviewsDir:       filepath.Join(dir, "reviews"),
+		ReadCommitted:    func(string) ([]byte, bool, error) { return nil, false, nil },
+		ArchiveRunRecord: func(string) error { return nil },
 	}
 	return env
 }
@@ -790,14 +784,6 @@ func newRecordedCommandTestEnv(t *testing.T) (Env, *time.Duration) {
 func newCommandTestEnv(t *testing.T) Env {
 	t.Helper()
 	env, _ := newRecordedCommandTestEnv(t)
-	return env
-}
-
-// newImplementerTestEnv returns newTestEnv with a setting lookup answering arras.implementer with webster.
-func newImplementerTestEnv(t *testing.T) Env {
-	t.Helper()
-	env := newTestEnv(t)
-	env.Setting = fakeSetting(map[string]any{"arras.implementer": "webster"})
 	return env
 }
 

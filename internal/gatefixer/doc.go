@@ -5,7 +5,7 @@
 //
 // A fixer strand runs under one of two reed roles:
 // RoleGateFixer serves the callers of this package.
-// RoleVerifyFixer serves the cold fixer of an implementer's plan-level verify, Webster's or Weaver's.
+// RoleVerifyFixer serves the cold fixer of an implementer's plan-level verify.
 //
 // # Record and store
 //

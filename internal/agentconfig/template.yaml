@@ -31,4 +31,4 @@ skills:  # the skills each role lym starts loads in its first turn, in order, ke
   sampler: [scribe:prose, scribe:conversation, scribe:code-quality, scribe:testing]
   tackler: []
   triage: [scribe:prose, ly:board, board-policy]
-  webster: [scribe:prose, scribe:code-quality, scribe:testing]
+  weaver: [scribe:prose, scribe:code-quality, scribe:testing]

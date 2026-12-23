@@ -22,12 +22,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// coverageGuardAllowedUnreachableEngines names the registry engines this guard tolerates as
-// unreferenced by any consumer's engine set. Stub joins this allowlist now that the
-// last stubbed row -- Webster-Review -- is real: no loom row reaches Stub any more, and the engine
-// stays registered because internal/shedrecipe's registry is generic Shed machinery shared by
-// reference with a future product's producer list rather than loom's private property.
-// MultiLLM is tolerated the same way: no loom row uses it yet.
+// coverageGuardAllowedUnreachableEngines names the registry engines that no consumer's engine set needs to reference.
+// No loom row reaches Stub or MultiLLM.
+// Both stay registered, since the registry is generic Shed machinery and not loom's own.
 var coverageGuardAllowedUnreachableEngines = map[string]bool{
 	"MultiLLM": true,
 	"Stub":     true,

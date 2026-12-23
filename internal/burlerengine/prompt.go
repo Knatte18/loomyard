@@ -494,33 +494,6 @@ const rulingReportLabel = "the fixer's report of a ruling that reached it, never
 // A profile with prior-round files gets a bullet list of the prior review and fixer-report paths.
 // That list is followed by the clean-room rule.
 func priorRoundsBlock(p *Profile) string {
-	block := priorRoundsBase(p)
-	if p.HaltReason == "" {
-		return block
-	}
-	return block + "\n\n" + haltReasonBlock(p.HaltReason)
-}
-
-// haltReasonHeading is the heading line that opens the halt-reason block.
-const haltReasonHeading = "### Plan executor halt"
-
-// haltReasonBlock renders the block that makes the reviewer raise the plan executor's halt reason as a finding.
-// The reason is quoted verbatim.
-func haltReasonBlock(reason string) string {
-	var b strings.Builder
-	b.WriteString(haltReasonHeading)
-	b.WriteString("\n\n")
-	b.WriteString("The plan executor halted with the reason quoted below, and the run was sent back to plan review.\n")
-	fmt.Fprintf(&b, "Raise it as a BLOCKING finding with `origin: %s`, located on the card or file it names,\n", WebsterOrigin)
-	b.WriteString("whose fix is the plan edit the reason asks for.\n")
-	b.WriteString("When the plan already does what the reason asks, raise no finding and say so in the review summary.\n\n")
-	b.WriteString("> ")
-	b.WriteString(strings.ReplaceAll(strings.TrimRight(reason, "\n"), "\n", "\n> "))
-	return b.String()
-}
-
-// priorRoundsBase returns the prior-rounds text of p before any halt-reason block.
-func priorRoundsBase(p *Profile) string {
 	if p.Round != nil {
 		return priorFindingsBlock(p.Round)
 	}

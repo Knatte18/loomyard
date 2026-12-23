@@ -72,7 +72,7 @@ func report(env SeatEnv, tables []seatTable, name string, engines shuttleengine.
 			unmet[engineName] = required
 		}
 	}
-	return ManifestReport{Seat: seat.Name, Manifests: manifests, Missing: Compare(engines, manifests), Unmet: unmet}, nil
+	return ManifestReport{Seat: seat.Name, Manifests: manifests, Missing: Compare(manifests), Unmet: unmet}, nil
 }
 
 // LookupSeat returns the seat of seats whose Name is name.

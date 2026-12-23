@@ -151,7 +151,7 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 				item(shuttleengine.ChannelPluginContext, "scribe@market/emit", shuttleengine.DeliveryNative),
 				shuttleengine.ManifestItem{Channel: shuttleengine.ChannelSettings, Key: "settings", Engine: engineName, Delivery: shuttleengine.DeliveryDelivered},
 			),
-			wantAbsent: append(slices.Concat(guards(shellRowNames(shellguard.SwitchDenyPublish)), guards(shellRowNames(shellguard.SwitchReadOnly))), guard(shuttleengine.WebsterForkDenyKey), guard(readOnlyEditDenyKey)),
+			wantAbsent: append(slices.Concat(guards(shellRowNames(shellguard.SwitchDenyPublish)), guards(shellRowNames(shellguard.SwitchReadOnly))), guard(readOnlyEditDenyKey)),
 		},
 		{
 			name: "HandWrittenPrompt", spec: func() shuttleengine.Spec {
@@ -178,14 +178,6 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 				return spec
 			}(),
 			wantAbsent: guards(shellRowNames(shellguard.SwitchDenyRawTmux)),
-		},
-		{
-			name: "ForkSubagentsHoldsTheWebsterForkDeny", spec: func() shuttleengine.Spec {
-				spec := base
-				spec.ForkSubagents = true
-				return spec
-			}(),
-			want: []shuttleengine.ManifestItem{guard(shuttleengine.WebsterForkDenyKey)},
 		},
 		{
 			name: "SwitchedGuardRows", spec: func() shuttleengine.Spec {

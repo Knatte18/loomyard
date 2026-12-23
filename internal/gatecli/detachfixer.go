@@ -378,7 +378,7 @@ func cardFixerSpec(kit cardFixerKit, request detachRequest, reportPath, replyPat
 		Role:         gatefixer.RoleGateFixer,
 		ModelChoice:  kit.model,
 		Skills:       kit.skills,
-		Segment:      segmentcolor.Webster,
+		Segment:      segmentcolor.Weaver,
 		Timeout:      kit.timeout,
 	}, nil
 }

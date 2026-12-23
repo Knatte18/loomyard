@@ -90,8 +90,6 @@ const (
 	RoleImplementer Role = iota + 1
 	// RoleReviewFix selects the reviewer variant for the burler review half.
 	RoleReviewFix
-	// RoleOrchestrator selects the forking-only variant for webster's Master session.
-	RoleOrchestrator
 	// RoleDesigner selects the design variant for the agent that decides a task before any plan exists.
 	RoleDesigner
 	// RoleJudge selects the variant for the Bouncer judge, which weighs findings and never opens the artifacts.
@@ -106,12 +104,11 @@ const (
 //
 // Each Role's directive stencil name is a constant, so each name is written exactly once.
 const (
-	implementerDirectiveStencil  = "pattern-directive-implementer"
-	reviewFixDirectiveStencil    = "pattern-directive-review-fix"
-	orchestratorDirectiveStencil = "pattern-directive-orchestrator"
-	designerDirectiveStencil     = "pattern-directive-designer"
-	judgeDirectiveStencil        = "pattern-directive-judge"
-	fixerDirectiveStencil        = "pattern-directive-fixer"
+	implementerDirectiveStencil = "pattern-directive-implementer"
+	reviewFixDirectiveStencil   = "pattern-directive-review-fix"
+	designerDirectiveStencil    = "pattern-directive-designer"
+	judgeDirectiveStencil       = "pattern-directive-judge"
+	fixerDirectiveStencil       = "pattern-directive-fixer"
 )
 
 // statFile and readFile are the stat and read calls the overview read makes.
@@ -149,8 +146,6 @@ func Directive(anchorPath, worktreeRoot, stencilsDir string, role Role, declared
 		name = implementerDirectiveStencil
 	case RoleReviewFix:
 		name = reviewFixDirectiveStencil
-	case RoleOrchestrator:
-		name = orchestratorDirectiveStencil
 	case RoleDesigner:
 		name = designerDirectiveStencil
 	case RoleJudge:
@@ -183,21 +178,8 @@ func Directive(anchorPath, worktreeRoot, stencilsDir string, role Role, declared
 	return fillDirective(name, string(content), string(overview), changes)
 }
 
-// FillDirective renders a directive from stencil text and overview text already in hand.
-// It strips the stencil's leading banner and fills the overview marker.
-// Its optional changes marker is filled with nothing.
-// A whitespace-only overview is an inactive PATTERN and returns ("", nil).
-// A fill failure is returned wrapped with stencilName, which appears only in that error text.
-func FillDirective(stencilName, stencilText, overview string) (string, error) {
-	return fillDirective(stencilName, stencilText, overview, "")
-}
-
 // fillDirective strips the stencil's leading banner and fills the overview and changes markers.
-// A whitespace-only overview returns ("", nil).
 func fillDirective(stencilName, stencilText, overview, changes string) (string, error) {
-	if strings.TrimSpace(overview) == "" {
-		return "", nil
-	}
 	values := map[string]string{overviewMarker: overview, changesMarker: changes}
 	filled, err := stencil.FillOptional([]byte(stencil.StripLeadingComment(stencilText)), values, []string{changesMarker})
 	if err != nil {

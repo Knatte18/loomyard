@@ -27,7 +27,6 @@ const gitDirName = ".git"
 // A relative flag value does not fail.
 // It silently names two directories.
 // The CLI process resolves it against its own working directory, while the process it spawns runs in another.
-// The default-versus-override check is a path equality that a relative spelling can never satisfy.
 // Resolve once, at the wiring boundary, because that is the last point that knows which working
 // directory the operator typed the flag from.
 //
@@ -140,29 +139,4 @@ func gitCeilingDirectories(value string) []string {
 		}
 	}
 	return ceilings
-}
-
-// SamePlanDir reports whether a told --plan-dir names the same directory as the mode's own default.
-// Both arguments are absolute, so this is a path equality.
-// A "." or trailing-separator spelling of the default counts as the default, not as an override.
-//
-// It compares through NormalizeForContainment rather than filepath.Clean alone.
-// A plain Clean equality reports an override for a directory named through a symlinked state home or HOME.
-func SamePlanDir(planDir, defaultPlanDir string) bool {
-	return NormalizeForContainment(planDir) == NormalizeForContainment(defaultPlanDir)
-}
-
-// ResolvePlanDir resolves a told --plan-dir against defaultPlanDir, the mode's own default.
-// An empty toldPlanDir returns (defaultPlanDir, false).
-// A non-empty one returns itself as the resolved directory.
-// overridden is true only when it names a directory other than the default.
-//
-// It is a package function, not a Module method.
-// It cannot fail, produces no operator-facing message, and reads no descriptor field.
-// A told value naming the default through a ".", a trailing separator, or a symlink is not an override.
-func ResolvePlanDir(toldPlanDir, defaultPlanDir string) (planDir string, overridden bool) {
-	if toldPlanDir == "" {
-		return defaultPlanDir, false
-	}
-	return toldPlanDir, !SamePlanDir(toldPlanDir, defaultPlanDir)
 }

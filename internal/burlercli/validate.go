@@ -17,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
-	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/spf13/cobra"
 )
@@ -127,7 +126,6 @@ func checkRoundInRunDirectory(cwd, reviewFile string) (refusal error, builderNot
 			record, _, err := loomshed.ReadAmendment(amendmentPath)
 			return record.Titles, err
 		}
-		paths.ConflictDir = runplan.ConflictDir(location.AnchorPath())
 	}
 	// Only the hardener's review raises a new finding below BLOCKING or outside the changed files.
 	hardenSubdir, found, err := loomrecipe.BouncerRunSubdir(loomshed.NameHardenBouncer)

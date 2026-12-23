@@ -16,8 +16,8 @@ import (
 const RetiredActiveReinterpretationID = "batcher-active-retired"
 
 // RetireActive carries a hub batcher.yaml across the retirement of its top-level active key.
-// Each implementer now names its profile in its own config, so the key is removed whatever it named.
-// The rewrite line names the keys that choose a profile now.
+// An implementer names its profile in its own config, so the key is removed whatever it named.
+// The rewrite line names the key that chooses a profile.
 // It also names the value the key held, or says it held a non-scalar one.
 // A file with no active key is returned unchanged.
 // The worktrees argument is unused, as the rewrite judges the file alone.
@@ -56,6 +56,6 @@ func RetireActive(existing []byte, _ []configengine.HubWorktree) (rewritten []by
 		return nil, nil, nil, fmt.Errorf("write the batcher config: %w", err)
 	}
 	return out.Bytes(), []string{fmt.Sprintf(
-		"removed %s, which %s; %s, set from the prime with `lym config <module> --layer default --set %s=<profile>`",
-		keyName(retiredActiveKey), held, activeInstead(), ChoiceKey)}, nil, nil
+		"removed %s, which %s; %s, set from the prime with `lym config %s --layer default --set %s=<profile>`",
+		keyName(retiredActiveKey), held, activeInstead(), weaverModule, ChoiceKey)}, nil, nil
 }

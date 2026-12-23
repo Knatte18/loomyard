@@ -117,12 +117,12 @@ func (p *planWrite) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 // The plan stays in place on that failure;
 // the next attempt renders the block again rather than finding nothing to announce.
 //
-// archiveWebster archives webster's run record into the directory it is handed.
-// The closure calls it once, with the archive's webster subdirectory, when stale files are being rotated;
+// archiveRunRecord archives the run record into the directory it is handed.
+// The closure calls it once, with the archive's weaver subdirectory, when stale files are being rotated;
 // it runs after the block renders and before any plan file moves.
-// A failure of it, including a webster run holding its run lock, is returned as the closure's error;
+// A failure of it, including a run holding its run lock, is returned as the closure's error;
 // the plan stays in place, so a retry rotates again.
-func NewPlanDirRotator(anchorPath, stencilsDir string, archiveWebster func(dest string) error, now func() time.Time) func() (string, error) {
+func NewPlanDirRotator(anchorPath, stencilsDir string, archiveRunRecord func(dest string) error, now func() time.Time) func() (string, error) {
 	if now == nil {
 		now = time.Now
 	}
@@ -147,8 +147,8 @@ func NewPlanDirRotator(anchorPath, stencilsDir string, archiveWebster func(dest 
 				return "", fmt.Errorf("loomshed: announce prior plan: %w", err)
 			}
 		}
-		if err := archiveWebster(filepath.Join(archiveDir, reworkPriorWebster)); err != nil {
-			return "", fmt.Errorf("loomshed: archive webster run record: %w", err)
+		if err := archiveRunRecord(filepath.Join(archiveDir, reworkPriorRunRecord)); err != nil {
+			return "", fmt.Errorf("loomshed: archive the run record: %w", err)
 		}
 		if err := rotateStalePlanDir(planDir, archiveDir, staleFiles); err != nil {
 			return "", fmt.Errorf("loomshed: rotate stale plan directory: %w", err)

@@ -1,7 +1,6 @@
-// audit.go implements Claude's AuditForks/AuditForksIncremental.
+// audit.go implements Claude's AuditForks.
 // It reads the on-disk session transcript layout Claude Code itself maintains under ~/.claude/projects/<encoded-cwd>/.
 // From it, it recovers mechanical facts about a fork-authorized run's subagents.
-// It can filter to only the subagent transcripts a long-lived caller has not yet seen.
 // A transcript's sibling .meta.json tells a fork from a subagent started with a fresh context.
 // It also names the subagent that spawned it, whose tool calls the transcript replays as inherited history.
 // All of this file's knowledge — the project directory's cwd-encoding scheme, the parent/fork
@@ -22,26 +21,18 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// AuditForks implements shuttleengine.ForkAuditor for Claude, reporting every subagent transcript
-// by calling AuditForksIncremental with nil seenTranscripts.
-func (c *Claude) AuditForks(sessionID, workdir string) (shuttleengine.ForkAudit, error) {
-	return c.AuditForksIncremental(sessionID, workdir, nil)
-}
-
-// AuditForksIncremental implements shuttleengine.ForkAuditor for Claude.
+// AuditForks reports every subagent transcript of the session.
 // It reads transcripts under the project directory of workdir, in the config directory the session was launched with.
-// A nil seenTranscripts reports every subagent transcript; missing subagents/ is not an error (zero
-// forks).
+// A missing subagents/ is not an error and gives zero forks.
 // A missing parent transcript or unreadable subagent transcript is an error (audit incomplete).
 // A subagent another subagent spawned carries that subagent's earlier tool calls as inherited history,
 // so its report leaves out every tool call whose id its spawning transcript also holds;
 // that spawning subagent's transcript missing or unreadable is an error too.
-func (c *Claude) AuditForksIncremental(sessionID, workdir string, seenTranscripts map[string]bool) (shuttleengine.ForkAudit, error) {
+func (c *Claude) AuditForks(sessionID, workdir string) (shuttleengine.ForkAudit, error) {
 	projectDir, err := c.sessionProjectDir(sessionID, workdir)
 	if err != nil {
 		return shuttleengine.ForkAudit{}, err
@@ -58,7 +49,6 @@ func (c *Claude) AuditForksIncremental(sessionID, workdir string, seenTranscript
 		NamedForkSpawns:    parent.namedForkSpawns,
 		ParentWriteCalls:   parent.writeCalls,
 		ParentWrites:       parent.writes,
-		ParentWriteEvents:  parent.writeEvents,
 		ParentBashCommands: parent.bashCommands,
 	}
 
@@ -80,12 +70,6 @@ func (c *Claude) AuditForksIncremental(sessionID, workdir string, seenTranscript
 			continue
 		}
 		transcriptPath := filepath.Join(subagentsDir, entry.Name())
-		if seenTranscripts != nil && seenTranscripts[transcriptPath] {
-			// Already processed by the caller in an earlier incremental call —
-			// re-parsing it would re-report facts a long-lived caller has
-			// already acted on.
-			continue
-		}
 		meta, metaFound := readSubagentMeta(transcriptPath)
 		spawnerPath := ""
 		inherited := parent.toolUseIDs
@@ -154,17 +138,14 @@ type transcriptBlock struct {
 	Name  string         `json:"name"`
 	Input map[string]any `json:"input"`
 	Text  string         `json:"text"`
-	// ToolUseID and IsError are carried by a tool_result block.
+	// ToolUseID is carried by a tool_result block.
 	ToolUseID string `json:"tool_use_id"`
-	IsError   bool   `json:"is_error"`
 }
 
 // transcriptLine is one JSONL line of a Claude session transcript,
 // with Type discriminating entry kinds and Message.Content carrying assistant blocks.
 type transcriptLine struct {
 	Type string `json:"type"`
-	// Timestamp is the line's RFC 3339 time, kept as text so a malformed value costs only the time, not the line.
-	Timestamp string `json:"timestamp"`
 	// CustomTitle is the session name carried by a `custom-title` line.
 	CustomTitle string `json:"customTitle"`
 	Message     struct {
@@ -178,14 +159,7 @@ type transcriptLine struct {
 // It calls visit with each decoded line, skipping blank lines and JSON errors.
 // File open and read errors are not tolerated (the caller's job to classify).
 //
-// It STREAMS rather than reading the file whole because a session transcript is unbounded in
-// practice: os.ReadFile plus strings.Split(string(data), "\n") held the raw bytes, a full string
-// copy of them, a per-line slice header, and every decoded line all at once, so a REAL 83 MiB
-// transcript (the largest observed on a development machine) peaked at 178 MiB resident and a
-// 303 MiB one at 931 MiB. Both callers only ever walk the result forward, exactly once, so nothing
-// was buying that. This runs inside finalize, i.e. inside whatever long-lived process owns the
-// run — webster's Master audits once per batch for the whole life of a plan — where a several-
-// hundred-MiB spike is a real availability risk.
+// The file is streamed, never held whole, since a session transcript has no size limit.
 func forEachTranscriptLine(path string, visit func(transcriptLine)) error {
 	file, err := os.Open(path)
 	if err != nil {
@@ -231,52 +205,6 @@ func decodeTranscriptLines(source io.Reader, visit func(line transcriptLine, ter
 	}
 }
 
-// lineTime parses the line's timestamp, returning the zero time when it is absent or malformed.
-func (l transcriptLine) lineTime() time.Time {
-	at, err := time.Parse(time.RFC3339Nano, l.Timestamp)
-	if err != nil {
-		return time.Time{}
-	}
-	return at
-}
-
-// writeTracker pairs each write tool_use with the tool_result that names its id.
-type writeTracker struct {
-	events []shuttleengine.WriteEvent
-	byID   map[string]int
-}
-
-// call records a write tool_use made on line, unresolved until its result arrives.
-func (w *writeTracker) call(id, path string, line transcriptLine) {
-	if w.byID == nil {
-		w.byID = map[string]int{}
-	}
-	if id != "" {
-		w.byID[id] = len(w.events)
-	}
-	w.events = append(w.events, shuttleengine.WriteEvent{Path: path, At: line.lineTime()})
-}
-
-// result resolves the write named by block, if any, with the time of the result line.
-func (w *writeTracker) result(block transcriptBlock, line transcriptLine) {
-	idx, ok := w.byID[block.ToolUseID]
-	if !ok || block.ToolUseID == "" {
-		return
-	}
-	w.events[idx].At = line.lineTime()
-	w.events[idx].Succeeded = !block.IsError
-	delete(w.byID, block.ToolUseID)
-}
-
-// resolveResults feeds every tool_result block of a non-assistant line to the tracker.
-func (w *writeTracker) resolveResults(line transcriptLine) {
-	for _, block := range line.Message.Content {
-		if block.Type == "tool_result" {
-			w.result(block, line)
-		}
-	}
-}
-
 // writePath extracts a write block's target: file_path first, then NotebookEdit's notebook_path.
 func writePath(block transcriptBlock) string {
 	if filePath, _ := block.Input["file_path"].(string); filePath != "" {
@@ -293,10 +221,9 @@ type parentTranscriptFacts struct {
 	namedSpawns int
 	// namedForkSpawns counts the named spawns whose subagent_type is the fork type.
 	namedForkSpawns int
-	// writeCalls counts Write/Edit/NotebookEdit blocks; writes and writeEvents hold those with a path.
-	writeCalls  int
-	writes      []string
-	writeEvents []shuttleengine.WriteEvent
+	// writeCalls counts Write/Edit/NotebookEdit blocks; writes holds the paths of those with one.
+	writeCalls int
+	writes     []string
 	// bashCommands holds every Bash command, in transcript order.
 	bashCommands []string
 	// toolUseIDs holds the id of every tool_use block, the calls a subagent's inherited history can replay.
@@ -306,10 +233,8 @@ type parentTranscriptFacts struct {
 // auditParentTranscript reads the parent session's transcript at path into its facts.
 func auditParentTranscript(path string) (parentTranscriptFacts, error) {
 	facts := parentTranscriptFacts{toolUseIDs: map[string]bool{}}
-	var tracker writeTracker
 	err := forEachTranscriptLine(path, func(line transcriptLine) {
 		if line.Type != "assistant" {
-			tracker.resolveResults(line)
 			return
 		}
 		collectToolUseIDs(line, facts.toolUseIDs)
@@ -331,7 +256,6 @@ func auditParentTranscript(path string) (parentTranscriptFacts, error) {
 				// NotebookEdit carries its path under notebook_path, not file_path.
 				if filePath := writePath(block); filePath != "" {
 					facts.writes = append(facts.writes, filePath)
-					tracker.call(block.ID, filePath, line)
 				}
 			case "Bash":
 				if cmd, _ := block.Input["command"].(string); cmd != "" {
@@ -343,7 +267,6 @@ func auditParentTranscript(path string) (parentTranscriptFacts, error) {
 	if err != nil {
 		return parentTranscriptFacts{}, fmt.Errorf("claudeengine: read parent transcript %q: %w", path, err)
 	}
-	facts.writeEvents = tracker.events
 	return facts, nil
 }
 
@@ -402,10 +325,8 @@ func auditForkTranscript(path string, meta subagentMeta, metaFound bool, inherit
 		FreshSubagent:  isFreshSubagent(meta, metaFound),
 	}
 	reportReturned := false
-	var tracker writeTracker
 	err := forEachTranscriptLine(path, func(line transcriptLine) {
 		if line.Type != "assistant" {
-			tracker.resolveResults(line)
 			return
 		}
 		// Overwritten (not OR-ed) on every assistant-type line, so this ends
@@ -431,7 +352,6 @@ func auditForkTranscript(path string, meta subagentMeta, metaFound bool, inherit
 					// counts above without contributing an entry.
 					if filePath := writePath(block); filePath != "" {
 						report.WritePaths = append(report.WritePaths, filePath)
-						tracker.call(block.ID, filePath, line)
 					}
 				case "Bash":
 					if cmd, _ := block.Input["command"].(string); cmd != "" {
@@ -450,7 +370,6 @@ func auditForkTranscript(path string, meta subagentMeta, metaFound bool, inherit
 		return shuttleengine.ForkReport{}, fmt.Errorf("claudeengine: read subagent transcript %q: %w", path, err)
 	}
 	report.ReportReturned = reportReturned
-	report.WriteEvents = tracker.events
 
 	return report, nil
 }

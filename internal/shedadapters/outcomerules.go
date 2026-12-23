@@ -1,53 +1,12 @@
 // outcomerules.go decides what a producer's run ending comes to.
-// It holds the rules for a plan executor run, for a lead seat's table and for one attempt of a review or fix half.
+// It holds the rules for a lead seat's table and for one attempt of a review or fix half.
 // Each rule does no I/O.
 
 package shedadapters
 
 import (
-	"errors"
-
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
-
-// websterFacts is what a plan executor run came to.
-type websterFacts struct {
-	runErr error
-	// outcome is the run's reported outcome, read only when runErr is nil.
-	outcome string
-}
-
-// websterStep is what a plan executor run maps to.
-type websterStep int
-
-// The endings of a plan executor run.
-const (
-	websterHalt websterStep = iota
-	websterFail
-	websterDone
-	websterStuck
-	websterUnrecognized
-)
-
-// decideWebster says what a plan executor run maps to.
-// A run error that only the operator can clear halts, and any other run error fails.
-// Without an error the reported outcome decides.
-func decideWebster(facts websterFacts) websterStep {
-	switch {
-	case errors.Is(facts.runErr, websterengine.ErrPendingAuditFindings),
-		errors.Is(facts.runErr, websterengine.ErrAutoRebaseline),
-		errors.Is(facts.runErr, websterengine.ErrBatchDeadEnd):
-		return websterHalt
-	case facts.runErr != nil:
-		return websterFail
-	case facts.outcome == websterOutcomeDone:
-		return websterDone
-	case facts.outcome == websterOutcomeStuck:
-		return websterStuck
-	}
-	return websterUnrecognized
-}
 
 // leadFacts is what a lead seat's table came to.
 type leadFacts struct {

@@ -35,15 +35,13 @@
 //
 // Directive's Role parameter selects the directive-text variant worded for what that agent shape does.
 // The fix half of the burler review receives no PATTERN directive.
-// RoleOrchestrator is worded for forking rather than editing,
-// because an implementer-worded instruction would ask webster's Master to do what its prompt says it never does.
 // RoleJudge is worded for weighing findings the review already made,
 // because the Bouncer judge never opens the artifacts and must not downgrade a finding that cites an entry.
 // RoleFixer is worded for a cold gate fixer, which fixes the failures a gate reports.
 //
 // # Why the overview is inlined and the background files are not
 //
-// A role that edits, reviews, forks or designs has a directive stencil with one required `{{.pattern_overview}}` marker.
+// A role that edits, reviews or designs has a directive stencil with one required `{{.pattern_overview}}` marker.
 // Directive fills that marker with the overview.
 // The judge's and the fixer's stencils carry none and point at `PATTERN.md` instead.
 // The judge reads that file only to weigh an entry a finding cites;

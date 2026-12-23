@@ -1,5 +1,5 @@
 // bannedecl_enforcement_test.go enforces the other half of the Cliwire Sole-Wiring Invariant:
-// neither internal/webstercli nor internal/burlercli may declare a helper that cliwire's wiring prologue owns.
+// internal/burlercli may not declare a helper that cliwire's wiring prologue owns.
 // Declaring one such helper re-implements part of the prologue rather than calling into it.
 // The check catches that partial re-implementation even when the package still calls into cliwire for the rest.
 // The Derive pin in internal/cliwire/callerset_enforcement_test.go alone would miss it.
@@ -19,7 +19,7 @@ import (
 )
 
 // policedCliDirs are the repository-relative package directories checked for a re-declared wiring helper.
-var policedCliDirs = []string{"internal/webstercli", "internal/burlercli"}
+var policedCliDirs = []string{"internal/burlercli"}
 
 // bannedWiringDeclarations are the helper names a policed CLI package must never declare for itself.
 // The list holds cliwire's current helper spellings and the older spellings the CLIs used.
@@ -38,20 +38,13 @@ var bannedWiringDeclarations = map[string]bool{
 	"normalizeForContainment":        true,
 	"pathContains":                   true,
 	"resolveToldDir":                 true,
-	"samePlanDir":                    true,
-	"standalonePlanDirHasContent":    true,
-	"standaloneDefaultPlanDir":       true,
 	// cliwire's current helper spellings.
 	"RepositoryRootOf":            true,
 	"NormalizeForContainment":     true,
 	"ResolveToldDir":              true,
-	"SamePlanDir":                 true,
-	"ResolvePlanDir":              true,
 	"ResolveStandalone":           true,
 	"RefuseTargetDirInHubMode":    true,
 	"RefuseUnreadableStencilsDir": true,
-	"planDirHasContent":           true,
-	"resolvePlanDir":              true,
 	"refuseTargetDirInHubMode":    true,
 	"refuseUnreadableStencilsDir": true,
 }
@@ -66,7 +59,7 @@ var bannedWiringDeclarations = map[string]bool{
 // A narrowed gate runs it only when a policed package or scankit changes; a whole gate always runs it.
 //
 //lym:guard
-//lym:watch internal/webstercli/*.go internal/webstercli/*/*.go internal/burlercli/*.go internal/burlercli/*/*.go
+//lym:watch internal/burlercli/*.go internal/burlercli/*/*.go
 //lym:watch internal/testkit/scankit/*.go
 func TestBannedDeclarations_CliPackagesCallIntoCliwire(t *testing.T) {
 	tiergate.Require(t, 0)

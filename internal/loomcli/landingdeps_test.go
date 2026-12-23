@@ -33,7 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/websterengine"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
 // TestLandingDeps_EveryFieldPopulated asserts landingDeps populates every field of the landingshed.Deps it returns.
@@ -51,8 +51,8 @@ func TestLandingDeps_EveryFieldPopulated(t *testing.T) {
 	t.Parallel()
 
 	loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
-	geom := websterengine.Geometry{
-		WebsterDir:  "/webster",
+	geom := weaverengine.Geometry{
+		RunDir:      "/weaver",
 		StencilsDir: "/stencils",
 	}
 	registry := modelspec.Registry{"claude/sonnet-5": {}}
@@ -355,7 +355,7 @@ func TestConflictSessionStopper(t *testing.T) {
 	// plainPresent is a window 0 strand with a present pane that is not live, which reed's reconcile removes at its next op.
 	plainPresent := conflict("c1", "conflict", false, false)
 	plainPresent.Present = true
-	other := reedengine.StrandStatus{GUID: "other-guid", Name: "hub:slug:webster", Live: true}
+	other := reedengine.StrandStatus{GUID: "other-guid", Name: "hub:slug:weaver", Live: true}
 	statusErr := errors.New("reed down")
 	stopErr := errors.New("tmux gone")
 

@@ -1,10 +1,11 @@
-// estimate_test.go verifies PeakContext against a fake size source and hand-built cards.
+// estimate_test.go verifies a batch's peak-context estimate against a fake size source and hand-built cards.
 // It also verifies DiskSizes against a temporary worktree tree.
 // Tier-1 (pure logic, no git, no spawn).
 
 package batcher_test
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -59,9 +60,23 @@ func editCard(number int, targets []string, uses ...string) planparser.Card {
 	}
 }
 
-// TestPeakContext asserts the hand-computed peak of one-card segments over a fake size source,
+// batchPeak returns the estimate of cards run as one batch at the 1-based position.
+func batchPeak(t *testing.T, plan *planparser.Plan, cards []planparser.Card, sizes batcher.SizeSource, w batcher.Weights, position int) float64 {
+	t.Helper()
+	params := batcher.CostParams{Budget: math.MaxFloat64, MaxCards: len(cards), Weights: w}
+	batches, err := batcher.NewCost("cautious", params).Batch(plan, cards, sizes, position-1)
+	if err != nil {
+		t.Fatalf("Batch: %v", err)
+	}
+	if len(batches) != 1 {
+		t.Fatalf("Batch made %d batches of %d cards; want 1", len(batches), len(cards))
+	}
+	return batches[0].Estimate
+}
+
+// TestEstimate asserts the hand-computed peak of one-card segments over a fake size source,
 // and that merging cards counts a shared read-set entry once and never lowers the peak.
-func TestPeakContext(t *testing.T) {
+func TestEstimate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -80,7 +95,7 @@ func TestPeakContext(t *testing.T) {
 			"internal/a": {"internal/a/a_test.go", "internal/a/b_test.go"},
 		},
 	}
-	// Every peak below is at position 1 and starts from the master base 10 plus 2 fork messages at 1 each.
+	// Every peak below is at position 1 and starts from the orientation 10 plus 2 startup messages at 1 each.
 	const startup = 12
 
 	withText := editCard(1, []string{"internal/s/s.go"})
@@ -147,12 +162,8 @@ func TestPeakContext(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := batcher.PeakContext(plan, tt.cards, sizes, testWeights, batcher.StartBase{}, 1)
-			if err != nil {
-				t.Fatalf("PeakContext: %v", err)
-			}
-			if got != tt.want {
-				t.Errorf("PeakContext = %v; want %v", got, tt.want)
+			if got := batchPeak(t, plan, tt.cards, sizes, testWeights, 1); got != tt.want {
+				t.Errorf("estimate = %v; want %v", got, tt.want)
 			}
 		})
 	}
@@ -160,34 +171,12 @@ func TestPeakContext(t *testing.T) {
 	t.Run("a later position adds the batch growth per position", func(t *testing.T) {
 		t.Parallel()
 		cards := []planparser.Card{editCard(1, []string{"internal/a/a.go"}, "internal/b/b.go")}
-		first, err := batcher.PeakContext(plan, cards, sizes, testWeights, batcher.StartBase{}, 1)
-		if err != nil {
-			t.Fatalf("PeakContext: %v", err)
-		}
+		first := batchPeak(t, plan, cards, sizes, testWeights, 1)
 		for position := 2; position <= 4; position++ {
-			got, err := batcher.PeakContext(plan, cards, sizes, testWeights, batcher.StartBase{}, position)
-			if err != nil {
-				t.Fatalf("PeakContext: %v", err)
-			}
+			got := batchPeak(t, plan, cards, sizes, testWeights, position)
 			if want := first + float64(position-1)*testWeights.BatchGrowth; got != want {
-				t.Errorf("PeakContext at position %d = %v; want %v", position, got, want)
+				t.Errorf("estimate at position %d = %v; want %v", position, got, want)
 			}
-		}
-	})
-
-	t.Run("a start base raises the peak by exactly its context", func(t *testing.T) {
-		t.Parallel()
-		cards := []planparser.Card{editCard(1, []string{"internal/a/a.go"})}
-		without, err := batcher.PeakContext(plan, cards, sizes, testWeights, batcher.StartBase{}, 1)
-		if err != nil {
-			t.Fatalf("PeakContext: %v", err)
-		}
-		with, err := batcher.PeakContext(plan, cards, sizes, testWeights, batcher.StartBase{Lines: 100, Fixed: 1000}, 1)
-		if err != nil {
-			t.Fatalf("PeakContext: %v", err)
-		}
-		if want := without + 100*testWeights.ContextPerLine + 1000; with != want {
-			t.Errorf("PeakContext with a start base = %v; want %v", with, want)
 		}
 	})
 
@@ -201,13 +190,10 @@ func TestPeakContext(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(root, "src"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		got, err := batcher.PeakContext(&planparser.Plan{Language: "none"}, cards, batcher.DiskSizes(root), testWeights, batcher.StartBase{}, 1)
-		if err != nil {
-			t.Fatalf("PeakContext: %v", err)
-		}
+		got := batchPeak(t, &planparser.Plan{Language: "none"}, cards, batcher.DiskSizes(root), testWeights, 1)
 		// messages 3 + 5 for the use; read set package 7 and tests 7.
 		if want := float64(startup + 8 + 7 + 7); got != want {
-			t.Errorf("PeakContext = %v; want %v", got, want)
+			t.Errorf("estimate = %v; want %v", got, want)
 		}
 	})
 
@@ -220,10 +206,7 @@ func TestPeakContext(t *testing.T) {
 		}
 		previous := 0.0
 		for n := 1; n <= len(cards); n++ {
-			peak, err := batcher.PeakContext(plan, cards[:n], sizes, testWeights, batcher.StartBase{}, 1)
-			if err != nil {
-				t.Fatalf("PeakContext: %v", err)
-			}
+			peak := batchPeak(t, plan, cards[:n], sizes, testWeights, 1)
 			if peak < previous {
 				t.Errorf("peak of %d cards = %v; want at least %v", n, peak, previous)
 			}

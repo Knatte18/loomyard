@@ -38,7 +38,7 @@ type TracedCard struct {
 	Glyphs []string `yaml:"glyphs"`
 	// Locations are the failing `path:line` locations matched to the card.
 	Locations []string `yaml:"locations"`
-	// Batch is the Webster batch that ran the card, 0 when Webster holds no record of it.
+	// Batch is the batch that ran the card, 0 when the run state holds no record of it.
 	Batch int `yaml:"batch"`
 	// Range is the commits of the card's batch, omitted when empty.
 	Range CommitRange `yaml:"range,omitempty"`

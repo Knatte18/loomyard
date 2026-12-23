@@ -24,12 +24,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/pullrequest"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
 // seamDeps builds the landing deps of the run named branch at location, landing on parentBranch, with no agent wired.
 func seamDeps(location *lymcwd.Location, recipe, branch, parentBranch string) landingshed.Deps {
-	return landingDeps(location, recipe, websterengine.Geometry{}, branch, parentBranch,
+	return landingDeps(location, recipe, weaverengine.Geometry{}, branch, parentBranch,
 		true, modelspec.Registry{}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, nil, planVerifySource(location), parentLockDeps(location, shedrun.SelfRunID, "", ""))
 }
 

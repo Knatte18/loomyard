@@ -58,14 +58,11 @@ import (
 //lym:seam internal/shedrecipe#RaddleWriteEnv
 //lym:seam internal/shellguard#StrayLymDirs
 //lym:seam internal/shuttleengine#Config
-//lym:seam internal/weaverengine#ActiveDeps
 //lym:seam internal/weaverengine#Config
 //lym:seam internal/weaverengine#Geometry
+//lym:seam internal/weaverengine#RenameTooling
 //lym:seam internal/weaverengine#RunDeps
-//lym:seam internal/websterengine#Config
-//lym:seam internal/websterengine#Geometry
-//lym:seam internal/websterengine#RenameTooling
-//lym:seam internal/websterengine#RunDeps
+//lym:seam internal/weaverengine#StateDeps
 func TestFullEnv_FillsEverySeam(t *testing.T) {
 	tiergate.Require(t, 0)
 	if got := NilSeams(FullEnv(t)); len(got) != 0 {
@@ -146,14 +143,11 @@ func TestFullEnv_FillsEverySeam(t *testing.T) {
 //lym:seam internal/shedrecipe#RaddleWriteEnv
 //lym:seam internal/shellguard#StrayLymDirs
 //lym:seam internal/shuttleengine#Config
-//lym:seam internal/weaverengine#ActiveDeps
 //lym:seam internal/weaverengine#Config
 //lym:seam internal/weaverengine#Geometry
+//lym:seam internal/weaverengine#RenameTooling
 //lym:seam internal/weaverengine#RunDeps
-//lym:seam internal/websterengine#Config
-//lym:seam internal/websterengine#Geometry
-//lym:seam internal/websterengine#RenameTooling
-//lym:seam internal/websterengine#RunDeps
+//lym:seam internal/weaverengine#StateDeps
 func TestNilSeams_ReportsExactPaths(t *testing.T) {
 	tiergate.Require(t, 0)
 	env := FullEnv(t)
@@ -207,14 +201,11 @@ func TestNilSeams_ReportsExactPaths(t *testing.T) {
 //lym:seam internal/shedrecipe#RaddleWriteEnv
 //lym:seam internal/shellguard#StrayLymDirs
 //lym:seam internal/shuttleengine#Config
-//lym:seam internal/weaverengine#ActiveDeps
 //lym:seam internal/weaverengine#Config
 //lym:seam internal/weaverengine#Geometry
+//lym:seam internal/weaverengine#RenameTooling
 //lym:seam internal/weaverengine#RunDeps
-//lym:seam internal/websterengine#Config
-//lym:seam internal/websterengine#Geometry
-//lym:seam internal/websterengine#RenameTooling
-//lym:seam internal/websterengine#RunDeps
+//lym:seam internal/weaverengine#StateDeps
 func TestNilSeams_SkipsNilLegalPaths(t *testing.T) {
 	tiergate.Require(t, 0)
 	env := FullEnv(t)

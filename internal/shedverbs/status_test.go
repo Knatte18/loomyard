@@ -393,7 +393,7 @@ func TestStatusCmd_FoundEnvelope_GenericCore(t *testing.T) {
 		want     bool
 	}{
 		{"BlockedFinalizeLandingStop", "Finalize", shedengine.StateBlocked, handBackCheck, true},
-		{"BlockedWebsterLandingStop", "Webster", shedengine.StateBlocked, handBackCheck, false},
+		{"BlockedWeaveLandingStop", "Weave", shedengine.StateBlocked, handBackCheck, false},
 		{"NoCheckTold", "Finalize", shedengine.StateBlocked, nil, false},
 	}
 	for _, tt := range handBackTests {

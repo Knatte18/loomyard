@@ -27,7 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/websterengine"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
 // snapshotPlanDir returns every file under dir keyed by its path relative to dir;
@@ -152,10 +152,10 @@ func TestValidatePlanCmd_Overlay(t *testing.T) {
 					t.Fatalf("read card file: %v", err)
 				}
 				sum := sha256.Sum256(data)
-				st := &websterengine.State{State: runplan.State{Batches: map[int]*websterengine.BatchState{
-					1: {Slug: "first-card", Cards: []string{"01-first-card"}, CardHashes: map[string]string{"01-first-card": hex.EncodeToString(sum[:])}, Terminal: true, Status: websterengine.DigestStatusDone},
+				st := &weaverengine.State{State: runplan.State{Batches: map[int]*runplan.BatchState{
+					1: {Slug: "first-card", Cards: []string{"01-first-card"}, CardHashes: map[string]string{"01-first-card": hex.EncodeToString(sum[:])}, Terminal: true, Status: runplan.DigestStatusDone},
 				}}}
-				if err := websterengine.SaveState(websterengine.Dir(anchorPath), websterengine.ScratchDir(anchorPath), st); err != nil {
+				if err := weaverengine.SaveState(weaverengine.Dir(anchorPath), weaverengine.ScratchDir(anchorPath), st); err != nil {
 					t.Fatalf("SaveState: %v", err)
 				}
 			},

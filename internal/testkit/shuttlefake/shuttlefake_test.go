@@ -33,9 +33,6 @@ func TestEngine_InertDefaults(t *testing.T) {
 	if audit, err := e.AuditForks("s", "w"); err != nil || audit.SpawnCalls != 0 {
 		t.Errorf("AuditForks = %+v, %v; want zero, nil", audit, err)
 	}
-	if audit, err := e.AuditForksIncremental("s", "w", nil); err != nil || audit.SpawnCalls != 0 {
-		t.Errorf("AuditForksIncremental = %+v, %v; want zero, nil", audit, err)
-	}
 	if e.RunningTurn("x") || e.RewindPicker("x") || e.InterruptSettle() != 0 {
 		t.Error("guard readings must default to no running turn, no picker and no settle")
 	}
@@ -190,9 +187,6 @@ func TestEngine_Overrides(t *testing.T) {
 		if got, _ := e.AuditForks("s", "w"); got.SpawnCalls != 3 {
 			t.Errorf("AuditForks = %+v", got)
 		}
-		if got, _ := e.AuditForksIncremental("s", "w", nil); got.SpawnCalls != 3 {
-			t.Errorf("AuditForksIncremental = %+v", got)
-		}
 		e.AuditErr = boom
 		if _, err := e.AuditForks("s", "w"); !errors.Is(err, boom) {
 			t.Errorf("AuditForks err = %v, want boom", err)
@@ -200,14 +194,8 @@ func TestEngine_Overrides(t *testing.T) {
 		e.AuditForksFn = func(sessionID, workdir string) (shuttleengine.ForkAudit, error) {
 			return shuttleengine.ForkAudit{NamedSpawns: len(sessionID + workdir)}, nil
 		}
-		e.AuditForksIncrementalFn = func(_, _ string, seen map[string]bool) (shuttleengine.ForkAudit, error) {
-			return shuttleengine.ForkAudit{NamedSpawns: len(seen)}, nil
-		}
 		if got, err := e.AuditForks("ab", "c"); err != nil || got.NamedSpawns != 3 {
 			t.Errorf("AuditForksFn = %+v, %v", got, err)
-		}
-		if got, err := e.AuditForksIncremental("", "", map[string]bool{"x": true}); err != nil || got.NamedSpawns != 1 {
-			t.Errorf("AuditForksIncrementalFn = %+v, %v", got, err)
 		}
 	})
 }

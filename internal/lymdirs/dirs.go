@@ -325,7 +325,7 @@ const FarmPolicyFileName = netdirs.FarmPolicyFileName
 // It holds the ask record and the parent orch's report for each answered ask.
 const ParentReviewDirName = "parent-review"
 
-// ImplementerDirName is the directory under a worktree's `.lym` that holds what both implementers share.
+// ImplementerDirName is the directory under a worktree's `.lym` for plan conflicts.
 // It holds the plan-conflict record and the last-routed conflict.
 const ImplementerDirName = "implementer"
 

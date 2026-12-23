@@ -53,11 +53,15 @@ func (p pendingFiles) read(path string) ([]byte, error) {
 }
 
 // retiredStub returns the comment-only file that stays in a hub's config dir for a retired module oldModule.
-// It names newModule, which took the module's keys over.
+// It names newModule, which took the module's keys over, or says that none did when newModule is empty.
 func retiredStub(oldModule, newModule string) []byte {
-	return fmt.Appendf(nil, "# %[1]s.yaml: the %[1]s config module is now %[2]s; its values live in %[2]s.yaml.\n"+
+	fate := fmt.Sprintf("is now %[1]s; its values live in %[1]s.yaml", newModule)
+	if newModule == "" {
+		fate = "is gone, and nothing reads its values"
+	}
+	return fmt.Appendf(nil, "# %[1]s.yaml: the %[1]s config module %[2]s.\n"+
 		"# The operator's \"lym config reconcile --layer default --apply\", run from the hub's prime worktree, removes this file.\n",
-		oldModule, newModule)
+		oldModule, fate)
 }
 
 // commentOnly reports whether document holds no line but blank ones and comments.

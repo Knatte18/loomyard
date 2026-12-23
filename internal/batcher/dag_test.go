@@ -57,7 +57,7 @@ func runDAGCases(t *testing.T, tests []dagCase) {
 			if under.Name() != "dag" {
 				t.Errorf("Name = %q; want %q", under.Name(), "dag")
 			}
-			batches, err := under.Batch(plan, tt.cards, dagSizes, tt.before, batcher.StartBase{})
+			batches, err := under.Batch(plan, tt.cards, dagSizes, tt.before)
 			if err != nil {
 				t.Fatalf("Batch: %v", err)
 			}
@@ -384,7 +384,7 @@ func TestDAGBatchifier_ReturnsEveryCardOnceWithItsEstimate(t *testing.T) {
 	}
 	params := batcher.CostParams{Budget: 100, MaxCards: 3, Weights: costWeights}
 
-	batches, err := batcher.NewDAG("tuned", params).Batch(plan, cards, dagSizes, 0, batcher.StartBase{})
+	batches, err := batcher.NewDAG("tuned", params).Batch(plan, cards, dagSizes, 0)
 	if err != nil {
 		t.Fatalf("Batch: %v", err)
 	}

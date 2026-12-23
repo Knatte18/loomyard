@@ -176,7 +176,7 @@ func decisionRuleVerb(out io.Writer, slug string, deps decisionDeps, in rulingIn
 		if found && st.State != shedengine.StateRunning {
 			halted = st.State
 		}
-		notified, heldBack, noticeErrors = notifyLiveRuns(deps, halted, nil, func(string, bool) []string { return []string{line} })
+		notified, heldBack, noticeErrors = notifyLiveRuns(deps, halted, nil, func(string) []string { return []string{line} })
 		// The shared reasons promise that a re-entry delivers added entries, which no re-entry does for a ruling.
 		for i := range heldBack {
 			heldBack[i].Reason = fmt.Sprintf("the run is %s, so this strand's run has ended and waking it would start work no run owns", halted)

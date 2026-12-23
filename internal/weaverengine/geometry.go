@@ -13,7 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/verifytree"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 const (
@@ -103,7 +102,7 @@ type Geometry struct {
 	DecisionRecordPath string
 	// Git is the git surface every worktree read goes through.
 	// Nil means the real repository on disk.
-	Git websterengine.Git
+	Git Git
 	// Index is the code index the plan gates and the batch delta checks call.
 	// The CLI layer sets it.
 	Index planindex.Index
@@ -113,26 +112,20 @@ type Geometry struct {
 }
 
 // runPlan returns the shared machinery's view of g.
-// Weaver's own directories are the run, reports, prompts and scratch directories,
-// so its state lock and state-mutation lease sit under its scratch directory.
 func (g Geometry) runPlan() runplan.Geometry {
 	return runplan.Geometry{
 		WorktreeRoot: g.WorktreeRoot,
-		PaneCwd:      g.PaneCwd,
 		PlanDir:      g.PlanDir,
 		RunDir:       g.RunDir,
-		ReportsDir:   g.ReportsDir,
-		PromptsDir:   g.PromptsDir,
-		ScratchDir:   g.ScratchDir,
 		Git:          g.git(),
 		Index:        g.Index,
 	}
 }
 
 // git returns the Git the geometry carries, or the real Git when it carries none.
-func (g Geometry) git() websterengine.Git {
+func (g Geometry) git() Git {
 	if g.Git != nil {
 		return g.Git
 	}
-	return websterengine.NewGit()
+	return NewGit()
 }

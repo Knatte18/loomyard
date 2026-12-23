@@ -1,4 +1,4 @@
-// geometry_integration_test.go runs ReedGeometry, WebsterGeometry and PrimeOfHub over one real hub built by hubforge.
+// geometry_integration_test.go runs ReedGeometry, WeaverGeometry and PrimeOfHub over one real hub built by hubforge.
 // It pins the shortname, slug and parent names the geometries derive, including a hub with no shortname record,
 // and the prime a hub resolves to with a foreign clone in its directory.
 
@@ -50,7 +50,7 @@ func TestGeometryOverRealHub(t *testing.T) {
 	}
 
 	// This step restores the origin record it rewrites, since the lock directory step resolves the same pair's parent.
-	if !t.Run("reed and webster task worktrees carry the slug and the origin's parent", func(t *testing.T) {
+	if !t.Run("reed and weaver task worktrees carry the slug and the origin's parent", func(t *testing.T) {
 		const slug = templatePrimeTaskA
 
 		l, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
@@ -68,8 +68,8 @@ func TestGeometryOverRealHub(t *testing.T) {
 		if want := hubforge.TestShortname + ":orch"; before.ParentName != want {
 			t.Errorf("ParentName before seeding = %q; want %q (the prime's orch, from the origin record)", before.ParentName, want)
 		}
-		if got, want := hubgeom.WebsterGeometry(l).ParentName, hubforge.TestShortname+":orch"; got != want {
-			t.Errorf("webster ParentName = %q; want %q (the prime's orch, from the origin record)", got, want)
+		if got, want := hubgeom.WeaverGeometry(l).ParentName, hubforge.TestShortname+":orch"; got != want {
+			t.Errorf("weaver ParentName = %q; want %q (the prime's orch, from the origin record)", got, want)
 		}
 
 		recorded, found, err := fabricengine.ReadOriginFor(l, slug)
@@ -106,8 +106,8 @@ func TestGeometryOverRealHub(t *testing.T) {
 		if none.ParentName != "" {
 			t.Errorf("ParentName without a parent worktree = %q; want empty", none.ParentName)
 		}
-		if got := hubgeom.WebsterGeometry(l).ParentName; got != "" {
-			t.Errorf("webster ParentName without a parent worktree = %q; want empty", got)
+		if got := hubgeom.WeaverGeometry(l).ParentName; got != "" {
+			t.Errorf("weaver ParentName without a parent worktree = %q; want empty", got)
 		}
 	}) {
 		return

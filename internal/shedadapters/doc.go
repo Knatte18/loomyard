@@ -1,6 +1,5 @@
 // Package shedadapters holds the shedengine.ShedProducer adapters for a Shed-built product's flat producer list.
 // Each adapter lets Shed drive one engine as an ordinary producer, as a thin translation layer over that engine.
-// WebsterProducer wraps one websterengine multi-spawn run.
 // WeaverProducer wraps one weaverengine run.
 // BurlerReviewProducer and BurlerFixProducer each wrap one half of a burlerengine round.
 // MultiLLMProducer wraps one seatengine table as a single Shed row.
@@ -14,16 +13,12 @@
 // The Bouncer alone also maps onto Awaiting, the hand-off to the run's parent.
 // It does so when its judge finds the review circling or its bounce budget is spent.
 //
-//   - WebsterProducer and WeaverProducer: the engine's "done" outcome is Done with the engine's summary path.
-//     Its "stuck" outcome and its run-entry refusals are Stuck.
+//   - WeaverProducer: the engine's "done" outcome is Done with the engine's summary path.
+//     Its "stuck" outcome and its run errors are Stuck.
 //     A Stuck from a "stuck" outcome consults the plan-conflict record and may ask for a reroute (OutputPointer.Reroute).
 //     Any other outcome value is an engine-level error.
-//     So is a WeaverProducer run error wrapping weaverengine.ErrBuildSkew:
+//     So is a run error wrapping weaverengine.ErrBuildSkew:
 //     the row's failed halt then keeps the skew's class.
-//     WebsterProducer records every Stuck's final reason in the conflict directory (runplan.WriteHaltReason),
-//     and its Done removes the record.
-//     The plan segment's review row reads it, so the reviewer sees why the run was sent back.
-//     A failed write or removal is logged and never changes the outcome.
 //   - BurlerReviewProducer and BurlerFixProducer: a finished half maps to Stuck, never Done.
 //     That Stuck is a routine hand-off, not a stuck condition:
 //     the review row hands to the fix row, and the fix row hands to the segment's Bouncer.
@@ -101,7 +96,7 @@
 //
 // Every adapter checks ctx.Err() at Call entry and returns immediately without starting anything.
 // On exit, a cancelled context replaces every result except a genuine success verdict:
-// shuttle's OutcomeDone, Webster's "done", or the Bouncer's own harvested verdict.
+// shuttle's OutcomeDone, Weaver's "done", or the Bouncer's own harvested verdict.
 // Such a verdict is returned as its mapped outcome with its pointer.
 // Discarding it would leave Shed no history entry and make the next Call pay for the same LLM session twice.
 // A harvested verdict is a verdict and ledger that both exist and parse.
@@ -126,7 +121,7 @@
 // and its message ends with the way forward.
 // A MultiLLMProducer's fresh-spawn preparation runs only on the fresh path, after the probe and before the archive,
 // so it cannot be a decorator, which would run before the probe.
-// WebsterProducer inherits websterengine's own entry-time reclaim, which stops a leftover Master rather than attaching.
+// WeaverProducer leaves this to weaverengine's own entry, which resumes from the run's state.
 //
 // The Bouncer probes on its seed pass, its judge pass, the re-bounce and once more at Call entry.
 // The re-bounce spawns nothing, but a parsing round-1 focus file proves only that the seed wrote its output;
@@ -243,7 +238,6 @@
 // The caller reads those titles through the record's own reader and passes the reader in.
 // The context's Rulings holds the text of every ruling recorded in the decision record since round N-1 started,
 // so a ruling that narrows the parent's in-scope call on a finding reaches round N's review.
-// The context's HaltReason holds the plan executor's last stuck reason from the conflict directory.
 //
 // # The Command producer
 //

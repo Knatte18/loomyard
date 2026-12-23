@@ -47,7 +47,7 @@ const (
 	RoleSampler           Role = "sampler"
 	RoleTackler           Role = "tackler"
 	RoleTriage            Role = "triage"
-	RoleWebster           Role = "webster"
+	RoleWeaver            Role = "weaver"
 )
 
 // roles is every Role, in sort order.
@@ -55,7 +55,7 @@ var roles = []Role{
 	RoleAgent, RoleAheadCheck, RoleAnswerer, RoleArbiter, RoleBoardTidy, RoleBouncerJudge, RoleBouncerSeed, RoleBurler, RoleConflictResolver,
 	RoleDarn, RoleDescriber, RoleDiscussion, RoleDiscussionAdvisor, RoleDriftExpect, RoleDriftJudge,
 	RoleDriver, RoleFixReview, RoleFriction, RoleGateFixer, RoleIntake, RoleMergeFixer, RoleOrch, RolePiecer, RolePlan,
-	RolePRReviewer, RoleRaddle, RoleSampler, RoleTackler, RoleTriage, RoleWebster,
+	RolePRReviewer, RoleRaddle, RoleSampler, RoleTackler, RoleTriage, RoleWeaver,
 }
 
 // ModuleName is the agents module's configreg name, the Name of the spec ConfigSpec returns.
@@ -121,12 +121,17 @@ func ConfigOpenMaps() []string {
 
 // ConfigSpec returns the agents module's layered-load spec.
 // The module is hub-wide, and a local override may not set its skill lists.
+// The implementer's role was once named webster, so the move table renames its skill list and its effort.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
 		Name:     ModuleName,
 		Template: []byte(ConfigTemplate()),
 		HubWide:  true,
 		OpenMaps: ConfigOpenMaps(),
+		MovedKeys: map[string]string{
+			skillsKey + ".webster":  skillsKey + "." + string(RoleWeaver),
+			effortsKey + ".webster": effortsKey + "." + string(RoleWeaver),
+		},
 		Categories: map[string]configengine.Category{
 			skillsKey:  configengine.CategoryGuard,
 			effortsKey: configengine.CategoryNone,

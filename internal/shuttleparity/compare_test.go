@@ -74,29 +74,24 @@ func TestCompare(t *testing.T) {
 		passage := item(shuttleengine.ChannelStandingPassage, "agents-prompt", "")
 		fileEntry := item(shuttleengine.ChannelInstructionSource, "heddle-file/agents-file", "")
 		claudeOnly := item(shuttleengine.ChannelInstructionSource, "heddle-file/claude-file", ReferenceEngine)
-		forkDeny := item(shuttleengine.ChannelGuard, shuttleengine.WebsterForkDenyKey, "")
 		unrun := shuttleengine.ManifestItem{Channel: shuttleengine.ChannelPluginContext, Key: "p@m/emit", Delivery: shuttleengine.DeliveryOmitted, Reason: "unrun"}
 		held := item(shuttleengine.ChannelPluginContext, "p@m/emit", "")
 		extra := item(shuttleengine.ChannelNotice, "extra", "")
 		tests := []struct {
-			name      string
-			claude    shuttleengine.Manifest
-			codex     shuttleengine.Manifest
-			codexFork bool
-			want      []shuttleengine.ManifestItem
+			name   string
+			claude shuttleengine.Manifest
+			codex  shuttleengine.Manifest
+			want   []shuttleengine.ManifestItem
 		}{
 			{name: "SharedHeddleItemsAbsentFromCodexAreMissing", claude: manifestOf(passage, fileEntry), codex: manifestOf(), want: []shuttleengine.ManifestItem{passage, fileEntry}},
 			{name: "ItemKeyedToClaudeIsNotMissing", claude: manifestOf(claudeOnly), codex: manifestOf()},
 			{name: "OmittedPluginContextCountsPresent", claude: manifestOf(held), codex: manifestOf(unrun)},
 			{name: "ExtraCodexItemIsNoFinding", claude: manifestOf(passage), codex: manifestOf(passage, extra)},
-			{name: "ForkDenyIsNotAskedOfAnEngineWithoutForks", claude: manifestOf(forkDeny), codex: manifestOf()},
-			{name: "ForkDenyIsAskedOfAnEngineWithForks", claude: manifestOf(forkDeny, passage), codex: manifestOf(passage), codexFork: true, want: []shuttleengine.ManifestItem{forkDeny}},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				engines := engineSetOf(newManifestEngine(true, nil), newManifestEngine(tt.codexFork, nil))
-				got := Compare(engines, map[string]shuttleengine.Manifest{ReferenceEngine: tt.claude, ComparedEngine: tt.codex})
+				got := Compare(map[string]shuttleengine.Manifest{ReferenceEngine: tt.claude, ComparedEngine: tt.codex})
 				if len(got) != len(tt.want) || (len(got) > 0 && !reflect.DeepEqual(got, tt.want)) {
 					t.Errorf("Compare() = %+v; want %+v", got, tt.want)
 				}

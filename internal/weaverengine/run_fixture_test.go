@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/Knatte18/loomyard/internal/batcher"
 	"github.com/Knatte18/loomyard/internal/gatefixer"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -26,17 +28,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
-// testGateConfig returns a gate config holding the `card`, `batch` and `webster` keys.
+// testGateConfig returns a gate config holding the `card`, `batch` and `weave` keys.
 func testGateConfig() gateslot.Config {
 	return gateslot.Config{
 		Tiers: map[string]gateslot.Tier{"tier0": {About: "unit"}, "tier1": {About: "integration"}},
 		Gates: map[string]gateslot.GateKey{
-			"card":    {Tiers: []int{0}, Scope: "card"},
-			"batch":   {Tiers: []int{0, 1}, Scope: "card"},
-			"webster": {Tiers: []int{0, 1}, Scope: "all"},
+			"card":  {Tiers: []int{0}, Scope: "card"},
+			"batch": {Tiers: []int{0, 1}, Scope: "card"},
+			"weave": {Tiers: []int{0, 1}, Scope: "all"},
 		},
 	}
 }
@@ -60,9 +61,9 @@ func (c *fakeClock) Sleep(d time.Duration) {
 }
 
 // fakeGit answers the git questions Run asks from an in-memory commit chain.
-// Every other method of websterengine.Git is nil and panics when called.
+// Every other method of weaverengine.Git is nil and panics when called.
 type fakeGit struct {
-	websterengine.Git
+	weaverengine.Git
 	mu      sync.Mutex
 	counter int
 	head    string
@@ -72,7 +73,9 @@ type fakeGit struct {
 	merging bool
 	// rejection is what MergeRejection answers for every merge.
 	rejection string
-	log       []runplan.CommitLogEntry
+	// added is what AddedPaths answers for every range.
+	added []string
+	log   []runplan.CommitLogEntry
 }
 
 func newFakeGit() *fakeGit {
@@ -132,8 +135,12 @@ func (g *fakeGit) CommitParents(_, commit string) ([]string, error) {
 	return g.parents[commit], nil
 }
 
-func (g *fakeGit) MergeRejection(string, string, []string, websterengine.ParentBranchFunc) string {
+func (g *fakeGit) MergeRejection(string, string, []string, weaverengine.ParentBranchFunc) string {
 	return g.rejection
+}
+
+func (g *fakeGit) AddedPaths(_, _, _ string, _ weaverengine.ParentBranchFunc) ([]string, error) {
+	return g.added, nil
 }
 
 func (g *fakeGit) CommitsNamedBy(_, prefix string) ([]string, error) {
@@ -269,7 +276,7 @@ type chunkBatcher struct{ size int }
 
 func (chunkBatcher) Name() string { return "chunk" }
 
-func (b chunkBatcher) Batch(_ *planparser.Plan, cards []planparser.Card, _ batcher.SizeSource, _ int, _ batcher.StartBase) ([]batcher.Batch, error) {
+func (b chunkBatcher) Batch(_ *planparser.Plan, cards []planparser.Card, _ batcher.SizeSource, _ int) ([]batcher.Batch, error) {
 	var batches []batcher.Batch
 	for start := 0; start < len(cards); start += b.size {
 		batches = append(batches, batcher.Batch{Cards: cards[start:min(start+b.size, len(cards))]})
@@ -416,7 +423,16 @@ func (r *scriptedRunner) StartGated(spec shuttleengine.Spec, gate shuttleengine.
 	if script.abbreviate {
 		report.HeadSHA = report.HeadSHA[:12]
 	}
-	return run, runplan.WriteReport(spec.OutputFiles[0], &report)
+	return run, writeReport(spec.OutputFiles[0], &report)
+}
+
+// writeReport writes report to path as the YAML a batch's attempt leaves.
+func writeReport(path string, report *runplan.Report) error {
+	data, err := yaml.Marshal(report)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o644)
 }
 
 func (r *scriptedRunner) ProbeGated(spec shuttleengine.Spec, _ shuttleengine.GateSpec) (*shuttleengine.Run, bool, error) {
@@ -644,7 +660,7 @@ func newRunFixture(t *testing.T, chunk int, slugs ...string) *runFixture {
 	}
 	fx.deps = weaverengine.RunDeps{
 		Geom:     geom,
-		Config:   weaverengine.Config{Ladder: []string{"a", "b", "c"}, AttemptTimeoutMin: 45, FixerTimeoutMin: 7, VerifyGate: "webster"},
+		Config:   weaverengine.Config{Ladder: []string{"a", "b", "c"}, AttemptTimeoutMin: 45, FixerTimeoutMin: 7, VerifyGate: "weave"},
 		Ladder:   []shuttleengine.ModelChoice{{Model: "model-a"}, {Model: "model-b"}, {Model: "model-c"}},
 		Batcher:  chunkBatcher{size: chunk},
 		Runner:   fx.runner,

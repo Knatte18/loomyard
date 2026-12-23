@@ -91,7 +91,7 @@ func TestPrepare_TellsTheSessionWhatItsSubagentsGet(t *testing.T) {
 		},
 		{
 			name:        "OneHourRole_NoGateRule",
-			role:        "webster",
+			role:        "orch",
 			wantPassage: []string{"`high` on fable, `medium` on any other model", noCDBrief},
 			wantAbsent:  []string{gateRule},
 			wantTTL:     "1h",

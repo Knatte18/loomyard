@@ -37,7 +37,7 @@ func cardVerifyCmd(seams detachSeams) *cobra.Command {
 		Use:         "card-verify <card-id>",
 		Short:       "run one plan card's **Verify:** line",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
-		Long: `card-verify reads the plan in this worktree, finds the card named by its number or its N-slug id, and runs the card's **Verify:** line through the same runner webster re-runs at record-batch.
+		Long: `card-verify reads the plan in this worktree, finds the card named by its number or its N-slug id, and runs the card's **Verify:** line.
 A line that is one "lym gate test --wait" call runs as written, taking its own slots.
 Any other line takes one gate slot of the hub's pool, waiting for it without a cap, and runs under the runner's timeout with the slot's environment.
 Outside every hub the line runs unslotted.

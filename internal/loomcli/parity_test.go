@@ -32,7 +32,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/websterengine"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
 // discussionParityCase is one fixture for TestGateParity_DiscussionGate: build populates dir
@@ -472,16 +472,16 @@ func TestGateParity_PlanGate(t *testing.T) {
 			name: "DoneCardEdited",
 			build: func(t *testing.T, anchorPath, worktreeRoot string) *loomCLI {
 				c := planFixture(t, anchorPath, worktreeRoot, true)
-				st := &websterengine.State{State: runplan.State{Batches: map[int]*websterengine.BatchState{
+				st := &weaverengine.State{State: runplan.State{Batches: map[int]*runplan.BatchState{
 					1: {
 						Slug:       "validate-fixture",
 						Cards:      []string{"01-validate-fixture"},
 						Terminal:   true,
-						Status:     websterengine.DigestStatusDone,
+						Status:     runplan.DigestStatusDone,
 						CardHashes: map[string]string{"01-validate-fixture": "hash-of-an-earlier-card-file"},
 					},
 				}}}
-				if err := websterengine.SaveState(websterengine.Dir(anchorPath), websterengine.ScratchDir(anchorPath), st); err != nil {
+				if err := weaverengine.SaveState(weaverengine.Dir(anchorPath), weaverengine.ScratchDir(anchorPath), st); err != nil {
 					t.Fatalf("SaveState: %v", err)
 				}
 				return c

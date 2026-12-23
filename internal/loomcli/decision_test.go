@@ -29,7 +29,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 const decisionPriorRecord = "# Record\n\n## Decisions\n\n### First\n\nDecision: a.\n"
@@ -73,33 +72,6 @@ var (
 	weaverBatchStrand = "hub:task-a:" + weaverengine.BatchStrandRole
 	weaverFixerStrand = "hub:task-a:" + gatefixer.RoleVerifyFixer
 )
-
-// weaverSeam returns the active-implementer seam over a temp anchor whose setting names weaver.
-// begun plants a Weaver run holding a begun batch, and corruptWebster plants an unreadable Webster state file.
-func weaverSeam(t *testing.T, begun, corruptWebster bool) weaverengine.ActiveDeps {
-	t.Helper()
-	anchor := t.TempDir()
-	if begun {
-		planted := &weaverengine.State{State: runplan.State{Batches: map[int]*runplan.BatchState{1: {Cards: []string{"01-alpha"}}}}}
-		if err := weaverengine.SaveState(weaverengine.Dir(anchor), weaverengine.ScratchDir(anchor), planted); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if corruptWebster {
-		dir := websterengine.Dir(anchor)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		// Both implementers keep their state under one file name.
-		if err := os.WriteFile(filepath.Join(dir, filepath.Base(weaverengine.StateRel())), []byte("{not json"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return weaverengine.ActiveDeps{
-		AnchorRoot: anchor,
-		Setting:    func() (string, error) { return string(weaverengine.ImplementerWeaver), nil },
-	}
-}
 
 // decisionBatchJSON is a --from file of two entries, the second with a PATTERN change.
 const decisionBatchJSON = `[
@@ -813,17 +785,15 @@ func TestDecisionVerb_Refusals(t *testing.T) {
 
 // TestDecisionVerb_NotifiesLiveAgents asserts a committed entry is announced to each live agent of the run.
 // It skips the tackler, the arbiter and the caller.
-// A run that is not running holds the notice back from its Webster Master session and its Weaver strands.
+// A run that is not running holds the notice back from its Weaver strands.
 // The envelope names them.
-// A Weaver run's strands get the notice inline, and each delivery is recorded under the strand's name.
+// Weaver's strands get the notice inline, and each delivery is recorded under the strand's name.
 // It also asserts that a failed listing, post or delivery record is reported on a success envelope.
 func TestDecisionVerb_NotifiesLiveAgents(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	// Two entries whose joined inline notice passes the line cap while each one-entry notice fits.
 	oversizedBatch := fmt.Sprintf(`[{"title": "First", "decision": %q, "rationale": "r"}, {"title": "Second", "decision": %q, "rationale": "r"}]`, strings.Repeat("a", 4500), strings.Repeat("b", 4500))
-	weaverRun := func(t *testing.T) weaverengine.ActiveDeps { return weaverSeam(t, true, false) }
-	corruptWebsterUnderWeaver := func(t *testing.T) weaverengine.ActiveDeps { return weaverSeam(t, false, true) }
 	tests := []struct {
 		name        string
 		strandName  string
@@ -845,25 +815,10 @@ func TestDecisionVerb_NotifiesLiveAgents(t *testing.T) {
 		state shedengine.State
 		// wantHeldBack are the strands the envelope names under notice_held_back.
 		wantHeldBack []string
-		// seam, when set, builds the active-implementer seam the notice loop reads.
-		seam func(t *testing.T) weaverengine.ActiveDeps
 		// deliveryErr is what the delivery record returns, and wantDeliveries the strands it was called for.
 		deliveryErr    error
 		wantDeliveries []string
 	}{
-		{
-			name:         "HaltedRun_HoldsBackTheWebsterSession",
-			state:        shedengine.StateBlocked,
-			liveStrands:  []string{"hub:task-a:webster", "hub:task-a:darn"},
-			want:         []string{"hub:task-a:darn"},
-			wantHeldBack: []string{"hub:task-a:webster"},
-		},
-		{
-			name:        "RunningRun_WakesTheWebsterSession",
-			state:       shedengine.StateRunning,
-			liveStrands: []string{"hub:task-a:webster"},
-			want:        []string{"hub:task-a:webster"},
-		},
 		{
 			name:        "Orch_SkipsTacklerArbiterAndUnnamedRun",
 			strandName:  "hub:orch",
@@ -899,24 +854,24 @@ func TestDecisionVerb_NotifiesLiveAgents(t *testing.T) {
 			wantErrors:  []string{"hub:task-a:darn"},
 		},
 		{
-			name:        "InlineBatchOverTheCap_SplitsIntoOneNoticePerEntry",
-			liveStrands: []string{"hub:task-a:webster"},
-			from:        oversizedBatch,
-			want:        []string{"hub:task-a:webster"},
-			wantPosts:   2,
+			name:           "InlineBatchOverTheCap_SplitsIntoOneNoticePerEntry",
+			liveStrands:    []string{weaverBatchStrand},
+			from:           oversizedBatch,
+			want:           []string{weaverBatchStrand},
+			wantPosts:      2,
+			wantDeliveries: []string{weaverBatchStrand},
 		},
 		{
 			name:        "InlineBatchOverTheCap_SecondPostFails_NotReportedNotified",
-			liveStrands: []string{"hub:task-a:webster"},
+			liveStrands: []string{weaverBatchStrand},
 			from:        oversizedBatch,
 			failPost:    2,
-			wantErrors:  []string{"hub:task-a:webster"},
+			wantErrors:  []string{weaverBatchStrand},
 			wantPosts:   1,
 		},
 		{
 			name:           "WeaverRun_BatchStrandGetsTheNoticeAndItsDeliveryIsRecorded",
 			state:          shedengine.StateRunning,
-			seam:           weaverRun,
 			liveStrands:    []string{weaverBatchStrand},
 			want:           []string{weaverBatchStrand},
 			wantDeliveries: []string{weaverBatchStrand},
@@ -924,35 +879,19 @@ func TestDecisionVerb_NotifiesLiveAgents(t *testing.T) {
 		{
 			name:           "WeaverRun_VerifyFixerGetsTheNoticeToo",
 			state:          shedengine.StateRunning,
-			seam:           weaverRun,
 			liveStrands:    []string{weaverFixerStrand},
 			want:           []string{weaverFixerStrand},
 			wantDeliveries: []string{weaverFixerStrand},
 		},
 		{
-			name:        "WebsterRun_VerifyFixerIsNoWeaverStrand",
-			liveStrands: []string{weaverFixerStrand},
-			want:        []string{weaverFixerStrand},
-		},
-		{
 			name:         "HaltedWeaverRun_HoldsBackItsStrandAndRecordsNothing",
 			state:        shedengine.StateBlocked,
-			seam:         weaverRun,
 			liveStrands:  []string{weaverBatchStrand, "hub:task-a:darn"},
 			want:         []string{"hub:task-a:darn"},
 			wantHeldBack: []string{weaverBatchStrand},
 		},
 		{
-			name:           "CorruptWebsterStateUnderAWeaverRun_StillNotifies",
-			state:          shedengine.StateRunning,
-			seam:           corruptWebsterUnderWeaver,
-			liveStrands:    []string{weaverBatchStrand},
-			want:           []string{weaverBatchStrand},
-			wantDeliveries: []string{weaverBatchStrand},
-		},
-		{
 			name:           "DeliveryRecordFails_ReportedAndTheNextStrandStillNotified",
-			seam:           weaverRun,
 			liveStrands:    []string{weaverBatchStrand, "hub:task-a:darn"},
 			deliveryErr:    errors.New("state locked"),
 			want:           []string{"hub:task-a:darn"},
@@ -966,9 +905,6 @@ func TestDecisionVerb_NotifiesLiveAgents(t *testing.T) {
 			t.Parallel()
 			f := newDecisionFake(t)
 			f.strandName = tt.strandName
-			if tt.seam != nil {
-				f.implementerSeam = tt.seam(t)
-			}
 			f.deliveryErr = tt.deliveryErr
 			f.parent = hubgeom.Parent{Name: "hub:orch"}
 			if tt.strandName != "" && !tt.arbiter {
@@ -1084,13 +1020,13 @@ func TestDecisionVerb_NotifiesLiveAgents(t *testing.T) {
 // It also asserts the batch carries its PATTERN change.
 // The batch is committed once with every title in the amendment record.
 // Each live agent gets one notice: a short one naming every heading.
-// The Webster and Weaver strands' carry every entry's text, and the Weaver strand's delivery is recorded.
+// The Weaver strands' carry every entry's text, and their deliveries are recorded.
 func TestDecisionVerb_FromFileRecordsBatch(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	f := newDecisionFake(t)
 	f.planApproved = true
-	f.liveStrands = []string{"hub:task-a:plan", "hub:task-a:webster", weaverBatchStrand}
+	f.liveStrands = []string{"hub:task-a:plan", weaverFixerStrand, weaverBatchStrand}
 	input := decisionInput{by: "parent", from: writeDecisionBatch(t, decisionBatchJSON), amendsPlan: true}
 
 	var out bytes.Buffer
@@ -1127,8 +1063,9 @@ func TestDecisionVerb_FromFileRecordsBatch(t *testing.T) {
 	if len(f.posts) != 3 {
 		t.Fatalf("posts = %v; want one to each live agent", f.posts)
 	}
-	if len(f.deliveries) != 1 || f.deliveries[0].strand != weaverBatchStrand || fmt.Sprint(f.deliveries[0].headings) != fmt.Sprint(headings) {
-		t.Errorf("deliveries = %v; want one for the weaver strand naming both headings", f.deliveries)
+	wantDeliveries := []decisionDelivery{{strand: weaverFixerStrand, headings: headings}, {strand: weaverBatchStrand, headings: headings}}
+	if !reflect.DeepEqual(f.deliveries, wantDeliveries) {
+		t.Errorf("deliveries = %v; want one for each weaver strand naming both headings", f.deliveries)
 	}
 	texts := []string{"Keep it per run.", "A shared cache races.", "Drop --fast.", "Nobody passes it."}
 	for _, post := range f.posts {
@@ -1140,7 +1077,7 @@ func TestDecisionVerb_FromFileRecordsBatch(t *testing.T) {
 				t.Errorf("post line to %s = %q; want heading %q", post.receiver, post.line, heading)
 			}
 		}
-		inline := post.receiver == "hub:task-a:webster" || post.receiver == weaverBatchStrand
+		inline := post.receiver == weaverFixerStrand || post.receiver == weaverBatchStrand
 		for _, text := range texts {
 			if strings.Contains(post.line, text) != inline {
 				t.Errorf("post line to %s = %q; carrying %q is %v, want %v", post.receiver, post.line, text, !inline, inline)

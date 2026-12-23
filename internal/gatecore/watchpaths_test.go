@@ -33,9 +33,9 @@ func TestWatchPathsShares(t *testing.T) {
 		},
 		{
 			name:      "AChangeTouchingNoWatchedFileRunsNoTestOfTheTier",
-			facts:     gatecore.WatchPathsFacts{Gate: "webster-fix", KeyScope: "diff", ChangeRead: true, Tiers: untouched, KeyName: key},
+			facts:     gatecore.WatchPathsFacts{Gate: "code-burler-fix", KeyScope: "diff", ChangeRead: true, Tiers: untouched, KeyName: key},
 			want:      map[int]gatecore.TierShare{5: {}},
-			wantLines: []string{"gate test: --gate webster-fix runs no test of tier5, since the change touches no file gate.tiers.<tier>.watch_paths matches"},
+			wantLines: []string{"gate test: --gate code-burler-fix runs no test of tier5, since the change touches no file gate.tiers.<tier>.watch_paths matches"},
 		},
 		{
 			name:      "ATierThatKeepsNothingCarriedRunsWholeOnAnUntouchedChange",

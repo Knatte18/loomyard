@@ -230,13 +230,6 @@ type ForkAuditor interface {
 	// It returns an error rather than a zero ForkAudit when the provider has no fork concept.
 	// That lets callers distinguish "no forks" from "cannot audit".
 	AuditForks(sessionID, workdir string) (ForkAudit, error)
-	// AuditForksIncremental reads the provider's on-disk record of the session's subagents.
-	// It skips transcripts already seen.
-	// Parent facts are always full/cumulative:
-	// SpawnCalls, NamedSpawns, NamedForkSpawns, ParentWriteCalls, ParentWrites and ParentBashCommands.
-	// Forks holds one ForkReport per transcript not in seenTranscripts.
-	// A nil seenTranscripts reports every subagent transcript.
-	AuditForksIncremental(sessionID, workdir string, seenTranscripts map[string]bool) (ForkAudit, error)
 }
 
 // OutstandingForkReader is an optional capability of an engine:

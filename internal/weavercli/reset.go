@@ -26,7 +26,7 @@ renames the run record under a UTC-stamped name inside _lym/weaver/, clears the
 run's scratch files but its locks, and commits the plan restore and the
 archived record together. That commit marks the run's transition at the start
 commit, so the next resume checks origin for the start commit and not for a
-commit the reset dropped. Webster's run directory is left as it was.
+commit the reset dropped.
 
 It refuses, changing nothing, while the row's run lock is held (wait for the row
 to stop, or pause it with "lym loom pause --after" the implementer row), while a

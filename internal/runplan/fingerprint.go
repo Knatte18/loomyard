@@ -17,18 +17,12 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/batcher"
 	"github.com/Knatte18/loomyard/internal/planparser"
 )
 
 // PlanOverviewFile is the plan's overview file, which carries the integration verify.
-// A rebaseline accepts a change to its Card Index only.
+// Once a batch has begun, only its Card Index may change.
 const PlanOverviewFile = "00-overview.md"
-
-// ErrFingerprintMismatch is the sentinel an edit check returns for a plan that no longer matches its fingerprint.
-// It means the on-disk plan's recomputed fingerprint disagrees with State.PlanFingerprint.
-// It guards a crashed or resumed run against a plan edited since the run recorded its fingerprint.
-var ErrFingerprintMismatch = errors.New("runplan: on-disk plan fingerprint does not match this run's recorded state")
 
 // PlanBaselineDirName is the directory under the run directory that holds one file per recorded plan content.
 // Each file is named by the hex SHA-256 of its content.
@@ -100,7 +94,7 @@ func PlanFileHashes(planDir string) (map[string]string, error) {
 // OverviewFrameHash returns the hex SHA-256 of planDir's overview with its Card Index section cut out.
 // It is the frame that State.PlanOverviewFrameHash records.
 // A plan directory without an overview has no frame and hashes to "".
-// That value makes a rebaseline refuse any overview change.
+// That value makes every overview change read as a change to the frame.
 func OverviewFrameHash(planDir string) (string, error) {
 	data, err := os.ReadFile(filepath.Join(planDir, PlanOverviewFile))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -142,8 +136,7 @@ const (
 // For an empty frame, cause is one of the three OverviewFrameCause values, and path is the baseline copy's path.
 // Path is empty when no hash was recorded; both are empty beside a frame.
 // A read failure other than an absent copy is returned.
-// A rebaseline and the plan gate both judge an overview edit against this frame,
-// so the gate refuses what the rebaseline would.
+// An overview edit is judged against this frame.
 func RecordedOverviewFrame(st *State, runDir string) (frame, cause, path string, err error) {
 	if st.PlanOverviewFrameHash != "" {
 		return st.PlanOverviewFrameHash, "", "", nil
@@ -189,48 +182,6 @@ func ChangedPlanFiles(st *State, planDir string) ([]string, error) {
 	return changed, nil
 }
 
-// PlanEditError returns nil when the plan on disk fingerprints to st.PlanFingerprint.
-// Otherwise it returns the ErrFingerprintMismatch wrap naming both fingerprints, followed by the text wayForward returns.
-// That text is the caller's own account of the mismatch and its way forward.
-// wayForward runs only on a mismatch, so a caller may read the changed files to word it.
-// Callers that rewrite the plan call it before their own rewrites,
-// so any difference it sees is someone else's edit rather than the run's own.
-func PlanEditError(st *State, planDir string, wayForward func() string) error {
-	fp, err := Fingerprint(planDir)
-	if err != nil {
-		return err
-	}
-	if st.PlanFingerprint != fp {
-		return fmt.Errorf("%w: on-disk plan fingerprint %s does not match this run's recorded fingerprint %s; %s", ErrFingerprintMismatch, fp, st.PlanFingerprint, wayForward())
-	}
-	return nil
-}
-
-// BatchCardEditError returns nil when every card of b still hashes to the content bs recorded at begin.
-// It also returns nil when bs recorded none.
-// Otherwise it returns an ErrFingerprintMismatch wrap naming each card that changed since its batch was begun.
-// The wrap ends in the way forward wayForward returns.
-func BatchCardEditError(bs *BatchState, b batcher.Batch, planDir string, wayForward func() string) error {
-	if len(bs.CardHashes) == 0 {
-		return nil
-	}
-	now, err := BatchCardHashes(b, planDir)
-	if err != nil {
-		return err
-	}
-	number, _ := BatchIdentity(b)
-	var changed []string
-	for _, id := range BatchCardIDs(b) {
-		if want, ok := bs.CardHashes[id]; ok && want != now[id] {
-			changed = append(changed, fmt.Sprintf("batch %02d card %s changed since it was begun", number, id))
-		}
-	}
-	if len(changed) == 0 {
-		return nil
-	}
-	return fmt.Errorf("%w: %s; %s", ErrFingerprintMismatch, strings.Join(changed, "; "), wayForward())
-}
-
 // RestampFingerprint re-baselines planDir's fingerprint into st.PlanFingerprint.
 // It sets st.PlanFileHashes to the per-file hashes of planDir too.
 // Callers call it after any pass that may have rewritten the plan on disk.
@@ -238,7 +189,7 @@ func BatchCardEditError(bs *BatchState, b batcher.Batch, planDir string, wayForw
 // The staleness guard catches a plan edited from outside the run between two batches,
 // and it cannot tell such an edit apart from the run's own rewrites unless the run re-baselines after making them.
 // Sanctioned rewrites: handle canonicalization at dispatch; handle binding and drift repair in the post-batch checks.
-// Without the re-baseline, one rewrite would make every later dispatch fail with ErrFingerprintMismatch.
+// Without the re-baseline, the run's own rewrite would read as an outside edit from then on.
 //
 // Re-baselining gives up nothing the guard provides:
 // an edit that lands between this call and the next dispatch is still caught.

@@ -64,7 +64,7 @@ func TestVerify_ReadsTheRunnerCrashAndTimeoutLines(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			res, err := Verify(context.Background(), p, Site{Label: "webster verify"}, "cat '"+logSource+"'; exit "+tt.exit)
+			res, err := Verify(context.Background(), p, Site{Label: "weave gate"}, "cat '"+logSource+"'; exit "+tt.exit)
 			if err != nil {
 				t.Fatalf("Verify() error = %v", err)
 			}

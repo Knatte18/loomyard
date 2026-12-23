@@ -37,12 +37,12 @@ func validateFormat(plan *planparser.Plan, worktreeRoot string, loader typesLoad
 	return append(findings, gateFindings...), err
 }
 
-// validateFormatAfter is validateFormat for a plan some of whose cards webster already ran.
+// validateFormatAfter is validateFormat for a plan some of whose cards have already run.
 // Here done names the cards of the batches its run record holds done.
 // With no done card it is validateFormat.
 // Otherwise it is ValidateDispatch's check set with done as completed and nothing forthcoming, less its scan-only delete-before-reference, plus planGatePass over the cards not in done, which reports that check typed.
 // A done card's work is in the tree, so resolving it again reports its own landed work as create-already-exists, glyph-not-found, path-missing or caller-uncovered, defects no fixer can repair:
-// a run moved back to the plan review after Webster executed batches wedged its plan gate on exactly those.
+// a run moved back to the plan review after batches were built would otherwise wedge its plan gate on exactly those.
 // It has validateFormat's error contract, and the caller-uncovered type load runs through loader.
 func validateFormatAfter(plan *planparser.Plan, worktreeRoot string, done []planparser.Card, loader typesLoader) ([]Finding, error) {
 	if len(done) == 0 {
@@ -94,7 +94,8 @@ func validate(plan *planparser.Plan, worktreeRoot string, loader typesLoader) ([
 // batch therefore wedged any multi-batch plan carrying a Create, Delete or Rename card at its second
 // batch.
 //
-// forthcoming names the subset of completed whose work may not have landed, such as a begun card whose fork committed nothing.
+// forthcoming names the subset of completed whose work may not have landed.
+// A begun card whose session committed nothing is one.
 // Such a card is excluded from every pass exactly like any completed card,
 // but its Create targets and Rename New sides still count as forthcoming:
 // a pending card's Uses or target of one is excluded from the status check rather than resolved, because the destination may legitimately not exist on disk yet.
@@ -111,7 +112,7 @@ func validate(plan *planparser.Plan, worktreeRoot string, loader typesLoader) ([
 // the wanted end state is already the tree's state.
 // The same target under the card's own Edit, Uses or Rename old side keeps its blocking finding.
 // The downgrade does not check why the target is gone: it lets through a target removed by a card that edited the wrong file, or one only a mid-run plan edit added.
-// The plan gate and `lym webster validate` saw every target exist before the run started,
+// The plan gate saw every target exist before the run started,
 // so only a target the run removed or a mid-run edit added reaches it, and the advisory names the target and the card.
 func ValidateDispatch(plan *planparser.Plan, worktreeRoot string, completed, forthcoming []planparser.Card) ([]Finding, error) {
 	findings, err := dispatchFindings(plan, worktreeRoot, completed, forthcoming)
@@ -214,7 +215,7 @@ func cardIDSet(cards []planparser.Card) map[string]bool {
 // Every other field — Dir, Format, Language, Approved, the overview's own sections — is shared
 // unchanged, since none of them is per-card.
 //
-// It is exported because websterengine's record-batch boundary needs the same view for drift
+// It is exported because the check after a batch needs the same view for drift
 // detection that ValidateDispatch builds for its own resolve pass: DetectDrift's whole signal is
 // "the delta's deleted symbols intersected with the REMAINING plan's own references", and a card
 // that already ran is not remaining. Without it a Delete card's own batch could never be recorded —

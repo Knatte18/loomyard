@@ -1,4 +1,4 @@
-// config_test.go tests batcher.yaml: its template, Named's and LoadProfiles's profile resolution and ProfileWeights.
+// config_test.go tests batcher.yaml: its template, Named's and LoadProfiles's profile resolution and a profile's weights.
 // Its fixtures are plain files in a temporary directory, with no git repository.
 
 package batcher_test
@@ -13,12 +13,13 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/batcher"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"gopkg.in/yaml.v3"
 )
 
 // chooser is the implementer key the Named calls of these tests cite as the one that chose the profile.
-const chooser = "webster.batch_profile"
+const chooser = "weaver.batch_profile"
 
 // assertRetiredKey fails the test unless err wraps ErrRetiredKey exactly when want is set.
 // A retired-key error offers the reconcile way forward exactly when handDeleteOnly is not set.
@@ -88,7 +89,7 @@ func TestNamed(t *testing.T) {
 	if _, held := templateKeys["active"]; held {
 		t.Fatalf("ConfigTemplate() holds the retired active key:\n%s", template)
 	}
-	activeWayForward := []string{"batcher.active", "no longer exists", "webster.batch_profile", "weaver.batch_profile"}
+	activeWayForward := []string{"batcher.active", "no longer exists", "weaver.batch_profile"}
 	tests := []struct {
 		name string
 		// seed prepares baseDir; a nil seed leaves it bare, with no _lym/ at all.
@@ -238,7 +239,7 @@ func TestNamed(t *testing.T) {
 			wantErrWith: []string{"batcher.yaml", "wide", "max_cards"},
 		},
 		{
-			name: "retiredActiveIsRefusedNamingTheImplementerKeys",
+			name: "retiredActiveIsRefusedNamingTheImplementerKey",
 			seed: func(t *testing.T, baseDir string) {
 				seedConfig(t, baseDir, "batcher", "active: wide\n"+template)
 			},
@@ -259,7 +260,7 @@ func TestNamed(t *testing.T) {
 				}
 			},
 			profile:     "wide",
-			wantErrWith: []string{"batcher.local.yaml", "batcher.active", "webster.batch_profile"},
+			wantErrWith: []string{"batcher.local.yaml", "batcher.active", "weaver.batch_profile"},
 			wantRetired: true,
 		},
 		{
@@ -337,7 +338,7 @@ func TestNamed(t *testing.T) {
 			repoDefault:            "profiles: {}\nactive: wide\n",
 			worktreeFile:           "profiles:\n  mine:\n    batchifier: identity\n",
 			profile:                "mine",
-			wantErrWith:            []string{"batcher.active", "webster.batch_profile", `or run "lym config reconcile --layer default --apply"`},
+			wantErrWith:            []string{"batcher.active", "weaver.batch_profile", `or run "lym config reconcile --layer default --apply"`},
 			wantDefaultFileInError: true,
 		},
 	}
@@ -403,7 +404,7 @@ func TestLoadProfiles(t *testing.T) {
 		{
 			name:        "retiredActiveRefuses",
 			config:      "active: cautious\n",
-			wantErrWith: []string{"batcher.active", "webster.batch_profile", "weaver.batch_profile"},
+			wantErrWith: []string{"batcher.active", "weaver.batch_profile"},
 			wantRetired: true,
 		},
 	}
@@ -435,14 +436,31 @@ func TestLoadProfiles(t *testing.T) {
 	}
 }
 
-// TestProfileWeights asserts ProfileWeights returns a valid profile's coefficients.
+// TestProfileCoefficients asserts a valid profile's coefficients reach the batches it forms.
 // It also asserts that an absent or invalid profile fails with an error naming batcher.yaml.
 // The template's wide and cautious profiles carry the same weights.
-func TestProfileWeights(t *testing.T) {
+func TestProfileCoefficients(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// weightsOf returns the weights recorded on a batch that the named profile forms.
+	weightsOf := func(t *testing.T, dirs configengine.Dirs, profile string) (batcher.Weights, error) {
+		t.Helper()
+		built, err := batcher.Named(dirs, profile, chooser)
+		if err != nil {
+			return batcher.Weights{}, err
+		}
+		cards := []planparser.Card{editCard(1, []string{"internal/a/a.go"})}
+		batches, err := built.Batch(&planparser.Plan{Language: "go"}, cards, costSizes, 0)
+		if err != nil {
+			t.Fatalf("Batch: %v", err)
+		}
+		return batches[0].Breakdown.Weights, nil
+	}
 	const valid = `profiles:
   tuned:
+    batchifier: cost
+    budget: 1000
+    max_cards: 2
     weights:
       orientation: 10
       batch_growth: 3
@@ -529,37 +547,30 @@ func TestProfileWeights(t *testing.T) {
 			baseDir := t.TempDir()
 			seedConfig(t, baseDir, "batcher", tt.config)
 
-			got, err := batcher.ProfileWeights(configengine.Dirs{Anchor: baseDir}, tt.profile)
+			got, err := weightsOf(t, configengine.Dirs{Anchor: baseDir}, tt.profile)
 			if len(tt.wantErrWith) > 0 {
-				if err == nil {
-					t.Fatal("ProfileWeights = nil error; want an error")
-				}
-				for _, want := range tt.wantErrWith {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("ProfileWeights error = %q; want it to contain %q", err.Error(), want)
-					}
-				}
+				assertLoadError(t, "Named", err, tt.wantErrWith)
 				assertRetiredKey(t, err, tt.wantRetired, true)
 				return
 			}
 			if err != nil {
-				t.Fatalf("ProfileWeights = _, %v; want nil error", err)
+				t.Fatalf("Named(%q) = _, %v; want nil error", tt.profile, err)
 			}
 			if got != tt.want {
-				t.Errorf("ProfileWeights = %+v; want %+v", got, tt.want)
+				t.Errorf("weights = %+v; want %+v", got, tt.want)
 			}
 		})
 	}
 	t.Run("templateProfilesShareTheMeasuredWeights", func(t *testing.T) {
 		t.Parallel()
 		dirs := configengine.Dirs{Anchor: t.TempDir()}
-		wide, err := batcher.ProfileWeights(dirs, "wide")
+		wide, err := weightsOf(t, dirs, "wide")
 		if err != nil {
-			t.Fatalf("ProfileWeights(wide) = _, %v; want nil error", err)
+			t.Fatalf("Named(wide) = _, %v; want nil error", err)
 		}
-		cautious, err := batcher.ProfileWeights(dirs, "cautious")
+		cautious, err := weightsOf(t, dirs, "cautious")
 		if err != nil {
-			t.Fatalf("ProfileWeights(cautious) = _, %v; want nil error", err)
+			t.Fatalf("Named(cautious) = _, %v; want nil error", err)
 		}
 		if wide != cautious {
 			t.Errorf("template wide weights = %+v; want cautious's %+v", wide, cautious)

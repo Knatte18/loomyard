@@ -15,7 +15,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
-	"github.com/Knatte18/loomyard/internal/batcher"
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/frictionengine"
@@ -40,12 +39,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/triageagent"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
-)
-
-// The strand roles that production launch literals spell as unexported constants of their own packages.
-const (
-	planFixerStrandRole = "plan-fixer"
 )
 
 // The stencil names and the plan directory spelling the stand-in prompts render from.
@@ -101,9 +94,6 @@ func producers(t *testing.T, fx parityFixture) []producer {
 		build    producerBuild
 	}{
 		{"internal/sheddriver#tacklerSpec", buildTackler},
-		{"internal/websterengine#FixPlanSpawnOrAttach", buildPlanFixer},
-		{"internal/websterengine#recoverSpawn", buildRecovery},
-		{"internal/websterengine#Run", buildMerriam},
 		{"internal/samplerengine#SessionSpec", buildSampler},
 		{"internal/operatoragent#SessionSpec", buildOperatorAgent},
 		{"internal/landingshed#PRReview.sessionSpec", buildPRReview},
@@ -147,7 +137,7 @@ func promptSpec(engine, prompt string, spec shuttleengine.Spec) shuttleengine.Sp
 	return spec
 }
 
-// standInCard is the one card of the stand-in batch the webster and weaver prompts render.
+// standInCard is the one card of the stand-in batch the weaver prompt renders.
 var standInCard = planparser.Card{Number: 1, Slug: "stand-in", Summary: "the stand-in card", SourcePath: "_lym/plan/01-stand-in.md"}
 
 // standInGateConfig lists the `card` and `batch` gate keys the weaver prompt's gate calls render from.
@@ -184,60 +174,6 @@ func buildTackler(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	return promptSpec(engine, prompt, shuttleengine.Spec{
 		ConfigRole: agentconfig.RoleTackler,
 		Role:       sheddriver.TacklerRole,
-	}), nil
-}
-
-func buildPlanFixer(fx parityFixture, engine string) (shuttleengine.Spec, error) {
-	env := fx.env
-	prompt, err := websterengine.RenderPlanFixPrompt(standInPath(env, "conflict-record.json"), standInPath(env, "plan-fix-reply.md"),
-		env.Location.WorktreePath(), standInPath(env, "plan"), env.StencilsDir, engine, env.SpecsDir, "", env.ParentName)
-	if err != nil {
-		return shuttleengine.Spec{}, err
-	}
-	return promptSpec(engine, string(prompt), shuttleengine.Spec{
-		ConfigRole: agentconfig.RoleWebster,
-		Role:       planFixerStrandRole,
-	}), nil
-}
-
-func buildRecovery(fx parityFixture, engine string) (shuttleengine.Spec, error) {
-	env := fx.env
-	skills, err := languageSkillsOf(env)
-	if err != nil {
-		return shuttleengine.Spec{}, err
-	}
-	worktree := env.Location.WorktreePath()
-	prompt, err := websterengine.RenderRecoveryPrompt(batcher.Batch{Cards: []planparser.Card{standInCard}}, "the card gates", "the batch gate", "", "", "", "",
-		standInPath(env, "report.yaml"), worktree, standInPath(env, "plan"), worktree, env.StencilsDir, engine, env.SpecsDir, "", nil, nil, 2, "", env.ParentName, false)
-	if err != nil {
-		return shuttleengine.Spec{}, err
-	}
-	return promptSpec(engine, string(prompt), shuttleengine.Spec{
-		ConfigRole: agentconfig.RoleWebster,
-		Skills:     skills,
-		Role:       string(websterengine.RoleRecovery),
-	}), nil
-}
-
-func buildMerriam(fx parityFixture, engine string) (shuttleengine.Spec, error) {
-	env := fx.env
-	skills, err := languageSkillsOf(env)
-	if err != nil {
-		return shuttleengine.Spec{}, err
-	}
-	worktree := env.Location.WorktreePath()
-	prompt, err := websterengine.RenderMasterPrompt([]batcher.Batch{{Cards: []planparser.Card{standInCard}}}, nil,
-		standInPath(env, "outcome.yaml"), standInPath(env, "summary.md"), standInPath(env, "verify-fix.md"), standInPath(env, "plan"), 2,
-		worktree, worktree, env.StencilsDir, engine, nil, nil, "", env.ParentName)
-	if err != nil {
-		return shuttleengine.Spec{}, err
-	}
-	return promptSpec(engine, string(prompt), shuttleengine.Spec{
-		ConfigRole:    agentconfig.RoleWebster,
-		Skills:        skills,
-		ForkSubagents: true,
-		Requires:      []shuttleengine.Requirement{shuttleengine.RequirementBackgroundWake},
-		Role:          websterengine.MerriamStrandRole,
 	}), nil
 }
 
@@ -512,7 +448,7 @@ func buildWeaverAttempt(fx parityFixture, engine string) (shuttleengine.Spec, er
 		return shuttleengine.Spec{}, err
 	}
 	return promptSpec(engine, string(prompt), shuttleengine.Spec{
-		ConfigRole: agentconfig.RoleWebster,
+		ConfigRole: agentconfig.RoleWeaver,
 		Skills:     skills,
 		Role:       weaverengine.BatchStrandRole,
 	}), nil
@@ -685,7 +621,7 @@ func TestProducers_CodexManifestHoldsClaudes(t *testing.T) {
 			if err != nil {
 				t.Fatalf("producer %s: %v", entry.Function, err)
 			}
-			for _, missing := range Compare(set, manifests) {
+			for _, missing := range Compare(manifests) {
 				t.Errorf("producer %s: the Codex manifest lacks %s %q that Claude's holds; %s",
 					entry.Function, missing.Channel, missing.Key, MissingItemWayForward)
 			}

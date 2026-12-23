@@ -68,7 +68,7 @@ func partsWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProdu
 }
 
 // partsPlanWriteEntry is the Constructor for the "PartsPlanWrite" registry row.
-// It validates Env.PartsPlanTable, Env.CommitPartsPlan, Env.Seats, Env.PlanIndex and Env.Rework.ArchiveWebster.
+// It validates Env.PartsPlanTable, Env.CommitPartsPlan, Env.Seats, Env.PlanIndex and Env.Rework.ArchiveRunRecord.
 // It also requires the absolute Env.AnchorPath, Env.WorktreeRoot and Env.StencilsDir.
 // It resolves the row's "gates" key through resolveGateSpec and its "part_gates" key through resolvePartGates.
 // It builds a seat-table producer with loomshed.NewPartsPlanRotator as its fresh-spawn preparation.
@@ -92,7 +92,7 @@ func partsPlanWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedP
 	if err := requireSeam("PartsPlanWrite", "PlanIndex", env.PlanIndex); err != nil {
 		return nil, err
 	}
-	if err := requireSeam("PartsPlanWrite", "Rework.ArchiveWebster", env.Rework.ArchiveWebster); err != nil {
+	if err := requireSeam("PartsPlanWrite", "Rework.ArchiveRunRecord", env.Rework.ArchiveRunRecord); err != nil {
 		return nil, err
 	}
 	if err := requireAbsRoot("PartsPlanWrite", "AnchorPath", env.AnchorPath); err != nil {
@@ -112,7 +112,7 @@ func partsPlanWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedP
 	if err != nil {
 		return nil, err
 	}
-	rotate := loomshed.NewPartsPlanRotator(env.AnchorPath, env.StencilsDir, env.Rework.ArchiveWebster, env.Now)
+	rotate := loomshed.NewPartsPlanRotator(env.AnchorPath, env.StencilsDir, env.Rework.ArchiveRunRecord, env.Now)
 	planContext := planContextOf(env)
 	seats := PartSeats{
 		Gates: gates,

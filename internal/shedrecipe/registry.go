@@ -11,8 +11,7 @@ import (
 
 // registry is the single place every recipe row's engine name is declared.
 // It maps each name to the Constructor that builds it.
-// The "Implementer" entry delegates to a closed table of implementer engines that no recipe row names.
-// BlockGates is the second closed table: the checks a block row's gate is chosen from.
+// BlockGates is a second closed table: the checks a block row's gate is chosen from.
 // No registry entry builds them.
 //
 // Any new entry's coverage is checked in exactly one place:

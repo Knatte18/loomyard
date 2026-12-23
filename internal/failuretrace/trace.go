@@ -1,4 +1,4 @@
-// trace.go matches the located failures of a verify log to the live plan's cards and their implementer batches.
+// trace.go matches the located failures of a verify log to the live plan's cards and their batches.
 // It also builds the tracer a landing producer is told.
 
 package failuretrace
@@ -18,7 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 	"github.com/Knatte18/quarry/quarry"
 )
 
@@ -32,7 +31,7 @@ type Input struct {
 	Placement Placement
 	// Plan is the parsed live plan.
 	Plan *planparser.Plan
-	// State is the active implementer's run-plan state.
+	// State is the run-plan state of the run that built the plan.
 	State *runplan.State
 	// Enclose answers path:line targets against the files committed at rev.
 	Enclose func(rev string, targets []string) ([]quarry.EncloseResult, error)
@@ -54,7 +53,7 @@ func Trace(in Input) (verifytree.FailureTrace, error) {
 	if in.State == nil {
 		return verifytree.FailureTrace{}, errors.New("failuretrace: no implementer state to trace against")
 	}
-	placed, untraced := Locations(websterengine.ParseVerifyFailures(in.Log), in.Placement)
+	placed, untraced := Locations(runplan.ParseVerifyFailures(in.Log), in.Placement)
 	var answers []quarry.EncloseResult
 	if len(placed) > 0 {
 		var err error
@@ -94,7 +93,7 @@ type matcher struct {
 	resolved map[string][]string
 	// deltas maps a batch start to the files each symbol of the delta from it to the head sat in before; keyed by glyph.
 	deltas map[string]map[string][]string
-	// batchOf maps a live card id to its Webster batch number; nil until first needed.
+	// batchOf maps a live card id to its batch number; nil until first needed.
 	batchOf map[string]int
 }
 
@@ -257,7 +256,7 @@ func (m *matcher) targetGlyph(target string) (string, bool) {
 	return parsed.String(), true
 }
 
-// batchNumber returns the implementer batch that ran card, read by the card id `%02d-%s` begin-batch records.
+// batchNumber returns the batch that ran card, read by the card id `%02d-%s` a batch record lists.
 // A batch record without Cards reads as the single card of its own number and slug.
 func (m *matcher) batchNumber(card planparser.Card) (int, bool) {
 	if m.batchOf == nil {
@@ -322,11 +321,11 @@ func commitRange(from, to string) verifytree.CommitRange {
 }
 
 // NewTracer returns a function that traces a failed verify log at head over the worktree at worktreeRoot.
-// Each call parses the plan under anchorPath and reads the active implementer's state over the anchor with no setting.
+// Each call parses the plan under anchorPath and reads the run state under that anchor.
 // It also reads the hub's language row from gateConfig,
 // and the module path from the worktree's go.mod when that row narrows by Go packages.
 // The worktree is the clean tree the verify ran on at head, so a path exists at head when it exists there.
-// A missing plan or state is an error, and so is a refusal to name the active implementer.
+// A missing plan or state is an error, and so is a state file that cannot be read.
 // A gate config that does not read is an error too.
 func NewTracer(worktreeRoot, anchorPath string, gateConfig func() (gateslot.Config, error)) func(log, head string) (verifytree.FailureTrace, error) {
 	return func(log, head string) (verifytree.FailureTrace, error) {
@@ -334,7 +333,7 @@ func NewTracer(worktreeRoot, anchorPath string, gateConfig func() (gateslot.Conf
 		if err != nil {
 			return verifytree.FailureTrace{}, fmt.Errorf("failuretrace: read the plan: %w", err)
 		}
-		_, state, err := weaverengine.Active(weaverengine.ActiveDeps{AnchorRoot: anchorPath})
+		state, err := weaverengine.RunState(weaverengine.StateDeps{AnchorRoot: anchorPath})
 		if err != nil {
 			return verifytree.FailureTrace{}, fmt.Errorf("failuretrace: read the implementer state: %w", err)
 		}

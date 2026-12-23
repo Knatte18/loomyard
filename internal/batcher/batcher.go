@@ -11,7 +11,7 @@ type Batch struct {
 	// Profile is the registry key of the batchifier that formed this batch.
 	Profile string
 
-	// Estimate is this batch's estimated peak fork context under that batchifier's weights;
+	// Estimate is the estimated peak context of the session that builds this batch, under that batchifier's weights;
 	// zero when the batchifier does not estimate.
 	Estimate float64
 
@@ -29,9 +29,7 @@ type Batcher interface {
 	// sizes reads the worktree facts it weighs.
 	// before is the number of batches the run executes ahead of cards[0],
 	// so the k-th returned batch is the run's batch at position before + k.
-	// base is the part of the orchestrating session's start context computed from what it loads;
-	// the zero value adds nothing.
-	Batch(plan *planparser.Plan, cards []planparser.Card, sizes SizeSource, before int, base StartBase) ([]Batch, error)
+	Batch(plan *planparser.Plan, cards []planparser.Card, sizes SizeSource, before int) ([]Batch, error)
 
 	// Name reports this batchifier's registry key.
 	Name() string

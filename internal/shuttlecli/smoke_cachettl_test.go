@@ -15,7 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSmokeRoleCacheLifetimeBeatsLowerSettingsLayers proves that every request of a webster run asks for one hour.
+// TestSmokeRoleCacheLifetimeBeatsLowerSettingsLayers proves that every request of an orch run asks for one hour.
 // That is the lifetime the shipped template gives the role.
 // The worktree's project settings meanwhile set both prompt-cache lifetime variables to five minutes in their env block.
 // Claude Code ranks the project settings above the user settings,
@@ -40,7 +40,7 @@ func TestSmokeRoleCacheLifetimeBeatsLowerSettingsLayers(t *testing.T) {
 	output := filepath.Join(hub.prime, "cache-ttl.txt")
 	w := startTurnScenario(t, hub, shuttleengine.Spec{
 		PromptEngine: "claude",
-		Role:         "webster",
+		Role:         "orch",
 		Prompt: fmt.Sprintf(
 			"Run `printenv CACHETTL_PROJECT_PROBE` and write its output alone to %s, then end your turn.", output),
 		OutputFiles: []string{output},

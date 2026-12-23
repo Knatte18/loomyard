@@ -44,7 +44,7 @@ func TestFinalizeDirtGuard(t *testing.T) {
 		{name: "Finalize over a merge record beside dirt", paths: dirtyPaths, mergeRecord: true, target: "Finalize", wantReads: 1},
 		{name: "Finalize over a read error beside dirt", paths: dirtyPaths, dirtErr: errors.New("git failed"), target: "Finalize", wantReads: 1},
 		{name: "settled review row", paths: dirtyPaths, target: "Plan-Burler-Review", wantRefusal: []string{settledRefusal}},
-		{name: "later guard error", paths: dirtyPaths, target: "Webster-Burler-Review", wantErr: errLater},
+		{name: "later guard error", paths: dirtyPaths, target: "Code-Burler-Review", wantErr: errLater},
 		{name: "a row before Finalize", paths: dirtyPaths, target: "Drift-Verify"},
 		{name: "isFinalize error", isFinalizeErr: errRecipe, paths: dirtyPaths, target: "Finalize", wantErr: errRecipe},
 	}
@@ -64,7 +64,7 @@ func TestFinalizeDirtGuard(t *testing.T) {
 				switch target {
 				case "Plan-Burler-Review":
 					return settledRefusal, nil
-				case "Webster-Burler-Review":
+				case "Code-Burler-Review":
 					return "", errLater
 				}
 				return "", nil

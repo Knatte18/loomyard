@@ -495,9 +495,6 @@ func TestWireModule_DescriptorIsVerbatim(t *testing.T) {
 	if want := "the anchor path is already the target"; wireModule.HubTargetSubject != want {
 		t.Errorf("wireModule.HubTargetSubject = %q; want %q", wireModule.HubTargetSubject, want)
 	}
-	if wireModule.Plan != nil {
-		t.Error("wireModule.Plan != nil; want nil -- burler parses no plan, and the nil is what makes ResolveStandalone skip plan resolution for it")
-	}
 
 	t.Run("RefuseTargetDirInHubMode", func(t *testing.T) {
 		flag := filepath.Join(t.TempDir(), "elsewhere")

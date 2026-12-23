@@ -17,11 +17,11 @@ import (
 )
 
 // rubricMarkerAllowlist is the complete set of top-level stencil markers a rubric may carry.
-// They are specs_dir, stencils_dir, webster_record, gate_tiers, amendment, review_base and unrun_tests.
+// They are specs_dir, stencils_dir, run_record, gate_tiers, amendment, review_base and unrun_tests.
 // internal/shedadapters.ReadRubric fills these markers as the rubric's own template at read time.
 // A marker outside this set would sit inside the value the Bouncer and Burler prompts interpolate the rubric as.
 // The fill's required-marker check cannot see such a marker, so this test must fail on it.
-var rubricMarkerAllowlist = map[string]bool{"specs_dir": true, "stencils_dir": true, "webster_record": true, "gate_tiers": true, "amendment": true, "review_base": true, "unrun_tests": true}
+var rubricMarkerAllowlist = map[string]bool{"specs_dir": true, "stencils_dir": true, "run_record": true, "gate_tiers": true, "amendment": true, "review_base": true, "unrun_tests": true}
 
 // TestLoomRubrics asserts, for each stencil-sourced rubric:
 //   - its top-level marker set is a subset of rubricMarkerAllowlist, the same allowed set for every rubric:
@@ -80,18 +80,18 @@ func TestLoomRubrics(t *testing.T) {
 				}
 			}
 
-			const record = "Webster has begun these batches: batch 1 (done)."
+			const record = "Weaver has begun these batches: batch 1 (done)."
 			const tier = "- tier1: the hub's first tier"
 			const amendment = "Review only the change since commit abc123."
 			const reviewBase = "0123abcd4567ef"
 			got, err := shedadapters.ReadRubric(dir, "", tt.name, "/abs/specs/dir", shedadapters.RubricNotes{
-				WebsterRecord: record, GateTiers: tier, Amendment: amendment, ReviewBase: reviewBase,
+				RunRecord: record, GateTiers: tier, Amendment: amendment, ReviewBase: reviewBase,
 			})
 			if err != nil {
 				t.Fatalf("shedadapters.ReadRubric(%q, %q) = _, %v; want nil error", dir, tt.name, err)
 			}
 			if carriesRecord := strings.Contains(got, record); carriesRecord != (tt.name == "loom-rubric-plan-review") {
-				t.Errorf("rendered %s carries the webster run record = %v; only the Plan-Review rubric carries the marker", tt.name, carriesRecord)
+				t.Errorf("rendered %s carries the run record = %v; only the Plan-Review rubric carries the marker", tt.name, carriesRecord)
 			}
 			if carriesTier := strings.Contains(got, tier); carriesTier != (tt.name == "loom-rubric-plan-review") {
 				t.Errorf("rendered %s carries the gate tier line = %v; only the Plan-Review rubric carries the marker", tt.name, carriesTier)

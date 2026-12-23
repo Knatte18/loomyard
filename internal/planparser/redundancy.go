@@ -1,5 +1,6 @@
 // redundancy.go implements redundant-package-target: a card whose own targets list a package self glyph beside a member, a file or a plan: handle of that same package.
-// The check reads plan text alone, so its verdict is the same before and after record-batch binds a handle, and it runs at every gate that runs ValidateFormat.
+// The check reads plan text alone, so its verdict is the same before and after a handle is bound,
+// and it runs at every gate that runs ValidateFormat.
 
 package planparser
 

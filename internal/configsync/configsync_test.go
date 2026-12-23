@@ -1461,14 +1461,30 @@ func TestReconcileHubWideAt_MovesAcrossModules(t *testing.T) {
 		},
 		{
 			crossMoveRow: crossMoveRow{
-				name:       "RemoveRetiredStubsRemovesTheStub",
+				name:  "ARemovedImplementersKeysGoAndItsVerifyGateKeepsTheHubsTiersUnderTheNewName",
+				apply: true,
+				wantDocs: map[string]map[string]any{
+					"gate":  {"gates": map[string]any{"weave": map[string]any{"tiers": []any{0, 1}, "scope": "all"}}},
+					"arras": planDoc,
+				},
+			},
+			files: map[string]string{
+				"gate":    "gates:\n  webster: {tiers: [0, 1], scope: all}\n  webster-fix: {tiers: [0, 1], scope: diff}\n",
+				"arras":   "implementer: webster\n" + tapestryPlan,
+				"webster": "master: opus\n",
+			},
+			wantFiles: map[string]string{"webster": string(retiredStub("webster", ""))},
+		},
+		{
+			crossMoveRow: crossMoveRow{
+				name:       "RemoveRetiredStubsRemovesEveryFileThatHoldsNoKey",
 				apply:      true,
 				wantDocs:   map[string]map[string]any{"arras": planDoc},
-				wantAbsent: []string{"tapestry"},
+				wantAbsent: []string{"tapestry", "webster"},
 			},
-			files:              map[string]string{"tapestry": string(retiredStub("tapestry", "arras")), "arras": header + tapestryPlan},
+			files:              map[string]string{"tapestry": string(retiredStub("tapestry", "arras")), "arras": header + tapestryPlan, "webster": header},
 			removeRetiredStubs: true,
-			wantRemoved:        []string{"tapestry"},
+			wantRemoved:        []string{"tapestry", "webster"},
 		},
 		{
 			crossMoveRow: crossMoveRow{
@@ -1590,10 +1606,10 @@ func TestReconcileAll_MovesAcrossModules(t *testing.T) {
 				name:         "TapestryFileMovesToArrasAndGoesAway",
 				apply:        true,
 				pruneUnknown: true,
-				wantMoved:    []string{"moved tapestry.implementer to arras.implementer", "moved tapestry.plan_max_bounces to arras.plan_max_bounces"},
+				wantMoved:    []string{"moved tapestry.gate_fixer to arras.gate_fixer", "moved tapestry.plan_max_bounces to arras.plan_max_bounces"},
 			},
-			worktree:       map[string]string{"tapestry": "implementer: weaver\nplan_max_bounces: 3\n"},
-			wantWorktree:   map[string]map[string]any{"arras": {"implementer": "weaver", "plan": map[string]any{"max_bounces": 3}}},
+			worktree:       map[string]string{"tapestry": "implementer: weaver\ngate_fixer: opus\nplan_max_bounces: 3\n"},
+			wantWorktree:   map[string]map[string]any{"arras": {"gate_fixer": "opus", "plan": map[string]any{"max_bounces": 3}}},
 			absentWorktree: []string{"tapestry"},
 		},
 		{
@@ -1601,10 +1617,10 @@ func TestReconcileAll_MovesAcrossModules(t *testing.T) {
 				name:         "JacquardFileMovesToArrasAndGoesAway",
 				apply:        true,
 				pruneUnknown: true,
-				wantMoved:    []string{"moved jacquard.implementer to arras.implementer", "moved jacquard.plan.max_bounces to arras.plan.max_bounces"},
+				wantMoved:    []string{"moved jacquard.gate_fixer to arras.gate_fixer", "moved jacquard.plan.max_bounces to arras.plan.max_bounces"},
 			},
-			worktree:       map[string]string{"jacquard": "implementer: weaver\nplan:\n  max_bounces: 3\n"},
-			wantWorktree:   map[string]map[string]any{"arras": {"implementer": "weaver", "plan": map[string]any{"max_bounces": 3}}},
+			worktree:       map[string]string{"jacquard": "gate_fixer: opus\nplan:\n  max_bounces: 3\n"},
+			wantWorktree:   map[string]map[string]any{"arras": {"gate_fixer": "opus", "plan": map[string]any{"max_bounces": 3}}},
 			absentWorktree: []string{"jacquard"},
 		},
 		{
@@ -1646,7 +1662,7 @@ func TestReconcileAll_MovesAcrossModules(t *testing.T) {
 				wantMoved:    []string{"moved loom.discussion.max_bounces to motif.discussion.max_bounces"},
 			},
 			standalone:     true,
-			worktree:       map[string]string{"loom": "discussion:\n  max_bounces: 1\n", "tapestry": "implementer: weaver\n"},
+			worktree:       map[string]string{"loom": "discussion:\n  max_bounces: 1\n", "tapestry": "gate_fixer: opus\n"},
 			absentWorktree: []string{"tapestry"},
 		},
 	}

@@ -191,7 +191,7 @@ func TestJournal_Fold(t *testing.T) {
 				line(record{Event: eventChased, ID: 1, To: beta, Chase: 1}),
 				line(record{Event: eventPosted, ID: 3, From: "ly:CREEL", To: "ly:BATTEN", Body: "sender notice"}),
 				line(record{Event: eventPosted, ID: 4, From: "ly:BATTEN", To: alpha, Body: "post only"}),
-				line(record{Event: eventRead, By: "ly:WEBSTER"}),
+				line(record{Event: eventRead, By: "ly:WEAVER"}),
 				line(record{Event: eventUnanswered, ID: 1, To: beta, Reason: UnansweredNoReply}),
 			}, "\n") + "\n"},
 			check: func(t *testing.T, p *pool) {
@@ -202,10 +202,10 @@ func TestJournal_Fold(t *testing.T) {
 				if p.messages[2].ChaseOf != 1 || p.chased[1] != 1 {
 					t.Errorf("chase of = %d and highest chased = %d; want 1 and 1", p.messages[2].ChaseOf, p.chased[1])
 				}
-				if want := map[string]bool{"ly:BATTEN": true, "ly:WEBSTER": true}; !reflect.DeepEqual(p.programs, want) {
+				if want := map[string]bool{"ly:BATTEN": true, "ly:WEAVER": true}; !reflect.DeepEqual(p.programs, want) {
 					t.Errorf("program mailboxes = %v; want %v, with no CREEL since a chase and a sender notice make no mailbox", p.programs, want)
 				}
-				if want := map[string]string{"ly:WEBSTER": "2026-10-01"}; !reflect.DeepEqual(p.readers, want) {
+				if want := map[string]string{"ly:WEAVER": "2026-10-01"}; !reflect.DeepEqual(p.readers, want) {
 					t.Errorf("readers = %v; want %v, since ly:BATTEN only posted", p.readers, want)
 				}
 				var chased, unanswered LogEntry
@@ -839,7 +839,7 @@ func TestJournal_Retention(t *testing.T) {
 			{Event: eventPosted, ID: 2, From: "ly:CREEL", To: beta, Body: "chase", Chase: 1, Chased: 1, ConsumedSeconds: 600},
 			{Event: eventChased, ID: 1, To: beta, Chase: 1},
 			{Event: eventPosted, ID: 3, From: "ly:CREEL", To: "ly:BATTEN", Body: "sender notice"},
-			{Event: eventRead, By: "ly:WEBSTER"},
+			{Event: eventRead, By: "ly:WEAVER"},
 		} {
 			if err := chaseWriter.append(rec); err != nil {
 				t.Fatalf("append %s: %v", rec.Event, err)
@@ -868,7 +868,7 @@ func TestJournal_Retention(t *testing.T) {
 			if notice := p.messages[3]; notice == nil || notice.Holder != "ly:BATTEN" || notice.Status != StatusUnread {
 				t.Errorf("%s: sender notice = %+v; want it carried unread with ly:BATTEN", label, notice)
 			}
-			if _, read := p.readers["ly:WEBSTER"]; !read || !p.programs["ly:WEBSTER"] {
+			if _, read := p.readers["ly:WEAVER"]; !read || !p.programs["ly:WEAVER"] {
 				t.Errorf("%s: readers = %v and programs = %v; want the program whose only read is past retention still in both", label, p.readers, p.programs)
 			}
 			if p.programs["ly:CREEL"] {

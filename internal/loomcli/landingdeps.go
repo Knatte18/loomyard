@@ -40,6 +40,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/pullrequest"
 	"github.com/Knatte18/loomyard/internal/pushledger"
+	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -47,7 +48,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 	"github.com/Knatte18/loomyard/internal/verifytree"
-	"github.com/Knatte18/loomyard/internal/websterengine"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
 // landingDeps assembles a landingshed.Deps from values already resolved by the caller (run.go).
@@ -58,7 +59,7 @@ import (
 func landingDeps(
 	l *lymcwd.Location,
 	recipe string,
-	geom websterengine.Geometry,
+	geom weaverengine.Geometry,
 	taskBranch, parentBranch string,
 	pushSkipped bool,
 	registry modelspec.Registry,
@@ -458,7 +459,7 @@ func memberLandingDeps(l *lymcwd.Location, cfg landingshed.Config, registry mode
 			return landingshed.Deps{}, err
 		}
 		lock := parentLockDeps(member, shedrun.SelfRunID, shedrun.StatusFile(member, shedrun.SelfRunID), shedrun.StatusLock(member, shedrun.SelfRunID))
-		deps := landingDeps(member, resolveSeedRecipe(seed, found), hubgeom.WebsterGeometry(member), taskBranch, parentBranch,
+		deps := landingDeps(member, resolveSeedRecipe(seed, found), hubgeom.WeaverGeometry(member), taskBranch, parentBranch,
 			fabricengine.EnvSyncOptions().SkipPush, registry, runner, cfg, "", nil, nil, nil, planVerifySource(member), lock)
 		deps.Reconcile = judgeOnlyReconciler(member, seedSlug(member.WorktreeName))
 		return deps, nil
@@ -1031,10 +1032,9 @@ func reportOfRun(report fabriclayout.OriginReport, slug string) fabriclayout.Ori
 // failingTestsOf returns the test identities of a failed verify's log as import path and test path, in first-seen order.
 // Package and opaque identities name no test and are left out.
 func failingTestsOf(log string) []verifytree.FailedTest {
-	parsed := websterengine.ParseVerifyFailures(log)
-	failures := make([]loomcore.VerifyFailure, len(parsed))
-	for i, failure := range parsed {
-		failures[i] = loomcore.VerifyFailure{IsTest: failure.Kind == websterengine.FailureKindTest, Package: failure.Package, ID: failure.ID}
+	var failures []loomcore.VerifyFailure
+	for _, failure := range runplan.ParseVerifyFailures(log) {
+		failures = append(failures, loomcore.VerifyFailure{IsTest: failure.Kind == runplan.FailureKindTest, Package: failure.Package, ID: failure.ID})
 	}
 	var tests []verifytree.FailedTest
 	for _, failed := range loomcore.FailedTests(failures) {

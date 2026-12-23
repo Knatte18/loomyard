@@ -162,15 +162,15 @@ func benchTaskWorktree(t *testing.T, recipe, profile string) string {
 func TestSandboxedRoleGuard(t *testing.T) {
 	tiergate.Require(t, 0)
 	const (
-		webster  = "ly:slug:webster"
-		recovery = "ly:slug:recovery"
+		weaver   = "ly:slug:weaver"
+		fixer    = "ly:slug:verify-fixer"
 		conflict = "ly:slug:conflict"
 	)
 	// passingNames are the strand names the guard lets run every verb.
 	passingNames := []string{"ly:slug:driver", "ly:slug:driver-2", "ly:slug:orch", "ly:orch", "ly:slug", "not a name", ""}
 
 	t.Run("every subcommand is a pinned reader or refused", func(t *testing.T) {
-		t.Setenv(agentname.StrandNameEnv, webster)
+		t.Setenv(agentname.StrandNameEnv, weaver)
 
 		for _, sub := range fabriccli.Command().Commands() {
 			if name := sub.Name(); name == "help" || name == "completion" {
@@ -183,10 +183,10 @@ func TestSandboxedRoleGuard(t *testing.T) {
 			}
 			code, out := runUnderParent(t, verb.args...)
 			if verb.reader == strings.Contains(out, refusalMarker) {
-				t.Errorf("%s under %s: guard refused = %v; want %v; output: %s", sub.Name(), webster, !verb.reader, !verb.reader, out)
+				t.Errorf("%s under %s: guard refused = %v; want %v; output: %s", sub.Name(), weaver, !verb.reader, !verb.reader, out)
 			}
 			if !verb.reader && code != 1 {
-				t.Errorf("%s under %s = %d; want exit 1", sub.Name(), webster, code)
+				t.Errorf("%s under %s = %d; want exit 1", sub.Name(), weaver, code)
 			}
 		}
 		for name := range guardVerbs {
@@ -206,7 +206,7 @@ func TestSandboxedRoleGuard(t *testing.T) {
 
 	t.Run("add clone push and sync refuse under task roles and run on otherwise", func(t *testing.T) {
 		for _, verb := range []string{"add", "clone", "push", "sync"} {
-			for _, strand := range []string{webster, recovery, conflict} {
+			for _, strand := range []string{weaver, fixer, conflict} {
 				t.Setenv(agentname.StrandNameEnv, strand)
 				code, out := runUnderParent(t, guardVerbs[verb].args...)
 				if code != 1 || !strings.Contains(out, refusalMarker) {
@@ -223,10 +223,10 @@ func TestSandboxedRoleGuard(t *testing.T) {
 	})
 
 	t.Run("a mutating form of a reader verb refuses under a task role", func(t *testing.T) {
-		t.Setenv(agentname.StrandNameEnv, webster)
+		t.Setenv(agentname.StrandNameEnv, weaver)
 		for _, args := range [][]string{{"prune", "--apply"}, {"cleanup", "--apply"}, {"shortname", "xy"}} {
 			if code, out := runUnderParent(t, args...); code != 1 || !strings.Contains(out, refusalMarker) {
-				t.Errorf("%v under %s = %d, output %s; want a guard refusal", args, webster, code, out)
+				t.Errorf("%v under %s = %d, output %s; want a guard refusal", args, weaver, code, out)
 			}
 		}
 	})
@@ -259,7 +259,7 @@ func TestSandboxedRoleGuard(t *testing.T) {
 	})
 
 	t.Run("a push's path flags pass only for the role's own pair or a pair under its own sandbox root", func(t *testing.T) {
-		t.Setenv(agentname.StrandNameEnv, webster)
+		t.Setenv(agentname.StrandNameEnv, weaver)
 		hubs := t.TempDir()
 		recordShortname(t, hubs, "ly")
 		own := fakeWorktree(t, hubs, "slug")
@@ -293,22 +293,22 @@ func TestSandboxedRoleGuard(t *testing.T) {
 			}
 			code, out := runUnderParent(t, args...)
 			if refused := strings.Contains(out, refusalMarker); refused != tt.refused {
-				t.Errorf("%s: %v under %s refused = %v; want %v; output: %s", tt.name, args, webster, refused, tt.refused, out)
+				t.Errorf("%s: %v under %s refused = %v; want %v; output: %s", tt.name, args, weaver, refused, tt.refused, out)
 			}
 			if tt.refused && code != 1 {
-				t.Errorf("%s: %v under %s = %d; want exit 1", tt.name, args, webster, code)
+				t.Errorf("%s: %v under %s = %d; want exit 1", tt.name, args, weaver, code)
 			}
 		}
 
 		for _, args := range [][]string{{"add", "slug", "--warp-path", "x"}, {"clone", "u", "--warp-path", "x"}, {"status", "--weft-path", "x"}} {
 			if code, out := runUnderParent(t, args...); code != 1 || !strings.Contains(out, refusalMarker) {
-				t.Errorf("%v under %s = %d, output %s; want a guard refusal", args, webster, code, out)
+				t.Errorf("%v under %s = %d, output %s; want a guard refusal", args, weaver, code, out)
 			}
 		}
 	})
 
 	t.Run("a task role runs mutating verbs only in a hub under its own worktree's sandbox root", func(t *testing.T) {
-		t.Setenv(agentname.StrandNameEnv, webster)
+		t.Setenv(agentname.StrandNameEnv, weaver)
 		hubs := t.TempDir()
 		recordShortname(t, hubs, "ly")
 		own := fakeWorktree(t, hubs, "slug")
@@ -394,10 +394,10 @@ func TestSandboxedRoleGuard(t *testing.T) {
 			for _, args := range mutatingForms {
 				code, out := runUnderParentIn(t, tt.cwd, args...)
 				if refused := strings.Contains(out, refusalMarker); refused != tt.refused {
-					t.Errorf("%s: %v under %s refused = %v; want %v; output: %s", tt.name, args, webster, refused, tt.refused, out)
+					t.Errorf("%s: %v under %s refused = %v; want %v; output: %s", tt.name, args, weaver, refused, tt.refused, out)
 				}
 				if tt.refused && code != 1 {
-					t.Errorf("%s: %v under %s = %d; want exit 1", tt.name, args, webster, code)
+					t.Errorf("%s: %v under %s = %d; want exit 1", tt.name, args, weaver, code)
 				}
 			}
 		}
@@ -479,7 +479,7 @@ func TestSandboxedRoleGuard(t *testing.T) {
 			{"RunOfAnotherRecipe", writer, tapestry, []string{"remove", "slug-b1"}, true},
 			{"AddOfASlugABattenRunNames", writer, research, []string{"add", "slug-b3"}, true},
 			{"RemoveOfASlugABattenRunNames", writer, research, []string{"remove", "slug-b3"}, true},
-			{"NotADarnWriter", webster, research, []string{"add", "slug-b1"}, true},
+			{"NotADarnWriter", weaver, research, []string{"add", "slug-b1"}, true},
 		}
 		for _, tt := range tests {
 			t.Setenv(agentname.StrandNameEnv, tt.strand)
@@ -505,7 +505,7 @@ func TestSandboxedRoleGuard(t *testing.T) {
 		}{
 			{"WritersBenchPair", writer, bench, false},
 			{"BenchPairInAnotherHub", writer, otherHubBench, true},
-			{"BenchSlugUnderAnotherRole", webster, bench, true},
+			{"BenchSlugUnderAnotherRole", weaver, bench, true},
 			{"WriterOnAnotherProfile", writer, lightBench, true},
 			{"BenchSlugABattenRunNames", writer, battenNamedBench, true},
 		}

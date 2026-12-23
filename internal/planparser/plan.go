@@ -89,7 +89,7 @@ type Plan struct {
 	// last one — so RewriteRefs rewrote that bullet and left the other spelling stale, producing a
 	// half-rewritten card (crucible round opus-medium-r6, R6-13).
 	// Card.Targets/Uses/Pairs stay []string/[]MovePair and unchanged in type, holding the
-	// canonicalized glyph strings, so websterengine.deriveEdges and refsIntersect never see the
+	// canonicalized glyph strings, so a reader comparing refs never sees the
 	// difference; a later batch's RewriteRefs is SurfaceRefs' only consumer.
 	// A glyph-shaped ref copied verbatim from a quarry answer, or any ref under Language "none",
 	// never appears here at all.

@@ -25,7 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/locationkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/verifytree"
-	"github.com/Knatte18/loomyard/internal/websterengine"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
 // pathClass is the placement rule a constructor's result must satisfy.
@@ -56,7 +56,6 @@ type pathRule struct {
 // They are tautological with respect to anchoring,
 // so they cannot catch a production call site that passes the wrong root.
 // That proof lives in the subpath-anchored plan rows of `TestSeatTables` in internal/loomengine/plan_test.go.
-// That proof also lives in the subpath step of `TestWiringFlow` in internal/webstercli/wiringflow_test.go.
 // pattern.File has no row: the overview sits at the worktree root, not in `_lym` content.
 // The worktree-root rows of `TestSeatTables` in internal/loomengine/plan_test.go prove its call site's root.
 var pathRules = []pathRule{
@@ -72,18 +71,18 @@ var pathRules = []pathRule{
 	{name: "loomengine.LoomReworkDir", class: classDurable, path: loomengine.LoomReworkDir},
 	{name: "shedrun.StatusFile", class: classDurable, path: func(l *lymcwd.Location) string { return shedrun.StatusFile(l, shedrun.SelfRunID) }},
 	{name: "shedrun.DriveReportsDir", class: classDurable, path: func(l *lymcwd.Location) string { return shedrun.DriveReportsDir(l, shedrun.SelfRunID) }},
-	{name: "websterengine.Dir", class: classDurable, path: func(l *lymcwd.Location) string { return websterengine.Dir(l.AnchorPath()) }},
-	{name: "websterengine.ReportsDir", class: classDurable, path: func(l *lymcwd.Location) string { return websterengine.ReportsDir(l.AnchorPath()) }},
-	{name: "websterengine.ReportsDir/blk", class: classDurable, path: func(l *lymcwd.Location) string {
-		return filepath.Join(websterengine.ReportsDir(l.AnchorPath()), "blk")
+	{name: "weaverengine.Dir", class: classDurable, path: func(l *lymcwd.Location) string { return weaverengine.Dir(l.AnchorPath()) }},
+	{name: "weaverengine.ReportsDir", class: classDurable, path: func(l *lymcwd.Location) string { return weaverengine.ReportsDir(l.AnchorPath()) }},
+	{name: "weaverengine.ReportsDir/blk", class: classDurable, path: func(l *lymcwd.Location) string {
+		return filepath.Join(weaverengine.ReportsDir(l.AnchorPath()), "blk")
 	}},
 	// battencli.StatusFile is durable, fabric-synced state living at shedrun's _lym-rooted run directory.
 	{name: "battencli.StatusFile", class: classDurable, path: func(l *lymcwd.Location) string { return battencli.StatusFile(l, "slug") }},
 
-	{name: "websterengine.ScratchDir", class: classTransient, mirrors: "websterengine.Dir", path: func(l *lymcwd.Location) string { return websterengine.ScratchDir(l.AnchorPath()) }},
+	{name: "weaverengine.ScratchDir", class: classTransient, mirrors: "weaverengine.Dir", path: func(l *lymcwd.Location) string { return weaverengine.ScratchDir(l.AnchorPath()) }},
 	{name: "planparser.PlanScratchDir", class: classTransient, mirrors: "planparser.PlanDir", path: func(l *lymcwd.Location) string { return planparser.PlanScratchDir(l.AnchorPath()) }},
 	{name: "planparser.RenumberJournalPath", class: classTransient, path: func(l *lymcwd.Location) string { return planparser.RenumberJournalPath(l.AnchorPath()) }},
-	{name: "websterengine.PromptsDir", class: classTransient, path: func(l *lymcwd.Location) string { return websterengine.PromptsDir(l.AnchorPath()) }},
+	{name: "weaverengine.PromptsDir", class: classTransient, path: func(l *lymcwd.Location) string { return weaverengine.PromptsDir(l.AnchorPath()) }},
 	{name: "gateslot.WaitDir", class: classTransient, path: func(l *lymcwd.Location) string { return gateslot.WaitDir(l.AnchorPath()) }},
 	{name: "verifytree.Dir", class: classTransient, path: func(l *lymcwd.Location) string { return verifytree.Dir(l.AnchorPath()) }},
 	{name: "shedrun.StatusLock", class: classTransient, path: func(l *lymcwd.Location) string { return shedrun.StatusLock(l, shedrun.SelfRunID) }},

@@ -38,7 +38,7 @@ func seededOwnerStore(t *testing.T, primeOwner string) *Store {
 		{"slug": "alpha", "title": "Alpha", "kind": "task", "labels": []string{"bug"}},
 		{"slug": "beta", "title": "Beta", "kind": "task", "labels": []string{"bug"}},
 		{"slug": "away", "title": "Away", "kind": "task", "labels": []string{"bug"}},
-		{"slug": "held", "title": "Held", "kind": "task", "labels": []string{"bug"}, "status": RunStatus("running", "Webster")},
+		{"slug": "held", "title": "Held", "kind": "task", "labels": []string{"bug"}, "status": RunStatus("running", "Weave")},
 		{"slug": "grouping", "title": "Grouping", "kind": "project", "labels": []string{"bug"}},
 		{"slug": "beamer", "title": "Beamer", "kind": "project", "labels": []string{"bug"}},
 		{"slug": "boxed", "title": "Boxed", "kind": "project", "labels": []string{"bug"}},

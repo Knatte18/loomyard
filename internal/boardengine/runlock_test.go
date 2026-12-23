@@ -29,7 +29,7 @@ func TestRunLock(t *testing.T) {
 	// lockedBase is the held entry; rows override fields of it.
 	lockedBase := map[string]any{
 		"slug": "locked", "title": "Held", "kind": "task", "labels": []string{"bug"},
-		"brief": "brief", "body": "body", "status": "running · Webster",
+		"brief": "brief", "body": "body", "status": "running · Weave",
 	}
 	other := map[string]any{"slug": "other", "title": "Other", "kind": "task", "labels": []string{"bug"}}
 	done := map[string]any{"slug": "fin", "title": "Fin", "kind": "task", "labels": []string{"bug"}, "status": "done"}
@@ -306,7 +306,7 @@ func TestRunLock(t *testing.T) {
 				t.Fatalf("seed %v: %v", seed["slug"], err)
 			}
 		}
-		if err := b.SetRunStatus("locked", boardengine.RunStatus("running", "Webster")); err != nil {
+		if err := b.SetRunStatus("locked", boardengine.RunStatus("running", "Weave")); err != nil {
 			t.Fatalf("SetRunStatus: %v", err)
 		}
 
@@ -325,7 +325,7 @@ func TestRunLock(t *testing.T) {
 
 	t.Run("run status form", func(t *testing.T) {
 		t.Parallel()
-		if got := boardengine.RunStatus("running", "Webster"); got != "running · Webster" {
+		if got := boardengine.RunStatus("running", "Weave"); got != "running · Weave" {
 			t.Errorf("RunStatus = %q", got)
 		}
 		cases := []struct {
@@ -337,7 +337,7 @@ func TestRunLock(t *testing.T) {
 			{strPtr("done"), false},
 			{strPtr("abandoned"), false},
 			{strPtr("active"), false},
-			{strPtr("running · Webster"), true},
+			{strPtr("running · Weave"), true},
 			{strPtr("blocked · X"), true},
 			{strPtr("paused · X"), true},
 			{strPtr("failed · X"), true},
@@ -404,7 +404,7 @@ func TestRunHolds(t *testing.T) {
 		in   boardengine.Task
 		want bool
 	}{
-		{"TaskRunning", task(boardengine.KindTask, false, strPtr("running · Webster")), true},
+		{"TaskRunning", task(boardengine.KindTask, false, strPtr("running · Weave")), true},
 		{"TaskAtAHoldFreeProducerName", task(boardengine.KindTask, false, strPtr("running · Beam-Await")), true},
 		{"GroupingProjectRunning", task(boardengine.KindProject, false, strPtr("running · Beam-Await")), true},
 		{"BeamAtWorktreeCreate", task(boardengine.KindProject, true, strPtr("running · Worktree-Create")), false},

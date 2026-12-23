@@ -113,7 +113,7 @@ var gateFixerBodies = map[string]gateFixerBody{
 	darnGateEntry:       {"gatefix-body-darn", segmentcolor.Darn, darnFixerValues},
 	planGateEntry:       {"gatefix-body-plan", segmentcolor.Plan, planFixerValues},
 	discussionGateEntry: {"gatefix-body-discussion", segmentcolor.Discussion, discussionFixerValues},
-	guardsGateEntry:     {"gatefix-body-guards", segmentcolor.Webster, guardsFixerValues},
+	guardsGateEntry:     {"gatefix-body-guards", segmentcolor.Weaver, guardsFixerValues},
 }
 
 func darnFixerValues(in gateFixerInputs, _ shedrecipe.GateFixerRequest) (map[string]string, error) {

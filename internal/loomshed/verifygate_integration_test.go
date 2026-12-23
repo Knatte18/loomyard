@@ -55,9 +55,8 @@ tiers:
 gates:
   card: {tiers: [0], scope: card}
   batch: {tiers: [0, 1], scope: card}
-  webster: {tiers: [0], scope: all}
+  weave: {tiers: [0], scope: all}
   finalize: {tiers: [0, 1], scope: all}
-  webster-fix: {tiers: [0, 1], scope: diff}
   darn-write: {tiers: [0, 1], scope: diff}
   code-burler-fix: {tiers: [0, 1], scope: diff}
 `
@@ -119,7 +118,7 @@ func TestVerifyGate_Flow(t *testing.T) {
 	}
 	runGate := func(t *testing.T) (passed bool, findings string) {
 		t.Helper()
-		got, err := NewVerifyGate(worktree, worktree, verifyDir, "Webster-Burler gate", func() (string, error) { return told, nil }, nil, nil, nil, goComments, VerifyBudget{}, nil, true)()
+		got, err := NewVerifyGate(worktree, worktree, verifyDir, "Code-Burler gate", func() (string, error) { return told, nil }, nil, nil, nil, goComments, VerifyBudget{}, nil, true)()
 		if err != nil {
 			t.Fatalf("gate() error = %v; want nil", err)
 		}
@@ -174,7 +173,7 @@ func TestVerifyGate_Flow(t *testing.T) {
 	if !t.Run("passes without running on a verified tree", func(t *testing.T) {
 		setVerifyCommand(t, "true")
 		paths := verifytree.NewPaths(worktree, verifyDir)
-		if res, err := verifytree.Verify(context.Background(), paths, verifytree.Site{Label: "Webster-Burler gate"}, "true"); err != nil || res.Status != verifytree.StatusPassed {
+		if res, err := verifytree.Verify(context.Background(), paths, verifytree.Site{Label: "Code-Burler gate"}, "true"); err != nil || res.Status != verifytree.StatusPassed {
 			t.Fatalf("seed Verify = %+v, %v; want a pass", res, err)
 		}
 		logsBefore := verifyLogs(t, verifyDir)

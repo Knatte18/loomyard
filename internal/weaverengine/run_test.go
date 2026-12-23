@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/runplan"
+	"github.com/Knatte18/loomyard/internal/secretpath"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
@@ -27,7 +28,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // mustRun runs the fixture's deps and fails the test on an error.
@@ -109,7 +109,7 @@ func TestRun(t *testing.T) {
 			{Number: 1, Slug: "one", Groups: []plankit.Group{{Label: "Rename", Targets: []string{"`sub#Foo` -> `plan:sub#Bar`"}}}},
 		}})
 		var ranFrom string
-		fx.deps.Rename = websterengine.RenameTooling{
+		fx.deps.Rename = weaverengine.RenameTooling{
 			Tools:  []string{"rename Python symbols with rope"},
 			Checks: []string{"import rope"},
 			Run: func(_, dir string) (int, string, error) {
@@ -479,6 +479,67 @@ func TestRun(t *testing.T) {
 		})
 	}
 
+	secrets := []struct {
+		name string
+		// patterns are the hub's own patterns.
+		patterns []string
+		// added are the paths the batch's commits add.
+		added []string
+		// dirty are the uncommitted paths the attempt leaves beside its commits.
+		dirty []string
+		// stopErr fails the stop of the attempt's strand.
+		stopErr error
+		// wantHit is the refused path with its pattern, empty when the batch is recorded.
+		wantHit string
+	}{
+		{name: "ShippedPattern", added: []string{"config/.env", "internal/x/one.go"}, wantHit: "config/.env (pattern .env)"},
+		{name: "HubPattern", patterns: []string{"*.key"}, added: []string{"tls/server.key"}, wantHit: "tls/server.key (pattern *.key)"},
+		{name: "NoSecretFile", patterns: []string{"*.key"}, added: []string{".env.example"}},
+		{name: "UncommittedLeftover", added: []string{".env"}, dirty: []string{"notes.txt"}, wantHit: ".env (pattern .env)"},
+		{name: "FailedStop", added: []string{".env"}, stopErr: errors.New("reed is gone"), wantHit: ".env (pattern .env)"},
+	}
+	for _, tt := range secrets {
+		t.Run("SecretFileInTheBatchsCommitsStopsTheRowUntilItIsGone_"+tt.name, func(t *testing.T) {
+			t.Parallel()
+			fx := newRunFixture(t, 1, "one")
+			fx.deps.SecretPaths = func() (secretpath.Matcher, error) { return secretpath.New(tt.patterns) }
+			fx.git.added = tt.added
+			fx.runner.stopErr = tt.stopErr
+			fx.runner.scripts = []attemptScript{{commit: true, dirty: tt.dirty}}
+
+			result := mustRun(t, fx)
+
+			if tt.wantHit == "" {
+				requireDone(t, result, 1)
+				return
+			}
+			requireStuck(t, result, "batch 01-one", tt.wantHit, "the run's parent takes every commit that holds it out", "re-step the row")
+			fx.runner.stopErr = nil
+			requireStuck(t, mustRun(t, fx), tt.wantHit)
+			if got := len(fx.runner.specs); got != 1 {
+				t.Errorf("strands started = %d; want the first attempt alone, the re-step included", got)
+			}
+			if st := fx.loadState(); st.Batches[1].Terminal || st.Attempts[0].Outcome != "secret_file" {
+				t.Errorf("batch 1 terminal = %v, attempt 1 = %q; want the batch unrecorded and the attempt ended secret_file", st.Batches[1].Terminal, st.Attempts[0].Outcome)
+			}
+
+			fx.git.added, fx.git.dirty = nil, nil
+			requireDone(t, mustRun(t, fx), 1)
+		})
+	}
+
+	t.Run("UnreadableSecretPatternsStopTheRowBeforeAnyStrand", func(t *testing.T) {
+		t.Parallel()
+		fx := newRunFixture(t, 1, "one")
+		fx.deps.SecretPaths = func() (secretpath.Matcher, error) { return secretpath.New([]string{"[unclosed"}) }
+
+		requireStuck(t, mustRun(t, fx), "[unclosed", "re-step the row")
+
+		if got := len(fx.runner.specs); got != 0 {
+			t.Errorf("strands started = %d; want none", got)
+		}
+	})
+
 	t.Run("AbbreviatedHeadAndCleanParentMergeAreRecordedDone", func(t *testing.T) {
 		t.Parallel()
 		fx := newRunFixture(t, 1, "one", "two")
@@ -501,9 +562,6 @@ func TestRun(t *testing.T) {
 
 		geom := fx.deps.Geom
 		requireStuck(t, result, "batch 01-one", filepath.Join(geom.RunDir, "state.json"), "01-one-a3.yaml", weaverengine.JournalPath(geom.RunDir), "re-step the row")
-		if strings.Contains(result.StuckReason, "lym webster") {
-			t.Errorf("stuck reason names a webster verb: %s", result.StuckReason)
-		}
 		if result.VerifySpans != nil {
 			t.Errorf("verify spans = %v; want none for a call that stopped before the verify", result.VerifySpans)
 		}
@@ -776,12 +834,9 @@ func TestRun(t *testing.T) {
 		result := mustRun(t, fx)
 
 		requireStuck(t, result, "pkg#Missing does not resolve", "plan review", "re-step the row")
-		if strings.Contains(result.StuckReason, "lym webster") {
-			t.Errorf("stuck reason names a webster verb: %s", result.StuckReason)
-		}
-		record, err := runplan.ReadConflictRecord(runplan.ConflictDir(fx.deps.Geom.AnchorRoot))
-		if err != nil || len(record.Findings) == 0 {
-			t.Errorf("conflict record = %+v, %v; want the findings written", record, err)
+		route, err := runplan.ClaimConflictRoute(runplan.ConflictDir(fx.deps.Geom.AnchorRoot))
+		if err != nil || !route.Found || len(route.Findings) == 0 {
+			t.Errorf("conflict route = %+v, %v; want the findings written", route, err)
 		}
 		if len(fx.runner.specs) != 0 {
 			t.Errorf("strands started = %d; want none", len(fx.runner.specs))

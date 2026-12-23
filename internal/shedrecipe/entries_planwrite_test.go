@@ -105,7 +105,7 @@ func TestPlanWriteEntry_CallAppendsPriorPlanBlock(t *testing.T) {
 		withPlanTable(&env, filepath.Join(planDir, "00-overview.md"))
 		env.CommitPlan = func() error { return nil }
 		archived = new([]string)
-		env.Rework.ArchiveWebster = func(dest string) error {
+		env.Rework.ArchiveRunRecord = func(dest string) error {
 			*archived = append(*archived, dest)
 			return nil
 		}
@@ -129,8 +129,8 @@ func TestPlanWriteEntry_CallAppendsPriorPlanBlock(t *testing.T) {
 		if len(fake.GotTables) != 1 {
 			t.Fatalf("seat runner saw %d tables; want 1", len(fake.GotTables))
 		}
-		if len(*archived) != 1 || filepath.Base((*archived)[0]) != "webster" || filepath.Dir(filepath.Dir((*archived)[0])) != planDir {
-			t.Errorf("ArchiveWebster calls = %v; want one call into an archive directory's webster subdirectory under %s", *archived, planDir)
+		if len(*archived) != 1 || filepath.Base((*archived)[0]) != "weaver" || filepath.Dir(filepath.Dir((*archived)[0])) != planDir {
+			t.Errorf("ArchiveRunRecord calls = %v; want one call into an archive directory's weaver subdirectory under %s", *archived, planDir)
 		}
 		amendment := fake.GotTables[0].Amendment
 		if !strings.HasPrefix(amendment, "\n") {
@@ -165,7 +165,7 @@ func TestPlanWriteEntry_CallAppendsPriorPlanBlock(t *testing.T) {
 			t.Errorf("plan overview = %q, %v; want the stale file left in place", got, err)
 		}
 		if len(*archived) != 0 {
-			t.Errorf("ArchiveWebster calls = %v; want none for a resume", *archived)
+			t.Errorf("ArchiveRunRecord calls = %v; want none for a resume", *archived)
 		}
 		if len(fake.GotTables) != 0 {
 			t.Errorf("seat runner ran %d tables; want none for a resume", len(fake.GotTables))

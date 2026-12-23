@@ -83,9 +83,6 @@ type Profile struct {
 	// Round is what the review is judged against when an earlier round is complete, and what the prior-findings block lists.
 	// Nil is a full round: the prior-rounds text and the round checks of a round with no earlier findings.
 	Round *RoundContext
-	// HaltReason is the stuck reason of the plan executor call that sent the run back to review, empty when none.
-	// A non-empty value makes the review prompt carry it as a finding the reviewer must raise.
-	HaltReason string
 }
 
 // rolePrefix returns base led by the profile's RolePrefix, or base alone when there is none.
@@ -136,7 +133,7 @@ type RunOpts struct {
 	// An empty NoteID composes no note path for this round, as an empty friction directory does.
 	NoteID string
 	// Gate is the per-invocation list of mechanical validators this round's shuttle run is gated by.
-	// An empty list is ungated; the Webster segment's round always passes an empty list.
+	// An empty list is ungated.
 	// A func value would need exclusions from the validated, path-resolved data that the round renders into prompts.
 	// The gate therefore lives here, per invocation.
 	Gate shuttleengine.GateSpec

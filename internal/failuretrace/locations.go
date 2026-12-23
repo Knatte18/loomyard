@@ -9,7 +9,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/websterengine"
+	"github.com/Knatte18/loomyard/internal/runplan"
 )
 
 // maxPlacedLocations caps the placed locations one trace answers.
@@ -35,7 +35,7 @@ type Placement struct {
 // untraced holds the bare and `./`-relative locations of an opaque identity, as written.
 // No package directory places them.
 // A location that places nowhere, such as a standard-library or dependency frame, is dropped.
-func Locations(failures []websterengine.VerifyFailure, p Placement) (placed, untraced []string) {
+func Locations(failures []runplan.VerifyFailure, p Placement) (placed, untraced []string) {
 	seenPlaced := map[string]bool{}
 	seenUntraced := map[string]bool{}
 	for _, failure := range failures {

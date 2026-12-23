@@ -38,7 +38,7 @@ func TestReadRubric(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const markers = "specs={{.specs_dir}}\nstencils={{.stencils_dir}}\nunrun={{.unrun_tests}}\ntiers={{.gate_tiers}}\n" +
-		"amendment={{.amendment}}\nbase={{.review_base}}\nrecord={{.webster_record}}\n"
+		"amendment={{.amendment}}\nbase={{.review_base}}\nrecord={{.run_record}}\n"
 	tests := []struct {
 		name   string
 		rubric string
@@ -55,7 +55,7 @@ func TestReadRubric(t *testing.T) {
 			rubric:   "bouncer-rubric-test",
 			body:     markers,
 			specsDir: "/abs/specs",
-			notes:    RubricNotes{UnrunTests: "TestLate", GateTiers: "- tier1: {{.x}}", Amendment: "Only the change.", ReviewBase: "0123abcd", WebsterRecord: "Begun."},
+			notes:    RubricNotes{UnrunTests: "TestLate", GateTiers: "- tier1: {{.x}}", Amendment: "Only the change.", ReviewBase: "0123abcd", RunRecord: "Begun."},
 			want:     "specs=/abs/specs\nstencils={dir}\nunrun=TestLate\ntiers=- tier1: {{.x}}\namendment=Only the change.\nbase=0123abcd\nrecord=Begun.\n",
 		},
 		{

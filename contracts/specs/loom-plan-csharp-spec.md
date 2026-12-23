@@ -47,7 +47,7 @@ A re-sign arrow's head is C# source, and:
 - mints no id of an overload that exists or that another card declares (`resign-overload-collision`).
 
 A later card names the re-signed member by its old glyph until the batch that re-signs it is recorded;
-webster then rewrites the old glyph to the new one plan-wide.
+Weaver then rewrites the old glyph to the new one plan-wide.
 A later card naming the member by its old glyph therefore runs in a later batch.
 
 ## Checks
@@ -70,10 +70,10 @@ A later card naming the member by its old glyph therefore runs in a later batch.
   The finding is attributed to the later card, naming the earlier.
   It is lifted when a card between them deletes, renames or re-signs the colliding member away.
   Way forward: change the head to a free signature, or remove or re-sign the other declaration on an earlier card.
-- `resign-not-done` — at webster's record-batch and recover-batch only:
+- `resign-not-done` — only when Weaver records a batch:
   a recorded arrow whose minted id does not resolve in the tree, so the card's edit does not match its arrow.
   Way forward: make the edit match the head.
-  Or correct the head to the signature the card wrote and run `lym webster rebaseline --card <N>`.
+  Or correct the head to the signature the card wrote; Weaver takes the edited card when the row runs again.
 
 A `csharp` plan skips the checks that read Go source or the Go toolchain:
 `verify-nested-module`, `verify-module-wide`, `verify-package-missing`;

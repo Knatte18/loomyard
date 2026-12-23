@@ -455,7 +455,7 @@ func CanonicalizeHandles(plan *planparser.Plan, worktreeRoot string, results []q
 		// An already-canonical handle produces an identity pair here — every validation pass after
 		// the first, since canonicalization is idempotent. Substituting it anyway rewrote every
 		// declaring card file with identical bytes and reported rewrote=true, forcing resolvePass
-		// into a pointless full re-parse on every begin-batch for the plan's whole life.
+		// into a pointless full re-parse every time a batch begins, for the plan's whole life.
 		if owners[0] == canonical {
 			continue
 		}
@@ -524,8 +524,9 @@ func nameDeclarations(decls []quarry.Declaration) ([]quarry.NameResult, error) {
 	return results, nil
 }
 
-// BindHandles turns a handle into the real glyph the card actually created or renamed to, from the
-// record-batch delta rather than from anyone's spelling: for each completed card's own handles (its
+// BindHandles turns a handle into the real glyph the card actually created or renamed to.
+// It reads that glyph from the delta of the recorded batch rather than from anyone's spelling:
+// for each completed card's own handles (its
 // Create declarations, per planparser.OwnedHandles, and any Rename pair whose New side is still
 // handle-shaped), the canonical handle's expected glyph — the substring after
 // planparser.HandlePrefix, already canonicalized by CanonicalizeHandles before this call ever runs
@@ -615,7 +616,7 @@ func BindHandles(plan *planparser.Plan, planDir string, delta quarry.GitDeltaAns
 			findings = append(findings, Finding{
 				Check:    "bind-count-mismatch",
 				Card:     c.ID(),
-				Detail:   fmt.Sprintf("card %d owns %d handle(s) but the record-batch delta matched only %d", c.Number, len(handles), matched),
+				Detail:   fmt.Sprintf("card %d owns %d handle(s) but the batch's delta matched only %d", c.Number, len(handles), matched),
 				Severity: SeverityBlocking,
 			})
 			for _, h := range handles {

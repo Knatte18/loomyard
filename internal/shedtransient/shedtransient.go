@@ -12,7 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // spawnRefusalWindow is how long after this process saw a spawn refused for EAGAIN an agent's death still counts as the host's resource shortage.
@@ -22,8 +21,6 @@ const spawnRefusalWindow = 2 * time.Minute
 // A start that ended on its provider's setup screen is matched first and is no transient:
 // only the operator clears that screen.
 // An error that reaches Class already marked is the marker's to keep clear of a setup-screen start.
-// A fixer whose spawn failed is matched next.
-// The seam such a fixer starts through marks the same error as a never-ready start.
 // For every other error a mark already on err wins, so a class set closer to the failure is never overridden.
 // Otherwise err is matched in this order:
 //   - a never-ready agent start, a lost strand, a refused board claim push, a board push a held lock deferred,
@@ -37,9 +34,6 @@ func Class(err error) shedengine.TransientClass {
 	}
 	if errors.Is(err, shuttleengine.ErrSetupScreen) {
 		return ""
-	}
-	if errors.Is(err, websterengine.ErrFixerFork) {
-		return shedengine.TransientFixerFork
 	}
 	if class := shedengine.TransientOf(err); class != "" {
 		return class

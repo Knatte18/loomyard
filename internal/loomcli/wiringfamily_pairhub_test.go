@@ -42,7 +42,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/websterengine"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
 // wiringPairHub returns a copy of the pair hub and the location of its template pair.
@@ -72,7 +72,7 @@ func wiringRunCLI(t *testing.T, cwd string, args ...string) (int, string) {
 // The hardener, tree-scope, plan-review and risk-budget steps come next.
 // The detached pair comes last, since it leaves the template pair's checkout detached.
 // Three steps take a hub of their own.
-// The webster parent branch step does, since it reads a fake hub of its own with no origin record.
+// The weaver parent branch step does, since it reads a fake hub of its own with no origin record.
 // The budget that follows the change does, since it commits and repoints the pair's parent.
 // The owner verdict does, since it pushes the board and repoints the origins.
 // No step is parallel: the steps share the repository and run in order.
@@ -151,7 +151,7 @@ func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 	})
 
 	t.Run("DriftVerdictRendersTheScopeRecord", func(t *testing.T) {
-		deps := landingDeps(location, shedrun.RecipeTapestry, websterengine.Geometry{}, "task", "main",
+		deps := landingDeps(location, shedrun.RecipeTapestry, weaverengine.Geometry{}, "task", "main",
 			true, modelspec.Registry{}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, nil, planVerifySource(location), parentLockDeps(location, shedrun.SelfRunID, "", ""))
 
 		if got, err := deps.DriftVerdict(); err != nil || got != "" {
@@ -262,7 +262,7 @@ func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 		}
 	})
 
-	t.Run("WebsterParentBranchReadsThePairsOriginRecord", wiringWebsterParentBranch)
+	t.Run("WeaverParentBranchReadsThePairsOriginRecord", wiringWeaverParentBranch)
 	t.Run("RiskBudgetFollowsTheTaskChange", wiringRiskBudgetFollowsTheChange)
 	t.Run("RunOwnerVerdictReadsTheOwnersRecorded", wiringRunOwnerVerdict)
 }
@@ -288,11 +288,11 @@ func wiringGateFixerNeedsAPair(t *testing.T, hub *hubforge.Hub, location *lymcwd
 	}
 }
 
-// wiringWebsterParentBranch pins that the wired RunDeps.ParentBranch refuses without an origin record.
+// wiringWeaverParentBranch pins that the wired RunDeps.ParentBranch refuses without an origin record.
 // Once the pair has one, it returns the parent branch the record names.
 // It runs over a temp-dir location whose records sibling is a repository of its own.
 // The origin read seeds that repository's exclude file.
-func wiringWebsterParentBranch(t *testing.T) {
+func wiringWeaverParentBranch(t *testing.T) {
 	loc := hubLocation(t, "pair", ".")
 
 	c := &loomCLI{runID: shedrun.SelfRunID}

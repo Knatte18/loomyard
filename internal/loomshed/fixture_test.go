@@ -15,11 +15,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/planparser"
-	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // newScratchRepo returns a temp directory holding a git repository on main, with a test identity and one commit of a.txt.
@@ -81,49 +79,6 @@ func writeBatcherConfig(t *testing.T, anchorPath, content string) {
 	}
 }
 
-// plantWebsterBegun writes a Webster state file holding one begun batch under anchorPath.
-func plantWebsterBegun(t *testing.T, anchorPath string) {
-	t.Helper()
-	st := &websterengine.State{State: runplan.State{Batches: map[int]*runplan.BatchState{1: {Slug: "first"}}}}
-	if err := websterengine.SaveState(websterengine.Dir(anchorPath), websterengine.ScratchDir(anchorPath), st); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// plantWeaverBegun writes a Weaver state file holding one begun batch under anchorPath.
-func plantWeaverBegun(t *testing.T, anchorPath string) {
-	t.Helper()
-	st := &weaverengine.State{State: runplan.State{Batches: map[int]*runplan.BatchState{1: {Slug: "first"}}}}
-	if err := weaverengine.SaveState(weaverengine.Dir(anchorPath), weaverengine.ScratchDir(anchorPath), st); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// archiveWebsterRecord archives Webster's record in place, as `lym webster reset --to start` leaves it.
-func archiveWebsterRecord(t *testing.T, anchorPath string) {
-	t.Helper()
-	geom := websterengine.Geometry{
-		WebsterDir:   websterengine.Dir(anchorPath),
-		ReportsDir:   websterengine.ReportsDir(anchorPath),
-		PromptsDir:   websterengine.PromptsDir(anchorPath),
-		ScratchDir:   websterengine.ScratchDir(anchorPath),
-		AnchorRoot:   anchorPath,
-		WorktreeRoot: anchorPath,
-	}
-	if _, err := websterengine.ArchiveRunAfterReset(nil, geom, nil); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// archiveWeaverRecord moves Weaver's record out of its run directory, as `lym weaver reset` leaves it.
-func archiveWeaverRecord(t *testing.T, anchorPath string) {
-	t.Helper()
-	geom := weaverengine.Geometry{RunDir: weaverengine.Dir(anchorPath), ScratchDir: weaverengine.ScratchDir(anchorPath)}
-	if err := weaverengine.ArchiveRunRecord(geom, t.TempDir()); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // plantCorruptState writes unparsable bytes as the state file in runDir.
 func plantCorruptState(t *testing.T, runDir string) {
 	t.Helper()
@@ -135,28 +90,18 @@ func plantCorruptState(t *testing.T, runDir string) {
 	}
 }
 
-// fakeWebsterRun is a shedadapters.WebsterRunner fake recording the RunDeps it was called with.
-// It returns outcome, or "done" when outcome is empty.
-type fakeWebsterRun struct {
-	receivedDeps []websterengine.RunDeps
-	outcome      string
-}
-
-func (f *fakeWebsterRun) run(deps websterengine.RunDeps, _ websterengine.RunOptions) (websterengine.RunResult, error) {
-	f.receivedDeps = append(f.receivedDeps, deps)
-	if f.outcome != "" {
-		return websterengine.RunResult{Outcome: f.outcome}, nil
-	}
-	return websterengine.RunResult{Outcome: "done"}, nil
-}
-
 // fakeWeaverRun is a shedadapters.WeaverRunner fake recording the RunDeps it was called with.
+// It reports the run done, or stuck with stuckReason when that is set.
 type fakeWeaverRun struct {
 	receivedDeps []weaverengine.RunDeps
+	stuckReason  string
 }
 
 func (f *fakeWeaverRun) run(deps weaverengine.RunDeps) (weaverengine.RunResult, error) {
 	f.receivedDeps = append(f.receivedDeps, deps)
+	if f.stuckReason != "" {
+		return weaverengine.RunResult{Outcome: "stuck", StuckReason: f.stuckReason}, nil
+	}
 	return weaverengine.RunResult{Outcome: "done"}, nil
 }
 

@@ -104,7 +104,7 @@ func TestApproveSeam_FailsToBuild(t *testing.T) {
 		nilClosure  bool
 	}{
 		{"nil Env.ApprovePlan", "plan", true},
-		{"unrecognized value", "webster", false},
+		{"unrecognized value", "weaver", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

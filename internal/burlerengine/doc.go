@@ -369,9 +369,6 @@
 // The entry names the file by one of its spellings, as a whole token.
 // The spellings are the file's stem, the stem without its number's leading zeros, and the stem without its number.
 // A spelling counts when it has 4 characters or more.
-// Profile.HaltReason adds a halt-reason block to the review prompt.
-// RoundContext.HaltReason lets the finding it asks for sit outside the changed files.
-// That finding is tagged `origin: webster` (WebsterOrigin), and it must still be BLOCKING in an incremental round.
 // RoundContext.HardenerRound, set for a hardener round, holds none of its findings to the BLOCKING or changed-file rules:
 // the round drives behaviour, and a fault it drives sits where it lives, whatever the fixes changed.
 package burlerengine

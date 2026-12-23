@@ -72,9 +72,6 @@ type RoundContext struct {
 	// AmendingTexts holds the full text, heading included, of every decision record entry pending as a plan amendment.
 	// A plan card file such an entry names is exempt from the changed-file rule.
 	AmendingTexts []string
-	// HaltReason is the stuck reason of the plan executor call that sent the run back to review, empty when none.
-	// A new BLOCKING `origin: webster` finding is exempt from the changed-file rule while it is set.
-	HaltReason string
 	// HardenerRound marks a hardener round, which drives behaviour that the round's changed hunks do not bound.
 	// None of its findings, new or carried, is held to the BLOCKING or changed-file rules of an incremental round.
 	HardenerRound bool
@@ -116,7 +113,6 @@ func roundRefusal(problem, rewrite string) error {
 // A new `origin: parent` finding is exempt from the BLOCKING and changed-file rules.
 // It is exempt only when its parent_ids are all ids of the round's parent report.
 // A carried or new finding located in a file that an entry of ctx.AmendingTexts names passes the changed-file rule.
-// A new BLOCKING finding with `origin: webster` passes it too when ctx.HaltReason is set.
 // With ctx.HardenerRound set, a new finding passes at any severity and in any file,
 // and a carried one may move to any file.
 func CheckReviewRound(content []byte, ctx *RoundContext) error {
@@ -307,7 +303,6 @@ func (c *roundCheck) newFindings(findings []Finding) error {
 	if !c.ctx.Incremental {
 		return nil
 	}
-	websterOutside := 0
 	for _, f := range findings {
 		if f.Carries != "" {
 			continue
@@ -328,16 +323,7 @@ func (c *roundCheck) newFindings(findings []Finding) error {
 				fmt.Sprintf("without %q, or with it at BLOCKING on a changed hunk", f.ID))
 		}
 		path := locationPath(f.Location, c.ctx.WorktreeRoot)
-		outsideChanges := c.ctx.HasChanges && !slices.Contains(c.ctx.Changed, path) && !c.namedByAmendment(path)
-		if outsideChanges && f.Origin == WebsterOrigin && c.ctx.HaltReason != "" {
-			// The halt reason is one finding, so only one finding outside the changed files takes its exemption.
-			if websterOutside++; websterOutside == 1 {
-				continue
-			}
-			return roundRefusal(fmt.Sprintf("has a second new finding %q with `origin: webster` at %q, which the changes file does not list, but the plan executor's halt reason admits one", f.ID, path),
-				fmt.Sprintf("with %q located at a file the changes file lists, or without it", f.ID))
-		}
-		if outsideChanges {
+		if c.ctx.HasChanges && !slices.Contains(c.ctx.Changed, path) && !c.namedByAmendment(path) {
 			return roundRefusal(fmt.Sprintf("has the new finding %q at %q, which the changes file does not list", f.ID, path),
 				fmt.Sprintf("with %q located at the changed line that causes it, or without it", f.ID))
 		}

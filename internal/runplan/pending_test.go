@@ -19,7 +19,7 @@ type onePerCardBatcher struct {
 	before *int
 }
 
-func (o onePerCardBatcher) Batch(_ *planparser.Plan, cards []planparser.Card, _ batcher.SizeSource, before int, _ batcher.StartBase) ([]batcher.Batch, error) {
+func (o onePerCardBatcher) Batch(_ *planparser.Plan, cards []planparser.Card, _ batcher.SizeSource, before int) ([]batcher.Batch, error) {
 	*o.before = before
 	batches := make([]batcher.Batch, 0, len(cards))
 	for _, c := range cards {

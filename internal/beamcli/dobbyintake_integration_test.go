@@ -119,7 +119,7 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 			}
 		}
 		runAgent := cfg
-		runAgent.StrandName, runAgent.HubShortname = "ly:"+filer.task+":webster", "ly"
+		runAgent.StrandName, runAgent.HubShortname = "ly:"+filer.task+":weaver", "ly"
 		followUp := map[string]any{"slug": filer.note, "title": filer.title, "kind": "note", "labels": []string{"bug"}}
 		if _, err := boardengine.New(runAgent).UpsertTask(followUp); err != nil {
 			t.Fatalf("UpsertTask(%s) from %s = %v; want nil", filer.note, runAgent.StrandName, err)
@@ -145,7 +145,7 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 		{beam, "beam-filed", "Beam filed"},
 	} {
 		agent := cfg
-		agent.StrandName, agent.HubShortname = "ly:"+filed.filer+":webster", "ly"
+		agent.StrandName, agent.HubShortname = "ly:"+filed.filer+":weaver", "ly"
 		followUp := map[string]any{"slug": filed.note, "title": filed.title, "kind": "note", "labels": []string{"bug"}}
 		if _, err := boardengine.New(agent).UpsertTask(followUp); err != nil {
 			t.Fatalf("UpsertTask(%s) from %s = %v; want nil", filed.note, agent.StrandName, err)

@@ -1,14 +1,14 @@
 // Package batcher groups a plan's flat card list into the execution units an implementer runs.
 // The Batcher interface fronts a library of batchifier implementations.
 // A registry maps each batchifier kind to its constructor, and Named is the config entry point.
-// Batching, meaning how many cards land in one fork and in what grouping, is a standalone step each implementer consumes.
+// Batching, meaning how many cards land in one batch and in what grouping, is a standalone step an implementer consumes.
 // The plan does not decide it, since a plan-format card carries no batch-membership field.
 // No LLM decides it either: grouping is pure orchestrator-side logic over the parsed Card list.
 //
 // batcher.yaml holds named profiles under profiles:.
 // Each profile is a batchifier kind (identity, cost or dag) with that kind's parameters.
 // Which profile batches a run is the implementer's own config, not this module's:
-// each implementer names one under the ChoiceKey key of its own file, webster.batch_profile and weaver.batch_profile.
+// an implementer names one under the ChoiceKey key of its own file, weaver.batch_profile.
 // profiles: is a per-name map, keyed by names the operator chooses.
 // A layer's profiles add to or override the template's by name, each profile merging key by key,
 // so a layer holds only the profiles and keys it tunes.
@@ -21,7 +21,7 @@
 // and every weights coefficient must be present, non-negative and known.
 // The retired keys are the top-level active, a profile's alone_above, and master_base and startup_context in weights:.
 // A retired-key error wraps ErrRetiredKey and names the highest layer file holding the key or its profile.
-// The active refusal's way forward opens with the implementer keys that choose a profile now.
+// The active refusal's way forward opens with the implementer key that chooses a profile.
 // It ends with the way forward that file calls for.
 // For a worktree or local file the way forward is deleting the key by hand or running "lym config reconcile --apply".
 // For the repo default, only a reconcile of the default layer rewrites it.
@@ -33,8 +33,8 @@
 // Any layer may hold the profiles: key, so a retired key in any layer reaches the retired-key refusal.
 // A hub's base file loses its active key through RetireActive, which the hub-wide reconcile applies once.
 // An empty profile name and identity both resolve to the identity batchifier, one card per batch.
-// The template's wide profile is the dag batchifier at the budget a webster fork holds.
-// It uses the start coefficients of a fork that inherits the orchestrating session's growing context.
+// The template's wide profile is the dag batchifier at a larger budget than the other profiles.
+// It uses the start coefficients of a session that inherits a growing context, so it prices each batch at its position.
 // The template's cautious profile is the cost batchifier with the same coefficients at a tighter budget.
 // It is kept for a repo that chooses it.
 // The template's dag profile is the dag batchifier with coefficients fitted to cold sessions.
@@ -42,40 +42,28 @@
 //
 // The identity batcher (identity.go), one card per batch, is a production library entry.
 //
-// The estimator (estimate.go) predicts how full a fork's context gets without running it,
-// so a cost-model batchifier can keep every fork inside the model's window.
+// The estimator (estimate.go) predicts how full a batch's context gets without running it,
+// so a cost-model batchifier can keep every batch inside the model's window.
 // A SizeSource supplies the worktree facts it weighs:
 // a file's line count, a directory's test files, and whether a path is a file.
 // DiskSizes reads them from a given worktree root.
 // A ref that names no file, such as a code symbol under a language with no glyph alphabet, adds no file read.
-// A fork inherits the orchestrating session's context.
-// That context is the start base, what the session loads at start, plus orientation when the first fork spawns,
-// and it grows by batch_growth for every batch that finished before the fork, so a later batch starts deeper.
-// The estimate predicts a fork's peak context, so a batch fits the model's window.
+// A batch's start context is orientation, what its session loads and reads before any card,
+// and it grows by batch_growth for every batch ahead of it, so a later batch starts deeper.
+// The estimate predicts a batch's peak context, so a batch fits the model's window.
 // A file two cards share counts once, and adding a card never lowers the peak.
-// The coefficients are a Weights value, read by ProfileWeights from a profile's weights: map in batcher.yaml.
-//
+// The coefficients are a Weights value, read from a profile's weights: map in batcher.yaml.
 // The template's wide and cautious profiles share their coefficients.
-// The start coefficients are measured, and the in-fork coefficients are not.
-// orientation is the measured first-fork start minus the measured Merriam session start.
-// It is the context Merriam gains reading the codebase and plan before its first fork.
-// batch_growth is the mean measured growth per batch, taken over cautious runs with each fork's start measured.
-// Growth counts batches, not cards: Merriam gains context per fork it spawns and records, whatever the fork's size.
-// The in-fork coefficients are fitted under a constant start, not against the position model.
-// tools/tokencount's calibration produces that fit.
-// It compares each one-card estimate with the measured peak context of the fork that ran the card.
-// The measured peak is the largest input plus cache tokens of any of the fork's messages.
-// The card text is not in a run's base tree, so write_per_card_line and the card-text read are unfitted.
-// Each batch records its estimate's components (Breakdown), which webster keeps in state.json.
+// Each batch records its estimate's components (Breakdown), which state.json keeps.
 //
 // The cost-model batchifier (cost.go) is built by NewCost from CostParams.
 // It splits the card sequence into the fewest contiguous batches that fit.
-// Cards share a fork only inside a contiguous segment of the given order.
+// Cards share a batch only inside a contiguous segment of the given order.
 // Card order and every forward dependency are therefore kept.
 // A one-card segment is always feasible.
 // A segment of two or more cards is feasible only when all of these hold:
 // it holds at most MaxCards cards;
-// its PeakContext at its own batch position stays within Budget;
+// its peak context at its own batch position stays within Budget;
 // and no card in it renames or deletes a target of an earlier card in it.
 // A card over Budget at its position therefore runs alone, as under identity, and nothing halts or warns.
 // No threshold value makes the split infeasible.
@@ -85,7 +73,7 @@
 // A remaining tie leaves the last batch shortest.
 // Batch takes the number of batches the run executes ahead of its cards,
 // so the k-th batch of the result is at position before + k, and a segment's peak depends on the batch it forms.
-// Each batch carries the profile name and its PeakContext at its own position as its estimate.
+// Each batch carries the profile name and its peak context at its own position as its estimate.
 // The estimate's Breakdown records that position.
 //
 // The dag batchifier (dag.go) is built by NewDAG from the same CostParams.
@@ -109,7 +97,7 @@
 // A batch of two or more cards keeps to MaxCards and Budget, priced at its own position,
 // and a card over Budget runs alone.
 // The profile's start coefficients decide whether a batch's start grows with its position.
-// Under the template's wide profile a fork inherits the orchestrating session's context,
+// Under the template's wide profile a batch is priced as inheriting a session's context,
 // so its start grows by batcher.profiles.wide.weights.batch_growth per finished batch.
 // Under the template's dag profile each batch is a cold session that inherits no context.
 // So batcher.profiles.dag.weights.batch_growth is zero.
@@ -136,7 +124,8 @@
 //
 // An implementer's execution unit is always the batch its named profile derives,
 // and this package's registry is the one place a batchifier kind is chosen.
-// The partition is recorded in state.json at first init;
-// a later run reads the recorded partition and does not derive it again, and only a rebaseline replaces it.
-// A recorded partition is therefore never regrouped, since only a derivation applies the boundary rules.
+// The run records the partition in state.json.
+// Each new batch's begin groups the cards not yet built again, and a done batch stays as recorded.
+// A batch already begun stays as it was begun.
+// Only a derivation applies the boundary rules.
 package batcher

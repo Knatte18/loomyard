@@ -387,7 +387,7 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 				}
 				cfg["gates"] = map[string]any{
 					"finalize": map[string]any{"tiers": []int{0, 1}, "scope": "all"},
-					"webster":  map[string]any{"tiers": []int{0}, "scope": "all"},
+					"weave":    map[string]any{"tiers": []int{0}, "scope": "all"},
 				}
 				cfg["risk"] = risk
 			})
@@ -437,7 +437,7 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		f.wantDerivation(t, g, f.mergeBase, "tier0, tier1")
 
 		// The low-risk move is the finalize key's alone.
-		g = f.gate(t, f.pair, nil, "--gate", "webster")
+		g = f.gate(t, f.pair, nil, "--gate", "weave")
 		f.wantArgs(t, g, []string{"./..."})
 
 		// A second test project naming Circle makes the same edit a shared-type change.

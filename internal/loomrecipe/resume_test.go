@@ -60,7 +60,7 @@ func TestResumeFlow(t *testing.T) {
 }
 
 // resumedRunRecallsWeave drives a run to shedengine.RunBlocked at Weave.
-// The real Webster producer fails on a malformed batcher config, so its OnStuck is empty.
+// The real Weaver producer fails on a malformed batcher config, so its OnStuck is empty.
 // Once that on-disk cause is fixed, a freshly constructed Shed over the same status file re-calls Weave directly.
 // The second run blocks again at PR-Review, where the fixture's verdict is Stuck.
 func resumedRunRecallsWeave(t *testing.T) {

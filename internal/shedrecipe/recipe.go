@@ -24,7 +24,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // RowIdentity names a recipe row.
@@ -90,14 +89,11 @@ type Env struct {
 	PreflightGate func() error
 	// PreflightHarden is the hardener campaign check Preflight runs, set for a recipe with a HardenFix row; nil otherwise.
 	PreflightHarden func() error
-	// AnchorPath is the told anchor path, read by Webster, Bouncer and the gate resolver's "plan" gate.
+	// AnchorPath is the told anchor path, read by Bouncer and the gate resolver's "plan" gate.
 	AnchorPath string
 	// AmendmentPath is the told plan amendment record path, read by the Plan-Burler-Review row alone.
 	AmendmentPath string
-	// HaltConflictDir is the told conflict directory holding the plan executor's halt reason.
-	// Only the Plan-Burler-Review row reads it.
-	HaltConflictDir string
-	// ConfigDirs is the told geometry of a layered config load, read by Webster, which loads batcher through it.
+	// ConfigDirs is the told geometry of the layered config load that gives Weaver its weaver and batcher config.
 	ConfigDirs configengine.Dirs
 	// WorktreeRoot is the told worktree root, read by the gate resolver's "plan", "verify" and loom "discussion" gates.
 	WorktreeRoot string
@@ -147,9 +143,9 @@ type Env struct {
 	// The Darn-Write, Plan-Write and Discussion-Write entries read it for a gate with a "fixer" key.
 	// It receives the row's complete gate spec and returns the spec the row runs.
 	GateFixer func(GateFixerRequest) (shuttleengine.GateSpec, error)
-	// WebsterRecord returns the webster run-record note the Plan-Review rubric renders.
+	// RunRecord returns the run-record note the Plan-Review rubric renders.
 	// The review entries read it each time a segment builds its producers; nil renders `none`.
-	WebsterRecord func() string
+	RunRecord func() string
 	// GateTiers is the hub's rendered tier and gate-list lines for the Plan-Review rubric's gate_tiers marker.
 	// The review entries read it each time a segment builds its producers; the empty string renders `none`.
 	GateTiers string
@@ -246,27 +242,17 @@ type Env struct {
 	// Models is the model registry a seat's model spec resolves against, read by the MultiLLM entry.
 	// It is run-wide, since one registry serves every row.
 	Models modelspec.Registry
-	// WebsterRun is the injected shedadapters.WebsterRunner seam.
-	WebsterRun shedadapters.WebsterRunner
-	// WebsterDeps is the already-resolved websterengine.RunDeps value; the Webster entry fills the gate and parent merge.
-	// It is passed through to shedadapters.NewWebsterProducer.
-	WebsterDeps websterengine.RunDeps
-	// CommitWebster is the injected closure committing webster's run directory;
-	// it also commits the plan directory whose cards the run rewrote;
-	// the Webster entry's producer invokes it once the run reports Done.
-	CommitWebster func() error
 	// WeaverRun is the injected shedadapters.WeaverRunner seam.
 	WeaverRun shedadapters.WeaverRunner
 	// WeaverDeps is the already-resolved weaverengine.RunDeps value.
 	// The Weaver entry fills the gate, config, ladder and parent merge.
 	// Its Batcher stays nil, since the producer resolves it on every Call.
 	WeaverDeps weaverengine.RunDeps
-	// ImplementerSeam is the active-implementer seam's deps, handed to the implementer rows' guard.
-	// The guard refuses a zero AnchorRoot when the row runs.
-	ImplementerSeam weaverengine.ActiveDeps
+	// RunState is the told deps of the read of the run's state file, handed to the Weaver row's producer.
+	RunState weaverengine.StateDeps
 	// Landing is the landing deps, which the caller of the registry fills as a unit, so it is not flattened into fields.
 	// Each landing row's entry hands a copy to its landingshed constructor.
-	// The verify gate entry and the implementer entries read its ParentBranch and hand a copy to their parent merge.
+	// The verify gate entry and the Implementer row's entry read its ParentBranch and hand a copy to their parent merge.
 	Landing landingshed.Deps
 	// Now is the injected clock.
 	// Nil is legal and defaults to time.Now inside the underlying constructors.
@@ -348,7 +334,7 @@ type Env struct {
 	ReviewBase func() (string, error)
 	// Rework carries the told values and seams of the rework rounds a run recorded earlier.
 	// The plan-review skip, the plan archive and the committed-plan reads all take it,
-	// and the Plan-Write rotation takes its ArchiveWebster.
+	// and the Plan-Write rotation takes its ArchiveRunRecord.
 	Rework loomshed.PRReworkDeps
 	// DarnTable is the injected table factory the DarnWrite entry evaluates once per Call.
 	// It takes the token texts the producer tells that session.

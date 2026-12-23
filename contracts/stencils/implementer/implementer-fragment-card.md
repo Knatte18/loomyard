@@ -1,6 +1,6 @@
 <!-- This is the rules an implementer follows for every card it builds, from reading the card's code to its commit.
-     The Webster implementer body and the Weaver batch prompt each include it after their numbered card steps, with no pipeline;
-     each keeps in its own text what only its implementer does, such as Webster's scope guard or Weaver's journal reads.
+     The Weaver batch prompt includes it after its numbered card steps, with no pipeline;
+     it keeps in its own text what only Weaver does, such as its journal reads.
      Its one marker, {{.rename_tools}}, is filled from the includer's values: the hub's structure-aware rename tools.
      It declares no engine block. -->
 

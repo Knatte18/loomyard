@@ -1,4 +1,4 @@
-// entries_weaver_test.go pins the weaver implementer entry.
+// entries_weaver_test.go pins the Weaver row's entry.
 // It covers what builds the producer and what refuses when the row builds.
 
 package shedrecipe
@@ -40,7 +40,7 @@ func TestWeaverEntry(t *testing.T) {
 		if err != nil {
 			t.Fatalf("weaverEntry() error = %v; want nil", err)
 		}
-		want := reflect.TypeOf(loomshed.NewWeaverProducer("", env.ConfigDirs, nil, weaverengine.RunDeps{}, env.ImplementerSeam))
+		want := reflect.TypeOf(loomshed.NewWeaverProducer("", env.ConfigDirs, nil, weaverengine.RunDeps{}, env.RunState))
 		if got := reflect.TypeOf(producer); got != want {
 			t.Errorf("weaverEntry() producer type = %v; want %v", got, want)
 		}
@@ -73,7 +73,7 @@ func TestWeaverEntry(t *testing.T) {
 		t.Parallel()
 		env := newTestEnv(t)
 		env.Landing = validLandingDeps(t)
-		env.ImplementerSeam = weaverengine.ActiveDeps{AnchorRoot: t.TempDir()}
+		env.RunState = weaverengine.StateDeps{AnchorRoot: t.TempDir()}
 		var received []weaverengine.RunDeps
 		env.WeaverRun = func(deps weaverengine.RunDeps) (weaverengine.RunResult, error) {
 			received = append(received, deps)

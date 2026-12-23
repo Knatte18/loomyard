@@ -117,7 +117,7 @@ func DoneChecks(plan *planparser.Plan, cards []planparser.Card, worktreeRoot str
 				// resolveKeyFor strips a symbol rename's canonical plan: handle to its expected
 				// glyph, and passes a file rename's destination self glyph through — must resolve
 				// now (its Create half). Both report under one check ID, rename-not-done, with the
-				// detail naming which half failed. Without this a fork that skipped its Rename card
+				// detail naming which half failed. Without this a batch that skipped its Rename card
 				// entirely recorded clean: DoneChecks saw no Create/Delete group, BindHandles no
 				// declarations, and DetectDrift only inspects what the delta says DID change.
 				for _, p := range g.Pairs {

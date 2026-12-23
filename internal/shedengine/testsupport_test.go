@@ -389,9 +389,9 @@ func gotoTestProducers() []ProducerDef {
 // tailProducers is shaped like the tapestry recipe's tail: a segment with an offshoot, then the approval rows.
 func tailProducers() []ProducerDef {
 	return []ProducerDef{
-		{Name: "Webster", Segment: "Webster-Review", OnDone: "Webster-Bouncer", OnReroute: "Finalize"},
-		{Name: "Webster-Bouncer", Segment: "Webster-Review", OnDone: "Describe", OnStuck: "Webster-Burler"},
-		{Name: "Webster-Burler", Segment: "Webster-Review", OnDone: "Webster-Bouncer", OnStuck: "Webster-Bouncer"},
+		{Name: "Weaver", Segment: "Code-Review", OnDone: "Code-Bouncer", OnReroute: "Finalize"},
+		{Name: "Code-Bouncer", Segment: "Code-Review", OnDone: "Describe", OnStuck: "Code-Burler"},
+		{Name: "Code-Burler", Segment: "Code-Review", OnDone: "Code-Bouncer", OnStuck: "Code-Bouncer"},
 		{Name: "Describe"},
 		{Name: "Publish"},
 		{Name: "PR-Gate"},

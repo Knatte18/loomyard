@@ -58,11 +58,11 @@ func TestInterruptPolicies_MatchAssembledRows(t *testing.T) {
 // and every row whose engine is anything else must carry shedverbs.InterruptPolicyReinvoke.
 // The check keeps a row that changes adapter from silently keeping the wrong policy.
 // Deriving the implementer exception from the engine name keeps it from being hand-maintained.
-// The handback policy applies to Webster, the only implementer the engine builds.
+// The handback policy applies to Weaver, the only implementer the engine builds.
 // The pawl recipe's rows are absent from wantProducerTable and spawn no agent of their own,
 // and they carry the reinvoke policy as well.
 //
-//testtiming:keep pins the Webster-handback and reinvoke-otherwise policy per row engine, which TestApproveSeam_FailsToBuild never asserts
+//testtiming:keep pins the Weaver-handback and reinvoke-otherwise policy per row engine, which TestApproveSeam_FailsToBuild never asserts
 func TestInterruptPolicies_MatchEngineIdentity(t *testing.T) {
 	tiergate.Require(t, 0)
 	for rowName, engineName := range rowEngines() {

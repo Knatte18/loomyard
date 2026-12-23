@@ -90,7 +90,6 @@ Frontmatter rules, all strict:
 - In a cluster round, each finding also carries an `origin:` key — `lens:<name>` for a finding kept from a named fork, or `handler` for one you found yourself.
 - A finding kept from the parent orch's report carries `origin: parent` and an optional `parent_ids` list naming the report ids it covers, such as `parent_ids: [P1, P3]`.
   No other finding carries `parent_ids`.
-- A finding that raises the plan executor's halt reason, when the review step quotes one, carries `origin: webster`.
 - A finding that records a focus entry the round left undriven or marked WARN carries `origin: focus` and the class `decision`.
   The rubric says when a round raises one, and a cluster round's consolidation keeps that origin.
 - A finding's `location` opens with the file's path, followed by `:<line>` or `#<symbol>`.
@@ -109,7 +108,7 @@ Frontmatter rules, all strict:
   Every `open` entry is carried by exactly one finding, and a finding with no `carries` is new.
   A carried finding keeps its `class`, keeps or lowers its `severity`, and keeps its location path or moves to a file the changes file lists.
 - In an incremental round a new finding is `BLOCKING` and sits on a changed hunk, in a file the changes file lists.
-  A card a listed added entry marked as amending the plan names is exempt from the file rule, and so is a new `origin: webster` finding.
+  A card a listed added entry marked as amending the plan names is exempt from the file rule.
 - A hardener round's findings are exempt from the incremental round's rule above and from a carried finding's file rule:
   a new finding takes the severity it has and sits where the fault lives, and a carried finding may move to any file.
 

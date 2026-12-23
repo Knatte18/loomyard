@@ -2,7 +2,7 @@
 // no refusal, stencil, spec or skill names a command the agents' settings deny as a way forward.
 // The scan reads files only, so it stays in the untagged tier.
 // The scanned surface is the text under `contracts/specs/`, `contracts/stencils/` and `plugins/ly/skills/`.
-// It also covers the string literals of the non-test Go files under the webster, shed and loom modules.
+// It also covers the string literals of the non-test Go files under the weaver, shed and loom modules.
 // `pattern/` background files and test files are outside it.
 
 package main
@@ -62,7 +62,7 @@ var deniedRecoveryTextSurfaces = []string{"contracts/specs", "contracts/stencils
 
 // deniedRecoveryGoModulePrefixes are the directory-name prefixes under internal/ whose modules are scanned.
 // Only non-test Go string literals are scanned; these are the modules PATTERN-refusal-way-forward binds.
-var deniedRecoveryGoModulePrefixes = []string{"webster", "shed", "loom"}
+var deniedRecoveryGoModulePrefixes = []string{"weaver", "shed", "loom"}
 
 // deniedRecoveryHit is one denied form found at a line of a scanned file.
 type deniedRecoveryHit struct {
@@ -163,7 +163,7 @@ func moduleDirsWithPrefix(t *testing.T, prefixes []string) []string {
 //lym:guard
 //lym:watch contracts/specs/* contracts/specs/*/* plugins/ly/skills/* plugins/ly/skills/*/* plugins/ly/skills/*/*/*
 //lym:watch contracts/stencils/* contracts/stencils/*/* contracts/stencils/*/*/* contracts/stencils/*/*/*/*
-//lym:watch internal/webster*/*.go internal/webster*/*/*.go internal/shed*/*.go internal/shed*/*/*.go
+//lym:watch internal/weaver*/*.go internal/weaver*/*/*.go internal/shed*/*.go internal/shed*/*/*.go
 //lym:watch internal/loom*/*.go internal/loom*/*/*.go internal/shellguard/*.go internal/testkit/scankit/*.go
 func TestNoDeniedRecovery_ScannedSurfaceHasNone(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -208,7 +208,7 @@ func TestNoDeniedRecovery_ScanSelfCheck(t *testing.T) {
 		{"checkout is not denied", "way forward: git checkout abc123 -- path/to/file", 0},
 		{"force with lease is not force", "way forward: git push --force-with-lease", 0},
 		{"short force flag", "way forward: git push -f origin main", 1},
-		{"rm -rf", "way forward: rm -rf .lym/webster", 1},
+		{"rm -rf", "way forward: rm -rf .lym/weaver", 1},
 		{"plain rm", "way forward: rm outcome.yaml", 0},
 		{"python3 as a step", "way forward: run python3 fix.py", 1},
 		{"sed -n is not denied", "way forward: sed -n 1,5p f", 0},

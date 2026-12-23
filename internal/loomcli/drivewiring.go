@@ -111,7 +111,7 @@ func driveEnvelopePath(l *lymcwd.Location, runID string, now func() time.Time, r
 
 // The one-line recipe descriptions the tackler's prompt names under its run heading.
 const (
-	loomTacklerRecipe = "loom: a phased task run (discussion, plan, webster's coded batches, reviews, landing)"
+	loomTacklerRecipe = "loom: a phased task run (discussion, plan, Weaver's coded batches, reviews, landing)"
 	darnTacklerRecipe = "darn: a one-writer task run (one darn writer session, its review, verify and landing)"
 	pawlTacklerRecipe = "pawl: a beam's life (its orch and dobby, the wait for its landing, its merge, review, description and Finalize into its parent)"
 
@@ -150,7 +150,7 @@ func tacklerFor(dirs configengine.Dirs, recipe string, reg modelspec.Registry) (
 }
 
 // loomArbiterSeam builds the arbiter seam loom hands the shed driver.
-// webster reports a batch it cannot carry on only as a stuck outcome.
+// Weaver reports a batch it cannot carry on only as a stuck outcome.
 // A landing merge fixer reports an escalate as a halt of its own.
 // So the arbiter, not the tackler, judges these stops first:
 // a blocked stop at the weave row and a landing escalate, before either reaches the parent.

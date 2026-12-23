@@ -9,7 +9,7 @@ A long-lived process on an older binary then neither halts on, nor drops, a key 
 - A read-only decode outside `internal/state`, such as batten cleanup's judge of committed bytes, is allowed.
   It rewrites nothing.
 - Agent-written contract files stay strict, since no binary rewrites them:
-  webster's `outcome.yaml` and `report.yaml`, the arbiter's `verdict.yaml`, plan and recipe files.
+  a batch attempt's `report.yaml`, the arbiter's `verdict.yaml`, plan and recipe files.
 - The scan covers only `encoding/json`'s `DisallowUnknownFields`; `yaml.v3`'s `KnownFields` is outside it.
   An agent-written JSON contract that needs strictness validates its keys some other way.
 

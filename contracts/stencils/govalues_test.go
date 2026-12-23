@@ -7,27 +7,24 @@ package stencils
 
 import (
 	"reflect"
-	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/editdirective"
-	"github.com/Knatte18/loomyard/internal/gatecli"
-	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // yamlKey returns the name part of the yaml tag on field of Report, plus ":".
 func yamlKey(t *testing.T, field string) string {
 	t.Helper()
 
-	f, ok := reflect.TypeOf(websterengine.Report{}).FieldByName(field)
+	f, ok := reflect.TypeOf(runplan.Report{}).FieldByName(field)
 	if !ok {
-		t.Fatalf("websterengine.Report has no field %q", field)
+		t.Fatalf("runplan.Report has no field %q", field)
 	}
 	name, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
 	return name + ":"
@@ -41,8 +38,7 @@ func yamlKey(t *testing.T, field string) string {
 //lym:guard
 //lym:watch contracts/stencils/*.go contracts/stencils/*.md contracts/stencils/*/*.md contracts/stencils/*/*/*.md
 //lym:watch contracts/stencils/*/*/*/*.md contracts/orchrole/* internal/stencil/*.go internal/stencilstore/*.go
-//lym:watch internal/gatecli/*.go internal/shuttleengine/*.go internal/shedrun/*.go internal/websterengine/*.go
-//lym:watch internal/gateslot/*.go internal/editdirective/*.go
+//lym:watch internal/shuttleengine/*.go internal/shedrun/*.go internal/runplan/*.go internal/editdirective/*.go
 func TestStencils_NameGoValues(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -53,13 +49,11 @@ func TestStencils_NameGoValues(t *testing.T) {
 		stencil string
 		value   string
 	}{
-		{"webster-body-implementer", "`" + strconv.Itoa(gatecli.SlotBusyExit) + "`"},
-		{"webster-body-implementer", "`--" + gateslot.MainPackagesFlag + "`"},
 		{"orch-role", shuttleengine.MessageTail},
 		{"shed-template-driver-notify", shuttleengine.MessageTail},
 		{"shed-template-driver-notify-watched", shuttleengine.MessageTail},
 		{"shed-template-driver", "`" + shedrun.ParkMarkerFileName + "`"},
-		{"webster-body-implementer", yamlKey(t, "Status")},
+		{"implementer-fragment-report-fields", yamlKey(t, "Status")},
 		{"implementer-fragment-report-fields", yamlKey(t, "HeadSHA")},
 		{stencilstore.EngineBlockName("claude", editdirective.EngineBlock), outputPathsCommand},
 		{stencilstore.EngineBlockName("codex", editdirective.EngineBlock), outputPathsCommand},
@@ -128,7 +122,7 @@ func TestHubGenericStencils_NameNoGoTiers(t *testing.T) {
 	t.Parallel()
 
 	banned := []string{"go build", "go vet", "go test", "-tags tmux", "-tags llm", "go -C"}
-	for _, name := range []string{"loom-template-plan", "loom-block-plan-glyphs", "loom-block-plan-format", "loom-block-plan-overview", "loom-block-plan-cards", "loom-rubric-plan-review", "webster-body-implementer"} {
+	for _, name := range []string{"loom-template-plan", "loom-block-plan-glyphs", "loom-block-plan-format", "loom-block-plan-overview", "loom-block-plan-cards", "loom-rubric-plan-review", "weaver-template-batch"} {
 		text, ok := Registry().Default(name)
 		if !ok {
 			t.Fatalf("stencil %q is not registered", name)

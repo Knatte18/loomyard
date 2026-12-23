@@ -4,8 +4,6 @@
 //
 // A manifest-only launch runs no hook and no Codex,
 // so the manifest lists the configured sandbox mode and each plugin context as unrun.
-// The Webster fork deny belongs to fork support.
-// Compare asks for it only when the Codex engine meets the fork requirement.
 // A spec an engine cannot start is prepared and compared like any other, since Prepare refuses no requirement.
 //
 // The seat catalog lists every production seat table builder with the functions that hold its table and seat literals.

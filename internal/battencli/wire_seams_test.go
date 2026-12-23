@@ -21,7 +21,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/parentlock"
-	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
@@ -34,7 +33,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 //lym:seam internal/agentconfig#Config
@@ -73,14 +71,11 @@ import (
 //lym:seam internal/shedrecipe#RaddleWriteEnv
 //lym:seam internal/shellguard#StrayLymDirs
 //lym:seam internal/shuttleengine#Config
-//lym:seam internal/weaverengine#ActiveDeps
 //lym:seam internal/weaverengine#Config
 //lym:seam internal/weaverengine#Geometry
+//lym:seam internal/weaverengine#RenameTooling
 //lym:seam internal/weaverengine#RunDeps
-//lym:seam internal/websterengine#Config
-//lym:seam internal/websterengine#Geometry
-//lym:seam internal/websterengine#RenameTooling
-//lym:seam internal/websterengine#RunDeps
+//lym:seam internal/weaverengine#StateDeps
 func TestWire_EverySeamFilled(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -512,54 +507,32 @@ func TestReadAgentActivity_ReadsLiveRunsAndTheWaitMarker(t *testing.T) {
 		}
 	}
 
-	// A Weaver run's verify fixer is bounded by weaver.fixer_timeout_min, 10 minutes here, below Webster's 60.
-	// A fixer 30 minutes old is past Weaver's bound and within Webster's, so it tells the two bounds apart.
-	writeConfigLayer := func(baseDir, module, content string) {
-		path := configengine.ConfigFile(baseDir, module)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	// A verify fixer is bounded by weaver.fixer_timeout_min, 10 minutes here, below the gate fixer's default bound.
+	weaverConfigPath := configengine.ConfigFile(taskLocation.AnchorPath(), "weaver")
+	if err := os.MkdirAll(filepath.Dir(weaverConfigPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	weaverConfig := strings.Replace(weaverengine.ConfigTemplate(), "fixer_timeout_min: 60", "fixer_timeout_min: 10", 1)
+	if err := os.WriteFile(weaverConfigPath, []byte(weaverConfig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		name         string
+		registeredAt time.Time
+		wantLive     bool
+	}{
+		{"VerifyFixerWithinWeaversBoundIsAWait", time.Now().Add(-5 * time.Minute), true},
+		{"VerifyFixerPastWeaversBoundIsNoWait", time.Now().Add(-30 * time.Minute), false},
+	} {
+		record := runproc.SelfRecord(gatefixer.RoleVerifyFixer)
+		record.RegisteredAt = step.registeredAt
+		if err := runproc.Register(runProcDir, taskLocation.WorktreeName, record); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
+		if _, waitLive, _, err := readAgentActivity(taskLocation); err != nil || waitLive != step.wantLive {
+			t.Errorf("readAgentActivity() waitLive = %v, error = %v for %s; want %v, nil", waitLive, err, step.name, step.wantLive)
 		}
 	}
-	anchorPath := taskLocation.AnchorPath()
-	writeConfigLayer(anchorPath, "weaver", strings.Replace(weaverengine.ConfigTemplate(), "fixer_timeout_min: 60", "fixer_timeout_min: 10", 1))
-	begunWeaver := &weaverengine.State{State: runplan.State{Batches: map[int]*runplan.BatchState{1: {Slug: "first"}}}}
-	if err := weaverengine.SaveState(weaverengine.Dir(anchorPath), weaverengine.ScratchDir(anchorPath), begunWeaver); err != nil {
-		t.Fatal(err)
-	}
-	checkWeaverVerifyFixerBound := func(stage string) {
-		for _, step := range []struct {
-			name         string
-			registeredAt time.Time
-			wantLive     bool
-		}{
-			{"VerifyFixerWithinWeaversBoundIsAWait", time.Now().Add(-5 * time.Minute), true},
-			{"VerifyFixerPastWeaversBoundIsNoWait", time.Now().Add(-30 * time.Minute), false},
-		} {
-			record := runproc.SelfRecord(gatefixer.RoleVerifyFixer)
-			record.RegisteredAt = step.registeredAt
-			if err := runproc.Register(runProcDir, taskLocation.WorktreeName, record); err != nil {
-				t.Fatal(err)
-			}
-			if _, waitLive, _, err := readAgentActivity(taskLocation); err != nil || waitLive != step.wantLive {
-				t.Errorf("readAgentActivity() waitLive = %v, error = %v for %s %s; want %v, nil", waitLive, err, step.name, stage, step.wantLive)
-			}
-		}
-	}
-	checkWeaverVerifyFixerBound("with a begun Weaver state")
-
-	// With Webster's state file corrupt the seam refuses, and the shipped setting naming weaver selects Weaver's bound.
-	websterStatePath := filepath.Join(websterengine.Dir(anchorPath), "state.json")
-	if err := os.MkdirAll(filepath.Dir(websterStatePath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(websterStatePath, []byte("{not json"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	writeConfigLayer(fabriclayout.BoltDir(taskLocation.HubPath), loomengine.ArrasModule, loomengine.TapestryConfigTemplate())
-	checkWeaverVerifyFixerBound("beside a corrupt Webster state with the setting naming weaver")
 }
 
 // TestWire_CreateWorktreeClaimsTheBoardEntry asserts the closure claims the board entry before it touches the pair.

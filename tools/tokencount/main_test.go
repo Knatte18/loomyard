@@ -78,7 +78,7 @@ func TestRunRefuses(t *testing.T) {
 		args    []string
 		wantErr string
 	}{
-		{"the retired history flag", []string{"-history", "somewhere", "-calibrate", "fit", "slug"}, "flag provided but not defined: -history"},
+		{"the retired history flag", []string{"-history", "somewhere", "slug"}, "flag provided but not defined: -history"},
 		{"the retired projects flag", []string{"-projects", "somewhere", "slug"}, "flag provided but not defined: -projects"},
 		{"a foreign hub without a records", []string{"-hub", t.TempDir(), "slug"}, "-" + repositoryFlag},
 		{"a since that is no date", []string{"-since", "yesterday"}, `-since "yesterday" is not a YYYY-MM-DD date`},

@@ -211,7 +211,7 @@ func runBurlerReviewAttach(t *testing.T, _ string, loc *lymcwd.Location, worktre
 	t.Cleanup(func() { _, _ = reedEngine.RemoveStrand(live.StrandGUID(), false) })
 
 	producer, err := shedadapters.NewBurlerReviewProducer(
-		"Webster-Burler-Review",
+		"Code-Burler-Review",
 		shedadapters.BurlerHalfDeps{Runner: probingHalfRunner{t: t, runner: runner, timeout: 2 * time.Minute}},
 		burlerengine.Profile{Rubric: "smoke rubric", FixScope: burlerengine.FixScopeOverlay},
 		burlerengine.RunOpts{Timeout: 2 * time.Minute},

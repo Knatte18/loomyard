@@ -57,20 +57,6 @@ func zeroFailures(fields ...string) []constructionFailure {
 	return failures
 }
 
-// weaverFailures is one refusal per field zeroEnvField blanks, over an env whose implementer setting names weaver.
-func weaverFailures(fields ...string) []constructionFailure {
-	failures := zeroFailures(fields...)
-	for i := range failures {
-		blank := failures[i].change
-		failures[i].name = "Weaver_" + failures[i].name
-		failures[i].change = func(env *Env, cfg Config) {
-			env.Setting = fakeSetting(map[string]any{"arras.implementer": "weaver"})
-			blank(env, cfg)
-		}
-	}
-	return failures
-}
-
 // lifecycleFailures adds the refusals of an empty slug and a blank or relative scratch directory to seams.
 func lifecycleFailures(seams ...constructionFailure) []constructionFailure {
 	relative := envFailure("ScratchDir", func(e *Env) { e.ScratchDir = "relative/scratch" })
@@ -202,15 +188,9 @@ func minimalEntries() map[string]minimalEntry {
 			keyFailure("gates"),
 		}},
 		"Finalize": {env: withLanding, cfg: emptyConfig},
-		"Implementer": {env: newImplementerTestEnv, cfg: implementerTestConfig, failures: append(
-			zeroFailures(
-				"ConfigDirs.Anchor", "WebsterRun", "CommitWebster",
-				"WebsterDeps.Starter", "WebsterDeps.Stopper", "WebsterDeps.Engines", "WebsterDeps.RefMatcher",
-			),
-			weaverFailures(
-				"ConfigDirs.Anchor", "WeaverRun", "WeaverDeps.Runner", "WeaverDeps.Fixer",
-				"WeaverDeps.Reed", "WeaverDeps.CommitRecords", "WeaverDeps.RecordsHead",
-			)...,
+		"Implementer": {env: newTestEnv, cfg: emptyConfig, failures: zeroFailures(
+			"ConfigDirs.Anchor", "WeaverRun", "WeaverDeps.Runner", "WeaverDeps.Fixer",
+			"WeaverDeps.Reed", "WeaverDeps.CommitRecords", "WeaverDeps.RecordsHead", "WeaverDeps.SecretPaths",
 		)},
 		"DiscussionWrite": {env: newTestEnv, cfg: emptyConfig, failures: []constructionFailure{
 			envFailure("DiscussionTable", func(e *Env) { e.DiscussionTable = nil }),
@@ -239,7 +219,7 @@ func minimalEntries() map[string]minimalEntry {
 			envFailure("CommitPlan", func(e *Env) { e.CommitPlan = nil }),
 			envFailure("Seats", func(e *Env) { e.Seats = nil }),
 			envFailure("AnchorPath", func(e *Env) { e.AnchorPath = "" }),
-			envFailure("Rework.ArchiveWebster", func(e *Env) { e.Rework.ArchiveWebster = nil }),
+			envFailure("Rework.ArchiveRunRecord", func(e *Env) { e.Rework.ArchiveRunRecord = nil }),
 			envFailure("StencilsDir", func(e *Env) { e.StencilsDir = "" }),
 		}},
 		"PartsWrite": {env: partsWriteTestEnv, cfg: emptyConfig, failures: []constructionFailure{
@@ -260,7 +240,7 @@ func minimalEntries() map[string]minimalEntry {
 				envFailure("CommitPartsPlan", func(e *Env) { e.CommitPartsPlan = nil }),
 				envFailure("Seats", func(e *Env) { e.Seats = nil }),
 				envFailure("PlanIndex", func(e *Env) { e.PlanIndex = nil }),
-				envFailure("Rework.ArchiveWebster", func(e *Env) { e.Rework.ArchiveWebster = nil }),
+				envFailure("Rework.ArchiveRunRecord", func(e *Env) { e.Rework.ArchiveRunRecord = nil }),
 				envFailure("AnchorPath", func(e *Env) { e.AnchorPath = "" }),
 				envFailure("WorktreeRoot", func(e *Env) { e.WorktreeRoot = "" }),
 				envFailure("StencilsDir", func(e *Env) { e.StencilsDir = "" }),

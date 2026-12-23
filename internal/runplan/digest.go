@@ -9,32 +9,19 @@ import (
 	"slices"
 )
 
-// The six legal Digest.Status values.
-// DigestStatusFailed marks a batch whose report the implementer rejected on its merits.
+// The three legal Digest.Status values.
 // DigestStatusWaiting marks a batch stopped on a step or an answer only the run's parent can give;
 // it is in flight, never terminal.
 const (
-	DigestStatusRunning = "running"
 	DigestStatusDone    = "done"
 	DigestStatusStuck   = "stuck"
-	DigestStatusDead    = "dead"
-	DigestStatusFailed  = "failed"
 	DigestStatusWaiting = "waiting"
 )
 
-// The three legal Digest.DeadReason values, set only when Status is DigestStatusDead.
-const (
-	DeadReasonAsking  = "asking"
-	DeadReasonTimeout = "timeout"
-	DeadReasonDied    = "died"
-)
-
-// Digest is the batch-outcome snapshot the implementer records in its state file and the resume trail.
-// Running snapshots carry only Batch, Status, and ElapsedS;
-// the other fields populate once the batch is terminal.
+// Digest is the batch-outcome snapshot the run records in its state file and the resume trail.
 type Digest struct {
 	Batch string `json:"batch"`
-	// Status is DigestStatusRunning, Done, Stuck, Dead, Failed, or Waiting.
+	// Status is DigestStatusDone, Stuck, or Waiting.
 	Status  string `json:"status"`
 	HeadSHA string `json:"head_sha,omitempty"`
 	// Deviations are the scope guard's files changed outside the batch's targets; informational only, never affects Status.
@@ -43,26 +30,16 @@ type Digest struct {
 	// informational only, never affects Status.
 	Departures []string `json:"departures,omitempty"`
 	// Renames are the glyph renames the batch's report lists; the post-batch pass applies them to the cards not yet begun.
-	// A recovery's done, stuck or dead digest also lists those of the batch's earlier attempts.
 	Renames []ReportRename `json:"renames,omitempty"`
 	// SignatureChanges are the targets the batch's report says it built with another signature than its card declared.
-	// A done, stuck or dead digest also lists those of the batch's earlier attempts.
+	// The digest also lists those of the batch's earlier attempts.
 	// Informational only, never affects Status.
 	SignatureChanges []ReportSignatureChange `json:"signature_changes,omitempty"`
 	// BatchGate is the batch gate result the batch's report gave, nil when it gave none.
 	// A failed gate lists the failures the batch judged its cards did not cause; informational only, never affects Status.
 	BatchGate *ReportBatchGate `json:"batch_gate,omitempty"`
-	// DeadReason is set only when Status is Dead.
-	DeadReason string `json:"dead_reason,omitempty"`
-	// LastMessage is the final message, on one line, of a strand that ended its turn without a report.
-	// It is set only when DeadReason is DeadReasonAsking and the turn end carried a message.
-	LastMessage string `json:"last_message,omitempty"`
-	// Reasons is set only when Status is Failed.
-	Reasons []string `json:"reasons,omitempty"`
 	// Need is the step only the parent can take or the question only it can answer; set only when Status is Waiting.
 	Need string `json:"need,omitempty"`
-	// ElapsedS is the seconds since spawn, for running snapshots only.
-	ElapsedS int `json:"elapsed_s,omitempty"`
 }
 
 // BatchDepartures returns the departure lines of every non-merge commit a batch made, from startSHA to headSHA.

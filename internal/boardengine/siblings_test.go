@@ -35,7 +35,7 @@ func TestWriteSiblings(t *testing.T) {
 
 	board := []string{"board"}
 	waitsOnD := map[string]any{"depends_on": []string{"D"}}
-	running := "running · Webster"
+	running := "running · Weave"
 	pair := onLabels("X", "Y", []string{"D"}, board)
 	touching := func(extra map[string]any, paths ...string) map[string]any {
 		fields := map[string]any{"touches": paths}

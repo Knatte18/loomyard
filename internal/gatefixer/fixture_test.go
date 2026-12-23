@@ -319,7 +319,7 @@ func newFixtureOver(t *testing.T, wrap func(base *shuttlefake.Engine) shuttleeng
 		Role:         RoleGateFixer,
 		ModelChoice:  shuttleengine.ModelChoice{Model: "fixer-model"},
 		Skills:       []string{"scribe:prose"},
-		Segment:      segmentcolor.Webster,
+		Segment:      segmentcolor.Weaver,
 		Timeout:      30 * time.Minute,
 	}
 	return fx

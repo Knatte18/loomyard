@@ -1,5 +1,5 @@
 // begun.go reads which cards of a plan a run's batch records hold as begun or done.
-// Loom's plan gate and renumber verbs read them through the active implementer's state.
+// Loom's plan gate and renumber verbs read them through the run's state.
 
 package runplan
 

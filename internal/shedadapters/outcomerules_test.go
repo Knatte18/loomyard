@@ -1,40 +1,13 @@
-// outcomerules_test.go tables the steps of the plan executor, lead seat and half outcome rules.
+// outcomerules_test.go tables the steps of the lead seat and half outcome rules.
 
 package shedadapters
 
 import (
-	"errors"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
-
-// TestDecideWebster covers what a plan executor run maps to.
-func TestDecideWebster(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name  string
-		facts websterFacts
-		want  websterStep
-	}{
-		{"OperatorOnlyError", websterFacts{runErr: websterengine.ErrBatchDeadEnd}, websterHalt},
-		{"OtherError", websterFacts{runErr: errors.New("bad")}, websterFail},
-		{"Done", websterFacts{outcome: "done"}, websterDone},
-		{"Stuck", websterFacts{outcome: "stuck"}, websterStuck},
-		{"Unrecognized", websterFacts{outcome: "other"}, websterUnrecognized},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := decideWebster(tt.facts); got != tt.want {
-				t.Errorf("decideWebster(%+v) = %d; want %d", tt.facts, got, tt.want)
-			}
-		})
-	}
-}
 
 // TestDecideLead covers what a lead seat's table maps to.
 func TestDecideLead(t *testing.T) {

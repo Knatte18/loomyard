@@ -240,7 +240,7 @@ var wantSegmentColors = map[string]string{
 	"coordinator": "blue",
 	"discussion":  "purple",
 	"plan":        "cyan",
-	"webster":     "green",
+	"weaver":      "green",
 	"review":      "orange",
 	"describe":    "yellow",
 	"landing":     "pink",

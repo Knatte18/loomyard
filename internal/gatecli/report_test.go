@@ -40,13 +40,13 @@ func TestGateReport(t *testing.T) {
 	}}
 	records := []gateslot.RunRecord{
 		// A run over less than the whole tree names no slowest test, however slow.
-		{Slug: "s1", GateKey: "webster-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at.Add(2 * time.Second), WallSec: 10,
+		{Slug: "s1", GateKey: "code-burler-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at.Add(2 * time.Second), WallSec: 10,
 			Launches: []gateslot.PackageLaunch{{Package: "a", LaunchSeconds: 0.5, ElapsedSeconds: 2}, {Package: "b", LaunchSeconds: 0.5, ElapsedSeconds: 2}},
 			CallID:   "c1", Discovered: 12, Passed: 10, Failed: 1, Skipped: 1, SkippedRerun: &gateslot.SkippedRerun{Tests: 4, Binaries: 2},
 			SlowestTests: []gateslot.PackageTests{{Package: "m/c", Tests: []gateslot.TestTime{{Test: "TestC", Seconds: 50}}}}},
-		{Slug: "s1", GateKey: "webster-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at, Carried: true},
+		{Slug: "s1", GateKey: "code-burler-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at, Carried: true},
 		// A call's start is its earliest record's, and its counts add up over its tier runs.
-		{Slug: "s1", GateKey: "webster-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at, WallSec: 1, ReusedFrom: []string{"/runs/pass.log"},
+		{Slug: "s1", GateKey: "code-burler-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at, WallSec: 1, ReusedFrom: []string{"/runs/pass.log"},
 			CallID: "c1", Discovered: 3, Passed: 3},
 		{Slug: "s1", TierList: []int{0, 1}, ScopeForm: "all", Start: at, WallSec: 3},
 		{Slug: "s2", GateKey: "finalize", TierList: []int{0}, ScopeForm: "all", WaitStart: at.Add(-time.Second), Start: at, WallSec: 5,
@@ -68,7 +68,7 @@ func TestGateReport(t *testing.T) {
 			}},
 		{Slug: "s3", GateKey: "batch", TierList: []int{0}, ScopeForm: "build", Build: true, WaitStart: at.Add(-time.Second), Start: at, WallSec: 4},
 		// Abandoned records count only in their row's abandoned totals, and in no call.
-		{Slug: "s1", GateKey: "webster-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at.Add(3 * time.Second), WallSec: 6, Abandoned: true,
+		{Slug: "s1", GateKey: "code-burler-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at.Add(3 * time.Second), WallSec: 6, Abandoned: true,
 			CallID: "c2", Discovered: 2, Passed: 2},
 		{Slug: "s3", GateKey: "batch", TierList: []int{0}, ScopeForm: "build", Build: true, WaitStart: at.Add(-time.Second), Start: at, WallSec: 2, Abandoned: true, CallID: "c3"},
 		// One slug and key on two hosts, and a farm attempt with no verdict, which is in no call either.
@@ -115,7 +115,7 @@ func TestGateReport(t *testing.T) {
 		AbandonedWait    float64  `json:"abandoned_wait_seconds"`
 		AbandonedWall    float64  `json:"abandoned_wall_seconds"`
 	}
-	keyed := row{Slug: "s1", GateKey: "webster-fix", Host: "neve", TierRuns: 1, Carried: 1, PartlyCarried: 1, WaitSeconds: 2, WallSeconds: 11, LaunchSeconds: ptr(1), LaunchShare: ptr(0.25), AbandonedRuns: 1, AbandonedWait: 3, AbandonedWall: 6}
+	keyed := row{Slug: "s1", GateKey: "code-burler-fix", Host: "neve", TierRuns: 1, Carried: 1, PartlyCarried: 1, WaitSeconds: 2, WallSeconds: 11, LaunchSeconds: ptr(1), LaunchShare: ptr(0.25), AbandonedRuns: 1, AbandonedWait: 3, AbandonedWall: 6}
 	unkeyed := row{Slug: "s1", GateKey: "tiers 0,1 all", Host: "neve", TierRuns: 1, WallSeconds: 3}
 	finalize := row{Slug: "s2", GateKey: "finalize", Host: "neve", TierRuns: 2, WaitSeconds: 1, WallSeconds: 12}
 	// An abandoned tier or build record counts in the abandoned totals alone, beside the finished records of its key.
@@ -150,7 +150,7 @@ func TestGateReport(t *testing.T) {
 		SkippedRerunBinaries int `json:"skipped_rerun_binaries"`
 	}
 	olderFinalize := call{CallID: "c0", Slug: "s2", GateKey: "finalize", Start: "2026-10-17T12:00:00Z", Discovered: 7, Passed: 6, Skipped: 1}
-	fix := call{CallID: "c1", Slug: "s1", GateKey: "webster-fix", Start: "2026-10-20T12:00:00Z", Discovered: 15, Passed: 13, Failed: 1, Skipped: 1,
+	fix := call{CallID: "c1", Slug: "s1", GateKey: "code-burler-fix", Start: "2026-10-20T12:00:00Z", Discovered: 15, Passed: 13, Failed: 1, Skipped: 1,
 		SkippedRerunTests: 4, SkippedRerunBinaries: 2}
 	newerFinalize := call{CallID: "c4", Slug: "s2", GateKey: "finalize", Start: "2026-10-20T12:00:00Z", Discovered: 5, Passed: 5}
 	rerunCard := call{CallID: "c6", Slug: "s4", GateKey: "card", Start: "2026-10-20T11:59:00Z", Discovered: 11, Passed: 11,
@@ -201,8 +201,8 @@ func TestGateReport(t *testing.T) {
 		CPUSeconds    *float64 `json:"cpu_seconds"`
 	}
 	const atText, atNewerText = "2026-10-20T12:00:00Z", "2026-10-20T12:00:02Z"
-	fixRun := tierRunRow{Slug: "s1", GateKey: "webster-fix", CallID: "c1", ScopeForm: "computed", Host: "neve", Start: atNewerText, WallSeconds: 10}
-	fixRest := tierRunRow{Slug: "s1", GateKey: "webster-fix", CallID: "c1", ScopeForm: "computed", PartlyCarried: true, Host: "neve", Start: atText, WallSeconds: 1}
+	fixRun := tierRunRow{Slug: "s1", GateKey: "code-burler-fix", CallID: "c1", ScopeForm: "computed", Host: "neve", Start: atNewerText, WallSeconds: 10}
+	fixRest := tierRunRow{Slug: "s1", GateKey: "code-burler-fix", CallID: "c1", ScopeForm: "computed", PartlyCarried: true, Host: "neve", Start: atText, WallSeconds: 1}
 	unkeyedRun := tierRunRow{Slug: "s1", GateKey: "tiers 0,1 all", ScopeForm: "all", Host: "neve", Start: atText, WallSeconds: 3}
 	newerFinalizeRun := tierRunRow{Slug: "s2", GateKey: "finalize", CallID: "c4", ScopeForm: "all", Host: "neve", Start: atText, WallSeconds: 5, CPUSeconds: ptr(2)}
 	olderFinalizeRun := tierRunRow{Slug: "s2", GateKey: "finalize", CallID: "c0", ScopeForm: "all", Host: "neve", Start: "2026-10-17T12:00:00Z", WallSeconds: 7, CPUSeconds: ptr(6)}
@@ -245,14 +245,14 @@ func TestGateReport(t *testing.T) {
 		wantSlowest   []slowRow
 	}{
 		{"every group in slug, key then host order, and every call by start then id", "", time.Time{},
-			[]row{unkeyed, keyed, finalize, build, local, farm}, []call{olderFinalize, rerunCard, fix, newerFinalize}, []droppable{newestA, onlyB},
+			[]row{keyed, unkeyed, finalize, build, local, farm}, []call{olderFinalize, rerunCard, fix, newerFinalize}, []droppable{newestA, onlyB},
 			[]costRow{costsA, costsB, raisedZ},
 			[]tierRunRow{fixRun, fixRest, unkeyedRun, newerFinalizeRun, olderFinalizeRun, localCardRun, farmCardRun, crashedCardRun, rerunCardRun, guardCardRun},
 			[]slowRow{slowD, slowA1, slowB, slowA2, slowE}},
 		{"a slug keeps only that slug's groups and calls", "s2", time.Time{}, []row{finalize}, []call{olderFinalize, newerFinalize}, []droppable{newestA, onlyB},
 			[]costRow{costsA, costsB, raisedZ}, []tierRunRow{newerFinalizeRun, olderFinalizeRun}, []slowRow{slowA1, slowB, slowA2}},
 		{"a since drops a record started before it", "", at.Add(-24 * time.Hour),
-			[]row{unkeyed, keyed, {Slug: "s2", GateKey: "finalize", Host: "neve", TierRuns: 1, WaitSeconds: 1, WallSeconds: 5}, build, local, farm},
+			[]row{keyed, unkeyed, {Slug: "s2", GateKey: "finalize", Host: "neve", TierRuns: 1, WaitSeconds: 1, WallSeconds: 5}, build, local, farm},
 			[]call{rerunCard, fix, newerFinalize}, []droppable{newestA}, []costRow{costsA, raisedZ},
 			[]tierRunRow{fixRun, fixRest, unkeyedRun, newerFinalizeRun, localCardRun, farmCardRun, crashedCardRun, rerunCardRun, guardCardRun},
 			[]slowRow{slowD, slowA1, slowA2, slowE}},

@@ -204,7 +204,7 @@ lym closes that note once the run has moved on.
 
 ## Investigating a stop
 
-A stop is a notice, a halted run, or a message or escalation from a driver, webster or review loop.
+A stop is a notice, a halted run, or a message or escalation from a driver or review loop.
 First read what the stop itself shows: the message for a message, else `lym batten status <slug>`, filtered.
 When that names the action (run loop item 2, or `role-run-calls.md` for an escalation), take it yourself without a fork.
 The stop goes to a one-shot fork when the `error` field is empty or names no action,

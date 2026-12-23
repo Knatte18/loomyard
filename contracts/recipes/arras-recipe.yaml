@@ -43,7 +43,7 @@
 # someone.
 #
 # Weave's Stuck halts the run for a human too, with one exception: Weave declares on_reroute:
-# Plan-Burler-Review, and its producer marks a Stuck Reroute only when begin-batch left a new
+# Plan-Burler-Review, and its producer marks a Stuck Reroute only when a batch's dispatch left a new
 # plan-conflict record.
 # Shed's reroute cap bounds that edge, and a reroute spends no bounce budget.
 # PR-Review declares no on_reroute: its session fixes the pull request's findings in place, so nothing sends the run back to the ring.
@@ -269,7 +269,7 @@ producers:
             because it runs fix-scope: overlay with the plan directory in its target paths. When
             .lym/implementer/plan-conflict.md exists, the implementer's begin refused the approved plan
             against the current tree: each blocking finding it lists is a finding of this round,
-            fixed by editing only cards Webster's auto-rebaseline accepts: a pending card, or a
+            fixed by editing only cards Weaver accepts: a pending card, or a
             card of a failed or in-flight batch. When _lym/loom/amendment.yaml exists, each
             decision-record entry it names by title is a finding for each card that entry names
             while the entry's change is uncarried for that card, or, when the entry names no
@@ -277,8 +277,8 @@ producers:
             card when that card carries it, or, for a named card whose batch is done, when a card
             inserted with lym loom insert-card after the last begun batch carries it. A decision
             names each card by slug as well as number, because insert-card renumbers every later
-            card, so match cards by slug. Such a finding is fixed by editing only cards Webster's
-            auto-rebaseline accepts, a pending card or a card of a failed or in-flight batch, or
+            card, so match cards by slug. Such a finding is fixed by editing only cards Weaver accepts,
+            a pending card or a card of a failed or in-flight batch, or
             by inserting a card with lym loom insert-card after the last begun batch.
         rubric_stencil: loom-rubric-plan-review
         # fix-scope: overlay, matching motif-recipe.yaml's Discussion-Burler-Review row. The plan directory is fabric
@@ -355,20 +355,19 @@ producers:
         - name: expectation
           attempts: 3
 
-  # Weave is the implementer row: its Implementer engine builds the row with the implementer
-  # arras.implementer names, and batching the plan is that implementer's own business. Every
-  # implementer builds this row with these edges, as contracts/specs/implementer-spec.md pins.
+  # Weave is the implementer row: its Implementer engine builds it with Weaver, and batching the plan
+  # is Weaver's own business. The row's edges are those contracts/specs/implementer-spec.md pins.
   - name: Weave
     engine: Implementer
     on_done: Drift-Verify
     on_reroute: Plan-Burler-Review
     config:
-      implementer_setting: arras.implementer
-      # gates holds Merriam's run-level gate entries beside the plan-level verify gate the implementer adds itself.
-      # The drift entry runs the drift check at Merriam's turn ends and fails on a change nothing expects
-      # or a current capture that did not pass; Drift-Verify repeats the check as the guarantee.
-      # The guards element is the row's own and never reaches the implementer: it is the row's guard pass,
-      # run once the implementer reports Done, before Drift-Verify and the Code-Review perch.
+      # gates holds the row's own gate entries, which every batch attempt's gate spec ends with, beside
+      # the plan-level verify Weaver runs after the last batch. The drift entry runs the drift check at
+      # each batch strand's turn ends and fails on a change nothing expects or a current capture that did
+      # not pass; Drift-Verify repeats the check as the guarantee.
+      # The guards element is the row's own and never reaches Weaver: it is the row's guard pass,
+      # run once Weaver reports Done, before Drift-Verify and the Code-Review perch.
       # guards names the gate key of the pass, such as the repository-wide guard tests the batches' own calls leave out,
       # and fixer names the setting holding the model-spec of the cold fixer its failure goes to.
       # The pass spawns at most attempts plus one fixers; a failure they leave is posted to the run's parent
@@ -527,7 +526,7 @@ producers:
       # base with the parent branch, then lints the comments the round added from its own latest
       # pass, or from the merge base on a first round, then runs the hub's `code-burler-fix` key,
       # whose scope the gate derives itself. The row runs its own key and shares no pass with
-      # Webster's end gate; gate_key names another key of the hub's gate.yaml. A tree the
+      # Weave's plan-level verify; gate_key names another key of the hub's gate.yaml. A tree the
       # record already names passes without running, so a round that changed no code costs
       # nothing. A failure no fix mends, such as a cost baseline or a run no test judged, halts the
       # run at this row instead of re-prompting, and a resume continues from the kept review.

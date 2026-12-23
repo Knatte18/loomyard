@@ -65,7 +65,7 @@ func elsewhereVerdict(int) (OwnerVerdict, error) {
 func TestInnerRun_OwnerCheck(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	running := shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Webster"}
+	running := shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Weave"}
 	finalize := func(state shedengine.State, transient string) shedengine.Status {
 		return shedengine.Status{State: state, CurrentProducer: finalizeRow, Transient: transient}
 	}

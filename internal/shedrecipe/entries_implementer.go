@@ -1,7 +1,5 @@
-// entries_implementer.go implements the "Implementer" registry entry.
-// It builds a recipe's implementer row with the engine that a config setting names.
-// It also holds the closed table of implementer engines the setting chooses from,
-// and the row's guard pass, which runs once the implementer reports Done.
+// entries_implementer.go implements the "Implementer" registry entry, which builds the Weaver row.
+// It also holds the row's guard pass, which runs once Weaver reports Done.
 
 package shedrecipe
 
@@ -17,62 +15,23 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// implementerSettingKey is the row Config key holding the `module.key` reference of the setting that names the implementer.
-const implementerSettingKey = "implementer_setting"
-
 // implementerGuardsEntry is the name of the element of the row's "gates" list that carries the guard pass.
-// The element is the row's own and never reaches the implementer, whose gates run inside its sessions.
+// The element is the row's own and never reaches Weaver, whose gates run inside its sessions.
 const implementerGuardsEntry = "guards"
 
 // guardsElementKeys are the keys the guards element may carry.
 var guardsElementKeys = []string{"name", "attempts", gateFixerKey, gateGuardsKey}
 
-// implementers maps each value the implementer setting may hold to the Constructor that builds the implementer row.
-// Every implementer builds the same row with the same edges, so a choice never skips a row or enters one conditionally.
-var implementers = map[string]Constructor{
-	"webster": websterEntry,
-	"weaver":  weaverEntry,
-}
-
 // implementerEntry is the Constructor for the "Implementer" registry row.
-// It reads the setting that the row's implementer_setting key names, through Env.Setting.
-// It builds the row with that implementer's Constructor.
-// The Constructor gets every other key of the row's Config, bar the guards element of its "gates" list.
+// It builds the row with weaverEntry, which gets the row's Config bar the guards element of its "gates" list.
 // The built row runs the guard pass that element asks for once it reports Done, and then the format step,
-// so the pass's fixer works on the files as the implementer left them.
-// It refuses a row whose implementer_setting is absent, empty or not a string.
-// It also refuses a setting that holds anything but one implementer name.
-// Each refusal names the way forward.
+// so the pass's fixer works on the files as Weaver left them.
 func implementerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
-	if raw, present := cfg[implementerSettingKey]; present {
-		text, isString := raw.(string)
-		if !isString {
-			return nil, fmt.Errorf("shedrecipe: Implementer: row %q: config key %q holds %#v, want a module.key string; way forward: set %s to a module.key string such as %q", row.Name, implementerSettingKey, raw, implementerSettingKey, "arras.implementer")
-		}
-		if text == "" {
-			return nil, fmt.Errorf("shedrecipe: Implementer: row %q: config key %q is empty; way forward: set %s to the module.key setting naming the implementer, such as %q", row.Name, implementerSettingKey, implementerSettingKey, "arras.implementer")
-		}
-	}
-	value, ref, named, err := readSetting("Implementer", row, cfg, implementerSettingKey, env)
+	rest, guards, err := splitImplementerGuards(row, cfg, env)
 	if err != nil {
 		return nil, err
 	}
-	if !named {
-		return nil, fmt.Errorf("shedrecipe: Implementer: row %q: config key %q is absent; way forward: set %s to the module.key setting naming the implementer, such as %q", row.Name, implementerSettingKey, implementerSettingKey, "arras.implementer")
-	}
-	name, _ := value.(string)
-	build, ok := implementers[name]
-	if !ok {
-		accepted := strings.Join(slices.Sorted(maps.Keys(implementers)), ", ")
-		return nil, fmt.Errorf("shedrecipe: Implementer: row %q: setting %q (%s) holds %#v, want one of %s; way forward: run \"lym config %s --set %s=<implementer>\" with one of %s", row.Name, ref.Text, ref, value, accepted, ref.Module, ref.Key, accepted)
-	}
-	rest := maps.Clone(cfg)
-	delete(rest, implementerSettingKey)
-	rest, guards, err := splitImplementerGuards(row, rest, env)
-	if err != nil {
-		return nil, err
-	}
-	producer, err := build(row, rest, env)
+	producer, err := weaverEntry(row, rest, env)
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +56,7 @@ type implementerGuards struct {
 // They name the setting of the fixer's model-spec and the gate key of the pass.
 // A setting that holds "" turns the fixer off and so the pass, and the returned request is then nil.
 // A cfg with no such element comes back unchanged.
-// A malformed "gates" key is left for the implementer's own gate resolution to report.
+// A malformed "gates" key is left for Weaver's own gate resolution to report.
 // Every refusal names the row and the way forward.
 func splitImplementerGuards(row RowIdentity, cfg Config, env Env) (Config, implementerGuards, error) {
 	elems, present, err := configMapList(cfg, "gates")

@@ -33,9 +33,9 @@ func TestAskingSessions(t *testing.T) {
 			"AQuestionAsksAndAnIdlePromptDoesNot",
 			[]shuttleengine.RunSessionState{
 				session("ly:orch", shuttleengine.SessionAsking, shuttleengine.SessionCauseAwaitingInput),
-				session("ly:task:webster", shuttleengine.SessionAsking, shuttleengine.SessionCauseAsk),
+				session("ly:task:weaver", shuttleengine.SessionAsking, shuttleengine.SessionCauseAsk),
 			},
-			[]hubview.AskingSession{{Strand: "ly:task:webster", Since: at}},
+			[]hubview.AskingSession{{Strand: "ly:task:weaver", Since: at}},
 			true,
 		},
 		{

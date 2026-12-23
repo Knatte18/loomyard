@@ -23,7 +23,7 @@ func TestTrailerRules(t *testing.T) {
 		tests := []struct {
 			name, message, want string
 		}{
-			{"TrailerShapedSubject", "webster: record-batch 01 done", "webster: record-batch 01 done\n\nWarp-SHA: abc123"},
+			{"TrailerShapedSubject", "weaver: record-batch 01 done", "weaver: record-batch 01 done\n\nWarp-SHA: abc123"},
 			{"BodyParagraphs", "docs: sync\n\nExplains why\nover two lines.", "docs: sync\n\nExplains why\nover two lines.\n\nWarp-SHA: abc123"},
 			{"JoinsATrailerBlock", "docs: sync\n\nCo-authored-by: Someone <someone@example.com>", "docs: sync\n\nCo-authored-by: Someone <someone@example.com>\nWarp-SHA: abc123"},
 		}

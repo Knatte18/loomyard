@@ -193,9 +193,9 @@ func burlerReviewEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedPro
 	snapshot.Scope, snapshot.Paths = profile.FixScope, profile.Target.Paths
 	opts := burlerengine.RunOpts{Timeout: burlerRowTimeout(timeoutS, env), ReviewKey: segment.ReviewKey}
 	halfDeps := shedadapters.BurlerHalfDeps{Runner: env.Burler, Models: segment.Models, Fans: fans, Assist: segment.Assist, Parent: segment.Parent, GateFindingsPath: env.gateFindingsPath(row.Name), Snapshot: &snapshot, DecisionRecordPath: env.DecisionRecordPath, HardenerRound: hardenRound, Diff: diff, Rubric: rubric}
-	// Only the plan segment's review answers to the plan amendment record and the plan executor's halt reason.
+	// Only the plan segment's review answers to the plan amendment record.
 	if row.Name == loomshed.NamePlanBurlerReview {
-		halfDeps.AmendmentTitles, halfDeps.HaltConflictDir = amendmentTitlesAt(env.AmendmentPath), env.HaltConflictDir
+		halfDeps.AmendmentTitles = amendmentTitlesAt(env.AmendmentPath)
 	}
 	producer, err := shedadapters.NewBurlerReviewProducer(row.Name, halfDeps, profile, opts, runDir, env.Now)
 	if err != nil {
@@ -229,8 +229,8 @@ func reviewRubricNotes(row RowIdentity, env Env, runDir string) (shedadapters.Ru
 		GateTiers: env.GateTiers,
 		Amendment: shedadapters.AmendmentNote(runDir),
 	}
-	if env.WebsterRecord != nil {
-		notes.WebsterRecord = env.WebsterRecord()
+	if env.RunRecord != nil {
+		notes.RunRecord = env.RunRecord()
 	}
 	if env.ReviewBase != nil {
 		base, err := env.ReviewBase()
@@ -251,7 +251,7 @@ func reviewRubricNotes(row RowIdentity, env Env, runDir string) (shedadapters.Ru
 
 // burlerFixEntry is the Constructor for the "BurlerFix" registry row.
 // The "gates" key selects its validator, since every fix row shares this constructor.
-// The Webster and Darn fixers name the "verify" gate, so a round that changed code ends with a passing verify;
+// The code-review and Darn fix rows name the "verify" gate, so a round that changed code ends with a passing verify;
 // the review segments name their own validators.
 // The optional "gate_key" string names the hub's gate.yaml key that the "verify" gate runs.
 // Without it, the key is the row name in lower case.

@@ -81,7 +81,7 @@ func TestDetectDrift_RenameAutoRepairsAndAmends(t *testing.T) {
 
 // TestDetectDrift_HandBuiltDelta covers the findings and side effects of DetectDrift's gates over a hand-built delta.
 // Gate one reads the full plan's declared Rename pairs, not the pending view.
-// The card whose rename the delta reports is the one record-batch excludes from the pending view,
+// The card whose rename the delta reports is the one left out of the pending view when its batch is recorded,
 // so an index built over the pending view would let the declared rename fall through to the repair path.
 // The repair would then rewrite the plan as exact-tier drift and append an amendment.
 // Two cards declaring a rename of the same old symbol are legal under every plan-format check.
@@ -111,7 +111,7 @@ func TestDetectDrift_HandBuiltDelta(t *testing.T) {
 		name  string
 		files map[string]string
 		cards []string
-		// pendingFirstCard drops every card but card 1 from the pending view, as record-batch does for the card it records.
+		// pendingFirstCard drops every card but card 1 from the pending view, as recording card 1's batch does.
 		pendingFirstCard bool
 		delta            quarry.DeltaAnswer
 		reported         []planindex.Rename

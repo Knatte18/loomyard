@@ -57,21 +57,18 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxrec"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 	"gopkg.in/yaml.v3"
 )
 
 // nilLegal holds the dotted paths NilSeams skips: seams whose nil is a documented default rather than a missing wiring.
 var nilLegal = map[string]bool{
-	// The hub's language row is table data the shell guard reads, not a seam; its nil fields mean a fact the row lacks.
-	"WebsterDeps.ShuttleCfg.Language": true,
 	"Now":                             true,
 	"VerifyMergeBase":                 true,
 	"ReviewBase":                      true,
 	"VerifyTreeScope":                 true,
 	"VerifyBudget.Notify":             true,
 	"GateFixer":                       true,
-	"WebsterRecord":                   true,
+	"RunRecord":                       true,
 	"PreflightBatcher":                true,
 	"PreflightStencils":               true,
 	"PreflightDrift":                  true,
@@ -122,15 +119,7 @@ var nilLegal = map[string]bool{
 	"Landing.TraceFailure":            true,
 	"Landing.Registry":                true,
 	"Landing.Config.CreditEngines":    true,
-	"WebsterDeps.Batcher":             true,
-	"WebsterDeps.Roles":               true,
-	"WebsterDeps.ParentBranch":        true,
-	"WebsterDeps.MergeParent":         true,
-	"WebsterDeps.InstructionFiles":    true,
-	"WebsterDeps.Geom.Git":            true,
-	"WebsterDeps.Geom.GateSlots":      true,
 	"ConfigDirs.Local":                true,
-	"WebsterDeps.Geom.GateConfig":     true,
 	"WeaverDeps.Batcher":              true,
 	"WeaverDeps.Verify":               true,
 	"WeaverDeps.DropPass":             true,
@@ -335,13 +324,13 @@ func LandingDeps(t testing.TB, dir string) landingshed.Deps {
 func ReworkDeps(t testing.TB, dir string) loomshed.PRReworkDeps {
 	t.Helper()
 	return loomshed.PRReworkDeps{
-		PlanDir:        mustMkdir(t, filepath.Join(dir, "rework-plan")),
-		ReworkDir:      mustMkdir(t, filepath.Join(dir, "rework-rounds")),
-		ReworkDirRel:   "_lym/loom/rework",
-		ReviewsDir:     mustMkdir(t, filepath.Join(dir, "rework-reviews")),
-		AmendmentPath:  filepath.Join(dir, "rework-amendment.yaml"),
-		ReadCommitted:  func(string) ([]byte, bool, error) { return nil, false, nil },
-		ArchiveWebster: func(string) error { return nil },
+		PlanDir:          mustMkdir(t, filepath.Join(dir, "rework-plan")),
+		ReworkDir:        mustMkdir(t, filepath.Join(dir, "rework-rounds")),
+		ReworkDirRel:     "_lym/loom/rework",
+		ReviewsDir:       mustMkdir(t, filepath.Join(dir, "rework-reviews")),
+		AmendmentPath:    filepath.Join(dir, "rework-amendment.yaml"),
+		ReadCommitted:    func(string) ([]byte, bool, error) { return nil, false, nil },
+		ArchiveRunRecord: func(string) error { return nil },
 	}
 }
 
@@ -373,10 +362,9 @@ func TemplateSetting(module, key string) (any, error) {
 var fixedGateLists = map[string][]int{
 	"card":            {0, 1},
 	"batch":           {0, 1},
-	"webster":         {0, 1},
+	"weave":           {0, 1},
 	"finalize":        {0, 1},
 	"adopt":           {0, 1},
-	"webster-fix":     {0, 1},
 	"darn-write":      {0, 1},
 	"code-burler-fix": {0, 1},
 	"pr-review":       {0, 1},
@@ -488,7 +476,6 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 		GateFindingsFile:      func(row string) string { return filepath.Join(dir, "gate-findings", row+".md") },
 		DecisionRecordPath:    filepath.Join(dir, "decision-record.md"),
 		AmendmentPath:         filepath.Join(dir, "plan-amendment.yaml"),
-		HaltConflictDir:       mustMkdir(t, filepath.Join(dir, "halt-conflict")),
 		PatternRecordPath:     filepath.Join(dir, "decision-record.md"),
 		RefuseRaw:             []string{"go test"},
 		SupportLogPath:        filepath.Join(dir, "support-log.md"),
@@ -512,18 +499,12 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 			"Code-Review":       fullEnvSegment(3, "loom.yaml"),
 			"Harden-Review":     fullEnvSegment(3, "hardener.yaml"),
 		},
-		WebsterRun: func(websterengine.RunDeps, websterengine.RunOptions) (websterengine.RunResult, error) {
-			return websterengine.RunResult{}, nil
-		},
-		WebsterDeps:   shedfake.WebsterSeams(),
-		CommitWebster: func() error { return nil },
 		WeaverRun: func(weaverengine.RunDeps) (weaverengine.RunResult, error) {
 			return weaverengine.RunResult{}, nil
 		},
 		WeaverDeps: shedfake.WeaverSeams(),
-		ImplementerSeam: weaverengine.ActiveDeps{
+		RunState: weaverengine.StateDeps{
 			AnchorRoot:   filepath.Join(dir, "anchor"),
-			Setting:      func() (string, error) { return "webster", nil },
 			StateHistory: func() ([]weaverengine.StateVersion, error) { return nil, nil },
 			TaskHead:     func() (string, error) { return "task-head", nil },
 			LiveStrands:  liveStrands,

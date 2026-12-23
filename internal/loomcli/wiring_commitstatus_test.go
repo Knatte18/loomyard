@@ -22,7 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // TestNewCommitStatusSeam_OrdinaryPath checks the seam with MergeActive false and no board-status writer.
@@ -73,7 +72,7 @@ func TestNewCommitStatusSeam_OrdinaryPath(t *testing.T) {
 
 // TestNewCommitStatusSeam_BoardStatus asserts the seam's board status write.
 // The status reads "<FSM state> · <producer>" and is written only when it changed.
-// At the implementer row it also shows the run's active implementer.
+// At the implementer row it also shows the implementer.
 // A running transition at Finalize reads landing, a paused one paused and an awaiting one halted.
 // It writes nothing for a finished run.
 // It retries a failed write on the next transition and still commits when the board write fails.
@@ -102,7 +101,6 @@ func TestNewCommitStatusSeam_BoardStatus(t *testing.T) {
 			written = append(written, status)
 			return nil
 		},
-		Implementer: func() string { return "Weaver" },
 	}
 
 	seam := newCommitStatusSeam(deps)
@@ -341,7 +339,7 @@ func TestStatusCommitPathspec(t *testing.T) {
 }
 
 // TestPlanCommitPathspec asserts the plan commit always names the plan directory.
-// It adds each implementer's durable directory only when it holds a file.
+// It adds Weaver's durable directory only when it holds a file.
 // An empty or absent directory would make the pathspec match nothing and fail.
 func TestPlanCommitPathspec(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -358,14 +356,13 @@ func TestPlanCommitPathspec(t *testing.T) {
 	}
 
 	tests := []struct {
-		name        string
-		setup       func(t *testing.T, anchorPath string)
-		wantWebster bool
-		wantWeaver  bool
+		name       string
+		setup      func(t *testing.T, anchorPath string)
+		wantWeaver bool
 		// wantAmendment marks a row whose setup writes the plan amendment record.
 		wantAmendment bool
 	}{
-		{name: "no webster directory", setup: func(t *testing.T, anchorPath string) {}},
+		{name: "no weaver directory", setup: func(t *testing.T, anchorPath string) {}},
 		{
 			name: "amendment record present",
 			setup: func(t *testing.T, anchorPath string) {
@@ -374,21 +371,14 @@ func TestPlanCommitPathspec(t *testing.T) {
 			wantAmendment: true,
 		},
 		{
-			name: "empty webster and archive directories",
+			name: "empty weaver and archive directories",
 			setup: func(t *testing.T, anchorPath string) {
-				for _, d := range []string{websterengine.Dir(anchorPath), filepath.Join(planparser.PlanDir(anchorPath), planparser.ArchiveDirName("20260101T000000Z", ""), "webster")} {
+				for _, d := range []string{weaverengine.Dir(anchorPath), filepath.Join(planparser.PlanDir(anchorPath), planparser.ArchiveDirName("20260101T000000Z", ""), "weaver")} {
 					if err := os.MkdirAll(d, 0o755); err != nil {
 						t.Fatal(err)
 					}
 				}
 			},
-		},
-		{
-			name: "webster directory holding a file",
-			setup: func(t *testing.T, anchorPath string) {
-				writeFile(t, filepath.Join(websterengine.Dir(anchorPath), "state.json"))
-			},
-			wantWebster: true,
 		},
 		{
 			name: "weaver directory holding a file",
@@ -404,9 +394,6 @@ func TestPlanCommitPathspec(t *testing.T) {
 			location := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
 			tt.setup(t, location.AnchorPath())
 			want := []string{planparser.PlanDirRel()}
-			if tt.wantWebster {
-				want = append(want, websterengine.DirRel())
-			}
 			if tt.wantWeaver {
 				want = append(want, weaverengine.DirRel())
 			}

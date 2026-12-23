@@ -33,15 +33,15 @@ func TestFormatStep_BuildRowsRunItLast(t *testing.T) {
 		build func(t *testing.T) (Env, Constructor, Config)
 	}{
 		{"Implementer", func(t *testing.T) (Env, Constructor, Config) {
-			return newImplementerTestEnv(t), implementerEntry, Config{implementerSettingKey: "arras.implementer"}
+			return newTestEnv(t), implementerEntry, Config{}
 		}},
 		{"ImplementerWithAGuardPass", func(t *testing.T) (Env, Constructor, Config) {
-			env := newImplementerTestEnv(t)
-			env.Setting = fakeSetting(map[string]any{"arras.implementer": "webster", "arras.gate_fixer": "opus"})
+			env := newTestEnv(t)
+			env.Setting = fakeSetting(map[string]any{"arras.gate_fixer": "opus"})
 			env.GuardCommand = func(string) (string, error) { return "lym gate test --wait --gate darn-guards", nil }
 			recordGateFixer(&env)
 			guards := map[string]any{"name": "guards", "attempts": 1, "fixer": "arras.gate_fixer", "guards": "darn-guards"}
-			return env, implementerEntry, Config{implementerSettingKey: "arras.implementer", "gates": []any{guards}}
+			return env, implementerEntry, Config{"gates": []any{guards}}
 		}},
 		{"DarnWrite", func(t *testing.T) (Env, Constructor, Config) {
 			return darnTestEnv(t), darnWriteEntry, gatesCfg("verify", 2)

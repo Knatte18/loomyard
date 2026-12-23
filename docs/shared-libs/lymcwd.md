@@ -138,7 +138,7 @@ see "What moved out" below.
 
 ## What moved out
 
-Every per-module durable-storage subdirectory (`_lym/plan`, `_lym/webster`, and the rest) is that module's own private relative-path constant.
+Every per-module durable-storage subdirectory (`_lym/plan`, `_lym/weaver`, and the rest) is that module's own private relative-path constant.
 The owning module joins it onto `AnchorPath()` directly, never through a `lymcwd` function call.
 Records-sibling paths and junction construction belong to `internal/fabricengine`,
 as do the prime and sibling-worktree lookups they are built from (for example `RecordsWorktree` and `WorktreePath`).

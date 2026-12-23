@@ -30,9 +30,6 @@ The record is `manifest.json` in the run directory.
 - The guard item `read-only-edit-deny` is keyed to the Claude engine:
   it refuses a call of Claude Code's file-writing tools on a path other than the run's output files, and Codex's hooks cannot refuse an `apply_patch` call.
   A read-only launch requires an engine that can refuse those edits, so a start refuses it on Codex and it runs on Claude alone.
-- The guard item `webster-fork-deny` belongs to fork support.
-  The comparison asks for it only of an engine that meets the fork requirement, so on an engine that does not, the item is listed and not compared.
-  The day that engine reports fork support, the parity test fails until it delivers a fork deny.
 
 A launch keeps a copy of its record at `manifests/<run id>.json` under the run-directory root, once the run record is saved.
 Nothing removes the copy.

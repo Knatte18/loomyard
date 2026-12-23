@@ -27,7 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/websterengine"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
 // atFinalize puts the run slug at its Finalize row, with a status file and a change description.
@@ -61,7 +61,7 @@ func (f *parentFixture) finalize(slug string, squash bool) (*landingshed.Finaliz
 	pair := f.atFinalize(slug)
 	cfg := landingshed.Config{Squash: squash, Conflict: "claude:test-model", ConflictTimeoutMin: 1}
 	statusFile, statusLock := shedrun.StatusFile(pair, shedrun.SelfRunID), shedrun.StatusLock(pair, shedrun.SelfRunID)
-	deps := landingDeps(pair, shedrun.RecipeTapestry, websterengine.Geometry{StencilsDir: f.t.TempDir()}, f.branches[slug], f.branch,
+	deps := landingDeps(pair, shedrun.RecipeTapestry, weaverengine.Geometry{StencilsDir: f.t.TempDir()}, f.branches[slug], f.branch,
 		false, modelspec.Registry{}, &shuttleengine.Runner{}, cfg, "", nil, nil, nil, planVerifySource(pair), parentLockDeps(pair, shedrun.SelfRunID, statusFile, statusLock))
 	deps.GateKey = "finalize"
 	deps.VerifyCommand = nil

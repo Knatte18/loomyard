@@ -305,6 +305,8 @@ func ConfigPerNameMaps() []string {
 // a file that still sets one is refused, naming the key.
 // `gate.farm.slots` is retired as a machine key, which a machine file may still hold;
 // the move table drops it from every other file.
+// The move table also renames `gate.gates.webster` to `gate.gates.weave`, so a hub keeps the tiers it set there.
+// It drops `gate.gates.webster-fix`.
 // `gate.tiers` and `gate.build` carry the shape their decode gives them.
 // So `--set` reaches one key inside a tier or the build step, such as `tiers.tier0.env.LYM_TEST_TIER`;
 // it refuses a key neither holds.
@@ -360,7 +362,11 @@ func ConfigSpec() configengine.Spec {
 			"test_map_max_age_days": configengine.CategoryCrossPair,
 			retiredFarmSlotsKey:     configengine.CategoryMachine,
 		},
-		CrossMoves: []configengine.CrossMove{{Module: configModule, Key: retiredFarmSlotsKey, Drop: true}},
+		MovedKeys: map[string]string{GatesKey + "." + RetiredWeaveGateKey: GatesKey + "." + WeaveGateKey},
+		CrossMoves: []configengine.CrossMove{
+			{Module: configModule, Key: retiredFarmSlotsKey, Drop: true},
+			{Module: configModule, Key: GatesKey + ".webster-fix", Drop: true},
+		},
 	}
 }
 

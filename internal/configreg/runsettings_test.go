@@ -50,7 +50,7 @@ func TestPrepareRunSettings(t *testing.T) {
 		},
 		{
 			name:     "the settings of a module a build removed are dropped without a refusal",
-			settings: map[string]any{"area": map[string]any{"enabled": true}},
+			settings: map[string]any{"area": map[string]any{"enabled": true}, "webster": map[string]any{"master": "opus"}},
 			wantDocs: map[string]string{},
 		},
 		{
@@ -89,9 +89,9 @@ func TestPrepareRunSettings(t *testing.T) {
 			wantWayForwardOf: "plan_max_bounces",
 		},
 		{
-			name:        "a batcher active is retired and refused naming the implementer keys",
+			name:        "a batcher active is retired and refused naming the implementer key",
 			settings:    map[string]any{"batcher": map[string]any{"active": "wide"}},
-			wantRefusal: `key "batcher.active" is retired; way forward: name each implementer's profile in its own config instead, webster.batch_profile and weaver.batch_profile`,
+			wantRefusal: `key "batcher.active" is retired; way forward: name the profile in weaver.batch_profile instead`,
 			wantModule:  "batcher",
 			wantInvalid: true,
 		},

@@ -5,10 +5,9 @@ one `shedrecipe` map, row values by key, and a loom recipe's `contract: loom` de
 
 ## Recipe registry
 
-Rule: Adding producer, recipe row or block gate: one `Constructor` or `BlockGates` map in `shedrecipe`, bar `Implementer`'s; row values by key, side actions as `Command` rows, off switches per the background.
+Rule: Adding producer, recipe row or block gate: one `Constructor` or `BlockGates` map in `shedrecipe`; row values by key, side actions as `Command` rows, off switches per the background.
 
 Every producer is registered in one `map[string]Constructor` in `internal/shedrecipe`, reached through `Lookup`.
-The one exception is `Implementer`'s entry, which builds a recipe's implementer row with the engine a setting chooses.
 
 ### Setting lookup
 

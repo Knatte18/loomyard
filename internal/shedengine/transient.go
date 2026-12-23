@@ -34,8 +34,6 @@ const (
 	TransientBoardPush TransientClass = "board-push"
 	// TransientStrandLost is an agent whose strand can take no keys: reed does not track it or its pane is gone.
 	TransientStrandLost TransientClass = "strand-lost"
-	// TransientFixerFork is a fixer the run's agent asked for whose spawn failed.
-	TransientFixerFork TransientClass = "fixer-fork"
 	// TransientAgentAPIError is an agent session that started and stalled on an error from its provider's API.
 	// The session then died, or its run was ended on that stall.
 	// A death after any other stall, or after none, never qualifies.
@@ -46,7 +44,7 @@ const (
 // Such a failure of a Go-driven run takes no other automatic retry, so that the bound counts every fresh start.
 func (c TransientClass) DriverBounded() bool {
 	switch c {
-	case TransientAgentStart, TransientBoardClaim, TransientStrandLost, TransientFixerFork:
+	case TransientAgentStart, TransientBoardClaim, TransientStrandLost:
 		return true
 	}
 	return false

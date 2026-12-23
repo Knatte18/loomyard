@@ -54,10 +54,6 @@ const (
 	DeliveryOmitted ManifestDelivery = "omitted"
 )
 
-// WebsterForkDenyKey is the guard key of the deny on `lym webster` that a session allowed to fork carries.
-// It belongs to fork support, so a comparison asks for it only of an engine that meets the fork requirement.
-const WebsterForkDenyKey = "webster-fork-deny"
-
 // The keys of the compared manifest items that are no skill, passage, file or shell-guard row.
 // Every engine keys its items with these, since the comparison matches items by channel and key.
 const (

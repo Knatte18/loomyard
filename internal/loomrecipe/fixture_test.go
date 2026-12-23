@@ -595,7 +595,7 @@ func buildSequenceFixture(t *testing.T) (anchorPath string, env shedrecipe.Env, 
 	env.RecordSeed.SupportLogPath = supportLogPath
 	env.RecordSeed.DiscussionDir = discussionDir
 	env.WeaverRun = fakeWeaverRun
-	env.ImplementerSeam.AnchorRoot = dir
+	env.RunState.AnchorRoot = dir
 	env.Landing = landing
 	env.Shuttle = newLoomShuttle(planDir, true)
 	env.RunRoot = runRoot
@@ -741,7 +741,7 @@ var wantProducerTable = []wantProducerRow{
 	{loomshed.NameDependencyAwait, "DependencyAwait", dependencyAwaitType},
 	{loomshed.NameDriftAwait, "DriftAwait", driftAwaitType},
 	{loomshed.NameDriftExpect, "DriftExpect", driftExpectType},
-	{loomshed.NameWeave, "Implementer", reflect.TypeOf(loomshed.NewWeaverProducer("", configengine.Dirs{}, nil, weaverengine.RunDeps{}, weaverengine.ActiveDeps{}))},
+	{loomshed.NameWeave, "Implementer", reflect.TypeOf(loomshed.NewWeaverProducer("", configengine.Dirs{}, nil, weaverengine.RunDeps{}, weaverengine.StateDeps{}))},
 	{loomshed.NameDriftVerify, "DriftVerify", driftVerifyType},
 	{loomshed.NameCodeBouncer, "Bouncer", bouncerType},
 	{loomshed.NameCodeBurlerReview, "BurlerReview", burlerReviewType},

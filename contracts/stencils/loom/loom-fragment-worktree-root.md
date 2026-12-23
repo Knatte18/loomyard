@@ -1,5 +1,5 @@
 <!-- This is where a session that changes code in a task's worktree runs its shell commands, and how it names paths in them.
-     gatefix-fragment-fix-rules, the Webster implementer body and the Weaver batch template include it, with no pipeline.
+     gatefix-fragment-fix-rules and the Weaver batch template include it, with no pipeline.
      Its one marker, {{.worktree_root}}, is filled from the includer's values.
      It includes the engine blocks standing-instructions and absolute-paths. -->
 

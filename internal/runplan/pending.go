@@ -24,7 +24,7 @@ func PendingPartition(plan *planparser.Plan, st *State, b batcher.Batcher, sizes
 		return done, nil, nil
 	}
 
-	fresh, err := b.Batch(plan, remaining, sizes, len(done), batcher.StartBase{})
+	fresh, err := b.Batch(plan, remaining, sizes, len(done))
 	if err != nil {
 		return nil, nil, fmt.Errorf("runplan: batch the remaining cards of plan %s: %w", plan.Dir, err)
 	}
@@ -68,7 +68,7 @@ func PendingPartitionKeepingBegun(plan *planparser.Plan, st *State, begun []stri
 		return done, []batcher.Batch{kept}, nil
 	}
 
-	fresh, err := b.Batch(plan, remaining, sizes, len(done)+1, batcher.StartBase{})
+	fresh, err := b.Batch(plan, remaining, sizes, len(done)+1)
 	if err != nil {
 		return nil, nil, fmt.Errorf("runplan: batch the remaining cards of plan %s: %w", plan.Dir, err)
 	}

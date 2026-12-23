@@ -140,7 +140,7 @@ func TestTrace(t *testing.T) {
 			},
 		},
 		{
-			name:    "a card Webster holds no record of gets batch 0 and an empty range",
+			name:    "a card the run state holds no record of gets batch 0 and an empty range",
 			log:     buildFailure("internal/n", "internal/n/n.go:6:1"),
 			enclose: map[string]quarry.EncloseResult{"internal/n/n.go:6": found("internal/n/n.go", "internal/n#Thing")},
 			want: verifytree.FailureTrace{

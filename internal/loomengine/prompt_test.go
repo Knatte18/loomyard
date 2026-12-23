@@ -24,10 +24,8 @@ func newMinimalStencilsDir(t *testing.T) string {
 	stencilkit.Remove(t, dir,
 		"pattern-directive-implementer",
 		"pattern-directive-review-fix",
-		"pattern-directive-orchestrator",
 		"friction-directive-implementer",
 		"friction-directive-review-fix",
-		"friction-directive-orchestrator",
 		"friction-directive-interview",
 	)
 	return dir

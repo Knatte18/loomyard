@@ -438,7 +438,7 @@
 //
 // The activity reading (ActivityReader) takes the session's last activity, its forks included.
 // A fork with a tool call that has no result, last written within `bashMaxTimeout`, reads as active now.
-// A held foreground call writes nothing, so a Master waiting on a working fork would otherwise read quiet.
+// A held foreground call writes nothing, so a session waiting on a working fork would otherwise read quiet.
 // It also reports an API error: the newest main-chain assistant entry that carries `isApiErrorMessage`.
 // A sidechain entry never counts, and a later normal turn end clears the error.
 // The usage limit carries the reset time the entry's text states, if it has a readable `resets 2pm (Europe/Oslo)` clause.

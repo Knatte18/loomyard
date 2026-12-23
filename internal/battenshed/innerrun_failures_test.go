@@ -287,7 +287,7 @@ func TestInnerRun_ReadFailuresLogOncePerEpisode(t *testing.T) {
 
 	t.Run("a parent lock release logs one Info and no Warn", func(t *testing.T) {
 		buf := logcapture.CaptureVerbose(t)
-		h := newLockHarness(t, shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Webster"})
+		h := newLockHarness(t, shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Weave"})
 		h.record = loopRecord()
 		h.agents = []parentlock.AgentState{{Name: "writer", Waiting: true}}
 

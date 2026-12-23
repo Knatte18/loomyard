@@ -13,7 +13,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
-	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"gopkg.in/yaml.v3"
 )
@@ -114,7 +113,7 @@ func TestBuildRoundContext(t *testing.T) {
 
 	// env is what a row's setup lays out: the run directory, the decision record's path and the run's anchor.
 	type env struct {
-		runDir, recordPath, anchor, amendment, conflictDir string
+		runDir, recordPath, anchor, amendment string
 	}
 	// complete lays round 1 out as complete, with decisions not routed, as most rows start.
 	complete := func(t *testing.T, e env) { writeCompleteRound(t, e.runDir, 1, false) }
@@ -142,7 +141,7 @@ func TestBuildRoundContext(t *testing.T) {
 		setup func(t *testing.T, e env)
 		// withAnchor passes the run's anchor to the builder.
 		withAnchor bool
-		// withPlanPaths passes the amendment record and the conflict directory to the builder.
+		// withPlanPaths passes the amendment record to the builder.
 		withPlanPaths bool
 		// withHardenerRound marks the round as a hardener round to the builder.
 		withHardenerRound bool
@@ -397,30 +396,14 @@ func TestBuildRoundContext(t *testing.T) {
 			},
 		},
 		{
-			name: "HaltReasonComesFromTheHaltFile", withPlanPaths: true,
-			setup: then(func(t *testing.T, e env) {
-				if err := runplan.WriteHaltReason(e.conflictDir, "cards ran out"); err != nil {
-					t.Fatalf("WriteHaltReason() = %v; want nil", err)
-				}
-			}),
-			check: func(t *testing.T, got *burlerengine.RoundContext, _ env) {
-				if got.HaltReason != "cards ran out" {
-					t.Errorf("HaltReason = %q; want %q", got.HaltReason, "cards ran out")
-				}
-			},
-		},
-		{
 			name: "PlanPathsLeftEmptyReadNothing",
 			setup: then(func(t *testing.T, e env) {
 				writeDecisionRecord(t, e.recordPath, addedEntry("Fix the batch order", "swap cards 3 and 4"))
 				writeRoundFileWith(t, e.amendment, "titles:\n  - Fix the batch order\n")
-				if err := runplan.WriteHaltReason(e.conflictDir, "cards ran out"); err != nil {
-					t.Fatalf("WriteHaltReason() = %v; want nil", err)
-				}
 			}),
 			check: func(t *testing.T, got *burlerengine.RoundContext, _ env) {
-				if len(got.AmendingTexts) != 0 || got.HaltReason != "" {
-					t.Errorf("AmendingTexts = %q and HaltReason = %q; want neither", got.AmendingTexts, got.HaltReason)
+				if len(got.AmendingTexts) != 0 {
+					t.Errorf("AmendingTexts = %q; want none", got.AmendingTexts)
 				}
 			},
 		},
@@ -431,7 +414,7 @@ func TestBuildRoundContext(t *testing.T) {
 			root := t.TempDir()
 			e := env{
 				runDir: filepath.Join(root, "run"), recordPath: filepath.Join(root, "decisions.md"), anchor: filepath.Join(root, "anchor"),
-				amendment: filepath.Join(root, "amendment.yaml"), conflictDir: filepath.Join(root, "conflict"),
+				amendment: filepath.Join(root, "amendment.yaml"),
 			}
 			if err := os.MkdirAll(e.runDir, 0o755); err != nil {
 				t.Fatalf("MkdirAll(run dir) = %v; want nil", err)
@@ -448,7 +431,7 @@ func TestBuildRoundContext(t *testing.T) {
 				paths.AnchorPath = e.anchor
 			}
 			if tt.withPlanPaths {
-				paths.AmendmentTitles, paths.ConflictDir = amendmentTitlesFile(e.amendment), e.conflictDir
+				paths.AmendmentTitles = amendmentTitlesFile(e.amendment)
 			}
 			paths.HardenerRound = tt.withHardenerRound
 

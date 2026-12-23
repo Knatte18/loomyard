@@ -44,7 +44,6 @@ func TestRunnerNotifiers_ResolveWithTheAskerRule(t *testing.T) {
 	}{
 		{"Burler", "../burlercli/wiring.go"},
 		{"Loom", "../loomcli/wiring.go"},
-		{"Webster", "../webstercli/wiring.go"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

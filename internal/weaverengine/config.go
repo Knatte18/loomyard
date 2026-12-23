@@ -10,6 +10,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/batcher"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"gopkg.in/yaml.v3"
@@ -63,12 +64,14 @@ func ConfigSpec() configengine.Spec {
 			"verify_gate":         configengine.CategoryGuard,
 			batcher.ChoiceKey:     configengine.CategoryNone,
 		},
-		OpenMaps: ConfigOpenMaps(),
+		// webster.yaml configured an implementer lym no longer has, so its keys go and nothing takes them over.
+		CrossMoves: []configengine.CrossMove{{Module: "webster", Drop: true}},
+		OpenMaps:   ConfigOpenMaps(),
 	}
 }
 
 // LoadConfig loads configuration from the weaver module's layer stack under dirs.
-// It refuses a ladder spec modelspec.Parse rejects and an empty `weaver.verify_gate`.
+// It refuses a ladder spec modelspec.Parse rejects, an empty `weaver.verify_gate` and one holding a gate key's old name.
 // It also refuses a non-positive `weaver.attempt_timeout_min` or `weaver.fixer_timeout_min`.
 // Each refusal names the key and is marked configengine.MarkInvalid.
 // module names the config file to read.
@@ -97,6 +100,10 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	}
 	if cfg.VerifyGate == "" {
 		return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q: must name a gate key, got none", keyName(verifyGateKey)))
+	}
+	if cfg.VerifyGate == gateslot.RetiredWeaveGateKey {
+		return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q: the gate key %s is now named %s; way forward: set it to %s with `lym config weaver`",
+			keyName(verifyGateKey), gateslot.RetiredWeaveGateKey, gateslot.WeaveGateKey, gateslot.WeaveGateKey))
 	}
 	return cfg, nil
 }

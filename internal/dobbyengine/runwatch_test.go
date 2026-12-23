@@ -358,7 +358,7 @@ func TestRunWatch(t *testing.T) {
 		{
 			name: "StopsTellsOnlyTheStops",
 			act:  watchRowMoves,
-			want: []string{head + "blocked at Webster"},
+			want: []string{head + "blocked at Weave"},
 		},
 		{
 			name: "RowsTellsEveryChange",
@@ -368,9 +368,9 @@ func TestRunWatch(t *testing.T) {
 			},
 			want: []string{
 				head + "running at Plan-Write",
-				head + "running at Webster",
-				head + "blocked at Webster",
-				head + "running at Webster",
+				head + "running at Weave",
+				head + "blocked at Weave",
+				head + "running at Weave",
 				head + "done at Land",
 				"[run watch] task: running; batten running at Land; child done at Land",
 			},
@@ -419,10 +419,10 @@ func TestRunWatch(t *testing.T) {
 				w.level = RunWatchRows
 				w.tick()
 				w.level, w.levelErr = "", errors.New("unreadable")
-				w.writeChild("running", "Webster")
+				w.writeChild("running", "Weave")
 				w.tick()
 			},
-			want: []string{head + "running at Plan-Write", head + "running at Webster"},
+			want: []string{head + "running at Plan-Write", head + "running at Weave"},
 		},
 		{
 			name: "AStandingAnchorChangeHoldsTheLine",
@@ -662,11 +662,11 @@ func TestRunWatch(t *testing.T) {
 // watchRowMoves moves the child through a row, a block, a resume and its end, then moves batten's row.
 func watchRowMoves(_ *testing.T, w *watchFake) {
 	w.tick()
-	w.writeChild("running", "Webster")
+	w.writeChild("running", "Weave")
 	w.tick()
-	w.writeChild("blocked", "Webster")
+	w.writeChild("blocked", "Weave")
 	w.tick()
-	w.writeChild("running", "Webster")
+	w.writeChild("running", "Weave")
 	w.tick()
 	w.writeChild("done", "Land")
 	w.tick()

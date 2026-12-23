@@ -59,7 +59,7 @@ const (
 
 // Site names the call site and its attempt for the running marker.
 type Site struct {
-	// Label is one of `webster gate`, `Webster-Burler-Fix gate`, `Publish`, `Finalize`, `webster verify`.
+	// Label names the call site, such as `weave gate`, `Code-Burler-Fix gate`, `Publish`, `Finalize` or `weaver verify`.
 	Label string
 	// Attempt is 0 where no attempt counter applies.
 	Attempt int

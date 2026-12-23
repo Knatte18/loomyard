@@ -95,7 +95,7 @@ func TestPreflight_BatcherCheck(t *testing.T) {
 			name:       "FailingCheckIsStuckWithTheBatchifierReason",
 			check:      func(context.CancelFunc) func() error { return func() error { return plainErr } },
 			failure:    plainErr,
-			wantReason: batchifierReasonPrefix + plainErr.Error() + "; way forward: fix batcher.yaml, or the implementer key (webster.batch_profile or weaver.batch_profile) whose profile the error names, then re-step",
+			wantReason: batchifierReasonPrefix + plainErr.Error() + "; way forward: fix batcher.yaml, or the implementer key (weaver.batch_profile) whose profile the error names, then re-step",
 		},
 		{
 			name:       "RetiredKeyClosesWithTheReconcileHandOff",
@@ -244,7 +244,7 @@ func TestPreflight_StencilsCheck(t *testing.T) {
 				return Checks{Batcher: failWith(batcherErr), Stencils: failWith(stencilsErr)}
 			},
 			failure:    batcherErr,
-			wantReason: batchifierReasonPrefix + batcherErr.Error() + "; way forward: fix batcher.yaml, or the implementer key (webster.batch_profile or weaver.batch_profile) whose profile the error names, then re-step",
+			wantReason: batchifierReasonPrefix + batcherErr.Error() + "; way forward: fix batcher.yaml, or the implementer key (weaver.batch_profile) whose profile the error names, then re-step",
 		},
 		{
 			name:       "FailingDriftCheckIsStuckWithTheDriftReason",

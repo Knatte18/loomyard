@@ -104,7 +104,7 @@ func TestPartsRotators(t *testing.T) {
 			t.Fatalf("WriteFile(plan overview) error = %v", err)
 		}
 
-		amendment, err := NewPartsPlanRotator(anchorPath, stencilkit.Seed(t), noWebsterArchive, fixedPlanClock)()
+		amendment, err := NewPartsPlanRotator(anchorPath, stencilkit.Seed(t), noRunRecordArchive, fixedPlanClock)()
 		if err != nil {
 			t.Fatalf("rotate() error = %v; want nil", err)
 		}
@@ -132,14 +132,14 @@ func TestPartsRotators(t *testing.T) {
 		}
 		stencilsDir := stencilkit.Seed(t)
 
-		failing := func(string) error { return errors.New("webster holds its run lock") }
+		failing := func(string) error { return errors.New("weaver holds its run lock") }
 		if _, err := NewPartsPlanRotator(anchorPath, stencilsDir, failing, fixedPlanClock)(); err == nil {
-			t.Fatal("rotate() with a failing archiveWebster = nil error; want the failure")
+			t.Fatal("rotate() with a failing archiveRunRecord = nil error; want the failure")
 		}
 		requireFiles(t, planDir, "00-overview.md")
 		requireFiles(t, filepath.Join(partsparser.Dir(anchorPath), archiveName), "join.md", "alpha/00-overview.md")
 
-		amendment, err := NewPartsPlanRotator(anchorPath, stencilsDir, noWebsterArchive, fixedPlanClock)()
+		amendment, err := NewPartsPlanRotator(anchorPath, stencilsDir, noRunRecordArchive, fixedPlanClock)()
 		if err != nil {
 			t.Fatalf("retried rotate() error = %v; want nil", err)
 		}

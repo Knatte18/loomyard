@@ -45,7 +45,7 @@ var writerHub = hubforge.Registration{
 			}
 			return strings.TrimSuffix(string(content), "}") + extra + "}"
 		}
-		held, err := json.Marshal(boardengine.RunStatus("running", "Webster"))
+		held, err := json.Marshal(boardengine.RunStatus("running", "Weave"))
 		if err != nil {
 			tb.Fatalf("marshal the held status: %v", err)
 		}

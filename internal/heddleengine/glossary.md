@@ -28,8 +28,8 @@ A term in everyday use also has a one-clause line in the core every orch prompt 
 - **run**: one recipe walked for one task in the task's worktree. Never: job, build.
 - **plan**: the cards the Plan row writes for the Weave row to implement.
 - **card**: one unit of a plan, which the Weave row's implementer builds in a batch. Never for an entry.
-- **Weave**: the row of tapestry and arras that implements the approved plan, shown with its implementer as `Weave · Weaver`. Never: Webster row, Weaver row, Webster for the row.
-- **implementer**: the engine that runs the Weave row, Webster or Weaver, as `arras.implementer` names. Never: Weave for the implementer.
+- **Weave**: the row of tapestry and arras that implements the approved plan, shown with its implementer as `Weave · Weaver`. Never: Weaver row, Weaver for the row.
+- **implementer**: the engine that runs the Weave row, which is Weaver. Never: Weave for the implementer.
 - **gate**: a mechanical check a row's output passes before the run moves on. Never: review.
 - **change description**: the title and body a run lands under. Never: summary, log.
 - **landing**: the merge of a run's task branch into its parent branch, in Finalize. Never: deploy, release.

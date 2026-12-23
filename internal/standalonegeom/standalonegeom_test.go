@@ -10,20 +10,14 @@
 package standalonegeom
 
 import (
-	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
-	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/verifytree"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 func TestBurlerGeometry(t *testing.T) {
@@ -198,81 +192,5 @@ func TestReedGeometry_SessionNameSanitizesTheReadableHalf(t *testing.T) {
 				t.Errorf("ReedGeometry(%q).WorktreeName = %q; want %q (raw basename)", target, got.WorktreeName, c.basename)
 			}
 		})
-	}
-}
-
-func TestWebsterGeometry(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	target := filepath.Join(string(filepath.Separator), "home", "operator", "src", "distinctive-repo-name")
-	stateDir := filepath.Join(string(filepath.Separator), "var", "lib", "lym-state", "abcd1234")
-
-	got := WebsterGeometry(target, stateDir)
-
-	if got.AnchorRoot != stateDir {
-		t.Errorf("WebsterGeometry().AnchorRoot = %q; want %q (stateDir)", got.AnchorRoot, stateDir)
-	}
-	if got.WorktreeRoot != target {
-		t.Errorf("WebsterGeometry().WorktreeRoot = %q; want %q (target)", got.WorktreeRoot, target)
-	}
-	if got.PaneCwd != target {
-		t.Errorf("WebsterGeometry().PaneCwd = %q; want %q (target)", got.PaneCwd, target)
-	}
-	// AnchorRoot and WorktreeRoot are asserted to differ in the same case.
-	if got.AnchorRoot == got.WorktreeRoot {
-		t.Errorf("WebsterGeometry().AnchorRoot = %q; want != WorktreeRoot %q", got.AnchorRoot, got.WorktreeRoot)
-	}
-	if want := websterengine.Dir(stateDir); got.WebsterDir != want {
-		t.Errorf("WebsterGeometry().WebsterDir = %q; want %q", got.WebsterDir, want)
-	}
-	if want := websterengine.ReportsDir(stateDir); got.ReportsDir != want {
-		t.Errorf("WebsterGeometry().ReportsDir = %q; want %q", got.ReportsDir, want)
-	}
-	if want := websterengine.ScratchDir(stateDir); got.ScratchDir != want {
-		t.Errorf("WebsterGeometry().ScratchDir = %q; want %q", got.ScratchDir, want)
-	}
-	if want := websterengine.PromptsDir(stateDir); got.PromptsDir != want {
-		t.Errorf("WebsterGeometry().PromptsDir = %q; want %q", got.PromptsDir, want)
-	}
-	if want := planparser.PlanDir(stateDir); got.PlanDir != want {
-		t.Errorf("WebsterGeometry().PlanDir = %q; want %q", got.PlanDir, want)
-	}
-	if want := filepath.Join(stateDir, lymdirs.LymDirName, "stencils"); got.StencilsDir != want {
-		t.Errorf("WebsterGeometry().StencilsDir = %q; want %q", got.StencilsDir, want)
-	}
-	// This equality pins that the StencilsDir field comes from the shared StencilsDir helper, not a re-derived path.
-	if want := StencilsDir(stateDir); got.StencilsDir != want {
-		t.Errorf("WebsterGeometry().StencilsDir = %q; want %q (StencilsDir(stateDir))", got.StencilsDir, want)
-	}
-	if want := filepath.Join(stateDir, lymdirs.LymDirName, "specs"); got.SpecsDir != want {
-		t.Errorf("WebsterGeometry().SpecsDir = %q; want %q", got.SpecsDir, want)
-	}
-	// This equality pins that the SpecsDir field comes from the shared SpecsDir helper, not a re-derived path.
-	if want := SpecsDir(stateDir); got.SpecsDir != want {
-		t.Errorf("WebsterGeometry().SpecsDir = %q; want %q (SpecsDir(stateDir))", got.SpecsDir, want)
-	}
-	if want := verifytree.Dir(stateDir); got.VerifyDir != want {
-		t.Errorf("WebsterGeometry().VerifyDir = %q; want %q (verifytree.Dir(stateDir))", got.VerifyDir, want)
-	}
-
-	// GateConfig reads the target's own gate.yaml at each call, so it needs a real directory.
-	realTarget := t.TempDir()
-	withConfig := WebsterGeometry(realTarget, stateDir)
-	if withConfig.GateConfig == nil {
-		t.Fatal("WebsterGeometry().GateConfig = nil; want the worktree's gate config reader")
-	}
-	if _, err := withConfig.GateConfig(); err == nil || !strings.Contains(err.Error(), "lym config gate") {
-		t.Errorf("GateConfig() over a worktree with no gate.yaml = %v; want an error naming lym config gate", err)
-	}
-	configFile := configengine.ConfigFile(realTarget, "gate")
-	if err := os.MkdirAll(filepath.Dir(configFile), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(configFile, []byte("slots: 4\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if cfg, err := withConfig.GateConfig(); err != nil || cfg.Slots != 4 {
-		t.Errorf("GateConfig() = (slots %d, %v); want the worktree's file, slots 4", cfg.Slots, err)
 	}
 }

@@ -29,7 +29,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/websterengine"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
 // TestIntegrationParkedRun_DownWaitsForTheMarkThenResumeReopens brings up the parked run's reed session.
@@ -50,7 +50,7 @@ func TestIntegrationParkedRun_DownWaitsForTheMarkThenResumeReopens(t *testing.T)
 		"motif":   fastDeadlineMotifConfig(),
 		"reed":    reedengine.ConfigTemplate(),
 		"shuttle": providerlessShuttleConfig(),
-		"webster": websterengine.ConfigTemplate(),
+		"weaver":  weaverengine.ConfigTemplate(),
 	})
 	worktree := a.h.PairCodeWorktree(hubforge.TemplatePairSlug)
 	registerBootstrapTeardown(t, a.location, worktree)

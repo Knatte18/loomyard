@@ -12,7 +12,7 @@
 // The format gate and the approval gate append the resolve-backed findings and the plan-gate-only checks.
 // ValidateDispatch appends the resolve-backed findings only.
 // A check whose verdict depends on state the run itself changes runs at the plan gates only.
-// The gate for a plan some of whose cards webster already ran is the index's ValidateFormat, told those cards as done.
+// The gate for a plan some of whose cards have already run is the index's ValidateFormat, told those cards as done.
 //
 // A caller's answer is a three-way split.
 // Pure findings come from planparser and are stamped SeverityBlocking.
@@ -68,7 +68,8 @@
 //   - rename-old-unresolved (blocking): a Rename pair's Old side that does not resolve found,
 //     so no declaration can be derived for its handle-shaped New side.
 //     An Old side the plan's ahead scope creates through a Create declaration derives from that declaration's head instead.
-//   - bind-count-mismatch (blocking): BindHandles, a card whose record-batch delta matched fewer handles than it owns.
+//   - bind-count-mismatch (blocking): BindHandles, a card that owns more handles
+//     than the delta read when its batch is recorded matched.
 //   - plan-references-deleted-symbol (blocking), rename-candidate (informational): DetectDrift,
 //     the exact-tier and evidence-tier halves of drift detection.
 //   - later-target-removed (blocking): RemovedTargets, a symbol a batch's delta deleted that a pending card targets.

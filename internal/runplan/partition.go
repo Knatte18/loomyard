@@ -157,20 +157,7 @@ func CompletedCards(batches []batcher.Batch, st *State, exclude int) []planparse
 	return done
 }
 
-// UnbegunCards returns the cards of every batch with no record in st, in batches' own order.
-func UnbegunCards(batches []batcher.Batch, st *State) []planparser.Card {
-	var cards []planparser.Card
-	for _, b := range batches {
-		number, _ := BatchIdentity(b)
-		if bs, ok := st.Batches[number]; ok && bs != nil {
-			continue
-		}
-		cards = append(cards, b.Cards...)
-	}
-	return cards
-}
-
-// DispatchScope computes the dispatch scoping an implementer's begin, run and validate paths share.
+// DispatchScope computes what the dispatch validation is scoped by.
 // begun is every card of a batch that has a record, terminal or not, in batches' own order.
 // forthcoming is the cards of every begun batch whose record is not terminal.
 // A terminal batch's cards are never forthcoming: its done-checks proved its targets present.

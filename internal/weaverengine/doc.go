@@ -49,8 +49,14 @@
 //
 // Every attempt that ends, whatever its verdict, is recorded the same way:
 // its outcome and cause, the batch's end commit and the report's journal entry are saved and committed.
-// A recordable attempt first passes the clean-tree check, the head check and the shared post-batch checks of `runplan`.
+// A recordable attempt first passes the secret file check, the clean-tree check and the head check.
+// It then passes the shared post-batch checks of `runplan`.
 // A pass takes the batch's record terminal done.
+// A batch whose commits add a secret file is never recorded, also when a later commit deletes the file.
+// The parent branch's commits that a merge brought in are not the batch's own.
+// The shipped patterns and the hub's `fabric.secret_paths` name such a file.
+// It stops the row for the run's parent, since a further attempt cannot take the file out of the history.
+// A re-entry over a stopped batch makes the same check and starts nothing on a hit.
 // Any other finding fails the attempt, and the next attempt is told it.
 //
 // After the last batch, the plan-level verify runs the hub's verify gate call through `verifytree.Verify`.
@@ -107,9 +113,6 @@
 // A reset-pending marker in the scratch directory stands from before the move until the commit lands,
 // so a reset whose commit failed is finished by running it again.
 //
-// Active and ActiveOrSetting are the one seam every loom reader of implementer state goes through.
-// The implementer holding begun batches is the active one.
-// The `arras.implementer` setting decides when neither does.
-// A reader that must stop on a refusal takes Active, and a reader that only advises takes ActiveOrSetting.
-// Webster's and Weaver's batches never mix in one run, so a run whose two state files both hold begun batches is refused.
+// RunState is the one seam every loom reader of the run's state goes through.
+// It refuses a state file that does not load, naming how to repair it.
 package weaverengine

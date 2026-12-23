@@ -1,4 +1,4 @@
-// keynames.go declares the weaver.yaml key paths the package's messages cite and renders a key's full name.
+// keynames.go declares the config key paths the package's messages cite and renders a key's full name.
 
 package weaverengine
 
@@ -18,4 +18,9 @@ const (
 // keyName returns the full name of the weaver.yaml key at path.
 func keyName(path string) string {
 	return configengine.KeyName(configModule, path)
+}
+
+// renameToolsKeyName returns the full name of the language.yaml key listing the hub's rename tools.
+func renameToolsKeyName() string {
+	return configengine.KeyName("language", "rename_tools")
 }

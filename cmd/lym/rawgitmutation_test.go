@@ -1,7 +1,7 @@
 // rawgitmutation_test.go machine-checks the Fabric Git Invariant of `PATTERN-fabric-boundary`.
-// It covers internal/websterengine.
+// It covers internal/weaverengine.
 // Its production source never constructs a raw gitrepo handle or calls gitexec.Run directly.
-// The one grandfathered read-only exemption is on this file's allowlist.
+// The grandfathered read-only exemptions are on this file's allowlist.
 //
 // The guard bans the tokens `gitrepo.New(`, `gitrepo.NewBare(` and `gitexec.Run(`, not per-verb method names.
 // A verb-name ban would flag legitimate calls to mutating verbs, such as `.ResetHard(` on an engine-declared interface.
@@ -20,7 +20,7 @@ import (
 
 // rawGitMutationScanPackages lists the module-relative package subtrees this guard walks.
 var rawGitMutationScanPackages = []string{
-	"internal/websterengine",
+	"internal/weaverengine",
 }
 
 // rawGitMutationBannedTokens lists the raw substrings that a non-test .go file in the scanned packages must not contain.
@@ -32,23 +32,24 @@ var rawGitMutationBannedTokens = []string{
 }
 
 // rawGitMutationAllowlist maps the module-relative, slash-separated path of each exempt file to its reason.
-// Its one entry is the read-only exemption to the Fabric Git Invariant in internal/websterengine.
+// Its entries are the read-only exemptions to the Fabric Git Invariant in internal/weaverengine.
 var rawGitMutationAllowlist = []scankit.Entry{
-	{Key: "internal/websterengine/gitwrap.go", Why: "grandfathered read-only exemptions — via gitrepo.New the read-only queries CurrentSHA, MergeHeadPresent, CommitParents (the reconcile walk and the fix-commit walk, `fixCommitRejection`), ResolveSHA, IsAncestor, MergeTree and CommitTree, SHAExists (shaExists) and IsAncestor (isAncestor), and via the checked gitexec.Run the read-only probes the Shared Decision git-verification-via-gitrepo's carved-out exception covers: `status --porcelain` (dirty), `status --porcelain --ignored` (ignoredPath), `worktree list --porcelain` (otherWorktrees), `diff --quiet` and `ls-files --others` (worktreePathDiffers), `hash-object` (worktreeBlob), `rev-parse --verify --quiet` (commitBlob) and `ls-tree -r` (treePathsWithBlob)"},
+	{Key: "internal/weaverengine/gitreads.go", Why: "grandfathered read-only exemptions — via gitrepo.New and the checked gitexec.Run it only reads commits, trees, the index and the working tree, for the questions its Git interface declares"},
+	{Key: "internal/weaverengine/verify.go", Why: "cardHint reads the files changed since a commit through gitrepo.New, and mutates nothing"},
 }
 
 // rawGitMutationMinScannedFiles is the floor below which a scan counts as vacuous.
 // A count under it means the walk is misconfigured, not that the package shrank.
 const rawGitMutationMinScannedFiles = 4
 
-// TestNoRawGitMutation_WebsterProductionSource walks the non-test .go files of internal/websterengine.
+// TestNoRawGitMutation_WeaverProductionSource walks the non-test .go files of internal/weaverengine.
 // It fails if one contains the raw substring "gitrepo.New(", "gitrepo.NewBare(" or "gitexec.Run(" and is not allowlisted.
 // Those tokens are the construction and call forms a raw, fabric-bypassing git mutation carries.
-// A narrowed gate runs it only when a file under internal/websterengine or scankit changes; a whole gate always runs it.
+// A narrowed gate runs it only when a file under internal/weaverengine or scankit changes; a whole gate always runs it.
 //
 //lym:guard
-//lym:watch internal/websterengine/*.go internal/websterengine/*/*.go internal/testkit/scankit/*.go
-func TestNoRawGitMutation_WebsterProductionSource(t *testing.T) {
+//lym:watch internal/weaverengine/*.go internal/weaverengine/*/*.go internal/testkit/scankit/*.go
+func TestNoRawGitMutation_WeaverProductionSource(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	allow := scankit.NewAllowlist(rawGitMutationAllowlist)

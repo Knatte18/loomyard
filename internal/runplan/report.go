@@ -71,7 +71,7 @@ func decodeReport(data []byte) (Report, error) {
 
 // The three legal Report.Status values.
 // NEEDS_PARENT marks a batch stopped on a step only the run's parent can take.
-// No recovery strand could take such a step either.
+// No further attempt could take such a step either.
 const (
 	ReportStatusOK          = "OK"
 	ReportStatusFailed      = "FAILED"
@@ -102,7 +102,7 @@ type Report struct {
 	// nil when the attempt reports none, as one that stopped before the gate does.
 	BatchGate *ReportBatchGate `yaml:"batch_gate,omitempty"`
 	// Journal is the attempt's own account of what the batch did, for the run's journal.
-	// It is optional: an implementer that keeps no journal leaves it empty.
+	// It is optional.
 	Journal string `yaml:"journal,omitempty"`
 	// Reads lists the files and spans the attempt found its cards needed, so a later batch reads them directly.
 	// It is optional, as Journal is.
@@ -127,12 +127,6 @@ type ReportBatchGate struct {
 	Result string `yaml:"result" json:"result"`
 	// Unrelated names, one line each, every failure of a failed gate that the attempt judged its cards did not cause.
 	Unrelated []string `yaml:"unrelated,omitempty" json:"unrelated,omitempty"`
-}
-
-// RedOnUnrelated reports whether the gate failed on failures the batch judged its cards did not cause.
-// A nil gate did not.
-func (g *ReportBatchGate) RedOnUnrelated() bool {
-	return g != nil && g.Result == BatchGateResultFailed && len(g.Unrelated) > 0
 }
 
 // ReportRename is one glyph rename a batch reports.
@@ -262,19 +256,6 @@ func validateBatchGate(path, status string, gate ReportBatchGate) error {
 	}
 	if status == ReportStatusOK && gate.Result == BatchGateResultFailed && len(gate.Unrelated) == 0 {
 		return fmt.Errorf("runplan: report %s: status %q with a %q batch gate requires %q naming each failure the batch's cards did not cause", path, status, BatchGateResultFailed, "batch_gate.unrelated")
-	}
-	return nil
-}
-
-// WriteReport serializes r to path, the per-batch report file under the implementer's reports directory.
-// The caller supplies path.
-func WriteReport(path string, r *Report) error {
-	data, err := yaml.Marshal(r)
-	if err != nil {
-		return fmt.Errorf("runplan: marshal report for %s: %w", path, err)
-	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		return fmt.Errorf("runplan: write report %s: %w", path, err)
 	}
 	return nil
 }

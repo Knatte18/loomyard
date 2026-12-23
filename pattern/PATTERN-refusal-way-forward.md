@@ -1,6 +1,6 @@
 # PATTERN-refusal-way-forward
 
-The entry binds webster, shed and loom: the `internal/webster*`, `internal/shed*` and `internal/loom*` packages.
+The entry binds weaver, shed and loom: the `internal/weaver*`, `internal/shed*` and `internal/loom*` packages.
 Another module joins by a change to this entry.
 
 - Every refusal reachable through a bound module's verbs names its way forward in a trailing `way forward:` clause.
@@ -17,7 +17,7 @@ A way forward is performed by the agent that receives the refusal, and that agen
 A refusal, stencil, spec or skill that offers one of them as a step strands the agent:
 it either breaks its settings or stops.
 When a recovery needs a denied step, lym performs it behind a guarded verb and the text names that verb.
-An example is `lym webster reset --to start|pre-fix`.
+An example is `lym weaver reset`.
 
 - The closed list of denied forms:
   `git reset --hard`, `git push --force`, `git push -f`, `rm -rf`, `python` and `python3`;

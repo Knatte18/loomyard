@@ -28,7 +28,7 @@ No frontmatter: no `format:` field, no `approved:` field.
 ### The PATTERN changes section
 
 The designer lists here every PATTERN entry its design adds, changes or removes.
-The PATTERN edit itself lands in a Webster card, never in the discussion.
+The PATTERN edit itself lands in a plan card, never in the discussion.
 A local entry has no card: one `PATTERN.local.md` holds and `PATTERN.md` lacks, or any entry where only `PATTERN.local.md` exists.
 Finalize writes its declared change into the hub's heddle store once the task's code has landed on its parent branch.
 A changed entry keeps its topic and background there, and an added one starts with neither.
@@ -62,7 +62,7 @@ Each decision under `## Decisions` is one H3 headed `### D<n> — <title>`.
 An `### Added after Discussion` entry carries no id.
 An entry that drops a plan card's Create target carries one line `` Drops Create: `<target>` `` per target, after its Rationale paragraph.
 `<target>` is spelled as the card spells it, and `lym loom decision add --drops-create` writes the line;
-Webster's done-check skips a target some entry drops.
+Weaver's done-check skips a target some entry drops.
 Any other H3 there is refused as a `decision-heading-malformed` finding.
 A repeated id is a `decision-id-duplicate` finding.
 Each id appears as a whole word in a bullet of `## Acceptance criteria`.

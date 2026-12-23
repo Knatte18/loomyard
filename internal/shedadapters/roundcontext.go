@@ -16,7 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
@@ -93,8 +92,6 @@ type RoundContextSources struct {
 	AnchorPath string
 	// AmendmentTitles reads the titles of the pending amending decision entries from the plan amendment record.
 	AmendmentTitles func() ([]string, error)
-	// ConflictDir is the directory holding the plan executor's halt-reason file.
-	ConflictDir string
 	// HardenerRound marks a hardener segment's round, whose findings the BLOCKING and changed-file rules do not bind.
 	HardenerRound bool
 }
@@ -139,7 +136,7 @@ func amendingEntryTexts(recordPath string, amendmentTitles func() ([]string, err
 // A handed finding's carry lapses once the parent has ruled the finding in scope.
 // It holds the decision record entries added since, and the texts of the entries pending as plan amendments.
 // It holds the rulings recorded since round-1 started, so a ruling that narrows an in-scope call reaches the review.
-// It holds the plan executor's halt reason and the files the fixes changed.
+// It holds the files the fixes changed.
 // It returns nil, with a nil error, when round-1 is not complete:
 // round is 1; round-1's review is absent or does not parse; its snapshot record is absent or holds no `decisions_routed`;
 // or its fixer-report is neither one the engine wrote itself nor a fixer-written one that passes the fix check.
@@ -195,12 +192,6 @@ func BuildRoundContext(runDir string, round int, paths RoundContextSources) (*bu
 	if err != nil {
 		return nil, err
 	}
-	haltReason := ""
-	if paths.ConflictDir != "" {
-		if haltReason, err = runplan.ReadHaltReason(paths.ConflictDir); err != nil {
-			return nil, err
-		}
-	}
 	generation, _, err := readGenerationRecord(runDir)
 	if err != nil {
 		return nil, err
@@ -236,7 +227,6 @@ func BuildRoundContext(runDir string, round int, paths RoundContextSources) (*bu
 		AddedTexts:           texts,
 		AmendingTexts:        amendingTexts,
 		Rulings:              rulings,
-		HaltReason:           haltReason,
 		HardenerRound:        paths.HardenerRound,
 		HasChanges:           hasChanges,
 		Changed:              changed,

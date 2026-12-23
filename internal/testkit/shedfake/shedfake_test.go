@@ -286,14 +286,6 @@ func TestMergeShuttle_RunFnReplacesScriptedAnswer(t *testing.T) {
 	}
 }
 
-func TestWebsterSeams_FieldsNonNil(t *testing.T) {
-	tiergate.Require(t, 0)
-	deps := WebsterSeams()
-	if deps.Starter == nil || deps.Stopper == nil || deps.Engines == nil || deps.RefMatcher == nil {
-		t.Errorf("WebsterSeams() = %+v; want Starter, Stopper, Engines and RefMatcher non-nil", deps)
-	}
-}
-
 type stubProducer struct {
 	outcome shedengine.Outcome
 	ptr     shedengine.OutputPointer

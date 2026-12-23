@@ -150,9 +150,9 @@ func TestOverviewRunCells(t *testing.T) {
 			}},
 		},
 		{
-			name: "a child row that does not run shows begun batches and open agents stopped, a failed batch left, and webster's master first",
+			name: "a child row that does not run shows begun batches and open agents stopped, and a failed batch left",
 			run: overviewRun{
-				StartedAt: minutesAgo(100), Recipe: shedrun.RecipeBatten, ChildRecipe: shedrun.RecipeTapestry, ChildImplementer: "Webster",
+				StartedAt: minutesAgo(100), Recipe: shedrun.RecipeBatten, ChildRecipe: shedrun.RecipeTapestry, ChildImplementer: "Weaver",
 				Batten: foundStatus(shedengine.StateRunning, battenrecipe.NameRunShed, shedengine.HistoryEntry{At: stamp(minutesAgo(90))}),
 				Child:  foundStatus(shedengine.StateBlocked, "Weave", shedengine.HistoryEntry{At: stamp(minutesAgo(30))}),
 				ChildWeave: childWeave{
@@ -162,19 +162,17 @@ func TestOverviewRunCells(t *testing.T) {
 					},
 					Agents: map[int][]weaveAgent{
 						1: {
-							{Label: "fork 1", Outcome: "failed", Start: minutesAgo(50), Last: minutesAgo(40), Tokens: weaveTokens{Known: true, Fresh: 50000, CacheRead: 400000}},
-							{Label: "recovery 1", Start: minutesAgo(30), Last: minutesAgo(21)},
+							{Label: "attempt 1, rung 1", Outcome: "failed", Start: minutesAgo(50), Last: minutesAgo(40), Tokens: weaveTokens{Known: true, Fresh: 50000, CacheRead: 400000}},
+							{Label: "attempt 2, rung 2", Start: minutesAgo(30), Last: minutesAgo(21)},
 						},
 					},
-					Master: &weaveAgent{Label: "master", Start: minutesAgo(90), Last: minutesAgo(25), Tokens: weaveTokens{Known: true, Fresh: 300000, CacheRead: 2000000}},
 				},
 			},
-			want: RunCells{State: "running", Stage: "6.17 Weave · Webster", InStage: "30m", Batches: []string{
-				"batches: 0 of 2 done, 2 left; 350k fresh, 2.4M cached",
-				"master      stopped 1h05m  300k fresh, 2.0M cached",
+			want: RunCells{State: "running", Stage: "6.17 Weave · Weaver", InStage: "30m", Batches: []string{
+				"batches: 0 of 2 done, 2 left; 50k fresh, 400k cached",
 				"01  failed   1 card  50k fresh, 400k cached  01-a",
-				"    fork 1      failed 10m     50k fresh, 400k cached",
-				"    recovery 1  stopped 9m     -",
+				"    attempt 1, rung 1  failed 10m  50k fresh, 400k cached",
+				"    attempt 2, rung 2  stopped 9m  -",
 				"03  stopped  1 card  -                       03-c",
 			}},
 		},

@@ -411,7 +411,7 @@ func TestFileRaddle(t *testing.T) {
 		t.Parallel()
 		b, boardPath := newRaddleTestBoard(t)
 		run := startRaddleRun(t, b, "plan", "")
-		upsertForRaddle(t, b, map[string]any{"slug": "waiter", "title": "Waiter", "kind": "task", "labels": []string{"bug"}, "depends_on": []string{"plan"}, "status": RunStatus("running", "Webster")})
+		upsertForRaddle(t, b, map[string]any{"slug": "waiter", "title": "Waiter", "kind": "task", "labels": []string{"bug"}, "depends_on": []string{"plan"}, "status": RunStatus("running", "Weave")})
 		filing := RaddleFiling{
 			Sketch: "plan", Created: run.Created, Hash: "hash-1", RunEntry: "plan", Parts: []RaddleEntry{raddlePart("plan-a")},
 			Proposal: []byte("proposal\n"), ColdProposal: []byte("cold\n"), SketchRecord: []byte("sketch record\n"),

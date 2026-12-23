@@ -22,11 +22,11 @@ func TestDirective_ParentNameRendersParentAndBan(t *testing.T) {
 	t.Parallel()
 	dir := stencilkit.Seed(t)
 
-	got, err := Directive(dir, "ab:cd:webster", false)
+	got, err := Directive(dir, "ab:cd:weaver", false)
 	if err != nil {
 		t.Fatalf("Directive = _, %v; want nil error", err)
 	}
-	if !strings.Contains(got, "ab:cd:webster") {
+	if !strings.Contains(got, "ab:cd:weaver") {
 		t.Errorf("Directive = %q; want it to name the parent", got)
 	}
 	if !strings.Contains(got, banLine) {
@@ -43,18 +43,18 @@ func TestDirective_InteractiveOmitsOnlyBan(t *testing.T) {
 	t.Parallel()
 	dir := stencilkit.Seed(t)
 
-	plain, err := Directive(dir, "ab:cd:webster", false)
+	plain, err := Directive(dir, "ab:cd:weaver", false)
 	if err != nil {
 		t.Fatalf("Directive(non-interactive) = _, %v; want nil error", err)
 	}
-	interactive, err := Directive(dir, "ab:cd:webster", true)
+	interactive, err := Directive(dir, "ab:cd:weaver", true)
 	if err != nil {
 		t.Fatalf("Directive(interactive) = _, %v; want nil error", err)
 	}
 	if strings.Contains(interactive, banLine) {
 		t.Errorf("Directive(interactive) = %q; want no operator-ban line", interactive)
 	}
-	if !strings.Contains(interactive, "ab:cd:webster") {
+	if !strings.Contains(interactive, "ab:cd:weaver") {
 		t.Errorf("Directive(interactive) = %q; want it to name the parent", interactive)
 	}
 	if len(interactive) >= len(plain) {
@@ -149,9 +149,9 @@ func TestDirective_MissingStencilNamesIt(t *testing.T) {
 		missing string
 	}{
 		{"None", directive("", false), noneStencil},
-		{"Parent", directive("ab:cd:webster", true), parentStencil},
-		{"OperatorBan", directive("ab:cd:webster", false), operatorBanStencil},
-		{"RunParent", directive("ab:cd:webster", true), runParentStencil},
+		{"Parent", directive("ab:cd:weaver", true), parentStencil},
+		{"OperatorBan", directive("ab:cd:weaver", false), operatorBanStencil},
+		{"RunParent", directive("ab:cd:weaver", true), runParentStencil},
 		{"HandBack", func(dir string) (string, error) { return HandBack(dir, "ab:orch") }, handBackStencil},
 	}
 	for _, tt := range tests {

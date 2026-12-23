@@ -28,7 +28,6 @@ You will see these kinds:
 - Agent-written friction notes, one per agent invocation that chose to write one.
 - Go-written halt notes (`loom-halt*`), written when a run halted as `blocked` or `failed`; each names its anomaly kind.
 - Go-written crash-resume notes (`loom-crash-resume*`), written when a `lym loom run` or `lym loom step` entry found a run that was last stopped without a clean handoff.
-- Go-written webster refusal notes (`webster-refusal-*`), written when a `lym webster` verb refused.
 - The loom driver's repair and re-step records.
 
 Some runs will have written very little — a run with one short note is a normal outcome, not a failure of this pass.
@@ -52,7 +51,7 @@ A `build-skew` halt is dropped too: the run's lym was older than a board stencil
 which is a binary to update and not a lym defect;
 the driver hands such a run to a fresh driver when a newer build is on disk.
 A `transient-stop` halt is dropped too: an infrastructure failure that lym classed transient, which a re-step can clear.
-A step loop re-steps it once, except a board-claim, agent-start, strand-lost or fixer-fork failure of a Go-driven run.
+A step loop re-steps it once, except a board-claim, agent-start or strand-lost failure of a Go-driven run.
 The Go driver settles those within its bound.
 It re-steps a git-transport or GitHub API stop with waits, for as long as it stays network-class.
 It sends every other class to the tackler;

@@ -27,8 +27,7 @@ var loomshedAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/shedengine",
 	"github.com/Knatte18/loomyard/internal/gateslot",
 	"github.com/Knatte18/loomyard/internal/shedadapters",
-	"github.com/Knatte18/loomyard/internal/websterengine",
-	// internal/weaverengine is the active-implementer seam and Weaver's run deps.
+	// internal/weaverengine reads the run state and holds Weaver's run deps.
 	// It is told the anchor and resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/weaverengine",
 	"github.com/Knatte18/loomyard/internal/loomengine",

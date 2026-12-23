@@ -79,8 +79,7 @@ Go pushes a run's records side, and in a task pair the code branch goes after it
 - These pushes stay synchronous, since their caller reads the result:
   the board owner write, which is re-read after its push;
   `lym config`'s hub-wide commit, which reports whether it reached origin;
-  `webster reset`'s move of the code branch, which the reset's outcome depends on,
-  and its push of the pair's records, whose owed record holds the run;
+  `weaver reset`'s move of the code branch, which the reset's outcome depends on;
   the dobby's catch-up push, read before the run starts;
   and PR-Review's task-branch push, which GitHub needs before it opens or merges the pull request.
 - A teardown's archive step pushes the weft branch with no code branch, in its repository's push round, before the archive tag naming its tip,

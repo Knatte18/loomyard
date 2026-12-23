@@ -76,7 +76,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/versioncli"
 	"github.com/Knatte18/loomyard/internal/viewcli"
 	"github.com/Knatte18/loomyard/internal/weavercli"
-	"github.com/Knatte18/loomyard/internal/webstercli"
 	"github.com/Knatte18/lymnet/farmserve"
 )
 
@@ -231,7 +230,7 @@ envelope: what it did, each error and warning, and each way forward, with long
 lists collapsed to a count. --envelope prints the full envelope instead; any
 output that is no terminal, as an agent's or a script's, gets the envelope.
 
-Available modules: board, config, ide, reed, fabric, selfreport, shuttle, burler, webster, weaver, stencil, loom, quarry, batten, shed, orch, cleanup, adopt, beam, report, retro, rewrite, tender, hibernate, drift, gate, creel, slack, heddle, machine, claude, harden, view, peer, sandbox, version, help.
+Available modules: board, config, ide, reed, fabric, selfreport, shuttle, burler, weaver, stencil, loom, quarry, batten, shed, orch, cleanup, adopt, beam, report, retro, rewrite, tender, hibernate, drift, gate, creel, slack, heddle, machine, claude, harden, view, peer, sandbox, version, help.
 Shortcuts, declared in internal/shortcutcli's embedded file, are listed under their own heading in lym --help.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -309,7 +308,6 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 		shuttlecli.Command(),
 		burlercli.Command(),
 		stencilcli.Command(),
-		webstercli.Command(),
 		weavercli.Command(),
 		loomcli.Command(),
 		battencli.Command(),

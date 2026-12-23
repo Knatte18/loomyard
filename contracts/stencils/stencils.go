@@ -297,7 +297,7 @@ var LoomFragmentRunLimits []byte
 var LoomFragmentExternalTools []byte
 
 // LoomFragmentWorktreeRoot is where a session that changes code in a task's worktree runs its shell commands.
-// The gate fixers' fix rules, the Webster implementer body and the Weaver batch template include it.
+// The gate fixers' fix rules and the Weaver batch template include it.
 //
 //go:embed loom/loom-fragment-worktree-root.md
 var LoomFragmentWorktreeRoot []byte
@@ -493,54 +493,6 @@ var BouncerFragmentParentReview []byte
 //go:embed bouncer/bouncer-template-parent-notice.md
 var BouncerTemplateParentNotice []byte
 
-// WebsterTemplateMaster is webster's shipped-default Master-session prompt template.
-//
-//go:embed webster/webster-template-master.md
-var WebsterTemplateMaster []byte
-
-// WebsterBodyVerifyFix is webster's shipped-default shared verify-gate fixer body.
-// The fixer fork's prompt prefix is joined ahead of it to compose the fixer fork prompt,
-// and the shared gate-fixer cold frame is joined ahead of it for the cold fixer strand.
-//
-//go:embed webster/webster-body-verify-fix.md
-var WebsterBodyVerifyFix []byte
-
-// WebsterPrefixVerifyFixFork is webster's shipped-default verify-gate fixer fork prompt prefix:
-// it is joined ahead of the shared verify-gate fixer body to compose the fixer fork prompt.
-//
-//go:embed webster/webster-prefix-verify-fix-fork.md
-var WebsterPrefixVerifyFixFork []byte
-
-// WebsterTemplatePlanFix is webster's shipped-default cold plan fixer prompt:
-// it matches a plan-conflict's cards to the tree.
-//
-//go:embed webster/webster-template-plan-fix.md
-var WebsterTemplatePlanFix []byte
-
-// WebsterPrefixFork is webster's shipped-default in-session fork prompt prefix:
-// it is joined ahead of the shared implementer job body to compose the fork prompt.
-//
-//go:embed webster/webster-prefix-fork.md
-var WebsterPrefixFork []byte
-
-// WebsterPrefixRecovery is webster's shipped-default cold-start recovery prompt prefix:
-// it is joined ahead of the shared implementer job body to compose the recovery prompt.
-//
-//go:embed webster/webster-prefix-recovery.md
-var WebsterPrefixRecovery []byte
-
-// WebsterFragmentCardFixer is the paragraph that fills the card_gate_fixer marker of the shared implementer job body:
-// it applies when a failed card gate call goes through a cold fixer first.
-//
-//go:embed webster/webster-fragment-card-fixer.md
-var WebsterFragmentCardFixer []byte
-
-// WebsterBodyImplementer is webster's shipped-default shared implementer-job body:
-// it is composed with both the in-session fork prefix and the cold-start recovery prefix.
-//
-//go:embed webster/webster-body-implementer.md
-var WebsterBodyImplementer []byte
-
 // WeaverTemplateBatch is weaver's shipped-default batch attempt prompt:
 // the whole instruction set of the cold strand that builds one batch of the plan.
 //
@@ -620,11 +572,6 @@ var PatternDirectiveImplementer []byte
 //go:embed pattern/pattern-directive-review-fix.md
 var PatternDirectiveReviewFix []byte
 
-// PatternDirectiveOrchestrator is the shipped-default PATTERN directive for the orchestrator role.
-//
-//go:embed pattern/pattern-directive-orchestrator.md
-var PatternDirectiveOrchestrator []byte
-
 // PatternDirectiveDesigner is the shipped-default PATTERN directive for the designer role.
 //
 //go:embed pattern/pattern-directive-designer.md
@@ -655,11 +602,6 @@ var FrictionDirectiveImplementer []byte
 //
 //go:embed friction/friction-directive-review-fix.md
 var FrictionDirectiveReviewFix []byte
-
-// FrictionDirectiveOrchestrator is the shipped-default friction directive for the orchestrator role.
-//
-//go:embed friction/friction-directive-orchestrator.md
-var FrictionDirectiveOrchestrator []byte
 
 // FrictionDirectiveInterview is the shipped-default friction directive for the interview role.
 //
@@ -1105,7 +1047,7 @@ var GatefixBodyPlan []byte
 //go:embed gatefix/gatefix-body-discussion.md
 var GatefixBodyDiscussion []byte
 
-// GatefixBodyCard is the job body of the cold fixer for a Webster card gate's red agent call:
+// GatefixBodyCard is the job body of the cold fixer for a card gate's red agent call:
 // it is joined behind the shared cold frame.
 //
 //go:embed gatefix/gatefix-body-card.md
@@ -1144,13 +1086,13 @@ var GatefixFragmentCommitRules []byte
 var GatefixFragmentCommitSubject []byte
 
 // ImplementerFragmentCard is the rules every implementer follows for each card it builds, from its reads to its commit.
-// The Webster implementer body and the Weaver batch prompt include it.
+// The Weaver batch prompt includes it.
 //
 //go:embed implementer/implementer-fragment-card.md
 var ImplementerFragmentCard []byte
 
 // ImplementerFragmentReportFields is the batch report fields every implementer writes, and what each means.
-// The Webster implementer body and the Weaver batch prompt include it ahead of their own fields.
+// The Weaver batch prompt includes it ahead of its own fields.
 //
 //go:embed implementer/implementer-fragment-report-fields.md
 var ImplementerFragmentReportFields []byte
@@ -1389,14 +1331,6 @@ var entries = []registryEntry{
 	{"bouncer-fragment-decision", &BouncerFragmentDecision},
 	{"bouncer-fragment-parent-review", &BouncerFragmentParentReview},
 	{"bouncer-template-parent-notice", &BouncerTemplateParentNotice},
-	{"webster-template-master", &WebsterTemplateMaster},
-	{"webster-body-verify-fix", &WebsterBodyVerifyFix},
-	{"webster-prefix-verify-fix-fork", &WebsterPrefixVerifyFixFork},
-	{"webster-template-plan-fix", &WebsterTemplatePlanFix},
-	{"webster-prefix-fork", &WebsterPrefixFork},
-	{"webster-prefix-recovery", &WebsterPrefixRecovery},
-	{"webster-body-implementer", &WebsterBodyImplementer},
-	{"webster-fragment-card-fixer", &WebsterFragmentCardFixer},
 	{"weaver-template-batch", &WeaverTemplateBatch},
 	{"weaver-body-verify-fix", &WeaverBodyVerifyFix},
 	{"implementer-fragment-card", &ImplementerFragmentCard},
@@ -1414,14 +1348,12 @@ var entries = []registryEntry{
 	{"orch-template-exit-relaunch", &OrchTemplateExitRelaunch},
 	{"pattern-directive-implementer", &PatternDirectiveImplementer},
 	{"pattern-directive-review-fix", &PatternDirectiveReviewFix},
-	{"pattern-directive-orchestrator", &PatternDirectiveOrchestrator},
 	{"pattern-directive-designer", &PatternDirectiveDesigner},
 	{"pattern-directive-judge", &PatternDirectiveJudge},
 	{"pattern-directive-fixer", &PatternDirectiveFixer},
 	{"pattern-fragment-changes", &PatternFragmentChanges},
 	{"friction-directive-implementer", &FrictionDirectiveImplementer},
 	{"friction-directive-review-fix", &FrictionDirectiveReviewFix},
-	{"friction-directive-orchestrator", &FrictionDirectiveOrchestrator},
 	{"friction-directive-interview", &FrictionDirectiveInterview},
 	{"friction-template-reflection", &FrictionTemplateReflection},
 	{"shed-template-driver", &ShedTemplateDriver},
@@ -1535,11 +1467,8 @@ var roleOpeningStencils = map[string][]string{
 	"discussion":           {"loom-template-discussion-chair"},
 	"discussion-advisor":   {"loom-template-discussion-advisor"},
 	"plan":                 {"loom-template-plan"},
-	"webster-master":       {"webster-template-master"},
 	"weaver":               {"weaver-template-batch"},
-	"webster-recovery":     {"webster-prefix-recovery"},
 	"verify-fixer":         {"gatefix-frame-cold"},
-	"plan-fixer":           {"webster-template-plan-fix"},
 	"gate-fixer":           {"gatefix-frame-cold"},
 	"burler-review":        {"burler-template-reviewer", "burler-template-reviewer-assisted"},
 	"burler-review-assist": {"burler-template-assist-reviewer", "burler-template-assist-reviewer-fanned"},

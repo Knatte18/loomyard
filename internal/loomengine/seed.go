@@ -41,5 +41,5 @@ func VerifySeedOwnership(statusPath, statusLockPath, wantSlug string) error {
 	if product.Slug == "" || product.Slug == wantSlug {
 		return nil
 	}
-	return fmt.Errorf("loomengine: status file %s records task %q, not this worktree's own %q — the task state was inherited (fabric add forks the whole pair, `_lym` task state included) or copied; reset the inherited `_lym` task state (loom, discussion, plan, webster) on the paired side and re-run, or drive task %q from its own worktree", statusPath, product.Slug, wantSlug, product.Slug)
+	return fmt.Errorf("loomengine: status file %s records task %q, not this worktree's own %q — the task state was inherited (fabric add forks the whole pair, `_lym` task state included) or copied; reset the inherited `_lym` task state (loom, discussion, plan, weaver) on the paired side and re-run, or drive task %q from its own worktree", statusPath, product.Slug, wantSlug, product.Slug)
 }

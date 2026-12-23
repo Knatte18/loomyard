@@ -62,7 +62,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 	"github.com/spf13/cobra"
 )
 
@@ -228,8 +227,6 @@ type decisionDeps struct {
 	liveStrands func() ([]string, error)
 	// notify posts line to the strand named receiver through creel.
 	notify func(receiver, line string) error
-	// implementerSeam is the active-implementer seam, which tells whether the run's implementer is Weaver.
-	implementerSeam weaverengine.ActiveDeps
 	// recordDelivery records headings as delivered to the Weaver strand named strandName in Weaver's state.
 	recordDelivery func(strandName string, headings []string) error
 	// amendmentPath is the plan amendment record a call with --amends-plan writes.
@@ -327,7 +324,7 @@ func decisionReplaceNoticeLine(recordPath, title string) string {
 
 // decisionNoticeLine is the notice a live agent of the run gets for the entries added in the record at recordPath.
 // A one-entry notice carries each entry's decision and rationale.
-// So does every notice with inline set, since a role such as Merriam may not read the record.
+// So does every notice with inline set, for a role that reads no record.
 // An agent that may read the record re-reads its Added after Discussion entries;
 // the committed record is the authority.
 // Any other notice of several entries names only their headings, so a batch reaches the agent as one short line.
@@ -366,24 +363,11 @@ func noticeFits(deps decisionDeps, line string) bool {
 	return creelengine.LineFits(programName, line)
 }
 
-// weaverStrand reports whether the live run's strand named strand is one of Weaver's:
-// a batch strand, or a verify fixer while weaverActive says Weaver is the run's implementer.
-// The qualifier is for the fixer alone, since Webster's verify fixers run under the same role.
-func weaverStrand(strand string, weaverActive bool) bool {
+// weaverStrand reports whether the live run's strand named strand is one of Weaver's: a batch strand or a verify fixer.
+// Weaver's strands read no decision record, so a notice to one carries every entry's text.
+func weaverStrand(strand string) bool {
 	name, err := agentname.Parse(strand)
-	if err != nil {
-		return false
-	}
-	return agentname.MatchesRole(name.Role, weaverengine.BatchStrandRole) ||
-		(weaverActive && agentname.MatchesRole(name.Role, gatefixer.RoleVerifyFixer))
-}
-
-// decisionNoticeInline reports whether the live run's strand named strand reads no decision record.
-// Its notice then carries every entry's text.
-// Webster's Master session and Weaver's strands read none; weaverActive says Weaver is the run's implementer.
-func decisionNoticeInline(strand string, weaverActive bool) bool {
-	name, err := agentname.Parse(strand)
-	return err == nil && (agentname.MatchesRole(name.Role, websterengine.MerriamStrandRole) || weaverStrand(strand, weaverActive))
+	return err == nil && (agentname.MatchesRole(name.Role, weaverengine.BatchStrandRole) || agentname.MatchesRole(name.Role, gatefixer.RoleVerifyFixer))
 }
 
 // decisionNoticeReceiver reports whether the live run's strand named strand gets the notice of a call by caller.
@@ -403,32 +387,18 @@ type decisionNoticeHeldBack struct {
 // heldBackReason returns why the live strand named strand gets no notice from a run standing in state halted.
 // It returns empty when the strand gets one.
 // halted is empty for a running run or one with no status file.
-// A Webster Master session of a halted run is left over from a run that ended:
-// woken, it would drive the run's bracket verbs with no `lym webster run` owning them.
-// The fresh session a re-entry starts carries the decision in its prompt instead.
-// A Weaver strand of a halted run is left over the same way, and the re-entry sends it the entries it lacks.
-// weaverActive says Weaver is the run's implementer.
-func heldBackReason(strand string, halted shedengine.State, weaverActive bool) string {
-	if halted == "" {
+// A Weaver strand of a halted run is left over from a run that ended, and the re-entry sends it the entries it lacks.
+func heldBackReason(strand string, halted shedengine.State) string {
+	if halted == "" || !weaverStrand(strand) {
 		return ""
 	}
-	name, err := agentname.Parse(strand)
-	switch {
-	case err != nil:
-		return ""
-	case agentname.MatchesRole(name.Role, websterengine.MerriamStrandRole):
-		return fmt.Sprintf("the run is %s, so this Webster session's run has ended and waking it would start work no run owns; the fresh session the run's re-entry starts carries the decision", halted)
-	case weaverStrand(strand, weaverActive):
-		return fmt.Sprintf("the run is %s, so this Weaver strand's run has ended and waking it would start work no run owns; the run's re-entry sends the strand the entries it lacks", halted)
-	}
-	return ""
+	return fmt.Sprintf("the run is %s, so this Weaver strand's run has ended and waking it would start work no run owns; the run's re-entry sends the strand the entries it lacks", halted)
 }
 
 // addedNoticeLines returns the notice lines the live strand named strand gets for the entries added.
 // A batch whose one notice would not fit creel's line goes as one line per entry.
-// weaverActive says Weaver is the run's implementer.
-func addedNoticeLines(deps decisionDeps, added []discussionparser.AddedDecision, strand string, weaverActive bool) []string {
-	lines := []string{decisionNoticeLine(deps.recordPath, added, decisionNoticeInline(strand, weaverActive))}
+func addedNoticeLines(deps decisionDeps, added []discussionparser.AddedDecision, strand string) []string {
+	lines := []string{decisionNoticeLine(deps.recordPath, added, weaverStrand(strand))}
 	if len(added) > 1 && !noticeFits(deps, lines[0]) {
 		// Each one-entry notice fits, which decisionVerb checked before it recorded anything.
 		lines = lines[:0]
@@ -443,12 +413,9 @@ func addedNoticeLines(deps decisionDeps, added []discussionparser.AddedDecision,
 // halted is the run's state when it is not running, and empty otherwise; heldBackReason picks the strands it keeps from.
 // It returns the strands posted to, the strands held back, and the failures, each logged at Warn;
 // a failure never stops the next post.
-// It reads once whether the run's implementer is Weaver, advisorily.
-// A seam refusal falls back to the setting and is logged.
-// linesFor and heldBackReason take that answer.
 // A strand of Weaver's that got its notice has headings, those of the entries the notice carried, recorded as delivered;
 // no headings records nothing, and a failed record is that strand's failure.
-func notifyLiveRuns(deps decisionDeps, halted shedengine.State, headings []string, linesFor func(strand string, weaverActive bool) []string) ([]string, []decisionNoticeHeldBack, []decisionNoticeError) {
+func notifyLiveRuns(deps decisionDeps, halted shedengine.State, headings []string, linesFor func(strand string) []string) ([]string, []decisionNoticeHeldBack, []decisionNoticeError) {
 	notified := []string{}
 	heldBack := []decisionNoticeHeldBack{}
 	failures := []decisionNoticeError{}
@@ -457,27 +424,22 @@ func notifyLiveRuns(deps decisionDeps, halted shedengine.State, headings []strin
 		logger.Warn("loom: a decision call could not list the run's live agents; no notice sent", "error", err)
 		return notified, heldBack, append(failures, decisionNoticeError{Error: "list the run's live agents: " + err.Error()})
 	}
-	implementer, _, seamReason := weaverengine.ActiveOrSetting(deps.implementerSeam)
-	if seamReason != "" {
-		logger.Warn("loom: a decision call read the run's implementer from the setting, since the seam refused", "reason", seamReason)
-	}
-	weaverActive := implementer == weaverengine.ImplementerWeaver
 	for _, strand := range strands {
 		if !decisionNoticeReceiver(strand, deps.strandName) {
 			continue
 		}
-		if reason := heldBackReason(strand, halted, weaverActive); reason != "" {
+		if reason := heldBackReason(strand, halted); reason != "" {
 			logger.Warn("loom: a decision call held its notice back from a live agent of a halted run", "strand", strand, "state", string(halted))
 			heldBack = append(heldBack, decisionNoticeHeldBack{Strand: strand, Reason: reason})
 			continue
 		}
 		var err error
-		for _, line := range linesFor(strand, weaverActive) {
+		for _, line := range linesFor(strand) {
 			if err = deps.notify(strand, line); err != nil {
 				break
 			}
 		}
-		if err == nil && len(headings) > 0 && weaverStrand(strand, weaverActive) {
+		if err == nil && len(headings) > 0 && weaverStrand(strand) {
 			if err = deps.recordDelivery(strand, headings); err != nil {
 				err = fmt.Errorf("record the delivery in Weaver's state: %w", err)
 			}
@@ -1069,8 +1031,8 @@ func decisionVerb(out io.Writer, slug string, deps decisionDeps, input decisionI
 	if found && st.State != shedengine.StateRunning {
 		halted = st.State
 	}
-	notified, heldBack, noticeErrors := notifyLiveRuns(deps, halted, headings, func(strand string, weaverActive bool) []string {
-		return addedNoticeLines(deps, added, strand, weaverActive)
+	notified, heldBack, noticeErrors := notifyLiveRuns(deps, halted, headings, func(strand string) []string {
+		return addedNoticeLines(deps, added, strand)
 	})
 	result := noticeOutcome(map[string]any{
 		"slug":          slug,
@@ -1443,7 +1405,7 @@ func decisionReplaceVerb(out io.Writer, slug string, deps decisionDeps, input re
 	if found && st.State != shedengine.StateRunning {
 		halted = st.State
 	}
-	notified, heldBack, noticeErrors := notifyLiveRuns(deps, halted, nil, func(string, bool) []string { return []string{line} })
+	notified, heldBack, noticeErrors := notifyLiveRuns(deps, halted, nil, func(string) []string { return []string{line} })
 	result := noticeOutcome(map[string]any{
 		"slug":          slug,
 		"record":        deps.recordPath,
@@ -1650,7 +1612,6 @@ func newDecisionDeps(target *lymcwd.Location, recipe, strandName string) (decisi
 		notify: func(receiver, line string) error {
 			return postDecisionNotice(decisionNoticeClients(target), strandName, receiver, line)
 		},
-		implementerSeam: anchorImplementerSeam(target),
 		recordDelivery: func(strandName string, headings []string) error {
 			return weaverengine.RecordDelivery(target.AnchorPath(), strandName, headings)
 		},
@@ -1943,7 +1904,7 @@ func weaverDeliver(location *lymcwd.Location) func(strandName string, delivered 
 			return nil, nil
 		}
 		deps := decisionDeps{recordPath: record.path, programName: loomProgramName(location)}
-		for _, line := range addedNoticeLines(deps, missing, strandName, true) {
+		for _, line := range addedNoticeLines(deps, missing, strandName) {
 			if err := postDecisionNotice(decisionNoticeClients(location), "", strandName, line); err != nil {
 				return nil, fmt.Errorf("post the decision notice to %s: %w", strandName, err)
 			}

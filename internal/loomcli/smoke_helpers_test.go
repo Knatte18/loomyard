@@ -34,7 +34,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/accountkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
-	"github.com/Knatte18/loomyard/internal/websterengine"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
 // runLoomCLINoFatal runs exe with args in dir as a real subprocess, bounded by timeout.
@@ -94,7 +94,7 @@ func providerlessPairsRegistration(key string, reedConfig func(testing.TB) strin
 				"motif":   fastDeadlineMotifConfig(),
 				"reed":    reedConfig(tb),
 				"shuttle": providerlessShuttleConfig(),
-				"webster": websterengine.ConfigTemplate(),
+				"weaver":  weaverengine.ConfigTemplate(),
 			})
 			for _, slug := range slugs {
 				hubforge.AddPair(tb, h, slug)
@@ -108,7 +108,7 @@ func providerlessPairsRegistration(key string, reedConfig func(testing.TB) strin
 const verbsStubClaudeEnv = "LYM_SHUTTLE_CLAUDE"
 
 // verbsStubProviderRegistration returns the template of a real fabric hub that holds the pair slug.
-// The hub carries reed's and webster's shipped config, a claude config whose binary comes from verbsStubClaudeEnv,
+// The hub carries reed's and weaver's shipped config, a claude config whose binary comes from verbsStubClaudeEnv,
 // and the modules extraConfig returns, which may replace the first two.
 // A test that launches the stub provider sets verbsStubClaudeEnv to its script.
 func verbsStubProviderRegistration(key, slug string, extraConfig func(testing.TB) map[string]string) *hubforge.Registration {
@@ -117,9 +117,9 @@ func verbsStubProviderRegistration(key, slug string, extraConfig func(testing.TB
 		Base: hubforge.Shape{Anchor: "."},
 		Build: func(tb testing.TB, h *hubforge.Hub) {
 			configs := map[string]string{
-				"claude":  claudeConfigWithBinary("${env:" + verbsStubClaudeEnv + ":-}"),
-				"reed":    reedengine.ConfigTemplate(),
-				"webster": websterengine.ConfigTemplate(),
+				"claude": claudeConfigWithBinary("${env:" + verbsStubClaudeEnv + ":-}"),
+				"reed":   reedengine.ConfigTemplate(),
+				"weaver": weaverengine.ConfigTemplate(),
 			}
 			for module, content := range extraConfig(tb) {
 				configs[module] = content

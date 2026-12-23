@@ -1,8 +1,8 @@
 // scope.go implements ScopeGuard, the glyph-granular replacement for the informational
-// changed-files union: it compares the record-batch delta's touched symbols against the completed
+// changed-files union: it compares the symbols touched, as read when a batch is recorded, against the completed
 // batch's own declared targets, keeping the check's informational posture exactly as it was before
 // the glyph alphabet — plan-predicted impact is frequently incomplete, so a deviation alone never
-// fails a fork.
+// fails a batch.
 
 package planglyph
 
@@ -56,12 +56,10 @@ func targetGlyphUnion(cards []planparser.Card) map[string]bool {
 //
 // It stays informational, never blocking, for two reasons that must both survive: it preserves the
 // existing, deliberate posture that plan-predicted impact is frequently incomplete so deviation
-// alone never fails a fork; and, when DeltaGit itself failed, this guard is exactly the consumer
+// alone never fails a batch; and, when DeltaGit itself failed, this guard is exactly the consumer
 // that is allowed to degrade — an unavailable diff costs visibility, not correctness. That
-// degradation is the caller's own responsibility (recordbatch.go skips this function entirely on a
-// DeltaGit infrastructure error and records its own guard-could-not-run notice instead), not
-// something this function detects on its own, since a zero-value delta is indistinguishable from a
-// real empty one.
+// degradation is the caller's own responsibility.
+// This function cannot detect it, since a zero-value delta is indistinguishable from a real empty one.
 func ScopeGuard(plan *planparser.Plan, cards []planparser.Card, delta quarry.GitDeltaAnswer) []Finding {
 	union := targetGlyphUnion(cards)
 
@@ -83,9 +81,10 @@ func ScopeGuard(plan *planparser.Plan, cards []planparser.Card, delta quarry.Git
 	// Renamed pairs need their own loop rather than riding the two below: quarry removes an exact
 	// pair's constituents from Created and Deleted entirely (see drift.go's own note on why that
 	// keeps plan-references-deleted-symbol from colliding with the exact tier), so a renamed symbol
-	// reaches neither of them. Without this loop a fork that renamed a symbol outside its batch's
-	// declared targets was the one kind of touch this guard never reported — and DetectDrift's gate
-	// two logs an unreferenced rename at Debug only, so nothing operator-visible named it at all.
+	// reaches neither of them.
+	// Without this loop one kind of touch would go unreported.
+	// That is a rename of a symbol outside the batch's declared targets.
+	// DetectDrift's gate two logs an unreferenced rename at Debug only, so nothing operator-visible named it at all.
 	// A pair is in scope when EITHER endpoint is a declared target: the card that declared the old
 	// symbol is the card doing the renaming, and a card that declared the new one asked for it.
 	// A pair is in scope too when each side is covered on its own, whether by its file or by its glyph's unit.

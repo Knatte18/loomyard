@@ -88,7 +88,7 @@ func TestRenderBatchPrompt(t *testing.T) {
 				"## Why this attempt exists\n\nnone\n",
 				"## What the worktree holds\n\nnone\n",
 			},
-			deny: []string{"--main-packages", "--gate batch", "lym webster", "lym weaver"},
+			deny: []string{"--main-packages", "--gate batch", "lym weaver"},
 		},
 		{
 			name: "CarriesTheSliceOfThePlanAndRecordsItsCardsNeed",

@@ -1,6 +1,6 @@
 // validate.go implements Validate and ValidateFormat, which run the plan-format machine checks in a fixed order.
 // The checks are specified in contracts/specs/loom-plan-checks-spec.md.
-// Scheduling is not this file's job: the dependency graph lives in internal/websterengine/sequence.go.
+// Scheduling is not this file's job: the dependency graph lives in internal/batcher/dag.go.
 
 package planparser
 
@@ -645,7 +645,7 @@ func checkHandleConsistency(plan *Plan) []ValidationError {
 // The file-unit rule exists because quarry's Name accepts a file unit and echoes it as the canonical ID.
 // Resolve answers members under their package unit only, so the canonical handle never resolves.
 // The plan validates clean, since the Create inversion reads not_found as the expected pre-create answer.
-// The run then wedges at the creating card's record-batch done check, with no earlier diagnostic.
+// The run then wedges at the done check when the creating card's batch is recorded, with no earlier diagnostic.
 // The file-unit rule applies only to a Create declaration's handle, the one whose unit half is actually read.
 func checkHandleMalformed(plan *Plan) []ValidationError {
 	var findings []ValidationError
@@ -869,7 +869,7 @@ func checkRenameMechanicMissing(plan *Plan) []ValidationError {
 // `Test<base>` or `Test<base>_<case>`, where base is Name or T_M, in the same unit or its external test package,
 // and no Rename pair in the plan renames that test.
 // An implementer renames such a test along with its symbol,
-// so a later card still naming the old test refuses at its begin-batch.
+// so a later card still naming the old test is refused when its batch begins.
 // The finding is attributed to the renaming card, where the test's own Rename pair belongs.
 func checkRenameLeavesTest(plan *Plan) []ValidationError {
 	var findings []ValidationError

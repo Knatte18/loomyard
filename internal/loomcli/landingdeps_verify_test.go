@@ -21,7 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/verifytree"
-	"github.com/Knatte18/loomyard/internal/websterengine"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
 // gateConfigWithTwoTiers returns the gate config template with tier0 and tier1 declared.
@@ -47,7 +47,7 @@ func TestLandingDeps_VerifyCommandReadsPlanAtCallTime(t *testing.T) {
 	if err := os.MkdirAll(fabriclayout.BoardDir(loc.HubPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	deps := landingDeps(loc, shedrun.RecipeTapestry, websterengine.Geometry{StencilsDir: "/stencils"}, "task/foo",
+	deps := landingDeps(loc, shedrun.RecipeTapestry, weaverengine.Geometry{StencilsDir: "/stencils"}, "task/foo",
 		"main", true,
 		modelspec.Registry{"claude/sonnet-5": {}}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, nil, planVerifySource(loc), parentLockDeps(loc, shedrun.SelfRunID, "", ""))
 

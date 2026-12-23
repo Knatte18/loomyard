@@ -338,7 +338,7 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 		WorktreeRoot:      env.WorktreeRoot,
 		PatternRecordPath: env.PatternRecordPath,
 		SpecsDir:          env.SpecsDir,
-		WebsterRecord:     env.WebsterRecord,
+		RunRecord:         env.RunRecord,
 		ReviewBase:        env.ReviewBase,
 		GateTiers:         env.GateTiers,
 		RubricStencil:     rubricStencil,

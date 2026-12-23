@@ -65,7 +65,6 @@ func TestDirective_PerRole(t *testing.T) {
 	}{
 		{"Implementer", RoleImplementer, stencils.PatternDirectiveImplementer, implementerDirectiveStencil, true},
 		{"ReviewFix", RoleReviewFix, stencils.PatternDirectiveReviewFix, reviewFixDirectiveStencil, true},
-		{"Orchestrator", RoleOrchestrator, stencils.PatternDirectiveOrchestrator, orchestratorDirectiveStencil, true},
 		{"Designer", RoleDesigner, stencils.PatternDirectiveDesigner, designerDirectiveStencil, true},
 		{"Judge", RoleJudge, stencils.PatternDirectiveJudge, judgeDirectiveStencil, false},
 		{"Fixer", RoleFixer, stencils.PatternDirectiveFixer, fixerDirectiveStencil, false},

@@ -470,7 +470,7 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 				`{"id":0,"slug":"dep","title":"D","kind":"task","labels":["bug"],"status":"draft"},` +
 				`{"id":1,"slug":"alpha","title":"W","kind":"task","labels":["bug"],"status":"running · Ahead-Await","depends_on":["dep"]},` +
 				`{"id":2,"slug":"beta","title":"R","kind":"task","labels":["bug"],"status":"running · Ahead-Await"},` +
-				`{"id":3,"slug":"gamma","title":"K","kind":"task","labels":["bug"],"status":"running · Webster"}]}`,
+				`{"id":3,"slug":"gamma","title":"K","kind":"task","labels":["bug"],"status":"running · Weaver"}]}`,
 			roles: map[string]role{
 				"alpha": {parked: true, childDriverHeld: true, want: reading{parked: true, dependencyPending: true, noSlot: true, childDriverLockHeld: true}},
 				"beta":  {parked: true, want: reading{parked: true}},
@@ -480,9 +480,9 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 		{
 			name: "RunsBarredByALockRecordAMarkerOrALlmStep",
 			board: `{"version":1,"entries":[` +
-				`{"id":0,"slug":"alpha","title":"L","kind":"task","labels":["bug"],"status":"running · Webster"},` +
-				`{"id":1,"slug":"beta","title":"U","kind":"task","labels":["bug"],"status":"running · Webster"},` +
-				`{"id":2,"slug":"gamma","title":"S","kind":"task","labels":["bug"],"status":"running · Webster"}]}`,
+				`{"id":0,"slug":"alpha","title":"L","kind":"task","labels":["bug"],"status":"running · Weaver"},` +
+				`{"id":1,"slug":"beta","title":"U","kind":"task","labels":["bug"],"status":"running · Weaver"},` +
+				`{"id":2,"slug":"gamma","title":"S","kind":"task","labels":["bug"],"status":"running · Weaver"}]}`,
 			roles: map[string]role{
 				"alpha": {childDriverHeld: true, lockNamed: true, want: reading{}},
 				"beta":  {childDriverHeld: true, staleMarker: true, want: reading{}},

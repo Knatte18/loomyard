@@ -1,6 +1,6 @@
 // weaver.go implements WeaverProducer, an adapter over weaverengine.Run.
 // It maps the run's RunResult and error onto the shedengine.ShedProducer contract.
-// It also holds claimConflict, the plan-conflict claim a stuck implementer row makes.
+// It also holds claimConflict, the plan-conflict claim a stuck run makes.
 
 package shedadapters
 
@@ -112,7 +112,11 @@ func weaverVerifySpans(result weaverengine.RunResult) []shedengine.GateSpan {
 	return gateSpansOf(&shuttleengine.GateOutcome{Entries: []shuttleengine.GateEntryOutcome{{Name: weaverengine.VerifyGateName, Spans: result.VerifySpans}}})
 }
 
-// claimConflict claims the plan-conflict record in conflictDir for a stuck implementer row named name over engine.
+// planConflictWayForward is the way-forward clause that ends the Stuck reason for a Weaver plan conflict.
+// It names the steps that clear the conflict.
+const planConflictWayForward = "the run's parent records the fix as a decision naming the conflicting pending cards by slug and number with \"lym loom decision add <slug> --by parent … --amends-plan\", then runs \"lym loom goto --to Plan-Burler-Review\" and \"lym loom resume\" in the task worktree; once the task's scope is closed no amendment enters the record and the settled plan takes no goto back to Plan-Burler-Review, so the parent files the fix as a board note for a new task with \"lym board upsert\" and kind note, then runs \"lym loom goto --to Plan-Write\" (\"--to Parts-Plan-Write\" for a split plan) and \"lym loom resume\", which writes the plan again from the record as it stands"
+
+// claimConflict claims the plan-conflict record in conflictDir for a stuck row named name over engine.
 // It returns ptr with its Reason set.
 // A new conflict sets Reroute and asks plan review to clear it.
 // A repeat of the last routed conflict names the hand edit that clears it.

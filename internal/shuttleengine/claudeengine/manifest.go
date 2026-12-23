@@ -300,7 +300,7 @@ func guardCandidates(refuseRaw []string, stray shellguard.StrayLymDirs, language
 			proof: command,
 		}
 	}
-	claudeKeys := map[string]string{steerWebsterForkDeny: shuttleengine.WebsterForkDenyKey, steerAskUserQuestionDeny: shuttleengine.QuestionDenyKey, steerAgentWorktreeDeny: agentWorktreeDenyKey}
+	claudeKeys := map[string]string{steerAskUserQuestionDeny: shuttleengine.QuestionDenyKey, steerAgentWorktreeDeny: agentWorktreeDenyKey}
 	var candidates []manifestCandidate
 	for _, deny := range claudeDenies() {
 		candidate := guard(claudeKeys[deny.steer], deny.command)

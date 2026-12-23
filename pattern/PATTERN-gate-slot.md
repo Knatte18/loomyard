@@ -66,14 +66,13 @@ A mechanical gate's **closure** and its CLI self-check verb call the same packag
 - `validate-plan --overlay`, a self-check mode no gate runs:
   it calls `loomshed.ValidatePlan`, the flag-less mode's function, over a plan parsed through a `planparser.Overlay`.
 - Describe's gate and `validate-description`: `summaryparser.ValidateDescription`.
-- The webster `verify` gate (`websterengine.NewVerifyGate`) and `lym webster verify`: `verifytree.Verify`.
-  Webster-Burler-Fix's `verify` gate (`loomshed.NewVerifyGate`) goes through `verifytree.Verify`:
+- Code-Burler-Fix's `verify` gate (`loomshed.NewVerifyGate`) goes through `verifytree.Verify`:
   it runs the comment lint and the derived round command.
 - A gate key's `comments` lint step in `lym gate test` and `lym loom lint-comments`: `commentlint.Lint`.
-  The Webster-Burler-Fix round gate (`loomshed.NewVerifyGate`) runs the same rules over the committed range through `commentlint.LintCommitRange`.
+  The Code-Burler-Fix round gate (`loomshed.NewVerifyGate`) runs the same rules over the committed range through `commentlint.LintCommitRange`.
 - A gate key's `pattern` lint step in `lym gate test` and `lym loom lint-pattern`:
   `patternlint.Lint` over `pattern.Headroom`.
-  The Webster-Burler-Fix round gate (`loomshed.NewVerifyGate`) is the pair's third caller when it is told a merge base.
+  The Code-Burler-Fix round gate (`loomshed.NewVerifyGate`) is the pair's third caller when it is told a merge base.
   The lint step and that gate measure from the same merge base,
   and the size a merge of the parent left the overview at counts against no branch up to the hard cap.
 - A gate key's `tiers` lint step in `lym gate test` and `lym loom lint-tiers`: `tierlint.Lint`.
@@ -96,10 +95,7 @@ A mechanical gate's **closure** and its CLI self-check verb call the same packag
 
 ### Verified tree
 
-Every verify site runs the call rendered from a gate of the hub's `gate.yaml` through `verifytree.Verify`:
-the `final` gate's at the webster gate and `lym webster verify`;
-the `round` gate's at the Webster-Burler-Fix round gate;
-the `landing` gate's at Finalize, Code-Burler-Fix and Darn-Write.
+Every verify site runs the call rendered from a gate of the hub's `gate.yaml` through `verifytree.Verify`.
 
 - `Verify` takes no gate slot and applies no timeout:
   its command is `lym gate test --wait` calls, or the `lym gate red-first` call, which take their own slots and bound themselves.
@@ -107,8 +103,7 @@ the `landing` gate's at Finalize, Code-Burler-Fix and Darn-Write.
 - Records are per command, each entry with its tree and its commit;
   a skip requires an entry of the same command naming HEAD's tree.
 - The record is written only by `Verify`, and only after a pass; no prompt names its path.
-- The sites are the webster gate, the Webster-Burler-Fix gate and `lym webster verify`.
-  They also include the Code-Burler-Fix, Darn-Write, Harden-Burler-Fix and Drift-Verify gates and Finalize.
+- The sites are Weaver's gates, the Code-Burler-Fix, Darn-Write, Harden-Burler-Fix and Drift-Verify gates and Finalize.
 - The Darn-Write red-first gate is a site too:
   it runs the `lym gate red-first` call that `gateslot.RedFirstCall` renders for the `darn-write` key through `verifytree.Verify` under the verify hold.
   That call takes its slots through the in-process tier run, as a `lym gate test --wait` call does.
@@ -116,16 +111,12 @@ the `landing` gate's at Finalize, Code-Burler-Fix and Darn-Write.
   when the verify element of the darn recipe names `guards`, the row runs that key's `lym gate test --wait --gate <key>` call
   through `verifytree.Verify` under the verify hold, labelled `<row> guards gate`, each time its verify gate passes.
   It keeps its own record entries, so a pass on the same tree skips.
-- Weaver's plan-level verify, `runVerify`, is a site too: it runs the hub's `webster` call through `verifytree.Verify` under the geometry's pause hold.
+- Weaver's plan-level verify, `runVerify`, is a site too: it runs the hub's `weave` call through `verifytree.Verify` under the geometry's pause hold.
 - Weaver's batch strand gates are sites too:
   the `card` and `batch` entries of `batchGateSpec` each run their call through `verifytree.Verify` under the geometry's pause hold.
-- The `round` gate's sites are Webster's verify-gate fixers:
-  the fixer fork and the cold fixer `lym webster fix-verify` spawns.
-  They share one prompt body.
-  Each runs the hub's `round` call, rendered into the prompt's `fix_gate` marker, before it reports.
 - Code-Burler-Fix, Darn-Write and Harden-Burler-Fix each run their own gate key's call through `Verify`:
   the `code-burler-fix`, `darn-write` and `harden-burler-fix` keys.
-  They share no pass with Webster's end gate.
+  They share no pass with Weaver's plan-level verify.
   Each lints from its own latest recorded pass or the merge base.
   Darn-Write, and Code-Burler-Fix in a darn run, lint from the merge base on every attempt.
   For a diff wholly under `darn.tree_scope` they run their own key's call over the touched trees' targets;

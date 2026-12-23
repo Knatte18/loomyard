@@ -15,7 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 	"github.com/google/go-github/v75/github"
 )
 
@@ -45,7 +44,6 @@ func TestClassAndMark(t *testing.T) {
 	died := fmt.Errorf("seats: shuttle run outcome died: %w", shuttleengine.ErrAgentDied)
 	diedOnAPIError := fmt.Errorf("seats: shuttle run outcome died: %w", fmt.Errorf("%w (%w: overloaded)", shuttleengine.ErrAgentDied, shuttleengine.ErrAgentDiedOnAPIError))
 	strandLost := fmt.Errorf("gate re-prompt: %w", shuttleengine.ErrStrandGone)
-	fixerFork := fmt.Errorf("webster: fix-verify: %w", websterengine.ErrFixerFork)
 	claimRefused := fmt.Errorf("battencli: claim the board entry: %w", boardengine.ErrClaimPushRefused)
 	claimUnreachable := fmt.Errorf("battencli: claim the board entry: %w", boardengine.ErrOwnerOriginUnreachable)
 	pushDeferred := fmt.Errorf("loomshed: Dependency-Await: clear the plan-ahead mark: %w", fmt.Errorf("%w: run `lym board sync`, then re-run the verb", boardengine.ErrPushDeferred))
@@ -59,10 +57,7 @@ func TestClassAndMark(t *testing.T) {
 	}{
 		{name: "not started wrapped twice", err: notStarted, want: shedengine.TransientAgentStart},
 		{name: "not started on the setup screen is no transient", err: errors.Join(shuttleengine.ErrNotStarted, shuttleengine.ErrSetupScreen)},
-		{name: "a setup-screen fixer spawn is no transient", err: fmt.Errorf("webster: %w", errors.Join(shuttleengine.ErrNotStarted, shuttleengine.ErrSetupScreen, websterengine.ErrFixerFork))},
 		{name: "strand lost", err: strandLost, want: shedengine.TransientStrandLost},
-		{name: "fixer spawn failed", err: fixerFork, want: shedengine.TransientFixerFork},
-		{name: "fixer spawn the start seam marked", err: shedengine.MarkTransient(shedengine.TransientAgentStart, fixerFork), want: shedengine.TransientFixerFork},
 		{name: "board claim push refused", err: claimRefused, want: shedengine.TransientBoardClaim},
 		{name: "board claim with origin unreachable is no claim refusal", err: claimUnreachable},
 		{name: "board push a held lock deferred", err: pushDeferred, want: shedengine.TransientBoardPush},

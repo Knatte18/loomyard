@@ -9,11 +9,11 @@
 A refusal has a way forward when its message names one of these:
 
 1. a `lym` verb that makes progress from the refused state;
-2. a transition the run takes by itself: a re-step, the next Master retry, a failure ladder rung;
+2. a transition the run takes by itself: a re-step, the next batch attempt, a failure ladder rung;
 3. a plain `git` command in a checkout the message names, when that work is the operator's and no `lym` verb covers it.
 
 A way forward never names a command the agents' settings deny (`PATTERN-refusal-way-forward` holds the list);
-when a step needs one, lym performs it itself, as `lym webster reset` does.
+when a step needs one, lym performs it itself, as `lym weaver reset` does.
 
 Hand-editing a lym-owned state file (`state.json`, `status.json`, `seed.json`, report files) never counts,
 and neither does a code fix plus a deploy.
@@ -35,7 +35,7 @@ Every refusal sits in one class, and the class fixes its disposition.
 | transient | a condition that clears by itself or by a named action: lock held, merge in progress, I/O | halt without mutating state; the message names the retry |
 | wiring guard | nil deps, an invalid producer list, empty paths; unreachable from any on-disk state a run can produce | fail loud; no reaching test |
 
-A validation verb's findings envelope, such as `lym webster validate`'s, is that verb's verdict, not a refusal.
+A validation verb's findings envelope, such as `lym loom validate-plan`'s, is that verb's verdict, not a refusal.
 A test run that ends in go's own exit code is not a refusal either.
 
 ## Reaching tests

@@ -1,7 +1,7 @@
 // verifymodule.go holds the plan checks verify-nested-module and verify-module-wide over a card's Verify value.
 // verify-nested-module refuses a go command that names a nested module's package from outside that module.
 // The go tool limits a package pattern to the module it runs in, so such a command cannot pass by construction.
-// verify-module-wide refuses a module-wide go command, which no fork may run.
+// verify-module-wide refuses a module-wide go command, which no agent may run.
 
 package planparser
 
@@ -68,7 +68,7 @@ func checkVerifyNestedModule(plan *Plan, worktreeRoot string) []ValidationError 
 // a `go test`, `go build` or `go vet` in a card's Verify value must not name a module-wide package pattern.
 // A pattern is module-wide when it holds `...` or is `all`.
 // A `go test` must also not select the `tier2` or `tier3` tier.
-// An agent's settings deny such a command, so it can never run under a fork.
+// An agent's settings deny such a command, so no agent can ever run it.
 // The way forward is a `lym gate test` call over the card's scope.
 // The call runs in the foreground under the gate rule in the agent's standing instructions.
 // The wording holds on every engine, since the finding reaches the plan writer on any of them.
@@ -83,7 +83,7 @@ func checkVerifyModuleWide(plan *Plan) []ValidationError {
 				Check: "verify-module-wide",
 				Card:  cardID(c),
 				Detail: fmt.Sprintf(
-					"card %d Verify: `%s` is module-wide or runs the tier2 or tier3 tier, which no fork may run raw; use `lym gate test --wait --tier <n> --card <id>` over the card's own scope, run in the foreground under the gate rule in your standing instructions",
+					"card %d Verify: `%s` is module-wide or runs the tier2 or tier3 tier, which no agent may run raw; use `lym gate test --wait --tier <n> --card <id>` over the card's own scope, run in the foreground under the gate rule in your standing instructions",
 					c.Number, cmd,
 				),
 			})

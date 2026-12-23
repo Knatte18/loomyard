@@ -1,6 +1,6 @@
 # Loom status spec — loom's spawn/handover status file
 
-> **Status: Contract — pinned.** This doc pins the `_lym/shed/<slug>/status.json` schema (`self` resolves to the worktree's slug): loom's single source of truth for orchestration state, and the t=0 "seed" a spawn-time lym command hands off to loom. Durable reference doc, kept on landing, and the loom analogue of [webster-spec.md](webster-spec.md) and `contracts/stencils/loom/loom-template-plan.md`.
+> **Status: Contract — pinned.** This doc pins the `_lym/shed/<slug>/status.json` schema (`self` resolves to the worktree's slug): loom's single source of truth for orchestration state, and the t=0 "seed" a spawn-time lym command hands off to loom. Durable reference doc, kept on landing, and the loom analogue of `contracts/stencils/loom/loom-template-plan.md`.
 > The status file's t=0 "seed" is not the seeded-shed core's `seed.json` (see `internal/shedrun`'s own package documentation).
 > The seed is the initial snapshot of the status shell, while `seed.json` is a separate, write-once file recording a run's recipe, driver, and parameters.
 > The file sits in a run directory of `Shed` (`internal/shedengine`), a generic engine that more than one product configures.
@@ -19,7 +19,7 @@ Its path resolves via `internal/shedrun.StatusFile`, joined onto `internal/lymcw
 
 ## Format decision (defended)
 
-The file is **JSON via the existing `internal/state` primitive** (`WriteJSON[T]` and `ReadJSON[T]`: locked, atomic, typed), the same mechanism `webster` uses for its own `_lym/webster/state.json`.
+The file is **JSON via the existing `internal/state` primitive** (`WriteJSON[T]` and `ReadJSON[T]`: locked, atomic, typed), the same mechanism Weaver uses for its own `_lym/weaver/state.json`.
 
 `_lym/shed/<slug>/status.json` is machine-written, machine-read orchestration state that a human is not expected to hand-edit.
 `lym loom status --watch` pretty-prints it for humans, so the on-disk file need not be hand-readable.

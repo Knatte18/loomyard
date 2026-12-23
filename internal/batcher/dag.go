@@ -22,7 +22,7 @@ type dagBatcher struct {
 
 // NewDAG returns a dependency-graph batcher that reports name as its profile name.
 // Each batch is priced at its position in the run with p's start coefficients:
-// a non-zero p.Weights.BatchGrowth fits forks that inherit a session growing per batch.
+// a non-zero p.Weights.BatchGrowth fits sessions that inherit a context growing per batch.
 // A zero one fits cold sessions.
 // A card whose own estimated peak context exceeds the budget runs alone, so no input leaves the grouping infeasible.
 func NewDAG(name string, p CostParams) Batcher {
@@ -58,7 +58,7 @@ const unplaced = -1
 // and a card never shares a batch with one it covers or whose re-sign it names.
 // Cards inside a batch keep plan order, so each dependency precedes its dependant.
 // Batches come in the order they were formed.
-// The k-th batch is the fork at position before + k, priced with base.
+// The k-th batch is at position before + k.
 //
 // Each batch opens with the first unplaced card whose dependencies are all placed.
 // It then takes the card sharing the most files and directories with the batch, lowest plan index on a tie.
@@ -67,7 +67,7 @@ const unplaced = -1
 // A batch of two or more cards holds at most MaxCards cards and keeps its estimated peak within Budget,
 // so a card whose own peak exceeds Budget runs alone, and nothing halts or warns.
 // Each returned Batch carries the profile name, its estimated peak at its own position, and the Breakdown behind it.
-func (b dagBatcher) Batch(plan *planparser.Plan, cards []planparser.Card, sizes SizeSource, before int, base StartBase) ([]Batch, error) {
+func (b dagBatcher) Batch(plan *planparser.Plan, cards []planparser.Card, sizes SizeSource, before int) ([]Batch, error) {
 	w := b.params.Weights
 	loads := make([]cardLoad, len(cards))
 	for i, card := range cards {
@@ -103,7 +103,7 @@ func (b dagBatcher) Batch(plan *planparser.Plan, cards []planparser.Card, sizes 
 			if next == unplaced {
 				break
 			}
-			if b.peakOf(loads, append(members[:len(members):len(members)], next), base, position) > b.params.Budget {
+			if b.peakOf(loads, append(members[:len(members):len(members)], next), position) > b.params.Budget {
 				tooLarge[next] = true
 				continue
 			}
@@ -121,11 +121,11 @@ func (b dagBatcher) Batch(plan *planparser.Plan, cards []planparser.Card, sizes 
 			batchCards[i] = cards[member]
 			batchLoads[i] = loads[member]
 		}
-		breakdown := breakdownOf(batchCards, batchLoads, w, base, position)
+		breakdown := breakdownOf(batchCards, batchLoads, w, position)
 		batches = append(batches, Batch{
 			Cards:     batchCards,
 			Profile:   b.name,
-			Estimate:  b.peakOf(loads, members, base, position),
+			Estimate:  b.peakOf(loads, members, position),
 			Breakdown: &breakdown,
 		})
 		placed += len(members)
@@ -133,10 +133,10 @@ func (b dagBatcher) Batch(plan *planparser.Plan, cards []planparser.Card, sizes 
 	return batches, nil
 }
 
-// peakOf returns the estimated peak context of the cards at the given indexes, as one fork at position.
-func (b dagBatcher) peakOf(loads []cardLoad, members []int, base StartBase, position int) float64 {
+// peakOf returns the estimated peak context of the cards at the given indexes, as one batch at position.
+func (b dagBatcher) peakOf(loads []cardLoad, members []int, position int) float64 {
 	var peak peakAccumulator
-	peak.start(b.params.Weights, base, position)
+	peak.start(b.params.Weights, position)
 	for _, member := range members {
 		peak.add(loads[member], b.params.Weights)
 	}

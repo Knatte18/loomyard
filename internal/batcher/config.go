@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"gopkg.in/yaml.v3"
@@ -79,7 +78,7 @@ func retiredProfileKeyError(file string, layer configengine.Layer, profileName, 
 }
 
 // retiredActiveError builds the refusal for a layer file that still sets the retired top-level active key.
-// Each implementer now names its own profile, so the way forward opens with those keys.
+// An implementer names its own profile, so the way forward opens with that key.
 func retiredActiveError(file string, layer configengine.Layer) error {
 	return retiredKeyError(file, layer, keyName(retiredActiveKey), true, activeInstead())
 }
@@ -106,8 +105,8 @@ func ConfigPerNameMaps() []string {
 // ConfigSpec returns batcher's layered-load spec.
 // The profiles per-name map only shapes batching and meets no category, so the local layer may hold it.
 // The retired active key held no category either, so a local file holding it reaches the load's own refusal,
-// and its way forward names the keys that choose a profile now;
-// a task's run settings that set it are refused with the same keys as the way forward.
+// and its way forward names the key that chooses a profile;
+// a task's run settings that set it are refused with the same key as the way forward.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
 		Name:        moduleName,
@@ -127,7 +126,7 @@ func ConfigSpec() configengine.Spec {
 
 // activeInstead names where the profile choice the retired active key held is set now.
 func activeInstead() string {
-	return "name each implementer's profile in its own config instead, " + strings.Join(ChoiceKeyNames(), " and ")
+	return "name the profile in " + ChoiceKeyName() + " instead"
 }
 
 // Named loads batcher.yaml through the layer stack under dirs and builds the batchifier the profile named name describes.

@@ -10,8 +10,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // forkSuffix ends the role a session's forks count under.
@@ -30,7 +28,6 @@ type segmentDef struct {
 var segmentDefs = []segmentDef{
 	{Name: "Discussion", Key: "discussion", Writer: "writer", WriterForks: "writer forks"},
 	{Name: "Plan", Key: "plan", Writer: "writer", WriterForks: "writer forks"},
-	{Name: "Webster", Key: websterMasterRole, Writer: "Master", WriterForks: "forks"},
 	{Name: "Merge", Key: "merge", Writer: "writer", WriterForks: "writer forks"},
 	{Name: "Alignment", Key: "alignment", Writer: "session", WriterForks: "session forks"},
 	{Name: "Darn", Key: "darn", Writer: "writer", WriterForks: "writer forks"},
@@ -43,8 +40,6 @@ var segmentDefs = []segmentDef{
 var landingRoles = []string{"describe", "pr-reviewer", "fixer", "fix-reviewer"}
 
 const (
-	// websterSegment holds the webster recovery strand beside its prefixed roles.
-	websterSegment = "Webster"
 	// landingSegment holds the landing roles, each a part labelled by its own name.
 	landingSegment = "Landing"
 	orchSegment    = "Orch"
@@ -79,7 +74,6 @@ func segmentNames() []string {
 // partOf places a role in its segment and labels its part there.
 // The segment's key role is its writer's part, and a role starting with the key and "-" is labelled by the rest.
 // A fork role is labelled by its parent's label with " forks" appended.
-// The webster recovery role goes to the Webster segment.
 // A landing role goes to the Landing segment under its own name,
 // and any other role goes to the Other segment under its own name.
 func partOf(role string) (segment, label string) {
@@ -89,9 +83,6 @@ func partOf(role string) (segment, label string) {
 			return label + " forks"
 		}
 		return label
-	}
-	if base == string(websterengine.RoleRecovery) {
-		return websterSegment, withForks(base)
 	}
 	if slices.Contains(landingRoles, base) {
 		return landingSegment, withForks(base)

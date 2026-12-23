@@ -17,7 +17,7 @@ import (
 // TestViewVerbs_RefuseARunAgent is not parallel: it sets the strand name the verbs read.
 func TestViewVerbs_RefuseARunAgent(t *testing.T) {
 	tiergate.Require(t, 0)
-	t.Setenv(agentname.StrandNameEnv, "ly:my-task:webster")
+	t.Setenv(agentname.StrandNameEnv, "ly:my-task:weaver")
 
 	for _, verb := range []string{"serve", "open"} {
 		var out bytes.Buffer

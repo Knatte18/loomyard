@@ -66,9 +66,6 @@ func engineMinimalConfig(advisorStencilName, leadStencilName, rubricStencilName 
 			"subject": "decision-record",
 			"gates":   []any{map[string]any{"name": "judgement", "attempts": 3}},
 		},
-		"Implementer": {
-			"implementer_setting": "arras.implementer",
-		},
 		"PRReview": {},
 		"MultiLLM": {
 			"role":    "coverage",

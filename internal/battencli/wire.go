@@ -47,7 +47,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/reedengine"
-	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/selfexec"
@@ -63,7 +62,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // taskReed builds the in-process reed engine of the task worktree at taskLocation, and answers its geometry with it.
@@ -713,30 +711,16 @@ func gateProcessLive(taskLocation *lymcwd.Location, now time.Time) (bool, error)
 }
 
 // fixerTimeout returns how long a fixer under role may run.
-// A verify fixer takes the active implementer's bound: weaver.fixer_timeout_min or webster.recovery_timeout_min.
-// Any other fixer takes gate.fixer_timeout_min.
-// The active implementer is read through the advisory form of the implementer seam,
-// so a seam refusal falls back to the `arras.implementer` setting and is logged.
+// A verify fixer takes weaver.fixer_timeout_min, and any other fixer gate.fixer_timeout_min.
 // It reports bounded == false when the gate config is absent, which leaves a gate fixer with no known bound.
 func fixerTimeout(taskLocation *lymcwd.Location, role string) (timeout time.Duration, bounded bool, err error) {
 	dirs := fabricengine.ConfigDirs(taskLocation)
 	if agentname.MatchesRole(role, gatefixer.RoleVerifyFixer) {
-		implementer, _, fallbackReason := pairImplementer(taskLocation)
-		if fallbackReason != "" {
-			logger.Warn("battencli: active implementer unreadable, bounding the verify fixer by the setting's implementer", "reason", fallbackReason)
-		}
-		if implementer == weaverengine.ImplementerWeaver {
-			cfg, err := weaverengine.LoadConfig(dirs, "weaver")
-			if err != nil {
-				return 0, false, err
-			}
-			return time.Duration(cfg.FixerTimeoutMin) * time.Minute, true, nil
-		}
-		cfg, err := websterengine.LoadConfig(dirs, "webster")
+		cfg, err := weaverengine.LoadConfig(dirs, "weaver")
 		if err != nil {
 			return 0, false, err
 		}
-		return time.Duration(cfg.RecoveryTimeoutMin) * time.Minute, true, nil
+		return time.Duration(cfg.FixerTimeoutMin) * time.Minute, true, nil
 	}
 	cfg, err := gateslot.LoadConfig(dirs)
 	if errors.Is(err, gateslot.ErrConfigAbsent) {
@@ -746,25 +730,6 @@ func fixerTimeout(taskLocation *lymcwd.Location, role string) (timeout time.Dura
 		return 0, false, err
 	}
 	return cfg.FixerTimeout(), true, nil
-}
-
-// pairImplementer returns the active implementer of the task worktree at taskLocation and its run-plan state.
-// It reads both through the advisory form of the implementer seam over the worktree's own `arras.implementer` setting.
-// The state is nil when the implementer's state file is missing or does not load.
-// The reason is the seam's refusal text when the setting's implementer stands in for the active one, and empty otherwise.
-func pairImplementer(taskLocation *lymcwd.Location) (weaverengine.Implementer, *runplan.State, string) {
-	lookup := configreg.SettingLookup(fabricengine.ConfigDirs(taskLocation))
-	implementer, runState, fallbackReason := weaverengine.ActiveOrSetting(weaverengine.ActiveDeps{
-		AnchorRoot: taskLocation.AnchorPath(),
-		Setting: func() (string, error) {
-			value, err := lookup(loomengine.ArrasModule, "implementer")
-			if err != nil {
-				return "", err
-			}
-			return fmt.Sprint(value), nil
-		},
-	})
-	return implementer, runState, fallbackReason
 }
 
 // readNewestAgentEnd reads when the task worktree's newest ended shuttle run ended, or the zero time when none has.

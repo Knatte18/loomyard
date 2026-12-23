@@ -20,7 +20,7 @@ import (
 // renameCardPairs indexes every declared Rename card's own Old->New pair, plan-wide over the FULL
 // plan — completed cards included — so DetectDrift's gate one can recognize a rename that is a
 // card's own expected outcome. The full plan matters: the card whose rename the delta reports is
-// exactly the one record-batch excludes from the pending view, so a pair index built over pending
+// exactly the one left out of the pending view when a batch is recorded, so a pair index built over pending
 // alone could never match the recording batch's own outcome (round fable5-high-r3, F6).
 //
 // The New side is normalized through resolveKeyFor (donecheck.go), because the plan format REQUIRES
@@ -100,8 +100,8 @@ type driftRepair struct {
 // now and sha are taken as parameters rather than read from a clock or a repository inside this
 // function, so the whole detector is deterministic and testable without a fixture.
 //
-// fullPlan and pending split the detector's two questions across the two views a record-batch
-// boundary holds: gate one's "is this rename a declared card's own expected outcome?" reads
+// When a batch is recorded, fullPlan and pending split the detector's two questions across two views of the plan:
+// gate one's"is this rename a declared card's own expected outcome?" reads
 // fullPlan, because the declaring card is typically the very batch being recorded and therefore
 // absent from pending; every reference question — refCards for the repair set and both sweeps —
 // reads pending, DetectDrift's own stated signal (the delta intersected with what the plan still

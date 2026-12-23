@@ -42,7 +42,7 @@ var removedModules = map[string]bool{"area": true}
 // The settings are decoded from JSON as module name to an object of that module's keys.
 // It returns each named module's local-layer YAML document.
 // It drops a module whose object is empty, a retired one included, and every empty area at an old name inside one.
-// A module in removedModules is dropped with all its keys.
+// A module in removedModules, or a retired one that no module took over, is dropped with all its keys.
 // A module that is not registered is refused, and so is each leaf of a retired module, naming the new full key.
 // A key another module's move table took out of a registered module is refused the same way.
 // A top-level key the module's Spec maps to a RetiredWayForward or HubOnlyWayForward text is refused with that text.
@@ -63,12 +63,13 @@ func PrepareRunSettings(settings map[string]any) (map[string][]byte, error) {
 	for _, name := range names {
 		module, ok := Lookup(name)
 		if !ok {
-			if removedModules[name] {
+			owner, isRetired := retired[name]
+			if removedModules[name] || isRetired && owner == "" {
 				continue
 			}
 			if keys, isObject := settings[name].(map[string]any); isObject {
 				keys = withoutEmptyOldAreas(retired, name, nil, keys, "")
-				if _, isRetired := retired[name]; isRetired && len(keys) == 0 {
+				if isRetired && len(keys) == 0 {
 					continue
 				}
 				if err := refuseMovedAcross(retired, name, keys, ""); err != nil {
@@ -190,8 +191,9 @@ func refuseMovedAcross(retired map[string]string, module string, keys map[string
 	return nil
 }
 
-// RetiredModules maps each retired module name to the registered module that took it over.
-// A module is retired when a registered module's CrossMoves entry takes it whole and no registered module bears its name.
+// RetiredModules maps each retired module name to the registered module that took it over, or to "" when none did.
+// A module is retired when no registered module bears its name,
+// and a registered module's CrossMoves entry takes or drops it whole.
 func RetiredModules() map[string]string {
 	modules := Modules()
 	registered := map[string]bool{}
@@ -201,19 +203,23 @@ func RetiredModules() map[string]string {
 	retired := map[string]string{}
 	for _, module := range modules {
 		for _, move := range module.Spec().CrossMoves {
-			if move.Key == "" && !registered[move.Module] {
-				retired[move.Module] = module.Name
+			if move.Key != "" || registered[move.Module] {
+				continue
+			}
+			retired[move.Module] = module.Name
+			if move.Drop {
+				retired[move.Module] = ""
 			}
 		}
 	}
 	return retired
 }
 
-// CheckModuleName refuses a retired module name, naming the module that took it over as its way forward.
+// CheckModuleName refuses the name of a module another module took over, naming that module as its way forward.
 // It answers nil for every other name.
 func CheckModuleName(name string) error {
-	owner, retired := RetiredModules()[name]
-	if !retired {
+	owner := RetiredModules()[name]
+	if owner == "" {
 		return nil
 	}
 	return fmt.Errorf("config module %q was renamed to %q; way forward: run \"lym config %s …\"", name, owner, owner)
@@ -221,10 +227,10 @@ func CheckModuleName(name string) error {
 
 // movedAcrossName answers the full new name of the key at path in module when another module's move table took it.
 // retired is the result of RetiredModules.
-// A key of a retired module lands at the same path in the module that took it over.
+// A key of a retired module lands at the same path in the module that took it over, if one did.
 // A key of a registered module is answered by the longest moved-away key of its spec that covers it.
 func movedAcrossName(retired map[string]string, module, path string) (newName string, moved bool) {
-	if owner, isRetired := retired[module]; isRetired {
+	if owner := retired[module]; owner != "" {
 		return configengine.KeyName(owner, path), true
 	}
 	registered, ok := Lookup(module)

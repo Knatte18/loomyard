@@ -30,15 +30,13 @@ var ErrCardNotDone = errors.New("runplan: the post-batch done-checks reported a 
 // The batch is handed back to its attempt once, while that attempt still holds the batch's context.
 var ErrLaterTargetRemoved = errors.New("runplan: the batch removed a symbol a later card names")
 
-// LaterTargetRemovedError is the refusal the post-batch checks return, once per bracket.
+// LaterTargetRemovedError is the refusal the post-batch checks return, once per batch.
 // It covers a batch that removes a symbol a later card names without reporting a rename.
 // The batch stays non-terminal with its report in place.
 // The next record of the batch records it instead of refusing again.
 type LaterTargetRemovedError struct {
 	// Batch names the batch as NN-<slug>.
 	Batch string
-	// Number is the batch's number.
-	Number int
 	// Reasons holds one line per later card and removed symbol.
 	Reasons []string
 	// WayForward is the implementer's way forward through the batch's attempt.
@@ -55,21 +53,9 @@ func (e *LaterTargetRemovedError) Unwrap() error { return ErrLaterTargetRemoved 
 
 // CardNotDoneError is the error the post-batch done-checks return, and it unwraps to ErrCardNotDone.
 // Its message carries the findings' text.
-// The flags record which kinds of finding it holds, so the implementer can word the way forward.
 type CardNotDoneError struct {
 	// Reasons is each finding's text.
 	Reasons []string
-	// DeleteNotDone is set for a Delete target that still resolves.
-	DeleteNotDone bool
-	// GlyphRejected is set when quarry rejects a card's target before resolving it.
-	GlyphRejected bool
-	// CreateNotDone is set for a Create target that still does not resolve, or for a Rename pair that did not happen.
-	CreateNotDone bool
-	// DroppableCreate is set for a Create target that still does not resolve.
-	// A decision can drop such a target, and it cannot drop a Rename pair.
-	DroppableCreate bool
-	// SignatureMismatch is set when a target's member is declared only with another parameter list.
-	SignatureMismatch bool
 }
 
 func (e *CardNotDoneError) Error() string {
@@ -77,30 +63,6 @@ func (e *CardNotDoneError) Error() string {
 }
 
 func (e *CardNotDoneError) Unwrap() error { return ErrCardNotDone }
-
-// LaterDeleteReferenceReasons returns one reason per blocking reference to a symbol the cards in own delete.
-// The reference comes from an unbegun card.
-// batches is the run's recorded partition mapped onto the current plan, so the unbegun cards are the pending ones.
-// A method matched by name alone is informational and gives no reason:
-// its receiver is not resolved, and the later card's verify build catches a real call.
-// An infrastructure error is wrapped in planindex.ErrQuarryUnavailable.
-func LaterDeleteReferenceReasons(plan *planparser.Plan, batches []batcher.Batch, st *State, own []planparser.Card, geom Geometry) ([]string, error) {
-	index, err := geom.index()
-	if err != nil {
-		return nil, err
-	}
-	findings, err := index.LaterDeleteReferences(plan, own, UnbegunCards(batches, st), geom.WorktreeRoot)
-	if err != nil {
-		return nil, err
-	}
-	reasons := make([]string, 0, len(findings))
-	for _, f := range findings {
-		if f.Severity == planindex.SeverityBlocking {
-			reasons = append(reasons, f.Error())
-		}
-	}
-	return reasons, nil
-}
 
 // PostBatchInputs carries everything the post-batch checks need.
 type PostBatchInputs struct {
@@ -118,7 +80,7 @@ type PostBatchInputs struct {
 	// Number is the batch's number, and Cards its own cards.
 	Number int
 	Cards  []planparser.Card
-	// StartSHA is the bracket record's captured start SHA and HeadSHA the reconciled report head.
+	// StartSHA is the batch record's captured start SHA and HeadSHA the reconciled report head.
 	StartSHA string
 	HeadSHA  string
 	// DecisionRecordPath is the run's decision record, whose dropped Create targets skip their done-check.
@@ -167,10 +129,10 @@ func failedBindOutcomes(cards []planparser.Card, reasonFor func(planparser.Card)
 func logBindOutcomes(batch int, outcomes []planindex.BindOutcome) {
 	for _, o := range outcomes {
 		if o.Reason == "" {
-			logger.Info("webster: handle bind", "batch", batch, "card", o.Card, "handle", o.Handle, "outcome", "bound", "glyph", o.Glyph)
+			logger.Info("runplan: handle bind", "batch", batch, "card", o.Card, "handle", o.Handle, "outcome", "bound", "glyph", o.Glyph)
 			continue
 		}
-		logger.Info("webster: handle bind", "batch", batch, "card", o.Card, "handle", o.Handle, "outcome", "failed", "reason", string(o.Reason))
+		logger.Info("runplan: handle bind", "batch", batch, "card", o.Card, "handle", o.Handle, "outcome", "failed", "reason", string(o.Reason))
 	}
 }
 
@@ -187,19 +149,6 @@ func CardNotDoneFor(number int, cards []planparser.Card, findings []planindex.Fi
 	for _, f := range findings {
 		notDone.Reasons = append(notDone.Reasons, f.Error())
 		notDoneCards[f.Card] = true
-		switch f.Check {
-		case "delete-not-done":
-			notDone.DeleteNotDone = true
-		case "glyph-rejected":
-			notDone.GlyphRejected = true
-		case "create-not-done":
-			notDone.CreateNotDone = true
-			notDone.DroppableCreate = true
-		case "rename-not-done":
-			notDone.CreateNotDone = true
-		case "signature-mismatch":
-			notDone.SignatureMismatch = true
-		}
 	}
 	logBindOutcomes(number, failedBindOutcomes(cards, func(c planparser.Card) planindex.BindReason {
 		if notDoneCards[c.ID()] {
@@ -279,10 +228,10 @@ func declarationsWithout(declarations []planparser.CardDeclaration, handles map[
 // They are informational and never join the warnings.
 // When the delta cannot be computed, there are no deviations, and the could-not-run warning is returned instead.
 //
-// A batch that reached done through a recovery is exactly as done as one its first attempt finished:
+// A batch that reached done through a retry is exactly as done as one its first attempt finished:
 // its Create targets have to resolve, its plan: handles have to bind,
 // and the drift its work caused has to be repaired or reported.
-// Skipping this pass for a recovered batch would leave its plan: handles unbound.
+// Skipping this pass for a retried batch would leave its plan: handles unbound.
 // Every later card would then reference an unbound handle.
 // Drift detection would not see those references, since its reference index keys on the ref as the card spells it.
 //
@@ -381,7 +330,7 @@ func PostBatchChecks(in PostBatchInputs) (deviations, warnings []string, err err
 				reasons[i] = f.Error()
 			}
 			in.Batch.LaterTargetsReturned = true
-			return nil, nil, &LaterTargetRemovedError{Batch: in.Label, Number: in.Number, Reasons: reasons, WayForward: in.HandBackWayForward}
+			return nil, nil, &LaterTargetRemovedError{Batch: in.Label, Reasons: reasons, WayForward: in.HandBackWayForward}
 		}
 	}
 

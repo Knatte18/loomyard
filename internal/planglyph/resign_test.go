@@ -103,8 +103,8 @@ func TestRebindResigns(t *testing.T) {
 			if got := sortedKeys(findings); !slices.Equal(got, want) {
 				t.Errorf("RebindResigns findings = %+v; want %+v", got, want)
 			}
-			if len(findings) == 1 && !strings.Contains(findings[0].Detail, "rebaseline --card") {
-				t.Errorf("resign-not-done detail %q lacks %q", findings[0].Detail, "rebaseline --card")
+			if len(findings) == 1 && !strings.Contains(findings[0].Detail, "correct the head on card 1 ") {
+				t.Errorf("resign-not-done detail %q lacks %q", findings[0].Detail, "correct the head on card 1 ")
 			}
 			if got := readCardFile(t, dir, 2, "card2"); !strings.Contains(got, tt.card2) {
 				t.Errorf("card 2 = %q; want it to hold %q", got, tt.card2)

@@ -15,7 +15,8 @@ import (
 )
 
 // planWriteEntry is the Constructor for the "PlanWrite" registry row.
-// It validates Env.PlanTable, Env.CommitPlan, Env.Seats, Env.AnchorPath, Env.StencilsDir and Env.Rework.ArchiveWebster.
+// It validates Env.PlanTable, Env.CommitPlan, Env.Seats, Env.AnchorPath and Env.StencilsDir.
+// It also validates Env.Rework.ArchiveRunRecord.
 // It resolves the row's "gates" Config key through resolveGateSpec.
 // It then builds a seat-table producer with loomshed.NewPlanDirRotator as its fresh-spawn preparation.
 // The producer sits behind loomshed.NewPlanWrite's post-Done commit decorator.
@@ -82,12 +83,12 @@ func planWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProduc
 	if err := requireAbsRoot("PlanWrite", "StencilsDir", env.StencilsDir); err != nil {
 		return nil, err
 	}
-	if err := requireSeam("PlanWrite", "Rework.ArchiveWebster", env.Rework.ArchiveWebster); err != nil {
+	if err := requireSeam("PlanWrite", "Rework.ArchiveRunRecord", env.Rework.ArchiveRunRecord); err != nil {
 		return nil, err
 	}
 	// The rotation is the producer's fresh-spawn preparation, never a step ahead of it.
 	// It must not touch _lym/plan until the producer's own seat probe has proved no live plan agent is writing there.
-	rotate := loomshed.NewPlanDirRotator(env.AnchorPath, env.StencilsDir, env.Rework.ArchiveWebster, env.Now)
+	rotate := loomshed.NewPlanDirRotator(env.AnchorPath, env.StencilsDir, env.Rework.ArchiveRunRecord, env.Now)
 	tables := func() (seatengine.Table, error) {
 		table, err := env.PlanTable()
 		if err != nil {

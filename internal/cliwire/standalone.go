@@ -3,10 +3,8 @@
 package cliwire
 
 import (
-	"errors"
 	"fmt"
 	"os"
-	"strings"
 
 	"github.com/Knatte18/loomyard/contracts/specs"
 	"github.com/Knatte18/loomyard/contracts/stencils"
@@ -27,15 +25,11 @@ import (
 type StandaloneRequest struct {
 	Cwd             string
 	StencilsDirFlag string
-	PlanDirFlag     string
 	TargetDirFlag   string
 }
 
 // Standalone is the resolved target and derived state identity of a standalone-mode run.
 // It also carries every told directory the caller needs to finish building its engine stack.
-//
-// DefaultPlanDir is the mode's own default, carried so a caller can record it for a refusal's
-// recourse text. PlanDir and PlanDirOverridden are the zero value when the module carries no Plan.
 type Standalone struct {
 	Target      string
 	StateDir    string
@@ -43,10 +37,7 @@ type Standalone struct {
 	StencilsDir string
 	// SpecsDir is the resolved standalone deployed-specs directory.
 	// No flag sets it, since there is no --specs-dir, so it is always the derived default.
-	SpecsDir          string
-	PlanDir           string
-	PlanDirOverridden bool
-	DefaultPlanDir    string
+	SpecsDir string
 }
 
 // StandaloneStateDir returns the state directory a standalone run of target anchors its config at.
@@ -60,7 +51,7 @@ func StandaloneStateDir(target string) (string, error) {
 // ResolveStandalone performs the whole ordered standalone prologue.
 // It puts the told directories to the installed guard first.
 // It resolves the target and derives the state identity, then refuses nested geometry.
-// It redirects the durable sink, seeds the stencils and specs directories, and resolves the plan directory.
+// It redirects the durable sink, and seeds the stencils and specs directories.
 // Every fallible step returns the zero Standalone alongside its error, and no step is best-effort.
 //
 // The durable sink is armed lazily, on the first Info-or-above record.
@@ -122,33 +113,13 @@ func (m Module) ResolveStandalone(req StandaloneRequest) (Standalone, error) {
 		return Standalone{}, fmt.Errorf("%s: seed the standalone specs directory %s: %w", m.Name, specsDir, err)
 	}
 
-	result := Standalone{
+	return Standalone{
 		Target:      target,
 		StateDir:    stateDir,
 		Hash8:       hash8,
 		StencilsDir: stencilsDir,
 		SpecsDir:    specsDir,
-	}
-
-	if m.Plan == nil {
-		return result, nil
-	}
-
-	defaultPlanDir := m.Plan.DefaultPlanDir(stateDir)
-	planDir, overridden := ResolvePlanDir(ResolveToldDir(req.Cwd, req.PlanDirFlag), defaultPlanDir)
-	if !planDirHasContent(planDir) {
-		// The recourse names the default location, never the override the operator supplied.
-		recourse := planDir
-		if overridden {
-			recourse = defaultPlanDir
-		}
-		return Standalone{}, errors.New(m.Plan.MissingPlanRefusal(planDir, recourse))
-	}
-
-	result.PlanDir = planDir
-	result.PlanDirOverridden = overridden
-	result.DefaultPlanDir = defaultPlanDir
-	return result, nil
+	}, nil
 }
 
 // resolveStandaloneTarget resolves standalone mode's --target-dir to one spelling of one directory.
@@ -199,22 +170,4 @@ func (m Module) resolveStandaloneTarget(cwd, targetDirFlag string) (string, erro
 		}
 	}
 	return RepositoryRootOf(standalonestate.Normalize(told)), nil
-}
-
-// planDirHasContent reports whether dir exists and holds at least one "*.md" file.
-// That file is the minimal on-disk shape an authored plan directory carries.
-// It reports false for a missing directory, an empty one, and one without .md files alike:
-// a standalone operator gets the same usage error for each.
-// Standalone mode has no bootstrap and no empty-plan fallback.
-func planDirHasContent(dir string) bool {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return false
-	}
-	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".md") {
-			return true
-		}
-	}
-	return false
 }

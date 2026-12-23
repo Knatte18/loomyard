@@ -44,9 +44,6 @@ var creelSandboxSuiteMD string
 //go:embed SANDBOX-BURLER-SUITE.md
 var burlerSandboxSuiteMD string
 
-//go:embed SANDBOX-WEBSTER-SUITE.md
-var websterSandboxSuiteMD string
-
 //go:embed SANDBOX-FABRIC-SUITE.md
 var fabricSandboxSuiteMD string
 
@@ -119,15 +116,6 @@ var burlerSuite = suiteSpec{
 	fileName:     "SANDBOX-BURLER-SUITE.md",
 	doc:          burlerSandboxSuiteMD,
 	instruction:  "Read ./SANDBOX-BURLER-SUITE.md and follow the instructions in it exactly.",
-	reedTeardown: true,
-}
-
-// websterSuite is the SANDBOX-WEBSTER-SUITE spec:
-// the dedicated scheme exercising the lym webster fork-loop black-box agent scenarios.
-var websterSuite = suiteSpec{
-	fileName:     "SANDBOX-WEBSTER-SUITE.md",
-	doc:          websterSandboxSuiteMD,
-	instruction:  "Read ./SANDBOX-WEBSTER-SUITE.md and follow the instructions in it exactly.",
 	reedTeardown: true,
 }
 

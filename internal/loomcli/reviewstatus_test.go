@@ -239,28 +239,28 @@ func TestVerifyWaiting(t *testing.T) {
 			holders: func() ([]gateslot.Holder, error) {
 				return []gateslot.Holder{{Worktree: "/hub/a", Site: "lym gate test ./x"}, {Worktree: "/hub/b", Site: "card verify 01-x"}}, nil
 			},
-			want: "Webster-Burler: verify waiting for a gate slot 6m (Publish; holders: /hub/a lym gate test ./x, /hub/b card verify 01-x)",
+			want: "Code-Burler-Fix: verify waiting for a gate slot 6m (Publish; holders: /hub/a lym gate test ./x, /hub/b card verify 01-x)",
 		},
 		{
 			name:    "waiting marker with a failing holders read renders without the holders clause",
 			marker:  func(t *testing.T) string { return writeHeldVerifyMarker(t, os.Getpid(), "waiting") },
 			holders: func() ([]gateslot.Holder, error) { return nil, errors.New("unreadable") },
-			want:    "Webster-Burler: verify waiting for a gate slot 6m (Publish)",
+			want:    "Code-Burler-Fix: verify waiting for a gate slot 6m (Publish)",
 		},
 		{
 			name:   "paused marker names the hold, its site and the elapsed time",
 			marker: func(t *testing.T) string { return writeHeldVerifyMarker(t, os.Getpid(), "paused") },
-			want:   "Webster-Burler: verify held by a pause 6m (Publish)",
+			want:   "Code-Burler-Fix: verify held by a pause 6m (Publish)",
 		},
 		{
 			name:   "live marker ahead of the next step",
 			marker: func(t *testing.T) string { return writeVerifyMarker(t, os.Getpid(), 2) },
-			want:   "Webster-Burler: verify running 6m (attempt 2; go test ./...)",
+			want:   "Code-Burler-Fix: verify running 6m (attempt 2; go test ./...)",
 		},
 		{
 			name:   "live marker without an attempt drops the attempt clause",
 			marker: func(t *testing.T) string { return writeVerifyMarker(t, os.Getpid(), 0) },
-			want:   "Webster-Burler: verify running 6m (go test ./...)",
+			want:   "Code-Burler-Fix: verify running 6m (go test ./...)",
 		},
 		{
 			name:   "dead marker falls to the next step",
@@ -281,7 +281,7 @@ func TestVerifyWaiting(t *testing.T) {
 			if holders == nil {
 				holders = func() ([]gateslot.Holder, error) { return nil, nil }
 			}
-			note, err := verifyWaiting(tt.marker(t), holders, now, fixedNextStep)(shedengine.Status{CurrentProducer: "Webster-Burler"})
+			note, err := verifyWaiting(tt.marker(t), holders, now, fixedNextStep)(shedengine.Status{CurrentProducer: "Code-Burler-Fix"})
 			if err != nil {
 				t.Fatal(err)
 			}

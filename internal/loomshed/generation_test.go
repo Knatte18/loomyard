@@ -175,15 +175,15 @@ func TestArchivedRunRecordDirs(t *testing.T) {
 		return filepath.Join(reworkDir, round, "prior-generation", name)
 	}
 	for _, dir := range []string{
-		slot("round-10", "weaver"), slot("round-10", "webster"),
-		slot("round-2", "weaver"), slot("round-1", "webster"),
+		slot("round-10", "weaver"),
+		slot("round-2", "weaver"), slot("round-1", "weaver"),
 		slot("round-3", "plan"),
 	} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	want := []string{slot("round-1", "webster"), slot("round-2", "weaver"), slot("round-10", "webster"), slot("round-10", "weaver")}
+	want := []string{slot("round-1", "weaver"), slot("round-2", "weaver"), slot("round-10", "weaver")}
 	if got, err := ArchivedRunRecordDirs(reworkDir); err != nil || !slices.Equal(got, want) {
 		t.Errorf("ArchivedRunRecordDirs = %v, %v; want %v, nil", got, err, want)
 	}

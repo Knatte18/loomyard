@@ -26,7 +26,7 @@ var fileLengthRoots = scankit.SourceRoots()
 // and the entry goes once the file is at or under the cap, or the file is gone.
 var fileLengthRatchet = map[string]int{
 	"internal/battencli/arm.go":               1105,
-	"internal/battencli/wire.go":              1687,
+	"internal/battencli/wire.go":              1652,
 	"internal/battenshed/innerrun.go":         1222,
 	"internal/beamcli/dobbydeps.go":           1051,
 	"internal/boardcli/cli.go":                1442,
@@ -38,9 +38,9 @@ var fileLengthRatchet = map[string]int{
 	"internal/fabricengine/pushclassified.go": 1038,
 	"internal/landingshed/finalize.go":        1542,
 	"internal/loomcli/checklist.go":           1032,
-	"internal/loomcli/decision.go":            1953,
+	"internal/loomcli/decision.go":            1914,
 	"internal/loomcli/landingdeps.go":         1055,
-	"internal/loomcli/wiring.go":              1611,
+	"internal/loomcli/wiring.go":              1510,
 	"internal/orchcli/start.go":               1016,
 	"internal/orchengine/watcher.go":          1145,
 	"internal/planparser/validate.go":         1425,
@@ -50,8 +50,6 @@ var fileLengthRatchet = map[string]int{
 	"internal/shuttleengine/run.go":           1832,
 	"internal/shuttleengine/send.go":          1037,
 	"internal/shuttleengine/wait.go":          2120,
-	"internal/websterengine/recoverbatch.go":  1036,
-	"internal/websterengine/runlevel.go":      1445,
 }
 
 // fileLengthMinFiles is the vacuous-scan floor for the production Go files the guard counts.

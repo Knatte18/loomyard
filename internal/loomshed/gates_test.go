@@ -31,7 +31,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 func TestNewDiscussionGate(t *testing.T) {
@@ -321,15 +320,15 @@ func TestNewPlanGate(t *testing.T) {
 		}
 	})
 
-	// The cards that the Webster run record holds as done are history:
-	// a run moved back to the plan review after Webster built card 1 must not wedge on card 1's own landed Create.
+	// The cards that the run record holds as done are history:
+	// a run moved back to the plan review after Weaver built card 1 must not wedge on card 1's own landed Create.
 	builtRepo := map[string]string{"sub/a.go": "package sub\n\nfunc Foo() {}\n"}
-	doneBatchOne := &websterengine.State{State: runplan.State{Batches: map[int]*websterengine.BatchState{
-		1: {Slug: "first-card", Cards: []string{"01-first-card"}, Terminal: true, Status: websterengine.DigestStatusDone},
+	doneBatchOne := &weaverengine.State{State: runplan.State{Batches: map[int]*runplan.BatchState{
+		1: {Slug: "first-card", Cards: []string{"01-first-card"}, Terminal: true, Status: runplan.DigestStatusDone},
 	}}}
-	saveState := func(t *testing.T, anchorPath string, st *websterengine.State) {
+	saveState := func(t *testing.T, anchorPath string, st *weaverengine.State) {
 		t.Helper()
-		if err := websterengine.SaveState(websterengine.Dir(anchorPath), websterengine.ScratchDir(anchorPath), st); err != nil {
+		if err := weaverengine.SaveState(weaverengine.Dir(anchorPath), weaverengine.ScratchDir(anchorPath), st); err != nil {
 			t.Fatalf("SaveState: %v", err)
 		}
 	}
@@ -414,8 +413,8 @@ func TestNewPlanGate(t *testing.T) {
 			t.Fatalf("append to card file: %v", err)
 		}
 	}
-	batchOne := func(terminal bool, status string, hashes map[string]string) *websterengine.State {
-		return &websterengine.State{State: runplan.State{Batches: map[int]*websterengine.BatchState{
+	batchOne := func(terminal bool, status string, hashes map[string]string) *weaverengine.State {
+		return &weaverengine.State{State: runplan.State{Batches: map[int]*runplan.BatchState{
 			1: {Slug: "first-card", Cards: []string{"01-first-card"}, Terminal: terminal, Status: status, CardHashes: hashes},
 		}}}
 	}
@@ -423,18 +422,18 @@ func TestNewPlanGate(t *testing.T) {
 	for _, tt := range []struct {
 		name string
 		// record builds the run record from the card file's hash before any edit.
-		record      func(hash string) *websterengine.State
+		record      func(hash string) *weaverengine.State
 		edit        bool
 		wantEdited  bool
 		wantPassing bool
 	}{
-		{"EditedDoneCardFails", func(h string) *websterengine.State {
-			return batchOne(true, websterengine.DigestStatusDone, map[string]string{"01-first-card": h})
+		{"EditedDoneCardFails", func(h string) *weaverengine.State {
+			return batchOne(true, runplan.DigestStatusDone, map[string]string{"01-first-card": h})
 		}, true, true, false},
-		{"UneditedDoneCardReportsNothing", func(h string) *websterengine.State {
-			return batchOne(true, websterengine.DigestStatusDone, map[string]string{"01-first-card": h})
+		{"UneditedDoneCardReportsNothing", func(h string) *weaverengine.State {
+			return batchOne(true, runplan.DigestStatusDone, map[string]string{"01-first-card": h})
 		}, false, false, true},
-		{"EditedInFlightCardReportsNothing", func(h string) *websterengine.State {
+		{"EditedInFlightCardReportsNothing", func(h string) *weaverengine.State {
 			return batchOne(false, "", map[string]string{"01-first-card": h})
 		}, true, false, true},
 	} {
@@ -459,27 +458,6 @@ func TestNewPlanGate(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("WeaversEditedDoneCardFails", func(t *testing.T) {
-		t.Parallel()
-		anchorPath := t.TempDir()
-		seedPlanFormatFixture(t, anchorPath, true)
-		st := &weaverengine.State{State: runplan.State{Batches: map[int]*runplan.BatchState{
-			1: {Slug: "first-card", Cards: []string{"01-first-card"}, Terminal: true, Status: runplan.DigestStatusDone, CardHashes: map[string]string{"01-first-card": cardHash(t, anchorPath)}},
-		}}}
-		if err := weaverengine.SaveState(weaverengine.Dir(anchorPath), weaverengine.ScratchDir(anchorPath), st); err != nil {
-			t.Fatalf("SaveState: %v", err)
-		}
-		appendToCard(t, anchorPath)
-
-		result, err := NewPlanGate(anchorPath, t.TempDir(), "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})()
-		if err != nil {
-			t.Fatalf("gate() error = %v; want nil", err)
-		}
-		if result.Passed || !strings.Contains(result.Findings, "done-card-edited/01-first-card") {
-			t.Errorf("gate() = %+v; want a done-card-edited failure on card 1 from Weaver's record", result)
-		}
-	})
 
 	// Once a batch has begun, the overview outside its Card Index is frozen: an edit there fails the gate.
 	// The frame comes from the record or, without it, from the run directory's baseline copy of the recorded overview.
@@ -514,7 +492,7 @@ func TestNewPlanGate(t *testing.T) {
 			anchorPath := t.TempDir()
 			seedPlanFormatFixture(t, anchorPath, true)
 			planDir := planparser.PlanDir(anchorPath)
-			st := &websterengine.State{State: runplan.State{Batches: map[int]*websterengine.BatchState{}}}
+			st := &weaverengine.State{State: runplan.State{Batches: map[int]*runplan.BatchState{}}}
 			if tt.batches {
 				st = batchOne(false, "", nil)
 			}
@@ -532,7 +510,7 @@ func TestNewPlanGate(t *testing.T) {
 				}
 				st.PlanFileHashes = hashes
 				if tt.record == recordHashAndCopy {
-					if err := runplan.StorePlanBaseline(websterengine.Dir(anchorPath), planDir, hashes); err != nil {
+					if err := runplan.StorePlanBaseline(weaverengine.Dir(anchorPath), planDir, hashes); err != nil {
 						t.Fatalf("StorePlanBaseline: %v", err)
 					}
 				}
@@ -592,22 +570,6 @@ func TestNewPlanGate(t *testing.T) {
 		var pathErr *os.PathError
 		if !errors.As(err, &pathErr) || result.Passed || result.Findings != "" {
 			t.Errorf("gate() = %+v, %v; want the zero GateResult and the read's error", result, err)
-		}
-	})
-
-	t.Run("BothImplementersBegunIsAReturnedError", func(t *testing.T) {
-		t.Parallel()
-		anchorPath := t.TempDir()
-		seedPlanFormatFixture(t, anchorPath, true)
-		plantWebsterBegun(t, anchorPath)
-		plantWeaverBegun(t, anchorPath)
-
-		result, err := NewPlanGate(anchorPath, t.TempDir(), "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})()
-		if err == nil || !errors.Is(err, weaverengine.ErrImplementerConflict) {
-			t.Errorf("gate() error = %v; want one wrapping ErrImplementerConflict", err)
-		}
-		if result.Passed || result.Findings != "" {
-			t.Errorf("gate() result = %+v; want the zero GateResult alongside a returned error", result)
 		}
 	})
 
@@ -905,8 +867,8 @@ func TestValidatePlan_CardChecks(t *testing.T) {
 		dropClause     = "drop untagged or the tier"
 	)
 	tierTags := []string{"tier0", "tier1", "tier2", "tier3"}
-	doneBatchOne := &websterengine.State{State: runplan.State{Batches: map[int]*websterengine.BatchState{
-		1: {Slug: "first-card", Cards: []string{"01-first-card"}, Terminal: true, Status: websterengine.DigestStatusDone},
+	doneBatchOne := &weaverengine.State{State: runplan.State{Batches: map[int]*runplan.BatchState{
+		1: {Slug: "first-card", Cards: []string{"01-first-card"}, Terminal: true, Status: runplan.DigestStatusDone},
 	}}}
 
 	type cardCheckCase struct {
@@ -1106,7 +1068,7 @@ func TestValidatePlan_CardChecks(t *testing.T) {
 			plan := plankit.Plan{Approved: true, Language: language, Framing: "Framing.", Cards: cards}
 			plankit.Write(t, planparser.PlanDir(anchorPath), plan)
 			if tt.done {
-				if err := websterengine.SaveState(websterengine.Dir(anchorPath), websterengine.ScratchDir(anchorPath), doneBatchOne); err != nil {
+				if err := weaverengine.SaveState(weaverengine.Dir(anchorPath), weaverengine.ScratchDir(anchorPath), doneBatchOne); err != nil {
 					t.Fatalf("SaveState: %v", err)
 				}
 			}
@@ -1162,7 +1124,7 @@ func TestValidatePlan_CardChecks(t *testing.T) {
 				}
 			}
 
-			// Webster's dispatch runs only the index, which never reads a PlanContext.
+			// The dispatch check runs only the index, which never reads a PlanContext.
 			if len(tt.wantFiles) == 0 {
 				return
 			}

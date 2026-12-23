@@ -101,7 +101,7 @@ func historySubjectsStep(t *testing.T, hub *hubforge.Hub, location *lymcwd.Locat
 		if _, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, []string{loomengine.DiscussionDirRel()}, "discussion", fabricengine.EnvSyncOptions()); err != nil {
 			t.Fatalf("commit discussion: %v", err)
 		}
-		entry := discussionparser.CarryOver{Segment: "Webster-Review", Round: 1, Closing: discussionparser.CarryOverConverged, ReviewPath: "r.md", FixerReportPath: "f.md"}
+		entry := discussionparser.CarryOver{Segment: "Code-Review", Round: 1, Closing: discussionparser.CarryOverConverged, ReviewPath: "r.md", FixerReportPath: "f.md"}
 		if err := writeCarryOver(location, entry); err != nil {
 			t.Fatalf("writeCarryOver() = %v; want nil", err)
 		}

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -173,57 +172,11 @@ func workingIntervals(points []turnPoint) []Interval {
 	return working
 }
 
-// ForkTally is the usage of one Webster fork: one sub-agent transcript of a session whose role is webster.
-type ForkTally struct {
-	Slug string
-	// File is the transcript's file name.
-	File string
-	// Cards are the card ids (NN-<slug>) the fork's prompt names, empty when unattributed.
-	Cards []string
-	// Messages counts the assistant messages tallied for the fork.
-	Messages int
-	// StartContext is the context the webster-role session held when it spawned the fork.
-	// It is the input + cache write + cache read of the first counted message, or 0 when no message was counted.
-	StartContext int
-	// PeakContext is the largest input + cache write + cache read of any counted message.
-	PeakContext int
-	Usage       Usage
-	// Session is the file name of the webster-role session transcript the fork's transcript sits under.
-	Session string
-	// Started is the timestamp of the transcript's first line that carries one.
-	Started time.Time
-}
-
-// MerriamStart is the start of one webster-role session.
-type MerriamStart struct {
-	// Session is the session transcript's file name.
-	Session string
-	// Started is the timestamp of the transcript's first line that carries one.
-	Started time.Time
-	// StartContext is the input + cache write + cache read of the first assistant message with usage:
-	// the first after the line holding the result of the session's Read of its prompt file; 0 when no start was measured.
-	StartContext int
-	// NoStart says why no start was measured, empty when StartContext was measured.
-	NoStart string
-}
-
 // RunTally is one task run's usage, split by role.
 type RunTally struct {
-	Slug  string
-	Roles map[string]*RoleTally
-	Forks []ForkTally
-	// Merriams holds one start per webster-role session, ordered by Started.
-	Merriams   []MerriamStart
+	Slug       string
+	Roles      map[string]*RoleTally
 	Duplicates int // transcript lines skipped as a repeat of a message already counted
-	// WebsterEngine is the name of the engine that located the run's first counted webster-role session, in located order.
-	// It is empty when the run has none; calibration takes the run's instruction files from this engine,
-	// so it assumes every webster-role session of the run ran under one engine.
-	WebsterEngine string
-	// BaseSHA is the start_sha of the earliest successful begin-batch result in the run's webster sessions:
-	// the HEAD before its first batch forked; empty when there is none.
-	BaseSHA string
-	// baseAt is the timestamp of the result BaseSHA came from.
-	baseAt time.Time
 	// First and Last bound the run's active window: earliest and latest user or assistant line timestamp in its transcripts;
 	// both are zero when no such line carries one.
 	First, Last time.Time
@@ -301,115 +254,6 @@ func (run *RunTally) observeTime(e shuttleengine.TranscriptEntry) {
 	if e.At.After(run.Last) {
 		run.Last = e.At
 	}
-}
-
-// websterMasterRole is the role of the session whose sub-agents are Webster forks.
-const websterMasterRole = "webster"
-
-var (
-	readLinePrefix = regexp.MustCompile(`^\d+\t`)
-	cardPointer    = regexp.MustCompile("^- `(?:[^`]*/)?(\\d\\d-[^/`]+)\\.md`$")
-)
-
-// cardPointers returns the card ids of every card pointer line in text, in order;
-// a Read result's line-number prefix is ignored.
-func cardPointers(text string) []string {
-	var cards []string
-	for _, raw := range strings.Split(text, "\n") {
-		m := cardPointer.FindStringSubmatch(strings.TrimRight(readLinePrefix.ReplaceAllString(raw, ""), "\r"))
-		if m != nil && m[1] != "00-overview" {
-			cards = append(cards, m[1])
-		}
-	}
-	return cards
-}
-
-// beginBatchCommand matches a shell command that invokes the webster begin-batch verb.
-var beginBatchCommand = regexp.MustCompile(`\blym\s+webster\s+begin-batch\b`)
-
-// recordBase scans one webster session's entries for begin-batch result envelopes.
-// It keeps the start_sha of the earliest-timestamped envelope across every session of the run.
-// An envelope is a tool result answering a begin-batch shell call whose text is a JSON object with a non-empty start_sha;
-// a refusal carries none, and a result entry without a timestamp is skipped.
-func (run *RunTally) recordBase(entries []shuttleengine.TranscriptEntry) {
-	beginBatchCalls := map[string]bool{}
-	for _, e := range entries {
-		for _, call := range e.ToolCalls {
-			if call.Kind == shuttleengine.ToolShell && beginBatchCommand.MatchString(call.Command) {
-				beginBatchCalls[call.ID] = true
-			}
-		}
-		if e.At.IsZero() {
-			continue
-		}
-		for _, result := range e.ToolResults {
-			if !beginBatchCalls[result.CallID] {
-				continue
-			}
-			var envelope struct {
-				StartSHA string `json:"start_sha"`
-			}
-			if json.Unmarshal([]byte(result.Text), &envelope) != nil || envelope.StartSHA == "" {
-				continue
-			}
-			if run.baseAt.IsZero() || e.At.Before(run.baseAt) {
-				run.BaseSHA, run.baseAt = envelope.StartSHA, e.At
-			}
-		}
-	}
-}
-
-// readMerriamStart measures one Merriam session's start in its read transcript.
-// The prompt path comes from the first user entry holding the engine's launch line;
-// the start is the context of the first assistant entry with usage after the result of the first Read of that path.
-func readMerriamStart(read shuttleengine.TranscriptRead) MerriamStart {
-	start := MerriamStart{Session: read.ID, Started: read.Started}
-	var promptPath, readCallID string
-	resultSeen, measured := false, false
-	for _, e := range read.Entries {
-		if measured {
-			break
-		}
-		switch e.Role {
-		case shuttleengine.EntryUser:
-			if promptPath == "" {
-				promptPath = e.PromptPath
-				continue
-			}
-			if readCallID == "" || resultSeen {
-				continue
-			}
-			for _, result := range e.ToolResults {
-				if result.CallID == readCallID {
-					resultSeen = true
-				}
-			}
-		case shuttleengine.EntryAssistant:
-			if promptPath != "" && readCallID == "" {
-				for _, call := range e.ToolCalls {
-					if call.Kind == shuttleengine.ToolFileRead && call.Path == promptPath {
-						readCallID = call.ID
-						break
-					}
-				}
-				continue
-			}
-			if resultSeen && e.Usage != nil {
-				u := usageOf(*e.Usage)
-				start.StartContext = u.Input + u.CacheCreate + u.CacheRead
-				measured = true
-			}
-		}
-	}
-	switch {
-	case promptPath == "":
-		start.NoStart = "no launch line"
-	case readCallID == "":
-		start.NoStart = "no Read of the prompt file " + promptPath
-	case !measured:
-		start.NoStart = "no assistant message after the prompt Read's result"
-	}
-	return start
 }
 
 var trailingNumber = regexp.MustCompile(`-\d+$`)
@@ -589,35 +433,18 @@ func CountRun(reads ReadSet, worktree, slug string, bound time.Time) (RunTally, 
 		}
 		role := roleOf(session.Main.Name)
 		pricer := reads[l.engine].Pricer
-		run.countFile(l.engine, pricer, session.Main, role, seen, nil)
-		if role == websterMasterRole {
-			if run.WebsterEngine == "" {
-				run.WebsterEngine = l.engine
-			}
-			run.recordBase(session.Main.Entries)
-			run.Merriams = append(run.Merriams, readMerriamStart(session.Main))
-		}
+		run.countFile(l.engine, pricer, session.Main, role, seen)
 		for _, forkRead := range session.Forks {
-			var fork *ForkTally
-			if role == websterMasterRole {
-				fork = &ForkTally{Slug: slug, File: forkRead.ID, Session: session.Main.ID, Started: forkRead.Started}
-			}
-			run.countFile(l.engine, pricer, forkRead, role+forkSuffix, seen, fork)
-			if fork != nil {
-				run.Forks = append(run.Forks, *fork)
-			}
+			run.countFile(l.engine, pricer, forkRead, role+forkSuffix, seen)
 		}
 	}
-	sort.SliceStable(run.Forks, func(i, j int) bool { return run.Forks[i].Started.Before(run.Forks[j].Started) })
-	sort.SliceStable(run.Merriams, func(i, j int) bool { return run.Merriams[i].Started.Before(run.Merriams[j].Started) })
 	run.Span = Interval{run.First, run.Last}
 	return run, nil
 }
 
 // countFile tallies one read transcript of an engine under role.
-// A non-nil fork also receives the transcript's usage and card attribution.
 // The read's repeats count as duplicates, and so does each message already seen under the same engine and message key.
-func (run *RunTally) countFile(engine string, pricer shuttleengine.MessagePricer, read shuttleengine.TranscriptRead, role string, seen map[string]bool, fork *ForkTally) {
+func (run *RunTally) countFile(engine string, pricer shuttleengine.MessagePricer, read shuttleengine.TranscriptRead, role string, seen map[string]bool) {
 	tally := run.Roles[role]
 	if tally == nil {
 		tally = &RoleTally{Role: role, Models: map[string]int{}}
@@ -627,9 +454,6 @@ func (run *RunTally) countFile(engine string, pricer shuttleengine.MessagePricer
 	run.Duplicates += read.Repeats
 	var points []turnPoint
 	for _, e := range read.Entries {
-		if fork != nil {
-			fork.observe(e)
-		}
 		run.observeTime(e)
 		if !e.At.IsZero() {
 			points = append(points, turnPoint{e.At, e.EndsTurn, e.StartsTurn})
@@ -643,19 +467,9 @@ func (run *RunTally) countFile(engine string, pricer shuttleengine.MessagePricer
 			continue
 		}
 		seen[id] = true
-		u := usageOf(*e.Usage)
-		tally.Usage.add(u)
+		tally.Usage.add(usageOf(*e.Usage))
 		tally.Cost.add(messageCost(pricer, e.Model, *e.Usage))
 		tally.Models[e.Model]++
-		if fork != nil {
-			fork.Messages++
-			fork.Usage.add(u)
-			context := u.Input + u.CacheCreate + u.CacheRead
-			if fork.Messages == 1 {
-				fork.StartContext = context
-			}
-			fork.PeakContext = max(fork.PeakContext, context)
-		}
 	}
 	working := workingIntervals(points)
 	tally.Working = unionIntervals(append(tally.Working, working...))
@@ -666,21 +480,6 @@ func (run *RunTally) countFile(engine string, pricer shuttleengine.MessagePricer
 // It joins the engine that read the message with the engine's own key for it.
 func messageKey(engine string, e shuttleengine.TranscriptEntry) string {
 	return engine + "/" + e.MessageKey
-}
-
-// observe records a fork's card attribution.
-// It takes the attribution from the first user entry whose tool result holds a card pointer line.
-// Later entries are ignored.
-func (f *ForkTally) observe(e shuttleengine.TranscriptEntry) {
-	if f.Cards != nil || e.Role != shuttleengine.EntryUser {
-		return
-	}
-	for _, result := range e.ToolResults {
-		if cards := cardPointers(result.Text); len(cards) > 0 {
-			f.Cards = cards
-			return
-		}
-	}
 }
 
 // Report is every run counted in one invocation.
@@ -776,20 +575,6 @@ func (r Report) WriteMarkdown(w io.Writer) error {
 			fmt.Fprintln(w)
 		}
 	}
-
-	fmt.Fprintf(w, "## Webster forks\n\n")
-	fmt.Fprintln(w, "| run | cards | start context | messages | peak context | weight |")
-	fmt.Fprintln(w, "|---|---|---|---|---|---|")
-	for _, run := range r.Runs {
-		for _, f := range run.Forks {
-			cards := "unattributed"
-			if len(f.Cards) > 0 {
-				cards = strings.Join(f.Cards, ", ")
-			}
-			fmt.Fprintf(w, "| %s | %s | %d | %d | %d | %.1fM |\n", f.Slug, cards, f.StartContext, f.Messages, f.PeakContext, f.Usage.Weight()/1e6)
-		}
-	}
-	fmt.Fprintln(w)
 	return nil
 }
 

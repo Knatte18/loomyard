@@ -16,10 +16,10 @@
 // Only Derive's normalization rule makes them agree.
 // A told path that does not exist on disk normalizes to itself.
 //
-// This package is not a leaf: it imports reedengine, websterengine and burlerengine.
+// This package is not a leaf: it imports reedengine and burlerengine.
 // It must not be added to the leaf-enforcement allowlists of internal/buildinfo or internal/standalonestate.
 //
-// ReedGeometry, WebsterGeometry and BurlerGeometry convert a told target, stateDir and (for reed) hash8.
+// ReedGeometry and BurlerGeometry convert a told target, stateDir and (for reed) hash8.
 // StencilsDir, LogsDir and SpecsDir convert a told stateDir alone into the standalone directory paths.
 // PauseGeometry converts a told stateDir alone into the pauserecord.Geometry of the standalone pause record.
 // That geometry carries an empty slug.

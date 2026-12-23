@@ -1,4 +1,4 @@
-// runner.go runs a card's `**Verify:**` lines: each line through the platform shell, in card order.
+// runner.go runs a card's `**Verify:**` line through the platform shell.
 
 package cardverify
 
@@ -15,13 +15,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
 
 // DefaultTimeout bounds a slot-held line when no timeout is set.
 const DefaultTimeout = 10 * time.Minute
+
+// slotSite labels the slot holder and the wait record of a slot-held line.
+const slotSite = "card verify"
 
 // gateCallPrefix holds the words every `lym gate test` call starts with.
 var gateCallPrefix = []string{"lym", "gate", "test"}
@@ -63,11 +65,7 @@ type Runner struct {
 // It runs with the environment that gateslot.HolderEnv returns.
 // Neither sees gateslot.PrebuiltLymEnv: a line's own go test builds lym once per test binary.
 func (r Runner) RunLine(ctx context.Context, line string, out io.Writer) string {
-	return r.runLine(ctx, strings.TrimSpace(line), "card verify", out)
-}
-
-// runLine runs line with site as the label of its slot holder and wait record.
-func (r Runner) runLine(ctx context.Context, line, site string, out io.Writer) string {
+	line = strings.TrimSpace(line)
 	env := slices.DeleteFunc(gateslot.StripPrebuilt(os.Environ()), func(entry string) bool { return strings.HasPrefix(entry, agentname.StrandNameEnv+"=") })
 	if IsGateCall(line) {
 		r.phase(false)
@@ -78,13 +76,13 @@ func (r Runner) runLine(ctx context.Context, line, site string, out io.Writer) s
 		return r.execute(ctx, line, env, out, r.timeout())
 	}
 	r.phase(true)
-	lease, err := r.acquire(ctx, site)
+	lease, err := r.acquire(ctx)
 	if err != nil {
 		return fmt.Sprintf("could not acquire a gate slot: %v", err)
 	}
 	defer func() {
 		if err := lease.Release(); err != nil {
-			logger.Warn("cardverify: release gate slot", "site", site, "cause", err)
+			logger.Warn("cardverify: release gate slot", "site", slotSite, "cause", err)
 		}
 	}()
 	limits, err := r.Slots.Limits()
@@ -100,30 +98,6 @@ func (r Runner) phase(slotWait bool) {
 	if r.Phase != nil {
 		r.Phase(slotWait)
 	}
-}
-
-// RunCards runs each card's `**Verify:**` value in card order, writing its output to out.
-// It returns one line per failing card, `card NN-<slug> verify <command> <how>`, where <how> is how the line failed.
-// A card with no `**Verify:**` passes, and stopAtFirst ends the run at the first failing card.
-// It returns no error: a line that cannot start is a failed line.
-func (r Runner) RunCards(ctx context.Context, cards []planparser.Card, out io.Writer, stopAtFirst bool) []string {
-	var failures []string
-	for _, card := range cards {
-		command := strings.TrimSpace(card.Verify)
-		if !card.HasVerify || command == "" {
-			continue
-		}
-		label := fmt.Sprintf("%02d-%s", card.Number, card.Slug)
-		how := r.runLine(ctx, command, "card verify "+label, out)
-		if how == "" {
-			continue
-		}
-		failures = append(failures, fmt.Sprintf("card %s verify %s %s", label, command, how))
-		if stopAtFirst {
-			break
-		}
-	}
-	return failures
 }
 
 // IsGateCall reports whether line is exactly one `lym gate test` call that holds `--wait` before any `--` and no shell control operator.
@@ -186,16 +160,16 @@ func (r Runner) execute(ctx context.Context, line string, env []string, out io.W
 	return ""
 }
 
-// acquire takes one slot for site, keeping a wait record in the wait directory until the acquire returns.
+// acquire takes one slot, keeping a wait record in the wait directory until the acquire returns.
 // A wait record that cannot be written is logged and skipped, since it only feeds the status display.
-func (r Runner) acquire(ctx context.Context, site string) (*gateslot.Lease, error) {
+func (r Runner) acquire(ctx context.Context) (*gateslot.Lease, error) {
 	if r.WaitDir != "" {
-		waitPath, err := gateslot.WriteWait(r.WaitDir, gateslot.Wait{Site: site, PID: os.Getpid(), Started: time.Now()})
+		waitPath, err := gateslot.WriteWait(r.WaitDir, gateslot.Wait{Site: slotSite, PID: os.Getpid(), Started: time.Now()})
 		if err != nil {
-			logger.Warn("cardverify: write gate wait record", "site", site, "cause", err)
+			logger.Warn("cardverify: write gate wait record", "site", slotSite, "cause", err)
 		} else {
 			defer os.Remove(waitPath)
 		}
 	}
-	return r.Slots.Acquire(ctx, gateslot.Holder{Worktree: r.Worktree, Site: site})
+	return r.Slots.Acquire(ctx, gateslot.Holder{Worktree: r.Worktree, Site: slotSite})
 }

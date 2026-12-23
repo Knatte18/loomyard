@@ -29,8 +29,8 @@ const (
 	PhaseSetup      = "setup"
 	PhaseDiscussion = "discussion"
 	PhasePlan       = "plan"
-	// PhaseWebster is a tapestry or arras run's implementer row alone.
-	PhaseWebster = "webster"
+	// PhaseWeave is a tapestry or arras run's implementer row alone.
+	PhaseWeave = "weave"
 	// PhaseWrite is a darn run's writer and rewrite of the change description.
 	PhaseWrite = "write"
 	// PhaseReview reviews a run's committed diff: its Code review or Harden rows, and its Drift rows after the change.
@@ -56,7 +56,7 @@ const (
 )
 
 // timingPhases lists every phase in report order.
-var timingPhases = []string{PhaseSetup, PhaseDiscussion, PhasePlan, PhaseWebster, PhaseWrite, PhaseReview, PhaseDescribe, PhaseMerge, PhasePublishFinalize, PhaseLand, PhasePaused, PhaseOther}
+var timingPhases = []string{PhaseSetup, PhaseDiscussion, PhasePlan, PhaseWeave, PhaseWrite, PhaseReview, PhaseDescribe, PhaseMerge, PhasePublishFinalize, PhaseLand, PhasePaused, PhaseOther}
 
 // Interval is a span of time from From to To.
 type Interval struct {

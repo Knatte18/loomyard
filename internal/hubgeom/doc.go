@@ -6,7 +6,7 @@
 // New teller functions belong here, not in per-engine packages or inline at each call site.
 //
 // Each teller converts a Location, or a hub path or worktree name, into one engine's geometry:
-// reed, burler, webster, weaver, hub reconcile, pause, dobby and slack.
+// reed, burler, weaver, hub reconcile, pause, dobby and slack.
 // UsageHistoryPath names the hub's session history, the spans a launch's expected session time is read from.
 // ReconcileGeometry reports false for a repository with no hub-level board lym dir, which never reconciles.
 // GateSlots is the one constructor of a hub's gate-slot pool, over the Bolt checkout's slot directory.

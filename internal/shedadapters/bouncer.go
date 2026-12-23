@@ -87,9 +87,9 @@ type BouncerConfig struct {
 	// SpecsDir is the absolute deployed-specs directory.
 	// The rubric's {{.specs_dir}} marker is filled from it.
 	SpecsDir string
-	// WebsterRecord returns the note the rubric's webster_record marker is filled from.
+	// RunRecord returns the note the rubric's run_record marker is filled from.
 	// It is called each time the seed or judge reads the rubric; nil renders `none`.
-	WebsterRecord func() string
+	RunRecord func() string
 	// ReviewBase returns the commit the rubric's review_base marker is filled from.
 	// Nil, an error and an empty answer render `none`, which the Code-Review rubric reads as an undetermined review range.
 	ReviewBase func() (string, error)
@@ -1809,8 +1809,8 @@ func (b *Bouncer) seedCall(ctx context.Context) (shedengine.Outcome, shedengine.
 // Each note is blank when no function is configured for it.
 func (b *Bouncer) rubricNotes() RubricNotes {
 	notes := RubricNotes{GateTiers: b.cfg.GateTiers, Amendment: AmendmentNote(b.cfg.RunDir)}
-	if b.cfg.WebsterRecord != nil {
-		notes.WebsterRecord = b.cfg.WebsterRecord()
+	if b.cfg.RunRecord != nil {
+		notes.RunRecord = b.cfg.RunRecord()
 	}
 	if b.cfg.ReviewBase != nil {
 		base, err := b.cfg.ReviewBase()

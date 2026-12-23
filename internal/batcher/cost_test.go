@@ -17,7 +17,7 @@ import (
 )
 
 // costWeights gives a one-card edit of a 20-line file at position 1 a peak of 32:
-// 10 orientation + 1 fork message + 1 card message + 20 lines.
+// 10 orientation + 1 startup message + 1 card message + 20 lines.
 var costWeights = batcher.Weights{Orientation: 10, ForkMessages: 1, MessageContext: 1, TargetMessages: 1, ContextPerLine: 1}
 
 // costGrowthWeights sets a 10-token start growth per batch position, Orientation at 10, and every other weight at 1.
@@ -99,14 +99,14 @@ func TestCostBatchifier_Limits(t *testing.T) {
 		wantEstimate []float64
 	}{
 		{
-			name:         "cards within the budget share one fork, and its peak counts a shared file once",
+			name:         "cards within the budget share one batch, and its peak counts a shared file once",
 			params:       batcher.CostParams{Budget: unlimited, MaxCards: 5, Weights: costWeights},
 			cards:        sameFile(3),
 			wantSizes:    []int{3},
 			wantEstimate: []float64{10 + 1 + 3 + 20},
 		},
 		{
-			name:   "cards in unrelated packages share one fork when it fits",
+			name:   "cards in unrelated packages share one batch when it fits",
 			params: batcher.CostParams{Budget: unlimited, MaxCards: 5, Weights: costWeights},
 			cards: []planparser.Card{
 				editCard(1, []string{"internal/a/a.go"}),
@@ -288,7 +288,7 @@ func TestCostBatchifier_Limits(t *testing.T) {
 			if batcherUnderTest.Name() != "cautious" {
 				t.Errorf("Name = %q; want %q", batcherUnderTest.Name(), "cautious")
 			}
-			batches, err := batcherUnderTest.Batch(plan, tt.cards, costSizes, tt.before, batcher.StartBase{})
+			batches, err := batcherUnderTest.Batch(plan, tt.cards, costSizes, tt.before)
 			if err != nil {
 				t.Fatalf("Batch: %v", err)
 			}
@@ -311,7 +311,7 @@ func TestCostBatchifier_Limits(t *testing.T) {
 
 // TestCostBatchifier_OptimalAndFeasible checks the cost batchifier's split over a seeded input set.
 // It asserts that the split keeps card order and respects every hard limit.
-// It asserts that each batch reports a PeakContext whose breakdown components sum to it.
+// It asserts that each batch reports a peak context whose breakdown components sum to it.
 // It asserts that the split has the fewest batches of any feasible contiguous split.
 // Ties go to the split with the smallest largest peak.
 func TestCostBatchifier_OptimalAndFeasible(t *testing.T) {
@@ -350,7 +350,7 @@ func TestCostBatchifier_OptimalAndFeasible(t *testing.T) {
 		}
 
 		wantBatches, wantLargest := bruteForceBest(t, plan, cards, params)
-		batches, err := batcher.NewCost("cautious", params).Batch(plan, cards, costSizes, 0, batcher.StartBase{})
+		batches, err := batcher.NewCost("cautious", params).Batch(plan, cards, costSizes, 0)
 		if err != nil {
 			t.Fatalf("iteration %d: Batch: %v", iteration, err)
 		}
@@ -394,14 +394,10 @@ func TestCostBatchifier_OptimalAndFeasible(t *testing.T) {
 	}
 }
 
-// peakOf returns the PeakContext of cards at the 1-based position, with file sizes fixed for the test.
+// peakOf returns the estimate of cards as one batch at the 1-based position, with file sizes fixed for the test.
 func peakOf(t *testing.T, plan *planparser.Plan, cards []planparser.Card, w batcher.Weights, position int) float64 {
 	t.Helper()
-	peak, err := batcher.PeakContext(plan, cards, costSizes, w, batcher.StartBase{}, position)
-	if err != nil {
-		t.Fatalf("PeakContext: %v", err)
-	}
-	return peak
+	return batchPeak(t, plan, cards, costSizes, w, position)
 }
 
 // feasibleSegment reports whether cards at the 1-based position fit the multi-card hard limits.

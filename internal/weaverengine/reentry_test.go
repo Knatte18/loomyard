@@ -226,14 +226,14 @@ func TestRun_Reentry(t *testing.T) {
 			t.Errorf("drift gate under an OK report = %+v, %v; want a failure the attempt is re-prompted with", got, err)
 		}
 		other := runplan.Report{Status: runplan.ReportStatusNeedsParent, HeadSHA: "abc123", Need: "amend the plan"}
-		if err := runplan.WriteReport(reportPath, &other); err != nil {
+		if err := writeReport(reportPath, &other); err != nil {
 			t.Fatal(err)
 		}
 		if got, err := drift.Gate(); err != nil || got.Passed || got.Terminal {
 			t.Errorf("drift gate under a NEEDS_PARENT report for another step = %+v, %v; want a failure the attempt is re-prompted with", got, err)
 		}
 		asked := runplan.Report{Status: runplan.ReportStatusNeedsParent, HeadSHA: "abc123", Need: "lym drift amend: coverage is intended"}
-		if err := runplan.WriteReport(reportPath, &asked); err != nil {
+		if err := writeReport(reportPath, &asked); err != nil {
 			t.Fatal(err)
 		}
 		got, err := drift.Gate()

@@ -16,14 +16,9 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-func verifyCard(n int, slug, command string) planparser.Card {
-	return planparser.Card{Number: n, Slug: slug, Verify: command, HasVerify: command != ""}
-}
 
 func newPool(t *testing.T, limits func() (gateslot.Limits, error)) *gateslot.Pool {
 	t.Helper()
@@ -37,9 +32,8 @@ func TestRunner(t *testing.T) {
 	t.Run("a stale prebuilt-lym variable never reaches a line", func(t *testing.T) {
 		t.Setenv(gateslot.PrebuiltLymEnv, "/stale/lym")
 		runner := Runner{Worktree: t.TempDir()}
-		cards := []planparser.Card{verifyCard(1, "a", "true"), verifyCard(2, "b", ""), verifyCard(3, "c", `test -z "$`+gateslot.PrebuiltLymEnv+`"`)}
-		if got := runner.RunCards(context.Background(), cards, io.Discard, false); len(got) != 0 {
-			t.Fatalf("RunCards() = %v; want no failures", got)
+		if got := runner.RunLine(context.Background(), `test -z "$`+gateslot.PrebuiltLymEnv+`"`, io.Discard); got != "" {
+			t.Fatalf("RunLine() = %q; want a pass", got)
 		}
 	})
 
@@ -79,47 +73,35 @@ func TestRunner(t *testing.T) {
 			name     string
 			worktree string
 			timeout  time.Duration
-			cards    []planparser.Card
-			stop     bool
-			want     func(got []string) bool
+			line     string
+			want     func(got string) bool
 			wantDesc string
 		}{
 			{
-				name:     "a passing and a non-zero line give the record-batch failure line",
-				cards:    []planparser.Card{verifyCard(1, "a", "true"), verifyCard(2, "b", "exit 3")},
-				want:     func(got []string) bool { return slices.Equal(got, []string{"card 02-b verify exit 3 exited 3"}) },
-				wantDesc: `["card 02-b verify exit 3 exited 3"]`,
+				name:     "a passing line gives no failure",
+				line:     "true",
+				want:     func(got string) bool { return got == "" },
+				wantDesc: "a pass",
 			},
 			{
-				name:     "stopAtFirst ends the run at the first failing card",
-				cards:    []planparser.Card{verifyCard(1, "a", "exit 1"), verifyCard(2, "b", "exit 2")},
-				stop:     true,
-				want:     func(got []string) bool { return slices.Equal(got, []string{"card 01-a verify exit 1 exited 1"}) },
-				wantDesc: `["card 01-a verify exit 1 exited 1"]`,
-			},
-			{
-				name:  "without stopAtFirst every failing card is named",
-				cards: []planparser.Card{verifyCard(1, "a", "exit 1"), verifyCard(2, "b", "exit 2")},
-				want: func(got []string) bool {
-					return slices.Equal(got, []string{"card 01-a verify exit 1 exited 1", "card 02-b verify exit 2 exited 2"})
-				},
-				wantDesc: "both failing cards",
+				name:     "a non-zero line gives its exit code",
+				line:     "exit 3",
+				want:     func(got string) bool { return got == "exited 3" },
+				wantDesc: `"exited 3"`,
 			},
 			{
 				name:     "a line past the timeout is named",
 				timeout:  200 * time.Millisecond,
-				cards:    []planparser.Card{verifyCard(4, "slow", "sleep 5")},
-				want:     func(got []string) bool { return len(got) == 1 && strings.Contains(got[0], "timed out after 200ms") },
-				wantDesc: "a timed out after 200ms line",
+				line:     "sleep 5",
+				want:     func(got string) bool { return got == "timed out after 200ms" },
+				wantDesc: `"timed out after 200ms"`,
 			},
 			{
 				name:     "a missing worktree fails the line",
 				worktree: missing,
-				cards:    []planparser.Card{verifyCard(5, "gone", "true")},
-				want: func(got []string) bool {
-					return len(got) == 1 && strings.HasPrefix(got[0], "card 05-gone verify true ")
-				},
-				wantDesc: "a failing card 05-gone line",
+				line:     "true",
+				want:     func(got string) bool { return got != "" },
+				wantDesc: "a failure",
 			},
 		}
 		for _, tt := range tests {
@@ -130,8 +112,8 @@ func TestRunner(t *testing.T) {
 					worktree = t.TempDir()
 				}
 				runner := Runner{Worktree: worktree, Timeout: tt.timeout}
-				if got := runner.RunCards(context.Background(), tt.cards, io.Discard, tt.stop); !tt.want(got) {
-					t.Errorf("RunCards() = %v; want %s", got, tt.wantDesc)
+				if got := runner.RunLine(context.Background(), tt.line, io.Discard); !tt.want(got) {
+					t.Errorf("RunLine() = %q; want %s", got, tt.wantDesc)
 				}
 			})
 		}
@@ -158,13 +140,13 @@ func TestRunner(t *testing.T) {
 				limits:      func() (gateslot.Limits, error) { return gateslot.Limits{Slots: 1}, nil },
 				command:     "sleep 5",
 				timeout:     200 * time.Millisecond,
-				wantFailure: "card 07-slotted verify sleep 5 timed out after 200ms",
+				wantFailure: "timed out after 200ms",
 			},
 			{
 				name:        "unusable limits are a failing line naming the cause",
 				limits:      func() (gateslot.Limits, error) { return gateslot.Limits{}, errors.New("gate.yaml is unreadable") },
 				command:     "true",
-				wantFailure: "card 07-slotted verify true could not acquire a gate slot: read gate limits: gate.yaml is unreadable",
+				wantFailure: "could not acquire a gate slot: read gate limits: gate.yaml is unreadable",
 			},
 		}
 		for _, tt := range tests {
@@ -174,13 +156,8 @@ func TestRunner(t *testing.T) {
 				waitDir := filepath.Join(t.TempDir(), "wait")
 				runner := Runner{Worktree: t.TempDir(), Slots: pool, WaitDir: waitDir, Timeout: tt.timeout}
 
-				got := runner.RunCards(context.Background(), []planparser.Card{verifyCard(7, "slotted", tt.command)}, io.Discard, false)
-
-				switch {
-				case tt.wantFailure == "" && len(got) != 0:
-					t.Errorf("RunCards() = %v; want no failures", got)
-				case tt.wantFailure != "" && !slices.Equal(got, []string{tt.wantFailure}):
-					t.Errorf("RunCards() = %v; want [%q]", got, tt.wantFailure)
+				if got := runner.RunLine(context.Background(), tt.command, io.Discard); got != tt.wantFailure {
+					t.Errorf("RunLine() = %q; want %q", got, tt.wantFailure)
 				}
 				if entries, err := os.ReadDir(waitDir); err != nil || len(entries) != 0 {
 					t.Errorf("wait directory = (%v, %v); want it to hold no record once the run returns", entries, err)

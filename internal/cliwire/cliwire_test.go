@@ -4,14 +4,14 @@
 // The ResolveStandalone tests stay serial, because they redirect XDG_STATE_HOME and LOCALAPPDATA.
 // Those variables and the logger's durable sink are process-global state.
 //
-// websterFixture and burlerFixture mirror the real descriptors declared in webstercli and burlercli.
-// They let this package's tests avoid importing either caller package.
-// Importing them would make cliwire depend on the packages it must stay ignorant of.
+// burlerFixture mirrors the real descriptor declared in burlercli.
+// It lets this package's tests avoid importing the caller package.
+// Importing it would make cliwire depend on a package it must stay ignorant of.
 //
-// A divergence between a fixture and its real descriptor is not caught here.
-// The composition and integration tests in the CLI packages do not catch it either.
-// The per-package TestWireModule_DescriptorIsVerbatim tests catch it.
-// They pin each real wireModule's field values and the refusals it produces.
+// A divergence between the fixture and its real descriptor is not caught here.
+// The composition and integration tests in the CLI package do not catch it either.
+// The package's TestWireModule_DescriptorIsVerbatim test catches it.
+// It pins the real wireModule's field values and the refusals it produces.
 
 package cliwire
 
@@ -30,25 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// websterFixture stands in for webstercli's wireModule descriptor, including webster's plan rules.
-// Its MissingPlanRefusal reproduces verbatim webstercli's refusal for a missing plan directory.
-// It interpolates two paths, in this order: the resolved plan directory first, the recourse location second.
-var websterFixture = Module{
-	Name:             "webster",
-	StateArtifacts:   "state, locks, rendered prompts and trace logs",
-	TargetRole:       "the repository it drives",
-	TargetRecourse:   "Drive a target",
-	HubTargetSubject: "the worktree is already the target",
-	Plan: &PlanRules{
-		DefaultPlanDir: func(base string) string { return filepath.Join(base, "_lym", "plan") },
-		MissingPlanRefusal: func(planDir, recourse string) string {
-			return fmt.Sprintf("webster: standalone plan directory %s does not exist or contains no plan files -- there is no bootstrap and no empty-plan fallback. Place an authored plan at %s, which is what `run` requires (Master's own in-pane verbs are flagless and resolve that default); --plan-dir points the bracket and read-only verbs at a plan elsewhere, but `run` refuses it", planDir, recourse)
-		},
-	},
-}
-
 // burlerFixture stands in for burlercli's wireModule descriptor.
-// It carries no Plan, because burler parses no plan.
 var burlerFixture = Module{
 	Name:             "burler",
 	StateArtifacts:   "instruction files, shuttle run directories and trace logs",
@@ -59,7 +41,7 @@ var burlerFixture = Module{
 
 // hash8AndStateDir returns the state directory and hash8 for target, failing the test on error.
 // Call it after the state root is redirected, so the derivation stays hermetic.
-// Callers need the state directory to seed the default plan directory and to assert the derived paths.
+// Callers need the state directory to assert the derived paths.
 func hash8AndStateDir(t *testing.T, target string) (stateDir, hash8 string) {
 	t.Helper()
 	stateDir, hash8, err := standalonestate.Derive(target)
@@ -79,17 +61,6 @@ func seedGitRepositoryRoot(t *testing.T, dir string) string {
 	return dir
 }
 
-// seedPlanDir creates dir with one minimal, non-empty ".md" file, which makes it a plan directory with content.
-func seedPlanDir(t *testing.T, dir string) {
-	t.Helper()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatalf("mkdir plan dir %s: %v", dir, err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "00-overview.md"), []byte("placeholder"), 0o644); err != nil {
-		t.Fatalf("write plan file: %v", err)
-	}
-}
-
 // setStandaloneStateRoot redirects XDG_STATE_HOME and LOCALAPPDATA to fresh t.TempDir() values,
 // so a test that derives a state directory stays hermetic.
 // It must not run under t.Parallel, because t.Setenv panics in a parallel test.
@@ -99,87 +70,79 @@ func setStandaloneStateRoot(t *testing.T) {
 	t.Setenv("LOCALAPPDATA", t.TempDir())
 }
 
-// TestModule_ResolveStandaloneTarget covers target resolution over both fixtures.
-// The refusal message differs between the two fixtures.
+// TestModule_ResolveStandaloneTarget covers target resolution.
 func TestModule_ResolveStandaloneTarget(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	for _, fixture := range []Module{websterFixture, burlerFixture} {
-		fixture := fixture
-		t.Run(fixture.Name, func(t *testing.T) {
-			t.Parallel()
-
-			repo := seedGitRepositoryRoot(t, t.TempDir())
-			if err := os.WriteFile(filepath.Join(repo, "notadir.txt"), []byte("x"), 0o644); err != nil {
-				t.Fatalf("WriteFile() error = %v", err)
-			}
-
-			t.Run("UnsetFlagResolvesToCwdAndIsNeverStatted", func(t *testing.T) {
-				// The cwd need not exist for this to succeed, which proves it is never stat'd.
-				cwd := filepath.Join(t.TempDir(), "does-not-exist")
-				got, err := fixture.resolveStandaloneTarget(cwd, "")
-				if err != nil {
-					t.Fatalf("resolveStandaloneTarget(%q, \"\") = %v; want nil error", cwd, err)
-				}
-				if want := standalonestate.Normalize(cwd); got != want {
-					t.Errorf("resolveStandaloneTarget(%q, \"\") = %q; want %q", cwd, got, want)
-				}
-			})
-
-			t.Run("AbsoluteValueIsCleaned", func(t *testing.T) {
-				messy := repo + string(filepath.Separator) + "."
-				got, err := fixture.resolveStandaloneTarget("", messy)
-				if err != nil {
-					t.Fatalf("resolveStandaloneTarget(\"\", %q) = %v; want nil error", messy, err)
-				}
-				if want := standalonestate.Normalize(repo); got != want {
-					t.Errorf("resolveStandaloneTarget(\"\", %q) = %q; want %q", messy, got, want)
-				}
-			})
-
-			t.Run("RelativeValueResolvesAgainstToldCwd", func(t *testing.T) {
-				parent := filepath.Dir(repo)
-				rel, err := filepath.Rel(parent, repo)
-				if err != nil {
-					t.Fatalf("filepath.Rel() error = %v", err)
-				}
-				got, err := fixture.resolveStandaloneTarget(parent, rel)
-				if err != nil {
-					t.Fatalf("resolveStandaloneTarget(%q, %q) = %v; want nil error", parent, rel, err)
-				}
-				if want := standalonestate.Normalize(repo); got != want {
-					t.Errorf("resolveStandaloneTarget(%q, %q) = %q; want %q", parent, rel, got, want)
-				}
-			})
-
-			t.Run("AbsentPathIsRefused", func(t *testing.T) {
-				_, err := fixture.resolveStandaloneTarget(repo, "reposs")
-				if err == nil {
-					t.Fatal("resolveStandaloneTarget() error = nil; want a refusal -- this silently resolves to the enclosing repository")
-				}
-				wantPrefix := fmt.Sprintf("%s: --target-dir reposs (resolved to %s) cannot be read: ", fixture.Name, filepath.Join(repo, "reposs"))
-				wantSuffix := " -- a target that is not there is not an empty target, it silently resolves to whichever repository encloses it"
-				if !strings.HasPrefix(err.Error(), wantPrefix) {
-					t.Errorf("resolveStandaloneTarget() error = %q; want prefix %q", err.Error(), wantPrefix)
-				}
-				if !strings.HasSuffix(err.Error(), wantSuffix) {
-					t.Errorf("resolveStandaloneTarget() error = %q; want suffix %q", err.Error(), wantSuffix)
-				}
-			})
-
-			t.Run("FileIsRefused", func(t *testing.T) {
-				_, err := fixture.resolveStandaloneTarget(repo, "notadir.txt")
-				if err == nil {
-					t.Fatal("resolveStandaloneTarget() error = nil; want a refusal")
-				}
-				want := fmt.Sprintf("%s: --target-dir notadir.txt (resolved to %s) is not a directory -- the standalone target is a repository to drive, and a file resolves to whichever repository encloses it", fixture.Name, filepath.Join(repo, "notadir.txt"))
-				if err.Error() != want {
-					t.Errorf("resolveStandaloneTarget() error = %q; want %q", err.Error(), want)
-				}
-			})
-		})
+	repo := seedGitRepositoryRoot(t, t.TempDir())
+	if err := os.WriteFile(filepath.Join(repo, "notadir.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
 	}
+
+	t.Run("UnsetFlagResolvesToCwdAndIsNeverStatted", func(t *testing.T) {
+		// The cwd need not exist for this to succeed, which proves it is never stat'd.
+		cwd := filepath.Join(t.TempDir(), "does-not-exist")
+		got, err := burlerFixture.resolveStandaloneTarget(cwd, "")
+		if err != nil {
+			t.Fatalf("resolveStandaloneTarget(%q, \"\") = %v; want nil error", cwd, err)
+		}
+		if want := standalonestate.Normalize(cwd); got != want {
+			t.Errorf("resolveStandaloneTarget(%q, \"\") = %q; want %q", cwd, got, want)
+		}
+	})
+
+	t.Run("AbsoluteValueIsCleaned", func(t *testing.T) {
+		messy := repo + string(filepath.Separator) + "."
+		got, err := burlerFixture.resolveStandaloneTarget("", messy)
+		if err != nil {
+			t.Fatalf("resolveStandaloneTarget(\"\", %q) = %v; want nil error", messy, err)
+		}
+		if want := standalonestate.Normalize(repo); got != want {
+			t.Errorf("resolveStandaloneTarget(\"\", %q) = %q; want %q", messy, got, want)
+		}
+	})
+
+	t.Run("RelativeValueResolvesAgainstToldCwd", func(t *testing.T) {
+		parent := filepath.Dir(repo)
+		rel, err := filepath.Rel(parent, repo)
+		if err != nil {
+			t.Fatalf("filepath.Rel() error = %v", err)
+		}
+		got, err := burlerFixture.resolveStandaloneTarget(parent, rel)
+		if err != nil {
+			t.Fatalf("resolveStandaloneTarget(%q, %q) = %v; want nil error", parent, rel, err)
+		}
+		if want := standalonestate.Normalize(repo); got != want {
+			t.Errorf("resolveStandaloneTarget(%q, %q) = %q; want %q", parent, rel, got, want)
+		}
+	})
+
+	t.Run("AbsentPathIsRefused", func(t *testing.T) {
+		_, err := burlerFixture.resolveStandaloneTarget(repo, "reposs")
+		if err == nil {
+			t.Fatal("resolveStandaloneTarget() error = nil; want a refusal -- this silently resolves to the enclosing repository")
+		}
+		wantPrefix := fmt.Sprintf("%s: --target-dir reposs (resolved to %s) cannot be read: ", burlerFixture.Name, filepath.Join(repo, "reposs"))
+		wantSuffix := " -- a target that is not there is not an empty target, it silently resolves to whichever repository encloses it"
+		if !strings.HasPrefix(err.Error(), wantPrefix) {
+			t.Errorf("resolveStandaloneTarget() error = %q; want prefix %q", err.Error(), wantPrefix)
+		}
+		if !strings.HasSuffix(err.Error(), wantSuffix) {
+			t.Errorf("resolveStandaloneTarget() error = %q; want suffix %q", err.Error(), wantSuffix)
+		}
+	})
+
+	t.Run("FileIsRefused", func(t *testing.T) {
+		_, err := burlerFixture.resolveStandaloneTarget(repo, "notadir.txt")
+		if err == nil {
+			t.Fatal("resolveStandaloneTarget() error = nil; want a refusal")
+		}
+		want := fmt.Sprintf("%s: --target-dir notadir.txt (resolved to %s) is not a directory -- the standalone target is a repository to drive, and a file resolves to whichever repository encloses it", burlerFixture.Name, filepath.Join(repo, "notadir.txt"))
+		if err.Error() != want {
+			t.Errorf("resolveStandaloneTarget() error = %q; want %q", err.Error(), want)
+		}
+	})
 }
 
 // TestRepositoryRootOf covers the repository-root lift.
@@ -282,7 +245,7 @@ func TestRepositoryRootOf_ReadsGitCeilingDirectoriesFromTheEnvironment(t *testin
 	}
 }
 
-// TestModule_RefuseNestedStandaloneGeometry covers the nested-geometry refusal over both fixtures.
+// TestModule_RefuseNestedStandaloneGeometry covers the nested-geometry refusal.
 // It asserts both refusal wordings verbatim, which pins the per-CLI noun phrases as descriptor data.
 // The target is normalized with every symlink resolved, but the derived state directory is not.
 // A state home reaching inside the target only through a symlink reads as disjoint.
@@ -291,226 +254,54 @@ func TestModule_RefuseNestedStandaloneGeometry(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	for _, fixture := range []Module{websterFixture, burlerFixture} {
-		fixture := fixture
-		t.Run(fixture.Name, func(t *testing.T) {
-			t.Parallel()
-
-			t.Run("StateDirInsideTargetIsRefusedWithTheStateHomeLever", func(t *testing.T) {
-				target := t.TempDir()
-				stateDir := filepath.Join(target, "state-home")
-				err := fixture.refuseNestedStandaloneGeometry(target, stateDir)
-				if err == nil {
-					t.Fatal("refuseNestedStandaloneGeometry() error = nil; want a refusal")
-				}
-				want := fmt.Sprintf("%s: the derived state directory %s lies inside the standalone target %s: standalone mode keeps its %s strictly outside %s, so the two must be disjoint. The state home is nested under the target -- a repository rooted at your home directory is the usual cause. Point XDG_STATE_HOME (LOCALAPPDATA on Windows) at a directory outside %s and re-run", fixture.Name, stateDir, target, fixture.StateArtifacts, fixture.TargetRole, target)
-				if err.Error() != want {
-					t.Errorf("refuseNestedStandaloneGeometry() error = %q; want %q", err.Error(), want)
-				}
-			})
-
-			t.Run("TargetInsideStateDirIsRefusedWithTheTargetLever", func(t *testing.T) {
-				stateDir := t.TempDir()
-				target := filepath.Join(stateDir, "checkout")
-				err := fixture.refuseNestedStandaloneGeometry(target, stateDir)
-				if err == nil {
-					t.Fatal("refuseNestedStandaloneGeometry() error = nil; want a refusal")
-				}
-				want := fmt.Sprintf("%s: the standalone target %s lies inside the derived state directory %s: standalone mode keeps its %s strictly outside %s, so the two must be disjoint. %s outside the state home, or point XDG_STATE_HOME (LOCALAPPDATA on Windows) elsewhere, and re-run", fixture.Name, target, stateDir, fixture.StateArtifacts, fixture.TargetRole, fixture.TargetRecourse)
-				if err.Error() != want {
-					t.Errorf("refuseNestedStandaloneGeometry() error = %q; want %q", err.Error(), want)
-				}
-			})
-
-			t.Run("DisjointPathsPass", func(t *testing.T) {
-				if err := fixture.refuseNestedStandaloneGeometry(t.TempDir(), t.TempDir()); err != nil {
-					t.Errorf("refuseNestedStandaloneGeometry() = %v; want nil for disjoint paths", err)
-				}
-			})
-
-			t.Run("SeesThroughASymlinkedStateHome", func(t *testing.T) {
-				// The leaf (<stateHome>/lym/<hash8>) does not exist yet on a first run.
-				// There, plain EvalSymlinks gives up and falls back to Clean.
-				target := standalonestate.Normalize(t.TempDir())
-				inside := filepath.Join(target, "state-home")
-				if err := os.MkdirAll(inside, 0o755); err != nil {
-					t.Fatalf("MkdirAll(%q) error = %v", inside, err)
-				}
-				link := filepath.Join(t.TempDir(), "link")
-				if err := os.Symlink(inside, link); err != nil {
-					t.Skipf("symlinks unavailable on this host: %v", err)
-				}
-				stateDir := filepath.Join(link, "lym", "abcd1234")
-
-				if err := fixture.refuseNestedStandaloneGeometry(target, stateDir); err == nil {
-					t.Errorf("refuseNestedStandaloneGeometry(%q, %q) = nil; want a refusal -- the state home is nested under the target through a symlink", target, stateDir)
-				}
-			})
-		})
-	}
-}
-
-// TestSamePlanDirAndResolvePlanDir covers the default-versus-override recognition rules of both functions.
-// A "." or trailing-separator spelling of the default is the default, not an override.
-// A symlinked spelling of the default is the default too.
-// An empty told value resolves to the default with overridden false.
-// A different told directory resolves to itself with overridden true.
-//
-//testtiming:keep pins the default-versus-override spellings and the overridden flag, which the plan-rule refusals never reach
-func TestSamePlanDirAndResolvePlanDir(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	t.Run("DotSpellingIsTheDefault", func(t *testing.T) {
-		t.Parallel()
-		def := t.TempDir()
-		told := def + string(filepath.Separator) + "."
-		if !SamePlanDir(told, def) {
-			t.Errorf("SamePlanDir(%q, %q) = false; want true", told, def)
+	t.Run("StateDirInsideTargetIsRefusedWithTheStateHomeLever", func(t *testing.T) {
+		target := t.TempDir()
+		stateDir := filepath.Join(target, "state-home")
+		err := burlerFixture.refuseNestedStandaloneGeometry(target, stateDir)
+		if err == nil {
+			t.Fatal("refuseNestedStandaloneGeometry() error = nil; want a refusal")
 		}
-		planDir, overridden := ResolvePlanDir(told, def)
-		if overridden {
-			t.Error("ResolvePlanDir() overridden = true; want false for a \".\" spelling of the default")
-		}
-		if planDir != told {
-			t.Errorf("ResolvePlanDir() planDir = %q; want the told spelling %q", planDir, told)
+		want := fmt.Sprintf("%s: the derived state directory %s lies inside the standalone target %s: standalone mode keeps its %s strictly outside %s, so the two must be disjoint. The state home is nested under the target -- a repository rooted at your home directory is the usual cause. Point XDG_STATE_HOME (LOCALAPPDATA on Windows) at a directory outside %s and re-run", burlerFixture.Name, stateDir, target, burlerFixture.StateArtifacts, burlerFixture.TargetRole, target)
+		if err.Error() != want {
+			t.Errorf("refuseNestedStandaloneGeometry() error = %q; want %q", err.Error(), want)
 		}
 	})
 
-	t.Run("TrailingSeparatorSpellingIsTheDefault", func(t *testing.T) {
-		t.Parallel()
-		def := t.TempDir()
-		told := def + string(filepath.Separator)
-		if !SamePlanDir(told, def) {
-			t.Errorf("SamePlanDir(%q, %q) = false; want true", told, def)
+	t.Run("TargetInsideStateDirIsRefusedWithTheTargetLever", func(t *testing.T) {
+		stateDir := t.TempDir()
+		target := filepath.Join(stateDir, "checkout")
+		err := burlerFixture.refuseNestedStandaloneGeometry(target, stateDir)
+		if err == nil {
+			t.Fatal("refuseNestedStandaloneGeometry() error = nil; want a refusal")
 		}
-		if _, overridden := ResolvePlanDir(told, def); overridden {
-			t.Error("ResolvePlanDir() overridden = true; want false for a trailing-separator spelling of the default")
+		want := fmt.Sprintf("%s: the standalone target %s lies inside the derived state directory %s: standalone mode keeps its %s strictly outside %s, so the two must be disjoint. %s outside the state home, or point XDG_STATE_HOME (LOCALAPPDATA on Windows) elsewhere, and re-run", burlerFixture.Name, target, stateDir, burlerFixture.StateArtifacts, burlerFixture.TargetRole, burlerFixture.TargetRecourse)
+		if err.Error() != want {
+			t.Errorf("refuseNestedStandaloneGeometry() error = %q; want %q", err.Error(), want)
 		}
 	})
 
-	t.Run("SymlinkedSpellingIsTheDefault", func(t *testing.T) {
-		t.Parallel()
-		def := standalonestate.Normalize(t.TempDir())
+	t.Run("DisjointPathsPass", func(t *testing.T) {
+		if err := burlerFixture.refuseNestedStandaloneGeometry(t.TempDir(), t.TempDir()); err != nil {
+			t.Errorf("refuseNestedStandaloneGeometry() = %v; want nil for disjoint paths", err)
+		}
+	})
+
+	t.Run("SeesThroughASymlinkedStateHome", func(t *testing.T) {
+		// The leaf (<stateHome>/lym/<hash8>) does not exist yet on a first run.
+		// There, plain EvalSymlinks gives up and falls back to Clean.
+		target := standalonestate.Normalize(t.TempDir())
+		inside := filepath.Join(target, "state-home")
+		if err := os.MkdirAll(inside, 0o755); err != nil {
+			t.Fatalf("MkdirAll(%q) error = %v", inside, err)
+		}
 		link := filepath.Join(t.TempDir(), "link")
-		if err := os.Symlink(def, link); err != nil {
+		if err := os.Symlink(inside, link); err != nil {
 			t.Skipf("symlinks unavailable on this host: %v", err)
 		}
-		if !SamePlanDir(link, def) {
-			t.Errorf("SamePlanDir(%q, %q) = false; want true -- a symlinked spelling of the default", link, def)
-		}
-		if _, overridden := ResolvePlanDir(link, def); overridden {
-			t.Error("ResolvePlanDir() overridden = true; want false for a symlinked spelling of the default")
-		}
-	})
+		stateDir := filepath.Join(link, "lym", "abcd1234")
 
-	t.Run("EmptyToldResolvesToDefaultWithOverriddenFalse", func(t *testing.T) {
-		t.Parallel()
-		def := t.TempDir()
-		planDir, overridden := ResolvePlanDir("", def)
-		if planDir != def {
-			t.Errorf("ResolvePlanDir(\"\", %q) planDir = %q; want %q", def, planDir, def)
-		}
-		if overridden {
-			t.Error("ResolvePlanDir(\"\", ...) overridden = true; want false")
-		}
-	})
-
-	t.Run("GenuinelyDifferentToldResolvesToItselfWithOverriddenTrue", func(t *testing.T) {
-		t.Parallel()
-		def := t.TempDir()
-		other := t.TempDir()
-		planDir, overridden := ResolvePlanDir(other, def)
-		if planDir != other {
-			t.Errorf("ResolvePlanDir(%q, %q) planDir = %q; want %q", other, def, planDir, other)
-		}
-		if !overridden {
-			t.Error("ResolvePlanDir() overridden = false; want true for a genuinely different directory")
-		}
-	})
-}
-
-// TestResolveStandalone_PlanRules covers plan-rule resolution driven through ResolveStandalone.
-// A missing plan directory, an empty one, and one holding no "*.md" files all produce the same refusal.
-// That refusal names the default location even when --plan-dir moves the plan off it.
-// A nil Plan field (the burlerFixture case) means the prologue performs no plan check at all.
-func TestResolveStandalone_PlanRules(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Run("MissingEmptyAndNoMarkdownAllProduceTheSameRefusal", func(t *testing.T) {
-		tests := []struct {
-			name string
-			seed func(t *testing.T, dir string)
-		}{
-			{"MissingDirectory", func(t *testing.T, dir string) {}},
-			{"EmptyDirectory", func(t *testing.T, dir string) {
-				if err := os.MkdirAll(dir, 0o755); err != nil {
-					t.Fatalf("mkdir %s: %v", dir, err)
-				}
-			}},
-			{"NoMarkdownFiles", func(t *testing.T, dir string) {
-				if err := os.MkdirAll(dir, 0o755); err != nil {
-					t.Fatalf("mkdir %s: %v", dir, err)
-				}
-				if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("x"), 0o644); err != nil {
-					t.Fatalf("WriteFile() error = %v", err)
-				}
-			}},
-		}
-
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				setStandaloneStateRoot(t)
-				t.Cleanup(func() { logger.SetDurableSinkDir("") })
-				target := t.TempDir()
-				stateDir, _ := hash8AndStateDir(t, target)
-				defaultPlanDir := filepath.Join(stateDir, "_lym", "plan")
-				tt.seed(t, defaultPlanDir)
-
-				_, err := websterFixture.ResolveStandalone(StandaloneRequest{Cwd: target})
-				if err == nil {
-					t.Fatal("ResolveStandalone() error = nil; want the missing-plan refusal")
-				}
-				want := fmt.Sprintf("webster: standalone plan directory %s does not exist or contains no plan files -- there is no bootstrap and no empty-plan fallback. Place an authored plan at %s, which is what `run` requires (Master's own in-pane verbs are flagless and resolve that default); --plan-dir points the bracket and read-only verbs at a plan elsewhere, but `run` refuses it", defaultPlanDir, defaultPlanDir)
-				if err.Error() != want {
-					t.Errorf("ResolveStandalone() error = %q; want %q", err.Error(), want)
-				}
-			})
-		}
-	})
-
-	t.Run("RefusalNamesTheDefaultLocationEvenWhenPlanDirMovedThePlan", func(t *testing.T) {
-		setStandaloneStateRoot(t)
-		t.Cleanup(func() { logger.SetDurableSinkDir("") })
-		target := t.TempDir()
-		stateDir, _ := hash8AndStateDir(t, target)
-		defaultPlanDir := filepath.Join(stateDir, "_lym", "plan")
-		override := t.TempDir()
-		// The override is never seeded, so the refusal fires against it.
-		// Its recourse still names the default location, which `run` requires.
-
-		_, err := websterFixture.ResolveStandalone(StandaloneRequest{Cwd: target, PlanDirFlag: override})
-		if err == nil {
-			t.Fatal("ResolveStandalone() error = nil; want the missing-plan refusal")
-		}
-		if !strings.Contains(err.Error(), defaultPlanDir) {
-			t.Errorf("ResolveStandalone() error = %q; want it to name the default plan directory %q that `run` requires", err.Error(), defaultPlanDir)
-		}
-		if !strings.Contains(err.Error(), override) {
-			t.Errorf("ResolveStandalone() error = %q; want it to also name the moved plan directory %q that was checked for content", err.Error(), override)
-		}
-	})
-
-	t.Run("NilPlanSkipsTheCheckEntirely", func(t *testing.T) {
-		setStandaloneStateRoot(t)
-		t.Cleanup(func() { logger.SetDurableSinkDir("") })
-		target := t.TempDir()
-
-		result, err := burlerFixture.ResolveStandalone(StandaloneRequest{Cwd: target})
-		if err != nil {
-			t.Fatalf("ResolveStandalone() = %v; want nil -- burlerFixture carries no Plan", err)
-		}
-		if result.PlanDir != "" || result.DefaultPlanDir != "" || result.PlanDirOverridden {
-			t.Errorf("ResolveStandalone() result = %+v; want PlanDir, DefaultPlanDir and PlanDirOverridden at their zero values", result)
+		if err := burlerFixture.refuseNestedStandaloneGeometry(target, stateDir); err == nil {
+			t.Errorf("refuseNestedStandaloneGeometry(%q, %q) = nil; want a refusal -- the state home is nested under the target through a symlink", target, stateDir)
 		}
 	})
 }
@@ -524,14 +315,12 @@ func TestResolveStandalone_SinkRedirectOrdering(t *testing.T) {
 	t.Run("SuccessRedirectsToStandaloneLogsDir", func(t *testing.T) {
 		setStandaloneStateRoot(t)
 		target := t.TempDir()
-		stateDir, _ := hash8AndStateDir(t, target)
-		seedPlanDir(t, filepath.Join(stateDir, "_lym", "plan"))
 
 		sentinelDir := t.TempDir()
 		logger.SetDurableSinkDir(sentinelDir)
 		t.Cleanup(func() { logger.SetDurableSinkDir("") })
 
-		result, err := websterFixture.ResolveStandalone(StandaloneRequest{Cwd: target})
+		result, err := burlerFixture.ResolveStandalone(StandaloneRequest{Cwd: target})
 		if err != nil {
 			t.Fatalf("ResolveStandalone() = %v; want nil", err)
 		}
@@ -565,7 +354,7 @@ func TestResolveStandalone_SinkRedirectOrdering(t *testing.T) {
 		logger.SetDurableSinkDir(sentinelDir)
 		t.Cleanup(func() { logger.SetDurableSinkDir("") })
 
-		_, err := websterFixture.ResolveStandalone(StandaloneRequest{Cwd: target})
+		_, err := burlerFixture.ResolveStandalone(StandaloneRequest{Cwd: target})
 		if err == nil {
 			t.Fatal("ResolveStandalone() error = nil; want the nested-geometry refusal")
 		}
@@ -623,9 +412,8 @@ func TestResolveStandalone_Stencils(t *testing.T) {
 		t.Cleanup(func() { logger.SetDurableSinkDir("") })
 		target := t.TempDir()
 		stateDir, _ := hash8AndStateDir(t, target)
-		seedPlanDir(t, filepath.Join(stateDir, "_lym", "plan"))
 
-		result, err := websterFixture.ResolveStandalone(StandaloneRequest{Cwd: target})
+		result, err := burlerFixture.ResolveStandalone(StandaloneRequest{Cwd: target})
 		if err != nil {
 			t.Fatalf("ResolveStandalone() = %v; want nil", err)
 		}
@@ -647,15 +435,13 @@ func TestResolveStandalone_Stencils(t *testing.T) {
 		setStandaloneStateRoot(t)
 		t.Cleanup(func() { logger.SetDurableSinkDir("") })
 		target := t.TempDir()
-		stateDir, _ := hash8AndStateDir(t, target)
-		seedPlanDir(t, filepath.Join(stateDir, "_lym", "plan"))
 
 		told := t.TempDir()
 		curatedName := "curated-marker.md"
 		if err := os.WriteFile(filepath.Join(told, curatedName), []byte("curated prompt set"), 0o644); err != nil {
 			t.Fatalf("WriteFile() error = %v", err)
 		}
-		result, err := websterFixture.ResolveStandalone(StandaloneRequest{Cwd: target, StencilsDirFlag: told})
+		result, err := burlerFixture.ResolveStandalone(StandaloneRequest{Cwd: target, StencilsDirFlag: told})
 		if err != nil {
 			t.Fatalf("ResolveStandalone() = %v; want nil", err)
 		}
@@ -685,7 +471,7 @@ func TestResolveStandalone_Stencils(t *testing.T) {
 			makeTold: func(t *testing.T) string {
 				return filepath.Join(t.TempDir(), "no-such-stencils")
 			},
-			wantContains: func(told string) []string { return []string{"webster", told} },
+			wantContains: func(told string) []string { return []string{"burler", told} },
 		},
 		{
 			name: "FileToldStencilsDirIsRefused",
@@ -706,7 +492,7 @@ func TestResolveStandalone_Stencils(t *testing.T) {
 			target := t.TempDir()
 
 			told := tt.makeTold(t)
-			_, err := websterFixture.ResolveStandalone(StandaloneRequest{Cwd: target, StencilsDirFlag: told})
+			_, err := burlerFixture.ResolveStandalone(StandaloneRequest{Cwd: target, StencilsDirFlag: told})
 			if err == nil {
 				t.Fatal("ResolveStandalone() error = nil; want the unusable --stencils-dir refusal")
 			}
@@ -726,8 +512,6 @@ func TestResolveStandalone_Stencils(t *testing.T) {
 
 		// Make the derived stencils directory uncreatable by writing a regular file at its parent, <stateDir>/_lym.
 		// That makes the MkdirAll that stencilstore.Reconcile runs fail.
-		// The plan directory is never seeded: ResolveStandalone runs its stencils step before its plan step,
-		// and this case never reaches the plan step.
 		if err := os.MkdirAll(stateDir, 0o755); err != nil {
 			t.Fatalf("mkdir %s: %v", stateDir, err)
 		}
@@ -736,13 +520,13 @@ func TestResolveStandalone_Stencils(t *testing.T) {
 			t.Fatalf("WriteFile(%s) error = %v", lymDir, err)
 		}
 
-		_, err := websterFixture.ResolveStandalone(StandaloneRequest{Cwd: target})
+		_, err := burlerFixture.ResolveStandalone(StandaloneRequest{Cwd: target})
 		if err == nil {
 			t.Fatal("ResolveStandalone() error = nil; want the stencils seed failure")
 		}
 		wantDir := standalonegeom.StencilsDir(stateDir)
-		if !strings.Contains(err.Error(), "webster") {
-			t.Errorf("ResolveStandalone() error = %q; want it to name the module %q", err.Error(), "webster")
+		if !strings.Contains(err.Error(), "burler") {
+			t.Errorf("ResolveStandalone() error = %q; want it to name the module %q", err.Error(), "burler")
 		}
 		if !strings.Contains(err.Error(), wantDir) {
 			t.Errorf("ResolveStandalone() error = %q; want it to name the stencils directory %q", err.Error(), wantDir)

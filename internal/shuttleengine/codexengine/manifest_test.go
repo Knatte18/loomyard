@@ -93,7 +93,7 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 				shuttleengine.ManifestItem{Channel: shuttleengine.ChannelStandingPassage, Key: "house", Engine: engineName, Delivery: shuttleengine.DeliveryDelivered},
 				delivered(shuttleengine.ChannelInstructionSource, "heddle-file/house-file"),
 			),
-			wantAbsent: append(slices.Concat(guards(shellRowNames(shellguard.SwitchDenyPublish)), guards(shellRowNames(shellguard.SwitchReadOnly))), delivered(shuttleengine.ChannelSkillLoad, "gone:missing"), delivered(shuttleengine.ChannelGuard, shuttleengine.WebsterForkDenyKey)),
+			wantAbsent: append(slices.Concat(guards(shellRowNames(shellguard.SwitchDenyPublish)), guards(shellRowNames(shellguard.SwitchReadOnly))), delivered(shuttleengine.ChannelSkillLoad, "gone:missing")),
 		},
 		{
 			name: "HandWrittenPrompt", spec: func() shuttleengine.Spec {

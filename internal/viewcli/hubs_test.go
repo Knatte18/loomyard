@@ -104,7 +104,7 @@ func TestListHubs(t *testing.T) {
 	local := &shedengine.Shed{
 		Producers: []shedengine.ProducerDef{
 			{Name: "Code-Review", Producer: verdictProducer(shedengine.Done)},
-			{Name: "Webster", Producer: verdictProducer(shedengine.Yield)},
+			{Name: "Weave", Producer: verdictProducer(shedengine.Yield)},
 		},
 		StatusPath:     shedrun.StatusFile(ownedPair, shedrun.SelfRunID),
 		StatusLockPath: shedrun.StatusLock(ownedPair, shedrun.SelfRunID),

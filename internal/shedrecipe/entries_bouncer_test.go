@@ -28,13 +28,13 @@ func TestBouncerEntry_HappyPath(t *testing.T) {
 	env := newTestEnv(t)
 	cfg := minimalBouncerConfig(t, env)
 
-	// The config carries the env's WebsterRecord closure: BouncerConfig is not reachable on the returned producer,
+	// The config carries the env's RunRecord closure: BouncerConfig is not reachable on the returned producer,
 	// so the note is read off the seed prompt through a rubric that carries the marker.
-	const note = "Webster has begun these batches."
-	env.WebsterRecord = func() string { return note }
+	const note = "Weaver has begun these batches."
+	env.RunRecord = func() string { return note }
 	env.GateTiers = "- tier1: build first\n- gate card: [1]"
 	writeStencil(t, env.StencilsDir, "bouncer-template-seed", "{{.rubric}}\n")
-	writeStencil(t, env.StencilsDir, "bouncer-rubric", "Record: {{.webster_record}}\nTiers:\n{{.gate_tiers}}\n")
+	writeStencil(t, env.StencilsDir, "bouncer-rubric", "Record: {{.run_record}}\nTiers:\n{{.gate_tiers}}\n")
 	producer, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
 	if err != nil {
 		t.Fatalf("bouncerEntry() error = %v; want nil", err)
@@ -44,7 +44,7 @@ func TestBouncerEntry_HappyPath(t *testing.T) {
 	}
 	fake := env.Shuttle.(*shedfake.Shuttle)
 	if len(fake.Specs) != 1 || !strings.Contains(fake.Specs[0].Prompt, "Record: "+note) {
-		t.Errorf("seed specs = %+v; want one whose prompt carries the env's webster record note", fake.Specs)
+		t.Errorf("seed specs = %+v; want one whose prompt carries the env's run record note", fake.Specs)
 	}
 	if len(fake.Specs) != 1 || !strings.Contains(fake.Specs[0].Prompt, env.GateTiers) {
 		t.Errorf("seed specs = %+v; want one whose prompt carries the env's gate tier lines", fake.Specs)
@@ -626,7 +626,7 @@ func TestBouncerEntry_ApproveSeam(t *testing.T) {
 	t.Run("UnrecognisedValueIsConstructionError", func(t *testing.T) {
 		env := newTestEnv(t)
 		cfg := minimalBouncerConfig(t, env)
-		cfg["approve_seam"] = "webster"
+		cfg["approve_seam"] = "weaver"
 
 		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
 		assertErrContains(t, err, "approve_seam")

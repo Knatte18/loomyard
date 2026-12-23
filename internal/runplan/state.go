@@ -1,4 +1,4 @@
-// state.go holds the run-plan state an implementer's state file embeds:
+// state.go holds the run-plan state the run's state file embeds:
 // the plan fingerprint, the plan file hashes, the overview frame hash, the recorded partition and the batch records.
 // It also holds the state-mutation lease, and the card ids and hashes a batch record keeps.
 
@@ -7,7 +7,6 @@ package runplan
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,7 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/planparser"
 )
 
-// stateMutateLockName names the exclusive lease that serializes an implementer's state-file read-modify-write sequences.
+// stateMutateLockName names the exclusive lease that serializes the state file's read-modify-write sequences.
 // The lease covers one scratch directory.
 // The state file's own .lock guards only the individual read or write.
 // Without this lease, two concurrent verb invocations each load, mutate and save their own copy,
@@ -32,8 +31,6 @@ const stateMutateLockName = "mutate.lock"
 // A caller that spawns a strand under the lease holds it through that strand's startup window.
 // Shuttle returns a *Run handle only past the provider's startup gates, which shuttle.startup_timeout_s bounds.
 // A concurrent verb blocks on the lease for that time rather than failing.
-// This serializes two concurrent recoveries of one batch:
-// the second reads the first's recorded guid and attaches instead of spawning a duplicate.
 // An unbounded or poll-length wait never runs under the lease.
 // Release the lease as soon as the save lands.
 func AcquireStateMutation(scratchDir string) (*lock.FileLock, error) {
@@ -47,23 +44,23 @@ func AcquireStateMutation(scratchDir string) (*lock.FileLock, error) {
 	return l, nil
 }
 
-// State is the run-plan part of an implementer's durable run state.
-// An implementer's state type embeds it, so its keys sit beside the implementer's own in one JSON object.
+// State is the run-plan part of the durable run state.
+// The run's state type embeds it, so its keys sit beside the run's own in one JSON object.
 type State struct {
 	// PlanFingerprint is the plan-identity hash recorded at first init.
 	// Run entry recomputes it and compares it against this value.
 	// A mismatch means the on-disk plan went stale across a crash or resume boundary.
 	PlanFingerprint string `json:"planFingerprint"`
 	// PlanFileHashes is the hex SHA-256 of every plan file the fingerprint covers, keyed by file name.
-	// A rebaseline uses these hashes to tell which plan files an edit touched, the overview included.
+	// These hashes tell which plan files an edit touched, the overview included.
 	// A state written before this field existed leaves it empty.
 	PlanFileHashes map[string]string `json:"planFileHashes,omitempty"`
 	// PlanOverviewFrameHash is the hex SHA-256 of the overview without its Card Index section.
 	// planparser.OverviewWithoutCardIndex produces that frame, and the hash is recorded wherever PlanFileHashes is.
-	// A rebaseline accepts an overview change when the frame still equals this hash, so only the Card Index changed.
+	// An overview whose frame still equals this hash changed in its Card Index only.
 	PlanOverviewFrameHash string `json:"planOverviewFrameHash,omitempty"`
 	// Partition is the run's batches in execution order, recorded at first init.
-	// Every verb reads it and only a first init or a rebaseline replaces it.
+	// Every entry into the run reads it, and only a first init or a re-partition replaces it.
 	// A state written before this field existed loads with it nil.
 	Partition []PartitionBatch `json:"partition,omitempty"`
 	// Batches holds every batch's persisted record, keyed by batch number.
@@ -91,32 +88,7 @@ type AuditWarning struct {
 	Detail string `json:"detail"`
 }
 
-// SuspectPath is one path a failed batch's correctness findings name.
-// Blob is the git blob id of the path's worktree content when the batch first failed.
-// A re-failed recovery keeps it.
-// It is empty when the file was absent or lies outside the task worktree's tracked tree.
-type SuspectPath struct {
-	Path string `json:"path"`
-	Blob string `json:"blob,omitempty"`
-}
-
-// ParentAnswer is one need a batch waited on and what the run's parent answered.
-type ParentAnswer struct {
-	Need   string `json:"need"`
-	Answer string `json:"answer"`
-}
-
-// AmendedCard is one card edit that a rebaseline accepted on a begun batch for its next recovery to render.
-type AmendedCard struct {
-	// Card is the amended card's NN-<slug> id.
-	Card string `json:"card"`
-	// Rendered is false while the amendment is recorded only.
-	// It turns true once a recovery spawn renders the edited card into its prompt.
-	Rendered bool `json:"rendered"`
-}
-
 // BatchState is one batch's own persisted run record.
-// A field an implementer has no use for stays empty and is left out of its state file.
 type BatchState struct {
 	// Slug is the batch's <batch-slug> segment.
 	Slug string `json:"slug"`
@@ -125,29 +97,17 @@ type BatchState struct {
 	// Such a record reads as the single card NN-<Slug> that the identity batcher produced.
 	Cards []string `json:"cards,omitempty"`
 	// CardHashes is the hex SHA-256 of each card file's bytes at begin, keyed by the same NN-<slug> id Cards holds.
-	// A rebaseline compares it so a begun card whose body changed while its file name stayed is refused.
-	// A record written before the field existed has none, and a rebaseline compares only its ids.
+	// A begun card whose body changed while its file name stayed is told apart by it.
+	// A record written before the field existed has none, and only its ids compare.
 	CardHashes map[string]string `json:"cardHashes,omitempty"`
-	// AmendedCards lists the cards of this batch that a rebaseline accepted an edit to.
-	// An edit is recorded while the batch is in flight or terminal dead.
-	// A batch already holding an entry takes later edits too.
-	// It holds one entry per card.
-	// An attempt running then keeps the old text; the next recovery renders the edited cards.
-	AmendedCards []AmendedCard `json:"amendedCards,omitempty"`
-	// ParentAnswers is every answer the run's parent gave this batch's recovery resumes, oldest first.
-	// A recovery carries it forward and renders it into its prompt.
-	ParentAnswers []ParentAnswer `json:"parentAnswers,omitempty"`
 	// StartSHA is the repo HEAD immediately before this batch's first attempt started.
 	// It is the durable base-commit record that a resume, an operator diagnosis and the post-batch delta read.
-	// A recovery inherits the stuck attempt's value instead of capturing the head at recovery spawn,
-	// so the SHA always names the whole bracket's base commit.
+	// A later attempt keeps it, so the SHA always names the whole batch's base commit.
 	// It never names a point partway through the batch's own committed work.
 	StartSHA string `json:"startSha"`
-	// Kind is how this batch's attempt ran.
-	// "fork" is an in-session fork of a master session.
-	// "recovery" is a cold recovery strand.
+	// Kind is how this batch's attempt ran; "strand" is a cold strand of the batch's own.
 	Kind string `json:"kind"`
-	// SpawnedAt is the RFC3339 UTC timestamp at which this batch's attempt was forked or spawned.
+	// SpawnedAt is the RFC3339 UTC timestamp at which this batch's attempt was spawned.
 	SpawnedAt string `json:"spawnedAt"`
 	// BegunAt is the RFC3339 UTC timestamp at which the batch's first attempt started.
 	// Every record that replaces the batch's carries it, so it times the whole batch, its retries included.
@@ -156,17 +116,9 @@ type BatchState struct {
 	// EndedAt is the RFC3339 UTC timestamp at which the batch last reached a terminal classification.
 	// It is empty while the batch is not terminal, and in a record written before the field existed.
 	EndedAt string `json:"endedAt,omitempty"`
-	// SessionID is the master session that opened this batch, for an implementer whose batches are forks of one session.
-	// A run-exit audit scopes its begun-batch count to the current master session through this field.
-	// A crash-resumed run's whole-session audit covers only the fresh session's own forks.
-	// Empty for a recovery batch and under an implementer with no master session.
-	SessionID string `json:"sessionId,omitempty"`
-	// Engine is the engine SessionID's session ran under.
-	// Empty whenever SessionID is.
-	Engine string `json:"engine,omitempty"`
-	// Terminal reports whether this batch has reached a terminal classification (done, stuck, dead, or failed).
+	// Terminal reports whether this batch has reached a terminal classification.
 	Terminal bool `json:"terminal"`
-	// Status is the batch's terminal status once Terminal is true (done, stuck, dead, or failed).
+	// Status is the batch's terminal status once Terminal is true.
 	// It is empty while the batch is in flight.
 	// It is "waiting" while the batch waits on a step or an answer only the run's parent can give.
 	Status string `json:"status"`
@@ -175,77 +127,19 @@ type BatchState struct {
 	// and a crash-resumed run rebuilds its progress context from it.
 	// The report is never re-distilled against a HEAD that has since moved.
 	Digest *Digest `json:"digest,omitempty"`
-	// EarlierRenames is every rename the batch's earlier attempts recorded, oldest first.
-	// The post-batch pass has already applied each to the later cards.
-	// A recovery carries them onto its fresh record, and its done, stuck or dead digest lists them beside its own.
-	EarlierRenames []ReportRename `json:"earlierRenames,omitempty"`
 	// EarlierSignatureChanges is every signature change the batch's earlier attempts reported, one per target.
 	// Those attempts' commits stand, so a fresh attempt carries them.
-	// Its done, stuck or dead digest lists them beside its own.
+	// The batch's digest lists them beside its own.
 	EarlierSignatureChanges []ReportSignatureChange `json:"earlierSignatureChanges,omitempty"`
-	// EarlierBatchGates lists, oldest first, each earlier attempt's batch gate that was red on unrelated failures.
-	// Only an implementer that names them in its run summary fills it.
-	// Such an implementer carries them onto each record that replaces the batch's.
-	EarlierBatchGates []ReportBatchGate `json:"earlierBatchGates,omitempty"`
 	// CardSHAs is the ordered per-card commit SHA trail for this batch.
 	// The resume trail and the verify gate's card-hint trail both use it.
 	CardSHAs []string `json:"cardShas,omitempty"`
-	// ForkTranscripts is the set of fork transcript filenames already attributed to this batch.
-	// Only an implementer that audits fork transcripts fills it.
-	ForkTranscripts []string `json:"forkTranscripts,omitempty"`
-	// BracketTranscripts is the subset of ForkTranscripts attributed to this batch during its current bracket.
-	// Every begin and every recovery spawn opens an empty list.
-	BracketTranscripts []string `json:"bracketTranscripts,omitempty"`
 	// AuditWarnings is every warning recorded against this batch, each added once per finding identity.
-	// A re-begin and a recovery carry it onto their fresh record.
 	AuditWarnings []AuditWarning `json:"auditWarnings,omitempty"`
-	// SuspectPaths is the correctness findings' paths with the content each held when the batch failed.
-	// A recovery carries it forward and checks it before recording the batch done.
-	SuspectPaths []SuspectPath `json:"suspectPaths,omitempty"`
-	// Uncheckable is one entry per correctness finding the recovery check cannot verify:
-	// the path, or "<class>: <detail>" for a finding with no path.
-	// A recovery refuses a failed batch carrying any, toward the reset-to-start route.
-	Uncheckable []string `json:"uncheckable,omitempty"`
 	// LaterTargetsReturned is set once the post-batch checks have handed the batch back to its attempt.
 	// The batch was handed back because a later card names a symbol the batch removed.
-	// A later record of the same bracket then records the batch without handing it back again.
+	// A later record of the same batch then records it without handing it back again.
 	LaterTargetsReturned bool `json:"laterTargetsReturned,omitempty"`
-	// DoneCheckReport names the OK report archived when the batch failed on its done-check findings alone.
-	// It is a file name in the reports directory.
-	// The batch's next recovery call re-runs the post-batch checks from it at HEAD before it spends a recovery,
-	// so a parent decision made since the failure can clear the batch.
-	// Any other failure leaves it empty, and so does every fresh attempt.
-	DoneCheckReport string `json:"doneCheckReport,omitempty"`
-
-	// The fields below are populated only for a recovery batch (Kind == "recovery").
-	// A fork batch carries none, since there is no separate strand to track.
-
-	// StrandGUID identifies the reed strand the recovery spawned into.
-	StrandGUID string `json:"strandGuid,omitempty"`
-	// ShuttleRunDir is the shuttle run directory the recovery spawn persisted (run.json, events.jsonl, ...).
-	ShuttleRunDir string `json:"shuttleRunDir,omitempty"`
-	// EventsPath is the run dir's events.jsonl path.
-	// The recovery's Stop-event detection reads it to classify a recovery as dead or asking.
-	EventsPath string `json:"eventsPath,omitempty"`
-	// EventsOffset is where the recovery's own events begin in EventsPath, past the skill-load turns shuttle ran at start.
-	// It is zero for a record written before the field existed.
-	EventsOffset int64 `json:"eventsOffset,omitempty"`
-	// Recoveries counts the batch's recovery spawns that count toward the recovery cap.
-	// It is carried across a re-begin and a respawn.
-	// A spawn whose prompt renders an amendment no earlier spawn rendered keeps the count,
-	// and a start that fails counts nothing.
-	Recoveries int `json:"recoveries,omitempty"`
-	// RecoverySessions is the session id of every recovery strand spawned for the batch, in spawn order.
-	// It is carried across a re-begin and a respawn.
-	// The run's write evidence audits each, so a recovery's writes count as the run's own.
-	RecoverySessions []string `json:"recoverySessions,omitempty"`
-	// RecoveryEngines maps each RecoverySessions id to the engine its session ran under, carried the same way.
-	// An id with no entry belongs to a record written before the field existed.
-	RecoveryEngines map[string]string `json:"recoveryEngines,omitempty"`
-	// RecoveryStartSHA is the repo HEAD when the record's recovery was spawned.
-	// It is empty for a fork record and for a record written before the field existed.
-	// A dead recovery's retry reads it to tell whether that recovery committed work of its own.
-	RecoveryStartSHA string `json:"recoveryStartSha,omitempty"`
 }
 
 // MarkTerminal records the batch terminal with status, ended at now.
@@ -259,29 +153,6 @@ func (b *BatchState) MarkTerminal(status string, now time.Time) {
 // A nil b waits on nothing.
 func (b *BatchState) WaitsOnParent() bool {
 	return b != nil && !b.Terminal && b.Status == DigestStatusWaiting
-}
-
-// ParseState decodes the run-plan part of an implementer's state file from data, the bytes a commit stores.
-// It reads a past copy of the file, such as a report reading a run's history.
-// A key the run-plan state does not declare is ignored, so either implementer's state file decodes.
-func ParseState(data []byte) (State, error) {
-	var st State
-	if err := json.Unmarshal(data, &st); err != nil {
-		return State{}, fmt.Errorf("runplan: decode state: %w", err)
-	}
-	return st, nil
-}
-
-// CarriedBegunAt returns the BegunAt a fresh record of a batch carries over from prior, the record it replaces.
-// It is prior's BegunAt, else prior's SpawnedAt, else now when prior is nil or holds neither.
-func CarriedBegunAt(prior *BatchState, now time.Time) string {
-	if prior != nil && prior.BegunAt != "" {
-		return prior.BegunAt
-	}
-	if prior != nil && prior.SpawnedAt != "" {
-		return prior.SpawnedAt
-	}
-	return now.UTC().Format(time.RFC3339)
 }
 
 // CardID returns the NN-<slug> id of c.

@@ -1,5 +1,5 @@
 // estimate.go — the card-size estimator behind the cost-model batchifier.
-// It declares the worktree reads it needs, the cost model's coefficients, and the peak context a fork holds.
+// It declares the worktree reads it needs, the cost model's coefficients, and the peak context a batch's session holds.
 
 package batcher
 
@@ -82,32 +82,17 @@ func (d diskSizes) absolute(relPath string) string {
 	return filepath.Join(d.root, filepath.FromSlash(relPath))
 }
 
-// StartBase is the part of the orchestrating session's start context computed from what it loads.
-// The zero value adds nothing.
-type StartBase struct {
-	// Lines is the line count of the text the session loads at start.
-	Lines int
-
-	// Fixed is the context, in tokens, of the system prompt and tools.
-	Fixed float64
-}
-
-// context returns the base's context under w: Lines at ContextPerLine plus Fixed.
-func (b StartBase) context(w Weights) float64 {
-	return float64(b.Lines)*w.ContextPerLine + b.Fixed
-}
-
 // Weights are the cost model's coefficients, one per key of a batcher.yaml profile's weights: map.
 type Weights struct {
-	// Orientation is the context the orchestrating session gains between loading its start base and spawning its first fork:
-	// the codebase and plan it reads to orient itself.
+	// Orientation is the context the run's first batch starts with:
+	// what its session loads, and the codebase and plan it reads to orient itself.
 	Orientation float64 `json:"orientation"`
 
-	// BatchGrowth is the context the orchestrating session gains per finished batch,
-	// so a fork at position k starts the start base + Orientation + (k−1) × BatchGrowth deep.
+	// BatchGrowth is the start context each batch ahead adds,
+	// so the batch at position k starts Orientation + (k−1) × BatchGrowth deep.
 	BatchGrowth float64 `json:"batch_growth"`
 
-	// ForkMessages is the messages spent starting a fork, before any card.
+	// ForkMessages is the messages a batch's session spends before its first card.
 	ForkMessages float64 `json:"fork_messages"`
 
 	// MessageContext is the context one model call adds:
@@ -129,7 +114,8 @@ type Weights struct {
 	// PackageContext is the context a target directory adds, once for its package and once for its tests.
 	PackageContext float64 `json:"package_context"`
 
-	// WritePerCardLine is the context a card's output adds per line of its card text, which carries the code the fork writes.
+	// WritePerCardLine is the context a card's output adds per line of its card text.
+	// That text carries the code the session writes.
 	WritePerCardLine float64 `json:"write_per_card_line"`
 }
 
@@ -149,21 +135,6 @@ var coefficients = []struct {
 	{"context_per_line", func(w *Weights) *float64 { return &w.ContextPerLine }},
 	{"package_context", func(w *Weights) *float64 { return &w.PackageContext }},
 	{"write_per_card_line", func(w *Weights) *float64 { return &w.WritePerCardLine }},
-}
-
-// ProfileWeights loads batcher.yaml through the layer stack under dirs and returns the named profile's weights.
-// It errors naming batcher.yaml when the profile is absent or a coefficient is missing or negative.
-// It also errors when a weights: key is not a coefficient.
-func ProfileWeights(dirs configengine.Dirs, profileName string) (Weights, error) {
-	cfg, err := loadConfig(dirs)
-	if err != nil {
-		return Weights{}, err
-	}
-	prof, ok := cfg.Profiles[profileName]
-	if !ok {
-		return Weights{}, fmt.Errorf("batcher.yaml: %s holds no profile %q", keyName(profilesKey), profileName)
-	}
-	return profileWeights(profileName, prof)
 }
 
 // profileWeights reads prof's weights: map into Weights.
@@ -213,42 +184,17 @@ type cardLoad struct {
 	readSet map[string]float64
 }
 
-// PeakContext estimates the largest context a fork holds after running cards in one session.
-// At its 1-based batch position, a fork starts with the base's context + Orientation + (position−1) × BatchGrowth.
-// The estimate adds the weight of every distinct read-set entry the cards gather.
-// It also adds the fork's own startup messages and every card's messages at MessageContext each.
-// Context only grows within a fork, so a segment's peak is the context after its last card.
-// Adding a card never lowers it.
-// A card's own estimate is the PeakContext of the one-card segment.
-// A SizeSource error is returned wrapped.
-func PeakContext(plan *planparser.Plan, cards []planparser.Card, sizes SizeSource, w Weights, base StartBase, position int) (float64, error) {
-	loads := make([]cardLoad, len(cards))
-	for i, card := range cards {
-		load, err := loadCard(plan, card, sizes, w)
-		if err != nil {
-			return 0, fmt.Errorf("estimate card %d: %w", card.Number, err)
-		}
-		loads[i] = load
-	}
-	var peak peakAccumulator
-	peak.start(w, base, position)
-	for _, load := range loads {
-		peak.add(load, w)
-	}
-	return peak.value, nil
-}
-
 // Breakdown records how a batch's estimated peak context was formed.
-// It lets a recorded run be fitted against the peak its fork measured.
+// It lets a recorded run be fitted against the peak its session measured.
 // The peak is Startup plus ReadUnion plus every card's Written.
 type Breakdown struct {
 	// Weights are the coefficients the estimate used.
 	Weights Weights `json:"weights"`
 
-	// Position is the 1-based batch position the estimate priced the fork at.
+	// Position is the 1-based batch position the estimate priced the batch at.
 	Position int `json:"position"`
 
-	// Startup is the fork's start context at Position plus its startup messages.
+	// Startup is the batch's start context at Position plus its startup messages.
 	Startup float64 `json:"startup"`
 
 	// ReadUnion is the weight of the distinct read-set entries of all the batch's cards, card texts included.
@@ -275,10 +221,10 @@ type CardBreakdown struct {
 	Written float64 `json:"written"`
 }
 
-// breakdownOf builds the Breakdown of a segment at the given 1-based position and start base.
+// breakdownOf builds the Breakdown of a segment at the given 1-based position.
 // The segment's cards and loads must be the same length.
-func breakdownOf(cards []planparser.Card, loads []cardLoad, w Weights, base StartBase, position int) Breakdown {
-	b := Breakdown{Weights: w, Position: position, Startup: startContext(w, base, position) + w.ForkMessages*w.MessageContext}
+func breakdownOf(cards []planparser.Card, loads []cardLoad, w Weights, position int) Breakdown {
+	b := Breakdown{Weights: w, Position: position, Startup: startContext(w, position) + w.ForkMessages*w.MessageContext}
 	seen := map[string]bool{}
 	for i, load := range loads {
 		cb := CardBreakdown{Card: cards[i].Number, Reads: map[string]float64{}, Messages: load.messages, Written: load.messages*w.MessageContext + load.written}
@@ -301,22 +247,22 @@ func breakdownOf(cards []planparser.Card, loads []cardLoad, w Weights, base Star
 // cardKeyPrefix opens the read-set key of a card's own text.
 const cardKeyPrefix = "card:"
 
-// peakAccumulator builds a segment's PeakContext one card at a time, in either direction.
+// peakAccumulator builds a segment's peak context one card at a time, in either direction.
 // The peak of a set of cards does not depend on their order.
 type peakAccumulator struct {
 	gathered map[string]bool
 	value    float64
 }
 
-// startContext is the context a fork at the 1-based batch position starts with.
-func startContext(w Weights, base StartBase, position int) float64 {
-	return base.context(w) + w.Orientation + float64(position-1)*w.BatchGrowth
+// startContext is the context the batch at the 1-based position starts with.
+func startContext(w Weights, position int) float64 {
+	return w.Orientation + float64(position-1)*w.BatchGrowth
 }
 
-// start resets the accumulator to an empty fork at the 1-based batch position: its start context and startup messages.
-func (p *peakAccumulator) start(w Weights, base StartBase, position int) {
+// start resets the accumulator to an empty batch at the 1-based position: its start context and startup messages.
+func (p *peakAccumulator) start(w Weights, position int) {
 	p.gathered = map[string]bool{}
-	p.value = startContext(w, base, position) + w.ForkMessages*w.MessageContext
+	p.value = startContext(w, position) + w.ForkMessages*w.MessageContext
 }
 
 // add takes one card into the segment: its messages, and the read-set entries no earlier card gathered.
@@ -385,7 +331,7 @@ func loadCard(plan *planparser.Plan, card planparser.Card, sizes SizeSource, w W
 		}
 	}
 
-	// The card's own text is in the fork's context, and the code it carries is roughly what the fork writes back out.
+	// The card's own text is in the session's context, and the code it carries is roughly what the session writes back out.
 	cardLines := 0
 	if card.SourcePath != "" {
 		lines, exists, err := sizes.Lines(card.SourcePath)

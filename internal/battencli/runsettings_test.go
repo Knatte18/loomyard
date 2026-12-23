@@ -42,14 +42,14 @@ func TestPrepareRunSettings(t *testing.T) {
 		},
 		{
 			name:     "an old cross-module task key with no profile seeds its new module",
-			settings: battenshed.RunSettings{Recipe: "no-such-recipe", Settings: map[string]any{"tapestry": map[string]any{"implementer": "weaver"}}},
-			wantDocs: map[string]string{"arras": "implementer: weaver\n"},
+			settings: battenshed.RunSettings{Recipe: "no-such-recipe", Settings: map[string]any{"tapestry": map[string]any{"gate_fixer": "opus"}}},
+			wantDocs: map[string]string{"arras": "gate_fixer: opus\n"},
 		},
 		{
 			name:        "an old cross-module task key lies over the profile's block",
 			profilesYML: "light:\n  tapestry:\n    arras: {plan: {max_bounces: 1}}\n",
-			settings:    battenshed.RunSettings{Recipe: "tapestry", Profile: "light", Settings: map[string]any{"tapestry": map[string]any{"implementer": "weaver"}}},
-			wantDocs:    map[string]string{"arras": "plan:\n    max_bounces: 1\nimplementer: weaver\n"},
+			settings:    battenshed.RunSettings{Recipe: "tapestry", Profile: "light", Settings: map[string]any{"tapestry": map[string]any{"gate_fixer": "opus"}}},
+			wantDocs:    map[string]string{"arras": "plan:\n    max_bounces: 1\ngate_fixer: opus\n"},
 		},
 		{
 			name:     "a motif task naming no profile takes the template's motif default profile's motif block",

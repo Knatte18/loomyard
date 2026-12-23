@@ -33,7 +33,7 @@ const arbiterRepairVerbs = "Its repair verbs, run with `<slug>` the task named a
 // A recipe with a `PlanWrite` row is described as a task driven from discussion to landing, labelled with its name;
 // one with no `DiscussionWrite` row is driven from its stored decision record instead.
 // Its description carries implementerNote before the repair verbs.
-// The note is the sentence naming the active implementer's run files.
+// The note is the sentence naming the implementer's run files.
 // Any other recipe ignores implementerNote.
 // A recipe with no `Finalize` row is described as a task's Discussion that lands no code.
 // Any other recipe is described as a task's code change driven from its decision record through one build session.

@@ -1,4 +1,4 @@
-// entries_implementer_test.go pins the Implementer entry: the engine its setting names builds the row, and every unusable setting refuses with a way forward.
+// entries_implementer_test.go pins the Implementer entry: it hands the rest of the row's Config to Weaver's Constructor.
 // It also pins the row's guards element: the request it hands the gate fixer seam, and its refusals.
 
 package shedrecipe
@@ -12,37 +12,25 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
-
-// implementerTestConfig is the Config of an Implementer row naming arras.implementer.
-func implementerTestConfig(*testing.T, Env) Config {
-	return Config{implementerSettingKey: "arras.implementer"}
-}
 
 func TestImplementerEntry_ForwardsTheRestOfTheRowConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
-		name        string
-		implementer string
-		extra       Config
-		wantErr     string
+		name    string
+		cfg     Config
+		wantErr string
 	}{
-		{"WebsterGatesKeyBuilds", "webster", gatesCfg("plan", 4), ""},
-		{"WebsterUnknownKeyIsRefusedByTheConstructor", "webster", Config{"bogus": true}, `"bogus"`},
-		{"WeaverGatesKeyBuilds", "weaver", gatesCfg("plan", 4), ""},
-		{"WeaverUnknownKeyIsRefusedByTheConstructor", "weaver", Config{"bogus": true}, `"bogus"`},
+		{"GatesKeyBuilds", gatesCfg("plan", 4), ""},
+		{"UnknownKeyIsRefusedByTheConstructor", Config{"bogus": true}, `"bogus"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			env := reworkTestEnv(t)
-			env.Setting = fakeSetting(map[string]any{"arras.implementer": tt.implementer})
-			cfg := Config{implementerSettingKey: "arras.implementer"}
-			for key, value := range tt.extra {
-				cfg[key] = value
-			}
-			producer, err := implementerEntry(RowIdentity{Name: "Webster"}, cfg, env)
+			producer, err := implementerEntry(RowIdentity{Name: "Weave"}, tt.cfg, env)
 			if tt.wantErr != "" {
 				assertErrContains(t, err, tt.wantErr)
 				return
@@ -51,7 +39,7 @@ func TestImplementerEntry_ForwardsTheRestOfTheRowConfig(t *testing.T) {
 				t.Fatalf("implementerEntry() error = %v; want nil", err)
 			}
 			if producer == nil {
-				t.Error("implementerEntry() producer = nil; want the webster producer")
+				t.Error("implementerEntry() producer = nil; want the weaver producer")
 			}
 		})
 	}
@@ -65,7 +53,7 @@ func TestImplementerEntry_GuardsElement(t *testing.T) {
 		if edit != nil {
 			edit(elem)
 		}
-		return Config{implementerSettingKey: "arras.implementer", "gates": []any{
+		return Config{"gates": []any{
 			map[string]any{"name": "plan", "attempts": 4},
 			elem,
 		}}
@@ -94,7 +82,7 @@ func TestImplementerEntry_GuardsElement(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			env := reworkTestEnv(t)
-			env.Setting = fakeSetting(map[string]any{"arras.implementer": "webster", "arras.gate_fixer": tt.fixer})
+			env.Setting = fakeSetting(map[string]any{"arras.gate_fixer": tt.fixer})
 			env.GuardCommand = func(string) (string, error) { return tt.guardCall, nil }
 			calls := recordGateFixer(&env)
 
@@ -110,7 +98,7 @@ func TestImplementerEntry_GuardsElement(t *testing.T) {
 			if err != nil {
 				t.Fatalf("implementerEntry() error = %v; want nil", err)
 			}
-			want := reflect.TypeOf(loomshed.NewWebsterProducer("", env.ConfigDirs, nil, env.WebsterDeps, nil, env.ImplementerSeam))
+			want := reflect.TypeOf(loomshed.NewWeaverProducer("", env.ConfigDirs, nil, weaverengine.RunDeps{}, env.RunState))
 			if tt.wantPass {
 				want = reflect.TypeOf(loomshed.WithGuardPassOnDone(nil, "", nil, nil, nil))
 			}
@@ -169,39 +157,6 @@ func TestRecordGuardsFailure(t *testing.T) {
 			}
 			if got := failed.Load(); got != tt.want {
 				t.Errorf("failed after %+v, %v = %v; want %v", tt.result, tt.err, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestImplementerEntry_RefusesAnUnusableSetting(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name    string
-		cfg     Config
-		setting func(module, key string) (any, error)
-		want    string
-	}{
-		{"AbsentKey", Config{}, fakeSetting(nil), `way forward: set implementer_setting to the module.key setting naming the implementer, such as "arras.implementer"`},
-		{"EmptyKey", Config{implementerSettingKey: ""}, fakeSetting(nil), `config key "implementer_setting" is empty; way forward: set implementer_setting to the module.key setting`},
-		{"NonStringKey", Config{implementerSettingKey: 3}, fakeSetting(nil), `holds 3, want a module.key string; way forward: set implementer_setting to a module.key string such as "arras.implementer"`},
-		{"UnknownImplementer", Config{implementerSettingKey: "arras.implementer"}, fakeSetting(map[string]any{"arras.implementer": "other"}), `holds "other", want one of weaver, webster; way forward: run "lym config arras --set implementer=<implementer>" with one of weaver, webster`},
-		{"EmptyImplementer", Config{implementerSettingKey: "arras.implementer"}, fakeSetting(map[string]any{"arras.implementer": ""}), `holds "", want one of weaver, webster; way forward`},
-		{"NonStringImplementer", Config{implementerSettingKey: "arras.implementer"}, fakeSetting(map[string]any{"arras.implementer": 3}), `holds 3, want one of weaver, webster; way forward`},
-		{"NullImplementer", Config{implementerSettingKey: "arras.implementer"}, fakeSetting(map[string]any{"arras.implementer": nil}), `holds <nil>, want one of weaver, webster; way forward`},
-		{"LookupError", Config{implementerSettingKey: "arras.implementer"}, func(string, string) (any, error) { return nil, errors.New("loom.yaml unreadable") }, `setting "arras.implementer": loom.yaml unreadable`},
-		{"NilLookup", Config{implementerSettingKey: "arras.implementer"}, nil, "way forward: fill Env.Setting in the caller that builds this recipe"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			env := newTestEnv(t)
-			env.Setting = tt.setting
-			producer, err := implementerEntry(RowIdentity{Name: "Webster"}, tt.cfg, env)
-			assertErrContains(t, err, tt.want)
-			if producer != nil {
-				t.Errorf("implementerEntry() producer = %v; want nil", producer)
 			}
 		})
 	}

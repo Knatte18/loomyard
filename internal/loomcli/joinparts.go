@@ -133,7 +133,7 @@ plan directory, overview last. It takes no arguments and no flags, and reports
 the joined cards, one {part, from, to, file} each, under cards.
 
 It runs only from the chair of a running Parts-Plan-Write row. A halted or
-later run, a part writer, a Plan-Burler-Fix fixer and Webster cannot reach it.
+later run, a part writer, a Plan-Burler-Fix fixer and Weaver cannot reach it.
 It overwrites the plan directory, so a rerun within the row discards whatever
 the chair added after the last join; run it again only after fixing a part, and
 add nothing to the plan directory before the join succeeds.

@@ -367,7 +367,7 @@ func TestIntakeFlow(t *testing.T) {
 	recordsFour := []map[string]any{{"slug": "kept", "labels": []string{"bug"}, "issues": []int{4}}}
 	refusalSeed := []map[string]any{
 		{"slug": "taken", "labels": []string{"bug"}},
-		{"slug": "held", "labels": []string{"bug"}, "status": "running · Webster"},
+		{"slug": "held", "labels": []string{"bug"}, "status": "running · Weave"},
 	}
 	strandInbox := []fakeIssue{
 		{number: 1, state: "open", thread: []string{"Mine."}},

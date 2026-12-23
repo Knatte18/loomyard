@@ -20,10 +20,8 @@ Run each of these once from the repository root, before you read anything else:
   Its header names each table and column.
 - `tools/tokencount/tokencount.sh -out {{.report_dir}}/tokencount.md {{.run_slugs}}`
   writes each run's cost per segment and part.
-- `tools/forkaudit/forkaudit.sh --runs {{.run_list}} --out {{.report_dir}}/forkaudit.md --work .scratch/forkaudit`
-  writes what the Webster implementer forks read; a run with no Webster fork matches none.
 
-Keep every file they write beside the report, and remove `.scratch/forkaudit` after.
+Keep every file they write beside the report.
 When a script fails, say so in the report with its error, and work from the figures the others gave.
 
 ## 2. The reading

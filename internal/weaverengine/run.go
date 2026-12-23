@@ -25,7 +25,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // runLockName is the run lock's filename inside the scratch directory.
@@ -79,7 +78,7 @@ type RunResult struct {
 	VerifySpans []shuttleengine.GateSpan
 }
 
-// outcomeRecord is outcome.yaml's one shape, with the keys Webster's outcome file holds so the two read alike.
+// outcomeRecord is outcome.yaml's one shape.
 type outcomeRecord struct {
 	Outcome     string `yaml:"outcome"`
 	StuckReason string `yaml:"stuck_reason"`
@@ -181,6 +180,11 @@ func Run(deps RunDeps) (RunResult, error) {
 	}
 	if st.Batches == nil {
 		st.Batches = map[int]*runplan.BatchState{}
+	}
+	if deps.SecretPaths != nil {
+		if deps.secrets, err = deps.SecretPaths(); err != nil {
+			return stopOn(deps, st, "the read of the secret file patterns", err)
+		}
 	}
 
 	resumed, err := resumeStrands(deps, st)
@@ -415,7 +419,7 @@ func checkDoneCardsUnedited(deps RunDeps, plan *planparser.Plan, st *State) erro
 // Each attempt renders its prompt, starts a gated strand, waits on it, is judged and is ended through endAttempt.
 // A failed attempt climbs to the next rung, and a failure on the last rung stops the row.
 // A lost attempt is retried once on its rung, counted from the batch's latest re-entry attempt, and the next loss climbs.
-// A NEEDS_PARENT report stops the row at once.
+// A NEEDS_PARENT report stops the row at once, and so does a batch whose commits add a secret file.
 // An attempt that does not record done has its strand stopped after its outcome is recorded.
 // A failed stop of that strand stops the row with the kind the attempt's outcome names.
 // reentry marks the call's first attempt as a re-entry's.
@@ -427,10 +431,10 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 	if record == nil {
 		return batchEnd{}, fmt.Errorf("weaver: batch %s has no record", label)
 	}
-	if err := websterengine.CheckRenameTooling(plan, batch.Cards, deps.Rename, geom.WorktreeRoot); err != nil {
+	if err := CheckRenameTooling(plan, batch.Cards, deps.Rename, geom.WorktreeRoot); err != nil {
 		return batchEnd{}, fmt.Errorf("%w, then %s", err, stepOrDefault(deps.ReentryStep))
 	}
-	if notice := websterengine.RenameCheckNotice(plan, batch.Cards, deps.Rename); notice != "" {
+	if notice := RenameCheckNotice(plan, batch.Cards, deps.Rename); notice != "" {
 		logger.Warn("weaver: "+notice, "batch", label)
 	}
 	gate, err := geom.GateConfig()
@@ -463,7 +467,7 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 		if prior != nil {
 			attemptNumber = prior.Number + 1
 			switch prior.Outcome {
-			case outcomeFailed, outcomeLost, outcomeFault:
+			case outcomeFailed, outcomeLost, outcomeFault, outcomeSecretFile:
 				failureDigest = fmt.Sprintf("Attempt %d, on rung %d, ended %s: %s", prior.Number, prior.Rung+1, prior.Outcome, prior.Cause)
 				uncommitted = strings.Join(prior.Uncommitted, "\n")
 			case outcomeNeedsParent:
@@ -559,17 +563,22 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 			if kind == "" {
 				kind = stopKindBatch
 			}
-			cause := stopErr.Error()
-			if out.Outcome == outcomeNeedsParent {
-				cause = out.Cause + "; " + cause
-			}
-			return stop(kind, next, cause)
+			return stop(kind, next, failedStopCause(out, stopErr))
 		}
 		if kind != "" {
 			return stop(kind, attempt.Rung, out.Cause)
 		}
 		rung = next
 	}
+}
+
+// failedStopCause returns the stop cause of an attempt that ended as out and whose strand then failed to stop.
+// An outcome only the parent can act on keeps its own cause ahead of the failed stop's.
+func failedStopCause(out recordOutcome, stopErr error) string {
+	if out.Outcome == outcomeNeedsParent || out.Outcome == outcomeSecretFile {
+		return out.Cause + "; " + stopErr.Error()
+	}
+	return stopErr.Error()
 }
 
 // settleInputs is everything settleAttempt ends one attempt from.
@@ -601,6 +610,7 @@ func settleAttempt(in settleInputs) (out recordOutcome, stopErr, err error) {
 		Attempt:       in.Attempt,
 		Verdict:       in.Verdict,
 		ParentBranch:  deps.ParentBranch,
+		Secrets:       deps.secrets,
 		CommitRecords: deps.CommitRecords,
 		ReentryStep:   deps.ReentryStep,
 		Clock:         deps.clock(),
@@ -620,7 +630,7 @@ func settleAttempt(in settleInputs) (out recordOutcome, stopErr, err error) {
 }
 
 // nextAttemptRung judges what follows an attempt that ended with outcome without recording its batch done.
-// A needs-parent attempt stops the row.
+// A needs-parent attempt stops the row, and so does one that left a secret file in the batch's commits.
 // A lost attempt retries on its own rung until the rung's lost allowance is spent, and any other ending climbs.
 // A fault attempt retries on its own rung with no allowance, since the fault says nothing of the model.
 // A climb past the last rung stops the row.
@@ -629,6 +639,8 @@ func nextAttemptRung(deps RunDeps, st *State, number int, attempt *AttemptState,
 	switch outcome {
 	case outcomeNeedsParent:
 		return attempt.Rung, stopKindNeedsParent
+	case outcomeSecretFile:
+		return attempt.Rung, stopKindBatch
 	case outcomeFault:
 		return attempt.Rung, ""
 	case outcomeLost:

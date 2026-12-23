@@ -828,7 +828,7 @@
 //
 // A red `lym gate test --gate <key>` agent call hands its failure to a cold fixer when the key's `fixer` is set.
 // The call answers with the re-run's result.
-// Config load allows `fixer` on the `card` key alone, so only the Webster card gate hands off;
+// Config load allows `fixer` on the `card` key alone, so only the card gate hands off;
 // only a capped call reaches a runner;
 // an operator's call, a `--wait` call and a call inside an enclosing slot never do.
 // A call outside a hub, with no slug, or for a key or role that does not hand off ends as it does without a fixer.
@@ -852,7 +852,7 @@
 // A passed lease or a terminating signal during the phase stops the fixer and the run ends abandoned.
 // A caller's repeated call joins a run in the phase `fixing` with no `tree_changed`, whatever the fixer changes.
 // Bound: one fixer per red call, which Go bounds;
-// the number of red calls per card rests on the Webster fork prompt's self-fix cap.
+// the number of red calls per card is left to the implementer.
 // Bound: a fixer's own gate call never hands off, and its strand name keys it apart from the call waiting on it.
 //
 // # Report
@@ -907,8 +907,7 @@
 // # Card verify
 //
 // `lym gate card-verify [--restart] <card id>` runs a card's `**Verify:**` line through `internal/cardverify`'s `Runner`.
-// It sits under `lym gate` because the fork-mode hook refuses every `lym webster` command from a fork.
-// It carries the role audience annotation because the implementer fork's prompt names it.
+// It carries the role audience annotation because the implementer's prompt names it.
 // An id is a card's number or its `N-slug`, read from the plan at the anchor's plan directory;
 // an unknown id and a worktree with no plan are refused.
 // A card with no `**Verify:**` line passes with a message saying so.

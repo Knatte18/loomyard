@@ -42,7 +42,7 @@ func loomRowNumber(t *testing.T, row string) int {
 func peersFakeTasks() []boardengine.Task {
 	status := func(s string) *string { return &s }
 	return []boardengine.Task{
-		{Slug: "running-peer", Title: "Running peer", Status: status("running · Webster-Write")},
+		{Slug: "running-peer", Title: "Running peer", Status: status("running · Unknown-Row")},
 		{Slug: "awaiting-peer", Title: "Awaiting peer", Status: status("awaiting · PR-Review")},
 		{Slug: "blocked-peer", Title: "Blocked peer", Status: status("blocked · Plan-Write")},
 		{Slug: "darn-peer", Title: "Darn peer", Status: status("blocked · Darn-Write")},
@@ -144,7 +144,7 @@ func TestPeersVerb(t *testing.T) {
 			t.Errorf("own_row = %v; want %v", got, want)
 		}
 		first := raw["peers"].([]any)[0].(map[string]any)
-		if first["title"] != "Running peer" || first["status"] != "running · Webster-Write" || first["parent_branch"] != "main" || first["decision_record"] != true || first["plan"] != false {
+		if first["title"] != "Running peer" || first["status"] != "running · Unknown-Row" || first["parent_branch"] != "main" || first["decision_record"] != true || first["plan"] != false {
 			t.Errorf("first peer = %v; want its title, status, parent branch and record flags", first)
 		}
 		if want := []any{"a.go"}; !reflect.DeepEqual(first["changed_paths"], want) {

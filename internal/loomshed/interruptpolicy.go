@@ -15,15 +15,14 @@ import (
 // The constants are each row's durable on-disk identity; renaming one would silently desynchronize this table.
 //
 // Every row maps to shedverbs.InterruptPolicyReinvoke except Weave, which maps to shedverbs.InterruptPolicyHandback.
-// On every spawning row but Weave, re-invoking an interrupted row does not double-spawn.
+// Re-invoking an interrupted spawning row does not double-spawn.
 // Each spawning adapter probes for a live agent with the step's own output files first.
 // So a re-invocation reattaches to the live agent rather than spawning a second one.
+// A re-invoked Weave step does the same with a batch attempt, which it finds by the attempt's report path.
+// It counts a lost attempt before it starts the next.
 //
-// Weave is the exception: its entry-time reclaim stops a leftover Master rather than attaching to it;
-// so re-invoking an interrupted Weave step kills the in-flight Master and restarts the batch run from state.json.
-// Correctness survives that restart, since recovery from state.json is the reason the reclaim exists.
-// The cost is a different matter: Weave is the most expensive row in the list.
-// Accepting that cost is the operator's call, not the supervisor's.
+// Weave is nevertheless handed back.
+// It is the most expensive row in the list, and running it again is the operator's call, not the supervisor's.
 var InterruptPolicies = map[string]string{
 	NamePreflight:         shedverbs.InterruptPolicyReinvoke,
 	NameDiscussionWrite:   shedverbs.InterruptPolicyReinvoke,

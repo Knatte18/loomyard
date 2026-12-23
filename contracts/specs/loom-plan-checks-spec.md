@@ -8,7 +8,7 @@
   `ValidateFormat` runs every planparser check but `plan-unapproved`, and `Validate` runs them all.
   Both plan gates, `Plan-Write`'s and `Plan-Burler-Fix`'s, run the format set.
   They skip `plan-unapproved` because review writes `approved: true` after them.
-  The standalone consumers `internal/websterengine`, `internal/webstercli` and `internal/batcher` run `Validate`.
+  `lym loom validate-plan --require-approved` runs `Validate`.
   The order of the findings is the order `internal/planparser/validate.go`'s file comment lists.
 - **`internal/planglyph`**'s resolve pass adds the findings that read the tree on top of both entry points;
   its package doc lists every one.
@@ -21,7 +21,7 @@
   the default, `--lens-review`, `--overlay`, `--rework` and `--part`;
   the plan gates, PR-Rework and a part writer's Accept.
   `--part` runs them without the decision record, which leaves the record's checks to the joined plan's gate.
-- **Dispatch** (`ValidateDispatch`, at Webster's begin-batch) runs the format set without a type load.
+- **Dispatch** (`ValidateDispatch`, when Weaver begins a batch) runs the format set without a type load.
   It drops findings against completed cards.
   An entry says when a check skips it.
 - A done card is frozen, so the context checks skip it.
@@ -187,7 +187,7 @@ Under `language: none` the glyph checks are skipped:
   Way forward: move the delete after the editing card.
   A plan gate reads the tree as it stands, so it cannot see these references:
   one an earlier card writes during the run, and one inside an Edit target that is still a handle.
-  Dispatch reports each first, at the first `begin-batch` after it lands.
+  Dispatch reports each first, when the first batch after it lands begins.
 - `delete-target-gone` *(planglyph)* — informational, at dispatch only once a batch has begun:
   a pending card's `Delete` target is already gone, in place of its `path-missing` or `glyph-not-found`.
 - `uses-later-target` — a card's `Uses:` entry that a later card targets, matched as exact trimmed strings;
@@ -311,11 +311,11 @@ The overview is read at the task branch's merge base with its parent, or at `HEA
 ## Run state and parts
 
 - `done-card-edited` *(loomshed)* — an edited done card:
-  a card that webster's run record holds done no longer hashes to what its batch recorded at begin.
+  a card that Weaver's run record holds done no longer hashes to what its batch recorded at begin.
   Way forward: restore the card file.
   A fix to its work is a follow-up card after the last begun batch, with its Card Index line.
 - `overview-frame-edited` *(loomshed)* — an edited overview frame:
-  the implementer's run record holds a begun batch and a recorded overview frame,
+  Weaver's run record holds a begun batch and a recorded overview frame,
   and `00-overview.md` outside its Card Index no longer hashes to that frame.
   A record without the frame takes it from the stored baseline copy of its recorded overview, as the rebaseline does.
   With no frame either way, any change to a recorded overview is the finding, since the rebaseline refuses it.

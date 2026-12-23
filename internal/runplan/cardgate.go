@@ -1,4 +1,4 @@
-// cardgate.go derives each card's gate steps and the batch's gate, which a batch prompt renders.
+// cardgate.go derives each card's gate steps, which a batch prompt renders.
 // The batch's attempt runs these steps, never Go itself.
 // An attempt that skips them is caught by the plan-level verify.
 
@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/batcher"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/planparser"
 )
@@ -47,35 +46,4 @@ func RenderCardGates(cards []planparser.Card, planDirDisplay string, gate gatesl
 		}
 	}
 	return strings.Join(lines, "\n"), nil
-}
-
-// RenderBatchGate renders the batch's gate as one line: the hub's `batch` gate call over every card of the batch.
-// When last is set the call also runs the module's main packages,
-// so the plan's last batch meets a break there before the plan-level verify does.
-// It refuses, with the config's way forward, a hub whose `batch` list the config does not hold.
-func RenderBatchGate(cards []planparser.Card, gate gateslot.Config, last bool) (string, error) {
-	ids := make([]string, 0, len(cards))
-	for _, c := range cards {
-		ids = append(ids, c.ID())
-	}
-	render := gate.AgentGateCall
-	if last {
-		render = gate.AgentGateCallWithMainPackages
-	}
-	call, err := render(gateslot.BatchGateKey, ids...)
-	if err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("- `%s`", call), nil
-}
-
-// IsLastBatch reports whether batch is the last of the execution-ordered batches.
-// batches is the run's recorded partition mapped onto the current plan, so only the run's last batch reads as last.
-func IsLastBatch(batches []batcher.Batch, batch batcher.Batch) bool {
-	if len(batches) == 0 {
-		return false
-	}
-	lastNumber, _ := BatchIdentity(batches[len(batches)-1])
-	number, _ := BatchIdentity(batch)
-	return number == lastNumber
 }

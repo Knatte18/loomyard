@@ -33,7 +33,7 @@ A crash window outside this list, or one no `lym` verb can repair, escalates by 
 
 Prefer not to merge the parent into a task worktree while its in-flight producer is still running;
 when a parent fix is needed mid-run, `lym fabric merge-in` is survivable and will warn.
-Only a clean merge survives: a conflicted merge-in, once resolved, is refused by record-batch until HEAD returns to the batch report's `head_sha`.
+A merge-in made after the running attempt reported survives only when it is a clean merge: one whose conflicts were resolved by hand fails that attempt.
 
 Traces can be swept before a later read, so each repair record copies the trace lines it acted on.
 

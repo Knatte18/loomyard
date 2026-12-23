@@ -26,7 +26,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // cardVerbFixture is a plan of cards under a temp anchor whose scratch directories do not exist yet.
@@ -344,17 +343,17 @@ func TestRenumberVerbs_KeepFrozenPlanText(t *testing.T) {
 			if err != nil {
 				t.Fatalf("OverviewFrameHash: %v", err)
 			}
-			st := &websterengine.State{State: runplan.State{
+			st := &weaverengine.State{State: runplan.State{
 				PlanOverviewFrameHash: frame,
 				Batches: map[int]*runplan.BatchState{1: {
 					Slug:       "alpha",
 					Cards:      []string{"01-alpha"},
 					CardHashes: map[string]string{"01-alpha": hex.EncodeToString(alphaSum[:])},
 					Terminal:   true,
-					Status:     websterengine.DigestStatusDone,
+					Status:     runplan.DigestStatusDone,
 				}},
 			}}
-			if err := websterengine.SaveState(websterengine.Dir(anchor), websterengine.ScratchDir(anchor), st); err != nil {
+			if err := weaverengine.SaveState(weaverengine.Dir(anchor), weaverengine.ScratchDir(anchor), st); err != nil {
 				t.Fatalf("SaveState: %v", err)
 			}
 			var baseline bytes.Buffer
@@ -405,7 +404,7 @@ func TestRenumberVerbs_Refusals(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	doneBatch := map[int]*runplan.BatchState{1: {Cards: []string{"01-alpha", "02-beta"}, Terminal: true, Status: websterengine.DigestStatusDone}}
+	doneBatch := map[int]*runplan.BatchState{1: {Cards: []string{"01-alpha", "02-beta"}, Terminal: true, Status: runplan.DigestStatusDone}}
 	openBatch := map[int]*runplan.BatchState{1: {Cards: []string{"01-alpha"}}}
 	withState := func(batches map[int]*runplan.BatchState) func(*testing.T, renumberDeps) renumberDeps {
 		return func(_ *testing.T, d renumberDeps) renumberDeps {
@@ -445,12 +444,12 @@ func TestRenumberVerbs_Refusals(t *testing.T) {
 			d.loadState = func() (*runplan.State, error) { return nil, errors.New("state.json is malformed") }
 			return d
 		}, run: runInsert("2"), want: []string{"state.json is malformed", "way forward: transient, re-run the refused verb; nothing is mutated"}, untouched: true},
-		{name: "insert: active implementer unreadable", prepare: func(_ *testing.T, d renumberDeps) renumberDeps {
+		{name: "insert: run state refused", prepare: func(_ *testing.T, d renumberDeps) renumberDeps {
 			d.loadState = func() (*runplan.State, error) {
-				return nil, seamRefusal{cause: errors.New("both state files hold begun batches; way forward: end the run you do not mean to keep")}
+				return nil, fmt.Errorf("%w: state.json does not decode; way forward: run lym weaver reset", weaverengine.ErrStateRefused)
 			}
 			return d
-		}, run: runInsert("2"), want: []string{"both state files hold begun batches; way forward: end the run you do not mean to keep", "way forward: take the way forward the message names, then re-run the verb"}, absent: []string{"transient", "raw I/O"}, untouched: true},
+		}, run: runInsert("2"), want: []string{"state.json does not decode; way forward: run lym weaver reset", "way forward: take the way forward the message names, then re-run the verb"}, absent: []string{"transient", "raw I/O"}, untouched: true},
 		{name: "remove: lease unavailable", prepare: func(_ *testing.T, d renumberDeps) renumberDeps {
 			d.acquireLease = func() (func() error, error) { return nil, errors.New("lock held") }
 			return d
@@ -530,17 +529,16 @@ func TestRenumberVerbs_Refusals(t *testing.T) {
 	}
 }
 
-// TestRenumberDepsFor asserts the card verbs read their begun bound from the implementer the seam names.
-// It also asserts they take that implementer's state-mutation lease, and refuse when the seam does.
+// TestRenumberDepsFor asserts the card verbs read their begun bound from Weaver's run state.
+// It also asserts they take Weaver's state-mutation lease, and refuse when the state file cannot be read.
 func TestRenumberDepsFor(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	begun := runplan.State{Batches: map[int]*runplan.BatchState{1: {Cards: []string{"01-alpha", "02-beta"}}}}
-	implementers := []weaverengine.Implementer{weaverengine.ImplementerWeaver, weaverengine.ImplementerWebster}
-	scratchEntries := func(t *testing.T, implementer weaverengine.Implementer, anchor string) []string {
+	scratchEntries := func(t *testing.T, anchor string) []string {
 		t.Helper()
-		_, scratchDir := weaverengine.RunDirs(implementer, anchor)
+		scratchDir := weaverengine.ScratchDir(anchor)
 		items, err := os.ReadDir(scratchDir)
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
@@ -556,20 +554,15 @@ func TestRenumberDepsFor(t *testing.T) {
 	}
 
 	tests := []struct {
-		name                      string
-		weaverBegun, websterBegun bool
-		// setting is the arras.implementer value the seam reads, empty for a seam with no setting.
-		setting   string
+		name        string
+		weaverBegun bool
+		// corrupt plants a state file that does not decode: both loadState and acquireLease then refuse.
+		corrupt   bool
 		wantBound int
-		// wantLease is the implementer whose scratch directory the lease lands in.
-		wantLease weaverengine.Implementer
-		// wantSeamRefusal means both loadState and acquireLease refuse wrapping errRenumberSeam.
-		wantSeamRefusal bool
 	}{
-		{name: "WeaverBegun_BoundsAndLeasesOnWeaver", weaverBegun: true, wantBound: 2, wantLease: weaverengine.ImplementerWeaver},
-		{name: "WebsterBegun_BoundsAndLeasesOnWebster", websterBegun: true, wantBound: 2, wantLease: weaverengine.ImplementerWebster},
-		{name: "NothingBegun_LeasesOnTheSetting", setting: string(weaverengine.ImplementerWeaver), wantLease: weaverengine.ImplementerWeaver},
-		{name: "BothBegun_RefusesOnTheSeam", weaverBegun: true, websterBegun: true, wantSeamRefusal: true},
+		{name: "WeaverBegun_BoundsAndLeasesOnWeaver", weaverBegun: true, wantBound: 2},
+		{name: "NothingBegun_LeasesOnWeaver"},
+		{name: "CorruptState_Refuses", corrupt: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -580,23 +573,17 @@ func TestRenumberDepsFor(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if tt.websterBegun {
-				if err := websterengine.SaveState(websterengine.Dir(anchor), websterengine.ScratchDir(anchor), &websterengine.State{State: begun}); err != nil {
-					t.Fatal(err)
-				}
+			if tt.corrupt {
+				plankit.WriteTree(t, weaverengine.Dir(anchor), map[string]string{filepath.Base(weaverengine.StateRel()): "{not json"})
 			}
-			active := weaverengine.ActiveDeps{AnchorRoot: anchor}
-			if tt.setting != "" {
-				active.Setting = func() (string, error) { return tt.setting, nil }
-			}
-			d := renumberDepsFor(anchor, active)
+			d := renumberDepsFor(anchor, weaverengine.StateDeps{AnchorRoot: anchor})
 
-			if tt.wantSeamRefusal {
-				if _, err := d.loadState(); !errors.Is(err, errRenumberSeam) {
-					t.Errorf("loadState() error = %v; want it to wrap errRenumberSeam", err)
+			if tt.corrupt {
+				if _, err := d.loadState(); !errors.Is(err, weaverengine.ErrStateRefused) {
+					t.Errorf("loadState() error = %v; want it to wrap weaverengine.ErrStateRefused", err)
 				}
-				if _, err := d.acquireLease(); !errors.Is(err, errRenumberSeam) {
-					t.Errorf("acquireLease() error = %v; want it to wrap errRenumberSeam", err)
+				if _, err := d.acquireLease(); !errors.Is(err, weaverengine.ErrStateRefused) {
+					t.Errorf("acquireLease() error = %v; want it to wrap weaverengine.ErrStateRefused", err)
 				}
 				return
 			}
@@ -608,19 +595,13 @@ func TestRenumberDepsFor(t *testing.T) {
 			if got := runplan.LastBegunCard(st); got != tt.wantBound {
 				t.Errorf("last begun card = %d; want %d", got, tt.wantBound)
 			}
-			before := map[weaverengine.Implementer][]string{}
-			for _, implementer := range implementers {
-				before[implementer] = scratchEntries(t, implementer, anchor)
-			}
+			before := scratchEntries(t, anchor)
 			release, err := d.acquireLease()
 			if err != nil {
 				t.Fatalf("acquireLease() error = %v", err)
 			}
-			for _, implementer := range implementers {
-				changed := !slices.Equal(before[implementer], scratchEntries(t, implementer, anchor))
-				if changed != (implementer == tt.wantLease) {
-					t.Errorf("the lease changed %s's scratch directory = %v; want %v", implementer, changed, implementer == tt.wantLease)
-				}
+			if after := scratchEntries(t, anchor); slices.Equal(before, after) {
+				t.Errorf("Weaver's scratch directory holds %v after the lease; want the lease file added", after)
 			}
 			if err := release(); err != nil {
 				t.Errorf("release() error = %v", err)

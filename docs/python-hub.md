@@ -11,7 +11,7 @@ A project that must be built or installed to be imported, such as one with C ext
 ## The preset
 
 `lym config preset python`, run from the hub's prime, writes this guide's setup into the hub's config:
-`gate.scoper`, the build step, the `tier0` tier, `gate.gates.webster` at scope `diff`, `gate.inert_paths`,
+`gate.scoper`, the build step, the `tier0` tier, `gate.gates.weave` at scope `diff`, `gate.inert_paths`,
 `gate.refuse_raw`, `lenses.lens_set`, `language.skills`, `language.rename_tools`, `language.rename_checks`
 and `shuttle.deny_python` false.
 The other gate keys keep the template's tiers and scopes.
@@ -148,8 +148,7 @@ The recommended keys keep the whole suite to the landing gates:
 gates:
   card: {tiers: [0], scope: card}
   batch: {tiers: [0], scope: card}
-  webster: {tiers: [0], scope: diff}
-  webster-fix: {tiers: [0], scope: diff}
+  weave: {tiers: [0], scope: diff}
   darn-write: {tiers: [0], scope: own}
   code-burler-fix: {tiers: [0], scope: own}
   pr-review: {tiers: [0], scope: diff}
@@ -184,7 +183,7 @@ rename_checks:
 
 `uv run --no-project --with rope` runs Python with rope in a cached environment of uv's own,
 so rope needs no install and neither `pyproject.toml` nor `uv.lock` changes.
-Before a Webster or Weaver batch holding a symbol Rename pair begins, each check runs from the worktree root.
+Before a Weaver batch holding a symbol Rename pair begins, each check runs from the worktree root.
 A check that exits non-zero refuses the batch, naming the command and its output.
 The run then stops before an agent is told to run a tool this machine cannot run.
 An empty `language.rename_checks` list runs no check, and the batch goes ahead with a warning that the tool was not checked.

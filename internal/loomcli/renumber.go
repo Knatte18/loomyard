@@ -28,35 +28,19 @@ type renumberDeps struct {
 	journalPath string
 	// ops performs every file operation of the renumber, so tests can substitute a fake.
 	ops planparser.RenumberIO
-	// loadState reads the active implementer's run-plan state, nil when no run has started.
+	// loadState reads Weaver's run-plan state, nil when no run has started.
 	loadState func() (*runplan.State, error)
-	// acquireLease takes the active implementer's state-mutation lease and returns its release.
+	// acquireLease takes Weaver's state-mutation lease and returns its release.
 	acquireLease func() (release func() error, err error)
 }
 
 // errRenumberRawIO marks a failed run-record read or lease acquisition, which joins the raw I/O refusal.
 var errRenumberRawIO = errors.New("raw I/O failed")
 
-// errRenumberSeam marks a refusal of the active-implementer seam, whose own text carries the way forward.
-var errRenumberSeam = errors.New("the run's active implementer cannot be read")
-
-// seamRefusal is a refusal of the active-implementer seam that matches errRenumberSeam.
-// It words itself as the seam's refusal alone, so the message does not repeat the sentinel's text.
-type seamRefusal struct{ cause error }
-
-// Error returns the seam's refusal text.
-func (e seamRefusal) Error() string { return e.cause.Error() }
-
-// Unwrap returns the seam's refusal.
-func (e seamRefusal) Unwrap() error { return e.cause }
-
-// Is reports whether target is errRenumberSeam.
-func (e seamRefusal) Is(target error) bool { return target == errRenumberSeam }
-
 // rawIORefusal words err, a failed run-record read or lease acquisition, as a raw I/O refusal naming what failed.
-// A refusal of the seam stays as it is, since it is not raw I/O.
+// A refused run state stays as it is, since it is not raw I/O and its own text carries the way forward.
 func rawIORefusal(what string, err error) error {
-	if errors.Is(err, errRenumberSeam) {
+	if errors.Is(err, weaverengine.ErrStateRefused) {
 		return err
 	}
 	return fmt.Errorf("%w: %s: %w", errRenumberRawIO, what, err)
@@ -72,34 +56,26 @@ func (e begunBoundError) Error() string {
 	return fmt.Sprintf("position %d is at or before card %d, the last card the implementer has begun", e.position, e.bound)
 }
 
-// newRenumberDeps builds the real side effects of the card verbs over the anchor and seam the loom CLI resolved.
+// newRenumberDeps builds the real side effects of the card verbs over the anchor and state reads the loom CLI resolved.
 func (c *loomCLI) newRenumberDeps() renumberDeps {
-	return renumberDepsFor(c.env.AnchorPath, c.env.ImplementerSeam)
+	return renumberDepsFor(c.env.AnchorPath, c.env.RunState)
 }
 
-// renumberDepsFor builds the card verbs' side effects over anchor and the active-implementer seam active.
-// The run-plan state and the state-mutation lease are the active implementer's.
-// A renumber and a batch begin of that implementer therefore serialize on one lease.
-// The implementer is resolved before the lease is taken, and a refusal of the seam is a seamRefusal.
-func renumberDepsFor(anchor string, active weaverengine.ActiveDeps) renumberDeps {
+// renumberDepsFor builds the card verbs' side effects over anchor and the run state that state reads.
+// The run-plan state and the state-mutation lease are Weaver's.
+// A renumber and a batch begin therefore serialize on one lease.
+// The state is read before the lease is taken, so a state file that cannot be read refuses every card verb.
+func renumberDepsFor(anchor string, state weaverengine.StateDeps) renumberDeps {
 	return renumberDeps{
 		planDir:     planparser.PlanDir(anchor),
 		journalPath: planparser.RenumberJournalPath(anchor),
 		ops:         planparser.OSRenumberIO(),
-		loadState: func() (*runplan.State, error) {
-			_, st, err := weaverengine.Active(active)
-			if err != nil {
-				return nil, seamRefusal{cause: err}
-			}
-			return st, nil
-		},
+		loadState:   func() (*runplan.State, error) { return weaverengine.RunState(state) },
 		acquireLease: func() (func() error, error) {
-			implementer, _, err := weaverengine.Active(active)
-			if err != nil {
-				return nil, seamRefusal{cause: err}
+			if _, err := weaverengine.RunState(state); err != nil {
+				return nil, err
 			}
-			_, scratchDir := weaverengine.RunDirs(implementer, anchor)
-			lease, err := runplan.AcquireStateMutation(scratchDir)
+			lease, err := runplan.AcquireStateMutation(weaverengine.ScratchDir(anchor))
 			if err != nil {
 				return nil, err
 			}
@@ -129,7 +105,7 @@ func removeCardVerb(out io.Writer, d renumberDeps, position string) int {
 func runCardVerb(out io.Writer, d renumberDeps, verb, position string, renumber func(number int, frozen []string) (*planparser.RenumberResult, error)) int {
 	release, err := d.acquireLease()
 	if err != nil {
-		return output.Err(out, renumberRefusal(verb, rawIORefusal("take the active implementer's state-mutation lease", err)))
+		return output.Err(out, renumberRefusal(verb, rawIORefusal("take Weaver's state-mutation lease", err)))
 	}
 	result, err := func() (*planparser.RenumberResult, error) {
 		number, err := strconv.Atoi(position)
@@ -138,7 +114,7 @@ func runCardVerb(out io.Writer, d renumberDeps, verb, position string, renumber 
 		}
 		st, err := d.loadState()
 		if err != nil {
-			return nil, rawIORefusal("read the active implementer's run record", err)
+			return nil, rawIORefusal("read Weaver's run record", err)
 		}
 		if bound := runplan.LastBegunCard(st); number <= bound {
 			return nil, begunBoundError{position: number, bound: bound}
@@ -160,7 +136,7 @@ func restoreRenumberVerb(out io.Writer, d renumberDeps) int {
 	const verb = "restore-renumber"
 	release, err := d.acquireLease()
 	if err != nil {
-		return output.Err(out, renumberRefusal(verb, rawIORefusal("take the active implementer's state-mutation lease", err)))
+		return output.Err(out, renumberRefusal(verb, rawIORefusal("take Weaver's state-mutation lease", err)))
 	}
 	result, err := planparser.RestoreRenumber(d.ops, d.planDir, d.journalPath)
 	_ = release()
@@ -199,7 +175,7 @@ var renumberWaysForward = []struct {
 	{planparser.ErrRenumberJournalInvalid, "delete the named journal file, then run lym loom validate-plan, whose findings name any card left inconsistent"},
 	{planparser.ErrRenumberRestoreFailed, "transient, re-run lym loom restore-renumber, the journal is kept"},
 	{planparser.ErrRenumberIOFailed, "transient, re-run the refused verb; nothing is mutated"},
-	{errRenumberSeam, "take the way forward the message names, then re-run the verb"},
+	{weaverengine.ErrStateRefused, "take the way forward the message names, then re-run the verb"},
 	{errRenumberRawIO, "transient, re-run the refused verb; nothing is mutated"},
 }
 
@@ -303,7 +279,7 @@ frozen_mentions, so a line an earlier call left stale can be missing:
 leave those lines as they are.
 
 N runs from first_card to one past the last card, and must come after the last
-card the active implementer has begun. The call is journaled, and an interrupted one is
+card Weaver has begun. The call is journaled, and an interrupted one is
 undone by lym loom restore-renumber. It never commits and never approves.
 
 Example:
@@ -353,8 +329,8 @@ The lines this call would otherwise have rewritten or reported appear under
 frozen_mentions, so a line an earlier call left stale can be missing:
 leave those lines as they are.
 
-N runs from first_card to the last card, must come after the last card the
-active implementer has begun, and cannot be the plan's only card. The call is journaled, and an
+N runs from first_card to the last card, must come after the last card Weaver
+has begun, and cannot be the plan's only card. The call is journaled, and an
 interrupted one is undone by lym loom restore-renumber. It never commits and
 never approves.
 

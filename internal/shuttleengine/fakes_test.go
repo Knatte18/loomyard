@@ -564,15 +564,7 @@ func (e *fakeEngine) KeepWarmCaps(role string) (time.Duration, time.Duration, er
 
 // AuditForks records the (sessionID, workdir) it was called with and returns the canned result and error.
 // A test scripts the audit that a fork-mode done classification attaches to Result.ForkAudit.
-// It forwards to AuditForksIncremental with a nil seenTranscripts map.
 func (e *fakeEngine) AuditForks(sessionID, workdir string) (ForkAudit, error) {
-	return e.AuditForksIncremental(sessionID, workdir, nil)
-}
-
-// AuditForksIncremental records the (sessionID, workdir, seenTranscripts) it was called with.
-// It returns AuditForksResult and AuditForksErr, minus the reports whose TranscriptPath is a key of seenTranscripts.
-// A nil seenTranscripts drops nothing, so a test can assert the seen-set was applied.
-func (e *fakeEngine) AuditForksIncremental(sessionID, workdir string, seenTranscripts map[string]bool) (ForkAudit, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.AuditForksCalls = append(e.AuditForksCalls, struct {
@@ -582,20 +574,7 @@ func (e *fakeEngine) AuditForksIncremental(sessionID, workdir string, seenTransc
 	if e.AuditForksErr != nil {
 		return ForkAudit{}, e.AuditForksErr
 	}
-
-	result := e.AuditForksResult
-	if seenTranscripts == nil {
-		return result, nil
-	}
-	filtered := make([]ForkReport, 0, len(result.Forks))
-	for _, report := range result.Forks {
-		if seenTranscripts[report.TranscriptPath] {
-			continue
-		}
-		filtered = append(filtered, report)
-	}
-	result.Forks = filtered
-	return result, nil
+	return e.AuditForksResult, nil
 }
 
 // fakeEngine is checked at compile time against Engine.

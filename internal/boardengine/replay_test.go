@@ -1326,7 +1326,7 @@ func TestFabricReplay(t *testing.T) {
 		created := time.Date(2026, 10, 12, 9, 30, 0, 0, time.UTC)
 		held := replayEntry("a", withStatus("done"))
 		held.Created = created
-		data := boardJSON(t, []Task{held, replayEntry("b"), replayEntry("c", withStatus("halted · Webster"))})
+		data := boardJSON(t, []Task{held, replayEntry("b"), replayEntry("c", withStatus("halted · Weave"))})
 
 		got, err := FabricReplay{}.Runs(data)
 		if err != nil {

@@ -37,7 +37,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/statuspane"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 const (
@@ -88,10 +87,10 @@ type overviewRun struct {
 	Recipe string
 	// ChildRecipe is the recipe the child's seed names; empty when unknown.
 	ChildRecipe string
-	// ChildImplementer is the name of the child's active implementer while the child stands at the implementer row;
+	// ChildImplementer is the name of the child's implementer while the child stands at the implementer row;
 	// empty at every other row.
 	ChildImplementer string
-	// ChildWeave is the active implementer's batches and agents while the child stands at the implementer row;
+	// ChildWeave is the implementer's batches and agents while the child stands at the implementer row;
 	// empty at every other row, and its batches empty before the implementer records them.
 	ChildWeave childWeave
 }
@@ -114,7 +113,6 @@ type RunCells struct {
 	Owes string
 	// Batches is drawn under the run while its child stands at the implementer row with batches recorded.
 	// Its first line says how many batches are done and left, with the tokens they used.
-	// Webster's master session follows.
 	// Then each batch takes a line with its number, state, card count, tokens and cards, followed by its agents.
 	// It is empty otherwise.
 	Batches []string
@@ -160,8 +158,7 @@ func overviewRunCells(run overviewRun, now time.Time) RunCells {
 
 // overviewBatchLines draws the batches of the implementer row at now, childState being the shed state of the child's row.
 // The first line says how many are done and left.
-// It adds the tokens the batches and the master session used when any is known.
-// Webster's master session follows on a line of its own.
+// It adds the tokens the batches used when any is known.
 // Then each batch takes a line with its number, state, card count, tokens and cards.
 // Each of its agents takes a line under it, and the batch's tokens are its agents' sum.
 // A batch is left until it is done, so a failed batch awaiting its retry counts as left.
@@ -169,10 +166,6 @@ func overviewBatchLines(weave childWeave, childState shedengine.State, now time.
 	done := 0
 	var total weaveTokens
 	var agentRows [][]string
-	if weave.Master != nil {
-		total = total.plus(weave.Master.Tokens)
-		agentRows = append(agentRows, overviewAgentCells(*weave.Master, childState, now))
-	}
 	batchRows := make([][]string, len(weave.Batches))
 	for i, batch := range weave.Batches {
 		if batch.Terminal && batch.Status == runplan.DigestStatusDone {
@@ -197,10 +190,6 @@ func overviewBatchLines(weave childWeave, childState shedengine.State, now time.
 	lines := []string{count}
 	batchWidths, agentWidths := columnWidths(batchRows), columnWidths(agentRows)
 	next := 0
-	if weave.Master != nil {
-		lines = append(lines, alignedLine(agentRows[0], agentWidths))
-		next = 1
-	}
 	for i, batch := range weave.Batches {
 		lines = append(lines, alignedLine(batchRows[i], batchWidths))
 		for range weave.Agents[batch.Number] {
@@ -403,7 +392,7 @@ type DobbyRunCells struct {
 	childStatus func(slug string) (string, error)
 	// childPair returns the task worktree location of slug; a test replaces it.
 	childPair func(slug string) (*lymcwd.Location, error)
-	// childImplementer returns the name, batches and agents of the active implementer of the task worktree of slug at now.
+	// childImplementer returns the name, batches and agents of the implementer of the task worktree of slug at now.
 	// A test replaces it.
 	childImplementer func(slug string, now time.Time) (string, childWeave)
 	// sessions reads the agents' tokens and spans from their transcripts; nil leaves the agents out.
@@ -513,47 +502,34 @@ func (r *DobbyRunCells) resolveChildStatus(slug string) (string, error) {
 	return shedrun.StatusFile(pair, shedrun.SelfRunID), nil
 }
 
-// resolveChildImplementer returns the name of the active implementer of the task worktree of slug at now.
-// It adds the batches the implementer's state file records, and each batch's agents when r reads sessions.
-// Under Weaver the agents are the batch attempts, and under webster the forks and recoveries with the master session.
+// resolveChildImplementer returns the name of the implementer of the task worktree of slug at now.
+// It adds the batches the implementer's state file records, and each batch's attempts when r reads sessions.
 // All are empty when the worktree does not resolve.
-// The batches and agents are empty when the state file does not load.
-// A seam refusal shows the setting's implementer, with that implementer's batches, and is logged.
+// The batches and agents are empty when the state file is missing or does not load.
 func (r *DobbyRunCells) resolveChildImplementer(slug string, now time.Time) (string, childWeave) {
 	pair, err := r.childPair(slug)
 	if err != nil {
 		logger.Debug("batten: resolving a task worktree for the overview's implementer failed", "slug", slug, "err", err)
 		return "", childWeave{}
 	}
-	implementer, runState, fallbackReason := pairImplementer(pair)
-	if fallbackReason != "" {
-		logger.Debug("batten: the overview shows the setting's implementer, the active one is unreadable", "slug", slug, "reason", fallbackReason)
+	anchor := pair.AnchorPath()
+	st, err := weaverengine.LoadState(weaverengine.Dir(anchor), weaverengine.ScratchDir(anchor))
+	if err != nil {
+		logger.Debug("batten: reading Weaver's state for the overview failed", "slug", slug, "err", err)
 	}
-	weave := childWeave{Batches: runplan.Progress(runState)}
-	if r.sessions == nil || runState == nil {
-		return implementer.Title(), weave
+	if err != nil || st == nil {
+		return weaverengine.Title, childWeave{}
+	}
+	weave := childWeave{Batches: runplan.Progress(&st.State)}
+	if r.sessions == nil {
+		return weaverengine.Title, weave
 	}
 	dirs := []string{pair.WorktreePath()}
-	if anchor := pair.AnchorPath(); anchor != dirs[0] {
+	if anchor != dirs[0] {
 		dirs = append(dirs, anchor)
 	}
-	runDir, scratchDir := weaverengine.RunDirs(implementer, pair.AnchorPath())
-	if implementer == weaverengine.ImplementerWeaver {
-		st, err := weaverengine.LoadState(runDir, scratchDir)
-		if err != nil || st == nil {
-			logger.Debug("batten: reading Weaver's state for the overview's agents failed", "slug", slug, "err", err)
-			return implementer.Title(), weave
-		}
-		weave.Agents = weaverAgents(st.Attempts, r.sessions.read(dirs, weaverLive(st.Attempts), now))
-		return implementer.Title(), weave
-	}
-	st, err := websterengine.LoadState(runDir, scratchDir)
-	if err != nil || st == nil {
-		logger.Debug("batten: reading webster's state for the overview's agents failed", "slug", slug, "err", err)
-		return implementer.Title(), weave
-	}
-	weave.Agents, weave.Master = websterAgents(st, r.sessions.read(dirs, websterLive(st), now))
-	return implementer.Title(), weave
+	weave.Agents = weaverAgents(st.Attempts, r.sessions.read(dirs, weaverLive(st.Attempts), now))
+	return weaverengine.Title, weave
 }
 
 // resolveChildRecipe returns the recipe the seed of the task worktree of slug names, empty when the seed is absent.
@@ -827,11 +803,10 @@ run it drives with its state, stage, time in the stage and last pass, and each
 released task it has not started with what the task waits on; a run that asks
 for a landing notice shows ` + dobbyLandNotice + `. A run at the implementer
 row lists its batches under it: how many are done and left with the tokens
-they used, webster's master session with its time and tokens, then each batch
-with its state, its time, its card count, its tokens and its cards, and under
-it each agent that worked on it with its state, time and tokens. Tokens show
-as fresh tokens and cache reads, read from the session transcripts every 30
-seconds. Below it come the hub's Claude
+they used, then each batch with its state, its time, its card count, its
+tokens and its cards, and under it each agent that worked on it with its
+state, time and tokens. Tokens show as fresh tokens and cache reads, read from
+the session transcripts every 30 seconds. Below it come the hub's Claude
 accounts registered on this machine, each named by its letters and number, such as
 A, B [1], with each usage window's use, reset, reading age and forecast, a
 window the account's plan lacks named absent, a reading older than its window

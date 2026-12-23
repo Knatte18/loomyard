@@ -1,6 +1,6 @@
 // parse.go implements ParsePlan: it reads a plan directory's 00-overview.md (scalar frontmatter +
 // task framing + Card Index) and, for each card the index lists, that card's own NN-<card-slug>.md
-// file, producing the in-memory Plan the rest of webster drives from.
+// file, producing the in-memory Plan the rest of lym drives from.
 // Every distinct parse failure is a "planparser:"-prefixed wrapped error — loom-plan-spec.md's
 // fail-loud discipline admits no silent-default reading of a malformed plan document structure.
 // Per-card content defects (a missing field, a malformed Rename: bullet) are recorded leniently

@@ -700,7 +700,7 @@ func TestBuildConflictSpec_SkillsAndParentDirective(t *testing.T) {
 		engine       string
 		otherEngine  string
 	}{
-		{"with parent", "ab:cd:webster", "ab:cd:webster", nil, "", "", "claude", "codex"},
+		{"with parent", "ab:cd:weaver", "ab:cd:weaver", nil, "", "", "claude", "codex"},
 		{"no parent", "", "No parent is recorded", nil, "", "", "claude", "codex"},
 		{"language skills only", "", "No parent is recorded", []string{"scribe:golang-testing", "scribe:code-quality"}, "scribe:golang-testing,scribe:code-quality", "", "claude", "codex"},
 		{"on codex", "", "No parent is recorded", nil, "", "codex:sonnet", "codex", "claude"},

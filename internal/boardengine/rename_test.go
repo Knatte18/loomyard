@@ -49,7 +49,7 @@ func newRenameBoard(t *testing.T, now *time.Time) (*boardengine.Board, string) {
 			t.Fatalf("UpsertTask %v: %v", fields["slug"], err)
 		}
 	}
-	if err := b.SetRunStatus("waiter", boardengine.RunStatus("running", "Webster")); err != nil {
+	if err := b.SetRunStatus("waiter", boardengine.RunStatus("running", "Weave")); err != nil {
 		t.Fatalf("SetRunStatus: %v", err)
 	}
 	addEntryKeys(t, boardPath, "old", `"future_key":{"n":1.50}`)

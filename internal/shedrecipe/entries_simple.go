@@ -1,5 +1,5 @@
 // entries_simple.go implements the constructors of the registry rows that take at most one Config key:
-// preflightEntry, finalizeEntry, stubEntry, and websterEntry.
+// preflightEntry, finalizeEntry and stubEntry.
 
 package shedrecipe
 
@@ -84,60 +84,4 @@ func stubEntry(row RowIdentity, cfg Config, _ Env) (shedengine.ShedProducer, err
 		return nil, err
 	}
 	return loomshed.NewStub(row.Name), nil
-}
-
-// websterEntry is the Constructor of the webster implementer.
-// The "Implementer" registry row builds it when its setting names webster.
-// It resolves the row's "gates" Config key through resolveGateSpec onto the gate field of Env.WebsterDeps.
-// It validates Env.ConfigDirs.Anchor, Env.WebsterRun and Env.CommitWebster;
-// it also validates the Starter, Stopper, Engines and RefMatcher fields of Env.WebsterDeps.
-// It returns loomshed.NewWebsterProducer over the row's name and the gated deps.
-// It also hands it Env.ConfigDirs, Env.WebsterRun, Env.CommitWebster and Env.ImplementerSeam.
-// The deps' parent merge is the conflict-free one over Env.Landing, and none when that names no parent branch.
-//
-// The gate is resolved here for the same reason the other gated rows resolve theirs here:
-// one key means one thing at every gated site,
-// and a reader of the recipe can see which validator guards each row without opening Go.
-// The shipped "Weave" row carries no "gates" key, so resolveGateSpec returns the zero GateSpec.
-// `websterengine.Run` adds the plan-level `verify` entry to the Webster spec itself;
-// it refuses a `deps.Gate` that already names `verify`, so a recipe row cannot add a second one beside it.
-//
-// It checks none of WebsterDeps' other nil-able fields, each for its own reason:
-// Batcher is overwritten by loomshed's own wrapper on every Call,
-// and that wrapper's own field doc says the caller leaves it nil;
-// ShuttleCfg, Roles, Config, and Geom are value and map types;
-// their validation belongs to websterengine.Run, not to this wiring layer.
-func websterEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
-	gate, err := resolveGateSpec("Webster", cfg, env)
-	if err != nil {
-		return nil, err
-	}
-	if err := configRejectUnknown(cfg, "gates"); err != nil {
-		return nil, err
-	}
-	if err := requireAbsRoot("Webster", "ConfigDirs.Anchor", env.ConfigDirs.Anchor); err != nil {
-		return nil, err
-	}
-	if err := requireSeam("Webster", "WebsterRun", env.WebsterRun); err != nil {
-		return nil, err
-	}
-	if err := requireSeam("Webster", "CommitWebster", env.CommitWebster); err != nil {
-		return nil, err
-	}
-	if err := requireSeam("Webster", "WebsterDeps.Starter", env.WebsterDeps.Starter); err != nil {
-		return nil, err
-	}
-	if err := requireSeam("Webster", "WebsterDeps.Stopper", env.WebsterDeps.Stopper); err != nil {
-		return nil, err
-	}
-	if err := requireSeam("Webster", "WebsterDeps.Engines", env.WebsterDeps.Engines); err != nil {
-		return nil, err
-	}
-	if err := requireSeam("Webster", "WebsterDeps.RefMatcher", env.WebsterDeps.RefMatcher); err != nil {
-		return nil, err
-	}
-	deps := env.WebsterDeps
-	deps.Gate = gate
-	deps.MergeParent = parentMergeOf(env.Landing, row.Name, landingshed.MergeParentCleanIntoWork)
-	return loomshed.NewWebsterProducer(row.Name, env.ConfigDirs, env.WebsterRun, deps, env.CommitWebster, env.ImplementerSeam), nil
 }

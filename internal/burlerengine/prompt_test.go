@@ -444,13 +444,11 @@ func roundContextRows() []promptRow {
 	ruledLater.Rulings = []string{"- Ruled by parent on 2026-12-14, on finding E1: leave the origin read unbuilt"}
 
 	cases := []struct {
-		name  string
-		round *RoundContext
-		// haltReason is the profile's HaltReason.
-		haltReason string
-		want       []string
-		absent     []string
-		once       []string
+		name   string
+		round  *RoundContext
+		want   []string
+		absent []string
+		once   []string
 	}{
 		{name: "NilContextHasNoBlock", absent: []string{"\n" + priorFindingsHeading + "\n"}},
 		{name: "ContextHasTheBlock", round: round(), want: []string{"\n" + priorFindingsHeading + "\n"}},
@@ -513,11 +511,6 @@ func roundContextRows() []promptRow {
 			absent: []string{"Entries added to the decision record since the previous round"},
 		},
 		{name: "NoAmendingEntryHasNoParagraph", round: twoAdded, absent: []string{amendsPlanMark, "amend the approved plan"}},
-		{
-			name: "HaltReasonIsQuotedAsABlockingFinding", round: round(), haltReason: "card 14 misses the retry",
-			want: []string{haltReasonHeading, "> card 14 misses the retry", "`origin: " + WebsterOrigin + "`", "BLOCKING"},
-		},
-		{name: "NoHaltReasonHasNoBlock", round: round(), absent: []string{haltReasonHeading}},
 	}
 
 	var rows []promptRow
@@ -525,7 +518,6 @@ func roundContextRows() []promptRow {
 		for _, tt := range cases {
 			rows = append(rows, promptRow{engine + "_" + tt.name, func(t *testing.T, stencilsDir string, p *Profile) filled {
 				p.Round = tt.round
-				p.HaltReason = tt.haltReason
 				prompt, err := composeReviewPrompt(stencilsDir, testSpecsDir, engine, p, "", "", "", testReviewFiles)
 				if err != nil {
 					t.Fatalf("composeReviewPrompt(%s) = %v; want nil error", engine, err)

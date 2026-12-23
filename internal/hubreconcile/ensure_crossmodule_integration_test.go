@@ -65,16 +65,16 @@ func TestEnsure_MovesKeysAcrossModules(t *testing.T) {
 	hubMotif := configengine.ConfigFile(board, "motif")
 	hubArras := configengine.ConfigFile(board, "arras")
 	gitkit.CommitFile(t, board, configengine.ConfigFileRel("tapestry"), "plan:\n  max_bounces: 2\n", "fixture: a hub tapestry file")
-	gitkit.CommitFile(t, pairRecords, configengine.ConfigFileRel("tapestry"), "implementer: weaver\nplan_max_bounces: 3\n", "fixture: a pair tapestry file")
+	gitkit.CommitFile(t, pairRecords, configengine.ConfigFileRel("tapestry"), "gate_fixer: opus\nplan_max_bounces: 3\n", "fixture: a pair tapestry file")
 	gitkit.CommitFile(t, board, loomDefaultRel, "discussion:\n  reviewer_fan: full\n  max_bounces: 1\n", "fixture: a hub loom file holding only the discussion area")
 	gitkit.CommitFile(t, board, configengine.ConfigFileRel("motif"), "discussion:\n  reviewer_fan: standard\n", "fixture: a hub motif file")
 	gitkit.CommitFile(t, pairRecords, configengine.ConfigFileRel("loom"), "discussion: opus\ndiscussion_max_bounces: 2\ncode:\n  max_bounces: 4\n", "fixture: a pair loom file")
-	const oldTapestryBlock = "    tapestry: {implementer: weaver}\n"
+	const oldTapestryBlock = "    tapestry: {gate_fixer: opus}\n"
 	const oldDiscussionBlock = "    loom: {discussion: {max_bounces: 1}}\n"
 	gitkit.CommitFile(t, board, configengine.ConfigFileRel("profiles"),
 		"light:\n  tapestry:\n"+oldTapestryBlock+oldDiscussionBlock+"  arras:\n"+oldTapestryBlock, "fixture: a profile holding old names")
 	gitkit.CommitFile(t, board, "board.json", `{"version":1,"entries":[{"id":0,"slug":"rs","title":"RS","kind":"task","labels":["bug"],`+
-		`"run_settings":{"tapestry":{"implementer":"weaver"},"loom":{"discussion":{"max_bounces":1}}}}]}`, "fixture: an entry with old cross-module run_settings")
+		`"run_settings":{"tapestry":{"gate_fixer":"opus"},"loom":{"discussion":{"max_bounces":1}}}}]}`, "fixture: an entry with old cross-module run_settings")
 	const slack = "remind_after_min: 5\n"
 	gitkit.CommitFile(t, board, configengine.ConfigFileRel("slack"), slack, "fixture: slack.yaml holding a value the reinterpretation leaves alone")
 	unmarkReinterpretation(t, board)
@@ -115,7 +115,7 @@ func TestEnsure_MovesKeysAcrossModules(t *testing.T) {
 		path     string
 		value    any
 	}{
-		{arras, "implementer", "weaver"},
+		{arras, "gate_fixer", "opus"},
 		{arras, "plan.max_bounces", 3},
 		{arras, "plan.timeout_min", 30},
 		{motif, "discussion.model", "opus"},
@@ -175,7 +175,7 @@ func TestEnsure_MovesKeysAcrossModules(t *testing.T) {
 		t.Errorf("light.arras holds a motif module; want none, as the block held no discussion settings")
 	}
 	if settings := boardRunSettings(t, h); strings.Contains(settings, "tapestry") || strings.Contains(settings, `"loom"`) ||
-		!strings.Contains(settings, `"arras":{"implementer":"weaver"}`) || !strings.Contains(settings, `"motif":{"discussion":{"max_bounces":1}}`) {
+		!strings.Contains(settings, `"arras":{"gate_fixer":"opus"}`) || !strings.Contains(settings, `"motif":{"discussion":{"max_bounces":1}}`) {
 		t.Errorf("board run_settings = %s; want arras and motif module names only", settings)
 	}
 

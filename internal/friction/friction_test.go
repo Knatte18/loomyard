@@ -1,4 +1,4 @@
-// friction_test.go covers Directive's four roles and WarnIfMarkerAbsent.
+// friction_test.go covers Directive's three roles and WarnIfMarkerAbsent.
 // Every test here is in tier 0.
 // It uses only t.TempDir, through newTestStencilsDir, and spawns nothing.
 
@@ -20,10 +20,10 @@ func newTestStencilsDir(t *testing.T) string {
 	return stencilkit.Seed(t)
 }
 
-// TestDirective_PerRole covers all four roles.
+// TestDirective_PerRole covers all three roles.
 // Against a seeded stencils directory, each role returns its own stencil's text, containing the note path verbatim.
 // This catches a composer that wires the wrong path.
-// Against a stencils directory without the four friction stencils, each role returns a non-nil error.
+// Against a stencils directory without the friction stencils, each role returns a non-nil error.
 // The error names the missing stencil.
 func TestDirective_PerRole(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -40,7 +40,6 @@ func TestDirective_PerRole(t *testing.T) {
 	}{
 		{"Implementer", RoleImplementer, stencils.FrictionDirectiveImplementer, implementerDirectiveStencil},
 		{"ReviewFix", RoleReviewFix, stencils.FrictionDirectiveReviewFix, reviewFixDirectiveStencil},
-		{"Orchestrator", RoleOrchestrator, stencils.FrictionDirectiveOrchestrator, orchestratorDirectiveStencil},
 		{"Interview", RoleInterview, stencils.FrictionDirectiveInterview, interviewDirectiveStencil},
 	}
 	for _, tt := range tests {

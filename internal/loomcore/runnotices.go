@@ -17,8 +17,6 @@ const (
 	RunCommitDescription
 	// RunCommitCarryOver commits a review segment's carried-over findings.
 	RunCommitCarryOver
-	// RunCommitWebster commits webster's run record.
-	RunCommitWebster
 	// RunCommitPlan commits the plan artifacts, whether the plan is whole or split.
 	RunCommitPlan
 	// RunCommitParts commits the parts artifacts.
@@ -36,7 +34,6 @@ var runCommitNouns = [...]string{
 	RunCommitDiscussion:        "discussion artifacts",
 	RunCommitDescription:       "change description",
 	RunCommitCarryOver:         "review carry-over",
-	RunCommitWebster:           "webster run record",
 	RunCommitPlan:              "plan artifacts",
 	RunCommitParts:             "parts artifacts",
 	RunCommitStatus:            "status checkpoint",

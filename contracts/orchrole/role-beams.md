@@ -105,7 +105,7 @@ It holds four parts:
 
 1. Write the move note and hold the run.
    - The live writer is the session of the row the run is in:
-     the Discussion writer, the plan writer, or the Webster master during Weave.
+     the Discussion writer, the plan writer, or Weaver's implementer during Weave.
      While no pause covers the slug, ask it with `lym creel post --expect-reply <strand> "<text>"`
      for the note's first three parts in its reply text, writing no file.
      Ask before the hold.

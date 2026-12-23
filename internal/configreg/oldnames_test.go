@@ -20,7 +20,7 @@ func TestOldNamesRefusedOnWrite(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	const oldProfiles = "light: {tapestry: {tapestry: {implementer: weaver}}}\n"
+	const oldProfiles = "light: {tapestry: {tapestry: {gate_fixer: opus}}}\n"
 	profilesModule, _ := Lookup(runprofile.ModuleName)
 
 	boardWith := func(t *testing.T) configengine.Dirs {
@@ -67,12 +67,12 @@ func TestOldNamesRefusedOnWrite(t *testing.T) {
 		{
 			name: "a profiles write",
 			run:  func(t *testing.T) error { return profilesModule.CheckWrite(boardWith(t)) },
-			want: []string{`run profile "light", recipe "tapestry"`, "arras.implementer"},
+			want: []string{`run profile "light", recipe "tapestry"`, "arras.gate_fixer"},
 		},
 		{
 			name: "a recipe row's retired module setting",
-			run:  func(t *testing.T) error { return CheckSettingKey("tapestry", "implementer") },
-			want: []string{"arras.implementer"},
+			run:  func(t *testing.T) error { return CheckSettingKey("tapestry", "gate_fixer") },
+			want: []string{"arras.gate_fixer"},
 		},
 		{
 			name: "a recipe row's moved-away setting",
@@ -82,10 +82,10 @@ func TestOldNamesRefusedOnWrite(t *testing.T) {
 		{
 			name: "a run setting of a retired module",
 			run: func(t *testing.T) error {
-				_, err := PrepareRunSettings(map[string]any{"tapestry": map[string]any{"implementer": "weaver"}})
+				_, err := PrepareRunSettings(map[string]any{"tapestry": map[string]any{"gate_fixer": "opus"}})
 				return err
 			},
-			want: []string{"arras.implementer"},
+			want: []string{"arras.gate_fixer"},
 		},
 		{
 			name: "a run setting under a moved-away area names the leaf",

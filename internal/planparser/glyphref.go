@@ -121,7 +121,7 @@ func (p *Plan) kind() planKind {
 // Under a language planLanguage accepts, a file pair is one isFileRenamePair reports;
 // under a language it rejects, such as none, a file pair is one whose two sides both classify as file paths.
 // It returns nil when no card holds a symbol pair and never reads the disk.
-// plan supplies only the language, so a caller passes the cards it checks: the whole plan's for the plan gate, a batch's for webster.
+// plan supplies only the language, and cards are the cards to check.
 func SymbolRenamePairs(plan *Plan, cards []Card) []MovePair {
 	_, typed := planLanguage(plan)
 	var symbolPairs []MovePair

@@ -377,10 +377,9 @@ github.com/Knatte18/loomyard/
 ├── internal/shedengine/          generic outer phase-FSM: walks one flat producer list, honoring resume, crash-recovery, and pause at producer granularity
 ├── internal/shedtransient/       the one translation from lower-level failure classifications into the shed engine's transient mark
 ├── internal/seatengine/          the seat runner: starts, joins, probes, resumes and stops a chair and its advisors over shuttle, each seat in its own strand
-├── internal/shedadapters/        the Shed engine adapters (Webster, Weaver, the Burler review and fix row producers, MultiLLMProducer, and the Bouncer) over shuttle/websterengine/burlerengine/seatengine
+├── internal/shedadapters/        the Shed engine adapters (Weaver, the Burler review and fix row producers, MultiLLMProducer, and the Bouncer) over shuttle/weaverengine/burlerengine/seatengine
 ├── internal/loomcli/             loom's cobra module: the session bootstrap, arming `internal/shedverbs`' generic status and pause verb bodies, and mounting `internal/sheddriver` for `lym loom drive`
 ├── internal/loomcore/            the `lym loom` verbs' decisions as functions from plain facts, with no git, process or file I/O, tested as table rows at tier0
-├── internal/webstercore/         the `lym webster` verbs' and the webster engine's decisions as functions from plain facts, with no git, process or file I/O, tested as table rows at tier0
 ├── internal/loomshed/            loom's own row-name constants and producer constructors over `shedengine`
 ├── internal/loomrecipe/          assembles the `*shedengine.Shed` of the tapestry, arras, darn, pawl, sampler, motif and raddle recipes from their embedded files, and expands tapestry's `Motif` block from motif, the recipe that makes a sketch, the decision record, and tapestry's `Arras` block from arras, the rows after Discussion
 ├── internal/shedrecipe/          the engine registry — the name to `ShedProducer`-constructor mapping a recipe loader resolves each row's `Engine` against
@@ -447,7 +446,7 @@ github.com/Knatte18/loomyard/
 ├── internal/lock/oslock/         the plain OS file locks `internal/lock` builds on, for a lock file that never sits in a checkout
 ├── internal/lymtemp/             lym's per-user temp root in the system temp directory, one locked run directory per process and the sweep of dead owners' run directories and of session directories whose owner path is gone, a leaf over the standard library and `internal/lock/oslock`
 ├── internal/gateslot/            the hub-wide pool of gate slots: file-lock slots, holder records, the inherited-slot environment and wait records, the test packages' cost baselines and the run record's test count findings
-├── internal/cardverify/          the runner of a plan card's `**Verify:**` lines, shared by webster's record-batch re-run and `lym gate card-verify`: a gate call runs unslotted, any other line takes one slot under a timeout
+├── internal/cardverify/          the runner of a plan card's `**Verify:**` lines, behind `lym gate card-verify`: a gate call runs unslotted, any other line takes one slot under a timeout
 ├── internal/parentlock/          the per-branch parent lock: one record valid while its owner process lives, a ticket queue and compare-and-release
 ├── internal/tendercli/           the `lym tender` commands (`pause`, `resume`, `revive`, `status`, `held` and `reap`) and the network gate every lym process in a hub runs under
 ├── internal/tenderengine/        the pause, resume, revive and status sequences over seams: the entry, the grace, the Esc, the resume line and the revive line
@@ -470,7 +469,7 @@ github.com/Knatte18/loomyard/
 ├── internal/modelspec/           model-spec parser + models.yaml registry leaf
 ├── internal/runprofile/          the hub's named run profiles in profiles.yaml: template, layered-load spec, loader and lookup
 ├── internal/pattern/             PATTERN directive leaf (anchor PATTERN.md and the rendered PATTERN.local.md inlined per role) + format checker
-├── internal/friction/            the Tier 2 friction-note directive leaf, consumed by webster, burler, and loom
+├── internal/friction/            the Tier 2 friction-note directive leaf, consumed by weaver, burler, and loom
 ├── internal/shell/               provider-invariant pane-shell mechanics leaf (pwsh + posix)
 ├── internal/shellguard/          the one neutral table of the guards lym installs against shell commands, rendered by each engine
 ├── internal/commentlint/        the comment line lint: fixed-column wraps and over-long lines in the `//` comment blocks a diff creates, over a told worktree and base
@@ -486,11 +485,11 @@ github.com/Knatte18/loomyard/
 ├── internal/pythonimpact/       the `python` scoper's import reader over `internal/importimpact`: the modules a Python file imports, read with its own lexer, and the pytest test functions a diff changes
 ├── internal/typescriptimpact/   the `typescript` scoper's import reader over `internal/importimpact`: the specifiers a TypeScript file imports, read with its own lexer, resolved as TypeScript's bundler resolution does through the tier's tsconfig paths, and the tree settings that run a derivation whole
 ├── internal/rustimpact/         the `rust` scoper's derivation: the Cargo workspace members a Rust diff or a card's files touch and the members depending on them, read from `cargo metadata`, or a fallback reason to run the tier whole
-├── internal/runplan/            the run-plan state and batch machinery an implementer embeds and calls: plan fingerprint and file hashes, recorded partition, batch records, the batch report contract, dispatch re-resolution and plan-conflict record, post-batch checks, suspect-path checks, digest, card gates, report await and verify-failure record, told its paths and each refusal's way forward by the implementer
+├── internal/runplan/            the run-plan state and batch machinery an implementer embeds and calls: plan fingerprint and file hashes, recorded partition, batch records, the batch report contract, dispatch re-resolution and plan-conflict record, post-batch checks, digest, card gates and verify-failure record, told its paths and each refusal's way forward by the implementer
 ├── internal/weaverengine/       Weaver, the cold-start implementer with model escalation
 ├── internal/weavercli/          Weaver's cobra module, mounted on the root: `lym weaver reset`
-├── internal/verifytree/         the one plan-verify function: clean-tree check, verified-tree record and running marker, used by landing, both webster gates and `lym webster verify`
-├── internal/verifyrun/          in-process shell-command runner behind `internal/verifytree` and webster's card-verify rerun
+├── internal/verifytree/         the one plan-verify function: clean-tree check, verified-tree record and running marker, used by landing, Weaver's gates and the row verify gates
+├── internal/verifyrun/          in-process shell-command runner behind `internal/verifytree` and `internal/cardverify`
 ├── internal/unusedimports/      the import remover kinds' code and the step that removes the unused imports of the files a branch changed, just before the formatting: checks the removal with one run of `gate.build`, commits it or puts it back; `gate.unused_imports.remove: true` turns it on
 └── internal/sourceformat/       the formatter kinds' code and the format step a run's code-writing rows run once their gates have passed: formats the files a branch changed, commits the rewrite and records the formatted trees a green pass carries to; `gate.format: false` turns the step off
 ```
@@ -904,7 +903,7 @@ User-facing modules each get one `lym <module>` namespace:
   it also has each fresh subagent's brief forbid `cd`, and the settings set `CLAUDE_CODE_SUBAGENT_EFFORT`, so a subagent whose call names no effort still runs at the role's.
   The worktree's `.claude/settings.local.json` carries the efforts table's default as `effortLevel` and as that variable,
   so a session started by hand in the worktree runs at it.
-  The engine sets the main conversation's prompt-cache TTL per role on launch, resume and open from `claude.prompt_cache_ttl` and `claude.prompt_cache_ttl_roles` (template: 5 minutes for `driver`, 1 hour for `webster` and `orch`, 5 minutes for every other role).
+  The engine sets the main conversation's prompt-cache TTL per role on launch, resume and open from `claude.prompt_cache_ttl` and `claude.prompt_cache_ttl_roles` (template: 5 minutes for `driver`, 1 hour for `orch`, 5 minutes for every other role).
   `claude.keep_warm_cap` (template 250s) and `claude.keep_warm_cap_roles` set the per-role keep-warm cap beside them.
   The subagent, fork and helper requests take the same prompt-cache TTL as the role's main conversation, so a fork reads its parent's cache.
   Since Claude Code backgrounds a subagent's foreground Bash call after 180 seconds unless its cache is one hour,
@@ -955,49 +954,33 @@ User-facing modules each get one `lym <module>` namespace:
   A detached watcher has the session write a handoff, then clears it and resumes it from that handoff (`refresh`) or compacts it in place (`distill`), never clearing or compacting without one.
   ✅ Implemented.
   See the `internal/orchengine` package documentation, and Autonomy below for the levels the orch works under.
-- **webster** — the implementer module:
-  one long-lived Master session that reads the plan and the repo's rules once, never the code, then forks one implementer per execution batch in-session (Claude Code's Agent tool), each fork reading its cards' code itself, instead of spawning a fresh reed/tmux strand per batch;
-  bracket verbs (`begin-batch`/`record-batch`) drive each in-session fork (Master ends its turn while a backgrounded fork works and records the batch on the fork's completion notification, shuttle reading that turn end as waiting rather than done),
-  and a model escalation (recovery after a stuck/report-less fork) spawns a cold strand.
+- **weaver** — the implementer module (`internal/weaverengine` + `internal/weavercli`; `lym weaver reset`):
+  loom's `Weave` row runs it, building each batch as one cold reed strand per attempt
+  and climbing the `weaver.ladder` model ladder when an attempt fails.
   Consumes the flat card-list plan (pinned in the plan-format blocks `contracts/stencils/loom/loom-block-plan-*.md`, which `contracts/stencils/loom/loom-template-plan.md`, the Plan producer's own stencil, includes) via its own sole parser, `internal/planparser`.
-  It groups cards into execution batches via `internal/batcher`, a separate registry module webster consumes (the `batcher.profiles` entry `webster.batch_profile` names, by default the `wide` profile, the dependency-graph batchifier with each batch priced at its position in the session a fork inherits), then runs those batches in the order the batchifier returns them, refusing a backward dependency derived from the cards' own `Targets`/`Uses` refs.
-  It records the partition in `state.json` at first init.
-  The run-plan part of `state.json` and the batch machinery around it (report contract, plan fingerprint and conflict refusal, post-batch checks, suspect-path checks, digest, card gates, report await and verify-failure record) live in `internal/runplan`, which webster's `State` embeds and which names webster's way forward in each refusal only through what webster passes it.
-  It also carries the plan's `## verify:` command as a must-pass gate on Merriam's strand:
-  a failure is rerun once (a pass on the rerun records the identities as flaky;
-  a run that exceeds the verify timeout is not rerun, since a hang is not flakiness, and fails the gate at once with the timeout, the log path and the log tail as findings),
-  and a failure that survives goes back to Merriam, who fixes it through one fixer fork, or on the gate's last attempt and after a fixer that committed nothing through the cold fixer `lym webster fix-verify` spawns at the recovery role, up to `webster.verify_gate_attempts` attempts (`internal/websterengine` + `internal/webstercli`).
-  ✅ Implemented.
-  `lym webster verify` runs the same plan-level verify on demand through `internal/verifytree`;
-  like the other read-only verbs it boots no reed session.
-  `run` refuses a `--plan-dir` override that moves the plan off the mode's own default, in both modes:
-  Master's in-pane verb invocations are typed flagless from its stencil,
-  so they resolve the default and would refuse against a plan they cannot see.
-  Every other verb keeps honouring the override.
-  In standalone mode (`lym webster run --target-dir <repo>`, a plain git checkout with no hub), `run` boots its own private reed session in-process (`lym reed up` is hub-only and cannot reach standalone's derived geometry).
-  It requires the plan at the derived state directory's own `_lym/plan`.
-  It renders every prompt's plan-directory references as the absolute state-directory paths the panes can read.
-  The target is normalized to its repository root before anything derives from it,
-  so running from a subdirectory drives the same state directory, reed session and plan as running from the root;
-  the derivation hashes one spelling of the repository, never the directory the operator happened to stand in.
-  A `begin-batch` refusal with `plan_conflict` goes first to the cold plan fixer `lym webster fix-plan` spawns at the master role, which matches the cards the conflict names to the tree and rebaselines them,
-  and only a conflict whose fix would change what a card does ends the run stuck.
-  `recover-batch`, `fix-verify` and `fix-plan` boot the same private reed session `run` does, because each spawns a cold strand of its own;
-  the read-only verbs still boot nothing.
-  Loom's `Weave` row runs webster when the `arras.implementer` key, settable per task through `run_settings`, names `webster`, and runs weaver when it names `weaver`, its default;
-  the row's `Implementer` engine reads the key,
-  and webster partitions the plan itself at the row's start.
-  The board status and the batten overview show the run's active implementer beside the row, as `Weave · Weaver` or `Weave · Webster`;
+  It groups cards into execution batches via `internal/batcher`, a separate registry module
+  (the `batcher.profiles` entry `weaver.batch_profile` names, by default the `dag` profile,
+  the dependency-graph batchifier with each batch priced as a cold session),
+  then runs those batches in the order the batchifier returns them.
+  It records the partition in `state.json`.
+  The run-plan part of `state.json` and the batch machinery around it
+  (report contract, plan fingerprint and conflict refusal, post-batch checks, digest, card gates and verify-failure record)
+  live in `internal/runplan`, which Weaver's `State` embeds.
+  After the last batch, the plan-level verify runs the `weaver.verify_gate` key's call through `internal/verifytree`:
+  a failure is rerun once, and one that survives goes to a cold verify fixer on the next ladder rung.
+  `lym weaver reset` starts a stopped run over from its start commit and the plan it started with.
+  The board status and the batten overview show the implementer beside the row, as `Weave · Weaver`;
   the shown implementer is display only, and every decision reads the row alone.
-  Under that row the batten overview lists the implementer's batches, the same way for both:
+  Under that row the batten overview lists the batches:
   how many are done and left with the tokens they used,
   then each batch with its card count, its cards and whether it is done, running or waits,
   with how long it took or has run and its tokens.
-  Under each batch come the agents that worked on it, each with its state, time and tokens:
-  Weaver's attempts, and webster's forks and recoveries, with webster's master session on a line of its own.
-  Times come from the implementer's state file.
+  Under each batch come Weaver's attempts, each with its state, time and tokens.
+  Times come from Weaver's state file.
   Tokens, fresh beside cache reads, come from the session transcripts, read every 30 seconds.
-  See [webster-spec.md](../contracts/specs/webster-spec.md) and [implementer-spec.md](../contracts/specs/implementer-spec.md), the contract every implementer of that row keeps.
+  ✅ Implemented.
+  See the `internal/weaverengine` and `internal/weavercli` package documentation,
+  and [implementer-spec.md](../contracts/specs/implementer-spec.md), the contract of that row.
 - **planparser** — the sole parser of the on-disk flat card-list plan format (`_lym/plan/`, see [loom-plan-spec.md](../contracts/specs/loom-plan-spec.md));
   no other package reads that tree directly,
   and it also declares where that tree *is*:
@@ -1134,7 +1117,7 @@ User-facing modules each get one `lym <module>` namespace:
   It files one darn task on the `research` profile from the `retro-template-task` stencil, with its writer set to Opus through `run_settings`, and releases it.
   With no slug it covers the runs landed since the last retro, the newest stamp among the report directories under `docs/research/retro` and the retro tasks on the board, up to a cap of runs;
   past the cap it keeps the oldest, and the next retro starts after them.
-  The task's writer runs `tools/retro/retro.sh`, `tools/tokencount` and `tools/forkaudit` over the runs' records and transcripts,
+  The task's writer runs `tools/retro/retro.sh` and `tools/tokencount` over the runs' records and transcripts,
   reads at most a fixed number of moments the figures point at,
   and writes a report under `docs/research/retro/<slug>/` of proposals, most severe first, each routed to a check, a rubric line or a deletion.
   The run files nothing on the board: the operator picks which proposals become notes.
@@ -1220,7 +1203,7 @@ User-facing modules each get one `lym <module>` namespace:
   The first verb of a hub starts its daemon, which folds its pool from an append-only journal, names a sender from the connecting process's ancestry, and delivers through shuttle only into a pane that reads idle.
   A post that expects a reply (`post --expect-reply`, or `--wait-reply`) is chased when its holder read it and did not answer:
   two content-free `CREEL` chases a quarter of an hour of the holder's running time apart, then a journaled `unanswered` outcome that answers a waiting `--wait-reply` and, for a sender that will read it, a notice.
-  Notices and the orch's typed lines go through creel: batten, loom, burler, webster and hibernate post their notices as mail to the orch strand, signed as their own program.
+  Notices and the orch's typed lines go through creel: batten, loom, burler and hibernate post their notices as mail to the orch strand, signed as their own program.
   ✅ Implemented. See the `internal/creelengine` and `internal/creelcli` package documentation.
 - **slack** — the per-hub relay between the operator's Slack channels and the hub's orchs (`internal/slackcli` + `internal/slackengine`; `lym slack login`, `setup`, `start`, `stop`, `away`, `back` and `status`, and the hidden `lym slack relay`, `hook`, `bar` and `toggle`).
   `login` stores the app's bot token and app-level token in a machine credential file in one run and `setup` records the hub's one operator, each after Slack confirms it;
@@ -1395,16 +1378,15 @@ User-facing modules each get one `lym <module>` namespace:
   The format is defined in [loom-final-summary-spec.md](../contracts/specs/loom-final-summary-spec.md).
   It takes told paths and declares no directory of its own.
   It is stdlib-only, so no consumer depends on a producer.
-  `internal/landingshed`'s `Finalize` and `internal/websterengine` consume it;
+  `internal/landingshed`'s `Finalize` and `internal/weaverengine` consume it;
   so do the `description` gate on loom's `Describe` row and the `lym loom validate-description` verb.
   ✅ Implemented.
 - **batcher** — the batchifier registry that groups a plan's flat card list into an implementer's execution batches.
-  The named `batcher.profiles` define the groupings, and each implementer picks one in its own config:
-  `webster.batch_profile` defaults to `wide` and `weaver.batch_profile` to `dag`.
-  Both use the dependency-graph batchifier, which groups cards that share code, out of plan order where no dependency forbids it, within a budget:
-  `wide` prices each batch at its position in the session a webster fork inherits, and `dag` per cold session;
+  The named `batcher.profiles` define the groupings, and Weaver picks one in its own config:
+  `weaver.batch_profile` defaults to `dag`.
+  `dag` uses the dependency-graph batchifier, which groups cards that share code, out of plan order where no dependency forbids it, within a budget priced per cold session;
   an empty value resolves to identity, one card per batch.
-  It is its own standalone configreg module, separate from webster's (`internal/batcher`).
+  It is its own standalone configreg module, separate from Weaver's (`internal/batcher`).
   ✅ Implemented.
 - **stencil** — the operator surface over the hub's producer-prompt stencils:
   `lym stencil list|validate|diff|sync|promote`, in `internal/stencilcli` and `internal/stencilstore`.
@@ -1456,9 +1438,9 @@ User-facing modules each get one `lym <module>` namespace:
   `insert-card`, `remove-card` and `restore-renumber` are the plan-editing verbs.
   They add or drop one card and renumber the cards after it through `internal/planparser`.
   A journal makes an interrupted call restorable.
-  They refuse a position at or before the last card the active implementer has begun.
+  They refuse a position at or before the last card Weaver has begun.
   They leave card references in done cards, and in the overview outside its Card Index once a batch has begun, as they are.
-  They hold the active implementer's state-mutation lease while they run.
+  They hold Weaver's state-mutation lease while they run.
   A second embedded recipe, `contracts/recipes/darn-recipe.yaml`, drives a darn run.
   `Record-Write` writes the decision record and support log from the board entry, with no agent.
   `Drift-Baseline` records the regression scope from config with no agent and starts the baseline capture.
@@ -1482,7 +1464,7 @@ User-facing modules each get one `lym <module>` namespace:
   It carries its open findings into the record.
   `Drift-Recheck` then checks again, by containment and the judge, the code the perch's fixes committed.
   `Describe` rewrites the change description from the final diff.
-  PR-Review and Finalize follow, with no discussion, plan or webster rows.
+  PR-Review and Finalize follow, with no discussion, plan or Weave rows.
   `Darn-Write` halts Stuck before any session when the record, or the support log beside it, is missing.
   It names the way forward: `lym loom goto --to Record-Write` then `lym loom resume`.
   When the working copy lost the record, the way forward is a restore of the committed record.
@@ -1515,7 +1497,7 @@ User-facing modules each get one `lym <module>` namespace:
   The `Code-Review` perch follows, left out unless `sampler.code_review` holds:
   its rows carry that entry gate, so with it off each is recorded skipped and the run goes on to `Describe`.
   `Describe` runs whether the perch did or not, because the agent writes no description.
-  Then PR-Review and Finalize, with no discussion, plan or webster rows.
+  Then PR-Review and Finalize, with no discussion, plan or Weave rows.
   The build row runs no verify gate, and Finalize's gate checks any code the run lands.
   `Describe`, PR-Review and Finalize carry the entry gate `sampler.land`.
   A sampler task whose `origin_branch` names a branch origin already holds is a review, which `lym review` files.
@@ -1646,7 +1628,7 @@ User-facing modules each get one `lym <module>` namespace:
   The bullet goes under `## PATTERN changes`; for `withdraws`, the call strikes it in the same commit.
   `--from <file>` in place of the per-entry flags records a JSON array of such calls in one write and one commit.
   Each live agent gets one notice naming the new headings.
-  Webster's Merriam, which reads no record, gets every entry's text inline, and so do Weaver's strands.
+  Weaver's strands, which read no whole record, get every entry's text inline.
   The verb also works on a Record-Write run once Record-Write has committed the record, under these checks:
   the record equals its committed copy;
   it holds every `Added after Discussion` entry its history held;
@@ -1675,7 +1657,7 @@ User-facing modules each get one `lym <module>` namespace:
   The tackler, the arbiter and the caller get no line.
   It reports the strands told under `notified` and any failed notice under `notice_errors`, without failing.
   A Weaver strand gets every entry's text inline too, and the verb records each such notice in Weaver's state.
-  A Webster Master session or a Weaver strand of a run that is not running gets no notice and is named under `notice_held_back`.
+  A Weaver strand of a run that is not running gets no notice and is named under `notice_held_back`.
   `validate-plan` runs the same checks a non-twill Plan-Write run's and Plan-Burler-Fix's own gates run, standalone.
   The exit-code and findings-envelope contract is the same as `validate-discussion`'s.
   It works over the current worktree's plan instead of its discussion.
@@ -1693,7 +1675,7 @@ User-facing modules each get one `lym <module>` namespace:
   It has the same exit-code and findings-envelope contract.
   `join-parts` is the chair's one call that joins the parts' plans into the plan directory;
   it runs only from the chair of a running Parts-Plan-Write row,
-  so a halted or later run, a part writer, a Plan-Burler-Fix fixer and Webster cannot reach it,
+  so a halted or later run, a part writer, a Plan-Burler-Fix fixer and Weaver cannot reach it,
   and it overwrites only the plan directory.
   `validate-description` runs the same checks the `Describe` row's `description` gate runs, standalone.
   It checks `_lym/landing/summary.md`, with the same exit-code and findings-envelope contract,
@@ -1777,7 +1759,7 @@ User-facing modules each get one `lym <module>` namespace:
   Notes inherited from the fabric it branched from thus never dirty its Preflight.
   Besides the agents' notes, the friction directory holds the Go-written halt notes, which name their anomaly kind.
   It holds the crash-resume notes written at a `run` or `step` entry too.
-  `lym webster` refusal notes and the driver's repair records are there as well.
+  The driver's repair records are there as well.
   `lym loom start` writes a handoff voucher before it spawns a driver,
   so a deliberate resume never reads as a crash.
   A tapestry run's tail is:
@@ -1866,8 +1848,7 @@ User-facing modules each get one `lym <module>` namespace:
   The status marks the halt `hand_back`.
   On a loom run, tapestry, arras, darn, pawl or sampler, a fixer's escalate halts with `EscalateStopPrefix` instead.
   It is not marked `hand_back`, and it goes to the arbiter first, reaching the orch only as the arbiter's hand-on.
-  `Weave` reroutes to `Plan-Burler-Review` after begin-batch leaves a new plan conflict.
-  The plan fixer `lym webster fix-plan` could not clear that conflict.
+  `Weave` reroutes to `Plan-Burler-Review` after a stuck run leaves a new plan conflict.
   `Describe` writes the change description at `_lym/landing/summary.md`, the single source for the landing commit.
   Its `description` gate, `validate-description` and `lym beam describe` refuse each line that matches a `landing.describe_forbidden_terms` pattern.
   The template's patterns name LoomYard's own vocabulary, which a repository's reader never sees;
@@ -1886,7 +1867,7 @@ User-facing modules each get one `lym <module>` namespace:
   `Finalize` tolerates an already-landed parent and marks the board task `done` after the parent merge.
   Every run transition before that writes the board task's status as `<state> · <producer>`.
   An example is `awaiting · Code-Bouncer`.
-  At the implementer row it also shows the run's active implementer, as `running · Weave · Weaver`.
+  At the implementer row it also shows the implementer, as `running · Weave · Weaver`.
   The run's start write is one of them and names its first row.
   The board README shows where each run stands from these writes; a failed board write only warns.
   Batten writes the same form for its own rows before `Run-Shed`, from its `Worktree-Create` claim on.
@@ -1906,7 +1887,6 @@ User-facing modules each get one `lym <module>` namespace:
   An existing hub takes their template defaults until `lym config reconcile --apply` writes them.
   That run also prunes the retired `landing.co_authored_by`, `landing.trailer_text`
   and `landing.engine_trailers` keys.
-  An in-flight run parked past `Webster-Bouncer` is restarted rather than migrated.
   `lym loom status --watch` is this module's registered interactive-handoff exception.
   [PATTERN-cli-cobra](../pattern/PATTERN-cli-cobra.md) defines the exception.
   It self-displays the polled status line, then blocks forever as its own keepalive tail.
@@ -1978,7 +1958,7 @@ User-facing modules each get one `lym <module>` namespace:
   and the arbiter settles it by its budget rules or hands it on to the run's parent.
   A verifier pass first checks each such finding the fixer reported fixed against the fix commits, and closes the ones it confirms.
   `arras.yaml` is the arras recipe's module, per-worktree, and holds the plan perch's own keys.
-  Those are the `arras.plan.model` model-spec, `arras.plan.timeout_min`, `arras.implementer`
+  Those are the `arras.plan.model` model-spec, `arras.plan.timeout_min`
   and `arras.plan.lenses`.
   They also include `arras.plan.reviewer_model`/`arras.plan.fixer_model`
   and `arras.plan.reviewer_fan`/`arras.plan.fixer_fan`.
@@ -2061,7 +2041,7 @@ User-facing modules each get one `lym <module>` namespace:
   It honors resume, crash-recovery and pause uniformly at producer granularity.
   The shipped engine adapters live in one package, `internal/shedadapters`.
   The package also holds their shared context and archive helpers.
-  They are the `Webster` adapter, the Burler review row and fix row producers and `MultiLLMProducer` over `seatengine`.
+  They are the `Weaver` adapter, the Burler review row and fix row producers and `MultiLLMProducer` over `seatengine`.
   The Bouncer, the generic review-gate producer, is not a wrapper over an engine.
   The engine itself has no `lym shed` verb.
   A product's own CLI constructs a `Shed` with its own producer list and calls `Run`.
@@ -2955,8 +2935,6 @@ See [sandbox-howto.md](sandbox-howto.md) for the step-by-step runbook and [sandb
 
 - `internal/loomengine`, `internal/loomcli`, `internal/loomshed` and `internal/loomrecipe` — the phased orchestrator (`lym loom`).
 - [code-comment-conventions.md](code-comment-conventions.md) — the doc-comment rule's standing rationale (Go only, for now).
-- [webster-spec.md](../contracts/specs/webster-spec.md) — webster's cross-module contract.
-  It covers the `_lym/webster/` boundary, `outcome.yaml`, and `summary.md`'s writer-side additions.
 - [loom-final-summary-spec.md](../contracts/specs/loom-final-summary-spec.md) — the final-summary artifact contract.
   It covers the format, the validation, and the consumers in `internal/landingshed`.
 - `internal/reedengine` package documentation — the window to the world: tmux overlay + strand bookkeeping + render.

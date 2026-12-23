@@ -16,7 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/websterengine"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
 // markDoneFixtureDir builds a hub directory whose board directory carries the board config.
@@ -30,7 +30,7 @@ func markDoneFixtureDir(t *testing.T) (markDone func() error, board *boardengine
 	slug = "markdone"
 	location := &lymcwd.Location{HubPath: boardkit.HubWithBoardConfig(t), WorktreeName: slug, AnchorRel: "."}
 
-	deps := landingDeps(location, shedrun.RecipeTapestry, websterengine.Geometry{}, "task", "main",
+	deps := landingDeps(location, shedrun.RecipeTapestry, weaverengine.Geometry{}, "task", "main",
 		true, modelspec.Registry{}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, nil, planVerifySource(location), parentLockDeps(location, shedrun.SelfRunID, "", ""))
 
 	board, err := boardengine.OpenHub(location.HubPath)

@@ -237,7 +237,7 @@ func TestCommand_CleanupRemoveScenario(t *testing.T) {
 			)
 			gitkit.CommitOnBare(t, h.RecordsBare, "main", boardengine.BoardFileRel(), boardkit.BoardFile(
 				`{"slug":"elsewhere","title":"Elsewhere","kind":"project","beam":true,"owner_machine":"another-machine"}`,
-				`{"slug":"adopted","title":"Adopted","kind":"task","status":"running · Webster"}`,
+				`{"slug":"adopted","title":"Adopted","kind":"task","status":"running · Weaver"}`,
 				`{"slug":"unseen","title":"Unseen","kind":"task"}`,
 				`{"slug":"done-adopted","title":"Done adopted","kind":"task"}`,
 			), "seed the board")

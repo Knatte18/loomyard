@@ -21,7 +21,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // resetMove is one call of the ResetCode seam.
@@ -228,13 +227,6 @@ func TestReset(t *testing.T) {
 		if err := os.MkdirAll(geom.PromptsDir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		websterDir := websterengine.Dir(geom.AnchorRoot)
-		if err := os.MkdirAll(websterDir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(websterDir, "state.json"), []byte("{}"), 0o644); err != nil {
-			t.Fatal(err)
-		}
 
 		result, err := weaverengine.Reset(h.deps, false)
 
@@ -263,9 +255,6 @@ func TestReset(t *testing.T) {
 		}
 		if _, err := os.Stat(filepath.Join(geom.ScratchDir, "run.lock")); err != nil {
 			t.Errorf("stat run.lock = %v; want the lock kept", err)
-		}
-		if got := readFile(t, filepath.Join(websterDir, "state.json")); got != "{}" {
-			t.Errorf("webster state = %q; want Webster's run directory untouched", got)
 		}
 		if !slices.Equal(h.commits, []string{"weaver: reset"}) {
 			t.Errorf("commits = %v; want one", h.commits)

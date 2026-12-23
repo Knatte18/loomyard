@@ -43,9 +43,6 @@ func tapestryPhaseTable() phaseTable {
 	return table
 }
 
-// legacyImplementerRow is the implementer row's name in the history of runs recorded before the row was named Weave.
-const legacyImplementerRow = "Webster"
-
 // legacyFrictionReflectRow is the row that followed Finalize in the history of runs recorded before Finalize ended a run.
 // It counts under publish-finalize, so such a run's last stretch still names a phase.
 const legacyFrictionReflectRow = "Friction-Reflect"
@@ -55,14 +52,13 @@ const legacyFrictionReflectRow = "Friction-Reflect"
 const legacyParentAlignRow = "Parent-Align"
 
 // arrasPhaseTable returns the phase table of an arras run, which plans, builds and lands with no Discussion row.
-// The implementer row alone counts under webster, so the review rows after it count apart.
+// The implementer row alone counts under weave, so the review rows after it count apart.
 func arrasPhaseTable() phaseTable {
 	return phaseTable{
 		exact: loomPhases(),
 		families: map[string]string{
 			rowFamily(loomshed.NamePlanWrite):   PhasePlan,
-			rowFamily(loomshed.NameWeave):       PhaseWebster,
-			rowFamily(legacyImplementerRow):     PhaseWebster,
+			rowFamily(loomshed.NameWeave):       PhaseWeave,
 			rowFamily(loomshed.NameCodeBouncer): PhaseReview,
 			rowFamily(legacyParentAlignRow):     PhaseMerge,
 		},

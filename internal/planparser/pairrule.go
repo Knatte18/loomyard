@@ -1,4 +1,4 @@
-// pairrule.go implements the one rule that decides whether two cards' overlapping refs make a dependency edge, shared by Webster's batch-order check and the plandag measurement tool.
+// pairrule.go implements the one rule that decides whether two cards' overlapping refs make a dependency edge.
 // Overlap detection stays each caller's; this file only judges a pair already found overlapping.
 
 package planparser

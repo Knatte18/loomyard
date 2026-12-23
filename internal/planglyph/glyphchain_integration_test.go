@@ -182,7 +182,7 @@ func checkShapeRowLegs(t *testing.T, repo *deltaFixtureRepo, base string) {
 	}
 }
 
-// checkUnreferencedHandle pins that a Create handle no other card references is bound at record-batch.
+// checkUnreferencedHandle pins that a Create handle no other card references is bound when its batch is recorded.
 // The bound handle also passes its done-check.
 func checkUnreferencedHandle(t *testing.T, f *deltaFixtureRepo, base string) {
 	t.Helper()

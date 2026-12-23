@@ -26,10 +26,10 @@ const describeStencilFixture = "{{.parent_directive}}\n{{.edit_directive}}\nslug
 	"out={{.description_path}}\ntask={{.task_branch}}\nparent={{.parent_branch}}\nbase={{.merge_base}}\ndrift={{.drift_verdict}}\n" +
 	"{{template \"seat-directive-assistant-chair\"}}\n"
 
-// writeRunRecord writes a run record file at <dir>/<name>/webster/summary.md and returns its path.
+// writeRunRecord writes a run record file at <dir>/<name>/weaver/summary.md and returns its path.
 func writeRunRecord(t *testing.T, dir, name string) string {
 	t.Helper()
-	path := filepath.Join(dir, name, "webster", "summary.md")
+	path := filepath.Join(dir, name, "weaver", "summary.md")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(path), err)
 	}
@@ -111,7 +111,7 @@ func requireDescribeLead(t *testing.T, table seatengine.Table, wantOutput string
 func TestDescribeSpec_ComposesSpec(t *testing.T) {
 	tiergate.Require(t, 0)
 	in := newDescribeInputs(t)
-	parentName := "ab:cd:webster"
+	parentName := "ab:cd:weaver"
 	cfg := Config{Describe: "claude:sonnet[effort=high]", DescribeTimeoutMin: 7}
 
 	table, err := DescribeTable(in, cfg, modelspec.Registry{})
@@ -148,7 +148,7 @@ func TestDescribeSpec_SkillsAndParentDirective(t *testing.T) {
 		parentName string
 		want       string
 	}{
-		{"with parent", "ab:cd:webster", "ab:cd:webster"},
+		{"with parent", "ab:cd:weaver", "ab:cd:weaver"},
 		{"no parent", "", "No parent is recorded"},
 	}
 	for _, tt := range tests {
@@ -205,7 +205,7 @@ func TestDescribeSpec_RunRecordsOldestFirstLiveLast(t *testing.T) {
 					want = append(want, path)
 					return path
 				}
-				return filepath.Join(dir, name, "webster", "summary.md")
+				return filepath.Join(dir, name, "weaver", "summary.md")
 			}
 			in.PriorRunRecordPaths = nil
 			for i, exists := range tt.prior {

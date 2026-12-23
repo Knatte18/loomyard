@@ -121,15 +121,6 @@ func PrepareEach(engines shuttleengine.EngineSet, specs map[string]shuttleengine
 
 // Compare returns the compared items of the reference engine's manifest that the compared engine's manifest lacks.
 // It matches by channel and key alone, so an omitted or unrun context counts as present.
-// The fork deny belongs to fork support,
-// so the result drops it when the compared engine does not meet the fork requirement.
-func Compare(engines shuttleengine.EngineSet, manifests map[string]shuttleengine.Manifest) []shuttleengine.ManifestItem {
-	missing := shuttleengine.MissingItems(manifests[ReferenceEngine], manifests[ComparedEngine])
-	compared, _ := engines.Lookup(ComparedEngine)
-	if supporter, ok := compared.(shuttleengine.RequirementSupporter); ok && supporter.Supports(shuttleengine.RequirementForks) {
-		return missing
-	}
-	return slices.DeleteFunc(missing, func(item shuttleengine.ManifestItem) bool {
-		return item.Channel == shuttleengine.ChannelGuard && item.Key == shuttleengine.WebsterForkDenyKey
-	})
+func Compare(manifests map[string]shuttleengine.Manifest) []shuttleengine.ManifestItem {
+	return shuttleengine.MissingItems(manifests[ReferenceEngine], manifests[ComparedEngine])
 }

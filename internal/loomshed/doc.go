@@ -6,8 +6,7 @@
 // It takes told absolute paths and has no direct production import of internal/lymcwd -- see PATTERN-cwd-resolution.
 //
 // The stops its gate rows halt on each name a way forward, as contracts/specs/refusal-spec.md defines one.
-// Both implementer rows, Webster's and Weaver's, run a guard first, so one run stays on one implementer.
-// A row whose run holds the other implementer's begun batches stops without spawning anything.
+// The Weaver row reads the run record first, so a state file that cannot be read stops it without spawning anything.
 //
 // Its plan gates and the discussion gate's citation check resolve refs and symbols through a told planindex.Index,
 // so the package links no tree-sitter grammar.
@@ -55,7 +54,7 @@
 //
 // The verify gate (NewVerifyGate) is told its verify command by the recipe's wiring and never parses the plan itself.
 // The command is the row's own `lym gate test --wait --gate <key>` call,
-// so each fix row and writer runs its own key and shares no pass with Webster's end gate.
+// so each fix row and writer runs its own key and shares no pass with Weaver's plan-level verify.
 // The gate judges the files as the row's agent wrote them, and no step rewrites them while that agent may still edit.
 // WithFormatStepOnDone formats and commits the changes since the merge base once a row's producer reports Done.
 // WithFormatStepOnFix does so once a fix row hands on a finished fix, which it does as a budget-exempt Stuck.
@@ -93,13 +92,13 @@
 // Failing exits name their way forward, and any other exit code, a timeout or an unjudged run fails terminally.
 // A labels or record read error is the gate's returned error.
 //
-// The Plan-Write rotation archives the prior plan and webster's run record,
-// so the next Webster run starts over the new plan instead of refusing the old record's plan drift.
-// A run holding webster's run lock refuses the archive before any plan file moves.
+// The Plan-Write rotation archives the prior plan and the run record,
+// so the next Weaver run starts over the new plan instead of refusing the old record's plan drift.
+// A run holding Weaver's run lock refuses the archive before any plan file moves.
 // `_lym/plan/`'s top-level files hold exactly one plan generation.
 // A retired generation lives in the rotation's archive or under `round-<N>/prior-generation/` in the rework round.
 // This package declares the round layout once.
-// Webster's and Weaver's run records and the Plan-Review and Code-Review run directories are generation-scoped:
+// The run record and the Plan-Review and Code-Review run directories are generation-scoped:
 // they move into the round with the plan, so the next generation starts with none.
 //
 // The Discussion-Write and Darn-Write producers share runAndCommit.
@@ -202,7 +201,7 @@
 //
 // PlanReviewSkippable classifies the live plan generation from the committed round records.
 // It answers false while the plan amendment record exists.
-// ArchivedRunRecordDirs lists each round's archived webster and weaver run records.
+// ArchivedRunRecordDirs lists each round's archived run record.
 //
 // InterruptPolicies also names the pawl recipe's Beam-Up, Beam-Await and Beam-Down rows as reinvoke:
 // each spawns no agent and is idempotent.

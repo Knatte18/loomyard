@@ -29,7 +29,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 func readNote(t *testing.T, path string) string {
@@ -320,7 +319,7 @@ func (f *haltFixture) stepOver(t *testing.T, preStep func(context.Context) (stri
 // TestStep_HaltWritesTheHaltNoteAndNoReflection drives step through a halt:
 // the envelope reports friction skipped and the halt note is on disk.
 // A producer that returns Stuck on a row with no OnStuck halts blocked as an escalation.
-// The refusal note that producer wrote stays.
+// The note that producer wrote into the friction directory stays.
 // A producer that returns an error gets an error envelope, and the note names the error.
 // Its anomaly kind is a build skew for a board stencil a newer lym build wrote.
 // It is also a build skew for a config refusal of a hub such a build reconciled.
@@ -331,7 +330,7 @@ func TestStep_HaltWritesTheHaltNoteAndNoReflection(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// err is the producer's error; nil makes it write a refusal note and return Stuck.
+		// err is the producer's error; nil makes it write a friction note and return Stuck.
 		err         error
 		wantAnomaly string
 	}{
@@ -365,14 +364,8 @@ func TestStep_HaltWritesTheHaltNoteAndNoReflection(t *testing.T) {
 				if tt.err != nil {
 					return "", shedengine.OutputPointer{}, tt.err
 				}
-				err := websterengine.WriteRefusalNote(f.frictionDir, websterengine.RefusalNote{
-					Verb:    "begin-batch",
-					Args:    "03",
-					Message: "the plan drifted",
-					Fields:  map[string]any{"plan_drifted": true},
-				})
-				if err != nil {
-					t.Errorf("WriteRefusalNote() = %v; want nil", err)
+				if err := os.WriteFile(filepath.Join(f.frictionDir, "producer-note.md"), []byte("the plan drifted\n"), 0o644); err != nil {
+					t.Errorf("WriteFile(producer-note.md) = %v; want nil", err)
 				}
 				return shedengine.Stuck, shedengine.OutputPointer{}, nil
 			})
@@ -384,8 +377,8 @@ func TestStep_HaltWritesTheHaltNoteAndNoReflection(t *testing.T) {
 				if envelope["state"] != string(shedengine.StateBlocked) {
 					t.Fatalf("envelope state = %v; want %q; envelope = %v", envelope["state"], shedengine.StateBlocked, envelope)
 				}
-				if _, err := os.Stat(filepath.Join(f.frictionDir, "webster-refusal-begin-batch.md")); err != nil {
-					t.Errorf("webster refusal note = %v; want it on disk", err)
+				if _, err := os.Stat(filepath.Join(f.frictionDir, "producer-note.md")); err != nil {
+					t.Errorf("producer note = %v; want it on disk", err)
 				}
 			} else {
 				if code == 0 || envelope["ok"] != false {

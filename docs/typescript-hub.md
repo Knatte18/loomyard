@@ -11,7 +11,7 @@ Another package manager, or another test runner, is outside this setup.
 ## The preset
 
 `lym config preset typescript`, run from the hub's prime, writes this guide's setup into the hub's config:
-`gate.scoper`, the build step, the `tier0` tier, `gate.gates.webster` at scope `diff`, `gate.inert_paths`,
+`gate.scoper`, the build step, the `tier0` tier, `gate.gates.weave` at scope `diff`, `gate.inert_paths`,
 `gate.refuse_raw`, `lenses.lens_set` and `language.skills`.
 The other gate keys keep the template's tiers and scopes.
 Those are the ones [below](#inert-paths-and-gate-keys) recommends.
@@ -212,8 +212,7 @@ The recommended keys keep the whole suite to the landing gates:
 gates:
   card: {tiers: [0], scope: card}
   batch: {tiers: [0], scope: card}
-  webster: {tiers: [0], scope: diff}
-  webster-fix: {tiers: [0], scope: diff}
+  weave: {tiers: [0], scope: diff}
   darn-write: {tiers: [0], scope: own}
   code-burler-fix: {tiers: [0], scope: own}
   pr-review: {tiers: [0], scope: diff}

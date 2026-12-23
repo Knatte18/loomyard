@@ -59,7 +59,7 @@ func TestInnerRun_ParentLockReleasesAStalledLoopsRecord(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			h := newLockHarness(t, shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Webster"})
+			h := newLockHarness(t, shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Weave"})
 			h.record = loopRecord()
 			h.agents, h.agentsErr = tt.agents, tt.agentsErr
 			h.keeps = tt.keeps

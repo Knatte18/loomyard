@@ -1,21 +1,21 @@
-profiles:   # named batchifier settings; each implementer names the one it batches with in its own config (webster.batch_profile, weaver.batch_profile); the operator may add profiles of their own
+profiles:   # named batchifier settings; an implementer names the one it batches with in its own config (weaver.batch_profile); the operator may add profiles of their own
   identity:   # one card, one batch
     batchifier: identity
-  wide:   # the dag batchifier at the budget a Webster fork holds: cards grouped by dependency order and shared code, out of plan order where no dependency forbids it; each batch is priced at its position, since a fork inherits Merriam's context, which grows per batch
+  wide:   # the dag batchifier at a larger budget: cards grouped by dependency order and shared code, out of plan order where no dependency forbids it; each batch is priced at its position, for a session that inherits a context growing per batch
     batchifier: dag
     max_cards: 6   # most cards one batch holds, at least 2
     budget: 300000  # a batch of two or more cards never exceeds this peak context, in tokens; a card over it runs alone
     weights:   # the estimator's coefficients, in context tokens or messages
-      orientation: 31400   # context Merriam gains between loading its start base and spawning its first fork; the start base itself is computed from what Merriam loads
-      batch_growth: 7000   # context Merriam gains per finished batch, so a fork at position k starts at the start base + batcher.profiles.wide.weights.orientation + (k-1) * batcher.profiles.wide.weights.batch_growth
-      fork_messages: 4   # messages a fork spends before its first card
+      orientation: 31400   # context an inheriting session holds when its first batch starts
+      batch_growth: 7000   # context an inheriting session gains per finished batch, so a batch at position k starts at batcher.profiles.wide.weights.orientation + (k-1) * batcher.profiles.wide.weights.batch_growth
+      fork_messages: 4   # messages a batch spends before its first card
       message_context: 300   # context one model call adds
       target_messages: 6   # model calls per target a card names
       test_file_messages: 0.5   # messages per test file in a card's target directories
       uses_messages: 2   # messages per Uses entry
       context_per_line: 12   # context a read file adds per line
       package_context: 2000   # context a target directory adds, once for its package and once for its tests
-      write_per_card_line: 12   # context a card's output adds per line of its card text, which carries the code the fork writes
+      write_per_card_line: 12   # context a card's output adds per line of its card text, which carries the code the session writes
   cautious:   # the cost batchifier, which groups only cards adjacent in the plan into the fewest batches that fit, with the wide profile's estimator at a tighter budget
     batchifier: cost
     max_cards: 6

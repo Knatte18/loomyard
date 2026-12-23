@@ -6,6 +6,7 @@
 package loomcli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -44,7 +45,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/envkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // TestWire_MissingHubLandingConfigNamesWayForward asserts that wire fails on a hub without the hub-wide landing config,
@@ -74,8 +74,8 @@ func TestWire_BatchProfileFaults(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	websterNaming := func(profile string) string {
-		return strings.Replace(websterengine.ConfigTemplate(), "batch_profile: wide", "batch_profile: "+profile, 1)
+	weaverNaming := func(profile string) string {
+		return strings.Replace(weaverengine.ConfigTemplate(), "batch_profile: dag", "batch_profile: "+profile, 1)
 	}
 	tests := []struct {
 		name string
@@ -85,20 +85,12 @@ func TestWire_BatchProfileFaults(t *testing.T) {
 		// afterWire holds the config files rewritten between wire and the Preflight check.
 		afterWire        map[string]string
 		wantWireErr      []string
-		wantPreflightErr string
+		wantPreflightErr []string
 	}{
 		{
-			name:    "UnknownWebsterProfileRefusesWire",
-			configs: map[string]string{"webster": websterNaming("nope")},
-			wantWireErr: []string{
-				`webster.batch_profile "nope"`,
-				"; way forward: fix batcher.yaml, or webster.batch_profile where it names no profile, then re-run the verb",
-			},
-		},
-		{
-			name:        "RetiredActiveKeyRefusesWireWithItsOwnWayForward",
-			configs:     map[string]string{"batcher": "active: wide\n"},
-			wantWireErr: []string{"batcher.active", `"lym config reconcile --layer default --apply" from the hub's prime worktree, which removes a key the template lacks`},
+			name:             "RetiredActiveKeyFailsPreflightWithItsOwnWayForward",
+			configs:          map[string]string{"batcher": "active: wide\n"},
+			wantPreflightErr: []string{"batcher.active", `"lym config reconcile --layer default --apply" from the hub's prime worktree, which removes a key the template lacks`},
 		},
 		{
 			name:        "UnloadableWeaverConfigRefusesWire",
@@ -107,17 +99,17 @@ func TestWire_BatchProfileFaults(t *testing.T) {
 		},
 		{
 			name:             "UnknownWeaverProfileFailsPreflight",
-			configs:          map[string]string{"weaver": strings.Replace(weaverengine.ConfigTemplate(), "batch_profile: dag", "batch_profile: nope", 1)},
-			wantPreflightErr: `weaver.batch_profile "nope"`,
+			configs:          map[string]string{"weaver": weaverNaming("nope")},
+			wantPreflightErr: []string{`weaver.batch_profile "nope"`},
 		},
 		{
-			name: "WebsterProfileRemovedAfterWireFailsPreflight",
+			name: "WeaverProfileRemovedAfterWireFailsPreflight",
 			configs: map[string]string{
 				"batcher": "profiles:\n  mine:\n    batchifier: identity\n",
-				"webster": websterNaming("mine"),
+				"weaver":  weaverNaming("mine"),
 			},
 			afterWire:        map[string]string{"batcher": "profiles: {}\n"},
-			wantPreflightErr: `webster.batch_profile "mine"`,
+			wantPreflightErr: []string{`weaver.batch_profile "mine"`},
 		},
 	}
 	for _, tt := range tests {
@@ -151,8 +143,11 @@ func TestWire_BatchProfileFaults(t *testing.T) {
 				t.Fatalf("wire() = %v; want nil", err)
 			}
 			write(tt.afterWire)
-			if err := c.env.PreflightBatcher(); err == nil || !strings.Contains(err.Error(), tt.wantPreflightErr) {
-				t.Errorf("c.env.PreflightBatcher() = %v; want an error containing %q", err, tt.wantPreflightErr)
+			preflightErr := c.env.PreflightBatcher()
+			for _, want := range tt.wantPreflightErr {
+				if preflightErr == nil || !strings.Contains(preflightErr.Error(), want) {
+					t.Errorf("c.env.PreflightBatcher() = %v; want an error containing %q", preflightErr, want)
+				}
 			}
 		})
 	}
@@ -160,7 +155,8 @@ func TestWire_BatchProfileFaults(t *testing.T) {
 
 // TestWire_DefaultConfig drives wire once over the default config and asserts the assembled receiver.
 // The steps read the one wired receiver and run in order.
-// The last step writes a status file into the run directory the wired paths name, which no earlier step reads.
+// The late steps write a status file and a gate.yaml, and the last one rewrites fabric.yaml;
+// no earlier step reads what they write.
 func TestWire_DefaultConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -209,12 +205,8 @@ func TestWire_DefaultConfig(t *testing.T) {
 			t.Error("c.env.Now = nil; want a non-nil clock")
 		}
 		// The parent branch reader's result needs a git repository, so only its presence is checked here.
-		if c.runDeps.ParentBranch == nil || c.env.WebsterDeps.ParentBranch == nil {
-			t.Errorf("runDeps.ParentBranch nil = %v, env.WebsterDeps.ParentBranch nil = %v; want the origin-record reader in both", c.runDeps.ParentBranch == nil, c.env.WebsterDeps.ParentBranch == nil)
-		}
-		// loom is hub-only, so it never uses websterengine.NeverMatches, the standalone stand-in.
-		if _, ok := c.runDeps.RefMatcher.(*fabricengine.RefScanner); !ok {
-			t.Errorf("runDeps.RefMatcher = %T; want *fabricengine.RefScanner", c.runDeps.RefMatcher)
+		if c.runDeps.ParentBranch == nil || c.env.WeaverDeps.ParentBranch == nil {
+			t.Errorf("runDeps.ParentBranch nil = %v, env.WeaverDeps.ParentBranch nil = %v; want the origin-record reader in both", c.runDeps.ParentBranch == nil, c.env.WeaverDeps.ParentBranch == nil)
 		}
 		if c.env.Shuttle != c.runner {
 			t.Errorf("c.env.Shuttle = %v; want the same *shuttleengine.Runner value as c.runner = %v", c.env.Shuttle, c.runner)
@@ -250,44 +242,36 @@ func TestWire_DefaultConfig(t *testing.T) {
 		}
 	})
 
-	t.Run("webster deps are fully populated", func(t *testing.T) {
+	t.Run("weaver deps are fully populated", func(t *testing.T) {
 		deps := c.runDeps
-		if deps.Starter == nil {
-			t.Error("runDeps.Starter = nil; want the runnerMasterStarter adapter")
+		if deps.Runner != c.runner {
+			t.Errorf("runDeps.Runner = %v; want the constructed shuttle runner %v", deps.Runner, c.runner)
 		}
-		if deps.Stopper == nil {
-			t.Error("runDeps.Stopper = nil; want the constructed shuttle runner")
+		if deps.Fixer == nil {
+			t.Error("runDeps.Fixer = nil; want the verify fixer over the runner")
 		}
-		if deps.Engines == nil {
-			t.Error("runDeps.Engines = nil; want the constructed engine set")
+		if deps.Reed == nil {
+			t.Error("runDeps.Reed = nil; want the constructed reed engine")
 		}
-		if deps.Roles == nil {
-			t.Error("runDeps.Roles = nil; want the resolved role map")
+		if deps.Geom.RunDir == "" {
+			t.Error("runDeps.Geom.RunDir = \"\"; want the told weaver geometry")
 		}
-		if deps.Batcher == nil || deps.Batcher.Name() != "wide" {
-			t.Errorf("runDeps.Batcher = %v; want the %q batchifier webster.yaml names", deps.Batcher, "wide")
+		if deps.CommitRecords == nil || deps.RecordsHead == nil {
+			t.Errorf("runDeps.CommitRecords nil = %v, RecordsHead nil = %v; want both set", deps.CommitRecords == nil, deps.RecordsHead == nil)
 		}
-		if deps.Geom.WebsterDir == "" {
-			t.Error("runDeps.Geom.WebsterDir = \"\"; want the told webster geometry")
-		}
-		if deps.ReadOnly == nil {
-			t.Error("runDeps.ReadOnly = nil; want the read-only classifier beside the reference matcher")
-		}
-		// wire only stores the lister and looks up no engine for it:
-		// status and pause, which run wire, are never refused by the webster.master key.
-		if deps.InstructionFiles == nil {
-			t.Error("runDeps.InstructionFiles = nil; want Master's instruction file lister")
+		if deps.Deliver == nil || deps.DriftAmendments == nil {
+			t.Errorf("runDeps.Deliver nil = %v, DriftAmendments nil = %v; want both set", deps.Deliver == nil, deps.DriftAmendments == nil)
 		}
 
-		// The same value must also sit verbatim in c.env.WebsterDeps.
+		// The same value must also sit verbatim in c.env.WeaverDeps.
 		// A func field cannot be compared, so the reader is checked for presence, then cleared from the copies compared.
-		envGeom, runGeom := c.env.WebsterDeps.Geom, deps.Geom
+		envGeom, runGeom := c.env.WeaverDeps.Geom, deps.Geom
 		if envGeom.GateConfig == nil || runGeom.GateConfig == nil {
-			t.Error("a webster geometry carries no GateConfig reader; want hubgeom.WebsterGeometry's")
+			t.Error("a weaver geometry carries no GateConfig reader; want hubgeom.WeaverGeometry's")
 		}
 		envGeom.GateConfig, runGeom.GateConfig = nil, nil
 		if !reflect.DeepEqual(envGeom, runGeom) {
-			t.Error("c.env.WebsterDeps is not the same value stored in c.runDeps")
+			t.Error("c.env.WeaverDeps is not the same value stored in c.runDeps")
 		}
 	})
 
@@ -548,6 +532,43 @@ func TestWire_DefaultConfig(t *testing.T) {
 		const want = "the hub declares tiers but no tier0"
 		if err := c.env.PreflightGate(); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("c.env.PreflightGate() = %v; want an error containing %q", err, want)
+		}
+	})
+
+	// The loader reads fabric.yaml on each call, so rewriting it after wire reaches it.
+	// Neither this step nor its rows are parallel: they rewrite one file.
+	t.Run("the secret patterns of fabric.yaml reach the weaver deps", func(t *testing.T) {
+		rows := []struct {
+			name        string
+			secretPaths string
+			wantPattern string
+			wantInvalid bool
+		}{
+			{"AddedPattern", "secret_paths: \"*.key\"\n", "*.key", false},
+			{"MalformedPattern", "secret_paths: \"[unclosed\"\n", "", true},
+		}
+		for _, row := range rows {
+			t.Run(row.name, func(t *testing.T) {
+				writeConfigFile(t, boardConfigFile(loc.HubPath, "fabric"), "branch_prefix: \"\"\npathspec: _lym\n"+row.secretPaths)
+				if c.env.WeaverDeps.SecretPaths == nil {
+					t.Fatal("env.WeaverDeps.SecretPaths = nil; want the fabric.yaml loader")
+				}
+
+				matcher, err := c.env.WeaverDeps.SecretPaths()
+
+				if row.wantInvalid {
+					if !errors.Is(err, configengine.ErrInvalid) {
+						t.Fatalf("SecretPaths() error = %v; want errors.Is(err, configengine.ErrInvalid)", err)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("SecretPaths() error = %v; want nil", err)
+				}
+				if pattern, matched := matcher.Match("tls/server.key"); !matched || pattern != row.wantPattern {
+					t.Errorf("Match(tls/server.key) = (%q, %v); want (%q, true)", pattern, matched, row.wantPattern)
+				}
+			})
 		}
 	})
 }
@@ -813,14 +834,14 @@ func TestWireLightweight_FillsThePathsWithoutLoadingAnyConfig(t *testing.T) {
 	}
 }
 
-// TestWire_FrictionDirFillsBurlerAndWebster asserts wire fills the resolved friction directory into
+// TestWire_FrictionDirFillsBurlerAndWeaver asserts wire fills the resolved friction directory into
 // both told engines: the burlerEngine constructor's fifth argument and c.runDeps.FrictionDir.
 // The directory is filled when loom.friction.model is non-empty;
 // when the key is present but empty, the empty string goes into both and into c.frictionDir.
 // Non-empty assertions compare against loomengine.LoomFrictionDir(loc)'s result, not a hand-built path literal.
 //
-//testtiming:keep pins the resolved friction directory filled into c.frictionDir, the webster run deps and its env copy when loom.friction.model is set, and the empty string in all three when it is present but empty; the covering test wires with the default config only
-func TestWire_FrictionDirFillsBurlerAndWebster(t *testing.T) {
+//testtiming:keep pins the resolved friction directory filled into c.frictionDir, the weaver run deps and its env copy when loom.friction.model is set, and the empty string in all three when it is present but empty; the covering test wires with the default config only
+func TestWire_FrictionDirFillsBurlerAndWeaver(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -854,8 +875,8 @@ func TestWire_FrictionDirFillsBurlerAndWebster(t *testing.T) {
 			if c.runDeps.FrictionDir != want {
 				t.Errorf("c.runDeps.FrictionDir = %q; want %q", c.runDeps.FrictionDir, want)
 			}
-			if c.env.WebsterDeps.FrictionDir != want {
-				t.Errorf("c.env.WebsterDeps.FrictionDir = %q; want %q", c.env.WebsterDeps.FrictionDir, want)
+			if c.env.WeaverDeps.FrictionDir != want {
+				t.Errorf("c.env.WeaverDeps.FrictionDir = %q; want %q", c.env.WeaverDeps.FrictionDir, want)
 			}
 		})
 	}
@@ -917,10 +938,10 @@ func TestWire_ReviewKeysReachTheEnv(t *testing.T) {
 	if len(code.Fix) != 1 || code.Fix[0].Model != "sonnet" || code.Fix[0].Effort != "medium" {
 		t.Errorf("Segments[Code-Review].Models.Fix = %+v; want one sonnet entry of effort medium", code.Fix)
 	}
-	if c.env.WebsterRecord == nil {
-		t.Error("c.env.WebsterRecord = nil; want the closure over loomshed.WebsterRecordNote")
-	} else if got := c.env.WebsterRecord(); got != "none" {
-		t.Errorf("c.env.WebsterRecord() = %q; want none for an anchor with no webster run record", got)
+	if c.env.RunRecord == nil {
+		t.Error("c.env.RunRecord = nil; want the closure over loomshed.RunRecordNote")
+	} else if got := c.env.RunRecord(); got != "none" {
+		t.Errorf("c.env.RunRecord() = %q; want none for an anchor with no weaver run record", got)
 	}
 
 	// Each loom segment's entry joins the models, keys and Bouncer pair with its resolved budget and hard cap:
@@ -1104,7 +1125,7 @@ func TestWire_ReviewKeysReachTheEnv(t *testing.T) {
 }
 
 // TestWire_LanguageSkills asserts wire loads the hub's language.yaml once.
-// It tells the list to the Webster deps and the darn writer's table,
+// It tells the list to the Weaver deps and the darn writer's table,
 // and the sampler session over the same hub carries the darn writer's skills.
 // An unusable file halts wire with the module's way forward.
 func TestWire_LanguageSkills(t *testing.T) {
@@ -1125,7 +1146,7 @@ func TestWire_LanguageSkills(t *testing.T) {
 		wantTools     []string
 	}{
 		{
-			name:          "a listed language reaches the Webster deps and the darn writer after its own, and a retired verify_tiers still loads",
+			name:          "a listed language reaches the Weaver deps and the darn writer after its own, and a retired verify_tiers still loads",
 			content:       "skills:\n  - scribe:golang-code\n  - scribe:golang-testing\nverify_tiers:\n  - build first\n  - vet second\nrename_tools:\n  - gopls rename\n",
 			gate:          "two",
 			wantSkills:    []string{"scribe:golang-code", "scribe:golang-testing"},

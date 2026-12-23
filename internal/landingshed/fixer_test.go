@@ -80,7 +80,7 @@ func TestFixerTable(t *testing.T) {
 			t.Errorf("table values mode/merged_tip = %q/%q; want %q/merged456", table.Values["mode"], table.Values["merged_tip"], FixerModeFinalize)
 		}
 
-		prompt := describeLeadPrompt(t, in.StencilsDir, "ab:cd:webster", table)
+		prompt := describeLeadPrompt(t, in.StencilsDir, "ab:cd:weaver", table)
 		for _, v := range []string{string(FixerModeFinalize), in.DecisionRecordPath, in.MergeRecordPath, in.PlanDir, in.FailureRecordPath, in.MergedTip, in.ReportPath, in.TaskBranch, in.ParentBranch, in.Slug} {
 			if !strings.Contains(prompt, v) {
 				t.Errorf("prompt does not contain input value %q", v)
@@ -106,7 +106,7 @@ func TestFixerTable(t *testing.T) {
 				t.Errorf("finalize table Optional = %v; want it to list %q", table.Optional, name)
 			}
 		}
-		prompt := describeLeadPrompt(t, in.StencilsDir, "ab:cd:webster", table)
+		prompt := describeLeadPrompt(t, in.StencilsDir, "ab:cd:weaver", table)
 		if strings.Contains(prompt, "{{") {
 			t.Errorf("prompt carries an unrendered marker: %q", prompt)
 		}

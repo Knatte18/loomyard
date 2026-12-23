@@ -189,12 +189,6 @@ func TestCountRun(t *testing.T) {
 	if run.Duplicates != 3 {
 		t.Errorf("duplicates = %d, want 3", run.Duplicates)
 	}
-	if run.BaseSHA != "early00" {
-		t.Errorf("BaseSHA = %q, want the earliest successful begin-batch envelope's early00", run.BaseSHA)
-	}
-	if run.WebsterEngine != fakeEngine {
-		t.Errorf("WebsterEngine = %q, want %q, the engine that located the webster session", run.WebsterEngine, fakeEngine)
-	}
 
 	// A key repeated across two sessions of one engine counts once and adds one to Duplicates.
 	const dedupeTree = "/hub/dedupe"
@@ -212,9 +206,6 @@ func TestCountRun(t *testing.T) {
 	if got := deduped.Roles["burler"]; got.Usage.Output != 12 || got.Sessions != 2 || deduped.Duplicates != 1 {
 		t.Errorf("same-engine repeat: burler output = %d over %d sessions, Duplicates = %d; want 12 over 2 sessions, 1", got.Usage.Output, got.Sessions, deduped.Duplicates)
 	}
-	if deduped.WebsterEngine != "" {
-		t.Errorf("WebsterEngine = %q for a run with no webster session; want empty", deduped.WebsterEngine)
-	}
 	// A second engine on the same worktree counts beside the first, and the same key under each engine counts twice.
 	second := newFakeTranscripts()
 	second.add(dedupeTree, time.Time{}, sessionOf(readOf("r.jsonl", "ly:dedupe:burler", shared())))
@@ -229,88 +220,13 @@ func TestCountRun(t *testing.T) {
 		t.Errorf("two engines: burler output = %d over %d sessions, Duplicates = %d; want 17 over 3 sessions, 1", got.Usage.Output, got.Sessions, twoEngines.Duplicates)
 	}
 
-	bare, err := CountRun(oneEngine("/hub/no-base", sessionOf(readOf("w.jsonl", "ly:no-base:webster",
-		bashUse("refused", "lym webster begin-batch 1"),
-		toolResultFor("refused", "2026-01-02T02:00:00Z", `{"ok":false,"error":"paused"}`),
-		// A begin-batch result without a timestamp does not set the base.
-		bashUse("untimed", "lym webster begin-batch 2"),
-		shuttleengine.TranscriptEntry{Role: shuttleengine.EntryUser, ToolResults: []shuttleengine.ToolResult{{CallID: "untimed", Text: `{"start_sha":"untimed0"}`}}},
-	))), "/hub/no-base", "no-base", time.Time{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bare.BaseSHA != "" {
-		t.Errorf("BaseSHA = %q, want empty for a run with no successful timestamped begin-batch pair", bare.BaseSHA)
-	}
-
-	// Two Merriam sessions, the earlier-started one in the read that sorts last.
-	// The first holds the skill-load turn and its assistant messages before the launch line, then the prompt read.
-	launch := func(ts, path string) shuttleengine.TranscriptEntry {
-		e := userAt(ts, "Read "+path+" in full first")
-		e.PromptPath = path
-		return e
-	}
-	readUse := func(id, useID, path string, cacheRead int) shuttleengine.TranscriptEntry {
-		e := assistant(id, "model-a", 1, cacheRead)
-		e.ToolCalls = []shuttleengine.ToolCall{{ID: useID, Kind: shuttleengine.ToolFileRead, Path: path}}
-		return e
-	}
-	const merriamName = "ly:merriams:webster"
-	merriams := oneEngine("/hub/merriams",
-		sessionOf(readOf("z-first.jsonl", merriamName,
-			userAt("2026-01-02T01:00:00Z", "load the skills"),
-			assistant("s1", "model-a", 1, 100),
-			launch("2026-01-02T01:00:05Z", "/p/prompt.md"),
-			readUse("s2", "other", "/p/other.md", 150),
-			toolResultFor("other", "2026-01-02T01:00:06Z", "other"),
-			readUse("s3", "prompt", "/p/prompt.md", 200),
-			toolResultFor("prompt", "2026-01-02T01:00:07Z", "prompt"),
-			assistant("s4", "model-a", 1, 300),
-			assistant("s5", "model-a", 1, 400),
-		)),
-		sessionOf(readOf("a-second.jsonl", merriamName,
-			launch("2026-01-02T02:00:00Z", "/p/prompt.md"),
-			assistant("t1", "model-a", 1, 100),
-		)),
-		sessionOf(readOf("m-list.jsonl", merriamName,
-			launch("2026-01-02T03:00:00Z", "/p/list.md"),
-			readUse("u1", "list", "/p/list.md", 100),
-			toolResultFor("list", "2026-01-02T03:00:01Z", "prompt"),
-			assistant("u2", "model-a", 1, 500),
-		)),
-		// A read that ends at the prompt read's result has nothing to measure.
-		sessionOf(readOf("b-ends.jsonl", merriamName,
-			launch("2026-01-02T04:00:00Z", "/p/prompt.md"),
-			readUse("v1", "ends", "/p/prompt.md", 100),
-			toolResultFor("ends", "2026-01-02T04:00:01Z", "prompt"),
-		)),
-	)
-	withMerriams, err := CountRun(merriams, "/hub/merriams", "merriams", time.Time{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantMerriams := []MerriamStart{
-		{Session: "z-first.jsonl", Started: time.Date(2026, 1, 2, 1, 0, 0, 0, time.UTC), StartContext: 301},
-		{Session: "a-second.jsonl", Started: time.Date(2026, 1, 2, 2, 0, 0, 0, time.UTC), NoStart: "no Read of the prompt file /p/prompt.md"},
-		{Session: "m-list.jsonl", Started: time.Date(2026, 1, 2, 3, 0, 0, 0, time.UTC), StartContext: 501},
-		{Session: "b-ends.jsonl", Started: time.Date(2026, 1, 2, 4, 0, 0, 0, time.UTC), NoStart: "no assistant message after the prompt Read's result"},
-	}
-	if !slices.EqualFunc(withMerriams.Merriams, wantMerriams, func(got, want MerriamStart) bool {
-		return got.Session == want.Session && got.Started.Equal(want.Started) && got.StartContext == want.StartContext && got.NoStart == want.NoStart
-	}) {
-		t.Errorf("Merriams = %+v, want %+v", withMerriams.Merriams, wantMerriams)
-	}
-
-	// A bound leaves out a webster session that starts before it, with its fork, and a session with no timestamped line.
+	// A bound leaves out a weaver session that starts before it, with its fork, and a session with no timestamped line.
 	bound := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
 	bounded := oneEngine("/hub/bounded",
-		sessionOf(readOf("e-webster.jsonl", "ly:bounded:webster",
-			launch("2026-01-02T10:00:00Z", "/p/prompt.md"),
-			bashUse("old", "lym webster begin-batch 1"),
-			toolResultFor("old", "2026-01-02T10:01:00Z", `{"batch":"01-alpha","start_sha":"old0000"}`),
+		sessionOf(readOf("e-weaver.jsonl", "ly:bounded:weaver",
+			userAt("2026-01-02T10:00:00Z", "go"),
 			timedAssistant("old1", "model-a", "2026-01-02T10:02:00Z", 50),
 		), readOf("agent-old.jsonl", "",
-			toolResult("2026-01-02T10:03:00Z", "- `_lym/plan/01-alpha.md`"),
 			timedAssistant("oldfork", "model-a", "2026-01-02T10:04:00Z", 7),
 		)),
 		sessionOf(readOf("n-none.jsonl", "ly:bounded:burler", assistant("none1", "model-a", 9, 0))),
@@ -326,9 +242,6 @@ func TestCountRun(t *testing.T) {
 	if len(afterBound.Roles) != 1 || afterBound.Roles["burler"] == nil || afterBound.Roles["burler"].Usage != (Usage{Output: 4}) || afterBound.Roles["burler"].Sessions != 1 {
 		t.Errorf("bounded roles = %+v; want only the later session's burler usage", afterBound.Roles)
 	}
-	if len(afterBound.Forks) != 0 || len(afterBound.Merriams) != 0 || afterBound.BaseSHA != "" {
-		t.Errorf("bounded run holds forks %+v, Merriams %+v, BaseSHA %q; want none from the left-out session", afterBound.Forks, afterBound.Merriams, afterBound.BaseSHA)
-	}
 	if want := time.Date(2026, 1, 2, 13, 0, 0, 0, time.UTC); !afterBound.First.Equal(want) || afterBound.LeftOut != 2 || !afterBound.Bound.Equal(bound) {
 		t.Errorf("bounded First = %v, LeftOut = %d, Bound = %v; want %v, 2, %v", afterBound.First, afterBound.LeftOut, afterBound.Bound, want, bound)
 	}
@@ -340,44 +253,12 @@ func TestCountRun(t *testing.T) {
 		t.Errorf("bounded report lacks %q:\n%s", want, boundedReport.String())
 	}
 
-	wantForks := []ForkTally{
-		{
-			Slug: "my-task", File: "agent-1.jsonl", Cards: []string{"01-alpha", "02-beta"},
-			Session: "b.jsonl", StartContext: 6, Messages: 2, PeakContext: 10, Usage: Usage{Input: 2, Output: 6, CacheRead: 14},
-			Started: time.Date(2026, 1, 2, 3, 4, 5, 500_000_000, time.UTC),
-		},
-		{
-			Slug: "my-task", File: "agent-2.jsonl",
-			Session: "b.jsonl", StartContext: 3, Messages: 1, PeakContext: 3, Usage: Usage{Input: 1, Output: 3, CacheRead: 2},
-			Started: time.Date(2026, 1, 2, 3, 10, 0, 0, time.UTC),
-		},
-		{
-			Slug: "my-task", File: "agent-3.jsonl",
-			Session: "a-webster.jsonl", StartContext: 3, Messages: 1, PeakContext: 3, Usage: Usage{Input: 1, Output: 1, CacheRead: 2},
-			Started: time.Date(2026, 1, 2, 3, 15, 0, 0, time.UTC),
-		},
-	}
-	if len(run.Forks) != len(wantForks) {
-		t.Fatalf("forks = %+v, want %d forks", run.Forks, len(wantForks))
-	}
-	for i, want := range wantForks {
-		got := run.Forks[i]
-		if got.Slug != want.Slug || got.File != want.File || !slices.Equal(got.Cards, want.Cards) ||
-			got.Messages != want.Messages || got.PeakContext != want.PeakContext ||
-			got.StartContext != want.StartContext || got.Session != want.Session ||
-			got.Usage != want.Usage || !got.Started.Equal(want.Started) {
-			t.Errorf("fork %d = %+v, want %+v", i, got, want)
-		}
-	}
-
 	var buf bytes.Buffer
 	if err := (Report{Runs: []RunTally{run}}).WriteMarkdown(&buf); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"## my-task", "## All runs", "| └ forks | unpriced | 0.0% |", "opus: 3, sonnet: 1",
-		"## Webster forks\n\n| run | cards | start context | messages | peak context | weight |\n|---|---|---|---|---|---|\n" +
-			"| my-task | 01-alpha, 02-beta | 6 | 2 | 10 | 0.0M |\n| my-task | unattributed | 3 | 1 | 3 | 0.0M |\n| my-task | unattributed | 3 | 1 | 3 | 0.0M |\n",
+		"## my-task", "## All runs", "| └ webster forks | unpriced | 0.0% |", "opus: 3, sonnet: 1",
 	} {
 		if !strings.Contains(buf.String(), want) {
 			t.Errorf("report lacks %q:\n%s", want, buf.String())
@@ -472,7 +353,7 @@ func TestRecentRuns(t *testing.T) {
 		trees[[2]string{slug, seedRel}] = `{"recipe":"` + recipe + `","driver":"go"}`
 		trees[[2]string{slug, statusRel}] = `{"history":[` + strings.Join(entries, ",") + `]}`
 	}
-	full := []string{"Plan-Write", "Webster", "Finalize", "Friction-Reflect"}
+	full := []string{"Plan-Write", "Weave", "Finalize", "Friction-Reflect"}
 	for slug, age := range map[string]time.Duration{"old": 5 * time.Hour, "mid": 4 * time.Hour, "new": 3 * time.Hour, "inflight": 2 * time.Hour, "prime": 0} {
 		touch(filepath.Join(hub, slug), age)
 		archive(slug, shedrun.RecipeTapestry, full...)

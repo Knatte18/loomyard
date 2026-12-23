@@ -11,7 +11,7 @@ In lym, orchestration is Go (`loom`), so the `mill-*` lifecycle family becomes `
 |---|---|
 | One `lym` verb / deterministic | **`lym` verb** (no skill) |
 | Low value even in mill | **Discard** |
-| Git mechanics at commit time | **loom commit path** — Go-deterministic (fabric state) + webster's fork prompt template (worktree code). *Not* CLAUDE.md: always-on text gets forgotten |
+| Git mechanics at commit time | **loom commit path** — Go-deterministic (fabric state) + the implementer's card rules stencil (worktree code). *Not* CLAUDE.md: always-on text gets forgotten |
 | Session-coloring fact, unenforceable at a point-of-use | **CLAUDE.md** (loads every session; no mill skill lands here) |
 | Judgment, operator-invoked | **skill** |
 | Judgment, lym-spawned / autonomous | **prompt template** (stencil + shuttle) — Go can't call a skill |
@@ -160,7 +160,7 @@ Both consumers of that two-step pattern use it:
 | mill:mill-claim | `lym fabric add` / loom |
 | mill:mill-start | loom Discussion phase (a producer prompt) |
 | mill:mill-plan | loom Plan phase |
-| mill:mill-go | loom Webster phase |
+| mill:mill-go | loom Weave phase |
 | mill:mill-finalize | loom Finalize |
 | mill:mill-merge | loom Finalize + `lym fabric cleanup` (conflict → `ly-git-resolve`) |
 | mill:mill-merge-in | loom / fabric merge (conflict → `ly-git-resolve`) |
@@ -184,8 +184,8 @@ The rules live where commits actually happen.
 
 | mill skill | Why |
 |---|---|
-| mill:git-commit | Mechanics (stage-by-name, no `-A`, no force-push, no `--no-verify`, set upstream) enforced **in Go** where lym commits fabric state; message format + commit-per-fix ride **webster's fork prompt template** for worktree code. Lint / raddle-sync / main-gate are loom's job, not per-commit |
-| mill:git-workflow | Branch / PR / rebase / main-gate are **loom-enforced** (breaking them is clumsiness, not a rule to restate); message + staging discipline ride webster's fork prompt template |
+| mill:git-commit | Mechanics (stage-by-name, no `-A`, no force-push, no `--no-verify`, set upstream) enforced **in Go** where lym commits fabric state; message format + commit-per-fix ride **the `implementer-fragment-card` stencil** for worktree code. Lint / raddle-sync / main-gate are loom's job, not per-commit |
+| mill:git-workflow | Branch / PR / rebase / main-gate are **loom-enforced** (breaking them is clumsiness, not a rule to restate); message + staging discipline ride the `implementer-fragment-card` stencil |
 
 ### → burler's prompt template (lym-spawned judgment)
 

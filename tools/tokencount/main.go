@@ -5,7 +5,7 @@
 //	go run ./tools/tokencount
 //	go run ./tools/tokencount -last 10
 //	go run ./tools/tokencount -since 2026-10-31
-//	go run ./tools/tokencount -detail bugfix-sessions bugfix-webster
+//	go run ./tools/tokencount -detail bugfix-sessions bugfix-weaver
 //	go run ./tools/tokencount -hub ~/Code/loomyard-LYMHUB -out .scratch/tokens.md test-suite-prune-core
 //
 // The launchers beside this file, tokencount.sh and tokencount.cmd, are the intended entry points.
@@ -31,7 +31,7 @@
 // Slugs named on the command line are counted as given, finished or not.
 // Each registered shuttle engine that can locate a worktree's sessions finds them;
 // the engine that found a session reads it.
-// A session's forks, the Webster master's sub-agents, are read with it.
+// A session's forks, its sub-agents, are read with it.
 // An engine that cannot read transcripts is named in the report's header line "Not counted, no transcript reader:".
 // A session that is absent contributes nothing.
 // An engine's failure to locate or read a session fails the count, naming the session and the engine.
@@ -44,17 +44,12 @@
 // A main-session transcript is judged by the earliest timestamp of its user and assistant entries.
 // One with no such entry is left out when a bound exists, and counted under -no-cutoff.
 // A left-out transcript adds nothing to the run's tokens, cost, working intervals or session count;
-// nor to the Webster forks, Merriam starts, begin-batch base or transcript window, and its forks add nothing either.
+// nor to the transcript window, and its forks add nothing either.
 // The run's section reports how many were left out and the bound's date.
 // -no-cutoff drops the bound for every run.
 // A slug's earlier runs that share its worktree path then feed every figure the bound gates:
-// tokens, cost and working intervals; the session count, Webster forks, Merriam starts;
-// the begin-batch base, transcript window, and the orch charge with it.
+// tokens, cost and working intervals; the session count, the transcript window, and the orch charge with it.
 // It also drops the next-older tag's clamp on the span start.
-// With -calibrate the base and Merriam rows may come from an earlier run.
-// The plan is read from the newest plan commit before the run's first Webster fork, and may be an earlier run's.
-// With it come the peak table, the start table's base and the identity card counts.
-// Or the run is listed with "no plan commit before the first fork".
 // A span start taken from the earliest transcript when the seed has no started_at may be an earlier run's.
 //
 // A session's role is the part after the last colon of its strand name, as its engine read it:
@@ -68,16 +63,16 @@
 //
 // The report groups roles into segments by prefix.
 // Each segment holds the role equal to its key and every role leading with the key and "-".
-// The keys are discussion, plan, webster, merge, alignment, darn, drift and code,
-// and the segments are Discussion, Plan, Webster, Merge, Alignment, Darn, Drift and Code-Review.
+// The keys are discussion, plan, merge, alignment, darn, drift and code,
+// and the segments are Discussion, Plan, Merge, Alignment, Darn, Drift and Code-Review.
 // The Landing segment holds the roles of the landing rows' sessions:
 // describe, pr-reviewer, fixer and fix-reviewer, each a part labelled by its own name.
-// The webster recovery strand's role is a Webster part, and every other role an Other part labelled by its own name.
+// Every other role is an Other part labelled by its own name.
 // Within a segment each role is a part.
-// The key role is the writer, labelled "writer"; Webster's is labelled "Master" and Alignment's "session".
+// The key role is the writer, labelled "writer"; Alignment's is labelled "session".
 // Suffixes -burler-review, -burler-fix, -bouncer-judge and -bouncer-seed are labelled reviewer, fixer, judge and seed;
 // any other suffix is labelled by itself.
-// A fork role is its parent's part with " forks" appended; Webster's Master forks are labelled "forks" alone.
+// A fork role is its parent's part with " forks" appended.
 // So "+sub" shows nowhere in the report.
 // When the orchestrator is counted, an Orch segment holds the orch usage charged to the table's runs:
 // its session part and its forks part.
@@ -86,7 +81,7 @@
 // Its row names that cost averaged per run.
 //
 // The report opens with "Most expensive parts": the costliest parts of "All runs".
-// Each is named by segment and label ("Webster forks", "Plan reviewer");
+// Each is named by segment and label ("Plan writer forks", "Plan reviewer");
 // its row gives its cost, its share of the total cost and its cost per run.
 // "Cost per run" follows, with one row per run of its recipe:
 // its segment costs, the Orch segment's without the unattributed part, and its total; then an average row.
@@ -114,110 +109,10 @@
 // A message can be recorded in several transcripts, so usage is counted once per engine and message key within a run.
 // An engine collapses a message it recorded over several records into one; a repeat it collapsed counts as a duplicate.
 //
-// One fork is one fork transcript of a session whose role is webster.
-// The "Webster forks" section lists every such fork of every run, by run as listed and then by start time.
-// Each row gives the cards the fork ran, its start context, its counted messages, its peak context and its weight.
-// A fork's start context is the input + cache write + cache read of its first counted message:
-// the context Merriam held when it spawned the fork.
-// Its peak context is the largest such sum of any counted message.
-// The fork also records the name of the webster session transcript its own transcript sits under, its Merriam session.
-// A fork's cards are read from its prompt, never from commit times.
-// The prompt is the first tool result in the fork's transcript holding a card pointer line:
-// a "- `<path>/NN-<slug>.md`" bullet with nothing after the closing backtick.
-// A file read's line-number prefix is ignored, and the cards are every such line of that one result.
-// A fork whose transcript has no such result is listed as unattributed.
-//
-// With -calibrate <profile> the report gains a "Calibration (<profile>)" section of two tables:
-// each row a fork that names cards.
-// -weft names the repository holding the archive tags of finished runs, their plan commits and their webster records.
-// Its default, the current worktree's weft sibling, applies whenever the flag is empty;
-// slugs named or not, so -calibrate needs no other flag.
 // A -hub naming a directory other than the current worktree's parent needs -weft;
 // the default would read another hub's records.
-// -config names the directory whose batcher.yaml holds the profile; it defaults to the current directory.
-// -code names the code repository, read for each finished run's landed commit and for the calibration's base trees.
+// -code names the code repository, read for each finished run's landed commit.
 // It defaults to the current directory.
-//
-// A fork's position is one plus the card-naming forks before it in the same Merriam session, by start time,
-// so a resumed session restarts its positions at 1.
-// The start table gives each fork's measured start context beside the run's computed Merriam base.
-// It also gives the profile's estimated start for its position: base + orientation + (position - 1) x batch_growth.
-// A run's base is websterengine.MerriamBaseOf over the run's texts, priced at the profile's context_per_line.
-// The texts are the instruction files of the engine that located the run's Webster session;
-// the repository's copy of the Master template;
-// and the orchestrator PATTERN directive, rendered from the directive stencil and PATTERN.md.
-// They are read at the run's base commit, except the run's 00-overview.md, which is read at its plan commit.
-// A run whose plan or base commit cannot be read keeps its rows, listed with the reason it has no base.
-// Below it the section prints the least-squares fit of orientation and batch_growth beside the profile's values.
-// The fit uses each fork's measured start minus the base, divided by position - 1, over the forks of runs with a base.
-// Its residual spread is the 75th over the 25th percentile of each fork's measured start over its fitted start.
-// With fewer than two distinct positions among those forks it prints "not fitted" with that reason.
-// A negative fitted coefficient is printed and marked unusable, since batcher.yaml refuses a negative weight.
-// The fit is a report; nothing consumes it and the tool never edits batcher.yaml.
-//
-// The peak table covers every fork whose cards all belong to the run's plan, one-card and multi-card alike.
-// For each fork it gives batcher.PeakContext of its cards at its position, beside the measured peak context;
-// the ratio is measured over estimate.
-// A run's plan is the newest "loom: plan artifacts for <slug>" commit before the run's first Webster fork started.
-// The estimate's tree is the run's base, read from the code repository.
-// The base is the start_sha of the earliest successful begin-batch result in the run's webster session transcripts;
-// it is the HEAD before the first batch forked.
-// The card's own text is not in the base tree, so the estimate leaves it out.
-// The estimate starts from the run's computed Merriam base, so the peak table and the start table agree;
-// a run without one is priced without it.
-// Each row also gives the fork's in-fork growth: its measured peak minus its measured start.
-// The estimated growth is the estimated peak minus the estimated start of its position.
-// The growth ratio is the measured growth over the estimated growth, "n/a" when the estimated growth is not positive.
-// The section lists the runs, forks and cards it left out, each with its reason:
-//   - a run: "no webster fork"; "no plan commit before the first fork";
-//     "plan at <sha> does not parse: <error>"; "no base: no begin-batch result in its webster sessions";
-//     "base <sha> is not in the repository";
-//   - a fork: "names a card the plan lacks: <id>"; "estimate is 0";
-//   - a card: "no fork names it".
-//
-// The section ends with the fit per run and overall.
-// Each fit gives the number of forks, the median peak ratio and its spread;
-// it also gives the number of forks with a growth ratio, their median growth ratio and its spread.
-// A spread is the 75th percentile of the ratios over the 25th, both interpolated linearly between the closest ranks.
-//
-// The calibration section also ends with a "Merriam fixed context" subsection.
-// It re-measures websterengine's merriamFixedContext.
-// A Merriam session is a webster-role session.
-// Its start context is the input + cache write + cache read of the first assistant message after the prompt's result.
-// The prompt is the file named by the launch line lym types.
-// For each run's first Merriam session by start time, the subsection gives the measured start.
-// It also gives the line count of the texts MerriamBase counts, other than the plan overview.
-// Those texts are the Webster session engine's instruction files, the Master template and the rendered directive.
-// The engine is the one that located the run's first webster-role session;
-// every webster-role session of a run is assumed to have run under that engine;
-// an untracked instruction file is assumed absent.
-// The fixed context is what is left once those lines are priced at context_per_line.
-// Below the table it gives the median, 25th and 75th percentiles of the fixed figures beside the current constant.
-// A session with no measured start, and a run whose texts cannot be reconstructed, are listed with their reasons.
-// So is every later session of a run;
-// since a resume, a refresh or a re-launch starts with prior conversation or a compaction summary in context.
-//
-// With -calibrate the report then gains three more sections, read from the same repository through gitrepo's read side:
-// the cost of each batch, one row per run and one summary line per profile.
-// A run's webster records are the commits whose subject is "loom: webster run record for <slug>".
-// The last one is the newest;
-// its state.json, decoded leniently so an older shape still reads, gives the partition and the batch records.
-// A batch's profile is its recorded partition batch's profile;
-// a run with no recorded partition counts as "identity", one batch per card;
-// its cards are counted from the run's plan commit.
-// A batch's weight and measured peak come from the run's forks named in its record's fork transcripts;
-// a batch is failed when its record's terminal status is failed, dead or stuck, or its kind is recovery;
-// a record of kind recovery is one recovery.
-// A run whose records carry more than one run guid was restarted with --fresh;
-// a run whose state cannot be read or decoded has no partition to name a profile;
-// each keeps a row marked with its reason and enters no profile line.
-// Code-Review findings are those of the round-<n>-review.md files in the code review directory at the last record.
-// For an older run they are read from the webster one, counted through the review parser;
-// no such file, or one that does not parse, marks the run's findings not read.
-// Per-batch figures go to each batch's own profile, so a run whose batches name several profiles contributes to each.
-// A run contributes findings to a profile line only when its batches name one profile;
-// it was not restarted with --fresh, and its review files were read.
-// The line's findings per card use the cards of those runs alone, stating their number, or "n/a" when there are none.
 //
 // The -detail weight column is input + 1.25 x cache writes + 0.1 x cache reads + 5 x output.
 // It is a relative figure for ranking parts, not a price;
@@ -302,8 +197,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
-// repositoryFlag is the name of the flag that names the repository holding the archive tags;
-// the runs' plan commits and webster records are there too.
+// repositoryFlag is the name of the flag that names the repository holding the archive tags.
 const repositoryFlag = "weft"
 
 // resolveHub makes the hub flag's value absolute and clean.
@@ -369,9 +263,7 @@ func run(args []string, stdout io.Writer, reads ReadSet) error {
 	last := fs.Int("last", 6, "with no slugs named, count this many of the most recently active finished runs")
 	since := fs.String("since", "", "with no slugs named, count every finished run whose sessions changed on or after this local date, YYYY-MM-DD, instead of the -last most recent")
 	code := fs.String("code", "", "the code repository the runs landed on (default: the current directory)")
-	weft := fs.String(repositoryFlag, "", "the prime's fabric repository holding the archive tags of finished runs, the runs' plan commits and webster records (default: the current worktree's weft sibling)")
-	calibrate := fs.String("calibrate", "", "add the calibration section for this batcher.yaml profile")
-	configDir := fs.String("config", "", "directory whose batcher.yaml holds the profile (default: the current directory)")
+	weft := fs.String(repositoryFlag, "", "the prime's fabric repository holding the archive tags of finished runs (default: the current worktree's weft sibling)")
 	noCutoff := fs.Bool("no-cutoff", false, "turn off the archive-tag cutoff, so every located session of each slug counts")
 	noSleep := fs.Bool("no-sleep", false, "read no journal and count machine sleep as time")
 	detail := fs.Bool("detail", false, "add the sessions and token columns (output, cache write, cache read, input, weight) to every segment table")
@@ -480,24 +372,6 @@ func run(args []string, stdout io.Writer, reads ReadSet) error {
 	}
 	report.Orch = &orch
 
-	var calibration *Calibration
-	var profiles *ProfileReport
-	if *calibrate != "" {
-		if *configDir == "" {
-			*configDir = wd
-		}
-		c, err := Calibrate(report.Runs, *calibrate, *configDir, fabric, landings.Repo, reads)
-		if err != nil {
-			return err
-		}
-		calibration = &c
-		p, err := BuildProfileReport(report.Runs, fabric)
-		if err != nil {
-			return err
-		}
-		profiles = &p
-	}
-
 	w := stdout
 	if *out != "" {
 		f, err := os.Create(*out)
@@ -518,12 +392,6 @@ func run(args []string, stdout io.Writer, reads ReadSet) error {
 	fmt.Fprintf(w, "# Token usage and time by role\n\nGenerated %s for %s.\n%s%s%s%s\n", time.Now().Format("2006-01-02 15:04"), counted, cutoffNote, sleepNote, unreadableNote, skippedNote)
 	if err := report.WriteMarkdown(w); err != nil {
 		return err
-	}
-	if calibration != nil {
-		calibration.WriteMarkdown(w)
-	}
-	if profiles != nil {
-		profiles.WriteMarkdown(w)
 	}
 	if *out != "" {
 		fmt.Fprintln(stdout, "wrote", *out)

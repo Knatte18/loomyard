@@ -33,14 +33,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
 	"github.com/spf13/cobra"
 )
 
 // loomCLI carries the state that every loom verb shares, filled in once per invocation.
 type loomCLI struct {
 	// location is the resolved *lymcwd.Location for this invocation.
-	// wire reads it to anchor every config load and to build the reed/webster geometries; no verb needs it directly.
+	// wire reads it to anchor every config load and to build the reed/weaver geometries; no verb needs it directly.
 	location *lymcwd.Location
 	// cwd is the resolved cwd string the pre-run reads via lymcwd.CwdFrom.
 	// It reaches the preflight row as Env.Cwd,
@@ -60,11 +60,11 @@ type loomCLI struct {
 	shedPaths shedbuild.ShedPaths
 	// languageSkills are the hub's language skills that wire loads from language.yaml for the agent sessions.
 	languageSkills []string
-	// language is the whole language.yaml wire loaded, whose rename tools the Webster prompts render.
+	// language is the whole language.yaml wire loaded, whose rename tools the Weaver prompts render.
 	language languageconfig.Language
-	// runDeps is the assembled websterengine.RunDeps, embedded verbatim as env.WebsterDeps.
-	// It is also kept here directly so a test can inspect it without unwrapping env.
-	runDeps websterengine.RunDeps
+	// runDeps is the assembled weaverengine.RunDeps, embedded verbatim as env.WeaverDeps.
+	// It is also kept here directly so the verbs read its geometry without unwrapping env.
+	runDeps weaverengine.RunDeps
 	// registry is the resolved model-spec registry.
 	// It is carried on the struct so run.go can pass it to landingDeps without a second modelspec.LoadRegistry call.
 	registry modelspec.Registry
@@ -246,27 +246,6 @@ func newLoomCLI() *loomCLI {
 		return c.spawnGoDriverFrom(executable)
 	}
 	return c
-}
-
-// runnerMasterStarter adapts *shuttleengine.Runner to websterengine.MasterStarter.
-//
-// The identical adapter in internal/webstercli is a deliberate duplicate.
-// Both types are unexported, and sharing one would need a cli package to import another.
-// That import would couple two independent cobra seams.
-type runnerMasterStarter struct {
-	runner *shuttleengine.Runner
-}
-
-// StartMaster implements websterengine.MasterStarter.
-//
-// It starts the run with the gate attached, so the gate is in place before the caller blocks on the run.
-// A zero gate makes the start behave exactly as an ungated one.
-func (s runnerMasterStarter) StartMaster(spec shuttleengine.Spec, gate shuttleengine.GateSpec) (websterengine.MasterHandle, error) {
-	run, err := s.runner.StartGated(spec, gate)
-	if err != nil {
-		return nil, err
-	}
-	return run, nil
 }
 
 // resolvePersistentPreRun reads cwd through lymcwd.CwdFrom, arms the invoked verb, and stores the result on c.spec.

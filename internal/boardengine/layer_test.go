@@ -81,7 +81,7 @@ func TestComputeLayers(t *testing.T) {
 			name: "an open project is neither ready nor a letter and weighs on a dependent as its deepest open member",
 			tasks: []boardengine.Task{
 				{ID: 1, Slug: "open", Title: "Open", Kind: boardengine.KindProject},
-				{ID: 2, Slug: "held", Title: "Held", Kind: boardengine.KindProject, Beam: true, Status: stringPtr(boardengine.RunStatus("running", "Webster"))},
+				{ID: 2, Slug: "held", Title: "Held", Kind: boardengine.KindProject, Beam: true, Status: stringPtr(boardengine.RunStatus("running", "Weave"))},
 				{ID: 3, Slug: "finished", Title: "Finished", Kind: boardengine.KindProject, Status: stringPtr("done")},
 				{ID: 4, Slug: "task", Title: "Task", Kind: boardengine.KindTask, DependsOn: []string{"open"}},
 				{ID: 5, Slug: "awaiting", Title: "Awaiting", Kind: boardengine.KindProject, Beam: true, Status: stringPtr(boardengine.RunStatus("running", "Beam-Await"))},
@@ -155,7 +155,7 @@ func TestComputeLayers(t *testing.T) {
 		{
 			name: "cycle through a running task",
 			tasks: []boardengine.Task{
-				{ID: 1, Slug: "a", Title: "Task A", DependsOn: []string{"b"}, Status: stringPtr(boardengine.RunStatus("running", "Webster"))},
+				{ID: 1, Slug: "a", Title: "Task A", DependsOn: []string{"b"}, Status: stringPtr(boardengine.RunStatus("running", "Weave"))},
 				{ID: 2, Slug: "b", Title: "Task B", DependsOn: []string{"a"}},
 			},
 			wantError: true,
@@ -226,7 +226,7 @@ func TestRenderOrder(t *testing.T) {
 				{ID: 3, Slug: "z1", Title: "Isolated Task", Isolated: true},
 				{ID: 4, Slug: "a1", Title: "Ready Task", DependsOn: []string{}},
 				{ID: 5, Slug: "b1", Title: "Layer A Task", DependsOn: []string{"a1"}},
-				{ID: 6, Slug: "r1", Title: "Running Task", Status: stringPtr(boardengine.RunStatus("running", "Webster"))},
+				{ID: 6, Slug: "r1", Title: "Running Task", Status: stringPtr(boardengine.RunStatus("running", "Weave"))},
 				{ID: 7, Slug: "d1", Title: "Draft Task", Status: stringPtr(boardengine.StatusDraft)},
 			},
 			check: func(t *testing.T, result []boardengine.TaskWithLayer) {
@@ -295,7 +295,7 @@ func TestRenderOrder(t *testing.T) {
 				{ID: 1, Handle: "B1", Slug: "done-note", Kind: boardengine.KindNote, Status: stringPtr("done")},
 				{ID: 2, Handle: "P2", Slug: "p2", Kind: boardengine.KindProject},
 				{ID: 3, Handle: "B2", Slug: "note", Kind: boardengine.KindNote},
-				{ID: 4, Handle: "P1", Slug: "p1", Kind: boardengine.KindProject, Beam: true, Status: stringPtr(boardengine.RunStatus("running", "Webster"))},
+				{ID: 4, Handle: "P1", Slug: "p1", Kind: boardengine.KindProject, Beam: true, Status: stringPtr(boardengine.RunStatus("running", "Weave"))},
 				{ID: 5, Handle: "P3", Slug: "done-project", Kind: boardengine.KindProject, Status: stringPtr("done")},
 				{ID: 6, Handle: "T1", Slug: "task", Kind: boardengine.KindTask},
 				{ID: 7, Handle: "T2", Slug: "done-task", Kind: boardengine.KindTask, Status: stringPtr("done")},

@@ -172,8 +172,8 @@ func TestDocsLinkSlug(t *testing.T) {
 		},
 		{
 			name:    "summary artifact backtick and slash heading",
-			heading: "## The summary artifact — `_lym/webster/summary.md`",
-			want:    "the-summary-artifact--_lymwebstersummarymd",
+			heading: "## The summary artifact — `_lym/weaver/summary.md`",
+			want:    "the-summary-artifact--_lymweaversummarymd",
 		},
 		{
 			name:    "when it runs colon heading",

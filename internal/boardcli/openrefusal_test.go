@@ -25,7 +25,7 @@ func TestServeOpenRefusals(t *testing.T) {
 		absent string
 	}{
 		{"open_NoHubWorktreeResolved", "open", "", []string{"a worktree of the hub", "without --board-path"}, ""},
-		{"open_ARunAgentIsRefusedBeforeTheBoardPathCheck", "open", "ly:my-task:webster",
+		{"open_ARunAgentIsRefusedBeforeTheBoardPathCheck", "open", "ly:my-task:weaver",
 			[]string{"the operator's tools", "lym board open"}, "does not resolve"},
 		{"serve_IsAnUnknownSubcommand", "serve", "", []string{"unknown command", "serve"}, ""},
 	}

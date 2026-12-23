@@ -16,8 +16,8 @@ const noNote = "none"
 // RubricNotes are the optional notes a rubric's markers are filled from.
 // A blank note fills its marker as `none`, and a rubric with no such marker ignores it.
 type RubricNotes struct {
-	// WebsterRecord fills webster_record with the rendered webster run record; only the Plan-Review rubric carries it.
-	WebsterRecord string
+	// RunRecord fills run_record with the rendered run record of the plan's batches; only the Plan-Review rubric carries it.
+	RunRecord string
 	// GateTiers fills gate_tiers with the rendered tier and gate-list lines; only the Plan-Review rubric carries it.
 	GateTiers string
 	// Amendment fills amendment with the note scoping an amendment generation's review to changes since its base.
@@ -51,13 +51,13 @@ func ReadRubric(stencilsDir, engine, name, specsDir string, notes RubricNotes) (
 	}
 	stripped := stencil.StripLeadingComment(string(raw))
 	filled, err := stencil.Fill([]byte(stripped), map[string]string{
-		"specs_dir":      specsDir,
-		"stencils_dir":   stencilsDir,
-		"webster_record": noteOrNone(notes.WebsterRecord),
-		"gate_tiers":     noteOrNone(notes.GateTiers),
-		"amendment":      noteOrNone(notes.Amendment),
-		"review_base":    noteOrNone(notes.ReviewBase),
-		"unrun_tests":    noteOrNone(notes.UnrunTests),
+		"specs_dir":    specsDir,
+		"stencils_dir": stencilsDir,
+		"run_record":   noteOrNone(notes.RunRecord),
+		"gate_tiers":   noteOrNone(notes.GateTiers),
+		"amendment":    noteOrNone(notes.Amendment),
+		"review_base":  noteOrNone(notes.ReviewBase),
+		"unrun_tests":  noteOrNone(notes.UnrunTests),
 	})
 	if err != nil {
 		return "", fmt.Errorf("shedadapters: read rubric %q: %w", name, err)

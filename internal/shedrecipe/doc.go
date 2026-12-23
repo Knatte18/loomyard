@@ -31,11 +31,8 @@
 //
 // # The Implementer row
 //
-// The Implementer entry is the one place a setting picks a row's engine.
-// Its "implementer_setting" key names that setting as `module.key`, read through Env.Setting.
-// The setting's value names one implementer from a closed table in this package.
-// Every implementer builds the same row with the same edges, so the choice never skips a row or enters one conditionally.
-// contracts/specs/implementer-spec.md pins what every implementer takes in and delivers.
+// The Implementer entry builds the Weaver row, behind the guard pass the guards element of its "gates" list asks for.
+// contracts/specs/implementer-spec.md pins what the row takes in and delivers.
 //
 // # The Block row
 //

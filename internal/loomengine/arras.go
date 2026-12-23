@@ -22,9 +22,11 @@ import (
 //go:embed arras.yaml
 var tapestryTemplate string
 
+// retiredImplementerKey is the retired arras.yaml key that chose the Weave row's implementer.
+const retiredImplementerKey = "implementer"
+
 // TapestryConfig is the resolved plan-perch configuration from arras.yaml.
 // It holds the model-specs, timeout, lens fans and review settings.
-// The arras.implementer key is read where the recipe builds the Weave row, never here.
 type TapestryConfig struct {
 	Plan      PlanConfig      `yaml:"plan"`
 	Parts     PartsConfig     `yaml:"parts"`
@@ -153,19 +155,27 @@ func TapestryConfigOpenMaps() []string {
 // so a run profile can turn the plan writer's lens forks off or name another fan.
 // Its value names only a fan the guarded lenses.yaml defines, or "" for no forks.
 // The plan perch's budget keys come from reviewbudget, without the three run-wide keys, which loom.yaml owns.
+// arras.implementer is retired: a file that still sets it loads, and every reconcile drops it.
 func TapestryConfigSpec() configengine.Spec {
 	none := configengine.CategoryNone
 	guard := configengine.CategoryGuard
 	spec := configengine.Spec{
-		Name:       ArrasModule,
-		Template:   []byte(TapestryConfigTemplate()),
-		OpenMaps:   TapestryConfigOpenMaps(),
-		MovedKeys:  tapestryMovedKeys(),
-		CrossMoves: []configengine.CrossMove{{Module: retiredTapestryModule}, {Module: retiredJacquardModule}},
+		Name:      ArrasModule,
+		Template:  []byte(TapestryConfigTemplate()),
+		OpenMaps:  TapestryConfigOpenMaps(),
+		MovedKeys: tapestryMovedKeys(),
+		// The two retired modules' own drops follow their moves, so a settings object that still names one loses the key too.
+		CrossMoves: []configengine.CrossMove{
+			{Module: retiredTapestryModule},
+			{Module: retiredJacquardModule},
+			{Module: retiredTapestryModule, Key: retiredImplementerKey, Drop: true},
+			{Module: retiredJacquardModule, Key: retiredImplementerKey, Drop: true},
+			{Module: ArrasModule, Key: retiredImplementerKey, Drop: true},
+		},
+		RetiredKeys: map[string]configengine.Category{retiredImplementerKey: none},
 		Categories: map[string]configengine.Category{
 			"plan.model":          none,
 			"plan.timeout_min":    none,
-			"implementer":         none,
 			weaveGateFixerKey:     none,
 			"plan.lenses":         none,
 			"plan.gate_fixer":     none,

@@ -27,8 +27,8 @@ const (
 	orch   = "ly:orch"
 	orch2  = "ly:orch-2"
 	batten = "ly:BATTEN"
-	// webster is a second program, one that owns no hold.
-	webster = "ly:WEBSTER"
+	// weaver is a second program, one that owns no hold.
+	weaver = "ly:WEAVER"
 )
 
 var epoch = time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
@@ -1161,7 +1161,7 @@ func TestStore_InjectAndHold(t *testing.T) {
 				t.Fatalf("OpenStore: %v", err)
 			}
 			t.Cleanup(func() { _ = reopened.Close() })
-			_, err = reopened.Hold(program(webster), alpha, time.Minute)
+			_, err = reopened.Hold(program(weaver), alpha, time.Minute)
 			wantErr(t, err, batten, renewed.Expires.UTC().Format(time.RFC3339))
 			released, err := reopened.Release(program(batten), alpha)
 			if err != nil || !released {
@@ -1507,7 +1507,7 @@ func TestStore_DropRun(t *testing.T) {
 				t.Fatalf("Read as %s = %+v, %v; want the one message reserved", orch2, reserving, err)
 			}
 
-			got, err := e.store.DropRun(program(webster), run)
+			got, err := e.store.DropRun(program(weaver), run)
 			if err != nil {
 				t.Fatalf("DropRun: %v", err)
 			}
@@ -1534,7 +1534,7 @@ func TestStore_DropRun(t *testing.T) {
 		}},
 		{"AnswersNoneWhenNoUnreadMessageCarriesTheRun", func(t *testing.T, e *env) {
 			e.post(t, strand(alpha), beta, "untagged")
-			got, err := e.store.DropRun(program(webster), run)
+			got, err := e.store.DropRun(program(weaver), run)
 			if err != nil || len(got) != 0 {
 				t.Errorf("DropRun = %+v, %v; want no messages and no error", got, err)
 			}
@@ -1548,7 +1548,7 @@ func TestStore_DropRun(t *testing.T) {
 				_, err := e.store.DropRun(sender, run)
 				wantErr(t, err, "only a program")
 			}
-			_, err := e.store.DropRun(program(webster), "")
+			_, err := e.store.DropRun(program(weaver), "")
 			wantErr(t, err, "no run")
 			if _, returned := e.undeliveredReason(id); returned {
 				t.Errorf("a refused DropRun returned #%d undelivered; want it kept", id)

@@ -41,7 +41,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/locationkit"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 	"gopkg.in/yaml.v3"
 )
 
@@ -292,7 +291,7 @@ func newDriverReceiver(t *testing.T, starter driverStarter, probe driverPaneProb
 	stencilkit.SeedEngineBlockCopies(t, stencilsDir, "fake")
 	c := &loomCLI{
 		location:         &lymcwd.Location{HubPath: dir, WorktreeName: "pair", AnchorRel: "."},
-		runDeps:          websterengine.RunDeps{Geom: websterengine.Geometry{StencilsDir: stencilsDir}},
+		runDeps:          weaverengine.RunDeps{Geom: weaverengine.Geometry{StencilsDir: stencilsDir}},
 		runID:            "self",
 		parentName:       "hub:orch",
 		cfg:              loomengine.Config{},
@@ -328,7 +327,7 @@ func newCardVerbReceiver(t *testing.T, anchor, worktreeRoot string) *loomCLI {
 		AnchorPath:   anchor,
 		WorktreeRoot: worktreeRoot,
 	}}
-	c.env.ImplementerSeam.AnchorRoot = anchor
+	c.env.RunState.AnchorRoot = anchor
 	return c
 }
 
@@ -361,7 +360,7 @@ func newHaltFixture(t *testing.T) *haltFixture {
 	c := &loomCLI{
 		location:    loc,
 		frictionDir: frictionDir,
-		runDeps:     websterengine.RunDeps{Geom: websterengine.Geometry{StencilsDir: stencilsDir}},
+		runDeps:     weaverengine.RunDeps{Geom: weaverengine.Geometry{StencilsDir: stencilsDir}},
 		shedPaths: shedbuild.ShedPaths{
 			LockPath:       filepath.Join(root, "run.lock"),
 			StatusPath:     filepath.Join(root, "status.json"),
@@ -605,8 +604,6 @@ type decisionFake struct {
 	// notifyFailAt, when positive, makes the notify call with that 1-based number fail, and notifyCalls counts every call.
 	notifyFailAt int
 	notifyCalls  int
-	// implementerSeam is the active-implementer seam the notice loop reads, over a temp anchor with no run.
-	implementerSeam weaverengine.ActiveDeps
 	// deliveries records every delivery the verb recorded for a Weaver strand, and deliveryErr is what each returns.
 	deliveries  []decisionDelivery
 	deliveryErr error
@@ -657,7 +654,7 @@ type decisionFake struct {
 	lockErr                 error
 	// lockOverride, when set, replaces the fake's lock seam.
 	lockOverride func() (func() error, error)
-	// implementerRows reports, per row, whether the run stands in its Webster span; implementerErr makes the read fail.
+	// implementerRows reports, per row, whether the run stands in its Weave span; implementerErr makes the read fail.
 	implementerRows map[string]bool
 	implementerErr  error
 	// closedRows reports, per row, whether the run's scope is closed there; closedErr makes the read fail.
@@ -737,10 +734,9 @@ func newDecisionFake(t *testing.T, shapes ...decisionShape) *decisionFake {
 		t.Fatal(err)
 	}
 	f := &decisionFake{
-		path:            path,
-		clock:           time.Date(2026, 3, 3, 23, 30, 0, 0, time.FixedZone("late", -5*3600)),
-		amendmentPath:   filepath.Join(t.TempDir(), "amendment.yaml"),
-		implementerSeam: weaverengine.ActiveDeps{AnchorRoot: t.TempDir()},
+		path:          path,
+		clock:         time.Date(2026, 3, 3, 23, 30, 0, 0, time.FixedZone("late", -5*3600)),
+		amendmentPath: filepath.Join(t.TempDir(), "amendment.yaml"),
 	}
 	for _, shape := range shapes {
 		switch shape {
@@ -866,7 +862,6 @@ func (f *decisionFake) deps() decisionDeps {
 			f.posts = append(f.posts, decisionPost{receiver: receiver, line: line})
 			return nil
 		},
-		implementerSeam: f.implementerSeam,
 		recordDelivery: func(strandName string, headings []string) error {
 			f.deliveries = append(f.deliveries, decisionDelivery{strand: strandName, headings: headings})
 			return f.deliveryErr

@@ -333,9 +333,9 @@ func decideDrive(stop Stop, facts driveFacts) driveDecision {
 	case lymClass == stopclass.ClassBoardClaim && facts.BoardSync:
 		return driveDecision{Action: driveActionHandBack, Rule: "a refused board claim past the settlement table's bound: hand back"}
 	case lymClass == stopclass.ClassAgentFailure && facts.LymSettles:
-		return driveDecision{Action: driveActionRestep, Rule: "a failed agent launch, session, fixer spawn or strand within the settlement table's bound: start the row's producer afresh"}
+		return driveDecision{Action: driveActionRestep, Rule: "a failed agent launch, session or strand within the settlement table's bound: start the row's producer afresh"}
 	case lymClass == stopclass.ClassAgentFailure:
-		return driveDecision{Action: driveActionHandBack, Rule: "a failed agent launch, session, fixer spawn or strand past the settlement table's bound: hand back"}
+		return driveDecision{Action: driveActionHandBack, Rule: "a failed agent launch, session or strand past the settlement table's bound: hand back"}
 	case state == string(shedengine.StateBlocked) && facts.StuckCause == shedengine.StuckGateParent:
 		return driveDecision{Action: driveActionHandBack, Rule: "a Stuck after the row's gate attempts ran out on an entry only the run's parent settles: hand back and hold the halt"}
 	case lymClass == stopclass.ClassGateAttempts && facts.LymSettles:
@@ -406,7 +406,7 @@ func lymClassOf(stop Stop, cause shedengine.StuckCause) stopclass.Class {
 	switch shedengine.TransientClass(stop.Transient) {
 	case shedengine.TransientBoardClaim:
 		return stopclass.ClassBoardClaim
-	case shedengine.TransientAgentStart, shedengine.TransientStrandLost, shedengine.TransientFixerFork:
+	case shedengine.TransientAgentStart, shedengine.TransientStrandLost:
 		return stopclass.ClassAgentFailure
 	}
 	return ""

@@ -182,8 +182,7 @@ The recommended keys for a .NET hub keep the whole solution to the landing gates
 gates:
   card: {tiers: [0], scope: card}
   batch: {tiers: [0], scope: card}
-  webster: {tiers: [0], scope: diff}
-  webster-fix: {tiers: [0], scope: diff}
+  weave: {tiers: [0], scope: diff}
   darn-write: {tiers: [0], scope: own}
   code-burler-fix: {tiers: [0], scope: own}
   pr-review: {tiers: [0], scope: diff}

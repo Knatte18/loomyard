@@ -23,7 +23,7 @@
 - `PATTERN-hub-view` — Serving a browser page: only `lym view`'s machine-wide loopback server; its actions run its action table's lym verbs as children, board writes in process. (test) — [background](pattern/PATTERN-hub-view.md)
 - `PATTERN-config-layers` — Changing config: layers only via `configengine`; a hub base file holds tuned units only; `hubreconcile` runs a meaning change's reinterpretation and a key move's table. — [background](pattern/PATTERN-config-layers.md)
 - `PATTERN-config-key-names` — Naming a config key in a message, comment, doc or stencil: in full, `<module>.<dotted path>`; Go renders it via `configengine`'s one key-name helper from named constants. (test)
-- `PATTERN-refusal-way-forward` — A webster, shed or loom refusal: names the way forward; no refusal, stencil or spec names a step agents' settings deny. (test) — [background](pattern/PATTERN-refusal-way-forward.md)
+- `PATTERN-refusal-way-forward` — A weaver, shed or loom refusal: names the way forward; no refusal, stencil or spec names a step agents' settings deny. (test) — [background](pattern/PATTERN-refusal-way-forward.md)
 
 ## Fabric and git
 

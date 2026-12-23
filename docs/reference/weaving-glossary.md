@@ -75,7 +75,7 @@ It also gives the kind of lym thing the term would fit and whether lym already h
 
 | English | Norwegian | Other | Meaning | Fits | In lym |
 |---|---|---|---|---|---|
-| weaving | veving | sv vävning; da vævning; fr tissage; de Weben | making cloth by crossing warp and weft | recipe, module | Taken: `Weave`, the implementer row of the tapestry and arras recipes, named for the act both its implementers, Webster and Weaver, do. The board and the overview show the implementer beside it, as `Weave · Weaver`. |
+| weaving | veving | sv vävning; da vævning; fr tissage; de Weben | making cloth by crossing warp and weft | recipe, module | Taken: `Weave`, the implementer row of the tapestry and arras recipes, named for the act its implementer, Weaver, does. The board and the overview show the implementer beside it, as `Weave · Weaver`. |
 | warping | renning, å renne | sv varpning; fr ourdissage; de Schären | measuring and winding the warp onto the beam | recipe, verb | – |
 | threading, drafting in | tråing †, inndraging † | sv solvning †; fr rentrage; de Einziehen | passing each warp thread through its heddle and the reed | recipe, verb | – |
 | sleying | – † | fr passage au peigne; de Einlesen | passing the warp through the reed | verb | – |
@@ -84,7 +84,7 @@ It also gives the kind of lym thing the term would fit and whether lym already h
 | beating | slå inn | fr frappe; de Anschlagen | pushing the weft against the fell with the reed | verb | – |
 | shedding | å åpne skillet † | fr ouvrir le pas | opening the shed | verb | Close: `shed`, the phase-machine layer described above. |
 | spinning | spinning, å spinne | sv spinning; fr filage; de Spinnen | twisting fibre into yarn | recipe, verb | – |
-| carding | karding † | sv kardning; fr cardage; de Kardieren | combing fibre so it lies parallel | recipe, verb | Close: a plan card, one numbered unit of a plan that webster groups into batches and forks an implementer for. |
+| carding | karding † | sv kardning; fr cardage; de Kardieren | combing fibre so it lies parallel | recipe, verb | Close: a plan card, one numbered unit of a plan that Weaver groups into batches. |
 | dyeing | farging | sv färgning; fr teinture; de Färben | colouring yarn or cloth | recipe, verb | – |
 | fulling, waulking | valking, å valke | sv valkning; fr foulage; de Walken | shrinking and thickening cloth with moisture and pressure | recipe, state | – |
 | finishing | etterbehandling † | fr apprêt; de Appreteur | the last treatment of woven cloth | recipe, state | – |
@@ -100,7 +100,7 @@ Agent nouns name the one who does the work.
 
 | English | Norwegian | Other | Meaning | Fits | In lym |
 |---|---|---|---|---|---|
-| weaver | vever, veverske | sv vävare; da væver; fr tisserand; de Weber | works the loom | agent role | Taken: `Weaver`, the cold-start implementer beside Webster, a fresh agent per batch that escalates its model when an agent fails. Webster itself is the fork-based implementer loop. Either runs the `Weave` row. |
+| weaver | vever, veverske | sv vävare; da væver; fr tisserand; de Weber | works the loom | agent role | Taken: `Weaver`, the cold-start implementer that runs the `Weave` row, a fresh agent per batch that escalates its model when an agent fails. |
 | warper | renner † | sv varpare †; fr ourdisseur; de Schärer | prepares the warp | agent role | – |
 | drafter | mønstertegner † | sv mönsterritare †; fr dessinateur; de Musterzeichner | draws the pattern draft | agent role | Close: `draft`, the board status of a task that is not released: every new task takes it, bar a task a write releases, such as the raddle promotion or a raddle filing, and a draft entry holds no run lock. |
 | threader | – † | fr rentreur | draws the warp through heddles and reed | agent role | – |
@@ -189,7 +189,7 @@ Agent nouns name the one who does the work.
 |---|---|---|---|---|---|
 | weaver | vever | sv vävare; fr tisserand; de Weber | works the loom | agent role | Taken: `Weaver`, the board note described above. |
 | hand weaver | håndvever | sv handvävare; de Handweber | weaves on a hand loom | agent role | – |
-| master weaver | vevmester † | fr maître tisserand; de Webmeister | leads a weaving workshop | agent role | Close: `Master`, the long-lived webster session that reads the plan once and forks one implementer per batch. |
+| master weaver | vevmester † | fr maître tisserand; de Webmeister | leads a weaving workshop | agent role | – |
 | journeyman | svenn | sv gesäll; da svend; de Geselle | a trained craftsperson who has finished apprenticeship | agent role | – |
 | apprentice | lærling | sv lärling; fr apprenti; de Lehrling | a learner under a master | agent role | – |
 | guild | laug, skrå | sv skrå; fr corporation; de Zunft | the trade body of a craft | module | – |

@@ -78,7 +78,7 @@ func TestConfigOverRealHub(t *testing.T) {
 
 		// A task session's own edit syncs through clihelp.ExecuteIn on the fabric command.
 		// That command runs without a parent, and so passes the role guard.
-		t.Setenv(agentname.StrandNameEnv, "ly:"+slug+":webster")
+		t.Setenv(agentname.StrandNameEnv, "ly:"+slug+":weaver")
 
 		// loom is per-worktree, so this exercises the fabric-sync path.
 		validYAML := "friction:\n  timeout_min: 60\n"
@@ -178,13 +178,13 @@ func TestConfigOverRealHub(t *testing.T) {
 	}{
 		{name: "task pair is refused naming the prime", module: "board", set: "labels.guard=desc", cwd: codeWorktreePath, wantCode: 1, wantErr: "prime worktree"},
 		{name: "task pair is refused setting landing's deploy", module: "landing", set: "deploy=./update-plugins.sh", cwd: codeWorktreePath, wantCode: 1, wantErr: "prime worktree"},
-		{name: "prime under a slug-bearing strand name is refused", module: "board", set: "labels.guard=desc", cwd: primeWorktreePath, strand: "ly:" + slug + ":webster", wantCode: 1, wantErr: "task session"},
+		{name: "prime under a slug-bearing strand name is refused", module: "board", set: "labels.guard=desc", cwd: primeWorktreePath, strand: "ly:" + slug + ":weaver", wantCode: 1, wantErr: "task session"},
 		{name: "prime under the hub orch's slug-free name is allowed", module: "board", set: "labels.guard=desc", cwd: primeWorktreePath, strand: "ly:orch", wantWritten: "guard: desc"},
 		{name: "prime under the hub orch's name is refused setting the logins intake trusts", module: "board", set: "intake_trusted_logins=[work-login]", cwd: primeWorktreePath, strand: "ly:orch", wantCode: 1, wantErr: "outside any lym session"},
 		{name: "prime under no strand name is allowed setting the logins intake trusts", module: "board", set: "intake_trusted_logins=[work-login]", cwd: primeWorktreePath, wantWritten: "work-login"},
 		{name: "task pair is refused writing a machine file naming the prime", module: "gate", layer: "machine", set: "tier_parallel.tier0=8", cwd: codeWorktreePath, wantCode: 1, wantErr: "prime worktree"},
 		{name: "an autonomy_cells verdict its row does not allow is refused naming the allowed verdicts", module: "beam", layer: "default", set: "autonomy_cells.queue-move@halts=lym", cwd: primeWorktreePath, wantCode: 1, wantErr: "operator, orch"},
-		{name: "a task strand's worktree-layer autonomy_cells write is refused naming the beam's orch", module: "beam", layer: "worktree", set: "autonomy_cells.queue-move@halts=operator", cwd: codeWorktreePath, strand: "ly:" + slug + ":webster", wantCode: 1, wantErr: "the beam's orch"},
+		{name: "a task strand's worktree-layer autonomy_cells write is refused naming the beam's orch", module: "beam", layer: "worktree", set: "autonomy_cells.queue-move@halts=operator", cwd: codeWorktreePath, strand: "ly:" + slug + ":weaver", wantCode: 1, wantErr: "the beam's orch"},
 		{name: "a beam orch's worktree-layer autonomy_cells write is allowed", module: "beam", layer: "worktree", set: "autonomy_cells.queue-move@halts=operator", cwd: codeWorktreePath, strand: "ly:" + slug + ":orch", wantWritten: "queue-move@halts: operator"},
 		// The entry of the removed deploy row sorts first and is skipped, so the refusal is the one of the second entry.
 		{name: "a write over a file holding a refused autonomy_cells verdict is refused", module: "beam", layer: "default", set: "autonomy=full", seed: "autonomy_cells: {deploy@full: operator, queue-move@full: lym}\n", cwd: primeWorktreePath, wantCode: 1, wantErr: "operator, orch"},

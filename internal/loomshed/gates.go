@@ -203,7 +203,7 @@ func stampFindings(findings []discussionparser.Finding, path string) []discussio
 // It is a shuttleengine.Gate that parses the plan through planparser.ParsePlan(planparser.PlanDir(anchorPath)).
 // It then runs ValidatePlan(plan, anchorPath, worktreeRoot, index, pc) and maps the result onto the gate contract.
 //
-// The two path parameters are separate because planparser.PlanDir and the webster run record take the anchor path.
+// The two path parameters are separate because planparser.PlanDir and the run record take the anchor path.
 // index.ValidateFormat takes the worktree root.
 //
 // It calls ValidateFormat and not the validation that demands `require_approved`.
@@ -242,14 +242,11 @@ func NewPlanGate(anchorPath, worktreeRoot, scratchDir string, index planindex.In
 }
 
 // ValidatePlan checks plan with index.ValidateFormat.
-// The index is told the done cards from the active implementer's run record under anchorPath.
-// The record is the one the implementer seam names, read with no setting:
-// with neither implementer begun there is no record to freeze whichever implementer the setting names.
-// A run moved back to plan review after the implementer executed batches keeps its run record,
+// The index is told the done cards from the run record under anchorPath.
+// A run moved back to plan review after Weaver executed batches keeps its run record,
 // and a done card's work is already in the tree, so the index skips its tree-dependent checks for those cards.
 // With no run record, every card is checked.
 // A run record that cannot be read is a returned error, never a finding.
-// So is a seam refusal, such as both implementers holding begun batches.
 //
 // A done card whose file no longer hashes to what its batch recorded at begin is one blocking done-card-edited finding.
 // A done card is frozen, so any change to its file is reported.
@@ -257,9 +254,8 @@ func NewPlanGate(anchorPath, worktreeRoot, scratchDir string, index planindex.In
 //
 // Once a batch has begun, 00-overview.md outside its Card Index is frozen too.
 // That part carries the plan's integration verify.
-// An overview whose frame no longer hashes to the frame the record holds is one blocking overview-frame-edited finding,
-// so the plan gate refuses what the implementer's rebaseline would refuse later.
-// A record without the frame takes it from the run directory's baseline copy, as the rebaseline does;
+// An overview whose frame no longer hashes to the frame the record holds is one blocking overview-frame-edited finding.
+// A record without the frame takes it from the run directory's baseline copy;
 // with no frame either way, any edit to the recorded overview is the finding.
 //
 // The findings of the plan context checks over pc follow.
@@ -274,7 +270,7 @@ func ValidatePlan(plan *planparser.Plan, anchorPath, worktreeRoot string, index 
 		return nil, err
 	}
 	pc.Progress.Report(runRecordStage)
-	impl, st, err := weaverengine.Active(weaverengine.ActiveDeps{AnchorRoot: anchorPath})
+	st, err := weaverengine.RunState(weaverengine.StateDeps{AnchorRoot: anchorPath})
 	if err != nil {
 		return nil, err
 	}
@@ -295,8 +291,7 @@ func ValidatePlan(plan *planparser.Plan, anchorPath, worktreeRoot string, index 
 			Severity: planindex.SeverityBlocking,
 		})
 	}
-	runDir, _ := weaverengine.RunDirs(impl, anchorPath)
-	frameFindings, err := overviewFrameEditedFindings(plan.Dir, runDir, st)
+	frameFindings, err := overviewFrameEditedFindings(plan.Dir, weaverengine.Dir(anchorPath), st)
 	if err != nil {
 		return nil, err
 	}

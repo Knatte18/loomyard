@@ -28,7 +28,7 @@ func TestTaskCreationGuard(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	const runAgent = "ly:some-task:webster"
+	const runAgent = "ly:some-task:weaver"
 	existingTask := map[string]any{"slug": "existing", "title": "Existing", "kind": "task", "labels": []string{"bug"}}
 	existingNote := map[string]any{"slug": "idea", "title": "Idea", "kind": "note", "labels": []string{"bug"}}
 	waiterOnNote := map[string]any{"slug": "waiter", "title": "Waiter", "kind": "task", "labels": []string{"bug"}, "depends_on": []string{"idea"}}
@@ -85,7 +85,7 @@ func TestTaskCreationGuard(t *testing.T) {
 			_, err := b.UpsertTask(map[string]any{"slug": "finding", "title": "Finding", "kind": "note", "labels": []string{"bug"}})
 			return err
 		}},
-		{name: "a run of another hub files a note", strandName: "ab:some-task:webster", filedBy: map[string]string{"finding": ""}, act: func(b *boardengine.Board) error {
+		{name: "a run of another hub files a note", strandName: "ab:some-task:weaver", filedBy: map[string]string{"finding": ""}, act: func(b *boardengine.Board) error {
 			_, err := b.UpsertTask(map[string]any{"slug": "finding", "title": "Finding", "kind": "note", "labels": []string{"bug"}})
 			return err
 		}},
@@ -128,7 +128,7 @@ func TestTaskCreationGuard(t *testing.T) {
 			_, err := b.UpsertTask(newTask)
 			return err
 		}},
-		{name: "a slug-free non-orch session creates a task", strandName: "ly:webster", act: func(b *boardengine.Board) error {
+		{name: "a slug-free non-orch session creates a task", strandName: "ly:weaver", act: func(b *boardengine.Board) error {
 			_, err := b.UpsertTask(newTask)
 			return err
 		}},

@@ -245,11 +245,9 @@ func (p Plan) Body(stencilsDir string) (string, error) {
 	for i, run := range p.Runs {
 		lines[i] = fmt.Sprintf("- `%s`, landed %s", run.Slug, run.Landed.UTC().Format(time.RFC3339))
 	}
-	slugs := p.Slugs()
 	body, err := stencil.Fill(template, map[string]string{
 		"runs":           strings.Join(lines, "\n"),
-		"run_slugs":      strings.Join(slugs, " "),
-		"run_list":       strings.Join(slugs, ","),
+		"run_slugs":      strings.Join(p.Slugs(), " "),
 		"from":           p.From.UTC().Format(time.RFC3339),
 		"until":          p.Until.UTC().Format(time.RFC3339),
 		"report_dir":     p.ReportDir(),

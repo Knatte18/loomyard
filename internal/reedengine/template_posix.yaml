@@ -14,7 +14,7 @@ segment_colors:  # tmux color per loom segment; each value must be a palette col
   coordinator: blue
   discussion: purple
   plan: cyan
-  webster: green
+  weaver: green
   review: orange
   describe: yellow
   landing: pink

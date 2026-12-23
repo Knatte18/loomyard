@@ -344,9 +344,9 @@ func TestSetRunStatus(t *testing.T) {
 		// unchanged requires the call to write nothing, so the Home.md removed before the call stays absent.
 		unchanged bool
 	}{
-		{name: "entry with no status is set", seed: map[string]any{"slug": "x", "labels": bugLabels}, slug: "x", want: strPtr("running · Webster")},
+		{name: "entry with no status is set", seed: map[string]any{"slug": "x", "labels": bugLabels}, slug: "x", want: strPtr("running · Weave")},
 		{name: "done entry is left done", seed: map[string]any{"slug": "x", "labels": bugLabels, "status": "done"}, slug: "x", want: strPtr("done")},
-		{name: "entry already carrying the status writes nothing", seed: map[string]any{"slug": "x", "labels": bugLabels, "status": "running · Webster"}, slug: "x", want: strPtr("running · Webster"), unchanged: true},
+		{name: "entry already carrying the status writes nothing", seed: map[string]any{"slug": "x", "labels": bugLabels, "status": "running · Weave"}, slug: "x", want: strPtr("running · Weave"), unchanged: true},
 		{name: "absent slug creates nothing", seed: map[string]any{"slug": "x", "labels": bugLabels}, slug: "ghost", absent: true},
 	}
 	for _, tc := range rows {
@@ -362,7 +362,7 @@ func TestSetRunStatus(t *testing.T) {
 				t.Fatalf("remove rendered Home.md: %v", err)
 			}
 
-			if err := b.SetRunStatus(tc.slug, "running · Webster"); err != nil {
+			if err := b.SetRunStatus(tc.slug, "running · Weave"); err != nil {
 				t.Fatalf("SetRunStatus = %v; want nil", err)
 			}
 
@@ -428,7 +428,7 @@ func TestAheadOfFollowsRunStatus(t *testing.T) {
 			return err
 		}, "", nil},
 		{"AnotherRunStatusKeepsIt", func(w *boardengine.Board) error {
-			return w.SetStatus("x", strPtr(boardengine.RunStatus("running", "Webster")))
+			return w.SetStatus("x", strPtr(boardengine.RunStatus("running", "Weave")))
 		}, "", []string{"a"}},
 		{"UpsertOfAnotherFieldKeepsIt", func(w *boardengine.Board) error {
 			_, err := w.UpsertTask(map[string]any{"slug": "x", "profile": "fast"})
@@ -587,7 +587,7 @@ func TestPriorityRoundTrip(t *testing.T) {
 		write func() error
 	}{
 		{"set-status", func() error { return b.SetStatus("lo", strPtr("active")) }},
-		{"run status", func() error { return b.SetRunStatus("work", boardengine.RunStatus("running", "Webster")) }},
+		{"run status", func() error { return b.SetRunStatus("work", boardengine.RunStatus("running", "Weave")) }},
 		{"clear status", func() error { return b.SetStatus("work", nil) }},
 		{"set-deps", func() error { _, err := b.SetDeps("work", []string{}); return err }},
 		{"batch", func() error {
@@ -680,7 +680,7 @@ func TestEntryDates(t *testing.T) {
 		}, "a", start, start.Add(2 * time.Hour)},
 		{"promote", func() error { _, err := b.Promote("a"); return err }, "a", start, start.Add(2 * time.Hour)},
 		{"backfill on a run-held entry", func() error {
-			if err := b.SetRunStatus("a", boardengine.RunStatus("running", "Webster")); err != nil {
+			if err := b.SetRunStatus("a", boardengine.RunStatus("running", "Weave")); err != nil {
 				return err
 			}
 			_, err := b.UpsertTask(map[string]any{"slug": "a", "created": backfilled.Format(time.RFC3339), "revised": backfilled.Add(time.Hour).Format(time.RFC3339)})

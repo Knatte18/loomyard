@@ -34,7 +34,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/envkit"
 	"github.com/Knatte18/loomyard/internal/testkit/ghrec"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxrec"
-	"github.com/Knatte18/loomyard/internal/websterengine"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
@@ -77,7 +77,7 @@ func prReviewGateFailureMailRows(t *testing.T, h *hubforge.Hub, pair *lymcwd.Loc
 		t.Fatalf("configengine.Set(beam) = %v; want nil", err)
 	}
 	gitkit.Git(t, pair.WorktreePath(), "remote", "set-url", "origin", "https://github.com/acme/widgets.git")
-	wired := landingDeps(pair, shedrun.RecipeTapestry, websterengine.Geometry{}, slug, "main",
+	wired := landingDeps(pair, shedrun.RecipeTapestry, weaverengine.Geometry{}, slug, "main",
 		false, modelspec.Registry{}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, nil, planVerifySource(pair), parentLockDeps(pair, shedrun.SelfRunID, "", ""))
 	// The row reads whether the task branch holds a commit its parent branch lacks.
 	head := gitkit.CommitFile(t, pair.WorktreePath(), "task.txt", "task work\n", "task: work")

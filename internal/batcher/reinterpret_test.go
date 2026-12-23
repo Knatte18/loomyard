@@ -13,13 +13,13 @@ import (
 
 // TestRetireActive pins the outcomes of the rewrite.
 // An active key is removed whatever it named, and the rest of the file is kept.
-// The removal is reported with the keys that choose a profile now, and it is never flagged.
+// The removal is reported with the key that chooses a profile, and it is never flagged.
 // A file with no active key is returned unchanged, and a file that does not parse is an error.
 func TestRetireActive(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	const instead = "name each implementer's profile in its own config instead, webster.batch_profile and weaver.batch_profile, " +
-		"set from the prime with `lym config <module> --layer default --set batch_profile=<profile>`"
+	const instead = "name the profile in weaver.batch_profile instead, " +
+		"set from the prime with `lym config weaver --layer default --set batch_profile=<profile>`"
 	tests := []struct {
 		name        string
 		input       string

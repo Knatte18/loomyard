@@ -17,9 +17,7 @@ import (
 
 // planVerifySites are the production files that run the plan's verify command, each of which must call verifytree.Verify.
 var planVerifySites = []string{
-	"internal/websterengine/verifygate.go",
 	"internal/loomshed/verifygate.go",
-	"internal/webstercli/verify.go",
 	"internal/landingshed/verifygate.go",
 	"internal/loomshed/redfirstgate.go",
 	"internal/weaverengine/strand.go",
@@ -64,7 +62,7 @@ func callsAny(data []byte, token string) bool {
 // A narrowed gate runs it only when a plan-verify site or scankit changes; a whole gate always runs it.
 //
 //lym:guard
-//lym:watch internal/websterengine/verifygate.go internal/loomshed/verifygate.go internal/webstercli/verify.go
+//lym:watch internal/weaverengine/strand.go internal/weaverengine/verify.go internal/loomshed/verifygate.go
 //lym:watch internal/landingshed/verifygate.go internal/loomshed/redfirstgate.go internal/testkit/scankit/*.go
 func TestVerifiedTree_PlanVerifySitesCallVerify(t *testing.T) {
 	tiergate.Require(t, 0)

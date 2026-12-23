@@ -327,7 +327,7 @@ func TestSeats_CodexManifestHoldsClaudes(t *testing.T) {
 					referenceGuards[item.Key] = true
 				}
 			}
-			for _, missing := range Compare(set, manifests) {
+			for _, missing := range Compare(manifests) {
 				t.Errorf("seat %s (builder %s): the Codex manifest lacks %s %q that Claude's holds; %s",
 					seat.Name, seat.Builder, missing.Channel, missing.Key, MissingItemWayForward)
 			}
