@@ -177,6 +177,51 @@ func ReadNewestRunEnd(cfg Config, anchorPath string) (time.Time, error) {
 	return newest, nil
 }
 
+// ReadStrandHookActivity returns the newest time an engine's hooks wrote a run of a strand whose name accepts takes.
+// It reads the runs under the run-directory root of anchorPath.
+// It is the newest modification time over each such run's events file and activity stamp, whatever the run's outcome.
+// The engines' hooks write those files as the session works:
+// at its start, at each prompt and turn end, and after each tool call.
+// So the reading shows a session that works, or that only came up, whether or not a process waits on it.
+// found is false when no such run has either file, and a file that does not stat counts nothing.
+// A directory that is not a run directory and a run with no record are skipped.
+// An undecodable record is skipped and logged once per episode, and an absent root reads found false with no error.
+func ReadStrandHookActivity(cfg Config, anchorPath string, accepts func(strandName string) bool) (at time.Time, found bool, err error) {
+	root := runDirRoot(cfg, anchorPath)
+	entries, err := os.ReadDir(root)
+	if os.IsNotExist(err) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		runDir := filepath.Join(root, entry.Name())
+		rs, recorded, err := loadRunState(runDir)
+		if err != nil {
+			unreadableFiles.Fail(runDir, "shuttle: skipping an unreadable run record", "runDir", runDir, "cause", err)
+			continue
+		}
+		unreadableFiles.Recover(runDir, "shuttle: run record readable again", "runDir", runDir)
+		if !recorded || !accepts(rs.StrandName) {
+			continue
+		}
+		for _, path := range []string{rs.EventsPath, filepath.Join(runDir, ActivityStampFileName)} {
+			info, err := os.Stat(path)
+			if err != nil {
+				continue
+			}
+			if !found || info.ModTime().After(at) {
+				at, found = info.ModTime(), true
+			}
+		}
+	}
+	return at, found, nil
+}
+
 // runIsLive reports whether rs names a run still waited on, or being relaunched.
 // The run reads running, and either its recorded pid is alive or its relaunching mark is within bound of now.
 func runIsLive(rs RunState, now time.Time, bound time.Duration) bool {

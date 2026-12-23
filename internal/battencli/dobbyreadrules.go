@@ -12,15 +12,15 @@ type driveFacts struct {
 	running, childRunning bool
 	// lockHeld reports that the child's Go driver lock or its run lock, which an llm driver's step holds, is held.
 	lockHeld bool
-	// beatLive reports that the child's driver beat is live.
-	beatLive bool
+	// driverLive reports that the child's driver records are live: its waiter's beat or its llm driver session's hook writes.
+	driverLive bool
 	// watchesNothing reports that no parent lock record names the run and its batten-watched marker is in step.
 	watchesNothing bool
 }
 
 // childDrives reports whether the child of a run drives, so that a batten pass would only find it at work.
 func childDrives(f driveFacts) bool {
-	return f.running && f.childRunning && (f.lockHeld || f.beatLive) && f.watchesNothing
+	return f.running && f.childRunning && (f.lockHeld || f.driverLive) && f.watchesNothing
 }
 
 // hubSlotFacts is what was read of a run of another worktree before judging whether it holds a hub slot.

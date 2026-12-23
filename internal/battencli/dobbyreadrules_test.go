@@ -22,8 +22,8 @@ func TestDobbyReadRules(t *testing.T) {
 			want   bool
 		}{
 			{"AWorkingRunUnderAHeldLock", func(*driveFacts) {}, true},
-			{"ADeadDriverWithALiveBeat", func(f *driveFacts) { f.lockHeld, f.beatLive = false, true }, true},
-			{"NoLockAndNoBeat", func(f *driveFacts) { f.lockHeld = false }, false},
+			{"ADeadDriverWithLiveDriverRecords", func(f *driveFacts) { f.lockHeld, f.driverLive = false, true }, true},
+			{"NoLockAndNoLiveDriverRecords", func(f *driveFacts) { f.lockHeld = false }, false},
 			{"APassOwedByALockRecordOrAStaleMarker", func(f *driveFacts) { f.watchesNothing = false }, false},
 			{"ARunThatIsNotRunning", func(f *driveFacts) { f.running = false }, false},
 			{"AChildThatIsNotRunning", func(f *driveFacts) { f.childRunning = false }, false},

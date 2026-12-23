@@ -1,7 +1,7 @@
-// activity_test.go covers ReadAgentActivity over run directories written by the test.
-// It replaces the liveness seam, so no process is spawned,
+// activity_test.go covers the files-only readings of run directories written by the test.
+// The ReadAgentActivity test replaces the liveness seam, so no process is spawned,
 // and it runs an engine double that answers the transcript reading.
-// The seam is process-global state, so these tests do not run in parallel.
+// The seam is process-global state, so that test does not run in parallel.
 
 package shuttleengine
 
@@ -543,6 +543,67 @@ func TestReadNewestRunEnd(t *testing.T) {
 		got, err := ReadNewestRunEnd(Config{RunDir: filepath.Join(t.TempDir(), "missing")}, t.TempDir())
 		if err != nil || !got.IsZero() {
 			t.Errorf("ReadNewestRunEnd() = %v, %v; want the zero time, nil", got, err)
+		}
+	})
+}
+
+// TestReadStrandHookActivity covers the hook-write reading of one strand's runs over run directories written by the test.
+// It reads no liveness seam, so it runs in parallel.
+func TestReadStrandHookActivity(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	created := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	eventsWritten := created.Add(10 * time.Minute)
+	driver := func(strandName string) bool { return strandName == "hub:task:driver" }
+	other := activityRun{outcome: runOutcomeRunning, strandName: "hub:task:writer", events: "STOP:turn\n", stampWritten: created.Add(time.Hour)}
+	tests := []struct {
+		name      string
+		runs      map[string]activityRun
+		wantAt    time.Time
+		wantFound bool
+	}{
+		{
+			name: "TheNewestEventsFileOrStampOfTheStrandsRunsWinsWhateverTheirOutcome",
+			runs: map[string]activityRun{
+				"run-a": {outcome: runOutcomeRunning, strandName: "hub:task:driver", events: "STOP:turn\n", stampWritten: created.Add(5 * time.Minute)},
+				"run-b": {outcome: string(OutcomeDone), strandName: "hub:task:driver", noEventsFile: true, stampWritten: created.Add(30 * time.Minute)},
+				"run-c": other,
+			},
+			wantAt:    created.Add(30 * time.Minute),
+			wantFound: true,
+		},
+		{
+			name:      "AnEventsFileNewerThanTheStampWins",
+			runs:      map[string]activityRun{"run-a": {outcome: runOutcomeRunning, strandName: "hub:task:driver", events: "STOP:turn\n", stampWritten: created.Add(time.Minute)}},
+			wantAt:    eventsWritten,
+			wantFound: true,
+		},
+		{
+			name: "OnlyRunsOfAnotherStrandReadNone",
+			runs: map[string]activityRun{"run-c": other},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			for name, run := range tt.runs {
+				writeActivityRun(t, root, name, run, created, eventsWritten)
+			}
+
+			at, found, err := ReadStrandHookActivity(Config{RunDir: root}, t.TempDir(), driver)
+
+			if err != nil || found != tt.wantFound || !at.Equal(tt.wantAt) {
+				t.Errorf("ReadStrandHookActivity() = %v, %v, %v; want %v, %v, nil", at, found, err, tt.wantAt, tt.wantFound)
+			}
+		})
+	}
+
+	t.Run("AnAbsentRootReadsNone", func(t *testing.T) {
+		t.Parallel()
+		at, found, err := ReadStrandHookActivity(Config{RunDir: filepath.Join(t.TempDir(), "missing")}, t.TempDir(), driver)
+		if err != nil || found || !at.IsZero() {
+			t.Errorf("ReadStrandHookActivity() = %v, %v, %v; want the zero time, false, nil", at, found, err)
 		}
 	})
 }

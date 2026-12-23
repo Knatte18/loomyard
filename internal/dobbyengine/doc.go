@@ -91,7 +91,7 @@
 //   - A continue pass needs the run at Run-Shed with no full pass owed and no lift to answer; every other pass is full.
 //     The state record keeps a full pass owed until one exits 0.
 //   - A probe tick alone gives no continue pass to a run whose child drives (RunView.ChildDriving):
-//     the child's status reads running under its held Go driver lock, its run lock or its live driver beat,
+//     the child's status reads running under its held Go driver lock, its run lock or its live driver records,
 //     no parent lock record names its run, and the run's batten-watched marker is as a pass would leave it.
 //     Such a pass would only find the child at work, so the next pass waits for a status write or another trigger.
 //     Nor does it give one to a run whose child's halt is quiet (RunView.ChildHaltQuiet):
