@@ -190,8 +190,10 @@
 //   - `restore-renumber`
 //
 // A renumber rewrites card ids, headings, `Commit:` prefixes and the Card Index.
-// The success envelope's `prose_mentions` lists the lines holding a bare card reference with no faithful rewrite.
-// The agent fixes those by hand.
+// It also rewrites bare card references and the numbers in a table's card column.
+// The success envelope's `prose_mentions` lists the lines holding a bare card reference it could not rewrite,
+// and the table rows holding a changed number that may or may not name a card.
+// The agent checks those by hand.
 // Done cards, and the overview outside its Card Index once a batch has begun, are frozen and keep their references.
 // A reference there keeps the numbering it was written with.
 // The envelope's `frozen_mentions` lists the lines there that the call would otherwise have rewritten or reported,

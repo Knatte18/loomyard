@@ -65,7 +65,7 @@ type MovedCard struct {
 	NewFile   string
 }
 
-// ProseMention is one plan line a renumber left holding a card reference it did not rewrite.
+// ProseMention is one plan line a renumber left holding a card reference, or a possible one, that it did not rewrite.
 // Text is the line as the renumber leaves it.
 type ProseMention struct {
 	File string
@@ -73,7 +73,8 @@ type ProseMention struct {
 	Text string
 }
 
-// RewrittenRef is one reference to a moved card that a renumber rewrote to the card's new number: a card id, or a bare reference such as `card 3` or `cards 3–5`.
+// RewrittenRef is one reference to a moved card that a renumber rewrote to the card's new number:
+// a card id, a bare reference such as `card 3` or `cards 3 to 5`, or the numbers in a cell of a table's card column.
 // File is the plan file as the renumber leaves it, and From and To are the reference before and after.
 type RewrittenRef struct {
 	File string
@@ -85,7 +86,8 @@ type RewrittenRef struct {
 // RenumberResult is what InsertCard and RemoveCard changed.
 // Created holds the inserted card's file name, and Removed the removed card's.
 // RewrittenRefs holds the references rewritten to a moved card's new number.
-// ProseMentions holds the lines left with a bare reference that has no faithful rewrite.
+// ProseMentions holds the lines left with a bare reference for a reader to judge,
+// and the table rows left with a changed number that may or may not name a card.
 // FrozenMentions holds the frozen plan lines the call would otherwise have rewritten or reported.
 // A reference there keeps the numbering it was written with, so a line an earlier call left stale can be missing.
 // A line in FrozenMentions is in neither of the other two.
@@ -284,6 +286,7 @@ func applyRenumber(ops RenumberIO, planDir, journalPath string, plan *Plan, edit
 		refEdit.slugs[c.Number] = c.Slug
 	}
 	headingLine := func(i int, _ string) bool { return i == 0 }
+	unreported := func(string) bool { return false }
 
 	var rewritten []RewrittenRef
 	var kept, stale []ProseMention
@@ -295,7 +298,7 @@ func applyRenumber(ops RenumberIO, planDir, journalPath string, plan *Plan, edit
 			return nil, err
 		}
 		journal.Files[m.OldFile] = data
-		moved, refs, left := renumberReferences(string(moveCardBytes(data, m.OldNumber, m.NewNumber)), m.NewFile, refEdit, headingLine)
+		moved, refs, left := renumberReferences(string(moveCardBytes(data, m.OldNumber, m.NewNumber)), m.NewFile, refEdit, headingLine, unreported)
 		newBytes[m.NewFile] = []byte(moved)
 		rewritten = append(rewritten, refs...)
 		kept = append(kept, left...)
@@ -313,7 +316,7 @@ func applyRenumber(ops RenumberIO, planDir, journalPath string, plan *Plan, edit
 		if err != nil {
 			return nil, err
 		}
-		after, refs, left := renumberReferences(string(data), name, refEdit, headingLine)
+		after, refs, left := renumberReferences(string(data), name, refEdit, headingLine, unreported)
 		if slices.Contains(edit.frozen, name) {
 			var held []ProseMention
 			_, refs, left, held = keepFrozenLines(string(data), after, name, refs, left, func(int) bool { return true })
@@ -348,7 +351,8 @@ func applyRenumber(ops RenumberIO, planDir, journalPath string, plan *Plan, edit
 	if err != nil {
 		return nil, err
 	}
-	newOverview, overviewRefs, overviewLeft := renumberReferences(reindexed, overviewFileName, refEdit, cardIndexLines(reindexed))
+	writtenBefore := func(line string) bool { return line != edit.indexLine }
+	newOverview, overviewRefs, overviewLeft := renumberReferences(reindexed, overviewFileName, refEdit, cardIndexLines(reindexed), writtenBefore)
 	if slices.Contains(edit.frozen, overviewFileName) {
 		first, end := cardIndexSpan(reindexed)
 		var held []ProseMention
@@ -696,13 +700,41 @@ func renumberCardIndex(overview string, edit renumberEdit) (string, error) {
 	return prefix + strings.Join(kept, "\n"), nil
 }
 
-// cardMentionRe matches a `card` or `cards` reference followed by one number or a list or range of numbers.
+// numberListPattern matches one number, or a list of numbers and ranges such as `1, 4 to 9 and 12`.
 // A range dash must sit on the line of the number before it,
-// so a list bullet such as `- 3 rows` opening the next line extends no reference.
-var cardMentionRe = regexp.MustCompile(`\b[Cc]ards?\s+\d+(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+|[ \t]*[–—-]\s*)\d+)*`)
+// so a list bullet such as `- 3 rows` opening the next line extends no list.
+const numberListPattern = `\d+(?:(?:\s*,\s*(?:(?:and/or|and|or|&)\s+)?|\s+(?:and/or|and|or|&|to|through|thru)\s+|\s*/\s*|[ \t]*[–—-]\s*)\d+)*`
 
-// mentionNumberRe splits a card reference into its numbers and range dashes.
-var mentionNumberRe = regexp.MustCompile(`\d+|[–—-]`)
+// cardMentionRe matches a `card` or `cards` reference followed by a number list.
+var cardMentionRe = regexp.MustCompile(`\b[Cc]ards?\s+` + numberListPattern)
+
+// mentionNumberRe splits a card reference into its numbers and range marks, a dash or a word.
+var mentionNumberRe = regexp.MustCompile(`\d+|[–—-]|\b(?:to|through|thru)\b`)
+
+// unjoinedTailRe matches a joiner that no number list holds, with the number after it, at the start of a text.
+// A `+` must sit on the line of the number before it, since it also opens a list bullet.
+var unjoinedTailRe = regexp.MustCompile(`^(?:[ \t]*,)?(?:[ \t]*\+[ \t]*|\s*(?:\.\.+|…|(?:until|till|up\s+to|then|plus)\b)\s*)\d+`)
+
+// singularWordRangeRe captures the first range word of a reference that opens with the singular `card`.
+var singularWordRangeRe = regexp.MustCompile(`(?s)^[Cc]ard\s.*?\b(to|through|thru)\b`)
+
+// joinedEnd returns where the reference ending at end of text ends once an unjoined tail after it is counted.
+func joinedEnd(text string, end int) int {
+	if tail := unjoinedTailRe.FindStringIndex(text[end:]); tail != nil {
+		return end + tail[1]
+	}
+	return end
+}
+
+// singularWordRangeStart returns where the first range word of a ref opening with the singular `card` starts.
+// It returns -1 for any other ref.
+// What follows such a word may be a count, as in `card 5 to 3 files`.
+func singularWordRangeStart(ref string) int {
+	if m := singularWordRangeRe.FindStringSubmatchIndex(ref); m != nil {
+		return m[2]
+	}
+	return -1
+}
 
 // referenceEdit is what a renumber does to the references that plan text makes to cards.
 // Each reference is read against the numbering before the renumber.
@@ -720,55 +752,134 @@ type referenceEdit struct {
 // Each one takes the card's new number.
 // skip reports the lines that hold no prose, such as a card's heading or a Card Index line.
 // Bare references on those lines are left alone; their card ids are still rewritten.
+// reports reports the skipped lines whose bare references are listed when they hold a changed number.
 // It returns the rewritten text and one RewrittenRef per rewritten reference;
-// it returns one ProseMention per line that keeps a bare reference with no faithful rewrite.
+// it returns one ProseMention per line that keeps a reference for a reader to judge:
+// one with no faithful rewrite, one that wraps across a line break, one on a reported skipped line,
+// or a table cell that may or may not name a card.
 // Both are located in file.
-func renumberReferences(text, file string, edit referenceEdit, skip func(i int, line string) bool) (string, []RewrittenRef, []ProseMention) {
+func renumberReferences(text, file string, edit referenceEdit, skip func(i int, line string) bool, reports func(line string) bool) (string, []RewrittenRef, []ProseMention) {
 	slugOf := func(number int) (string, bool) {
 		slug, ok := edit.slugs[number]
 		return slug, ok
 	}
 	lines := strings.Split(text, "\n")
-	var refs []RewrittenRef
-	var keptAt []int
+	masked := make([]string, len(lines))
 	for i, line := range lines {
 		if skip(i, line) {
+			// No reference runs across a full stop, so none wraps into or out of a skipped line.
+			masked[i] = "."
 			continue
 		}
-		rewritten, pairs, kept := rewriteCardMentions(line, maskCardIDs(line, slugOf), edit)
+		masked[i] = blankPrefix(maskCardIDs(line, slugOf), blockquoteMarkerRe)
+	}
+	masked, keptAt := edit.blankWrappedMentions(masked)
+
+	cells := tableCells(lines)
+	var refs []RewrittenRef
+	for i, line := range lines {
+		if skip(i, line) {
+			if reports(line) && edit.holdsChangedMention(maskCardIDs(line, slugOf)) {
+				keptAt[i] = true
+			}
+			continue
+		}
+		rewritten, pairs, kept := rewriteCardMentions(line, masked[i], cells[i], edit)
 		lines[i] = rewritten
 		for _, pair := range pairs {
 			refs = append(refs, RewrittenRef{File: file, Line: i + 1, From: pair[0], To: pair[1]})
 		}
 		if kept {
-			keptAt = append(keptAt, i)
+			keptAt[i] = true
 		}
 	}
 
 	after, idRefs := rewriteCardIDs(strings.Join(lines, "\n"), file, edit.moves)
-	afterLines := strings.Split(after, "\n")
-	mentions := make([]ProseMention, 0, len(keptAt))
-	for _, i := range keptAt {
-		mentions = append(mentions, ProseMention{File: file, Line: i + 1, Text: strings.TrimSpace(afterLines[i])})
+	var mentions []ProseMention
+	for i, line := range strings.Split(after, "\n") {
+		if keptAt[i] {
+			mentions = append(mentions, ProseMention{File: file, Line: i + 1, Text: strings.TrimSpace(line)})
+		}
 	}
 	return after, append(refs, idRefs...), mentions
 }
 
-// rewriteCardMentions rewrites every bare card reference of line so each number naming a moved card names its new number.
-// masked is line with its card ids blanked to the same length, and is where the references are found.
-// A reference with no faithful rewrite is kept whole, and kept reports whether line holds one.
-// A match glued to a preceding hyphen is part of a word such as `insert-card 3`, not a reference, and is left alone.
-// It returns the rewritten line and each rewritten reference as its text before and after.
-func rewriteCardMentions(line, masked string, edit referenceEdit) (rewritten string, pairs [][2]string, kept bool) {
-	var b strings.Builder
-	last := 0
-	for _, span := range cardMentionRe.FindAllStringIndex(masked, -1) {
-		if span[0] > 0 && masked[span[0]-1] == '-' {
+// blankWrappedMentions blanks each bare card reference that wraps across a line break and holds a number e changes.
+// masked holds the lines with their card ids blanked.
+// It returns the lines at the same lengths, and the indexes of the lines those references stand on.
+func (e referenceEdit) blankWrappedMentions(masked []string) (blanked []string, wrappedAt map[int]bool) {
+	text := strings.Join(masked, "\n")
+	after := []byte(text)
+	wrappedAt = map[int]bool{}
+	for _, span := range cardMentionSpans(text) {
+		end := joinedEnd(text, span[1])
+		ref := text[span[0]:end]
+		breaks := strings.Count(ref, "\n")
+		if breaks == 0 || !e.changesNumberIn(ref) {
 			continue
 		}
+		first := strings.Count(text[:span[0]], "\n")
+		for i := first; i <= first+breaks; i++ {
+			wrappedAt[i] = true
+		}
+		for i := span[0]; i < end; i++ {
+			if after[i] != '\n' {
+				after[i] = ' '
+			}
+		}
+	}
+	return strings.Split(string(after), "\n"), wrappedAt
+}
+
+// changesNumberIn reports whether text holds the number of a moved card or of the removed one.
+func (e referenceEdit) changesNumberIn(text string) bool {
+	return slices.ContainsFunc(bareNumberRe.FindAllString(text, -1), func(digits string) bool {
+		number, err := strconv.Atoi(digits)
+		if err != nil {
+			return false
+		}
+		_, moved := e.moves[number]
+		return moved || e.removing && number == e.position
+	})
+}
+
+// holdsChangedMention reports whether a bare card reference of masked, with any unjoined tail, holds a number e changes.
+// masked is a line with its card ids blanked.
+func (e referenceEdit) holdsChangedMention(masked string) bool {
+	return slices.ContainsFunc(cardMentionSpans(masked), func(span []int) bool {
+		return e.changesNumberIn(masked[span[0]:joinedEnd(masked, span[1])])
+	})
+}
+
+// cardMentionSpans returns the byte span of every bare card reference that opens with the word `card` or `cards`.
+// masked is the text with its card ids blanked.
+// A match glued to a preceding hyphen is part of a word such as `insert-card 3`, not a reference.
+func cardMentionSpans(masked string) [][]int {
+	return slices.DeleteFunc(cardMentionRe.FindAllStringIndex(masked, -1), func(span []int) bool {
+		return span[0] > 0 && masked[span[0]-1] == '-'
+	})
+}
+
+// rewriteCardMentions rewrites every bare card reference of line so each number naming a moved card names its new number.
+// masked is line with its card ids blanked to the same length, and is where the references are found.
+// cells are line's cells when it is a row of a table, whose card columns hold references with no `card` word.
+// A reference with no faithful rewrite, or one that may run past or stop short of what was read, is kept whole.
+// kept reports whether line holds one, or a table cell whose changed number may or may not name a card.
+// It returns the rewritten line and each rewritten reference as its text before and after.
+func rewriteCardMentions(line, masked string, cells []tableCell, edit referenceEdit) (rewritten string, pairs [][2]string, kept bool) {
+	inCells, kept := cellReferences(masked, cells, edit)
+	spans := append(cardMentionSpans(masked), inCells...)
+	slices.SortFunc(spans, func(a, b []int) int { return a[0] - b[0] })
+
+	var b strings.Builder
+	last := 0
+	for _, span := range spans {
 		ref := line[span[0]:span[1]]
 		tokens := mentionNumberRe.FindAllStringIndex(ref, -1)
-		if !edit.mapsFaithfully(ref, tokens) {
+		// A rewrite of a reference read only in part, or past its end, could change one number and not its partner.
+		whole := masked[span[0]:joinedEnd(masked, span[1])]
+		uncertain := len(whole) > len(ref) || singularWordRangeStart(ref) >= 0
+		if uncertain && edit.changesNumberIn(whole) || !edit.mapsFaithfully(ref, tokens) {
 			kept = true
 			continue
 		}
@@ -800,7 +911,7 @@ func rewriteCardMentions(line, masked string, edit referenceEdit) (rewritten str
 }
 
 // mapsFaithfully reports whether the bare card reference ref keeps its meaning after its moved numbers change.
-// tokens holds the byte spans of its numbers and range dashes.
+// tokens holds the byte spans of its numbers and range marks.
 // A reference that names the removed card does not map faithfully.
 // Neither does one whose range spans the position a card is inserted at or removed from:
 // the range would gain or lose a card.

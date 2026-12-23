@@ -25,6 +25,8 @@ func TestUndeclaredDependencies(t *testing.T) {
 		{name: "a bare reference names its card", intent: "Reuses card 1's fixture.", want: []int{1}},
 		{name: "a list names each card in it", intent: "Builds on cards 1 and 3.", want: []int{1, 3}},
 		{name: "a range names every card in it", intent: "Follows Cards 1–3.", want: []int{1, 2, 3}},
+		{name: "a range written in words names every card in it", intent: "Follows cards 1 to 3.", want: []int{1, 2, 3}},
+		{name: "a count after a singular card is no range", intent: "Extends card 1 to 3 more packages.", want: []int{1}},
 		{name: "a list wrapped across lines names each card in it", intent: "Builds on cards 1 and\n3.", want: []int{1, 3}},
 		{name: "a list bullet on the next line extends no reference", intent: "Builds on card 1\n- 3 rows change.", want: []int{1}},
 		{name: "references on two lines both count", intent: "Reuses card 1's fixture.\nReads the figures card 3 measured.", want: []int{1, 3}},

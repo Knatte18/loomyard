@@ -226,8 +226,9 @@ func renumberRefusal(verb string, err error) string {
 }
 
 // renumberEnvelope is the success envelope of insert-card and remove-card.
-// The rewritten refs are the card ids and bare card references that the renumber moved to their new numbers.
-// The prose mentions are lines left with a bare reference and no faithful rewrite; the agent fixes them by hand.
+// The rewritten refs are the card ids, bare card references and card column cells now holding their new numbers.
+// The prose mentions are lines left with a reference, or a possible one, that the renumber could not rewrite;
+// the agent checks them by hand.
 // The frozen mentions are lines of frozen plan text left with the old numbers; the agent leaves them as they are.
 func renumberEnvelope(planDir string, res *planparser.RenumberResult) map[string]any {
 	moved := make([]map[string]any, 0, len(res.Moved))
@@ -281,11 +282,18 @@ its file name prefix, its heading number, its explicit Commit: prefix and its
 Card Index number. The new card is a heading-only stub the agent fills in,
 and its Card Index line carries --intent. A card id naming a
 moved card, <N>-<slug> or its zero-padded file form, and a bare reference
-naming one, such as "card 4" or "cards 4-6", are rewritten to the new number
-in the overview and every card file and reported under rewritten_refs. Every
-reference is read as the numbering before the call. A bare range the new card
-falls inside is left as is and its line reported under prose_mentions, so fix
-each by hand.
+naming one, such as "card 4", "cards 4-6" or "cards 1, 4 to 6 and 9", are
+rewritten to the new number in the overview and every card file and reported
+under rewritten_refs. So are the numbers in a table column headed Card or
+Cards. Every reference is read as the numbering before the call.
+
+A line is left as is and reported under prose_mentions, for you to check by
+hand, when it holds a bare range the new card falls inside, a reference that
+wraps across a line break, a reference in a Card Index line's intent, a
+reference with "to", "through" or "thru" after the singular "card", one carried
+on by a joiner that is not read, such as "..", or a table cell whose number may
+or may not name a card: one beside other text in a card column, one under
+another header that says card, or numbers alone under any other header.
 
 Once a batch has begun, validate-plan refuses an edit to a done card's file or
 to the overview outside its Card Index. A reference there keeps the numbering
@@ -323,11 +331,20 @@ func (c *loomCLI) removeCardCmd() *cobra.Command {
 		Long: `remove-card deletes card N and moves every later card down by one: its file
 name prefix, its heading number, its explicit Commit: prefix and its Card Index
 number. A card id naming a moved card, <N>-<slug> or its zero-padded file
-form, and a bare reference naming one, such as "card 5" or "cards 5-7", are
-rewritten to the new number in the overview and every card file and reported
-under rewritten_refs. Every reference is read as the numbering before the
-call. A bare reference naming card N, or a range card N falls inside, is left
-as is and its line reported under prose_mentions, so fix each by hand.
+form, and a bare reference naming one, such as "card 5", "cards 5-7" or
+"cards 1, 5 to 7 and 9", are rewritten to the new number in the overview and
+every card file and reported under rewritten_refs. So are the numbers in a
+table column headed Card or Cards. Every reference is read as the numbering
+before the call.
+
+A line is left as is and reported under prose_mentions, for you to check by
+hand, when it holds a bare reference naming card N, a range card N falls
+inside, a reference that wraps across a line break, a reference in a Card
+Index line's intent, a reference with "to", "through" or "thru" after the
+singular "card", one carried on by a joiner that is not read, such as "..", or
+a table cell whose number may or may not name a card: one beside other text in
+a card column, one under another header that says card, or numbers alone under
+any other header.
 
 Once a batch has begun, validate-plan refuses an edit to a done card's file or
 to the overview outside its Card Index. A reference there keeps the numbering

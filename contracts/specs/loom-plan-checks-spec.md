@@ -71,8 +71,9 @@ Under `language: none` the glyph checks are skipped:
 - `after-card-not-earlier` — an `After:` entry naming the card itself or a later card.
   Way forward: move the work the card needs into a card before it, or drop the entry.
 - `dependency-undeclared` *(loomshed)* — a pending card's `Intent:` names an earlier pending card that its `After:` does not list.
-  The Intent names a card by its id or by a bare reference such as `card 3`, `cards 2 and 4` or `cards 2–4`;
+  The Intent names a card by its id or by a bare reference such as `card 3`, `cards 2 and 4`, `cards 2–4` or `cards 2 to 4`;
   a reference glued to a preceding hyphen, as in `insert-card 3`, names none.
+  `to`, `through` or `thru` after the singular `card` opens no range, so `card 1 to 3 files` names card 1 alone.
   Way forward: add the card's id under `**After:**`, or reword the Intent so it names no card it does not wait on.
   Not run at dispatch.
 - `impact-summary-multiline` — lines that are not a label follow `ImpactSummary:`.

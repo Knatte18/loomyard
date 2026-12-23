@@ -291,14 +291,22 @@ The file prefix `NN` (zero-padded) equals the heading `N`.
 A card is inserted or removed with `lym loom insert-card` or `lym loom remove-card`.
 The verbs move every later card by one in file prefix, heading, explicit `Commit:` prefix and Card Index number.
 They rewrite every card id naming a moved card, `<N>-<slug>` or `<NN>-<slug>`.
-They rewrite every bare reference naming one too, such as `card N` or `cards N–M`.
-Both are read against the numbering before the call.
+They rewrite every bare reference naming one too, such as `card N`, `cards N–M`, `cards N to M` or a list of these.
+In a table column headed `Card` or `Cards`, a cell that holds only numbers is such a reference.
+All are read against the numbering before the call.
 A bare reference naming the removed card has no faithful rewrite.
 Neither has a range the inserted or removed card falls inside.
 The verbs leave both as they are and report their lines.
+They do the same with a reference that wraps across a line break,
+and with a table cell whose changed number may or may not name a card.
+Such a cell holds a number beside other text in a card column, a number under another header that says card,
+or nothing but one or more numbers under any other header.
+They also leave and report a reference in a Card Index line's intent.
+They do so for a reference with `to`, `through` or `thru` after the singular `card`, since a count may follow the word,
+and for one carried on by a joiner they do not read, such as `..` or `up to`.
 A card id naming a moved card is rewritten and listed under `rewritten_refs`.
 One naming the removed card is left as it is and is not listed.
-`prose_mentions` holds bare references only.
+`prose_mentions` holds bare references and such table cells only.
 
 Once a batch has begun, the verbs leave the references in frozen plan text as they are.
 Frozen are each done card's file (`done-card-edited`) and `00-overview.md` outside its Card Index (`overview-frame-edited`).

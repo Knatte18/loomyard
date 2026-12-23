@@ -354,6 +354,125 @@ func fromFivePlan(t *testing.T) string {
 	})
 }
 
+// listedPlanFiles are the files of a plan of cards 1 to 26 whose overview opens with framing.
+// A removed above zero leaves that card out and numbers the cards after it one lower; each slug keeps the first number.
+func listedPlanFiles(framing string, removed int) map[string]string {
+	files := map[string]string{}
+	index := ""
+	for original := 1; original <= 26; original++ {
+		number := original
+		switch {
+		case original == removed:
+			continue
+		case removed > 0 && original > removed:
+			number--
+		}
+		index += fmt.Sprintf("%d — c%d — intent\n", number, original)
+		files[fmt.Sprintf("%02d-c%d.md", number, original)] = fmt.Sprintf("# Card %d — c%d\n\n**Intent:** intent\n", number, original)
+	}
+	files[renumberOverview] = "---\nformat: 5\napproved: true\n---\n\n# Plan: listed\n\n" + framing + "\n## Card Index\n\n" + index
+	return files
+}
+
+// listedRow removes card 3 from a plan whose framing names cards in word ranges, mixed lists and table cells.
+// Some of them stand behind a blockquote or list marker.
+func listedRow() rewriteRow {
+	const (
+		before = "Ranges: cards 4 to 8, then cards 21 through 23.\n" +
+			"List: cards 1, 4 to 9, 12, 13, 18, 20, 25 and 26.\n" +
+			"Choice: card 5 or 6.\n" +
+			"Slash: cards 15/16.\n" +
+			"Serial: cards 4, 5, & 6.\n" +
+			"Spans: cards 2 to 5.\n" +
+			"Dots: cards 4..8.\n" +
+			"Split card 5 to 4 files.\n" +
+			"Wrapped: cards 4 to\n8 run last.\n\n" +
+			"> cards 4 and\n> 5\n\n" +
+			"| Cards | Tests | Card owner | Notes |\n| --- | ---: | --- | --- |\n" +
+			"| 4 | 1 | none | a \\| b |\n" +
+			"| **1, 4 to 6** | 2 | none | after card 8 |\n" +
+			"| 3 | 2 | none | x |\n" +
+			"| 5 (tests) | 2 | none | x |\n" +
+			"| _5_ (tests) | 2 | none | x |\n" +
+			"| 1 | 2 | 7 | x |\n" +
+			"| 1 | 2 | none | 5, 6 |\n" +
+			"| 2 | 5 | none | x |\n\n" +
+			"> | Card | Tests |\n> | --- | --- |\n> | 6 | 1 |\n\n" +
+			"- | Card | Tests |\n  | --- | --- |\n  | 5 | 2 |\n\n" +
+			"Card | Tests\n--- | ---\n- | 5\n"
+		after = "Ranges: cards 3 to 7, then cards 20 through 22.\n" +
+			"List: cards 1, 3 to 8, 11, 12, 17, 19, 24 and 25.\n" +
+			"Choice: card 4 or 5.\n" +
+			"Slash: cards 14/15.\n" +
+			"Serial: cards 3, 4, & 5.\n" +
+			"Spans: cards 2 to 5.\n" +
+			"Dots: cards 4..8.\n" +
+			"Split card 5 to 4 files.\n" +
+			"Wrapped: cards 4 to\n8 run last.\n\n" +
+			"> cards 4 and\n> 5\n\n" +
+			"| Cards | Tests | Card owner | Notes |\n| --- | ---: | --- | --- |\n" +
+			"| 3 | 1 | none | a \\| b |\n" +
+			"| **1, 3 to 5** | 2 | none | after card 7 |\n" +
+			"| 3 | 2 | none | x |\n" +
+			"| 5 (tests) | 2 | none | x |\n" +
+			"| _5_ (tests) | 2 | none | x |\n" +
+			"| 1 | 2 | 7 | x |\n" +
+			"| 1 | 2 | none | 5, 6 |\n" +
+			"| 2 | 5 | none | x |\n\n" +
+			"> | Card | Tests |\n> | --- | --- |\n> | 5 | 1 |\n\n" +
+			"- | Card | Tests |\n  | --- | --- |\n  | 4 | 2 |\n\n" +
+			"Card | Tests\n--- | ---\n- | 5\n"
+		rewritten = "rewritten " + renumberOverview + ": "
+		mention   = "mention " + renumberOverview + ": "
+	)
+
+	var changes []fileChange
+	for name := range listedPlanFiles(before, 0) {
+		changes = append(changes, fileChange{file: name, removed: true})
+	}
+	for name, content := range listedPlanFiles(after, 3) {
+		changes = append(changes, fileChange{file: name, content: content})
+	}
+	var report []string
+	for number := 4; number <= 26; number++ {
+		report = append(report, fmt.Sprintf("moved %d->%d", number, number-1))
+	}
+	return rewriteRow{
+		name:    "remove rewrites word ranges, mixed lists and card columns",
+		plan:    func(t *testing.T) string { return writePlanFiles(t, listedPlanFiles(before, 0)) },
+		call:    removeCard(3),
+		changes: changes,
+		wantReport: append(report,
+			"removed 03-c3.md",
+			rewritten+"cards 4 to 8 -> cards 3 to 7",
+			rewritten+"cards 21 through 23 -> cards 20 through 22",
+			rewritten+"cards 1, 4 to 9, 12, 13, 18, 20, 25 and 26 -> cards 1, 3 to 8, 11, 12, 17, 19, 24 and 25",
+			rewritten+"card 5 or 6 -> card 4 or 5",
+			rewritten+"cards 15/16 -> cards 14/15",
+			rewritten+"cards 4, 5, & 6 -> cards 3, 4, & 5",
+			rewritten+"4 -> 3",
+			rewritten+"1, 4 to 6 -> 1, 3 to 5",
+			rewritten+"card 8 -> card 7",
+			rewritten+"6 -> 5",
+			rewritten+"5 -> 4",
+			mention+"Spans: cards 2 to 5.",
+			mention+"Dots: cards 4..8.",
+			mention+"Split card 5 to 4 files.",
+			mention+"Wrapped: cards 4 to",
+			mention+"8 run last.",
+			mention+"> cards 4 and",
+			mention+"> 5",
+			mention+"| 3 | 2 | none | x |",
+			mention+"| 5 (tests) | 2 | none | x |",
+			mention+"| _5_ (tests) | 2 | none | x |",
+			mention+"| 1 | 2 | 7 | x |",
+			mention+"| 1 | 2 | none | 5, 6 |",
+			mention+"| 2 | 5 | none | x |",
+			mention+"- | 5",
+		),
+	}
+}
+
 // renumberRows are the successful inserts and removes, and the card-id rewrite with and without frozen files.
 func renumberRows() []rewriteRow {
 	const (
@@ -382,6 +501,7 @@ func renumberRows() []rewriteRow {
 	}
 
 	return []rewriteRow{
+		listedRow(),
 		{
 			name: "insert in the middle",
 			plan: refsPlan("beta"),
@@ -404,6 +524,7 @@ func renumberRows() []rewriteRow {
 				"rewritten 00-overview.md: cards 2, 3 -> cards 3, 4",
 				"rewritten 04-gamma.md: card 2 -> card 3",
 				"rewritten 04-gamma.md: cards 3, 4 -> cards 4, 5",
+				"mention 00-overview.md: 5 — delta — intent of delta after card 3",
 				spans, pair,
 			},
 		},
@@ -452,6 +573,7 @@ func renumberRows() []rewriteRow {
 				"moved 3->2", "moved 4->3", "removed 02-beta.md",
 				"rewritten 02-gamma.md: cards 3, 4 -> cards 2, 3",
 				"mention 00-overview.md: Covers cards 2–3.",
+				"mention 00-overview.md: 3 — delta — intent of delta after card 3",
 				"mention 00-overview.md: - **Applies to:** cards 2, 3",
 				spans, pair,
 				"mention 02-gamma.md: **Intent:** Builds on card 2 and wraps cards 2, 3.",

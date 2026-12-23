@@ -95,7 +95,7 @@ func DeclaresDependency(later, earlier Card) bool {
 
 // UndeclaredDependencies returns the cards before card that its Intent names and its **After:** field lacks.
 // They come in card order.
-// The Intent names a card by its id, `N-<slug>`, or by a bare reference such as `card 3`, `cards 2 and 4` or `cards 2–4`.
+// The Intent names a card by its id, `N-<slug>`, or by a bare reference such as `card 3` or `cards 1, 2 to 4`.
 // An earlier card the Intent names is read as one whose result card relies on.
 // A bare reference glued to a preceding hyphen, as in `insert-card 3`, names no card.
 func UndeclaredDependencies(plan *Plan, card Card) []Card {
@@ -126,18 +126,20 @@ type cardSpan struct {
 // mentionedCardSpans returns the card numbers text names:
 // each card id slugOf knows, and each number or range of a bare card reference.
 // A reference may wrap across lines, as in `cards 1 and` followed by `3`.
+// A range word after the singular `card` opens no range: what follows it may be a count.
 func mentionedCardSpans(text string, slugOf func(number int) (string, bool)) []cardSpan {
 	var spans []cardSpan
 	for _, tok := range cardIDTokens(text, slugOf) {
 		spans = append(spans, cardSpan{first: tok.number, last: tok.number})
 	}
 	masked := maskCardIDs(text, slugOf)
-	for _, match := range cardMentionRe.FindAllStringIndex(masked, -1) {
-		if match[0] > 0 && masked[match[0]-1] == '-' {
-			continue
+	for _, match := range cardMentionSpans(masked) {
+		ref := masked[match[0]:match[1]]
+		if at := singularWordRangeStart(ref); at >= 0 {
+			ref = ref[:at]
 		}
 		previous, inRange := 0, false
-		for _, tok := range mentionNumberRe.FindAllString(masked[match[0]:match[1]], -1) {
+		for _, tok := range mentionNumberRe.FindAllString(ref, -1) {
 			number, err := strconv.Atoi(tok)
 			if err != nil {
 				inRange = true
