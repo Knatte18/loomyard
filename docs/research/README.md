@@ -646,7 +646,9 @@ and leaves the rest of the report as it was.
   Outcome: the test cut of `internal/pairteardown` judged its tests by the keep rule with both additions,
   a fifth risk and refusals judged once per verb (`cut-teardown-tests`);
   the test cuts of `internal/landingshed`'s Finalize, gate, queue and lock tests were made under the same rule;
-  the `tier0` and `tier1` test cuts of `internal/fabriccli` were made under the keep rule with the study's two additions; the two rows that close W10 in `internal/websterengine` are still to be added.
+  the `tier0` and `tier1` test cuts of `internal/fabriccli` were made under the keep rule with the study's two additions;
+  the live flows of `internal/gatecli` were folded and their fixtures shared under the same rule;
+  the two rows that close W10 in `internal/websterengine` are still to be added.
 
 ## tokens — token use, cost and models
 

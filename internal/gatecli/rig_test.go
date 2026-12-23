@@ -462,6 +462,8 @@ type scopesHub struct {
 	seed string
 	// mergeBase is the commit the prime stands on, since the pair was fast-forwarded onto it.
 	mergeBase string
+	// primeChanged says a step committed to the prime or edited its files since the last reset.
+	primeChanged bool
 }
 
 // newScopesHub forges a hub with a task pair and writes the go-scoper config.
@@ -529,12 +531,18 @@ func (f *scopesHub) step(t *testing.T, name string, body func(t *testing.T)) {
 // reset returns the hub to its seed state.
 // Both worktrees are at the seed commit and clean, with no green record and the go-scoper config.
 // The card plan is in the pair and none is in the prime.
+// A step changes the prime only through commitOnPrime and editPrime, which tell reset to restore it.
 func (f *scopesHub) reset(t *testing.T) {
 	t.Helper()
-	for _, tree := range []string{f.pair, f.prime} {
+	changed := []string{f.pair}
+	if f.primeChanged {
+		changed = append(changed, f.prime)
+	}
+	for _, tree := range changed {
 		gitkit.Git(t, tree, "reset", "-q", "--hard", f.seed)
 		gitkit.Git(t, tree, append([]string{"clean", "-fdq", "--"}, scopesTreeDirs...)...)
 	}
+	f.primeChanged = false
 	f.mergeBase = f.seed
 	f.removeGreen(t)
 	f.writeScoper(t, "go")
@@ -622,10 +630,20 @@ func (f *scopesHub) edit(t *testing.T, rel, content string) {
 	}
 }
 
+// editPrime replaces the prime's file rel with content.
+func (f *scopesHub) editPrime(t *testing.T, rel, content string) {
+	t.Helper()
+	f.primeChanged = true
+	if err := os.WriteFile(filepath.Join(f.prime, filepath.FromSlash(rel)), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // commitOnPrime commits content to rel on the prime and fast-forwards the pair onto it,
 // so the merge base the pair diffs from holds the file.
 func (f *scopesHub) commitOnPrime(t *testing.T, rel, content, message string) {
 	t.Helper()
+	f.primeChanged = true
 	gitkit.CommitFile(t, f.prime, rel, content, message)
 	gitkit.Git(t, f.pair, "merge", "--ff-only", "-q", "main")
 	f.mergeBase = gitkit.RevParse(t, f.prime, "HEAD")

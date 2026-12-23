@@ -112,7 +112,8 @@ func TestGreenRunSubtract_InertCarry(t *testing.T) {
 		exactTreeOnly bool
 		// ranOnAncestor marks the ancestor's entry as passed by a run on its tree; unset, an earlier carry wrote it.
 		ranOnAncestor bool
-		// changed is the file the commit after the ancestor adds.
+		// changed is the file the newest commit after the ancestor adds.
+		// Rows that change the same file stand together, and a source file comes last, since no later row can be inert.
 		changed     string
 		wantCarried bool
 	}{
@@ -121,20 +122,24 @@ func TestGreenRunSubtract_InertCarry(t *testing.T) {
 		{name: "OtherKey_CarriesAnEntryACarryWrote", changed: "notes.md", wantCarried: true},
 		{name: "Finalize_RunsOverASourceFile", exactTreeOnly: true, ranOnAncestor: true, changed: "main.go"},
 	}
+	root := t.TempDir()
+	gitkit.Git(t, root, "init", "-q")
+	gitkit.CommitFile(t, root, "a.txt", "one\n", "the ancestor")
+	ancestorTree, ancestor, err := headIdentity(root)
+	if err != nil {
+		t.Fatalf("headIdentity(ancestor) = %v; want nil", err)
+	}
+	var committed, tree, commit string
+	// The rows are not parallel: they share one repository, whose history grows when a row changes another file.
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			root := t.TempDir()
-			gitkit.Git(t, root, "init", "-q")
-			gitkit.CommitFile(t, root, "a.txt", "one\n", "the ancestor")
-			ancestorTree, ancestor, err := headIdentity(root)
-			if err != nil {
-				t.Fatalf("headIdentity(ancestor) = %v; want nil", err)
-			}
-			gitkit.CommitFile(t, root, tt.changed, "two\n", "the commit after the ancestor")
-			tree, commit, err := headIdentity(root)
-			if err != nil {
-				t.Fatalf("headIdentity(HEAD) = %v; want nil", err)
+			if tt.changed != committed {
+				gitkit.CommitFile(t, root, tt.changed, "two\n", "a commit after the ancestor")
+				var err error
+				if tree, commit, err = headIdentity(root); err != nil {
+					t.Fatalf("headIdentity(HEAD) = %v; want nil", err)
+				}
+				committed = tt.changed
 			}
 			entry := greenEntry{Fingerprint: fingerprint, Tree: ancestorTree, Commit: ancestor, ModuleDir: ".", Whole: true, Runs: []string{"ancestor.log"}, RanOnTree: tt.ranOnAncestor}
 			green := &greenRun{root: root, tree: tree, commit: commit, record: greenRecord{Entries: []greenEntry{entry}}, cfg: cfg, exactTreeOnly: tt.exactTreeOnly}

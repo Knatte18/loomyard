@@ -132,14 +132,6 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		f.requireFree(t)
 	})
 
-	f.step(t, "the prime with no parent runs whole", func(t *testing.T) {
-		g := f.gate(t, f.prime, nil)
-		f.wantArgs(t, g, []string{"./..."})
-		if strings.Contains(g.stdout.String(), "falls back") || strings.Contains(g.stdout.String(), "diff scope from") {
-			t.Errorf("stdout = %q; want no fallback or derivation notice, since there is no parent to diff from", g.stdout.String())
-		}
-	})
-
 	f.step(t, "a key of scope all runs whole and names why when the parent branch's merge base cannot be read", func(t *testing.T) {
 		f.writeInert(t, "go", nil)
 		recorded, found, err := fabricengine.ReadOriginFor(f.hub.Location, hubforge.TemplatePairSlug)
@@ -181,17 +173,14 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		f.wantRefusal(t, f.gate(t, f.pair, nil, "--card", "1", "--main-packages"), "--main-packages", "module at .", "way forward")
 	})
 
-	f.step(t, "a --gate call skips a //lym:only test its marker does not name and says so", func(t *testing.T) {
+	f.step(t, "a --gate call skips a //lym:only test its marker does not name and says so, and a marked key runs only its marked tests, each under its file's tier and slots", func(t *testing.T) {
 		f.writeHeldTests(t)
 		finalize := f.gate(t, f.pair, nil, "--gate", "finalize")
 		f.wantArgs(t, finalize, []string{"./...", "-skip", "^(TestHeld)$"})
 		if want := `tier0 skips TestHeld, since their //lym:only markers do not name --gate "finalize"`; !strings.Contains(finalize.stdout.String(), want) {
 			t.Errorf("stdout = %q; want the held line %q", finalize.stdout.String(), want)
 		}
-	})
 
-	f.step(t, "a marked key runs only its marked tests, each under its file's tier and slots", func(t *testing.T) {
-		f.writeHeldTests(t)
 		plankit.WriteTree(t, f.pair, map[string]string{
 			"heldpkg/h1_test.go": "//go:build tier1\n\npackage heldpkg\n\nimport \"testing\"\n\n//lym:only upkeep\nfunc TestHeldTierOne(t *testing.T) {}\n",
 		})
@@ -204,30 +193,27 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		}
 	})
 
-	f.step(t, "--card runs a card's packages and the packages that import them once per module, then the guard step in the root module", func(t *testing.T) {
-		g := f.gate(t, f.pair, nil, "--card", "1")
-		f.wantArgs(t, g, []string{"./lib", "./user"}, []string{"."}, scopesGuardInvocation)
-		var cwds []string
-		for _, record := range g.tierRecords(t) {
-			cwds = append(cwds, record.Cwd)
-		}
-		if want := []string{f.pair, filepath.Join(f.pair, "nested"), f.pair}; !slices.Equal(cwds, want) {
-			t.Errorf("tier cwds = %q; want the root module, the nested module, then the guard step in the root module: %q", cwds, want)
-		}
-		if run, _ := runRecordOf(t, g.stdout.String(), 0); run.ScopeForm != "card" {
-			t.Errorf("tier0 run record scope form = %q; want card", run.ScopeForm)
-		}
-	})
-
 	f.step(t, "--card with an unknown id, or in a worktree with no plan, is refused before any slot", func(t *testing.T) {
 		f.wantRefusal(t, f.gate(t, f.pair, nil, "--card", "9"), "1-span", "way forward")
 		f.wantRefusal(t, f.gate(t, f.prime, nil, "--card", "1"), "--all", "explicit targets")
 	})
 
-	f.step(t, "--card runs tier1 over a card's package whose tier1 test file the change edits, then vets the card's packages per module, before the guard step", func(t *testing.T) {
+	f.step(t, "--card runs a card's packages and their importers once per module, then tier1 over a package whose tier1 test file the change edits, then vets the card's packages per module, before the guard step", func(t *testing.T) {
 		f.edit(t, "lib/use_test.go", fmt.Sprintf(scopesTier1File, "One"))
 		g := f.gate(t, f.pair, nil, "--card", "1")
 		f.wantArgs(t, g, []string{"./lib", "./user"}, []string{"."}, []string{"./lib"}, []string{"vet", "-tags", "tier1", "./lib", "./user"}, []string{"vet", "-tags", "tier1", "."}, scopesGuardInvocation)
+		var cwds []string
+		for _, record := range g.tierRecords(t) {
+			if record.Args[0] != "vet" {
+				cwds = append(cwds, record.Cwd)
+			}
+		}
+		if want := []string{f.pair, filepath.Join(f.pair, "nested"), f.pair, f.pair}; !slices.Equal(cwds, want) {
+			t.Errorf("tier cwds = %q; want tier0 in the root and the nested module, then tier1 and the guard step in the root module: %q", cwds, want)
+		}
+		if run, _ := runRecordOf(t, g.stdout.String(), 0); run.ScopeForm != "card" {
+			t.Errorf("tier0 run record scope form = %q; want card", run.ScopeForm)
+		}
 		if line := vetSummary(t, g.stdout.String()); !strings.Contains(line, " exit 0 ") {
 			t.Errorf("vet summary line = %q; want exit 0", line)
 		}
@@ -279,7 +265,7 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		}
 	})
 
-	f.step(t, "a computed scope under dotnet runs the selected test project once with its class filter", func(t *testing.T) {
+	f.step(t, "under dotnet a computed scope, and --card with a member glyph target, run the project of the selected test class once with its filter", func(t *testing.T) {
 		f.writeDotnet(t, nil)
 		f.edit(t, "cs/Lib/Circle.cs", "namespace Lib;\n\npublic class Circle { public int Radius; }\n")
 		g := f.gate(t, f.pair, nil)
@@ -287,14 +273,13 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		if run, _ := runRecordOf(t, g.stdout.String(), 0); run.ScopeForm != "computed" {
 			t.Errorf("tier0 run record scope form = %q; want computed", run.ScopeForm)
 		}
-	})
 
-	f.step(t, "--card under dotnet runs the project of the test class naming a card's member glyph target", func(t *testing.T) {
-		f.writeDotnet(t, nil)
+		// The diff is empty again, so only the card's target can select the class.
+		f.edit(t, "cs/Lib/Circle.cs", "namespace Lib;\n\npublic class Circle { }\n")
 		f.writeCardPlan(t, "csharp")
-		g := f.gate(t, f.pair, nil, "--card", "1")
-		f.wantArgs(t, g, scopesCircleTestsArgs)
-		if run, _ := runRecordOf(t, g.stdout.String(), 0); run.ScopeForm != "card" {
+		card := f.gate(t, f.pair, nil, "--card", "1")
+		f.wantArgs(t, card, scopesCircleTestsArgs)
+		if run, _ := runRecordOf(t, card.stdout.String(), 0); run.ScopeForm != "card" {
 			t.Errorf("tier0 run record scope form = %q; want card", run.ScopeForm)
 		}
 	})
@@ -392,14 +377,9 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 				cfg["risk"] = risk
 			})
 		}
-		// No test class names Unused, so the gate.tiers.<tier>.diff_only tier1 has nothing to run.
-		f.edit(t, "cs/Lib/Unused.cs", "namespace Lib;\n\npublic class Unused { public int Edge; }\n")
 		writeFinalize(map[string]any{}, "")
-		g := f.gate(t, f.pair, nil, "--gate", "finalize")
-		f.wantArgs(t, g, []string{"./..."})
-
 		f.edit(t, "cs/Lib/Circle.cs", "namespace Lib;\n\npublic class Circle { public int Radius; }\n")
-		g = f.gate(t, f.pair, nil, "--gate", "finalize")
+		g := f.gate(t, f.pair, nil, "--gate", "finalize")
 		f.wantArgs(t, g, []string{"./..."}, scopesCircleTestsArgs)
 		f.wantDerivation(t, g, f.mergeBase, "tier1")
 		if run, _ := runRecordOf(t, g.stdout.String(), 1); run.ScopeForm != "base" {
@@ -453,7 +433,7 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		}
 	})
 
-	f.step(t, "a module the root go.mod replaces runs on a whole run, a computed scope and an explicit target", func(t *testing.T) {
+	f.step(t, "a module the root go.mod replaces runs on a whole run of the prime, which has no parent, on a computed scope and on an explicit target, and the none scoper names it as not run", func(t *testing.T) {
 		f.commitOnPrime(t, "go.mod", scopesReplacingGoMod, "replace the nested module")
 		nested := filepath.Join(f.prime, "nested")
 		wantCwds := func(g *runningGate, want ...string) {
@@ -468,12 +448,13 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		}
 
 		// A dirty tree records no pass, so the stand-in go command sees the tier's invocations alone.
-		if err := os.WriteFile(filepath.Join(f.prime, "docs", "note.md"), []byte("uncommitted note\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		f.editPrime(t, "docs/note.md", "uncommitted note\n")
 		whole := f.gate(t, f.prime, nil)
 		f.wantArgs(t, whole, []string{"./..."}, []string{"./..."})
 		wantCwds(whole, f.prime, nested)
+		if strings.Contains(whole.stdout.String(), "falls back") || strings.Contains(whole.stdout.String(), "diff scope from") {
+			t.Errorf("stdout = %q; want no fallback or derivation notice, since there is no parent to diff from", whole.stdout.String())
+		}
 
 		f.edit(t, "nested/n.go", "package nested\n\nvar Changed = true\n")
 		computed := f.gate(t, f.pair, nil)
@@ -483,19 +464,12 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		targets := f.gate(t, f.pair, nil, "./lib", "./nested")
 		f.wantArgs(t, targets, []string{"./lib"}, []string{"."})
 		wantCwds(targets, f.pair, filepath.Join(f.pair, "nested"))
-	})
 
-	f.step(t, "under the none scoper a whole run names the replaced nested module it does not run", func(t *testing.T) {
-		f.commitOnPrime(t, "go.mod", scopesReplacingGoMod, "replace the nested module")
 		f.writeScoper(t, "none")
-		// A dirty tree records no pass, so the run is not carried.
-		if err := os.WriteFile(filepath.Join(f.prime, "docs", "note.md"), []byte("uncommitted note\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		g := f.gate(t, f.prime, nil)
-		f.wantArgs(t, g, []string{"./..."})
-		if want := "so they stay untested: nested;"; !strings.Contains(g.stdout.String(), want) {
-			t.Errorf("stdout = %q; want it to hold %q", g.stdout.String(), want)
+		unscoped := f.gate(t, f.prime, nil)
+		f.wantArgs(t, unscoped, []string{"./..."})
+		if want := "so they stay untested: nested;"; !strings.Contains(unscoped.stdout.String(), want) {
+			t.Errorf("stdout = %q; want it to hold %q", unscoped.stdout.String(), want)
 		}
 	})
 
@@ -578,29 +552,20 @@ func (f *scopesHub) greenCarrySteps(t *testing.T) {
 		f.wantArgs(t, f.real(t, "--all"), []string{"./..."})
 	})
 
-	f.step(t, "a tier whose command edits a tracked file and commits it before passing records nothing", func(t *testing.T) {
+	f.step(t, "a tier whose command leaves a tracked file edited records nothing, and neither does the next one, which commits the edit", func(t *testing.T) {
 		f.writeConfig(t, "go", func(cfg map[string]any) {
-			tier0 := cfg["tiers"].(map[string]any)["tier0"].(map[string]any)
-			tier0["command"] = tier0["command"].(string) + " && echo more >> docs/note.md && git commit -q -am more"
+			tiers := cfg["tiers"].(map[string]any)
+			delete(tiers["tier1"].(map[string]any), "covers")
+			// After tier0 only the dirty paths tell the tree from the call's start, and after tier1 only HEAD does.
+			for name, change := range map[string]string{"tier0": "echo more >> docs/note.md", "tier1": "git commit -q -am more"} {
+				tier := tiers[name].(map[string]any)
+				tier["command"] = tier["command"].(string) + " && " + change
+			}
 		})
-		if g := f.real(t, "--all"); g.exit != 0 {
-			t.Fatalf("committing tier = exit %d, stdout %q; want a pass", g.exit, g.stdout.String())
-		}
+		g := f.real(t, "--tier", "0", "--tier", "1", "--all")
+		f.wantArgs(t, g, []string{"./..."}, []string{"./..."})
 		if entries := readGreen(f.greenPath).Entries; len(entries) != 0 {
-			t.Errorf("green record = %+v; want nothing recorded for a tier that changed HEAD's tree", entries)
-		}
-	})
-
-	f.step(t, "a tier whose command edits a tracked file without committing it records nothing", func(t *testing.T) {
-		f.writeConfig(t, "go", func(cfg map[string]any) {
-			tier0 := cfg["tiers"].(map[string]any)["tier0"].(map[string]any)
-			tier0["command"] = tier0["command"].(string) + " && echo more >> docs/note.md"
-		})
-		if g := f.real(t, "--all"); g.exit != 0 {
-			t.Fatalf("editing tier = exit %d, stdout %q; want a pass", g.exit, g.stdout.String())
-		}
-		if entries := readGreen(f.greenPath).Entries; len(entries) != 0 {
-			t.Errorf("green record = %+v; want nothing recorded for a tier that left the worktree dirty", entries)
+			t.Errorf("green record = %+v; want nothing recorded for tiers that changed the worktree", entries)
 		}
 	})
 

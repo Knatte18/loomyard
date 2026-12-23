@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/langtable"
+	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmlisten"
@@ -56,8 +57,9 @@ type recordingLeaser struct {
 	// followUpNoVerdict, when set, is the refusal every run under a lease after its first ends with as its result,
 	// so it has no verdict.
 	followUpNoVerdict string
-	// localStarted, when set, is closed once a local attempt runs, and the first run under the lease ends only then.
-	localStarted chan struct{}
+	// localMarker, when set, is the file the first local attempt's command makes.
+	// The first run under the lease ends only once it exists.
+	localMarker string
 	// onRelease, when set, is called as the lease is released.
 	onRelease func()
 	requested farmwire.LeaseRequest
@@ -90,18 +92,20 @@ func (l recordingLease) Run(ctx context.Context, request farmwire.RunRequest, tr
 	l.leaser.ran = true
 	l.leaser.runs++
 	l.leaser.ranAfterRelease = l.leaser.ranAfterRelease || l.leaser.released.Load()
-	if started := l.leaser.localStarted; started != nil && l.leaser.runs == 1 {
+	if marker := l.leaser.localMarker; marker != "" && l.leaser.runs == 1 {
 		send := tree
 		tree = func(w io.Writer) error {
 			if err := send(w); err != nil {
 				return err
 			}
-			select {
-			case <-started:
-				return nil
-			case <-ctx.Done():
+			started := func() bool {
+				_, err := os.Stat(marker)
+				return err == nil
+			}
+			if !awaitChange(filepath.Dir(marker), []string{filepath.Base(marker)}, eventualBound, started) {
 				return errors.New("no local run started beside the farm run")
 			}
+			return nil
 		}
 	}
 	if l.leaser.refuseFollowUp != "" && l.leaser.runs > 1 {
@@ -421,6 +425,36 @@ func fallbackCases() []fallbackCase {
 	}
 }
 
+// cleanRepo is a clean git repository the fallback rows of this test binary share, made on first use.
+// The rows only read it.
+// It lies in the binary's run directory, which is removed after the run.
+type cleanRepo struct {
+	once  sync.Once
+	start startTree
+	read  bool
+}
+
+// fallbackCleanRepo is the repository the green records of the rows over the package budget stand on.
+var fallbackCleanRepo cleanRepo
+
+// startTree returns the tree of the repository, which the first call makes.
+func (r *cleanRepo) startTree(t *testing.T) startTree {
+	t.Helper()
+	r.once.Do(func() {
+		dir, err := lymtemp.MkdirTemp("clean-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		gitkit.Git(t, dir, "init", "-q")
+		gitkit.CommitFile(t, dir, "a.txt", "one\n", "first")
+		r.start, r.read = readStartTree(dir, nil)
+	})
+	if !r.read {
+		t.Fatal("readStartTree(clean repository) = not read; want the clean tree read")
+	}
+	return r.start
+}
+
 // TestFallbacksOverAScriptedFarm runs, in turn, the fallback rows whose farm run is scripted.
 // What they check happens on the caller's side, so they need a hub and its prime but no listener or farm server.
 func TestFallbacksOverAScriptedFarm(t *testing.T) {
@@ -491,7 +525,9 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 		leaser.followUpNoVerdict = "the farm's store is gone"
 	}
 	if tt.besideFarm {
-		leaser.localStarted = make(chan struct{})
+		// The command makes the marker, so the local run's recorded start always comes before the farm run's end.
+		leaser.localMarker = filepath.Join(t.TempDir(), "local-started")
+		piece = ": > '" + leaser.localMarker + "'; " + piece
 	}
 	if tt.fullPool {
 		other, err := pool.AcquireSlots(t.Context(), gateslot.Holder{Site: "another call"}, 1)
@@ -508,7 +544,6 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 	executor.observe = func() {
 		requireHeldSlot("the local attempt")
 		if tt.besideFarm && executor.attempts == 1 {
-			close(leaser.localStarted)
 			return
 		}
 		if !tt.noFarm && !leaser.released.Load() {
@@ -571,14 +606,7 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 	if tt.overBudget {
 		// The prime's fixture files are uncommitted, and a dirty tree keeps no green record.
 		// The record therefore stands on a clean repository.
-		clean := t.TempDir()
-		gitkit.Git(t, clean, "init", "-q")
-		gitkit.CommitFile(t, clean, "a.txt", "one\n", "first")
-		start, read := readStartTree(clean, nil)
-		if !read {
-			t.Fatal("readStartTree(clean repository) = not read; want the clean tree read")
-		}
-		exe.green = openGreen(greenDir, "", start, "go", exe.cfg, "")
+		exe.green = openGreen(greenDir, "", fallbackCleanRepo.startTree(t), "go", exe.cfg, "")
 	}
 	if tt.build != nil {
 		exe.cfg.Build = gateslot.BuildStep{Command: tt.build(r.prime), TimeoutMin: 1}

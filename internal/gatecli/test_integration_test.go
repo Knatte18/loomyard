@@ -39,7 +39,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
-	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -619,7 +618,7 @@ func requireNoRecord(t *testing.T, g *runningGate, why string) {
 // The decisions a flow rests on are table rows in gatecore.
 // A flow shows what a live hub adds: slots, processes, signals and records on disk.
 // Every flow over the shared hub starts from its own gate config and leaves the slots free.
-// The last flows each build the hub or repository of their own that they need.
+// A flow that needs a hub of another shape, or a repository outside every hub, builds its own.
 func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -1454,13 +1453,7 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 
 	// The runner reads its lease and polls for a slot at the short periods of runnerEnv.
 	t.Run("a run-detached runner abandons its run when its lease passes or it takes a SIGTERM", func(t *testing.T) {
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		if err := os.WriteFile(configengine.ConfigFile(h.BoardDir(), "gate"), scenarioConfig(t, nil), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		prime := h.PrimeWorktree()
-		pool := hubgeom.GateSlots(h.Location)
-		waitDir := gateslot.WaitDir(h.Location.AnchorPath())
+		f.writeConfig(t, f.defaultConfig)
 
 		// A lease step starts the runner under an hour's lease and expires it once the runner reached the step's phase.
 		// A slow start under load therefore cannot spend the lease early.
@@ -1471,7 +1464,7 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 		startRunner := func(t *testing.T, length time.Duration, env ...string) (*runningGate, detachRun) {
 			t.Helper()
 			run := detachRun{dir: t.TempDir()}
-			data, err := json.Marshal(detachRequest{Verb: verbTest, Args: []string{"./pkg"}, Cwd: prime})
+			data, err := json.Marshal(detachRequest{Verb: verbTest, Args: []string{"./pkg"}, Cwd: f.prime})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1481,7 +1474,7 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 			if err := run.writeLease(time.Now().Add(length)); err != nil {
 				t.Fatal(err)
 			}
-			return startGate(t, gateRun{cwd: prime, args: []string{"run-detached", run.dir}, env: slices.Concat(runnerEnv, env)}), run
+			return startGate(t, gateRun{cwd: f.prime, args: []string{"run-detached", run.dir}, env: slices.Concat(runnerEnv, env)}), run
 		}
 		readExit := func(t *testing.T, run detachRun) detachExit {
 			t.Helper()
@@ -1495,18 +1488,9 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 			}
 			return exit
 		}
-		requireFree := func(t *testing.T) {
-			t.Helper()
-			eventually(t, "the slots to be free", func() bool {
-				holders, err := pool.Holders()
-				return err == nil && len(holders) == 0
-			})
-			if waits, err := gateslot.ReadWaits(waitDir); err != nil || len(waits) != 0 {
-				t.Errorf("ReadWaits = (%+v, %v); want no wait record left", waits, err)
-			}
-		}
 
 		t.Run("a lease that passes while the tier runs kills it, frees the slot and abandons the run", func(t *testing.T) {
+			stepStart := time.Now()
 			g, run := startRunner(t, time.Hour, helperHoldEnv+"=1")
 			record := g.standIn(t)
 			if err := run.expireLease(time.Now()); err != nil {
@@ -1524,12 +1508,15 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 				t.Errorf("stderr file = %q; want the abandoned line", stderr)
 			}
 			eventually(t, "the tier's command and its sleeper to end", func() bool { return processGone(record.PID) && processGone(record.Grandchild) })
-			requireFree(t)
-			records, err := gateslot.ReadRunRecords(runLogDirOf(h.Location, true))
+			f.requireFree(t)
+			records, err := gateslot.ReadRunRecords(runLogDirOf(f.hub.Location, true))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !slices.ContainsFunc(records, func(record gateslot.RunRecord) bool { return record.Abandoned && record.CallID != "" && !record.Build }) {
+			// The hub also holds the abandoned record of the step that signals a gate.
+			if !slices.ContainsFunc(records, func(record gateslot.RunRecord) bool {
+				return record.Start.After(stepStart) && record.Abandoned && record.CallID != "" && !record.Build
+			}) {
 				t.Errorf("run records = %+v; want an abandoned tier record with a call id", records)
 			}
 		})
@@ -1546,7 +1533,7 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 					t.Errorf("exit file = %+v; want 143, abandoned", exit)
 				}
 				eventually(t, "the tier's command and its sleeper to end", func() bool { return processGone(record.PID) && processGone(record.Grandchild) })
-				requireFree(t)
+				f.requireFree(t)
 			})
 		}
 	})
@@ -2006,7 +1993,6 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 	})
 
 	t.Run("BuildWorktree answers whether the worktree as it stands builds", func(t *testing.T) {
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 		cfg := gateslot.Config{Slots: 1, Build: gateslot.BuildStep{
 			Command: "cat source.txt && grep -q \"$WANTED\" source.txt", Env: map[string]string{"WANTED": "builds"}, TimeoutMin: 1,
 		}}
@@ -2018,10 +2004,10 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 			{"broken\n", "gate.build exited 1"},
 		} {
 			// The file is never committed, as a caller's rewrite is not when it asks.
-			plankit.WriteTree(t, h.PrimeWorktree(), map[string]string{"source.txt": tt.source})
+			plankit.WriteTree(t, f.prime, map[string]string{"source.txt": tt.source})
 			var out bytes.Buffer
 
-			err := BuildWorktree(context.Background(), h.Location, cfg, "test build", &out)
+			err := BuildWorktree(context.Background(), f.hub.Location, cfg, "test build", &out)
 
 			if (err == nil) != (tt.wantErr == "") || (err != nil && err.Error() != tt.wantErr) {
 				t.Errorf("BuildWorktree() over %q = %v; want error %q", tt.source, err, tt.wantErr)

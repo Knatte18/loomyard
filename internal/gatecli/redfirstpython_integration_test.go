@@ -1,5 +1,6 @@
 // redfirstpython_integration_test.go drives the python path of `lym gate red-first` over a real export of the base.
-// The hub is a hubforge hub whose prime worktree holds the base's commit, with the diff left uncommitted on top.
+// The rows share a hubforge hub whose prime worktree holds the base's commit.
+// Each row leaves its diff uncommitted on top.
 // Only the tier runs are stood in for, with copies of the recordings under testdata/junit.
 // It is Tier 1: it builds a hub and spawns git.
 
@@ -216,9 +217,26 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 			wantExit: 1, wantContains: []string{"cannot check out the base"},
 		},
 	}
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	prime := h.PrimeWorktree()
+	fabric := hubforge.OpenFabric(t, h)
+	// commitBase commits the base files of fixtures, each with a test file of its own, and returns the commit.
+	commitBase := func(fixtures ...pythonCallFixture) string {
+		t.Helper()
+		for _, fixture := range fixtures {
+			plankit.WriteTree(t, prime, fixture.baseFiles())
+		}
+		gitkit.Git(t, prime, "add", "app")
+		gitkit.Git(t, prime, "commit", "-q", "-m", "seed the python fixtures")
+		return gitkit.RevParse(t, prime, "HEAD")
+	}
+	// changesHolds has another base text of test_failing.py than addsBreaks, so it has a commit of its own.
+	changesHoldsBase := commitBase(changesHolds)
+	sharedBase := commitBase(addsBreaks, addsAdds, addsNeverCollected, addsParametrizedMethod, addsOtherModulesMethod)
+
+	// The rows are not parallel: each writes its working tree into the one prime.
 	for _, tt := range rows {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
 			tiers := tt.tiers
 			if tiers == nil {
 				tiers = []int{0}
@@ -227,19 +245,19 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 			if tt.noJUnitTier {
 				results = ""
 			}
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-			prime := h.PrimeWorktree()
-			plankit.WriteTree(t, prime, tt.fixture.baseFiles())
-			gitkit.Git(t, prime, "add", "app")
-			gitkit.Git(t, prime, "commit", "-q", "-m", "seed the python fixture")
-			base := gitkit.RevParse(t, prime, "HEAD")
+			base := sharedBase
+			if tt.fixture == changesHolds {
+				base = changesHoldsBase
+			}
+			if err := os.RemoveAll(filepath.Join(prime, "app", ".venv")); err != nil {
+				t.Fatal(err)
+			}
 			plankit.WriteTree(t, prime, tt.fixture.headFiles(!tt.buildsVenv))
 			cfg := pythonCallConfig(tiers, results)
 			if tt.buildsVenv {
 				cfg.Build = gateslot.BuildStep{Command: "mkdir -p app/.venv && printf 'home = /usr/bin\\n' > app/.venv/pyvenv.cfg", Dir: ".", TimeoutMin: 1}
 			}
 
-			fabric := hubforge.OpenFabric(t, h)
 			exportRev := base
 			if tt.exportFails {
 				exportRev = strings.Repeat("ab", 20)

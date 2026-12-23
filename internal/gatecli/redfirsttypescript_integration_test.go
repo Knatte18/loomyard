@@ -1,6 +1,7 @@
 // redfirsttypescript_integration_test.go drives the typescript path of `lym gate red-first`.
 // It runs over a real export of the base.
-// The hub is a hubforge hub whose prime worktree holds the base's commit, with the diff left uncommitted on top.
+// The rows share a hubforge hub whose prime worktree holds the base's commit.
+// Each row leaves its diff uncommitted on top.
 // Only the tier runs are stood in for, with copies of the vitest recordings under testdata/junit.
 // The hub's build step, where a row sets one, is a real shell command standing in for the install.
 // It is Tier 1: it builds a hub and spawns git and a shell.
@@ -161,9 +162,19 @@ func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t
 			wantExit: gateslot.RedFirstUnjudgedExit, wantContains: []string{"holds {targets} and has counter vitest"},
 		},
 	}
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	prime := h.PrimeWorktree()
+	fabric := hubforge.OpenFabric(t, h)
+	for _, fixture := range []typescriptCallFixture{failing, broken, passing} {
+		plankit.WriteTree(t, prime, fixture.baseFiles())
+	}
+	gitkit.Git(t, prime, "add", "web")
+	gitkit.Git(t, prime, "commit", "-q", "-m", "seed the typescript fixtures")
+	base := gitkit.RevParse(t, prime, "HEAD")
+
+	// The rows are not parallel: each writes its working tree into the one prime.
 	for _, tt := range rows {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
 			tier := gateslot.Tier{Command: "npx vitest run {targets} {args}", Dir: "web", Counter: langtable.CounterVitest.String(), Results: resultsJUnit}
 			if tt.tierDir != "" {
 				tier.Dir = tt.tierDir
@@ -179,15 +190,11 @@ func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t
 			if wantTargets == nil {
 				wantTargets = []string{"src/" + tt.fixture.testFile}
 			}
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-			prime := h.PrimeWorktree()
-			plankit.WriteTree(t, prime, tt.fixture.baseFiles())
-			gitkit.Git(t, prime, "add", "web")
-			gitkit.Git(t, prime, "commit", "-q", "-m", "seed the typescript fixture")
-			base := gitkit.RevParse(t, prime, "HEAD")
+			if err := os.RemoveAll(filepath.Join(prime, "node_modules")); err != nil {
+				t.Fatal(err)
+			}
 			plankit.WriteTree(t, prime, tt.fixture.headFiles(!tt.uninstalled))
 
-			fabric := hubforge.OpenFabric(t, h)
 			runs := &typescriptTierRuns{t: t, fixture: tt.fixture, recording: tt.recording, exit: tt.tierExit, wantTargets: wantTargets}
 			call := checkoutRedFirstCall{
 				request: redFirstRequest{gate: "rf", run: testRequest{timeoutUnit: time.Minute}}, cfg: cfg,
