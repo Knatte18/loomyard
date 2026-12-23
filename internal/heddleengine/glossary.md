@@ -38,6 +38,7 @@ A term in everyday use also has a one-clause line in the core every orch prompt 
 - **hub**: one repository's worktrees, Bolt checkout, board and agents on a machine.
 - **hub view**: lym's browser view of every hub on the machine, served by `lym view`, laid out in panels. Never: dashboard, GUI, board viewer.
 - **orch**: the operator's delegate session, which talks with the operator, writes the board and parents runs.
+- **handoff**: the file the orch writes when its context is about to be cleared or compacted, and reads again right after: its work half done, the agreed next step and the questions waiting on the operator. Never: orch note.
 - **parent**: the session a run's agents ask and report to, the orch or a run above them.
 - **autonomy**: how far a worktree's or a task's orch and autonomy module act without the operator, at one of two levels, `halts` and `full`; "auto" is fine. Never: autopilot.
 - **halts**: autonomy's default level: the orch settles the stops of the runs it parents, bar giving a run up or taking one over, and the board's steps wait for the operator. Never: on, true, off.

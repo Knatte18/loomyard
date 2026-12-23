@@ -583,7 +583,7 @@ var OrchTemplateDeferRefused []byte
 //go:embed orch/orch-template-compact.md
 var OrchTemplateCompact []byte
 
-// OrchTemplateNote is orch's shipped-default orch note template, rendered to a file the session fills in.
+// OrchTemplateNote is orch's shipped-default handoff template, rendered to a file the session fills in.
 //
 //go:embed orch/orch-template-note.md
 var OrchTemplateNote []byte

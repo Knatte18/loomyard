@@ -368,7 +368,7 @@ operator. With no slug it acts on the worktree it runs in, the prime or a beam; 
 "root" names the prime, and any other slug names that beam from anywhere in the hub.
 With --all it acts on the prime and on every local self-driven beam this machine owns.
 
-The orch resumes the session it recorded, else starts from the last handoff note, else
+The orch resumes the session it recorded, else starts from the last handoff, else
 from a fresh prompt. A dobby that is live already is left alone, and so is a live orch
 whose account fits its setting, so the verb is idempotent. A live orch whose account no
 longer fits is relaunched with a resume on the account the setting resolves to now.

@@ -6,4 +6,4 @@ description: Request a clear cycle of the orch session through `lym orch refresh
 # refresh
 
 Run `lym orch refresh` with Bash, then end your turn.
-The watcher then asks for the orch note; write it as that message says.
+The watcher then asks for the handoff; write it as that message says.

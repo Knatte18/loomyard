@@ -1,15 +1,15 @@
-<!-- This is the template for the orch note.
+<!-- This is the template for the handoff.
      RenderNoteTemplateFile (internal/orchengine/prompt.go) renders it to a file.
-     The session fills it in at the path the note request names and ends its turn.
+     The session fills it in at the path the handoff request names and ends its turn.
      It carries no markers. -->
-# Orch note
+# Handoff
 
-Runs, the board and anything else `lym` can read stay out of this note: the next session reads them from `lym`.
+Runs, the board and anything else `lym` can read stay out of this handoff: the next session reads them from `lym`.
 The path of an output file stays out too: whoever writes the file gets it from `lym loom output-paths`, run in the run's worktree right before writing.
 
 ## Doing now
 
-What you are doing right now, including any fork or edit left half done.
+What you are doing right now, including any fork or edit left half done, and the slug of each run whose stop an open fork investigates.
 
 ## Next step with the operator
 

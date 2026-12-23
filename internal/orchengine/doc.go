@@ -75,7 +75,7 @@
 // `compact` keeps the session id and the Remote Control link; `clear` runs the handoff, `/clear` and resume cycle.
 // `orch.cycle_mode` picks the mode of an automatic cycle;
 // an operator request carries its own mode, recorded in State.CycleMode.
-// Both modes write the note first, and neither clears or compacts before the note gate has passed.
+// Both modes write the handoff first, and neither clears or compacts before it exists, non-empty, at a turn end.
 //
 // # Remote control
 //

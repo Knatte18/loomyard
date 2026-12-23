@@ -23,14 +23,14 @@
 // A step's failure does not skip the later steps, and every failure is returned.
 // `OrchLive` is the liveness predicate other modules call.
 //
-// # The role file and the note
+// # The role file and the handoff
 //
 // `BeamUp` records the orch session's id in orch's state and resumes it after a reboot, a `stop` or a dead strand.
 // `stop` records the session's run as interrupted before it removes the strand.
 // That record keeps the run's directory, and the account the resume runs under, until that resume.
-// When this machine holds no transcript of the session it launches fresh from the last note, else the start stencil;
+// When this machine holds no transcript of the session it launches fresh from the last handoff, else the start stencil;
 // the internal/orchengine package documentation's `Continuing after a reboot` section has the detail.
-// A context cycle asks the session for an orch note, following `.lym/orch/note-template.md`.
+// A context cycle asks the session for a handoff, following `.lym/orch/note-template.md`.
 // `lym orch refresh` requests a clear cycle and `lym orch distill` a compact cycle, whatever `orch.cycle_mode` says.
 //
 // # The orch's provider process
@@ -80,7 +80,7 @@
 //
 // An orch session ended in its pane, as with Ctrl+C twice, is relaunched by its watcher, in the prime and in a beam.
 // The relaunch takes `start.lock` and resumes the recorded session, so the orch keeps its conversation;
-// it launches fresh from the last note only where this machine holds no transcript of that session.
+// it launches fresh from the last handoff only where this machine holds no transcript of that session.
 // Its prompt has the orch tell the operator that the stop button on the prime's status bar ends the whole hub.
 // In a beam it also has the orch say that the beam's stop button, `lym beam stop <slug>`, ends that beam.
 //

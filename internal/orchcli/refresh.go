@@ -63,14 +63,14 @@ func (c *orchCLI) refreshCmd() *cobra.Command {
 		Short:       "ask the watcher to clear the orchestrator session now",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `refresh writes a clear-cycle request the watcher picks up at the session's next
-idle moment, whatever ` + orchKeyName("cycle_mode") + ` says. The session writes a note first; only
-then does the watcher clear it and resume it from the note. The envelope's
+idle moment, whatever ` + orchKeyName("cycle_mode") + ` says. The session writes a handoff first; only
+then does the watcher clear it and resume it from the handoff. The envelope's
 watcher_live tells you at once when no watcher is running to act on it; the
 request is then withdrawn. While a hub pause holds the watcher the request
 waits for the resume, and the envelope adds held_by_pause true with a note.
 A request the watcher has not started within the handoff timeout is
-abandoned; once it starts, the session gets the full handoff timeout for the
-note from when it reads the note request. Neither timeout counts time a hub
+abandoned; once it starts, the session gets the full handoff timeout from
+when it reads the handoff request. Neither timeout counts time a hub
 pause held the request.
 "lym orch withdraw" removes a pending request, and "lym orch status" shows it
 as cycle_request.`,

@@ -16,5 +16,5 @@ when the state has moved on, treat it as a new stop.
 A further notice or message for a slug with an open fork is still read first,
 and an action it names is taken at once, but it starts no second fork,
 and the fork's later report meets the same re-check.
-Name each slug with an open fork in the orch note;
+Name each slug with an open fork in the handoff;
 a slug named there whose report has not arrived after the cycle is read again as a new stop.

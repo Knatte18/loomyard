@@ -950,7 +950,7 @@ User-facing modules each get one `lym <module>` namespace:
   and a failure to add, replace or record it is a warning on the bring-up report naming `lym beam start`, never a stop;
   the orchestrator has a window of its own,
   and the session's windows run the beam window, agents, shell.
-  A detached watcher has the session write a note, then clears it and resumes it from that note (`refresh`) or compacts it in place (`distill`), never clearing or compacting without one.
+  A detached watcher has the session write a handoff, then clears it and resumes it from that handoff (`refresh`) or compacts it in place (`distill`), never clearing or compacting without one.
   ✅ Implemented.
   See the `internal/orchengine` package documentation, and Autonomy below for the levels the orch works under.
 - **webster** — the implementer module:
