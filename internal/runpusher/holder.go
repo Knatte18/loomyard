@@ -45,6 +45,8 @@ type HolderState struct {
 	Since time.Time
 	// MarkWaitAt is when the holder began or last woke in its wait on the push-now mark, zero outside that wait.
 	MarkWaitAt time.Time
+	// InProcess marks a holder that runs on a goroutine of a process hosting its pushers.
+	InProcess bool
 }
 
 // holderRecord names the process that holds a target's pusher lock, and holds its state.
@@ -55,6 +57,8 @@ type holderRecord struct {
 	StartTime  string    `json:"start_time,omitempty"`
 	Since      time.Time `json:"since,omitzero"`
 	MarkWaitAt time.Time `json:"mark_wait_at,omitzero"`
+	// InProcess marks a holder that runs on a goroutine of a process hosting its pushers, whose end would end that host.
+	InProcess bool `json:"in_process,omitempty"`
 }
 
 // holderPath returns the file that records the process holding the pusher lock of t.
@@ -89,10 +93,11 @@ func readHolder(t Target) (holderRecord, bool, error) {
 // readHolderState reads what the holder of the pusher lock of t recorded about itself.
 func readHolderState(t Target) (HolderState, error) {
 	record, _, err := readHolder(t)
-	return HolderState{Since: record.Since, MarkWaitAt: record.MarkWaitAt}, err
+	return HolderState{Since: record.Since, MarkWaitAt: record.MarkWaitAt, InProcess: record.InProcess}, err
 }
 
 // lockAsHolder takes the pusher lock of t without waiting, and records this process as its holder once it has it.
+// In a process that hosts its pushers, the record marks the holder as in process.
 // It then empties the stderr file of t, which every spawned pusher of t appends to,
 // so the file holds only what was written since this holder took the lock.
 // A holder record that cannot be written is logged and keeps the lock, since only a takeover reads it.
@@ -104,7 +109,7 @@ func lockAsHolder(t Target) (release func(), acquired bool, err error) {
 	}
 	path := holderPath(t)
 	startTime, _ := proc.StartTime(os.Getpid())
-	record := holderRecord{PID: os.Getpid(), StartTime: startTime, Since: time.Now()}
+	record := holderRecord{PID: os.Getpid(), StartTime: startTime, Since: time.Now(), InProcess: hostsPushers()}
 	if err := state.WriteJSON(path, path+pusherLockSuffix, record); err != nil {
 		logger.Warn("runpusher: the pusher lock's holder is not recorded", "target", ledgerKey(t), "error", err)
 	}
@@ -133,6 +138,7 @@ func recordMarkWait(t Target, at time.Time) {
 // With no such record, it ends each registered pusher of t that is old enough at now to be a stalled holder.
 // Only a process registered under the hub's owner is ended.
 // A holder registered nowhere, as one an operator started by hand, is left running and logged.
+// So is a holder the record marks as in process, since its end would end the process hosting it.
 // Each process is first sent SIGQUIT, on which a Go pusher prints its goroutine stacks to its standard error.
 // stacks is the file those stacks are kept in, empty when the stderr file of t holds no SIGQUIT dump.
 func endHolder(t Target, now time.Time) (ended bool, stacks string, err error) {
@@ -143,6 +149,11 @@ func endHolder(t Target, now time.Time) (ended bool, stacks string, err error) {
 	dir := fabriclayout.RunProcDir(t.Location.HubPath)
 	var pids []int
 	if startTime, running := proc.StartTime(record.PID); found && running && startTime == record.StartTime {
+		if record.InProcess {
+			logger.Warn("runpusher: the stalled pusher holding the lock runs inside a process hosting its pushers, "+
+				"so it is not ended; a restart of that process frees the lock", "target", ledgerKey(t), "pid", record.PID)
+			return false, "", nil
+		}
 		pids = []int{record.PID}
 	} else if pids, err = registeredPushers(dir, t, now.Add(-stalledHolderGrace)); err != nil {
 		return false, "", err
@@ -302,13 +313,22 @@ func lockOrTakeOver(deps Deps) (release func(), acquired bool, err error) {
 // A stop of the pre-push check stays as the entry's reason.
 // A failed write is logged, since the pusher is already leaving.
 func noteTakeoverFailed(deps Deps) {
+	reason := reasonHolderNotEnded
+	if deps.Holder != nil {
+		holder, err := deps.Holder()
+		if err != nil {
+			logger.Warn("runpusher: the stalled holder's record is not read", "target", deps.Key, "error", err)
+		} else if holder.InProcess {
+			reason = reasonHolderInProcess
+		}
+	}
 	err := pushledger.Update(deps.HubPath, deps.Key, func(entry pushledger.Entry, found bool) (pushledger.Entry, bool, error) {
 		if !found || !entry.Owed() {
 			return entry, found, nil
 		}
 		entry.TakeoverFailedAt = deps.Now()
 		if !entry.CheckStop {
-			entry.Declined = reasonHolderNotEnded
+			entry.Declined = reason
 		}
 		return entry, true, nil
 	})

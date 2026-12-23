@@ -664,7 +664,8 @@
 // The check covers only the entry it names.
 //
 // The push path talks to git through fabricengine.Bolt, never hand-rolled gitexec calls.
-// The write starts `lym loom pusher --board`, whose Board.PusherSync pushes once per interval in force.
+// The write starts the board's pusher, `lym loom pusher --board` or, in the dobby, the same pusher on a goroutine of it.
+// Its Board.PusherSync pushes once per interval in force.
 // It also commits what other writers of the Bolt checkout left uncommitted.
 // It waits for the board's push lock only for a bounded time,
 // and a lock still held leaves the push owed for its next attempt.

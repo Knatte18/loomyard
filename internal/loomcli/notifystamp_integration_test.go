@@ -235,7 +235,7 @@ func TestNoticeFamily_OverAPairHub(t *testing.T) {
 		t.Setenv("FABRIC_SKIP_PUSH", "")
 		gitkit.Git(t, pair.WorktreePath(), "remote", "set-url", "origin", "http://127.0.0.1:1/x.git")
 		logs := logcapture.Capture(t)
-		deps := pusherVerbDeps(prime, runpusher.Target{Location: pair, Slug: hubforge.TemplatePairSlug, Pair: true}, nil)
+		deps := pusherVerbDeps(prime, runpusher.Target{Location: pair, Slug: hubforge.TemplatePairSlug, Pair: true}, nil, context.Background())
 
 		if err := deps.Guard(); err != nil {
 			t.Fatalf("Guard() = %v; want nil with origin unreachable", err)

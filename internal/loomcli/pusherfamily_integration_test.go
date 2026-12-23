@@ -1,10 +1,12 @@
 // pusherfamily_integration_test.go holds the pusher family's parallel broad test over one copy of the pair hub.
-// It covers the board target's push, the pusher verb at a held lock and the rescue seam's branches.
+// It covers the board target's push, the rescue seam's branches and the pause gate a hosted pusher carries.
+// It also covers the pusher verb at a held lock.
 
 package loomcli
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,8 +20,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -40,9 +44,9 @@ func holdPusherLock(t *testing.T, target runpusher.Target) {
 }
 
 // TestPusher_SeamsOverAHubWithOnePair drives the pusher seams of loomcli over one copy of the pair hub.
-// The steps run in order over the one copy:
-// the board target's level read and push, which branch the rescue seam pushes for each attempt,
-// and the pusher verb's exit at a held lock.
+// The steps run in order over the one copy.
+// They read and push the board target's level, then read which branch the rescue seam pushes for each attempt.
+// They then read which hosted pusher a hub pause covers, and last run the pusher verb at a held lock.
 // The verb step runs last, since it commits to the pair's records and holds the board's pusher lock.
 func TestPusher_SeamsOverAHubWithOnePair(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -60,7 +64,7 @@ func TestPusher_SeamsOverAHubWithOnePair(t *testing.T) {
 	t.Run("BoardPushCommitsTheBoardWrite", func(t *testing.T) {
 		boardDir := fabriclayout.BoardDir(h.Location.HubPath)
 		board := gitrepo.New(boardDir)
-		deps := pusherDeps(h.Location, runpusher.BoardTarget(h.Location), prePushCheck{}, nil)
+		deps := pusherDeps(h.Location, runpusher.BoardTarget(h.Location), prePushCheck{}, nil, context.Background())
 
 		write := func(name string) {
 			t.Helper()
@@ -142,6 +146,60 @@ func TestPusher_SeamsOverAHubWithOnePair(t *testing.T) {
 		entry, _, err := pushledger.Read(pair.HubPath, pushledger.RecordsKey(fabricengine.RecordsWorktree(pair)))
 		if err != nil || len(entry.Rescues) != 1 || entry.Rescues[0] != third.Rescue {
 			t.Errorf("ledger rescues = %+v, %v; want %+v alone", entry.Rescues, err, third.Rescue)
+		}
+	})
+
+	// A pusher run inside a host reads a pause of the hub through the gate its own context carries.
+	t.Run("HostedGateHoldsTheBoardAloneUnderAHubPause", func(t *testing.T) {
+		geometry, err := hubgeom.PauseGeometry(h.Location)
+		if err != nil {
+			t.Fatalf("PauseGeometry(prime) = %v; want nil", err)
+		}
+		setLive := func(entries ...pauserecord.Entry) {
+			t.Helper()
+			if _, err := pauserecord.Update(geometry.RecordPath, time.Now(), func(record *pauserecord.Record) error {
+				record.Live = entries
+				return nil
+			}); err != nil {
+				t.Fatalf("write the pause record: %v", err)
+			}
+		}
+		records, err := runpusher.TargetOf(pair, slug)
+		if err != nil {
+			t.Fatalf("TargetOf(%s) = %v; want nil", slug, err)
+		}
+		covered := func(target runpusher.Target) bool {
+			return pauserecord.GateCoveredContext(pusherNetworkContext(context.Background(), h.Location, target))
+		}
+		board := runpusher.BoardTarget(h.Location)
+
+		setLive(pauserecord.Entry{Scope: pauserecord.ScopeHub, Caller: "EXTERNAL", PausedAt: time.Now()})
+		t.Cleanup(func() { setLive() })
+		if !covered(board) || covered(records) {
+			t.Errorf("covered under a hub pause: board %t, pair %t; want true, false", covered(board), covered(records))
+		}
+
+		// The hosted board pusher leaves an owed write unpushed, though the process has no gate of its own installed.
+		boardDir := fabriclayout.BoardDir(h.Location.HubPath)
+		if err := os.WriteFile(filepath.Join(boardDir, "held.txt"), []byte("held\n"), 0o644); err != nil {
+			t.Fatalf("write to the board: %v", err)
+		}
+		t.Cleanup(func() {
+			if err := pushledger.Update(h.Location.HubPath, pushledger.BoardKey, func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
+				return entry, false, nil
+			}); err != nil {
+				t.Errorf("remove the board's ledger entry: %v", err)
+			}
+		})
+		runPusherInProcess(context.Background(), board)
+		const heldReason = "a Bolt hold of its run holds the push until its hand-over pushes the run's tips or the hold lifts"
+		entry, _, err := pushledger.Read(h.Location.HubPath, pushledger.BoardKey)
+		if err != nil || entry.Declined != heldReason {
+			t.Errorf("board entry declined = %q, %v; want %q", entry.Declined, err, heldReason)
+		}
+		setLive()
+		if covered(board) {
+			t.Error("covered(board) with the pause lifted = true; want false")
 		}
 	})
 

@@ -4,9 +4,9 @@
 date: 2026-12-19
 commit: efe698cce
 by: dobby-pass-wave-followup-004f87, darn writer on claude-opus-5-5
-status: open
+status: acted-on
 outcome: >-
-  open; nothing has yet acted on the study.
+  the dobby runs its pushers in its own process (`dobby-pass-wave-c21aa2-decisions`); profiling the dobby's own CPU is still open.
 ```
 
 This study measures the prime dobby on Neve after three changes were deployed:

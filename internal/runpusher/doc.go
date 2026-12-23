@@ -1,4 +1,4 @@
-// Package runpusher is the background process that brings one worktree's run commits to origin in order.
+// Package runpusher is the background pusher that brings one worktree's run commits to origin in order.
 // A transition commits its records locally and starts the pusher for its records worktree, never waiting for a push.
 //
 // # One pusher per target
@@ -24,13 +24,16 @@
 // A record can be missing, or name a process that no longer runs.
 // The second pusher then ends the target's pushers registered over an hour ago.
 // Runproc ends only a process registered under the hub's owner.
+// A holder record marks a pusher run inside a process that hosts its pushers.
+// A takeover ends no such holder, since its end would end the host; a restart of the host frees the lock.
 // A holder that cannot be ended is written into the owed entry.
 // A start likewise spawns a pusher over a stalled holder, but not within an hour of a takeover that failed.
 // The ledger's times are wall-clock times, so the hours the machine slept count.
 //
 // # Starting
 //
-// Start and StartIfAhead spawn the pusher verb, `lym loom pusher`, when every start condition holds:
+// A target's pusher is the pusher verb `lym loom pusher`, or a goroutine of a process hosting its pushers.
+// Start and StartIfAhead start it when every start condition holds:
 // the lock is free, and no refused push of the target's branch stands, as TargetRefused reads it.
 // A pair reads no refusal of a branch origin moved past, rewound or no longer has.
 // For a pair, no hand-over mark may name the run, and no Bolt hold of it may stand.
@@ -46,8 +49,11 @@
 // The landing target is also ahead while the prime's code branch carries an unsettled landing commit.
 // PruneLedger drops the entries of worktrees that no longer stand, keeping any that still owe work.
 // A process with FABRIC_SKIP_GIT or FABRIC_SKIP_PUSH set starts none.
-// The spawn is detached and runs in the hub's Bolt directory.
+// A spawned pusher process is detached and runs in the hub's Bolt directory.
 // It is registered under the hub's owner with the push role, so a run's teardown, cancel or hand-over never ends it.
+// HostInProcess makes a long-lived process the host of the pushers it starts:
+// each then runs on a goroutine of that process through the pusher body the host was given, and nothing is registered.
+// The dobby hosts its pushers, so its ticks and the passes it runs spawn no pusher process.
 // RestartPusher is the one start a dobby tick and a resume share: a failed start is logged and never fails its caller.
 // StartMilestone marks a milestone of the hub for its target and asks that target to push at once.
 // It then starts the target's pusher as Start does.

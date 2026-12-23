@@ -290,7 +290,14 @@ func SetGateDeferral(onCovered func()) (restore func()) {
 // It applies the same exemptions as the gate's waits.
 // It reports false with no gate installed or an unreadable record.
 func GateCovered() bool {
-	gate := installedGate.Load()
+	return GateCoveredContext(context.Background())
+}
+
+// GateCoveredContext reports whether a live entry covers, right now, the gate ctx carries, or else the installed gate.
+// It applies the same exemptions as the gate's waits.
+// It reports false with neither gate or an unreadable record.
+func GateCoveredContext(ctx context.Context) bool {
+	gate, _, _ := gateFor(ctx)
 	return gate != nil && gate.covered()
 }
 

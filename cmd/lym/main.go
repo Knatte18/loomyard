@@ -256,6 +256,8 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 				fabriccli.InstallRequiredSeams()
 				// A pair's teardown drops the unread creel mail about its run, so no orch reads it as live.
 				orchcli.InstallRunMailDropper()
+				// The dobby runs its pushers inside its own process, through loom's host, which beam's command does not import.
+				beamcli.InstallPusherHost(loomcli.HostPushersInProcess)
 				// A records replay merges the board by entry through boardengine's Bolt replayer, in the detached push child and in a pull-first Bolt write.
 				fabricengine.RegisterBoltReplayer(boardengine.FabricReplay{})
 				// Every event append commits the hub's event record,

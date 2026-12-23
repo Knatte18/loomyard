@@ -357,6 +357,8 @@
 // It also restarts the hub's pushers at the start of its `Tick`, the one hub-wide pusher restart:
 // the prime's, the board's, the landing target's and that of each beam pair with parent work.
 // A parent target whose push is refused is settled instead.
+// Every dobby hosts the pushers it starts, its passes' included, each on a goroutine of its own process,
+// so it spawns no `lym loom pusher` process; a test binary's dobby hosts none.
 // Every dobby's `Deps.RecordEvents` appends its events to the hub's event record through `boardengine.RecordEvents`.
 // Each event names the dobby as its actor.
 // Every dobby also runs the run relay of `internal/relayengine`, which `dobbyRelay` builds once.

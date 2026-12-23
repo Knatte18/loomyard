@@ -3,6 +3,7 @@
 package loomcli
 
 import (
+	"context"
 	"errors"
 	"os"
 	"reflect"
@@ -70,7 +71,7 @@ func TestPusherDeps(t *testing.T) {
 			t.Error("pushRun called; want the board's own push")
 			return nil
 		}
-		deps := pusherDeps(prime, runpusher.BoardTarget(prime), stoppingPrePushCheck(), pushRun)
+		deps := pusherDeps(prime, runpusher.BoardTarget(prime), stoppingPrePushCheck(), pushRun, context.Background())
 
 		if deps.Key != pushledger.BoardKey || deps.Guard != nil || deps.Push == nil || deps.PauseHolds == nil {
 			t.Fatalf("Key = %q, Guard set %v, Push set %v, PauseHolds set %v; want the board's key, no guard, a push and a pause read",
@@ -86,7 +87,7 @@ func TestPusherDeps(t *testing.T) {
 
 		landingHub := t.TempDir()
 		landingPrime := &lymcwd.Location{RepoName: "repo", HubPath: landingHub, WorktreeName: "prime", AnchorRel: "."}
-		deps := pusherDeps(landingPrime, runpusher.LandingTarget(landingPrime), stoppingPrePushCheck(), nil)
+		deps := pusherDeps(landingPrime, runpusher.LandingTarget(landingPrime), stoppingPrePushCheck(), nil, context.Background())
 
 		if deps.Guard != nil || deps.PauseHolds != nil {
 			t.Errorf("Guard set %v, PauseHolds set %v; want neither", deps.Guard != nil, deps.PauseHolds != nil)
@@ -129,7 +130,7 @@ func TestPusherDeps(t *testing.T) {
 		}
 		location := &lymcwd.Location{RepoName: "repo", HubPath: configured, WorktreeName: "prime", AnchorRel: "."}
 
-		timing := pusherDeps(location, runpusher.Target{Location: location}, stoppingPrePushCheck(), nil).Timing
+		timing := pusherDeps(location, runpusher.Target{Location: location}, stoppingPrePushCheck(), nil, context.Background()).Timing
 
 		if timing.Interval != 7*time.Second || timing.Ceiling != 70*time.Second || timing.MaxAge != 4*time.Minute {
 			t.Errorf("Timing = %+v; want the configured 7s interval, 70s ceiling and 4m max age", timing)
@@ -153,6 +154,7 @@ func TestPusherDeps(t *testing.T) {
 					OwedUnrecorded: true,
 					SingleAttempt:  true,
 					InsidePair:     true,
+					Context:        context.Background(),
 				},
 			},
 			wantGuard: true,
@@ -162,7 +164,12 @@ func TestPusherDeps(t *testing.T) {
 			target: runpusher.Target{Location: prime},
 			wantCall: pushCall{
 				prime: prime, l: prime, slug: "",
-				push: pairteardown.RunPush{LockWait: fabriclayout.StatusPushLockWait, OwedUnrecorded: true, SingleAttempt: true},
+				push: pairteardown.RunPush{
+					LockWait:       fabriclayout.StatusPushLockWait,
+					OwedUnrecorded: true,
+					SingleAttempt:  true,
+					Context:        context.Background(),
+				},
 			},
 		},
 	}
@@ -176,7 +183,7 @@ func TestPusherDeps(t *testing.T) {
 				return nil
 			}
 
-			deps := pusherDeps(prime, tt.target, stoppingPrePushCheck(), pushRun)
+			deps := pusherDeps(prime, tt.target, stoppingPrePushCheck(), pushRun, context.Background())
 
 			if err := deps.Push(); err != nil {
 				t.Fatalf("Push() error = %v; want nil", err)

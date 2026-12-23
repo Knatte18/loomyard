@@ -24,7 +24,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
-	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -168,10 +167,7 @@ func (f *parentFixture) landUnderAnotherCommit(slug, branch string) {
 func (f *parentFixture) deps(target runpusher.Target) runpusher.Deps {
 	f.t.Helper()
 	check := prePushCheck{skip: func() (bool, error) { return true, nil }}
-	deps := pusherDeps(f.h.Location, target, check, func(prime, l *lymcwd.Location, slug string, push pairteardown.RunPush) error {
-		_, err := pairteardown.PushRun(prime, l, slug, push)
-		return err
-	})
+	deps := pusherDeps(f.h.Location, target, check, pushRunRecords, context.Background())
 	deps.Wait = func(context.Context, time.Duration, <-chan struct{}) error { return errPassWaits }
 	if deps.Parent.DoneWrite != nil && f.boardRefusesPushes {
 		deps.Parent.DoneWrite = runpusher.BoardDoneWrite(f.h.Path, func(time.Duration) {})

@@ -23,6 +23,7 @@ import (
 // the board pusher's command line with no push-now mark, registered under the hub owner with role sync.
 // A record directory that cannot be written logs a warning and still spawns the child.
 // With FABRIC_SKIP_GIT or FABRIC_SKIP_PUSH set it spawns no child and registers none.
+// With a hosted start installed it calls that with the board's path, and spawns no child.
 // It is not parallel: it replaces package variables, sets the environment and captures the process-wide logger.
 func TestSpawnSync_RegistersUnderTheHubOwner(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -40,7 +41,10 @@ func TestSpawnSync_RegistersUnderTheHubOwner(t *testing.T) {
 		blocked bool
 		// skipEnv, when set, names the variable set to "1" for the call.
 		skipEnv string
+		// hosted installs a hosted start for the call.
+		hosted bool
 	}{
+		{name: "HostedStartSpawnsNone", hosted: true},
 		{name: "RegistersUnderTheHubOwner"},
 		{name: "UnwritableRecordDirStillSpawns", blocked: true},
 		{name: "SkipGitSpawnsNone", skipEnv: "FABRIC_SKIP_GIT"},
@@ -54,6 +58,24 @@ func TestSpawnSync_RegistersUnderTheHubOwner(t *testing.T) {
 				t.Fatal(err)
 			}
 			buf := logcapture.Capture(t)
+
+			if tt.hosted {
+				var started []string
+				t.Cleanup(InstallHostedBoardPusher(func(boardPath string) error {
+					started = append(started, boardPath)
+					return nil
+				}))
+				if err := SpawnSync(board); err != nil {
+					t.Fatalf("SpawnSync() = %v; want nil", err)
+				}
+				if !slices.Equal(started, []string{board}) {
+					t.Errorf("hosted starts = %q; want %q", started, board)
+				}
+				if _, err := os.Stat(fabriclayout.RunProcDir(hub)); !os.IsNotExist(err) {
+					t.Errorf("os.Stat(%s) = %v; want no record directory, since no child was spawned", fabriclayout.RunProcDir(hub), err)
+				}
+				return
+			}
 
 			if tt.skipEnv != "" {
 				t.Setenv(tt.skipEnv, "1")

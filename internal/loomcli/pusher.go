@@ -4,6 +4,7 @@
 package loomcli
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/tendercli"
 	"github.com/spf13/cobra"
 )
 
@@ -39,10 +41,10 @@ func (c *loomCLI) pusherCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:         "pusher",
 		Hidden:      true,
-		Short:       "bring one worktree's records, the board or the landing target to origin (started by every commit, tick and resume)",
+		Short:       "bring one worktree's records, the board or the landing target to origin (started by commits and resumes)",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
 		Long: `pusher is the background process that brings one target's commits to origin in order.
-A commit of a run's records, a board write, a dobby tick and a resume start it, never an operator.
+A commit of a run's records, a board write and a resume start it, never an operator.
 It takes the target's pusher lock and exits at once when another pusher holds it,
 unless that pusher left the owed push overdue for over an hour:
 then it ends that pusher, if registered with the hub, and takes over.
@@ -106,11 +108,8 @@ When it leaves a push unpushed it prints why, and logs it.`,
 					return nil
 				}
 			}
-			pushRun := func(prime, l *lymcwd.Location, slug string, push pairteardown.RunPush) error {
-				_, err := pairteardown.PushRun(prime, l, slug, push)
-				return err
-			}
-			deps := pusherVerbDeps(prime, target, pushRun)
+			// The background context carries no gate, so the push calls go through the process's installed gate.
+			deps := pusherVerbDeps(prime, target, pushRunRecords, context.Background())
 			if pushNow {
 				// Set before the lock is tried, so the pusher holding it wakes on the mark.
 				if err := markPushNow(deps, target); err != nil {
@@ -119,7 +118,8 @@ When it leaves a push unpushed it prints why, and logs it.`,
 				}
 			}
 			defer exemptPusherFromPauseGate(target.Kind)()
-			// The window is process-wide, so only a process that serves this pusher alone sets it.
+			// The window is process-wide, so only a process whose pushes are its pusher's sets it here;
+			// a process that hosts its pushers sets it when it installs its host.
 			if roundWindow {
 				gitrepo.SetPushRoundWindow(runpusher.RoundWindow)
 			}
@@ -190,12 +190,117 @@ func markPushNow(deps runpusher.Deps, t runpusher.Target) error {
 	})
 }
 
+// HostPushersInProcess makes every pusher this process starts from then on run inside it, each on a goroutine of its own.
+// It serves the dobby, which would otherwise spawn a `lym loom pusher` process for each start.
+// The pushers run until ctx ends.
+// Every push round this process opens from then on waits the pushers' round window for the round's other pushes.
+// A pusher process's rounds wait it too, and so do the rounds of the host's other work.
+// It returns the function that makes the next starts spawn processes again.
+func HostPushersInProcess(ctx context.Context) (uninstall func()) {
+	gitrepo.SetPushRoundWindow(runpusher.RoundWindow)
+	uninstallHost := runpusher.HostInProcess(ctx, runPusherInProcess)
+	// A board write and a records commit start their pushers outside the starter, so each is routed through it here.
+	uninstallBoard := boardengine.InstallHostedBoardPusher(startHostedBoardPusher)
+	uninstallWorktree := fabricengine.InstallHostedPusher(startHostedWorktreePusher)
+	return func() {
+		uninstallWorktree()
+		uninstallBoard()
+		uninstallHost()
+	}
+}
+
+// startHostedBoardPusher starts the pusher of the board at boardPath when its start conditions hold.
+// It logs a failed start as well as returning it, since a board write discards the error.
+func startHostedBoardPusher(boardPath string) (err error) {
+	defer func() {
+		if err != nil {
+			logger.Warn("loom pusher: the board's pusher did not start in process", "boardPath", boardPath, "error", err)
+		}
+	}()
+	prime, err := primeOfHubHolding(boardPath)
+	if err != nil {
+		return err
+	}
+	_, err = runpusher.Start(runpusher.BoardTarget(prime))
+	return err
+}
+
+// startHostedWorktreePusher starts the pusher of the worktree flags name when its start conditions hold.
+// It logs a failed start as well as returning it, since a records commit discards the error.
+func startHostedWorktreePusher(flags fabriclayout.PusherFlags) (err error) {
+	defer func() {
+		if err != nil {
+			logger.Warn("loom pusher: the worktree's pusher did not start in process", "worktree", flags.Worktree, "error", err)
+		}
+	}()
+	location, err := lymcwd.ResolveWorktree(flags.Worktree)
+	if err != nil {
+		return err
+	}
+	target, err := runpusher.TargetOf(location, flags.Slug)
+	if err != nil {
+		return err
+	}
+	_, err = runpusher.Start(target)
+	return err
+}
+
+// runPusherInProcess runs the pusher of t inside this process, as the pusher verb runs it in a process of its own.
+// Its records, landing and hand-over pushes carry a pause gate of their own that lets each pause pass.
+// The board's pusher reads a pause of the hub before each attempt and stops while it stands.
+// Its other network calls, the board's push among them, go through the host's gate.
+// A failure that ends it is logged, and the target's next start runs it again.
+func runPusherInProcess(ctx context.Context, t runpusher.Target) {
+	prime := t.Location
+	if t.Kind == runpusher.KindRecords {
+		hubPrime, err := primeOfHub(t.Location)
+		if err != nil {
+			logger.Warn("loom pusher: the pusher run in process found no prime, so its push waits for the next start",
+				"worktree", t.Location.WorktreePath(), "error", err)
+			return
+		}
+		prime = hubPrime
+	}
+	network := pusherNetworkContext(ctx, prime, t)
+	deps := pusherVerbDeps(prime, t, pushRunRecords, network)
+	if t.Kind == runpusher.KindBoard {
+		deps.PauseHolds = func() (bool, error) { return pauserecord.GateCoveredContext(network), nil }
+	}
+	if _, err := runpusher.Run(ctx, t, deps); err != nil {
+		logger.Info("loom pusher: the pusher run in process ended on a failure", "target", runpusher.LockPath(t), "error", err)
+	}
+}
+
+// pusherNetworkContext returns ctx carrying the pause gate of the pusher of t inside a host.
+// The board's gate reads a pause of the hub as holding, and every other target's gate lets each pause pass.
+// Outside a hub with a board-level _lym it returns ctx as it is.
+func pusherNetworkContext(ctx context.Context, prime *lymcwd.Location, t runpusher.Target) context.Context {
+	slug := ""
+	if t.Pair {
+		slug = t.Slug
+	}
+	gate, ok := tendercli.PassGate(prime, slug)
+	if !ok {
+		return ctx
+	}
+	gate.ExemptAll = loomcore.PusherPassesPauseGate(t.Kind == runpusher.KindBoard)
+	return pauserecord.WithGate(ctx, gate)
+}
+
+// pushRunRecords pushes the records of the run of slug in the worktree l of the hub of prime, as push asks.
+func pushRunRecords(prime, l *lymcwd.Location, slug string, push pairteardown.RunPush) error {
+	_, err := pairteardown.PushRun(prime, l, slug, push)
+	return err
+}
+
 // pusherVerbDeps fills the seams of the pusher of t with the pre-push check that runs under a pause of the run too.
-func pusherVerbDeps(prime *lymcwd.Location, t runpusher.Target, pushRun func(prime, l *lymcwd.Location, slug string, push pairteardown.RunPush) error) runpusher.Deps {
-	return pusherDeps(prime, t, newPusherPrePushCheck(t.Location, shedrun.SelfRunID), pushRun)
+// Its push calls go out under network.
+func pusherVerbDeps(prime *lymcwd.Location, t runpusher.Target, pushRun func(prime, l *lymcwd.Location, slug string, push pairteardown.RunPush) error, network context.Context) runpusher.Deps {
+	return pusherDeps(prime, t, newPusherPrePushCheck(t.Location, shedrun.SelfRunID), pushRun, network)
 }
 
 // pusherDeps fills the seams of the pusher of t that the hub's reads leave to loom.
+// The records, landing and hand-over pushes go out under network, whose gate comes ahead of the installed one.
 // A records target pushes through pushRun, with the owed push's failure left unrecorded since the pusher retries it.
 // A pair pushes its pair for its slug inside the pair, so a takeover leaves the pair for the parent's dobby.
 // The prime pushes its own records and names no run, so a takeover of any batten run is handed over.
@@ -204,7 +309,7 @@ func pusherVerbDeps(prime *lymcwd.Location, t runpusher.Target, pushRun func(pri
 // The landing target pushes nothing but the landing tips of its parent step, and a beam pair runs both.
 // Each push is one transport attempt, since the pusher retries on its own interval.
 // The interval comes from the worktree's fabric config, and a config that does not load leaves the defaults.
-func pusherDeps(prime *lymcwd.Location, t runpusher.Target, check prePushCheck, pushRun func(prime, l *lymcwd.Location, slug string, push pairteardown.RunPush) error) runpusher.Deps {
+func pusherDeps(prime *lymcwd.Location, t runpusher.Target, check prePushCheck, pushRun func(prime, l *lymcwd.Location, slug string, push pairteardown.RunPush) error, network context.Context) runpusher.Deps {
 	deps := runpusher.NewDeps(t, pushTimingOf(t.Location))
 	switch t.Kind {
 	case runpusher.KindBoard:
@@ -216,14 +321,15 @@ func pusherDeps(prime *lymcwd.Location, t runpusher.Target, check prePushCheck, 
 		deps.Parent.PushTip = func(tip string) error {
 			options := fabricengine.EnvSyncOptions()
 			options.OwedUnrecorded = true
+			options.Context = network
 			return fabricengine.PushPrimeCodeTip(prime, tip, options)
 		}
 		deps.Parent.HandOver = func(run, owner string) error {
-			return pairteardown.HandOverOwnedElsewhere(prime, run, owner, pairteardown.RunPush{})
+			return pairteardown.HandOverOwnedElsewhere(prime, run, owner, pairteardown.RunPush{Context: network})
 		}
 		return deps
 	}
-	push := pairteardown.RunPush{LockWait: fabriclayout.StatusPushLockWait, OwedUnrecorded: true, SingleAttempt: true}
+	push := pairteardown.RunPush{LockWait: fabriclayout.StatusPushLockWait, OwedUnrecorded: true, SingleAttempt: true, Context: network}
 	if t.Pair {
 		push.TeardownWait = fabriclayout.StatusPushLockWait
 		push.InsidePair = true
@@ -238,7 +344,7 @@ func pusherDeps(prime *lymcwd.Location, t runpusher.Target, check prePushCheck, 
 		}
 		deps.Parent.Refresh = func() error { return pairteardown.RefreshOwners(prime, t.Slug) }
 		deps.Parent.HandOver = func(run, owner string) error {
-			return pairteardown.HandOverOwnedElsewhere(prime, run, owner, pairteardown.RunPush{})
+			return pairteardown.HandOverOwnedElsewhere(prime, run, owner, pairteardown.RunPush{Context: network})
 		}
 	}
 	return deps

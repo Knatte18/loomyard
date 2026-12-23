@@ -677,6 +677,13 @@ func checkTypedCallerCoverage(t *testing.T) {
 		},
 	}
 
+	// The go command does not share a compile between its running processes:
+	// over an empty build cache, every parallel case would compile the standard library at once and hold gigabytes.
+	// One load ahead of them leaves the compiled packages in the cache.
+	if _, err := (goListLoader{timeout: typesLoadTimeout}).load(copyGlyphChainFixture(t), []string{"callees", "callers", "other"}); err != nil {
+		t.Fatalf("load ahead of the parallel cases returned error: %v", err)
+	}
+
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

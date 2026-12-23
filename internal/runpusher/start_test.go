@@ -1,9 +1,10 @@
 // start_test.go drives the pusher's start conditions over a starter built from fake reads and a fake spawn.
-// It also drives the ledger pruning.
+// It also drives the ledger pruning and the start of a pusher in a process hosting its pushers.
 
 package runpusher
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -65,11 +66,11 @@ func (f *startFake) starter() starter {
 		},
 		handedOver: func(Target) (bool, error) { return read("marked", f.marked) },
 		ahead:      func(Target) (bool, error) { return read("ahead", f.ahead) },
-		spawn: func(req spawnRequest) error {
+		spawn: func(t Target) error {
 			if f.failing == "spawn" {
 				return errFakeRead
 			}
-			f.spawned = append(f.spawned, req)
+			f.spawned = append(f.spawned, pusherRequest(t))
 			return nil
 		},
 	}
@@ -271,6 +272,60 @@ func TestStart(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestHostInProcess covers that a process hosting its pushers runs each start on a goroutine of its own.
+// A hosted pusher's panic ends that pusher alone, and a hosted pusher holding its lock records itself as in process.
+// It installs the process's host, so it is not parallel.
+func TestHostInProcess(t *testing.T) {
+	tiergate.Require(t, 0)
+
+	targets := targetsOfHub(t.TempDir())
+	type hosted struct {
+		target Target
+		record holderRecord
+		err    error
+	}
+	ran := make(chan hosted, 2)
+	uninstall := HostInProcess(context.Background(), func(_ context.Context, target Target) {
+		if target.Kind == KindBoard {
+			ran <- hosted{target: target}
+			panic("a hosted pusher panics")
+		}
+		release, acquired, err := lockAsHolder(target)
+		if err == nil && !acquired {
+			err = errors.New("the pusher lock is held")
+		}
+		if acquired {
+			release()
+		}
+		record, _, readErr := readHolder(target)
+		ran <- hosted{target: target, record: record, err: errors.Join(err, readErr)}
+	})
+	t.Cleanup(uninstall)
+
+	for _, target := range []Target{targets.board, targets.landing} {
+		if err := spawnOrHost(target); err != nil {
+			t.Fatalf("spawnOrHost(%v) = %v; want nil", target.Kind, err)
+		}
+	}
+
+	for range 2 {
+		var got hosted
+		select {
+		case got = <-ran:
+		case <-time.After(time.Minute):
+			t.Fatal("a hosted pusher never ran")
+		}
+		if got.target.Kind == KindBoard {
+			continue
+		}
+		want := holderRecord{PID: os.Getpid(), InProcess: true}
+		if got.err != nil || !reflect.DeepEqual(got.target, targets.landing) || got.record.PID != want.PID || !got.record.InProcess {
+			t.Errorf("hosted pusher ran %+v with holder %+v, %v; want the landing target holding its lock as %+v",
+				got.target, got.record, got.err, want)
+		}
 	}
 }
 

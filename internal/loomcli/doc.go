@@ -337,6 +337,10 @@
 // The prime's pusher pushes its records for every batten run and runs no check.
 // The board's pusher commits and pushes through Board.PusherSync,
 // and the landing target pushes only the landing tips of its parent step.
+// HostPushersInProcess runs the same pusher inside the calling process, each on a goroutine of its own.
+// lym's root installs it for the dobby, so the dobby starts no pusher process.
+// Such a pusher's records, landing and hand-over pushes carry a pause gate of their own on their context:
+// the board's pusher reads that gate's coverage of a pause of the hub, and every other pusher's gate lets a pause pass.
 //
 // `lym loom pr-continue` sets the continue flag in the run's pull-request record to end a review on the operator's word.
 // It also clears the head whose gate failure the PR-Review row mailed, so the row gates that head again.

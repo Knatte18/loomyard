@@ -599,12 +599,26 @@ machine owns the beam. It is launched by "lym beam start", never by hand.`,
 	}
 }
 
+// pusherHost makes the pushers this process starts run inside it until ctx ends, and returns the undo.
+// It is nil until installed, and each pusher start then spawns a process of its own.
+var pusherHost func(ctx context.Context) (uninstall func())
+
+// InstallPusherHost sets the host a dobby runs its pushers in.
+// The process's root command installs it, so this package links no pusher.
+func InstallPusherHost(host func(ctx context.Context) (uninstall func())) {
+	pusherHost = host
+}
+
 // runDobby places the worktree at root, registers this process as its dobby, and runs it until ctx ends.
 // It prints the outcome.
 // A worktree that cannot be placed is refused before anything is registered or locked.
 // The registration waits for the lock,
 // so a dobby that finds another one holding it ends the call with nothing registered.
+// With a pusher host installed, every pusher the dobby starts runs inside this process until ctx ends.
 func runDobby(ctx context.Context, out io.Writer, root string) int {
+	if pusherHost != nil {
+		defer pusherHost(ctx)()
+	}
 	return runDobbyWith(ctx, out, root, wireDobby, orchcli.NotifyFromScoped, reapInheritedChildren)
 }
 

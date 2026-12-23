@@ -22,8 +22,10 @@ Go pushes a run's records side, and in a task pair the code branch goes after it
   A target is the prime's records, a task pair, the board's branch or the landing target of the prime's code branch.
   A pair is owed while either of its branches is ahead of origin, whatever made the commits.
 - Every detached push spawn starts the pusher of its target, or leaves the commit to the one running.
-  No spawn pushes in its own process.
+  No spawn pushes in its own flow.
+  A process that hosts its pushers, as the dobby does, runs each pusher it starts on a goroutine of its own, not a process.
   A start over a stalled pusher starts a new one, which ends it through runproc and takes its lock.
+  A takeover ends no pusher run in a host, since its end would end the host; a restart of the host frees the lock.
   Before the end it sends the stalled pusher SIGQUIT and keeps the goroutine stacks it prints beside the lock.
   A pusher is stalled once it has had its lock, and its owed attempt has been due, for over an hour.
   For an hour after a takeover that could not end it, a start spawns none.

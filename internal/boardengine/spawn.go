@@ -1,11 +1,14 @@
-// spawn.go starts the board's background pusher as a detached, windowless process.
-// It has its own process group, so the parent's Ctrl-C does not reach it, and it survives the parent's exit.
+// spawn.go starts the board's background pusher.
+// It is a detached, windowless process, or a pusher run inside a process that hosts its pushers.
+// The detached process has its own process group, so the parent's Ctrl-C does not reach it,
+// and it survives the parent's exit.
 
 package boardengine
 
 import (
 	"os/exec"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -23,15 +26,30 @@ const DeferrableSyncFlag = "deferrable"
 // SpawnSync starts the board's background pusher for the board at boardPath, the one every board write starts.
 // A pusher already running takes the change at its next pass, and the started one exits.
 // With FABRIC_SKIP_GIT or FABRIC_SKIP_PUSH set it returns nil without spawning, since the pusher would push.
-// In a test binary it returns nil without spawning, since forking the running binary would re-run the suite.
+// In a process hosting its pushers, the board's pusher runs in that process and none is spawned.
+// In a test binary with no host it returns nil without spawning, since forking the running binary would re-run the suite.
 func SpawnSync(boardPath string) error {
 	if options := fabricengine.EnvSyncOptions(); options.SkipGit || options.SkipPush {
 		return nil
+	}
+	if start := hostedPusherStart.Load(); start != nil {
+		return (*start)(boardPath)
 	}
 	if testing.Testing() && !spawnUnderTest {
 		return nil
 	}
 	return spawnSync(boardPath)
+}
+
+// hostedPusherStart starts the board's pusher inside this process, nil while every start spawns a process.
+var hostedPusherStart atomic.Pointer[func(boardPath string) error]
+
+// InstallHostedBoardPusher makes every later start of a board's pusher call start instead of spawning a process.
+// It serves a long-lived process that runs its pushers inside itself.
+// It returns the function that restores what stood before.
+func InstallHostedBoardPusher(start func(boardPath string) error) (uninstall func()) {
+	previous := hostedPusherStart.Swap(&start)
+	return func() { hostedPusherStart.Store(previous) }
 }
 
 // syncExecutable names the binary spawnSync launches; a test points it at a harmless one.

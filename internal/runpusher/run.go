@@ -40,13 +40,15 @@ const RoundWindow = 5 * time.Second
 
 // The reasons a pusher or its start gives for leaving an owed push unpushed.
 const (
-	reasonLockHeld       = "another pusher holds the target's lock and pushes it"
-	reasonGone           = "its worktree is gone"
-	reasonRefused        = "a refused push of its branch stands until its way forward runs"
-	reasonHandedOver     = "a hand-over mark names its run, so another machine pushes it"
-	reasonPaused         = "a Bolt hold of its run holds the push until its hand-over pushes the run's tips or the hold lifts"
-	reasonParentRefused  = "its parent push is refused while another machine owns the parent or a carried run"
-	reasonHolderNotEnded = "the pusher holding the target's lock stopped attempting and could not be ended"
+	reasonLockHeld        = "another pusher holds the target's lock and pushes it"
+	reasonGone            = "its worktree is gone"
+	reasonRefused         = "a refused push of its branch stands until its way forward runs"
+	reasonHandedOver      = "a hand-over mark names its run, so another machine pushes it"
+	reasonPaused          = "a Bolt hold of its run holds the push until its hand-over pushes the run's tips or the hold lifts"
+	reasonParentRefused   = "its parent push is refused while another machine owns the parent or a carried run"
+	reasonHolderNotEnded  = "the pusher holding the target's lock stopped attempting and could not be ended"
+	reasonHolderInProcess = "the pusher holding the target's lock stopped attempting inside the dobby, " +
+		"which hosts its pushers; a restart of the dobby frees the lock"
 	// checkStopPrefix opens the reason of a stop of the pre-push check, followed by the check's own reason.
 	checkStopPrefix = "its pre-push check stopped it: "
 )
@@ -305,8 +307,17 @@ func Run(ctx context.Context, t Target, deps Deps) (declined string, err error) 
 	if !acquired {
 		return leaveToLockHolder(deps), nil
 	}
+	// held is the lock's release while the pass runs, so a panic unwinding past it still frees the lock.
+	var held func()
+	defer func() {
+		if held != nil {
+			held()
+		}
+	}()
 	for {
+		held = release
 		stopped, why, err := pushUntilLevel(ctx, t, deps)
+		held = nil
 		release()
 		if stopped || err != nil {
 			noteDeclined(ctx, deps, why, err)

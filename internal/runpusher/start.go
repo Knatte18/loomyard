@@ -1,4 +1,4 @@
-// start.go starts a worktree's pusher as a detached process when the start conditions hold.
+// start.go starts a worktree's pusher when the start conditions hold.
 
 package runpusher
 
@@ -59,8 +59,8 @@ type starter struct {
 	handedOver func(t Target) (bool, error)
 	// ahead reports whether the target holds commits origin lacks.
 	ahead func(t Target) (bool, error)
-	// spawn starts the pusher process.
-	spawn func(req spawnRequest) error
+	// spawn starts the pusher of t.
+	spawn func(t Target) error
 }
 
 // Start starts the pusher of t when its start conditions hold, and reports whether it spawned one.
@@ -82,6 +82,7 @@ type starter struct {
 // A review pair starts none either, and its ledger entry is dropped, since nothing of it is owed to origin.
 // Two racing starts may both spawn: the loser exits at the lock.
 // A failed read returns its error and starts none.
+// In a process that hosts its pushers, the pusher runs on a goroutine of that process instead of a process of its own.
 func Start(t Target) (bool, error) {
 	return newStarter().start(t, false)
 }
@@ -163,7 +164,7 @@ func newStarter() starter {
 		pause:             readPause,
 		handedOver:        handedOver,
 		ahead:             targetAhead,
-		spawn:             spawnPusher,
+		spawn:             spawnOrHost,
 	}
 }
 
@@ -244,7 +245,7 @@ func (s starter) start(t Target, ifAhead bool) (bool, error) {
 			return false, declineStart(ledger, reason)
 		}
 	}
-	if err := s.spawn(pusherRequest(t)); err != nil {
+	if err := s.spawn(t); err != nil {
 		return false, err
 	}
 	return true, nil

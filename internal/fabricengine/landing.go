@@ -31,11 +31,15 @@ const heldRecordsRefPrefix = "refs/held-records/"
 // A push that cannot reach origin returns an owed *PushFailedError, unrecorded when opts.OwedUnrecorded is set.
 // A rejection that stays is recorded as a failed push whose way forward names the landing commits origin lacks.
 // It does nothing when opts.SkipGit or opts.SkipPush is set.
+// Its pause admission goes through the gate opts.Context carries, else the process's installed gate.
 func PushPrimeCodeTip(prime *lymcwd.Location, tip string, opts SyncOptions) error {
 	if opts.SkipGit || opts.SkipPush {
 		return nil
 	}
-	leaveGate := pauserecord.Admit(pushLockGateOp)
+	leaveGate, err := pauserecord.AdmitContext(opts.callContext(), pushLockGateOp)
+	if err != nil {
+		return fmt.Errorf("fabricengine: push the prime's code branch: %w", err)
+	}
 	defer leaveGate()
 
 	commits, err := landingCommits(newSnapshotReader(prime.HubPath, nil), prime)

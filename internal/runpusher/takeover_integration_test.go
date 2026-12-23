@@ -37,12 +37,17 @@ func TestLockOrTakeOver_EndsOnlyAStalledHolderProcess(t *testing.T) {
 		asPusher bool
 		// stderrElsewhere discards the holder's standard error and leaves other text in the target's stderr file.
 		stderrElsewhere bool
-		wantTaken       bool
+		// inProcess marks the recorded holder as a pusher run in a process hosting its pushers.
+		inProcess bool
+		wantTaken bool
+		// wantDeclined is the reason a holder that was not ended leaves in the owed entry.
+		wantDeclined string
 	}{
 		{name: "TheRecordedHolder", recorded: true, wantTaken: true},
 		{name: "AHolderWhoseStderrGoesElsewhere", recorded: true, stderrElsewhere: true, wantTaken: true},
 		{name: "AHolderThatRecordedNothing", asPusher: true, wantTaken: true},
-		{name: "ABystanderAStaleRecordNames", staleRecord: true},
+		{name: "ABystanderAStaleRecordNames", staleRecord: true, wantDeclined: reasonHolderNotEnded},
+		{name: "AHostOfItsPushers", recorded: true, asPusher: true, inProcess: true, wantDeclined: reasonHolderInProcess},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -111,6 +116,16 @@ func TestLockOrTakeOver_EndsOnlyAStalledHolderProcess(t *testing.T) {
 					t.Fatalf("write the stale holder record: %v", err)
 				}
 			}
+			if tt.inProcess {
+				path := holderPath(target)
+				err := state.UpdateJSON(path, path+pusherLockSuffix, func(record holderRecord, _ bool) (holderRecord, error) {
+					record.InProcess = true
+					return record, nil
+				})
+				if err != nil {
+					t.Fatalf("mark the holder record in process: %v", err)
+				}
+			}
 			err = pushledger.Update(hub, ledgerKey(target), func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
 				return pushledger.Entry{FirstOwed: time.Now()}, true, nil
 			})
@@ -151,7 +166,7 @@ func TestLockOrTakeOver_EndsOnlyAStalledHolderProcess(t *testing.T) {
 			default:
 			}
 			entry, _, err := pushledger.Read(hub, ledgerKey(target))
-			if err != nil || entry.Declined != reasonHolderNotEnded || entry.TakeoverFailedAt.IsZero() {
+			if err != nil || entry.Declined != tt.wantDeclined || entry.TakeoverFailedAt.IsZero() {
 				t.Errorf("ledger entry = %+v, %v; want the failed takeover recorded", entry, err)
 			}
 		})
