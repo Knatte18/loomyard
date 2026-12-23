@@ -81,9 +81,12 @@
 // The open batch then continues from its last attempt, which a crash never resets.
 //
 // A call that finds a stop record re-enters it.
-// The recorded partition is mapped onto the plan, which refuses a plan that lost or gained a card,
-// and the plan baseline is restamped, so an edit to a card carries into the next attempt.
-// A needs-parent stop starts again on the rung that asked, and a verify stop runs the verify again.
+// The begun batches stay as recorded, and the plan's other cards, those added since included, are batched after them.
+// A plan that changes the card set of a begun batch, or the text of a done batch's card, is refused.
+// So is one in which a card of a kept batch depends on a card outside the kept batches.
+// The plan baseline is restamped, so an edit to a card not yet built carries into the next attempt.
+// A needs-parent stop starts again on the rung that asked.
+// A verify stop runs the verify again, after the batches of any card added since.
 // An attempt may ask for a drift amendment over a failing drift gate.
 // The needs-parent stop it leaves refuses until the parent records one.
 // The refusal comes before the restamp and starts nothing.
@@ -91,8 +94,12 @@
 // and that the gates judge the tree before it asks the parent again.
 // A stopped batch whose checks and batch gates pass at HEAD is recorded done with no spawn.
 // A row with gate entries of its own never takes that path.
-// Any other stopped batch, or a verify that fails again, gets one attempt or fixer on the last rung.
+// Any other stopped batch gets one attempt on the last rung.
+// A verify re-entered with no card left to build that fails again gets one fixer on the last rung.
 // The stop record is cleared the moment a batch is recorded done or the verify passes.
+// A verify stop re-entered over a plan with cards still to build is cleared too.
+// The fixers that ran before it still count toward the ladder,
+// so a verify that fails after those cards stops the row when every rung is spent.
 //
 // Reset starts a run over for `lym weaver reset`.
 // It refuses while the run lock is held, over a state with no begun batch, and during a merge.

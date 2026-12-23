@@ -449,7 +449,8 @@ func fixerSpec(deps RunDeps, st *State, fixer *FixerState, findings string) (gat
 // Either list reads `none` when it is empty.
 // A batch that built a target with another signature than its card declared adds a line naming each such change.
 // When flaky is non-empty it adds `## Integration suite triage`.
-// When a verify fixer ran it adds `## Verify gate fixes` with each fixer's findings and its `fix:` commits.
+// When a verify fixer ran it adds `## Verify gate fixes` with each fixer's findings.
+// The fixers' `fix:` commits and departure lines follow them, those made before a later batch included.
 func writeSummary(deps RunDeps, st *State, flaky []string) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n\n## Batches\n\n", readPlanTitle(deps.Geom.PlanDir))
@@ -503,7 +504,7 @@ func writeSummary(deps RunDeps, st *State, flaky []string) error {
 		if err != nil {
 			return err
 		}
-		for _, line := range commits {
+		for _, line := range append(slices.Clone(st.FixCommits), commits...) {
 			fmt.Fprintf(&b, "- %s\n", line)
 		}
 	}

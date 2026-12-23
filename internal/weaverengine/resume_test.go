@@ -108,10 +108,11 @@ func TestRun_Resume(t *testing.T) {
 
 	t.Run("InFlightAttemptIsFoundByItsReportPathAndItsResultRecorded", func(t *testing.T) {
 		t.Parallel()
-		fx := newRunFixture(t, 1, "one")
+		// The seeded partition holds card one alone, so card two was added to the plan after the crash.
+		fx := newRunFixture(t, 1, "one", "two")
 		attempt := fx.seededAttempt(1, "one", 1, 0, "", true)
 		fx.seedBegun(1, "one", attempt)
-		fx.runner.scripts = []attemptScript{{commit: true}}
+		fx.runner.scripts = []attemptScript{{commit: true}, {commit: true}}
 		run := fx.startStrand(attempt.ReportPath)
 		fx.foundRun(run)
 		var deliveredTo []string
@@ -120,10 +121,10 @@ func TestRun_Resume(t *testing.T) {
 			return []string{"## a decision"}, nil
 		}
 
-		requireDone(t, mustRun(t, fx), 1)
+		requireDone(t, mustRun(t, fx), 2)
 
-		if len(fx.runner.specs) != 1 {
-			t.Errorf("strands started = %d; want only the crashed attempt's, with no second agent", len(fx.runner.specs))
+		if len(fx.runner.specs) != 2 {
+			t.Errorf("strands started = %d; want the crashed attempt's and the added card's, with no second agent for card one", len(fx.runner.specs))
 		}
 		if len(fx.runner.probed) == 0 || fx.runner.probed[0].OutputFiles[0] != attempt.ReportPath || fx.runner.probed[0].Timeout != 45*time.Minute {
 			t.Errorf("probed specs = %v; want the probe by the attempt's report path, bounded by attempt_timeout_min", fx.runner.probed)
@@ -167,20 +168,48 @@ func TestRun_Resume(t *testing.T) {
 		})
 	}
 
-	t.Run("ProbeErrorStartsNothingAndNamesTheError", func(t *testing.T) {
-		t.Parallel()
-		fx := newRunFixture(t, 1, "one")
-		fx.seedBegun(1, "one", fx.seededAttempt(1, "one", 1, 0, "", true))
-		fx.runner.probe = func(shuttleengine.Spec) (*shuttleengine.Run, bool, error) {
-			return nil, false, errors.New("reed state is unreadable")
-		}
+	startsNothing := []struct {
+		name string
+		// seed saves the state a crash left, with an attempt in flight.
+		seed func(fx *runFixture)
+		want []string
+	}{
+		{
+			name: "ProbeError",
+			seed: func(fx *runFixture) { fx.seedBegun(1, "one", fx.seededAttempt(1, "one", 1, 0, "", true)) },
+			want: []string{"reed state is unreadable", "way forward"},
+		},
+		{
+			name: "EditedDoneCard",
+			seed: func(fx *runFixture) {
+				st := fx.seedBegun(2, "two", fx.seededAttempt(2, "two", 1, 0, "", true))
+				// A recorded hash the card's file does not have stands for an edit made since its batch began.
+				st.Batches[1] = &runplan.BatchState{
+					Slug: "one", Cards: []string{"01-one"}, CardHashes: map[string]string{"01-one": "as-built"},
+					Terminal: true, Status: runplan.DigestStatusDone,
+				}
+				st.Partition = append([]runplan.PartitionBatch{{Cards: []string{"01-one"}}}, st.Partition...)
+				fx.saveSeed(st)
+			},
+			want: []string{"the plan edits card(s) 01-one whose work is already built", "lym weaver reset"},
+		},
+	}
+	for _, tt := range startsNothing {
+		t.Run("StartsNothingAndNamesTheCause_"+tt.name, func(t *testing.T) {
+			t.Parallel()
+			fx := newRunFixture(t, 1, "one", "two")
+			tt.seed(fx)
+			fx.runner.probe = func(shuttleengine.Spec) (*shuttleengine.Run, bool, error) {
+				return nil, false, errors.New("reed state is unreadable")
+			}
 
-		requireStuck(t, mustRun(t, fx), "reed state is unreadable", "way forward")
+			requireStuck(t, mustRun(t, fx), tt.want...)
 
-		if len(fx.runner.specs) != 0 {
-			t.Errorf("strands started = %d; want none after a probe error", len(fx.runner.specs))
-		}
-	})
+			if len(fx.runner.specs) != 0 {
+				t.Errorf("strands started = %d; want none", len(fx.runner.specs))
+			}
+		})
+	}
 
 	t.Run("LiveFixerRecordIsAttachedDeliveredToAndAwaited", func(t *testing.T) {
 		t.Parallel()

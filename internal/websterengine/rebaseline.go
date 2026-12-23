@@ -161,51 +161,9 @@ func rebaselineBatches(deps RebaselineDeps) ([]batcher.Batch, bool, error) {
 		return batches, false, CheckBatchOrder(batches, deps.Step)
 	}
 
-	keptCount := 0
-	for i, pb := range st.Partition {
-		if st.Batches[cardNumberInt(pb.Cards[0])] != nil {
-			keptCount = i + 1
-		}
-	}
-
-	cardsByID := make(map[string]planparser.Card, len(plan.Cards))
-	for _, c := range plan.Cards {
-		cardsByID[runplan.CardID(c)] = c
-	}
-	kept := make(map[string]bool)
-	var changed []string
-	var batches []batcher.Batch
-	for _, pb := range st.Partition[:keptCount] {
-		batch := batcher.Batch{Profile: pb.Profile, Estimate: pb.Estimate, Breakdown: pb.Breakdown}
-		for _, id := range pb.Cards {
-			if c, ok := cardsByID[id]; ok {
-				batch.Cards = append(batch.Cards, c)
-				kept[id] = true
-			}
-		}
-		if now := runplan.BatchCardIDs(batch); !slices.Equal(now, pb.Cards) {
-			nowText := "no longer in the plan"
-			if len(now) > 0 {
-				nowText = "[" + strings.Join(now, ", ") + "]"
-			}
-			changed = append(changed, fmt.Sprintf("batch %d recorded [%s], plan now %s", cardNumberInt(pb.Cards[0]), strings.Join(pb.Cards, ", "), nowText))
-		}
-		batches = append(batches, batch)
-	}
-	if len(changed) > 0 {
-		return nil, false, fmt.Errorf("%w: %s; way forward: restore those cards in the plan, or %s", ErrRebaselineCardSetChanged, strings.Join(changed, "; "), freshRestartSteps(stepOrRun(deps.Step)))
-	}
-
-	var tail []planparser.Card
-	for _, c := range plan.Cards {
-		if !kept[runplan.CardID(c)] {
-			tail = append(tail, c)
-		}
-	}
-	for _, batch := range batches {
-		if dependant, dependency, found := batcher.UnmetDependency(plan, batch.Cards, tail); found {
-			return nil, false, fmt.Errorf("%w: batch %d card %s now depends on card %s, which runs after it; way forward: restore those cards in the plan, or %s", ErrRebaselineCardSetChanged, cardNumberInt(runplan.CardID(batch.Cards[0])), runplan.CardID(dependant), runplan.CardID(dependency), freshRestartSteps(stepOrRun(deps.Step)))
-		}
+	batches, tail, problem := runplan.KeepBegunBatches(plan, &st.State)
+	if problem != "" {
+		return nil, false, fmt.Errorf("%w: %s; way forward: restore those cards in the plan, or %s", ErrRebaselineCardSetChanged, problem, freshRestartSteps(stepOrRun(deps.Step)))
 	}
 	if len(tail) > 0 {
 		tailBatches, err := batchCards(plan, tail, deps.Active, deps.Sizes, len(batches), deps.Base)

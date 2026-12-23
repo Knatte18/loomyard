@@ -1,7 +1,7 @@
 // reentry_test.go pins how a call of Run re-enters a stop:
 // the stopped batch recorded done with no spawn, and the attempt or fixer on the last rung.
 // It also pins the needs-parent step and the drift a batch hands to the parent.
-// It pins the verify and a plan that no longer matches the recorded partition.
+// It pins the verify and a plan whose cards changed since the partition was recorded.
 
 package weaverengine_test
 
@@ -242,29 +242,116 @@ func TestRun_Reentry(t *testing.T) {
 		}
 	})
 
-	planEdits := []struct {
-		name  string
-		slugs []string
-	}{
-		{"LostARecordedCard", []string{"one"}},
-		{"GainedAnUnrecordedCard", []string{"one", "two", "three"}},
+	failed := attemptScript{report: runplan.Report{Status: runplan.ReportStatusFailed}}
+	removeCard := func(t *testing.T, fx *runFixture, name string) {
+		t.Helper()
+		if err := os.Remove(filepath.Join(fx.deps.Geom.PlanDir, name)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	for _, tt := range planEdits {
-		t.Run("PlanThatChangedItsCardSetRefusesNamingBothWaysForward_"+tt.name, func(t *testing.T) {
-			t.Parallel()
-			fx := newRunFixture(t, 1, "one", "two")
-			stopFirstBatch(t, fx)
-			rewritePlan(t, fx, tt.slugs...)
-			if !slices.Contains(tt.slugs, "two") {
-				if err := os.Remove(filepath.Join(fx.deps.Geom.PlanDir, "02-two.md")); err != nil {
+	planEdits := []struct {
+		name string
+		// scripts are the attempts of the call that stops, over a plan of the cards one and two, a batch each.
+		scripts []attemptScript
+		// failVerify makes the plan-level verify of that call fail until the row stops on it.
+		failVerify bool
+		// fixCommit is the subject of the commit the first verify fixer makes, empty for none.
+		fixCommit string
+		stop      string
+		edit      func(t *testing.T, fx *runFixture)
+		// wantRefusal lists what the re-entry's refusal names; empty expects a done run of wantBatches batches.
+		wantRefusal []string
+		wantBatches int
+		// wantStarted is how many strands the re-entry starts.
+		wantStarted int
+	}{
+		{
+			name:        "AddedCardAfterAVerifyStopIsBuilt",
+			scripts:     []attemptScript{{commit: true}, {commit: true}},
+			failVerify:  true,
+			fixCommit:   "fix: repair before the added card",
+			stop:        "plan-level verify",
+			edit:        func(t *testing.T, fx *runFixture) { rewritePlan(t, fx, "one", "two", "three") },
+			wantBatches: 3,
+			wantStarted: 1,
+		},
+		{
+			name:        "AddedCardAfterABatchStopIsBuilt",
+			scripts:     []attemptScript{{commit: true}, failed, failed, failed},
+			stop:        "batch 02-two",
+			edit:        func(t *testing.T, fx *runFixture) { rewritePlan(t, fx, "one", "two", "three") },
+			wantBatches: 3,
+			wantStarted: 1,
+		},
+		{
+			name:    "LostUnbegunCardIsDropped",
+			scripts: []attemptScript{failed, failed, failed},
+			stop:    "batch 01-one",
+			edit: func(t *testing.T, fx *runFixture) {
+				rewritePlan(t, fx, "one")
+				removeCard(t, fx, "02-two.md")
+			},
+			wantBatches: 1,
+		},
+		{
+			name:    "LostBegunCardIsRefused",
+			scripts: []attemptScript{{commit: true}, failed, failed, failed},
+			stop:    "batch 02-two",
+			edit: func(t *testing.T, fx *runFixture) {
+				rewritePlan(t, fx, "other", "two", "three")
+				removeCard(t, fx, "01-one.md")
+			},
+			wantRefusal: []string{"batch 1 recorded [01-one], plan now no longer in the plan", "put the plan's card set", "lym weaver reset", "re-step the row"},
+		},
+		{
+			name:       "EditedDoneCardIsRefused",
+			scripts:    []attemptScript{{commit: true}, {commit: true}},
+			failVerify: true,
+			stop:       "plan-level verify",
+			edit: func(t *testing.T, fx *runFixture) {
+				rewritePlan(t, fx, "one", "two", "three")
+				path := filepath.Join(fx.deps.Geom.PlanDir, "01-one.md")
+				if err := os.WriteFile(path, []byte(readFile(t, path)+"\nAn edit to built work.\n"), 0o644); err != nil {
 					t.Fatal(err)
 				}
+			},
+			wantRefusal: []string{"the plan edits card(s) 01-one whose work is already built", "lym weaver reset", "re-step the row"},
+		},
+	}
+	for _, tt := range planEdits {
+		t.Run("PlanThatChangedItsCardSet_"+tt.name, func(t *testing.T) {
+			t.Parallel()
+			fx := newRunFixture(t, 1, "one", "two")
+			fx.runner.scripts = tt.scripts
+			fx.fixer.scripts = []fixerScript{{commit: tt.fixCommit}}
+			if tt.failVerify {
+				for range 8 {
+					fx.verify.scripts = append(fx.verify.scripts, verifyScript{failing: "TestBroken"})
+				}
 			}
+			requireStuck(t, mustRun(t, fx), tt.stop)
+			fx.verify.scripts = fx.verify.scripts[:min(len(fx.verify.scripts), len(fx.verify.calls))]
+			started := len(fx.runner.specs)
+			first := *fx.loadState().Batches[1]
+			tt.edit(t, fx)
 
-			requireStuck(t, mustRun(t, fx), "put the plan's card set back as the recorded partition holds it", "lym weaver reset", "re-step the row")
+			result := mustRun(t, fx)
 
-			if len(fx.runner.specs) != 3 {
-				t.Errorf("strands started = %d; want no attempt over a plan that does not match", len(fx.runner.specs))
+			if got := len(fx.runner.specs) - started; got != tt.wantStarted {
+				t.Errorf("strands started by the re-entry = %d; want %d", got, tt.wantStarted)
+			}
+			if len(tt.wantRefusal) > 0 {
+				requireStuck(t, result, tt.wantRefusal...)
+				return
+			}
+			requireDone(t, result, tt.wantBatches)
+			summary := readFile(t, filepath.Join(fx.deps.Geom.RunDir, "summary.md"))
+			if !strings.Contains(summary, tt.fixCommit) {
+				t.Errorf("summary.md lacks the fixer's commit %q:\n%s", tt.fixCommit, summary)
+			}
+			st := fx.loadState()
+			if got := st.Batches[1]; got.StartSHA != first.StartSHA || !slices.Equal(got.Cards, first.Cards) || st.Stop != nil {
+				t.Errorf("batch 1 = %+v, Stop = %+v; want the begun batch %+v kept and the stop cleared", *got, st.Stop, first)
 			}
 		})
 	}

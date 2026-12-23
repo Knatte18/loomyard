@@ -148,10 +148,17 @@ func (g *fakeGit) CommitsNamedBy(_, prefix string) ([]string, error) {
 	return named, nil
 }
 
-func (g *fakeGit) CommitLog(string, string, string) ([]runplan.CommitLogEntry, error) {
+// CommitLog returns the commits after base up to head, which the fixed-width counter ids order as strings.
+func (g *fakeGit) CommitLog(_, base, head string) ([]runplan.CommitLogEntry, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return append([]runplan.CommitLogEntry(nil), g.log...), nil
+	var entries []runplan.CommitLogEntry
+	for _, entry := range g.log {
+		if entry.SHA > base && entry.SHA <= head {
+			entries = append(entries, entry)
+		}
+	}
+	return entries, nil
 }
 
 // fakeIndex is a planindex.Index that finds nothing wrong; it embeds nil for every method Run never calls.

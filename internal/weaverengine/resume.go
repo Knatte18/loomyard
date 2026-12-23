@@ -20,9 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
-// reentryWayForward is the way forward of a plan whose card set no longer matches the partition a stopped run recorded.
-const reentryWayForward = "put the plan's card set back as the recorded partition holds it, or run lym weaver reset to start the run over from the plan it started with"
-
 // begunBatchWayForward is the way forward of a plan that no longer allows a begun batch to run as it was begun.
 const begunBatchWayForward = "put the plan's card set and the begun cards' refs back as the batch was begun with them, or run lym weaver reset to start the run over from the plan it started with"
 
@@ -111,6 +108,9 @@ func stopRecordedStrands(deps RunDeps, st *State) (stopCause string, err error) 
 }
 
 // resumeAttempts resumes every attempt recorded in flight with no outcome, one after another.
+// With one to resume, it first records in st the partition plan now runs as.
+// It then refuses a plan that changes a begun batch's card set or a done batch's card text.
+// It also refuses one in which a card of a kept batch depends on a card outside the kept batches.
 func resumeAttempts(deps RunDeps, st *State) (stopCause string, err error) {
 	var open []*AttemptState
 	for _, attempt := range st.Attempts {
@@ -123,6 +123,12 @@ func resumeAttempts(deps RunDeps, st *State) (stopCause string, err error) {
 	}
 	plan, err := planparser.ParsePlan(deps.Geom.PlanDir)
 	if err != nil {
+		return "", err
+	}
+	if _, err := keepBegunBatches(deps, st, plan); err != nil {
+		return "", err
+	}
+	if err := checkDoneCardsUnedited(deps, plan, st); err != nil {
 		return "", err
 	}
 	for _, attempt := range open {
@@ -386,10 +392,13 @@ func checkDriftAmended(deps RunDeps, st *State) error {
 // reenter decides where a call that finds a recorded stop starts again.
 // A needs-parent stop that awaits a drift amendment is refused until the parent has recorded one since the stop.
 // The refusal starts nothing and leaves the plan baseline as it was.
-// It then maps the recorded partition onto the plan and restamps the plan baseline,
+// It then keeps the begun batches, batches the plan's other cards again and restamps the plan baseline,
 // so an edit to a card's text, the stopped batch's included, carries into the next attempt.
-// A plan that lost a recorded card or gained an unrecorded one is refused with reentryWayForward.
-// A verify stop returns the verify as next, and a needs-parent stop returns the asking batch and rung.
+// A plan that changes the card set of a begun batch, or the text of a done batch's card, is refused.
+// So is one in which a card of a kept batch depends on a card outside the kept batches.
+// A verify stop returns the verify as next, unless the plan holds a card not yet built:
+// the stop is then cleared, and the run goes on from its next begin.
+// A needs-parent stop returns the asking batch and rung.
 // A batch stop is checked at HEAD.
 // A stopped batch whose post-batch checks and gates pass is recorded done with no spawn.
 // A row with gate entries of its own never takes that path.
@@ -399,8 +408,11 @@ func reenter(deps RunDeps, st *State, plan *planparser.Plan) (reentry, error) {
 	if err := checkDriftAmended(deps, st); err != nil {
 		return reentry{}, err
 	}
-	batches, err := runplan.MapPartition(plan, st.Partition, reentryWayForward)
+	batches, err := keepBegunBatches(deps, st, plan)
 	if err != nil {
+		return reentry{}, err
+	}
+	if err := checkDoneCardsUnedited(deps, plan, st); err != nil {
 		return reentry{}, err
 	}
 	if err := runplan.RestampBaseline(&st.State, geom.PlanDir, geom.RunDir); err != nil {
@@ -408,11 +420,12 @@ func reenter(deps RunDeps, st *State, plan *planparser.Plan) (reentry, error) {
 	}
 
 	stop := st.Stop
-	switch stop.Kind {
-	case stopKindVerify:
+	if stop.Kind == stopKindVerify {
+		if len(runplan.DoneCards(plan, &st.State)) < len(plan.Cards) {
+			st.Stop = nil
+			return reentry{}, saveRunState(geom, st, false)
+		}
 		return reentry{Verify: true}, saveRunState(geom, st, false)
-	case stopKindNeedsParent:
-		return reentry{Batch: stop.Batch, Rung: stop.Rung}, saveRunState(geom, st, false)
 	}
 
 	batch, err := runplan.FindBatch(batches, stop.Batch, "the partition the run recorded holds it")
@@ -428,6 +441,9 @@ func reenter(deps RunDeps, st *State, plan *planparser.Plan) (reentry, error) {
 	}
 	if err := saveRunState(geom, st, false); err != nil {
 		return reentry{}, err
+	}
+	if stop.Kind == stopKindNeedsParent {
+		return reentry{Batch: stop.Batch, Rung: stop.Rung}, nil
 	}
 
 	deviations, reasons, err := checkStoppedBatch(deps, st, plan, record)
@@ -446,13 +462,34 @@ func reenter(deps RunDeps, st *State, plan *planparser.Plan) (reentry, error) {
 	return reentry{Batch: stop.Batch, Rung: len(deps.Ladder) - 1}, nil
 }
 
+// keepBegunBatches records in st the partition plan runs as, and returns its batches.
+// Every batch up to the last begun one stays as recorded, and the plan's other cards, added ones included, follow.
+// A plan that changes the card set of a kept batch is refused with ErrPartitionMismatch and leaves st unchanged.
+// So is a plan in which a card of a kept batch depends on a card outside the kept batches.
+// It never saves.
+func keepBegunBatches(deps RunDeps, st *State, plan *planparser.Plan) ([]batcher.Batch, error) {
+	batches, rest, problem := runplan.KeepBegunBatches(plan, &st.State)
+	if problem != "" {
+		return nil, fmt.Errorf("%w: %s; way forward: %s", runplan.ErrPartitionMismatch, problem, begunBatchWayForward)
+	}
+	if len(rest) > 0 {
+		fresh, err := deps.Batcher.Batch(plan, rest, batcher.DiskSizes(deps.Geom.WorktreeRoot), len(batches), batcher.StartBase{})
+		if err != nil {
+			return nil, fmt.Errorf("weaver: batch the cards of plan %s that no batch has begun: %w", plan.Dir, err)
+		}
+		batches = append(batches, fresh...)
+	}
+	runplan.RecordPartition(&st.State, batches)
+	return batches, nil
+}
+
 // checkStoppedBatch runs the clean-tree check and the shared post-batch checks over a stopped batch's work at HEAD.
 // The checks read from the batch's recorded start commit, with no renames.
 // It checks no report's head_sha, since a repair committed after the stop moves HEAD past the last report.
 // It returns the scope guard's deviations and the reasons the batch does not pass, none when it does.
 func checkStoppedBatch(deps RunDeps, st *State, plan *planparser.Plan, batch *runplan.BatchState) (deviations, reasons []string, err error) {
 	geom := deps.Geom
-	batches, err := runplan.MapPartition(plan, st.Partition, reentryWayForward)
+	batches, err := runplan.MapPartition(plan, st.Partition, partitionWayForward(deps.ReentryStep))
 	if err != nil {
 		return nil, nil, err
 	}

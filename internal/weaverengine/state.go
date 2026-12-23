@@ -39,9 +39,12 @@ type State struct {
 	LastEnd string `json:"lastEnd,omitempty"`
 	// Fixers records every plan-level verify fixer, in spawn order.
 	Fixers []*FixerState `json:"fixers,omitempty"`
+	// FixCommits holds the summary lines of the verify fixers' commits that precede a later batch.
+	FixCommits []string `json:"fixCommits,omitempty"`
 	// Stop is the row's last batch, needs-parent or verify stop that has not been moved past.
 	// A batch begin leaves it alone, which a re-entry's Reentered marking needs.
-	// Only a batch recorded done and a passing verify re-run clear it.
+	// A batch recorded done and a passing verify re-run clear it.
+	// So does the re-entry of a verify stop whose plan has since gained a card.
 	Stop *StopRecord `json:"stop,omitempty"`
 }
 

@@ -5,6 +5,7 @@ package runplan
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -62,6 +63,61 @@ func MapPartition(plan *planparser.Plan, partition []PartitionBatch, wayForward 
 		problems = append(problems, "plan cards "+strings.Join(unrecorded, ", ")+" are in no recorded batch")
 	}
 	return nil, fmt.Errorf("%w: %s; way forward: %s", ErrPartitionMismatch, strings.Join(problems, "; "), wayForward)
+}
+
+// KeepBegunBatches splits plan along the batches st has begun.
+// kept is st's recorded batches up to the last one with a batch record, each with its recorded profile and estimate.
+// rest is the plan's cards no kept batch holds, in plan order, so a card added, removed or moved there is accepted.
+// problem is empty when the kept batches can stay as recorded, and kept and rest are nil otherwise.
+// It names each kept batch whose cards the plan no longer holds under their recorded ids.
+// When there is none, it names a kept card that now depends on a card of rest.
+func KeepBegunBatches(plan *planparser.Plan, st *State) (kept []batcher.Batch, rest []planparser.Card, problem string) {
+	keptCount := 0
+	for i, pb := range st.Partition {
+		if st.Batches[cardIDNumber(pb.Cards[0])] != nil {
+			keptCount = i + 1
+		}
+	}
+
+	cardsByID := make(map[string]planparser.Card, len(plan.Cards))
+	for _, c := range plan.Cards {
+		cardsByID[CardID(c)] = c
+	}
+	held := make(map[string]bool)
+	var changed []string
+	for _, pb := range st.Partition[:keptCount] {
+		batch := batcher.Batch{Profile: pb.Profile, Estimate: pb.Estimate, Breakdown: pb.Breakdown}
+		for _, id := range pb.Cards {
+			if c, ok := cardsByID[id]; ok {
+				batch.Cards = append(batch.Cards, c)
+				held[id] = true
+			}
+		}
+		if now := BatchCardIDs(batch); !slices.Equal(now, pb.Cards) {
+			nowText := "no longer in the plan"
+			if len(now) > 0 {
+				nowText = "[" + strings.Join(now, ", ") + "]"
+			}
+			changed = append(changed, fmt.Sprintf("batch %d recorded [%s], plan now %s", cardIDNumber(pb.Cards[0]), strings.Join(pb.Cards, ", "), nowText))
+		}
+		kept = append(kept, batch)
+	}
+	if len(changed) > 0 {
+		return nil, nil, strings.Join(changed, "; ")
+	}
+
+	for _, c := range plan.Cards {
+		if !held[CardID(c)] {
+			rest = append(rest, c)
+		}
+	}
+	for _, batch := range kept {
+		if dependant, dependency, found := batcher.UnmetDependency(plan, batch.Cards, rest); found {
+			number, _ := BatchIdentity(batch)
+			return nil, nil, fmt.Sprintf("batch %d card %s now depends on card %s, which runs after it", number, CardID(dependant), CardID(dependency))
+		}
+	}
+	return kept, rest, ""
 }
 
 // FindBatch returns the batch in batches whose number matches number.

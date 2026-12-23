@@ -273,6 +273,7 @@ func newRunGUID() (string, error) {
 // It is refused when it names a card the plan no longer holds, or a card of it now depends on an unbuilt one outside it.
 // It records the partition and re-resolves the plan for the first fresh batch.
 // It records the batch's card set, card hashes and start commit once, and the records head on the run's first begin.
+// With that record it keeps the summary lines of the verify fixers' commits that precede the batch.
 // It leaves the stop record alone, which a re-entry's Reentered marking reads, then saves.
 // It reports finished when no card remains.
 // A plan conflict is returned as a *runplan.PlanConflictError.
@@ -358,6 +359,14 @@ func beginBatch(deps RunDeps, st *State) (plan *planparser.Plan, batch batcher.B
 			SpawnedAt:  begunAt,
 			BegunAt:    begunAt,
 		}
+		if len(st.Fixers) > 0 {
+			// The end of this batch moves LastEnd past these commits, so they are read now.
+			lines, err := fixCommitLines(deps, st)
+			if err != nil {
+				return nil, batcher.Batch{}, false, err
+			}
+			st.FixCommits = append(st.FixCommits, lines...)
+		}
 	}
 	if st.PlanRecordsCommit == "" {
 		if st.PlanRecordsCommit, err = deps.RecordsHead(); err != nil {
@@ -384,6 +393,14 @@ func adoptPlan(deps RunDeps, plan *planparser.Plan, st *State) error {
 	if current == st.PlanFingerprint {
 		return nil
 	}
+	if err := checkDoneCardsUnedited(deps, plan, st); err != nil {
+		return err
+	}
+	return runplan.RestampFingerprint(&st.State, deps.Geom.PlanDir, deps.Geom.RunDir)
+}
+
+// checkDoneCardsUnedited refuses a plan whose text of a card differs from the text its done batch was built from.
+func checkDoneCardsUnedited(deps RunDeps, plan *planparser.Plan, st *State) error {
 	edited, err := runplan.EditedDoneCards(plan, &st.State)
 	if err != nil {
 		return err
@@ -391,7 +408,7 @@ func adoptPlan(deps RunDeps, plan *planparser.Plan, st *State) error {
 	if len(edited) > 0 {
 		return fmt.Errorf("weaver: the plan edits card(s) %s whose work is already built; way forward: restore them, or start the run over with `lym weaver reset`, then %s", strings.Join(edited, ", "), stepOrDefault(deps.ReentryStep))
 	}
-	return runplan.RestampFingerprint(&st.State, deps.Geom.PlanDir, deps.Geom.RunDir)
+	return nil
 }
 
 // runBatch runs the attempts of one begun batch from startRung until it records done or the run must stop.
