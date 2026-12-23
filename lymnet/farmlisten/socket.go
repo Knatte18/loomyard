@@ -149,8 +149,8 @@ func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 	// The peer is read before anything it sends, so the caller sets no delay between its connect and this read.
 	peer, err := readPeer(conn)
 	if err != nil {
-		netlog.Warn("farmlisten: a gate call's peer cannot be read, so it counts as tented", "err", err)
-		peer.tented = true
+		netlog.Warn("farmlisten: a gate call's peer cannot be read", "err", err)
+		peer.unreadable = err
 	}
 	defer peer.close()
 
@@ -192,7 +192,7 @@ func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 			first.Protocol, farmwire.ProtocolVersion))
 		return
 	}
-	if refusal := peerRefusal(peer); refusal != "" {
+	if refusal := exitedPeerRefusal(peer); refusal != "" {
 		client.refuse(refusal)
 		return
 	}
@@ -306,8 +306,8 @@ type socketPeer struct {
 	pidfd *os.File
 	// reaped reports that the process was reaped before the kernel could hand out a pidfd for it.
 	reaped bool
-	// tented reports that the process lives in another network namespace than the listener, as a tented session does.
-	tented bool
+	// unreadable is why the peer could not be read, and nil when it was.
+	unreadable error
 }
 
 // close releases the peer's pidfd.
@@ -317,21 +317,12 @@ func (p socketPeer) close() {
 	}
 }
 
-// peerRefusal returns why peer may not lease, or "" when it may.
-// A peer whose process has exited is refused, and so is a tented one.
-func peerRefusal(peer socketPeer) string {
-	if refusal := exitedPeerRefusal(peer); refusal != "" {
-		return refusal
-	}
-	if peer.tented {
-		return "the gate call runs inside a tent; way forward: run the gate call outside the tent"
-	}
-	return ""
-}
-
 // exitedPeerRefusal returns the refusal of a peer whose process has exited, or cannot be told to run, and "" otherwise.
 func exitedPeerRefusal(peer socketPeer) string {
-	gone, err := peer.gone()
+	gone, err := false, peer.unreadable
+	if err == nil {
+		gone, err = peer.gone()
+	}
 	switch {
 	case err != nil:
 		return fmt.Sprintf("the listener cannot tell whether the gate call's process still runs: %v; "+

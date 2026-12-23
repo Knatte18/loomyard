@@ -68,19 +68,16 @@ func TestIntakeRules(t *testing.T) {
 		tests := []struct {
 			name     string
 			recorded int
-			tented   bool
 			want     importStep
 		}{
-			{"Recorded", 1, false, importAnswersRecorded},
-			{"RecordedAndTented", 2, true, importAnswersRecorded},
-			{"Tented", 0, true, importRefusesTented},
-			{"Neither", 0, false, importClosesIssue},
+			{"Recorded", 1, importAnswersRecorded},
+			{"Neither", 0, importClosesIssue},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				if got := importNextStep(tt.recorded, tt.tented); got != tt.want {
-					t.Errorf("importNextStep(%d, %v) = %d; want %d", tt.recorded, tt.tented, got, tt.want)
+				if got := importNextStep(tt.recorded); got != tt.want {
+					t.Errorf("importNextStep(%d) = %d; want %d", tt.recorded, got, tt.want)
 				}
 			})
 		}

@@ -205,7 +205,7 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.PeerHello{}, []string{"machine"}},
 			{farmwire.PeerOffer{}, []string{"token"}},
 			{farmwire.PeerLink{}, []string{"approves", "release_running", "release_refused", "release_key", "mail,omitempty"}},
-			{farmwire.PeerMail{}, []string{"from", "id", "to", "reply_to,omitempty", "delivered_to,omitempty", "body", "posted", "tented,omitempty"}},
+			{farmwire.PeerMail{}, []string{"from", "id", "to", "reply_to,omitempty", "delivered_to,omitempty", "body", "posted"}},
 			{farmwire.PeerMailAck{}, []string{"from", "id", "refusal,omitempty"}},
 			{farmwire.ReleaseOffer{}, []string{"manifest", "signature"}},
 			{farmwire.ReleaseFetch{}, []string{"serial"}},

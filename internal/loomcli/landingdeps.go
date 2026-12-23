@@ -46,7 +46,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 )
@@ -121,7 +120,6 @@ func landingDeps(
 		RecordsDir:          loomengine.LoomDurableDir(l),
 		KeptDir:             shedrun.KeptDir(l),
 		PushSkipped:         pushSkipped,
-		Tented:              tenting.Inside,
 		EscalateJudgedFirst: recipeIsLoom(recipe),
 		OpenFabric: func() (*fabricengine.Fabric, error) {
 			return fabricengine.Open(l)
@@ -502,7 +500,7 @@ func pullRequestDepsGuardedBy(check prePushCheck, l *lymcwd.Location, parentBran
 	return landingshed.PullRequestDeps{
 		RecordPath:     shedrun.PullRequestRecord(l, shedrun.SelfRunID),
 		RecordLockPath: shedrun.PullRequestRecordLock(l, shedrun.SelfRunID),
-		CommitRecord:   pullRequestRecordCommitter(check, l, tenting.Inside),
+		CommitRecord:   pullRequestRecordCommitter(check, l),
 		Mode:           pullRequestModeSeam(l),
 		Sessions:       runner,
 		MailAgent: func(strandName, line string) error {
@@ -581,8 +579,7 @@ func pullRequestDepsGuardedBy(check prePushCheck, l *lymcwd.Location, parentBran
 // A push that is owed is logged and leaves the commit for the pair's next push; any other failed push is returned.
 // It commits nothing while neither the file nor a tracked copy of it exists.
 // A commit or push the pre-push check stops leaves the records local and returns nil.
-// While tented reports true it commits but skips the push, leaving the commit for the pair's next push, and returns nil.
-func pullRequestRecordCommitter(check prePushCheck, l *lymcwd.Location, tented func() bool) func() error {
+func pullRequestRecordCommitter(check prePushCheck, l *lymcwd.Location) func() error {
 	rel := shedrun.PullRequestRecordRel(l, shedrun.SelfRunID)
 	slug := seedSlug(l.WorktreeName)
 	commit := check.guardedCommit(func(msg string) (bool, error) {
@@ -607,16 +604,13 @@ func pullRequestRecordCommitter(check prePushCheck, l *lymcwd.Location, tented f
 			return err
 		}
 		committed, err := commit(loomcore.RunCommitSubject(loomcore.RunCommitPullRequestRecord, slug))
-		switch loomcore.StepAfterRecordCommit(errors.Is(err, errPushStopped), err != nil, committed, committed && tented()) {
+		switch loomcore.StepAfterRecordCommit(errors.Is(err, errPushStopped), err != nil, committed) {
 		case loomcore.RecordCommitStopped:
 			logger.Info("loomcli: the pull request record's commit was stopped; the records stay as they are", "error", err)
 			return nil
 		case loomcore.RecordCommitFailed:
 			return err
 		case loomcore.RecordCommitUnchanged:
-			return nil
-		case loomcore.RecordCommitStaysLocal:
-			logger.Info("loomcli: no push inside a tent; the pull request record's commit stays local")
 			return nil
 		}
 		err = push()

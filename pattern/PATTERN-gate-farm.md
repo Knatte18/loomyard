@@ -70,16 +70,11 @@ Each clause below names what holds it.
   The caller copies those files into its worktree through an `os.Root` of it, so no write leaves the worktree;
   held by review alone.
 
-## Tented gate calls
+## Gate calls on the listener's socket
 
-A tented session reaches the listener's unix socket like any other process of the user.
-
-- A tented call gets no lease: the listener reads the connecting process with SO_PEERCRED,
-  holds it by its SO_PEERPIDFD, where the kernel hands one out, and then refuses one that has exited
-  and one in another network namespace, which it counts as tented.
-  `TestSocket_TentedPeer` in `lymnet/farmlisten` holds the refusal of a tented process;
-  the refusal of an exited one is held by review alone.
-  An untented call's worktree goes unchecked, since such a process can already do whatever a lease does.
+- The listener holds the connecting process by its SO_PEERPIDFD, where the kernel hands one out, and refuses one that has exited or that it cannot read.
+  Held by review alone.
+- A call's worktree goes unchecked, since a process of the user can already do whatever a lease does.
 - The listener relays a run's commands as the call sent them, checking only their toolchain.
   Rendering them in the listener from the hub's config would bound nothing:
   the call's own tree's tests run any code on the farm, so the farm's sandbox above is the bound on a run.

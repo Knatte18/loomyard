@@ -344,7 +344,6 @@ func TestClaude_CarryTranscript(t *testing.T) {
 // A fresh pick would take account 1, which account 2's use ranks last.
 // A record naming `default` or a number the registry lacks resolves afresh.
 // It is rewritten and carries the transcript there.
-// A transcript an older build's tented session wrote is carried off that session's own config directory.
 func TestClaude_ResumeFollowsTheRunDirRecord(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -357,13 +356,10 @@ func TestClaude_ResumeFollowsTheRunDirRecord(t *testing.T) {
 		copyOn int
 		// wantAccount is the account the run directory's record names afterwards, and the one the transcript is carried to.
 		wantAccount string
-		// tented puts the transcript in the config directory an older build ran copyOn's tented sessions on.
-		tented bool
 	}{
 		{name: "ARecordNamingARegisteredNumberStaysOnItThoughThePickWouldTakeAnother", record: launchedAccount{Account: "2"}, copyOn: 1, wantAccount: "2"},
 		{name: "ARecordNamingDefaultResolvesAfreshAndIsRewritten", record: launchedAccount{Account: "default"}, copyOn: 2, wantAccount: "1"},
 		{name: "ARecordNamingAnUnregisteredNumberResolvesAfreshAndIsRewritten", record: launchedAccount{Account: "3"}, copyOn: 2, wantAccount: "1"},
-		{name: "AnOlderTentedSessionIsCarriedIntoItsAccountsOwnDirectory", record: launchedAccount{Account: "2"}, copyOn: 2, wantAccount: "2", tented: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -378,20 +374,13 @@ func TestClaude_ResumeFollowsTheRunDirRecord(t *testing.T) {
 				t.Fatalf("write the run's account record: %v", err)
 			}
 			copyDir := numberedConfigDir(engine.home, tt.copyOn)
-			if tt.tented {
-				stateDir, err := engine.userStateDir()
-				if err != nil {
-					t.Fatalf("userStateDir() error: %v", err)
-				}
-				copyDir = filepath.Join(stateDir, "claude-tent", fmt.Sprint(tt.copyOn))
-			}
 			writeClaudeLayer(t, filepath.Join(projectDirUnder(filepath.Join(copyDir, projectsDirName), workdir), resumeTestID+".jsonl"), "{}\n")
 
 			copied, err := engine.CarryTranscript(resumeTestID, workdir, runDir)
 			if err != nil {
 				t.Fatalf("CarryTranscript() error: %v", err)
 			}
-			if wantCopied := tt.tented || fmt.Sprint(tt.copyOn) != tt.wantAccount; copied != wantCopied {
+			if wantCopied := fmt.Sprint(tt.copyOn) != tt.wantAccount; copied != wantCopied {
 				t.Errorf("CarryTranscript() = %v; want %v", copied, wantCopied)
 			}
 			if got, found, err := readLaunchedAccount(runDir); err != nil || !found || got.Account != tt.wantAccount {

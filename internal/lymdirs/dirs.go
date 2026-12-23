@@ -31,7 +31,6 @@ const BoltDirName = "_bolt"
 
 // CredentialDirName is the directory under the per-user lym state directory that holds lym's secrets.
 // These are GitHub's token cache, the Slack token file, the release private key and this machine's SSH key for each peer.
-// No tent may read it.
 const CredentialDirName = netdirs.CredentialDirName
 
 // CredentialMigrationLockName is the lock file in the credential directory that a move of token files into it holds.
@@ -282,16 +281,6 @@ const ClaudeSamplesDirName = "samples"
 // ClaudeStatusLineDirName is the directory that holds one cached status line per launch, named by the launch's id.
 // It sits under the machine-wide Claude account directory.
 const ClaudeStatusLineDirName = "statusline"
-
-// ClaudeTentConfigDirName is a directory under the per-user lym state directory, a sibling of the hub directories.
-// It holds one Claude config directory per account, on which an older build ran its tented sessions.
-// Their transcripts are still read there, and nothing writes it.
-const ClaudeTentConfigDirName = "claude-tent"
-
-// CreelSlackBudgetDirName is the directory under the per-user lym state directory that holds creel's Slack budgets.
-// It holds one record per hub, with its lock, counting the bytes the hub's tented senders posted to Slack that UTC day.
-// It sits outside every tent, so no tented sender resets its own count.
-const CreelSlackBudgetDirName = "creel-slack-budget"
 
 // HostWaitDirName is the machine-wide directory of host waits under the per-user lym state directory.
 // It holds one wait record per remote host, which a network failure against the host starts.

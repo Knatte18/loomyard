@@ -89,7 +89,7 @@ func (m PeerMail) Outbound(peer string) ([]farmwire.PeerMail, error) {
 			}
 			letters = append(letters, farmwire.PeerMail{
 				From: message.From, ID: message.ID, To: address.Name.String(), ReplyTo: message.ReplyTo,
-				DeliveredTo: message.DeliveredTo, Body: message.Body, Posted: message.Posted, Tented: message.Tented,
+				DeliveredTo: message.DeliveredTo, Body: message.Body, Posted: message.Posted,
 			})
 		}
 	}
@@ -154,7 +154,7 @@ func (m PeerMail) Deliver(peer string, letter farmwire.PeerMail) (string, error)
 	}
 	_, err = client.DeliverMachine(creelengine.MachineMail{
 		Sender: agentname.FormatMachineAddress(peer, letter.From), Receiver: letter.To, SendingID: letter.ID,
-		ReplyTo: letter.ReplyTo, DeliveredTo: letter.DeliveredTo, Body: letter.Body, Posted: letter.Posted, Tented: letter.Tented,
+		ReplyTo: letter.ReplyTo, DeliveredTo: letter.DeliveredTo, Body: letter.Body, Posted: letter.Posted,
 	})
 	if creelengine.IsDaemonRefusal(err) {
 		return err.Error(), nil

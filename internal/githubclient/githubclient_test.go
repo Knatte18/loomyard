@@ -1,5 +1,5 @@
 // githubclient_test.go is the hermetic, table-driven test suite for the package:
-// the token chain, the on-disk cache, the authenticating RoundTripper, and the client's route inside a tent.
+// the token chain, the on-disk cache and the authenticating RoundTripper.
 // Every case redirects the cache, which lives in the credential directory, to a t.TempDir() through t.Setenv.
 // Every case reaches `gh` only through its injected seam.
 // The Windows-only permissions test lives in githubclient_windows_test.go.
@@ -29,7 +29,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/pauserecord"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -266,62 +265,6 @@ func isUnder(base, candidate string) bool {
 		return false
 	}
 	return rel == "." || !strings.HasPrefix(rel, "..")
-}
-
-// TestNew_InsideATentUsesThePolicyRoute pins the client's route inside a tent.
-// Requests go to the base URL LYM_GITHUB_API_URL names with no Authorization header and with no gh run.
-// That holds whatever token variable is set.
-// With that variable unset every call fails with ErrNoTentRoute and sends nothing.
-func TestNew_InsideATentUsesThePolicyRoute(t *testing.T) {
-	tiergate.Require(t, 0)
-	setCacheDir(t, t.TempDir())
-	t.Setenv(tenting.InsideEnv, "1")
-	t.Setenv("GH_TOKEN", "env-token")
-	t.Setenv("GITHUB_TOKEN", "")
-	withFakeGHAuthToken(t, func(context.Context) (string, error) {
-		t.Error("gh ran inside a tent")
-		return "gh-cli-token", nil
-	})
-
-	var mu sync.Mutex
-	var paths, authHeaders []string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		paths = append(paths, r.URL.Path)
-		authHeaders = append(authHeaders, r.Header.Get("Authorization"))
-		mu.Unlock()
-		_, _ = io.WriteString(w, `{"login":"octo"}`)
-	}))
-	t.Cleanup(server.Close)
-
-	t.Setenv(APIURLEnv, server.URL+"/route/")
-	client, err := New()
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-	login, err := Login(t.Context(), client)
-	if err != nil || login != "octo" {
-		t.Fatalf("Login() = (%q, %v); want (%q, nil)", login, err, "octo")
-	}
-	mu.Lock()
-	if len(paths) != 1 || paths[0] != "/route/user" || authHeaders[0] != "" {
-		t.Errorf("server saw paths %q with Authorization %q; want one request to /route/user with no Authorization", paths, authHeaders)
-	}
-	mu.Unlock()
-
-	t.Setenv(APIURLEnv, "")
-	client, err = New()
-	if err != nil {
-		t.Fatalf("New() with %s unset: error = %v", APIURLEnv, err)
-	}
-	if login, err := Login(t.Context(), client); !errors.Is(err, ErrNoTentRoute) {
-		t.Errorf("Login() with %s unset = (%q, %v); want an error matching ErrNoTentRoute", APIURLEnv, login, err)
-	}
-	mu.Lock()
-	if len(paths) != 1 {
-		t.Errorf("server saw %d requests in all; want the one before %s was unset", len(paths), APIURLEnv)
-	}
-	mu.Unlock()
 }
 
 // TestReadCachedToken_MalformedFileIsMiss covers every way the on-disk file can break the two-field schema.

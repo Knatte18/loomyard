@@ -18,9 +18,8 @@ import (
 )
 
 // SlackMachine returns the paths of the machine's own Slack files.
-// The token file lies in lym's per-user credential directory, which no tent may read.
+// The token file lies in lym's per-user credential directory.
 // The socket lock, the presence and the peers files lie in the per-user config directory.
-// An orch's turn hooks inside a tent read and write the presence there.
 // A machine where either directory does not resolve is an error naming the environment variables that decide it.
 // A failed move of an older token file into the credential directory is logged, and the paths come back all the same.
 func SlackMachine() (slackengine.MachinePaths, error) {

@@ -51,7 +51,6 @@
 // A replaced binary ends the daemon after its sends in flight settle, and the next verb starts the new binary.
 // The config is the hub-wide creel.yaml, which `internal/creelconfig` loads.
 // creel.trusted_hubs lists repository names, owner/repo, never shortnames.
-// creel.tented_slack_daily_bytes bounds the tented senders' Slack bytes a day.
 //
 // # Sender identity
 //
@@ -66,40 +65,6 @@
 // Bound: any process of the operator's user that runs a verb outside a strand pane posts as EXTERNAL.
 // Through the Go client only, it can post as a program; the CLI has no program flag.
 // The 0700 lymtemp root is the boundary.
-//
-// # Tented senders
-//
-// The daemon judges at each request whether its sender runs inside a tent, and stamps Sender.Tented.
-// A sender whose process lives in another network namespace than the daemon is tented, read beside SO_PEERCRED.
-// The pane it sits in adds nothing to that, so a program claim exempts nothing.
-// What cannot be read counts as tented, and off Linux no sender is.
-// A tented session can rewrite its worktree's reed state.
-// So a tented sender is also placed by the strand identity records, which lie where no tent writes.
-// Options.Tenting lists the live panes they bind; creelcli wires it.
-// The sender is refused when reed's state gives its pane another strand than the records do, or no strand.
-// It is also refused when no record binds the pane reed's state gives a strand.
-// The refusal covers every verb but deliver and confirm, its own inbox reads included,
-// so a tented strand with no record reads no mail until it has one.
-//
-// creel carries no mail from a tented sender to a strand, and judges every receiving strand untented.
-// In one hub a post, reply, inject or forward is refused at once.
-// A post, reply or forward to an orch of the hub is outside the rule, since a tented run agent asks and answers its orch;
-// an inject into it is not, and the refusal of one names a post to the orch instead.
-// A strand's remote-control command into its own session is outside the rule.
-// Mail to one of the hub's programs is outside the rule.
-// Across hubs the outbound message carries the sender's tenting, which the confirm checks with the rest of the tuple.
-// The receiving daemon journals such mail as a drop and answers codeTentedReceiver,
-// and the sending daemon posts the refusal back to its sender from the CREEL program.
-// Across machines the envelope carries the tenting, and the receiving creel drops the mail and journals the drop.
-// Every other way forward goes through the orch of the sender's hub;
-// when the sender is that orch, it is the orch's relaunch outside tenter.
-//
-// A tented sender's posts to the hub's Slack relay program and to another machine spend a daily byte budget.
-// The budget is creel.tented_slack_daily_bytes, counted per hub and UTC day in a record outside every tent.
-// A post that would pass it is refused.
-// A post or reply that is refused or fails unstored spends nothing.
-// The day's first refusal matches ErrTentedSlackBudget and each later one ErrTentedSlackBudgetRepeat,
-// so a hook warns once a day.
 //
 // # Receivers
 //
@@ -306,14 +271,6 @@
 // EXTERNAL senders, programs and orch strands may inject, interrupt and hold on any strand, an orch strand included;
 // any other strand may do so on its own strand only.
 // A hold on an orch strand is the exception: only a program may hold one.
-//
-// # Post to the parent
-//
-// A post request with `ToParent` set names no receiver.
-// The daemon resolves the receiver and fallback through Options.ParentReceiver from the sender it placed.
-// It posts to them as any post, and answers the receiver in the response's `receiver`.
-// A tented client sends it, so it reads no reed.
-// A nil ParentReceiver refuses such a post, since the daemon's wiring always fills it.
 //
 // # Refusal code
 //

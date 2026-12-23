@@ -12,14 +12,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -85,39 +82,18 @@ func (c *Claude) knownConfigDirs() []string {
 	return dirs
 }
 
-// tentConfigDir returns the config directory an older build ran the tented sessions of an account on.
-// account is an account number or the default account's name.
-func (c *Claude) tentConfigDir(account string) (string, error) {
-	stateDir, err := c.userStateDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(stateDir, lymdirs.ClaudeTentConfigDirName, account), nil
-}
-
 // addAccountConfigDirs hands add the directory of each registered account under home.
-// It then hands add the directory an older build ran tented sessions on, for each of them and the default account.
 // It then hands add the config directory of each entry of the machine file's retired account list,
 // and the config directory recorded by each kept run directory's account.json.
 // Last it hands add the directory of the number the told worktree's row names.
 // A config or account file that fails to read is logged at Warn and its directories are skipped.
 func (c *Claude) addAccountConfigDirs(home string, add func(dir string)) {
-	tentedNames := []string{beamsetting.AccountLegacyDefault}
 	if accounts, err := c.registeredAccounts(); err != nil {
 		logger.Warn("claudeengine: the registered accounts' config directories are not read", "err", err)
 	} else {
 		for _, account := range accounts {
 			add(account.configDir)
-			tentedNames = append(tentedNames, strconv.Itoa(account.number))
 		}
-	}
-	for _, name := range tentedNames {
-		dir, err := c.tentConfigDir(name)
-		if err != nil {
-			logger.Warn("claudeengine: the config directories of older tented sessions are not read", "err", err)
-			break
-		}
-		add(dir)
 	}
 	if retired, err := retiredAccountConfigDirs(c.dirs, home); err != nil {
 		logger.Warn("claudeengine: the retired account list's config directories are not read", "err", err)

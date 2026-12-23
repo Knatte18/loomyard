@@ -150,8 +150,6 @@ func (c *Client) gaveUp(pid, connects int, err error) error {
 // waitState remembers what a waiting call learned, so a reconnect can resume it.
 type waitState struct {
 	id int64
-	// receiver is the receiver a pending response named, which a resumed wait's responses leave out.
-	receiver string
 	// handled is set once a response reached the caller's handler, after which a hook-wait is never resumed.
 	handled bool
 }
@@ -189,9 +187,6 @@ func (c *Client) CallWatching(req Request, timeout time.Duration, handle func(Re
 			established = true
 			var resp Response
 			if resp, err = c.exchange(conn, current, timer, state, handle, progress); err == nil {
-				if resp.Receiver == "" {
-					resp.Receiver = state.receiver
-				}
 				return resp, nil
 			}
 		}
@@ -289,18 +284,11 @@ func (c *Client) exchange(conn net.Conn, req Request, timer <-chan time.Time, st
 					return Response{}, &daemonRefusal{&codedRefusal{message: resp.Error, sentinel: ErrStrandClaimOutsidePane}}
 				case CodeProgramClaimInStrandPane:
 					return Response{}, &daemonRefusal{&codedRefusal{message: resp.Error, sentinel: ErrProgramClaimInStrandPane}}
-				case CodeTentedSlackBudget:
-					return Response{}, &daemonRefusal{&codedRefusal{message: resp.Error, sentinel: ErrTentedSlackBudget}}
-				case CodeTentedSlackBudgetRepeat:
-					return Response{}, &daemonRefusal{&codedRefusal{message: resp.Error, sentinel: ErrTentedSlackBudgetRepeat}}
 				}
 				return Response{}, &daemonRefusal{errors.New(resp.Error)}
 			}
 			if resp.Pending {
 				state.id = resp.ID
-				if resp.Receiver != "" {
-					state.receiver = resp.Receiver
-				}
 				continue
 			}
 			if resp.Progress {

@@ -7,7 +7,6 @@
 // Every operator verb resolves the mode from its cwd and refuses a standalone directory, since creel needs a hub.
 // Every creel command skips the root pre-run's stencil-seed pass, so a verb's stderr carries only creel's own lines.
 // The first verb of a hub starts its daemon detached, and `daemon` is what that spawn runs.
-// A process inside a tent starts none, so a verb that finds no daemon there is refused with the way forward.
 // `PeerMail` is the peer service's machine mail over the daemons of this machine's live hubs.
 // It signs as each hub's `<shortname>:PEER` program and calls only a daemon that runs, starting none.
 // Under go test the spawn starts nothing and returns `ErrDaemonNotSpawnedUnderTest`.
@@ -34,11 +33,6 @@
 // it is refused with a receiver argument or with `--reply`, and when the resolved orch records no strand.
 // A post from a run goes to the run relay of the run's dobby while the relay tends the run's posts.
 // The orch is the post's fallback, and the answer's `receiver` names the relay.
-// Inside a tent `post --parent` reads no reed:
-// it sends the post marked for the parent, and the daemon resolves the receiver from the sender it placed.
-// The daemon's resolver, `daemonParentReceiver`, reads a strand sender's worktree from the hub's strand listing.
-// It reads an EXTERNAL sender's from its claimed working directory, then applies the same rule as the client.
-// The answer's `receiver` is the one the daemon resolved.
 // `inbox` prints the caller's unread counts as `inbox.senders`, a list of `{from, unread}`, and no other key.
 //
 // `hook-read <engine>` is what a strand's tool-boundary and Stop hooks run.
@@ -93,10 +87,4 @@
 // The strand listing reads every strand's liveness from one listing of the hub's tmux server.
 // It lists no server when no worktree persists a strand.
 // The strand listing skips a worktree that no longer resolves, so its strands get no delivery until it does.
-//
-// The daemon is also wired with the engine's tenting seam.
-// The seam reads the tented senders' Slack budget from the hub's creel config at each call.
-// It places the hub's Slack budget file under the per-user state directory, outside every tent.
-// It lists the live panes of the hub's reed server that a strand identity record binds by pane id and pid.
-// The daemon places a tented sender by them.
 package creelcli

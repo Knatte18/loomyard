@@ -219,8 +219,6 @@
 // so a driver sorts a landing halt by that kind, never by its reason.
 // TransientHalt names the kinds the landing gate can pass when it runs again with nothing changed:
 // budget-only failures, a memory pressure stop, a lost prebuilt binary and a batch gate that failed with no failed run.
-// Inside a tent, PR-Review and Finalize halt with HaltTented before they push the task branch or write a pull request.
-// Its way forward is the operator's `lym loom step --until-stop` from a host shell.
 //
 // Finalize checks the change after each merge of the parent, lock-free or under the parent lock.
 // It halts one that adds or changes a file `internal/autorunfiles` lists:

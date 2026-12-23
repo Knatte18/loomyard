@@ -1,5 +1,5 @@
 // credentialdir_test.go covers the credential directory's resolution and the move of token files into it.
-// The files move from the per-user config directory, the old place, outside a tent, and nothing moves inside one.
+// The files move from the per-user config directory, the old place.
 // No test here calls t.Parallel, since t.Setenv edits the process-global environment.
 
 package githubclient
@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -78,7 +77,6 @@ func assertAbsent(t *testing.T, path string) {
 func TestCredentialDir_MovesOldPlaceTokens(t *testing.T) {
 	tiergate.Require(t, 0)
 	oldDir, newDir := setCredentialPlaces(t)
-	t.Setenv(tenting.InsideEnv, "")
 	older := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
 	newer := older.Add(time.Hour)
 
@@ -105,8 +103,7 @@ func TestCredentialDir_MovesOldPlaceTokens(t *testing.T) {
 }
 
 // TestCredentialDir_UnreadableOldPlace pins what an old place that cannot be read does.
-// Inside a tent CredentialDir touches neither place: it returns the directory with no error and creates nothing.
-// Outside a tent CredentialDir moves nothing from it and returns no error.
+// CredentialDir moves nothing from it and returns no error.
 func TestCredentialDir_UnreadableOldPlace(t *testing.T) {
 	tiergate.Require(t, 0)
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
@@ -116,17 +113,9 @@ func TestCredentialDir_UnreadableOldPlace(t *testing.T) {
 	writeFileAt(t, filepath.Join(oldDir, "credentials.json"), "old-credentials", time.Now())
 	permkit.Chmod(t, oldDir, 0o000)
 
-	t.Setenv(tenting.InsideEnv, "1")
 	got, err := CredentialDir()
 	if err != nil || got != newDir {
-		t.Fatalf("CredentialDir() inside a tent = (%q, %v); want (%q, nil)", got, err, newDir)
-	}
-	assertAbsent(t, newDir)
-
-	t.Setenv(tenting.InsideEnv, "")
-	got, err = CredentialDir()
-	if err != nil || got != newDir {
-		t.Errorf("CredentialDir() outside a tent = (%q, %v); want (%q, nil)", got, err, newDir)
+		t.Errorf("CredentialDir() = (%q, %v); want (%q, nil)", got, err, newDir)
 	}
 }
 
@@ -139,7 +128,6 @@ func TestCredentialDir_LinkedOldPlaceTokens(t *testing.T) {
 		t.Skip("making a link on Windows needs a privilege a test user may lack")
 	}
 	oldDir, newDir := setCredentialPlaces(t)
-	t.Setenv(tenting.InsideEnv, "")
 	elsewhere := t.TempDir()
 	now := time.Now()
 	writeFileAt(t, filepath.Join(elsewhere, "credentials.json"), "linked-credentials", now)

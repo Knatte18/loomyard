@@ -8,7 +8,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/buildinfo"
 	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/machinename"
@@ -21,11 +20,7 @@ import (
 
 // runFarm runs the farm mode that args names, whose first element is the mode word, and ends the process.
 // None of the cobra root's wiring runs for the modes.
-// Their git runs without tenter's freeze verb, whatever tenter start the machine has registered.
 func runFarm(args []string) {
-	// A farm runs git only on its own copies, which no tenter start can write,
-	// and the freeze verb cannot run inside a runner's namespaces.
-	gitexec.SkipFreeze()
 	// The watch view is drawn by lym's status pane, which the farm server does not know.
 	if len(args) == 1 && args[0] == peerengine.FarmWatchMode {
 		os.Exit(farmWatchCommand())

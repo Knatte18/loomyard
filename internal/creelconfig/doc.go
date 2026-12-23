@@ -2,16 +2,11 @@
 
 // Package creelconfig owns the hub-wide creel.yaml.
 // It names which other hubs' orch this hub obeys and which hubs it owns as sandboxes.
-// It also bounds how many bytes the hub's tented senders may post to Slack a day.
 //
 // creel.trusted_hubs lists the trusted hubs by repository name, owner/repo.
 // Each name is read from the hub's origin remote.
 // The key is classified guard, since it grants authority over this hub's agents.
 // A worktree's local override therefore cannot set it.
-//
-// creel.tented_slack_daily_bytes bounds the body bytes the hub's tented senders post to Slack in one UTC day.
-// It counts their posts through the relay and to another machine.
-// It is classified confinement, so only the hub's default layer sets it.
 //
 // creel.sandbox_hubs lists, by shortname, the hubs of the machine this hub owns as sandboxes.
 // This hub's run sessions may write their hub-wide config, bar creel.yaml, and create tasks on their boards.

@@ -274,21 +274,20 @@ func TestStepAfterRecordCommit(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name                               string
-		stopped, failed, committed, tented bool
-		want                               loomcore.RecordCommitStep
+		name                       string
+		stopped, failed, committed bool
+		want                       loomcore.RecordCommitStep
 	}{
-		{"AStoppedCommitLeavesTheRecordsLocal", true, true, false, false, loomcore.RecordCommitStopped},
-		{"AFailedCommitIsReturned", false, true, false, false, loomcore.RecordCommitFailed},
-		{"ACommitThatChangedNothingPushesNothing", false, false, false, false, loomcore.RecordCommitUnchanged},
-		{"ACommitInATentStaysLocal", false, false, true, true, loomcore.RecordCommitStaysLocal},
-		{"ACommitOutsideATentIsPushed", false, false, true, false, loomcore.RecordCommitPush},
+		{"AStoppedCommitLeavesTheRecordsLocal", true, true, false, loomcore.RecordCommitStopped},
+		{"AFailedCommitIsReturned", false, true, false, loomcore.RecordCommitFailed},
+		{"ACommitThatChangedNothingPushesNothing", false, false, false, loomcore.RecordCommitUnchanged},
+		{"ACommitIsPushed", false, false, true, loomcore.RecordCommitPush},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := loomcore.StepAfterRecordCommit(tt.stopped, tt.failed, tt.committed, tt.tented); got != tt.want {
-				t.Errorf("StepAfterRecordCommit(%t, %t, %t, %t) = %d; want %d", tt.stopped, tt.failed, tt.committed, tt.tented, got, tt.want)
+			if got := loomcore.StepAfterRecordCommit(tt.stopped, tt.failed, tt.committed); got != tt.want {
+				t.Errorf("StepAfterRecordCommit(%t, %t, %t) = %d; want %d", tt.stopped, tt.failed, tt.committed, got, tt.want)
 			}
 		})
 	}

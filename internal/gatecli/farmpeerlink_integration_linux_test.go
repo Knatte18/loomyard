@@ -172,8 +172,7 @@ func TestPeerLinkFlows(t *testing.T) {
 			t.Fatal(err)
 		}
 		// The stand-in starts the forced command inside the runner's user namespace, as sshd never does.
-		// A listener the relay started there could not read the gate call's namespaces and would take it for a tented one,
-		// so a hub's session waits for the listener the pairing starts.
+		// A hub's session therefore waits for the listener the pairing starts, which runs outside that namespace.
 		relayGate := filepath.Join(t.TempDir(), "relay-go")
 		const holdHubSession = `case "$SSH_ORIGINAL_COMMAND" in hub\ *) until [ -e "$1" ]; do sleep 1; done;; esac; shift; exec "$@"`
 		forced := sshkit.ForcedCommand(t, installedSSH, slices.Concat(

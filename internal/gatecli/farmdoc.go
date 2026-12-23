@@ -96,7 +96,6 @@
 // It starts none while a gate call started a pairing of the hub less than `farmcore.JoinRetry` ago.
 // The farm directory's join stamp records the last such start.
 // The detached pairing's output goes to the farm directory's join log; that call's tier runs stay on this machine.
-// A gate call inside a tent starts none, and logs a warning when one was due.
 // Bound: pair writes the machine layer's address and SSH destination, the token, the kept binary,
 // and the farm machine's record.
 // It starts only the listener on this machine.
@@ -118,7 +117,7 @@
 // A start that finds the lock held answers that another start runs and starts nothing.
 // `lym gate farm start --repin` also marks the listener to send the farm a repin.
 // The repin replaces the release key the farm pins with the one this machine trusts, and nothing else replaces that pin.
-// It refuses inside a tent and on a machine that trusts no release key.
+// It refuses on a machine that trusts no release key.
 // The farm takes the repin only on a connection whose hub's token passed the handshake.
 // ssh runs in batch mode with a connect bound, and accepts a host key it has not seen before.
 // A farm machine that does not answer over SSH is a refusal naming `lym peer start`.
@@ -137,7 +136,6 @@
 // With live peers it closes a farm that names another peer.
 // It holds a farm that names none, as one of an earlier build does, to update it, and gate calls give it no run.
 // It refuses before it binds anything in each of these cases:
-// it starts inside a tent;
 // it runs outside every hub;
 // `gate.farm.enabled` is false;
 // `gate.farm.listen` is empty, or the token file is missing or holds no farm token;
@@ -392,18 +390,16 @@
 // the program of the hub's language, or of another language whose toolchain the farm's run result names the run got.
 // A language `gate.farm.toolchains` names counts only when the listener gave the run its toolchain.
 // A test skips so when its skip reason, such as a lookup error it prints, says the program is not on PATH.
-// A host capability is missing when the reason names Landlock, the user bus or tenter's approval store.
+// A host capability is missing when the reason names Landlock or the user bus.
 // It is missing too when the reason says the host has no systemd user manager to cap a scope's memory.
 // So it is when the reason says the host has no uv-managed CPython, or that a host name does not resolve there.
-// So it is when the reason says the host refuses an unprivileged network or PID namespace.
+// So it is when the reason says the host refuses an unprivileged PID namespace.
 // So it is when the reason says the user manager does not hand the cpu controller to a scope.
 // So it is when the reason says the host lists no memory.events or no cgroup v2 path for a process.
 // So it is when the reason says the kernel does not list a process's children in /proc,
 // or that the host keeps no dpkg status.
-// So it is when the reason says the setting dev.tty.legacy_tiocsti is on,
-// or that the host's git is below a version a test needs or cannot create a reftable repository.
+// So it is when the reason says the host's git is below a version a test needs or cannot create a reftable repository.
 // So it is when the reason says npm's local cache lacks what a test installs, or that cargo-nextest is not installed.
-// So it is when the reason says the test was skipped inside a farm run,
-// or that tenter does not enforce one of its layers here.
+// So it is when the reason says the test was skipped inside a farm run.
 // That rerun is the tier's one rerun in the call.
 package gatecli

@@ -36,7 +36,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/runprofile"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -193,8 +192,6 @@ func TestConfigOverRealHub(t *testing.T) {
 	for _, row := range guardRows {
 		t.Run("hub-wide write guard: "+row.name, func(t *testing.T) {
 			t.Setenv(agentname.StrandNameEnv, row.strand)
-			// The tests may themselves run inside a tent, whose mark refuses the operator's row.
-			t.Setenv(tenting.InsideEnv, "")
 			checkedFile := configengine.ConfigFile(boardDir, row.module)
 			if row.layer == string(configengine.LayerWorktree) {
 				// A worktree write syncs fabric; the push it would spawn cannot run in-process.

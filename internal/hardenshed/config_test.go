@@ -64,7 +64,7 @@ concurrency: 5
 live_attempts: 3
 verify_attempts: 4
 substrate: harness
-harness: tenter run --grants g.toml -- prog
+harness: sandbox-run --grants g.toml -- prog
 tree_scope:
   tools/: ./tools/...
 `,
@@ -73,7 +73,7 @@ tree_scope:
 				Reviewer: []string{"sonnet[high]"}, Fixer: []string{"opus[low]", "sonnet"}, Judge: "opus[medium]", Seed: "sonnet",
 				ReviewerFan: "standard", FixerFan: "fix-code", AutoAccept: true, Concurrency: 5, LiveAttempts: 3, VerifyAttempts: 4,
 				TreeScope: map[string]string{"tools": "./tools/..."},
-				Substrate: "harness", Harness: "tenter run --grants g.toml -- prog",
+				Substrate: "harness", Harness: "sandbox-run --grants g.toml -- prog",
 			},
 		},
 		{name: "SubstrateNotAKind", contents: "substrate: sandbox\n", wantErr: []string{`"hardener.substrate"`, `"sandbox"`, `lym config hardener --set substrate`, `lym loom resume`}},

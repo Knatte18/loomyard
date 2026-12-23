@@ -36,7 +36,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
-	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // hubCreateDeps fills createDeps over the hub the prime belongs to.
@@ -196,8 +195,6 @@ func hubLandDeps(prime *lymcwd.Location) landDeps {
 	// beamParentTips opens the beam's pair and returns it with its HEAD and the parent branch's tips.
 	// Origin decides: the upstream tip is read after a fetch under the remote-refs lock if upstream is set and pushes run.
 	// The tips are the local tip and that upstream tip, each left out when absent.
-	// A tent gets no fetch, which would write the code store:
-	// a tented `ready` or `merge-parent` judges on tracking refs as old as the last fetch outside the tent.
 	beamParentTips := func(slug string) (*fabricengine.Fabric, string, []string, error) {
 		beam, parentBranch, err := beamAndParent(slug)
 		if err != nil {
@@ -211,7 +208,7 @@ func hubLandDeps(prime *lymcwd.Location) landDeps {
 		if err != nil {
 			return nil, "", nil, err
 		}
-		if tips.Upstream != "" && !fabricengine.EnvSyncOptions().SkipPush && !tenting.Inside() {
+		if tips.Upstream != "" && !fabricengine.EnvSyncOptions().SkipPush {
 			if tips, err = pair.ReadParentTips(parentBranch, true); err != nil {
 				return nil, "", nil, err
 			}
@@ -231,7 +228,6 @@ func hubLandDeps(prime *lymcwd.Location) landDeps {
 	return landDeps{
 		Machine:  machinename.Name,
 		Identity: machinename.ReadIdentity,
-		Tented:   tenting.Inside,
 		ReadOwners: func() (boardengine.Owners, error) {
 			return boardengine.ReadOwners(fabriclayout.BoardDir(prime.HubPath))
 		},

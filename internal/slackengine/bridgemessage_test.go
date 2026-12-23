@@ -43,22 +43,10 @@ func TestBridgeMessage(t *testing.T) {
 			"[lym-bridge] from=osl-1046::ly:orch to=neve::zz:pay:orch id=13 reply-to=7",
 		},
 		{
-			"TentedMailEndsWithTented",
-			slackengine.BridgeEnvelope{From: from, To: to, ID: 15, Tented: true},
-			"from a tent",
-			"[lym-bridge] from=osl-1046::ly:orch to=neve::zz:pay:orch id=15 tented=1",
-		},
-		{
-			"TentedReplyPutsTentedAfterReplyTo",
-			slackengine.BridgeEnvelope{From: from, To: to, ID: 16, ReplyTo: 9, Tented: true},
-			"answer from a tent",
-			"[lym-bridge] from=osl-1046::ly:orch to=neve::zz:pay:orch id=16 reply-to=9 tented=1",
-		},
-		{
-			"ForwardeesReplyPutsDeliveredToBetweenReplyToAndTented",
-			slackengine.BridgeEnvelope{From: from, To: to, ID: 17, ReplyTo: 9, DeliveredTo: "ly:orch-2", Tented: true},
+			"ForwardeesReplyPutsDeliveredToAfterReplyTo",
+			slackengine.BridgeEnvelope{From: from, To: to, ID: 17, ReplyTo: 9, DeliveredTo: "ly:orch-2"},
 			"answer from the orch it was forwarded to",
-			"[lym-bridge] from=osl-1046::ly:orch to=neve::zz:pay:orch id=17 reply-to=9 delivered-to=ly:orch-2 tented=1",
+			"[lym-bridge] from=osl-1046::ly:orch to=neve::zz:pay:orch id=17 reply-to=9 delivered-to=ly:orch-2",
 		},
 		{
 			"SeveralLineBodyComesBackWhole",
@@ -95,13 +83,8 @@ func TestBridgeMessage(t *testing.T) {
 		{"FromWithoutMachinePart", "[lym-bridge] from=ly:orch to=neve::zz:orch id=3\nbody"},
 		{"ToWithAMachineFailingTheRule", "[lym-bridge] from=osl::ly:orch to=Neve_1::zz:orch id=3\nbody"},
 		{"FromNamingAProgram", "[lym-bridge] from=osl::ly:SLACK to=neve::zz:orch id=3\nbody"},
-		{"TentedBeforeReplyTo", "[lym-bridge] from=osl::ly:orch to=neve::zz:orch id=3 tented=1 reply-to=2\nbody"},
-		{"TentedBeforeID", "[lym-bridge] from=osl::ly:orch to=neve::zz:orch tented=1 id=3\nbody"},
-		{"TentedWithAnotherValue", "[lym-bridge] from=osl::ly:orch to=neve::zz:orch id=3 tented=0\nbody"},
-		{"FieldAfterTented", "[lym-bridge] from=osl::ly:orch to=neve::zz:orch id=3 tented=1 more=1\nbody"},
 		{"ExtraField", "[lym-bridge] from=osl::ly:orch to=neve::zz:orch id=3 reply-to=2 more=1\nbody"},
 		{"DeliveredToWithoutReplyTo", "[lym-bridge] from=osl::ly:orch to=neve::zz:orch id=3 delivered-to=ly:orch-2\nbody"},
-		{"DeliveredToAfterTented", "[lym-bridge] from=osl::ly:orch to=neve::zz:orch id=3 reply-to=2 tented=1 delivered-to=ly:orch-2\nbody"},
 		{"DeliveredToNamingNoAgent", "[lym-bridge] from=osl::ly:orch to=neve::zz:orch id=3 reply-to=2 delivered-to=orch\nbody"},
 		{"FieldAfterDeliveredTo", "[lym-bridge] from=osl::ly:orch to=neve::zz:orch id=3 reply-to=2 delivered-to=ly:orch-2 more=1\nbody"},
 	}
@@ -120,7 +103,7 @@ func TestBridgeMessage(t *testing.T) {
 		receiver := bridgeAddress("osl", "zz", "", "orch")
 		const deliveredTo = "ly:payments:orch"
 		text := slackengine.FormatBridgeMessage(slackengine.BridgeEnvelope{
-			From: sender, To: receiver, ID: math.MaxInt64, ReplyTo: math.MaxInt64, DeliveredTo: deliveredTo, Tented: true,
+			From: sender, To: receiver, ID: math.MaxInt64, ReplyTo: math.MaxInt64, DeliveredTo: deliveredTo,
 		}, "body")
 		line, _, _ := strings.Cut(text, "\n")
 		if bound := creelengine.MachineEnvelopeWidth("ly:orch", "osl::zz:orch", deliveredTo); len(line) > bound {

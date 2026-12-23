@@ -28,7 +28,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/hostwait"
@@ -36,7 +35,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/proc"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/toolfloor"
 )
 
@@ -366,11 +364,6 @@ func runSpawning(args []string, cwd, stdin string, extraEnv []string, remote boo
 // the attempt is killed and reports stalled, with a nil err and exit code -1.
 // git starts with the overrides that keep the repository's hooks and program-running config from running;
 // an attempt that cannot build them starts no git and returns the failure as its err.
-// While a tenter start that checks git trees is registered, git runs under tenter's freeze verb, as doc.go says.
-// There stallBound runs from git's own start, which a second trace file reports.
-// A refusal of the verb returns a *FreezeRefusedError as err, with exit code -1.
-// A git the verb could not start for EAGAIN returns an err that wraps syscall.EAGAIN, with exit code -1.
-// Under the verb, a git ended by a signal returns 128 plus the signal's number, as tenter's verb reports it, and not -1.
 func runAttempt(args []string, cwd, stdin string, extraEnv []string, remote bool, deadline time.Duration) (stdout, stderr string, exitCode int, stalled bool, err error) {
 	logger.Debug("gitexec: spawn", "subcommand", subcommand(args), "dir", cwd)
 	argv, err := confinedArgs(args, cwd)
@@ -381,35 +374,22 @@ func runAttempt(args []string, cwd, stdin string, extraEnv []string, remote bool
 	if err != nil {
 		return "", "", -1, false, err
 	}
-	program, programArgs, frozen, err := gitCommandLine(program, argv)
-	if err != nil {
-		return "", "", -1, false, err
-	}
 
 	var cmd *exec.Cmd
 	var ctx context.Context
 	var sawStall atomic.Bool
 	if remote {
-		tracePath, err := createTraceFile("git-packet-trace-*")
+		tracePath, err := createPacketTraceFile()
 		if err != nil {
 			return "", "", -1, false, err
 		}
 		defer os.Remove(tracePath)
 		env := append(append([]string(nil), lowSpeedEnv...), "GIT_TRACE_PACKET="+tracePath)
-		var startTracePath string
-		if frozen {
-			startTracePath, err = createTraceFile("git-start-trace-*")
-			if err != nil {
-				return "", "", -1, false, err
-			}
-			defer os.Remove(startTracePath)
-			env = append(env, "GIT_TRACE="+startTracePath)
-		}
 
 		var cancel context.CancelFunc
 		ctx, cancel = armDeadline(deadline)
 		defer cancel()
-		cmd = exec.CommandContext(ctx, program, programArgs...)
+		cmd = exec.CommandContext(ctx, program, argv...)
 		cmd.WaitDelay = remoteWaitDelay
 		cmd.Env = childEnv(append(env, extraEnv...))
 		proc.ConfigureGroupKill(cmd, func(pid int, groupErr error) {
@@ -418,24 +398,16 @@ func runAttempt(args []string, cwd, stdin string, extraEnv []string, remote bool
 		if stallBound < deadline {
 			// git writes the packet trace's first line only once the remote's first packet arrives,
 			// so an empty trace at the bound means the remote never answered.
-			armStallTimer := func() func() bool {
-				return startStallTimer(stallBound, tracePath, func() {
-					if info, statErr := os.Stat(tracePath); statErr == nil && info.Size() == 0 {
-						sawStall.Store(true)
-						cancel()
-					}
-				})
-			}
-			// The verb's holds run before git does, so there the bound is armed only once git runs.
-			if frozen {
-				defer armOnceGitStarts(startTracePath, armStallTimer)()
-			} else {
-				stopStallTimer := armStallTimer()
-				defer stopStallTimer()
-			}
+			stopStallTimer := startStallTimer(stallBound, tracePath, func() {
+				if info, statErr := os.Stat(tracePath); statErr == nil && info.Size() == 0 {
+					sawStall.Store(true)
+					cancel()
+				}
+			})
+			defer stopStallTimer()
 		}
 	} else {
-		cmd = exec.Command(program, programArgs...)
+		cmd = exec.Command(program, argv...)
 		cmd.Env = childEnv(extraEnv)
 	}
 	cmd.Dir = cwd
@@ -465,21 +437,13 @@ func runAttempt(args []string, cwd, stdin string, extraEnv []string, remote bool
 	} else if runErr != nil {
 		return "", "", -1, false, runErr
 	}
-	if frozen && freezeStartRefusedForEAGAIN(exitCode, errBuf.String()) {
-		return "", "", -1, false, fmt.Errorf("gitexec: `%s %s %s` could not start git: %s: %w",
-			tenting.HostCommand, tenting.Program, freezeVerb, strings.TrimSpace(errBuf.String()), syscall.EAGAIN)
-	}
-	// git exits with the verb's refusal status for no command lym runs.
-	if frozen && exitCode == freezeRefusedStatus {
-		return "", "", -1, false, &FreezeRefusedError{Args: args, Dir: cwd, Stderr: errBuf.String()}
-	}
 	return outBuf.String(), errBuf.String(), exitCode, false, nil
 }
 
-// createTraceFile makes an empty file for git to trace into, named after pattern, and returns its path.
+// createPacketTraceFile makes an empty file for git to trace its packets into and returns its path.
 // The caller removes the file.
-func createTraceFile(pattern string) (string, error) {
-	trace, err := lymtemp.CreateTemp(pattern)
+func createPacketTraceFile() (string, error) {
+	trace, err := lymtemp.CreateTemp("git-packet-trace-*")
 	if err != nil {
 		return "", fmt.Errorf("create the git trace file: %w", err)
 	}

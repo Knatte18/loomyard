@@ -50,7 +50,7 @@ The app-level token's scope is not part of a manifest; it is chosen when the tok
 `lym slack login` stores both tokens in `slack.json` in lym's credential directory, `lym-credentials` under lym's per-user state directory:
 `$LYM_STATE_HOME/lym/lym-credentials` when `LYM_STATE_HOME` is absolute, else `$XDG_STATE_HOME/lym/lym-credentials` when that is absolute,
 else `~/.local/state/lym/lym-credentials`, or `%LOCALAPPDATA%\lym\lym-credentials` on Windows.
-A `slack.json` an older lym left in lym's config directory moves there the next time lym resolves the directory outside a tent.
+A `slack.json` an older lym left in lym's config directory moves there the next time lym resolves the directory.
 `lym slack login` refuses a token of any other prefix, and tokens of two different apps.
 Replacing a stored token ends the relay of each live hub of the machine; run `lym slack start` in each to bring it back.
 

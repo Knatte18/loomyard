@@ -73,7 +73,6 @@ type LeaseRequest struct {
 	// ExpectedSeconds is how long the run is expected to take; 0 when the caller knows no figure.
 	ExpectedSeconds int `json:"expected_seconds"`
 	// Worktree is the root of the caller's worktree, which the farm's queue report shows.
-	// The listener refuses a tented caller whose own worktree is another.
 	Worktree string `json:"worktree"`
 	// Tier is the label of the run's test tier, which the farm's queue report shows.
 	Tier string `json:"tier"`

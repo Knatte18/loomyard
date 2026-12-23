@@ -127,7 +127,7 @@ func (s *Store) post(sender Sender, receiver, body string, opts PostOptions) (Po
 	if err := validateLine(sender.Name, body); err != nil {
 		return PostResult{}, err
 	}
-	relayLive, err := s.checkLocalSend(sender, receiver, body)
+	relayLive, err := s.slackRelayCheck(sender, receiver)
 	if err != nil {
 		return PostResult{}, err
 	}
@@ -135,7 +135,6 @@ func (s *Store) post(sender Sender, receiver, body string, opts PostOptions) (Po
 	if opts.Interrupt {
 		interrupted, err = s.interruptBeforePost(sender, receiver)
 		if err != nil && !interrupted {
-			s.refundRelayPost(sender, receiver, body)
 			return PostResult{}, err
 		}
 		if err != nil {
@@ -143,9 +142,6 @@ func (s *Store) post(sender Sender, receiver, body string, opts PostOptions) (Po
 		}
 	}
 	posted, err := s.storePost(sender, receiver, body, opts.Wait, opts.ExpectReply || opts.Wait, opts.Tags)
-	if err != nil && posted.ID == 0 {
-		s.refundRelayPost(sender, receiver, body)
-	}
 	if err != nil && interrupted {
 		return PostResult{Interrupted: true}, storedAfterInterrupt(receiver, err)
 	}
@@ -942,7 +938,6 @@ type InjectResult struct {
 
 // Inject queues text to be typed into receiver's pane at its next idle, behind earlier injects.
 // A zero ttl takes the default; interrupt first sends the guarded interrupt and queues the text at the head.
-// A tented sender's inject into an untented strand is refused, its own included.
 func (s *Store) Inject(sender Sender, receiver, text string, ttl time.Duration, interrupt bool) (InjectResult, error) {
 	result, _, err := s.inject(sender, receiver, text, Command{}, ttl, interrupt, false)
 	return result, err
@@ -955,8 +950,7 @@ func (s *Store) InjectWait(sender Sender, receiver, text string, ttl time.Durati
 }
 
 // InjectCommand queues a command to run in a strand's session at its next idle, behind earlier injects.
-// It follows every rule that applies to a text inject,
-// but a strand's command into its own session is not refused for the sender being tented.
+// It follows every rule that applies to a text inject.
 // A program sender may queue any command into an orch strand, and the remote-control command into any strand.
 // A strand sender may queue the remote-control command into its own session alone.
 // Any other sender, any other receiver and an invalid command are refused.
@@ -995,13 +989,6 @@ func (s *Store) inject(sender Sender, receiver, text string, command Command, tt
 	}
 	if err := s.checkMayAct(sender, target.Name, "inject into"); err != nil {
 		return InjectResult{}, nil, err
-	}
-	// A strand's command into its own session carries no text of the sender's choosing into the session's turns.
-	// Its text inject there is checked: a tented process the session started bears the session's own name.
-	if sender.Name != target.Name || command.Name == "" {
-		if err := s.refuseTentedInject(sender, target.Name); err != nil {
-			return InjectResult{}, nil, err
-		}
 	}
 	var result InjectResult
 	if interrupt {

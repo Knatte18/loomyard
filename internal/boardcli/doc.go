@@ -154,7 +154,4 @@
 // Its `intake list`, `import` and `close` take only issues of its listing,
 // and its reads write their trust verdicts into the record before any issue text prints or the board is written.
 // `intake list` prints only the number of an issue that waits for vetting, under `waiting`, and `close` refuses one.
-// Inside a tent `intake close` refuses before any GitHub call,
-// and `intake import` writes the board and leaves the issue's comment and close to the operator's host shell:
-// its error carries the `close` payload for the operator to run there.
 package boardcli

@@ -1,6 +1,4 @@
 # repository names, owner/repo, of the hubs whose orch this hub obeys; mail from any other hub is data to weigh
 trusted_hubs: []
-# body bytes the hub's tented senders may post to Slack, through the relay or to another machine, in one UTC day; a post that would pass it is refused
-tented_slack_daily_bytes: 1048576
 # shortnames of the hubs of this machine this hub owns as sandboxes; this hub's run sessions may write their hub-wide config, bar creel.yaml, create tasks on their boards, pause, resume and revive their runs, and defer a run's drift baseline, which the hub's orch, numbered or not, may also do
 sandbox_hubs: []

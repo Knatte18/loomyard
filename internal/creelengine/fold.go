@@ -157,8 +157,6 @@ type outboundEntry struct {
 	DeliveredTo string
 	// RemoteID is the id the receiving hub gave the message once delivered.
 	RemoteID int64
-	// Tented says the sender ran inside a tent.
-	Tented bool
 	// Reason is why the message returned.
 	Reason string
 	// Replied says a reply to the message came back.
@@ -205,8 +203,6 @@ type machineOutboundEntry struct {
 	DeliveredTo string
 	// HoldReason is the last reason the relay held the message, empty while none.
 	HoldReason string
-	// Tented says the sender ran inside a tent.
-	Tented bool
 	// Reason is why the message returned.
 	Reason string
 	// SlackTS is the Slack timestamp of the delivered post.
@@ -547,7 +543,7 @@ func (p *pool) applyOutbound(rec record, day string) {
 		entry = &outboundEntry{
 			ID: rec.ID, From: rec.From, To: rec.To, ReceivingHub: rec.ReceivingHub, Kind: cmp.Or(rec.Kind, kindMail), Body: rec.Body,
 			ReplyTo: rec.ReplyTo, Answers: rec.Answers, ExpectReply: rec.ExpectReply, Posted: rec.At, State: outboundPending, DeliveredTo: rec.DeliveredTo,
-			Tented: rec.Tented, origin: day,
+			origin: day,
 		}
 		p.outbound[rec.ID] = entry
 	}
@@ -590,7 +586,7 @@ func (p *pool) applyMachineOutbound(rec record, day string) {
 		entry = &machineOutboundEntry{
 			ID: rec.ID, From: rec.From, To: rec.To, ReceivingMachine: rec.ReceivingMachine, Kind: cmp.Or(rec.Kind, kindMail), Body: rec.Body,
 			ReplyTo: rec.ReplyTo, Answers: rec.Answers, ExpectReply: rec.ExpectReply, Posted: rec.At, State: outboundPending,
-			DeliveredTo: rec.DeliveredTo, Tented: rec.Tented, origin: day,
+			DeliveredTo: rec.DeliveredTo, origin: day,
 		}
 		p.machineOutbound[rec.ID] = entry
 	}
@@ -674,7 +670,7 @@ func (p *pool) applyCarried(rec record, day string) bool {
 			p.outbound[rec.ID] = &outboundEntry{
 				ID: rec.ID, From: rec.From, To: rec.To, ReceivingHub: rec.ReceivingHub, Kind: cmp.Or(rec.Kind, kindMail), Body: rec.Body,
 				ReplyTo: rec.ReplyTo, Answers: rec.Answers, ExpectReply: rec.ExpectReply, Posted: rec.OrigAt, State: outboundPending, DeliveredTo: rec.DeliveredTo,
-				Tented: rec.Tented, origin: day,
+				origin: day,
 			}
 		}
 		p.markAnswered(p.outbound[rec.ID])
@@ -684,7 +680,7 @@ func (p *pool) applyCarried(rec record, day string) bool {
 			entry = &machineOutboundEntry{
 				ID: rec.ID, From: rec.From, To: rec.To, ReceivingMachine: rec.ReceivingMachine, Kind: cmp.Or(rec.Kind, kindMail), Body: rec.Body,
 				ReplyTo: rec.ReplyTo, Answers: rec.Answers, ExpectReply: rec.ExpectReply, Posted: rec.OrigAt, State: outboundPending,
-				DeliveredTo: rec.DeliveredTo, HoldReason: rec.Reason, Tented: rec.Tented, origin: day,
+				DeliveredTo: rec.DeliveredTo, HoldReason: rec.Reason, origin: day,
 			}
 			p.machineOutbound[rec.ID] = entry
 		}
@@ -838,7 +834,7 @@ func (p *pool) carryRecords(cutoffDay string, now time.Time) []record {
 			carried = append(carried, record{
 				Event: eventCarried, At: now, Of: eventOutbound, ID: entry.ID, From: entry.From, To: entry.To, ReceivingHub: entry.ReceivingHub,
 				Kind: entry.Kind, Body: entry.Body, ReplyTo: entry.ReplyTo, Answers: entry.Answers, ExpectReply: entry.ExpectReply, OrigAt: entry.Posted,
-				DeliveredTo: entry.DeliveredTo, Tented: entry.Tented,
+				DeliveredTo: entry.DeliveredTo,
 			})
 		}
 	}
@@ -847,7 +843,7 @@ func (p *pool) carryRecords(cutoffDay string, now time.Time) []record {
 			carried = append(carried, record{
 				Event: eventCarried, At: now, Of: eventMachineOutbound, ID: entry.ID, From: entry.From, To: entry.To, ReceivingMachine: entry.ReceivingMachine,
 				Kind: entry.Kind, Body: entry.Body, ReplyTo: entry.ReplyTo, Answers: entry.Answers, ExpectReply: entry.ExpectReply, OrigAt: entry.Posted,
-				DeliveredTo: entry.DeliveredTo, Reason: entry.HoldReason, Tented: entry.Tented,
+				DeliveredTo: entry.DeliveredTo, Reason: entry.HoldReason,
 			})
 		}
 	}

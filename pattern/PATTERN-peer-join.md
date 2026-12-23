@@ -31,18 +31,18 @@ Held by review alone.
 
 ## The operator's yes
 
-Rule: Approving a peer: only the operator's yes to `lym peer approve`, after the pairing code both machines show matches, per hub; no strand and no tent approves. (test)
+Rule: Approving a peer: only the operator's yes to `lym peer approve`, after the pairing code both machines show matches, per hub; no strand approves. (test)
 
 - Both machines derive the one code from both offers, and the operator checks that the two codes match before the yes.
 - Every approval shows the code and takes the yes at a terminal: of a pending offer, of a token and a change of an approved peer alike.
   With no terminal it refuses.
 - An approval names the hubs it takes by origin, and a hub not named gets no grant.
   With no `--hubs` the operator picks them from a list; an approval that would leave a peer with no hub is refused.
-- The verb refuses a strand and a tent.
+- The verb refuses a strand.
 - A change of an approved peer's slot cap alone goes through `lym peer slots`, which changes no key and no hub and so shows no code.
-  It takes the yes at a terminal, or `--yes` in its place, and refuses a strand and a tent, `--yes` or not.
+  It takes the yes at a terminal, or `--yes` in its place, and refuses a strand, `--yes` or not.
 
-Held by `TestPeerVerbs`' approve and slots rows, `TestBothMachinesDeriveTheSamePairingCode` in `lymnet/peerengine` and the strand and tent refusals the rows cover.
+Held by `TestPeerVerbs`' approve and slots rows, `TestBothMachinesDeriveTheSamePairingCode` in `lymnet/peerengine` and the strand refusals the rows cover.
 
 ## Farm keys
 

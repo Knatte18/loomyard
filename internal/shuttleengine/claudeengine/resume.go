@@ -313,7 +313,8 @@ func sessionHolder(sessionID string, registryDirs []string, alive func(pid int) 
 
 // liveHolder reports whether entry's process is alive and may still be the one that registered.
 // It also reports whether the start time proved it.
-// pid is that process's pid in the caller's PID namespace, which differs from the entry's for a confined session.
+// pid is that process's pid in the caller's PID namespace.
+// It differs from the entry's for a session in another PID namespace.
 // An entry of another PID namespace whose process the caller does not find there holds nothing.
 // A start time that differs from the entry's procStart proves the pid reused, which holds nothing.
 // An unreadable start time, or an entry with no procStart, holds unproven, so two processes never drive one session.

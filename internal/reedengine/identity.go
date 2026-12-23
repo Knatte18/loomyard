@@ -19,7 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// StrandIdentity is reed's record of one strand, kept under the per-user lym state directory where no tent can write it.
+// StrandIdentity is reed's record of one strand, kept under the per-user lym state directory.
 // Reed writes it at the strand's add alone, never at a resume or relaunch, and deletes it with the strand.
 // The strand's own fields outlive a cleared binding, so a held or unbound strand stays placed.
 // The binding counts only on the server Socket names: pane ids restart with a reborn server and repeat across servers.
@@ -104,7 +104,7 @@ func (e *Engine) identityPaths(guid string) (string, string, bool) {
 
 // ownsIdentity reports whether record is this engine's own: its worktree is this engine's anchor,
 // and its socket this engine's server.
-// A GUID a tent writes into its reed state therefore reaches no record of another worktree or server.
+// A GUID written into a worktree's reed state therefore reaches no record of another worktree or server.
 func (e *Engine) ownsIdentity(record StrandIdentity) bool {
 	return record.Worktree == e.geom.AnchorPath && record.Socket == ServerSocketPath(e.Socket())
 }

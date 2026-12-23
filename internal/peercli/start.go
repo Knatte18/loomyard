@@ -85,17 +85,12 @@ type startOutput struct {
 }
 
 // runStart readies this machine to link and serve and returns the exit code.
-// It refuses inside a tent.
-// In WSL it also refuses a session with no distribution name, unless the machine is in own-user mode.
+// In WSL it refuses a session with no distribution name, unless the machine is in own-user mode.
 // It records the serving mode and SSH port, and writes the root-step scripts.
 // It keeps the units of the peer service and, in own-user mode, of the farm server.
 // It then starts each process, through its unit where it has one, and prints the root steps the machine still lacks.
 // A WSL distribution with neither a farm user nor a recorded mode records no mode and starts nothing.
 func runStart(ctx context.Context, out io.Writer, d deps, sshPort string) int {
-	if d.inTent() {
-		return outputErr(out, "start", "this process runs inside a tent, and this verb writes this machine's scripts and units and starts its processes; "+
-			"way forward: run it from a shell outside the tent, or have the orch run it")
-	}
 	dirs, err := d.dirs()
 	if err != nil {
 		return outputErr(out, "start", err.Error())

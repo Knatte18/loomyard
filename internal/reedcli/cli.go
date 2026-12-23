@@ -22,7 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runproc"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/spf13/cobra"
 )
@@ -128,7 +127,7 @@ func (c *reedCLI) wireLocation(location *lymcwd.Location) error {
 		return err
 	}
 	c.eng = reedengine.New(cfg, reedGeom, shuttleengines.EnvScrub())
-	c.eng.SetRevival(shuttleengine.Revival(orchengine.RevivalFilter(fabricengine.ConfigDirs(location))))
+	c.eng.SetRevival(orchengine.RevivalFilter(fabricengine.ConfigDirs(location)))
 	c.hubPath = location.HubPath
 	c.anchorPath = location.AnchorPath()
 	return nil

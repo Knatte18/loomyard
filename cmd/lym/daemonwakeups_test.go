@@ -56,7 +56,6 @@ var unboundedWaitFiles = []string{
 	"internal/websterengine/poll.go",
 	"internal/runpusher/run.go",
 	"internal/hostwait/hostwait.go",
-	"internal/gitexec/freeze.go",
 	"internal/shedverbs/status.go",
 	"internal/shedverbs/loopwait.go",
 	"internal/shedverbs/loop.go",

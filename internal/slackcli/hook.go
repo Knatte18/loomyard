@@ -5,7 +5,6 @@
 package slackcli
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -42,8 +41,6 @@ const (
 	hookActionForward   = "forwarded"
 	hookActionButtonOff = "button-off"
 	hookActionSubagent  = "subagent"
-
-	hookActionBudgetSpent = "slack-budget-spent"
 )
 
 // strandClient is the creel client of the orch strand a hook runs in.
@@ -74,7 +71,6 @@ and the orch's slack button is on, it posts the turn's final reply to the relay
 as the orch, marked as the hook's reply, so it reaches the orch's own Slack
 channel. A turn that ended with no text sends nothing, and a reply over 7000
 bytes is cut.
-A reply refused because the day's Slack budget of the hub's tented sessions is spent is warned of once a day and dropped.
 
 It runs only in an orch's pane, and its output is the hook's to discard.`,
 		Args: cobra.ExactArgs(1),
@@ -152,8 +148,6 @@ func (c *slackCLI) promptHook(prompt string) (map[string]any, error) {
 // While the presence is slack it posts reply to the relay as the orch, marked as its reply.
 // The relay posts it to that orch's own channel.
 // An empty reply, any presence but slack, and an orch whose slack button is off send nothing.
-// A post creel refuses because the day's Slack budget of the hub's tented sessions is spent is dropped, with no error.
-// The first such refusal of a UTC day is logged as a warning with creel's text, and each later one is silent.
 func (c *slackCLI) replyHook(reply string) (map[string]any, error) {
 	if reply == "" {
 		return hookAction(hookActionNone), nil
@@ -185,14 +179,6 @@ func (c *slackCLI) replyHook(reply string) (map[string]any, error) {
 		return nil, err
 	}
 	if _, err := client.PostTagged(receiver, fitReply(reply), creelengine.PostTags{TurnReply: true}); err != nil {
-		if errors.Is(err, creelengine.ErrTentedSlackBudgetRepeat) {
-			return hookAction(hookActionBudgetSpent), nil
-		}
-		if errors.Is(err, creelengine.ErrTentedSlackBudget) {
-			logger.Warn("slack: hook: the day's Slack budget of the hub's tented sessions is spent; the reply is dropped",
-				"strand", strand, "refusal", err.Error())
-			return hookAction(hookActionBudgetSpent), nil
-		}
 		logger.Warn("slack: hook: posting the turn's reply failed; the reply is lost to Slack", "strand", strand, "error", err)
 		return nil, fmt.Errorf("slack: post the turn's reply to %s: %w", receiver, err)
 	}

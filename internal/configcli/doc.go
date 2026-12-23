@@ -53,7 +53,7 @@
 // A bare `lym config beam` editor save at that layer is unguarded, since it needs a terminal a run's agents do not hold.
 //
 // A `--set` or `--unset` of `board.intake_trusted_logins` is refused from every agent session, the hub orch's included:
-// any `LYM_STRAND_NAME`, and any process inside a tent.
+// any `LYM_STRAND_NAME`.
 // The list says whose GitHub issues reach the board with no vetting, so only the operator's own shell writes it.
 // An editor save is unguarded here too, for the same reason.
 //

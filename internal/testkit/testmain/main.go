@@ -94,10 +94,6 @@ import (
 // The state package's tests run through this kit, so the kit cannot import that package's constant.
 const lymStateHomeEnv = "LYM_STATE_HOME"
 
-// tentedEnv names the mark of a session inside a tent.
-// Packages its owner imports run their tests through this kit, so the kit cannot import the owner's constant.
-const tentedEnv = "LYM_TENTED"
-
 const (
 	// maxSocketPath is the longest usable socket path: sockaddr_un's 108-byte sun_path less its terminating NUL.
 	maxSocketPath = 107
@@ -479,7 +475,6 @@ func checkSocketPath(dir string, uid int) error {
 // so no process a test starts, a `lym creel daemon` included, writes the operator's per-user state or machine file;
 // a test that sets the variable itself still wins.
 // It clears lym's own state base variable, which would win over `XDG_STATE_HOME`.
-// It clears the mark of a session inside a tent, under which no daemon or pusher a test expects would start.
 // `XDG_DESKTOP_DIR` points at dir on every platform.
 // So no dobby a test starts writes a launcher on the operator's desktop.
 func setTempEnv(dir string) {
@@ -487,7 +482,6 @@ func setTempEnv(dir string) {
 	os.Setenv("GIT_CEILING_DIRECTORIES", dir)
 	os.Setenv("XDG_STATE_HOME", dir)
 	os.Unsetenv(lymStateHomeEnv)
-	os.Unsetenv(tentedEnv)
 	os.Setenv("XDG_CONFIG_HOME", dir)
 	os.Setenv("XDG_DESKTOP_DIR", dir)
 	if runtime.GOOS == "windows" {

@@ -16,14 +16,13 @@ import (
 )
 
 // TestAutorunApproveVerb pins the verb's outcomes.
-// It is refused inside a tent, in an agent session and over uncommitted paths.
+// It is refused in an agent session and over uncommitted paths.
 // It approves the autorun files the worktree holds at the head, and records nothing for none.
 func TestAutorunApproveVerb(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
 		name     string
-		tented   bool
 		strand   string
 		dirty    []string
 		changed  []string
@@ -32,7 +31,6 @@ func TestAutorunApproveVerb(t *testing.T) {
 		wantRecord *landingshed.AutorunApproval
 		wantError  string
 	}{
-		{name: "RefusedInsideATent", tented: true, changed: []string{".envrc"}, wantCode: 1, wantError: autorunApproveRefusedInTent},
 		{name: "RefusedInAnAgentSession", strand: "loom:orch", changed: []string{".envrc"}, wantCode: 1, wantError: fmt.Sprintf(autorunApproveRefusedInAgentSession, "loom:orch")},
 		{name: "RefusedWithUncommittedPaths", dirty: []string{".envrc"}, changed: []string{".envrc"}, wantCode: 1, wantError: "loom: autorun-approve: the task worktree has uncommitted paths: .envrc, and the approval covers the committed head; way forward: commit or discard them in the task worktree, then run lym loom autorun-approve again"},
 		{name: "ApprovesThePresentAutorunFiles", changed: []string{".envrc", ".idea/gone.xml", "main.go"}, wantRecord: &landingshed.AutorunApproval{TaskHead: "head1", Paths: []string{".envrc"}}},
@@ -49,7 +47,6 @@ func TestAutorunApproveVerb(t *testing.T) {
 			recordPath, lockPath := filepath.Join(recordDir, "approval.json"), filepath.Join(recordDir, "approval.lock")
 			var out bytes.Buffer
 			code := autorunApproveVerb(&out, autorunApproveSeams{
-				tented:       tt.tented,
 				strand:       tt.strand,
 				worktreeRoot: worktree,
 				dirty:        func() ([]string, error) { return tt.dirty, nil },

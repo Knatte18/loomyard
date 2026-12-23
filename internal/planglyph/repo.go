@@ -63,7 +63,6 @@ func openRepoWithGit(worktreeRoot string) (*quarry.Repo, *quarryGit, error) {
 
 // quarryGit runs one repository's git calls for quarry through the checked git exec core.
 // That git takes lym's own hooks and config overrides.
-// It runs frozen against a tented program that can write what git reads in the repository.
 type quarryGit struct {
 	// failure is the first error of a call that is not git's own rejection of it.
 	// A git that a signal ended rejected nothing.
@@ -75,9 +74,8 @@ type quarryGit struct {
 func (g *quarryGit) run(root string, args ...string) ([]byte, error) {
 	out, err := gitexec.Run(args, root)
 	var rejected *gitexec.GitError
-	// A signal reads as a negative exit code, or as 128 plus its number under tenter's freeze verb.
-	// git's own failures exit 128 at most, bar a usage error, which no call of quarry's makes.
-	if err != nil && g.failure == nil && (!errors.As(err, &rejected) || rejected.ExitCode < 0 || rejected.ExitCode > 128) {
+	// A signal reads as a negative exit code.
+	if err != nil && g.failure == nil && (!errors.As(err, &rejected) || rejected.ExitCode < 0) {
 		g.failure = err
 	}
 	return []byte(out), err

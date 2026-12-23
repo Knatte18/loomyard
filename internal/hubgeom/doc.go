@@ -19,9 +19,6 @@
 // The file's modification time is never read, so a checkout, rebase or re-materialized worktree cannot move it.
 // A pair whose seed is absent, has no stamp or has one that does not parse is undated.
 //
-// A process inside a tent starts no hub daemon, since the daemon would end with the tent's session.
-// RefuseHubDaemonInTent refuses that start, and DobbyStart's spawn runs it.
-//
 // The tellers do I/O only for Board and run state that no Location carries, and spawn nothing.
 // The package's spawns are the hub reconcile, DobbyStart and SetAutonomy.
 // SetAutonomy writes a worktree's `beam.autonomy` through one `lym config` child, which it waits on.

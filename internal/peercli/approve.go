@@ -67,7 +67,7 @@ type approvalSubject struct {
 // Every form shows the pairing code both machines derive, the hubs by origin with their OS packages and the slot cap.
 // With no --hubs it lists the candidate hubs and asks which to admit, every one but those declined before by default.
 // With no --slots it shows this machine's slot capacity and asks the operator to keep it or type another cap.
-// It refuses inside a tent, under a strand, with no terminal, for a slot count below 1 and for an approval of no hub.
+// It refuses under a strand, with no terminal, for a slot count below 1 and for an approval of no hub.
 // The refusal with no terminal names --hubs and --slots when the command line lacks them.
 // It names the slots verb too when the approval changes no more than an approved peer's slot cap.
 // Its result names the farm server's pool, the sum of the approved peers' caps, beside that slot capacity when it reads.

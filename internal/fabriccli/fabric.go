@@ -27,7 +27,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/weftname"
 	"github.com/spf13/cobra"
 )
@@ -549,7 +548,7 @@ func runAdd(ctx context.Context, out io.Writer, args []string, opts fabricengine
 	}
 	if err != nil {
 		fields["push_error"] = err.Error()
-	} else if !tenting.Inside() {
+	} else {
 		rec.Append(fabriclayout.KindPushSpawned, codeWorktree, "detached")
 		rec.Append(fabriclayout.KindPushSpawned, recordsWorktree, "detached")
 	}
@@ -895,7 +894,7 @@ func removeFields(r fabriclayout.RemoveResult, session pairteardown.SessionResul
 
 // addOptionsFromEnv returns the AddOptions for a CLI-driven `lym fabric add`:
 // the named parent and the adopt-local choice, with the origin probes always on.
-// No option gates the new pair's detached push: the skip variables and a tent skip it, as they do every detached push.
+// No option gates the new pair's detached push: the skip variables skip it, as they do every detached push.
 func addOptionsFromEnv(parent string, adoptLocal bool) fabricengine.AddOptions {
 	return fabricengine.AddOptions{Parent: parent, AdoptLocal: adoptLocal}
 }

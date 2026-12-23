@@ -112,7 +112,6 @@ func newHarness(t *testing.T, name string, farmUser bool) *harness {
 		},
 		stateEnv:   func() []string { return nil },
 		threads:    func() int { return harnessThreads },
-		inTent:     func() bool { return false },
 		strandName: func() string { return "" },
 		hubFarm:    func(string) (hubFarm, bool, error) { return hubFarm{}, false, nil },
 		liveHubs:   func() ([]linkedHub, error) { return nil, nil },
@@ -228,33 +227,24 @@ func TestPeerVerbs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	t.Run("a granting verb under a strand or in a tent is refused and leaves the record unchanged", func(t *testing.T) {
+	t.Run("a granting verb under a strand is refused and leaves the record unchanged", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
-			name   string
-			args   []string
-			tent   bool
-			strand string
+			name string
+			args []string
 		}{
-			{"approve under a strand", []string{"approve", "septim", "--hubs", peerHub}, false, "weaver-1"},
-			{"approve in a tent", []string{"approve", "septim", "--hubs", peerHub}, true, ""},
-			{"approve with no hubs under a strand", []string{"approve", "septim"}, false, "weaver-1"},
-			{"approve with no hubs in a tent", []string{"approve", "septim"}, true, ""},
-			{"slots under a strand", []string{"slots", "septim", "4"}, false, "weaver-1"},
-			{"slots with --yes in a tent", []string{"slots", "septim", "4", "--yes"}, true, ""},
-			{"serve on under a strand", []string{"serve", "on"}, false, "weaver-1"},
-			{"serve on in a tent", []string{"serve", "on"}, true, ""},
-			{"keep-off under a strand", []string{"keep-off", "all"}, false, "weaver-1"},
-			{"keep-off in a tent", []string{"keep-off", "all"}, true, ""},
-			{"keep-off remove under a strand", []string{"keep-off", "all", "--remove"}, false, "weaver-1"},
-			{"keep-off remove in a tent", []string{"keep-off", "all", "--remove"}, true, ""},
+			{"approve under a strand", []string{"approve", "septim", "--hubs", peerHub}},
+			{"approve with no hubs under a strand", []string{"approve", "septim"}},
+			{"slots under a strand", []string{"slots", "septim", "4"}},
+			{"serve on under a strand", []string{"serve", "on"}},
+			{"keep-off under a strand", []string{"keep-off", "all"}},
+			{"keep-off remove under a strand", []string{"keep-off", "all", "--remove"}},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 				h := newHarness(t, "neve", false)
-				h.d.inTent = func() bool { return tt.tent }
-				h.d.strandName = func() string { return tt.strand }
+				h.d.strandName = func() string { return "weaver-1" }
 				code, out := h.run(t, tt.args...)
 				if code == 0 || !strings.Contains(out, "outside any lym session") {
 					t.Errorf("%v exit = %d, output %q; want a refusal naming a shell outside any lym session", tt.args, code, out)
@@ -1109,19 +1099,17 @@ func TestPeerLinkRefusesAllButAnApprovedPeersHub(t *testing.T) {
 		peer       string
 		command    string
 		connection string
-		tent       bool
 		// want is the whole output when it starts with a brace, and otherwise the text the refusal holds.
 		want string
 	}{
-		{"InsideATent", "septim", "hubs", "c", true, "sshd runs this verb"},
-		{"WithNoCommand", "septim", "", "c", false, "are not both set"},
-		{"WithNoConnection", "septim", "hubs", "", false, "are not both set"},
-		{"AnUnapprovedPeer", "stranger", "hubs", "c", false, "lym peer approve"},
-		{"AnotherCommand", "septim", "shell", "c", false, "`hubs` or `hub \\u003cshortname\\u003e`"},
-		{"AHubThatIsOff", "septim", "hub beta", "c", false, "lym config gate --set farm.enabled=true"},
-		{"AHubThatDoesNotNameThePeer", "septim", "hub gamma", "c", false, "--set 'farm.peers=[twin, septim]'"},
-		{"AHubNoLiveEntryNames", "septim", "hub delta", "c", false, "no live hub of this machine has the short name delta"},
-		{"HubsListsTheHubThatIsOnAndNamesThePeer", "septim", "hubs", "c", false, `{"ok":true,"peer":{"hubs":["alpha"]}}`},
+		{"WithNoCommand", "septim", "", "c", "are not both set"},
+		{"WithNoConnection", "septim", "hubs", "", "are not both set"},
+		{"AnUnapprovedPeer", "stranger", "hubs", "c", "lym peer approve"},
+		{"AnotherCommand", "septim", "shell", "c", "`hubs` or `hub \\u003cshortname\\u003e`"},
+		{"AHubThatIsOff", "septim", "hub beta", "c", "lym config gate --set farm.enabled=true"},
+		{"AHubThatDoesNotNameThePeer", "septim", "hub gamma", "c", "--set 'farm.peers=[twin, septim]'"},
+		{"AHubNoLiveEntryNames", "septim", "hub delta", "c", "no live hub of this machine has the short name delta"},
+		{"HubsListsTheHubThatIsOnAndNamesThePeer", "septim", "hubs", "c", `{"ok":true,"peer":{"hubs":["alpha"]}}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1132,7 +1120,6 @@ func TestPeerLinkRefusesAllButAnApprovedPeersHub(t *testing.T) {
 			if code, out := neve.run(t, "approve", "septim", "--offer", token, "--hubs", peerHub); code != 0 {
 				t.Fatalf("approve exit = %d, output %q; want 0", code, out)
 			}
-			neve.d.inTent = func() bool { return tt.tent }
 			neve.d.sshSession = func() (string, string) { return tt.command, tt.connection }
 			neve.d.liveHubs = func() ([]linkedHub, error) { return hubs, nil }
 			var out bytes.Buffer

@@ -79,7 +79,7 @@ func PIDNamespace() (string, bool) {
 }
 
 // PIDInNamespace returns the caller's pid for the process that has pid in the PID namespace named namespace.
-// The name has the form `pid:[<inode>]`, so a pid recorded inside a confinement can be looked up from outside it.
+// The name has the form `pid:[<inode>]`.
 // It reports false when the caller sees no such process:
 // the process is gone, its namespace is not below the caller's, or the caller may not read its namespace link.
 // A process whose namespace link cannot be read is skipped without an error, since other users' links always refuse it.

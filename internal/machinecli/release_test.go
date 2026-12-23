@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -21,10 +20,9 @@ var otherKey = lymrelease.EncodeKey(bytes.Repeat([]byte{7}, ed25519.PublicKeySiz
 
 // releaseRun runs `lym machine release <args>` over the release directories under root.
 // It returns the exit code and output.
-func releaseRun(t *testing.T, root string, inTent bool, args ...string) (int, string) {
+func releaseRun(t *testing.T, root string, args ...string) (int, string) {
 	t.Helper()
 	d := deps{
-		inTent:      func() bool { return inTent },
 		releaseDirs: func() (lymrelease.Dirs, error) { return releaseDirsUnder(root), nil },
 	}
 	var out bytes.Buffer
@@ -39,7 +37,7 @@ func releaseDirsUnder(root string) lymrelease.Dirs {
 // printedKey runs `release key` under root and returns the key it prints.
 func printedKey(t *testing.T, root string) string {
 	t.Helper()
-	code, out := releaseRun(t, root, false, "key")
+	code, out := releaseRun(t, root, "key")
 	var envelope struct {
 		Release string `json:"release"`
 	}
@@ -65,20 +63,6 @@ func TestRelease(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	t.Run("RefusedInATentWithNothingWritten", func(t *testing.T) {
-		t.Parallel()
-		for _, args := range [][]string{{"key"}, {"trust", "osl46", otherKey}, {"trust", "--clear"}} {
-			root := t.TempDir()
-			code, out := releaseRun(t, root, true, args...)
-			if code == 0 || !strings.Contains(out, "outside any agent session") {
-				t.Errorf("release %q in a tent exit = %d, output %q; want a refusal naming the way forward", args, code, out)
-			}
-			if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
-				t.Errorf("release %q in a tent left %v (error %v); want nothing", args, entries, err)
-			}
-		}
-	})
-
 	t.Run("KeyCreatesOneKeyAndRepeatsIt", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
@@ -94,7 +78,7 @@ func TestRelease(t *testing.T) {
 	t.Run("TrustPinsAndClears", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
-		if code, out := releaseRun(t, root, false, "trust", "osl46", otherKey); code != 0 {
+		if code, out := releaseRun(t, root, "trust", "osl46", otherKey); code != 0 {
 			t.Fatalf("release trust exit = %d, output %q", code, out)
 		}
 		wantPin(t, root, "osl46", otherKey)
@@ -107,7 +91,7 @@ func TestRelease(t *testing.T) {
 			{[]string{"trust", "--clear", "osl46"}, "--clear alone"},
 		}
 		for _, refusal := range refusals {
-			if code, out := releaseRun(t, root, false, refusal.args...); code == 0 || !strings.Contains(out, refusal.want) {
+			if code, out := releaseRun(t, root, refusal.args...); code == 0 || !strings.Contains(out, refusal.want) {
 				t.Errorf("release %q exit = %d, output %q; want a refusal holding %q", refusal.args, code, out, refusal.want)
 			}
 		}
@@ -116,7 +100,7 @@ func TestRelease(t *testing.T) {
 			t.Errorf("PrivateKey() after a refused release key found %v, error %v; want none", found, err)
 		}
 
-		if code, out := releaseRun(t, root, false, "trust", "--clear"); code != 0 {
+		if code, out := releaseRun(t, root, "trust", "--clear"); code != 0 {
 			t.Fatalf("release trust --clear exit = %d, output %q", code, out)
 		}
 		wantPin(t, root, "", "")

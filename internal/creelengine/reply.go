@@ -19,7 +19,7 @@ import "fmt"
 // A reply to mail from this hub's Slack relay program runs the check of a post to that program,
 // so it is refused with nothing stored when the relay would drop it, and its result carries the relay's state.
 func (s *Store) ReplyWith(sender Sender, id int64, text string) (PostResult, error) {
-	repliedTo, relayLive, err := s.relayReplyCheck(sender, id, text)
+	repliedTo, relayLive, err := s.relayReplyCheck(sender, id)
 	if err != nil {
 		return PostResult{}, err
 	}
@@ -61,9 +61,6 @@ func (s *Store) ReplyWith(sender Sender, id int64, text string) (PostResult, err
 		}
 		return s.writer.append(record{Event: eventUndelivered, ID: replyID})
 	})
-	if err != nil {
-		s.refundRelayPost(sender, repliedTo, text)
-	}
 	replied := PostResult{ID: replyID}
 	if err == nil && relayLive != nil {
 		replied.noteRelay(repliedTo, *relayLive)
@@ -98,14 +95,14 @@ func (s *Store) repliedMessageLocked(sender Sender, id int64) (*Message, error) 
 	return original, nil
 }
 
-// relayReplyCheck runs the checks of a post to the receiver for a reply by sender to message id, whose text is text.
+// relayReplyCheck runs the Slack relay check of a post to the receiver for a reply by sender to message id.
 // It runs before the reply takes the store's lock.
-// The checks read files, so they run with no lock held.
+// The check reads files, so it runs with no lock held.
 // It answers the receiver the reply goes to and the relay's state, nil unless that receiver is this hub's relay program.
 // The receiver is the original sender, or for a chase the sender of the message the chase chases.
-// A reply to a message that takes none from sender is refused here, before anything is counted for it.
+// A reply to a message that takes none from sender is refused here.
 // A message from another hub or machine answers nil, and the reply itself routes it.
-func (s *Store) relayReplyCheck(sender Sender, id int64, text string) (string, *bool, error) {
+func (s *Store) relayReplyCheck(sender Sender, id int64) (string, *bool, error) {
 	s.mu.Lock()
 	original, err := s.repliedMessageLocked(sender, id)
 	receiver := ""
@@ -116,6 +113,6 @@ func (s *Store) relayReplyCheck(sender Sender, id int64, text string) (string, *
 	if err != nil {
 		return "", nil, err
 	}
-	live, err := s.checkLocalSend(sender, receiver, text)
+	live, err := s.slackRelayCheck(sender, receiver)
 	return receiver, live, err
 }

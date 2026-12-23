@@ -1,6 +1,5 @@
 // roleguard_test.go pins the sandboxed-role guard of the fabric command tree:
 // which subcommands a task-session role may run.
-// It also pins which verbs refuse inside a tent.
 // It also pins which strand names the guard lets through.
 // It pins which directories a task role may run a mutating verb in.
 // It pins which bench pairs a research or driver run's darn writer may add, remove and push.
@@ -11,8 +10,6 @@ package fabriccli_test
 
 import (
 	"bytes"
-	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,7 +24,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/runprofile"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/weftname"
 	"github.com/spf13/cobra"
@@ -252,75 +248,6 @@ func TestSandboxedRoleGuard(t *testing.T) {
 		for _, args := range [][]string{{"prune", "--apply"}, {"cleanup", "--apply"}, {"shortname", "xy"}} {
 			if code, out := runUnderParent(t, args...); code != 1 || !strings.Contains(out, refusalMarker) {
 				t.Errorf("%v under %s = %d, output %s; want a guard refusal", args, webster, code, out)
-			}
-		}
-	})
-
-	t.Run("inside a tent the code store's writing verbs refuse under every name", func(t *testing.T) {
-		const orch, darn = "ly:orch", "ly:slug:darn"
-		const tentMarker = "where it would write the code store"
-		code := fakeWorktree(t, t.TempDir(), "slug")
-		sandbox := fakeWorktree(t, t.TempDir(), "slug")
-		below := filepath.Join(code, "sub")
-		if err := os.Mkdir(below, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		ref := filepath.Join(code, ".git", "refs", "main")
-		const tip = "0123456789012345678901234567890123456789\n"
-		if err := os.WriteFile(ref, []byte(tip), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		trace := filepath.Join(t.TempDir(), "trace")
-		t.Setenv(tenting.InsideEnv, "1")
-		t.Setenv(tenting.CodeStoreEnv, filepath.Join(code, ".git"))
-		t.Setenv("GIT_TRACE2", trace)
-
-		refused := []struct {
-			strand, dir string
-			args        []string
-		}{
-			{orch, code, []string{"remove", "slug"}},
-			{orch, below, []string{"remove", "slug"}},
-			{orch, code, []string{"add", "slug"}},
-			{darn, code, []string{"add", "slug-b1"}},
-			{orch, code, []string{"prune", "--apply"}},
-			{orch, code, []string{"cleanup", "--remote"}},
-			{orch, code, []string{"pull"}},
-			{orch, code, []string{"push"}},
-			{orch, code, []string{"sync"}},
-			{orch, code, []string{"merge", "branch"}},
-			{darn, code, []string{"merge-in", "main"}},
-			{darn, code, []string{"merge-stage", "path"}},
-			{darn, code, []string{"merge", "--continue"}},
-			{darn, code, []string{"merge", "--abort"}},
-		}
-		for _, tt := range refused {
-			t.Setenv(agentname.StrandNameEnv, tt.strand)
-			exit, out := runUnderParentIn(t, tt.dir, tt.args...)
-			if exit != 1 || !strings.Contains(out, tentMarker) || !strings.Contains(out, "host shell") {
-				t.Errorf("%v under %s in %s = %d, output %s; want the tent's refusal naming the host shell", tt.args, tt.strand, tt.dir, exit, out)
-			}
-		}
-		if _, err := os.Stat(trace); !errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("os.Stat(%s) = %v; want no git call traced by a refused verb", trace, err)
-		}
-		if got, err := os.ReadFile(ref); err != nil || string(got) != tip {
-			t.Errorf("ref after the refusals = %q, %v; want it unchanged", got, err)
-		}
-
-		t.Setenv(agentname.StrandNameEnv, orch)
-		passing := []struct {
-			dir  string
-			args []string
-		}{
-			{code, []string{"list"}},
-			{code, []string{"status"}},
-			{code, []string{"commit"}},
-			{sandbox, []string{"remove", "slug"}},
-		}
-		for _, tt := range passing {
-			if _, out := runUnderParentIn(t, tt.dir, tt.args...); strings.Contains(out, tentMarker) {
-				t.Errorf("%v in %s was refused by the tent's guard: %s", tt.args, tt.dir, out)
 			}
 		}
 	})

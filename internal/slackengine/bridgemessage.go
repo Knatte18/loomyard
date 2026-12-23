@@ -37,15 +37,12 @@ type BridgeEnvelope struct {
 	// DeliveredTo is the name, on the sending machine, of the orch the answered message was delivered to.
 	// Only a reply from an orch that message was forwarded to sets it, so the receiving machine accepts that reply.
 	DeliveredTo string
-	// Tented reports whether the sender ran inside a tent.
-	Tented bool
 }
 
 // FormatBridgeMessage returns the text of a bridge message: the envelope line, a newline and body as given.
 // The line reads `[lym-bridge] from=<machine>::<name> to=<machine>::<name> id=<id>`.
 // When ReplyTo is set, ` reply-to=<id>` follows the id.
 // When DeliveredTo is set as well, ` delivered-to=<name>` follows the reply-to.
-// When Tented is set, ` tented=1` ends the line.
 // The caller escapes body for Slack.
 func FormatBridgeMessage(envelope BridgeEnvelope, body string) string {
 	line := strings.Join([]string{
@@ -60,9 +57,6 @@ func FormatBridgeMessage(envelope BridgeEnvelope, body string) string {
 			line += " " + bridgeDeliveredToKey + envelope.DeliveredTo
 		}
 	}
-	if envelope.Tented {
-		line += " " + creelengine.MachineEnvelopeTented
-	}
 	return line + "\n" + body
 }
 
@@ -74,7 +68,7 @@ func formatBridgeAddress(address agentname.MachineAddress) string {
 // ParseBridgeMessage reads text, a message as Slack delivers it.
 // It answers the envelope, the body after the first line and true.
 // It answers false for a first line that is not exactly the envelope FormatBridgeMessage writes:
-// the prefix, then `from=`, `to=` and `id=` in that order, an optional `reply-to=`, and an optional `tented=1` last.
+// the prefix, then `from=`, `to=` and `id=` in that order, and an optional `reply-to=`.
 // An optional `delivered-to=` may follow a reply-to and no other field.
 // Each id is a positive integer, and each address parses as a cross-machine address under the machine name rule.
 // A delivered-to name parses as an agent name.
@@ -82,7 +76,7 @@ func formatBridgeAddress(address agentname.MachineAddress) string {
 func ParseBridgeMessage(text string) (BridgeEnvelope, string, bool) {
 	line, body, _ := strings.Cut(text, "\n")
 	fields := strings.Split(line, " ")
-	if len(fields) < 4 || len(fields) > 7 || fields[0] != bridgeEnvelopePrefix {
+	if len(fields) < 4 || len(fields) > 6 || fields[0] != bridgeEnvelopePrefix {
 		return BridgeEnvelope{}, "", false
 	}
 	from, fromOK := parseBridgeAddress(fields[1], bridgeFromKey)
@@ -108,13 +102,6 @@ func ParseBridgeMessage(text string) (BridgeEnvelope, string, bool) {
 			envelope.DeliveredTo = deliveredTo
 			optional = optional[1:]
 		}
-	}
-	if len(optional) > 0 {
-		if optional[0] != creelengine.MachineEnvelopeTented {
-			return BridgeEnvelope{}, "", false
-		}
-		envelope.Tented = true
-		optional = optional[1:]
 	}
 	if len(optional) > 0 {
 		return BridgeEnvelope{}, "", false

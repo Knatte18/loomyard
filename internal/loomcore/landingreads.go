@@ -159,16 +159,13 @@ const (
 	RecordCommitFailed
 	// RecordCommitUnchanged means the commit changed nothing, so there is nothing to push.
 	RecordCommitUnchanged
-	// RecordCommitStaysLocal means the commit was made inside a tent, which refuses every push.
-	RecordCommitStaysLocal
 	// RecordCommitPush means the commit is pushed next.
 	RecordCommitPush
 )
 
 // StepAfterRecordCommit decides what follows the commit of the run's pull request record.
 // A stop by the pre-push check is no failure and takes precedence over the commit's error.
-// A tent refuses every push, and that refusal is not one a caller retries, so a commit made in one stays local.
-func StepAfterRecordCommit(stopped, failed, committed, tented bool) RecordCommitStep {
+func StepAfterRecordCommit(stopped, failed, committed bool) RecordCommitStep {
 	switch {
 	case stopped:
 		return RecordCommitStopped
@@ -176,8 +173,6 @@ func StepAfterRecordCommit(stopped, failed, committed, tented bool) RecordCommit
 		return RecordCommitFailed
 	case !committed:
 		return RecordCommitUnchanged
-	case tented:
-		return RecordCommitStaysLocal
 	}
 	return RecordCommitPush
 }

@@ -10,8 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/go-cmp/cmp"
-
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
@@ -149,18 +147,8 @@ func TestPeerStart(t *testing.T) {
 		}
 	})
 
-	t.Run("a tent refuses it and leaves the record, and a strand does not", func(t *testing.T) {
+	t.Run("a strand does not refuse it", func(t *testing.T) {
 		t.Parallel()
-		tent := newHarness(t, "neve", true)
-		tent.d.inTent = func() bool { return true }
-		code, got := tent.start(t)
-		if code == 0 || !strings.Contains(got.Error, "outside the tent") {
-			t.Errorf("start in a tent = exit %d, error %q; want a refusal naming a shell outside the tent", code, got.Error)
-		}
-		if diff := cmp.Diff(peerengine.Record{}, tent.record(t)); diff != "" || len(tent.systemd.Calls) != 0 {
-			t.Errorf("a refused start changed the record (-want +got):\n%s\nor ran %q", diff, tent.systemd.Calls)
-		}
-
 		strand := newHarness(t, "neve", true)
 		strand.d.strandName = func() string { return "weaver-1" }
 		if code, got := strand.start(t); code != 0 {

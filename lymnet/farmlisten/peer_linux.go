@@ -1,6 +1,4 @@
-// peer_linux.go reads the process at the other end of a gate call's socket connection with SO_PEERCRED.
-// It holds that process by its SO_PEERPIDFD.
-// It also reads whether that process lives in another network namespace than the listener, as a tented session does.
+// peer_linux.go reads the process at the other end of a gate call's socket connection by its SO_PEERPIDFD.
 
 package farmlisten
 
@@ -9,17 +7,13 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"path/filepath"
-	"strconv"
 
 	"golang.org/x/sys/unix"
 )
 
 // readPeer returns the process that connected to conn, as the kernel recorded it at connect time.
-// The peer is tented when its network namespace is not the listener's.
-// A peer already reaped is tented.
 // A kernel that hands out no SO_PEERPIDFD leaves the peer with no pidfd, and its exit cannot be told.
-// An error leaves the peer's tenting unknown; the peer returned with it still holds what was read and must be closed.
+// An error leaves the peer empty.
 func readPeer(conn net.Conn) (socketPeer, error) {
 	unixConn, ok := conn.(*net.UnixConn)
 	if !ok {
@@ -30,22 +24,13 @@ func readPeer(conn net.Conn) (socketPeer, error) {
 		return socketPeer{}, fmt.Errorf("farmlisten: read the peer of the gate call: %w", err)
 	}
 	var (
-		cred     *unix.Ucred
-		credErr  error
 		pidfd    int
 		pidfdErr error
 	)
 	if err := raw.Control(func(fd uintptr) {
-		cred, credErr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
 		pidfd, pidfdErr = unix.GetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_PEERPIDFD)
 	}); err != nil {
 		return socketPeer{}, fmt.Errorf("farmlisten: read the peer of the gate call: %w", err)
-	}
-	if credErr != nil {
-		if pidfdErr == nil {
-			_ = unix.Close(pidfd)
-		}
-		return socketPeer{}, fmt.Errorf("farmlisten: read the peer credentials of the gate call: %w", credErr)
 	}
 	var found socketPeer
 	switch {
@@ -53,19 +38,10 @@ func readPeer(conn net.Conn) (socketPeer, error) {
 		found.pidfd = os.NewFile(uintptr(pidfd), "gate-call-pidfd")
 	// Linux 6.5 to 6.8 answer EINVAL for a reaped peer and later kernels ESRCH.
 	case errors.Is(pidfdErr, unix.EINVAL), errors.Is(pidfdErr, unix.ESRCH):
-		return socketPeer{reaped: true, tented: true}, nil
+		return socketPeer{reaped: true}, nil
 	case !errors.Is(pidfdErr, unix.ENOPROTOOPT):
 		return socketPeer{}, fmt.Errorf("farmlisten: read the peer pidfd of the gate call: %w", pidfdErr)
 	}
-	own, err := os.Readlink(netNamespaceLink("self"))
-	if err != nil {
-		return found, fmt.Errorf("farmlisten: read the listener's network namespace: %w", err)
-	}
-	peer, err := os.Readlink(netNamespaceLink(strconv.Itoa(int(cred.Pid))))
-	if err != nil {
-		return found, fmt.Errorf("farmlisten: read the network namespace of process %d: %w", cred.Pid, err)
-	}
-	found.tented = peer != own
 	return found, nil
 }
 
@@ -87,9 +63,4 @@ func (p socketPeer) gone() (bool, error) {
 		}
 		return fds[0].Revents&(unix.POLLIN|unix.POLLHUP) != 0, nil
 	}
-}
-
-// netNamespaceLink returns the /proc link that names the network namespace of the process process names.
-func netNamespaceLink(process string) string {
-	return filepath.Join("/proc", process, "ns", "net")
 }

@@ -435,7 +435,6 @@
 // The server is then started again.
 // A gate call that may send tier runs to the farm runs start in the background while no farm is connected.
 // It does so at most once a minute.
-// A gate call inside a tent runs none and logs a warning when one was due.
 // The listener's sessions go on at the longest wait after a capped count of sessions in a row that held no forward.
 // The listener then drains only while it holds no farm and every peer it holds has a forward given up.
 // Hubs of this machine that name one origin share the port, so one of them at a time holds its forward.

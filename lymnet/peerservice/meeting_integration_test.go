@@ -598,7 +598,7 @@ func TestTwoPeerServicesMeetAndEachRecordsTheOthersOfferAsPending(t *testing.T) 
 		posted := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
 		toBeta := farmwire.PeerMail{From: "al:orch", ID: 7, To: "be:orch", Body: "hello", Posted: posted}
 		toNoOne := farmwire.PeerMail{From: "al:orch", ID: 8, To: "be:driver", Body: "for no one", Posted: posted}
-		toAlpha := farmwire.PeerMail{From: "be:orch", ID: 3, To: "al:orch", ReplyTo: 7, Body: "hello back", Posted: posted, Tented: true}
+		toAlpha := farmwire.PeerMail{From: "be:orch", ID: 3, To: "al:orch", ReplyTo: 7, Body: "hello back", Posted: posted}
 		alphaMail := &netkit.StandInMachineMail{Orchs: []string{"al:orch"}}
 		alphaMail.Hold("beta", toBeta, toNoOne)
 		betaMail := &netkit.StandInMachineMail{Orchs: []string{"be:orch"}}

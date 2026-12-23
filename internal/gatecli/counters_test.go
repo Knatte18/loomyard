@@ -191,20 +191,17 @@ func TestCounters(t *testing.T) {
 				goEvent("run", "TestE", ""), goEvent("output", "TestE", "    e_test.go:6: tmux not found: exec: \"tmux\": executable file not found in $PATH\n"), goEvent("skip", "TestE", ""),
 				goEvent("run", "TestF", ""), goEvent("output", "TestF", "    f_test.go:7: an area needs Landlock ABI 9, and this kernel answers ABI 3 (<nil>)\n"), goEvent("skip", "TestF", ""),
 				goEvent("run", "TestG", ""), goEvent("output", "TestG", "    g_test.go:8: an area needs the user bus, which busctl --user cannot reach: exit status 1\n"), goEvent("skip", "TestG", ""),
-				goEvent("run", "TestH", ""), goEvent("output", "TestH", "    h_test.go:9: no directory outside lym's temp root to hold the home, the state directory and the approval store: mkdir /var/tmp/lym-home-1: read-only file system\n"), goEvent("skip", "TestH", ""),
 				goEvent("run", "TestI", ""), goEvent("output", "TestI", "    i_test.go:10: skipped inside a farm run: the farm run's own namespaces stand between this test and the host\n"), goEvent("skip", "TestI", ""),
-				goEvent("run", "TestJ", ""), goEvent("output", "TestJ", "    j_test.go:11: tenter does not enforce here: namespaces (user namespaces are restricted)\n"), goEvent("skip", "TestJ", ""),
 				goEvent("run", "TestK", ""), goEvent("output", "TestK", "    k_test.go:12: this host has no systemd user manager that caps a scope's memory\n"), goEvent("skip", "TestK", ""),
 				goEvent("run", "TestL", ""), goEvent("output", "TestL", "    l_test.go:13: this machine has no uv-managed CPython >=3.11; `uv python install` installs one\n"), goEvent("skip", "TestL", ""),
 				goEvent("run", "TestM", ""), goEvent("output", "TestM", "    m_test.go:14: localhost. does not resolve on this machine: lookup localhost.: connection refused\n"), goEvent("skip", "TestM", ""),
 				goEvent("run", "TestN", ""), goEvent("output", "TestN", "    n_test.go:15: no registered account on this machine holds an unexpired OAuth access token\n"), goEvent("skip", "TestN", ""),
-				goEvent("run", "TestO", ""), goEvent("output", "TestO", "    o_test.go:16: this host refuses an unprivileged network namespace, which a tented start needs: operation not permitted\n"), goEvent("skip", "TestO", ""),
+				goEvent("run", "TestO", ""), goEvent("output", "TestO", "    o_test.go:16: this host refuses an unprivileged PID namespace, which a confined session needs: operation not permitted\n"), goEvent("skip", "TestO", ""),
 				goEvent("run", "TestP", ""), goEvent("output", "TestP", "    p_test.go:17: this user manager does not hand the cpu controller to its scopes\n"), goEvent("skip", "TestP", ""),
 				goEvent("run", "TestQ", ""), goEvent("output", "TestQ", "    q_test.go:18: this host lists no memory.events for the test process's cgroup: no such file\n"), goEvent("skip", "TestQ", ""),
 				goEvent("run", "TestR", ""), goEvent("output", "TestR", "    r_test.go:19: this host lists no cgroup v2 path for a process\n"), goEvent("skip", "TestR", ""),
 				goEvent("run", "TestS", ""), goEvent("output", "TestS", "    s_test.go:20: this kernel does not list a process's children in /proc\n"), goEvent("skip", "TestS", ""),
 				goEvent("run", "TestT", ""), goEvent("output", "TestT", "    t_test.go:21: this host keeps no dpkg status at /var/lib/dpkg/status\n"), goEvent("skip", "TestT", ""),
-				goEvent("run", "TestU", ""), goEvent("output", "TestU", "    u_test.go:22: tenter refuses while the setting dev.tty.legacy_tiocsti is on\n"), goEvent("skip", "TestU", ""),
 				goEvent("run", "TestV", ""), goEvent("output", "TestV", "    v_test.go:23: git 2.43.0 is below 2.48, which a relative worktree gitdir needs\n"), goEvent("skip", "TestV", ""),
 				goEvent("run", "TestW", ""), goEvent("output", "TestW", "    w_test.go:24: this git cannot create a reftable repository\n"), goEvent("skip", "TestW", ""),
 				goEvent("run", "TestX", ""), goEvent("output", "TestX", "    x_test.go:25: vitest is not in npm's local cache\n"), goEvent("skip", "TestX", ""),
@@ -217,46 +214,40 @@ func TestCounters(t *testing.T) {
 				"    e_test.go:6: tmux not found: exec: \"tmux\": executable file not found in $PATH\n" +
 				"    f_test.go:7: an area needs Landlock ABI 9, and this kernel answers ABI 3 (<nil>)\n" +
 				"    g_test.go:8: an area needs the user bus, which busctl --user cannot reach: exit status 1\n" +
-				"    h_test.go:9: no directory outside lym's temp root to hold the home, the state directory and the approval store: mkdir /var/tmp/lym-home-1: read-only file system\n" +
 				"    i_test.go:10: skipped inside a farm run: the farm run's own namespaces stand between this test and the host\n" +
-				"    j_test.go:11: tenter does not enforce here: namespaces (user namespaces are restricted)\n" +
 				"    k_test.go:12: this host has no systemd user manager that caps a scope's memory\n" +
 				"    l_test.go:13: this machine has no uv-managed CPython >=3.11; `uv python install` installs one\n" +
 				"    m_test.go:14: localhost. does not resolve on this machine: lookup localhost.: connection refused\n" +
 				"    n_test.go:15: no registered account on this machine holds an unexpired OAuth access token\n" +
-				"    o_test.go:16: this host refuses an unprivileged network namespace, which a tented start needs: operation not permitted\n" +
+				"    o_test.go:16: this host refuses an unprivileged PID namespace, which a confined session needs: operation not permitted\n" +
 				"    p_test.go:17: this user manager does not hand the cpu controller to its scopes\n" +
 				"    q_test.go:18: this host lists no memory.events for the test process's cgroup: no such file\n" +
 				"    r_test.go:19: this host lists no cgroup v2 path for a process\n" +
 				"    s_test.go:20: this kernel does not list a process's children in /proc\n" +
 				"    t_test.go:21: this host keeps no dpkg status at /var/lib/dpkg/status\n" +
-				"    u_test.go:22: tenter refuses while the setting dev.tty.legacy_tiocsti is on\n" +
 				"    v_test.go:23: git 2.43.0 is below 2.48, which a relative worktree gitdir needs\n" +
 				"    w_test.go:24: this git cannot create a reftable repository\n" +
 				"    x_test.go:25: vitest is not in npm's local cache\n" +
 				"    y_test.go:26: npm's local cache cannot resolve the project\n" +
 				"    z_test.go:27: cargo-nextest is not installed\n",
-			wantCounts:   tierCounts{discovered: 26, skipped: 26},
-			wantTestsRun: map[string]int{"example.com/p": 26},
+			wantCounts:   tierCounts{discovered: 23, skipped: 23},
+			wantTestsRun: map[string]int{"example.com/p": 23},
 			wantToolSkips: []toolSkip{
 				{pkg: "example.com/p", test: "TestA", reason: "a_test.go:9: dotnet is not on PATH"},
 				{pkg: "example.com/p", test: "TestD", reason: "d_test.go:5: tmux not found on PATH; set LYM_LOOM_TMUX to override"},
 				{pkg: "example.com/p", test: "TestE", reason: "e_test.go:6: tmux not found: exec: \"tmux\": executable file not found in $PATH"},
 				{pkg: "example.com/p", test: "TestF", reason: "f_test.go:7: an area needs Landlock ABI 9, and this kernel answers ABI 3 (<nil>)"},
 				{pkg: "example.com/p", test: "TestG", reason: "g_test.go:8: an area needs the user bus, which busctl --user cannot reach: exit status 1"},
-				{pkg: "example.com/p", test: "TestH", reason: "h_test.go:9: no directory outside lym's temp root to hold the home, the state directory and the approval store: mkdir /var/tmp/lym-home-1: read-only file system"},
 				{pkg: "example.com/p", test: "TestI", reason: "i_test.go:10: skipped inside a farm run: the farm run's own namespaces stand between this test and the host"},
-				{pkg: "example.com/p", test: "TestJ", reason: "j_test.go:11: tenter does not enforce here: namespaces (user namespaces are restricted)"},
 				{pkg: "example.com/p", test: "TestK", reason: "k_test.go:12: this host has no systemd user manager that caps a scope's memory"},
 				{pkg: "example.com/p", test: "TestL", reason: "l_test.go:13: this machine has no uv-managed CPython >=3.11; `uv python install` installs one"},
 				{pkg: "example.com/p", test: "TestM", reason: "m_test.go:14: localhost. does not resolve on this machine: lookup localhost.: connection refused"},
-				{pkg: "example.com/p", test: "TestO", reason: "o_test.go:16: this host refuses an unprivileged network namespace, which a tented start needs: operation not permitted"},
+				{pkg: "example.com/p", test: "TestO", reason: "o_test.go:16: this host refuses an unprivileged PID namespace, which a confined session needs: operation not permitted"},
 				{pkg: "example.com/p", test: "TestP", reason: "p_test.go:17: this user manager does not hand the cpu controller to its scopes"},
 				{pkg: "example.com/p", test: "TestQ", reason: "q_test.go:18: this host lists no memory.events for the test process's cgroup: no such file"},
 				{pkg: "example.com/p", test: "TestR", reason: "r_test.go:19: this host lists no cgroup v2 path for a process"},
 				{pkg: "example.com/p", test: "TestS", reason: "s_test.go:20: this kernel does not list a process's children in /proc"},
 				{pkg: "example.com/p", test: "TestT", reason: "t_test.go:21: this host keeps no dpkg status at /var/lib/dpkg/status"},
-				{pkg: "example.com/p", test: "TestU", reason: "u_test.go:22: tenter refuses while the setting dev.tty.legacy_tiocsti is on"},
 				{pkg: "example.com/p", test: "TestV", reason: "v_test.go:23: git 2.43.0 is below 2.48, which a relative worktree gitdir needs"},
 				{pkg: "example.com/p", test: "TestW", reason: "w_test.go:24: this git cannot create a reftable repository"},
 				{pkg: "example.com/p", test: "TestX", reason: "x_test.go:25: vitest is not in npm's local cache"},

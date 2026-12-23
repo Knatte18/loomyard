@@ -25,7 +25,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/output"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/spf13/cobra"
 )
 
@@ -56,7 +55,7 @@ start starts the intake agent, which triages every open issue in its own window.
 
 	// caller resolves the session a verb runs for; only an intake strand's verbs need the record's path.
 	caller := func() (intakeCaller, error) {
-		strand := intakeCaller{strandName: strandNameFromEnv(), tented: tenting.Inside()}
+		strand := intakeCaller{strandName: strandNameFromEnv()}
 		if !strand.isIntakeStrand() {
 			return strand, nil
 		}
@@ -124,7 +123,7 @@ A new note carries the issue's configured labels and needs exactly one type labe
 issue to the entry's body and issues list. Either way the issue's comments, oldest first and without
 lym's own import pointers, are carried in the body. An issue an entry already records is a no-op that prints the
 recording entries and touches nothing on GitHub. A success prints slug, issue, labels and dropped.
-The board is written before GitHub; when the comment or close then fails, or the call runs inside a tent,
+The board is written before GitHub; when the comment or close then fails,
 the error carries the printout and the "close" payload to run.
 An issue whose body is blank adds "empty_body": true, and one that names files under ` + lymdirs.DotLymDirName + `/ adds
 "local_paths"; the entry body carries an import note for each.
@@ -162,8 +161,6 @@ It writes nothing to the board and never edits the issue's content. A pull reque
 already closed issue are refused. It also closes an issue left open by a failed import close.
 From the intake agent's strand only an issue of the strand's listing is closed,
 and none that waits for the operator's vetting.
-Inside a tent it refuses before any GitHub call:
-the operator runs the same close from a host shell.
 
 Fields:
   "issue"     integer — issue number (required)
@@ -251,15 +248,6 @@ var importPointerPattern = regexp.MustCompile(`^` + strings.Replace(regexp.Quote
 // importPointer builds the comment lym posts on an issue after importing it as the entry named slug.
 func importPointer(slug string) string {
 	return fmt.Sprintf(importPointerFormat, slug)
-}
-
-// tentedCloseRefusal words the refusal of an issue close inside a tent.
-// Its way forward is the close the operator runs from a host shell, with payload as that close's JSON payload.
-func tentedCloseRefusal(payload map[string]any) string {
-	// A map of a number, a string and a bool always marshals.
-	raw, _ := json.Marshal(payload)
-	return fmt.Sprintf("closing an issue of the hub's repository is a GitHub write, which lym refuses inside a tent; "+
-		"way forward: the operator runs lym board intake close from a host shell with this payload: %s", raw)
 }
 
 // isImportPointer reports whether the whole of body, trimmed, is an import pointer for some slug.
@@ -486,24 +474,17 @@ type importStep int
 const (
 	// importAnswersRecorded answers with the entries that already record the issue and touches no GitHub.
 	importAnswersRecorded importStep = iota
-	// importRefusesTented refuses a tented caller, with the board written and the close left to run.
-	importRefusesTented
 	// importClosesIssue comments on the issue and closes it.
 	importClosesIssue
 )
 
 // importNextStep picks the step of an import.
-// It reads how many board entries record the issue and whether the caller is tented.
-// A recorded issue wins over a tented caller.
-func importNextStep(recorded int, tented bool) importStep {
-	switch {
-	case recorded > 0:
+// It reads how many board entries record the issue.
+func importNextStep(recorded int) importStep {
+	if recorded > 0 {
 		return importAnswersRecorded
-	case tented:
-		return importRefusesTented
-	default:
-		return importClosesIssue
 	}
+	return importClosesIssue
 }
 
 // closeRefusal words why the issue numbered number cannot be closed as issue reads, or returns "" when it can.
@@ -522,7 +503,6 @@ func closeRefusal(number int, issue hubissues.Issue) string {
 // An issue an outsider wrote to is refused unless the payload carries the number of comments the operator vetted.
 // A number other than the fresh read's is refused too.
 // For an intake strand the issue must be in its listing, and the read's verdict is written into the intake record first.
-// A tented caller's import skips the comment and close, and answers the refusal with the close payload.
 func intakeImport(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, payload string, caller intakeCaller) int {
 	fields, err := decodeIntakePayload(payload, intakeImportPayload)
 	if err != nil {
@@ -563,8 +543,7 @@ func intakeImport(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, pay
 	if err != nil {
 		return outputError(out, err.Error())
 	}
-	step := importNextStep(len(result.Recorded), caller.tented)
-	if step == importAnswersRecorded {
+	if importNextStep(len(result.Recorded)) == importAnswersRecorded {
 		return output.Ok(out, map[string]any{"recorded": result.Recorded})
 	}
 
@@ -588,13 +567,8 @@ func intakeImport(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, pay
 		short["warning"] = result.RenderWarning
 	}
 	comment := importPointer(result.Entry.Slug)
-	closePayload := map[string]any{"issue": number, "reason": comment, "completed": true}
-	if step == importRefusesTented {
-		short["close"] = closePayload
-		return output.ErrFields(out, "the board is written, but "+tentedCloseRefusal(closePayload), short)
-	}
 	if err := repo.CommentAndClose(number, comment, true); err != nil {
-		short["close"] = closePayload
+		short["close"] = map[string]any{"issue": number, "reason": comment, "completed": true}
 		return output.ErrFields(out, err.Error(), short)
 	}
 	return output.Ok(out, short)
@@ -602,7 +576,6 @@ func intakeImport(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, pay
 
 // intakeClose comments on the open issue of repo named by payload with the reason and closes it.
 // For an intake strand the issue must be in its listing and wait for no vetting.
-// A tented caller's close refuses before any GitHub call.
 // A close records one event in the hub's event record of b's board, with the reason as its why.
 func intakeClose(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, payload string, caller intakeCaller) int {
 	fields, err := decodeIntakePayload(payload, intakeClosePayload)
@@ -629,10 +602,6 @@ func intakeClose(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, payl
 			return outputError(out, err.Error())
 		}
 	}
-	if caller.tented {
-		return outputError(out, tentedCloseRefusal(map[string]any{"issue": number, "reason": reason, "completed": completed}))
-	}
-
 	issue, err := issueToClose(repo, number, caller)
 	if err != nil {
 		return outputError(out, err.Error())

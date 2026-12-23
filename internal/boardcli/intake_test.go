@@ -315,7 +315,6 @@ type intakeRow struct {
 	// listing runs the verb for an intake strand over these issues; nil runs it for the operator.
 	listing          []int
 	unwritableRecord bool
-	tented           bool
 	run              intakeRun
 
 	wantCode int
@@ -474,9 +473,6 @@ func TestIntakeFlow(t *testing.T) {
 		refusedImport("RefusedRunHeldEntry", fakeIssue{number: 17, state: "open"}, `{"issue":17,"into":"held"}`, "lym batten status held"),
 		{name: "FailedCloseReportsShortResultAndClosePayload", issues: unclosed, failClose: true, run: importRun(`{"issue":16,"slug":"half-done"}`),
 			wantCode: 1, want: unclosedWant, wantMutations: "[16: Imported into the board as `half-done`.]", wantWritten: true},
-		{name: "UnclosedImportReportsShortResultAndClosePayload", issues: unclosed, tented: true, run: importRun(`{"issue":16,"slug":"half-done"}`),
-			wantCode: 1, want: unclosedWant, wantErr: []string{"the board is written, but closing an issue of the hub's repository is a GitHub write"},
-			wantWritten: true},
 
 		{name: "OutsiderStartNamesItWaiting", issues: outsider, run: startRun(t, intakeLeaveOut{}),
 			want: `{"ok":true,"issues":[],"waiting":[19],"waiting_summary":"#19","left_out":[]}`},
@@ -532,9 +528,6 @@ func TestIntakeFlow(t *testing.T) {
 			run: closeRun(`{"issue":25,"reason":"x"}`), wantCode: 1, want: `{"ok":false}`, wantErr: []string{"already closed"}},
 		{name: "CloseWithUnknownKey", issues: []fakeIssue{{number: 26, state: "open"}}, run: closeRun(`{"issue":26,"reason":"x","why":"y"}`),
 			wantCode: 1, want: `{"ok":false}`, wantErr: []string{"unknown field"}},
-		{name: "TentedCloseTouchesNoGitHub", issues: []fakeIssue{{number: 27, state: "open"}}, tented: true,
-			run: closeRun(`{"issue":27,"reason":"Noise."}`), wantCode: 1, want: `{"ok":false}`, wantGets: "[]",
-			wantErr: []string{`way forward: the operator runs lym board intake close from a host shell with this payload: {"completed":false,"issue":27,"reason":"Noise."}`}},
 
 		{name: "StrandListShowsOnlyItsListingOnceVerdictsAreRecorded", issues: strandInbox, listing: []int{1, 2}, run: listRun(true),
 			wantNumbers: []float64{1}, want: `{"ok":true,"waiting":[2]}`, notPrinted: []string{"Issue 2", "Body 2.", "Theirs."},
@@ -558,7 +551,7 @@ func TestIntakeFlow(t *testing.T) {
 			inbox := newFakeInbox(t, row.issues...)
 			inbox.failList, inbox.failClose = row.failList, row.failClose
 
-			caller := intakeCaller{tented: row.tented}
+			var caller intakeCaller
 			var b *boardengine.Board
 			var path string
 			if row.listing == nil {

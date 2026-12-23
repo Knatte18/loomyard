@@ -37,7 +37,6 @@ import (
 
 // HubDeps fills the engine's Deps for the hub location belongs to, with strand the caller's strand name.
 // Every task pair of the hub is a Pair, the prime excluded, and the pair slugs are returned beside the Deps.
-// Inside a tent it refuses, naming the host shell, since no pair's reed engine can be built there.
 func HubDeps(location *lymcwd.Location, strand string) (tenderengine.Deps, []string, error) {
 	geometry, err := hubgeom.PauseGeometry(location)
 	if err != nil {

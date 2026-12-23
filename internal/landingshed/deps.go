@@ -98,11 +98,6 @@ type Deps struct {
 
 	// PushSkipped is the told decision to push nothing, so a landing records no pending push.
 	PushSkipped bool
-	// Tented reports whether this process runs inside a tent.
-	// PR-Review and Finalize then halt before they push the task branch or write a pull request on GitHub.
-	//
-	// Nil reads as outside a tent.
-	Tented func() bool
 
 	// EscalateJudgedFirst is the told decision whether a merge fixer's escalate halts with `EscalateStopPrefix`,
 	// so the arbiter judges it before the orch, or with `LandingStopPrefix` as a hand-back.

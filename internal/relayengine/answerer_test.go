@@ -242,12 +242,12 @@ func TestRelay_AnswersAQuestionAtEveryLevel(t *testing.T) {
 	w.verb = board.run
 	w.runState = func(string) (relayengine.RunStatus, bool, error) { return status, true, nil }
 	stepped := w.newRelay()
-	w.post("please have the operator run lym tenter approve on my policy copy", true)
+	w.post("please have the operator run lym peer approve on my peer", true)
 	w.tick(stepped)
-	writeVerdict(t, shuttle, "verdict: escalate\nreason: only the operator can approve a policy\noperator_step: \"`lym tenter approve`\"\n")
+	writeVerdict(t, shuttle, "verdict: escalate\nreason: only the operator can approve a peer\noperator_step: \"`lym peer approve`\"\n")
 	w.tick(stepped)
 	w.tick(stepped)
-	if handed := forwardFileOf(t, w.forwardOf(questionPrefix), questionPrefix); !strings.Contains(handed, "the answerer escalated: only the operator can approve a policy") {
+	if handed := forwardFileOf(t, w.forwardOf(questionPrefix), questionPrefix); !strings.Contains(handed, "the answerer escalated: only the operator can approve a peer") {
 		t.Errorf("the operator step's forward lacks the answerer's reason:\n%s", handed)
 	}
 	if board.upserts != 1 || len(board.notes) != 1 {
@@ -257,8 +257,8 @@ func TestRelay_AnswersAQuestionAtEveryLevel(t *testing.T) {
 	for _, note := range board.notes {
 		filed = note
 	}
-	if labels := fmt.Sprint(filed["labels"]); labels != "[user]" || !strings.Contains(fmt.Sprint(filed["body"]), "The step: `lym tenter approve`") {
-		t.Errorf("the filed note = %v; want a note labelled [user] whose body names the step `lym tenter approve`", filed)
+	if labels := fmt.Sprint(filed["labels"]); labels != "[user]" || !strings.Contains(fmt.Sprint(filed["body"]), "The step: `lym peer approve`") {
+		t.Errorf("the filed note = %v; want a note labelled [user] whose body names the step `lym peer approve`", filed)
 	}
 	w.tick(stepped)
 	if got := filed["status"]; got != nil {

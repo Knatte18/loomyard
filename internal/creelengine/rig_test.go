@@ -141,8 +141,6 @@ type rig struct {
 	hubs *creelfake.Hubs
 	// goos, when set before start, is the platform the daemon runs on in place of the host's.
 	goos string
-	// tenting, when set before start, is the daemon's seam to the hub's tenting; nil places no sender by the records.
-	tenting creelengine.Tenting
 }
 
 // newRig returns a rig over a socket in the process run directory.
@@ -196,9 +194,6 @@ func (r *rig) options(ready func()) creelengine.Options {
 	}
 	if r.goos != "" {
 		opts.GOOS = r.goos
-	}
-	if r.tenting != nil {
-		opts.Tenting = r.tenting
 	}
 	return opts
 }

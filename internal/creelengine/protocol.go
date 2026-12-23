@@ -59,12 +59,6 @@ const CodeStrandClaimOutsidePane = "strand-claim-outside-pane"
 // CodeProgramClaimInStrandPane is the Response.Code of a program claim refused from a non-orch strand's pane.
 const CodeProgramClaimInStrandPane = "program-claim-in-strand-pane"
 
-// CodeTentedSlackBudget is the Response.Code of a tented sender's Slack post refused first on the day's spent budget.
-const CodeTentedSlackBudget = "tented-slack-budget"
-
-// CodeTentedSlackBudgetRepeat is the Response.Code of each later such refusal of the same UTC day.
-const CodeTentedSlackBudgetRepeat = "tented-slack-budget-repeat"
-
 // maxRequestBytes bounds one request line: a 64 KiB body whose every byte is escaped fits.
 const maxRequestBytes = 1 << 20
 
@@ -139,8 +133,6 @@ type Request struct {
 	// Absent, the settle returns the message.
 	Delivered bool   `json:"delivered,omitempty"`
 	SlackTS   string `json:"slack_ts,omitempty"`
-	// ToParent makes a post go to the receiver the daemon resolves as its sender's parent; Receiver and Fallback are ignored.
-	ToParent bool `json:"toParent,omitempty"`
 }
 
 // Response is what the daemon answers on a connection; every one carries the hub path.
@@ -189,8 +181,6 @@ type Response struct {
 	// False means the mail waits for the relay to start.
 	// It is absent for every other receiver.
 	Delivered *bool `json:"delivered,omitempty"`
-	// Receiver names the receiver a post to the sender's parent resolved to; absent for every other post.
-	Receiver string `json:"receiver,omitempty"`
 	// Warning names the receiver of a post or reply that is not live or running and the command that starts it.
 	// A waiting post carries it in a progress response right after its pending one.
 	Warning string `json:"warning,omitempty"`

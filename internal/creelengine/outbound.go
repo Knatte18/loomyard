@@ -157,15 +157,9 @@ func (s *Store) settleReturned(id int64, reason string) error {
 // noticeReturnedLocked posts the sender of the message id a notice naming the receiver to and the reason it came back.
 // receivingMachine is the machine of a message to another machine, and empty for a message inside one machine.
 // A message to another machine also gets what clears the reason in its way forward.
-// One refused as a tented sender's mail to a strand gets the route that carries it:
-// the orch of the sender's hub, or for that orch its relaunch outside tenter.
 func (s *Store) noticeReturnedLocked(id int64, from, to, receivingMachine, reason string, listing strandListing) error {
 	body := fmt.Sprintf("Message #%d to %s came back undelivered, reason: %s; way forward: lym creel log --id %d shows its path, then post it again or decide without the answer", id, to, reason, id)
-	switch {
-	case reason == codeTentedReceiver:
-		body = fmt.Sprintf("Message #%d to %s came back undelivered: you run inside a tent and %s does not, and its hub carries no mail from a tented sender to it; way forward: %s; lym creel log --id %d shows its path",
-			id, to, to, tentedReceiverWayForward(s.geom.Shortname, from, to), id)
-	case receivingMachine != "":
+	if receivingMachine != "" {
 		body = fmt.Sprintf("Message #%d to %s came back undelivered, reason: %s; way forward: %s, then post it again or decide without the answer; lym creel log --id %d shows its path",
 			id, to, reason, machineHoldWayForward(reason, receivingMachine), id)
 	}
@@ -359,7 +353,7 @@ func (w *outboundWorker) attempt(entry outboundEntry) (answer deliverOutcome) {
 	}
 	mail := HubMail{
 		SendingID: entry.ID, Sender: entry.From, Receiver: entry.To, ReplyTo: entry.ReplyTo,
-		ExpectReply: entry.ExpectReply, Posted: entry.Posted, Body: entry.Body, DeliveredTo: entry.DeliveredTo, Tented: entry.Tented,
+		ExpectReply: entry.ExpectReply, Posted: entry.Posted, Body: entry.Body, DeliveredTo: entry.DeliveredTo,
 	}
 	resp, err := NewClient(geometry, Claim{}, spawn, scheduler.clock).Call(Request{Verb: VerbDeliver, Mail: &mail}, outboundCallTimeout, nil)
 	var (
@@ -390,9 +384,6 @@ func (w *outboundWorker) attempt(entry outboundEntry) (answer deliverOutcome) {
 	case deliveryAccepted:
 		return deliverOutcome{delivery: deliveryAccepted, remoteID: resp.ID}
 	case deliveryRefused:
-		if resp.Reason == codeTentedReceiver {
-			return deliverOutcome{delivery: deliveryRefused, reason: codeTentedReceiver}
-		}
 		return deliverOutcome{delivery: deliveryRefused, reason: quoteAnswer(resp.Reason)}
 	}
 	return deliverOutcome{reason: codeBadAnswer}

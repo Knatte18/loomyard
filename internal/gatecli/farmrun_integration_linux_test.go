@@ -55,7 +55,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
-	"github.com/Knatte18/loomyard/internal/testkit/tenterkit"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmlisten"
@@ -145,9 +144,6 @@ type farmRig struct {
 	// serverUmask, when set, is the umask in octal the rig's farm servers start under.
 	// The test process keeps its own.
 	serverUmask string
-	// serverRuntimeDir, when set, is the XDG_RUNTIME_DIR the rig's farm servers start with.
-	// The test process keeps its own.
-	serverRuntimeDir string
 	// listenerEnv holds environment entries the listener a pairing starts runs with, beside the pairing's own.
 	listenerEnv []string
 	// stateHome is the rig's own state home, where its pairing writes the record that approves the rig's farm peer.
@@ -798,10 +794,6 @@ func (r *farmRig) startServer(t *testing.T, binary, testRoot string, port int, f
 		[]string{binary, farmwire.FarmCommand, farmwire.ServeMode, "-test-root", testRoot, "-test-backoff", farmTestWait},
 		sharedFarmFlags(t, r.ownCaches), farmkit.ProbeFlags(t), flags,
 	)
-	if r.serverRuntimeDir != "" {
-		// env execs the server in its place, so the server keeps the pid StartFarm returns.
-		argv = slices.Concat([]string{"env", "XDG_RUNTIME_DIR=" + r.serverRuntimeDir}, argv)
-	}
 	if r.serverUmask != "" {
 		// The shell sets the umask and execs the server in its place, so the server keeps the pid StartFarm returns.
 		argv = slices.Concat([]string{"/bin/sh", "-c", "umask " + r.serverUmask + ` && exec "$0" "$@"`}, argv)
@@ -1348,16 +1340,12 @@ func TestFarmLeaseFlowsOnOneLiveFarm(t *testing.T) {
 // runs that match local ones and see the worktree, then runs that get the modules the farm lacks.
 // Every tier the flows run is declared before the listener starts:
 // the listener can read a config file half rewritten as one with the farm off, and drain.
-// The farm server sees a tenter start registered, as on a machine whose agents run tented,
-// and its git still lists the worktree's untracked files.
 //
 //lym:only finalize
 func TestFarmWorktreeFlowsOnOneLiveFarm(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	rig := newFarmRig(t)
-	rig.serverRuntimeDir = t.TempDir()
-	tenterkit.RegisterStaleStart(t, rig.serverRuntimeDir, t.TempDir())
 	rig.declareTier(t, "tier4", `command: "go test -json {targets}", all_targets: ./tagged`)
 	rig.declareTier(t, "tier5", `command: "go test -json {targets}", all_targets: ./..., dir: sub`)
 	rig.declareTier(t, "tier6", `command: "\"$LYM_PREBUILT_LYM\"", prebuilt_lym: true`)

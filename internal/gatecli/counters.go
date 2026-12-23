@@ -95,26 +95,23 @@ var missingToolSkip = regexp.MustCompile(`\bnot (?:found )?(?:on|in) \$?PATH\b|\
 // missingCapabilitySkip matches the line a test prints when it skips for a host capability the kernel or session lacks.
 // Such a line names Landlock, as `an area needs Landlock ABI 9, and this kernel answers ABI 3`,
 // or the user bus, as `an area needs the user bus, which busctl --user cannot reach`.
-// It may name tenter's approval store, which the test found no writable directory to hold.
 // It may say the host has `no systemd user manager` to cap a scope's memory, or `no uv-managed CPython`.
 // It may say a host name `does not resolve on this machine`.
-// It may say the host `refuses an unprivileged network namespace` or PID namespace.
+// It may say the host `refuses an unprivileged PID namespace`.
 // It may say its user manager `does not hand the cpu controller` to a scope.
 // It may say the host `lists no memory.events` or `lists no cgroup v2 path` for a process.
 // It may say the kernel `does not list a process's children in /proc`, or the host `keeps no dpkg status`.
-// It may say `dev.tty.legacy_tiocsti is on`.
 // It may say the host's git `is below` a version, or `cannot create a reftable repository`.
 // It may say a package `is not in npm's local cache`, that the cache `cannot resolve` a project,
 // or that `cargo-nextest is not installed`.
 // It may also say the test was `skipped inside a farm run`, whose sandbox keeps it from judging its code.
-// It may say `tenter does not enforce here`, followed by the layers the host lacks.
 // A reason that holds on every machine, such as a missing account or token, matches none of these.
 // Its test would skip again on another machine.
-var missingCapabilitySkip = regexp.MustCompile(`\bLandlock\b|\buser bus\b|\bapproval store\b|\bno systemd user manager\b|` +
-	`\bno uv-managed CPython\b|\bdoes not resolve on this machine\b|\bskipped inside a farm run\b|\btenter does not enforce here\b|` +
-	`\brefuses an unprivileged (?:network|PID) namespace\b|\bdoes not hand the cpu controller\b|` +
+var missingCapabilitySkip = regexp.MustCompile(`\bLandlock\b|\buser bus\b|\bno systemd user manager\b|` +
+	`\bno uv-managed CPython\b|\bdoes not resolve on this machine\b|\bskipped inside a farm run\b|` +
+	`\brefuses an unprivileged PID namespace\b|\bdoes not hand the cpu controller\b|` +
 	`\blists no memory\.events\b|\blists no cgroup v2 path\b|` +
-	`\bdoes not list a process's children in /proc\b|\bkeeps no dpkg status\b|\bdev\.tty\.legacy_tiocsti is on\b|` +
+	`\bdoes not list a process's children in /proc\b|\bkeeps no dpkg status\b|` +
 	`\bgit \S+ is below \S+, which\b|\bcannot create a reftable repository\b|` +
 	`\bnot in npm's local cache\b|\bnpm's local cache cannot resolve\b|\bcargo-nextest is not installed\b`)
 

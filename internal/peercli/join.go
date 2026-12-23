@@ -24,13 +24,9 @@ const tokenFlowSentence = "a machine off the tailnet, a tagged node or a second 
 const startHereLack = "the peer service is not started; way forward: run `lym peer start` here"
 
 // runJoin names what this machine and peer lack for a pairing, and returns the exit code.
-// It refuses inside a tent, and runs under a strand.
+// It runs under a strand.
 // It starts the peer service only where a `lym peer start` has started it before, and approves nothing.
 func runJoin(ctx context.Context, out io.Writer, d deps, peer string) int {
-	if d.inTent() {
-		return outputErr(out, "join", "this process runs inside a tent, and this verb may start the peer service; "+
-			"way forward: run it from a shell outside the tent, or have the orch run it")
-	}
 	dirs, err := d.dirs()
 	if err != nil {
 		return outputErr(out, "join", err.Error())

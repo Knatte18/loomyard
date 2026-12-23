@@ -21,7 +21,7 @@
 // A WSL distribution with neither a farm user nor a recorded mode records no mode and starts nothing:
 // it prints the Windows script as the missing root step, whose last step runs `start` again.
 // Run again it changes nothing that holds, and it never changes a recorded mode or `serve off`.
-// It refuses inside a tent; it runs under a strand.
+// It runs under a strand.
 // It also refuses in WSL when the session sets no distribution name, except on a machine in own-user mode.
 // It grants nothing: it approves no peer, hub or slot.
 //
@@ -63,7 +63,7 @@
 // It refuses with no terminal, with no pending offer of an unapproved machine and while two pending offers name it.
 // It also refuses when the approval would leave the peer with no hub.
 // Each refusal names `--hubs`, `--offer` or `lym peer start` as the way forward.
-// Only the operator's yes at a terminal approves, and the strand and tent refusals stay.
+// Only the operator's yes at a terminal approves, and the strand refusal stays.
 //
 // `approve` prints the farm server's pool, the sum of the approved peers' caps, as `pool_slots`.
 // Beside it are `default_slots`, the slot capacity an approval with no `--slots` takes, the machine's `threads`,
@@ -116,7 +116,7 @@
 // otherwise it names `start` as the lack.
 // It names the token flow in place of a meeting where this machine does not discover.
 // It approves nothing and writes no record, policy, pending offer or meeting.
-// It refuses inside a tent and runs under a strand.
+// It runs under a strand.
 //
 // # Link
 //
@@ -125,7 +125,7 @@
 // sshd runs it with the command the login asked for.
 // `hubs` lists the live hubs whose `gate.farm.enabled` is on and whose `gate.farm.peers` names the peer.
 // `hub <shortname>` prints that hub's pairing and relays the session to the hub's farm listener, through gatecli.
-// It refuses inside a tent and outside a login.
+// It refuses outside a login.
 // It refuses a peer the record does not approve, and a hub that does not admit the peer.
 // Each refusal is the error envelope on stdout and names its way forward.
 //
@@ -134,7 +134,7 @@
 // `approve`, `slots` and `serve on` grant a peer access to this machine.
 // `keep-off` changes which work this machine hands out.
 // All four are the operator's to decide.
-// They refuse inside a tent and in a process whose environment names a lym strand.
+// They refuse in a process whose environment names a lym strand.
 // `keep-off` refuses in both forms, since `--remove` lets a row run here again, and `slots` refuses with `--yes` too.
 // `offer`, `list`, `ram-root`, `revoke` and `serve off` grant nothing and refuse neither.
 //

@@ -7,15 +7,12 @@ package gitrepo_test
 import (
 	"errors"
 	"fmt"
-	"io/fs"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -687,43 +684,6 @@ func TestMergeResolveSHA(t *testing.T) {
 			t.Fatal("ResolveSHA(no-such-ref-anywhere) error = nil; want an error")
 		}
 	})
-}
-
-// The test sets the tent mark in the process environment, so it does not run in parallel.
-func TestMergeTree_InsideATentLeavesTheStoreUnchanged(t *testing.T) {
-	tiergate.Require(t, 1)
-
-	dir, repo := newRepo(t)
-	writeFile(t, dir, "base.txt", "base\n")
-	commitAll(t, dir, "base")
-	commitOnNewBranch(t, dir, "side", "side.txt", "side\n")
-	commitOnMain(t, dir, "main.txt", "main\n")
-	ours, theirs := resolveForTest(t, repo, "main"), resolveForTest(t, repo, "side")
-
-	objectFiles := func() []string {
-		t.Helper()
-		var files []string
-		err := filepath.WalkDir(filepath.Join(dir, ".git", "objects"), func(path string, entry fs.DirEntry, err error) error {
-			if err == nil && !entry.IsDir() {
-				files = append(files, path)
-			}
-			return err
-		})
-		if err != nil {
-			t.Fatalf("list the object store: %v", err)
-		}
-		return files
-	}
-	before := objectFiles()
-	t.Setenv(tenting.InsideEnv, "1")
-
-	tree, clean, err := repo.MergeTree(ours, theirs)
-	if err != nil || !clean || len(tree) != 40 {
-		t.Errorf("MergeTree() = %q, %v, %v; want a clean merge to a tree", tree, clean, err)
-	}
-	if after := objectFiles(); !slices.Equal(after, before) {
-		t.Errorf("object files after a tented merge-tree = %v; want %v", after, before)
-	}
 }
 
 // gitPaths runs git with args in dir and returns the non-empty NUL-separated fields of its output.

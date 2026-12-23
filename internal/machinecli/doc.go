@@ -94,7 +94,6 @@
 // It refuses, creating no key, on a machine whose pin names a key that is not its own.
 // `lym machine release trust <machine> <public-key>` pins that key, replacing an earlier pin,
 // and `trust --clear` removes the pin; both forget the refused release.
-// Both verbs refuse inside a tent before any read, since the pin and key are the machine's trust root.
 // lymnet/lymrelease keeps the key and the pin.
 //
 // # Show

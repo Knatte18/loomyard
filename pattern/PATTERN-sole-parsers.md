@@ -33,8 +33,6 @@ Each on-disk format has one parser; consumers read only its model.
 - A heddle-held PATTERN entry's text and the rendered `PATTERN.local.md`: `internal/pattern`,
   through `ParseLocalEntry` and `ReadLocalOverview`, with `RenderLocal` the one render.
 - The language table file: `internal/langtable`, through `Parse`.
-- A pane line an older build wrote to start a program inside tenter, as a stored strand line holds it:
-  `internal/tenting`, through `Unwrap`.
 - The cost line a test binary prints: `internal/testcost`, through `Parse`;
   `internal/testkit/costkit`'s `Report` writes it.
 - The hub's cost baseline record: `internal/gateslot`, through `ReadBaselines`,

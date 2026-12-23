@@ -17,7 +17,7 @@ Every category but None closes a key to the local override layer.
 `configreg`'s `LocalKeys` (hub-wide modules) and `LocalDenied` (per-worktree modules) carry this closure.
 Both are derived from the module's `ConfigSpec().Categories`.
 Machine alone opens a key to the machine layer.
-Executable, Sourced file and Confinement also close a key to a hub worktree's tracked file,
+Executable and Sourced file also close a key to a hub worktree's tracked file,
 which lands with its task and reaches every worktree forked after it:
 `configengine.ValidateWorktree` refuses one there when a load reads the file and when a set or an editor save writes it.
 A standalone worktree's file is its base and takes no such check.
@@ -44,9 +44,6 @@ A standalone worktree's file is its base and takes no such check.
   Examples are the command run after lym opens a window, an `env.vars` variable naming a path on its disk,
   and `fabric.branch_prefix`.
   It opens the key to the machine layer and keeps it closed to the local layer.
-- **Confinement**: the key decides whether lym confines the programs it starts, or bounds what a confined one may send out,
-  such as `creel.tented_slack_daily_bytes`.
-  Only the hub's default layer sets it, so no worktree turns its own confinement off or on.
 
 The test asks what a key's value can do to a guard, not what kind of key it is.
 A key meeting no category is `CategoryNone` and the local layer may hold it.

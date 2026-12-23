@@ -215,7 +215,7 @@ func TestHardenRoundKey(t *testing.T) {
 	})
 
 	t.Run("BouncerRowSeedsTheShippedCharterPassOverARepositoryThatIsNotLym", func(t *testing.T) {
-		const harness = "tenter run --grants grants.toml -- prog"
+		const harness = "sandbox-run --grants grants.toml -- prog"
 		env := newTestEnv(t)
 		stencilkit.SeedInto(t, env.StencilsDir)
 		for path, content := range map[string]string{"Cargo.toml": "[package]\nname = \"prog\"\n", "src/main.rs": "fn main() {}\n"} {

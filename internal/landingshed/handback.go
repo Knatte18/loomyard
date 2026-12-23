@@ -76,9 +76,6 @@ const (
 	HaltPullRequest HaltKind = "pull-request"
 	// HaltParentNotPulled is a pull request merged on GitHub whose merge the parent pair could not take.
 	HaltParentNotPulled HaltKind = "parent-not-pulled"
-	// HaltTented is a PR-Review or Finalize call inside a tent that would push the task branch or write on GitHub.
-	// A re-run in the same tent halts again, so the operator steps the run from a host shell.
-	HaltTented HaltKind = "tented"
 )
 
 // Transient reports whether a landing halt of kind k can pass when the landing gate runs again, with nothing changed.

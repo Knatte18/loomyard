@@ -152,7 +152,7 @@ func TestCheck(t *testing.T) {
 		}, []string{CheckProfileNotAllowed}},
 		{"ArrasPartTakingTheBoundaryProfileAcrossANamedBoundaryPasses", func(p *Proposal, _ *BoardContext) {
 			p.Parts[0].Profile = "solid"
-			p.Parts[0].CostLine += "; crosses the tenting boundary"
+			p.Parts[0].CostLine += "; crosses the release boundary"
 		}, nil},
 		{"ArrasPartTakingTheBoundaryProfileWithNoBoundary", func(p *Proposal, _ *BoardContext) { p.Parts[0].Profile = "solid" }, []string{CheckProfileBoundaryUnnamed}},
 		{"ArrasPartTakingAThirdProfile", func(p *Proposal, _ *BoardContext) { p.Parts[0].Profile = "wide" }, []string{CheckProfileNotAllowed}},

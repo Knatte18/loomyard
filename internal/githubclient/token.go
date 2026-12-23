@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/proc"
-	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // tokenSource identifies which resolution step produced a token.
@@ -89,11 +88,7 @@ var ErrTokenUnresolvable = errors.New("githubclient: no GitHub token available (
 // It tries the sources a client's requests use, in their order.
 // It may run `gh auth token` for up to its five-second bound and write the token cache, as a client's first request does.
 // It returns ErrTokenUnresolvable when no source yields a token.
-// A process inside a tent resolves no token, so there it returns an error naming a host shell as the way forward.
 func CheckToken() error {
-	if tenting.Inside() {
-		return errors.New("githubclient: a process inside a tent resolves no GitHub token; way forward: run the command from a host shell")
-	}
 	_, _, err := resolveToken()
 	return err
 }

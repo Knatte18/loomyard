@@ -50,12 +50,6 @@ since a farm server of the separate `lymfarm` program lym replaced probes and re
 A farm server of lym restarts in the bare `serve` form too, so a `lymfarm` binary it puts back still starts.
 That lym is the one program is held by review; no test enforces it.
 
-`lym tenter` is tenter's own command, from the tenter module's `cli` package, and no lym module.
-`main` in `cmd/lym/main.go` runs it for a first argument `tenter`, before `newRoot` is built,
-under a parent of lym's name, so each process of the binary it starts for one of its roles reaches it again.
-tenter's start runs in those processes before its restriction,
-so none of the root's hooks, flags, log setup or exit steps run there, and `newRoot`'s checks do not walk it.
-
 ### Interactive-handoff exception
 
 Narrow and per-command, covering:
@@ -79,8 +73,8 @@ Deviations:
   It calls the cleanup functions of `battencli`, `boardengine`, `orchengine`, `logger` and `lymtemp`.
 - `adoptcli` calls the functions of `fabricengine`, `pairteardown`, `boardengine`, `tenderengine`, `tendercli`, `battencli`, `battenshed`, `buildvcs` and `landingshed`, with no engine package of its own.
 - `beamcli` calls the functions of `fabricengine`, `boardengine`, `hubgeom` and `battencli`, with no engine package of its own.
-- `machinecli` calls the functions of `machinename`, `machinesetup`, `beamcli`, `boardengine`, `fabricengine`, `hubregistry`, `hubgeom`, `pairteardown`, `lymrelease`, `netstate` and `tenting`, with no engine package of its own.
-- `peercli` uses `lymnet/peerengine` and calls the functions of `netstate`, `farmcore`, `gateslot`, `fabricengine`, `machinename`, `tenting`, `agentname`, `lymcwd`, `lymdirs`, `selfexec`, `gatecli`, `hubregistry`, `hubgeom` and `sshdest`.
+- `machinecli` calls the functions of `machinename`, `machinesetup`, `beamcli`, `boardengine`, `fabricengine`, `hubregistry`, `hubgeom`, `pairteardown`, `lymrelease` and `netstate`, with no engine package of its own.
+- `peercli` uses `lymnet/peerengine` and calls the functions of `netstate`, `farmcore`, `gateslot`, `fabricengine`, `machinename`, `agentname`, `lymcwd`, `lymdirs`, `selfexec`, `gatecli`, `hubregistry`, `hubgeom` and `sshdest`.
 - `reviewcli` uses `internal/reviewtask`, with no engine package of its own.
 - `sandboxcli` uses `internal/sandboxhub`, with no engine package of its own.
 - `versioncli` calls the functions of `buildvcs`, `buildinfo`, `netstate` and `lymrelease`, with no engine package of its own.

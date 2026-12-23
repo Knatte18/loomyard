@@ -66,8 +66,6 @@ type MachineOutbound struct {
 	DeliveredTo string    `json:"delivered_to,omitempty"`
 	ExpectReply bool      `json:"expect_reply,omitempty"`
 	Posted      time.Time `json:"posted"`
-	// Tented marks a message whose sender ran inside a tent, which the envelope carries to the receiving machine.
-	Tented bool `json:"tented,omitempty"`
 }
 
 // requireMachineCarrier refuses a sender other than this hub's two carrier programs.
@@ -146,7 +144,7 @@ func (s *Store) TakeMachineOutbound(sender Sender) ([]MachineOutbound, error) {
 		for _, entry := range remaining {
 			taken = append(taken, MachineOutbound{
 				ID: entry.ID, From: entry.From, To: entry.To, ReceivingMachine: entry.ReceivingMachine, Body: entry.Body,
-				ReplyTo: entry.ReplyTo, DeliveredTo: entry.DeliveredTo, ExpectReply: entry.ExpectReply, Posted: entry.Posted, Tented: entry.Tented,
+				ReplyTo: entry.ReplyTo, DeliveredTo: entry.DeliveredTo, ExpectReply: entry.ExpectReply, Posted: entry.Posted,
 			})
 		}
 		return nil
@@ -276,10 +274,9 @@ func machineHoldWayForward(reason, machine string) string {
 // It is fixed text, since no meeting record is read when a message comes back,
 // so it names the step for each state the link to machine can be in.
 func peerLinkWayForward(machine string) string {
-	return fmt.Sprintf("or, over the peer link, which needs no Slack: run `lym peer join %[1]s` from a shell outside any tent, "+
+	return fmt.Sprintf("or, over the peer link, which needs no Slack: run `lym peer join %[1]s`, "+
 		"whose peer_service field reads `running` or `started` when this machine's peer service runs, "+
-		"and run `lym peer start` here from such a shell when it reads `not started`; "+
-		"both refuse inside a tent, so a tented orch asks the operator to run them. "+
+		"and run `lym peer start` here when it reads `not started`. "+
 		"Then check with `lym peer list` that the link to %[1]s is linked and takes mail. "+
 		"When it is not linked, the operator runs `lym peer approve` at a terminal on each machine that does not yet approve the other, "+
 		"as `lym peer list` here and `lym peer join %[1]s` show, and has %[1]s on with its peer service started by `lym peer start` there. "+

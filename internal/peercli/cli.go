@@ -23,7 +23,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/lymnet/farmserve"
 	"github.com/Knatte18/lymnet/peerengine"
 )
@@ -79,8 +78,6 @@ type deps struct {
 	stateEnv func() []string
 	// threads returns this machine's hardware thread count.
 	threads func() int
-	// inTent reports whether this process runs inside a tent.
-	inTent func() bool
 	// strandName returns the lym strand name this process's environment holds, empty when it names none.
 	strandName func() string
 	// hubFarm returns the peer keys of the hub that holds cwd, and false when cwd lies in no hub.
@@ -151,7 +148,6 @@ func productionDeps() deps {
 		},
 		stateEnv:   standalonestate.StateHomeAssignments,
 		threads:    runtime.NumCPU,
-		inTent:     tenting.Inside,
 		strandName: func() string { return os.Getenv(agentname.StrandNameEnv) },
 		hubFarm:    hubFarmOf,
 		liveHubs:   liveHubs,
@@ -212,7 +208,7 @@ root step the machine still lacks with its command. A WSL distribution with
 neither a farm user nor a recorded mode records no mode and starts nothing: it
 prints the Windows script as the missing root step. Run again, it changes nothing
 that holds, and it never changes a recorded mode or serve off. It runs under a
-strand and refuses inside a tent.
+strand.
 
 Example:
   lym peer start --ssh-port 2222`,
@@ -285,9 +281,8 @@ approves this one too. This machine's farm server offers the sum of its
 peers' slots, which approve prints beside a readable slot capacity, naming a sum
 above the threads; the sum is never refused. For an offer of own-user mode it also
 writes the peer's relay key line into the operator's authorized_keys, and an
-offer of another mode removes it. It refuses inside a tent and in a process
-whose environment names a lym strand: run it from a shell outside any lym
-session.
+offer of another mode removes it. It refuses in a process whose environment
+names a lym strand: run it from a shell outside any lym session.
 
 Example:
   lym peer approve septim
@@ -321,9 +316,9 @@ peer this machine approved already; its hubs, key and link stay as they are. It
 shows the old and the new cap, the farm server's pool before and after, and this
 machine's hardware threads, and asks for one yes at a terminal. --yes answers
 that question, so the operator's own login with no terminal can run it. It
-refuses inside a tent and in a process whose environment names a lym strand,
---yes or not: run it from a shell outside any lym session. It refuses a count
-below 1 and a machine this machine does not approve.
+refuses in a process whose environment names a lym strand, --yes or not: run
+it from a shell outside any lym session. It refuses a count below 1 and a
+machine this machine does not approve.
 
 Example:
   lym peer slots septim 4
@@ -395,7 +390,7 @@ approval each machine still gives. It starts the peer service here only when a
 lym peer start has started it before, and names lym peer start as the lack
 otherwise. It ends with the approvals, which stay the operator's, at a terminal
 on each machine. It approves nothing and writes no record, policy, pending
-offer or meeting. It runs under a strand and refuses inside a tent.
+offer or meeting. It runs under a strand.
 
 Example:
   lym peer join septim`,
@@ -443,8 +438,8 @@ is a name of the language table; all covers every row. A server refuses leases
 of a hub of a kept-off row. --remove lets the named row run here again. It never
 moves a hub's runs off this machine when the hub's farm is off or names no peer
 but this machine, and never moves a beam whose beam.gate_host is local: lym peer
-list names each of them. It refuses inside a tent and in a process whose
-environment names a lym strand: run it from a shell outside any lym session.
+list names each of them. It refuses in a process whose environment names a lym
+strand: run it from a shell outside any lym session.
 
 Example:
   lym peer keep-off all`,
@@ -499,8 +494,8 @@ Example:
 		Long: `link is the forced command of an own-user runner's key on this machine. It reads
 the command the login asked for. hubs lists the hubs that are on and name the
 machine in gate.farm.peers. hub <shortname> prints that hub's pairing as one
-line and relays the session to the hub's farm listener. It refuses inside a
-tent, outside a login and for a machine this machine does not approve.
+line and relays the session to the hub's farm listener. It refuses outside a
+login and for a machine this machine does not approve.
 
 Example:
   lym peer link septim`,
@@ -527,9 +522,9 @@ Example:
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `on lets this machine take new work from the peers it approves. --own-user records
 that this machine serves under the operator's own user; a machine with the farm
-user's policy directory still has the policy file written. It refuses inside a tent
-and in a process whose environment names a lym strand: run it from a shell
-outside any lym session.
+user's policy directory still has the policy file written. It refuses in a
+process whose environment names a lym strand: run it from a shell outside any
+lym session.
 
 Example:
   lym peer serve on`,

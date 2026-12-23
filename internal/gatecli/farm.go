@@ -29,7 +29,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubevents"
-	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -118,11 +117,7 @@ func runFarmReplaceListener(ctx context.Context, out io.Writer) int {
 // replaceFarmListener brings the farm listener of the hub of location onto the installed lym and config.
 // It returns what it did, which farmcore.ReplaceListener decides.
 // A started listener must be bound within bound.
-// It refuses inside a tent.
 func replaceFarmListener(location *lymcwd.Location, bound time.Duration) (farmcore.Replace, error) {
-	if err := hubgeom.RefuseHubDaemonInTent("farm listener", farmStartFromHost); err != nil {
-		return farmcore.ReplaceNothing, err
-	}
 	cfg, err := gateslot.LoadConfig(configDirs(location, true))
 	if err != nil {
 		return farmcore.ReplaceNothing, fmt.Errorf("read the hub's gate config: %w", err)
@@ -314,10 +309,6 @@ or a toolchain in the hub's anchor worktree that resolves to another version tha
 // runFarmListen serves the farm of the hub that contains the seam cwd, and returns the verb's exit code.
 // A farm is told to dial candidates, or this machine's own addresses when candidates is empty.
 func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int {
-	// The listener tells a tented caller by a network namespace other than its own, so it never serves from a tent.
-	if err := hubgeom.RefuseHubDaemonInTent("farm listener", farmStartFromHost); err != nil {
-		return output.Err(out, fmt.Sprintf("gate farm listen: %v", err))
-	}
 	cwd, err := lymcwd.CwdFrom(ctx)
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("gate farm listen: cannot read the working directory: %v; way forward: re-run the same command", err))

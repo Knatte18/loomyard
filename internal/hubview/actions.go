@@ -20,7 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/runproc"
-	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // ViewWhy is the reason the view gives a verb that takes one.
@@ -53,7 +52,7 @@ const (
 const worktreeAbsentRefusal = "the task worktree of %s is not on this machine; " +
 	"act on it from the machine that holds it, which lym fabric pairs lists"
 
-// sessionEnvNames are the variables a session, a tented session or a gate run sets on its processes.
+// sessionEnvNames are the variables a session or a gate run sets on its processes.
 // A child of an action is started without them, so its verb sees the operator's own unnamed shell.
 var sessionEnvNames = []string{
 	agentname.StrandNameEnv,
@@ -61,9 +60,6 @@ var sessionEnvNames = []string{
 	agentname.LymBinEnv,
 	logger.TraceIDEnv,
 	pauserecord.RunProcessEnv,
-	tenting.InsideEnv,
-	tenting.CodeStoreEnv,
-	tenting.ConfigDirEnv,
 	gateslot.InheritEnv,
 	gateslot.PrebuiltLymEnv,
 	gaterun.EnclosingGateEnv,
@@ -419,7 +415,7 @@ func actionDir(hub Hub, spec actionSpec, slug string) (string, error) {
 	return "", fmt.Errorf(worktreeAbsentRefusal, slug)
 }
 
-// childEnv returns environ without the variables of a session, a tented session or a gate run.
+// childEnv returns environ without the variables of a session or a gate run.
 func childEnv(environ []string) []string {
 	dropped := append(slices.Clone(sessionEnvNames), gateslot.FarmRunEnvNames()...)
 	return slices.DeleteFunc(slices.Clone(environ), func(entry string) bool {

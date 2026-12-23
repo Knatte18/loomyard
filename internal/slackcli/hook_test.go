@@ -6,7 +6,6 @@ package slackcli
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -14,7 +13,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 
-	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -92,12 +90,6 @@ func TestHook(t *testing.T) {
 		{name: "StopWhosePostFailsIsRefusedNamingTheReceiver", stdin: stopInput("done"), presence: slackengine.PresenceSlack,
 			postErr: errors.New("creel refused"), wantRefusal: []string{"hub:SLACK", "creel refused"},
 			wantPresence: slackengine.PresenceSlack, wantPosts: []sentPost{{"hub:SLACK", "done", true}}},
-		{name: "StopWhoseFirstPostOfTheDayPassesTheBudgetIsDroppedWithoutError", stdin: stopInput("done"), presence: slackengine.PresenceSlack,
-			postErr:    fmt.Errorf("post refused: %w", creelengine.ErrTentedSlackBudget),
-			wantAction: "slack-budget-spent", wantPresence: slackengine.PresenceSlack, wantPosts: []sentPost{{"hub:SLACK", "done", true}}},
-		{name: "StopWhosePostRepeatsAPassedBudgetIsDroppedWithoutError", stdin: stopInput("done"), presence: slackengine.PresenceSlack,
-			postErr:    fmt.Errorf("post refused: %w", creelengine.ErrTentedSlackBudgetRepeat),
-			wantAction: "slack-budget-spent", wantPresence: slackengine.PresenceSlack, wantPosts: []sentPost{{"hub:SLACK", "done", true}}},
 		{name: "SubagentPromptDoesNothingButNameItself",
 			stdin:    hookJSON(map[string]any{"hook_event_name": "UserPromptSubmit", "prompt": "hello", "agent_id": "a1"}),
 			presence: slackengine.PresenceSlack, wantAction: "subagent", wantPresence: slackengine.PresenceSlack},

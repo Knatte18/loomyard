@@ -350,9 +350,7 @@
 // The transcript reader (TranscriptReader) locates and reads finished sessions with no run.
 // A worktree's project directory is `projects/<dir>` under every known config directory;
 // `<dir>` is the worktree path with every non-alphanumeric byte as a hyphen.
-// The known directories are each registered account's directory and each retired account's,
-// and `claude-tent/<n>` and `claude-tent/default` under the per-user lym state directory.
-// An older build ran its tented sessions on those, so a session it recorded there is still found.
+// The known directories are each registered account's directory and each retired account's.
 // They include the `config_dir` that each kept run directory's `account.json` records.
 // That finds a session launched on a named account's directory after the retired list is unset.
 // They also include the env module's `CLAUDE_CONFIG_DIR` and `~/.claude`.
@@ -465,10 +463,10 @@
 // SessionHolder names the live pid holding a session by the same rule.
 // When an entry's `pidDomain` names another PID namespace, both look for the process with that pid in that namespace.
 // They name it by the reader's own pid for it.
-// A leftover entry of a confined session that ended, and that records a `procStart`, blocks no resume.
+// A leftover entry of a session in another PID namespace that ended, and that records a `procStart`, blocks no resume.
 // It matches no process, or one in a later namespace of the same number, whose start time differs from `procStart`.
 // Bound: a reader sees only the processes of its own PID namespace and those below it.
-// From inside a confinement, a live session registered elsewhere so reads as held by no process.
+// A live session registered in a PID namespace the reader cannot see so reads as held by no process.
 //
 // The session prober (SessionProber) reads process liveness from the registries of every known config directory.
 // It treats the registries as one set.
@@ -477,7 +475,7 @@
 // every other case, including a session Claude Code exited normally, reads unproven.
 // An entry whose `pidDomain` names another PID namespace proves neither.
 // The prober does not look for its process in that namespace.
-// A confined session read from outside its confinement so keeps the state its turns give.
+// A session read from outside its PID namespace so keeps the state its turns give.
 // The prober also reads the interrupt marker, the user's `[Request interrupted by user` entry.
 // The marker is read from the transcript a turn start's `transcript_path` names.
 // It counts only as the newest main-chain entry; a missing path or unreadable transcript reads as no interrupt.

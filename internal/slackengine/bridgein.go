@@ -352,7 +352,6 @@ func (r *bridgeReader) deliver(ctx context.Context, channelID string, entry Brid
 		SendingID:   envelope.ID,
 		ReplyTo:     envelope.ReplyTo,
 		DeliveredTo: envelope.DeliveredTo,
-		Tented:      envelope.Tented,
 		Body:        body,
 		Posted:      posted,
 	})

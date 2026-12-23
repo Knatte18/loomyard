@@ -45,8 +45,6 @@
 // and every target is ahead while its entry holds a landing.
 // The landing target is also ahead while the prime's code branch carries an unsettled landing commit.
 // PruneLedger drops the entries of worktrees that no longer stand, keeping any that still owe work.
-// A process inside a tent starts no pusher, since the pusher would end with the tent's session;
-// the push waits for a start outside the tent.
 // A process with FABRIC_SKIP_GIT or FABRIC_SKIP_PUSH set starts none.
 // The spawn is detached and runs in the hub's Bolt directory.
 // It is registered under the hub's owner with the push role, so a run's teardown, cancel or hand-over never ends it.

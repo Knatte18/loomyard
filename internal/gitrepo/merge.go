@@ -19,8 +19,6 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/object"
 
 	"github.com/Knatte18/loomyard/internal/gitexec"
-	"github.com/Knatte18/loomyard/internal/lymtemp"
-	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // MergeOutcome names the state a merge leaves a repo in.
@@ -367,9 +365,6 @@ func (r *Repo) CommitTree(sha string) (string, error) {
 // It is therefore on the gitrepo Client Boundary Invariant's pinned list.
 // The process keeps git's answer for two full commit names of one repository and gives it again without running git.
 // A change to the repository's merge config or attributes made while the process runs is not seen by a kept answer.
-//
-// Inside a tent, the objects the merge computes go to a private directory that is removed before the call returns,
-// so the repository's object store is not written and the returned tree does not stay readable.
 func (r *Repo) MergeTree(ours, theirs string) (tree string, clean bool, err error) {
 	if !validSHA(ours) || !validSHA(theirs) {
 		return "", false, ErrInvalidSHA
@@ -389,16 +384,7 @@ func (r *Repo) MergeTree(ours, theirs string) (tree string, clean bool, err erro
 		}()
 	}
 
-	var env []string
-	if tenting.Inside() {
-		privateEnv, remove, err := r.privateObjectDirEnv()
-		if err != nil {
-			return "", false, err
-		}
-		defer remove()
-		env = privateEnv
-	}
-	stdout, err := r.runCheckedEnv(env, "merge-tree", "--write-tree", "--no-messages", ours, theirs)
+	stdout, err := r.runChecked("merge-tree", "--write-tree", "--no-messages", ours, theirs)
 	var gitErr *gitexec.GitError
 	switch {
 	case err == nil:
@@ -457,22 +443,6 @@ func keepMergeTreeAnswer(key mergeTreeKey, answer mergeTreeAnswer) {
 		clear(mergeTreeAnswers.answers)
 	}
 	mergeTreeAnswers.answers[key] = answer
-}
-
-// privateObjectDirEnv returns the variables that make git write objects into a new temporary directory.
-// Git still reads the repository's own objects under them.
-// The returned remove function deletes the directory.
-func (r *Repo) privateObjectDirEnv() (env []string, remove func(), err error) {
-	commonDir, err := r.CommonDir()
-	if err != nil {
-		return nil, nil, err
-	}
-	dir, err := lymtemp.MkdirTemp("merge-tree-objects-*")
-	if err != nil {
-		return nil, nil, fmt.Errorf("gitrepo: make a private object directory: %w", err)
-	}
-	env = []string{"GIT_OBJECT_DIRECTORY=" + dir, "GIT_ALTERNATE_OBJECT_DIRECTORIES=" + filepath.Join(commonDir, "objects")}
-	return env, func() { _ = os.RemoveAll(dir) }, nil
 }
 
 // WriteCommitTree writes a commit holding tree and returns the new commit's SHA.

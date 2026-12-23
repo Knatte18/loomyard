@@ -20,7 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
-	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // restartEpisodes keeps one failure episode per key, so a start that fails on every tick warns once.
@@ -46,8 +45,6 @@ type spawnRequest struct {
 type starter struct {
 	// skipped reports whether git or pushes are off for this process.
 	skipped func() bool
-	// tented reports whether this process runs inside a tent.
-	tented func() bool
 	// pairGone reports whether the pair t names no longer stands.
 	pairGone func(t Target) (bool, error)
 	// neverPushed reports whether the pair t names stands over another author's branch, so no push may carry it.
@@ -80,8 +77,6 @@ type starter struct {
 // A refused push, a hand-over mark and a holding pause are written into an owed target's entry as why it is not pushed.
 // Each is logged when that reason changes.
 // A process with FABRIC_SKIP_GIT or FABRIC_SKIP_PUSH set starts none.
-// A process inside a tent starts none and reads no condition.
-// A pusher it started would end with the tent's session, so the push waits for a start outside the tent.
 // A pair whose worktree no longer stands starts none and reads no other condition.
 // A worktree stands while it holds its `.git` entry.
 // A review pair starts none either, and its ledger entry is dropped, since nothing of it is owed to origin.
@@ -153,7 +148,6 @@ func newStarter() starter {
 			options := fabricengine.EnvSyncOptions()
 			return options.SkipGit || options.SkipPush
 		},
-		tented:   tenting.Inside,
 		pairGone: func(t Target) (bool, error) { return worktreeGone(t.Location.WorktreePath()) },
 		neverPushed: func(t Target) (bool, error) {
 			return fabricengine.IsReviewPair(t.Location.HubPath, t.Location.WorktreeName)
@@ -177,10 +171,6 @@ func newStarter() starter {
 // With ifAhead it also requires something origin lacks, and keeps the target's ledger entry in step.
 func (s starter) start(t Target, ifAhead bool) (bool, error) {
 	if s.skipped() {
-		return false, nil
-	}
-	if s.tented() {
-		logger.Info("runpusher: no pusher starts inside a tent, so the push waits for a start outside it", "target", ledgerKey(t))
 		return false, nil
 	}
 	if t.Pair {

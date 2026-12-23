@@ -2,7 +2,7 @@
 //
 // The rows cover module routing from an uninitialized repo and the root pre-run:
 // what it mints, logs and installs, and what it reads off the hidden flags and command paths.
-// They also cover the tenter mount, the exit-code and error-envelope contract, the --json help schema and the shortcuts.
+// They also cover the exit-code and error-envelope contract, the --json help schema and the shortcuts.
 // The tests that seed a real git repo by running `git init` live in main_integration_test.go.
 // That placement follows the Test Tier Purity Invariant.
 
@@ -56,7 +56,6 @@ func TestRootWiring(t *testing.T) {
 		{"root hook reads the pause slug", checkPauseSlugOverride},
 		{"root hook reads the detached child", checkDetachedChild},
 		{"only a run's own verbs are marked", checkRunCommandMarks},
-		{"tenter mounts under lym's name", checkTenterMount},
 		{"help paths exit zero", checkHelpPaths},
 		{"unknown command envelope", checkUnknownCommand},
 		{"handler failure envelope", checkHandlerFailure},
@@ -245,18 +244,6 @@ func checkRunCommandMarks(t *testing.T) {
 		if got := runCommand(cmd); got != tt.want {
 			t.Errorf("runCommand(%s) = %v; want %v", path, got, tt.want)
 		}
-	}
-}
-
-// checkTenterMount pins that `lym tenter` runs tenter's own command, mounted under lym's name.
-// tenter opens its lines with that command path, and the processes it starts of this binary reach it again through it.
-// A run that names no program is a usage error, so the command starts nothing.
-func checkTenterMount(t *testing.T) {
-	var stderr bytes.Buffer
-	status := runTenter([]string{"tenter", "run"}, &stderr)
-	want := "lym tenter: no program given; usage: lym tenter run [--set <name>=<value>]... [--] [<program> [<args>]]\n"
-	if status != 125 || stderr.String() != want {
-		t.Errorf("runTenter(tenter run) = %d, stderr %q; want 125, %q", status, stderr.String(), want)
 	}
 }
 

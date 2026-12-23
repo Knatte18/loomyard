@@ -69,7 +69,6 @@
 ## Processes and waits
 
 - `PATTERN-child-processes` — Starting or ending a process: logged via `internal/logger`; its starter waits on it, bar a double fork's middle; a run's processes register and end only via `internal/runproc`. — [background](pattern/PATTERN-child-processes.md)
-- `PATTERN-tent-exits` — Reaching out of a tent: network only via tenter's proxy; no lym credential readable; Slack within creel's daily budget; mail to an untented strand only to its hub's orch; no GitHub write. (test) — [background](pattern/PATTERN-tent-exits.md)
 - `PATTERN-daemon-wakeups` — Waiting: an unbounded wait wakes at most once a second and backs off while idle; a wait an agent blocks on takes its cap from the keep-warm resolver. (test) — [background](pattern/PATTERN-daemon-wakeups.md)
 - `PATTERN-lym-release` — Another machine's lym installs only as a verified, newer release, probed before it runs. — [background](pattern/PATTERN-lym-release.md)
 

@@ -188,7 +188,6 @@ func PawlPaths(beam *lymcwd.Location) pawlengine.Paths {
 // Each carries the owner it effectively reads as through its parent, and whether that owner reads as another machine.
 // The move check reads an anchor change standing on a worktree's own records worktree or on the prime's.
 // A landing hold is read from the local board's entry of the worktree.
-// The spawn refuses a dobby started from inside a tent.
 func DobbyStart(prime *lymcwd.Location) dobbyengine.StartDeps {
 	boardDir := fabriclayout.BoardDir(prime.HubPath)
 	return dobbyengine.StartDeps{
@@ -232,12 +231,7 @@ func DobbyStart(prime *lymcwd.Location) dobbyengine.StartDeps {
 		},
 		LandingHeld: func(worktree string) (bool, error) { return LandingHeld(prime, worktree) },
 		Live:        dobbyengine.Live,
-		Spawn: func(geom dobbyengine.Geometry) error {
-			if err := RefuseHubDaemonInTent("hub-wide daemon", "run `lym beam start` from a host shell outside any tent"); err != nil {
-				return err
-			}
-			return dobbyengine.SpawnDetached(geom)
-		},
+		Spawn:       dobbyengine.SpawnDetached,
 	}
 }
 

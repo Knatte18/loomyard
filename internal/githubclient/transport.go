@@ -2,7 +2,6 @@
 // authRT is the sole owner of the Authorization header.
 // On every outbound request it sets that header.
 // On a 401 response it invalidates the token cache, resolves a token once more, and replays the request once.
-// Inside a tent it sets no header and resolves no token, and the policy's GitHub API route adds the credential.
 
 package githubclient
 
@@ -12,22 +11,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/pauserecord"
-	"github.com/Knatte18/loomyard/internal/tenting"
 )
-
-// APIURLEnv names the variable a process inside a tent takes the base URL of GitHub's API from:
-// the policy's GitHub API route, which adds the credential on the way.
-const APIURLEnv = "LYM_GITHUB_API_URL"
-
-// ErrNoTentRoute is returned for a GitHub call from inside a tent while APIURLEnv is unset.
-// A process there holds no GitHub token, so the call has no way to GitHub.
-var ErrNoTentRoute = errors.New("githubclient: this process runs inside a tent, which holds no GitHub token, and " + APIURLEnv +
-	" is unset; way forward: run the command from a host shell, or have the operator add a trusted route to api.github.com that allows only GET to the hub's tenter policy, " +
-	"set " + APIURLEnv + " to that route in the policy's env.set, and approve the policy with `lym tenter approve`")
 
 // authRT owns the Authorization header on every request.
 // It resolves a token per request and replays once with a fresh token on a 401 response.
@@ -61,7 +48,6 @@ func closeUnsentBody(req *http.Request) {
 // It sends req with a resolved token.
 // On a 401 it invalidates the cache and replays once with a fresh token;
 // an environment-sourced token instead yields an error.
-// Inside a tent it sends req with no Authorization header and resolves no token.
 //
 // It first waits while a pause covers the call, at the network gate the request's context carries, else at the process's.
 // A wait that the carried gate's context ends fails the request with that context's error, and nothing is sent.
@@ -80,11 +66,7 @@ func (rt *authRT) RoundTrip(req *http.Request) (*http.Response, error) {
 		closeUnsentBody(req)
 		return nil, err
 	}
-	send := rt.authenticate
-	if tenting.Inside() {
-		send = rt.sendThroughTentRoute
-	}
-	resp, err := send(req.WithContext(ctx))
+	resp, err := rt.authenticate(req.WithContext(ctx))
 	if err != nil {
 		cancel()
 		return nil, err
@@ -181,17 +163,6 @@ func (rt *authRT) authenticate(req *http.Request) (*http.Response, error) {
 	}
 
 	return rt.send(req, newTok)
-}
-
-// sendThroughTentRoute sends req with no Authorization header, for the policy's GitHub API route to add the credential.
-// It refuses with ErrNoTentRoute while APIURLEnv is unset, since the call would then reach GitHub with no credential.
-func (rt *authRT) sendThroughTentRoute(req *http.Request) (*http.Response, error) {
-	if os.Getenv(APIURLEnv) == "" {
-		return nil, ErrNoTentRoute
-	}
-	clone := req.Clone(req.Context())
-	clone.Header.Del("Authorization")
-	return rt.base().RoundTrip(clone)
 }
 
 // send clones req and sets its Authorization header to tok.

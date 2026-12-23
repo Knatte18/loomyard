@@ -258,8 +258,6 @@ type PeerMail struct {
 	Body        string `json:"body"`
 	// Posted is when the sending orch posted the letter.
 	Posted time.Time `json:"posted"`
-	// Tented says the sending orch ran inside a tent.
-	Tented bool `json:"tented,omitempty"`
 }
 
 // PeerMailAck answers the letter From and ID name: the receiving hub took it, or refused it for good.

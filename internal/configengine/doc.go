@@ -81,9 +81,8 @@
 // only `lym config reconcile --apply` or [Unset] removes it.
 //
 // A hub worktree's tracked file lands with its task.
-// [ValidateWorktree] refuses there a key classified [CategoryExecutable], [CategorySourcedFile] or [CategoryConfinement].
+// [ValidateWorktree] refuses there a key classified [CategoryExecutable] or [CategorySourcedFile].
 // A load reading such a file and [Set] or [Edit] writing it refuse the same way.
-// A [CategoryConfinement] key is therefore set only in the hub's default layer.
 // A standalone worktree's file is its base and takes no such check.
 //
 // A [Spec]'s move table, `MovedKeys`, maps each old dotted key the module moved to its new dotted path,

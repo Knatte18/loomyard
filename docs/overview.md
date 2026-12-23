@@ -328,7 +328,7 @@ github.com/Knatte18/loomyard/
 ├── internal/autonomyengine/      the autonomy module each dobby runs at `full`, acting through `lym` verbs as children: the triage agent's start over the triage lines its dobby hands it, the timed intake, the board tidy's note removals and the draft offers
 ├── internal/beamcli/             the beam CLI command (`lym beam`, the making and starting of beams from board project entries, and the wiring of their dobby, the prime's carrying the hibernate request and bringing back the Slack relay)
 ├── internal/dobbyengine/         dobby, the daemon of a self-driven beam worktree: it starts released tasks, its own and those of each root-driven beam it drives, drives their batten runs in passes, asks those beams' landings and spawns the board-tidy agent and a beam's describer agent, and one dobby of the machine at a time reflects over the friction notes several runs handed on; the prime's also concludes the intake agent and trims the hub scoper's build cache and squashes the board branch's history daily behind `fabric.bolt_squash`, expires the records store's archive tags on origin daily behind `fabric.origin_archive_tag_retention_days`, and tells the orch of an account whose login runs out within two days, and every dobby sends its own orch triage lines for the covered notes under its beam, or at full hands each line, and its intake and tidy lines, to the autonomy module
-├── internal/boardcli/            the board CLI command, whose `intake close` refuses inside a tent
+├── internal/boardcli/            the board CLI command
 ├── internal/specverb/            the read-only verb that prints one deployed spec, the one text of a job several roles share, such as `lym board entry-types` and `lym beam triage-rules`
 ├── internal/hubboard/            a hub's board config: the `board` module's config with the layout and foreign-hub seams set, shared by the board and view CLIs
 ├── internal/boardengine/         the board domain kernel
@@ -366,7 +366,7 @@ github.com/Knatte18/loomyard/
 ├── internal/orchroute/           the orch lookups below `orchcli`: the orch paths, the liveness of a worktree's orch, its strand name and the walk to the orch a notice goes to (`Destination`, `Asker`)
 ├── internal/ghissuescli/         the ghissues CLI command
 ├── internal/ghissuesengine/      the ghissues domain kernel
-├── internal/selfreportcli/       the selfreport CLI command, which refuses inside a tent
+├── internal/selfreportcli/       the selfreport CLI command
 ├── internal/selfreportengine/    the selfreport domain kernel, filing LoomYard bugs to LoomYard's own repository only
 ├── internal/shuttleengines/      the engine registry: the named engines a shuttle config builds into a set, and the only production importer of a concrete engine, and the wiring that gives a verb its reed engine and the runner over it
 ├── internal/operatoragent/       the spec and opening prompt of the agent session a status-bar agent button starts through `lym shuttle agent`
@@ -390,7 +390,7 @@ github.com/Knatte18/loomyard/
 ├── internal/pushledger/          the machine-local ledger of owed pushes and unpushed landings, one entry per push target
 ├── internal/statuscommit/        the shared per-transition status commit core (skip while mid-merge, commit hard-errors, start the worktree's pusher) that `loomcli` and `battencli` wrap
 ├── internal/statuspane/          the pane mechanics the runs overview and the gate checklist share: a redraw-in-place pane loop and a lock-free status-file reader
-├── internal/landingshed/         landing's general ShedProducers, the PR-Review row and Finalize, which halts inside a tent before a push or pull-request write, shared by reference across producer lists
+├── internal/landingshed/         landing's general ShedProducers, the PR-Review row and Finalize, shared by reference across producer lists
 ├── internal/landingqueue/        the landing queue of one parent branch: its entries, their outcomes, the move mark and the gate mark
 ├── internal/landingwait/         a run's landing wait record: each batch wait and parent lock wait stretch its Finalize spent on other runs, by kind
 ├── internal/pawlengine/          the pawl recipe's own producers, Beam-Up, Beam-Await and Beam-Down, the land request Beam-Await consumes and the beam's ready record, told their geometry and seams by their caller
@@ -440,7 +440,7 @@ github.com/Knatte18/loomyard/
 ├── internal/toolfloor/           the git and tmux version floor and its version-line parser, a stdlib-only leaf
 ├── internal/gocmdenv/            the `GOTOOLCHAIN=local` and `-mod=readonly` pins of a go command run on a worktree's module, a stdlib-only leaf
 ├── internal/gitrepo/             typed Repo over one local git checkout: go-git for local reads, gitexec for remote-auth/mutation
-├── internal/githubclient/        GitHub token resolution, caching, and authenticated *github.Client construction, the token's own login, the credential directory outside every tent and the proxy route a tented call takes — no other per-operation wrappers
+├── internal/githubclient/        GitHub token resolution, caching, and authenticated *github.Client construction, the token's own login and the credential directory — no other per-operation wrappers
 ├── internal/lock/                shared file locking, refusing a lock file in a tracked tree
 ├── internal/lock/oslock/         the plain OS file locks `internal/lock` builds on, for a lock file that never sits in a checkout
 ├── internal/lymtemp/             lym's per-user temp root in the system temp directory, one locked run directory per process and the sweep of dead owners' run directories and of session directories whose owner path is gone, a leaf over the standard library and `internal/lock/oslock`
@@ -459,10 +459,9 @@ github.com/Knatte18/loomyard/
 ├── internal/hubregistry/         the machine record of hubs in the hub directory under the per-user state directory, which maps a hub's shortname to its path, creel socket and repository, over `internal/state` and the Bolt shortname record
 ├── internal/sandboxhub/          whether a run session of one hub may write another hub's hub-wide config, create tasks and set a task's profile on its board, pause, resume and revive its runs (a piecer excepted for runs) or defer a run's drift baseline, the deferral also admitted to the owning hub's orch, from the owning hub's `creel.sandbox_hubs`, bar a write of the other hub's `creel` config, over `internal/hubregistry` and the Bolt shortname record; the closed table of verbs `lym sandbox` runs on such a hub, the judge that admits a typed request of a row and its config write rules, the host runner of a row's lym child and the in-process reader of a sandbox task's records
 ├── internal/sandboxcli/          the `lym sandbox` command, which reads its command line into a request of `internal/sandboxhub`'s table and runs the admitted row
-├── internal/tenting/             the names of tenter and of the variables a process inside a tent carries, whether this process is inside one, and the read of a stored pane line that starts a program under `lym tenter run` back to that program's own line
-├── internal/creelconfig/         the hub-wide `creel.yaml` config: the shortnames of the hubs whose orch this hub obeys, the daily Slack byte budget of the hub's tented senders, and the shortnames of the hubs of the machine this hub owns as sandboxes
+├── internal/creelconfig/         the hub-wide `creel.yaml` config: the shortnames of the hubs whose orch this hub obeys, and the shortnames of the hubs of the machine this hub owns as sandboxes
 ├── internal/creelcli/            the `lym creel` commands (`post`, `inject`, `interrupt`, `forward`, `read`, `inbox`, `log`, `hold`, `release`, `hubs` and the hidden `daemon`, `hook-read` and `hook-wait`), their hub wiring, the delivery adapter over reed and shuttle, the Go client with its reply probe, and the peer service's machine mail over the hubs' daemons
-├── internal/creelengine/         the per-hub message daemon: the journal-folded pool of mail and queued injects, sender identity, reminders for a strand without hook delivery, the per-strand mail flags, the tool-boundary and Stop claim, the idle waiter and bell, injects, holds, the removed-holder sweep, the refusal of a tented sender's mail to an untented strand, the tented Slack byte budget, the socket protocol and the resolve of a tented post's parent, over a delivery seam
+├── internal/creelengine/         the per-hub message daemon: the journal-folded pool of mail and queued injects, sender identity, reminders for a strand without hook delivery, the per-strand mail flags, the tool-boundary and Stop claim, the idle waiter and bell, injects, holds, the removed-holder sweep and the socket protocol, over a delivery seam
 ├── internal/slackcli/            the `lym slack` commands (`login`, `setup`, `start`, `stop`, `away`, `back`, `status` and the hidden `relay`, `hook`, `bar` and `toggle`), their pane check and hub wiring
 ├── internal/slackengine/         the per-hub Slack relay: the Web API client, the Socket Mode connection, the machine's credential and presence files and the hub's setup, forwarding, channel-map and relay-state files, the push-woken inbound read of each orch's channel with its presence commands, the outbound read of mail for SLACK, and the relay's run loop and double-fork start
 ├── internal/output/              shared JSON output
@@ -561,7 +560,6 @@ User-facing modules each get one `lym <module>` namespace:
   The hub's repository is the one its recorded binding names, else its origin remote,
   so only the loomyard hub's intake reads LoomYard's issues.
   Intake never goes through selfreport.
-  Inside a tent `lym board intake close` refuses, and `import` writes the board and leaves the issue's comment and close to a host shell.
   `lym board intake start` starts the intake agent, which triages every open issue in its own window.
   `lym board triage start` starts the triage agent over one triage line's notes, as the Autonomy section says.
   The board bounds that agent's strand to its listing's four outcomes.
@@ -791,7 +789,6 @@ User-facing modules each get one `lym <module>` namespace:
   and no Go code files an issue itself.
   It files LoomYard bugs only, from whatever hub lym runs in;
   an issue about another repository is filed to that repository's own issues.
-  Inside a tent it refuses before it reads anything, and the report goes as a board note.
   Credentials resolve from `GH_TOKEN`/`GITHUB_TOKEN` first.
   The `gh` CLI (`gh auth token`) is a bounded, non-blocking fallback token source, not a hard prerequisite.
   Target repo is hardcoded;
@@ -836,10 +833,6 @@ User-facing modules each get one `lym <module>` namespace:
   `--list-models` prints the model registry's aliases with their engine, model and default effort,
   and the output names the engine, model and effort the session got.
   Every session shuttle launches, run or opened, starts in its engine's bypass mode unless the caller passes `prompt`, which an interactive session accepts.
-  No session shuttle starts, resumes or revives runs inside tenter.
-  A stored launch line that an older build wrapped in `lym tenter run` is revived without the wrap.
-  tenter is still part of the lym binary: `main` runs tenter's own command for a first argument `tenter`, before lym's root is built,
-  so none of lym's hooks, flags or exit steps run in the processes that start the confined program.
   lym's tokens live in `lym-credentials` under its per-user state directory.
   `lym shuttle run --advisor <model>` gives that one run Claude Code's advisor tool with the named model, an alias such as `opus` or a full model id;
   no lym config key sets an advisor, and the codex engine refuses one.
@@ -1190,8 +1183,7 @@ User-facing modules each get one `lym <module>` namespace:
   After an install it checks every item again,
   and it exits non-zero while an item of its last check is missing, below its floor or refused (`internal/machinesetup`).
   `lym machine release key` creates this machine's release key when it has none and prints its public key,
-  and `lym machine release trust <machine> <public-key>` pins another machine's key, which `--clear` removes;
-  both refuse inside a tent (`lymnet/lymrelease`).
+  and `lym machine release trust <machine> <public-key>` pins another machine's key, which `--clear` removes (`lymnet/lymrelease`).
   ✅ Implemented. See the `internal/machinecli` package documentation.
 - **creel** — the per-hub message daemon, the one way to reach an agent:
   mail to a Claude strand shuttle launched with creel's hooks arrives in full through those hooks, while every other strand, a hand-added one or a session launched without those hooks included, gets a typed notice or reminder and pulls its mail with `lym creel read`, and lines are injected into a pane, each opening with its sender unless it is a slash command with no argument whose name holds only ASCII letters, digits, `-`, `_` and `:` (`internal/creelcli` + `internal/creelengine` + `internal/creelconfig`; `lym creel post`, `inject`, `interrupt`, `forward`, `read`, `inbox`, `log`, `hold`, `release` and `hubs`, from any worktree of the hub, and the hidden `lym creel daemon`, `lym creel hook-read` and `lym creel hook-wait`).
@@ -1215,15 +1207,9 @@ User-facing modules each get one `lym <module>` namespace:
   Every Claude session shuttle launches gets the sentence that tells it to follow `[creel]` mail and how to reply through one `append-system-prompt.txt` file;
   it names the session's own hub and the stamps of mail from another hub.
   The first verb of a hub starts its daemon, which folds its pool from an append-only journal, names a sender from the connecting process's ancestry, and delivers through shuttle only into a pane that reads idle.
-  A process inside a tent starts none, so a verb that finds no daemon there is refused with the way forward.
-  The daemon refuses a post, reply, inject or forward from a tented strand to an untented one, in a hub,
-  and a post or reply across hubs and across machines,
-  and a tented strand's Slack posts spend `creel.tented_slack_daily_bytes` a day.
-  In a hub, a post, reply or forward to an orch of the sender's own hub passes.
   A post that expects a reply (`post --expect-reply`, or `--wait-reply`) is chased when its holder read it and did not answer:
   two content-free `CREEL` chases a quarter of an hour of the holder's running time apart, then a journaled `unanswered` outcome that answers a waiting `--wait-reply` and, for a sender that will read it, a notice.
   Notices and the orch's typed lines go through creel: batten, loom, burler, webster and hibernate post their notices as mail to the orch strand, signed as their own program.
-  `lym creel post --parent` inside a tent sends the post marked for the parent, and the daemon resolves the receiver.
   ✅ Implemented. See the `internal/creelengine` and `internal/creelcli` package documentation.
 - **slack** — the per-hub relay between the operator's Slack channels and the hub's orchs (`internal/slackcli` + `internal/slackengine`; `lym slack login`, `setup`, `start`, `stop`, `away`, `back` and `status`, and the hidden `lym slack relay`, `hook`, `bar` and `toggle`).
   `login` stores the app's bot token and app-level token in a machine credential file in one run and `setup` records the hub's one operator, each after Slack confirms it;
@@ -1243,7 +1229,6 @@ User-facing modules each get one `lym <module>` namespace:
   The presence is the machine's, beside its credential file, so away holds for every hub and orch on the machine.
   The operator's message in Slack sets the presence to `slack`, and a line the operator types in an orch's pane sets it back to `terminal`, through the orch's prompt hook (`lym slack hook`), which tells those lines from the ones lym types.
   While the presence is `slack`, the turn-end hook of an orch whose button is on posts each turn's final reply to its channel.
-  A reply creel refuses because the day's Slack budget of the hub's tented senders is spent is dropped, and the hook logs a warning on the day's first such refusal.
   reed's status bar shows the session orch's button and the presence as the `slack` and `away` toggles; a click on `slack` flips that orch's button, and on `away` switches the presence; a click that fails shows why on the bar, and in the trace log when the click runs in a lym worktree.
   Beside them, in a prime's or a beam's session, the bar shows one button per `beam.autonomy` level, `halts` and `full`, after the label `auto`, with the current level lit, and a click on a button sets that level through `lym config beam`.
   While the presence is `slack`, each worktree's dobby leaves `SLACK` one line for a run waiting at PR-Review or Sampler-Session, every `slack.remind_after_min` minutes of the wait.
@@ -1292,7 +1277,6 @@ User-facing modules each get one `lym <module>` namespace:
   The farm server runs as the farm user and refuses to start as root.
   `lym gate farm start`, which a gate call runs in the background while no farm is connected, logs in to the farm machine over SSH as the hub's chosen peer,
   sends the word `start` with the hub's pairing, and the farm machine's entry starts the farm's server.
-  A gate call inside a tent runs none, and logs a warning when one was due.
   A start that finds a farm server running hands that server its pairing.
   A chosen peer that serves as its own user has no login to start it: `lym gate farm pair` then readies the listener alone,
   and that peer connects by itself once `lym machine start` runs on it.
@@ -1815,8 +1799,6 @@ User-facing modules each get one `lym <module>` namespace:
   When the resolver does not say so, the row passes.
   The wait takes no parent lock.
   `beam.pull_request: review` waits for the operator; `trail` passes, and `Finalize` opens the pull request and merges it at once.
-  Inside a tent a `Finalize` that would push the task branch or write a pull request halts the run `blocked`,
-  and `lym loom step --until-stop` from a host shell in the task worktree carries it on.
   Under `review` the row keeps one interactive PR-Review session in the task's window, whatever the run's autonomy,
   on `landing.pr_reviewer`'s model and under the publish shell guard.
   The operator works the pull request with its agent, which answers comments and commits fixes.
@@ -2826,7 +2808,6 @@ See [PATTERN-cwd-resolution](../pattern/PATTERN-cwd-resolution.md) for the rule.
   Callers hand reed `{cmd, name, display}`, where `display` is generic (an anchor, focus and an optional window group).
   Reed never learns what a "phase" or "cluster" is, because `display` carries no domain `type`.
   `lym reed remove --name <name> --detach` removes a strand by name from inside itself through a detached remover.
-  Inside a tent the verb refuses that form, and the strand's starter or orch removes the strand instead.
   Reed replaces a strand atomically in its slot.
   See the `internal/reedengine` package documentation.
 - **beams sit beside the stack, not in it** — a beam is a pair whose origin record carries the beam mark.

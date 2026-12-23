@@ -55,15 +55,12 @@ const (
 // MachineEnvelopeLead opens the envelope line the Slack relay posts for a message to another machine.
 const MachineEnvelopeLead = "[lym-bridge]"
 
-// MachineEnvelopeTented is the field that ends the envelope line of a message whose sender ran inside a tent.
-const MachineEnvelopeTented = "tented=1"
-
 // MachineEnvelopeDeliveredToKey opens the envelope field of a reply from an orch the answered message was forwarded to.
 // The field names the orch of the replying machine that message was delivered to.
 const MachineEnvelopeDeliveredToKey = "delivered-to="
 
 // MachineEnvelopeWidth returns the byte length of the longest envelope line a post from the local orch from to to takes.
-// The line is "[lym-bridge] from=<machine>::<from> to=<to> id=<id> reply-to=<id> delivered-to=<deliveredTo> tented=1".
+// The line is "[lym-bridge] from=<machine>::<from> to=<to> id=<id> reply-to=<id> delivered-to=<deliveredTo>".
 // An empty deliveredTo leaves out the delivered-to field.
 // It takes a machine name of the longest length and the widest ids.
 func MachineEnvelopeWidth(from, to, deliveredTo string) int {
@@ -73,7 +70,7 @@ func MachineEnvelopeWidth(from, to, deliveredTo string) int {
 	if deliveredTo != "" {
 		line += " " + MachineEnvelopeDeliveredToKey + deliveredTo
 	}
-	return len(line + " " + MachineEnvelopeTented)
+	return len(line)
 }
 
 // widestMachineLine renders the longest line the receiving creel can show for a post from the local orch from to to.
@@ -97,8 +94,7 @@ func widestMachineLine(from, to, deliveredTo, body string) string {
 // It refuses a sender the bridge finds not ready to send to the address's machine.
 // It refuses an empty body.
 // It refuses a line over the cap once the bridge envelope and stamp are counted.
-// It refuses a tented sender's post that would pass the hub's daily Slack budget, and counts one it journals.
-// Nothing is delivered here: a carrier takes the message, with whether its sender ran inside a tent.
+// Nothing is delivered here: a carrier takes the message.
 // The carrier is the peer service over a link that reaches the machine, and the Slack relay otherwise.
 // The post arms the machine hour timer.
 func (s *Store) postMachine(sender Sender, receiver, body string, opts PostOptions) (int64, *Waiter, error) {
@@ -128,9 +124,6 @@ func (s *Store) postMachine(sender Sender, receiver, body string, opts PostOptio
 	if err := validateMachineLine(sender.Name, address.Name.String(), "", body); err != nil {
 		return 0, nil, err
 	}
-	if err := s.spendSlackBudget(sender, body); err != nil {
-		return 0, nil, err
-	}
 	var (
 		id     int64
 		waiter *Waiter
@@ -139,9 +132,8 @@ func (s *Store) postMachine(sender Sender, receiver, body string, opts PostOptio
 		id = s.state.newID()
 		if err := s.writer.append(record{
 			Event: eventMachineOutbound, ID: id, From: sender.Name, To: receiver, ReceivingMachine: address.Machine,
-			Kind: kindMail, Body: body, ExpectReply: opts.ExpectReply || opts.Wait, Tented: sender.Tented,
+			Kind: kindMail, Body: body, ExpectReply: opts.ExpectReply || opts.Wait,
 		}); err != nil {
-			s.refundSlackBudget(sender, body)
 			return err
 		}
 		s.machineWake = true
@@ -189,7 +181,6 @@ func errNoBridge() error {
 // answers is the local id the reply answers.
 // It first runs the sender checks of a post to the machine original came from.
 // It journals nothing when one refuses.
-// The daily Slack budget of tented senders is among them.
 // A reply from an orch the message was forwarded to names the orch the message was delivered to.
 // The asking machine accepts a reply only from that orch or from one that names it.
 // The delivered-to orch's own reply names none, so an asking machine that does not know the field still reads it.
@@ -216,15 +207,11 @@ func (s *Store) replyAcrossMachinesLocked(sender Sender, original *Message, answ
 	if err := validateMachineLine(sender.Name, address.Name.String(), deliveredTo, text); err != nil {
 		return 0, err
 	}
-	if err := s.spendSlackBudget(sender, text); err != nil {
-		return 0, err
-	}
 	id := s.state.newID()
 	if err := s.writer.append(record{
 		Event: eventMachineOutbound, ID: id, From: sender.Name, To: original.From, ReceivingMachine: original.SendingMachine,
-		Kind: kindReply, Body: text, ReplyTo: original.SendingID, Answers: answers, DeliveredTo: deliveredTo, Tented: sender.Tented,
+		Kind: kindReply, Body: text, ReplyTo: original.SendingID, Answers: answers, DeliveredTo: deliveredTo,
 	}); err != nil {
-		s.refundSlackBudget(sender, text)
 		return 0, err
 	}
 	s.machineWake = true

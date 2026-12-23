@@ -29,7 +29,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/state"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmcore"
@@ -41,21 +40,17 @@ import (
 )
 
 // TestFarmStartRepinRefuses pins the refusals of a start asked to repin, which come before any hub is resolved.
-// A tented start is refused before anything else is read, repin or not.
 // It sets the process's environment through t.Setenv, so it does not run in parallel.
 func TestFarmStartRepinRefuses(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
-		name    string
-		tentEnv string
-		want    []string
+		name string
+		want []string
 	}{
-		{"InsideATent", "1", []string{"inside a tent", "host shell"}},
-		{"OnAMachineThatTrustsNoKey", "", []string{"lym machine release key", "lym machine release trust"}},
+		{"OnAMachineThatTrustsNoKey", []string{"lym machine release key", "lym machine release trust"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv(tenting.InsideEnv, tt.tentEnv)
 			t.Setenv(standalonestate.StateHomeEnv, t.TempDir())
 			var out bytes.Buffer
 

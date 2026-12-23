@@ -1,4 +1,4 @@
-// credentialdir.go resolves lym's per-user credential directory, which no tent may read.
+// credentialdir.go resolves lym's per-user credential directory.
 // It moves into it the token files an older lym kept in the per-user config directory, the old place.
 
 package githubclient
@@ -14,7 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
-	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // ErrNoCredentialDir is returned when no environment variable resolves lym's per-user credential directory.
@@ -26,10 +25,8 @@ var ErrCredentialMigration = errors.New("githubclient: the token files in lym's 
 
 // CredentialDir returns lym's per-user credential directory, under its per-user state directory.
 // The GitHub token cache, the Slack token file and the release private key live there.
-// No tent may read it.
-// Outside a tent it first moves each token file it finds at the old place, the config directory, under a lock:
+// It first moves each token file it finds at the old place, the config directory, under a lock:
 // one the credential directory lacks moves, a newer one replaces the credential directory's, and an older one is removed.
-// Inside a tent it reads neither place and creates nothing.
 // A directory that does not resolve is an error matching ErrNoCredentialDir, with no directory.
 // A move that fails is an error matching ErrCredentialMigration that comes with the directory,
 // so a caller that can go on while a token file stays at the old place still has it.
@@ -39,9 +36,6 @@ func CredentialDir() (string, error) {
 		return "", fmt.Errorf("%w: %w", ErrNoCredentialDir, err)
 	}
 	dir := filepath.Join(stateDir, lymdirs.CredentialDirName)
-	if tenting.Inside() {
-		return dir, nil
-	}
 	if err := migrateCredentials(dir); err != nil {
 		return dir, fmt.Errorf("%w: %w", ErrCredentialMigration, err)
 	}

@@ -45,9 +45,7 @@ func TestPeerJoin(t *testing.T) {
 		// setup seeds neve's state, which the join must leave as it is.
 		setup        func(t *testing.T, neve *harness)
 		notDiscovers bool
-		tent         bool
 		strand       string
-		wantExit     int
 		wantService  string
 		wantHere     []string
 		wantThere    []string
@@ -134,13 +132,11 @@ func TestPeerJoin(t *testing.T) {
 			wantService: "not started", wantHere: []string{"lym peer start"}, wantThere: []string{"lym peer start"},
 			wantApprovals: []string{"this machine", "on septim"},
 		},
-		{name: "InsideATentItIsRefused", setup: func(*testing.T, *harness) {}, tent: true, wantExit: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			neve := newHarness(t, "neve", false)
-			neve.d.inTent = func() bool { return tt.tent }
 			neve.d.strandName = func() string { return tt.strand }
 			neve.d.discovers = func(context.Context) bool { return !tt.notDiscovers }
 			tt.setup(t, neve)
@@ -156,8 +152,8 @@ func TestPeerJoin(t *testing.T) {
 
 			code, out := neve.run(t, "join", "septim")
 
-			if code != tt.wantExit {
-				t.Fatalf("join exit = %d, output %q; want %d", code, out, tt.wantExit)
+			if code != 0 {
+				t.Fatalf("join exit = %d, output %q; want 0", code, out)
 			}
 			for i, path := range files {
 				if after := fileText(path); after != before[i] {
@@ -168,12 +164,6 @@ func TestPeerJoin(t *testing.T) {
 				t.Fatal(err)
 			} else if diff := cmp.Diff(meetingsBefore, meetingsAfter); diff != "" {
 				t.Errorf("join changed the meetings (-before +after):\n%s", diff)
-			}
-			if tt.wantExit != 0 {
-				if !strings.Contains(out, "outside the tent") || len(neve.systemd.Calls) != 0 {
-					t.Errorf("refused join output %q, calls %q; want the way forward and no systemd call", out, neve.systemd.Calls)
-				}
-				return
 			}
 			var got joinEnvelope
 			if err := json.Unmarshal([]byte(out), &got); err != nil {

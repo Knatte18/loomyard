@@ -4,11 +4,9 @@ package netdirs
 
 // CredentialDirName is the directory under the per-user lym state directory that holds lym's secrets.
 // These are GitHub's token cache, the Slack token file, the release private key and this machine's SSH key for each peer.
-// No tent may read it.
 const CredentialDirName = "lym-credentials"
 
 // ReleaseKeyFileName is the file in the credential directory that holds the machine's ed25519 release private key.
-// No tent may read it.
 const ReleaseKeyFileName = "release-key"
 
 // ReleaseDirName is the release directory under the per-user lym state directory.

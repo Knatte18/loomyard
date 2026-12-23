@@ -12,26 +12,24 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLoadConfig covers the template's empty lists, a hub's values and malformed YAML returned as an error.
+// TestLoadConfig covers the template's empty lists, a hub's values beside a retired key and malformed YAML.
 func TestLoadConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	tests := []struct {
-		name           string
-		hub            string
-		want           []string
-		wantDailyBytes int64
-		wantSandboxes  []string
-		wantErr        bool
+		name          string
+		hub           string
+		want          []string
+		wantSandboxes []string
+		wantErr       bool
 	}{
-		{name: "TemplateValue", hub: "", want: []string{}, wantDailyBytes: 1048576},
+		{name: "TemplateValue", hub: "", want: []string{}},
 		{
-			name:           "HubValue",
-			hub:            "trusted_hubs:\n  - Knatte18/loomyard\n  - Knatte18/other\ntented_slack_daily_bytes: 4096\nsandbox_hubs:\n  - lyt\n  - cs\n",
-			want:           []string{"Knatte18/loomyard", "Knatte18/other"},
-			wantDailyBytes: 4096,
-			wantSandboxes:  []string{"lyt", "cs"},
+			name:          "HubValue",
+			hub:           "trusted_hubs:\n  - Knatte18/loomyard\n  - Knatte18/other\ntented_slack_daily_bytes: 4096\nsandbox_hubs:\n  - lyt\n  - cs\n",
+			want:          []string{"Knatte18/loomyard", "Knatte18/other"},
+			wantSandboxes: []string{"lyt", "cs"},
 		},
 		{name: "MalformedYAML", hub: "trusted_hubs: [ly\n", wantErr: true},
 	}
@@ -60,9 +58,6 @@ func TestLoadConfig(t *testing.T) {
 			}
 			if len(got.TrustedHubs) != len(tt.want) || (len(tt.want) > 0 && !reflect.DeepEqual(got.TrustedHubs, tt.want)) {
 				t.Errorf("LoadConfig().TrustedHubs = %v; want %v", got.TrustedHubs, tt.want)
-			}
-			if got.TentedSlackDailyBytes != tt.wantDailyBytes {
-				t.Errorf("LoadConfig().TentedSlackDailyBytes = %d; want %d", got.TentedSlackDailyBytes, tt.wantDailyBytes)
 			}
 			if len(got.SandboxHubs) != len(tt.wantSandboxes) || (len(tt.wantSandboxes) > 0 && !reflect.DeepEqual(got.SandboxHubs, tt.wantSandboxes)) {
 				t.Errorf("LoadConfig().SandboxHubs = %v; want %v", got.SandboxHubs, tt.wantSandboxes)

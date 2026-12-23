@@ -191,7 +191,7 @@ It holds no secret and grants nothing until `lym peer approve <machine> --offer 
 An approval refuses the token of another machine than it names, and one whose release key this machine does not trust.
 
 Each machine has a key of its own for each peer, made when it first offers to or approves that peer.
-The private half lies in `lym-credentials` under the per-user lym state directory, which no tent reads.
+The private half lies in `lym-credentials` under the per-user lym state directory.
 A hub also has its farm token, which proves the hub's listener and the farm's server to each other.
 
 An approval limits what the peer may run here:
@@ -237,7 +237,7 @@ It covers this machine's own hubs and its peers' alike: a hub of that row sends 
 and this machine's farm server takes no lease of a pairing that names the row.
 Such a hub's runs have no fallback here: they wait for a connected peer and fail, naming each peer's cause and the way forward, when none can take them.
 A tier a bar keeps here, `beam.gate_host: local`, and a hub with the farm off or no peer still run here, which `lym peer list` names.
-The verb is the operator's: it refuses inside a tent and under a strand, in both forms.
+The verb is the operator's: it refuses under a strand, in both forms.
 
 A machine with the farm user keeps a peer setup script beside the peer record, as `peers/peer-setup.sh` under the per-user lym state directory.
 `lym peer start` writes it and prints its path.
@@ -769,14 +769,12 @@ So does a run that cannot be sent to any farm, and the skipped tests of a passin
 
 On any other call, a passing farm run whose tests skipped for a program or host capability the farm lacks
 stands for its other tests, and only the skipped tests run again on the hub's machine.
-A skip counts so when its reason says a program is not on PATH, or names Landlock, the user bus or tenter's approval store.
+A skip counts so when its reason says a program is not on PATH, or names Landlock or the user bus.
 It counts too when its reason says the test was skipped inside a farm run, whose sandbox keeps the test from judging its code.
-So does a reason saying that tenter does not enforce one of its layers here.
 It counts too when its reason says the host has no systemd user manager to cap a scope's memory, has no uv-managed CPython, or that a host name does not resolve there.
-So does a reason saying the host refuses an unprivileged network or PID namespace, its user manager does not hand the cpu controller to a scope, or it lists no memory.events or no cgroup v2 path for a process.
+So does a reason saying the host refuses an unprivileged PID namespace, its user manager does not hand the cpu controller to a scope, or it lists no memory.events or no cgroup v2 path for a process.
 It counts too when its reason says the kernel does not list a process's children in /proc, or the host keeps no dpkg status.
-So does a reason saying the setting `dev.tty.legacy_tiocsti` is on,
-or that the host's git is below a version a test needs or cannot create a reftable repository.
+So does a reason saying the host's git is below a version a test needs or cannot create a reftable repository.
 It counts too when its reason says npm's local cache lacks what a test installs, or that cargo-nextest is not installed.
 The call's output names every test it moved, and the tier fails when one of them fails or cannot run there.
 The tier's run record counts the moved tests in its test counts, and holds the tests and test binaries that run started in `skipped_rerun`;
@@ -841,7 +839,7 @@ lym peer slots <machine> 4
 `lym peer slots` shows the old and the new cap, the pool before and after and the machine's hardware threads,
 and asks for one yes at a terminal.
 `--yes` answers that question, so the operator's own login with no terminal, such as an admin login to the farm machine, can run it.
-It refuses inside a tent and under a lym strand, `--yes` or not.
+It refuses under a lym strand, `--yes` or not.
 
 The server reads the sum again at every lease and resizes its pool while it runs,
 so a change that raises a cap takes effect with no restart, and its queue report names the current pool.

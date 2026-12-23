@@ -196,13 +196,4 @@
 // A slug that a batten run directory names is refused, since that pair is another run's.
 // The guard reads no board, so a slug that only a board entry names passes.
 // A detached push of a bench pair passes for the same writer, under the same record and run directory checks.
-//
-// # Inside a tent
-//
-// A tented session does not write its worktree's code store.
-// In a repository of that store, a verb is refused before any git call, for every role, naming the host shell.
-// The exceptions are the readers and `commit`.
-// The readers are `list`, `pairs`, `status`, `diff` and `shortname` with no argument.
-// `prune` without `--apply` is one too, and so is `cleanup` without `--apply` or `--remote`.
-// In any other repository, such as a sandbox hub, every verb runs as outside a tent.
 package fabriccli

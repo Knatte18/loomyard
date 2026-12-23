@@ -4,9 +4,9 @@ Agent names are formed only via `internal/agentname`, and messages to another se
 
 ## Trust and relay
 
-Rule: Messages across hubs carry the receiving daemon's confirmation with the sending one; messages across machines go orch to orch over a peer link that carries mail to the machine, and through the Slack relay otherwise; mail from a tented strand to an untented one is refused bar a post, reply or forward to an orch of the sender's own hub, which `PATTERN-tent-exits` also keeps.
+Rule: Messages across hubs carry the receiving daemon's confirmation with the sending one; messages across machines go orch to orch over a peer link that carries mail to the machine, and through the Slack relay otherwise.
 
-The clauses are the Across hubs, Across machines and Tented to untented sections below.
+The clauses are the Across hubs and Across machines sections below.
 
 ## Agent messaging
 
@@ -28,26 +28,6 @@ The Slack relay stays the route that reaches every machine, such as one outside 
 Held by the tests in `internal/creelengine`, `internal/creelcli` and `internal/slackengine`,
 by `TestTwoPeerServicesMeetAndEachRecordsTheOthersOfferAsPending` in `lymnet/peerservice` for what a link carries,
 and by `TestMachineMail_TheStandInAnswersAsTheCarrierDoes` in `cmd/lym`.
-
-## Tented to untented
-
-Rule: Mail from a tented strand to an untented one: creel carries none, as a post, a reply, an inject or a forward, in one hub, across hubs or across machines, bar a post, reply or forward to an orch of the sender's own hub;
-a sender is tented when its process lives in another network namespace than creel's daemon, read beside `SO_PEERCRED`,
-so a program claim exempts nothing;
-a sender whose tenting cannot be read counts as tented, and every receiving strand counts as untented.
-
-- In one hub: the send is refused at once;
-  a strand's remote-control command into its own session passes,
-  and so does a post, reply or forward to an orch of the hub, but not an inject into it;
-  the refusal of an inject into such an orch names a post to it as the way forward.
-- Across hubs: the sending daemon stamps the sender's tenting, the receiving daemon refuses it at the confirm and journals the refusal,
-  and the sending daemon posts the refusal back to the sender.
-- Across machines: the envelope carries the sender's tenting, and the receiving creel drops the mail and journals the drop.
-- Every other refusal names a post to the orch of the sender's hub, which carries the text on, as the way forward;
-  when the sender is that orch, it names the orch's relaunch outside tenter.
-
-Held by `TestDaemon_UntentedSenderMail`, `TestStore_TentedSenderMail`, `TestDaemon_CrossHubTentedMail` and `TestStore_TentedMachineMail` in `internal/creelengine/tenting_test.go`,
-and `TestPeerProcess_OtherNetNamespace` in `internal/creelengine/peer_netns_linux_test.go`.
 
 ## Agent name
 

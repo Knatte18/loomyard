@@ -65,7 +65,7 @@ const (
 // Category is why a config key may not be set in the local layer.
 // CategoryNone means the key meets no category and the local layer may hold it.
 // CategoryMachine is the one category that opens a key to another layer, the machine layer.
-// CategoryExecutable, CategorySourcedFile and CategoryConfinement also close a key to a hub worktree's tracked file.
+// CategoryExecutable and CategorySourcedFile also close a key to a hub worktree's tracked file.
 type Category string
 
 const (
@@ -84,9 +84,6 @@ const (
 	// It may also be a machine fact such as its desktop or disk path.
 	// It may also be a convention of the person working on the machine, such as the prefix of the branches made there.
 	CategoryMachine Category = "machine"
-	// CategoryConfinement is a key that decides whether lym confines the programs it starts.
-	// Only the hub's default layer sets it, so no worktree turns its own confinement off or on.
-	CategoryConfinement Category = "confinement"
 )
 
 // Spec describes one module to the layered loaders.
@@ -424,11 +421,7 @@ func ValidateLocal(spec Spec, doc []byte) error {
 		}
 		category, covered := CoveringCategory(spec, path)
 		if covered && category != CategoryNone {
-			message := fmt.Sprintf("key %q is %s and cannot be set in a local override", name, category)
-			if category == CategoryConfinement {
-				message += "; way forward: " + defaultLayerWayForward(spec.Name, path)
-			}
-			return MarkInvalid(errors.New(message))
+			return MarkInvalid(fmt.Errorf("key %q is %s and cannot be set in a local override", name, category))
 		}
 		if !covered && spec.HubWide {
 			return MarkInvalid(fmt.Errorf("key %q is not classified for a local override", name))
@@ -444,13 +437,13 @@ func defaultLayerWayForward(module, path string) string {
 
 // closedToWorktree reports whether a hub worktree's tracked file refuses a key of category.
 func closedToWorktree(category Category) bool {
-	return category == CategoryExecutable || category == CategorySourcedFile || category == CategoryConfinement
+	return category == CategoryExecutable || category == CategorySourcedFile
 }
 
 // ValidateWorktree checks a hub worktree's tracked file against the spec.
 // The file is tracked and lands with its task, and every worktree forked after it inherits it,
-// so it may not hold a key that runs a program, sources a file or decides confinement.
-// It refuses a unit whose longest covering Categories entry is executable, sourced-file or confinement.
+// so it may not hold a key that runs a program or sources a file.
+// It refuses a unit whose longest covering Categories entry is executable or sourced-file.
 // Every other unit passes, a retired key and a key the template lacks included, since no loader reads those.
 // A failure is marked [ErrInvalid] and names the key, the unset that removes it and the default-layer set;
 // an empty or comment-only document passes.

@@ -105,7 +105,6 @@
 // Resume, the add's `--if-absent` branch and the dead-name reclaim first restore a binding into reed.json.
 // They restore the binding of each strand of this worktree whose record binds a live pane.
 // So a strand a record binds live is never relaunched over its own pane whatever reed.json says.
-// ServerPanes.Bindings lists the live panes of a server listing with their pids, which place a caller by its pane.
 //
 // Strand liveness (StrandStatus.Live) holds only for a pane that is listed in this session and is not dead.
 // The pane must also not show only the shell it was started with.

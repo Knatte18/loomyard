@@ -18,7 +18,6 @@ type OOMKill struct {
 // The scope's OOM policy is continue, so a kill at the cap ends the process the kernel picks and nothing else.
 // The scope is collected once it empties.
 // The scope is delegated, so a program in the tree may make child cgroups below it.
-// A confinement that freezes and kills what it starts needs such a child cgroup.
 // It returns the scope's cgroup path below the cgroup v2 mount.
 // An error wraps ErrMemoryCap and names its cause.
 // A cause is an environment that names no user bus, whose error also wraps ErrNoUserBus.

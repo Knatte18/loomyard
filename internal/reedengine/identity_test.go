@@ -207,19 +207,6 @@ func testStrandIdentityRecords(t *testing.T) {
 		}
 	})
 
-	t.Run("ServerPanesBindingsListLivePanesAlone", func(t *testing.T) {
-		pe, fake := recordPaneEngine(t)
-		fake.answer(serverListVerb,
-			"s\t$0 4321 1787000000 @0 1 0 0 %5 0 100\ns\t$0 4321 1787000000 @0 1 0 0 %6 1 101\n", nil)
-		panes, err := pe.ListServerPanes()
-		if err != nil {
-			t.Fatalf("ListServerPanes() error = %v", err)
-		}
-		if got, want := panes.Bindings(), []PaneBinding{{PaneID: "%5", PanePID: 100}}; !reflect.DeepEqual(got, want) {
-			t.Errorf("Bindings() = %v; want %v", got, want)
-		}
-	})
-
 	t.Run("ScanAndRestoreRecordBindings", func(t *testing.T) {
 		e.newGUID = func() (string, error) { return "g-scan", nil }
 		err := e.withOpLock(func() error {

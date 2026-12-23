@@ -57,12 +57,6 @@ type Options struct {
 	Bridge MachineBridge
 	// RecordEvent receives one hub event draft for each post stored to the hub's Slack relay program; nil records none.
 	RecordEvent func(hubevents.Draft)
-	// Tenting tells the daemon the panes the strand identity records bind and the tented senders' Slack budget.
-	// When nil, no sender is placed by the records and no Slack budget is spent.
-	Tenting Tenting
-	// ParentReceiver resolves the receiver and fallback of a post to its sender's parent.
-	// A nil one refuses such a post, since the daemon's wiring always fills it.
-	ParentReceiver func(sender Sender) (receiver, fallback string, err error)
 	// FallbackAfter is how long a program may leave mail that carries a fallback untended.
 	// The sweep then moves the mail to that strand.
 	// Zero moves none.
@@ -113,7 +107,6 @@ func Run(ctx context.Context, opts Options) error {
 	store.SetHubs(opts.Hubs, opts.GOOS)
 	store.SetMachineBridge(opts.Bridge)
 	store.SetEventRecorder(opts.RecordEvent)
-	store.SetTenting(opts.Tenting)
 	store.SetFallbackAfter(opts.FallbackAfter)
 	srv.store = store
 	if err := store.ReconcileFlags(); err != nil {
@@ -296,12 +289,8 @@ func (d *daemon) serve(conn *net.UnixConn) {
 	}
 }
 
-// resolve decides who sent the request from the connecting peer and its claim, and whether it runs inside a tent.
-// It refuses a tented peer whose pane reed's state places otherwise than the strand identity records.
-// It refuses a tented peer whose records cannot be read too.
-// A daemon with no tenting seam places nobody by the records.
-// The placement refusal covers every verb that resolve serves, reads included.
-// It also refuses one whose process exited before the daemon read it, reaped or not.
+// resolve decides who sent the request from the connecting peer and its claim.
+// It refuses a peer whose process exited before the daemon read it, reaped or not.
 // The exit is polled after every read of the peer's process, so a pid reused since never stands for the peer.
 func (d *daemon) resolve(conn *net.UnixConn, req Request) (Sender, error) {
 	peer, err := readPeer(conn)
@@ -313,16 +302,6 @@ func (d *daemon) resolve(conn *net.UnixConn, req Request) (Sender, error) {
 	sender, err := resolveSender(peer.pid, req.Claim, d.opts.Geometry.Shortname, strands, strandsErr, d.opts.ParentPID, d.opts.GOOS)
 	if err != nil {
 		return Sender{}, err
-	}
-	sender.Tented = d.senderTented(peer, sender, strands, strandsErr)
-	if d.opts.Tenting != nil && sender.Tented {
-		placed, err := d.opts.Tenting.PlacedPanes()
-		if err != nil {
-			return Sender{}, fmt.Errorf("creel: the strand identity records that place the calling process cannot be read (%w); nothing was done", err)
-		}
-		if err := checkTentedPlacement(peer.pid, strands, placed, d.opts.ParentPID); err != nil {
-			return Sender{}, err
-		}
 	}
 	gone, err := peer.gone()
 	if err != nil {
@@ -352,10 +331,6 @@ func (d *daemon) fail(conn net.Conn, err error) {
 		resp.Code = CodeStrandClaimOutsidePane
 	} else if errors.Is(err, ErrProgramClaimInStrandPane) {
 		resp.Code = CodeProgramClaimInStrandPane
-	} else if errors.Is(err, ErrTentedSlackBudgetRepeat) {
-		resp.Code = CodeTentedSlackBudgetRepeat
-	} else if errors.Is(err, ErrTentedSlackBudget) {
-		resp.Code = CodeTentedSlackBudget
 	}
 	_ = d.write(conn, resp)
 }
@@ -392,26 +367,15 @@ func (d *daemon) dispatch(conn *net.UnixConn, reader *bufio.Reader, sender Sende
 	ok := Response{OK: true, Sender: sender.Name}
 	switch req.Verb {
 	case VerbPost:
-		receiver, fallback := req.Receiver, req.Fallback
-		if req.ToParent {
-			if d.opts.ParentReceiver == nil {
-				return errors.New("creel: the daemon has no parent wiring, so it cannot resolve a post to the sender's parent")
-			}
-			var err error
-			if receiver, fallback, err = d.opts.ParentReceiver(sender); err != nil {
-				return err
-			}
-			ok.Receiver = receiver
-		}
-		posted, err := store.PostWith(sender, receiver, req.Text, PostOptions{
+		posted, err := store.PostWith(sender, req.Receiver, req.Text, PostOptions{
 			Wait: req.Wait, Interrupt: req.Interrupt, ExpectReply: req.ExpectReply,
-			Tags: PostTags{Topic: req.Topic, Run: req.Run, Fallback: fallback, TurnReply: req.TurnReply},
+			Tags: PostTags{Topic: req.Topic, Run: req.Run, Fallback: req.Fallback, TurnReply: req.TurnReply},
 		})
 		if err != nil {
 			return err
 		}
 		if req.Wait {
-			stamp := postStamp{interrupted: posted.Interrupted, receiverLive: posted.ReceiverLive, delivered: posted.Delivered, warning: posted.Warning, receiver: ok.Receiver}
+			stamp := postStamp{interrupted: posted.Interrupted, receiverLive: posted.ReceiverLive, delivered: posted.Delivered, warning: posted.Warning}
 			return d.awaitOutcome(conn, reader, posted.Waiter, posted.ID, sender, stamp)
 		}
 		ok.ID, ok.Interrupted = posted.ID, posted.Interrupted
@@ -578,7 +542,6 @@ type postStamp struct {
 	receiverLive *bool
 	delivered    *bool
 	warning      string
-	receiver     string
 }
 
 // awaitOutcome answers a waiting verb with an interim response that carries the id at once.
@@ -590,7 +553,7 @@ type postStamp struct {
 // A client that closes its connection, or a daemon that shuts down, ends the wait with no answer.
 func (d *daemon) awaitOutcome(conn net.Conn, reader *bufio.Reader, waiter *Waiter, id int64, sender Sender, stamp postStamp) error {
 	defer waiter.Cancel()
-	if err := d.write(conn, Response{OK: true, Pending: true, ID: id, Sender: sender.Name, Interrupted: stamp.interrupted, ReceiverLive: stamp.receiverLive, Delivered: stamp.delivered, Receiver: stamp.receiver}); err != nil {
+	if err := d.write(conn, Response{OK: true, Pending: true, ID: id, Sender: sender.Name, Interrupted: stamp.interrupted, ReceiverLive: stamp.receiverLive, Delivered: stamp.delivered}); err != nil {
 		return nil
 	}
 	if stamp.warning != "" {
@@ -627,7 +590,7 @@ func (d *daemon) awaitOutcome(conn net.Conn, reader *bufio.Reader, waiter *Waite
 			}
 			resp := Response{
 				OK: true, ID: id, Sender: sender.Name, Interrupted: stamp.interrupted, ReceiverLive: stamp.receiverLive,
-				Delivered: stamp.delivered, Receiver: stamp.receiver, Outcome: outcome.Kind, Stall: outcome.Stall, StallAt: outcome.StallAt,
+				Delivered: stamp.delivered, Outcome: outcome.Kind, Stall: outcome.Stall, StallAt: outcome.StallAt,
 			}
 			if outcome.Kind == OutcomeReply || outcome.Kind == OutcomeReturned || outcome.Kind == OutcomeUnanswered {
 				resp.Message = &outcome.Message

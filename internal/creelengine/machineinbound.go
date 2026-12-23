@@ -43,8 +43,6 @@ type MachineMail struct {
 	Body        string `json:"body"`
 	// Posted is when the sending machine posted the message.
 	Posted time.Time `json:"posted"`
-	// Tented marks a message whose envelope says its sender ran inside a tent.
-	Tented bool `json:"tented,omitempty"`
 }
 
 // DeliverMachine stores one message from an orch of another machine as unread mail for an orch of this hub.
@@ -61,8 +59,6 @@ type MachineMail struct {
 // So an orch the other machine forwarded the message to may answer it.
 // A reply then ends the wait on that message.
 // The mail is stamped trusted when the sender is an orch.
-// Mail a tented sender sent is dropped:
-// the drop is journaled and the refusal names the orch of the sender's hub as the route that carries it.
 func (s *Store) DeliverMachine(sender Sender, mail MachineMail) (int64, error) {
 	if err := s.requireMachineCarrier(sender, "deliver"); err != nil {
 		return 0, err
@@ -86,18 +82,7 @@ func (s *Store) DeliverMachine(sender Sender, mail MachineMail) (int64, error) {
 	if err := validateMachineLine(address.Name.String(), mail.Receiver, mail.DeliveredTo, mail.Body); err != nil {
 		return 0, err
 	}
-	refuseTented := false
-	if mail.Tented {
-		strands, err := s.readStrands()
-		if err != nil {
-			return 0, err
-		}
-		refuseTented = s.judgeReceiver(strands, mail.Receiver)
-	}
-	var (
-		id      int64
-		dropped bool
-	)
+	var id int64
 	err = s.do(func() error {
 		for _, held := range s.state.messages {
 			if held.SendingMachine == "" || held.From != mail.Sender || held.SendingID != mail.SendingID {
@@ -116,12 +101,6 @@ func (s *Store) DeliverMachine(sender Sender, mail MachineMail) (int64, error) {
 			}
 			id = held.ID
 			return nil
-		}
-		if refuseTented {
-			dropped = true
-			return s.writer.append(record{
-				Event: eventDropped, ID: s.state.newID(), From: mail.Sender, To: mail.Receiver, SendingMachine: address.Machine, Reason: tentedDropReason,
-			})
 		}
 		kind := kindMail
 		if mail.ReplyTo != 0 {
@@ -150,10 +129,6 @@ func (s *Store) DeliverMachine(sender Sender, mail MachineMail) (int64, error) {
 	})
 	if err != nil {
 		return 0, err
-	}
-	if dropped {
-		return 0, fmt.Errorf("creel: %s sent this message from inside a tent and %s runs outside one, so creel dropped it and journaled the drop; way forward: %s",
-			mail.Sender, mail.Receiver, tentedReceiverWayForward(address.Name.Shortname, address.Name.String(), mail.Receiver))
 	}
 	return id, nil
 }

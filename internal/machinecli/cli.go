@@ -27,7 +27,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/termwindow"
 	"github.com/Knatte18/loomyard/internal/vscode"
 	"github.com/Knatte18/lymnet/farmserve"
@@ -100,8 +99,6 @@ type deps struct {
 	stateDir func() (string, error)
 	// setup are the seams of the setup report.
 	setup machinesetup.Deps
-	// inTent reports whether this process runs inside a tent.
-	inTent func() bool
 	// releaseDirs returns the directories the release key and pin live in.
 	releaseDirs func() (lymrelease.Dirs, error)
 }
@@ -170,7 +167,6 @@ func productionDeps() deps {
 			return dirs.State, err
 		},
 		setup:       setupDeps(),
-		inTent:      tenting.Inside,
 		releaseDirs: netstate.ReleaseDirs,
 	}
 }
@@ -400,7 +396,7 @@ the pinned key; a machine that holds a key and no pin trusts its own.`,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `key creates this machine's release key when it has none and prints its public
 key, which lym machine release trust takes on a receiving machine. It refuses on
-a machine that pins another machine's key, and inside a tent.
+a machine that pins another machine's key.
 
 Example:
   lym machine release key`,
@@ -420,7 +416,7 @@ Example:
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `trust <machine> <public-key> pins the public key that lym machine release key
 printed on machine. It replaces an earlier pin and forgets the refused release.
-trust --clear removes the pin. It refuses inside a tent.
+trust --clear removes the pin.
 
 Example:
   lym machine release trust osl46 <public-key>

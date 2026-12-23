@@ -405,7 +405,7 @@ func listConfig(gitDir, cwd string) ([]dotgit.ConfigEntry, error) {
 	return parseConfigList(out), nil
 }
 
-// runUnconfined runs git with args in cwd, without lym's hooks, overrides or tenter's freeze, and returns its stdout.
+// runUnconfined runs git with args in cwd, without lym's hooks or overrides, and returns its stdout.
 // It serves the reads that run no hook and no program a repository's config names.
 // A git that exits non-zero returns a *GitError; a git that could not run returns the exec error.
 func runUnconfined(args []string, cwd string) (string, error) {

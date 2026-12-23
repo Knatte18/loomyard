@@ -273,7 +273,7 @@ func TestReport(t *testing.T) {
 		{
 			name: "ARefusedTokenCheckKeepsItsOwnWayForward",
 			machine: func(f *fakeMachine) {
-				f.tokenErr = errors.New("a tent resolves no token; way forward: run the command from a host shell")
+				f.tokenErr = errors.New("no token is resolved here; way forward: run the command from a host shell")
 			},
 			wantItems: map[string]wantItem{
 				"github token": {state: machinesetup.StateRefused, neededBy: []string{"lym"},

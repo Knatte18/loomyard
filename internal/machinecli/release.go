@@ -9,21 +9,13 @@ import (
 	"github.com/Knatte18/lymnet/lymrelease"
 )
 
-const (
-	// releaseEnvelopeKey is the envelope key the release verbs carry their result under.
-	releaseEnvelopeKey = "release"
-	// releaseTentRefusal ends a release verb's refusal inside a tent.
-	releaseTentRefusal = "this process runs inside a tent, and the release pin and key are this machine's trust root; " +
-		"way forward: run the verb in a shell outside any agent session"
-)
+// releaseEnvelopeKey is the envelope key the release verbs carry their result under.
+const releaseEnvelopeKey = "release"
 
 // runReleaseKey creates this machine's release key when it has none, prints its public key and returns the exit code.
-// It refuses inside a tent, and on a machine whose pin names a key that is not its own, creating no key.
+// It refuses on a machine whose pin names a key that is not its own, creating no key.
 func runReleaseKey(out io.Writer, d deps) int {
 	const verb = "lym machine release key: "
-	if d.inTent() {
-		return output.Err(out, verb+releaseTentRefusal)
-	}
 	fail := func(err error) int {
 		return output.Err(out, verb+err.Error()+"; way forward: fix the file it names, or remove a broken pin with "+
 			"lym machine release trust --clear, then run the verb again")
@@ -50,12 +42,8 @@ func runReleaseKey(out io.Writer, d deps) int {
 // runReleaseTrust pins key as the release key of machine, or removes the pin when clear is set.
 // It returns the exit code.
 // A new pin replaces the earlier one, and both forms forget the refused release.
-// It refuses inside a tent.
 func runReleaseTrust(out io.Writer, d deps, machine, key string, clear bool) int {
 	const verb = "lym machine release trust: "
-	if d.inTent() {
-		return output.Err(out, verb+releaseTentRefusal)
-	}
 	fail := func(err error) int {
 		return output.Err(out, verb+err.Error()+"; way forward: fix the cause it names, then run the verb again")
 	}

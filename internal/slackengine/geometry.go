@@ -9,7 +9,7 @@ import (
 )
 
 // The names of the files the engine holds.
-// The token lives in lym's per-user credential directory, which no tent may read.
+// The token lives in lym's per-user credential directory.
 // The socket lock and the presence live in the per-user config directory.
 // Every hub of the machine shares them.
 // The rest live in the hub's Slack directory.

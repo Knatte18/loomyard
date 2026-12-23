@@ -346,7 +346,7 @@
 // `lym loom autorun-approve` records the operator's approval of the change's editor and direnv autorun files.
 // The approval names the task head and sits under lym's per-user state directory.
 // Finalize halts on such files until it holds.
-// It refuses inside a tent, in a lym agent session and over uncommitted paths,
+// It refuses in a lym agent session and over uncommitted paths,
 // and it records nothing for a change that touches no autorun file.
 // `lym loom sampler-done` sets the done flag in the Sampler-Session record and nothing else.
 // It is refused on a recipe with no SamplerSession row and while the run stands at another row.

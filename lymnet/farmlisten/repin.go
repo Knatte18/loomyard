@@ -63,15 +63,12 @@ func AskRepin(ctx context.Context, paths Paths) error {
 // answerRepin takes the repin request of the socket peer, which speaks protocol, and answers it.
 // The answer's refusal is empty once the request is taken.
 func (h *hub) answerRepin(client *socketClient, peer socketPeer, protocol int) {
-	// An exited peer goes first: its pid may name another process, so whether it was tented is not to be trusted.
 	refusal := exitedPeerRefusal(peer)
 	switch {
 	case protocol != farmwire.ProtocolVersion:
 		refusal = fmt.Sprintf("the repin request speaks protocol %d and the farm listener protocol %d",
 			protocol, farmwire.ProtocolVersion)
 	case refusal != "":
-	case peer.tented:
-		refusal = "the repin is asked from inside a tent; way forward: run `lym gate farm start --repin` from a host shell"
 	default:
 		h.repinHeld()
 	}

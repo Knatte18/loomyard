@@ -177,16 +177,12 @@
 // A connection whose first message is of kind farmwire.FrameRepin asks for a repin in place of a lease.
 // The listener sends the held farm a repin when the farm directory holds the mark.
 // It answers the request with a message of the same kind, whose refusal is empty once the request is taken.
-// A tented process is refused it.
 // A connection whose first message is neither a lease request nor a repin request is closed with no answer.
 // So is one whose message after its grant is no run request.
-// A tented session reaches the socket like any other process of the user.
-// The listener reads the connecting process with SO_PEERCRED and holds it by its SO_PEERPIDFD.
-// Where the kernel hands out that pidfd, a lease request of a process that has exited is refused.
-// A process in another network namespace than the listener's is tented, as is one it cannot read.
-// A tented process is refused a lease.
-// Any other call's worktree goes unchecked.
-// A process of the user outside every tent can already do what a lease does.
+// The listener holds the connecting process by its SO_PEERPIDFD.
+// Where the kernel hands out that pidfd, a lease or repin request of a process that has exited is refused.
+// So is either request of a caller that cannot be read.
+// A call's worktree goes unchecked, since a process of the user can already do what a lease does.
 // The listener relays a run's commands as the call sent them, checking only the toolchain they name.
 // Rendering them in the listener would bound nothing:
 // the call's own tree's tests run any code on the farm, and the farm's sandbox is what bounds that code.

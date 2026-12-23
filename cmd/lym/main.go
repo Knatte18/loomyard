@@ -1,19 +1,16 @@
-// main.go holds the lym process entry point and its dispatch of tenter's command and of the farm server's modes.
+// main.go holds the lym process entry point and its dispatch of the farm server's modes.
 // It also holds the run function the entry point and the tests share, and the cobra root builder.
 
 // Package main is the cobra root for the lym CLI.
 // It assembles each module's Command() into a single root and mounts the shortcuts of internal/shortcutcli on it.
 // It installs --json help and delegates execution to cobra via clihelp.RunRoot.
-// A first argument `tenter` runs tenter's own command in place of that root, so none of the root's wiring runs.
-// A first argument `farm` runs the gate farm server's modes on the farm machine in the same way.
+// A first argument `farm` runs the gate farm server's modes in place of that root, so none of the root's wiring runs.
 // So does a bare first argument `serve` or `--probe`.
 // A farm server of the separate lymfarm program runs an update in those forms.
 // A farm server of lym restarts in the bare `serve` form too.
 package main
 
 import (
-	"errors"
-	"fmt"
 	"io"
 	"os"
 	"runtime/debug"
@@ -23,7 +20,6 @@ import (
 
 	"github.com/Knatte18/lymnet/netlog"
 	"github.com/Knatte18/lymnet/spawn"
-	tentercli "github.com/Knatte18/tenter/cli"
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/adoptcli"
@@ -76,7 +72,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/slackcli"
 	"github.com/Knatte18/loomyard/internal/stencilcli"
 	"github.com/Knatte18/loomyard/internal/tendercli"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/versioncli"
 	"github.com/Knatte18/loomyard/internal/viewcli"
 	"github.com/Knatte18/loomyard/internal/weavercli"
@@ -85,18 +80,13 @@ import (
 )
 
 func main() {
-	// tenter's command runs in this process, and in the processes of this binary it starts, before its restriction,
-	// so it runs ahead of the root's hooks, flags, log setup and exit steps; only package initialisers run before it.
-	if len(os.Args) > 1 && os.Args[1] == tenting.Program {
-		os.Exit(runTenter(os.Args[1:], os.Stderr))
-	}
 	// The network module's process starts, those of the farm modes included, are logged in lym's trace.
 	spawn.SetLog(logger.Info)
 	spawn.SetQuietLog(logger.Debug)
 	// The module's other log lines go to lym's logger, handed in ahead of the farm modes so that no farm line is lost.
 	netlog.Set(netlog.Sink{Debug: logger.Debug, Info: logger.Info, Warn: logger.Warn, SetOutput: logger.SetOutput})
 	// The farm modes run on a farm machine with no hub, and the run mode runs as the init of a PID namespace.
-	// So none of the root's hooks, flags, log setup or exit steps run for them either.
+	// So none of the root's hooks, flags, log setup or exit steps run for them.
 	if args, ok := farmserve.ModeArgs(os.Args[1:]); ok {
 		runFarm(args)
 	}
@@ -107,26 +97,6 @@ func main() {
 	// a removal error is left to the next start's sweep.
 	_ = lymtemp.Remove()
 	os.Exit(code)
-}
-
-// runTenter runs tenter's command on args, which open with its name, and returns the exit status.
-// The command writes its lines to stderr.
-// It drops the line for a read-only path the policy expects may be absent, which it would print at every start.
-// It is mounted under a parent of lym's name,
-// so each process of this binary it starts for one of its roles reaches it again through main.
-// A failure the command has not printed itself is printed as one line.
-func runTenter(args []string, stderr io.Writer) int {
-	parent := &cobra.Command{Use: tenting.HostCommand, SilenceErrors: true, SilenceUsage: true}
-	parent.AddCommand(tentercli.Command())
-	parent.SetArgs(args)
-	parent.SetErr(tenting.WithoutSkippedReadOnlyLines(stderr))
-	err := parent.Execute()
-	var exit *tentercli.ExitError
-	// The command has printed the line of an *ExitError itself.
-	if err != nil && !errors.As(err, &exit) {
-		fmt.Fprintf(stderr, "%s %s: %s\n", tenting.HostCommand, tenting.Program, err)
-	}
-	return tentercli.ExitStatus(err)
 }
 
 // logGitKill logs the outcome of killing a timed-out remote git command.

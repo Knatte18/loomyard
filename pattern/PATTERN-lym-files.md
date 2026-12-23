@@ -92,9 +92,6 @@ since a confined session is granted its worktree's `.lym`.
   and the cached status lines, one per launch under `lymdirs.ClaudeStatusLineDirName`.
   An account's usage, its window readings and its usage-limit block, is the machine's:
   every hub's status line and usage-limit switch write the one record, and every hub's pick reads it.
-- The Claude tent directory `lymdirs.ClaudeTentConfigDirName` holds one Claude config directory per account,
-  on which an older build ran its confined sessions.
-  lym still reads the transcripts there, and writes nothing there.
 - The deploy directory `lymdirs.DeployDirName` holds the lock `lymdirs.DeployLockName`,
   which a production deploy that signs releases holds shared while it runs.
   A gate call probes it to learn whether a release is still coming.
@@ -108,7 +105,7 @@ since a confined session is granted its worktree's `.lym`.
   A launch script is no record: it is a plain-text script replaced atomically by rename.
   It takes no lock, since one locked engine writes each anchor's directory.
 - The reed identity directory `lymdirs.ReedIdentityDirName` holds the strand identity records of each anchor, one per strand.
-  They place a strand for a process outside every tent, so a confined session must not forge them.
+  They place a strand for a process, so a confined session must not forge them.
   Reed rewrites a record under its op lock and the record's own lock, and a reader reads it with no lock.
 - The autorun approval directory `lymdirs.AutorunApprovalDirName` holds each anchor's approval record and its lock.
   The record names the task head whose editor and direnv autorun files the operator approved for landing,
@@ -124,7 +121,10 @@ since a confined session is granted its worktree's `.lym`.
   A confined session does not write it, and the pin is a receiving machine's whole trust root.
 - The credential directory `netdirs.CredentialDirName` holds lym's token files,
   the release private key `netdirs.ReleaseKeyFileName` and this machine's SSH key for each peer,
-  each named with `netdirs.PeerKeyPrefix`, and no tent may read it.
+  each named with `netdirs.PeerKeyPrefix`.
+  Resolving it moves the token files an older lym left in the config directory:
+  a file the new place lacks moves, a newer old-place file replaces the new one, and an older one is removed.
+  Held by the `TestCredentialDir_` tests in `internal/githubclient/credentialdir_test.go`.
 - The peers directory `netdirs.PeersDirName` holds the machine-wide peer record and its lock.
   It also holds the store of pending offers `netdirs.PeerPendingName` and its lock.
   It also holds the lock `netdirs.PeerServiceLockName`, which the running peer service holds,

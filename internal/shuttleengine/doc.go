@@ -43,11 +43,6 @@
 // Construction validates the pair, and every public method refuses on an unusable one,
 // so a swapped or relative pair fails loudly instead of succeeding against the wrong tree.
 //
-// # Revival
-//
-// Revival is the rewrite of a stored pane line that a resume or relaunch outside a Runner replays.
-// A tenter wrap the stored line opens with is removed, so no revived session starts inside a tent.
-//
 // # Structure
 //
 // The pure, hermetic half derives nothing and spawns nothing:

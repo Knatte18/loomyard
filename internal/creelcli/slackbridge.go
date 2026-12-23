@@ -135,9 +135,6 @@ func meetingOf(meetings []peerservice.Meeting, machine string) (peerservice.Meet
 	return meetings[at], true
 }
 
-// tentedPeerVerbs names who runs the peer verbs for a sender inside a tent, where they refuse.
-const tentedPeerVerbs = "`lym peer join` and `lym peer start` refuse inside a tent, so a tented sender asks the operator to run them"
-
 // peerLinkStep words the step that opens a peer link carrying mail to machine, from what the meeting record shows of it.
 // found is false when the record holds no meeting of machine, and readErr is the error of a record that does not read.
 func peerLinkStep(machine string, meeting peerservice.Meeting, found bool, readErr error) string {
@@ -148,18 +145,18 @@ func peerLinkStep(machine string, meeting peerservice.Meeting, found bool, readE
 		return fmt.Sprintf("the operator runs `lym peer approve` at a terminal on each machine that does not yet approve the other: "+
 			"here when `lym peer list` lists no approval of %[1]s, and on %[1]s for this machine unless %[1]s already approves it, "+
 			"which this machine cannot read without a meeting; when this machine already approves %[1]s, run `lym peer join %[1]s`, "+
-			"which names whether this machine's peer service is started and whether this machine discovers %[1]s or needs the token flow; %[2]s",
-			machine, tentedPeerVerbs)
+			"which names whether this machine's peer service is started and whether this machine discovers %[1]s or needs the token flow",
+			machine)
 	case !meeting.Linked:
 		return fmt.Sprintf("the operator runs `lym peer approve %[1]s` at a terminal here when `lym peer list` lists no approval of %[1]s; "+
 			"otherwise have %[1]s on with its peer service started by `lym peer start` there, and this machine's own peer service started: "+
-			"run `lym peer join %[1]s`, then `lym peer start` here when it reports `not started`; %[2]s",
-			machine, tentedPeerVerbs)
+			"run `lym peer join %[1]s`, then `lym peer start` here when it reports `not started`",
+			machine)
 	}
 	return fmt.Sprintf("the link to %s is open but takes no mail, and its meeting record holds one mail flag for both sides, "+
 		"so it cannot name the side that carries none; update lym on both machines, and restart a peer service whose binary predates peer mail: "+
-		"no lym verb restarts a running one, so the operator stops it, through its unit or its process, and runs `lym peer start`; %s",
-		machine, tentedPeerVerbs)
+		"no lym verb restarts a running one, so the operator stops it, through its unit or its process, and runs `lym peer start`",
+		machine)
 }
 
 // RelayPostReady answers whether the hub's relay runs, for a post from sender to the relay's program.

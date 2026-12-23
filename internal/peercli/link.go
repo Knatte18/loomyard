@@ -109,14 +109,11 @@ func (w *firstWrittenTo) Write(p []byte) (int, error) {
 }
 
 // runLink serves the command a peer's login asked for and returns the exit code.
-// It refuses inside a tent and outside a login.
+// It refuses outside a login.
 // It refuses a peer this machine's record does not approve, and a command other than `hubs` and `hub <shortname>`.
 // It refuses a hub that is unknown, off or does not name the peer.
 func runLink(ctx context.Context, in io.Reader, out io.Writer, d deps, peer string) int {
 	const sshWayForward = "way forward: sshd runs this verb for a peer's key, so ask from the peer's own session"
-	if d.inTent() {
-		return outputErr(out, "link", "this process runs inside a tent; "+sshWayForward)
-	}
 	command, connection := d.sshSession()
 	if command == "" || connection == "" {
 		return outputErr(out, "link", "no login asked for this command, since "+peerengine.OriginalCommandEnv+" and "+

@@ -29,7 +29,7 @@ const tailnetLookupBound = 5 * time.Second
 const (
 	// peerEnvelopeKey is the envelope key the peer verbs carry their result under.
 	peerEnvelopeKey = "peer"
-	// grantRefusalWayForward ends the refusal of a granting verb in a tent or under a strand.
+	// grantRefusalWayForward ends the refusal of a granting verb under a strand.
 	grantRefusalWayForward = "way forward: run the verb from a shell outside any lym session"
 	// revokedRelayNote follows a revoke's failed key line removal: the relay refuses the peer already.
 	revokedRelayNote = "; the relay already refuses the peer, since its forced command reads the record"
@@ -41,13 +41,8 @@ func outputErr(out io.Writer, verb, message string) int {
 }
 
 // refuseGrant returns a refusal when the process may not grant, and "" when it may.
-// A tent bounds the grant on a tented machine; the strand check stops the plain form where there is no tent.
 func refuseGrant(d deps) string {
-	switch {
-	case d.inTent():
-		return "this process runs inside a tent, and this verb changes which work this machine takes or hands out, which is the operator's to decide; " +
-			grantRefusalWayForward
-	case d.strandName() != "":
+	if d.strandName() != "" {
 		return "this process runs under a lym strand, and this verb changes which work this machine takes or hands out, which is the operator's to decide; " +
 			grantRefusalWayForward
 	}
@@ -373,7 +368,7 @@ func runRevoke(out io.Writer, d deps, peer string) int {
 }
 
 // runKeepOff keeps the language row off this machine, or with remove lets it run here again, and returns the exit code.
-// It refuses inside a tent and under a strand, for both forms, and a row the language table does not name.
+// It refuses under a strand, for both forms, and a row the language table does not name.
 func runKeepOff(out io.Writer, d deps, row string, remove bool) int {
 	if refusal := refuseGrant(d); refusal != "" {
 		return outputErr(out, "keep-off", refusal)
@@ -419,7 +414,7 @@ func keptOffOf(record peerengine.Record) []string {
 }
 
 // runServe switches whether this machine takes new work from its peers and returns the exit code.
-// Switching on refuses inside a tent and under a strand; ownUser records the own-user mode.
+// Switching on refuses under a strand; ownUser records the own-user mode.
 func runServe(out io.Writer, d deps, on, ownUser bool) int {
 	verb := "serve off"
 	if on {

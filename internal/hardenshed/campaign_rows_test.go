@@ -216,8 +216,8 @@ func TestCampaignSeedBrief(t *testing.T) {
 			name:      "AHarnessSubstrateNamesItsCommand",
 			packages:  []string{"src"},
 			substrate: SubstrateHarness,
-			harness:   "tenter run --grants g.toml -- prog",
-			wantSubs:  []string{"`harness`", "the command `tenter run --grants g.toml -- prog`"},
+			harness:   "sandbox-run --grants g.toml -- prog",
+			wantSubs:  []string{"`harness`", "the command `sandbox-run --grants g.toml -- prog`"},
 		},
 		{
 			name:       "ALiveTierSubstrateNamesNoLymVerb",

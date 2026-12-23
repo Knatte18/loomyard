@@ -121,7 +121,7 @@ func TestStartListeners(t *testing.T) {
 			t.Errorf("start argv = %q; want %q", argv, want)
 		}
 		if dir == "/a" {
-			return "refused in a tent\n", errors.New("exit status 1")
+			return "refused the start\n", errors.New("exit status 1")
 		}
 		return `{"listener":"end-and-start","ok":true}` + "\n", nil
 	})
@@ -129,7 +129,7 @@ func TestStartListeners(t *testing.T) {
 	if want := []string{"/a", "/b"}; !slices.Equal(dirs, want) {
 		t.Errorf("startListeners() started in %q; want %q", dirs, want)
 	}
-	for _, want := range []string{"exit status 1: refused in a tent", "end-and-start"} {
+	for _, want := range []string{"exit status 1: refused the start", "end-and-start"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("startListeners() printed %q; want it to hold %q", out.String(), want)
 		}

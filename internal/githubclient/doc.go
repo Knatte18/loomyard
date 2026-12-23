@@ -23,17 +23,9 @@
 // # The credential directory
 //
 // CredentialDir names lym's per-user credential directory, under its per-user state directory.
-// It holds the cache file, the Slack token file and the release private key, and no tent may read it.
+// It holds the cache file, the Slack token file and the release private key.
 // An older lym kept those token files in the per-user config directory.
-// A process outside a tent moves them on each resolve, under a lock, a newer file winning over an older one.
-// A process inside a tent never reads the old place.
-//
-// # Inside a tent
-//
-// A process marked as running inside a tent sends GitHub API calls to the base URL LYM_GITHUB_API_URL names.
-// That URL is the policy's GitHub API route, which adds the operator's credential.
-// It sets no Authorization header, resolves no token and never runs gh.
-// With the variable unset every call is refused with ErrNoTentRoute.
+// Each resolve moves them, under a lock, a newer file winning over an older one.
 //
 // # Why WithAuthToken is banned
 //

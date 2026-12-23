@@ -26,7 +26,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -528,9 +527,6 @@ func handFarmPairing(ctx context.Context, location *lymcwd.Location, cfg gateslo
 		cfg.Farm.SSH, strings.TrimSpace(stdout.String())), nil
 }
 
-// farmStartFromHost is the way past a refusal, inside a tent, to start the farm's listener or its server.
-const farmStartFromHost = "run `lym gate farm start` from a host shell outside any tent"
-
 // farmStartCmd builds `lym gate farm start`.
 func farmStartCmd() *cobra.Command {
 	var repin bool
@@ -544,7 +540,6 @@ The chosen peer's destination replaces ` + keyName(gateslot.FarmSSHKey) + `, and
 A hub with several live peers starts the chosen peer's server alone.
 start refuses a chosen peer that serves as its own user, which dials this machine itself:
 run ` + "`lym machine start`" + ` on that peer once each machine approves the other.
-start refuses inside a tent, since this machine's key for the peer lies out of a tent's reach.
 start fetches no lym: the farm's lym changes by a newer signed release,
 or by the operator's run of the peer setup script that ` + "`lym peer start`" + ` writes and prints on the farm machine.
 start keeps this hub's lym build, and removes the kept builds that no connected farm runs.
@@ -556,7 +551,7 @@ The farm's slots are the sum of the caps its machine approves its peers with, wh
 Concurrent starts run one, and a later one answers that a start runs.
 --repin makes the listener send the farm a repin naming the release key this machine trusts,
 which is the only way the farm's release pin is replaced.
-It refuses inside a tent and on a machine that trusts no release key,
+It refuses on a machine that trusts no release key,
 and the farm takes the repin only on a connection whose hub's token passed the handshake.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -573,15 +568,10 @@ and the farm takes the repin only on a connection whose hub's token passed the h
 
 // runFarmStart starts the farm's server of the hub that contains the seam cwd over SSH, and returns the verb's exit code.
 // With repin it also has the hub's listener send the farm this machine's release key to pin.
-// A tented process and a machine that trusts no release key are refused that before anything else is read.
-// This machine's key for the chosen peer lies in the credential directory, which no tent may read.
-// So a tented start is refused.
+// A machine that trusts no release key is refused that before anything else is read.
 func runFarmStart(ctx context.Context, out io.Writer, repin bool) int {
 	refuse := func(format string, args ...any) int {
 		return output.Err(out, "gate farm start: "+fmt.Sprintf(format, args...))
-	}
-	if err := hubgeom.RefuseHubDaemonInTent("farm start", farmStartFromHost); err != nil {
-		return refuse("%v", err)
 	}
 	if repin {
 		dirs, err := netstate.ReleaseDirs()
@@ -742,7 +732,6 @@ func startDetachedFarmVerb(location *lymcwd.Location, logName string, args ...st
 // It touches the join stamp first, so the gate calls of the next retry span start none.
 // A call that finds a pairing due decides again under the farm directory's join lock, so concurrent calls start one.
 // The pairing's output goes to the join log in the hub's farm directory.
-// Inside a tent it refuses a due pairing, since the listener the pairing starts would end with the tent's session.
 func joinFarmInBackground(location *lymcwd.Location, peer farmcore.PeerChoice, listed []string) error {
 	stateDir, err := standalonestate.UserStateDir()
 	if err != nil {
@@ -759,9 +748,6 @@ func joinFarmInBackground(location *lymcwd.Location, peer farmcore.PeerChoice, l
 	}
 	if !due(time.Now()) {
 		return nil
-	}
-	if err := hubgeom.RefuseHubDaemonInTent("farm pairing", "run `lym gate farm pair` from a host shell outside any tent"); err != nil {
-		return err
 	}
 	if err := os.MkdirAll(farmDir, 0o700); err != nil {
 		return err
@@ -788,7 +774,6 @@ func joinFarmInBackground(location *lymcwd.Location, peer farmcore.PeerChoice, l
 // and no gate call started the server within the start retry span.
 // It touches the start stamp first, so the gate calls of the next retry span start none.
 // The start's output goes to the start log in the hub's farm directory, emptied first once it passes farmStartLogCap.
-// When a start is due inside a tent, it refuses, since the start would end with the tent's session.
 func startFarmInBackground(location *lymcwd.Location, cfg gateslot.Config, peer farmcore.PeerChoice) error {
 	if cfg.Farm.SSH == "" || peer.Bar != farmcore.PeerChosen {
 		return nil
@@ -808,9 +793,6 @@ func startFarmInBackground(location *lymcwd.Location, cfg gateslot.Config, peer 
 	})
 	if !due {
 		return nil
-	}
-	if err := hubgeom.RefuseHubDaemonInTent("farm start", farmStartFromHost); err != nil {
-		return err
 	}
 	if err := touchStamp(stamp, now); err != nil {
 		return err

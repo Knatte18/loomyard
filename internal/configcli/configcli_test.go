@@ -1654,7 +1654,7 @@ func TestDispatchLayers(t *testing.T) {
 		},
 		{
 			name: "default layer of creel is refused from a slug-named session without suggesting a sandbox listing", module: creelconfig.Module, layer: "default",
-			setFlags: []string{creelconfig.TentedSlackDailyBytesKey + "=1000"}, seedBoard: creelTemplate(), prime: true, wantCode: 1, wantErr: "from the prime worktree",
+			setFlags: []string{creelconfig.TrustedHubsKey + "=[owner/repo]"}, seedBoard: creelTemplate(), prime: true, wantCode: 1, wantErr: "from the prime worktree",
 			guard: taskSessionGuard(false),
 			check: func(t *testing.T, fx hubFixture, out string) {
 				if strings.Contains(out, "creel.sandbox_hubs") {
@@ -1664,7 +1664,7 @@ func TestDispatchLayers(t *testing.T) {
 		},
 		{
 			name: "default layer of creel is refused from a run of a hub that owns this hub as a sandbox", module: creelconfig.Module, layer: "default",
-			setFlags: []string{creelconfig.TentedSlackDailyBytesKey + "=1000"}, seedBoard: creelTemplate(), prime: true, wantCode: 1, wantErr: taskSession,
+			setFlags: []string{creelconfig.TrustedHubsKey + "=[owner/repo]"}, seedBoard: creelTemplate(), prime: true, wantCode: 1, wantErr: taskSession,
 			guard: taskSessionGuard(true),
 			check: func(t *testing.T, fx hubFixture, out string) {
 				assertJSONErrContains(t, out, "creel.trusted_hubs")

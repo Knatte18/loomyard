@@ -110,7 +110,6 @@ var nilLegal = map[string]bool{
 	"Landing.ParentPushState":         true,
 	"Landing.OwedPushWayForward":      true,
 	"Landing.RemoveLeftovers":         true,
-	"Landing.Tented":                  true,
 	"Landing.Lock.Sleep":              true,
 	"InnerRun.OwnerCheck":             true,
 	"InnerRun.ParentHoldsTaskWork":    true,

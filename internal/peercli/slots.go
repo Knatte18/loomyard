@@ -16,7 +16,7 @@ import (
 // The peer's hubs, key and relay key line stay as they are.
 // It shows the old and the new cap, the farm server's pool before and after and this machine's hardware threads.
 // It asks for the operator's yes at a terminal, and yes answers that question in its place.
-// It refuses inside a tent and under a strand whether or not yes is given.
+// It refuses under a strand whether or not yes is given.
 // It also refuses with neither a terminal nor yes, a count that is no whole number of 1 or more,
 // and a peer this machine does not approve.
 func runSlots(out io.Writer, d deps, peer, count string, yes bool) int {

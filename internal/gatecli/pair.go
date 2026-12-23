@@ -36,7 +36,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -157,10 +156,6 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 	refuse := func(format string, args ...any) int {
 		return output.Err(out, "gate farm pair: "+fmt.Sprintf(format, args...))
 	}
-	if err := hubgeom.RefuseHubDaemonInTent("farm listener", "re-run `lym gate farm pair` from a host shell outside any tent"); err != nil {
-		return refuse("%v", err)
-	}
-
 	if seams.dir == "" {
 		cwd, err := lymcwd.CwdFrom(ctx)
 		if err != nil {
@@ -632,11 +627,7 @@ func writeMachineKey(dirs configengine.Dirs, key, value string) error {
 // A listener live on another address, token or forward is ended first when it records no active run.
 // One with an active run is instead waited for until it has drained, so no run in flight is cut.
 // It fails when the started listener cannot bind, exits or records nothing within bound.
-// It refuses inside a tent, where the listener would end with the tent's session and no farm could reach it.
 func startFarmListener(location *lymcwd.Location, bound time.Duration) error {
-	if err := hubgeom.RefuseHubDaemonInTent("farm listener", farmStartFromHost); err != nil {
-		return err
-	}
 	lockPath, err := farmListenerStartLockPath(location)
 	if err != nil {
 		return err

@@ -30,7 +30,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
-	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
@@ -142,7 +141,7 @@ func refuseTaskStrandCellWrite(dirs configDirs, module string, keys []string) er
 		configengine.KeyName(beamsetting.Module, beamsetting.AutonomyCellsKey), strandName)
 }
 
-// refuseAgentTrustedLoginsWrite refuses a write of board.intake_trusted_logins from an agent session or inside a tent.
+// refuseAgentTrustedLoginsWrite refuses a write of board.intake_trusted_logins from an agent session.
 // The list says whose GitHub issues reach the board with no vetting by the operator,
 // so every agent is refused, the hub's orch and a run that may write the hub as a sandbox included.
 // It refuses when module is board and a written key is board.intake_trusted_logins or an entry under it.
@@ -153,16 +152,13 @@ func refuseAgentTrustedLoginsWrite(module string, keys []string) error {
 	}) {
 		return nil
 	}
-	session := "the agent session " + os.Getenv(agentname.StrandNameEnv)
-	switch {
-	case tenting.Inside():
-		session = "a process inside a tent"
-	case os.Getenv(agentname.StrandNameEnv) == "":
+	strandName := os.Getenv(agentname.StrandNameEnv)
+	if strandName == "" {
 		return nil
 	}
-	return fmt.Errorf("a write of %s is refused from %s, since the list says whose GitHub issues reach the board with no vetting by the operator; "+
+	return fmt.Errorf("a write of %s is refused from the agent session %s, since the list says whose GitHub issues reach the board with no vetting by the operator; "+
 		"way forward: the operator runs the write from the hub's prime worktree, in a shell outside any lym session",
-		configengine.KeyName(module, boardengine.IntakeTrustedLoginsKey), session)
+		configengine.KeyName(module, boardengine.IntakeTrustedLoginsKey), strandName)
 }
 
 // refuseHubWrite runs the hub-wide write guard on a write of module.
