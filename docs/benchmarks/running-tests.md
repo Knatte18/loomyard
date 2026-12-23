@@ -39,7 +39,8 @@ Further opt-in tiers exist alongside `integration`, each but `tier5` gating a di
   It spends no tokens.
   Finalize runs it over the packages a landing's change reaches.
 - **`tier5` — the release** (`lym gate test --tier 5`): `internal/farmlive`'s tests, which install, update and probe a built `lym` and serve it to a peer.
-  The production deploy runs it before it signs a release, and signs none when it fails.
+  The production deploy that signs a release runs it before it installs anything,
+  and installs and signs nothing when it fails.
   A task's gate runs it only when the change touches a path the tier's `watch_paths` names, or under `--no-carry`.
   Finalize never runs it.
 

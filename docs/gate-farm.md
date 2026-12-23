@@ -332,10 +332,13 @@ At each of its syncs, once a minute and at each change of the peer record, it co
 into `/var/lib/lymfarm-release`, which the peer setup script makes owned by the operator and readable by the farm user.
 It shares only a release that verifies against the key the machine trusts and whose `lym` is the installed one,
 so a dev build or a hand deploy shares nothing.
-A production deploy on a machine that holds the release key first runs the hub's `release` gate key,
-`lym gate test --wait --gate release`, with the `lym` it installed.
-It signs a release only when that call passes; when it fails, `lym` stays installed and no release is written.
-It also writes none, and succeeds, when the checkout's HEAD moved while it built and tested `lym`.
+A production deploy on a machine that holds the release key runs the hub's `release` gate key,
+`lym gate test --wait --gate release`, before it installs anything.
+The `lym` already installed makes that call, or the newly built one when none is installed,
+and the release tests build the `lym` they test from the checkout.
+Only when that call passes does the deploy sync the plugins, install `lym` and sign a release;
+when it fails, the machine keeps its old `lym`, plugins and release.
+It also installs nothing, and succeeds, when the checkout's HEAD moved while it built and tested `lym`.
 That release, or one the machine's peer service installs, so reaches the farm user's server within a minute.
 A deploy on a machine without the key signs no release,
 so the `lym` it installs is shared only when it matches a release the machine already holds.
@@ -395,13 +398,16 @@ A peer whose `lym` is another build than the sender's takes none of its runs unt
 The sender's gate runs then go to another peer or stay on its own machine, and `lym gate status` names both builds.
 The runs of a `--gate finalize` call stay there only under `beam.gate_host: local`, see What a run sends.
 Under `beam.gate_host: farm` such runs fail, bar while a deploy carries the sender's own `lym` to the peers.
-The release gate that deploy runs before it signs a release runs on the sender's machine
-while every listed peer lacks only the release of the sender's own `lym`,
-since that release is signed once the call passes, and the listeners the deploy restarts then carry it to the peers.
-Every other call waits for that release while a peer lacks only it and a production deploy runs on the sender's machine,
+The release gate runs before the deploy installs anything, so the peers take its runs as any other call's.
+Where the installed `lym` has no signed release, or none was installed, every listed peer may lack only that release.
+The release gate then runs on the sender's machine,
+since its pass lets the deploy sign a release, which the listeners the deploy restarts carry to the peers.
+With no `lym` installed, the deploy runs the release gate under `--host local`, whatever the peers can take.
+Every other call waits for a release while a peer lacks only it
+and a production deploy installs and signs on the sender's machine,
 up to `farmcore.ReleaseWait` from when the peer's cause was set.
 Past that bound the deploy counts as stuck, and the call fails naming it.
-With no deploy running, the lack is waited out no longer than any other cause.
+With no deploy installing and signing, the lack is waited out no longer than any other cause.
 A call with no local candidate, bar the release gate, then waits out the peer's update to the signed release,
 up to `farmcore.ReleaseWait` from the update's start.
 

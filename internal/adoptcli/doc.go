@@ -61,7 +61,8 @@
 // `slugs` and `prime_recorded` are always present.
 // `hold` is the hold while one stands, and `fix_task` the task the check filed or found standing.
 // `prime_check` is the check state of root, and `check_lines` the lines the check posted.
-// `deploy` reports a deploy the call ran, and `warnings` a deploy state that did not read and a workspace failure.
+// `deploy` reports a deploy the call ran.
+// `warnings` holds a workspace failure and what a deploy left to do by hand.
 // `prime_beam_steps` and `prime_beam_warning` report the prime's beam steps,
 // and `prime_beam_way_forward` names `lym beam start root` when they left the prime's orch down.
 // `archives` names `lym adopt --archives` over the subjects whose owner write stood.

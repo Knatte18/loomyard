@@ -199,8 +199,8 @@ const FinalizeGateKey = "finalize"
 // An adopt runs it before it holds the hub.
 const AdoptGateKey = "adopt"
 
-// ReleaseGateKey is the name of the gate.yaml key the production deploy runs before it signs a release.
-// A failed call refuses the release.
+// ReleaseGateKey is the name of the gate.yaml key a signing production deploy runs before any install.
+// A failed call installs and signs nothing.
 // The template leaves the key out, so a hub that signs releases declares it.
 const ReleaseGateKey = "release"
 

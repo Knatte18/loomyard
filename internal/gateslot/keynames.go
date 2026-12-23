@@ -142,7 +142,7 @@ func FarmSSHKeyName() string {
 	return keyName(FarmSSHKey)
 }
 
-// ReleaseGateKeyName returns the full name of the gate.yaml key the production deploy runs before it signs a release.
+// ReleaseGateKeyName returns the full name of the gate.yaml key a signing production deploy runs before any install.
 func ReleaseGateKeyName() string {
 	return keyName(GatesKey + "." + ReleaseGateKey)
 }

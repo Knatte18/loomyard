@@ -425,7 +425,7 @@ github.com/Knatte18/loomyard/
 ├── internal/machinecli/          the `lym machine name` command, its seams and the owner sweep, `lym machine start`, which brings back what this machine owns in every live hub, keeps the desktop launchers and starts the peer service and the own-user farm server, `lym machine setup`, `lym machine release key` and `lym machine release trust`
 ├── internal/peercli/             the `lym peer` command: `start`, `offer`, `approve`, `slots`, which changes an approved peer's slot cap alone, `join`, which is groundwork that approves nothing, `revoke`, `keep-off`, `list`, `serve on|off` and the forced command `link`, which lists the hubs an own-user runner may link to and relays its session to a hub's listener, thin calls into `lymnet/peerengine`
 ├── internal/versioncli/          the `lym version` command: the running lym's build and the serial of the release this machine holds
-├── internal/netstate/            lym's resolver of the per-user state directory it hands to the release and peer packages, and the running-deploy lock there
+├── internal/netstate/            lym's resolver of the per-user state directory it hands to the release and peer packages, and the lock a signing deploy holds there while it installs and signs
 ├── internal/machinesetup/        the report of what this machine lacks for lym and its live hubs: lym's own programs, each hub's language rows' programs, the claude program, the GitHub token and the Claude accounts, each with its fix
 ├── internal/sleepjournal/        the machine's suspends and hibernates read from systemd-sleep's journal entries, spawning no process, a stdlib-only leaf
 ├── internal/lymdirs/             the two directory-name tokens (`_lym` durable, `.lym` ephemeral), a leaf that imports only the network module's names
@@ -1304,12 +1304,13 @@ User-facing modules each get one `lym <module>` namespace:
   It also replaces a listener that records a farm lacking only a release of this machine's own `lym`,
   so the farm connects again and is offered that release.
   Such a listener with an active run it leaves as it is, and that farm is offered the release at its next connection.
-  A production deploy (`go run ./tools/deploy`) on a machine that holds a release key also runs the hub's `release`
-  gate key, `lym gate test --wait --gate release`, with the `lym` it installed.
-  Only when that call passes does it write a signed release and run `replace-listener` in each hub whose farm is on;
-  when it fails, `lym` stays installed and no release is written.
+  A production deploy (`go run ./tools/deploy`) on a machine that holds a release key first runs the hub's `release`
+  gate key, `lym gate test --wait --gate release`, with the `lym` already installed.
+  Only when that call passes does it sync the plugins, install the new `lym`, write a signed release
+  and run `replace-listener` in each hub whose farm is on;
+  when it fails, nothing is installed and no release is written.
   When the checkout's HEAD moved while the deploy built and tested `lym`,
-  a passing call writes no release either, runs no `replace-listener`, and the deploy succeeds.
+  a passing call installs nothing either, and the deploy succeeds.
   A linked machine that trusts that key has its listener install the release its farm offers.
   Each peer link carries releases both ways, so a deploy reaches a machine through any peer that holds its release.
   The listener provisions the farm it holds for the hub's language, Go, .NET or Python as `gate.scoper` names it:

@@ -5,7 +5,6 @@ package main
 import (
 	"debug/buildinfo"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -15,7 +14,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/loomyard/tools/internal/devbin"
 	"github.com/Knatte18/lymnet/lymrelease"
@@ -37,94 +36,115 @@ func run(dev bool) error {
 		return err
 	}
 
-	var releaseDirs lymrelease.Dirs
-	var signing bool
-	var hubs []hubFarm
-	var source releaseSource
-	if !dev {
-		porcelain, err := gitOut(root, "status", "--porcelain")
-		if err != nil {
-			return fmt.Errorf("git status: %w", err)
-		}
-		if err := dirtyError(porcelain); err != nil {
-			return err
-		}
-		commit, err := pushedGate(root)
-		if err != nil {
-			return err
-		}
-		if err := syncPlugins(root); err != nil {
-			return err
-		}
-		if releaseDirs, err = netstate.ReleaseDirs(); err != nil {
-			return err
-		}
-		if _, signing, err = lymrelease.PrivateKey(releaseDirs); err != nil {
-			return err
-		}
-		if signing {
-			// Held from before the install until the deploy ends on any path:
-			// a farm call waits out a peer's lack of the installed lym's release only while this lock says one is coming.
-			deployLock, err := netstate.DeployLockPath()
-			if err != nil {
-				return err
-			}
-			held, err := netstate.HoldDeployLock(deployLock)
-			if err != nil {
-				return err
-			}
-			defer held.Release()
-			// The hubs are read before the install: a new lym drains every running listener,
-			// and a drained listener's record no longer holds its farm.
-			if hubs, err = readHubFarms(); err != nil {
-				return err
-			}
-			// The release is read before the build, and signed only while HEAD still names its commit after the release gate.
-			// A signed release then names a commit HEAD held both before the build and after the release gate.
-			if source, err = readReleaseSource(root, commit); err != nil {
-				return err
-			}
-		}
-	}
-
 	destDir, err := resolveDest(dev)
 	if err != nil {
 		return err
 	}
-
-	name := binaryName()
-	tag := gitTag(root)
-
 	// Stamp internal/buildinfo.Channel so a dev-installed binary seeds but does not refresh an untouched stencil.
 	// Only a production-stamped binary refreshes one.
-	ldflags := "-X github.com/Knatte18/loomyard/internal/buildinfo.Channel=production"
 	if dev {
-		ldflags = "-X github.com/Knatte18/loomyard/internal/buildinfo.Channel=dev"
+		return buildAndInstall(root, destDir, "-X github.com/Knatte18/loomyard/internal/buildinfo.Channel=dev")
 	}
-	program := lymProgram()
-	dest := filepath.Join(destDir, program.name)
-	err = installBinary(dest, func(out string) error {
-		fmt.Printf("Building %s @ %s -> %s\n", program.name, tag, dest)
-		build := buildCommand(root, out, ldflags, program)
-		build.Stdout, build.Stderr = os.Stdout, os.Stderr
-		if err := build.Run(); err != nil {
-			return fmt.Errorf("go build %s: %w", program.pkg, err)
+	return deployProduction(root, destDir, "-X github.com/Knatte18/loomyard/internal/buildinfo.Channel=production")
+}
+
+// deployProduction deploys the checkout at root, which must be clean and pushed, with lym going into destDir.
+// It signs a release when this machine holds a release key.
+func deployProduction(root, destDir, ldflags string) error {
+	porcelain, err := gitOut(root, "status", "--porcelain")
+	if err != nil {
+		return fmt.Errorf("git status: %w", err)
+	}
+	if err := dirtyError(porcelain); err != nil {
+		return err
+	}
+	commit, err := pushedGate(root)
+	if err != nil {
+		return err
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	dirs, err := netstate.ReleaseDirs()
+	if err != nil {
+		return err
+	}
+	_, signing, err := lymrelease.PrivateKey(dirs)
+	if err != nil {
+		return err
+	}
+	if !signing {
+		if err := syncPlugins(root, home); err != nil {
+			return err
 		}
+		if err := buildAndInstall(root, destDir, ldflags); err != nil {
+			return err
+		}
+		warnOfOtherLyms(destDir, binaryName())
 		return nil
+	}
+
+	deployLock, err := netstate.DeployLockPath()
+	if err != nil {
+		return err
+	}
+	defer lymtemp.Remove()
+	buildDir, err := lymtemp.MkdirTemp("deploy-")
+	if err != nil {
+		return err
+	}
+	return signedDeploy{
+		root:        root,
+		commit:      commit,
+		home:        home,
+		dirs:        dirs,
+		deployLock:  deployLock,
+		buildDir:    buildDir,
+		destDir:     destDir,
+		program:     lymProgram(),
+		ldflags:     ldflags,
+		releaseGate: func(lym string, hostLocal bool) error { return runReleaseGate(root, lym, hostLocal) },
+	}.run()
+}
+
+// buildAndInstall builds lym from the checkout at root with ldflags and installs it in destDir.
+func buildAndInstall(root, destDir, ldflags string) error {
+	program := lymProgram()
+	tag := gitTag(root)
+	dest := filepath.Join(destDir, program.name)
+	err := installBinary(dest, func(out string) error {
+		fmt.Printf("Building %s @ %s -> %s\n", program.name, tag, dest)
+		return buildInto(root, out, ldflags, program)
 	})
 	if err != nil {
 		return err
 	}
+	return reportInstall(tag, dest)
+}
+
+// buildInto builds program in the module at root, writes the binary to out and prints what the build prints.
+func buildInto(root, out, ldflags string, program buildProgram) error {
+	build := buildCommand(root, out, ldflags, program)
+	build.Stdout, build.Stderr = os.Stdout, os.Stderr
+	if err := build.Run(); err != nil {
+		return fmt.Errorf("go build %s: %w", program.pkg, err)
+	}
+	return nil
+}
+
+// reportInstall prints that the binary at dest was installed from the commit tag names.
+func reportInstall(tag, dest string) error {
 	info, err := os.Stat(dest)
 	if err != nil {
 		return fmt.Errorf("stat built binary: %w", err)
 	}
-	fmt.Printf("Deployed %s @ %s  (%d KB)  %s\n", program.name, tag, info.Size()/1024, dest)
+	fmt.Printf("Deployed %s @ %s  (%d KB)  %s\n", filepath.Base(dest), tag, info.Size()/1024, dest)
+	return nil
+}
 
-	if dev {
-		return nil
-	}
-
+// warnOfOtherLyms prints a warning when destDir is not on PATH, and one for each other lym called name there.
+func warnOfOtherLyms(destDir, name string) {
 	pathDirs := filepath.SplitList(os.Getenv("PATH"))
 	if !onPath(pathDirs, destDir) {
 		fmt.Printf("  WARNING: %s is not on PATH - add it so 'lym' resolves globally.\n", destDir)
@@ -132,41 +152,6 @@ func run(dev bool) error {
 	for _, other := range otherLymBinaries(pathDirs, destDir, name, lymMainPackage) {
 		fmt.Printf("  WARNING: another %s on PATH: %s - remove it; production lym lives only in %s.\n", name, other, destDir)
 	}
-
-	if !signing {
-		return nil
-	}
-	// The release tests run on the installed lym before the release is signed, so a failure leaves no release to send.
-	releaseGate := exec.Command(filepath.Join(destDir, name), "gate", "test", "--wait", "--gate", gateslot.ReleaseGateKey)
-	releaseGate.Dir = root
-	releaseGate.Stdout, releaseGate.Stderr = os.Stdout, os.Stderr
-	fmt.Printf("Running the %s gate before signing the release\n", gateslot.ReleaseGateKey)
-	if err := releaseGate.Run(); err != nil {
-		return fmt.Errorf("lym is installed and no release is written: the %[1]s gate failed: %[2]w; "+
-			"way forward: if lym refused the call because the hub's gate.yaml declares no %[3]s, "+
-			"declare it from the prime with `lym config gate`; if a test failed, fix it and land the fix; "+
-			"then deploy again", gateslot.ReleaseGateKey, err, gateslot.ReleaseGateKeyName())
-	}
-	head, err := gitOut(root, "rev-parse", "HEAD")
-	if err != nil {
-		return fmt.Errorf("lym is installed and no release is written: git rev-parse HEAD: %w", err)
-	}
-	err = writeRelease(source, head, releaseDirs, destDir, hubs)
-	// A commit landed during the deploy, and failing would halt the caller over a release left to that commit's deploy.
-	if errors.Is(err, errCheckoutMoved) {
-		fmt.Printf("lym is installed and no release is written: %v\n", err)
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("lym is installed and no release is written: %w", err)
-	}
-	startListeners(os.Stdout, hubs, func(dir string, argv []string) (string, error) {
-		start := exec.Command(filepath.Join(destDir, name), argv...)
-		start.Dir = dir
-		output, err := start.CombinedOutput()
-		return string(output), err
-	})
-	return nil
 }
 
 // buildProgram is the program the deploy installs: its main package, installed file name and CGO_ENABLED value.
@@ -331,17 +316,13 @@ func parseMarketplace(data []byte) (marketplace, error) {
 	return m, nil
 }
 
-// syncPlugins mirrors each installed plugin's git-tracked files into its Claude Code cache directory:
+// syncPlugins mirrors each installed plugin's git-tracked files at root into its Claude Code cache directory:
 // <home>/.claude/plugins/cache/<marketplace>/<plugin>/<version>.
 // `/plugin update` is version-gated and skips an unchanged version,
 // so this mirrors regardless of version.
 // A plugin not yet installed is skipped with the install command to run.
-func syncPlugins(root string) error {
+func syncPlugins(root, home string) error {
 	m, err := readMarketplace(root)
-	if err != nil {
-		return err
-	}
-	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
 	}

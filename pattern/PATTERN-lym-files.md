@@ -94,7 +94,7 @@ since a confined session is granted its worktree's `.lym`.
   An account's usage, its window readings and its usage-limit block, is the machine's:
   every hub's status line and usage-limit switch write the one record, and every hub's pick reads it.
 - The deploy directory `lymdirs.DeployDirName` holds the lock `lymdirs.DeployLockName`,
-  which a production deploy that signs releases holds shared while it runs.
+  which a production deploy that signs releases holds shared from just before its install until it ends.
   A gate call probes it to learn whether a release is still coming.
 - The host wait directory `lymdirs.HostWaitDirName` holds one wait record per remote host.
   A network failure against the host starts its wait, which every hub's git network calls to that host wait out.

@@ -47,15 +47,20 @@ type deployOutcome struct {
 // deployStale runs the `landing.deploy` command when a deploy is due, and returns what it ran.
 // It is due when the state has a command and the prime's head is ahead of the running build.
 // A state that does not read is a warning naming the hand deploy, and nothing runs.
+// After a deploy that succeeds, a build still behind or a state that does not read is such a warning too.
 // A deploy that fails stops the step, naming its log and rerun, the command that adopts again.
 // The hold stands meanwhile, since a run let go under the old lym fails on code that lym does not know.
 func deployStale(deps adoptDeps, rerun string) (ran *deployOutcome, warning string, err error) {
 	if deps.DeployState == nil {
 		return nil, "", nil
 	}
+	const (
+		unread     = "whether the installed lym predates the prime's head could not be read"
+		handDeploy = "run the hub's landing deploy in the prime before any run goes on"
+	)
 	state, err := deps.DeployState()
 	if err != nil {
-		return nil, fmt.Sprintf("whether the installed lym predates the prime's head could not be read (%v), so no deploy ran; way forward: if it does, run the hub's landing deploy in the prime before any run goes on", err), nil
+		return nil, fmt.Sprintf("%s (%v), so no deploy ran; way forward: if it does, %s", unread, err, handDeploy), nil
 	}
 	if state.Command == "" || !state.Behind {
 		return nil, "", nil
@@ -64,6 +69,14 @@ func deployStale(deps adoptDeps, rerun string) (ran *deployOutcome, warning stri
 	ran = &deployOutcome{Installed: state.Installed, Head: state.Head, Log: logPath}
 	if err != nil {
 		return ran, "", stopWith("fix the cause, then re-run `"+rerun+"`", "lym adopt: the installed lym was built from %s, which the prime's head %s is ahead of, and the landing deploy failed: %w; log: %s; the owner is written and the hold stands, so no run goes on under the old lym", state.Installed, state.Head, err, logPath)
+	}
+	// A deploy may succeed without installing, as when the prime's head moves while it builds.
+	after, err := deps.DeployState()
+	if err != nil {
+		return ran, fmt.Sprintf("%s after the landing deploy (%v); log: %s; way forward: if it does, %s", unread, err, logPath, handDeploy), nil
+	}
+	if after.Behind {
+		return ran, fmt.Sprintf("the installed lym still predates the prime's head %s after the landing deploy, as when the head moved during it; log: %s; way forward: %s", after.Head, logPath, handDeploy), nil
 	}
 	return ran, "", nil
 }

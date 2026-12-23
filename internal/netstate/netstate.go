@@ -1,5 +1,5 @@
 // netstate.go returns the release and peer places of the current user.
-// It also holds and probes the lock that says a production deploy is running.
+// It also holds and probes the lock that says a production deploy that signs releases is installing and signing.
 
 package netstate
 
@@ -37,7 +37,7 @@ func PeerDirs() (peerengine.Dirs, error) {
 	return peerengine.UserDirs(state), nil
 }
 
-// DeployLockPath returns the current user's lock that a running production deploy holds.
+// DeployLockPath returns the current user's lock that a signing production deploy holds while it installs and signs.
 // It returns an error when the environment names no state directory.
 func DeployLockPath() (string, error) {
 	state, err := standalonestate.UserStateDir()
@@ -56,7 +56,7 @@ func HoldDeployLock(path string) (*lock.FileLock, error) {
 	return lock.AcquireReadLock(path)
 }
 
-// DeployRunning reports whether a deploy holds the deploy lock at path.
+// DeployRunning reports whether a deploy holds the deploy lock at path, as it does while it installs and signs.
 // A path with no lock file, the empty path among them, has no holder.
 func DeployRunning(path string) (bool, error) {
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {

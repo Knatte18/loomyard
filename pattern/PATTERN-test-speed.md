@@ -14,7 +14,7 @@ The hub declares its tiers in `gate.yaml`, numbered `tier0` through `tier5`, and
 | `tier2` | a real tmux server, no LLM | slower, runs in the keys that list it and by hand |
 | `tier3` | a real LLM session or a real desktop session | billed for an LLM, compiled by every gate and run by hand only |
 | `tier4` | the network and a real GitHub repository, no LLM | run by Finalize over the packages a landing's change reaches, as `gate.tiers.tier4.diff_only` sets |
-| `tier5` | what `tier1` needs, for the tests of a release: a built `lym` installed, updated, probed and served to a peer | run by the production deploy before it signs a release, by hand, and by a task key only for a change `gate.tiers.tier5.watch_paths` matches or under `--no-carry` |
+| `tier5` | what `tier1` needs, for the tests of a release: a built `lym` installed, updated, probed and served to a peer | run by the production deploy that signs a release before it installs anything, by hand, and by a task key only for a change `gate.tiers.tier5.watch_paths` matches or under `--no-carry` |
 
 - A package builds one test binary that holds every tier's tests, and the tier is chosen at run time.
   `internal/testkit/tiergate` reads `LYM_TEST_TIER`, one tier (`1`) or a range up to a tier (`0-2`),
@@ -69,7 +69,7 @@ No site spells a tier list, a scope or a test command.
 | `pr-review` | PR-Review's gate over the agent's commits | `diff` |
 | `upkeep` | the board-tidy agent of the prime's dobby, on the main branch | `marked` |
 | `darn-guards` | Darn-Write's guard pass, each time its verify gate passes, and Weave's guard pass once its implementer is done; a failure goes to the row's cold gate fixer, never to the writer | `marked`, declared by the hub, since the template leaves the key out |
-| `release` | the production deploy, before it signs a release; a failed call refuses the release | `all`, declared by the hub, since the template leaves the key out |
+| `release` | the production deploy that signs a release, before it installs anything; a failed call refuses the install and the release | `all`, declared by the hub, since the template leaves the key out |
 | By hand | the `tier3` tier | |
 
 ### No gate runs `tier3`
@@ -98,7 +98,8 @@ They matter when a release goes out, and their package imports `internal/testkit
 - `gate.tiers.tier5.watch_paths` names the farm, release and peer code the tests reach, and the tests themselves.
   A task key's call runs `tier5` whole when the change touches one of those paths, and runs no test of it otherwise.
   A call under `--no-carry` runs it whole on any change.
-- The production deploy runs `lym gate test --wait --gate release` before it signs a release, and signs none when the call fails.
+- The production deploy that signs a release runs `lym gate test --wait --gate release` before it installs anything,
+  and installs and signs nothing when the call fails.
 - Bound: a change that breaks the farm through a path the patterns miss passes every task gate and Finalize,
   and fails at the next release.
 

@@ -4,7 +4,6 @@
 package main
 
 import (
-	"cmp"
 	"crypto/ed25519"
 	"errors"
 	"slices"
@@ -18,7 +17,6 @@ import (
 )
 
 // TestSignRelease holds that a release is signed above every known serial, and refused when none can be known.
-// A HEAD that left the released commit is refused as a moved checkout, whatever lym is stamped with.
 func TestSignRelease(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -27,59 +25,30 @@ func TestSignRelease(t *testing.T) {
 		return []hubFarm{{held: true, record: farmlisten.State{Farms: []farmlisten.Farm{{ReleaseSerials: serials}}}}}
 	}
 	tests := []struct {
-		name   string
-		commit string
-		// head is set only where HEAD left the commit.
-		head          string
-		builtRevision string
+		name          string
 		releaseSerial uint64
 		hubs          []hubFarm
 		wantSerial    uint64
 		wantRefusal   string
-		wantMoved     bool
 	}{
 		{
-			name: "EmptyDirectoryWithNoConnectedFarm", commit: "c0ffee", builtRevision: "c0ffee",
+			name: "EmptyDirectoryWithNoConnectedFarm",
 			hubs: []hubFarm{
 				{held: true},
 				{record: farmlisten.State{Farms: []farmlisten.Farm{{ReleaseSerials: []uint64{9000}}}}},
 			},
 			wantRefusal: "lym gate farm pair",
 		},
-		{
-			name: "EmptyDirectorySignsAboveTheFarmsSerials", commit: "c0ffee", builtRevision: "c0ffee",
-			hubs: connected(5000, 9000, 7000), wantSerial: 9001,
-		},
-		{
-			name: "FarmNamingNoneSignsAtTheTime", commit: "c0ffee", builtRevision: "c0ffee",
-			hubs: connected(), wantSerial: 1000,
-		},
-		{
-			name: "HeldReleaseSignsAboveItsSerial", commit: "c0ffee", builtRevision: "c0ffee",
-			releaseSerial: 7000, wantSerial: 7001,
-		},
-		{
-			name: "LymStampedWithAnotherCommit", commit: "c0ffee", builtRevision: "deadbeef", releaseSerial: 7000,
-			wantRefusal: "way forward: deploy again",
-		},
-		{name: "LymWithNoStamp", commit: "c0ffee", releaseSerial: 7000, wantRefusal: "-buildvcs=false"},
-		{
-			name: "HeadMovedAfterTheStamp", commit: "c0ffee", head: "deadbeef", builtRevision: "c0ffee", releaseSerial: 7000,
-			wantRefusal: "from c0ffee to deadbeef", wantMoved: true,
-		},
-		{
-			name: "HeadMovedBeforeTheStamp", commit: "c0ffee", head: "deadbeef", builtRevision: "deadbeef", releaseSerial: 7000,
-			wantRefusal: "from c0ffee to deadbeef", wantMoved: true,
-		},
+		{name: "EmptyDirectorySignsAboveTheFarmsSerials", hubs: connected(5000, 9000, 7000), wantSerial: 9001},
+		{name: "FarmNamingNoneSignsAtTheTime", hubs: connected(), wantSerial: 1000},
+		{name: "HeldReleaseSignsAboveItsSerial", releaseSerial: 7000, wantSerial: 7001},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			signed, err := signRelease(releaseInput{
 				key:           key,
-				commit:        tt.commit,
-				head:          cmp.Or(tt.head, tt.commit),
-				builtRevision: tt.builtRevision,
+				commit:        "c0ffee",
 				now:           time.Unix(0, 1000),
 				platform:      "linux/amd64",
 				releaseSerial: tt.releaseSerial,
@@ -88,9 +57,6 @@ func TestSignRelease(t *testing.T) {
 			if tt.wantRefusal != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantRefusal) {
 					t.Fatalf("signRelease() error = %v; want one naming %q", err, tt.wantRefusal)
-				}
-				if got := errors.Is(err, errCheckoutMoved); got != tt.wantMoved {
-					t.Errorf("errors.Is(%v, errCheckoutMoved) = %t; want %t", err, got, tt.wantMoved)
 				}
 				return
 			}
@@ -103,6 +69,32 @@ func TestSignRelease(t *testing.T) {
 			}
 			if manifest.Serial != tt.wantSerial {
 				t.Errorf("signRelease() serial = %d; want %d", manifest.Serial, tt.wantSerial)
+			}
+		})
+	}
+}
+
+func TestCheckStamp_RefusesALymNotStampedWithTheCommit(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name        string
+		revision    string
+		wantRefusal string
+	}{
+		{"StampedWithTheCommit", "c0ffee", ""},
+		{"StampedWithAnotherCommit", "deadbeef", "way forward: deploy again"},
+		{"NoStamp", "", "-buildvcs=false"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := checkStamp(tt.revision, "c0ffee")
+			if tt.wantRefusal == "" && err != nil {
+				t.Fatalf("checkStamp() error: %v", err)
+			}
+			if tt.wantRefusal != "" && (err == nil || !strings.Contains(err.Error(), tt.wantRefusal)) {
+				t.Errorf("checkStamp() error = %v; want one naming %q", err, tt.wantRefusal)
 			}
 		})
 	}

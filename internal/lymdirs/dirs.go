@@ -304,7 +304,7 @@ const TestTimingRedundancyLockName = "redundancy.lock"
 const DeployDirName = "deploy"
 
 // DeployLockName is the lock in that directory.
-// A deploy that signs releases holds it shared while it runs.
+// A deploy that signs releases holds it shared from just before its install until it ends.
 const DeployLockName = "running.lock"
 
 // PeerPortFirst is the lowest loopback port the peer record pins for a hub a peer sends work from.

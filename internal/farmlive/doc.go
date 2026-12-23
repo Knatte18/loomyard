@@ -4,7 +4,8 @@
 // It holds tests alone, and no production code imports it.
 //
 // Its tests matter when a release goes out, so they run in tier5, apart from every other package's tests.
-// The production deploy runs that tier before it signs a release, and it runs by hand with `lym gate test --tier 5`.
+// The production deploy that signs a release runs that tier before it installs anything,
+// and it runs by hand with `lym gate test --tier 5`.
 // A task's gate runs it only when the change touches the farm, release or peer code they test.
 // The tier's watched paths in the hub's gate config name that code.
 package farmlive

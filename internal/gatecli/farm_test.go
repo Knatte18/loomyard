@@ -707,8 +707,8 @@ func TestAConnectedFarmThatTakesNoRun(t *testing.T) {
 	}
 
 	// A farm-host call of the release gate runs here while its peer lacks only the release of this machine's lym.
-	// A farm-host call of any other key waits for that release while a deploy here runs to sign it.
-	// It fails past that bound or with no deploy running.
+	// A farm-host call of any other key waits for that release while a deploy here installs and signs.
+	// It fails past that bound or with no deploy installing and signing.
 	// It also waits out the farm's update to the signed release for longer than a farm-first run does.
 	deployLock := filepath.Join(dir, "deploy", "running.lock")
 	lacking := farmlisten.Farm{BuildDown: "the farm runs another build", AwaitsOwnRelease: true}
@@ -747,7 +747,7 @@ func TestAConnectedFarmThatTakesNoRun(t *testing.T) {
 		for gate, want := range lack.want {
 			e := &execution{placeOn: beamsetting.GateHostFarm, request: testRequest{gate: gate}}
 			if got := e.decideRoute([]peerFarm{{peer: "farm-b", err: err}}, map[string]string{}, "", 0); got.Route != want {
-				t.Errorf("decideRoute() of a farm-host call of the %q key, down for %v with a deploy running %v, = route %d over %v; want %d",
+				t.Errorf("decideRoute() of a farm-host call of the %q key, down for %v with the deploy lock held %v, = route %d over %v; want %d",
 					gate, lack.age, lack.deploying, got.Route, err, want)
 			}
 		}

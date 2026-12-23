@@ -8,27 +8,33 @@
 // Outside macOS every lym it builds, production or dev, is linked statically,
 // so it runs on a machine whose C library differs from the builder's.
 // A gate farm machine runs a hub's lym as its farm server, and a dev hub's lym is a dev build.
-// Every deploy installs lym by building it beside its target and renaming it over the target,
+// Every deploy installs lym by writing it beside its target and renaming it over the target,
 // so a process starting it while it deploys never finds the file open for writing.
 // No pointer on origin records the deployed commit, since machines take a new build at different times.
 //
-// On a machine holding a release key, a production deploy runs the hub's release gate key with the lym it installed.
-// Under a farm gate host that call runs on this machine while every listed peer lacks only the release it precedes.
-// From before the install until it exits, such a deploy holds the machine's deploy lock.
-// A farm call that lacks only that release waits for it while the lock is held.
-// When that call passes, it signs a release:
-// a manifest naming the commit, lym's digest and the `ly` plugin's tree hash, with the plugin's files.
-// The deploy reads that commit and those files before it builds lym,
-// and it signs only when HEAD still names the commit after that call passes.
-// When the build and that call pass but HEAD has moved, the deploy writes no release and succeeds.
-// The newer commit is then released by a deploy of its own.
-// A failed build or call fails the deploy, whether or not HEAD moved.
-// It refuses a lym whose stamp names another commit.
+// On a machine holding a release key, a production deploy tests the commit before it installs anything:
+//
+//  1. It reads the commit and the `ly` plugin's files, and builds lym into a temporary directory.
+//  2. It runs the hub's release gate key on the checkout.
+//  3. It checks that HEAD still names the commit, that the tree is still clean and that the built lym is stamped
+//     with the commit.
+//  4. It syncs the plugins, installs the lym it built, signs the release and starts the farm listeners.
+//
+// A failed build, release gate call or check fails the deploy and leaves the machine as it was.
+// When HEAD has moved, the deploy installs nothing and succeeds, and the newer commit takes a deploy of its own.
+//
+// The lym already installed runs the release gate, so the hub's farm listener and config stay as they are.
+// Its tests build the lym they test from the checkout.
+// With no lym installed, the one the deploy built runs it, and that call runs on this machine alone.
+//
+// The deploy holds the machine's deploy lock from just before the install until it exits.
+// A farm call that lacks only the release waits for it while the lock is held.
+//
+// The release is a manifest naming the commit, lym's digest and the `ly` plugin's tree hash, with the plugin's files.
 // The key is the release's authority.
 // A linked machine that pinned its public half installs the release its farm listener is offered.
-// The deploy then brings the farm listener of each hub whose farm is on onto the new lym.
-// That carries the release to the farm.
-// A machine without a key writes no release.
+// The farm listener of each hub whose farm is on, started on the new lym, carries the release to the farm.
+// A machine without a key runs no release gate and writes no release.
 //
 // -dev (deploy-dev / deploy-dev.cmd) builds the working tree as-is for internal tests:
 // it writes lym into <repoRoot>/.dev-bin (see tools/internal/devbin) and touches nothing else.

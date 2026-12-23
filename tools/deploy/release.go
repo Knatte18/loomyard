@@ -20,7 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/lymrelease"
 )
@@ -37,13 +36,9 @@ type hubFarm struct {
 	held bool
 }
 
-// readHubFarms returns the live hubs of this machine whose farm is on.
+// readHubFarms returns the live hubs whose farm is on, of the user whose per-user lym state directory is stateDir.
 // A hub that cannot be read is printed and left out.
-func readHubFarms() ([]hubFarm, error) {
-	stateDir, err := standalonestate.UserStateDir()
-	if err != nil {
-		return nil, err
-	}
+func readHubFarms(stateDir string) ([]hubFarm, error) {
 	records, err := hubregistry.Open(stateDir)
 	if err != nil {
 		return nil, err
@@ -88,17 +83,10 @@ func readHubFarm(hubPath string) (hubFarm, bool, error) {
 	return hubFarm{primeDir: prime.WorktreePath(), record: record, held: held}, true, nil
 }
 
-// errCheckoutMoved marks a release left unsigned because the checkout's HEAD left the commit being released.
-var errCheckoutMoved = errors.New("the checkout's HEAD moved")
-
 // releaseInput holds every fact a release is signed from.
 type releaseInput struct {
-	key    ed25519.PrivateKey
-	commit string
-	// head is the commit the checkout's HEAD names once the release gate has passed.
-	head string
-	// builtRevision is the VCS revision stamped into the installed lym, empty when it carries none.
-	builtRevision  string
+	key            ed25519.PrivateKey
+	commit         string
 	now            time.Time
 	platform       string
 	plugin         lymrelease.PluginRef
@@ -109,27 +97,26 @@ type releaseInput struct {
 	hubs          []hubFarm
 }
 
+// checkStamp refuses a lym that is not stamped with commit, since every receiver would refuse its release.
+// revision is the VCS revision stamped into that lym, empty when it carries none.
+func checkStamp(revision, commit string) error {
+	if revision == "" {
+		return fmt.Errorf("lym carries no revision stamp, so it is not known to be the commit %s being released; "+
+			"way forward: deploy from a checkout whose `.git` is a directory, "+
+			"without `-buildvcs=false` in GOFLAGS", commit)
+	}
+	if revision != commit {
+		return fmt.Errorf("lym is stamped with revision %q, not with the commit %s being released; "+
+			"way forward: deploy again", revision, commit)
+	}
+	return nil
+}
+
 // signRelease signs the manifest of in, with a serial above every release this machine knows of.
 // The serial is above the release directory's.
 // When the directory holds no release, it is above every serial a connected farm names.
 // It refuses when the directory holds no release and no farm is connected, since no serial floor is then known.
-// A HEAD that no longer names the commit is refused with errCheckoutMoved.
-// lym may then have been built or tested from another commit's files.
-// It refuses a lym that is not stamped with the commit, since every receiver's probe would refuse that release.
 func signRelease(in releaseInput) (lymrelease.Signed, error) {
-	if in.head != in.commit {
-		return lymrelease.Signed{}, fmt.Errorf("%w from %s to %s while lym was built and tested; "+
-			"way forward: a deploy of the newer commit releases it", errCheckoutMoved, in.commit, in.head)
-	}
-	if in.builtRevision == "" {
-		return lymrelease.Signed{}, fmt.Errorf("the installed lym carries no revision stamp, so it is not known to be "+
-			"the commit %s being released; way forward: deploy from a checkout whose `.git` is a directory, "+
-			"without `-buildvcs=false` in GOFLAGS", in.commit)
-	}
-	if in.builtRevision != in.commit {
-		return lymrelease.Signed{}, fmt.Errorf("the installed lym is stamped with revision %q, not with the commit %s "+
-			"being released; way forward: deploy again", in.builtRevision, in.commit)
-	}
 	floor := in.releaseSerial
 	if floor == 0 {
 		connected := false
@@ -203,13 +190,11 @@ func readReleaseSource(root, commit string) (releaseSource, error) {
 	return source, nil
 }
 
-// writeRelease signs a release of source and of the lym installed in destDir.
+// writeRelease signs a release of source and of the installed binary lym.
 // It writes the release into the release directory of dirs.
-// head is the commit the checkout's HEAD names now.
-func writeRelease(source releaseSource, head string, dirs lymrelease.Dirs, destDir string, hubs []hubFarm) error {
+func writeRelease(source releaseSource, dirs lymrelease.Dirs, lym string, hubs []hubFarm) error {
 	in := releaseInput{
 		commit:         source.commit,
-		head:           head,
 		now:            time.Now(),
 		platform:       lymrelease.ThisPlatform(),
 		plugin:         source.plugin,
@@ -225,12 +210,14 @@ func writeRelease(source releaseSource, head string, dirs lymrelease.Dirs, destD
 	}
 	in.key = key
 
-	lym := filepath.Join(destDir, binaryName())
+	// Deploys run at once, so another one may have replaced the file since this one installed it.
 	stamp, err := buildvcs.OfFile(lym)
 	if err != nil {
 		return fmt.Errorf("read the installed lym's stamp: %w", err)
 	}
-	in.builtRevision = stamp.Revision
+	if err := checkStamp(stamp.Revision, source.commit); err != nil {
+		return err
+	}
 	if in.lymSHA256, err = lymrelease.FileSHA256(lym); err != nil {
 		return fmt.Errorf("hash the installed lym: %w", err)
 	}

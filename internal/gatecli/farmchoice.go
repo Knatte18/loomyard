@@ -76,7 +76,8 @@ type farmRefusal struct {
 	updating bool
 	// awaitsRelease says the cause's one lack is a release of this machine's own lym, which this machine has yet to sign.
 	awaitsRelease bool
-	// deploying says a production deploy of this machine ran as such a lack was read, so the release is still coming.
+	// deploying says a production deploy of this machine was installing and signing as such a lack was read,
+	// so the release is still coming.
 	deploying bool
 }
 
@@ -123,7 +124,7 @@ func (g machineGrant) granted() bool {
 // A peer lost a moment ago, a draining listener and a first dial that is due each count.
 // So does a refusal no older than the redial grace, or an update's or deploy's no older than farmcore.FarmFirstWait.
 // A run with no local candidate holds an update's or deploy's up to farmcore.ReleaseWait, bar to a release gate call.
-// So does a lack of only the release of this machine's own lym while a deploy here runs, bar to a release gate call.
+// So does a lack of only this machine's own release while a deploy here installs and signs, bar to a release gate call.
 // With no peer to wait for, a run with this machine as a candidate returns the farms' cause with nothing held,
 // so it waits locally exactly as with no farm, and a run with none fails, naming each peer's cause and the way forward.
 // While it waits it weighs the candidates once each choice period.
@@ -159,7 +160,7 @@ func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time
 		cause := farmsCause(farms)
 		// A call whose host is farm runs here only as a release gate whose every peer lacks just the release it precedes.
 		if e.farmPinned() {
-			cause = fmt.Sprintf("the call runs the gate of %s, and every listed peer lacks only the release its pass lets this machine sign: %s",
+			cause = fmt.Sprintf("the call runs the gate of %s, every listed peer lacks only a release of this machine's lym, and the call's pass lets this machine sign a newer one: %s",
 				gateslot.ReleaseGateKeyName(), cause)
 		}
 		return placement{cause: cause}
@@ -428,7 +429,7 @@ func candidateFarms(farms []peerFarm, decision farmcore.RouteDecision) []peerFar
 // A refusal past farmlisten.RedialGrace counts as the peer being unable to take the run.
 // An update's or deploy's refusal has farmcore.FarmFirstWait instead.
 // In a run with no local candidate, bar to the release gate, it has farmcore.ReleaseWait.
-// So has a refusal for lack of this machine's own release while a deploy here runs, bar to the release gate.
+// So has a lack of only this machine's own release while a deploy here installs and signs, bar to the release gate.
 // A listener that is draining or not yet running counts as a peer expected to dial.
 // A run with no local candidate waits for such a peer.
 // So does a farm-first run while waited, the time it has waited for one, is under farmcore.FarmFirstWait.
@@ -464,7 +465,7 @@ func (e *execution) decideRoute(farms []peerFarm, failed map[string]string, keep
 }
 
 // waitsOutRelease reports whether the call waits up to farmcore.ReleaseWait for a peer that refusal keeps from it.
-// It does when the refusal's one lack is the release of this machine's own lym and a deploy here runs to sign it.
+// It does when the refusal's one lack is this machine's own release and a deploy here is installing and signing.
 // The release gate call that release waits on does not.
 func (e *execution) waitsOutRelease(refusal *farmRefusal) bool {
 	return refusal.awaitsRelease && refusal.deploying && e.request.gate != gateslot.ReleaseGateKey
@@ -552,7 +553,7 @@ func farmsCause(farms []peerFarm) string {
 // The cause names each unable peer's own cause and the way forward: the same command again once a peer takes runs.
 // When none comes to, the operator takes the step each peer's cause names on that peer.
 // A peer refusing for lack of this machine's own release also names the deploy:
-// one stuck short of signing it, or none running to sign it.
+// one stuck short of signing it, or none installing and signing.
 // For a row this machine keeps off, the operator may also remove that keep-off here.
 func (e *execution) failPlacement(run tierRun, farms []peerFarm, failed map[string]string, decision farmcore.RouteDecision) placement {
 	causes := make([]string, 0, len(decision.Unable))
@@ -562,7 +563,7 @@ func (e *execution) failPlacement(run tierRun, farms []peerFarm, failed map[stri
 			cause = farm.err.Error()
 			var refusal *farmRefusal
 			if errors.As(farm.err, &refusal) && refusal.awaitsRelease && e.request.gate != gateslot.ReleaseGateKey {
-				lack := "no production deploy is running on this machine to sign a release of its lym; " +
+				lack := "no production deploy is installing and signing on this machine; " +
 					"a release already signed reaches the peer once its farm reconnects, and with none signed"
 				if refusal.deploying {
 					lack = fmt.Sprintf("no release of this machine's lym came within %s of that cause, "+

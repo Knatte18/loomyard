@@ -51,7 +51,7 @@ type listenerLeaser struct {
 	chosen bool
 	// asksForFarm says the call expects the farm, so it also waits for the dial awaitedDial names.
 	asksForFarm bool
-	// deployLock is the lock a running deploy of this machine holds, empty when the call could not name it.
+	// deployLock is the lock a deploy here holds while it installs and signs, empty when the call could not name it.
 	deployLock string
 	// now is the clock the wait cases read.
 	now func() time.Time

@@ -255,7 +255,8 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 				logger.Warn("gate test: cannot start the farm's server over SSH", "cause", err)
 			}
 		}
-	} else if farmcore.MayJoinFarm(listener) {
+	} else if farmcore.MayJoinFarm(listener) && request.host != beamsetting.GateHostLocal {
+		// A pairing starts a listener, which a call of host local starts none of.
 		if err := joinFarmInBackground(location, peer, cfg.Farm.Peers); err != nil {
 			logger.Warn("gate test: cannot pair the hub with the farm machine this machine is paired with", "cause", err)
 		}

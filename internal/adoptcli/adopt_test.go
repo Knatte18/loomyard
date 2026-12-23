@@ -77,7 +77,9 @@ type world struct {
 	deploy         deployState
 	deployStateErr error
 	deployErr      error
-	deployed       []string
+	// deployInstallsNothing makes a successful deploy leave the running lym behind the prime's head.
+	deployInstallsNothing bool
+	deployed              []string
 	// picked lists the slugs whose Claude account the adopt picked, in order, and resolveErr refuses its slug's pick.
 	picked     []string
 	resolveErr map[string]error
@@ -197,6 +199,9 @@ func (w *world) deps() adoptDeps {
 		RunDeploy: func(command string) (string, error) {
 			w.order = append(w.order, "deploy")
 			w.deployed = append(w.deployed, command)
+			if w.deployErr == nil && !w.deployInstallsNothing {
+				w.deploy.Behind = false
+			}
 			return deployLogName, w.deployErr
 		},
 		Workspace: func() error {
@@ -774,6 +779,18 @@ func TestAdopt(t *testing.T) {
 			want := deployOutcome{Installed: staleBuild.Installed, Head: staleBuild.Head, Log: deployLogName}
 			if got.Deploy == nil || *got.Deploy != want {
 				t.Errorf("deploy = %+v; want %+v", got.Deploy, want)
+			}
+			if len(got.Warnings) != 0 {
+				t.Errorf("warnings = %q; want none after a deploy that installed", got.Warnings)
+			}
+		}},
+		{name: "ADeployThatInstallsNothingIsAWarningNamingTheHandDeploy", req: request{Root: true}, setup: func(w *world) {
+			w.deploy, w.deployInstallsNothing = staleBuild, true
+		}, check: func(t *testing.T, _ *world, got outcome, _ error) {
+			if !slices.ContainsFunc(got.Warnings, func(line string) bool {
+				return strings.Contains(line, "still predates the prime's head") && strings.Contains(line, "run the hub's landing deploy")
+			}) {
+				t.Errorf("warnings = %q; want one naming the hand deploy", got.Warnings)
 			}
 		}},
 		{name: "AFailedDeployEndsWithTheHoldStandingAndNoCheckOrBeamStep", req: request{Slugs: []string{"alpha"}, Root: true}, wantErr: "the landing deploy failed: exit code 1; log: deploy.log", setup: func(w *world) {
