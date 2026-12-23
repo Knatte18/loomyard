@@ -28,7 +28,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -869,12 +868,7 @@ func (fz *Finalize) readConfigBeforeMerge() {
 // The changes and their base are read before the call's first merge of the parent, the parent values again here.
 // It names each key whose tip value differs from both the fork point and the parent, with all three values.
 // A file the parent came to hold, a comments-only change and a key the parent already holds are not named.
-// Nor are beam.autonomy, beam.orch_wake_batched, beam.report_batch_min and any beam.autonomy_cells entry.
-// Nor are the beam.triage_, beam.piecer and beam.answerer keys.
-// Each is the worktree's own setting, so a child's value is never meant for its parent.
-// A beam's landing also leaves out beam.account, beam.task_account and beam.pull_request, a new beam's start settings,
-// and every key neither the fork point nor the parent holds:
-// the beam's own worktree set each, so none is meant for the parent.
+// Nor is a key the worktree sets for itself.
 // Finalize never carries those files, so the notice tells the orchestrator to re-apply each change meant for the parent.
 // A read or parse failure is logged and reported in the notice instead of stopping the landing.
 func (fz *Finalize) configChangeNotice() string {
@@ -894,12 +888,7 @@ func (fz *Finalize) configChangeNotice() string {
 		return strings.Join(strings.Fields(line), " ")
 	}
 
-	unnamedBeamKeys := []string{beamsetting.AutonomyKey, beamsetting.TriageCadenceKey, beamsetting.TriageTypesKey, beamsetting.TriageQuietMinKey, beamsetting.TriageBatchMinKey, beamsetting.TriageBatchCountKey, beamsetting.OrchWakeBatchedKey, beamsetting.ReportBatchMinKey, beamsetting.PiecerKey, beamsetting.PiecerTimeoutMinKey, beamsetting.TriageAgentKey, beamsetting.TriageAgentTimeoutMinKey, beamsetting.AnswererKey, beamsetting.AnswererTimeoutMinKey}
 	beamLanding := fz.deps.PullRequest.BeamRecord != nil
-	if beamLanding {
-		unnamedBeamKeys = append(unnamedBeamKeys, beamsetting.AccountKey, beamsetting.TaskAccountKey, beamsetting.PullRequestKey)
-	}
-
 	var keyed, unread []string
 	for _, file := range changes.Files {
 		now, differs := current.Contents[file]
@@ -916,11 +905,7 @@ func (fz *Finalize) configChangeNotice() string {
 			continue
 		}
 		var named []string
-		for _, key := range keys {
-			ownKey := module == beamsetting.Module && (slices.Contains(unnamedBeamKeys, key.Key) || key.Key == beamsetting.AutonomyCellsKey || strings.HasPrefix(key.Key, beamsetting.AutonomyCellsKey+"."))
-			if ownKey || beamLanding && key.Base == configengine.AbsentValue && key.Parent == configengine.AbsentValue {
-				continue
-			}
+		for _, key := range namedConfigKeys(module, keys, beamLanding) {
 			named = append(named, fmt.Sprintf("%s.%s: base %s, tip %s, parent %s", module, key.Key, key.Base, key.Tip, key.Parent))
 		}
 		if len(named) > 0 {

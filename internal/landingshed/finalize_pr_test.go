@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,10 +16,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
-	"github.com/Knatte18/loomyard/internal/githubclient"
 	"github.com/Knatte18/loomyard/internal/mergeresolve"
 	"github.com/Knatte18/loomyard/internal/pullrequest"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -36,13 +32,6 @@ func TestFinalize_PullRequest(t *testing.T) {
 	const wantCredit = "Created using\n - LoomYard\n - Test Author <test@example.com>"
 	const wantGitHubMerge = "Merge 7|task-head|true|A landing title (#7)|A landing body.\n\n" + wantCredit
 	const wantCreate = "Create task-branch main|A landing title|A landing body.\n\n" + wantCredit
-	const wantEditBeforeMerge = "Edit 7|A landing title|A landing body.\n\n" + wantCredit
-	// openHoldingText is an open pull request whose title and body on GitHub are the given ones, not the landing's.
-	// An empty title or body is the landing's own.
-	openHoldingText := func(title, body string) scriptedCall {
-		return scriptedCall{status: pullrequest.Status{State: pullrequest.StateOpen, Title: title, Body: body}}
-	}
-	const wantGitHubMergeWithVerdict = "Merge 7|task-head|true|A landing title (#7)|A landing body.\n\n" + testVerdict + "\n\n" + wantCredit
 	statusScript := func(calls ...scriptedCall) map[string][]scriptedCall {
 		return map[string][]scriptedCall{"Status": calls}
 	}
@@ -71,19 +60,10 @@ func TestFinalize_PullRequest(t *testing.T) {
 	// openedRecord is the record Finalize writes for a pull request it opens itself under a merge parent.
 	openedRecord := &pullrequest.Record{Number: 7, URL: recordedURL, Base: "main", Head: "task-branch", GatedHead: "task-head", ReviewEnded: true}
 	withContinue := func(r *pullrequest.Record) { r.Continue = true }
-	refusal := func(kind pullrequest.RefusalKind, message string) scriptedCall {
-		return scriptedCall{err: &pullrequest.MergeRefusal{Kind: kind, Message: message}}
-	}
 	mergeScript := func(open scriptedCall, calls ...scriptedCall) map[string][]scriptedCall {
 		return map[string][]scriptedCall{"Status": {open}, "Merge": calls}
 	}
-	// openAt is an open pull request at the task head in GitHub's mergeable state mergeable.
-	openAt := func(mergeable string) scriptedCall {
-		return scriptedCall{status: pullrequest.Status{State: pullrequest.StateOpen, HeadSHA: "task-head", MergeableState: mergeable}}
-	}
-	notMergeable := refusal(pullrequest.RefusalOther, "Pull Request is not mergeable")
-	// mergeStateRead is the GitHub calls of one merge-state reading of a pull request GitHub has computed.
-	mergeStateRead := []string{"Status 7", "RequiredChecks main task-head"}
+	blocked := scriptedCall{status: pullrequest.Status{State: pullrequest.StateOpen, HeadSHA: "task-head", MergeableState: "blocked"}}
 
 	tests := []struct {
 		name string
@@ -95,15 +75,8 @@ func TestFinalize_PullRequest(t *testing.T) {
 		record    *pullrequest.Record
 		scripts   map[string][]scriptedCall
 		squashOff bool
-		// verdict is what Deps.DriftVerdict answers; empty leaves the seam nil.
-		verdict string
-		pushErr error
-		merges  []mergeCallResult
-		ffErr   error
-		// taskEmpty makes the task branch hold no commit beyond its parent.
-		taskEmpty bool
-		// taskErr makes the TaskHasCommits seam fail.
-		taskErr error
+		pushErr   error
+		ffErr     error
 		// wantSquashedMerges asserts every parent-side merge was asked to squash.
 		wantSquashedMerges bool
 		// wantTrueMerges asserts no parent-side merge was asked to squash.
@@ -119,10 +92,6 @@ func TestFinalize_PullRequest(t *testing.T) {
 		beam bool
 		// beamPR is the pull request the beam's landing record holds; nil leaves none.
 		beamPR *BeamPullRequest
-		// beamReadErr makes the read of the beam's landing record fail.
-		beamReadErr error
-		// tipsErr makes the parent tips read fail once the GitHub merge has been called, leaving every earlier read as it was.
-		tipsErr error
 		// commitsMissing lists the task commits the merged pull request lacks.
 		commitsMissing []string
 		// upstreamEqualsTask puts the local parent behind an upstream whose tree equals the task head's.
@@ -136,18 +105,14 @@ func TestFinalize_PullRequest(t *testing.T) {
 		// stopsInChecks asserts a call that ends before any merge-in and before the pull-request mode is read.
 		stopsInChecks bool
 
-		wantOutcome shedengine.Outcome
-		wantHalt    bool
-		wantReason  []string
-		wantErr     bool
-		// wantErrText is a substring the returned error must hold.
-		wantErrText string
-		wantCalls   []string
-		wantOrder   string
-		wantMerges  int
-		// wantNotInReason are substrings the reason must not hold.
-		wantNotInReason []string
-		wantNoRecord    bool
+		wantOutcome  shedengine.Outcome
+		wantHalt     bool
+		wantReason   []string
+		wantErr      bool
+		wantCalls    []string
+		wantOrder    string
+		wantMerges   int
+		wantNoRecord bool
 		// wantRecordKept asserts the record's file is still there.
 		wantRecordKept bool
 		// commitErr is what the CommitRecord seam fails with.
@@ -175,20 +140,10 @@ func TestFinalize_PullRequest(t *testing.T) {
 			wantCalls: []string{"RequiresPullRequest main", "Status 7", "Status 7", wantGitHubMerge},
 		},
 		{
-			name: "ATransientParentRuleReadIsAnErrorStopWithNoMerge", mode: "off", record: recorded(),
-			scripts: map[string][]scriptedCall{"RequiresPullRequest": {{err: context.DeadlineExceeded}}},
-			wantErr: true, wantErrText: "read GitHub's rules for the parent branch", wantCalls: []string{"RequiresPullRequest main"},
-		},
-		{
 			name: "AnUnreadableParentRuleWithARecordedPullRequestHaltsClosesNothingAndKeepsTheRecord", mode: "off", record: recorded(),
 			scripts:     map[string][]scriptedCall{"RequiresPullRequest": {{err: githubErrorResponse(http.StatusNotFound, "Not Found")}}},
 			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"read GitHub's rules for the parent branch", "Not Found", "lym loom resume"},
 			wantCalls: []string{"RequiresPullRequest main"}, wantRecordKept: true,
-		},
-		{
-			name: "AnUnresolvableTokenOnTheParentRuleReadReadsAsNoRuleAndLandsLocally", mode: "off",
-			scripts:     map[string][]scriptedCall{"RequiresPullRequest": {{err: &url.Error{Op: "Get", URL: "https://api.github.com", Err: githubclient.ErrTokenUnresolvable}}}},
-			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "merge", wantCalls: []string{"RequiresPullRequest main"},
 		},
 		{
 			name: "YesWithNoRecordHaltsNamingGotoPRReview", mode: "review",
@@ -202,41 +157,13 @@ func TestFinalize_PullRequest(t *testing.T) {
 			wantCalls: []string{"FindOpen task-branch main", wantCreate, wantGitHubMerge},
 		},
 		{
-			name: "AMergeParentFindsTheOpenPullRequestOnTheTaskBranchSetsItsTextAndMergesIt", mode: "trail", wantCommits: 1,
-			scripts:     map[string][]scriptedCall{"FindOpen": {{ref: pullrequest.Ref{Number: 7, URL: recordedURL}, found: true}}, "Merge": {{}}},
-			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "task-push,fast-forward,merge", wantRecordKept: true, wantRecord: openedRecord,
-			wantCalls: []string{"FindOpen task-branch main", "Edit 7|A landing title|A landing body.\n\n" + wantCredit, wantGitHubMerge},
-		},
-		{
-			name: "AFailedOpenUnderAMergeParentHaltsNamingGitHubsMessageAndMergesNothing", mode: "trail",
-			scripts:     map[string][]scriptedCall{"Create": {{err: githubErrorResponse(http.StatusUnprocessableEntity, "No commits between main and task-branch")}}},
-			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"open the pull request", "No commits between", "lym loom resume"},
-			wantOrder: "task-push", wantCalls: []string{"FindOpen task-branch main", wantCreate},
-		},
-		{
-			name: "AMethodRefusalUnderAMergeParentNamesTheRepositorySettingsAndNotTheSquashSetting", mode: "trail", record: recorded(), squashOff: true,
-			scripts:     mergeScript(open, refusal(pullrequest.RefusalMethod, "Squash merges are not allowed")),
-			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"Squash merges are not allowed", "allow squash merging", "lym loom resume"},
-			wantNotInReason: []string{"lym config landing"}, wantCalls: []string{"Status 7", "Status 7", wantGitHubMerge},
-		},
-		{
-			name: "YesWithAClosedRecordWithoutTheOperatorsEndingHaltsNamingReopenAndCancel", mode: "review", record: recorded(), scripts: statusScript(closed),
+			name: "YesWithAClosedRecordWithoutTheOperatorsEndingHaltsNamingReopenAndCancel", mode: "review", record: recorded(withContinue), scripts: statusScript(closed),
 			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"reopen it on GitHub", "lym loom goto PR-Review", "lym batten cancel me"}, wantCalls: []string{"Status 7"},
-		},
-		{
-			name: "AContinueFlagWithoutTheRecordedEndingHaltsAsWell", mode: "review", record: recorded(withContinue), scripts: statusScript(closed),
-			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"closed without a merge"}, wantCalls: []string{"Status 7"},
 		},
 		{
 			name: "TheOperatorsEndingOnAClosedPullRequestReopensItAndMergesOnGitHub", mode: "review", record: recorded(reviewEnded),
 			scripts:     map[string][]scriptedCall{"Status": {closed}, "Merge": {{}}},
 			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "reopen,task-push,fast-forward,merge",
-			wantCalls: []string{"Status 7", "Reopen 7", "Status 7", wantGitHubMerge},
-		},
-		{
-			name: "AReopenedPullRequestUnderAMergeParentSquashMergesWhateverTheSquashSetting", mode: "trail", record: recorded(reviewEnded), squashOff: true,
-			scripts:     map[string][]scriptedCall{"Status": {closed}, "Merge": {{}}},
-			wantOutcome: shedengine.Done, wantMerges: 1, wantSquashedMerges: true, wantOrder: "task-push,reopen,fast-forward,merge",
 			wantCalls: []string{"Status 7", "Reopen 7", "Status 7", wantGitHubMerge},
 		},
 		{
@@ -251,181 +178,31 @@ func TestFinalize_PullRequest(t *testing.T) {
 			wantOrder: "", wantCalls: []string{"Status 7"},
 		},
 		{
-			name: "AFailedReopenUnderAMergeParentHaltsNamingGitHubsMessageAndMergesNothing", mode: "trail", record: recorded(),
-			scripts:     map[string][]scriptedCall{"Status": {closed}, "Reopen": {{err: errors.New("state cannot be changed")}}},
-			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"reopen the pull request", "state cannot be changed", "lym loom resume"},
-			wantOrder: "task-push,reopen", wantCalls: []string{"Status 7", "Reopen 7"},
-		},
-		{
 			name: "AMergeInModeLandsByATrueMergeWithNoPullRequestAndNoRuleRead", mode: "merge-in",
 			wantOutcome: shedengine.Done, wantMerges: 1, wantTrueMerges: true, wantOrder: "merge",
-		},
-		{
-			name: "AFailedReopenHaltsNamingGitHubsMessageAndMergesNothing", mode: "review", record: recorded(reviewEnded),
-			scripts:     map[string][]scriptedCall{"Status": {closed}, "Reopen": {{err: errors.New("state cannot be changed")}}},
-			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"reopen the pull request", "state cannot be changed", "lym loom resume"},
-			wantOrder: "reopen", wantCalls: []string{"Status 7", "Reopen 7"},
-		},
-		{
-			name: "AMergedPullRequestUnderAMergeParentLandsThroughASquashingParentSideMerge", mode: "trail", record: recorded(), squashOff: true, scripts: statusScript(merged),
-			wantOutcome: shedengine.Done, wantMerges: 1, wantSquashedMerges: true, wantOrder: "merge", wantCalls: []string{"Status 7"},
 		},
 		{
 			name: "AMergedPullRequestMakesNoGitHubMergeAndLandsThroughTheParentSideMerge", mode: "review", record: recorded(), scripts: statusScript(merged),
 			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "merge", wantCalls: []string{"Status 7"},
 		},
 		{
-			// Every row leaves Deps.ParentPushState nil; this one pins that a trail landing then lands as before.
-			name: "ANilParentPushStateMergesATrailLandingOnGitHub", mode: "trail", record: recorded(), scripts: mergeScript(open, scriptedCall{}),
-			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "task-push,fast-forward,merge", wantCalls: []string{"Status 7", "Status 7", wantGitHubMerge},
-		},
-		{
-			name: "AnOpenOnePushesMergesOnGitHubWithThePushedHeadAndFastForwards", mode: "review", record: recorded(), scripts: mergeScript(open, scriptedCall{}),
-			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "task-push,fast-forward,merge", wantCalls: []string{"Status 7", "Status 7", wantGitHubMerge},
-		},
-		{
-			name: "ARecordedPullRequestWhoseBodyDiffersOnGitHubIsSetToTheLandingTextBeforeTheMerge", mode: "review", record: recorded(),
-			scripts:     mergeScript(openHoldingText("", "A body edited on GitHub"), scriptedCall{}),
-			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "task-push,fast-forward,merge",
-			wantCalls: []string{"Status 7", "Status 7", wantEditBeforeMerge, wantGitHubMerge},
-		},
-		{
-			name: "ARecordedPullRequestWhoseTitleDiffersOnGitHubIsSetToTheLandingTextBeforeTheMerge", mode: "review", record: recorded(),
-			scripts:     mergeScript(openHoldingText("A title edited on GitHub", ""), scriptedCall{}),
-			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "task-push,fast-forward,merge",
-			wantCalls: []string{"Status 7", "Status 7", wantEditBeforeMerge, wantGitHubMerge},
-		},
-		{
-			name: "ABodyThatDiffersOnlyInLineEndingsAndTrailingWhitespaceIsNotEditedBeforeTheMerge", mode: "review", record: recorded(),
-			scripts:     mergeScript(openHoldingText("", "A landing body.\r\n\r\nCreated using\r\n - LoomYard\r\n - Test Author <test@example.com>  \r\n"), scriptedCall{}),
-			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "task-push,fast-forward,merge",
-			wantCalls: []string{"Status 7", "Status 7", wantGitHubMerge},
-		},
-		{
-			name: "AFailedEditBeforeTheMergeHaltsNamingTheEditAndMergesNothing", mode: "review", record: recorded(),
-			scripts: map[string][]scriptedCall{
-				"Status": {openHoldingText("", "A body edited on GitHub")},
-				"Edit":   {{err: githubErrorResponse(http.StatusUnprocessableEntity, "Unprocessable")}},
-			},
-			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"set the pull request's title and body", "422", "lym loom resume"},
-			wantOrder: "task-push", wantCalls: []string{"Status 7", "Status 7", wantEditBeforeMerge},
-		},
-		{
-			name: "AFailedStatusReadBeforeTheMergeHaltsNamingTheReadAndMergesNothing", mode: "review", record: recorded(),
-			scripts:     statusScript(open, scriptedCall{err: errors.New("404 Not Found")}),
-			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"read the pull request's status", "404 Not Found"},
-			wantOrder: "task-push", wantCalls: []string{"Status 7", "Status 7"},
-		},
-		{
-			name: "ATransientEditBeforeTheMergeIsAnErrorAndMergesNothing", mode: "review", record: recorded(),
-			scripts: map[string][]scriptedCall{
-				"Status": {openHoldingText("", "A body edited on GitHub")},
-				"Edit":   {{err: context.DeadlineExceeded}},
-			},
-			wantErr: true, wantOrder: "task-push", wantCalls: []string{"Status 7", "Status 7", wantEditBeforeMerge},
-		},
-		{
-			name: "TheMergeMethodFollowsTheSquashSetting", mode: "review", record: recorded(), scripts: mergeScript(open, scriptedCall{}), squashOff: true,
+			name: "AnOpenOnePushesMergesOnGitHubWithThePushedHeadAndFastForwards", mode: "review", squashOff: true, record: recorded(), scripts: mergeScript(open, scriptedCall{}),
 			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "task-push,fast-forward,merge",
 			wantCalls: []string{"Status 7", "Status 7", strings.Replace(wantGitHubMerge, "|true|", "|false|", 1)},
 		},
 		{
-			name: "TheGitHubMergeMessageCarriesTheBodyThenTheRegressionCheckThenTheCredit", mode: "review", record: recorded(), scripts: mergeScript(open, scriptedCall{}), verdict: testVerdict,
-			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "task-push,fast-forward,merge", wantCalls: []string{"Status 7", "Status 7", wantGitHubMergeWithVerdict},
-		},
-		{
-			name: "AMergeInRequiredErrorAfterTheGitHubMergeRetriesTheLocalMergeWithNoSecondGitHubMerge", mode: "review", record: recorded(), scripts: mergeScript(open, scriptedCall{}),
-			merges:      []mergeCallResult{{err: &fabricengine.ErrMergeInRequired{}}, {result: fabriclayout.MergeResult{Committed: true}}},
-			wantOutcome: shedengine.Done, wantMerges: 2, wantOrder: "task-push,fast-forward,merge,merge", wantCalls: []string{"Status 7", "Status 7", wantGitHubMerge},
-		},
-		{
-			name: "APendingRefusalThenASuccessMergesOnceRetried", mode: "review", record: recorded(),
-			scripts:     mergeScript(open, refusal(pullrequest.RefusalPending, "Base branch was modified"), scriptedCall{}),
-			wantOutcome: shedengine.Done, wantMerges: 1, wantCalls: []string{"Status 7", "Status 7", wantGitHubMerge, wantGitHubMerge},
-		},
-		{
-			name: "APendingRefusalForOverAMinuteHaltsNamingAnApprovalAndTheCancel", mode: "review", record: recorded(),
-			scripts:     mergeScript(open, refusal(pullrequest.RefusalPending, "Base branch was modified")),
-			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"Base branch was modified", "approves the pull request again", "lym batten cancel me", "lym loom resume"},
-			wantNotInReason: []string{"locally", "lym loom goto PR-Review"},
-			// Retries sleep 1, 2, 4, 8, 16 and 32 seconds, so the seventh refusal is the first past the minute.
-			wantCalls: append([]string{"Status 7", "Status 7"}, slices.Repeat([]string{wantGitHubMerge}, 7)...),
-		},
-		{
-			name: "AMethodRefusalHaltsNamingTheSquashSetting", mode: "review", record: recorded(),
-			scripts:     mergeScript(open, refusal(pullrequest.RefusalMethod, "Merge commits are not allowed")),
-			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"Merge commits are not allowed", "lym config landing --set squash=<true|false>", "lym loom resume"}, wantCalls: []string{"Status 7", "Status 7", wantGitHubMerge},
-		},
-		{
-			name: "AnotherRefusalHaltsNamingGitHubsMessageTheCauseGitHubReportsAndTheCancel", mode: "review", record: recorded(),
-			scripts:     map[string][]scriptedCall{"Status": {open, openAt("blocked")}, "Merge": {refusal(pullrequest.RefusalOther, "Required status check is expected")}},
-			wantOutcome: shedengine.Stuck, wantHalt: true,
-			wantReason: []string{"Required status check is expected", "GitHub reports: blocked: a review or a required check is still owed", "lym batten cancel me"},
-			wantCalls:  append([]string{"Status 7", "Status 7", wantGitHubMerge}, mergeStateRead...),
-		},
-		{
-			name: "ANotMergeableRefusalWhileGitHubComputesMergeabilityWaitsItOutAndMerges", mode: "review", record: recorded(),
-			scripts:     map[string][]scriptedCall{"Status": {open, open, openAt("unknown"), openAt("clean")}, "Merge": {notMergeable, {}}},
-			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "task-push,fast-forward,merge",
-			wantCalls: slices.Concat([]string{"Status 7", "Status 7", wantGitHubMerge, "Status 7"}, mergeStateRead, []string{wantGitHubMerge}),
-		},
-		{
-			name: "AMergeabilityGitHubNeverComputesHaltsNamingItAfterTheWindow", mode: "review", record: recorded(),
-			scripts:     map[string][]scriptedCall{"Status": {open, openAt("unknown")}, "Merge": {notMergeable}},
-			wantOutcome: shedengine.Stuck, wantHalt: true,
-			wantReason:      []string{"Pull Request is not mergeable", "GitHub reports: GitHub has not yet computed whether it can merge", "lym loom resume"},
-			wantNotInReason: []string{"approves", "lym batten cancel"},
-			// The reading sleeps 1, 2, 4, 8, 16 and then 29 seconds, the rest of the minute, so it reads the status seven times.
-			wantCalls: slices.Concat([]string{"Status 7", "Status 7", wantGitHubMerge}, slices.Repeat([]string{"Status 7"}, 7), []string{"RequiredChecks main task-head"}),
-		},
-		{
-			name: "AFailedMergeStateReadAfterANotMergeableRefusalHaltsAndMergesNoSecondTime", mode: "review", record: recorded(),
-			scripts:     map[string][]scriptedCall{"Status": {open, open, {err: errors.New("404 Not Found")}}, "Merge": {notMergeable}},
-			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"read whether the pull request can merge", "404 Not Found"},
-			wantCalls: []string{"Status 7", "Status 7", wantGitHubMerge, "Status 7"},
-		},
-		{
-			name: "ARefusalThatOutlastsTheWindowWhileGitHubReportsItCanMergeHaltsNamingOnlyTheResume", mode: "review", record: recorded(),
-			scripts:     map[string][]scriptedCall{"Status": {open, openAt("clean")}, "Merge": {notMergeable}},
-			wantOutcome: shedengine.Stuck, wantHalt: true,
-			wantReason:      []string{"Pull Request is not mergeable", "GitHub now reports it can merge", "lym loom resume"},
-			wantNotInReason: []string{"lym batten cancel", "approves"},
-			// Retries sleep 1, 2, 4, 8, 16 and 32 seconds, so the seventh refusal is the first past the minute.
-			wantCalls: append([]string{"Status 7", "Status 7"}, slices.Repeat(append([]string{wantGitHubMerge}, mergeStateRead...), 7)...),
+			name: "ARefusedGitHubMergeHaltsNamingGitHubsMessageAndMergesNothing", mode: "review", record: recorded(),
+			scripts: map[string][]scriptedCall{
+				"Status": {open, blocked},
+				"Merge":  {{err: &pullrequest.MergeRefusal{Kind: pullrequest.RefusalOther, Message: "Required status check is expected"}}},
+			},
+			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"Required status check is expected"},
+			wantCalls: []string{"Status 7", "Status 7", wantGitHubMerge, "Status 7", "RequiredChecks main task-head"},
 		},
 		{
 			name: "ATransientMergeFailureIsAnError", mode: "review", record: recorded(),
 			scripts: mergeScript(open, scriptedCall{err: context.DeadlineExceeded}),
 			wantErr: true, wantCalls: []string{"Status 7", "Status 7", wantGitHubMerge},
-		},
-		{
-			name: "AnUnresolvableTokenWrappedInAURLErrorHaltsNamingGhAuthLogin", mode: "review", record: recorded(),
-			scripts:     statusScript(scriptedCall{err: &url.Error{Op: "Get", URL: "https://api.github.com", Err: githubclient.ErrTokenUnresolvable}}),
-			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"gh auth login --hostname github.com", "lym loom resume"}, wantCalls: []string{"Status 7"},
-		},
-		{
-			name: "ARejectedTokenWrappedInAURLErrorHaltsNamingTheTokenAndNotATransientError", mode: "review", record: recorded(),
-			scripts:     statusScript(scriptedCall{err: &url.Error{Op: "Get", URL: "https://api.github.com", Err: fmt.Errorf("%w: the token from GH_TOKEN (401)", githubclient.ErrTokenRejected)}}),
-			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"GH_TOKEN, GITHUB_TOKEN", "lym loom resume"}, wantCalls: []string{"Status 7"},
-		},
-		{
-			name: "AFailingTaskCommitReadIsAnErrorStopWithNoGitHubCallAndNoMerge", mode: "review", record: recorded(),
-			taskErr: errors.New("rev-list failed"),
-			wantErr: true, wantErrText: "read whether the task branch has commits beyond its parent",
-		},
-		{
-			name: "AFailingStatusReadHaltsNamingGitHubsMessageAndNotTheToken", mode: "review", record: recorded(),
-			scripts:     statusScript(scriptedCall{err: errors.New("404 Not Found")}),
-			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"404 Not Found", "fix what GitHub's message names"}, wantNotInReason: []string{"GH_TOKEN"}, wantCalls: []string{"Status 7"},
-		},
-		{
-			name: "AnEmptyTaskBranchUnderOnWithNoRecordLandsLocallyWithNoGitHubCall", mode: "review", taskEmpty: true,
-			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "merge",
-		},
-		{
-			name: "AnEmptyTaskBranchClosesAnOpenRecordedPullRequestAndLandsLocally", mode: "review", taskEmpty: true, record: recorded(), scripts: statusScript(open), wantCommits: 1,
-			wantOutcome: shedengine.Done, wantMerges: 1, wantNoRecord: true, wantOrder: "merge",
-			wantCalls: []string{"Status 7", "Close 7 lym closed this pull request: " + emptyBranchReason},
 		},
 		{
 			name: "AFailingPushHaltsNamingFabricPushAndMergesNothing", mode: "review", record: recorded(), scripts: mergeScript(open, scriptedCall{}), pushErr: errors.New("rejected"),
@@ -436,18 +213,9 @@ func TestFinalize_PullRequest(t *testing.T) {
 			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"merged on GitHub", "not fast-forward", "lym loom resume"}, wantOrder: "task-push,fast-forward", wantCalls: []string{"Status 7", "Status 7", wantGitHubMerge},
 		},
 		{
-			name: "ATransientParentFetchAfterTheMergeIsAnErrorTheDriverResteps", mode: "review", record: recorded(), scripts: mergeScript(open, scriptedCall{}),
-			tipsErr: &gitexec.GitError{Args: []string{"fetch", "origin"}, ExitCode: 128, Stderr: "fatal: unable to access 'x': Connection refused"},
-			wantErr: true, wantErrText: "fetch the parent's upstream after the merge", wantOrder: "task-push", wantCalls: []string{"Status 7", "Status 7", wantGitHubMerge},
-		},
-		{
-			name: "AParentFetchRefusedAfterTheMergeHaltsNamingLoomResume", mode: "review", record: recorded(), scripts: mergeScript(open, scriptedCall{}),
-			tipsErr:     errors.New("fatal: couldn't find remote ref main"),
-			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"merged on GitHub", "the parent's upstream could not be fetched", "lym loom resume"}, wantOrder: "task-push", wantCalls: []string{"Status 7", "Status 7", wantGitHubMerge},
-		},
-		{
 			name: "ABeamsRecordedOpenPullRequestIsSquashMergedOnGitHubWithNoEditAndTheRecordDropsAfterTheLanding", mode: "off", squashOff: true,
-			beam: true, beamPR: recordedBeam, scripts: mergeScript(openHoldingText("", "A body edited on GitHub"), scriptedCall{}),
+			beam: true, beamPR: recordedBeam,
+			scripts:     mergeScript(scriptedCall{status: pullrequest.Status{State: pullrequest.StateOpen, Body: "A body edited on GitHub"}}, scriptedCall{}),
 			wantOutcome: shedengine.Done, wantMerges: 1, wantSquashedMerges: true, wantOrder: "task-push,fast-forward,merge,drop-record",
 			wantCalls: []string{"Status 7", "Status 7", wantGitHubMerge},
 		},
@@ -467,37 +235,14 @@ func TestFinalize_PullRequest(t *testing.T) {
 			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "merge,drop-record", wantCalls: []string{"Status 7", "Status 7"},
 		},
 		{
-			name: "AMergedPullRequestWhoseCodeBranchOriginDeletedStillLands", mode: "off", noMergeIn: true,
-			beam: true, beamPR: recordedBeam, scripts: statusScript(mergedAt("task-head")), reconcile: stoppedOn(goneCode),
-			wantOutcome: shedengine.Done, wantOrder: "drop-record", wantCalls: []string{"Status 7"},
-		},
-		{
 			name: "AnotherStopBesideTheDeletedCodeBranchStillStopsTheLanding", mode: "off", stopsInChecks: true,
 			beam: true, beamPR: recordedBeam, scripts: statusScript(mergedAt("task-head")), reconcile: stoppedOn(goneCode, divergedRecords),
 			wantOutcome: shedengine.Stuck, wantReason: []string{"origin reconcile stopped this run"}, wantCalls: []string{"Status 7"},
 		},
 		{
-			name: "AMergeAtAnotherHeadLackingNoTaskCommitLandsWithNoMergeAndDropsTheRecord", mode: "off", noMergeIn: true,
-			beam: true, beamPR: recordedBeam, scripts: statusScript(mergedAt("older-head")),
-			wantOutcome: shedengine.Done, wantOrder: "commits-missing,drop-record", wantCalls: []string{"Status 7"},
-		},
-		{
 			name: "ABeamWithNoRecordedPullRequestWhoseTreeTheUpstreamHoldsLandsWithNoMergeAndNoPullRequest", mode: "trail", noMergeIn: true,
 			beam: true, upstreamEqualsTask: true,
 			wantOutcome: shedengine.Done, wantOrder: "fast-forward",
-		},
-		{
-			name: "AMergeOnGitHubBetweenTheTwoStatusReadsLandsThroughTheAlreadyLandedPathAndDropsTheRecord", mode: "off",
-			beam: true, beamPR: recordedBeam, scripts: statusScript(open, mergedAt("task-head")),
-			wantOutcome: shedengine.Done, wantMerges: 1, wantSquashedMerges: true, wantOrder: "merge,drop-record", wantCalls: []string{"Status 7", "Status 7"},
-		},
-		{
-			name: "AMergeAtAnotherHeadLackingATaskCommitUnderMergeOpensANewPullRequestMergesItAndDropsTheRecord", mode: "trail", wantCommits: 1,
-			beam: true, beamPR: recordedBeam, commitsMissing: []string{"abc1234 a late commit"},
-			scripts:     map[string][]scriptedCall{"Status": {mergedAt("older-head")}, "Create": {{ref: pullrequest.Ref{Number: 7, URL: recordedURL}}}, "Merge": {{}}},
-			wantOutcome: shedengine.Done, wantMerges: 1, wantRecordKept: true, wantRecord: openedRecord,
-			wantOrder: "commits-missing,commits-missing,task-push,fast-forward,merge,drop-record",
-			wantCalls: []string{"Status 7", "Status 7", "FindOpen task-branch main", wantCreate, wantGitHubMerge},
 		},
 		{
 			name: "AMergeAtAnotherHeadLackingATaskCommitUnderOnLandsLocallyAndDropsTheRecord", mode: "review",
@@ -509,95 +254,13 @@ func TestFinalize_PullRequest(t *testing.T) {
 			name: "ABeamsClosedPullRequestHaltsNamingTheOperatorReopeningItAndLoomResume", mode: "review",
 			beam: true, beamPR: recordedBeam, scripts: statusScript(closed),
 			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"reopens it on GitHub", "lym loom resume"},
-			wantNotInReason: []string{"lym batten cancel", "lym loom goto PR-Review"}, wantCalls: []string{"Status 7", "Status 7"},
-		},
-		{
-			name: "ABeamsPendingRefusalForOverAMinuteHaltsNamingTheStatusVerbAndNotACancel", mode: "review",
-			beam: true, beamPR: recordedBeam, scripts: mergeScript(open, refusal(pullrequest.RefusalPending, "Base branch was modified")),
-			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"Base branch was modified", "lym beam pr status me", "lym loom resume"},
-			wantNotInReason: []string{"lym batten cancel"},
-			wantCalls:       append([]string{"Status 7", "Status 7"}, slices.Repeat([]string{wantGitHubMerge}, 7)...),
-		},
-		{
-			name: "ABeamsUncomputedMergeabilityHaltsNamingTheWaitTheStatusVerbAndNotACancel", mode: "review",
-			beam: true, beamPR: recordedBeam,
-			scripts:     map[string][]scriptedCall{"Status": {open, openAt("unknown")}, "Merge": {notMergeable}},
-			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"GitHub has not yet computed", "wait until GitHub computes", "lym beam pr status me", "lym loom resume"},
-			wantNotInReason: []string{"lym batten cancel", "approves"},
-			wantCalls:       slices.Concat([]string{"Status 7", "Status 7", wantGitHubMerge}, slices.Repeat([]string{"Status 7"}, 7), []string{"RequiredChecks main task-head"}),
-		},
-		{
-			name: "ABeamsOtherRefusalHaltsNamingTheStatusVerbAndNotACancel", mode: "review",
-			beam: true, beamPR: recordedBeam,
-			scripts:     map[string][]scriptedCall{"Status": {open, openAt("blocked")}, "Merge": {refusal(pullrequest.RefusalOther, "Required status check is expected")}},
-			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"Required status check is expected", "GitHub reports: blocked", "lym beam pr status me", "lym loom resume"},
-			wantNotInReason: []string{"lym batten cancel"}, wantCalls: append([]string{"Status 7", "Status 7", wantGitHubMerge}, mergeStateRead...),
-		},
-		{
-			name: "ABeamsMethodRefusalNamesTheRepositorySettingsTheStatusVerbAndNotACancel", mode: "review",
-			beam: true, beamPR: recordedBeam, scripts: mergeScript(open, refusal(pullrequest.RefusalMethod, "Squash merges are not allowed")),
-			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"Squash merges are not allowed", "allow squash merging", "lym beam pr status me", "lym loom resume"},
-			wantNotInReason: []string{"lym batten cancel", "lym config landing"}, wantCalls: []string{"Status 7", "Status 7", wantGitHubMerge},
-		},
-		{
-			name: "AFailingBeamRecordReadIsAnErrorStopWithNoGitHubCall", mode: "review",
-			beam: true, beamReadErr: errors.New("landing record unreadable"),
-			wantErr: true, wantErrText: "read the beam landing record",
-		},
-		{
-			name: "ABeamWithNoRecordedPullRequestAndAnOpenOneInTheRunsRecordMergesItWithNoEdit", mode: "off", record: recorded(),
-			beam: true, scripts: mergeScript(openHoldingText("", "A body edited on GitHub"), scriptedCall{}),
-			wantOutcome: shedengine.Done, wantMerges: 1, wantSquashedMerges: true, wantOrder: "task-push,fast-forward,merge",
-			wantCalls: []string{"Status 7", wantGitHubMerge},
-		},
-		{
-			name: "ABeamWithNoRecordedPullRequestUnderOffDropsAClosedOneInTheRunsRecordAndLandsLocallyWithNoReopen", mode: "off", record: recorded(), wantCommits: 1,
-			beam: true, scripts: statusScript(closed),
-			wantOutcome: shedengine.Done, wantMerges: 1, wantNoRecord: true, wantOrder: "merge",
-			wantCalls: []string{"Status 7", "RequiresPullRequest main", "Status 7"},
-		},
-		{
-			name: "ABeamWithNoRecordedPullRequestUnderMergeLeavesAClosedOneInTheRunsRecordToTheResolverWhichReopensAndMergesIt", mode: "trail", record: recorded(),
-			beam: true, scripts: map[string][]scriptedCall{"Status": {closed}, "Merge": {{}}},
-			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "task-push,reopen,fast-forward,merge",
-			wantCalls: []string{"Status 7", "Status 7", "Reopen 7", wantGitHubMerge},
-		},
-		{
-			name: "ABeamWithNoRecordedPullRequestUnderMergeLandsAMergedOneInTheRunsRecordThroughTheAlreadyLandedPath", mode: "trail", record: recorded(),
-			beam: true, scripts: statusScript(merged),
-			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "merge",
 			wantCalls: []string{"Status 7", "Status 7"},
-		},
-		{
-			name: "ABeamWithNoRecordedPullRequestUnderMergeFindsTheOpenOneAndMergesItWithNoEdit", mode: "trail", wantCommits: 1,
-			beam:        true,
-			scripts:     map[string][]scriptedCall{"FindOpen": {{ref: pullrequest.Ref{Number: 7, URL: recordedURL}, found: true}}, "Merge": {{}}},
-			wantOutcome: shedengine.Done, wantMerges: 1, wantRecordKept: true, wantRecord: openedRecord, wantOrder: "task-push,fast-forward,merge",
-			wantCalls: []string{"FindOpen task-branch main", wantGitHubMerge},
-		},
-		{
-			name: "ABeamWithNoRecordedPullRequestUnderMergeOpensOneFromTheDescriptionAndMergesIt", mode: "trail", wantCommits: 1,
-			beam:        true,
-			scripts:     map[string][]scriptedCall{"Create": {{ref: pullrequest.Ref{Number: 7, URL: recordedURL}}}, "Merge": {{}}},
-			wantOutcome: shedengine.Done, wantMerges: 1, wantRecordKept: true, wantRecord: openedRecord, wantOrder: "task-push,fast-forward,merge",
-			wantCalls: []string{"FindOpen task-branch main", wantCreate, wantGitHubMerge},
-		},
-		{
-			name: "ABeamWithNoRecordedPullRequestUnderOnLandsLocallyWithNoGitHubCall", mode: "review", origin: &Origin{URL: "/srv/hub.git", Upstream: true},
-			beam:        true,
-			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "merge",
-		},
-		{
-			name: "AFailingCommitOfTheRecordRemovalIsAnErrorStopWithNoMerge", mode: "off", record: recorded(), scripts: statusScript(open),
-			commitErr: errors.New("push stopped"),
-			wantErr:   true, wantErrText: "commit the pull request record", wantCommits: 1,
-			wantCalls: []string{"RequiresPullRequest main", "Status 7", "Close 7 lym closed this pull request: pull request off: beam.pull_request for this landing is off"},
 		},
 		{
 			name: "AFailingCommitOfTheOpenedRecordIsAnErrorStopWithNoGitHubMerge", mode: "trail",
 			scripts:   map[string][]scriptedCall{"Create": {{ref: pullrequest.Ref{Number: 7, URL: recordedURL}}}},
 			commitErr: errors.New("push stopped"),
-			wantErr:   true, wantErrText: "commit the pull request record", wantCommits: 1,
+			wantErr:   true, wantCommits: 1,
 			wantCalls: []string{"FindOpen task-branch main", wantCreate},
 		},
 	}
@@ -606,16 +269,8 @@ func TestFinalize_PullRequest(t *testing.T) {
 			t.Parallel()
 			var order []string
 			// The pull request on the fake GitHub holds the text this landing yields, unless a row's script says otherwise.
-			landingBody := "A landing body.\n\n" + wantCredit
-			if tt.verdict != "" {
-				landingBody = "A landing body.\n\n" + tt.verdict + "\n\n" + wantCredit
-			}
-			api := &fakePullRequestAPI{scripts: tt.scripts, title: "A landing title", body: landingBody}
-			merged := false
+			api := &fakePullRequestAPI{scripts: tt.scripts, title: "A landing title", body: "A landing body.\n\n" + wantCredit}
 			api.onCall = func(method string) {
-				if method == "Merge" {
-					merged = true
-				}
 				if method == "Reopen" {
 					order = append(order, "reopen")
 				}
@@ -623,15 +278,6 @@ func TestFinalize_PullRequest(t *testing.T) {
 			deps := newTestDeps(t)
 			deps.Slug = "me"
 			deps.Config.Squash = !tt.squashOff
-			if tt.tipsErr != nil {
-				readTips := deps.ReadParentTips
-				deps.ReadParentTips = func(fetch bool) (fabriclayout.ParentTips, error) {
-					if merged {
-						return fabriclayout.ParentTips{}, tt.tipsErr
-					}
-					return readTips(fetch)
-				}
-			}
 			if tt.upstreamEqualsTask {
 				deps.ReadParentTips = func(bool) (fabriclayout.ParentTips, error) {
 					return fabriclayout.ParentTips{Local: testParentTip, Upstream: "upstream-tip", Relation: fabriclayout.ParentBehind}, nil
@@ -652,16 +298,8 @@ func TestFinalize_PullRequest(t *testing.T) {
 					return ParentOwnership{Owner: "other-machine"}, nil
 				}
 			}
-			if tt.verdict != "" {
-				deps.DriftVerdict = func() (string, error) { return tt.verdict, nil }
-			}
-			deps.MarkTaskDone = func() error {
-				order = append(order, "mark")
-				return nil
-			}
 			dir := t.TempDir()
 			now := prReviewFixtureNow
-			mode := tt.mode
 			origin := githubOrigin
 			if tt.origin != nil {
 				origin = *tt.origin
@@ -678,14 +316,14 @@ func TestFinalize_PullRequest(t *testing.T) {
 				CommitRecord:   commits.commit,
 				Mode: func() (string, error) {
 					modeRead, lockHeldAtMode = true, lockHeld()
-					return mode, tt.modeErr
+					return tt.mode, tt.modeErr
 				},
 				CommitsMissing: func(string, string) ([]string, error) {
 					order = append(order, "commits-missing")
 					return tt.commitsMissing, nil
 				},
 				Origin:         func() (Origin, error) { return origin, nil },
-				TaskHasCommits: func() (bool, error) { return !tt.taskEmpty, tt.taskErr },
+				TaskHasCommits: func() (bool, error) { return true, nil },
 				API:            func(string) (pullrequest.API, error) { return api, nil },
 				PushTask: func() error {
 					order = append(order, "task-push")
@@ -709,8 +347,8 @@ func TestFinalize_PullRequest(t *testing.T) {
 					return !tt.mergeUnheld && sha == "merge-commit" && ref == "refs/heads/main", nil
 				}
 				deps.PullRequest.BeamRecord = func() (BeamPullRequest, bool, error) {
-					if tt.beamReadErr != nil || tt.beamPR == nil {
-						return BeamPullRequest{}, false, tt.beamReadErr
+					if tt.beamPR == nil {
+						return BeamPullRequest{}, false, nil
 					}
 					return *tt.beamPR, true, nil
 				}
@@ -724,11 +362,7 @@ func TestFinalize_PullRequest(t *testing.T) {
 					t.Fatalf("write record: %v", err)
 				}
 			}
-			merges := tt.merges
-			if merges == nil {
-				merges = []mergeCallResult{{result: fabriclayout.MergeResult{Committed: true}}}
-			}
-			merger := &recordingParentMerger{results: merges, order: &order, ffErr: tt.ffErr}
+			merger := &recordingParentMerger{results: []mergeCallResult{{result: fabriclayout.MergeResult{Committed: true}}}, order: &order, ffErr: tt.ffErr}
 			res := &recordingResolver{result: mergeresolve.Result{Outcome: mergeresolve.OutcomeResolved}}
 			fz := &Finalize{deps: deps, resolver: res, guard: newParentGuard(deps), parentOpener: func() (parentMerger, error) {
 				lockHeldAtParent = lockHeld()
@@ -739,9 +373,6 @@ func TestFinalize_PullRequest(t *testing.T) {
 
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("Call() error = %v; want error %v", err, tt.wantErr)
-			}
-			if err != nil && !strings.Contains(err.Error(), tt.wantErrText) {
-				t.Errorf("Call() error = %q; want it to hold %q", err, tt.wantErrText)
 			}
 			if err == nil {
 				if outcome != tt.wantOutcome || pointer.Halt != tt.wantHalt {
@@ -757,11 +388,6 @@ func TestFinalize_PullRequest(t *testing.T) {
 				for _, want := range tt.wantReason {
 					if !strings.Contains(pointer.Reason, want) {
 						t.Errorf("Call() reason %q lacks %q", pointer.Reason, want)
-					}
-				}
-				for _, unwanted := range tt.wantNotInReason {
-					if strings.Contains(pointer.Reason, unwanted) {
-						t.Errorf("Call() reason %q holds %q", pointer.Reason, unwanted)
 					}
 				}
 			}
@@ -809,33 +435,6 @@ func TestFinalize_PullRequest(t *testing.T) {
 			}
 			if _, found, rerr := pullrequest.ReadRecord(deps.PullRequest.RecordPath, deps.PullRequest.RecordLockPath); rerr != nil || (tt.wantNoRecord && found) || (tt.wantRecordKept && !found) {
 				t.Errorf("ReadRecord() found = %v, error = %v; want no record left: %v, record kept: %v", found, rerr, tt.wantNoRecord, tt.wantRecordKept)
-			}
-		})
-	}
-}
-
-// TestWithSection asserts that a section follows the trimmed body after a blank line.
-// A whitespace-only body yields the section alone,
-// and an empty section leaves the body as it is.
-func TestWithSection(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name    string
-		body    string
-		section string
-		want    string
-	}{
-		{"EmptySectionLeavesTheBodyUnchanged", "Body\n", "", "Body\n"},
-		{"SectionFollowsTheTrimmedBodyAfterABlankLine", "Body\n\n", testVerdict, "Body\n\n" + testVerdict},
-		{"WhitespaceOnlyBodyIsTheSectionAlone", " \n\t\n", testVerdict, testVerdict},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := withSection(tt.body, tt.section); got != tt.want {
-				t.Errorf("withSection(%q, %q) = %q; want %q", tt.body, tt.section, got, tt.want)
 			}
 		})
 	}

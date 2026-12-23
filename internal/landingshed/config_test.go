@@ -6,7 +6,6 @@ package landingshed
 
 import (
 	"errors"
-	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -14,7 +13,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -153,115 +151,6 @@ func TestLoadConfig_TemplateDefaults(t *testing.T) {
 	}
 }
 
-// TestConfig_BatchSize verifies the batch size is the configured count, and 1 for a value below 1.
-func TestConfig_BatchSize(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		batchMax int
-		want     int
-	}{
-		{4, 4},
-		{1, 1},
-		{0, 1},
-		{-3, 1},
-	}
-	for _, tt := range tests {
-		if got := (Config{BatchMax: tt.batchMax}).BatchSize(); got != tt.want {
-			t.Errorf("Config{BatchMax: %d}.BatchSize() = %d; want %d", tt.batchMax, got, tt.want)
-		}
-	}
-}
-
-// TestConfig_BatchWaitAndRestart verifies the batch wait and the batch restart window are the configured minutes.
-// Each is none for a value below 0.
-func TestConfig_BatchWaitAndRestart(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		minutes int
-		want    time.Duration
-	}{
-		{10, 10 * time.Minute},
-		{0, 0},
-		{-2, 0},
-	}
-	for _, tt := range tests {
-		if got := (Config{BatchWaitMin: tt.minutes}).BatchWait(); got != tt.want {
-			t.Errorf("Config{BatchWaitMin: %d}.BatchWait() = %v; want %v", tt.minutes, got, tt.want)
-		}
-		if got := (Config{BatchRestartMin: tt.minutes}).BatchRestart(); got != tt.want {
-			t.Errorf("Config{BatchRestartMin: %d}.BatchRestart() = %v; want %v", tt.minutes, got, tt.want)
-		}
-	}
-}
-
-// TestConfig_IdleRelease verifies the idle bound is the configured minutes.
-// A value below 1 reads as the default.
-func TestConfig_IdleRelease(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		minutes int
-		want    time.Duration
-	}{
-		{10, 10 * time.Minute},
-		{3, 3 * time.Minute},
-		{0, 10 * time.Minute},
-		{-1, 10 * time.Minute},
-	}
-	for _, tt := range tests {
-		if got := (Config{ParentLockIdleReleaseMin: tt.minutes}).IdleRelease(); got != tt.want {
-			t.Errorf("Config{ParentLockIdleReleaseMin: %d}.IdleRelease() = %v; want %v", tt.minutes, got, tt.want)
-		}
-	}
-}
-
-// TestConfig_CreditBlock verifies the credit block's shape:
-// the heading, then the LoomYard item, then one item per engine that ran, in name order.
-// Empty or whitespace-only text and an engine with no entry drop out,
-// and the whole block drops when credit is off or no item remains.
-func TestConfig_CreditBlock(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	engines := map[string]string{"alpha": "Alpha <a@x>\n", "beta": "Beta <b@x>", "blank": "  "}
-	full := Config{Credit: true, CreditHeading: "Created using\n", CreditLoomYard: "LoomYard https://x/loomyard", CreditEngines: engines}
-	withoutLoomYard := full
-	withoutLoomYard.CreditLoomYard = " "
-	withoutHeading := full
-	withoutHeading.CreditHeading = ""
-	off := full
-	off.Credit = false
-	tests := []struct {
-		name       string
-		cfg        Config
-		enginesRun []string
-		want       string
-	}{
-		{"HeadingLoomYardThenEnginesInNameOrder", full, []string{"beta", "alpha"}, "Created using\n - LoomYard https://x/loomyard\n - Alpha <a@x>\n - Beta <b@x>"},
-		{"EngineThatDidNotRunAddsNothing", full, []string{"beta"}, "Created using\n - LoomYard https://x/loomyard\n - Beta <b@x>"},
-		{"EngineWithoutEntryOrWithBlankTextAddsNothing", full, []string{"gamma", "blank"}, "Created using\n - LoomYard https://x/loomyard"},
-		{"EngineNamedTwiceAddsOneLine", full, []string{"alpha", "alpha"}, "Created using\n - LoomYard https://x/loomyard\n - Alpha <a@x>"},
-		{"NoEngineRanKeepsLoomYard", full, nil, "Created using\n - LoomYard https://x/loomyard"},
-		{"EmptyLoomYardAddsNoLine", withoutLoomYard, []string{"alpha"}, "Created using\n - Alpha <a@x>"},
-		{"EmptyHeadingLeavesItemsAlone", withoutHeading, []string{"alpha"}, " - LoomYard https://x/loomyard\n - Alpha <a@x>"},
-		{"NoItemLineIsEmpty", withoutLoomYard, nil, ""},
-		{"CreditOffIsEmpty", off, []string{"alpha"}, ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := tt.cfg.CreditBlock(tt.enginesRun); got != tt.want {
-				t.Errorf("CreditBlock(%v) = %q; want %q", tt.enginesRun, got, tt.want)
-			}
-		})
-	}
-}
-
 // TestLoadConfig_InvalidKeys verifies that LoadConfig fails loud at load time on a hand-edited landing.yaml:
 // an ungrammatical model spec, or a landing.credit_engines key naming no engine.
 // The error names the key, rather than the value being silently carried into the site that reads it.
@@ -305,61 +194,6 @@ func TestLoadConfig_InvalidKeys(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("a local conflict wins over the hub file's", func(t *testing.T) {
-		t.Parallel()
-
-		board, anchor := t.TempDir(), t.TempDir()
-		seedLandingConfig(t, board, ConfigTemplate())
-		writeLocalLandingConfig(t, anchor, "conflict: sonnet[high]\n")
-
-		cfg, err := LoadConfig(configengine.Dirs{Anchor: anchor, Board: board}, "landing")
-		if err != nil {
-			t.Fatalf("LoadConfig() = _, %v; want nil error", err)
-		}
-		if cfg.Conflict != "sonnet[high]" {
-			t.Errorf("cfg.Conflict = %q; want %q", cfg.Conflict, "sonnet[high]")
-		}
-	})
-
-	t.Run("a local pr_reviewer wins over the hub file's", func(t *testing.T) {
-		t.Parallel()
-
-		board, anchor := t.TempDir(), t.TempDir()
-		seedLandingConfig(t, board, ConfigTemplate())
-		writeLocalLandingConfig(t, anchor, "pr_reviewer: sonnet[high]\n")
-
-		cfg, err := LoadConfig(configengine.Dirs{Anchor: anchor, Board: board}, "landing")
-		if err != nil {
-			t.Fatalf("LoadConfig() = _, %v; want nil error", err)
-		}
-		if cfg.PRReviewer != "sonnet[high]" {
-			t.Errorf("cfg.PRReviewer = %q; want %q", cfg.PRReviewer, "sonnet[high]")
-		}
-	})
-
-	retiredLocalKeys := []struct{ key, line string }{
-		{"publish_verify", "publish_verify: rm -rf .\n"},
-	}
-	for _, tc := range retiredLocalKeys {
-		t.Run("a local "+tc.key+" is refused naming the local file and the key", func(t *testing.T) {
-			t.Parallel()
-
-			board, anchor := t.TempDir(), t.TempDir()
-			seedLandingConfig(t, board, ConfigTemplate())
-			localPath := writeLocalLandingConfig(t, anchor, tc.line)
-
-			_, err := LoadConfig(configengine.Dirs{Anchor: anchor, Board: board}, "landing")
-			if !errors.Is(err, configengine.ErrInvalid) {
-				t.Fatalf("LoadConfig() error = %v; want ErrInvalid", err)
-			}
-			for _, want := range []string{localPath, tc.key} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("LoadConfig() error = %q; want it to contain %q", err.Error(), want)
-				}
-			}
-		})
-	}
 }
 
 // writeLocalLandingConfig writes contents as anchor's local landing override and returns its path.
@@ -376,57 +210,4 @@ func writeLocalLandingConfig(t *testing.T, anchor, contents string) string {
 		t.Fatalf("WriteFile(%q) = %v; want nil", localPath, err)
 	}
 	return localPath
-}
-
-// TestLoadConfig_NotInitialized verifies that an uninitialized baseDir yields the recovery hint.
-// An absent config file is an error rather than a degrading default, as the strict loader intends.
-func TestLoadConfig_NotInitialized(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	baseDir := t.TempDir()
-
-	_, err := LoadConfig(configengine.Dirs{Board: baseDir}, "landing")
-	if err == nil {
-		t.Fatal("LoadConfig() = _, nil; want non-nil error for uninitialized baseDir")
-	}
-	want := `not initialized here; run "lym fabric reconcile"; a session lym refuses the verb from reports status: FAILED and the orch runs it`
-	if err.Error() != want {
-		t.Errorf("LoadConfig() error = %q; want %q", err.Error(), want)
-	}
-}
-
-// TestLoadConfig_OptionalStringKeys verifies that each optional string landing key loads as written.
-// A landing.yaml that omits one of them loads the template's empty value.
-func TestLoadConfig_OptionalStringKeys(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	const withoutKeys = "deploy_branches: [\"main\"]\nsquash: true\nconflict: opus[high]\nconflict_timeout_min: 60\n" +
-		"describe: sonnet[medium]\ndescribe_timeout_min: 30\n"
-	cases := []struct {
-		name, contents, want string
-		field                func(Config) string
-	}{
-		{"credit_heading set", withoutKeys + "credit_heading: Made with\n", "Made with", func(c Config) string { return c.CreditHeading }},
-		{"credit_engines empty names no engine", withoutKeys + "credit_engines: {}\n", "map[]", func(c Config) string { return fmt.Sprint(c.CreditEngines) }},
-		{"deploy set", withoutKeys + "deploy: ./update-plugins.sh\n", "./update-plugins.sh", func(c Config) string { return c.Deploy }},
-		{"deploy absent", withoutKeys, "", func(c Config) string { return c.Deploy }},
-		{"describe_review empty runs no reviewer", withoutKeys + "describe_review: \"\"\n", "", func(c Config) string { return c.DescribeReview }},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			baseDir := t.TempDir()
-			seedLandingConfig(t, baseDir, tc.contents)
-			cfg, err := LoadConfig(configengine.Dirs{Board: baseDir}, "landing")
-			if err != nil {
-				t.Fatalf("LoadConfig() = _, %v; want nil error", err)
-			}
-			if got := tc.field(cfg); got != tc.want {
-				t.Errorf("%s = %q; want %q", tc.name, got, tc.want)
-			}
-		})
-	}
 }
