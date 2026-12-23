@@ -60,8 +60,9 @@ const failedAloneNote = "The tests that failed the last verify run were run alon
 // Once it is spent, Notify gets one line naming the attempt and the failed runs so far, and the attempts go on.
 // The line goes out at an arrival or while a verify command runs, never after the gate stopped running.
 // With recordsUnrun set, an arrival whose command passes records the changed tests the command left unrun.
-// Those are the lines of its log that name them, kept through verifytree.WriteUnrunTests in verifyDir for the review.
+// Those are the lines of its log that name them, kept through verifytree.RecordUnrunTests in verifyDir.
 // A pass that names none, and a darn-form pass that ran no command, clear the record.
+// Without recordsUnrun, a passing arrival only takes off the record the tests its log shows as passed.
 // A skipped arrival leaves it as it is.
 //
 // With treeScope nil the gate takes the round form.
@@ -215,8 +216,8 @@ func NewVerifyGate(worktreeRoot, anchorPath, verifyDir, siteLabel string, comman
 			case isScoped && scoped == "":
 				logger.Info("loomshed: verify gate ran nothing, the tree-scoped command is empty", "gate", siteLabel, "attempt", attempt)
 				if recordsUnrun {
-					if err := recordUnrunTests(verifyDir, ""); err != nil {
-						return shuttleengine.GateResult{}, err
+					if err := verifytree.RecordUnrunTests(verifyDir, ""); err != nil {
+						return shuttleengine.GateResult{}, fmt.Errorf("loomshed: verify gate: %w", err)
 					}
 				}
 				return shuttleengine.GateResult{Passed: true}, nil
@@ -246,9 +247,15 @@ func NewVerifyGate(worktreeRoot, anchorPath, verifyDir, siteLabel string, comman
 		}
 		switch res.Status {
 		case verifytree.StatusPassed, verifytree.StatusSkipped:
-			if recordsUnrun && res.Status == verifytree.StatusPassed {
-				if err := recordUnrunTests(verifyDir, res.Log); err != nil {
-					return shuttleengine.GateResult{}, err
+			if res.Status == verifytree.StatusPassed {
+				var err error
+				if recordsUnrun {
+					err = verifytree.RecordUnrunTests(verifyDir, res.Log)
+				} else {
+					err = verifytree.DropRunTests(worktreeRoot, verifyDir, res.Log)
+				}
+				if err != nil {
+					return shuttleengine.GateResult{}, fmt.Errorf("loomshed: verify gate: %w", err)
 				}
 			}
 			return shuttleengine.GateResult{Passed: true}, nil
@@ -280,23 +287,6 @@ func NewVerifyGate(worktreeRoot, anchorPath, verifyDir, siteLabel string, comman
 		}
 	}
 	return func() (shuttleengine.GateResult, error) { return arrive(true) }
-}
-
-// recordUnrunTests records in verifyDir the changed tests that the passing run's log at logPath names as left unrun.
-// An empty logPath records none.
-func recordUnrunTests(verifyDir, logPath string) error {
-	var lines []string
-	if logPath != "" {
-		log, err := os.ReadFile(logPath)
-		if err != nil {
-			return fmt.Errorf("loomshed: verify gate: read the verify log for its unrun tests: %w", err)
-		}
-		lines = gateslot.UnrunTestLines(string(log))
-	}
-	if err := verifytree.WriteUnrunTests(verifyDir, lines); err != nil {
-		return fmt.Errorf("loomshed: verify gate: %w", err)
-	}
-	return nil
 }
 
 // runFailedTestsAlone runs failed alone through verifytree.Verify before the full command.

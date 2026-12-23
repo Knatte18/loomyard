@@ -159,6 +159,23 @@ func TestVerifyGate_Flow(t *testing.T) {
 			t.Errorf("ReadUnrunTests() = %q, %v; want %q", got, err, line)
 		}
 
+		// A gate that records no unrun tests takes off the test its command passed in the line's package alone.
+		two := "gate test: the change adds or edits tier2 tests in a that this call does not run: TestLate, TestLater; way forward: lym gate test --tier 2 ./a -- -run '^(TestLate|TestLater)$'"
+		setVerifyCommand(t, `echo "`+strings.ReplaceAll(two, "$", `\$`)+`"`)
+		if passed, findings := runGate(t); !passed {
+			t.Fatalf("gate() findings = %q; want a pass", findings)
+		}
+		roundGateFixture{worktree: worktree}.commitFiles(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.21\n"})
+		ran := `printf -- '--- PASS: TestLate (0.00s)\nok  \texample.com/m/a\t0.01s\n--- PASS: TestLater (0.00s)\nok  \texample.com/m/other/a\t0.01s\n'`
+		guards := NewVerifyGate(worktree, worktree, verifyDir, "Code-Burler guards gate", func() (string, error) { return ran, nil }, nil, nil, nil, goComments, VerifyBudget{}, nil, false)
+		if got, err := guards(); err != nil || !got.Passed {
+			t.Fatalf("guards gate() = %+v, %v; want a pass", got, err)
+		}
+		left := "gate test: the change adds or edits tier2 tests in a that this call does not run: TestLater; way forward: lym gate test --tier 2 ./a -- -run '^(TestLater)$'"
+		if got, err := verifytree.ReadUnrunTests(verifyDir); err != nil || got != left {
+			t.Errorf("ReadUnrunTests() after the guards gate = %q, %v; want %q", got, err, left)
+		}
+
 		setVerifyCommand(t, "echo nothing left unrun")
 		if passed, findings := runGate(t); !passed {
 			t.Fatalf("gate() findings = %q; want a pass", findings)

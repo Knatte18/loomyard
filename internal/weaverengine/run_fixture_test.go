@@ -539,7 +539,7 @@ type verifyScript struct {
 	// budget names the packages the run finds over their time budget, and othersStand whether other failures stand beside.
 	budget      string
 	othersStand bool
-	// rawLog, when set, is the failed run's whole log in place of the one built from failing.
+	// rawLog, when set, is the run's whole log, in place of the one built from failing for a failed run.
 	rawLog string
 }
 
@@ -577,7 +577,7 @@ func (v *scriptedVerify) run(_ verifytree.Site, command string) (verifytree.Resu
 		script.status = verifytree.StatusFailed
 	}
 	res := verifytree.Result{Status: script.status, ExitCode: 1, TimedOut: script.timedOut, RunnerCrash: script.crash, Dirty: script.dirty, Detail: "scripted", BudgetFindings: script.budget, OtherFailuresStand: script.othersStand}
-	if script.status == verifytree.StatusFailed {
+	if script.status == verifytree.StatusFailed || script.rawLog != "" {
 		res.Log = filepath.Join(v.dir, fmt.Sprintf("verify-%d.log", index))
 		body := fmt.Sprintf("--- FAIL: %s (0.00s)\n    broken\nFAIL\nFAIL\texample.test/pkg\t0.01s\n", script.failing)
 		if script.rawLog != "" {

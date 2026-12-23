@@ -21,7 +21,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/verifytree"
 
 	"gopkg.in/yaml.v3"
 )
@@ -363,20 +362,6 @@ func TestBurlerReviewEntry_RubricStencil(t *testing.T) {
 		profile, _ := captureReview(t, "review-row", stencilCfg, env)
 		if profile.Rubric != "Tiers:\n- tier1: build first\n- gate card: [1]\n" {
 			t.Errorf("profile.Rubric = %q; want the env's gate tier lines filled into the marker", profile.Rubric)
-		}
-	})
-
-	t.Run("FillsTheUnrunTestsNote", func(t *testing.T) {
-		env := newTestEnv(t)
-		const line = "gate test: the change adds or edits tier2 tests in lib that this call does not run: TestLate"
-		if err := verifytree.WriteUnrunTests(env.VerifyDir, []string{line}); err != nil {
-			t.Fatalf("WriteUnrunTests() error = %v; want nil", err)
-		}
-		writeStencil(t, env.StencilsDir, "round-rubric", "Unrun:\n{{.unrun_tests}}\n")
-
-		profile, _ := captureReview(t, "review-row", stencilCfg, env)
-		if profile.Rubric != "Unrun:\n"+line+"\n" {
-			t.Errorf("profile.Rubric = %q; want the verify directory's unrun-tests record filled into the marker", profile.Rubric)
 		}
 	})
 

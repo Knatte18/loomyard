@@ -199,8 +199,9 @@ func unrunEditedTestLines(cfg gateslot.Config, root string, sc scope, plan []tie
 		for _, dir := range slices.Sorted(maps.Keys(unrun[number])) {
 			names := slices.Compact(slices.Sorted(slices.Values(unrun[number][dir])))
 			pkg := packages[dir]
-			lines = append(lines, fmt.Sprintf("%s%s tests in %s that this call does not run: %s; way forward: %s", gateslot.UnrunTestsPrefix,
-				tierName(number), dir, strings.Join(names, ", "), tierTestsCall(cfg, number, sc.modules[pkg.module].dir, pkg.target, names)))
+			lines = append(lines, gateslot.UnrunTestsPrefix+tierName(number)+gateslot.UnrunTestsIn+dir+
+				gateslot.UnrunTestsNotRun+strings.Join(names, ", ")+
+				gateslot.UnrunTestsWayForward+tierTestsCall(cfg, number, sc.modules[pkg.module].dir, pkg.target, names))
 		}
 	}
 	return lines
@@ -265,7 +266,7 @@ func tierTestsCall(cfg gateslot.Config, number int, moduleDir, target string, na
 	if !strings.Contains(tier.Command, "{args}") {
 		return call
 	}
-	return fmt.Sprintf("%s -- -run '^(%s)$'", call, strings.Join(names, "|"))
+	return call + " -- " + gateslot.UnrunTestsFilterOpen + strings.Join(names, "|") + gateslot.UnrunTestsFilterClose
 }
 
 // testFunctionTiers maps each tier to the names of the top-level tests in the test file at file that run in it.

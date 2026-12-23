@@ -938,52 +938,10 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		DescriptionPath:  summaryparser.Path(loomengine.LandingDir(location)),
 		DescriptionTerms: func() ([]*regexp.Regexp, error) { return landingCfg.ForbiddenTerms(), nil },
 		// DescribeTable is evaluated per Call, so the stencil is read at call time.
-		// It opens the fabric lazily.
-		// wire() also runs for status and pause, where opening the fabric must not happen.
-		// Opening stat-checks the paired sibling.
-		// An eager open would fail status and pause against a healthy but unwired location.
+		// wire() also runs for status and pause, where opening the fabric must not happen:
+		// it stat-checks the paired sibling, so it would fail them against a healthy but unwired location.
 		DescribeTable: func() (seatengine.Table, error) {
-			handle, err := fabricengine.Open(location)
-			if err != nil {
-				return seatengine.Table{}, err
-			}
-			taskBranch, parentBranch, err := landingBranches(handle, location)
-			if err != nil {
-				return seatengine.Table{}, err
-			}
-			mergeBase, err := taskMergeBase(location)()
-			if err != nil {
-				return seatengine.Table{}, err
-			}
-			priorDirs, err := loomshed.ArchivedRunRecordDirs(loomengine.LoomReworkDir(location))
-			if err != nil {
-				return seatengine.Table{}, err
-			}
-			priorRecords := make([]string, len(priorDirs))
-			for i, dir := range priorDirs {
-				priorRecords[i] = summaryparser.Path(dir)
-			}
-			verdict, err := driftengine.Verdict(driftRecordsDeps(location))
-			if err != nil {
-				return seatengine.Table{}, err
-			}
-			// A state file that cannot be read refuses the row, so its description never reads a record of unknown standing.
-			if _, err := weaverengine.RunState(runState); err != nil {
-				return seatengine.Table{}, err
-			}
-			return landingshed.DescribeTable(landingshed.DescribeInputs{
-				DriftVerdict:        verdict,
-				StencilsDir:         weaverGeom.StencilsDir,
-				DecisionRecordPath:  loomengine.DiscussionDecisionRecord(location),
-				RunRecordPath:       summaryparser.Path(weaverGeom.RunDir),
-				PriorRunRecordPaths: priorRecords,
-				DescriptionPath:     summaryparser.Path(loomengine.LandingDir(location)),
-				ReviewDir:           loomengine.DescribeReviewDir(location),
-				TaskBranch:          taskBranch,
-				ParentBranch:        parentBranch,
-				MergeBase:           mergeBase,
-				Slug:                seedSlug(location.WorktreeName),
-			}, landingCfg, registry)
+			return describeTable(location, weaverGeom, runState, landingCfg, registry)
 		},
 		CommitDescription: func() error { return commitDescription(location) },
 		// PlanTable is evaluated per Call, so the stencil is read at call time, as the Stencil Ownership Invariant requires.

@@ -23,7 +23,7 @@ import (
 )
 
 const describeStencilFixture = "{{.parent_directive}}\n{{.edit_directive}}\nslug={{.slug}}\ndecision={{.decision_record_path}}\nrun={{.run_record_paths}}\n" +
-	"out={{.description_path}}\ntask={{.task_branch}}\nparent={{.parent_branch}}\nbase={{.merge_base}}\ndrift={{.drift_verdict}}\n" +
+	"out={{.description_path}}\ntask={{.task_branch}}\nparent={{.parent_branch}}\nbase={{.merge_base}}\ndrift={{.drift_verdict}}\nunrun={{.unrun_tests}}\n" +
 	"{{template \"seat-directive-assistant-chair\"}}\n"
 
 // writeRunRecord writes a run record file at <dir>/<name>/weaver/summary.md and returns its path.
@@ -246,30 +246,35 @@ func TestDescribeSpec_RunRecordsOldestFirstLiveLast(t *testing.T) {
 	})
 }
 
-// TestDescribeSpec_DriftVerdict asserts that the prompt shows the told regression check.
-// When no check is told, it shows a line saying none ran.
-func TestDescribeSpec_DriftVerdict(t *testing.T) {
+func TestDescribeSpec_ShowsTheRegressionCheckAndTheUnrunTests(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	const unrunLines = "tier2 tests in lib: TestLate\ntier2 tests in cmd: TestLater"
 	tests := []struct {
-		name    string
-		verdict string
-		want    string
+		name      string
+		verdict   string
+		unrun     string
+		want      string
+		wantUnrun string
 	}{
-		{"TheToldCheck", testVerdict, testVerdict},
-		{"NoneRan", "", noDriftVerdict},
+		{"Told", testVerdict, unrunLines, testVerdict, unrunLines},
+		{"NoneTold", "", "", "No regression check ran for this task.", "none"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			in := newDescribeInputs(t)
-			in.DriftVerdict = tt.verdict
+			in.DriftVerdict, in.UnrunTests = tt.verdict, tt.unrun
 			table, err := DescribeTable(in, Config{Describe: "claude:sonnet"}, modelspec.Registry{})
 			if err != nil {
 				t.Fatalf("DescribeTable = _, %v; want nil error", err)
 			}
-			if prompt := describeLeadPrompt(t, in.StencilsDir, "", table); !strings.Contains(prompt, "drift="+tt.want+"\n") {
+			prompt := describeLeadPrompt(t, in.StencilsDir, "", table)
+			if !strings.Contains(prompt, "drift="+tt.want+"\n") {
 				t.Errorf("prompt %q does not show %q as the regression check", prompt, tt.want)
+			}
+			if !strings.Contains(prompt, "unrun="+tt.wantUnrun+"\n") {
+				t.Errorf("prompt %q does not show %q as the changed tests left unrun", prompt, tt.wantUnrun)
 			}
 		})
 	}

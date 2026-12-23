@@ -213,6 +213,30 @@ func haltOnBudget(deps RunDeps, st *State, evaluation int, spans *[]shuttleengin
 	return again, nil
 }
 
+// passedVerify returns the outcome of a verify that passed as res says, with the identities in flaky.
+// A pass that ran the call replaces the record of changed tests left unrun when its log names some.
+// Otherwise it only takes the tests its log shows as passed off the record.
+// A call whose log names none may not have looked for any.
+// A test that ran only in a tier skipped as already green is not in the log, so it stays listed.
+// A skipped pass leaves the record as it is.
+func passedVerify(deps RunDeps, res verifytree.Result, flaky []string) (verifyOutcome, error) {
+	if res.Status == verifytree.StatusPassed && res.Log != "" {
+		output, err := readVerifyLog(res.Log)
+		if err != nil {
+			return verifyOutcome{}, err
+		}
+		if len(gateslot.UnrunTestLines(output)) > 0 {
+			err = verifytree.RecordUnrunTests(deps.Geom.VerifyDir, res.Log)
+		} else {
+			err = verifytree.DropRunTests(deps.Geom.WorktreeRoot, deps.Geom.VerifyDir, res.Log)
+		}
+		if err != nil {
+			return verifyOutcome{}, fmt.Errorf("weaver: plan-level verify: %w", err)
+		}
+	}
+	return verifyOutcome{Passed: true, Flaky: flaky}, nil
+}
+
 // verifyOnce is one evaluation of the plan-level verify, which merges the parent only when mayMerge is set.
 func verifyOnce(deps RunDeps, st *State, evaluation int, spans *[]shuttleengine.GateSpan, mayMerge bool) (verifyOutcome, error) {
 	if deps.Geom.GateConfig == nil {
@@ -234,7 +258,7 @@ func verifyOnce(deps RunDeps, st *State, evaluation int, spans *[]shuttleengine.
 		return verifyOutcome{}, fmt.Errorf("weaver: plan-level verify: %w", err)
 	}
 	if res.Status == verifytree.StatusPassed || res.Status == verifytree.StatusSkipped {
-		return verifyOutcome{Passed: true}, nil
+		return passedVerify(deps, res, nil)
 	}
 
 	var flaky []string
@@ -253,7 +277,7 @@ func verifyOnce(deps RunDeps, st *State, evaluation int, spans *[]shuttleengine.
 		}
 		if res.Status == verifytree.StatusPassed || res.Status == verifytree.StatusSkipped {
 			if first.BudgetFindings == "" {
-				return verifyOutcome{Passed: true, Flaky: flaky}, nil
+				return passedVerify(deps, res, flaky)
 			}
 			if err := deps.dropPass()(call); err != nil {
 				return verifyOutcome{}, fmt.Errorf("weaver: plan-level verify: drop the rerun's pass: %w", err)

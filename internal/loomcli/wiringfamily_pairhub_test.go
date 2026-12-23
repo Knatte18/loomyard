@@ -42,6 +42,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/verifytree"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
@@ -127,6 +128,24 @@ func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 		sampler := c.env.Sampler
 		if sampler.Sessions == nil || sampler.SessionLive == nil || sampler.RegisterSession == nil || sampler.Watch == nil {
 			t.Errorf("after wireLanding of a sampler seed: Sessions nil = %v, SessionLive nil = %v, RegisterSession nil = %v, Watch nil = %v; want them all set", sampler.Sessions == nil, sampler.SessionLive == nil, sampler.RegisterSession == nil, sampler.Watch == nil)
+		}
+
+		// The Describe table reads the unrun-tests record of the worktree's verify directory.
+		seedStencilCopies(t, fabriclayout.StencilsDir(location.HubPath))
+		const unrun = "gate test: the change adds or edits tier2 tests in lib that this call does not run: TestLate"
+		log := filepath.Join(t.TempDir(), "verify.log")
+		if err := os.WriteFile(log, []byte(unrun+"\n"), 0o644); err != nil {
+			t.Fatalf("WriteFile(verify.log) error = %v; want nil", err)
+		}
+		if err := verifytree.RecordUnrunTests(verifytree.Dir(location.AnchorPath()), log); err != nil {
+			t.Fatalf("RecordUnrunTests() error = %v; want nil", err)
+		}
+		table, err := c.env.DescribeTable()
+		if err != nil {
+			t.Fatalf("DescribeTable() error = %v; want nil", err)
+		}
+		if got := table.Values["unrun_tests"]; got != unrun {
+			t.Errorf("Values[unrun_tests] = %q; want %q", got, unrun)
 		}
 	})
 

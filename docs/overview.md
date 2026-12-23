@@ -1854,6 +1854,9 @@ User-facing modules each get one `lym <module>` namespace:
   It is not marked `hand_back`, and it goes to the arbiter first, reaching the orch only as the arbiter's hand-on.
   `Weave` reroutes to `Plan-Burler-Review` after a stuck run leaves a new plan conflict.
   `Describe` writes the change description at `_lym/landing/summary.md`, the single source for the landing commit.
+  Code-Review raises no finding about that text, since `Describe` writes it anew after the review.
+  `Describe` is told the changed tests a passing verify call left unrun and no later one ran,
+  and the description names them.
   Its `description` gate, `validate-description` and `lym beam describe` refuse each line that matches a `landing.describe_forbidden_terms` pattern.
   The template's patterns name LoomYard's own vocabulary, which a repository's reader never sees;
   a hub whose repository owns those names, as LoomYard's own hub does, sets the key to `[]`.

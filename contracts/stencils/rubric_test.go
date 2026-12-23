@@ -17,11 +17,11 @@ import (
 )
 
 // rubricMarkerAllowlist is the complete set of top-level stencil markers a rubric may carry.
-// They are specs_dir, stencils_dir, run_record, gate_tiers, amendment, review_base and unrun_tests.
+// They are specs_dir, stencils_dir, run_record, gate_tiers, amendment and review_base.
 // internal/shedadapters.ReadRubric fills these markers as the rubric's own template at read time.
 // A marker outside this set would sit inside the value the Bouncer and Burler prompts interpolate the rubric as.
 // The fill's required-marker check cannot see such a marker, so this test must fail on it.
-var rubricMarkerAllowlist = map[string]bool{"specs_dir": true, "stencils_dir": true, "run_record": true, "gate_tiers": true, "amendment": true, "review_base": true, "unrun_tests": true}
+var rubricMarkerAllowlist = map[string]bool{"specs_dir": true, "stencils_dir": true, "run_record": true, "gate_tiers": true, "amendment": true, "review_base": true}
 
 // TestLoomRubrics asserts, for each stencil-sourced rubric:
 //   - its top-level marker set is a subset of rubricMarkerAllowlist, the same allowed set for every rubric:

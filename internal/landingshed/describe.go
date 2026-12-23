@@ -55,8 +55,11 @@ const describeStencilName = "landing-template-describe"
 // describeRole is the agent-name role this module's Describe spawn carries.
 const describeRole = "describe"
 
+// noUnrunTests stands in the prompt for the changed tests left unrun when none is told.
+const noUnrunTests = "none"
+
 // DescribeInputs carries the told values one Describe session needs.
-// Every field but RunRecordPath, PriorRunRecordPaths and DriftVerdict is required.
+// Every field but RunRecordPath, PriorRunRecordPaths, DriftVerdict and UnrunTests is required.
 type DescribeInputs struct {
 	// StencilsDir is the absolute directory the landing stencils are read from.
 	StencilsDir string
@@ -85,6 +88,9 @@ type DescribeInputs struct {
 	// DriftVerdict is the task's regression check as a markdown section, which the landing appends to the description.
 	// Optional: empty when no regression check ran.
 	DriftVerdict string
+	// UnrunTests are lines, joined by newlines, naming changed tests a passing verify call left unrun and no later one ran.
+	// Optional: empty when none is recorded, or no verify call has passed.
+	UnrunTests string
 }
 
 // runRecordBullets renders one bullet per run record that exists on disk: every prior generation oldest first, then the live record.
@@ -116,11 +122,11 @@ func runRecordBullets(in DescribeInputs) (string, error) {
 // An empty landing.describe_review keeps the reviewer from starting.
 // While a reviewer runs, the lead's budget is the reviewer's,
 // so a lead that finishes within landing.describe_timeout_min leaves the review its time before the lead's deadline.
-// An empty input field other than RunRecordPath, PriorRunRecordPaths and DriftVerdict is an error naming the field.
+// An empty input field other than RunRecordPath, PriorRunRecordPaths, DriftVerdict and UnrunTests is an error naming it.
 // A stencil missing from in.StencilsDir is an error too.
 // Both checks fail a mis-wired closure before the row runs, rather than rendering a blank path into the prompt.
 // A run record that does not exist is left out of the prompt, and a stat error on one is returned.
-// An empty DriftVerdict renders as a line saying no regression check ran.
+// An empty DriftVerdict renders as a line saying no regression check ran, and an empty UnrunTests as `none`.
 // The table's values are the stencil's markers; `seatengine` renders the parent and edit directives from its geometry.
 // The table's gate is one entry over the review.
 // It releases the reviewer, holds the lead's turn end until the review has ended and hands the lead the findings.
@@ -148,6 +154,10 @@ func DescribeTable(in DescribeInputs, cfg Config, reg modelspec.Registry) (seate
 	if verdict == "" {
 		verdict = noDriftVerdict
 	}
+	unrunTests := in.UnrunTests
+	if unrunTests == "" {
+		unrunTests = noUnrunTests
+	}
 	table, err := soloSession{
 		stencilsDir: in.StencilsDir,
 		stencil:     describeStencilName,
@@ -161,6 +171,7 @@ func DescribeTable(in DescribeInputs, cfg Config, reg modelspec.Registry) (seate
 		parentForm:  seatengine.ParentAsk,
 		values: map[string]string{
 			"drift_verdict":        verdict,
+			"unrun_tests":          unrunTests,
 			"slug":                 in.Slug,
 			"decision_record_path": in.DecisionRecordPath,
 			"run_record_paths":     runRecords,

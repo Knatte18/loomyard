@@ -16,7 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
 // hasFanName reports whether any entry of the fan list names a fan; a nil list and a list of "" entries name none.
@@ -222,8 +221,7 @@ func amendmentTitlesAt(path string) func() ([]string, error) {
 // reviewRubricNotes gathers the notes that fill a review row's rubric stencil from env and the run directory's records.
 // The row calls it at build and again at each round.
 // The amendment note follows the generation record.
-// The unrun-tests note is the record in env.VerifyDir of the changed tests the latest passing verify call left unrun.
-// A failed review base or record read is an error naming row.
+// A failed review base read is an error naming row.
 func reviewRubricNotes(row RowIdentity, env Env, runDir string) (shedadapters.RubricNotes, error) {
 	notes := shedadapters.RubricNotes{
 		GateTiers: env.GateTiers,
@@ -238,13 +236,6 @@ func reviewRubricNotes(row RowIdentity, env Env, runDir string) (shedadapters.Ru
 			return shedadapters.RubricNotes{}, fmt.Errorf("shedrecipe: BurlerReview: row %q: read the review base: %w", row.Name, err)
 		}
 		notes.ReviewBase = base
-	}
-	if env.VerifyDir != "" {
-		unrun, err := verifytree.ReadUnrunTests(env.VerifyDir)
-		if err != nil {
-			return shedadapters.RubricNotes{}, fmt.Errorf("shedrecipe: BurlerReview: row %q: read the unrun changed tests: %w", row.Name, err)
-		}
-		notes.UnrunTests = unrun
 	}
 	return notes, nil
 }

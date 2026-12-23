@@ -44,6 +44,16 @@ Never list as an item to check or run by hand a regression compare this check se
 
 {{.drift_verdict}}
 
+## Changed tests left unrun
+
+{{.unrun_tests}}
+
+Each line above names tests of one tier and package that the change adds or edits, that a passing verify call left unrun and no later one ran, with the call that runs them.
+`none` means no such test is recorded, or that no verify call has passed on this branch, so never write from it that every changed test ran.
+Name each listed test and its package in your description as not run, and say how to run it.
+Leave out a test the diff no longer adds or edits.
+Word it by the content rules of the final-summary spec, and never copy a line above that holds a term those rules forbid.
+
 ## What to write
 
 Write exactly one file, `{{.description_path}}`.

@@ -35,6 +35,8 @@ Read these first, and the description last, so you review the text as the writer
 - The run records, as the source of measured figures and of items to check by hand; `(none)` means the run has none:
 {{.run_record_paths}}
 - The rules the description follows: run `lym loom description-rules`, which prints the final-summary spec.
+- The changed tests a passing verify call left unrun and no later one ran, listed below; `none` proves nothing.
+{{.unrun_tests}}
 - The description, `{{.description_path}}`.
 
 ## What to check
@@ -43,8 +45,12 @@ Report a finding for each of these you find:
 
 1. A line that breaks a content rule of the final-summary spec, such as a term of the tooling that wrote the change or a title past its cap.
 2. A claim the diff, the run records or the measured figures do not bear out, or one that says more than they show: a behaviour the code does not have, a test that is not in the diff, a figure with no source.
+   The list of tests not run is a source for a line saying a test was not run.
+   A figure offered as evidence about changed code also counts when nothing shows that its command reached that code,
+   or when it was read from a cached or saved record in place of the work it times.
 3. A deliverable the scope says the description states, and the description leaves out: a figure, a decision, an item to check by hand, a `Closes #N` line for an issue the scope resolves.
 4. A `## Merge danger` door or blast radius the diff does not bear out.
+5. A test on the list of tests not run that the diff still adds or edits, and that the description does not name as not run.
 
 Judge only the text: a defect in the code is no finding of yours.
 

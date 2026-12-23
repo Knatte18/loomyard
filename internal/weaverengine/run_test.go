@@ -849,12 +849,27 @@ func TestRun(t *testing.T) {
 	t.Run("VerifyFailureSpawnsOneFixerAndRunsTheVerifyAgain", func(t *testing.T) {
 		t.Parallel()
 		fx := newRunFixture(t, 1, "one")
-		fx.verify.scripts = []verifyScript{{failing: "TestBroken"}, {failing: "TestBroken"}}
+		ranOne := "--- PASS: TestLate (0.00s)\nok  \texample.test/lib\t0.01s\n"
+		fx.verify.scripts = []verifyScript{{failing: "TestBroken"}, {failing: "TestBroken"}, {status: verifytree.StatusPassed, rawLog: ranOne}}
 		fx.fixer.scripts = []fixerScript{{commit: "fix: repair the broken test"}}
+		if err := os.WriteFile(filepath.Join(fx.deps.Geom.WorktreeRoot, "go.mod"), []byte("module example.test\n"), 0o644); err != nil {
+			t.Fatalf("write go.mod: %v", err)
+		}
+		earlierLog := filepath.Join(t.TempDir(), "earlier.log")
+		if err := os.WriteFile(earlierLog, []byte("gate test: the change adds or edits tier2 tests in lib that this call does not run: TestLate, TestLater\n"), 0o644); err != nil {
+			t.Fatalf("write the earlier verify log: %v", err)
+		}
+		if err := verifytree.RecordUnrunTests(fx.deps.Geom.VerifyDir, earlierLog); err != nil {
+			t.Fatalf("RecordUnrunTests() error = %v; want nil", err)
+		}
 
 		result := mustRun(t, fx)
 
 		requireDone(t, result, 1)
+		wantUnrun := "gate test: the change adds or edits tier2 tests in lib that this call does not run: TestLater"
+		if unrun, err := verifytree.ReadUnrunTests(fx.deps.Geom.VerifyDir); err != nil || unrun != wantUnrun {
+			t.Errorf("ReadUnrunTests() after a pass naming none = %q, %v; want %q", unrun, err, wantUnrun)
+		}
 		if len(fx.fixer.specs) != 1 {
 			t.Fatalf("fixers spawned = %d; want 1", len(fx.fixer.specs))
 		}
@@ -885,10 +900,21 @@ func TestRun(t *testing.T) {
 	t.Run("VerifyThatPassesOnRerunIsDoneWithFlakyIdentitiesAndNoFixer", func(t *testing.T) {
 		t.Parallel()
 		fx := newRunFixture(t, 1, "one")
-		fx.verify.scripts = []verifyScript{{failing: "TestFlaky"}}
+		rerunLine := "gate test: the change adds or edits tier2 tests in lib that this call does not run: TestLater"
+		fx.verify.scripts = []verifyScript{{failing: "TestFlaky"}, {status: verifytree.StatusPassed, rawLog: rerunLine + "\n"}}
+		earlierLog := filepath.Join(t.TempDir(), "earlier.log")
+		if err := os.WriteFile(earlierLog, []byte("gate test: the change adds or edits tier2 tests in lib that this call does not run: TestLate\n"), 0o644); err != nil {
+			t.Fatalf("write the earlier verify log: %v", err)
+		}
+		if err := verifytree.RecordUnrunTests(fx.deps.Geom.VerifyDir, earlierLog); err != nil {
+			t.Fatalf("RecordUnrunTests() error = %v; want nil", err)
+		}
 
 		requireDone(t, mustRun(t, fx), 1)
 
+		if unrun, err := verifytree.ReadUnrunTests(fx.deps.Geom.VerifyDir); err != nil || unrun != rerunLine {
+			t.Errorf("ReadUnrunTests() after the pass = %q, %v; want the rerun's list %q", unrun, err, rerunLine)
+		}
 		if len(fx.fixer.specs) != 0 {
 			t.Errorf("fixers spawned = %d; want none for a flaky pass", len(fx.fixer.specs))
 		}

@@ -313,7 +313,7 @@ func resolvePlainGateClosure(entry, row, gateKey string, index int, name string,
 			treeScope = func() (string, bool, error) { return env.VerifyTreeScope(gateKey) }
 		}
 		mergeParent := parentMergeOf(env.Landing, row, landingshed.MergeParentIntoWork)
-		// The writer's and the fix rounds' verify calls record the changed tests they leave unrun, which the review reads.
+		// The writer's and the fix rounds' verify calls record the changed tests they leave unrun, for the description.
 		return loomshed.NewVerifyGate(env.WorktreeRoot, env.AnchorPath, env.VerifyDir, row+" gate", command, env.VerifyMergeBase, treeScope, env.VerifyHold, env.CommentLintExtensions, env.VerifyBudget, mergeParent, true), nil
 	case gateDrift:
 		d := env.Drift

@@ -7,7 +7,9 @@ by: retro-20261223-153109, darn writer on claude-opus-5-6
 status: open
 outcome: >-
   open; proposal 1 is acted on (`retro-reads-every-account`), as `retro.sh` now reads every account's transcripts and fails when it finds none;
-  nothing has yet acted on the other five.
+  proposal 2 is done: Code-Review no longer reviews the change description's text,
+  and Describe is told the changed tests left unrun (`code-review-skips-description`);
+  nothing has yet acted on the other four.
 ```
 
 ## The runs and the window
