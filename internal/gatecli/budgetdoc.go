@@ -63,7 +63,11 @@
 // A package of a tier run that declares more tests than at the merge base is a test count finding.
 // A rise of the package that the call's own task stated passes it while it holds; another task's rise does not.
 // A batch's chain commit carries other tasks' tests, so there any task's holding rise passes it.
-// Its line, `gateslot.TestCountFindingLine`, names both counts and joins the run's causes;
+// A later card of a plan may delete the tests that bring a count down.
+// So a `--gate card` call over uncommitted work that does not name the plan's last card makes no finding.
+// It prints `gateslot.TestCountNoticeLine` on stderr instead.
+// The call over the batch's committed tree then judges the count.
+// A finding's line, `gateslot.TestCountFindingLine`, names both counts and joins the run's causes;
 // its way forward is a row or an assertion in an existing test, or a stated rise.
 // It fails the run as a budget finding does, and the closing budget line names its package too.
 // The baseline is the merge base's tree, so a landing that cuts tests lowers it for every branch that holds the landing.

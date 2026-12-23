@@ -42,10 +42,15 @@ type fixerOutcome struct {
 	reply      string
 }
 
-// note is the text appended to a re-run's stderr for this outcome: the fixer's reply, or why it ended without one.
+// earlierReplyLine opens a fixer's reply where it follows the output of the gate's re-run.
+const earlierReplyLine = "The cold fixer wrote this reply before the run reported above: " +
+	"it describes the earlier, failed run and the tree of that time, not the run above."
+
+// note is the text appended to a re-run's stderr for this outcome.
+// It is the fixer's reply, marked as older than the re-run, or why the fixer ended without one.
 func (o fixerOutcome) note() string {
 	if o.status == gatefixer.StatusDone {
-		return o.reply
+		return earlierReplyLine + "\n\n" + o.reply
 	}
 	return fmt.Sprintf("The cold fixer ended without a reply (%s); any change it left uncommitted is in the worktree.", o.deadReason)
 }
@@ -167,6 +172,7 @@ func (d detachRun) endedBudgetOnly() bool {
 // It marks the record dead only once that stop succeeded.
 // A failed stop ends the call with exit 1 and the way forward, and leaves the record live.
 // A wait that ended marks the record terminal.
+// The files the fixer left are then formatted before the gate runs while the kit formats.
 // It then ends the call with exit 1 when the fixer's tree breaks the card's commit apart from the fixer's own.
 // It reports true with the exit to write when the call ends here.
 func (d detachRun) settleLiveFixer(ctx context.Context, request detachRequest, seams detachSeams, kit cardFixerKit, on bool, store keyFixerStore) (detachExit, bool) {
@@ -194,9 +200,11 @@ func (d detachRun) settleLiveFixer(ctx context.Context, request detachRequest, s
 		}
 		if live.ReportPath != "" {
 			before, _ := readRunFile[treeRecord](filepath.Join(filepath.Dir(live.ReportPath), treeFile))
-			if d.appendFixerTreeFindings(before, seams.treeIdentity(kit.worktreeRoot)) {
+			left, settled := kit.settledTree(ctx, seams.treeIdentity, before)
+			if d.appendFixerTreeFindings(before, left, settled) {
 				return detachExit{Code: 1}, true
 			}
+			d.rewriteTreeIdentity(settled)
 		}
 		d.writePhase(runPhase{State: phaseStarting})
 		return detachExit{}, false
@@ -224,6 +232,7 @@ func (d detachRun) settleLiveFixer(ctx context.Context, request detachRequest, s
 // A fixer edit left uncommitted outside the caller's uncommitted work fails the call, with a line naming the paths;
 // the caller's card commit would otherwise take that edit in.
 // So does a path of the caller's uncommitted work that the fixer committed or reverted.
+// The files the fixer left are formatted before the re-run while the kit formats.
 // A launch that cannot be built or started ends with the first run's exit and a stderr line saying no fixer ran.
 // A passed lease or a terminating signal during the phase stops the fixer and ends the call abandoned.
 // It marks the fixer's record dead only once the stop succeeded.
@@ -267,8 +276,8 @@ func (d detachRun) fixAndRerun(ctx context.Context, request detachRequest, gateT
 	}
 
 	before, _ := readRunFile[treeRecord](d.path(treeFile))
-	after := seams.treeIdentity(kit.worktreeRoot)
-	d.rewriteTreeIdentity(after)
+	left, settled := kit.settledTree(ctx, seams.treeIdentity, before)
+	d.rewriteTreeIdentity(settled)
 	d.writePhase(runPhase{State: phaseStarting})
 	rerun := d.runRequest(ctx, request, gateTree, seams.leaseRead())
 	// Marked only once the re-run has a result over the fixer's finished tree;
@@ -280,31 +289,35 @@ func (d detachRun) fixAndRerun(ctx context.Context, request detachRequest, gateT
 		return rerun
 	}
 	d.appendStderr("\n## Cold fixer reply\n\n" + outcome.note() + "\n")
-	if d.appendFixerTreeFindings(before, after) {
+	if d.appendFixerTreeFindings(before, left, settled) {
 		rerun.Code = max(rerun.Code, 1)
 	}
 	return rerun
 }
 
-// appendFixerTreeFindings compares before, the tree a red run judged, with after, the tree a cold fixer left.
+// appendFixerTreeFindings compares before, the tree a red run judged, with left, the tree a cold fixer left.
 // It appends a stderr line for each way the fixer's change breaks the card's commit apart from the fixer's own.
 // One line names the paths the fixer left uncommitted outside the card's uncommitted work.
+// A path that is clean in settled, the same tree once formatted, holds nothing to commit and is left out of it.
 // The other names the card's uncommitted paths the fixer committed or reverted.
 // It reports whether it appended any line.
-func (d detachRun) appendFixerTreeFindings(before, after treeRecord) bool {
-	left := uncommittedOutsideCardWork(before, after)
-	gone := cardWorkGone(before, after)
-	if len(left) > 0 {
+func (d detachRun) appendFixerTreeFindings(before, left, settled treeRecord) bool {
+	stray := uncommittedOutsideCardWork(before, left)
+	if settled.Tree != "" {
+		stray = slices.DeleteFunc(stray, func(path string) bool { return !slices.Contains(settled.Dirty, path) })
+	}
+	gone := cardWorkGone(before, left)
+	if len(stray) > 0 {
 		d.appendStderr(fmt.Sprintf("\ngate test: the cold fixer left edits uncommitted outside the card's uncommitted work: `%s`; the card's commit would take them in; "+
 			"way forward: commit those paths on their own, staged by path with `git add`, with the subject `fix: <what they repair>`, then run the same gate call again\n",
-			strings.Join(left, "`, `")))
+			strings.Join(stray, "`, `")))
 	}
 	if len(gone) > 0 {
 		d.appendStderr(fmt.Sprintf("\ngate test: the cold fixer committed or reverted the card's uncommitted work: `%s`; "+
 			"way forward: inspect the fixer's fix commits with `git log` and `git show`, restore the card's work, then run the same gate call again\n",
 			strings.Join(gone, "`, `")))
 	}
-	return len(left)+len(gone) > 0
+	return len(stray)+len(gone) > 0
 }
 
 // uncommittedOutsideCardWork returns the paths dirty in after that were clean in before, sorted as after holds them.
@@ -404,8 +417,8 @@ func (d detachRun) endUnfixed(first detachExit, what string, cause error) detach
 }
 
 // rewriteTreeIdentity writes identity as the run's tree record,
-// so a front joins the re-run over the tree the fixer left.
-// A failed write removes the old identity, so the re-run reads the worktree itself.
+// so a front joins the gate run that follows over the tree the fixer left.
+// A failed write removes the old identity, so that run reads the worktree itself.
 func (d detachRun) rewriteTreeIdentity(identity treeRecord) {
 	data, err := json.Marshal(identity)
 	if err == nil {

@@ -3,11 +3,13 @@
 // the re-run of a touched package over its budget, its finding and the notice of an untouched one.
 // It also covers which cost findings name a landing the branch lacks, over a hub's real branches,
 // and the test count finding of a branch that adds a test, which a stated rise lifts.
+// A card gate call with later cards to come leaves that finding to the call over the committed cards.
 // It spawns git, `go list` and `go test`.
 
 package gatecli
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -25,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testcost"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -140,13 +143,16 @@ func TestBudgetFindings_OverAHubsBranches(t *testing.T) {
 	}
 
 	gateDir := t.TempDir()
-	countFindings := func(t *testing.T, pkg string) ([]gateslot.TestCountRise, int) {
+	countFindings := func(t *testing.T, pkg string, shape ...func(*execution)) ([]gateslot.TestCountRise, int) {
 		t.Helper()
 		request := testRequest{root: pair, stderr: io.Discard, hostLoad: func(context.Context) float64 { return 0 }}
 		e := &execution{
 			ctx: t.Context(), request: request, cfg: cfg, budget: newBudgetPolicy(cfg, request),
 			ratchet: newRatchetPolicy(cfg, request, gateDir, time.Now()), inHub: true, touched: map[string]bool{},
 			host: "neve", runLogDir: t.TempDir(), location: location, slug: hubforge.TemplatePairSlug,
+		}
+		for _, set := range shape {
+			set(e)
 		}
 		times := measuredTimes(t, goPackageEvent(pkg, "start", "", 0, 0), goPackageEvent(pkg, "pass", "", 0, 0.5))
 		got := e.checkBudget(run, tierResult{packageTimes: times}, func(tierRun) (tierResult, string) {
@@ -170,6 +176,32 @@ func TestBudgetFindings_OverAHubsBranches(t *testing.T) {
 	findings, code := countFindings(t, pkg)
 	if diff := cmp.Diff(wantRise, findings); diff != "" || code != 1 {
 		t.Errorf("a branch adding a test: exit %d; want 1; TestCountFindings mismatch (-want +got):\n%s", code, diff)
+	}
+	plankit.Write(t, planparser.PlanDir(location.AnchorPath()), plankit.Plan{Approved: true, Cards: []plankit.Card{
+		{Number: 1, Slug: "adds", Groups: []plankit.Group{{Label: "Edit", Targets: []string{"a/a_test.go"}}}},
+		{Number: 2, Slug: "deletes", Groups: []plankit.Group{{Label: "Edit", Targets: []string{"a/a_test.go"}}}},
+	}})
+	for _, call := range []struct {
+		name        string
+		cards       []string
+		uncommitted bool
+		wantFinding bool
+	}{
+		{"an uncommitted card with a later card to come", []string{"1"}, true, false},
+		{"the plan's last card, uncommitted", []string{"2"}, true, true},
+		{"a committed card with a later card to come", []string{"1"}, false, true},
+		{"every card of the plan, committed", []string{"1", "2"}, false, true},
+	} {
+		var stderr bytes.Buffer
+		findings, code := countFindings(t, pkg, func(e *execution) {
+			e.request.gate, e.request.cards, e.request.stderr, e.uncommitted = gateslot.CardGateKey, call.cards, &stderr, call.uncommitted
+		})
+		if found := len(findings) == 1 && code == 1; found != call.wantFinding || (!found && (len(findings) != 0 || code != 0)) {
+			t.Errorf("a card gate call over %s: exit %d, TestCountFindings %+v; want a finding: %v", call.name, code, findings, call.wantFinding)
+		}
+		if noticed := strings.Contains(stderr.String(), pkg+" declares 3 tests, past the 2"); noticed == call.wantFinding {
+			t.Errorf("a card gate call over %s: stderr = %q; want a notice of the count: %v", call.name, stderr.String(), !call.wantFinding)
+		}
 	}
 	raise := func(slug string) {
 		t.Helper()

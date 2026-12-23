@@ -5,6 +5,7 @@
 package gatecli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -64,6 +65,10 @@ type cardFixerKit struct {
 	// so the fixer sees what the plan's earlier cards moved.
 	// It reads git on each call, so it is called only when a fixer is spawned.
 	earlierCommits func() string
+	// format formats the files the fixer left, given the trees before and after it.
+	// It reports whether it rewrote any, or left changed a file a program rewrote without being asked.
+	// It is nil when the hub turns formatting off.
+	format func(ctx context.Context, before, after treeRecord) bool
 }
 
 // wallClock is the real time source of a fixer's wait.
@@ -163,6 +168,7 @@ func newStrandRig(location *lymcwd.Location) (strandRig, error) {
 // Its stencils and language skills come from the hub.
 // Its earlier-commit list holds the task branch's commits beyond its parent branch.
 // That list is read when the fixer is spawned.
+// The kit formats the files the fixer leaves while `gate.format` is true.
 // A call outside a hub, or one whose verdict stands, returns false.
 // A config or model that cannot be loaded or resolved is an error.
 func newCardFixer(request detachRequest) (cardFixerKit, bool, error) {
@@ -215,6 +221,12 @@ func newCardFixer(request detachRequest) (cardFixerKit, bool, error) {
 		Register:   gatefixer.Registrar(rig.reed, fabriclayout.RunProcDir(location.HubPath), slug, gatefixer.RoleGateFixer),
 	})
 	model := shuttleengine.NewModelChoice(resolved)
+	var format func(ctx context.Context, before, after treeRecord) bool
+	if cfg.Format {
+		format = func(ctx context.Context, before, after treeRecord) bool {
+			return formatFixerEdits(ctx, location.WorktreePath(), gateslot.WaitDir(location.AnchorPath()), before, after)
+		}
+	}
 	return cardFixerKit{
 		fixer:          fixer,
 		timeout:        cfg.FixerTimeout(),
@@ -225,6 +237,7 @@ func newCardFixer(request detachRequest) (cardFixerKit, bool, error) {
 		skills:         language.Skills,
 		engine:         rig.engines.EngineName(model),
 		earlierCommits: func() string { return earlierCommitList(location) },
+		format:         format,
 	}, true, nil
 }
 

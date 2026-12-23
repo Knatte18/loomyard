@@ -491,7 +491,7 @@ github.com/Knatte18/loomyard/
 ├── internal/verifytree/         the one plan-verify function: clean-tree check, verified-tree record and running marker, used by landing, Weaver's gates and the row verify gates
 ├── internal/verifyrun/          in-process shell-command runner behind `internal/verifytree` and `internal/cardverify`
 ├── internal/unusedimports/      the import remover kinds' code and the step that removes the unused imports of the files a branch changed, just before the formatting: checks the removal with one run of `gate.build`, commits it or puts it back; `gate.unused_imports.remove: true` turns it on
-└── internal/sourceformat/       the formatter kinds' code and the format step a run's code-writing rows run once their gates have passed: formats the files a branch changed, commits the rewrite and records the formatted trees a green pass carries to; `gate.format: false` turns the step off
+└── internal/sourceformat/       the formatter kinds' code and the format step a run's code-writing rows run once their gates have passed: formats the files a branch changed, commits the rewrite and records the formatted trees a green pass carries to; `gate.format: false` turns off the step, and the formatting of the files a card gate's cold fixer left
 ```
 
 `cmd/lym` is `package main`;

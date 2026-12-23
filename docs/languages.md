@@ -85,11 +85,14 @@ The `plan` group, each key absent for a language whose plans have none:
   Once the gates of a run's row that writes code have passed, and no agent of the row edits again,
   lym formats each file the task branch changed with the kind of the row whose source extensions hold the file's extension,
   and commits the rewrite.
-  A failed gate leaves the files as the agent wrote them, so the agent that fixes the failure need not read them again.
+  A failed gate with no cold fixer leaves the files as the agent wrote them,
+  so the agent that fixes the failure need not read them again.
   The gate's pass carries over to the formatted tree.
   That step leaves a file of any language under a `testdata` directory as it is.
-  A hub turns the step off with `gate.format: false`, set by `lym config gate --set format=false`;
-  it is on by default.
+  The files a card gate's cold fixer leaves are formatted before the gate runs again, uncommitted ones in place.
+  A hub turns both the step and the formatting of the fixer's files off with `gate.format: false`,
+  set by `lym config gate --set format=false`;
+  both are on by default.
   lym ships no verb that formats files on demand:
   a file is formatted by hand with the language's own tool, such as `gofmt` or `ruff format`.
 - `import_remover` is the import remover kind: the code that removes the unused imports of a source file of the language.

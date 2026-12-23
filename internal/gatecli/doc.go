@@ -835,12 +835,17 @@
 // A call outside a hub, with no slug, or for a key or role that does not hand off ends as it does without a fixer.
 // A kit that cannot be built ends the same way, after the runner logs why.
 //
+// Before the gate runs, a live fixer an earlier run left is waited on, and its files are formatted as described below.
+//
 // On a red verdict, once the slots are released, the runner writes the phase `fixing`.
 // It writes the stderr report to `fixer-report.md` and spawns one fixer with the shared cold frame and the card body.
 // The body lists the commits the task branch holds beyond its parent branch, the plan's earlier cards among them,
 // so a fixer sees a move that left a guard's allowlist entry stale.
+// While `gate.format` is true it then formats the files the fixer's commits changed and those left uncommitted.
+// The formatting of committed files gets a commit of its own, and that of uncommitted ones stays uncommitted.
 // It then runs the gate again.
 // It appends the fixer's reply or the dead note to the re-run's stderr under `## Cold fixer reply`.
+// A line above the reply says it is older than the re-run and describes the earlier, failed run.
 // The fixer commits its edits outside the caller's uncommitted card work, so the card's commit holds only the card.
 // An edit it left uncommitted there, a path dirty after it that the red run's tree had clean, fails the call:
 // a line names the paths and the way forward, and the exit is the re-run's or 1 when the re-run passed.

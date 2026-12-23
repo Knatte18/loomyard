@@ -11,6 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testreach"
 )
 
@@ -23,6 +24,7 @@ type testCount struct {
 // Each package of it that declares more tests than at the merge base is a finding.
 // A package whose rise the call's own task stated, and which still holds, is none.
 // On a batch's chain commit, whose tree carries other tasks' tests, any task's holding rise passes its package.
+// A package of a call that leaves its test counts to a later one passes with a notice line on stderr.
 // It judges what the cost ratchet judges, bar a guard run, and writes the findings into the result's record.
 // The result then fails as a budget-only result when nothing else failed it, and each finding's line joins its causes.
 func (e *execution) checkTestCounts(run tierRun, result tierResult) tierResult {
@@ -42,6 +44,12 @@ func (e *execution) checkTestCounts(run tierRun, result tierResult) tierResult {
 			continue
 		}
 		rise := gateslot.TestCountRise{Package: pkg, Baseline: count.base, Counted: count.head}
+		if e.leavesTestCounts() {
+			line := gateslot.TestCountNoticeLine(label, rise)
+			result.log = append(result.log, line+"\n"...)
+			printLine(e.request.stderr, line)
+			continue
+		}
 		result.record.TestCountFindings = append(result.record.TestCountFindings, rise)
 		line := gateslot.TestCountFindingLine(label, rise)
 		result.log = append(result.log, line+"\n"...)
@@ -52,6 +60,24 @@ func (e *execution) checkTestCounts(run tierRun, result tierResult) tierResult {
 		result.budgetOnly = true
 	}
 	return result
+}
+
+// leavesTestCounts reports whether a later call judges the test counts in place of this one.
+// It does for a card gate call over uncommitted work that does not name the plan's last card:
+// a later card may still delete the tests that bring a count down.
+// A call over a committed tree judges them, as the call over a whole batch's cards does.
+// A plan that cannot be read is logged and reports false.
+func (e *execution) leavesTestCounts() bool {
+	if e.request.gate != gateslot.CardGateKey || !e.uncommitted || len(e.request.cards) == 0 {
+		return false
+	}
+	plan, cards, err := readCards(e.location, e.request.cards)
+	if err != nil {
+		logger.Warn("gate test: could not read which cards come after the call's own, so the call judges the test counts", "cause", err)
+		return false
+	}
+	last := plan.Cards[len(plan.Cards)-1].Number
+	return !slices.ContainsFunc(cards, func(card planparser.Card) bool { return card.Number == last })
 }
 
 // onChainCommit reports whether the worktree holds a batch's chain commit:

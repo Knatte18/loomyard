@@ -174,7 +174,8 @@
 // A machine skips its own name, so one list serves every machine of the hub.
 // LoadConfig refuses an entry that is empty, holds a space or control character, or is listed twice,
 // and an empty list means the key is unset.
-// `gate.format` is true in the template, and false turns a run's format step off.
+// `gate.format` is true in the template.
+// False turns off a run's format step and the formatting of the files a card gate's cold fixer left.
 // The step formats and commits the source files a branch changed.
 // It runs once the gates of a row that writes code have passed and no agent of the row edits again.
 // `gate.unused_imports.remove` is false in the template.
@@ -269,6 +270,7 @@
 // BudgetFindingLine renders the line of one package's time finding and CostFindingLine of its cost finding.
 // TestCountFindingLine renders the line of its test count finding.
 // All open alike, and WithoutBudgetLines drops them and the budget line.
+// TestCountNoticeLine renders the line of a test count that a later call judges, which is no finding.
 //
 // # Cost baselines
 //

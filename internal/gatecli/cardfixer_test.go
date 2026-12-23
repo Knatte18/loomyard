@@ -196,6 +196,8 @@ type fixerRig struct {
 	stopperErr   error
 	stoppedGuids []string
 	treeDirs     []string
+	// callsAtFormat holds how many gate calls had run each time the kit formatted the fixer's files.
+	callsAtFormat []int32
 }
 
 var identityAfterFix = treeRecord{Tree: "tree-after-fix", Dirty: []string{"fixed.go"}}
@@ -242,7 +244,11 @@ func (r *fixerRig) seams() detachSeams {
 			if r.kitErr != nil || !r.on {
 				return cardFixerKit{}, false, r.kitErr
 			}
-			return cardFixerKit{fixer: r.fixer, timeout: time.Minute, worktreeRoot: "/work", stencilsDir: r.stencil, engine: r.engine, earlierCommits: func() string { return earlierCommitsOfRig }}, true, nil
+			format := func(context.Context, treeRecord, treeRecord) bool {
+				r.callsAtFormat = append(r.callsAtFormat, r.calls.Load())
+				return true
+			}
+			return cardFixerKit{fixer: r.fixer, timeout: time.Minute, worktreeRoot: "/work", stencilsDir: r.stencil, engine: r.engine, earlierCommits: func() string { return earlierCommitsOfRig }, format: format}, true, nil
 		},
 		fixerStopper: func(detachRequest) (func(string) error, error) {
 			return func(guid string) error {
@@ -334,14 +340,21 @@ func TestRunWithFixer(t *testing.T) {
 		}
 
 		stderr := rig.stderr()
-		if !strings.Contains(stderr, "failure report 2") || !strings.Contains(stderr, "## Cold fixer reply\n\nFIXER REPLY") || strings.Contains(stderr, "failure report 1") {
-			t.Errorf("stderr = %q; want the re-run's report followed by the fixer's reply", stderr)
+		if !strings.Contains(stderr, "failure report 2") || strings.Contains(stderr, "failure report 1") {
+			t.Errorf("stderr = %q; want the re-run's report alone", stderr)
+		}
+		_, afterReport, _ := strings.Cut(stderr, "## Cold fixer reply\n")
+		if mark, _, found := strings.Cut(afterReport, "FIXER REPLY"); !found || !strings.Contains(mark, "earlier, failed run") {
+			t.Errorf("stderr = %q; want the fixer's reply after the report, marked as describing the earlier run", stderr)
 		}
 		if got := rig.treeAtCall[1]; got.Tree != identityAfterFix.Tree || len(got.Dirty) != 1 || got.Dirty[0] != "fixed.go" {
 			t.Errorf("tree record at the re-run = %+v; want the identity the seam answered", got)
 		}
-		if len(rig.treeDirs) != 1 || rig.treeDirs[0] != "/work" {
-			t.Errorf("tree identity read in %v; want the kit's worktree root once", rig.treeDirs)
+		if len(rig.callsAtFormat) != 1 || rig.callsAtFormat[0] != 1 {
+			t.Errorf("gate calls run at each formatting = %v; want one formatting, between the red run and the re-run", rig.callsAtFormat)
+		}
+		if len(rig.treeDirs) != 2 || rig.treeDirs[0] != "/work" || rig.treeDirs[1] != "/work" {
+			t.Errorf("tree identity read in %v; want the kit's worktree root before and after the formatting", rig.treeDirs)
 		}
 		if record := rig.storedRecord(); record.Status != gatefixer.StatusDone {
 			t.Errorf("fixer record status = %q; want %q", record.Status, gatefixer.StatusDone)

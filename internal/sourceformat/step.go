@@ -17,7 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
-// CommitMessage is the message of the commit the format step makes.
+// CommitMessage is the message of a commit that holds only formatting.
 const CommitMessage = "Format the changed source files"
 
 // Step formats the source files a worktree's branch changed and commits the rewrite.
@@ -69,9 +69,9 @@ func (s Step) Run(ctx context.Context, base string) (Report, error) {
 		logger.Warn("sourceformat: the format step skipped a language", "note", note)
 	}
 	report := Report{Notes: outcome.Notes}
-	unasked, err := s.putBackUnasked(repo, outcome.Rewritten)
+	unasked, err := s.PutBackUnasked(repo, outcome.Rewritten)
 	if err != nil {
-		s.putBack(repo, outcome)
+		outcome.PutBack(repo, s.Root, outcome.Rewritten)
 		return report, err
 	}
 	report.Notes = append(report.Notes, unasked...)
@@ -80,7 +80,7 @@ func (s Step) Run(ctx context.Context, base string) (Report, error) {
 	}
 	commit, unlanded, err := CommitRewrite(repo, s.GateDir, CommitMessage, outcome.Rewritten)
 	if unlanded {
-		s.putBack(repo, outcome)
+		outcome.PutBack(repo, s.Root, outcome.Rewritten)
 	}
 	if commit != "" {
 		report.Commit, report.Rewritten = commit, outcome.Rewritten
@@ -120,24 +120,25 @@ func CommitRewrite(repo *gitrepo.Repo, gateDir, message string, files []string) 
 	return commit, false, nil
 }
 
-// putBack writes each rewritten file of outcome back to its bytes from before the formatting and unstages it.
+// PutBack writes each of files back under root to its bytes from before the formatting and unstages it.
+// Each of files is one of the rewritten files.
 // A failure is logged: the files it leaves changed are for the worktree's owner to commit or discard.
-func (s Step) putBack(repo *gitrepo.Repo, outcome Outcome) {
-	for _, file := range outcome.Rewritten {
-		if err := os.WriteFile(filepath.Join(s.Root, filepath.FromSlash(file)), outcome.originals[file], 0o644); err != nil {
+func (o Outcome) PutBack(repo *gitrepo.Repo, root string, files []string) {
+	for _, file := range files {
+		if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(file)), o.originals[file], 0o644); err != nil {
 			logger.Warn("sourceformat: could not put a rewritten file back", "file", file, "cause", err)
 		}
 	}
-	if err := repo.UnstagePaths(outcome.Rewritten); err != nil {
+	if err := repo.UnstagePaths(files); err != nil {
 		logger.Warn("sourceformat: could not unstage the rewritten files", "cause", err)
 	}
 }
 
-// putBackUnasked writes each dirty source file outside rewritten back to its content at HEAD.
-// It is for a worktree that was clean before the formatting, where such a file is one a program changed unasked.
+// PutBackUnasked writes each dirty source file outside leave back to its content at HEAD.
+// leave holds the rewritten files and every other file that may differ from HEAD for a reason of its own.
 // A source file is one a formatter's language holds; any other dirty file is left, since no formatter writes it.
 // It returns a note per file it left changed: one HEAD does not hold, or one that cannot be written back.
-func (s Step) putBackUnasked(repo *gitrepo.Repo, rewritten []string) ([]string, error) {
+func (s Step) PutBackUnasked(repo *gitrepo.Repo, leave []string) ([]string, error) {
 	dirty, err := verifytree.DirtyPaths(s.Root)
 	if err != nil {
 		return nil, fmt.Errorf("sourceformat: read the worktree's status after formatting: %w", err)
@@ -145,7 +146,7 @@ func (s Step) putBackUnasked(repo *gitrepo.Repo, rewritten []string) ([]string, 
 	var notes []string
 	for _, file := range dirty {
 		row, ok := s.Languages.RowOfSourceExtension(path.Ext(file))
-		if !ok || row.Plan.Formatter == langtable.FormatterNone || slices.Contains(rewritten, file) {
+		if !ok || row.Plan.Formatter == langtable.FormatterNone || slices.Contains(leave, file) {
 			continue
 		}
 		// The filtered content is what a checkout writes, with the repository's line-ending rules applied.

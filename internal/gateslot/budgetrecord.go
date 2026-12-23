@@ -210,6 +210,14 @@ func TestCountFindingLine(run string, rise TestCountRise) string {
 		budgetFindingPrefix, run, rise.Package, rise.Counted, rise.Baseline, testCountWayForward)
 }
 
+// TestCountNoticeLine renders the line of rise in the tier run labelled run when a later call judges the count.
+// It is no finding's line, so no reader takes it for a failure.
+func TestCountNoticeLine(run string, rise TestCountRise) string {
+	return fmt.Sprintf("gate test: budget notice: %s %s declares %d tests, past the %d it declares at the merge base with the parent branch; "+
+		"later cards of the plan may delete tests, so this call passes it, and the card gate call over the batch's committed cards judges the count",
+		run, rise.Package, rise.Counted, rise.Baseline)
+}
+
 // BudgetLine renders the budget line a gate call prints for a result holding a finding of time, cost or test count.
 // packages are the import paths of the packages the findings name, which the line names sorted and once each.
 // testsChanged are those of packages whose test or fixture files the change edits, which the line names likewise.

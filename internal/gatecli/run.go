@@ -126,8 +126,10 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	// The green record lives in the wait dir of location, the hub's worktree, beside the hub's record in its gate dir.
 	// A plain worktree's call therefore neither reads nor writes either.
 	var green *greenRun
+	var uncommitted bool
 	if plainRoot == "" {
 		if start, read := readStartTree(request.root, request.frontTree); read {
+			uncommitted = len(start.dirty) > 0
 			green = openGreen(gateslot.WaitDir(location.AnchorPath()), hubGateDirOf(location, inHub), start, request.goBinary, cfg, request.gate)
 			// A checkout root builds another tree's code, whose stamp the worktree's tree does not give.
 			if request.checkoutRoot == "" {
@@ -214,6 +216,8 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 		callID:    fmt.Sprintf("%d-%d", time.Now().UnixNano(), os.Getpid()),
 		budget:    newBudgetPolicy(cfg, request),
 		ratchet:   newRatchetPolicy(cfg, request, hubGateDirOf(location, inHub), time.Now()),
+
+		uncommitted: uncommitted,
 	}
 	if inHub {
 		exe.pool = hubgeom.GateSlots(location)
@@ -539,6 +543,8 @@ type execution struct {
 	guards map[int]map[string][]string
 	// green is the green record the call uses; nil when the worktree is dirty or it cannot apply, so every tier runs.
 	green *greenRun
+	// uncommitted is whether the worktree was read and held uncommitted changes when the call started.
+	uncommitted bool
 	// buildDone is set once the build step's shell starts, so only the first opted-in tier that starts it runs it.
 	buildDone bool
 	// buildFailure is the build step's log path once it failed or timed out; later opted-in tiers run no command.
