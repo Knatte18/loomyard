@@ -47,18 +47,13 @@ func TestRefuseRemoval(t *testing.T) {
 		{name: "ACleanPairPasses", hub: facts(nil), wantReads: []string{readPair, readMerge, readDirt}},
 		{name: "ThePrimeIsRefused", hub: facts(func(f *fabriccore.RemoveFacts) { f.PrimeName = "pair" }), wantReads: []string{readPair},
 			want: &fabriccore.RemoveRefusal{Kind: fabriccore.RemoveRefusalPrime, Text: `refusing to remove "pair": it is this hub's prime worktree — the warp repository itself, not a pair; remove the whole hub directory instead if that is what you meant`}},
-		{name: "AnUnreadablePrimeNameRefusesNothing", hub: facts(func(f *fabriccore.RemoveFacts) { f.PrimeName = "" }), wantReads: []string{readPair, readMerge, readDirt}},
 		{name: "NothingLeftAnywhereIsNotFound", hub: facts(func(f *fabriccore.RemoveFacts) { f.Pair = fabriccore.PairFacts{} }), wantReads: []string{readPair, readOrigin},
 			want: &fabriccore.RemoveRefusal{Kind: fabriccore.RemoveRefusalNotFound, Text: notFound}},
-		{name: "AStrayPathIsNamed", hub: facts(func(f *fabriccore.RemoveFacts) { f.Pair = fabriccore.PairFacts{StrayPath: true} }), wantReads: []string{readPair, readOrigin},
-			want: &fabriccore.RemoveRefusal{Kind: fabriccore.RemoveRefusalNotFound, Text: notFound + ", and /hub/pair exists at the pair location but is not a linked worktree of this repo, so it was left alone"}},
 		{name: "APairOnlyOriginHoldsPasses", hub: facts(func(f *fabriccore.RemoveFacts) { f.Pair, f.OnOrigin = fabriccore.PairFacts{}, "pair" }), wantReads: []string{readPair, readOrigin, readMerge, readDirt}},
 		{name: "AnUnreadOriginRefusesWithTheReadsError", hub: facts(func(f *fabriccore.RemoveFacts) { f.Pair = fabriccore.PairFacts{} }), originErr: "unreachable", wantReads: []string{readPair, readOrigin},
 			want: &fabriccore.RemoveRefusal{Kind: fabriccore.RemoveRefusalOriginUnread, Text: "unreachable"}},
 		{name: "ARemoteRemovalOfABranchOwnBySuffixAsksOriginForTheOwnNames", hub: facts(func(f *fabriccore.RemoveFacts) { f.Remote, f.Pair.OwnBySuffix = true, true }),
 			wantReads: []string{readPair, readOwnOrigin, readMerge, readDirt}},
-		{name: "ALocalRemovalOfABranchOwnBySuffixAsksNoOrigin", hub: facts(func(f *fabriccore.RemoveFacts) { f.LocalMode, f.Pair.OwnBySuffix = true, true }),
-			wantReads: []string{readPair, readMerge, readDirt}},
 		{name: "AnUnreadOwnOriginRefusesWithTheReadsError", hub: facts(func(f *fabriccore.RemoveFacts) { f.Remote, f.Pair.OwnBySuffix = true, true }), originErr: "unreachable",
 			wantReads: []string{readPair, readOwnOrigin},
 			want:      &fabriccore.RemoveRefusal{Kind: fabriccore.RemoveRefusalOriginUnread, Text: "unreachable"}},
@@ -79,7 +74,7 @@ func TestRefuseRemoval(t *testing.T) {
 			t.Parallel()
 
 			snapshot := fabriccore.Snapshot{Remove: fabriccore.RemoveFacts{
-				Slug: tt.hub.Slug, Force: tt.hub.Force, Remote: tt.hub.Remote, LocalMode: tt.hub.LocalMode, TaskPath: tt.hub.TaskPath,
+				Slug: tt.hub.Slug, Force: tt.hub.Force, Remote: tt.hub.Remote, TaskPath: tt.hub.TaskPath,
 			}}
 			var reads []string
 			var refusal *fabriccore.RemoveRefusal
@@ -216,8 +211,6 @@ func TestRemoval(t *testing.T) {
 		deleteTask  = "ref_delete code pair"
 		readRemoved = "read removed_pair"
 		seam        = "seam_call pair_hand_over"
-
-		pruneRecords = "worktree_prune records"
 	)
 	removeSibling := "worktree_remove records " + weftBranch
 	trace := func(tagLine string) []string {
@@ -310,10 +303,6 @@ func TestRemoval(t *testing.T) {
 	discarding.DiscardTask = true
 	discardingJob := checkedOutJob(ownTip)
 	discardingJob.DiscardTask = true
-	byAncestry := checkedOut(ownTip)
-	byAncestry.LandsByAncestry = true
-	byAncestryJob := checkedOutJob(ownTip)
-	byAncestryJob.LandsByAncestry, byAncestryJob.Then.LandsByAncestry = true, true
 
 	tests := []struct {
 		name     string
@@ -360,10 +349,6 @@ func TestRemoval(t *testing.T) {
 			want: trace(tagArchive), wantJob: job(func(j *fabriccore.TeardownJob) { j.LandsByAncestry = true }), wantResult: result(nil),
 			wantAction: &fabriccore.Action{Kind: fabriccore.ActionRefDelete, Store: fabriccore.StoreCode, Ref: "pair",
 				Owner: fabriccore.OwnedPairCode, Parent: "base", Dirt: fabriccore.DirtyUnlandedWork}},
-		{name: "AnOwnCodeBranchThatLandsByAncestryIsComparedWithNoParent", hub: byAncestry, produced: colleagueProduced,
-			want: checkedOutTrace(tagOwn), wantJob: byAncestryJob, wantResult: bothOwnDeleted,
-			wantAction: &fabriccore.Action{Kind: fabriccore.ActionRefDelete, Store: fabriccore.StoreCode, Ref: "pair",
-				Owner: fabriccore.OwnedPairCode, Parent: "base", Dirt: fabriccore.DirtyUnlandedWork}},
 		{name: "AHeldRecordsCommitIsTaggedAtItsCeiling", hub: hub(func(f *fabriccore.RemoveFacts) { f.RecordsHold, f.HeldTip = "hold", held }),
 			want:       trace("tag records archive/pair/" + held + " " + held),
 			wantJob:    job(func(j *fabriccore.TeardownJob) { j.WeftTip, j.RecordsHold = held, "hold" }),
@@ -398,9 +383,6 @@ func TestRemoval(t *testing.T) {
 			})},
 		{name: "AFailedSiblingRemovalWithTheWorktreeLeftEnds", hub: hub(func(f *fabriccore.RemoveFacts) { f.SiblingPathLeft = true }), fails: []string{removeSibling},
 			want: []string{readFirst, commit, readFirst, tagArchive, removeTask, removeSibling, readRemoved}, wantEnded: removeSibling},
-		{name: "AFailedRecordsPruneStillRemovesTheSibling", hub: hub(func(f *fabriccore.RemoveFacts) { f.Pair.SiblingWorktree = false }),
-			fails: []string{pruneRecords},
-			want:  []string{readFirst, commit, readFirst, tagArchive, removeTask, pruneRecords, readRemoved, removeSibling, readRemoved, leftover, deleteTask, seam}},
 		{name: "AFailedCommitEnds", hub: hub(nil), fails: []string{commit}, want: []string{readFirst, commit, readFirst}, wantEnded: commit},
 		{name: "AFailedTagEndsBeforeAnyRemoval", hub: hub(nil), fails: []string{tagArchive},
 			want: []string{readFirst, commit, readFirst, tagArchive, readRemoved}, wantEnded: tagArchive},

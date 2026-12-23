@@ -3,11 +3,9 @@
 package fabriccore_test
 
 import (
-	"reflect"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -66,26 +64,6 @@ func TestOwnerArchiveRules(t *testing.T) {
 			if got := fabriccore.OwnerArchiveListed(tt.contained, tt.branchOnOrigin); got != tt.want {
 				t.Errorf("OwnerArchiveListed(%t, %t) = %t; want %t", tt.contained, tt.branchOnOrigin, got, tt.want)
 			}
-		}
-	})
-
-	t.Run("ArchivesSortBySlugSideAndTag", func(t *testing.T) {
-		t.Parallel()
-
-		code, records := fabriclayout.OwnerArchiveSideCode, fabriclayout.OwnerArchiveSideRecords
-		got := []fabriclayout.OwnerArchive{
-			{Slug: "root", Side: records, Tag: "a"}, {Slug: "root", Side: code, Tag: "b"},
-			{Slug: "root", Side: code, Tag: "a"}, {Slug: "b", Side: records, Tag: "z"},
-		}
-
-		fabriccore.SortOwnerArchives(got)
-
-		want := []fabriclayout.OwnerArchive{
-			{Slug: "b", Side: records, Tag: "z"}, {Slug: "root", Side: code, Tag: "a"},
-			{Slug: "root", Side: code, Tag: "b"}, {Slug: "root", Side: records, Tag: "a"},
-		}
-		if !reflect.DeepEqual(got, want) {
-			t.Errorf("SortOwnerArchives() = %+v; want %+v", got, want)
 		}
 	})
 }

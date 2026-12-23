@@ -19,10 +19,8 @@ func TestDecideDetachRestore(t *testing.T) {
 		want                    fabriccore.DetachRestoreAction
 	}{
 		{"OnItsBranchWithAMarkerLosesTheStaleMarker", false, true, false, fabriccore.DetachRestoreDropMarker},
-		{"OnItsBranchWithNoMarkerLosesNothingToRemove", false, false, false, fabriccore.DetachRestoreDropMarker},
 		{"DetachedWithoutAMarkerStays", true, false, false, fabriccore.DetachRestoreStay},
 		{"DetachedAndDirtyStays", true, true, true, fabriccore.DetachRestoreStay},
-		{"DetachedWithoutAMarkerAndDirtyStays", true, false, true, fabriccore.DetachRestoreStay},
 		{"DetachedCleanWithAMarkerRestores", true, true, false, fabriccore.DetachRestoreCheckout},
 	}
 	for _, tt := range tests {

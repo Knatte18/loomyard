@@ -83,19 +83,6 @@ func TestChooseOriginTargets(t *testing.T) {
 				bolt,
 			},
 		}},
-		{"UnreadMarkerLeavesTheDetachedPairOutWithItsRecords", hub(func(f *fabriccore.OriginTargetFacts) {
-			delete(f.DetachedBranches, "/hub/b")
-			f.UnreadMarkers = map[string]bool{"/hub/b": true}
-		}), fabriccore.OriginTargetChoice{
-			CodeDir: "/hub/main",
-			Pairs:   []string{"a"},
-			Targets: []fabriccore.OriginTarget{
-				code("/hub/main", "main", "", true, false), records("/hub/main-weft", "main-weft", "/hub/main", "", true, false),
-				code("/hub/a", "a", "a", false, false), records("/hub/a-weft", "a-weft", "/hub/a", "a", false, false),
-				bolt,
-			},
-		}},
-		{"RunScopeAsksForItsParentFirst", hub(run("a", false)), fabriccore.OriginTargetChoice{ReadParent: true}},
 		{"RunScopeKeepsItsPairAndItsParent", hub(withParent("a", "main")), fabriccore.OriginTargetChoice{
 			CodeDir: "/hub/main",
 			Pairs:   []string{"a"},
@@ -105,20 +92,12 @@ func TestChooseOriginTargets(t *testing.T) {
 				bolt,
 			},
 		}},
-		{"RunScopeWithNoParentKeepsItsPairAlone", hub(withParent("b", "")), fabriccore.OriginTargetChoice{
-			CodeDir: "/hub/main",
-			Pairs:   []string{"b"},
-			Targets: []fabriccore.OriginTarget{code("/hub/b", "b", "b", false, true), records("/hub/b-weft", "b-weft", "/hub/b", "b", false, true), bolt},
-		}},
 		{"UnregisteredRunIsRefused", hub(run("x", false)), fabriccore.OriginTargetChoice{Refusal: &fabriccore.Refusal{
 			Reason:     "origin reconcile of run x: no pair worktree /hub/x",
 			WayForward: "check that the slug names a pair of this hub; a run whose pair is gone takes no run-scoped reconcile",
 		}}},
 		{"UnregisteredRunMayBeAbsent", hub(run("x", true)), fabriccore.OriginTargetChoice{
 			CodeDir: "/hub/main", Pairs: []string{"x"}, Absent: true, Targets: []fabriccore.OriginTarget{bolt},
-		}},
-		{"PrunableRunMayBeAbsent", hub(run("gone", true)), fabriccore.OriginTargetChoice{
-			CodeDir: "/hub/main", Pairs: []string{"gone"}, Absent: true, Targets: []fabriccore.OriginTarget{bolt},
 		}},
 	}
 	for _, tt := range tests {

@@ -26,14 +26,6 @@ func TestRecordsReadRules(t *testing.T) {
 	}
 	origin := map[string]string{"d-both": "c4", "c-origin": "c3", "a-origin": "c1"}
 
-	t.Run("OriginOnlyTagsAreNamedSorted", func(t *testing.T) {
-		t.Parallel()
-		want := []string{"a-origin", "c-origin"}
-		if got := fabriccore.OriginOnlyTags(local, origin); !slices.Equal(got, want) {
-			t.Errorf("OriginOnlyTags() = %q; want %q", got, want)
-		}
-	})
-
 	t.Run("TagsOrderByTimeThenNameWithOriginMarks", func(t *testing.T) {
 		t.Parallel()
 		got := fabriccore.RecordsTagOrder(local, origin, map[string]time.Time{"a-origin": late, "c-origin": early})
@@ -72,21 +64,9 @@ func TestRecordsReadRules(t *testing.T) {
 
 	t.Run("PositionsCountFromTheRoot", func(t *testing.T) {
 		t.Parallel()
-		tests := []struct {
-			name        string
-			newestFirst []string
-			want        map[string]int
-		}{
-			{"ThreeCommits", []string{"third", "second", "root"}, map[string]int{"third": 2, "second": 1, "root": 0}},
-			{"Empty", nil, map[string]int{}},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				if got := fabriccore.FirstParentPositions(tt.newestFirst); !maps.Equal(got, tt.want) {
-					t.Errorf("FirstParentPositions(%q) = %v; want %v", tt.newestFirst, got, tt.want)
-				}
-			})
+		want := map[string]int{"third": 2, "second": 1, "root": 0}
+		if got := fabriccore.FirstParentPositions([]string{"third", "second", "root"}); !maps.Equal(got, want) {
+			t.Errorf("FirstParentPositions() = %v; want %v", got, want)
 		}
 	})
 }

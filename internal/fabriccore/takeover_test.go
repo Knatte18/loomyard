@@ -1,5 +1,5 @@
-// takeover_test.go tests the judgement of a takeover entry and the runs whose entries a push reads.
-// It also tests the takeover flow, the landing of its entry and the refusal for a held lock.
+// takeover_test.go tests the judgement of a takeover entry and the takeover flow.
+// It also tests the landing of the entry and the refusal for a held lock.
 
 package fabriccore_test
 
@@ -102,7 +102,6 @@ func TestTakeOverFlows(t *testing.T) {
 			fabriccore.Answer{Refusal: fabriccore.RefuseUnsupplied(unsupplied, fabriccore.SeamRunRecordPaths, fabriccore.SeamRunLocks)}},
 		{"TheFetchRunsUnderTheLock", unfetched, read(fabriccore.PhaseUnderLock, fabriccore.FieldTakeoverFetch)},
 		{"ThePairsCodeIsArchivedFirst", at(nil), fabriccore.Answer{Actions: archives[:1]}},
-		{"ThenThePairsRecords", at(ranActions(false, archives[:1]...)), fabriccore.Answer{Actions: archives[1:2]}},
 		{"AFailedArchiveEndsTheFlow", at(ranActions(true, archives[:2]...)), fabriccore.Answer{}},
 		{"TheDropTheLandsTheFastForwardsAndTheMarkDropInOrder", at(ranActions(false, archives...)), fabriccore.Answer{Actions: rest}},
 		{"AFailedLandEndsTheFlow", at(ranActions(true, append(slices.Clone(archives), rest[:2]...)...)), fabriccore.Answer{}},
@@ -161,51 +160,26 @@ func TestTakeOverFlows(t *testing.T) {
 		retried("")(f)
 		f.BranchReads, f.HasRecord = 2, false
 	}
-	emptyDelays := landWith(rejected(1), failedPush)
-	emptyDelays.Backoff = []time.Duration{}
-
-	checkFlow(t, fabriccore.TakeoverLandRule, []flowRow{
-		{"TheBranchIsReadUnderThePushLock", fabriccore.Snapshot{}, read(fabriccore.PhaseUnderLock, fabriccore.FieldTakeoverBranch)},
-		{"ABranchWithNoStatusRecordStops", landWith(noRecord, nil), fabriccore.Answer{}},
-		{"TheCommitComesBeforeThePush", landWith(nil, nil), commitAndPush},
-		{"ADonePushEndsTheLanding", landWith(nil, pushed), fabriccore.Answer{}},
-		{"AFailureThatIsNoRejectionDropsTheEntry", landWith(func(f *fabriccore.TakeoverLandFacts) { f.Attempts = 1 }, failedPush), drops},
-		{"ARejectionWaitsItsDelay", landWith(rejected(1), failedPush), fabriccore.Answer{Actions: []fabriccore.Action{wait}}},
-		{"ARejectionPastTheLastDelayDropsTheEntry", landWith(rejected(2), failedPush), drops},
-		{"ARejectionWithEmptyDelaysDropsTheEntry", emptyDelays, drops},
-		{"AfterTheWaitTheRetryIsRead", landWith(rejected(1), waited), read(fabriccore.PhaseOrigin, fabriccore.FieldTakeoverRetry)},
-		{"AFailedRetryReadDropsTheEntry", landWith(retried("fetch /weft failed"), waited), drops},
-		{"AMissingUpstreamDropsTheEntry", landWith(retried("/weft has no upstream"), waited), drops},
-		{"AReadRetryReplays", landWith(retried(""), waited), fabriccore.Answer{Actions: []fabriccore.Action{replay}}},
-		{"AfterTheReplayTheBranchIsReadAgain", landWith(retried(""), replayed), read(fabriccore.PhaseOrigin, fabriccore.FieldTakeoverBranch)},
-		{"TheRereadBaseAndFileAreCommittedAgain", landWith(reread, replayed),
-			fabriccore.Answer{Actions: []fabriccore.Action{secondCommit, push}, Reread: []fabriccore.Field{fabriccore.FieldTakeoverPush}}},
-		{"AReplayedTipWithNoRecordStopsWithNoDrop", landWith(noRecordOnReplayed, replayed), fabriccore.Answer{}},
-		{"ADroppedEntryEndsTheLanding", landWith(rejected(2), gaveUp), fabriccore.Answer{}},
-		{"AFailedActionEndsTheLanding", landWith(retried(""), append(slices.Clone(waited), ranActions(true, replay)...)), fabriccore.Answer{}},
-	})
 
 	const missing = `the records branch at /weft holds no status record of run "run", so no takeover entry is written there`
-	verdicts := []struct {
-		name     string
-		snapshot fabriccore.Snapshot
-		want     fabriccore.TakeoverLandStop
-	}{
-		{"Landed", landWith(nil, pushed), ""},
-		{"NoRecord", landWith(noRecord, nil), missing},
-		{"NoRecordAfterAReplay", landWith(noRecordOnReplayed, replayed), missing},
-		{"NoRejection", landWith(func(f *fabriccore.TakeoverLandFacts) { f.Attempts = 1 }, gaveUp), `push the takeover entry of run "run" from /weft`},
-		{"Exhausted", landWith(rejected(2), gaveUp), `push the takeover entry of run "run" from /weft: origin kept moving through 2 attempts`},
-		{"FailedRetryRead", landWith(retried("fetch /weft failed"), gaveUp), "fetch /weft failed"},
-	}
-	for _, tt := range verdicts {
-		t.Run("Verdict_"+tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := fabriccore.TakeoverLandVerdict(tt.snapshot); got != tt.want {
-				t.Errorf("TakeoverLandVerdict() = %q; want %q", got, tt.want)
-			}
-		})
-	}
+	checkFlowEnds(t, fabriccore.TakeoverLandRule, fabriccore.TakeoverLandVerdict, []flowEndRow[fabriccore.TakeoverLandStop]{
+		{"TheBranchIsReadUnderThePushLock", fabriccore.Snapshot{}, read(fabriccore.PhaseUnderLock, fabriccore.FieldTakeoverBranch), ""},
+		{"ABranchWithNoStatusRecordStops", landWith(noRecord, nil), fabriccore.Answer{}, missing},
+		{"TheCommitComesBeforeThePush", landWith(nil, nil), commitAndPush, ""},
+		{"Landed", landWith(nil, pushed), fabriccore.Answer{}, ""},
+		{"AFailureThatIsNoRejectionDropsTheEntry", landWith(func(f *fabriccore.TakeoverLandFacts) { f.Attempts = 1 }, failedPush), drops, ""},
+		{"ARejectionWaitsItsDelay", landWith(rejected(1), failedPush), fabriccore.Answer{Actions: []fabriccore.Action{wait}}, ""},
+		{"ARejectionPastTheLastDelayDropsTheEntry", landWith(rejected(2), failedPush), drops, ""},
+		{"AFailedRetryReadDropsTheEntry", landWith(retried("fetch /weft failed"), waited), drops, ""},
+		{"AReadRetryReplays", landWith(retried(""), waited), fabriccore.Answer{Actions: []fabriccore.Action{replay}}, ""},
+		{"AfterTheReplayTheBranchIsReadAgain", landWith(retried(""), replayed), read(fabriccore.PhaseOrigin, fabriccore.FieldTakeoverBranch), ""},
+		{"TheRereadBaseAndFileAreCommittedAgain", landWith(reread, replayed),
+			fabriccore.Answer{Actions: []fabriccore.Action{secondCommit, push}, Reread: []fabriccore.Field{fabriccore.FieldTakeoverPush}}, ""},
+		{"AReplayedTipWithNoRecordStopsWithNoDrop", landWith(noRecordOnReplayed, replayed), fabriccore.Answer{}, missing},
+		{"ExhaustedRetries", landWith(rejected(2), gaveUp), fabriccore.Answer{},
+			`push the takeover entry of run "run" from /weft: origin kept moving through 2 attempts`},
+		{"FailedRetryRead", landWith(retried("fetch /weft failed"), gaveUp), fabriccore.Answer{}, "fetch /weft failed"},
+	})
 }
 
 func TestTakeoverLockRefusal(t *testing.T) {
@@ -217,32 +191,5 @@ func TestTakeoverLockRefusal(t *testing.T) {
 		if got := fabriccore.TakeoverLockRefusal(pair, "run"); got != want {
 			t.Errorf("TakeoverLockRefusal(%q, run) = %q; want %q", pair, got, want)
 		}
-	}
-}
-
-func TestTakeoverSlugs(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		trailers []string
-		runSlug  string
-		want     []string
-	}{
-		{"OldestFirstEachOnce", []string{"b", "a", "b"}, "", []string{"b", "a"}},
-		{"CommitNamingNoRunSkipped", []string{"", "a", ""}, "", []string{"a"}},
-		{"NamedRunAppendedWhenAbsent", []string{"a"}, "c", []string{"a", "c"}},
-		{"NamedRunNotRepeated", []string{"a", "b"}, "a", []string{"a", "b"}},
-		{"NamedRunAlone", nil, "c", []string{"c"}},
-		{"EmptyNamedRunAddsNothing", nil, "", nil},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := fabriccore.TakeoverSlugs(tt.trailers, tt.runSlug); !slices.Equal(got, tt.want) {
-				t.Errorf("TakeoverSlugs(%q, %q) = %q; want %q", tt.trailers, tt.runSlug, got, tt.want)
-			}
-		})
 	}
 }

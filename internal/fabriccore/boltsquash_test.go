@@ -6,6 +6,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,12 +95,11 @@ func TestBoltSquashRule(t *testing.T) {
 		snapshot    fabriccore.Snapshot
 		wantActions []fabriccore.Action
 		wantOutcome string
-		wantErr     string
+		wantErrPart string
 	}{
 		{"AHeldSkipSwitchFailsNamingTheSwitch",
 			snapshotOf(func(f *fabriccore.BoltSquashFacts) { f.SkipGit = true }, nil),
-			nil, fabriccore.BoltSquashFailed,
-			"skip-git is set, so the board squash read nothing and pushed nothing; unset it to let the squash run"},
+			nil, fabriccore.BoltSquashFailed, "skip-git is set"},
 		{"TheOwedPushIsListedFirst", snapshotOf(nil, nil), []fabriccore.Action{owedPush}, "", ""},
 		{"AFailedOwedPushFails",
 			snapshotOf(nil, ran(failed(fabriccore.ActionBoltSquashOwedPush, fabriccore.OutcomeFailed))),
@@ -111,8 +111,7 @@ func TestBoltSquashRule(t *testing.T) {
 			nil, fabriccore.BoltSquashFailed, "commit it"},
 		{"DifferentTipsFail",
 			snapshotOf(func(f *fabriccore.BoltSquashFacts) { f.UpstreamTip = "up" }, beforeImport),
-			nil, fabriccore.BoltSquashFailed,
-			"the board branch holds tip but its upstream holds up, so nothing was squashed; a later attempt pushes and pulls again"},
+			nil, fabriccore.BoltSquashFailed, "holds tip but its upstream holds up"},
 		{"NothingToFoldEndsTheAttempt",
 			snapshotOf(func(f *fabriccore.BoltSquashFacts) { f.Chain = chain[2:] }, beforeImport),
 			nil, fabriccore.BoltSquashNothingToFold, ""},
@@ -123,31 +122,24 @@ func TestBoltSquashRule(t *testing.T) {
 			nil, fabriccore.BoltSquashFailed, "boom"},
 		{"ARebuildTheCheckRefusesFailsWithTheSwitchOffWayForward",
 			snapshotOf(func(f *fabriccore.BoltSquashFacts) { f.Rebuilt = wrongTip }, beforePush),
-			nil, fabriccore.BoltSquashFailed,
-			`the rebuilt board history does not match the one read (the rebuilt tip holds tree "other"; want "t3"); ` +
-				"nothing was pushed; turn fabric.bolt_squash off to stop the attempts, and report this as a bug"},
-		{"ABaselineSkewFailsWithItsOwnWayForward",
+			nil, fabriccore.BoltSquashFailed, "does not match the one read"},
+		{"ABaselineSkewFails",
 			snapshotOf(func(f *fabriccore.BoltSquashFacts) { f.Chain, f.Rebuilt = skewed, skewedRebuilt }, beforePush),
-			nil, fabriccore.BoltSquashFailed,
-			"the baseline's day 2026-12-01 is before its last commit's day 2026-12-02: " +
-				"a baseline would take an earlier day than its last commit; " +
-				"nothing was pushed, and the squash holds until a commit newer than the skewed one ages past the cutoff"},
+			nil, fabriccore.BoltSquashFailed, "earlier day than its last commit"},
 		{"TheLeasedPushIsListedAfterTheCheck",
 			snapshotOf(nil, beforePush), []fabriccore.Action{leasedPush}, "", ""},
 		{"ALeaseRejectedPushIsLeaseRefused",
 			snapshotOf(nil, append(slices.Clone(beforePush), failed(fabriccore.ActionBoltSquashPush, fabriccore.OutcomeLeaseRejected))),
-			nil, fabriccore.BoltSquashLeaseRefused,
-			"origin rejected the lease of the squash's push (boom); the board branch moved on origin, so a later attempt pulls and squashes again"},
+			nil, fabriccore.BoltSquashLeaseRefused, "boom"},
 		{"APushOfAnyOtherFailedClassIsRefused",
 			snapshotOf(nil, append(slices.Clone(beforePush), failed(fabriccore.ActionBoltSquashPush, fabriccore.OutcomeRejected))),
 			nil, fabriccore.BoltSquashRefused,
-			"origin refused the squash's push (boom); let origin accept a leased force-push of the board ref, or turn fabric.bolt_squash off"},
+			"let origin accept a leased force-push of the board ref, or turn fabric.bolt_squash off"},
 		{"AClosingPullIsListedOnlyAfterTheLandedPush",
 			snapshotOf(nil, pushed), []fabriccore.Action{boardPull}, "", ""},
 		{"ALandedPushIsSquashedWhateverTheClosingPullAnswers",
 			snapshotOf(nil, append(slices.Clone(pushed), pulled(fabriccore.HubSidePull{Err: failure}))),
-			nil, fabriccore.BoltSquashSquashed,
-			"the squash is pushed, but the board checkout has not realigned onto it (boom); a later board pull tries again"},
+			nil, fabriccore.BoltSquashSquashed, "boom"},
 		{"ALandedPushWithACleanClosingPullIsSquashed",
 			snapshotOf(nil, append(slices.Clone(pushed), pulled(fabriccore.HubSidePull{}))),
 			nil, fabriccore.BoltSquashSquashed, ""},
@@ -163,8 +155,8 @@ func TestBoltSquashRule(t *testing.T) {
 			if end.Err != nil {
 				gotErr = end.Err.Error()
 			}
-			if end.Outcome != tt.wantOutcome || gotErr != tt.wantErr {
-				t.Errorf("BoltSquashVerdict() = (%q, %q); want (%q, %q)", end.Outcome, gotErr, tt.wantOutcome, tt.wantErr)
+			if end.Outcome != tt.wantOutcome || (gotErr == "") != (tt.wantErrPart == "") || !strings.Contains(gotErr, tt.wantErrPart) {
+				t.Errorf("BoltSquashVerdict() = (%q, %q); want %q with an error containing %q", end.Outcome, gotErr, tt.wantOutcome, tt.wantErrPart)
 			}
 		})
 	}

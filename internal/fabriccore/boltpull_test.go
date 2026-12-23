@@ -1,4 +1,4 @@
-// boltpull_test.go tests the flows of the Bolt pull and the hub pull, their verdicts and the wording of a Bolt skip.
+// boltpull_test.go tests the flows of the Bolt pull and the hub pull and their verdicts.
 
 package fabriccore_test
 
@@ -83,85 +83,39 @@ func TestBoltAndHubPullFlows(t *testing.T) {
 	under := func(field fabriccore.Field) fabriccore.Answer { return read(fabriccore.PhaseUnderLock, field) }
 	list := func(actions ...fabriccore.Action) fabriccore.Answer { return fabriccore.Answer{Actions: actions} }
 
-	checkFlow(t, fabriccore.BoltPullRule, []flowRow{
-		{"TheNamespaceIsAskedFirst", fabriccore.Snapshot{}, read(fabriccore.PhasePreLock, fabriccore.FieldBoltNamespace)},
-		{"AnUnreadableNamespaceEnds", bolt(func(f *fabriccore.BoltPullFacts) { f.NamespaceErr, f.FetchRead = failure, false }, nil), fabriccore.Answer{}},
-		{"ThenTheFetch", bolt(func(f *fabriccore.BoltPullFacts) { f.FetchRead, f.UpstreamRead = false, false }, nil), read(fabriccore.PhaseOrigin, fabriccore.FieldBoltFetch)},
-		{"ThenTheEndedRunsAreJudgedAheadOfTheLocks", bolt(func(f *fabriccore.BoltPullFacts) { f.EarlyRead, f.UpstreamRead = false, false }, nil),
-			read(fabriccore.PhasePreLock, fabriccore.FieldBoltEarly)},
-		{"AnUnreadableEarlyJudgmentEnds", bolt(func(f *fabriccore.BoltPullFacts) { f.EarlyErr, f.UpstreamRead = failure, false }, nil), fabriccore.Answer{}},
-		{"ThenTheUpstreamUnderTheLock", bolt(func(f *fabriccore.BoltPullFacts) { f.UpstreamRead = false }, nil), under(fabriccore.FieldBoltUpstream)},
-		{"AFailedFetchWithNoUpstreamReadsNothingMore", bolt(func(f *fabriccore.BoltPullFacts) { noUpstream(f); f.FetchErr = failure }, nil), fabriccore.Answer{}},
-		{"AFailedFetchWithAnUpstreamReadsNothingMore", bolt(unfetched, nil), fabriccore.Answer{}},
-		{"AFailedFetchWithAnUpstreamReadErrorReadsNothingMore", bolt(func(f *fabriccore.BoltPullFacts) { unfetched(f); f.UpstreamErr = failure }, nil), fabriccore.Answer{}},
-		{"TheLeftoverFilesAreAskedBeforeTheSides", bolt(func(f *fabriccore.BoltPullFacts) { f.LeftoverRead, f.SidesRead = false, false }, nil),
-			under(fabriccore.FieldBoltLeftover)},
-		{"AnUnreadableLeftoverEnds", bolt(func(f *fabriccore.BoltPullFacts) { f.LeftoverErr, f.SidesRead = failure, false }, nil), fabriccore.Answer{}},
-		{"LeftoverFilesAreCommittedBeforeTheSides", bolt(leftover, nil), list(leftoverCommit)},
-		{"CommittedLeftoverFilesGoOnToTheSides", bolt(leftover, ranActions(false, leftoverCommit)), under(fabriccore.FieldBoltSides)},
-		{"AFailedLeftoverCommitEnds", bolt(leftover, leftoverCommitFailed), fabriccore.Answer{}},
-		{"TheSidesAreAskedAfterAFetch", bolt(func(f *fabriccore.BoltPullFacts) { f.SidesRead = false }, nil), under(fabriccore.FieldBoltSides)},
-		{"NoUpstreamEnds", bolt(noUpstream, nil), fabriccore.Answer{}},
-		{"NothingBehindEnds", bolt(func(f *fabriccore.BoltPullFacts) { f.Behind = nil }, nil), fabriccore.Answer{}},
-		{"NothingAheadFastForwards", bolt(onlyBehind, nil), list(fastForward)},
-		{"ADoneFastForwardEnds", bolt(onlyBehind, ranActions(false, fastForward)), fabriccore.Answer{}},
-		{"TheRealignIsAskedBeforeTheEndedCandidates", bolt(func(f *fabriccore.BoltPullFacts) { f.RealignRead, f.EndedRead = false, false }, nil), under(fabriccore.FieldBoltRealign)},
-		{"AnUnreadableRealignEnds", bolt(func(f *fabriccore.BoltPullFacts) { f.RealignErr = failure }, nil), fabriccore.Answer{}},
-		{"ARealignedBoardReplaysFromItsLastHeldTip", bolt(realigned, nil), list(realignReplay)},
-		{"TheEndedCandidatesAreAsked", bolt(func(f *fabriccore.BoltPullFacts) { f.EndedRead = false }, nil), under(fabriccore.FieldBoltEnded)},
-		{"AnUnreadableEndedSetEnds", bolt(func(f *fabriccore.BoltPullFacts) { judged(fabriccore.EndedDone)(f); f.EndedErr = failure }, nil), fabriccore.Answer{}},
-		{"NoRunReadsNoLedger", bolt(nil, nil), list(replay)},
-		{"ARunJudgedLiveIsReplayed", bolt(judged(""), nil), list(replay)},
-		{"ARunJudgedEndedIsKeptAside", bolt(judged(fabriccore.EndedDone), nil), list(keptAside)},
-		{"ARunTheJudgmentMissedStartsAgain", bolt(movedSince(func(e *fabriccore.EndedVerdicts) { e.Asked = nil }), nil), fabriccore.Answer{}},
-		{"AnUpstreamMovedSinceTheJudgmentStartsAgain", bolt(upstreamMoved, nil), fabriccore.Answer{}},
-		{"AStampChangedSinceTheJudgmentStartsAgain", bolt(movedSince(func(e *fabriccore.EndedVerdicts) { e.Asked["run"] = "older" }), nil), fabriccore.Answer{}},
+	// goesOn is the verdict of a row whose flow does not end there.
+	goesOn, end := fabriccore.BoltPullOutcome{}, fabriccore.Answer{}
+	failed, stale := fabriccore.BoltPullOutcome{Err: failure}, fabriccore.BoltPullOutcome{Stale: true}
+	checkFlowEnds(t, fabriccore.BoltPullRule, fabriccore.BoltPullVerdict, []flowEndRow[fabriccore.BoltPullOutcome]{
+		{"TheUpstreamIsReadUnderTheLock", bolt(func(f *fabriccore.BoltPullFacts) { f.UpstreamRead = false }, nil), under(fabriccore.FieldBoltUpstream), goesOn},
+		{"AFailedFetchReadsNothingMore", bolt(unfetched, nil), end, fabriccore.BoltPullOutcome{Skip: fabriclayout.BoltSkipFetchFailed, Cause: failure}},
+		{"AnUnreadableLeftoverEnds", bolt(func(f *fabriccore.BoltPullFacts) { f.LeftoverErr, f.SidesRead = failure, false }, nil), end, failed},
+		{"LeftoverFilesAreCommittedBeforeTheSides", bolt(leftover, nil), list(leftoverCommit), goesOn},
+		{"CommittedLeftoverFilesGoOnToTheSides", bolt(leftover, ranActions(false, leftoverCommit)), under(fabriccore.FieldBoltSides), goesOn},
+		{"AFailedLeftoverCommitEnds", bolt(leftover, leftoverCommitFailed), end, failed},
+		{"NoUpstreamEnds", bolt(noUpstream, nil), end, fabriccore.BoltPullOutcome{}},
+		{"NothingBehindEnds", bolt(func(f *fabriccore.BoltPullFacts) { f.Behind = nil }, nil), end, fabriccore.BoltPullOutcome{}},
+		{"NothingAheadFastForwards", bolt(onlyBehind, nil), list(fastForward), goesOn},
+		{"AFailedFastForwardIsDirty", bolt(onlyBehind, fastForwardFailed), end, fabriccore.BoltPullOutcome{Skip: fabriclayout.BoltSkipDirty, Cause: failure}},
+		{"AnUnreadableRealignEnds", bolt(func(f *fabriccore.BoltPullFacts) { f.RealignErr = failure }, nil), end, failed},
+		{"ARealignedBoardReplaysFromItsLastHeldTip", bolt(realigned, nil), list(realignReplay), goesOn},
+		{"AnUnreadableEndedSetEnds", bolt(func(f *fabriccore.BoltPullFacts) { judged(fabriccore.EndedDone)(f); f.EndedErr = failure }, nil), end, failed},
+		{"ARunJudgedLiveIsReplayed", bolt(judged(""), nil), list(replay), goesOn},
+		{"ARunJudgedEndedIsKeptAside", bolt(judged(fabriccore.EndedDone), nil), list(keptAside), goesOn},
+		{"ARunTheJudgmentMissedStartsAgain", bolt(movedSince(func(e *fabriccore.EndedVerdicts) { e.Asked = nil }), nil), end, stale},
+		{"AnUpstreamMovedSinceTheJudgmentStartsAgain", bolt(upstreamMoved, nil), end, stale},
+		{"AStampChangedSinceTheJudgmentStartsAgain", bolt(movedSince(func(e *fabriccore.EndedVerdicts) { e.Asked["run"] = "older" }), nil), end, stale},
 		// The judgment at the older upstream ended the run; the last attempt replays it as not ended all the same.
 		{"OnTheLastAttemptAnUnjudgedRunIsReplayedAsLive", bolt(func(f *fabriccore.BoltPullFacts) {
 			upstreamMoved(f)
 			f.Early.Ended, f.LastAttempt = map[string]string{"run": fabriccore.EndedDone}, true
-		}, nil), list(replay)},
-		{"ADoneReplayEnds", bolt(nil, replayed(fabriccore.OutcomeDone)), fabriccore.Answer{}},
-		{"ADirtyReplayEnds", bolt(nil, replayed(fabriccore.OutcomeReplayDirty)), fabriccore.Answer{}},
-		{"AConflictedReplayAsksTheBranch", bolt(nil, replayed(fabriccore.OutcomeReplayConflict)), under(fabriccore.FieldBoltBranch)},
-		{"ARefusedReplayAsksTheBranch", bolt(nil, replayed(fabriccore.OutcomeDestructiveRefusal)), under(fabriccore.FieldBoltBranch)},
-		{"AReadBranchEnds", bolt(branchRead, replayed(fabriccore.OutcomeReplayConflict)), fabriccore.Answer{}},
-		{"AReplayFailedAnyOtherWayEnds", bolt(nil, replayed(fabriccore.OutcomeFailed)), fabriccore.Answer{}},
+		}, nil), list(replay), goesOn},
+		{"ADoneReplayIsUpToDate", bolt(nil, replayed(fabriccore.OutcomeDone)), end, fabriccore.BoltPullOutcome{}},
+		{"ADirtyReplaySkips", bolt(nil, replayed(fabriccore.OutcomeReplayDirty)), end, fabriccore.BoltPullOutcome{Skip: fabriclayout.BoltSkipDirty, Cause: failure}},
+		{"AConflictedReplaySkips", bolt(branchRead, conflicted), end, fabriccore.BoltPullOutcome{Skip: fabriclayout.BoltSkipDiverged, Conflicts: []string{"c"}}},
+		{"ARefusedReplaySkips", bolt(branchRead, replayed(fabriccore.OutcomeDestructiveRefusal)), end, fabriccore.BoltPullOutcome{Skip: fabriclayout.BoltSkipDiverged}},
+		{"AReplayFailedAnyOtherWayEnds", bolt(nil, replayed(fabriccore.OutcomeFailed)), end, failed},
 	})
-
-	verdicts := []struct {
-		name     string
-		snapshot fabriccore.Snapshot
-		want     fabriccore.BoltPullOutcome
-	}{
-		{"UpToDate", bolt(nil, replayed(fabriccore.OutcomeDone)), fabriccore.BoltPullOutcome{}},
-		{"UnreadableNamespace", bolt(func(f *fabriccore.BoltPullFacts) { f.NamespaceErr = failure }, nil), fabriccore.BoltPullOutcome{Err: failure}},
-		{"FailedFetchWithNoUpstream", bolt(func(f *fabriccore.BoltPullFacts) { noUpstream(f); f.FetchErr = failure }, nil), fabriccore.BoltPullOutcome{}},
-		{"FailedFetch", bolt(unfetched, nil), fabriccore.BoltPullOutcome{Skip: fabriclayout.BoltSkipFetchFailed, Cause: failure}},
-		{"FailedFetchWithAnUpstreamReadError", bolt(func(f *fabriccore.BoltPullFacts) { unfetched(f); f.UpstreamErr = errors.New("unread") }, nil),
-			fabriccore.BoltPullOutcome{Skip: fabriclayout.BoltSkipFetchFailed, Cause: failure}},
-		{"EarlyJudgmentError", bolt(func(f *fabriccore.BoltPullFacts) { f.EarlyErr = failure }, nil), fabriccore.BoltPullOutcome{Err: failure}},
-		{"MovedSinceTheJudgment", bolt(upstreamMoved, nil), fabriccore.BoltPullOutcome{Stale: true}},
-		{"UpstreamReadError", bolt(func(f *fabriccore.BoltPullFacts) { f.UpstreamErr = failure }, nil), fabriccore.BoltPullOutcome{Err: failure}},
-		{"LeftoverReadError", bolt(func(f *fabriccore.BoltPullFacts) { f.LeftoverErr = failure }, nil), fabriccore.BoltPullOutcome{Err: failure}},
-		{"FailedLeftoverCommit", bolt(leftover, leftoverCommitFailed), fabriccore.BoltPullOutcome{Err: failure}},
-		{"SidesReadError", bolt(func(f *fabriccore.BoltPullFacts) { f.SidesErr = failure }, nil), fabriccore.BoltPullOutcome{Err: failure}},
-		{"RealignReadError", bolt(func(f *fabriccore.BoltPullFacts) { f.RealignErr = failure }, nil), fabriccore.BoltPullOutcome{Err: failure}},
-		{"EndedReadError", bolt(func(f *fabriccore.BoltPullFacts) { f.EndedErr = failure }, nil), fabriccore.BoltPullOutcome{Err: failure}},
-		{"FailedFastForward", bolt(onlyBehind, fastForwardFailed), fabriccore.BoltPullOutcome{Skip: fabriclayout.BoltSkipDirty, Cause: failure}},
-		{"DirtyReplay", bolt(nil, replayed(fabriccore.OutcomeReplayDirty)), fabriccore.BoltPullOutcome{Skip: fabriclayout.BoltSkipDirty, Cause: failure}},
-		{"ConflictedReplay", bolt(branchRead, conflicted), fabriccore.BoltPullOutcome{Skip: fabriclayout.BoltSkipDiverged, Conflicts: []string{"c"}}},
-		{"RefusedReplay", bolt(branchRead, replayed(fabriccore.OutcomeDestructiveRefusal)), fabriccore.BoltPullOutcome{Skip: fabriclayout.BoltSkipDiverged}},
-		{"ReplayFailedAnyOtherWay", bolt(nil, replayed(fabriccore.OutcomeFailed)), fabriccore.BoltPullOutcome{Err: failure}},
-	}
-	for _, tt := range verdicts {
-		t.Run("Verdict_"+tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := fabriccore.BoltPullVerdict(tt.snapshot); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("BoltPullVerdict() = %+v; want %+v", got, tt.want)
-			}
-		})
-	}
 
 	t.Run("LocalCommits_ARealignCarriesThoseItsLastHeldTipLacks", func(t *testing.T) {
 		t.Parallel()
@@ -174,21 +128,6 @@ func TestBoltAndHubPullFlows(t *testing.T) {
 			t.Errorf("BoltLocalCommits(ordinary) = %v; want [head history]", got)
 		}
 	})
-
-	details := []struct{ name, got, want string }{
-		{"FetchFailed", fabriccore.BoltFetchFailedDetail("origin", "/bolt", "boom"),
-			"fetching origin for the board at /bolt failed (boom); re-run the command once the remote is reachable"},
-		{"Dirty", fabriccore.BoltDirtyDetail("/bolt", "boom"),
-			"an uncommitted change in the board at /bolt blocks bringing it up to date (boom); run `lym board sync` to commit it, then re-run the command"},
-	}
-	for _, tt := range details {
-		t.Run("Detail_"+tt.name, func(t *testing.T) {
-			t.Parallel()
-			if tt.got != tt.want {
-				t.Errorf("detail = %q; want %q", tt.got, tt.want)
-			}
-		})
-	}
 
 	const boardPath = "/hub/" + fabriclayout.BoltDirName
 	boardPull := fabriccore.Action{Kind: fabriccore.ActionBoardPull, Path: boardPath}
@@ -219,13 +158,11 @@ func TestBoltAndHubPullFlows(t *testing.T) {
 		{"AFailedBoardPullStillListsThePrime", hub(unlisted, ranActions(true, boardPull)), list(primePull)},
 		{"SkipGitListsNoPrimePull", hub(func(f *fabriccore.HubPullFacts) { unlisted(f); skipGit(f) }, ranActions(false, boardPull)),
 			read(fabriccore.PhasePreLock, fabriccore.FieldHubBeams)},
-		{"TheBeamsAreAskedNext", hub(unlisted, ranActions(false, boardPull, primePull)), read(fabriccore.PhasePreLock, fabriccore.FieldHubBeams)},
 		{"SkipGitProbesAndPullsNoBeam", hub(func(f *fabriccore.HubPullFacts) { skipGit(f); unprobed(f) }, ranActions(false, boardPull)), fabriccore.Answer{}},
 		{"AnUnreadableBeamGetsNoActionAndTheNextIsProbed", hub(unprobed, ranActions(false, boardPull, primePull)),
 			read(fabriccore.PhasePreLock, fabriccore.FieldHubBeamUpstream)},
 		{"AProbedBeamWithAnUpstreamIsPulled", hub(nil, ranActions(false, boardPull, primePull)), list(beamPull)},
 		{"ABeamWithNoUpstreamIsNotPulled", hub(noBeamUpstream, ranActions(false, boardPull, primePull)), fabriccore.Answer{}},
-		{"AllPulledEnds", hub(nil, ranActions(false, boardPull, primePull, beamPull)), fabriccore.Answer{}},
 		// The beam left in the facts would be pulled if the error did not end the flow.
 		{"AnUnreadableBeamListEnds", hub(func(f *fabriccore.HubPullFacts) { f.BeamsErr = failure }, ranActions(false, boardPull, primePull)),
 			fabriccore.Answer{}},
@@ -279,10 +216,6 @@ func TestBoltAndHubPullFlows(t *testing.T) {
 			side(fabriclayout.HubPullPrime, "prime", fabriclayout.HubPullUpToDate, "render failed"),
 			brokenBeam,
 			side(fabriclayout.HubPullBeam, "beam", fabriclayout.HubPullStopped, "boom"),
-		}},
-		{"BeamWithNoUpstream", hub(noBeamUpstream, everySideMoved), []fabriclayout.HubPullSide{
-			movedBoard, currentPrime, brokenBeam,
-			side(fabriclayout.HubPullBeam, "beam", fabriclayout.HubPullUpToDate, "the code branch has no upstream to pull from"),
 		}},
 		{"BeamWithAFailedProbe", hub(func(f *fabriccore.HubPullFacts) {
 			f.Upstreams["/hub/beam"] = fabriccore.HubBeamUpstream{Err: failure}

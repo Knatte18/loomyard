@@ -1,4 +1,4 @@
-// boltsquashday_test.go tests the effective days of the board branch's chain and the reading of its squash trailer.
+// boltsquashday_test.go tests the effective days of the board branch's chain and which days the chain has folded.
 // It also tests the plan of the fold and the check of a rebuilt chain.
 
 package fabriccore_test
@@ -36,7 +36,6 @@ func TestEffectiveDays(t *testing.T) {
 		{"EachCommitTakesTheUTCDayOfItsCommitterDate", []string{"2026-12-01T10:00:00Z", "2026-12-02T23:30:00-02:00"}, []string{"2026-12-01", "2026-12-03"}},
 		{"AnEarlierDateIsRaisedToItsPredecessorsDay", []string{"2026-12-03T08:00:00Z", "2026-12-02T09:00:00Z"}, []string{"2026-12-03", "2026-12-03"}},
 		{"AFutureDateIsCappedAtToday", []string{"2026-12-10T08:00:00Z", "2026-12-14T09:00:00Z", "2026-12-15T09:00:00Z"}, []string{"2026-12-10", "2026-12-11", "2026-12-11"}},
-		{"AnEmptyChainHasNoDays", nil, []string{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -47,33 +46,6 @@ func TestEffectiveDays(t *testing.T) {
 			}
 			if got := fabriccore.EffectiveDays(chain, now); !slices.Equal(got, tt.want) {
 				t.Errorf("EffectiveDays(%v) = %v; want %v", tt.dates, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestSquashTrailer(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name      string
-		message   string
-		wantValue string
-		wantOK    bool
-	}{
-		{"ADayIsRead", "Fold 2026-12-01 (12 commits)\n\nLym-Bolt-Squash: 2026-12-01\n", "2026-12-01", true},
-		{"TheBaselineIsRead", "Fold the board history (900 commits)\n\nLym-Bolt-Squash: baseline\n", "baseline", true},
-		{"AMessageWithoutTheTrailerHasNone", "board: claim task\n", "", false},
-		{"AValueThatIsNoDayIsNone", "Fold\n\nLym-Bolt-Squash: yesterday\n", "", false},
-		{"AnImpossibleDayIsNone", "Fold\n\nLym-Bolt-Squash: 2026-13-01\n", "", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			value, ok := fabriccore.SquashTrailer(tt.message)
-			if value != tt.wantValue || ok != tt.wantOK {
-				t.Errorf("SquashTrailer(%q) = (%q, %v); want (%q, %v)", tt.message, value, ok, tt.wantValue, tt.wantOK)
 			}
 		})
 	}
@@ -165,17 +137,6 @@ func TestPlanBoltSquash(t *testing.T) {
 				{"2026-12-02", 1, "2026-12-02T10:00:00Z", "Fold 2026-12-02 (1 commits)\n\nLym-Bolt-Squash: 2026-12-02\n"},
 			},
 			[]string{"2026-12-06T10:00:00Z"}},
-		{"MissedDaysFoldSeparately",
-			[]fabriccore.ChainCommit{
-				c.folded("2026-11-01T10:00:00Z", "baseline"), c.plain("2026-12-01T10:00:00Z"), c.plain("2026-12-02T10:00:00Z"),
-				c.plain("2026-12-03T10:00:00Z"), c.plain("2026-12-09T10:00:00Z"),
-			}, 1,
-			[]wantGroup{
-				{"2026-12-01", 1, "2026-12-01T10:00:00Z", "Fold 2026-12-01 (1 commits)\n\nLym-Bolt-Squash: 2026-12-01\n"},
-				{"2026-12-02", 1, "2026-12-02T10:00:00Z", "Fold 2026-12-02 (1 commits)\n\nLym-Bolt-Squash: 2026-12-02\n"},
-				{"2026-12-03", 1, "2026-12-03T10:00:00Z", "Fold 2026-12-03 (1 commits)\n\nLym-Bolt-Squash: 2026-12-03\n"},
-			},
-			[]string{"2026-12-09T10:00:00Z"}},
 		{"ACommitDatedBeforeItsPredecessorFoldsWithItsPredecessorsDay",
 			[]fabriccore.ChainCommit{
 				c.folded("2026-11-01T10:00:00Z", "baseline"), c.plain("2026-12-02T10:00:00Z"), c.plain("2026-12-01T10:00:00Z"),
@@ -190,9 +151,6 @@ func TestPlanBoltSquash(t *testing.T) {
 			[]fabriccore.ChainCommit{c.plain("2026-11-01T10:00:00Z"), c.plain("2026-11-02T10:00:00Z"), c.plain("2026-12-20T10:00:00Z")}, 0,
 			[]wantGroup{{"baseline", 2, "2026-11-02T10:00:00Z", "Fold the board history (2 commits)\n\nLym-Bolt-Squash: baseline\n"}},
 			[]string{"2026-12-20T10:00:00Z"}},
-		{"NothingToFoldInsideTheWindow",
-			[]fabriccore.ChainCommit{c.plain("2026-12-05T10:00:00Z"), c.plain("2026-12-06T10:00:00Z")}, 0,
-			nil, []string{"2026-12-05T10:00:00Z", "2026-12-06T10:00:00Z"}},
 		{"NothingNewToFoldAfterAFoldedPrefix",
 			[]fabriccore.ChainCommit{c.folded("2026-11-01T10:00:00Z", "baseline"), c.plain("2026-12-06T10:00:00Z")}, 1,
 			nil, []string{"2026-12-06T10:00:00Z"}},

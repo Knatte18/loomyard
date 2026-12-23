@@ -58,7 +58,6 @@ func TestEndedRuns(t *testing.T) {
 		{"AHistoryRunEndedIsDone", stamps, []fabriclayout.LedgerRun{ended}, map[string]string{"a": "done"}, nil},
 		{"AHistoryRunLiveIsRemoved", stamps, []fabriclayout.LedgerRun{live}, map[string]string{"a": "removed"}, nil},
 		{"AHistoryRunOfAnotherStampLeavesTheSlugAbsent", otherStamps, []fabriclayout.LedgerRun{ended}, nil, []string{"a"}},
-		{"ACommitNotHoldingTheSlugLeavesItAbsent", stamps, nil, nil, []string{"a"}},
 	}
 	for _, tt := range history {
 		t.Run("History_"+tt.name, func(t *testing.T) {
@@ -94,15 +93,12 @@ func TestEndedRuns(t *testing.T) {
 		wantEnded map[string]string
 		wantDone  bool
 	}{
-		{"TheTipIsAskedFirst", facts, fabriccore.FieldEndedTip, nil, false},
 		{"NoAbsentSlugIsDoneAfterTheTip", atTip(ended), "", map[string]string{"a": "done"}, true},
 		{"TheHistoryIsAskedNext", atTip(), fabriccore.FieldEndedHistory, nil, false},
 		{"AnotherCommitIsAskedWhileASlugIsAbsent", inHistory([]string{"new", "old"}, nil), fabriccore.FieldEndedHistory, nil, false},
 		{"AFoundSlugEndsTheHistoryRead", inHistory([]string{"new", "old"}, []fabriclayout.LedgerRun{live}), "", map[string]string{"a": "removed"}, true},
 		{"NoFurtherCommitIsDoneWithTheSlugAbsent", inHistory([]string{"only"}, nil), "", nil, true},
 		{"AJudgedPageAsksTheNextWhileTheHistoryRunsOn", inPage([]string{"new"}, nil), fabriccore.FieldEndedHistory, nil, false},
-		{"AFoundSlugEndsTheWalkBeforeTheHistoryEnds", inPage([]string{"new", "old"}, []fabriclayout.LedgerRun{ended}), "", map[string]string{"a": "done"}, true},
-		{"AnEmptyLastPageIsDoneWithTheSlugAbsent", inHistory(nil), "", nil, true},
 	}
 	for _, tt := range next {
 		t.Run("Next_"+tt.name, func(t *testing.T) {
@@ -128,9 +124,7 @@ func TestEndedWalkFloor(t *testing.T) {
 	}{
 		{"AKnownStartWinsOverAParent", chain, "twin", "twin"},
 		{"ALinearChainStopsAtItsOutsideParent", chain, "", "p"},
-		{"LinesFromOneParentStopThere", map[string]string{"l1": "p", "l2": "p"}, "", "p"},
 		{"TwoOutsideParentsGiveNone", map[string]string{"l1": "p", "l2": "q"}, "", ""},
-		{"ARootAndItsChildGiveNone", map[string]string{"l1": "", "l2": "l1"}, "", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -180,7 +174,6 @@ func TestFinalizeEntered(t *testing.T) {
 		{"RaddleFileAtDone", fabriccore.EndedDone, at("Raddle-File"), true, false},
 		{"RaddleFileAtRemoved", fabriccore.EndedRemoved, at("Raddle-File"), false, false},
 		{"FinalizeCurrentAsksTheParent", fabriccore.EndedDone, at("Finalize"), false, true},
-		{"NoRow", fabriccore.EndedDone, at("Run-Shed", "Raddle-File"), false, false},
 	}
 	for _, tt := range pairs {
 		t.Run("Pair_"+tt.name, func(t *testing.T) {

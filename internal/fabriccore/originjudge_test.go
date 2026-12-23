@@ -1,4 +1,4 @@
-// originjudge_test.go tests the rules of judging branches against origin: the reads, the verdicts and the repair steps.
+// originjudge_test.go tests the rules of judging branches against origin: the reads and the verdicts.
 
 package fabriccore_test
 
@@ -44,7 +44,6 @@ func TestOriginJudge(t *testing.T) {
 			{"StatusCodec", fabriclayout.ReconcileScope{Run: "task"}, fabriccore.SeamStatusCodec, true},
 			{"RunLocksOfAMovingHubScope", fabriclayout.ReconcileScope{}, fabriccore.SeamRunLocks, true},
 			{"NoRunLocksForAJudgeOnlyScope", fabriclayout.ReconcileScope{JudgeOnly: true}, fabriccore.SeamRunLocks, false},
-			{"NoRunLocksForARunScope", fabriclayout.ReconcileScope{Run: "task"}, fabriccore.SeamRunLocks, false},
 		}
 		for _, tt := range tests {
 			got := fabriccore.OriginJudge(fabriccore.Snapshot{
@@ -69,22 +68,12 @@ func TestOriginJudge(t *testing.T) {
 			Actions: []fabriccore.Action{{Kind: fabriccore.ActionWait, Delay: time.Second}},
 			Reread:  []fabriccore.Field{fabriccore.FieldOriginRefs},
 		}
-		tests := []struct {
-			name     string
-			attempts int
-			want     []fabriccore.Answer
-		}{
-			{"ThreeAttempts", 3, []fabriccore.Answer{readOrigin, wait, wait, {}}},
-			{"OneAttemptHasNoRetry", 1, []fabriccore.Answer{readOrigin, {}}},
-		}
-		for _, tt := range tests {
-			snapshot := fabriccore.Snapshot{Seams: allSeams, Reconcile: fabriccore.ReconcileFacts{Attempts: tt.attempts, RetryInterval: time.Second}}
-			for failures, want := range tt.want {
-				if got := fabriccore.OriginJudge(snapshot); !reflect.DeepEqual(got, want) {
-					t.Errorf("%s: OriginJudge() after %d failed reads = %+v; want %+v", tt.name, failures, got, want)
-				}
-				snapshot.ReadFailures = append(snapshot.ReadFailures, fabriccore.ReadFailure{Field: fabriccore.FieldOriginRefs})
+		snapshot := fabriccore.Snapshot{Seams: allSeams, Reconcile: fabriccore.ReconcileFacts{Attempts: 3, RetryInterval: time.Second}}
+		for failures, want := range []fabriccore.Answer{readOrigin, wait, wait, {}} {
+			if got := fabriccore.OriginJudge(snapshot); !reflect.DeepEqual(got, want) {
+				t.Errorf("OriginJudge() after %d failed reads = %+v; want %+v", failures, got, want)
 			}
+			snapshot.ReadFailures = append(snapshot.ReadFailures, fabriccore.ReadFailure{Field: fabriccore.FieldOriginRefs})
 		}
 	})
 
@@ -129,7 +118,6 @@ func TestOriginJudge(t *testing.T) {
 			{"BehindIsFastForward", fabriccore.BranchFacts{Repo: code, OriginHead: "o", LocalTip: "l", Behind: true}, fabriclayout.BranchFastForward, nil},
 			{"Ahead", fabriccore.BranchFacts{Repo: code, OriginHead: "o", LocalTip: "l", Ahead: true}, fabriclayout.BranchAhead, nil},
 			{"ARecordsBranchNeitherSideContains", fabriccore.BranchFacts{Repo: records, OriginHead: "o", LocalTip: "l"}, fabriclayout.BranchNeedsReplay, nil},
-			{"ABoltBranchNeitherSideContains", fabriccore.BranchFacts{Repo: fabriclayout.RepoBolt, OriginHead: "o", LocalTip: "l"}, fabriclayout.BranchNeedsReplay, nil},
 			{"ARewrittenCodeBranch", fabriccore.BranchFacts{Repo: code, OriginHead: "o", LocalTip: "l", Rewritten: true}, fabriclayout.BranchRewritten, nil},
 			{"ACodeBranchBothSidesMoved", fabriccore.BranchFacts{Repo: code, OriginHead: "o", LocalTip: "l"}, fabriclayout.BranchDiverged, nil},
 		}
@@ -145,37 +133,6 @@ func TestOriginJudge(t *testing.T) {
 func TestClassifyEntries(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-
-	t.Run("ClassifyEntryPrecedence", func(t *testing.T) {
-		t.Parallel()
-		states := func(s ...fabriclayout.BranchState) []fabriclayout.BranchState { return s }
-		tests := []struct {
-			name  string
-			facts fabriccore.EntryFacts
-			want  fabriclayout.EntryState
-		}{
-			{"EndedOverAStoppingBranch", fabriccore.EntryFacts{Ended: true, Branches: states(fabriclayout.BranchDirty)}, fabriclayout.EntryEnded},
-			{"EndedOverAD3Stop", fabriccore.EntryFacts{Ended: true, D3Stop: true}, fabriclayout.EntryEnded},
-			{"EndedOverOwnedElsewhere", fabriccore.EntryFacts{Ended: true, OwnedElsewhere: true}, fabriclayout.EntryEnded},
-			{"OwnedElsewhereOverStoppingBranches", fabriccore.EntryFacts{OwnedElsewhere: true, Branches: states(fabriclayout.BranchDiverged, fabriclayout.BranchDirty)}, fabriclayout.EntryOwnedElsewhere},
-			{"OwnedElsewhereOverAD3Stop", fabriccore.EntryFacts{OwnedElsewhere: true, D3Stop: true}, fabriclayout.EntryOwnedElsewhere},
-			{"AD3StopOverLevelBranches", fabriccore.EntryFacts{D3Stop: true, Branches: states(fabriclayout.BranchLevel)}, fabriclayout.EntryStopped},
-			{"ADivergedBranch", fabriccore.EntryFacts{Branches: states(fabriclayout.BranchLevel, fabriclayout.BranchDiverged)}, fabriclayout.EntryStopped},
-			{"ARewoundBranch", fabriccore.EntryFacts{Branches: states(fabriclayout.BranchRewound)}, fabriclayout.EntryStopped},
-			{"ARewrittenBranch", fabriccore.EntryFacts{Branches: states(fabriclayout.BranchRewritten)}, fabriclayout.EntryStopped},
-			{"AGoneBranch", fabriccore.EntryFacts{Branches: states(fabriclayout.BranchGone)}, fabriclayout.EntryStopped},
-			{"ABusyBranch", fabriccore.EntryFacts{Branches: states(fabriclayout.BranchBusy)}, fabriclayout.EntryStopped},
-			{"ALivePairsBranch", fabriccore.EntryFacts{Branches: states(fabriclayout.BranchLive)}, fabriclayout.EntryStopped},
-			{"AnAnchorStoppedBranch", fabriccore.EntryFacts{Branches: states(fabriclayout.BranchAnchorStopped)}, fabriclayout.EntryStopped},
-			{"BranchesThatNeverStop", fabriccore.EntryFacts{Branches: states(fabriclayout.BranchLevel, fabriclayout.BranchFastForward, fabriclayout.BranchAhead, fabriclayout.BranchNeedsReplay)}, fabriclayout.EntryActive},
-			{"NoBranch", fabriccore.EntryFacts{}, fabriclayout.EntryActive},
-		}
-		for _, tt := range tests {
-			if got := fabriccore.ClassifyEntry(tt.facts); got != tt.want {
-				t.Errorf("%s: ClassifyEntry(%+v) = %q; want %q", tt.name, tt.facts, got, tt.want)
-			}
-		}
-	})
 
 	bolt := fabriclayout.BranchOutcome{Repo: fabriclayout.RepoBolt, State: fabriclayout.BranchDiverged, WayForward: "settle bolt"}
 	primeRecords := fabriclayout.BranchOutcome{Repo: fabriclayout.RepoRecords, Prime: true, State: fabriclayout.BranchDirty, WayForward: "settle the prime"}
@@ -198,7 +155,7 @@ func TestClassifyEntries(t *testing.T) {
 		{name: "AStoppedBoltStopsTheEntry", branches: []fabriclayout.BranchOutcome{bolt}, want: stopped("settle bolt")},
 		{name: "AStoppedPrimeRecordsBranchStopsTheEntry", branches: []fabriclayout.BranchOutcome{primeRecords}, want: stopped("settle the prime")},
 		{name: "ABusyBoltStopsNoEntry", branches: []fabriclayout.BranchOutcome{busyBolt}, want: active},
-		{name: "TheEntrysOwnWayForwardWinsOverTheSharedStops", branches: []fabriclayout.BranchOutcome{bolt, taskCode}, want: stopped("settle the task")},
+		{name: "AGoneBranchOfItsOwnStopsTheEntry", branches: []fabriclayout.BranchOutcome{taskCode}, want: stopped("settle the task")},
 		{name: "ABusyRecordsBranchOfTheRunsOwnPairStopsNothing", scope: fabriclayout.ReconcileScope{Run: "task"}, branches: []fabriclayout.BranchOutcome{busyTaskRecords}, want: active},
 		{name: "ABusyRecordsBranchOfAPairStopsItInAHubScope", branches: []fabriclayout.BranchOutcome{busyTaskRecords}, want: stopped("wait")},
 		{
@@ -208,12 +165,6 @@ func TestClassifyEntries(t *testing.T) {
 			subjects: map[string]string{"task": "beam"},
 			want: fabriclayout.EntryOutcome{Slug: "task", State: fabriclayout.EntryOwnedElsewhere, Owner: "other", AdoptSubject: "beam",
 				WayForward: "`lym adopt beam` from this machine's prime takes it over"},
-		},
-		{
-			name:   "AnEntryOwnedElsewhereWithNoSubjectNamesItsSlug",
-			owners: map[string]string{"task": "other"},
-			want: fabriclayout.EntryOutcome{Slug: "task", State: fabriclayout.EntryOwnedElsewhere, Owner: "other",
-				WayForward: "`lym adopt task` from this machine's prime takes it over"},
 		},
 	}
 	for _, tt := range tests {

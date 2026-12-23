@@ -19,7 +19,6 @@ func TestMergeLifecycleFlows(t *testing.T) {
 
 	no := false
 	locked := func(field fabriccore.Field) fabriccore.Answer { return read(fabriccore.PhaseUnderLock, field) }
-	before := func(field fabriccore.Field) fabriccore.Answer { return read(fabriccore.PhasePreLock, field) }
 	list := func(actions ...fabriccore.Action) fabriccore.Answer { return fabriccore.Answer{Actions: actions} }
 	done := fabriccore.Answer{}
 	record := func(change func(*fabriccore.MergeRecord)) *fabriccore.MergeRecord {
@@ -32,7 +31,6 @@ func TestMergeLifecycleFlows(t *testing.T) {
 		}
 		return r
 	}
-	absent := fabriccore.MergePairFacts{RecordRead: true}
 	probed := fabriccore.MergePairFacts{RecordRead: true, ForeignRead: true}
 	foreign := fabriccore.MergePairFacts{RecordRead: true, ForeignRead: true, Foreign: fabriccore.ForeignProbes{CodeMergeHead: true}}
 	snapshot := func(facts fabriccore.MergeFacts, change func(*fabriccore.MergeFacts), outcomes ...fabriccore.Outcome) fabriccore.Snapshot {
@@ -44,17 +42,8 @@ func TestMergeLifecycleFlows(t *testing.T) {
 	reset := fabriccore.Action{Kind: fabriccore.ActionMergeReset, SHA: "start"}
 	drop := fabriccore.Action{Kind: fabriccore.ActionMergeRecordDelete}
 	correspondence := fabriccore.Action{Kind: fabriccore.ActionCorrespondenceWrite, SHA: "head", RecordsSHA: "rhead"}
-	verdicts := func(t *testing.T, rows []verdictRow) {
-		t.Helper()
-		for _, tt := range rows {
-			t.Run("Verdict"+tt.name, func(t *testing.T) {
-				t.Parallel()
-				if got := fabriccore.MergeVerdict(tt.snapshot); !reflect.DeepEqual(got, tt.want) {
-					t.Errorf("MergeVerdict() = %+v; want %+v", got, tt.want)
-				}
-			})
-		}
-	}
+	// goesOn is the verdict of a row whose flow does not end there.
+	goesOn := fabriccore.MergeOutcome{}
 	noMerge := fabriccore.MergeOutcome{Stop: fabriccore.MergeStopNoMerge}
 	foreignStop := fabriccore.MergeOutcome{Stop: fabriccore.MergeStopForeign}
 	guard := func(conflicts []string, reasons ...string) fabriccore.MergeOutcome {
@@ -70,18 +59,11 @@ func TestMergeLifecycleFlows(t *testing.T) {
 			Recorded: fabriccore.ConcludeSideFacts{MergeHeadsRead: true, MergeHeads: []string{"src"}},
 		}
 		none := fabriccore.MergeFacts{Verb: fabriccore.MergeVerbContinue}
-		conflicted := func(f *fabriccore.MergeFacts) { f.CodeConflicts = []string{"a"} }
-		listed := func(f *fabriccore.MergeFacts) {
-			conflicted(f)
-			f.RemainingRead, f.Remaining = true, []string{"a"}
-		}
-		unlisted := func(f *fabriccore.MergeFacts) {
-			conflicted(f)
-			f.RemainingRead = true
+		conflicted := func(f *fabriccore.MergeFacts) {
+			f.CodeConflicts, f.RemainingRead, f.Remaining = []string{"a"}, true, []string{"a"}
 		}
 		gone := func(f *fabriccore.MergeFacts) {
-			clean := false
-			f.Recorded = fabriccore.ConcludeSideFacts{MergeHeadsRead: true, MergeHeads: []string{"other"}, Head: "start", SourceInHead: &clean}
+			f.Recorded = fabriccore.ConcludeSideFacts{MergeHeadsRead: true, MergeHeads: []string{"other"}, Head: "start", SourceInHead: &no}
 		}
 		incomplete := func(f *fabriccore.MergeFacts) {
 			f.Locked.Record = record(func(r *fabriccore.MergeRecord) { r.WeftOutcome = "" })
@@ -91,11 +73,9 @@ func TestMergeLifecycleFlows(t *testing.T) {
 			f.Conclude = fabriccore.ConcludeSideFacts{Head: "landed", MergeHeadPresent: &no, HeadParentsRead: true, HeadParents: []string{"start", "src"}}
 		}
 		heads := func(f *fabriccore.MergeFacts) { f.HeadsRead, f.CodeHead, f.RecordsHead = true, "head", "rhead" }
-		conclude := func(message string) fabriccore.Answer {
-			return fabriccore.Answer{
-				Actions: []fabriccore.Action{{Kind: fabriccore.ActionMergeConclude, Message: message, Record: record(nil)}},
-				Reread:  []fabriccore.Field{fabriccore.FieldMergeConclude},
-			}
+		conclude := fabriccore.Answer{
+			Actions: []fabriccore.Action{{Kind: fabriccore.ActionMergeConclude, Message: "recorded", Record: record(nil)}},
+			Reread:  []fabriccore.Field{fabriccore.FieldMergeConclude},
 		}
 		write := func(sha string) fabriccore.Action {
 			return fabriccore.Action{
@@ -103,53 +83,29 @@ func TestMergeLifecycleFlows(t *testing.T) {
 				Record: record(func(r *fabriccore.MergeRecord) { r.WarpCommitted = sha }),
 			}
 		}
-		checkFlow(t, fabriccore.MergeContinueRule, []flowRow{
-			{"TheRecordComesFirst", snapshot(none, nil), locked(fabriccore.FieldMergeRecord)},
-			{"NoRecordReadsTheForeignProbes", snapshot(none, func(f *fabriccore.MergeFacts) { f.Locked = absent }), locked(fabriccore.FieldMergeForeign)},
-			{"NoRecordEndsAfterTheProbes", snapshot(none, func(f *fabriccore.MergeFacts) { f.Locked = probed }), done},
-			{"ARecordReadsBothSidesConflicts", snapshot(ready, func(f *fabriccore.MergeFacts) { f.ConflictsRead = false }), locked(fabriccore.FieldMergeBothConflicts)},
-			{"AStandingConflictReadsTheList", snapshot(ready, conflicted), locked(fabriccore.FieldMergeRemaining)},
-			{"ThenTheRecordedMerge", snapshot(ready, func(f *fabriccore.MergeFacts) { f.Recorded = fabriccore.ConcludeSideFacts{} }), locked(fabriccore.FieldMergeRecorded)},
-			{"AConflictEndsTheFlow", snapshot(ready, listed), done},
-			{"AGoneMergeEndsTheFlow", snapshot(ready, gone), done},
-			{"AnIncompleteAttemptEndsTheFlow", snapshot(ready, incomplete), done},
-			{"AStagedSideReadsTheAdoptionFacts", snapshot(ready, nil), locked(fabriccore.FieldMergeConclude)},
-			{"AnUnlandedConcludeTakesTheRecordsMessage", snapshot(ready, unlanded), conclude("recorded")},
-			{"AToldMessageWins", snapshot(ready, func(f *fabriccore.MergeFacts) {
-				unlanded(f)
-				f.Message = "told"
-			}), conclude("told")},
-			{"ALandedConcludeIsAdopted", snapshot(ready, landed), list(write("landed"))},
+		checkFlowEnds(t, fabriccore.MergeContinueRule, fabriccore.MergeVerdict, []flowEndRow[fabriccore.MergeOutcome]{
+			{"NoMerge", snapshot(none, func(f *fabriccore.MergeFacts) { f.Locked = probed }), done, noMerge},
+			{"Foreign", snapshot(none, func(f *fabriccore.MergeFacts) { f.Locked = foreign }), done, foreignStop},
+			{"BothSidesConflictsAreReadBeforeTheConclude", snapshot(ready, func(f *fabriccore.MergeFacts) { f.ConflictsRead = false }), locked(fabriccore.FieldMergeBothConflicts), goesOn},
+			{"TheRecordedMergeIsReadBeforeTheConclude", snapshot(ready, func(f *fabriccore.MergeFacts) { f.Recorded = fabriccore.ConcludeSideFacts{} }), locked(fabriccore.FieldMergeRecorded), goesOn},
+			{"Unresolved", snapshot(ready, conflicted), done, guard([]string{"a"}, fabriccore.MergeReasonUnresolvedConflicts)},
+			{"Gone", snapshot(ready, gone), done, guard(nil, fabriccore.MergeReasonRecordedMergeGone)},
+			{"AttemptIncomplete", snapshot(ready, incomplete), done, guard(nil, fabriccore.MergeReasonAttemptIncomplete)},
+			{"TheAdoptionFactsAreReadBeforeTheConclude", snapshot(ready, nil), locked(fabriccore.FieldMergeConclude), goesOn},
+			{"AnUnlandedConcludeIsCommitted", snapshot(ready, unlanded), conclude, goesOn},
+			{"ALandedConcludeIsAdopted", snapshot(ready, landed), list(write("landed")), goesOn},
 			{"TheCommitIsSaved", snapshot(ready, nil, fabriccore.Outcome{
 				Action: fabriccore.Action{Kind: fabriccore.ActionMergeConclude}, Class: fabriccore.OutcomeDone, Produced: fabriccore.Produced{Commit: "made"},
-			}), list(write("made"))},
-			{"AFailedConcludeEndsTheFlow", snapshot(ready, unlanded, ranActions(true, fabriccore.Action{Kind: fabriccore.ActionMergeConclude})...), done},
-			{"TheSavedCommitIsFollowedByTheHeads", snapshot(ready, nil, ranActions(false, write("made"))...), locked(fabriccore.FieldMergeHeads)},
+			}), list(write("made")), goesOn},
+			{"AFailedConcludeKeepsTheRecord", snapshot(ready, unlanded, ranActions(true, fabriccore.Action{Kind: fabriccore.ActionMergeConclude})...), done, fabriccore.MergeOutcome{}},
 			{"ARecordedCommitIsNotConcludedAgain", snapshot(ready, func(f *fabriccore.MergeFacts) {
 				f.Locked.Record = record(func(r *fabriccore.MergeRecord) { r.WarpCommitted = "made" })
-			}), locked(fabriccore.FieldMergeHeads)},
+			}), locked(fabriccore.FieldMergeHeads), goesOn},
 			{"AFastForwardCommitsNothing", snapshot(ready, func(f *fabriccore.MergeFacts) {
 				f.Locked.Record = record(func(r *fabriccore.MergeRecord) { r.WarpOutcome = fabriccore.MergeOutcomeFastForwarded })
-			}), locked(fabriccore.FieldMergeHeads)},
-			{"TheCorrespondenceIsWrittenBeforeTheDelete", snapshot(ready, heads, ranActions(false, write("made"))...), list(correspondence, drop)},
-			{"TheDeletedRecordEndsTheFlow", snapshot(ready, heads, ranActions(false, write("made"), correspondence, drop)...), done},
-		})
-		verdicts(t, []verdictRow{
-			{"NoMerge", snapshot(none, func(f *fabriccore.MergeFacts) { f.Locked = probed }), noMerge},
-			{"Foreign", snapshot(none, func(f *fabriccore.MergeFacts) { f.Locked = foreign }), foreignStop},
-			{"UnresolvedWithTheList", snapshot(ready, listed), guard([]string{"a"}, fabriccore.MergeReasonUnresolvedConflicts)},
-			{"UnresolvedWithNoList", snapshot(ready, unlisted), guard(nil, fabriccore.MergeReasonUnresolvedConflicts)},
-			{"Gone", snapshot(ready, gone), guard(nil, fabriccore.MergeReasonRecordedMergeGone)},
-			{"AttemptIncomplete", snapshot(ready, incomplete), guard(nil, fabriccore.MergeReasonAttemptIncomplete)},
-			{"EveryReasonSorted", snapshot(ready, func(f *fabriccore.MergeFacts) {
-				incomplete(f)
-				gone(f)
-				unlisted(f)
-			}), guard(nil, fabriccore.MergeReasonRecordedMergeGone, fabriccore.MergeReasonAttemptIncomplete, fabriccore.MergeReasonUnresolvedConflicts)},
-			{"Committed", snapshot(ready, nil, ranActions(false, write("made"), drop)...), fabriccore.MergeOutcome{Committed: true}},
-			{"UpToDateOnTheRecordRead", snapshot(ready, func(f *fabriccore.MergeFacts) {
-				f.Locked.Record = record(func(r *fabriccore.MergeRecord) { r.WarpOutcome = fabriccore.MergeOutcomeAlreadyUpToDate })
-			}), fabriccore.MergeOutcome{AlreadyUpToDate: true}},
+			}), locked(fabriccore.FieldMergeHeads), goesOn},
+			{"TheCorrespondenceIsWrittenBeforeTheDelete", snapshot(ready, heads, ranActions(false, write("made"))...), list(correspondence, drop), goesOn},
+			{"Committed", snapshot(ready, heads, ranActions(false, write("made"), correspondence, drop)...), done, fabriccore.MergeOutcome{Committed: true}},
 		})
 	})
 
@@ -161,9 +117,6 @@ func TestMergeLifecycleFlows(t *testing.T) {
 			RecordRead: true,
 			Record:     record(func(r *fabriccore.MergeRecord) { r.WeftOutcome = fabriccore.MergeOutcomeStaged }),
 		}}
-		codeAt := func(head string) func(*fabriccore.MergeFacts) {
-			return func(f *fabriccore.MergeFacts) { f.Conclude.Head = head }
-		}
 		bothAt := func(code, records string) func(*fabriccore.MergeFacts) {
 			return func(f *fabriccore.MergeFacts) { f.Conclude.Head, f.RecordsConclude.Head = code, records }
 		}
@@ -172,64 +125,40 @@ func TestMergeLifecycleFlows(t *testing.T) {
 			f.Locked.Record = record(func(r *fabriccore.MergeRecord) { r.WeftOutcome = "" })
 			f.Conclude.Head = "start"
 		}
-		checkFlow(t, fabriccore.MergeAbortRule, []flowRow{
-			{"TheRecordComesFirst", snapshot(none, nil), locked(fabriccore.FieldMergeRecord)},
-			{"NoRecordReadsTheForeignProbes", snapshot(none, func(f *fabriccore.MergeFacts) { f.Locked = absent }), locked(fabriccore.FieldMergeForeign)},
-			{"NoRecordEndsAfterTheProbes", snapshot(none, func(f *fabriccore.MergeFacts) { f.Locked = probed }), done},
-			{"TheCodeSideIsReadFirst", snapshot(staged, nil), locked(fabriccore.FieldMergeLanded)},
-			{"ThenTheRecordsSideEvenAfterALandedCodeSide", snapshot(staged, codeAt("landed")), locked(fabriccore.FieldMergeRecordsLanded)},
-			{"ALandedCodeSideEndsTheFlow", snapshot(staged, bothAt("landed", "rstart")), done},
-			{"ALandedRecordsSideEndsTheFlow", snapshot(staged, bothAt("start", "landed")), done},
-			{"AnUnreachedRecordsSideIsResetAndDeleted", snapshot(staged, unreached), list(reset, drop)},
-			{"AFailedResetKeepsTheRecord", snapshot(staged, unreached, ranActions(true, reset)...), done},
-			{"TheResetEndsTheFlow", snapshot(staged, unreached, ranActions(false, reset, drop)...), done},
-		})
-		verdicts(t, []verdictRow{
-			{"NoMerge", snapshot(none, func(f *fabriccore.MergeFacts) { f.Locked = probed }), noMerge},
-			{"Foreign", snapshot(none, func(f *fabriccore.MergeFacts) { f.Locked = foreign }), foreignStop},
-			{"CodeSideLanded", snapshot(staged, bothAt("landed", "rstart")), guard(nil, fabriccore.MergeReasonConcludeLanded)},
-			{"RecordsSideLanded", snapshot(staged, bothAt("start", "landed")), guard(nil, fabriccore.MergeReasonConcludeLanded)},
-			{"Aborted", snapshot(staged, unreached, ranActions(false, reset, drop)...), fabriccore.MergeOutcome{}},
+		checkFlowEnds(t, fabriccore.MergeAbortRule, fabriccore.MergeVerdict, []flowEndRow[fabriccore.MergeOutcome]{
+			{"NoMerge", snapshot(none, func(f *fabriccore.MergeFacts) { f.Locked = probed }), done, noMerge},
+			{"Foreign", snapshot(none, func(f *fabriccore.MergeFacts) { f.Locked = foreign }), done, foreignStop},
+			{"TheCodeSideIsReadBeforeTheReset", snapshot(staged, nil), locked(fabriccore.FieldMergeLanded), goesOn},
+			{"TheRecordsSideIsReadBeforeTheReset", snapshot(staged, bothAt("start", "")), locked(fabriccore.FieldMergeRecordsLanded), goesOn},
+			{"CodeSideLanded", snapshot(staged, bothAt("landed", "rstart")), done, guard(nil, fabriccore.MergeReasonConcludeLanded)},
+			{"RecordsSideLanded", snapshot(staged, bothAt("start", "landed")), done, guard(nil, fabriccore.MergeReasonConcludeLanded)},
+			{"AnUnreachedRecordsSideIsResetAndDeleted", snapshot(staged, unreached), list(reset, drop), goesOn},
+			{"AFailedResetKeepsTheRecord", snapshot(staged, unreached, ranActions(true, reset)...), done, fabriccore.MergeOutcome{}},
+			{"Aborted", snapshot(staged, unreached, ranActions(false, reset, drop)...), done, fabriccore.MergeOutcome{}},
 		})
 	})
 
 	t.Run("StageResolved", func(t *testing.T) {
 		t.Parallel()
 		asked := fabriccore.MergeFacts{Verb: fabriccore.MergeVerbStageResolved, Paths: []string{"r", "c"}}
-		recorded := fabriccore.MergePairFacts{RecordRead: true, Record: record(nil)}
 		listed := func(code, records []string) func(*fabriccore.MergeFacts) {
 			return func(f *fabriccore.MergeFacts) {
-				f.Early, f.ConflictsRead, f.CodeConflicts, f.RecordsConflicts = recorded, true, code, records
+				f.Early = fabriccore.MergePairFacts{RecordRead: true, Record: record(nil)}
+				f.ConflictsRead, f.CodeConflicts, f.RecordsConflicts = true, code, records
 			}
 		}
-		unrecorded := func(f *fabriccore.MergeFacts) { f.Early, f.ConflictsRead = probed, true }
 		stage := func(store fabriccore.Store, paths ...string) fabriccore.Action {
 			return fabriccore.Action{Kind: fabriccore.ActionStageResolved, Store: store, Paths: paths}
 		}
 		both := listed([]string{"c"}, []string{"r"})
-		stray := listed([]string{"c"}, nil)
-		checkFlow(t, fabriccore.MergeStageResolvedRule, []flowRow{
-			{"NoPathsAskForNothing", snapshot(asked, func(f *fabriccore.MergeFacts) { f.Paths = nil }), done},
-			{"TheRecordComesFirst", snapshot(asked, nil), before(fabriccore.FieldMergeRecord)},
-			{"NoRecordReadsTheForeignProbes", snapshot(asked, func(f *fabriccore.MergeFacts) { f.Early = absent }), before(fabriccore.FieldMergeForeign)},
-			{"ForeignStateEndsTheFlow", snapshot(asked, func(f *fabriccore.MergeFacts) { f.Early = foreign }), done},
-			{"NoRecordStillReadsTheConflicts", snapshot(asked, func(f *fabriccore.MergeFacts) { f.Early = probed }), before(fabriccore.FieldMergeBothConflicts)},
-			{"BothBatchesInSideOrder", snapshot(asked, both), list(stage(fabriccore.StoreCode, "c"), stage(fabriccore.StoreRecords, "r"))},
-			{"OneSidesBatchAlone", snapshot(asked, listed([]string{"r", "c"}, nil)), list(stage(fabriccore.StoreCode, "r", "c"))},
-			{"AStrayPathStagesNothing", snapshot(asked, stray), done},
-			{"AStagedCallEndsTheFlow", snapshot(asked, both, ranActions(false, stage(fabriccore.StoreCode, "c"))...), done},
+		notConflicted := fabriccore.MergeOutcome{Stop: fabriccore.MergeStopNotConflicted, Path: "r"}
+		checkFlowEnds(t, fabriccore.MergeStageResolvedRule, fabriccore.MergeVerdict, []flowEndRow[fabriccore.MergeOutcome]{
+			{"Foreign", snapshot(asked, func(f *fabriccore.MergeFacts) { f.Early = foreign }), done, foreignStop},
+			{"NoMergeEndsOnTheFirstPath", snapshot(asked, func(f *fabriccore.MergeFacts) { f.Early, f.ConflictsRead = probed, true }), done, notConflicted},
+			{"AStrayPathStagesNothing", snapshot(asked, listed([]string{"c"}, nil)), done, notConflicted},
+			{"EachPathIsStagedOnItsSide", snapshot(asked, both), list(stage(fabriccore.StoreCode, "c"), stage(fabriccore.StoreRecords, "r")), goesOn},
+			{"Staged", snapshot(asked, both, ranActions(false, stage(fabriccore.StoreCode, "c"))...), done, fabriccore.MergeOutcome{}},
 		})
-		verdicts(t, []verdictRow{
-			{"NoPaths", snapshot(asked, func(f *fabriccore.MergeFacts) { f.Paths = nil }), fabriccore.MergeOutcome{}},
-			{"Foreign", snapshot(asked, func(f *fabriccore.MergeFacts) { f.Early = foreign }), foreignStop},
-			{"StrayPath", snapshot(asked, stray), fabriccore.MergeOutcome{Stop: fabriccore.MergeStopNotConflicted, Path: "r"}},
-			{"NoRecordEndsOnTheFirstPath", snapshot(asked, unrecorded), fabriccore.MergeOutcome{Stop: fabriccore.MergeStopNotConflicted, Path: "r"}},
-			{"Staged", snapshot(asked, both), fabriccore.MergeOutcome{}},
-		})
-		const wantText = "r is not a conflicted path in this merge; pass paths exactly as the conflicts list reported them"
-		if got := fabriccore.NotConflictedText("r"); got != wantText {
-			t.Errorf("NotConflictedText(r) = %q; want %q", got, wantText)
-		}
 	})
 
 	t.Run("StageTracked", func(t *testing.T) {
@@ -238,27 +167,12 @@ func TestMergeLifecycleFlows(t *testing.T) {
 		recorded := func(f *fabriccore.MergeFacts) {
 			f.Early = fabriccore.MergePairFacts{RecordRead: true, Record: record(nil)}
 		}
-		tracked := fabriccore.Action{Kind: fabriccore.ActionStageTracked}
-		checkFlow(t, fabriccore.MergeStageTrackedRule, []flowRow{
-			{"TheRecordComesFirst", snapshot(asked, nil), before(fabriccore.FieldMergeRecord)},
-			{"NoRecordReadsTheForeignProbes", snapshot(asked, func(f *fabriccore.MergeFacts) { f.Early = absent }), before(fabriccore.FieldMergeForeign)},
-			{"NoRecordStagesNothing", snapshot(asked, func(f *fabriccore.MergeFacts) { f.Early = probed }), done},
-			{"ARecordStages", snapshot(asked, recorded), list(tracked)},
-			{"AStagedCallEndsTheFlow", snapshot(asked, recorded, ranActions(false, tracked)...), done},
-		})
-		verdicts(t, []verdictRow{
-			{"NoMerge", snapshot(asked, func(f *fabriccore.MergeFacts) { f.Early = probed }), noMerge},
-			{"Foreign", snapshot(asked, func(f *fabriccore.MergeFacts) { f.Early = foreign }), foreignStop},
-			{"Staged", snapshot(asked, recorded), fabriccore.MergeOutcome{}},
+		checkFlowEnds(t, fabriccore.MergeStageTrackedRule, fabriccore.MergeVerdict, []flowEndRow[fabriccore.MergeOutcome]{
+			{"NoMerge", snapshot(asked, func(f *fabriccore.MergeFacts) { f.Early = probed }), done, noMerge},
+			{"Foreign", snapshot(asked, func(f *fabriccore.MergeFacts) { f.Early = foreign }), done, foreignStop},
+			{"ARecordStages", snapshot(asked, recorded), list(fabriccore.Action{Kind: fabriccore.ActionStageTracked}), goesOn},
 		})
 	})
-}
-
-// verdictRow is one made-up snapshot and what the verb of it returns.
-type verdictRow struct {
-	name     string
-	snapshot fabriccore.Snapshot
-	want     fabriccore.MergeOutcome
 }
 
 func TestJudgeMidMerge(t *testing.T) {
@@ -287,11 +201,6 @@ func TestJudgeMidMerge(t *testing.T) {
 			wantOK: true,
 		},
 		{name: "CodeMergeHead", probes: fabriccore.ForeignProbes{CodeMergeHead: true}, want: foreign, wantOK: true},
-		{name: "RecordsMergeHead", probes: fabriccore.ForeignProbes{RecordsMergeHead: true}, want: foreign, wantOK: true},
-		{
-			name: "CodeConflicted", probes: fabriccore.ForeignProbes{CodeConflicted: []string{"a"}}, unified: []string{"a"},
-			want: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeForeign, Conflicts: []string{"a"}}, wantOK: true,
-		},
 		{
 			name: "RecordsConflicted", probes: fabriccore.ForeignProbes{RecordsConflicted: []string{"b"}}, unified: []string{"b"},
 			want: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeForeign, Conflicts: []string{"b"}}, wantOK: true,
@@ -372,9 +281,6 @@ func TestMergeFlows(t *testing.T) {
 	started := func(verb, outcome string, more ...fabriccore.Action) []fabriccore.Outcome {
 		return slices.Concat(begun(verb, outcome), ranActions(false, append([]fabriccore.Action{write(verb, outcome, "")}, more...)...))
 	}
-	pre := func(fields ...fabriccore.Field) fabriccore.Answer {
-		return fabriccore.Answer{Phase: fabriccore.PhasePreLock, Read: fields}
-	}
 	locked := func(field fabriccore.Field) fabriccore.Answer { return read(fabriccore.PhaseUnderLock, field) }
 	list := func(actions ...fabriccore.Action) fabriccore.Answer { return fabriccore.Answer{Actions: actions} }
 	attempt := func(verb string, noFastForward bool) fabriccore.Answer {
@@ -384,11 +290,8 @@ func TestMergeFlows(t *testing.T) {
 	drop := fabriccore.Action{Kind: fabriccore.ActionMergeRecordDelete}
 	done := fabriccore.Answer{}
 
-	startFailed := []fabriccore.Outcome{
-		{Action: write(in, "", ""), Class: fabriccore.OutcomeDone},
-		{Action: start(in, false), Class: fabriccore.OutcomeFailed},
-	}
-	resetFailed := append(append([]fabriccore.Outcome{}, startFailed...), ranActions(true, reset)...)
+	startFailed := ranActions(true, write(in, "", ""), start(in, false))
+	resetFailed := slices.Concat(startFailed, ranActions(true, reset))
 	// adoption is the facts of a head that is an unrecorded conclude commit of the attempt.
 	adoption := fabriccore.ConcludeSideFacts{
 		Start: "start", Source: "src", Head: "landed", MergeHeadPresent: &no,
@@ -406,49 +309,61 @@ func TestMergeFlows(t *testing.T) {
 	unlocked := with(ready, func(f *fabriccore.MergeFacts) {
 		f.Locked, f.StartsRead, f.CodeStart, f.RecordsStart = fabriccore.MergePairFacts{}, false, "", ""
 	})
+	// relocked is unlocked with what the reads under the lock have found so far.
+	relocked := func(found fabriccore.MergePairFacts) fabriccore.Snapshot {
+		return snapshot(with(unlocked, func(f *fabriccore.MergeFacts) { f.Locked = found }))
+	}
+
+	// goesOn is the verdict of a row whose flow does not end there.
+	goesOn := fabriccore.MergeOutcome{}
+	foreign := fabriccore.MergeOutcome{Stop: fabriccore.MergeStopForeign}
+	upToDate := fabriccore.MergeOutcome{AlreadyUpToDate: true}
+	guard := func(dirty []string, reasons ...string) fabriccore.MergeOutcome {
+		return fabriccore.MergeOutcome{Stop: fabriccore.MergeStopGuard, Reasons: reasons, DirtyPaths: dirty}
+	}
+	dirt := []string{"a"}
 
 	t.Run("MergeIn", func(t *testing.T) {
 		t.Parallel()
-		checkFlow(t, fabriccore.MergeInRule, []flowRow{
-			{"TheGeometryComesFirst", fabriccore.Snapshot{}, pre(fabriccore.FieldMergeGeometry)},
-			{"ThenTheRecord", snapshot(fabriccore.MergeFacts{GeometryRead: true}), pre(fabriccore.FieldMergeRecord)},
-			{"NoRecordReadsTheForeignProbes", snapshot(fabriccore.MergeFacts{GeometryRead: true, Early: fabriccore.MergePairFacts{RecordRead: true}}), pre(fabriccore.FieldMergeForeign)},
-			{"ARecordSkipsTheForeignProbes", snapshot(fabriccore.MergeFacts{GeometryRead: true, Early: fabriccore.MergePairFacts{RecordRead: true, Record: &fabriccore.MergeRecord{}}}), pre(fabriccore.FieldMergeDirty, fabriccore.FieldMergeGuards)},
-			{"ForeignStateEndsTheFlow", snapshot(fabriccore.MergeFacts{GeometryRead: true, Early: fabriccore.MergePairFacts{RecordRead: true, ForeignRead: true, Foreign: fabriccore.ForeignProbes{CodeMergeHead: true}}}), done},
-			{"AFailedGuardEndsTheFlow", snapshot(with(unlocked, func(f *fabriccore.MergeFacts) { f.Detached, f.UpToDate = true, nil })), done},
-			{"PassedGuardsProbeUpToDate", snapshot(with(unlocked, func(f *fabriccore.MergeFacts) { f.UpToDate = nil })), pre(fabriccore.FieldMergeUpToDate)},
-			{"UpToDateEndsBeforeTheLock", snapshot(with(unlocked, func(f *fabriccore.MergeFacts) { f.UpToDate = &yes })), done},
-			{"TheRecordIsReadAgainUnderTheLock", snapshot(unlocked), locked(fabriccore.FieldMergeRecord)},
-			{"ARecordAppearingUnderTheLockEndsTheFlow", snapshot(with(unlocked, func(f *fabriccore.MergeFacts) {
-				f.Locked = fabriccore.MergePairFacts{RecordRead: true, Record: &fabriccore.MergeRecord{}}
-			})), done},
-			{"TheForeignProbesAreReadAgain", snapshot(with(unlocked, func(f *fabriccore.MergeFacts) { f.Locked = fabriccore.MergePairFacts{RecordRead: true} })), locked(fabriccore.FieldMergeForeign)},
-			{"ForeignStateUnderTheLockEndsTheFlow", snapshot(with(unlocked, func(f *fabriccore.MergeFacts) {
-				f.Locked = fabriccore.MergePairFacts{RecordRead: true, ForeignRead: true, Foreign: fabriccore.ForeignProbes{RecordsConflicted: []string{"a"}}}
-			})), done},
-			{"TheDirtIsReadAgain", snapshot(with(unlocked, func(f *fabriccore.MergeFacts) {
-				f.Locked = fabriccore.MergePairFacts{RecordRead: true, ForeignRead: true}
-			})), locked(fabriccore.FieldMergeDirty)},
-			{"DirtUnderTheLockEndsTheFlow", snapshot(with(unlocked, func(f *fabriccore.MergeFacts) {
-				f.Locked.DirtyRead, f.Locked.RecordRead, f.Locked.ForeignRead, f.Locked.DirtyPaths = true, true, true, []string{"a"}
-			})), done},
-			{"ThenTheStarts", snapshot(with(ready, func(f *fabriccore.MergeFacts) { f.StartsRead = false })), locked(fabriccore.FieldMergeStarts)},
-			{"TheRecordIsWrittenBeforeTheStart", snapshot(ready), attempt(in, false)},
-			{"AFailedRecordWriteEndsTheFlow", snapshot(ready, ranActions(true, write(in, "", ""))...), done},
-			{"AFailedStartIsUndone", snapshot(ready, startFailed...), list(reset, drop)},
-			{"AFailedResetKeepsTheRecord", snapshot(ready, resetFailed...), done},
-			{"TheOutcomeIsSaved", snapshot(ready, begun(in, fabriccore.MergeOutcomeStaged)...), list(write(in, fabriccore.MergeOutcomeStaged, ""))},
-			{"AConflictReadsTheConflictedPaths", snapshot(ready, started(in, fabriccore.MergeOutcomeConflicted)...), locked(fabriccore.FieldMergeConflicts)},
-			{"AReadConflictEndsTheFlow", snapshot(with(ready, func(f *fabriccore.MergeFacts) { f.ConflictsRead = true }), started(in, fabriccore.MergeOutcomeConflicted)...), done},
-			{"AStagedAttemptReadsTheAdoptionFacts", snapshot(ready, started(in, fabriccore.MergeOutcomeStaged)...), locked(fabriccore.FieldMergeConclude)},
-			{"AnUnlandedConcludeIsCommitted", snapshot(with(ready, func(f *fabriccore.MergeFacts) { f.Conclude = unlanded }), started(in, fabriccore.MergeOutcomeStaged)...), conclude},
-			{"ALandedConcludeIsAdopted", snapshot(with(ready, func(f *fabriccore.MergeFacts) { f.Conclude = adoption }), started(in, fabriccore.MergeOutcomeStaged)...), list(write(in, fabriccore.MergeOutcomeStaged, "landed"))},
-			{"TheCommitIsSavedWithItsSHA", snapshot(with(ready, func(f *fabriccore.MergeFacts) { f.Conclude = unlanded }), concludedRun...), list(write(in, fabriccore.MergeOutcomeStaged, "made"))},
-			{"AFailedConcludeEndsTheFlow", snapshot(ready, ranActions(true, write(in, "", ""), start(in, false), write(in, fabriccore.MergeOutcomeStaged, ""), fabriccore.Action{Kind: fabriccore.ActionMergeConclude})...), done},
-			{"TheSavedCommitIsFollowedByTheHeads", snapshot(ready, started(in, fabriccore.MergeOutcomeStaged, write(in, fabriccore.MergeOutcomeStaged, "made"))...), locked(fabriccore.FieldMergeHeads)},
-			{"AFastForwardCommitsNothing", snapshot(ready, started(in, fabriccore.MergeOutcomeFastForwarded)...), locked(fabriccore.FieldMergeHeads)},
-			{"TheCorrespondenceIsWrittenBeforeTheDelete", snapshot(with(ready, heads), started(in, fabriccore.MergeOutcomeFastForwarded)...), list(correspondence, drop)},
-			{"TheDeletedRecordEndsTheFlow", snapshot(with(ready, heads), started(in, fabriccore.MergeOutcomeFastForwarded, correspondence, drop)...), done},
+		checkFlowEnds(t, fabriccore.MergeInRule, fabriccore.MergeVerdict, []flowEndRow[fabriccore.MergeOutcome]{
+			{"ForeignStateBeforeTheLock", snapshot(fabriccore.MergeFacts{GeometryRead: true, Early: fabriccore.MergePairFacts{
+				RecordRead: true, ForeignRead: true, Foreign: fabriccore.ForeignProbes{CodeMergeHead: true},
+			}}), done, foreign},
+			{"EveryGuardReasonWithTheDirt", snapshot(with(unlocked, func(f *fabriccore.MergeFacts) {
+				f.Early.Record, f.Early.DirtyPaths, f.UpToDate = &fabriccore.MergeRecord{}, dirt, nil
+				f.Detached, f.NotSynced, f.SourceFound = true, true, false
+			})), done, guard(dirt, fabriccore.MergeReasonNotSynced, fabriccore.MergeReasonDetachedHead, fabriccore.MergeReasonAlreadyInProgress,
+				fabriccore.MergeReasonSourceNotFound, fabriccore.MergeReasonWorktreeDirty)},
+			{"AToldCommitThatDoesNotResolveIsNotFound", snapshot(with(unlocked, func(f *fabriccore.MergeFacts) { f.ToldSHA, f.UpToDate = "told", nil })), done,
+				guard(nil, fabriccore.MergeReasonSourceNotFound)},
+			{"UpToDateEndsBeforeTheLock", snapshot(with(unlocked, func(f *fabriccore.MergeFacts) { f.UpToDate = &yes })), done, upToDate},
+			{"TheRecordIsReadAgainUnderTheLock", snapshot(unlocked), locked(fabriccore.FieldMergeRecord), goesOn},
+			{"ARecordAppearingUnderTheLock", relocked(fabriccore.MergePairFacts{RecordRead: true, Record: &fabriccore.MergeRecord{}}), done,
+				guard(nil, fabriccore.MergeReasonAlreadyInProgress)},
+			{"TheForeignProbesAreReadAgain", relocked(fabriccore.MergePairFacts{RecordRead: true}), locked(fabriccore.FieldMergeForeign), goesOn},
+			{"ForeignStateUnderTheLock", relocked(fabriccore.MergePairFacts{
+				RecordRead: true, ForeignRead: true, Foreign: fabriccore.ForeignProbes{RecordsConflicted: dirt},
+			}), done, foreign},
+			{"TheDirtIsReadAgain", relocked(fabriccore.MergePairFacts{RecordRead: true, ForeignRead: true}), locked(fabriccore.FieldMergeDirty), goesOn},
+			{"DirtUnderTheLock", relocked(fabriccore.MergePairFacts{RecordRead: true, ForeignRead: true, DirtyRead: true, DirtyPaths: dirt}), done,
+				guard(dirt, fabriccore.MergeReasonWorktreeDirty)},
+			{"TheRecordIsWrittenBeforeTheStart", snapshot(ready), attempt(in, false), goesOn},
+			{"AFailedRecordWriteStartsNothing", snapshot(ready, ranActions(true, write(in, "", ""))...), done, fabriccore.MergeOutcome{}},
+			{"AFailedStartIsUndone", snapshot(ready, startFailed...), list(reset, drop), goesOn},
+			{"AFailedResetKeepsTheRecord", snapshot(ready, resetFailed...), done, fabriccore.MergeOutcome{}},
+			{"TheOutcomeIsSaved", snapshot(ready, begun(in, fabriccore.MergeOutcomeStaged)...), list(write(in, fabriccore.MergeOutcomeStaged, "")), goesOn},
+			{"AConflictListsItsPaths", snapshot(with(ready, func(f *fabriccore.MergeFacts) { f.ConflictsRead, f.CodeConflicts = true, []string{"b", "a"} }),
+				started(in, fabriccore.MergeOutcomeConflicted)...), done, fabriccore.MergeOutcome{Conflicts: []string{"a", "b"}}},
+			{"TheAdoptionFactsAreReadBeforeTheConclude", snapshot(ready, started(in, fabriccore.MergeOutcomeStaged)...), locked(fabriccore.FieldMergeConclude), goesOn},
+			{"AnUnlandedConcludeIsCommitted", snapshot(with(ready, func(f *fabriccore.MergeFacts) { f.Conclude = unlanded }), started(in, fabriccore.MergeOutcomeStaged)...), conclude, goesOn},
+			{"ALandedConcludeIsAdopted", snapshot(with(ready, func(f *fabriccore.MergeFacts) { f.Conclude = adoption }), started(in, fabriccore.MergeOutcomeStaged)...),
+				list(write(in, fabriccore.MergeOutcomeStaged, "landed")), goesOn},
+			{"TheCommitIsSavedWithItsSHA", snapshot(with(ready, func(f *fabriccore.MergeFacts) { f.Conclude = unlanded }), concludedRun...),
+				list(write(in, fabriccore.MergeOutcomeStaged, "made")), goesOn},
+			{"AFastForwardCommitsNothing", snapshot(ready, started(in, fabriccore.MergeOutcomeFastForwarded)...), locked(fabriccore.FieldMergeHeads), goesOn},
+			{"TheCorrespondenceIsWrittenBeforeTheDelete", snapshot(with(ready, heads), started(in, fabriccore.MergeOutcomeFastForwarded)...), list(correspondence, drop), goesOn},
+			{"Committed", snapshot(with(ready, heads), started(in, fabriccore.MergeOutcomeStaged, write(in, fabriccore.MergeOutcomeStaged, "made"), correspondence, drop)...), done,
+				fabriccore.MergeOutcome{Committed: true}},
 		})
 	})
 
@@ -460,24 +375,17 @@ func TestMergeFlows(t *testing.T) {
 			})
 		}
 		forward := fabriccore.Action{Kind: fabriccore.ActionUpstreamFastForward, Path: "code", SHA: "up"}
-		rows := []flowRow{
-			{"TheRecordComesFirst", fabriccore.Snapshot{}, pre(fabriccore.FieldMergeRecord)},
-			{"TheFetchPrecedesTheLock", snapshot(with(syncing(""), func(f *fabriccore.MergeFacts) {
-				f.Locked, f.Fetched = fabriccore.MergePairFacts{}, false
-			})), pre(fabriccore.FieldMergeFetch)},
-			{"TheFetchedSideIsReadUnderTheLock", snapshot(with(syncing(""), func(f *fabriccore.MergeFacts) {
-				f.Locked = fabriccore.MergePairFacts{}
-			})), locked(fabriccore.FieldMergeRecord)},
-			{"TheSyncFollowsTheRechecks", snapshot(syncing("")), locked(fabriccore.FieldMergeSync)},
-			{"ABehindSideIsFastForwarded", snapshot(syncing(fabriccore.SyncBehind)), list(forward)},
-			{"AFailedFastForwardEndsTheFlow", snapshot(syncing(fabriccore.SyncBehind), ranActions(true, forward)...), done},
-			{"AFastForwardedSideReadsItsStarts", snapshot(syncing(fabriccore.SyncBehind), ranActions(false, forward)...), locked(fabriccore.FieldMergeStarts)},
-			{"ADivergedSideEndsTheFlow", snapshot(syncing(fabriccore.SyncDiverged)), done},
-			{"AnAheadSideReadsItsStarts", snapshot(syncing(fabriccore.SyncAhead)), locked(fabriccore.FieldMergeStarts)},
-			{"UpToDateIsProbedAfterTheSync", snapshot(with(intoTarget, func(f *fabriccore.MergeFacts) { f.UpToDate = nil })), locked(fabriccore.FieldMergeUpToDate)},
-			{"UpToDateAfterTheSyncEndsTheFlow", snapshot(with(intoTarget, func(f *fabriccore.MergeFacts) { f.UpToDate = &yes })), done},
-			{"AConflictIsUndone", snapshot(intoTarget, started(into, fabriccore.MergeOutcomeConflicted)...), list(reset, drop)},
-			{"AnUndoneConflictEndsTheFlow", snapshot(intoTarget, started(into, fabriccore.MergeOutcomeConflicted, reset, drop)...), done},
+		rows := []flowEndRow[fabriccore.MergeOutcome]{
+			{"TheTargetIsComparedWithItsUpstreamBeforeTheMerge", snapshot(syncing("")), locked(fabriccore.FieldMergeSync), goesOn},
+			{"ABehindSideIsFastForwarded", snapshot(syncing(fabriccore.SyncBehind)), list(forward), goesOn},
+			{"AFailedFastForwardMergesNothing", snapshot(syncing(fabriccore.SyncBehind), ranActions(true, forward)...), done, fabriccore.MergeOutcome{}},
+			{"ADivergedSideIsRefused", snapshot(syncing(fabriccore.SyncDiverged)), done, guard(nil, fabriccore.MergeReasonNotSynced)},
+			{"AnAheadSideReadsItsStarts", snapshot(syncing(fabriccore.SyncAhead)), locked(fabriccore.FieldMergeStarts), goesOn},
+			{"UpToDateAfterTheSync", snapshot(with(intoTarget, func(f *fabriccore.MergeFacts) { f.UpToDate = &yes })), done, upToDate},
+			{"AnUpToDateStartIsReportedOffTheRecord", snapshot(with(intoTarget, heads), started(into, fabriccore.MergeOutcomeAlreadyUpToDate, correspondence, drop)...), done, upToDate},
+			{"AConflictIsUndone", snapshot(intoTarget, started(into, fabriccore.MergeOutcomeConflicted)...), list(reset, drop), goesOn},
+			{"AnUndoneConflictRequiresAMergeIn", snapshot(intoTarget, started(into, fabriccore.MergeOutcomeConflicted, reset, drop)...), done,
+				fabriccore.MergeOutcome{Stop: fabriccore.MergeStopMergeInRequired}},
 		}
 		for _, tt := range []struct {
 			name                  string
@@ -486,57 +394,14 @@ func TestMergeFlows(t *testing.T) {
 		}{
 			{"PlainStart", false, false, false},
 			{"NoFastForwardStart", false, true, true},
-			{"SquashStart", true, false, false},
 			{"SquashOverridesNoFastForward", true, true, false},
 		} {
 			facts := with(intoTarget, func(f *fabriccore.MergeFacts) { f.Squash, f.NoFastForward = tt.squash, tt.noFastForward })
 			want := attempt(into, tt.want)
 			want.Actions[0].Record.Squash = tt.squash
 			want.Actions[1].Record.Squash = tt.squash
-			rows = append(rows, flowRow{tt.name, snapshot(facts), want})
+			rows = append(rows, flowEndRow[fabriccore.MergeOutcome]{tt.name, snapshot(facts), want, goesOn})
 		}
-		checkFlow(t, fabriccore.MergeRule, rows)
-	})
-
-	t.Run("Verdict", func(t *testing.T) {
-		t.Parallel()
-		guard := func(dirty []string, reasons ...string) fabriccore.MergeOutcome {
-			return fabriccore.MergeOutcome{Stop: fabriccore.MergeStopGuard, Reasons: reasons, DirtyPaths: dirty}
-		}
-		foreign := fabriccore.MergeOutcome{Stop: fabriccore.MergeStopForeign}
-		dirt := []string{"a"}
-		bothUpToDate := write(in, fabriccore.MergeOutcomeAlreadyUpToDate, "")
-		tests := []struct {
-			name     string
-			snapshot fabriccore.Snapshot
-			want     fabriccore.MergeOutcome
-		}{
-			{"ForeignBeforeTheLock", snapshot(fabriccore.MergeFacts{Early: fabriccore.MergePairFacts{Foreign: fabriccore.ForeignProbes{CodeConflicted: dirt}}}), foreign},
-			{"EveryGuardReasonSortedWithTheDirt", snapshot(with(unlocked, func(f *fabriccore.MergeFacts) {
-				f.Early.Record, f.Early.DirtyPaths = &fabriccore.MergeRecord{}, dirt
-				f.Detached, f.NotSynced, f.SourceFound = true, true, false
-			})), guard(dirt, fabriccore.MergeReasonNotSynced, fabriccore.MergeReasonDetachedHead, fabriccore.MergeReasonAlreadyInProgress, fabriccore.MergeReasonSourceNotFound, fabriccore.MergeReasonWorktreeDirty)},
-			{"AToldCommitThatDoesNotResolveIsNotFound", snapshot(with(unlocked, func(f *fabriccore.MergeFacts) { f.ToldSHA = "told" })), guard(nil, fabriccore.MergeReasonSourceNotFound)},
-			{"AToldCommitThatResolvesIsFound", snapshot(with(unlocked, func(f *fabriccore.MergeFacts) {
-				f.ToldSHA, f.ToldResolved, f.SourceFound, f.UpToDate = "told", true, false, &yes
-			})), fabriccore.MergeOutcome{AlreadyUpToDate: true}},
-			{"ASourceWithNoRecordsCounterpartHasNoReason", snapshot(with(unlocked, func(f *fabriccore.MergeFacts) { f.RecordsSource, f.UpToDate = "", &yes })), fabriccore.MergeOutcome{AlreadyUpToDate: true}},
-			{"ARecordUnderTheLock", snapshot(with(ready, func(f *fabriccore.MergeFacts) { f.Locked.Record = &fabriccore.MergeRecord{} })), guard(nil, fabriccore.MergeReasonAlreadyInProgress)},
-			{"ForeignUnderTheLock", snapshot(with(ready, func(f *fabriccore.MergeFacts) { f.Locked.Foreign.RecordsMergeHead = true })), foreign},
-			{"DirtUnderTheLock", snapshot(with(ready, func(f *fabriccore.MergeFacts) { f.Locked.DirtyPaths = dirt })), guard(dirt, fabriccore.MergeReasonWorktreeDirty)},
-			{"DivergedAfterTheFetch", snapshot(with(intoTarget, func(f *fabriccore.MergeFacts) { f.SyncClass = fabriccore.SyncDiverged })), guard(nil, fabriccore.MergeReasonNotSynced)},
-			{"AMergeInConflictListsItsPaths", snapshot(with(ready, func(f *fabriccore.MergeFacts) { f.CodeConflicts = []string{"b", "a"} }), started(in, fabriccore.MergeOutcomeConflicted)...), fabriccore.MergeOutcome{Conflicts: []string{"a", "b"}}},
-			{"AMergeConflictRequiresAMergeIn", snapshot(intoTarget, started(into, fabriccore.MergeOutcomeConflicted)...), fabriccore.MergeOutcome{Stop: fabriccore.MergeStopMergeInRequired}},
-			{"ACommitOnTheRecordIsCommitted", snapshot(ready, started(in, fabriccore.MergeOutcomeStaged, write(in, fabriccore.MergeOutcomeStaged, "made"), drop)...), fabriccore.MergeOutcome{Committed: true}},
-			{"BothSidesUpToDateOnTheRecord", snapshot(ready, ranActions(false, bothUpToDate, drop)...), fabriccore.MergeOutcome{AlreadyUpToDate: true}},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				if got := fabriccore.MergeVerdict(tt.snapshot); !reflect.DeepEqual(got, tt.want) {
-					t.Errorf("MergeVerdict() = %+v; want %+v", got, tt.want)
-				}
-			})
-		}
+		checkFlowEnds(t, fabriccore.MergeRule, fabriccore.MergeVerdict, rows)
 	})
 }

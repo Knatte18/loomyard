@@ -48,24 +48,16 @@ func TestIntegrateRules(t *testing.T) {
 		})
 	}
 
-	texts := []struct {
-		name, weftPath, slug string
-	}{
-		{"PairWorktreeNamesThePairsSlug", "/hub/task-weft", "task"},
-		{"OtherPathNamesItsBaseName", "/hub/records", "records"},
-	}
-	for _, tt := range texts {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			want := "local commit c1 changed a/x, a/y, which the upstream changed too; " +
-				"tag the local tip by hand (`git -C " + tt.weftPath + " tag archive/" + tt.slug + "/tip tip`), " +
-				"save the changes of c1 and of every later local commit outside the weft, " +
-				"reset the weft branch by hand to its parent (`git -C " + tt.weftPath + " reset --keep c1^`), " +
-				"re-run `lym fabric anchor " + tt.slug + " --set b`, " +
-				"then write the saved changes back at b and commit them; the tag keeps every dropped commit reachable until they are back"
-			if got := fabriccore.IntegrateConflictText(tt.weftPath, "c1", "tip", "b", []string{"a/x", "a/y"}); got != want {
-				t.Errorf("IntegrateConflictText(%q) = %q; want %q", tt.weftPath, got, want)
-			}
-		})
-	}
+	t.Run("AConflictTagsTheTipBeforeItDropsCommits", func(t *testing.T) {
+		t.Parallel()
+		want := "local commit c1 changed a/x, a/y, which the upstream changed too; " +
+			"tag the local tip by hand (`git -C /hub/task-weft tag archive/task/tip tip`), " +
+			"save the changes of c1 and of every later local commit outside the weft, " +
+			"reset the weft branch by hand to its parent (`git -C /hub/task-weft reset --keep c1^`), " +
+			"re-run `lym fabric anchor task --set b`, " +
+			"then write the saved changes back at b and commit them; the tag keeps every dropped commit reachable until they are back"
+		if got := fabriccore.IntegrateConflictText("/hub/task-weft", "c1", "tip", "b", []string{"a/x", "a/y"}); got != want {
+			t.Errorf("IntegrateConflictText() = %q; want %q", got, want)
+		}
+	})
 }

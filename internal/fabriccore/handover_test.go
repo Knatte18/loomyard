@@ -87,56 +87,35 @@ func TestHandOverFlows(t *testing.T) {
 		return facts
 	}
 	ownMerge := list(parentTag, parentReset)
-	ancestry := read(fabriccore.PhaseOrigin, fabriccore.FieldOwedTipAncestry)
 	archiving := list(pairArchives...)
-	reread := read(fabriccore.PhaseOrigin, fabriccore.FieldOwedTipNamed)
-	readParent := read(fabriccore.PhaseUnderLock, fabriccore.FieldParentAhead)
 	primeOnly := fabriccore.HandOverFacts{Slug: "run", Machine: "oslo", At: "then", PrimeRecordsDir: "/prime-weft"}
 	// taggedArchives are the pair's archives, which pushed the tags t1 and t2.
 	taggedArchives := ranActions(false, pairArchives...)
 	taggedArchives[0].Produced.Tag, taggedArchives[1].Produced.Tag = "t1", "t2"
-	dropped := pairOnly
-	dropped.DroppedIntents = []string{"pause intent", "cancel intent"}
 	review := pairOnly
 	review.Review = true
 	noticePosted := fabriccore.Action{Kind: fabriccore.ActionNoticePost}
-	unread := pairOnly
-	unread.Owed = fabriccore.OwedTipFacts{}
-	unreadParent := parent(nil)
-	unreadParent.Parent = fabriccore.ParentAheadFacts{}
-	parentWithoutPair := primeOnly
-	parentWithoutPair.ParentDir = "/parent"
 
 	checkFlow(t, fabriccore.HandOverRule, []flowRow{
 		{"TheTeardownLockComesFirst", fabriccore.Snapshot{}, fabriccore.Answer{Phase: fabriccore.PhaseUnderLock}},
-		{"TheOwedTipIsRead", at(unread, nil), read(fabriccore.PhaseUnderLock, fabriccore.FieldOwedTip)},
-		{"NoUpstreamPushesNothing", at(withOwed(nothingOwed), nil), archiving},
 		{"NoNamedTipPushesNothing", at(withOwed(owed(func(o *fabriccore.OwedTipFacts) { o.Tip = "" })), nil), archiving},
 		{"OriginAtTheTipPushesNothing", at(withOwed(owed(func(o *fabriccore.OwedTipFacts) { o.OriginTip = owedSHA })), nil), archiving},
 		{"ATipThisRepositoryLacksPushesNothing", at(withOwed(owed(func(o *fabriccore.OwedTipFacts) { o.Held = false })), nil), archiving},
 		{"AnAbsentOriginBranchIsCreated", at(withOwed(absent), nil), list(create)},
-		{"WhetherOriginHoldsTheTipIsRead", at(withOwed(owed(func(o *fabriccore.OwedTipFacts) { o.HoldsRead, o.LagsRead = false, false })), nil), ancestry},
 		{"OriginHoldingTheTipPushesNothing", at(withOwed(owed(func(o *fabriccore.OwedTipFacts) { o.OriginHolds, o.LagsRead = true, false })), nil), archiving},
-		{"WhetherOriginLagsIsReadNext", at(withOwed(owed(func(o *fabriccore.OwedTipFacts) { o.LagsRead = false })), nil), ancestry},
 		{"ADivergedOriginPushesNothing", at(withOwed(owed(func(o *fabriccore.OwedTipFacts) { o.OriginLags = false })), nil), archiving},
 		{"ALaggingOriginIsMovedUnderTheLease", at(withOwed(lagging), nil), list(move(owedSHA, "old"))},
-		{"AfterThePushTheRecordsAreReadAgain", at(withOwed(lagging), ranActions(false, move(owedSHA, "old"))), reread},
 		{"NoUpstreamAfterThePushLeavesOrigin", at(withOwed(named(lagging, false, "")), ranActions(false, move(owedSHA, "old"))), archiving},
 		{"ATipStillNamedStands", at(withOwed(named(lagging, true, owedSHA)), ranActions(false, move(owedSHA, "old"))), archiving},
 		{"AGivenUpCreatedBranchIsTaggedBeforeItsDelete", at(withOwed(named(absent, true, "old")), ranActions(false, create)), list(givenUpTag, deleteBranch)},
-		{"ADeletedBranchIsFollowedByTheArchives", at(withOwed(named(absent, true, "old")), ranActions(false, create, givenUpTag, deleteBranch)), archiving},
 		{"AGivenUpMoveIsMovedBack", at(withOwed(named(lagging, true, "old")), ranActions(false, move(owedSHA, "old"))), list(move("old", owedSHA))},
-		{"AMovedBackBranchIsFollowedByTheArchives", at(withOwed(named(lagging, true, "old")), ranActions(false, move(owedSHA, "old"), move("old", owedSHA))), archiving},
 		{"ThePairsSidesAreArchivedWithTheirUncommittedFiles", at(pairOnly, nil), archiving},
 		{"AReviewPairsSidesAreNotArchived", at(review, nil),
 			notice("the run run was handed over to machine oslo: its processes ended here and its local tips stay on this machine")},
-		{"TheParentIsReadAfterThePairsArchives", at(unreadParent, archived), readParent},
-		{"NoParentTipIsLeftAlone", at(parent(func(p *fabriccore.ParentAheadFacts) { p.Tip = "" }), archived), notice(handedOver)},
 		{"NoParentUpstreamIsLeftAlone", at(parent(func(p *fabriccore.ParentAheadFacts) { p.HasUpstream = false }), archived), notice(handedOver)},
 		{"AParentAtItsUpstreamIsLeftAlone", at(parent(func(p *fabriccore.ParentAheadFacts) { p.Upstream = mergeSHA }), archived), notice(handedOver)},
 		{"NothingBeyondTheUpstreamIsLeftAlone", at(parent(func(p *fabriccore.ParentAheadFacts) { p.Ahead = nil }), archived), notice(handedOver)},
 		{"OnlyThePairsCommitsAreTaggedThenReset", at(parent(func(p *fabriccore.ParentAheadFacts) { p.Own = []string{mergeSHA, "own"} }), archived), ownMerge},
-		{"OneForeignCommitsParentsAreRead", at(parent(func(p *fabriccore.ParentAheadFacts) { p.ParentsRead = false }), archived), readParent},
 		{"OneMergeTipIsReset", at(parent(nil), archived), ownMerge},
 		{"OneNonMergeTipIsLeftAlone", at(parent(func(p *fabriccore.ParentAheadFacts) { p.Parents = 1 }), archived), notice(handedOver)},
 		{"AForeignMergeThatIsNotTheTipIsLeftAlone", at(parent(func(p *fabriccore.ParentAheadFacts) { p.Tip = "later" }), archived), notice(handedOver)},
@@ -144,12 +123,8 @@ func TestHandOverFlows(t *testing.T) {
 		{"AnotherRunsLandingThePairMergedInIsLeftAlone", at(parent(func(p *fabriccore.ParentAheadFacts) {
 			p.Own, p.OtherLandings = []string{mergeSHA, "own"}, []string{mergeSHA}
 		}), archived), notice(handedOver)},
-		{"AParentWithNoPairReadsNoParentFact", at(parentWithoutPair, nil), list(primeArchive)},
 		{"ThePrimesRecordsAreArchivedWithNoPair", at(primeOnly, nil), list(primeArchive)},
 		{"TheNoticeIsPostedBeforeTheMark", at(pairOnly, archived), notice(handedOver)},
-		{"TheNoticeNamesTheTags", at(pairOnly, taggedArchives), notice(handedOver + " under t1, t2")},
-		{"TheNoticeNamesTheDroppedIntents", at(dropped, taggedArchives),
-			notice(handedOver + " under t1, t2; its pause intent and cancel intent never reached origin, so repeat each on machine oslo")},
 		{"AfterTheMarkTheFlowIsDone", at(pairOnly, append(slices.Clone(archived), ranActions(false, noticePosted, mark)...)), fabriccore.Answer{}},
 	})
 

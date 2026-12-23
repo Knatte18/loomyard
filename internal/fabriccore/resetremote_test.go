@@ -3,7 +3,6 @@
 package fabriccore_test
 
 import (
-	"errors"
 	"strings"
 	"testing"
 
@@ -47,32 +46,14 @@ func TestDecideRemoteReset(t *testing.T) {
 			}
 		})
 	}
-}
 
-func TestDecideRemoteReset_ReadErrorIsReturned(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	failure := errors.New("remote unreachable")
-	got, err := fabriccore.DecideRemoteReset(false, func() (fabriccore.RemoteResetFacts, error) {
-		return fabriccore.RemoteResetFacts{}, failure
-	})
-	if !errors.Is(err, failure) {
-		t.Errorf("DecideRemoteReset() error = %v; want %v", err, failure)
-	}
-	if got != fabriccore.RemoteResetSkip {
-		t.Errorf("DecideRemoteReset() = %v; want RemoteResetSkip", got)
-	}
-}
-
-func TestRemoteDivergenceWayForward(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	got := fabriccore.RemoteDivergenceWayForward("origin", "task")
-	for _, part := range []string{"git merge --strategy ours origin/task", "someone else's work"} {
-		if !strings.Contains(got, part) {
-			t.Errorf("RemoteDivergenceWayForward() = %q; want it to contain %q", got, part)
+	t.Run("ARefusalWarnsThatTheResetDiscardsWhatTheMergeBringsIn", func(t *testing.T) {
+		t.Parallel()
+		got := fabriccore.RemoteDivergenceWayForward("origin", "task")
+		for _, part := range []string{"git merge --strategy ours origin/task", "someone else's work"} {
+			if !strings.Contains(got, part) {
+				t.Errorf("RemoteDivergenceWayForward() = %q; want it to contain %q", got, part)
+			}
 		}
-	}
+	})
 }

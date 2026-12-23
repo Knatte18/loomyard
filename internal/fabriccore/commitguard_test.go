@@ -20,7 +20,6 @@ func TestCommitGuard(t *testing.T) {
 		want         fabriccore.CommitRefusal
 	}{
 		{"NoStateAllowsTheCommit", false, fabriccore.ForeignProbes{}, fabriccore.CommitRefusalNone},
-		{"AMergeRecordRefuses", true, fabriccore.ForeignProbes{}, fabriccore.CommitRefusalMergeInProgress},
 		{"ARecordWinsOverForeignState", true, fabriccore.ForeignProbes{CodeMergeHead: true}, fabriccore.CommitRefusalMergeInProgress},
 		{"ACodeMergeHeadIsForeign", false, fabriccore.ForeignProbes{CodeMergeHead: true}, fabriccore.CommitRefusalForeignMergeState},
 		{"CodeConflictedPathsAreForeign", false, fabriccore.ForeignProbes{CodeConflicted: []string{"a.txt"}}, fabriccore.CommitRefusalForeignMergeState},

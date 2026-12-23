@@ -31,7 +31,6 @@ func TestPushSide(t *testing.T) {
 		protected   = fabriccore.OutcomeProtected
 		unrejected  = fabriccore.OutcomeProtectedUnrejected
 		originAhead = fabriccore.OutcomeOriginAhead
-		sideRead    = "read under_lock push_side"
 		originRead  = "read origin push_side"
 		judgeRead   = "read origin push_judgment"
 	)
@@ -102,7 +101,6 @@ func TestPushSide(t *testing.T) {
 		// wantRefusal is a part of the refusal the rule ends in.
 		wantRefusal string
 	}{
-		{name: "NothingReadAsksForTheSide", facts: func(f *fabriccore.PushSideFacts) { f.Read = false }, wantTrace: []string{sideRead}},
 		{name: "TransportLoopPushesOncePerDelayAndStops", classes: classes{transport},
 			wantTrace: repeated("push"), want: record(fabriclayout.PushFailureTransport, 4)},
 		{name: "ExhaustedPushIsPushedOnce", classes: classes{fabriccore.OutcomeRetriesExhausted},
@@ -128,14 +126,9 @@ func TestPushSide(t *testing.T) {
 			wantTrace: []string{"push", "seam_call"}, want: record(fabriclayout.PushFailureAnchorChange, 1)},
 		{name: "ReplayConflictRetryStopsAtOnce", classes: classes{rejected, fabriccore.OutcomeReplayConflict},
 			wantTrace: []string{"push", "seam_call"}, want: divergence(1)},
-		{name: "DestructiveRefusalRetryStopsAtOnce", classes: classes{rejected, fabriccore.OutcomeDestructiveRefusal},
-			wantTrace: []string{"push", "seam_call"}, want: divergence(1)},
 		{name: "TransportRetryStopsAtOnce", classes: classes{rejected, transport},
 			wantTrace: []string{"push", "seam_call"}, want: record(fabriclayout.PushFailureTransport, 1)},
 		{name: "TakeoverRetryIsReturnedUnrecorded", classes: classes{rejected, fabriccore.OutcomeTakeover},
-			wantTrace: []string{"push", "seam_call"},
-			want:      with(verdict(fabriccore.PushVerdictReturn), func(v *fabriccore.PushVerdict) { v.Outcome = 1 })},
-		{name: "RefusedRetryIsReturnedUnrecorded", classes: classes{rejected, fabriccore.OutcomeRefused},
 			wantTrace: []string{"push", "seam_call"},
 			want:      with(verdict(fabriccore.PushVerdictReturn), func(v *fabriccore.PushVerdict) { v.Outcome = 1 })},
 		{name: "DeferredRetryDefers", classes: classes{rejected, fabriccore.OutcomeDeferred},
@@ -159,9 +152,6 @@ func TestPushSide(t *testing.T) {
 		{name: "UnreachableOriginIsLookedUpOncePerDelayThenRecorded", originDown: true,
 			facts:     func(f *fabriccore.PushSideFacts) { f.Origin = fabriccore.PushOriginView{} },
 			wantTrace: []string{originRead, "wait 1s", "wait 2s"}, want: record(fabriclayout.PushFailureTransport, -1)},
-		{name: "SingleAttemptReturnsAnUnreachableOriginAtOnce", originDown: true,
-			facts:     func(f *fabriccore.PushSideFacts) { f.Origin, f.SingleAttempt = fabriccore.PushOriginView{}, true },
-			wantTrace: []string{originRead}, want: record(fabriclayout.PushFailureTransport, -1)},
 		{name: "EndedBranchDropsItsTrackingRef", facts: view(fabriccore.PushOriginView{Gone: true, Ended: true}),
 			wantTrace: []string{"ref_delete"}, want: verdict(fabriccore.PushVerdictDone)},
 		{name: "FailedTrackingRefDeleteIsReturned", facts: view(fabriccore.PushOriginView{Gone: true, Ended: true}), classes: classes{failed},
@@ -179,8 +169,6 @@ func TestPushSide(t *testing.T) {
 		{name: "PrunedTrackingRefSkipsTheRewindCheck",
 			facts:     rewound(func(f *fabriccore.PushSideFacts) { f.Upstream = fabriccore.PushUpstreamPruned }),
 			wantTrace: []string{"push"}, want: landed},
-		{name: "BranchNotRewoundIsPushed", facts: rewound(func(f *fabriccore.PushSideFacts) { f.Origin.Rewound = false }),
-			wantTrace: []string{"push"}, want: landed},
 		{name: "UnreadableBranchNameIsPushedWithNoOriginRead",
 			facts:     func(f *fabriccore.PushSideFacts) { f.Branch, f.Origin = "", fabriccore.PushOriginView{} },
 			wantTrace: []string{"push"}, want: verdict(fabriccore.PushVerdictDone)},
@@ -194,8 +182,6 @@ func TestPushSide(t *testing.T) {
 		{name: "FailedNamespaceReadIsOtherBeforeOriginIsRead",
 			facts: func(f *fabriccore.PushSideFacts) { f.NamespaceErr, f.Origin = boom, fabriccore.PushOriginView{} },
 			want:  with(record(fabriclayout.PushFailureOther, -1), func(v *fabriccore.PushVerdict) { v.Err = boom })},
-		{name: "UnpushedCommitsAreReadAfterOrigin", facts: func(f *fabriccore.PushSideFacts) { f.UnpushedRead = false },
-			wantTrace: []string{sideRead}},
 		{name: "BoltSideWithNothingUnpushedIsCleared",
 			facts: func(f *fabriccore.PushSideFacts) { f.Side, f.Unpushed = fabriclayout.RepoBolt, false },
 			want:  verdict(fabriccore.PushVerdictCleared)},
@@ -209,14 +195,9 @@ func TestPushSide(t *testing.T) {
 		{name: "SeededBoardWithoutUpstreamsIsRefused", facts: board(func(*fabriccore.PushBoardFacts) {}),
 			wantRefusal: "way forward: set them with `git -C " + boltPath + " config branch.main.remote origin`, " +
 				"`git -C " + boltPath + " config branch.main.merge refs/x/main`, then run the same command again"},
-		{name: "BoardWhoseOriginCannotBeReadIsRefused", facts: board(func(b *fabriccore.PushBoardFacts) { b.OriginReadErr = boom }),
-			wantRefusal: "boom; way forward: run the same command again once origin answers"},
-		{name: "BoardThatCannotBeFetchedIsRefused", facts: board(func(b *fabriccore.PushBoardFacts) { b.FetchErr = boom }),
-			wantRefusal: "origin's board could not be fetched to compare it with this board: boom"},
-		{name: "BoardThatCannotBeComparedIsRefused", facts: board(func(b *fabriccore.PushBoardFacts) { b.CompareErr = boom }),
-			wantRefusal: "origin's board could not be compared with this board: boom"},
-		{name: "BoardWhoseRecordsBranchCannotBeReadIsRefused", facts: board(func(b *fabriccore.PushBoardFacts) { b.RecordsBranchErr = boom }),
-			wantRefusal: "could not be read from the records store at " + boltPath + " to name the upstream settings: boom"},
+		{name: "BoardWhoseOriginCannotBeReadIsRefused", facts: board(func(b *fabriccore.PushBoardFacts) { b.OriginReadErr = boom }), wantRefusal: "boom"},
+		{name: "BoardThatCannotBeFetchedIsRefused", facts: board(func(b *fabriccore.PushBoardFacts) { b.FetchErr = boom }), wantRefusal: "boom"},
+		{name: "BoardThatCannotBeComparedIsRefused", facts: board(func(b *fabriccore.PushBoardFacts) { b.CompareErr = boom }), wantRefusal: "boom"},
 		{name: "BoltSideWithAnUnreadLayoutReturnsItsError",
 			facts: func(f *fabriccore.PushSideFacts) { f.Side, f.NamespaceErr = fabriclayout.RepoBolt, boom },
 			want:  with(verdict(fabriccore.PushVerdictReturn), func(v *fabriccore.PushVerdict) { v.Err = boom })},

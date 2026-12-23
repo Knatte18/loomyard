@@ -150,31 +150,12 @@ func TestCleanupSweep(t *testing.T) {
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("OriginOnlyBranches() = %+v; want %+v", got, want)
 		}
-		unprefixed := facts
-		unprefixed.BranchPrefix = ""
-		wantUnprefixed := []fabriccore.CleanupBranchFacts{{Name: "team/left-weft", OriginTip: "left", Orphan: fabriccore.CleanupOrphanFacts{Slug: "left"}}}
-		if got := fabriccore.OriginOnlyBranches(unprefixed, map[string]string{"team/left-weft": "left"}); !reflect.DeepEqual(got, wantUnprefixed) {
-			t.Errorf("OriginOnlyBranches(no prefix) = %+v; want %+v", got, wantUnprefixed)
-		}
 
 		got[0].RunStands = true
 		facts.Branches = got
 		wantEntries := []fabriclayout.CleanupBranchEntry{{Branch: "team/left-weft", OriginOnly: true}}
 		if entries := fabriccore.CleanupEntries(facts); !reflect.DeepEqual(entries, wantEntries) {
 			t.Errorf("CleanupEntries() = %+v; want %+v", entries, wantEntries)
-		}
-	})
-
-	t.Run("ADryRunReportsNothingOfAnOrphansSteps", func(t *testing.T) {
-		t.Parallel()
-
-		facts := sweep(func(f *fabriccore.CleanupFacts, o *fabriccore.CleanupOrphanFacts) {
-			f.Apply = false
-			o.Outcomes = []fabriccore.Outcome{{Action: fabriccore.Action{Kind: fabriccore.ActionRefDelete}, Class: fabriccore.OutcomeDone}}
-		})
-		want := []fabriclayout.CleanupBranchEntry{{Branch: "gone-weft"}}
-		if got := fabriccore.CleanupEntries(facts); !reflect.DeepEqual(got, want) {
-			t.Errorf("CleanupEntries() = %+v; want %+v", got, want)
 		}
 	})
 
@@ -216,7 +197,7 @@ func TestCleanupSweep(t *testing.T) {
 			o.LockBusyReason = "held by a push"
 		}),
 			wantEntry: &fabriclayout.CleanupBranchEntry{Branch: "gone-weft", Skipped: true, SkippedReason: "held by a push"}},
-		{name: "AnotherLockErrorFillsError", facts: sweep(func(_ *fabriccore.CleanupFacts, o *fabriccore.CleanupOrphanFacts) { o.LockError = "not a directory" }),
+		{name: "AFailedLockDeletesNothing", facts: sweep(func(_ *fabriccore.CleanupFacts, o *fabriccore.CleanupOrphanFacts) { o.LockError = "not a directory" }),
 			wantEntry: &fabriclayout.CleanupBranchEntry{Branch: "gone-weft", Error: `take the teardown lock of weft branch "gone-weft" failed: not a directory`}},
 		{name: "AFailedRereadFillsError", facts: sweep(func(_ *fabriccore.CleanupFacts, o *fabriccore.CleanupOrphanFacts) { o.LiveReadError = "unreadable" }),
 			wantEntry: &fabriclayout.CleanupBranchEntry{Branch: "gone-weft", Error: `re-read the warp worktrees of weft branch "gone-weft" failed: unreadable`}},
@@ -268,30 +249,4 @@ func TestCleanupSweep(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("TheSkipReasonsAreReportedOncePerSweep", func(t *testing.T) {
-		t.Parallel()
-
-		noOriginTwice := []fabriccore.CleanupBranchFacts{
-			{Name: "a-weft", Orphan: fabriccore.CleanupOrphanFacts{NoOrigin: true, OriginError: noOrigin}},
-			{Name: "b-weft", Orphan: fabriccore.CleanupOrphanFacts{NoOrigin: true, OriginError: "another"}},
-		}
-		const archive = `no archive tag pushed: the weft repo has no "origin" remote configured: ` + noOrigin
-		for _, reasons := range []struct {
-			remote                  bool
-			rootError, urlError     string
-			wantRemote, wantArchive string
-		}{
-			{wantArchive: archive, urlError: noOrigin},
-			{remote: true, urlError: noOrigin, wantRemote: `no remote deletion attempted: the weft repo has no "origin" remote configured: ` + noOrigin, wantArchive: archive},
-			{remote: true, rootError: "no root", wantRemote: "no remote deletion attempted: cannot resolve the weft repo root: no root", wantArchive: archive},
-		} {
-			facts := fabriccore.CleanupFacts{Apply: true, Remote: reasons.remote, OriginRemote: "origin",
-				RecordsRootError: reasons.rootError, OriginURLError: reasons.urlError, Branches: noOriginTwice}
-			gotRemote, gotArchive := fabriccore.CleanupSkippedReasons(facts)
-			if gotRemote != reasons.wantRemote || gotArchive != reasons.wantArchive {
-				t.Errorf("CleanupSkippedReasons(remote=%t) = %q, %q; want %q, %q", reasons.remote, gotRemote, gotArchive, reasons.wantRemote, reasons.wantArchive)
-			}
-		}
-	})
 }

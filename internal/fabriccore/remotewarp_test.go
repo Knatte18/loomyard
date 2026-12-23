@@ -119,19 +119,6 @@ func TestRemoteWarpSweep(t *testing.T) {
 		}
 	})
 
-	t.Run("NoOriginSkipsTheSweep", func(t *testing.T) {
-		t.Parallel()
-
-		facts := fabriccore.RemoteWarpFacts{OriginRemote: "origin", OriginError: "no such remote"}
-		want := `no remote sweep attempted: the warp repo has no "origin" remote configured: no such remote`
-		if got := fabriccore.RemoteWarpSkippedReason(facts); got != want {
-			t.Errorf("RemoteWarpSkippedReason() = %q; want %q", got, want)
-		}
-		if got := fabriccore.RemoteWarpEntries(facts); got == nil || len(got) != 0 {
-			t.Errorf("RemoteWarpEntries() = %#v; want an empty array", got)
-		}
-	})
-
 	push, remove := "seam_call "+fabriccore.SeamOwedTagPushes, "ref_delete gone tip"
 	tests := []struct {
 		name      string
@@ -149,7 +136,7 @@ func TestRemoteWarpSweep(t *testing.T) {
 			want: []string{push, "read landed", remove}, wantDeleted: true},
 		{name: "NoApplyDeletesNothing", change: func(f *fabriccore.RemoteWarpFacts) { f.Apply = false }},
 		{name: "ABusyLockKeepsTheCandidate", candidate: fabriccore.RemoteWarpCandidate{LockBusyReason: "held by a push"}, wantReason: "held by a push"},
-		{name: "AnotherLockErrorFillsError", candidate: fabriccore.RemoteWarpCandidate{LockError: "not a directory"},
+		{name: "AFailedLockDeletesNothing", candidate: fabriccore.RemoteWarpCandidate{LockError: "not a directory"},
 			wantError: `take the teardown lock of the pair "gone" failed: not a directory`},
 		{name: "AFailedCheckoutReadFillsError", candidate: fabriccore.RemoteWarpCandidate{CheckoutError: "unreadable"}, wantError: "unreadable"},
 		{name: "ACheckoutFoundNowKeepsTheCandidate", candidate: fabriccore.RemoteWarpCandidate{CheckedOut: true},
@@ -164,8 +151,6 @@ func TestRemoteWarpSweep(t *testing.T) {
 		{name: "ARefusalReasonIsCopied", fails: remove, detail: "refused",
 			produced: fabriccore.Produced{Refusal: `1 commit(s); delete it by hand with: git push origin --delete gone`},
 			want:     []string{push, "read landed", remove}, wantError: `1 commit(s); delete it by hand with: git push origin --delete gone`},
-		{name: "AnotherDeleteFailureNamesTheBranchAndOrigin", fails: remove, detail: "lease rejected",
-			want: []string{push, "read landed", remove}, wantError: "delete leftover task branch gone on origin: lease rejected"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

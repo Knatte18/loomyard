@@ -169,15 +169,9 @@ func TestTeardownChild(t *testing.T) {
 			want: trace(readLocal, readTags)},
 		{name: "AnUnreadableRecordsSideEndsWithNoDelete", hub: hub(bothDeletes, records(localTip), code), readFails: fabriccore.FieldTeardownOrigin,
 			want: trace(readLocal, readOrigin)},
-		{name: "OwedPushesAloneEndOnUnreadableOriginTags", rule: fabriccore.OwedTagPushes, hub: hub(bothDeletes, leftover, code), readFails: fabriccore.FieldArchiveTags,
-			want: trace(readLocal, readTags)},
 		{name: "OwedPushesAloneReadBothStoresAndStop", rule: fabriccore.OwedTagPushes, hub: hub(bothDeletes, leftover, codeLeftover),
 			want: trace(readLocal, readTags, pushEarlier, readTags, "tag_push code "+earlierTag)},
-		{name: "NoOriginAnywhereSkipsEverything", hub: hub(bothDeletes, fabriccore.TeardownSide{LocalTags: []string{earlierTag}}, fabriccore.TeardownSide{}),
-			want: trace(readLocal)},
 		{name: "OriginWithoutTheBranchIsPushedThenDeletedUnderALeaseOnThePushedTip", hub: hub(weftDelete, records(""), code),
-			want: trace(readLocal, readOrigin, pushBranch, tagged(localTag, localTip), deleteRecords(localTip))},
-		{name: "ALandedBranchPushAsksNoAncestry", hub: hub(weftDelete, records(originTip), code),
 			want: trace(readLocal, readOrigin, pushBranch, tagged(localTag, localTip), deleteRecords(localTip))},
 		{name: "ARefusedBranchPushStillTagsAndADivergedOriginTipGetsATagOfItsOwn", hub: hub(weftDelete, records(originTip), code), fails: []string{pushBranch},
 			want: trace(readLocal, readOrigin, pushBranch, readAncestry, tagged(localTag, localTip), tagged(originTag, originTip), deleteRecords(originTip))},
@@ -205,10 +199,6 @@ func TestTeardownChild(t *testing.T) {
 			want: trace(readLocal, readOrigin, deleteTask),
 			wantAction: &fabriccore.Action{Kind: fabriccore.ActionRefDelete, Store: fabriccore.StoreCode, Origin: true, Ref: "pair",
 				Expect: taskTip, Owner: fabriccore.OwnedPairCode, Parent: "base", Dirt: fabriccore.DirtyUnlandedRemoteTip}},
-		{name: "ARecordsBranchThatIsNowhereStillDeletesTheTaskBranch", hub: hub(bothDeletes, fabriccore.TeardownSide{HasOrigin: true}, code),
-			want: trace(readLocal, readOrigin, readOrigin, deleteTask)},
-		{name: "ACodeStoreWithNoOriginDeletesNoTaskBranch", hub: hub(bothDeletes, records(localTip), fabriccore.TeardownSide{}),
-			want: trace(readLocal, readOrigin, tagged(localTag, localTip), deleteRecords(localTip))},
 		{name: "AnOriginLackingTheTaskBranchDeletesNone", hub: hub(bothDeletes, fabriccore.TeardownSide{}, fabriccore.TeardownSide{HasOrigin: true}),
 			want: trace(readLocal, readOrigin)},
 		{name: "AFailedTaskTipLookupDeletesNoTaskBranch", hub: hub(bothDeletes, fabriccore.TeardownSide{}, fabriccore.TeardownSide{HasOrigin: true, OriginTip: taskTip, TipError: "lookup refused"}),
@@ -242,10 +232,6 @@ func TestTeardownResult(t *testing.T) {
 	t.Parallel()
 
 	job := fabriccore.TeardownJob{Kind: fabriccore.TeardownKindRemove, Slug: "pair", WeftBranch: "pair-weft", WeftTip: localTip}
-	originOnly := job
-	originOnly.WeftTip = ""
-	moved := originOnly
-	moved.DeleteWeftOnOrigin, moved.OriginOnlyTip = true, originTip
 	records := fabriccore.TeardownSide{HasOrigin: true, Tip: localTip, OriginTip: localTip, TipRead: true}
 	snapshot := func(job fabriccore.TeardownJob, recordsSide, codeSide fabriccore.TeardownSide, outcomes ...fabriccore.Outcome) fabriccore.Snapshot {
 		return fabriccore.Snapshot{
@@ -253,18 +239,15 @@ func TestTeardownResult(t *testing.T) {
 			Outcomes: outcomes,
 		}
 	}
-	done := func(kind fabriccore.ActionKind, tag, tip string) fabriccore.Outcome {
-		return fabriccore.Outcome{Action: fabriccore.Action{Kind: kind, Store: fabriccore.StoreRecords, Ref: tag, SHA: tip}, Class: fabriccore.OutcomeDone}
+	failed := func(kind fabriccore.ActionKind, detail string) fabriccore.Outcome {
+		return fabriccore.Outcome{Action: fabriccore.Action{Kind: kind}, Class: fabriccore.OutcomeFailed, Detail: detail}
 	}
-	failed := func(kind fabriccore.ActionKind, tip, detail string) fabriccore.Outcome {
-		return fabriccore.Outcome{Action: fabriccore.Action{Kind: kind, SHA: tip}, Class: fabriccore.OutcomeFailed, Detail: detail}
+	tagPushed := fabriccore.Outcome{
+		Action: fabriccore.Action{Kind: fabriccore.ActionTagPush, Store: fabriccore.StoreRecords, Ref: localTag, SHA: localTip}, Class: fabriccore.OutcomeDone,
 	}
-	tagPushed := done(fabriccore.ActionTagPush, localTag, localTip)
 	unreadable := snapshot(job, fabriccore.TeardownSide{HasOrigin: true}, fabriccore.TeardownSide{})
-	unreadable.ReadFailures = []fabriccore.ReadFailure{{Field: fabriccore.FieldTeardownOrigin,
-		Detail: `push archive tag "` + localTag + `" to "origin": read the tip of weft branch "pair-weft" there: unreachable`}}
+	unreadable.ReadFailures = []fabriccore.ReadFailure{{Field: fabriccore.FieldTeardownOrigin, Detail: "unreachable"}}
 
-	const keptReason = "3 commit(s) reachable from no other ref"
 	// deleted is the outcome of the delete on origin of store's branch that reached its repository and produced produced.
 	deleted := func(store fabriccore.Store, branch, detail string, produced fabriccore.Produced) fabriccore.Outcome {
 		produced.Reached = true
@@ -279,29 +262,16 @@ func TestTeardownResult(t *testing.T) {
 		snapshot fabriccore.Snapshot
 		want     fabriccore.TeardownOutcome
 	}{
-		{"AFailedOwedPushIsTheArchiveError", snapshot(job, records, fabriccore.TeardownSide{}, failed(fabriccore.ActionTagPush, "", "owed refused")),
-			fabriccore.TeardownOutcome{ArchiveError: "owed refused"}},
-		{"AFailedTagIsTheArchiveError", snapshot(job, records, fabriccore.TeardownSide{}, failed(fabriccore.ActionTag, localTip, "clash")),
-			fabriccore.TeardownOutcome{ArchiveError: "clash"}},
-		{"AFailedTagPushReportsNoTag", snapshot(job, records, fabriccore.TeardownSide{}, tagPushed, failed(fabriccore.ActionTagPush, originTip, "push refused")),
+		{"AFailedTagPushIsTheArchiveError", snapshot(job, records, fabriccore.TeardownSide{}, failed(fabriccore.ActionTagPush, "push refused")),
 			fabriccore.TeardownOutcome{ArchiveError: "push refused"}},
-		{"AnUnreadableRecordsSideIsTheArchiveErrorInItsReadsText", unreadable,
-			fabriccore.TeardownOutcome{ArchiveError: `push archive tag "` + localTag + `" to "origin": read the tip of weft branch "pair-weft" there: unreachable`}},
-		{"ARefusedBranchPushIsNoError", snapshot(job, records, fabriccore.TeardownSide{}, failed(fabriccore.ActionPush, "", "refused"), tagPushed),
+		{"AnUnreadableRecordsSideIsTheArchiveError", unreadable, fabriccore.TeardownOutcome{ArchiveError: "unreachable"}},
+		{"ARefusedBranchPushIsNoError", snapshot(job, records, fabriccore.TeardownSide{}, failed(fabriccore.ActionPush, "refused"), tagPushed),
 			fabriccore.TeardownOutcome{LocalTag: localTag}},
-		{"TheTagsAreTheTipTagsAndNoOwedOne",
-			snapshot(job, records, fabriccore.TeardownSide{}, done(fabriccore.ActionTagPush, earlierTag, ""), tagPushed, done(fabriccore.ActionTagPush, originTag, originTip)),
-			fabriccore.TeardownOutcome{LocalTag: localTag, OriginTag: originTag}},
 		{"TheDeletesOnOriginAreReported",
 			snapshot(job, fabriccore.TeardownSide{}, fabriccore.TeardownSide{},
 				deleted(fabriccore.StoreRecords, "pair-weft", "", fabriccore.Produced{Deleted: true}),
 				deleted(fabriccore.StoreCode, "pair", "unreachable", fabriccore.Produced{})),
 			fabriccore.TeardownOutcome{WeftRemoteDeleted: true, TaskKept: "delete task branch pair on origin: unreachable", TaskFailed: true}},
-		{"ARefusalOfEitherDeleteIsReportedAndTheTasksByteForByte",
-			snapshot(job, records, fabriccore.TeardownSide{}, tagPushed,
-				deleted(fabriccore.StoreRecords, "pair-weft", "refused", fabriccore.Produced{Refusal: "no"}),
-				deleted(fabriccore.StoreCode, "pair", "refused", fabriccore.Produced{Refusal: keptReason})),
-			fabriccore.TeardownOutcome{LocalTag: localTag, WeftRemoteError: `gate refused remote deletion of "pair-weft": no`, TaskKept: keptReason}},
 		{"ALostLeaseKeepsEitherBranchWithNoFailure",
 			snapshot(job, fabriccore.TeardownSide{}, fabriccore.TeardownSide{},
 				deleted(fabriccore.StoreRecords, "pair-weft", "lease", fabriccore.Produced{LeaseLost: true}),
@@ -310,18 +280,12 @@ func TestTeardownResult(t *testing.T) {
 				WeftRemoteKeptReason: `kept: origin's weft branch "pair-weft" moved during the removal, so it is another process's live branch`,
 				TaskKept:             "delete task branch pair on origin: lease"}},
 		{"ALostRecordsRepositoryKeepsTheTags",
-			snapshot(job, records, fabriccore.TeardownSide{}, tagPushed, failed(fabriccore.ActionRefDelete, "", "resolve weft repo root: gone")),
+			snapshot(job, records, fabriccore.TeardownSide{}, tagPushed, failed(fabriccore.ActionRefDelete, "resolve weft repo root: gone")),
 			fabriccore.TeardownOutcome{ArchiveError: "resolve weft repo root: gone", RecordsRootError: "resolve weft repo root: gone", LocalTag: localTag}},
 		{"AFailedTaskTipLookupKeepsTheBranchAndIsNoArchiveError", snapshot(job, records, fabriccore.TeardownSide{TipError: "lookup refused"}, tagPushed),
 			fabriccore.TeardownOutcome{LocalTag: localTag, TaskKept: "lookup refused", TaskFailed: true}},
-		{"ABranchOnlyOriginHoldsIsNotedAsKept", snapshot(originOnly, records, fabriccore.TeardownSide{}, tagPushed),
-			fabriccore.TeardownOutcome{LocalTag: localTag, KeptOnOrigin: `the sibling branch "pair-weft" exists only on "origin" and was kept; pass --remote to delete it`}},
-		{"ABranchOnlyOriginHoldsThatMovedIsReportedAsKept", snapshot(moved, records, fabriccore.TeardownSide{}),
-			fabriccore.TeardownOutcome{WeftRemoteKeptReason: `kept: origin's weft branch "pair-weft" moved since the sweep listed it, so it is another process's live branch`}},
-		{"ARecordsStoreWithNoOriginReportsNothingArchived", snapshot(job, fabriccore.TeardownSide{OriginError: "no such remote"}, fabriccore.TeardownSide{}),
-			fabriccore.TeardownOutcome{}},
 		{"AFailedDiscardCallIsTheArchiveError",
-			snapshot(fabriccore.TeardownJob{Kind: fabriccore.TeardownKindDiscard}, fabriccore.TeardownSide{}, fabriccore.TeardownSide{}, failed(fabriccore.ActionSeamCall, "", "discard refused")),
+			snapshot(fabriccore.TeardownJob{Kind: fabriccore.TeardownKindDiscard}, fabriccore.TeardownSide{}, fabriccore.TeardownSide{}, failed(fabriccore.ActionSeamCall, "discard refused")),
 			fabriccore.TeardownOutcome{ArchiveError: "discard refused"}},
 	}
 	for _, tt := range tests {

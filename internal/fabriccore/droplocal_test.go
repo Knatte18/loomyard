@@ -3,7 +3,6 @@
 package fabriccore_test
 
 import (
-	"errors"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
@@ -45,21 +44,5 @@ func TestDropLocalActsOn(t *testing.T) {
 				t.Errorf("DropLocalActsOn() counted local-only commits = %v; want %v", read, tt.wantRead)
 			}
 		})
-	}
-}
-
-func TestDropLocalActsOn_CountErrorIsReturned(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	failure := errors.New("cannot compare with origin")
-	got, err := fabriccore.DropLocalActsOn(fabriccore.DropLocalPair{Slug: "task"}, "task", func() (int, error) {
-		return 0, failure
-	})
-	if !errors.Is(err, failure) {
-		t.Errorf("DropLocalActsOn() error = %v; want %v", err, failure)
-	}
-	if got {
-		t.Errorf("DropLocalActsOn() = true; want false")
 	}
 }

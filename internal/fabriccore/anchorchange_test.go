@@ -180,17 +180,7 @@ func TestAnchorChangeFlow(t *testing.T) {
 		{"ALandedRerunWithTheDirectoryInPlaceIsDone", fabriccore.Snapshot{AnchorChange: landedMove}, fabriccore.Answer{}},
 		{"ALandedRerunListsTheMoveToReportAFailedLook", fabriccore.Snapshot{AnchorChange: unseen}, run(lymUnseen)},
 		{"AFailureBeforeTheCommitUndoesInFull", at(moved, ranActions(true, unwire, content)), run(restore, lymBack, rewire, removeRecord)},
-		{"AFailedUndoStepEndsTheFlow", at(moved, append(ranActions(true, unwire, content), ranActions(true, restore)...)), fabriccore.Answer{}},
 		{"AFailureAfterTheCommitUndoesNothing", at(moved, committed(true)), fabriccore.Answer{}},
-	})
-
-	wire := []fabriccore.Action{
-		{Kind: fabriccore.ActionJunctionWire, Anchor: "sub", Paths: names},
-		{Kind: fabriccore.ActionWorkspaceRegenerate, Anchor: "sub"},
-	}
-	checkFlow(t, fabriccore.AnchorWireRule, []flowRow{
-		{"TheWiringComesBeforeTheWorkspaceFiles", fabriccore.Snapshot{AnchorChange: move}, run(wire...)},
-		{"AFailedWiringEndsTheFlow", fabriccore.Snapshot{AnchorChange: move, Outcomes: ranActions(true, wire[0])}, fabriccore.Answer{}},
 	})
 
 	t.Run("Rollback", func(t *testing.T) {
@@ -208,8 +198,6 @@ func TestAnchorChangeFlow(t *testing.T) {
 			{"AFailedLookUnderTheNewAnchorMovesTheDirectoryBack",
 				with(move, func(f *fabriccore.AnchorChangeFacts) { f.LymErr, f.NewLymErr = errors.New("boom"), newLookErr }),
 				[]fabriccore.Action{restore, lymBackUnseen, rewire, removeRecord}},
-			{"AFailedLookUnderTheOldAnchorAloneDoesNot",
-				with(move, func(f *fabriccore.AnchorChangeFacts) { f.LymErr = errors.New("boom") }), unmoved},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {

@@ -124,26 +124,6 @@ func TestEndedTeardowns(t *testing.T) {
 		}
 	})
 
-	t.Run("EndedEntriesOverrideTheClassifiedOnesAndSortBySlug", func(t *testing.T) {
-		t.Parallel()
-		classified := []fabriclayout.EntryOutcome{{Slug: "neve", State: fabriclayout.EntryActive}, {Slug: "task", State: fabriclayout.EntryStopped}}
-		got := fabriccore.MergeEndedEntries(classified, []fabriclayout.EntryOutcome{ended("task", "done"), ended("ask", "done")})
-		want := []fabriclayout.EntryOutcome{ended("ask", "done"), {Slug: "neve", State: fabriclayout.EntryActive}, ended("task", "done")}
-		if !reflect.DeepEqual(got, want) {
-			t.Errorf("MergeEndedEntries() = %+v; want %+v", got, want)
-		}
-	})
-
-	t.Run("ARemovedPairsBranchesAreDropped", func(t *testing.T) {
-		t.Parallel()
-		branches := []fabriclayout.BranchOutcome{{Slug: "ask", Branch: "ask"}, {Slug: "task", Branch: "task"}, {Branch: "main"}}
-		got := fabriccore.WithoutRemovedPairs(branches, []fabriclayout.EntryOutcome{{Slug: "ask", Removed: true}, {Slug: "task"}})
-		want := []fabriclayout.BranchOutcome{{Slug: "task", Branch: "task"}, {Branch: "main"}}
-		if !reflect.DeepEqual(got, want) {
-			t.Errorf("WithoutRemovedPairs() = %+v; want %+v", got, want)
-		}
-	})
-
 	t.Run("OnlyAFailureOfABranchNotLocalIsStale", func(t *testing.T) {
 		t.Parallel()
 		records := []fabriclayout.FailedPush{

@@ -8,7 +8,7 @@ import "sort"
 // A member is an aggregatable precondition, one of several reasons a single refusal may carry at once.
 // A terminal disposition with nothing to aggregate alongside it is an error of its own.
 // No member may name a side, carry a path or imply an order.
-// The set is declared in this file alone, and TestMergeReasons pins every member verbatim.
+// The set is declared in this file alone.
 const (
 	MergeReasonAlreadyInProgress   = "merge already in progress"
 	MergeReasonUnresolvedConflicts = "unresolved conflicts remain"

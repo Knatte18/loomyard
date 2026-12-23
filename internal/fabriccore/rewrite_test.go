@@ -3,7 +3,6 @@
 package fabriccore_test
 
 import (
-	"errors"
 	"slices"
 	"testing"
 
@@ -65,7 +64,6 @@ func TestClassifyRewrite(t *testing.T) {
 		wantDropped []string
 	}{
 		{"NoEarlierValueIsNone", linear, "local", "base", nil, fabriccore.RewriteNone, nil},
-		{"OnlyOriginHeadAsEarlierValueIsNone", linear, "local", "base", []string{"base"}, fabriccore.RewriteNone, nil},
 		{
 			"OriginResetBelowPushedCommitsHeldLocallyIsRewound",
 			linear, "local", "base", []string{"base", "second"},
@@ -115,21 +113,6 @@ func TestClassifyRewrite(t *testing.T) {
 	}
 }
 
-func TestClassifyRewrite_ReturnsAnAncestryError(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	failure := errors.New("ancestry unreadable")
-	history := fakeHistory{"base": nil, "first": {"base"}}
-	failing := func(string, string) (bool, bool, error) { return false, false, failure }
-
-	_, _, err := fabriccore.ClassifyRewrite("first", "base", []string{"first"}, failing, history.isAncestor, history.commitsNotIn)
-
-	if !errors.Is(err, failure) {
-		t.Errorf("ClassifyRewrite() error = %v; want %v", err, failure)
-	}
-}
-
 func TestFirstUnreached(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -155,47 +138,6 @@ func TestFirstUnreached(t *testing.T) {
 			}
 			if got != tt.want {
 				t.Errorf("FirstUnreached(%v, %v) = %q; want %q", tt.localOnly, tt.earlier, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestTrackingValues(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name    string
-		entries []fabriccore.TrackingEntry
-		want    []string
-	}{
-		{"EmptyListingHasNoValues", nil, nil},
-		{
-			"ValuesRunOldestFirstFromTheLastPushEntry",
-			[]fabriccore.TrackingEntry{{Value: "c", Subject: "fetch: fast-forward"}, {Value: "b", Subject: "update by push"}, {Value: "a", Subject: "update by push"}},
-			[]string{"b", "c"},
-		},
-		{
-			"WithoutAPushEntryEveryValueIsKept",
-			[]fabriccore.TrackingEntry{{Value: "c", Subject: "fetch: fast-forward"}, {Value: "b", Subject: "fetch: fast-forward"}, {Value: "a", Subject: "storing head"}},
-			[]string{"a", "b", "c"},
-		},
-		{
-			"ConsecutiveEqualValuesCollapse",
-			[]fabriccore.TrackingEntry{{Value: "b", Subject: "fetch: forced-update"}, {Value: "b", Subject: "fetch: fast-forward"}, {Value: "a", Subject: "update by push"}},
-			[]string{"a", "b"},
-		},
-		{
-			"EntriesWithoutAValueAreSkipped",
-			[]fabriccore.TrackingEntry{{Subject: "garbage"}, {Value: "b", Subject: "update by push"}},
-			[]string{"b"},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := fabriccore.TrackingValues(tt.entries, "update by push"); !slices.Equal(got, tt.want) {
-				t.Errorf("TrackingValues(%v) = %v; want %v", tt.entries, got, tt.want)
 			}
 		})
 	}

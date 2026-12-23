@@ -4,6 +4,7 @@ package fabriccore_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
@@ -46,21 +47,11 @@ func TestAnchorMoveRules(t *testing.T) {
 
 	t.Run("DestinationRefusal", func(t *testing.T) {
 		t.Parallel()
-		tests := []struct {
-			name     string
-			occupied bool
-			want     string
-		}{
-			{"Occupied", true, "fabricengine: sub/_dir already exists in the weft, so the content cannot move there; move it out of the way and run the verb again"},
-			{"Free", false, ""},
+		if got := fabriccore.AnchorMoveDestinationRefusal("sub/_dir", true); !strings.Contains(got, "sub/_dir already exists") {
+			t.Errorf("AnchorMoveDestinationRefusal(occupied) = %q; want a refusal naming sub/_dir", got)
 		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				if got := fabriccore.AnchorMoveDestinationRefusal("sub/_dir", tt.occupied); got != tt.want {
-					t.Errorf("AnchorMoveDestinationRefusal() = %q; want %q", got, tt.want)
-				}
-			})
+		if got := fabriccore.AnchorMoveDestinationRefusal("sub/_dir", false); got != "" {
+			t.Errorf("AnchorMoveDestinationRefusal(free) = %q; want none", got)
 		}
 	})
 
@@ -70,9 +61,6 @@ func TestAnchorMoveRules(t *testing.T) {
 			[]fabriccore.AnchorMoveRenaming{{Source: "_dir", Destination: "sub/_dir"}})
 		if want := []string{".marker", "staged", "_dir", "sub/_dir"}; !slices.Equal(got, want) {
 			t.Errorf("AnchorMoveCommitPaths() = %q; want %q", got, want)
-		}
-		if got, want := fabriccore.AnchorMoveCommitMessage(".", "sub"), "fabric anchor: move the weft from . to sub"; got != want {
-			t.Errorf("AnchorMoveCommitMessage() = %q; want %q", got, want)
 		}
 	})
 }

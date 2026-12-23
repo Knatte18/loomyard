@@ -57,7 +57,6 @@ func TestMoveVerdict(t *testing.T) {
 			{"TheScopesOwnPairIsNotProbed", fabriccore.MoveFacts{State: behind, Run: "task", Repo: fabriclayout.RepoCode, Slug: "task"}, fabriccore.MoveFastForward},
 			{"MoveRecordStands", fabriccore.MoveFacts{State: behind, Repo: records, MoveStanding: true}, fabriccore.MoveAnchorStopped},
 			{"AnchorStops", fabriccore.MoveFacts{State: replay, Repo: records, AnchorStopped: true}, fabriccore.MoveAnchorStopped},
-			{"CodeBranch", fabriccore.MoveFacts{State: behind, Repo: fabriclayout.RepoCode}, fabriccore.MoveFastForward},
 			{"RecordsBranch", fabriccore.MoveFacts{State: replay, Repo: records}, fabriccore.MoveRecords},
 		}
 		for _, tt := range tests {

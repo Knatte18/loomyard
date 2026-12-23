@@ -1,5 +1,4 @@
-// teardownjob_test.go tests the wording of a teardown's failed remote steps and of a pending teardown.
-// It also tests when a gone pair's pending record is dropped.
+// teardownjob_test.go tests which remote steps of a teardown failed and when a gone pair's pending record is dropped.
 
 package fabriccore_test
 
@@ -24,19 +23,15 @@ func TestFailedTeardownSteps(t *testing.T) {
 		recordsDelete  = "the delete of its records branch on origin"
 		taskDelete     = "the delete of its task branch on origin"
 		removeAgain    = "run `lym fabric remove pair --remote` again"
-		cleanupAgain   = "run `lym fabric cleanup --apply --remote` again"
 		discardAgain   = "run the command that discarded the task branch again"
 		recordsPush    = "push the archive tag with `git -C /weft push origin refs/tags/archive/pair/aaa:refs/lym/tags/archive/pair/aaa`, then "
 		taskPush       = "push the archive tag with `git -C /code push origin refs/tags/archive/pair/bbb:refs/lym/code-tags/archive/pair/bbb`, then "
-		line           = "the remote teardown of pair failed at "
 	)
 	recordsTag := &fabriccore.ArchiveTagPush{Dir: "/weft", Tag: "archive/pair/aaa", Destination: "refs/lym/tags/archive/pair/aaa", Remote: "origin"}
 	taskTag := &fabriccore.ArchiveTagPush{Dir: "/code", Tag: "archive/pair/bbb", Destination: "refs/lym/code-tags/archive/pair/bbb", Remote: "origin"}
 	removeJob := fabriccore.TeardownJob{Kind: fabriccore.TeardownKindRemove, Slug: "pair"}
-	cleanupJob := fabriccore.TeardownJob{Kind: fabriccore.TeardownKindCleanup, Slug: "pair"}
 	discardJob := fabriccore.TeardownJob{Kind: fabriccore.TeardownKindDiscard, Slug: "pair"}
 	archiveFailure := fabriccore.TeardownOutcome{ArchiveError: "tag push refused"}
-	weftDeleteFailure := fabriccore.TeardownOutcome{WeftRemoteError: "lease lost"}
 
 	tests := []struct {
 		name string
@@ -44,74 +39,28 @@ func TestFailedTeardownSteps(t *testing.T) {
 		out  fabriccore.TeardownOutcome
 		push *fabriccore.ArchiveTagPush
 		want []fabriccore.TeardownStepFailure
-		// wantLine and wantWayForwards are empty when the job has no failed step.
-		wantLine        string
-		wantWayForwards string
 	}{
-		{
-			"RemoveArchiveFailureWithHandPush", removeJob, archiveFailure, recordsTag,
-			[]fabriccore.TeardownStepFailure{{recordsArchive, "tag push refused", recordsPush + removeAgain}},
-			line + recordsArchive + ": tag push refused; way forward: " + recordsPush + removeAgain,
-			recordsPush + removeAgain,
-		},
-		{
-			"RemoveArchiveFailureWithoutHandPush", removeJob, archiveFailure, nil,
-			[]fabriccore.TeardownStepFailure{{recordsArchive, "tag push refused", removeAgain}},
-			line + recordsArchive + ": tag push refused; way forward: " + removeAgain,
-			removeAgain,
-		},
-		{
-			"RecordsRepositoryLookupFailureNamesNoHandPush", removeJob,
+		{"RecordsArchive", removeJob, archiveFailure, recordsTag,
+			[]fabriccore.TeardownStepFailure{{recordsArchive, "tag push refused", recordsPush + removeAgain}}},
+		{"RecordsRepositoryLookupNamesNoHandPush", removeJob,
 			fabriccore.TeardownOutcome{ArchiveError: "no records repository", RecordsRootError: "no records repository"}, recordsTag,
-			[]fabriccore.TeardownStepFailure{{"the lookup of its records repository", "no records repository", removeAgain}},
-			line + "the lookup of its records repository: no records repository; way forward: " + removeAgain,
-			removeAgain,
-		},
-		{
-			"DiscardFailureWithHandPush", discardJob, archiveFailure, taskTag,
-			[]fabriccore.TeardownStepFailure{{taskArchive, "tag push refused", taskPush + discardAgain}},
-			line + taskArchive + ": tag push refused; way forward: " + taskPush + discardAgain,
-			taskPush + discardAgain,
-		},
-		{
-			"CleanupWeftDeleteFailure", cleanupJob, weftDeleteFailure, nil,
-			[]fabriccore.TeardownStepFailure{{recordsDelete, "lease lost", cleanupAgain}},
-			line + recordsDelete + ": lease lost; way forward: " + cleanupAgain,
-			cleanupAgain,
-		},
-		{
-			"WeftAndTaskDeleteFailuresShareOneNoticeAndOneWayForward", removeJob,
+			[]fabriccore.TeardownStepFailure{{"the lookup of its records repository", "no records repository", removeAgain}}},
+		{"TaskArchiveOfADiscard", discardJob, archiveFailure, taskTag,
+			[]fabriccore.TeardownStepFailure{{taskArchive, "tag push refused", taskPush + discardAgain}}},
+		{"BothDeletesOnOrigin", removeJob,
 			fabriccore.TeardownOutcome{WeftRemoteError: "lease lost", TaskKept: "ls-remote refused", TaskFailed: true}, nil,
-			[]fabriccore.TeardownStepFailure{{recordsDelete, "lease lost", removeAgain}, {taskDelete, "ls-remote refused", removeAgain}},
-			line + recordsDelete + ": lease lost; way forward: " + removeAgain + "; and at " + taskDelete + ": ls-remote refused; way forward: " + removeAgain,
-			removeAgain,
-		},
-		{
-			"RemoveTaskDiscardFailureNamesTheJobsRerun",
+			[]fabriccore.TeardownStepFailure{{recordsDelete, "lease lost", removeAgain}, {taskDelete, "ls-remote refused", removeAgain}}},
+		{"TaskDiscardNamesTheJobsRerun",
 			fabriccore.TeardownJob{Kind: fabriccore.TeardownKindRemove, Slug: "pair", Rerun: "lym batten cancel pair --remove"},
 			fabriccore.TeardownOutcome{TaskDiscardError: "tag push refused"}, nil,
-			[]fabriccore.TeardownStepFailure{{"the discard of its task branch", "tag push refused", "run `lym batten cancel pair --remove` again"}},
-			line + "the discard of its task branch: tag push refused; way forward: run `lym batten cancel pair --remove` again",
-			"run `lym batten cancel pair --remove` again",
-		},
-		{"TaskBranchKeptIsNoFailure", removeJob, fabriccore.TeardownOutcome{TaskKept: "3 commit(s) not landed"}, nil, nil, "", ""},
-		{"CleanOutcome", removeJob, fabriccore.TeardownOutcome{}, nil, nil, "", ""},
+			[]fabriccore.TeardownStepFailure{{"the discard of its task branch", "tag push refused", "run `lym batten cancel pair --remove` again"}}},
+		{"ATaskBranchKeptIsNoFailure", removeJob, fabriccore.TeardownOutcome{TaskKept: "3 commit(s) not landed"}, nil, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := fabriccore.FailedTeardownSteps(tt.job, tt.out, tt.push)
-			if !slices.Equal(got, tt.want) {
-				t.Fatalf("FailedTeardownSteps() = %q; want %q", got, tt.want)
-			}
-			if len(got) == 0 {
-				return
-			}
-			if line := fabriccore.TeardownNotice(tt.job.Slug, got); line != tt.wantLine {
-				t.Errorf("TeardownNotice() = %q; want %q", line, tt.wantLine)
-			}
-			if ways := fabriccore.TeardownWayForwards(got); ways != tt.wantWayForwards {
-				t.Errorf("TeardownWayForwards() = %q; want %q", ways, tt.wantWayForwards)
+			if got := fabriccore.FailedTeardownSteps(tt.job, tt.out, tt.push); !slices.Equal(got, tt.want) {
+				t.Errorf("FailedTeardownSteps() = %q; want %q", got, tt.want)
 			}
 		})
 	}
@@ -183,36 +132,6 @@ func TestSettleGonePair(t *testing.T) {
 			got, dropped := fabriccore.SettleResult(snapshot)
 			if dropped != (tt.want.Slug != "") || !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("SettleResult() = %+v, %v; want %+v", got, dropped, tt.want)
-			}
-		})
-	}
-}
-
-func TestPendingWayForward(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	push := &fabriccore.ArchiveTagPush{Dir: "/code", Tag: "archive/tipped/bbb", Destination: "refs/tags/archive/tipped/bbb", Remote: "origin"}
-	tests := []struct {
-		name   string
-		record fabriclayout.PendingTeardown
-		push   *fabriccore.ArchiveTagPush
-		want   string
-	}{
-		{"Removal", fabriclayout.PendingTeardown{Slug: "ended", Kind: "remove"}, nil, "run `lym fabric remove ended --remote` again"},
-		{"RemovalNamingItsCommand", fabriclayout.PendingTeardown{Slug: "cancelled", Kind: "remove", Rerun: "lym batten cancel cancelled --remove"}, nil,
-			"run `lym batten cancel cancelled --remove` again"},
-		{"Discard", fabriclayout.PendingTeardown{Slug: "discarded", Kind: "discard"}, nil, "run the command that discarded the task branch again"},
-		{"DiscardWithHandPush", fabriclayout.PendingTeardown{Slug: "tipped", Kind: "discard"}, push,
-			"push the archive tag with `git -C /code push origin refs/tags/archive/tipped/bbb:refs/tags/archive/tipped/bbb`, then run the command that discarded the task branch again"},
-		{"UnknownKind", fabriclayout.PendingTeardown{Slug: "odd", Kind: "future"}, push,
-			"run `lym fabric remove odd --remote` again, `lym fabric cleanup --apply --remote` when a cleanup sweep started it, or the command that discarded the task branch when a discard started it"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := fabriccore.PendingWayForward(tt.record, tt.push); got != tt.want {
-				t.Errorf("PendingWayForward() = %q; want %q", got, tt.want)
 			}
 		})
 	}

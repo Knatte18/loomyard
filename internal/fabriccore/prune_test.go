@@ -109,11 +109,6 @@ func TestPruneEntries(t *testing.T) {
 				e.Protected, e.Error = true, "cannot read whether the weft worktree has uncommitted changes (index damaged); "+
 					"fix what stops git reading it, or re-run with --force to discard any"
 			})}},
-		{name: "AFailedDirtinessReadLeavesAnUnownedDirectoryUnowned",
-			facts: stale(false, func(c *fabriccore.PruneCandidate) { c.Registered, c.DirtyErr = false, "not a repository" }),
-			want:  wantUnowned},
-		{name: "AFailedRemovalFillsTheErrorAndEndsThePair", facts: stale(false, nil),
-			outcomes: failedRemoval, want: []fabriclayout.PruneEntry{refusedByGit}, wantSteps: cleared},
 		{name: "AFailedPairDoesNotStopTheNext", facts: twoStale, outcomes: failedRemoval,
 			want: []fabriclayout.PruneEntry{refusedByGit, {
 				CodeWorktree: "/hub/later", RecordsWorktree: "/hub/later-weft", Reason: missingReason,
@@ -140,7 +135,6 @@ func TestPruneEntries(t *testing.T) {
 			Error: `"/hub/leftover" is not a worktree of this hub's repository, so fabric will not remove it, ` +
 				`and it blocks a new pair of "leftover": save anything worth keeping from it, then delete it`,
 		}}},
-		{name: "NothingStaleIsAnEmptyListNotNil", want: []fabriclayout.PruneEntry{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

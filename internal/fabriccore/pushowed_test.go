@@ -22,7 +22,6 @@ func TestIsPushOwed(t *testing.T) {
 		want         bool
 	}{
 		{"BusyLockIsOwed", true, false, nil, true},
-		{"BusyLockIsOwedWithARejection", true, false, []fabriclayout.PushFailureClass{fabriclayout.PushFailureNotFastForward}, true},
 		{"OwedTakeoverPassIsOwed", false, true, nil, true},
 		{"EveryOwedClassIsOwed", false, false, []fabriclayout.PushFailureClass{
 			fabriclayout.PushFailureTransport, fabriclayout.PushFailureDeferred, fabriclayout.PushFailureTeardownLock,

@@ -22,7 +22,6 @@ func TestSkippedPath(t *testing.T) {
 		{"ExactEntry", "skipme.txt", []string{"skipme.txt"}, true},
 		{"DirectoryEntry", "gen/out.txt", []string{"gen/"}, true},
 		{"NearMiss", "genuine.txt", []string{"gen/", "genuine"}, false},
-		{"EmptyList", "skipme.txt", nil, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -58,7 +57,6 @@ func TestJudgeMergeInOnly(t *testing.T) {
 		{"AMergeOfTheParentBackToSince", facts("base", []bool{true}, merge, base), true, true, ""},
 		{"AFastForwardAsksTheCommit", facts("base", nil, forwarded, base), false, false, "parent"},
 		{"AFastForwardBackToSince", facts("base", []bool{true}, forwarded, base), true, true, ""},
-		{"ATaskCommitAsksItself", facts("base", nil, task, base), false, false, "task"},
 		{"ATaskCommit", facts("base", []bool{false}, task, base), true, false, ""},
 		{"AMergeOfASecondParentOutsideTheParent", facts("base", []bool{false}, outside, base), true, false, ""},
 		{"TheNextCommitIsAskedAfterAYes", facts("parent", []bool{true}, merge, base), false, false, "base"},

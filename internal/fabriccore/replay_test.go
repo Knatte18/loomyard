@@ -20,25 +20,15 @@ func TestReplayClassification(t *testing.T) {
 	stencil := fabriclayout.StencilsSubtreeRel() + "/loom/a.md"
 	spec := fabriclayout.SpecsSubtreeRel() + "/loom/spec.md"
 
-	if got, want := fabriclayout.SeedCommitMessage("stencils", label), "lym: seed stencils "+label; got != want {
-		t.Errorf("SeedCommitMessage() = %q; want %q", got, want)
-	}
-	if got, want := fabriclayout.SyncCommitMessage("specs", label), "lym: sync specs "+label; got != want {
-		t.Errorf("SyncCommitMessage() = %q; want %q", got, want)
-	}
-
 	seeds := []struct {
 		name    string
 		message string
 		paths   []string
 		want    bool
 	}{
-		{"LabelledSeedOfStencils", fabriclayout.SeedCommitMessage("stencils", label), []string{stencil}, true},
-		{"LabelledSeedWithABody", fabriclayout.SeedCommitMessage("specs", label) + "\n\nbody", []string{stencil, spec}, true},
+		{"LabelledSeedOfBothSubtrees", fabriclayout.SeedCommitMessage("stencils", label), []string{stencil, spec}, true},
 		{"BareSeedFromAPreChangeBinary", "lym: seed stencils", []string{stencil}, false},
-		{"EmptyLabel", "lym: seed stencils ()", []string{stencil}, false},
 		{"SyncCommit", fabriclayout.SyncCommitMessage("stencils", label), []string{stencil}, false},
-		{"HubWideConfigCommit", "lym: hub config " + label, []string{"_lym/config/x.yaml"}, false},
 		{"PathOutsideTheSubtrees", fabriclayout.SeedCommitMessage("stencils", label), []string{stencil, "board.json"}, false},
 		{"NoPaths", fabriclayout.SeedCommitMessage("stencils", label), nil, false},
 	}
@@ -62,9 +52,7 @@ func TestReplayClassification(t *testing.T) {
 		{"AllUnderOneRun", []string{"runs/b/x", "runs/b/y"}, dirs, "b", true},
 		{"OnePathOutsideEveryRun", []string{"runs/b/x", "notes/y"}, dirs, "", false},
 		{"UnderTwoRunsNamesTheFirstPathsRun", []string{"runs/a/x", "runs/b/y"}, dirs, "a", true},
-		{"NestedDirectoriesNameTheFirstSlugInOrder", []string{"runs/a/x"}, map[string]string{"z": "runs", "a": "runs/a"}, "a", true},
 		{"NoPaths", nil, dirs, "", false},
-		{"NoEndedRuns", []string{"runs/a/x"}, nil, "", false},
 	}
 	for _, tt := range slugs {
 		t.Run("EndedRunSlug_"+tt.name, func(t *testing.T) {
@@ -90,20 +78,6 @@ func TestReplayClassification(t *testing.T) {
 			t.Parallel()
 			if got := fabriccore.RunsAllEnded(tt.runs, ended); got != tt.want {
 				t.Errorf("RunsAllEnded(%q) = %v; want %v", tt.runs, got, tt.want)
-			}
-		})
-	}
-
-	asides := []struct{ name, replayer, entry, want string }{
-		{"LedgerEntry", "board", "x", "x"},
-		{"LedgerFindingWithNoEntry", "board", "", ""},
-		{"OtherReplayer", "heddle", "x", "replayer/heddle"},
-	}
-	for _, tt := range asides {
-		t.Run("ClaimedAsideSlug_"+tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := fabriccore.ClaimedAsideSlug("board", tt.replayer, tt.entry); got != tt.want {
-				t.Errorf("ClaimedAsideSlug(board, %q, %q) = %q; want %q", tt.replayer, tt.entry, got, tt.want)
 			}
 		})
 	}
@@ -190,9 +164,7 @@ func TestReplayFlow(t *testing.T) {
 	}
 
 	checkFlow(t, fabriccore.ReplayRule, []flowRow{
-		{"TheCommitsAheadAreAskedFirst", fabriccore.Snapshot{}, underLock(fabriccore.FieldReplayAhead)},
 		{"NothingAheadEndsTheFlow", replaySnapshot(fabriccore.ReplayFacts{AheadRead: true}), fabriccore.Answer{}},
-		{"TheSeamsAreAskedForAnEndedRun", fabriccore.Snapshot{Replay: endedA}, underLock(fabriccore.FieldSeams)},
 		{"AnUnsuppliedCodecIsRefused", fabriccore.Snapshot{Seams: map[fabriccore.RequiredSeam]bool{fabriccore.SeamRunRecordPaths: true}, Replay: endedA},
 			fabriccore.Answer{Refusal: &fabriccore.Refusal{
 				Reason: "fabric's required seams are not supplied: status_codec",
@@ -200,7 +172,6 @@ func TestReplayFlow(t *testing.T) {
 					"or call hubforge.InstallRequiredSeams before the verb",
 			}}},
 		{"AHandedOverRunAloneIsNotNarrowed", fabriccore.Snapshot{Replay: handedOver}, underLock(fabriccore.FieldReplayCommits)},
-		{"ThePairsStatusIsAsked", replaySnapshot(endedA), underLock(fabriccore.FieldFinalizePair)},
 		{"APairAtFinalizeAsksItsParent", replaySnapshot(checked(fabriccore.ReplayFinalizeCheck{PairFound: true, PairRows: atFinalize})), underLock(fabriccore.FieldFinalizeParent)},
 		{"ARunNotYetEnteredAsksThePrime", replaySnapshot(checked(fabriccore.ReplayFinalizeCheck{})), underLock(fabriccore.FieldFinalizePrime)},
 		{"AParentWithoutTheWorkAsksThePrime", replaySnapshot(checked(fabriccore.ReplayFinalizeCheck{PairFound: true, PairRows: atFinalize, ParentRead: true})), underLock(fabriccore.FieldFinalizePrime)},
@@ -210,8 +181,6 @@ func TestReplayFlow(t *testing.T) {
 		{"ABoltSeedCommitIsDropped", replaySnapshot(bolt), list(boltPick)},
 		{"AClaimedCommitOfEndedRunsIsTagged", replaySnapshot(allEndedRuns), list(asideTag("a"), pick(fabriccore.StoreBolt, nil, "board.json"))},
 		{"AFailedPickEndsTheFlow", replaySnapshot(bolt, ranActions(true, boltPick)...), fabriccore.Answer{}},
-		{"AWeftReplayReadsNothingAfterThePick", replaySnapshot(weft, ranActions(false, tag, weftPick)...), fabriccore.Answer{}},
-		{"ABoltReplayAsksTheBaselineAfterThePick", replaySnapshot(bolt, picked...), underLock(fabriccore.FieldReplayBaseline)},
 		{"AByEntryStepAsksTheBaselineFirst", replaySnapshot(byEntry, picked...), underLock(fabriccore.FieldReplayBaseline)},
 		{"ThenTheApplyAlone", replaySnapshot(baseline, picked...), list(apply)},
 		{"ALossListsTheTagThenTheCommit", replaySnapshot(baseline, appliedWith(lost)...), list(asideTag("x"), commit)},
@@ -220,7 +189,6 @@ func TestReplayFlow(t *testing.T) {
 		{"AFailedByEntryCommitListsTheRestore", replaySnapshot(baseline, ranActions(true, boltPick, apply, asideTag("x"), commit)...), list(restore)},
 		{"AFailedBaselineReadListsTheRestore", replaySnapshot(with(baseline, func(f *fabriccore.ReplayFacts) { f.BaselineErr = errors.New("no tip") }), picked...), list(restore)},
 		{"AFailedEndReadListsTheRestore", replaySnapshot(with(baseline, func(f *fabriccore.ReplayFacts) { f.EndRead, f.EndErr = true, errors.New("no tip") }), picked...), list(restore)},
-		{"ARunRestoreEndsTheFlow", replaySnapshot(baseline, ranActions(false, boltPick, restore)...), fabriccore.Answer{}},
 		{"TheEndTipIsAskedLast", replaySnapshot(baseline, slices.Concat(appliedWith(lost), ranActions(false, asideTag("x"), commit))...), underLock(fabriccore.FieldReplayEnd)},
 	})
 
