@@ -5,8 +5,11 @@ package hubregistry
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/githubclient"
 )
 
@@ -47,6 +50,16 @@ func RepositoryName(hubPath string) (string, error) {
 		return "", noRepositoryError(fmt.Sprintf("the origin remote of the hub %s names no GitHub repository: %q is no owner/repo of letters, digits, hyphens, underscores and dots", hubPath, owner+"/"+repo))
 	}
 	return owner + "/" + repo, nil
+}
+
+// HubName answers the name of the GitHub repository the hub at hubPath works on, without its owner.
+// A hub that names no GitHub repository gets the name of its directory, without the suffix every hub directory has.
+func HubName(hubPath string) string {
+	if repository, err := RepositoryName(hubPath); err == nil {
+		_, name, _ := strings.Cut(repository, "/")
+		return name
+	}
+	return strings.TrimSuffix(filepath.Base(hubPath), fabriclayout.HubSuffix)
 }
 
 // validName reports whether name is one to maxLength characters of ASCII letters, digits, hyphens, underscores and dots.

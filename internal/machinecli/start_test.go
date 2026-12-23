@@ -635,11 +635,13 @@ func TestStart_KeepsTheDesktopLaunchers(t *testing.T) {
 		wantAccountsAdded, wantAccountsRemoved []int
 		// wantFiles are the desktop's files after the start.
 		wantFiles []string
+		// wantTitles maps a hub launcher's file to its title line.
+		wantTitles map[string]string
 	}{
 		{
 			name: "KeepsAnOwnedHubAndRemovesAnUnownedAndAGoneOne",
 			hubs: []hubFixture{
-				{shortname: "ly", primeOwner: startFar, beamOwners: map[string]string{"pay": startHere}},
+				{shortname: "ly", path: filepath.Join(t.TempDir(), "loomyard-LYMHUB"), primeOwner: startFar, beamOwners: map[string]string{"pay": startHere}},
 				{shortname: "mx", primeOwner: startFar},
 				{shortname: "old", primeOwner: startHere, gone: true},
 			},
@@ -653,6 +655,7 @@ func TestStart_KeepsTheDesktopLaunchers(t *testing.T) {
 			wantAccountsAdded:   []int{1},
 			wantAccountsRemoved: []int{3},
 			wantFiles:           []string{"lym-account-1.desktop", "lym-account-2.desktop", "lym-hub-ly.desktop", "lym-hubs.desktop"},
+			wantTitles:          map[string]string{"lym-hub-ly.desktop": "\nName=lym: loomyard\n"},
 		},
 		{
 			name:   "TheAllHubsLauncherGoesWithTheLastHubButAnAccountLauncherStays",
@@ -670,7 +673,7 @@ func TestStart_KeepsTheDesktopLaunchers(t *testing.T) {
 			d, _, desktop := newStartDeps(t, t.TempDir(), tt.hubs...)
 			d.accountNumbers = func() ([]int, error) { return tt.registered, nil }
 			for _, shortname := range tt.before {
-				if err := desktop.Add("/opt/lym", shortname); err != nil {
+				if err := desktop.Add("/opt/lym", shortname, []desktoplauncher.Hub{{Shortname: shortname, FullName: shortname}}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -710,6 +713,11 @@ func TestStart_KeepsTheDesktopLaunchers(t *testing.T) {
 				}
 			}
 
+			for file, want := range tt.wantTitles {
+				if got, err := os.ReadFile(filepath.Join(desktop.Dir, file)); err != nil || !strings.Contains(string(got), want) {
+					t.Errorf("launcher %s = %q, %v; want the title line %q", file, got, err, want)
+				}
+			}
 			if got, err := desktop.Shortnames(); err != nil || !slices.Equal(got, tt.wantLaunchers) {
 				t.Errorf("launchers after the start = %q, %v; want %q", got, err, tt.wantLaunchers)
 			}

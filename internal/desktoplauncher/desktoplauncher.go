@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -29,13 +31,44 @@ const (
 )
 
 const (
-	// hubPrefix leads the file name of a hub's launcher, before the hub's shortname and the extension.
+	// hubPrefix leads the file name of a hub's launcher, before the part that tells the hubs apart and the extension.
 	hubPrefix = "lym-hub-"
 	// allHubsName is the file name of the all-hubs launcher, before the extension.
 	allHubsName = "lym-hubs"
 	// accountPrefix leads the file name of a Claude account's launcher, before the account's number and the extension.
 	accountPrefix = "lym-account-"
+	// startVerb is the verb a hub's launcher runs with the hub's shortname, and the all-hubs launcher runs alone.
+	startVerb = "machine start"
 )
+
+// startedHub matches the start of one hub in a launcher's text and captures the hub's shortname.
+var startedHub = regexp.MustCompile(startVerb + ` ([^\s";]+)`)
+
+// Hub is a hub as its launcher names it.
+type Hub struct {
+	// Shortname is the hub's shortname, which its launcher starts it by.
+	Shortname string
+	// FullName is the name the launcher shows, which several hubs may share.
+	FullName string
+}
+
+// title returns the hub's full name, followed by its shortname when another hub of hubs has the same full name.
+// Full names that differ only in case count as the same, since a Windows file name ignores case.
+func (h Hub) title(hubs []Hub) string {
+	shared := slices.ContainsFunc(hubs, func(other Hub) bool {
+		return other.Shortname != h.Shortname && strings.EqualFold(other.FullName, h.FullName)
+	})
+	if shared {
+		return h.FullName + " (" + h.Shortname + ")"
+	}
+	return h.FullName
+}
+
+// hubLauncher is a hub's launcher that stands on a desktop.
+type hubLauncher struct {
+	shortname string
+	path      string
+}
 
 // Desktop is this machine's desktop directory and the form of the launchers written there.
 type Desktop struct {
@@ -48,25 +81,87 @@ type Desktop struct {
 }
 
 // Add writes the launcher of the hub shortname and the all-hubs launcher, each running `<lymPath> machine start`.
-// It rewrites a launcher that stands, so one naming a lym binary that moved names the current one.
+// hubs are the live hubs of this machine, the hub shortname among them.
+// The first of several hubs with one shortname names that shortname's launcher.
+// Each other hub of hubs whose launcher stands gets it rewritten, so its title and lym binary are current too.
+// No hub of hubs keeps a launcher under an earlier file name.
 // A lym path a `.cmd` launcher under WSL cannot quote is an error, and nothing is written.
-// Both writes happen under the desktop's lock, so a concurrent Remove never sees one without the other.
-func (d Desktop) Add(lymPath, shortname string) error {
-	hub, err := d.content(lymPath, shortname, "machine start "+shortname)
-	if err != nil {
-		return err
-	}
-	all, err := d.content(lymPath, "start every hub", "machine start")
-	if err != nil {
-		return err
-	}
+// A concurrent Remove never sees a hub's launcher without the all-hubs one.
+func (d Desktop) Add(lymPath, shortname string, hubs []Hub) error {
 	held, err := d.acquireLock()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = held.Release() }()
-	for path, content := range map[string]string{d.hubPath(shortname): hub, d.allHubsPath(): all} {
+	standing, err := d.hubLaunchers()
+	if err != nil {
+		return err
+	}
+	all, err := d.content(lymPath, "start every hub", startVerb)
+	if err != nil {
+		return err
+	}
+	contents := map[string]string{d.allHubsPath(): all}
+	kept := map[string]string{}
+	for _, hub := range hubs {
+		if _, done := kept[hub.Shortname]; done {
+			continue
+		}
+		stands := slices.ContainsFunc(standing, func(l hubLauncher) bool { return l.shortname == hub.Shortname })
+		if hub.Shortname != shortname && !stands {
+			continue
+		}
+		title := hub.title(hubs)
+		content, err := d.content(lymPath, title, startVerb+" "+hub.Shortname)
+		if err != nil {
+			return err
+		}
+		path := d.hubPath(hub.Shortname, title)
+		contents[path], kept[hub.Shortname] = content, path
+	}
+	// The rename comes before the write: where case counts, a later one would put the old content over the new.
+	if err := renameRecased(standing, kept); err != nil {
+		return err
+	}
+	for path, content := range contents {
 		if err := d.write(path, content); err != nil {
+			return err
+		}
+	}
+	return removeRenamed(standing, kept)
+}
+
+// renameRecased renames each launcher of standing to the path of kept that differs from its own only in case.
+func renameRecased(standing []hubLauncher, kept map[string]string) error {
+	for _, launcher := range standing {
+		for _, path := range kept {
+			if launcher.path == path || !strings.EqualFold(launcher.path, path) {
+				continue
+			}
+			if err := os.Rename(launcher.path, path); err != nil {
+				return fmt.Errorf("desktoplauncher: rename the launcher %s to %s: %w", launcher.path, path, err)
+			}
+		}
+	}
+	return nil
+}
+
+// removeRenamed removes each launcher of standing whose hub kept maps to another path.
+// A path that any hub of kept has stays, and so does the launcher of a hub kept lacks.
+func removeRenamed(standing []hubLauncher, kept map[string]string) error {
+	for _, launcher := range standing {
+		if _, rewritten := kept[launcher.shortname]; !rewritten {
+			continue
+		}
+		inUse := false
+		for _, path := range kept {
+			// On Windows two paths that differ only in case are one file.
+			inUse = inUse || strings.EqualFold(path, launcher.path)
+		}
+		if inUse {
+			continue
+		}
+		if err := removeIfPresent(launcher.path); err != nil {
 			return err
 		}
 	}
@@ -83,19 +178,63 @@ func (d Desktop) Remove(shortname string) error {
 		return err
 	}
 	defer func() { _ = held.Release() }()
-	if err := removeIfPresent(d.hubPath(shortname)); err != nil {
+	standing, err := d.hubLaunchers()
+	if err != nil {
 		return err
 	}
-	left, err := d.Shortnames()
-	if err != nil || len(left) > 0 {
-		return err
+	othersStand := false
+	for _, launcher := range standing {
+		if launcher.shortname != shortname {
+			othersStand = true
+			continue
+		}
+		if err := removeIfPresent(launcher.path); err != nil {
+			return err
+		}
+	}
+	if othersStand {
+		return nil
 	}
 	return removeIfPresent(d.allHubsPath())
 }
 
 // Shortnames lists the shortnames of the hubs whose launcher stands in the desktop directory, in name order.
 func (d Desktop) Shortnames() ([]string, error) {
-	return d.launcherNames(hubPrefix)
+	standing, err := d.hubLaunchers()
+	if err != nil {
+		return nil, err
+	}
+	var shortnames []string
+	for _, launcher := range standing {
+		shortnames = append(shortnames, launcher.shortname)
+	}
+	slices.Sort(shortnames)
+	return slices.Compact(shortnames), nil
+}
+
+// hubLaunchers lists the hub launchers in the desktop directory, whatever name each file has after the hub prefix.
+// A file that starts no hub is not listed.
+func (d Desktop) hubLaunchers() ([]hubLauncher, error) {
+	names, err := d.launcherNames(hubPrefix)
+	if err != nil {
+		return nil, err
+	}
+	var launchers []hubLauncher
+	for _, name := range names {
+		path := filepath.Join(d.Dir, hubPrefix+name+d.extension())
+		text, err := os.ReadFile(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("desktoplauncher: read the launcher %s: %w", path, err)
+		}
+		// The command ends the text's mentions of the verb, and a lym path before it may hold the same words.
+		if starts := startedHub.FindAllSubmatch(text, -1); len(starts) > 0 {
+			launchers = append(launchers, hubLauncher{shortname: string(starts[len(starts)-1][1]), path: path})
+		}
+	}
+	return launchers, nil
 }
 
 // AddAccount writes the launcher of the Claude account number, which runs `<lymPath> claude login <number>`.
@@ -157,9 +296,15 @@ func (d Desktop) launcherNames(prefix string) ([]string, error) {
 	return names, nil
 }
 
-// hubPath returns the path of the launcher of the hub shortname.
-func (d Desktop) hubPath(shortname string) string {
-	return filepath.Join(d.Dir, hubPrefix+shortname+d.extension())
+// hubPath returns the path of the launcher of the hub shortname, titled title.
+// A `.cmd` launcher is named by its title, since the desktop shows its file name.
+// A `.desktop` launcher shows a title of its own, so its file name keeps the shortname, which no rename changes.
+func (d Desktop) hubPath(shortname, title string) string {
+	name := title
+	if d.Form == FormFreedesktop {
+		name = shortname
+	}
+	return filepath.Join(d.Dir, hubPrefix+name+d.extension())
 }
 
 // allHubsPath returns the path of the all-hubs launcher.

@@ -45,6 +45,8 @@
 // It keeps the desktop launchers internal/desktoplauncher writes.
 // A hub's launcher is added while dobbyengine.OwnsAnything reads that this machine owns anything in the hub.
 // It is removed once this machine owns nothing there.
+// It shows the hub's repository name without the owner, or its directory name without the hub suffix when it has none.
+// The shortname follows the name when another live hub has the same one.
 // The launcher of a hub the records of hubs no longer list is removed.
 // The all-hubs launcher goes with the last hub's.
 // The removal of gone hubs' launchers matches only hub launchers.

@@ -17,8 +17,11 @@ import (
 type Launcher struct {
 	// BoardDir is the hub's board directory, whose owners tell whether this machine owns anything in the hub.
 	BoardDir string
-	// Shortname is the hub's shortname, which names its launcher; empty keeps no launcher.
+	// Shortname is the hub's shortname, which its launcher starts it by; empty keeps no launcher.
 	Shortname string
+	// Hubs lists the live hubs of this machine with the names their launchers show, this hub among them.
+	// It is set whenever Shortname is.
+	Hubs func() ([]desktoplauncher.Hub, error)
 }
 
 // OwnsAnything reports whether this machine, here, owns anything in the hub whose owners are owners.
@@ -61,7 +64,12 @@ func (d *daemon) addLauncher() {
 	if !found {
 		return
 	}
-	if err := desktop.Add(lymPath, shortname); err != nil {
+	hubs, err := d.deps.CatchUp.Launcher.Hubs()
+	if err != nil {
+		logger.Warn("dobbyengine: the live hubs did not read, so the hub's desktop launcher was left as it stands", "shortname", shortname, "error", err)
+		return
+	}
+	if err := desktop.Add(lymPath, shortname, hubs); err != nil {
 		logger.Warn("dobbyengine: the hub's desktop launcher was not added", "shortname", shortname, "error", err)
 	}
 }

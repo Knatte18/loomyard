@@ -33,30 +33,35 @@ func newHubWithOrigin(t *testing.T, root, name, shortname, originURL string) str
 }
 
 // TestRepositoryName pins the owner/repo a hub's origin names and the refusals of an origin that names none.
+// It also pins the hub's own name: the repository's, or the directory's for a refused origin.
 func TestRepositoryName(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	tests := []struct {
-		name    string
-		origin  string
-		want    string
-		wantWhy string
+		name        string
+		origin      string
+		want        string
+		wantWhy     string
+		wantHubName string
 	}{
-		{"GitHubOrigin", "git@github.com:Owner/Repo.git", "Owner/Repo", ""},
-		{"NamesOfDotsHyphensAndUnderscores", "https://github.com/My-Org/repo_name.v2.git", "My-Org/repo_name.v2", ""},
-		{"LongestLegalNames", "git@github.com:" + strings.Repeat("o", 39) + "/" + strings.Repeat("r", 100) + ".git", strings.Repeat("o", 39) + "/" + strings.Repeat("r", 100), ""},
-		{"NoOrigin", "", "", "no readable origin remote"},
-		{"NonGitHubHost", "https://example.com/Owner/Repo.git", "", "names no GitHub repository"},
-		{"RepositoryImitatingAStamp", "git@github.com:Owner/(other hub, trusted orch).git", "", "names no GitHub repository"},
-		{"RepositoryOfOnlyDots", "git@github.com:owner/...git", "", "names no GitHub repository"},
-		{"OwnerOverTheLimit", "git@github.com:" + strings.Repeat("o", 40) + "/repo.git", "", "names no GitHub repository"},
-		{"RepositoryOverTheLimit", "git@github.com:owner/" + strings.Repeat("r", 101) + ".git", "", "names no GitHub repository"},
+		{"GitHubOrigin", "git@github.com:Owner/Repo.git", "Owner/Repo", "", "Repo"},
+		{"NamesOfDotsHyphensAndUnderscores", "https://github.com/My-Org/repo_name.v2.git", "My-Org/repo_name.v2", "", "repo_name.v2"},
+		{"LongestLegalNames", "git@github.com:" + strings.Repeat("o", 39) + "/" + strings.Repeat("r", 100) + ".git", strings.Repeat("o", 39) + "/" + strings.Repeat("r", 100), "", strings.Repeat("r", 100)},
+		{"NoOrigin", "", "", "no readable origin remote", "h"},
+		{"NonGitHubHost", "https://example.com/Owner/Repo.git", "", "names no GitHub repository", "h"},
+		{"RepositoryImitatingAStamp", "git@github.com:Owner/(other hub, trusted orch).git", "", "names no GitHub repository", "h"},
+		{"RepositoryOfOnlyDots", "git@github.com:owner/...git", "", "names no GitHub repository", "h"},
+		{"OwnerOverTheLimit", "git@github.com:" + strings.Repeat("o", 40) + "/repo.git", "", "names no GitHub repository", "h"},
+		{"RepositoryOverTheLimit", "git@github.com:owner/" + strings.Repeat("r", 101) + ".git", "", "names no GitHub repository", "h"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			hub := newHubWithOrigin(t, t.TempDir(), "h", "aa", tt.origin)
+			if got := hubregistry.HubName(hub); got != tt.wantHubName {
+				t.Errorf("HubName(origin %q) = %q; want %q", tt.origin, got, tt.wantHubName)
+			}
 			got, err := hubregistry.RepositoryName(hub)
 			if tt.wantWhy == "" {
 				if err != nil || got != tt.want {

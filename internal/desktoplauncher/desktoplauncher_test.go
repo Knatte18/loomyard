@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/desktoplauncher"
@@ -34,11 +35,36 @@ func TestAddRemove_KeepTheAllHubsLauncherWhileAnyHubHasOne(t *testing.T) {
 	tests := []struct {
 		form      desktoplauncher.Form
 		extension string
+		// earlier is the text of alpha's launcher from when it was named and titled by the shortname.
+		earlier string
+		// alphaFile and betaFile are the launchers' files while the hubs' full names differ.
+		alphaFile, betaFile string
+		// sharedFiles are alpha's and beta's files while both have the full name apple.
+		sharedFiles []string
 	}{
-		{desktoplauncher.FormFreedesktop, ".desktop"},
-		{desktoplauncher.FormWindowsWSL, ".cmd"},
-		{desktoplauncher.FormWindows, ".cmd"},
+		{
+			form: desktoplauncher.FormFreedesktop, extension: ".desktop",
+			earlier: "[Desktop Entry]\nType=Application\nName=lym: alpha\nComment=Runs lym machine start alpha on this machine\n" +
+				`Exec=bash -lc "'/opt/lym' machine start alpha; echo; read -r -p 'Press Enter to close this window' _"` +
+				"\nTerminal=true\nIcon=utilities-terminal\n",
+			alphaFile: "lym-hub-alpha.desktop", betaFile: "lym-hub-beta.desktop",
+			sharedFiles: []string{"lym-hub-alpha.desktop", "lym-hub-beta.desktop"},
+		},
+		{
+			form: desktoplauncher.FormWindowsWSL, extension: ".cmd",
+			earlier:   "@echo off\r\nrem lym: alpha\r\nwsl.exe -- bash -lc \"'/opt/lym' machine start alpha\"\r\npause\r\n",
+			alphaFile: "lym-hub-apple.cmd", betaFile: "lym-hub-banana.cmd",
+			sharedFiles: []string{"lym-hub-apple (alpha).cmd", "lym-hub-apple (beta).cmd"},
+		},
+		{
+			form: desktoplauncher.FormWindows, extension: ".cmd",
+			earlier:   "@echo off\r\nrem lym: alpha\r\n\"/opt/lym\" machine start alpha\r\npause\r\n",
+			alphaFile: "lym-hub-apple.cmd", betaFile: "lym-hub-banana.cmd",
+			sharedFiles: []string{"lym-hub-apple (alpha).cmd", "lym-hub-apple (beta).cmd"},
+		},
 	}
+	hubs := []desktoplauncher.Hub{{Shortname: "alpha", FullName: "apple"}, {Shortname: "beta", FullName: "banana"}}
+	sharing := []desktoplauncher.Hub{{Shortname: "alpha", FullName: "apple"}, {Shortname: "beta", FullName: "apple"}}
 	for _, tt := range tests {
 		t.Run(string(tt.form), func(t *testing.T) {
 			t.Parallel()
@@ -47,10 +73,28 @@ func TestAddRemove_KeepTheAllHubsLauncherWhileAnyHubHasOne(t *testing.T) {
 			if err := os.WriteFile(unrelated, nil, 0o644); err != nil {
 				t.Fatal(err)
 			}
-			for _, shortname := range []string{"alpha", "beta"} {
-				if err := desktop.Add("/opt/lym", shortname); err != nil {
-					t.Fatalf("Add(%q) = %v", shortname, err)
+			if err := os.WriteFile(filepath.Join(desktop.Dir, "lym-hub-alpha"+tt.extension), []byte(tt.earlier), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := desktop.Shortnames(); err != nil || !slices.Equal(got, []string{"alpha"}) {
+				t.Errorf("Shortnames() over an earlier launcher = %v, %v; want [alpha]", got, err)
+			}
+
+			// Beta's add alone renames alpha's launcher, both when the full names clash and when they no longer do.
+			if err := desktop.Add("/opt/lym", "beta", sharing); err != nil {
+				t.Fatalf("Add(beta) with a shared full name = %v", err)
+			}
+			wantShared := append(slices.Clone(tt.sharedFiles), "lym-hub-notes.txt", "lym-hubs"+tt.extension)
+			if got := desktopFiles(t, desktop.Dir); !slices.Equal(got, wantShared) {
+				t.Errorf("desktop with a shared full name = %v; want %v", got, wantShared)
+			}
+			for i, title := range []string{"lym: apple (alpha)", "lym: apple (beta)"} {
+				if got, err := os.ReadFile(filepath.Join(desktop.Dir, tt.sharedFiles[i])); err != nil || !strings.Contains(string(got), title) {
+					t.Errorf("launcher %s = %q, %v; want the title %q", tt.sharedFiles[i], got, err, title)
 				}
+			}
+			if err := desktop.Add("/opt/lym", "beta", hubs); err != nil {
+				t.Fatalf("Add(beta) = %v", err)
 			}
 			for _, number := range []int{2, 10} {
 				if err := desktop.AddAccount("/opt/lym", number); err != nil {
@@ -60,7 +104,7 @@ func TestAddRemove_KeepTheAllHubsLauncherWhileAnyHubHasOne(t *testing.T) {
 
 			wantBoth := []string{
 				"lym-account-10" + tt.extension, "lym-account-2" + tt.extension,
-				"lym-hub-alpha" + tt.extension, "lym-hub-beta" + tt.extension, "lym-hub-notes.txt", "lym-hubs" + tt.extension,
+				tt.alphaFile, tt.betaFile, "lym-hub-notes.txt", "lym-hubs" + tt.extension,
 			}
 			if got := desktopFiles(t, desktop.Dir); !slices.Equal(got, wantBoth) {
 				t.Errorf("desktop after two adds = %v; want %v", got, wantBoth)
@@ -77,7 +121,7 @@ func TestAddRemove_KeepTheAllHubsLauncherWhileAnyHubHasOne(t *testing.T) {
 			}
 			wantBeta := []string{
 				"lym-account-10" + tt.extension, "lym-account-2" + tt.extension,
-				"lym-hub-beta" + tt.extension, "lym-hub-notes.txt", "lym-hubs" + tt.extension,
+				tt.betaFile, "lym-hub-notes.txt", "lym-hubs" + tt.extension,
 			}
 			if got := desktopFiles(t, desktop.Dir); !slices.Equal(got, wantBeta) {
 				t.Errorf("desktop after removing alpha = %v; want %v", got, wantBeta)
@@ -139,7 +183,7 @@ func TestAdd_WritesLaunchersRunningMachineStart(t *testing.T) {
 			desktop: desktoplauncher.Desktop{Form: desktoplauncher.FormFreedesktop},
 			lymPath: "/opt/lym dev/lym",
 			file:    "lym-hub-ly.desktop",
-			want: "[Desktop Entry]\nType=Application\nName=lym: ly\nComment=Runs lym machine start ly on this machine\n" +
+			want: "[Desktop Entry]\nType=Application\nName=lym: loomyard\nComment=Runs lym machine start ly on this machine\n" +
 				`Exec=bash -lc "'/opt/lym dev/lym' machine start ly; echo; read -r -p 'Press Enter to close this window' _"` +
 				"\nTerminal=true\nIcon=utilities-terminal\n",
 			allFile: "lym-hubs.desktop",
@@ -156,7 +200,7 @@ func TestAdd_WritesLaunchersRunningMachineStart(t *testing.T) {
 			desktop: desktoplauncher.Desktop{Form: desktoplauncher.FormFreedesktop},
 			lymPath: `/opt/100%$x\lym`,
 			file:    "lym-hub-ly.desktop",
-			want: "[Desktop Entry]\nType=Application\nName=lym: ly\nComment=Runs lym machine start ly on this machine\n" +
+			want: "[Desktop Entry]\nType=Application\nName=lym: loomyard\nComment=Runs lym machine start ly on this machine\n" +
 				`Exec=bash -lc "'/opt/100%%\\$x\\\\lym' machine start ly; echo; read -r -p 'Press Enter to close this window' _"` +
 				"\nTerminal=true\nIcon=utilities-terminal\n",
 		},
@@ -164,8 +208,8 @@ func TestAdd_WritesLaunchersRunningMachineStart(t *testing.T) {
 			name:        "WindowsWSL",
 			desktop:     desktoplauncher.Desktop{Form: desktoplauncher.FormWindowsWSL, Distro: "Ubuntu-24.04"},
 			lymPath:     "/home/u/go/bin/lym",
-			file:        "lym-hub-ly.cmd",
-			want:        "@echo off\r\nrem lym: ly\r\nwsl.exe -d \"Ubuntu-24.04\" -- bash -lc \"'/home/u/go/bin/lym' machine start ly\"\r\npause\r\n",
+			file:        "lym-hub-loomyard.cmd",
+			want:        "@echo off\r\nrem lym: loomyard\r\nwsl.exe -d \"Ubuntu-24.04\" -- bash -lc \"'/home/u/go/bin/lym' machine start ly\"\r\npause\r\n",
 			allFile:     "lym-hubs.cmd",
 			wantAll:     "@echo off\r\nrem lym: start every hub\r\nwsl.exe -d \"Ubuntu-24.04\" -- bash -lc \"'/home/u/go/bin/lym' machine start\"\r\npause\r\n",
 			accountFile: "lym-account-3.cmd",
@@ -175,8 +219,8 @@ func TestAdd_WritesLaunchersRunningMachineStart(t *testing.T) {
 			name:    "WindowsWSLDefaultDistroDoublesPercent",
 			desktop: desktoplauncher.Desktop{Form: desktoplauncher.FormWindowsWSL},
 			lymPath: "/opt/50%/lym",
-			file:    "lym-hub-ly.cmd",
-			want:    "@echo off\r\nrem lym: ly\r\nwsl.exe -- bash -lc \"'/opt/50%%/lym' machine start ly\"\r\npause\r\n",
+			file:    "lym-hub-loomyard.cmd",
+			want:    "@echo off\r\nrem lym: loomyard\r\nwsl.exe -- bash -lc \"'/opt/50%%/lym' machine start ly\"\r\npause\r\n",
 		},
 		{
 			name:    "WindowsWSLRefusesADoubleQuote",
@@ -206,8 +250,8 @@ func TestAdd_WritesLaunchersRunningMachineStart(t *testing.T) {
 			name:        "NativeWindows",
 			desktop:     desktoplauncher.Desktop{Form: desktoplauncher.FormWindows},
 			lymPath:     `C:\Program Files\lym\lym.exe`,
-			file:        "lym-hub-ly.cmd",
-			want:        "@echo off\r\nrem lym: ly\r\n\"C:\\Program Files\\lym\\lym.exe\" machine start ly\r\npause\r\n",
+			file:        "lym-hub-loomyard.cmd",
+			want:        "@echo off\r\nrem lym: loomyard\r\n\"C:\\Program Files\\lym\\lym.exe\" machine start ly\r\npause\r\n",
 			accountFile: "lym-account-3.cmd",
 			wantAccount: "@echo off\r\nrem lym: Claude account 3\r\n\"C:\\Program Files\\lym\\lym.exe\" claude login 3\r\npause\r\n",
 		},
@@ -218,7 +262,7 @@ func TestAdd_WritesLaunchersRunningMachineStart(t *testing.T) {
 			desktop := tt.desktop
 			desktop.Dir = t.TempDir()
 
-			err := desktop.Add(tt.lymPath, "ly")
+			err := desktop.Add(tt.lymPath, "ly", []desktoplauncher.Hub{{Shortname: "ly", FullName: "loomyard"}})
 			accountErr := desktop.AddAccount(tt.lymPath, 3)
 
 			if tt.wantErr {

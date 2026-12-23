@@ -51,6 +51,11 @@ func testDesktop(t *testing.T, shortname string) desktoplauncher.Desktop {
 	return desktop
 }
 
+// hubsOf returns the one live hub shortname, whose full name is the shortname too.
+func hubsOf(shortname string) []desktoplauncher.Hub {
+	return []desktoplauncher.Hub{{Shortname: shortname, FullName: shortname}}
+}
+
 // launcherStands reports whether the launcher of shortname stands on desktop.
 func launcherStands(t *testing.T, desktop desktoplauncher.Desktop, shortname string) bool {
 	t.Helper()
@@ -95,7 +100,11 @@ func TestRun_StartAddsTheDesktopLauncherOfAWorktreeOwnedHere(t *testing.T) {
 			h.geom.LymExecutable = "/opt/lym"
 			h.deps.Owner = func() (string, bool, error) { return tt.owner, tt.elsewhere, nil }
 			h.deps.CatchUp = fakeCatchUpDeps(func() error { return nil })
-			h.deps.CatchUp.Launcher = Launcher{BoardDir: writeOwnersBoard(t, tt.boardPrimeOwner, tt.boardBeamOwner), Shortname: tt.shortname}
+			h.deps.CatchUp.Launcher = Launcher{
+				BoardDir:  writeOwnersBoard(t, tt.boardPrimeOwner, tt.boardBeamOwner),
+				Shortname: tt.shortname,
+				Hubs:      func() ([]desktoplauncher.Hub, error) { return hubsOf(tt.shortname), nil },
+			}
 
 			if err := h.run(t); err != nil {
 				t.Fatalf("Run() = %v; want nil", err)
@@ -130,7 +139,7 @@ func TestCatchUp_RemovesTheDesktopLauncherOnceThisMachineOwnsNothing(t *testing.
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			desktop := testDesktop(t, tt.shortname)
-			if err := desktop.Add("/opt/lym", tt.shortname); err != nil {
+			if err := desktop.Add("/opt/lym", tt.shortname, hubsOf(tt.shortname)); err != nil {
 				t.Fatal(err)
 			}
 			deps := fakeCatchUpDeps(func() error { return nil })

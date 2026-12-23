@@ -1177,6 +1177,7 @@ User-facing modules each get one `lym <module>` namespace:
   otherwise they run none.
   The desktop launchers that run it, one per hub and one for every hub, are written by `internal/desktoplauncher`:
   a dobby start adds a hub's launcher for a worktree this machine owns, and the verb or a catch-up removes it once this machine owns nothing there.
+  A hub's launcher shows the name of the hub's repository, followed by the shortname when another live hub has the same name.
   The verb also keeps one launcher per Claude account the machine-wide registry holds, adding a missing one and removing an unregistered one.
   `lym machine setup [--language <row>]...` reports what this machine lacks for lym and its live hubs, one line per item with the hubs that need it and its fix,
   shows the commands that install what has a route, and runs them only at a terminal after the operator answers y or yes.

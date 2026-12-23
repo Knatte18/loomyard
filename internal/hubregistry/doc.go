@@ -17,4 +17,6 @@
 // A hub's identity across machines is its repository name, owner/repo, read from its prime's origin remote;
 // creel.trusted_hubs lists hubs by it, since a shortname resolves per machine and may be taken again.
 // A hub with no origin remote, or a non-GitHub one, has no repository name.
+// The package also answers a name to show for any hub:
+// the repository's name without the owner, or the directory's name without the hub suffix when there is none.
 package hubregistry

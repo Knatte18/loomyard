@@ -13,11 +13,13 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/desktoplauncher"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
@@ -25,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/tendercli"
 )
 
@@ -235,7 +238,7 @@ func (c *battenCLI) ownerAndSubject() (owner, subject string, ok bool) {
 // It also reads whether the pair's code worktree has a detached HEAD with no detach marker.
 // PushOwed pushes the prime's records and then the pair, and a push that hands the run over reads as done.
 // An owed push, and a records commit a landing holds back, are left to the pusher it starts.
-// Launcher names the hub's board directory and recorded shortname.
+// Launcher names the hub's board directory and recorded shortname, and lists the machine's live hubs by full name.
 // The catch-up removes the hub's desktop launcher once this machine owns nothing there.
 // A hub with no shortname keeps none.
 // NoticeDetachOnce keeps one record per detach of a run, which every notice of that detach in the hub shares.
@@ -251,7 +254,11 @@ func HubCatchUp(ctx context.Context, prime *lymcwd.Location, runs func() ([]stri
 		LockWait: fabriclayout.StatusPushLockWait,
 	}
 	return dobbyengine.CatchUpDeps{
-		Launcher: dobbyengine.Launcher{BoardDir: fabriclayout.BoardDir(prime.HubPath), Shortname: shortname},
+		Launcher: dobbyengine.Launcher{
+			BoardDir:  fabriclayout.BoardDir(prime.HubPath),
+			Shortname: shortname,
+			Hubs:      func() ([]desktoplauncher.Hub, error) { return launcherHubs(prime.HubPath, shortname) },
+		},
 		PullBolt: func() error { return pullBoltForCatchUp(ctx, prime) },
 		Register: func() error { return registerThisMachine(ctx, prime) },
 		Runs:     runs,
@@ -266,6 +273,30 @@ func HubCatchUp(ctx context.Context, prime *lymcwd.Location, runs func() ([]stri
 			noticeOncePerDetach(prime, slug, detached, post)
 		},
 	}
+}
+
+// launcherHubs lists the hub at hubPath, named shortname, and every other live hub of this machine.
+// The hub at hubPath is listed even when the machine record of hubs lacks it, as before its first recording.
+func launcherHubs(hubPath, shortname string) ([]desktoplauncher.Hub, error) {
+	stateDir, err := standalonestate.UserStateDir()
+	if err != nil {
+		return nil, err
+	}
+	records, err := hubregistry.Open(stateDir)
+	if err != nil {
+		return nil, err
+	}
+	live, err := records.Live()
+	if err != nil {
+		return nil, err
+	}
+	hubs := []desktoplauncher.Hub{{Shortname: shortname, FullName: hubregistry.HubName(hubPath)}}
+	for _, entry := range live {
+		if entry.HubPath != hubPath {
+			hubs = append(hubs, desktoplauncher.Hub{Shortname: entry.Shortname, FullName: hubregistry.HubName(entry.HubPath)})
+		}
+	}
+	return hubs, nil
 }
 
 // boltStands reports whether the hub of prime has a Bolt checkout, which a hub with no board does not.

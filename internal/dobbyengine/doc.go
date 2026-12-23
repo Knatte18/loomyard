@@ -958,6 +958,7 @@
 // The desktop launcher:
 //
 //   - Each start of the dobby adds the hub's desktop launcher when Deps.Owner reads the worktree owned by this machine.
+//   - That start also gives the standing launchers of the machine's other live hubs their current titles.
 //   - Every catch-up removes it once OwnsAnything reads that this machine owns nothing in the hub.
 //   - A machine with no desktop keeps no launcher; any other failure is logged at Warn and stops nothing.
 //

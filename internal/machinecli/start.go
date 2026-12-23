@@ -156,6 +156,8 @@ type startSession struct {
 	openTerminal func(dir, title, lymPath string, arm func() string) (kwinplace.OpenedWindow, error)
 	// desktop holds the launchers; nil when this machine has none.
 	desktop *desktoplauncher.Desktop
+	// hubs are the live hubs of this machine as their launchers name them; nil when desktop is.
+	hubs []desktoplauncher.Hub
 }
 
 // startRun is one `lym beam start` child: the worktree it is reported under when it fails as a whole, and its arguments.
@@ -203,6 +205,9 @@ func runStart(out io.Writer, d deps, shortname string) int {
 		result.Warnings = append(result.Warnings, fmt.Sprintf("no desktop launcher is kept: %v", err))
 	} else {
 		session.desktop = &desktop
+		for _, entry := range live {
+			session.hubs = append(session.hubs, desktoplauncher.Hub{Shortname: entry.Shortname, FullName: hubregistry.HubName(entry.HubPath)})
+		}
 	}
 
 	failed := false
@@ -412,7 +417,7 @@ func (s startSession) keepLauncher(hub *startHub, owners boardengine.Owners, her
 		return
 	}
 	if dobbyengine.OwnsAnything(owners, here) {
-		if err := s.desktop.Add(s.lymPath, hub.Shortname); err != nil {
+		if err := s.desktop.Add(s.lymPath, hub.Shortname, s.hubs); err != nil {
 			hub.Warnings = append(hub.Warnings, fmt.Sprintf("the hub's desktop launcher was not added: %v", err))
 			return
 		}

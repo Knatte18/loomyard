@@ -23,7 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/creelengine"
-	"github.com/Knatte18/loomyard/internal/dobbyengine"
+	"github.com/Knatte18/loomyard/internal/desktoplauncher"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -484,7 +484,7 @@ func writeBeamFlowAutonomy(t *testing.T, anchor, value string) {
 }
 
 // TestBeamFlow_ParentsVerbsAndNoticesFollowTheBeam walks one beam hub through how batten reaches a beam's parents.
-// Before any shortname is recorded, the launcher names the hub's board directory and test shortname.
+// Before any shortname is recorded, the launcher names the hub's board directory, test shortname and full name.
 // A member's agents are then told the beam's orch as their parent.
 // The run slugs are those under the prime and every beam.
 // The batten verbs run from a beam act on the prime, and from a pair name the pair's parent.
@@ -499,12 +499,15 @@ func TestBeamFlow_ParentsVerbsAndNoticesFollowTheBeam(t *testing.T) {
 	h, primeName := beamHub(t)
 	boardkit.InstallReplay(t)
 
-	t.Run("LauncherNamesTheHubsBoardDirectoryAndTestShortname", func(t *testing.T) {
+	t.Run("LauncherNamesTheHubsBoardDirectoryShortnameAndFullName", func(t *testing.T) {
 		got := HubCatchUp(context.Background(), h.Location, func() ([]string, error) { return nil, nil }).Launcher
 
-		want := dobbyengine.Launcher{BoardDir: fabriclayout.BoardDir(h.Location.HubPath), Shortname: hubforge.TestShortname}
-		if got != want {
-			t.Errorf("HubCatchUp().Launcher = %+v; want %+v", got, want)
+		if want := fabriclayout.BoardDir(h.Location.HubPath); got.BoardDir != want || got.Shortname != hubforge.TestShortname {
+			t.Errorf("HubCatchUp().Launcher = %q, %q; want %q, %q", got.BoardDir, got.Shortname, want, hubforge.TestShortname)
+		}
+		wantHubs := []desktoplauncher.Hub{{Shortname: hubforge.TestShortname, FullName: h.Location.RepoName}}
+		if hubs, err := got.Hubs(); err != nil || !slices.Equal(hubs, wantHubs) {
+			t.Errorf("HubCatchUp().Launcher.Hubs() = %+v, %v; want %+v", hubs, err, wantHubs)
 		}
 	})
 

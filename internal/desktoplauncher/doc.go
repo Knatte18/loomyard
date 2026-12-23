@@ -15,11 +15,13 @@
 // A desktop directory that does not exist, or a platform with no launcher form, is ErrNoDesktop:
 // a machine with no desktop gets no launcher.
 //
-// A hub's launcher is named by the hub's shortname, `lym-hub-<shortname>` with the form's extension,
-// and the all-hubs launcher is `lym-hubs`.
-// A `.desktop` launcher shows its `Name=` key.
-// That key is `lym: <shortname>` for a hub and `lym: start every hub` for the all-hubs launcher.
-// A `.cmd` launcher shows its file name and carries the same title on its `rem` line.
+// A hub's launcher is titled `lym: <full name>`, and the all-hubs launcher `lym: start every hub`.
+// When two live hubs share a full name, each one's name is `<full name> (<shortname>)`.
+// A `.desktop` launcher shows its title, the `Name=` key, and its file is `lym-hub-<shortname>.desktop`.
+// A `.cmd` launcher shows its file name, so a hub's is `lym-hub-<full name>.cmd`, with the title on its `rem` line.
+// The all-hubs launcher is `lym-hubs` with the form's extension.
+// The hub a launcher belongs to is read from the command it runs, never from its file name.
+// Add renames the standing launchers of live hubs, so a launcher under an earlier name is replaced, never doubled.
 // An account's launcher is `lym-account-<n>` with the form's extension, titled `lym: Claude account <n>`.
 // Account launchers are machine-wide and never count as a hub's launcher.
 // Remove removes the all-hubs launcher once no hub's launcher stands.
