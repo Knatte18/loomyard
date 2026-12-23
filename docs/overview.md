@@ -473,6 +473,7 @@ github.com/Knatte18/loomyard/
 ├── internal/shell/               provider-invariant pane-shell mechanics leaf (pwsh + posix)
 ├── internal/shellguard/          the one neutral table of the guards lym installs against shell commands, rendered by each engine
 ├── internal/commentlint/        the comment line lint: fixed-column wraps and over-long lines in the `//` comment blocks a diff creates, over a told worktree and base
+├── internal/helplint/           the help text lint: command help texts, read from a told worktree's source, over the byte cap the repository declares with `//lym:help-cap`
 ├── internal/patternlint/        the PATTERN headroom lint: growth of the overview past its headroom line, over a told worktree and base
 ├── internal/notebooklint/       the Jupyter notebook lint and strip: a notebook a change touches that holds outputs, and the clearing of its outputs and execution counts, over a told worktree and base
 ├── internal/tierlint/           the test tier lint: a test file whose functions do not each name one tier through `tiergate.Require` (`tiercheck.Require` in the network module), over one file's source or the test files a told worktree changes against a told base
@@ -1429,7 +1430,7 @@ User-facing modules each get one `lym <module>` namespace:
   and the run reroutes to the Plan-Review ring to carry them.
   The packages are `internal/loomcli` + `internal/loomengine` + `internal/loomshed`.
   Two more packages serve it: `internal/loomrecipe` and `internal/shedverbs`.
-  The verbs are `lym loom start|resume|run|step|status|pause|commit-records|validate-discussion|validate-plan|validate-parts|join-parts|insert-card|remove-card|restore-renumber|validate-description|description-rules|call-rules|output-paths|lint-comments|lint-pattern|lint-tiers|fmt|circling accept|continue|decision add|decision replace|decision rule|decision store|parent-review answer|parent-review await|peers|peers show|raddle-propose|raddle-approve`.
+  The verbs are `lym loom start|resume|run|step|status|pause|commit-records|validate-discussion|validate-plan|validate-parts|join-parts|insert-card|remove-card|restore-renumber|validate-description|description-rules|call-rules|output-paths|lint-comments|lint-pattern|lint-tiers|lint-limits|fmt|circling accept|continue|decision add|decision replace|decision rule|decision store|parent-review answer|parent-review await|peers|peers show|raddle-propose|raddle-approve`.
   `lym loom raddle-propose` checks the raddle agent's proposal against the format checks.
   `lym loom raddle-approve` records the approval of a proposal that passed:
   the operator's, or under `beam.autonomy` halts or full the run's parent's, which the raddle agent asks for with a creel post that expects a reply.
@@ -1694,15 +1695,20 @@ User-facing modules each get one `lym <module>` namespace:
   `lint-tiers [--base <commit>]` runs `internal/tierlint` over the worktree:
   it reports each `_test.go` file the working tree changes that breaks the test tier rule, untracked files included.
   It compares the working tree with HEAD, or with `--base` when given.
+  `lint-limits` checks two limits that the source alone can break, and is no lint step of a gate key.
+  It runs `internal/helplint` for the help texts over the cap the repository declares,
+  and the test count check of `lym gate test` for the packages that declare more tests than at the merge base with the parent branch.
+  A repository without a cap or without Go tests passes that part.
   The lints only read git and files.
   `strip-notebooks [--base <commit>]` runs `internal/notebooklint` over the worktree:
   it clears the outputs and execution counts of each `.ipynb` file the working tree changes against HEAD, or against `--base`,
   untracked files included, and never rewrites a notebook the change leaves alone.
   The row verify gate refuses a notebook the branch changed that still holds them.
-  The same functions run as the lint steps that a `gate.yaml` gate key lists, such as the template's `card` key.
+  The functions of `lint-comments`, `lint-pattern` and `lint-tiers` run as the lint steps that a `gate.yaml` gate key lists,
+  such as the template's `card` key.
   They run inside that key's `lym gate test` call.
-  `lint-comments` runs from the anchored directory, any directory below it, or anywhere in the records sibling,
-  and from each it acts on the same worktree's code checkout.
+  `lint-comments` and `lint-limits` run from the anchored directory, any directory below it, or anywhere in the records sibling,
+  and from each they act on the same worktree's code checkout.
   `output-paths` prints the output files of the caller's run as absolute paths, by name, from the run's shuttle record.
   An agent asks it right before it writes an output file, from any directory of the worktree,
   so no handoff or note of an agent carries an output path.

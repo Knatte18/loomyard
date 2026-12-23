@@ -236,7 +236,7 @@ func (c *loomCLI) armServing(cwd string, verb string, args []string, servesLoomO
 // From each it acts on the same checkout:
 // a session anchored at the records sibling reaches the code it edits without changing directory.
 func verbActsOnWorktreeFiles(name string) bool {
-	return name == "lint-comments"
+	return name == "lint-comments" || name == "lint-limits"
 }
 
 // verbReadsOnlyRunRecords reports whether the named loom subcommand reads only the run's records and takes no path.

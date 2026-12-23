@@ -22,6 +22,10 @@ import (
 // moduleTiers are the tiers whose dir names the Go module, lowest first.
 var moduleTiers = []int{0, 1}
 
+// errNoGoModule is the cause of goModuleOf's error when the hub declares no tier that names a module,
+// or the tier's dir inside the worktree holds no go.mod.
+var errNoGoModule = errors.New("no Go module is known")
+
 // sourceTree reads the files of one tree: the working tree, or the tree a commit stores.
 type sourceTree interface {
 	// file returns the worktree-relative slash path rel as the tree holds it, and whether the tree holds it.
@@ -143,12 +147,17 @@ func goModuleOf(cfg gateslot.Config, root string) (goModule, error) {
 		dir := resolveRunDir(root, tier.Dir)
 		rel, err := filepath.Rel(root, dir)
 		modulePath := impactset.ModulePath(dir)
-		if modulePath == "" || err != nil || !filepath.IsLocal(rel) {
-			return goModule{}, fmt.Errorf("%s holds no go.mod naming a module inside the worktree", dir)
+		inside := err == nil && filepath.IsLocal(rel)
+		if modulePath == "" || !inside {
+			refusal := dir + " holds no go.mod naming a module inside the worktree"
+			if _, statErr := os.Stat(filepath.Join(dir, "go.mod")); inside && errors.Is(statErr, fs.ErrNotExist) {
+				return goModule{}, fmt.Errorf("%s, so %w", refusal, errNoGoModule)
+			}
+			return goModule{}, errors.New(refusal)
 		}
 		return goModule{dir: dir, rel: filepath.ToSlash(rel), path: modulePath}, nil
 	}
-	return goModule{}, errors.New("the hub declares neither tier0 nor tier1, so no Go module is known")
+	return goModule{}, fmt.Errorf("the hub declares neither tier0 nor tier1, so %w", errNoGoModule)
 }
 
 // goModulesWithNested returns module followed by the modules nested in it that its go.mod builds with, by directory.

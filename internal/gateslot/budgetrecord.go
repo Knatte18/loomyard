@@ -205,9 +205,14 @@ const (
 // TestCountFindingLine renders the line of rise, a test count finding in the tier run labelled run.
 // It opens as a time budget finding's line does, so every reader that drops or finds those lines treats it alike.
 func TestCountFindingLine(run string, rise TestCountRise) string {
-	return fmt.Sprintf("%s%s %s declares %d tests, past the %d it declares at the merge base with the parent branch, "+
+	return budgetFindingPrefix + run + " " + TestCountRiseText(rise)
+}
+
+// TestCountRiseText renders rise with both counts and its way forward, naming no run.
+func TestCountRiseText(rise TestCountRise) string {
+	return fmt.Sprintf("%s declares %d tests, past the %d it declares at the merge base with the parent branch, "+
 		"counting top-level test functions and subtest calls; way forward: %s",
-		budgetFindingPrefix, run, rise.Package, rise.Counted, rise.Baseline, testCountWayForward)
+		rise.Package, rise.Counted, rise.Baseline, testCountWayForward)
 }
 
 // TestCountNoticeLine renders the line of rise in the tier run labelled run when a later call judges the count.

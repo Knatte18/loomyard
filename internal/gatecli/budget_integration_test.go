@@ -158,6 +158,16 @@ func TestBudgetFindings_OverAHubsBranches(t *testing.T) {
 		got := e.checkBudget(run, tierResult{packageTimes: times}, func(tierRun) (tierResult, string) {
 			return tierResult{packageTimes: times}, ""
 		})
+		// A card gate call may leave its count to a later call, so only a call of no key answers as the check without a run.
+		if e.request.gate == "" {
+			rises, err := testCountRises(t.Context(), location, cfg, gateDir, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(got.record.TestCountFindings, rises); diff != "" {
+				t.Errorf("the check without a run differs from the run's findings (-run +check):\n%s", diff)
+			}
+		}
 		return got.record.TestCountFindings, got.record.ExitCode
 	}
 	if err := os.Mkdir(filepath.Join(pair, "b"), 0o755); err != nil {

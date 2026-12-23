@@ -9,7 +9,8 @@ outcome: >-
   open; proposal 1 is acted on (`retro-reads-every-account`), as `retro.sh` now reads every account's transcripts and fails when it finds none;
   proposal 2 is done: Code-Review no longer reviews the change description's text,
   and Describe is told the changed tests left unrun (`code-review-skips-description`);
-  nothing has yet acted on the other four.
+  proposal 3 is done: `lym loom lint-limits` checks help text length and test counts before a commit;
+  nothing has yet acted on the other three.
 ```
 
 ## The runs and the window

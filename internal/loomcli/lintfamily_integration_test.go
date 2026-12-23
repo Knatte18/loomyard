@@ -1,5 +1,6 @@
 // lintfamily_integration_test.go holds the lint family's one broad test over plain git repositories, with no hub.
-// It covers the lint-comments, lint-pattern and lint-tiers verbs and the plan gate's headroom parity with validate-plan.
+// It covers the lint-comments, lint-pattern, lint-tiers and lint-limits verbs,
+// and the plan gate's headroom parity with validate-plan.
 
 package loomcli
 
@@ -56,7 +57,8 @@ func TestLintVerbs_OverPlainRepositories(t *testing.T) {
 // lintStepCommentsAndOverview walks one repository through a wrapped comment, a clean tree and a base commit.
 // After the clean tree, lint-pattern reads an untouched overview with CRLF line endings.
 // The steps that run both verbs assert that lint-comments and lint-pattern agree on the same tree.
-// The last step checks that lint-comments --base also reports an uncommitted edit.
+// A later step checks that lint-comments --base also reports an uncommitted edit.
+// The last ones run lint-limits before and after the repository declares a cap on help texts.
 func lintStepCommentsAndOverview(t *testing.T) {
 	dir := t.TempDir()
 	gitkit.Git(t, dir, "init", "-q")
@@ -78,15 +80,18 @@ func lintStepCommentsAndOverview(t *testing.T) {
 	lintCommitAll(t, dir, "clean")
 	base := gitkit.Git(t, dir, "rev-parse", "HEAD")
 
-	c := &loomCLI{env: shedrecipe.Env{
+	c := &loomCLI{location: hubLocationAt(t, dir, ""), env: shedrecipe.Env{
 		WorktreeRoot:          dir,
 		CommentLintExtensions: func() ([]string, error) { return []string{".go"}, nil },
 	}}
 	lint := func(t *testing.T, verb string, args ...string) (int, envelope.Envelope) {
 		t.Helper()
 		cmd := c.lintCommentsCmd()
-		if verb == "lint-pattern" {
+		switch verb {
+		case "lint-pattern":
 			cmd = c.lintPatternCmd()
+		case "lint-limits":
+			cmd = c.lintLimitsCmd()
 		}
 		var out bytes.Buffer
 		exitCode := clihelp.Execute(cmd, &out, args)
@@ -171,6 +176,17 @@ func lintStepCommentsAndOverview(t *testing.T) {
 			t.Errorf("findings = %v; want %v", findings, want)
 		}
 	})
+
+	write("verb.go", "package p\n\nvar verb = Command{Long: \"12345678901\"}\n")
+	if exitCode, env := lint(t, "lint-limits"); exitCode != 0 || !env.OK {
+		t.Errorf("lint-limits with no cap declared: exit code = %d, ok = %v, error = %q; want 0, true", exitCode, env.OK, env.Error)
+	}
+	write("cap_test.go", "package p\n\n//lym:help-cap\nconst helpCap = 10\n")
+	exitCode, env := lint(t, "lint-limits")
+	findings, _ := env.Raw["findings"].([]any)
+	if exitCode != 1 || env.OK || len(findings) != 1 || !strings.HasPrefix(findings[0].(string), "verb.go:3: the help text is 11 bytes") {
+		t.Errorf("lint-limits over a help text past the cap: exit code = %d, ok = %v, findings = %v; want 1, false and one naming verb.go:3", exitCode, env.OK, findings)
+	}
 }
 
 // lintStepParentMerge lints the overview of a branch from its merge base after it merged its parent.

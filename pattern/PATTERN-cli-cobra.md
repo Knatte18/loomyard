@@ -24,7 +24,7 @@ Every lym CLI module is a cobra subtree assembled under one root in `cmd/lym/mai
 - `Use` is the command name, then argument tokens: `<arg>`, `[<arg>]`, `<arg>...` or `[<arg>...]`.
   It may also carry `--flag <value>` for a flag cobra marks required, or a brace-balanced `{...}` payload span.
   `Short` is one lower-case line with no final period,
-  and `Long` stays under the byte cap in `cmd/lym/clitree_test.go`.
+  and `Long` stays within the byte cap in `cmd/lym/clitree_test.go`, which `lym loom lint-limits` checks without a test run.
 - One walk of `newRoot()` in `cmd/lym/clitree_test.go` checks every command.
   It enforces the audience, `Use`, `Short` and `Long` form, bare-group listing and unknown-subcommand refusal.
   `cmd/lym/registration_test.go` is the oracle that every `Command()` package is mounted.

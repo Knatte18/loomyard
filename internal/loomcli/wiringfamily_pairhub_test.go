@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -350,8 +352,8 @@ func wiringWeaverParentBranch(t *testing.T) {
 	}
 }
 
-// wiringArmWorktreeFileVerbs arms lint-comments with the cwd at the template pair's records sibling over hub.
-// The verb acts on the code checkout beside it and names the checkout as its worktree.
+// wiringArmWorktreeFileVerbs arms lint-comments and lint-limits over hub, from the template pair's records sibling.
+// Each verb acts on the code checkout beside it and names the checkout as its worktree.
 // It also arms validate-description from a folder below the checkout's root.
 // From there the verb checks the same change description it checks from the root.
 func wiringArmWorktreeFileVerbs(t *testing.T, hub *hubforge.Hub) {
@@ -373,18 +375,20 @@ func wiringArmWorktreeFileVerbs(t *testing.T, hub *hubforge.Hub) {
 	}
 
 	c := newLoomCLI()
-	if _, err := c.arm(sibling, "lint-comments", nil); err != nil {
-		t.Fatalf("arm(%s, lint-comments) = %v; want nil", sibling, err)
-	}
-	var out bytes.Buffer
-	exitCode := clihelp.Execute(c.lintCommentsCmd(), &out, nil)
-	env := envelope.Decode(t, out.String())
+	for verb, build := range map[string]func() *cobra.Command{"lint-comments": c.lintCommentsCmd, "lint-limits": c.lintLimitsCmd} {
+		if _, err := c.arm(sibling, verb, nil); err != nil {
+			t.Fatalf("arm(%s, %s) = %v; want nil", sibling, verb, err)
+		}
+		var out bytes.Buffer
+		exitCode := clihelp.Execute(build(), &out, nil)
+		env := envelope.Decode(t, out.String())
 
-	if exitCode != 0 || !env.OK {
-		t.Fatalf("exit code = %d, ok = %v, error = %q; want 0, true", exitCode, env.OK, env.Error)
-	}
-	if got, _ := env.Raw["worktree"].(string); got != root {
-		t.Errorf("worktree = %q; want %q", got, root)
+		if exitCode != 0 || !env.OK {
+			t.Fatalf("%s: exit code = %d, ok = %v, error = %q; want 0, true", verb, exitCode, env.OK, env.Error)
+		}
+		if got, _ := env.Raw["worktree"].(string); got != root {
+			t.Errorf("%s: worktree = %q; want %q", verb, got, root)
+		}
 	}
 }
 

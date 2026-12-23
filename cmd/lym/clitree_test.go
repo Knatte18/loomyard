@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/helplint"
 	"github.com/Knatte18/loomyard/internal/shortcutcli"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -166,6 +167,8 @@ func TestCLITree_EveryCommand(t *testing.T) {
 
 // maxLongBytes caps a command's Long text;
 // a longer page belongs in the package doc.
+//
+//lym:help-cap
 const maxLongBytes = 2000
 
 var (
@@ -406,6 +409,11 @@ func TestCLIForm_EveryCommand(t *testing.T) {
 				t.Errorf("problems = %v; want one containing %q", problems, tc.want)
 			}
 		})
+	}
+
+	// The help text lint finds the cap by its marker, so a marker that moves off the constant would turn the lint off.
+	if report, err := helplint.Lint(".", []string{".go"}); err != nil || report.Cap != maxLongBytes {
+		t.Errorf("the help text lint reads the cap %d, error %v; want %d", report.Cap, err, maxLongBytes)
 	}
 
 	walked := 0

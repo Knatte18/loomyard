@@ -76,6 +76,10 @@ A mechanical gate's **closure** and its CLI self-check verb call the same packag
   The lint step and that gate measure from the same merge base,
   and the size a merge of the parent left the overview at counts against no branch up to the hard cap.
 - A gate key's `tiers` lint step in `lym gate test` and `lym loom lint-tiers`: `tierlint.Lint`.
+- The test count check of a tier run and `lym loom lint-limits`: `readTestCounts` and `countRise` in `internal/gatecli/testcounts.go`.
+- `TestCLIForm_EveryCommand` in `cmd/lym` and `lym loom lint-limits` share the help text cap, not the reading:
+  the test measures the built commands, and `helplint.Lint` reads the texts from source
+  against the constant the test marks `//lym:help-cap`.
 - The round and darn verify gate's notebook lint (`loomshed.NewVerifyGate`, told a merge base) runs `notebooklint.LintCommitRange`.
   It has no self-check verb.
   Its fixer verb `lym loom strip-notebooks` runs `notebooklint.StripChanged` over the same notebooks,

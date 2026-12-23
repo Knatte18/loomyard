@@ -248,7 +248,7 @@ func parentMergeBase(location *lymcwd.Location) (string, bool, error) {
 		return "", false, err
 	}
 	if !found || origin.ParentBranch == "" {
-		logger.Info("gate test: no parent branch to diff from", "worktree", location.WorktreePath())
+		logger.Info("no parent branch to diff from", "worktree", location.WorktreePath())
 		return "", false, nil
 	}
 	fabric, err := fabricengine.Open(location)

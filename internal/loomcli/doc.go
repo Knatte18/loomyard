@@ -217,8 +217,10 @@
 // While `gate.unused_imports.remove` is true, `internal/unusedimports` first removes those files' unused imports.
 // It commits the removal once the hub's build step passes without them, and else puts the files back and notes it.
 //
-// `lint-comments` runs from the anchored directory, any directory below it, or anywhere in the records sibling.
-// From each it acts on the same worktree's code checkout.
+// `lint-comments` and `lint-limits` run from the anchored directory, any directory below it, or the records sibling.
+// From each they act on the same worktree's code checkout.
+// `lint-limits` checks a help text's byte cap and a package's test count against the merge base with the parent branch.
+// It reads both from the source and runs no test.
 // `validate-description` runs from any directory of the worktree or its records sibling, above a subdirectory anchor too.
 // From each it checks the same change description.
 //

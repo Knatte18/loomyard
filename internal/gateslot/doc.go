@@ -271,6 +271,7 @@
 // TestCountFindingLine renders the line of its test count finding.
 // All open alike, and WithoutBudgetLines drops them and the budget line.
 // TestCountNoticeLine renders the line of a test count that a later call judges, which is no finding.
+// TestCountRiseText renders a rise with no run and no opening of a finding's line.
 //
 // # Cost baselines
 //

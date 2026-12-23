@@ -71,6 +71,8 @@
 // its way forward is a row or an assertion in an existing test, or a stated rise.
 // It fails the run as a budget finding does, and the closing budget line names its package too.
 // The baseline is the merge base's tree, so a landing that cuts tests lowers it for every branch that holds the landing.
+// `TestCountRises` counts and judges the same way with no tier run, for every package the change touches.
+// It returns an error for a count that does not read, where the check of a run logs it.
 //
 // # Cost ratchet
 //

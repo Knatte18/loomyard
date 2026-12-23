@@ -428,6 +428,7 @@ The gate holds each Go test package to that by its count of tests.
   in the calls the cost ratchet judges, and the finding names both counts.
   A `card` gate call over uncommitted work that does not name the plan's last card passes the rise with a notice,
   since a later card may delete tests; the call over the batch's committed cards judges the count.
+- `lym loom lint-limits` makes the same count of the working tree with no test run.
 - A change that needs a new top-level test states why with `lym gate baseline raise <package>... --reason <why>`,
   and its change description names the test.
   The rise passes the count in that task's own calls, and on a batch's chain commit, until the task lands.

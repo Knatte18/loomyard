@@ -677,6 +677,7 @@ func TestVerbUsesLightweightWiring(t *testing.T) {
 		{"LintComments", "lint-comments", true},
 		{"LintPattern", "lint-pattern", true},
 		{"LintTiers", "lint-tiers", true},
+		{"LintLimits", "lint-limits", true},
 		{"StripNotebooks", "strip-notebooks", true},
 		{"InsertCard", "insert-card", true},
 		{"RemoveCard", "remove-card", true},

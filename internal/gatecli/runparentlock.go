@@ -15,7 +15,7 @@ import (
 func originSlug(location *lymcwd.Location) string {
 	_, found, err := fabricengine.ReadOrigin(location)
 	if err != nil {
-		logger.Warn("gate test: could not read the fabric origin record; the run record carries no slug", "cause", err)
+		logger.Warn("could not read the fabric origin record, so the task has no known slug", "cause", err)
 		return ""
 	}
 	if !found {

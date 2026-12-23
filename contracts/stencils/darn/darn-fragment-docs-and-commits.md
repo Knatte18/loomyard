@@ -13,6 +13,10 @@
 6. Commit on the task branch after each coherent step, at the point item 3 names, in small commits.
    Before each commit, check the comments you changed with `lym loom lint-comments --base <the merge base of HEAD with the parent tip>`,
    which lints the working tree from the commit the verify gate lints comments from.
+   In the same message run `lym loom lint-limits`, which finds in seconds, with no test run,
+   each help text over its byte cap and each package that declares more tests than its budget allows; fix what either reports.
+   A text listed under `partly_read` was measured only in part,
+   so when you lengthened one, measure the built command's help text yourself or take out as many bytes as you added.
    Never hold the change uncommitted until the end:
    a stall, a dead session or a reboot then loses at most one step, and your parent sees your progress in the branch's history.
    Never push: the landing steps that follow push the branch.
