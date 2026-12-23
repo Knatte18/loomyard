@@ -486,7 +486,7 @@ and leaves the rest of the report as it was.
 - [retro-20261116-115411](retro/retro-20261116-115411/report.md) — ten runs landed up to 2026-11-16T11:54:11Z, audited from their transcripts, with four proposals to the agent environment, most severe first.
   Outcome: all four proposals were acted on: the reviewer's diff is staged in pieces (`0acf880f6`), refusals say nothing ran (`a3b16a709`), and a rubric line was added and the clause deleted (`7ecfcaeb3`).
 - [retro-20261223-153109](retro/retro-20261223-153109/report.md) — 17 runs landed up to 2026-12-23T15:31:09Z, audited from their records and transcripts, with six proposals to the agent environment, most severe first.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: open; proposal 1 is acted on (`retro-reads-every-account`), as `retro.sh` now reads every account's transcripts and fails when it finds none; nothing has yet acted on the other five.
 - [bug-hunt-runs](bug-hunt-runs.md) — a read-only hunt for faults that break a run or lose data in the run engine's packages, the most harmful filed as bug notes and the rest listed with why they were left.
   Outcome: open; arbiter-attempt-torn-record and decision-record-inplace-write are fixed, the arbiter records and the decision record now written through an atomic replace.
 

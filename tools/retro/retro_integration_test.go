@@ -1,7 +1,7 @@
 //go:build !windows
 
-// retro_integration_test.go runs retro.sh over a fixture records repository and transcript root.
-// It checks the tables the script writes and a row of the figures it renders.
+// retro_integration_test.go runs retro.sh over a fixture records repository and the transcript roots of two accounts.
+// It checks the tables the script writes, a row of the figures it renders and its exit when it finds no transcript.
 
 package retro
 
@@ -9,12 +9,14 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -24,20 +26,21 @@ import (
 
 // session is one row of sessions.jsonl.
 type session struct {
-	Slug        string  `json:"slug"`
-	Session     string  `json:"session"`
-	Kind        string  `json:"kind"`
-	Title       string  `json:"title"`
-	Row         string  `json:"row"`
-	Model       string  `json:"model"`
-	Cost        float64 `json:"cost"`
-	Turns       int     `json:"turns"`
-	Calls       int     `json:"calls"`
-	LookupTurns int     `json:"lookup_turns"`
-	SerialSaved int     `json:"serial_saved"`
-	Refusals    int     `json:"refusals"`
-	GateRuns    int     `json:"gate_runs"`
-	GateFails   int     `json:"gate_fails"`
+	Slug    string `json:"slug"`
+	Session string `json:"session"`
+	Kind    string `json:"kind"`
+	Title   string `json:"title"`
+	Row     string `json:"row"`
+	Model   string `json:"model"`
+	// Cost is nil when the session's price is unknown.
+	Cost        *float64 `json:"cost"`
+	Turns       int      `json:"turns"`
+	Calls       int      `json:"calls"`
+	LookupTurns int      `json:"lookup_turns"`
+	SerialSaved int      `json:"serial_saved"`
+	Refusals    int      `json:"refusals"`
+	GateRuns    int      `json:"gate_runs"`
+	GateFails   int      `json:"gate_fails"`
 }
 
 // writeFile writes content to path, creating its directory.
@@ -67,7 +70,7 @@ func readLines(t *testing.T, path string) []string {
 }
 
 // buildRecords makes a records repository with an archive tag for run-a.
-// The tag holds three usage records of one row, a shed status and two review facts files.
+// The tag holds four usage records of one row, one of them unpriced, a shed status and two review facts files.
 func buildRecords(t *testing.T, dir string) {
 	t.Helper()
 	gitkit.Git(t, dir, "init", "-b", "main")
@@ -78,6 +81,8 @@ func buildRecords(t *testing.T, dir string) {
 		`{"session_id":"s2","row":"Darn-Write","role":"darn","model":"claude-opus-5-5","cost_usd":0.5}`)
 	writeFile(t, filepath.Join(dir, lymdirs.LymDirName, "usage", "session-s3.json"),
 		`{"session_id":"s3","row":"Darn-Write","role":"darn","model":"claude-opus-5-5","cost_usd":1.2}`)
+	writeFile(t, filepath.Join(dir, lymdirs.LymDirName, "usage", "session-s5.json"),
+		`{"session_id":"s5","row":"Darn-Write","role":"darn","model":"claude-new","cost_usd":null}`)
 	writeFile(t, filepath.Join(dir, lymdirs.LymDirName, "shed", "run-a", "status.json"), `{"history":[
 		{"producer":"Darn-Write","outcome":"done","at":"2026-11-10T11:00:00Z","gate_attempts":2,"gate_spans":[
 			{"gate":"verify","kind":"gate","start":"2026-11-10T10:00:00Z","end":"2026-11-10T10:05:00Z"},
@@ -127,17 +132,19 @@ func TestRetroScript_WritesTheFiguresOfEachRun(t *testing.T) {
 	}
 
 	root := t.TempDir()
-	records, projects, hub, out := filepath.Join(root, "records"), filepath.Join(root, "projects"), filepath.Join(root, "hub"), filepath.Join(root, "out")
+	records, home, hub, out := filepath.Join(root, "records"), filepath.Join(root, "home"), filepath.Join(root, "hub"), filepath.Join(root, "out")
 	if err := os.MkdirAll(records, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	buildRecords(t, records)
-	runDir := filepath.Join(projects, strings.Map(func(r rune) rune {
+	runDirName := strings.Map(func(r rune) rune {
 		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
 			return r
 		}
 		return '-'
-	}, filepath.Join(hub, "run-a")))
+	}, filepath.Join(hub, "run-a"))
+	defaultDir := filepath.Join(home, ".claude", "projects", runDirName)
+	runDir := filepath.Join(home, ".claude-account1", "projects", runDirName)
 	// The sixth call, a gate run moved to the background, fails only in the task notification that follows it.
 	notification, _ := json.Marshal(map[string]any{"type": "queue-operation",
 		"content": "<task-notification><tool-use-id>tf</tool-use-id><summary>Background command failed (exit code 1)</summary></task-notification>"})
@@ -153,8 +160,16 @@ func TestRetroScript_WritesTheFiguresOfEachRun(t *testing.T) {
 		[]string{"package a", "a.go:1:Foo", "PreToolUse:Bash hook error: rm on a computed path is refused here", "Exit code 1\nFAIL", "ok",
 			"Command was moved to the background with ID: b1"})+string(notification)+"\n")
 	edit := []map[string]any{{"name": "Edit", "input": map[string]any{"file_path": "/w/a.go"}}}
-	writeFile(t, filepath.Join(runDir, "s2.jsonl"), transcriptLines("ly:run-a:darn", append(edit, edit...), []string{"ok", "ok"}))
+	// The default account holds an older copy of s1, made before the session went on under account 1, and s2 alone.
+	olderCopy := filepath.Join(defaultDir, "s1.jsonl")
+	writeFile(t, olderCopy, transcriptLines("ly:run-a:darn", edit, []string{"ok"}))
+	copied := time.Date(2026, 11, 10, 10, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(olderCopy, copied, copied); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(defaultDir, "s2.jsonl"), transcriptLines("ly:run-a:darn", append(edit, edit...), []string{"ok", "ok"}))
 	writeFile(t, filepath.Join(runDir, "s3.jsonl"), transcriptLines("ly:run-a:darn", edit, []string{"ok"}))
+	writeFile(t, filepath.Join(runDir, "s5.jsonl"), transcriptLines("ly:run-a:darn", append(edit, edit...), []string{"ok", "ok"}))
 	writeFile(t, filepath.Join(runDir, "s4.jsonl"), transcriptLines("ly:run-a:gate-fixer", edit, []string{"ok"}))
 	writeFile(t, filepath.Join(runDir, "s1/subagents/agent-f1.jsonl"), transcriptLines("",
 		[]map[string]any{{"name": "Glob", "input": map[string]any{"pattern": "*.go"}}}, []string{"a.go"}))
@@ -163,11 +178,18 @@ func TestRetroScript_WritesTheFiguresOfEachRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := execkit.Command("bash", script, out, "run-a", "run-gone")
-	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "PROJECTS="+projects, "HUB="+hub, "RECORDS="+records)
-	if output, err := cmd.CombinedOutput(); err != nil {
+	retro := func(outDir string, slugs ...string) ([]byte, error) {
+		cmd := execkit.Command("bash", append([]string{script, outDir}, slugs...)...)
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "HOME="+home, "PROJECTS=", "HUB="+hub, "RECORDS="+records)
+		return cmd.CombinedOutput()
+	}
+	if output, err := retro(out, "run-a", "run-gone"); err != nil {
 		t.Fatalf("retro.sh = %v; want success:\n%s", err, output)
+	}
+	var exit *exec.ExitError
+	if output, err := retro(filepath.Join(root, "out-gone"), "run-gone"); !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		t.Errorf("retro.sh over a run with no transcript = %v; want exit 1:\n%s", err, output)
 	}
 
 	var got []session
@@ -178,13 +200,15 @@ func TestRetroScript_WritesTheFiguresOfEachRun(t *testing.T) {
 		}
 		got = append(got, row)
 	}
+	usd := func(cost float64) *float64 { return &cost }
 	want := []session{
-		{Slug: "run-a", Session: "s1", Kind: "main", Title: "ly:run-a:darn", Row: "Darn-Write", Model: "claude-opus-5-5", Cost: 0.6,
+		{Slug: "run-a", Session: "s1", Kind: "main", Title: "ly:run-a:darn", Row: "Darn-Write", Model: "claude-opus-5-5", Cost: usd(0.6),
 			Turns: 6, Calls: 6, LookupTurns: 2, SerialSaved: 1, Refusals: 1, GateRuns: 2, GateFails: 2},
 		{Slug: "run-a", Session: "agent-f1", Kind: "fork", Turns: 1, Calls: 1, LookupTurns: 1},
-		{Slug: "run-a", Session: "s2", Kind: "main", Title: "ly:run-a:darn", Row: "Darn-Write", Model: "claude-opus-5-5", Cost: 0.5, Turns: 2, Calls: 2},
-		{Slug: "run-a", Session: "s3", Kind: "main", Title: "ly:run-a:darn", Row: "Darn-Write", Model: "claude-opus-5-5", Cost: 1.2, Turns: 1, Calls: 1},
+		{Slug: "run-a", Session: "s2", Kind: "main", Title: "ly:run-a:darn", Row: "Darn-Write", Model: "claude-opus-5-5", Cost: usd(0.5), Turns: 2, Calls: 2},
+		{Slug: "run-a", Session: "s3", Kind: "main", Title: "ly:run-a:darn", Row: "Darn-Write", Model: "claude-opus-5-5", Cost: usd(1.2), Turns: 1, Calls: 1},
 		{Slug: "run-a", Session: "s4", Kind: "main", Title: "ly:run-a:gate-fixer", Turns: 1, Calls: 1},
+		{Slug: "run-a", Session: "s5", Kind: "main", Title: "ly:run-a:darn", Row: "Darn-Write", Model: "claude-new", Turns: 2, Calls: 2},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("sessions.jsonl = %+v; want %+v", got, want)
@@ -213,9 +237,10 @@ func TestRetroScript_WritesTheFiguresOfEachRun(t *testing.T) {
 			`{"slug":"run-a","session":"s1","row":"Darn-Write","role":"darn","model":"claude-opus-5-5","cost":0.6}`,
 			`{"slug":"run-a","session":"s2","row":"Darn-Write","role":"darn","model":"claude-opus-5-5","cost":0.5}`,
 			`{"slug":"run-a","session":"s3","row":"Darn-Write","role":"darn","model":"claude-opus-5-5","cost":1.2}`,
+			`{"slug":"run-a","session":"s5","row":"Darn-Write","role":"darn","model":"claude-new","cost":null}`,
 		}},
 		{"keys.jsonl", []string{`{"slug":"run-a","perch":"code","key":"stale-doc","rounds":"1, 2"}`}},
-		{"missing.jsonl", []string{`{"slug":"run-gone","what":"archive tag"}`, `{"slug":"run-gone","what":"transcript directory (Claude Code layout)"}`}},
+		{"missing.jsonl", []string{`{"slug":"run-gone","what":"archive tag"}`, `{"slug":"run-gone","what":"transcript (Claude Code layout)"}`}},
 	}
 	for _, table := range tables {
 		if got := readLines(t, filepath.Join(out, table.file)); !reflect.DeepEqual(got, table.want) {
@@ -225,8 +250,8 @@ func TestRetroScript_WritesTheFiguresOfEachRun(t *testing.T) {
 
 	figures := readLines(t, filepath.Join(out, "figures.md"))
 	for _, want := range []string{
-		"| run-a | 4 | 1 | $2.3 | 2 | 1 | 1 | code 2 |",
-		"| Darn-Write | 3 | 2 | $0.6 | run-a s1 (6 turns, $0.6); run-a s3 (1 turns, $1.2) |",
+		"| run-a | 5 | 1 | $2.3 + unpriced | 2 | 1 | 1 | code 2 |",
+		"| Darn-Write | 4 | 2 | $0.6 | run-a s1 (6 turns, $0.6); run-a s3 (1 turns, $1.2) |",
 		"| code | Findings | 4 |",
 		"| code | design | 3 |",
 		"- run-a code: `stale-doc`, rounds 1, 2",

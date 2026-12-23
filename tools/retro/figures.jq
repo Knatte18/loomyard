@@ -2,10 +2,17 @@
 # each passed slurped under its own name: $sessions, $refusals, $rows, $facts, $keys, $missing and $usage.
 # A producer's outlier is a session of a row with at least three sessions,
 # whose turns or cost reach twice the row's median.
+# A null cost is unknown: it is in no median and no sum, makes no outlier and is shown as unpriced.
 
-def median: sort | if length == 0 then 0 elif length % 2 == 1 then .[length / 2 | floor] else (.[length / 2 - 1] + .[length / 2]) / 2 end;
-def money: . * 100 | round / 100 | tostring | "$" + .;
+def median: sort | if length == 0 then null elif length % 2 == 1 then .[length / 2 | floor] else (.[length / 2 - 1] + .[length / 2]) / 2 end;
+def money: if . == null then "unpriced" else . * 100 | round / 100 | tostring | "$" + . end;
+def total_cost: map(values) as $priced
+  | if length == 0 then "-"
+    elif ($priced | length) == 0 then "unpriced"
+    else ($priced | add | money) + (if ($priced | length) < length then " + unpriced" else "" end) end;
 def cell: tostring | gsub("\\|"; "\\|");
+# shown_id shortens a session's id and keeps a fork's whole, since forks' ids share their first characters.
+def shown_id: if .kind == "fork" then .session else .session[0:8] end;
 
 ($sessions | map(select(.kind == "main"))) as $main
 | ([$sessions[].slug, $rows[].slug, $usage[].slug] | unique) as $slugs
@@ -18,7 +25,7 @@ def cell: tostring | gsub("\\|"; "\\|");
   ($slugs[] as $s
    | ([$facts[] | select(.slug == $s)] | group_by(.perch) | map("\(.[0].perch) \(map(.round) | max)") | join(", ")) as $rounds
    | "| \($s) | \([$main[] | select(.slug == $s)] | length) | \([$sessions[] | select(.slug == $s and .kind == "fork")] | length)"
-     + " | \([$usage[] | select(.slug == $s) | .cost] | add // 0 | money)"
+     + " | \(([$usage[] | select(.slug == $s) | .cost] + [$main[] | select(.slug == $s and (.session as $id | any($usage[]; .session == $id) | not)) | null] | total_cost))"
      + " | \([$rows[] | select(.slug == $s) | .verify_runs] | add // 0) | \([$rows[] | select(.slug == $s) | .verify_reworks] | add // 0)"
      + " | \([$main[] | select(.slug == $s and (.title | endswith(":gate-fixer")))] | length) | \(if $rounds == "" then "none" else $rounds end) |"),
   "",
@@ -27,8 +34,8 @@ def cell: tostring | gsub("\\|"; "\\|");
   "| Row | Sessions | Median turns | Median cost | Outliers |",
   "| --- | --- | --- | --- | --- |",
   ($main | map(select(.row != "")) | group_by(.row)[]
-   | (map(.turns) | median) as $mt | (map(.cost) | median) as $mc
-   | (if length >= 3 then [.[] | select(.turns >= 2 * $mt or .cost >= 2 * $mc) | "\(.slug) \(.session[0:8]) (\(.turns) turns, \(.cost | money))"] else [] end) as $out
+   | (map(.turns) | median) as $mt | (map(.cost | values) | median) as $mc
+   | (if length >= 3 then [.[] | select(.turns >= 2 * $mt or (.cost != null and .cost >= 2 * $mc)) | "\(.slug) \(shown_id) (\(.turns) turns, \(.cost | money))"] else [] end) as $out
    | "| \(.[0].row) | \(length) | \($mt) | \($mc | money) | \(if ($out | length) == 0 then "-" else $out | join("; ") end) |"),
   "",
   "## Serial single lookups",
@@ -38,7 +45,7 @@ def cell: tostring | gsub("\\|"; "\\|");
   "| Run | Session | Kind | Title | Turns | Lookup turns | Serial |",
   "| --- | --- | --- | --- | --- | --- | --- |",
   ($sessions | map(select(.serial_saved > 0)) | sort_by(-.serial_saved)[]
-   | "| \(.slug) | \(.session[0:8]) | \(.kind) | \(.title | cell) | \(.turns) | \(.lookup_turns) | \(.serial_saved) |"),
+   | "| \(.slug) | \(shown_id) | \(.kind) | \(.title | cell) | \(.turns) | \(.lookup_turns) | \(.serial_saved) |"),
   "",
   "## Refused commands",
   "",
@@ -48,13 +55,13 @@ def cell: tostring | gsub("\\|"; "\\|");
   "",
   "| Run | Session | Kind | Turn | Tool | Refusal |",
   "| --- | --- | --- | --- | --- | --- |",
-  ($refusals[] | "| \(.slug) | \(.session[0:8]) | \(.kind) | \(.turn) | \(.tool) | \(.refusal | cell) |"),
+  ($refusals[] | "| \(.slug) | \(shown_id) | \(.kind) | \(.turn) | \(.tool) | \(.refusal | cell) |"),
   "",
   "## Agent gate runs",
   "",
   "| Run | Session | Title | Gate runs | Failed |",
   "| --- | --- | --- | --- | --- |",
-  ($sessions | map(select(.gate_runs > 0))[] | "| \(.slug) | \(.session[0:8]) | \(.title | cell) | \(.gate_runs) | \(.gate_fails) |"),
+  ($sessions | map(select(.gate_runs > 0))[] | "| \(.slug) | \(shown_id) | \(.title | cell) | \(.gate_runs) | \(.gate_fails) |"),
   "",
   "## Review findings by column",
   "",

@@ -30,8 +30,11 @@ Read what the figures point at, and nothing they do not.
 Read at most {{.read_cap}} moments in all.
 A moment is one span of at most 30 turns of one session's transcript,
 or one stencil, heddle passage or section of `CLAUDE.local.md` that a span showed an agent acting on.
-A session's transcript is `<session>.jsonl` under the run's directory in `~/.claude/projects`,
-and a fork's lies under `<session>/subagents/`; read a span with `jq`, never the whole file.
+A session's transcript is `<session>.jsonl` under the run's directory in `~/.claude/projects`
+or in a numbered account's `~/.claude-account<n>/projects`, and one run's sessions can be split over several of them;
+a fork's lies under `<session>/subagents/`.
+When several accounts hold a copy of one transcript, read the most recently written, which is the one `figures.md` counts.
+Read a span with `jq`, never the whole file.
 
 Answer each question for the runs, with the moment that shows the answer:
 
@@ -53,7 +56,7 @@ Route each proposal by the fault it fixes:
 - A new prompt sentence is the last resort: propose one only when no check, rubric line or deletion fits, and say why.
 
 Each proposal names the file it changes, the route, and the moment it traces to:
-the run's slug, the session's first eight characters and the turn.
+the run's slug, the session as `figures.md` names it and the turn.
 
 ## 4. The report
 
