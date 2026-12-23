@@ -46,7 +46,7 @@ const driverLockFileName = "driver.lock"
 // driveWaitFileName is the filename of the Go driver's wait record, whose path DriveWaitRecord returns.
 const driveWaitFileName = "drive-wait.json"
 
-// settleRecordsFileName is the filename of the Go driver's settle records, whose path SettleRecords returns.
+// settleRecordsFileName is the filename of a run's settle records, whose path SettleRecords returns.
 const settleRecordsFileName = "go-settle.jsonl"
 
 // stopRecordFileName is the filename of the Go driver's stop record, whose path StopRecordFile returns.
@@ -537,7 +537,7 @@ func CancelMarkerLock(l *lymcwd.Location, runID string) string {
 	return filepath.Join(ScratchRoot(l), runSegment(l, runID)+".cancel.lock")
 }
 
-// SettleRecords returns the path to the Go driver's settle records, settleRecordsFileName under RunDir(l, runID).
+// SettleRecords returns the path to a run's settle records, settleRecordsFileName under RunDir(l, runID).
 // It sits beside the drive reports, and a status commit stages it through SettleRecordsRel.
 func SettleRecords(l *lymcwd.Location, runID string) string {
 	return filepath.Join(RunDir(l, runID), settleRecordsFileName)
@@ -580,7 +580,7 @@ type RunTreeRels struct {
 	DriveReports string
 	Arbiter      string
 	Alignment    string
-	// SettleRecords is the Go driver's settle-records file.
+	// SettleRecords is the run's settle-records file.
 	SettleRecords string
 }
 

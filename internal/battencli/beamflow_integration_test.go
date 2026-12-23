@@ -38,6 +38,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/pawlengine"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
@@ -511,7 +512,7 @@ func TestBeamFlow_ParentsVerbsAndNoticesFollowTheBeam(t *testing.T) {
 		}
 	})
 
-	t.Run("MemberAgentsAreToldTheRunsParentOrch", func(t *testing.T) {
+	t.Run("MemberAgentsAreToldTheParentOrchAndAHandBackClosesAnAttempt", func(t *testing.T) {
 		c := &battenCLI{location: h.Location, slug: "m"}
 
 		tackler, err := c.loadedTacklerDeps()
@@ -525,6 +526,24 @@ func TestBeamFlow_ParentsVerbsAndNoticesFollowTheBeam(t *testing.T) {
 
 		if tackler.Prompt.ParentName != "tst:b:orch" || arbiter.Prompt.ParentName != "tst:b:orch" {
 			t.Errorf("tackler, arbiter ParentName = %q, %q; want tst:b:orch", tackler.Prompt.ParentName, arbiter.Prompt.ParentName)
+		}
+
+		key := sheddriver.StopKey{CurrentProducer: "Run-Loom", HistoryLength: 1, State: string(shedengine.StateBlocked)}
+		handedBackAt := time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
+		record := sheddriver.SettleRecord{StopKey: key, Settler: shedrun.SettlerParent, Action: shedrun.SettleHandBack, At: handedBackAt}
+		if err := sheddriver.AppendSettleRecord(shedrun.SettleRecords(h.Location, "m"), record); err != nil {
+			t.Fatalf("AppendSettleRecord() = %v; want nil", err)
+		}
+		// The next subtest expects a hub with no run.
+		t.Cleanup(func() {
+			if err := os.RemoveAll(shedrun.RunDir(h.Location, "m")); err != nil {
+				t.Errorf("remove the run of m: %v", err)
+			}
+		})
+		for spawned, want := range map[time.Time]bool{handedBackAt.Add(-time.Minute): true, handedBackAt.Add(time.Minute): false} {
+			if got, err := arbiter.Closed(key, spawned); err != nil || got != want {
+				t.Errorf("arbiter.Closed(key, %s) = %v, %v; want %v, nil", spawned, got, err, want)
+			}
 		}
 	})
 

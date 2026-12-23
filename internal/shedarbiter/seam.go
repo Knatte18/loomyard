@@ -3,6 +3,8 @@
 package shedarbiter
 
 import (
+	"time"
+
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 )
@@ -13,7 +15,7 @@ import (
 // it maps the settled envelope onto the outcome the driver reads, with role loomengine.ArbiterRole.
 // A resume records each of its rulings in the run's decision record.
 // It carries the call's deferred-findings note, when the call leaves one, then the note of each ruling's follow-up work.
-// AttemptEnvelope reads the stop envelope path an attempt directory recorded.
+// AttemptEnvelope reads the stop envelope path and the spawn time an attempt directory recorded.
 func Seam(deps Deps, runID string, escalationEligible func(producer string) bool) *sheddriver.ArbiterSeam {
 	return &sheddriver.ArbiterSeam{
 		EscalationPending: func(producer string) (bool, error) {
@@ -60,9 +62,9 @@ func Seam(deps Deps, runID string, escalationEligible func(producer string) bool
 			}
 			return outcome, nil
 		},
-		AttemptEnvelope: func(attemptDir string) (string, error) {
+		AttemptEnvelope: func(attemptDir string) (string, time.Time, error) {
 			attempt, err := loomengine.ReadArbiterAttempt(attemptDir)
-			return attempt.EnvelopePath, err
+			return attempt.EnvelopePath, attempt.SpawnedAt, err
 		},
 	}
 }

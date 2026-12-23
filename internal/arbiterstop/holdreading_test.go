@@ -165,6 +165,8 @@ func TestHoldReading(t *testing.T) {
 	otherKey := sheddriver.StopKey{CurrentProducer: "Plan-Bouncer", HistoryLength: 9, State: "awaiting"}
 	withAttempt := eligible
 	withAttempt.Attempt, withAttempt.AttemptDeadline = true, deadline
+	withHandOn := withAttempt
+	withHandOn.HandOnAt = handOnAt
 	withMarks := withAttempt
 	withMarks.HandOnAt, withMarks.AppliedAt = handOnAt, appliedAt
 	withHandOver := eligible
@@ -217,6 +219,22 @@ func TestHoldReading(t *testing.T) {
 				f.applied(dir, appliedAt)
 			},
 			want: withMarks,
+		},
+		{
+			name: "an applied attempt already handed to the parent reads as no attempt", producer: "Plan-Write", state: shedengine.StateBlocked,
+			setup: func(f *holdFixture, key sheddriver.StopKey) {
+				f.applied(f.attempt(key, deadline), appliedAt)
+				f.settle(key, shedrun.SettleHandBack, holdBase)
+			},
+			want: eligible,
+		},
+		{
+			name: "a hand-on keeps its time once the driver has recorded the hand-back", producer: "Plan-Write", state: shedengine.StateBlocked,
+			setup: func(f *holdFixture, key sheddriver.StopKey) {
+				f.envelope(f.attempt(key, deadline), loomengine.ArbiterVerdictHandOn, handOnAt)
+				f.settle(key, shedrun.SettleHandBack, handOnAt)
+			},
+			want: withHandOn,
 		},
 		{
 			name: "a resume envelope leaves HandOnAt zero", producer: "Plan-Write", state: shedengine.StateBlocked,

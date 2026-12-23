@@ -1,4 +1,6 @@
-// settle.go declares the Go driver's settle-record format: the record, the stop identity it names, the settler and action vocabularies, and the tolerant decoder over a file's bytes.
+// settle.go declares the settle-record format a run's drivers write:
+// the record, the stop identity it names, the settler and action vocabularies,
+// and the tolerant decoder over a file's bytes.
 
 package shedrun
 

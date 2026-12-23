@@ -48,8 +48,15 @@ func TestDriveHandBack(t *testing.T) {
 			wantReport: []string{
 				"run-1", "Reason: the review needs a decision", "an awaiting stop: planned hand-back", "tackler attempt 1: verdict hand-back, cause timeout, verdict file /t/verdict.yaml",
 				"widen the task?", "Friction directory: /friction", "Repair directory: /repair", "history length 4", "sent: Run run-1 stopped with a question",
+				"Reason: the review needs a decision. Question: widen the task?",
 			},
 			wantSent: 1, wantParked: true,
+		},
+		{
+			name: "a judged blocked stop with no question tells the parent the run stopped and why",
+			h:    driveHandBack{RunID: "run-1", Judged: true, Stop: Stop{OK: true, State: "blocked", LoopState: "blocked"}}, orchRecorded: true,
+			wantReport: []string{"sent: Run run-1 stopped; stop report ", "Reason: the review needs a decision. Answer briefly"},
+			wantSent:   1, wantParked: true,
 		},
 		{
 			name: "failed send appears in the report", h: baseHandBack, orchRecorded: true, notifyErr: errors.New("queue full"),

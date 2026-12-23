@@ -32,6 +32,7 @@ type driveAttemptNote struct {
 // driveHandBack describes one hand-back.
 // Question is the parent question, and Relay the parent notice to relay verbatim.
 // DoneFrictionFailed is set when a done run reported friction: failed, which notifies without parking.
+// Cause is the failure that kept the driver from acting, empty when there was none.
 // Judged is set when the tackler or the arbiter was asked to judge the stop, whatever it answered.
 // Stamp is the halt facts' stamps every notice of the hand-back ends with, empty for a stop outside the settlement table.
 type driveHandBack struct {
@@ -41,6 +42,7 @@ type driveHandBack struct {
 	Rules              []string
 	Attempts           []driveAttemptNote
 	Question           string
+	Cause              string
 	Relay              string
 	DoneFrictionFailed bool
 	Judged             bool
@@ -54,14 +56,16 @@ type driveHandBack struct {
 // Batten still sends its own state-changed notice once the run parks, so the parent hears both at such a stop.
 // Unwatched, the same are sent, plus that run-id line at every other hand-back;
 // a done stop sends nothing else.
+// A question and a run-id line also carry reason, the stop's own, on one line.
 // Every notice ends with h.Stamp.
-func driveNotices(h driveHandBack, watched bool) []string {
+func driveNotices(h driveHandBack, reason string, watched bool) []string {
+	reason = strings.Join(strings.Fields(reason), " ")
 	var notices []string
 	if h.Relay != "" {
 		notices = append(notices, h.Relay+" "+driveNoticeTail)
 	}
 	if h.Question != "" {
-		notices = append(notices, fmt.Sprintf("Run %s stopped with a question; stop report %s. Question: %s %s", h.RunID, h.ReportPath, h.Question, driveNoticeTail))
+		notices = append(notices, fmt.Sprintf("Run %s stopped with a question; stop report %s. Reason: %s. Question: %s %s", h.RunID, h.ReportPath, reason, h.Question, driveNoticeTail))
 	}
 	if h.DoneFrictionFailed {
 		notices = append(notices, fmt.Sprintf("Run %s is done but reported friction: failed; stop report %s. %s", h.RunID, h.ReportPath, driveNoticeTail))
@@ -69,7 +73,7 @@ func driveNotices(h driveHandBack, watched bool) []string {
 	done := h.Stop.Key().State == string(shedengine.StateDone)
 	judgedBlocked := h.Judged && h.Stop.Key().State == string(shedengine.StateBlocked)
 	if (!watched || judgedBlocked) && len(notices) == 0 && !done {
-		notices = append(notices, fmt.Sprintf("Run %s stopped; stop report %s. %s", h.RunID, h.ReportPath, driveNoticeTail))
+		notices = append(notices, fmt.Sprintf("Run %s stopped; stop report %s. Reason: %s. %s", h.RunID, h.ReportPath, reason, driveNoticeTail))
 	}
 	for i := range notices {
 		notices[i] += h.Stamp
@@ -152,7 +156,7 @@ type HandBackDeps struct {
 // Releasing the driver lock and exiting are the caller's.
 func handBackRun(d HandBackDeps, h driveHandBack, report driveReport, watched bool) error {
 	report.At = d.Now()
-	if notices := driveNotices(h, watched); len(notices) > 0 {
+	if notices := driveNotices(h, report.Reason, watched); len(notices) > 0 {
 		orchRecorded, err := d.OrchRecorded()
 		if err != nil {
 			logger.Warn("sheddriver: drive: orch strand lookup failed; queueing no notice", "run", h.RunID, "error", err)

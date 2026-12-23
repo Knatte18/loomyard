@@ -23,6 +23,7 @@ import (
 // So an error stop is never eligible here.
 // An awaiting stop that is not eligible becomes eligible when its escalation reader reports nothing pending.
 // The stop also needs the newest attempt at its key to carry no applied mark.
+// An applied attempt already handed to the run's parent counts as no attempt.
 // The arbiter records a circling decision before a resume.
 // That makes the escalation non-pending while the attempt still stands.
 // A stop that is not eligible returns the zero reading at once; any read error is returned.
@@ -30,6 +31,7 @@ func HoldReading(location *lymcwd.Location, status shedengine.Status) (battenshe
 	readers := NewReaders(location)
 	key := sheddriver.StopKeyOf(status)
 	arbiterDir := shedrun.ArbiterDir(location, shedrun.SelfRunID)
+	settlePath := shedrun.SettleRecords(location, shedrun.SelfRunID)
 
 	var attempts []loomengine.ArbiterAttempt
 	listed := false
@@ -51,7 +53,10 @@ func HoldReading(location *lymcwd.Location, status shedengine.Status) (battenshe
 			if err := listAttempts(); err != nil {
 				return battenshed.ChildArbiterStop{}, err
 			}
-			newest, found := newestAttemptAt(attempts, key)
+			newest, found, err := newestOpenAttempt(attempts, settlePath, key)
+			if err != nil {
+				return battenshed.ChildArbiterStop{}, err
+			}
 			if found {
 				applied, err := loomengine.ArbiterApplied(newest.Dir)
 				if err != nil {
@@ -80,7 +85,11 @@ func HoldReading(location *lymcwd.Location, status shedengine.Status) (battenshe
 		Timeout:    timeout,
 		SpawnsLeft: len(attempts) < maxSpawns,
 	}
-	if newest, found := newestAttemptAt(attempts, key); found {
+	newest, found, err := newestOpenAttempt(attempts, settlePath, key)
+	if err != nil {
+		return battenshed.ChildArbiterStop{}, err
+	}
+	if found {
 		reading.Attempt = true
 		reading.AttemptDeadline = newest.Deadline
 		if reading.HandOnAt, err = handOnTime(newest.Dir); err != nil {
@@ -90,7 +99,7 @@ func HoldReading(location *lymcwd.Location, status shedengine.Status) (battenshe
 			return battenshed.ChildArbiterStop{}, err
 		}
 	}
-	records, err := sheddriver.ReadSettleRecords(shedrun.SettleRecords(location, shedrun.SelfRunID))
+	records, err := sheddriver.ReadSettleRecords(settlePath)
 	if err != nil {
 		return battenshed.ChildArbiterStop{}, err
 	}
@@ -104,6 +113,27 @@ func HoldReading(location *lymcwd.Location, status shedengine.Status) (battenshe
 		break
 	}
 	return reading, nil
+}
+
+// newestOpenAttempt returns the newest attempt at key.
+// It returns none when that attempt is applied and the records at settlePath show it handed to the run's parent.
+func newestOpenAttempt(attempts []loomengine.ArbiterAttempt, settlePath string, key sheddriver.StopKey) (loomengine.ArbiterAttempt, bool, error) {
+	newest, found := newestAttemptAt(attempts, key)
+	if !found {
+		return loomengine.ArbiterAttempt{}, false, nil
+	}
+	applied, err := loomengine.ArbiterApplied(newest.Dir)
+	if err != nil {
+		return loomengine.ArbiterAttempt{}, false, err
+	}
+	if !applied {
+		return newest, true, nil
+	}
+	handedBack, err := sheddriver.HandedBackSince(settlePath, key, newest.SpawnedAt)
+	if err != nil || handedBack {
+		return loomengine.ArbiterAttempt{}, false, err
+	}
+	return newest, true, nil
 }
 
 // newestAttemptAt returns the highest-numbered attempt of attempts, which are sorted by number, whose stop key is key.

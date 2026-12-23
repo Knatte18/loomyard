@@ -700,20 +700,24 @@ func (d *goDriver) resumeOpenAttempt(ctx context.Context, status shedengine.Stat
 	if err != nil {
 		return Stop{}, false, err
 	}
-	if attemptClosed(records, key) {
-		return Stop{}, false, nil
-	}
 
 	envelopePath := ""
 	if tacklerDir != "" {
-		if attempt, err := ReadTacklerAttempt(tacklerDir); err == nil {
+		if attempt, err := ReadTacklerAttempt(tacklerDir); err != nil {
+			logger.Warn("sheddriver: drive: the tackler attempt is unreadable", "run", d.deps.RunID, "path", tacklerDir, "error", err)
+		} else if !handedBackAfter(records, key, attempt.SpawnedAt) {
 			envelopePath = attempt.EnvelopePath
 		}
 	}
 	if envelopePath == "" && arbiterDir != "" {
-		if path, err := d.deps.Arbiter.AttemptEnvelope(arbiterDir); err == nil {
+		if path, spawned, err := d.deps.Arbiter.AttemptEnvelope(arbiterDir); err != nil {
+			logger.Warn("sheddriver: drive: the arbiter attempt is unreadable", "run", d.deps.RunID, "path", arbiterDir, "error", err)
+		} else if !handedBackAfter(records, key, spawned) {
 			envelopePath = path
 		}
+	}
+	if envelopePath == "" {
+		return Stop{}, false, nil
 	}
 	raw, err := os.ReadFile(envelopePath)
 	if err != nil {
@@ -727,23 +731,6 @@ func (d *goDriver) resumeOpenAttempt(ctx context.Context, status shedengine.Stat
 	}
 	stop.EnvelopePath = envelopePath
 	return stop, true, nil
-}
-
-// attemptClosed reports whether the settle records hold a hand-back for key later than the key's latest spawn.
-// A key with no spawn record counts any hand-back as later.
-func attemptClosed(records []SettleRecord, key StopKey) bool {
-	var spawned time.Time
-	for _, record := range records {
-		if record.StopKey == key && record.Action == shedrun.SettleSpawn && record.At.After(spawned) {
-			spawned = record.At
-		}
-	}
-	for _, record := range records {
-		if record.StopKey == key && record.Action == shedrun.SettleHandBack && record.At.After(spawned) {
-			return true
-		}
-	}
-	return false
 }
 
 // facts reads the disk facts decideDrive needs for stop; a group the recipe leaves unwired reads as its zero fact.
@@ -952,6 +939,7 @@ func (d *goDriver) handBackStop(stop Stop, decision driveDecision, cause error) 
 	if cause != nil {
 		logger.Warn("sheddriver: drive: the driver could not act at the stop; handing back", "run", d.deps.RunID, "error", cause)
 		h.Rules = []string{"the driver could not act: " + cause.Error()}
+		h.Cause = cause.Error()
 	}
 	if decision.Action == driveActionRelayHandBack {
 		h.Relay = stop.ParentNotice
@@ -1009,11 +997,15 @@ func (d *goDriver) handBack(stop Stop, h driveHandBack) error {
 }
 
 // reportFor builds the stop report of a hand-back at stop that is to be written at reportPath.
-// Its reason is the stop's reason, else its error, else `paused with no recorded reason` for a paused stop, else the state.
+// Its reason is the first of these that is set: the stop's reason, its error and the hand-back's cause.
+// With none set it is `paused with no recorded reason` for a paused stop, else the state.
 func (d *goDriver) reportFor(stop Stop, h driveHandBack, reportPath string) driveReport {
 	reason := stop.Reason
 	if reason == "" {
 		reason = stop.Error
+	}
+	if reason == "" {
+		reason = h.Cause
 	}
 	if reason == "" && stop.Key().State == string(shedengine.StatePaused) {
 		reason = "paused with no recorded reason"

@@ -301,6 +301,7 @@
 //
 // A re-run for a stop key an attempt already arbitrated spawns nothing:
 // it returns that attempt's verdict or waits on its live arbiter until its deadline.
+// Once the stop was handed to the run's parent, a later stop at the same key gets a fresh arbiter within the budget.
 // An applied `resume` whose stop key is unchanged is refused, since the run stopped at the same place again.
 // A `resume` the verb finds unsound reads `hand-on` with cause `precondition`.
 // The verb moves no run itself:
@@ -362,6 +363,7 @@
 // A hand-back leaves a Go-authored stop report and writes the park marker.
 // `lym loom commit-records` commits the pair's records and starts the pair's pusher, which pushes them;
 // its ok envelope carries `committed` and `pusher_started`.
+// With `--park` over a halted run it also records in the settle records that the stop was handed to the run's parent.
 //
 // The pair's pusher passes the pre-push origin reconcile before each push.
 // The landing's commits and pushes and the pull-request record's commits pass it too.

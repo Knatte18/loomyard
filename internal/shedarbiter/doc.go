@@ -24,6 +24,8 @@
 // Every write and removal is logged with why it was made.
 // A call for a stop an earlier attempt already arbitrated spawns nothing:
 // it returns that attempt's verdict, or waits on the attempt's live arbiter.
+// An attempt already handed to the run's parent settles no later stop, not even one at the same stop key:
+// the call then spawns a fresh arbiter within the budget, so a hand-on's question always belongs to the stop at hand.
 // A call ends as a hand-on naming a cause in four cases:
 // a verdict file does not read; a run times out or dies;
 // a resume's precondition fails; the run's parent overrode the attempt.

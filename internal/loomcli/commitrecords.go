@@ -1,5 +1,6 @@
 // commitrecords.go implements the `commit-records` loom verb.
 // The verb commits the run's records at driver stop and starts the pair's pusher.
+// A park also records that the halted stop was handed to the run's parent.
 // The driver writes its stop report after its last `lym shed step`, so no transition commit can capture it,
 // and the Fabric Git Invariant forbids the agent committing it itself:
 // the agent triggers this verb, and the verb commits through fabricengine.
@@ -13,10 +14,16 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/sheddriver"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/spf13/cobra"
 )
 
@@ -70,6 +77,27 @@ func commitAndPark(out io.Writer, d commitStatusDeps, markerPath, reportPath str
 	return code
 }
 
+// recordParkHandBack records, at the time at, that the halted run runID at location was handed to its parent.
+// A run with no status, or one that is running or done, records nothing.
+// A status that does not read or a record that cannot be written is logged and otherwise ignored.
+func recordParkHandBack(location *lymcwd.Location, runID string, at time.Time) {
+	status, found, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(location, runID), shedrun.StatusLock(location, runID))
+	if err != nil {
+		logger.Warn("loomcli: the status is unreadable; the park records no hand-back", "run", runID, "error", err)
+		return
+	}
+	if !found || status.State == shedengine.StateRunning || status.State == shedengine.StateDone {
+		return
+	}
+	record := sheddriver.SettleRecord{
+		StopKey: sheddriver.StopKeyOf(status), Settler: shedrun.SettlerParent, Action: shedrun.SettleHandBack,
+		Outcome: "the driver parked the run", At: at,
+	}
+	if err := sheddriver.AppendSettleRecord(shedrun.SettleRecords(location, runID), record); err != nil {
+		logger.Warn("loomcli: recording the park's hand-back failed", "run", runID, "error", err)
+	}
+}
+
 // commitRecordsCmd builds the `commit-records` subcommand.
 func (c *loomCLI) commitRecordsCmd() *cobra.Command {
 	var park string
@@ -85,9 +113,10 @@ before resuming a batten run whose teardown refused uncommitted run records. A t
 to commit succeeds without adding a commit. The envelope's pusher_started tells whether a pusher
 started.
 
-With --park <report>, a parking driver's command: after the commit, whatever its
-outcome, it writes the driver park marker holding the stop report's path, which
-lym loom start needs to resume the parked session.
+With --park <report>, a parking driver's command: for a halted run it first records in the run's
+settle records that the stop was handed to the run's parent, so a later stop at the same row is
+judged afresh. After the commit, whatever its outcome, it writes the driver park marker holding
+the stop report's path, which lym loom start needs to resume the parked session.
 
 Example:
   lym loom commit-records
@@ -100,6 +129,7 @@ Example:
 			deps := loomCommitStatusDeps(c.location, c.runID)
 			var code int
 			if park != "" {
+				recordParkHandBack(c.location, c.runID, time.Now())
 				code = commitAndPark(cmd.OutOrStdout(), deps, shedrun.ParkMarker(c.location, shedrun.ResolveRunID(c.location, c.runID)), park)
 			} else {
 				code = commitRecordsVerb(cmd.OutOrStdout(), deps)
@@ -108,6 +138,6 @@ Example:
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&park, "park", "", "after committing, write the driver park marker holding this stop report path")
+	cmd.Flags().StringVar(&park, "park", "", "park on this stop report path: record a halted stop's hand-back, commit, then write the park marker")
 	return cmd
 }

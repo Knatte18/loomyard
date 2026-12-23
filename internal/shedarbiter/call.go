@@ -45,6 +45,8 @@ type Input struct {
 
 // Deps is every seam and fixed value a call reads.
 type Deps struct {
+	// Closed reports whether the attempt for key, spawned at spawned, was already handed to the run's parent.
+	Closed func(key sheddriver.StopKey, spawned time.Time) (bool, error)
 	// ReadStatus reads the run's status; found is false when it has no status file.
 	ReadStatus func() (status shedengine.Status, found bool, err error)
 	// Settings is the resolved arbiter role.
@@ -142,10 +144,10 @@ func NewCall(deps Deps, in Input) (*Call, error) {
 }
 
 // Settle returns the validated verdict for the call's stop:
-// an earlier attempt's when one arbitrated this stop, else a fresh attempt's.
+// an earlier attempt's when one arbitrated this stop and was not yet handed to the run's parent, else a fresh attempt's.
 // It spawns at most Settings.MaxSpawns agents per run, counted from the attempt records on disk,
 // so no restart resets the count, and it moves no run itself.
-// A call for the stop an attempt already arbitrated spawns nothing:
+// A call for the stop such an attempt already arbitrated spawns nothing:
 // it returns that attempt's verdict, or waits on its live arbiter.
 func (c *Call) Settle() (loomengine.ArbiterEnvelope, error) {
 	attempts, err := loomengine.ListArbiterAttempts(c.deps.ArbiterDir)
@@ -153,9 +155,18 @@ func (c *Call) Settle() (loomengine.ArbiterEnvelope, error) {
 		return loomengine.ArbiterEnvelope{}, err
 	}
 	for i := len(attempts) - 1; i >= 0; i-- {
-		if attempts[i].StopKey == c.key {
-			return c.settleExisting(attempts[i])
+		if attempts[i].StopKey != c.key {
+			continue
 		}
+		// A row that halts again after the parent's resume can leave the stop key unchanged.
+		closed, err := c.deps.Closed(c.key, attempts[i].SpawnedAt)
+		if err != nil {
+			return loomengine.ArbiterEnvelope{}, err
+		}
+		if closed {
+			continue
+		}
+		return c.settleExisting(attempts[i])
 	}
 	return c.settleFresh(attempts)
 }

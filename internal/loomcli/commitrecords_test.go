@@ -10,12 +10,16 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/pullrequest"
 	"github.com/Knatte18/loomyard/internal/samplerengine"
+	"github.com/Knatte18/loomyard/internal/sheddriver"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -69,6 +73,31 @@ func TestCommitRecordsVerb(t *testing.T) {
 				}
 			}
 		})
+	}
+
+	// A park hands a halted run's stop to the parent, and a running run's park records nothing.
+	// The park stamps its record with the wall clock, so any time in the past reads it.
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, halt := range []shedengine.State{shedengine.StateBlocked, shedengine.StateRunning} {
+		location := hubLocationAt(t, filepath.Join(t.TempDir(), "task"), "")
+		statusFile := shedrun.StatusFile(location, shedrun.SelfRunID)
+		if err := os.MkdirAll(filepath.Dir(statusFile), 0o755); err != nil {
+			t.Fatalf("MkdirAll(%q) = %v", filepath.Dir(statusFile), err)
+		}
+		status := shedengine.Status{CurrentProducer: "Plan-Write", State: halt}
+		if err := state.WriteJSON(statusFile, shedrun.StatusLock(location, shedrun.SelfRunID), status); err != nil {
+			t.Fatalf("write status: %v", err)
+		}
+
+		c := &loomCLI{location: location, runID: shedrun.SelfRunID}
+		// The temporary directory is no worktree, so the commit is refused after the park has recorded.
+		var out bytes.Buffer
+		clihelp.Execute(c.commitRecordsCmd(), &out, []string{"--park", "report.md"})
+
+		got, err := sheddriver.HandedBackSince(shedrun.SettleRecords(location, shedrun.SelfRunID), sheddriver.StopKeyOf(status), at)
+		if want := halt == shedengine.StateBlocked; err != nil || got != want {
+			t.Errorf("handed back after a park of a %s run = %v, %v; want %v, nil", halt, got, err, want)
+		}
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -21,9 +22,9 @@ type ArbiterSeam struct {
 	EscalationPending func(producer string) (bool, error)
 	// Judge spawns the arbiter for the stop request names, or returns the verdict of an earlier attempt.
 	Judge func(request ArbiterRequest) (ArbiterOutcome, error)
-	// AttemptEnvelope returns the stop envelope the arbiter attempt in attemptDir recorded.
-	// A restarted driver reads it for an attempt it finds open.
-	AttemptEnvelope func(attemptDir string) (envelopePath string, err error)
+	// AttemptEnvelope returns the stop envelope the arbiter attempt in attemptDir recorded, and when it was spawned.
+	// A restarted driver reads it for an attempt it finds on disk.
+	AttemptEnvelope func(attemptDir string) (envelopePath string, spawned time.Time, err error)
 	// JudgesFirst reports whether a blocked stop goes to the arbiter before the tackler judges it; nil marks no stop.
 	JudgesFirst func(producer, reason string) bool
 	// BudgetEscalation reports whether the awaiting stop at producer is a review escalation of cause budget.

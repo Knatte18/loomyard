@@ -263,16 +263,7 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 
 	tacklerDeps := sheddriver.TacklerDeps{
 		Closed: func(key sheddriver.StopKey, spawned time.Time) (bool, error) {
-			records, err := sheddriver.ReadSettleRecords(settlePath)
-			if err != nil {
-				return false, err
-			}
-			for _, record := range records {
-				if record.StopKey == key && record.Action == shedrun.SettleHandBack && record.At.After(spawned) {
-					return true, nil
-				}
-			}
-			return false, nil
+			return sheddriver.HandedBackSince(settlePath, key, spawned)
 		},
 		ReadStatus: readStatus,
 		Settings:   tacklerSettings,

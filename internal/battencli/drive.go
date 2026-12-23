@@ -474,16 +474,7 @@ func (c *battenCLI) tacklerDepsFor(settings sheddriver.TacklerSettings, shuttle 
 	settlePath := shedrun.SettleRecords(location, slug)
 	return sheddriver.TacklerDeps{
 		Closed: func(key sheddriver.StopKey, spawned time.Time) (bool, error) {
-			records, err := sheddriver.ReadSettleRecords(settlePath)
-			if err != nil {
-				return false, err
-			}
-			for _, record := range records {
-				if record.StopKey == key && record.Action == shedrun.SettleHandBack && record.At.After(spawned) {
-					return true, nil
-				}
-			}
-			return false, nil
+			return sheddriver.HandedBackSince(settlePath, key, spawned)
 		},
 		ReadStatus: c.readRunStatus,
 		Settings:   settings,
@@ -620,6 +611,9 @@ func (c *battenCLI) loadedArbiterDeps() (shedarbiter.Deps, error) {
 		return shedarbiter.Deps{}, err
 	}
 	return shedarbiter.Deps{
+		Closed: func(key sheddriver.StopKey, spawned time.Time) (bool, error) {
+			return sheddriver.HandedBackSince(shedrun.SettleRecords(location, slug), key, spawned)
+		},
 		ReadStatus: c.readRunStatus,
 		Settings:   settings,
 		ArbiterDir: shedrun.ArbiterDir(location, slug),

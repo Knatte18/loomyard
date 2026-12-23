@@ -84,6 +84,7 @@ func TestArbiterVerb_RecordsNotesAndRulings(t *testing.T) {
 			}
 			var recorded []discussionparser.Ruling
 			deps := shedarbiter.Deps{
+				Closed:     func(sheddriver.StopKey, time.Time) (bool, error) { return false, nil },
 				ReadStatus: func() (shedengine.Status, bool, error) { return status, true, nil },
 				ArbiterDir: filepath.Join(root, "arbiter"),
 				AttemptDir: attemptDir,

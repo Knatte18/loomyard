@@ -100,7 +100,7 @@
 // Every other error of those calls hands back.
 //
 // The settle records at `shedrun.SettleRecords` hold one line per action taken at a stop.
-// The repair cap, the one hand-over per build and the open tackler attempt are counted from them,
+// The repair cap, the one hand-over per build and the open tackler and arbiter attempts are counted from them,
 // so a restarted driver keeps every cap.
 // `Deps.RecordSettlement` receives each record once it is appended, which lets a wiring make a hub event of it;
 // the driver imports no event package itself.
@@ -147,6 +147,8 @@
 // # The hand-back
 //
 // A hand-back writes a markdown stop report, sends the parent its notices and parks the run.
+// A notice that asks a question or says the run stopped names the stop's own reason,
+// so the parent reads what halted the run also when no agent wrote a question for the stop.
 // No notice is queued when no orch strand is recorded.
 // While a batten watches the run, the batten announces a plain stop.
 // The driver still names a blocked stop the tackler or the arbiter was asked to judge.

@@ -1,7 +1,7 @@
-// settle.go declares the Go driver's appender and reader of the settle-records file.
-// The file holds one JSON line per action the driver takes at a stop.
+// settle.go declares the appender and readers of the settle-records file.
+// The file holds one JSON line per action a driver takes at a stop.
 // The repair cap, the one verify retry and the one hand-over per build are counted from these records.
-// A restarted driver therefore keeps every cap.
+// Whether an agent's attempt was already handed to the run's parent is read from them too.
 
 package sheddriver
 
@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -91,6 +92,26 @@ func ReadSettleRecords(path string) ([]SettleRecord, error) {
 		logger.Warn("settle records: skipped a line that does not decode", "path", path, "error", skip)
 	}
 	return records, nil
+}
+
+// HandedBackSince reports whether the settle records at path hold a hand-back for key later than spawned.
+// An attempt spawned at that time was then handed to the run's parent, so a later stop at the same key is a new one.
+func HandedBackSince(path string, key StopKey, spawned time.Time) (bool, error) {
+	records, err := ReadSettleRecords(path)
+	if err != nil {
+		return false, err
+	}
+	return handedBackAfter(records, key, spawned), nil
+}
+
+// handedBackAfter reports whether records hold a hand-back for key later than at.
+func handedBackAfter(records []SettleRecord, key StopKey, at time.Time) bool {
+	for _, record := range records {
+		if record.StopKey == key && record.Action == shedrun.SettleHandBack && record.At.After(at) {
+			return true
+		}
+	}
+	return false
 }
 
 // RestepRecorded reports whether a settle record re-stepped the stop that status names.

@@ -33,7 +33,7 @@ import (
 // It spawns at most `Settings.MaxSpawns` agents per run.
 // The count comes from the attempt records on disk, so no restart resets it.
 // It moves no run itself.
-// A re-run for the stop an attempt already arbitrated spawns nothing:
+// A re-run for the stop an attempt already arbitrated spawns nothing until the stop is handed to the run's parent:
 // it returns that attempt's verdict, or waits on its live arbiter.
 func arbiterVerb(out io.Writer, deps shedarbiter.Deps, in shedarbiter.Input, fileNote func(sheddriver.ArbiterNote) error) int {
 	call, err := shedarbiter.NewCall(deps, in)
@@ -115,9 +115,9 @@ at a row where the task's scope is closed, files them as a board note first.
 A resume that carries rulings records each in the decision record's "## Rulings"
 section, and files each ruling's follow-up as a board note in the task's project.
 
-A re-run for a stop an arbiter already judged spawns nothing: it returns that
-verdict, or waits on the arbiter still running. Each refusal names its way
-forward, the hand-back to the run's parent.
+A re-run for a stop an arbiter already judged, and not yet handed to the run's
+parent, spawns nothing: it returns that verdict, or waits on the arbiter still
+running. Each refusal names its way forward, the hand-back to the run's parent.
 
 Example:
   lym loom arbiter <run-id> --envelope <stop-envelope> --report <stop-report>`,
@@ -173,6 +173,9 @@ func (c *loomCLI) arbiterDepsFor() (shedarbiter.Deps, error) {
 		return filepath.Join(reviewsDir, subdir), true, nil
 	}
 	return shedarbiter.Deps{
+		Closed: func(key sheddriver.StopKey, spawned time.Time) (bool, error) {
+			return sheddriver.HandedBackSince(shedrun.SettleRecords(location, c.runID), key, spawned)
+		},
 		ReadStatus:  circlingStatusReader(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath),
 		Settings:    settings,
 		ArbiterDir:  shedrun.ArbiterDir(location, c.runID),

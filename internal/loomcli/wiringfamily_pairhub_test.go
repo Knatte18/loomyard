@@ -36,6 +36,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/samplerengine"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
+	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrecipe"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -197,7 +198,7 @@ func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 		}
 	})
 
-	t.Run("GoDriverDepsCarryTheConfiguredNetworkWait", func(t *testing.T) {
+	t.Run("GoDriverDepsCarryTheNetworkWaitAndTheHandBacks", func(t *testing.T) {
 		writeConfigFile(t, configengine.ConfigFile(hub.BoardDir(), "fabric"),
 			strings.Replace(fabricengine.ConfigTemplate(), "push_ceiling_s: 300", "push_ceiling_s: 77", 1))
 		writeConfigFile(t, boardConfigFile(hub.Path, "gate"), strings.Replace(gateConfigWithTwoTiers(), "scoper: none", "scoper: python", 1))
@@ -219,6 +220,53 @@ func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 		}
 		if !deps.PreconditionHaltsLeaveNoEntry {
 			t.Error("PreconditionHaltsLeaveNoEntry = false; want true, since loom's shed restores before any row")
+		}
+
+		// Every arbiter spawn of the run went to stops already handed to the parent, and the run halts again at their key.
+		// The arbiter then refuses on its spent budget, and never answers with the question of an earlier stop.
+		shedConfig, err := sheddriver.LoadConfig(fabricengine.ConfigDirs(location))
+		if err != nil {
+			t.Fatalf("LoadConfig() = %v; want nil", err)
+		}
+		statusPath, statusLock := shedrun.StatusFile(location, shedrun.SelfRunID), shedrun.StatusLock(location, shedrun.SelfRunID)
+		arbiterDir := shedrun.ArbiterDir(location, shedrun.SelfRunID)
+		t.Cleanup(func() {
+			for _, path := range []string{statusPath, deps.SettlePath, arbiterDir} {
+				_ = os.RemoveAll(path)
+			}
+		})
+		if err := os.MkdirAll(filepath.Dir(statusLock), 0o755); err != nil {
+			t.Fatalf("MkdirAll() = %v; want nil", err)
+		}
+		halted := shedengine.Status{
+			State: shedengine.StateBlocked, CurrentProducer: loomshed.NameFinalize, Error: "the fixer needs a decision",
+			History: []shedengine.HistoryEntry{{Producer: loomshed.NameFinalize, Outcome: shedengine.Stuck, Repeats: 1}},
+		}
+		if err := state.WriteJSON(statusPath, statusLock, halted); err != nil {
+			t.Fatalf("seed the run status: %v", err)
+		}
+		spawned := time.Date(2026, 1, 2, 3, 0, 0, 0, time.UTC)
+		key := sheddriver.StopKeyOf(halted)
+		_, maxSpawns := sheddriver.ArbiterLimits(shedConfig, sheddriver.Override{})
+		for number := 1; number <= maxSpawns; number++ {
+			attempt := loomengine.ArbiterAttempt{Number: number, StopKey: key, SpawnedAt: spawned, Deadline: spawned}
+			if err := loomengine.WriteArbiterAttempt(shedrun.ArbiterAttemptDir(location, shedrun.SelfRunID, number), attempt); err != nil {
+				t.Fatalf("WriteArbiterAttempt(%d) = %v; want nil", number, err)
+			}
+		}
+		handBack := sheddriver.SettleRecord{StopKey: key, Settler: shedrun.SettlerParent, Action: shedrun.SettleHandBack, At: spawned.Add(time.Minute)}
+		if err := sheddriver.AppendSettleRecord(deps.SettlePath, handBack); err != nil {
+			t.Fatalf("AppendSettleRecord() = %v; want nil", err)
+		}
+		envelopePath, err := deps.SaveEnvelope([]byte("{}"))
+		if err != nil {
+			t.Fatalf("SaveEnvelope() = %v; want nil", err)
+		}
+
+		outcome, err := deps.Arbiter.Judge(sheddriver.ArbiterRequest{EnvelopePath: envelopePath})
+
+		if err == nil || !strings.Contains(err.Error(), "spawn budget spent") {
+			t.Errorf("Judge() at a stop key already handed back = %+v, %v; want the spent budget's refusal", outcome, err)
 		}
 	})
 

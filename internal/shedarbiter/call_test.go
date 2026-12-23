@@ -145,6 +145,8 @@ type callFixture struct {
 	// slug replaces the task slug the prompt inputs carry when non-empty.
 	slug            string
 	circlingPending bool
+	// handedBack answers whether an earlier attempt was already handed to the run's parent.
+	handedBack bool
 	// withdrawErr is what withdrawing the circling decision fails with.
 	withdrawErr      error
 	settings         sheddriver.ArbiterSettings
@@ -269,6 +271,7 @@ func (f *callFixture) deps() Deps {
 		stencilsDir = seededStencils(f.t)
 	}
 	return Deps{
+		Closed:   func(sheddriver.StopKey, time.Time) (bool, error) { return f.handedBack, nil },
 		Worktree: worktree,
 		ReadStatus: func() (shedengine.Status, bool, error) {
 			if f.statusErr != nil {
@@ -725,8 +728,6 @@ func TestCall_RenderFailureSpendsNoSpawn(t *testing.T) {
 	}
 }
 
-// TestCall_Rerun covers the call for a stop an attempt already arbitrated:
-// it spawns nothing and returns or awaits that attempt's verdict.
 func TestCall_Rerun(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -905,6 +906,15 @@ func TestCall_Rerun(t *testing.T) {
 				if err := loomengine.WriteArbiterAttempt(attempt.Dir, attempt); err != nil {
 					t.Fatal(err)
 				}
+				f.fake.onWait = func(shuttleengine.Spec) { writeVerdictFile(t, f.attemptDir(2), handOnVerdict) }
+			},
+			wantStarts: 1, wantVerdict: loomengine.ArbiterVerdictHandOn,
+		},
+		{
+			name: "an attempt handed to the parent does not settle a later stop at the same key", deadlineIn: -time.Minute,
+			setup: func(f *callFixture, attempt loomengine.ArbiterAttempt) {
+				writeVerdictFile(t, attempt.Dir, handOnVerdict)
+				f.handedBack = true
 				f.fake.onWait = func(shuttleengine.Spec) { writeVerdictFile(t, f.attemptDir(2), handOnVerdict) }
 			},
 			wantStarts: 1, wantVerdict: loomengine.ArbiterVerdictHandOn,

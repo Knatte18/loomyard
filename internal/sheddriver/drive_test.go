@@ -181,6 +181,8 @@ func TestGoDriver_Settle(t *testing.T) {
 		openApplied    bool
 		restartAttempt bool
 		restartArbiter bool
+		// arbiterSpawned is the spawn time AttemptEnvelope returns.
+		arbiterSpawned time.Time
 
 		// buildChanged is whether the last step ran another build than the on-disk one.
 		// spawnErr is what the successor spawn fails with.
@@ -597,6 +599,19 @@ func TestGoDriver_Settle(t *testing.T) {
 			wantSettlers:   []string{shedrun.SettlerTackler, shedrun.SettlerParent, shedrun.SettlerTackler, shedrun.SettlerParent}, wantReports: 2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
 		},
 		{
+			name:  "an arbiter attempt spawned after a hand-back, with no spawn record yet, is reused before any step",
+			steps: []func(*testing.T) []byte{}, initialStatus: &awaitingStatus, restartArbiter: true, openKey: &awaitingKey, openArbiter: "arbiter/1", escalation: true,
+			settleSeed: []SettleRecord{
+				{StopKey: awaitingKey, Settler: shedrun.SettlerArbiter, Action: shedrun.SettleSpawn, At: driveTestEpoch},
+				{StopKey: awaitingKey, Settler: shedrun.SettlerParent, Action: shedrun.SettleHandBack, At: driveTestEpoch.Add(time.Minute)},
+			},
+			arbiterSpawned: driveTestEpoch.Add(2 * time.Minute),
+			arbiterReturns: arbiterOutcome("hand-on", 1),
+			wantCalls:      []string{"attempt-envelope", "arbiter:"},
+			wantActions:    []string{shedrun.SettleSpawn, shedrun.SettleHandBack, shedrun.SettleHandBack},
+			wantSettlers:   []string{shedrun.SettlerArbiter, shedrun.SettlerParent, shedrun.SettlerParent}, wantReports: 2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
+		},
+		{
 			name: "a pause covering the slug starts no tackler until the hold returns", steps: []func(*testing.T) []byte{transientFailure},
 			pauseCovered: []bool{true}, tacklerReturns: tacklerOutcome(TacklerVerdictHandBack, 1),
 			wantCalls:   []string{"step", "hold", "tackler", "snapshot", "snapshot"},
@@ -838,7 +853,7 @@ func TestGoDriver_Settle(t *testing.T) {
 				if err := os.WriteFile(envelopePath, blocked(t), 0o644); err != nil {
 					t.Fatalf("write the open attempt's stop envelope: %v", err)
 				}
-				attempt := TacklerAttempt{Number: 1, StopKey: blockedKey, EnvelopePath: envelopePath}
+				attempt := TacklerAttempt{Number: 1, StopKey: blockedKey, EnvelopePath: envelopePath, SpawnedAt: driveTestEpoch}
 				if err := WriteTacklerAttempt(openTackler, attempt); err != nil {
 					t.Fatalf("write the open attempt: %v", err)
 				}
@@ -1015,9 +1030,9 @@ func TestGoDriver_Settle(t *testing.T) {
 						}
 						return tt.arbiterReturns, tt.arbiterErr
 					},
-					AttemptEnvelope: func(string) (string, error) {
+					AttemptEnvelope: func(string) (string, time.Time, error) {
 						calls = append(calls, "attempt-envelope")
-						return arbiterEnvelopePath, nil
+						return arbiterEnvelopePath, tt.arbiterSpawned, nil
 					},
 					FileNote: func(note ArbiterNote) error {
 						calls = append(calls, "file-note:"+note.Slug)
