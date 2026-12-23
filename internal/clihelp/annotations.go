@@ -17,6 +17,7 @@ const RunProcessAnnotation = "lym.run-process"
 
 // WaitingProcessAnnotation is the cobra-annotation key a command sets to mark a process that mostly waits.
 // Such a process lets its heap grow less past what it keeps live, trading collector time for memory.
+// It writes its heap report on SIGUSR1, where the system has that signal.
 // Only the value "true" marks a command.
 const WaitingProcessAnnotation = "lym.waiting-process"
 

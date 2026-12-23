@@ -1,5 +1,6 @@
 // startheap.go writes the start heap report of a waiting process: what it holds live once the root pre-run is done.
 // A heap-profile test reads the report of every waiting command.
+// The file also measures the heap report that both the start report and the report on a signal write.
 
 package main
 
@@ -24,8 +25,8 @@ import (
 // A process whose root pre-run reads it also unsets it, so no child of that process inherits it.
 const startHeapReportEnv = "LYM_START_HEAP_REPORT"
 
-// startHeapReport is what a waiting process holds live at the start of its verb, after two collections.
-type startHeapReport struct {
+// heapReport is what a process holds live at the moment it measures itself, after two collections.
+type heapReport struct {
 	// Command is the command's path, the root's name first.
 	Command string `json:"command"`
 	// HeapInuseBytes is the heap spans' bytes in use.
@@ -51,7 +52,7 @@ func writeStartHeapReportAndExit(cmd *cobra.Command) {
 	if path == "" || cmd.Annotations[clihelp.WaitingProcessAnnotation] != clihelp.AnnotationEnabled {
 		return
 	}
-	data, err := json.Marshal(measureStartHeap(cmd.CommandPath()))
+	data, err := json.Marshal(measureHeap(cmd.CommandPath()))
 	if err == nil {
 		err = os.WriteFile(path, data, 0o644)
 	}
@@ -62,15 +63,15 @@ func writeStartHeapReportAndExit(cmd *cobra.Command) {
 	os.Exit(0)
 }
 
-// measureStartHeap collects twice, so the heap profile's in-use figures describe what stays live, and reads the figures.
-func measureStartHeap(command string) startHeapReport {
+// measureHeap collects twice, so the heap profile's in-use figures describe what stays live, and reads the figures.
+func measureHeap(command string) heapReport {
 	runtime.GC()
 	runtime.GC()
 	var stats runtime.MemStats
 	runtime.ReadMemStats(&stats)
 	var profile bytes.Buffer
 	_ = pprof.Lookup("heap").WriteTo(&profile, 1)
-	return startHeapReport{
+	return heapReport{
 		Command:        command,
 		HeapInuseBytes: stats.HeapInuse,
 		HeapAllocBytes: stats.HeapAlloc,

@@ -71,16 +71,16 @@ func TestWaitingProcesses_StartHeapStaysWithinBudget(t *testing.T) {
 
 // runStartHeapReport runs the waiting command args of bin in dir to its start heap report, with env added.
 // name names the report's file in dir.
-func runStartHeapReport(bin, dir, name string, args []string, env ...string) (startHeapReport, error) {
+func runStartHeapReport(bin, dir, name string, args []string, env ...string) (heapReport, error) {
 	reportPath := filepath.Join(dir, name+".json")
 	output, code, err := lymbin.RunWithEnv(bin, dir, append(env, startHeapReportEnv+"="+reportPath), startHeapRunTimeout, args...)
 	data, readErr := os.ReadFile(reportPath)
 	if err != nil || code != 0 || readErr != nil {
-		return startHeapReport{}, fmt.Errorf("lym %s: exit %d, %v, report %v; want exit 0 and a start heap report; output:\n%s", strings.Join(args, " "), code, err, readErr, output)
+		return heapReport{}, fmt.Errorf("lym %s: exit %d, %v, report %v; want exit 0 and a start heap report; output:\n%s", strings.Join(args, " "), code, err, readErr, output)
 	}
-	var report startHeapReport
+	var report heapReport
 	if err := json.Unmarshal(data, &report); err != nil {
-		return startHeapReport{}, fmt.Errorf("lym %s: decode the start heap report: %w", strings.Join(args, " "), err)
+		return heapReport{}, fmt.Errorf("lym %s: decode the start heap report: %w", strings.Join(args, " "), err)
 	}
 	return report, nil
 }

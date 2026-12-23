@@ -4,6 +4,7 @@
 package gitrepo
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -203,7 +204,7 @@ func TestGoGit_StandaloneRepo(t *testing.T) {
 
 		for i, err := range errs {
 			if err != nil {
-				t.Errorf("reader %d CommitParents() error = %v; want nil (the pre-read rebuild must recover the packed commit)", i, err)
+				t.Errorf("reader %d CommitParents() error = %v; want nil (the first lookup's rebuild must recover the packed commit)", i, err)
 			}
 		}
 		if got := objectStoreOf(t, staleRepo).reindexCount; got != 1 {
@@ -253,13 +254,18 @@ func TestGoGit_StandaloneRepo(t *testing.T) {
 
 	if !t.Run("a read is retried when its object was packed while it ran", func(t *testing.T) {
 		dir, midReadRepo := newStandaloneRepo(t)
-		if !midReadRepo.SHAExists(gitkit.RevParse(t, dir, "HEAD")) {
+		initSHA := gitkit.RevParse(t, dir, "HEAD")
+		if !midReadRepo.SHAExists(initSHA) {
 			t.Fatal("SHAExists(HEAD) = false; want true")
 		}
 
 		var sha string
 		_, err := readGoGit(midReadRepo, func(handle *git.Repository) (*object.Commit, error) {
 			if sha == "" {
+				// This lookup levels the index before the commit below is packed.
+				if _, err := handle.CommitObject(plumbing.NewHash(initSHA)); err != nil {
+					return nil, err
+				}
 				gitkit.CommitFile(t, dir, "b.txt", "second", "second commit")
 				sha = gitkit.RevParse(t, dir, "HEAD")
 				gitkit.MustRun(t, dir, "git", "repack", "-d")
@@ -661,4 +667,103 @@ func TestLinkedWorktree_Parity(t *testing.T) {
 		// The assertion then covers a live, still-cached handle that goGit's cache has not already dropped.
 		runtime.KeepAlive(handle)
 	})
+}
+
+// packIndexFixtureBlobs is how many blobs the pack of the heap test's repository holds.
+const packIndexFixtureBlobs = 100_000
+
+// packIndexMinBytesPerObject is the least a pack index holds per object once a packed object was read:
+// the decoded index and go-git's map from each offset back to its object's name.
+const packIndexMinBytesPerObject = 64
+
+// releasedHeapSlack is how far above the heap before the read the live heap may stay once the store released its memory.
+const releasedHeapSlack = 1 << 20
+
+// TestObjectStore_ReleaseReturnsPackIndexMemory reads a packed commit of a repository with a large pack.
+// The pack holds packIndexFixtureBlobs blobs and the commit.
+// The read decodes the index of every pack, so a waiting process's reads of a large repository leave the same index live.
+// It checks that the read keeps the pack index live and that each way a store releases its memory drops it:
+// a store left idle on a fake clock and then polled for a ref, and ReleaseObjectMemory.
+// It logs the live heap the index held and, on the real clock, how long the index took to decode.
+// It measures the whole process's heap, so it calls no t.Parallel and its steps run one after another.
+func TestObjectStore_ReleaseReturnsPackIndexMemory(t *testing.T) {
+	tiergate.Require(t, 1)
+	tests := []struct {
+		name string
+		// fakeClock runs the step in a synctest bubble, where release can wait out the idle period.
+		fakeClock bool
+		release   func(t *testing.T, repo *Repo)
+	}{
+		{"IdleStore", true, func(t *testing.T, repo *Repo) {
+			time.Sleep(objectCacheIdle)
+			synctest.Wait()
+			// A waiter's poll of a ref must not bring the index back.
+			if _, err := repo.HeadDetached(); err != nil {
+				t.Fatalf("HeadDetached() error = %v; want nil", err)
+			}
+		}},
+		{"ReleaseObjectMemory", false, func(*testing.T, *Repo) { ReleaseObjectMemory() }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			step := func(t *testing.T) {
+				dir, repo := newStandaloneRepo(t)
+				writePackedBlobs(t, dir, packIndexFixtureBlobs)
+				head := gitkit.RevParse(t, dir, "HEAD")
+				// An earlier step's last read leaves its index live.
+				ReleaseObjectMemory()
+				before := liveHeapBytes()
+
+				started := time.Now()
+				if _, err := repo.CommitParents(head); err != nil {
+					t.Fatalf("CommitParents(%s) error = %v; want nil", head, err)
+				}
+				decoded := time.Since(started)
+				held := liveHeapBytes()
+				if want := before + packIndexFixtureBlobs*packIndexMinBytesPerObject; held < want {
+					t.Fatalf("live heap after a read = %d bytes; want at least %d (the read keeps the pack index of %d objects)", held, want, packIndexFixtureBlobs)
+				}
+
+				tt.release(t, repo)
+				released := liveHeapBytes()
+				t.Logf("pack index of %d objects: the first read took %v and left %d KiB live, %d bytes per object; live heap %d KiB before the read, %d KiB after the release",
+					packIndexFixtureBlobs, decoded, (held-before)>>10, (held-before)/packIndexFixtureBlobs, before>>10, released>>10)
+				if released > before+releasedHeapSlack {
+					t.Errorf("live heap after the release = %d bytes; want at most %d (the store drops its pack index)", released, before+releasedHeapSlack)
+				}
+				if parents, err := repo.CommitParents(head); err != nil || len(parents) != 1 {
+					t.Errorf("CommitParents(%s) after the release = (%v, %v); want one parent", head, parents, err)
+				}
+			}
+			if tt.fakeClock {
+				synctest.Test(t, step)
+				return
+			}
+			step(t)
+		})
+	}
+}
+
+// writePackedBlobs writes count distinct blobs into one new pack of the repository at dir, through git fast-import.
+// The pack also holds a new commit on main over the tree of the one before.
+func writePackedBlobs(t *testing.T, dir string, count int) {
+	t.Helper()
+	var stream strings.Builder
+	for i := range count {
+		content := fmt.Sprintf("blob %d\n", i)
+		fmt.Fprintf(&stream, "blob\ndata %d\n%s\n", len(content), content)
+	}
+	stream.WriteString("commit refs/heads/main\ncommitter t <t@example.com> 0 +0000\ndata 7\npacked\n\nfrom refs/heads/main^0\n\n")
+	if _, err := gitexec.RunStdin([]string{"fast-import", "--quiet"}, dir, stream.String()); err != nil {
+		t.Fatalf("git fast-import of %d blobs error = %v", count, err)
+	}
+}
+
+// liveHeapBytes collects twice and returns the bytes of the heap objects still reachable.
+func liveHeapBytes() uint64 {
+	runtime.GC()
+	runtime.GC()
+	var stats runtime.MemStats
+	runtime.ReadMemStats(&stats)
+	return stats.HeapAlloc
 }

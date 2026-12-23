@@ -58,13 +58,16 @@
 //     The handle's filesystem hides those lock files from its listings, as git's own listing skips them.
 //
 // Every handle on a checkout of one common git directory reads objects through one object store the process keeps,
-// so a long-lived process decodes a repository's pack indexes once per pack set instead of once per handle.
+// so a long-lived process that keeps reading decodes a repository's pack indexes once per pack set, not per handle.
 // A store's cache of decoded objects is bounded.
-// Once no read looked up an object for a while, the store drops it and returns the freed memory to the operating system.
-// A process that waits between reads then holds its pack indexes and little else.
+// Once no read looked up an object for a while, the store drops the cache and its pack index.
+// It returns the freed memory to the operating system, and the next read that looks up an object decodes it again.
+// A process about to wait long drops both of every store at once with ReleaseObjectMemory.
+// A process that waits between reads then holds little of what its reads loaded.
 // The reads through a store are serialized.
-// Each read first compares the pack set on disk with the one the index was built from.
+// Each read that looks up an object first compares the pack set on disk with the one the index was built from.
 // It rebuilds the index when a fetch, repack or garbage collection changed the pack set.
+// A read of a ref or of the config decodes no index.
 // An object in a packfile written while a read ran still reads as object-not-found.
 // readGoGit then rebuilds the index and reruns the read once, when the pack set changed under it.
 // A failed index build is never kept.

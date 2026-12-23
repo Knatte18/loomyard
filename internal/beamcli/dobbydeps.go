@@ -445,7 +445,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 	deps := dobbyengine.Deps{
 		Now:   time.Now,
 		Awake: pauserecord.MonotonicAwake(),
-		Sleep: sleepContext,
+		Sleep: sleepReleasing,
 		TickStarts: func() {
 			settings.forget()
 			parents.ForgetBoardAnswers()
@@ -1090,16 +1090,6 @@ func durationFromCount(value any, unit, fallback time.Duration) time.Duration {
 		}
 	}
 	return fallback
-}
-
-// sleepContext waits d, or returns early when ctx ends.
-func sleepContext(ctx context.Context, d time.Duration) {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-	case <-ctx.Done():
-	}
 }
 
 // fileExists reports whether a file or directory exists at path.

@@ -53,10 +53,15 @@ Every go-git read in `internal/gitrepo` runs through `readGoGit` in `gogit.go`.
 It is the only production caller of `goGit()`.
 
 - Every handle on a checkout of one common git directory reads objects through one object store the process keeps.
-  A large repository's pack indexes take seconds of CPU to decode,
-  so a long-lived process decodes them once per pack set, never once per handle.
+  A large repository's pack indexes take CPU to decode,
+  so a process decodes them once per pack set while it reads, never once per handle.
+- A decoded index holds tens of bytes per object of the repository for as long as it is kept.
+  So a store that no read looked up an object through for a while drops its index with its cached objects,
+  and `ReleaseObjectMemory` drops those of every store before a long wait.
+  The next read that looks up an object decodes the index again.
 - `readGoGit` holds the store's lock across the whole read, since go-git builds and drops its index unsynchronized.
-  Before the read it compares the pack set on disk with the one the index was built from.
+  Before the first object lookup of a read it compares the pack set on disk with the one the index was built from,
+  so a read of a ref or of the config decodes no index.
   It rebuilds the index when they differ:
   a fetch adds packs the index lacks, and a repack or a garbage collection deletes packs it points at.
 - A failed index build is never kept.

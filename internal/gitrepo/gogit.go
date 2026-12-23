@@ -1,9 +1,11 @@
 // gogit.go holds the go-git handle accessor, goGit, and readGoGit, which runs one read against that handle.
 // Every handle on a checkout of one common git directory reads objects through one object store the process shares,
-// so a pack index is decoded once per process and pack set, not once per handle.
-// readGoGit serializes the reads of a store and rebuilds its index when the pack set on disk changed.
+// so a pack index is decoded once per pack set while the process keeps reading, not once per handle.
+// readGoGit serializes the reads of a store.
+// A read that looks up an object first rebuilds the index when the pack set on disk changed.
 // A store keeps a bounded cache of decoded objects.
-// It drops the cache, returning the memory, once no read looked up an object for a while.
+// Once no read looked up an object for a while, it drops the cache and its pack index and returns the memory.
+// ReleaseObjectMemory drops both of every store at once.
 // The handle's storer reads the repository config without go-git's branch validation,
 // and its listing of the loose refs leaves out the lock files git writes beside a ref it updates.
 
@@ -57,7 +59,7 @@ const lockFileSuffix = ".lock"
 // go-git's default keeps up to 96 MiB for the life of the process.
 const objectCacheSize = 16 * cache.MiByte
 
-// objectCacheIdle is how long an object store goes without an object lookup before it drops its cached objects.
+// objectCacheIdle is how long an object store goes without an object lookup before it drops its cache and pack index.
 // It then returns the freed memory to the operating system.
 const objectCacheIdle = 30 * time.Second
 
@@ -213,7 +215,7 @@ func commonGitDir(gitDir billy.Filesystem) (billy.Filesystem, error) {
 }
 
 // objectStore is the go-git object storage of one common git directory, which every handle of the process reads through.
-// Decoding a large repository's pack indexes costs seconds of CPU,
+// Decoding a large repository's pack indexes costs CPU,
 // and a long-lived process that opens a fresh handle for each read would pay it on every one.
 // The store is not safe for concurrent use by itself: readGoGit holds mu across each read.
 type objectStore struct {
@@ -225,9 +227,10 @@ type objectStore struct {
 	objects *filesystem.ObjectStorage
 	// cache holds the decoded objects objects keeps between reads.
 	cache *cache.ObjectLRU
-	// idleRelease drops cache once objectCacheIdle passes with no read that looked up an object.
+	// idleRelease drops cache and the pack index once objectCacheIdle passes with no read that looked up an object.
 	// Such a read sets or resets it, under mu.
-	// The pack index stays, since rebuilding it costs seconds of CPU on a large repository.
+	// The index of a large repository holds tens of bytes per object for as long as it is kept.
+	// That outweighs the CPU the next lookup spends to decode it again.
 	idleRelease *time.Timer
 	// lastArmed is when, under mu, idleRelease was last set or reset.
 	lastArmed time.Time
@@ -240,6 +243,10 @@ type objectStore struct {
 	reindexCount int
 	// lookedUp records, under mu, that a handle looked up an object since it was last cleared.
 	lookedUp bool
+	// synced records, under mu, that a lookup since it was last cleared brought the index level with the packs.
+	// syncErr is what that returned.
+	synced  bool
+	syncErr error
 }
 
 // objectStores holds the process's object stores by the path of their common git directory.
@@ -273,8 +280,9 @@ func (s *objectStore) armIdleRelease() {
 	s.idleRelease.Reset(objectCacheIdle)
 }
 
-// releaseIdle drops the store's cached objects and returns the memory the process no longer uses to the operating system.
-// A waiting process otherwise keeps the cache, and the collector's headroom over it, until it exits.
+// releaseIdle drops the store's cached objects and pack index.
+// It then returns the memory the process no longer uses to the operating system.
+// A waiting process otherwise keeps both, and the collector's headroom over them, until it exits.
 func (s *objectStore) releaseIdle() {
 	s.mu.Lock()
 	// A timer that fired while a read looking up an object held the lock is stale.
@@ -283,15 +291,42 @@ func (s *objectStore) releaseIdle() {
 		s.mu.Unlock()
 		return
 	}
-	s.cache.Clear()
+	s.dropHeld()
 	s.mu.Unlock()
+	debug.FreeOSMemory()
+}
+
+// dropHeld drops the store's cached objects and its pack index, so the next object lookup decodes the index again.
+// The caller holds s.mu.
+func (s *objectStore) dropHeld() {
+	s.cache.Clear()
+	s.objects.Reindex()
+	s.indexed = false
+}
+
+// ReleaseObjectMemory drops the cached objects and pack indexes of every object store the process keeps.
+// It then returns the memory the process no longer uses to the operating system.
+// A process calls it before a long wait, so the wait holds nothing its git reads loaded.
+// The next read of a repository that looks up an object decodes its pack index again.
+func ReleaseObjectMemory() {
+	objectStores.Lock()
+	stores := make([]*objectStore, 0, len(objectStores.byRoot))
+	for _, store := range objectStores.byRoot {
+		stores = append(stores, store)
+	}
+	objectStores.Unlock()
+	for _, store := range stores {
+		store.mu.Lock()
+		store.dropHeld()
+		store.mu.Unlock()
+	}
 	debug.FreeOSMemory()
 }
 
 // syncPacks builds the store's index from the packs on disk when it holds none.
 // It rebuilds the index when the pack set changed since it was built, and reports whether it rebuilt it.
 // A repack or a garbage collection deletes packs a built index still points at, and a fetch adds packs it lacks,
-// so a store kept across reads compares the pack set before each one.
+// so a store kept across reads compares the pack set before each read that looks up an object.
 // A failed build leaves the store unindexed, so the next call builds from scratch.
 // The caller holds s.mu.
 func (s *objectStore) syncPacks() (bool, error) {
@@ -329,28 +364,57 @@ type checkoutStorage struct {
 	store *objectStore
 }
 
-// EncodedObject implements storer.EncodedObjectStorer and records the lookup.
+// prepareLookup records an object lookup.
+// The first one since synced was cleared brings the index level with the packs on disk,
+// and every one returns the error that gave.
+// The caller holds s.mu.
+func (s *objectStore) prepareLookup() error {
+	s.lookedUp = true
+	if !s.synced {
+		s.synced = true
+		_, s.syncErr = s.syncPacks()
+	}
+	return s.syncErr
+}
+
+// EncodedObject implements storer.EncodedObjectStorer, records the lookup and levels the index.
 func (s checkoutStorage) EncodedObject(kind plumbing.ObjectType, hash plumbing.Hash) (plumbing.EncodedObject, error) {
-	s.store.lookedUp = true
+	if err := s.store.prepareLookup(); err != nil {
+		return nil, err
+	}
 	return s.ObjectStorage.EncodedObject(kind, hash)
 }
 
-// EncodedObjectSize implements storer.EncodedObjectStorer and records the lookup.
+// EncodedObjectSize implements storer.EncodedObjectStorer, records the lookup and levels the index.
 func (s checkoutStorage) EncodedObjectSize(hash plumbing.Hash) (int64, error) {
-	s.store.lookedUp = true
+	if err := s.store.prepareLookup(); err != nil {
+		return 0, err
+	}
 	return s.ObjectStorage.EncodedObjectSize(hash)
 }
 
-// HasEncodedObject implements storer.EncodedObjectStorer and records the lookup.
+// HasEncodedObject implements storer.EncodedObjectStorer, records the lookup and levels the index.
 func (s checkoutStorage) HasEncodedObject(hash plumbing.Hash) error {
-	s.store.lookedUp = true
+	if err := s.store.prepareLookup(); err != nil {
+		return err
+	}
 	return s.ObjectStorage.HasEncodedObject(hash)
 }
 
-// IterEncodedObjects implements storer.EncodedObjectStorer and records the lookup.
+// IterEncodedObjects implements storer.EncodedObjectStorer, records the lookup and levels the index.
 func (s checkoutStorage) IterEncodedObjects(kind plumbing.ObjectType) (storer.EncodedObjectIter, error) {
-	s.store.lookedUp = true
+	if err := s.store.prepareLookup(); err != nil {
+		return nil, err
+	}
 	return s.ObjectStorage.IterEncodedObjects(kind)
+}
+
+// HashesWithPrefix returns the names of the objects that start with prefix, records the lookup and levels the index.
+func (s checkoutStorage) HashesWithPrefix(prefix []byte) ([]plumbing.Hash, error) {
+	if err := s.store.prepareLookup(); err != nil {
+		return nil, err
+	}
+	return s.ObjectStorage.HashesWithPrefix(prefix)
 }
 
 // Config reads the repository config, keeping a branch merge setting go-git's own read refuses.
@@ -406,17 +470,17 @@ func decodeConfigWithoutBranchValidation(content []byte) (*config.Config, error)
 
 // readGoGit runs read against this Repo's go-git handle and returns its result.
 // It holds the lock of the handle's object store across the read.
-// Before the read it brings the store's index level with the packs on disk.
+// The first object lookup of a read brings the store's index level with the packs on disk,
+// so a read of a ref or of the config decodes no pack index.
 // A pack written while the read ran is missing from its index, so readGoGit retries a failed read once.
-// The retry needs read to fail with plumbing.ErrObjectNotFound and the pack set to have changed since the read began.
+// The retry needs read to fail with plumbing.ErrObjectNotFound and a pack set changed since the index was levelled.
 // With the index level, every other error, and a not-found over an unchanged pack set, passes through unchanged.
-// A failure to bring the index level before the read does not stop the read.
-// Its result is returned only when it succeeds without looking up an object, as a read of a ref does.
-// Every other read reports the index error, so that a missing index never reads as a missing object.
+// A read whose lookups could not level the index reports that error, even when read itself succeeds,
+// so that a missing index never reads as a missing object.
 // A rebuild that fails before the retry reports its error for the same reason.
 // read runs whole on each attempt,
 // so it must resolve everything it needs from the handle it is given and must not call another Repo method.
-// A read that looks up an object restarts the wait before the store drops its cached objects.
+// A read that looks up an object restarts the wait before the store drops its cached objects and pack index.
 // A read of a ref or of the config fills no cache, so it leaves a scheduled release in place.
 func readGoGit[T any](r *Repo, read func(repo *git.Repository) (T, error)) (T, error) {
 	var zero T
@@ -434,12 +498,11 @@ func readGoGit[T any](r *Repo, read func(repo *git.Repository) (T, error)) (T, e
 			store.armIdleRelease()
 		}
 	}()
-	_, syncErr := store.syncPacks()
-	store.lookedUp = false
+	store.lookedUp, store.synced, store.syncErr = false, false, nil
 	result, readErr := read(repo)
 	// A closure may skip an object it failed to look up and still succeed.
-	if syncErr != nil && (readErr != nil || store.lookedUp) {
-		return zero, syncErr
+	if store.syncErr != nil {
+		return zero, store.syncErr
 	}
 	if readErr == nil || !errors.Is(readErr, plumbing.ErrObjectNotFound) {
 		return result, readErr

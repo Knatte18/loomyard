@@ -30,6 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/gatefixer"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -506,6 +507,9 @@ func (f *front) run(ctx context.Context) int {
 	}
 	defer run.recordCallWait(f.call.strand, f.start, f.deadline.Add(f.seams.grace))()
 
+	// The wait may last the whole cap and needs nothing the call has read,
+	// so the front returns what its git reads loaded, and its garbage, before it waits.
+	gitrepo.ReleaseObjectMemory()
 	exitPath := run.path(exitFile)
 	_, ended, err := shuttleengine.AwaitAnyEvery(ctx, []string{exitPath}, time.Until(f.deadline), f.seams.frontPoll())
 	if ctx.Err() != nil {

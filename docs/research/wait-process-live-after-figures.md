@@ -4,9 +4,11 @@
 date: 2026-12-19
 commit: 2cf93d863
 by: wait-process-live-after-figures, darn writer on claude-opus-5-5
-status: open
+status: acted-on
 outcome: >-
-  open; nothing has yet acted on the study.
+  an idle go-git object store now drops its pack index with its cached objects, `gate test` waiting on a detached run
+  releases what its reads loaded before it waits, the dobby and the pusher release the same in their waits,
+  and a waiting process writes its heap report on SIGUSR1; no live profile has been taken.
 ```
 
 ## Question

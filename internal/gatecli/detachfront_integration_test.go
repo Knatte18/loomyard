@@ -6,11 +6,14 @@
 // The decisions behind each answer are table rows in gatecore.
 // A call that must not end is held on a release file, so no test races a timer;
 // the periods are a few tens of milliseconds.
+// One further test runs a front in the test process, to measure the heap it holds while it waits.
 
 package gatecli
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -24,8 +27,11 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/proc"
@@ -601,4 +607,81 @@ func TestGateTest_DetachedRun_FrontLifeCycle(t *testing.T) {
 			t.Errorf("run-process directory stat error = %v; want nothing registered", err)
 		}
 	})
+}
+
+// heapAllocBytes returns the bytes of the heap objects allocated and not yet collected, without collecting.
+func heapAllocBytes() uint64 {
+	var stats runtime.MemStats
+	runtime.ReadMemStats(&stats)
+	return stats.HeapAlloc
+}
+
+// TestFrontRun_HoldsNoPackIndexWhileItWaits runs a front in the test process over a repository with a large pack.
+// The runner is a stand-in that reads a packed commit, as a call's reads before its wait do, and claims the run.
+// The front must drop what that read loaded while it still waits for the run.
+// It measures the whole process's heap, so it calls no t.Parallel.
+func TestFrontRun_HoldsNoPackIndexWhileItWaits(t *testing.T) {
+	tiergate.Require(t, 1)
+
+	const (
+		blobs = 100_000
+		// indexBytes is less than the pack index of the blobs holds, and slack less than that.
+		indexBytes = 4 << 20
+		slack      = 2 << 20
+		// fallBound is shorter than the idle period after which an object store drops its index on its own.
+		fallBound = 10 * time.Second
+	)
+	dir := t.TempDir()
+	gitkit.MustRun(t, dir, "git", "init", "-b", "main")
+	gitkit.CommitFile(t, dir, "a.txt", "hello", "init")
+	var stream strings.Builder
+	for i := range blobs {
+		content := fmt.Sprintf("blob %d\n", i)
+		fmt.Fprintf(&stream, "blob\ndata %d\n%s\n", len(content), content)
+	}
+	stream.WriteString("commit refs/heads/main\ncommitter t <t@example.com> 0 +0000\ndata 7\npacked\n\nfrom refs/heads/main^0\n\n")
+	if _, err := gitexec.RunStdin([]string{"fast-import", "--quiet"}, dir, stream.String()); err != nil {
+		t.Fatalf("git fast-import of %d blobs error = %v", blobs, err)
+	}
+	head := gitkit.RevParse(t, dir, "HEAD")
+
+	gitrepo.ReleaseObjectMemory()
+	before := heapAllocBytes()
+	launched := make(chan string, 1)
+	f, stdout, _ := newFrontOver(t, detachSeams{claimBound: time.Minute, launch: func(spawn runnerSpawn) (int, error) {
+		if _, err := gitrepo.New(dir).CommitParents(head); err != nil {
+			return 0, err
+		}
+		if held := heapAllocBytes(); held < before+indexBytes {
+			return 0, fmt.Errorf("heap after the read = %d bytes; want at least %d", held, before+indexBytes)
+		}
+		launched <- spawn.runDir
+		return os.Getpid(), detachRun{dir: spawn.runDir}.claim(os.Getpid(), "runner-start")
+	}})
+	f.call.plainRoot = dir
+
+	ended := make(chan int, 1)
+	go func() { ended <- f.run(context.Background()) }()
+	var run detachRun
+	select {
+	case runDir := <-launched:
+		run = detachRun{dir: runDir}
+	case code := <-ended:
+		t.Fatalf("front ended with %d before its wait, stdout %q", code, stdout.String())
+	}
+
+	waiting := heapAllocBytes()
+	for deadline := time.Now().Add(fallBound); waiting > before+slack && time.Now().Before(deadline); waiting = heapAllocBytes() {
+		time.Sleep(testPollPeriod)
+	}
+	if waiting > before+slack {
+		t.Errorf("heap while the front waits = %d bytes; want at most %d (the front drops the pack index before its wait)", waiting, before+slack)
+	}
+
+	if err := fsx.AtomicWriteBytes(run.path(exitFile), []byte(`{"code":0}`)); err != nil {
+		t.Fatal(err)
+	}
+	if code := <-ended; code != 0 {
+		t.Errorf("front = %d, stdout %q; want 0", code, stdout.String())
+	}
 }

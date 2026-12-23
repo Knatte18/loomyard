@@ -134,7 +134,7 @@ func TestSweepDir_DryRunListsWhatApplyRemoves(t *testing.T) {
 }
 
 // TestSweep_CountBoundKeepsNewestGroupsWhole verifies the newest Count groups by activity survive with every file,
-// and every file of each older group is deleted.
+// and every file of each older group is deleted, a heap report among them.
 func TestSweep_CountBoundKeepsNewestGroupsWhole(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -148,6 +148,15 @@ func TestSweep_CountBoundKeepsNewestGroupsWhole(t *testing.T) {
 		files[i] = append(files[i], writeTraceTestFile(t, dir, ts, hexID(i), deadTestPID))
 		// A second file in the group, one pid apart, starting a little later.
 		files[i] = append(files[i], writeTraceTestFile(t, dir, ts.Add(time.Second), hexID(i), deadTestPID+1))
+	}
+	// A heap report beside a kept trace and one beside a doomed trace.
+	for _, i := range []int{0, groups - 1} {
+		report := files[i][0] + HeapReportFileSuffix
+		if err := os.WriteFile(report, []byte("{}"), 0o644); err != nil {
+			t.Fatalf("write heap report %s: %v", report, err)
+		}
+		setMtime(t, report, base.Add(-time.Duration(i)*time.Hour))
+		files[i] = append(files[i], report)
 	}
 
 	if err := Sweep(dir, testBounds); err != nil {

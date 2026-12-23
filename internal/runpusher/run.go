@@ -13,6 +13,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fswatch"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/pushledger"
@@ -530,6 +531,7 @@ func awaitMark(ctx context.Context, deps Deps) (reason string, err error) {
 			return "", nil
 		}
 		note(deps.Now())
+		gitrepo.ReleaseObjectMemory()
 		if err := deps.Wait(ctx, ceilingInterval(deps), nil); err != nil {
 			return "", err
 		}
@@ -576,6 +578,7 @@ func awaitDue(ctx context.Context, t Target, deps Deps) (time.Time, error) {
 		}
 		due, marks := nextDue(entry, milestone, now, deps)
 		if now.Before(due) {
+			gitrepo.ReleaseObjectMemory()
 			if err := deps.Wait(ctx, due.Sub(now), nil); err != nil {
 				return time.Time{}, err
 			}

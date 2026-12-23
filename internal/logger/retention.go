@@ -12,12 +12,16 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/proc"
 )
 
 const traceFileTimestampLayout = "20060102T150405Z"
+
+// HeapReportFileSuffix, appended to a trace file's path, names the heap report of the process that wrote the trace.
+const HeapReportFileSuffix = ".heap.json"
 
 var traceFilePattern = regexp.MustCompile(`^trace-(\d{8}T\d{6}Z)-([0-9a-f]{16})-(\d+)\.log$`)
 
@@ -77,7 +81,8 @@ type traceGroup struct {
 // A non-live group idle for longer than bounds.MaxAge has all its files deleted.
 // The other non-live groups are ranked by activity time, newest first;
 // the first bounds.Count of them are kept, and the files of the rest are deleted.
-// Files that do not match the trace file name, and subdirectories, are untouched.
+// A heap report, a trace file name followed by HeapReportFileSuffix, belongs to its trace's group.
+// Other files, and subdirectories, are untouched.
 // Failed deletes are ignored, and an empty or absent directory returns nil.
 func Sweep(dir string, bounds RetentionBounds) error {
 	return sweep(dir, bounds, time.Now(), os.Stat)
@@ -112,7 +117,7 @@ func planSweep(dir string, bounds RetentionBounds, now time.Time, stat func(stri
 		if entry.IsDir() {
 			continue
 		}
-		match := traceFilePattern.FindStringSubmatch(entry.Name())
+		match := traceFilePattern.FindStringSubmatch(strings.TrimSuffix(entry.Name(), HeapReportFileSuffix))
 		if match == nil {
 			continue
 		}
