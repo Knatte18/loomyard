@@ -6,7 +6,7 @@
 // the note requests and the refusal of a `defer` render to the mail body creel posts.
 // Every other render is one creel text line or a shuttle launch pointer, so it must render to one line;
 // an operator override that breaks that fails here, naming the stencil to fix.
-// WithPresence appends the presence line to a pointer while the machine's presence is slack.
+// WithPresence appends the line that says whether the operator is away to a pointer.
 
 package orchengine
 
@@ -27,27 +27,20 @@ import (
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 )
 
-// presenceLine is appended to a pointer's own line while the machine's presence is slack.
-const presenceLine = " Presence is slack: also post every message meant for the operator to the hub's SLACK program, as the orch role's Slack rules say."
-
-// WithPresence returns pointer with the presence line appended while the machine's presence is slack.
-// The presence is read from p.SlackPresencePath.
-// The line joins the pointer's own line, since a typed pointer is one creel text line.
-// An empty path, a hub with no presence record and a record that cannot be read all leave the pointer as it is;
-// a failed read is logged at Debug.
+// WithPresence returns pointer with a sentence appended that says whether the operator is away from the orch or present.
+// The state is read from p.AwayPath under p.CreelName, and an orch with no entry there reads as present.
+// The sentence joins the pointer's own line, since a typed pointer is one creel text line.
+// An empty path and a record that cannot be read leave the pointer as it is; a failed read is logged.
 func WithPresence(p Paths, pointer string) string {
-	if p.SlackPresencePath == "" {
+	if p.AwayPath == "" {
 		return pointer
 	}
-	presence, err := slackengine.ReadPresence(p.SlackPresencePath)
+	away, err := slackengine.ReadAway(p.AwayPath, p.CreelName)
 	if err != nil {
-		logger.Debug("orch: the presence could not be read; the pointer carries no presence line", "path", p.SlackPresencePath, "error", err)
+		logger.Warn("orch: the away record could not be read; the pointer does not say where the operator is", "path", p.AwayPath, "error", err)
 		return pointer
 	}
-	if presence != slackengine.PresenceSlack {
-		return pointer
-	}
-	return pointer + presenceLine
+	return pointer + " The " + away.Line() + "."
 }
 
 // RoleRequest names a request mail lym sends the orch only while a config key turns its feature on.

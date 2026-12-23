@@ -210,7 +210,8 @@ type Spec struct {
 	// It also runs at each turn end of the session's main thread, whether or not creel mail is handed to the session.
 	// The command gets the provider's hook input on standard input and the engine's registry name as its last argument.
 	// It runs from the session's project directory.
-	// Its output and exit status are discarded, so it never steers the session.
+	// Its standard output at a prompt goes to the provider as that hook's output, so it can add to the turn's context.
+	// Its output at a turn end and every exit status are discarded, so it never holds or continues a turn.
 	// An engine that installs no hook for it ignores it.
 	TurnHookCommand string
 	// RemoteControlName, when non-empty, starts the session with the provider's remote control on, under this session name.

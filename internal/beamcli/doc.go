@@ -19,8 +19,8 @@
 //   - `lym beam triage-rules` prints the hub's copy of the one triage instruction the triage agent and the orch follow,
 //     and runs from any worktree of the hub;
 //   - the hidden `lym beam dobby` is the dobby process itself;
-//   - the hidden `lym beam autonomy-set <button>`, which a click on one of reed's autonomy buttons runs,
-//     sets the orch's `beam.autonomy` level to the clicked button's.
+//   - the hidden `lym beam autonomy-set <level>`, which a click on the auto toggle of reed's bar runs,
+//     sets the orch's `beam.autonomy` level to the one the click names.
 //     It writes through `lym config beam --set` as a hand edit would.
 //
 // The verbs only call each owning module's function in-process, so no module learns another's state.

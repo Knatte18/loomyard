@@ -1,4 +1,4 @@
-// files_test.go covers the presence record and the token and setup files over t.TempDir paths.
+// files_test.go covers the away record and the token and setup files over t.TempDir paths.
 
 package slackengine_test
 
@@ -134,49 +134,65 @@ func TestConnected(t *testing.T) {
 	})
 }
 
-// TestPresence covers a machine with no record, a change and a repeat of the stored value.
-// It also covers a stored value neither presence names.
-func TestPresence(t *testing.T) {
+// TestAwayIsEachOrchsOwn covers a hub with no away file, changes and repeats for two orchs of one hub,
+// and a file that cannot be decoded.
+func TestAwayIsEachOrchsOwn(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	now := time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)
-
-	t.Run("MissingFileReadsTerminal", func(t *testing.T) {
-		t.Parallel()
-		got, err := slackengine.ReadPresence(filepath.Join(t.TempDir(), slackengine.PresenceFileName))
-		if err != nil || got != slackengine.PresenceTerminal {
-			t.Errorf("ReadPresence(missing) = %q, %v; want %q", got, err, slackengine.PresenceTerminal)
+	path := filepath.Join(t.TempDir(), "slack", slackengine.AwayFileName)
+	noon := time.Date(2026, 11, 5, 12, 0, 0, 0, time.FixedZone("CET", 3600))
+	const (
+		never    = "operator is present"
+		awayNoon = "operator is away since 2026-11-05 12:00 +01:00: ask nothing you may settle yourself"
+	)
+	steps := []struct {
+		orch         string
+		on           bool
+		at           time.Time
+		wantChanged  bool
+		wantAway     []string
+		wantPrime    string
+		wantPayments string
+	}{
+		{primeOrch, false, noon, false, []string{}, never, never},
+		{primeOrch, true, noon, true, []string{primeOrch}, awayNoon, never},
+		{primeOrch, true, noon.Add(time.Hour), false, []string{primeOrch}, awayNoon, never},
+		{paymentsOrch, true, noon, true, []string{primeOrch, paymentsOrch}, awayNoon, awayNoon},
+		{primeOrch, false, noon.Add(time.Hour), true, []string{paymentsOrch}, "operator is present since 2026-11-05 13:00 +01:00", awayNoon},
+	}
+	for i, step := range steps {
+		if _, changed, err := slackengine.WriteAway(path, step.orch, step.on, step.at); err != nil || changed != step.wantChanged {
+			t.Fatalf("WriteAway #%d (%s, %v) = changed %v, %v; want changed %v", i+1, step.orch, step.on, changed, err, step.wantChanged)
 		}
-	})
-
-	t.Run("WriteReadsBackAndASecondWriteIsUnchanged", func(t *testing.T) {
-		t.Parallel()
-		path := filepath.Join(t.TempDir(), slackengine.PresenceFileName)
-		for i, wantChanged := range []bool{true, false} {
-			changed, err := slackengine.WritePresence(path, slackengine.PresenceSlack, now)
-			if err != nil || changed != wantChanged {
-				t.Fatalf("WritePresence(slack) #%d = %v, %v; want changed %v", i+1, changed, err, wantChanged)
+		if err := slackengine.MarkAnswered(path, step.orch, 7); err != nil {
+			t.Fatalf("MarkAnswered #%d = %v", i+1, err)
+		}
+		orchs, err := slackengine.AwayOrchs(path)
+		if err != nil {
+			t.Fatalf("AwayOrchs after write #%d = %v", i+1, err)
+		}
+		if diff := cmp.Diff(step.wantAway, orchs); diff != "" {
+			t.Errorf("AwayOrchs after write #%d mismatch (-want +got):\n%s", i+1, diff)
+		}
+		for orch, want := range map[string]string{primeOrch: step.wantPrime, paymentsOrch: step.wantPayments} {
+			if away, err := slackengine.ReadAway(path, orch); err != nil || away.Line() != want {
+				t.Errorf("ReadAway(%s) after write #%d reads %q, %v; want %q", orch, i+1, away.Line(), err, want)
 			}
-			got, err := slackengine.ReadPresence(path)
-			if err != nil || got != slackengine.PresenceSlack {
-				t.Errorf("ReadPresence after write #%d = %q, %v; want %q", i+1, got, err, slackengine.PresenceSlack)
-			}
 		}
-	})
+	}
+	if away, err := slackengine.ReadAway(path, primeOrch); err != nil || away.Answered != 7 {
+		t.Errorf("ReadAway(%s).Answered = %d, %v; want 7", primeOrch, away.Answered, err)
+	}
 
-	t.Run("UnknownStoredValueIsAnErrorNamingTheFile", func(t *testing.T) {
-		t.Parallel()
-		path := filepath.Join(t.TempDir(), slackengine.PresenceFileName)
-		if err := os.WriteFile(path, []byte(`{"presence":"away"}`), 0o600); err != nil {
-			t.Fatalf("WriteFile = %v", err)
-		}
-		if got, err := slackengine.ReadPresence(path); err == nil || !strings.Contains(err.Error(), path) {
-			t.Errorf("ReadPresence(unknown value) = %q, %v; want an error naming %s", got, err, path)
-		}
-		if changed, err := slackengine.WritePresence(path, slackengine.PresenceSlack, now); err == nil || changed {
-			t.Errorf("WritePresence over an unknown value = %v, %v; want an error and no change", changed, err)
-		}
-	})
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatalf("WriteFile = %v", err)
+	}
+	if away, err := slackengine.ReadAway(path, primeOrch); err == nil || !strings.Contains(err.Error(), path) {
+		t.Errorf("ReadAway({) = %+v, %v; want an error naming %s", away, err, path)
+	}
+	if _, changed, err := slackengine.WriteAway(path, primeOrch, true, noon); err == nil || changed {
+		t.Errorf("WriteAway over { = %v, %v; want an error and no change", changed, err)
+	}
 }
 
 // TestCredentialFiles covers the credential and setup files, their modes and the configured check.

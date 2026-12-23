@@ -36,8 +36,11 @@ type Paths struct {
 	NoteTemplatePath string // Note template file rendered before every note request.
 	PrimeRoot        string // The prime's worktree root, which a relative note path resolves against.
 
-	// SlackPresencePath is the machine's presence record, which every rendered pointer reads; empty means no presence line.
-	SlackPresencePath string
+	// AwayPath is the hub's record of the orchs the operator is away from, which every rendered pointer reads.
+	// An empty path leaves the pointers without the line that says where the operator is.
+	AwayPath string
+	// CreelName is the orch's creel name, the key of its entry in AwayPath.
+	CreelName string
 
 	// Requests answers, per request mail, whether it can reach the orch, read each time the role renders:
 	// the orch's own config or a released task's run settings turn it on.
@@ -138,7 +141,7 @@ type State struct {
 	DeferRefusal DeferRefusal `json:"defer_refusal"`
 
 	PendingHandoff string `json:"pending_handoff"` // Handoff path the handoff-requested phase asked for.
-	PendingResume  string `json:"pending_resume"`  // Resume prompt rendered for PendingHandoff, sent verbatim by resuming.
+	PendingResume  string `json:"pending_resume"`  // Resume prompt rendered for PendingHandoff; resuming types it with the away state of that moment.
 	LastHandoff    string `json:"last_handoff"`    // Last completed handoff.
 
 	LastInjectionOffset int64 `json:"last_injection_offset"` // Events position read through at the last return to idle.

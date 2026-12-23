@@ -464,7 +464,7 @@ github.com/Knatte18/loomyard/
 ├── internal/creelcli/            the `lym creel` commands (`post`, `inject`, `interrupt`, `forward`, `read`, `inbox`, `log`, `hold`, `release`, `hubs` and the hidden `daemon`, `hook-read` and `hook-wait`), their hub wiring, the delivery adapter over reed and shuttle, the Go client with its reply probe, and the peer service's machine mail over the hubs' daemons
 ├── internal/creelengine/         the per-hub message daemon: the journal-folded pool of mail and queued injects, sender identity, reminders for a strand without hook delivery, the per-strand mail flags, the tool-boundary and Stop claim, the idle waiter and bell, injects, holds, the removed-holder sweep and the socket protocol, over a delivery seam
 ├── internal/slackcli/            the `lym slack` commands (`login`, `setup`, `start`, `stop`, `away`, `back`, `status` and the hidden `relay`, `hook`, `bar` and `toggle`), their pane check and hub wiring
-├── internal/slackengine/         the per-hub Slack relay: the Web API client, the Socket Mode connection, the machine's credential and presence files and the hub's setup, forwarding, channel-map and relay-state files, the push-woken inbound read of each orch's channel with its presence commands, the outbound read of mail for SLACK, and the relay's run loop and double-fork start
+├── internal/slackengine/         the per-hub Slack relay: the Web API client, the Socket Mode connection, the machine's credential file and the hub's setup, forwarding, away, channel-map and relay-state files, the push-woken inbound read of each orch's channel with its relay commands, the outbound read of mail for SLACK, and the relay's run loop and double-fork start
 ├── internal/output/              shared JSON output
 ├── internal/modelspec/           model-spec parser + models.yaml registry leaf
 ├── internal/runprofile/          the hub's named run profiles in profiles.yaml: template, layered-load spec, loader and lookup
@@ -1025,7 +1025,7 @@ User-facing modules each get one `lym <module>` namespace:
   `--take-hold` moves another machine's hold over the same subjects here and is denied to agents.
   It calls each owning module's function in-process and has no engine package of its own.
   ✅ Implemented. See the `internal/adoptcli` package documentation.
-- **beam** — the making, landing, starting and stopping of a beam, a long-lived pair that groups board work, and dobby, the daemon every self-driven beam and the prime run (`internal/beamcli` + `internal/dobbyengine`; `lym beam create <slug>`, which makes a root-driven beam, whose tasks and landing the dobby and orch of the nearest self-driven worktree above it drive, the prime's at the top, while `lym adopt <slug>` makes it self-driven with its own, `lym beam root-drive <slug>`, which makes a self-driven beam root-driven again, `lym beam ready <slug>`, which flags the beam ready to merge so the dobby that drives it writes the land request once nothing works under it, under `beam.pull_request: review` only after the operator approves or merges the beam's pull request, which the verb opens or updates, and is final: no verb takes the flag back, `lym beam land <slug>`, which writes the land request the beam's pawl run consumes at Beam-Await, so the beam merges into its parent at once and any wait for the operator's review ends, and refuses a beam not flagged ready, `lym beam merge-parent <slug>`, which files a darn task in the beam, its Code-Review perch on only when the merge conflicts, whose run merges the beam's parent branch into the beam, `lym beam start [slug] [--all]`, `lym beam stop [slug] [--all]`, whose `--all` takes the whole hub down on this machine from a detached process, `lym beam status`, from the prime and from any beam, `lym beam autonomy`, which prints the worktree's `beam.autonomy` level beside the settlement table's action rows, from the prime and from any beam, `lym beam chase-wait <slug> <stall-key> --until <time>`, by which the orch answers a `[dobby chase]` with a wait that keeps that stall quiet until the time, and the hidden `lym beam dobby` and `lym beam autonomy-set`, which a click on an autonomy button on reed's status bar runs).
+- **beam** — the making, landing, starting and stopping of a beam, a long-lived pair that groups board work, and dobby, the daemon every self-driven beam and the prime run (`internal/beamcli` + `internal/dobbyengine`; `lym beam create <slug>`, which makes a root-driven beam, whose tasks and landing the dobby and orch of the nearest self-driven worktree above it drive, the prime's at the top, while `lym adopt <slug>` makes it self-driven with its own, `lym beam root-drive <slug>`, which makes a self-driven beam root-driven again, `lym beam ready <slug>`, which flags the beam ready to merge so the dobby that drives it writes the land request once nothing works under it, under `beam.pull_request: review` only after the operator approves or merges the beam's pull request, which the verb opens or updates, and is final: no verb takes the flag back, `lym beam land <slug>`, which writes the land request the beam's pawl run consumes at Beam-Await, so the beam merges into its parent at once and any wait for the operator's review ends, and refuses a beam not flagged ready, `lym beam merge-parent <slug>`, which files a darn task in the beam, its Code-Review perch on only when the merge conflicts, whose run merges the beam's parent branch into the beam, `lym beam start [slug] [--all]`, `lym beam stop [slug] [--all]`, whose `--all` takes the whole hub down on this machine from a detached process, `lym beam status`, from the prime and from any beam, `lym beam autonomy`, which prints the worktree's `beam.autonomy` level beside the settlement table's action rows, from the prime and from any beam, `lym beam chase-wait <slug> <stall-key> --until <time>`, by which the orch answers a `[dobby chase]` with a wait that keeps that stall quiet until the time, and the hidden `lym beam dobby` and `lym beam autonomy-set`, which a click on the `auto` toggle on reed's status bar runs).
   Create runs from the beam's parent worktree, claims the root when none is recorded, records this machine as a board project's owner with the beam flag and the pawl recipe, and starts the beam's pawl run as a detached first pass, whose Worktree-Create makes the pair, forked from the parent beam of a nested beam, whose Record-Write writes the project record from the project entry's body under `_lym/project/<slug>/`, and whose Beam-Up sets `beam.pull_request: off` in the new beam's own `beam.yaml`, whatever its parent has set, and marks it.
   Its envelope names how the beam gets an orch of its own: for a root-driven beam `lym adopt <slug>` and then `lym beam start <slug>`, and for a self-driven beam that is up with its orch down `lym beam start <slug>` alone.
   Before it starts that run, create removes a done batten run under the same slug whose pair is gone and whose child ran motif, reporting `motif_run_cleared`;
@@ -1222,12 +1222,21 @@ User-facing modules each get one `lym <module>` namespace:
   Each post goes under its sender's name in the cross-machine address form `<machine>::<sender>`.
   A channel is archived only when its orch retires, under a dated name, and `lym slack stop` archives nothing.
   It starts through a double fork, so no pane's tree holds it, and its files sit in the hub's `.lym/slack/` directory.
-  The presence is the machine's, beside its credential file, so away holds for every hub and orch on the machine.
-  The operator's message in Slack sets the presence to `slack`, and a line the operator types in an orch's pane sets it back to `terminal`, through the orch's prompt hook (`lym slack hook`), which tells those lines from the ones lym types.
-  While the presence is `slack`, the turn-end hook of an orch whose button is on posts each turn's final reply to its channel.
-  reed's status bar shows the session orch's button and the presence as the `slack` and `away` toggles; a click on `slack` flips that orch's button, and on `away` switches the presence; a click that fails shows why on the bar, and in the trace log when the click runs in a lym worktree.
-  Beside them, in a prime's or a beam's session, the bar shows one button per `beam.autonomy` level, `halts` and `full`, after the label `auto`, with the current level lit, and a click on a button sets that level through `lym config beam`.
-  While the presence is `slack`, each worktree's dobby leaves `SLACK` one line for a run waiting at PR-Review or Sampler-Session, every `slack.remind_after_min` minutes of the wait.
+  Away is a state of each orch with a status bar, kept in the hub's `.lym/slack/` directory, and it works with no Slack setup:
+  the operator is away from an orch or present at it, and a change for one orch neither changes nor tells another.
+  The operator's message to an orch in Slack makes them away from it, and a line they type in its pane ends that, through the orch's prompt hook (`lym slack hook`), which tells those lines from the ones lym types.
+  A slash command typed there does not end it,
+  since the hook cannot tell the operator's from one typed by lym or by `lym creel inject`.
+  A message written before they came back changes nothing.
+  A click on the `away` toggle, `lym slack away` and `back`, and `lym away` and `lym back` in the orch's channel change it too, and send that orch one mail saying so.
+  While the operator is away, the prompt hook adds one line saying so to each turn that starts for another reason, such as mail, and wakes no idle orch.
+  The pointer an orch reads after a start, a restart, a compaction or a reload always states whether the operator is away or present.
+  While the operator is away from an orch whose button is on, its turn-end hook posts the reply that answers the operator's own Slack message, and no other turn's.
+  reed's status bar shows the toggles `RC`, `slack`, `auto` and `away` in that order, the last three only in a prime's or a beam's session.
+  A click on `slack` flips the session orch's button, and one on `away` switches between away and present for that orch.
+  `auto` is lit red while the orch's `beam.autonomy` is `full` and unlit while it is `halts`, and a click on it switches to the other level through `lym config beam`.
+  A click that fails shows why on the bar, and in the trace log when the click runs in a lym worktree.
+  While the operator is away from its orch, each worktree's dobby leaves `SLACK` one line for a run waiting at PR-Review or Sampler-Session, every `slack.remind_after_min` minutes of the wait.
   It reminds the same way of each knock-off open on its runs, its own and those another sender posted to `SLACK`, such as a `held` line, until the event that settles it.
   A thread reply under a knock-off or a reminder line reaches the orch with that line quoted first, and the relay reads the thread of an open knock-off past a day.
   ✅ Implemented. See the `internal/slackengine` and `internal/slackcli` package documentation.
@@ -2438,7 +2447,8 @@ No caller composes `internal/preflight.Check` itself.
 ### Autonomy
 
 `beam.autonomy` has two levels, `halts`, the default, and `full`, and a worktree's or a task's level says which steps lym and its orch take without the operator.
-The levels mean presence: `halts` is for an operator at the machine, and `full` for one who is away.
+The level is separate from whether the operator is there: the slack module keeps that as each orch's away state,
+and away widens no right a level gives.
 No level decides what keeps a run going.
 At every level the orch settles the stops of the runs it parents in the operator's place,
 and reports in its pane each accept over an open BLOCKING finding, a red gate or an unreadable input, and each hold.
@@ -2454,8 +2464,8 @@ Only the operator sets the level or an override, by hand: a message from the ope
 lym never changes it on its own, and the table gives the orch no level change.
 A level that does not read answers the `halts` cell.
 A notice stamped `true` or `false` reads as `halts` and `unattended` as `full`.
-Reed's status bar shows one button per level, `halts` and `full`, after the label `auto`, with the current level lit;
-a click on a button sets that level at once.
+Reed's status bar shows the level as the `auto` toggle, lit at `full`;
+a click on it switches between the two levels at once.
 
 `beam.autonomy_cells` overrides single cells of the table, keyed by a row id and a level joined by `@`, as in `queue-move@full: operator`.
 Each cell reads the nearest place that sets it: the beam's own tracked `beam.yaml` first, then the beams above it, then the prime's Bolt file.

@@ -4,8 +4,10 @@
 // It holds the only calls to Slack and the files the relay and `lym slack` read and write.
 //
 // The machine's own files sit in the per-user lym directory `githubclient.CredentialDir` names, shared by every hub:
-// the credentials, the presence (`Presence`), the socket lock and the peers record (`Peers`).
+// the credentials, the socket lock and the peers record (`Peers`).
 // The hub's own files sit in its `.lym/slack/` directory, beside the setup file (`Setup`).
+// One of them says, per orch, whether the operator is away from it (`Away`).
+// It needs no Slack setup, and no change for one orch touches another's state.
 // No config template, layer or env file holds the credentials.
 // An orch gets a channel, and its mail and the operator's reach each other, only while its slack button is on.
 // Every record is written through `internal/state`, so a key an older binary does not know survives its rewrite.
@@ -34,10 +36,12 @@
 // While no orch of the hub has its button on, no start spawns a relay.
 //
 // Inbound, the relay hands each message of the configured operator, once, to the orch of the channel as mail.
-// Every relay command opens with `lym`: `lym away`, `lym back` and `lym status` are presence commands,
-// and `lym approve` and `lym revoke` are peer commands; both kinds are answered in Slack and sent to no orch.
+// Every relay command opens with `lym`: `lym away`, `lym back` and `lym status` are about the channel's orch,
+// and `lym approve` and `lym revoke` are peer commands; both kinds are answered in Slack and forwarded to no orch.
+// A `lym away` or `lym back` that changes the state mails that orch one `[slack relay]` notice.
 // Every other message, a bare `status` or `approve it` included, goes to the orch as written.
-// Any other message of the operator first sets the presence to slack: writing in Slack shows the operator is away.
+// It first sets the operator away from that orch: writing in Slack shows the operator is away.
+// A message written before the operator came back sets nothing.
 // A message in the channel of an orch whose button is off is answered in Slack and forwarded to no orch.
 // A thread reply under a knock-off post reaches the orch with that post's first line quoted first.
 // So does a thread reply under a dobby reminder line.

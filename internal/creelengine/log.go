@@ -65,6 +65,11 @@ func (entry LogEntry) RecordsInject() bool {
 	return entry.Event == eventPosted && entry.Kind == kindInject
 }
 
+// RecordsRead reports whether the entry records its By reading a message.
+func (entry LogEntry) RecordsRead() bool {
+	return entry.Event == eventRead
+}
+
 // LogFilter narrows the log; a zero field filters nothing.
 type LogFilter struct {
 	ID    int64

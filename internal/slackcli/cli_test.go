@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -125,11 +126,17 @@ type sentPost struct {
 	turnReply      bool
 }
 
+// sentNotice is one mail the verbs sent an orch in the relay's name.
+type sentNotice struct {
+	receiver, body string
+}
+
 // fakeStrandClient is a strandClient that records the posts it was given and answers them with postErr.
+// Its creel log holds log.
 type fakeStrandClient struct {
-	shortname string
-	postErr   error
-	posts     []sentPost
+	postErr error
+	posts   []sentPost
+	log     []creelengine.LogEntry
 }
 
 func (c *fakeStrandClient) PostTagged(receiver, body string, tags creelengine.PostTags) (int64, error) {
@@ -137,7 +144,16 @@ func (c *fakeStrandClient) PostTagged(receiver, body string, tags creelengine.Po
 	return int64(len(c.posts)), c.postErr
 }
 
-func (c *fakeStrandClient) Shortname() string { return c.shortname }
+// Log returns the log's entries from filter.From since filter.Since.
+func (c *fakeStrandClient) Log(filter creelengine.LogFilter) ([]creelengine.LogEntry, error) {
+	var matching []creelengine.LogEntry
+	for _, entry := range c.log {
+		if entry.From == filter.From && !entry.At.Before(filter.Since) {
+			matching = append(matching, entry)
+		}
+	}
+	return matching, nil
+}
 
 // toggleRedraw is one redraw of the clicking client's status bar that the toggle verb asked for.
 type toggleRedraw struct {
@@ -181,8 +197,9 @@ type harness struct {
 	ensureErr, stopErr, awaitErr, reparentErr error
 	// endedPerStop is how many relay processes each successful stop call reports ended.
 	endedPerStop int
-	// machineErr is what the machine seam fails with.
-	machineErr error
+	// notices records the mails the notice seam was given, which it answers with noticeErr.
+	notices   []sentNotice
+	noticeErr error
 	// orch and orchErr are what the worktree-orch seam answers; the empty orch is a worktree that runs no orch with a button.
 	orch    string
 	orchErr error
@@ -201,10 +218,10 @@ type harness struct {
 	redraws []toggleRedraw
 	// refreshRequests records the hub path of each push of the bars' state the toggle verb asked reed's watchdog for.
 	refreshRequests []string
-	// calls logs the seams the verb reached, in order; stopPID and presenceAtAwait are what the stop and await seams saw.
-	calls           []string
-	stopPID         int
-	presenceAtAwait slackengine.Presence
+	// calls logs the seams the verb reached, in order; stopPID and awayAtAwait are what the stop and await seams saw.
+	calls       []string
+	stopPID     int
+	awayAtAwait []string
 	// installPreRun runs the next verb under the group's pre-run; resolveCalls and wired count what that pre-run did.
 	installPreRun bool
 	resolveCalls  int
@@ -234,7 +251,7 @@ func newHarness(t *testing.T, answers map[string]string) *harness {
 		appID:  "A1",
 		strand: "hub:orch",
 		orch:   "hub:orch",
-		client: &fakeStrandClient{shortname: "hub"},
+		client: &fakeStrandClient{},
 		geom: slackengine.Geometry{
 			HubPath:        hub,
 			Shortname:      "hub",
@@ -244,7 +261,7 @@ func newHarness(t *testing.T, answers map[string]string) *harness {
 			ForwardingPath: filepath.Join(slackDir, slackengine.ForwardingFileName),
 			ChannelMapPath: filepath.Join(slackDir, slackengine.ChannelMapFileName),
 			SetupPath:      filepath.Join(slackDir, slackengine.SetupFileName),
-			PresencePath:   filepath.Join(slackDir, slackengine.PresenceFileName),
+			AwayPath:       filepath.Join(slackDir, slackengine.AwayFileName),
 			OutboxPath:     filepath.Join(slackDir, slackengine.OutboxFileName),
 			RelayStatePath: filepath.Join(slackDir, slackengine.RelayStateFileName),
 			LockPath:       filepath.Join(slackDir, slackengine.RelayLockFileName),
@@ -305,8 +322,11 @@ func newHarness(t *testing.T, answers map[string]string) *harness {
 				return socket, h.appID, nil
 			}
 		},
-		liveHubs:   func() ([]slackengine.Geometry, error) { return h.liveHubs, h.liveHubsErr },
-		machine:    func() (slackengine.MachinePaths, error) { return h.geom.MachinePaths(), h.machineErr },
+		liveHubs: func() ([]slackengine.Geometry, error) { return h.liveHubs, h.liveHubsErr },
+		postNotice: func(receiver, body string) error {
+			h.notices = append(h.notices, sentNotice{receiver: receiver, body: body})
+			return h.noticeErr
+		},
 		strandName: func() string { return h.strand },
 		newStrandClient: func(strand string) (strandClient, error) {
 			h.builtFor = append(h.builtFor, strand)
@@ -337,11 +357,7 @@ func newHarness(t *testing.T, answers map[string]string) *harness {
 		},
 		awaitFirstRead: func(slackengine.Geometry, slackengine.Clock, time.Duration) error {
 			h.calls = append(h.calls, "await")
-			presence, err := slackengine.ReadPresence(h.geom.PresencePath)
-			if err != nil {
-				h.t.Errorf("ReadPresence during the await = %v", err)
-			}
-			h.presenceAtAwait = presence
+			h.awayAtAwait = h.awayOrchs()
 			return h.awaitErr
 		},
 		paused: func() (bool, error) { return h.paused, nil },
@@ -378,11 +394,13 @@ func (h *harness) configure() {
 	}
 }
 
-// storePresence writes the presence file.
-func (h *harness) storePresence(presence slackengine.Presence) {
+// storeAway makes the operator away from each named orch in the hub's away file.
+func (h *harness) storeAway(orchs ...string) {
 	h.t.Helper()
-	if _, err := slackengine.WritePresence(h.geom.PresencePath, presence, fixedClock{}.Now()); err != nil {
-		h.t.Fatalf("WritePresence = %v", err)
+	for _, orch := range orchs {
+		if _, _, err := slackengine.WriteAway(h.geom.AwayPath, orch, true, fixedClock{}.Now()); err != nil {
+			h.t.Fatalf("WriteAway = %v", err)
+		}
 	}
 }
 
@@ -419,14 +437,14 @@ func (h *harness) holdSocketLock() {
 	h.t.Cleanup(func() { _ = held.Release() })
 }
 
-// presence reads the presence file.
-func (h *harness) presence() slackengine.Presence {
+// awayOrchs lists the orchs the operator is away from in the hub's away file.
+func (h *harness) awayOrchs() []string {
 	h.t.Helper()
-	presence, err := slackengine.ReadPresence(h.geom.PresencePath)
+	orchs, err := slackengine.AwayOrchs(h.geom.AwayPath)
 	if err != nil {
-		h.t.Fatalf("ReadPresence = %v", err)
+		h.t.Fatalf("AwayOrchs = %v", err)
 	}
-	return presence
+	return orchs
 }
 
 // runRaw executes the slack command with args and standard input stdin, from the harness's directory.
@@ -536,8 +554,8 @@ func TestSlackCLI(t *testing.T) {
 			if info, err := os.Stat(h.geom.TokenPath); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 				t.Errorf("token file mode = %v, %v; want 0600", info.Mode().Perm(), err)
 			}
-			if fileExists(h.geom.SetupPath) || fileExists(h.geom.PresencePath) {
-				t.Error("login wrote a setup or presence file; want the token file alone")
+			if fileExists(h.geom.SetupPath) || fileExists(h.geom.AwayPath) {
+				t.Error("login wrote a setup or away file; want the token file alone")
 			}
 			wantRequests := []slackRequest{
 				{path: "/auth.test", authorization: "Bearer xoxb-good"},
@@ -827,16 +845,16 @@ func TestSlackCLI(t *testing.T) {
 		})
 
 		verbs := []struct {
-			name         string
-			args         []string
-			initial      slackengine.Presence
-			wantCalls    []string
-			wantPresence slackengine.Presence
+			name      string
+			args      []string
+			away      []string
+			wantCalls []string
+			wantAway  []string
 		}{
-			{"Start", []string{"start"}, slackengine.PresenceTerminal, []string{"ensure"}, slackengine.PresenceTerminal},
-			{"Stop", []string{"stop"}, slackengine.PresenceSlack, []string{"stop"}, slackengine.PresenceTerminal},
-			{"Away", []string{"away"}, slackengine.PresenceTerminal, []string{"ensure", "await"}, slackengine.PresenceSlack},
-			{"Back", []string{"back"}, slackengine.PresenceSlack, nil, slackengine.PresenceTerminal},
+			{"Start", []string{"start"}, []string{}, []string{"ensure"}, []string{}},
+			{"Stop", []string{"stop"}, []string{"hub:orch"}, []string{"stop"}, []string{"hub:orch"}},
+			{"Away", []string{"away"}, []string{}, []string{"ensure", "await"}, []string{"hub:orch"}},
+			{"Back", []string{"back"}, []string{"hub:orch"}, nil, []string{}},
 		}
 		for _, verb := range verbs {
 			t.Run(verb.name+"RunsOnlyForAnOrchOrAProcessOutsideEveryKnownPane", func(t *testing.T) {
@@ -844,21 +862,22 @@ func TestSlackCLI(t *testing.T) {
 				for _, tc := range paneCallers {
 					h := newHarness(t, nil)
 					h.configure()
-					h.storePresence(verb.initial)
+					h.storeForwarding("hub:orch")
+					h.storeAway(verb.away...)
 					h.caller = tc.caller
 					code, env := h.run("", verb.args...)
 					if tc.orchVerbOK {
 						wantOK(t, code, env)
 						h.wantCalls(verb.wantCalls...)
-						if got := h.presence(); got != verb.wantPresence {
-							t.Errorf("%s: presence = %q; want %q", tc.name, got, verb.wantPresence)
+						if diff := cmp.Diff(verb.wantAway, h.awayOrchs()); diff != "" {
+							t.Errorf("%s: orchs the operator is away from mismatch (-want +got):\n%s", tc.name, diff)
 						}
 						continue
 					}
 					wantRefused(t, code, env, "way forward")
 					h.wantCalls()
-					if got := h.presence(); got != verb.initial {
-						t.Errorf("%s: a refused verb moved the presence to %q; want %q", tc.name, got, verb.initial)
+					if diff := cmp.Diff(verb.away, h.awayOrchs()); diff != "" || len(h.notices) != 0 {
+						t.Errorf("%s: a refused verb sent notices %v or changed the away orchs (-want +got):\n%s", tc.name, h.notices, diff)
 					}
 				}
 			})
@@ -883,22 +902,20 @@ func TestSlackCLI(t *testing.T) {
 		})
 	})
 
-	t.Run("StartAndAwayNeedLoginAndSetup", func(t *testing.T) {
+	t.Run("StartNeedsLoginAndSetup", func(t *testing.T) {
 		t.Parallel()
-		for _, verb := range []string{"start", "away"} {
-			h := newHarness(t, nil)
-			code, env := h.run("", verb)
-			wantRefused(t, code, env, "lym slack login")
+		h := newHarness(t, nil)
+		code, env := h.run("", "start")
+		wantRefused(t, code, env, "lym slack login")
 
-			h.storeCredentials(slackengine.Credentials{BotToken: "xoxb-stored"})
-			code, env = h.run("", verb)
-			wantRefused(t, code, env, "app-level token (xapp-)", "lym slack login")
+		h.storeCredentials(slackengine.Credentials{BotToken: "xoxb-stored"})
+		code, env = h.run("", "start")
+		wantRefused(t, code, env, "app-level token (xapp-)", "lym slack login")
 
-			h.storeCredentials(slackengine.Credentials{BotToken: "xoxb-stored", AppToken: "xapp-stored", AppID: "A1"})
-			code, env = h.run("", verb)
-			wantRefused(t, code, env, "lym slack setup")
-			h.wantCalls()
-		}
+		h.storeCredentials(slackengine.Credentials{BotToken: "xoxb-stored", AppToken: "xapp-stored", AppID: "A1"})
+		code, env = h.run("", "start")
+		wantRefused(t, code, env, "lym slack setup")
+		h.wantCalls()
 	})
 
 	t.Run("StartAndAwayLeaveEveryOrchsButtonAsItWas", func(t *testing.T) {
@@ -918,16 +935,52 @@ func TestSlackCLI(t *testing.T) {
 	t.Run("Away", func(t *testing.T) {
 		t.Parallel()
 
-		t.Run("SetsSlackOnlyAfterTheRelayHasReadCreel", func(t *testing.T) {
+		t.Run("ARepeatTellsTheOrchNothing", func(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t, nil)
-			h.configure()
-			code, env := h.run("", "away")
-			wantOK(t, code, env)
-			if h.presenceAtAwait != slackengine.PresenceTerminal || h.presence() != slackengine.PresenceSlack {
-				t.Errorf("presence during the await = %q and after = %q; want terminal then slack", h.presenceAtAwait, h.presence())
+			for _, verb := range []string{"away", "away", "back", "back"} {
+				code, env := h.run("", verb)
+				wantOK(t, code, env)
+			}
+			if len(h.notices) != 2 {
+				t.Errorf("notices = %+v; want one for away and one for back", h.notices)
 			}
 		})
+
+		noToggle := func(h *harness) { h.orch = "" }
+		refusals := []struct {
+			name        string
+			verb        string
+			arrange     func(h *harness)
+			wants       []string
+			wantAway    []string
+			wantNotices int
+		}{
+			{"ARelayThatMadeNoFirstReadLeavesTheOperatorAwayAndSaysSo", "away", func(h *harness) {
+				h.configure()
+				h.storeForwarding("hub:orch")
+				h.awaitErr = errors.New("slack: the relay made no first creel read")
+			}, []string{"the operator is away from hub:orch", "no first creel read", "lym slack away"}, []string{"hub:orch"}, 1},
+			{"AnOrchThatWasNotToldIsNamedWithTheWayForward", "away", func(h *harness) { h.noticeErr = errors.New("creel is down") },
+				[]string{"hub:orch was not told", "creel is down", "run `lym slack back` and then `lym slack away`"}, []string{"hub:orch"}, 1},
+			{"AwayWhereTheOrchHasNoToggle", "away", noToggle, []string{"no orch with an away toggle", "way forward"}, nil, 0},
+			{"BackWhereTheOrchHasNoToggle", "back", noToggle, []string{"no orch with an away toggle", "way forward"}, nil, 0},
+		}
+		for _, tt := range refusals {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				h := newHarness(t, nil)
+				tt.arrange(h)
+				code, env := h.run("", tt.verb)
+				wantRefused(t, code, env, tt.wants...)
+				if diff := cmp.Diff(tt.wantAway, h.awayOrchs(), cmpopts.EquateEmpty()); diff != "" {
+					t.Errorf("orchs the operator is away from mismatch (-want +got):\n%s", diff)
+				}
+				if len(h.notices) != tt.wantNotices {
+					t.Errorf("notices = %+v; want %d", h.notices, tt.wantNotices)
+				}
+			})
+		}
 
 		outcomes := []struct {
 			name      string
@@ -936,47 +989,53 @@ func TestSlackCLI(t *testing.T) {
 		}{
 			{"AStartedRelayIsAwaited", slackengine.OutcomeStarted, []string{"ensure", "await"}},
 			{"ALiveRelayIsAwaited", slackengine.OutcomeLive, []string{"ensure", "await"}},
-			{"NoButtonOnSetsThePresenceWithoutAwaitingARelay", slackengine.OutcomeForwardingOff, []string{"ensure"}},
+			{"AHubWithNoSetupHasNoRelayToAwait", slackengine.OutcomeNotConfigured, []string{"ensure"}},
 		}
 		for _, tt := range outcomes {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 				h := newHarness(t, nil)
 				h.configure()
+				h.storeForwarding("hub:orch")
 				h.ensureOutcome = tt.outcome
 				code, env := h.run("", "away")
 				wantOK(t, code, env)
 				h.wantCalls(tt.wantCalls...)
-				if got := h.presence(); got != slackengine.PresenceSlack {
-					t.Errorf("presence = %q; want slack", got)
+				var wantAtAwait []string
+				if slices.Contains(tt.wantCalls, "await") {
+					wantAtAwait = []string{"hub:orch"}
+				}
+				if diff := cmp.Diff(wantAtAwait, h.awayAtAwait, cmpopts.EquateEmpty()); diff != "" {
+					t.Errorf("away orchs while the relay's first read was awaited mismatch (-want +got):\n%s", diff)
+				}
+				if diff := cmp.Diff([]string{"hub:orch"}, h.awayOrchs()); diff != "" {
+					t.Errorf("orchs the operator is away from mismatch (-want +got):\n%s", diff)
 				}
 				if env.Raw["relay"] != string(tt.outcome) {
 					t.Errorf("relay field = %v; want %q", env.Raw["relay"], tt.outcome)
 				}
 			})
 		}
-
-		t.Run("RefusesWithTheAwaitsMessageAndStaysTerminal", func(t *testing.T) {
-			t.Parallel()
-			h := newHarness(t, nil)
-			h.configure()
-			h.awaitErr = errors.New("slack: the relay made no first creel read; run `lym slack away` again")
-			code, env := h.run("", "away")
-			wantRefused(t, code, env, "no first creel read", "lym slack away")
-			if got := h.presence(); got != slackengine.PresenceTerminal {
-				t.Errorf("presence = %q; want terminal", got)
-			}
-		})
 	})
 
 	t.Run("Stop", func(t *testing.T) {
 		t.Parallel()
 
-		t.Run("SetsTerminalAndEndsTheRelayOnceSparingItself", func(t *testing.T) {
+		wantHeldDown := func(t *testing.T, h *harness) {
+			t.Helper()
+			if relayState, _, err := slackengine.ReadRelayState(h.geom); err != nil || !relayState.Stopped {
+				t.Errorf("relay state = %+v, %v; want it held down", relayState, err)
+			}
+			if diff := cmp.Diff([]string{"hub:orch"}, h.awayOrchs()); diff != "" {
+				t.Errorf("orchs the operator is away from mismatch (-want +got):\n%s", diff)
+			}
+		}
+
+		t.Run("HoldsTheRelayDownAndEndsItOnceSparingItself", func(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t, nil)
 			h.configure()
-			h.storePresence(slackengine.PresenceSlack)
+			h.storeAway("hub:orch")
 			code, env := h.run("", "stop")
 			wantOK(t, code, env)
 			h.wantCalls("stop")
@@ -986,45 +1045,41 @@ func TestSlackCLI(t *testing.T) {
 			if h.stopPID != os.Getpid() {
 				t.Errorf("stop spared pid %d; want this process %d", h.stopPID, os.Getpid())
 			}
-			if got := h.presence(); got != slackengine.PresenceTerminal {
-				t.Errorf("presence = %q; want terminal", got)
-			}
+			wantHeldDown(t, h)
 		})
 
-		t.Run("AStopErrorNamesStopAndLeavesTerminal", func(t *testing.T) {
+		t.Run("AStopErrorNamesStopAndStillHoldsTheRelayDown", func(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t, nil)
 			h.configure()
-			h.storePresence(slackengine.PresenceSlack)
+			h.storeAway("hub:orch")
 			h.stopErr = errors.New("a process would not end")
 			code, env := h.run("", "stop")
 			wantRefused(t, code, env, "a process would not end", "lym slack stop")
-			if got := h.presence(); got != slackengine.PresenceTerminal {
-				t.Errorf("presence = %q; want terminal", got)
-			}
+			wantHeldDown(t, h)
 		})
 	})
 
 	t.Run("Status", func(t *testing.T) {
 		t.Parallel()
 
-		t.Run("AHubWithNoPresenceFilePrintsTerminal", func(t *testing.T) {
+		t.Run("AHubWithNoAwayFilePrintsNoAwayOrch", func(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t, nil)
 			h.caller = paneIn("hub:impl")
 			code, env := h.run("", "status")
 			wantOK(t, code, env)
-			want := map[string]any{"presence": "terminal", "relay_live": false, "connected": false, "forwarding": []any{}, "paused": false}
+			want := map[string]any{"away": []any{}, "relay_live": false, "connected": false, "forwarding": []any{}, "paused": false}
 			if diff := cmp.Diff(want, env.Raw); diff != "" {
 				t.Errorf("status fields mismatch (-want +got):\n%s", diff)
 			}
 		})
 
-		t.Run("PrintsPresenceRelayPauseOperatorChannelsAndLastHealthy", func(t *testing.T) {
+		t.Run("PrintsAwayOrchsRelayPauseOperatorChannelsAndLastHealthy", func(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t, nil)
 			h.configure()
-			h.storePresence(slackengine.PresenceSlack)
+			h.storeAway("hub:orch")
 			h.paused = true
 			if err := os.MkdirAll(filepath.Dir(h.geom.LockPath), 0o700); err != nil {
 				t.Fatalf("MkdirAll = %v", err)
@@ -1050,7 +1105,7 @@ func TestSlackCLI(t *testing.T) {
 			code, env := h.run("", "status")
 			wantOK(t, code, env)
 			want := map[string]any{
-				"presence": "slack", "relay_live": true, "connected": true, "forwarding": []any{"hub:impl:orch", "hub:orch"}, "paused": true,
+				"away": []any{"hub:orch"}, "relay_live": true, "connected": true, "forwarding": []any{"hub:impl:orch", "hub:orch"}, "paused": true,
 				"operator": "U1", "last_healthy": "2026-11-05T11:00:00Z",
 				"channels": []any{
 					map[string]any{"orch": "hub:impl:orch", "name": "ly-neve-impl-2026-11-05", "id": "C2", "archived": true},

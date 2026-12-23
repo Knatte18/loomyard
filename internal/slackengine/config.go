@@ -22,12 +22,12 @@ func ConfigTemplate() string {
 const configModule = "slack"
 
 // remindAfterMinKey is the key holding the minutes between dobby's reminders of a run waiting on the operator.
-// The reminders apply while presence is slack.
+// The reminders apply while the operator is away.
 const remindAfterMinKey = "remind_after_min"
 
 // Config represents the resolved slack.yaml configuration.
 type Config struct {
-	// RemindAfterMin is the minutes between dobby's reminders of a run waiting on the operator while presence is slack.
+	// RemindAfterMin is the minutes between dobby's reminders of a run waiting on an operator who is away.
 	RemindAfterMin int `yaml:"remind_after_min"`
 }
 

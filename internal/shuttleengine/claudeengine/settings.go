@@ -142,7 +142,7 @@ func creelMailHookCommand(quotedFlagDir string) string {
 func creelStopHookCommand(quotedFlagDir, quotedEventsPath, turnHookCommand string) string {
 	command := `in=$(cat); `
 	if turnHookCommand != "" {
-		command += turnHookStep(turnHookCommand) + `; `
+		command += turnHookStep(turnHookCommand, discardOutput) + `; `
 	}
 	return command + creelStopDelivery(quotedFlagDir) + `; ` + recordHeldStop(quotedEventsPath, "")
 }
@@ -155,14 +155,22 @@ func recordHeldStop(quotedEventsPath, turnHookCommand string) string {
 	if turnHookCommand == "" {
 		return record
 	}
-	return record + `; s=$?; ` + turnHookStep(turnHookCommand) + `; exit $s`
+	return record + `; s=$?; ` + turnHookStep(turnHookCommand, discardOutput) + `; exit $s`
 }
 
+// The redirections of a turn hook step.
+// discardOutput keeps all the step prints from the session.
+// discardErrors leaves its standard output as the hook's, which the session gets.
+const (
+	discardOutput = `>/dev/null 2>&1`
+	discardErrors = `2>/dev/null`
+)
+
 // turnHookStep returns the step that pipes the hook input held in $in to turnHookCommand, given this engine's name.
-// It runs in a subshell from the session's project directory, with its output and errors discarded,
-// so it prints nothing a hook's standard output would hand the session, and it leaves the calling shell where it was.
-func turnHookStep(turnHookCommand string) string {
-	return `printf '%s' "$in" | (cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null; ` + turnHookCommand + ` ` + engineName + `) >/dev/null 2>&1`
+// redirection says what becomes of what the step prints.
+// It runs in a subshell from the session's project directory, so it leaves the calling shell where it was.
+func turnHookStep(turnHookCommand, redirection string) string {
+	return `printf '%s' "$in" | (cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null; ` + turnHookCommand + ` ` + engineName + `) ` + redirection
 }
 
 // creelOpenStopHookCommand returns the Stop hook command of a session with no events file:
@@ -545,6 +553,7 @@ func activityStampHook(eventsPathPosix string) []hookEntry {
 // A non-empty turnHookCommand reads the hook input once in the UserPromptSubmit and Stop commands.
 // It runs after their recording on the same input, through turnHookStep;
 // the prompt command still exits 0, and the Stop command exits with its recording's status.
+// What it prints at a prompt is the hook's output, and what it prints at a turn end is discarded.
 // In a merged creel Stop command it runs first, before creel's delivery, whether or not mail is then handed out.
 // A non-empty advisorModel, an alias or a full model id, is written as `advisorModel`; an empty one leaves the key out.
 // A contextCap above zero is written as `autoCompactWindow`; zero leaves the key out.
@@ -566,7 +575,7 @@ func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.C
 	promptHook := recordingHook(hookEventUserPromptSubmit, true)
 	if turnHookCommand != "" {
 		stopHook = commandHook(`in=$(cat); ` + recordHeldStop(quotedEventsPath, turnHookCommand))
-		promptHook = commandHook(`in=$(cat); printf '%s' "$in" | { ` + recordingCommand(hookEventUserPromptSubmit, quotedEventsPath) + `; }; ` + turnHookStep(turnHookCommand) + `; true`)
+		promptHook = commandHook(`in=$(cat); printf '%s' "$in" | { ` + recordingCommand(hookEventUserPromptSubmit, quotedEventsPath) + `; }; ` + turnHookStep(turnHookCommand, discardErrors) + `; true`)
 	}
 
 	doc := settingsDoc{

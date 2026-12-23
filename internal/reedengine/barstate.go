@@ -31,9 +31,8 @@ type BarState struct {
 
 // SessionBarState is the text of one session's toggle state lines.
 type SessionBarState struct {
-	// Slack is the Slack state line.
-	// It starts with SlackToggleLit or SlackToggleUnlit while the session's orch has a slack button.
-	// The away word follows.
+	// Slack is the Slack state line, and empty for a session with no orch.
+	// It starts with SlackToggleLit or SlackToggleUnlit, and AwayToggleLit or AwayToggleUnlit follows.
 	Slack string
 	// Autonomy is the autonomy word of the session's orch, and empty for a session with no orch.
 	Autonomy string

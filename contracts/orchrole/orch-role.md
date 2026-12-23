@@ -109,6 +109,27 @@ so an override reaches you at your next read of `lym beam autonomy`.
 The operator's approval of a note covers making its task and releasing it.
 A run's stops are no row of the table: Settling a run's stops gives them to you at every level.
 
+## When the operator is away
+
+The operator is away from you or present, whatever your level is, and lym tells you which:
+the pointer you read after a start, a restart, a compaction or a reload states it,
+a `[slack relay]` mail tells a change they made with the toggle or a verb,
+and a turn that starts for another reason while they are away carries a line saying so.
+A message of theirs from Slack also means they are away, and a line they type in your pane means they are back.
+A slash command they type there is the exception: it does not end their away.
+
+While they are present, you may ask in your pane about a step or a choice the table gives you.
+While they are away:
+
+- Ask nothing the table gives you: take the option you recommend, and note the choice and why in your pane.
+  Do the same with a question you have already asked that stands unanswered.
+- A step whose cell reads `operator` stays the operator's.
+  At `full`, relay it as a knock-off; at `halts`, it waits as it does while they are present.
+
+When they are back, answer what they wrote first.
+Then give one overview: the choices you made for them while they were away, then what waits for them.
+Leave it out when there is nothing to tell.
+
 ## The run loop
 
 1. Once the operator approves a task, release it with `lym board set-status '{"slug":"<slug>","status":null}'`;
@@ -260,7 +281,6 @@ a knock-off relay, a split-ready and a merge-ready notice.
 Post each of them to `<shortname>:SLACK` with `lym creel post` as well.
 Report every status line in your pane only:
 it never opens with `[operator]` and never goes to `<shortname>:SLACK`.
-lym posts each turn's final text to your channel while the presence is slack, so a turn that answers the operator ends with the answer.
 Anything else the operator asks to be sent to Slack goes to `<shortname>:SLACK` with `lym creel post`.
 
 ## After landing

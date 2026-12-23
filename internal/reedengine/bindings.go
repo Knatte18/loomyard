@@ -3,7 +3,7 @@
 // Alt+Up and Alt+Down step across windows in index order,
 // and a left click on the shell button returns to the strands' window.
 // The click dispatches on the shell, window and session ranges.
-// It also dispatches on the follow button, the Slack toggles, the RC button and the autonomy buttons.
+// It also dispatches on the follow button, the Slack toggles, the RC button and the auto toggle.
 // So it does on the farm field and the button ranges.
 // The builder is pure.
 // pinBindingsLocked issues its argvs, each non-fatal.
@@ -66,12 +66,9 @@ const slackToggleCondition = "#{||:#{==:#{mouse_status_range}," + slackToggleRan
 // The click reads it through `#{E:...}` inside run-shell, like followCommandOption.
 const remoteControlClickCommandOption = "@lym_rc_click_command"
 
-// autonomyClickCommandOption is the server-global user option holding the shell line a click on an autonomy button runs.
+// autonomyClickCommandOption is the server-global user option holding the shell line a click on the auto toggle runs.
 // The click reads it through `#{E:...}` inside run-shell, like followCommandOption.
 const autonomyClickCommandOption = "@lym_autonomy_click_command"
-
-// autonomyButtonCondition is true for a click on any autonomy button.
-const autonomyButtonCondition = "#{m:" + autonomyButtonPrefix + "*,#{mouse_status_range}}"
 
 // farmClickCommandOption is the server-global user option holding the shell line a click on the farm field runs.
 // The click reads it through `#{E:...}` inside run-shell, like followCommandOption.
@@ -162,7 +159,7 @@ func followClickCommand(followJump bool) string {
 // That branch runs the line pinned in buttonCommandOption, resolved through the session's own options.
 // When slackClick holds, a click on a Slack toggle then runs the line pinned in slackToggleCommandOption the same way.
 // When remoteControlClick holds, a click on the RC button then runs the line pinned in remoteControlClickCommandOption.
-// When autonomyClick holds, a click on an autonomy button then runs the line pinned in autonomyClickCommandOption.
+// When autonomyClick holds, a click on the auto toggle then runs the line pinned in autonomyClickCommandOption.
 // When farmClick holds, a click on the farm field then runs the line pinned in farmClickCommandOption.
 // Each reports that its line is pinned; when false its branch is not bound.
 func bindingArgvs(switchPrev, switchNext string, followJump, buttonClick, slackClick, remoteControlClick, autonomyClick, farmClick bool) [][]string {
@@ -195,7 +192,7 @@ func bindingArgvs(switchPrev, switchNext string, followJump, buttonClick, slackC
 		click = append(click, `\;`, "if-shell", "-F", "#{==:#{mouse_status_range},"+remoteControlRange+"}", `run-shell -b "#{E:`+remoteControlClickCommandOption+`}"`)
 	}
 	if autonomyClick {
-		click = append(click, `\;`, "if-shell", "-F", autonomyButtonCondition, `run-shell -b "#{E:`+autonomyClickCommandOption+`}"`)
+		click = append(click, `\;`, "if-shell", "-F", "#{==:#{mouse_status_range},"+autonomyToggleRange+"}", `run-shell -b "#{E:`+autonomyClickCommandOption+`}"`)
 	}
 	if farmClick {
 		click = append(click, `\;`, "if-shell", "-F", "#{==:#{mouse_status_range},"+farmFieldRange+"}", `run-shell -b "#{E:`+farmClickCommandOption+`}"`)
@@ -229,7 +226,7 @@ func (e *Engine) pinGlobalLineLocked(option, line, what string) {
 // The button click line is set in buttonCommandOption and unset the same way.
 // The Slack toggle click line in slackToggleCommandOption is set and unset the same way.
 // The RC click line in remoteControlClickCommandOption is too, and the RC button is not drawn while it is unset.
-// So are the autonomy buttons' click line in autonomyClickCommandOption and the farm field's in farmClickCommandOption.
+// So are the auto toggle's click line in autonomyClickCommandOption and the farm field's in farmClickCommandOption.
 // This binary's build stamp is then set in bindingsBuildOption, ahead of the bindings themselves.
 // It is unset for a binary with no VCS stamp.
 // Assumes the op lock is already held.
@@ -321,7 +318,7 @@ type bindingLines struct {
 	slackToggle string
 	// remoteControlClick is the line of a click on the RC button.
 	remoteControlClick string
-	// autonomyClick is the line of a click on an autonomy button.
+	// autonomyClick is the line of a click on the auto toggle.
 	autonomyClick string
 	// farmClick is the line of a click on the farm field.
 	farmClick string

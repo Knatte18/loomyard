@@ -35,11 +35,11 @@ const autonomySetLockName = "autonomy-set.lock"
 func SetAutonomy(location *lymcwd.Location, level dobbyengine.AutonomyLevel, why string, lymBinary func() (string, error), env []string, started func(pid int)) error {
 	lockPath := lock.TrackedLockPath(location.AnchorPath(), autonomySetLockName)
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
-		return fmt.Errorf("beam: create the directory of the autonomy buttons' lock: %w", err)
+		return fmt.Errorf("beam: create the directory of the autonomy write's lock: %w", err)
 	}
 	setLock, err := lock.AcquireWriteLock(lockPath)
 	if err != nil {
-		return fmt.Errorf("beam: lock the autonomy buttons' write: %w", err)
+		return fmt.Errorf("beam: lock the autonomy write: %w", err)
 	}
 	defer setLock.Release()
 

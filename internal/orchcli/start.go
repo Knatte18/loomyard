@@ -206,9 +206,7 @@ func (s runnerSessionStarter) StartSession(spec shuttleengine.Spec) (startedSess
 // It carries the configured permission mode verbatim and authorizes forks,
 // so the hosted hub can spawn forks beside typed subagents.
 // Its skills come from the orch role in agents.yaml, which shuttle loads before the prompt pointer of a fresh launch.
-// Its turn hook is the Slack hook.
-// It switches the presence back on the operator's typed line.
-// While away, it forwards each turn's final reply to the orch's channel.
+// Its turn hook keeps the orch's away state in step with its prompts and forwards its answers to Slack.
 // A non-empty remoteControlName starts the session with remote control on under that name.
 func (c *orchCLI) orchSpec(prompt string, now time.Time, remoteControlName string) shuttleengine.Spec {
 	sentinel := filepath.Join(c.paths.Dir, "session-"+now.UTC().Format("20060102T150405Z")+".never")

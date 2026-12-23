@@ -59,14 +59,14 @@ func productionBarSources() barSources {
 	return barSources{sync: fabriccli.SyncStatusLine, farm: gatecli.FarmBarLine, slack: slackcli.BarLine, autonomy: autonomyStateLine}
 }
 
-// autonomyButtonWords maps each beam.autonomy level to the word of the autonomy state line that lights its button.
-var autonomyButtonWords = map[dobbyengine.AutonomyLevel]string{
-	dobbyengine.AutonomyHalts: reedengine.AutonomyButtonHalts,
-	dobbyengine.AutonomyFull:  reedengine.AutonomyButtonFull,
+// autonomyStateWords maps each beam.autonomy level to its word of the autonomy state line.
+var autonomyStateWords = map[dobbyengine.AutonomyLevel]string{
+	dobbyengine.AutonomyHalts: reedengine.AutonomyHaltsWord,
+	dobbyengine.AutonomyFull:  reedengine.AutonomyFullWord,
 }
 
 // autonomyStateLine returns the word of the beam.autonomy level of the orch that runs in the worktree at orchDir.
-// It returns the empty line, which draws no autonomy button, for an empty orchDir or a directory that is no worktree.
+// It returns the empty line, which draws no auto toggle, for an empty orchDir or a directory that is no worktree.
 // It does the same for a level that cannot be read.
 func autonomyStateLine(orchDir string) string {
 	if orchDir == "" {
@@ -80,7 +80,7 @@ func autonomyStateLine(orchDir string) string {
 	if !read {
 		return ""
 	}
-	return autonomyButtonWords[level]
+	return autonomyStateWords[level]
 }
 
 // barRoster is the set of sessions whose fields the bar push computes, each with the directory of its orch.

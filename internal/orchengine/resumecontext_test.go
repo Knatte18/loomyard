@@ -12,17 +12,27 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// presenceFileIn returns the path of a new presence file holding presence, or of an absent file when presence is empty.
-func presenceFileIn(t *testing.T, presence slackengine.Presence) string {
+// awayLine and presentLine end a pointer rendered under setOperatorAway's away file.
+const (
+	awayLine    = " The operator is away since 2026-01-02 03:04 +00:00: ask nothing you may settle yourself."
+	presentLine = " The operator is present."
+)
+
+// setOperatorAway gives p an away file and returns the line a pointer rendered from p ends with.
+// The file makes the operator away from another orch of the hub, and from p's own orch when away is true.
+func setOperatorAway(t *testing.T, p *Paths, away bool) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "presence.json")
-	if presence == "" {
-		return path
+	p.AwayPath, p.CreelName = filepath.Join(t.TempDir(), "away.json"), "ly:payments:orch"
+	orchs, line := []string{"ly:orch"}, presentLine
+	if away {
+		orchs, line = append(orchs, p.CreelName), awayLine
 	}
-	if _, err := slackengine.WritePresence(path, presence, time.Now()); err != nil {
-		t.Fatal(err)
+	for _, orch := range orchs {
+		if _, _, err := slackengine.WriteAway(p.AwayPath, orch, true, time.Date(2026, 1, 2, 3, 4, 0, 0, time.UTC)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	return path
+	return line
 }
 
 func TestResumeContext_RendersPointerPerPhaseAndWritesMark(t *testing.T) {
@@ -41,11 +51,9 @@ func TestResumeContext_RendersPointerPerPhaseAndWritesMark(t *testing.T) {
 		state        State
 		wantText     func(t *testing.T, p Paths, stencils string) string
 		wantRoleFile bool
-		// presenceFile tells the paths to read a presence file, which holds presence, or is absent when presence is empty.
-		presenceFile bool
-		presence     slackengine.Presence
-		// wantLine says the rendered pointer is followed by the presence line.
-		wantLine bool
+		// awayFile gives the paths an away file, which says the operator is away from this orch when away is true.
+		awayFile bool
+		away     bool
 	}{
 		{
 			name:     "resuming returns the pending pointer verbatim and renders no role file",
@@ -63,35 +71,36 @@ func TestResumeContext_RendersPointerPerPhaseAndWritesMark(t *testing.T) {
 		{name: "clearing renders the reload prompt", state: State{Strand: "s1", Phase: PhaseClearing}, wantRoleFile: true},
 		{name: "resuming with no pending pointer renders the reload prompt", state: State{Strand: "s1", Phase: PhaseResuming}, wantRoleFile: true},
 		{
-			name:         "presence slack ends the reload pointer with the presence line",
-			state:        State{Strand: "s1", Phase: PhaseIdle},
-			presenceFile: true, presence: slackengine.PresenceSlack, wantLine: true, wantRoleFile: true,
+			name:  "the reload pointer says the operator is away",
+			state: State{Strand: "s1", Phase: PhaseIdle}, awayFile: true, away: true, wantRoleFile: true,
 		},
 		{
-			name:         "presence slack ends the resume pointer with the presence line",
-			state:        State{Strand: "s1", Phase: PhaseCompacting, LastHandoff: "/handoffs/h.md"},
-			wantText:     resumeText,
-			presenceFile: true, presence: slackengine.PresenceSlack, wantLine: true, wantRoleFile: true,
+			name:  "the reload pointer says the operator is present",
+			state: State{Strand: "s1", Phase: PhaseIdle}, awayFile: true, wantRoleFile: true,
 		},
 		{
-			name:         "presence terminal carries no line",
-			state:        State{Strand: "s1", Phase: PhaseIdle},
-			presenceFile: true, presence: slackengine.PresenceTerminal, wantRoleFile: true,
+			name:     "the resume pointer says the operator is away",
+			state:    State{Strand: "s1", Phase: PhaseCompacting, LastHandoff: "/handoffs/h.md"},
+			wantText: resumeText, awayFile: true, away: true, wantRoleFile: true,
 		},
-		{name: "no presence file carries no line", state: State{Strand: "s1", Phase: PhaseIdle}, presenceFile: true, wantRoleFile: true},
 		{
-			name:         "resuming with a pending pointer that carries the line returns it unchanged",
-			state:        State{Strand: "s1", Phase: PhaseResuming, PendingResume: "read the note at /n" + presenceLine},
-			wantText:     func(*testing.T, Paths, string) string { return "read the note at /n" + presenceLine },
-			presenceFile: true, presence: slackengine.PresenceSlack,
+			name:     "the resume pointer says the operator is present",
+			state:    State{Strand: "s1", Phase: PhaseCompacting, LastHandoff: "/handoffs/h.md"},
+			wantText: resumeText, awayFile: true, wantRoleFile: true,
+		},
+		{
+			name:     "resuming with a pending pointer says the operator is away",
+			state:    State{Strand: "s1", Phase: PhaseResuming, PendingResume: "read the note at /n"},
+			wantText: func(*testing.T, Paths, string) string { return "read the note at /n" }, awayFile: true, away: true,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			p, stencils := testPaths(t), seedStencils(t)
-			if tt.presenceFile {
-				p.SlackPresencePath = presenceFileIn(t, tt.presence)
+			line := ""
+			if tt.awayFile {
+				line = setOperatorAway(t, &p, tt.away)
 			}
 			if err := SaveState(p, tt.state); err != nil {
 				t.Fatal(err)
@@ -106,23 +115,12 @@ func TestResumeContext_RendersPointerPerPhaseAndWritesMark(t *testing.T) {
 				}
 			}
 
-			if tt.wantLine {
-				want += presenceLine
-			}
-
 			got, err := ResumeContext(p, stencils, now)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got != want {
-				t.Errorf("ResumeContext = %q, want %q", got, want)
-			}
-			wantLines := 0
-			if tt.presence == slackengine.PresenceSlack {
-				wantLines = 1
-			}
-			if lines := strings.Count(got, presenceLine); lines != wantLines {
-				t.Errorf("ResumeContext = %q carries the presence line %d times, want %d", got, lines, wantLines)
+			if got != want+line {
+				t.Errorf("ResumeContext = %q, want %q", got, want+line)
 			}
 			mark, found, err := ReadResumeMark(p)
 			if err != nil || !found || mark.Text != want || !mark.At.Equal(now) {

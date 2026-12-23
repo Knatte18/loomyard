@@ -1,4 +1,4 @@
-// waitreminder_test.go pins the wait reminders over fake child reading, presence, interval and post seams.
+// waitreminder_test.go pins the wait reminders over fake child reading, away state, interval and post seams.
 // It covers which waits are reminded, when, and what restarts them.
 
 package dobbyengine
@@ -53,7 +53,7 @@ func TestWaitReminders(t *testing.T) {
 			act:   func(h *passHarness, _ *noticeFake, _ *reminderFake) { h.minutes(61) },
 		},
 		{
-			name:  "TerminalPresenceGetsNoneAndReturningRemindsAtOnceOfAWaitPastTheInterval",
+			name:  "APresentOperatorGetsNoneAndGoingAwayRemindsAtOnceOfAWaitPastTheInterval",
 			setup: func(_ *passHarness, _ *noticeFake, r *reminderFake) { r.away = false },
 			act: func(h *passHarness, _ *noticeFake, r *reminderFake) {
 				h.minutes(45)
@@ -63,7 +63,7 @@ func TestWaitReminders(t *testing.T) {
 			want: waited("46"),
 		},
 		{
-			name: "AReturnToSlackRemindsAtOnceWhateverTheLastReminder",
+			name: "GoingAwayAgainRemindsAtOnceWhateverTheLastReminder",
 			act: func(h *passHarness, _ *noticeFake, r *reminderFake) {
 				h.minutes(35)
 				r.away = false
@@ -212,7 +212,7 @@ func TestWaitReminders(t *testing.T) {
 			want: waited("35"),
 		},
 		{
-			name:  "APresenceThatDoesNotReadGetsNone",
+			name:  "AnAwayStateThatDoesNotReadGetsNone",
 			setup: func(_ *passHarness, _ *noticeFake, r *reminderFake) { r.awayErr = errors.New("unreadable") },
 			act:   func(h *passHarness, _ *noticeFake, _ *reminderFake) { h.minutes(31) },
 		},

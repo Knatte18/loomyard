@@ -1,4 +1,4 @@
-// inbound_test.go covers the inbound read of the hub's channels and the presence commands.
+// inbound_test.go covers the inbound read of the hub's channels and the relay commands.
 
 package slackengine_test
 
@@ -466,86 +466,90 @@ func TestInboundRead(t *testing.T) {
 		h.wantPosts(mail{primeOrch, "see https://x.io/a https://x.io/a <#C1|general> <!here> <@U1> & <c>"})
 	})
 
-	t.Run("PresenceCommandsInAnyChannelWriteAndReadThePresenceAndAreAnsweredThereWithNoMail", func(t *testing.T) {
+	t.Run("AwayCommandsChangeAndTellTheChannelsOrchAloneAndAreAnsweredThere", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
 		h.updateEntry(paymentsOrch, func(entry *slackengine.ChannelEntry) { entry.Cursor = "100.000000" })
 		steps := []struct {
-			ts, text     string
-			wantPresence slackengine.Presence
+			ts, text string
+			wantAway []string
 		}{
-			{"101.000001", "lym away", slackengine.PresenceSlack},
-			{"102.000001", "lym status", slackengine.PresenceSlack},
-			{"103.000001", " LYM Back ", slackengine.PresenceTerminal},
-			{"104.000001", "lym status", slackengine.PresenceTerminal},
+			{"101.000001", "lym away", []string{paymentsOrch}},
+			{"102.000001", "lym away", []string{paymentsOrch}},
+			{"103.000001", "lym status", []string{paymentsOrch}},
+			{"104.000001", " LYM Back ", nil},
+			{"105.000001", "lym status", nil},
 		}
 		for _, step := range steps {
 			h.sayIn(paymentsChannel, step.ts, step.text)
 			h.hint(paymentsChannel)
 			h.mustDrain()
-			if got, err := slackengine.ReadPresence(h.geom.PresencePath); err != nil || got != step.wantPresence {
-				t.Fatalf("ReadPresence after %q = %q, %v; want %q", step.text, got, err, step.wantPresence)
-			}
+			h.wantAway(step.wantAway...)
 		}
-		h.wantAnswers("presence is now slack", "presence is slack; this machine's app id is A1", "presence is now terminal", "presence is terminal; this machine's app id is A1")
+		const away, present = "you are away from " + paymentsOrch, "you are present at " + paymentsOrch
+		h.wantAnswers(away, away, away+"; this machine's app id is A1", present, present+"; this machine's app id is A1")
 		for _, call := range h.slack.logged("PostAs") {
 			if call.Channel != paymentsChannel {
 				t.Errorf("an answer was posted to %s; want %s", call.Channel, paymentsChannel)
 			}
 		}
-		h.wantPosts()
+		h.wantPosts(
+			mail{paymentsOrch, "[slack relay] operator is away since 2026-11-05 12:00 +00:00: ask nothing you may settle yourself"},
+			mail{paymentsOrch, "[slack relay] operator is present since 1970-01-01 00:01 +00:00"},
+		)
 	})
 
-	t.Run("OperatorMessageSetsThePresenceToSlackBeforeItIsForwardedAndRelayCommandsAreNotForwarded", func(t *testing.T) {
+	t.Run("OperatorMessageMakesThemAwayFromItsOrchBeforeItIsForwardedWithNoMailOfItsOwn", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
-			name         string
-			text         string
-			wantPresence slackengine.Presence
-			// wantAtPost is the presence the file held when the mail was posted, empty when no mail was posted.
-			wantAtPost slackengine.Presence
-			wantPosts  []mail
+			name string
+			text string
+			// wantForwarded reports whether the text is mailed to the orch.
+			wantForwarded bool
+			// returned makes the operator come back after the message was written, so it leaves them present.
+			returned bool
 		}{
-			{"PlainText", "deploy prod", slackengine.PresenceSlack, slackengine.PresenceSlack, []mail{{primeOrch, "deploy prod"}}},
-			{"BackCommand", "lym back", slackengine.PresenceTerminal, "", nil},
-			{"StatusCommand", "lym status", slackengine.PresenceTerminal, "", nil},
-			{"ABareCommandWordIsForwarded", "status", slackengine.PresenceSlack, slackengine.PresenceSlack, []mail{{primeOrch, "status"}}},
-			{"ApproveInPlainWordsIsForwarded", "approve it", slackengine.PresenceSlack, slackengine.PresenceSlack, []mail{{primeOrch, "approve it"}}},
-			{"ThePrefixBeforeAnUnknownCommandIsForwarded", "lym board list", slackengine.PresenceSlack, slackengine.PresenceSlack, []mail{{primeOrch, "lym board list"}}},
-			{"APresenceCommandWithMoreWordsIsForwarded", "lym back now", slackengine.PresenceSlack, slackengine.PresenceSlack, []mail{{primeOrch, "lym back now"}}},
+			{"PlainText", "deploy prod", true, false},
+			{"BackCommand", "lym back", false, false},
+			{"StatusCommand", "lym status", false, false},
+			{"ABareCommandWordIsForwarded", "status", true, false},
+			{"ApproveInPlainWordsIsForwarded", "approve it", true, false},
+			{"ThePrefixBeforeAnUnknownCommandIsForwarded", "lym board list", true, false},
+			{"AnAwayCommandWithMoreWordsIsForwarded", "lym back now", true, false},
+			{"AMessageOlderThanTheReturnIsForwardedAndLeavesThemPresent", "deploy prod", true, true},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 				h := newHarness(t)
 				h.startAt("100.000000")
-				var atPost slackengine.Presence
-				h.mailbox.onPost = func(string) {
-					presence, err := slackengine.ReadPresence(h.geom.PresencePath)
-					if err != nil {
-						t.Errorf("ReadPresence at the post = %v", err)
-					}
-					atPost = presence
+				var wantAway []string
+				if tt.wantForwarded && !tt.returned {
+					wantAway = []string{primeOrch}
 				}
+				if tt.returned {
+					h.setAway(primeOrch, true)
+					h.setAway(primeOrch, false)
+				}
+				h.mailbox.onPost = func(string) { h.wantAway(wantAway...) }
 				h.say("101.000001", tt.text)
 				h.mustReadC1()
-				h.wantPosts(tt.wantPosts...)
-				if atPost != tt.wantAtPost {
-					t.Errorf("presence when the mail was posted = %q; want %q", atPost, tt.wantAtPost)
+				if tt.wantForwarded {
+					h.wantPosts(mail{primeOrch, tt.text})
+				} else {
+					h.wantPosts()
 				}
-				if got, err := slackengine.ReadPresence(h.geom.PresencePath); err != nil || got != tt.wantPresence {
-					t.Errorf("ReadPresence = %q, %v; want %q", got, err, tt.wantPresence)
-				}
+				h.wantAway(wantAway...)
 			})
 		}
 	})
 
-	t.Run("OperatorMessageWhosePresenceWriteFailsIsStillForwarded", func(t *testing.T) {
+	t.Run("OperatorMessageWhoseAwayWriteFailsIsStillForwarded", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
 		h.startAt("100.000000")
 		h.say("101.000001", "hello")
-		if err := os.MkdirAll(h.geom.PresencePath, 0o700); err != nil {
+		if err := os.MkdirAll(h.geom.AwayPath, 0o700); err != nil {
 			t.Fatalf("MkdirAll = %v", err)
 		}
 		h.mustReadC1()
@@ -554,17 +558,21 @@ func TestInboundRead(t *testing.T) {
 		h.wantCursorTS("101.000001")
 	})
 
-	t.Run("OperatorMessageInTheChannelOfAnOrchWhoseButtonIsOffIsAnsweredNotForwardedAndPresenceCommandsStillWork", func(t *testing.T) {
+	t.Run("OperatorMessageInTheChannelOfAnOrchWhoseButtonIsOffIsAnsweredNotForwardedAndAwayCommandsStillWork", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
 			name string
 			text string
 			// wantAnswer is the start of the one answer posted to the channel.
-			wantAnswer   string
-			wantPresence slackengine.Presence
+			wantAnswer string
+			wantAway   []string
+			wantPosts  []mail
 		}{
-			{"PlainText", "deploy prod", "the slack button of " + primeOrch + " is off, so this message was not forwarded", slackengine.PresenceTerminal},
-			{"AwayCommand", "lym away", "presence is now slack", slackengine.PresenceSlack},
+			{"PlainText", "deploy prod", "the slack button of " + primeOrch + " is off, so this message was not forwarded", nil, nil},
+			{
+				"AwayCommand", "lym away", "you are away from " + primeOrch, []string{primeOrch},
+				[]mail{{primeOrch, "[slack relay] operator is away since 2026-11-05 12:00 +00:00: ask nothing you may settle yourself"}},
+			},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -574,14 +582,12 @@ func TestInboundRead(t *testing.T) {
 				h.setButton(primeOrch, false)
 				h.say("101.000001", tt.text)
 				h.mustReadC1()
-				h.wantPosts()
+				h.wantPosts(tt.wantPosts...)
 				if answers := h.slack.texts(); len(answers) != 1 || !strings.HasPrefix(answers[0], tt.wantAnswer) {
 					t.Errorf("answers = %q; want one starting %q", answers, tt.wantAnswer)
 				}
 				h.wantCursorTS("101.000001")
-				if got, err := slackengine.ReadPresence(h.geom.PresencePath); err != nil || got != tt.wantPresence {
-					t.Errorf("ReadPresence = %q, %v; want %q", got, err, tt.wantPresence)
-				}
+				h.wantAway(tt.wantAway...)
 			})
 		}
 	})
@@ -613,7 +619,7 @@ func TestInboundRead(t *testing.T) {
 		if joins := h.slack.logged("Join"); len(joins) != 1 || joins[0].Channel != paymentsChannel {
 			t.Errorf("Join calls = %+v; want one for %s", joins, paymentsChannel)
 		}
-		h.wantAnswers("presence is terminal; this machine's app id is A1")
+		h.wantAnswers("you are present at " + paymentsOrch + "; this machine's app id is A1")
 	})
 
 	t.Run("RefusedPostHoldsLaterMessagesUntilAcceptedOrFiveMinutes", func(t *testing.T) {
@@ -638,9 +644,7 @@ func TestInboundRead(t *testing.T) {
 			}
 			h.wantCursorTS("102.000001")
 			h.wantPosts(mail{primeOrch, "m1"})
-			if got, err := slackengine.ReadPresence(h.geom.PresencePath); err != nil || got != slackengine.PresenceSlack {
-				t.Errorf("ReadPresence = %q, %v; want slack", got, err)
-			}
+			h.wantAway(primeOrch)
 		})
 
 		t.Run("PastFiveMinutesIsAnsweredOnceAndPassed", func(t *testing.T) {
@@ -703,42 +707,54 @@ func TestInboundRead(t *testing.T) {
 		h := newHarness(t)
 		h.startAt("100.000000")
 		h.say("101.000001", "lym away")
-		if err := os.MkdirAll(h.geom.PresencePath, 0o700); err != nil {
+		if err := os.MkdirAll(h.geom.AwayPath, 0o700); err != nil {
 			t.Fatalf("MkdirAll = %v", err)
 		}
 		if _, err := h.readC1(); err == nil {
-			t.Fatalf("Drain = nil; want the presence write error")
+			t.Fatalf("Drain = nil; want the away write error")
 		}
 		h.wantAnswers()
 		h.wantCursorTS("100.000000")
-		if err := os.Remove(h.geom.PresencePath); err != nil {
+		if err := os.Remove(h.geom.AwayPath); err != nil {
 			t.Fatalf("Remove = %v", err)
 		}
 		if !h.retry() {
 			t.Errorf("RetryOwed reported no activity once the write works")
 		}
-		h.wantAnswers("presence is now slack")
+		h.wantAnswers("you are away from " + primeOrch)
 		h.wantCursorTS("101.000001")
 	})
 
-	t.Run("StatusOverAnUnknownPresenceIsRetriedThenAnsweredWithTheError", func(t *testing.T) {
+	t.Run("AwayWhoseMailToTheOrchFailsStandsAndTheAnswerSaysTheOrchWasNotTold", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
 		h.startAt("100.000000")
-		if err := os.WriteFile(h.geom.PresencePath, []byte(`{"presence":"away"}`), 0o600); err != nil {
+		h.mailbox.setPostErr(errors.New("creel down"))
+		h.say("101.000001", "lym away")
+		h.mustReadC1()
+		h.wantAway(primeOrch)
+		h.wantAnswers("you are away from " + primeOrch + ", but the orch was not told: creel down")
+		h.wantCursorTS("101.000001")
+	})
+
+	t.Run("StatusOverAnUnreadableAwayFileIsRetriedThenAnsweredWithTheError", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		h.startAt("100.000000")
+		if err := os.WriteFile(h.geom.AwayPath, []byte("{"), 0o600); err != nil {
 			t.Fatalf("WriteFile = %v", err)
 		}
 		h.say("101.000001", "lym status")
 		if _, err := h.readC1(); err == nil {
-			t.Fatalf("Drain = nil; want the presence read error")
+			t.Fatalf("Drain = nil; want the away read error")
 		}
 		h.wantAnswers()
 		h.wantCursorTS("100.000000")
 		h.clock.Advance(5 * time.Minute)
 		h.retry()
 		answers := h.slack.texts()
-		if len(answers) != 1 || !strings.Contains(answers[0], h.geom.PresencePath) {
-			t.Errorf("answers = %q; want one quoting the error that names %s", answers, h.geom.PresencePath)
+		if len(answers) != 1 || !strings.Contains(answers[0], h.geom.AwayPath) {
+			t.Errorf("answers = %q; want one quoting the error that names %s", answers, h.geom.AwayPath)
 		}
 		h.wantCursorTS("101.000001")
 	})
@@ -768,20 +784,18 @@ func TestInboundRead(t *testing.T) {
 		h.wantAnswers()
 	})
 
-	t.Run("PresenceChangedByAnotherWriterIsActivity", func(t *testing.T) {
+	t.Run("AwayChangedByAnotherWriterIsActivity", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
 		if h.mustDrain() {
 			t.Errorf("the first Drain reported activity")
 		}
-		if _, err := slackengine.WritePresence(h.geom.PresencePath, slackengine.PresenceSlack, h.clock.Now()); err != nil {
-			t.Fatalf("WritePresence = %v", err)
-		}
+		h.setAway(paymentsOrch, true)
 		if !h.mustDrain() {
-			t.Errorf("Drain after another writer changed the presence reported no activity")
+			t.Errorf("Drain after another writer changed the away file reported no activity")
 		}
 		if h.mustDrain() {
-			t.Errorf("Drain over an unchanged presence reported activity")
+			t.Errorf("Drain over an unchanged away file reported activity")
 		}
 	})
 
@@ -794,7 +808,7 @@ func TestInboundRead(t *testing.T) {
 		}
 		h.say("101.000001", "lym status")
 		h.mustReadC1()
-		h.wantAnswers("presence is terminal; this machine's app id is unknown, run lym slack login")
+		h.wantAnswers("you are present at " + primeOrch + "; this machine's app id is unknown, run lym slack login")
 	})
 
 	t.Run("PeerCommandsPinAndUnpinMachinesAndRefuseWhatTheyCannotDo", func(t *testing.T) {

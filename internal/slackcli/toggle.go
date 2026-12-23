@@ -27,74 +27,49 @@ const (
 	// toggleSlack and toggleAway are the toggles `toggle` takes, named as reed's ranges name them.
 	toggleSlack = "slack"
 	toggleAway  = "away"
-	// awayToggleOff is the word of the state line for the away toggle while it is off.
-	awayToggleOff = "away-off"
 )
 
 // BarLine returns the Slack state line reed's status bar draws for the session whose orch runs in the worktree at dir.
-// When that orch has a slack button, as the prime's and a beam's have, the line starts with the slack word.
-// The slack word is lit while the orch's button is on and unlit otherwise.
-// The away word follows, lit while the machine's presence is slack.
-// An empty dir, as a task's session has, or a directory with no such orch gives the away word alone.
+// It holds the slack word, lit while the orch's slack button is on.
+// It also holds the away word, lit while the operator is away from that orch.
+// An empty dir, as a task's session has, or a directory that runs no orch with these toggles gives the empty line.
 // A state that cannot be read reads as off.
-// Reed's watchdog computes it and pushes it into the bar, so a redraw starts no process.
 func BarLine(dir string) string {
-	c := productionCLI()
-	// A nil location wires only the machine's paths, and that wiring has no failing step.
-	_ = c.wire(c, nil)
-	return c.barLine(dir)
+	return productionCLI().barLine(dir)
 }
 
-// barLine returns the state line of the session whose orch runs in dir.
-// It holds the slack word of the orch that runs in dir, when it has a button, then the away word.
-// Each word is lit while its state is on.
+// barLine returns the state line of the session whose orch runs in dir, empty when dir runs no orch with toggles.
 // A state that cannot be read prints as off.
 func (c *slackCLI) barLine(dir string) string {
-	away := awayToggleOff
-	paths, err := c.machine()
-	if err == nil {
-		presence, err := slackengine.ReadPresence(paths.PresencePath)
-		if err == nil && presence == slackengine.PresenceSlack {
-			away = reedengine.AwayToggleLit
-		}
-	}
-	slack, hasButton := c.barSlackWord(dir)
-	if !hasButton {
-		return away
-	}
-	return slack + " " + away
-}
-
-// barSlackWord returns the slack word of the state line for the worktree at dir.
-// It also reports whether the orch that runs there has a slack button.
-// A directory that resolves to no worktree, or a worktree that runs no orch with a button, has none.
-// A button whose state cannot be read is unlit.
-func (c *slackCLI) barSlackWord(dir string) (string, bool) {
 	if dir == "" {
-		return "", false
+		return ""
 	}
 	location, err := c.resolveLocation(dir)
 	if err != nil {
-		return "", false
+		return ""
 	}
 	if err := c.wire(c, location); err != nil {
-		return "", false
+		return ""
 	}
 	orch, err := c.worktreeOrch()
 	if err != nil || orch == "" {
-		return "", false
+		return ""
 	}
+	slackWord, awayWord := reedengine.SlackToggleUnlit, reedengine.AwayToggleUnlit
 	if on, err := slackengine.ForwardingOn(c.geom.ForwardingPath, orch); err == nil && on {
-		return reedengine.SlackToggleLit, true
+		slackWord = reedengine.SlackToggleLit
 	}
-	return reedengine.SlackToggleUnlit, true
+	if away, err := slackengine.ReadAway(c.geom.AwayPath, orch); err == nil && away.On {
+		awayWord = reedengine.AwayToggleLit
+	}
+	return slackWord + " " + awayWord
 }
 
 // toggleCmd returns the hidden `slack toggle` verb.
 func (c *slackCLI) toggleCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:         toggleVerb + " <toggle> --socket <path> --tmux <path> --client <name>",
-		Short:       "flip an orch's slack button or the presence, as a click on reed's toggle asks",
+		Short:       "flip an orch's slack button or its away state, as a click on reed's toggle asks",
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
 		Long: `toggle is what a click on one of reed's Slack toggles runs, from the clicked
@@ -105,10 +80,10 @@ prime's or a beam's. Switched on, it needs login and setup, and it starts the
 hub's relay, which makes the orch's channel. Switched off, it leaves the
 channel in place and ends the hub's relay once no orch of the hub has its
 button on. A worktree whose orch has no button, a pair's, refuses. It never
-changes the presence.
+changes the away state.
 
-toggle away sets the presence to terminal while it is slack, as back does, and
-otherwise does what away does.
+toggle away does what back does while the operator is away from that same orch,
+and otherwise what away does. It needs no Slack setup.
 
 It then asks reed's watchdog to push the new state into the bars at once,
 and redraws the clicking client's status bar on the server at --socket.
@@ -156,17 +131,21 @@ func (c *slackCLI) reportToggle(cmd *cobra.Command, toggle string, err error) {
 	c.showToggle(tmuxPath, socketPath, client, message)
 }
 
-// toggle flips the named toggle: slack the button of the worktree's orch, and away the presence.
+// toggle flips the named toggle of the worktree's orch: slack its slack button, and away its away state.
 func (c *slackCLI) toggle(name string) (map[string]any, error) {
 	switch name {
 	case toggleSlack:
 		return c.toggleForwarding()
 	case toggleAway:
-		presence, err := c.hubPresence()
+		orch, err := c.awayOrch()
 		if err != nil {
 			return nil, err
 		}
-		if presence == slackengine.PresenceSlack {
+		away, err := slackengine.ReadAway(c.geom.AwayPath, orch)
+		if err != nil {
+			return nil, err
+		}
+		if away.On {
 			return c.back()
 		}
 		return c.away()

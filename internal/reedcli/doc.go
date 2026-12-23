@@ -16,7 +16,7 @@
 // A field is set when it changes, and again when a fresh session may lack it.
 // The bar draws only those options, so a redraw starts no process.
 // The push wakes on its own backed-off cadence and on a session the daemon enters.
-// It also wakes on the bar refresh signal that a click on a toggle or an autonomy button writes.
+// It also wakes on the bar refresh signal that a click on a toggle writes.
 // So does the discover signal a cold session boot writes.
 //
 // In a task pair, `down` first calls `pairteardown.Teardown.EndBeforeSessionDown`, then kills the session.

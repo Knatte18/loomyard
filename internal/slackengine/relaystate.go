@@ -27,6 +27,14 @@ type RelayState struct {
 	NextStartAt time.Time `json:"next_start_at"`
 	// LastSpawnAt is when the starter last spawned the relay.
 	LastSpawnAt time.Time `json:"last_spawn_at"`
+	// Stopped is set while the operator's stop holds the relay down.
+	// A start made while the operator is away then spawns none, and any other start clears it.
+	Stopped bool `json:"stopped"`
+}
+
+// MarkRelayStopped records that the operator stopped the relay of the hub in geom.
+func MarkRelayStopped(geom Geometry) error {
+	return updateRelayState(geom, func(relayState *RelayState) { relayState.Stopped = true })
 }
 
 // ReadRelayState returns the relay state of the hub in geom, and reports found false when no relay has recorded one.

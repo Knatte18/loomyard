@@ -13,6 +13,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 
+	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -36,86 +37,115 @@ func stopInput(reply string) string {
 	return hookJSON(map[string]any{"hook_event_name": "Stop", "last_assistant_message": reply})
 }
 
+// readEntry is the creel log's entry of by reading the message id with subject from the hub's SLACK program.
+func readEntry(id int64, by, subject string) creelengine.LogEntry {
+	return creelengine.LogEntry{Event: "read", ID: id, By: by, From: "hub:SLACK", Subject: subject, At: fixedClock{}.Now()}
+}
+
+// TestHook covers a prompt and a turn end of an orch the operator is away from, unless a row says present.
+// The operator is also away from a second orch, whose state no row may change.
 func TestHook(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	const (
+		awayLine    = "operator is away since 2026-11-05 12:00 +00:00: ask nothing you may settle yourself"
+		presentLine = "operator is present since 2026-11-05 12:00 +00:00"
+		otherOrch   = "hub:other:orch"
+	)
+	question := readEntry(5, "hub:orch", "how is it going?")
 	tests := []struct {
-		name         string
-		engine       string
-		stdin        string
-		strand       string
-		outsidePane  bool
-		presence     slackengine.Presence
-		postErr      error
-		clientErr    error
-		buttons      []string
-		wantAction   string
+		name        string
+		engine      string
+		stdin       string
+		strand      string
+		outsidePane bool
+		present     bool
+		postErr     error
+		clientErr   error
+		buttons     []string
+		// log is the hub's creel log, and answered the id of the last Slack message a reply answered.
+		log      []creelengine.LogEntry
+		answered int64
+		// wantLine is the line handed to the session, empty for no output.
+		wantLine     string
 		wantRefusal  []string
-		wantPresence slackengine.Presence
+		wantBack     bool
 		wantPosts    []sentPost
+		wantAnswered int64
 	}{
-		{name: "PromptSlashCommandIsLymsLine", stdin: promptInput("/compact"), presence: slackengine.PresenceSlack,
-			wantAction: "lym-line", wantPresence: slackengine.PresenceSlack},
-		{name: "PromptOpeningCreelPrefixIsLymsLine", stdin: promptInput("[creel] mail"), presence: slackengine.PresenceSlack,
-			wantAction: "lym-line", wantPresence: slackengine.PresenceSlack},
-		{name: "PromptOpeningLymPrefixIsLymsLine", stdin: promptInput("[lym] Your last turn ended on an API error. Carry on."),
-			presence: slackengine.PresenceSlack, wantAction: "lym-line", wantPresence: slackengine.PresenceSlack},
-		{name: "PromptTaskNotificationIsLymsLine", stdin: promptInput("<task-notification>done</task-notification>"),
-			presence: slackengine.PresenceSlack, wantAction: "lym-line", wantPresence: slackengine.PresenceSlack},
-		{name: "PromptWhilePresenceIsTerminalDoesNothing", stdin: promptInput("hello"), presence: slackengine.PresenceTerminal,
-			wantAction: "none", wantPresence: slackengine.PresenceTerminal},
-		{name: "PromptOutsideAnOrchIsRefused", stdin: promptInput("hello"), strand: "hub:impl", presence: slackengine.PresenceSlack,
-			wantRefusal: []string{"no orch's pane", "hub:impl"}, wantPresence: slackengine.PresenceSlack},
-		{name: "PromptWhoseStrandClientCannotBeBuiltIsRefused", stdin: promptInput("hello"), presence: slackengine.PresenceSlack,
-			clientErr: errors.New("creel is down"), wantRefusal: []string{"creel is down"}, wantPresence: slackengine.PresenceSlack},
-		{name: "PromptTypedByTheOperatorSetsTerminal", stdin: promptInput("hello"), presence: slackengine.PresenceSlack,
-			wantAction: "presence-terminal", wantPresence: slackengine.PresenceTerminal},
-		{name: "PromptFromOutsideTheOrchsPaneIsRefused", stdin: promptInput("hello"), outsidePane: true, presence: slackengine.PresenceSlack,
-			wantRefusal: []string{"outside the pane", "hub:orch"}, wantPresence: slackengine.PresenceSlack},
-		{name: "StopForwardsTheTrimmedReplyToTheSlackProgramMarked", stdin: stopInput(" done "), presence: slackengine.PresenceSlack,
-			wantAction: "forwarded", wantPresence: slackengine.PresenceSlack, wantPosts: []sentPost{{"hub:SLACK", "done", true}}},
+		{name: "PromptSlashCommandCarriesTheAwayLine", stdin: promptInput("/compact"), wantLine: awayLine},
+		{name: "PromptOfMailCarriesTheAwayLine", stdin: promptInput("[creel] mail"), wantLine: awayLine},
+		{name: "PromptOpeningLymPrefixCarriesTheAwayLine", stdin: promptInput("[lym] Your last turn ended on an API error. Carry on."), wantLine: awayLine},
+		{name: "PromptOfARestartCarriesTheAwayLine", stdin: promptInput("[lym orch] Your session was resumed."), wantLine: awayLine},
+		{name: "PromptOfALaunchCarriesTheAwayLine",
+			stdin: promptInput("Read /run/prompt.md in full first; it is your complete, authoritative instructions."), wantLine: awayLine},
+		{name: "PromptThatAlreadyStatesTheAwayGetsNoSecondLine", stdin: promptInput("[creel] read the role. The " + awayLine + ".")},
+		{name: "PromptTaskNotificationCarriesTheAwayLine", stdin: promptInput("<task-notification>done</task-notification>"), wantLine: awayLine},
+		{name: "PromptOfMailWhilePresentCarriesNothing", stdin: promptInput("[creel] mail"), present: true},
+		{name: "PromptTypedWhilePresentCarriesNothing", stdin: promptInput("hello"), present: true},
+		{name: "PromptOutsideAnOrchIsRefused", stdin: promptInput("hello"), strand: "hub:impl", wantRefusal: []string{"no orch's pane", "hub:impl"}},
+		{name: "PromptTypedByTheOperatorEndsTheAway", stdin: promptInput("hello"), wantLine: presentLine, wantBack: true},
+		{name: "PromptFromOutsideTheOrchsPaneIsRefused", stdin: promptInput("hello"), outsidePane: true,
+			wantRefusal: []string{"outside the pane", "hub:orch"}},
+		{name: "StopForwardsTheTrimmedAnswerToTheOperatorsMessageMarked", stdin: stopInput(" done "),
+			log: []creelengine.LogEntry{question}, wantPosts: []sentPost{{"hub:SLACK", "done", true}}, wantAnswered: 5},
+		{name: "StopOfATurnOtherMailStartedForwardsNothing", stdin: stopInput("done"),
+			log: []creelengine.LogEntry{{Event: "read", ID: 6, By: "hub:orch", From: "hub:LOOM", Subject: "a run stopped", At: fixedClock{}.Now()}}},
+		{name: "StopAfterTheOperatorsMessageWasAnsweredForwardsNothing", stdin: stopInput("done"),
+			log: []creelengine.LogEntry{question}, answered: 5, wantAnswered: 5},
+		{name: "StopAfterANoticeOfTheRelayForwardsNothing", stdin: stopInput("done"),
+			log: []creelengine.LogEntry{readEntry(7, "hub:orch", "[slack relay] "+awayLine)}},
+		{name: "StopAfterAnotherOrchReadItsMessageForwardsNothing", stdin: stopInput("done"),
+			log: []creelengine.LogEntry{readEntry(8, otherOrch, "how is it going?")}},
 		{name: "StopWhileTheOrchsButtonIsOffSendsNothingEvenWithAnotherOrchsButtonOn", stdin: stopInput("done"),
-			presence: slackengine.PresenceSlack, buttons: []string{"hub:b:orch"},
-			wantAction: "button-off", wantPresence: slackengine.PresenceSlack},
+			log: []creelengine.LogEntry{question}, buttons: []string{otherOrch}},
 		{name: "StopOfABeamOrchWhoseOwnButtonIsOnForwardsToTheSlackProgram", stdin: stopInput("done"), strand: "hub:b:orch",
-			presence: slackengine.PresenceSlack, buttons: []string{"hub:b:orch"},
-			wantAction: "forwarded", wantPresence: slackengine.PresenceSlack, wantPosts: []sentPost{{"hub:SLACK", "done", true}}},
-		{name: "StopWithNoReplyDoesNothing", stdin: stopInput("  "), presence: slackengine.PresenceSlack,
-			wantAction: "none", wantPresence: slackengine.PresenceSlack},
-		{name: "StopWhilePresenceIsTerminalDoesNothing", stdin: stopInput("done"), presence: slackengine.PresenceTerminal,
-			wantAction: "none", wantPresence: slackengine.PresenceTerminal},
-		{name: "StopOutsideAnOrchIsRefused", stdin: stopInput("done"), strand: "hub:impl", presence: slackengine.PresenceSlack,
-			wantRefusal: []string{"no orch's pane", "hub:impl"}, wantPresence: slackengine.PresenceSlack},
-		{name: "StopWhosePostFailsIsRefusedNamingTheReceiver", stdin: stopInput("done"), presence: slackengine.PresenceSlack,
-			postErr: errors.New("creel refused"), wantRefusal: []string{"hub:SLACK", "creel refused"},
-			wantPresence: slackengine.PresenceSlack, wantPosts: []sentPost{{"hub:SLACK", "done", true}}},
-		{name: "SubagentPromptDoesNothingButNameItself",
-			stdin:    hookJSON(map[string]any{"hook_event_name": "UserPromptSubmit", "prompt": "hello", "agent_id": "a1"}),
-			presence: slackengine.PresenceSlack, wantAction: "subagent", wantPresence: slackengine.PresenceSlack},
-		{name: "SubagentStopForwardsNothing",
-			stdin:    hookJSON(map[string]any{"hook_event_name": "Stop", "last_assistant_message": "done", "agent_id": "a1"}),
-			presence: slackengine.PresenceSlack, wantAction: "subagent", wantPresence: slackengine.PresenceSlack},
-		{name: "OtherEventDoesNothing", stdin: hookJSON(map[string]any{"hook_event_name": "PostToolUse"}), presence: slackengine.PresenceSlack,
-			wantAction: "none", wantPresence: slackengine.PresenceSlack},
-		{name: "PayloadThatIsNoJSONObjectIsRefused", stdin: "not json", presence: slackengine.PresenceSlack,
-			wantRefusal: []string{"parse hook input"}, wantPresence: slackengine.PresenceSlack},
-		{name: "UnknownEngineIsRefusedNamingTheRegisteredOnes", engine: "nosuch", stdin: promptInput("hello"), presence: slackengine.PresenceSlack,
-			wantRefusal: []string{`"nosuch"`, "claude"}, wantPresence: slackengine.PresenceSlack},
+			log: []creelengine.LogEntry{readEntry(9, "hub:b:orch", "and here?")}, buttons: []string{"hub:b:orch"},
+			wantPosts: []sentPost{{"hub:SLACK", "done", true}}, wantAnswered: 9},
+		{name: "StopWithNoReplyPostsNothingAndTakesTheMessage", stdin: stopInput("  "), log: []creelengine.LogEntry{question}, wantAnswered: 5},
+		{name: "StopWhilePresentDoesNothing", stdin: stopInput("done"), present: true, log: []creelengine.LogEntry{question}},
+		{name: "StopOutsideAnOrchIsRefused", stdin: stopInput("done"), strand: "hub:impl", wantRefusal: []string{"no orch's pane", "hub:impl"}},
+		{name: "StopWhoseStrandClientCannotBeBuiltIsRefused", stdin: stopInput("done"),
+			clientErr: errors.New("creel is down"), wantRefusal: []string{"creel is down"}},
+		{name: "StopWhosePostFailsIsRefusedNamingTheReceiverAndTakesTheMessage", stdin: stopInput("done"),
+			log: []creelengine.LogEntry{question}, postErr: errors.New("creel refused"),
+			wantRefusal: []string{"hub:SLACK", "creel refused"}, wantPosts: []sentPost{{"hub:SLACK", "done", true}}, wantAnswered: 5},
+		{name: "SubagentPromptDoesNothing",
+			stdin: hookJSON(map[string]any{"hook_event_name": "UserPromptSubmit", "prompt": "hello", "agent_id": "a1"})},
+		{name: "SubagentStopForwardsNothing", log: []creelengine.LogEntry{question},
+			stdin: hookJSON(map[string]any{"hook_event_name": "Stop", "last_assistant_message": "done", "agent_id": "a1"})},
+		{name: "OtherEventDoesNothing", stdin: hookJSON(map[string]any{"hook_event_name": "PostToolUse"})},
+		{name: "PayloadThatIsNoJSONObjectIsRefused", stdin: "not json", wantRefusal: []string{"parse hook input"}},
+		{name: "UnknownEngineIsRefusedNamingTheRegisteredOnes", engine: "nosuch", stdin: promptInput("hello"),
+			wantRefusal: []string{`"nosuch"`, "claude"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t, nil)
-			h.storePresence(tt.presence)
+			if tt.strand != "" {
+				h.strand = tt.strand
+			}
+			wantAway := []string{otherOrch}
+			if !tt.present {
+				h.storeAway(h.strand)
+				if !tt.wantBack {
+					wantAway = append([]string{h.strand}, wantAway...)
+				}
+			}
+			h.storeAway(otherOrch)
+			if tt.answered != 0 {
+				if err := slackengine.MarkAnswered(h.geom.AwayPath, h.strand, tt.answered); err != nil {
+					t.Fatalf("MarkAnswered = %v", err)
+				}
+			}
 			buttons := tt.buttons
 			if buttons == nil {
 				buttons = []string{"hub:orch"}
 			}
 			h.storeForwarding(buttons...)
-			if tt.strand != "" {
-				h.strand = tt.strand
-			}
+			h.client.log = tt.log
 			// The harness's own caller sits in no pane.
 			if !tt.outsidePane {
 				h.caller = paneIn(h.strand)
@@ -126,18 +156,34 @@ func TestHook(t *testing.T) {
 				engine = "claude"
 			}
 
-			code, env := h.run(tt.stdin, "hook", engine)
+			code, out := h.runRaw(tt.stdin, "hook", engine)
 
 			if tt.wantRefusal != nil {
-				wantRefused(t, code, env, tt.wantRefusal...)
+				if code != 1 {
+					t.Errorf("hook = exit %d; want 1", code)
+				}
+				for _, want := range tt.wantRefusal {
+					if !strings.Contains(out, want) {
+						t.Errorf("hook printed %q; want it to name %q", out, want)
+					}
+				}
 			} else {
-				wantOK(t, code, env)
-				if diff := cmp.Diff(map[string]any{"action": tt.wantAction}, env.Raw); diff != "" {
-					t.Errorf("hook fields mismatch (-want +got):\n%s", diff)
+				want := ""
+				if tt.wantLine != "" {
+					want = `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"` + tt.wantLine + `"}}`
+				}
+				if code != 0 || strings.TrimSpace(out) != want {
+					t.Errorf("hook = exit %d, %q; want exit 0 and %q", code, out, want)
 				}
 			}
-			if got := h.presence(); got != tt.wantPresence {
-				t.Errorf("presence = %q; want %q", got, tt.wantPresence)
+			if diff := cmp.Diff(wantAway, h.awayOrchs()); diff != "" {
+				t.Errorf("orchs the operator is away from mismatch (-want +got):\n%s", diff)
+			}
+			if away, err := slackengine.ReadAway(h.geom.AwayPath, h.strand); err != nil || away.Answered != tt.wantAnswered {
+				t.Errorf("answered message = %d, %v; want %d", away.Answered, err, tt.wantAnswered)
+			}
+			if len(h.notices) != 0 {
+				t.Errorf("notices = %+v; want none, since the orch learns of the change with the text itself", h.notices)
 			}
 			if diff := cmp.Diff(tt.wantPosts, h.client.posts, cmp.AllowUnexported(sentPost{}), cmpopts.EquateEmpty()); diff != "" {
 				t.Errorf("posts mismatch (-want +got):\n%s", diff)

@@ -524,7 +524,7 @@ func TestCreelGeometry(t *testing.T) {
 }
 
 // TestSlackGeometry pins every Slack geometry field.
-// The token, socket lock, presence and switch paths lie in the credential directory.
+// The token, socket lock and switch paths lie in the credential directory.
 // Every other path lies under the hub's Slack directory.
 // A hub with no shortname record is refused.
 // A machine with no per-user config directory is refused, naming the environment variables that decide it.
@@ -570,8 +570,8 @@ func TestSlackGeometry(t *testing.T) {
 		InboxDir:       filepath.Join(dir, slackengine.InboxDirName),
 		SocketLockPath: filepath.Join(credentialRoot, "lym", slackengine.SocketLockFileName),
 		SetupPath:      filepath.Join(dir, slackengine.SetupFileName),
-		PresencePath:   filepath.Join(credentialRoot, "lym", slackengine.PresenceFileName),
 		PeersPath:      filepath.Join(credentialRoot, "lym", slackengine.PeersFileName),
+		AwayPath:       filepath.Join(dir, slackengine.AwayFileName),
 		ForwardingPath: filepath.Join(dir, slackengine.ForwardingFileName),
 		OutboxPath:     filepath.Join(dir, slackengine.OutboxFileName),
 		RelayStatePath: filepath.Join(dir, slackengine.RelayStateFileName),
@@ -612,7 +612,7 @@ func TestSlackGeometry(t *testing.T) {
 // The token file lies in lym's credential directory, and the other files in its config directory.
 // It sets the environment with t.Setenv, which is process-global state, so it does not run in parallel.
 //
-//testtiming:keep pins the literal slack-presence.json file name of SlackMachine, which TestSlackGeometry reads only through slackengine.PresenceFileName
+//testtiming:keep pins the literal lym-credentials/slack.json path of SlackMachine, which TestSlackGeometry reads only through slackengine.TokenFileName
 func TestSlackMachine(t *testing.T) {
 	tiergate.Require(t, 0)
 	credentialRoot := t.TempDir()
@@ -629,7 +629,6 @@ func TestSlackMachine(t *testing.T) {
 	want := slackengine.MachinePaths{
 		TokenPath:      filepath.Join(credentialRoot, "lym", "lym-credentials", "slack.json"),
 		SocketLockPath: filepath.Join(configDir, slackengine.SocketLockFileName),
-		PresencePath:   filepath.Join(configDir, "slack-presence.json"),
 		PeersPath:      filepath.Join(configDir, slackengine.PeersFileName),
 	}
 	if got != want {

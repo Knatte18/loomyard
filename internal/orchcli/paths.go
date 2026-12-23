@@ -19,14 +19,16 @@ func PrimePaths(location *lymcwd.Location) orchengine.Paths {
 }
 
 // orchPaths returns every path orch operates on, rooted at location's anchor.
-// It also sets the machine's presence record, which the rendered pointers read.
+// It also sets the hub's away record and the orch's creel name, which the rendered pointers read.
 // It sets the request mails that can reach the orch, read each time the role renders.
 // They are read from the worktree's config and the run settings of the released tasks the worktree parents.
-// A hub whose Slack geometry cannot be built leaves the presence path empty, which reads as no presence line.
+// A hub whose Slack geometry or orch name cannot be formed leaves both empty, which reads as no line about the operator.
 func orchPaths(location *lymcwd.Location) orchengine.Paths {
 	paths := orchroute.Paths(location)
-	if geometry, err := hubgeom.SlackGeometry(location.HubPath); err == nil {
-		paths.SlackPresencePath = geometry.PresencePath
+	geometry, geometryErr := hubgeom.SlackGeometry(location.HubPath)
+	name, nameErr := orchroute.FixedStrandName(location)
+	if geometryErr == nil && nameErr == nil {
+		paths.AwayPath, paths.CreelName = geometry.AwayPath, name
 	}
 	paths.Requests = func() map[orchengine.RoleRequest]bool {
 		return roleRequests(location)

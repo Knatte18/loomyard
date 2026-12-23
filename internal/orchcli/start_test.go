@@ -1207,8 +1207,8 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 		stopping bool
 		// stopFirst runs the stop verb, then reports no strand as reed does after the removal.
 		stopFirst bool
-		// presence sets the machine's presence to slack, so the pointer the launch carries ends with the presence line.
-		presence bool
+		// away makes the operator away from the orch, which the pointer the launch carries says.
+		away bool
 		// carried is the count of operator instructions the starter reports a launch carried over.
 		carried int
 		// roleCurrent renders the role files and records the session as launched after them,
@@ -1259,7 +1259,11 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 			wantStarts: 2, wantResumeID: "old-id", wantSource: orchengine.SourceFresh, wantSaved: "minted-id", wantAbandoned: "old-id", wantWarning: freshLaunchNote("old-id", 0),
 		},
 		{
-			name: "presence slack: a recorded id is resumed with the restart pointer and the presence line", strands: corpse, recorded: recordedTestSessionID, presence: true,
+			name: "a start stencil says the operator is away", recorded: "old-id", resumeErr: noTranscriptErr, away: true,
+			wantStarts: 2, wantResumeID: "old-id", wantSource: orchengine.SourceFresh, wantSaved: "minted-id", wantAbandoned: "old-id", wantWarning: freshLaunchNote("old-id", 0),
+		},
+		{
+			name: "a restart pointer says the operator is away", strands: corpse, recorded: recordedTestSessionID, away: true,
 			wantStarts: 1, wantResumeID: recordedTestSessionID, wantSource: orchengine.SourceResume, wantSaved: recordedTestSessionID, wantSessionID: recordedTestSessionID,
 		},
 		{
@@ -1277,9 +1281,11 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 			h.starter.carried = c.carried
 			h.starter.runDir = "/runs/launched"
 			h.cli.cfg.PermissionMode = "bypass"
-			if c.presence {
-				h.cli.paths.SlackPresencePath = filepath.Join(t.TempDir(), "presence.json")
-				if _, err := slackengine.WritePresence(h.cli.paths.SlackPresencePath, slackengine.PresenceSlack, time.Now()); err != nil {
+			h.cli.paths.AwayPath, h.cli.paths.CreelName = filepath.Join(t.TempDir(), "away.json"), "ly:orch"
+			wantOperator := "The operator is present."
+			if c.away {
+				wantOperator = "The operator is away since 2026-01-02 03:04 +00:00: ask nothing you may settle yourself."
+				if _, _, err := slackengine.WriteAway(h.cli.paths.AwayPath, "ly:orch", true, time.Date(2026, 1, 2, 3, 4, 0, 0, time.UTC)); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -1354,11 +1360,8 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 			if c.wantSource == orchengine.SourceLastHandoff && !strings.Contains(launched.Prompt, seed.LastHandoff) {
 				t.Errorf("prompt = %q; want it to name the note %s", launched.Prompt, seed.LastHandoff)
 			}
-			if c.presence {
-				line := strings.TrimPrefix(orchengine.WithPresence(h.cli.paths, "x"), "x")
-				if line == "" || !strings.Contains(launched.Prompt, line) {
-					t.Errorf("prompt = %q; want it to carry the presence line %q", launched.Prompt, line)
-				}
+			if strings.Count(launched.Prompt, wantOperator) != 1 {
+				t.Errorf("prompt = %q; want it to say once %q", launched.Prompt, wantOperator)
 			}
 			if strings.Contains(launched.Prompt, "Autonomy is") {
 				t.Errorf("prompt = %q; want it to carry no autonomy line", launched.Prompt)

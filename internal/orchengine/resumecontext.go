@@ -10,13 +10,13 @@ import (
 )
 
 // ResumeContext renders the one-line pointer the session-start hook delivers after a compaction.
-// It reads the persisted state, and it writes the delivery mark with now and the text.
-// A resuming phase with a pending pointer returns it verbatim.
-// The watcher already stored that pointer with the presence and autonomy lines.
+// It reads the persisted state, and it writes the delivery mark with now and the pointer.
+// A resuming phase with a pending pointer returns that pointer.
 // A compacting phase renders the resume prompt, naming the cycle's note.
 // Every other phase renders the reload prompt, naming the role alone.
-// Each carries the presence line while the presence is slack, and the autonomy line.
-// Every case but the verbatim one renders the role file first,
+// Each returned text says whether the operator is away or present at the time of the call;
+// the mark holds the pointer without that sentence.
+// Every case but the pending pointer renders the role file first,
 // so the file the pointer names is current when the session reads it.
 // A missing state file, or a render failure, returns an error and writes no mark.
 func ResumeContext(p Paths, stencilsDir string, now time.Time) (string, error) {
@@ -40,10 +40,9 @@ func ResumeContext(p Paths, stencilsDir string, now time.Time) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		text = WithPresence(p, text)
 	}
 	if err := WriteResumeMark(p, ResumeMark{At: now, Text: text}); err != nil {
 		return "", err
 	}
-	return text, nil
+	return WithPresence(p, text), nil
 }

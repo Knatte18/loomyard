@@ -19,7 +19,7 @@ import (
 
 // SlackMachine returns the paths of the machine's own Slack files.
 // The token file lies in lym's per-user credential directory.
-// The socket lock, the presence and the peers files lie in the per-user config directory.
+// The socket lock and the peers file lie in the per-user config directory.
 // A machine where either directory does not resolve is an error naming the environment variables that decide it.
 // A failed move of an older token file into the credential directory is logged, and the paths come back all the same.
 func SlackMachine() (slackengine.MachinePaths, error) {
@@ -37,7 +37,6 @@ func SlackMachine() (slackengine.MachinePaths, error) {
 	return slackengine.MachinePaths{
 		TokenPath:      filepath.Join(credentialDir, slackengine.TokenFileName),
 		SocketLockPath: filepath.Join(configDir, slackengine.SocketLockFileName),
-		PresencePath:   filepath.Join(configDir, slackengine.PresenceFileName),
 		PeersPath:      filepath.Join(configDir, slackengine.PeersFileName),
 	}, nil
 }
@@ -87,8 +86,8 @@ func SlackGeometryOf(hubPath, shortname string) (slackengine.Geometry, error) {
 		InboxDir:       filepath.Join(hubDir, slackengine.InboxDirName),
 		SocketLockPath: machinePaths.SocketLockPath,
 		SetupPath:      filepath.Join(hubDir, slackengine.SetupFileName),
-		PresencePath:   machinePaths.PresencePath,
 		PeersPath:      machinePaths.PeersPath,
+		AwayPath:       filepath.Join(hubDir, slackengine.AwayFileName),
 		ForwardingPath: filepath.Join(hubDir, slackengine.ForwardingFileName),
 		OutboxPath:     filepath.Join(hubDir, slackengine.OutboxFileName),
 		RelayStatePath: filepath.Join(hubDir, slackengine.RelayStateFileName),

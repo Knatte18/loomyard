@@ -25,9 +25,22 @@ import (
 // The Windows command-line limit is 32,767 UTF-16 characters, and this bound keeps the argument under it.
 const maxLaunchPromptBytes = 30000
 
+// launchPointerLead and launchPointerTail are the words of a launch pointer around the prompt file's path.
+const (
+	launchPointerLead = "Read "
+	launchPointerTail = " in full first; it is your complete, authoritative instructions."
+)
+
 // launchPointer returns the one argument a fresh session starts with: a pointer to the prompt file at promptPath.
 func launchPointer(promptPath string) string {
-	return "Read " + promptPath + " in full first; it is your complete, authoritative instructions."
+	return launchPointerLead + promptPath + launchPointerTail
+}
+
+// isLaunchLine reports whether prompt is a line a launch submits: the pointer to the prompt file or the skill load.
+func isLaunchLine(prompt string) bool {
+	line := strings.TrimSpace(prompt)
+	return strings.HasPrefix(line, skillLoadLead) ||
+		(strings.HasPrefix(line, launchPointerLead) && strings.HasSuffix(line, launchPointerTail) && !strings.Contains(line, "\n"))
 }
 
 // validateEffort reports an error unless effort is empty or one of the exact-lowercase values claude accepts.

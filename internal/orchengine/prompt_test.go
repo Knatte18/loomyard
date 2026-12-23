@@ -11,12 +11,11 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/contracts/orchrole"
-	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-//testtiming:keep pins the pointer's one-line shape, and that a pointer carries no autonomy line, with no presence path
+//testtiming:keep pins the pointer's one-line shape, and that a pointer carries no autonomy line, with no away path
 func TestWithPresence(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -24,21 +23,21 @@ func TestWithPresence(t *testing.T) {
 	const pointer = "Read the role at /orch/role.md."
 	tests := []struct {
 		name string
-		// presence is the presence the file holds; noPath leaves the presence path empty instead.
-		presence slackengine.Presence
-		noPath   bool
-		want     string
+		// away is whether the operator is away from the orch; noPath leaves the away path empty instead.
+		away   bool
+		noPath bool
+		want   string
 	}{
-		{name: "UnderSlack", presence: slackengine.PresenceSlack, want: pointer + presenceLine},
-		{name: "UnderTerminal", presence: slackengine.PresenceTerminal, want: pointer},
-		{name: "WithNoPresencePath", noPath: true, want: pointer},
+		{name: "Away", away: true, want: pointer + awayLine},
+		{name: "PresentWhileAwayFromAnotherOrch", want: pointer + presentLine},
+		{name: "WithNoAwayPath", noPath: true, want: pointer},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var p Paths
 			if !tt.noPath {
-				p.SlackPresencePath = presenceFileIn(t, tt.presence)
+				setOperatorAway(t, &p, tt.away)
 			}
 			got := WithPresence(p, pointer)
 			if got != tt.want {

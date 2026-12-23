@@ -73,6 +73,8 @@ func TestClaude_HookInput(t *testing.T) {
 		{"UserPromptSubmitTyped", `{"hook_event_name":"UserPromptSubmit","prompt":"ship it"}`, shuttleengine.HookInput{Event: shuttleengine.HookEventPrompt, Prompt: "ship it"}, false},
 		{"UserPromptSubmitSlashCommand", `{"hook_event_name":"UserPromptSubmit","prompt":"/compact keep the plan"}`, shuttleengine.HookInput{Event: shuttleengine.HookEventPrompt}, false},
 		{"UserPromptSubmitTaskNotification", `{"hook_event_name":"UserPromptSubmit","prompt":"<task-notification>a task ended</task-notification>"}`, shuttleengine.HookInput{Event: shuttleengine.HookEventPrompt}, false},
+		{"UserPromptSubmitLaunchPointer", `{"hook_event_name":"UserPromptSubmit","prompt":"Read /run/prompt.md in full first; it is your complete, authoritative instructions."}`, shuttleengine.HookInput{Event: shuttleengine.HookEventPrompt}, false},
+		{"UserPromptSubmitSkillLoad", `{"hook_event_name":"UserPromptSubmit","prompt":"Load these skills now, all in this one turn, with one Skill tool call each, in this order: a, b. Do nothing else, and reply only ` + "`ok`" + ` followed by the skill names in order."}`, shuttleengine.HookInput{Event: shuttleengine.HookEventPrompt}, false},
 		{"SubagentPostToolUse", `{"hook_event_name":"PostToolUse","agent_id":"agent-1","agent_type":"general"}`, shuttleengine.HookInput{Event: shuttleengine.HookEventToolBoundary, Subagent: true}, false},
 		{"AgentTypeAloneIsTheMainThread", `{"hook_event_name":"PostToolUse","agent_type":"reviewer"}`, shuttleengine.HookInput{Event: shuttleengine.HookEventToolBoundary}, false},
 		{"UnrelatedEventHasNoEvent", `{"hook_event_name":"SessionStart"}`, shuttleengine.HookInput{}, false},

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -32,8 +33,11 @@ const (
 	OutcomeNotConfigured StartOutcome = "not-configured"
 	// OutcomeForwardingOff means no orch of the hub has its slack button on, so no relay was started.
 	OutcomeForwardingOff StartOutcome = "forwarding-off"
-	// OutcomeTerminal means the presence is terminal, so a start made while the operator is away started nothing.
-	OutcomeTerminal StartOutcome = "terminal"
+	// OutcomePresent means the operator is away from no orch whose slack button is on,
+	// so a start made only while the operator is away started nothing.
+	OutcomePresent StartOutcome = "present"
+	// OutcomeStopped means the operator stopped the relay, so a start made while the operator is away started nothing.
+	OutcomeStopped StartOutcome = "stopped"
 	// OutcomeWaiting means a start made while the operator is away came before the next restart is due.
 	OutcomeWaiting StartOutcome = "waiting"
 	// OutcomeGaveUp means the relay died young too many starts in a row, so starts made while away spawn no more.
@@ -111,17 +115,18 @@ func spawnDetached(geom Geometry, args []string, wait bool) error {
 // EnsureRelay starts the hub's relay when it is not running, and answers how that went.
 // It starts nothing for a machine with no token or a hub with no setup file.
 // It also starts nothing while no orch of the hub has its slack button on, so the relay runs only for a pressed button.
-// It ignores the restart cap and resets it, so the operator's start and a prime's bring-up always start the relay.
+// It ignores the restart cap and the operator's stop and clears both,
+// so the operator's start and a prime's bring-up always start the relay.
 // primeName is the prime worktree's name, which rides the relay's arguments.
 func EnsureRelay(geom Geometry, primeName string) (StartOutcome, error) {
 	return productionStarter().ensure(geom, primeName, false)
 }
 
-// EnsureRelayWhileAway starts the hub's relay on the prime dobby's tick, and only while the presence is slack.
+// EnsureRelayWhileAway starts the hub's relay while the operator is away from an orch whose slack button is on.
+// A relay the operator stopped answers OutcomeStopped.
 // A relay that is down before its next restart is due answers OutcomeWaiting.
 // A relay that died young too many starts in a row answers OutcomeGaveUp.
-// It stays down until a start without the away gate resets the restart cap.
-// It starts none under a presence other than slack.
+// It stays down until a start without the away gate clears the stop and the restart cap.
 func EnsureRelayWhileAway(geom Geometry, primeName string) (StartOutcome, error) {
 	return productionStarter().ensure(geom, primeName, true)
 }
@@ -163,16 +168,13 @@ func (s starter) spawnRelay(geom Geometry, primeName string) error {
 // ensure starts the relay when it is down.
 // A machine missing either token or a hub with no setup file answers OutcomeNotConfigured.
 // A hub with no orch whose slack button is on answers OutcomeForwardingOff, and a live relay OutcomeLive.
-// With whileAway, any presence but slack answers OutcomeTerminal and starts nothing;
-// a relay down before its next restart is due answers OutcomeWaiting.
-// Each due start judges the relay its previous start spawned by how long it lived:
-// its last-healthy time minus the spawn time.
-// A relay under relayHealthyLifetime counts one failure, and one at or over it resets the count;
-// reaching maxStartFailures in a row answers OutcomeGaveUp and spawns nothing.
+// With whileAway, a hub whose operator is present at every orch with its button on answers OutcomePresent,
+// and a relay the operator stopped answers OutcomeStopped.
+// A relay that is down then starts only when a restart is due.
 // Before it spawns, it records the spawn time and the next restart time.
 // The restart comes one minute after the spawn, doubled for each counted failure.
 // A spawn that fails to start still leaves both behind.
-// A start without whileAway resets the count first.
+// A start without whileAway clears the operator's stop and the failure count.
 func (s starter) ensure(geom Geometry, primeName string, whileAway bool) (StartOutcome, error) {
 	credentials, err := ReadCredentials(geom.TokenPath)
 	if err != nil {
@@ -193,12 +195,24 @@ func (s starter) ensure(geom Geometry, primeName string, whileAway bool) (StartO
 		return OutcomeForwardingOff, nil
 	}
 	if whileAway {
-		presence, err := ReadPresence(geom.PresencePath)
+		away, err := AwayOrchs(geom.AwayPath)
 		if err != nil {
 			return "", err
 		}
-		if presence != PresenceSlack {
-			return OutcomeTerminal, nil
+		if !slices.ContainsFunc(away, func(orch string) bool { return sortedContains(forwarding, orch) }) {
+			return OutcomePresent, nil
+		}
+	}
+	current, _, err := ReadRelayState(geom)
+	if err != nil {
+		return "", err
+	}
+	if current.Stopped {
+		if whileAway {
+			return OutcomeStopped, nil
+		}
+		if err := updateRelayState(geom, func(relayState *RelayState) { relayState.Stopped = false }); err != nil {
+			return "", err
 		}
 	}
 	live, err := RelayLive(geom)
@@ -212,24 +226,13 @@ func (s starter) ensure(geom Geometry, primeName string, whileAway bool) (StartO
 	now := s.clock.Now()
 	failures := 0
 	if whileAway {
-		current, _, err := ReadRelayState(geom)
-		if err != nil {
-			return "", err
-		}
 		if current.StartFailures >= maxStartFailures {
 			return OutcomeGaveUp, nil
 		}
 		if now.Before(current.NextStartAt) {
 			return OutcomeWaiting, nil
 		}
-		failures = current.StartFailures
-		if !current.LastSpawnAt.IsZero() {
-			if lifetime(current) < relayHealthyLifetime {
-				failures++
-			} else {
-				failures = 0
-			}
-		}
+		failures = countStartFailures(current)
 		if failures >= maxStartFailures {
 			return OutcomeGaveUp, updateRelayState(geom, func(relayState *RelayState) { relayState.StartFailures = failures })
 		}
@@ -245,6 +248,19 @@ func (s starter) ensure(geom Geometry, primeName string, whileAway bool) (StartO
 		return "", fmt.Errorf("slack: start the relay: %w", err)
 	}
 	return OutcomeStarted, nil
+}
+
+// countStartFailures returns how many starts in a row have ended in a relay that died young.
+// The count includes the relay of the last spawn.
+// A relay that lived for relayHealthyLifetime or longer resets the count.
+func countStartFailures(current RelayState) int {
+	switch {
+	case current.LastSpawnAt.IsZero():
+		return current.StartFailures
+	case lifetime(current) < relayHealthyLifetime:
+		return current.StartFailures + 1
+	}
+	return 0
 }
 
 // lifetime returns how long the relay of the last spawn lived: its last-healthy time minus the spawn time.

@@ -288,14 +288,6 @@ func (r *relayRun) removeEntry(orch string) {
 	}
 }
 
-// setPresence writes the presence.
-func (r *relayRun) setPresence(presence slackengine.Presence) {
-	r.t.Helper()
-	if _, err := slackengine.WritePresence(r.geom.PresencePath, presence, r.clock.Now()); err != nil {
-		r.t.Fatalf("WritePresence = %v", err)
-	}
-}
-
 // createdChannels returns the names of the channels the relay asked Slack to create, in order.
 func (r *relayRun) createdChannels() []string {
 	var names []string
@@ -672,7 +664,7 @@ func TestRunRelay(t *testing.T) {
 		t.Parallel()
 		r := newRelayRun(t)
 		r.startAt("100.000000")
-		r.setPresence(slackengine.PresenceSlack)
+		r.setAway(primeOrch, true)
 		spawnedAt := r.clock.Now()
 		if err := slackengine.UpdateRelayState(r.geom, func(relayState *slackengine.RelayState) {
 			relayState.LastSpawnAt = spawnedAt
@@ -840,7 +832,7 @@ func TestRunRelay(t *testing.T) {
 		r.awaitForwarded("wait for it")
 	})
 
-	t.Run("WritesToTheRelaysOwnRecordsAndToThePresenceWakeNothingAndAPressOfAButtonWakes", func(t *testing.T) {
+	t.Run("WritesToTheRelaysOwnRecordsAndToTheAwayFileWakeNothingAndAPressOfAButtonWakes", func(t *testing.T) {
 		t.Parallel()
 		r := newRelayRun(t)
 		r.settle()
@@ -882,14 +874,14 @@ func TestRunRelay(t *testing.T) {
 		}
 
 		r.hub.set(func(hub *fakeHub) { hub.beams = []string{"payments", "extra"} })
-		r.setPresence(slackengine.PresenceSlack)
+		r.setAway(primeOrch, true)
 		r.setButton("ly:extra:orch", true)
 		eventually(t, "the channel of the pressed beam to be created", func() bool { return len(r.createdChannels()) == 1 })
 		if diff := cmp.Diff([]string{"neve-ly-p1-extra"}, r.createdChannels()); diff != "" {
 			t.Errorf("channels created mismatch (-want +got):\n%s", diff)
 		}
 		if got := r.beamReads.Load(); got != beamReadsBefore+1 {
-			t.Errorf("beam reads = %d after the writes, a presence change and a press; want %d, one wake for the press alone", got, beamReadsBefore+1)
+			t.Errorf("beam reads = %d after the writes, an away change and a press; want %d, one wake for the press alone", got, beamReadsBefore+1)
 		}
 		if r.clock.hasWait(slackengine.WakeFloor) {
 			t.Errorf("the press waited on the clock; a write to the relay's own records woke the relay")
@@ -1188,12 +1180,10 @@ func (e *ensureHarness) mustAway(want slackengine.StartOutcome) {
 	}
 }
 
-// setAway writes the slack presence.
+// setAway makes the operator away from the prime's orch.
 func (e *ensureHarness) setAway() {
 	e.t.Helper()
-	if _, err := slackengine.WritePresence(e.geom.PresencePath, slackengine.PresenceSlack, e.clock.Now()); err != nil {
-		e.t.Fatalf("WritePresence = %v", err)
-	}
+	e.harness.setAway(primeOrch, true)
 }
 
 func (e *ensureHarness) relayState() slackengine.RelayState {
@@ -1276,7 +1266,7 @@ func TestEnsureRelay(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 				e := newEnsureHarness(t)
-				e.setAway()
+				e.harness.setAway(paymentsOrch, true)
 				if tt.removeToken {
 					if err := os.Remove(e.geom.TokenPath); err != nil {
 						t.Fatalf("Remove = %v", err)
@@ -1339,14 +1329,34 @@ func TestEnsureRelay(t *testing.T) {
 		}
 	})
 
-	t.Run("WhileAwayStartsOnlyWhilePresenceIsSlack", func(t *testing.T) {
+	t.Run("WhileAwayStartsOnlyForAnAwayOrchWhoseButtonIsOn", func(t *testing.T) {
 		t.Parallel()
 		e := newEnsureHarness(t)
-		e.mustAway(slackengine.OutcomeTerminal)
+		e.mustAway(slackengine.OutcomePresent)
+		e.setButton(paymentsOrch, false)
+		e.harness.setAway(paymentsOrch, true)
+		e.mustAway(slackengine.OutcomePresent)
 		e.wantSpawns(0)
 		e.setAway()
 		e.mustAway(slackengine.OutcomeStarted)
 		e.wantSpawns(1)
+	})
+
+	t.Run("WhileAwayStartsNoRelayTheOperatorStoppedUntilTheyStartIt", func(t *testing.T) {
+		t.Parallel()
+		e := newEnsureHarness(t)
+		e.setAway()
+		if err := slackengine.MarkRelayStopped(e.geom); err != nil {
+			t.Fatalf("MarkRelayStopped = %v", err)
+		}
+		e.mustAway(slackengine.OutcomeStopped)
+		e.wantSpawns(0)
+		if got, err := e.starter.Ensure(e.geom, "main", false); err != nil || got != slackengine.OutcomeStarted {
+			t.Fatalf("Ensure after the stop = %q, %v; want started", got, err)
+		}
+		e.clock.Advance(time.Minute)
+		e.mustAway(slackengine.OutcomeStarted)
+		e.wantSpawns(2)
 	})
 
 	t.Run("WhileAwayWaitsAMinuteAfterASpawnAndCountsNothingInside", func(t *testing.T) {

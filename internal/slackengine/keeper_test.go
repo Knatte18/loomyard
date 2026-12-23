@@ -579,9 +579,11 @@ func TestChannelKeeper(t *testing.T) {
 			}
 		}
 
-		t.Run("ABeamNoLongerListedIsRenamedWithTheDateAndArchivedAndItsButtonDroppedAndThePrimeNever", func(t *testing.T) {
+		t.Run("ABeamNoLongerListedIsRenamedWithTheDateAndArchivedAndItsButtonAndAwayDroppedAndThePrimeNever", func(t *testing.T) {
 			t.Parallel()
 			k := newRetireHarness(t)
+			k.setAway(primeOrch, true)
+			k.setAway(paymentsOrch, true)
 			if err := k.keeper.Retire(ctx, []string{"payments"}, false); err != nil || k.slack.callCount() != 0 {
 				t.Fatalf("Retire with the beam listed = %v after %d Slack calls; want none", err, k.slack.callCount())
 			}
@@ -595,6 +597,7 @@ func TestChannelKeeper(t *testing.T) {
 			if diff := cmp.Diff([]string{primeOrch}, k.buttonsOn()); diff != "" {
 				t.Errorf("buttons on after the retire mismatch (-want +got):\n%s", diff)
 			}
+			k.wantAway(primeOrch)
 			if stored, _ := k.entry(primeOrch); stored.Name != primeChannelName || stored.Archived {
 				t.Errorf("the prime's entry = %+v; want it untouched", stored)
 			}

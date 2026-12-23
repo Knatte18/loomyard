@@ -94,9 +94,9 @@ The `creelfake` rows above are this package's stand-ins.
 | `readHiddenLine` closure | `cli_test.go` | The operator's terminal | `external` | One home; stays. |
 | `hookJSON`, `promptInput`, `stopInput` | `hook_test.go` | Claude Code's hook stdin | `external` | Recorded payloads shared with `creelcli`'s. |
 | `{` as `board.json`, `not json` hub record | `wiring_test.go`, `wiring_geometry_test.go` | `boardengine`, `hubregistry` files | `goes` | Malformed-input cases move to the owners. |
-| Bogus presence file | `toggle_test.go` | `slackengine`'s presence file | `goes` | Move to `slackengine`; `slackcli` cannot write it through the owner. |
+| Malformed away file | `toggle_test.go` | `slackengine`'s away file | `goes` | Move to `slackengine`; `slackcli` cannot write it through the owner. |
 
-`fixedClock` is a clock, and the credential, setup, presence and forwarding files come from `slackengine` writers.
+`fixedClock` is a clock, and the credential, setup, away and forwarding files come from `slackengine` writers.
 
 ## `slackengine`
 

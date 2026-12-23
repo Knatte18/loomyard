@@ -39,88 +39,37 @@ func sessionLoopTwoFormats(format string, loopStart int) int {
 	return -1
 }
 
-// TestStatusFormatToggles_TogglesFollowTheFollowButton pins line 3's toggles and autonomy buttons.
-// They are the slack toggle, the RC button, the away toggle and the autonomy buttons.
+// TestStatusFormatToggles_TogglesFollowTheFollowButton pins line 3's toggles RC, slack, auto and away, in that order.
 // They come after the follow button, and the action row is line 4 alone.
-// Each is a user range with its own label.
-// The slack and away toggles light green only on their own word of the session's pushed Slack state line.
-// The slack toggle is drawn only while the Slack state line holds slack-on or slack-off.
-// A line with neither word, such as a bare away-on, draws no slack toggle.
-// The RC button reads no state line.
-// It is drawn while the active pane carries a strand name and the click line is pinned.
-// It also needs the session to carry the button directory.
-// It lights green while the active pane carries the RC pane option.
-// The away toggle is always drawn.
-// The autonomy buttons read their own pushed state line.
-// They are drawn only while that line holds an autonomy word, after the label auto, one button per level.
-// Only the current level's button is lit: halts green and full red.
+// Each is one user range with its own label, drawn only while its shown condition holds.
+// The slack, auto and away toggles are shown only while their session's pushed state line holds one of their two words.
+// So a session with empty state lines draws none of them.
+// Only auto lights red, while the level is full; the others light green.
 func TestStatusFormatToggles_TogglesFollowTheFollowButton(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	const slackJob = "#{@lym_slack_state}"
-	const autonomyJob = "#{@lym_autonomy_state}"
-	const litStyle = "bg=green fg=black bold,"
-	const rcShownWhen = "#{?#{&&:#{@lym_strand_name},#{&&:#{@lym_rc_click_command},#{@lym_button_dir}}},"
-	const autonomyHalts = "#{m:*autonomy-halts*," + autonomyJob + "}"
-	const autonomyFull = "#{m:*autonomy-full*," + autonomyJob + "}"
-	const autonomyShownWhen = "#{?#{||:" + autonomyHalts + "," + autonomyFull + "},"
-	markers := []string{"#[range=user|follow ", "#[range=user|slack ", rcShownWhen, "#[range=user|rc ", "#[range=user|away ", autonomyShownWhen}
-	at := make([]int, len(markers))
-	for i, marker := range markers {
-		at[i] = strings.Index(statusFormatToggles, marker)
-		if at[i] < 0 {
-			t.Fatalf("statusFormatToggles = %q, want it to hold %q", statusFormatToggles, marker)
-		}
-		if i > 0 && at[i] <= at[i-1] {
-			t.Fatalf("%q at %d, %q at %d, want line 3 in the order follow, slack, RC, away, autonomy", markers[i-1], at[i-1], marker, at[i])
-		}
+	slackHolds := func(word string) string { return "#{m:*" + word + "*,#{@lym_slack_state}}" }
+	autonomyHolds := func(word string) string { return "#{m:*" + word + "*,#{@lym_autonomy_state}}" }
+	either := func(a, b string) string { return "#{||:" + a + "," + b + "}" }
+	const green, red = "bg=green fg=black bold", "bg=red fg=white bold"
+	want := ""
+	for _, toggle := range []struct{ shownWhen, rangeName, litWhen, litStyle, label string }{
+		{"#{&&:#{@lym_strand_name},#{&&:#{@lym_rc_click_command},#{@lym_button_dir}}}", "rc", "#{@lym_rc}", green, "RC"},
+		{either(slackHolds("slack-on"), slackHolds("slack-off")), "slack", slackHolds("slack-on"), green, "slack"},
+		{either(autonomyHolds("autonomy-halts"), autonomyHolds("autonomy-full")), "auto", autonomyHolds("autonomy-full"), red, "auto"},
+		{either(slackHolds("away-on"), slackHolds("away-off")), "away", slackHolds("away-on"), green, "away"},
+	} {
+		want += "#{?" + toggle.shownWhen + ",#[range=user|" + toggle.rangeName + " #{?" + toggle.litWhen + "," + toggle.litStyle +
+			",bg=colour236 fg=white}] " + toggle.label + " #[norange list=on default] ,}"
 	}
-
-	wantAutonomy := autonomyShownWhen + "auto " +
-		"#[range=user|autonomy-halts #{?" + autonomyHalts + ",bg=green fg=black bold,bg=colour236 fg=white}] halts #[norange list=on default] " +
-		"#[range=user|autonomy-full #{?" + autonomyFull + ",bg=red fg=white bold,bg=colour236 fg=white}] full #[norange list=on default] ,}"
-	if got := statusFormatToggles[at[5]:]; got != wantAutonomy {
-		t.Errorf("autonomy buttons = %q; want %q", got, wantAutonomy)
+	if _, got, _ := strings.Cut(statusFormatToggles, "] follow #[norange list=on default] "); got != want {
+		t.Errorf("toggles after the follow button = %q; want %q", got, want)
 	}
 
 	const wantActions = "#[list=on align=left]#[list=left-marker]<#[list=right-marker]>#[list=on]#{?#{@strand},#{E:@lym_buttons_agent},#{E:@lym_buttons_plain}}"
 	if statusFormatActions != wantActions {
 		t.Errorf("statusFormatActions = %q; want the action row alone, %q", statusFormatActions, wantActions)
-	}
-
-	tests := []struct {
-		name      string
-		segment   string
-		label     string
-		lit       string
-		unlitWord string
-		shownWhen string
-		tail      string
-	}{
-		{
-			"Slack", statusFormatToggles[at[1]:at[2]], "slack", "#{?#{m:*slack-on*," + slackJob + "}," + litStyle, "away-on",
-			"#{?#{||:#{m:*slack-on*," + slackJob + "},#{m:*slack-off*," + slackJob + "}},", ",}",
-		},
-		{"RC", statusFormatToggles[at[3]:at[4]], "RC", "#{?#{@lym_rc}," + litStyle, "slack-", rcShownWhen, ",}"},
-		{"Away", statusFormatToggles[at[4]:at[5]], "away", "#{?#{m:*away-on*," + slackJob + "}," + litStyle, "slack-on", "", ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if !strings.Contains(statusFormatToggles, tt.shownWhen+tt.segment) {
-				t.Errorf("%s toggle = %q, want it directly after the condition %q", tt.name, tt.segment, tt.shownWhen)
-			}
-			if !strings.Contains(tt.segment, tt.lit) {
-				t.Errorf("%s toggle = %q, want it lit by %q", tt.name, tt.segment, tt.lit)
-			}
-			if strings.Contains(tt.segment, tt.unlitWord) {
-				t.Errorf("%s toggle = %q, want it free of the other toggle's word %q", tt.name, tt.segment, tt.unlitWord)
-			}
-			if wantLabel := "] " + tt.label + " #[norange list=on default] " + tt.tail; !strings.HasSuffix(tt.segment, wantLabel) {
-				t.Errorf("%s toggle = %q, want it to end with the label %q", tt.name, tt.segment, wantLabel)
-			}
-		})
 	}
 }
 

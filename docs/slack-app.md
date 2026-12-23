@@ -68,8 +68,11 @@ An orch channel refuses `lym approve` and `lym revoke` for the machine it belong
 
 ## Relay commands
 
-Every relay command opens with `lym`: `lym away` and `lym back` set the presence, `lym status` shows it with the machine's app id,
-and `lym approve` and `lym revoke` pair machines.
-The relay answers each in the channel and forwards none to the orch.
+Every relay command opens with `lym`.
+`lym away` and `lym back` say whether you are away from the channel's orch or present at it,
+and `lym status` shows which, with the machine's app id.
+`lym approve` and `lym revoke` pair machines.
+The relay answers each in the channel and forwards none to the orch;
+a `lym away` or `lym back` that changes the state sends the orch a notice.
 Every other message goes to the orch as written, a bare `status` or `approve it` included.
 The manifest above stays as it is.

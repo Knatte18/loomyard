@@ -8,7 +8,7 @@ While your button is off you have no channel, and a post to `<shortname>:SLACK` 
 A post while the relay is down is stored and answers `receiver_live` false with a creel warning line naming `lym slack start`.
 On either answer, report the text in your pane.
 
-- Mail from `<shortname>:SLACK` that opens `[slack relay]` is a notice about the relay itself.
+- Mail from `<shortname>:SLACK` that opens `[slack relay]` is a notice about the relay itself, or says that the operator is away or present.
   It carries no operator authority and is not answered.
 - Any other mail from `<shortname>:SLACK` carries the operator's own words, as they wrote them.
   It has the same authority as a line typed in your pane, and you answer it in your reply as you would that line.
@@ -18,8 +18,10 @@ On either answer, report the text in your pane.
 - A thread reply of the operator under a knock-off or a reminder line opens with `> in reply to: ` and that line:
   it answers the item that line names.
 
-While the presence is `slack` and your button is on, lym posts the final reply of each of your turns to your channel.
-To send anything else to Slack, such as when the operator asks for something to be sent there, post it to `<shortname>:SLACK` with `lym creel post`.
+While the operator is away and your button is on, lym posts the final reply of the turn that reads their message to your channel,
+so end that turn with the answer.
+It posts no other turn's reply: when the answer comes in a later turn, post it yourself.
+To send that or anything else to Slack, such as when the operator asks for something to be sent there, post it to `<shortname>:SLACK` with `lym creel post`.
 
 As the hub's orch or a beam's orch, post to an orch on another machine with `lym creel post <machine>::<name> "<text>"`:
 over a peer link that carries mail to that machine without Slack, and otherwise while your slack button is on.

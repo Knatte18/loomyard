@@ -276,12 +276,14 @@ func composeRemoteControlClickCommand(sh shell.Shell, executablePath func() (str
 	return sh.Chain(sh.DiscardOutput(sh.ChangeDirToWord("#{"+buttonDirOption+"}")), sh.DiscardOutput(strings.Join(words, " ")), sh.ExitSuccess()), true
 }
 
-// composeAutonomyClickCommand returns the shell line the click binding runs for the autonomy buttons, on sh's dialect.
-// It changes into the session's orch directory, the worktree whose level the buttons show.
-// Then it runs the absolute path of this binary with `beam`, AutonomySetVerb and the clicked button's range name.
+// composeAutonomyClickCommand returns the shell line the click binding runs for the auto toggle, on sh's dialect.
+// It changes into the session's orch directory, the worktree whose level the toggle shows.
+// Then it runs the absolute path of this binary with `beam` and AutonomySetVerb.
+// The click's expansion picks the level: halts while the toggle shows full, else full.
+// Naming the level keeps a second click, made before the bar shows the first one's level, from switching back.
 // The line also carries the told socket and tmux paths and the clicking client, so the verb can redraw its bar.
 // Every pinned token is quoted once and then has each # doubled, since the click format-expands the line.
-// #{q:mouse_status_range} and #{q:client_name} are left for that expansion, each as its own word.
+// The level's condition and #{q:client_name} are left for that expansion, each as its own word.
 // A failed directory change ends the line before the verb, which writes the level of whatever worktree it starts in.
 // The output of both steps is discarded and the line ends with status zero, so tmux opens no view mode.
 // An executable path that does not resolve, or names the running test binary, logs a named logger.Warn.
@@ -294,7 +296,8 @@ func composeAutonomyClickCommand(sh shell.Shell, executablePath func() (string, 
 	}
 	pinned := func(token string) string { return strings.ReplaceAll(token, "#", "##") }
 	words := []string{
-		pinned(sh.Invoke(exe)), "beam", AutonomySetVerb, "#{q:mouse_status_range}",
+		pinned(sh.Invoke(exe)), "beam", AutonomySetVerb,
+		"#{?" + autonomyFullCondition + "," + autonomyHaltsLevel + "," + autonomyFullLevel + "}",
 		"--socket", pinned(sh.Quote(socketPath)),
 		"--tmux", pinned(sh.Quote(tmuxPath)),
 		"--client", "#{q:client_name}",

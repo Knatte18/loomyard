@@ -44,7 +44,7 @@ func (c *Claude) ResumeContext(text string) ([]byte, error) {
 // HookInput parses the JSON object Claude Code passes a hook on standard input.
 // PostToolUse maps to the tool-boundary event, Stop to the stop event and UserPromptSubmit to the prompt event;
 // any other event leaves Event empty.
-// A prompt event carries its prompt as typedInstruction reads it, empty for a slash command and a task notification.
+// A prompt event carries its trimmed prompt, empty for a slash command, a task notification and a line of the launch.
 // A stop event carries the trimmed `last_assistant_message` as its reply.
 // A non-empty agent_id marks a subagent or fork; agent_type does not, since the --agent flag sets it for the main thread too.
 func (c *Claude) HookInput(payload []byte) (shuttleengine.HookInput, error) {
@@ -70,14 +70,17 @@ func (c *Claude) HookInput(payload []byte) (shuttleengine.HookInput, error) {
 		input.Reply = strings.TrimSpace(parsed.LastAssistantMessage)
 	case hookEventUserPromptSubmit:
 		input.Event = shuttleengine.HookEventPrompt
-		input.Prompt = typedInstruction(parsed.Prompt)
+		if !isLaunchLine(parsed.Prompt) {
+			input.Prompt = typedInstruction(parsed.Prompt)
+		}
 	}
 	return input, nil
 }
 
-// HookOutput renders the JSON a PostToolUse or Stop hook prints to hand mail to the model as additional context, never as a block.
+// HookOutput renders the JSON a PostToolUse, Stop or UserPromptSubmit hook prints.
+// It hands mail to the model as additional context, never as a block.
 // After a tool call the operator's system message is echo and a newline before mail, or mail alone with no echo;
-// on a Stop it is echo alone, absent with no echo.
+// on a Stop or a prompt it is echo alone, absent with no echo.
 // With echo and no mail the output is the system message alone, and every empty key is omitted.
 func (c *Claude) HookOutput(event shuttleengine.HookEvent, mail, echo string) ([]byte, error) {
 	type specificOutput struct {
@@ -90,11 +93,14 @@ func (c *Claude) HookOutput(event shuttleengine.HookEvent, mail, echo string) ([
 	}{SystemMessage: echo}
 	if mail != "" {
 		eventName := hookEventPostToolUse
-		if event == shuttleengine.HookEventStop {
+		switch {
+		case event == shuttleengine.HookEventStop:
 			eventName = hookEventStop
-		} else if echo == "" {
+		case event == shuttleengine.HookEventPrompt:
+			eventName = hookEventUserPromptSubmit
+		case echo == "":
 			output.SystemMessage = mail
-		} else {
+		default:
 			output.SystemMessage = echo + "\n" + mail
 		}
 		output.HookSpecificOutput = &specificOutput{HookEventName: eventName, AdditionalContext: mail}

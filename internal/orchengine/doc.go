@@ -227,8 +227,9 @@
 //
 // # Presence
 //
-// While the machine's presence is slack, each pointer carries a presence line.
-// The caller's Paths say where the presence is read from.
+// Each pointer says whether the operator is away from this orch or present, whatever wrote it:
+// a start, a restart, a compaction, a distill or a refresh.
+// The caller's Paths say where the state is read from.
 //
 // # The creel seam
 //

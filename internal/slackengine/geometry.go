@@ -10,7 +10,7 @@ import (
 
 // The names of the files the engine holds.
 // The token lives in lym's per-user credential directory.
-// The socket lock and the presence live in the per-user config directory.
+// The socket lock and the peers record live in the per-user config directory.
 // Every hub of the machine shares them.
 // The rest live in the hub's Slack directory.
 const (
@@ -18,8 +18,8 @@ const (
 	TokenFileName = lymdirs.SlackTokenFileName
 	// SocketLockFileName is the lock the holder of the machine's one Socket Mode connection holds.
 	SocketLockFileName = "slack-socket.lock"
-	// PresenceFileName is the machine's presence record.
-	PresenceFileName = "slack-presence.json"
+	// AwayFileName is the hub's record of whether the operator is away from each orch.
+	AwayFileName = "away.json"
 	// ForwardingFileName is the hub's record of whether each orch's slack button is on.
 	ForwardingFileName = "forwarding.json"
 	// ChannelMapFileName is the hub's record of the Slack channel of each orch.
@@ -56,8 +56,6 @@ type MachinePaths struct {
 	TokenPath string
 	// SocketLockPath is the lock the holder of the machine's one Socket Mode connection holds.
 	SocketLockPath string
-	// PresencePath is the machine's presence record.
-	PresencePath string
 	// PeersPath is the machine's record of the approved machines, which every hub of the machine shares.
 	PeersPath string
 }
@@ -82,8 +80,8 @@ type Geometry struct {
 	SocketLockPath string
 	// SetupPath is the hub's operator record.
 	SetupPath string
-	// PresencePath is the machine's presence record, which every hub of the machine shares.
-	PresencePath string
+	// AwayPath is the hub's record of whether the operator is away from each orch.
+	AwayPath string
 	// PeersPath is the machine's record of the approved machines, which every hub of the machine shares.
 	PeersPath string
 	// BridgeMapPath is the hub's record of the bridge channel of each pair of orchs.
@@ -110,7 +108,7 @@ type Geometry struct {
 
 // MachinePaths returns the paths of the machine's own Slack files that the geometry carries.
 func (geom Geometry) MachinePaths() MachinePaths {
-	return MachinePaths{TokenPath: geom.TokenPath, SocketLockPath: geom.SocketLockPath, PresencePath: geom.PresencePath, PeersPath: geom.PeersPath}
+	return MachinePaths{TokenPath: geom.TokenPath, SocketLockPath: geom.SocketLockPath, PeersPath: geom.PeersPath}
 }
 
 // LiveHubs lists the Slack geometries of the machine's live hubs.

@@ -33,7 +33,7 @@ func (w *Watcher) startAutoReload(st State, now time.Time) error {
 	}
 	st.PointerMarkSince = st.CompactionBaseline
 	st.CompactionBaseline = w.compactedAt
-	st.PendingResume = WithPresence(w.paths, pointer)
+	st.PendingResume = pointer
 	w.compactedAt = time.Time{}
 	return w.startReload(st, now)
 }
@@ -107,7 +107,17 @@ func (w *Watcher) typeReloadStep(st State, now time.Time) error {
 		settleRoleReread(&st)
 		return w.toIdle(st, "")
 	}
-	return w.sendStep(&st, false, CreelStep{Text: st.PendingResume}, "", now)
+	return w.sendStep(&st, false, CreelStep{Text: WithPresence(w.paths, st.PendingResume)}, "", now)
+}
+
+// resentText returns the text a pending step is sent again with.
+// The role pointer states the away state of the time it is sent, and every other step keeps its text.
+func (w *Watcher) resentText(st State) string {
+	// The one typed line of the resuming phase that is no command is the role pointer.
+	if st.Phase == PhaseResuming && !st.Pending.Mail && st.Pending.Command == "" {
+		return WithPresence(w.paths, st.PendingResume)
+	}
+	return st.Pending.Text
 }
 
 // hookDelivered reports the delivery mark and whether the session-start hook already delivered the pending pointer.

@@ -271,7 +271,8 @@ type HookInput struct {
 	// StopHookActive is true when the turn-end input says an earlier Stop hook's output already continues the session.
 	StopHookActive bool
 	// Prompt is a prompt input's submitted text, trimmed, when it reads as a line typed into the pane.
-	// It is empty for a slash command and for a prompt the provider submits by itself, such as a background task's notice.
+	// It is empty for a slash command and for a line the session's launch submits.
+	// It is also empty for a prompt the provider submits by itself, such as a background task's notice.
 	Prompt string
 	// Reply is a turn-end input's text of the session's last message, trimmed, and empty when the turn ended with none.
 	Reply string
@@ -287,7 +288,7 @@ type ToolBoundaryContextRenderer interface {
 	// HookInput parses the provider's hook input payload, refusing a payload that is not a hook input.
 	HookInput(payload []byte) (HookInput, error)
 	// HookOutput renders the provider's hook output for event.
-	// The mail, the claimed lines joined by newlines, goes to the session once.
+	// The mail is the text handed to the session once: claimed lines joined by newlines, or a line about its state.
 	// The echo, the operator-only text of a mail an idle wake already handed over, goes to the operator.
 	// Either may be empty.
 	HookOutput(event HookEvent, mail, echo string) ([]byte, error)

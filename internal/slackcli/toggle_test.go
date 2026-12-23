@@ -5,7 +5,6 @@ package slackcli
 import (
 	"errors"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -26,6 +25,7 @@ func TestBarLine(t *testing.T) {
 		slackOn  = reedengine.SlackToggleLit
 		slackOff = reedengine.SlackToggleUnlit
 		awayOn   = reedengine.AwayToggleLit
+		awayOff  = reedengine.AwayToggleUnlit
 	)
 	tests := []struct {
 		name            string
@@ -35,63 +35,43 @@ func TestBarLine(t *testing.T) {
 		orch            string
 		orchErr         error
 		onOrch          string
-		presence        slackengine.Presence
-		corruptPresence bool
-		machineErr      error
+		awayOrch        string
+		corruptAway     bool
 		want            string
 	}{
-		{name: "BothLitForAnOrchWhoseButtonIsOnWhileAway", dir: "/wt", orch: "hub:orch", onOrch: "hub:orch",
-			presence: slackengine.PresenceSlack, want: slackOn + " " + awayOn},
-		{name: "OnlySlackLitForAnOrchWhoseButtonIsOnAtTheTerminal", dir: "/wt", orch: "hub:orch", onOrch: "hub:orch",
-			presence: slackengine.PresenceTerminal, want: slackOn + " " + awayToggleOff},
-		{name: "OnlyAwayLitForAnOrchWhoseButtonIsOff", dir: "/wt", orch: "hub:orch", onOrch: "hub:b:orch",
-			presence: slackengine.PresenceSlack, want: slackOff + " " + awayOn},
-		{name: "NeitherLitWithNoButtonOnAndNoPresence", dir: "/wt", orch: "hub:orch",
-			want: slackOff + " " + awayToggleOff},
-		{name: "ABeamOrchReadsItsOwnButton", dir: "/wt", orch: "hub:b:orch", onOrch: "hub:b:orch",
-			presence: slackengine.PresenceTerminal, want: slackOn + " " + awayToggleOff},
-		{name: "AWorktreeWithNoOrchButtonDrawsOnlyTheAwayWord", dir: "/wt", orch: "", onOrch: "hub:orch",
-			presence: slackengine.PresenceSlack, want: awayOn},
-		{name: "NoDirDrawsOnlyTheAwayWord", orch: "hub:orch", onOrch: "hub:orch",
-			presence: slackengine.PresenceSlack, want: awayOn},
-		{name: "ADirThatIsNoWorktreeDrawsOnlyTheAwayWord", dir: "/wt", locationUnknown: true, orch: "hub:orch", onOrch: "hub:orch",
-			presence: slackengine.PresenceTerminal, want: awayToggleOff},
-		{name: "AFailedWiringDrawsOnlyTheAwayWord", dir: "/wt", wireErr: errors.New("no hub"), orch: "hub:orch", onOrch: "hub:orch",
-			presence: slackengine.PresenceSlack, want: awayOn},
-		{name: "AFailedOrchLookupDrawsOnlyTheAwayWord", dir: "/wt", orchErr: errors.New("beams unreadable"), onOrch: "hub:orch",
-			presence: slackengine.PresenceSlack, want: awayOn},
-		{name: "UnreadablePresenceReadsAsOff", dir: "/wt", orch: "hub:orch", onOrch: "hub:orch", corruptPresence: true,
-			want: slackOn + " " + awayToggleOff},
-		{name: "UnreadableMachinePathsReadAwayOff", dir: "/wt", orch: "hub:orch", onOrch: "hub:orch",
-			presence: slackengine.PresenceSlack, machineErr: errors.New("no state directory"),
-			want: slackOn + " " + awayToggleOff},
+		{name: "BothLitForAnAwayOrchWhoseButtonIsOn", dir: "/wt", orch: "hub:orch", onOrch: "hub:orch", awayOrch: "hub:orch",
+			want: slackOn + " " + awayOn},
+		{name: "OnlyAwayLitForAnAwayOrchWhoseButtonIsOff", dir: "/wt", orch: "hub:orch", onOrch: "hub:b:orch", awayOrch: "hub:orch",
+			want: slackOff + " " + awayOn},
+		{name: "NeitherLitWithNoRecord", dir: "/wt", orch: "hub:orch", want: slackOff + " " + awayOff},
+		{name: "ABeamOrchReadsItsOwnButtonAndAway", dir: "/wt", orch: "hub:b:orch", onOrch: "hub:b:orch", awayOrch: "hub:orch",
+			want: slackOn + " " + awayOff},
+		{name: "AWorktreeWithNoOrchTogglesDrawsNeither", dir: "/wt", orch: "", onOrch: "hub:orch", awayOrch: "hub:orch"},
+		{name: "NoDirDrawsNeither", orch: "hub:orch", onOrch: "hub:orch", awayOrch: "hub:orch"},
+		{name: "ADirThatIsNoWorktreeDrawsNeither", dir: "/wt", locationUnknown: true, orch: "hub:orch", onOrch: "hub:orch"},
+		{name: "AFailedWiringDrawsNeither", dir: "/wt", wireErr: errors.New("no hub"), orch: "hub:orch", onOrch: "hub:orch"},
+		{name: "AFailedOrchLookupDrawsNeither", dir: "/wt", orchErr: errors.New("beams unreadable"), onOrch: "hub:orch"},
+		{name: "AnUnreadableAwayFileReadsAsOff", dir: "/wt", orch: "hub:orch", onOrch: "hub:orch", corruptAway: true,
+			want: slackOn + " " + awayOff},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t, nil)
 			h.locationOK = !tt.locationUnknown
-			h.orch, h.orchErr, h.machineErr = tt.orch, tt.orchErr, tt.machineErr
+			h.orch, h.orchErr, h.wireErr = tt.orch, tt.orchErr, tt.wireErr
 			if tt.onOrch != "" {
 				h.storeForwarding(tt.onOrch)
 			}
-			if tt.presence != "" {
-				h.storePresence(tt.presence)
+			if tt.awayOrch != "" {
+				h.storeAway(tt.awayOrch)
 			}
-			if tt.corruptPresence {
-				if err := os.MkdirAll(filepath.Dir(h.geom.PresencePath), 0o700); err != nil {
-					t.Fatalf("MkdirAll = %v", err)
-				}
-				if err := os.WriteFile(h.geom.PresencePath, []byte(`{"presence":"bogus"}`), 0o600); err != nil {
+			if tt.corruptAway {
+				if err := os.WriteFile(h.geom.AwayPath, []byte("{"), 0o600); err != nil {
 					t.Fatalf("WriteFile = %v", err)
 				}
 			}
 
-			if err := h.cli.wire(h.cli, nil); err != nil {
-				t.Fatalf("wire = %v", err)
-			}
-			// Only the wiring of the orch's worktree can fail, so the error is set after the machine's wiring.
-			h.wireErr = tt.wireErr
 			if got := h.cli.barLine(tt.dir); got != tt.want {
 				t.Errorf("barLine(%q) = %q; want %q", tt.dir, got, tt.want)
 			}
@@ -114,46 +94,59 @@ func TestToggle(t *testing.T) {
 	t.Parallel()
 
 	started := string(slackengine.OutcomeStarted)
+	const (
+		awayNotice    = "[slack relay] operator is away since 2026-11-05 12:00 +00:00: ask nothing you may settle yourself"
+		presentNotice = "[slack relay] operator is present since 2026-11-05 12:00 +00:00"
+	)
 	tests := []struct {
-		name         string
-		toggle       string
-		orch         string
-		on           []string
-		presence     slackengine.Presence
-		wantCalls    []string
-		wantOn       []string
-		wantPresence slackengine.Presence
-		wantFields   map[string]any
+		name   string
+		toggle string
+		orch   string
+		// noSetup leaves the hub without tokens and an operator.
+		noSetup     bool
+		on          []string
+		away        []string
+		wantCalls   []string
+		wantOn      []string
+		wantAway    []string
+		wantNotices []sentNotice
+		wantFields  map[string]any
 	}{
-		{"SlackWithTheButtonOffSwitchesItOnAndStartsTheRelay", toggleSlack, "hub:orch", nil, slackengine.PresenceTerminal,
-			[]string{"ensure"}, []string{"hub:orch"}, slackengine.PresenceTerminal,
-			map[string]any{"orch": "hub:orch", "forwarding": "on", "relay": started}},
-		{"SlackOnLeavesThePresenceAlone", toggleSlack, "hub:orch", nil, slackengine.PresenceSlack,
-			[]string{"ensure"}, []string{"hub:orch"}, slackengine.PresenceSlack,
-			map[string]any{"orch": "hub:orch", "forwarding": "on", "relay": started}},
-		{"SlackOnForABeamKeepsAnotherOrchsButton", toggleSlack, "hub:b:orch", []string{"hub:orch"}, slackengine.PresenceTerminal,
-			[]string{"ensure"}, []string{"hub:b:orch", "hub:orch"}, slackengine.PresenceTerminal,
-			map[string]any{"orch": "hub:b:orch", "forwarding": "on", "relay": started}},
-		{"SlackWithTheLastButtonOnSwitchesOffAndEndsTheRelay", toggleSlack, "hub:orch", []string{"hub:orch"}, slackengine.PresenceSlack,
-			[]string{"stop"}, nil, slackengine.PresenceSlack,
-			map[string]any{"orch": "hub:orch", "forwarding": "off", "relay_ended": float64(1)}},
-		{"SlackOffLeavesTheRelayWhileAnotherOrchsButtonIsOn", toggleSlack, "hub:orch", []string{"hub:orch", "hub:b:orch"}, slackengine.PresenceSlack,
-			nil, []string{"hub:b:orch"}, slackengine.PresenceSlack,
-			map[string]any{"orch": "hub:orch", "forwarding": "off"}},
-		{"AwayWhileSlackSetsTerminalAsBackDoes", toggleAway, "hub:orch", nil, slackengine.PresenceSlack,
-			nil, nil, slackengine.PresenceTerminal, map[string]any{"presence": "terminal", "changed": true}},
-		{"AwayWhileTerminalGoesAwayAsAwayDoes", toggleAway, "hub:orch", nil, slackengine.PresenceTerminal,
-			[]string{"ensure", "await"}, nil, slackengine.PresenceSlack,
-			map[string]any{"presence": "slack", "changed": true, "relay": started}},
+		{name: "SlackWithTheButtonOffSwitchesItOnAndStartsTheRelay", toggle: toggleSlack, orch: "hub:orch",
+			wantCalls: []string{"ensure"}, wantOn: []string{"hub:orch"},
+			wantFields: map[string]any{"orch": "hub:orch", "forwarding": "on", "relay": started}},
+		{name: "SlackOnForABeamLeavesEveryAwayStateAndAnotherOrchsButton", toggle: toggleSlack, orch: "hub:b:orch",
+			on: []string{"hub:orch"}, away: []string{"hub:b:orch"},
+			wantCalls: []string{"ensure"}, wantOn: []string{"hub:b:orch", "hub:orch"}, wantAway: []string{"hub:b:orch"},
+			wantFields: map[string]any{"orch": "hub:b:orch", "forwarding": "on", "relay": started}},
+		{name: "SlackWithTheLastButtonOnSwitchesOffAndEndsTheRelay", toggle: toggleSlack, orch: "hub:orch",
+			on: []string{"hub:orch"}, away: []string{"hub:orch"},
+			wantCalls: []string{"stop"}, wantAway: []string{"hub:orch"},
+			wantFields: map[string]any{"orch": "hub:orch", "forwarding": "off", "relay_ended": float64(1)}},
+		{name: "SlackOffLeavesTheRelayWhileAnotherOrchsButtonIsOn", toggle: toggleSlack, orch: "hub:orch",
+			on: []string{"hub:orch", "hub:b:orch"}, wantOn: []string{"hub:b:orch"},
+			wantFields: map[string]any{"orch": "hub:orch", "forwarding": "off"}},
+		{name: "AwayWithNoSlackSetupTellsThatOrchAlone", toggle: toggleAway, orch: "hub:orch", noSetup: true,
+			wantAway: []string{"hub:orch"}, wantNotices: []sentNotice{{"hub:orch", awayNotice}},
+			wantFields: map[string]any{"orch": "hub:orch", "away": true, "changed": true}},
+		{name: "AwayWhileAwayComesBackAndLeavesTheOtherOrchAway", toggle: toggleAway, orch: "hub:orch", noSetup: true,
+			away: []string{"hub:orch", "hub:b:orch"}, wantAway: []string{"hub:b:orch"}, wantNotices: []sentNotice{{"hub:orch", presentNotice}},
+			wantFields: map[string]any{"orch": "hub:orch", "away": false, "changed": true}},
+		{name: "AwayWithTheButtonOnStartsTheRelayFirst", toggle: toggleAway, orch: "hub:b:orch", on: []string{"hub:b:orch"}, away: []string{"hub:orch"},
+			wantCalls: []string{"ensure", "await"}, wantOn: []string{"hub:b:orch"}, wantAway: []string{"hub:b:orch", "hub:orch"},
+			wantNotices: []sentNotice{{"hub:b:orch", awayNotice}},
+			wantFields:  map[string]any{"orch": "hub:b:orch", "away": true, "changed": true, "relay": started}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			h := newHarness(t, nil)
-			h.configure()
+			h, otherHub := newHarness(t, nil), newHarness(t, nil)
+			if !tt.noSetup {
+				h.configure()
+			}
 			h.endedPerStop = 1
 			h.orch = tt.orch
-			h.storePresence(tt.presence)
+			h.storeAway(tt.away...)
 			h.storeForwarding(tt.on...)
 
 			code, env := h.run("", toggleArgs(tt.toggle)...)
@@ -163,8 +156,14 @@ func TestToggle(t *testing.T) {
 			if diff := cmp.Diff(tt.wantOn, h.forwarding(), cmpopts.EquateEmpty()); diff != "" {
 				t.Errorf("buttons on mismatch (-want +got):\n%s", diff)
 			}
-			if got := h.presence(); got != tt.wantPresence {
-				t.Errorf("presence = %q; want %q", got, tt.wantPresence)
+			if diff := cmp.Diff(tt.wantAway, h.awayOrchs(), cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("orchs the operator is away from mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.wantNotices, h.notices, cmp.AllowUnexported(sentNotice{}), cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("notices mismatch (-want +got):\n%s", diff)
+			}
+			if orchs := otherHub.awayOrchs(); len(orchs) != 0 || len(otherHub.notices) != 0 {
+				t.Errorf("another hub has away orchs %v and notices %v; want none", orchs, otherHub.notices)
 			}
 			if diff := cmp.Diff(tt.wantFields, env.Raw); diff != "" {
 				t.Errorf("toggle fields mismatch (-want +got):\n%s", diff)

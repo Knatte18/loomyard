@@ -616,8 +616,8 @@ func (w *Watcher) recoverPending(st *State, now time.Time) error {
 	if err != nil || settled {
 		return err
 	}
-	pending := st.Pending
-	return w.sendStep(st, pending.Mail, CreelStep{Command: pending.Command, Argument: pending.Argument, Text: pending.Text}, pending.Text, now)
+	pending, text := st.Pending, w.resentText(*st)
+	return w.sendStep(st, pending.Mail, CreelStep{Command: pending.Command, Argument: pending.Argument, Text: text}, text, now)
 }
 
 // adoptPending looks up what creel journaled for a pending step that has no id.
@@ -694,7 +694,7 @@ func (w *Watcher) stepOutcome(st *State) (CreelOutcome, bool, error) {
 		if err := w.markStuck(st, reason); err != nil {
 			return outcome, false, err
 		}
-		step := CreelStep{Command: pending.Command, Argument: pending.Argument, Text: pending.Text}
+		step := CreelStep{Command: pending.Command, Argument: pending.Argument, Text: w.resentText(*st)}
 		return outcome, false, w.sendStep(st, false, step, "", w.clock.Now())
 	}
 	return outcome, false, nil
@@ -1093,7 +1093,7 @@ func (w *Watcher) startClearing(st State, now time.Time) error {
 		return w.toIdle(st, fmt.Sprintf("resume stencil %s failed to render: %v", resumeStencilName, err))
 	}
 	st.LastHandoff = st.PendingHandoff
-	st.PendingResume = WithPresence(w.paths, resume)
+	st.PendingResume = resume
 	_, err = w.enter(st, PhaseClearing, now)
 	return err
 }

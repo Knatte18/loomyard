@@ -340,7 +340,8 @@ func recordingHookRows(t *testing.T) []hookRow {
 
 // turnHookRows covers the prompt and Stop commands composed with a turn hook.
 // The hook runs from the project directory with the engine name as its only argument and the payload on standard input.
-// What it prints and how it exits reach neither the command's output nor its exit status.
+// What it prints at a prompt is the command's output, and what it prints at a turn end is discarded.
+// How it exits never reaches the command's exit status.
 // The merged creel Stop command runs it whether mail continues the turn or the turn end is recorded.
 // It writes the shared stubs, so call it before the test goes parallel.
 func turnHookRows(t *testing.T) []hookRow {
@@ -363,11 +364,11 @@ func turnHookRows(t *testing.T) []hookRow {
 		wantRecord      bool
 		wantFailure     bool
 	}{
-		{name: "UserPromptSubmit", event: "UserPromptSubmit", hookExit: "0", lymExit: "1", wantRecord: true},
+		{name: "UserPromptSubmit", event: "UserPromptSubmit", hookExit: "0", lymExit: "1", wantStdout: "hook-output\n", wantRecord: true},
 		{name: "Stop", event: "Stop", hookExit: "0", lymExit: "1", wantRecord: true},
 		{name: "StopInAHubWithNoMail", event: "Stop", inHub: true, hookExit: "0", lymExit: "1", wantRecord: true},
-		{name: "PromptWithAFailingHook", event: "UserPromptSubmit", hookExit: "3", lymExit: "1", wantRecord: true},
-		{name: "PromptWithAFailingHookAndAnUnwritableEventsFile", event: "UserPromptSubmit", eventsDir: "missing-dir", hookExit: "3", lymExit: "1"},
+		{name: "PromptWithAFailingHook", event: "UserPromptSubmit", hookExit: "3", lymExit: "1", wantStdout: "hook-output\n", wantRecord: true},
+		{name: "PromptWithAFailingHookAndAnUnwritableEventsFile", event: "UserPromptSubmit", eventsDir: "missing-dir", hookExit: "3", lymExit: "1", wantStdout: "hook-output\n"},
 		{name: "StopWithAFailingHook", event: "Stop", hookExit: "3", lymExit: "1", wantRecord: true},
 		{name: "StopWithAFailingHookAndAnUnwritableEventsFile", event: "Stop", eventsDir: "missing-dir", hookExit: "3", lymExit: "1", wantFailure: true},
 		{name: "StopInAHubWithAFailingHook", event: "Stop", inHub: true, hookExit: "3", lymExit: "1", wantRecord: true},

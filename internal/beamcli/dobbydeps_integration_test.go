@@ -277,7 +277,7 @@ func TestHubDobbyDeps_PushSummaryRefusedReadsThePrimeCodeRecord(t *testing.T) {
 
 // TestHubDobbyDeps_TickFlow drives the dobbies of one task hub, the prime's and task1's beam's, through their ticks.
 // The steps share the hub and run in order:
-// the wait reminder reads need a hub with no presence record, and the relay's start is tried before creel's daemon runs.
+// the wait reminder reads need a hub with no away record, and the relay's start is tried before creel's daemon runs.
 // It redirects the credential directory with t.Setenv, which is process-global state, so it does not run in parallel.
 func TestHubDobbyDeps_TickFlow(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -316,10 +316,19 @@ func TestHubDobbyDeps_TickFlow(t *testing.T) {
 	primeGeom, primeDeps := dobbyOf(t, prime.WorktreeName)
 	beamGeom, beamDeps := dobbyOf(t, "task1")
 
-	setPresence := func(t *testing.T, presence slackengine.Presence) {
+	setAway := func(t *testing.T, orch string, away bool) {
 		t.Helper()
-		if _, err := slackengine.WritePresence(slack.PresencePath, presence, time.Now()); err != nil {
-			t.Fatalf("WritePresence(%s) = %v", presence, err)
+		if _, _, err := slackengine.WriteAway(slack.AwayPath, orch, away, time.Now()); err != nil {
+			t.Fatalf("WriteAway(%s, %v) = %v", orch, away, err)
+		}
+	}
+	requireAway := func(t *testing.T, wantPrime, wantBeam bool) {
+		t.Helper()
+		if away, err := primeDeps.WaitReminders.Away(); away != wantPrime || err != nil {
+			t.Errorf("the prime's Away() = %v, %v; want %v, nil", away, err, wantPrime)
+		}
+		if away, err := beamDeps.WaitReminders.Away(); away != wantBeam || err != nil {
+			t.Errorf("the beam's Away() = %v, %v; want %v, nil", away, err, wantBeam)
 		}
 	}
 
@@ -335,13 +344,12 @@ func TestHubDobbyDeps_TickFlow(t *testing.T) {
 			t.Errorf("Interval() = %v, %v; want the template's 30m and nil", interval, err)
 		}
 
-		if away, err := reminders.Away(); away || err != nil {
-			t.Errorf("Away() with no presence record = %v, %v; want false, nil", away, err)
-		}
-		setPresence(t, slackengine.PresenceSlack)
-		if away, err := reminders.Away(); !away || err != nil {
-			t.Errorf("Away() with presence slack = %v, %v; want true, nil", away, err)
-		}
+		requireAway(t, false, false)
+		setAway(t, hubforge.TestShortname+":task1:orch", true)
+		requireAway(t, false, true)
+		setAway(t, hubforge.TestShortname+":task1:orch", false)
+		setAway(t, hubforge.TestShortname+":orch", true)
+		requireAway(t, true, false)
 
 		if resumed, err := reminders.LatestResume("task1"); !resumed.IsZero() || err != nil {
 			t.Errorf("LatestResume() with no pause record = %v, %v; want zero, nil", resumed, err)
@@ -362,7 +370,8 @@ func TestHubDobbyDeps_TickFlow(t *testing.T) {
 		}
 	})
 
-	// The prime's tick starts the Slack relay while the presence is slack and the relay is down.
+	// The prime's tick starts a Slack relay that is down.
+	// It does so only while the operator is away from an orch whose button is on.
 	t.Run("PrimeTickEnsuresRelay", func(t *testing.T) {
 		if err := slackengine.WriteCredentials(slack.TokenPath, slackengine.Credentials{BotToken: "xoxb-test", AppToken: "xapp-test", AppID: "A1"}); err != nil {
 			t.Fatalf("WriteCredentials = %v", err)
@@ -371,16 +380,16 @@ func TestHubDobbyDeps_TickFlow(t *testing.T) {
 			t.Fatalf("WriteSetup = %v", err)
 		}
 		// The relay runs only while an orch's slack button is on, so one orch's button is pressed.
-		if _, err := slackengine.WriteForwarding(slack.ForwardingPath, "ly:orch", true, time.Now()); err != nil {
+		if _, err := slackengine.WriteForwarding(slack.ForwardingPath, hubforge.TestShortname+":orch", true, time.Now()); err != nil {
 			t.Fatalf("WriteForwarding = %v", err)
 		}
 
 		// The beam's tick runs first, since the prime's tick records a failed start that no later tick retries.
 		if inFlight, err := beamDeps.Tick(t.Context(), dobbyengine.TickInput{}); inFlight || err != nil {
-			t.Errorf("beam Tick() with presence slack and no relay = %v, %v; want false, nil, since no beam's dobby starts the relay", inFlight, err)
+			t.Errorf("beam Tick() with an away operator and no relay = %v, %v; want false, nil, since no beam's dobby starts the relay", inFlight, err)
 		}
 		if inFlight, err := primeDeps.Tick(t.Context(), dobbyengine.TickInput{}); inFlight || !errors.Is(err, slackengine.ErrSpawnUnderTest) {
-			t.Errorf("prime Tick() with presence slack and no relay = %v, %v; want false and an error matching ErrSpawnUnderTest, which shows the tick reached the spawn", inFlight, err)
+			t.Errorf("prime Tick() with an away operator and no relay = %v, %v; want false and an error matching ErrSpawnUnderTest, which shows the tick reached the spawn", inFlight, err)
 		}
 
 		// A relay that died young five starts in a row is not started again, and that is no error of the tick.
@@ -391,9 +400,9 @@ func TestHubDobbyDeps_TickFlow(t *testing.T) {
 			t.Errorf("prime Tick() with a relay that gave up = %v, %v; want false, nil", inFlight, err)
 		}
 
-		setPresence(t, slackengine.PresenceTerminal)
+		setAway(t, hubforge.TestShortname+":orch", false)
 		if inFlight, err := primeDeps.Tick(t.Context(), dobbyengine.TickInput{}); inFlight || err != nil {
-			t.Errorf("prime Tick() with presence terminal = %v, %v; want false, nil", inFlight, err)
+			t.Errorf("prime Tick() with a present operator = %v, %v; want false, nil", inFlight, err)
 		}
 	})
 

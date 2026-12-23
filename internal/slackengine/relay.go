@@ -342,7 +342,7 @@ func firstRead(ctx context.Context, geom Geometry, deps RelayDeps, heldLock *rel
 
 // missingTokenExit tells the operator why the relay cannot run, and returns the refusal so the relay exits with it.
 // The hub's orch is mailed a `[slack relay]` notice with the refusal and the `lym slack start` to run after the fix.
-// Neither the login nor a dobby tick while presence is `terminal` starts a relay that has exited.
+// The login starts no relay that has exited, and neither does a dobby tick while the operator is present.
 // The same line is first posted to the hub's prime channel.
 // That needs a bot token on the machine and the channel in the channel map.
 // With no prime entry nothing is posted to Slack.

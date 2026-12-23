@@ -20,8 +20,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestAutonomyButtonWords_DrawsEachLevel pins the word the bar draws for each beam.autonomy level.
-func TestAutonomyButtonWords_DrawsEachLevel(t *testing.T) {
+// TestAutonomyStateWords_TellEachLevel pins the word the bar's auto toggle reads for each beam.autonomy level.
+func TestAutonomyStateWords_TellEachLevel(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -36,8 +36,8 @@ func TestAutonomyButtonWords_DrawsEachLevel(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := autonomyButtonWords[tt.level]; got != tt.want {
-				t.Errorf("autonomyButtonWords[%v] = %q; want %q", tt.level, got, tt.want)
+			if got := autonomyStateWords[tt.level]; got != tt.want {
+				t.Errorf("autonomyStateWords[%v] = %q; want %q", tt.level, got, tt.want)
 			}
 		})
 	}
@@ -51,20 +51,20 @@ func TestAutonomyButtonWords_DrawsEachLevel(t *testing.T) {
 // A discover signal's write makes the next push know no field, and its removal wakes nothing.
 // A session that left and entered again between two wakes holds no pushed state,
 // and a session entering during a backed-off wait is pushed at once.
-// Each session's lines come from its orch directory, and a session with none gets the away word alone.
+// Each session's lines come from its orch directory, and a session with none gets empty ones.
 func TestRunBarPush_PushesOnItsCadenceAndAtOnceOnASignal(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
 		var mu sync.Mutex
-		autonomy := reedengine.AutonomyButtonHalts
+		autonomy := reedengine.AutonomyHaltsWord
 		sources := barSources{
 			sync: func(hubPath string, _ time.Time) string { return "sync of " + hubPath },
 			farm: func(hubPath string, _ time.Time) string { return "farm of " + hubPath },
 			slack: func(orchDir string) string {
 				if orchDir == "" {
-					return "away-off"
+					return ""
 				}
 				return "slack-on away-off"
 			},
@@ -121,7 +121,7 @@ func TestRunBarPush_PushesOnItsCadenceAndAtOnceOnASignal(t *testing.T) {
 		time.Sleep(16 * time.Second)
 		synctest.Wait()
 		mu.Lock()
-		autonomy = reedengine.AutonomyButtonFull
+		autonomy = reedengine.AutonomyFullWord
 		mu.Unlock()
 		// A signal a second after the 15s run runs it at once, at 16s, and the base brings the next to 21s.
 		events <- fswatch.Event{Name: reedengine.BarSignalFileName, Op: "write"}
@@ -151,17 +151,17 @@ func TestRunBarPush_PushesOnItsCadenceAndAtOnceOnASignal(t *testing.T) {
 		<-done
 
 		halts := reedengine.BarState{Sync: "sync of /hub", Farm: "farm of /hub", Sessions: map[string]reedengine.SessionBarState{
-			"loomyard": {Slack: "slack-on away-off", Autonomy: reedengine.AutonomyButtonHalts},
-			"task-a":   {Slack: "away-off"},
+			"loomyard": {Slack: "slack-on away-off", Autonomy: reedengine.AutonomyHaltsWord},
+			"task-a":   {},
 		}}
 		full := reedengine.BarState{Sync: "sync of /hub", Farm: "farm of /hub", Sessions: map[string]reedengine.SessionBarState{
-			"loomyard": {Slack: "slack-on away-off", Autonomy: reedengine.AutonomyButtonFull},
-			"task-a":   {Slack: "away-off"},
+			"loomyard": {Slack: "slack-on away-off", Autonomy: reedengine.AutonomyFullWord},
+			"task-a":   {},
 		}}
 		withBeam := reedengine.BarState{Sync: "sync of /hub", Farm: "farm of /hub", Sessions: map[string]reedengine.SessionBarState{
-			"beam-b":   {Slack: "slack-on away-off", Autonomy: reedengine.AutonomyButtonFull},
-			"loomyard": {Slack: "slack-on away-off", Autonomy: reedengine.AutonomyButtonFull},
-			"task-a":   {Slack: "away-off"},
+			"beam-b":   {Slack: "slack-on away-off", Autonomy: reedengine.AutonomyFullWord},
+			"loomyard": {Slack: "slack-on away-off", Autonomy: reedengine.AutonomyFullWord},
+			"task-a":   {},
 		}}
 		both := []string{"loomyard", "task-a"}
 		want := []pushCall{

@@ -66,7 +66,7 @@ type slackCLI struct {
 	geom slackengine.Geometry
 	// slackBaseURL is the Slack Web API's base URL.
 	slackBaseURL string
-	// clock is the time source for the presence change and the wait for the relay's first read.
+	// clock is the time source for the away state's change and the wait for the relay's first read.
 	clock slackengine.Clock
 
 	// resolveLocation resolves the worktree a verb runs in from its cwd.
@@ -89,8 +89,8 @@ type slackCLI struct {
 	// worktreeOrch returns the creel name of the orch that runs in the verb's worktree and has a slack button:
 	// the hub's own orch in the prime and a beam's orch in a beam, and the empty string in any other worktree.
 	worktreeOrch func() (string, error)
-	// machine returns the paths of the machine's own Slack files, which the status bar's state line reads with no hub.
-	machine func() (slackengine.MachinePaths, error)
+	// postNotice leaves body as a message for receiver, signed as the hub's SLACK program.
+	postNotice func(receiver, body string) error
 	// strandName returns the name of the strand whose pane the process runs in, empty when it names none.
 	strandName func() string
 	// newStrandClient builds the creel client of the strand named strand, which `hook` reads the log and posts as.
@@ -145,12 +145,15 @@ to that orch as creel mail from SLACK and posts the orchs' mail for SLACK to
 their channels, under the sender's name on this machine, such as
 neve::ly:orch.
 
-The presence is the machine's: away holds for every hub and orch on it. away
-and back set it, and so do the operator's own words: a message in Slack sets it
-to slack, and a line typed in an orch's pane sets it back to terminal. While it
-is slack, each turn's final reply of an orch whose button is on goes to its
-channel. start and stop run the relay, and status shows both. reed's status
-bar shows the orch's button and the presence as its slack and away toggles.`,
+Away is each orch's own, and needs no Slack setup: away and back set it for the
+orch of the worktree they run in, and so do the operator's own words: a message
+in an orch's channel makes the operator away from that orch, and a line typed in
+its pane ends it. A slash command typed there does not, since the orch's prompt
+hook cannot tell the operator's from one lym or lym creel inject typed. An orch
+the operator is away from asks nothing it may settle itself, and its answers to
+the operator's Slack messages go to its channel while its button is on. start
+and stop run the relay, and status shows both. reed's status bar shows the
+orch's button and its away state as the slack and away toggles.`,
 		RunE: clihelp.GroupRunE,
 	}
 	slack.AddCommand(c.loginCmd(), c.setupCmd(), c.startCmd(), c.stopCmd(), c.awayCmd(), c.backCmd(), c.statusCmd(), c.relayCmd(),
@@ -173,6 +176,7 @@ var worktreeFreeVerbs = []string{relayVerb}
 // A verb of a hub first resolves the worktree it runs in; a verb of worktreeFreeVerbs resolves none.
 // A failure is written as a refusal and aborts the verb.
 // A failed `toggle` also reports the refusal on the clicked bar, since its click discards what it prints.
+// A failed `hook` writes it to standard error, since its standard output is the session's.
 // The bare group needs nothing and prints its help.
 func (c *slackCLI) preRun(cmd *cobra.Command, args []string) error {
 	if cmd.HasSubCommands() {
@@ -192,7 +196,11 @@ func (c *slackCLI) preRun(cmd *cobra.Command, args []string) error {
 		return c.wire(c, location)
 	}()
 	if err != nil {
-		code := output.Err(cmd.OutOrStdout(), err.Error())
+		refusals := cmd.OutOrStdout()
+		if cmd.Name() == hookVerb {
+			refusals = cmd.ErrOrStderr()
+		}
+		code := output.Err(refusals, err.Error())
 		if cmd.Name() == toggleVerb {
 			c.reportToggle(cmd, args[0], err)
 		}
@@ -566,12 +574,13 @@ func (c *slackCLI) start() (map[string]any, error) {
 func (c *slackCLI) stopCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "stop",
-		Short:       "set the presence to terminal and end the hub's Slack relay",
+		Short:       "end the hub's Slack relay until it is started again",
 		Annotations: operatorAnnotations(),
-		Long: `stop sets the machine's presence to terminal and then ends the hub's relay,
-so no tick of the prime's dobby starts it again. If ending the relay fails, run
-it again: the presence is then unchanged. The operator's terminal and an orch's
-pane may run it; any other strand refuses.
+		Long: `stop ends the hub's relay and keeps it down: no tick of the prime's dobby starts
+it again until start, away in an orch whose button is on, a press of a slack
+button, a bring-up of the prime or a move of the hub's anchor does. It changes no
+orch's away state. If ending the relay fails, run it again. The operator's
+terminal and an orch's pane may run it; any other strand refuses.
 
 Example:
   lym slack stop`,
@@ -582,35 +591,35 @@ Example:
 	}
 }
 
-// stopRelay sets the presence terminal and ends the relay.
+// stopRelay records the operator's stop, which keeps the relay down, and ends the relay.
 func (c *slackCLI) stopRelay() (map[string]any, error) {
 	if err := paneRefusal(c.pane(), true, orchWayForward("stop", "")); err != nil {
 		return nil, err
 	}
-	fields, err := c.setPresence(slackengine.PresenceTerminal)
-	if err != nil {
+	if err := slackengine.MarkRelayStopped(c.geom); err != nil {
 		return nil, err
 	}
 	ended, err := c.stop(c.geom, os.Getpid())
 	if err != nil {
-		return nil, fmt.Errorf("slack: the presence is terminal but the relay was not stopped: %w; way forward: run `lym slack stop` again", err)
+		return nil, fmt.Errorf("slack: the relay was not stopped: %w; way forward: run `lym slack stop` again", err)
 	}
-	fields["relay_ended"] = len(ended)
-	return fields, nil
+	return map[string]any{"relay_ended": len(ended)}, nil
 }
 
 // awayCmd returns the `slack away` verb.
 func (c *slackCLI) awayCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "away",
-		Short:       "set the presence to slack once the relay is up",
+		Short:       "tell this worktree's orch that the operator is away",
 		Annotations: operatorAnnotations(),
-		Long: `away starts the hub's relay when it is down and some orch of the hub has its
-slack button on, waits for its first creel read, and only then sets the
-machine's presence to slack. A relay that cannot read its mail refuses it,
-naming why. With no button on, it sets the presence without a relay. The
-operator's terminal and an orch's pane may run it, and so may the Slack text
-away; any other strand refuses.
+		Long: `away sets the operator away from the orch of this worktree, the prime's or a
+beam's, and mails that orch alone when that changed. It needs no Slack setup.
+When the orch's slack button is on, it then starts the hub's relay if it is down
+and waits for its first creel read. A relay that cannot read its mail fails the
+verb, naming why, with the operator away all the same; running it again repeats
+the relay steps and mails no second notice. The operator's terminal and an orch's
+pane may run it, and the Slack text lym away does the same for the orch of its
+channel; any other strand refuses.
 
 Example:
   lym slack away`,
@@ -621,42 +630,63 @@ Example:
 	}
 }
 
-// away starts the relay, waits for it to read creel and sets the presence slack.
-// With no orch of the hub whose button is on there is no relay to wait for, and the presence is set at once.
+// away sets the operator away from the worktree's orch.
+// When that orch's slack button is on, it then starts the relay and waits for it to read creel.
+// The operator stays away when the relay does not get that far.
 func (c *slackCLI) away() (map[string]any, error) {
-	if err := paneRefusal(c.pane(), true, orchWayForward("away", "away")); err != nil {
+	if err := paneRefusal(c.pane(), true, orchWayForward("away", "lym away")); err != nil {
 		return nil, err
 	}
-	if err := c.requireConfigured(); err != nil {
+	orch, err := c.awayOrch()
+	if err != nil {
 		return nil, err
+	}
+	fields, err := c.setAway(orch, true)
+	if err != nil {
+		return nil, err
+	}
+	outcome, err := c.startRelayForOrch(orch)
+	if err != nil {
+		return nil, fmt.Errorf("slack: the operator is away from %s, but the relay is not reading its mail: %w; way forward: run `lym slack away` again", orch, err)
+	}
+	if outcome != "" {
+		fields["relay"] = string(outcome)
+	}
+	return fields, nil
+}
+
+// startRelayForOrch starts the hub's relay when orch's slack button is on, and waits for its first creel read.
+// It returns how the start went, empty while the button is off.
+func (c *slackCLI) startRelayForOrch(orch string) (slackengine.StartOutcome, error) {
+	on, err := slackengine.ForwardingOn(c.geom.ForwardingPath, orch)
+	if err != nil || !on {
+		return "", err
 	}
 	outcome, err := c.ensure(c.geom)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	if outcome == slackengine.OutcomeStarted || outcome == slackengine.OutcomeLive {
 		if err := c.awaitFirstRead(c.geom, c.clock, slackengine.FirstReadBound); err != nil {
-			return nil, err
+			return "", err
 		}
 	}
-	fields, err := c.setPresence(slackengine.PresenceSlack)
-	if err != nil {
-		return nil, err
-	}
-	fields["relay"] = string(outcome)
-	return fields, nil
+	return outcome, nil
 }
 
 // backCmd returns the `slack back` verb.
 func (c *slackCLI) backCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "back",
-		Short:       "set the presence to terminal",
+		Short:       "tell this worktree's orch that the operator is back",
 		Annotations: operatorAnnotations(),
-		Long: `back sets the machine's presence to terminal and leaves the relay running. The
-operator's terminal and an orch's pane may run it, and so may the Slack text
-back and any line the operator types in an orch's pane; any other strand
-refuses.
+		Long: `back ends the operator's away from the orch of this worktree, mails that orch
+alone when that changed, and leaves the relay running. The operator's terminal
+and an orch's pane may run it; any other strand refuses. The Slack text lym back
+does the same for the orch of its channel, and a line the operator types in the
+orch's pane ends the away without a mail. A slash command typed there does not,
+since the orch's prompt hook cannot tell the operator's from one lym or lym creel
+inject typed.
 
 Example:
   lym slack back`,
@@ -667,33 +697,27 @@ Example:
 	}
 }
 
-// back sets the presence terminal.
+// back ends the operator's away from the worktree's orch.
 func (c *slackCLI) back() (map[string]any, error) {
-	if err := paneRefusal(c.pane(), true, orchWayForward("back", "back")); err != nil {
+	if err := paneRefusal(c.pane(), true, orchWayForward("back", "lym back")); err != nil {
 		return nil, err
 	}
-	return c.setPresence(slackengine.PresenceTerminal)
-}
-
-// setPresence writes presence as the machine's and reports whether it changed.
-// It mails no orch: the turn-end hook reads the presence itself.
-func (c *slackCLI) setPresence(presence slackengine.Presence) (map[string]any, error) {
-	changed, err := c.writePresence(presence)
+	orch, err := c.awayOrch()
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"presence": string(presence), "changed": changed}, nil
+	return c.setAway(orch, false)
 }
 
 // statusCmd returns the `slack status` verb.
 func (c *slackCLI) statusCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "status",
-		Short:       "show the presence, the relay and the hub's Slack setup",
+		Short:       "show the orchs the operator is away from, the relay and the hub's Slack setup",
 		Annotations: operatorAnnotations(),
-		Long: `status prints the machine's presence, whether the hub's relay is live, whether
-a relay holds the machine's Slack connection, the hub's orchs whose slack
-button is on, whether a pause covers the prime orch, the operator the setup
+		Long: `status prints the hub's orchs the operator is away from, whether the hub's relay
+is live, whether a relay holds the machine's Slack connection, the hub's orchs
+whose slack button is on, whether a pause covers the prime orch, the operator the setup
 names, the hub's channels, one per orch with its name, id and whether it is
 archived, and when the relay was last healthy. Any process may run it.
 
@@ -721,9 +745,13 @@ func channelRows(channelMap slackengine.ChannelMap) []map[string]any {
 	return rows
 }
 
-// status reads the presence, the relay's health, the connection, the buttons, the pause, the operator and the channels.
+// status reads the away orchs, the relay's health, the connection, the buttons, the pause, the operator and the channels.
 func (c *slackCLI) status() (map[string]any, error) {
 	reading, err := c.readRelay()
+	if err != nil {
+		return nil, err
+	}
+	away, err := slackengine.AwayOrchs(c.geom.AwayPath)
 	if err != nil {
 		return nil, err
 	}
@@ -736,7 +764,7 @@ func (c *slackCLI) status() (map[string]any, error) {
 		return nil, err
 	}
 	fields := map[string]any{
-		"presence": string(reading.Presence), "relay_live": reading.Live, "connected": reading.Connected, "forwarding": forwarding, "paused": paused,
+		"away": away, "relay_live": reading.Live, "connected": reading.Connected, "forwarding": forwarding, "paused": paused,
 	}
 	setup, found, err := slackengine.ReadSetup(c.geom.SetupPath)
 	if err != nil {

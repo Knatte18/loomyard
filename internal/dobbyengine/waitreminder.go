@@ -27,7 +27,7 @@ type WaitReminderDeps struct {
 	Rows []string
 	// LatestResume reads when the latest resumed pause entry covering slug resumed, zero when the record holds none.
 	LatestResume func(slug string) (time.Time, error)
-	// Away reports whether the machine's presence says the operator is in Slack.
+	// Away reports whether the operator is away from the orch this dobby serves.
 	Away func() (bool, error)
 	// Interval reads the reminder interval.
 	Interval func() (time.Duration, error)
@@ -48,7 +48,8 @@ type OperatorWaitState struct {
 	Since time.Time `json:"since,omitzero"`
 }
 
-// waitReminders checks the waits at most once per waitCheckInterval: it updates each wait whatever the presence, then reminds of the ones due.
+// waitReminders checks the waits at most once per waitCheckInterval.
+// It updates each wait, away or not, then reminds of the ones due.
 // A failure is logged once per episode and never fails the tick.
 func (d *daemon) waitReminders(ctx context.Context, now time.Time) {
 	if d.deps.WaitReminders.Post == nil || d.deps.RunNotices.ReadChild == nil {
@@ -197,7 +198,7 @@ func (d *daemon) recordWaits(recorded map[string]RunState, waits map[string]Oper
 // remindOfWaits posts one line for each wait at least an interval old while the operator is away.
 // It also posts one for each knock-off of posts at least an interval old.
 // A wait or knock-off is reminded of only if it has no reminder or its last reminder is an interval old.
-// A presence other than away forgets every last reminder, so a return reminds at once of a wait past the interval.
+// An operator who is present forgets every last reminder, so the next away reminds at once of a wait past the interval.
 // A post that fails is logged at Warn and tried at the next check.
 func (d *daemon) remindOfWaits(ctx context.Context, now time.Time, waits map[string]OperatorWaitState, posts map[string][]openKnockOff) {
 	seams := d.deps.WaitReminders
@@ -211,10 +212,10 @@ func (d *daemon) remindOfWaits(ctx context.Context, now time.Time, waits map[str
 	})
 	away, err := seams.Away()
 	if err != nil {
-		d.waitFailures.Fail("|presence", "dobbyengine: the presence is unreadable; no wait reminder", "error", err)
+		d.waitFailures.Fail("|away", "dobbyengine: the away state is unreadable; no wait reminder", "error", err)
 		return
 	}
-	d.waitFailures.Recover("|presence", "dobbyengine: the presence reads again")
+	d.waitFailures.Recover("|away", "dobbyengine: the away state reads again")
 	if !away {
 		clear(d.lastReminders)
 		clear(d.lastPostReminders)

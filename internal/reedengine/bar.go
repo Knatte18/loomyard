@@ -13,14 +13,12 @@
 // The farm field is the server-global @lym_farm_status, and the sync field the server-global @lym_sync_status.
 // A click on the farm field turns the throttle of the hub's farm machine on, or off while the field shows it.
 // The check mark is read from the session user options @lym_check, @lym_check_state and @lym_check_start.
-// Line 3 is the follow button, the slack toggle, the RC button and the away toggle.
-// The autonomy buttons end it.
+// Line 3 is the follow button and the toggles RC, slack, auto and away.
 // Line 4 is the action row alone, so a long row never crowds the toggles off the bar.
-// The slack toggle is the button of the orch whose session it is, drawn only in a prime's or a beam's session.
-// The toggles read the Slack state from the session option @lym_slack_state.
-// A task's session has no orch, so its state line holds no slack word and the bar draws the away toggle alone.
-// The autonomy buttons are one per beam.autonomy level, halts and full, the orch's current level lit.
-// They read it from the session option @lym_autonomy_state, so they too are drawn only in a prime's or a beam's session.
+// The slack, auto and away toggles are those of the orch whose session it is.
+// They are drawn only in a prime's or a beam's session, since a task's session has no orch and empty state lines.
+// The slack and away toggles read the session option @lym_slack_state.
+// The auto toggle reads the session option @lym_autonomy_state, and is lit while the orch's level is full.
 // The hub's watchdog computes the sync field and every state line and pushes each when it changes or may be missing,
 // so the bar runs no `#()` job and a redraw starts no process.
 // The RC button belongs to the agent of the window's active pane.
@@ -39,31 +37,35 @@ package reedengine
 // The words of the Slack state line the toggles read.
 // SlackToggleLit draws the slack toggle lit and SlackToggleUnlit draws it unlit.
 // A line with neither draws no slack toggle.
-// AwayToggleLit lights away.
+// AwayToggleLit and AwayToggleUnlit do the same for the away toggle.
 // The state line is what the hub's watchdog pushes into @lym_slack_state.
 const (
 	SlackToggleLit   = "slack-on"
 	SlackToggleUnlit = "slack-off"
 	AwayToggleLit    = "away-on"
+	AwayToggleUnlit  = "away-off"
 )
 
-// autonomyButtonPrefix starts the word of each autonomy button.
-const autonomyButtonPrefix = "autonomy-"
+// The beam.autonomy levels a click on the auto toggle switches between.
+const (
+	autonomyHaltsLevel = "halts"
+	autonomyFullLevel  = "full"
+)
 
-// The words of the autonomy buttons, one per beam.autonomy level.
-// Each is the word of the autonomy state line that lights its button, and the name of its button's user range.
-// A state line with none of them draws no autonomy button.
+// The words of the autonomy state line the auto toggle reads, one per beam.autonomy level.
+// AutonomyFullWord draws the toggle lit and AutonomyHaltsWord draws it unlit.
+// A line with neither draws no auto toggle.
 // The state line is what the hub's watchdog pushes into @lym_autonomy_state.
 const (
-	AutonomyButtonHalts = autonomyButtonPrefix + "halts"
-	AutonomyButtonFull  = autonomyButtonPrefix + "full"
+	AutonomyHaltsWord = "autonomy-" + autonomyHaltsLevel
+	AutonomyFullWord  = "autonomy-" + autonomyFullLevel
 )
 
 // RemoteControlOnVerb is the name of the `orch` verb a click on the RC button runs.
 const RemoteControlOnVerb = "rc-on"
 
-// AutonomySetVerb is the name of the hidden `beam` verb a click on an autonomy button runs.
-// The click hands it the clicked button's word.
+// AutonomySetVerb is the name of the hidden `beam` verb a click on the auto toggle runs.
+// The click hands it the level the toggle does not show.
 const AutonomySetVerb = "autonomy-set"
 
 // The `gate farm` verb a click on the farm field runs, and its two leaves.
@@ -206,7 +208,7 @@ const (
 	awayToggleRange  = "away"
 
 	// slackState expands to the session's Slack state line.
-	// It is only matched, never drawn, so an option not yet pushed draws no slack toggle and away unlit.
+	// It is only matched, never drawn, so an option not yet pushed draws neither toggle.
 	slackState = "#{" + slackStateOption + "}"
 
 	// slackToggleShownCondition is true while the state line holds SlackToggleLit or SlackToggleUnlit:
@@ -221,10 +223,19 @@ const (
 	// It is drawn only while slackToggleShownCondition holds.
 	slackToggleFormat = "#{?" + slackToggleShownCondition + "," + slackButtonFormat + ",}"
 
-	// awayToggleFormat is the away toggle: a user range labelled away, lit green while the state line holds AwayToggleLit.
-	awayToggleFormat = "#[range=user|" + awayToggleRange + " #{?#{m:*" + AwayToggleLit + "*," + slackState + "},bg=green fg=black bold," + unlitButtonStyle + "}] " + awayToggleRange + " #[norange list=on default] "
+	// awayToggleShownCondition is true while the state line holds AwayToggleLit or AwayToggleUnlit:
+	// the session is the prime's or a beam's, whose orch the operator can be away from.
+	awayToggleShownCondition = "#{||:#{m:*" + AwayToggleLit + "*," + slackState + "},#{m:*" + AwayToggleUnlit + "*," + slackState + "}}"
 
-	// autonomyStateOption is the session user option holding the autonomy state line the autonomy buttons read.
+	// awayButtonFormat is the drawn away toggle: a user range labelled away.
+	// It is lit green while the state line holds AwayToggleLit.
+	awayButtonFormat = "#[range=user|" + awayToggleRange + " #{?#{m:*" + AwayToggleLit + "*," + slackState + "},bg=green fg=black bold," + unlitButtonStyle + "}] " + awayToggleRange + " #[norange list=on default] "
+
+	// awayToggleFormat is the away toggle of the session's orch.
+	// It is drawn only while awayToggleShownCondition holds.
+	awayToggleFormat = "#{?" + awayToggleShownCondition + "," + awayButtonFormat + ",}"
+
+	// autonomyStateOption is the session user option holding the autonomy state line the auto toggle reads.
 	// The hub's watchdog pushes it.
 	// Like the bar's other options it is display only, and no Go decision reads it.
 	autonomyStateOption = "@lym_autonomy_state"
@@ -233,23 +244,23 @@ const (
 	// Like slackState it is only matched, never drawn.
 	autonomyState = "#{" + autonomyStateOption + "}"
 
-	// Each autonomy level's condition is true while the state line holds the word of that level's button.
-	autonomyHaltsCondition = "#{m:*" + AutonomyButtonHalts + "*," + autonomyState + "}"
-	autonomyFullCondition  = "#{m:*" + AutonomyButtonFull + "*," + autonomyState + "}"
+	// autonomyToggleRange names the user range of the auto toggle, which a click dispatches on, and is its label.
+	autonomyToggleRange = "auto"
+
+	// autonomyFullCondition is true while the state line holds AutonomyFullWord.
+	autonomyFullCondition = "#{m:*" + AutonomyFullWord + "*," + autonomyState + "}"
 
 	// autonomyShownCondition is true while the state line holds any autonomy word:
 	// the session is the prime's or a beam's, whose orch reads beam.autonomy.
-	autonomyShownCondition = "#{||:" + autonomyHaltsCondition + "," + autonomyFullCondition + "}"
+	autonomyShownCondition = "#{||:#{m:*" + AutonomyHaltsWord + "*," + autonomyState + "}," + autonomyFullCondition + "}"
 
-	// autonomyHaltsButtonFormat and autonomyFullButtonFormat are the autonomy buttons:
-	// each a user range named by its word and labelled with its level.
-	// Only the button of the current level is lit: halts green and full red, so a hub left at full stands out.
-	autonomyHaltsButtonFormat = "#[range=user|" + AutonomyButtonHalts + " #{?" + autonomyHaltsCondition + ",bg=green fg=black bold," + unlitButtonStyle + "}] halts #[norange list=on default] "
-	autonomyFullButtonFormat  = "#[range=user|" + AutonomyButtonFull + " #{?" + autonomyFullCondition + ",bg=red fg=white bold," + unlitButtonStyle + "}] full #[norange list=on default] "
+	// autonomyButtonFormat is the drawn auto toggle: a user range labelled auto.
+	// It is lit red while autonomyFullCondition holds, so an orch left at full stands out.
+	autonomyButtonFormat = "#[range=user|" + autonomyToggleRange + " #{?" + autonomyFullCondition + ",bg=red fg=white bold," + unlitButtonStyle + "}] " + autonomyToggleRange + " #[norange list=on default] "
 
-	// autonomyButtonsFormat is the autonomy buttons of the session's orch, after the plain label auto.
-	// They are drawn only while autonomyShownCondition holds.
-	autonomyButtonsFormat = "#{?" + autonomyShownCondition + ",auto " + autonomyHaltsButtonFormat + autonomyFullButtonFormat + ",}"
+	// autonomyToggleFormat is the auto toggle of the session's orch.
+	// It is drawn only while autonomyShownCondition holds.
+	autonomyToggleFormat = "#{?" + autonomyShownCondition + "," + autonomyButtonFormat + ",}"
 
 	// remoteControlRange names the user range of the RC button, which a click dispatches on.
 	remoteControlRange = "rc"
@@ -273,9 +284,8 @@ const (
 	remoteControlToggleFormat = "#{?" + remoteControlShownCondition + "," + remoteControlButtonFormat + ",}"
 
 	// statusFormatToggles is status-format[2].
-	// It holds the follow button, the slack toggle, the RC button and the away toggle.
-	// The autonomy buttons end it.
-	statusFormatToggles = listPrologueFormat + followButtonFormat + slackToggleFormat + remoteControlToggleFormat + awayToggleFormat + autonomyButtonsFormat
+	// It holds the follow button, then the toggles RC, slack, auto and away.
+	statusFormatToggles = listPrologueFormat + followButtonFormat + remoteControlToggleFormat + slackToggleFormat + autonomyToggleFormat + awayToggleFormat
 
 	// statusFormatActions is status-format[3], the action row.
 	// A window whose active pane carries @strand draws the row in buttonRowAgentOption;

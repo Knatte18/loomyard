@@ -520,7 +520,7 @@ func testComposeSwitchCommand(t *testing.T) {
 			func(sh shell.Shell, executablePath func() (string, error)) (string, bool) {
 				return composeAutonomyClickCommand(sh, executablePath, socketPath, tmuxPath)
 			},
-			`cd #{@lym_orch_dir} >/dev/null 2>&1 || exit 0; '/opt/it'\''s##here/lym' beam autonomy-set #{q:mouse_status_range} --socket '/tmp/tmux-1000/it'\''s##socket' --tmux '/usr/local/it'\''s##bin/tmux' --client #{q:client_name} >/dev/null 2>&1; exit 0`,
+			`cd #{@lym_orch_dir} >/dev/null 2>&1 || exit 0; '/opt/it'\''s##here/lym' beam autonomy-set #{?#{m:*autonomy-full*,#{@lym_autonomy_state}},halts,full} --socket '/tmp/tmux-1000/it'\''s##socket' --tmux '/usr/local/it'\''s##bin/tmux' --client #{q:client_name} >/dev/null 2>&1; exit 0`,
 		},
 		{
 			"autonomy click/pwsh",
@@ -528,7 +528,7 @@ func testComposeSwitchCommand(t *testing.T) {
 			func(sh shell.Shell, executablePath func() (string, error)) (string, bool) {
 				return composeAutonomyClickCommand(sh, executablePath, socketPath, tmuxPath)
 			},
-			`Set-Location -LiteralPath #{@lym_orch_dir} *> $null || exit 0; & '/opt/it''s##here/lym' beam autonomy-set #{q:mouse_status_range} --socket '/tmp/tmux-1000/it''s##socket' --tmux '/usr/local/it''s##bin/tmux' --client #{q:client_name} *> $null; exit 0`,
+			`Set-Location -LiteralPath #{@lym_orch_dir} *> $null || exit 0; & '/opt/it''s##here/lym' beam autonomy-set #{?#{m:*autonomy-full*,#{@lym_autonomy_state}},halts,full} --socket '/tmp/tmux-1000/it''s##socket' --tmux '/usr/local/it''s##bin/tmux' --client #{q:client_name} *> $null; exit 0`,
 		},
 		{
 			"farm click/posix",

@@ -824,14 +824,7 @@ func waitReminderDeps(prime, worktree *lymcwd.Location, slug, pauseRecordPath st
 			entry, _ := record.LatestResumed(slug)
 			return entry.ResumedAt, nil
 		},
-		Away: func() (bool, error) {
-			geometry, err := hubgeom.SlackGeometry(prime.HubPath)
-			if err != nil {
-				return false, err
-			}
-			presence, err := slackengine.ReadPresence(geometry.PresencePath)
-			return presence == slackengine.PresenceSlack, err
-		},
+		Away: func() (bool, error) { return orchAway(prime, slug) },
 		Interval: func() (time.Duration, error) {
 			config, err := slackengine.LoadConfig(dirs)
 			return time.Duration(config.RemindAfterMin) * time.Minute, err
@@ -973,7 +966,8 @@ func holdReexec(holds func() bool, check func(beforeExec func(), failed func(err
 const slackRelayGaveUpEpisode = "slack-relay-gave-up"
 
 // ensureSlackRelay brings the hub's Slack relay back on a tick of the prime's dobby, while the operator is away.
-// It starts nothing for a hub with no Slack setup and nothing while the presence is terminal.
+// It starts nothing for a hub with no Slack setup.
+// It also starts nothing while the operator is present at every orch whose slack button is on.
 // A start that gave up is logged at Warn once per episode through episodes.
 // It gave up because the relay died young too many starts in a row, and it is not an error, so the tick goes on.
 func ensureSlackRelay(prime *lymcwd.Location, episodes *logger.EpisodeSet) error {

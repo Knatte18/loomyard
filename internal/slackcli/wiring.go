@@ -100,10 +100,9 @@ func readHiddenTerminalLine(in io.Reader, prompt string) (string, bool, error) {
 }
 
 // wireProduction fills the seams the verb about to run reads.
-// A nil location is a worktree-free verb's, which needs only the machine's paths and the relay's three seams:
+// A nil location is a worktree-free verb's, which needs only the relay's three seams:
 // each relay seam is told the hub and the prime by its caller.
 func wireProduction(c *slackCLI, location *lymcwd.Location) error {
-	c.machine = hubgeom.SlackMachine
 	if location == nil {
 		c.spawnIntermediate = spawnIntermediate
 		c.awaitReparent = func(intermediate int) error { return awaitReparent(c.clock, intermediate) }
@@ -130,6 +129,10 @@ func wireProduction(c *slackCLI, location *lymcwd.Location) error {
 		return slackengine.NewDialer(baseURL, appToken, &http.Client{}, slackengine.HelloTimeout)
 	}
 	c.liveHubs = liveHubGeometries
+	c.postNotice = func(receiver, body string) error {
+		_, err := newProgramMailbox(prime).Post(receiver, body)
+		return err
+	}
 	c.strandName = func() string { return os.Getenv(agentname.StrandNameEnv) }
 	c.newStrandClient = func(strand string) (strandClient, error) {
 		client, err := creelcli.NewStrandClient(location, strand)

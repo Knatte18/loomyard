@@ -92,14 +92,10 @@ func TestBindingArgvs_BindsTheFiveAltKeysAndTheStatusClickInTheRootTableOnly(t *
 
 		click := clickArgv(t, bindingArgvs(prev, next, true, true, true, true, true, true))
 		joined := strings.Join(click, " ")
-		for _, rangeType := range []string{"shell", "window", "session", "follow", "rc", "farm"} {
+		for _, rangeType := range []string{"shell", "window", "session", "follow", "rc", "auto", "farm"} {
 			if !strings.Contains(joined, "#{==:#{mouse_status_range},"+rangeType+"}") {
 				t.Errorf("status click binding %q does not dispatch on range %q", joined, rangeType)
 			}
-		}
-		// The autonomy buttons have one range per level, so one prefix match dispatches them.
-		if !strings.Contains(joined, "#{m:autonomy-*,#{mouse_status_range}}") {
-			t.Errorf("status click binding %q does not dispatch on the autonomy ranges", joined)
 		}
 		if strings.Contains(joined, "mouse_status_range},pane}") {
 			t.Errorf("status click binding %q dispatches on the retired pane range", joined)
@@ -117,7 +113,7 @@ func TestBindingArgvs_BindsTheFiveAltKeysAndTheStatusClickInTheRootTableOnly(t *
 		buttonBranch := []string{`\;`, "if-shell", "-F", "#{m:lymbtn*,#{mouse_status_range}}", `run-shell -b "#{E:@lym_button_command}"`}
 		slackBranch := []string{`\;`, "if-shell", "-F", "#{||:#{==:#{mouse_status_range},slack},#{==:#{mouse_status_range},away}}", `run-shell -b "#{E:@lym_slack_toggle_command}"`}
 		rcBranch := []string{`\;`, "if-shell", "-F", "#{==:#{mouse_status_range},rc}", `run-shell -b "#{E:@lym_rc_click_command}"`}
-		autonomyBranch := []string{`\;`, "if-shell", "-F", "#{m:autonomy-*,#{mouse_status_range}}", `run-shell -b "#{E:@lym_autonomy_click_command}"`}
+		autonomyBranch := []string{`\;`, "if-shell", "-F", "#{==:#{mouse_status_range},auto}", `run-shell -b "#{E:@lym_autonomy_click_command}"`}
 		farmBranch := []string{`\;`, "if-shell", "-F", "#{==:#{mouse_status_range},farm}", `run-shell -b "#{E:@lym_farm_click_command}"`}
 		tests := []struct {
 			name                                                       string
@@ -246,7 +242,7 @@ func testPinGlobalLineLocked(t *testing.T) {
 }
 
 // testPinBindingsLockedToggleLines pins the click options of the four toggles.
-// They are the Slack toggle's, the RC button's, the autonomy buttons' and the farm field's.
+// They are the Slack toggle's, the RC button's, the auto toggle's and the farm field's.
 // It also pins the click's toggle branches.
 // A resolved socket, tmux binary and executable pin each toggle's lines and bind its branch.
 // Any one failing to resolve unsets every toggle line and binds no toggle branch.

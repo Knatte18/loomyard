@@ -751,17 +751,11 @@ func TestWatcher_CycleFlow(t *testing.T) {
 		setup   func(t *testing.T, e *watchEnv)
 		steps   []cycleStep
 		trigger string
-		// presence counts the presence lines in the pointer.
-		presence int
 	}{
 		{
-			name: "Clear",
-			setup: func(t *testing.T, e *watchEnv) {
-				e.paths.SlackPresencePath = presenceFileIn(t, slackengine.PresenceSlack)
-				e.withSkills()
-			},
-			trigger:  TriggerHard,
-			presence: 1,
+			name:    "Clear",
+			setup:   func(t *testing.T, e *watchEnv) { e.withSkills() },
+			trigger: TriggerHard,
 			steps: append([]cycleStep{
 				{do: overThreshold, phase: PhaseIdle},
 				{do: pastGrace, phase: PhaseHandoffRequested, sent: []string{"send:"}},
@@ -772,12 +766,10 @@ func TestWatcher_CycleFlow(t *testing.T) {
 		{
 			name: "Compact",
 			setup: func(t *testing.T, e *watchEnv) {
-				e.paths.SlackPresencePath = presenceFileIn(t, slackengine.PresenceSlack)
 				e.withCompaction()
 				e.withSkills()
 			},
-			trigger:  TriggerHard,
-			presence: 1,
+			trigger: TriggerHard,
 			steps: append([]cycleStep{
 				{do: overThreshold, phase: PhaseIdle},
 				{do: pastGrace, phase: PhaseHandoffRequested, sent: []string{"send:"}},
@@ -816,101 +808,105 @@ func TestWatcher_CycleFlow(t *testing.T) {
 		},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			e := newWatchEnv(t)
-			tt.setup(t, e)
-			e.s.usage["resumed"] = 300
-			// atSend holds the state saved at the moment of each call, by the call's index.
-			var atSend []State
-			e.s.onSend = func() { atSend = append(atSend, e.state()) }
+		for operator, away := range map[string]bool{"OperatorAway": true, "OperatorPresent": false} {
+			t.Run(tt.name+operator, func(t *testing.T) {
+				t.Parallel()
+				e := newWatchEnv(t)
+				operatorLine := setOperatorAway(t, &e.paths, away)
+				tt.setup(t, e)
+				e.w = e.newWatcher()
+				e.s.usage["resumed"] = 300
+				// atSend holds the state saved at the moment of each call, by the call's index.
+				var atSend []State
+				e.s.onSend = func() { atSend = append(atSend, e.state()) }
 
-			var handoff string
-			for i, step := range tt.steps {
-				before, holds := len(e.s.calls), e.c.count("hold:")
-				step.do(e)
+				var handoff string
+				for i, step := range tt.steps {
+					before, holds := len(e.s.calls), e.c.count("hold:")
+					step.do(e)
+					st := e.state()
+					if st.Phase != step.phase {
+						t.Fatalf("step %d: phase = %s, want %s", i, st.Phase, step.phase)
+					}
+					added := e.s.calls[before:]
+					if !slices.EqualFunc(added, step.sent, strings.HasPrefix) {
+						t.Fatalf("step %d: calls = %q, want ones starting %q", i, added, step.sent)
+					}
+					if step.check != nil {
+						step.check(e)
+					}
+					if st.Phase == PhaseHandoffRequested && (st.Pending != nil || st.RequestID != e.c.posts[0].ID || !st.PhaseInjected || st.PhaseStrand != "s1" || st.PhaseEventsOffset != 1) {
+						t.Errorf("step %d: state = %+v, want the request's id saved and nothing pending", i, st)
+					}
+					if st.Phase != PhaseIdle && (tt.trigger == TriggerRequested) == st.CycleRequestedAt.IsZero() {
+						t.Errorf("step %d: CycleRequestedAt = %v, want it set for a requested cycle alone", i, st.CycleRequestedAt)
+					}
+					if st.Phase == PhaseResuming && len(added) == 1 {
+						want := ReloadStepPointer
+						switch {
+						case added[0] == reloadPluginsCall:
+							want = ReloadStepPlugins
+						case strings.HasPrefix(added[0], "skills:"):
+							want = ReloadStepSkills
+						}
+						if e.w.reloadStep(st) != want || st.ReloadTypedAt.IsZero() && want != ReloadStepPointer {
+							t.Errorf("step %d: reload step = %d typed at %v, want step %d queued", i, st.ReloadStep, st.ReloadTypedAt, want)
+						}
+					}
+					if st.Phase == PhaseIdle {
+						continue
+					}
+					handoff = st.PendingHandoff
+					if st.CycleTrigger != tt.trigger {
+						t.Errorf("step %d: trigger = %q, want %q", i, st.CycleTrigger, tt.trigger)
+					}
+					if got := e.c.count("hold:"); got <= holds || e.c.count("release:") != 0 {
+						t.Errorf("step %d: holds = %d after %d, releases = %d; want the hold renewed and kept", i, got, holds, e.c.count("release:"))
+					}
+					if st.Phase != PhaseHandoffRequested && !st.RequestReadAt.IsZero() {
+						t.Errorf("step %d: RequestReadAt = %v, want it cleared past the note request", i, st.RequestReadAt)
+					}
+					if st.Phase == PhaseResuming && (st.CycleCount != 1 || st.LastHandoff != handoff || !st.RoleRereadOwed) {
+						t.Errorf("step %d: state = %+v, want the cycle counted and the role reread owed", i, st)
+					}
+				}
+
 				st := e.state()
-				if st.Phase != step.phase {
-					t.Fatalf("step %d: phase = %s, want %s", i, st.Phase, step.phase)
+				if st.CycleCount != 1 || st.LastHandoff != handoff || st.RoleRereadOwed || e.c.count("release:") != 1 {
+					t.Errorf("state = %+v, releases = %d; want one cycle, no reread owed and the hold released once", st, e.c.count("release:"))
 				}
-				added := e.s.calls[before:]
-				if !slices.EqualFunc(added, step.sent, strings.HasPrefix) {
-					t.Fatalf("step %d: calls = %q, want ones starting %q", i, added, step.sent)
+				if _, requested, err := CycleRequested(e.paths); err != nil || requested {
+					t.Errorf("cycle request = %v, %v; want none left", requested, err)
 				}
-				if step.check != nil {
-					step.check(e)
+				if len(e.c.posts) != 1 || e.c.posts[0].Receiver != fakeOrchStrandName || !strings.Contains(e.c.posts[0].Body, handoff) {
+					t.Errorf("posts = %+v, want only the note request, naming %s", e.c.posts, handoff)
 				}
-				if st.Phase == PhaseHandoffRequested && (st.Pending != nil || st.RequestID != e.c.posts[0].ID || !st.PhaseInjected || st.PhaseStrand != "s1" || st.PhaseEventsOffset != 1) {
-					t.Errorf("step %d: state = %+v, want the request's id saved and nothing pending", i, st)
+				pointer := e.s.calls[len(e.s.calls)-1]
+				if last := e.c.injects[len(e.c.injects)-1]; last.Receiver != fakeOrchStrandName || callOf(last.Step) != pointer {
+					t.Errorf("last inject = %+v, want the pointer typed into the orch", last)
 				}
-				if st.Phase != PhaseIdle && (tt.trigger == TriggerRequested) == st.CycleRequestedAt.IsZero() {
-					t.Errorf("step %d: CycleRequestedAt = %v, want it set for a requested cycle alone", i, st.CycleRequestedAt)
+				if !strings.Contains(pointer, handoff) || !strings.Contains(pointer, e.paths.RolePath) || !strings.HasSuffix(pointer, operatorLine) {
+					t.Errorf("pointer = %q, want it to name %s and the role file and end with %q", pointer, handoff, operatorLine)
 				}
-				if st.Phase == PhaseResuming && len(added) == 1 {
-					want := ReloadStepPointer
-					switch {
-					case added[0] == reloadPluginsCall:
-						want = ReloadStepPlugins
-					case strings.HasPrefix(added[0], "skills:"):
-						want = ReloadStepSkills
-					}
-					if e.w.reloadStep(st) != want || st.ReloadTypedAt.IsZero() && want != ReloadStepPointer {
-						t.Errorf("step %d: reload step = %d typed at %v, want step %d queued", i, st.ReloadStep, st.ReloadTypedAt, want)
-					}
+				if first := atSend[0]; first.Phase != PhaseHandoffRequested || first.Pending == nil || !first.Pending.Mail || first.Pending.ID != 0 {
+					t.Errorf("state at the note request = %+v, want it persisted pending with no id", first)
 				}
-				if st.Phase == PhaseIdle {
-					continue
+				if second := atSend[1]; second.Phase == PhaseIdle || second.Pending == nil || second.Pending.Mail || second.Pending.ID != 0 {
+					t.Errorf("state at the second call = %+v, want its step persisted pending with no id", second)
 				}
-				handoff = st.PendingHandoff
-				if st.CycleTrigger != tt.trigger {
-					t.Errorf("step %d: trigger = %q, want %q", i, st.CycleTrigger, tt.trigger)
+				if _, err := os.Stat(e.paths.NoteTemplatePath); err != nil || !strings.Contains(e.c.posts[0].Body, e.paths.NoteTemplatePath) {
+					t.Errorf("note request = %q, template stat = %v; want the rendered template named", e.c.posts[0].Body, err)
 				}
-				if got := e.c.count("hold:"); got <= holds || e.c.count("release:") != 0 {
-					t.Errorf("step %d: holds = %d after %d, releases = %d; want the hold renewed and kept", i, got, holds, e.c.count("release:"))
+				if st.LastContextTokens != 300 || !st.LastContextKnown || st.LastInjectionOffset != int64(len(e.s.events)) {
+					t.Errorf("state = %+v, want the reading of the pointer's turn end and the events read through", st)
 				}
-				if st.Phase != PhaseHandoffRequested && !st.RequestReadAt.IsZero() {
-					t.Errorf("step %d: RequestReadAt = %v, want it cleared past the note request", i, st.RequestReadAt)
+				calls := len(e.s.calls)
+				e.tick()
+				if len(e.s.calls) != calls {
+					t.Errorf("calls = %q, want nothing more once idle", e.s.calls[calls:])
 				}
-				if st.Phase == PhaseResuming && (st.CycleCount != 1 || st.LastHandoff != handoff || !st.RoleRereadOwed) {
-					t.Errorf("step %d: state = %+v, want the cycle counted and the role reread owed", i, st)
-				}
-			}
-
-			st := e.state()
-			if st.CycleCount != 1 || st.LastHandoff != handoff || st.RoleRereadOwed || e.c.count("release:") != 1 {
-				t.Errorf("state = %+v, releases = %d; want one cycle, no reread owed and the hold released once", st, e.c.count("release:"))
-			}
-			if _, requested, err := CycleRequested(e.paths); err != nil || requested {
-				t.Errorf("cycle request = %v, %v; want none left", requested, err)
-			}
-			if len(e.c.posts) != 1 || e.c.posts[0].Receiver != fakeOrchStrandName || !strings.Contains(e.c.posts[0].Body, handoff) {
-				t.Errorf("posts = %+v, want only the note request, naming %s", e.c.posts, handoff)
-			}
-			pointer := e.s.calls[len(e.s.calls)-1]
-			if last := e.c.injects[len(e.c.injects)-1]; last.Receiver != fakeOrchStrandName || callOf(last.Step) != pointer {
-				t.Errorf("last inject = %+v, want the pointer typed into the orch", last)
-			}
-			if !strings.Contains(pointer, handoff) || !strings.Contains(pointer, e.paths.RolePath) || strings.Count(pointer, presenceLine) != tt.presence {
-				t.Errorf("pointer = %q, want it to name %s and the role file, with the presence line %d times", pointer, handoff, tt.presence)
-			}
-			if first := atSend[0]; first.Phase != PhaseHandoffRequested || first.Pending == nil || !first.Pending.Mail || first.Pending.ID != 0 {
-				t.Errorf("state at the note request = %+v, want it persisted pending with no id", first)
-			}
-			if second := atSend[1]; second.Phase == PhaseIdle || second.Pending == nil || second.Pending.Mail || second.Pending.ID != 0 {
-				t.Errorf("state at the second call = %+v, want its step persisted pending with no id", second)
-			}
-			if _, err := os.Stat(e.paths.NoteTemplatePath); err != nil || !strings.Contains(e.c.posts[0].Body, e.paths.NoteTemplatePath) {
-				t.Errorf("note request = %q, template stat = %v; want the rendered template named", e.c.posts[0].Body, err)
-			}
-			if st.LastContextTokens != 300 || !st.LastContextKnown || st.LastInjectionOffset != int64(len(e.s.events)) {
-				t.Errorf("state = %+v, want the reading of the pointer's turn end and the events read through", st)
-			}
-			calls := len(e.s.calls)
-			e.tick()
-			if len(e.s.calls) != calls {
-				t.Errorf("calls = %q, want nothing more once idle", e.s.calls[calls:])
-			}
-		})
+			})
+		}
 	}
 }
 
@@ -2084,32 +2080,33 @@ func TestWatcher_HookDeliveredPointerIsSkippedAndAnythingElseIsTyped(t *testing.
 		// mark returns the mark written before the reload starts, and false for none.
 		mark      func(baseline, boundary time.Time, pointer string) (ResumeMark, bool)
 		wantTyped bool
-		// slack sets the machine's presence to slack, so the rendered pointer carries the presence line.
-		slack bool
+		// away makes the operator away from the orch, which the typed pointer says.
+		away bool
+		// returns brings the operator back after the reload has started.
+		returns bool
 	}{
 		{"a mark after the boundary holding the pointer skips it", func(_, boundary time.Time, pointer string) (ResumeMark, bool) {
 			return ResumeMark{At: boundary.Add(time.Second), Text: pointer}, true
-		}, false, false},
+		}, false, false, false},
 		{"a mark the hook stamped before the boundary was written skips it", func(_, boundary time.Time, pointer string) (ResumeMark, bool) {
 			return ResumeMark{At: boundary.Add(-30 * time.Millisecond), Text: pointer}, true
-		}, false, false},
-		{"no mark types the pointer", func(time.Time, time.Time, string) (ResumeMark, bool) { return ResumeMark{}, false }, true, false},
+		}, false, false, false},
+		{"no mark types the pointer", func(time.Time, time.Time, string) (ResumeMark, bool) { return ResumeMark{}, false }, true, false, false},
 		{"a mark older than the previous baseline types the pointer", func(baseline, _ time.Time, pointer string) (ResumeMark, bool) {
 			return ResumeMark{At: baseline.Add(-time.Second), Text: pointer}, true
-		}, true, false},
+		}, true, false, false},
 		{"a mark with other text types the pointer", func(_, boundary time.Time, _ string) (ResumeMark, bool) {
 			return ResumeMark{At: boundary.Add(time.Second), Text: "something else"}, true
-		}, true, false},
-		{"presence slack types the rendered pointer with the presence line", func(time.Time, time.Time, string) (ResumeMark, bool) { return ResumeMark{}, false }, true, true},
+		}, true, false, false},
+		{"an away operator types the pointer that says so", func(time.Time, time.Time, string) (ResumeMark, bool) { return ResumeMark{}, false }, true, true, false},
+		{"an operator back after the reload started is typed as present", func(time.Time, time.Time, string) (ResumeMark, bool) { return ResumeMark{}, false }, true, true, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			e := newWatchEnv(t)
 			e.withSkills()
-			if tt.slack {
-				e.paths.SlackPresencePath = presenceFileIn(t, slackengine.PresenceSlack)
-			}
+			operatorLine := setOperatorAway(t, &e.paths, tt.away)
 			baseline := e.clock.now.Add(-time.Minute)
 			e.setState(func(st *State) { st.CompactionBaseline = baseline })
 			e.w = e.newWatcher()
@@ -2120,21 +2117,24 @@ func TestWatcher_HookDeliveredPointerIsSkippedAndAnythingElseIsTyped(t *testing.
 			if err != nil {
 				t.Fatal(err)
 			}
-			if tt.slack {
-				pointer += presenceLine
-			}
 			if mark, ok := tt.mark(baseline, boundary, pointer); ok {
 				if err := WriteResumeMark(e.paths, mark); err != nil {
 					t.Fatal(err)
 				}
 			}
 			e.endTurn("a") // the boundary is read and the reload starts: the plugins queued
-			e.tick()       // the plugins typed: the skills load queued
+			if tt.returns {
+				if _, _, err := slackengine.WriteAway(e.paths.AwayPath, e.paths.CreelName, false, time.Date(2026, 1, 2, 3, 5, 0, 0, time.UTC)); err != nil {
+					t.Fatal(err)
+				}
+				operatorLine = " The operator is present since 2026-01-02 03:05 +00:00."
+			}
+			e.tick() // the plugins typed: the skills load queued
 			e.endTurn("skills loaded")
 
 			wantCalls := []string{reloadPluginsCall, reloadSkillsCall}
 			if tt.wantTyped {
-				wantCalls = append(wantCalls, "send:"+pointer)
+				wantCalls = append(wantCalls, "send:"+pointer+operatorLine)
 				if st := e.state(); st.Phase != PhaseResuming {
 					t.Fatalf("phase = %s, want resuming until a turn end", st.Phase)
 				}
@@ -2404,9 +2404,11 @@ func TestWatcher_HandoffSendErrorResendsSamePathOnce(t *testing.T) {
 	}
 }
 
-func TestWatcher_ResumeSendErrorResendsOnce(t *testing.T) {
+func TestWatcher_ResumePointerSentAgainStatesTheCurrentAwayState(t *testing.T) {
 	tiergate.Require(t, 0)
 	e := newWatchEnv(t)
+	setOperatorAway(t, &e.paths, true)
+	e.w = e.newWatcher()
 	e.reachClearing()
 	e.tick() // clear typed, plugins queued
 	e.c.failNext("inject", errBoom)
@@ -2414,10 +2416,24 @@ func TestWatcher_ResumeSendErrorResendsOnce(t *testing.T) {
 	if st := e.state(); st.Pending == nil || st.Pending.ID != 0 || e.s.count("send:") != 1 {
 		t.Fatalf("state = %+v calls = %v, want the pointer pending with no id", st, e.s.calls)
 	}
+	if _, _, err := slackengine.WriteAway(e.paths.AwayPath, e.paths.CreelName, false, time.Date(2026, 1, 2, 3, 5, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
 	e.tick()
 	e.tick()
-	if e.s.count("send:") != 2 || e.s.calls[len(e.s.calls)-1] != "send:"+e.state().PendingResume {
-		t.Fatalf("calls = %v, want the pointer sent once", e.s.calls)
+	want := "send:" + e.state().PendingResume + " The operator is present since 2026-01-02 03:05 +00:00."
+	if e.s.count("send:") != 2 || e.s.calls[len(e.s.calls)-1] != want {
+		t.Fatalf("calls = %q, want the pointer sent again as %q", e.s.calls, want)
+	}
+
+	e.setOutcome(e.lastInjectID(), CreelOutcome{State: CreelExpired, Stall: "the input box holds a draft"})
+	if _, _, err := slackengine.WriteAway(e.paths.AwayPath, e.paths.CreelName, true, time.Date(2026, 1, 2, 3, 6, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	want = "send:" + e.state().PendingResume + " The operator is away since 2026-01-02 03:06 +00:00: ask nothing you may settle yourself."
+	if e.s.count("send:") != 3 || e.s.calls[len(e.s.calls)-1] != want {
+		t.Errorf("calls = %q, want the expired pointer sent again as %q", e.s.calls, want)
 	}
 }
 

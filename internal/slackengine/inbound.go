@@ -1,5 +1,5 @@
 // inbound.go reads the hub's Slack channels on a hint, a resync or the relay's start.
-// It forwards the operator's messages to the orch of the channel they were written in, and answers the presence commands.
+// It forwards the operator's messages to the orch of the channel they were written in, and answers the relay commands.
 // A thread reply under a knock-off or a dobby reminder line reaches the orch with that line quoted first.
 
 package slackengine
@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -41,7 +42,7 @@ const (
 	threadBroadcastSubtype = "thread_broadcast"
 	// hintThreadSeparator joins the channel and the thread timestamp in the name of a thread hint.
 	hintThreadSeparator = "_"
-	// awayCommand, backCommand and statusCommand are the presence commands' words after the relay command prefix.
+	// awayCommand, backCommand and statusCommand are the words of the away commands after the relay command prefix.
 	awayCommand   = "away"
 	backCommand   = "back"
 	statusCommand = "status"
@@ -173,9 +174,9 @@ type inbound struct {
 	mu sync.Mutex
 	// owed holds the reads a failure or the start left to make.
 	owed []owedRead
-	// lastPresence is the presence the previous drain read, valid while presenceKnown.
-	lastPresence  Presence
-	presenceKnown bool
+	// lastAway holds the orchs the operator was away from at the previous read of the away file, valid while awayKnown.
+	lastAway  []string
+	awayKnown bool
 	// refusedOrchs holds the orchs whose current episode of a Slack refusal posted its notice.
 	refusedOrchs map[string]bool
 	// failingKey and failingSince name the message that cannot be handled yet and when it first failed.
@@ -285,7 +286,7 @@ func (in *inbound) start() {
 }
 
 // drain makes the reads the inbox's hints ask for, once per wake.
-// It reports whether any read handled something or the presence changed.
+// It reports whether any read handled something or the operator went away from an orch or came back to one.
 // A hint is removed before the read it triggers, so a hint written during the read is read at the next drain.
 // A hint whose name does not parse, or whose channel the hub's map does not hold open, is removed unread.
 // A read that fails on something other than a Slack refusal stays owed for retryOwed.
@@ -301,7 +302,7 @@ func (in *inbound) drain(ctx context.Context) (bool, error) {
 	if !found {
 		return false, fmt.Errorf("slack: the setup file %s is gone; way forward: run `lym slack setup --operator <user-id>` from the operator's terminal", in.geom.SetupPath)
 	}
-	activity := in.presenceChanged()
+	activity := in.awayChanged()
 	reads, err := in.takeHints()
 	if err != nil {
 		return activity, err
@@ -512,15 +513,15 @@ func (in *inbound) clearOwed(read owedRead) {
 	}
 }
 
-// presenceChanged reads the presence and reports whether it differs from the one the previous drain read.
-// A presence that cannot be read reports no change.
-func (in *inbound) presenceChanged() bool {
-	presence, err := ReadPresence(in.geom.PresencePath)
+// awayChanged reports whether the orchs the operator is away from differ from those of the previous call.
+// An away file that cannot be read reports no change.
+func (in *inbound) awayChanged() bool {
+	away, err := AwayOrchs(in.geom.AwayPath)
 	if err != nil {
 		return false
 	}
-	changed := in.presenceKnown && presence != in.lastPresence
-	in.lastPresence, in.presenceKnown = presence, true
+	changed := in.awayKnown && !slices.Equal(away, in.lastAway)
+	in.lastAway, in.awayKnown = away, true
 	return changed
 }
 
@@ -721,7 +722,8 @@ func (in *inbound) readFailed(orch string, err error) error {
 // A relay command, `lym away`, `lym back`, `lym status`, `lym approve` or `lym revoke`, is answered and not forwarded;
 // any other text is forwarded as written.
 // While the orch's slack button is off, such a message is answered in the channel and not forwarded.
-// A message it forwards first sets the presence to slack, and carries parent quoted first when parent is not empty.
+// A message it forwards first sets the operator away from the orch, unless it was written before they came back.
+// The forwarded text carries parent quoted first when parent is not empty.
 // An error means the message is not handled yet and the cursor stays before it.
 func (in *inbound) handle(ctx context.Context, setup Setup, orch, channel string, message Message, parent string) (bool, error) {
 	forwardedSubtype := message.Subtype == "" || message.Subtype == fileShareSubtype || message.Subtype == threadBroadcastSubtype
@@ -733,11 +735,11 @@ func (in *inbound) handle(ctx context.Context, setup Setup, orch, channel string
 	if words, isCommand := relayCommandWords(text); isCommand && len(words) == 1 {
 		switch strings.ToLower(words[0]) {
 		case awayCommand:
-			return in.setPresence(ctx, channel, message, PresenceSlack)
+			return in.setAway(ctx, orch, channel, message, true)
 		case backCommand:
-			return in.setPresence(ctx, channel, message, PresenceTerminal)
+			return in.setAway(ctx, orch, channel, message, false)
 		case statusCommand:
-			return in.status(ctx, channel, message)
+			return in.status(ctx, orch, channel, message)
 		}
 	}
 	if command, isPeerCommand := parsePeerCommand(text); isPeerCommand {
@@ -752,54 +754,83 @@ func (in *inbound) handle(ctx context.Context, setup Setup, orch, channel string
 		in.answer(ctx, channel, fmt.Sprintf("the slack button of %s is off, so this message was not forwarded; press it on that orch's status bar", orch))
 		return true, nil
 	}
-	in.awayOnOperatorMessage()
+	in.awayOnOperatorMessage(orch, message.TS)
 	return in.forward(ctx, orch, channel, message, text, parent)
 }
 
-// awayOnOperatorMessage sets the presence to slack before an operator's message is forwarded:
+// awayOnOperatorMessage sets the operator away from orch before their message to it, with timestamp ts, is forwarded:
 // the operator writing in Slack shows they are away.
-// A presence already slack is left as it is.
-// A failed write is logged once per episode and holds no message.
-func (in *inbound) awayOnOperatorMessage() {
-	if _, err := WritePresence(in.geom.PresencePath, PresenceSlack, in.clock.Now()); err != nil {
-		in.episodes.Fail("presence", "slackengine: an operator's message could not set the presence to slack", "error", err)
+// A message written before the operator came back says nothing about where they are now, and changes nothing.
+// The orch is told nothing, since the message itself shows it.
+// A failed read or write is logged once per episode and holds no message.
+func (in *inbound) awayOnOperatorMessage(orch, ts string) {
+	away, err := ReadAway(in.geom.AwayPath, orch)
+	if err == nil {
+		if !away.On && !away.Since.IsZero() && compareTS(ts, slackTimestamp(away.Since)) < 0 {
+			return
+		}
+		_, _, err = WriteAway(in.geom.AwayPath, orch, true, in.clock.Now())
+	}
+	if err != nil {
+		in.episodes.Fail("away", "slackengine: an operator's message could not set the operator away", "orch", orch, "error", err)
 		return
 	}
-	in.episodes.Recover("presence", "slackengine: the presence is written again")
-	in.lastPresence, in.presenceKnown = PresenceSlack, true
+	in.episodes.Recover("away", "slackengine: the away file is written again")
+	in.awayChanged()
 }
 
-// setPresence sets the presence for a `lym away` or `lym back` command.
-// It answers in the channel with the resulting state.
-// A presence that was not written is retried.
-func (in *inbound) setPresence(ctx context.Context, channel string, message Message, presence Presence) (bool, error) {
-	if _, err := WritePresence(in.geom.PresencePath, presence, in.clock.Now()); err != nil {
-		return in.retryOrGiveUp(ctx, channel, message, "the presence was not set", err)
+// setAway sets the operator away from orch, or back, for a `lym away` or `lym back` command.
+// A change is mailed to that orch, and the command is answered in the channel with the resulting state.
+// A state that was not written is retried.
+// A mail that was not posted is not: the answer says so.
+// A return is dated when the command was written, so a later message read with it still sets the operator away.
+func (in *inbound) setAway(ctx context.Context, orch, channel string, message Message, on bool) (bool, error) {
+	at := in.clock.Now()
+	if !on {
+		at = slackMessageTime(message.TS).In(at.Location())
 	}
-	in.lastPresence, in.presenceKnown = presence, true
+	away, changed, err := WriteAway(in.geom.AwayPath, orch, on, at)
+	if err != nil {
+		return in.retryOrGiveUp(ctx, channel, message, "whether you are away was not set", err)
+	}
+	in.awayChanged()
 	in.settle()
-	in.answer(ctx, channel, fmt.Sprintf("presence is now %s", presence))
+	answer := awayAnswer(orch, on)
+	if changed {
+		if _, err := in.mailbox.Post(orch, away.Notice()); err != nil {
+			answer += fmt.Sprintf(", but the orch was not told: %v", err)
+		}
+	}
+	in.answer(ctx, channel, answer)
 	return true, nil
 }
 
-// status answers a `lym status` command in the channel with the presence and this machine's app id.
+// awayAnswer returns the words that tell the operator whether they are away from orch.
+func awayAnswer(orch string, away bool) string {
+	if away {
+		return "you are away from " + orch
+	}
+	return "you are present at " + orch
+}
+
+// status answers a `lym status` command in the channel of orch.
+// It says whether the operator is away from that orch, and gives this machine's app id.
 // The operator compares the app id with the other machine's before approving it.
-func (in *inbound) status(ctx context.Context, channel string, message Message) (bool, error) {
-	presence, err := ReadPresence(in.geom.PresencePath)
+func (in *inbound) status(ctx context.Context, orch, channel string, message Message) (bool, error) {
+	away, err := ReadAway(in.geom.AwayPath, orch)
 	if err != nil {
-		return in.retryOrGiveUp(ctx, channel, message, "the presence could not be read", err)
+		return in.retryOrGiveUp(ctx, channel, message, "whether you are away could not be read", err)
 	}
 	credentials, err := ReadCredentials(in.geom.TokenPath)
 	if err != nil {
 		return in.retryOrGiveUp(ctx, channel, message, "the app id could not be read", err)
 	}
-	in.lastPresence, in.presenceKnown = presence, true
 	in.settle()
 	appID := "unknown, run lym slack login"
 	if credentials.AppID != "" {
 		appID = credentials.AppID
 	}
-	in.answer(ctx, channel, fmt.Sprintf("presence is %s; this machine's app id is %s", presence, appID))
+	in.answer(ctx, channel, fmt.Sprintf("%s; this machine's app id is %s", awayAnswer(orch, away.On), appID))
 	return true, nil
 }
 

@@ -18,14 +18,14 @@ func TestBarStatePushes_SetOnlyTheFieldsThatChanged(t *testing.T) {
 	t.Parallel()
 
 	prime := SessionBarState{Slack: "slack-on away-off", Autonomy: "autonomy-full"}
-	task := SessionBarState{Slack: "away-off"}
+	task := SessionBarState{}
 	known := BarState{Sync: "sync: 2m · 60s", Farm: "farm up · auto", Sessions: map[string]SessionBarState{"loomyard": prime, "task-a": task}}
 	primeArgv := []string{
 		"set-option", "-t", "=loomyard:", "@lym_slack_state", "slack-on away-off", ";",
 		"set-option", "-t", "=loomyard:", "@lym_autonomy_state", "autonomy-full",
 	}
 	taskArgv := []string{
-		"set-option", "-t", "=task-a:", "@lym_slack_state", "away-off", ";",
+		"set-option", "-t", "=task-a:", "@lym_slack_state", "", ";",
 		"set-option", "-t", "=task-a:", "@lym_autonomy_state", "",
 	}
 	tests := []struct {

@@ -244,6 +244,7 @@ func TestHookContext(t *testing.T) {
 		{"StopWithMail", hookOutput(shuttleengine.HookEventStop, mail, ""), `{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"read \"role.md\""}}`},
 		{"StopWithMailAndEcho", hookOutput(shuttleengine.HookEventStop, mail, echo), `{"systemMessage":"[creel] Delivered while idle:\nread \"role.md\"","hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"read \"role.md\""}}`},
 		{"StopWithEchoAlone", hookOutput(shuttleengine.HookEventStop, "", echo), `{"systemMessage":"[creel] Delivered while idle:\nread \"role.md\""}`},
+		{"PromptWithContext", hookOutput(shuttleengine.HookEventPrompt, mail, ""), `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"read \"role.md\""}}`},
 	}
 	for _, tt := range tests {
 		got, err := tt.render()
@@ -352,7 +353,8 @@ func firstHookCommand(t *testing.T, doc map[string]any, event string) string {
 
 // TestBuildSettings_TurnHookCommand pins the UserPromptSubmit and Stop commands a turn hook command adds.
 // Both read the input once and pipe it to the recording, then to the hook step run from the project directory.
-// The prompt command ends in `; true`; the Stop command exits with the recording's status.
+// The prompt command keeps the step's standard output and ends in `; true`.
+// The Stop command discards the step's output and exits with the recording's status.
 // In a hub the merged creel Stop command runs the step first, before creel's delivery and the recording.
 // The commands without a turn hook are pinned by the recording and creel tests.
 func TestBuildSettings_TurnHookCommand(t *testing.T) {
@@ -364,11 +366,12 @@ func TestBuildSettings_TurnHookCommand(t *testing.T) {
 		quoted     = `'/c/run/events.jsonl'`
 		flagDir    = "/c/hub/flags"
 	)
-	step := `printf '%s' "$in" | (cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null; lym slack hook claude) >/dev/null 2>&1`
+	run := `printf '%s' "$in" | (cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null; lym slack hook claude) `
+	step := run + `>/dev/null 2>&1`
 	record := func(event string) string {
 		return `printf '%s' "$in" | { ` + stampPrintf(event, quoted) + "; cat >> " + quoted + " && printf '\\n' >> " + quoted + `; }`
 	}
-	wantPrompt := `in=$(cat); ` + record("UserPromptSubmit") + `; ` + step + `; true`
+	wantPrompt := `in=$(cat); ` + record("UserPromptSubmit") + `; ` + run + `2>/dev/null; true`
 	wantStop := `in=$(cat); ` + record("Stop") + `; s=$?; ` + step + `; exit $s`
 	wantMergedStop := `in=$(cat); ` + step + `; ` + creelStopDelivery(shQuote(flagDir)) + `; ` + record("Stop")
 

@@ -12,11 +12,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
+// skillLoadLead opens every skill load message, before the skill names.
+const skillLoadLead = "Load these skills now, all in this one turn, with one Skill tool call each, in this order: "
+
 // SkillLoadMessage returns the single line, with no leading slash, that asks the model to load skills.
 // The model makes one Skill tool call per skill, in order, all in one turn.
 // The line is engine wording, not a stencil, and the transcript check finds the turn by matching it exactly.
 func (c *Claude) SkillLoadMessage(skills []string) string {
-	return "Load these skills now, all in this one turn, with one Skill tool call each, in this order: " +
+	return skillLoadLead +
 		strings.Join(skills, ", ") +
 		". Do nothing else, and reply only `ok` followed by the skill names in order."
 }

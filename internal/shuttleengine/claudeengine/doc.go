@@ -411,7 +411,8 @@
 // The idle waiter runs as a second Stop entry with `asyncRewake`, waking the idle session when it exits 2.
 // Prepare marks the launch CreelHooks exactly when it passes the board directory's flag directory.
 // A spec's turn hook command (Spec.TurnHookCommand) joins the UserPromptSubmit and Stop commands.
-// It runs with its output discarded, and in the merged Stop command it runs before creel's delivery.
+// At a prompt its standard output is the hook's, so it can hand the session context.
+// At a turn end its output is discarded, and in the merged Stop command it runs before creel's delivery.
 // Bound: a merged command killed at its timeout after the write never reaches its record step,
 // so the turn ends with no Stop record when Claude Code drops the killed hook's output.
 //

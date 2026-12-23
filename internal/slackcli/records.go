@@ -1,18 +1,17 @@
-// records.go reads and writes the credential, presence and relay records for the verbs.
+// records.go reads the credential and relay records and changes the away record for the verbs.
 
 package slackcli
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/slackengine"
 )
 
-// relayReading is the machine's presence and what is known of the hub's relay.
+// relayReading is what is known of the hub's relay.
 type relayReading struct {
-	// Presence is the machine's presence.
-	Presence slackengine.Presence
 	// Live reports whether a relay runs for the hub.
 	Live bool
 	// Connected reports whether some relay of the machine holds the connection to Slack.
@@ -27,24 +26,44 @@ func (c *slackCLI) requireConfigured() error {
 	return err
 }
 
-// hubPresence returns the machine's presence as the verbs of a hub read it.
-func (c *slackCLI) hubPresence() (slackengine.Presence, error) {
-	return slackengine.ReadPresence(c.geom.PresencePath)
+// awayOrch returns the creel name of the orch in the verb's worktree whose away state the verbs change.
+// It refuses a worktree whose orch has no away toggle.
+func (c *slackCLI) awayOrch() (string, error) {
+	orch, err := c.worktreeOrch()
+	if err != nil {
+		return "", err
+	}
+	if orch == "" {
+		return "", errors.New("slack: this worktree runs no orch with an away toggle; way forward: run it in the prime's or a beam's worktree")
+	}
+	return orch, nil
 }
 
-// writePresence stores presence as the machine's and reports whether the stored value changed.
-func (c *slackCLI) writePresence(presence slackengine.Presence) (bool, error) {
-	return slackengine.WritePresence(c.geom.PresencePath, presence, c.clock.Now())
+// setAway records whether the operator is away from orch and mails that orch alone when that changed.
+// It returns the fields the verb reports.
+func (c *slackCLI) setAway(orch string, on bool) (map[string]any, error) {
+	away, changed, err := slackengine.WriteAway(c.geom.AwayPath, orch, on, c.clock.Now())
+	if err != nil {
+		return nil, err
+	}
+	if changed {
+		if err := c.postNotice(orch, away.Notice()); err != nil {
+			verb, undo := "back", "away"
+			if on {
+				verb, undo = undo, verb
+			}
+			return nil, fmt.Errorf("slack: the state is set, but %s was not told that the %s: %w; way forward: run `lym slack %s` and then `lym slack %s` once creel answers",
+				orch, away.Line(), err, undo, verb)
+		}
+	}
+	return map[string]any{"orch": orch, "away": on, "changed": changed}, nil
 }
 
-// readRelay returns the machine's presence and what is known of the hub's relay:
+// readRelay returns what is known of the hub's relay:
 // whether it is live, whether the machine is connected and its last-healthy time.
 func (c *slackCLI) readRelay() (relayReading, error) {
 	var reading relayReading
 	var err error
-	if reading.Presence, err = slackengine.ReadPresence(c.geom.PresencePath); err != nil {
-		return reading, err
-	}
 	if reading.Live, err = slackengine.RelayLive(c.geom); err != nil {
 		return reading, err
 	}

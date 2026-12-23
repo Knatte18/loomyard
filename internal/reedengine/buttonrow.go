@@ -22,10 +22,10 @@ const (
 	// A prime's or a beam's session that draws no button holds its own anchor here, for the toggles' clicks.
 	buttonDirOption = "@lym_button_dir"
 
-	// orchDirOption is the session user option holding the directory an autonomy button's click changes into.
+	// orchDirOption is the session user option holding the directory the auto toggle's click changes into.
 	// The directory is one word quoted in reed's shell dialect.
 	// It is the session's own anchor for the prime and a beam.
-	// It holds no directory for a task, whose session draws no autonomy buttons.
+	// It holds no directory for a task, whose session draws no auto toggle.
 	// Like the bar's other options it is display only, and no Go decision reads it.
 	orchDirOption = "@lym_orch_dir"
 
