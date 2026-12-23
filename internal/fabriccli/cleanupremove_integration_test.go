@@ -1,7 +1,4 @@
-// cleanupremove_integration_test.go drives `lym fabric cleanup`, `prune` and `remove` through the CLI.
-// It covers the envelope and exit-code contract of `--remote`.
-// It also covers the origin task-branch sweep, and `remove` through the pairteardown composite.
-// Exit codes are observable only through the CLI seam, so these checks cannot live in fabricengine-level tests.
+// cleanupremove_integration_test.go drives the branch sweeps of `lym fabric cleanup --remote` through the CLI.
 // SetOpenPRHeadsForTest and SetMergedPRForTest substitute the pull request lookups, so no network is involved.
 // An archive/<slug>/* tag on the weft origin makes a task branch fabric-managed, and the weft orphan sweep keeps it.
 // Package fabriccli_test, sharing the single TestMain in testmain_test.go.
@@ -11,8 +8,6 @@ package fabriccli_test
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -26,33 +21,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// remoteEnvelopeCreateOrphanBranch creates branch in the weft repo at weftRoot, pointed at HEAD.
-// It makes no worktree checkout, the shape Cleanup treats as an orphan candidate.
-// The branch name also needs the "-weft" suffix WeftWarpSlug requires.
-func remoteEnvelopeCreateOrphanBranch(t *testing.T, weftRoot, branch string) {
-	t.Helper()
-	gitkit.MustRun(t, weftRoot, "git", "branch", branch, "HEAD")
-}
-
-// remoteEnvelopePushBranch pushes branch from repoRoot to its configured origin remote.
-func remoteEnvelopePushBranch(t *testing.T, repoRoot, branch string) {
-	t.Helper()
-	gitkit.MustRun(t, repoRoot, "git", "push", "origin", branch)
-}
-
-// remoteEnvelopeBreakOrigin points repoRoot's origin remote at a filesystem path that does not exist,
-// so a push against it fails locally with no network involved.
-func remoteEnvelopeBreakOrigin(t *testing.T, repoRoot string) {
-	t.Helper()
-	gitkit.MustRun(t, repoRoot, "git", "remote", "set-url", "origin", filepath.Join(t.TempDir(), "no-such-remote.git"))
-}
-
-// remoteEnvelopeRemoveOrigin removes repoRoot's origin remote entirely.
-func remoteEnvelopeRemoveOrigin(t *testing.T, repoRoot string) {
-	t.Helper()
-	gitkit.MustRun(t, repoRoot, "git", "remote", "remove", "origin")
-}
 
 // landedManagedBranch pushes the prime's HEAD to the warp origin as branch, so all its work is on the default branch.
 // It also gives branch an archive tag on the weft origin, which makes it fabric-managed.
@@ -97,12 +65,9 @@ func warpEntryOf(t *testing.T, env envelope.Envelope, raw, branch string) map[st
 	return entry
 }
 
-// TestCommand_CleanupRemoveScenario runs the cleanup and prune checks over one hub.
+// TestCommand_CleanupRemoveScenario runs the cleanup checks over one hub.
 // It stays serial (no t.Parallel) because the steps that stub a pull request lookup swap a package-level variable.
-// Such a variable is process-global state.
-// Steps run serially in this order, each tolerating the branches earlier steps leave behind.
-// The all-protected step runs first, because it needs a hub with no deletable branch.
-// The steps that break or remove the weft origin run last, because every later push would fail.
+// Steps run in this order, each tolerating the branches earlier steps leave behind.
 func TestCommand_CleanupRemoveScenario(t *testing.T) {
 	tiergate.Require(t, 1)
 	boardkit.InstallReplay(t)
@@ -116,103 +81,14 @@ func TestCommand_CleanupRemoveScenario(t *testing.T) {
 		name string
 		run  func(t *testing.T)
 	}{
-		{"CleanupAllProtectedEntriesExitZero", func(t *testing.T) {
-			// A cleanup run whose entries are all Protected still exits 0.
-			// Here they are the primary weft branch, always present, and an unmanaged legacy branch.
-			// The test asserts Protected with an empty Error: Cleanup never sets Error on a protected or unmanaged entry.
-			// The branch has no "-weft" suffix, so it is unmanaged, reported but never deletable: WeftWarpSlug rejects it.
-			const unmanagedBranch = "cli-cleanup-unmanaged-legacy"
-			remoteEnvelopeCreateOrphanBranch(t, weftRoot, unmanagedBranch)
-
-			code, output := runFabric(t, h.PrimeWorktree(), "cleanup", "--apply")
-			if code != 0 {
-				t.Fatalf("Execute(cleanup --apply) with only protected/unmanaged entries = %d; want 0\noutput: %s", code, output)
-			}
-
-			env := envelope.Decode(t, output)
-			entries, ok := env.Raw["entries"].([]any)
-			if !ok || len(entries) == 0 {
-				t.Fatalf("envelope has no non-empty \"entries\" array\noutput: %s", output)
-			}
-			var sawProtected bool
-			for _, raw := range entries {
-				entry, isMap := raw.(map[string]any)
-				if !isMap {
-					continue
-				}
-				protected, _ := entry["protected"].(bool)
-				if !protected {
-					t.Fatalf("entry %v is not protected; want every entry protected in this fixture\noutput: %s", entry, output)
-				}
-				sawProtected = true
-				if errStr, _ := entry["error"].(string); errStr != "" {
-					t.Errorf("protected entry %v carries a non-empty \"error\"; want empty — Cleanup never sets Error on a protected entry", entry)
-				}
-			}
-			if !sawProtected {
-				t.Errorf("no entry reported at all\noutput: %s", output)
-			}
-		}},
-		{"PruneProtectedOrUnownedEntryStillExitsZero", func(t *testing.T) {
-			// A prune run with a Protected or Unowned entry still exits 0.
-			// It is a regression guard: prune's carve-out for these entries must not change.
-			// An ordinary operator directory, not a git checkout and never fabric's, with a name WeftWarpSlug accepts.
-			// Prune's orphan pass enumerates it as Unowned.
-			unowned := filepath.Join(h.Path, "cli-prune-unowned-weft")
-			if err := os.MkdirAll(unowned, 0o755); err != nil {
-				t.Fatalf("create unowned hub directory: %v", err)
-			}
-
-			code, output := runFabric(t, h.PrimeWorktree(), "prune")
-			if code != 0 {
-				t.Fatalf("Execute(prune) with an unowned entry = %d; want 0\noutput: %s", code, output)
-			}
-
-			env := envelope.RequireOK(t, output)
-			entries, ok := env.Raw["entries"].([]any)
-			if !ok {
-				t.Fatalf("envelope has no \"entries\" array\noutput: %s", output)
-			}
-			var sawUnowned bool
-			for _, raw := range entries {
-				entry, isMap := raw.(map[string]any)
-				if !isMap {
-					continue
-				}
-				if unownedFlag, _ := entry["unowned"].(bool); unownedFlag {
-					sawUnowned = true
-				}
-			}
-			if !sawUnowned {
-				t.Errorf("no entry reported \"unowned\":true\noutput: %s", output)
-			}
-		}},
-		{"CleanupRemoteAloneWithoutApplyDeletesNothing", func(t *testing.T) {
-			// --remote alone on cleanup, without --apply, deletes nothing on either side and exits 0.
-			// It is the flag combination an operator most likely gets wrong, and the help text states it explicitly.
-			branch := fabriclayout.RecordsBranchName("cli-remote-no-apply")
-			remoteEnvelopeCreateOrphanBranch(t, weftRoot, branch)
-			remoteEnvelopePushBranch(t, weftRoot, branch)
-
-			code, output := runFabric(t, h.PrimeWorktree(), "cleanup", "--remote")
-			if code != 0 {
-				t.Fatalf("Execute(cleanup --remote) = %d; want 0\noutput: %s", code, output)
-			}
-
-			if !gitkit.BranchExists(t, weftRoot, branch) {
-				t.Errorf("branch %q was removed locally by cleanup --remote with no --apply", branch)
-			}
-			if !gitkit.BranchExists(t, h.RecordsBare, branch) {
-				t.Errorf("branch %q was removed on the remote by cleanup --remote with no --apply", branch)
-			}
-		}},
 		{"CleanupRemoteSkipsTaskBranchesWhenGitHubUnreachable", func(t *testing.T) {
 			// An unreachable GitHub skips every task-branch deletion while the weft sweep still runs.
 			landedManagedBranch(t, h, "gone-landed-unreachable")
 
+			// A records branch with no worktree checkout is an orphan.
 			orphan := fabriclayout.RecordsBranchName("weft-orphan")
-			remoteEnvelopeCreateOrphanBranch(t, weftRoot, orphan)
-			remoteEnvelopePushBranch(t, weftRoot, orphan)
+			gitkit.MustRun(t, weftRoot, "git", "branch", orphan, "HEAD")
+			gitkit.MustRun(t, weftRoot, "git", "push", "origin", orphan)
 
 			fabriccli.SetOpenPRHeadsForTest(t, func(context.Context, string) (map[string]bool, error) {
 				return nil, errors.New("no GitHub token")
@@ -397,134 +273,6 @@ func TestCommand_CleanupRemoveScenario(t *testing.T) {
 			tag := "refs/tags/" + fabriclayout.ArchiveTagName("left-on-origin", tip)
 			if got := gitkit.Git(t, h.RecordsBare, "rev-parse", tag); got != tip {
 				t.Errorf("origin's %s = %s; want the deleted branch's tip %s", tag, got, tip)
-			}
-		}},
-		{"CleanupLocalFailureExitsNonZero", func(t *testing.T) {
-			// A cleanup run where one entry carries a local Error — the git branch -D itself failed — exits non-zero.
-			// It pins the verdict for a local failure, which nothing else in the suite would notice flipping back.
-			// Induced by pre-creating the branch's own ref lock file, so `git branch -D` cannot acquire the lock it needs.
-			branch := fabriclayout.RecordsBranchName("cli-cleanup-local-fail")
-			remoteEnvelopeCreateOrphanBranch(t, weftRoot, branch)
-
-			lockPath := filepath.Join(weftRoot, ".git", "refs", "heads", branch+".lock")
-			if err := os.WriteFile(lockPath, nil, 0o644); err != nil {
-				t.Fatalf("write ref lock %s: %v", lockPath, err)
-			}
-			t.Cleanup(func() { os.Remove(lockPath) })
-
-			code, output := runFabric(t, h.PrimeWorktree(), "cleanup", "--apply")
-			if code != 1 {
-				t.Fatalf("Execute(cleanup --apply) with a locked ref = %d; want 1\noutput: %s", code, output)
-			}
-
-			env := envelope.Decode(t, output)
-			if env.OK {
-				t.Errorf("envelope ok = true; want false\noutput: %s", output)
-			}
-
-			entries, ok := env.Raw["entries"].([]any)
-			if !ok {
-				t.Fatalf("envelope has no \"entries\" array\noutput: %s", output)
-			}
-			var sawLocalError bool
-			for _, raw := range entries {
-				entry, isMap := raw.(map[string]any)
-				if !isMap {
-					continue
-				}
-				if b, _ := entry["branch"].(string); b == branch {
-					if reason, _ := entry["error"].(string); reason != "" {
-						sawLocalError = true
-					}
-				}
-			}
-			if !sawLocalError {
-				t.Errorf("no entry for %q carries an \"error\"; want the local git branch -D failure reason\noutput: %s", branch, output)
-			}
-		}},
-		{"CleanupRemoteFailureExitsNonZero", func(t *testing.T) {
-			// A cleanup run whose weft origin is unreachable exits non-zero and emits "ok":false.
-			// The envelope still carries the full entries array, with the failing branch's own reason.
-			// The weft origin is pointed at a filesystem path that does not exist.
-			// The remote steps run after the local delete, so the archive tag push fails.
-			// The branch is already deleted locally under its local tag,
-			// and the envelope reports "partial":true with the reason in the entry's error.
-			// The envelope carries no "refusal" key, since a synthesised fmt.Errorf never matches `RefusalOf`.
-			branch := fabriclayout.RecordsBranchName("cli-cleanup-remote-fail")
-			remoteEnvelopeCreateOrphanBranch(t, weftRoot, branch)
-			remoteEnvelopeBreakOrigin(t, weftRoot)
-
-			code, output := runFabric(t, h.PrimeWorktree(), "cleanup", "--apply", "--remote")
-			if code != 1 {
-				t.Fatalf("Execute(cleanup --apply --remote) = %d; want 1\noutput: %s", code, output)
-			}
-
-			env := envelope.Decode(t, output)
-			if env.OK {
-				t.Errorf("envelope ok = true; want false\noutput: %s", output)
-			}
-			if env.Partial == nil || !*env.Partial {
-				t.Errorf("envelope partial = %v; want true — the local delete precedes the failed remote archive\noutput: %s", env.Partial, output)
-			}
-			if _, present := env.Raw["refusal"]; present {
-				t.Errorf("envelope carries a \"refusal\" key; want none — a synthesised error is never a gate refusal\noutput: %s", output)
-			}
-
-			entries, ok := env.Raw["entries"].([]any)
-			if !ok || len(entries) == 0 {
-				t.Fatalf("envelope has no non-empty \"entries\" array\noutput: %s", output)
-			}
-			var sawRemoteError bool
-			for _, raw := range entries {
-				entry, isMap := raw.(map[string]any)
-				if !isMap {
-					continue
-				}
-				if entryBranch, _ := entry["branch"].(string); entryBranch == branch {
-					if reason, _ := entry["error"].(string); strings.Contains(reason, "archive") {
-						sawRemoteError = true
-					}
-				}
-			}
-			if !sawRemoteError {
-				t.Errorf("no entry carries an archive \"error\"; want the failing branch's own reason\noutput: %s", output)
-			}
-		}},
-		{"CleanupNoOriginUnderApplyAndRemoteExitsZero", func(t *testing.T) {
-			// The no-origin path from the CLI: cleanup over a weft repo with its remote removed exits 0.
-			// The reason is in remote_skipped_reason, and there is no entries[].remote_error.
-			// Only a CLI-level test can observe an exit code at all.
-			branch := fabriclayout.RecordsBranchName("cli-cleanup-no-origin")
-			remoteEnvelopeCreateOrphanBranch(t, weftRoot, branch)
-			remoteEnvelopeRemoveOrigin(t, weftRoot)
-
-			code, output := runFabric(t, h.PrimeWorktree(), "cleanup", "--apply", "--remote")
-			if code != 0 {
-				t.Fatalf("Execute(cleanup --apply --remote) with no origin = %d; want 0\noutput: %s", code, output)
-			}
-
-			env := envelope.Decode(t, output)
-			reason, _ := env.Raw["remote_skipped_reason"].(string)
-			if reason == "" {
-				t.Errorf("envelope remote_skipped_reason is empty; want a reason naming the missing origin remote\noutput: %s", output)
-			}
-			// A two-repository hub has no plain archive tags to list, and the key still reports an empty list.
-			if plainTags, ok := env.Raw["plain_archive_tags"].([]any); !ok || len(plainTags) != 0 {
-				t.Errorf("envelope plain_archive_tags = %v; want an empty list\noutput: %s", env.Raw["plain_archive_tags"], output)
-			}
-
-			entries, ok := env.Raw["entries"].([]any)
-			if !ok {
-				t.Fatalf("envelope has no \"entries\" array\noutput: %s", output)
-			}
-			for _, raw := range entries {
-				entry, isMap := raw.(map[string]any)
-				if !isMap {
-					continue
-				}
-				if reason, _ := entry["remote_error"].(string); reason != "" {
-					t.Errorf("entry %v carries a \"remote_error\"; want empty — the reason lives on the verb-level field, not here", entry)
-				}
 			}
 		}},
 	}

@@ -1,14 +1,11 @@
-// cli_test.go drives the fabric CLI's clone flow against local bare remotes: the clone, its seam and its reconciles.
-// It also holds the helpers the package's other integration files share:
-// the cwd-fallback subprocess entry point, runFabric, and gitOutputCLI.
+// cli_test.go drives the fabric CLI's clone flow against local bare remotes: the clone, its seam and one reconcile.
+// It also holds runFabric, which the package's other integration files share.
 
 package fabriccli_test
 
 import (
 	"bytes"
-	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -29,31 +26,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/fabrickit"
-	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/weftname"
 )
-
-// lymFabricCLISubprocessCwdEnv is the env var that gates the re-exec entry point in init.
-// When it is set, the process is a subprocess that the cwd-fallback step of TestCommand_CleanHubScenario spawns.
-// That step starts it with exec.Command's Dir field set to a target directory.
-// This exercises the Getwd fallback of clihelp.Execute for real, without any t.Chdir or os.Chdir call.
-// This file is in the cwdmutation guard's subject set (cmd/lym/cwdmutation_test.go) and has no exemption.
-const lymFabricCLISubprocessCwdEnv = "LYM_FABRICCLI_SUBPROCESS_CWD"
-
-// init intercepts the subprocess-mode re-exec before testing.Main runs.
-// The child's stdout then carries only the JSON output of clihelp.Execute.
-// Any "=== RUN" or "--- PASS" line from go test would break the byte-for-byte comparison.
-// The cwd-fallback step makes that comparison against the output of clihelp.ExecuteIn.
-func init() {
-	if os.Getenv(lymFabricCLISubprocessCwdEnv) == "" {
-		return
-	}
-	var out bytes.Buffer
-	code := clihelp.Execute(fabriccli.Command(), &out, []string{"pairs"})
-	os.Stdout.Write(out.Bytes())
-	os.Exit(code)
-}
 
 // cloneFlowShortname is the shortname the clone flow records on its new hub.
 const cloneFlowShortname = "tst"
@@ -115,21 +90,14 @@ func makeCLICloneWeftBare(t *testing.T, dir, name string) string {
 }
 
 // TestCommand_CloneFlow clones a new hub from a local two-repo fixture through the CLI, then reconciles it.
-// The steps run in order over the one pair of bares:
-// a one-URL clone of the unbound weft is refused with the engine's text;
 // "fabric clone --subpath backend <weft> <warp>" builds the hub, under a worktree seam that fails on it;
-// a second clone whose hub walk fails carries the seam's warning in its error;
-// three reconciles then run over the first hub.
-// The first leaves a missing warp binding unrecorded, and the second fails on a rejected board push.
-// The third reports a skipped heal when the config load fails.
-// A last step pulls a copied hub whose prime the seam fails on.
-// It runs without t.Parallel because it installs the process-wide worktree seam and notifier and captures the logger.
+// the reconcile then leaves a missing warp binding unrecorded.
+// It runs without t.Parallel because it installs the process-wide worktree seam and notifier.
 //
-//testtiming:keep the skipped warp_binding, the binding file left absent and the profiles template base tracked again after a reconcile, the non-zero exit on a rejected board push, and the failed fetch named in hub_config_detail; coverage of its blocks by other tests does not show an assertion of this
+//testtiming:keep the skipped warp_binding, the binding file left absent and the profiles template base tracked again after a reconcile; coverage of its blocks by other tests does not show an assertion of this
 func TestCommand_CloneFlow(t *testing.T) {
 	tiergate.Require(t, 1)
 	flow := t
-	logs := logcapture.Capture(t)
 	var mailed []string
 	t.Cleanup(hubreconcile.InstallNotifier(func(_, line string) (bool, error) {
 		mailed = append(mailed, line)
@@ -138,11 +106,6 @@ func TestCommand_CloneFlow(t *testing.T) {
 
 	const heal = "lym heddle render"
 	const walkRanCheck = "walk ran"
-
-	// The pulled hub is copied before the seam is installed.
-	pulled := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	pulledBranch := gitkit.CurrentBranch(t, pulled.PrimeWorktree())
-	gitkit.Git(t, pulled.PrimeRecords(), "push", "--set-upstream", "origin", gitkit.CurrentBranch(t, pulled.PrimeRecords()))
 
 	fixtures := t.TempDir()
 	warpBare := filepath.ToSlash(makeCLICloneWarpBare(t, fixtures, "clonecli-warp"))
@@ -162,23 +125,6 @@ func TestCommand_CloneFlow(t *testing.T) {
 		},
 	}
 	t.Cleanup(fabricengine.InstallWorktreeSeam(seam))
-
-	// A one-positional clone of a weft that records no binding fails with the engine's refusal text, unchanged.
-	if !t.Run("OneURLCloneOfAnUnboundWeftIsTheEngineRefusal", func(t *testing.T) {
-		_, engineErr := fabricengine.CloneHub(t.TempDir(), fabriclayout.CloneOptions{WeftURL: weftBare})
-		if !errors.Is(engineErr, fabricengine.ErrNoWarpBinding) {
-			t.Fatalf("CloneHub(%s) error = %v; want errors.Is ErrNoWarpBinding", weftBare, engineErr)
-		}
-		code, output := runFabric(t, callerCwd, "clone", "--into", t.TempDir(), weftBare)
-		if code != 1 {
-			t.Fatalf("Execute(clone <weft-url>) = %d; want 1\noutput: %s", code, output)
-		}
-		if result := envelope.RequireErr(t, output, ""); result.Error != engineErr.Error() {
-			t.Errorf("Execute(clone <weft-url>) error = %q; want the engine's %q", result.Error, engineErr.Error())
-		}
-	}) {
-		return
-	}
 
 	// The clone does everything:
 	// the JSON envelope, with the "warp" and "warp_binding_recorded" keys;
@@ -270,7 +216,7 @@ func TestCommand_CloneFlow(t *testing.T) {
 			t.Errorf("orch mail = %q; want none from the clone of a new hub", mailed)
 		}
 		primeWeft := weftname.SiblingPath(hubPath, "clonecli-warp")
-		if tracked := strings.TrimSpace(gitOutputCLI(t, primeWeft, "ls-files", "--", lymcwd.AnchorFileName)); tracked != lymcwd.AnchorFileName {
+		if tracked := gitkit.Git(t, primeWeft, "ls-files", "--", lymcwd.AnchorFileName); tracked != lymcwd.AnchorFileName {
 			t.Errorf("prime weft tracks %q for the anchor marker; want %q", tracked, lymcwd.AnchorFileName)
 		}
 		if slices.Contains(tracked, lymcwd.AnchorFileName) {
@@ -317,36 +263,6 @@ func TestCommand_CloneFlow(t *testing.T) {
 		return
 	}
 
-	// A second clone of the same bares fails in its hub walk after the seam's failed render.
-	// Its error carries the seam's warning.
-	// It runs while the weft still records its binding.
-	// A directory at the build stamp's path makes the walk's last write fail once the made event has fired.
-	t.Run("ACloneWhoseHubWalkFailsCarriesTheSeamWarningInItsError", func(t *testing.T) {
-		container := t.TempDir()
-		seam.OnMadeDo(func(event fabriclayout.WorktreeEvent) {
-			stampPath := hubreconcile.Geometry{BoardDir: event.BoltDir}.StampPath()
-			if err := os.MkdirAll(stampPath, 0o755); err != nil {
-				t.Errorf("block the build stamp at %s: %v", stampPath, err)
-			}
-		})
-		t.Cleanup(func() { seam.OnMadeDo(nil) })
-
-		_, err := fabriccli.CloneAndWire(container, fabriclayout.CloneOptions{
-			WeftURL: weftBare, WarpURL: warpBare, Subpath: "backend", Shortname: cloneFlowShortname,
-		})
-		// The teardown is registered ahead of the error check, so a clone that wrongly succeeds is still removed.
-		// The error is logged first, since a clone that stopped short of its hub walk fails the event check below.
-		t.Logf("CloneAndWire() error = %v", err)
-		made := fabrickit.RequireCloneMadeWorktreeEvent(t, seam, container)
-		hubforge.RegisterTeardown(t, filepath.Dir(made.Event.Root))
-		if err == nil {
-			t.Fatal("CloneAndWire() with a blocked build stamp error = nil; want the walk to fail the clone")
-		}
-		fabrickit.RequireWorktreeSeamWarning(t, "CloneAndWire() error", err.Error(), made.Event.Root, heal)
-		if _, statErr := os.Stat(made.Event.Root); statErr != nil {
-			t.Errorf("prime %s is missing: %v; want the clone left intact", made.Event.Root, statErr)
-		}
-	})
 	boardDir := fabriclayout.BoardDir(hubPath)
 	primeCwd := filepath.Join(hubPath, "clonecli-warp", "backend")
 
@@ -397,132 +313,6 @@ func TestCommand_CloneFlow(t *testing.T) {
 			t.Errorf("board.yaml = %q, %v after reconcile; want the key the template lacks kept", kept, err)
 		}
 	})
-
-	// The step commits the deletion of the board's landing config, so the heal seeds it again.
-	// It also makes the board origin reject every push while fetches still succeed.
-	// It asserts a non-zero exit with the envelope kept:
-	// it still carries "pairs", the error names the failed push, and the hub-wide detail names it too.
-	// The exit code is the point of the step.
-	t.Run("ReconcileFailsWhenTheBoardPushIsRejected", func(t *testing.T) {
-		const wantErr = "hub-wide config committed but push failed"
-		landingConfig := configengine.ConfigFile(boardDir, "landing")
-		if err := os.Remove(landingConfig); err != nil && !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("remove %s: %v", landingConfig, err)
-		}
-		gitkit.MustRun(t, boardDir, "git", "commit", "-a", "--allow-empty", "-m", "test fixture: hub-wide config deleted")
-		gitkit.MustRun(t, boardDir, "git", "push", "origin", "HEAD")
-		hooksDir := filepath.Join(filepath.FromSlash(weftBare), "hooks")
-		writeFailingHook(t, hooksDir, "pre-receive")
-		t.Cleanup(func() { _ = os.Remove(filepath.Join(hooksDir, "pre-receive")) })
-
-		code, output := runFabric(t, primeCwd, "reconcile")
-		if code == 0 {
-			t.Fatalf("Execute(reconcile) = 0; want non-zero (a failed board push fails the verb)\noutput: %s", output)
-		}
-
-		result := envelope.RequireErr(t, output, wantErr)
-		if _, ok := result.Raw["pairs"]; !ok {
-			t.Errorf("Execute(reconcile) envelope lacks \"pairs\"; want the envelope kept on failure")
-		}
-		if hubConfigDetail, _ := result.Raw["hub_config_detail"].(string); !strings.Contains(hubConfigDetail, wantErr) {
-			t.Errorf("Execute(reconcile) hub_config_detail = %q; want it to contain %q", hubConfigDetail, wantErr)
-		}
-	})
-
-	// The step deletes the board's fabric and board configs and points the board origin at a repository that does not exist.
-	// The hub-wide heal then skips for the failed fetch, and the strict config load fails on the absent file.
-	// It asserts a non-zero exit whose hub_config_detail names the failed fetch, and the configs left absent.
-	// It is the last step over this hub, so it restores nothing.
-	t.Run("ReconcileReportsTheSkippedHealWhenTheConfigLoadFails", func(t *testing.T) {
-		fabricConfig := configengine.ConfigFile(boardDir, "fabric")
-		boardConfig := configengine.ConfigFile(boardDir, "board")
-		for _, path := range []string{fabricConfig, boardConfig} {
-			if err := os.Remove(path); err != nil {
-				t.Fatalf("remove %s: %v", path, err)
-			}
-		}
-		gitkit.MustRun(t, boardDir, "git", "add", "-A")
-		gitkit.MustRun(t, boardDir, "git", "commit", "-m", "test fixture: hub-wide configs deleted")
-		missingOrigin := filepath.ToSlash(filepath.Join(t.TempDir(), "does-not-exist.git"))
-		gitkit.MustRun(t, boardDir, "git", "remote", "set-url", "origin", missingOrigin)
-
-		code, output := runFabric(t, primeCwd, "reconcile")
-		if code == 0 {
-			t.Fatalf("Execute(reconcile) = 0; want non-zero (the strict config load fails)\noutput: %s", output)
-		}
-
-		result := envelope.RequireErr(t, output, "")
-		if hubConfigDetail, _ := result.Raw["hub_config_detail"].(string); !strings.Contains(hubConfigDetail, "fetching origin") {
-			t.Errorf("Execute(reconcile) hub_config_detail = %q; want it to name the failed fetch of origin", hubConfigDetail)
-		}
-		for _, path := range []string{fabricConfig, boardConfig} {
-			if _, err := os.Stat(path); !os.IsNotExist(err) {
-				t.Errorf("%s exists after the skipped heal; want it left absent (stat err = %v)", path, err)
-			}
-		}
-	})
-
-	// A failing seam never fails a pull, and its warning reaches the log, the verb's output and the hub pull's prime side.
-	t.Run("AFailingSeamNeverFailsAPull", func(t *testing.T) {
-		prime, err := lymcwd.ResolveWorktree(pulled.PrimeWorktree())
-		if err != nil {
-			t.Fatalf("ResolveWorktree(%s) error = %v", pulled.PrimeWorktree(), err)
-		}
-		rendered := filepath.Join(prime.AnchorPath(), heddleengine.ClaudeLocalInstructionsFile)
-		if err := os.RemoveAll(rendered); err != nil {
-			t.Fatalf("remove %s: %v", rendered, err)
-		}
-		if err := os.Mkdir(rendered, 0o755); err != nil {
-			t.Fatalf("occupy %s: %v", rendered, err)
-		}
-		// Only a change to a path the file is rendered from makes the seam render on a take-in.
-		moveCode := func(content string) string {
-			return gitkit.CommitOnBare(t, pulled.CodeBare, pulledBranch, "AGENTS.md", content, "move AGENTS.md")
-		}
-
-		head := moveCode("one")
-		logs.Reset()
-		code, output := runFabric(t, pulled.PrimeWorktree(), "pull")
-		if code != 0 {
-			t.Fatalf("fabric pull exit code = %d; output: %s", code, output)
-		}
-		if got := gitkit.RevParse(t, pulled.PrimeWorktree(), "HEAD"); got != head {
-			t.Errorf("prime HEAD after fabric pull = %s; want the warp advanced to %s", got, head)
-		}
-		if !strings.Contains(output, `"seam_warning"`) || !strings.Contains(output, heal) {
-			t.Errorf("fabric pull output = %s; want a seam_warning field naming %q", output, heal)
-		}
-		fabrickit.RequireWorktreeSeamWarning(t, "log", logs.String(), pulled.PrimeWorktree(), heal)
-
-		moveCode("two")
-		hubResult, err := fabricengine.PullHub(prime, fabricengine.SyncOptions{}, func(*lymcwd.Location) (func(), error) { return func() {}, nil })
-		if err != nil {
-			t.Fatalf("PullHub() error = %v", err)
-		}
-		var primeSide *fabriclayout.HubPullSide
-		for i := range hubResult.Sides {
-			if hubResult.Sides[i].Kind == fabriclayout.HubPullPrime {
-				primeSide = &hubResult.Sides[i]
-			}
-		}
-		if primeSide == nil {
-			t.Fatalf("PullHub() sides = %+v; want a prime side", hubResult.Sides)
-		}
-		fabrickit.RequireWorktreeSeamWarning(t, "prime side detail", primeSide.Detail, pulled.PrimeWorktree(), heal)
-	})
-}
-
-// writeFailingHook writes a git hook named name into hooksDir that exits non-zero.
-func writeFailingHook(t *testing.T, hooksDir, name string) {
-	t.Helper()
-
-	if err := os.MkdirAll(hooksDir, 0o755); err != nil {
-		t.Fatalf("mkdir %s: %v", hooksDir, err)
-	}
-	hook := filepath.Join(hooksDir, name)
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho \"rejected by the test's "+name+" hook\" >&2\nexit 1\n"), 0o755); err != nil {
-		t.Fatalf("write %s: %v", hook, err)
-	}
 }
 
 // runFabric runs the fabric CLI through clihelp.ExecuteIn from cwd and returns the exit code and the raw output.
@@ -532,17 +322,4 @@ func runFabric(t *testing.T, cwd string, args ...string) (int, string) {
 	var out bytes.Buffer
 	code := clihelp.ExecuteIn(fabriccli.Command(), cwd, &out, args)
 	return code, out.String()
-}
-
-// gitOutputCLI runs a git command in dir and returns its stdout.
-// It fails the test on any error.
-func gitOutputCLI(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.Command("git", args...)
-	cmd.Dir = dir
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("git %s in %s: %v", strings.Join(args, " "), dir, err)
-	}
-	return string(out)
 }

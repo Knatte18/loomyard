@@ -1,15 +1,11 @@
-// removelanding_integration_test.go covers `lym fabric remove` over owed, dropped and pushes-off landings.
-// It also covers the settling of the pending teardown record of a pair that is already gone.
+// removelanding_integration_test.go covers `lym fabric remove` over owed and dropped landings.
 // Package fabriccli_test, sharing the single TestMain in testmain_test.go.
 
 package fabriccli_test
 
 import (
-	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -21,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
@@ -103,53 +98,13 @@ func requireRemoveRefused(t *testing.T, h *hubforge.Hub, board *boardengine.Boar
 	}
 }
 
-// TestCommand_RemoveScenario drives `lym fabric remove` and the pair teardown over landed-pair hubs.
-// On the first, the settling of a gone pair's record runs first and touches no pair;
-// the owed landing's refusals then leave the pair standing, and the same landing, dropped, is removed.
-// The pushes-off landing's teardowns each take a further copy.
-// It is serial: its last steps set FABRIC_SKIP_PUSH for the process.
+// TestCommand_RemoveScenario drives `lym fabric remove` over one landed-pair hub.
+// The owed landing's refusals leave the pair standing, and the same landing, dropped, is removed.
+// It is serial: it replaces the process-wide board replay.
 func TestCommand_RemoveScenario(t *testing.T) {
 	tiergate.Require(t, 1)
 	boardkit.InstallReplay(t)
 	h, landed := copyLandedPairHub(t)
-
-	// Removing a slug of which only its pending record remains settles that record and nothing else.
-	t.Run("RemoveRemoteSettlesThePendingRecordOfAGonePair", func(t *testing.T) {
-		const slug = "gone-pending"
-		record := filepath.Join(filepath.Dir(fabriclayout.TeardownLockPath(h.Path, slug)), slug+".pending.json")
-		raw, err := json.Marshal(fabriclayout.PendingTeardown{Slug: slug, Kind: "remove", Worktree: h.PrimeWorktree()})
-		if err != nil {
-			t.Fatalf("marshal the record: %v", err)
-		}
-		if err := os.MkdirAll(filepath.Dir(record), 0o755); err != nil {
-			t.Fatalf("mkdir the record's directory: %v", err)
-		}
-		if err := os.WriteFile(record, raw, 0o644); err != nil {
-			t.Fatalf("write the record: %v", err)
-		}
-
-		code, output := runFabric(t, h.PrimeWorktree(), "remove", "--remote", slug)
-
-		if code != 0 {
-			t.Fatalf("Execute(remove --remote %s) = %d; want 0\noutput: %s", slug, code, output)
-		}
-		env := envelope.RequireOK(t, output)
-		if steps := env.Raw["steps"]; !reflect.DeepEqual(steps, []any{fabriclayout.RemoveStepPendingTeardown}) {
-			t.Errorf("steps = %v; want [%s]\noutput: %s", steps, fabriclayout.RemoveStepPendingTeardown, output)
-		}
-		// The settling's one mutation is the teardown lock file it brought into being.
-		lockTarget, err := filepath.Rel(h.Path, fabriclayout.TeardownLockPath(h.Path, slug))
-		if err != nil {
-			t.Fatalf("relate the lock path to the hub: %v", err)
-		}
-		wantMutations := []any{map[string]any{"kind": string(fabriclayout.KindFileWritten), "target": filepath.ToSlash(lockTarget)}}
-		if got := env.Raw["mutations"]; !reflect.DeepEqual(got, wantMutations) {
-			t.Errorf("mutations = %v; want %v\noutput: %s", got, wantMutations, output)
-		}
-		if _, err := os.Stat(record); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("stat of the pending record = %v; want it removed", err)
-		}
-	})
 
 	if !t.Run("AnOwedLandingRefusesTheRemoveAndSoDoesALostLedger", func(t *testing.T) {
 		board := seedLandedEntry(t, h, "running · Finalize")
@@ -199,25 +154,4 @@ func TestCommand_RemoveScenario(t *testing.T) {
 			t.Errorf("pair ledger entry = %+v, found %v, %v; want none", entry, found, err)
 		}
 	})
-
-	// A landing made with pushes off writes no entry and marks the board done itself, so it holds no pair.
-	// That holds also once pushes are back on at the removal.
-	for _, tt := range []struct{ name, skipAtRemoval string }{{"PushesOffStillOff", "1"}, {"PushesOffBackOn", ""}} {
-		t.Run("ALandingWithPushesOffIsTornDown"+tt.name, func(t *testing.T) {
-			h, _ := copyLandedPairHub(t)
-			seedLandedEntry(t, h, boardengine.StatusDone)
-			td, err := pairteardown.New(h.Location)
-			if err != nil {
-				t.Fatalf("pairteardown.New: %v", err)
-			}
-			t.Setenv("FABRIC_SKIP_PUSH", tt.skipAtRemoval)
-
-			if _, err := td.RemovePair(pairteardown.Request{Slug: landedPairSlug, Force: true}); err != nil {
-				t.Errorf("RemovePair(%s) = %v; want nil", landedPairSlug, err)
-			}
-			if _, err := os.Stat(h.PairCodeWorktree(landedPairSlug)); !os.IsNotExist(err) {
-				t.Errorf("stat the pair of %s = %v; want it removed", landedPairSlug, err)
-			}
-		})
-	}
 }

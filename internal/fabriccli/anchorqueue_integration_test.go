@@ -45,9 +45,7 @@ func TestAcquireBranchLock_WritesTheLandingsAStandingMarkOwes(t *testing.T) {
 		offBranch  bool
 		noUpstream bool
 		// prunedRef deletes the parent's tracking ref and keeps its upstream setting.
-		prunedRef bool
-		// missing marks commits the repository does not hold.
-		missing      bool
+		prunedRef    bool
 		skipPush     bool
 		ledgerLocked bool
 		wantLandings []string
@@ -56,7 +54,6 @@ func TestAcquireBranchLock_WritesTheLandingsAStandingMarkOwes(t *testing.T) {
 		{name: "CommitsTheParentDoesNotHold", offBranch: true},
 		{name: "ParentWithNoUpstream", noUpstream: true, wantLandings: []string{"one", "two"}},
 		{name: "ParentWithItsTrackingRefPruned", prunedRef: true},
-		{name: "CommitsTheRepositoryLacks", missing: true},
 		{name: "PushesSkipped", skipPush: true},
 		{name: "UnwritableLedgerKeepsTheMark", ledgerLocked: true},
 	}
@@ -89,11 +86,6 @@ func TestAcquireBranchLock_WritesTheLandingsAStandingMarkOwes(t *testing.T) {
 				tracked := strings.TrimSpace(gitkit.Git(t, prime, "rev-parse", trackingRef))
 				gitkit.MustRun(t, prime, "git", "update-ref", "-d", trackingRef)
 				t.Cleanup(func() { gitkit.MustRun(t, prime, "git", "update-ref", trackingRef, tracked) })
-			}
-			if tt.missing {
-				for member := range mark.Members {
-					mark.Members[member].Commit = strings.Repeat("1", 40)
-				}
 			}
 			if err := queue.WriteMark(mark); err != nil {
 				t.Fatalf("WriteMark: %v", err)

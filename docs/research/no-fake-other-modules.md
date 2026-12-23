@@ -19,7 +19,9 @@ outcome: >-
   while its kept `tier0` tables still use standing fakes;
   the `tier0` test cut of `internal/fabriccli`
   removed the hand-built removal results of its remove-fields test and the marshalled hibernate request,
-  while `anchorFake` and the fake seams of `TestRemover` still stand.
+  while `anchorFake` and the fake seams of `TestRemover` still stand;
+  the `tier1` test cut of `internal/fabriccli`
+  removed the hand-written webster state and the hand-written board and tapestry config seeds.
 ```
 
 Task `no-fake-other-modules`, 2026-11-26, read from the tree at `248543129`.

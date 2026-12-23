@@ -47,6 +47,8 @@ outcome: >-
   the `internal/beamcli` after figure from before its owner archive test gained one `git tag -d` call;
   it also made the landing flows of `internal/loomcli`, outside this study, copy the queue hub template,
   a fall from 5,447 to 5,058;
+  a later `tier1` test cut of `internal/fabriccli` deleted its scenarios over pairs, merges and a clean hub
+  and folded its add, push and sync tests into one flow over one hub;
   the rest of `internal/fabriccli`'s code-under-test share stays open.
 ```
 

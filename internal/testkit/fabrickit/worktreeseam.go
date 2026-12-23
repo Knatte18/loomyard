@@ -48,7 +48,6 @@ type WorktreeSeamRecorder struct {
 
 	mu     sync.Mutex
 	events []RecordedWorktreeEvent
-	onMade func(fabriclayout.WorktreeEvent)
 }
 
 // Made records a made event and passes it on.
@@ -72,17 +71,6 @@ func (r *WorktreeSeamRecorder) record(kind string, event fabriclayout.WorktreeEv
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.events = append(r.events, recorded)
-	if kind == WorktreeMade && r.onMade != nil {
-		r.onMade(event)
-	}
-}
-
-// OnMadeDo makes the recorder run fn on every made event, after recording it and before passing it on.
-// A nil fn clears it.
-func (r *WorktreeSeamRecorder) OnMadeDo(fn func(fabriclayout.WorktreeEvent)) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.onMade = fn
 }
 
 // Under returns the recorded events of kind whose root is dir or lies under it, in the order they fired.

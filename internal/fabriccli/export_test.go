@@ -1,12 +1,11 @@
 // export_test.go exposes test seams and helpers to this package's external tests.
-// They cover the add verb's pair-push seam, the two pull request lookup seams and the required-seam adapters.
-// They also cover the hub pull runner, the parent lock take and the ended phases of a hibernate request.
+// They cover the add verb's pair-push seam, the two pull request lookup seams and the installed status codec.
+// They also cover the anchor verb's process scans, the parent lock take and the ended phases of a hibernate request.
 
 package fabriccli
 
 import (
 	"context"
-	"io"
 	"slices"
 	"testing"
 
@@ -14,17 +13,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
-// RunRecordPathsForTest returns the run-records paths the seam installer installs.
-var RunRecordPathsForTest = runRecordPaths
-
 // StatusCodecForTest returns the status codec the seam installer installs.
 func StatusCodecForTest() *fabricengine.StatusCodec {
 	return statusCodec()
-}
-
-// RunLocksForTest returns the run locks the seam installer installs.
-func RunLocksForTest() *fabricengine.RunLocks {
-	return runLocks()
 }
 
 // LiveUnsparedChildForTest exposes the anchor verb's scan of a dobby's children for a pass in flight.
@@ -55,11 +46,8 @@ func SetMergedPRForTest(t *testing.T, lookup func(ctx context.Context, remoteURL
 
 // SetPairPushForTest makes "lym fabric add" push a new pair through push instead of a detached child.
 // The override holds for the whole test binary.
-// It returns the previous seam so a test can restore it.
-func SetPairPushForTest(push func(*lymcwd.Location) error) (previous func(*lymcwd.Location) error) {
-	previous = spawnPairPush
+func SetPairPushForTest(push func(*lymcwd.Location) error) {
 	spawnPairPush = push
-	return previous
 }
 
 // HibernateEndedPhasesForTest returns a copy of the request phases the anchor verb reads as ended.
@@ -70,9 +58,4 @@ func HibernateEndedPhasesForTest() []string {
 // AcquireBranchLockForTest takes the parent lock of location's branch the way a fabric verb does.
 func AcquireBranchLockForTest(ctx context.Context, location *lymcwd.Location, boltDir, verb string) (func(), error) {
 	return acquireBranchLock(ctx, location, boltDir, verb)
-}
-
-// RunHubPullForTest runs the hub pull of the acting location l under ctx, so a test can cancel a wait on a parent lock.
-func RunHubPullForTest(ctx context.Context, out io.Writer, l *lymcwd.Location) int {
-	return runHubPull(ctx, out, l)
 }
