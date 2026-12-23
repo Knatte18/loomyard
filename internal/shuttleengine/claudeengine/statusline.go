@@ -32,6 +32,8 @@ const unnamedModelKey = "default"
 
 // statusLineRefreshSeconds is the status line's refreshInterval, in seconds: the sample spacing,
 // so a session whose event-driven status line runs go quiet still samples its account.
+// It also paces the session beat,
+// so it must stay shorter than the age at which a reader takes the beat as stale.
 const statusLineRefreshSeconds = int(sampleSpacing / time.Second)
 
 // statusLineCacheSpan is how long a launch's cached status line stands before its status line runs lym again.
@@ -49,12 +51,15 @@ type statusLineLaunch struct {
 	id string
 	// activity is the path of the activity stamp the launch's hooks touch; empty for a launch whose hooks touch none.
 	activity string
+	// beat is the path of the session beat every status line run touches; empty for a launch that keeps none.
+	beat string
 }
 
 // statusLineCommand returns the command Claude Code runs as a session's status line on account, a number or `default`.
 // It runs the lym binary at lymPath as `claude statusline` for the account with the launch's kind, model and id,
 // and its activity stamp when it has one, each value single-quoted.
-// It first reads the launch's cached status line in the machine-wide Claude account directory machineDir.
+// It first touches the launch's session beat when it has one, and a failed touch changes nothing else.
+// It then reads the launch's cached status line in the machine-wide Claude account directory machineDir.
 // While that line stands it prints the line instead of running lym.
 func statusLineCommand(lymPath, account, machineDir string, launch statusLineLaunch) string {
 	command := shQuote(lymPath) + " claude statusline " + shQuote(account) +
@@ -62,7 +67,11 @@ func statusLineCommand(lymPath, account, machineDir string, launch statusLineLau
 	if launch.activity != "" {
 		command += " --activity " + shQuote(launch.activity)
 	}
-	return cachedStatusLineCommand(statusLineCachePath(machineDir, launch.id), command)
+	command = cachedStatusLineCommand(statusLineCachePath(machineDir, launch.id), command)
+	if launch.beat != "" {
+		command = "touch " + shQuote(launch.beat) + " 2>/dev/null; " + command
+	}
+	return command
 }
 
 // cachedStatusLineCommand returns a POSIX shell command that prints the cached status line at cachePath while it stands.

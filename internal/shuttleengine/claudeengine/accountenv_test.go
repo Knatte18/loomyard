@@ -256,9 +256,9 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 			wantKind := cmp.Or(tt.wantKind, "session")
 			wantLym := fmt.Sprintf("'%s' claude statusline '%s' --kind '%s' --model 'default' --launch '%s' --activity '%s'",
 				testLymPath, tt.wantStatusLine, wantKind, launch.SessionID, filepath.Join(runDir, shuttleengine.ActivityStampFileName))
-			wantCommand := fmt.Sprintf(`if { read -r due && read -r line; } 2>/dev/null <'%s' && [ "$(date +%%s)" -lt "$due" ] 2>/dev/null`+
+			wantCommand := fmt.Sprintf(`touch '%s' 2>/dev/null; if { read -r due && read -r line; } 2>/dev/null <'%s' && [ "$(date +%%s)" -lt "$due" ] 2>/dev/null`+
 				`; then while read -r payload; do :; done; printf '%%s\n' "$line"; else exec %s; fi`,
-				filepath.Join(machineDirOf(t, engine), "statusline", launch.SessionID), wantLym)
+				filepath.Join(runDir, shuttleengine.SessionBeatFileName), filepath.Join(machineDirOf(t, engine), "statusline", launch.SessionID), wantLym)
 			if document.StatusLine == nil || document.StatusLine.Type != "command" || document.StatusLine.Command != wantCommand || document.StatusLine.RefreshInterval != 60 {
 				t.Errorf("settings.json statusLine = %+v; want a command entry running %q every 60 seconds", document.StatusLine, wantCommand)
 			}

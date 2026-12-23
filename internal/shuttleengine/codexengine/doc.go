@@ -89,4 +89,5 @@
 // It is a pane-mail strand, and its resume line is empty.
 //
 // The engine has no fork audit and no transcript reading.
+// It leaves no session beat, so a session's run files stay unwritten while one tool call runs.
 package codexengine

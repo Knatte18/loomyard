@@ -24,6 +24,8 @@ const (
 	activeSpan = 10 * time.Minute
 	// sampleSpacing is the longest a sample log goes without a sample while its account's reading holds still.
 	// A launch's status line also runs on a timer of this spacing.
+	// That timer paces the session beat too,
+	// so the spacing must stay shorter than the age at which a reader takes the beat as stale.
 	sampleSpacing = time.Minute
 	// ledgerPruneAge is the age past which a ledger entry's last activity and newest call are pruned on write.
 	// A sample's time, a reservation's and a pick record's are pruned past the same age.

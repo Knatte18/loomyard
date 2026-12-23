@@ -184,7 +184,8 @@ func validateSessionID(id string) error {
 // The scope's installed plugins and the manifest's user setup are read from that directory.
 // The settings run lym's account status line, whatever account the session runs under.
 // It names the session's kind, from spec.Role else spec.ConfigRole.
-// It also names the model key, the launch id, and the run's activity stamp, which its hooks touch.
+// It also names the model key, the launch id, and the run's activity stamp, which its hooks touch,
+// and it touches the run's session beat at every run.
 // The launch id is the taken reservation's id, so the first activity stamp drops it, and otherwise the session id.
 // Last it writes the launch manifest, read back from the artifacts above and the launch line.
 // It refuses the launch when that write fails.
@@ -330,6 +331,7 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 		model:    modelKey(spec.Model),
 		id:       cmp.Or(launchID, sessionID),
 		activity: filepath.Join(filepath.Dir(promptPath), shuttleengine.ActivityStampFileName),
+		beat:     filepath.Join(filepath.Dir(promptPath), shuttleengine.SessionBeatFileName),
 	})
 	settingsJSON, err = addStatusLine(settingsJSON, statusLine)
 	if err != nil {

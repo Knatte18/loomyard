@@ -313,7 +313,7 @@ func TestHaltQuiet_ReadsWhetherAHaltsPassHasWorkBeforeItsReStep(t *testing.T) {
 		read func(status *shedengine.Status)
 		// beatAt, when non-zero, dates a driver beat this far from the wall clock at the read.
 		beatAt time.Duration
-		// sessionAt, when non-zero, dates a hook write of a driver session this far from the wall clock at the read.
+		// sessionAt, when non-zero, dates a write of a driver session this far from the wall clock at the read.
 		sessionAt time.Duration
 		// sessionErr is what the reading of the driver session fails with.
 		sessionErr error

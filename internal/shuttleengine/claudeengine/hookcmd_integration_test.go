@@ -709,6 +709,7 @@ func cacheText(text string) func(t *testing.T, dir string) {
 // statusLineRows covers the status line command.
 // A standing cache prints without lym.
 // A due, missing or unreadable cache runs lym with the payload instead.
+// Either way the session beat is touched.
 // It writes the shared stub, so call it before the test goes parallel.
 func statusLineRows(t *testing.T) []hookRow {
 	t.Helper()
@@ -738,9 +739,13 @@ func statusLineRows(t *testing.T) []hookRow {
 			if tt.seed != nil {
 				tt.seed(t, dir)
 			}
-			command := statusLineCommand(lym, "1", dir, statusLineLaunch{kind: "orch", model: "opus", id: "L1"})
+			beat := filepath.Join(t.TempDir(), shuttleengine.SessionBeatFileName)
+			command := statusLineCommand(lym, "1", dir, statusLineLaunch{kind: "orch", model: "opus", id: "L1", beat: beat})
 			if got, code := runHookCommand(t, command, payload, nil); code != 0 || got != tt.want {
 				t.Errorf("status line command = exit %d, %q; want exit 0, %q", code, got, tt.want)
+			}
+			if _, err := os.Stat(beat); err != nil {
+				t.Errorf("session beat: %v; want it touched", err)
 			}
 		}})
 	}

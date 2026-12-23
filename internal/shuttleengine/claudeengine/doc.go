@@ -276,8 +276,10 @@
 // `--activity` is a run's activity stamp, which every tool call, a fork's included, and every compaction touch.
 // The kind is a run's row name, `orch`, `operator` for the operator's own session, or the role name.
 // Its refreshInterval is the sample spacing, a minute, since the event-driven runs can go quiet while forks work.
-// The command first reads the launch's cached status line, `statusline/<launch>` in the machine-wide directory.
-// While that line stands it prints it through shell builtins and starts no process but `date`;
+// A run's command first touches shuttleengine.SessionBeatFileName in the run directory.
+// The timed runs go on while one tool call runs, when no hook fires, so the beat shows the session up throughout.
+// The command then reads the launch's cached status line, `statusline/<launch>` in the machine-wide directory.
+// While that line stands it prints it through shell builtins and starts no further process but `date`;
 // once the line falls due, or with no cache, it runs lym.
 // The cache holds the Unix second the line falls due, then the line.
 // A call naming its launch rewrites it to stand half the sample spacing,

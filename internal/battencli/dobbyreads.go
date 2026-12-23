@@ -535,7 +535,7 @@ var unreadableChildHalt logger.EpisodeSet
 // It does when the run is running, the child's status in records reads running,
 // and the child's Go driver lock or its run lock is held, or its driver records are live.
 // A step of an llm driver holds the run lock.
-// The records are live while a loop waiter runs or the llm driver session's hooks write, and for the stale window after.
+// The records are live while a loop waiter runs or the llm driver session writes, and for the stale window after.
 // No parent lock record in locks may name its run, and the run's batten-watched marker must be in step.
 // A child that drives needs no batten pass until a status write, since a pass would only find it at work.
 func childDriving(prime *lymcwd.Location, run runfsm.State, records runfsm.Records, locks *parentlock.Store, pair *lymcwd.Location, slug string, now time.Time) (bool, error) {
@@ -585,7 +585,7 @@ func childHaltQuiet(prime *lymcwd.Location, run runfsm.State, records runfsm.Rec
 }
 
 // childDriverRecords returns the records the driver of the child in pair writes:
-// its loop waiter's beat, and the hook-written run files of the pair's driver strand sessions.
+// its loop waiter's beat, and the run files the pair's driver strand sessions write.
 func childDriverRecords(pair *lymcwd.Location) battenshed.DriverRecords {
 	return battenshed.DriverRecords{
 		Beat: shedrun.DriverBeat(pair, shedrun.SelfRunID),
@@ -594,7 +594,7 @@ func childDriverRecords(pair *lymcwd.Location) battenshed.DriverRecords {
 			if err != nil {
 				return time.Time{}, false, err
 			}
-			return shuttleengine.ReadStrandHookActivity(cfg, pair.AnchorPath(), loomengine.IsDriverStrand)
+			return shuttleengine.ReadStrandSessionWrites(cfg, pair.AnchorPath(), loomengine.IsDriverStrand)
 		},
 	}
 }

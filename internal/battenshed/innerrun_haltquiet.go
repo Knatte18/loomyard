@@ -24,13 +24,13 @@ type DriverRecords struct {
 	// A Go driver runs that waiter in its own process;
 	// an llm driver runs it from its session, or through the strand broker when the driver is tented.
 	Beat string
-	// Session returns the newest time the hooks of the child's llm driver session wrote that session's run files.
+	// Session returns the newest time the child's llm driver session wrote that session's run files.
 	// Its found is false when no such session left them.
-	// The hooks write them as the session works: at its start, at each prompt and turn end, and after each tool call.
-	// So they show a session that handles a stop with no waiter running,
+	// The session's hooks write them as it works: at its start, at each prompt and turn end, and after each tool call.
+	// A session whose provider keeps a session beat also writes that on a timer while it is open.
+	// So they show a session that handles a stop with no waiter running, through a long tool call too,
 	// and a session that came up and died before its first waiter.
-	// No hook writes while one tool call runs that makes no tool calls of its own.
-	// Such a call longer than shedverbs.DriverBeatStale lets the session's run files go stale until it ends.
+	// Without a session beat, one tool call longer than shedverbs.DriverBeatStale lets them go stale until it ends.
 	Session func() (at time.Time, found bool, err error)
 }
 
@@ -53,7 +53,7 @@ func (d DriverRecords) writtenWhen(accepts func(at time.Time) bool) (bool, error
 }
 
 // DriverLive reports whether a record of driver was written within shedverbs.DriverBeatStale of now.
-// Such a record shows that the child's driver ran its waiter, or worked in its session, in that window.
+// Such a record shows that the child's driver ran its waiter, or had its session open, in that window.
 // Reading the records costs no process and no multiplexer round trip.
 // No record, or only records as old as that window or as far ahead of now, reads as not live.
 // That says only that the records cannot vouch for a driver.

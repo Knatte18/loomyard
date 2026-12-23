@@ -72,7 +72,7 @@ type RunView struct {
 	// its status reads running, and its Go driver lock or its run lock is held or its driver records are live.
 	// No parent lock record names its run, and the run's batten-watched marker is as a pass would leave it.
 	// A step of an llm driver holds the run lock.
-	// The records are live while a loop waiter runs or the llm driver session's hooks write, and for the stale window after.
+	// The records are live while a loop waiter runs or the llm driver session writes, and for the stale window after.
 	ChildDriving bool
 	// ChildHaltQuiet reports whether the child of a halted run has nothing for a pass to do yet:
 	// it is blocked or failed, and a pass saw the halt, spent its revive and sent its notices.

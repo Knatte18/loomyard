@@ -14,6 +14,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
+// SessionBeatFileName is the file in a run directory whose modification time is the run's session beat.
+// The provider's session touches it on a timer for as long as it is open, also while one tool call runs.
+// It shows that the session is up and never that it works, so it is no part of a run's last activity.
+// An engine whose provider runs nothing on a timer leaves none.
+const SessionBeatFileName = "session-beat"
+
 // ActivityReader is an optional capability beside Engine: the provider's reading of the session a turn end names, its last activity with its forks included.
 // An Engine without it yields activity readings with no transcript part.
 type ActivityReader interface {
@@ -177,16 +183,18 @@ func ReadNewestRunEnd(cfg Config, anchorPath string) (time.Time, error) {
 	return newest, nil
 }
 
-// ReadStrandHookActivity returns the newest time an engine's hooks wrote a run of a strand whose name accepts takes.
+// ReadStrandSessionWrites returns the newest time the session of a strand whose name accepts takes wrote its run's files.
 // It reads the runs under the run-directory root of anchorPath.
-// It is the newest modification time over each such run's events file and activity stamp, whatever the run's outcome.
-// The engines' hooks write those files as the session works:
-// at its start, at each prompt and turn end, and after each tool call.
-// So the reading shows a session that works, or that only came up, whether or not a process waits on it.
-// found is false when no such run has either file, and a file that does not stat counts nothing.
+// It is the newest modification time over each such run's events file, activity stamp and session beat.
+// A run counts whatever its outcome.
+// The session writes the first two at its start, at each prompt and turn end, and after each tool call,
+// and the beat on a timer while it is open.
+// So the reading shows a session that is up, whether or not it works and whether or not a process waits on it.
+// A session that leaves no beat shows nothing while one tool call runs.
+// found is false when no such run has any of the files, and a file that does not stat counts nothing.
 // A directory that is not a run directory and a run with no record are skipped.
 // An undecodable record is skipped and logged once per episode, and an absent root reads found false with no error.
-func ReadStrandHookActivity(cfg Config, anchorPath string, accepts func(strandName string) bool) (at time.Time, found bool, err error) {
+func ReadStrandSessionWrites(cfg Config, anchorPath string, accepts func(strandName string) bool) (at time.Time, found bool, err error) {
 	root := runDirRoot(cfg, anchorPath)
 	entries, err := os.ReadDir(root)
 	if os.IsNotExist(err) {
@@ -209,7 +217,7 @@ func ReadStrandHookActivity(cfg Config, anchorPath string, accepts func(strandNa
 		if !recorded || !accepts(rs.StrandName) {
 			continue
 		}
-		for _, path := range []string{rs.EventsPath, filepath.Join(runDir, ActivityStampFileName)} {
+		for _, path := range []string{rs.EventsPath, filepath.Join(runDir, ActivityStampFileName), filepath.Join(runDir, SessionBeatFileName)} {
 			info, err := os.Stat(path)
 			if err != nil {
 				continue

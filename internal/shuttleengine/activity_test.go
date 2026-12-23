@@ -31,6 +31,8 @@ type activityRun struct {
 	engine string
 	// stampWritten, when set, writes the run's activity stamp with that modification time.
 	stampWritten time.Time
+	// beatWritten, when set, writes the run's session beat with that modification time.
+	beatWritten time.Time
 	// relaunchingAt is the RFC 3339 relaunching mark the record carries; empty leaves none.
 	relaunchingAt string
 }
@@ -547,9 +549,9 @@ func TestReadNewestRunEnd(t *testing.T) {
 	})
 }
 
-// TestReadStrandHookActivity covers the hook-write reading of one strand's runs over run directories written by the test.
+// TestReadStrandSessionWrites covers the reading of one strand's session writes over run directories written by the test.
 // It reads no liveness seam, so it runs in parallel.
-func TestReadStrandHookActivity(t *testing.T) {
+func TestReadStrandSessionWrites(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	created := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
@@ -579,6 +581,14 @@ func TestReadStrandHookActivity(t *testing.T) {
 			wantFound: true,
 		},
 		{
+			name: "ASessionBeatDuringALongToolCallWins",
+			runs: map[string]activityRun{
+				"run-a": {outcome: runOutcomeRunning, strandName: "hub:task:driver", events: "STOP:turn\n", stampWritten: created.Add(15 * time.Minute), beatWritten: created.Add(40 * time.Minute)},
+			},
+			wantAt:    created.Add(40 * time.Minute),
+			wantFound: true,
+		},
+		{
 			name: "OnlyRunsOfAnotherStrandReadNone",
 			runs: map[string]activityRun{"run-c": other},
 		},
@@ -591,25 +601,25 @@ func TestReadStrandHookActivity(t *testing.T) {
 				writeActivityRun(t, root, name, run, created, eventsWritten)
 			}
 
-			at, found, err := ReadStrandHookActivity(Config{RunDir: root}, t.TempDir(), driver)
+			at, found, err := ReadStrandSessionWrites(Config{RunDir: root}, t.TempDir(), driver)
 
 			if err != nil || found != tt.wantFound || !at.Equal(tt.wantAt) {
-				t.Errorf("ReadStrandHookActivity() = %v, %v, %v; want %v, %v, nil", at, found, err, tt.wantAt, tt.wantFound)
+				t.Errorf("ReadStrandSessionWrites() = %v, %v, %v; want %v, %v, nil", at, found, err, tt.wantAt, tt.wantFound)
 			}
 		})
 	}
 
 	t.Run("AnAbsentRootReadsNone", func(t *testing.T) {
 		t.Parallel()
-		at, found, err := ReadStrandHookActivity(Config{RunDir: filepath.Join(t.TempDir(), "missing")}, t.TempDir(), driver)
+		at, found, err := ReadStrandSessionWrites(Config{RunDir: filepath.Join(t.TempDir(), "missing")}, t.TempDir(), driver)
 		if err != nil || found || !at.IsZero() {
-			t.Errorf("ReadStrandHookActivity() = %v, %v, %v; want the zero time, false, nil", at, found, err)
+			t.Errorf("ReadStrandSessionWrites() = %v, %v, %v; want the zero time, false, nil", at, found, err)
 		}
 	})
 }
 
 // writeActivityRun writes a run directory named name under root.
-// It writes run.json, the activity stamp when the run sets one, and the events file.
+// It writes run.json, the activity stamp and the session beat when the run sets them, and the events file.
 // The events file is stamped with eventsWritten unless the run has none.
 func writeActivityRun(t *testing.T, root, name string, run activityRun, created, eventsWritten time.Time) {
 	t.Helper()
@@ -626,12 +636,15 @@ func writeActivityRun(t *testing.T, root, name string, run activityRun, created,
 	if err := saveRunState(runDir, state); err != nil {
 		t.Fatal(err)
 	}
-	if !run.stampWritten.IsZero() {
-		stampPath := filepath.Join(runDir, ActivityStampFileName)
-		if err := os.WriteFile(stampPath, nil, 0o644); err != nil {
+	for fileName, written := range map[string]time.Time{ActivityStampFileName: run.stampWritten, SessionBeatFileName: run.beatWritten} {
+		if written.IsZero() {
+			continue
+		}
+		path := filepath.Join(runDir, fileName)
+		if err := os.WriteFile(path, nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Chtimes(stampPath, run.stampWritten, run.stampWritten); err != nil {
+		if err := os.Chtimes(path, written, written); err != nil {
 			t.Fatal(err)
 		}
 	}

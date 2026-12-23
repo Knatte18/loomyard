@@ -69,9 +69,9 @@
 // It has work again once the halt's binary or resume re-step is due, or a failed resume stop is written again.
 // A revive spent by finding no driver strand is unspent again by a driver record written after that finding.
 // DriverRecords names those records: the beat the child's `--until-stop` waiter rewrites,
-// and the run files the hooks of an llm driver session write as that session works.
+// and the run files an llm driver session writes while it is open.
 // DriverLive reads them, spawning no process.
-// A fresh one tells that the driver ran its waiter, or worked in its session, within shedverbs.DriverBeatStale.
+// A fresh one tells that the driver ran its waiter, or had its session open, within shedverbs.DriverBeatStale.
 //
 // The InnerRun row notifies through the injected Notify seam (notice.go).
 // A notice is one line, sent once per episode and informational: a delivery failure is only warned about.
