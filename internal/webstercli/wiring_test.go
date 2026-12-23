@@ -681,14 +681,14 @@ func TestWireHub_LanguageSkills(t *testing.T) {
 	}{
 		{
 			name:         "ListedSkillsAndRenameToolsReachRunBeginAndRecoverDepsAndGateTiersRenderFromGateYaml",
-			fileContents: "skills:\n  - scribe:golang-comments\n  - scribe:golang-testing\nverify_tiers:\n  - a retired key still set\nrename_tools:\n  - rename Go symbols with gopls rename\nrename_checks:\n  - gopls version\n",
-			wantSkills:   []string{"scribe:golang-comments", "scribe:golang-testing"},
+			fileContents: "skills:\n  - scribe:golang-code\n  - scribe:golang-testing\nverify_tiers:\n  - a retired key still set\nrename_tools:\n  - rename Go symbols with gopls rename\nrename_checks:\n  - gopls version\n",
+			wantSkills:   []string{"scribe:golang-code", "scribe:golang-testing"},
 			wantRename:   []string{"rename Go symbols with gopls rename"},
 			wantChecks:   []string{"gopls version"},
 		},
 		{
 			name:         "EntryWithLeadingSpaceIsRefused",
-			fileContents: "skills:\n  - \" scribe:golang-comments\"\n",
+			fileContents: "skills:\n  - \" scribe:golang-code\"\n",
 			wantRefusal:  true,
 		},
 		{

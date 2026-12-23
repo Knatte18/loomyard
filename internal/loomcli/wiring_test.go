@@ -1126,9 +1126,9 @@ func TestWire_LanguageSkills(t *testing.T) {
 	}{
 		{
 			name:          "a listed language reaches the Webster deps and the darn writer after its own, and a retired verify_tiers still loads",
-			content:       "skills:\n  - scribe:golang-comments\n  - scribe:golang-testing\nverify_tiers:\n  - build first\n  - vet second\nrename_tools:\n  - gopls rename\n",
+			content:       "skills:\n  - scribe:golang-code\n  - scribe:golang-testing\nverify_tiers:\n  - build first\n  - vet second\nrename_tools:\n  - gopls rename\n",
 			gate:          "two",
-			wantSkills:    []string{"scribe:golang-comments", "scribe:golang-testing"},
+			wantSkills:    []string{"scribe:golang-code", "scribe:golang-testing"},
 			wantGateTiers: "- language: none, which a plan of the hub's none row writes in its overview\n- tier0:",
 			wantTools:     []string{"gopls rename"},
 		},
@@ -1152,7 +1152,7 @@ func TestWire_LanguageSkills(t *testing.T) {
 		},
 		{
 			name:    "an empty rename_tools entry halts wire naming rename_tools and the way forward",
-			content: "skills:\n  - scribe:golang-comments\nrename_tools: [\"\"]\n",
+			content: "skills:\n  - scribe:golang-code\nrename_tools: [\"\"]\n",
 			wantErr: "lym config language",
 			wantKey: "rename_tools",
 		},

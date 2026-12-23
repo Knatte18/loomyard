@@ -128,11 +128,11 @@ func TestConfig_SkillsAppendsExtraWithoutRepeats(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
-	got, err := cfg.Skills(agentconfig.RoleDarn, []string{"scribe:testing", "scribe:golang-comments"})
+	got, err := cfg.Skills(agentconfig.RoleDarn, []string{"scribe:testing", "scribe:golang-code"})
 	if err != nil {
 		t.Fatalf("Skills() error = %v", err)
 	}
-	want := []string{"scribe:prose", "scribe:code-quality", "scribe:testing", "scribe:golang-comments"}
+	want := []string{"scribe:prose", "scribe:code-quality", "scribe:testing", "scribe:golang-code"}
 	if !slices.Equal(got, want) {
 		t.Errorf("Skills(darn, extra) = %v; want %v", got, want)
 	}

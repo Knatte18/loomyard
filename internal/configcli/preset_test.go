@@ -52,7 +52,7 @@ func TestApplyPreset(t *testing.T) {
 			wantWritten: []string{"gate", "lenses", "language"},
 			wantBuild:   "{ [ -f node_modules/.package-lock.json ] && [ ! package-lock.json -nt node_modules/.package-lock.json ] && [ ! package.json -nt node_modules/.package-lock.json ]; } || npm ci --ignore-scripts && npx tsc --noEmit",
 			wantTier0:   "npx vitest run {targets} {args}",
-			wantSkills:  []string{"scribe:typescript-comments", "scribe:typescript-testing", "scribe:typescript-build"},
+			wantSkills:  []string{"scribe:typescript-code", "scribe:typescript-testing"},
 		},
 		{
 			name:        "the python preset sets the pytest gate, the python lenses, the python skills, rope and the python guard",
@@ -61,7 +61,7 @@ func TestApplyPreset(t *testing.T) {
 			wantWritten: []string{"gate", "lenses", "language", "shuttle"},
 			wantBuild:   "uv venv --relocatable --allow-existing .venv && uv export --frozen --no-emit-project --format requirements-txt --output-file .venv/requirements.txt && uv pip install --python .venv/bin/python -r .venv/requirements.txt",
 			wantTier0:   `.venv/bin/python -m pytest {targets} -m "not slow" {args}`,
-			wantSkills:  []string{"scribe:python-comments", "scribe:python-testing", "scribe:python-build"},
+			wantSkills:  []string{"scribe:python-code", "scribe:python-testing"},
 		},
 		{
 			name:        "the rust preset sets the nextest gate and the rust lenses",

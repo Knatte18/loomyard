@@ -78,7 +78,7 @@ Do not flag any of the following as a finding:
   The diff follows the target repository's constraints document if it has one, and the docs it names for the kind of change the diff makes land in the same diff.
   A rule written in that document outranks a convention inferred from the surrounding code.
 - **Comment-convention compliance.**
-  Any new or changed comment follows scribe, which `scribe:code-quality` and the comment skill of the diff's language define;
+  Any new or changed comment follows scribe, which `scribe:code-quality` and the code skill of the diff's language define;
   the style of the surrounding code is never a reason to depart from it.
   A line width is never inferred from the surrounding code.
   A comment's line breaks and wrapping are never a finding; the gate's comment lint alone checks them.

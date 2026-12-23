@@ -3,15 +3,15 @@
 > **Status: implemented; a durable convention doc, not a module-design draft.**
 > It is the standing rationale for a cross-cutting rule this repository's own code follows,
 > so the [documentation lifecycle](overview.md#documentation-lifecycle) does not treat it as a deletion candidate.
-> The operative rule lives in the shared `scribe` plugin's `code-quality` and `golang-comments` skills, which an agent loads and follows.
+> The operative rule lives in the shared `scribe` plugin's `code-quality` and `golang-code` skills, which an agent loads and follows.
 > The plugin is [`Knatte18/scribe`](https://github.com/Knatte18/scribe), under `plugins/scribe/skills/`.
 > This document is the "why" behind the rule, not the rule text.
 > C#/Python versions are deferred until Go is proven.
 
 ## The rule
 
-The canonical text is the Comments section of the `scribe:code-quality` skill in `Knatte18/scribe`.
-It holds the two exceptions and the information-triage list.
+The canonical text is the Docstrings section of the `scribe:code-quality` skill in `Knatte18/scribe`.
+It holds the exceptions.
 In short: a doc comment states only what its symbol does and why it exists, as a standalone contract;
 it never refers to, compares itself with, or depends on any other named symbol.
 
@@ -40,12 +40,13 @@ The `impact` and `refs` verbs are not implemented; this section documents the in
 
 Enforcement has two tiers:
 
-1. **Review discipline**, carried by the `code-quality`/`golang-comments` skills above.
+1. **Review discipline**, carried by the `code-quality`/`golang-code` skills above.
    No mechanical check of the cross-reference rule exists.
 2. **Once `quarry impact` and `refs` exist — a lint pass, advisory not a hard gate.**
    Because the rule has no "except when load-bearing" carve-out, the check is a clean mechanical target:
    flag any identifier-shaped token in a doc comment that resolves to a symbol outside the current type or package.
-   The check excludes the two exceptions in `code-quality`'s Comments section: self-reference and stdlib/language contracts.
+   The check excludes the exceptions in `code-quality`'s Docstrings section:
+   the symbol itself, its signature, a type's members, and stdlib/language contracts.
    No judgment about necessity is required; the rule is absolute, so a hit is always a violation.
 
 Loading the skills does not depend on model discretion, and no stencil asks an agent to load a skill.

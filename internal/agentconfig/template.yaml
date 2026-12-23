@@ -13,7 +13,7 @@ skills:  # the skills each role lym starts loads in its first turn, in order, ke
   conflict-resolver: [scribe:prose, scribe:code-quality, scribe:testing]
   darn: [scribe:prose, scribe:code-quality, scribe:testing]
   describer: [scribe:prose]
-  discussion: [scribe:prose, scribe:conversation]
+  discussion: [scribe:prose, scribe:conversation, scribe:testing]
   discussion-advisor: [scribe:prose]
   drift-expect: [scribe:prose]
   drift-judge: [scribe:prose]

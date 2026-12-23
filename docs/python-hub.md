@@ -175,7 +175,7 @@ A Python hub's code-writing and reviewing roles load the Python skills through `
 `language.rename_checks` holds a command that proves the invocation runs on this machine:
 
 ```yaml
-skills: [scribe:python-comments, scribe:python-testing, scribe:python-build]
+skills: [scribe:python-code, scribe:python-testing]
 rename_tools:
   - For a Python symbol, rename it with rope through `uv run --no-project --with rope python <script>` from the worktree root, one rope rename per symbol pair.
 rename_checks:

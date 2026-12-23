@@ -79,8 +79,8 @@ func TestPrepare_TellsTheSessionWhatItsSubagentsGet(t *testing.T) {
 	}{
 		{
 			name:        "WithSkills",
-			skills:      []string{"scribe:prose", "scribe:golang-comments"},
-			wantPassage: []string{"`high` on fable, `medium` on any other model", noCDBrief, "Your skills are scribe:prose, scribe:golang-comments.", gateRule},
+			skills:      []string{"scribe:prose", "scribe:golang-code"},
+			wantPassage: []string{"`high` on fable, `medium` on any other model", noCDBrief, "Your skills are scribe:prose, scribe:golang-code.", gateRule},
 			wantTTL:     "5m",
 		},
 		{

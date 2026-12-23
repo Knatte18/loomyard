@@ -236,11 +236,11 @@ A TypeScript hub's code-writing and reviewing roles load the TypeScript skills t
 after the skills their own roles name:
 
 ```yaml
-skills: [scribe:typescript-comments, scribe:typescript-testing, scribe:typescript-build]
+skills: [scribe:typescript-code, scribe:typescript-testing]
 ```
 
 The scribe plugin ships them, beside its Go, Python and C# sets:
-TSDoc and inline comments, vitest tests, and the type check, lint, build and test commands.
+one for TypeScript code and its TSDoc comments, and one for vitest tests.
 
 ## Lenses and rename tools
 

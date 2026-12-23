@@ -38,7 +38,7 @@ func TestSessionSpec(t *testing.T) {
 		Slug:               "try-the-thing",
 		WorktreeRoot:       "/work/try-the-thing",
 		DecisionRecordPath: "/work/try-the-thing/decision.md",
-		LanguageSkills:     []string{"scribe:golang-comments", "scribe:golang-testing"},
+		LanguageSkills:     []string{"scribe:golang-code", "scribe:golang-testing"},
 		Engines:            fixedEngineNamer{},
 	}
 	cfg := Config{Agent: "opus[high]"}

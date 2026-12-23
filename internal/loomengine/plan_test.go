@@ -424,8 +424,13 @@ func checkDiscussionSeats(advisors int, interactive bool) func(*testing.T, built
 			requireHolds(t, "advisor "+advisor.Name+" prompt", b.prompts[advisor.Name], "`ly:"+seatSlug+":discussion`", DiscussionAdvisorNotes(layout, advisor.Name), seatSlug)
 		}
 		for seat, prompt := range b.prompts {
-			if strings.Contains(prompt, "{{") || strings.Contains(prompt, "scribe:") || strings.Contains(prompt, "--auto") || unboundedAskOperator(prompt) {
-				t.Errorf("%s prompt carries an unrendered marker, a skill name, --auto or an ask-the-operator sentence:\n%s", seat, prompt)
+			unexpected := prompt
+			if seat == chair.Name {
+				// The chair's role starts with this skill loaded, so its prompt may point at it.
+				unexpected = strings.ReplaceAll(prompt, "`scribe:testing`", "")
+			}
+			if strings.Contains(prompt, "{{") || strings.Contains(unexpected, "scribe:") || strings.Contains(prompt, "--auto") || unboundedAskOperator(prompt) {
+				t.Errorf("%s prompt carries an unrendered marker, a skill name its role does not load, --auto or an ask-the-operator sentence:\n%s", seat, prompt)
 			}
 		}
 		if strings.Contains(strings.ToLower(chairPrompt), "twill") {

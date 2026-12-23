@@ -430,13 +430,13 @@ The gate holds each Go test package to that by its count of tests.
 
 ## Test economy
 
-The rule on which tests a change adds, keeps or merges, and what a review raises about them,
-holds for every repository and stands once, in the shipped stencil `contracts/stencils/loom/loom-fragment-test-economy.md`.
-A brief includes it by name, and a review rubric points at it, so neither restates it.
+The general rule on which tests a change adds, keeps or merges stands in the `scribe:testing` skill.
+What lym adds to it, and what a review raises about tests, holds for every repository
+and stands once, in the shipped stencil `contracts/stencils/loom/loom-fragment-test-economy.md`.
+A brief includes the stencil by name, and a review rubric points at it, so neither restates it.
 Review enforces it, and the gate holds its rows-over-new-tests part,
 as [A package holds to its test count](#a-package-holds-to-its-test-count) says.
-That rule wins where `scribe:testing` and `scribe:golang-testing` differ from it:
-no rule asks to cover every path, case or edge.
+The stencil wins where `scribe:testing` or `scribe:golang-testing` differs from it.
 This section keeps only this repository's own parts.
 
 - A behavior is tested at the lowest tier its real modules run in.

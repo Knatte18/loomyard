@@ -36,6 +36,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/heddleengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubreconcile"
+	"github.com/Knatte18/loomyard/internal/languageconfig"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/runprofile"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
@@ -441,6 +442,7 @@ func assertRendered(t *testing.T, anchor string, want bool) {
 // It applies a reinterpretation, carries a template change into a seed-only file and reseeds the deleted default.
 // It moves the hub to two autonomy levels and carries drift.judge_ask_parent's new default through every file kind,
 // and a false set again after the carries is kept by the second walk.
+// It writes scribe's new skill names into a language.yaml that holds the old ones.
 // A second walk commits and mails nothing, yet asks for the board's sync again, so a commit left unpushed is pushed too.
 // A pair call reconciles its pair alone.
 // A walk that fails in the pair names the file, leaves its tree as it was and still mails what it moved.
@@ -475,7 +477,7 @@ func TestEnsure_StaleWalk(t *testing.T) {
 		"fixture: the pair's beam.yaml sets a renamed value and a cell of a folded row")
 	// The copied hub's board tracks the markers of the reinterpretations under test.
 	// They move the hub to two autonomy levels and carry drift.judge_ask_parent's new default.
-	// They also flag the settings that now apply at every level.
+	// They also flag the settings that now apply at every level, and rename scribe's skills.
 	// This machine has carried the default change into its local drift files.
 	// Every one of those steps is made pending again, so the walk carries each file kind.
 	var pendingMarkers []string
@@ -484,11 +486,12 @@ func TestEnsure_StaleWalk(t *testing.T) {
 		dobbyengine.AutonomyTwoLevelsReinterpretationID, dobbyengine.ProfileAutonomyTwoLevelsReinterpretationID,
 		driftengine.JudgeAskParentDefaultReinterpretationID, driftengine.ProfileJudgeAskParentDefaultReinterpretationID,
 		loomengine.RaddleAutoApproveEveryLevelReinterpretationID, loomengine.DiscussionInteractiveEveryLevelReinterpretationID,
+		languageconfig.ScribeCodeSkillsReinterpretationID,
 	} {
 		pendingMarkers = append(pendingMarkers, filepath.ToSlash(configengine.ReinterpretedMarkerRel(id)))
 	}
 	gitkit.Git(t, board, append([]string{"rm", "-q", "--"}, pendingMarkers...)...)
-	gitkit.Git(t, board, "commit", "-q", "-m", "fixture: the autonomy and judge_ask_parent reinterpretations not yet applied")
+	gitkit.Git(t, board, "commit", "-q", "-m", "fixture: the reinterpretations under test not yet applied")
 	if err := os.Remove(filepath.Join(configengine.ScratchDir(board), "carried-"+driftengine.JudgeAskParentDefaultReinterpretationID)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("remove the machine's carried marker: %v", err)
 	}
@@ -500,6 +503,9 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	pairDriftLocal := configengine.LocalFile(pair, "drift")
 	gitkit.CommitFile(t, board, driftRel, "judge_ask_parent: false\njudge_interactive: true\n", "fixture: the hub's drift.yaml holds an explicit judge_ask_parent false")
 	gitkit.CommitFile(t, board, motifRel, "discussion:\n  interactive: true\n", "fixture: the hub's motif.yaml sets discussion.interactive")
+	gitkit.CommitFile(t, board, configengine.ConfigFileRel("language"),
+		"skills: ['scribe:golang-comments', 'scribe:golang-testing', 'scribe:golang-code', 'scribe:golang-build', 'scribe:python-comments'] # such as scribe:golang-comments\n",
+		"fixture: the hub's language.yaml names scribe's old skills beside a new one")
 	writeFile(t, pairDriftLocal, "judge_ask_parent: false\n")
 	gitkit.CommitFile(t, board, "board.json", `{"version":1,"entries":[{"id":0,"slug":"rs","title":"RS","kind":"task","labels":["bug"],`+
 		`"run_settings":{"beam":{"autonomy":"off"},"drift":{"judge_ask_parent":false}}}]}`, "fixture: an entry whose run_settings hold the level off and a judge_ask_parent false")
@@ -595,6 +601,8 @@ func TestEnsure_StaleWalk(t *testing.T) {
 		{configengine.ConfigFile(board, "drift"), map[string]any{"judge_interactive": true}},
 		// The hub's motif.yaml is only flagged.
 		{configengine.ConfigFile(board, "motif"), map[string]any{"discussion": map[string]any{"interactive": true}}},
+		// The hub's language.yaml names each code skill once and no build skill.
+		{configengine.ConfigFile(board, "language"), map[string]any{"skills": []any{"scribe:golang-code", "scribe:golang-testing", "scribe:python-code"}}},
 	} {
 		var got map[string]any
 		data := readOrEmpty(t, tt.file)
@@ -676,6 +684,7 @@ func TestEnsure_StaleWalk(t *testing.T) {
 			"profiles.yaml mine.darn beam.autonomy: off is retired; it now reads halts",
 			"note-to-task@full", "release-draft@halts", "resume@halts: operator",
 			"judge_ask_parent", "judge_interactive", "discussion.interactive",
+			"language.yaml renamed scribe:<language>-comments", "language.yaml dropped scribe:<language>-build",
 		} {
 			if !strings.Contains(rewrites[0], want) {
 				t.Errorf("reinterpretation notice = %q; want it to name %q", rewrites[0], want)

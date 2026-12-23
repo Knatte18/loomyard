@@ -224,7 +224,7 @@ languages:
       lenses:
         lens_set: python
       language:
-        skills: [scribe:python-comments, scribe:python-testing, scribe:python-build]
+        skills: [scribe:python-code, scribe:python-testing]
         rename_tools:
           - For a Python symbol, rename it with rope through `uv run --no-project --with rope python <script>` from the worktree root, one rope rename per symbol pair.
         rename_checks:
@@ -322,7 +322,7 @@ languages:
       lenses:
         lens_set: typescript
       language:
-        skills: [scribe:typescript-comments, scribe:typescript-testing, scribe:typescript-build]
+        skills: [scribe:typescript-code, scribe:typescript-testing]
 
   - name: rust
     files:

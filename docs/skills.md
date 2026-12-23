@@ -109,9 +109,8 @@ The asymmetry mirrors burler: rich read-input, narrow validatable write.
 
 | Skill | Purpose |
 |---|---|
-| `golang-build` | Go build / test commands |
+| `golang-code` | Go code and godoc rules |
 | `golang-testing` | Go testing conventions |
-| `golang-comments` | godoc / comment rules |
 
 ### `raddle` — standalone nav-doc plugin (`loom` drives it diff-scoped)
 

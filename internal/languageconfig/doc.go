@@ -16,6 +16,8 @@
 // An empty skills list leaves every role's skills as without the module.
 // It never checks that a named skill exists.
 //
+// RenameScribeSkills rewrites a hub's file that still names scribe's former per-language comments and build skills.
+//
 // A content failure is an unparseable file, a local override holding any key, or a value that is not a list of strings.
 // An entry that is empty, has leading or trailing whitespace, or in language.rename_tools holds a line break is one too.
 // A content failure returns an error marked configengine.ErrInvalid that wraps ErrUnusable.

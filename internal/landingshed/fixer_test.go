@@ -35,7 +35,7 @@ func newFixerInputs(t *testing.T, mode FixerMode) FixerInputs {
 		TaskBranch:         "task-branch",
 		ParentBranch:       "parent-branch",
 		Slug:               "my-slug",
-		LanguageSkills:     []string{"scribe:golang-build"},
+		LanguageSkills:     []string{"scribe:golang-code"},
 	}
 }
 
@@ -73,7 +73,7 @@ func TestFixerTable(t *testing.T) {
 		if lead.ConfigRole != agentconfig.RoleMergeFixer {
 			t.Errorf("lead ConfigRole = %q; want %q", lead.ConfigRole, agentconfig.RoleMergeFixer)
 		}
-		if want := []string{"scribe:golang-build"}; !slices.Equal(lead.Skills, want) {
+		if want := []string{"scribe:golang-code"}; !slices.Equal(lead.Skills, want) {
 			t.Errorf("lead skills = %v; want %v", lead.Skills, want)
 		}
 		if table.Values["mode"] != string(FixerModeFinalize) || table.Values["merged_tip"] != "merged456" {
