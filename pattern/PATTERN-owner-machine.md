@@ -26,6 +26,7 @@ The rest of a Finalize already past its parent-side merge finishes on the run's 
   An entry owned elsewhere is handed over by the catch-up, naming `lym adopt`.
   In the pusher's check, a run origin ended while the parent lacks its work sends its tips to rescue branches.
   So does a run with a branch of its own that origin moved past, rewound, rewrote or no longer has; neither is paused.
+  A rescue of the code branch refused over a secret file is the exception, and pauses the run.
   Any other stop of that check pauses the run and lets the push go.
   The other checks stop their push on an ended run or such an own branch without pausing the run, naming what moved.
   On any other branch stop they pause the run.

@@ -122,16 +122,6 @@ func (c Config) SecretPathMatcher() (secretpath.Matcher, error) {
 	return m, nil
 }
 
-// LoadSecretPathMatcher loads fabric configuration under dirs and returns its SecretPathMatcher.
-// It serves a module that refuses a secret file in commits fabric does not make.
-func LoadSecretPathMatcher(dirs configengine.Dirs) (secretpath.Matcher, error) {
-	cfg, err := LoadConfig(dirs)
-	if err != nil {
-		return secretpath.Matcher{}, err
-	}
-	return cfg.SecretPathMatcher()
-}
-
 // Dirs returns the pathspec as a slice of directory names, split on whitespace.
 func (c Config) Dirs() []string {
 	return strings.Fields(c.Pathspec)

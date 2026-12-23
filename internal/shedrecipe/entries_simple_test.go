@@ -45,8 +45,6 @@ func zeroEnvField(env Env, field string) Env {
 		env.WeaverDeps.CommitRecords = nil
 	case "WeaverDeps.RecordsHead":
 		env.WeaverDeps.RecordsHead = nil
-	case "WeaverDeps.SecretPaths":
-		env.WeaverDeps.SecretPaths = nil
 	case "Pawl.Slug":
 		env.Pawl.Slug = ""
 	case "Pawl.RunID":

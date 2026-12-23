@@ -212,24 +212,6 @@ func requireCurrentSHA(t *testing.T, repo *gitrepo.Repo) string {
 	return sha
 }
 
-// requireSameFiles fails the test unless got lists exactly the files in want, in any order.
-func requireSameFiles(t *testing.T, call string, got []string, want ...string) {
-	t.Helper()
-
-	wantSet := map[string]bool{}
-	for _, f := range want {
-		wantSet[f] = true
-	}
-	if len(got) != len(wantSet) {
-		t.Fatalf("%s = %v; want exactly %v", call, got, want)
-	}
-	for _, f := range got {
-		if !wantSet[f] {
-			t.Errorf("%s contains unexpected file %q", call, f)
-		}
-	}
-}
-
 // branchSHA returns the full SHA that ref resolves to in the repository at dir, or "" when the ref does not exist.
 func branchSHA(t *testing.T, dir, ref string) string {
 	t.Helper()

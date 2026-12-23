@@ -137,27 +137,38 @@ func TestPusherDeps(t *testing.T) {
 		}
 	})
 
+	pairCall := pushCall{
+		prime: prime, l: pair, slug: "task",
+		push: pairteardown.RunPush{
+			LockWait:       fabriclayout.StatusPushLockWait,
+			TeardownWait:   fabriclayout.StatusPushLockWait,
+			OwedUnrecorded: true,
+			SingleAttempt:  true,
+			InsidePair:     true,
+			Context:        context.Background(),
+		},
+	}
 	tests := []struct {
 		name      string
 		target    runpusher.Target
+		pushErr   error
 		wantCall  pushCall
 		wantGuard bool
+		wantPause bool
 	}{
 		{
-			name:   "APairPushesItsPairForItsSlugInsideThePair",
-			target: runpusher.Target{Location: pair, Slug: "task", Pair: true},
-			wantCall: pushCall{
-				prime: prime, l: pair, slug: "task",
-				push: pairteardown.RunPush{
-					LockWait:       fabriclayout.StatusPushLockWait,
-					TeardownWait:   fabriclayout.StatusPushLockWait,
-					OwedUnrecorded: true,
-					SingleAttempt:  true,
-					InsidePair:     true,
-					Context:        context.Background(),
-				},
-			},
+			name:      "APairPushesItsPairForItsSlugInsideThePair",
+			target:    runpusher.Target{Location: pair, Slug: "task", Pair: true},
+			wantCall:  pairCall,
 			wantGuard: true,
+		},
+		{
+			name:      "APairsPushRefusedOverASecretFilePausesItsRun",
+			target:    runpusher.Target{Location: pair, Slug: "task", Pair: true},
+			pushErr:   fabricengine.ErrSecretFile,
+			wantCall:  pairCall,
+			wantGuard: true,
+			wantPause: true,
 		},
 		{
 			name:   "ThePrimePushesItsOwnRecordsNamingNoRun",
@@ -180,13 +191,22 @@ func TestPusherDeps(t *testing.T) {
 			var calls []pushCall
 			pushRun := func(prime, l *lymcwd.Location, slug string, push pairteardown.RunPush) error {
 				calls = append(calls, pushCall{prime: prime, l: l, slug: slug, push: push})
-				return nil
+				return tt.pushErr
+			}
+			paused := false
+			check := stoppingPrePushCheck()
+			check.pauseRun = func(string) (bool, error) {
+				paused = true
+				return true, nil
 			}
 
-			deps := pusherDeps(prime, tt.target, stoppingPrePushCheck(), pushRun, context.Background())
+			deps := pusherDeps(prime, tt.target, check, pushRun, context.Background())
 
-			if err := deps.Push(); err != nil {
-				t.Fatalf("Push() error = %v; want nil", err)
+			if err := deps.Push(); !errors.Is(err, tt.pushErr) {
+				t.Fatalf("Push() error = %v; want %v", err, tt.pushErr)
+			}
+			if paused != tt.wantPause {
+				t.Errorf("run paused = %t; want %t", paused, tt.wantPause)
 			}
 			if !reflect.DeepEqual(calls, []pushCall{tt.wantCall}) {
 				t.Errorf("pushRun calls = %+v; want %+v", calls, []pushCall{tt.wantCall})

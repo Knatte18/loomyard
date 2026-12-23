@@ -256,7 +256,6 @@ var intentionallyNil = map[string]string{
 	"WeaverDeps.Reed":                     "loom-only seam, batten runs no weaver",
 	"WeaverDeps.CommitRecords":            "loom-only seam, batten runs no weaver",
 	"WeaverDeps.RecordsHead":              "loom-only seam, batten runs no weaver",
-	"WeaverDeps.SecretPaths":              "loom-only seam, batten runs no weaver",
 	"WeaverDeps.Geom.Index":               "loom-only seam, batten runs no weaver",
 	"WeaverDeps.Geom.VerifyHold":          "loom-only seam, batten runs no weaver",
 	"RunState.StateHistory":               "loom-only seam, batten runs no weaver",

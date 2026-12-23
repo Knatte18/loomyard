@@ -1,4 +1,4 @@
-// secretpath_test.go covers which paths a Matcher refuses, the malformed-pattern refusal and the hit rendering.
+// secretpath_test.go covers which paths a Matcher refuses and the malformed-pattern refusal.
 
 package secretpath_test
 
@@ -62,16 +62,13 @@ func TestNew_RefusesMalformedPattern(t *testing.T) {
 	}
 }
 
-func TestHits_DescribeNamesEachPathAndPattern(t *testing.T) {
+func TestHits_NamesEachPathAndPattern(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	var m secretpath.Matcher
 	hits := m.Hits([]string{"README.md", "keys/id_rsa", ".env"})
 	want := []secretpath.Hit{{Path: "keys/id_rsa", Pattern: "id_rsa"}, {Path: ".env", Pattern: ".env"}}
 	if !reflect.DeepEqual(hits, want) {
-		t.Fatalf("Hits() = %v; want %v", hits, want)
-	}
-	if got, want := secretpath.Describe(hits), "keys/id_rsa (pattern id_rsa), .env (pattern .env)"; got != want {
-		t.Errorf("Describe() = %q; want %q", got, want)
+		t.Errorf("Hits() = %v; want %v", hits, want)
 	}
 }

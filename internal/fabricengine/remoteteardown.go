@@ -240,9 +240,33 @@ func (r *teardownRun) readLocalSides(facts *fabriccore.TeardownFacts) (fabriccor
 		}
 	}
 	if r.job.Kind == fabriccore.TeardownKindDiscard || r.job.DeleteTaskOnOrigin {
-		facts.Code, err = r.readLocalSide(r.location.WorktreePath())
+		if facts.Code, err = r.readLocalSide(r.location.WorktreePath()); err == nil {
+			facts.Code.LocalTags, err = r.publishableTags(r.location.WorktreePath(), facts.Code.LocalTags)
+		}
 	}
 	return fabriccore.StoreCode, err
+}
+
+// publishableTags returns those of tags in the code store at dir whose push publishes no secret file.
+func (r *teardownRun) publishableTags(dir string, tags []string) ([]string, error) {
+	if len(tags) == 0 {
+		return nil, nil
+	}
+	refs, err := r.reads.localRefs(dir)
+	if err != nil {
+		return nil, fmt.Errorf("list the local archive tags of %q in %s: %w", r.job.Slug, dir, err)
+	}
+	var publishable []string
+	for _, tag := range tags {
+		ok, err := holdsPublishableCommit(r.reads.repo(dir), dir, refs["refs/tags/"+tag])
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			publishable = append(publishable, tag)
+		}
+	}
+	return publishable, nil
 }
 
 func (r *teardownRun) readLocalSide(dir string) (fabriccore.TeardownSide, error) {
@@ -379,6 +403,15 @@ func archiveTagPushOf(reader *snapshotReader, dir, slug, tip string) *fabriccore
 	return &fabriccore.ArchiveTagPush{Dir: dir, Tag: tag, Destination: ns.Tag(tag), Remote: originRemoteName}
 }
 
+// codeTagPushOf is archiveTagPushOf for a tag of the code store.
+// It is nil too when the push would publish a secret file, or when that cannot be checked.
+func codeTagPushOf(reader *snapshotReader, dir, slug, tip string) *fabriccore.ArchiveTagPush {
+	if publishable, err := holdsPublishableCommit(reader.repo(dir), dir, tip); err != nil || !publishable {
+		return nil
+	}
+	return archiveTagPushOf(reader, dir, slug, tip)
+}
+
 // noticeRemoteTeardown logs every failed remote step of job and of its follow-up and mails the hub's orch one line.
 // A kept branch is no failure and mails nothing.
 // weftRoot is the records repository's root, empty when it could not be found.
@@ -399,7 +432,7 @@ func teardownFailures(reader *snapshotReader, job fabriccore.TeardownJob, out re
 	var push *fabriccore.ArchiveTagPush
 	if out.err != nil {
 		if job.Kind == fabriccore.TeardownKindDiscard {
-			push = archiveTagPushOf(reader, job.Worktree, job.Slug, job.TaskTip)
+			push = codeTagPushOf(reader, job.Worktree, job.Slug, job.TaskTip)
 		} else {
 			push = archiveTagPushOf(reader, weftRoot, job.Slug, job.WeftTip)
 		}

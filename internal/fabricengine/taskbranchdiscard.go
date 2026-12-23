@@ -143,14 +143,21 @@ func (s *discardRead) readOrigin(reader *snapshotReader) error {
 	}
 	s.facts.HasOrigin = true
 	tip, err := remoteHeadTip(repo, repoDir, branch)
-	if err != nil || tip == "" {
+	if err != nil {
 		return err
 	}
-	if _, err := repo.FetchWithArgs(originRemoteName, "refs/heads/"+branch); err != nil {
-		return fmt.Errorf("fetch task branch %q from %q: %w", branch, originRemoteName, err)
+	if tip != "" {
+		if _, err := repo.FetchWithArgs(originRemoteName, "refs/heads/"+branch); err != nil {
+			return fmt.Errorf("fetch task branch %q from %q: %w", branch, originRemoteName, err)
+		}
+		s.facts.OriginTip = tip
 	}
-	s.facts.OriginTip = tip
-	return nil
+	if s.facts.LocalTip == "" {
+		return nil
+	}
+	publishable, err := holdsPublishableCommit(repo, repoDir, s.facts.LocalTip)
+	s.facts.LocalTipWithheld = !publishable
+	return err
 }
 
 // readAncestry reads first whether origin's tip holds the local one, and on the next call the reverse.

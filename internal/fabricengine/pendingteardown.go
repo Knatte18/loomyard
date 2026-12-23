@@ -191,7 +191,7 @@ func pendingTeardownRecords(reader *snapshotReader, hubPath string) ([]fabriclay
 					}
 				}
 			case fabriccore.TeardownKindDiscard:
-				pushes = append(pushes, archiveTagPushOf(reader, record.Worktree, record.Slug, record.TaskTip))
+				pushes = append(pushes, codeTagPushOf(reader, record.Worktree, record.Slug, record.TaskTip))
 			}
 			record.WayForward = fabriccore.PendingWayForward(record, pushes...)
 		}

@@ -170,19 +170,6 @@ func commitsFromBatchCheck(output string) ([]string, error) {
 	return commits, nil
 }
 
-// addedPaths returns, sorted, the repository-relative paths that a commit in base..head adds over its first parent.
-// A commit reachable from the run's parent branch is left out, unless that branch cannot be resolved.
-func addedPaths(worktree, base, head string, parentBranch ParentBranchFunc) ([]string, error) {
-	repo := gitrepo.New(worktree)
-	// An unresolved parent branch gives no tips, which leaves the wider range: it still holds every commit of the batch.
-	tips, _ := resolveParentTips(repo, parentBranch)
-	paths, err := repo.AddedFilesInCommits(base, head, tips...)
-	if err != nil {
-		return nil, fmt.Errorf("weaver: paths added between %s and %s in %s: %w", base, head, worktree, err)
-	}
-	return paths, nil
-}
-
 // departureTrailerKey is the trailer key a commit message declares a PATTERN departure under.
 const departureTrailerKey = "Pattern-Departure:"
 

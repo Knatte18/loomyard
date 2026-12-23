@@ -1,6 +1,6 @@
 // revwalk.go holds the commit walks that run git.
 // They cover the commit list and count of a CommitQuery and the recent and first-parent messages.
-// They also cover the trailer scan, the commit subjects and the author of a commit.
+// They also cover the paths commits add, the trailer scan, the commit subjects and the author of a commit.
 
 package gitrepo
 
@@ -119,6 +119,57 @@ func (r *Repo) CountCommits(q CommitQuery) (int, error) {
 		return 0, fmt.Errorf("gitrepo: parse the commit count %q in %s: %w", stdout, r.path, err)
 	}
 	return count, nil
+}
+
+// CommitAdditions is a commit, by its full hex name, with the repository-relative paths it adds.
+type CommitAdditions struct {
+	Commit string
+	Paths  []string
+}
+
+// AddedPaths returns each commit q selects that adds a path, newest first, with the paths it adds.
+// A commit adds the paths its tree holds and none of its parents' trees does, and a root commit every path it holds.
+// A path that another selected commit deletes still counts, and a renamed path counts as added under its new name.
+func (r *Repo) AddedPaths(q CommitQuery) ([]CommitAdditions, error) {
+	args, stdin, err := q.args(false)
+	if err != nil {
+		return nil, err
+	}
+	// Git shows no paths of a merge commit unless it is asked for a combined diff.
+	log := []string{"log", "--no-show-signature", "--root", "--no-renames", "--diff-merges=combined", "--diff-filter=A", "--name-only", "-z", "--format=/%H"}
+	stdout, err := r.runCheckedStdin(stdin, append(log, args[1:]...)...)
+	if err != nil {
+		return nil, fmt.Errorf("gitrepo: list the paths commits add in %s: %w", r.path, err)
+	}
+	return parseAddedPaths(stdout), nil
+}
+
+// parseAddedPaths parses NUL-separated fields, each a commit name behind a slash or a path of the commit before it.
+// It leaves out a commit with no path.
+func parseAddedPaths(stdout string) []CommitAdditions {
+	var commits []CommitAdditions
+	var commit string
+	first := false
+	for _, field := range strings.Split(stdout, "\x00") {
+		if name, isCommit := strings.CutPrefix(field, "/"); isCommit {
+			commit, first = name, true
+			continue
+		}
+		if first {
+			// Git writes a newline between a commit's own line and its first path.
+			field = strings.TrimPrefix(field, "\n")
+		}
+		if field == "" {
+			continue
+		}
+		if first {
+			commits = append(commits, CommitAdditions{Commit: commit})
+			first = false
+		}
+		last := &commits[len(commits)-1]
+		last.Paths = append(last.Paths, field)
+	}
+	return commits
 }
 
 // RecentMessages returns the full messages of the newest limit commits reachable from rev, newest first.

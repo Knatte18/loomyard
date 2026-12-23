@@ -34,7 +34,7 @@ type OwedTipFacts struct {
 	CodeBranch string
 	// OriginTip is origin's tip of the code branch, empty when origin lacks the branch.
 	OriginTip string
-	// Held reports that this repository holds Tip.
+	// Held reports that this repository holds Tip and that pushing it publishes no secret file.
 	Held bool
 	// HoldsRead reports that OriginHolds, whether origin's tip contains Tip, was read.
 	HoldsRead   bool
@@ -65,6 +65,8 @@ type ParentAheadFacts struct {
 	// ParentsRead reports that Parents, the parent count of the one foreign commit, was read.
 	ParentsRead bool
 	Parents     int
+	// Withheld reports that a push of Tip would publish a secret file.
+	Withheld bool
 }
 
 // Foreign returns the commits beyond the upstream that the pair's tip does not hold.
@@ -137,7 +139,7 @@ func HandOverRule(snapshot Snapshot) Answer {
 	}
 	if !ran(ActionNoticePost, "") {
 		return Answer{Actions: []Action{
-			{Kind: ActionNoticePost, Message: handOverNoticeLine(facts, handOverTags(snapshot)), Ref: "hand-over/" + facts.Slug, Slug: facts.Slug},
+			{Kind: ActionNoticePost, Message: handOverNoticeLine(facts, handOverTags(snapshot), withheldTags(snapshot)), Ref: "hand-over/" + facts.Slug, Slug: facts.Slug},
 			{Kind: ActionHandOverMarkWrite, Slug: facts.Slug, Ref: facts.Machine, Message: facts.At},
 		}}
 	}
@@ -210,13 +212,14 @@ func handOverOwedTip(snapshot Snapshot) Answer {
 // Either no commit beyond the upstream is foreign to the pair, or the one foreign commit is the branch's tip and a merge.
 // A branch holding another run's landing beyond the upstream is left alone.
 // That holds even when the pair's tip contains the landing, as it does after the pair merged its parent in.
+// A branch whose tip would publish a secret file is left alone too, since its reset needs the tag on origin.
 func handOverParent(facts HandOverFacts) Answer {
 	parent := facts.Parent
 	read := Answer{Phase: PhaseUnderLock, Read: []Field{FieldParentAhead}}
 	if !parent.Read {
 		return read
 	}
-	if parent.Tip == "" || !parent.HasUpstream || parent.Upstream == parent.Tip || len(parent.Ahead) == 0 || len(parent.OtherLandings) > 0 {
+	if parent.Tip == "" || !parent.HasUpstream || parent.Upstream == parent.Tip || len(parent.Ahead) == 0 || len(parent.OtherLandings) > 0 || parent.Withheld {
 		return Answer{}
 	}
 	switch foreign := parent.Foreign(); len(foreign) {
@@ -258,8 +261,19 @@ func handOverTags(snapshot Snapshot) []string {
 	return tags
 }
 
-// handOverNoticeLine words the one notice a hand-over posts, naming the tags it pushed.
-func handOverNoticeLine(facts HandOverFacts, tags []string) string {
+// withheldTags returns the owner archive tags the hand-over kept on this machine over a secret file.
+func withheldTags(snapshot Snapshot) []string {
+	var tags []string
+	for _, outcome := range snapshot.Outcomes {
+		if outcome.Class == OutcomeDone && outcome.Produced.WithheldTag != "" {
+			tags = append(tags, outcome.Produced.WithheldTag)
+		}
+	}
+	return tags
+}
+
+// handOverNoticeLine words the one notice a hand-over posts, naming the tags it pushed and the ones it withheld.
+func handOverNoticeLine(facts HandOverFacts, tags, withheld []string) string {
 	tips := "are archived"
 	if facts.Review {
 		tips = "stay on this machine"
@@ -267,6 +281,9 @@ func handOverNoticeLine(facts HandOverFacts, tags []string) string {
 	line := fmt.Sprintf("the run %s was handed over to machine %s: its processes ended here and its local tips %s", facts.Slug, facts.Machine, tips)
 	if len(tags) > 0 {
 		line += " under " + strings.Join(tags, ", ")
+	}
+	if len(withheld) > 0 {
+		line += "; " + strings.Join(withheld, ", ") + " stays on this machine alone, since pushing it would publish a secret file"
 	}
 	if len(facts.DroppedIntents) > 0 {
 		line += fmt.Sprintf("; its %s never reached origin, so repeat each on machine %s", strings.Join(facts.DroppedIntents, " and "), facts.Machine)

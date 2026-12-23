@@ -40,6 +40,9 @@ const (
 	// Such a stop is another machine's ownership or a landing commit nothing records.
 	// The record carries its own way forward.
 	PushFailureHeldBack PushFailureClass = "held_back"
+	// PushFailureSecretFile means the push was refused because a commit origin lacks adds a secret file.
+	// The record's commits are the ones that add one.
+	PushFailureSecretFile PushFailureClass = "secret_file"
 )
 
 // The repository sides a branch outcome or failed-push record names in its Repo field.

@@ -75,34 +75,6 @@ func TestNewGit_ReadsARepository(t *testing.T) {
 		}
 	})
 
-	t.Run("AddedPaths lists a file a later commit deletes and none the parent branch brought in", func(t *testing.T) {
-		t.Parallel()
-		dir := newScratchRepo(t)
-		base := gitkit.CommitFile(t, dir, "a.txt", "one", "base")
-		branch := strings.TrimSpace(gitkit.Git(t, dir, "branch", "--show-current"))
-		gitkit.CommitFile(t, dir, ".env", "TOKEN=x", "add a secret")
-		gitkit.Git(t, dir, "rm", ".env")
-		gitkit.Git(t, dir, "commit", "-m", "delete it again")
-		gitkit.CommitFile(t, dir, "b.txt", "two", "other work")
-		gitkit.Git(t, dir, "switch", "-c", parentBranchName, base)
-		gitkit.CommitFile(t, dir, "p.env", "TOKEN=y", "parent work")
-		gitkit.Git(t, dir, "switch", branch)
-		gitkit.Git(t, dir, "merge", "--no-ff", "-m", "merge parent", parentBranchName)
-		head := strings.TrimSpace(gitkit.Git(t, dir, "rev-parse", "HEAD"))
-		for _, tt := range []struct {
-			name   string
-			parent weaverengine.ParentBranchFunc
-			want   []string
-		}{
-			{"a known parent branch", func() (string, error) { return parentBranchName, nil }, []string{".env", "b.txt"}},
-			{"no known parent branch", nil, []string{".env", "b.txt", "p.env"}},
-		} {
-			if got, err := git.AddedPaths(dir, base, head, tt.parent); err != nil || !slices.Equal(got, tt.want) {
-				t.Errorf("%s: AddedPaths() = %v, %v; want %v", tt.name, got, err, tt.want)
-			}
-		}
-	})
-
 	t.Run("CommitLog returns the first-parent non-merge commits with their trailer values", func(t *testing.T) {
 		t.Parallel()
 		dir := newScratchRepo(t)

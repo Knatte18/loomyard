@@ -101,6 +101,8 @@ func FailedPushWayForward(f fabriclayout.FailedPush, dirs VerbDirs) string {
 		return RewoundWayForward(f.RepoPath, f.Branch, f.OriginHead, f.Commits, dirs)
 	case fabriclayout.PushFailureAnchorChange, fabriclayout.PushFailureHeldBack:
 		return f.WayForward
+	case fabriclayout.PushFailureSecretFile:
+		return fmt.Sprintf("%s; then run %s", SecretFileWayForward(f.RepoPath), PushStep(f, dirs))
 	case fabriclayout.PushFailureTeardownLock:
 		return fmt.Sprintf("the push retries once the removal or push holding the pair's teardown lock lets go, so run %s again then, "+
 			"or end the stuck child whose pid `lym tender status` lists", PushStep(f, dirs))

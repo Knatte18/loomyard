@@ -3,6 +3,7 @@
 // It stops a run whose owner or branches moved since the run last looked.
 // The pusher's check stops no push but for another machine's ownership.
 // It sends the run's tips to rescue branches when origin cannot take one of them.
+// A push refused over a secret file pauses the run.
 
 package loomcli
 
@@ -20,11 +21,13 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchcli"
+	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -64,6 +67,9 @@ type prePushCheck struct {
 	// pause pauses the run with a plain pair entry carrying reason as lym's own.
 	// It reports false when a pause already covers the run.
 	pause func(reason string) (paused bool, err error)
+	// pauseRun is pause for a stop that must outlast a pause of the hub:
+	// it reports false only when the run has a pause of its own.
+	pauseRun func(reason string) (paused bool, err error)
 	// notify posts one line to the nearest live orch.
 	notify func(line string) error
 	// rescue pushes the tips of the pair's branches on the named repository sides to rescue branches on origin.
@@ -170,6 +176,7 @@ func withRescue(rescues []fabriclayout.Rescue, rescue fabriclayout.Rescue) []fab
 // prePushCheckOf builds the pre-push check of the run runID in the pair at location.
 // The check is skipped when skipOnPause reports a pause it yields to.
 // A stop that would pause a run a pause already covers leaves the run as it is.
+// A push refused over a secret file is the exception: it pauses a run that has no pause of its own.
 // Its reconcile goes out under network, and ends with it.
 func prePushCheckOf(network context.Context, location *lymcwd.Location, runID string, skipOnPause func() bool) prePushCheck {
 	slug := seedSlug(location.WorktreeName)
@@ -205,6 +212,21 @@ func prePushCheckOf(network context.Context, location *lymcwd.Location, runID st
 				return false, nil
 			}
 			err := tendercli.PausePair(location, slug, reason)
+			return err == nil, err
+		},
+		pauseRun: func(reason string) (bool, error) {
+			geometry, err := hubgeom.PauseGeometry(location)
+			if err != nil {
+				return false, err
+			}
+			record, err := pauserecord.Read(geometry.RecordPath)
+			if err != nil {
+				return false, err
+			}
+			if slices.ContainsFunc(record.Live, func(entry pauserecord.Entry) bool { return entry.Scope == slug }) {
+				return false, nil
+			}
+			err = tendercli.PausePair(location, slug, reason)
 			return err == nil, err
 		},
 		notify: func(line string) error {
@@ -306,8 +328,23 @@ func (c prePushCheck) guardedPush(push func() error) func() error {
 	}
 }
 
+// pauseOnSecretFile pauses the run when err refuses a push over a secret file.
+// It posts the refusal with its way forward, unless the run already has a pause of its own.
+// The pusher's check posts the notice of a failed pause once per refusal.
+func (c prePushCheck) pauseOnSecretFile(err error) {
+	if !errors.Is(err, fabricengine.ErrSecretFile) {
+		return
+	}
+	stop := loomcore.PushStop{Reason: err.Error(), Resumes: true}
+	paused, pauseErr := c.pauseRun(stop.PauseReason())
+	if paused || (pauseErr != nil && (c.rescueFailureNoticed == nil || !c.rescueFailureNoticed(err.Error()))) {
+		c.post(loomcore.PrePushPauseNotice(c.slug, stop.WithResume(c.slug), paused, pauseErr))
+	}
+}
+
 // pushPastStop settles a stop of the pusher's check, never stopping the push.
-// A stop naming sides to rescue pushes their tips to rescue branches and pauses nothing.
+// A stop naming sides to rescue pushes their tips to rescue branches.
+// It pauses nothing, unless a rescue is refused over a secret file.
 // It posts one alarm per rescue branch it opens, naming it and the way forward.
 // It returns an error wrapping runpusher.ErrRescueOwed, so the pusher's next attempt pushes them again;
 // a failed rescue is logged and returned the same way.
@@ -336,7 +373,9 @@ func (c prePushCheck) pushPastStop(verdict loomcore.PushStop) error {
 	}
 	if err != nil {
 		logger.Warn("loomcli: a rescue failed, so the pusher's next attempt tries it again", "slug", c.slug, "error", err)
-		if !opened && !errors.Is(err, fabricengine.ErrRescueDeferred) && !c.rescueFailureNoticed(verdict.Reason+verdict.OriginHeads) {
+		c.pauseOnSecretFile(err)
+		quiet := errors.Is(err, fabricengine.ErrRescueDeferred) || errors.Is(err, fabricengine.ErrSecretFile)
+		if !opened && !quiet && !c.rescueFailureNoticed(verdict.Reason+verdict.OriginHeads) {
 			c.post(fmt.Sprintf("%s: %s; the rescue failed (%v), and the pusher tries it again on each attempt; the run is not paused",
 				c.slug, verdict.Reason, err))
 		}

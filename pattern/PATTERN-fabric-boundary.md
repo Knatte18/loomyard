@@ -60,6 +60,12 @@ The entry binds lym's own code only.
   and `Commit` hard-errors on a non-empty third bucket.
 - `Commit` refuses, before any lock, a commit that would add a new path `internal/secretpath` matches,
   over lym's shipped patterns and the ones `fabric.secret_paths` adds.
+- A push of a code branch refuses the same paths in every commit origin lacks, whoever made the commit,
+  also when a later commit deletes the file.
+  A rescue branch, an owner archive tag and a hand-over's owed tip are checked too.
+  So are the archive tags that a discard of a task branch pushes, and the ones an earlier teardown left unpushed:
+  a tip that would publish such a file stays under its local tag.
+  An agent's own `git push` is not.
 
 ### Excludes
 

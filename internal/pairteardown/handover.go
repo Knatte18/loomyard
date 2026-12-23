@@ -308,6 +308,7 @@ func HandOver(prime *lymcwd.Location, slug string, entry fabriclayout.TakeoverEn
 // It pushes only commits origin lacks, never force-pushes and writes no board.
 // A failed push or hand-over step returns an error naming the run and the step.
 // Nothing is archived before a failed push.
+// A push refused over a secret file is no such failure: the hand-over goes on and leaves that tip on this machine.
 // Of push it reads only BackoffSleep, Notifier and Context.
 // BackoffSleep serves the pushes of the owed commits.
 // Context serves those pushes, the read of the record on origin and the hand-over's remote calls.
@@ -323,7 +324,9 @@ func HandOverOwnedElsewhere(prime *lymcwd.Location, slug, owner string, push Run
 			if errors.Is(err, fabricengine.ErrHandedOver) {
 				return nil
 			}
-			return fmt.Errorf("pairteardown: hand over the run %q to %q: push its owed commits: %w", slug, owner, err)
+			if !errors.Is(err, fabricengine.ErrSecretFile) {
+				return fmt.Errorf("pairteardown: hand over the run %q to %q: push its owed commits: %w", slug, owner, err)
+			}
 		}
 	}
 	if err := HandOver(prime, slug, fabriclayout.TakeoverEntry{Machine: owner}, seams); err != nil && !errors.Is(err, fabricengine.ErrHandedOver) {

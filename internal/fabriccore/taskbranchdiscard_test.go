@@ -85,6 +85,11 @@ func TestDiscardFlows(t *testing.T) {
 		})), list(tag(localTag, localSHA), push(localTag, localSHA), deleteOrigin(localTag))},
 		{"DivergedTipsAreBothTaggedBeforeTheDelete", atOrigin(diverged), list(divergedActions...)},
 		{"AFailedPushEndsTheFlowWithNoDelete", atOrigin(diverged, ranActions(true, divergedActions[:2]...)...), fabriccore.Answer{}},
+		{"AWithheldLocalTipLeavesOriginsTagAlone", atOrigin(facts(func(f *fabriccore.DiscardFacts) { f.LocalTipWithheld = true })),
+			list(tag(originTag, originSHA), push(originTag, originSHA), deleteOrigin(originTag))},
+		{"AWithheldLocalTipWithNoOriginTipDoesNothing", atOrigin(facts(func(f *fabriccore.DiscardFacts) {
+			f.LocalTipWithheld, f.OriginTip = true, ""
+		})), fabriccore.Answer{}},
 	})
 
 	t.Run("TheJobCarriesTheDiscardsFacts", func(t *testing.T) {

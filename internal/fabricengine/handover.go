@@ -58,8 +58,9 @@ type HandOverResult struct {
 
 // HandOverTips hands the run req names over to the machine of req.Entry, under the slug's teardown lock.
 // It pushes the owed code tip and archives the local tips origin lacks under owner archive tags.
+// The tag of a code tip that would publish a secret file stays on this machine, and the notice names it.
 // It resets a parent branch only the run's own merge put ahead of its upstream, and it posts one notice.
-// The hand-over mark is written last, after every tag landed.
+// The hand-over mark is written last, after every tag it pushes landed.
 // A failure at any step is returned before the mark is written, so the next rejected push hands the run over again;
 // a failed archive wraps ErrArchiveFailed.
 // It pushes no branch but the owed code tip, and no tag but the owner archive tags.
@@ -247,7 +248,7 @@ func (h *handOverRead) readOwedTip(reader *snapshotReader) error {
 	if err != nil || owed.OriginTip == owed.Tip {
 		return err
 	}
-	owed.Held, err = reader.repo(codeDir).HasCommit(owed.Tip)
+	owed.Held, err = holdsPublishableCommit(reader.repo(codeDir), codeDir, owed.Tip)
 	return err
 }
 
@@ -318,6 +319,10 @@ func (h *handOverRead) readParentAhead(reader *snapshotReader) error {
 	}
 	facts.Ahead, err = parent.CommitsNotIn(facts.Tip, facts.Upstream)
 	if err != nil || len(facts.Ahead) == 0 {
+		return err
+	}
+	publishable, err := holdsPublishableCommit(parent, parentDir, facts.Tip)
+	if facts.Withheld = !publishable; err != nil || facts.Withheld {
 		return err
 	}
 	firstParent, err := firstParentLog(parent, facts.Upstream+".."+facts.Tip)

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -183,12 +184,21 @@ func writeCommits(t *testing.T, dir string, repo *gitrepo.Repo) {
 func stageChanges(t *testing.T, dir string, repo *gitrepo.Repo) {
 	base := requireCurrentSHA(t, repo)
 	commitFiles(t, dir, map[string]string{"a.txt": "modified\n", "notes/added.txt": "new\n", "notes-old.txt": "new\n", "transient.txt": "short-lived\n"})
+	adding := requireCurrentSHA(t, repo)
 	tip := commitFiles(t, dir, map[string]string{"transient.txt": ""})
-	added, err := repo.AddedFilesInCommits(base, tip)
-	if err != nil {
-		t.Fatalf("AddedFilesInCommits() error = %v; want nil", err)
+	// The merge adds the same files over both its parents, and its other parent adds none.
+	other := strings.TrimSpace(gitkit.Git(t, dir, "commit-tree", base+"^{tree}", "-p", base, "-m", "other side"))
+	merge := strings.TrimSpace(gitkit.Git(t, dir, "commit-tree", adding+"^{tree}", "-p", base, "-p", other, "-m", "merge that adds files"))
+	for _, tt := range []struct {
+		tip  string
+		want string
+	}{{tip, adding}, {merge, merge}} {
+		added, err := repo.AddedPaths(gitrepo.CommitQuery{Tips: []string{tt.tip}, Hide: []string{base}})
+		want := []gitrepo.CommitAdditions{{Commit: tt.want, Paths: []string{"notes-old.txt", "notes/added.txt", "transient.txt"}}}
+		if err != nil || !reflect.DeepEqual(added, want) {
+			t.Errorf("AddedPaths(%s) = %+v, %v; want %+v", tt.tip, added, err, want)
+		}
 	}
-	requireSameFiles(t, "AddedFilesInCommits()", added, "notes/added.txt", "notes-old.txt", "transient.txt")
 	tracked, err := repo.Files(gitrepo.FileQuery{Tracked: true, Pathspec: []string{"notes"}})
 	requireList(t, "Files() of a directory with a sibling of the same prefix", tracked, err, "notes/added.txt")
 	tracked, err = repo.Files(gitrepo.FileQuery{Tracked: true, Pathspec: []string{"notes*"}})

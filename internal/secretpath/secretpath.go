@@ -1,4 +1,4 @@
-// secretpath.go holds the shipped secret-file patterns, the Matcher over them and a hub's, and the hit rendering.
+// secretpath.go holds the shipped secret-file patterns and the Matcher over them and a hub's.
 
 package secretpath
 
@@ -63,13 +63,4 @@ func (m Matcher) Hits(relPaths []string) []Hit {
 		}
 	}
 	return hits
-}
-
-// Describe renders hits for a refusal as `<path> (pattern <pattern>)` items joined by ", ".
-func Describe(hits []Hit) string {
-	items := make([]string, len(hits))
-	for i, h := range hits {
-		items[i] = fmt.Sprintf("%s (pattern %s)", h.Path, h.Pattern)
-	}
-	return strings.Join(items, ", ")
 }

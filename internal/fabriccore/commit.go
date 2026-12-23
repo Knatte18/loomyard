@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 )
@@ -132,13 +131,9 @@ func CommitRule(snapshot Snapshot) Answer {
 
 // secretRefusal refuses a commit that would add the secret files of facts, naming each with its pattern.
 func secretRefusal(facts CommitFacts) *Refusal {
-	items := make([]string, len(facts.SecretHits))
-	for i, hit := range facts.SecretHits {
-		items[i] = fmt.Sprintf("%s (pattern %s)", hit.Path, hit.Pattern)
-	}
 	return &Refusal{
 		Reason: fmt.Sprintf("fabricengine: refusing to commit %s: each matches a secret-file pattern lym ships or fabric.yaml's %s adds",
-			strings.Join(items, ", "), facts.SecretKey),
+			describeSecretHits(facts.SecretHits), facts.SecretKey),
 		WayForward: "way forward: delete each named file or move it out of the repository, then commit again",
 	}
 }

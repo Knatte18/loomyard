@@ -234,6 +234,9 @@ The push is plain and rebase-free, never a force, and waits for a push already
 running under fabric's push lock.
 A side the remote rejects is reported as an error naming that side, after the
 other side has been pushed.
+A push of the warp branch is refused when a commit origin lacks adds a secret
+file, also when a later commit deletes it: a file matching a pattern lym ships or
+one fabric.secret_paths adds. The error names each commit, file and pattern.
 In the hub's prime only the records side is pushed, because the prime's code
 branch is the operator's parent branch: when it has unpushed commits the
 envelope carries code_push_skipped, naming the branch, and the operator pushes it.

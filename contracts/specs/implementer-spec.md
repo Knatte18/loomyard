@@ -48,7 +48,6 @@ The plan writer writes a flat plan and never groups its cards.
 A Stuck reason follows [refusal-spec.md](refusal-spec.md).
 A fault in Weaver's own config is a Stuck the operator fixes before re-stepping the row.
 A `batcher.yaml` that does not resolve, or a `weaver.batch_profile` naming no profile in it, is such a fault.
-A batch whose commits add a secret file is a Stuck for the run's parent, also when a later commit deletes the file.
 
 ## See also
 

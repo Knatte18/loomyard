@@ -27,10 +27,6 @@ type Git interface {
 	// CommitsNamedBy returns, sorted, the full SHA of every commit whose object name starts with prefix.
 	// It returns none when no commit does.
 	CommitsNamedBy(worktree, prefix string) ([]string, error)
-	// AddedPaths returns, sorted, the repository-relative paths that a commit in base..head adds over its first parent.
-	// A path a later commit in the range deletes still counts.
-	// A commit reachable from the run's parent branch is left out, unless that branch cannot be resolved.
-	AddedPaths(worktree, base, head string, parentBranch ParentBranchFunc) ([]string, error)
 }
 
 // realGit is Git over the repository on disk.
@@ -57,10 +53,6 @@ func (realGit) MergeRejection(worktree, commit string, parents []string, parentB
 
 func (realGit) CommitsNamedBy(worktree, prefix string) ([]string, error) {
 	return commitsNamedBy(worktree, prefix)
-}
-
-func (realGit) AddedPaths(worktree, base, head string, parentBranch ParentBranchFunc) ([]string, error) {
-	return addedPaths(worktree, base, head, parentBranch)
 }
 
 func (realGit) CommitLog(worktree, base, head string) ([]runplan.CommitLogEntry, error) {

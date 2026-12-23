@@ -29,6 +29,7 @@ var ErrRescueDeferred = errors.New("fabricengine: the rescue push is deferred")
 // The push moves the rescue branch alone, fast-forward only: it never forces and never moves the pair's branch.
 // A code worktree a detach marker holds rescues the marked branch's name with its HEAD.
 // A rejected push returns an error wrapping ErrRescueMoved.
+// A code tip that would publish a secret file is not pushed, and returns an error wrapping ErrSecretFile.
 // The push goes through the network gate ctx carries, ahead of the process's installed gate, and ends with ctx.
 func PushRescue(ctx context.Context, l *lymcwd.Location, slug, repo, name string, now time.Time) (fabriclayout.Rescue, error) {
 	release, acquired, err := acquireTeardownShared(l.HubPath, slug, 0)
@@ -53,6 +54,11 @@ func PushRescue(ctx context.Context, l *lymcwd.Location, slug, repo, name string
 	tip, err := store.CurrentSHA()
 	if err != nil {
 		return fabriclayout.Rescue{}, fmt.Errorf("fabricengine: read the tip of %s: %w", dir, err)
+	}
+	if repo == fabriclayout.RepoCode {
+		if err := refuseSecretFiles(store, dir, tip); err != nil {
+			return fabriclayout.Rescue{}, err
+		}
 	}
 	ns, err := originNamespaceAt(store, dir)
 	if err != nil {

@@ -378,6 +378,8 @@
 // A rescue that fails alarms the orch once per divergence.
 // One deferred by an unreachable origin or a held teardown lock alarms no one.
 // Any other stop of the pusher's check pauses the run and lets its push go.
+// A push or a rescue refused over a secret file in an unpushed code commit pauses the run,
+// and its notice names the commit, the file, the way forward and `lym tender resume <slug>`.
 // The check reads origin once per commit and push,
 // so a move between the check and the push is caught only by the push's refusal.
 //

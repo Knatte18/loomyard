@@ -70,6 +70,10 @@ func TestPushSide(t *testing.T) {
 			}
 		}
 	}
+	secrets := []fabriccore.SecretCommit{
+		{Commit: "c2", Files: []fabriccore.SecretHit{{Path: "tls/a.pem", Pattern: "*.pem"}}},
+		{Commit: "c1", Files: []fabriccore.SecretHit{{Path: ".env", Pattern: ".env"}}},
+	}
 	boltPath := "/hub/" + fabriclayout.BoltDirName
 	board := func(change func(*fabriccore.PushBoardFacts)) func(*fabriccore.PushSideFacts) {
 		return func(f *fabriccore.PushSideFacts) {
@@ -182,6 +186,14 @@ func TestPushSide(t *testing.T) {
 		{name: "FailedNamespaceReadIsOtherBeforeOriginIsRead",
 			facts: func(f *fabriccore.PushSideFacts) { f.NamespaceErr, f.Origin = boom, fabriccore.PushOriginView{} },
 			want:  with(record(fabriclayout.PushFailureOther, -1), func(v *fabriccore.PushVerdict) { v.Err = boom })},
+		{name: "SecretFileIsRefusedBeforeThePush", facts: func(f *fabriccore.PushSideFacts) { f.SecretCommits, f.SecretKey = secrets, "fabric.secret_paths" },
+			want: with(record(fabriclayout.PushFailureSecretFile, -1), func(v *fabriccore.PushVerdict) {
+				v.Commits, v.Err = []string{"c2", "c1"}, fabriccore.SecretFileError(secrets, "fabric.secret_paths")
+			})},
+		{name: "SecretFileRetryStopsAtOnce", classes: classes{rejected, fabriccore.OutcomeSecretFile},
+			wantTrace: []string{"push", "seam_call"}, want: record(fabriclayout.PushFailureSecretFile, 1)},
+		{name: "FailedSecretCheckPushesNothing", facts: func(f *fabriccore.PushSideFacts) { f.SecretsErr = boom },
+			want: with(record(fabriclayout.PushFailureOther, -1), func(v *fabriccore.PushVerdict) { v.Err = boom })},
 		{name: "BoltSideWithNothingUnpushedIsCleared",
 			facts: func(f *fabriccore.PushSideFacts) { f.Side, f.Unpushed = fabriclayout.RepoBolt, false },
 			want:  verdict(fabriccore.PushVerdictCleared)},

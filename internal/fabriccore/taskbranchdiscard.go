@@ -43,6 +43,8 @@ type DiscardFacts struct {
 	LocalInOrigin     bool
 	OriginInLocalRead bool
 	OriginInLocal     bool
+	// LocalTipWithheld reports that a push of LocalTip would publish a secret file.
+	LocalTipWithheld bool
 }
 
 // DiscardRule is the flow of a discard's local half, under the slug's teardown lock.
@@ -68,6 +70,7 @@ func DiscardRule(snapshot Snapshot) Answer {
 
 // DiscardOriginRule is the flow of a discard's half on origin.
 // It tags and pushes the tips the discard must keep: the containing tip alone when one holds the other.
+// A withheld local tip is left out, so origin gets no tag of it.
 // It then deletes the branch on origin, leased on the tip read.
 // Every tag push comes before that delete, and a failed one ends the list with no delete.
 func DiscardOriginRule(snapshot Snapshot) Answer {
@@ -75,7 +78,11 @@ func DiscardOriginRule(snapshot Snapshot) Answer {
 	if !slices.Contains(snapshot.Phases, PhaseOrigin) {
 		return Answer{Phase: PhaseOrigin, Read: []Field{FieldDiscardOrigin}}
 	}
-	if len(snapshot.Outcomes) > 0 || (facts.LocalTip == "" && facts.OriginTip == "") {
+	localTip := facts.LocalTip
+	if facts.LocalTipWithheld {
+		localTip = ""
+	}
+	if len(snapshot.Outcomes) > 0 || (localTip == "" && facts.OriginTip == "") {
 		return Answer{}
 	}
 
@@ -83,8 +90,8 @@ func DiscardOriginRule(snapshot Snapshot) Answer {
 	var tips []string
 	switch {
 	case facts.OriginTip == "":
-		tips = []string{facts.LocalTip}
-	case facts.LocalTip == "":
+		tips = []string{localTip}
+	case localTip == "":
 		tips = []string{facts.OriginTip}
 	case !facts.LocalInOriginRead:
 		return ancestry

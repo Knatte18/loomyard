@@ -47,7 +47,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/samplerengine"
 	"github.com/Knatte18/loomyard/internal/seatengine"
-	"github.com/Knatte18/loomyard/internal/secretpath"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedbuild"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -767,10 +766,6 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		LanguageSkills: languageSkills,
 		Rename:         weaverengine.RenameTooling{Tools: language.RenameTools, Checks: language.RenameChecks, Run: languageconfig.RenameCheckRunnerWithEnv(hubgeom.EnvEntries(location))},
 		FrictionDir:    frictionDir,
-		// SecretPaths loads the patterns when a run starts, so a malformed one stops the row and not the verbs that only wire.
-		SecretPaths: func() (secretpath.Matcher, error) {
-			return fabricengine.LoadSecretPathMatcher(fabricengine.ConfigDirs(location))
-		},
 	}
 	// runState reads the run's state file; every closure reads on demand.
 	runState := weaverengine.StateDeps{

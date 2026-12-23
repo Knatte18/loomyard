@@ -181,11 +181,6 @@ func Run(deps RunDeps) (RunResult, error) {
 	if st.Batches == nil {
 		st.Batches = map[int]*runplan.BatchState{}
 	}
-	if deps.SecretPaths != nil {
-		if deps.secrets, err = deps.SecretPaths(); err != nil {
-			return stopOn(deps, st, "the read of the secret file patterns", err)
-		}
-	}
 
 	resumed, err := resumeStrands(deps, st)
 	if err != nil {
@@ -419,7 +414,7 @@ func checkDoneCardsUnedited(deps RunDeps, plan *planparser.Plan, st *State) erro
 // Each attempt renders its prompt, starts a gated strand, waits on it, is judged and is ended through endAttempt.
 // A failed attempt climbs to the next rung, and a failure on the last rung stops the row.
 // A lost attempt is retried once on its rung, counted from the batch's latest re-entry attempt, and the next loss climbs.
-// A NEEDS_PARENT report stops the row at once, and so does a batch whose commits add a secret file.
+// A NEEDS_PARENT report stops the row at once.
 // An attempt that does not record done has its strand stopped after its outcome is recorded.
 // A failed stop of that strand stops the row with the kind the attempt's outcome names.
 // reentry marks the call's first attempt as a re-entry's.
@@ -467,7 +462,7 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 		if prior != nil {
 			attemptNumber = prior.Number + 1
 			switch prior.Outcome {
-			case outcomeFailed, outcomeLost, outcomeFault, outcomeSecretFile:
+			case outcomeFailed, outcomeLost, outcomeFault:
 				failureDigest = fmt.Sprintf("Attempt %d, on rung %d, ended %s: %s", prior.Number, prior.Rung+1, prior.Outcome, prior.Cause)
 				uncommitted = strings.Join(prior.Uncommitted, "\n")
 			case outcomeNeedsParent:
@@ -573,9 +568,9 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 }
 
 // failedStopCause returns the stop cause of an attempt that ended as out and whose strand then failed to stop.
-// An outcome only the parent can act on keeps its own cause ahead of the failed stop's.
+// A needs-parent outcome, which only the parent can act on, keeps its own cause ahead of the failed stop's.
 func failedStopCause(out recordOutcome, stopErr error) string {
-	if out.Outcome == outcomeNeedsParent || out.Outcome == outcomeSecretFile {
+	if out.Outcome == outcomeNeedsParent {
 		return out.Cause + "; " + stopErr.Error()
 	}
 	return stopErr.Error()
@@ -610,7 +605,6 @@ func settleAttempt(in settleInputs) (out recordOutcome, stopErr, err error) {
 		Attempt:       in.Attempt,
 		Verdict:       in.Verdict,
 		ParentBranch:  deps.ParentBranch,
-		Secrets:       deps.secrets,
 		CommitRecords: deps.CommitRecords,
 		ReentryStep:   deps.ReentryStep,
 		Clock:         deps.clock(),
@@ -630,7 +624,7 @@ func settleAttempt(in settleInputs) (out recordOutcome, stopErr, err error) {
 }
 
 // nextAttemptRung judges what follows an attempt that ended with outcome without recording its batch done.
-// A needs-parent attempt stops the row, and so does one that left a secret file in the batch's commits.
+// A needs-parent attempt stops the row.
 // A lost attempt retries on its own rung until the rung's lost allowance is spent, and any other ending climbs.
 // A fault attempt retries on its own rung with no allowance, since the fault says nothing of the model.
 // A climb past the last rung stops the row.
@@ -639,8 +633,6 @@ func nextAttemptRung(deps RunDeps, st *State, number int, attempt *AttemptState,
 	switch outcome {
 	case outcomeNeedsParent:
 		return attempt.Rung, stopKindNeedsParent
-	case outcomeSecretFile:
-		return attempt.Rung, stopKindBatch
 	case outcomeFault:
 		return attempt.Rung, ""
 	case outcomeLost:

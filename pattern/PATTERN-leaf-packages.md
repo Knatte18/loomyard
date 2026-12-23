@@ -185,8 +185,8 @@ Imports only the standard library and `github.com/fsnotify/fsnotify`.
 ## `internal/secretpath`
 
 Imports only the standard library.
-It holds the secret-file patterns lym ships and the matcher fabric and weaver share, and reads no config:
-each caller hands it the patterns a hub adds.
+It holds the secret-file patterns lym ships and the matcher over them, and reads no config:
+its caller hands it the patterns a hub adds.
 
 ## `internal/stopclass`
 

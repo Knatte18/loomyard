@@ -23,6 +23,7 @@
 // So are the rules of a side's push.
 // They decide the transport retry, the lookup of the branch on origin and the retry of a rejection.
 // They also class a failure and word the refusal of a board that was never seeded onto origin.
+// They refuse a code push whose commits add a secret file, also when a later commit deletes it.
 //
 // So are the rules of a pair's origin record and of its beam mark.
 // They decide whether the record is marked as a beam's and whether another pair's record is read.

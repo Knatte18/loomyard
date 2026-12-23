@@ -6,7 +6,6 @@
 package loomcli
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -532,43 +531,6 @@ func TestWire_DefaultConfig(t *testing.T) {
 		const want = "the hub declares tiers but no tier0"
 		if err := c.env.PreflightGate(); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("c.env.PreflightGate() = %v; want an error containing %q", err, want)
-		}
-	})
-
-	// The loader reads fabric.yaml on each call, so rewriting it after wire reaches it.
-	// Neither this step nor its rows are parallel: they rewrite one file.
-	t.Run("the secret patterns of fabric.yaml reach the weaver deps", func(t *testing.T) {
-		rows := []struct {
-			name        string
-			secretPaths string
-			wantPattern string
-			wantInvalid bool
-		}{
-			{"AddedPattern", "secret_paths: \"*.key\"\n", "*.key", false},
-			{"MalformedPattern", "secret_paths: \"[unclosed\"\n", "", true},
-		}
-		for _, row := range rows {
-			t.Run(row.name, func(t *testing.T) {
-				writeConfigFile(t, boardConfigFile(loc.HubPath, "fabric"), "branch_prefix: \"\"\npathspec: _lym\n"+row.secretPaths)
-				if c.env.WeaverDeps.SecretPaths == nil {
-					t.Fatal("env.WeaverDeps.SecretPaths = nil; want the fabric.yaml loader")
-				}
-
-				matcher, err := c.env.WeaverDeps.SecretPaths()
-
-				if row.wantInvalid {
-					if !errors.Is(err, configengine.ErrInvalid) {
-						t.Fatalf("SecretPaths() error = %v; want errors.Is(err, configengine.ErrInvalid)", err)
-					}
-					return
-				}
-				if err != nil {
-					t.Fatalf("SecretPaths() error = %v; want nil", err)
-				}
-				if pattern, matched := matcher.Match("tls/server.key"); !matched || pattern != row.wantPattern {
-					t.Errorf("Match(tls/server.key) = (%q, %v); want (%q, true)", pattern, matched, row.wantPattern)
-				}
-			})
 		}
 	})
 }

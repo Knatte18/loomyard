@@ -275,6 +275,17 @@ func TestPrePushCheckGuard(t *testing.T) {
 			wantCalls: []string{"reconcile", "rescue code records"},
 		},
 		{
+			name:      "PusherRescueRefusedOverASecretFilePausesTheRun",
+			report:    diverged,
+			pusher:    true,
+			rescueErr: fmt.Errorf("%w: commit c1 adds .env", fabricengine.ErrSecretFile),
+			wantOwed:  true,
+			wantCalls: []string{"reconcile", "rescue code records", "pauseRun"},
+			wantNotices: []string{
+				"task: paused before its push: " + fabricengine.ErrSecretFile.Error() + ": commit c1 adds .env; then `lym tender resume task`",
+			},
+		},
+		{
 			name:      "PusherRescuesBothSidesOfARunOriginEnded",
 			report:    fabriclayout.OriginReport{Entries: []fabriclayout.EntryOutcome{{Slug: slug, State: fabriclayout.EntryEnded, How: "removed"}}},
 			pusher:    true,
@@ -328,6 +339,10 @@ func TestPrePushCheckGuard(t *testing.T) {
 				},
 				pause: func(string) (bool, error) {
 					calls = append(calls, "pause")
+					return !tt.alreadyPaused && tt.pauseErr == nil, tt.pauseErr
+				},
+				pauseRun: func(string) (bool, error) {
+					calls = append(calls, "pauseRun")
 					return !tt.alreadyPaused && tt.pauseErr == nil, tt.pauseErr
 				},
 				notify: func(line string) error {

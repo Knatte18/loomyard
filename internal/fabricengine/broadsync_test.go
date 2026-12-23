@@ -6,8 +6,11 @@
 package fabricengine_test
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
@@ -338,6 +342,7 @@ func (endedLedger) CommitRuns(before, after []byte, _ []string) ([]string, error
 // The rows are a replay conflict, a code branch origin moved and an origin that declines the push.
 // A further row is an origin that refuses the push for want of permission.
 // Then come an unreachable origin and a code branch origin rewound.
+// Then comes a secret file in an unpushed code commit, which a rescue refuses too.
 // Then come a records side deferred over an uncommitted change and a pair whose teardown lock is held.
 // The last is a records branch origin gave another anchor.
 func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T) {
@@ -584,6 +589,86 @@ func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T)
 			}
 			requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, originHead)
 			requireSyncTip(t, p.code, "HEAD", codeTip)
+		}},
+		{"UnpushedSecretFileALaterCommitDeletesIsRefused", func(t *testing.T, p syncPair) {
+			codeBefore := refAt(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch)
+			secret := commitFile(t, p.code, "config/.env", "TOKEN=x\n")
+			syncGit(t, p.code, "rm", "--quiet", "config/.env")
+			syncGit(t, p.code, "commit", "--quiet", "-m", "delete the secret")
+			codeTip := refAt(t, p.code, "HEAD")
+
+			_, err := syncPush(t, p)
+
+			if fabricengine.IsPushOwed(err) || !errors.Is(err, fabricengine.ErrSecretFile) {
+				t.Errorf("PushPairAnchored() error = %v; want ErrSecretFile and no owed push", err)
+			}
+			failed := requireSyncPushFailure(t, p, err, fabriclayout.RepoCode, fabriclayout.PushFailureSecretFile)
+			if !slices.Equal(failed.Record.Commits, []string{secret}) || !strings.Contains(failed.Record.Error, "config/.env") {
+				t.Errorf("failure record = %+v; want the commit %s and the file config/.env", failed.Record, secret)
+			}
+			if rescue, err := fabricengine.PushRescue(t.Context(), p.location, p.slug, fabriclayout.RepoCode, "", time.Now()); !errors.Is(err, fabricengine.ErrSecretFile) {
+				t.Errorf("PushRescue() = %+v, %v; want ErrSecretFile", rescue, err)
+			}
+			requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, codeBefore)
+			requireSyncTip(t, p.code, "HEAD", codeTip)
+
+			// A discard origin refuses must not tell the reader to push the withheld tag by hand.
+			hook := filepath.Join(p.hub.CodeBare, "hooks", "pre-receive")
+			syncWrite(t, hook, "#!/bin/sh\nexit 1\n")
+			if err := os.Chmod(hook, 0o755); err != nil {
+				t.Fatalf("make the pre-receive hook executable: %v", err)
+			}
+			job, err := json.Marshal(fabriccore.TeardownJob{
+				Kind: fabriccore.TeardownKindDiscard, Slug: p.slug, Worktree: p.code, WarpBranch: p.codeBranch, TaskTip: codeTip,
+			})
+			if err != nil {
+				t.Fatalf("marshal the job: %v", err)
+			}
+			if err := fabricengine.RunTeardownChild(p.hub.Location.HubPath, p.slug, true, 0, bytes.NewReader(job), io.Discard); err != nil {
+				t.Fatalf("RunTeardownChild() error = %v", err)
+			}
+			pending, err := fabricengine.PendingTeardowns(p.hub.Location.HubPath)
+			if err != nil || len(pending) != 1 || pending[0].WayForward == "" || strings.Contains(pending[0].WayForward, "push origin") {
+				t.Errorf("PendingTeardowns() = %+v, %v; want one whose way forward names no hand push", pending, err)
+			}
+			if err := os.Remove(hook); err != nil {
+				t.Fatalf("remove the pre-receive hook: %v", err)
+			}
+
+			// The first discard archives the branch's tip, and the second pushes the archive tags left on this machine.
+			syncGit(t, p.code, "checkout", "--quiet", "--detach")
+			cfg, err := fabricengine.LoadConfig(fabricengine.ConfigDirs(p.location))
+			if err != nil {
+				t.Fatalf("LoadConfig() error = %v", err)
+			}
+			for _, step := range []string{"the discard", "the second discard"} {
+				if _, err := fabricengine.NewTopology(cfg).DiscardTaskBranch(p.location, p.slug, ""); err != nil {
+					t.Fatalf("DiscardTaskBranch() in %s error = %v", step, err)
+				}
+				if strings.Contains(syncGit(t, p.hub.CodeBare, "log", "--all", "--format=%H"), secret) {
+					t.Errorf("origin holds the commit %s with the secret file after %s", secret, step)
+				}
+			}
+		}},
+		{"ARetryChecksTheTipItSends", func(t *testing.T, p syncPair) {
+			codeBefore := refAt(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch)
+			// The hook commits a secret file between the first push, which it declines, and the retry.
+			hook := filepath.Join(p.hub.CodeBare, "hooks", "pre-receive")
+			syncWrite(t, hook, "#!/bin/sh\nunset $(git rev-parse --local-env-vars) GIT_QUARANTINE_PATH\n"+
+				"cd '"+p.code+"'\ntest -f .env && exit 0\n"+
+				"echo TOKEN=x > .env\ngit add -f .env\ngit commit --quiet -m secret\nexit 1\n")
+			if err := os.Chmod(hook, 0o755); err != nil {
+				t.Fatalf("make the pre-receive hook executable: %v", err)
+			}
+			commitFile(t, p.code, "code.txt", "code\n")
+
+			_, err := syncPush(t, p)
+
+			if !errors.Is(err, fabricengine.ErrSecretFile) {
+				t.Errorf("PushPairAnchored() error = %v; want one wrapping ErrSecretFile", err)
+			}
+			requireSyncPushFailure(t, p, err, fabriclayout.RepoCode, fabriclayout.PushFailureSecretFile)
+			requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, codeBefore)
 		}},
 		{"RecordsSideOverAnUncommittedChangeIsDeferredAndOwed", func(t *testing.T, p syncPair) {
 			codeBefore := refAt(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch)

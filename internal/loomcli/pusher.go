@@ -305,6 +305,7 @@ func pusherVerbDeps(prime *lymcwd.Location, t runpusher.Target, pushRun func(pri
 // A records target pushes through pushRun, with the owed push's failure left unrecorded since the pusher retries it.
 // A pair pushes its pair for its slug inside the pair, so a takeover leaves the pair for the parent's dobby.
 // The prime pushes its own records and names no run, so a takeover of any batten run is handed over.
+// A pair's push refused over a secret file pauses its run.
 // Guard, for a pair only, is the pre-push check: the run-scope origin reconcile, with its stops and its rescues.
 // The board target commits and pushes the hub's board.
 // The landing target pushes nothing but the landing tips of its parent step, and a beam pair runs both.
@@ -336,12 +337,19 @@ func pusherDeps(prime *lymcwd.Location, t runpusher.Target, check prePushCheck, 
 		push.InsidePair = true
 		deps.Guard = check.guard
 	}
-	deps.Push = func() error { return pushRun(prime, t.Location, t.Slug, push) }
+	pushTarget := func(push pairteardown.RunPush) error {
+		err := pushRun(prime, t.Location, t.Slug, push)
+		if t.Pair {
+			check.pauseOnSecretFile(err)
+		}
+		return err
+	}
+	deps.Push = func() error { return pushTarget(push) }
 	if deps.Parent.Fetch != nil {
 		deps.Parent.PushTip = func(tip string) error {
 			capped := push
 			capped.CodeCeiling = tip
-			return pushRun(prime, t.Location, t.Slug, capped)
+			return pushTarget(capped)
 		}
 		deps.Parent.Refresh = func() error { return pairteardown.RefreshOwners(network, prime, t.Slug) }
 		deps.Parent.HandOver = func(run, owner string) error {

@@ -350,13 +350,13 @@ func runAnchorMarkerCommit(env *runEnv, action fabriccore.Action) (fabriccore.Pr
 }
 
 // runOwnerArchive archives the local tip of the checkout at the action's Path under an owner archive tag.
-// It produces the tag, empty when there was nothing to archive.
+// It produces the tag it pushed, empty when there was nothing to archive, or the tag it kept on this machine.
 func runOwnerArchive(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
-	tag, err := archiveOwnerTip(env.rec, env.reader, action.Path, action.Ref, action.Message, action.CommitUncommitted)
+	tag, withheld, err := archiveOwnerTip(env.rec, env.reader, action.Path, action.Ref, action.Message, action.CommitUncommitted)
 	if err != nil {
 		return fabriccore.Produced{}, fmt.Errorf("archive the %s tip: %w", action.Message, err)
 	}
-	return fabriccore.Produced{Tag: tag}, nil
+	return fabriccore.Produced{Tag: tag, WithheldTag: withheld}, nil
 }
 
 // runUpstreamFastForward fast-forwards the checkout at the action's Path to its SHA.

@@ -317,7 +317,7 @@ func probeUnrecordedFixer(deps RunDeps, fixer *FixerState) (stopCause string, er
 // A failed attempt starts the next one on the next rung.
 // A lost one retries on its own rung until the rung's lost allowance is spent.
 // A fault one retries on its own rung, since the fault says nothing of the model.
-// A failure on the last rung, a needs-parent attempt and one that left a secret file stop the row and record the stop.
+// A failure on the last rung and a needs-parent attempt stop the row and record the stop.
 func judgeOpenBatch(deps RunDeps, st *State) (resumeResult, error) {
 	if st.Stop != nil && !st.Stop.Reentered {
 		return resumeResult{}, nil
@@ -400,7 +400,6 @@ func checkDriftAmended(deps RunDeps, st *State) error {
 // the stop is then cleared, and the run goes on from its next begin.
 // A needs-parent stop returns the asking batch and rung.
 // A batch stop is checked at HEAD.
-// A stopped batch whose commits add a secret file is refused.
 // One whose post-batch checks and gates pass is recorded done with no spawn.
 // A row with gate entries of its own never takes that path.
 // Any other stopped batch gets one attempt on the last rung.
@@ -485,8 +484,7 @@ func keepBegunBatches(deps RunDeps, st *State, plan *planparser.Plan) ([]batcher
 }
 
 // checkStoppedBatch checks a stopped batch's work at HEAD.
-// It runs the secret file check, the clean-tree check and the shared post-batch checks.
-// A secret file in the batch's commits is returned as an error, since no further attempt can mend it.
+// It runs the clean-tree check and the shared post-batch checks.
 // The checks read from the batch's recorded start commit, with no renames.
 // It checks no report's head_sha, since a repair committed after the stop moves HEAD past the last report.
 // It returns the scope guard's deviations and the reasons the batch does not pass, none when it does.
@@ -507,13 +505,6 @@ func checkStoppedBatch(deps RunDeps, st *State, plan *planparser.Plan, batch *ru
 	head, err := geom.git().HeadSHA(geom.WorktreeRoot)
 	if err != nil {
 		return nil, nil, err
-	}
-	secret, err := secretFileCause(geom.git(), geom.WorktreeRoot, batch.StartSHA, head, deps.ParentBranch, deps.secrets)
-	if err != nil {
-		return nil, nil, err
-	}
-	if secret != "" {
-		return nil, nil, fmt.Errorf("weaver: batch %s is not recorded: %s", label, secret)
 	}
 	dirty, err := checkCleanTree(geom.git(), geom.WorktreeRoot)
 	if err != nil {

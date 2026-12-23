@@ -186,6 +186,8 @@ func outcomeClassOf(err error) fabriccore.OutcomeClass {
 		return fabriccore.OutcomeDone
 	case errors.As(err, &refusal):
 		return fabriccore.OutcomeRefused
+	case errors.Is(err, ErrSecretFile):
+		return fabriccore.OutcomeSecretFile
 	case errors.As(err, &anchorStop):
 		return fabriccore.OutcomeAnchorStop
 	case errors.Is(err, gitrepo.ErrPushAuthRefused):

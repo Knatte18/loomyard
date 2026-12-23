@@ -49,15 +49,10 @@
 //
 // Every attempt that ends, whatever its verdict, is recorded the same way:
 // its outcome and cause, the batch's end commit and the report's journal entry are saved and committed.
-// A recordable attempt first passes the secret file check, the clean-tree check and the head check.
+// A recordable attempt first passes the clean-tree check and the head check.
 // It then passes the shared post-batch checks of `runplan`.
 // A pass takes the batch's record terminal done.
-// A batch whose commits add a secret file is never recorded, also when a later commit deletes the file.
-// The parent branch's commits that a merge brought in are not the batch's own.
-// The shipped patterns and the hub's `fabric.secret_paths` name such a file.
-// It stops the row for the run's parent, since a further attempt cannot take the file out of the history.
-// A re-entry over a stopped batch makes the same check and starts nothing on a hit.
-// Any other finding fails the attempt, and the next attempt is told it.
+// A finding fails the attempt, and the next attempt is told it.
 //
 // After the last batch, the plan-level verify runs the hub's verify gate call through `verifytree.Verify`.
 // A failure is rerun once, and a pass on the rerun is flaky.

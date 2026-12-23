@@ -191,6 +191,14 @@ func TestPusher_SeamsOverAHubWithOnePair(t *testing.T) {
 			t.Errorf("covered under a hub pause: board %t, pair %t; want true, false", covered(board), covered(records))
 		}
 
+		// A refused secret file must still pause the run, or it would go on once the hub's pause lifts.
+		check := prePushCheckOf(context.Background(), pair, "run", func() bool { return false })
+		for _, want := range []bool{true, false} {
+			if paused, err := check.pauseRun("a secret file"); paused != want || err != nil {
+				t.Errorf("pauseRun() under a hub pause = %t, %v; want %t, nil", paused, err, want)
+			}
+		}
+
 		// The hosted board pusher leaves an owed write unpushed, though the process has no gate of its own installed.
 		boardDir := fabriclayout.BoardDir(h.Location.HubPath)
 		if err := os.WriteFile(filepath.Join(boardDir, "held.txt"), []byte("held\n"), 0o644); err != nil {

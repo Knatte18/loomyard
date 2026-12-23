@@ -190,7 +190,7 @@ func minimalEntries() map[string]minimalEntry {
 		"Finalize": {env: withLanding, cfg: emptyConfig},
 		"Implementer": {env: newTestEnv, cfg: emptyConfig, failures: zeroFailures(
 			"ConfigDirs.Anchor", "WeaverRun", "WeaverDeps.Runner", "WeaverDeps.Fixer",
-			"WeaverDeps.Reed", "WeaverDeps.CommitRecords", "WeaverDeps.RecordsHead", "WeaverDeps.SecretPaths",
+			"WeaverDeps.Reed", "WeaverDeps.CommitRecords", "WeaverDeps.RecordsHead",
 		)},
 		"DiscussionWrite": {env: newTestEnv, cfg: emptyConfig, failures: []constructionFailure{
 			envFailure("DiscussionTable", func(e *Env) { e.DiscussionTable = nil }),

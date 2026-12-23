@@ -61,7 +61,8 @@ Go pushes a run's records side, and in a task pair the code branch goes after it
 - An owed push is retried in the pusher with no record and no notice:
   one on an unreachable origin, a held teardown lock or a push lock still held after its bounded wait.
   A refused push leaves its record and notice and stops the pusher until the record's way forward clears it.
-- Nothing stops a run's commits from reaching origin.
+- Nothing but a secret file in an unpushed code commit stops a run's commits from reaching origin.
+  The refusal of that push, or of a rescue of the code branch, pauses the run and names the commit and the file.
   A pair's pusher never forces the run's branch and never pauses the run for what origin did to it.
   Where origin moved a branch of the pair past this machine's tip, rewound it or no longer has it, or ended the run,
   the pre-push check of the pusher pushes the tips of both the pair's branches to rescue branches on origin instead,

@@ -249,6 +249,28 @@ func TestHandOverOwnedElsewhere(t *testing.T) {
 		f.requireMark(t)
 	})
 
+	t.Run("ACodeTipWithASecretFileStaysOnThisMachineAndTheHandOverFinishes", func(t *testing.T) {
+		t.Parallel()
+		f := newHandOverFixture(t, false)
+		h := f.h
+		secret := gitkit.CommitFile(t, h.PairCodeWorktree(f.slug), ".env", "TOKEN=x\n", "a secret file")
+		notify, lines := recordNotices()
+
+		if err := handOver(f, pairteardown.RunPush{Notifier: notify}); err != nil {
+			t.Fatalf("HandOverOwnedElsewhere() error = %v; want nil", err)
+		}
+
+		if strings.Contains(gitkit.Git(t, h.CodeBare, "log", "--all", "--format=%H"), secret) {
+			t.Errorf("origin holds the commit %s with the secret file", secret)
+		}
+		requirePairGone(t, h, f.slug)
+		f.requireMark(t)
+		withheld := fabriclayout.OwnerArchiveTagName(f.slug, secret) + " stays on this machine alone"
+		if !slices.ContainsFunc(*lines, func(line string) bool { return strings.Contains(line, withheld) }) {
+			t.Errorf("notices = %q; want one holding %q", *lines, withheld)
+		}
+	})
+
 	t.Run("ATakeoverEntryOnOriginPushesNothingFirstAndAnswersNil", func(t *testing.T) {
 		t.Parallel()
 		f := newHandOverFixture(t, false)

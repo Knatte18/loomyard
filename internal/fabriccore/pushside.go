@@ -31,6 +31,8 @@ const (
 	OutcomeDeferred OutcomeClass = "deferred"
 	// OutcomeRetriesExhausted is a push the remote refused retryably until its attempts ran out.
 	OutcomeRetriesExhausted OutcomeClass = "retries_exhausted"
+	// OutcomeSecretFile is a retry that found a secret file in the commits it would have sent.
+	OutcomeSecretFile OutcomeClass = "secret_file"
 )
 
 const (
@@ -81,9 +83,16 @@ type PushSideFacts struct {
 	UnpushedRead bool
 	Unpushed     bool
 	UnpushedErr  error
-	Origin       PushOriginView
-	Board        PushBoardFacts
-	Judgment     PushJudgmentFacts
+	// CheckedTip is the newest commit of a code side checked for secret files, empty for any other side.
+	CheckedTip string
+	// SecretCommits are the commits up to CheckedTip that origin lacks and that add a secret file.
+	// SecretKey names the config key a hub adds secret-file patterns under, and SecretsErr is the failed check.
+	SecretCommits []SecretCommit
+	SecretKey     string
+	SecretsErr    error
+	Origin        PushOriginView
+	Board         PushBoardFacts
+	Judgment      PushJudgmentFacts
 }
 
 // PushOriginView is what the lookup of a branch on origin found.
@@ -328,7 +337,7 @@ func stepPush(snapshot Snapshot) (Answer, PushVerdict) {
 		return readPhase(PhaseUnderLock, FieldPushSide)
 	}
 	progress := readPushProgress(snapshot.Outcomes)
-	push := Action{Kind: ActionPush, Store: Store(facts.Side), Path: facts.Path, Ref: facts.Branch, SHA: facts.Ceiling}
+	push := Action{Kind: ActionPush, Store: Store(facts.Side), Path: facts.Path, Ref: facts.Branch, SHA: facts.SendLimit()}
 	if facts.Branch == "" {
 		if len(progress.pushes) == 0 {
 			return run(push)
@@ -366,6 +375,9 @@ func stepPush(snapshot Snapshot) (Answer, PushVerdict) {
 		return finish(ending(PushVerdictCleared))
 	}
 	if len(progress.pushes) == 0 {
+		if verdict, refused := judgeSecrets(facts); refused {
+			return finish(verdict)
+		}
 		return run(push)
 	}
 	if len(progress.retries) > 0 {
@@ -456,6 +468,10 @@ func judgeRetry(snapshot Snapshot, progress pushProgress) (Answer, PushVerdict) 
 		return finish(ending(PushVerdictDeferred))
 	case OutcomeTakeover, OutcomeRefused:
 		return returnOutcome(snapshot.Outcomes, last)
+	case OutcomeSecretFile:
+		verdict := failedAs(fabriclayout.PushFailureSecretFile)
+		verdict.Outcome = last
+		return finish(verdict)
 	case OutcomeOriginAhead:
 		return judgeRejection(snapshot, rejection, -1)
 	case OutcomeRejected, OutcomeFailed:

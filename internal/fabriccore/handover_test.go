@@ -123,6 +123,7 @@ func TestHandOverFlows(t *testing.T) {
 		{"AnotherRunsLandingThePairMergedInIsLeftAlone", at(parent(func(p *fabriccore.ParentAheadFacts) {
 			p.Own, p.OtherLandings = []string{mergeSHA, "own"}, []string{mergeSHA}
 		}), archived), notice(handedOver)},
+		{"AParentTipHoldingASecretFileIsLeftAlone", at(parent(func(p *fabriccore.ParentAheadFacts) { p.Withheld = true }), archived), notice(handedOver)},
 		{"ThePrimesRecordsAreArchivedWithNoPair", at(primeOnly, nil), list(primeArchive)},
 		{"TheNoticeIsPostedBeforeTheMark", at(pairOnly, archived), notice(handedOver)},
 		{"AfterTheMarkTheFlowIsDone", at(pairOnly, append(slices.Clone(archived), ranActions(false, noticePosted, mark)...)), fabriccore.Answer{}},

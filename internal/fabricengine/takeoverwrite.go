@@ -100,6 +100,11 @@ func runTakeOver(prime *lymcwd.Location, req TakeOverRequest) (fabriccore.Snapsh
 			err = fmt.Errorf("%w: pair %s: %w", ErrArchiveFailed, failure.Action.Ref, err)
 		}
 	}
+	for _, outcome := range snapshot.Outcomes {
+		if tag := outcome.Produced.WithheldTag; tag != "" {
+			postWithheldTag(prime.HubPath, outcome.Action.Ref, outcome.Action.Path, tag)
+		}
+	}
 	return snapshot, takeOverResult(snapshot), err
 }
 

@@ -15,7 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/gatefixer"
 	"github.com/Knatte18/loomyard/internal/runplan"
-	"github.com/Knatte18/loomyard/internal/secretpath"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -105,18 +104,6 @@ func TestRun_Resume(t *testing.T) {
 		if len(fx.runner.specs) != 0 {
 			t.Errorf("strands started = %d; want none after a failed stop", len(fx.runner.specs))
 		}
-
-		// An attempt the resume ends on a secret file names it beside the failed stop.
-		resumed := newRunFixture(t, 1, "one")
-		inFlight := resumed.seededAttempt(1, "one", 1, 0, "", true)
-		resumed.seedBegun(1, "one", inFlight)
-		resumed.runner.scripts = []attemptScript{{commit: true}}
-		resumed.foundRun(resumed.startStrand(inFlight.ReportPath))
-		resumed.deps.SecretPaths = func() (secretpath.Matcher, error) { return secretpath.New(nil) }
-		resumed.git.added = []string{".env"}
-		resumed.runner.stopErr = errors.New("reed is gone")
-
-		requireStuck(t, mustRun(t, resumed), ".env (pattern .env)", "lym reed remove")
 	})
 
 	t.Run("InFlightAttemptIsFoundByItsReportPathAndItsResultRecorded", func(t *testing.T) {

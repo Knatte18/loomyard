@@ -73,9 +73,7 @@ type fakeGit struct {
 	merging bool
 	// rejection is what MergeRejection answers for every merge.
 	rejection string
-	// added is what AddedPaths answers for every range.
-	added []string
-	log   []runplan.CommitLogEntry
+	log       []runplan.CommitLogEntry
 }
 
 func newFakeGit() *fakeGit {
@@ -137,10 +135,6 @@ func (g *fakeGit) CommitParents(_, commit string) ([]string, error) {
 
 func (g *fakeGit) MergeRejection(string, string, []string, weaverengine.ParentBranchFunc) string {
 	return g.rejection
-}
-
-func (g *fakeGit) AddedPaths(_, _, _ string, _ weaverengine.ParentBranchFunc) ([]string, error) {
-	return g.added, nil
 }
 
 func (g *fakeGit) CommitsNamedBy(_, prefix string) ([]string, error) {

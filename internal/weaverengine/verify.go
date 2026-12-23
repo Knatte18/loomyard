@@ -22,7 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/runplan"
-	"github.com/Knatte18/loomyard/internal/secretpath"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
@@ -45,7 +44,7 @@ const fixCommitPrefix = "fix:"
 type VerifyFunc func(site verifytree.Site, command string) (verifytree.Result, error)
 
 // RunDeps is everything the row's producer is told.
-// A nil Verify or Clock takes the production value, and a nil Deliver, ParentBranch or SecretPaths is legal.
+// A nil Verify or Clock takes the production value, and a nil Deliver or ParentBranch is legal.
 // Run refuses any other nil seam as a wiring error naming the field.
 type RunDeps struct {
 	// Geom is the told geometry.
@@ -83,11 +82,6 @@ type RunDeps struct {
 	RecordsHead func() (string, error)
 	// ParentBranch names the parent branch a clean merge-in comes from.
 	ParentBranch ParentBranchFunc
-	// SecretPaths loads the matcher of the secret files a batch's commits must not add.
-	// Run loads it once per call; nil matches the shipped patterns alone.
-	SecretPaths func() (secretpath.Matcher, error)
-	// secrets is what SecretPaths loaded.
-	secrets secretpath.Matcher
 	// MergeParent merges the parent branch for the plan-level verify.
 	// The verify calls it when its only failures are cost findings judged against baselines the branch lacks.
 	// It takes a conflict-free merge alone, since the head checks accept no other; nil merges nothing.

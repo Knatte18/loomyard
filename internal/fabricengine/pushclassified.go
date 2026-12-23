@@ -107,7 +107,7 @@ type pushJob struct {
 //
 // A weft or task branch with an upstream is looked up on origin first:
 // a branch gone from origin is not pushed, so a parked push never recreates a branch landed or deleted elsewhere,
-// and a task branch origin rewound is not pushed either.
+// and neither is a task branch origin rewound, nor a code branch with an unpushed commit that adds a secret file.
 // A transport failure and a rejection are retried over the push backoff before they are recorded;
 // opts.SingleAttempt makes neither retry over a transport failure.
 // retryRecords replaces the code side's retry of a rejection when it is not nil.
@@ -224,8 +224,7 @@ func (j *pushJob) reader() *snapshotReader {
 		case reader.phase == fabriccore.PhaseOrigin:
 			return j.checkOrigin(reader)
 		default:
-			j.facts.Unpushed, j.facts.UnpushedErr = j.repo.HasUnpushed()
-			j.facts.UnpushedRead = true
+			j.readUnpushed()
 		}
 		return nil
 	})
@@ -361,14 +360,14 @@ func (j *pushJob) repushOverOriginContained() (deferred bool, err error) {
 			return false, err
 		}
 	}
-	return false, pushCheckout(j.repo, j.path, j.branch, j.opts.ceiling)
+	return false, j.pushRetriedTip()
 }
 
 // resetUnnamedTip resets origin's code branch to the code tip the run's last transition on origin names.
 // The reset is leased at the origin tip read.
 // It reports false and changes nothing in any of these cases:
 // the run has no transition on origin;
-// this repository lacks the named tip;
+// this repository lacks the named tip, or pushing it would publish a secret file;
 // origin's tip is the named tip or behind it;
 // the lease is lost.
 // A commit past the named tip that this machine did not make also keeps the reset back, and the job records it.
@@ -387,8 +386,8 @@ func (j *pushJob) resetUnnamedTip() (reset bool, err error) {
 	if err != nil || named == "" {
 		return false, err
 	}
-	held, err := j.repo.HasCommit(named)
-	if err != nil || !held {
+	publishable, err := holdsPublishableCommit(j.repo, j.path, named)
+	if err != nil || !publishable {
 		return false, err
 	}
 	originTip, err := j.repo.UpstreamSHA()
