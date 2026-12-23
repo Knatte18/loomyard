@@ -294,7 +294,7 @@ func (s *Spec) validate(worktreeRoot string, cfg Config) error {
 		s.Display.Anchor = render.AnchorOwnWindow
 	}
 	if s.Display.Anchor == render.AnchorHidden {
-		return fmt.Errorf("shuttle: spec.Display.Anchor %q cannot run: reed registers a hidden strand without starting its command or giving it a pane, so the provider never starts; use %q, with KeepViewer set to leave the viewer where it is", render.AnchorHidden, render.AnchorOwnWindow)
+		return fmt.Errorf("shuttle: spec.Display.Anchor %q cannot run: reed registers a hidden strand without starting its command or giving it a pane, so the provider never starts; use %q, with KeepViewer set to leave a viewer on another agent's window where they are", render.AnchorHidden, render.AnchorOwnWindow)
 	}
 
 	return nil

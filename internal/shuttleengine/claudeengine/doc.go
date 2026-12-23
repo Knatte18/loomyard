@@ -333,6 +333,7 @@
 // The launch, resume and open lines carry `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL` at the main conversation's TTL.
 // A request that asks for one hour does not read a cache entry written at five minutes,
 // so a fork on a longer TTL than its parent would write the parent's whole context again.
+// They also carry `SCRIBE_NO_SESSION_REMINDER` at `1`, which turns the scribe plugin's session-start reminder off.
 // Claude Code moves a subagent's foreground Bash call to the background after 180 seconds.
 // Only a subagent whose prompt cache is one hour is exempt.
 // A session on a shorter TTL is therefore told in its appended prompt to keep gate calls out of its subagents and forks.

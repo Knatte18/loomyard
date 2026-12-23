@@ -1,7 +1,8 @@
 // run.go implements the `run` shuttle verb: the flag-to-Spec mapper that turns a "lym shuttle run"
 // invocation into a blocking shuttleengine.Runner.Run call and prints its classified outcome as a
 // single JSON envelope.
-// A run's repeatable --skill is loaded in the session's first turn, before the prompt.
+// A run's repeatable --skill is loaded in the session's first turn, in the order given, before the prompt.
+// The claude engine's session scope turns a plugin on only for a session that preloads one of its skills.
 // A skill the session reports missing is asked for once more;
 // any skill still unloaded, unknown to the provider, or not confirmed in time is skipped with a logged warning.
 // An engine that cannot load skills refuses the run.
@@ -68,15 +69,12 @@ A turn end without them holds the run: it waits until the outputs exist,
 the pane dies or the deadline passes; an interactive run is answered in
 its pane.
 A run's strand opens in a detached window of its own; --focus=false keeps
-the viewer where it is.
+the viewer where it is, unless they stand on the paused window, or on the
+shell window having typed nothing there.
 
 An --output-file entry is absolute or relative to the WORKTREE ROOT, not
 the shell's cwd. The run is refused when one already exists at its start,
 since a stale file would satisfy the contract at once.
-
-Each --skill, repeatable, is loaded in the order given, before the prompt.
-The claude engine's session scope turns a plugin on only for a session that
-preloads one of its skills.
 
 Example (autonomous):
   lym shuttle run --prompt "review this diff" --output-file review.md --output-file findings.json
@@ -134,7 +132,7 @@ advisor tool; codex refuses it.`,
 			if anchor != string(render.AnchorOwnWindow) {
 				msg := fmt.Sprintf("invalid --anchor %q; want %s", anchor, render.AnchorOwnWindow)
 				if anchor == string(render.AnchorHidden) {
-					msg += fmt.Sprintf(": reed starts no command for a %s strand, so its provider never starts, and --focus=false keeps the viewer where it is", render.AnchorHidden)
+					msg += fmt.Sprintf(": reed starts no command for a %s strand, so its provider never starts, and --focus=false leaves a viewer on another agent's window where they are", render.AnchorHidden)
 				}
 				clihelp.SetExit(cmd.Context(), output.Err(out, msg))
 				return nil
@@ -220,7 +218,7 @@ advisor tool; codex refuses it.`,
 	cmd.Flags().StringVar(&round, "round", "", "round token used to fill the strand-name template")
 	cmd.Flags().StringVar(&parent, "parent", "", "parent strand's guid")
 	cmd.Flags().StringVar(&anchor, "anchor", string(render.AnchorOwnWindow), "placement: own-window; hidden is refused, since reed starts no command for a hidden strand")
-	cmd.Flags().BoolVar(&focus, "focus", true, "give this strand tmux input focus; false never moves the viewer to its window")
+	cmd.Flags().BoolVar(&focus, "focus", true, "give this strand tmux input focus; false moves the viewer to its window only from a paused or untouched shell window")
 	cmd.Flags().DurationVar(&timeout, "timeout", 0, "wall-clock deadline before an in-progress run is classified as timed out (0 = config default)")
 	cmd.Flags().BoolVar(&keepPane, "keep-pane", false, `leave the strand and its pane alive after a "done" outcome`)
 	cmd.Flags().StringArrayVar(&skills, "skill", nil, "skill the session loads in its first turn, before the prompt; repeatable, loaded in the order given")

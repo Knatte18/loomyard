@@ -129,7 +129,7 @@ func TestCommand_Run_FlagValidation(t *testing.T) {
 		{
 			name:    "AnchorHidden",
 			args:    []string{"--prompt", "do the thing", "--output-file", "out.md", "--anchor", "hidden"},
-			wantErr: `invalid --anchor "hidden"; want own-window: reed starts no command for a hidden strand, so its provider never starts, and --focus=false keeps the viewer where it is`,
+			wantErr: `invalid --anchor "hidden"; want own-window: reed starts no command for a hidden strand, so its provider never starts, and --focus=false leaves a viewer on another agent's window where they are`,
 		},
 		{
 			name:    "AnchorUnknown",
@@ -522,7 +522,7 @@ func startupPending(string) shuttleengine.StartupState { return shuttleengine.St
 // TestRunCmd_FlagsReachSpec proves --focus and --skill land in the shuttleengine.Spec run builds.
 // It drives runCmd()'s RunE over a real *shuttleengine.Runner, a spec-capturing Engine fake and an inert reed fake.
 // It reads the Spec the engine's Prepare was called with, so no live tmux/claude session runs.
-// --focus=false keeps the viewer where it is, and the default takes focus.
+// --focus=false leaves a viewer on another agent's window where they are, and the default takes focus.
 // Each --skill reaches Spec.Skills in the order given:
 // under the claude session scope, a session that preloads no skill gets every plugin off.
 // Prepare fails before Runner.Start reaches reed.AddStrand, so the reed fake is never exercised.

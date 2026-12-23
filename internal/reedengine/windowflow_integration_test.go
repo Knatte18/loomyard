@@ -95,6 +95,7 @@ func ownWindowSurvivesItsLifecycle(t *testing.T) {
 		return StrandStatus{}, false
 	}
 	// A booted session follows the run, which would move the viewer on every add.
+	// With follow off, only a viewer on the untouched shell window moves.
 	if err := e.tmux.run("set-option", "-t", currentWindow, followSessionOption, "off"); err != nil {
 		t.Fatalf("set %s off: %v", followSessionOption, err)
 	}
@@ -129,6 +130,11 @@ func ownWindowSurvivesItsLifecycle(t *testing.T) {
 		t.Fatalf("AddStrand(finished): %v", err)
 	}
 	waitUntil(t, 10*time.Second, "finished own-window pane never died", func() bool { return paneDead(finished.PaneID) })
+	if runtime.GOOS == "linux" {
+		if got, want := display(currentWindow, "#{window_id}"), windowOfPane(t, e, finished.PaneID); got != want {
+			t.Errorf("current window = %q after the first agent opened, want the viewer moved off the untouched shell to %q", got, want)
+		}
+	}
 
 	wantWindow, wantPane := display(currentWindow, "#{window_id}"), display(currentWindow, "#{pane_id}")
 	chain := "sleep 300; touch '" + chainMarker + "'"
@@ -195,9 +201,27 @@ func ownWindowSurvivesItsLifecycle(t *testing.T) {
 		t.Errorf("shell window panes = %v, want only the Selvage pane", panes)
 	}
 
+	// A worktree with a live strand gets no paused window.
+	if opened, err := e.OpenPausedWindow([]string{"300"}); err != nil || opened {
+		t.Errorf("OpenPausedWindow beside a live strand = (%v, %v), want (false, nil)", opened, err)
+	}
+
 	if err := e.tmux.run("kill-server"); err != nil {
 		t.Fatalf("kill-server: %v", err)
 	}
+	// A paused worktree gets its session back with the paused window in view, and none of its strands starts.
+	for _, wantOpened := range []bool{true, false} {
+		if opened, err := e.OpenPausedWindow([]string{"300"}); err != nil || opened != wantOpened {
+			t.Fatalf("OpenPausedWindow = (%v, %v), want (%v, nil)", opened, err, wantOpened)
+		}
+	}
+	if got := display(currentWindow, "#{window_name} #{@lym_paused}"); got != "paused 1" {
+		t.Errorf("current window's name and paused mark = %q after the restart, want paused 1", got)
+	}
+	if status, ok := statusOf(explorer.GUID); !ok || status.Live || status.Present {
+		t.Errorf("Status of the own-window strand beside the paused window = %+v (found %v), want it kept and not started", status, ok)
+	}
+
 	if _, err := e.Resume(); err != nil {
 		t.Fatalf("Resume: %v", err)
 	}

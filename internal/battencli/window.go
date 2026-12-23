@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/state"
 )
 
 // openWindowTimeout is the time the reopened Open-Window command may run, the default of any Command row.
@@ -48,6 +49,26 @@ func rowSettings(prime *lymcwd.Location, slug string, locateTask func() (*lymcwd
 		}
 		return configreg.SettingLookup(fabricengine.ConfigDirs(taskLocation))(module, key)
 	}
+}
+
+// ReopenRunWindow opens the terminal window of slug's run in the hub of prime again, under the rules of a resumed run.
+// A run with no status opens nothing.
+// It drives no row and leaves the calling process's network gate alone.
+func ReopenRunWindow(ctx context.Context, prime *lymcwd.Location, slug string) error {
+	c := newBattenCLI()
+	c.location, c.slug = prime, slug
+	c.inProcess = &inProcessPass{ctx: ctx, stop: func() {}}
+	if err := c.wire(prime, slug); err != nil {
+		return err
+	}
+	status, found, err := state.ReadJSON[shedengine.Status](c.shedPaths.StatusPath, c.shedPaths.StatusLockPath)
+	if err != nil {
+		return fmt.Errorf("battencli: decode status file %s: %w", c.shedPaths.StatusPath, err)
+	}
+	if !found {
+		return nil
+	}
+	return c.reopenWindow(ctx, status)
 }
 
 // reopenWindow runs the Open-Window row's command once for a resumed run past the row.

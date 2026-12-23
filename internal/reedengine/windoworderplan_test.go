@@ -7,9 +7,12 @@
 package reedengine
 
 import (
+	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
 )
@@ -17,6 +20,7 @@ import (
 // testOpenOwnWindowLocked pins the new-window placement, the viewer decision and the marks of an own-window open.
 // An agent window opens after its previous window, else before the shell window.
 // It takes the viewer for a Focus display or, unless KeepViewer is set, while follow reads on.
+// On Linux it also takes a viewer who stands on the shell window and typed nothing there.
 // An agent window that does not take the viewer is marked unseen.
 // An overview window opens by its order key, is never selected and carries no unseen mark.
 // A window of a strand with a segment carries the segment's color, and a group is recorded on the window.
@@ -46,6 +50,12 @@ func testOpenOwnWindowLocked(t *testing.T) {
 		segment string
 		// group is the shared window's group; empty for a window of its own.
 		group string
+		// current is the window the viewer is on; empty reads as no answer.
+		current string
+		// shellRead is the shell terminal's last input read, relative to now; the terminal was made now.
+		shellRead time.Duration
+		// linuxOnly marks a row whose viewer moves on Linux alone.
+		linuxOnly bool
 
 		wantPlacement []string
 		wantName      string
@@ -67,6 +77,26 @@ func testOpenOwnWindowLocked(t *testing.T) {
 		{
 			name:    "a keep-viewer agent leaves the viewer with follow on and is marked unseen",
 			display: render.Display{Anchor: render.AnchorOwnWindow, KeepViewer: true}, follow: "on",
+			wantPlacement: []string{"-b", "-t", "@0"}, wantName: "agent", wantOptions: []string{"@lym_own=1", "@lym_unseen=1"},
+		},
+		{
+			name:    "a keep-viewer agent takes a viewer off the untouched shell window",
+			display: render.Display{Anchor: render.AnchorOwnWindow, KeepViewer: true}, follow: "on", current: "@0", shellRead: -time.Hour, linuxOnly: true,
+			wantPlacement: []string{"-b", "-t", "@0"}, wantName: "agent", wantSelect: true, wantOptions: []string{"@lym_own=1"},
+		},
+		{
+			name: "an agent takes a viewer off the untouched shell window with follow off", display: own, follow: "off",
+			current: "@0", shellRead: -time.Hour, linuxOnly: true,
+			wantPlacement: []string{"-b", "-t", "@0"}, wantName: "agent", wantSelect: true, wantOptions: []string{"@lym_own=1"},
+		},
+		{
+			name:    "a keep-viewer agent leaves a viewer who typed in the shell window",
+			display: render.Display{Anchor: render.AnchorOwnWindow, KeepViewer: true}, follow: "on", current: "@0", shellRead: time.Hour,
+			wantPlacement: []string{"-b", "-t", "@0"}, wantName: "agent", wantOptions: []string{"@lym_own=1", "@lym_unseen=1"},
+		},
+		{
+			name:    "a keep-viewer agent leaves a viewer on another agent's window",
+			display: render.Display{Anchor: render.AnchorOwnWindow, KeepViewer: true}, follow: "on", current: "@1", shellRead: -time.Hour,
 			wantPlacement: []string{"-b", "-t", "@0"}, wantName: "agent", wantOptions: []string{"@lym_own=1", "@lym_unseen=1"},
 		},
 		{
@@ -106,6 +136,17 @@ func testOpenOwnWindowLocked(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			if tt.linuxOnly && runtime.GOOS != "linux" {
+				t.Skip("only Linux tells whether a terminal's input was read")
+			}
+			terminal := filepath.Join(t.TempDir(), "terminal")
+			if err := os.WriteFile(terminal, nil, 0o600); err != nil {
+				t.Fatalf("write the terminal stand-in: %v", err)
+			}
+			read := time.Now().Add(tt.shellRead)
+			if err := os.Chtimes(terminal, read, read); err != nil {
+				t.Fatalf("set the terminal stand-in's read time: %v", err)
+			}
 			e := newTestEngine(t)
 			st := &ReedState{Strands: tt.strands}
 			if !tt.noShell {
@@ -122,6 +163,8 @@ func testOpenOwnWindowLocked(t *testing.T) {
 			fake.answer(sessionListVerb, panes, nil)
 			fake.answer("list-windows", windows, nil)
 			fake.answerFormat("#{@lym_follow}", tt.follow, nil)
+			fake.answerFormat("#{window_id}", tt.current+"\n", nil)
+			fake.answerFormat("#{pane_tty}", terminal+"\n", nil)
 			fake.answer("new-window", "%9 @9\n", nil)
 			s := Strand{GUID: "agent", Name: "agent", PaneID: tt.previousPane, Segment: tt.segment, Display: tt.display}
 

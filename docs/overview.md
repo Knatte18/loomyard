@@ -447,7 +447,7 @@ github.com/Knatte18/loomyard/
 ├── internal/gateslot/            the hub-wide pool of gate slots: file-lock slots, holder records, the inherited-slot environment and wait records, the test packages' cost baselines and the run record's test count findings
 ├── internal/cardverify/          the runner of a plan card's `**Verify:**` lines, shared by webster's record-batch re-run and `lym gate card-verify`: a gate call runs unslotted, any other line takes one slot under a timeout
 ├── internal/parentlock/          the per-branch parent lock: one record valid while its owner process lives, a ticket queue and compare-and-release
-├── internal/tendercli/           the `lym tender` commands (`pause`, `resume`, `revive`, `status` and `reap`) and the network gate every lym process in a hub runs under
+├── internal/tendercli/           the `lym tender` commands (`pause`, `resume`, `revive`, `status`, `held` and `reap`) and the network gate every lym process in a hub runs under
 ├── internal/tenderengine/        the pause, resume, revive and status sequences over seams: the entry, the grace, the Esc, the resume line and the revive line
 ├── internal/hibernatecli/        the `lym hibernate` commands (`request`, `cancel`, `status`), their hub wiring, the prime dobby's carrier, the `systemctl` spawn, and the hub pause and confirmation `lym beam stop --all` runs
 ├── internal/hibernateengine/     the hibernate request file, the submit, cancel and status sequences, and the carrier the prime's dobby runs the request with, over seams
@@ -1132,7 +1132,7 @@ User-facing modules each get one `lym <module>` namespace:
   The run files nothing on the board: the operator picks which proposals become notes.
   The retro files no lym issue from the notes agents chose to write: a dobby's friction reflection agent files those, once several runs handed theirs on.
   ✅ Implemented. See the `internal/retrocli` package documentation.
-- **tender** — the one ordered pause that makes the hub safe to suspend within seconds (`internal/tendercli` + `internal/tenderengine`; `lym tender pause [<slug>] [--grace <seconds>] [--hold <reason>]`, `lym tender resume [<slug>]`, `lym tender revive [<slug>]`, `lym tender status` and `lym tender reap`, from any worktree of the hub; `lym p` and `lym r` are shortcuts for the first two verbs).
+- **tender** — the one ordered pause that makes the hub safe to suspend within seconds (`internal/tendercli` + `internal/tenderengine`; `lym tender pause [<slug>] [--grace <seconds>] [--hold <reason>]`, `lym tender resume [<slug>]`, `lym tender revive [<slug>]`, `lym tender status`, `lym tender held` and `lym tender reap`, from any worktree of the hub; `lym p` and `lym r` are shortcuts for the first two verbs).
   `lym tender pause` records an entry, waits a short grace for busy agent sessions and network operations to finish, interrupts every covered session still in a running turn with Esc and holds every path that would start agent or network work;
   a pair with no reed session is reported under `skipped` and the pause goes on;
   the orchestrator is interrupted by its own watcher at the grace end.
@@ -1143,6 +1143,8 @@ User-facing modules each get one `lym <module>` namespace:
   A session it leaves stopped, as behind a draft or on an unanswered question, is listed under `stopped` with the reason and the way out, and the orch above its run is told by creel mail.
   `lym tender status` lists the live entries, the network operations in flight and the parent locks held, every live session in the hub with its state, cause and whether an entry covers it, each pair with no reed session under `skipped`, the lym processes running a replaced binary, the processes registered to runs with their orphans, and each pair's owner machine with the run-held entries owned by another machine;
   it changes nothing, and any caller may run it.
+  When the dobby starts, after a re-exec too, each run paused or held since before then gets its reed session back with a window named `paused`, and its terminal window with it.
+  That window runs `lym tender held`, which shows the pause with its reason and closes once the pause lifts, and no agent starts before then.
   `lym tender reap` ends the orphans of one fresh reading of that processes part, which are the processes of a slug with no pair and no running batten and the unregistered lym processes in a deleted hub directory, never a hub-owner process or one working inside a registered worktree;
   the prime's orch and an external caller may run it,
   and a survivor makes it exit non-zero naming the pid and role.
@@ -2300,6 +2302,7 @@ User-facing modules each get one `lym <module>` namespace:
   The `Open-Window`, `Seed-IDE` and `Open-IDE` rows own the terminal window and VS Code; `Run-Shed` opens neither.
   VS Code opens only when `batten.open_ide` is on or the operator runs `lym ide`.
   A run resumed past `Open-Window` runs that command again when no client is attached to the pair's reed session.
+  A restore of a paused run, at a dobby start or re-exec, runs it again too, under the same conditions as a resume.
   The re-run needs `batten.open_window` on, and a resume with a client attached opens none.
   A run at `Close-Window` or a later row opens none while `batten.close_window` is on.
   That window closes when the run's session ends or its worktree is removed.

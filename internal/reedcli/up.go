@@ -1,6 +1,7 @@
 // up.go implements the `up` and `down` reed verbs: up boots this worktree's substrate, and down tears it down.
 // down also clears the persisted strand state; the shared per-hub server stops only when this was its last session.
 // Neither verb touches a strand's command: up never launches one.
+// It also gives a paused worktree its session back.
 
 package reedcli
 
@@ -8,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
@@ -122,6 +124,23 @@ func DownWorktree(ctx context.Context, location *lymcwd.Location) (DownReport, e
 		return DownReport{}, err
 	}
 	return c.down(ctx)
+}
+
+// RestorePausedWorktree gives the paused worktree at location its reed session back and starts no agent.
+// The session gets a window named paused, which shows the pause and its reason until the pause lifts.
+// It reports whether it opened that window.
+// A session with a live strand or an open paused window is left as it is.
+func RestorePausedWorktree(location *lymcwd.Location) (bool, error) {
+	c := &reedCLI{suppressWatchdogSpawn: testing.Testing()}
+	if err := c.wireLocation(location); err != nil {
+		return false, err
+	}
+	opened, err := c.eng.OpenPausedWindow([]string{"tender", "held"})
+	if err != nil {
+		return false, err
+	}
+	c.ensureWatchdogSpawned()
+	return opened, nil
 }
 
 // down ends the pair's registered processes, kills the session and clears its strand state.

@@ -158,6 +158,11 @@ type Deps struct {
 	// CloseParked ends the processes, the reed session and with it the terminal window of the parked run slug.
 	// It acts only on a run whose committed park mark it reads; a nil CloseParked closes nothing.
 	CloseParked func(ctx context.Context, slug string) error
+	// RestorePaused gives the paused run slug its session back, with a window that shows the pause, and starts no agent.
+	// It reports whether it restored anything.
+	// It reports false for a session it leaves as it is, one with a live agent or an open paused window.
+	// A nil RestorePaused restores nothing.
+	RestorePaused func(ctx context.Context, slug string) (restored bool, err error)
 	// TearDownLeftovers starts the teardown of the leftover pairs, each by the kind that decides how it goes.
 	// The channel delivers once, mapping each slug to nil when its pair was removed and to the reason otherwise.
 	// A nil TearDownLeftovers tears nothing down.
@@ -350,7 +355,7 @@ func Run(ctx context.Context, geom Geometry, deps Deps) error {
 	d := &daemon{
 		geom: geom, deps: deps, probe: deps.ProbeInterval, started: deps.Now(),
 		flights: map[string]flight{}, childSeen: map[string]time.Time{}, wasCovered: map[string]bool{}, liftPending: map[string]bool{},
-		handedOver: map[string]bool{},
+		handedOver: map[string]bool{}, pausedSettled: map[string]bool{},
 	}
 	defer d.releaseLock()
 	if d.probe < wakeFloor {
@@ -622,6 +627,10 @@ type daemon struct {
 	leftoverRetries map[string]leftoverRetry
 	// keptNoticeOwed reports whether this fresh start still owes its one notice of the kept pairs.
 	keptNoticeOwed bool
+	// pausedSettled holds the slugs of the paused runs whose restore succeeded in this process.
+	// pausedRestores guards each failing restore by its slug.
+	pausedSettled  map[string]bool
+	pausedRestores logger.EpisodeSet
 	// orphansRead reports whether a probe tick of this process read the orphan pairs, and orphansDue the due ones it found.
 	orphansRead bool
 	orphansDue  []string
@@ -924,6 +933,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 		if err := d.settleParkedRuns(ctx, now); err != nil {
 			return err
 		}
+		d.restorePausedRuns(ctx, now)
 		if err := d.resumeParkedRuns(ctx, now); err != nil {
 			return err
 		}

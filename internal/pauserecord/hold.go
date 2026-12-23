@@ -37,8 +37,10 @@ const (
 
 // Waiter holds the seams of a wait; its zero value waits on real timers and writes to stderr.
 type Waiter struct {
-	// Notify receives the one line a wait writes when it starts; nil writes the line to stderr.
+	// Notify receives each line a wait writes; nil writes the line to stderr.
 	Notify func(line string)
+	// NotifyChanges makes the wait write a new line each time the line for the covering entry changes.
+	NotifyChanges bool
 	// Sleep waits d or until ctx ends; nil waits on a timer.
 	Sleep func(ctx context.Context, d time.Duration) error
 	// SlugEntryExempt, while it reports true, lets a slug entry pass so that only a hub entry holds the wait.
@@ -69,7 +71,7 @@ func (w Waiter) covering(record Record, slug string) (Entry, bool) {
 }
 
 // WaitUncovered returns once no live entry in the record at path covers slug, and at once when none does.
-// It writes one line through the waiter when it starts waiting.
+// It writes one line through the waiter when it starts waiting, and later ones only under w.NotifyChanges.
 // It polls with a delay doubling from one second to five while the covering entry is unchanged.
 // It has no deadline of its own; it returns the context's error when ctx ends.
 // An unreadable record holds nothing: the wait writes one line naming the path and the error, then returns nil.
@@ -85,6 +87,7 @@ func WaitUncovered(ctx context.Context, path, slug string, w Waiter) error {
 
 	delay := holdPollFloor
 	var held Entry
+	written := ""
 	waiting := false
 	for {
 		record, err := Read(path)
@@ -96,9 +99,12 @@ func WaitUncovered(ctx context.Context, path, slug string, w Waiter) error {
 		if !covered {
 			return nil
 		}
+		if line := heldLine(entry); !waiting || w.NotifyChanges && line != written {
+			notify(line)
+			written = line
+		}
 		switch {
 		case !waiting:
-			notify(heldLine(entry))
 			waiting = true
 		case entry.Scope != held.Scope || !entry.PausedAt.Equal(held.PausedAt):
 			delay = holdPollFloor
@@ -112,11 +118,12 @@ func WaitUncovered(ctx context.Context, path, slug string, w Waiter) error {
 	}
 }
 
-// heldLine renders the line a wait writes when it starts, naming the pause and the resume that lifts it.
+// heldLine renders the line a wait writes for its covering entry, naming the pause and the resume that lifts it.
 // An entry carrying BoltHoldCaller names the adopt and its machine instead, even when it carries a hold reason.
 // With no hold reason it names no resume;
 // with one, it names the reason and the resume of its slug that is still owed once the adopt's hold clears.
 // Any other entry carrying a hold reason names the reason and only the resume of its slug.
+// A plain pause that lym set names lym's own reason.
 func heldLine(entry Entry) string {
 	if entry.Caller == BoltHoldCaller {
 		since := entry.PausedAt.Format(time.RFC3339)
@@ -136,7 +143,11 @@ func heldLine(entry Entry) string {
 		pause = fmt.Sprintf("the pause of %s", entry.Scope)
 		resume += fmt.Sprintf(` or "lym tender resume %s"`, entry.Scope)
 	}
-	return fmt.Sprintf("lym: held by %s since %s; it continues after %s", pause, entry.PausedAt.Format(time.RFC3339), resume)
+	since := entry.PausedAt.Format(time.RFC3339)
+	if entry.LymReason != "" {
+		since += " (" + entry.LymReason + ")"
+	}
+	return fmt.Sprintf("lym: held by %s since %s; it continues after %s", pause, since, resume)
 }
 
 // sleepOnTimer waits d on a timer, or until ctx ends.

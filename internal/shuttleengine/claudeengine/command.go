@@ -142,6 +142,14 @@ const bashMaxTimeout = time.Hour
 // bashMaxTimeoutMS is the Bash tool timeout ceiling in milliseconds, as the decimal string the pane line carries.
 var bashMaxTimeoutMS = strconv.FormatInt(bashMaxTimeout.Milliseconds(), 10)
 
+// noScribeReminderEnvKey is the variable the scribe plugin reads as the switch of its session-start reminder.
+// The value noScribeReminder turns the reminder off.
+// A session lym starts gets its skills from its launch, so it needs no reminder to load one.
+const noScribeReminderEnvKey = "SCRIBE_NO_SESSION_REMINDER"
+
+// noScribeReminder is the value of noScribeReminderEnvKey on every launch, resume and open line.
+const noScribeReminder = "1"
+
 // oneHourPromptCacheTTL is the one-hour prompt-cache TTL.
 // Claude Code leaves a subagent's foreground Bash call in the foreground past 180 seconds only under it.
 const oneHourPromptCacheTTL = "1h"
@@ -388,6 +396,7 @@ func envFileContentFor(goos string) string {
 // so the pane shell expands the reference from the export that reed's launch script makes.
 // A non-empty remoteControlName adds --remote-control naming it, so the session starts with remote control on.
 // It sets subagentPromptCacheTTLEnvKey to promptCacheTTL too, so a fork reads the cache its parent wrote.
+// It turns the scribe plugin's session-start reminder off.
 // It wraps the finished line in the envFileKey assignment naming envFilePath, so that assignment leads the line.
 // The account's environment is applied outermost, so it wins over a value the pane's own environment holds.
 // An account that names a temp directory exports CLAUDE_CODE_TMPDIR with it.
@@ -424,6 +433,7 @@ func buildLaunchCmd(sh shell.Shell, bin, pointer, settingsPath, sessionID, model
 	cmd = sh.WithEnv(promptCacheTTLEnvKey, promptCacheTTL, cmd)
 	cmd = sh.WithEnv(subagentPromptCacheTTLEnvKey, promptCacheTTL, cmd)
 	cmd = sh.WithEnv(bashMaxTimeoutEnvKey, bashMaxTimeoutMS, cmd)
+	cmd = sh.WithEnv(noScribeReminderEnvKey, noScribeReminder, cmd)
 	return account.wrap(sh, sh.WithEnv(envFileKey, envFilePath, cmd))
 }
 
@@ -478,6 +488,7 @@ func buildOpenCmd(sh shell.Shell, bin, firstTurn, sessionID, model, effort, sett
 // so the resume line and its fresh fallback both run under it, in either shell dialect.
 // A second statement exports the same TTL as CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL.
 // A fork then reads the cache its parent wrote.
+// A third statement turns the scribe plugin's session-start reminder off.
 // The settings file both lines name sets the two TTLs in its env block as well,
 // so a user settings file that sets either does not override them.
 // A statement that exports or unsets CLAUDE_CONFIG_DIR for the worktree's resolved account follows that export.
@@ -596,10 +607,11 @@ func (c *Claude) OpenLaunch(dir string, spec shuttleengine.OpenSpec, cfg shuttle
 	resumeLine := buildOpenCmd(sh, bin, "", sessionID, resolvedModel, spec.Effort, settingsPath, appendPromptPath, skipPermissions, true)
 	exportTTL := sh.ExportEnv(promptCacheTTLEnvKey, promptCacheTTL)
 	exportSubagentTTL := sh.ExportEnv(subagentPromptCacheTTLEnvKey, promptCacheTTL)
+	exportNoReminder := sh.ExportEnv(noScribeReminderEnvKey, noScribeReminder)
 	accountStatement := account.statement(sh)
 	return shuttleengine.Launch{
-		Cmd:        sh.Chain(exportTTL, exportSubagentTTL, accountStatement, fresh),
-		ResumeCmd:  sh.Chain(exportTTL, exportSubagentTTL, accountStatement, sh.OrElse(resumeLine, fresh)),
+		Cmd:        sh.Chain(exportTTL, exportSubagentTTL, exportNoReminder, accountStatement, fresh),
+		ResumeCmd:  sh.Chain(exportTTL, exportSubagentTTL, exportNoReminder, accountStatement, sh.OrElse(resumeLine, fresh)),
 		SessionID:  sessionID,
 		CreelHooks: creelFlagDirForHook != "",
 	}, nil
@@ -706,6 +718,7 @@ var _ shuttleengine.SessionOpener = (*Claude)(nil)
 // It carries the promptCacheTTLEnvKey assignment too, since the resumed claude inherits nothing from the launch:
 // without it the session falls back to Claude Code's default TTL.
 // It carries the subagentPromptCacheTTLEnvKey and bashMaxTimeoutEnvKey assignments too, for the same reason.
+// The noScribeReminderEnvKey assignment rides it as well.
 // It leads with the envFileKey assignment naming envFilePath:
 // a resumed session keeps the default stdin of its Bash tool.
 // It applies the account's environment outermost, as the launch line does, since the resumed claude inherits nothing.
@@ -733,5 +746,6 @@ func buildResumeCmd(sh shell.Shell, bin, settingsPath, sessionID, model, effort,
 	cmd = sh.WithEnv(promptCacheTTLEnvKey, promptCacheTTL, cmd)
 	cmd = sh.WithEnv(subagentPromptCacheTTLEnvKey, promptCacheTTL, cmd)
 	cmd = sh.WithEnv(bashMaxTimeoutEnvKey, bashMaxTimeoutMS, cmd)
+	cmd = sh.WithEnv(noScribeReminderEnvKey, noScribeReminder, cmd)
 	return account.wrap(sh, sh.WithEnv(envFileKey, envFilePath, cmd))
 }

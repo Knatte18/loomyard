@@ -292,7 +292,7 @@ func newPassHarness(t *testing.T, runs ...RunView) *passHarness {
 		},
 		probe:   10 * time.Second,
 		flights: map[string]flight{}, childSeen: map[string]time.Time{}, wasCovered: map[string]bool{}, liftPending: map[string]bool{},
-		handedOver: map[string]bool{},
+		handedOver: map[string]bool{}, pausedSettled: map[string]bool{},
 	}
 	// A record with a pid is a dobby already started, so a tick finds no start to owe passes for.
 	if err := UpdateState(h.d.geom.StatePath, func(s *State) error { s.PID = 1; return nil }); err != nil {

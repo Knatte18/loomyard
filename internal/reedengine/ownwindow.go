@@ -525,9 +525,9 @@ func relevantWindow(st *ReedState, windows []sessionWindow, panes []windowPane, 
 	return lowestOverview
 }
 
-// newAgentWindowSelected reports whether a new agent window takes the viewer, given the follow state.
-// A display with Focus set always selects the window, and one with KeepViewer set never does.
-// Any other selects it exactly when following.
+// newAgentWindowSelected reports whether the display and the follow state alone give a new agent window the viewer.
+// A display with Focus set always does, and one with KeepViewer set never does.
+// Any other does exactly when following.
 func newAgentWindowSelected(display render.Display, following bool) bool {
 	if display.Focus {
 		return true
@@ -538,7 +538,8 @@ func newAgentWindowSelected(display render.Display, following bool) bool {
 	return following
 }
 
-// newAgentWindowTakesViewerLocked reports whether a new agent window opened now takes the viewer.
+// newAgentWindowTakesViewerLocked reports whether a new agent window opened now gets the viewer from two things alone.
+// Those are its display and the session's follow state.
 // A display setting Focus or KeepViewer decides with no read; any other reads the follow state.
 func (e *Engine) newAgentWindowTakesViewerLocked(display render.Display) bool {
 	if display.Focus || display.KeepViewer {

@@ -44,7 +44,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/pawlengine"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/pushledger"
-	"github.com/Knatte18/loomyard/internal/reedcli"
 	"github.com/Knatte18/loomyard/internal/relayengine"
 	"github.com/Knatte18/loomyard/internal/reportcli"
 	"github.com/Knatte18/loomyard/internal/reportengine"
@@ -498,14 +497,8 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 			return spawnPass(geom, passArgs(slug, false, false, true))
 		},
 		ParkResumeCap: battenshed.RespawnCap,
-		CloseParked: func(ctx context.Context, slug string) error {
-			pair, err := pairLocation(prime, slug)
-			if err != nil {
-				return err
-			}
-			_, err = reedcli.DownWorktree(ctx, pair)
-			return err
-		},
+		CloseParked:   closeParkedRun(prime),
+		RestorePaused: restorePausedRun(prime),
 		TearDownLeftovers: func(pairs []dobbyengine.LeftoverPair) <-chan map[string]error {
 			return tearDownLeftovers(prime, pairs, fabricengine.RunStartReconcileOptions())
 		},

@@ -21,14 +21,14 @@ import (
 )
 
 // Each launch and resume line starts with the per-dialect env assignments:
-// CLAUDE_ENV_FILE, BASH_MAX_TIMEOUT_MS and CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL at the default 5m.
-// The default 5m CLAUDE_CODE_PROMPT_CACHE_TTL follows them.
+// CLAUDE_ENV_FILE, SCRIBE_NO_SESSION_REMINDER and BASH_MAX_TIMEOUT_MS.
+// The default 5m CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL and CLAUDE_CODE_PROMPT_CACHE_TTL follow them.
 // The env file paths are the ones the tests below thread through.
 const (
 	pwshEnvFilePath  = `C:\run\bash-env.sh`
 	posixEnvFilePath = "/run/bash-env.sh"
-	pwshEnvLead      = `$env:CLAUDE_ENV_FILE = 'C:\run\bash-env.sh'; $env:BASH_MAX_TIMEOUT_MS = '3600000'; $env:CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL = '5m'; $env:CLAUDE_CODE_PROMPT_CACHE_TTL = '5m'; `
-	posixEnvLead     = `CLAUDE_ENV_FILE='/run/bash-env.sh' BASH_MAX_TIMEOUT_MS='3600000' CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL='5m' CLAUDE_CODE_PROMPT_CACHE_TTL='5m' `
+	pwshEnvLead      = `$env:CLAUDE_ENV_FILE = 'C:\run\bash-env.sh'; $env:SCRIBE_NO_SESSION_REMINDER = '1'; $env:BASH_MAX_TIMEOUT_MS = '3600000'; $env:CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL = '5m'; $env:CLAUDE_CODE_PROMPT_CACHE_TTL = '5m'; `
+	posixEnvLead     = `CLAUDE_ENV_FILE='/run/bash-env.sh' SCRIBE_NO_SESSION_REMINDER='1' BASH_MAX_TIMEOUT_MS='3600000' CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL='5m' CLAUDE_CODE_PROMPT_CACHE_TTL='5m' `
 )
 
 func TestClaudeBinary(t *testing.T) {
@@ -91,7 +91,7 @@ func TestBuildLaunchCmd(t *testing.T) {
 			settingsPath:   `C:\run\settings.json`,
 			sessionID:      "abc-123",
 			promptCacheTTL: "1h",
-			want:           `$env:CLAUDE_ENV_FILE = 'C:\run\bash-env.sh'; $env:BASH_MAX_TIMEOUT_MS = '3600000'; $env:CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL = '1h'; $env:CLAUDE_CODE_PROMPT_CACHE_TTL = '1h'; & 'claude' 'Read C:\run\prompt.md in full first; it is your complete, authoritative instructions.' --session-id 'abc-123' --settings 'C:\run\settings.json' --name "$env:LYM_STRAND_NAME" --dangerously-skip-permissions`,
+			want:           `$env:CLAUDE_ENV_FILE = 'C:\run\bash-env.sh'; $env:SCRIBE_NO_SESSION_REMINDER = '1'; $env:BASH_MAX_TIMEOUT_MS = '3600000'; $env:CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL = '1h'; $env:CLAUDE_CODE_PROMPT_CACHE_TTL = '1h'; & 'claude' 'Read C:\run\prompt.md in full first; it is your complete, authoritative instructions.' --session-id 'abc-123' --settings 'C:\run\settings.json' --name "$env:LYM_STRAND_NAME" --dangerously-skip-permissions`,
 		},
 		{
 			name:         "autonomous_no_model",
@@ -380,13 +380,14 @@ func TestBuildLaunchCmd(t *testing.T) {
 }
 
 // openLines returns an open launch's fresh and resume lines with their leading statements stripped.
-// It fails the test unless both lines open with three statements in order.
-// They are the export of ttl, the export of ttl as the subagent TTL, and accountStatement.
+// It fails the test unless both lines open with four statements in order.
+// They are the export of ttl, the export of ttl as the subagent TTL, the scribe reminder's switch, and accountStatement.
 // accountStatement is the launch's export or unset of CLAUDE_CONFIG_DIR.
 func openLines(t *testing.T, sh shell.Shell, launch shuttleengine.Launch, ttl, accountStatement string) (fresh, resume string) {
 	t.Helper()
 	const marker = "|"
-	lead := strings.TrimSuffix(sh.Chain(sh.ExportEnv(promptCacheTTLEnvKey, ttl), sh.ExportEnv("CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL", ttl), accountStatement, marker), marker)
+	lead := strings.TrimSuffix(sh.Chain(sh.ExportEnv(promptCacheTTLEnvKey, ttl), sh.ExportEnv("CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL", ttl),
+		sh.ExportEnv("SCRIBE_NO_SESSION_REMINDER", "1"), accountStatement, marker), marker)
 	fresh, freshFound := strings.CutPrefix(launch.Cmd, lead)
 	resume, resumeFound := strings.CutPrefix(launch.ResumeCmd, lead)
 	if !freshFound || !resumeFound {
@@ -940,7 +941,7 @@ func TestBuildResumeCmd(t *testing.T) {
 			"fork_mode_on", "", "", "", true, true, "5m", "",
 			pwshEnvLead + `$env:CLAUDE_CODE_FORK_SUBAGENT = '1'; & 'claude' --resume 'abc-123' --settings 'C:\run\settings.json' --name "$env:LYM_STRAND_NAME"`,
 		},
-		{"prompt_cache_ttl_one_hour", "", "", "", true, false, "1h", "", `$env:CLAUDE_ENV_FILE = 'C:\run\bash-env.sh'; $env:BASH_MAX_TIMEOUT_MS = '3600000'; $env:CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL = '1h'; $env:CLAUDE_CODE_PROMPT_CACHE_TTL = '1h'; & 'claude' --resume 'abc-123' --settings 'C:\run\settings.json' --name "$env:LYM_STRAND_NAME"`},
+		{"prompt_cache_ttl_one_hour", "", "", "", true, false, "1h", "", `$env:CLAUDE_ENV_FILE = 'C:\run\bash-env.sh'; $env:SCRIBE_NO_SESSION_REMINDER = '1'; $env:BASH_MAX_TIMEOUT_MS = '3600000'; $env:CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL = '1h'; $env:CLAUDE_CODE_PROMPT_CACHE_TTL = '1h'; & 'claude' --resume 'abc-123' --settings 'C:\run\settings.json' --name "$env:LYM_STRAND_NAME"`},
 		{
 			// A revived session must come back with the remote control it launched with.
 			"remote_control_on_resume", "", "", "", true, false, "5m", "neve::ly:orch",

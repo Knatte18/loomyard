@@ -55,7 +55,8 @@ type Display struct {
 	Anchor Anchor `json:"anchor"`
 	// Focus marks this strand as the one that should receive tmux input focus.
 	Focus bool `json:"focus"`
-	// KeepViewer marks an own-window strand whose new window never takes the viewer.
+	// KeepViewer marks an own-window strand whose new window never takes the viewer from another agent's window.
+	// It still takes a viewer who stands on the paused window, or on the shell window having typed nothing there.
 	// An unset one may let the viewer follow the run onto the new window.
 	// Focus wins when both are set.
 	KeepViewer bool `json:"keepViewer,omitempty"`

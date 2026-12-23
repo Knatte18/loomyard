@@ -1,4 +1,4 @@
-// cli.go builds the tender cobra command with its pause, resume, revive, status and reap verbs.
+// cli.go builds the tender cobra command with its pause, resume, revive, status, held and reap verbs.
 // It also holds the caller rules.
 
 package tendercli
@@ -189,7 +189,7 @@ func refuseReapCaller(c caller) error {
 	return errors.New(`reap: only the hub's orch ends orphaned processes; way forward: ask your parent session, which runs "lym tender reap" for you`)
 }
 
-// Command returns the cobra command for `lym tender`, with its pause, resume, revive, status and reap verbs.
+// Command returns the cobra command for `lym tender`, with its pause, resume, revive, status, held and reap verbs.
 func Command() *cobra.Command {
 	tender := &cobra.Command{
 		Use:   "tender",
@@ -201,7 +201,7 @@ runs, and reap ends the run processes no run owns any more.
 "lym p" and "lym r" are shortcuts for the first two.`,
 		RunE: clihelp.GroupRunE,
 	}
-	tender.AddCommand(pauseCmd(), resumeCmd(), reviveCmd(), statusCmd(), reapCmd())
+	tender.AddCommand(pauseCmd(), resumeCmd(), reviveCmd(), statusCmd(), heldCmd(), reapCmd())
 	return tender
 }
 

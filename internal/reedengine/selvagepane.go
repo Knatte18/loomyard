@@ -266,3 +266,23 @@ func planShellWindowMoves(st *ReedState, shellPanes []LivePane) []string {
 	}
 	return moves
 }
+
+// viewerOnUntouchedShellLocked reports whether the session's current window is shellWindow and nobody typed in its shell.
+// An empty shellWindow is never the viewer's.
+// A failed read is logged and reports false, so the viewer stays.
+func (e *Engine) viewerOnUntouchedShellLocked(st *ReedState, shellWindow string) bool {
+	if shellWindow == "" || !e.currentWindowIsAmongLocked([]string{shellWindow}) {
+		return false
+	}
+	tty, err := e.tmux.output("display-message", "-p", "-t", st.SelvagePaneID, "#{pane_tty}")
+	if err != nil {
+		logger.Warn("reed: could not read the shell pane's terminal, the viewer is left on the shell window", "socket", e.Socket(), "session", e.SessionName(), "pane", st.SelvagePaneID, "err", err)
+		return false
+	}
+	untouched, err := terminalInputUntouched(strings.TrimSpace(tty))
+	if err != nil {
+		logger.Warn("reed: could not read whether anyone typed in the shell pane, the viewer is left on the shell window", "socket", e.Socket(), "session", e.SessionName(), "pane", st.SelvagePaneID, "err", err)
+		return false
+	}
+	return untouched
+}

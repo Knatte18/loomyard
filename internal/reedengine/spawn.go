@@ -302,6 +302,8 @@ func (e *Engine) newWindowLocked(placement []string, argv []string) (string, err
 // The window is created with -d, so the client's current window and active pane stay where they are.
 // An own-window strand's window is selected only when it takes the viewer:
 // a Focus display, or, unless it sets KeepViewer, a session whose follow state reads on.
+// Any own-window strand's window also takes a viewer who stands on the paused window.
+// It takes one who stands on the shell window and typed nothing there too.
 // A window selected here carries no @lym_unseen.
 // The window it opens never changes the follow state.
 // An overview window is never selected here.
@@ -339,7 +341,7 @@ func (e *Engine) openOwnWindowLocked(st *ReedState, s *Strand, name, group strin
 		name = overviewWindowTitle(s.Display)
 		placement = overviewWindowInsertArgs(windows, overviewWindowKeys(st.Strands, windowByPane), s.Display.Order)
 	} else {
-		selectNew = e.newAgentWindowTakesViewerLocked(s.Display)
+		selectNew = e.newAgentWindowTakesViewerLocked(s.Display) || e.viewerOnUntouchedShellLocked(st, shellWindow) || e.viewerOnPausedWindowLocked()
 	}
 	out, err := e.newWindowLocked(placement,
 		[]string{"-P", "-F", "#{pane_id} #{window_id}", "-n", name, "-c", e.geom.PaneCwd})

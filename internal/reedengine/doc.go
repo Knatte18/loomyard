@@ -164,6 +164,11 @@
 // OpenWindow opens a detached, hidden, named window running a `lym` command in the worktree's reed session.
 // It never adopts, kills or replaces an own window or a window the operator opened by hand.
 //
+// OpenPausedWindow gives a paused worktree its session back after a server restart, and starts no strand.
+// It opens a visible window named paused, marked @lym_paused, just before the shell window.
+// The window runs a `lym` command that shows the pause, and closes when that command exits.
+// It is no strand, so a resume never replays it.
+//
 // # Focus
 //
 // The follow state is the session option @lym_follow; it is off only while it reads off.
@@ -171,7 +176,10 @@
 // attach, a new own-window strand's window, and a viewed window ending.
 // Each is decided from reed state, window ids, strand roles, pane liveness and the follow state.
 // None reads @lym_unseen, @lym_hidden or a wait mark.
-// A viewer on another window is never moved.
+// A new agent window takes a viewer who stands on the paused window, or on the shell window having typed nothing there.
+// Neither the follow state nor the strand's KeepViewer changes that.
+// On Linux the shell pane's terminal tells whether anyone typed; Windows records no such time, so the viewer stays there.
+// Any other viewer moves only as the follow state and the strand's display decide.
 // FollowRun is the one engine operation that turns follow on, beside the engine-less FollowSession.
 // Opening a window never changes the follow state.
 //

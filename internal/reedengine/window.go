@@ -105,39 +105,11 @@ func (e *Engine) OpenWindowIn(name, dir string, lymArgs []string) (WindowResult,
 			logger.Debug("reed: could not list the session's windows to place the new window", "socket", e.Socket(), "session", session, "err", err)
 		}
 
-		command := composeWindowCommand(shell.ForGOOS(), e.executablePath, lymArgs)
-		// No other window holds the temporary name, so the chained options cannot land on a same-named window.
-		temporaryName := fmt.Sprintf("%s%d-%d", temporaryWindowNamePrefix, os.Getpid(), temporaryWindowCounter.Add(1))
-		temporaryTarget := exactSessionWindowTarget(session) + "=" + temporaryName
-		newWindowArgs := []string{"-P", "-F", "#{window_id}", "-n", temporaryName}
-		if dir != "" {
-			newWindowArgs = append(newWindowArgs, "-c", dir)
-		}
-		newWindowArgs = append(newWindowArgs, command,
-			";", "set-option", "-w", "-t", temporaryTarget, "remain-on-exit", "off",
-			";", "set-option", "-w", "-t", temporaryTarget, "@lym_hidden", "1",
-			";", "rename-window", "-t", temporaryTarget, name)
-		out, err := e.newWindowLocked(hiddenWindowInsertArgs(windows), newWindowArgs)
+		windowID, err := e.createCommandWindowLocked(commandWindow{
+			name: name, dir: dir, marker: hiddenWindowOption, lymArgs: lymArgs, placement: hiddenWindowInsertArgs(windows),
+		})
 		if err != nil {
-			return fmt.Errorf("%w: %w", ErrNewWindowFailed, err)
-		}
-		windowID := strings.TrimSpace(out)
-		logger.Info("reed: opened window", "socket", e.Socket(), "session", session, "window", windowID, "name", name, "command", command)
-
-		// A command that exited at once has already closed its window,
-		// so a failed read or a reply from another window is not a read-back mismatch.
-		reply, err := e.tmux.output("display-message", "-p", "-t", windowID, windowReadBackFormat)
-		answeringWindowID, value, _ := strings.Cut(strings.TrimRight(reply, "\r\n"), " ")
-		switch {
-		case err != nil:
-			logger.Debug("reed: opened window is gone before its read-back", "socket", e.Socket(), "session", session, "window", windowID, "err", err)
-		case answeringWindowID != windowID:
-			logger.Debug("reed: opened window is gone before its read-back", "socket", e.Socket(), "session", session, "window", windowID, "answered_by", answeringWindowID)
-		case value != "off":
-			if killErr := e.tmux.run("kill-pane", "-t", windowID); killErr != nil {
-				logger.Warn("reed: could not kill the window that failed its read-back", "socket", e.Socket(), "session", session, "window", windowID, "err", killErr)
-			}
-			return fmt.Errorf("%w: window %s read %q", ErrWindowReadBack, windowID, value)
+			return err
 		}
 		result = WindowResult{WindowID: windowID, Name: name}
 		return nil
@@ -146,6 +118,63 @@ func (e *Engine) OpenWindowIn(name, dir string, lymArgs []string) (WindowResult,
 		return WindowResult{}, err
 	}
 	return result, nil
+}
+
+// hiddenWindowOption is the window option marking a window the status bar gives no button.
+const hiddenWindowOption = "@lym_hidden"
+
+// commandWindow describes a new window that runs one `lym` command and closes when the command exits.
+type commandWindow struct {
+	name string
+	// dir is the directory the command starts in; empty leaves the multiplexer's default.
+	dir string
+	// marker is the window option set to 1 on the window.
+	marker  string
+	lymArgs []string
+	// placement holds the new-window arguments that place the window.
+	placement []string
+}
+
+// createCommandWindowLocked opens w detached and unselected, and returns its window id.
+// The error wraps ErrNewWindowFailed when the multiplexer refuses the window.
+// It wraps ErrWindowReadBack when the window would outlive its command; that window is killed.
+func (e *Engine) createCommandWindowLocked(w commandWindow) (string, error) {
+	session := e.SessionName()
+	command := composeWindowCommand(shell.ForGOOS(), e.executablePath, w.lymArgs)
+	// No other window holds the temporary name, so the chained options cannot land on a same-named window.
+	temporaryName := fmt.Sprintf("%s%d-%d", temporaryWindowNamePrefix, os.Getpid(), temporaryWindowCounter.Add(1))
+	temporaryTarget := exactSessionWindowTarget(session) + "=" + temporaryName
+	newWindowArgs := []string{"-P", "-F", "#{window_id}", "-n", temporaryName}
+	if w.dir != "" {
+		newWindowArgs = append(newWindowArgs, "-c", w.dir)
+	}
+	newWindowArgs = append(newWindowArgs, command,
+		";", "set-option", "-w", "-t", temporaryTarget, "remain-on-exit", "off",
+		";", "set-option", "-w", "-t", temporaryTarget, w.marker, "1",
+		";", "rename-window", "-t", temporaryTarget, w.name)
+	out, err := e.newWindowLocked(w.placement, newWindowArgs)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrNewWindowFailed, err)
+	}
+	windowID := strings.TrimSpace(out)
+	logger.Info("reed: opened window", "socket", e.Socket(), "session", session, "window", windowID, "name", w.name, "command", command)
+
+	// A command that exited at once has already closed its window,
+	// so a failed read or a reply from another window is not a read-back mismatch.
+	reply, err := e.tmux.output("display-message", "-p", "-t", windowID, windowReadBackFormat)
+	answeringWindowID, value, _ := strings.Cut(strings.TrimRight(reply, "\r\n"), " ")
+	switch {
+	case err != nil:
+		logger.Debug("reed: opened window is gone before its read-back", "socket", e.Socket(), "session", session, "window", windowID, "err", err)
+	case answeringWindowID != windowID:
+		logger.Debug("reed: opened window is gone before its read-back", "socket", e.Socket(), "session", session, "window", windowID, "answered_by", answeringWindowID)
+	case value != "off":
+		if killErr := e.tmux.run("kill-pane", "-t", windowID); killErr != nil {
+			logger.Warn("reed: could not kill the window that failed its read-back", "socket", e.Socket(), "session", session, "window", windowID, "err", killErr)
+		}
+		return "", fmt.Errorf("%w: window %s read %q", ErrWindowReadBack, windowID, value)
+	}
+	return windowID, nil
 }
 
 // namedWindow is a window found by its exact name.

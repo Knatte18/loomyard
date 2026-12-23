@@ -1,7 +1,7 @@
 // Package tendercli builds the `lym tender` group over internal/tenderengine.
 // It also installs the network gate that every lym process in a hub runs under.
 // The verbs are `lym tender pause [<slug>]`, `lym tender resume [<slug>]` and `lym tender revive [<slug>]`.
-// Its other verbs are `lym tender status` and `lym tender reap`.
+// Its other verbs are `lym tender status`, `lym tender held` and `lym tender reap`.
 // `lym p` and `lym r` are shortcuts for the first two, so the operator spelling stays short.
 //
 // Every verb runs from any worktree of the hub and resolves it with lymcwd.Resolve.
@@ -56,6 +56,12 @@
 // The event carries the reason given in the verb's optional `--why` flag.
 // `HoldRun` places the same hold for lym itself, with the pause intent recorded, and records no event:
 // its caller records its own.
+//
+// # Held
+//
+// `held` prints the entry that covers its worktree, with the reason and the resume that lifts it.
+// It prints a new line when that entry changes, and ends once no entry covers the worktree.
+// It is the command of the window a paused run gets back at a hub start, and it takes no caller check.
 //
 // # Bolt hold
 //

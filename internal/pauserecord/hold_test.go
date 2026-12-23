@@ -65,6 +65,8 @@ func TestWaitUncovered(t *testing.T) {
 		wantLines  int
 		wantLine   string
 		wantErr    error
+		// notifyChanges is the waiter's NotifyChanges.
+		notifyChanges bool
 	}{
 		{name: "no entry returns at once with no line", slug: "a"},
 		{
@@ -142,6 +144,22 @@ func TestWaitUncovered(t *testing.T) {
 			wantDelays: []time.Duration{1 * second, 2 * second, 1 * second},
 			wantLines:  1,
 		},
+		{
+			name: "with changes notified, a reason set on the standing entry writes a second line and an unchanged entry none",
+			live: []Entry{{Scope: "a", PausedAt: epoch, LymReason: "origin moved"}}, slug: "a", notifyChanges: true,
+			onSleep: func(t *testing.T, call int, path string) {
+				switch call {
+				case 2:
+					setLive(t, path, Entry{Scope: "a", PausedAt: epoch, HoldReason: "waits on review"})
+				case 3:
+					resumeLive(t, path)
+				}
+			},
+			wantDelays: []time.Duration{1 * second, 2 * second, 4 * second},
+			wantLines:  2,
+			wantLine: `lym: held by the pause of a since 2026-01-10T12:00:00Z (origin moved); ` +
+				`it continues after "lym tender resume" or "lym tender resume a"`,
+		},
 		{name: "an undecodable record returns at once with one line", slug: "a", corrupt: true, wantLines: 1, wantLine: "lym: pause record unreadable, not holding: decode pause record"},
 		{name: "a cancelled context returns its error", live: []Entry{hub}, slug: "a", cancelled: true, wantLines: 1, wantErr: context.Canceled},
 	}
@@ -162,6 +180,7 @@ func TestWaitUncovered(t *testing.T) {
 			waiter := Waiter{
 				Notify:          func(line string) { lines = append(lines, line) },
 				SlugEntryExempt: func() bool { return tt.exempt },
+				NotifyChanges:   tt.notifyChanges,
 			}
 			if !tt.cancelled {
 				waiter.Sleep = func(ctx context.Context, d time.Duration) error {

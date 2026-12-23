@@ -253,7 +253,25 @@ func TestPauseResumeAndRevive_WriteLiftRefuseAndTellOverTheHub(t *testing.T) {
 		live[0].LymReason != "origin moved the run's branch" {
 		t.Errorf("live entries after PausePair = %+v; want one entry of the pair under the default caller, carrying the reason", live)
 	}
+
+	// The pair's held verb shows that entry with its reason, and ends once the entry is lifted.
+	var heldOut bytes.Buffer
+	heldCode := make(chan int, 1)
+	go func() { heldCode <- clihelp.ExecuteIn(Command(), pairWorktree, &heldOut, []string{"held"}) }()
+	select {
+	case code := <-heldCode:
+		t.Fatalf("held ended with code %d while the entry stood: %s", code, heldOut.String())
+	case <-time.After(500 * time.Millisecond):
+	}
 	setLiveEntries(t, h)
+	select {
+	case code := <-heldCode:
+		if got := heldOut.String(); code != 0 || !strings.Contains(got, "(origin moved the run's branch)") || !strings.Contains(got, `"ok":true`) {
+			t.Errorf("held = code %d, output %q; want the reason and an ok envelope", code, got)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("held did not end after the entry was lifted")
+	}
 
 	first, code := verb(t, Command(), prime, "pause")
 	if !first.OK || code != 0 {

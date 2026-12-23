@@ -194,6 +194,18 @@
 //     and sends one dead-driver run notice naming the cap, posted or batched as the batched report below decides.
 //     Its way forward is `lym loom goto --to <row>` to the run's own row in the task worktree, then `lym loom resume`.
 //
+// The paused runs:
+//
+//   - Each run a pause or hold has covered since before this process started gets its session back
+//     through Deps.RestorePaused, once in the process.
+//     The session gets a window that shows the pause and its reason, and no agent starts before the pause lifts.
+//     A session whose agents are live, or whose paused window is open, is left as it is.
+//     A re-exec is a new process, so it also restores a paused run whose session was taken down by hand.
+//   - It leaves out a parked run, an ended one, one a cancel is under way for and one whose pair is not here.
+//     It also leaves out a run another machine owns or an adopt hold holds, and one a driver still drives.
+//   - A failed restore is retried on the next tick, until it succeeds or the pause lifts.
+//   - The restore waits for the start's catch-up from origin, as all scheduling does.
+//
 // The plan-ahead start:
 //
 //   - A released task whose TaskView carries PlanAhead starts while its dependencies are still pending.

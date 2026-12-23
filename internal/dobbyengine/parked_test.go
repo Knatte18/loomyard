@@ -1,5 +1,6 @@
 // parked_test.go pins the dobby's handling of a parked run:
 // its slot, its close while a dependency is pending, its resume ahead of new starts and the resume cap.
+// It also pins which paused runs a started dobby gives their session back.
 
 package dobbyengine
 
@@ -8,6 +9,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -30,7 +32,7 @@ func TestParkedRuns(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	t.Run("a parked run with a dependency pending takes no slot, gets no pass or notice and is closed once", func(t *testing.T) {
+	t.Run("a parked run with a dependency pending takes no slot, gets no pass or notice, is closed once and drops its park memory once unparked", func(t *testing.T) {
 		t.Parallel()
 		h := newPassHarness(t, parkedRun("p", true))
 		park := withParkSeams(h)
@@ -57,6 +59,13 @@ func TestParkedRuns(t *testing.T) {
 		}
 		if got := h.stateOf("p").Park; got != (ParkState{Closed: true}) {
 			t.Errorf("park memory = %+v; want the close recorded", got)
+		}
+
+		h.fake.runs[0] = runningRun("p")
+		h.tick(true)
+
+		if got := h.stateOf("p").Park; got != (ParkState{}) {
+			t.Errorf("park memory after the run is read unparked = %+v; want none", got)
 		}
 	})
 
@@ -114,20 +123,6 @@ func TestParkedRuns(t *testing.T) {
 
 		if !slices.Equal(park.resumed, []string{"p"}) || len(park.closed) != 0 {
 			t.Errorf("resumes %q, closes %q; want the one resume and no close", park.resumed, park.closed)
-		}
-	})
-
-	t.Run("a run read unparked again drops its park memory", func(t *testing.T) {
-		t.Parallel()
-		h := newPassHarness(t, parkedRun("p", true))
-		withParkSeams(h)
-		h.tick(true)
-
-		h.fake.runs[0] = runningRun("p")
-		h.tick(true)
-
-		if got := h.stateOf("p").Park; got != (ParkState{}) {
-			t.Errorf("park memory = %+v; want none", got)
 		}
 	})
 
@@ -307,6 +302,56 @@ func TestParkedRuns(t *testing.T) {
 
 		if got := h.stateOf("p").Park; got.Resumes != 0 || len(park.resumed) != 2 {
 			t.Errorf("park memory %+v after %d resumes; want the count reset", got, len(park.resumed))
+		}
+	})
+
+	t.Run("a dobby restores each run paused before it started once, retries a failed restore and leaves every other run out", func(t *testing.T) {
+		t.Parallel()
+		started := newLoopClock().now()
+		paused := func(slug string, change func(*RunView)) RunView {
+			run := RunView{
+				Slug: slug, State: runStatePaused, Run: runfsm.Paused, Producer: producerRunShed, Covered: true, PairPresent: true,
+				PausedSince: started.Add(-time.Minute),
+				Verdict:     runfsm.Verdict{Answer: runfsm.AnswerWait, State: runfsm.Paused},
+			}
+			if change != nil {
+				change(&run)
+			}
+			return run
+		}
+		parkedAndCovered := parkedRun("parked", true)
+		parkedAndCovered.Covered, parkedAndCovered.PairPresent = true, true
+		h := newPassHarness(t,
+			paused("held", nil), paused("failing", nil), parkedAndCovered,
+			paused("uncovered", func(run *RunView) { run.Covered = false }),
+			paused("no-pair", func(run *RunView) { run.PairPresent = false }),
+			paused("adopted", func(run *RunView) { run.BoltHeld = true }),
+			paused("driven", func(run *RunView) { run.DriverLockHeld = true }),
+			paused("cancelling", func(run *RunView) { run.CancelMarker = true }),
+			paused("paused-since-start", func(run *RunView) { run.PausedSince = started.Add(time.Second) }),
+		)
+		h.d.started = started
+		withParkSeams(h)
+		for _, slug := range []string{"held", "failing", "parked", "no-pair", "adopted", "driven", "cancelling", "paused-since-start", "later"} {
+			h.fake.covers[slug] = true
+		}
+		var restored []string
+		failures := []error{nil, errors.New("tmux down")}
+		h.d.deps.RestorePaused = func(_ context.Context, slug string) (bool, error) {
+			restored = append(restored, slug)
+			return true, failNext(&failures)
+		}
+
+		h.tick(true)
+		h.fake.runs = append(h.fake.runs, paused("later", nil))
+		h.tick(true)
+		h.tick(true)
+
+		if want := []string{"held", "failing", "failing", "later"}; !slices.Equal(restored, want) {
+			t.Errorf("restores = %q; want %q", restored, want)
+		}
+		if len(h.fake.spawned) != 0 {
+			t.Errorf("passes spawned = %+v; want none while the pauses stand", h.fake.spawned)
 		}
 	})
 }
