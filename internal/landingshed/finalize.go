@@ -872,8 +872,8 @@ func (fz *Finalize) readConfigBeforeMerge() {
 // Nor are beam.autonomy, beam.orch_wake_batched, beam.report_batch_min and any beam.autonomy_cells entry.
 // Nor are the beam.triage_, beam.piecer and beam.answerer keys.
 // Each is the worktree's own setting, so a child's value is never meant for its parent.
-// A beam's landing also leaves out beam.account and beam.task_account, which a new beam drops before its first mark,
-// and every key neither the fork point nor the parent holds, such as beam.pull_request:
+// A beam's landing also leaves out beam.account, beam.task_account and beam.pull_request, a new beam's start settings,
+// and every key neither the fork point nor the parent holds:
 // the beam's own worktree set each, so none is meant for the parent.
 // Finalize never carries those files, so the notice tells the orchestrator to re-apply each change meant for the parent.
 // A read or parse failure is logged and reported in the notice instead of stopping the landing.
@@ -897,7 +897,7 @@ func (fz *Finalize) configChangeNotice() string {
 	unnamedBeamKeys := []string{beamsetting.AutonomyKey, beamsetting.TriageCadenceKey, beamsetting.TriageTypesKey, beamsetting.TriageQuietMinKey, beamsetting.TriageBatchMinKey, beamsetting.TriageBatchCountKey, beamsetting.OrchWakeBatchedKey, beamsetting.ReportBatchMinKey, beamsetting.PiecerKey, beamsetting.PiecerTimeoutMinKey, beamsetting.TriageAgentKey, beamsetting.TriageAgentTimeoutMinKey, beamsetting.AnswererKey, beamsetting.AnswererTimeoutMinKey}
 	beamLanding := fz.deps.PullRequest.BeamRecord != nil
 	if beamLanding {
-		unnamedBeamKeys = append(unnamedBeamKeys, beamsetting.AccountKey, beamsetting.TaskAccountKey)
+		unnamedBeamKeys = append(unnamedBeamKeys, beamsetting.AccountKey, beamsetting.TaskAccountKey, beamsetting.PullRequestKey)
 	}
 
 	var keyed, unread []string

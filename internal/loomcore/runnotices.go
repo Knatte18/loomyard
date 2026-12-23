@@ -52,11 +52,9 @@ func DropLandedPullRequestSubject(slug string) string {
 	return fmt.Sprintf("loom: drop the landed pull request from the landing record of %s", slug)
 }
 
-// BeamYamlWithoutForkedAccountsSubject returns the subject of the commit of a new beam's beam.yaml.
-// The file is committed without the accounts it forked with.
-// It names the file's state and no removal, since the commit may follow a call that removed nothing.
-func BeamYamlWithoutForkedAccountsSubject(slug string) string {
-	return fmt.Sprintf("loom: commit the beam.yaml of the new beam %s without the accounts it forked with", slug)
+// NewBeamSettingsSubject returns the subject of the commit of the beam.yaml the new beam slug starts with.
+func NewBeamSettingsSubject(slug string) string {
+	return fmt.Sprintf("loom: commit the start settings of the new beam %s in its beam.yaml", slug)
 }
 
 // ParentNoticeLine returns line prefixed with the run slug, since the orch reads the notices of every run of the hub.

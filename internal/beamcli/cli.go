@@ -745,11 +745,13 @@ func createCmd() *cobra.Command {
 		Long: `Turns the board's project entry <slug> into a beam. Make the
 project first with "lym board upsert".
 
-It runs from the beam's parent worktree, the prime or the parent beam of a nested
-beam, and refuses elsewhere naming that worktree's path and the same command there.
+It runs from the beam's parent worktree, the prime or a nested beam's parent beam,
+and refuses elsewhere naming that path and the same command there.
 
-Steps, in order, each skipped when its result is already there, so a re-run
-finishes a stopped create:
+A new beam starts with beam.pull_request off, whatever its parent sets.
+
+Steps, in order, each skipped when its result is there, so a re-run finishes a
+stopped create:
   1. claim the root for this machine when the board records no root owner
   2. record this machine as the project's owner with the beam flag and the pawl recipe
   3. start the beam's pawl run as a detached first pass, which its parent's dobby
@@ -763,8 +765,8 @@ naming "lym batten cleanup --apply", until the parent's dobby removes it.
 A pawl run in flight is reported live and starts nothing. A first pass a covering
 pause refused leaves no run, and the same "lym beam create <slug> [--anchor <dir>]"
 after the lift starts it. A flagged beam left by a first pass that died takes the same
---anchor again, since its anchor reached no run record. Dobby never starts a beam
-project, so only this verb or a hand pass starts or resumes its run.
+--anchor again. Dobby never starts a beam project, so only this verb or a hand pass
+starts or resumes its run.
 
 With --anchor <dir> the new pair takes <dir> of the code checkout as its anchor
 instead of its parent's; the directory must be tracked in the commit the beam forks

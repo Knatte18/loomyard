@@ -234,9 +234,9 @@ func TestFinalize_ConfigChangeNotice(t *testing.T) {
 		Files: []string{"beam.yaml"}, Base: "base111", Tip: "tip222", ParentTip: "parent333",
 		Contents: map[string]fabriclayout.ConfigFileContents{
 			"beam.yaml": {
-				Base:   []byte("account: A\nautonomy: off\ntask_account: B\n"),
-				Tip:    []byte("autonomy: halts\n"),
-				Parent: []byte("account: A\nautonomy: off\ntask_account: B\n"),
+				Base:   []byte("account: A\nautonomy: off\npull_request: trail\ntask_account: B\n"),
+				Tip:    []byte("autonomy: halts\npull_request: off\n"),
+				Parent: []byte("account: A\nautonomy: off\npull_request: trail\ntask_account: B\n"),
 			},
 		},
 	}
@@ -307,16 +307,16 @@ func TestFinalize_ConfigChangeNotice(t *testing.T) {
 			wantOutcome: shedengine.Done,
 		},
 		{
-			name:        "a beam's landing whose beam.yaml changes only autonomy and the two account keys queues none",
+			name:        "a beam's landing whose beam.yaml changes only autonomy, pull_request and the two account keys queues none",
 			changes:     ownKeysOnly,
 			beam:        true,
 			wantOutcome: shedengine.Done,
 		},
 		{
-			name:            "a task's landing names the two account keys its beam.yaml changes, and not autonomy",
+			name:            "a task's landing names pull_request and the two account keys its beam.yaml changes, and not autonomy",
 			changes:         ownKeysOnly,
 			wantOutcome:     shedengine.Done,
-			wantInNotice:    []string{"beam.account: base A, tip absent, parent A", "beam.task_account: base B, tip absent, parent B"},
+			wantInNotice:    []string{"beam.account: base A, tip absent, parent A", "beam.pull_request: base trail, tip off, parent trail", "beam.task_account: base B, tip absent, parent B"},
 			wantNotInNotice: []string{"autonomy"},
 		},
 		{

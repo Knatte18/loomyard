@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pawlengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
 const (
@@ -28,9 +29,9 @@ const (
 
 // TestRecordsFamily_BeamPairClosuresWriteTheirRecords drives the pawl run's production closures.
 // They run over one copy of the beam hub, whose beam testBeam sees a hub with no beam config of its own.
-// The copy then gets a hub beam config that sets both account keys and max_runs.
+// The copy then gets a hub beam config that sets both account keys, pull_request and max_runs.
 // It also gets the pair recordsMarkedPair, which forks holding that config.
-// The beam mark drops the accounts the beam forked with and commits the drop.
+// The beam mark drops the accounts the beam forked with, turns its pull requests off and commits both.
 // The landing record seams read and drop the recorded pull request and commit the landing directory.
 // Each step works on a pair of its own, so the steps share the hub and not a pair's state.
 func TestRecordsFamily_BeamPairClosuresWriteTheirRecords(t *testing.T) {
@@ -38,7 +39,7 @@ func TestRecordsFamily_BeamPairClosuresWriteTheirRecords(t *testing.T) {
 	t.Parallel()
 
 	h := copyHubTemplate(t, beamHubRegistration)
-	hubforge.SeedConfig(t, h, map[string]string{beamsetting.Module: "account: A\ntask_account: B\nmax_runs: 3\n"})
+	hubforge.SeedConfig(t, h, map[string]string{beamsetting.Module: "account: A\ntask_account: B\npull_request: trail\nmax_runs: 3\n"})
 	hubforge.AddPair(t, h, recordsMarkedPair)
 	resolve := func(t *testing.T, slug string) *lymcwd.Location {
 		t.Helper()
@@ -51,8 +52,9 @@ func TestRecordsFamily_BeamPairClosuresWriteTheirRecords(t *testing.T) {
 
 	// The first mark of a new beam keeps neither account key its parent's beam.yaml set.
 	// It follows the account set above it.
-	// Its other keys stay, and the drop is committed.
-	t.Run("MarkBeamDropsTheAccountsTheBeamForkedWith", func(t *testing.T) {
+	// Its pull_request is off whatever its parent set, its other keys stay, and the file is committed.
+	// A pull_request set on the marked beam survives a second call, as a resumed run makes.
+	t.Run("MarkBeamGivesANewBeamItsStartSettingsOnce", func(t *testing.T) {
 		beam := resolve(t, recordsMarkedPair)
 		anchor := beam.AnchorPath()
 		deps, err := pawlDeps(beam, recordsMarkedPair)
@@ -72,9 +74,26 @@ func TestRecordsFamily_BeamPairClosuresWriteTheirRecords(t *testing.T) {
 		if value, _, set, err := configengine.TopLevelValue(configengine.Dirs{Anchor: anchor}, dobbyengine.ConfigSpec(), dobbyengine.MaxRunsKey); err != nil || !set || value != 3 {
 			t.Errorf("TopLevelValue(%s, %s) = %v, set %v, %v after the first mark; want 3 kept", recordsMarkedPair, dobbyengine.MaxRunsKey, value, set, err)
 		}
-		if got := gitkit.Git(t, fabricengine.RecordsWorktree(beam), "status", "--porcelain"); got != "" {
-			t.Errorf("records status = %q after the first mark; want the drop committed", got)
+		requirePullRequest := func(when, want string) {
+			t.Helper()
+			value, _, set, err := configengine.TopLevelValue(configengine.Dirs{Anchor: anchor}, dobbyengine.ConfigSpec(), beamsetting.PullRequestKey)
+			if err != nil || !set || value != want {
+				t.Errorf("TopLevelValue(%s, %s) = %v, set %v, %v after %s; want %s", recordsMarkedPair, beamsetting.PullRequestKey, value, set, err, when, want)
+			}
 		}
+		requirePullRequest("the first mark", "off")
+		if got := gitkit.Git(t, fabricengine.RecordsWorktree(beam), "status", "--porcelain"); got != "" {
+			t.Errorf("records status = %q after the first mark; want the start settings committed", got)
+		}
+
+		review := []yamlengine.KV{{Key: beamsetting.PullRequestKey, Value: "review"}}
+		if _, err := configengine.Set(fabricengine.ConfigDirs(beam), dobbyengine.ConfigSpec(), configengine.LayerWorktree, review); err != nil {
+			t.Fatalf("set %s on the marked beam: %v", beamsetting.PullRequestKey, err)
+		}
+		if err := deps.MarkBeam(); err != nil {
+			t.Fatalf("second MarkBeam() error = %v; want nil", err)
+		}
+		requirePullRequest("a second call on the marked beam", "review")
 	})
 
 	// The read seam names the pull request the landing record holds.

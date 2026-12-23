@@ -48,7 +48,7 @@ func TestNamedSubjectsAndNoticePrefix(t *testing.T) {
 		want string
 	}{
 		{"DropLandedPullRequest", loomcore.DropLandedPullRequestSubject("b1"), "loom: drop the landed pull request from the landing record of b1"},
-		{"BeamYamlWithoutForkedAccounts", loomcore.BeamYamlWithoutForkedAccountsSubject("b1"), "loom: commit the beam.yaml of the new beam b1 without the accounts it forked with"},
+		{"NewBeamSettings", loomcore.NewBeamSettingsSubject("b1"), "loom: commit the start settings of the new beam b1 in its beam.yaml"},
 		{"ParentNoticeNamesTheRun", loomcore.ParentNoticeLine("s1", "the plan is ready"), "loom s1: the plan is ready"},
 	}
 	for _, tt := range tests {

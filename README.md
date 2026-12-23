@@ -100,6 +100,8 @@ and the run waits until you approve or merge it, whatever the autonomy.
 An agent session in the task's window answers your comments meanwhile.
 The `beam.pull_request` setting can instead be `off`, with no pull request unless GitHub's branch rules require one,
 or `trail`, which squash-merges one at once with no review.
+A new beam starts with `off` in its own `beam.yaml`, whatever its parent has set;
+`lym config beam --set pull_request=<value>` in the beam's worktree changes it for the beam's own landing and for the tasks started after that.
 
 ### Recipes
 

@@ -1,5 +1,5 @@
 // pawlwiring.go holds the wiring only a pawl run needs: the seams of Beam-Up, Beam-Await and Beam-Down over the hub;
-// the drop of the accounts a new beam's beam.yaml forked with;
+// the settings a new beam's beam.yaml starts with;
 // the notice of Beam-Up's warnings; the landing re-check Beam-Await runs;
 // and the blocker read that backstops the land check.
 
@@ -29,6 +29,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/pawlengine"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
 // pawlProgram is the program name the pawl rows sign their notices to the beam's orch with.
@@ -100,7 +101,7 @@ func pawlDeps(location *lymcwd.Location, slug string) (pawlengine.Deps, error) {
 			if err != nil {
 				return err
 			}
-			if err := dropForkedAccounts(hub, location, slug); err != nil {
+			if err := writeNewBeamSettings(hub, location, slug); err != nil {
 				return err
 			}
 			_, err = fabricengine.MarkBeam(fabricengine.NewMutations(""), hub, slug)
@@ -268,19 +269,13 @@ func landingDobbyStartCommand(prime *lymcwd.Location, slug string) string {
 	return loomcore.LandingDobbyStartCommand(worktree, prime.WorktreeName)
 }
 
-// dropForkedAccounts removes beam.account and beam.task_account from a new beam's worktree beam.yaml.
-// It acts on the beam slug at location while the pair is not yet marked a beam,
-// and it commits the removal on its records branch.
-// Such a pair has its file committed even when no key is left to drop,
-// so a removal whose commit failed is committed by the next call.
-// A new beam's records branch forks from its parent's, so the file holds the parent's own values of both keys.
-// Kept, they would hold the beam on those values, where a beam that sets neither follows the account set above it.
-// A marked pair is left as it is, since the keys its file holds are its own.
-// A value set in the unmarked pair is dropped as well, since a copy cannot be told from it;
-// that can happen only while the setup before the first mark is halted.
-// A key the worktree's local file holds is left too: that file wins over the worktree file.
-// A pair with no origin record is left to the mark, which refuses it.
-func dropForkedAccounts(hub, location *lymcwd.Location, slug string) error {
+// writeNewBeamSettings gives a new beam's tracked beam.yaml the settings a beam starts with, and commits the file.
+// It sets beam.pull_request to off and removes beam.account and beam.task_account, whatever values the file forked with.
+// It acts on the beam slug at location only while the pair is not yet marked a beam;
+// a marked pair, or one with no origin record, is left as it is.
+// A value set in the unmarked pair is replaced as well.
+// A key the worktree's local file holds is left, and wins over the tracked file.
+func writeNewBeamSettings(hub, location *lymcwd.Location, slug string) error {
 	origin, found, err := fabricengine.ReadOriginFor(hub, slug)
 	if err != nil {
 		return err
@@ -305,19 +300,16 @@ func dropForkedAccounts(hub, location *lymcwd.Location, slug string) error {
 			return fmt.Errorf("drop the accounts the beam %s forked with: %w", slug, err)
 		}
 	}
-	// Git refuses a commit of a path that matches nothing, as in a beam that holds no beam.yaml.
-	present, err := fabricengine.AnchoredPathHasContent(location, configengine.ConfigFileRel(beamsetting.Module))
-	if err != nil {
-		return fmt.Errorf("look for the beam.yaml of the beam %s: %w", slug, err)
+	pullRequestOff := []yamlengine.KV{{Key: beamsetting.PullRequestKey, Value: beamsetting.PullRequestOff}}
+	if _, err := configengine.Set(fabricengine.ConfigDirs(location), dobbyengine.ConfigSpec(), configengine.LayerWorktree, pullRequestOff); err != nil {
+		return fmt.Errorf("set %s to %s in the beam %s: %w",
+			configengine.KeyName(beamsetting.Module, beamsetting.PullRequestKey), beamsetting.PullRequestOff, slug, err)
 	}
-	if !present {
-		return nil
-	}
-	// The subject names the file's state and no removal, since this call may have removed nothing.
-	subject := loomcore.BeamYamlWithoutForkedAccountsSubject(slug)
+	// An earlier call may have written the file and failed to commit it, so this commits even when nothing changed.
+	subject := loomcore.NewBeamSettingsSubject(slug)
 	if _, _, err := fabricengine.CommitRecordsPaths(fabricengine.NewMutations(""), fabricengine.RecordsWorktree(location), location.AnchorRel,
 		[]string{configengine.ConfigFileRel(beamsetting.Module)}, subject, fabricengine.SyncOptions{}); err != nil {
-		return fmt.Errorf("commit the drop of the accounts the beam %s forked with: %w", slug, err)
+		return fmt.Errorf("commit the start settings of the beam %s: %w", slug, err)
 	}
 	return nil
 }

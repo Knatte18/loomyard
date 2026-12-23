@@ -78,6 +78,8 @@
 // A done run whose pair is gone is cleared by `battencli.ClearMotifRun` when its child ran the motif recipe;
 // any other done run is refused, naming `lym batten cleanup --apply`.
 // The verb makes, marks and pushes no pair itself: the run's Worktree-Create, Record-Write and Beam-Up do.
+// A new beam starts with `beam.pull_request: off` in its own beam.yaml, whatever its parent has set.
+// Beam-Up writes it once, so a value set on the beam later stays.
 // `--anchor <dir>` is recorded in the run's seed on the first pass only, and a resume keeps it.
 // Dobby never starts a beam project; only this verb or a hand pass starts or resumes its run.
 // The beam flag is written first so a member started mid-create resumes into the beam instead of forking from the prime.

@@ -17,6 +17,17 @@ Make one, only as the `project-or-wide` row gives you, from the prime or, for a 
    `--anchor <dir>` gives the beam its own anchor, a path relative to the code repo root, tracked in the commit the beam forks from;
    without the flag the beam inherits its parent's anchor.
 
+A new beam starts with `beam.pull_request: off` in its own `beam.yaml`, whatever its parent or the prime has set,
+so its tasks land with no pull request unless GitHub's rules for the beam's branch require one.
+Set another value only on the operator's word, with `lym config beam --set pull_request=<value>` in the beam's worktree,
+once its Beam-Up row is done: a value set before that is overwritten.
+The beam's own landing reads the new value.
+Among its tasks it reaches only those started after it, since a task's worktree forks the beam's `beam.yaml`.
+For a task already running, run the same command in that task's worktree.
+When that task's `run_settings` or run profile set the key, add `--layer local`: the local file holds that value and wins.
+A `beam.pull_request` in the `run_settings` of a grouping project under the beam loses to that forked value too,
+so set it in the task's own `run_settings` before the task starts.
+
 A release never makes a beam.
 The beam's orch appears only once the beam's run reaches its Beam-Up row, later than the create.
 `lym beam start <slug>` brings an existing beam's dobby and orch back up;
