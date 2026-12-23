@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -353,9 +355,10 @@ func TestFlow_Retile(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = holder.Release() })
 		h.flow.lockWait = 50 * time.Millisecond
-		want := fmt.Sprintf("kwinplace: placement lock %s not free within 50ms of waiting", h.flow.lockPath)
-		if _, err := h.retile(nil); err == nil || err.Error() != want {
-			t.Errorf("Retile() error = %v; want %q", err, want)
+		// The note ends with this process's command line and take time, so only its start is fixed.
+		want := fmt.Sprintf("kwinplace: placement lock %s not free within 50ms of waiting (held by pid %d running `", h.flow.lockPath, os.Getpid())
+		if _, err := h.retile(nil); err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("Retile() error = %v; want it to start with %q", err, want)
 		}
 		if len(h.queries) != 0 || len(h.applies) != 0 {
 			t.Errorf("queries, applies = %d, %d; want none", len(h.queries), len(h.applies))

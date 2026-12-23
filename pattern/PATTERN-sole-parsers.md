@@ -37,6 +37,8 @@ Each on-disk format has one parser; consumers read only its model.
   `internal/testkit/costkit`'s `Report` writes it.
 - The hub's cost baseline record: `internal/gateslot`, through `ReadBaselines`,
   with `KeepMeasurement`, `SettleMeasurement` and `RaiseBaselines` its writers.
+- The holder record an exclusive lock writes into its lock file: `internal/lock/oslock`, through `ReadHolder`,
+  with its exclusive acquires the one writer; `internal/lock`'s `HolderNote` words it for a refusal.
 
 A format another task adds joins this list with its sole parser.
 

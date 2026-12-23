@@ -954,7 +954,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 	c.wireCatchUpSeams(location, slug)
 	primeRunLockPath := PrimeRunLock(location)
 	primeLock := battenshed.PrimeLock{
-		Path: primeRunLockPath,
+		Path: primeRunLockPath, Holder: holderNoteOf(primeRunLockPath),
 		Acquire: func() (release func() error, ok bool, err error) {
 			// Producers holding this lock write their stuck-reason files in the per-slug scratch directory, so it is made here.
 			// The two shedrun constructors state no relationship, so neither may be left to the other's MkdirAll.

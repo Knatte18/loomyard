@@ -162,11 +162,16 @@ func landDeps(location *lymcwd.Location, slug string, locateTask func() (*lymcwd
 			logger.Info("battencli: land board prune", "slug", slug, "removed", pruned.Removed, "raddle_stores", pruned.RaddleStores)
 			return err
 		},
-		LandLock:        battenshed.PrimeLock{Path: landLockPath, Acquire: tryWriteLock(landLockPath)},
+		LandLock:        battenshed.PrimeLock{Path: landLockPath, Holder: holderNoteOf(landLockPath), Acquire: tryWriteLock(landLockPath)},
 		FrictionHandOff: frictionHandOff(location, slug, locateTask),
 		PauseRequested:  pauseRequested(location, slug),
 		Notices:         rowNotices(location, slug),
 	}
+}
+
+// holderNoteOf returns the closure that names the holder of the lock at lockPath.
+func holderNoteOf(lockPath string) func() string {
+	return func() string { return lock.HolderNote(lockPath) }
 }
 
 // tryWriteLock returns the closure that takes the write lock at lockPath without blocking, creating its directory.
@@ -213,7 +218,7 @@ func frictionHandOff(location *lymcwd.Location, slug string, locateTask func() (
 			runDir := filepath.Join(hubFrictionDir, lymdirs.HubFrictionRunsDirName, slug)
 			return friction.CopyNotes(loomengine.LoomFrictionDir(taskLocation), runDir, skip, handed)
 		},
-		Lock: battenshed.PrimeLock{Path: lockPath, Acquire: tryWriteLock(lockPath)},
+		Lock: battenshed.PrimeLock{Path: lockPath, Holder: holderNoteOf(lockPath), Acquire: tryWriteLock(lockPath)},
 	}
 }
 

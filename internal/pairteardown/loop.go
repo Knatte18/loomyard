@@ -59,7 +59,7 @@ func seizeLoopLock(ctx context.Context, kill func() (bool, error), lockPath stri
 			return held.Release, nil
 		}
 		if i >= attempts {
-			return nil, fmt.Errorf("the loop lock %s is still held after the loop was killed; retry the removal once its holder ends", lockPath)
+			return nil, fmt.Errorf("the loop lock %s is still held after the loop was killed (%s); retry the removal once its holder ends", lockPath, lock.HolderNote(lockPath))
 		}
 		if err := sleep(ctx, quietPollInterval); err != nil {
 			return nil, err
@@ -134,7 +134,7 @@ func awaitRunLockNamingHolder(ctx context.Context, lockPath, stepsDir, slug stri
 	if pid, ok := shedverbs.RunningStepPID(stepsDir); ok {
 		holder = fmt.Sprintf("pid %d", pid)
 	}
-	return fmt.Errorf("%w by %s in pair %q; retry the removal once the holder ends", err, holder, slug)
+	return fmt.Errorf("%w by %s in pair %q (%s); retry the removal once the holder ends", err, holder, slug, lock.HolderNote(lockPath))
 }
 
 // errorText returns err's text, or the empty string for nil.

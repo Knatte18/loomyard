@@ -67,7 +67,7 @@ func ensure(geom Geometry, opts Options, hooks walkHooks) error {
 		return fmt.Errorf("hubreconcile: %w", err)
 	}
 	if !acquired {
-		return &LockTimeoutError{Path: geom.LockPath(), Wait: wait}
+		return &LockTimeoutError{Path: geom.LockPath(), Wait: wait, Holder: lock.HolderNote(geom.LockPath())}
 	}
 	defer func() { _ = hubLock.Release() }()
 

@@ -84,11 +84,12 @@ var ErrChildRunBusy = errors.New("battenshed: the child's run lock is held")
 //
 // Producers that mutate the hub's worktree registry concurrently with each other hold it so they never race.
 // The producers wait out contention themselves, polling Acquire through Sleep for a bounded time.
-// The lock file carries no holder record, so a contention stuck reason can name Path and nothing else.
-// There is no way to say who holds it.
+// A contention stuck reason names Path, and the holder where Holder is set.
 type PrimeLock struct {
 	// Path is the told absolute lock-file path, named in a contention stuck reason.
 	Path string
+	// Holder returns a clause naming the process that holds the lock; a nil Holder adds none to a reason.
+	Holder func() string
 	// Acquire attempts the lock without blocking.
 	// A (nil, false, nil) return is contention: the lock is held elsewhere right now.
 	// A non-nil release, when returned, must be called exactly once by the caller to release the lock.

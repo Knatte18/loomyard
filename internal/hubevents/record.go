@@ -143,7 +143,7 @@ func (r Recorder) appendLocking(file recordFile, drafts []Draft) error {
 		return err
 	}
 	if !acquired {
-		return fmt.Errorf("the board write lock was still held after %s", wait)
+		return fmt.Errorf("the board write lock was still held after %s (%s)", wait, lock.HolderNote(lockPath))
 	}
 	defer func() { _ = held.Release() }()
 	return r.write(file, drafts)

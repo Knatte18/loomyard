@@ -187,7 +187,7 @@ func acquireBoardWriteLock(lockPath string, lockWait time.Duration) (*flock.File
 		return nil, fmt.Errorf("acquire write lock: %w", err)
 	}
 	if !acquired {
-		return nil, fmt.Errorf("%w: board write lock %s is still held after %s", fabricengine.ErrPushLockBusy, lockPath, lockWait)
+		return nil, fmt.Errorf("%w: board write lock %s is still held after %s (%s)", fabricengine.ErrPushLockBusy, lockPath, lockWait, flock.HolderNote(lockPath))
 	}
 	return lock, nil
 }

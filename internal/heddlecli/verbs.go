@@ -618,7 +618,7 @@ func (c *heddleCLI) saveLocked(file storeFile, change func(*heddleengine.Store) 
 		return fmt.Errorf("heddle: %w", err)
 	}
 	if !acquired {
-		return fmt.Errorf("heddle: the Bolt checkout stayed locked for %s, so nothing was saved; way forward: run the verb again", c.writeLockWait())
+		return fmt.Errorf("heddle: the Bolt checkout stayed locked for %s (%s), so nothing was saved; way forward: run the verb again", c.writeLockWait(), lock.HolderNote(lockPath))
 	}
 	defer func() { _ = boltLock.Release() }()
 

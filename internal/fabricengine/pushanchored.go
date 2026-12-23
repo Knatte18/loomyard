@@ -411,7 +411,8 @@ func teardownLockOwedError(weft *gitrepo.Repo, hubPath, weftPath, slug string, w
 	if err != nil {
 		return refusal
 	}
-	refusal = fmt.Errorf("the teardown lock of the pair %q was still held after %s, so nothing was pushed and its commits stay local for the pair's next push: %w", slug, wait, ErrPairPushRunning)
+	holder := lock.HolderNote(fabriclayout.TeardownLockPath(hubPath, slug))
+	refusal = fmt.Errorf("the teardown lock of the pair %q was still held after %s (%s), so nothing was pushed and its commits stay local for the pair's next push: %w", slug, wait, holder, ErrPairPushRunning)
 	opts.RunSlug = slug
 	return recordOwedRecordsPushOnBranch(hubPath, weftPath, branch, fabriclayout.PushFailureTeardownLock, refusal, opts)
 }

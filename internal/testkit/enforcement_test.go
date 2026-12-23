@@ -73,7 +73,7 @@ var testmainClosure = map[string][]string{
 		testkitImport + "/costkit",
 		testkitImport + "/tiergate",
 	},
-	"internal/lock/oslock": {"github.com/gofrs/flock"},
+	"internal/lock/oslock": {"github.com/gofrs/flock", modulePath + "internal/proc"},
 	"internal/proc":        {"golang.org/x/sys/unix", "golang.org/x/sys/windows"},
 	"internal/testkit/costkit": {
 		"golang.org/x/sys/unix",

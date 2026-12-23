@@ -11,6 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runproc"
@@ -108,8 +109,8 @@ func (t *Teardown) EndForCancel(ctx context.Context, req CancelRequest) (CancelR
 				return res, err
 			}
 			if busy != "" {
-				return res, fmt.Errorf("%w: %s is still held after the run's processes were ended: a batten of %s or \"lym batten cleanup\" may hold it; see the holder with \"lym tender status\" or \"ps\", or in Task Manager on Windows, and run \"lym batten cancel %s\" again once it is free",
-					ErrDriverBusy, busy, req.Slug, req.Slug)
+				return res, fmt.Errorf("%w: %s is still held after the run's processes were ended (%s): a batten of %s or \"lym batten cleanup\" may hold it; see the holder with \"lym tender status\" or \"ps\", or in Task Manager on Windows, and run \"lym batten cancel %s\" again once it is free",
+					ErrDriverBusy, busy, lock.HolderNote(busy), req.Slug, req.Slug)
 			}
 		}
 	}

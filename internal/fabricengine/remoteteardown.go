@@ -568,7 +568,7 @@ func spawnTeardownHold(rec *Mutations, l *lymcwd.Location, slug string, try bool
 	_ = stdin.Close()
 	_ = cmd.Wait()
 	if answer == teardownBusySignal {
-		return nil, teardownLockRefusal(slug, try, rerun)
+		return nil, teardownLockRefusal(lockPath, slug, try, rerun)
 	}
 	if answer == "" && readErr != nil {
 		answer = readErr.Error()

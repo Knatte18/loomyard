@@ -184,7 +184,8 @@ func (r *Report) warn(text string) {
 // When the lock wait runs out, it reads once more without the lock:
 // a file absent or blank after the whole wait is taken for a lasting state, and that read is kept.
 // One read cannot tell such a file from one a git operation has in mid-move at that instant.
-// It is an error only when that read fails too, naming its cause and the render verb as the way to run it again.
+// It is an error only when that read fails too.
+// The error names its cause, the lock's recorded holder and the render verb as the way to run it again.
 // A kept lock-free read can also see origin's heddle.json while a Bolt pull has not yet re-applied the local commits.
 // It can also catch heddle.yaml mid-rewrite, which drops the override layer.
 func (r Renderer) read(boltDir string) (Layers, error) {
@@ -206,7 +207,7 @@ func (r Renderer) read(boltDir string) (Layers, error) {
 	if !acquired {
 		layers, err := ReadLayers(boltDir)
 		if err != nil {
-			return Layers{}, fmt.Errorf("the Bolt checkout stayed locked for %s and the store did not read: %w; way forward: run `%s` again once the lock is free", wait, err, renderVerb)
+			return Layers{}, fmt.Errorf("the Bolt checkout stayed locked for %s (%s) and the store did not read: %w; way forward: run `%s` again once the lock is free", wait, lock.HolderNote(lockPath), err, renderVerb)
 		}
 		return layers, nil
 	}

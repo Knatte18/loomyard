@@ -80,11 +80,13 @@ type LockTimeoutError struct {
 	Path string
 	// Wait is how long the caller waited for it.
 	Wait time.Duration
+	// Holder is a clause naming the process that held the lock when the wait ran out.
+	Holder string
 }
 
-// Error names the lock and ends with the way forward.
+// Error names the lock and its holder and ends with the way forward.
 func (e *LockTimeoutError) Error() string {
-	return fmt.Sprintf("hubreconcile: another lym command holds the hub's reconcile lock %s (waited %s); re-run this command once it finishes", e.Path, e.Wait)
+	return fmt.Sprintf("hubreconcile: another lym command holds the hub's reconcile lock %s (waited %s; %s); re-run this command once it finishes", e.Path, e.Wait, e.Holder)
 }
 
 // WorktreeError reports a reconcile or commit failure in one worktree.

@@ -227,7 +227,7 @@ func (p *Pool) heldTickets() ([]heldTicket, error) {
 		// Taking the lock creates a file that is gone.
 		// A file other than the listed one, or one with a different modification time, is therefore the probe's own.
 		// The modification time is compared too because the filesystem may reuse the freed inode number,
-		// and a ticket is never written after it is created, so a live ticket's modification time does not change.
+		// and only a ticket's exclusive holder writes it, which none can be while the probe holds its shared lock.
 		locked, err := os.Stat(path)
 		recreated := err == nil && (!os.SameFile(listed, locked) || !locked.ModTime().Equal(listed.ModTime()))
 		// The file is removed while the probe holds its lock, so no waiter can be holding it meanwhile.

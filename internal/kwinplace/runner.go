@@ -294,12 +294,13 @@ func (r *Runner) lockScripts(ctx context.Context, within time.Duration) (*lock.F
 	if err := os.MkdirAll(r.stateDir, 0o700); err != nil {
 		return nil, fmt.Errorf("kwinplace: state directory: %w", err)
 	}
-	scriptLock, taken, err := acquireWithin(ctx, filepath.Join(r.stateDir, scriptLockFileName), min(within, r.scriptLockWait), lock.AcquireWriteLock)
+	lockPath := filepath.Join(r.stateDir, scriptLockFileName)
+	scriptLock, taken, err := acquireWithin(ctx, lockPath, min(within, r.scriptLockWait), lock.AcquireWriteLock)
 	if err != nil {
 		return nil, fmt.Errorf("kwinplace: script lock: %w", err)
 	}
 	if !taken {
-		return nil, errScriptLockBusy
+		return nil, fmt.Errorf("%w (%s)", errScriptLockBusy, lock.HolderNote(lockPath))
 	}
 	return scriptLock, nil
 }

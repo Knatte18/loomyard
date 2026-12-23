@@ -163,17 +163,17 @@ func (t *Topology) lockPairTeardown(rec *Mutations, l *lymcwd.Location, slug str
 		return nil, fmt.Errorf("take the teardown lock of the pair %q: %w", slug, err)
 	}
 	if !acquired {
-		return nil, teardownLockRefusal(slug, try, rerun)
+		return nil, teardownLockRefusal(lockPath, slug, try, rerun)
 	}
 	return func() { _ = held.Release() }, nil
 }
 
-// teardownLockRefusal is the refusal for a teardown lock of slug that another holder kept.
+// teardownLockRefusal is the refusal for the teardown lock of slug at lockPath that another holder kept.
 // With try set it wraps ErrPairBusy after one attempt; otherwise it wraps ErrPairPushRunning and names rerun.
-func teardownLockRefusal(slug string, try bool, rerun string) error {
+func teardownLockRefusal(lockPath, slug string, try bool, rerun string) error {
 	sentinel := ErrPairPushRunning
 	if try {
 		sentinel = ErrPairBusy
 	}
-	return fmt.Errorf("%s: %w", fabriccore.TeardownLockRefusal(slug, try, rerun), sentinel)
+	return fmt.Errorf("%s (%s): %w", fabriccore.TeardownLockRefusal(slug, try, rerun), lock.HolderNote(lockPath), sentinel)
 }

@@ -11,6 +11,7 @@ import (
 	"slices"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -80,7 +81,7 @@ func (f Flow) lockPlacements(ctx context.Context) (func(), error) {
 		return nil, fmt.Errorf("kwinplace: placement lock: %w", err)
 	}
 	if !taken {
-		return nil, fmt.Errorf("kwinplace: placement lock %s not free within %s of waiting", f.lockPath, f.lockWait)
+		return nil, fmt.Errorf("kwinplace: placement lock %s not free within %s of waiting (%s)", f.lockPath, f.lockWait, lock.HolderNote(f.lockPath))
 	}
 	return func() {
 		if err := held.Release(); err != nil {

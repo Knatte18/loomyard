@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -657,6 +658,8 @@ type cleanupFixture struct {
 	rawStatus string
 	// scratchAge, when positive, creates the scratch directory with every entry modified that long before cleanupNow.
 	scratchAge time.Duration
+	// freshLocks leaves the scratch lock files modified at cleanupNow, whatever scratchAge is.
+	freshLocks bool
 	// committedStatus is the state the records HEAD holds for the slug; empty means none.
 	committedStatus string
 	// committedSeed reports whether the records HEAD holds the slug's seed.
@@ -754,6 +757,9 @@ func buildCleanupFixture(t *testing.T, location *lymcwd.Location, stubs *cleanup
 	err := filepath.WalkDir(scratch, func(path string, _ fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
+		}
+		if fixture.freshLocks && strings.HasSuffix(path, lockFileSuffix) {
+			return os.Chtimes(path, cleanupNow, cleanupNow)
 		}
 		return os.Chtimes(path, modTime, modTime)
 	})

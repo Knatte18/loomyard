@@ -138,7 +138,7 @@ func (c *orchCLI) stopOrch() (removed bool, strand string, err error) {
 		return false, "", err
 	}
 	if !acquired {
-		return false, "", fmt.Errorf("orch: start.lock (%s) is still held by a running `lym beam start` or orch relaunch; way forward: rerun `lym orch stop` once it ends", c.paths.StartLockPath)
+		return false, "", fmt.Errorf("orch: start.lock (%s) is still held by a running `lym beam start` or orch relaunch (%s); way forward: rerun `lym orch stop` once it ends", c.paths.StartLockPath, lock.HolderNote(c.paths.StartLockPath))
 	}
 	defer func() { _ = startLock.Release() }()
 

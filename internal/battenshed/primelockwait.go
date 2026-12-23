@@ -53,11 +53,20 @@ func acquirePrimeLock(ctx context.Context, producer, slug string, lock PrimeLock
 			logger.Info("battenshed: prime lock contended, waiting", "producer", producer, "path", lock.Path, "slug", slug)
 		}
 		if attempt >= maxSleeps {
-			return nil, fmt.Sprintf("prime lock %q is still held after waiting %s; another batten producer is creating or tearing down a task worktree", lock.Path, primeLockWaitBound), nil
+			return nil, fmt.Sprintf("prime lock %q is still held after waiting %s%s; another batten producer is creating or tearing down a task worktree", lock.Path, primeLockWaitBound, holderSuffix(lock)), nil
 		}
 		sleep(ctx, primeLockPollInterval)
 		if cerr := cancelErr(ctx, producer); cerr != nil {
 			return nil, "", cerr
 		}
 	}
+}
+
+// holderSuffix returns the holder clause of lock in parentheses with a leading space.
+// It returns "" for a lock with no Holder.
+func holderSuffix(lock PrimeLock) string {
+	if lock.Holder == nil {
+		return ""
+	}
+	return " (" + lock.Holder() + ")"
 }

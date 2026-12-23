@@ -785,7 +785,8 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 			PruneBoard:     func() error { return nil },
 			PauseRequested: func() (bool, error) { return false, nil },
 			LandLock: battenshed.PrimeLock{
-				Path: filepath.Join(dir, "land.lock"),
+				Path:   filepath.Join(dir, "land.lock"),
+				Holder: func() string { return "no holder is recorded" },
 				Acquire: func() (func() error, bool, error) {
 					return func() error { return nil }, true, nil
 				},
@@ -794,7 +795,8 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 				Enabled: func() (bool, error) { return false, nil },
 				Copy:    func([]string, func(string)) error { return nil },
 				Lock: battenshed.PrimeLock{
-					Path: filepath.Join(dir, "friction.lock"),
+					Path:   filepath.Join(dir, "friction.lock"),
+					Holder: func() string { return "no holder is recorded" },
 					Acquire: func() (func() error, bool, error) {
 						return func() error { return nil }, true, nil
 					},
@@ -806,7 +808,8 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 			},
 		},
 		PrimeLock: battenshed.PrimeLock{
-			Path: filepath.Join(dir, "prime.lock"),
+			Path:   filepath.Join(dir, "prime.lock"),
+			Holder: func() string { return "no holder is recorded" },
 			Acquire: func() (func() error, bool, error) {
 				return func() error { return nil }, true, nil
 			},

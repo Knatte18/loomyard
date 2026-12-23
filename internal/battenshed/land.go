@@ -444,7 +444,7 @@ func (p *landProducer) acquirePolled(ctx context.Context, lock PrimeLock, label 
 			logger.Info("battenshed: "+label+" contended, waiting", "producer", p.name, "path", lock.Path, "slug", p.slug)
 		}
 		if bound > 0 && !p.deps.Now().Before(deadline) {
-			return nil, fmt.Sprintf("%s failed: %q still held after %s", label, lock.Path, bound), false, nil
+			return nil, fmt.Sprintf("%s failed: %q still held after %s%s", label, lock.Path, bound, holderSuffix(lock)), false, nil
 		}
 		pauseRequested, pauseErr := p.deps.PauseRequested()
 		if cerr := cancelErr(ctx, p.name); cerr != nil {

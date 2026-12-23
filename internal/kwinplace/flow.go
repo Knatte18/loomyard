@@ -268,9 +268,11 @@ func (f Flow) takeLock(ctx context.Context, run *flowRun) (*lock.FileLock, error
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	busy := transientError{fmt.Errorf("kwinplace: placement lock %s not free within %s of waiting", f.lockPath, f.lockWait)}
+	busy := func() error {
+		return transientError{fmt.Errorf("kwinplace: placement lock %s not free within %s of waiting (%s)", f.lockPath, f.lockWait, lock.HolderNote(f.lockPath))}
+	}
 	if run.lockBudget <= 0 {
-		return nil, busy
+		return nil, busy()
 	}
 	started := f.now()
 	held, taken, err := acquireWithin(ctx, f.lockPath, run.lockBudget, f.acquireLock)
@@ -279,7 +281,7 @@ func (f Flow) takeLock(ctx context.Context, run *flowRun) (*lock.FileLock, error
 		return nil, fmt.Errorf("kwinplace: placement lock: %w", err)
 	}
 	if !taken {
-		return nil, busy
+		return nil, busy()
 	}
 	return held, nil
 }

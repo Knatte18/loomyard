@@ -55,12 +55,13 @@ func archiveOwnerPair(rec *Mutations, reader *snapshotReader, hubPath string, pa
 	if err := ensureTeardownLockDir(hubPath, pair.Slug); err != nil {
 		return nil, err
 	}
-	held, acquired, err := lock.AcquireWriteLockWithin(fabriclayout.TeardownLockPath(hubPath, pair.Slug), fabriclayout.StatusPushLockWait)
+	lockPath := fabriclayout.TeardownLockPath(hubPath, pair.Slug)
+	held, acquired, err := lock.AcquireWriteLockWithin(lockPath, fabriclayout.StatusPushLockWait)
 	if err != nil {
 		return nil, fmt.Errorf("take the teardown lock: %w", err)
 	}
 	if !acquired {
-		return nil, fmt.Errorf("a push or removal of the pair still holds its teardown lock: %w", ErrPairPushRunning)
+		return nil, fmt.Errorf("a push or removal of the pair still holds its teardown lock (%s): %w", lock.HolderNote(lockPath), ErrPairPushRunning)
 	}
 	defer func() { _ = held.Release() }()
 

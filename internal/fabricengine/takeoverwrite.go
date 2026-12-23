@@ -144,7 +144,7 @@ func (s *takeOverRead) lock(phase fabriccore.Phase) (func(), error) {
 		}
 		if !acquired {
 			release()
-			return nil, fmt.Errorf("%s: %w", fabriccore.TakeoverLockRefusal(slug, s.facts.Slug), ErrPairPushRunning)
+			return nil, fmt.Errorf("%s (%s): %w", fabriccore.TakeoverLockRefusal(slug, s.facts.Slug), lock.HolderNote(lockPath), ErrPairPushRunning)
 		}
 		held = append(held, fileLock)
 	}
@@ -291,12 +291,13 @@ func (l *takeoverLanding) lock(phase fabriccore.Phase) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	held, acquired, err := lock.AcquireWriteLockWithin(filepath.Join(lockDir, weftPushLockFile), fabriclayout.StatusPushLockWait)
+	lockPath := filepath.Join(lockDir, weftPushLockFile)
+	held, acquired, err := lock.AcquireWriteLockWithin(lockPath, fabriclayout.StatusPushLockWait)
 	if err != nil {
 		return nil, fmt.Errorf("take the push lock of %s for the takeover of run %q: %w", l.facts.Weft, l.facts.Slug, err)
 	}
 	if !acquired {
-		return nil, fmt.Errorf("the push lock of %s stayed held, so the takeover entry of run %q is not written: %w", l.facts.Weft, l.facts.Slug, ErrPushLockBusy)
+		return nil, fmt.Errorf("the push lock of %s stayed held (%s), so the takeover entry of run %q is not written: %w", l.facts.Weft, lock.HolderNote(lockPath), l.facts.Slug, ErrPushLockBusy)
 	}
 	return func() { _ = held.Release() }, nil
 }

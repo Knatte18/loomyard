@@ -153,7 +153,7 @@ func takeCancelMarker(location *lymcwd.Location, slug string, wait time.Duration
 		// The reading is best effort: an intent that cannot be read still refuses, with no start time to name.
 		reading, _ := readCancelMarker(location, slug)
 		reading.Present, reading.WriterAlive = true, true
-		return heldCancelMarker{}, cancelMarkerRefusal(slug, reading)
+		return heldCancelMarker{}, fmt.Errorf("%w (%s)", cancelMarkerRefusal(slug, reading), lock.HolderNote(lockPath))
 	}
 	return heldCancelMarker{held: held}, nil
 }

@@ -1,13 +1,16 @@
 // lock.go holds the advisory file locks, exclusive and shared, that lym processes take to coordinate with each other.
 // Every acquire refuses a lock path inside a tracked lym directory or a tracked directory of the Bolt checkout.
 // That keeps every lock file out of the changes a commit stages.
+// It also names the recorded holder of an exclusive lock, for the refusal of a bounded wait that ran out.
 
 package lock
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/lock/oslock"
+	"github.com/Knatte18/loomyard/internal/proc"
 )
 
 // ProbeGrace is how long an acquirer waits on a held lock before it refuses.
@@ -60,4 +63,32 @@ func TryAcquireReadLock(lockPath string) (*FileLock, bool, error) {
 		return nil, false, err
 	}
 	return oslock.TryAcquireRead(lockPath)
+}
+
+// HolderNote returns a clause naming the process that holds the lock at lockPath.
+// It names the recorded holder's pid, command line and the time it took the lock.
+// The pid is the one the caller sees.
+// A record from a PID namespace the caller cannot look into yields a clause saying its pid could not be checked.
+// A lock file with no record, as a free lock and shared holders leave it, yields a clause saying no holder is recorded.
+// So does a record whose process has exited, and that clause names the exited pid.
+// A holder is recorded on Linux only.
+func HolderNote(lockPath string) string {
+	holder, recorded := oslock.ReadHolder(lockPath)
+	if !recorded {
+		return "no holder is recorded"
+	}
+	pid := holder.PID
+	if namespace, _ := proc.PIDNamespace(); holder.PIDNamespace != "" && holder.PIDNamespace != namespace {
+		translated, found, err := proc.PIDInNamespace(holder.PIDNamespace, holder.PID)
+		if err != nil || !found {
+			return fmt.Sprintf("the last record names pid %d running `%s`, a pid of another PID namespace that could not be checked", holder.PID, holder.Command)
+		}
+		pid = translated
+	}
+	startTime, readable := proc.StartTime(pid)
+	reused := readable && holder.StartTime != "" && startTime != holder.StartTime
+	if reused || !proc.IsAlive(pid) {
+		return fmt.Sprintf("no holder is recorded; the last record names pid %d running `%s`, which has exited", holder.PID, holder.Command)
+	}
+	return fmt.Sprintf("held by pid %d running `%s` since %s", pid, holder.Command, holder.Since.UTC().Format(time.RFC3339))
 }

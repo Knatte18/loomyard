@@ -196,12 +196,13 @@ func (h *handOverRead) lock(phase fabriccore.Phase) (func(), error) {
 	if err := ensureTeardownLockDir(h.hubPath, h.req.Slug); err != nil {
 		return nil, err
 	}
-	held, acquired, err := lock.AcquireWriteLockWithin(fabriclayout.TeardownLockPath(h.hubPath, h.req.Slug), fabriclayout.StatusPushLockWait)
+	lockPath := fabriclayout.TeardownLockPath(h.hubPath, h.req.Slug)
+	held, acquired, err := lock.AcquireWriteLockWithin(lockPath, fabriclayout.StatusPushLockWait)
 	if err != nil {
 		return nil, fmt.Errorf("take the teardown lock of the run %q: %w", h.req.Slug, err)
 	}
 	if !acquired {
-		return nil, fmt.Errorf("a push or removal of the pair %q still holds its teardown lock: %w", h.req.Slug, ErrPairPushRunning)
+		return nil, fmt.Errorf("a push or removal of the pair %q still holds its teardown lock (%s): %w", h.req.Slug, lock.HolderNote(lockPath), ErrPairPushRunning)
 	}
 	return func() { _ = held.Release() }, nil
 }

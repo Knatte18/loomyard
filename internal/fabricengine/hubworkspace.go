@@ -273,7 +273,7 @@ func lockHubWorkspace(rec *Mutations, hubPath string, wait time.Duration) (func(
 		return nil, fmt.Errorf("take the hub workspace lock %s: %w", lockPath, err)
 	}
 	if !acquired {
-		return nil, fmt.Errorf("the hub workspace lock %s is still held after %s; re-run once the other regeneration finishes: %w", lockPath, wait, errHubWorkspaceLockHeld)
+		return nil, fmt.Errorf("the hub workspace lock %s is still held after %s (%s); re-run once the other regeneration finishes: %w", lockPath, wait, lock.HolderNote(lockPath), errHubWorkspaceLockHeld)
 	}
 	return func() { _ = held.Release() }, nil
 }

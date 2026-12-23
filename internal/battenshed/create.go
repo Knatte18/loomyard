@@ -110,8 +110,8 @@ func NewWorktreeCreate(name, slug string, createWorktree func(context.Context, H
 // A context cancelled at any point returns the cancelled-during-run error.
 // An Acquire error at any attempt is a returned hard error:
 // the lock mechanism itself failed, which is not a producer verdict.
-// The bound spent with the lock still held is Stuck, with a reason naming the lock path and the wait.
-// It never names a holder identity: the lock file carries no record of one, so it cannot report one.
+// The bound spent with the lock still held is Stuck.
+// Its reason names the lock path, the wait and the holder clause where the lock supplies one.
 // Any other createWorktree error is Stuck with that error's own text passed through verbatim:
 // fabric's own refusals already name their own remedies, and reworking that text would only drop information.
 // A PreconditionError from createWorktree is instead a Halt Stuck:

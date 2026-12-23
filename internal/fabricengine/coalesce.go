@@ -40,7 +40,7 @@ func coalescePush(ctx context.Context, lockPath string, lockWait time.Duration, 
 		return err
 	}
 	if !acquired {
-		return fmt.Errorf("%w: %s is still held after %s", ErrPushLockBusy, lockPath, lockWait)
+		return fmt.Errorf("%w: %s is still held after %s (%s)", ErrPushLockBusy, lockPath, lockWait, lock.HolderNote(lockPath))
 	}
 	defer func() { _ = l.Release() }()
 

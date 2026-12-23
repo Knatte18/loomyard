@@ -140,8 +140,9 @@ func TestCleanup(t *testing.T) {
 			fixtures: []cleanupFixture{
 				{slug: "old", scratchAge: 48 * time.Hour},
 				{slug: "new", scratchAge: time.Hour},
+				{slug: "relocked", scratchAge: 48 * time.Hour, freshLocks: true},
 			},
-			wantEmptied: []string{"old"},
+			wantEmptied: []string{"old", "relocked"},
 			wantSkipped: map[string]string{"new": "newer than"},
 		},
 		{

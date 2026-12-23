@@ -19,7 +19,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -389,9 +388,9 @@ func cleanupSlug(location *lymcwd.Location, slug string, apply bool, deps cleanu
 	}
 
 	// Read before any lock file is created:
-	// taking a lock in an empty scratch directory would otherwise make an orphan look fresh.
+	// creating one changes its directory's modification time, which would make an orphan look fresh.
 	scratchDir := shedrun.ScratchDir(location, slug)
-	scratchNewest, scratchErr := fsx.NewestModTime(scratchDir)
+	scratchNewest, scratchErr := newestScratchModTime(scratchDir)
 
 	if apply {
 		if err := os.MkdirAll(scratchDir, 0o755); err != nil {
@@ -624,6 +623,29 @@ func releaseLock(held *lock.FileLock) {
 	if held != nil {
 		_ = held.Release()
 	}
+}
+
+// newestScratchModTime returns the newest modification time of dir and of every entry below it, lock files left out.
+// A missing dir returns an error satisfying errors.Is(err, fs.ErrNotExist).
+func newestScratchModTime(dir string) (time.Time, error) {
+	var newest time.Time
+	err := filepath.WalkDir(dir, func(_ string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), lockFileSuffix) {
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if info.ModTime().After(newest) {
+			newest = info.ModTime()
+		}
+		return nil
+	})
+	return newest, err
 }
 
 // emptyScratch removes every file under dir whose name does not end in ".lock".
