@@ -4,9 +4,10 @@
 date: 2026-12-23
 commit: dd1c69214
 by: test-cut-fault-study, darn writer on claude-opus-5-6
-status: open
+status: acted-on
 outcome: >-
-  open; nothing has yet acted on the study.
+  the `tier0` test cut of `internal/fabriccli` was made under the keep rule with the study's two additions;
+  the two rows that close W10 in `internal/websterengine` are still to be added.
 ```
 
 Three landings cut the tests of the shed, webster and loom packages.

@@ -14,7 +14,10 @@ outcome: >-
   kits such as `shedfake` and `shuttlefake` are still open;
   the test cut of `internal/dobbyengine`, `internal/battencli` and `internal/battenshed`
   removed the fakes its deleted tests used,
-  while their kept `tier0` flows still use standing fakes, so the sweep of these packages is not finished.
+  while their kept `tier0` flows still use standing fakes, so the sweep of these packages is not finished;
+  the `tier0` test cut of `internal/fabriccli`
+  removed the hand-built removal results of its remove-fields test and the marshalled hibernate request,
+  while `anchorFake` and the fake seams of `TestRemover` still stand.
 ```
 
 Task `no-fake-other-modules`, 2026-11-26, read from the tree at `248543129`.

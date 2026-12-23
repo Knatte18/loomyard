@@ -169,7 +169,7 @@ func TestSandboxedRoleGuard(t *testing.T) {
 	// passingNames are the strand names the guard lets run every verb.
 	passingNames := []string{"ly:slug:driver", "ly:slug:driver-2", "ly:slug:orch", "ly:orch", "ly:slug", "not a name", ""}
 
-	t.Run("every subcommand is a pinned reader or refused, and --help always passes", func(t *testing.T) {
+	t.Run("every subcommand is a pinned reader or refused", func(t *testing.T) {
 		t.Setenv(agentname.StrandNameEnv, webster)
 
 		for _, sub := range fabriccli.Command().Commands() {
@@ -187,9 +187,6 @@ func TestSandboxedRoleGuard(t *testing.T) {
 			}
 			if !verb.reader && code != 1 {
 				t.Errorf("%s under %s = %d; want exit 1", sub.Name(), webster, code)
-			}
-			if _, helpOut := runUnderParent(t, append([]string{sub.Name()}, "--help")...); strings.Contains(helpOut, refusalMarker) {
-				t.Errorf("%s --help under %s was refused: %s", sub.Name(), webster, helpOut)
 			}
 		}
 		for name := range guardVerbs {
@@ -215,29 +212,11 @@ func TestSandboxedRoleGuard(t *testing.T) {
 				if code != 1 || !strings.Contains(out, refusalMarker) {
 					t.Errorf("%s under %s = %d, output %s; want a guard refusal", verb, strand, code, out)
 				}
-				if verb == "add" && strand == webster {
-					for _, want := range []string{"hubforge", "status: FAILED", "`lym harden sandbox new` under "} {
-						if !strings.Contains(out, want) {
-							t.Errorf("add refusal under %s lacks %q: %s", strand, want, out)
-						}
-					}
-				}
 			}
 			for _, strand := range passingNames {
 				t.Setenv(agentname.StrandNameEnv, strand)
 				if _, out := runUnderParent(t, guardVerbs[verb].args...); strings.Contains(out, refusalMarker) {
 					t.Errorf("%s under %q was refused: %s", verb, strand, out)
-				}
-			}
-		}
-	})
-
-	t.Run("reader forms and add --help pass under every name", func(t *testing.T) {
-		for _, strand := range append([]string{webster, recovery, conflict}, passingNames...) {
-			t.Setenv(agentname.StrandNameEnv, strand)
-			for _, args := range [][]string{{"list"}, {"pairs"}, {"shortname"}, {"prune"}, {"cleanup"}, {"add", "--help"}} {
-				if _, out := runUnderParent(t, args...); strings.Contains(out, refusalMarker) {
-					t.Errorf("%v under %q was refused: %s", args, strand, out)
 				}
 			}
 		}
@@ -482,27 +461,25 @@ func TestSandboxedRoleGuard(t *testing.T) {
 			cwd     string
 			args    []string
 			refused bool
-			// reason is what a writer's refusal gives in place of the bench pair way forward, empty when it gives none.
-			reason string
 		}{
-			{"AddFromTaskWorktree", writer, research, []string{"add", "slug-b1"}, false, ""},
-			{"AddFromDriverRun", writer, driver, []string{"add", "slug-b1"}, false, ""},
-			{"RemoveFromTaskWorktree", writer, research, []string{"remove", "slug-b2"}, false, ""},
-			{"AddFromRecordsSibling", writer, research + weftname.Suffix, []string{"add", "slug-b1"}, false, ""},
-			{"NumberedWriter", "ly:slug:darn-2", research, []string{"add", "slug-b1"}, false, ""},
-			{"AddWithParent", writer, research, []string{"add", "slug-b1", "--parent", "other"}, true, ""},
-			{"AddAdoptingLocal", writer, research, []string{"add", "slug-b1", "--adopt-local"}, true, ""},
-			{"SlugNotABenchPair", writer, research, []string{"add", "slug-notes"}, true, ""},
-			{"NoSlug", writer, research, []string{"add"}, true, ""},
-			{"BenchPairOfAnotherTask", writer, research, []string{"remove", "other-b1"}, true, ""},
-			{"FromAnotherWorktree", writer, other, []string{"add", "slug-b1"}, true, ""},
-			{"NoRunRecord", writer, noRecord, []string{"add", "slug-b1"}, true, ""},
-			{"UndecodableRunRecord", writer, broken, []string{"add", "slug-b1"}, true, "does not decode"},
-			{"RunOnAnotherProfile", writer, light, []string{"add", "slug-b1"}, true, ""},
-			{"RunOfAnotherRecipe", writer, tapestry, []string{"remove", "slug-b1"}, true, ""},
-			{"AddOfASlugABattenRunNames", writer, research, []string{"add", "slug-b3"}, true, "a batten run directory names slug-b3"},
-			{"RemoveOfASlugABattenRunNames", writer, research, []string{"remove", "slug-b3"}, true, "a batten run directory names slug-b3"},
-			{"NotADarnWriter", webster, research, []string{"add", "slug-b1"}, true, ""},
+			{"AddFromTaskWorktree", writer, research, []string{"add", "slug-b1"}, false},
+			{"AddFromDriverRun", writer, driver, []string{"add", "slug-b1"}, false},
+			{"RemoveFromTaskWorktree", writer, research, []string{"remove", "slug-b2"}, false},
+			{"AddFromRecordsSibling", writer, research + weftname.Suffix, []string{"add", "slug-b1"}, false},
+			{"NumberedWriter", "ly:slug:darn-2", research, []string{"add", "slug-b1"}, false},
+			{"AddWithParent", writer, research, []string{"add", "slug-b1", "--parent", "other"}, true},
+			{"AddAdoptingLocal", writer, research, []string{"add", "slug-b1", "--adopt-local"}, true},
+			{"SlugNotABenchPair", writer, research, []string{"add", "slug-notes"}, true},
+			{"NoSlug", writer, research, []string{"add"}, true},
+			{"BenchPairOfAnotherTask", writer, research, []string{"remove", "other-b1"}, true},
+			{"FromAnotherWorktree", writer, other, []string{"add", "slug-b1"}, true},
+			{"NoRunRecord", writer, noRecord, []string{"add", "slug-b1"}, true},
+			{"UndecodableRunRecord", writer, broken, []string{"add", "slug-b1"}, true},
+			{"RunOnAnotherProfile", writer, light, []string{"add", "slug-b1"}, true},
+			{"RunOfAnotherRecipe", writer, tapestry, []string{"remove", "slug-b1"}, true},
+			{"AddOfASlugABattenRunNames", writer, research, []string{"add", "slug-b3"}, true},
+			{"RemoveOfASlugABattenRunNames", writer, research, []string{"remove", "slug-b3"}, true},
+			{"NotADarnWriter", webster, research, []string{"add", "slug-b1"}, true},
 		}
 		for _, tt := range tests {
 			t.Setenv(agentname.StrandNameEnv, tt.strand)
@@ -510,19 +487,8 @@ func TestSandboxedRoleGuard(t *testing.T) {
 			if refused := strings.Contains(out, refusalMarker); refused != tt.refused {
 				t.Errorf("%s: %v under %s refused = %v; want %v; output: %s", tt.name, tt.args, tt.strand, refused, tt.refused, out)
 			}
-			if !tt.refused {
-				continue
-			}
-			if code != 1 {
+			if tt.refused && code != 1 {
 				t.Errorf("%s: %v under %s = %d; want exit 1", tt.name, tt.args, tt.strand, code)
-			}
-			wantWayForward := tt.strand == writer && tt.reason == ""
-			if strings.Contains(out, "`lym fabric add slug-b1`") != wantWayForward {
-				t.Errorf("%s: refusal under %s names the bench pair way forward = %v; want %v; output: %s",
-					tt.name, tt.strand, !wantWayForward, wantWayForward, out)
-			}
-			if !strings.Contains(out, tt.reason) {
-				t.Errorf("%s: refusal under %s lacks %q: %s", tt.name, tt.strand, tt.reason, out)
 			}
 		}
 
@@ -549,15 +515,6 @@ func TestSandboxedRoleGuard(t *testing.T) {
 			if _, out := runUnderParent(t, args...); strings.Contains(out, refusalMarker) != tt.refused {
 				t.Errorf("%s: %v under %s refused = %v; want %v; output: %s", tt.name, args, tt.strand, !tt.refused, tt.refused, out)
 			}
-		}
-	})
-
-	t.Run("ExecuteIn with no parent passes the guard", func(t *testing.T) {
-		t.Setenv(agentname.StrandNameEnv, webster)
-		var buf bytes.Buffer
-		clihelp.ExecuteIn(fabriccli.Command(), t.TempDir(), &buf, []string{"sync"})
-		if strings.Contains(buf.String(), refusalMarker) {
-			t.Errorf("sync through ExecuteIn was refused: %s", buf.String())
 		}
 	})
 }

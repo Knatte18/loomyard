@@ -628,9 +628,12 @@ and leaves the rest of the report as it was.
   Outcome: the rule became a PATTERN (`6cd2546f7`) and the sweep began with tmux and GitHub stand-ins (`c17e0a5f8`, `9cf62a05e`); the GitHub issue reads gained a test against real GitHub beside their hand-written servers; the webster engine's git and code-index fakes went, bar the standing fakes; the webster CLI's failing-git fake and hand-built hub and state fixtures went, bar the standing fakes; kits such as `shedfake` and `shuttlefake` are still open;
   the test cut of `internal/dobbyengine`, `internal/battencli` and `internal/battenshed`
   removed the fakes its deleted tests used,
-  while their kept `tier0` flows still use standing fakes, so the sweep of these packages is not finished.
+  while their kept `tier0` flows still use standing fakes, so the sweep of these packages is not finished;
+  the `tier0` test cut of `internal/fabriccli`
+  removed the hand-built removal results of its remove-fields test and the marshalled hibernate request,
+  while `anchorFake` and the fake seams of `TestRemover` still stand.
 - [test-cut-fault-study](test-cut-fault-study.md) — how many of 60 small faults in the shed, webster and loom packages the tests catch before and after their test cuts.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: the `tier0` test cut of `internal/fabriccli` was made under the keep rule with the study's two additions; the two rows that close W10 in `internal/websterengine` are still to be added.
 
 ## tokens — token use, cost and models
 

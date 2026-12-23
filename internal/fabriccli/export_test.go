@@ -1,6 +1,6 @@
 // export_test.go exposes test seams and helpers to this package's external tests.
 // They cover the add verb's pair-push seam, the two pull request lookup seams and the required-seam adapters.
-// They also cover the hub pull runner, the parent lock take and the hibernate request reader.
+// They also cover the hub pull runner, the parent lock take and the ended phases of a hibernate request.
 
 package fabriccli
 
@@ -60,11 +60,6 @@ func SetPairPushForTest(push func(*lymcwd.Location) error) (previous func(*lymcw
 	previous = spawnPairPush
 	spawnPairPush = push
 	return previous
-}
-
-// HibernateDaemonLiveForTest reads the hibernate request of hub the way the anchor verb's refusal does.
-func HibernateDaemonLiveForTest(hub string) (bool, error) {
-	return hibernateDaemonLive(hub)
 }
 
 // HibernateEndedPhasesForTest returns a copy of the request phases the anchor verb reads as ended.
