@@ -53,3 +53,11 @@ func closedHeredocPattern() string {
 	alternatives = append(alternatives, otherWord+lineRest+`(`+heredocBodyLinePattern+`)*(\\t)*[A-Za-z0-9_.-]+\\n`)
 	return operator + `(` + strings.Join(alternatives, "|") + `)`
 }
+
+// afterClosedHeredocsPattern returns a grep -E prefix matching the payload through one or more closed heredocs.
+// Each heredoc body is skipped.
+// The prefix ends in command position at the top level:
+// at the line after the last closing line, or at a separator reached from that line.
+func afterClosedHeredocsPattern() string {
+	return commandFieldPattern + `(` + shellUnitPattern + `*` + closedHeredocPattern() + `)+` + topLevelReachPattern
+}

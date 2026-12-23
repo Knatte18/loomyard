@@ -13,7 +13,7 @@
 //
 // A command-shaped row reads the command from the start of the "command" value as the shell would, one unit at a time:
 // unquoted text, a single-quoted string, a double-quoted string, and at most one heredoc operator plus its line,
-// bar the shell-edit row's in-place edit match, which reads past closed heredocs.
+// bar the shell-edit row's in-place edit match and the LLM credit row's commit match, which read past closed heredocs.
 // It matches its command word only in command position reached that way.
 // Any of env, exec, xargs, sudo, time and the shell keywords that open a command, such as do and then, may come first.
 // The script of a sh, bash, dash, ksh or zsh -c in command position is read the same way, one level deep.
@@ -31,6 +31,7 @@
 // It ties the closing line to the operator's word for a closed set of common words, heredocDelimiterWords.
 // For another word a line holding a bare word alone closes the body,
 // so a later body line that opens with an in-place edit spelling is falsely denied.
+// The commit match reads past closed heredocs under the same limits, but not into the script of a shell -c there.
 // For every other match, the write-then-run shape leaves the later lines unguarded:
 // a heredoc that writes a script, followed by a line that runs it.
 // A command substitution inside a double-quoted string is not read as command position, so a command behind it passes.
@@ -120,6 +121,12 @@
 //
 // The peer grant row, a SwitchNone row, refuses lym peer approve and lym peer serve on.
 // Only the operator approves a peer, from a shell outside any lym session.
+//
+// The LLM credit row, a SwitchNone row, refuses a git commit whose command text holds an LLM credit line.
+// Such a line is a Co-Authored-By line naming Claude, Anthropic, Codex or OpenAI, or a Claude-Session line.
+// One pattern matches the commit and the other the line, anywhere in the same command string.
+// A Co-Authored-By line naming a person passes, and so does a message file the command only names.
+// Its notice tells the agent never to add such a line.
 //
 // Two SwitchNone rows close the routes out of lym's process tree that a session's own tmux servers leave open.
 // The session bus row refuses systemd-run, busctl --user, gdbus and a dbus-send without --system.

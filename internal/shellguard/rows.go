@@ -310,9 +310,6 @@ func inPlaceEditCommandIn(scope shellScope) string {
 }
 
 // inPlaceEditAfterClosedHeredocPattern returns a grep -E pattern matching an in-place edit command after closed heredocs.
-// Each heredoc body is skipped.
-// The line after the last closing line is in command position.
-// So is a separator reached from that line as the top level reaches one.
 // The script of a shell -c there is read as at the top level.
 func inPlaceEditAfterClosedHeredocPattern() string {
 	// Each reach leads from the top level into the scope of the same index in shellScopes.
@@ -321,8 +318,7 @@ func inPlaceEditAfterClosedHeredocPattern() string {
 	for i, scope := range shellScopes {
 		alternatives[i] = `(` + reaches[i] + commandWordPrefixPattern + inPlaceEditCommandIn(scope) + `)`
 	}
-	return commandFieldPattern + `(` + shellUnitPattern + `*` + closedHeredocPattern() + `)+` + topLevelReachPattern +
-		`(` + strings.Join(alternatives, "|") + `)`
+	return afterClosedHeredocsPattern() + `(` + strings.Join(alternatives, "|") + `)`
 }
 
 // inPlaceEditCommandPattern matches an in-place edit command in command position.
@@ -907,6 +903,7 @@ func rowsAfterRawGo() []Row {
 			Switch:   SwitchNone,
 			Forms:    [][]string{{"git", "commit", "--amend"}},
 		},
+		llmCreditRow(),
 		{
 			// Installed only for a launch spec that sets DenyPublish, such as the PR-Review session's.
 			// That session reads the pull request, comments on it and edits its title and body through gh.
