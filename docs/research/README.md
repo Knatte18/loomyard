@@ -629,6 +629,8 @@ and leaves the rest of the report as it was.
   the test cut of `internal/dobbyengine`, `internal/battencli` and `internal/battenshed`
   removed the fakes its deleted tests used,
   while their kept `tier0` flows still use standing fakes, so the sweep of these packages is not finished.
+- [test-cut-fault-study](test-cut-fault-study.md) — how many of 60 small faults in the shed, webster and loom packages the tests catch before and after their test cuts.
+  Outcome: open; nothing has yet acted on the study.
 
 ## tokens — token use, cost and models
 
