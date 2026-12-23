@@ -159,10 +159,15 @@ type RunRecord struct {
 	// BudgetRerun lists the launches of the run's budget re-run of the touched packages over their budget.
 	// The re-run writes no record of its own, and its launches are never in Launches.
 	BudgetRerun []PackageLaunch `json:"budget_rerun,omitempty"`
-	// SkippedRerun is what the local run of the tests a passing farm attempt skipped for what the farm lacks started.
-	// That run writes no record of its own, and the record's test counts include its tests.
-	// It is nil on a record of a run that moved no test to this machine, or whose moved tests could not run here.
+	// SkippedRerun is what the local runs of the tests a farm skips for what it lacks started beside and after an attempt.
+	// Those runs write no record of their own, and the record's test counts include their tests.
+	// It is nil on a record of a run that ran no such test on this machine.
 	SkippedRerun *SkippedRerun `json:"skipped_rerun,omitempty"`
+	// FarmSkips lists the tests a passing farm attempt skipped for what the farm lacks, empty when it skipped none.
+	// It is nil on any other record, on one whose words filter the tests, and on one from before the field existed.
+	FarmSkips []SkippedTest `json:"farm_skips,omitzero"`
+	// HeldTests names the top-level tests the gate's own -skip left out of a run that lists its farm skips.
+	HeldTests []string `json:"held_tests,omitempty"`
 	// PackageCosts lists, sorted by package, what each package whose test binary printed its cost line cost in the run.
 	PackageCosts []PackageCost `json:"package_costs,omitempty"`
 	// SlowestTests lists, sorted by package, the slowest top-level tests of each package the run ran whole and passed.
@@ -241,15 +246,6 @@ type PackageLaunch struct {
 	Package        string  `json:"package"`
 	LaunchSeconds  float64 `json:"launch_seconds"`
 	ElapsedSeconds float64 `json:"elapsed_seconds"`
-}
-
-// SkippedRerun is the cost of a local run of tests a farm attempt skipped, kept apart from its run's test counts.
-type SkippedRerun struct {
-	// Tests counts the tests, subtests included, that started in the run, however each ended.
-	Tests int `json:"tests"`
-	// Binaries counts the test binaries the run started, one per package.
-	// A package the test cache answered counts in neither figure.
-	Binaries int `json:"binaries"`
 }
 
 // RunLogDir returns the directory under gateDir that keeps the run records and logs.

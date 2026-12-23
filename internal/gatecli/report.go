@@ -50,7 +50,7 @@ func reportCmd() *cobra.Command {
 A row holds the tier runs, carried and partly carried tiers, slot wait, wall time and launch time.
 Runs with no verdict, cancelled calls and build steps count apart from those totals.
 calls gives each gate call's test counts, oldest first.
-tier_runs gives each tier run's host, start, wall_seconds and cpu_seconds.
+tier_runs gives each tier run's host, start, wall_seconds and cpu_seconds, and in skipped_rerun_start when the tests the farm skips started on this machine.
 cpu_seconds sums the record's package_costs, so it leaves out builds, vet and packages that print no cost line.
 slowest_tests gives per tier the slowest top-level tests of the newest whole-tree run that measured each package, one of scope all that reuses no earlier pass.
 droppable_exemptions lists each gate.package_budget_exempt package that a whole-tree finalize call measured within gate.package_budget_sec.
@@ -430,6 +430,8 @@ type tierRunFigures struct {
 	WallSeconds   float64 `json:"wall_seconds"`
 	// CPUSeconds sums the user and system time of the package costs the record holds; it is nil when it holds none.
 	CPUSeconds *float64 `json:"cpu_seconds,omitempty"`
+	// SkippedRerunStart is when the first local run of the tests a farm skips started; it is empty for a run with none.
+	SkippedRerunStart string `json:"skipped_rerun_start,omitempty"`
 }
 
 // tierRunFiguresOf returns the figures of the tier run of record, which groups under label and ran on host.
@@ -445,6 +447,9 @@ func tierRunFiguresOf(record gateslot.RunRecord, label, host string) tierRunFigu
 			cpu += cost.CPUSeconds()
 		}
 		figures.CPUSeconds = &cpu
+	}
+	if moved := record.SkippedRerun; moved != nil && !moved.Start.IsZero() {
+		figures.SkippedRerunStart = moved.Start.Format(time.RFC3339)
 	}
 	return figures
 }

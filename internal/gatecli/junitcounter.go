@@ -166,6 +166,9 @@ func (c *junitCounter) Unfinished() map[string][]string { return nil }
 // ToolSkips returns nil: a JUnit file gives no reason a test skipped for a missing program or host capability.
 func (c *junitCounter) ToolSkips() []toolSkip { return nil }
 
+// Outcomes returns nil: a JUnit run reports no test by package.
+func (c *junitCounter) Outcomes() map[testKey]tierCounts { return nil }
+
 // handle runs under the line reader's lock.
 func (c *junitCounter) handle(line []byte, terminated bool) error {
 	return c.lines.passThrough(line, terminated)

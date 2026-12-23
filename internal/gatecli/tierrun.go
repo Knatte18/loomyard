@@ -93,6 +93,8 @@ type tierResult struct {
 	farmSkips []toolSkip
 	// farmSkipsRanHere says a run on this machine that held farmSkips followed that attempt.
 	farmSkipsRanHere bool
+	// outcomes holds the counts of each test that ran; nil for a counter that reads none.
+	outcomes map[testKey]tierCounts
 }
 
 // needsPrebuiltLym reports whether run's tier asks for a prebuilt `lym` and a test the run executes may use it.
@@ -536,7 +538,7 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 		processCapped: stops.ProcessCap != "", memoryStopped: len(stops.MemoryLines()) > 0,
 		slicePressure: stops.SlicePressureOnly() && record.Failed == 0 && !failedBeyondKills(failures),
 		failures:      failures, causes: causes, unparsed: counter.Unparsed(), packageTimes: times,
-		toolSkips: counter.ToolSkips(),
+		toolSkips: counter.ToolSkips(), outcomes: counter.Outcomes(),
 	}
 }
 

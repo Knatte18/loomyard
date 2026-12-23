@@ -271,7 +271,7 @@
 // A budget re-run that cannot run on the farm leaves the budget unconfirmed.
 // Some work of such a call still runs here.
 // That is a run a bar keeps here, on a hub with the farm off or no peer too, and a run that cannot be sent to any farm.
-// It is also the skipped tests of a passing farm run.
+// So are the skipped tests of a passing farm run, and the tests the farm is expected to skip.
 //
 // A hub whose language row this machine keeps off itself, as `lym peer keep-off` records, weighs its peers alone.
 // Such a run waits for a connected peer, and for one the listener expects within its first-dial or redial grace.
@@ -293,6 +293,7 @@
 // One is a run that cannot be sent to any farm.
 // Its worktree toolchain or dependencies cannot be sent, or its request is over the frame cap.
 // The other is the tests of a passing farm run that skipped for a program or host capability the farm lacks.
+// The tests the farm is expected to skip run here too.
 // A tier a bar keeps here, `beam.gate_host: local`, and a hub with the farm off or no peer still run here.
 // A setting that does not read prints its cause, and the call weighs the two machines as auto does.
 // It reads this machine's run records once, and weighs the two machines before it waits and once a second while it waits.
@@ -387,10 +388,21 @@
 // A call in which no failed run judged the code closes with `gateslot.FarmFaultLine` when one was a farm fault.
 // A site reads that line as a call that judged no code, and spawns no fixer for it.
 // A passing one in which tests skipped for a program or host capability the farm lacks stands for its other tests.
-// The skipped tests alone then run on local slots, narrowed to their packages and selected by name.
-// A line names every test so moved, and the tier fails when one of them fails or cannot run on this machine.
-// The tier's record counts the moved tests in its test counts,
-// and its `skipped_rerun` holds the tests and test binaries that local run started, so their cost reads apart.
+// The skipped tests alone run on local slots, narrowed to their packages and selected by name, a subtest alone.
+// Those the farm machine is expected to skip start beside the farm attempt, once the worktree has been sent.
+// A budget re-run on the farm sends the worktree again, which may be while they still run.
+// They are the tests it skipped, per package, in its newest passing run of the tier.
+// A top-level test that run held back with the gate's own skip comes from the newest such run that did not.
+// Such a run's record lists the skipped tests in `farm_skips`, and the held ones in `held_tests`.
+// A call with a test filter after `--`, a guard step and a tier whose shared build has not run here start none so.
+// A farm attempt that does not pass ends that local run, and a wait for its slots never holds up the farm.
+// A skipped test it did not run runs once the farm attempt has passed and released its slots.
+// A test both machines ran fails the tier when it failed on either, and counts the runs of one machine alone.
+// A line names every test so moved.
+// The tier fails when one of them fails, cannot run on this machine or never runs here.
+// The tier's record counts the moved tests in its test counts.
+// Its `skipped_rerun` holds the tests and test binaries those local runs started, so their cost reads apart.
+// It also holds when the first of them started.
 // A tier whose counter kind cannot select tests is rerun whole instead.
 // So is one whose command takes no targets or no `{args}`.
 // On a machine that keeps the run's row off, that whole rerun goes to a connected peer,

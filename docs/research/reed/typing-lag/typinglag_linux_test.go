@@ -615,10 +615,11 @@ type reedVariant struct {
 // When the reed attach turned on any-motion mouse tracking, a further case types while a mouse moves over the window.
 // The terminal then reports the motion, as a terminal in that mode does.
 // Each call measures every case twice; the study's repeats are separate calls.
-// It runs by hand for the study, and before a change lands so a break in its setup shows.
+// It runs only by hand, since it takes most of a minute.
+// The command stands under "The measurement" in the study's report.md.
 // Its cases run one after another, since a case measured beside another would count the other's load.
 //
-//lym:only darn-write finalize
+//lym:only darn-write
 func TestTypingLag(t *testing.T) {
 	tiergate.Require(t, 2)
 	tmux, err := exec.LookPath("tmux")

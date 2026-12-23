@@ -777,7 +777,8 @@ A `--gate finalize` call with no `--host` never falls back to the hub's machine 
 It places its tier runs as `beam.gate_host: farm` does.
 A farm attempt of it that ran nothing, or that the farm failed, goes to another peer, and the call fails with none left.
 A run a bar keeps on the hub's machine still runs there, on a hub with the farm off or no peer too.
-So does a run that cannot be sent to any farm, and the skipped tests of a passing farm run.
+So does a run that cannot be sent to any farm, the skipped tests of a passing farm run
+and the tests the farm is expected to skip.
 A call placed by `--host farm` or `beam.gate_host: farm` keeps off the hub's machine the same way.
 
 A run the farm gave no verdict, in its attempt and its one rerun, is a farm fault and no test failure.
@@ -793,7 +794,12 @@ A gate after a landing fixer's turn halts as `no-failing-run`, and `lym loom res
 For any other call, the way forward is to wait until `lym gate status` shows that the farm takes runs, then to run the same command again.
 
 On any other call, a passing farm run whose tests skipped for a program or host capability the farm lacks
-stands for its other tests, and only the skipped tests run again on the hub's machine.
+stands for its other tests, and only the skipped tests run again on the hub's machine, a skipped subtest without its siblings.
+The tests the farm skipped in its last passing run of the tier start there beside the farm run, as soon as the worktree has been sent.
+A test that run left out with the gate's own `-skip` is taken from an earlier run that did not leave it out.
+A farm run that does not pass ends them, and a full slot pool on the hub's machine delays only them, never the farm run.
+A skipped test that was not among them runs once the farm run has passed.
+A test that ran on both machines fails the tier when it failed on either.
 A skip counts so when its reason says a program is not on PATH, or names Landlock or the user bus.
 It counts too when its reason says the test was skipped inside a farm run, whose sandbox keeps the test from judging its code.
 It counts too when its reason says the host has no systemd user manager to cap a scope's memory, has no uv-managed CPython, or that a host name does not resolve there.
@@ -801,9 +807,11 @@ So does a reason saying the host refuses an unprivileged PID namespace, its user
 It counts too when its reason says the kernel does not list a process's children in /proc, or the host keeps no dpkg status.
 So does a reason saying the host's git is below a version a test needs or cannot create a reftable repository.
 It counts too when its reason says npm's local cache lacks what a test installs, or that cargo-nextest is not installed.
-The call's output names every test it moved, and the tier fails when one of them fails or cannot run there.
-The tier's run record counts the moved tests in its test counts, and holds the tests and test binaries that run started in `skipped_rerun`;
+The call's output names every test it moved, and the tier fails when one of them fails, cannot run there or never runs there.
+The tier's run record counts the moved tests in its test counts, and holds the tests and test binaries started for them in `skipped_rerun`;
 `lym gate report` gives their totals per call in `skipped_rerun_tests` and `skipped_rerun_binaries`.
+A `tier_runs` row of the report gives their start in `skipped_rerun_start`:
+it lies before the farm part's end, `start` plus `wall_seconds`, when they started beside it.
 A tier whose counter cannot select tests by name, or whose command takes no targets or no `{args}`, runs again whole instead.
 On a machine that keeps the language row off itself that whole rerun goes to a connected farm,
 and the tier fails when tests skip there too.

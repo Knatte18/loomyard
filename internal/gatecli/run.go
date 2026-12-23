@@ -828,9 +828,7 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 		printLine(e.request.stderr, result.trimpathNote)
 	}
 	printLine(e.request.stderr, gateslot.TierSummaryLine(shown, logPath))
-	if len(result.toolSkips) > 0 {
-		printLine(e.request.stderr, toolSkipLine(runLabel(run), result.toolSkipHost(), record.ExitCode, result.toolSkips))
-	}
+	printLines(e.request.stderr, result.toolSkipLines(runLabel(run)))
 	if e.request.goNotices {
 		e.printStartedLines(run, result)
 	}
@@ -917,7 +915,8 @@ func acquireSlot(ctx context.Context, out io.Writer, pool *gateslot.Pool, locati
 
 // tierSite returns the site label that a wait for tier's slots and its holder record name.
 func tierSite(request testRequest, tier string) string {
-	return strings.TrimSpace(siteLabelPrefix + " " + tier + " " + renderTargetList(request.targets, " ", "targets"))
+	site := strings.TrimSpace(siteLabelPrefix + " " + tier + " " + renderTargetList(request.targets, " ", "targets"))
+	return strings.TrimSpace(site + " " + request.siteNote)
 }
 
 // tierHolder returns the holder record of a tier run of request that waits with priority.

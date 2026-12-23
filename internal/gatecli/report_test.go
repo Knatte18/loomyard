@@ -86,7 +86,7 @@ func TestGateReport(t *testing.T) {
 		{Slug: "s4", GateKey: "card", Tier: 1, ScopeForm: "all", Start: at.Add(-time.Minute), ExitCode: 139, RunnerCrash: "SIGSEGV", CallID: "c6", Discovered: 9, Passed: 7, Failed: 2,
 			SkippedRerun: &gateslot.SkippedRerun{Tests: 5, Binaries: 3}},
 		{Slug: "s4", GateKey: "card", Tier: 1, ScopeForm: "all", Start: at, Rerun: true, CallID: "c6", Discovered: 9, Passed: 9,
-			SkippedRerun: &gateslot.SkippedRerun{Tests: 2, Binaries: 1},
+			SkippedRerun: &gateslot.SkippedRerun{Tests: 2, Binaries: 1, Start: at.Add(2 * time.Second)},
 			SlowestTests: []gateslot.PackageTests{{Package: "m/e", Tests: []gateslot.TestTime{{Test: "TestE", Seconds: 7}}}}},
 		// A guard step names no slowest test: it runs only the tests it names.
 		{Slug: "s4", GateKey: "card", Tier: 1, ScopeForm: "guard", GuardStep: true, Start: at, CallID: "c6", Discovered: 2, Passed: 2,
@@ -187,18 +187,20 @@ func TestGateReport(t *testing.T) {
 	// Each run a row's tier runs or partly carried tiers count gives its own figures, in record order;
 	// a carried tier, a build, an abandoned run and a run with no verdict give none.
 	// cpu_seconds sums the user and system time of the record's package costs, and a record with none has none.
+	// skipped_rerun_start is when the run's local run of the tests a farm skips started.
 	type tierRunRow struct {
-		Slug          string   `json:"slug"`
-		GateKey       string   `json:"gate_key"`
-		CallID        string   `json:"call_id"`
-		Tier          int      `json:"tier"`
-		ScopeForm     string   `json:"scope_form"`
-		GuardStep     bool     `json:"guard_step"`
-		PartlyCarried bool     `json:"partly_carried"`
-		Host          string   `json:"host"`
-		Start         string   `json:"start"`
-		WallSeconds   float64  `json:"wall_seconds"`
-		CPUSeconds    *float64 `json:"cpu_seconds"`
+		Slug              string   `json:"slug"`
+		GateKey           string   `json:"gate_key"`
+		CallID            string   `json:"call_id"`
+		Tier              int      `json:"tier"`
+		ScopeForm         string   `json:"scope_form"`
+		GuardStep         bool     `json:"guard_step"`
+		PartlyCarried     bool     `json:"partly_carried"`
+		Host              string   `json:"host"`
+		Start             string   `json:"start"`
+		WallSeconds       float64  `json:"wall_seconds"`
+		CPUSeconds        *float64 `json:"cpu_seconds"`
+		SkippedRerunStart string   `json:"skipped_rerun_start"`
 	}
 	const atText, atNewerText = "2026-10-20T12:00:00Z", "2026-10-20T12:00:02Z"
 	fixRun := tierRunRow{Slug: "s1", GateKey: "code-burler-fix", CallID: "c1", ScopeForm: "computed", Host: "neve", Start: atNewerText, WallSeconds: 10}
@@ -209,7 +211,7 @@ func TestGateReport(t *testing.T) {
 	localCardRun := tierRunRow{Slug: "s4", GateKey: "card", ScopeForm: "all", Host: "neve", Start: atText, WallSeconds: 2}
 	farmCardRun := tierRunRow{Slug: "s4", GateKey: "card", ScopeForm: "all", Host: "septim", Start: atText, WallSeconds: 3}
 	crashedCardRun := tierRunRow{Slug: "s4", GateKey: "card", CallID: "c6", Tier: 1, ScopeForm: "all", Host: "neve", Start: "2026-10-20T11:59:00Z"}
-	rerunCardRun := tierRunRow{Slug: "s4", GateKey: "card", CallID: "c6", Tier: 1, ScopeForm: "all", Host: "neve", Start: atText}
+	rerunCardRun := tierRunRow{Slug: "s4", GateKey: "card", CallID: "c6", Tier: 1, ScopeForm: "all", Host: "neve", Start: atText, SkippedRerunStart: atNewerText}
 	guardCardRun := tierRunRow{Slug: "s4", GateKey: "card", CallID: "c6", Tier: 1, ScopeForm: "guard", GuardStep: true, Host: "neve", Start: atText}
 
 	// The slowest tests come per tier, slowest first, each package's from the newest run of scope all that measured it.

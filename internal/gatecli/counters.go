@@ -49,6 +49,26 @@ type tierCounts struct {
 	skipped    int
 }
 
+// plus returns the counts of c and other together.
+func (c tierCounts) plus(other tierCounts) tierCounts {
+	return tierCounts{c.discovered + other.discovered, c.passed + other.passed, c.failed + other.failed, c.skipped + other.skipped}
+}
+
+// minus returns the counts of c without those of other.
+func (c tierCounts) minus(other tierCounts) tierCounts {
+	return tierCounts{c.discovered - other.discovered, c.passed - other.passed, c.failed - other.failed, c.skipped - other.skipped}
+}
+
+// ended reports whether c counts a pass, a fail or a skip.
+func (c tierCounts) ended() bool {
+	return c.passed+c.failed+c.skipped > 0
+}
+
+// onlySkipped reports whether c counts a skip and neither a pass nor a fail.
+func (c tierCounts) onlySkipped() bool {
+	return c.skipped > 0 && c.passed == 0 && c.failed == 0
+}
+
 // counter is the writer a tier command's stdout and stderr go through.
 // It passes the output on as text and counts the tests it reports.
 // The totals decide nothing about the run's outcome;
@@ -85,6 +105,9 @@ type counter interface {
 	// ToolSkips returns, in the order they skipped, the tests that skipped for a missing program or host capability.
 	// It is nil when none did, and for a counter that reads no skip reason.
 	ToolSkips() []toolSkip
+	// Outcomes returns the counts of each test that ran, subtests included, every run of it counted.
+	// It is nil for a counter that does not read tests by package.
+	Outcomes() map[testKey]tierCounts
 }
 
 // missingToolSkip matches the line a test prints when it skips for a program the host's PATH lacks.
@@ -141,6 +164,8 @@ type toolSkip struct {
 	pkg, test string
 	// reason is the test's own line that names the missing program or capability, trimmed.
 	reason string
+	// onFarm marks a skip of the farm in a result whose other tool skips are this machine's.
+	onFarm bool
 }
 
 // runFailure is one failure the failure report lists: a failed test, a failed package no failed test of it explains, or one lint finding.
@@ -274,6 +299,8 @@ type goJSONCounter struct {
 	// latestLines holds, per test in flight, its latest printed line except go test's status lines.
 	// When the test skips, that line is its skip reason.
 	latestLines map[testKey]string
+	// outcomes holds the counts of each test that ran.
+	outcomes map[testKey]tierCounts
 }
 
 // testKey names one test of one package.
@@ -488,6 +515,36 @@ func (c *goJSONCounter) ToolSkips() []toolSkip {
 	return slices.Clone(c.toolSkips)
 }
 
+// Outcomes returns a copy of the counts of each test that ran.
+func (c *goJSONCounter) Outcomes() map[testKey]tierCounts {
+	c.lines.mu.Lock()
+	defer c.lines.mu.Unlock()
+	return maps.Clone(c.outcomes)
+}
+
+// countTest folds a test's event into the counts and into the outcomes.
+func (c *goJSONCounter) countTest(event goTestEvent) {
+	var counted tierCounts
+	switch event.Action {
+	case "run":
+		counted.discovered = 1
+	case "pass":
+		counted.passed = 1
+	case "fail":
+		counted.failed = 1
+	case "skip":
+		counted.skipped = 1
+	default:
+		return
+	}
+	c.counts = c.counts.plus(counted)
+	if c.outcomes == nil {
+		c.outcomes = map[testKey]tierCounts{}
+	}
+	key := testKey{event.Package, event.Test}
+	c.outcomes[key] = c.outcomes[key].plus(counted)
+}
+
 // observeTest folds a test's event into its first lines and, on its fail event, into the failures.
 // A skip event adds a tool skip when its test's latest printed line names a missing program or host capability.
 func (c *goJSONCounter) observeTest(event goTestEvent) {
@@ -654,16 +711,7 @@ func (c *goJSONCounter) handle(line []byte, terminated bool) error {
 	}
 	if event.Test != "" {
 		c.observeTest(event)
-		switch event.Action {
-		case "run":
-			c.counts.discovered++
-		case "pass":
-			c.counts.passed++
-		case "fail":
-			c.counts.failed++
-		case "skip":
-			c.counts.skipped++
-		}
+		c.countTest(event)
 	}
 	if event.Output == "" {
 		return nil
@@ -763,6 +811,9 @@ func (c *vstestCounter) Unfinished() map[string][]string { return nil }
 
 // ToolSkips returns nil: a VSTest console summary gives no reason for a skipped test.
 func (c *vstestCounter) ToolSkips() []toolSkip { return nil }
+
+// Outcomes returns nil: a VSTest run names no package of a test.
+func (c *vstestCounter) Outcomes() map[testKey]tierCounts { return nil }
 
 // handle runs under the line reader's lock.
 func (c *vstestCounter) handle(line []byte, terminated bool) error {

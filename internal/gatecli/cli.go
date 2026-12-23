@@ -319,6 +319,8 @@ type testRequest struct {
 	runAgent bool
 	// targets are the arguments before `--`.
 	targets []string
+	// siteNote, when set, ends the site label of the call's slot waits and holder records.
+	siteNote string
 	// args are the arguments after `--`, which fill each tier's {args}.
 	args []string
 	// terms are the class filter terms each invocation of explicit targets runs under; only `lym gate red-first` sets them.

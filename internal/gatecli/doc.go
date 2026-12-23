@@ -884,13 +884,14 @@
 // A record that is abandoned, has no verdict or is the build step's adds nothing to a call's counts.
 // A tier's rerun replaces its first attempt in its call's counts.
 // A call's `skipped_rerun_tests` and `skipped_rerun_binaries` sum its records' `skipped_rerun`:
-// the tests and test binaries its local runs of the tests a farm run skipped started.
+// the tests and test binaries its local runs of the tests a farm skips started.
 // Its test counts include those tests.
 // `droppable_exemptions` lists each package whose exemption a kept record noticed can go, with its newest such time.
 // `tier_runs` lists, in record order, each run a row counts in `tier_runs` or `partly_carried`.
 // Each row gives the run's tier, scope form, host, start and wall seconds, so one tier's time reads per host.
 // Its `cpu_seconds` sums the CPU time of the record's `package_costs`;
 // it leaves out builds, `go vet` and packages that print no cost line, and a record with no package cost has none.
+// Its `skipped_rerun_start` is when the first local run of the tests the farm skips started, absent without one.
 // `slowest_tests` lists per tier the slowest top-level tests of the newest whole-tree run that measured each package.
 // Each test names that run's host and start.
 // A whole-tree run is a record of scope form `all` that is no guard step and reuses no earlier pass.

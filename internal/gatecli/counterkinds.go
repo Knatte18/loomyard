@@ -7,6 +7,8 @@ package gatecli
 import (
 	"fmt"
 	"io"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -45,7 +47,8 @@ type counterKind struct {
 	// namesEmptyInvocation makes a passing invocation whose output reported no test print a line naming it.
 	// The kind's runner exits 0 over a project that skips its tests, so the gate's pass would cover none of them.
 	namesEmptyInvocation bool
-	// selectTests returns the words that, added to a run's own {args}, make the runner run only the top-level tests names.
+	// selectTests returns the words that, added to a run's own {args}, make the runner run only the tests names.
+	// A name holds a test's whole path, so a subtest is selected without its siblings.
 	selectTests func(names []string) []string
 	// passingOutputWords are the shell words that, among a call's words after `--`, print a passing test's own output.
 	// It is empty for a kind that needs none or for which the gate knows none.
@@ -60,7 +63,7 @@ var counterKinds = map[langtable.CounterKind]counterKind{
 			c.lines = lineReader{out: out, handle: c.handle}
 			return c
 		},
-		selectTests: func(names []string) []string { return []string{"-run", "^(" + strings.Join(names, "|") + ")$"} },
+		selectTests: goTestSelection,
 	},
 	langtable.CounterVSTest: {
 		build: func(out io.Writer) counter {
@@ -93,6 +96,35 @@ var counterKinds = map[langtable.CounterKind]counterKind{
 	langtable.CounterPytest:  junitCounterKind(pytestRunner, func(file string) []string { return []string{pytestJUnitArg + file} }, pytestOwnedResultsWord, nil),
 	langtable.CounterVitest:  junitCounterKind(vitestRunner, vitestResultsWords, vitestOwnedResultsWord, []string{vitestPassWithNoTests}),
 	langtable.CounterNextest: nextestCounterKind(),
+}
+
+// goTestSelection returns the `-run` words that select the tests names, each a top-level test or a subtest's path.
+// A subtest beneath another of names adds nothing, since that one runs whole.
+func goTestSelection(names []string) []string {
+	var whole, patterns []string
+	for _, name := range names {
+		if slices.ContainsFunc(names, func(other string) bool { return isSubtestOf(name, other) }) {
+			continue
+		}
+		levels := strings.Split(name, "/")
+		if len(levels) == 1 {
+			whole = append(whole, name)
+			continue
+		}
+		for i, level := range levels {
+			levels[i] = "^" + regexp.QuoteMeta(level) + "$"
+		}
+		patterns = append(patterns, strings.Join(levels, "/"))
+	}
+	if len(whole) > 0 {
+		patterns = slices.Insert(patterns, 0, "^("+strings.Join(whole, "|")+")$")
+	}
+	return []string{"-run", strings.Join(patterns, "|")}
+}
+
+// isSubtestOf reports whether the test path name lies beneath the test path parent.
+func isSubtestOf(name, parent string) bool {
+	return strings.HasPrefix(name, parent+"/")
 }
 
 // junitCounterKind returns the code of a counter kind that reads the JUnit XML file runner writes.

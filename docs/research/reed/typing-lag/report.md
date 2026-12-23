@@ -53,6 +53,7 @@ Nothing here measured that fix; its trial is part of it.
 
 The study test is [typinglag_linux_test.go](typinglag_linux_test.go), `TestTypingLag`,
 with the pane programs in [typist_test.go](typist_test.go).
+No whole-tree gate runs it.
 It runs only by hand, one call per repeat:
 
 ```sh

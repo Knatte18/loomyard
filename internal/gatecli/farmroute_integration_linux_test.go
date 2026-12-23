@@ -15,6 +15,8 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -54,8 +56,13 @@ type recordingLeaser struct {
 	// followUpNoVerdict, when set, is the refusal every run under a lease after its first ends with as its result,
 	// so it has no verdict.
 	followUpNoVerdict string
-	requested         farmwire.LeaseRequest
-	ran, released     bool
+	// localStarted, when set, is closed once a local attempt runs, and the first run under the lease ends only then.
+	localStarted chan struct{}
+	// onRelease, when set, is called as the lease is released.
+	onRelease func()
+	requested farmwire.LeaseRequest
+	ran       bool
+	released  atomic.Bool
 	// runs counts the runs under the lease, and ranAfterRelease says one started once the lease was released.
 	runs            int
 	ranAfterRelease bool
@@ -82,7 +89,21 @@ type recordingLease struct {
 func (l recordingLease) Run(ctx context.Context, request farmwire.RunRequest, tree func(io.Writer) error, output io.Writer) (farmwire.RunResult, bool, error) {
 	l.leaser.ran = true
 	l.leaser.runs++
-	l.leaser.ranAfterRelease = l.leaser.ranAfterRelease || l.leaser.released
+	l.leaser.ranAfterRelease = l.leaser.ranAfterRelease || l.leaser.released.Load()
+	if started := l.leaser.localStarted; started != nil && l.leaser.runs == 1 {
+		send := tree
+		tree = func(w io.Writer) error {
+			if err := send(w); err != nil {
+				return err
+			}
+			select {
+			case <-started:
+				return nil
+			case <-ctx.Done():
+				return errors.New("no local run started beside the farm run")
+			}
+		}
+	}
 	if l.leaser.refuseFollowUp != "" && l.leaser.runs > 1 {
 		return farmwire.RunResult{}, false, &farmlisten.FarmRefusal{Reason: l.leaser.refuseFollowUp}
 	}
@@ -94,7 +115,10 @@ func (l recordingLease) Run(ctx context.Context, request farmwire.RunRequest, tr
 
 // Release implements farmLease.
 func (l recordingLease) Release() error {
-	l.leaser.released = true
+	l.leaser.released.Store(true)
+	if l.leaser.onRelease != nil {
+		l.leaser.onRelease()
+	}
 	return l.farmLease.Release()
 }
 
@@ -163,13 +187,22 @@ type fallbackCase struct {
 	wantBuildBlock bool
 	// takesArgs gives the tier's command an {args} placeholder.
 	takesArgs bool
-	// wantLocalRun, when set, is the targets and args of the one local attempt.
-	wantLocalRun *invocationArgs
+	// expected holds the tests an earlier passing run of the tier on the farm skipped.
+	expected []gateslot.SkippedTest
+	// besideFarm says the first local attempt starts while the farm attempt runs, which ends only after that start.
+	besideFarm bool
+	// fullPool keeps this machine's one slot held until the farm lease is released.
+	fullPool bool
+	// wantLocalRuns, when set, is the targets and args of each local attempt, in order.
+	wantLocalRuns []invocationArgs
 	// wantFailed is the failed test count of the last record.
 	wantFailed int
+	// wantCounts, when set, is the test counts of the last record.
+	wantCounts tierCounts
 	// wantToolSkipped says the run ends with a test skipped for what its host lacks, so its pass is not carried.
 	wantToolSkipped bool
-	// wantSkippedRerun is what the last record says the local run of the farm-skipped tests started, nil for no such run.
+	// wantSkippedRerun is what the last record says the local runs of the farm-skipped tests started, nil for no such run.
+	// Its times are left out.
 	wantSkippedRerun *gateslot.SkippedRerun
 	// wantFarmSkips is the count of tests the farm skipped that the run's end gives the call's closing line.
 	wantFarmSkips farmSkipTally
@@ -222,7 +255,70 @@ func fallbackCases() []fallbackCase {
 		return `printf '%s\n' '` + strings.Join(slices.Concat([]string{startedHere}, skipsUV, passedIn("0.5")[3:]), "' '") + "'"
 	}
 	crashedSkipping := &endedLease{output: strings.Join(skipsUV, "\n") + "\n", result: farmwire.RunResult{ExitCode: 134}}
+	needsUVSkipped := []gateslot.SkippedTest{{Package: farmFixturePackage, Test: "TestNeedsUV"}}
+	selectsNeedsUV := invocationArgs{targets: []string{"./pkg"}, args: []string{"-run", "^(TestNeedsUV)$"}}
+	// TestFlow passes on the farm while its subtest needs_uv skips there.
+	flowEvent := func(action, test string) string {
+		return `{"Action":"` + action + `","Package":"` + farmFixturePackage + `","Test":"` + test + `"}`
+	}
+	flowRuns := []string{flowEvent("run", "TestFlow"), flowEvent("run", "TestFlow/needs_uv")}
+	skipsFlowToo := &endedLease{output: strings.Join(slices.Concat(passedIn("0.5")[:3], skipsUV, flowRuns, []string{
+		strings.ReplaceAll(uvMissing, "TestNeedsUV", "TestFlow/needs_uv"),
+		flowEvent("skip", "TestFlow/needs_uv"), flowEvent("pass", "TestFlow"),
+	}, passedIn("0.5")[3:]), "\n") + "\n"}
+	// The local run answers for the tests its own -run selects.
+	passesWhatIsSelected := func(*testing.T, *farmRig) string {
+		flow := slices.Concat([]string{startedHere}, flowRuns, []string{flowEvent("pass", "TestFlow/needs_uv"), flowEvent("pass", "TestFlow")}, passedIn("0.5")[3:])
+		return `set -- {args}; case "$*" in *TestFlow*) echo '` + strings.Join(flow, "'; echo '") + `';; *) ` + passesUVHere(nil, nil) + `;; esac`
+	}
 	return []fallbackCase{
+		{
+			name: "a test the farm is expected to skip runs here beside the farm run", takesArgs: true, expected: needsUVSkipped, besideFarm: true,
+			farm: skipsUVOnTheFarm, piece: passesUVHere, wantPlacements: []wantPlacement{farmed},
+			wantLine: "runs on this machine, beside the farm run, the tests the farm machine", wantLocal: 1, wantRecords: []string{"passed"},
+			wantLocalRuns: []invocationArgs{selectsNeedsUV}, wantCounts: tierCounts{discovered: 2, passed: 2},
+			wantSkippedRerun: &gateslot.SkippedRerun{Tests: 1, Binaries: 1}, wantFarmSkips: farmSkipTally{skipped: 1},
+		},
+		{
+			name: "a skipped subtest no earlier run skipped runs alone here after the farm run", takesArgs: true, expected: needsUVSkipped, besideFarm: true,
+			farm: skipsFlowToo, piece: passesWhatIsSelected, wantPlacements: []wantPlacement{farmed},
+			wantLine: "running only those tests on this machine: " + farmFixturePackage + " TestFlow/needs_uv", wantLocal: 2, wantRecords: []string{"passed"},
+			wantLocalRuns: []invocationArgs{selectsNeedsUV, {targets: []string{"./pkg"}, args: []string{"-run", "^TestFlow$/^needs_uv$"}}},
+			wantCounts:    tierCounts{discovered: 4, passed: 4}, wantSkippedRerun: &gateslot.SkippedRerun{Tests: 3, Binaries: 2},
+			wantFarmSkips: farmSkipTally{skipped: 2},
+		},
+		{
+			name: "an expected test that passes on the farm and fails here fails the run", takesArgs: true, expected: needsUVSkipped, besideFarm: true,
+			farm: &endedLease{output: strings.Join(slices.Concat(passedIn("0.5")[:3], needsUV("pass"), passedIn("0.5")[3:]), "\n") + "\n"}, piece: failsUVHere,
+			wantPlacements: []wantPlacement{farmed}, wantLine: "beside the farm run", wantLocal: 1, wantRecords: []string{"failed"},
+			wantFailed: 1, wantCounts: tierCounts{discovered: 2, passed: 1, failed: 1}, wantSkippedRerun: &gateslot.SkippedRerun{Tests: 1, Binaries: 1},
+		},
+		{
+			name: "an expected test that passes on the farm and skips here stands on the farm's verdict", takesArgs: true, expected: needsUVSkipped, besideFarm: true,
+			farm: &endedLease{output: strings.Join(slices.Concat(passedIn("0.5")[:3], needsUV("pass"), passedIn("0.5")[3:]), "\n") + "\n"}, piece: skipsUVHere,
+			wantPlacements: []wantPlacement{farmed}, wantLocal: 1, wantRecords: []string{"passed"},
+			wantCounts: tierCounts{discovered: 2, passed: 2}, wantSkippedRerun: &gateslot.SkippedRerun{Tests: 1, Binaries: 1},
+		},
+		{
+			name: "a farm run that crashes ends the local run beside it before the rerun", takesArgs: true, expected: needsUVSkipped, besideFarm: true,
+			farm: crashed,
+			piece: func(*testing.T, *farmRig) string {
+				return `set -- {args}; case "$*" in *-run*) sleep 3600;; esac; exit 134`
+			},
+			wantLine: "crashed its test runner on the farm", wantLocal: 2, wantRecords: []string{"failed", "failed"}, wantCrash: "SIGABRT",
+			wantPlacements: []wantPlacement{farmed, {"local", "crashed its test runner on the farm"}},
+		},
+		{
+			name: "a full pool here holds up the expected tests and not the farm run", takesArgs: true, expected: needsUVSkipped, fullPool: true,
+			farm: skipsUVOnTheFarm, piece: passesUVHere, wantPlacements: []wantPlacement{farmed},
+			wantLine: "beside the farm run", wantLocal: 1, wantRecords: []string{"passed"}, wantCounts: tierCounts{discovered: 2, passed: 2},
+			wantSkippedRerun: &gateslot.SkippedRerun{Tests: 1, Binaries: 1}, wantFarmSkips: farmSkipTally{skipped: 1},
+		},
+		{
+			name: "an expected test whose package is gone starts nothing here", takesArgs: true,
+			expected: []gateslot.SkippedTest{{Package: farmFixturePackage + "/gone", Test: "TestNeedsUV"}},
+			farm:     &endedLease{output: strings.Join(passedIn("0.5"), "\n") + "\n"}, wantPlacements: []wantPlacement{farmed}, wantRecords: []string{"passed"},
+		},
 		{
 			name: "a rerun of a shared-build tier builds locally before it runs", farm: crashed, piece: func(*testing.T, *farmRig) string { return "exit 134" },
 			build: func(prime string) string {
@@ -295,7 +391,7 @@ func fallbackCases() []fallbackCase {
 			name: "a passing farm run with a test skipped for a missing program runs only that test here", takesArgs: true,
 			farm: skipsUVOnTheFarm, piece: passesUVHere, wantPlacements: []wantPlacement{farmed},
 			wantLine: "running only those tests on this machine: " + farmFixturePackage + " TestNeedsUV", wantLocal: 1, wantRecords: []string{"passed"},
-			wantLocalRun:     &invocationArgs{targets: []string{"./pkg"}, args: []string{"-run", "^(TestNeedsUV)$"}},
+			wantLocalRuns: []invocationArgs{selectsNeedsUV}, wantCounts: tierCounts{discovered: 2, passed: 2},
 			wantSkippedRerun: &gateslot.SkippedRerun{Tests: 1, Binaries: 1}, wantFarmSkips: farmSkipTally{skipped: 1},
 		},
 		{
@@ -359,8 +455,8 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 	}
 	location := r.hub.Location
 	var leaser *recordingLeaser
-	pool := &gateslot.Pool{Dir: t.TempDir(), Limits: func() (gateslot.Limits, error) {
-		if tt.noLocalSlots && leaser.released {
+	pool := &gateslot.Pool{Dir: t.TempDir(), Poll: 50 * time.Millisecond, Limits: func() (gateslot.Limits, error) {
+		if tt.noLocalSlots && leaser.released.Load() {
 			return gateslot.Limits{}, errors.New("the slot limits do not read")
 		}
 		return gateslot.Limits{Slots: 1}, nil
@@ -394,10 +490,28 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 	if tt.noVerdictRerun {
 		leaser.followUpNoVerdict = "the farm's store is gone"
 	}
+	if tt.besideFarm {
+		leaser.localStarted = make(chan struct{})
+	}
+	if tt.fullPool {
+		other, err := pool.AcquireSlots(t.Context(), gateslot.Holder{Site: "another call"}, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		leaser.onRelease = sync.OnceFunc(func() {
+			if err := other.Release(); err != nil {
+				t.Errorf("releasing the other call's slot: %v", err)
+			}
+		})
+	}
 	executor := &observingExecutor{refusal: tt.localRefusal}
 	executor.observe = func() {
 		requireHeldSlot("the local attempt")
-		if !tt.noFarm && !leaser.released {
+		if tt.besideFarm && executor.attempts == 1 {
+			close(leaser.localStarted)
+			return
+		}
+		if !tt.noFarm && !leaser.released.Load() {
 			t.Error("the farm lease is still held during the local attempt")
 		}
 	}
@@ -486,6 +600,15 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 		invocations: []invocation{{targets: []string{"./pkg"}}},
 	}
 
+	earlier := 0
+	if tt.expected != nil {
+		earlier = 1
+		record := gateslot.RunRecord{Tier: run.number, Host: r.machine, Outcome: "passed", FarmSkips: tt.expected}
+		if _, err := gateslot.WriteRunRecord(exe.runLogDir, record, nil, time.Now().Add(-time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	end := exe.runGreenAware(run)
 
 	if !tt.noFarm {
@@ -507,13 +630,16 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 	if executor.attempts != tt.wantLocal {
 		t.Errorf("local attempts = %d; want %d", executor.attempts, tt.wantLocal)
 	}
-	if want := tt.wantLocalRun; want != nil && len(executor.runs) == 1 {
-		got := executor.runs[0]
+	for i, want := range tt.wantLocalRuns[:min(len(tt.wantLocalRuns), len(executor.runs))] {
+		got := executor.runs[i]
 		if len(got.invocations) != 1 || !slices.Equal(got.invocations[0].targets, want.targets) || !slices.Equal(got.args, want.args) {
-			t.Errorf("local attempt's invocations = %+v, args %q; want one of targets %q and args %q", got.invocations, got.args, want.targets, want.args)
+			t.Errorf("local attempt %d's invocations = %+v, args %q; want one of targets %q and args %q", i, got.invocations, got.args, want.targets, want.args)
 		}
 	}
-	if !tt.noFarm && !leaser.released {
+	if holders, err := pool.Holders(); !tt.noLocalSlots && (err != nil || len(holders) != 0) {
+		t.Errorf("Holders() after the run = %+v, %v; want none", holders, err)
+	}
+	if !tt.noFarm && !leaser.released.Load() {
 		t.Error("the farm lease was never released")
 	}
 	// Two records are the farm attempt's and the rerun's.
@@ -541,8 +667,26 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 		}
 	}
 	records, err := gateslot.ReadRunRecords(exe.runLogDir)
-	if err != nil || len(records) != len(tt.wantRecords) {
-		t.Fatalf("ReadRunRecords() = %+v, %v; want %d records, stderr %s", records, err, len(tt.wantRecords), stderr.String())
+	if err != nil || len(records) != earlier+len(tt.wantRecords) {
+		t.Fatalf("ReadRunRecords() = %+v, %v; want %d records after %d earlier ones, stderr %s", records, err, len(tt.wantRecords), earlier, stderr.String())
+	}
+	records = records[earlier:]
+	last := records[len(records)-1]
+	if got := (tierCounts{last.Discovered, last.Passed, last.Failed, last.Skipped}); tt.wantCounts != (tierCounts{}) && got != tt.wantCounts {
+		t.Errorf("last record's counts = %+v; want %+v", got, tt.wantCounts)
+	}
+	var gotRerun *gateslot.SkippedRerun
+	if rerun := last.SkippedRerun; rerun != nil {
+		gotRerun = &gateslot.SkippedRerun{Tests: rerun.Tests, Binaries: rerun.Binaries}
+		if beside := rerun.Start.Before(last.End); beside != tt.besideFarm {
+			t.Errorf("local run started at %v and the farm attempt ended at %v; want a start before that end %v", rerun.Start, last.End, tt.besideFarm)
+		}
+		if len(last.FarmSkips) != tt.wantFarmSkips.skipped {
+			t.Errorf("record's farm skips = %+v; want %d", last.FarmSkips, tt.wantFarmSkips.skipped)
+		}
+	}
+	if !reflect.DeepEqual(gotRerun, tt.wantSkippedRerun) {
+		t.Errorf("last record's SkippedRerun = %+v; want %+v", gotRerun, tt.wantSkippedRerun)
 	}
 	if tt.overBudget {
 		if leaser.runs != 2 || leaser.ranAfterRelease {
@@ -584,9 +728,6 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 		}
 		if record.Outcome != tt.wantRecords[i] || record.Failed != wantFailed {
 			t.Errorf("record %d = %+v; want outcome %s with %d failed tests", i, record, tt.wantRecords[i], wantFailed)
-		}
-		if i == len(records)-1 && !reflect.DeepEqual(record.SkippedRerun, tt.wantSkippedRerun) {
-			t.Errorf("record %d SkippedRerun = %+v; want %+v", i, record.SkippedRerun, tt.wantSkippedRerun)
 		}
 		want, got := tt.wantPlacements[i], record.Placement
 		if got == nil || got.Machine != want.machine || !(got.Cause == want.cause || want.cause != "" && strings.Contains(got.Cause, want.cause)) {
