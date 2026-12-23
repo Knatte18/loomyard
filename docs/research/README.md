@@ -638,11 +638,14 @@ and leaves the rest of the report as it was.
   removed the hand-written webster state and the hand-written board and tapestry config seeds;
   the test cut of `internal/landingshed`'s Finalize tests removed `orderedResolver`
   and gave the hub flow a real gate command,
-  while the scripted resolvers and parent pair of its kept `tier0` tests still stand.
+  while the scripted resolvers and parent pair of its kept `tier0` tests still stand;
+  the test cut of that package's gate, queue and lock tests
+  removed the hand-built run histories of its batch wait tests,
+  while the fake verify tree and fixer seats of its kept `tier0` tests still stand.
 - [test-cut-fault-study](test-cut-fault-study.md) — how many of 60 small faults in the shed, webster and loom packages the tests catch before and after their test cuts.
   Outcome: the test cut of `internal/pairteardown` judged its tests by the keep rule with both additions,
   a fifth risk and refusals judged once per verb (`cut-teardown-tests`);
-  the test cut of `internal/landingshed`'s Finalize tests was made under the same rule;
+  the test cuts of `internal/landingshed`'s Finalize, gate, queue and lock tests were made under the same rule;
   the `tier0` and `tier1` test cuts of `internal/fabriccli` were made under the keep rule with the study's two additions; the two rows that close W10 in `internal/websterengine` are still to be added.
 
 ## tokens — token use, cost and models

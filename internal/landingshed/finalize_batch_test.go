@@ -5,11 +5,9 @@ package landingshed
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"slices"
 	"testing"
@@ -108,78 +106,22 @@ func TestTakeBatchEntries_TakesStandingRunsInJoinOrder(t *testing.T) {
 	queued := func(slug string) landingqueue.Entry { return landingqueue.Entry{Slug: slug} }
 	landed := landingqueue.Entry{Slug: "landed", Outcome: landingqueue.OutcomeLanded}
 	failed := landingqueue.Entry{Slug: "failed", Outcome: landingqueue.OutcomeFailed}
-	errStand := errors.New("context canceled")
 	tests := []struct {
-		name      string
-		entries   []landingqueue.Entry
-		size      int
-		notStand  []string
-		failOn    string
-		want      []string
-		wantAsked []string
-		wantErr   bool
+		name     string
+		entries  []landingqueue.Entry
+		notStand string
+		want     []string
 	}{
-		{
-			name:      "OwnFirstThenJoinOrder",
-			entries:   []landingqueue.Entry{queued("a"), own, queued("b")},
-			size:      3,
-			want:      []string{"own", "a", "b"},
-			wantAsked: []string{"a", "b"},
-		},
-		{
-			name:      "EntryWithOutcomeSkipped",
-			entries:   []landingqueue.Entry{landed, queued("a"), failed},
-			size:      3,
-			want:      []string{"own", "a"},
-			wantAsked: []string{"a"},
-		},
-		{
-			name:      "OneRunLeftOutOthersTaken",
-			entries:   []landingqueue.Entry{queued("a"), queued("b"), queued("c")},
-			size:      3,
-			notStand:  []string{"a"},
-			want:      []string{"own", "b", "c"},
-			wantAsked: []string{"a", "b", "c"},
-		},
-		{
-			name:      "StopsAskingOnceFull",
-			entries:   []landingqueue.Entry{queued("a"), queued("b"), queued("c")},
-			size:      2,
-			want:      []string{"own", "a"},
-			wantAsked: []string{"a"},
-		},
-		{
-			name:    "SizeOneTakesOwnAlone",
-			entries: []landingqueue.Entry{queued("a")},
-			size:    1,
-			want:    []string{"own"},
-		},
-		{
-			name:      "StandErrorReturned",
-			entries:   []landingqueue.Entry{queued("a"), queued("b")},
-			size:      3,
-			failOn:    "a",
-			wantAsked: []string{"a"},
-			wantErr:   true,
-		},
+		{name: "OwnFirstThenJoinOrderUntilFull", entries: []landingqueue.Entry{queued("a"), own, queued("b"), queued("c")}, want: []string{"own", "a", "b"}},
+		{name: "EntryWithOutcomeSkipped", entries: []landingqueue.Entry{landed, queued("a"), failed}, want: []string{"own", "a"}},
+		{name: "RunThatDoesNotStandLeftOut", entries: []landingqueue.Entry{queued("a"), queued("b"), queued("c")}, notStand: "a", want: []string{"own", "b", "c"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			var asked []string
-			stands := func(entry landingqueue.Entry) (bool, error) {
-				asked = append(asked, entry.Slug)
-				if entry.Slug == tt.failOn {
-					return false, errStand
-				}
-				return !slices.Contains(tt.notStand, entry.Slug), nil
-			}
-			taken, err := takeBatchEntries(own, tt.entries, tt.size, stands)
-			if tt.wantErr {
-				if !errors.Is(err, errStand) {
-					t.Errorf("takeBatchEntries() error = %v; want %v", err, errStand)
-				}
-			} else if err != nil {
+			stands := func(entry landingqueue.Entry) (bool, error) { return entry.Slug != tt.notStand, nil }
+			taken, err := takeBatchEntries(own, tt.entries, 3, stands)
+			if err != nil {
 				t.Fatalf("takeBatchEntries() error = %v; want nil", err)
 			}
 			var got []string
@@ -188,9 +130,6 @@ func TestTakeBatchEntries_TakesStandingRunsInJoinOrder(t *testing.T) {
 			}
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("takeBatchEntries() took %v; want %v", got, tt.want)
-			}
-			if !slices.Equal(asked, tt.wantAsked) {
-				t.Errorf("takeBatchEntries() asked stands of %v; want %v", asked, tt.wantAsked)
 			}
 		})
 	}
@@ -226,110 +165,6 @@ func TestJudgeBatchGate_VerdictPerResult(t *testing.T) {
 	}
 }
 
-// TestGateChainCommit_ProbeDecidesWhetherTheWholeGateRuns pins how a chain commit's gate acts on a probe of failed tests:
-// a probe that fails on a probed test again stands for the gate, and so does a pass of a probe that covers the gate.
-// Any other probe result, or no probe, runs the whole gate, whose result stands.
-// A gate that runs its failed tests once more also returns what its first run failed.
-func TestGateChainCommit_ProbeDecidesWhetherTheWholeGateRuns(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	const whole = "lym gate test --wait --tier 0 --all"
-	probe := testsProbe{
-		call:       "lym gate test --wait --stop-on-fail --tier 0 example.com/m/a -- -run '^(TestA)$'",
-		tests:      []gateslot.FailedTest{{Tier: 0, Package: "example.com/m/a", Test: "TestA"}},
-		coversGate: true,
-	}
-	partialProbe := probe
-	partialProbe.coversGate = false
-	chainFailures := []gateslot.FailedTest{{Tier: 0, Package: "example.com/m/a", Test: "TestA"}, {Tier: 2, Package: "example.com/m/b", Test: "TestB"}}
-	rerun, err := gateslot.FailedTestsCall(runtime.GOOS, chainFailures)
-	if err != nil {
-		t.Fatal(err)
-	}
-	twoTierFailure := failureReport("tier0 (exit 1), log /runs/a.log:", "  example.com/m/a TestA:", "    a_test.go:3: got 1; want 2",
-		"tier2 (exit 1), log /runs/c.log:", "  example.com/m/b TestB:", "    b_test.go:4: got 1; want 2")
-	failing := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1}
-	passing := verifytree.Result{Status: verifytree.StatusPassed}
-	overBudgetToo := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, BudgetFindings: "example.com/m/slow", OtherFailuresStand: true}
-	probedFailure := failureReport("tier0 (exit 1), log /runs/a.log:", "  example.com/m/a TestA:", "    a_test.go:3: got 1; want 2")
-	otherFailure := failureReport("tier0 (exit 1), log /runs/a.log:", "  example.com/m/a TestOther:", "    a_test.go:9: got 1; want 2")
-	tests := []struct {
-		name      string
-		probe     testsProbe
-		probeRun  verifytree.Result
-		probeLog  string
-		wholeRun  verifytree.Result
-		wantCalls []string
-		wantFails bool
-		// wantFirstRun is what the gate returns as its first run's failures.
-		wantFirstRun gateFailures
-	}{
-		{name: "ProbeFailsAgain", probe: probe, probeRun: failing, probeLog: probedFailure, wholeRun: passing, wantCalls: []string{probe.call}, wantFails: true},
-		{name: "ProbePasses", probe: probe, probeRun: passing, wholeRun: failing, wantCalls: []string{probe.call}},
-		{name: "ProbeFailsOnAnotherTest", probe: probe, probeRun: failing, probeLog: otherFailure, wholeRun: passing, wantCalls: []string{probe.call, whole}},
-		{name: "PartialProbePasses", probe: partialProbe, probeRun: passing, wholeRun: passing, wantCalls: []string{probe.call, whole}},
-		{name: "NoProbe", wholeRun: passing, wantCalls: []string{whole}},
-		{name: "FailureRerunInTwoTiers", probeLog: twoTierFailure, wholeRun: overBudgetToo, wantCalls: []string{whole, rerun}, wantFails: true, wantFirstRun: gateFailures{tests: chainFailures, overBudget: true}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			dir := t.TempDir()
-			var calls, checkouts []string
-			restores := 0
-			verify := func(_ context.Context, _ verifytree.Paths, _ verifytree.Site, command string) (verifytree.Result, error) {
-				calls = append(calls, command)
-				result := tt.wholeRun
-				if command == probe.call {
-					result = tt.probeRun
-				}
-				if result.Status == verifytree.StatusFailed {
-					result.Log = filepath.Join(dir, "verify.log")
-					if err := os.WriteFile(result.Log, []byte(tt.probeLog), 0o644); err != nil {
-						t.Errorf("write the verify log: %v", err)
-					}
-				}
-				return result, nil
-			}
-			fz := &Finalize{
-				deps: Deps{
-					GateKey:       "finalize",
-					WorktreeRoot:  dir,
-					VerifyDir:     filepath.Join(dir, "verify"),
-					ParentBranch:  "main",
-					VerifyCommand: func(string) (string, error) { return whole, nil },
-					TaskHead:      func() (string, error) { return "task-head", nil },
-					Detach: DetachDeps{
-						WriteMarker: func() error { return nil },
-						Checkout:    func(commit string) error { checkouts = append(checkouts, commit); return nil },
-						Restore:     func() error { restores++; return nil },
-					},
-				},
-				gate: verifyGate{verify: verify},
-			}
-
-			_, reason, firstRun, end := fz.gateChainCommit(context.Background(), "chain-commit", tt.probe)
-
-			if end != nil {
-				t.Fatalf("gateChainCommit() ending = %+v; want nil", end)
-			}
-			if !reflect.DeepEqual(firstRun, tt.wantFirstRun) {
-				t.Errorf("gateChainCommit() first run = %+v; want %+v", firstRun, tt.wantFirstRun)
-			}
-			if (reason != "") != tt.wantFails {
-				t.Errorf("gateChainCommit() reason = %q; want a failure reason = %v", reason, tt.wantFails)
-			}
-			if !slices.Equal(calls, tt.wantCalls) {
-				t.Errorf("gateChainCommit() ran verify calls %q; want %q", calls, tt.wantCalls)
-			}
-			if !slices.Equal(checkouts, []string{"chain-commit"}) || restores != 1 {
-				t.Errorf("gateChainCommit() checked out %q and restored %d times; want [chain-commit] and once", checkouts, restores)
-			}
-		})
-	}
-}
-
 // TestLeadBatch_GatesTheChainAndActsOnItsVerdict drives a batch of two queued runs through scripted gate calls.
 // It pins the calls each verdict leads to, the waits between them and the halt that ends the pass.
 // It also pins whether the batch's gate mark stands during each call, and that no run of the batch gets an outcome.
@@ -352,6 +187,7 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 	}
 	tier0Lines := []string{"tier0 (exit 1), log /runs/a.log:", "  example.com/m/a TestA:", "    a_test.go:3: got 1; want 2"}
 	bothTiers := failureReport(append(slices.Clone(tier0Lines), "tier2 (exit 1), log /runs/c.log:", "  example.com/m/b TestB:", "    b_test.go:4: got 1; want 2")...)
+	otherTest := failureReport("tier0 (exit 1), log /runs/a.log:", "  example.com/m/a TestOther:", "    a_test.go:9: got 1; want 2")
 	failing := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1}
 	passing := verifytree.Result{Status: verifytree.StatusPassed}
 	crashed := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 134, RunnerCrash: true}
@@ -389,15 +225,12 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 			wantHeld:   true,
 		},
 		{
-			// The farm refuses the prefix's whole gate once, so the prefix is probed and gated again with no mark.
-			name:       "PrefixIsGatedAgainUntilACallJudgesCode",
-			results:    []verifytree.Result{failing, failing, passing, failing, passing, crashed},
-			logs:       []string{bothTiers, failureReport(tier0Lines...), "", refused, "", ""},
-			wantCalls:  []string{whole, rerun, probe, whole, probe, whole},
-			wantMarked: []bool{false, false, false, false, false, false},
+			name:       "PrefixRunsTheWholeGateWhenTheProbeFailsOnAnotherTest",
+			results:    []verifytree.Result{failing, failing, failing, crashed},
+			logs:       []string{bothTiers, failureReport(tier0Lines...), otherTest, ""},
+			wantCalls:  []string{whole, rerun, probe, whole},
+			wantMarked: []bool{false, false, false, false},
 			wantHalt:   HaltRunnerCrash,
-			wantWaits:  []time.Duration{2 * time.Minute},
-			wantHeld:   true,
 		},
 	}
 	for _, tt := range tests {

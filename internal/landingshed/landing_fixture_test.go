@@ -144,8 +144,6 @@ type tipRecordingResolver struct {
 	local *string
 	// merged is the parent commit the last merge brought in.
 	merged string
-	// onResolve, when set, runs at each call with its number, counted from one.
-	onResolve func(call int)
 }
 
 func (r *tipRecordingResolver) Resolve(_ context.Context, _, tip string) (mergeresolve.Result, error) {
@@ -153,9 +151,6 @@ func (r *tipRecordingResolver) Resolve(_ context.Context, _, tip string) (merger
 	r.merged = tip
 	if tip == "" && r.local != nil {
 		r.merged = *r.local
-	}
-	if r.onResolve != nil {
-		r.onResolve(len(r.tips))
 	}
 	return resolved(false), nil
 }
@@ -380,26 +375,6 @@ func requireHalt(t *testing.T, outcome shedengine.Outcome, ptr shedengine.Output
 	return ptr.Reason
 }
 
-// requireEscalateHalt asserts the call ended in a halting Stuck.
-// Its reason opens with EscalateStopPrefix and holds every fragment, and it asserts no hand-back for the orch.
-func requireEscalateHalt(t *testing.T, outcome shedengine.Outcome, ptr shedengine.OutputPointer, producer string, fragments ...string) {
-	t.Helper()
-	if outcome != shedengine.Stuck || !ptr.Halt || !strings.HasPrefix(ptr.Reason, EscalateStopPrefix) {
-		t.Fatalf("Call() = %q, %+v; want a halting Stuck opening with %q", outcome, ptr, EscalateStopPrefix)
-	}
-	for _, want := range fragments {
-		if !strings.Contains(ptr.Reason, want) {
-			t.Errorf("reason = %q; want it to contain %q", ptr.Reason, want)
-		}
-	}
-	if HandsBack(producer, ptr.Reason) || !EscalateHalt(producer, ptr.Reason) {
-		t.Errorf("HandsBack(%q) = %v, EscalateHalt = %v for %q; want false and true", producer, HandsBack(producer, ptr.Reason), EscalateHalt(producer, ptr.Reason), ptr.Reason)
-	}
-	if ptr.HaltKind != "" {
-		t.Errorf("halt kind = %q; want none for an escalate the arbiter judges first", ptr.HaltKind)
-	}
-}
-
 // scriptGate makes the n-th verify from now answer results[n], and every later one the last result.
 func (fx *finalizeGateFixture) scriptGate(results ...verifytree.Result) {
 	already := fx.gate.fake.verifyCalls
@@ -493,16 +468,12 @@ type fakeVerifyTree struct {
 	dirtyErr    error
 
 	verifyCalls int
-	paths       verifytree.Paths
-	site        verifytree.Site
-	command     string
 	result      verifytree.Result
 	verifyErr   error
 	onVerify    func()
 
-	// commands and sites record every verify call in order.
+	// commands records every verify call in order.
 	commands []string
-	sites    []verifytree.Site
 	// writeLog, when set, makes each passed or failed call write `verify-<call>.log` to the verify directory.
 	writeLog func(path string)
 }
@@ -528,13 +499,9 @@ func (f *fakeVerifyTree) dirty(string) ([]string, error) {
 	return nil, nil
 }
 
-func (f *fakeVerifyTree) verify(ctx context.Context, p verifytree.Paths, site verifytree.Site, command string) (verifytree.Result, error) {
+func (f *fakeVerifyTree) verify(_ context.Context, p verifytree.Paths, _ verifytree.Site, command string) (verifytree.Result, error) {
 	f.verifyCalls++
-	f.paths = p
-	f.site = site
-	f.command = command
 	f.commands = append(f.commands, command)
-	f.sites = append(f.sites, site)
 	if f.onVerify != nil {
 		f.onVerify()
 	}
@@ -547,12 +514,10 @@ func (f *fakeVerifyTree) verify(ctx context.Context, p verifytree.Paths, site ve
 }
 
 // gateFixture holds a gate for the row of gateKey, built over t.TempDir() paths with fake verifytree seams.
-// Its command closure records the key each call was made with.
 type gateFixture struct {
-	gate        verifyGate
-	fake        *fakeVerifyTree
-	closureKeys []string
-	paths       verifytree.Paths
+	gate  verifyGate
+	fake  *fakeVerifyTree
+	paths verifytree.Paths
 }
 
 func newGateFixture(t *testing.T, gateKey, command string, closureErr error) *gateFixture {
@@ -563,16 +528,13 @@ func newGateFixture(t *testing.T, gateKey, command string, closureErr error) *ga
 		paths: verifytree.NewPaths(root, filepath.Join(root, "verify")),
 	}
 	f.gate = verifyGate{
-		key: gateKey,
-		command: func(key string) (string, error) {
-			f.closureKeys = append(f.closureKeys, key)
-			return command, closureErr
-		},
-		tiers:  fixedGateTiers,
-		paths:  f.paths,
-		dirty:  f.fake.dirty,
-		verify: f.fake.verify,
-		now:    func() time.Time { return gateMarkStart },
+		key:     gateKey,
+		command: func(string) (string, error) { return command, closureErr },
+		tiers:   fixedGateTiers,
+		paths:   f.paths,
+		dirty:   f.fake.dirty,
+		verify:  f.fake.verify,
+		now:     func() time.Time { return gateMarkStart },
 	}
 	return f
 }
@@ -592,14 +554,8 @@ func fixedGateTiers(gate string) ([]int, error) {
 	return slices.Clone(list), nil
 }
 
-// gateMarkStart is the fixed instant the fixture's gate stamps on its wait mark.
+// gateMarkStart is the fixed instant the fixture's gate reads as now.
 var gateMarkStart = time.Date(2026, 10, 3, 9, 15, 0, 0, time.UTC)
-
-// waitMarkCall is one call the gate made to its wait-mark callback.
-type waitMarkCall struct {
-	label string
-	start time.Time
-}
 
 // writeVerifyLog makes each fake verify, passed or failed, write its log to the path it is given.
 // It also names that path on the result, as a real verify run does.

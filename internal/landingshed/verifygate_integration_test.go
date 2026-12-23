@@ -61,10 +61,6 @@ func gateLookupsOver(t *testing.T, scope string) (runsWhole func(string) (bool, 
 	return runsWhole, trusted
 }
 
-// TestFinalize_NarrowsTheGateToTheDiff pins when tier0 of Finalize's gate runs over the diff from the merge base.
-// That merge base is the one read before the merge-in, whether or not the merge-in brought parent commits.
-// The key's scope and the trust in a narrowed gate come from a real gate config.
-// A fixer's change after a failed narrowed gate is gated by the key's own call.
 func TestFinalize_NarrowsTheGateToTheDiff(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -76,27 +72,26 @@ func TestFinalize_NarrowsTheGateToTheDiff(t *testing.T) {
 	goOnly := []string{"docs/a.md", "internal/a/a.go"}
 	withTemplate := []string{"internal/a/a.go", "internal/a/template.yaml"}
 	tests := []struct {
-		name     string
-		upToDate bool
+		name string
 		// mergeBase is the merge base with the parent read before the merge-in; empty reads none.
 		mergeBase string
 		scope     string
-		// changed is the landed change's files, read from the merge base.
+		// changed is the landed change's files, read from the merge base; nil makes that read fail.
 		changed []string
+		// beam makes the landing a beam's.
+		beam bool
 		// gateFails fails the first gate, so the fixer commits a change.
 		gateFails bool
 		want      string
 	}{
-		{name: "an unmoved parent", upToDate: true, mergeBase: mergeBase, scope: "all", changed: goOnly, want: tier0Narrowed},
-		{name: "an unmoved parent and a change beyond Go files and docs", upToDate: true, mergeBase: mergeBase, scope: "all", changed: withTemplate, want: own},
-		{name: "a merge that brought parent commits", mergeBase: mergeBase, scope: "all", changed: goOnly, want: tier0Narrowed},
-		{name: "a merge that brought parent commits and a change beyond Go files and docs", mergeBase: mergeBase, scope: "all", changed: withTemplate, want: own},
-		{name: "a merge that brought parent commits with no merge base read", scope: "all", changed: goOnly, want: own},
-		{name: "a merge that brought parent commits under a key of scope diff", mergeBase: mergeBase, scope: "diff", changed: goOnly, want: own},
+		{name: "a change of Go files and docs", mergeBase: mergeBase, scope: "all", changed: goOnly, want: tier0Narrowed},
+		{name: "a change beyond Go files and docs", mergeBase: mergeBase, scope: "all", changed: withTemplate, want: own},
+		{name: "a change that cannot be read", mergeBase: mergeBase, scope: "all", want: own},
+		{name: "a beam's landing", mergeBase: mergeBase, scope: "all", changed: goOnly, beam: true, want: own},
+		{name: "no merge base read", scope: "all", changed: goOnly, want: own},
+		{name: "a key of scope diff", mergeBase: mergeBase, scope: "diff", changed: goOnly, want: own},
+		{name: "a gate config that cannot be read", mergeBase: mergeBase, changed: goOnly, want: own},
 		{name: "a failed tier0-narrowed gate", mergeBase: mergeBase, scope: "all", changed: goOnly, gateFails: true, want: tier0Narrowed + "," + own},
-		{name: "an unmoved parent under a key of scope diff", upToDate: true, mergeBase: mergeBase, scope: "diff", changed: goOnly, want: own},
-		{name: "a gate config that cannot be read", upToDate: true, mergeBase: mergeBase, changed: goOnly, want: own},
-		{name: "a failed tier0-narrowed gate on an unmoved parent", upToDate: true, mergeBase: mergeBase, scope: "all", changed: goOnly, gateFails: true, want: tier0Narrowed + "," + own},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -104,11 +99,18 @@ func TestFinalize_NarrowsTheGateToTheDiff(t *testing.T) {
 			runsWhole, trusted := gateLookupsOver(t, tt.scope)
 
 			fx := newFinalizeGateFixture(t)
-			fx.fz.resolver = &countingResolver{onMerge: func(int) bool { return tt.upToDate }}
 			if tt.mergeBase != "" {
 				fx.fz.deps.MergeBase = func(string) (string, error) { return tt.mergeBase, nil }
 			}
-			fx.fz.deps.ChangedPaths = func(string, string) ([]string, error) { return tt.changed, nil }
+			if tt.beam {
+				fx.fz.deps.PullRequest.BeamRecord = func() (BeamPullRequest, bool, error) { return BeamPullRequest{}, false, nil }
+			}
+			fx.fz.deps.ChangedPaths = func(from, to string) ([]string, error) {
+				if tt.changed == nil || from != mergeBase || to != fx.head {
+					return nil, fmt.Errorf("no diff from %s to %s", from, to)
+				}
+				return tt.changed, nil
+			}
 			fx.fz.deps.GateNarrowingTrusted = trusted
 			fx.fz.gate.command = func(string) (string, error) { return own, nil }
 			fx.fz.gate.runsWhole = runsWhole

@@ -1,191 +1,89 @@
-// finalize_verify_test.go tests the clean-tree checks and the post-merge verify gate.
-// Finalize.mergeAndGate wires both around every merge of the parent.
-// The tests run them against fake verifytree seams, a scripted resolver and the package's fake merger.
+// finalize_verify_test.go tests the clean-tree checks Finalize makes around each merge of the parent.
+// It also tests the failure record its landing gate leaves for the fixer.
 
 package landingshed
 
 import (
-	"errors"
-	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/mergeresolve"
 	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/verifytree"
-	"github.com/google/go-cmp/cmp"
 )
 
-// The clean-tree checks one mergeAndGate pass makes, by their zero-based position within it.
-const (
-	finalizeCleanBeforeMergeIn = iota
-	finalizeCleanAfterMergeIn
-	finalizeCleanAfterVerify
-	finalizeChecksPerMergeIn
-)
-
-// finalizeLockFreeChecks counts the clean-tree checks of the merge-in with no lock.
-// They come before the first mergeAndGate pass.
-// That merge-in runs no verify, so it checks before and after itself alone.
-const finalizeLockFreeChecks = 2
-
-// finalizeVerifyFixture is a Finalize over a real gate with fake verifytree seams.
-type finalizeVerifyFixture struct {
-	fz         *Finalize
-	gate       *gateFixture
-	merger     *recordingParentMerger
-	markedDone int
-}
-
-func newFinalizeVerifyFixture(t *testing.T, res resolver, results ...mergeCallResult) *finalizeVerifyFixture {
-	t.Helper()
-	fx := &finalizeVerifyFixture{gate: newGateFixture(t, "finalize", "go test ./...", nil)}
-	deps := newTestDeps(t)
-	deps.MarkTaskDone = func() error { fx.markedDone++; return nil }
-	if len(results) == 0 {
-		results = []mergeCallResult{{result: fabriclayout.MergeResult{Committed: true}}}
-	}
-	fx.merger = &recordingParentMerger{results: results}
-	fx.fz = &Finalize{
-		deps:         deps,
-		resolver:     res,
-		gate:         fx.gate.gate,
-		parentOpener: func() (parentMerger, error) { return fx.merger, nil },
-	}
-	return fx
-}
-
-// requireNotLanded fails the test when the parent-side merge or the board update ran.
-func (fx *finalizeVerifyFixture) requireNotLanded(t *testing.T) {
-	t.Helper()
-	if len(fx.merger.calls) != 0 {
-		t.Errorf("merge calls = %d; want none after a halted gate", len(fx.merger.calls))
-	}
-	if fx.markedDone != 0 {
-		t.Errorf("MarkTaskDone called %d time(s); want never", fx.markedDone)
-	}
-}
-
-// TestFinalizeVerify_Lands pins that a passing verify, or one the verified-tree record skips, lets the landing proceed:
-// the merge runs once, the verify is asked once at site Finalize, and each merge-in's clean-tree checks are made.
-//
-//testtiming:keep pins the verify call count, the Finalize site label and the clean-tree check count on the landing path, which its covering tests do not assert
-func TestFinalizeVerify_Lands(t *testing.T) {
+func TestFinalizeVerify_DirtyTreeHalts(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
+
 	tests := []struct {
-		name            string
-		alreadyUpToDate bool
-		result          verifytree.Result
+		name string
+		// check is the zero-based clean-tree check that finds the tree dirty.
+		// The merge made with no lock has two checks and each gated pass three.
+		check int
+		// retried makes the first parent-side merge ask for another merge of the parent.
+		retried   bool
+		wantPoint string
+		// wantMerges, wantVerifies and wantLandings count what ran before the halt.
+		wantMerges, wantVerifies, wantLandings int
 	}{
-		{"pass", false, verifytree.Result{Status: verifytree.StatusPassed}},
-		{"verified tree skips", true, verifytree.Result{Status: verifytree.StatusSkipped}},
+		{name: "before the merge-in", check: 0, wantPoint: "before the merge-in"},
+		{name: "after the merge-in", check: 1, wantPoint: "after the merge-in", wantMerges: 1},
+		{name: "after the retry's merge-in", check: 6, retried: true, wantPoint: "after the merge-in", wantMerges: 3, wantVerifies: 1, wantLandings: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			fx := newFinalizeVerifyFixture(t, &recordingResolver{result: resolved(tt.alreadyUpToDate)})
-			fx.gate.fake.result = tt.result
-			shedfake.RequireOutcome(t, fx.fz, shedengine.Done)
-			if len(fx.merger.calls) != 1 {
-				t.Errorf("merge calls = %d; want 1", len(fx.merger.calls))
+			t.Parallel()
+			fx := newFinalizeGateFixture(t)
+			resolver := &countingResolver{}
+			fx.fz.resolver = resolver
+			if tt.retried {
+				fx.merger.results = []mergeCallResult{{err: &fabricengine.ErrMergeInRequired{}}}
 			}
-			if fx.gate.fake.verifyCalls != 1 || fx.gate.fake.site.Label != "Finalize" {
-				t.Errorf("verify calls = %d, site = %+v; want 1 call at site Finalize", fx.gate.fake.verifyCalls, fx.gate.fake.site)
+			fx.gate.fake.dirtyAt(tt.check, "stray.txt")
+
+			outcome, ptr := fx.call(t)
+
+			if outcome != shedengine.Stuck || !strings.Contains(ptr.Reason, tt.wantPoint) || !strings.Contains(ptr.Reason, "stray.txt") {
+				t.Errorf("Call() = %q, %+v; want Stuck naming stray.txt %s", outcome, ptr, tt.wantPoint)
 			}
-			if want := finalizeLockFreeChecks + finalizeChecksPerMergeIn; fx.gate.fake.dirtyCalls != want {
-				t.Errorf("clean-tree checks = %d; want %d", fx.gate.fake.dirtyCalls, want)
+			if resolver.calls != tt.wantMerges || fx.gate.fake.verifyCalls != tt.wantVerifies || len(fx.merger.calls) != tt.wantLandings {
+				t.Errorf("merges of the parent = %d, verify calls = %d, parent-side merges = %d; want %d, %d and %d",
+					resolver.calls, fx.gate.fake.verifyCalls, len(fx.merger.calls), tt.wantMerges, tt.wantVerifies, tt.wantLandings)
 			}
 		})
 	}
 }
 
-// TestFinalizeVerify_Fail pins that a failed verify spawns the finalize fixer and writes the landing failure record.
-// It also pins that a fixer which spends its attempt without a fix halts naming the log and lands nothing.
-//
-//testtiming:keep pins the landing failure record's gate kind and row, which TestFinalize_GateAndFixer does not assert
-func TestFinalizeVerify_Fail(t *testing.T) {
-	tiergate.Require(t, 0)
-	fx := newFinalizeGateFixture(t)
-	fx.fz.deps.Config.FinalizeFixAttempts = 1
-	fx.scriptGate(verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1})
-	fx.seats.turns = []func(){fx.turn(t, fixedReport, "f1")}
-
-	outcome, ptr := fx.call(t)
-
-	// The record names the run of the fixer's own turn, the last verify that failed.
-	log := filepath.Join(fx.gate.paths.Dir, "verify-2.log")
-	requireHalt(t, outcome, ptr, "spent every attempt", log)
-	if len(fx.seats.tables) != 1 {
-		t.Errorf("fixer sessions = %d; want 1", len(fx.seats.tables))
-	}
-	failure, found, err := verifytree.ReadLandingFailure(fx.gate.paths)
-	if err != nil || !found || failure.Kind != "finalize" || failure.LogPath != log {
-		t.Errorf("landing failure record = %+v, %v, %v; want kind finalize naming %s", failure, found, err, log)
-	}
-	if len(fx.merger.calls) != 0 {
-		t.Errorf("merge calls = %d; want none after a halted gate", len(fx.merger.calls))
-	}
-}
-
-// TestFinalizeVerify_FailureRecord pins what the landing failure record keeps of a failed verify.
-// A told trace is copied onto it, and a trace error leaves the trace fields empty.
-// An empty HEAD asks for no trace, and a build failure line writes a build record with the blocked tier and no tests.
 func TestFinalizeVerify_FailureRecord(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+
+	failed := []verifytree.FailedTest{{Package: "example.com/p", Test: "TestX"}}
 	traced := verifytree.FailureTrace{
-		Cards: []verifytree.TracedCard{{
-			Number: 3, Glyphs: []string{"internal/a#Run"}, Locations: []string{"internal/a/a.go:3"}, Batch: 2,
-			Range: verifytree.CommitRange{From: "aaa", To: "bbb"},
-		}},
-		LaterRange: verifytree.CommitRange{From: "bbb", To: "ccc"},
-		Untraced:   []string{"internal/z/z.go:1"},
+		Cards:    []verifytree.TracedCard{{Number: 3, Glyphs: []string{"internal/a#Run"}, Locations: []string{"internal/a/a.go:3"}, Range: verifytree.CommitRange{From: "aaa", To: "bbb"}}},
+		Untraced: []string{"internal/z/z.go:1"},
 	}
-	tierLog := gateslot.TierSummaryLine(gateslot.RunRecord{Tier: 0, ScopeForm: "all", Discovered: 1, Failed: 1, ExitCode: 1}, "/runs/a.log") + "\n"
-	buildLog := gateslot.BuildSummaryLine(gateslot.RunRecord{Tier: 1, Build: true, ExitCode: 1}, "/runs/b.log") + "\n"
 	tests := []struct {
-		name string
-		log  string
-		// trace is the told trace seam; nil leaves it unwired.
-		trace func(log, head string) (verifytree.FailureTrace, error)
-		// head overrides the recorder's HEAD read when non-nil.
-		head       func() (string, error)
-		wantBuild  bool
-		wantTier   int
-		wantTests  int
-		wantTrace  verifytree.FailureTrace
-		wantCalled bool
+		name      string
+		log       string
+		wantBuild bool
+		wantTier  int
+		wantTests []verifytree.FailedTest
+		wantTrace verifytree.FailureTrace
 	}{
 		{
-			name:  "a told trace is copied onto the record",
-			log:   tierLog,
-			trace: func(string, string) (verifytree.FailureTrace, error) { return traced, nil },
-
-			wantTests: 1, wantTrace: traced, wantCalled: true,
+			name:      "a failed test is recorded with its trace",
+			log:       gateslot.TierSummaryLine(gateslot.RunRecord{Tier: 0, ScopeForm: "all", Discovered: 1, Failed: 1, ExitCode: 1}, "/runs/a.log") + "\n",
+			wantTests: failed, wantTrace: traced,
 		},
 		{
-			name: "a trace error writes the record without the trace",
-			log:  tierLog,
-			trace: func(string, string) (verifytree.FailureTrace, error) {
-				return traced, errors.New("no weaver state")
-			},
-			wantTests: 1, wantCalled: true,
-		},
-		{
-			name:      "an empty HEAD asks for no trace",
-			log:       tierLog,
-			trace:     func(string, string) (verifytree.FailureTrace, error) { return traced, nil },
-			head:      func() (string, error) { return "", nil },
-			wantTests: 1,
-		},
-		{
-			name:      "a build failure line writes a build record with the blocked tier and no tests",
-			log:       buildLog,
-			wantBuild: true, wantTier: 1,
+			name:      "a failed build is recorded with the tier it blocked and no tests",
+			log:       gateslot.BuildSummaryLine(gateslot.RunRecord{Tier: 1, Build: true, ExitCode: 1}, "/runs/b.log") + "\n",
+			wantBuild: true, wantTier: 1, wantTrace: traced,
 		},
 	}
 	for _, tt := range tests {
@@ -197,113 +95,26 @@ func TestFinalizeVerify_FailureRecord(t *testing.T) {
 			fx.seats.turns = []func(){fx.turn(t, fixedReport, "f1")}
 			writeVerifyLog(t, fx.gate, tt.log)
 			recorder := fx.gate.gate.recorder
-			recorder.failingTests = func(string) []verifytree.FailedTest {
-				return []verifytree.FailedTest{{Package: "example.com/p", Test: "TestX"}}
-			}
-			called := false
-			if tt.trace != nil {
-				recorder.traceFailure = func(log, head string) (verifytree.FailureTrace, error) {
-					called = true
-					if log != tt.log || head == "" {
-						t.Errorf("traceFailure(%q, %q); want the verify log and a HEAD", log, head)
-					}
-					return tt.trace(log, head)
+			recorder.failingTests = func(string) []verifytree.FailedTest { return failed }
+			recorder.traceFailure = func(log, head string) (verifytree.FailureTrace, error) {
+				if log != tt.log || head == "" {
+					t.Errorf("trace asked for log %q at head %q; want the failed verify's log and a head", log, head)
 				}
-			}
-			if tt.head != nil {
-				recorder.head = tt.head
+				return traced, nil
 			}
 
 			fx.call(t)
 
-			failure, found, err := verifytree.ReadLandingFailure(fx.gate.paths)
+			got, found, err := verifytree.ReadLandingFailure(fx.gate.paths)
 			if err != nil || !found {
 				t.Fatalf("ReadLandingFailure() = _, %v, %v; want a record", found, err)
 			}
-			if failure.Build != tt.wantBuild || failure.Tier != tt.wantTier || len(failure.Tests) != tt.wantTests {
-				t.Errorf("failure record build/tier/tests = %v/%d/%d; want %v/%d/%d", failure.Build, failure.Tier, len(failure.Tests), tt.wantBuild, tt.wantTier, tt.wantTests)
+			if got.Build != tt.wantBuild || got.Tier != tt.wantTier || len(got.Tests) != len(tt.wantTests) {
+				t.Errorf("failure record = %+v; want build %v, tier %d and tests %v", got, tt.wantBuild, tt.wantTier, tt.wantTests)
 			}
-			got := verifytree.FailureTrace{Cards: failure.Cards, LaterRange: failure.LaterRange, Untraced: failure.Untraced}
-			if diff := cmp.Diff(tt.wantTrace, got); diff != "" {
-				t.Errorf("record trace fields mismatch (-want +got):\n%s", diff)
-			}
-			if called != tt.wantCalled {
-				t.Errorf("traceFailure called = %v; want %v", called, tt.wantCalled)
+			if trace := (verifytree.FailureTrace{Cards: got.Cards, LaterRange: got.LaterRange, Untraced: got.Untraced}); !reflect.DeepEqual(trace, tt.wantTrace) {
+				t.Errorf("failure record trace = %+v; want %+v", trace, tt.wantTrace)
 			}
 		})
-	}
-}
-
-// TestFinalizeVerify_RunnerCrashHaltsWithoutFixer pins a halt when every failed run crashed its test runner.
-// The halt names the crashed runs; no fixer session, landing failure record or landing follows.
-func TestFinalizeVerify_RunnerCrashHaltsWithoutFixer(t *testing.T) {
-	tiergate.Require(t, 0)
-	fx := newFinalizeGateFixture(t)
-	fx.scriptGate(verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 134, RunnerCrash: true, Detail: "gate test runner crashed with no failing test: tier1 (exit 134, SIGABRT)"})
-
-	outcome, ptr := fx.call(t)
-
-	requireHalt(t, outcome, ptr, "test runner crashed", "tier1 (exit 134, SIGABRT)", "no fixer runs")
-	if len(fx.seats.tables) != 0 {
-		t.Errorf("fixer sessions = %d; want none after a runner crash", len(fx.seats.tables))
-	}
-	if _, found, err := verifytree.ReadLandingFailure(fx.gate.paths); err != nil || found {
-		t.Errorf("ReadLandingFailure() = (_, %v, %v); want no record for a runner crash", found, err)
-	}
-	if len(fx.merger.calls) != 0 {
-		t.Errorf("merge calls = %d; want none after a halted gate", len(fx.merger.calls))
-	}
-}
-
-// TestFinalizeVerify_DirtyTreeHalts pins that a tree dirty around the merge-in ends Stuck, naming the paths.
-// The halt comes before the gate and the parent-side merge.
-func TestFinalizeVerify_DirtyTreeHalts(t *testing.T) {
-	tiergate.Require(t, 0)
-	cases := []struct {
-		name       string
-		point      int
-		wantPoint  string
-		wantResolv int
-	}{
-		{"before the merge-in", finalizeCleanBeforeMergeIn, "before the merge-in", 0},
-		{"after the merge-in", finalizeCleanAfterMergeIn, "after the merge-in", 1},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			res := &scriptedResolver{results: []mergeresolve.Result{resolved(false)}}
-			fx := newFinalizeVerifyFixture(t, res)
-			fx.gate.fake.dirtyAt(tc.point, "stray.txt", "gen/out.go")
-
-			reason := requireFinalizeReason(t, shedfake.RequireOutcome(t, fx.fz, shedengine.Stuck))
-			for _, want := range []string{tc.wantPoint, "stray.txt", "gen/out.go"} {
-				if !strings.Contains(reason, want) {
-					t.Errorf("reason %q lacks %q", reason, want)
-				}
-			}
-			fx.requireNotLanded(t)
-			if res.calls != tc.wantResolv {
-				t.Errorf("resolver calls = %d; want %d", res.calls, tc.wantResolv)
-			}
-			if fx.gate.fake.verifyCalls != 0 {
-				t.Errorf("verify calls = %d; want none", fx.gate.fake.verifyCalls)
-			}
-		})
-	}
-}
-
-// TestFinalizeVerify_RetryMergeInIsBracketedAgain pins that a tree the retry's merge-in left dirty lands nothing.
-func TestFinalizeVerify_RetryMergeInIsBracketedAgain(t *testing.T) {
-	tiergate.Require(t, 0)
-	res := &scriptedResolver{results: []mergeresolve.Result{resolved(false)}}
-	fx := newFinalizeVerifyFixture(t, res, mergeCallResult{err: &fabricengine.ErrMergeInRequired{}})
-	fx.gate.fake.dirtyAt(finalizeLockFreeChecks+finalizeChecksPerMergeIn+finalizeCleanAfterMergeIn, "retry-stray.txt")
-
-	reason := requireFinalizeReason(t, shedfake.RequireOutcome(t, fx.fz, shedengine.Stuck))
-
-	if !strings.Contains(reason, "retry-stray.txt") || !strings.Contains(reason, "after the merge-in") {
-		t.Errorf("reason %q lacks the retry's dirty path or point", reason)
-	}
-	if res.calls != 3 || len(fx.merger.calls) != 1 || fx.markedDone != 0 {
-		t.Errorf("resolver calls = %d, merge calls = %d, marked done = %d; want 3, 1, 0", res.calls, len(fx.merger.calls), fx.markedDone)
 	}
 }

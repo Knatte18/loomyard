@@ -15,40 +15,20 @@ import (
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 )
 
-// queueUpkeep is a write to the whole landing queue that a parent lock holder makes before it acts on its own entry.
-type queueUpkeep int
-
-const (
-	// upkeepBackstop finishes the records of a move whose mover did not.
-	upkeepBackstop queueUpkeep = iota
-	// upkeepPrune drops the entries of dead runs that hold no outcome and are not held.
-	upkeepPrune
-)
-
-// queueUpkeepOrder returns the queue upkeep a parent lock holder makes, in the order it makes it.
-// The backstop comes first: it gives the runs a dead mover had landed their landed outcome,
-// and the prune drops a dead run's entry only when it holds no outcome and is not held.
-func queueUpkeepOrder() []queueUpkeep {
-	return []queueUpkeep{upkeepBackstop, upkeepPrune}
-}
-
-// runQueueUpkeep makes the queue upkeep writes in their order, and makes none when the run has no landing queue.
-// It is called under the parent lock.
+// runQueueUpkeep finishes the records of a move whose mover did not, and drops the queue entries dead runs left.
+// It does nothing when the run has no landing queue.
+// The caller must hold the parent lock.
 func (fz *Finalize) runQueueUpkeep() error {
 	if fz.deps.Queue == nil {
 		return nil
 	}
-	for _, step := range queueUpkeepOrder() {
-		switch step {
-		case upkeepBackstop:
-			if _, err := fz.deps.Queue.Backstop(fz.deps.Backstop); err != nil {
-				return fmt.Errorf("landingshed: %s: finish an earlier landing's records: %w", finalizeName, err)
-			}
-		case upkeepPrune:
-			if _, err := fz.deps.Queue.Prune(); err != nil {
-				return fmt.Errorf("landingshed: %s: prune the landing queue: %w", finalizeName, err)
-			}
-		}
+	// The backstop comes first: it gives the runs a dead mover had landed their landed outcome,
+	// and the prune drops a dead run's entry only when it holds no outcome and is not held.
+	if _, err := fz.deps.Queue.Backstop(fz.deps.Backstop); err != nil {
+		return fmt.Errorf("landingshed: %s: finish an earlier landing's records: %w", finalizeName, err)
+	}
+	if _, err := fz.deps.Queue.Prune(); err != nil {
+		return fmt.Errorf("landingshed: %s: prune the landing queue: %w", finalizeName, err)
 	}
 	return nil
 }

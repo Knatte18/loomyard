@@ -24,7 +24,10 @@ outcome: >-
   removed the hand-written webster state and the hand-written board and tapestry config seeds;
   the test cut of `internal/landingshed`'s Finalize tests removed `orderedResolver`
   and gave the hub flow a real gate command,
-  while the scripted resolvers and parent pair of its kept `tier0` tests still stand.
+  while the scripted resolvers and parent pair of its kept `tier0` tests still stand;
+  the test cut of that package's gate, queue and lock tests
+  removed the hand-built run histories of its batch wait tests,
+  while the fake verify tree and fixer seats of its kept `tier0` tests still stand.
 ```
 
 Task `no-fake-other-modules`, 2026-11-26, read from the tree at `248543129`.

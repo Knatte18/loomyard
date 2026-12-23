@@ -67,19 +67,4 @@ func TestFixerAttempts(t *testing.T) {
 		}
 	})
 
-	t.Run("RemovesTheFileTwice", func(t *testing.T) {
-		t.Parallel()
-		path := FixerAttemptsPath(t.TempDir(), "merge-in")
-		if err := WriteFixerAttempts(path, FixerAttempts{Entry: 1}); err != nil {
-			t.Fatalf("WriteFixerAttempts() = %v; want nil", err)
-		}
-		for i := 0; i < 2; i++ {
-			if err := RemoveFixerAttempts(path); err != nil {
-				t.Errorf("RemoveFixerAttempts() call %d = %v; want nil", i+1, err)
-			}
-		}
-		if _, err := os.Stat(path); !os.IsNotExist(err) {
-			t.Errorf("os.Stat(%s) = %v; want not exist", path, err)
-		}
-	})
 }

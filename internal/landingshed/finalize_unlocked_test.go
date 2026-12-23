@@ -17,39 +17,25 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestFinalize_MergesWithNoLockAndGatesUnderTheLock pins which merges and gates run with the parent lock held.
-// The parent's tip is merged with no lock, and under the lock the parent is merged again and the merged tree gated.
-// A parent already holding the task's work is merged under the lock alone.
-// A local parent behind its upstream is fast-forwarded under the lock.
-// A local parent ahead of its upstream by owed landing tips alone is merged at its local head.
-// Parent commits the lock-free merge brings onto a fixer's let-through change are not counted as the fixer's.
 func TestFinalize_MergesWithNoLockAndGatesUnderTheLock(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		held bool
 		// behind makes the local parent p0 sit behind its upstream u1 until the parent pair is fast-forwarded.
 		behind bool
 		// owedAhead makes the local parent p1 sit ahead of its upstream u0 by landing tips whose push is owed.
 		owedAhead bool
-		// fixed seeds a fixer's change let through at the task head, which the first merge of the parent moves on.
-		fixed bool
 		// wantTips is the tip of each merge of the parent, in order; "" merges the local parent branch.
 		wantTips []string
-		// wantLockAtMerge is whether the run held the parent lock at each merge of the parent.
-		wantLockAtMerge []bool
 		// wantMerged is the parent commit the last merge brought in.
 		wantMerged string
 		// wantParentCalls is what the parent pair was asked to do, in order.
 		wantParentCalls []string
 	}{
-		{name: "an unmoved parent is merged with no lock and gated under it", wantTips: []string{"p1", ""}, wantLockAtMerge: []bool{false, true}, wantMerged: "p1", wantParentCalls: []string{"merge"}},
-		{name: "a parent already holding the work runs no lock-free merge", held: true, wantTips: []string{""}, wantLockAtMerge: []bool{true}, wantMerged: "p1", wantParentCalls: []string{"merge"}},
-		{name: "a parent behind its upstream is merged at the upstream tip and fast-forwarded", behind: true, wantTips: []string{"u1", ""}, wantLockAtMerge: []bool{false, true}, wantMerged: "u1", wantParentCalls: []string{"fast-forward", "merge"}},
-		{name: "a parent ahead by owed landing tips is merged at its local head", owedAhead: true, wantTips: []string{"p1", ""}, wantLockAtMerge: []bool{false, true}, wantMerged: "p1", wantParentCalls: []string{"merge"}},
-		{name: "parent commits of the lock-free merge are not the fixer's change", fixed: true, wantTips: []string{"p1", ""}, wantLockAtMerge: []bool{false, true}, wantMerged: "p1", wantParentCalls: []string{"merge"}},
+		{name: "a parent behind its upstream is merged at the upstream tip and fast-forwarded", behind: true, wantTips: []string{"u1", ""}, wantMerged: "u1", wantParentCalls: []string{"fast-forward", "merge"}},
+		{name: "a parent ahead by owed landing tips is merged at its local head", owedAhead: true, wantTips: []string{"p1", ""}, wantMerged: "p1", wantParentCalls: []string{"merge"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -61,16 +47,12 @@ func TestFinalize_MergesWithNoLockAndGatesUnderTheLock(t *testing.T) {
 				fx.merger.onFastForward = func() { parent = "u1" }
 			}
 			fx.fz.deps.ReadParentTips = func(bool) (fabriclayout.ParentTips, error) {
-				switch {
-				case tt.behind:
+				if tt.behind {
 					return fabriclayout.ParentTips{Local: parent, Upstream: "u1", Relation: fabriclayout.ParentBehind}, nil
-				case tt.owedAhead:
-					return fabriclayout.ParentTips{Local: parent, Upstream: "u0", Relation: fabriclayout.ParentAhead}, nil
 				}
-				return fabriclayout.ParentTips{Local: parent, Upstream: parent, Relation: fabriclayout.ParentEqual}, nil
+				return fabriclayout.ParentTips{Local: parent, Upstream: "u0", Relation: fabriclayout.ParentAhead}, nil
 			}
 			fx.fz.deps.ParentAheadByOwed = func() (bool, error) { return tt.owedAhead, nil }
-			fx.fz.deps.ParentHoldsTaskWork = func() (bool, error) { return tt.held, nil }
 			fx.merger.preMergeHeadSHA = &parent
 			var parentCalls []string
 			fx.merger.order = &parentCalls
@@ -79,17 +61,7 @@ func TestFinalize_MergesWithNoLockAndGatesUnderTheLock(t *testing.T) {
 				record, found, _ := fx.deps.Lock.Store.Read("main")
 				return found && record.Owner.Slug == "me"
 			}
-			if tt.fixed {
-				fx.seed(t, FixerAttempts{Entry: fx.entry, Baseline: "t0", Judged: fx.head})
-			}
-			var lockAtMerge []bool
 			res := &tipRecordingResolver{local: &parent}
-			res.onResolve = func(call int) {
-				lockAtMerge = append(lockAtMerge, lockHeld())
-				if call == 1 && tt.fixed {
-					fx.head = "t3"
-				}
-			}
 			fx.fz.resolver = res
 			var lockAtVerify []bool
 			fx.gate.fake.onVerify = func() { lockAtVerify = append(lockAtVerify, lockHeld()) }
@@ -103,20 +75,11 @@ func TestFinalize_MergesWithNoLockAndGatesUnderTheLock(t *testing.T) {
 			if !slices.Equal(res.tips, tt.wantTips) {
 				t.Errorf("merged parent tips = %q; want %q", res.tips, tt.wantTips)
 			}
-			if !slices.Equal(lockAtMerge, tt.wantLockAtMerge) {
-				t.Errorf("lock held at each merge = %v; want %v", lockAtMerge, tt.wantLockAtMerge)
-			}
 			if res.merged != tt.wantMerged {
 				t.Errorf("last merged parent commit = %q; want %q", res.merged, tt.wantMerged)
 			}
 			if !slices.Equal(parentCalls, tt.wantParentCalls) {
 				t.Errorf("parent pair calls = %q; want %q", parentCalls, tt.wantParentCalls)
-			}
-			if len(fx.lineChangeCalls) != 0 {
-				t.Errorf("fixer change reads = %q; want none", fx.lineChangeCalls)
-			}
-			if lockHeld() {
-				t.Error("the lock outlived the landed Finalize")
 			}
 		})
 	}

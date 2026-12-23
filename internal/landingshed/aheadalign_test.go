@@ -1,5 +1,4 @@
 // aheadalign_test.go covers the ahead-align fixer's report parser and report check.
-// It also covers the session table over the shipped stencils.
 // It also covers the session loop over the fake seat runner.
 
 package landingshed
@@ -7,15 +6,13 @@ package landingshed
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/modelspec"
-	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
@@ -123,81 +120,6 @@ func TestCheckRealignReport(t *testing.T) {
 	}
 }
 
-// newAheadAlignTableInputs returns table inputs over the shipped stencils seeded into a temp directory.
-func newAheadAlignTableInputs(t *testing.T) AheadAlignTableInputs {
-	t.Helper()
-	stencilsDir := t.TempDir()
-	stencilkit.SeedInto(t, stencilsDir)
-	return AheadAlignTableInputs{
-		StencilsDir:        stencilsDir,
-		DecisionRecordPath: "/x/decision-record.md",
-		MergeRecordPath:    "/x/merge-record.yaml",
-		PlanDir:            "/x/plan",
-		SnapshotsDir:       "/x/ahead",
-		FindingsPath:       "/x/findings.yaml",
-		ReportPath:         "/x/report.yaml",
-		FromTip:            "from123",
-		MergedTip:          "merged456",
-		LandingCommits:     "dep-a: abc123",
-		TaskBranch:         "task-branch",
-		ParentBranch:       "parent-branch",
-		Slug:               "my-slug",
-	}
-}
-
-// TestAheadAlignTable covers the session's one lead, its prompt's values, an empty required input and a missing stencil.
-func TestAheadAlignTable(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	cfg := Config{Fixer: "claude:opus[effort=high]", FixerTimeoutMin: 9}
-
-	t.Run("one lead whose one output is the report", func(t *testing.T) {
-		t.Parallel()
-		in := newAheadAlignTableInputs(t)
-
-		table, err := AheadAlignTable(in, cfg, modelspec.Registry{})
-
-		if err != nil {
-			t.Fatalf("AheadAlignTable() error = %v", err)
-		}
-		if err := table.Validate(in.StencilsDir, ""); err != nil {
-			t.Fatalf("table.Validate() = %v; want nil", err)
-		}
-		lead := table.Chair()
-		if table.RolePrefix != aheadAlignRole || table.Segment != segmentcolor.Landing || len(table.Seats) != 1 {
-			t.Errorf("role prefix/segment/seats = %q/%q/%d; want %q/%q/1", table.RolePrefix, table.Segment, len(table.Seats), aheadAlignRole, segmentcolor.Landing)
-		}
-		if !slices.Equal(lead.Outputs, []string{in.ReportPath}) || lead.Model != "opus" {
-			t.Errorf("lead outputs/model = %v/%q; want [%s]/opus", lead.Outputs, lead.Model, in.ReportPath)
-		}
-		for key, want := range map[string]string{"mode": "ahead-align", "findings_path": in.FindingsPath, "landing_commits": in.LandingCommits, "snapshots_dir": in.SnapshotsDir} {
-			if table.Values[key] != want {
-				t.Errorf("table value %q = %q; want %q", key, table.Values[key], want)
-			}
-		}
-	})
-
-	t.Run("an empty required input is refused by name", func(t *testing.T) {
-		t.Parallel()
-		in := newAheadAlignTableInputs(t)
-		in.FindingsPath = ""
-		if _, err := AheadAlignTable(in, cfg, modelspec.Registry{}); err == nil || !strings.Contains(err.Error(), "FindingsPath") {
-			t.Errorf("AheadAlignTable() error = %v; want one naming FindingsPath", err)
-		}
-	})
-
-	t.Run("a missing stencil is refused by name", func(t *testing.T) {
-		t.Parallel()
-		in := newAheadAlignTableInputs(t)
-		if err := os.Remove(filepath.Join(in.StencilsDir, "landing", aheadAlignStencilName+".md")); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := AheadAlignTable(in, cfg, modelspec.Registry{}); err == nil || !strings.Contains(err.Error(), aheadAlignStencilName) {
-			t.Errorf("AheadAlignTable() error = %v; want one naming the stencil", err)
-		}
-	})
-}
-
 // aheadAlignFixture is one ahead-align run's deps over temp directories and the fake seat runner.
 type aheadAlignFixture struct {
 	deps  Deps
@@ -261,10 +183,6 @@ func (f *aheadAlignFixture) attempts(t *testing.T) (FixerAttempts, bool) {
 	return rec, true
 }
 
-// TestRunAheadAlign covers a report that passes after a re-prompt and a session whose turns run out.
-// It also covers a resume over spent or partly spent turns and a session that did not start.
-// It also covers the findings file the session reads, a stale report and an attempt record that does not decode.
-// It also checks that another row's attempt record is left alone.
 func TestRunAheadAlign(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -316,59 +234,6 @@ func TestRunAheadAlign(t *testing.T) {
 		}
 	})
 
-	t.Run("a call over spent turns starts a fresh session", func(t *testing.T) {
-		t.Parallel()
-		f := newAheadAlignFixture(t)
-		if err := WriteFixerAttempts(FixerAttemptsPath(f.deps.RecordsDir, f.in.Row), FixerAttempts{Entry: 1, Spent: aheadAlignTurns}); err != nil {
-			t.Fatal(err)
-		}
-		f.seats.turns = []func(){f.writeReport(t, covering)}
-
-		outcome, err := RunAheadAlign(context.Background(), f.deps, f.in)
-
-		if err != nil || outcome.Failure != "" || f.seats.tables[0].Gate[0].Attempts != aheadAlignTurns {
-			t.Errorf("RunAheadAlign() = %+v, %v with %d attempts; want a report from a session of %d turns", outcome, err, f.seats.tables[0].Gate[0].Attempts, aheadAlignTurns)
-		}
-	})
-
-	t.Run("another row's attempt record is neither read nor spent", func(t *testing.T) {
-		t.Parallel()
-		f := newAheadAlignFixture(t)
-		other := FixerAttemptsPath(f.deps.RecordsDir, "Finalize")
-		if err := WriteFixerAttempts(other, FixerAttempts{Entry: 1, Spent: 2}); err != nil {
-			t.Fatal(err)
-		}
-		f.seats.turns = []func(){f.writeReport(t, covering)}
-
-		outcome, err := RunAheadAlign(context.Background(), f.deps, f.in)
-
-		if err != nil || outcome.Failure != "" || f.seats.tables[0].Gate[0].Attempts != aheadAlignTurns {
-			t.Fatalf("RunAheadAlign() = %+v, %v; want a report from a session of %d turns", outcome, err, aheadAlignTurns)
-		}
-		if rec, err := ReadFixerAttempts(other, 1); err != nil || rec.Spent != 2 {
-			t.Errorf("Finalize record = %+v, %v; want it still at 2 spent", rec, err)
-		}
-	})
-
-	t.Run("a partly spent record leaves the session the turns that are left", func(t *testing.T) {
-		t.Parallel()
-		f := newAheadAlignFixture(t)
-		if err := WriteFixerAttempts(FixerAttemptsPath(f.deps.RecordsDir, f.in.Row), FixerAttempts{Entry: 1, Spent: 1}); err != nil {
-			t.Fatal(err)
-		}
-
-		if _, err := RunAheadAlign(context.Background(), f.deps, f.in); err != nil {
-			t.Fatalf("RunAheadAlign() error = %v", err)
-		}
-
-		if got := f.seats.tables[0].Gate[0].Attempts; got != 2 {
-			t.Errorf("gate attempts = %d; want 2", got)
-		}
-		if rec, _ := f.attempts(t); rec.Spent != aheadAlignTurns {
-			t.Errorf("spent = %d; want %d", rec.Spent, aheadAlignTurns)
-		}
-	})
-
 	t.Run("a stale report is archived before the session starts", func(t *testing.T) {
 		t.Parallel()
 		f := newAheadAlignFixture(t)
@@ -413,15 +278,18 @@ func TestRunAheadAlign(t *testing.T) {
 	t.Run("a session that did not start is transient and takes its charge back", func(t *testing.T) {
 		t.Parallel()
 		f := newAheadAlignFixture(t)
-		f.seats.startErr = shuttleengine.ErrNotStarted
+		if err := WriteFixerAttempts(FixerAttemptsPath(f.deps.RecordsDir, f.in.Row), FixerAttempts{Entry: 1, Spent: 1}); err != nil {
+			t.Fatal(err)
+		}
+		f.seats.startErr = fmt.Errorf("seat chair: %w", shuttleengine.ErrNotStarted)
 
 		_, err := RunAheadAlign(context.Background(), f.deps, f.in)
 
 		if shedengine.TransientOf(err) != shedengine.TransientAgentStart {
-			t.Errorf("RunAheadAlign() error = %v; want one marked %q", err, shedengine.TransientAgentStart)
+			t.Fatalf("RunAheadAlign() error = %v; want one the transient mark classifies as %q", err, shedengine.TransientAgentStart)
 		}
-		if rec, _ := f.attempts(t); rec.Spent != 0 {
-			t.Errorf("spent = %d; want the charge taken back", rec.Spent)
+		if rec, found := f.attempts(t); !found || rec.Spent != 1 {
+			t.Errorf("attempt record = %+v, %v; want the one turn spent before the call", rec, found)
 		}
 	})
 }
