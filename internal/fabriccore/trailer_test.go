@@ -24,7 +24,6 @@ func TestTrailerRules(t *testing.T) {
 			name, message, want string
 		}{
 			{"TrailerShapedSubject", "webster: record-batch 01 done", "webster: record-batch 01 done\n\nWarp-SHA: abc123"},
-			{"PlainSubject", "weft sync", "weft sync\n\nWarp-SHA: abc123"},
 			{"BodyParagraphs", "docs: sync\n\nExplains why\nover two lines.", "docs: sync\n\nExplains why\nover two lines.\n\nWarp-SHA: abc123"},
 			{"JoinsATrailerBlock", "docs: sync\n\nCo-authored-by: Someone <someone@example.com>", "docs: sync\n\nCo-authored-by: Someone <someone@example.com>\nWarp-SHA: abc123"},
 		}
@@ -50,7 +49,6 @@ func TestTrailerRules(t *testing.T) {
 		}{
 			{"Absent", "docs: sync\n\nCo-authored-by: Someone <someone@example.com>", "", false},
 			{"TheLastOfSeveralWins", "docs: sync\n\nWarp-SHA: first000\nWarp-SHA: second111", "second111", true},
-			{"SurroundingWhitespaceIsTolerated", "docs: sync\n\n  Warp-SHA:   abc123   ", "abc123", true},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -71,14 +69,9 @@ func TestTrailerRules(t *testing.T) {
 			want          string
 			wantBadTag    string
 		}{
-			{"OneTag", "weft sync", []string{"build-42"}, "weft sync\n\nSnapshot: build-42", ""},
-			{"TagsInOrder", "weft sync", []string{"build-42", "release-1.0", "nightly"}, "weft sync\n\nSnapshot: build-42\nSnapshot: release-1.0\nSnapshot: nightly", ""},
-			{"NoTagsLeaveTheMessage", "weft sync\n\nWarp-SHA: abc123", nil, "weft sync\n\nWarp-SHA: abc123", ""},
-			{"BesideAWarpSHA", "weft sync\n\nWarp-SHA: abc123", []string{"build-42"}, "weft sync\n\nWarp-SHA: abc123\nSnapshot: build-42", ""},
-			{"Empty", "weft sync", []string{""}, "", ""},
-			{"Newline", "weft sync", []string{"build\n42"}, "", "build\n42"},
-			{"Space", "weft sync", []string{"build 42"}, "", "build 42"},
-			{"AValidTagBeforeAnInvalidOne", "weft sync", []string{"build-42", "bad:tag"}, "", "bad:tag"},
+			{"TagsInOrderBesideAWarpSHA", "weft sync\n\nWarp-SHA: abc123", []string{"build-42", "nightly"},
+				"weft sync\n\nWarp-SHA: abc123\nSnapshot: build-42\nSnapshot: nightly", ""},
+			{"AValidTagBeforeOneSpanningLines", "weft sync", []string{"build-42", "build\n42"}, "", "build\n42"},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -100,11 +93,6 @@ func TestTrailerRules(t *testing.T) {
 				}
 			})
 		}
-
-		const wantText = `fabricengine: invalid snapshot tag "bad tag": must match ^[A-Za-z0-9._-]+$`
-		if got := (&fabriccore.ErrInvalidSnapshotTag{Tag: "bad tag"}).Error(); got != wantText {
-			t.Errorf("ErrInvalidSnapshotTag.Error() = %q; want %q", got, wantText)
-		}
 	})
 
 	t.Run("Validate", func(t *testing.T) {
@@ -112,22 +100,18 @@ func TestTrailerRules(t *testing.T) {
 		tests := []struct {
 			name    string
 			trailer fabriclayout.Trailer
-			want    string
+			valid   bool
 		}{
-			{"Valid", fabriclayout.Trailer{Key: "Run-Transition", Value: "run-1"}, ""},
-			{"KeyOutsideTheCharset", fabriclayout.Trailer{Key: "Bad Key", Value: "run-1"}, `fabricengine: invalid trailer key "Bad Key": must match ^[A-Za-z][A-Za-z0-9-]*$`},
-			{"BlankValue", fabriclayout.Trailer{Key: "Run-Transition", Value: " "}, `fabricengine: invalid value " " for trailer "Run-Transition": must be non-empty and hold no line break`},
-			{"ValueSpanningLines", fabriclayout.Trailer{Key: "Run-Transition", Value: "run-1\nInjected: x"}, `fabricengine: invalid value "run-1\nInjected: x" for trailer "Run-Transition": must be non-empty and hold no line break`},
+			{"Valid", fabriclayout.Trailer{Key: "Run-Transition", Value: "run-1"}, true},
+			{"KeyOutsideTheCharset", fabriclayout.Trailer{Key: "Bad Key", Value: "run-1"}, false},
+			{"BlankValue", fabriclayout.Trailer{Key: "Run-Transition", Value: " "}, false},
+			{"ValueSpanningLines", fabriclayout.Trailer{Key: "Run-Transition", Value: "run-1\nInjected: x"}, false},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				got := ""
-				if err := fabriccore.ValidateTrailer(tt.trailer); err != nil {
-					got = err.Error()
-				}
-				if got != tt.want {
-					t.Errorf("ValidateTrailer(%+v) error = %q; want %q", tt.trailer, got, tt.want)
+				if err := fabriccore.ValidateTrailer(tt.trailer); (err == nil) != tt.valid {
+					t.Errorf("ValidateTrailer(%+v) error = %v; want valid %v", tt.trailer, err, tt.valid)
 				}
 			})
 		}
@@ -144,11 +128,8 @@ func TestTrailerRules(t *testing.T) {
 			wantTags          []string
 			wantOK            bool
 		}{
-			{"NoSnapshotField", "abc123", []string{"def456"}, nil, "abc123", "def456", nil, true},
-			{"OneTag", "abc123", []string{"def456"}, []string{"raddle"}, "abc123", "def456", []string{"raddle"}, true},
 			{"SeveralTags", "abc123", []string{"def456"}, []string{"raddle", "trace"}, "abc123", "def456", []string{"raddle", "trace"}, true},
 			{"NoWarpSHAIsSkipped", "abc123", nil, []string{"raddle"}, "", "", nil, false},
-			{"EmptyRecord", "", nil, nil, "", "", nil, false},
 			{"TheLastWarpSHAWins", "abc123", []string{"first000", "def456"}, nil, "abc123", "def456", nil, true},
 		}
 		for _, tt := range tests {

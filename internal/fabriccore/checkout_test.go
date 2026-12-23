@@ -5,6 +5,7 @@ package fabriccore_test
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
@@ -15,16 +16,11 @@ func TestCheckoutFlow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	failure := errors.New("failed")
-	allFields := []fabriccore.Field{
-		fabriccore.FieldCheckoutGuards, fabriccore.FieldCheckoutTarget, fabriccore.FieldCheckoutBranches,
-	}
-	// upTo is the snapshot of a checkout that has made the first reads, as change leaves its facts.
-	upTo := func(reads int, change func(*fabriccore.CheckoutFacts), outcomes ...fabriccore.Outcome) fabriccore.Snapshot {
-		facts := fabriccore.CheckoutFacts{Branch: "next", CodeBranch: "trunk", RecordsBranch: "trunk-weft", Read: map[fabriccore.Field]bool{}}
-		for _, field := range allFields[:reads] {
-			facts.Read[field] = true
-		}
+	// at is the snapshot of a checkout that has made every read, as change leaves its facts.
+	at := func(change func(*fabriccore.CheckoutFacts), outcomes ...fabriccore.Outcome) fabriccore.Snapshot {
+		facts := fabriccore.CheckoutFacts{Branch: "next", CodeBranch: "trunk", RecordsBranch: "trunk-weft", Read: map[fabriccore.Field]bool{
+			fabriccore.FieldCheckoutGuards: true, fabriccore.FieldCheckoutTarget: true, fabriccore.FieldCheckoutBranches: true,
+		}}
 		if change != nil {
 			change(&facts)
 		}
@@ -47,64 +43,36 @@ func TestCheckoutFlow(t *testing.T) {
 		Owner: fabriccore.OwnedManaged, Dirt: fabriccore.DirtyCheckedOut, Undo: true,
 	}
 
-	recordsFailed := ranActions(true, codeTo, recordsTo)
 	wireFailed := ranActions(true, codeTo, recordsTo, wire)
-	// created marks the forward records switch of outcomes as one that forked or adopted its branch.
-	created := func(outcomes ...fabriccore.Outcome) []fabriccore.Outcome {
-		outcomes = append([]fabriccore.Outcome{}, outcomes...)
-		outcomes[1].Produced.Created = true
-		return outcomes
-	}
-	detached := func(facts *fabriccore.CheckoutFacts) { facts.RecordsBranch = "" }
-
-	checkFlow(t, fabriccore.CheckoutRule, []flowRow{
-		{"AsksTheGuards", upTo(0, nil), read(fabriccore.PhasePreLock, fabriccore.FieldCheckoutGuards)},
-		{"EmptyMarkerFirst", upTo(1, func(f *fabriccore.CheckoutFacts) {
-			f.EmptyMarker, f.MoveRecord = errors.New("empty marker"), errors.New("move record")
-		}), refusal("empty marker", "")},
-		{"MoveRecord", upTo(1, func(f *fabriccore.CheckoutFacts) {
-			f.MoveRecord, f.MergeBlocked = errors.New("move record"), true
-		}), refusal("move record", "")},
-		{"MoveRecordReadFailed", upTo(1, func(f *fabriccore.CheckoutFacts) { f.MoveRecordErr = failure }), done},
-		{"MergeReadFailed", upTo(1, func(f *fabriccore.CheckoutFacts) { f.MergeErr = failure }), done},
-		{"MergeInProgress", upTo(1, func(f *fabriccore.CheckoutFacts) { f.MergeBlocked, f.RecordsDirty = true, true }),
-			refusal("a merge is in progress", `run "lym fabric merge --continue" or "lym fabric merge --abort" first`)},
-		{"DirtyReadFailed", upTo(1, func(f *fabriccore.CheckoutFacts) { f.DirtyErr = failure }), done},
-		{"RecordsDirty", upTo(1, func(f *fabriccore.CheckoutFacts) { f.RecordsDirty = true }),
-			refusal("weft worktree has uncommitted changes", "stash or commit before checkout")},
-		{"AsksTheTarget", upTo(1, nil), read(fabriccore.PhasePreLock, fabriccore.FieldCheckoutTarget)},
-		{"AnotherAnchor", upTo(2, func(f *fabriccore.CheckoutFacts) { f.AnchorRefusal = errors.New("another anchor") }),
-			refusal("another anchor", "")},
-		{"TargetReadFailed", upTo(2, func(f *fabriccore.CheckoutFacts) { f.TargetErr = failure }), done},
-		{"AsksTheBranches", upTo(2, nil), read(fabriccore.PhasePreLock, fabriccore.FieldCheckoutBranches)},
-		{"CodeBranchReadFailed", upTo(3, func(f *fabriccore.CheckoutFacts) { f.CodeBranchErr = failure }), done},
-
-		{"Switches", upTo(3, nil), list(codeTo, recordsTo, wire, refresh)},
-		{"Switched", upTo(3, nil, ranActions(false, codeTo, recordsTo, wire, refresh)...), done},
-		{"CodeSwitchFailed", upTo(3, nil, ranActions(true, codeTo)...), done},
-		{"RefreshFailedLeavesTheSwitch", upTo(3, nil, created(ranActions(true, codeTo, recordsTo, wire, refresh)...)...), done},
-		{"RecordsSwitchFailed", upTo(3, nil, recordsFailed...), list(codeBack, recordsBack)},
-		{"RecordsSwitchFailedAfterAdoption", upTo(3, nil, created(recordsFailed...)...), list(codeBack, recordsBack, drop)},
-		{"WiringFailed", upTo(3, nil, wireFailed...), list(codeBack, recordsBack)},
-		{"WiringFailedWithACreatedBranch", upTo(3, nil, created(wireFailed...)...), list(codeBack, recordsBack, drop)},
-		{"DetachedRecordsWorktree", upTo(3, detached, wireFailed...), list(codeBack)},
-		{"DetachedRecordsWorktreeWithACreatedBranch", upTo(3, detached, created(wireFailed...)...), list(codeBack, drop)},
-		{"FailedSwitchBackIsReadPast", upTo(3, nil, created(append(ranActions(true, codeTo, recordsTo), ranActions(true, codeBack)...)...)...),
-			list(recordsBack, drop)},
-		{"RolledBack", upTo(3, nil, created(append(ranActions(true, codeTo, recordsTo), ranActions(false, codeBack, recordsBack, drop)...)...)...),
-			done},
-	})
+	// createdFailed is a records switch that failed after it forked or adopted its branch.
+	createdFailed := ranActions(true, codeTo, recordsTo)
+	createdFailed[1].Produced.Created = true
 
 	type verdict struct{ Regenerate, RefreshFailed bool }
 	verdictOf := func(snapshot fabriccore.Snapshot) verdict {
 		regenerate, refreshFailed := fabriccore.CheckoutVerdict(snapshot)
 		return verdict{regenerate, refreshFailed}
 	}
-	checkVerdicts(t, "Verdict", verdictOf, []flowVerdictRow[verdict]{
-		{"Refused", upTo(1, func(f *fabriccore.CheckoutFacts) { f.RecordsDirty = true }), verdict{}},
-		{"CodeBranchReadFailed", upTo(3, func(f *fabriccore.CheckoutFacts) { f.CodeBranchErr = failure }), verdict{}},
-		{"RolledBack", upTo(3, nil, recordsFailed...), verdict{Regenerate: true}},
-		{"RefreshFailed", upTo(3, nil, ranActions(true, codeTo, recordsTo, wire, refresh)...), verdict{Regenerate: true, RefreshFailed: true}},
+	checkFlowEnds(t, fabriccore.CheckoutRule, verdictOf, []flowEndRow[verdict]{
+		{"EmptyMarker", at(func(f *fabriccore.CheckoutFacts) { f.EmptyMarker = errors.New("empty marker") }), refusal("empty marker", ""), verdict{}},
+		{"MoveRecord", at(func(f *fabriccore.CheckoutFacts) { f.MoveRecord = errors.New("move record") }), refusal("move record", ""), verdict{}},
+		{"MergeInProgress", at(func(f *fabriccore.CheckoutFacts) { f.MergeBlocked = true }),
+			refusal("a merge is in progress", `run "lym fabric merge --continue" or "lym fabric merge --abort" first`), verdict{}},
+		{"RecordsDirty", at(func(f *fabriccore.CheckoutFacts) { f.RecordsDirty = true }),
+			refusal("weft worktree has uncommitted changes", "stash or commit before checkout"), verdict{}},
+		{"AnotherAnchor", at(func(f *fabriccore.CheckoutFacts) { f.AnchorRefusal = errors.New("another anchor") }),
+			refusal("another anchor", ""), verdict{}},
+		{"AFailedReadSwitchesNothing", at(func(f *fabriccore.CheckoutFacts) { f.CodeBranchErr = errors.New("failed") }), done, verdict{}},
+
+		{"Switches", at(nil), list(codeTo, recordsTo, wire, refresh), verdict{}},
+		{"CodeSwitchFailed", at(nil, ranActions(true, codeTo)...), done, verdict{Regenerate: true}},
+		{"RefreshFailedLeavesTheSwitch", at(nil, ranActions(true, codeTo, recordsTo, wire, refresh)...), done,
+			verdict{Regenerate: true, RefreshFailed: true}},
+		{"RecordsSwitchFailedWithACreatedBranch", at(nil, createdFailed...), list(codeBack, recordsBack, drop), verdict{}},
+		{"WiringFailedKeepsABranchThatStood", at(nil, wireFailed...), list(codeBack, recordsBack), verdict{}},
+		{"DetachedRecordsWorktree", at(func(f *fabriccore.CheckoutFacts) { f.RecordsBranch = "" }, wireFailed...), list(codeBack), verdict{}},
+		{"FailedSwitchBackIsReadPast", at(nil, slices.Concat(createdFailed, ranActions(true, codeBack))...), list(recordsBack, drop), verdict{}},
+		{"RolledBack", at(nil, slices.Concat(createdFailed, ranActions(false, codeBack, recordsBack, drop))...), done, verdict{Regenerate: true}},
 	})
 
 	t.Run("PathsAreRelativeAndSorted", func(t *testing.T) {
@@ -115,10 +83,6 @@ func TestCheckoutFlow(t *testing.T) {
 		}
 		if want := []string{"c", "y"}; !reflect.DeepEqual(untracked, want) {
 			t.Errorf("untracked = %#v; want %#v", untracked, want)
-		}
-		changed, untracked = fabriccore.CheckoutPaths("/hub/pt", nil, nil)
-		if changed == nil || untracked == nil {
-			t.Errorf("CheckoutPaths(no paths) = %#v, %#v; want two empty lists", changed, untracked)
 		}
 	})
 }

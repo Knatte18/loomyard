@@ -184,7 +184,6 @@ func readPairOtherPrefix(reader *snapshotReader, l *lymcwd.Location, slug string
 	if _, err := reader.repo(repoDir).RemoteURL(originRemoteName); err != nil {
 		return nil
 	}
-	facts.CodeHasOrigin = true
 	weftRoot, err := RecordsRepoRoot(l)
 	if err != nil {
 		return fmt.Errorf("resolve weft repo root: %w", err)

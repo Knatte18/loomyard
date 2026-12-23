@@ -90,9 +90,8 @@ type PairBranchFacts struct {
 	LocalName                       string
 	OriginTaskName                  string
 	OriginRecordsName               string
-	// CodeHasOrigin and RecordsHasOrigin are whether each repository has an origin remote.
-	// Only the read of the other prefixes fills them, so false may mean it never asked.
-	CodeHasOrigin    bool
+	// RecordsHasOrigin is whether the records repository has an origin remote.
+	// Only the read of the other prefixes fills it, so false may mean it never asked.
 	RecordsHasOrigin bool
 	// OtherPrefix maps each origin branch ending in "/" and the slug to whether the records origin holds its records branch.
 	OtherPrefix map[string]bool

@@ -154,9 +154,8 @@ func removalLine(action fabriccore.Action) string {
 func walkRemoval(t *testing.T, hub fabriccore.RemoveFacts, fails []string, produced map[string]fabriccore.Produced) ([]string, fabriccore.Snapshot) {
 	t.Helper()
 
-	var snapshot fabriccore.Snapshot
 	var trace []string
-	read := func(fields []fabriccore.Field) {
+	onRead := func(snapshot *fabriccore.Snapshot, fields []fabriccore.Field) {
 		got := &snapshot.Remove
 		for _, field := range fields {
 			trace = append(trace, "read "+string(field))
@@ -172,32 +171,16 @@ func walkRemoval(t *testing.T, hub fabriccore.RemoveFacts, fails []string, produ
 			}
 		}
 	}
-	for range 20 {
-		answer := fabriccore.Removal(snapshot)
-		switch {
-		case answer.Phase != "":
-			read(answer.Read)
-			snapshot.Phases = append(snapshot.Phases, answer.Phase)
-		case len(answer.Actions) > 0:
-			for _, action := range answer.Actions {
-				line := removalLine(action)
-				trace = append(trace, line)
-				outcome := fabriccore.Outcome{Action: action, Class: fabriccore.OutcomeDone, Produced: produced[line]}
-				if slices.Contains(fails, line) {
-					outcome.Class, outcome.Detail = fabriccore.OutcomeFailed, "failed"
-				}
-				snapshot.Outcomes = append(snapshot.Outcomes, outcome)
-				if outcome.Class != fabriccore.OutcomeDone {
-					break
-				}
-			}
-			read(answer.Reread)
-		default:
-			return trace, snapshot
+	snapshot := walkFlow(t, fabriccore.Removal, fabriccore.Snapshot{}, onRead, func(action fabriccore.Action) fabriccore.Outcome {
+		line := removalLine(action)
+		trace = append(trace, line)
+		outcome := fabriccore.Outcome{Action: action, Class: fabriccore.OutcomeDone, Produced: produced[line]}
+		if slices.Contains(fails, line) {
+			outcome.Class, outcome.Detail = fabriccore.OutcomeFailed, "failed"
 		}
-	}
-	t.Fatalf("the rule did not end; trace %q", trace)
-	return nil, snapshot
+		return outcome
+	})
+	return trace, snapshot
 }
 
 func TestRemoval(t *testing.T) {

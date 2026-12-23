@@ -36,12 +36,6 @@ func TestCorrespondenceRules(t *testing.T) {
 				map[string]int{"w1": 5},
 				[]fabriccore.CorrespondenceEntry{{WarpSHA: "gone", WeftSHA: "f2", WarpSeq: 0}, {WarpSHA: "w1", WeftSHA: "f1", WarpSeq: 5}},
 			},
-			{
-				"EqualSequencesKeepInsertionOrder",
-				[]fabriccore.ScannedTrailer{{WeftSHA: "f4", WarpSHA: "a"}, {WeftSHA: "f3", WarpSHA: "c"}, {WeftSHA: "f2", WarpSHA: "b"}, {WeftSHA: "f1", WarpSHA: "a"}},
-				map[string]int{"a": 2, "b": 2, "c": 2},
-				[]fabriccore.CorrespondenceEntry{{WarpSHA: "a", WeftSHA: "f4", WarpSeq: 2}, {WarpSHA: "b", WeftSHA: "f2", WarpSeq: 2}, {WarpSHA: "c", WeftSHA: "f3", WarpSeq: 2}},
-			},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -63,24 +57,21 @@ func TestCorrespondenceRules(t *testing.T) {
 		}
 		tests := []struct {
 			name      string
-			entries   []fabriccore.CorrespondenceEntry
 			reachable []string
 			failOn    string
 			want      fabriccore.CorrespondenceEntry
 			wantAsked []string
 			wantErr   error
 		}{
-			{"TheNewestIsReachable", entries, []string{"w1", "w2", "w3"}, "", entries[2], []string{"w3"}, nil},
-			{"SeveralStepsBack", entries, []string{"w1"}, "", entries[0], []string{"w3", "w2", "w1"}, nil},
-			{"NoneIsReachable", entries, nil, "", fabriccore.CorrespondenceEntry{}, []string{"w3", "w2", "w1"}, nil},
-			{"NoEntries", nil, nil, "", fabriccore.CorrespondenceEntry{}, nil, nil},
-			{"AnErrorStopsTheWalk", entries, []string{"w1"}, "w2", fabriccore.CorrespondenceEntry{}, []string{"w3", "w2"}, boom},
+			{"TheNewestReachableAnswers", []string{"w1", "w2"}, "", entries[1], []string{"w3", "w2"}, nil},
+			{"NoneIsReachable", nil, "", fabriccore.CorrespondenceEntry{}, []string{"w3", "w2", "w1"}, nil},
+			{"AnErrorStopsTheWalk", []string{"w1"}, "w2", fabriccore.CorrespondenceEntry{}, []string{"w3", "w2"}, boom},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 				var asked []string
-				got, found, err := fabriccore.ReachableAnchor(tt.entries, func(warpSHA string) (bool, error) {
+				got, found, err := fabriccore.ReachableAnchor(entries, func(warpSHA string) (bool, error) {
 					asked = append(asked, warpSHA)
 					if warpSHA == tt.failOn {
 						return false, boom

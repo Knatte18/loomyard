@@ -69,24 +69,17 @@ func walkCleanup(t *testing.T, facts fabriccore.CleanupFacts, fails string, remo
 	t.Helper()
 
 	facts.Branches = slices.Clone(facts.Branches)
-	var snapshot fabriccore.Snapshot
 	var trace []string
 	var job *fabriccore.TeardownJob
-	for range 10 {
-		answer := fabriccore.CleanupOrphan(snapshot)
-		if answer.Phase != "" {
-			if answer.Phase != fabriccore.PhaseUnderLock || !slices.Equal(answer.Read, []fabriccore.Field{fabriccore.FieldCleanup}) {
-				t.Fatalf("CleanupOrphan() asks %s %q; want the orphan read under the lock", answer.Phase, answer.Read)
+	end := walkFlow(t, fabriccore.CleanupOrphan, fabriccore.Snapshot{},
+		func(snapshot *fabriccore.Snapshot, fields []fabriccore.Field) {
+			phase := snapshot.Phases[len(snapshot.Phases)-1]
+			if phase != fabriccore.PhaseUnderLock || !slices.Equal(fields, []fabriccore.Field{fabriccore.FieldCleanup}) {
+				t.Fatalf("CleanupOrphan() reads %q in phase %s; want the cleanup facts under the lock", fields, phase)
 			}
-			snapshot.Phases = append(snapshot.Phases, answer.Phase)
 			snapshot.Cleanup = facts
-			continue
-		}
-		if len(answer.Actions) == 0 {
-			facts.Branches[facts.Current].Orphan.Outcomes = snapshot.Outcomes
-			return trace, job, facts
-		}
-		for _, action := range answer.Actions {
+		},
+		func(action fabriccore.Action) fabriccore.Outcome {
 			line := strings.TrimSpace(string(action.Kind) + " " + action.Ref + action.Seam)
 			trace = append(trace, line)
 			outcome := fabriccore.Outcome{Action: action, Class: fabriccore.OutcomeDone}
@@ -96,14 +89,10 @@ func walkCleanup(t *testing.T, facts fabriccore.CleanupFacts, fails string, remo
 			if action.Kind == fabriccore.ActionSeamCall {
 				job, outcome.Produced = action.Job, remote
 			}
-			snapshot.Outcomes = append(snapshot.Outcomes, outcome)
-			if line == fails {
-				break
-			}
-		}
-	}
-	t.Fatal("CleanupOrphan() did not end")
-	return nil, nil, facts
+			return outcome
+		})
+	facts.Branches[facts.Current].Orphan.Outcomes = end.Outcomes
+	return trace, job, facts
 }
 
 func TestCleanupSweep(t *testing.T) {

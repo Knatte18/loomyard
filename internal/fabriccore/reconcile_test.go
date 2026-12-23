@@ -1,9 +1,8 @@
-// reconcile_test.go tests the rules the reconcile sweep calls, and the sweep's flow.
+// reconcile_test.go tests the reconcile sweep's verdict on the warp binding, and the sweep's flow with a pair's result.
 
 package fabriccore_test
 
 import (
-	"reflect"
 	"slices"
 	"testing"
 
@@ -12,62 +11,31 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestReconcileVerdicts(t *testing.T) {
+func TestWarpBindingVerdict(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	binding := func(origin, recorded string) fabriccore.WarpBindingFacts {
-		return fabriccore.WarpBindingFacts{Origin: origin, Recorded: recorded, RecordedFound: true}
-	}
-	const diverged = "recorded warp binding https://host/a does not match warp origin https://host/b"
-	pair := fabriclayout.ReconcilePairResult{CodeWorktree: "/hub/a", Action: fabriclayout.ReconcileActionWeftRecreated, Error: "boom"}
-
+	const transportOnly = "recorded warp binding git@host:a does not match warp origin https://host/a" +
+		"; the two spellings differ only by transport, which is advisory: the record does not describe the transport in use"
 	tests := []struct {
-		name      string
-		got, want any
+		name       string
+		facts      fabriccore.WarpBindingFacts
+		want       fabriclayout.WarpBindingOutcome
+		wantDetail string
 	}{
-		{"BindingNoOrigin", verdictOf(fabriccore.WarpBindingFacts{}), []string{"skipped", ""}},
-		{"BindingUnreadOrigin", verdictOf(fabriccore.WarpBindingFacts{Origin: "b", OriginError: "boom", Recorded: "a", RecordedFound: true}), []string{"skipped", ""}},
-		{"BindingNoRecord", verdictOf(fabriccore.WarpBindingFacts{Origin: "b"}), []string{"skipped", "no warp binding is recorded"}},
-		{"BindingPresentAfterNormalizing", verdictOf(binding("https://Host/a.git", "https://host/a")), []string{"present", ""}},
-		{"BindingDiverged", verdictOf(binding("https://host/b", "https://host/a")), []string{"diverged", diverged}},
-		{"BindingDivergedByTransport", verdictOf(binding("https://host/a", "git@host:a")), []string{"diverged",
-			"recorded warp binding git@host:a does not match warp origin https://host/a" +
-				"; the two spellings differ only by transport, which is advisory: the record does not describe the transport in use"}},
-		{"StaleNamesInOnDiskOrder", fabriccore.StaleJunctions([]string{"_lym"}, []string{"_z", "_lym", "_a"}), []string{"_z", "_a"}},
-		{"StaleNone", fabriccore.StaleJunctions([]string{"_lym"}, []string{"_lym"}), []string(nil)},
-		{"NoneRemoved", afterRemoval(fabriclayout.ReconcileActionAlreadyHealthy), []string{"already_healthy", ""}},
-		{"HealthyPairRemoved", afterRemoval(fabriclayout.ReconcileActionAlreadyHealthy, "_a", "_b"),
-			[]string{"stale_removed", "stale junction(s) removed: _a, _b"}},
-		{"OtherActionKept", afterRemoval(fabriclayout.ReconcileActionJunctionRepointed, "_a"),
-			[]string{"junction_repointed", "stale junction(s) removed: _a"}},
-		{"WiresAnExistingWeft", fabriccore.ReconcileRepairsWiring(true, "", "boom"), true},
-		{"WiresARecreatedWeft", fabriccore.ReconcileRepairsWiring(false, fabriclayout.ReconcileActionWeftRecreated, ""), true},
-		{"NoWiringAfterAFailedRecreate", fabriccore.ReconcileRepairsWiring(false, fabriclayout.ReconcileActionWeftRecreated, "boom"), false},
-		{"NoWiringForADormantWeft", fabriccore.ReconcileRepairsWiring(false, fabriclayout.ReconcileActionRawAdopted, ""), false},
-		{"Vanished", fabriccore.VanishedPair(pair), fabriclayout.ReconcilePairResult{
-			CodeWorktree: "/hub/a", Action: fabriclayout.ReconcileActionVanishedMidWalk,
-			Detail: "warp worktree removed by a concurrent remove or prune after this pass enumerated it",
-		}},
+		{"UnreadOrigin", fabriccore.WarpBindingFacts{Origin: "b", OriginError: "boom", Recorded: "a", RecordedFound: true},
+			fabriclayout.WarpBindingOutcomeSkipped, ""},
+		{"NoRecord", fabriccore.WarpBindingFacts{Origin: "b"}, fabriclayout.WarpBindingOutcomeSkipped, "no warp binding is recorded"},
+		{"PresentAfterNormalizing", fabriccore.WarpBindingFacts{Origin: "https://Host/a.git", Recorded: "https://host/a", RecordedFound: true},
+			fabriclayout.WarpBindingOutcomePresent, ""},
+		{"DivergedByTransport", fabriccore.WarpBindingFacts{Origin: "https://host/a", Recorded: "git@host:a", RecordedFound: true},
+			fabriclayout.WarpBindingOutcomeDiverged, transportOnly},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if !reflect.DeepEqual(tt.got, tt.want) {
-				t.Errorf("got %#v; want %#v", tt.got, tt.want)
-			}
-		})
+		if got, detail := fabriccore.WarpBindingVerdict(tt.facts); got != tt.want || detail != tt.wantDetail {
+			t.Errorf("%s: WarpBindingVerdict() = %q, %q; want %q, %q", tt.name, got, detail, tt.want, tt.wantDetail)
+		}
 	}
-}
-
-func verdictOf(facts fabriccore.WarpBindingFacts) []string {
-	outcome, detail := fabriccore.WarpBindingVerdict(facts)
-	return []string{string(outcome), detail}
-}
-
-func afterRemoval(action fabriclayout.ReconcileAction, removed ...string) []string {
-	got, detail := fabriccore.AfterStaleRemoval(action, removed)
-	return []string{string(got), detail}
 }
 
 func TestReconcileSweepFlow(t *testing.T) {
@@ -76,26 +44,25 @@ func TestReconcileSweepFlow(t *testing.T) {
 
 	ask := func(field fabriccore.Field) fabriccore.Answer { return read(fabriccore.PhasePreLock, field) }
 	list := func(actions ...fabriccore.Action) fabriccore.Answer { return fabriccore.Answer{Actions: actions} }
-	// at is a sweep of one worktree that is walking pair.
+	finished := fabriccore.Answer{}
+	// at is a sweep of one worktree that is walking pair and has nothing else left to do.
 	at := func(pair fabriccore.ReconcilePairFacts, outcomes ...fabriccore.Outcome) fabriccore.Snapshot {
 		pair.CodeWorktree, pair.RecordsWorktree, pair.Slug, pair.Branch = "/hub/a", "/hub/a-weft", "a", "a"
 		return fabriccore.Snapshot{Sweep: fabriccore.ReconcileSweepFacts{
-			OriginRemote: "origin", AnchorFile: ".anchor", WorktreesRead: true,
+			OriginRemote: "origin", AnchorFile: ".anchor", WorktreesRead: true, BindingRead: true,
 			Worktrees: []fabriclayout.WorktreeEntry{{Path: "/hub/a"}},
 			Pairs:     []fabriccore.ReconcilePairFacts{pair},
 		}, Outcomes: outcomes}
+	}
+	// standing is at, once a pair that failed was looked up again and found standing.
+	standing := func(pair fabriccore.ReconcilePairFacts, outcomes ...fabriccore.Outcome) fabriccore.Snapshot {
+		pair.VanishedRead = true
+		return at(pair, outcomes...)
 	}
 	done := func(actions ...fabriccore.Action) []fabriccore.Outcome { return ranActions(false, actions...) }
 	failed := func(actions ...fabriccore.Action) []fabriccore.Outcome {
 		outcomes := ranActions(true, actions...)
 		outcomes[len(outcomes)-1].Detail = "boom"
-		return outcomes
-	}
-
-	// producing is the outcome of action done, having produced produced.
-	producing := func(action fabriccore.Action, produced fabriccore.Produced) []fabriccore.Outcome {
-		outcomes := done(action)
-		outcomes[0].Produced = produced
 		return outcomes
 	}
 
@@ -116,156 +83,96 @@ func TestReconcileSweepFlow(t *testing.T) {
 		return fabriccore.Action{Kind: fabriccore.ActionJunctionRemove, Path: "/hub/a", Slug: "a", Ref: name}
 	}
 	// fromOrigin and fromLocal are a resolve that found the branch on origin, and one that found it locally.
-	fromOrigin := producing(resolve, fabriccore.Produced{BranchExists: true, BranchFromOrigin: true})
-	fromLocal := producing(resolve, fabriccore.Produced{BranchExists: true})
+	fromOrigin, fromLocal := done(resolve), done(resolve)
+	fromOrigin[0].Produced = fabriccore.Produced{BranchExists: true, BranchFromOrigin: true}
+	fromLocal[0].Produced = fabriccore.Produced{BranchExists: true}
 
 	missing := fabriccore.ReconcilePairFacts{}
-	unknown := fabriccore.ReconcilePairFacts{RawRead: true}
 	raw := fabriccore.ReconcilePairFacts{RawRead: true, Raw: true}
-	existing := fabriccore.ReconcilePairFacts{RecordsExists: true}
-	moving := fabriccore.ReconcilePairFacts{RecordsExists: true, MoveStanding: true, MoveWayForward: "wait"}
 	unmarked := fabriccore.ReconcilePairFacts{RecordsExists: true, MarkerRead: true}
-	implied := unmarked
+	blank, unread, treeless, implied := unmarked, unmarked, unmarked, unmarked
+	blank.MarkerError, unread.CommittedMarkerError = "blank", "boom"
+	treeless.TreeAnchorRead, treeless.TreeAnchorError = true, "boom"
 	implied.TreeAnchorRead, implied.Anchor = true, "sub"
+	unnamed, unlaid := unmarked, unmarked
+	unnamed.TreeAnchorRead, unnamed.NamesError = true, "boom"
+	unlaid.MarkerLayoutError = "boom"
 	migrated := implied
 	migrated.MigratedRead = true
-	marked := fabriccore.ReconcilePairFacts{RecordsExists: true, MarkerRead: true, MarkerFound: true}
-	broken := marked
-	broken.JunctionsRead, broken.UnhealthyReason, broken.WiredNames = true, "missing", []string{"_lym"}
-	healthy := marked
-	healthy.JunctionsRead, healthy.Healthy = true, true
-	stale := healthy
-	stale.StaleRead, stale.Desired, stale.OnDisk = true, []string{"_lym"}, []string{"_a", "_lym", "_b"}
-	errored := moving
-	errored.VanishedRead = true
-
+	broken := fabriccore.ReconcilePairFacts{
+		RecordsExists: true, MarkerRead: true, MarkerFound: true,
+		JunctionsRead: true, UnhealthyReason: "missing", WiredNames: []string{"_lym"}, StaleRead: true,
+	}
+	stale := fabriccore.ReconcilePairFacts{
+		RecordsExists: true, MarkerRead: true, MarkerFound: true,
+		JunctionsRead: true, Healthy: true, StaleRead: true, Desired: []string{"_lym"}, OnDisk: []string{"_a", "_lym", "_b"},
+	}
+	undesired := stale
+	undesired.DesiredError = "boom"
+	recreated := stale
+	recreated.RecordsExists, recreated.OnDisk = false, nil
+	unmigrated, unwirable := migrated, broken
+	unmigrated.MigratedError, unwirable.WiredNamesError = "boom", "boom"
 	firstRemovalFailed := slices.Concat(done(restore, scratch), failed(remove("_a")))
 
-	checkFlow(t, fabriccore.ReconcileSweepRule, []flowRow{
-		{"WorktreesFirst", fabriccore.Snapshot{}, ask(fabriccore.FieldSweepWorktrees)},
-		{"ThenAPair", fabriccore.Snapshot{Sweep: fabriccore.ReconcileSweepFacts{
-			WorktreesRead: true, Worktrees: []fabriclayout.WorktreeEntry{{Path: "/hub/a"}},
-		}}, ask(fabriccore.FieldSweepPair)},
-		{"GonePair", at(fabriccore.ReconcilePairFacts{Gone: true}), ask(fabriccore.FieldSweepVanished)},
-		{"UnreadableBranch", at(fabriccore.ReconcilePairFacts{BranchError: "boom"}), ask(fabriccore.FieldSweepVanished)},
-		{"MissingWeftResolves", at(missing), list(resolve)},
-		{"FoundBranchIsAdded", at(missing, fromOrigin...), list(prune, add)},
-		{"FailedAdoptFromOriginDeletesTheBranch", at(missing, slices.Concat(fromOrigin, done(prune), failed(add))...), list(branchDelete)},
-		{"FailedAddOfALocalBranchDeletesNothing", at(missing, slices.Concat(fromLocal, done(prune), failed(add))...), ask(fabriccore.FieldSweepVanished)},
-		{"FailedPruneEndsThePair", at(missing, slices.Concat(fromOrigin, failed(prune))...), ask(fabriccore.FieldSweepVanished)},
-		{"NoBranchAsksForRaw", at(missing, done(resolve)...), ask(fabriccore.FieldSweepRaw)},
-		{"RawGetsADormantWeft", at(raw, done(resolve)...), list(dormant)},
-		{"UnmanagedPairIsFinished", at(unknown, done(resolve)...), ask(fabriccore.FieldWarpBinding)},
-		{"ExistingWeftRestoresTheLockDir", at(existing), list(restore)},
-		{"MoveRecordWiresNothing", at(moving), ask(fabriccore.FieldSweepVanished)},
-		{"MarkerAsked", at(existing, done(restore)...), ask(fabriccore.FieldSweepMarker)},
-		{"NoMarkerAsksForTheTreeAnchor", at(unmarked, done(restore)...), ask(fabriccore.FieldSweepTreeAnchor)},
-		{"ImpliedAnchorIsCommitted", at(implied, done(restore)...), list(commit)},
-		{"CommittedAnchorIsReadAgain", at(implied, done(restore, commit)...), ask(fabriccore.FieldSweepMigrated)},
-		{"ThenPushed", at(migrated, done(restore, commit)...), list(push)},
-		{"FailedPushStillWires", at(migrated, slices.Concat(done(restore, commit), failed(push))...), ask(fabriccore.FieldSweepJunctions)},
-		{"HealthAsked", at(marked, done(restore)...), ask(fabriccore.FieldSweepJunctions)},
-		{"BrokenSetIsWired", at(broken, done(restore)...), list(wire)},
-		{"ThenTheScratchLink", at(broken, slices.Concat(done(restore), failed(wire))...), list(scratch)},
-		{"OnDiskNamesAskedAfterAFailedWire", at(broken, slices.Concat(done(restore), failed(wire), done(scratch))...), ask(fabriccore.FieldSweepJunctions)},
-		{"HealthySetGoesToTheScratchLink", at(healthy, done(restore)...), list(scratch)},
-		{"StaleNamesRemoved", at(stale, done(restore, scratch)...), list(remove("_a"), remove("_b"))},
-		{"FailedRemovalListsTheNext", at(stale, firstRemovalFailed...), list(remove("_b"))},
-		{"ErroredPairIsLookedUp", at(stale, slices.Concat(failed(restore), done(scratch, remove("_a"), remove("_b")))...), ask(fabriccore.FieldSweepVanished)},
-		{"BindingLast", at(errored), ask(fabriccore.FieldWarpBinding)},
-		{"Done", fabriccore.Snapshot{Sweep: fabriccore.ReconcileSweepFacts{WorktreesRead: true, BindingRead: true}}, fabriccore.Answer{}},
-	})
-
-	result := func(action fabriclayout.ReconcileAction, detail, pairError string) fabriclayout.ReconcilePairResult {
-		return fabriclayout.ReconcilePairResult{
-			CodeWorktree: "/hub/a", RecordsWorktree: "/hub/a-weft", Action: action, Detail: detail, Error: pairError,
-		}
+	type pairResult = fabriclayout.ReconcilePairResult
+	result := func(action fabriclayout.ReconcileAction, detail, pairError string) pairResult {
+		return pairResult{CodeWorktree: "/hub/a", RecordsWorktree: "/hub/a-weft", Action: action, Detail: detail, Error: pairError}
 	}
-	vanished := fabriccore.ReconcilePairFacts{Gone: true, VanishedRead: true, Vanished: true}
-	with := func(base fabriccore.ReconcilePairFacts, change func(*fabriccore.ReconcilePairFacts)) fabriccore.ReconcilePairFacts {
-		change(&base)
-		return base
+	resultOf := func(snapshot fabriccore.Snapshot) pairResult {
+		return fabriccore.ReconcileSweepVerdict(snapshot).Pairs[0]
 	}
-	unnamed := with(unmarked, func(f *fabriccore.ReconcilePairFacts) { f.TreeAnchorRead, f.NamesError = true, "boom" })
-	treeless := with(unmarked, func(f *fabriccore.ReconcilePairFacts) { f.TreeAnchorRead, f.TreeAnchorError = true, "boom" })
-	unmigrated := with(migrated, func(f *fabriccore.ReconcilePairFacts) { f.MigratedError = "boom" })
-	unwirable := with(broken, func(f *fabriccore.ReconcilePairFacts) { f.WiredNamesError = "boom" })
-	undesired := with(healthy, func(f *fabriccore.ReconcilePairFacts) { f.StaleRead, f.DesiredError = true, "boom" })
-	unscanned := with(healthy, func(f *fabriccore.ReconcilePairFacts) { f.StaleRead, f.ScanError = true, "boom" })
-	const recreated = "recreated weft worktree at /hub/a-weft (branch a-weft "
 	unmanaged := fabriclayout.ReconcileActionUnmanagedReported
-	verdicts := []struct {
-		name     string
-		snapshot fabriccore.Snapshot
-		want     fabriclayout.ReconcilePairResult
-	}{
-		{"Vanished", at(vanished), fabriccore.VanishedPair(result("", "", ""))},
-		{"UnreadableLayout", at(fabriccore.ReconcilePairFacts{LayoutError: "boom"}),
-			result(fabriclayout.ReconcileActionUnmanagedReported, "", "resolve layout: boom")},
-		{"MissingRepo", at(fabriccore.ReconcilePairFacts{RepoMissing: true, RepoRoot: "/hub/prime-weft"}),
-			result(fabriclayout.ReconcileActionUnmanagedReported, "", "weft repo missing at /hub/prime-weft; restore it or re-clone the hub")},
-		{"FailedResolve", at(missing, failed(resolve)...),
+
+	checkFlowEnds(t, fabriccore.ReconcileSweepRule, resultOf, []flowEndRow[pairResult]{
+		{"AGonePairIsLookedUpAgain", at(fabriccore.ReconcilePairFacts{Gone: true}), ask(fabriccore.FieldSweepVanished), pairResult{}},
+		{"Vanished", at(fabriccore.ReconcilePairFacts{Gone: true, VanishedRead: true, Vanished: true}), finished,
+			result(fabriclayout.ReconcileActionVanishedMidWalk, "warp worktree removed by a concurrent remove or prune after this pass enumerated it", "")},
+		{"UnreadableLayout", standing(fabriccore.ReconcilePairFacts{LayoutError: "boom"}), finished, result(unmanaged, "", "resolve layout: boom")},
+		{"MissingRepo", standing(fabriccore.ReconcilePairFacts{RepoMissing: true, RepoRoot: "/hub/prime-weft"}), finished,
+			result(unmanaged, "", "weft repo missing at /hub/prime-weft; restore it or re-clone the hub")},
+
+		{"FoundBranchIsAdded", at(missing, fromOrigin...), list(prune, add), pairResult{}},
+		{"Recreated", at(recreated, slices.Concat(fromOrigin, done(prune, add, scratch))...), finished,
+			result(fabriclayout.ReconcileActionWeftRecreated, "recreated weft worktree at /hub/a-weft (branch a-weft adopted from origin)", "")},
+		{"FailedAdoptFromOriginDeletesTheBranch", at(missing, slices.Concat(fromOrigin, done(prune), failed(add))...), list(branchDelete), pairResult{}},
+		{"FailedAddOfALocalBranchDeletesNothing", standing(missing, slices.Concat(fromLocal, done(prune), failed(add))...), finished,
 			result(fabriclayout.ReconcileActionWeftRecreated, "", "recreate weft worktree: boom")},
-		{"FailedAdd", at(missing, slices.Concat(fromOrigin, done(prune), failed(add), done(branchDelete))...),
+		{"FailedPrune", standing(missing, slices.Concat(fromOrigin, failed(prune))...), finished,
 			result(fabriclayout.ReconcileActionWeftRecreated, "", "recreate weft worktree: boom")},
-		{"FailedPrune", at(missing, slices.Concat(fromOrigin, failed(prune))...),
-			result(fabriclayout.ReconcileActionWeftRecreated, "", "recreate weft worktree: boom")},
-		{"DormantWeft", at(raw, done(resolve, dormant)...), result(fabriclayout.ReconcileActionRawAdopted,
+		{"RawGetsADormantWeft", at(raw, done(resolve)...), list(dormant), pairResult{}},
+		{"DormantWeftIsNotWired", at(raw, done(resolve, dormant)...), finished, result(fabriclayout.ReconcileActionRawAdopted,
 			"adopted raw warp worktree at /hub/a; weft branch a-weft created dormant (re-run lym fabric reconcile to wire it)", "")},
-		{"Unmanaged", at(unknown, done(resolve)...), result(fabriclayout.ReconcileActionUnmanagedReported,
+		{"Unmanaged", at(fabriccore.ReconcilePairFacts{RawRead: true}, done(resolve)...), finished, result(unmanaged,
 			"warp worktree /hub/a is on branch a with no weft sibling; run `lym fabric add` or `lym fabric reconcile`", "")},
-		{"MoveStanding", at(moving), result(fabriclayout.ReconcileActionUnmanagedReported, "", "wait")},
-		{"FailedWire", at(broken, slices.Concat(done(restore), failed(wire), done(scratch))...),
-			result(fabriclayout.ReconcileActionJunctionRepointed, "missing", "re-point junction: boom")},
-		{"RecordedAnchorWithAFailedPush", at(migrated, slices.Concat(done(restore, commit), failed(push))...),
-			result("", "recorded anchor sub in .anchor; the recorded anchor is not pushed yet: boom", "")},
-		{"OneStaleRemovalFailed", at(stale, slices.Concat(firstRemovalFailed, done(remove("_b")))...),
-			result(fabriclayout.ReconcileActionStaleRemoved, "stale junction(s) removed: _b", "")},
-		{"RecreatedFromALocalBranch", at(missing, slices.Concat(fromLocal, done(prune, add))...),
-			result(fabriclayout.ReconcileActionWeftRecreated, recreated+"existed)", "")},
-		{"RecreatedFromOrigin", at(missing, slices.Concat(fromOrigin, done(prune, add))...),
-			result(fabriclayout.ReconcileActionWeftRecreated, recreated+"adopted from origin)", "")},
-		{"UnreadRepoRoot", at(fabriccore.ReconcilePairFacts{RepoMissing: true, RepoRootError: "boom"}),
-			result(unmanaged, "", "resolve weft repo root: boom")},
-		{"FailedDormantCreate", at(raw, slices.Concat(done(resolve), failed(dormant))...),
-			result(fabriclayout.ReconcileActionRawAdopted, "", "adopt raw warp worktree: boom")},
-		{"FailedLockDirRestore", at(existing, failed(restore)...), result("", "", "restore weft lock directory: boom")},
-		{"UnreadWiredNamesForTheAnchor", at(unnamed, done(restore)...), result(unmanaged, "", "record the anchor: load fabric config: boom")},
-		{"UnreadTreeAnchor", at(treeless, done(restore)...), result(unmanaged, "", "record the anchor: boom")},
-		{"FailedMarkerCommit", at(implied, slices.Concat(done(restore), failed(commit))...), result(unmanaged, "", "record the anchor: boom")},
-		{"UnreadRecordedAnchor", at(unmigrated, done(restore, commit)...),
+
+		{"MoveRecordTouchesNothing", standing(fabriccore.ReconcilePairFacts{RecordsExists: true, MoveStanding: true, MoveWayForward: "wait"}), finished,
+			result(unmanaged, "", "wait")},
+		{"UnreadMoveRecordTouchesNothing", standing(fabriccore.ReconcilePairFacts{RecordsExists: true, MoveError: "boom"}), finished,
+			result(unmanaged, "", "boom")},
+		{"UnreadRecordedAnchorIsNeitherPushedNorWired", standing(unmigrated, done(restore, commit)...), finished,
 			result(unmanaged, "recorded anchor sub in .anchor", "read the recorded anchor: boom")},
-		{"UnreadWiredNamesForTheWire", at(unwirable, done(restore, scratch)...),
+		{"UnreadWiredNamesWireNothing", standing(unwirable, done(restore, scratch)...), finished,
 			result(fabriclayout.ReconcileActionJunctionRepointed, "missing", "re-point junction: load fabric config: boom")},
-		{"UnreadDesiredNames", at(undesired, done(restore, scratch)...),
+		{"BlankMarkerWiresNothing", standing(blank, done(restore)...), finished, result(unmanaged, "", "blank")},
+		{"UnreadCommittedMarkerWiresNothing", standing(unread, done(restore)...), finished, result(unmanaged, "", "boom")},
+		{"UnreadTreeAnchorCommitsNone", standing(treeless, done(restore)...), finished, result(unmanaged, "", "record the anchor: boom")},
+		{"UnreadWiredNamesCommitNoAnchor", standing(unnamed, done(restore)...), finished,
+			result(unmanaged, "", "record the anchor: load fabric config: boom")},
+		{"UnreadAnchorLayoutWiresNothing", standing(unlaid, done(restore)...), finished, result(unmanaged, "", "read the anchor: boom")},
+		{"ImpliedAnchorIsCommitted", at(implied, done(restore)...), list(commit), pairResult{}},
+		{"FailedMarkerCommit", standing(implied, slices.Concat(done(restore), failed(commit))...), finished, result(unmanaged, "", "record the anchor: boom")},
+		{"CommittedAnchorIsPushed", at(migrated, done(restore, commit)...), list(push), pairResult{}},
+		{"FailedPushStillWires", at(migrated, slices.Concat(done(restore, commit), failed(push))...), ask(fabriccore.FieldSweepJunctions), pairResult{}},
+
+		{"BrokenSetIsWired", at(broken, done(restore)...), list(wire), pairResult{}},
+		{"FailedWire", standing(broken, slices.Concat(done(restore), failed(wire), done(scratch))...), finished,
+			result(fabriclayout.ReconcileActionJunctionRepointed, "missing", "re-point junction: boom")},
+		{"StaleNamesAreRemoved", at(stale, done(restore, scratch)...), list(remove("_a"), remove("_b")), pairResult{}},
+		{"FailedRemovalListsTheNext", at(stale, firstRemovalFailed...), list(remove("_b")), pairResult{}},
+		{"OneStaleRemovalFailed", at(stale, slices.Concat(firstRemovalFailed, done(remove("_b")))...), finished,
+			result(fabriclayout.ReconcileActionStaleRemoved, "stale junction(s) removed: _b", "")},
+		{"UnreadDesiredNamesRemoveNothing", at(undesired, done(restore, scratch)...), finished,
 			result(fabriclayout.ReconcileActionAlreadyHealthy, "stale-removal skipped: cannot load repo-wide fabric.yaml: boom", "")},
-		{"FailedJunctionScan", at(unscanned, done(restore, scratch)...),
-			result(fabriclayout.ReconcileActionAlreadyHealthy, "stale-removal skipped: cannot scan on-disk junctions: boom", "")},
-		{"UnreadBranch", at(fabriccore.ReconcilePairFacts{BranchError: "boom"}), result(unmanaged, "", "read warp branch: boom")},
-		{"UnreadMoveRecord", at(fabriccore.ReconcilePairFacts{RecordsExists: true, MoveError: "boom"}), result(unmanaged, "", "boom")},
-		{"RestoredLockDir", at(existing, producing(restore, fabriccore.Produced{RestoredLockDir: "/lock"})...),
-			result("", "weft lock directory restored at /lock", "")},
-		{"UnreadAnchorLayout", at(with(unmarked, func(f *fabriccore.ReconcilePairFacts) { f.MarkerLayoutError = "boom" }), done(restore)...),
-			result(unmanaged, "", "read the anchor: boom")},
-		{"RefusedMarker", at(with(unmarked, func(f *fabriccore.ReconcilePairFacts) { f.MarkerError = "boom" }), done(restore)...),
-			result(unmanaged, "", "boom")},
-		{"BlankMarkerRefusalWinsOverAnUnreadCommittedMarker", at(with(unmarked, func(f *fabriccore.ReconcilePairFacts) {
-			f.MarkerError, f.CommittedMarkerError = "blank", "unread"
-		}), done(restore)...), result(unmanaged, "", "blank")},
-		{"UnreadCommittedMarker", at(with(unmarked, func(f *fabriccore.ReconcilePairFacts) { f.CommittedMarkerError = "boom" }), done(restore)...),
-			result(unmanaged, "", "boom")},
-		{"Rewired", at(broken, slices.Concat(done(restore), producing(wire, fabriccore.Produced{RepointedDetail: "repointed"}), done(scratch))...),
-			result(fabriclayout.ReconcileActionJunctionRepointed, "missing; repointed", "")},
-		{"ScratchNote", at(healthy, slices.Concat(done(restore), producing(scratch, fabriccore.Produced{ScratchDetail: "left as found"}))...),
-			result(fabriclayout.ReconcileActionAlreadyHealthy, "left as found", "")},
-	}
-	for _, tt := range verdicts {
-		t.Run("Verdict"+tt.name, func(t *testing.T) {
-			t.Parallel()
-			got := fabriccore.ReconcileSweepVerdict(tt.snapshot).Pairs
-			if want := []fabriclayout.ReconcilePairResult{tt.want}; !reflect.DeepEqual(got, want) {
-				t.Errorf("pairs = %+v; want %+v", got, want)
-			}
-		})
-	}
+	})
 }

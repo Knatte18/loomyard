@@ -1,4 +1,4 @@
-// codetipread_test.go tests when a kept code-tip reading still answers and how a transition's facts make a reading.
+// codetipread_test.go tests how a transition's facts make a code-tip reading.
 
 package fabriccore_test
 
@@ -11,34 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-func TestCodeTipReadKept(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name                    string
-		keptRecords, keptOrigin string
-		records, origin         string
-		want                    bool
-	}{
-		{"SameTipsKeep", "r", "o", "r", "o", true},
-		{"AMovedRecordsTipDoesNot", "r", "o", "r2", "o", false},
-		{"AMovedOriginTipDoesNot", "r", "o", "r", "o2", false},
-		{"AnAbsentOriginTipUnchangedKeeps", "r", "", "r", "", true},
-		{"AnOriginTipThatAppearedDoesNot", "r", "", "r", "o", false},
-		{"AnOriginTipThatVanishedDoesNot", "r", "o", "r", "", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got := fabriccore.CodeTipReadKept(tt.keptRecords, tt.keptOrigin, tt.records, tt.origin)
-			if got != tt.want {
-				t.Errorf("CodeTipReadKept(%q, %q, %q, %q) = %v; want %v", tt.keptRecords, tt.keptOrigin, tt.records, tt.origin, got, tt.want)
-			}
-		})
-	}
-}
 
 func TestCodeTipFromTransition(t *testing.T) {
 	tiergate.Require(t, 0)

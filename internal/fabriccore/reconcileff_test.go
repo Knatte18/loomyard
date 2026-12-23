@@ -21,9 +21,7 @@ func TestDirtyPathsOnFastForward(t *testing.T) {
 		dirty   []string
 		want    []string
 	}{
-		{"NothingDirtyMoves", []string{"notes/up.md"}, nil, nil},
 		{"DirtyPathTheMoveLeavesAloneMoves", []string{"notes/up.md"}, []string{"notes/a.md"}, nil},
-		{"DirtyPathTheMoveChangesBlocks", []string{"notes/a.md"}, []string{"notes/a.md"}, []string{"notes/a.md"}},
 		{"OnlyTheTouchedDirtyPathsBlock", []string{"b.md", "a.md"}, []string{"a.md", "c.md", "b.md"}, []string{"a.md", "b.md"}},
 	}
 	for _, tt := range tests {

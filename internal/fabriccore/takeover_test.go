@@ -4,7 +4,6 @@
 package fabriccore_test
 
 import (
-	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -55,63 +54,6 @@ func TestJudgeTakeover(t *testing.T) {
 			}
 		})
 	}
-}
-
-// ranActions returns a done outcome per action, the last one failed when failLast is set.
-func ranActions(failLast bool, actions ...fabriccore.Action) []fabriccore.Outcome {
-	var outcomes []fabriccore.Outcome
-	for _, action := range actions {
-		outcomes = append(outcomes, fabriccore.Outcome{Action: action, Class: fabriccore.OutcomeDone})
-	}
-	if failLast {
-		outcomes[len(outcomes)-1].Class = fabriccore.OutcomeFailed
-	}
-	return outcomes
-}
-
-// flowRow is one made-up snapshot and what a flow's rule answers to it.
-type flowRow struct {
-	name     string
-	snapshot fabriccore.Snapshot
-	want     fabriccore.Answer
-}
-
-// checkFlow runs each row's snapshot through rule.
-func checkFlow(t *testing.T, rule fabriccore.Rule, rows []flowRow) {
-	t.Helper()
-	for _, tt := range rows {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := rule(tt.snapshot); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("answer = %+v; want %+v", got, tt.want)
-			}
-		})
-	}
-}
-
-// flowVerdictRow is one made-up snapshot and the verdict a flow gives on it.
-type flowVerdictRow[V any] struct {
-	name     string
-	snapshot fabriccore.Snapshot
-	want     V
-}
-
-// checkVerdicts runs each row's snapshot through verdict, in a subtest named prefix followed by the row's name.
-func checkVerdicts[V any](t *testing.T, prefix string, verdict func(fabriccore.Snapshot) V, rows []flowVerdictRow[V]) {
-	t.Helper()
-	for _, tt := range rows {
-		t.Run(prefix+tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := verdict(tt.snapshot); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("verdict = %+v; want %+v", got, tt.want)
-			}
-		})
-	}
-}
-
-// read is the answer that asks phase to read field.
-func read(phase fabriccore.Phase, field fabriccore.Field) fabriccore.Answer {
-	return fabriccore.Answer{Phase: phase, Read: []fabriccore.Field{field}}
 }
 
 func TestTakeOverFlows(t *testing.T) {

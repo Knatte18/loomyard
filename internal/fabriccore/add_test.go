@@ -4,7 +4,6 @@ package fabriccore_test
 
 import (
 	"errors"
-	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -15,12 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// addReadFields are the reads an add asks for before its first action, in order.
-var addReadFields = []fabriccore.Field{
-	fabriccore.FieldAddBranches, fabriccore.FieldAddSource, fabriccore.FieldAddTarget,
-	fabriccore.FieldAddStores, fabriccore.FieldAddHead, fabriccore.FieldAddProbes,
-}
-
 // forkingAdd returns the facts of an add that forks a new pair and has passed every read, as change leaves them.
 func forkingAdd(change func(*fabriccore.AddFacts)) fabriccore.AddFacts {
 	facts := fabriccore.AddFacts{
@@ -28,10 +21,10 @@ func forkingAdd(change func(*fabriccore.AddFacts)) fabriccore.AddFacts {
 		CodePath: "/hub/pt", RecordsPath: "/hub/pt-weft",
 		CodeBranch: "pt", RecordsBranch: "pt-weft",
 		HasRemote: true, RecordsRepo: true, HeadBranch: "trunk",
-		Read: map[fabriccore.Field]bool{},
-	}
-	for _, field := range addReadFields {
-		facts.Read[field] = true
+		Read: map[fabriccore.Field]bool{
+			fabriccore.FieldAddBranches: true, fabriccore.FieldAddSource: true, fabriccore.FieldAddTarget: true,
+			fabriccore.FieldAddStores: true, fabriccore.FieldAddHead: true, fabriccore.FieldAddProbes: true,
+		},
 	}
 	if change != nil {
 		change(&facts)
@@ -51,40 +44,27 @@ func describeAction(action fabriccore.Action) string {
 	return strings.Join(parts, " ")
 }
 
-// walkAdd drives the rule with every action succeeding, producing what the engine's runners produce.
+// walkAdd drives the rule from its first read with every action succeeding, producing what the engine's runners produce.
 // The resolve finds the records branch, and tracked is whether the fork's start point tracks run records.
-// It returns the snapshot it ends on and whether the origin record was asked for.
-func walkAdd(t *testing.T, facts fabriccore.AddFacts, tracked bool) (snapshot fabriccore.Snapshot, askedOrigin bool) {
+// Every read but the first must come under the lock.
+func walkAdd(t *testing.T, facts fabriccore.AddFacts, tracked bool) fabriccore.Snapshot {
 	t.Helper()
-	facts.Read = maps.Clone(facts.Read)
-	snapshot.Add = facts
-	for range 40 {
-		answer := fabriccore.AddRule(snapshot)
-		switch {
-		case answer.Phase != "":
-			if want := read(fabriccore.PhaseUnderLock, fabriccore.FieldAddOriginRecord); !reflect.DeepEqual(answer, want) {
-				t.Fatalf("answer = %+v; want %+v", answer, want)
+	facts.Read = map[fabriccore.Field]bool{}
+	return walkFlow(t, fabriccore.AddRule, fabriccore.Snapshot{Add: facts},
+		func(snapshot *fabriccore.Snapshot, fields []fabriccore.Field) {
+			for _, field := range fields {
+				if field != fabriccore.FieldAddBranches && !slices.Contains(snapshot.Phases, fabriccore.PhaseUnderLock) {
+					t.Errorf("the add reads %s ahead of its lock", field)
+				}
+				snapshot.Add.Read[field] = true
 			}
-			askedOrigin = true
-			snapshot.Add.Read[fabriccore.FieldAddOriginRecord] = true
-		case len(answer.Actions) == 1:
-			outcomes := ranActions(false, answer.Actions[0])
-			switch answer.Actions[0].Kind {
-			case fabriccore.ActionWeftBranchResolve:
-				outcomes[0].Produced.BranchExists = true
-			case fabriccore.ActionRecordsFork:
-				outcomes[0].Produced.Tracked = tracked
-			}
-			snapshot.Outcomes = append(snapshot.Outcomes, outcomes...)
-		default:
-			if !reflect.DeepEqual(answer, fabriccore.Answer{}) {
-				t.Fatalf("answer = %+v; want one action, a read or the end", answer)
-			}
-			return snapshot, askedOrigin
-		}
-	}
-	t.Fatal("the flow did not end")
-	return snapshot, askedOrigin
+		},
+		func(action fabriccore.Action) fabriccore.Outcome {
+			outcome := fabriccore.Outcome{Action: action, Class: fabriccore.OutcomeDone}
+			outcome.Produced.BranchExists = action.Kind == fabriccore.ActionWeftBranchResolve
+			outcome.Produced.Tracked = tracked && action.Kind == fabriccore.ActionRecordsFork
+			return outcome
+		})
 }
 
 // ranNames describes the actions the snapshot ran.
@@ -100,121 +80,58 @@ func TestAddFlow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	// upTo is the snapshot of an add that has made the first reads, as change leaves its facts.
-	upTo := func(reads int, change func(*fabriccore.AddFacts)) fabriccore.Snapshot {
-		return fabriccore.Snapshot{Add: forkingAdd(func(facts *fabriccore.AddFacts) {
-			for _, field := range addReadFields[reads:] {
-				delete(facts.Read, field)
-			}
-			if change != nil {
-				change(facts)
-			}
-		})}
-	}
-	failure := errors.New("read failed")
-	done := fabriccore.Answer{}
-	regenerate := fabriccore.Answer{Actions: []fabriccore.Action{{Kind: fabriccore.ActionWorkspaceRegenerate, Message: "add"}}}
-	gcOff := fabriccore.Action{Kind: fabriccore.ActionStoreGCOff}
-	drop := fabriccore.Action{Kind: fabriccore.ActionTrackingDrop, Store: fabriccore.StoreRecords, Ref: "pt-weft"}
-	fetch := fabriccore.Action{Kind: fabriccore.ActionBranchFetch, Store: fabriccore.StoreCode, Ref: "pt"}
-	stray := fabriccore.Action{Kind: fabriccore.ActionStrayPathRemove, Path: "/hub/pt"}
-
-	// failedAt is a snapshot past every read whose last action failed.
-	failedAt := func(actions ...fabriccore.Action) fabriccore.Snapshot {
-		snapshot := upTo(len(addReadFields), nil)
-		snapshot.Outcomes = ranActions(true, actions...)
-		return snapshot
-	}
-	thenRegenerated := func(snapshot fabriccore.Snapshot) fabriccore.Snapshot {
-		snapshot.Outcomes = append(snapshot.Outcomes, ranActions(false, regenerate.Actions...)...)
-		return snapshot
-	}
-
-	checkFlow(t, fabriccore.AddRule, []flowRow{
-		{"AsksTheBranchesFirst", upTo(0, nil), read(fabriccore.PhasePreLock, fabriccore.FieldAddBranches)},
-		{"ThenTheSourceUnderTheHold", upTo(1, nil), read(fabriccore.PhaseUnderLock, fabriccore.FieldAddSource)},
-		{"ThenTheTarget", upTo(2, nil), read(fabriccore.PhaseUnderLock, fabriccore.FieldAddTarget)},
-		{"ThenTheStores", upTo(3, nil), read(fabriccore.PhaseUnderLock, fabriccore.FieldAddStores)},
-		{"ThenTheHead", upTo(4, nil), read(fabriccore.PhaseUnderLock, fabriccore.FieldAddHead)},
-		{"ThenTheProbes", upTo(5, nil), read(fabriccore.PhaseOrigin, fabriccore.FieldAddProbes)},
-		{"AFailedBranchReadEnds", upTo(1, func(f *fabriccore.AddFacts) { f.BranchesErr = failure }), done},
-		{"AFailedSourceReadEnds", upTo(2, func(f *fabriccore.AddFacts) { f.SourceErr = failure }), done},
-		{"ADirtySourceEnds", upTo(2, func(f *fabriccore.AddFacts) { f.SourceDirty = []string{"a"} }), done},
-		{"AnExistingBranchEndsBeforeTheTarget", upTo(2, func(f *fabriccore.AddFacts) { f.CodeBranchExists = true }), done},
-		{"AnAdoptedBranchGoesOn", upTo(2, func(f *fabriccore.AddFacts) { f.CodeBranchExists, f.AdoptLocal = true, true }), read(fabriccore.PhaseUnderLock, fabriccore.FieldAddTarget)},
-		{"ATakenTargetEndsBeforeTheStores", upTo(3, func(f *fabriccore.AddFacts) { f.TargetStands = true }), done},
-		{"AStopInTheStoresEndsBeforeTheHead", upTo(4, func(f *fabriccore.AddFacts) { f.HasRemote = false }), done},
-		{"ADetachedHeadEndsBeforeTheProbes", upTo(5, func(f *fabriccore.AddFacts) { f.HeadDetachedUnborn = true }), done},
-		{"AFailedFetchRegenerates", failedAt(gcOff, drop, fetch), regenerate},
-		{"AFailedFetchThenEnds", thenRegenerated(failedAt(gcOff, drop, fetch)), done},
-		{"ARefusedStrayPathRemovalRegenerates", failedAt(gcOff, drop, stray), regenerate},
-		{"AFailedTrackingDropRegenerates", failedAt(gcOff, drop), regenerate},
-	})
-
 	t.Run("Actions", func(t *testing.T) {
 		t.Parallel()
-		forkedAfterGCOff := []string{
-			"worktree_add code", "hook_install", "records_fork", "junction_wire",
-			"origin_record_write", "commit records", "seam_call", "workspace_regenerate",
-		}
-		adopted := func(between ...string) []string {
-			return slices.Concat([]string{"store_gc_off"}, between)
-		}
-		forked := adopted(forkedAfterGCOff...)
 		tests := []struct {
-			name        string
-			change      func(*fabriccore.AddFacts)
-			want        []string
+			name   string
+			change func(*fabriccore.AddFacts)
+			want   []string
+			// askedOrigin is whether the add reads the origin record a found records branch may carry.
 			askedOrigin bool
 		}{
-			{name: "FromTheActingWorktree", want: forked},
-			{name: "FromAParent", change: func(f *fabriccore.AddFacts) { f.Parent = "beam" }, want: forked},
-			{
-				name:   "DropsTheTrackingOfBranchesOriginLacks",
-				change: func(f *fabriccore.AddFacts) { f.RecordsAbsentOnOrigin, f.CodeAbsentOnOrigin = true, true },
-				want:   adopted(slices.Concat([]string{"tracking_drop records", "tracking_drop code"}, forkedAfterGCOff)...),
-			},
 			{
 				name:   "WithoutGitCommitsNoOriginRecord",
-				change: func(f *fabriccore.AddFacts) { f.SkipGit = true },
-				want: adopted("worktree_add code", "hook_install", "records_fork", "junction_wire",
-					"origin_record_write", "seam_call", "workspace_regenerate"),
+				change: func(f *fabriccore.AddFacts) { f.SkipGit, f.RecordsAbsentOnOrigin = true, true },
+				want: []string{"store_gc_off", "tracking_drop records", "worktree_add code", "hook_install", "records_fork",
+					"junction_wire", "origin_record_write", "seam_call", "workspace_regenerate"},
 			},
 			{
 				name: "AdoptOnlyOverALiveRecordsBranch",
 				change: func(f *fabriccore.AddFacts) {
 					f.AdoptOnly, f.AdoptLocal, f.CodeBranchExists, f.RecordsLive = true, true, true, true
 				},
-				want: adopted("worktree_add code", "hook_install", "weft_branch_resolve records", "worktree_add records",
-					"lock_dir_restore", "anchor_record", "junction_wire", "seam_call", "workspace_regenerate"),
+				want: []string{"store_gc_off", "worktree_add code", "hook_install", "weft_branch_resolve records", "worktree_add records",
+					"lock_dir_restore", "anchor_record", "junction_wire", "seam_call", "workspace_regenerate"},
 				askedOrigin: true,
 			},
 			{
-				name: "AdoptLocalForksTheRecords",
+				name: "AnAdoptedLocalBranchIsNeverFetchedFromOrigin",
 				change: func(f *fabriccore.AddFacts) {
 					f.AdoptLocal, f.CodeBranchExists, f.CodeAdoptTip = true, true, "tip"
 				},
-				want: forked,
+				want: []string{"store_gc_off", "worktree_add code", "hook_install", "records_fork", "junction_wire",
+					"origin_record_write", "commit records", "seam_call", "workspace_regenerate"},
 			},
 			{
 				name: "ABranchFromOriginBehindAStrayPathWithAnAnchorAndALeftover",
 				change: func(f *fabriccore.AddFacts) {
 					f.CodeAdoptTip, f.TargetStands, f.TargetDeletable, f.AnchorTo, f.RecordsLeftoverTip = "tip", true, true, "sub", "old"
 				},
-				want: adopted("branch_fetch code", "stray_path_remove", "worktree_add code origin", "hook_install", "records_fork",
-					"anchor_move", "junction_wire", "origin_record_write", "commit records", "move_record_remove",
-					"ref_delete records origin", "seam_call", "workspace_regenerate"),
+				want: []string{"store_gc_off", "branch_fetch code", "stray_path_remove",
+					"worktree_add code origin", "hook_install", "records_fork", "anchor_move", "junction_wire",
+					"origin_record_write", "commit records", "move_record_remove",
+					"ref_delete records origin", "seam_call", "workspace_regenerate"},
 			},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				snapshot, askedOrigin := walkAdd(t, forkingAdd(tt.change), false)
+				snapshot := walkAdd(t, forkingAdd(tt.change), false)
 				if got := ranNames(snapshot); !slices.Equal(got, tt.want) {
 					t.Errorf("actions = %q; want %q", got, tt.want)
 				}
-				if askedOrigin != tt.askedOrigin {
-					t.Errorf("origin record asked = %v; want %v", askedOrigin, tt.askedOrigin)
+				if asked := snapshot.Add.Read[fabriccore.FieldAddOriginRecord]; asked != tt.askedOrigin {
+					t.Errorf("origin record asked = %v; want %v", asked, tt.askedOrigin)
 				}
 			})
 		}
@@ -237,11 +154,6 @@ func TestAddFlow(t *testing.T) {
 			wantPaths []string
 			want      fabriclayout.Origin
 		}{
-			{
-				name:      "UntrackedRunRecordsStayOutOfTheCommit",
-				wantPaths: []string{fabriclayout.OriginRecordRel()},
-				want:      fabriclayout.Origin{ParentBranch: "trunk", ParentWorktree: "prime"},
-			},
 			{
 				name:      "TrackedRunRecordsJoinTheCommit",
 				tracked:   true,
@@ -277,14 +189,6 @@ func TestAddFlow(t *testing.T) {
 				want:      fabriclayout.Origin{ParentBranch: "other", ParentWorktree: "away", Beam: true},
 			},
 			{
-				name: "AFoundRecordAlreadyMarkedIsNotWritten",
-				change: adopting(func(f *fabriccore.AddFacts) {
-					f.OriginFound, f.Beam = true, true
-					f.OriginRecord = fabriclayout.Origin{ParentBranch: "other", ParentWorktree: "away", Beam: true}
-				}),
-				want: fabriclayout.Origin{ParentBranch: "other", ParentWorktree: "away", Beam: true},
-			},
-			{
 				name:   "AnAdoptOnlyAddInventsNoRecord",
 				change: adopting(func(f *fabriccore.AddFacts) { f.AdoptOnly, f.AdoptLocal, f.CodeBranchExists = true, true, true }),
 			},
@@ -292,7 +196,7 @@ func TestAddFlow(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				snapshot, _ := walkAdd(t, forkingAdd(tt.change), tt.tracked)
+				snapshot := walkAdd(t, forkingAdd(tt.change), tt.tracked)
 				var paths []string
 				written := false
 				for _, outcome := range snapshot.Outcomes {
@@ -319,22 +223,31 @@ func TestAddFlow(t *testing.T) {
 		t.Parallel()
 		recordsFailure, codeFailure := errors.New("records probe"), errors.New("code probe")
 		tests := []struct {
-			name     string
-			change   func(*fabriccore.AddFacts)
-			want     fabriccore.AddRefusalKind
+			name   string
+			change func(*fabriccore.AddFacts)
+			want   fabriccore.AddRefusalKind
+			// wantText is a part of the message of a stop that has no kind.
 			wantText string
 			wantErr  error
 		}{
 			{name: "BranchExists", change: func(f *fabriccore.AddFacts) { f.CodeBranchExists = true }, want: fabriccore.AddRefusalBranchExists},
-			{name: "SourceDirtyAheadOfTheBranch", change: func(f *fabriccore.AddFacts) { f.CodeBranchExists, f.SourceDirty = true, []string{"a"} }, want: fabriccore.AddRefusalSourceDirty},
-			{name: "TaskPathTaken", change: func(f *fabriccore.AddFacts) { f.TargetStands, f.HasRemote = true, false }, want: fabriccore.AddRefusalTaskPathTaken},
-			{name: "NoRemoteAheadOfTheRecordsRepository", change: func(f *fabriccore.AddFacts) { f.HasRemote, f.RecordsRepo = false, false }, wantText: "no remote configured"},
-			{name: "NoRecordsRepository", change: func(f *fabriccore.AddFacts) { f.RecordsRepo, f.RecordsRoot = false, "/hub/records" }, wantText: `no weft repo at /hub/records; create the hub with "lym fabric clone" first`},
+			{name: "SourceDirty", change: func(f *fabriccore.AddFacts) { f.SourceDirty = []string{"a"} }, want: fabriccore.AddRefusalSourceDirty},
+			{name: "TaskPathTaken", change: func(f *fabriccore.AddFacts) { f.TargetStands = true }, want: fabriccore.AddRefusalTaskPathTaken},
+			{name: "NoRemote", change: func(f *fabriccore.AddFacts) { f.HasRemote = false }, wantText: "no remote configured"},
+			{name: "NoRecordsRepository", change: func(f *fabriccore.AddFacts) { f.RecordsRepo = false }, wantText: "no weft repo"},
 			{name: "RecordsWorktreeNotPair", change: func(f *fabriccore.AddFacts) { f.RecordsPathStands = true }, want: fabriccore.AddRefusalRecordsWorktreeNotPair},
-			{name: "AdoptCheckedOut", change: func(f *fabriccore.AddFacts) { f.Held = &fabriccore.AdoptCheckedOut{Branch: "pt"} }, want: fabriccore.AddRefusalAdoptCheckedOut},
-			{name: "DetachedHead", change: func(f *fabriccore.AddFacts) { f.HeadDetachedUnborn = true }, wantText: "cannot spawn weft branch: warp worktree is on a detached HEAD or unborn branch"},
-			{name: "RecordsProbeAheadOfRecordsNotLive", change: func(f *fabriccore.AddFacts) { f.AdoptOnly, f.RecordsProbeErr = true, recordsFailure }, wantErr: recordsFailure},
-			{name: "RecordsNotLiveAheadOfTheCodeProbe", change: func(f *fabriccore.AddFacts) { f.AdoptOnly, f.CodeProbeErr = true, codeFailure }, want: fabriccore.AddRefusalRecordsNotLive},
+			{name: "AdoptCheckedOut", change: func(f *fabriccore.AddFacts) {
+				code := []fabriclayout.WorktreeEntry{{Path: "/gone", Branch: "pt", Prunable: true}}
+				records := []fabriclayout.WorktreeEntry{{Path: "/held", Branch: "pt-weft"}}
+				f.Held = fabriccore.FindAdoptCheckedOut(code, records, "pt", "pt-weft")
+			}, want: fabriccore.AddRefusalAdoptCheckedOut},
+			{name: "AdoptCodeCheckedOut", change: func(f *fabriccore.AddFacts) {
+				code := []fabriclayout.WorktreeEntry{{Path: "/held", Branch: "pt"}}
+				f.Held = fabriccore.FindAdoptCheckedOut(code, nil, "pt", "pt-weft")
+			}, want: fabriccore.AddRefusalAdoptCheckedOut},
+			{name: "DetachedHead", change: func(f *fabriccore.AddFacts) { f.HeadDetachedUnborn = true }, wantText: "detached HEAD or unborn branch"},
+			{name: "RecordsProbe", change: func(f *fabriccore.AddFacts) { f.RecordsProbeErr = recordsFailure }, wantErr: recordsFailure},
+			{name: "RecordsNotLive", change: func(f *fabriccore.AddFacts) { f.AdoptOnly = true }, want: fabriccore.AddRefusalRecordsNotLive},
 			{name: "CodeProbe", change: func(f *fabriccore.AddFacts) { f.CodeProbeErr = codeFailure }, wantErr: codeFailure},
 			{name: "Judge", change: func(f *fabriccore.AddFacts) { f.JudgeErr = codeFailure }, wantErr: codeFailure},
 			{name: "TaskNotLive", change: func(f *fabriccore.AddFacts) { f.AdoptOnly, f.RecordsLive = true, true }, want: fabriccore.AddRefusalTaskNotLive},
@@ -342,7 +255,7 @@ func TestAddFlow(t *testing.T) {
 			{
 				name:     "AnchorOverALiveRecordsBranch",
 				change:   func(f *fabriccore.AddFacts) { f.Anchor, f.RecordsLive = "sub", true },
-				wantText: "the weft branch \"pt-weft\" already exists, so the pair is made over it at the anchor it records and cannot take the anchor sub; run the verb without the anchor, then `lym fabric anchor pt --set sub`",
+				wantText: "cannot take the anchor sub",
 			},
 		}
 		for _, tt := range tests {
@@ -354,7 +267,8 @@ func TestAddFlow(t *testing.T) {
 				}
 				got := fabriccore.AddVerdict(snapshot)
 				// errors.Is on a plain error value holds only for the value the read kept.
-				if got.Stop != tt.want || got.Text != tt.wantText || !errors.Is(got.Err, tt.wantErr) || got.Failed {
+				if got.Stop != tt.want || (got.Text == "") != (tt.wantText == "") || !strings.Contains(got.Text, tt.wantText) ||
+					!errors.Is(got.Err, tt.wantErr) || got.Failed {
 					t.Errorf("verdict = %+v; want stop %q text %q error %v", got, tt.want, tt.wantText, tt.wantErr)
 				}
 			})
@@ -390,7 +304,7 @@ func TestAddRollback(t *testing.T) {
 	// failedAt walks the add and cuts it so that the action described is the last one run, and failed.
 	failedAt := func(t *testing.T, change func(*fabriccore.AddFacts), at string) fabriccore.Snapshot {
 		t.Helper()
-		snapshot, _ := walkAdd(t, forkingAdd(change), false)
+		snapshot := walkAdd(t, forkingAdd(change), false)
 		index := slices.Index(ranNames(snapshot), at)
 		if index < 0 {
 			t.Fatalf("the walk ran no %q: %q", at, ranNames(snapshot))

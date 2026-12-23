@@ -44,19 +44,18 @@ func TestRecordsSideLanding(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			snapshot := fabriccore.Snapshot{
-				Backoff:        []time.Duration{time.Second, 2 * time.Second},
-				RecordsLanding: fabriccore.RecordsLandingFacts{Path: "/weft"},
-			}
 			push := fabriccore.Action{Kind: fabriccore.ActionSeamCall, Seam: fabriccore.SeamPushSide, Store: fabriccore.StoreRecords, Path: "/weft"}
 			var trace []string
-
-			for range 10 {
-				answer := fabriccore.RecordsSideLanding(snapshot)
-				if len(answer.Actions) == 0 {
-					break
-				}
-				for _, action := range answer.Actions {
+			snapshot := walkFlow(t, fabriccore.RecordsSideLanding,
+				fabriccore.Snapshot{
+					Backoff:        []time.Duration{time.Second, 2 * time.Second},
+					RecordsLanding: fabriccore.RecordsLandingFacts{Path: "/weft"},
+				},
+				func(snapshot *fabriccore.Snapshot, _ []fabriccore.Field) {
+					snapshot.RecordsLanding = tt.facts
+					snapshot.RecordsLanding.Path = "/weft"
+				},
+				func(action fabriccore.Action) fabriccore.Outcome {
 					class, step := fabriccore.OutcomeDone, "wait "+action.Delay.String()
 					if action.Kind == fabriccore.ActionSeamCall {
 						class, step = tt.class, action.Seam
@@ -65,11 +64,8 @@ func TestRecordsSideLanding(t *testing.T) {
 						}
 					}
 					trace = append(trace, step)
-					snapshot.Outcomes = append(snapshot.Outcomes, fabriccore.Outcome{Action: action, Class: class})
-				}
-				snapshot.RecordsLanding = tt.facts
-				snapshot.RecordsLanding.Path = "/weft"
-			}
+					return fabriccore.Outcome{Action: action, Class: class}
+				})
 
 			if !slices.Equal(trace, tt.wantTrace) {
 				t.Errorf("RecordsSideLanding() ran %q; want %q", trace, tt.wantTrace)

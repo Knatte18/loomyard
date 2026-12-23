@@ -36,7 +36,6 @@ func TestCodeTipSettle(t *testing.T) {
 	noCodeTip := func(f *fabriccore.CodeTipSettleFacts) {
 		f.Transitions, f.StatusRead = []fabriccore.CodeTipTransition{{SHA: "newest", WarpSHA: "tip2"}, {SHA: "previous"}}, false
 	}
-	unread := func(f *fabriccore.CodeTipSettleFacts) { f.StatusRead, f.StatusFound = false, false }
 	noStatus := func(f *fabriccore.CodeTipSettleFacts) { f.StatusFound = false }
 
 	rewind := fabriccore.Action{Kind: fabriccore.ActionSeamCall, Seam: fabriccore.SeamStatusRewind, Slug: "run", SHA: "previous", Content: []byte("status")}
@@ -47,46 +46,27 @@ func TestCodeTipSettle(t *testing.T) {
 	committed := ranActions(false, rewind, commit)
 	committed[1].Produced.Committed = true
 	unsupplied := fabriccore.Snapshot{Phases: []fabriccore.Phase{fabriccore.PhasePreLock}}
-	seamsRead := fabriccore.Snapshot{Phases: []fabriccore.Phase{fabriccore.PhasePreLock}, Seams: supplied}
 
-	checkFlow(t, fabriccore.CodeTipSettleRule, []flowRow{
-		{"TheSeamsAreReadFirst", fabriccore.Snapshot{}, read(fabriccore.PhasePreLock, fabriccore.FieldSeams)},
+	type verdict struct {
+		returned bool
+		stop     string
+	}
+	verdictOf := func(snapshot fabriccore.Snapshot) verdict {
+		returned, stop := fabriccore.CodeTipSettleVerdict(snapshot)
+		return verdict{returned, stop}
+	}
+	done := fabriccore.Answer{}
+	checkFlowEnds(t, fabriccore.CodeTipSettleRule, verdictOf, []flowEndRow[verdict]{
 		{"AnUnsuppliedSeamIsRefused", unsupplied, fabriccore.Answer{Refusal: fabriccore.RefuseUnsupplied(
-			unsupplied, fabriccore.SeamRunRecordPaths, fabriccore.SeamRunLocks, fabriccore.SeamStatusCodec)}},
-		{"TheTransitionsAreAskedNext", seamsRead, read(fabriccore.PhaseOrigin, fabriccore.FieldCodeTipTransitions)},
-		{"NoUpstreamEndsTheFlow", with(noUpstream, nil), fabriccore.Answer{}},
-		{"OneTransitionEndsTheFlow", with(oneTransition, nil), fabriccore.Answer{}},
-		{"APreviousTransitionWithNoCodeTipEndsTheFlow", with(noCodeTip, nil), fabriccore.Answer{}},
-		{"TheStatusIsAskedNext", with(unread, nil), read(fabriccore.PhaseOrigin, fabriccore.FieldCodeTipStatus)},
-		{"NoStatusEndsTheFlow", with(noStatus, nil), fabriccore.Answer{}},
-		{"TheRewindThenTheCommit", with(nil, nil), fabriccore.Answer{Actions: []fabriccore.Action{rewind, commit}}},
-		{"AFailedRewindEndsTheFlow", with(nil, ranActions(true, rewind)), fabriccore.Answer{}},
-		{"ADoneCommitEndsTheFlow", with(nil, ranActions(false, rewind, commit)), fabriccore.Answer{}},
+			unsupplied, fabriccore.SeamRunRecordPaths, fabriccore.SeamRunLocks, fabriccore.SeamStatusCodec)}, verdict{}},
+		{"NoUpstream", with(noUpstream, nil), done, verdict{}},
+		{"OneTransition", with(oneTransition, nil), done, verdict{}},
+		{"NoCodeTip", with(noCodeTip, nil), done, verdict{stop: `the previous transition previous of "run" names no code tip`}},
+		{"NoStatus", with(noStatus, nil), done, verdict{stop: `the previous transition previous of "run" holds no status record`}},
+		{"TheRewindThenTheCommit", with(nil, nil), fabriccore.Answer{Actions: []fabriccore.Action{rewind, commit}}, verdict{}},
+		{"FailedCommit", with(nil, ranActions(true, rewind, commit)), done, verdict{}},
+		{"NothingCommitted", with(nil, ranActions(false, rewind, commit)), done,
+			verdict{stop: `the status of "run" already equals the previous transition's, so the return committed nothing`}},
+		{"DoneCommit", with(nil, committed), done, verdict{returned: true}},
 	})
-
-	verdicts := []struct {
-		name         string
-		snapshot     fabriccore.Snapshot
-		wantReturned bool
-		wantStop     string
-	}{
-		{"NoUpstream", with(noUpstream, nil), false, ""},
-		{"OneTransition", with(oneTransition, nil), false, ""},
-		{"NoCodeTip", with(noCodeTip, nil), false, `the previous transition previous of "run" names no code tip`},
-		{"NoStatus", with(noStatus, nil), false, `the previous transition previous of "run" holds no status record`},
-		{"FailedRewind", with(nil, ranActions(true, rewind)), false, ""},
-		{"FailedCommit", with(nil, ranActions(true, rewind, commit)), false, ""},
-		{"NothingCommitted", with(nil, ranActions(false, rewind, commit)), false,
-			`the status of "run" already equals the previous transition's, so the return committed nothing`},
-		{"DoneCommit", with(nil, committed), true, ""},
-	}
-	for _, tt := range verdicts {
-		t.Run("Verdict_"+tt.name, func(t *testing.T) {
-			t.Parallel()
-			returned, stop := fabriccore.CodeTipSettleVerdict(tt.snapshot)
-			if returned != tt.wantReturned || stop != tt.wantStop {
-				t.Errorf("CodeTipSettleVerdict() = %v, %q; want %v, %q", returned, stop, tt.wantReturned, tt.wantStop)
-			}
-		})
-	}
 }

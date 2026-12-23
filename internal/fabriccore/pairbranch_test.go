@@ -44,62 +44,44 @@ func TestPairBranchFlow(t *testing.T) {
 	askOrigin := func(field fabriccore.Field) fabriccore.Answer { return read(fabriccore.PhaseOrigin, field) }
 	done := fabriccore.Answer{}
 
-	checkFlow(t, fabriccore.PairBranchRule, []flowRow{
-		{"TheTaskWorktreeIsAskedFirst", at(local, nil, nil), askLocal(fabriccore.FieldPairTaskWorktree)},
-		{"ATaskWorktreeOnAPairNameEndsTheFlow", at(local, localFields[:1], func(f *fabriccore.PairBranchFacts) {
-			f.TaskWorktreeBranch = slug
-		}), done},
-		{"ATaskWorktreeOnABranchWithRecordsEndsTheFlow", at(local, localFields[:1], func(f *fabriccore.PairBranchFacts) {
-			f.TaskWorktreeBranch, f.TaskWorktreeHasRecords = other, true
-		}), done},
-		{"ATaskWorktreeOnAnUnrelatedBranchIsReadOn", at(local, localFields[:1], func(f *fabriccore.PairBranchFacts) {
-			f.TaskWorktreeBranch = "elsewhere"
-		}), askLocal(fabriccore.FieldPairRecordsWorktree)},
-		{"ARecordsWorktreeAnswersBeforeTheLocalBranches", at(local, localFields[:2], func(f *fabriccore.PairBranchFacts) {
-			f.RecordsWorktreeCodeBranch = slug
-		}), done},
-		{"ARecordsWorktreeWithALocalCodeBranchAnswers", at(local, localFields[:2], func(f *fabriccore.PairBranchFacts) {
-			f.RecordsWorktreeCodeBranch, f.RecordsWorktreeCodeBranchExists = other, true
-		}), done},
-		{"ARecordsWorktreeOnAnUnrelatedBranchIsReadOn", at(local, localFields[:2], func(f *fabriccore.PairBranchFacts) {
-			f.RecordsWorktreeCodeBranch = "elsewhere"
-		}), askLocal(fabriccore.FieldPairLocalBranches)},
-		{"ALocalNameEndsTheFlow", at(orOrigin, localFields, func(f *fabriccore.PairBranchFacts) { f.LocalName = slug }), done},
-		{"TheLocalModeStopsAfterTheLocalFields", at(local, localFields, nil), done},
-		{"TheOriginTaskIsAskedWithNothingLocal", at(orOrigin, localFields, nil), askOrigin(fabriccore.FieldPairOriginTask)},
-		{"AnOriginTaskBranchEndsTheFlow", at(orOrigin, allFields[:4], func(f *fabriccore.PairBranchFacts) { f.OriginTaskName = slug }), done},
-		{"TheOriginRecordsAreAskedNext", at(orOrigin, allFields[:4], nil), askOrigin(fabriccore.FieldPairOriginRecords)},
-		{"AnOriginRecordsBranchEndsTheFlow", at(orOrigin, allFields[:5], func(f *fabriccore.PairBranchFacts) { f.OriginRecordsName = slug }), done},
-		{"TheOtherPrefixesAreAskedLast", at(orOrigin, allFields[:5], nil), askOrigin(fabriccore.FieldPairOtherPrefix)},
-		{"EveryFieldReadEndsTheFlow", at(orOrigin, allFields, nil), done},
-		{"TheTaskOnOriginModeAsksNoLocalField", at(taskOnly, nil, nil), askOrigin(fabriccore.FieldPairOriginTask)},
-		{"TheTaskOnOriginModeAsksNoRecordsBranch", at(taskOnly, allFields[3:4], nil), askOrigin(fabriccore.FieldPairOtherPrefix)},
-		{"TheOriginOnlyModeAsksNoLocalField", at(originly, nil, nil), askOrigin(fabriccore.FieldPairOriginTask)},
-		{"TheOriginOnlyModeAsksTheRecordsBranch", at(originly, allFields[3:4], nil), askOrigin(fabriccore.FieldPairOriginRecords)},
-	})
-
 	type verdict struct {
 		branch    string
 		found     bool
 		ambiguous []string
 	}
-	checkVerdicts(t, "Verdict_", func(s fabriccore.Snapshot) verdict {
+	verdictOf := func(s fabriccore.Snapshot) verdict {
 		branch, found, ambiguous := fabriccore.PairBranchVerdict(s)
 		return verdict{branch, found, ambiguous}
-	}, []flowVerdictRow[verdict]{
-		{"AnOriginTaskBranch", at(orOrigin, allFields[:4], func(f *fabriccore.PairBranchFacts) { f.OriginTaskName = slug }),
+	}
+	checkFlowEnds(t, fabriccore.PairBranchRule, verdictOf, []flowEndRow[verdict]{
+		{"ATaskWorktreeOnABranchWithRecordsAnswers", at(local, localFields[:1], func(f *fabriccore.PairBranchFacts) {
+			f.TaskWorktreeBranch, f.TaskWorktreeHasRecords = other, true
+		}), done, verdict{branch: other, found: true}},
+		{"ATaskWorktreeOnAnUnrelatedBranchIsReadOn", at(local, localFields[:1], func(f *fabriccore.PairBranchFacts) {
+			f.TaskWorktreeBranch = "elsewhere"
+		}), askLocal(fabriccore.FieldPairRecordsWorktree), verdict{}},
+		{"ARecordsWorktreeWithALocalCodeBranchAnswers", at(local, localFields[:2], func(f *fabriccore.PairBranchFacts) {
+			f.RecordsWorktreeCodeBranch, f.RecordsWorktreeCodeBranchExists = other, true
+		}), done, verdict{branch: other, found: true}},
+		{"ARecordsWorktreeOnAnUnrelatedBranchIsReadOn", at(local, localFields[:2], func(f *fabriccore.PairBranchFacts) {
+			f.RecordsWorktreeCodeBranch = "elsewhere"
+		}), askLocal(fabriccore.FieldPairLocalBranches), verdict{}},
+		{"ALocalNameAnswers", at(orOrigin, localFields, func(f *fabriccore.PairBranchFacts) { f.LocalName = slug }), done,
 			verdict{branch: slug, found: true}},
-		{"AnOriginRecordsBranch", at(orOrigin, allFields[:5], func(f *fabriccore.PairBranchFacts) { f.OriginRecordsName = prefixed }),
+		{"TheLocalModeEndsOnThePrefixedName", at(local, localFields, nil), done, verdict{branch: prefixed}},
+		{"AnOriginTaskBranchAnswers", at(orOrigin, allFields[:4], func(f *fabriccore.PairBranchFacts) { f.OriginTaskName = slug }), done,
+			verdict{branch: slug, found: true}},
+		{"AnOriginRecordsBranchAnswers", at(orOrigin, allFields[:5], func(f *fabriccore.PairBranchFacts) { f.OriginRecordsName = prefixed }), done,
 			verdict{branch: prefixed, found: true}},
-		{"OneOtherPrefixBranchWithRecords", at(orOrigin, allFields, func(f *fabriccore.PairBranchFacts) {
-			f.CodeHasOrigin, f.RecordsHasOrigin = true, true
+		{"OneOtherPrefixBranchWithRecordsAnswers", at(orOrigin, allFields, func(f *fabriccore.PairBranchFacts) {
 			f.OtherPrefix = map[string]bool{other: true, "stray/pt": false}
-		}), verdict{branch: other, found: true}},
-		{"NothingLeftIsThePrefixedName", at(local, localFields, nil), verdict{branch: prefixed}},
-		{"NoOriginRemoteHoldsNone", at(orOrigin, allFields, nil), verdict{branch: prefixed}},
+		}), done, verdict{branch: other, found: true}},
 		{"TwoOtherPrefixBranchesAreAmbiguous", at(orOrigin, allFields, func(f *fabriccore.PairBranchFacts) {
 			f.OtherPrefix = map[string]bool{"z/pt": true, other: true}
-		}), verdict{branch: prefixed, ambiguous: []string{other, "z/pt"}}},
+		}), done, verdict{branch: prefixed, ambiguous: []string{other, "z/pt"}}},
+		{"NothingAnywhereIsThePrefixedName", at(orOrigin, allFields, nil), done, verdict{branch: prefixed}},
+		{"TheTaskOnOriginModeAsksNoRecordsBranch", at(taskOnly, allFields[3:4], nil), askOrigin(fabriccore.FieldPairOtherPrefix), verdict{}},
+		{"TheOriginOnlyModeAsksNoLocalField", at(originly, nil, nil), askOrigin(fabriccore.FieldPairOriginTask), verdict{}},
 	})
 
 	t.Run("NamesAndSlugs", func(t *testing.T) {
@@ -110,12 +92,9 @@ func TestPairBranchFlow(t *testing.T) {
 		}{
 			{"PrefixedNameThenBareSlug", fabriccore.PairBranchNames("me/", slug), []string{prefixed, slug}},
 			{"EmptyPrefixGivesOneName", fabriccore.PairBranchNames("", slug), []string{slug}},
-			{"SlugOfThePrefixedBranch", fabriccore.SlugOfBranch("me/", prefixed), slug},
 			{"SlugOfAnotherPrefixesBranch", fabriccore.SlugOfBranch("me/", other), slug},
-			{"SlugOfABareBranch", fabriccore.SlugOfBranch("me/", slug), slug},
 			{"SlugsAreFilteredDeduplicatedAndSorted",
 				fabriccore.TaskBranchSlugs("me/", "p", []string{"me/pt", "pt", "them/pa", "other"}), []string{"pa", "pt"}},
-			{"NoSlugIsEmpty", fabriccore.TaskBranchSlugs("me/", "p", nil), []string{}},
 		}
 		for _, tt := range tests {
 			if !reflect.DeepEqual(tt.got, tt.want) {

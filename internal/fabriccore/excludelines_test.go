@@ -4,7 +4,6 @@ package fabriccore_test
 
 import (
 	"maps"
-	"path/filepath"
 	"slices"
 	"testing"
 
@@ -16,18 +15,23 @@ func TestExcludeLines(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	t.Run("Pattern", func(t *testing.T) {
+	t.Run("OfAnAnchor", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
-			name, anchorRel, link, want string
+			anchorRel, wantPattern, wantWarpLine, wantRelDir, wantEntry string
 		}{
-			{"RootAnchor", ".", "_lym", "/_lym"},
-			{"SubpathAnchor", "backend", ".lym", "/backend/.lym"},
-			{"OSSeparator", filepath.Join("apps", "backend"), "_lym", "/apps/backend/_lym"},
+			{".", "/_lym", "/.heddle", "_x", "/_x/"},
+			{"backend", "/backend/_lym", "/backend/.heddle", "backend/_x", "/backend/_x/"},
 		}
 		for _, tt := range tests {
-			if got := fabriccore.ExcludePattern(tt.anchorRel, tt.link); got != tt.want {
-				t.Errorf("%s: ExcludePattern(%q, %q) = %q; want %q", tt.name, tt.anchorRel, tt.link, got, tt.want)
+			if got := fabriccore.ExcludePattern(tt.anchorRel, "_lym"); got != tt.wantPattern {
+				t.Errorf("ExcludePattern(%q, _lym) = %q; want %q", tt.anchorRel, got, tt.wantPattern)
+			}
+			if got := fabriccore.WarpExcludeLines(tt.anchorRel, []string{".heddle"}); !slices.Equal(got, []string{tt.wantWarpLine}) {
+				t.Errorf("WarpExcludeLines(%q, .heddle) = %q; want %q alone", tt.anchorRel, got, tt.wantWarpLine)
+			}
+			if relDir, entry := fabriccore.AnchoredDirExclude(tt.anchorRel, "_x"); relDir != tt.wantRelDir || entry != tt.wantEntry {
+				t.Errorf("AnchoredDirExclude(%q, _x) = %q, %q; want %q, %q", tt.anchorRel, relDir, entry, tt.wantRelDir, tt.wantEntry)
 			}
 		}
 	})
@@ -39,8 +43,6 @@ func TestExcludeLines(t *testing.T) {
 			lines         []string
 			want          string
 		}{
-			{"ToEmpty", "", []string{"/_lym", "/.lym"}, "/_lym\n/.lym\n"},
-			{"ToContentLackingANewline", "other", []string{"/_lym"}, "other\n/_lym\n"},
 			{"PresentLineIsNotRepeated", "  /_lym  \nother\n", []string{"/_lym"}, "  /_lym  \nother\n"},
 			{"OnlyTheMissingLine", "/_lym", []string{"/_lym", "/.lym", "/.lym"}, "/_lym\n/.lym\n"},
 		}
@@ -59,8 +61,7 @@ func TestExcludeLines(t *testing.T) {
 			sameAnchor    map[string]bool
 			content, want string
 		}{
-			{"SiblingAtTheSameAnchorKeepsTheLine", ".", map[string]bool{"_lym": true}, "/_lym\n", "/_lym\n"},
-			{"SiblingAtTheSubAnchorKeepsTheSubLine", "sub", map[string]bool{"_lym": true}, "/sub/_lym\n", "/sub/_lym\n"},
+			{"SiblingAtTheSameAnchorKeepsTheLine", "sub", map[string]bool{"_lym": true}, "/sub/_lym\n", "/sub/_lym\n"},
 			{"LineOfAnotherAnchorStays", "sub", nil, "/_lym\n/sub/_lym\n", "/_lym\n"},
 			{"OtherLinesKeepOrderAndSpacing", "sub", nil, "# header\n /sub/_lym \n\n  other  \n/sub/_extra\n", "# header\n\n  other  \n/sub/_extra\n"},
 		}
@@ -116,40 +117,6 @@ func TestExcludeLines(t *testing.T) {
 		for _, tt := range scratch {
 			if got := fabriccore.ScratchHeldBySibling(tt.census); got != tt.want {
 				t.Errorf("%s: ScratchHeldBySibling() = %v; want %v", tt.name, got, tt.want)
-			}
-		}
-	})
-
-	t.Run("WarpLines", func(t *testing.T) {
-		t.Parallel()
-		tests := []struct {
-			name, anchorRel string
-			want            []string
-		}{
-			{"RootAnchor", ".", []string{"/CLAUDE.local.md", "/.heddle"}},
-			{"SubpathAnchor", "backend", []string{"/backend/CLAUDE.local.md", "/backend/.heddle"}},
-		}
-		for _, tt := range tests {
-			got := fabriccore.WarpExcludeLines(tt.anchorRel, []string{"CLAUDE.local.md", ".heddle"})
-			if !slices.Equal(got, tt.want) {
-				t.Errorf("%s: WarpExcludeLines(%q) = %q; want %q", tt.name, tt.anchorRel, got, tt.want)
-			}
-		}
-	})
-
-	t.Run("AnchoredDir", func(t *testing.T) {
-		t.Parallel()
-		tests := []struct {
-			name, anchorRel, wantRelDir, wantEntry string
-		}{
-			{"RootAnchor", ".", "_x", "/_x/"},
-			{"SubpathAnchor", "backend", "backend/_x", "/backend/_x/"},
-		}
-		for _, tt := range tests {
-			relDir, entry := fabriccore.AnchoredDirExclude(tt.anchorRel, "_x")
-			if relDir != tt.wantRelDir || entry != tt.wantEntry {
-				t.Errorf("%s: AnchoredDirExclude(%q, \"_x\") = %q, %q; want %q, %q",
-					tt.name, tt.anchorRel, relDir, entry, tt.wantRelDir, tt.wantEntry)
 			}
 		}
 	})

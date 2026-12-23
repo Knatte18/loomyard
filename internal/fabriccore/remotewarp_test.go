@@ -19,30 +19,22 @@ import (
 func walkRemoteWarp(t *testing.T, facts fabriccore.RemoteWarpFacts, fails, detail string, deleteProduced fabriccore.Produced) ([]string, []fabriccore.Outcome) {
 	t.Helper()
 
-	var snapshot fabriccore.Snapshot
 	var trace []string
-	landedRead := false
-	for range 10 {
-		answer := fabriccore.RemoteWarpDelete(snapshot)
-		if answer.Phase != "" {
-			if answer.Phase != fabriccore.PhaseUnderLock || !slices.Equal(answer.Read, []fabriccore.Field{fabriccore.FieldRemoteWarp}) {
-				t.Fatalf("RemoteWarpDelete() asks %s %q; want the candidate read under the lock", answer.Phase, answer.Read)
+	end := walkFlow(t, fabriccore.RemoteWarpDelete, fabriccore.Snapshot{},
+		func(snapshot *fabriccore.Snapshot, fields []fabriccore.Field) {
+			phase := snapshot.Phases[len(snapshot.Phases)-1]
+			if phase != fabriccore.PhaseUnderLock || !slices.Equal(fields, []fabriccore.Field{fabriccore.FieldRemoteWarp}) {
+				t.Fatalf("RemoteWarpDelete() reads %q in phase %s; want the sweep's facts under the lock", fields, phase)
 			}
-			snapshot.Phases = append(snapshot.Phases, answer.Phase)
 			candidate := facts.Candidates[facts.Current]
 			if len(snapshot.Outcomes) > 0 {
 				trace = append(trace, "read landed")
-				landedRead = true
+				candidate.LandedRead = true
 			}
-			candidate.LandedRead = landedRead
 			snapshot.RemoteWarp = facts
 			snapshot.RemoteWarp.Candidates = map[string]fabriccore.RemoteWarpCandidate{facts.Current: candidate}
-			continue
-		}
-		if len(answer.Actions) == 0 {
-			return trace, snapshot.Outcomes
-		}
-		for _, action := range answer.Actions {
+		},
+		func(action fabriccore.Action) fabriccore.Outcome {
 			line := strings.TrimSpace(strings.Join([]string{string(action.Kind), action.Ref + action.Seam, action.Expect}, " "))
 			if action.MergedHead != "" {
 				line += " merged " + action.MergedHead
@@ -55,11 +47,9 @@ func walkRemoteWarp(t *testing.T, facts fabriccore.RemoteWarpFacts, fails, detai
 			if action.Kind == fabriccore.ActionRefDelete {
 				outcome.Produced = deleteProduced
 			}
-			snapshot.Outcomes = append(snapshot.Outcomes, outcome)
-		}
-	}
-	t.Fatal("RemoteWarpDelete() did not end")
-	return nil, nil
+			return outcome
+		})
+	return trace, end.Outcomes
 }
 
 func TestRemoteWarpSweep(t *testing.T) {

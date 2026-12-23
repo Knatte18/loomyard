@@ -31,42 +31,28 @@ const (
 func walkTeardown(t *testing.T, rule fabriccore.Rule, hub fabriccore.TeardownFacts, fails []string, readFails fabriccore.Field) ([]string, []fabriccore.Outcome) {
 	t.Helper()
 
-	var snapshot fabriccore.Snapshot
 	var trace []string
-	for range 30 {
-		answer := rule(snapshot)
-		switch {
-		case answer.Phase != "":
-			for _, field := range answer.Read {
+	end := walkFlow(t, rule, fabriccore.Snapshot{},
+		func(snapshot *fabriccore.Snapshot, fields []fabriccore.Field) {
+			for _, field := range fields {
 				trace = append(trace, "read "+string(field))
 				if field == readFails {
 					snapshot.ReadFailures = append(snapshot.ReadFailures, fabriccore.ReadFailure{Field: field, Detail: "unreachable"})
 					continue
 				}
 				readTeardownField(&snapshot.Teardown, hub, field)
-				if !slices.Contains(snapshot.Phases, answer.Phase) {
-					snapshot.Phases = append(snapshot.Phases, answer.Phase)
-				}
 			}
-		case len(answer.Actions) > 0:
-			for _, action := range answer.Actions {
-				line := strings.Join(strings.Fields(fmt.Sprintf("%s %s %s%s %s%s %s", action.Kind, action.Store, action.Ref, action.Refspec, action.SHA, action.Expect, action.Seam)), " ")
-				trace = append(trace, line)
-				outcome := fabriccore.Outcome{Action: action, Class: fabriccore.OutcomeDone}
-				if slices.Contains(fails, line) {
-					outcome.Class = fabriccore.OutcomeFailed
-				}
-				snapshot.Outcomes = append(snapshot.Outcomes, outcome)
-				if outcome.Class != fabriccore.OutcomeDone {
-					break
-				}
+		},
+		func(action fabriccore.Action) fabriccore.Outcome {
+			line := strings.Join(strings.Fields(fmt.Sprintf("%s %s %s%s %s%s %s", action.Kind, action.Store, action.Ref, action.Refspec, action.SHA, action.Expect, action.Seam)), " ")
+			trace = append(trace, line)
+			outcome := fabriccore.Outcome{Action: action, Class: fabriccore.OutcomeDone}
+			if slices.Contains(fails, line) {
+				outcome.Class = fabriccore.OutcomeFailed
 			}
-		default:
-			return trace, snapshot.Outcomes
-		}
-	}
-	t.Fatalf("the rule did not end; trace %q", trace)
-	return nil, nil
+			return outcome
+		})
+	return trace, end.Outcomes
 }
 
 // readTeardownField copies what the field names from hub into facts, as fabric's reader fills it.

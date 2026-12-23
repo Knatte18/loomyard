@@ -240,7 +240,7 @@ func TestReplayFlow(t *testing.T) {
 			fabriccore.ReplayResult{Replayed: []string{"c2"}, SetAside: aside}},
 		{"DoneBoltReplayWithASeedAndAByEntryCommit", replaySnapshot(ended, endedRun...),
 			fabriccore.ReplayResult{
-				Replayed: []string{"c1"}, Dropped: []string{"seed"}, SeedDropped: []string{"seed"},
+				Replayed: []string{"c1"}, Dropped: []string{"seed"},
 				SetAside: []fabriccore.ReplaySetAside{{Commit: "c1", Slug: "x", Tag: "set-aside/x/c1"}},
 				Lost:     []fabriclayout.ReplayFinding{{Replayer: "board", Entry: "x"}}, Moved: true,
 			}},
@@ -249,6 +249,6 @@ func TestReplayFlow(t *testing.T) {
 		{"DirtyPick", replaySnapshot(weft, dirtyRun...),
 			fabriccore.ReplayResult{SetAside: []fabriccore.ReplaySetAside{{Commit: "c1", Slug: "a"}}, Stop: fabriccore.OutcomeReplayDirty}},
 		{"RefusedRestore", replaySnapshot(baseline, refusedRestore...),
-			fabriccore.ReplayResult{Dropped: []string{"seed"}, SeedDropped: []string{"seed"}, Stop: fabriccore.OutcomeFailed}},
+			fabriccore.ReplayResult{Dropped: []string{"seed"}, Stop: fabriccore.OutcomeFailed}},
 	})
 }

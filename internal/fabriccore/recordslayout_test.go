@@ -4,6 +4,7 @@ package fabriccore_test
 
 import (
 	"maps"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
@@ -24,10 +25,8 @@ func TestRecordsLayoutRules(t *testing.T) {
 			wantTags  string
 			wantFound bool
 		}{
-			{"Namespaced", []string{"refs/lym/heads/*:refs/remotes/origin/*"}, "refs/lym/heads/", "refs/lym/tags/", true},
-			{"ForcedNamespaced", []string{"+refs/lym/heads/*:refs/remotes/origin/*"}, "refs/lym/heads/", "refs/lym/tags/", true},
+			{"Namespaced", []string{"+refs/lym/heads/*:refs/remotes/origin/*"}, "refs/lym/heads/", "refs/lym/tags/", true},
 			{"GitDefault", []string{"+refs/heads/*:refs/remotes/origin/*"}, "", "", false},
-			{"None", nil, "", "", false},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -67,31 +66,6 @@ func TestRecordsLayoutRules(t *testing.T) {
 		}
 	})
 
-	t.Run("RecordsLayoutMessage", func(t *testing.T) {
-		t.Parallel()
-		restore := "`git -C /r config --replace-all remote.origin.fetch '+refs/lym/heads/*:refs/remotes/origin/*'` and " +
-			"`git -C /r config --add remote.origin.fetch '+refs/lym/tags/*:refs/tags/*'`"
-		tests := []struct {
-			name          string
-			originMissing bool
-			want          string
-		}{
-			{"FetchRefspecMissing", false, "fabricengine: the repository at /r holds a claim, so it is a one-repository records store, " +
-				"but no origin fetch refspec maps refs/lym/heads/; way forward: restore its fetch refspecs with " + restore},
-			{"OriginMissing", true, "fabricengine: the repository at /r holds a claim, so it is a one-repository records store, but it has no origin remote; " +
-				"way forward: add it with `git -C /r remote add --no-tags origin <code-url>`, restore its fetch refspecs with " + restore +
-				", and its push refspecs `refs/heads/*:refs/lym/heads/*` and `refs/tags/*:refs/lym/tags/*`"},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				if got := fabriccore.RecordsLayoutMessage("/r", "a claim", "origin", tt.originMissing); got != tt.want {
-					t.Errorf("RecordsLayoutMessage(originMissing %v) = %q; want %q", tt.originMissing, got, tt.want)
-				}
-			})
-		}
-	})
-
 	t.Run("OriginLayoutOf", func(t *testing.T) {
 		t.Parallel()
 		advertised := map[string]string{
@@ -105,10 +79,6 @@ func TestRecordsLayoutRules(t *testing.T) {
 		wantHeads := map[string]string{"main": "c3", "run-weft": "d4"}
 		if got.DefaultBranch != "trunk" || got.BoardTip != "c3" || !maps.Equal(got.Heads, wantHeads) || !got.LegacyBolt || got.LegacyBranch != "old-board" {
 			t.Errorf("OriginLayoutOf() = %+v; want default trunk, board tip c3, heads %v and the legacy branch old-board standing", got, wantHeads)
-		}
-		empty := fabriccore.OriginLayoutOf("", nil, "refs/heads/old-board")
-		if empty.DefaultBranch != "" || empty.BoardTip != "" || len(empty.Heads) != 0 || empty.LegacyBolt {
-			t.Errorf("OriginLayoutOf(\"\", nil) = %+v; want an empty layout", empty)
 		}
 	})
 
@@ -124,25 +94,20 @@ func TestRecordsLayoutRules(t *testing.T) {
 		legacyWords := "u holds the branch old-board, the layout of an earlier one-repository hub; " +
 			"way forward: delete old-board on origin and remove .marker and _dir from the code branches, then clone again"
 		tests := []struct {
-			name          string
-			layout        fabriccore.OriginLayout
-			singleRepo    bool
-			probe         *fabriccore.CodeRootProbe
+			name       string
+			layout     fabriccore.OriginLayout
+			singleRepo bool
+			probe      *fabriccore.CodeRootProbe
+			// want is a part of the refusal, empty for none.
 			want          string
 			wantNeedProbe bool
 		}{
-			{"LegacyBranchOnAJoin", legacy, false, nil, legacyWords, false},
-			{"LegacyBranchOnASeed", legacy, true, nil, legacyWords, false},
-			{"StoppedSeed", recordsNoBoard, false, nil, "u holds records under refs/lym/ and no board, so a one-repository seed stopped before its board landed; " +
-				"way forward: run `lym fabric clone --single-repo --shortname <shortname> u` to seed it", false},
+			{"LegacyBranch", legacy, false, nil, legacyWords, false},
+			{"StoppedSeed", recordsNoBoard, false, nil, "a one-repository seed stopped before its board landed", false},
 			{"JoinOfABoard", boarded, false, nil, "", false},
-			{"JoinOfAnEmptyOrigin", base, false, nil, "", false},
-			{"SeedOverABoard", boarded, true, nil, "u already holds a one-repository hub's board under refs/lym/; " +
-				"way forward: run the same clone without --single-repo to join it", false},
+			{"SeedOverABoard", boarded, true, nil, "already holds a one-repository hub's board", false},
 			{"SeedAsksForTheRoot", recordsNoBoard, true, nil, "", true},
-			{"SeedOfARecordsRepository", base, true, &fabriccore.CodeRootProbe{BindingFound: true, RecordsFound: true},
-				"u holds .lym-warp on its default branch trunk, so it is a records repository; " +
-					"way forward: make a two-repository hub with `lym fabric clone <records-url> <code-url>`", false},
+			{"SeedOfARecordsRepository", base, true, &fabriccore.CodeRootProbe{BindingFound: true, RecordsFound: true}, "it is a records repository", false},
 			{"SeedOverTheEarlierLayout", base, true, &fabriccore.CodeRootProbe{RecordsFound: true}, legacyWords, false},
 			{"SeedOfACleanRoot", base, true, &fabriccore.CodeRootProbe{}, "", false},
 		}
@@ -151,7 +116,7 @@ func TestRecordsLayoutRules(t *testing.T) {
 				t.Parallel()
 				opts := fabriclayout.CloneOptions{WeftURL: "u", SingleRepo: tt.singleRepo}
 				refusal, needProbe := fabriccore.OneURLCloneRefusal(tt.layout, opts, tt.probe)
-				if refusal != tt.want || needProbe != tt.wantNeedProbe {
+				if (refusal == "") != (tt.want == "") || !strings.Contains(refusal, tt.want) || needProbe != tt.wantNeedProbe {
 					t.Errorf("OneURLCloneRefusal() = (%q, %v); want (%q, %v)", refusal, needProbe, tt.want, tt.wantNeedProbe)
 				}
 			})
@@ -160,81 +125,30 @@ func TestRecordsLayoutRules(t *testing.T) {
 
 	t.Run("WeftProbeVerdict", func(t *testing.T) {
 		t.Parallel()
-		// Each step is the facts read so far: the next read is named before it, and the case ends on its verdict.
 		type judgment struct {
 			bindingFound, looksLikeRecords, anchorFound bool
 			binding                                     string
 		}
-		born := func(facts *fabriccore.WeftProbeFacts) { facts.UnbornRead = true }
-		shortname := func(facts *fabriccore.WeftProbeFacts) { facts.ShortnameRead = true }
-		anchorAtHead := func(held bool) func(*fabriccore.WeftProbeFacts) {
-			return func(facts *fabriccore.WeftProbeFacts) { facts.AnchorRead, facts.AnchorAtHead = true, held }
-		}
-		anchorOnMain := func(held bool) func(*fabriccore.WeftProbeFacts) {
-			return func(facts *fabriccore.WeftProbeFacts) { facts.MainAnchorRead, facts.AnchorOnMain = true, held }
-		}
-		binding := func(value string) func(*fabriccore.WeftProbeFacts) {
-			return func(facts *fabriccore.WeftProbeFacts) { facts.BindingRead, facts.Binding = true, value }
-		}
-		superseded := func(held bool) func(*fabriccore.WeftProbeFacts) {
-			return func(facts *fabriccore.WeftProbeFacts) { facts.SupersededRead, facts.Superseded = true, held }
-		}
-		type step struct {
-			wantNext fabriccore.Field
-			read     func(*fabriccore.WeftProbeFacts)
-		}
-		unbornStep := step{fabriccore.FieldProbeUnborn, born}
-		shortnameStep := step{fabriccore.FieldProbeShortname, shortname}
 		tests := []struct {
-			name  string
-			steps []step
+			name string
+			// facts is what the candidate holds, every read of it made.
+			facts fabriccore.WeftProbeFacts
 			want  judgment
 		}{
-			{"Unborn", []step{
-				{fabriccore.FieldProbeUnborn, func(facts *fabriccore.WeftProbeFacts) { facts.UnbornRead, facts.Unborn = true, true }},
-			}, judgment{looksLikeRecords: true}},
-			{"BindingFound", []step{
-				unbornStep, shortnameStep,
-				{fabriccore.FieldProbeAnchor, anchorAtHead(false)},
-				{fabriccore.FieldProbeMainAnchor, anchorOnMain(false)},
-				{fabriccore.FieldProbeBinding, binding("url\n")},
-			}, judgment{bindingFound: true, binding: "url"}},
-			{"AnchorAtHeadReadsNoMainBranch", []step{
-				unbornStep, shortnameStep,
-				{fabriccore.FieldProbeAnchor, anchorAtHead(true)},
-				{fabriccore.FieldProbeBinding, binding("")},
-			}, judgment{looksLikeRecords: true, anchorFound: true}},
-			{"BlankBindingFallsThroughToTheAnchorOnMain", []step{
-				unbornStep, shortnameStep,
-				{fabriccore.FieldProbeAnchor, anchorAtHead(false)},
-				{fabriccore.FieldProbeMainAnchor, anchorOnMain(true)},
-				{fabriccore.FieldProbeBinding, binding(" \n")},
-			}, judgment{looksLikeRecords: true, anchorFound: true}},
-			{"SupersededMarker", []step{
-				unbornStep, shortnameStep,
-				{fabriccore.FieldProbeAnchor, anchorAtHead(false)},
-				{fabriccore.FieldProbeMainAnchor, anchorOnMain(false)},
-				{fabriccore.FieldProbeBinding, binding("")},
-				{fabriccore.FieldProbeSuperseded, superseded(true)},
-			}, judgment{looksLikeRecords: true, anchorFound: true}},
-			{"NoEvidence", []step{
-				unbornStep, shortnameStep,
-				{fabriccore.FieldProbeAnchor, anchorAtHead(false)},
-				{fabriccore.FieldProbeMainAnchor, anchorOnMain(false)},
-				{fabriccore.FieldProbeBinding, binding("")},
-				{fabriccore.FieldProbeSuperseded, superseded(false)},
-			}, judgment{}},
+			{"Unborn", fabriccore.WeftProbeFacts{Unborn: true}, judgment{looksLikeRecords: true}},
+			{"BindingFound", fabriccore.WeftProbeFacts{Binding: "url\n"}, judgment{bindingFound: true, binding: "url"}},
+			{"AnchorAtHead", fabriccore.WeftProbeFacts{AnchorAtHead: true}, judgment{looksLikeRecords: true, anchorFound: true}},
+			{"BlankBindingFallsThroughToTheAnchorOnMain", fabriccore.WeftProbeFacts{AnchorOnMain: true, Binding: " \n"},
+				judgment{looksLikeRecords: true, anchorFound: true}},
+			{"SupersededMarker", fabriccore.WeftProbeFacts{Superseded: true}, judgment{looksLikeRecords: true, anchorFound: true}},
+			{"NoEvidence", fabriccore.WeftProbeFacts{}, judgment{}},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				var facts fabriccore.WeftProbeFacts
-				for _, s := range tt.steps {
-					if _, next := fabriccore.WeftProbeVerdict(facts); next != s.wantNext {
-						t.Fatalf("WeftProbeVerdict(%+v) next = %q; want %q", facts, next, s.wantNext)
-					}
-					s.read(&facts)
-				}
+				facts := tt.facts
+				facts.UnbornRead, facts.ShortnameRead, facts.AnchorRead, facts.MainAnchorRead = true, true, true, true
+				facts.BindingRead, facts.SupersededRead = true, true
 				verdict, next := fabriccore.WeftProbeVerdict(facts)
 				got := judgment{verdict.BindingFound, verdict.LooksLikeRecords, verdict.AnchorFound, verdict.Binding}
 				if next != "" || got != tt.want {

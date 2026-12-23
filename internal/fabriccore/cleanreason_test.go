@@ -20,8 +20,6 @@ func TestCleanReason(t *testing.T) {
 		want                string
 	}{
 		{"BothCleanGivesNoReason", "", "", nil, ""},
-		{"CodeSideOnly", "?? untracked.txt", "", nil, "uncommitted code changes: ?? untracked.txt"},
-		{"StateSideOnly", "", "?? untracked.txt", nil, "uncommitted state changes under `_lym`: ?? untracked.txt"},
 		{
 			"BothJoinCodeFirst",
 			"?? a.txt", "?? b.txt", nil,

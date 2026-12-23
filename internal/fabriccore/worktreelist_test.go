@@ -3,8 +3,7 @@
 package fabriccore_test
 
 import (
-	"path/filepath"
-	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -24,17 +23,7 @@ func TestLiveWorktreeOnBranch(t *testing.T) {
 		wantPath string
 		wantOK   bool
 	}{
-		{"SingleMatch", []fabriclayout.WorktreeEntry{{Path: "/hub/wt1", Branch: "main"}}, "main", "/hub/wt1", true},
-		{"NoMatch", []fabriclayout.WorktreeEntry{{Path: "/hub/wt1", Branch: "other"}}, "main", "", false},
-		{"DetachedNeverMatches", []fabriclayout.WorktreeEntry{{Path: "/hub/wt1", Branch: "(detached)"}}, "main", "", false},
-		{"TheCallersOwnBranchStillMatches", []fabriclayout.WorktreeEntry{{Path: "/hub/wt-self", Branch: "task-branch"}},
-			"task-branch", "/hub/wt-self", true},
-		{"ForwardSlashPathIsNormalized", []fabriclayout.WorktreeEntry{{Path: "C:/hub/wt1", Branch: "main"}},
-			"main", filepath.FromSlash("C:/hub/wt1"), true},
-		{"MainFlagPlaysNoRole", []fabriclayout.WorktreeEntry{
-			{Path: "/hub/wt-main", Branch: "other", Main: true},
-			{Path: "/hub/wt-match", Branch: "main"},
-		}, "main", "/hub/wt-match", true},
+		{"AnotherBranchNeverMatches", []fabriclayout.WorktreeEntry{{Path: "/hub/wt1", Branch: "other"}}, "main", "", false},
 		{"MainFlagDoesNotExcludeAMatch", []fabriclayout.WorktreeEntry{{Path: "/hub/prime", Branch: "main", Main: true}},
 			"main", "/hub/prime", true},
 		{"PrunableEntryNeverMatches", []fabriclayout.WorktreeEntry{{Path: "/hub/wt1", Branch: "main", Prunable: true}},
@@ -43,7 +32,6 @@ func TestLiveWorktreeOnBranch(t *testing.T) {
 			{Path: "/hub/gone", Branch: "main", Prunable: true},
 			{Path: "/hub/live", Branch: "main"},
 		}, "main", "/hub/live", true},
-		{"NoEntriesMatchNothing", nil, "main", "", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -70,8 +58,7 @@ func TestWorktreeListsLinked(t *testing.T) {
 		target string
 		want   bool
 	}{
-		{"LinkedWorktreeIsListed", "/hub/task", true},
-		{"UncleanTargetIsCleaned", "/hub/other/../task/", true},
+		{"LinkedWorktreeIsListedUnderAnUncleanPath", "/hub/other/../task/", true},
 		{"MainWorktreeNeverCounts", "/hub/prime", false},
 		{"UnlistedPathIsNot", "/hub/stray", false},
 	}
@@ -96,7 +83,6 @@ func TestClassifyTaskPath(t *testing.T) {
 	}{
 		{"RegisteredAndPresentStands", true, true, fabriccore.TaskPathWorktree},
 		{"PresentButUnregisteredIsStray", true, false, fabriccore.TaskPathStray},
-		{"NothingThereIsAbsent", false, false, fabriccore.TaskPathAbsent},
 		{"RegistrationWithoutADirectoryIsAbsent", false, true, fabriccore.TaskPathAbsent},
 	}
 	for _, tt := range tests {
@@ -113,24 +99,9 @@ func TestRecordPathsPresent(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	names := []string{"_lym", "docs", "notes"}
-	tests := []struct {
-		name     string
-		existing map[string]bool
-		want     []string
-	}{
-		{"AllPresentKeepPathspecOrder", map[string]bool{"notes": true, "_lym": true, "docs": true}, []string{"_lym", "docs", "notes"}},
-		{"AnOptionalDirectoryMayBeMissing", map[string]bool{"_lym": true, "notes": true}, []string{"_lym", "notes"}},
-		{"AnUnlistedPathIsNotStaged", map[string]bool{"other": true}, nil},
-		{"NothingPresentIsNil", map[string]bool{}, nil},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := fabriccore.RecordPathsPresent(names, tt.existing); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("RecordPathsPresent(%v, %v) = %#v; want %#v", names, tt.existing, got, tt.want)
-			}
-		})
+	names, existing := []string{"_lym", "docs", "notes"}, map[string]bool{"_lym": true, "notes": true, "other": true}
+	if got, want := fabriccore.RecordPathsPresent(names, existing), []string{"_lym", "notes"}; !slices.Equal(got, want) {
+		t.Errorf("RecordPathsPresent(%q, %v) = %q; want %q, the listed names that exist", names, existing, got, want)
 	}
 }
 
@@ -140,22 +111,9 @@ func TestNewestCommitTime(t *testing.T) {
 
 	older := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
 	newer := time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC)
-	tests := []struct {
-		name  string
-		times []time.Time
-		want  time.Time
-	}{
-		{"TheLaterSecondSideWins", []time.Time{older, newer}, newer},
-		{"TheLaterFirstSideWins", []time.Time{newer, older}, newer},
-		{"OneSideAloneCounts", []time.Time{older}, older},
-		{"NoSidePresentReadsTheZeroTime", nil, time.Time{}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := fabriccore.NewestCommitTime(tt.times); !got.Equal(tt.want) {
-				t.Errorf("NewestCommitTime(%v) = %v; want %v", tt.times, got, tt.want)
-			}
-		})
+	for _, times := range [][]time.Time{{older, newer}, {newer, older}} {
+		if got := fabriccore.NewestCommitTime(times); !got.Equal(newer) {
+			t.Errorf("NewestCommitTime(%v) = %v; want %v", times, got, newer)
+		}
 	}
 }

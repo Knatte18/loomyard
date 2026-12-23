@@ -154,8 +154,6 @@ type ReplayResult struct {
 	Conflicts []string
 	Lost      []fabriclayout.ReplayFinding
 	Refused   []fabriclayout.ReplayFinding
-	// SeedDropped are the seed commits dropped.
-	SeedDropped []string
 	// Moved reports that the tip the replay ended on differs from the tip after the picks.
 	Moved bool
 	// Stop is the class of the action that stopped the flow, empty for none.
@@ -525,7 +523,6 @@ func ReplayVerdict(snapshot Snapshot) ReplayResult {
 		return result
 	}
 
-	result.SeedDropped = classes.Seed
 	result.Dropped = append(append(result.Dropped, pick.Produced.Dropped...), classes.Seed...)
 	for _, commit := range facts.Commits {
 		if slices.Contains(classes.Picks, commit.SHA) {

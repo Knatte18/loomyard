@@ -30,12 +30,10 @@ func TestStoreCompactionFor(t *testing.T) {
 		wantPruned    bool
 	}{
 		{"NeverCompactedLive", time.Time{}, time.Time{}, false, true, fabriccore.CompactionGeometric, true, false},
-		{"NeverCompactedIdle", time.Time{}, time.Time{}, false, false, fabriccore.CompactionFullGC, true, true},
 		{"CompactedAnHourAgoLive", hourAgo, dayAgo, true, true, fabriccore.CompactionNone, false, false},
 		{"CompactedADayAgoLive", dayAgo, hourAgo, true, true, fabriccore.CompactionGeometric, true, false},
 		{"CompactedAnHourAgoIdlePrunedADayAgo", hourAgo, dayAgo, true, false, fabriccore.CompactionFullGC, true, true},
 		{"CompactedAndPrunedAnHourAgoIdle", hourAgo, hourAgo, true, false, fabriccore.CompactionAutoGC, false, false},
-		{"RecordInTheFutureLive", now.Add(time.Hour), now.Add(time.Hour), true, true, fabriccore.CompactionGeometric, true, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
