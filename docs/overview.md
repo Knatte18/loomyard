@@ -362,7 +362,7 @@ github.com/Knatte18/loomyard/
 ├── internal/retrocli/            the retro CLI command (`lym retro`, filing and releasing the darn task that audits landed runs from their transcripts, prime only)
 ├── internal/retroengine/         the retro domain kernel (the last retro's stamp, the landed runs a retro covers under its cap, and the retro task's body and board fields)
 ├── internal/rewritecli/          the rewrite CLI subtree (`lym rewrite new|divide|check`, the tools of a repository-wide rewrite of comments and doc files)
-├── internal/rewriteengine/       the rewrite domain kernel (the rounds, a round's plan of blocks and areas, the comment readers per language, and the check of a finished block)
+├── internal/rewriteengine/       the rewrite domain kernel (the rounds, a round's plan of blocks and areas, the comment readers per language, the check of a finished block, and the measurements of finished blocks with the rate taken from them)
 ├── internal/orchcli/             the orch CLI command
 ├── internal/orchengine/          the orch domain kernel (config, stencil renders, persisted state, cycle state machine)
 ├── internal/orchroute/           the orch lookups below `orchcli`: the orch paths, the liveness of a worktree's orch, its strand name and the walk to the orch a notice goes to (`Destination`, `Asker`)
@@ -1112,6 +1112,7 @@ User-facing modules each get one `lym <module>` namespace:
   `new` files a draft sampler task whose agent coordinates the rewrite with the operator by the `rewrite-coordinator-spec` text.
   `divide` packs the files of a round into blocks, one per worker, and the blocks into areas, one per lead, and stores the plan under the worktree's `.lym/rewrite`.
   `check` judges a finished block by its worker's transcript and by whether only comments and docstrings changed.
+  It stores the peak context of a block that passes, and `divide` sizes later blocks of the same round, model and effort from the stored peaks.
   ✅ Implemented. See the `internal/rewriteengine` package documentation.
 - **retro** — one command that audits recent runs and proposes fixes (`internal/retrocli` + `internal/retroengine`; `lym retro [<slug>...] [--since <date>] [--until <date>] [--max-runs <n>]`, prime only).
   It files one darn task on the `research` profile from the `retro-template-task` stencil, with its writer set to Opus through `run_settings`, and releases it.

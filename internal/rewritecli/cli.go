@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -140,14 +141,17 @@ prompt, model and effort of its worker. It changes no file of the repository.
 
 short takes comment blocks of at most 5 lines, long the longer ones and missing
 docstrings, doc the doc files. Generated files are left out. A block's context
-is reckoned as %d tokens plus --rate for each byte of its files.
+is reckoned as %d tokens plus a rate for each byte of its files. The rate is the
+highest that check measured in this worktree for the round on the same model
+and effort, leaving out blocks whose peak was mostly the start cost, and %.2f when
+none was measured. divide prints the rate and where it came from.
 The default model and context target of each round:
 
 %s
 
 Example:
   lym rewrite divide short --include internal --exclude internal/legacy`,
-			rewriteengine.StartTokens, strings.Join(defaults, "\n")),
+			rewriteengine.StartTokens, rewriteengine.DefaultRate, strings.Join(defaults, "\n")),
 		Args: cobra.ExactArgs(1),
 		RunE: clihelp.WrapRunCtx(func(ctx context.Context, out io.Writer, args []string) int {
 			round, ok := rewriteengine.RoundNamed(args[0])
@@ -155,14 +159,17 @@ Example:
 				return output.Err(out, fmt.Sprintf("rewrite: %q is no round; name one of %s", args[0], strings.Join(names, ", ")))
 			}
 			round.Model, round.Target = cmp.Or(model, round.Model), cmp.Or(target, round.Target)
-			if round.Target <= rewriteengine.StartTokens || rate <= 0 {
-				return output.Err(out, fmt.Sprintf("rewrite: --target must be above %d and --rate above 0", rewriteengine.StartTokens))
+			if round.Target <= rewriteengine.StartTokens || rate < 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
+				return output.Err(out, fmt.Sprintf("rewrite: --target must be above %d and --rate must be a finite number not below 0", rewriteengine.StartTokens))
 			}
-			plan, path, err := divide(ctx, round, rate, include, exclude)
+			divided, err := divide(ctx, round, rate, include, exclude)
 			if err != nil {
 				return output.Err(out, "rewrite: "+err.Error())
 			}
-			return output.Ok(out, map[string]any{"round": plan.Round, "plan": path, "engine": plan.Engine, "areas": plan.Areas})
+			return output.Ok(out, map[string]any{
+				"round": divided.plan.Round, "plan": divided.path, "engine": divided.plan.Engine, "areas": divided.plan.Areas,
+				"rate": divided.rate, "rate_from": divided.rateFrom,
+			})
 		}),
 	}
 	flags := divideCmd.Flags()
@@ -170,50 +177,84 @@ Example:
 	flags.StringArrayVar(&exclude, "exclude", nil, "file or directory to leave out, from the worktree's root; repeatable")
 	flags.StringVar(&model, "model", "", "model spec of the workers with an effort, <alias>[<effort>]; empty takes the round's default")
 	flags.IntVar(&target, "target", 0, "context in tokens a block is packed to; 0 takes the round's default")
-	flags.Float64Var(&rate, "rate", rewriteengine.DefaultRate, "context tokens a worker spends per byte of its files")
+	flags.Float64Var(&rate, "rate", 0, "context tokens a worker spends per byte of its files; 0 takes the measured rate")
 	return divideCmd
 }
 
+// division is a stored plan and the rate its blocks were sized by.
+type division struct {
+	plan rewriteengine.Plan
+	// path is the file that holds the plan.
+	path string
+	rate float64
+	// rateFrom says where the rate came from.
+	rateFrom string
+}
+
 // divide divides round over the paths included and not excluded in the worktree of ctx's directory.
-// It returns the plan and the file that holds it.
-func divide(ctx context.Context, round rewriteengine.Round, rate float64, include, exclude []string) (rewriteengine.Plan, string, error) {
-	none := rewriteengine.Plan{}
+// A rate of zero stands for the one the worktree's measurements give.
+func divide(ctx context.Context, round rewriteengine.Round, rate float64, include, exclude []string) (none division, err error) {
 	location, err := locate(ctx)
 	if err != nil {
-		return none, "", err
+		return none, err
 	}
 	dirs := fabricengine.ConfigDirs(location)
 	choice, err := workerChoice(dirs, round.Model)
 	if err != nil {
-		return none, "", err
+		return none, err
+	}
+	rateFrom := "--rate"
+	if rate == 0 {
+		rate, rateFrom, err = measuredRate(location.AnchorPath(), round.Name, choice)
+		if err != nil {
+			return none, err
+		}
 	}
 	skills := []string{"scribe:prose"}
 	if !round.Docs {
 		language, err := languageconfig.Load(dirs)
 		if err != nil {
-			return none, "", err
+			return none, err
 		}
 		skills = append(append(skills, "scribe:code-quality"), language.Skills...)
 	}
 	tracked, err := gitrepo.New(location.WorktreePath()).Files(gitrepo.FileQuery{Tracked: true})
 	if err != nil {
-		return none, "", err
+		return none, err
 	}
 	files, err := rewriteengine.SelectFiles(location.WorktreePath(), tracked, round, include, exclude)
 	if err != nil {
-		return none, "", err
+		return none, err
 	}
 	if len(files) == 0 {
-		return none, "", fmt.Errorf("no tracked file under the paths given holds text of the round %s", round.Name)
+		return none, fmt.Errorf("no tracked file under the paths given holds text of the round %s", round.Name)
 	}
 	plan, err := rewriteengine.Divide(files, rewriteengine.Settings{
 		Round: round, Choice: choice, Rate: rate, Skills: skills, Now: time.Now().UTC(),
 		Worktree: location.WorktreePath(), StencilsDir: fabriclayout.StencilsDir(location.HubPath),
 	})
 	if err != nil {
-		return none, "", err
+		return none, err
 	}
-	return plan, rewriteengine.PlanPath(location.AnchorPath(), round.Name), rewriteengine.WritePlan(location.AnchorPath(), plan)
+	if err := rewriteengine.WritePlan(location.AnchorPath(), plan); err != nil {
+		return none, err
+	}
+	path := rewriteengine.PlanPath(location.AnchorPath(), round.Name)
+	return division{plan: plan, path: path, rate: rate, rateFrom: rateFrom}, nil
+}
+
+// measuredRate returns the rate the measurements of the worktree anchored at anchor give, and where it came from.
+func measuredRate(anchor, round string, choice shuttleengine.ModelChoice) (float64, string, error) {
+	measurements, err := rewriteengine.ReadMeasurements(anchor)
+	if err != nil {
+		return 0, "", err
+	}
+	rate, blocks := rewriteengine.MeasuredRate(measurements, round, choice)
+	of := fmt.Sprintf("of the round %s on %s[%s]", round, choice.Model, choice.Effort)
+	if blocks == 0 {
+		return rate, "the default: no measured block " + of + " is large enough to go by", nil
+	}
+	return rate, fmt.Sprintf("the highest of the measured blocks %s, %d in number", of, blocks), nil
 }
 
 // workerChoice resolves the workers' model spec, refusing one whose runs could not be checked against it.
@@ -246,13 +287,16 @@ func checkCommand() *cobra.Command {
 		Use:         "check <block>",
 		Short:       "check one finished block of a rewrite",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: `check changes nothing. It prints the peak context of a block's worker in tokens,
-and whether the block passes or each reason it fails:
+		Long: `check changes no file of the repository. It prints the peak context of a block's
+worker in tokens, and whether the block passes or each reason it fails:
   - a message of its worker ran on another model or effort
   - a skill was not loaded before the worker's first edit
   - the worker did not read a file of the block
   - more than comments and docstrings changed in a source file since HEAD
 A directive comment, such as //go:build or # noqa, counts as code.
+
+The peak of a block that passes is stored in the worktree, in place of the
+block's earlier one, and divide takes its rate from the stored peaks.
 
 Example:
   lym rewrite check short-001`,
@@ -272,7 +316,7 @@ Example:
 	}
 }
 
-// check checks the block of that name in the worktree of ctx's directory.
+// check checks the block of that name in the worktree of ctx's directory, and stores the peak of one that passes.
 func check(ctx context.Context, name string) (rewriteengine.Verdict, error) {
 	location, err := locate(ctx)
 	if err != nil {
@@ -283,12 +327,16 @@ func check(ctx context.Context, name string) (rewriteengine.Verdict, error) {
 		return rewriteengine.Verdict{}, err
 	}
 	repo := gitrepo.New(location.WorktreePath())
-	return rewriteengine.Check(plan, block, rewriteengine.Sources{
+	verdict, err := rewriteengine.Check(plan, block, rewriteengine.Sources{
 		Worktree:    location.WorktreePath(),
 		SessionDir:  location.AnchorPath(),
 		Transcripts: shuttleengines.RecordReaders(fabricengine.ConfigDirs(location))[plan.Engine].Transcripts,
 		Committed:   func(file string) ([]byte, bool, error) { return repo.FileAt("HEAD", file) },
 	})
+	if err != nil || len(verdict.Reasons) > 0 || verdict.PeakContext == 0 {
+		return verdict, err
+	}
+	return verdict, rewriteengine.StorePeak(location.AnchorPath(), plan, block, verdict.PeakContext)
 }
 
 // locate resolves the worktree that ctx's directory lies in.

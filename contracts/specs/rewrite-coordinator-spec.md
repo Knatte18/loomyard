@@ -17,33 +17,39 @@ Settle these before you divide anything:
 - what the rewrite covers: the rounds, and the paths to include and exclude, test fixtures among the excluded;
 - its focus, such as shorter docstrings, or comments that name other packages;
 - the model and effort of each round. The defaults are in `lym rewrite divide --help`,
-  and the operator may choose otherwise, such as Sonnet for everything or Opus for large doc files.
+  and the operator may choose otherwise, such as Sonnet for everything or Opus for large doc files;
+- how many leads run at once, 6 by default.
 
 ## 2. Pilot each round
 
 Divide the round over a few paths with `--include`, and run those blocks yourself, as a lead does.
+Take enough paths that at least one block's `tokens` come near the round's full context target.
 Show the operator the diff, and set right what they dislike: the focus, the paths, the model or the effort.
 Repeat the pilot until the operator approves the round, and start no lead before that.
 
 `lym rewrite check <block>` says whether a finished block passes, and prints its worker's peak context.
-When the peaks lie far from the context target, set `--rate`, the tokens a byte of the files costs, so that they come near it.
+It stores the peak of a block that passes, and `divide` sizes the round's later blocks on the same model and effort from the stored peaks.
+Check every pilot block before you divide again: dividing replaces the plan that `check` finds a block in.
 Commit the pilot's files, then divide the whole round with `--exclude` for them, which replaces the round's plan.
 
 ## 3. Run the round
 
 `divide` prints the file it wrote the plan to; read one area at a time from it with `jq`.
-Start one lead per area, 6 at once unless the operator says otherwise, each as a background command:
+Each area gets one lead. Start a single lead on one area first, and the others once every block of that area passes its check,
+as many at once as you agreed with the operator.
+Run each lead in the background through your shell tool, by the exception your rules on editing files make for it:
 
 ```
 lym shuttle run --model 'sonnet[medium]' --skill <skill>... --role lead --round <area> --focus=false --timeout 12h \
   --output-file "$PWD/.scratch/rewrite/<area>.md" --prompt "<prompt>"
 ```
 
-The prompt names this file and its section `## A lead`, the plan file, the area, the focus and the output file.
+The prompt names this file and its section `## A lead`, the plan file, the area, the skills, the focus and the output file.
 
 When a lead is done:
 
 1. Read its report, and settle the blocks it hands you.
+   When it names a skill that was not loaded, no worker ran: find out why, remove the report and start the lead again.
 2. Have a fresh subagent, one that wrote none of it, read a random sample of the area's diff against the skills
    and count the errors: a broken rule, a lost fact, a claim the code does not bear out.
 3. With few errors, set them right and commit the area's files as one commit. With many, remove the lead's report and run the area again.
@@ -61,12 +67,14 @@ Give the operator every lead's list of comments the code contradicts, and end th
 
 You own one area of the plan and edit none of its files yourself.
 
-1. Read the area's blocks from the plan file: `jq '.areas[] | select(.name == "<area>")' <plan file>`.
-2. Start one fresh subagent per block, never a fork, on the block's `model` and `effort`, up to 20 at once.
+1. Check that the text of every skill your prompt names is loaded in your session, since a skill that fails to load is skipped without a word to you.
+   When one is missing, start no worker: write which in your report, and end.
+2. Read the area's blocks from the plan file: `jq '.areas[] | select(.name == "<area>")' <plan file>`.
+3. Start one fresh subagent per block, never a fork, on the block's `model` and `effort`, up to 20 at once.
    Its prompt is the block's `prompt` word for word, its first line included, since `check` finds the worker by it.
    Add the focus after it.
-3. Run `lym rewrite check <block>` on each finished block.
-4. Commit nothing, and write your report to the output file: the blocks that passed,
+4. Run `lym rewrite check <block>` on each finished block.
+5. Commit nothing, and write your report to the output file: the blocks that passed,
    the blocks you leave to the coordinator and why, and every comment the code contradicts.
 
 ## A block that fails

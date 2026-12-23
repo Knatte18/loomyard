@@ -30,7 +30,7 @@ The Rule names the exceptions, each in a bullet below.
   the push ledger, the Go driver's network wait record, the merge-in base file,
   the landing queue's entries, move mark and gate mark, the detach marker,
   the board's unread marks and owed render for the other hubs' boards it reads, `foreign-waits.json`,
-  the round plans of a rewrite, `rewrite/<round>.json`,
+  the round plans of a rewrite, `rewrite/<round>.json`, and its measured blocks, `rewrite/measurements.json`,
   the hub's session history of finished agent sessions,
   the hub friction directory's copies of the friction notes runs handed on, each also in its run's records archive,
   that directory's covered-notes record and reflection retry state,

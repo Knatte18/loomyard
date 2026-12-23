@@ -51,7 +51,7 @@ The job prints one envelope at its exit.
 It is the whole input you act on: read it first, and never read a trace, an artifact or a status file before it.
 Its `trace_file` names the invocation's trace, its `envelope_path` names the file holding the full envelope, and its `loop` object carries the stop's detail.
 Never run the loop as a blocking foreground call: a run lasts hours.
-Wait for the job's own exit, by its completion notice or by `wait <pid>` in the shell that launched it.
+Wait for the job's own exit, as your shell tool reports it.
 Never wait by matching text of any command line (`pgrep -f`, `ps | grep`), whatever the text is: the waiting shell's own command line carries the same text, so such a wait never ends.
 A job that ends without an envelope is re-run with the same line.
 The re-run waits on a live loop, or reports a dead one as an `interrupted` stop.

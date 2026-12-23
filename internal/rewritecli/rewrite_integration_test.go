@@ -66,7 +66,7 @@ func writeWorker(t *testing.T, home, worktree, prompt string, calls [][2]string)
 	writeFile(t, worker+".jsonl", line("user", map[string]any{"content": prompt})+
 		line("assistant", map[string]any{
 			"id": "m1", "model": "claude-haiku-5-5", "content": content,
-			"usage": map[string]any{"input_tokens": 10, "cache_read_input_tokens": 30_000, "output_tokens": 5},
+			"usage": map[string]any{"input_tokens": 10, "cache_read_input_tokens": 60_000, "output_tokens": 5},
 		}))
 }
 
@@ -147,8 +147,8 @@ func TestRewriteFilesDividesAndChecks(t *testing.T) {
 	writeWorker(t, home, worktree, block.Prompt, [][2]string{prose, quality, read("src/a.go"), read("src/b.go"), edit})
 	writeFile(t, filepath.Join(worktree, "src/a.go"), "package src\n\n// a does nothing.\nfunc a() {}\n")
 	passed := envelope.RequireOK(t, run(worktree, "check", block.Name))
-	if passed.Raw["peak_context"] != float64(30_015) {
-		t.Errorf("peak_context = %v; want 30015", passed.Raw["peak_context"])
+	if passed.Raw["peak_context"] != float64(60_015) {
+		t.Errorf("peak_context = %v; want 60015", passed.Raw["peak_context"])
 	}
 
 	writeWorker(t, home, worktree, block.Prompt, [][2]string{prose, read("src/a.go"), edit, quality})
@@ -161,5 +161,13 @@ func TestRewriteFilesDividesAndChecks(t *testing.T) {
 	}
 	if !reflect.DeepEqual(failed.Raw["reasons"], want) {
 		t.Errorf("reasons = %v; want %v", failed.Raw["reasons"], want)
+	}
+
+	// The measured block took 40,000 tokens for its files, so a third file as large as src/b.go passes the target.
+	if got, want := divide("short", "--target", "70000"), [][]string{{"src/a.go", "src/b.go"}, {"src/c.go"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("short blocks at the measured rate = %v; want %v", got, want)
+	}
+	if got, want := divide("short", "--target", "70000", "--rate", "1.25"), [][]string{{"src/a.go", "src/b.go", "src/c.go"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("short blocks at --rate 1.25 = %v; want %v", got, want)
 	}
 }

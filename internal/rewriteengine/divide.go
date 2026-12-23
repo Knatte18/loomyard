@@ -24,8 +24,6 @@ import (
 const (
 	// StartTokens is the context a worker holds before it reads a file.
 	StartTokens = 20_000
-	// DefaultRate is the context tokens a worker spends per byte of its files.
-	DefaultRate = 1.25
 	// shortCommentLines is the most lines a comment block of the short round has.
 	shortCommentLines = 5
 	// blocksPerArea is the most blocks one lead gets, as many as it runs at once.
@@ -155,6 +153,8 @@ type Block struct {
 	Effort string   `json:"effort"`
 	Skills []string `json:"skills"`
 	Files  []string `json:"files"`
+	// Bytes is the size of the files when the plan was made.
+	Bytes int `json:"bytes"`
 	// Tokens is the context the block is reckoned to take.
 	Tokens int    `json:"tokens"`
 	Prompt string `json:"prompt"`
@@ -192,6 +192,7 @@ func Divide(files []File, settings Settings) (Plan, error) {
 		}
 		block := &blocks[len(blocks)-1]
 		block.Files = append(block.Files, file.Path)
+		block.Bytes += file.Size
 		block.Tokens += cost
 	}
 	for i := range blocks {
