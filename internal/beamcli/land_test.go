@@ -157,6 +157,7 @@ func (w *landWorld) deps() landDeps {
 			}
 			if !w.ready[slug] {
 				w.marked = append(w.marked, record)
+				w.ready[slug] = true
 			}
 			return "/hub/" + slug + "/_lym/landing/beam-ready.json", nil
 		},
@@ -754,11 +755,12 @@ func TestMarkReady(t *testing.T) {
 			wantErr: []string{"abc1234 add widget", "lym beam pr close b"},
 		},
 		{
-			name: "MergedAtTheBeamsHeadWritesTheRecord",
+			name: "MergedAtTheBeamsHeadWritesTheRecordThoughTheParentMovedOn",
 			slug: "b",
 			setup: unflagged(func(w *landWorld) {
 				recordPullRequest(w)
-				w.api.Script(prkit.MethodStatus, prkit.Answer{Status: pullrequest.Status{State: pullrequest.StateMerged, HeadSHA: "head1"}})
+				w.parentUnmerged = true
+				w.api.Script(prkit.MethodStatus, prkit.Answer{Status: pullrequest.Status{State: pullrequest.StateMerged, HeadSHA: "head1", Base: "main"}})
 			}),
 			wantMarkCalls: 1,
 		},
@@ -871,6 +873,65 @@ func TestMarkReady(t *testing.T) {
 				tt.check(t, w)
 			}
 		})
+	}
+}
+
+func TestDobbyLandsABeamWhosePullRequestIsMerged(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	merged := pullrequest.Status{State: pullrequest.StateMerged, HeadSHA: "head1", Base: "main"}
+	mergedOlderHead := merged
+	mergedOlderHead.HeadSHA = "old"
+	mergedElsewhere := merged
+	mergedElsewhere.Base = "release"
+	for _, tt := range []struct {
+		name   string
+		status pullrequest.Status
+		lacks  []string
+		// want says the beam is flagged and its landing asked for; otherwise the call is refused.
+		want bool
+	}{
+		{name: "merged at the beam's head", status: merged, want: true},
+		{name: "merged at an older head with every beam commit", status: mergedOlderHead, want: true},
+		{name: "merged without a beam commit", status: mergedOlderHead, lacks: []string{"abc1234 add widget"}},
+		{name: "merged into another branch", status: mergedElsewhere},
+		{name: "open", status: openPullRequestAtBeamHead},
+	} {
+		w := newLandWorld()
+		delete(w.ready, "b")
+		recordPullRequest(w)
+		w.parentUnmerged, w.mergedLacks = true, tt.lacks
+		w.api.Script(prkit.MethodStatus, prkit.Answer{Status: tt.status})
+
+		err := askLanding(context.Background(), w.deps(), "b")
+
+		if (err == nil) != tt.want || w.ready["b"] != tt.want || (len(w.requests) == 1) != tt.want {
+			t.Errorf("%s: askLanding(b) = %v, flagged %v, requests %v; want the beam flagged and landed %v", tt.name, err, w.ready["b"], w.requests, tt.want)
+		}
+	}
+
+	now, reads := landNow, 0
+	watch := &mergeWatch{now: func() time.Time { return now }, reads: map[string]mergeRead{}}
+	down := errors.New("GitHub is down")
+	read := func() (bool, error) {
+		reads++
+		return reads > 1, map[bool]error{true: down}[reads == 1]
+	}
+	for _, step := range []struct {
+		after     time.Duration
+		want      bool
+		wantErr   error
+		wantReads int
+	}{
+		{0, false, down, 1},
+		{mergeWatchInterval - time.Second, false, down, 1},
+		{time.Second, true, nil, 2},
+	} {
+		now = now.Add(step.after)
+		if got, err := watch.merged("b", read); got != step.want || !errors.Is(err, step.wantErr) || reads != step.wantReads {
+			t.Errorf("merged(b) %v later = %v, %v after %d reads; want %v, %v after %d", step.after, got, err, reads, step.want, step.wantErr, step.wantReads)
+		}
 	}
 }
 

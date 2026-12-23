@@ -45,6 +45,32 @@ func scenarioBindings(owner, repo string, number int, base string) ghrec.Binding
 	}
 }
 
+// recordedStatus is the part of a pull request's status that the recordings' readings hold.
+type recordedStatus struct {
+	State            pullrequest.State
+	HeadSHA          string
+	Approved         bool
+	ChangesRequested bool
+	Draft            bool
+	MergeableState   string
+	Title            string
+	Body             string
+}
+
+// recorded returns the part of status a reading holds.
+func recorded(status pullrequest.Status) recordedStatus {
+	return recordedStatus{
+		State:            status.State,
+		HeadSHA:          status.HeadSHA,
+		Approved:         status.Approved,
+		ChangesRequested: status.ChangesRequested,
+		Draft:            status.Draft,
+		MergeableState:   status.MergeableState,
+		Title:            status.Title,
+		Body:             status.Body,
+	}
+}
+
 // editPullRequest reads whether base's rules require a pull request, then the pull request's status.
 // It sets the scenario's text on the pull request, reads its status again, and sets the pull request's own text back.
 // It edits nothing when the first status read fails, since it then has no text to set back.
@@ -53,7 +79,7 @@ func editPullRequest(ctx context.Context, client *pullrequest.Client, number int
 	required, err := client.RequiresPullRequest(ctx, base)
 	readings = append(readings, ghrec.NewReading("requires-pull-request", required, err))
 	before, err := client.Status(ctx, number)
-	readings = append(readings, ghrec.NewReading("status", before, err))
+	readings = append(readings, ghrec.NewReading("status", recorded(before), err))
 	if err != nil {
 		return readings, nil
 	}
@@ -64,6 +90,6 @@ func editPullRequest(ctx context.Context, client *pullrequest.Client, number int
 	}()
 	readings = append(readings, ghrec.NewReading("edit", nil, client.Edit(ctx, number, scenarioTitle, scenarioBody)))
 	after, err := client.Status(ctx, number)
-	readings = append(readings, ghrec.NewReading("status-after-edit", after, err))
+	readings = append(readings, ghrec.NewReading("status-after-edit", recorded(after), err))
 	return readings, ghrec.Bindings{"{head}": before.HeadSHA, "{pr-title}": before.Title, "{pr-body}": before.Body}
 }

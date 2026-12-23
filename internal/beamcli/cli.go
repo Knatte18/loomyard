@@ -96,9 +96,9 @@ its parent or creates one with the title and body of the change description, mar
 a draft it finds ready for review without editing its text, and records the pull
 request in the beam's landing record. A pull request the record names is checked
 instead: one GitHub reports open answers already and commits the record, a closed
-one is reopened and a merged one is left for "lym beam ready <slug>", after which
-Finalize lands the beam. The orch runs it when the operator says so, and never
-merges the pull request.
+one is reopened and a merged one is left as it is. The beam's dobby lands a beam
+merged into its parent with every beam commit. The orch runs it when the operator
+says so, and never merges the pull request.
 
 It runs anywhere in the hub and refuses, each naming its way forward:
   - an entry that is not an open beam project, or a beam with no pair here
@@ -302,7 +302,7 @@ into the beam as a true merge, with no pull request, whatever the beam's own
 ` + pullRequestName() + `, so the beam keeps the parent's commit as an ancestor. The beam's own pull request
 reviews the merge again. The
 beam's dobby starts it as any member, at any time. The orch runs it before
-"lym beam ready", which refuses while the parent holds commits the beam lacks;
+"lym beam ready", which refuses while the parent holds changes the beam lacks;
 Finalize merges the parent in again at landing.
 
 The task's slug is the beam's slug and "-merge-in", numbered from -2 when a board
@@ -844,11 +844,11 @@ func readyCmd() *cobra.Command {
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Flags the beam <slug> ready to be merged into its parent: the verb writes a
 ready record into the beam worktree's _lym/landing directory and commits it. The
-flag is final: no verb removes the record, only Finalize's landing, Beam-Down and
-the retired-row move end it, and a member filed after it never starts. Once it is
-set and nothing works under the beam, the beam's dobby asks its pawl run to land
-it, and the landing merges the beam into its parent and removes the beam's pair.
-Without the flag the dobby never lands the beam.
+flag is final: no verb removes it, and a member filed after it never starts. Once
+it is set and nothing works under the beam, the beam's dobby asks its pawl run to
+land it, and the landing merges the beam into its parent and removes its pair.
+Without the flag the dobby lands the beam only once its recorded pull request is
+merged on GitHub into its parent with every beam commit; it then sets the flag.
 
 When the landing merges follows the beam's ` + pullRequestName() + `:
   - trail and off: the dobby asks for the landing at once, which merges the
@@ -856,17 +856,16 @@ When the landing merges follows the beam's ` + pullRequestName() + `:
   - review: the verb first opens the beam's pull request, or brings the recorded
     one to the beam's head, and the dobby then waits until the operator approves
     or merges it on GitHub; "lym beam land <slug>", run on the operator's word,
-    ends that wait. A beam with no commit beyond its parent, or no pull request
-    possible on its origin, lands with none
+    ends that wait
 
-The beam's orch runs it with the operator, only when the operator is satisfied;
-dobby never does. It runs anywhere in the hub and refuses, naming the way forward:
+The beam's orch runs it with the operator, only when the operator is satisfied.
+It runs anywhere in the hub and refuses, naming the way forward:
   - an entry that is not an open beam project with a pair here
   - a beam another machine owns, or whose parent it owns, flagged or not
   - a run that is not at Beam-Await
   - open members or child pairs under the beam
-  - a parent branch that holds commits the beam lacks, "lym beam merge-parent <slug>"
-    brings them in
+  - a parent branch that holds changes the beam lacks, "lym beam merge-parent <slug>"
+    brings them in; a pull request merged into it with every beam commit passes
   - a change description that is not written or fails validation
   - a pull request that GitHub's rules demand, with none recorded
   - a recorded pull request that is closed, at another head, in a state that

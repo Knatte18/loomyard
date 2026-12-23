@@ -95,10 +95,13 @@
 // For a beam not yet flagged it refuses, in order, each naming its way forward:
 //  1. a run not at Beam-Await;
 //  2. open members and child pairs;
-//  3. a parent that holds commits the beam lacks, naming `lym beam merge-parent <slug>`;
+//  3. a parent that holds changes the beam lacks, naming `lym beam merge-parent <slug>`;
 //  4. a missing or invalid change description, naming `lym beam describe <slug>`;
 //  5. a pull request GitHub's rules for the parent branch demand and none recorded, naming `lym beam pr open <slug>`;
 //  6. a recorded pull request that is closed, open at another head, unmergeable or merged without every beam commit.
+//
+// A parent commit that changes nothing in the beam, such as the beam's own squash commit, passes the third check.
+// So does any parent once the beam's recorded pull request is merged into it with every beam commit.
 //
 // A beam whose `beam.pull_request` is `trail` passes with none recorded, since Finalize opens its own.
 // That value is found by the per-task lookup up the board's project chain from the beam, as for any run.
@@ -115,7 +118,13 @@
 // It posts one notice naming the pull request and `lym beam land <slug>`, which ends the wait on the operator's word.
 // Under `trail` and `off` the dobby asks for the landing as soon as nothing works under the beam.
 // The record names its beam because a pair forked from the beam inherits the beam's `_lym` records.
-// The beam's orch or the operator runs it; dobby never does.
+// The beam's orch or the operator runs it.
+//
+// A beam whose recorded pull request GitHub merged into its parent branch with every beam commit needs no `ready`.
+// The dobby that lands the beam reads that state about once a minute.
+// Once nothing works under the beam, it flags the beam through the same sequence and writes the land request.
+// A refusal of that sequence is posted once as a landing the dobby could not ask for.
+// A pull request merged without a beam commit, or into another branch, leaves the beam to its orch.
 //
 // # describe
 //
@@ -155,7 +164,8 @@
 //
 // A beam only behind its parent opens, since GitHub merges it.
 // A recorded pull request that GitHub reports open answers `already`, and a closed one is reopened.
-// A merged one changes nothing and names `lym beam ready <slug>`.
+// A merged one changes nothing.
+// The beam's dobby lands a beam whose pull request is merged into its parent branch with every beam commit.
 // With none recorded it pushes the beam branch and finds or creates the pull request from the description.
 // It then records `Number`, `URL` and `PushedHead`.
 // A record write that fails after a pull request stands is refused, and a re-run of `open` records it.
@@ -223,7 +233,8 @@
 // That includes a beam only behind its parent.
 // The per-task lookup reads its `beam.pull_request` as `merge-in`, so it lands with no pull request by a true merge.
 // No layer and no run_settings may set `merge-in`: the lookup answers it for a beam's merge task alone.
-// The beam's dobby starts it as any member, and the orch runs it before `ready`, which refuses while the parent is ahead.
+// The beam's dobby starts it as any member.
+// The orch runs it before `ready`, which refuses while the parent holds changes the beam lacks.
 // Finalize brings the parent in again at the landing.
 //
 // # start

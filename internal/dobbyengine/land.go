@@ -1,5 +1,6 @@
 // land.go is the landing step of a dobby: of its own beam, and of each root-driven beam whose tasks it drives.
-// When such a beam is flagged ready and nothing works under it, the step asks the beam's pawl run to land.
+// Such a beam can land when it is flagged ready or its pull request is merged, and nothing works under it.
+// The step then asks the beam's pawl run to land.
 // It posts a notice to the nearest live orch when it cannot, and when the landing waits for the operator's review.
 
 package dobbyengine
@@ -13,7 +14,9 @@ import (
 )
 
 // LandReading is what one read of a beam's landing state tells the dobby.
-// Passes reports whether the beam is flagged ready to merge and the landing's refusal finds nothing working under it.
+// Passes reports whether the beam can land and nothing works under it.
+// A beam can land once it is flagged ready or its pull request is merged.
+// Merged means GitHub merged the recorded pull request into the beam's parent branch with every beam commit.
 // ParentOwner and ParentSubject name the machine that owns the beam's parent and what `lym adopt` takes to move it.
 // Both are empty unless another machine owns the parent.
 // AwaitsReview is the web address of the beam's pull request while the landing waits there for the operator's review.
@@ -131,13 +134,13 @@ func (d *daemon) landBeam(ctx context.Context, slug string) error {
 		if step != nil && step.ParentElsewhere {
 			return nil
 		}
-		return d.postLandNotice(ctx, slug, fmt.Sprintf("%s: the beam is flagged ready and nothing works under it, but machine %s owns its parent, so it cannot land here; run `lym adopt %s` to take the parent over", slug, reading.ParentOwner, reading.ParentSubject), LandState{ParentElsewhere: true})
+		return d.postLandNotice(ctx, slug, fmt.Sprintf("%s: the beam is flagged ready or its pull request is merged, and nothing works under it, but machine %s owns its parent, so it cannot land here; run `lym adopt %s` to take the parent over", slug, reading.ParentOwner, reading.ParentSubject), LandState{ParentElsewhere: true})
 	}
 	if err := d.deps.Land(slug); err != nil {
 		if step != nil && step.Refused {
 			return nil
 		}
-		return d.postLandNotice(ctx, slug, fmt.Sprintf("%s: the beam is flagged ready and nothing works under it, but its dobby could not ask for the landing: %v", slug, err), LandState{Refused: true})
+		return d.postLandNotice(ctx, slug, fmt.Sprintf("%s: the beam is flagged ready or its pull request is merged, and nothing works under it, but its dobby could not ask for the landing: %v", slug, err), LandState{Refused: true})
 	}
 	d.logOwn(d.deps.Now(), "dobby: asked the pawl run to land the beam "+slug)
 	d.recordLand(slug, LandState{})

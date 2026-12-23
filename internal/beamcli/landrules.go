@@ -19,7 +19,8 @@ func heldSlugsOf(f heldSlugFacts) []string {
 	return append(f.runIDs, f.taskBranches...)
 }
 
-// parentTipFacts holds, per parent tip read so far, whether the beam's head holds it.
+// parentTipFacts holds, per parent tip read so far, whether the beam's head holds it:
+// as an ancestor, or because merging it into the head changes nothing.
 type parentTipFacts struct {
 	held []bool
 }

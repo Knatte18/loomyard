@@ -243,7 +243,8 @@
 //
 //   - Each tick reads Deps.CanLand for the dobby's own beam, none for the prime,
 //     and for each root-driven beam whose tasks it drives, which Deps.DrivenBeams lists:
-//     the beam is flagged ready with nothing working under it.
+//     the beam is flagged ready, or its recorded pull request is merged into its parent branch with every beam commit,
+//     and nothing works under it.
 //     A nil CanLand takes no step.
 //   - A passing reading with no closed episode asks for the landing through Deps.Land,
 //     the own beam's episode kept in State.Land and each driven beam's in State.DrivenLands.

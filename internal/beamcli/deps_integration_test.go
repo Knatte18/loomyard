@@ -94,6 +94,19 @@ func TestHubLandDeps_Flow(t *testing.T) {
 		if unmerged, err := land.ParentUnmerged("b"); unmerged || err != nil {
 			t.Errorf("ParentUnmerged(b) = %t, %v after the beam merged the upstream tip; want false", unmerged, err)
 		}
+
+		// A squash merge puts the beam's own work on the parent in a commit the beam does not hold.
+		beamTip := gitkit.Git(t, worktree, "rev-parse", "HEAD")
+		parentTip := gitkit.Git(t, other, "rev-parse", "HEAD")
+		gitkit.CommitFile(t, worktree, "squashed.txt", "squashed\n", "Beam work")
+		gitkit.CommitFile(t, other, "squashed.txt", "squashed\n", "Ship the beam (#7)")
+		gitkit.Git(t, other, "push", "origin", "HEAD:"+parentBranch)
+		if unmerged, err := land.ParentUnmerged("b"); unmerged || err != nil {
+			t.Errorf("ParentUnmerged(b) = %t, %v after the beam's own squash commit reached the origin's parent; want false", unmerged, err)
+		}
+		// The later steps need a beam that holds the origin's parent, so both sides drop the squashed work.
+		gitkit.Git(t, worktree, "reset", "--hard", beamTip)
+		gitkit.Git(t, other, "push", "--force", "origin", parentTip+":"+parentBranch)
 	})
 
 	// The seams `ready` judges a beam by.

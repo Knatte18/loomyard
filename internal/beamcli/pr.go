@@ -41,7 +41,7 @@ type beamPullRequestSide struct {
 // When the landing record already names one, it brings that one to an open state.
 // It returns what it did.
 // A recorded pull request GitHub reports open changes nothing but commits the landing directory.
-// A closed one is reopened, and a merged one is left for Finalize.
+// A closed one is reopened, and a merged one is left as it is.
 // With none recorded, it pushes the beam branch and finds an open pull request from it.
 // It creates one with the description's text when there is none, and records the pull request with the pushed head.
 // Before it pushes, or reopens a closed one, it refuses a beam whose pull request GitHub could not merge as it stands.
@@ -143,7 +143,7 @@ func openRecorded(ctx context.Context, deps landDeps, side beamPullRequestSide, 
 		result["reopened"] = true
 	case pullrequest.StateMerged:
 		result["merged"] = true
-		result["way_forward"] = fmt.Sprintf("pull request #%d is merged; run `lym beam ready %s`, after which Finalize lands the beam", recorded.Number, slug)
+		result["way_forward"] = fmt.Sprintf("pull request #%d is merged; merged into the parent branch with every beam commit, the beam's dobby lands it by itself once nothing works under it; otherwise run `lym beam ready %s`, which flags the beam or names what is missing", recorded.Number, slug)
 	default:
 		return nil, fmt.Errorf("%s: GitHub reports pull request #%d in the state %q, which this verb does not know; way forward: look at %s, then run `%s %s` again", verb, recorded.Number, status.State, recorded.URL, verb, slug)
 	}

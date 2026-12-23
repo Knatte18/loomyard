@@ -170,8 +170,7 @@ func githubFailure(ctx context.Context, producer string, kind HaltKind, haltPref
 	return landingHalt(ctx, producer, kind, haltPrefix+githubHaltReason(action, err))
 }
 
-// parentPushBlocks ends a landing that merges on GitHub while the parent branch's push is not done.
-// GitHub therefore never merges into a base that lacks an earlier landing.
+// parentPushBlocks ends a landing that needs origin's parent branch while that branch's push is not done.
 // An owed push ends it with a git-transport transient error.
 // A refused push ends it with a blocked halt naming the refusal's way forward.
 // It returns nil with neither, and with no seam wired.
@@ -185,10 +184,10 @@ func (fz *Finalize) parentPushBlocks(ctx context.Context) *ending {
 	}
 	switch {
 	case state.Refused:
-		return landingHalt(ctx, finalizeName, HaltParentPushRefused, fmt.Sprintf("%sthe push of parent branch %q is refused, so GitHub would merge into a base that lacks its landings; way forward: %s; then, once that cleared the refusal, run `lym loom resume` in the task worktree", LandingStopPrefix, fz.deps.ParentBranch, state.WayForward))
+		return landingHalt(ctx, finalizeName, HaltParentPushRefused, fmt.Sprintf("%sthe push of parent branch %q is refused, so origin's parent branch lacks its landings; way forward: %s; then, once that cleared the refusal, run `lym loom resume` in the task worktree", LandingStopPrefix, fz.deps.ParentBranch, state.WayForward))
 	case state.Owed:
 		return fail(ctx, finalizeName, shedengine.MarkTransient(shedengine.TransientGitTransport,
-			fmt.Errorf("landingshed: %s: parent branch %q still owes the push of a landing, so GitHub would merge into a stale base; the landing's re-step goes on once origin holds it", finalizeName, fz.deps.ParentBranch)))
+			fmt.Errorf("landingshed: %s: parent branch %q still owes the push of a landing, so origin's parent branch lacks its landings; the landing's re-step goes on once origin holds it", finalizeName, fz.deps.ParentBranch)))
 	}
 	return nil
 }
@@ -482,25 +481,23 @@ func (fz *Finalize) recordedBeamLanding(ctx context.Context, mode string, record
 	if err != nil {
 		return prLanding{}, fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the task head: %w", finalizeName, err))
 	}
-	if status.HeadSHA != head {
-		missing, err := pr.CommitsMissing(status.HeadSHA, head)
-		if err != nil {
-			return prLanding{}, fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: list the task commits the merged pull request lacks: %w", finalizeName, err))
-		}
-		if len(missing) > 0 {
-			again, err := resolveWithParentRule(ctx, finalizeName, fz.deps, mode, BeamWithoutPullRequest, origin, hasCommits, found)
-			if err != nil {
-				return prLanding{}, fail(ctx, finalizeName, err)
-			}
-			if again.Halt != "" {
-				return prLanding{}, landingHalt(ctx, finalizeName, HaltPullRequest, LandingStopPrefix+again.Halt)
-			}
-			landing, end := fz.landingForDecision(ctx, again, origin, rec, found)
-			landing.dropBeamRecord = true
-			return landing, end
-		}
+	holds, err := fz.mergedHoldsTask(status.HeadSHA, head)
+	if err != nil {
+		return prLanding{}, fail(ctx, finalizeName, err)
 	}
-	return prLanding{atOnce: true, dropBeamRecord: true}, nil
+	if holds {
+		return prLanding{atOnce: true, dropBeamRecord: true}, nil
+	}
+	again, err := resolveWithParentRule(ctx, finalizeName, fz.deps, mode, BeamWithoutPullRequest, origin, hasCommits, found)
+	if err != nil {
+		return prLanding{}, fail(ctx, finalizeName, err)
+	}
+	if again.Halt != "" {
+		return prLanding{}, landingHalt(ctx, finalizeName, HaltPullRequest, LandingStopPrefix+again.Halt)
+	}
+	landing, end := fz.landingForDecision(ctx, again, origin, rec, found)
+	landing.dropBeamRecord = true
+	return landing, end
 }
 
 // dropBeamRecord drops the spent pull request from the beam's landing record once the landing completed.
@@ -550,7 +547,7 @@ func pullRequestCommitTitle(title string, number int) string {
 // It then fetches the parent's upstream and fast-forwards the parent pair to it,
 // so the parent-side merge that follows finds the parent holding the task's work.
 // A transient failure of that fetch is an error the driver re-steps over its network waits;
-// the re-entry finds the pull request merged and lands through the already-landed path.
+// the re-entry finds the pull request merged and lands.
 // It returns nil when the landing goes on; each halt opens with LandingStopPrefix.
 func (fz *Finalize) mergeOnGitHub(ctx context.Context, parentHandle parentMerger, landing prLanding, title, message string) *ending {
 	pr := fz.deps.PullRequest
@@ -733,7 +730,7 @@ func (fz *Finalize) mergeRefusalReason(landing prLanding, refusal *pullrequest.M
 }
 
 // mergedButNotPulledReason is the Stuck reason for a pull request GitHub merged that the parent pair could not take in.
-// The re-entry finds the pull request merged and lands through the already-landed path.
+// The re-entry finds the pull request merged and lands.
 func (fz *Finalize) mergedButNotPulledReason(rec pullrequest.Record, cause string) string {
-	return fmt.Sprintf("pull request %s was merged on GitHub, but %s; way forward: fix that, then run lym loom resume, which finds the pull request merged and lands through the parent-side merge", rec.URL, cause)
+	return fmt.Sprintf("pull request %s was merged on GitHub, but %s; way forward: fix that, then run lym loom resume, which finds the pull request merged and lands", rec.URL, cause)
 }

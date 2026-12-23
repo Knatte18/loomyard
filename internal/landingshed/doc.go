@@ -164,6 +164,10 @@
 // A failure there is a notice to the orchestrator and never holds the landing.
 // A parent that already holds the task's work makes Finalize idempotent:
 // it takes the already-landed path rather than merging again.
+// A beam lands with no merge-in and no gate once the local parent holds its merged pull request.
+// That is a pull request GitHub merged into the parent branch with every beam commit.
+// So does a beam with none recorded whose tree equals the parent's upstream tip.
+// Its local parent is fast-forwarded to the upstream, and the landing is recorded.
 // A beam's merge task is held only once the parent has the task's head as an ancestor, never by an equal tree,
 // so a merge that changes no file still lands its commit.
 // A landing commit that the task's tip from before its merge-ins already holds is an earlier run's of the same slug,

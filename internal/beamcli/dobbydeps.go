@@ -993,61 +993,6 @@ func ensureSlackRelay(prime *lymcwd.Location, episodes *logger.EpisodeSet) error
 	return nil
 }
 
-// beamLandReading reads whether the beam slug can land.
-// A beam can land once it is flagged ready and nothing works under it.
-// Under beam.pull_request review, it also waits for the operator's review of its recorded pull request,
-// and the reading then carries that pull request's address.
-// For a beam that can land, it reports the owner of its parent when another machine holds it.
-// That report also carries the subject `lym adopt` takes to move the beam.
-func beamLandReading(prime *lymcwd.Location, slug string) (dobbyengine.LandReading, error) {
-	deps := hubLandDeps(prime)
-	ready, err := deps.Ready(slug)
-	if err != nil || !ready {
-		return dobbyengine.LandReading{}, err
-	}
-	blockers, err := battencli.ReadBeamLandBlockers(prime, slug)
-	if err != nil {
-		return dobbyengine.LandReading{}, err
-	}
-	if !blockers.Empty() {
-		return dobbyengine.LandReading{}, nil
-	}
-	awaits, err := reviewWait(context.Background(), deps, slug)
-	if err != nil {
-		return dobbyengine.LandReading{}, err
-	}
-	if awaits != "" {
-		return dobbyengine.LandReading{AwaitsReview: awaits}, nil
-	}
-	here, err := machinename.ReadIdentity()
-	if err != nil {
-		return dobbyengine.LandReading{}, err
-	}
-	owners, err := boardengine.ReadOwners(fabriclayout.BoardDir(prime.HubPath))
-	if err != nil {
-		return dobbyengine.LandReading{}, err
-	}
-	parentOf := func(entry string) (string, error) { return hubgeom.ParentOf(prime, entry) }
-	parent, err := parentOf(slug)
-	if err != nil {
-		return dobbyengine.LandReading{}, err
-	}
-	owner, subject := owners.Prime, boardengine.RootSubject
-	if parent != "" {
-		if owner, err = owners.Effective(parent, parentOf); err != nil {
-			return dobbyengine.LandReading{}, err
-		}
-		if subject, err = owners.AdoptSubject(parent, parentOf); err != nil {
-			return dobbyengine.LandReading{}, err
-		}
-	}
-	reading := dobbyengine.LandReading{Passes: true}
-	if boardengine.OwnedElsewhere(owner, owners.Registry, here) {
-		reading.ParentOwner, reading.ParentSubject = owner, subject
-	}
-	return reading, nil
-}
-
 // runShedDuration reads key from the batten recipe's Run-Shed row as a count of unit.
 // It returns fallback when the row names no count or a count that is not positive.
 // The row's notice_probe_s is the cadence the run's own wait probes at.

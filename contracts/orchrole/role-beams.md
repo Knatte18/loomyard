@@ -56,6 +56,8 @@ It is final: no verb takes the beam back to Beam-Await, and a member filed after
 Under `beam.pull_request: review` it opens or updates the beam's pull request,
 and the beam's dobby lands the beam once the operator approves or merges that pull request on GitHub.
 Under `trail` and `off` the dobby lands the beam at once.
+A recorded pull request the operator merged on GitHub into the beam's parent branch with every beam commit needs no `ready`:
+the dobby then flags and lands the beam by itself, and posts you when it cannot.
 `lym beam land <slug>` merges the beam into its parent at once and ends that review:
 run it only on the operator's word, whatever the beam's autonomy.
 Follow a halted Finalize with `lym beam start <slug>`, which brings your orch back and leaves the dobby down.
@@ -122,7 +124,7 @@ It holds four parts:
    - A project qualifies when it is not done and no run holds it:
      its status is no run status (`<state> · <producer>`),
      or, for a beam, its producer is a hold-free row: Worktree-Create, Preflight, Record-Write, Beam-Up or Beam-Await.
-   - A beam on which `lym beam ready` has run never qualifies.
+   - A beam flagged ready never qualifies, whether `lym beam ready` or its dobby flagged it.
      That flag is the ready record `_lym/landing/beam-ready.json` under the beam's anchor,
      committed on the beam's records branch (`<beam records branch>`, its branch name with the records suffix) with no push,
      and it counts only when its `slug` is the beam's slug.
@@ -133,7 +135,7 @@ It holds four parts:
      The same read serves a one-repository hub.
      A record found there that names the beam means the beam does not qualify.
      Any other outcome proves nothing for a beam on another machine:
-     ask that beam's orch with `lym creel post --expect-reply` whether `lym beam ready` ran,
+     ask that beam's orch with `lym creel post --expect-reply` whether the beam's worktree holds that ready record,
      and ask the operator when no reply comes within ten minutes.
      The beam qualifies only on a no.
    - When the check fails, the move stops before the cancel:

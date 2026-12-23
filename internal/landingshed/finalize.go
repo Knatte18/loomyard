@@ -88,7 +88,8 @@ type Finalize struct {
 	// Call then runs the pass again.
 	lockFreed bool
 	// lockHeld reports that this process holds the parent lock in a lock store, so freeLock has a lock to free.
-	lockHeld bool
+	lockHeld                 bool
+	landingMergedPullRequest bool
 	// mergedForConflict reports that the current call already freed the lock to merge for its conflict outcome.
 	mergedForConflict bool
 	// parentHeadMerged is the parent pair's head read right before the parent branch was last merged into the task worktree.
@@ -286,7 +287,7 @@ func (fz *Finalize) flakySection() string {
 // An owed push is a transient error, so the driver waits it out, and a refused one halts naming its way forward.
 // A landing whose need shows without asking GitHub is checked before the lock,
 // and every landing that merges on GitHub is checked again under it.
-// A local landing is never checked: it lands on top of the owed one.
+// A landing that merges locally is never checked: it lands on top of the owed one.
 //
 // Right after the lock, Finalize follows the pull-request resolver, which asks GitHub's rules for the parent branch.
 // A no closes a recorded open pull request, drops the record and lands locally.
@@ -310,12 +311,8 @@ func (fz *Finalize) flakySection() string {
 // It records the landing on the parent branch, whose pusher pushes it and marks the board task done, and returns Done.
 // With pushes off it commits the run's records, marks the board task done itself and records no landing.
 //
-// Finalize is idempotent over an already-landed parent.
-// Such a parent already contains the task's changes:
-// an operator squash-merged the task on the remote, or an earlier Finalize landed and failed later.
-// The empty squash is classified as already-up-to-date, so `Fabric.Merge` commits nothing and returns no error.
-// Finalize then proceeds as for a fresh landing:
-// the landing is recorded again with the parent's head, and the verdict is Done.
+// Finalize is idempotent over a parent that already contains the task's changes: it records the landing and is Done.
+// A beam whose work the parent's upstream holds lands with no merge-in and no gate, as after a merged pull request.
 func (fz *Finalize) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := entryErr(ctx, finalizeName); err != nil {
 		return "", shedengine.OutputPointer{}, err
@@ -373,6 +370,9 @@ func (fz *Finalize) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 		return "", shedengine.OutputPointer{}, err
 	}
 	for ; ; front = true {
+		if end := fz.landMergedBeam(ctx, front); end != nil {
+			return end.result()
+		}
 		if end := fz.mergeUnlocked(ctx, front); end != nil {
 			return end.result()
 		}

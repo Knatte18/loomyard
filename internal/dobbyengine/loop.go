@@ -251,12 +251,14 @@ type Deps struct {
 	// Piecer are the seams of the piecer, which takes a run notice or an operational chase in place of the orch.
 	// A nil Piecer.Shuttle starts none.
 	Piecer PiecerDeps
-	// CanLand reads whether the beam slug is flagged ready with nothing working under it, and who owns its parent.
+	// CanLand reads whether the beam slug can land with nothing working under it, and who owns its parent.
+	// A beam can land once it is flagged ready, or once its pull request is merged into its parent with every beam commit.
 	// It also reads whether the landing waits at the beam's pull request for the operator's review.
 	// It is asked for the dobby's own beam, none for the prime, and for each beam DrivenBeams lists.
 	// A nil CanLand takes no landing step.
 	CanLand func(slug string) (LandReading, error)
 	// Land asks the pawl run of the beam slug to land the beam by writing its land request.
+	// It first flags a beam that can land on its merged pull request alone.
 	// It returns the refusal that kept it from writing one; it is set whenever CanLand is.
 	Land func(slug string) error
 	// DrivenBeams lists the open root-driven beams whose tasks this dobby drives, each landed as the own beam is.

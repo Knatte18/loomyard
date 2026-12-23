@@ -54,13 +54,13 @@ func (fz *Finalize) ownerChecks(ctx context.Context, held bool) *ending {
 	if held {
 		// The work already reached the parent while the batten record still reads before Land;
 		// a follow-up naming the cancel would release a landed entry.
-		return reconcileVerdict(ctx, finalizeName, fz.deps.Reconcile, nil)
+		return reconcileVerdict(ctx, finalizeName, fz.originReconcile(), nil)
 	}
 
 	var report fabriclayout.OriginReport
-	if fz.deps.Reconcile != nil {
+	if reconcile := fz.originReconcile(); reconcile != nil {
 		var err error
-		if report, err = reconcileReport(ctx, finalizeName, fz.deps.Reconcile); err != nil {
+		if report, err = reconcileReport(ctx, finalizeName, reconcile); err != nil {
 			return &ending{err: err}
 		}
 		if report.Unreachable {
@@ -100,6 +100,42 @@ func (fz *Finalize) ownerChecks(ctx context.Context, held bool) *ending {
 		return nil
 	}
 	return halt(ctx, finalizeName, OwnerHaltPrefix+ownerHaltReason(fz.deps.Slug, fz.adoptSubject(), runOwner, parent))
+}
+
+// originReconcile returns the run-scope origin reconcile the owner checks judge by, nil when none is wired.
+// While a merged pull request is being landed, an entry stopped only by its own deleted code branch reads as active.
+func (fz *Finalize) originReconcile() func() (fabriclayout.OriginReport, error) {
+	reconcile := fz.deps.Reconcile
+	if reconcile == nil || !fz.landingMergedPullRequest {
+		return reconcile
+	}
+	return func() (fabriclayout.OriginReport, error) {
+		report, err := reconcile()
+		for i, entry := range report.Entries {
+			if entry.State == fabriclayout.EntryStopped && stoppedByGoneCodeBranchAlone(entry.Slug, report.Branches) {
+				report.Entries[i].State = fabriclayout.EntryActive
+			}
+		}
+		return report, err
+	}
+}
+
+// stoppedByGoneCodeBranchAlone reports whether only the loss of its code branch on origin stops the entry slug.
+// A stop on the board branch or on the prime's records branch stops every entry, so it counts for slug too.
+func stoppedByGoneCodeBranchAlone(slug string, branches []fabriclayout.BranchOutcome) bool {
+	gone := false
+	for _, branch := range branches {
+		shared := branch.Repo == fabriclayout.RepoBolt || (branch.Repo == fabriclayout.RepoRecords && branch.Prime)
+		busyRecords := branch.State == fabriclayout.BranchBusy && branch.Repo != fabriclayout.RepoCode
+		if !branch.State.Stops() || busyRecords || (!shared && branch.Slug != slug) {
+			continue
+		}
+		if branch.Slug != slug || branch.Repo != fabriclayout.RepoCode || branch.State != fabriclayout.BranchGone {
+			return false
+		}
+		gone = true
+	}
+	return gone
 }
 
 // adoptSubject reads what `lym adopt` takes to move the run.

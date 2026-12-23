@@ -1052,6 +1052,7 @@ User-facing modules each get one `lym <module>` namespace:
   The pawl recipe is a loom recipe whose rows are Preflight, Record-Write, Beam-Up, Beam-Await, Finalize and Beam-Down, with Beam-Await as its build row and no review round of its own.
   At Beam-Await the beam's orch works the landing with the operator through `lym beam describe`, which records the change description the orch writes, the end result and every member pull request, never the record's added entries, and updates a recorded pull request, `lym beam pr open`, `update`, `status` and `close`, and `lym beam ready`, which is final;
   Finalize then merges the beam into its parent, through the pull request the beam's landing record names when one is recorded, and keeps that pull request's text.
+  Once GitHub merged that pull request into the beam's parent with every beam commit, the dobby flags the beam ready by itself, and Finalize records the landing with no merge-in and no gate.
   While a pull request is recorded, a describer agent rewrites the description after each member landing.
   The beam's dobby spawns it and records its draft as `lym beam describe` records the orch's text.
   A beam's Beam-Await row posts one `[beam drained]` line to its orch once the beam holds commits beyond its parent and no member, child pair or ready record stands.

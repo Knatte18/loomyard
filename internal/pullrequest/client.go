@@ -45,11 +45,15 @@ const (
 	StateMerged State = "merged"
 )
 
-// Status is a pull request's state, head commit, standing review verdicts, title and body as GitHub reports them.
+// Status is a pull request as GitHub reports it: its state, branches and commits, standing review verdicts and text.
 type Status struct {
 	State State
 	// HeadSHA is the pull request's current head commit.
 	HeadSHA string
+	// Base is the name of the branch the pull request merges into.
+	Base string
+	// MergeCommit is the commit the merge left on Base, meaningful only for a merged pull request.
+	MergeCommit string
 	// Approved reports whether a reviewer's standing review approves HeadSHA.
 	Approved bool
 	// ChangesRequested reports whether any reviewer's standing review requests changes.
@@ -117,7 +121,7 @@ type API interface {
 	Create(ctx context.Context, head, base, title, body string) (Ref, error)
 	// Edit sets the title and body of an open pull request.
 	Edit(ctx context.Context, number int, title, body string) error
-	// Status reads a pull request's state, head, standing reviews, title and body.
+	// Status reads a pull request's state, head, base, merge commit, standing reviews, title and body.
 	Status(ctx context.Context, number int) (Status, error)
 	// Close comments on a pull request, then closes it without merging.
 	Close(ctx context.Context, number int, comment string) error
@@ -208,7 +212,7 @@ func (c *Client) Edit(ctx context.Context, number int, title, body string) error
 	return nil
 }
 
-// Status reads a pull request's state, with merged winning over closed, its head commit, title and body.
+// Status reads a pull request's state, with merged winning over closed, its branches and commits, title and body.
 // It reads the standing verdict across every page of its reviews.
 func (c *Client) Status(ctx context.Context, number int) (Status, error) {
 	pull, _, err := c.gh.PullRequests.Get(ctx, c.owner, c.repo, number)
@@ -218,6 +222,8 @@ func (c *Client) Status(ctx context.Context, number int) (Status, error) {
 	status := Status{
 		State:          StateOpen,
 		HeadSHA:        pull.GetHead().GetSHA(),
+		Base:           pull.GetBase().GetRef(),
+		MergeCommit:    pull.GetMergeCommitSHA(),
 		Draft:          pull.GetDraft(),
 		MergeableState: pull.GetMergeableState(),
 		Title:          pull.GetTitle(),

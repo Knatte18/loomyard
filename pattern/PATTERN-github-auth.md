@@ -22,6 +22,7 @@ Rule: Importing `internal/pullrequest`: only the packages behind those callers, 
 the rule holds for tests too.
 The guard in `cmd/lym/ghguard_test.go` reads production files alone, so review holds a test to the rule.
 
+- The dobby's landing step reads a beam's recorded pull request through the `lym beam ready` code in `internal/beamcli`.
 - A read-only pull request call anywhere else, such as a head lookup, reads GitHub through `githubclient` directly.
 - A package that reads the run's pull-request record through `landingshed`, such as the hub view, seeds it in its tests through `prkit`'s record seed,
   which writes through the record's own writer, and never imports `internal/pullrequest`.

@@ -63,13 +63,13 @@ import (
 // A hub with no GitHub origin or no usable token reports that no rule requires one.
 // Sleep waits d or until ctx ends.
 // Now is the clock a read of a pull request's merge state keeps its retry window by.
-// ParentUnmerged reports whether the parent branch's tip is not an ancestor of the beam's head.
+// ParentUnmerged reports whether merging the parent branch's tip into the beam's head would change the beam.
+// A tip that is an ancestor of the head changes nothing, and neither does the beam's own squash commit.
 // It is the local tip, or the upstream tip fetched when the parent has one and the hub's push skip is unset.
 // ParentConflicts reports whether merging either of those tips into the beam's head stops on a conflict.
 // DescriptionFindings lists the findings of the written change description, none when it is valid.
 // MergedLacks lists the beam commits past mergedHead that a landing of the merged pull request would lack.
 // Each is a short object name and subject; the parent merges and records-only commits are left out.
-// Only the pull request verbs and `ready` call them, and `merge-parent` calls ParentConflicts as well.
 type landDeps struct {
 	Machine        func() (string, error)
 	Identity       func() (machinename.Identity, error)
@@ -221,7 +221,8 @@ const (
 
 // judgeReadyLanding refuses a beam whose landing the orch can still fix, each refusal naming its way forward.
 // The checks run in this order:
-// a run not at Beam-Await; open members and child pairs; a parent holding commits the beam lacks;
+// a run not at Beam-Await; open members and child pairs;
+// a parent holding changes the beam lacks, unless its pull request is merged into the parent with every beam commit;
 // a missing or invalid description; under beam.pull_request review, the opening or update of the pull request;
 // the pull request conditions.
 // With no pull request recorded, GitHub's rules refuse the landing, naming `lym beam pr open`;
@@ -236,7 +237,7 @@ func judgeReadyLanding(ctx context.Context, deps landDeps, slug string) error {
 	if err := deps.Refusal(slug); err != nil {
 		return err
 	}
-	if err := judgeParentMerged(deps, verb, slug); err != nil {
+	if err := judgeParentMerged(ctx, deps, verb, slug); err != nil {
 		return err
 	}
 	record, err := judgeDescribed(deps, verb, slug)
@@ -368,14 +369,53 @@ func reviewWait(ctx context.Context, deps landDeps, slug string) (string, error)
 	return record.PullRequest.URL, nil
 }
 
-// judgeParentMerged refuses a beam whose parent branch holds commits the beam lacks.
+// mergedWithEveryCommit reports whether GitHub merged the beam's recorded pull request with every beam commit.
+// A merge into a branch other than the beam's parent does not count.
+// It is false with no pull request recorded and with an origin that allows none.
+// It changes nothing.
+func mergedWithEveryCommit(ctx context.Context, deps landDeps, slug string) (bool, error) {
+	record, found, err := deps.Landing(slug)
+	if err != nil || !found || record.PullRequest == nil {
+		return false, err
+	}
+	side, err := deps.PullRequestSide(slug)
+	if err != nil || landingshed.OriginMissing(side.Origin) != "" {
+		return false, err
+	}
+	if side.API == nil {
+		return false, fmt.Errorf("open the pull request API: %w", side.APIErr)
+	}
+	status, err := side.API.Status(ctx, record.PullRequest.Number)
+	if err != nil || status.State != pullrequest.StateMerged || status.Base != side.ParentBranch {
+		return false, err
+	}
+	head, err := deps.BeamHead(slug)
+	if err != nil {
+		return false, err
+	}
+	if status.HeadSHA == head {
+		return true, nil
+	}
+	lacking, err := deps.MergedLacks(slug, status.HeadSHA)
+	return err == nil && len(lacking) == 0, err
+}
+
+// judgeParentMerged refuses a beam whose parent branch holds changes the beam lacks.
+// A beam whose pull request GitHub merged with every beam commit passes, whichever branch took the merge.
 // The refusal names the merge-in the orch runs, or the one already filed.
-func judgeParentMerged(deps landDeps, verb, slug string) error {
+func judgeParentMerged(ctx context.Context, deps landDeps, verb, slug string) error {
 	unmerged, err := deps.ParentUnmerged(slug)
 	if err != nil {
 		return rerunRefusal(verb, slug, "read whether the beam holds the parent's commits", err)
 	}
 	if !unmerged {
+		return nil
+	}
+	merged, err := mergedWithEveryCommit(ctx, deps, slug)
+	if err != nil {
+		return rerunRefusal(verb, slug, "read whether the beam's pull request is merged", err)
+	}
+	if merged {
 		return nil
 	}
 	tasks, err := deps.Tasks()

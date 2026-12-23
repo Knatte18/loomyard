@@ -9,6 +9,10 @@ Rule: Moving, merging into or landing on a local parent branch, or merging a run
 - The local merge stays in Finalize under that lock.
   Only its push leaves the run: Finalize records the landing, and the parent target's pusher pushes it.
 - A GitHub landing waits while its parent owes a landing push, so GitHub never merges onto a stale base.
+- A beam whose work the parent's upstream already holds lands by a fast-forward of the local parent under that lock,
+  with no merge-in and no gate:
+  its recorded pull request is merged into the parent branch with every beam commit and the local parent then has that merge,
+  or none is recorded and its tree equals the upstream tip's.
 
 ## Landing queue
 
@@ -67,9 +71,14 @@ A run at Finalize writes an entry in its parent branch's landing queue and waits
 ## Pull request mode
 
 Rule: Deciding if a landing uses a pull request: only landingshed's one resolver, from the landing's `beam.pull_request` as the per-task lookup reads it from the landing run's worktree up, a beam's pull-request record, the parent's GitHub rules, origin and task commits; a yes merges on GitHub.
+A beam whose work the parent's upstream already holds, as `## Parent lock` defines it, has nothing left to merge,
+so it lands with no pull request and the resolver is not asked.
 A task whose `beam.pull_request` is `merge-in` is a no under every rule.
 Its parent-side merge never squashes.
 The parent holds its work only once it has the task's head as an ancestor, never by an equal tree.
 
 Rule: Ending a pull request's review: only on the operator's word, whatever the run's autonomy: an approval or a merge on GitHub, `lym loom pr-continue`, or a beam's `lym beam land`, which the operator runs or an orch runs when the operator says so, and the run's PR-Review session may run `lym loom pr-continue`; each verb refuses every other lym agent session.
 Under `beam.pull_request: review` PR-Review waits for that ending with one interactive PR-Review session in the task's window, which never approves, merges or pushes; `trail` merges the pull request at once with no review.
+A merge on GitHub of a beam's recorded pull request into its parent branch, with every beam commit,
+is that word for the whole landing:
+the beam's dobby flags the beam ready and asks for its landing with no `lym beam ready`.

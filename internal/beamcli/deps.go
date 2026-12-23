@@ -487,6 +487,9 @@ func hubLandDeps(prime *lymcwd.Location) landDeps {
 			var read parentTipFacts
 			for _, tip := range tips {
 				held, err := pair.IsAncestor(tip, head)
+				if err == nil && !held {
+					held, err = pair.HoldsWork(head, tip)
+				}
 				if err != nil {
 					return false, err
 				}
