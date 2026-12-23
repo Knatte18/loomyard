@@ -122,6 +122,7 @@
 // A gate whose call failed with no failed run blames no run and sets no outcome.
 // Its log then holds the call's error envelope, and no failure report and no failing tier or build line.
 // Such a call stopped before or between its runs, as on a farm that takes no run of the hub.
+// A log with the gate's farm fault line counts as one too, whatever else it holds.
 // The leader gates the same chain again under the batch's gate mark, up to `chainGateReruns` more times.
 // It waits `chainGateRerunWait` before each.
 // A chain or bisection prefix whose gate still fails so halts the row with HaltNoFailingRun,
@@ -177,7 +178,7 @@
 // When a pull request is wanted, Finalize merges it on GitHub under the lock instead of landing by a local push.
 //
 // Each row gates the merged tree through internal/verifytree under its own told gate key.
-// A gate judged no code when its result is a crash, a pressure stop, a config refusal or a lost prebuilt binary:
+// A gate judged no code when its result is a crash, a pressure stop, a farm fault, a config refusal or a lost binary:
 // the row halts with LandingStopPrefix, spawns no fixer and writes no landing failure record.
 // A gate call that ran no test because its gate config did not load runs once more first, on the current lym binary.
 // A newer build may have reconciled the config during the first call.
@@ -226,7 +227,7 @@
 // Every landing halt also names its cause as a HaltKind, which the run's status records as its halt kind,
 // so a driver sorts a landing halt by that kind, never by its reason.
 // TransientHalt names the kinds the landing gate can pass when it runs again with nothing changed:
-// budget-only failures, a memory pressure stop, a lost prebuilt binary and a batch gate that failed with no failed run.
+// budget-only failures, a memory pressure stop, a lost prebuilt binary, a farm fault or a batch gate with no failed run.
 //
 // Finalize checks the change after each merge of the parent, lock-free or under the parent lock.
 // It halts one that adds or changes a file `internal/autorunfiles` lists:

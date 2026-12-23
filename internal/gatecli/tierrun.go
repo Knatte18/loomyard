@@ -68,6 +68,9 @@ type tierResult struct {
 	copies []tierResult
 	// noVerdict is the line saying why a farm attempt judged no code, empty for any other result.
 	noVerdict string
+	// failedWithoutResults is set when the farm's command failed of its own and sent back no whole results file.
+	// noVerdict is set with it.
+	failedWithoutResults bool
 	// fallback is why a farm attempt ran nothing, so the tier can run on this machine; such a result has no record.
 	fallback string
 	// localOnly is set with fallback when the run cannot be sent to any farm, so no other peer would take it either.

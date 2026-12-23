@@ -155,7 +155,7 @@ func lowerSorted(names []string) []string {
 // farmRunOf returns the record of the farm attempt among call, one gate call's run records,
 // and the record that holds the tier's verdict.
 // The verdict is the farm attempt's, unless that attempt crashed its test runner with no failing test.
-// Such an attempt judges no code, so the gate ran the tier once more on this machine,
+// Such an attempt judges no code, so the gate ran the tier once more,
 // and that rerun's record holds the verdict.
 // The crash is logged rather than failed: the .NET runtime crashes now and then under load, on a farm or off it.
 // It fails the test, naming out, the call's output, when the call made no farm attempt or a crashed attempt had no rerun.
@@ -174,7 +174,7 @@ func (r *dotnetFarmRig) farmRunOf(t *testing.T, call []gateslot.RunRecord, out s
 		t.Fatalf("the gate call's records are %+v; want a rerun after the farm attempt that crashed its test runner (%s); "+
 			"the gate call printed:\n%s", call, attempt.RunnerCrash, out)
 	}
-	t.Logf("the farm attempt crashed its test runner (%s), which judges no code; the rerun on this machine holds the verdict",
+	t.Logf("the farm attempt crashed its test runner (%s), which judges no code; the rerun holds the verdict",
 		attempt.RunnerCrash)
 	return attempt, call[len(call)-1]
 }
@@ -218,7 +218,7 @@ func TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks(t *testing.T) {
 
 		for _, want := range []string{
 			"lacks Fixture.Words@1.0.0; way forward: run `dotnet restore` in the worktree",
-			"pass --host local to run the tier on this machine",
+			"remove the obj directory that still names the package",
 		} {
 			if !strings.Contains(out, want) {
 				t.Errorf("gate test = %s; want it to hold %q", out, want)

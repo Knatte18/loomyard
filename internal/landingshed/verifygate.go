@@ -331,7 +331,7 @@ func (g verifyGate) runMarked(ctx context.Context, producer string, site verifyt
 // It returns a non-nil error for an infrastructure fault or a cancellation.
 // It returns ("", false, nil) when the producer may proceed.
 // halting is set when the failed call's result is unjudged.
-// That is a runner crash, a memory pressure stop, a gate config refusal or a lost prebuilt binary.
+// That is a runner crash, a memory pressure stop, a gate config refusal, a lost prebuilt binary or a farm fault.
 // It is also set for a budget-only result, whose only failures are test packages over time budget, cost or test count.
 // The reason is then a halt reason opening with `LandingStopPrefix`,
 // and the producer halts with it instead of spawning a fixer.
@@ -514,7 +514,7 @@ func (g verifyGate) repeatsFailure(ctx context.Context, producer string, probe t
 // It returns an error for an infrastructure fault or a cancellation, and ("", false, nil) on a pass or a skip.
 // A dirty result returns the dirty reason.
 // halting is set when the failed call's result is unjudged.
-// That is a runner crash, a memory pressure stop, a gate config refusal or a lost prebuilt binary.
+// That is a runner crash, a memory pressure stop, a gate config refusal, a lost prebuilt binary or a farm fault.
 // It is also set for a budget-only result, whose only failures are test packages over time budget, cost or test count.
 // No commit of a fix mends any of them, so the reason is a halt reason opening with `LandingStopPrefix`.
 // The caller halts the row with that reason as it stands.
@@ -648,11 +648,14 @@ func gotoResumeStep(row string) string {
 }
 
 // gateHaltKind returns the landing-halt kind of a failed verify result the row halts on with no fixer.
-// Such a result judged no code, by a memory pressure stop, a gate config refusal, a runner crash or a lost binary.
+// Such a result judged no code:
+// by a farm fault, a memory pressure stop, a gate config refusal, a runner crash or a lost binary.
 // Or its only failures are test packages over their time budget, cost baseline or test count.
 // It returns none for any other result.
 func gateHaltKind(result verifytree.Result) HaltKind {
 	switch {
+	case result.FarmFault:
+		return HaltNoFailingRun
 	case result.MemoryPressure:
 		return HaltMemoryPressure
 	case result.ConfigRefused:

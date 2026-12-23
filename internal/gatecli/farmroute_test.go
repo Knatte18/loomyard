@@ -216,11 +216,12 @@ func TestFollowUpLeaseAnswersWhatTheEarlierRunLeftOnTheFarm(t *testing.T) {
 	}
 }
 
-func TestFarmRerunCause(t *testing.T) {
+func TestFarmRerunCauseAndFault(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	failed := func(exit int) gateslot.RunRecord { return gateslot.RunRecord{ExitCode: exit} }
+	onFarm := gateslot.RunRecord{ExitCode: 1, Host: "septim"}
 	dotnetSkip := []toolSkip{{pkg: "example.com/p", test: "TestA", reason: "a_test.go:9: dotnet is not on PATH"}}
 	tests := []struct {
 		name   string
@@ -230,37 +231,57 @@ func TestFarmRerunCause(t *testing.T) {
 		wantCause      string
 		wantSignal     string
 		wantPressure   bool
+		// wantFault says the result, as the end of a rerun, is a farm fault.
+		wantFault bool
 	}{
-		{"a slice-pressure stop is rerun", tierResult{slicePressure: true}, false, "memory limit other load filled", "", true},
-		{"an attempt with no verdict is rerun", tierResult{noVerdict: "no result"}, false, "had no verdict on the farm", "", false},
-		{"a failing run holding a shortage marker is rerun", tierResult{record: failed(1), log: []byte("fork: Resource temporarily unavailable\n")}, false, "resource shortage", "", false},
+		{"a slice-pressure stop is rerun", tierResult{slicePressure: true}, false, "memory limit other load filled", "", true, false},
+		{"a slice-pressure stop on the farm is a fault", tierResult{record: onFarm, slicePressure: true}, false, "memory limit other load filled", "", true, true},
+		{"an attempt with no verdict is rerun", tierResult{noVerdict: "no result"}, false, "had no verdict on the farm", "", false, true},
+		{"a failed command with no results file is rerun and is no fault", tierResult{noVerdict: "no file", failedWithoutResults: true}, false, "had no verdict on the farm", "", false, false},
+		{
+			"a shortage that explains every failure is a fault",
+			tierResult{record: onFarm, shortage: "cannot fork", log: []byte("cannot fork\n"), failures: []runFailure{{pkg: "example.com/p", lines: []string{"sh: cannot fork"}}}},
+			false, "resource shortage", "", false, true,
+		},
+		{
+			"a shortage beside a failed build is no fault",
+			tierResult{record: onFarm, shortage: "cannot fork", log: []byte("cannot fork\n"), failures: []runFailure{{pkg: "example.com/p", lines: []string{"a.go:1: undefined: x"}, build: true}}},
+			false, "resource shortage", "", false, false,
+		},
+		{
+			// The shortage's own dump is then a line of the test that was running, not of the package.
+			"a shortage beside a package that failed as it ran is a fault",
+			tierResult{record: onFarm, shortage: "cannot fork", log: []byte("cannot fork\n"), failures: []runFailure{{pkg: "example.com/p", lines: []string{"exit status 2"}}}},
+			false, "resource shortage", "", false, true,
+		},
+		{"a failing run holding a shortage marker is rerun", tierResult{record: failed(1), log: []byte("fork: Resource temporarily unavailable\n")}, false, "resource shortage", "", false, false},
 		{
 			"a failing run holding a NuGet restore error with a shortage marker's words stands",
 			tierResult{record: failed(1), log: []byte("error NU1301: Unable to load the service index for source https://api.nuget.org/v3/index.json.\n  Resource temporarily unavailable (api.nuget.org:443)\n")},
-			false, "", "", false,
+			false, "", "", false, false,
 		},
-		{"a timed-out run holding a shortage marker stands", tierResult{record: gateslot.RunRecord{ExitCode: 1, TimedOut: true}, log: []byte("cannot fork\n")}, false, "", "", false},
-		{"a 134 exit with no failing test is rerun as a crash", tierResult{record: failed(134)}, false, "crashed its test runner", "SIGABRT", false},
-		{"a 134 exit with a failing test stands", tierResult{record: gateslot.RunRecord{ExitCode: 134, Failed: 1}}, false, "", "", false},
+		{"a timed-out run holding a shortage marker stands", tierResult{record: gateslot.RunRecord{ExitCode: 1, TimedOut: true}, log: []byte("cannot fork\n")}, false, "", "", false, false},
+		{"a 134 exit with no failing test is rerun as a crash", tierResult{record: failed(134)}, false, "crashed its test runner", "SIGABRT", false, false},
+		{"a 134 exit with a failing test stands", tierResult{record: gateslot.RunRecord{ExitCode: 134, Failed: 1}}, false, "", "", false, false},
 		{
 			"a run with a test skipped for a program not on the PATH is rerun",
 			tierResult{toolSkips: dotnetSkip}, false,
-			"skipped 1 test for a missing program or host capability (first example.com/p TestA: a_test.go:9: dotnet is not on PATH) on the farm", "", false,
+			"skipped 1 test for a missing program or host capability (first example.com/p TestA: a_test.go:9: dotnet is not on PATH) on the farm", "", false, false,
 		},
-		{"a run with a test skipped for a program not on the PATH stands when such skips stand", tierResult{toolSkips: dotnetSkip}, true, "", "", false},
-		{"an attempt with no verdict is rerun when skips for a missing program stand", tierResult{noVerdict: "no result"}, true, "had no verdict on the farm", "", false},
+		{"a run with a test skipped for a program not on the PATH stands when such skips stand", tierResult{toolSkips: dotnetSkip}, true, "", "", false, false},
+		{"an attempt with no verdict is rerun when skips for a missing program stand", tierResult{noVerdict: "no result"}, true, "had no verdict on the farm", "", false, true},
 		{
 			"a failing run with a test skipped for a program not on the PATH stands",
 			tierResult{record: gateslot.RunRecord{ExitCode: 1, Failed: 1}, toolSkips: dotnetSkip}, false,
-			"", "", false,
+			"", "", false, false,
 		},
 		{
 			"a timed-out run with a test skipped for a program not on the PATH stands",
 			tierResult{record: gateslot.RunRecord{ExitCode: 1, TimedOut: true}, toolSkips: dotnetSkip}, false,
-			"", "", false,
+			"", "", false, false,
 		},
-		{"a passing run stands", tierResult{}, false, "", "", false},
-		{"a failing run with no marker stands", tierResult{record: failed(1), log: []byte("FAIL\n")}, false, "", "", false},
+		{"a passing run stands", tierResult{}, false, "", "", false, false},
+		{"a failing run with no marker stands", tierResult{record: failed(1), log: []byte("FAIL\n")}, false, "", "", false, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -270,6 +291,9 @@ func TestFarmRerunCause(t *testing.T) {
 
 			if (tt.wantCause == "") != (cause == "") || !strings.Contains(cause, tt.wantCause) || signal != tt.wantSignal || pressured != tt.wantPressure {
 				t.Errorf("farmRerunCause() = %q, %q, %v; want a cause holding %q, signal %q, pressure %v", cause, signal, pressured, tt.wantCause, tt.wantSignal, tt.wantPressure)
+			}
+			if got := faultedOnFarm(tt.result); got != tt.wantFault {
+				t.Errorf("faultedOnFarm() = %v; want %v", got, tt.wantFault)
 			}
 		})
 	}

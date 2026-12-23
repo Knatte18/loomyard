@@ -117,6 +117,10 @@ type Result struct {
 	// PrebuiltLost is set when the failed command's log holds the gate's prebuilt-lost line; the status stays StatusFailed.
 	// It means a failed run's prebuilt lym binary vanished while its tests used it, so they failed whatever the code.
 	PrebuiltLost bool
+	// FarmFault is set when the failed command's log holds the gate's farm fault line; the status stays StatusFailed.
+	// It means the farm's own state kept a run and its rerun from a verdict, or no farm took the run,
+	// and no failed run judged the code.
+	FarmFault bool
 	// BudgetFindings names, joined by ", ", the test packages over budget that the failed command's log finds.
 	// Those are over their time budget, cost baseline or test count.
 	// It is empty when the log holds no budget line.
@@ -139,7 +143,7 @@ type Result struct {
 
 // Unjudged reports whether the failed command judged no code, so no change to the code mends it and no fixer gets it.
 func (r Result) Unjudged() bool {
-	return r.RunnerCrash || r.MemoryPressure || r.ConfigRefused || r.PrebuiltLost
+	return r.RunnerCrash || r.MemoryPressure || r.ConfigRefused || r.PrebuiltLost || r.FarmFault
 }
 
 // UnjudgedStop says what stopped an unjudged result, as words that follow a possessive such as "the verify command's".
@@ -151,6 +155,8 @@ func (r Result) UnjudgedStop() string {
 		return "gate call ran no test, as its gate config did not load"
 	case r.PrebuiltLost:
 		return "run lost its prebuilt lym binary, which vanished while its tests used it"
+	case r.FarmFault:
+		return "run got no verdict from the farm, for the farm's own state"
 	}
 	return "test runner crashed in its run and its one rerun"
 }
@@ -164,6 +170,8 @@ func (r Result) UnjudgedAdvice() string {
 		return "when the config refuses again, take the step its refusal in the output names, the current lym binary for a build skew"
 	case r.PrebuiltLost:
 		return "when the binary vanishes again, find what removed it from the gate's store of prebuilt lym binaries"
+	case r.FarmFault:
+		return "the farm has to take runs before that run, which `lym gate status` shows"
 	}
 	return "when the runner crashes again, find the runtime's own fault in the output"
 }
@@ -443,6 +451,7 @@ func parsePorcelainZ(out string) []string {
 // One with neither line but the gate's memory pressure line is marked MemoryPressure, and Detail names the stopped runs.
 // One with none of those lines but the gate's config refusal line is marked ConfigRefused, and Detail names the cause.
 // One with none of those lines but the gate's prebuilt-lost line is marked PrebuiltLost, and Detail names the run.
+// One with none of those lines but the gate's farm fault line is marked FarmFault, and Detail names the runs.
 // A failed command whose log holds the gate's budget line carries its packages in BudgetFindings.
 // That holds whatever else marks it.
 // OtherFailuresStand says whether the line states another failure beside them.
@@ -577,6 +586,9 @@ func runAndRecord(ctx context.Context, p Paths, site Site, command, tree, commit
 		if !failed.TimedOut && !failed.RunnerCrash && !failed.MemoryPressure && !failed.ConfigRefused {
 			failed.PrebuiltLost, failed.Detail = prebuiltLostDetail(logPath)
 		}
+		if !failed.TimedOut && !failed.Unjudged() {
+			failed.FarmFault, failed.Detail = farmFaultDetail(logPath)
+		}
 		budget := budgetLine(logPath)
 		failed.BudgetFindings, failed.OtherFailuresStand = budget.Packages, budget.OthersStand
 		failed.BudgetTestsChanged, failed.BudgetTestsStated = budget.TestsChanged, budget.TestsStated
@@ -707,6 +719,20 @@ func prebuiltLostDetail(logPath string) (bool, string) {
 		return false, ""
 	}
 	return true, "gate test ran without its prebuilt lym binary, which vanished: " + run
+}
+
+// farmFaultDetail reports whether the log at logPath holds the gate's farm fault line.
+// When it does, the detail names the runs that got no verdict.
+func farmFaultDetail(logPath string) (bool, string) {
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		return false, ""
+	}
+	runs, ok := gateslot.FindFarmFault(string(data))
+	if !ok {
+		return false, ""
+	}
+	return true, "gate test got no verdict from the farm: " + runs
 }
 
 // configRefusalDetail reports whether the log at logPath holds the gate's config refusal line.

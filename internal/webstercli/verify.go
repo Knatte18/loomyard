@@ -5,8 +5,9 @@
 // A dirty tree or a failing command is an error envelope carrying a `findings` key;
 // the gate-parity test maps that shape onto a stuck verdict.
 // A command that judged no code is an error envelope too.
-// That is a runner crash, a memory pressure stop, a gate config refusal or a lost prebuilt binary.
+// That is a runner crash, a memory pressure stop, a gate config refusal, a lost prebuilt binary or a farm fault.
 // The envelope names those runs and says to run the verb again rather than fix the code.
+// After a farm fault, run it once `lym gate status` shows that the farm takes runs.
 // A command whose only failures are test packages over time, cost or test count is an error envelope too.
 // It names those packages under `findings.budget_findings`.
 // Where the branch lacks the landing that set a baseline, the way forward is to merge the parent branch.
@@ -48,7 +49,9 @@ naming "lym config gate". A command whose test runner crashed in its run and
 its one rerun, that was stopped so for a memory limit other load filled, or
 whose prebuilt lym binary vanished while its tests used it, judged no code: it
 is refused naming those runs under "findings", and the way forward is to run
-the verb again.
+the verb again. A farm fault, a command the farm's own state kept from a
+verdict, is refused the same way; run the verb again once "lym gate status"
+shows that the farm takes runs.
 
 A command whose only failures are test packages over their time budget, cost
 baseline or test count is refused naming them under

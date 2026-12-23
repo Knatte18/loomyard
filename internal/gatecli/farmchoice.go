@@ -45,6 +45,8 @@ type placement struct {
 	cause string
 	// code is the exit code of a wait that ended with no slots and halts the call, 0 otherwise.
 	code int
+	// farmFault says code stands for a run no peer could take, which judges no code.
+	farmFault bool
 	// farmPeer names the peer whose farm a farm lease is of.
 	farmPeer string
 	// farmMachine names the farm machine a farm lease is of.
@@ -338,6 +340,8 @@ func (e *execution) localRerunBar() string {
 		return "this machine keeps the run's language row off itself"
 	case e.finalizeOnFarm():
 		return "a --gate " + gateslot.FinalizeGateKey + " call never falls back to this machine"
+	case e.farmPinned():
+		return "the call's host is farm"
 	}
 	return ""
 }
@@ -545,12 +549,11 @@ func farmsCause(farms []peerFarm) string {
 }
 
 // failPlacement fails run, which no listed peer can take while this machine is no candidate, and returns its exit code.
-// The cause names each unable peer's own cause and the way forward.
-// That is the step each peer's cause names on that peer, or connecting a listed peer.
+// The cause names each unable peer's own cause and the way forward: the same command again once a peer takes runs.
+// When none comes to, the operator takes the step each peer's cause names on that peer.
 // A peer refusing for lack of this machine's own release also names the deploy:
 // one stuck short of signing it, or none running to sign it.
-// For a row this machine keeps off, it is also removing that keep-off here.
-// For a finalize call that only its gate key pins, it is also setting beam.gate_host to local.
+// For a row this machine keeps off, the operator may also remove that keep-off here.
 func (e *execution) failPlacement(run tierRun, farms []peerFarm, failed map[string]string, decision farmcore.RouteDecision) placement {
 	causes := make([]string, 0, len(decision.Unable))
 	for _, name := range decision.Unable {
@@ -571,12 +574,12 @@ func (e *execution) failPlacement(run tierRun, farms []peerFarm, failed map[stri
 		causes = append(causes, fmt.Sprintf("the peer %s: %s", name, cause))
 	}
 	lead := fmt.Sprintf("the call's host is farm, and no listed peer can take %s", tierName(run.number))
-	way := "way forward: take the step each peer's cause names on that peer, such as `lym peer serve on`, its approval of this machine or its own keep-off removal, " +
-		"or connect a listed peer, which `lym gate status` shows"
+	way := "way forward: wait until `lym gate status` shows that a listed peer takes runs, as once a release its cause waits for has reached it, " +
+		"then re-run the same command; when none comes to, the operator takes the step each peer's cause names on that peer, " +
+		"such as `lym peer serve on`, its approval of this machine or its own keep-off removal"
 	if len(e.keptOff) == 0 && e.finalizeOnFarm() && e.placeOn != beamsetting.GateHostFarm {
 		lead = fmt.Sprintf("a --gate %s call never falls back to this machine, and no listed peer can take %s",
 			gateslot.FinalizeGateKey, tierName(run.number))
-		way += fmt.Sprintf(", or set %s to %s for the worktree", gateHostKeyName(), beamsetting.GateHostLocal)
 	}
 	if len(e.keptOff) > 0 {
 		lead = fmt.Sprintf("this machine keeps the %s language row off itself, so %s runs on a listed peer alone, and none can take it",
@@ -585,9 +588,12 @@ func (e *execution) failPlacement(run tierRun, farms []peerFarm, failed map[stri
 		for i, entry := range e.keptOff {
 			removals[i] = "`lym peer keep-off --remove " + entry + "`"
 		}
-		way += ", or run " + strings.Join(removals, " and ") + " on this machine; each step is the operator's, from a shell outside any lym session"
+		way += ", or runs " + strings.Join(removals, " and ") + " on this machine"
 	}
-	return placement{code: output.Err(e.out, fmt.Sprintf("gate test: %s: %s; %s", lead, strings.Join(causes, "; "), way))}
+	return placement{
+		code:      output.Err(e.out, fmt.Sprintf("gate test: %s: %s; %s, from a shell outside any lym session", lead, strings.Join(causes, "; "), way)),
+		farmFault: true,
+	}
 }
 
 // choiceEvery returns how often a run that waits for slots weighs the two machines again.

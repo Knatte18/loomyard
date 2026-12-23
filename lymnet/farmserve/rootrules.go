@@ -11,19 +11,34 @@ import (
 	"github.com/Knatte18/lymnet/netdirs"
 )
 
-// pressureFacts is what was read of the RAM root's free space, size and caches.
+const (
+	// minFreeMB is the free space in MB the RAM root must have before a run is granted while no other run holds slots.
+	minFreeMB = 4096
+	// runGrowthMB is the free space in MB kept for each run that holds slots, whose files may still grow.
+	runGrowthMB = 1024
+)
+
+// floorMB returns the free space in MB that a RAM root of sizeMB must have before a run is granted beside active runs.
+// The share kept for those runs never raises it past half the root, so that a small root still takes several runs.
+func floorMB(sizeMB int64, active int) int64 {
+	return max(minFreeMB, min(minFreeMB+int64(active)*runGrowthMB, sizeMB/2))
+}
+
+// pressureFacts is what was read of the RAM root's free space, size and caches, and how many runs hold slots.
 type pressureFacts struct {
 	freeMB, sizeMB, heldMB, boundMB int64
+	active                          int
 }
 
 // floorPressure returns how free space under its floor weighs on a grant: it holds the grant and marks a live trim due.
 // It reports false for free space at or over the floor, which decides nothing by itself.
 func floorPressure(f pressureFacts) (rootPressure, bool) {
-	if f.freeMB >= minFreeMB {
+	floor := floorMB(f.sizeMB, f.active)
+	if f.freeMB >= floor {
 		return rootPressure{}, false
 	}
-	hold := fmt.Sprintf("the RAM root has %d MB free of %d MB, under its floor of %d MB", f.freeMB, f.sizeMB, minFreeMB)
-	return rootPressure{hold: hold, pastMark: true}, true
+	hold := fmt.Sprintf("the RAM root has %d MB free of %d MB, under its floor of %d MB", f.freeMB, f.sizeMB, floor)
+	return rootPressure{hold: hold, pastMark: true, shortMB: floor - f.freeMB}, true
 }
 
 // cachePressure returns how the caches weigh on a grant.

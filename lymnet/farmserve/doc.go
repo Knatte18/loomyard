@@ -338,6 +338,8 @@
 // A grant that finds them over the bound holds every new grant.
 // The hold lasts until a live trim brings them under the bound, or until no run holds slots.
 // So does a grant that finds the root's free space under its floor.
+// The floor is higher for each run that holds slots, since the files of those runs may still grow.
+// Such a hold also ends when a run's end frees enough space, and either trim then frees what the floor lacks as well.
 // The queue report names the hold meanwhile.
 // Once no run holds slots, a trim removes their least recently used items until they hold three quarters of the bound.
 // It never removes a binary a live process runs, nor a prebuilt binary a run holds.
@@ -496,6 +498,12 @@
 // A result that names files the commands wrote in the tree sends them back in written chunks.
 // The farm reads them as the run's identity and sends at most farmwire.MaxWrittenBytes of them.
 // A file that is missing, linked, of another kind than a regular file or past that bound sends nothing.
+// A run during which the root's free space fell too low has that in its result, since its build may have been cut short.
+// Every Go build cache entry written since its start is then dropped, and its build is not kept.
+// A failed run whose output has a build step's parse error inside a file only the go command writes has it in its result.
+// Such a file is one cgo generates or an object of the Go build cache.
+// The entries that lead to the damaged object are then dropped, or every entry when the message does not name the object,
+// so the next run builds it anew.
 // A run that has no result gets an empty one: its tree was refused, its runner did not start or gave none,
 // or the run was cancelled.
 // A cancel, a lost connection or an overdue runner kills the runner, which is the init of its PID namespace.

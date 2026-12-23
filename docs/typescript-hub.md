@@ -116,7 +116,7 @@ A tier placed on the farm runs it in the farm run's tree instead, as [the farm](
 so the worktree gets no `node_modules` from that call.
 On a hub whose vitest tiers run on the farm,
 the worktree's `node_modules` comes from red-first's own build in the worktree,
-or from a call with `--host local`, such as a local rerun after a farm attempt.
+or from a tier run placed on this machine.
 
 Keep the tool output out of git:
 
@@ -305,7 +305,7 @@ These keep a TypeScript tier run on this machine, naming the reason on stderr:
 - a worktree whose `node` is no `node-dist` toolchain, which the line names with the way forward.
 
 The vitest JUnit file comes back from the farm when it is at most 32 MiB.
-A larger one leaves the farm attempt with no verdict, and the tier runs again on this machine.
+A larger one leaves the farm attempt with no verdict, and the tier runs again as after any attempt with none.
 `beam.gate_host: local` keeps every call's runs on this machine,
 as does `gate.tiers.<tier>.farm` false on each vitest tier.
 Both are set from the prime, and `--host local` keeps one call's runs here.

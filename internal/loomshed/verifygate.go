@@ -101,7 +101,7 @@ const failedAloneNote = "The tests that failed the last verify run were run alon
 // That rejection reaches the findings through the tail, with its file and line.
 // A `StatusFailed` result is unjudged when every failed run crashed its test runner with no failing test,
 // or the memory guard stopped runs of it for a memory limit other load filled and no failed run judged the code.
-// So is one whose runs lost their prebuilt lym binary while no failed run judged the code.
+// So is one whose runs lost their prebuilt lym binary, or were farm faults, while no failed run judged the code.
 // That fails terminally and names those runs.
 // No change the writer makes mends it, so no fixer gets it.
 // A `StatusFailed` result fails terminally too when its only failures are test packages over budget.

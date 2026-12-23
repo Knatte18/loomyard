@@ -79,6 +79,8 @@ func TestWatchdogLine(t *testing.T) {
 		{"RunnerCrash_a log with no crash line", FindRunnerCrash, "Fatal error. Internal CLR error. (0x80131506)\n" + FailedRunsPrefix + "tier1 (exit 134)\n", "", false},
 		{"RunnerCrash_a memory pressure line is no crash", FindRunnerCrash, pressureLine + "\n", "", false},
 		{"MemoryPressure_the pressure line after the closing line of failed runs", FindMemoryPressureStop, "signal: killed\n" + FailedRunsPrefix + "tier1 (exit 1)\r\n" + pressureLine + "\r\n", "tier1 (exit 1), guard tier1 (exit 1)", true},
+		{"FarmFault_the farm fault line after the closing line of failed runs", FindFarmFault, FailedRunsPrefix + "tier1 (exit 1)\r\n" + FarmFaultLine("tier1 (exit 1), tier2 (not run)") + "\r\n", "tier1 (exit 1), tier2 (not run)", true},
+		{"FarmFault_a memory pressure line is no farm fault", FindFarmFault, pressureLine + "\n", "", false},
 		{"MemoryPressure_a crash line is no memory pressure stop", FindMemoryPressureStop, crashLine + "\n", "", false},
 		{
 			"ConfigRefusal_the refusal line names its cause on one line", FindConfigRefusal,

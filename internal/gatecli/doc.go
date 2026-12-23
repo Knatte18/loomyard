@@ -27,6 +27,7 @@
 // A run that crashed its test runner in its run and its rerun judged no code, so it stops nothing.
 // Nor does a run the memory guard stopped in its run and its rerun for a memory limit other load filled.
 // Nor does a run whose prebuilt lym binary vanished while its tests used it.
+// Nor does a farm fault, a run the farm's own state kept from a verdict.
 // `--no-carry` treats every tier of the call as a `carry: false` tier.
 // A call over an unchanged tree then still runs its tests.
 // When a run failed, the call prints the failure report, then closes with one stderr line naming each failed run.
@@ -147,7 +148,8 @@
 // A failed run whose binary is gone once its commands end prints and logs `gateslot.PrebuiltLostNoticeLine`.
 // Such a run judged no code and stops no `--stop-on-fail` call.
 // A call in which no failed run judged the code closes with `gateslot.PrebuiltLostLine` when one lost its binary so.
-// A memory pressure stop among them closes the call with its own line instead.
+// A farm fault among them closes the call with `gateslot.FarmFaultLine` instead.
+// Failing that, a memory pressure stop among them closes it with its own line.
 // A site reads the prebuilt-lost line as a call that judged no code.
 // It builds only when a test it runs may use the binary.
 // A command that takes no targets runs whole, so it always builds.
@@ -188,7 +190,8 @@
 // The refusal names `lym gate test --tier <n> <package> -- <filter>` as the way forward.
 // For a whole run of the tier it names the agent's parent.
 // `RefusesRunAgentCall` judges a call's words by the same rule, so a call written into text is judged early.
-// `--host farm` does not open the call, since a farm run that ends with no verdict may be rerun on this machine.
+// `--host farm` does not open the call:
+// tests a passing farm run skipped for what the farm lacks still run on this machine.
 // Under any other scoper that tier is an ordinary tier, so a run agent selects one of its tests by a filter alone.
 // A `--gate` key that lists the tier is not refused, since `gate.yaml` sets its scope.
 //
@@ -842,8 +845,8 @@
 // a line names the paths and the way forward, and the exit is the re-run's or 1 when the re-run passed.
 // A pass, an abandoned exit, a `card-verify` request and a refusal end with the first run's result.
 // So does a failed spawn.
-// So does a red verdict holding the line of a runner crash, a memory pressure stop or a lost prebuilt binary:
-// `gateslot.RunnerCrashLine`, `gateslot.MemoryPressureLine` or `gateslot.PrebuiltLostLine`.
+// So does a red verdict holding the line of a failure that judged no code:
+// `gateslot.RunnerCrashLine`, `gateslot.MemoryPressureLine`, `gateslot.PrebuiltLostLine` or `gateslot.FarmFaultLine`.
 // So does a red verdict whose budget line states no other failure, since cutting tests to a time is the writer's call;
 // the report a fixer gets for other failures leaves the budget line out.
 // A passed lease or a terminating signal during the phase stops the fixer and the run ends abandoned.

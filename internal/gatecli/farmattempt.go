@@ -22,7 +22,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -526,7 +525,8 @@ func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 // A missing dependency of another language than the run's that this machine cannot send is left out with a warning,
 // so the run goes ahead without it.
 // A result with noVerdict set judged no code.
-// Its run gave no result in time, ran short of free space, could not run on the farm, or crashed a Go toolchain program.
+// Its run gave no result in time, ran short of free space or could not run on the farm.
+// Or a build step read a damaged file of the farm's build cache, or a Go toolchain program crashed.
 // A tier with `results: junit` has no verdict either when the farm sent no whole JUnit XML file.
 // A whole file is at most farmwire.MaxResultsFileBytes long.
 // A whole file goes to the tier's counter kind with the farm's exit code, and the code it judges is the run's.
@@ -572,8 +572,8 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	dependencies, err := tree.Dependencies(dependencyCtx, "", ownMissing)
 	if errors.Is(err, farmcaller.ErrPackagesLacking) {
 		// A restore cannot clear every such package, such as one only a deleted project's obj directory still names.
-		return tierResult{refusal: fmt.Sprintf("gate test: %s cannot run on the farm: %v; if a restore leaves the refusal standing, pass --%s %s to run the tier on this machine%s",
-			tierName(run.number), err, hostFlag, beamsetting.GateHostLocal, timedHostCaveat)}
+		return tierResult{refusal: fmt.Sprintf("gate test: %s cannot run on the farm: %v; if a restore leaves the refusal standing, "+
+			"remove the obj directory that still names the package, then re-run the same command", tierName(run.number), err)}
 	}
 	if fallback := boundFallback(err); fallback != "" {
 		return tierResult{fallback: fallback}
@@ -695,14 +695,17 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	}
 
 	var noVerdict string
-	switch farmcore.AttemptEndOf(farmcore.AttemptFacts{
-		Finished: finished, LowFreeSpace: result.LowFreeSpace, Refused: result.Refusal != "",
+	attemptEnd := farmcore.AttemptEndOf(farmcore.AttemptFacts{
+		Finished: finished, LowFreeSpace: result.LowFreeSpace, CacheFault: result.CacheFault != "", Refused: result.Refusal != "",
 		ResultsFile: results != nil, ResultsWhole: resultsWhole,
 		DeadlinePassed: expired, Cancelled: ctx.Err() != nil, Failed: err != nil,
-	}) {
+	})
+	switch attemptEnd {
 	case farmcore.EndVerdict:
 	case farmcore.EndLowFreeSpace:
 		noVerdict = "the farm ran short of free space during the run"
+	case farmcore.EndCacheFault:
+		noVerdict = "a build step read a damaged file of the farm's own build cache: " + result.CacheFault
 	case farmcore.EndRefused:
 		noVerdict = "the farm could not run it: " + result.Refusal
 	case farmcore.EndNoResultsFile:
@@ -720,6 +723,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	var farm tierResult
 	if noVerdict != "" {
 		farm = noVerdictResult(run, request, counter, commands, granted, noVerdict, &logBuffer)
+		farm.failedWithoutResults = attemptEnd == farmcore.EndNoResultsFile && failedOfItsOwn(result, farm.log)
 		if finished {
 			for _, kill := range result.GuardKills {
 				farm.record.GuardKills = append(farm.record.GuardKills, gateslot.GuardKill{
@@ -882,6 +886,13 @@ func markToolchainCrash(farm *tierResult, stderr io.Writer, tier, machine, marke
 	farm.record.ToolchainCrash = true
 	farm.record.Discovered, farm.record.Passed, farm.record.Failed, farm.record.Skipped = 0, 0, 0, 0
 	farm.record.Launches = nil
+}
+
+// failedOfItsOwn reports whether result holds a failed command that the farm's own state does not explain:
+// no crash signal ended it, log holds no resource-shortage marker, and no guard or cap stopped it.
+func failedOfItsOwn(result farmwire.RunResult, log []byte) bool {
+	return result.ExitCode != 0 && crashSignalOf(result.ExitCode) == "" && resourceShortage(log) == "" &&
+		len(result.GuardKills) == 0 && result.ProcessCap == "" && result.MemoryCap == ""
 }
 
 // noVerdictResult is the result of a farm attempt of run that judged no code, for the cause given.

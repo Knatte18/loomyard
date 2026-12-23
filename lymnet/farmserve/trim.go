@@ -72,16 +72,13 @@ type cacheItem struct {
 	as runIdentity
 }
 
-// chooseTrim returns the items a trim removes to bring what items hold to three quarters of boundBytes or under:
-// the least recently used first, never one in use.
+// chooseTrim returns the items a trim removes: the least recently used first, never one in use.
+// They bring what items hold to three quarters of boundBytes or under, and free shortBytes at least.
 // A zero unusedSince lets it choose any other item; otherwise it chooses only the items a live trim may remove.
-// It returns none when they already hold no more than that.
-func chooseTrim(items []cacheItem, boundBytes int64, unusedSince time.Time) []cacheItem {
-	target := boundBytes * trimTargetQuarters / 4
-	var held int64
-	for _, item := range items {
-		held += item.bytes
-	}
+// It returns none when neither asks for a removal.
+func chooseTrim(items []cacheItem, boundBytes, shortBytes int64, unusedSince time.Time) []cacheItem {
+	held := totalBytes(items)
+	target := min(boundBytes*trimTargetQuarters/4, held-shortBytes)
 	ordered := slices.Clone(items)
 	slices.SortStableFunc(ordered, func(a, b cacheItem) int { return a.lastUse.Compare(b.lastUse) })
 	var chosen []cacheItem
@@ -112,12 +109,12 @@ func liveTrimmable(item cacheItem, unusedSince time.Time) bool {
 	return false
 }
 
-// pressure returns how the caches weigh on the next grant.
+// pressure returns how the root weighs on the next grant beside active runs that hold slots.
 // It holds the grant for the root's free space under its floor, or for the caches over their bound.
 // It marks a live trim due for either, and for caches past their low mark.
 // It first mounts the root again at the size it is to have.
 // It returns an error when the root's free space or size cannot be read.
-func (r *ramRoot) pressure() (rootPressure, error) {
+func (r *ramRoot) pressure(active int) (rootPressure, error) {
 	r.fitSize()
 	free, err := r.freeMB()
 	if err != nil {
@@ -127,7 +124,11 @@ func (r *ramRoot) pressure() (rootPressure, error) {
 	if err != nil {
 		return rootPressure{}, err
 	}
-	if pressure, under := floorPressure(pressureFacts{freeMB: free, sizeMB: size}); under {
+	if pressure, under := floorPressure(pressureFacts{freeMB: free, sizeMB: size, active: active}); under {
+		if r.own != nil {
+			// The caches lie in the install directory, so their removal frees nothing in the root.
+			pressure.shortMB = 0
+		}
 		return pressure, nil
 	}
 	items, err := r.cacheItems(nil)
@@ -138,26 +139,28 @@ func (r *ramRoot) pressure() (rootPressure, error) {
 	return cachePressure(pressureFacts{freeMB: free, heldMB: totalBytes(items) >> 20, boundMB: r.boundMB}), nil
 }
 
-// trim removes the caches' least recently used items until they hold three quarters of their bound or less.
+// trim removes the caches' least recently used items until shortMB of them are gone.
+// It also goes on until they hold three quarters of their bound or less.
 // It never removes a binary a live process runs, nor a prebuilt binary a run holds.
 // No other item takes a held binary's place, so the caches may then stay over that target.
 // A removal that fails is logged.
-func (r *ramRoot) trim() {
-	r.removeLeastRecentlyUsed(time.Time{})
+func (r *ramRoot) trim(shortMB int64) {
+	r.removeLeastRecentlyUsed(time.Time{}, shortMB)
 }
 
 // trimLive removes the least recently used of the items a running run survives losing.
-// It stops once the caches hold three quarters of their bound or less, or no such item is left.
+// It stops once the caches hold three quarters of their bound or less and shortMB of them are gone,
+// or no such item is left.
 // It keeps every item a run may have used since since, the grant of the oldest run that holds slots.
 // Like a trim it never removes a binary a live process runs, nor a prebuilt binary a run holds.
-func (r *ramRoot) trimLive(since time.Time) {
-	r.removeLeastRecentlyUsed(since.Add(-buildCacheMarkInterval))
+func (r *ramRoot) trimLive(since time.Time, shortMB int64) {
+	r.removeLeastRecentlyUsed(since.Add(-buildCacheMarkInterval), shortMB)
 }
 
-// removeLeastRecentlyUsed removes the items chooseTrim chooses under unusedSince, and logs what it freed.
+// removeLeastRecentlyUsed removes the items chooseTrim chooses for shortMB under unusedSince, and logs what it freed.
 // A live trim checks each chosen build cache file again just ahead of its removal.
 // The file stays when it was used since unusedSince, or when it cannot be stat'ed.
-func (r *ramRoot) removeLeastRecentlyUsed(unusedSince time.Time) {
+func (r *ramRoot) removeLeastRecentlyUsed(unusedSince time.Time, shortMB int64) {
 	items, err := r.cacheItems(runningBinaries())
 	if err != nil {
 		netlog.Warn("farmserve: the caches were not listed, so nothing is trimmed", "err", err)
@@ -165,7 +168,7 @@ func (r *ramRoot) removeLeastRecentlyUsed(unusedSince time.Time) {
 	}
 	// Each identity's items are removed in one turn, since a turn takes a thread of its own.
 	chosen := map[runIdentity][]cacheItem{}
-	for _, item := range chooseTrim(items, r.boundMB<<20, unusedSince) {
+	for _, item := range chooseTrim(items, r.boundMB<<20, shortMB<<20, unusedSince) {
 		chosen[item.as] = append(chosen[item.as], item)
 	}
 	var freed int64

@@ -214,8 +214,8 @@ func TestFarmWrittenFilesCopyBack(t *testing.T) {
 	const (
 		dropped = "gate test: tier0 on the farm machine box wrote files in its tree that the farm dropped, " +
 			"so the worktree lacks what the run wrote there: "
-		wayForward = "; way forward: pass --host local to run the tier on this machine, which keeps the files its tests write" +
-			"; a call whose times are compared with farm runs is not repeated that way alone, as lym gate timed-host-rule says"
+		wayForward = "; way forward: have the tests write outside the tree, or make those files in the worktree without a gate call, " +
+			"then re-run the same command"
 	)
 	reports := []struct {
 		name   string

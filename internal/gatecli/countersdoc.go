@@ -45,7 +45,8 @@
 // Any other non-zero exit fails the tier and is listed among the causes with its code.
 // A file that is missing or unreadable fails the tier, and the cause names its path.
 // On the farm the file comes back in results chunks, and the counter reads it as it reads a local one.
-// A farm attempt whose file is missing or over 32 MiB has no verdict, and the tier runs again on this machine.
+// A farm attempt whose file is missing or over 32 MiB has no verdict,
+// and the tier runs again as after any attempt with none.
 // A `pytest` tier with more than one invocation stays on this machine.
 //
 // A `vitest` tier sets `results: junit`.

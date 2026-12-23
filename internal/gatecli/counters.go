@@ -156,6 +156,8 @@ type runFailure struct {
 	dropped int
 	// killed is set on a package failure whose test binary go test reported as ended by SIGKILL.
 	killed bool
+	// build is set on a package failure that a failed build or vet step caused.
+	build bool
 }
 
 const (
@@ -557,7 +559,7 @@ func (c *goJSONCounter) observePackageOutcome(event goTestEvent) {
 			dropped += len(lines) - failureKeptLines
 			lines = lines[:failureKeptLines]
 		}
-		c.failures = append(c.failures, runFailure{pkg: event.Package, lines: lines, dropped: dropped, killed: c.killedPackages[event.Package]})
+		c.failures = append(c.failures, runFailure{pkg: event.Package, lines: lines, dropped: dropped, killed: c.killedPackages[event.Package], build: event.FailedBuild != ""})
 	}
 }
 

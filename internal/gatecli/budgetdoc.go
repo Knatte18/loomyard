@@ -22,6 +22,9 @@
 // so it adds no slot holder on either machine.
 // When the farm cannot start a follow-up run, such as one a draining listener refuses, or it ends with no verdict there,
 // the run gives the lease up and the budget re-run runs on local slots of its own instead.
+// A call whose runs never move to this machine leaves the farm time unconfirmed instead.
+// One placed by `--host farm` or `beam.gate_host: farm` is such a call.
+// So is a finalize call that never falls back to this machine, and so is a kept-off language row.
 // When it cannot run there either, the farm time is unconfirmed, with a notice naming both causes and no finding.
 // A build that fails there still fails the run, with the build's exit code.
 // A re-run on this machine is unconfirmed too when other work kept half its CPU time busy just after it,

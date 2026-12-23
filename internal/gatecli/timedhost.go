@@ -16,10 +16,6 @@ import (
 // timedHostRuleVerb is the name of the verb under `lym gate` that prints the rule.
 const timedHostRuleVerb = "timed-host-rule"
 
-// timedHostCaveat ends a way forward that tells a call to run with `--host local`.
-// Such a repeat of one timed call alone mixes hosts within a comparison.
-const timedHostCaveat = "; a call whose times are compared with farm runs is not repeated that way alone, as lym gate " + timedHostRuleVerb + " says"
-
 // timedHostRuleCmd builds `lym gate timed-host-rule`.
 func timedHostRuleCmd() *cobra.Command {
 	return specverb.Command(timedHostRuleVerb,

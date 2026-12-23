@@ -299,7 +299,7 @@ type dotnetVerdict struct {
 // a test that reads a member only the change adds does not build on the base.
 // A failing run that makes no test red judged none of them.
 // It ran no test when the tier summary lines report none discovered or the output holds none.
-// The exception is a tier that timed out, crashed its runner or was stopped for memory pressure.
+// The exception is a tier that timed out, crashed its runner, was stopped for memory pressure or got no farm verdict.
 // Such a tier may have started tests before it ended.
 func judgeDotnetRedFirst(exitCode int, captured string, tests []dotnetimpact.ChangedTest, projectDir string) dotnetVerdict {
 	discovered, summarized := gateslot.TierDiscovered(captured)
@@ -325,7 +325,8 @@ func judgeDotnetRedFirst(exitCode int, captured string, tests []dotnetimpact.Cha
 	_, timedOut := gateslot.FindTierTimeout(captured)
 	_, crashed := gateslot.FindRunnerCrash(captured)
 	_, pressured := gateslot.FindMemoryPressureStop(captured)
-	return dotnetVerdict{outcome: redFirstUnjudged, noTestRan: (!summarized || discovered == 0) && !timedOut && !crashed && !pressured}
+	_, faulted := gateslot.FindFarmFault(captured)
+	return dotnetVerdict{outcome: redFirstUnjudged, noTestRan: (!summarized || discovered == 0) && !timedOut && !crashed && !pressured && !faulted}
 }
 
 // failedNameMatches reports whether name, a failed test's name in a VSTest result, names the test method method.

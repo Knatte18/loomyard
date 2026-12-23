@@ -222,7 +222,7 @@
 // So is a path through a `.git` entry, and one where the worktree holds something other than a regular file.
 // The line counts the files the run deleted and the entries it wrote that are no regular file.
 // A run whose written files the farm could not list gets a line of its own.
-// Each such line's way forward is `--host local`.
+// Each such line's way forward is tests that write outside the tree, or those files made in the worktree.
 // Bound: a farm run's write to a git-ignored path neither comes back nor is named.
 // That covers a tracked file that an ignore pattern matches.
 // A run on this machine leaves such a write in the worktree.
@@ -240,6 +240,9 @@
 // auto weighs every candidate, and local never asks the farm nor starts its listener.
 // farm waits on the connected peers alone.
 // With none connected or expected, it fails, naming each peer's cause and the way forward.
+// Its farm attempt that ran nothing, or that the farm failed, is placed on a connected peer again, never here.
+// A call whose first runs need no peer waits for a peer before them, and fails before it queues for a slot.
+// It does so when a later run needs a peer and none can take it.
 // A call of the `gateslot.ReleaseGateKey` key runs here instead while every listed peer lacks only one release.
 // That is the release of this machine's own lym, which a deploy signs once the call passes.
 // The listeners the deploy restarts then carry the release to the peers.
@@ -283,7 +286,7 @@
 // A request that fails while its peer is expected to dial marks no peer failed.
 // Nor does one that fails once the peer holds a newer connection or reports a refusal.
 // With no peer left it fails, naming each peer's cause and the way forward.
-// That is connecting a listed peer and each `lym peer keep-off --remove` here.
+// That is a wait until a listed peer takes runs, or the operator's step on a peer or `lym peer keep-off --remove` here.
 // Once a peer has granted its lease, no step of the run takes local slots.
 // A farm attempt that ran nothing, or that ended with no verdict, is placed on another connected peer.
 // A budget re-run that cannot run on the farm leaves the budget unconfirmed.
@@ -355,8 +358,8 @@
 // Gathering them, fetches and toolchain programs included, has a deadline of its own,
 // so a registry that stalls never holds the farm's slots; an attempt that passes it runs the tier here.
 // A .NET hub's package that the farm needs and the global packages folder lacks refuses the call, naming the package.
-// The refusal's way forward is `dotnet restore`, or `--host local` for a package that a restore does not fetch.
-// A way forward that names `--host local` also says that a timed call compared with farm runs is not so repeated alone.
+// The refusal's way forward is `dotnet restore`.
+// For a package that a restore does not fetch, it is removing the `obj` directory that still names the package.
 // A .NET project with no lock file and no assets file as new as itself keeps the tier local.
 // So does a Python hub's uv.lock that cannot be read, that is of a lock version other than 1,
 // or that reaches a package from git or a URL, or one with no wheel that fits the farm.
@@ -372,8 +375,18 @@
 // A Go module that this machine can neither find nor download is such a failure.
 // A farm attempt judges no code when a Go toolchain program, such as the compiler, crashed in it with no failing test.
 // Its line names the farm machine, and its record carries `toolchain_crash`.
+// It judges none either when a build step of it read a damaged file of the farm's build cache.
+// The farm tries to drop the damaged entries before the attempt ends.
 // A farm attempt with no verdict keeps its own record and is rerun once on local slots.
 // So is one that failed on a shortage, a runner crash or slice pressure.
+// The rerun of a call that never falls back to this machine goes to a connected peer.
+// A rerun is a farm fault when it ends with no farm verdict either, as a slice-pressure stop on the farm,
+// or on a farm's shortage with no failed test and no failed build the shortage leaves unexplained.
+// It is none when its command failed of its own on the farm and sent back no whole results file:
+// a crash signal, a resource shortage and a guard or cap stop are no such failure.
+// A run that no peer could take is a farm fault too.
+// A call in which no failed run judged the code closes with `gateslot.FarmFaultLine` when one was a farm fault.
+// A site reads that line as a call that judged no code, and spawns no fixer for it.
 // A passing one in which tests skipped for a program or host capability the farm lacks stands for its other tests.
 // The skipped tests alone then run on local slots, narrowed to their packages and selected by name.
 // A line names every test so moved, and the tier fails when one of them fails or cannot run on this machine.

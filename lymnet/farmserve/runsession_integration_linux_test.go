@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -402,25 +403,86 @@ func TestRunSession(t *testing.T) {
 		})
 	}
 
+	const emptyObject = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+	otherObject := strings.Repeat("ab", 32)
+	cgoFault := `vet: $WORK/b595/_cgo_import.go:1:1: expected 'package', found 'EOF'`
+	objectFault := "/srv/lf/gocache/ab/" + otherObject + "-d:1:1: syntax error: package statement must be first"
 	for _, tt := range []struct {
-		name    string
+		name string
+		// line is what the runner prints, and exit the exit code of its result.
+		line string
+		exit int
+		// free is the root's free space in MB during the run, and wantLow says the result flags it as too low.
 		free    int64
 		wantLow bool
+		// wantFault is the damaged file's message in the result, and wantKept the build cache's entries after the run.
+		wantFault string
+		wantKept  []string
 	}{
-		{"APassingCommandGivesItsResult", 1 << 20, false},
-		{"ShortFreeSpaceDuringTheRunIsFlagged", 100, true},
+		{"AnEmptyCgoFileDropsTheEntriesOfTheEmptyObject", cgoFault, 1, 1 << 20, false, cgoFault, []string{"new", "old"}},
+		{
+			"AnEmptyTranslatedGoFileDropsTheEntriesOfTheEmptyObject", "vet: $WORK/b595/binding.cgo1.go:1:1: expected 'package', found 'EOF'", 1, 1 << 20, false,
+			"vet: $WORK/b595/binding.cgo1.go:1:1: expected 'package', found 'EOF'", []string{"new", "old"},
+		},
+		{
+			"ABuildEventNamingAnObjectDropsItsEntriesAndTheEmptyObjects",
+			`{"ImportPath":"x","Action":"build-output","Output":"` + objectFault + `\n"}`, 1, 1 << 20, false, objectFault, []string{"new"},
+		},
+		{
+			"ACutCgoFileDropsEveryEntry", "/tmp/go-build123/b001/_cgo_gotypes.go:9:2: syntax error: unexpected EOF", 1, 1 << 20, false,
+			"/tmp/go-build123/b001/_cgo_gotypes.go:9:2: syntax error: unexpected EOF", nil,
+		},
+		{
+			"ATestThatPrintsTheMessageIsNoFault",
+			`{"Package":"x","Action":"output","Output":"` + cgoFault + `\n"}`, 1, 1 << 20, false, "", []string{"empty", "new", "old"},
+		},
+		{
+			"AParseErrorInTheTreeIsNoFault", "vet: ./a.go:1:1: expected 'package', found 'EOF'", 1, 1 << 20, false,
+			"", []string{"empty", "new", "old"},
+		},
+		{"APassingRunHasNoFault", cgoFault, 0, 1 << 20, false, "", []string{"empty", "new", "old"}},
+		{"ShortFreeSpaceIsFlaggedAndDropsTheEntriesWrittenDuringTheRun", "ok", 0, 100, true, "", []string{"empty", "old"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			session := newLeasedSession(t, bin)
+			printed := filepath.Join(t.TempDir(), "printed")
+			mustDo(t, os.WriteFile(printed, []byte(tt.line+"\n"), 0o644))
+			session := newLeasedSession(t, scriptRunner(t,
+				fmt.Sprintf(`cat %s; printf '{"started":true,"exit_code":%d}' >&3`, printed, tt.exit)))
+			session.stores = t.TempDir()
 			session.freeMB = func() (int64, error) { return tt.free, nil }
-			request := session.requestOf("true")
-			request.TimeoutSeconds, request.GraceSeconds = 60, 60
+			cache := filepath.Join(session.stores, netdirs.FarmGoCacheDirName, "ab")
+			mustDo(t, os.MkdirAll(cache, 0o755))
+			earlier := time.Now().Add(-time.Hour)
+			for _, entry := range []struct {
+				name, object string
+				written      time.Time
+			}{
+				{"empty", emptyObject, earlier},
+				{"old", otherObject, earlier},
+				{"new", strings.Repeat("cd", 32), time.Now()},
+			} {
+				line := fmt.Sprintf("v1 %s %s %20d %20d\n", strings.Repeat("0", 64), entry.object, 0, 0)
+				mustDo(t, os.WriteFile(filepath.Join(cache, entry.name+"-a"), []byte(line), 0o644))
+				mustDo(t, os.Chtimes(filepath.Join(cache, entry.name+"-a"), entry.written, entry.written))
+			}
 
-			got := session.runWithin(t, context.Background(), sessionDeadline, request, tarOf(t))
+			got := session.runWithin(t, context.Background(), sessionDeadline, session.requestOf("true"), tarOf(t))
 
-			if !got.ok || !got.result.Started || got.result.ExitCode != 0 || got.result.LowFreeSpace != tt.wantLow {
-				t.Errorf("run = %+v; want exit 0 with the low-free-space flag %v", got, tt.wantLow)
+			if !got.ok || !got.result.Started || got.result.ExitCode != tt.exit {
+				t.Errorf("run = %+v; want a result with exit %d", got, tt.exit)
+			}
+			if got.result.LowFreeSpace != tt.wantLow || got.result.CacheFault != tt.wantFault {
+				t.Errorf("run = %+v; want the low-free-space flag %v and the cache fault %q", got, tt.wantLow, tt.wantFault)
+			}
+			files, err := os.ReadDir(cache)
+			mustDo(t, err)
+			var kept []string
+			for _, file := range files {
+				kept = append(kept, strings.TrimSuffix(file.Name(), "-a"))
+			}
+			if !slices.Equal(kept, tt.wantKept) {
+				t.Errorf("the build cache keeps the entries %v; want %v", kept, tt.wantKept)
 			}
 			session.checkCleanedUp(t)
 		})

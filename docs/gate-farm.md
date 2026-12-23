@@ -625,6 +625,8 @@ A farm run whose packages ran over the package budget is run once more alone und
 before the lease is released.
 A re-run the farm cannot start, such as one a draining listener refuses, gives the lease up and runs on this machine in slots of its own.
 So does one that ends with no verdict on the farm.
+A call placed by `--host farm` or `beam.gate_host: farm`, a `--gate finalize` call that never falls back to this machine
+and a language row this machine keeps off never run the re-run here, so their farm time is unconfirmed.
 When it cannot run on this machine either, the farm time is unconfirmed:
 the package gets a notice naming both causes instead of a budget finding, and the run's pass is not carried to a later call.
 A build that fails on this machine for the re-run still fails the run.
@@ -734,7 +736,7 @@ The worktree on the hub's machine gets no `node_modules` from such a run.
 The farm never fetches from a feed, so a private feed needs no credentials on the farm.
 A package the farm needs and the hub's folder lacks fails the gate call with a refusal that names it,
 until `dotnet restore` fetches it there.
-For a package that restore does not fetch, `lym gate test --host local` runs the tier on the hub.
+For a package that restore does not fetch, remove the `obj` directory whose assets file still names it, then restore again.
 A .NET project with no lock file and no restore result as new as its project file keeps the run on the hub.
 For a .NET hub the farm machine needs the libraries the .NET runtime loads: `libunwind8`, and `libicu-dev`, which brings the release's ICU.
 For a Rust hub it needs `gcc` and `libc6-dev`, since rustc links a test binary with the system's C compiler.
@@ -770,6 +772,16 @@ It places its tier runs as `beam.gate_host: farm` does.
 A farm attempt of it that ran nothing, or that the farm failed, goes to another peer, and the call fails with none left.
 A run a bar keeps on the hub's machine still runs there, on a hub with the farm off or no peer too.
 So does a run that cannot be sent to any farm, and the skipped tests of a passing farm run.
+A call placed by `--host farm` or `beam.gate_host: farm` keeps off the hub's machine the same way.
+
+A run the farm gave no verdict, in its attempt and its one rerun, is a farm fault and no test failure.
+A run of a tier with `results: junit` is the exception when its command failed on the farm
+and sent back no whole JUnit XML file: it counts as a failed run, as on the hub's machine.
+A command that a crash signal, a resource shortage, a guard or a cap ended is no such exception.
+So is a run that no peer could take.
+A call in which no failed run judged the code then closes with a `lym gate test: farm fault:` line.
+No fixer runs for such a call: a landing gate halts as `no-failing-run`, and `lym loom resume` runs the gate again.
+The way forward is to wait until `lym gate status` shows that the farm takes runs, then to run the same command again.
 
 On any other call, a passing farm run whose tests skipped for a program or host capability the farm lacks
 stands for its other tests, and only the skipped tests run again on the hub's machine.
@@ -790,17 +802,17 @@ Only the `go-json` counter selects tests, with `-run`.
 A vstest tier that asks for a TRX results file, or runs more than one invocation, stays on the hub's machine too.
 So does a tier with `gate.tiers.<tier>.results` junit that runs more than one invocation.
 A `nextest` tier's JUnit file path lives in a tool config file, which the run's request carries and the farm writes beside its JUnit file.
-A JUnit file over 32 MiB leaves the farm attempt with no verdict, and the tier runs again on the hub's machine.
+A JUnit file over 32 MiB leaves the farm attempt with no verdict, and the tier runs again as after any attempt with none.
 The files a farm run's tests write in the tree, new or changed and not ignored, come back to the worktree,
 and a stderr line names those whose content or executable bits changed.
 A file is dropped when the files together pass 32 MiB, when the run writes more files than its result names,
 or when the worktree cannot take it.
 Deletions and entries that are no regular file never come back.
 A stderr line, also a cause of the call, names or counts what was dropped, and another says when the farm could not list the run's files.
-The way forward of both is `--host local`.
+The way forward of both is tests that write outside the tree, or those files made in the worktree without a gate call.
 A write to a git-ignored path neither comes back nor shows in any stderr line,
 and that covers a tracked file that an ignore pattern matches.
-A run with `--host local` leaves such a write in the worktree.
+A run on the hub's machine leaves such a write in the worktree.
 A call whose farm runs skipped tests closes with a line of its own counting them,
 and how many of them did not run on the hub's machine either, which the call's verdict does not cover.
 A `shared_build` tier's run goes to the farm.
@@ -812,8 +824,10 @@ A listener whose machine holds such a release sends it, and the farm takes its `
 The pin is the release key the farm takes from the first connected listener of a linked machine;
 `lym gate farm start --repin`, run from a linked machine, replaces it.
 A start fetches no build: the farm's `lym` changes by a signed release or by a run of the peer setup script with the operator's `lym`.
-A hub whose build differs from the farm's and that holds no verified release runs its gates on its own machine,
+The farm takes no run of a hub whose build differs from the farm's and that holds no verified release,
 and the farm's down reason names both builds.
+A call that never falls back to the hub's machine then fails before it queues for a slot,
+and the farm takes the hub's runs again once a signed release has reached it.
 
 ## Parallel settings on the farm
 
@@ -886,6 +900,9 @@ Run `lym peer start`, which writes the script anew, and then the script.
 
 `lym gate status` shows the farm's `ram_root`, its `size_mb` and `free_mb` as of the farm's last queue report,
 and a hold or busy refusal for low free space names the root's size beside its free space.
+The farm grants a run only while the RAM root has 4096 MB free, and 1024 MB more for each run that already holds slots.
+The share for running runs never raises that past half the root's size.
+Short of that it removes the least recently used cache items and lets new runs wait until the space is there.
 
 ## Throttling a farm machine for a while
 

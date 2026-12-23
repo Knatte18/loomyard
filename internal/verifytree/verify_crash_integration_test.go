@@ -34,6 +34,7 @@ func TestVerify_ReadsTheRunnerCrashAndTimeoutLines(t *testing.T) {
 		wantPressure    bool
 		wantRefused     bool
 		wantLost        bool
+		wantFarmFault   bool
 		wantDetail      string
 		wantBudget      string
 		wantOthersStand bool
@@ -46,6 +47,7 @@ func TestVerify_ReadsTheRunnerCrashAndTimeoutLines(t *testing.T) {
 		{name: "a memory pressure line", logLines: []string{gateslot.MemoryPressureLine("tier1 (exit 1)")}, exit: "1", wantPressure: true, wantDetail: "tier1 (exit 1)"},
 		{name: "a config refusal line", logLines: []string{gateslot.ConfigRefusalLine(`config key "gate.gates.x": scope "newer"`)}, exit: "1", wantRefused: true, wantDetail: `scope "newer"`},
 		{name: "a prebuilt-lost line", logLines: []string{"--- FAIL: TestA (0.00s)", gateslot.PrebuiltLostLine("tier2 (exit 1)")}, exit: "1", wantLost: true, wantDetail: "tier2"},
+		{name: "a farm fault line", logLines: []string{gateslot.FarmFaultLine("tier2 (exit 1), tier3 (not run)")}, exit: "1", wantFarmFault: true, wantDetail: "tier2 (exit 1), tier3 (not run)"},
 		{name: "a timeout line beside a crash line is a timeout", logLines: []string{timeoutLine, crashLine}, exit: "1", wantTimedOut: true, wantDetail: "tier2"},
 		{name: "neither line", logLines: []string{"FAIL"}, exit: "3"},
 		{
@@ -70,7 +72,10 @@ func TestVerify_ReadsTheRunnerCrashAndTimeoutLines(t *testing.T) {
 			if res.Status != StatusFailed || res.RunnerCrash != tt.wantCrash || res.TimedOut != tt.wantTimedOut {
 				t.Errorf("Verify() = status %q, runner crash %v, timed out %v; want %q, %v, %v", res.Status, res.RunnerCrash, res.TimedOut, StatusFailed, tt.wantCrash, tt.wantTimedOut)
 			}
-			wantUnjudged := tt.wantCrash || tt.wantPressure || tt.wantRefused || tt.wantLost
+			if res.FarmFault != tt.wantFarmFault {
+				t.Errorf("Verify() farm fault = %v; want %v", res.FarmFault, tt.wantFarmFault)
+			}
+			wantUnjudged := tt.wantCrash || tt.wantPressure || tt.wantRefused || tt.wantLost || tt.wantFarmFault
 			if res.MemoryPressure != tt.wantPressure || res.ConfigRefused != tt.wantRefused || res.PrebuiltLost != tt.wantLost || res.Unjudged() != wantUnjudged {
 				t.Errorf("Verify() = memory pressure %v, config refused %v, prebuilt lost %v, unjudged %v; want %v, %v, %v, %v", res.MemoryPressure, res.ConfigRefused, res.PrebuiltLost, res.Unjudged(), tt.wantPressure, tt.wantRefused, tt.wantLost, wantUnjudged)
 			}

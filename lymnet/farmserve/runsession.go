@@ -213,7 +213,8 @@ func (s *runSession) run(ctx context.Context, request farmwire.RunRequest, tree 
 		request.Commands, request.BuildKey = request.Commands[1:], ""
 	}
 	result, ok := s.runCommands(ctx, request)
-	if request.BuildKey != "" {
+	// A build made while the root ran full may hold files cut short.
+	if request.BuildKey != "" && !result.LowFreeSpace {
 		s.keepBuild(request.BuildKey)
 	}
 	if ok && request.AsksForJUnitFile() && s.sendResults != nil {
@@ -357,6 +358,7 @@ func (s *runSession) layOutFromStore(request farmwire.RunRequest, tree io.Reader
 }
 
 // runCommands starts the runner, waits for it and ends every process of the run.
+// It then drops what the run left or found damaged in its peer's caches, and the result names the damaged file it found.
 // It reports false when ctx ended or the runner gave no result.
 func (s *runSession) runCommands(ctx context.Context, request farmwire.RunRequest) (farmwire.RunResult, bool) {
 	resultReader, resultWriter, err := os.Pipe()
@@ -366,7 +368,9 @@ func (s *runSession) runCommands(ctx context.Context, request farmwire.RunReques
 	}
 	defer resultReader.Close()
 
-	cmd, stdin, err := s.startRunner(request, resultWriter)
+	started := time.Now()
+	watcher := newCacheFaultWatcher(s.output, cacheMenders())
+	cmd, stdin, err := s.startRunner(request, watcher, resultWriter)
 	resultWriter.Close()
 	if err != nil {
 		netlog.Warn("farmserve: a run's runner did not start", "runner", s.launch.binary, "err", err)
@@ -394,47 +398,55 @@ func (s *runSession) runCommands(ctx context.Context, request farmwire.RunReques
 	lowSpace := make(chan bool, 1)
 	go func() { lowSpace <- watchFreeSpace(stopSampling, s.freeMB, s.after) }()
 
-	overdueAfter := s.overdueAfter
-	if overdueAfter == nil {
-		overdueAfter = time.After
-	}
 	grace := time.Duration(request.GraceSeconds) * time.Second
-	var waitErr error
-	select {
-	case waitErr = <-exited:
-	case <-ctx.Done():
-		waitErr = endRunner(cmd, exited)
-	case <-overdueAfter(time.Duration(request.TimeoutSeconds)*time.Second + 2*grace):
-		netlog.Warn("farmserve: a run's runner is overdue and is ended", "dir", s.dir.path)
-		waitErr = endRunner(cmd, exited)
-	}
+	waitErr := s.awaitRunner(ctx, cmd, exited, time.Duration(request.TimeoutSeconds)*time.Second+2*grace)
 	data := <-encoded
 	close(stopSampling)
 	low := <-lowSpace
 
+	var result farmwire.RunResult
+	resultErr := json.Unmarshal(data, &result)
+	result.LowFreeSpace = low
+	// A run cut off from its caller or its result leaves its peer's caches as damaged as any other.
+	result.CacheFault = s.mendCaches(result, watcher, started)
 	if ctx.Err() != nil {
 		return farmwire.RunResult{}, false
 	}
-	var result farmwire.RunResult
-	if err := json.Unmarshal(data, &result); err != nil {
-		netlog.Warn("farmserve: a run's runner gave no result", "dir", s.dir.path, "err", errors.Join(err, waitErr))
+	if resultErr != nil {
+		netlog.Warn("farmserve: a run's runner gave no result", "dir", s.dir.path, "err", errors.Join(resultErr, waitErr))
 		return farmwire.RunResult{}, false
 	}
-	result.LowFreeSpace = low
 	return result, true
 }
 
+// awaitRunner returns what exited yields for the runner cmd, once every process of the run has ended.
+// It ends a runner that still works when ctx ends or allowance has passed.
+func (s *runSession) awaitRunner(ctx context.Context, cmd *exec.Cmd, exited <-chan error, allowance time.Duration) error {
+	overdueAfter := s.overdueAfter
+	if overdueAfter == nil {
+		overdueAfter = time.After
+	}
+	select {
+	case err := <-exited:
+		return err
+	case <-ctx.Done():
+	case <-overdueAfter(allowance):
+		netlog.Warn("farmserve: a run's runner is overdue and is ended", "dir", s.dir.path)
+	}
+	return endRunner(cmd, exited)
+}
+
 // startRunner starts the runner over the run directory in its namespaces, and returns it with its input.
-// The runner gets resultWriter as its descriptor 3.
+// The runner writes its stdout to output and gets resultWriter as its descriptor 3.
 // A runner whose own user namespace the kernel refuses is started in the server's user namespace instead.
-func (s *runSession) startRunner(request farmwire.RunRequest, resultWriter *os.File) (*exec.Cmd, io.WriteCloser, error) {
+func (s *runSession) startRunner(request farmwire.RunRequest, output io.Writer, resultWriter *os.File) (*exec.Cmd, io.WriteCloser, error) {
 	var cmd *exec.Cmd
 	var stdin io.WriteCloser
 	err := s.launch.startInNamespaces(func(nested bool) error {
 		// The runner is ended by a kill of its process, so no context binds it.
 		cmd = spawn.Command(context.Background(), s.launch.binary, s.launch.args(s.dir)...)
 		s.launch.bind(cmd, nested)
-		cmd.Stdout = s.output
+		cmd.Stdout = output
 		cmd.Stderr = os.Stderr
 		if s.launch.log != nil {
 			cmd.Stderr = s.launch.log

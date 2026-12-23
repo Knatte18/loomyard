@@ -420,7 +420,7 @@ func (c *connection) requestUpdate(body []byte) {
 	}
 	refusal := fmt.Sprintf("the farm runs lym build %s and the caller's is build %s, "+
 		"and it takes a new lym only as a release signed by the key it pins and newer than the one it runs, "+
-		"so it grants the caller no run; way forward: deploy a signed lym, or this hub's gate runs stay on its machine",
+		"so it grants the caller no run; way forward: deploy a signed lym, after which the farm takes this hub's gate runs",
 		shortBuild(own), shortBuild(request.SHA256))
 	netlog.Warn("farmserve: a caller of another build is refused its update", "hub", c.dialer.hub, "cause", refusal)
 	c.refuseRunsAside(refusal)

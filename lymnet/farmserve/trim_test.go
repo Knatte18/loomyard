@@ -20,41 +20,47 @@ func TestChooseTrim(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
 	at := func(minute int) time.Time { return time.Unix(int64(minute)*60, 0) }
-	// Every row's bound is 80 bytes, so a trim's target is the literal 60.
+	// Every row's bound is 80 bytes, so a trim's target is the literal 60 unless the root is short of more.
 	tests := []struct {
 		name  string
 		items []cacheItem
+		short int64
 		want  []string
 	}{
 		{"TheLeastRecentlyUsedGoUntilTheTargetHolds", []cacheItem{
 			{path: "new", bytes: 30, lastUse: at(3)},
 			{path: "old", bytes: 40, lastUse: at(1)},
 			{path: "mid", bytes: 30, lastUse: at(2)},
-		}, []string{"old"}},
+		}, 0, []string{"old"}},
 		{"ABinaryInUseStays", []cacheItem{
 			{path: "new", bytes: 30, lastUse: at(3)},
 			{path: "old", bytes: 40, lastUse: at(1), inUse: true},
 			{path: "mid", bytes: 30, lastUse: at(2)},
-		}, []string{"mid", "new"}},
+		}, 0, []string{"mid", "new"}},
 		{"NothingGoesUnderTheTarget", []cacheItem{
 			{path: "old", bytes: 20, lastUse: at(1)},
 			{path: "new", bytes: 30, lastUse: at(2)},
-		}, nil},
+		}, 0, nil},
 		{"HoldingLessThanTheBoundButMoreThanTheTargetTrims", []cacheItem{
 			{path: "new", bytes: 25, lastUse: at(3)},
 			{path: "old", bytes: 20, lastUse: at(1)},
 			{path: "mid", bytes: 25, lastUse: at(2)},
-		}, []string{"old"}},
+		}, 0, []string{"old"}},
+		{"AShortRootTrimsUnderTheTargetUntilTheShortageIsFreed", []cacheItem{
+			{path: "new", bytes: 20, lastUse: at(3)},
+			{path: "old", bytes: 20, lastUse: at(1)},
+			{path: "mid", bytes: 10, lastUse: at(2)},
+		}, 25, []string{"old", "mid"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var got []string
-			for _, item := range chooseTrim(tt.items, 80, time.Time{}) {
+			for _, item := range chooseTrim(tt.items, 80, tt.short, time.Time{}) {
 				got = append(got, item.path)
 			}
 			if !slices.Equal(got, tt.want) {
-				t.Errorf("chooseTrim(bound 80) = %q; want %q", got, tt.want)
+				t.Errorf("chooseTrim(bound 80, short %d) = %q; want %q", tt.short, got, tt.want)
 			}
 		})
 	}
@@ -105,7 +111,7 @@ func TestTrimLeavesTheCachesBehindSharedCacheLinks(t *testing.T) {
 	peer, err := root.peer("neve")
 	mustDo(t, err)
 
-	root.trim()
+	root.trim(0)
 
 	if info, err := os.Stat(logFile); err != nil || info.Size() != 0 {
 		t.Fatalf("stat of the log after the trim = %v, %v; want it present and empty, the trim having run", info, err)

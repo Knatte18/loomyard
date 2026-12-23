@@ -328,7 +328,7 @@ func TestCounters(t *testing.T) {
 			}, "\n") + "\n"},
 			wantOut:      "# example.com/p\nx.go:3:2: undefined: y\nFAIL\texample.com/p [build failed]\n",
 			wantTestsRun: map[string]int{"example.com/p": 0},
-			wantFailures: []runFailure{{pkg: "example.com/p", lines: []string{"x.go:3:2: undefined: y"}}},
+			wantFailures: []runFailure{{pkg: "example.com/p", lines: []string{"x.go:3:2: undefined: y"}, build: true}},
 		},
 		{
 			name: "a package that panics outside any test is a failure with its own lines",

@@ -429,6 +429,14 @@ func barredFromTheFarm(farmDisabled bool, placeOn, hostFlag string) placementArr
 	}
 }
 
+// onEnabledFarms arranges two peers with the given scripts on a hub whose farm is enabled.
+func onEnabledFarms(septim, osl46 farmLeaser) placementArrange {
+	return func(_ *testing.T, e *execution, _ *[2]atomic.Int32) {
+		onTwoPeers(e, septim, osl46)
+		e.cfg.Farm = gateslot.FarmConfig{Enabled: true, Listen: "127.0.0.1:1"}
+	}
+}
+
 // The throttle row sets the process's environment, so it and this test do not run in parallel.
 func TestPlacement(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -436,6 +444,7 @@ func TestPlacement(t *testing.T) {
 		callPlaceTier = "placeTier"
 		callPlaceRun  = "placeRun"
 		callPlaced    = "placed"
+		callAhead     = "awaitPeersAhead"
 	)
 	granted := func() (farmLease, error) { return heldLease{}, nil }
 	busy := func() (farmLease, error) { return nil, errors.New("the farm is busy") }
@@ -460,6 +469,8 @@ func TestPlacement(t *testing.T) {
 		// tier is the tier run's number, and keptOffFarm says its tier is kept off the farm.
 		tier        int
 		keptOffFarm bool
+		// guardStep makes the later run of an awaitPeersAhead row the guard step of its tier.
+		guardStep bool
 		// picked is the machine a placed row's kept weighing picked, and farmUp says the farm was up when the grant arrived.
 		picked string
 		farmUp bool
@@ -527,7 +538,21 @@ func TestPlacement(t *testing.T) {
 		{name: "AnAutoPlacedFinalizeRunWhoseLeaseRanNothingIsPlacedOnTheNextPeerAndNeverHere", call: callPlaceRun, tier: 1,
 			arrange: leasesThatRunNothing(gateslot.FinalizeGateKey), placeOn: beamsetting.GateHostAuto,
 			wantHalt: true, wantRequests: [2]int32{1, 1},
-			wantOut: []string{"the peer septim", "the peer osl46", "to local for the worktree"}},
+			wantOut: []string{"the peer septim", "the peer osl46", "wait until `lym gate status` shows"}},
+		{name: "ARunPinnedToTheFarmWhoseLeaseRanNothingIsPlacedOnTheNextPeerAndNeverHere", call: callPlaceRun, tier: 1,
+			arrange: leasesThatRunNothing(""), placeOn: beamsetting.GateHostFarm,
+			wantHalt: true, wantRequests: [2]int32{1, 1},
+			wantOut: []string{"the peer septim", "the peer osl46", "wait until `lym gate status` shows"}},
+		{name: "ACallWhoseLaterRunNoPeerTakesHaltsBeforeItsFirstRun", call: callAhead, tier: 1, placeOn: beamsetting.GateHostFarm,
+			arrange:  onEnabledFarms(refused, refused),
+			wantHalt: true,
+			wantOut:  []string{"the peer septim: the farm on septim takes no run", "wait until `lym gate status` shows"}},
+		{name: "ACallWhoseLaterGuardStepNoPeerTakesHaltsBeforeItsFirstRun", call: callAhead, tier: 1, placeOn: beamsetting.GateHostFarm,
+			guardStep: true, arrange: onEnabledFarms(refused, refused),
+			wantHalt: true,
+			wantOut:  []string{"the peer septim: the farm on septim takes no run"}},
+		{name: "ACallWhoseLaterRunAPeerTakesStarts", call: callAhead, tier: 1, placeOn: beamsetting.GateHostFarm,
+			arrange: onEnabledFarms(refused, grantingOsl46), wantSilent: true},
 		{name: "AThrottleSetDuringAFarmWaitAsksAgainUnderIt", call: callPlaceTier, serial: true, tier: 1,
 			arrange:  throttleDuringAWait,
 			wantFarm: true, wantRequests: [2]int32{2, 0},
@@ -632,6 +657,17 @@ func TestPlacement(t *testing.T) {
 				}
 				if record := e.placement; !tt.wantHalt && (record == nil || record.Machine != "local" || !strings.Contains(record.Cause, tt.wantCause)) {
 					t.Errorf("placement = %+v; want machine local and a cause holding %q", record, tt.wantCause)
+				}
+			case callAhead:
+				run.invocations = []invocation{{dir: "."}}
+				if tt.guardStep {
+					run.guardStep = true
+					e.cfg.Tiers = map[string]gateslot.Tier{"tier1": {Slots: 1, Command: "go test {targets} {args}"}}
+					e.guards = map[int]map[string][]string{1: {".": {"TestGuard"}}}
+				}
+				named, end, halted := e.awaitPeersAhead([]tierRun{{number: 0}, run})
+				if halted != tt.wantHalt || (tt.wantHalt && (named.number != tt.tier || !end.halt || !end.farmFault || end.code == 0)) {
+					t.Errorf("awaitPeersAhead() = tier%d, %+v, halted %v; want tier%d halted %v as a farm fault", named.number, end, halted, tt.tier, tt.wantHalt)
 				}
 			case callPlaced:
 				choice := &gateslot.ChoiceRecord{Machine: tt.picked, FarmHost: "septim"}

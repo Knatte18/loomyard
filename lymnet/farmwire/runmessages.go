@@ -239,6 +239,9 @@ type RunResult struct {
 	StrayFiles string `json:"stray_files"`
 	// LowFreeSpace reports that the free space for run files fell too low during the run.
 	LowFreeSpace bool `json:"low_free_space"`
+	// CacheFault is the failed build step's message naming a damaged file of the farm's own build cache, empty for none.
+	// The farm tries to drop the damaged entries before it sends the result; a drop that fails is only logged there.
+	CacheFault string `json:"cache_fault,omitempty"`
 	// Refusal is why the run could not start, empty for a run that did.
 	Refusal string `json:"refusal"`
 	// The timings are the seconds spent unpacking the tree, on the prebuild and in the commands.

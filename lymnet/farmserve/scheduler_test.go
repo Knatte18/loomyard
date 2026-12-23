@@ -33,11 +33,11 @@ type fakeRoot struct {
 	onTrim func()
 }
 
-func (f *fakeRoot) pressure() (rootPressure, error) {
+func (f *fakeRoot) pressure(active int) (rootPressure, error) {
 	switch {
 	case f.freeErr != nil:
 		return rootPressure{}, f.freeErr
-	case f.free < minFreeMB:
+	case f.free < floorMB(f.size, active):
 		return rootPressure{hold: "the free space is under its floor"}, nil
 	case f.over:
 		return rootPressure{hold: "the caches are over their bound", pastMark: true}, nil
@@ -45,7 +45,7 @@ func (f *fakeRoot) pressure() (rootPressure, error) {
 	return rootPressure{pastMark: f.pastMark}, nil
 }
 
-func (f *fakeRoot) trim() {
+func (f *fakeRoot) trim(int64) {
 	f.trims++
 	f.over, f.pastMark = false, false
 	if f.onTrim != nil {
@@ -53,7 +53,7 @@ func (f *fakeRoot) trim() {
 	}
 }
 
-func (f *fakeRoot) trimLive(since time.Time) {
+func (f *fakeRoot) trimLive(since time.Time, _ int64) {
 	f.liveTrims = append(f.liveTrims, since)
 	f.pastMark = false
 	if f.liveTrimUnderBound {
@@ -121,7 +121,10 @@ func TestScheduler(t *testing.T) {
 		want  rootPressure
 	}{
 		{"FreeSpaceUnderTheFloorHolds", pressureFacts{freeMB: 4095, sizeMB: 32768}, true,
-			rootPressure{hold: "the RAM root has 4095 MB free of 32768 MB, under its floor of 4096 MB", pastMark: true}},
+			rootPressure{hold: "the RAM root has 4095 MB free of 32768 MB, under its floor of 4096 MB", pastMark: true, shortMB: 1}},
+		{"EachActiveRunRaisesTheFloor", pressureFacts{freeMB: 6000, sizeMB: 32768, active: 2}, true,
+			rootPressure{hold: "the RAM root has 6000 MB free of 32768 MB, under its floor of 6144 MB", pastMark: true, shortMB: 144}},
+		{"ActiveRunsRaiseTheFloorToHalfTheRootAtMost", pressureFacts{freeMB: 5000, sizeMB: 10000, active: 9}, false, rootPressure{}},
 		{"CachesOverTheirBoundHold", pressureFacts{freeMB: 4096, heldMB: 101, boundMB: 100}, false,
 			rootPressure{hold: "the caches hold 101 MB, over their bound of 100 MB", pastMark: true}},
 		{"CachesPastTheirLowMarkMarkALiveTrim", pressureFacts{freeMB: 8000, heldMB: 81, boundMB: 100}, false,
@@ -339,45 +342,67 @@ func TestScheduler(t *testing.T) {
 		})
 	}
 
-	t.Run("AGrantOverTheBoundThatALiveTrimCannotLiftWaitsForTheHoldersAndATrim", func(t *testing.T) {
+	t.Run("SpaceForOneRunGrantsTheSecondOnlyOnceTheFirstEnds", func(t *testing.T) {
 		t.Parallel()
-		root := &fakeRoot{free: 8000}
+		root := &fakeRoot{free: 5000, size: 16384}
 		s, log := inlineLiveTrims(newScheduler(2, root, clock)), &answerLog{}
-		log.ask(s, 1, 1, 0)
-		root.over = true
-
+		log.ask(s, 1, 2, 0)
 		log.ask(s, 2, 1, 0)
-
-		checkGrants(t, log, 1)
-		if hold := s.report("").Hold; !strings.HasPrefix(hold, "trim: the caches are over their bound") || root.trims != 0 {
-			t.Errorf("hold = %q after %d trims; want a trim hold and no trim while run 1 holds its slot", hold, root.trims)
-		}
-		if len(root.liveTrims) != 1 {
-			t.Errorf("live trims = %v; want one, started by the held request and not repeated by its own weighing", root.liveTrims)
-		}
+		log.ask(s, 3, 1, 0)
 
 		s.release("hub", 1)
 
 		checkGrants(t, log, 1, 2)
-		if hold := s.report("").Hold; hold != "" || root.trims != 1 {
-			t.Errorf("hold = %q after %d trims; want one trim and no hold", hold, root.trims)
+		if hold := s.report("").Hold; !strings.HasPrefix(hold, "trim: the free space is under its floor") {
+			t.Errorf("hold = %q; want a trim hold for the free space", hold)
+		}
+
+		s.release("hub", 2)
+
+		checkGrants(t, log, 1, 2, 3)
+		if hold := s.report("").Hold; hold != "" || root.trims != 0 {
+			t.Errorf("hold = %q after %d trims; want no hold and no trim", hold, root.trims)
 		}
 	})
 
-	t.Run("ALiveTrimThatBringsTheCachesUnderTheirBoundGrantsBeforeTheRunsEnd", func(t *testing.T) {
-		t.Parallel()
-		root := &fakeRoot{free: 8000, liveTrimUnderBound: true}
-		s, log := inlineLiveTrims(newScheduler(2, root, clock)), &answerLog{}
-		log.ask(s, 1, 1, 0)
-		root.over = true
+	for _, tt := range []struct {
+		name               string
+		liveTrimUnderBound bool
+		// wantGranted and wantHeld are the grants and whether a trim hold stands while run 1 holds its slot.
+		wantGranted []uint32
+		wantHeld    bool
+		// wantTrims is how many trims ran once run 1 ended.
+		wantTrims int
+	}{
+		{"AGrantOverTheBoundThatALiveTrimCannotLiftWaitsForTheHoldersAndATrim", false, []uint32{1}, true, 1},
+		{"ALiveTrimThatBringsTheCachesUnderTheirBoundGrantsBeforeTheRunsEnd", true, []uint32{1, 2}, false, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			root := &fakeRoot{free: 8000, liveTrimUnderBound: tt.liveTrimUnderBound}
+			s, log := inlineLiveTrims(newScheduler(2, root, clock)), &answerLog{}
+			log.ask(s, 1, 1, 0)
+			root.over = true
 
-		log.ask(s, 2, 1, 0)
+			log.ask(s, 2, 1, 0)
 
-		checkGrants(t, log, 1, 2)
-		if hold := s.report("").Hold; hold != "" || root.trims != 0 || len(root.liveTrims) != 1 {
-			t.Errorf("hold = %q after %d trims and live trims %v; want no hold, no trim and one live trim", hold, root.trims, root.liveTrims)
-		}
-	})
+			checkGrants(t, log, tt.wantGranted...)
+			hold := s.report("").Hold
+			if held := strings.HasPrefix(hold, "trim: the caches are over their bound"); held != tt.wantHeld || (!held && hold != "") {
+				t.Errorf("hold = %q; want a trim hold for the caches: %v", hold, tt.wantHeld)
+			}
+			if root.trims != 0 || len(root.liveTrims) != 1 {
+				t.Errorf("trims = %d and live trims = %v while run 1 holds its slot; want none and one", root.trims, root.liveTrims)
+			}
+
+			s.release("hub", 1)
+
+			checkGrants(t, log, 1, 2)
+			if hold := s.report("").Hold; hold != "" || root.trims != tt.wantTrims {
+				t.Errorf("hold = %q after %d trims; want no hold and %d trims", hold, root.trims, tt.wantTrims)
+			}
+		})
+	}
 
 	t.Run("CachesPastTheirLowMarkAreTrimmedLiveWhileRunsKeepStarting", func(t *testing.T) {
 		t.Parallel()

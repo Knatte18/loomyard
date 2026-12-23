@@ -27,7 +27,7 @@ const ReleaseFetchBound = 10 * time.Minute
 func refusedReleaseCause(cause string) string {
 	return "this machine refused the release: " + cause +
 		"; way forward: a newer signed deploy whose `lym` passes the probe on this machine, " +
-		"until which its gate runs stay on this machine"
+		"after which the farm takes its gate runs"
 }
 
 // standingReleaseCause returns why machine's own records keep it from a farm that runs the release of serial running.

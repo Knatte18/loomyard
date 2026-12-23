@@ -15,6 +15,7 @@
 // One whose log holds the memory pressure line is a failed result with MemoryPressure set.
 // One whose log holds the gate's config refusal line is a failed result with ConfigRefused set.
 // One whose log holds the gate's prebuilt-lost line is a failed result with PrebuiltLost set.
+// One whose log holds the gate's farm fault line is a failed result with FarmFault set.
 // Each judged no code, which Result.Unjudged reports.
 // A site stops on an unjudged result rather than hand it to a fixer.
 // A failed command whose log holds the budget line carries the over-budget packages in Result.BudgetFindings.

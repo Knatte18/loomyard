@@ -10,7 +10,6 @@ import (
 	"io"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/output"
 )
@@ -64,6 +63,8 @@ func (c *callFailures) addRun(run tierRun, end runEnd) {
 		if c.code == 0 {
 			c.code, c.firstFailed = end.code, runLabel(run)
 		}
+	} else if end.farmFault {
+		c.unjudged.faulted = append(c.unjudged.faulted, runLabel(run)+" (not run)")
 	}
 }
 
@@ -85,6 +86,8 @@ type unjudgedRuns struct {
 	pressured []string
 	// lost names the failed runs whose prebuilt lym binary vanished while their tests used it.
 	lost []string
+	// faulted names the runs the farm's own state kept from a verdict, those that never ran included.
+	faulted []string
 	// judged is set once any other failure happened.
 	judged bool
 }
@@ -98,18 +101,23 @@ func (u *unjudgedRuns) add(label string, end runEnd) {
 		u.pressured = append(u.pressured, fmt.Sprintf("%s (exit %d)", label, end.code))
 	case end.prebuiltLost:
 		u.lost = append(u.lost, fmt.Sprintf("%s (exit %d)", label, end.code))
+	case end.farmFault:
+		u.faulted = append(u.faulted, fmt.Sprintf("%s (exit %d)", label, end.code))
 	default:
 		u.judged = true
 	}
 }
 
 // closingLine returns the line saying no failure of the call judged the code, or "" when one did or nothing failed.
-// It is the memory pressure line when one failed run was a pressure stop.
-// Otherwise it is the prebuilt-lost line when one lost its binary, and the runner crash line when every one crashed.
+// It is the farm fault line when the farm's own state kept one run from a verdict.
+// Otherwise it is the memory pressure line when one failed run was a pressure stop.
+// Failing that, it is the prebuilt-lost line when one lost its binary, and the runner crash line when every one crashed.
 func (u unjudgedRuns) closingLine() string {
 	switch {
 	case u.judged:
 		return ""
+	case len(u.faulted) > 0:
+		return gateslot.FarmFaultLine(strings.Join(u.faulted, ", "))
 	case len(u.pressured) > 0:
 		return gateslot.MemoryPressureLine(strings.Join(u.pressured, ", "))
 	case len(u.lost) > 0:
@@ -180,9 +188,9 @@ func (t farmSkipTally) line() string {
 // A failed or blocked run does.
 // A run that crashed its test runner in its run and its rerun judged no code, so it does not.
 // Nor does a run the memory guard stopped in its run and its rerun for a memory limit other load filled.
-// Nor does one whose prebuilt lym binary vanished while its tests used it.
+// Nor does one whose prebuilt lym binary vanished while its tests used it, or one the farm gave no verdict.
 func stopsCall(end runEnd) bool {
-	return end.blocked || (end.ran && end.code != 0 && end.crash == "" && !end.pressureStop && !end.prebuiltLost)
+	return end.blocked || (end.ran && end.code != 0 && end.crash == "" && !end.pressureStop && !end.prebuiltLost && !end.farmFault)
 }
 
 // stopOnFailLine returns the stderr line a --stop-on-fail call prints when the failed run stops it.
@@ -213,6 +221,7 @@ func printNotRunTiers(stderr io.Writer, numbers []int) {
 // A run that hit a resource shortage twice carries the marker and the way forward of re-running once the load drops.
 // A run that crashed its test runner twice carries the signal and says that no test failed.
 // A run the memory guard stopped twice for a memory limit other load filled says it is an infrastructure stop.
+// A run that is a farm fault says it is an infrastructure fault.
 // A run whose output holds a NuGet restore error carries its code and the way forward of a restore.
 // A rerun on the same packages would fail the same way.
 func failedRunLabel(run tierRun, end runEnd) string {
@@ -223,13 +232,56 @@ func failedRunLabel(run tierRun, end runEnd) string {
 		return fmt.Sprintf("%s (exit %d, a runner crash, %s, in its run and its rerun with no failing test: the code under test was not judged)", runLabel(run), end.code, end.crash)
 	case end.pressureStop:
 		return fmt.Sprintf("%s (exit %d, a memory guard kill in its run and its rerun for a memory limit other load filled: an infrastructure stop, not a test failure; way forward: re-run the same command once that load ends)", runLabel(run), end.code)
+	case end.farmFault:
+		return fmt.Sprintf("%s (exit %d, a farm fault in its rerun: an infrastructure fault, not a test failure; way forward: re-run the same command once `lym gate status` shows that the farm takes runs)", runLabel(run), end.code)
 	case end.restoreError != "":
-		wayForward := "run dotnet restore on this machine with its package sources reachable, then re-run the same command"
-		if end.restoreOnFarm {
-			wayForward += fmt.Sprintf(", or pass --%s %s if the farm still lacks the package%s", hostFlag, beamsetting.GateHostLocal, timedHostCaveat)
-		}
-		return fmt.Sprintf("%s (exit %d, a NuGet restore failure, %s: a package source the restore could not reach or a package it lacks, not a resource shortage; way forward: %s)",
-			runLabel(run), end.code, end.restoreError, wayForward)
+		return fmt.Sprintf("%s (exit %d, a NuGet restore failure, %s: a package source the restore could not reach or a package it lacks, not a resource shortage; "+
+			"way forward: run dotnet restore on this machine with its package sources reachable, then re-run the same command)", runLabel(run), end.code, end.restoreError)
 	}
 	return fmt.Sprintf("%s (exit %d)", runLabel(run), end.code)
+}
+
+// runEnd is how one run of the plan ended: its exit code, and whether the call stops there.
+// A run halts the call on a refusal, a slot wait that did not end with the slots held and a cancelled context;
+// a run whose command failed does not.
+type runEnd struct {
+	code int
+	halt bool
+	// ran is whether the run's command reached an outcome, not a refusal or a slot wait that ended the call.
+	ran bool
+	// blocked is set when a build step the tier opts into failed, so no command ran; code is then the build's exit code.
+	blocked bool
+	// shortage is the resource-shortage marker when the run and its rerun both failed on one; empty otherwise.
+	shortage string
+	// crash is the signal name of a test runner that crashed in the run and its rerun with no failing test; empty otherwise.
+	crash string
+	// pressureStop is set when the memory guard stopped the run and its rerun for a memory limit other load filled.
+	pressureStop bool
+	// prebuiltLost is set when the run failed and the attempt that failed it lost its prebuilt lym binary.
+	prebuiltLost bool
+	// farmFault is set when the farm's own state failed the run's rerun with no code judged, or no peer took the run.
+	farmFault bool
+	// restoreError is the code of the NuGet restore error the run's output holds, such as NU1301; empty otherwise.
+	restoreError string
+	// log is the log path of the run's record, empty for a run that wrote none.
+	log string
+	// fallback is why a farm run ran nothing, so the tier still has to run on this machine.
+	fallback string
+	// localOnly is set with fallback when the run cannot be sent to any farm, so no other peer would take it either.
+	localOnly bool
+	// budget names the packages the run's budget and cost findings name; empty when it has none.
+	budget []string
+	// testsChanged names those of budget whose test or fixture files the change under test touches.
+	testsChanged []string
+	// baselinesBehind names those of budget whose cost finding was judged against a baseline whose landing the tree lacks.
+	baselinesBehind []string
+	// budgetOnly is set when the run's only failure is a budget finding.
+	budgetOnly bool
+	// toolSkipped is set when a test of the run skipped for what its host lacks, so its pass is not carried.
+	toolSkipped bool
+	// farmSkips counts the tests a farm attempt of the run skipped for what the farm lacks, and those that then ran nowhere.
+	farmSkips farmSkipTally
+	// budgetUnconfirmed is set when the run's budget re-run confirmed no time, or confirmed a CPU time only on a loaded host.
+	// Its pass is then not carried.
+	budgetUnconfirmed bool
 }

@@ -746,21 +746,26 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 
 	t.Run("a failing gate that shows no failed run halts with no fixer only when its call ended on its own", func(t *testing.T) {
 		tests := []struct {
-			name         string
-			log          string
+			name string
+			log  string
+			// farmFault marks the gate's result as one the farm's own state kept from a verdict.
+			farmFault    bool
 			wantHalt     HaltKind
 			wantSessions int
 		}{
-			{"the farm refused the call", `{"error":"the farm on septim takes no run of this hub","ok":false}` + "\n", HaltNoFailingRun, 0},
-			{"the gate process was killed mid-tier", "=== RUN   TestEatsAllMemory\n", "", 1},
-			{"the call refused the tree's scope", `{"error":"gate test: cannot list the packages","ok":false,"scope_refused":true}` + "\n", "", 1},
+			{"the farm refused the call", `{"error":"the farm on septim takes no run of this hub","ok":false}` + "\n", false, HaltNoFailingRun, 0},
+			{"the farm gave a run and its rerun no verdict", gateslot.FailureReportHeader + "\n", true, HaltNoFailingRun, 0},
+			{"the gate process was killed mid-tier", "=== RUN   TestEatsAllMemory\n", false, "", 1},
+			{"the call refused the tree's scope", `{"error":"gate test: cannot list the packages","ok":false,"scope_refused":true}` + "\n", false, "", 1},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				fx := newFinalizeGateFixture(t)
 				writeVerifyLog(t, fx.gate, tt.log)
 				fx.lineChange = small
-				fx.scriptGate(failing, passing)
+				failed := failing
+				failed.FarmFault = tt.farmFault
+				fx.scriptGate(failed, passing)
 				fx.seats.turns = []func(){fx.turn(t, fixedReport, "f1")}
 
 				_, ptr := fx.call(t)

@@ -871,7 +871,7 @@ func TestRunTierEndsAVSTestSummaryWithItsInvocation(t *testing.T) {
 	}
 }
 
-// A call closes with the memory pressure, prebuilt-lost or runner crash line only when no failure judged the code.
+// A call closes with the line of a failure that judged no code only when no failure judged the code.
 // A run that judged no code stops no --stop-on-fail call.
 func TestUnjudgedRunsClosingLineAndStopsCall(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -881,6 +881,7 @@ func TestUnjudgedRunsClosingLineAndStopsCall(t *testing.T) {
 	crash := runEnd{code: 134, ran: true, crash: "SIGABRT"}
 	failure := runEnd{code: 2, ran: true}
 	lost := runEnd{code: 1, ran: true, prebuiltLost: true}
+	faulted := runEnd{code: 1, ran: true, farmFault: true}
 	pressureLine := gateslot.MemoryPressureLine("tier1 (exit 1)")
 	tests := []struct {
 		name string
@@ -899,6 +900,8 @@ func TestUnjudgedRunsClosingLineAndStopsCall(t *testing.T) {
 		{name: "APressureStopBesideALintFinding", ends: []runEnd{pressure}, lintFailed: true, wantStops: []bool{false}},
 		{name: "ALostBinary", ends: []runEnd{lost}, want: gateslot.PrebuiltLostLine("tier0 (exit 1)"), wantStops: []bool{false}},
 		{name: "ALostBinaryBesideAFailure", ends: []runEnd{lost, failure}, wantStops: []bool{false, true}},
+		{name: "AFarmFaultBesideAPressureStop", ends: []runEnd{faulted, pressure}, want: gateslot.FarmFaultLine("tier0 (exit 1)"), wantStops: []bool{false, false}},
+		{name: "AFarmFaultBesideAFailure", ends: []runEnd{faulted, failure}, wantStops: []bool{false, true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -948,12 +951,12 @@ func TestFailedRunLabel(t *testing.T) {
 			want: "tier1 (exit 1, a memory guard kill in its run and its rerun for a memory limit other load filled: an infrastructure stop, not a test failure; way forward: re-run the same command once that load ends)",
 		},
 		{
-			name: "NuGetRestoreError",
-			end:  runEnd{code: 1, ran: true, restoreError: "NU1301", restoreOnFarm: true},
-			want: "tier1 (exit 1, a NuGet restore failure, NU1301: a package source the restore could not reach or a package it lacks, not a resource shortage; way forward: run dotnet restore on this machine with its package sources reachable, then re-run the same command, or pass --host local if the farm still lacks the package; a call whose times are compared with farm runs is not repeated that way alone, as lym gate timed-host-rule says)",
+			name: "NoFarmVerdictTwice",
+			end:  runEnd{code: 1, ran: true, farmFault: true},
+			want: "tier1 (exit 1, a farm fault in its rerun: an infrastructure fault, not a test failure; way forward: re-run the same command once `lym gate status` shows that the farm takes runs)",
 		},
 		{
-			name: "NuGetRestoreErrorOnThisMachine",
+			name: "NuGetRestoreError",
 			end:  runEnd{code: 1, ran: true, restoreError: "NU1301"},
 			want: "tier1 (exit 1, a NuGet restore failure, NU1301: a package source the restore could not reach or a package it lacks, not a resource shortage; way forward: run dotnet restore on this machine with its package sources reachable, then re-run the same command)",
 		},

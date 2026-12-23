@@ -106,7 +106,7 @@ func (d detachRun) watchPhase(ctx context.Context, leaseRead time.Duration) (con
 // The first run's result ends the call for a pass, an abandoned exit, or a non-zero exit with nothing on stderr.
 // A refusal leaves such an exit.
 // It also ends the call for a red verdict in which no failed run judged the code:
-// each crashed its test runner, was stopped by the memory guard or lost its prebuilt lym binary.
+// each crashed its test runner, was stopped by the memory guard, lost its prebuilt lym binary or got no farm verdict.
 // It ends the call for one whose only failures are test packages over their time budget, cost baseline or test count too.
 // It also ends the call for a request that is not `test`, and for a request the seam turns down or errors on.
 func (d detachRun) runWithFixer(ctx context.Context, request detachRequest, gateTree func() *cobra.Command, seams detachSeams) detachExit {
@@ -137,7 +137,7 @@ func (d detachRun) holdsFailureReport() bool {
 
 // endedUnjudged reports whether the run's stderr file holds a line a call closes with when no failed run judged the code.
 // Every failed run crashed its test runner, or the memory guard stopped it for a memory limit other load filled.
-// Or it lost its prebuilt lym binary while its tests used it.
+// Or it lost its prebuilt lym binary while its tests used it, or the farm's own state kept it from a verdict.
 // No change to the code mends any of them.
 func (d detachRun) endedUnjudged() bool {
 	report, err := os.ReadFile(d.path(stderrFile))
@@ -147,7 +147,8 @@ func (d detachRun) endedUnjudged() bool {
 	_, crashed := gateslot.FindRunnerCrash(string(report))
 	_, pressured := gateslot.FindMemoryPressureStop(string(report))
 	_, lost := gateslot.FindPrebuiltLost(string(report))
-	return crashed || pressured || lost
+	_, faulted := gateslot.FindFarmFault(string(report))
+	return crashed || pressured || lost || faulted
 }
 
 // endedBudgetOnly reports whether the run's stderr file holds a budget line stating no other failure stands beside it.

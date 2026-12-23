@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/lymnet/farmwire"
@@ -234,7 +233,7 @@ func writeBackFile(worktree *os.Root, path string, file *farmWrittenFile) (bool,
 // A file is dropped when the farm did not send it whole, when it could not be written, or when result leaves it unnamed.
 // The line naming those, with the changes result says it cannot carry, goes to stderr, farm's log and its causes.
 // So does a line of its own when result says the run's written files are unknown.
-// Both lines give a run on this machine as their way forward.
+// Both lines give the ways to do without files a farm run writes as their way forward.
 func copyBackWritten(farm *tierResult, stderr io.Writer, root, tier, machine string, written *farmWrittenFiles, result farmwire.RunResult) {
 	copied, dropped := written.copyBack(root, result.Written)
 	if len(copied) > 0 {
@@ -243,8 +242,7 @@ func copyBackWritten(farm *tierResult, stderr io.Writer, root, tier, machine str
 		printLine(stderr, line)
 		farm.log = append(farm.log, line+"\n"...)
 	}
-	wayForward := fmt.Sprintf("way forward: pass --%s %s to run the tier on this machine, which keeps the files its tests write%s",
-		hostFlag, beamsetting.GateHostLocal, timedHostCaveat)
+	const wayForward = "way forward: have the tests write outside the tree, or make those files in the worktree without a gate call, then re-run the same command"
 	fail := func(line string) {
 		printLine(stderr, line)
 		farm.log = append(farm.log, line+"\n"...)

@@ -153,11 +153,11 @@ type noRoot struct {
 	dir string
 }
 
-func (n noRoot) pressure() (rootPressure, error) { return rootPressure{}, n.err() }
+func (n noRoot) pressure(int) (rootPressure, error) { return rootPressure{}, n.err() }
 
-func (n noRoot) trim() {}
+func (n noRoot) trim(int64) {}
 
-func (n noRoot) trimLive(time.Time) {}
+func (n noRoot) trimLive(time.Time, int64) {}
 
 func (n noRoot) freeMB() (int64, error) { return 0, n.err() }
 

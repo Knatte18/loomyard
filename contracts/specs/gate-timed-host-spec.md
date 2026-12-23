@@ -14,8 +14,8 @@ A run whose line differs from the comparison's in either, such as `host local` a
 is no figure of the comparison and is run again.
 A `--host farm` call that fails because no farm is connected or expected is run again once one is,
 or reported to the parent.
-When the farm cannot run one side of a comparison, the whole comparison, its earlier calls included,
-runs again with `--host local`.
+When the farm cannot run one side of a comparison, the comparison is reported to the parent,
+and no call of it runs again on another host.
 The farm cannot run a side whose `--host farm` call runs `host local` for a bar the gate names,
 such as a checkout that stays on this machine or a scoper naming no farm language,
 or fails for a program or package the farm lacks.

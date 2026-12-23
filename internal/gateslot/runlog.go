@@ -95,7 +95,8 @@ type RunRecord struct {
 	ExitCode  int       `json:"exit_code"`
 	TimedOut  bool      `json:"timed_out"`
 	// Outcome is "passed", "failed" or OutcomeNoVerdict.
-	// A farm attempt that ended with no result, ran short of free space or crashed a Go toolchain program has no verdict.
+	// A farm attempt that ended with no result or ran short of free space has no verdict.
+	// Nor does one that read a damaged file of the farm's build cache or crashed a Go toolchain program.
 	Outcome   string `json:"outcome"`
 	GuardStep bool   `json:"guard_step"`
 	// Host is the machine name the tier ran on, empty for a record that names none.

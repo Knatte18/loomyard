@@ -296,7 +296,7 @@ const LymWaysForward = "a newer signed release reaches the farm machine, " +
 // lacking says which side lacks a verified release the farm could take, and why.
 func buildCause(farm, own, lacking string) string {
 	return fmt.Sprintf("the farm runs lym build %s and this hub's is build %s, and %s; "+
-		"way forward: the hub's gate runs stay on this machine until the farm offers a release this machine installs, or until %s; "+
+		"way forward: the farm takes this hub's gate runs once it offers a release this machine installs, or once %s; "+
 		"the farm's offer installs its release here when this machine may take it",
 		shortBuild(farm), shortBuild(own), lacking, LymWaysForward)
 }
@@ -306,7 +306,7 @@ func buildCause(farm, own, lacking string) string {
 func farmRefusedCause(machine string, serial uint64, cause string) string {
 	return fmt.Sprintf("the farm's machine %s refused release %d: %s; "+
 		"way forward: a newer signed deploy whose `lym` passes the farm's probe, "+
-		"until which the hub's gate runs stay on this machine", machine, serial, cause)
+		"after which it takes the hub's gate runs", machine, serial, cause)
 }
 
 // markDown records cause as why held's farm takes no run of this hub.

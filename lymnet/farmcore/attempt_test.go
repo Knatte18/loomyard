@@ -28,6 +28,11 @@ func TestAttemptEndOf(t *testing.T) {
 			farmcore.EndLowFreeSpace,
 		},
 		{
+			"AResultOfADamagedCacheJudgesNothingEvenWithItsWholeJUnitFile",
+			farmcore.AttemptFacts{Finished: true, CacheFault: true, ResultsFile: true, ResultsWhole: true},
+			farmcore.EndCacheFault,
+		},
+		{
 			"ARefusalJudgesNothingBeforeItsResultsFileIsRead",
 			farmcore.AttemptFacts{Finished: true, Refused: true, ResultsFile: true},
 			farmcore.EndRefused,

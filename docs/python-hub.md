@@ -227,7 +227,7 @@ The farm never reaches PyPI.
 Bound: a wheel whose `manylinux` level needs a newer glibc than the farm's fails the farm's build,
 so the farm machine's glibc must be at least as new as the wheels'.
 The pytest JUnit file comes back from the farm when it is at most 32 MiB.
-A larger one leaves the farm attempt with no verdict, and the tier runs again on this machine.
+A larger one leaves the farm attempt with no verdict, and the tier runs again as after any attempt with none.
 
 These keep a Python tier run on this machine, naming the reason on stderr:
 

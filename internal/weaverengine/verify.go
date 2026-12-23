@@ -163,8 +163,8 @@ type verifyOutcome struct {
 	// Report is the failure's record, and the zero value when the verify passed or halted.
 	Report runplan.VerifyGateReport
 	// Halts reports that no fixer can mend the verify, so the row stops on Findings:
-	// it judged no code, by a runner crash, a memory pressure stop, a gate config refusal or a lost prebuilt binary,
-	// or its only failures are test packages over their time budget, cost baseline or test count.
+	// it judged no code, by a runner crash, a memory pressure stop, a farm fault or a gate config refusal;
+	// or it lost its prebuilt binary, or its only failures are test packages over their time budget, cost or test count.
 	Halts bool
 }
 

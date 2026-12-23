@@ -229,7 +229,7 @@ type verifyGateSeams struct {
 // otherwise it runs that call through verifytree.Verify, told geom.VerifyHold on the first run and the rerun alike;
 // on a failure it reruns once, and a failure whose rerun passes is flaky and passes the gate.
 // A run that timed out or hung, as classifyHang reads its log and exit code, is not re-run: it fails at once.
-// A run judged no code when its result is a crash, a pressure stop, a config refusal or a lost prebuilt binary:
+// A run judged no code when its result is a crash, a pressure stop, a farm fault, a config refusal or a lost binary:
 // it fails `Terminal` at once, on the first run or the rerun, naming those runs,
 // and no fixer gets it, no attempt is spent and no report is written.
 // A run whose only failures are test packages over time, cost or test count fails `Terminal` the same way.

@@ -132,8 +132,32 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 		// tree replaces the tree whose dependency source sends nothing; nil keeps it.
 		tree             farmTree
 		farmDependencies time.Duration
-		check            func(t *testing.T, got tierResult, stderr string)
+		// junit makes the tier one whose counts come from a JUnit file, which the lease sends none of.
+		junit bool
+		check func(t *testing.T, got tierResult, stderr string)
 	}{
+		{
+			name:  "a failed command that sent no results file failed of its own",
+			lease: endedLease{result: farmwire.RunResult{Started: true, ExitCode: 101}},
+			junit: true,
+			check: func(t *testing.T, got tierResult, stderr string) {
+				checkNoVerdict(t, got, stderr, "septim", "the farm sent back no JUnit XML file")
+				if !got.failedWithoutResults {
+					t.Errorf("failedWithoutResults = false; want true")
+				}
+			},
+		},
+		{
+			name:  "a crashed command that sent no results file is the farm's",
+			lease: endedLease{result: farmwire.RunResult{Started: true, ExitCode: 134}},
+			junit: true,
+			check: func(t *testing.T, got tierResult, stderr string) {
+				checkNoVerdict(t, got, stderr, "septim", "the farm sent back no JUnit XML file")
+				if got.failedWithoutResults {
+					t.Errorf("failedWithoutResults = true; want false")
+				}
+			},
+		},
 		{
 			name:             "a dependency gathering that stalls past its bound falls back with no record",
 			tree:             stalledTree{},
@@ -187,6 +211,16 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 			},
 		},
 		{
+			name: "a build step that read a damaged build-cache file of the farm is no verdict",
+			lease: endedLease{
+				output: "vet: $WORK/b595/_cgo_import.go:1:1: expected 'package', found 'EOF'\n",
+				result: farmwire.RunResult{Started: true, ExitCode: 1, CacheFault: "$WORK/b595/_cgo_import.go:1:1"},
+			},
+			check: func(t *testing.T, got tierResult, stderr string) {
+				checkNoVerdict(t, got, stderr, "septim", "a build step read a damaged file of the farm's own build cache")
+			},
+		},
+		{
 			name: "the crash reports of a crashed runtime are named",
 			lease: endedLease{
 				output: "Fatal error.\nInternal CLR error. (0x80131506)\n",
@@ -229,6 +263,9 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 				number:      6,
 				tier:        gateslot.Tier{Command: "true; : {targets}", TimeoutMin: 1, Counter: counterGoJSON, Env: tt.tierEnv},
 				invocations: []invocation{{targets: []string{"./pkg"}}},
+			}
+			if tt.junit {
+				run.tier.Command, run.tier.Counter, run.tier.Results = "true; : {targets} {args}", counterPytest, resultsJUnit
 			}
 			request := testRequest{
 				root: root, stderr: &stderr, sessionEnv: []string{"GOFLAGS=-v"},

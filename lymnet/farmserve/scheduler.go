@@ -14,9 +14,6 @@ import (
 	"github.com/Knatte18/lymnet/netdirs"
 )
 
-// minFreeMB is the free space in MB the RAM root must have before a run is granted.
-const minFreeMB = 4096
-
 // leaseKey names one lease: the connection that asked for it and the run id picked there.
 type leaseKey struct {
 	caller string
@@ -44,18 +41,20 @@ type rootPressure struct {
 	hold string
 	// pastMark says the caches have passed their low mark, so a live trim is due.
 	pastMark bool
+	// shortMB is what the free space lacks of its floor in MB, 0 when a trim of the caches gives the root none.
+	shortMB int64
 }
 
 // rootGauge is the RAM root as the scheduler weighs it before a grant.
 type rootGauge interface {
-	// pressure returns how the root's caches weigh on a grant.
+	// pressure returns how the root weighs on a grant beside active runs that hold slots.
 	// An error says the farm has no usable RAM root.
-	pressure() (rootPressure, error)
-	// trim removes the caches' least recently used items, down to the trim's target.
-	trim()
-	// trimLive removes, down to the trim's target, the least recently used items a running run survives losing.
+	pressure(active int) (rootPressure, error)
+	// trim removes the caches' least recently used items, down to the trim's target and at least shortMB of them.
+	trim(shortMB int64)
+	// trimLive removes as much as trim does, but only items a running run survives losing.
 	// It removes only those no run used since since, the grant of the oldest run that holds slots.
-	trimLive(since time.Time)
+	trimLive(since time.Time, shortMB int64)
 	// freeMB returns the root's free space in MB.
 	freeMB() (int64, error)
 	// sizeMB returns the root's size in MB.
@@ -65,8 +64,9 @@ type rootGauge interface {
 // scheduler hands out the farm's slots to the runs of every caller, a higher priority first and then by arrival.
 // Before a grant it weighs the RAM root.
 // Caches past their low mark start a live trim beside the runs, at most one per change of the runs that hold slots.
-// Caches over their bound, or free space under its floor, hold every new grant;
-// a live trim that brings the caches back under their bound lifts the hold.
+// Caches over their bound, or free space under its floor, hold every new grant.
+// The floor is higher for each run that holds slots, so each grant is weighed by a reading taken after the last.
+// A live trim, or a run that ends, lifts the hold when it brings the root back within its limits.
 // Otherwise the hold lasts until no run holds slots;
 // a trim then runs, and only free space still under its floor refuses the request, as busy.
 // It is safe for concurrent use.
@@ -215,10 +215,10 @@ func (s *scheduler) grant() {
 	for {
 		pass := s.grantHeads(s.measure())
 		if pass.liveTrim {
-			s.background(func() { s.runLiveTrim(pass.liveSince) })
+			s.background(func() { s.runLiveTrim(pass.liveSince, pass.shortMB) })
 		}
 		if pass.trim {
-			s.root.trim()
+			s.root.trim(pass.shortMB)
 			s.mu.Lock()
 			s.trimming, s.trimmed = false, true
 			s.mu.Unlock()
@@ -229,10 +229,10 @@ func (s *scheduler) grant() {
 	}
 }
 
-// runLiveTrim trims, live, what no run used since since, then weighs the queue again:
-// a live trim that brought the caches back under their bound lifts the hold before the runs end.
-func (s *scheduler) runLiveTrim(since time.Time) {
-	s.root.trimLive(since)
+// runLiveTrim trims, live, what no run used since since, by shortMB at least, then weighs the queue again:
+// a live trim that brought the root back within its limits lifts the hold before the runs end.
+func (s *scheduler) runLiveTrim(since time.Time, shortMB int64) {
+	s.root.trimLive(since, shortMB)
 	s.mu.Lock()
 	s.liveTrimming = false
 	s.mu.Unlock()
@@ -246,6 +246,8 @@ type grantPass struct {
 	// liveTrim says the caller is to start a live trim of what no run used since liveSince, marked as running.
 	liveTrim  bool
 	liveSince time.Time
+	// shortMB is what either trim is to free at least, in MB.
+	shortMB int64
 	// again says the queue's head needed a measurement the pass was not given, so the caller measures again.
 	again bool
 }
@@ -256,6 +258,8 @@ type measurement struct {
 	err      error
 	// taken is whether the pressure was read; pressure and err are set only then.
 	taken bool
+	// active is how many runs held slots at the reading.
+	active int
 }
 
 // measure reads the RAM root's pressure when a weighing of the next request needs it:
@@ -269,12 +273,13 @@ func (s *scheduler) measure() measurement {
 	}
 	next := s.nextLocked()
 	needed := next >= 0 && s.idle == nil && s.update == "" && !s.trimming && s.queue[next].slots <= free
+	active := len(s.holders)
 	s.mu.Unlock()
 	if !needed {
 		return measurement{}
 	}
-	pressure, err := s.root.pressure()
-	return measurement{pressure: pressure, err: err, taken: true}
+	pressure, err := s.root.pressure(active)
+	return measurement{pressure: pressure, err: err, taken: true, active: active}
 }
 
 // nextLocked returns the index of the queued request the next grant considers, or -1 when there is none.
@@ -323,6 +328,7 @@ func (s *scheduler) peerSlotsLocked(name string) int {
 // A request whose peer is at its cap waits without holding back the requests of other peers;
 // any other request whose slots are not free holds back every request behind it.
 // measured is the root's pressure, read before the pass.
+// It answers no request once the runs that hold slots are no longer those the reading was taken beside.
 // It returns what the caller is to do next: run a trim, start a live trim or measure again.
 // Caches past their low mark start a live trim, unless one runs or a trim starts.
 // None starts again until a run is granted slots or releases them after the last one started.
@@ -352,12 +358,13 @@ func (s *scheduler) grantHeads(measured measurement) (pass grantPass) {
 		if next < 0 || (s.idle == nil && s.queue[next].slots > free) {
 			break
 		}
+		// A weighing that a drain or a running trim answers needs no pressure.
+		outdated := !measured.taken || len(s.holders) != measured.active
+		if outdated && s.idle == nil && !s.trimming {
+			pass.again = true
+			break
+		}
 		if !weighed {
-			// A weighing that a drain or a running trim answers needs no pressure.
-			if !measured.taken && s.idle == nil && !s.trimming {
-				pass.again = true
-				break
-			}
 			verdict, weighed = s.weigh(measured), true
 		}
 		if verdict.hold != "" {
@@ -397,6 +404,7 @@ func (s *scheduler) grantHeads(measured measurement) (pass grantPass) {
 			}
 		}
 	}
+	pass.shortMB = measured.pressure.shortMB
 	if s.idle != nil && !s.idleClosed && len(s.holders) == 0 {
 		close(s.idle)
 		s.idleClosed = true

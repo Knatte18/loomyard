@@ -63,7 +63,7 @@ func TestTrimRemovesEveryKindOfItem(t *testing.T) {
 	t.Cleanup(func() { _ = hold.Release() })
 	mustDo(t, os.Chtimes(heldMark, at(0), at(0)))
 
-	root.trim()
+	root.trim(0)
 
 	for _, kept := range []string{heldBinary, heldMark} {
 		if _, err := os.Stat(kept); err != nil {
@@ -103,7 +103,7 @@ func TestLiveTrimRemovesOnlyWhatARunningRunSurvivesLosingAndNoRunUsedSinceItsMar
 	writeAged(t, recentBuildFile, 200<<10, at(50))
 	writeAged(t, logFile, 400<<10, at(99))
 
-	root.trimLive(at(100))
+	root.trimLive(at(100), 0)
 
 	for _, gone := range []string{oldBuildFile, oldPrebuilt} {
 		if _, err := os.Stat(gone); !errors.Is(err, fs.ErrNotExist) {

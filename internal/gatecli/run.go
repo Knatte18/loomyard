@@ -275,6 +275,19 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	// That holds even when the change under test did not cause the failure.
 	var failed callFailures
 	var budget budgetRuns
+	closeHalted := func(end runEnd) int {
+		exe.printReport(inHub)
+		failed.printClosing(request.stderr, true)
+		if line := failed.unjudged.closingLine(); line != "" && len(failed.unjudged.faulted) > 0 && exe.ctx.Err() == nil {
+			printLine(request.stderr, line)
+		}
+		budget.printLine(request.stderr)
+		return exitAfterSignal(caught, haltExitCode(end, failed.code))
+	}
+	if run, end, halted := exe.awaitPeersAhead(plan); halted {
+		failed.addRun(run, end)
+		return closeHalted(end)
+	}
 	// reached are the runs of the plan the call got to, which --stop-on-fail cuts short.
 	reached := plan
 	for i, run := range plan {
@@ -290,10 +303,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 			if end.ran && failed.code == 0 {
 				printLine(request.stderr, "gate test: the call was cancelled while its last run ended without a failure, so it exits 1; way forward: re-run the same command")
 			}
-			exe.printReport(inHub)
-			failed.printClosing(request.stderr, true)
-			budget.printLine(request.stderr)
-			return exitAfterSignal(caught, haltExitCode(end, failed.code))
+			return closeHalted(end)
 		}
 		if request.stopOnFail && stopsCall(end) && i+1 < len(plan) {
 			failed := runLabel(run)
@@ -332,51 +342,6 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 		}
 	}
 	return exitAfterSignal(caught, code)
-}
-
-// runEnd is how one run of the plan ended: its exit code, and whether the call stops there.
-// A run halts the call on a refusal, a slot wait that did not end with the slots held and a cancelled context;
-// a run whose command failed does not.
-type runEnd struct {
-	code int
-	halt bool
-	// ran is whether the run's command reached an outcome, not a refusal or a slot wait that ended the call.
-	ran bool
-	// blocked is set when a build step the tier opts into failed, so no command ran; code is then the build's exit code.
-	blocked bool
-	// shortage is the resource-shortage marker when the run and its rerun both failed on one; empty otherwise.
-	shortage string
-	// crash is the signal name of a test runner that crashed in the run and its rerun with no failing test; empty otherwise.
-	crash string
-	// pressureStop is set when the memory guard stopped the run and its rerun for a memory limit other load filled.
-	pressureStop bool
-	// prebuiltLost is set when the run failed and the attempt that failed it lost its prebuilt lym binary.
-	prebuiltLost bool
-	// restoreError is the code of the NuGet restore error the run's output holds, such as NU1301; empty otherwise.
-	restoreError string
-	// restoreOnFarm is set when the run that restoreError was read from ran on a farm machine.
-	restoreOnFarm bool
-	// log is the log path of the run's record, empty for a run that wrote none.
-	log string
-	// fallback is why a farm run ran nothing, so the tier still has to run on this machine.
-	fallback string
-	// localOnly is set with fallback when the run cannot be sent to any farm, so no other peer would take it either.
-	localOnly bool
-	// budget names the packages the run's budget and cost findings name; empty when it has none.
-	budget []string
-	// testsChanged names those of budget whose test or fixture files the change under test touches.
-	testsChanged []string
-	// baselinesBehind names those of budget whose cost finding was judged against a baseline whose landing the tree lacks.
-	baselinesBehind []string
-	// budgetOnly is set when the run's only failure is a budget finding.
-	budgetOnly bool
-	// toolSkipped is set when a test of the run skipped for what its host lacks, so its pass is not carried.
-	toolSkipped bool
-	// farmSkips counts the tests a farm attempt of the run skipped for what the farm lacks, and those that then ran nowhere.
-	farmSkips farmSkipTally
-	// budgetUnconfirmed is set when the run's budget re-run confirmed no time, or confirmed a CPU time only on a loaded host.
-	// Its pass is then not carried.
-	budgetUnconfirmed bool
 }
 
 // runLabel names a run in the closing line of failed runs: its tier.
@@ -455,7 +420,8 @@ func flagShapeRefusal(request testRequest) string {
 // Only a hub whose scoper takes Go's extras has a tmux tier, gateslot.TmuxTier.
 // A call that lists it and names no package is refused when the tier's command takes targets,
 // so that naming one package narrows the call.
-// A call that asks for the farm is refused too: a farm run that ends with no verdict may be rerun on this machine.
+// A call that asks for the farm is refused too:
+// tests a passing farm run skipped for what the farm lacks still run on this machine.
 // The refusal names the parent as the way to a whole run of the tier,
 // so an agent that needs one hands it on instead of stalling.
 // A tier the hub does not declare is left to planning's refusal.
@@ -875,8 +841,9 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 	return runEnd{
 		code: record.ExitCode, halt: e.ctx.Err() != nil, ran: true, shortage: result.shortage, crash: result.crash, pressureStop: result.pressureStop, log: endLog,
 		prebuiltLost: result.prebuiltLost && record.ExitCode != 0,
-		restoreError: nugetRestoreError(result.log), restoreOnFarm: record.Host != "",
-		budget: budget, testsChanged: e.testsChangedOf(run, budget), baselinesBehind: behind, budgetOnly: result.budgetOnly, toolSkipped: len(result.toolSkips) > 0, farmSkips: result.farmSkipTally(),
+		farmFault:    faultedOnFarm(result) && e.ctx.Err() == nil,
+		restoreError: nugetRestoreError(result.log),
+		budget:       budget, testsChanged: e.testsChangedOf(run, budget), baselinesBehind: behind, budgetOnly: result.budgetOnly, toolSkipped: len(result.toolSkips) > 0, farmSkips: result.farmSkipTally(),
 		budgetUnconfirmed: len(record.CostUnconfirmed) > 0 || slices.ContainsFunc(record.BudgetNotices, func(notice gateslot.BudgetNotice) bool {
 			return notice.Kind == gateslot.BudgetNoticeRerunVoid || notice.Kind == gateslot.BudgetNoticeRerunLoaded
 		}),

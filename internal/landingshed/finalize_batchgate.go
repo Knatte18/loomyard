@@ -62,12 +62,12 @@ func judgeBatchGate(result verifytree.Result, reason string, noFailingRun bool) 
 	switch {
 	case reason == "":
 		return batchGatePassed
+	case noFailingRun:
+		return batchGateNoFailingRun
 	case result.Unjudged():
 		return batchGateUnjudged
 	case result.BudgetOnly():
 		return batchGateBudgetOnly
-	case noFailingRun:
-		return batchGateNoFailingRun
 	}
 	return batchGateBlames
 }
@@ -76,10 +76,14 @@ func judgeBatchGate(result verifytree.Result, reason string, noFailingRun bool) 
 // the log holds the error envelope a call that ends on its own prints.
 // It also holds no failure report and no tier or build summary line with a failing exit code.
 // Such a call stopped before or between its runs, as on a farm that takes no run of the hub, so it judged no code.
+// A call the farm's own state kept from a verdict counts as one too, though its log shows the runs that got none.
 // A result that is no failed call, a timeout, an unjudged or budget-only result and an unreadable log report false.
 // So does a log cut off before the envelope, as a killed gate process leaves, since the code under test may be the cause.
 // So does a call that refused to derive its scope or scan its guard tests, which the tree's own code can cause.
 func failedWithNoFailingRun(result verifytree.Result) bool {
+	if result.FarmFault {
+		return true
+	}
 	if result.Status != verifytree.StatusFailed || result.TimedOut || result.Unjudged() || result.BudgetOnly() || result.Log == "" {
 		return false
 	}
@@ -104,10 +108,11 @@ func failedWithNoFailingRun(result verifytree.Result) bool {
 // It is marked in preVerifyDropped, and the failed gate's landing failure record is cleared.
 func (fz *Finalize) gateStop(ctx context.Context, halting bool, reason string, result verifytree.Result) *ending {
 	switch {
-	case halting:
-		return landingHalt(ctx, finalizeName, gateHaltKind(result), reason)
-	// A run a batch landed during its pre-verify has nothing left to halt over or to drop.
-	case reason != "" && failedWithNoFailingRun(result) && !fz.landedWhilePreVerifying():
+	case reason != "" && failedWithNoFailingRun(result):
+		// A run a batch landed during its pre-verify has nothing left to halt over or to drop.
+		if fz.landedWhilePreVerifying() {
+			return nil
+		}
 		if !fz.preVerifying {
 			return fz.haltNoFailingRun(ctx, noFailingRunReason(nil, result))
 		}
@@ -115,6 +120,8 @@ func (fz *Finalize) gateStop(ctx context.Context, halting bool, reason string, r
 			"producer", finalizeName, "log", result.Log)
 		fz.gate.clearFailure()
 		fz.preVerifyDropped = true
+	case halting:
+		return landingHalt(ctx, finalizeName, gateHaltKind(result), reason)
 	}
 	return nil
 }
@@ -134,6 +141,12 @@ func noFailingRunReason(batch []string, result verifytree.Result) string {
 	gate := "the landing gate"
 	if len(batch) > 0 {
 		gate = "the batch landing gate over " + strings.Join(batch, ", ")
+	}
+	if result.FarmFault {
+		return fmt.Sprintf("%s%s's %s (%s), so no run is to blame and each keeps its place in the landing queue; output: %s; "+
+			"way forward: wait until `lym gate status` shows that the farm takes runs, then `lym loom resume`, which gates again; "+
+			"when it takes none, the operator takes the step the output names for the farm machine",
+			LandingStopPrefix, gate, result.UnjudgedStop(), result.Detail, result.Log)
 	}
 	return fmt.Sprintf("%s%s failed with no failed run, as when a farm takes no run of this hub, so no run is to blame and each keeps its place in the landing queue; output: %s; way forward: read the output for why the gate call stopped, mend that cause, then `lym loom resume`, which gates again",
 		LandingStopPrefix, gate, result.Log)
